@@ -85,8 +85,10 @@ describe('all client surfaces at import scale', () => {
     try {
       useAppStore.setState({ ...fixture, initialized: true, language: 'en' });
       const html = renderToStaticMarkup(<MemoryRouter><AppMyWork /></MemoryRouter>);
-      expect(html).toContain('Showing 1–50 of 5629');
-      expect((html.match(/<li /g) ?? []).length).toBe(50);
+      // My Work loads 50 cards at a time and says the total (P10.5).
+      expect(html).toContain('Total: <bdi dir="auto">5629</bdi>');
+      expect(html).toContain('Showing <bdi dir="auto">50</bdi>');
+      expect((html.match(/<li class="my-work-card/g) ?? []).length).toBe(50);
     } finally { useAppStore.setState(original); }
   });
   it('chat list and new-chat client picker mount fifty and thirty rows respectively', () => {

@@ -1,0 +1,469 @@
+/* My Work («عملي», L6): only the standard's tokens (B1–B4). */
+.my-work {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-16);
+  width: 100%;
+  max-width: 1500px;
+  margin-inline: auto;
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+  line-height: var(--standard-line-interface);
+}
+
+.my-work h2,
+.my-work h3,
+.my-work p {
+  margin: 0;
+}
+
+/* The duty line (B1): one status line under the title. */
+.my-work-duty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--standard-space-4) var(--standard-space-8);
+  padding: var(--standard-space-8) var(--standard-space-12);
+  border: 1px solid var(--standard-border-14);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-white);
+  color: var(--standard-earth);
+  font-size: var(--standard-text-16);
+}
+
+.my-work-duty--on {
+  border-color: var(--standard-border-30);
+  background: var(--standard-sand);
+  color: var(--standard-shade);
+}
+
+.my-work-duty svg {
+  flex: 0 0 auto;
+  color: var(--standard-copper);
+}
+
+.my-work-duty__text {
+  min-width: 0;
+  font-weight: var(--standard-weight-bold);
+}
+
+.my-work-duty__next {
+  font-size: var(--standard-text-14);
+  color: var(--standard-earth);
+}
+
+/* Search, team and new client */
+.my-work-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--standard-space-12);
+}
+
+.my-work-toolbar__search {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+/* Sections: calls, waiting messages, quality corrections, the lane */
+.my-work-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-12);
+  min-width: 0;
+}
+
+.my-work-section__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--standard-space-8);
+}
+
+.my-work .my-work-section__head h2 {
+  display: inline-flex;
+  color: var(--standard-shade);
+  line-height: var(--standard-line-interface);
+  align-items: center;
+  gap: var(--standard-space-8);
+  font-size: var(--standard-text-20);
+  font-weight: var(--standard-weight-extra-bold);
+}
+
+.my-work-section__head h2 svg {
+  color: var(--standard-copper);
+}
+
+.my-work-section__count {
+  font-weight: var(--standard-weight-extra-bold);
+}
+
+.my-work-section__empty {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-16);
+}
+
+.my-work-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-8);
+}
+
+.my-work .my-work-group h3 {
+  color: var(--standard-shade);
+  line-height: var(--standard-line-interface);
+  font-size: var(--standard-text-18);
+  font-weight: var(--standard-weight-extra-bold);
+}
+
+.my-work .my-work-group--late h3 {
+  color: var(--standard-danger);
+}
+
+/* Cards (L6.1): what to do, why, how late, one action. */
+.my-work-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.my-work-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-12);
+  min-width: 0;
+  padding: var(--standard-space-16);
+  border: 1px solid var(--standard-border-14);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
+}
+
+.my-work-card--late {
+  border-inline-start: 4px solid var(--standard-danger);
+}
+
+.my-work-card__text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--standard-space-4);
+  min-width: 0;
+}
+
+.my-work-card__who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--standard-space-4) var(--standard-space-12);
+  max-width: 100%;
+}
+
+.my-work-card__name {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--standard-tap-phone);
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--standard-shade);
+  font: inherit;
+  font-size: var(--standard-text-18);
+  font-weight: var(--standard-weight-extra-bold);
+  text-align: start;
+  text-decoration: underline;
+  text-decoration-color: var(--standard-border-30);
+  text-underline-offset: 4px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.my-work-card__name--plain {
+  text-decoration: none;
+  cursor: default;
+}
+
+.my-work-card__name:focus-visible,
+.my-work-counter:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
+.my-work-card__phone {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+  white-space: nowrap;
+}
+
+.my-work-card__step {
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+  overflow-wrap: anywhere;
+}
+
+.my-work-card__why,
+.my-work-card__quote {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-16);
+  line-height: var(--standard-line-paragraph);
+  overflow-wrap: anywhere;
+}
+
+.my-work-card__quote {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.my-work-card__notice {
+  padding: var(--standard-space-8) var(--standard-space-12);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-sand);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+}
+
+.my-work-card__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--standard-space-8);
+}
+
+.my-work-chip-line {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--standard-space-4);
+}
+
+.my-work-chip-line svg {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  color: var(--standard-copper);
+}
+
+.my-work-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--standard-space-4) var(--standard-space-12);
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+}
+
+.my-work-card__actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-8);
+}
+
+.my-work-card__actions .standard-button-wrap {
+  width: 100%;
+}
+
+/* Counters (L6.2 / L3.1): a number with what it means; red only for late. */
+.my-work-counters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--standard-space-8);
+}
+
+.my-work-counter {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--standard-space-4);
+  min-width: 0;
+  min-height: 72px;
+  padding: var(--standard-space-12) var(--standard-space-16);
+  border: 1px solid var(--standard-border-14);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
+  color: var(--standard-shade);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.my-work-counter[aria-pressed='true'] {
+  border-color: var(--standard-copper);
+  outline: 1px solid var(--standard-copper);
+  background: var(--standard-sand);
+}
+
+.my-work-counter__number {
+  font-size: var(--standard-text-24);
+  font-weight: var(--standard-weight-extra-bold);
+  line-height: 1.2;
+}
+
+.my-work-counter__label {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+}
+
+.my-work-counter[aria-pressed='true'] .my-work-counter__label {
+  color: var(--standard-shade);
+}
+
+.my-work-counter__late {
+  color: var(--standard-danger);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+}
+
+/* Chip rows (kinds, when) wrap on a computer and swipe on a phone (P8.3). */
+.my-work-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--standard-space-8);
+}
+
+.my-work-chips .standard-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--standard-space-8);
+}
+
+.my-work-filters {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-12);
+}
+
+.my-work-filters__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--standard-space-8);
+}
+
+.my-work-filters__active {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--standard-space-8);
+}
+
+.my-work-filters__active-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--standard-space-4);
+  padding-inline-start: var(--standard-space-12);
+  border-radius: var(--standard-radius-chip);
+  background: var(--standard-sand);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+}
+
+.my-work-filters__count,
+.my-work-total {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+}
+
+.my-work-total {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--standard-space-12);
+}
+
+.my-work-no-results {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--standard-space-8);
+  font-size: var(--standard-text-16);
+}
+
+.my-work-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-24);
+}
+
+.my-work-sheet__part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-8);
+}
+
+.my-work-sheet .my-work-sheet__part h3 {
+  margin: 0;
+  color: var(--standard-shade);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+}
+
+.my-work-sheet__error {
+  color: var(--standard-danger);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+}
+
+.my-work-row-sub {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.my-work-row-sub small {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.my-work-sentinel {
+  height: 1px;
+}
+
+@media (max-width: 767px) {
+  .my-work-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .my-work-chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  .my-work-chips .standard-filter-chip {
+    flex: 0 0 auto;
+  }
+}
+
+@media (min-width: 768px) {
+  .my-work-counters {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .my-work-card {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .my-work-card__name {
+    min-height: var(--standard-tap-computer);
+  }
+
+  .my-work-card__actions {
+    flex: 0 0 auto;
+    align-items: stretch;
+  }
+
+  .my-work-card__actions .standard-button-wrap {
+    width: auto;
+  }
+}

@@ -1,125 +1,353 @@
-import { rowsById } from '@/lib/records/largeCollections';
-import { useClientListClock } from '@/pages/Clients/lib/useClientListClock';
-import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
-import CollectionPager from '@/components/ui/CollectionPager';
-import { loadSalesPolicy } from '@/lib/appSales/client';
-import { Fragment, lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ArrowUpRight, Phone, MessageCircle, CalendarDays, Inbox, Plus, History } from 'lucide-react';
-import { useAppStore } from '@/stores/appStore';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { PhoneIncoming, X } from 'lucide-react';
+import { Button, IconButton } from '@/components/ui/standard/Button';
+import { FilterChip, StatusChip } from '@/components/ui/standard/Chips';
+import { formatDate, toDateValue } from '@/components/ui/standard/dates';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { TextField } from '@/components/ui/standard/Field';
+import { icons } from '@/components/ui/standard/icons';
+import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
+import { Num } from '@/components/ui/standard/Num';
+import { PageTop } from '@/components/ui/standard/PageTop';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
+import { useListState } from '@/components/ui/standard/useListState';
 import { useCanAccessPage } from '@/hooks/usePermission';
+import { loadSalesPolicy } from '@/lib/appSales/client';
+import { useAccessStore } from '@/lib/access/useAccess';
+import { whatsappUrl } from '@/lib/phone';
+import { rowsById } from '@/lib/records/largeCollections';
+import { fieldBySlug } from '@/pages/Clients/lib/clientView';
+import { useClientListClock } from '@/pages/Clients/lib/useClientListClock';
+import { useClientWhatsApp } from '@/pages/Clients/lib/useClientWhatsApp';
+import { useAppStore } from '@/stores/appStore';
 import { buildFollowupTasks, buildWaitingTasks, byCallSlot, byPriority, isWaitingForCustomer, priorityTier, tasksForRep, type FollowupTask } from './lib/myWork';
-import FollowupTaskCard from './components/FollowupTaskCard';
-import AllFollowupsList from './components/AllFollowupsList';
 import { matchesNameOrPhone } from './lib/salesClientFilters';
 import { ALL_KINDS, callKind, kindTabs, whatsappKind } from './lib/taskKinds';
-import CallsSection from './components/CallsSection';
-import ObligationsPanel from './components/ObligationCard';
-import QualityCorrections from './components/QualityCorrections';
-import DutyLine from './components/DutyLine';
-import { useClientWhatsApp } from '@/pages/Clients/lib/useClientWhatsApp';
-import './workQueueTabs.css';
+import { ALL_FOLLOWUP_FILTERS, AllFollowups } from './components/work/AllFollowups';
+import { matchingObligations, showsWaitingMessages, useResponseBoard, WaitingMessages } from './components/work/WaitingMessages';
+import { DutyLine, QualityCorrections } from './components/work/WorkNotices';
+import { AppointmentsList, TaskLaneList, WORK_PAGE } from './components/work/WorkLists';
+import { WorkTaskCard } from './components/work/WorkTaskCard';
+import { lateCount, WORK_LANES, type WorkLane } from './components/work/workRules';
+import { workText } from './components/work/workText';
+import '@/components/ui/standard/tokens.css';
+import './components/work/myWork.css';
+
 const TaskChatModal = lazy(() => import('./components/TaskChatModal'));
 
-type Lane = 'calls' | 'whatsapp' | 'appointments' | 'all';
 const idOf = (v: unknown): string => String(Array.isArray(v) ? v[0] ?? '' : v ?? '');
-/** `simple`: a field rep's My Work — their own tasks only, no team switch; New client is in Tools. */
+/** The URL names My Work keeps (F5): the kind chip and the «كل المتابعات» filters. */
+const EXTRAS = ['kind', ...ALL_FOLLOWUP_FILTERS];
+const TEAM = 'team';
+
+/** A card has an action to press: a call button (disabled without a number) or a WhatsApp way in. */
+const hasAction = (task: FollowupTask) => task.channel !== 'whatsapp' || Boolean(task.clientId) || Boolean(whatsappUrl(task.phone));
+
+/**
+ * My Work («عملي»), the Sales workspace home (L6, "what do I do now"). From the top: the title with today's date, the
+ * duty line, search with the manager's team switch and «عميل جديد», then the calls waiting for a result or callback
+ * and the customer messages waiting for a reply (the owner's order, 2026-10-13), the quality corrections to read, the
+ * four lane counters that open their list (L6.2), and the chosen lane — late work before today's, each card with its
+ * one action (L6.1). The first card's action is the screen's one main button (P1.2). The lane, kind, search, team
+ * switch and every «كل المتابعات» filter live in the URL, so back brings them back (F5). PARITY.md lists what is kept.
+ *
+ * `simple`: a field rep's My Work — their own tasks only, no team switch; New client is in Tools.
+ */
 export default function AppMyWork({ simple = false }: { simple?: boolean } = {}) {
-    const { models, records, users, currentUserId, language, initialized } = useAppStore();
-    const isAr = language === 'ar';
-    const navigate = useNavigate();
-    const canOverview = useCanAccessPage('sw_overview');
-    const { openWhatsApp } = useClientWhatsApp();
-    const [taskPopup, setTaskPopup] = useState<string | null>(null);
-    const [lane, setLaneState] = useState<Lane>('calls');
-    // The kind tab inside the calls / WhatsApp lane (owner, 2026-10-18); a new lane starts on «All».
-    const [kind, setKind] = useState<string>(ALL_KINDS);
-    const setLane = (l: Lane) => { setLaneState(l); setKind(ALL_KINDS); };
-    const [team, setTeam] = useState(false);
-    const [search, setSearch] = useState('');
-    const [hotLeadMinutes, setHotLeadMinutes] = useState(5);
-    const [policyError, setPolicyError] = useState(false);
-    useEffect(() => {
-      let cancelled = false;
-      void loadSalesPolicy(currentUserId ?? '').then(policy => {
-        if (!cancelled) { setHotLeadMinutes(policy.hot_lead_minutes); setPolicyError(false); }
-      }).catch(error => {
-        console.error('[sales policy] could not load the configured response target', error);
-        if (!cancelled) setPolicyError(true);
-      });
-      return () => { cancelled = true; };
-    }, [currentUserId]);
-    const now = useClientListClock();
-    const rows = (name: string) => { const m = models.find(m => m.name === name); return m ? records[m.id] ?? [] : []; };
-    const followups = rows('followups');
-    const clients = rowsById(rows('clients'));
-    const scope = (list: FollowupTask[]) => team && canOverview ? list : tasksForRep(list, currentUserId);
-    const tasks = useMemo(() => scope(buildFollowupTasks(followups, clients, now)).filter(t => !isWaitingForCustomer(t)).sort(byPriority(now)), [followups, clients, now, team, canOverview, currentUserId]);
-    const waiting = useMemo(() => scope(buildWaitingTasks(followups, clients, now)), [followups, clients, now, team, canOverview, currentUserId]);
-    const rawTasks = rowsById(followups);
-    // A WhatsApp task opens its follow-up popup (owner, 2026-10-18): the context first, then the
-    // conversation on the number to answer on (TaskChatModal).
-    const openTaskChat = (t: FollowupTask) => setTaskPopup(t.followupId);
-    // The Calls section (top): calls to register, missed calls, clients who called about a task.
-    const callWork = [...tasks, ...waiting].filter(t => t.callSlot).sort(byCallSlot);
-    const buckets: Record<Exclude<Lane, 'appointments' | 'all'>, FollowupTask[]> = {
-        calls: tasks.filter(t => t.channel === 'call' && !t.callSlot),
-        // Replies and due messages keep their priority; waiting messages stay
-        // visible in the same tab, including those scheduled for a future day.
-        whatsapp: [...tasks, ...waiting].filter(t => t.channel === 'whatsapp' && !t.callSlot),
-    };
-    const appointments = rows('appointments').filter(r => (team && canOverview || idOf(r.data.sales_rep) === currentUserId || clients.get(idOf(r.data.client_id))?.data.client_owner === currentUserId)
-        && !['completed', 'cancelled'].includes(String(r.data.appointment_status))).sort((a, b) => String(a.data.appointment_date).localeCompare(String(b.data.appointment_date)));
-    const lanes = [
-        { id: 'calls', en: 'Call tasks', ar: 'مهام الاتصال', icon: Phone, count: buckets.calls.length },
-        { id: 'whatsapp', en: 'WhatsApp messages', ar: 'رسائل واتساب', icon: MessageCircle, count: buckets.whatsapp.length },
-        { id: 'appointments', en: 'Appointments', ar: 'المواعيد', icon: CalendarDays, count: appointments.length },
-        // Every follow-up, past, current and upcoming, searchable and filterable (owner, 2026-10-13).
-        { id: 'all', en: 'All follow-ups', ar: 'كل المتابعات', icon: History, count: followups.length },
-    ] as const;
-    // Same rule as the Clients page: 05…, 9665…, +9665… and Arabic digits all find the client.
-    const matchesSearch = (name: unknown, phone: unknown = '') => matchesNameOrPhone(name == null ? null : String(name), phone == null ? null : String(phone), search);
-    const kindOf = lane === 'whatsapp' ? whatsappKind : callKind;
-    const laneTasks = lane === 'appointments' || lane === 'all' ? [] : buckets[lane].filter(t => matchesSearch(t.clientName, t.phone));
-    const kinds = kindTabs(laneTasks, kindOf);
-    // A kind that emptied (its last task done, or the search hides it) falls back to «All».
-    const activeKind = kinds.some(k => k.key === kind) ? kind : ALL_KINDS;
-    const visible = activeKind === ALL_KINDS ? laneTasks : laneTasks.filter(t => kindOf(t).key === activeKind);
-    const visibleAppointments = appointments.filter(r => {
-        const client = clients.get(idOf(r.data.client_id));
-        return matchesSearch(r.data.client_name ?? client?.data.client_name, client?.data.phone_number);
+  const models = useAppStore((s) => s.models);
+  const records = useAppStore((s) => s.records);
+  const users = useAppStore((s) => s.users);
+  const currentUserId = useAppStore((s) => s.currentUserId);
+  const initialized = useAppStore((s) => s.initialized);
+  const language = useStandardLanguage();
+  const isAr = language === 'ar';
+  const t = workText(language);
+  const navigate = useNavigate();
+  const location = useLocation();
+  const narrow = useNarrowScreen();
+  const canOverview = useCanAccessPage('sw_overview');
+  // The section's own key (the Sales tab's guard); read only to draw the no-access state (S4), it grants nothing.
+  const canOpen = useCanAccessPage('sw_work_queue');
+  const accessReady = useAccessStore((s) => s.status === 'ready');
+  const { openWhatsApp } = useClientWhatsApp();
+  const [taskPopup, setTaskPopup] = useState<string | null>(null);
+
+  const list = useListState('work', { view: 'calls', extras: EXTRAS, pageSize: WORK_PAGE });
+  const lane: WorkLane = (WORK_LANES as string[]).includes(list.view) ? (list.view as WorkLane) : 'calls';
+  const team = list.filters.includes(TEAM) && canOverview && !simple;
+  const search = list.search;
+  // A new lane starts on «الكل» (owner, 2026-10-18) and on its first 50.
+  const setLane = (next: WorkLane) => { list.setView(next); list.setExtra('kind', ''); };
+  const returnTo = `${location.pathname}${list.query}`;
+
+  const [hotLeadMinutes, setHotLeadMinutes] = useState(5);
+  const [policyFailures, setPolicyFailures] = useState(0);
+  const [policyClosed, setPolicyClosed] = useState(0);
+  const loadPolicy = async () => {
+    try {
+      const policy = await loadSalesPolicy(currentUserId ?? '');
+      setHotLeadMinutes(policy.hot_lead_minutes);
+      setPolicyFailures(0);
+    } catch (error) {
+      console.error('[sales policy] could not load the configured response target', error);
+      setPolicyFailures((n) => n + 1);
+      throw error;
+    }
+  };
+  useEffect(() => {
+    let cancelled = false;
+    void loadSalesPolicy(currentUserId ?? '').then((policy) => {
+      if (!cancelled) { setHotLeadMinutes(policy.hot_lead_minutes); setPolicyFailures(0); }
+    }).catch((error) => {
+      console.error('[sales policy] could not load the configured response target', error);
+      if (!cancelled) setPolicyFailures((n) => n + 1);
     });
-    const workPage = useCollectionPagination(visible, JSON.stringify([lane, activeKind, team, search, currentUserId, isAr]));
-    const appointmentPage = useCollectionPagination(visibleAppointments, JSON.stringify([lane, team, search, currentUserId, isAr]));
-    if (!initialized)
-        return <p role="status">{isAr ? 'جارٍ تحميل العمل…' : 'Loading your work…'}</p>;
-    if (!models.some(m => m.name === 'followups'))
-        return <p className="app-notice">{isAr ? 'بيانات المتابعات غير متاحة لهذا الحساب.' : 'Follow-up data is unavailable for this account.'}</p>;
-    return <div className="app-work">
-      {policyError && <p role="alert" className="app-notice">{isAr ? 'تعذر تحميل هدف سرعة الاستجابة. الأوقات المعروضة مؤقتة حتى استعادة الإعدادات.' : 'The response target could not be loaded. Displayed timings are provisional until settings recover.'}</p>}
-    {/* The duty roster: which duties I hold right now. */}
-    <DutyLine isAr={isAr}/>
-    <div className="app-toolbar"><input aria-label={isAr ? 'بحث في العمل' : 'Search work'} placeholder={isAr ? 'ابحث باسم العميل أو رقمه' : 'Find a client or phone number'} value={search} onChange={e => setSearch(e.target.value)}/>{canOverview && !simple && <label><input type="checkbox" checked={team} onChange={e => setTeam(e.target.checked)}/>{isAr ? 'الفريق' : 'Team work'}</label>}{!simple && <button className="app-button" onClick={() => navigate('/model/clients/new')}><Plus size={16}/>{isAr ? 'عميل جديد' : 'New client'}</button>}</div>
-    {/* Incoming and missed calls come first (owner, 2026-10-13). */}
-    <CallsSection tasks={callWork.filter(t => matchesSearch(t.clientName, t.phone))} rawTasks={rawTasks} now={now} isAr={isAr} hotLeadMinutes={hotLeadMinutes} returnTo="/sales-workspace/work-queue" navigate={navigate} onWhatsApp={(id, phone) => id && openWhatsApp(id, phone)}/>
-    {/* Level Zero: customer messages waiting for a reply. */}
-    <ObligationsPanel isAr={isAr} all={team && canOverview} search={search} navigate={navigate} onWhatsApp={openWhatsApp}/>
-    {/* Level Zero phase 5: corrections from the employee's own quality reviews. */}
-    <QualityCorrections isAr={isAr}/>
-    <nav className="app-work-tabs" aria-label={isAr ? 'أقسام العمل' : 'Work categories'}>{lanes.map(l => <button type="button" key={l.id} aria-current={lane === l.id ? 'page' : undefined} className={lane === l.id ? 'active' : ''} onClick={() => setLane(l.id)}><l.icon size={17}/><span>{isAr ? l.ar : l.en}</span><b>{l.count}</b></button>)}</nav>
-    <section aria-label={isAr ? lanes.find(l => l.id === lane)!.ar : lanes.find(l => l.id === lane)!.en}>
-    {(lane === 'calls' || lane === 'whatsapp') && kinds.length > 2 && <div className="app-af-when" role="group" aria-label={isAr ? 'نوع المهمة' : 'Task type'}>{kinds.map(k => <button type="button" key={k.key} aria-pressed={activeKind === k.key} className={activeKind === k.key ? 'active' : ''} onClick={() => setKind(k.key)}>{isAr ? k.ar : k.en}<b>{k.count}</b></button>)}</div>}
-    {lane !== 'all' && <CollectionPager pagination={lane === 'appointments' ? appointmentPage : workPage} isAr={isAr} />}
-    {lane === 'all' ? <AllFollowupsList followups={followups} clients={clients} users={users} now={now} search={search} isAr={isAr} navigate={navigate}/>
-    : lane === 'appointments' ? <div className="app-record-list">{visibleAppointments.length ? appointmentPage.items.map(r => <button key={r.id} onClick={() => navigate(`/model/appointments/${r.id}`)}><CalendarDays size={18}/><span><strong>{String(r.data.client_name ?? clients.get(idOf(r.data.client_id))?.data.client_name ?? '')}</strong><small>{new Date(String(r.data.appointment_date)).toLocaleString(isAr ? 'ar-SA' : 'en-GB', { timeZone: 'Asia/Riyadh' })}</small></span><span className="app-chip">{String(r.data.appointment_status ?? 'scheduled')}</span><ArrowUpRight size={18}/></button>) : <Empty isAr={isAr}/>}</div>
-            : <ul className="app-task-list">{visible.length ? workPage.items.map(t => <Fragment key={t.followupId}>
-      {rawTasks.get(t.followupId)?.data.initial_contact_satisfied === true && <li className="app-notice">{isAr ? 'تم الرد على المكالمة الواردة — سجّل النتيجة، لا يلزم اتصال أول آخر.' : 'Inbound call answered — record its outcome. Another initial call is unnecessary.'}</li>}
-      <FollowupTaskCard onOpenChat={openTaskChat} callback={!!rawTasks.get(t.followupId)?.data.missed_call_id} contactSatisfied={rawTasks.get(t.followupId)?.data.initial_contact_satisfied === true} hotLeadMinutes={hotLeadMinutes} task={t} tier={priorityTier(t, now)} isAr={isAr} returnTo="/sales-workspace/work-queue" navigate={navigate} onWhatsApp={(id, phone) => id && openWhatsApp(id, phone)}/>
-    </Fragment>) : <li><Empty isAr={isAr}/></li>}</ul>}
-    </section>
-    {taskPopup && <Suspense fallback={null}><TaskChatModal taskId={taskPopup} onClose={() => setTaskPopup(null)}/></Suspense>}
-  </div>;
+    return () => { cancelled = true; };
+  }, [currentUserId]);
+
+  const now = useClientListClock();
+  const rows = (name: string) => { const m = models.find((model) => model.name === name); return m ? records[m.id] ?? [] : []; };
+  const followups = rows('followups');
+  const clients = rowsById(rows('clients'));
+  const scope = (tasks: FollowupTask[]) => (team ? tasks : tasksForRep(tasks, currentUserId));
+  const tasks = useMemo(() => scope(buildFollowupTasks(followups, clients, now)).filter((task) => !isWaitingForCustomer(task)).sort(byPriority(now)), [followups, clients, now, team, currentUserId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const waiting = useMemo(() => scope(buildWaitingTasks(followups, clients, now)), [followups, clients, now, team, currentUserId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rawTasks = rowsById(followups);
+  // A WhatsApp task opens its follow-up pop-up (owner, 2026-10-18): the context first, then the conversation.
+  const openTaskChat = (task: FollowupTask) => setTaskPopup(task.followupId);
+  // Same rule as the Clients page: 05…, 9665…, +9665… and Arabic digits all find the client.
+  const matchesSearch = (name: unknown, phone: unknown = '') => matchesNameOrPhone(name == null ? null : String(name), phone == null ? null : String(phone), search);
+
+  // The calls section (top): calls to register, missed calls, clients who called about a task.
+  const callWork = [...tasks, ...waiting].filter((task) => task.callSlot).sort(byCallSlot);
+  const callsShown = callWork.filter((task) => matchesSearch(task.clientName, task.phone));
+  const buckets: Record<'calls' | 'whatsapp', FollowupTask[]> = {
+    calls: tasks.filter((task) => task.channel === 'call' && !task.callSlot),
+    // Replies and due messages keep their priority; waiting messages stay in the same lane, after them.
+    whatsapp: [...tasks, ...waiting].filter((task) => task.channel === 'whatsapp' && !task.callSlot),
+  };
+  const allAppointments = rows('appointments');
+  const appointments = allAppointments.filter((r) => (team || idOf(r.data.sales_rep) === currentUserId || clients.get(idOf(r.data.client_id))?.data.client_owner === currentUserId)
+    && !['completed', 'cancelled'].includes(String(r.data.appointment_status))).sort((a, b) => String(a.data.appointment_date).localeCompare(String(b.data.appointment_date)));
+  const counts: Record<WorkLane, number> = { calls: buckets.calls.length, whatsapp: buckets.whatsapp.length, appointments: appointments.length, all: followups.length };
+  const lates: Record<WorkLane, number> = { calls: lateCount(buckets.calls), whatsapp: lateCount(buckets.whatsapp), appointments: 0, all: 0 };
+
+  const kindOf = lane === 'whatsapp' ? whatsappKind : callKind;
+  const laneTasks = lane === 'appointments' || lane === 'all' ? [] : buckets[lane].filter((task) => matchesSearch(task.clientName, task.phone));
+  const kinds = kindTabs(laneTasks, kindOf);
+  // A kind that emptied (its last task done, or the search hides it) falls back to «الكل».
+  const requestedKind = list.extras.kind || ALL_KINDS;
+  const activeKind = kinds.some((k) => k.key === requestedKind) ? requestedKind : ALL_KINDS;
+  const visible = activeKind === ALL_KINDS ? laneTasks : laneTasks.filter((task) => kindOf(task).key === activeKind);
+  const visibleAppointments = appointments.filter((r) => {
+    const client = clients.get(idOf(r.data.client_id));
+    return matchesSearch(r.data.client_name ?? client?.data.client_name, client?.data.phone_number);
+  });
+
+  // The loaded count starts over on a new lane, kind, search or scope; a count restored from the URL survives.
+  const resetKey = `${lane}|${activeKind}|${search}|${team}|${currentUserId}`;
+  const lastReset = useRef(resetKey);
+  useEffect(() => {
+    if (lastReset.current === resetKey) return;
+    lastReset.current = resetKey;
+    list.setLimit(WORK_PAGE);
+  }, [resetKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const responses = useResponseBoard(team);
+  const messages = matchingObligations(responses.board, search);
+  const messagesShown = showsWaitingMessages(responses.board, messages.length, responses.failures);
+
+  // P1.2: one main button — the first card on the screen that has an action; «عميل جديد» when there is none.
+  const firstActionable = (items: FollowupTask[]) => items.find(hasAction)?.followupId ?? null;
+  const callsMain = firstActionable(callsShown);
+  const messagesMain = !callsMain && messagesShown && messages.some((o) => o.chat_record_id || o.client_id);
+  const laneMain = !callsMain && !messagesMain && (lane === 'calls' || lane === 'whatsapp')
+    ? firstActionable(visible.slice(0, Math.max(list.limit, WORK_PAGE)))
+    : null;
+  const mainTask = callsMain ?? laneMain;
+
+  const appointmentStatus = fieldBySlug(models.find((m) => m.name === 'appointments') ?? null, 'appointment_status');
+  const appointmentLabel = (value: string) => {
+    const option = appointmentStatus?.options?.find((o) => o.value === value);
+    return option ? (isAr ? option.label_ar : option.label_en) || value : value;
+  };
+
+  const nothing = !followups.length && !allAppointments.length && !(responses.board?.obligations.length);
+  const status: ScreenStatus = !initialized ? 'loading'
+    : !models.some((m) => m.name === 'followups') ? 'failed'
+      : accessReady && !canOpen ? 'no-access'
+        : nothing ? (responses.settled ? 'empty' : 'loading')
+          : 'ready';
+  const openNewClient = () => navigate('/model/clients/new');
+
+  const card = (task: FollowupTask, chat: boolean) => (
+    <WorkTaskCard
+      key={task.followupId}
+      task={task}
+      tier={priorityTier(task, now)}
+      now={now}
+      language={language}
+      returnTo={returnTo}
+      navigate={navigate}
+      onWhatsApp={openWhatsApp}
+      onOpenChat={chat ? openTaskChat : undefined}
+      hotLeadMinutes={hotLeadMinutes}
+      callback={!!rawTasks.get(task.followupId)?.data.missed_call_id}
+      contactSatisfied={rawTasks.get(task.followupId)?.data.initial_contact_satisfied === true}
+      main={task.followupId === mainTask}
+    />
+  );
+  const callsLate = lateCount(callsShown);
+  const today = new Date(now);
+
+  return (
+    <div className="my-work" dir={standardDirection(language)}>
+      <PageTop title={t.title} subtitle={formatDate(toDateValue(today), today, language)} phone={narrow} />
+      {/* The duty roster: which duties I hold right now. */}
+      <DutyLine language={language} />
+      {policyFailures > 0 && policyFailures !== policyClosed && (
+        <FailureBanner message={t.policyFailed} attempt={policyFailures} onRetry={loadPolicy} onClose={() => setPolicyClosed(policyFailures)} />
+      )}
+      <ScreenState
+        status={status}
+        loading={{ variant: 'cards', label: t.loading }}
+        empty={{
+          message: [t.empty, simple ? '' : t.emptyAdd].filter(Boolean).join(' '),
+          action: simple ? undefined : { label: t.newClient, icon: <icons.plus />, onClick: openNewClient },
+        }}
+        failed={{ message: t.failed, onRetry: () => { window.location.reload(); } }}
+      >
+        <div className="my-work">
+          <div className="my-work-toolbar">
+            <div className="my-work-toolbar__search">
+              <TextField
+                type="search"
+                label={t.search}
+                placeholder={t.searchPlaceholder}
+                value={search}
+                onChange={(value) => list.setSearch(value)}
+                autoComplete="off"
+                suffix={search ? <IconButton label={isAr ? 'مسح البحث' : 'Clear search'} icon={<X />} onClick={() => list.setSearch('')} /> : undefined}
+              />
+            </div>
+            {canOverview && !simple && (
+              <FilterChip pressed={team} onChange={(pressed) => list.setFilters(pressed ? [TEAM] : [])}>{t.team}</FilterChip>
+            )}
+            {!simple && (
+              <Button tone={mainTask || messagesMain ? 'secondary' : 'main'} icon={<icons.plus />} onClick={openNewClient}>{t.newClient}</Button>
+            )}
+          </div>
+
+          {/* Incoming and missed calls come first (owner, 2026-10-13). */}
+          <section className="my-work-section" aria-labelledby="my-work-calls">
+            <div className="my-work-section__head">
+              <h2 id="my-work-calls"><PhoneIncoming aria-hidden="true" />{t.calls} <Num className="my-work-section__count">{callsShown.length}</Num></h2>
+              {callsLate > 0 && <StatusChip tone="danger"><Num>{t.lateCount(callsLate)}</Num></StatusChip>}
+            </div>
+            {!callsShown.length
+              ? <p className="my-work-section__empty">{t.callsEmpty}</p>
+              : <ul className="my-work-list">{callsShown.map((task) => card(task, false))}</ul>}
+          </section>
+
+          {/* Level Zero: customer messages waiting for a reply. */}
+          <WaitingMessages
+            language={language}
+            board={responses.board}
+            failures={responses.failures}
+            reload={responses.reload}
+            all={team}
+            search={search}
+            mainFirst={messagesMain}
+            onWhatsApp={openWhatsApp}
+          />
+
+          {/* Level Zero phase 5: corrections from the employee's own quality reviews. */}
+          <QualityCorrections language={language} />
+
+          {/* L6.2: each number is a counter that opens its list. */}
+          <section className="my-work-counters" aria-label={t.counters}>
+            {WORK_LANES.map((key) => (
+              <button
+                key={key}
+                type="button"
+                className="my-work-counter"
+                aria-pressed={lane === key}
+                aria-controls="my-work-lane"
+                onClick={() => setLane(key)}
+              >
+                <Num className="my-work-counter__number">{counts[key]}</Num>
+                <span className="my-work-counter__label">{t.lanes[key]}</span>
+                {lates[key] > 0 && <span className="my-work-counter__late"><Num>{t.lateOf(lates[key])}</Num></span>}
+              </button>
+            ))}
+          </section>
+
+          <section id="my-work-lane" className="my-work-section" aria-labelledby="my-work-lane-title">
+            <div className="my-work-section__head">
+              <h2 id="my-work-lane-title">{t.lanes[lane]}</h2>
+            </div>
+            {(lane === 'calls' || lane === 'whatsapp') && kinds.length > 2 && (
+              <div className="my-work-chips" role="group" aria-label={t.kind}>
+                {kinds.map((k) => (
+                  <FilterChip
+                    key={k.key}
+                    pressed={activeKind === k.key}
+                    onChange={() => list.setExtra('kind', k.key === ALL_KINDS || activeKind === k.key ? '' : k.key)}
+                  >
+                    <span>{isAr ? k.ar : k.en}</span>
+                    <Num>{k.count}</Num>
+                  </FilterChip>
+                ))}
+              </div>
+            )}
+            {lane === 'all' ? (
+              <AllFollowups
+                followups={followups}
+                clients={clients}
+                users={users}
+                now={now}
+                search={search}
+                extras={list.extras}
+                onFilterChange={(name, value) => list.setExtra(name, value)}
+                onClearFilters={() => ALL_FOLLOWUP_FILTERS.forEach((name) => list.setExtra(name, ''))}
+                language={language}
+                navigate={navigate}
+                returnTo={returnTo}
+                limit={list.limit}
+                onLimitChange={list.setLimit}
+                resetKey={`${list.resetKey}|${team}`}
+              />
+            ) : lane === 'appointments' ? (
+              <AppointmentsList
+                appointments={visibleAppointments}
+                clients={clients}
+                statusLabel={appointmentLabel}
+                now={now}
+                language={language}
+                onOpen={(id) => navigate(`/model/appointments/${id}`)}
+                limit={list.limit}
+                onLimitChange={list.setLimit}
+                resetKey={`${list.resetKey}|${team}`}
+                filtered={search.trim().length > 0}
+              />
+            ) : (
+              <TaskLaneList
+                tasks={visible}
+                now={now}
+                limit={list.limit}
+                onLimitChange={list.setLimit}
+                language={language}
+                emptyText={t.laneEmpty}
+                renderCard={(task) => card(task, true)}
+              />
+            )}
+          </section>
+        </div>
+      </ScreenState>
+      {status === 'empty' && <QualityCorrections language={language} />}
+      {taskPopup && <Suspense fallback={null}><TaskChatModal taskId={taskPopup} onClose={() => setTaskPopup(null)} /></Suspense>}
+    </div>
+  );
 }
-function Empty({ isAr }: {
-    isAr: boolean;
-}) { return <div className="app-empty"><Inbox size={30}/><h3>{isAr ? 'لا يوجد عمل في هذه القائمة' : 'Nothing in this lane'}</h3><p>{isAr ? 'تظهر هنا الأعمال المتاحة لك عند وصولها.' : 'Work available to you will appear here as it arrives.'}</p></div>; }

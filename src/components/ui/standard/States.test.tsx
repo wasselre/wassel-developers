@@ -1,0 +1,139 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EmptyState, LoadingShapes, NoAccessState, ScreenState, type ScreenStateProps } from './States';
+import { useDelayedFlag } from './useDelayedFlag';
+
+const language = vi.hoisted(() => ({ value: 'ar' }));
+vi.mock('@/stores/appStore', () => ({
+  useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: language.value }),
+}));
+
+let renderer: ReactTestRenderer | null = null;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal('window', globalThis);
+  language.value = 'ar';
+});
+
+afterEach(() => {
+  if (renderer) act(() => renderer!.unmount());
+  renderer = null;
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const props = (status: ScreenStateProps['status']): ScreenStateProps => ({
+  status,
+  loading: { variant: 'list', label: 'جارٍ تحميل العملاء' },
+  empty: { message: 'سيظهر عملاؤك هنا عندما تضيف أول عميل.', action: { label: 'إضافة عميل', onClick: () => undefined } },
+  failed: { message: 'تعذّر تحميل العملاء: لا يوجد اتصال.', onRetry: () => undefined },
+  noAccess: { grantedBy: 'ماجد (المدير)', onRequest: () => undefined },
+  children: <p>قائمة العملاء</p>,
+});
+
+function Flag({ active }: { active: boolean }) {
+  return <span>{String(useDelayedFlag(active, 300))}</span>;
+}
+
+describe('useDelayedFlag', () => {
+  it('turns on only after the delay and off at once', () => {
+    act(() => { renderer = create(<Flag active />); });
+    expect(renderer!.root.findByType('span').props.children).toBe('false');
+    act(() => { vi.advanceTimersByTime(299); });
+    expect(renderer!.root.findByType('span').props.children).toBe('false');
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(renderer!.root.findByType('span').props.children).toBe('true');
+    act(() => { renderer!.update(<Flag active={false} />); });
+    expect(renderer!.root.findByType('span').props.children).toBe('false');
+  });
+});
+
+describe('the five states', () => {
+  it('draws the empty state with its icon, one line and the first action as the main button', () => {
+    const html = renderToStaticMarkup(<EmptyState message="سيظهر عملاؤك هنا." action={{ label: 'إضافة عميل', onClick: () => undefined }} />);
+    expect(html).toContain('aria-hidden="true"');
+    expect(html).toContain('سيظهر عملاؤك هنا.');
+    expect(html).toContain('data-tone="main"');
+    expect(html).toContain('إضافة عميل');
+  });
+
+  it('keeps the loading region busy and shows the shapes only after 300 ms, without a spinner', () => {
+    act(() => { renderer = create(<LoadingShapes variant="record" label="جارٍ تحميل سارة" />); });
+    const region = () => renderer!.root.findByProps({ role: 'status' });
+    expect(region().props['aria-busy']).toBe('true');
+    expect(renderer!.root.findAll((node) => node.props.className === 'standard-loading__record')).toHaveLength(0);
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(renderer!.root.findAll((node) => node.props.className === 'standard-loading__record')).toHaveLength(1);
+    expect(JSON.stringify(renderer!.toJSON())).toContain('جارٍ تحميل سارة');
+    expect(JSON.stringify(renderer!.toJSON())).not.toContain('spinner');
+  });
+
+  it('draws each layout variant', () => {
+    for (const variant of ['list', 'cards', 'record', 'form'] as const) {
+      act(() => { renderer = create(<LoadingShapes variant={variant} delay={0} />); });
+      act(() => { vi.runOnlyPendingTimers(); });
+      expect(renderer!.root.findAll((node) => node.props.className === `standard-loading__${variant}`)).toHaveLength(1);
+      act(() => renderer!.unmount());
+      renderer = null;
+    }
+  });
+
+  it('says who gives access, offers the request, and confirms it in the past tense', async () => {
+    const onRequest = vi.fn(async () => undefined);
+    await act(async () => { renderer = create(<NoAccessState grantedBy="ماجد (المدير)" onRequest={onRequest} />); });
+    const text = () => JSON.stringify(renderer!.toJSON());
+    expect(text()).toContain('يمنحك الوصول:');
+    expect(text()).toContain('ماجد (المدير)');
+    expect(text()).not.toMatch(/40[13]|error/i);
+    await act(async () => { renderer!.root.findByType('button').props.onClick({ preventDefault() {} }); await Promise.resolve(); });
+    expect(onRequest).toHaveBeenCalledTimes(1);
+    expect(text()).toContain('أرسلنا طلبك إلى ماجد (المدير).');
+    expect(renderer!.root.findAllByType('button')).toHaveLength(0);
+  });
+
+  it('tells the person when the access request did not go', async () => {
+    await act(async () => { renderer = create(<NoAccessState grantedBy="ماجد" onRequest={() => Promise.reject(new Error('500'))} />); });
+    await act(async () => { renderer!.root.findByType('button').props.onClick({ preventDefault() {} }); await Promise.resolve(); await Promise.resolve(); });
+    const alert = renderer!.root.findByProps({ role: 'alert' });
+    expect(alert.props.children).toContain('لم يُرسل الطلب');
+    expect(alert.props.children).not.toContain('500');
+  });
+
+  it('follows the English app language', () => {
+    language.value = 'en';
+    const html = renderToStaticMarkup(<NoAccessState grantedBy="Majed (manager)" onRequest={() => undefined} />);
+    expect(html).toContain('dir="ltr"');
+    expect(html).toContain('Request access');
+  });
+});
+
+describe('ScreenState', () => {
+  it('draws the right state for each status', () => {
+    expect(renderToStaticMarkup(<ScreenState {...props('loading')} />)).toContain('aria-busy="true"');
+    expect(renderToStaticMarkup(<ScreenState {...props('empty')} />)).toContain('إضافة عميل');
+    const failed = renderToStaticMarkup(<ScreenState {...props('failed')} />);
+    expect(failed).toContain('role="alert"');
+    expect(failed).toContain('إعادة المحاولة');
+    expect(failed).not.toContain('aria-label="إغلاق"');
+    expect(renderToStaticMarkup(<ScreenState {...props('no-access')} />)).toContain('اطلب الوصول');
+    const ready = renderToStaticMarkup(<ScreenState {...props('ready')} />);
+    expect(ready).toContain('قائمة العملاء');
+    expect(ready).not.toContain('role="alert"');
+  });
+
+  it('keeps the content mounted behind a later failure so what was typed stays', () => {
+    act(() => { renderer = create(<ScreenState {...props('ready')} />); });
+    const content = renderer!.root.findByProps({ className: 'standard-screen-state__content' });
+    act(() => { renderer!.update(<ScreenState {...props('failed')} />); });
+    expect(content.props.hidden).toBe(true);
+    expect(renderer!.root.findByProps({ className: 'standard-screen-state__content' })).toBe(content);
+    act(() => { renderer!.update(<ScreenState {...props('ready')} />); });
+    expect(content.props.hidden).toBe(false);
+  });
+
+  it('does not draw content that has never loaded', () => {
+    expect(renderToStaticMarkup(<ScreenState {...props('failed')} />)).not.toContain('قائمة العملاء');
+  });
+});

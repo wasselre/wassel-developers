@@ -10,7 +10,8 @@ export interface FailureBannerProps {
   message: string;
   attempt: number;
   onRetry?: () => void | Promise<void>;
-  onClose: () => void;
+  /** Leave out when the banner stands in place of content (S3) and cannot be closed. */
+  onClose?: () => void;
   retryLabel?: string;
   closeLabel?: string;
   retryFailedMessage?: string;
@@ -65,7 +66,7 @@ export function FailureBanner({
 
   const close = () => {
     operation.current += 1;
-    callbacks.current.onClose();
+    callbacks.current.onClose?.();
     window.setTimeout(restoreFocus, 0);
   };
 
@@ -96,12 +97,14 @@ export function FailureBanner({
         </div>
         {onRetry && <Button ref={retryButton} tone="secondary" busy={busy} onClick={() => { void retry(); }}>{retryText}</Button>}
       </div>
-      <IconButton
-        label={closeText}
-        icon={<X />}
-        className="standard-failure-banner__close"
-        onClick={close}
-      />
+      {onClose && (
+        <IconButton
+          label={closeText}
+          icon={<X />}
+          className="standard-failure-banner__close"
+          onClick={close}
+        />
+      )}
     </div>
   );
 }

@@ -1,0 +1,235 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Button } from './Button';
+import { FailureBanner } from './FailureBanner';
+import { icons, type StandardIcon } from './icons';
+import { standardDirection, useStandardLanguage } from './language';
+import { useDelayedFlag } from './useDelayedFlag';
+import { userFacingMessage } from './UserFacingError';
+import './tokens.css';
+import './States.css';
+
+const TEXT = {
+  ar: {
+    loading: 'جارٍ التحميل…',
+    noAccess: 'لا تملك صلاحية هنا',
+    grantedBy: 'يمنحك الوصول:',
+    request: 'اطلب الوصول',
+    requested: (who: string) => `أرسلنا طلبك إلى ${who}.`,
+    requestFailed: 'لم يُرسل الطلب: لا يوجد اتصال. اضغط «اطلب الوصول» مرة أخرى.',
+  },
+  en: {
+    loading: 'Loading…',
+    noAccess: 'You do not have access here',
+    grantedBy: 'Access is given by:',
+    request: 'Request access',
+    requested: (who: string) => `We sent your request to ${who}.`,
+    requestFailed: 'The request was not sent: no connection. Press “Request access” again.',
+  },
+} as const;
+
+export interface StateAction {
+  label: string;
+  onClick: () => void | Promise<void>;
+  icon?: ReactNode;
+}
+
+export interface EmptyStateProps {
+  /** One line saying what will appear here (W6). */
+  message: string;
+  /** The first action, drawn as the screen's main button (S1). */
+  action?: StateAction;
+  icon?: StandardIcon;
+}
+
+/** S1: an icon, one line of what will appear, and the first action as the main button. */
+export function EmptyState({ message, action, icon: Icon = icons.empty }: EmptyStateProps) {
+  const language = useStandardLanguage();
+  return (
+    <div className="standard-state standard-state--empty" dir={standardDirection(language)}>
+      <span className="standard-state__icon"><Icon /></span>
+      <p className="standard-state__message">{message}</p>
+      {action && <Button icon={action.icon} onClick={action.onClick}>{action.label}</Button>}
+    </div>
+  );
+}
+
+export type LoadingVariant = 'list' | 'cards' | 'record' | 'form';
+
+export interface LoadingShapesProps {
+  variant: LoadingVariant;
+  /** What is loading, read by screen readers ("جارٍ تحميل العملاء"). */
+  label?: string;
+  /** Milliseconds before the shapes appear (S2: 300). */
+  delay?: number;
+  rows?: number;
+}
+
+function Line({ width, tall = false }: { width: string; tall?: boolean }) {
+  return <span className={`standard-loading__line${tall ? ' standard-loading__line--tall' : ''}`} style={{ inlineSize: width }} />;
+}
+
+function Shapes({ variant, rows }: { variant: LoadingVariant; rows: number }) {
+  const count = Array.from({ length: rows }, (_, index) => index);
+  if (variant === 'list') {
+    return (
+      <div className="standard-loading__list">
+        {count.map((index) => (
+          <div key={index} className="standard-loading__row">
+            <span className="standard-loading__stack"><Line width={index % 2 ? '45%' : '60%'} tall /><Line width="35%" /></span>
+            <span className="standard-loading__chip" />
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (variant === 'cards') {
+    return (
+      <div className="standard-loading__cards">
+        {count.map((index) => (
+          <div key={index} className="standard-loading__card">
+            <Line width="55%" tall /><Line width="80%" /><Line width="40%" />
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (variant === 'record') {
+    return (
+      <div className="standard-loading__record">
+        <div className="standard-loading__identity">
+          <span className="standard-loading__avatar" />
+          <span className="standard-loading__stack"><Line width="50%" tall /><Line width="70%" /></span>
+        </div>
+        <span className="standard-loading__stage" />
+        <div className="standard-loading__card">
+          <Line width="30%" /><Line width="75%" tall /><Line width="60%" />
+          <span className="standard-loading__button" />
+        </div>
+        <div className="standard-loading__card"><Line width="85%" /><Line width="65%" /></div>
+      </div>
+    );
+  }
+  return (
+    <div className="standard-loading__form">
+      {count.map((index) => (
+        <div key={index} className="standard-loading__field"><Line width="30%" /><span className="standard-loading__box" /></div>
+      ))}
+      <span className="standard-loading__button" />
+    </div>
+  );
+}
+
+/** S2: shapes in the layout of the content, shown only after 300 ms, never a spinner over a blank page. */
+export function LoadingShapes({ variant, label, delay = 300, rows }: LoadingShapesProps) {
+  const language = useStandardLanguage();
+  const shown = useDelayedFlag(true, delay);
+  const count = rows ?? (variant === 'cards' ? 3 : 4);
+  return (
+    <div
+      className={`standard-loading standard-loading--${variant}`}
+      dir={standardDirection(language)}
+      role="status"
+      aria-busy="true"
+      aria-live="polite"
+      data-shown={shown || undefined}
+    >
+      {shown && (
+        <>
+          <span className="standard-visually-hidden">{label ?? TEXT[language].loading}</span>
+          <div aria-hidden="true"><Shapes variant={variant} rows={count} /></div>
+        </>
+      )}
+    </div>
+  );
+}
+
+export interface FailedStateProps {
+  /** What went wrong, what is safe, what to do (W4). */
+  message: string;
+  onRetry: () => void | Promise<void>;
+}
+
+/** S3: the failure banner in place of the content, with "إعادة المحاولة". */
+export function FailedState({ message, onRetry }: FailedStateProps) {
+  const language = useStandardLanguage();
+  return (
+    <div className="standard-state standard-state--failed" dir={standardDirection(language)}>
+      <FailureBanner message={message} attempt={1} onRetry={onRetry} />
+    </div>
+  );
+}
+
+export interface NoAccessStateProps {
+  /** Who can give access, by name and role ("ماجد (المدير)"). */
+  grantedBy: string;
+  onRequest: () => void | Promise<void>;
+  /** Replaces the default line "لا تملك صلاحية هنا". */
+  message?: string;
+}
+
+/** S4: says who can give access and offers "اطلب الوصول"; never an error code. */
+export function NoAccessState({ grantedBy, onRequest, message }: NoAccessStateProps) {
+  const language = useStandardLanguage();
+  const text = TEXT[language];
+  const [requested, setRequested] = useState(false);
+  const [failure, setFailure] = useState('');
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
+
+  const request = async () => {
+    setFailure('');
+    try {
+      await onRequest();
+      if (mounted.current) setRequested(true);
+    } catch (reason) {
+      if (mounted.current) setFailure(userFacingMessage(reason, text.requestFailed));
+    }
+  };
+
+  return (
+    <div className="standard-state standard-state--no-access" dir={standardDirection(language)}>
+      <span className="standard-state__icon"><icons.lock /></span>
+      <p className="standard-state__message">{message ?? text.noAccess}</p>
+      <p className="standard-state__meta">{text.grantedBy} {grantedBy}</p>
+      {requested
+        ? <p className="standard-state__done" role="status">{text.requested(grantedBy)}</p>
+        : <Button onClick={request}>{text.request}</Button>}
+      {failure && <p className="standard-state__failure" role="alert">{failure}</p>}
+    </div>
+  );
+}
+
+export type ScreenStatus = 'loading' | 'empty' | 'failed' | 'no-access' | 'ready';
+
+export interface ScreenStateProps {
+  status: ScreenStatus;
+  loading: LoadingShapesProps;
+  empty: EmptyStateProps;
+  failed: FailedStateProps;
+  noAccess: NoAccessStateProps;
+  children: ReactNode;
+}
+
+/**
+ * Draws the right one of the five states (S1–S4 plus the content) so every screen draws all five with one piece.
+ * Once the content has been shown it stays mounted while another state covers it, so what was typed is kept (S3).
+ */
+export function ScreenState({ status, loading, empty, failed, noAccess, children }: ScreenStateProps) {
+  const [wasReady, setWasReady] = useState(status === 'ready');
+  useEffect(() => {
+    if (status === 'ready') setWasReady(true);
+  }, [status]);
+
+  const state = status === 'loading' ? <LoadingShapes {...loading} />
+    : status === 'empty' ? <EmptyState {...empty} />
+      : status === 'failed' ? <FailedState {...failed} />
+        : status === 'no-access' ? <NoAccessState {...noAccess} />
+          : null;
+
+  return (
+    <div className="standard-screen-state" data-status={status}>
+      {state}
+      {(status === 'ready' || wasReady) && <div className="standard-screen-state__content" hidden={status !== 'ready'}>{children}</div>}
+    </div>
+  );
+}

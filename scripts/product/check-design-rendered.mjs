@@ -553,7 +553,17 @@ async function checkListPage(page, state) {
   await page.getByRole('searchbox', { name: 'ابحث في العملاء', exact: true }).fill('سارة');
   await page.reload({ waitUntil: 'networkidle' });
   if (await page.getByRole('searchbox', { name: 'ابحث في العملاء', exact: true }).inputValue() !== 'سارة') throw new Error(`${state}: the search did not come back from the URL`);
-  console.log(`ok ${state}: L1 controls, late first, filters and no-results, URL state, selection bar, ${initialRows}-to-56 loading and total`);
+  // The advisor from the "more filters" sheet is kept in the URL like the view and search (BW-13).
+  await page.getByRole('button', { name: 'المزيد من التصفية', exact: true }).click();
+  const moreSheet = page.getByRole('dialog', { name: 'المزيد من التصفية', exact: true });
+  await moreSheet.waitFor({ state: 'visible' });
+  await moreSheet.getByText('نورة', { exact: true }).click();
+  await moreSheet.getByRole('button', { name: 'إغلاق', exact: true }).click();
+  await moreSheet.waitFor({ state: 'detached' });
+  if (new URL(page.url()).searchParams.get('clients-x-advisor') !== 'noura') throw new Error(`${state}: the advisor filter is not kept in the URL`);
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.getByText('المستشار: نورة', { exact: false }).first().waitFor({ state: 'visible' });
+  console.log(`ok ${state}: L1 controls, late first, filters and no-results, URL state, selection bar, ${initialRows}-to-56 loading and total, advisor kept in the URL`);
 }
 
 async function checkFormPage(page, state) {

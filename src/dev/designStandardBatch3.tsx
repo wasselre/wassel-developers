@@ -98,10 +98,14 @@ function useClients() {
   return { language, t: copy[language], rows, columns };
 }
 
-/** The list's view, search and filters live in the URL (useListState); the advisor comes from the "more filters" sheet. */
+/**
+ * The list's view, search, filters and the advisor from the "more filters" sheet all live in the URL (useListState),
+ * so back to the list brings the advisor back too (BW-13).
+ */
 function useClientList(rows: ClientRow[], urlKey: string) {
-  const list = useListState(urlKey, { view: 'all' });
-  const [advisor, setAdvisor] = useState('');
+  const list = useListState(urlKey, { view: 'all', extras: ['advisor'] });
+  const advisor = list.extras.advisor ?? '';
+  const setAdvisor = (value: string) => list.setExtra('advisor', value);
   const filtered = useMemo(() => {
     const query = list.search.trim().toLocaleLowerCase();
     return rows.filter((row) => {
@@ -114,18 +118,12 @@ function useClientList(rows: ClientRow[], urlKey: string) {
       return true;
     });
   }, [advisor, list.filters, list.search, list.view, rows]);
-  const clear = () => {
-    list.clear();
-    setAdvisor('');
-  };
   return {
     ...list,
     advisor,
     setAdvisor,
     filtered,
-    clear,
-    resetKey: `${list.resetKey}|${advisor}`,
-    isFiltered: list.filtered || Boolean(advisor),
+    isFiltered: list.filtered,
   };
 }
 

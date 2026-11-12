@@ -10,6 +10,11 @@ function List() {
   return null;
 }
 
+function AdvisorList() {
+  state = useListState('clients', { view: 'all', extras: ['advisor'] });
+  return null;
+}
+
 function stubLocation(search: string) {
   const location = { pathname: '/clients', search, hash: '#top', href: `https://app.invalid/clients${search}#top` };
   const history = {
@@ -53,5 +58,20 @@ describe('useListState', () => {
     expect(new URLSearchParams(location.search).get('clients-q')).toBeNull();
     expect(state!.filtered).toBe(false);
     expect(state!.view).toBe('mine');
+  });
+
+  it('keeps named extra filters in the URL, in the reset key, the filtered flag and clear (BW-13)', () => {
+    const { location } = stubLocation('?clients-x-advisor=noura');
+    act(() => { renderer = create(<AdvisorList />); });
+    expect(state!.extras).toEqual({ advisor: 'noura' });
+    expect(state!.filtered).toBe(true);
+    const before = state!.resetKey;
+    act(() => state!.setExtra('advisor', 'abdullah'));
+    expect(new URLSearchParams(location.search).get('clients-x-advisor')).toBe('abdullah');
+    expect(state!.resetKey).not.toBe(before);
+    act(() => state!.clear());
+    expect(state!.extras).toEqual({ advisor: '' });
+    expect(new URLSearchParams(location.search).get('clients-x-advisor')).toBeNull();
+    expect(state!.filtered).toBe(false);
   });
 });

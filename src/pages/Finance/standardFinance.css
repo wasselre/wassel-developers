@@ -1,0 +1,126 @@
+/* The Bills and Payments sections on the design standard: only B1 colours, the 8 px step, text of 14 px or more. */
+.fin-std {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-16);
+  width: 100%;
+  max-width: 1500px;
+  margin-inline: auto;
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+  font-size: var(--standard-text-16);
+  line-height: var(--standard-line-interface);
+}
+
+.fin-std__stack { display: flex; flex-direction: column; gap: var(--standard-space-16); min-width: 0; }
+.fin-std__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8); min-width: 0; }
+.fin-std__grid { display: grid; gap: var(--standard-space-16); min-width: 0; }
+@media (min-width: 1024px) {
+  .fin-std__grid--two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .fin-std__grid--three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+.fin-std__card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-12);
+  min-width: 0;
+  padding: var(--standard-space-16);
+  border: 1px solid var(--standard-border-20);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
+}
+.fin-std__card--danger { border-inline-start: 4px solid var(--standard-danger); }
+.fin-std__card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--standard-space-8); }
+
+/* Higher than the workspace's own `.app-sales h2` / `.app-sales[dir] h2` (sales.css), so the standard sizes hold. */
+.fin-std h2.fin-std__title,
+.fin-std h3.fin-std__subtitle {
+  margin: 0;
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+  font-size: var(--standard-text-20);
+  font-weight: var(--standard-weight-bold);
+  line-height: var(--standard-line-interface);
+}
+.fin-std h3.fin-std__subtitle { font-size: var(--standard-text-18); }
+
+.fin-std__item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-8);
+  min-width: 0;
+  padding: var(--standard-space-12);
+  border: 1px solid var(--standard-border-14);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-white);
+}
+.fin-std__item--danger { border-inline-start: 4px solid var(--standard-danger); }
+.fin-std__list { display: flex; flex-direction: column; gap: var(--standard-space-8); margin: 0; padding: 0; list-style: none; }
+.fin-std__item-name { font-size: var(--standard-text-18); font-weight: var(--standard-weight-bold); overflow-wrap: anywhere; }
+.fin-std__cell { display: flex; flex-direction: column; align-items: flex-start; gap: var(--standard-space-4); min-width: 0; }
+.fin-std__nowrap { white-space: nowrap; }
+.fin-std__strong { font-weight: var(--standard-weight-bold); }
+
+.fin-std__body { margin: 0; font-size: var(--standard-text-16); overflow-wrap: anywhere; }
+.fin-std__meta { margin: 0; color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); overflow-wrap: anywhere; }
+.fin-std__danger-text { margin: 0; color: var(--standard-danger); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); overflow-wrap: anywhere; }
+
+.fin-std__note {
+  margin: 0;
+  padding: var(--standard-space-12);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-sand);
+  color: var(--standard-shade);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+  overflow-wrap: anywhere;
+}
+.fin-std__note--danger { background: var(--standard-danger-surface); color: var(--standard-danger); font-weight: var(--standard-weight-bold); }
+
+.fin-std__facts { display: grid; gap: var(--standard-space-8); margin: 0; }
+@media (min-width: 768px) { .fin-std__facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.fin-std__fact { display: flex; flex-direction: column; min-width: 0; }
+.fin-std__fact dt { color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); }
+.fin-std__fact dd { margin: 0; font-size: var(--standard-text-16); overflow-wrap: anywhere; }
+
+.fin-std__amount { display: flex; flex-direction: column; gap: var(--standard-space-4); margin: 0; }
+.fin-std__amount > div { display: flex; justify-content: space-between; gap: var(--standard-space-12); }
+.fin-std__amount dt { color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); }
+.fin-std__amount dd { margin: 0; font-size: var(--standard-text-16); white-space: nowrap; }
+.fin-std__amount-total dt, .fin-std__amount-total dd { color: var(--standard-shade); font-weight: var(--standard-weight-bold); }
+
+.fin-std__chips { display: flex; flex-wrap: wrap; gap: var(--standard-space-4); }
+.fin-std__files { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); margin: 0; padding: 0; list-style: none; }
+
+.fin-std__pick { display: flex; flex-direction: column; gap: var(--standard-space-8); min-width: 0; }
+.fin-std__pick-label { font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }
+.fin-std__file { display: flex; flex-direction: column; gap: var(--standard-space-8); min-width: 0; }
+.fin-std__file-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8); }
+.fin-std__file-name { display: inline-flex; align-items: center; gap: var(--standard-space-4); min-width: 0; overflow-wrap: anywhere; }
+.fin-std__file-name svg { flex: 0 0 auto; color: var(--standard-copper); }
+
+.fin-std__dialog { display: flex; flex-direction: column; gap: var(--standard-space-16); }
+.fin-std__form { display: flex; flex-direction: column; gap: var(--standard-space-24); }
+.fin-std__lines { display: flex; flex-direction: column; gap: var(--standard-space-12); }
+.fin-std__line {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-12);
+  padding: var(--standard-space-12);
+  border: 1px solid var(--standard-border-14);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-cream);
+}
+.fin-std__line-head { display: flex; align-items: center; justify-content: space-between; gap: var(--standard-space-8); }
+
+/* The ordered / accepted / billed comparison: a table on a computer, inside its own box (P10.3). */
+.fin-std__table-box { overflow-x: auto; }
+.fin-std__table { width: 100%; min-width: 640px; border-collapse: collapse; font-size: var(--standard-text-16); }
+.fin-std__table th { padding: var(--standard-space-8); border-bottom: 1px solid var(--standard-border-20); color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); text-align: start; }
+.fin-std__table td { padding: var(--standard-space-8); border-bottom: 1px solid var(--standard-divider-10); text-align: start; }
+.fin-std__table th:first-child, .fin-std__table td:first-child { position: sticky; inset-inline-start: 0; background: var(--standard-white); }
+.fin-std__over { color: var(--standard-danger); font-weight: var(--standard-weight-bold); }
+
+/* Keeps the end of the page clear of the phone's fixed bottom button (L1.2, L4.3). */
+.fin-std__bottom-space { height: 72px; }

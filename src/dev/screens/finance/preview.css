@@ -1,0 +1,32 @@
+/* The page around the real sections: the app's ground and the B3.4 padding, nothing else. */
+body {
+  margin: 0;
+  background: var(--standard-cream);
+}
+
+.finance-preview {
+  min-height: 100vh;
+  background: var(--standard-cream);
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+}
+
+.finance-preview__note {
+  margin: 0;
+  padding: var(--standard-space-8) var(--standard-space-16);
+  border-bottom: 1px solid var(--standard-border-14);
+  background: var(--standard-white);
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+}
+
+.finance-preview__main {
+  padding: var(--standard-space-16);
+}
+
+@media (min-width: 768px) {
+  .finance-preview__main {
+    padding: var(--standard-space-24) var(--standard-space-32);
+  }
+}

@@ -1,0 +1,544 @@
+#!/usr/bin/env node
+/*
+ * Rendered check for Finance «الفواتير» (BillsPage) and «المدفوعات» (PaymentsPage) on the design standard, on sample
+ * data only. Starts its own Vite on a free port bound to 127.0.0.1, opens design-standard-finance-preview.html at
+ * 390×844 and 1366×900 (DESIGN_WIDTHS overrides, e.g. "360") in Arabic and English, and checks: one main button per
+ * state, tap sizes (44 on a phone, 40 on a computer), no sideways scroll, contrast, no cut-off text, no browser
+ * dropdown or date box, no request to another origin, /api or /rest, and the key flows (blocked bills first, views,
+ * search kept by back, approve with its confirmation, resolve and cancel with a reason, the corrected-bill and
+ * register forms, the inbox, payments' views, approve, reject, record, request, a refused write, roles and the five
+ * states). Exits 1 on failure.
+ */
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { chromium } from 'playwright-core';
+
+const root = fileURLToPath(new URL('../../..', import.meta.url));
+const PREVIEW = '/design-standard-finance-preview.html';
+const SOURCE = '/src/dev/screens/finance/preview.tsx';
+const DANGER = 'rgb(142, 47, 34)';
+
+function browserExecutable() {
+  const configured = process.env.DESIGN_BROWSER_EXE || process.env.REVIEW_BROWSER_EXE;
+  if (configured) return configured;
+  return [
+    chromium.executablePath(),
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/microsoft-edge',
+    '/usr/bin/google-chrome',
+  ].find((candidate) => candidate && existsSync(candidate)) || null;
+}
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.unref();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (!address || typeof address === 'string') { server.close(); reject(new Error('Could not allocate a port')); return; }
+      server.close((error) => (error ? reject(error) : resolve(address.port)));
+    });
+  });
+}
+
+async function servesPreview(url) {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(1500) });
+    return response.ok && (await response.text()).includes(SOURCE);
+  } catch {
+    return false;
+  }
+}
+
+async function startServer() {
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
+    { cwd: root, stdio: 'ignore', env: { ...process.env, FORCE_COLOR: '0' } });
+  let spawnError = null;
+  child.once('error', (error) => { spawnError = error; });
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    if (spawnError) { child.kill('SIGTERM'); throw spawnError; }
+    if (child.exitCode !== null) throw new Error(`Vite exited with code ${child.exitCode}`);
+    if (await servesPreview(`${origin}${PREVIEW}`)) return { child, origin };
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  child.kill('SIGTERM');
+  throw new Error('Vite did not serve the Finance preview within 30 seconds');
+}
+
+async function open(page, origin, width, query = '') {
+  await page.setViewportSize({ width, height: width >= 768 ? 900 : 844 });
+  await page.goto(`${origin}${PREVIEW}${query}`, { waitUntil: 'networkidle' });
+  await page.evaluate(() => document.fonts.ready);
+}
+
+/**
+ * Waits until nothing on the page is moving: every CSS animation and transition has finished and every open sheet or
+ * dialog is fully shown (opacity 1, transform none). A sheet fades and slides in over 200 ms (F6); measuring during
+ * that blends its text into the backdrop and reads as low contrast on a slow machine.
+ */
+async function settle(page) {
+  // An endless animation (a busy spinner) never finishes, so only animations with an end are waited for.
+  await page.evaluate(async () => {
+    const finite = document.getAnimations().filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime ?? Infinity));
+    await Promise.all(finite.map((animation) => animation.finished.catch(() => undefined)));
+  });
+  await page.waitForFunction(() => document.getAnimations()
+    .every((animation) => animation.playState !== 'running' || !Number.isFinite(animation.effect?.getComputedTiming().endTime ?? Infinity))
+    && [...document.querySelectorAll('.standard-overlay, .standard-overlay__surface')].every((element) => {
+      const style = getComputedStyle(element);
+      return style.opacity === '1' && (style.transform === 'none' || style.transform === 'matrix(1, 0, 0, 1, 0, 0)');
+    }), null, { timeout: 10000 });
+}
+
+/** One main button, tap sizes, no sideways scroll, contrast, no cut-off text and no browser boxes. */
+async function checkBasics(page, label, width, expectedMain) {
+  await settle(page);
+  const phone = width < 768;
+  const mainCount = await page.locator('button[data-tone="main"]:visible').count();
+  if (mainCount !== expectedMain) throw new Error(`${label}: one-main-button found ${mainCount}, expected ${expectedMain}`);
+  const controls = await page.locator('button, a[href], label.standard-file-input').evaluateAll((elements) => elements.flatMap((element) => {
+    const style = getComputedStyle(element);
+    const rect = element.getBoundingClientRect();
+    if (style.display === 'none' || style.visibility === 'hidden' || rect.width === 0 || rect.height === 0) return [];
+    // Behind an open pop-up only the pop-up is reachable.
+    const overlay = document.querySelector('.standard-overlay');
+    if (overlay && !overlay.contains(element)) return [];
+    return [{ label: element.getAttribute('aria-label') || element.textContent?.trim().slice(0, 40) || element.tagName, width: rect.width, height: rect.height }];
+  }));
+  const small = controls.filter((c) => c.width < (phone ? 44 : 0) || c.height < (phone ? 44 : 40));
+  if (small.length) throw new Error(`${label}: tap-size ${small.slice(0, 6).map((c) => `${c.label} ${Math.round(c.width)}x${Math.round(c.height)}`).join(', ')}`);
+  const overflow = await page.evaluate(() => ({ page: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), viewport: window.innerWidth }));
+  if (overflow.page > overflow.viewport) throw new Error(`${label}: no-sideways-scroll ${overflow.page} > ${overflow.viewport}`);
+  const contrast = await page.evaluate(() => {
+    const parse = (value) => {
+      const n = value.match(/[\d.]+/g)?.map(Number) || [];
+      return { r: n[0] || 0, g: n[1] || 0, b: n[2] || 0, a: n.length > 3 ? n[3] : 1 };
+    };
+    const over = (f, b) => ({ r: f.r * f.a + b.r * (1 - f.a), g: f.g * f.a + b.g * (1 - f.a), b: f.b * f.a + b.b * (1 - f.a), a: 1 });
+    const lum = ({ r, g, b }) => {
+      const c = (v) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; };
+      return 0.2126 * c(r) + 0.7152 * c(g) + 0.0722 * c(b);
+    };
+    const visible = (element) => {
+      for (let e = element; e; e = e.parentElement) {
+        const s = getComputedStyle(e);
+        if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) return false;
+      }
+      return true;
+    };
+    const backgroundFor = (element) => {
+      const layers = [];
+      for (let e = element; e; e = e.parentElement) layers.push(parse(getComputedStyle(e).backgroundColor));
+      let background = { r: 255, g: 255, b: 255, a: 1 };
+      for (const layer of layers.reverse()) if (layer.a > 0) background = over(layer, background);
+      return background;
+    };
+    const overlay = document.querySelector('.standard-overlay');
+    const failures = [];
+    let checked = 0;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.nodeValue?.trim();
+      const element = node.parentElement;
+      if (!text || !element || !visible(element) || element.closest('script, style, noscript')) continue;
+      // Text under a pop-up's dimmed backdrop is not read; the pop-up's own text is.
+      if (overlay && !overlay.contains(element)) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const rect = range.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      const style = getComputedStyle(element);
+      let opacity = 1;
+      for (let e = element; e; e = e.parentElement) opacity *= Number(getComputedStyle(e).opacity);
+      const background = backgroundFor(element);
+      const fg = parse(style.color);
+      fg.a *= opacity;
+      const a = lum(over(fg, background));
+      const b = lum(background);
+      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      const size = parseFloat(style.fontSize);
+      const weight = Number(style.fontWeight) || 400;
+      const required = size >= 24 || (size >= 18.66 && weight >= 700) ? 3 : 4.5;
+      checked += 1;
+      if (size < 13) failures.push({ text: text.slice(0, 40), size });
+      if (ratio + 0.001 < required) failures.push({ text: text.slice(0, 40), ratio: ratio.toFixed(2), required });
+    }
+    return { checked, failures };
+  });
+  if (contrast.failures.length) throw new Error(`${label}: contrast or size ${JSON.stringify(contrast.failures.slice(0, 5))}`);
+  const cut = await page.locator('.standard-status-chip, .standard-button, .fin-std__item-name, .standard-data-list__card-title, .standard-page-top h1').evaluateAll((elements) => elements
+    .filter((element) => {
+      const rect = element.getBoundingClientRect();
+      if (rect.width === 0) return false;
+      const box = (element.closest('.fin-std__item, .fin-std__card, .standard-data-list__card, .standard-overlay__surface, td') ?? document.body).getBoundingClientRect();
+      return element.scrollWidth > element.clientWidth + 1 || rect.left < box.left - 1 || rect.right > box.right + 1;
+    })
+    .map((element) => element.textContent.trim().slice(0, 40)));
+  if (cut.length) throw new Error(`${label}: cut-off text ${[...new Set(cut)].slice(0, 5).join(' | ')}`);
+  if (await page.locator('select, input[type="date"], input[type="datetime-local"], input[type="time"]').count()) {
+    throw new Error(`${label}: a browser dropdown or date box is on the screen`);
+  }
+  if (/[٠-٩۰-۹]/.test(await page.locator('body').textContent())) throw new Error(`${label}: Arabic-Indic digits on screen`);
+  return `one-main-button (${expectedMain}), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked})`;
+}
+
+const calls = (page) => page.evaluate(() => window.__financePreviewCalls.map((c) => ({ name: c.name, args: c.args })));
+async function waitForCall(page, name, label) {
+  await page.waitForFunction((n) => window.__financePreviewCalls.some((c) => c.name === n), name, { timeout: 10000 })
+    .catch(() => { throw new Error(`${label}: «${name}» was never called`); });
+  return (await calls(page)).filter((c) => c.name === name).at(-1);
+}
+
+const dialog = (page) => page.getByRole('dialog');
+
+async function checkBillsList(page, origin, width, lang) {
+  const phone = width < 768;
+  const ar = lang === 'ar';
+  const label = `finance-bills-${width}-${lang}`;
+  await open(page, origin, width, ar ? '' : '?lang=en');
+  await page.locator('.standard-data-list').waitFor({ state: 'visible' });
+  if (await page.locator('h1').count() !== 1) throw new Error(`${label}: expected one h1`);
+  if (await page.locator('.fin-std').first().getAttribute('dir') !== (ar ? 'rtl' : 'ltr')) throw new Error(`${label}: wrong direction`);
+  if (phone ? !await page.locator('.standard-data-list__card').count() : !await page.locator('.standard-data-list__table').count()) throw new Error(`${label}: the list is not ${phone ? 'cards' : 'a table'}`);
+  const main = await page.locator('button[data-tone="main"]').first().textContent();
+  if (!main.includes(ar ? 'تسجيل فاتورة' : 'Register a bill')) throw new Error(`${label}: the main button is «${main}»`);
+  // L1.3: the bill on hold comes first, with a red edge and its reason.
+  const first = page.locator(phone ? '.standard-data-list__card' : '.standard-data-list__table tbody tr').first();
+  if (!(await first.textContent()).includes('FB-000001')) throw new Error(`${label}: the bill on hold is not first`);
+  const edge = phone ? await first.evaluate((e) => getComputedStyle(e).borderInlineStartColor) : await first.locator('td').first().evaluate((e) => getComputedStyle(e).boxShadow + getComputedStyle(e).borderInlineStartColor);
+  if (!edge.includes(DANGER)) throw new Error(`${label}: the bill on hold has no red edge (${edge})`);
+  if (!/(موقوفة: كمية|On hold: Quantity)/.test(await first.textContent())) throw new Error(`${label}: the hold is not said in words`);
+  if (!(await page.locator('body').textContent()).includes(ar ? '11,500.00 ريال' : 'SAR 11,500.00')) throw new Error(`${label}: money is not written with its unit`);
+  const basics = await checkBasics(page, label, width, 1);
+  if (!ar) {
+    for (const text of ['Supplier bills', 'Deliveries from Procurement', 'Company-paid repairs', 'Legal holds', 'Show bills', 'Search bills']) {
+      if (!(await page.locator('body').textContent()).includes(text)) throw new Error(`${label}: English is missing «${text}»`);
+    }
+    console.log(`ok ${label}: English, LTR, ${basics}`);
+    return;
+  }
+
+  // «الكل»: the late bill (past its due date) shows with its reason; a search is kept in the URL and by back (F5).
+  await page.getByRole('radio', { name: 'الكل', exact: true }).click();
+  await page.waitForFunction(() => new URLSearchParams(window.location.search).get('bills-view') === 'all');
+  await page.getByText('متأخرة: كان يستحق').first().waitFor({ state: 'visible' });
+  const searchBox = page.getByRole('searchbox', { name: 'بحث في الفواتير', exact: true });
+  await searchBox.fill('FB-000002');
+  await page.waitForFunction(() => new URLSearchParams(window.location.search).get('bills-q') === 'FB-000002');
+  await page.locator('.standard-list-controls__count').getByText('1').waitFor();
+  await page.getByRole('button', { name: 'فتح FB-000002', exact: true }).click();
+  await page.locator('#fin-bill-next').waitFor({ state: 'visible' });
+  if (new URL(page.url()).searchParams.get('bill') !== 'b2') throw new Error(`${label}: the bill is not in the address`);
+  await checkBasics(page, `${label}-bill`, width, 1);
+  // Approve: the standard confirmation (P3.2), red button, then the database call with the bill's version.
+  await page.getByRole('button', { name: 'اعتماد الفاتورة', exact: true }).click();
+  await dialog(page).waitFor({ state: 'visible' });
+  if (!(await dialog(page).textContent()).includes('لا يُتراجع عن الاعتماد')) throw new Error(`${label}: the approval does not say it cannot be undone`);
+  if (await dialog(page).locator('button[data-tone="danger"]').count() !== 1) throw new Error(`${label}: the confirmation has no red button`);
+  // The bill page's own main button stays under the dimmed backdrop; the confirmation adds only its red button.
+  await checkBasics(page, `${label}-approve`, width, 1);
+  await dialog(page).getByRole('button', { name: 'نعم، اعتمد', exact: true }).click();
+  const approved = await waitForCall(page, 'approveBill', label);
+  if (approved.args[0] !== 'b2' || approved.args[1] !== 1) throw new Error(`${label}: approveBill(${approved.args})`);
+  await dialog(page).waitFor({ state: 'detached' });
+  // Cancel the registration asks for a reason and says what is lost.
+  await page.getByRole('button', { name: 'إلغاء التسجيل', exact: true }).click();
+  await dialog(page).waitFor({ state: 'visible' });
+  if (!(await dialog(page).textContent()).includes('لا تعود')) throw new Error(`${label}: cancelling does not say what is lost`);
+  await checkBasics(page, `${label}-cancel`, width, 2);
+  await dialog(page).getByRole('button', { name: 'إلغاء التسجيل', exact: true }).click();
+  await dialog(page).getByRole('alert').first().waitFor({ state: 'visible' });
+  await dialog(page).getByLabel('سبب الإلغاء').fill('سُجّلت مرتين');
+  await dialog(page).getByRole('button', { name: 'إلغاء التسجيل', exact: true }).click();
+  const cancelled = await waitForCall(page, 'cancelBill', label);
+  if (cancelled.args[2] !== 'سُجّلت مرتين') throw new Error(`${label}: cancelBill reason ${cancelled.args[2]}`);
+  await dialog(page).waitFor({ state: 'detached' });
+  // The corrected bill is a form page with its own main button; back returns to the bill.
+  await page.getByRole('button', { name: 'فاتورة مصحّحة', exact: true }).click();
+  await page.getByText('فاتورة مصحّحة: نسخة جديدة').waitFor({ state: 'visible' });
+  if (new URL(page.url()).searchParams.get('correct') !== '1') throw new Error(`${label}: the corrected-bill form is not in the address`);
+  if (!await page.getByText('أرفق الفاتورة المصحّحة كما وصلت.').count()) throw new Error(`${label}: the save has no reason while the file is missing`);
+  await checkBasics(page, `${label}-correct`, width, 1);
+  await page.goBack();
+  await page.locator('#fin-bill-next').waitFor({ state: 'visible' });
+  // Back to the list keeps the view and the search.
+  await page.goBack();
+  await page.locator('.standard-data-list').waitFor({ state: 'visible' });
+  if (await searchBox.inputValue() !== 'FB-000002') throw new Error(`${label}: back lost the search`);
+  if (await page.getByRole('radio', { name: 'الكل', exact: true }).getAttribute('aria-checked') !== 'true') throw new Error(`${label}: back lost the view`);
+  await page.getByRole('button', { name: 'مسح البحث', exact: true }).click();
+  console.log(`ok ${label}: ${phone ? 'cards' : 'table'}, the bill on hold first with a red edge and «موقوفة: كمية», money with ريال, ${basics}; «الكل» shows the late bill, search in the URL; the bill page approves through the red confirmation (approveBill b2 v1), cancels with a required reason, opens the corrected-bill form; back keeps view and search`);
+}
+
+async function checkBillHolds(page, origin, width) {
+  const label = `finance-bill-hold-${width}`;
+  await open(page, origin, width, '?bill=b1');
+  await page.locator('#fin-bill-holds').waitFor({ state: 'visible' });
+  if (!await page.getByText('عالج الإيقافات المفتوحة أولاً.').count()) throw new Error(`${label}: the blocked approval has no reason`);
+  if (!await page.getByRole('button', { name: 'اعتماد الفاتورة', exact: true }).isDisabled()) throw new Error(`${label}: approval is not blocked`);
+  if (!await page.locator('.fin-std__over').count()) throw new Error(`${label}: the over-billed quantity is not red`);
+  await checkBasics(page, label, width, 1);
+  await page.getByRole('button', { name: 'معالجة مع السبب', exact: true }).click();
+  await dialog(page).waitFor({ state: 'visible' });
+  await dialog(page).getByLabel('ما الذي تحققتَ منه').fill('راجعنا الفاتورة الأخرى');
+  await dialog(page).getByRole('button', { name: 'معالجة', exact: true }).click();
+  const resolved = await waitForCall(page, 'resolveHold', label);
+  if (resolved.args[0] !== 'hold2') throw new Error(`${label}: resolveHold(${resolved.args})`);
+  await page.getByRole('button', { name: 'مطابقة من جديد', exact: true }).click();
+  await waitForCall(page, 'rematchBill', label);
+  console.log(`ok ${label}: blocked approval disabled with «عالج الإيقافات المفتوحة أولاً.», over-billed line red, hold resolved with a reason, matched again`);
+}
+
+async function checkRegister(page, origin, width) {
+  const phone = width < 768;
+  const label = `finance-register-${width}`;
+  await open(page, origin, width);
+  await page.locator('.standard-data-list').waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'تسجيل فاتورة', exact: true }).first().click();
+  await page.getByRole('radiogroup', { name: 'مصدر الفاتورة' }).waitFor({ state: 'visible' });
+  if (new URL(page.url()).searchParams.get('register') !== '1') throw new Error(`${label}: the form is not in the address`);
+  const save = page.getByRole('button', { name: 'تسجيل الفاتورة', exact: true });
+  if (!await save.isDisabled() || !await page.getByText('اختر المورد وأرفق الفاتورة.').count()) throw new Error(`${label}: the save is not disabled with its reason`);
+  await checkBasics(page, label, width, 1);
+  // Supplier: the search picker asks the database once two letters are typed.
+  await page.locator('.standard-search-picker').filter({ hasText: 'المورد' }).locator('[data-picker-trigger]').click();
+  await page.getByRole('combobox', { name: 'ابحث في المورد' }).fill('الألواح');
+  await page.getByRole('option', { name: /شركة الألواح التجريبية/ }).click();
+  await waitForCall(page, 'parties.list', label);
+  await page.getByLabel('رقم فاتورة المورد').fill('INV-777');
+  await page.getByRole('radio', { name: /PO-0001/ }).click();
+  await page.getByText('سطر الأمر').first().waitFor({ state: 'visible' });
+  // The bill file through the standard file adder (P9.2).
+  const inputs = page.locator('.fin-std__file').first().locator('input[type="file"]');
+  await inputs.nth(phone ? 2 : 0).setInputFiles({ name: 'bill.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 sample') });
+  await page.getByText('bill.pdf').waitFor({ state: 'visible' });
+  if (await save.isDisabled()) throw new Error(`${label}: the save stays disabled with supplier and file`);
+  await checkBasics(page, `${label}-filled`, width, 1);
+  await save.click();
+  const registered = await waitForCall(page, 'registerBill', label);
+  const fields = registered.args[0];
+  if (fields.source !== 'order' || fields.party_id !== 's1' || fields.bill_number !== 'INV-777' || fields.order_id !== 'o1' || fields.file_id !== 'file-bill.pdf'
+    || !Array.isArray(fields.lines) || fields.lines[0]?.order_line_id !== 'L1' || fields.vat_rate !== '15.00' || !/^fin-bill-/.test(registered.args[1])) {
+    throw new Error(`${label}: registerBill sent ${JSON.stringify(registered.args)}`);
+  }
+  await page.locator('#fin-bill-facts').waitFor({ state: 'visible' });
+  // «تسجيل فاتورة المقاول» opens the form on «صيانة» with that repair chosen.
+  await open(page, origin, width);
+  await page.getByRole('button', { name: 'تسجيل فاتورة المقاول', exact: true }).click();
+  await page.getByRole('radiogroup', { name: 'مصدر الفاتورة' }).waitFor({ state: 'visible' });
+  if (await page.getByRole('radio', { name: 'صيانة على حساب الشركة', exact: true }).getAttribute('aria-checked') !== 'true') throw new Error(`${label}: the repair source is not chosen`);
+  if (await page.getByRole('radio', { name: /مؤسسة التبريد التجريبية/ }).first().getAttribute('aria-checked') !== 'true') throw new Error(`${label}: the repair is not chosen`);
+  await checkBasics(page, `${label}-repair`, width, 1);
+  // Procurement off: manual bills ask for the order and the receipt too.
+  await open(page, origin, width, '?procurement=off&register=1');
+  await page.getByText('المشتريات متوقفة: أرفق').waitFor({ state: 'visible' });
+  if (await page.locator('.fin-std__file').count() !== 3) throw new Error(`${label}: a manual bill does not ask for the order and the receipt`);
+  console.log(`ok ${label}: the form opens from the title row (save disabled with «اختر المورد وأرفق الفاتورة.»), supplier from the server search, order chosen as a button, file added, registerBill sent the order bill with its key, the bill opened; the contractor's bill opens on «صيانة» with the repair; Procurement off asks for three files`);
+}
+
+async function checkInbox(page, origin, width) {
+  const label = `finance-inbox-${width}`;
+  await open(page, origin, width);
+  await page.locator('#fin-in-receipts').waitFor({ state: 'visible' });
+  if (!await page.getByText('أرسلتَ هذه بنفسك، فيستلمها زميل.').count()) throw new Error(`${label}: the own handoff says nothing`);
+  await page.locator('section[aria-labelledby="fin-in-receipts"]').getByRole('button', { name: 'استلام', exact: true }).click();
+  if ((await waitForCall(page, 'takeReceipt', label)).args[0] !== 'h-d1') throw new Error(`${label}: took the wrong delivery`);
+  await page.getByRole('button', { name: 'تطبيق على الفواتير', exact: true }).click();
+  await waitForCall(page, 'takeLegalHold', label);
+  await page.getByRole('button', { name: /فتح الفاتورة/ }).click();
+  await page.locator('#fin-bill-facts').waitFor({ state: 'visible' });
+  console.log(`ok ${label}: a delivery taken on, a legal hold applied, a repair's bill opened, the own-handoff line shown`);
+}
+
+async function checkPayments(page, origin, width, lang) {
+  const phone = width < 768;
+  const ar = lang === 'ar';
+  const label = `finance-payments-${width}-${lang}`;
+  await open(page, origin, width, `?screen=payments${ar ? '' : '&lang=en'}`);
+  await page.locator('.standard-data-list').waitFor({ state: 'visible' });
+  if (await page.locator('h1').count() !== 1) throw new Error(`${label}: expected one h1`);
+  if (phone ? !await page.locator('.standard-data-list__card').count() : !await page.locator('.standard-data-list__table').count()) throw new Error(`${label}: the list is not ${phone ? 'cards' : 'a table'}`);
+  const first = page.locator(phone ? '.standard-data-list__card' : '.standard-data-list__table tbody tr').first();
+  if (!(await first.textContent()).includes('PR-00003')) throw new Error(`${label}: the request under a legal hold is not first`);
+  const basics = await checkBasics(page, label, width, 0);
+  if (!ar) {
+    for (const text of ['Payments', 'Requests in progress', 'Posted bills to pay', 'History', 'Legal hold']) {
+      if (!(await page.locator('body').textContent()).includes(text)) throw new Error(`${label}: English is missing «${text}»`);
+    }
+    console.log(`ok ${label}: English, LTR, ${basics}`);
+    return;
+  }
+  // Approve PR-00001 from its row: the red confirmation names the amount and the account.
+  await page.getByRole('group', { name: 'إجراءات PR-00001' }).getByRole('button', { name: 'اعتماد', exact: true }).click();
+  await dialog(page).waitFor({ state: 'visible' });
+  if (!(await dialog(page).textContent()).includes('1,000.00 ريال')) throw new Error(`${label}: the confirmation does not name the amount`);
+  await checkBasics(page, `${label}-approve`, width, 0);
+  await dialog(page).getByRole('button', { name: 'نعم، اعتمد السداد', exact: true }).click();
+  const decided = await waitForCall(page, 'decidePayment', label);
+  if (decided.args[0] !== 'pr1' || decided.args[1] !== 'approve' || decided.args[3] !== 1) throw new Error(`${label}: decidePayment(${decided.args})`);
+  await dialog(page).waitFor({ state: 'detached' });
+  // Reject asks for a reason.
+  await page.getByRole('group', { name: 'إجراءات PR-00001' }).getByRole('button', { name: 'رفض', exact: true }).click();
+  await dialog(page).getByLabel('سبب الرفض').fill('المبلغ غير صحيح');
+  await checkBasics(page, `${label}-reject`, width, 1);
+  await dialog(page).getByRole('button', { name: 'رفض', exact: true }).click();
+  await page.waitForFunction(() => window.__financePreviewCalls.filter((c) => c.name === 'decidePayment').at(-1)?.args[1] === 'reject');
+  await dialog(page).waitFor({ state: 'detached' });
+  // Record the evidence for PR-00004 with the standard date picker (no browser date box).
+  await page.getByRole('group', { name: 'إجراءات PR-00004' }).getByRole('button', { name: 'تسجيل الإثبات', exact: true }).click();
+  await dialog(page).waitFor({ state: 'visible' });
+  await checkBasics(page, `${label}-record`, width, 1);
+  await dialog(page).getByRole('button', { name: 'تسجيل السداد', exact: true }).click();
+  await dialog(page).getByRole('alert').first().waitFor({ state: 'visible' });
+  await dialog(page).getByLabel('مرجع البنك أو النظام المحاسبي').fill('BANK-1001');
+  await dialog(page).getByRole('button', { name: 'تسجيل السداد', exact: true }).click();
+  const recorded = await waitForCall(page, 'recordPayment', label);
+  if (recorded.args[0] !== 'pr4' || recorded.args[2] !== 'BANK-1001' || !/^\d{4}-\d{2}-\d{2}$/.test(recorded.args[1])) throw new Error(`${label}: recordPayment(${recorded.args})`);
+  await dialog(page).waitFor({ state: 'detached' });
+  // The own request: its details say a colleague approves it, and the row offers no approval.
+  if (await page.getByRole('group', { name: 'إجراءات PR-00002' }).getByRole('button', { name: 'اعتماد', exact: true }).count()) throw new Error(`${label}: the own request can be approved`);
+  await page.getByRole('button', { name: 'فتح PR-00002', exact: true }).click();
+  await dialog(page).getByText('طلبتَ هذا السداد بنفسك، فيعتمده زميل.').waitFor({ state: 'visible' });
+  if (!(await dialog(page).textContent()).includes('رقم الحساب نفسه مسجّل لطرف آخر')) throw new Error(`${label}: the shared account warning is missing`);
+  await checkBasics(page, `${label}-details`, width, 0);
+  await dialog(page).getByRole('button', { name: 'إغلاق', exact: true }).first().click();
+  await dialog(page).waitFor({ state: 'detached' });
+  // «للسداد»: a bill without a verified account is blocked with its reason; another is requested.
+  await page.getByRole('button', { name: /فواتير مرحّلة للسداد/ }).click();
+  await page.waitForFunction(() => new URLSearchParams(window.location.search).get('pay-view') === 'pay');
+  await page.getByText('لا حساب بنكي متحقق منه للمورد').first().waitFor({ state: 'visible' });
+  await page.getByRole('group', { name: 'إجراءات FB-000004' }).getByRole('button', { name: 'طلب السداد', exact: true }).click();
+  await dialog(page).waitFor({ state: 'visible' });
+  await page.waitForFunction(() => document.querySelector('[role="dialog"] input[inputmode="decimal"]')?.value === '1000.00', null, { timeout: 5000 })
+    .catch(() => { throw new Error(`${label}: the amount does not start at what can be asked`); });
+  await checkBasics(page, `${label}-request`, width, 1);
+  await dialog(page).getByRole('button', { name: 'طلب السداد', exact: true }).click();
+  const requested = await waitForCall(page, 'requestPayment', label);
+  if (requested.args[0] !== 'b4' || requested.args[1] !== '1000.00' || !/^fin-payment-/.test(requested.args[3])) throw new Error(`${label}: requestPayment(${requested.args})`);
+  await dialog(page).waitFor({ state: 'detached' });
+  // The history keeps the evidence on its row.
+  await page.getByRole('button', { name: /^السجل/ }).click();
+  await page.getByRole('group', { name: 'إجراءات PR-00005' }).getByRole('button', { name: 'الإثبات', exact: true }).click();
+  await waitForCall(page, 'openFile', label);
+  console.log(`ok ${label}: ${phone ? 'cards' : 'table'}, the request under a legal hold first, ${basics}; approve through the red confirmation (decidePayment pr1 approve v1), reject with a reason, record evidence with the standard date picker, the own request offers no approval and its details say why, «للسداد» blocks the unverified bill and requests the other (requestPayment b4 1000.00 with its key), the history opens its evidence`);
+}
+
+async function checkRefused(page, origin, width) {
+  const label = `finance-refused-${width}`;
+  await open(page, origin, width, '?screen=payments&refuse=1');
+  await page.locator('.standard-data-list').waitFor({ state: 'visible' });
+  await page.getByRole('group', { name: 'إجراءات PR-00001' }).getByRole('button', { name: 'اعتماد', exact: true }).click();
+  await dialog(page).getByRole('button', { name: 'نعم، اعتمد السداد', exact: true }).click();
+  await dialog(page).locator('.standard-failure-banner').waitFor({ state: 'visible' });
+  if (!(await dialog(page).textContent()).includes('غيّر شخص آخر هذا السجل للتو')) throw new Error(`${label}: the refusal is not in the database's words`);
+  await checkBasics(page, label, width, 0);
+  console.log(`ok ${label}: a refused approval stays in its confirmation with the database's words`);
+}
+
+async function checkRoles(page, origin, width) {
+  const label = `finance-roles-${width}`;
+  await open(page, origin, width, '?role=treasury');
+  await page.locator('.standard-data-list').waitFor({ state: 'visible' });
+  if (await page.getByRole('button', { name: 'تسجيل فاتورة', exact: true }).count()) throw new Error(`${label}: treasury may register`);
+  if (await page.getByRole('button', { name: 'استلام', exact: true }).count()) throw new Error(`${label}: treasury may take deliveries on`);
+  await checkBasics(page, `${label}-treasury-bills`, width, 0);
+  await open(page, origin, width, '?role=ap&screen=payments');
+  await page.locator('.standard-data-list').waitFor({ state: 'visible' });
+  if (await page.getByRole('button', { name: 'اعتماد', exact: true }).count()) throw new Error(`${label}: accounts payable may approve payments`);
+  await open(page, origin, width, '?role=treasury&screen=payments');
+  await page.locator('.standard-data-list').waitFor({ state: 'visible' });
+  if (await page.getByRole('button', { name: /فواتير مرحّلة للسداد/ }).count()) throw new Error(`${label}: treasury sees bills to request`);
+  console.log(`ok ${label}: treasury has no register or take-on and no main button; accounts payable cannot approve payments; treasury has no «للسداد» view`);
+}
+
+const STATES = ['loading', 'empty', 'failed', 'no-access'];
+async function checkStatus(page, origin, width, screen, status) {
+  const label = `finance-${screen}-${width}-${status}`;
+  await open(page, origin, width, `?screen=${screen}&status=${status}`);
+  if (status === 'loading') {
+    await page.locator('.standard-loading[data-shown]').first().waitFor({ state: 'attached' });
+    if (await page.locator('.standard-loading').first().getAttribute('aria-busy') !== 'true') throw new Error(`${label}: loading is not busy`);
+  } else if (status === 'empty') {
+    await page.locator('.standard-state--empty').waitFor({ state: 'visible' });
+  } else if (status === 'failed') {
+    await page.locator('.standard-state--failed').waitFor({ state: 'visible' });
+    if (!await page.getByRole('button', { name: 'إعادة المحاولة', exact: true }).count()) throw new Error(`${label}: no retry`);
+    if (!(await page.locator('.standard-state--failed').textContent()).includes('تعذّر الاتصال')) throw new Error(`${label}: the failure is not in plain words`);
+  } else {
+    await page.locator('.standard-state--no-access').waitFor({ state: 'visible' });
+  }
+  if (await page.locator('h1').count() !== 1) throw new Error(`${label}: expected one h1`);
+  // The bills list keeps «تسجيل فاتورة» only once the database said who may register.
+  const main = screen === 'bills' && status === 'empty' ? 1 : 0;
+  console.log(`ok ${label}: ${await checkBasics(page, label, width, main)}`);
+}
+
+async function main() {
+  const executablePath = browserExecutable();
+  if (!executablePath) {
+    const message = 'SKIPPED Finance rendered checks: no installed Chromium or Edge browser found';
+    if (process.env.CI) throw new Error(message);
+    console.log(message);
+    return;
+  }
+  const widths = (process.env.DESIGN_WIDTHS || '390,1366').split(',').map(Number).filter((w) => w > 0);
+  let child = null;
+  let browser = null;
+  try {
+    const server = await startServer();
+    child = server.child;
+    browser = await chromium.launch({ executablePath, headless: true });
+    // Reduced motion for the whole context, and checkBasics still waits for every animation to finish (settle).
+    const context = await browser.newContext({ reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    // DESIGN_CPU_THROTTLE=6 slows the CPU as a slow CI machine would (Chromium only), to prove the waits hold.
+    const throttle = Number(process.env.DESIGN_CPU_THROTTLE);
+    if (Number.isFinite(throttle) && throttle > 1) {
+      const cdp = await context.newCDPSession(page);
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttle });
+      console.log(`CPU throttled ${throttle}x`);
+    }
+    const outside = [];
+    page.on('request', (request) => {
+      const target = new URL(request.url());
+      if (!['http:', 'https:'].includes(target.protocol)) return;
+      if (target.origin !== server.origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
+    });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    for (const width of widths) {
+      for (const lang of ['ar', 'en']) await checkBillsList(page, server.origin, width, lang);
+      await checkBillHolds(page, server.origin, width);
+      await checkRegister(page, server.origin, width);
+      await checkInbox(page, server.origin, width);
+      for (const lang of ['ar', 'en']) await checkPayments(page, server.origin, width, lang);
+      await checkRefused(page, server.origin, width);
+      await checkRoles(page, server.origin, width);
+      for (const screen of ['bills', 'payments']) for (const status of STATES) await checkStatus(page, server.origin, width, screen, status);
+    }
+    if (errors.length) throw new Error(`the page threw: ${errors.slice(0, 3).join(' | ')}`);
+    if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
+    console.log('ok finance preview: no request to another origin, /api or /rest');
+    console.log('Finance rendered checks passed.');
+  } finally {
+    if (browser) await browser.close();
+    if (child) child.kill('SIGTERM');
+  }
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  main().catch((error) => {
+    console.error(`FAIL Finance rendered checks: ${error.stack || error.message}`);
+    process.exitCode = 1;
+  });
+}

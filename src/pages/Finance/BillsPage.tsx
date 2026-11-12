@@ -3,62 +3,110 @@
  * repairs, legal holds), the supplier bills, registering one, and a bill's page: ordered, accepted and
  * billed quantities side by side, every open hold with its owner, approvals, and its versions and files.
  * The database matches and decides; the screen shows what it said (app_fin_bill*, app_fin_*_take).
+ * On the design standard: the list (SPEC L1), the register and correct forms as pages (L4), and the reason and
+ * confirmation steps as pop-ups (L5). The query string keeps where the person is (`?bill=`, `?register=1`,
+ * `&correct=1`), so back returns to the list with its view, search and chips (F5).
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Check, FilePlus2, Plus, RotateCcw, Trash2, X } from 'lucide-react';
+import { Check, FilePlus2, Plus, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
+import { Button, IconButton } from '@/components/ui/standard/Button';
+import { StatusChip } from '@/components/ui/standard/Chips';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
+import { DataList, type DataColumn, type DataRow } from '@/components/ui/standard/DataList';
+import { DatePicker } from '@/components/ui/standard/DatePicker';
+import { ChoiceCards, FormRow, StandardForm, TextField, useStandardForm } from '@/components/ui/standard/Field';
+import { ListControls } from '@/components/ui/standard/ListControls';
+import { Num } from '@/components/ui/standard/Num';
+import { PageTop } from '@/components/ui/standard/PageTop';
+import { SearchPicker, type SearchOption } from '@/components/ui/standard/SearchPicker';
+import { LoadingShapes, ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
+import { backIcon } from '@/components/ui/standard/icons';
+import { standardDirection } from '@/components/ui/standard/language';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { canReturn } from '@/components/ui/standard/useBackWithState';
+import { useDraft } from '@/components/ui/standard/useDraft';
+import { useListState } from '@/components/ui/standard/useListState';
 import { finRequestKey, type BillDetail, type BillFields, type BillLineInput, type BillRow, type BillSource, type Commitment, type CostCode, type RepairIn } from '@/lib/finance/api';
 import { BILL_SOURCE, BILL_STATUS, HOLD_KIND, HOLD_OWNER, word } from '@/lib/finance/labels';
-import { lineAmount, money, qtyText, toHalalas, fromHalalas, vatPreview } from '@/lib/finance/money';
+import { lineAmount, qtyText, toHalalas, fromHalalas, vatPreview } from '@/lib/finance/money';
 import { HANDOFF_STATUS_WORDS } from '@/lib/handoffs/api';
 import { partyName, type Party } from '@/lib/parties/api';
-import { AmountLines, ConfirmStep, Empty, Field, FilePick, HandoffFiles, Heading, Loading, Note, Pill, ReasonForm, Refusal, Section, day, nameOf, personName,
-  repairCostLine,
-  riyadhToday, useAct, useFinApi, useFinLoad, useIsAr, useMe, useT, type Tone } from './parts';
+import { nameOf, personName, useFinApi, useFinLoad, useMe } from './parts';
+import { AmountParts, BILL_TONE, costLine, Facts, FileBox, FinCard, HandoffFileButtons, NoteLine, Pick, ReasonDialog, Refused, amountNumber, dayLine, isNoAccess, riyadhDay, sar, useAction, useLang } from './standardFinance';
 
-const STATUS_TONE: Record<string, Tone> = { on_hold: 'bad', ready: 'warn', registered: 'warn', approved: 'good', exported: 'info', posted: 'info', part_paid: 'info', paid: 'good', cancelled: 'quiet' };
 const FILTERS: Array<{ key: string; ar: string; en: string; status: string[] | null }> = [
   { key: 'open', ar: 'قيد العمل', en: 'Open', status: ['registered', 'on_hold', 'ready'] },
   { key: 'approved', ar: 'معتمدة', en: 'Approved', status: ['approved', 'exported', 'posted', 'part_paid'] },
   { key: 'paid', ar: 'مسددة', en: 'Paid', status: ['paid'] },
   { key: 'all', ar: 'الكل', en: 'All', status: null },
 ];
+const UNFINISHED = new Set(['registered', 'on_hold', 'ready', 'approved', 'exported', 'posted', 'part_paid']);
 
-function SupplierPicker({ value, onChange }: { value: Party | null; onChange: (p: Party | null) => void }) {
-  const t = useT(); const isAr = useIsAr();
+/** Moves within the section by the query string; a push, so browser back returns (F5). */
+function useBillsPlace() {
+  const [params, setParams] = useSearchParams();
+  const go = (patch: Record<string, string | null>) => {
+    // Built from the address itself: the list's own state (useListState) writes it without the router.
+    const next = new URLSearchParams(typeof window === 'undefined' ? params : window.location.search);
+    for (const [k, v] of Object.entries(patch)) { if (v === null) next.delete(k); else next.set(k, v); }
+    setParams(next);
+  };
+  /** Back to where the person came from inside the app, otherwise to the given place. */
+  const back = (fallback: Record<string, string | null>) => { if (canReturn()) window.history.back(); else go(fallback); };
+  return { params, go, back };
+}
+
+function BackLine({ label, onBack }: { label: string; onBack: () => void }) {
+  const { lang } = useLang();
+  const Back = backIcon(standardDirection(lang));
+  return <div><Button tone="quiet" icon={<Back />} onClick={onBack}>{label}</Button></div>;
+}
+
+function SupplierPicker({ value, onChange, error }: { value: Party | null; onChange: (p: Party | null) => void; error?: string }) {
+  const { isAr, t } = useLang();
   const [q, setQ] = useState('');
   const { data } = useFinLoad((a) => (q.trim().length >= 2 ? a.parties.list(q.trim(), false, 20) : Promise.resolve(null)), [q]);
-  if (value) return <div className="flex flex-wrap items-center gap-2 text-xs"><strong>{partyName(value, isAr)}</strong>
-    {value.vat_number && <span className="text-charcoal/60">{t('ضريبي', 'VAT')} {value.vat_number}</span>}
-    <button type="button" className="app-secondary" onClick={() => onChange(null)}><X size={12} />{t('تغيير', 'Change')}</button></div>;
-  return <div className="space-y-1">
-    <input className="form-input w-full text-xs" placeholder={t('اكتب اسم المورد أو رقمه', 'Type the supplier\'s name or number')} value={q} onChange={(e) => setQ(e.target.value)} />
-    {data && <ul className="max-h-40 overflow-y-auto rounded-lg border border-[#e3ccb866] text-xs">{data.parties.map((p) => <li key={p.id}>
-      <button type="button" className="w-full px-2 py-1 text-start hover:bg-cream/40" onClick={() => onChange(p)}>{partyName(p, isAr)} {p.cr_number ? `· ${p.cr_number}` : ''}</button>
-    </li>)}{data.parties.length === 0 && <li className="px-2 py-1 text-charcoal/60">{t('لا نتائج. يُضاف المورد من قسم المستفيدين أو المشتريات.', 'No match. Suppliers are added under Payees or in Procurement.')}</li>}</ul>}
+  const found = data?.parties ?? [];
+  const all = value && !found.some((p) => p.id === value.id) ? [value, ...found] : found;
+  const options: SearchOption[] = all.map((p) => ({ value: p.id, label: partyName(p, isAr), description: p.cr_number ? p.cr_number : undefined, keywords: `${p.name_ar ?? ''} ${p.name_en ?? ''} ${p.cr_number ?? ''} ${p.vat_number ?? ''}` }));
+  return <div className="fin-std__pick">
+    <SearchPicker label={t('المورد', 'Supplier')} options={options} value={value?.id ?? ''} recentKey="finance-bill-supplier"
+      searchPlaceholder={t('اكتب اسم المورد أو رقمه', 'Type the supplier\'s name or number')}
+      onSearch={(query) => { setQ(query); }}
+      onChange={(id) => onChange(all.find((p) => p.id === id) ?? null)} />
+    {value?.vat_number && <p className="fin-std__meta">{t('ضريبي', 'VAT')} <Num>{value.vat_number}</Num></p>}
+    {q.trim().length >= 2 && data && found.length === 0 && <p className="fin-std__meta">{t('لا نتائج. يُضاف المورد من قسم المستفيدين أو المشتريات.', 'No match. Suppliers are added under Payees or in Procurement.')}</p>}
+    {error && !value && <p className="standard-field__error" role="alert">{error}</p>}
   </div>;
 }
 
 function LinesEditor({ lines, setLines, orderLines }: { lines: BillLineInput[]; setLines: (l: BillLineInput[]) => void; orderLines?: Array<Record<string, unknown>> }) {
-  const t = useT(); const isAr = useIsAr();
+  const { lang, t } = useLang();
   const set = (i: number, patch: Partial<BillLineInput>) => setLines(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
-  return <div className="space-y-2">
-    {lines.map((l, i) => <div key={i} className="grid gap-2 rounded-lg bg-white/70 p-2 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,0.6fr)_minmax(0,0.8fr)_auto] sm:items-end">
-      {orderLines ? <Field label={t('سطر الأمر', 'Order line')}>
-        <select className="form-input w-full text-xs" value={l.order_line_id ?? ''} onChange={(e) => {
-          const o = orderLines.find((x) => String(x.line_id) === e.target.value);
-          set(i, { order_line_id: e.target.value, description: o ? String(o.description ?? '') : l.description, unit_price: o ? String(o.unit_price ?? '') : l.unit_price });
-        }} required>
-          <option value="">{t('اختر', 'Choose')}</option>
-          {orderLines.map((o, idx) => <option key={String(o.line_id)} value={String(o.line_id)}>{String(o.line_no ?? idx + 1)}. {String(o.description ?? '')} · {qtyText(o.qty)} × {money(o.unit_price, isAr)}</option>)}
-        </select></Field>
-        : <Field label={t('الوصف', 'Description')}><input className="form-input w-full text-xs" value={l.description ?? ''} onChange={(e) => set(i, { description: e.target.value })} /></Field>}
-      <Field label={t('الكمية', 'Quantity')}><input className="form-input w-full text-xs" dir="ltr" inputMode="decimal" value={l.qty} onChange={(e) => set(i, { qty: e.target.value })} required /></Field>
-      <Field label={t('سعر الوحدة (ر.س)', 'Unit price (SAR)')} hint={lineAmount(l.qty, l.unit_price) ? money(lineAmount(l.qty, l.unit_price), isAr) : undefined}>
-        <input className="form-input w-full text-xs" dir="ltr" inputMode="decimal" value={l.unit_price} onChange={(e) => set(i, { unit_price: e.target.value })} required /></Field>
-      <button type="button" className="app-secondary" aria-label={t('حذف السطر', 'Remove line')} onClick={() => setLines(lines.filter((_, j) => j !== i))}><Trash2 size={14} /></button>
-    </div>)}
-    <button type="button" className="app-secondary" onClick={() => setLines([...lines, { order_line_id: '', description: '', qty: '', unit_price: '' }])}><Plus size={14} />{t('سطر', 'Line')}</button>
+  const orderOptions: SearchOption[] = (orderLines ?? []).map((o, idx) => ({ value: String(o.line_id), label: `${String(o.line_no ?? idx + 1)}. ${String(o.description ?? '')}`,
+    description: `${qtyText(o.qty)} × ${sar(o.unit_price, lang)}` }));
+  return <div className="fin-std__lines">
+    {lines.map((l, i) => {
+      const amount = lineAmount(l.qty, l.unit_price);
+      return <div key={i} className="fin-std__line">
+        <div className="fin-std__line-head"><h3 className="fin-std__subtitle">{t('سطر', 'Line')} <Num>{i + 1}</Num></h3>
+          <IconButton label={t('حذف السطر', 'Remove line')} icon={<Trash2 />} onClick={() => setLines(lines.filter((_, j) => j !== i))} /></div>
+        {orderLines
+          ? <Pick label={t('سطر الأمر', 'Order line')} options={orderOptions} value={l.order_line_id ?? ''} recentKey="finance-bill-order-line" onChange={(v) => {
+              const o = orderLines.find((x) => String(x.line_id) === v);
+              set(i, { order_line_id: v, description: o ? String(o.description ?? '') : l.description, unit_price: o ? String(o.unit_price ?? '') : l.unit_price });
+            }} />
+          : <TextField label={t('الوصف', 'Description')} value={l.description ?? ''} onChange={(v) => set(i, { description: v })} />}
+        <FormRow keepTogether>
+          <TextField label={t('الكمية', 'Quantity')} value={l.qty} dir="ltr" inputMode="decimal" required onChange={(v) => set(i, { qty: v })} />
+          <TextField label={t('سعر الوحدة (ر.س)', 'Unit price (SAR)')} value={l.unit_price} dir="ltr" inputMode="decimal" required onChange={(v) => set(i, { unit_price: v })}
+            hint={amount ? <Num>{sar(amount, lang)}</Num> : undefined} />
+        </FormRow>
+      </div>;
+    })}
+    <div><Button tone="secondary" icon={<Plus />} onClick={() => setLines([...lines, { order_line_id: '', description: '', qty: '', unit_price: '' }])}>{t('سطر', 'Line')}</Button></div>
   </div>;
 }
 
@@ -72,131 +120,176 @@ function preview(lines: BillLineInput[] | null, beforeVat: string, rate: string)
   return vatPreview(beforeVat, rate);
 }
 
-function RegisterBill({ onDone, onClose, procurementLive, codes, repairs, defaultRate }: { onDone: (id: string) => Promise<void>; onClose: () => void; procurementLive: boolean;
-  codes: CostCode[]; repairs: RepairIn[]; defaultRate: string }) {
-  const api = useFinApi(); const t = useT(); const isAr = useIsAr();
-  const [source, setSource] = useState<BillSource>(procurementLive ? 'order' : 'manual');
-  const [supplier, setSupplier] = useState<Party | null>(null);
-  const [f, setF] = useState({ bill_number: '', bill_date: riyadhToday(), due_date: '', cost_code: '', project_id: '', before_vat: '', vat_rate: defaultRate, note: '' });
-  const [order, setOrder] = useState<Commitment | null>(null);
-  const [repair, setRepair] = useState<string>('');
-  const [lines, setLines] = useState<BillLineInput[]>([]);
-  const [file, setFile] = useState<string | null>(null);
-  const [orderFile, setOrderFile] = useState<string | null>(null);
-  const [receiptFile, setReceiptFile] = useState<string | null>(null);
-  const [key] = useState(() => finRequestKey('bill'));
-  const { busy, error, act } = useAct();
-  const commitments = useFinLoad((a) => (source === 'order' ? a.funding(false).then((x) => x.commitments.filter((c) => c.status === 'open')) : Promise.resolve([] as Commitment[])), [source]);
-  const projects = useFinLoad((a) => a.projects(null), []);
-  const set = (k: keyof typeof f, v: string) => setF((x) => ({ ...x, [k]: v }));
-  const p = preview(source === 'order' || lines.length > 0 ? lines : null, f.before_vat, f.vat_rate);
-  const sources: BillSource[] = procurementLive ? ['order', 'repair', 'other'] : ['manual', 'repair', 'other'];
-  return <form className="space-y-3 rounded-xl border border-[#e3ccb866] bg-cream/20 p-3" onSubmit={(e) => {
-    e.preventDefault();
-    if (!supplier || !file) return;
-    const fields: BillFields = { source, party_id: supplier.id, bill_number: f.bill_number, bill_date: f.bill_date, due_date: f.due_date || null,
-      vat_rate: f.vat_rate, file_id: file, note: f.note || null };
-    if (source === 'order') Object.assign(fields, { order_id: order?.order_id, lines });
-    else {
-      Object.assign(fields, { cost_code: f.cost_code, project_id: f.project_id || null });
-      if (lines.length > 0) fields.lines = lines; else fields.before_vat = f.before_vat;
-    }
-    if (source === 'repair') fields.repair_handoff_id = repair;
-    if (source === 'manual') Object.assign(fields, { order_file_id: orderFile, receipt_file_id: receiptFile });
-    void act(async () => { const b = await api.registerBill(fields, key); await onDone(b.id); });
-  }}>
-    <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-semibold">{t('تسجيل فاتورة مورد', 'Register a supplier bill')}</h4>
-      <button type="button" className="app-secondary" onClick={onClose}><X size={14} />{t('إغلاق', 'Close')}</button></div>
-    <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t('مصدر الفاتورة', 'Where the bill comes from')}>
-      {sources.map((s) => <button key={s} type="button" role="radio" aria-checked={source === s} className={source === s ? 'app-button' : 'app-secondary'}
-        onClick={() => { setSource(s); setLines([]); setOrder(null); }}>{word(BILL_SOURCE, s, isAr)}</button>)}
-    </div>
-    {source === 'manual' && <Note>{t('المشتريات متوقفة: أرفق صورة أمر الشراء وسند الاستلام، وتُعلَّم الفاتورة يدوية.', 'Procurement is off: attach the order and the receipt; the bill is marked manual.')}</Note>}
-    <div className="grid gap-3 sm:grid-cols-2">
-      <Field label={t('المورد', 'Supplier')}><SupplierPicker value={supplier} onChange={setSupplier} /></Field>
-      <Field label={t('رقم فاتورة المورد', 'Supplier\'s bill number')}><input className="form-input w-full text-xs" value={f.bill_number} maxLength={60} onChange={(e) => set('bill_number', e.target.value)} required /></Field>
-      <Field label={t('تاريخ الفاتورة', 'Bill date')}><input type="date" className="form-input w-full text-xs" value={f.bill_date} max={riyadhToday()} onChange={(e) => set('bill_date', e.target.value)} required /></Field>
-      <Field label={t('تاريخ الاستحقاق', 'Due date')}><input type="date" className="form-input w-full text-xs" value={f.due_date} min={f.bill_date} onChange={(e) => set('due_date', e.target.value)} /></Field>
-    </div>
-    {source === 'order' && <Field label={t('أمر الشراء (التزامات المالية)', 'Purchase order (Finance commitments)')}>
-      <select className="form-input w-full text-xs" value={order?.id ?? ''} onChange={(e) => {
-        const c = (commitments.data ?? []).find((x) => x.id === e.target.value) ?? null;
-        setOrder(c);
-        setLines((c?.lines ?? []).map((l) => ({ order_line_id: String(l.line_id ?? ''), description: String(l.description ?? ''), qty: String(l.qty ?? ''), unit_price: String(l.unit_price ?? '') })));
-      }} required>
-        <option value="">{t('اختر', 'Choose')}</option>
-        {(commitments.data ?? []).filter((c) => !supplier || !c.supplier || c.supplier.id === supplier.id).map((c) => <option key={c.id} value={c.id}>
-          {c.order_number ?? c.order_id} · {nameOf(c.supplier, isAr)} · {money(c.amount.total, isAr)}</option>)}
-      </select>
-      {commitments.error && <span className="text-red-700">{commitments.error}</span>}
-    </Field>}
-    {source === 'repair' && <Field label={t('الصيانة', 'Repair')}>
-      <select className="form-input w-full text-xs" value={repair} onChange={(e) => setRepair(e.target.value)} required>
-        <option value="">{t('اختر', 'Choose')}</option>
-        {repairs.filter((r) => !r.bill && r.status !== 'refused').map((r) => <option key={r.id} value={r.id}>{nameOf(r.contractor, isAr)} · {r.project?.name ?? '—'} · {money((r.payload.amount as { total?: string } | undefined)?.total, isAr)}</option>)}
-      </select></Field>}
-    {source !== 'order' && <div className="grid gap-3 sm:grid-cols-2">
-      <Field label={t('بند التكلفة', 'Cost code')}>
-        <select className="form-input w-full text-xs" value={f.cost_code} onChange={(e) => set('cost_code', e.target.value)} required>
-          <option value="">{t('اختر', 'Choose')}</option>{codes.map((c) => <option key={c.id} value={c.code}>{c.code} · {nameOf(c, isAr)}</option>)}
-        </select></Field>
-      {source !== 'repair' && <Field label={t('المشروع (اختياري)', 'Project (optional)')}>
-        <select className="form-input w-full text-xs" value={f.project_id} onChange={(e) => set('project_id', e.target.value)}>
-          <option value="">{t('بلا مشروع', 'No project')}</option>{(projects.data ?? []).map((pr) => <option key={pr.id} value={pr.id}>{pr.name ?? '—'}</option>)}
-        </select></Field>}
-    </div>}
-    {source === 'order' ? (order && <LinesEditor lines={lines} setLines={setLines} orderLines={order.lines} />) : <>
-      {lines.length === 0 && <Field label={t('المبلغ قبل الضريبة (ر.س)', 'Amount before VAT (SAR)')}><input className="form-input w-48 max-w-full text-xs" dir="ltr" inputMode="decimal" value={f.before_vat} onChange={(e) => set('before_vat', e.target.value)} required /></Field>}
-      {lines.length === 0 ? <button type="button" className="app-secondary" onClick={() => setLines([{ description: '', qty: '1', unit_price: f.before_vat }])}><Plus size={14} />{t('تفصيل بالأسطر', 'Itemise in lines')}</button>
-        : <LinesEditor lines={lines} setLines={setLines} />}
-    </>}
-    <div className="grid gap-3 sm:grid-cols-[minmax(0,0.4fr)_minmax(0,1fr)] sm:items-end">
-      <Field label={t('نسبة الضريبة %', 'VAT rate %')}><input className="form-input w-full text-xs" dir="ltr" inputMode="decimal" value={f.vat_rate} onChange={(e) => set('vat_rate', e.target.value)} required /></Field>
-      <div className="rounded-lg bg-white/70 p-2 text-xs">{p ? <AmountLines amount={{ before_vat: p.before_vat, vat_rate: f.vat_rate, vat: p.vat, total: p.total }} /> : t('يظهر المبلغ عند إدخاله.', 'The amount shows once entered.')}</div>
-    </div>
-    <div className="grid gap-3 sm:grid-cols-3">
-      <FilePick label={t('الفاتورة كما وصلت', 'The bill as received')} fileId={file} onChange={(id) => setFile(id)} />
-      {source === 'manual' && <FilePick label={t('أمر الشراء', 'Purchase order')} fileId={orderFile} onChange={(id) => setOrderFile(id)} />}
-      {source === 'manual' && <FilePick label={t('سند الاستلام', 'Receipt')} fileId={receiptFile} onChange={(id) => setReceiptFile(id)} />}
-    </div>
-    <Field label={t('ملاحظة', 'Note')}><input className="form-input w-full text-xs" value={f.note} maxLength={1000} onChange={(e) => set('note', e.target.value)} /></Field>
-    <div className="flex flex-wrap items-center gap-2">
-      <button type="submit" className="app-button" disabled={busy || !supplier || !file}><FilePlus2 size={14} />{t('تسجيل الفاتورة', 'Register the bill')}</button>
-      {(!supplier || !file) && <span className="text-[11px] text-charcoal/60">{t('اختر المورد وأرفق الفاتورة.', 'Choose the supplier and attach the bill.')}</span>}
-    </div>
-    <Refusal text={error} />
-  </form>;
+function AmountPreview({ p, rate }: { p: ReturnType<typeof preview>; rate: string }) {
+  const { t } = useLang();
+  return <div className="fin-std__item">{p ? <AmountParts amount={{ before_vat: p.before_vat, vat_rate: rate, vat: p.vat, total: p.total }} />
+    : <p className="fin-std__meta">{t('يظهر المبلغ عند إدخاله.', 'The amount shows once entered.')}</p>}</div>;
 }
 
-function CorrectBill({ bill, onDone, onClose }: { bill: BillDetail; onDone: () => Promise<void>; onClose: () => void }) {
-  const api = useFinApi(); const t = useT();
+interface RegisterDraft {
+  source: BillSource; supplier: Party | null; bill_number: string; bill_date: string; due_date: string; cost_code: string; project_id: string;
+  before_vat: string; vat_rate: string; note: string; order: Commitment | null; repair: string; lines: BillLineInput[];
+  file: string | null; orderFile: string | null; receiptFile: string | null; key: string;
+}
+
+function RegisterBill({ onDone, onBack, procurementLive, codes, repairs, defaultRate, repairId }: { onDone: (id: string) => Promise<void> | void; onBack: () => void; procurementLive: boolean;
+  codes: CostCode[]; repairs: RepairIn[]; defaultRate: string; repairId: string | null }) {
+  const api = useFinApi(); const { lang, isAr, t } = useLang();
+  const narrow = useNarrowScreen();
+  const form = useStandardForm();
+  const initial: RegisterDraft = { source: repairId ? 'repair' : procurementLive ? 'order' : 'manual', supplier: null, bill_number: '', bill_date: riyadhDay(), due_date: '', cost_code: '',
+    project_id: '', before_vat: '', vat_rate: defaultRate, note: '', order: null, repair: repairId ?? '', lines: [], file: null, orderFile: null, receiptFile: null, key: finRequestKey('bill') };
+  const [d, setD, clearDraft] = useDraft<RegisterDraft>('finance-bill-register', initial);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const { busy, failure, run, clear } = useAction();
+  const sources: BillSource[] = procurementLive ? ['order', 'repair', 'other'] : ['manual', 'repair', 'other'];
+  // A draft from when Procurement was on or off keeps a source this form still offers; a repair asked for wins.
+  useEffect(() => {
+    if (repairId && (d.source !== 'repair' || d.repair !== repairId)) setD((x) => ({ ...x, source: 'repair', repair: repairId, lines: [], order: null }));
+    else if (!sources.includes(d.source)) setD((x) => ({ ...x, source: sources[0]!, lines: [], order: null }));
+  }, [repairId, procurementLive]); // eslint-disable-line react-hooks/exhaustive-deps
+  const commitments = useFinLoad((a) => (d.source === 'order' ? a.funding(false).then((x) => x.commitments.filter((c) => c.status === 'open')) : Promise.resolve([] as Commitment[])), [d.source]);
+  const projects = useFinLoad((a) => a.projects(null), []);
+  const set = <K extends keyof RegisterDraft>(k: K, v: RegisterDraft[K]) => setD((x) => ({ ...x, [k]: v }));
+  const p = preview(d.source === 'order' || d.lines.length > 0 ? d.lines : null, d.before_vat, d.vat_rate);
+  const missing = !d.supplier || !d.file;
+
+  const submit = async () => {
+    if (busy || missing) return;
+    const next: Record<string, string> = {};
+    if (d.source === 'order' && !d.order) next.order = t('اختر أمر الشراء.', 'Choose the purchase order.');
+    if (d.source === 'repair' && !d.repair) next.repair = t('اختر الصيانة.', 'Choose the repair.');
+    if (d.source !== 'order' && !d.cost_code) next.cost_code = t('اختر بند التكلفة.', 'Choose the cost code.');
+    if (!d.bill_date) next.bill_date = t('اختر تاريخ الفاتورة.', 'Choose the bill date.');
+    setErrors(next);
+    const boxes = form.check();
+    if (!boxes || Object.keys(next).length) return;
+    const fields: BillFields = { source: d.source, party_id: d.supplier!.id, bill_number: d.bill_number, bill_date: d.bill_date, due_date: d.due_date || null,
+      vat_rate: d.vat_rate, file_id: d.file!, note: d.note || null };
+    if (d.source === 'order') Object.assign(fields, { order_id: d.order?.order_id, lines: d.lines });
+    else {
+      Object.assign(fields, { cost_code: d.cost_code, project_id: d.project_id || null });
+      if (d.lines.length > 0) fields.lines = d.lines; else fields.before_vat = d.before_vat;
+    }
+    if (d.source === 'repair') fields.repair_handoff_id = d.repair;
+    if (d.source === 'manual') Object.assign(fields, { order_file_id: d.orderFile, receipt_file_id: d.receiptFile });
+    let id = '';
+    if (await run(async () => { const b = await api.registerBill(fields, d.key); id = b.id; })) {
+      clearDraft();
+      await onDone(id);
+    }
+  };
+
+  const commitmentOptions: SearchOption[] = (commitments.data ?? []).filter((c) => !d.supplier || !c.supplier || c.supplier.id === d.supplier.id)
+    .map((c) => ({ value: c.id, label: c.order_number ?? c.order_id, description: `${nameOf(c.supplier, isAr)} · ${sar(c.amount.total, lang)}` }));
+  const repairOptions: SearchOption[] = repairs.filter((r) => !r.bill && r.status !== 'refused')
+    .map((r) => ({ value: r.id, label: nameOf(r.contractor, isAr), description: `${r.project?.name ?? '—'} · ${sar((r.payload.amount as { total?: string } | undefined)?.total, lang)}` }));
+  const codeOptions: SearchOption[] = codes.map((c) => ({ value: c.code, label: `${c.code} · ${nameOf(c, isAr)}` }));
+  const projectOptions: SearchOption[] = [{ value: '', label: t('بلا مشروع', 'No project') }, ...(projects.data ?? []).map((pr) => ({ value: pr.id, label: pr.name ?? '—' }))];
+  const reason = missing ? t('اختر المورد وأرفق الفاتورة.', 'Choose the supplier and attach the bill.') : undefined;
+  const saveButton = <Button icon={<FilePlus2 />} fullWidth={narrow} busy={busy} disabledReason={reason} onClick={() => { void submit(); }}>{t('تسجيل الفاتورة', 'Register the bill')}</Button>;
+
+  return <div className="fin-std" dir={standardDirection(lang)}>
+    {narrow && <BackLine label={t('الفواتير', 'Bills')} onBack={onBack} />}
+    <PageTop title={t('تسجيل فاتورة مورد', 'Register a supplier bill')} phone={narrow} breadcrumb={[{ label: t('الفواتير', 'Bills'), href: '#', onClick: onBack }, { label: t('تسجيل فاتورة مورد', 'Register a supplier bill') }]} />
+    <Refused text={failure.text} attempt={failure.attempt} onClose={clear} onRetry={async () => { await submit(); }} />
+    <StandardForm form={form} className="fin-std__form" onSubmit={() => { void submit(); }}>
+      <ChoiceCards label={t('مصدر الفاتورة', 'Where the bill comes from')} value={d.source}
+        options={sources.map((s) => ({ value: s, label: word(BILL_SOURCE, s, isAr) }))}
+        onChange={(v) => setD((x) => ({ ...x, source: v as BillSource, lines: [], order: null }))} />
+      {d.source === 'manual' && <NoteLine>{t('المشتريات متوقفة: أرفق صورة أمر الشراء وسند الاستلام، وتُعلَّم الفاتورة يدوية.', 'Procurement is off: attach the order and the receipt; the bill is marked manual.')}</NoteLine>}
+      <SupplierPicker value={d.supplier} onChange={(v) => set('supplier', v)} />
+      <TextField label={t('رقم فاتورة المورد', 'Supplier\'s bill number')} value={d.bill_number} maxLength={60} required onChange={(v) => set('bill_number', v)} />
+      <FormRow keepTogether>
+        <div className="fin-std__pick">
+          <DatePicker label={t('تاريخ الفاتورة', 'Bill date')} value={d.bill_date} allowPast max={riyadhDay()} onChange={(v) => set('bill_date', v)} />
+          {errors.bill_date && !d.bill_date && <p className="standard-field__error" role="alert">{errors.bill_date}</p>}
+        </div>
+        <DatePicker label={t('تاريخ الاستحقاق', 'Due date')} value={d.due_date} allowPast min={d.bill_date || undefined} optional onChange={(v) => set('due_date', v)} />
+      </FormRow>
+      {d.source === 'order' && <Pick label={t('أمر الشراء (التزامات المالية)', 'Purchase order (Finance commitments)')} options={commitmentOptions} value={d.order?.id ?? ''} recentKey="finance-bill-order"
+        error={!d.order ? errors.order || commitments.error : commitments.error}
+        hint={commitments.data && commitmentOptions.length === 0 ? t('لا أوامر شراء مفتوحة لهذا المورد.', 'No open purchase orders for this supplier.') : undefined}
+        onChange={(v) => {
+          const c = (commitments.data ?? []).find((x) => x.id === v) ?? null;
+          setD((x) => ({ ...x, order: c, lines: (c?.lines ?? []).map((l) => ({ order_line_id: String(l.line_id ?? ''), description: String(l.description ?? ''), qty: String(l.qty ?? ''), unit_price: String(l.unit_price ?? '') })) }));
+        }} />}
+      {d.source === 'repair' && <Pick label={t('الصيانة', 'Repair')} options={repairOptions} value={d.repair} recentKey="finance-bill-repair" error={!d.repair ? errors.repair : undefined}
+        hint={repairOptions.length === 0 ? t('لا صيانة معتمدة بلا فاتورة.', 'No approved repair without a bill.') : undefined}
+        onChange={(v) => set('repair', v)} />}
+      {d.source !== 'order' && <Pick label={t('بند التكلفة', 'Cost code')} options={codeOptions} value={d.cost_code} recentKey="finance-bill-cost-code" error={!d.cost_code ? errors.cost_code : undefined}
+        searchPlaceholder={t('رمز البند أو اسمه', 'Code or name')} onChange={(v) => set('cost_code', v)} />}
+      {d.source !== 'order' && d.source !== 'repair' && <Pick label={t('المشروع (اختياري)', 'Project (optional)')} options={projectOptions} value={d.project_id} recentKey="finance-bill-project"
+        onChange={(v) => set('project_id', v)} />}
+      {d.source === 'order'
+        ? d.order && <LinesEditor lines={d.lines} setLines={(l) => set('lines', l)} orderLines={d.order.lines} />
+        : <>
+          {d.lines.length === 0 && <TextField label={t('المبلغ قبل الضريبة (ر.س)', 'Amount before VAT (SAR)')} value={d.before_vat} dir="ltr" inputMode="decimal" required onChange={(v) => set('before_vat', v)} />}
+          {d.lines.length === 0
+            ? <div><Button tone="secondary" icon={<Plus />} onClick={() => set('lines', [{ description: '', qty: '1', unit_price: d.before_vat }])}>{t('تفصيل بالأسطر', 'Itemise in lines')}</Button></div>
+            : <LinesEditor lines={d.lines} setLines={(l) => set('lines', l)} />}
+        </>}
+      <FormRow>
+        <TextField label={t('نسبة الضريبة %', 'VAT rate %')} value={d.vat_rate} dir="ltr" inputMode="decimal" required onChange={(v) => set('vat_rate', v)} />
+        <AmountPreview p={p} rate={d.vat_rate} />
+      </FormRow>
+      <FileBox label={t('الفاتورة كما وصلت', 'The bill as received')} fileId={d.file} onChange={(id) => set('file', id)} required />
+      {d.source === 'manual' && <FormRow>
+        <FileBox label={t('أمر الشراء', 'Purchase order')} fileId={d.orderFile} onChange={(id) => set('orderFile', id)} />
+        <FileBox label={t('سند الاستلام', 'Receipt')} fileId={d.receiptFile} onChange={(id) => set('receiptFile', id)} />
+      </FormRow>}
+      <TextField label={t('ملاحظة', 'Note')} value={d.note} maxLength={1000} onChange={(v) => set('note', v)} />
+      {!narrow && <div>{saveButton}</div>}
+    </StandardForm>
+    {narrow && <>
+      <div aria-hidden="true" className="fin-std__bottom-space" />
+      <div className="standard-frame__bottom"><div className="standard-frame__phone-action">{saveButton}</div></div>
+    </>}
+  </div>;
+}
+
+function CorrectBill({ bill, onDone, onBack }: { bill: BillDetail; onDone: () => Promise<void>; onBack: () => void }) {
+  const api = useFinApi(); const { lang, isAr, t } = useLang();
+  const narrow = useNarrowScreen();
+  const form = useStandardForm();
   const current = bill.versions.find((v) => v.status === 'current') ?? bill.versions[0];
   const [lines, setLines] = useState<BillLineInput[]>(() => (current?.lines ?? []).map((l) => ({ order_line_id: l.order_line_id, description: l.description, qty: String(l.qty), unit_price: l.unit_price })));
   const [beforeVat, setBeforeVat] = useState(current?.amount.before_vat ?? '');
   const [rate, setRate] = useState(current?.amount.vat_rate ?? '15.00');
   const [file, setFile] = useState<string | null>(null);
   const [note, setNote] = useState('');
-  const { busy, error, act } = useAct();
+  const { busy, failure, run, clear } = useAction();
   const orderLines = bill.source === 'order' ? bill.order_lines.map((o) => ({ line_id: o.order_line_id, description: o.description, qty: o.ordered_qty, unit_price: o.order_unit_price })) : undefined;
   const p = preview(lines.length > 0 ? lines : null, beforeVat, rate);
-  return <form className="space-y-2 rounded-lg bg-cream/30 p-3" onSubmit={(e) => {
-    e.preventDefault();
-    if (!file) return;
-    void act(() => api.correctBill(bill.id, bill.version, lines.length > 0 ? { file_id: file, vat_rate: rate, lines, note: note || null } : { file_id: file, vat_rate: rate, before_vat: beforeVat, note: note || null }), onDone);
-  }}>
-    <p className="text-xs font-semibold">{t('فاتورة مصحّحة: نسخة جديدة، وتبقى السابقة في السجل.', 'A corrected bill: a new version; the earlier one stays in the history.')}</p>
-    {lines.length > 0 || bill.source === 'order' ? <LinesEditor lines={lines} setLines={setLines} orderLines={orderLines} />
-      : <Field label={t('المبلغ قبل الضريبة', 'Amount before VAT')}><input className="form-input w-48 max-w-full text-xs" dir="ltr" inputMode="decimal" value={beforeVat} onChange={(e) => setBeforeVat(e.target.value)} required /></Field>}
-    <div className="grid gap-2 sm:grid-cols-[minmax(0,0.4fr)_minmax(0,1fr)] sm:items-end">
-      <Field label={t('نسبة الضريبة %', 'VAT rate %')}><input className="form-input w-full text-xs" dir="ltr" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} /></Field>
-      <div className="text-xs">{p && <AmountLines amount={{ before_vat: p.before_vat, vat_rate: rate, vat: p.vat, total: p.total }} />}</div>
-    </div>
-    <FilePick label={t('الفاتورة المصحّحة كما وصلت', 'The corrected bill as received')} fileId={file} onChange={(id) => setFile(id)} />
-    <Field label={t('ما الذي تغيّر', 'What changed')}><input className="form-input w-full text-xs" value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} /></Field>
-    <div className="flex flex-wrap gap-2"><button type="submit" className="app-button" disabled={busy || !file}>{t('حفظ النسخة المصحّحة', 'Save the corrected version')}</button>
-      <button type="button" className="app-secondary" onClick={onClose}>{t('إغلاق', 'Close')}</button></div>
-    <Refusal text={error} />
-  </form>;
+  const submit = async () => {
+    if (busy || !file || !form.check()) return;
+    await run(() => api.correctBill(bill.id, bill.version, lines.length > 0 ? { file_id: file, vat_rate: rate, lines, note: note || null } : { file_id: file, vat_rate: rate, before_vat: beforeVat, note: note || null }), onDone);
+  };
+  const title = t('فاتورة مصحّحة', 'Corrected bill');
+  const saveButton = <Button fullWidth={narrow} busy={busy} disabledReason={file ? undefined : t('أرفق الفاتورة المصحّحة كما وصلت.', 'Attach the corrected bill as received.')} onClick={() => { void submit(); }}>
+    {t('حفظ النسخة المصحّحة', 'Save the corrected version')}</Button>;
+  return <div className="fin-std" dir={standardDirection(lang)}>
+    {narrow && <BackLine label={bill.ref} onBack={onBack} />}
+    <PageTop title={<>{title} · <Num>{bill.ref}</Num></>} phone={narrow} subtitle={nameOf(bill.supplier, isAr)}
+      breadcrumb={[{ label: t('الفواتير', 'Bills') }, { label: bill.ref, href: '#', onClick: onBack }, { label: title }]} />
+    <p className="fin-std__body">{t('فاتورة مصحّحة: نسخة جديدة، وتبقى السابقة في السجل.', 'A corrected bill: a new version; the earlier one stays in the history.')}</p>
+    <Refused text={failure.text} attempt={failure.attempt} onClose={clear} onRetry={async () => { await submit(); }} />
+    <StandardForm form={form} className="fin-std__form" onSubmit={() => { void submit(); }}>
+      {lines.length > 0 || bill.source === 'order' ? <LinesEditor lines={lines} setLines={setLines} orderLines={orderLines} />
+        : <TextField label={t('المبلغ قبل الضريبة', 'Amount before VAT')} value={beforeVat} dir="ltr" inputMode="decimal" required onChange={setBeforeVat} />}
+      <FormRow>
+        <TextField label={t('نسبة الضريبة %', 'VAT rate %')} value={rate} dir="ltr" inputMode="decimal" onChange={setRate} />
+        <AmountPreview p={p} rate={rate} />
+      </FormRow>
+      <FileBox label={t('الفاتورة المصحّحة كما وصلت', 'The corrected bill as received')} fileId={file} onChange={setFile} required />
+      <TextField label={t('ما الذي تغيّر', 'What changed')} value={note} maxLength={1000} onChange={setNote} />
+      {!narrow && <div className="fin-std__row">{saveButton}<Button tone="quiet" onClick={onBack}>{t('إغلاق', 'Close')}</Button></div>}
+    </StandardForm>
+    {narrow && <>
+      <div aria-hidden="true" className="fin-std__bottom-space" />
+      <div className="standard-frame__bottom"><div className="standard-frame__phone-action">{saveButton}</div></div>
+    </>}
+  </div>;
 }
 
 const BLOCKED: Record<string, [string, string]> = {
@@ -205,124 +298,145 @@ const BLOCKED: Record<string, [string, string]> = {
   over_limit: ['المبلغ أعلى من حد اعتمادك.', 'The amount is above your approval limit.'],
 };
 
-function BillPage({ id, onBack }: { id: string; onBack: () => void }) {
-  const api = useFinApi(); const t = useT(); const isAr = useIsAr();
-  const { data: b, error, loading, reload } = useFinLoad((a) => a.bill(id), [id]);
-  const [mode, setMode] = useState<'none' | 'correct' | 'cancel' | 'approve'>('none');
+function OrderLines({ b }: { b: BillDetail }) {
+  const { lang, t } = useLang();
+  const narrow = useNarrowScreen();
+  const over = (l: BillDetail['order_lines'][number]) => Number(l.billed_qty) + Number(l.billed_elsewhere) > Number(l.accepted_qty);
+  const heads = [t('السطر', 'Line'), t('مطلوب', 'Ordered'), t('مقبول', 'Accepted'), t('مفوتر هنا', 'Billed here'), t('في فواتير أخرى', 'Other bills'), t('سعر الأمر', 'Order price'), t('سعر الفاتورة', 'Bill price')];
+  if (narrow) {
+    return <ul className="fin-std__list">{b.order_lines.map((l) => <li key={l.order_line_id} className={`fin-std__item${over(l) ? ' fin-std__item--danger' : ''}`}>
+      <p className="fin-std__item-name"><Num>{l.line_no ?? '—'}</Num>. {l.description ?? '—'}</p>
+      <Facts items={[
+        [heads[1], <Num key="o">{qtyText(l.ordered_qty)}</Num>], [heads[2], <Num key="a">{qtyText(l.accepted_qty)}</Num>],
+        [heads[3], <span key="b" className={over(l) ? 'fin-std__over' : undefined}><Num>{qtyText(l.billed_qty)}</Num></span>], [heads[4], <Num key="e">{qtyText(l.billed_elsewhere)}</Num>],
+        [heads[5], <Num key="p">{sar(l.order_unit_price, lang)}</Num>], [heads[6], <Num key="q">{l.billed_unit_price ? sar(l.billed_unit_price, lang) : '—'}</Num>],
+      ]} />
+    </li>)}</ul>;
+  }
+  return <div className="fin-std__table-box"><table className="fin-std__table">
+    <thead><tr>{heads.map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
+    <tbody>{b.order_lines.map((l) => <tr key={l.order_line_id}>
+      <td><Num>{l.line_no ?? '—'}</Num>. {l.description ?? '—'}</td><td><Num>{qtyText(l.ordered_qty)}</Num></td><td><Num>{qtyText(l.accepted_qty)}</Num></td>
+      <td className={over(l) ? 'fin-std__over' : undefined}><Num>{qtyText(l.billed_qty)}</Num></td><td><Num>{qtyText(l.billed_elsewhere)}</Num></td>
+      <td><Num>{sar(l.order_unit_price, lang)}</Num></td><td><Num>{l.billed_unit_price ? sar(l.billed_unit_price, lang) : '—'}</Num></td>
+    </tr>)}</tbody>
+  </table></div>;
+}
+
+function BillPage({ id, correcting, onBack, onCorrect, onCorrectBack }: { id: string; correcting: boolean; onBack: () => void; onCorrect: () => void; onCorrectBack: () => void }) {
+  const api = useFinApi(); const { lang, isAr, t } = useLang();
+  const narrow = useNarrowScreen();
+  const { data: b, error, reload } = useFinLoad((a) => a.bill(id), [id]);
+  const [failures, setFailures] = useState(0);
+  useEffect(() => { if (error) setFailures((n) => n + 1); }, [error]);
+  const [dialog, setDialog] = useState<'approve' | 'cancel' | null>(null);
   const [resolving, setResolving] = useState<string | null>(null);
-  const { busy, error: actError, act } = useAct();
-  const Back = isAr ? ArrowRight : ArrowLeft;
-  if (error) return <div className="space-y-2"><button type="button" className="app-secondary" onClick={onBack}><Back size={14} />{t('الفواتير', 'Bills')}</button><Refusal text={error} /></div>;
-  if (!b) return <Loading />;
-  const open = b.holds.filter((h) => h.status === 'open');
-  const limitText = b.can.limit.limit ? money(b.can.limit.limit, isAr) : t('بلا حد', 'no limit');
-  const costNow = repairCostLine(b, isAr);
-  return <div className="space-y-3">
-    <div className="flex flex-wrap items-center gap-2">
-      <button type="button" className="app-secondary" onClick={onBack}><Back size={14} />{t('الفواتير', 'Bills')}</button>
-      <h3 className="text-base font-semibold">{b.ref} · {nameOf(b.supplier, isAr)}</h3>
-      <Pill tone={STATUS_TONE[b.status]} text={word(BILL_STATUS, b.status, isAr)} />
-      <Pill tone="info" text={word(BILL_SOURCE, b.source, isAr)} />
-      {b.manual && <Pill tone="warn" text={t('يدوية', 'Manual')} />}
-      {loading && <Loading />}
-    </div>
-    <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-      <Section title={t('الفاتورة', 'The bill')}>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-          <dt className="text-charcoal/60">{t('رقم فاتورة المورد', 'Supplier bill number')}</dt><dd>{b.bill_number}</dd>
-          <dt className="text-charcoal/60">{t('التاريخ', 'Date')}</dt><dd>{day(b.bill_date, isAr)}{b.due_date ? ` · ${t('يستحق', 'due')} ${day(b.due_date, isAr)}` : ''}</dd>
-          <dt className="text-charcoal/60">{t('المشروع', 'Project')}</dt><dd>{b.project?.name ?? '—'}</dd>
-          <dt className="text-charcoal/60">{t('بند التكلفة', 'Cost code')}</dt><dd>{b.cost_code ? `${b.cost_code.code} · ${nameOf(b.cost_code, isAr)}` : '—'}</dd>
-          {b.order_number && <><dt className="text-charcoal/60">{t('أمر الشراء', 'Order')}</dt><dd>{b.order_number}</dd></>}
-          <dt className="text-charcoal/60">{t('سجّلها', 'Registered by')}</dt><dd>{personName(b.registered_by, isAr)} · {day(b.registered_at, isAr)}</dd>
-          <dt className="text-charcoal/60">{t('المسدد', 'Paid')}</dt><dd>{money(b.paid, isAr)}</dd>
-          {costNow && <><dt className="text-charcoal/60">{t('تكلفة الصيانة الآن', 'Repair cost now')}</dt>
-            <dd className={costNow.below ? 'text-amber-800' : 'text-charcoal/70'}>{costNow.text}</dd></>}
-        </dl>
-        <AmountLines amount={b.amount} />
-        {b.files.length > 0 && <ul className="flex flex-wrap gap-2 text-xs">{b.files.map((f) => <li key={f.file_id + f.kind}>
-          <button type="button" className="underline" onClick={() => void api.openFile(f.file_id)}>{f.name ?? f.kind}</button></li>)}</ul>}
-        {b.repair && <div className="space-y-1 rounded-lg bg-cream/30 p-2 text-xs"><p className="font-semibold">{t('الصيانة المعتمدة', 'The approved repair')}</p>
-          <AmountLines amount={b.repair.payload.amount as never} /><HandoffFiles files={b.repair.files} /></div>}
-        {b.cancel_reason && <p className="text-xs">{t('سبب الإلغاء', 'Cancelled because')}: {b.cancel_reason}</p>}
-      </Section>
-      <Section title={t('الإيقافات', 'Holds')}>
-        {b.holds.length === 0 ? <Empty text={t('لا إيقافات.', 'No holds.')} /> : <ul className="space-y-2">{b.holds.map((h) => <li key={h.id} className="rounded-lg border border-[#e3ccb866] p-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            <Pill tone={h.status === 'open' ? 'bad' : 'good'} text={word(HOLD_KIND, h.kind, isAr)} />
-            <span>{t('المسؤول', 'Owner')}: {word(HOLD_OWNER, h.owner_kind, isAr)}{h.owner ? ` · ${personName(h.owner, isAr)}` : ''}</span>
-            {h.status !== 'open' && <span className="text-charcoal/60">{h.auto_resolved ? t('ارتفع بالمطابقة', 'Cleared by matching') : `${t('عالجه', 'Resolved by')} ${personName(h.resolved_by, isAr)}`}</span>}
+  const action = useAction();
+  if (b && correcting && b.can.correct) return <CorrectBill bill={b} onBack={onCorrectBack} onDone={async () => { onCorrectBack(); await reload(); }} />;
+  const status: ScreenStatus = b ? 'ready' : isNoAccess(error) ? 'no-access' : error ? 'failed' : 'loading';
+  const title = b ? <><Num>{b.ref}</Num> · {nameOf(b.supplier, isAr)}</> : t('الفاتورة', 'The bill');
+  const open = b?.holds.filter((h) => h.status === 'open') ?? [];
+  const limitText = b?.can.limit.limit ? sar(b.can.limit.limit, lang) : t('بلا حد', 'no limit');
+  const costNow = b ? costLine(b, lang) : null;
+  const blocked = b?.can.approve_blocked_by ? BLOCKED[b.can.approve_blocked_by]?.[isAr ? 0 : 1] ?? t('لا يمكن اعتمادها الآن.', 'It cannot be approved now.') : undefined;
+  return <div className="fin-std" dir={standardDirection(lang)}>
+    {narrow && <BackLine label={t('الفواتير', 'Bills')} onBack={onBack} />}
+    <PageTop title={title} phone={narrow} breadcrumb={[{ label: t('الفواتير', 'Bills'), href: '#', onClick: onBack }, { label: b?.ref ?? t('الفاتورة', 'The bill') }]} />
+    <ScreenState status={status} loading={{ variant: 'record-body', label: t('جارٍ تحميل الفاتورة', 'Loading the bill') }}
+      noAccess={{ message: t('ليست لديك صلاحية لرؤية هذه الفاتورة.', 'You do not have permission to see this bill.') }}
+      failed={{ message: `${error} ${t('لم يتغير شيء.', 'Nothing changed.')}`, attempt: failures, onRetry: async () => { await reload(); } }}>
+      {b && <div className="fin-std__stack">
+        <div className="fin-std__chips">
+          <StatusChip tone={BILL_TONE[b.status]}>{word(BILL_STATUS, b.status, isAr)}</StatusChip>
+          <StatusChip tone="sand">{word(BILL_SOURCE, b.source, isAr)}</StatusChip>
+          {b.manual && <StatusChip tone="sand">{t('يدوية', 'Manual')}</StatusChip>}
+          {open.length > 0 && <StatusChip tone="danger">{t(`إيقافات مفتوحة: ${open.length}`, `Open holds: ${open.length}`)}</StatusChip>}
+        </div>
+        {(b.can.approve || b.can.correct || b.can.cancel) && <FinCard id="fin-bill-next" title={t('الإجراءات', 'Actions')} tone={blocked && b.can.approve ? 'danger' : undefined}>
+          {b.can.approve && <p className="fin-std__meta">{t('حد اعتمادك', 'Your limit')}: <Num>{limitText}</Num></p>}
+          <Refused text={action.failure.text} attempt={action.failure.attempt} onClose={action.clear} />
+          <div className="fin-std__row">
+            {b.can.approve && <Button icon={<Check />} fullWidth={narrow} disabledReason={blocked} onClick={() => setDialog('approve')}>{t('اعتماد الفاتورة', 'Approve the bill')}</Button>}
+            {b.can.correct && <Button tone="secondary" onClick={onCorrect}>{t('فاتورة مصحّحة', 'Corrected bill')}</Button>}
+            {b.can.correct && <Button tone="secondary" icon={<RotateCcw />} busy={action.busy} onClick={() => action.run(() => api.rematchBill(b.id), reload)}>{t('مطابقة من جديد', 'Match again')}</Button>}
+            {b.can.cancel && <Button tone="quiet" onClick={() => setDialog('cancel')}>{t('إلغاء التسجيل', 'Cancel the registration')}</Button>}
           </div>
-          {h.kind === 'quantity' && <p className="mt-1">{t('مفوتر', 'Billed')} {qtyText(h.details.billed)} · {t('مقبول', 'accepted')} {qtyText(h.details.accepted)}
-            {Number(h.details.billed_elsewhere) > 0 ? ` · ${t('في فواتير أخرى', 'on other bills')} ${qtyText(h.details.billed_elsewhere)}` : ''} · <strong>{t('الفرق', 'difference')} {qtyText(h.details.difference)}</strong></p>}
-          {h.kind === 'price' && <p className="mt-1">{h.details.order_unit_price !== undefined
-            ? `${t('سعر الأمر', 'Order price')} ${money(h.details.order_unit_price, isAr)} · ${t('سعر الفاتورة', 'billed')} ${money(h.details.billed_unit_price, isAr)}`
-            : `${t('المعتمد', 'Approved')} ${money(h.details.approved_total, isAr)} · ${t('المفوتر', 'billed')} ${money(h.details.billed_total, isAr)}`}</p>}
-          {h.kind === 'legal' && <p className="mt-1">{String(h.details.reason ?? '')}</p>}
-          {h.kind === 'duplicate' && <p className="mt-1">{t('تشبه', 'Like')} {((h.details.like as Array<{ ref: string; bill_number: string }>) ?? []).map((x) => `${x.ref} (${x.bill_number})`).join('، ')}</p>}
-          {h.resolution && <p className="mt-1 text-charcoal/70">{h.resolution}</p>}
-          {h.resolvable && b.can.resolve && (resolving === h.id
-            ? <ReasonForm label={t('ما الذي تحققتَ منه', 'What you checked')} action={t('معالجة', 'Resolve')} onClose={() => setResolving(null)}
-                onSubmit={async (r) => { await api.resolveHold(h.id, r); setResolving(null); await reload(); }} />
-            : <button type="button" className="app-secondary mt-1" onClick={() => setResolving(h.id)}>{t('معالجة مع السبب', 'Resolve with a reason')}</button>)}
-          {h.status === 'open' && h.kind === 'quantity' && <p className="mt-1 text-charcoal/60">{t('يرتفع بفاتورة مصحّحة أو باستلام إضافي.', 'Clears with a corrected bill or a further delivery.')}</p>}
-          {h.status === 'open' && h.kind === 'legal' && <p className="mt-1 text-charcoal/60">{t('يرفعه القسم القانوني.', 'Legal lifts it.')}</p>}
-        </li>)}</ul>}
-      </Section>
-    </div>
-    {b.source === 'order' && b.order_lines.length > 0 && <Section title={t('الأمر والاستلام والفاتورة', 'Ordered, accepted and billed')}>
-      <div className="overflow-x-auto"><table className="w-full min-w-[520px] text-xs">
-        <thead><tr className="text-start text-charcoal/60"><th className="p-1 text-start">{t('السطر', 'Line')}</th><th className="p-1">{t('مطلوب', 'Ordered')}</th>
-          <th className="p-1">{t('مقبول', 'Accepted')}</th><th className="p-1">{t('مفوتر هنا', 'Billed here')}</th><th className="p-1">{t('في فواتير أخرى', 'Other bills')}</th>
-          <th className="p-1">{t('سعر الأمر', 'Order price')}</th><th className="p-1">{t('سعر الفاتورة', 'Bill price')}</th></tr></thead>
-        <tbody>{b.order_lines.map((l) => {
-          const over = Number(l.billed_qty) + Number(l.billed_elsewhere) > Number(l.accepted_qty);
-          return <tr key={l.order_line_id} className="border-t border-[#e3ccb855]">
-            <td className="p-1">{l.line_no ?? '—'}. {l.description ?? '—'}</td><td className="p-1 text-center">{qtyText(l.ordered_qty)}</td>
-            <td className="p-1 text-center">{qtyText(l.accepted_qty)}</td><td className={`p-1 text-center ${over ? 'font-semibold text-red-700' : ''}`}>{qtyText(l.billed_qty)}</td>
-            <td className="p-1 text-center">{qtyText(l.billed_elsewhere)}</td><td className="p-1 text-center">{money(l.order_unit_price, isAr)}</td>
-            <td className="p-1 text-center">{l.billed_unit_price ? money(l.billed_unit_price, isAr) : '—'}</td>
-          </tr>;
-        })}</tbody>
-      </table></div>
-    </Section>}
-    <Section title={t('الإجراءات', 'Actions')}>
-      <div className="flex flex-wrap items-center gap-2">
-        {b.can.approve && mode !== 'approve' && <button type="button" className="app-button" disabled={busy || !!b.can.approve_blocked_by} onClick={() => setMode('approve')}>
-          <Check size={14} />{t('اعتماد الفاتورة', 'Approve the bill')}</button>}
-        {b.can.approve && <span className="text-[11px] text-charcoal/60">{t('حد اعتمادك', 'Your limit')}: {limitText}</span>}
-        {b.can.approve && b.can.approve_blocked_by && <span className="text-[11px] text-red-700">{BLOCKED[b.can.approve_blocked_by]?.[isAr ? 0 : 1]}</span>}
-        {b.can.approve && mode === 'approve' && <ConfirmStep busy={busy} action={t('نعم، اعتمد', 'Yes, approve')} onBack={() => setMode('none')}
-          onConfirm={() => void act(() => api.approveBill(b.id, b.version), async () => { setMode('none'); await reload(); })}
-          text={<>{t('اعتماد', 'Approve')} {b.ref} · {nameOf(b.supplier, isAr)} {t('بمبلغ', 'for')} <strong>{money(b.amount?.total, isAr)}</strong>{t('؟ لا يُتراجع عن الاعتماد.', '? An approval is not undone.')}</>} />}
-        {b.can.correct && <button type="button" className="app-secondary" onClick={() => setMode('correct')}>{t('فاتورة مصحّحة', 'Corrected bill')}</button>}
-        {b.can.correct && <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.rematchBill(b.id), reload)}><RotateCcw size={14} />{t('مطابقة من جديد', 'Match again')}</button>}
-        {b.can.cancel && <button type="button" className="app-secondary" onClick={() => setMode('cancel')}>{t('إلغاء التسجيل', 'Cancel the registration')}</button>}
-      </div>
-      {mode === 'correct' && <CorrectBill bill={b} onClose={() => setMode('none')} onDone={async () => { setMode('none'); await reload(); }} />}
-      {mode === 'cancel' && <ReasonForm label={t('سبب الإلغاء', 'Why it is cancelled')} action={t('إلغاء التسجيل', 'Cancel registration')} onClose={() => setMode('none')}
-        onSubmit={async (r) => { await api.cancelBill(b.id, b.version, r); setMode('none'); await reload(); }} />}
-      <Refusal text={actError} />
-      {open.length > 0 && <p className="text-xs text-charcoal/60">{t(`إيقافات مفتوحة: ${open.length}`, `Open holds: ${open.length}`)}</p>}
-    </Section>
-    <Section title={t('النسخ والاعتمادات', 'Versions and approvals')}>
-      <ul className="space-y-1 text-xs">{b.versions.map((v) => <li key={v.id} className="flex flex-wrap items-center gap-2">
-        <strong>{t('نسخة', 'Version')} {v.version_no}</strong><Pill tone={v.status === 'current' ? 'info' : 'quiet'} text={v.status === 'current' ? t('الحالية', 'Current') : t('سابقة', 'Earlier')} />
-        <span>{personName(v.created_by, isAr)} · {day(v.created_at, isAr)}</span><span className="tabular-nums">{money(v.amount.total, isAr)}</span>
-        <button type="button" className="underline" onClick={() => void api.openFile(v.file_id)}>{t('الملف', 'File')}</button>
-        {v.note && <span className="text-charcoal/70">{v.note}</span>}
-      </li>)}</ul>
-      {b.approvals.map((a) => <p key={a.version_id + a.at} className="text-xs">{t('اعتمدها', 'Approved by')} {personName(a.by, isAr)} · {day(a.at, isAr)} · {money(a.total, isAr)} · {t('الحد', 'limit')} {a.limit ? money(a.limit, isAr) : t('بلا حد', 'none')}</p>)}
-    </Section>
+        </FinCard>}
+        <div className="fin-std__grid fin-std__grid--two">
+          <FinCard id="fin-bill-facts" title={t('الفاتورة', 'The bill')}>
+            <Facts items={[
+              [t('رقم فاتورة المورد', 'Supplier bill number'), <Num key="n">{b.bill_number}</Num>],
+              [t('التاريخ', 'Date'), <>{dayLine(b.bill_date, lang)}{b.due_date ? <> · {t('يستحق', 'due')} {dayLine(b.due_date, lang)}</> : ''}</>],
+              [t('المشروع', 'Project'), b.project?.name ?? '—'],
+              [t('بند التكلفة', 'Cost code'), b.cost_code ? <><Num>{b.cost_code.code}</Num> · {nameOf(b.cost_code, isAr)}</> : '—'],
+              b.order_number && [t('أمر الشراء', 'Order'), <Num key="o">{b.order_number}</Num>],
+              [t('سجّلها', 'Registered by'), <>{personName(b.registered_by, isAr)} · {dayLine(b.registered_at, lang)}</>],
+              [t('المسدد', 'Paid'), <Num key="p">{sar(b.paid, lang)}</Num>],
+            ]} />
+            {costNow && <NoteLine tone={costNow.below ? 'danger' : undefined}>{t('تكلفة الصيانة الآن', 'Repair cost now')}: {costNow.text}</NoteLine>}
+            <AmountParts amount={b.amount} />
+            {b.files.length > 0 && <ul className="fin-std__files">{b.files.map((f) => <li key={f.file_id + f.kind}>
+              <Button tone="quiet" onClick={() => void api.openFile(f.file_id)}>{f.name ?? f.kind}</Button></li>)}</ul>}
+            {b.repair && <div className="fin-std__item"><h3 className="fin-std__subtitle">{t('الصيانة المعتمدة', 'The approved repair')}</h3>
+              <AmountParts amount={b.repair.payload.amount as never} /><HandoffFileButtons files={b.repair.files} /></div>}
+            {b.cancel_reason && <p className="fin-std__body">{t('سبب الإلغاء', 'Cancelled because')}: {b.cancel_reason}</p>}
+          </FinCard>
+          <FinCard id="fin-bill-holds" title={t('الإيقافات', 'Holds')}>
+            {b.holds.length === 0 ? <p className="fin-std__meta">{t('لا إيقافات.', 'No holds.')}</p> : <ul className="fin-std__list">{b.holds.map((h) => <li key={h.id} className={`fin-std__item${h.status === 'open' ? ' fin-std__item--danger' : ''}`}>
+              <div className="fin-std__row">
+                <StatusChip tone={h.status === 'open' ? 'danger' : 'success'}>{word(HOLD_KIND, h.kind, isAr)}</StatusChip>
+                <span className="fin-std__body">{t('المسؤول', 'Owner')}: {word(HOLD_OWNER, h.owner_kind, isAr)}{h.owner ? ` · ${personName(h.owner, isAr)}` : ''}</span>
+              </div>
+              {h.status !== 'open' && <p className="fin-std__meta">{h.auto_resolved ? t('ارتفع بالمطابقة', 'Cleared by matching') : `${t('عالجه', 'Resolved by')} ${personName(h.resolved_by, isAr)}`}</p>}
+              {h.kind === 'quantity' && <p className="fin-std__body">{t('مفوتر', 'Billed')} <Num>{qtyText(h.details.billed)}</Num> · {t('مقبول', 'accepted')} <Num>{qtyText(h.details.accepted)}</Num>
+                {Number(h.details.billed_elsewhere) > 0 ? <> · {t('في فواتير أخرى', 'on other bills')} <Num>{qtyText(h.details.billed_elsewhere)}</Num></> : ''} · <strong>{t('الفرق', 'difference')} <Num>{qtyText(h.details.difference)}</Num></strong></p>}
+              {h.kind === 'price' && <p className="fin-std__body">{h.details.order_unit_price !== undefined
+                ? <>{t('سعر الأمر', 'Order price')} <Num>{sar(h.details.order_unit_price, lang)}</Num> · {t('سعر الفاتورة', 'billed')} <Num>{sar(h.details.billed_unit_price, lang)}</Num></>
+                : <>{t('المعتمد', 'Approved')} <Num>{sar(h.details.approved_total, lang)}</Num> · {t('المفوتر', 'billed')} <Num>{sar(h.details.billed_total, lang)}</Num></>}</p>}
+              {h.kind === 'legal' && <p className="fin-std__body">{String(h.details.reason ?? '')}</p>}
+              {h.kind === 'duplicate' && <p className="fin-std__body">{t('تشبه', 'Like')} <Num>{((h.details.like as Array<{ ref: string; bill_number: string }>) ?? []).map((x) => `${x.ref} (${x.bill_number})`).join('، ')}</Num></p>}
+              {h.resolution && <p className="fin-std__meta">{h.resolution}</p>}
+              {h.resolvable && b.can.resolve && <div><Button tone="secondary" onClick={() => setResolving(h.id)}>{t('معالجة مع السبب', 'Resolve with a reason')}</Button></div>}
+              {h.status === 'open' && h.kind === 'quantity' && <p className="fin-std__meta">{t('يرتفع بفاتورة مصحّحة أو باستلام إضافي.', 'Clears with a corrected bill or a further delivery.')}</p>}
+              {h.status === 'open' && h.kind === 'legal' && <p className="fin-std__meta">{t('يرفعه القسم القانوني.', 'Legal lifts it.')}</p>}
+            </li>)}</ul>}
+          </FinCard>
+        </div>
+        {b.source === 'order' && b.order_lines.length > 0 && <FinCard id="fin-bill-lines" title={t('الأمر والاستلام والفاتورة', 'Ordered, accepted and billed')}><OrderLines b={b} /></FinCard>}
+        <FinCard id="fin-bill-versions" title={t('النسخ والاعتمادات', 'Versions and approvals')}>
+          <ul className="fin-std__list">{b.versions.map((v) => <li key={v.id} className="fin-std__item">
+            <div className="fin-std__row"><strong>{t('نسخة', 'Version')} <Num>{v.version_no}</Num></strong>
+              <StatusChip tone={v.status === 'current' ? 'sand' : 'quiet'}>{v.status === 'current' ? t('الحالية', 'Current') : t('سابقة', 'Earlier')}</StatusChip>
+              <span className="fin-std__body"><Num>{sar(v.amount.total, lang)}</Num></span></div>
+            <p className="fin-std__meta">{personName(v.created_by, isAr)} · {dayLine(v.created_at, lang)}</p>
+            {v.note && <p className="fin-std__body">{v.note}</p>}
+            <div><Button tone="quiet" onClick={() => void api.openFile(v.file_id)}>{t('الملف', 'File')}</Button></div>
+          </li>)}</ul>
+          {b.approvals.map((a) => <p key={a.version_id + a.at} className="fin-std__body">{t('اعتمدها', 'Approved by')} {personName(a.by, isAr)} · {dayLine(a.at, lang)} · <Num>{sar(a.total, lang)}</Num> · {t('الحد', 'limit')} <Num>{a.limit ? sar(a.limit, lang) : t('بلا حد', 'none')}</Num></p>)}
+        </FinCard>
+      </div>}
+    </ScreenState>
+    {b && <ConfirmAction open={dialog === 'approve'} onClose={() => setDialog(null)} title={t('اعتماد الفاتورة', 'Approve the bill')}
+      consequence={isAr ? `اعتماد ${b.ref} · ${nameOf(b.supplier, true)} بمبلغ ${sar(b.amount?.total, lang)}؟ لا يُتراجع عن الاعتماد.`
+        : `Approve ${b.ref} · ${nameOf(b.supplier, false)} for ${sar(b.amount?.total, lang)}? An approval is not undone.`}
+      actionLabel={t('نعم، اعتمد', 'Yes, approve')}
+      onConfirm={async () => { await action.must(() => api.approveBill(b.id, b.version)); await reload(); }} />}
+    <ReasonDialog open={dialog === 'cancel' && Boolean(b)} onClose={() => setDialog(null)} title={`${t('إلغاء التسجيل', 'Cancel the registration')} · ${b?.ref ?? ''}`}
+      label={t('سبب الإلغاء', 'Why it is cancelled')} actionLabel={t('إلغاء التسجيل', 'Cancel registration')}
+      consequence={t('تُلغى الفاتورة ولا تعود إلى العمل؛ تبقى في السجل مع سببها، ويُسجَّل المستند من جديد إن لزم.', 'The bill is cancelled and does not come back; it stays in the history with its reason, and the document is registered again if needed.')}
+      onSubmit={async (r) => { if (!b) return; await api.cancelBill(b.id, b.version, r); setDialog(null); await reload(); }} />
+    <ReasonDialog open={Boolean(resolving)} onClose={() => setResolving(null)} title={t('معالجة الإيقاف', 'Resolve the hold')}
+      label={t('ما الذي تحققتَ منه', 'What you checked')} actionLabel={t('معالجة', 'Resolve')}
+      onSubmit={async (r) => { if (!resolving) return; await api.resolveHold(resolving, r); setResolving(null); await reload(); }} />
   </div>;
 }
 
-function Inbox({ onRegisterRepair, onOpenBill, refresh }: { onRegisterRepair: () => void; onOpenBill: (id: string) => void; refresh: number }) {
-  const api = useFinApi(); const t = useT(); const isAr = useIsAr(); const me = useMe();
+function Inbox({ onRegisterRepair, onOpenBill, refresh }: { onRegisterRepair: (repairId: string) => void; onOpenBill: (id: string) => void; refresh: number }) {
+  const api = useFinApi(); const { isAr, t } = useLang(); const me = useMe();
   const { data, error, reload } = useFinLoad((a) => a.billInbox(), [refresh]);
-  const { busy, error: actError, act } = useAct();
-  if (error) return <Refusal text={error} />;
-  if (!data) return <Loading />;
+  const action = useAction();
+  if (error) return <NoteLine tone="danger">{error}</NoteLine>;
+  if (!data) return <LoadingShapes variant="cards" rows={1} label={t('جارٍ تحميل ما وصل للفوترة', 'Loading what arrived for billing')} />;
   const receipts = data.receipts.filter((r) => r.status === 'open' || r.bills.length === 0);
   // A repair waits while it has no bill, or when a new approved cost arrived for a repair billed on an earlier one.
   const unsettled = (r: RepairIn) => !!r.bill && r.bill.this_version === false && (r.status === 'open' || r.status === 'accepted');
@@ -334,98 +448,162 @@ function Inbox({ onRegisterRepair, onOpenBill, refresh }: { onRegisterRepair: ()
       : t('يستلمها من يصل دوره في المالية إليها.', 'Someone whose Finance role reaches it takes it on.');
   const holds = data.legal_holds.filter((h) => h.status !== 'answered' || h.in_force);
   if (receipts.length + repairs.length + holds.length === 0) return null;
-  return <div className="grid gap-3 lg:grid-cols-3">
-    <Section title={t('استلامات من المشتريات', 'Deliveries from Procurement')}>
-      {receipts.length === 0 ? <Empty text={t('لا شيء جديد.', 'Nothing new.')} /> : <ul className="space-y-2">{receipts.map((r) => {
-        const p = r.payload as { order_number?: string };
-        return <li key={r.id} className="rounded-lg border border-[#e3ccb866] p-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2"><strong>{p.order_number ?? '—'}</strong><Pill tone={r.status === 'open' ? 'warn' : 'info'} text={HANDOFF_STATUS_WORDS[r.status][isAr ? 0 : 1]} />
-            {!r.order_known && <Pill tone="bad" text={t('أمر غير معروف', 'Unknown order')} />}</div>
-          <ul className="mt-1 space-y-0.5">{(r.lines ?? []).map((l) => <li key={l.order_line_id}>
-            {l.line_no ? `${l.line_no}. ` : ''}{l.description ?? t('سطر لا يعرفه الأمر', 'A line the order does not have')}: <span dir="ltr">{qtyText(l.accepted_qty)}</span>{l.unit ? ` ${l.unit}` : ''}</li>)}</ul>
-          <HandoffFiles files={r.files} />
-          {r.status === 'open' && data.can.take && r.can.answer && <button type="button" className="app-secondary mt-1" disabled={busy}
-            onClick={() => void act(() => api.takeReceipt(r.id), reload)}>{r.order_known ? t('استلام', 'Take on') : t('ردّ: الأمر غير معروف', 'Send back: order unknown')}</button>}
-          {whyNot(r) && <p className="mt-1 text-charcoal/60">{whyNot(r)}</p>}
-        </li>;
-      })}</ul>}
-    </Section>
-    <Section title={t('صيانة على حساب الشركة', 'Company-paid repairs')}>
-      {repairs.length === 0 ? <Empty text={t('لا شيء جديد.', 'Nothing new.')} /> : <ul className="space-y-2">{repairs.map((r) => <li key={r.id} className="rounded-lg border border-[#e3ccb866] p-2 text-xs">
-        <div className="flex flex-wrap items-center gap-2"><strong>{nameOf(r.contractor, isAr)}</strong><span>{r.project?.name ?? '—'}</span></div>
-        <AmountLines amount={r.payload.amount as never} />
-        <HandoffFiles files={r.files} />
-        {r.bill && <p className="mt-1 text-amber-800">{t('تكلفة معتمدة جديدة لصيانة لها فاتورة', 'A new approved cost for a repair already billed')}: {r.bill.ref} · {word(BILL_STATUS, r.bill.status, isAr)}. {['registered', 'on_hold', 'ready'].includes(r.bill.status) ? t('استلامها ينقل الفاتورة إليها ويطابقها من جديد.', 'Taking it on moves the bill to it and matches it again.') : t('اعتُمدت الفاتورة قبل هذه التكلفة: استلمها لتُبلِغ إدارة الأملاك، ولا تتغير الفاتورة المعتمدة.', 'The bill was approved before this cost: take it on to tell Property management; the approved bill does not change.')}</p>}
-        {whyNot(r) && <p className="mt-1 text-charcoal/60">{whyNot(r)}</p>}
-        <div className="mt-1 flex flex-wrap gap-2">
-          {(r.status === 'open' || unsettled(r)) && data.can.take && r.can.answer && <button type="button" className="app-secondary" disabled={busy}
-            onClick={() => void act(() => api.takeRepair(r.id), reload)}>{r.status === 'accepted' ? t('استلام من جديد لإبلاغ إدارة الأملاك', 'Take on again to tell Property management') : t('استلام', 'Take on')}</button>}
-          {data.can.take && !r.bill && <button type="button" className="app-secondary" onClick={onRegisterRepair}>{t('تسجيل فاتورة المقاول', 'Register the contractor\'s bill')}</button>}
-          {r.bill && <button type="button" className="app-secondary" onClick={() => onOpenBill(r.bill!.id)}>{t('فتح الفاتورة', 'Open the bill')} {r.bill.ref}</button>}
-        </div>
-      </li>)}</ul>}
-    </Section>
-    <Section title={t('إيقافات قانونية', 'Legal holds')}>
-      {holds.length === 0 ? <Empty text={t('لا شيء.', 'Nothing.')} /> : <ul className="space-y-2">{holds.map((h) => {
-        const p = h.payload as { reason?: string; state?: string };
-        return <li key={h.id} className="rounded-lg border border-[#e3ccb866] p-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2"><strong>{nameOf(h.party, isAr)}</strong>
-            <Pill tone={p.state === 'on' ? 'bad' : 'good'} text={p.state === 'on' ? t('إيقاف', 'Hold') : t('رفع الإيقاف', 'Lifted')} />
-            {h.in_force && <Pill tone="bad" text={t('ساري', 'In force')} />}</div>
-          <p className="mt-1">{p.reason}</p>
-          {h.status !== 'answered' && data.can.legal && h.can.answer && <button type="button" className="app-secondary mt-1" disabled={busy} onClick={() => void act(() => api.takeLegalHold(h.id), reload)}>
-            {p.state === 'on' ? t('تطبيق على الفواتير', 'Apply to the bills') : t('رفع عن الفواتير', 'Lift from the bills')}</button>}
-          {h.status !== 'answered' && <p className="mt-1 text-charcoal/60">{t('يمنع الاعتماد من الآن، حتى قبل تطبيقه.', 'It blocks approval already, even before it is applied.')}</p>}
-        </li>;
-      })}</ul>}
-    </Section>
-    <div className="lg:col-span-3"><Refusal text={actError} /></div>
+  const take = (fn: () => Promise<unknown>) => { void action.run(fn, reload); };
+  return <div className="fin-std__stack">
+    <Refused text={action.failure.text} attempt={action.failure.attempt} onClose={action.clear} />
+    <div className="fin-std__grid fin-std__grid--three">
+      <FinCard id="fin-in-receipts" title={t('استلامات من المشتريات', 'Deliveries from Procurement')}>
+        {receipts.length === 0 ? <p className="fin-std__meta">{t('لا شيء جديد.', 'Nothing new.')}</p> : <ul className="fin-std__list">{receipts.map((r) => {
+          const p = r.payload as { order_number?: string };
+          return <li key={r.id} className="fin-std__item">
+            <div className="fin-std__row"><span className="fin-std__item-name"><Num>{p.order_number ?? '—'}</Num></span>
+              <StatusChip tone={r.status === 'open' ? 'sand' : 'quiet'}>{HANDOFF_STATUS_WORDS[r.status][isAr ? 0 : 1]}</StatusChip>
+              {!r.order_known && <StatusChip tone="danger">{t('أمر غير معروف', 'Unknown order')}</StatusChip>}</div>
+            <ul className="fin-std__list">{(r.lines ?? []).map((l) => <li key={l.order_line_id} className="fin-std__body">
+              {l.line_no ? <><Num>{l.line_no}</Num>. </> : ''}{l.description ?? t('سطر لا يعرفه الأمر', 'A line the order does not have')}: <Num>{qtyText(l.accepted_qty)}</Num>{l.unit ? ` ${l.unit}` : ''}</li>)}</ul>
+            <HandoffFileButtons files={r.files} />
+            {r.status === 'open' && data.can.take && r.can.answer && <div><Button tone="secondary" busy={action.busy}
+              onClick={() => take(() => api.takeReceipt(r.id))}>{r.order_known ? t('استلام', 'Take on') : t('ردّ: الأمر غير معروف', 'Send back: order unknown')}</Button></div>}
+            {whyNot(r) && <p className="fin-std__meta">{whyNot(r)}</p>}
+          </li>;
+        })}</ul>}
+      </FinCard>
+      <FinCard id="fin-in-repairs" title={t('صيانة على حساب الشركة', 'Company-paid repairs')}>
+        {repairs.length === 0 ? <p className="fin-std__meta">{t('لا شيء جديد.', 'Nothing new.')}</p> : <ul className="fin-std__list">{repairs.map((r) => <li key={r.id} className="fin-std__item">
+          <div className="fin-std__row"><span className="fin-std__item-name">{nameOf(r.contractor, isAr)}</span><span className="fin-std__body">{r.project?.name ?? '—'}</span></div>
+          <AmountParts amount={r.payload.amount as never} />
+          <HandoffFileButtons files={r.files} />
+          {r.bill && <NoteLine>{t('تكلفة معتمدة جديدة لصيانة لها فاتورة', 'A new approved cost for a repair already billed')}: <Num>{r.bill.ref}</Num> · {word(BILL_STATUS, r.bill.status, isAr)}. {['registered', 'on_hold', 'ready'].includes(r.bill.status) ? t('استلامها ينقل الفاتورة إليها ويطابقها من جديد.', 'Taking it on moves the bill to it and matches it again.') : t('اعتُمدت الفاتورة قبل هذه التكلفة: استلمها لتُبلِغ إدارة الأملاك، ولا تتغير الفاتورة المعتمدة.', 'The bill was approved before this cost: take it on to tell Property management; the approved bill does not change.')}</NoteLine>}
+          {whyNot(r) && <p className="fin-std__meta">{whyNot(r)}</p>}
+          <div className="fin-std__row">
+            {(r.status === 'open' || unsettled(r)) && data.can.take && r.can.answer && <Button tone="secondary" busy={action.busy}
+              onClick={() => take(() => api.takeRepair(r.id))}>{r.status === 'accepted' ? t('استلام من جديد لإبلاغ إدارة الأملاك', 'Take on again to tell Property management') : t('استلام', 'Take on')}</Button>}
+            {data.can.take && !r.bill && <Button tone="secondary" onClick={() => onRegisterRepair(r.id)}>{t('تسجيل فاتورة المقاول', 'Register the contractor\'s bill')}</Button>}
+            {r.bill && <Button tone="quiet" onClick={() => onOpenBill(r.bill!.id)}>{t('فتح الفاتورة', 'Open the bill')} <Num>{r.bill.ref}</Num></Button>}
+          </div>
+        </li>)}</ul>}
+      </FinCard>
+      <FinCard id="fin-in-legal" title={t('إيقافات قانونية', 'Legal holds')}>
+        {holds.length === 0 ? <p className="fin-std__meta">{t('لا شيء.', 'Nothing.')}</p> : <ul className="fin-std__list">{holds.map((h) => {
+          const p = h.payload as { reason?: string; state?: string };
+          return <li key={h.id} className={`fin-std__item${h.in_force ? ' fin-std__item--danger' : ''}`}>
+            <div className="fin-std__row"><span className="fin-std__item-name">{nameOf(h.party, isAr)}</span>
+              <StatusChip tone={p.state === 'on' ? 'danger' : 'success'}>{p.state === 'on' ? t('إيقاف', 'Hold') : t('رفع الإيقاف', 'Lifted')}</StatusChip>
+              {h.in_force && <StatusChip tone="danger">{t('ساري', 'In force')}</StatusChip>}</div>
+            <p className="fin-std__body">{p.reason}</p>
+            {h.status !== 'answered' && data.can.legal && h.can.answer && <div><Button tone="secondary" busy={action.busy} onClick={() => take(() => api.takeLegalHold(h.id))}>
+              {p.state === 'on' ? t('تطبيق على الفواتير', 'Apply to the bills') : t('رفع عن الفواتير', 'Lift from the bills')}</Button></div>}
+            {h.status !== 'answered' && <p className="fin-std__meta">{t('يمنع الاعتماد من الآن، حتى قبل تطبيقه.', 'It blocks approval already, even before it is applied.')}</p>}
+          </li>;
+        })}</ul>}
+      </FinCard>
+    </div>
   </div>;
 }
 
+interface BillListRow extends DataRow { b: BillRow }
+
 export default function BillsPage() {
-  const t = useT(); const isAr = useIsAr();
-  const [params, setParams] = useSearchParams();
+  const { lang, isAr, t } = useLang();
+  const narrow = useNarrowScreen();
+  const { params, go, back } = useBillsPlace();
   const selected = params.get('bill');
-  const [filter, setFilter] = useState('open');
-  const [search, setSearch] = useState('');
-  const [registering, setRegistering] = useState(false);
+  const correcting = params.get('correct') === '1';
+  const registering = params.get('register') === '1';
+  const repairId = params.get('repair');
+  const list = useListState('bills', { view: 'open' });
+  const view = FILTERS.some((f) => f.key === list.view) ? list.view : 'open';
   const [refresh, setRefresh] = useState(0);
-  const status = FILTERS.find((f) => f.key === filter)?.status ?? null;
-  const list = useFinLoad((a) => a.bills({ status, search: search || null }), [filter, search, refresh]);
+  const status = FILTERS.find((f) => f.key === view)?.status ?? null;
+  const search = list.search;
+  const bills = useFinLoad((a) => a.bills({ status, search: search || null }), [view, search, refresh]);
   const codes = useFinLoad((a) => a.costCodes(false), []);
   const settings = useFinLoad((a) => a.settings().catch(() => null), []);
   const inbox = useFinLoad((a) => a.billInbox().catch(() => null), [refresh]);
-  useEffect(() => { if (selected) setRegistering(false); }, [selected]);
-  const open = (id: string | null) => { const next = new URLSearchParams(params); if (id) next.set('bill', id); else next.delete('bill'); setParams(next); };
-  const bills: BillRow[] = useMemo(() => list.data?.bills ?? [], [list.data]);
-  if (selected) return <BillPage id={selected} onBack={() => { open(null); setRefresh((x) => x + 1); }} />;
-  return <section className="space-y-4" aria-label={t('الفواتير', 'Bills')}>
-    <Heading eyebrow={t('المالية', 'FINANCE')} title={t('فواتير الموردين', 'Supplier bills')}
-      text={t('تُطابَق كل فاتورة مع أمرها واستلامها أو مع تكلفة الصيانة المعتمدة، ولا تُعتمد حتى تُعالَج إيقافاتها.', 'Each bill is matched to its order and delivery, or to the approved repair cost, and is approved only once its holds are resolved.')}
-      onReload={() => { void list.reload(); setRefresh((x) => x + 1); }} loading={list.loading}>
-      {list.data?.can.register && <button type="button" className="app-button" onClick={() => setRegistering(true)}><FilePlus2 size={14} />{t('تسجيل فاتورة', 'Register a bill')}</button>}
-    </Heading>
-    {registering && list.data && <RegisterBill procurementLive={list.data.can.procurement_live} codes={codes.data?.codes ?? []} repairs={inbox.data?.repairs ?? []}
-      defaultRate={settings.data?.default_vat_rate ?? '15.00'} onClose={() => setRegistering(false)}
-      onDone={async (id) => { setRegistering(false); open(id); }} />}
-    <Inbox refresh={refresh} onRegisterRepair={() => setRegistering(true)} onOpenBill={(id) => open(id)} />
-    <div className="flex flex-wrap items-center gap-2">
-      {FILTERS.map((f) => <button key={f.key} type="button" className={filter === f.key ? 'app-button' : 'app-secondary'} onClick={() => setFilter(f.key)}>{isAr ? f.ar : f.en}</button>)}
-      <input className="form-input w-56 max-w-full text-xs" placeholder={t('بحث: مرجع، رقم، مورد، أمر', 'Search: reference, number, supplier, order')} value={search} onChange={(e) => setSearch(e.target.value)} />
+  const [failures, setFailures] = useState(0);
+  useEffect(() => { if (bills.error) setFailures((n) => n + 1); }, [bills.error]);
+  const today = riyadhDay();
+  const rows: BillListRow[] = useMemo(() => (bills.data?.bills ?? [])
+    .filter((b) => (!list.filters.includes('held') || b.hold_kinds.length > 0) && (!list.filters.includes('manual') || b.manual))
+    .map((b) => ({ id: b.id, b })), [bills.data, list.filters]);
+  const openBill = (id: string) => go({ bill: id, register: null, repair: null, correct: null });
+  const toList = () => back({ bill: null, register: null, repair: null, correct: null });
+  // Coming back to the list from a bill or the form reloads it, as the old back did.
+  const away = useRef(Boolean(selected || registering));
+  useEffect(() => {
+    if (selected || registering) { away.current = true; return; }
+    if (away.current) { away.current = false; setRefresh((x) => x + 1); }
+  }, [selected, registering]);
+
+  if (selected) return <BillPage id={selected} correcting={correcting} onBack={toList}
+    onCorrect={() => go({ correct: '1' })} onCorrectBack={() => back({ correct: null })} />;
+  if (registering && !bills.data && !bills.error) return <div className="fin-std" dir={standardDirection(lang)}><LoadingShapes variant="form" label={t('جارٍ تحميل النموذج', 'Loading the form')} /></div>;
+  // Only someone the database lets register sees the form; anyone else stays on the list.
+  if (registering && bills.data?.can.register) {
+    return <RegisterBill procurementLive={bills.data.can.procurement_live} codes={codes.data?.codes ?? []} repairs={inbox.data?.repairs ?? []}
+      defaultRate={settings.data?.default_vat_rate ?? '15.00'} repairId={repairId} onBack={toList}
+      onDone={(id) => go({ bill: id, register: null, repair: null })} />;
+  }
+
+  const lateReason = (row: BillListRow) => {
+    const b = row.b;
+    if (b.status === 'on_hold' || b.hold_kinds.length > 0) {
+      return `${t('موقوفة', 'On hold')}: ${b.hold_kinds.map((k) => word(HOLD_KIND, k, isAr)).join(isAr ? '، ' : ', ') || word(BILL_STATUS, b.status, isAr)}`;
+    }
+    if (b.due_date && b.due_date < today && UNFINISHED.has(b.status) && b.status !== 'paid') return `${t('متأخرة: كان يستحق', 'Late: was due')} ${dayLine(b.due_date, lang)}`;
+    return undefined;
+  };
+  const columns: DataColumn<BillListRow>[] = [
+    { key: 'ref', label: t('المرجع', 'Reference'), kind: 'text', primary: true, phone: 'title', value: (row) => row.b.ref,
+      render: (row) => {
+        const cost = costLine(row.b, lang);
+        return <span className="fin-std__cell"><Num>{row.b.ref}</Num><span className="fin-std__meta">{nameOf(row.b.supplier, isAr)}</span>
+          {(row.b.manual || cost) && <span className="fin-std__chips">{row.b.manual && <StatusChip tone="sand">{t('يدوية', 'Manual')}</StatusChip>}
+            {cost && <StatusChip tone={cost.below ? 'danger' : 'sand'}>{cost.below ? t('تكلفة الصيانة الآن أقل', 'Repair cost now lower') : t('تكلفة الصيانة الآن أعلى', 'Repair cost now higher')}</StatusChip>}</span>}
+        </span>;
+      } },
+    { key: 'total', label: t('الإجمالي', 'Total'), kind: 'money', phone: 'number', value: (row) => amountNumber(row.b.amount?.total), render: (row) => <Num>{sar(row.b.amount?.total, lang)}</Num> },
+    { key: 'before', label: t('قبل الضريبة', 'Before VAT'), kind: 'money', phone: false, value: (row) => amountNumber(row.b.amount?.before_vat), render: (row) => <Num>{sar(row.b.amount?.before_vat, lang)}</Num> },
+    { key: 'number', label: t('رقم فاتورة المورد', 'Supplier bill number'), kind: 'text', phone: 'fact', value: (row) => `${row.b.bill_number}${row.b.order_number ? ` · ${row.b.order_number}` : ''}` },
+    { key: 'date', label: t('تاريخ الفاتورة', 'Bill date'), kind: 'date', phone: 'fact', value: (row) => row.b.bill_date, render: (row) => <span>{dayLine(row.b.bill_date, lang)}</span> },
+    { key: 'status', label: t('الحالة', 'Status'), kind: 'status', phone: 'chip', value: (row) => ({ label: word(BILL_STATUS, row.b.status, isAr), tone: BILL_TONE[row.b.status] }),
+      render: (row) => <span className="fin-std__nowrap"><StatusChip tone={BILL_TONE[row.b.status]}>{word(BILL_STATUS, row.b.status, isAr)}</StatusChip></span> },
+  ];
+  const screen: ScreenStatus = bills.data ? 'ready' : isNoAccess(bills.error) ? 'no-access' : bills.error ? 'failed' : 'loading';
+  const canRegister = Boolean(bills.data?.can.register);
+  const register = () => go({ register: '1', repair: null, bill: null });
+  const addButton = canRegister ? <Button icon={<FilePlus2 />} fullWidth={narrow} onClick={register}>{t('تسجيل فاتورة', 'Register a bill')}</Button> : undefined;
+
+  return <section className="fin-std" dir={standardDirection(lang)} aria-label={t('الفواتير', 'Bills')}>
+    <PageTop title={t('فواتير الموردين', 'Supplier bills')} count={bills.data ? bills.data.bills.length : undefined} phone={narrow} action={addButton}
+      subtitle={t('تُطابَق كل فاتورة مع أمرها واستلامها أو مع تكلفة الصيانة المعتمدة، ولا تُعتمد حتى تُعالَج إيقافاتها.', 'Each bill is matched to its order and delivery, or to the approved repair cost, and is approved only once its holds are resolved.')} />
+    <div className="fin-std__row">
+      <Button tone="quiet" icon={<RefreshCw />} busy={bills.loading && Boolean(bills.data)} onClick={() => { void bills.reload(); setRefresh((x) => x + 1); }}>{t('تحديث', 'Refresh')}</Button>
     </div>
-    <Refusal text={list.error} />
-    {!list.data && !list.error && <Loading />}
-    {list.data && (bills.length === 0 ? <Empty text={t('لا فواتير هنا.', 'No bills here.')} /> : <ul className="grid gap-2 md:grid-cols-2">{bills.map((b) => <li key={b.id}>
-      <button type="button" className="w-full space-y-1 rounded-xl border border-[#e3ccb866] bg-white p-3 text-start text-xs hover:border-[#6B4226]" onClick={() => open(b.id)}>
-        <div className="flex flex-wrap items-center gap-2"><strong className="text-sm">{b.ref}</strong><span>{nameOf(b.supplier, isAr)}</span>
-          <Pill tone={STATUS_TONE[b.status]} text={word(BILL_STATUS, b.status, isAr)} />{b.manual && <Pill tone="warn" text={t('يدوية', 'Manual')} />}
-          {repairCostLine(b, isAr) && <Pill tone={repairCostLine(b, isAr)!.below ? 'warn' : 'info'}
-            text={repairCostLine(b, isAr)!.below ? t('تكلفة الصيانة الآن أقل', 'Repair cost now lower') : t('تكلفة الصيانة الآن أعلى', 'Repair cost now higher')} />}</div>
-        <div className="flex flex-wrap items-center justify-between gap-2"><span>{b.bill_number} · {day(b.bill_date, isAr)}{b.order_number ? ` · ${b.order_number}` : ''}</span>
-          <span className="tabular-nums">{money(b.amount?.before_vat, isAr)} · <strong>{money(b.amount?.total, isAr)}</strong></span></div>
-        {b.hold_kinds.length > 0 && <div className="flex flex-wrap gap-1">{b.hold_kinds.map((k) => <Pill key={k} tone="bad" text={word(HOLD_KIND, k, isAr)} />)}</div>}
-      </button>
-    </li>)}</ul>)}
+    <Inbox refresh={refresh} onRegisterRepair={(rid) => go({ register: '1', repair: rid, bill: null })} onOpenBill={openBill} />
+    <div className="fin-std__pick">
+      <span className="fin-std__pick-label">{t('عرض الفواتير', 'Show bills')}</span>
+      <ChoiceButtons label={t('عرض الفواتير', 'Show bills')} options={FILTERS.map((f) => ({ value: f.key, label: isAr ? f.ar : f.en }))} value={view} onChange={list.setView} />
+    </div>
+    <ScreenState status={screen} loading={{ variant: 'list', label: t('جارٍ تحميل الفواتير', 'Loading bills') }}
+      noAccess={{ message: t('ليست لديك صلاحية لرؤية فواتير الموردين.', 'You do not have permission to see supplier bills.') }}
+      failed={{ message: `${bills.error} ${t('لم يتغير شيء.', 'Nothing changed.')}`, attempt: failures, onRetry: async () => { await bills.reload(); } }}>
+      <div className="fin-std__stack">
+        <ListControls views={[]} activeView={view} onViewChange={list.setView}
+          search={list.search} onSearchChange={list.setSearch}
+          searchLabel={t('بحث في الفواتير', 'Search bills')} searchPlaceholder={t('بحث: مرجع، رقم، مورد، أمر', 'Search: reference, number, supplier, order')}
+          quickFilters={[{ key: 'held', label: t('عليها إيقاف', 'On hold') }, { key: 'manual', label: t('يدوية', 'Manual') }]}
+          activeFilters={list.filters} onActiveFiltersChange={list.setFilters}
+          resultCount={rows.length} onClearFilters={list.clear} />
+        <DataList rows={rows} columns={columns} onOpen={(row) => openBill(row.id)} lateReason={lateReason}
+          quietRow={(row) => row.b.status === 'cancelled'}
+          filtered={list.filtered} resetKey={list.resetKey} limit={list.limit} onLimitChange={list.setLimit} sort={list.sort} onSortChange={list.setSort}
+          empty={{ text: t('لا فواتير هنا. تظهر هنا فواتير الموردين عند تسجيلها.', 'No bills here. Supplier bills appear here once registered.') }} />
+      </div>
+    </ScreenState>
+    {narrow && addButton && <>
+      <div aria-hidden="true" className="fin-std__bottom-space" />
+      <div className="standard-frame__bottom"><div className="standard-frame__phone-action">{addButton}</div></div>
+    </>}
   </section>;
 }

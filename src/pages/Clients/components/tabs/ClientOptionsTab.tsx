@@ -1283,4 +1283,3 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
     </div>
   );
 }
-

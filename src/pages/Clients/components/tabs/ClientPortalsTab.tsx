@@ -17,7 +17,6 @@ import { Plus, RefreshCw, Pencil, History } from 'lucide-react';
 import type { AppRecord } from '@/types';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
-import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { formatDate, toDateValue } from '@/components/ui/standard/dates';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { TextField } from '@/components/ui/standard/Field';
@@ -30,7 +29,7 @@ import {
   REGISTRATION_OUR_STATUSES,
   type ClientPortalRegistration, type RegistrationPortal, type RegistrationOurStatus,
 } from '@/lib/portalRegistration/client';
-import { requestFailureText, ResultNote, useResultLine, when } from './tabParts';
+import { LabelledChoice, requestFailureText, ResultNote, useResultLine, when } from './tabParts';
 
 interface Props {
   client: AppRecord;
@@ -367,7 +366,7 @@ function EditRegistrationSheet({ isAr, registration, portalName, onClose, onSave
     >
       <div className="client-tab__form">
         {failure && <FailureBanner message={`${L('لم يُحفظ التعديل.', 'The change was not saved.')} ${failure.text}`} attempt={failure.attempt} onClose={clear} />}
-        <ChoiceButtons
+        <LabelledChoice
           label={L('حالتنا', 'Our status')}
           options={statusOptions(isAr, true)}
           value={draft.our_status}
@@ -424,11 +423,11 @@ function AddRegistrationSheet({ isAr, portals, onClose, onSave }: {
       <div className="client-tab__form">
         {failure && <FailureBanner message={`${L('لم يُضف التسجيل.', 'The registration was not added.')} ${failure.text}`} attempt={failure.attempt} onClose={clear} />}
         {portalOptions.length <= 7 ? (
-          <ChoiceButtons label={L('البوابة', 'Portal')} options={portalOptions} value={portalId} onChange={setPortalId} />
+          <LabelledChoice label={L('البوابة', 'Portal')} options={portalOptions} value={portalId} onChange={setPortalId} />
         ) : (
           <SearchPicker label={L('البوابة', 'Portal')} options={portalOptions} value={portalId} onChange={(value) => setPortalId(value)} recentKey="client-portals.portal" />
         )}
-        <ChoiceButtons
+        <LabelledChoice
           label={L('حالتنا', 'Our status')}
           options={statusOptions(isAr, false)}
           value={ourStatus}

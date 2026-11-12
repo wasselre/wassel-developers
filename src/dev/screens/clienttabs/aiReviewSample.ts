@@ -7,7 +7,7 @@ export const REVIEW_LINKED = id(1101);
 export const REVIEW_SUGGESTED = id(1102);
 export const REVIEW_BARE = id(1103);
 
-export function buildAiReviewApi({ fail = 'none', projectModelId, projectId }: { fail?: 'none' | 'refused' | 'offline'; projectModelId: string; projectId: string }) {
+export function buildAiReviewApi({ fail = 'none', refuseDecisions = false, projectModelId, projectId }: { fail?: 'none' | 'refused' | 'offline'; refuseDecisions?: boolean; projectModelId: string; projectId: string }) {
   const at = new Date(Date.now() - 3_600_000).toISOString();
   let rows: AiReviewRow[] = [
     { id: REVIEW_LINKED, original_name: 'مخطط-الدور-الأرضي.pdf', kind: 'pdf', mime_type: 'application/pdf', document_type: 'floor_plan', asset_nature: 'drawing', ai_description: 'مخطط الدور الأرضي لوحدة تجريبية بثلاث غرف.', tags: ['مخطط', 'دور أرضي'], ai_suggestions: null, ai_fields: ['ai_description'], ai_subjects: ['floor_plan'], created_at: at },
@@ -27,10 +27,15 @@ export function buildAiReviewApi({ fail = 'none', projectModelId, projectId }: {
     listFileVocabularies: async () => [{ dimension: 'asset_nature', value: 'drawing', label_ar: 'رسم', label_en: 'Drawing' }] as never,
     signViewUrls: async () => ({}),
     fetchFileLinkedRecords: async (ids: string[]) => new Map(ids.map((fileId) => [fileId, links.get(fileId) ?? []])),
-    approveAiSuggestions: async (fileId: string) => { asked.approved.push(fileId); rows = rows.filter((r) => r.id !== fileId); },
+    approveAiSuggestions: async (fileId: string) => { if (refuseDecisions) throw new Error('not_allowed: sample refusal'); asked.approved.push(fileId); rows = rows.filter((r) => r.id !== fileId); },
     dismissAiSuggestions: async (fileId: string) => { asked.dismissed.push(fileId); rows = rows.filter((r) => r.id !== fileId); },
     attachFileToRecord: async (fileId: string) => { asked.attached.push(fileId); },
-    getFile: async () => null,
+    // A file row with no storage behind it: the preview opens and says it cannot show the file (no network).
+    getFile: async (fileId: string) => ({
+      id: fileId, folder_id: null, model_id: null, record_id: null, uploaded_by_user_id: 'sample', original_name: rows.find((r) => r.id === fileId)?.original_name ?? 'sample.pdf',
+      mime_type: 'application/pdf', size_bytes: 120_000, storage_bucket: 'sample', storage_path: 'sample/sample.pdf', kind: 'pdf',
+      preview_status: null, preview_storage_path: null, preview_error: null, preview_generated_at: null, content_etag: null, created_at: at, updated_at: at,
+    }),
     getBusinessFile: async () => null,
   } as unknown as AiReviewApi;
   return { api, asked };

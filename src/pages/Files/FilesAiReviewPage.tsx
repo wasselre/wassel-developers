@@ -152,6 +152,7 @@ export default function FilesAiReviewPage({ api = aiReviewApi }: { api?: AiRevie
   /** File open in the full metadata editor (edit every field + see AI badges). */
   const [editFile, setEditFile] = useState<BusinessFileRow | null>(null);
   const [editLoadingId, setEditLoadingId] = useState<string | null>(null);
+  const [resume, setResume] = useState<{ focus: boolean; edit: BusinessFileRow | null } | null>(null);
 
   // ── Load the queue ────────────────────────────────────────────────────────
   useEffect(() => {
@@ -242,19 +243,28 @@ export default function FilesAiReviewPage({ api = aiReviewApi }: { api?: AiRevie
     setTotal((n) => Math.max(0, n - 1));
   }, []);
 
+  /** BW-CT-4: a refused write is said on the file's own card (and in focus mode), in plain words; the row stays. */
+  const [rowFailures, setRowFailures] = useState<Record<string, string>>({});
+  const failRow = useCallback((id: string, text: string | null) => setRowFailures((prev) => {
+    const next = { ...prev };
+    if (text) next[id] = text; else delete next[id];
+    return next;
+  }), []);
   const decide = useCallback(async (row: AiReviewRow, accept: boolean) => {
     if (!canReview) return;
     setBusyIds((cur) => new Set(cur).add(row.id));
+    failRow(row.id, null);
     try {
       if (accept) await api.approveAiSuggestions(row.id);
       else await api.dismissAiSuggestions(row.id);
       removeRow(row.id);
-    } catch {
-      // approve/dismiss already toasted the failure; keep the row so it can retry.
+    } catch (e) {
+      // Keep the row so it can be tried again; say why on it.
+      failRow(row.id, `${accept ? L('لم يُقبل الملف.', 'The file was not approved.') : L('لم يُتجاهل اقتراح الملف.', 'The suggestions were not dismissed.')} ${filesFailureText(e, isAr, 'save')}`);
     } finally {
       setBusyIds((cur) => { const n = new Set(cur); n.delete(row.id); return n; });
     }
-  }, [canReview, removeRow]);
+  }, [canReview, removeRow, failRow, isAr]);
 
   const attachLink = useCallback(async (row: AiReviewRow, s: LinkSuggestion) => {
     const key = `${row.id}:${s.record_id}`;
@@ -277,12 +287,13 @@ export default function FilesAiReviewPage({ api = aiReviewApi }: { api?: AiRevie
       });
       setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, ai_suggestions: null } : r)));
       result.say(t('files.ai_review.linked_toast', { label: s.label }));
-    } catch {
-      // attachFileToRecord toasted; leave the suggestion so it can be retried.
+    } catch (e) {
+      // Leave the suggestion so it can be tried again; say why on the card.
+      failRow(row.id, `${L(`لم يُربط الملف بـ«${s.label}».`, `The file was not linked to «${s.label}».`)} ${filesFailureText(e, isAr, 'save')}`);
     } finally {
       setAttaching((cur) => { const n = new Set(cur); n.delete(key); return n; });
     }
-  }, [models, result, t]);
+  }, [models, result, t, failRow, isAr]);
 
   const approveAll = useCallback(async () => {
     if (!canReview) return;
@@ -302,9 +313,19 @@ export default function FilesAiReviewPage({ api = aiReviewApi }: { api?: AiRevie
   const openPreview = useCallback(async (fileId: string) => {
     try {
       const row = await api.getFile(fileId);
-      if (row) setPreviewRow(row);
+      if (!row) return;
+      // BW-CT-3: the legacy preview cannot sit above a standard overlay, so the focus mode and the editor step aside
+      // while the file is open and come back when it closes.
+      setResume({ focus, edit: editFile });
+      setFocus(false);
+      setEditFile(null);
+      setPreviewRow(row);
     } catch { /* getFile toasted */ }
-  }, []);
+  }, [focus, editFile]);
+  const closePreview = () => {
+    setPreviewRow(null);
+    if (resume) { setFocus(resume.focus); setEditFile(resume.edit); setResume(null); }
+  };
 
   // Open the full metadata editor for a file — every field editable, with the
   // AI's suggestions badged. Reuses the Library's detail panel.
@@ -327,7 +348,9 @@ export default function FilesAiReviewPage({ api = aiReviewApi }: { api?: AiRevie
         const seen = new Set(prev.map((r) => r.id));
         return [...prev, ...next.filter((r) => !seen.has(r.id))];
       });
-    } catch { /* fetchAiReviewQueue toasted */ } finally { setLoadingMore(false); }
+    } catch (e) {
+      result.say(`${L('لم تُحمَّل بقية الملفات.', 'The rest of the files did not load.')} ${filesFailureText(e, isAr)}`, 'failed');
+    } finally { setLoadingMore(false); }
   }, [rows.length]);
 
   const hasMore = total > rows.length;
@@ -406,6 +429,8 @@ export default function FilesAiReviewPage({ api = aiReviewApi }: { api?: AiRevie
   /** Accept = approve the AI read + attach the suggested project; Reject = dismiss.
    *  Both remove the row via decide(), so rows[0] advances to the next card. */
   const focusAct = useCallback(async (row: AiReviewRow, accept: boolean) => {
+    // RV-CT-O2: no write at all without the key, not even the link.
+    if (!canReview) return;
     if (accept) {
       const sugg = topSuggestion(row);
       const alreadyLinked = (links.get(row.id)?.length ?? 0) > 0;
@@ -417,14 +442,14 @@ export default function FilesAiReviewPage({ api = aiReviewApi }: { api?: AiRevie
     await decide(row, accept);
     // Keep the queue flowing near the end.
     if (rows.length <= 3 && hasMore && !loadingMore) void loadMore();
-  }, [topSuggestion, links, decide, rows.length, hasMore, loadingMore, loadMore]);
+  }, [canReview, topSuggestion, links, decide, rows.length, hasMore, loadingMore, loadMore]);
 
   // Keyboard: Y / → / Enter = accept, N / ← / Backspace = reject, Esc = exit.
   useEffect(() => {
     if (!focus) return;
     const onKey = (e: KeyboardEvent) => {
       const cur = rows[0];
-      if (e.key === 'Escape') { setFocus(false); return; }
+      // Esc is the overlay's own close; handling it here too would also catch the Esc that closes the file preview.
       if (!cur || busyIds.has(cur.id)) return;
       // Never take keys from a box the person is typing in, or Enter from a focused button.
       const target = e.target as HTMLElement | null;
@@ -498,6 +523,7 @@ export default function FilesAiReviewPage({ api = aiReviewApi }: { api?: AiRevie
           <h3 className="files-std__name" dir="auto">{cur.original_name}</h3>
           {cur.ai_description && <p className="files-std__text" dir="auto">{cur.ai_description}</p>}
           {proposal(cur, 8)}
+          {rowFailures[cur.id] && <FailureBanner message={rowFailures[cur.id]!} attempt={1} onClose={() => failRow(cur.id, null)} />}
           <div>
             <Button tone="quiet" icon={<Pencil />} busy={editLoadingId === cur.id} onClick={() => void openEdit(cur.id)}>{t('files.ai_review.edit_fields')}</Button>
           </div>
@@ -657,6 +683,11 @@ export default function FilesAiReviewPage({ api = aiReviewApi }: { api?: AiRevie
                   </div>
                 </div>
 
+                {rowFailures[row.id] && (
+                  <div className="files-std__row-failure">
+                    <FailureBanner message={rowFailures[row.id]!} attempt={1} onClose={() => failRow(row.id, null)} />
+                  </div>
+                )}
                 {/* Verdict: the page's one main button is «قبول المعروض»; each row's are secondary (P1.2). */}
                 <div className="files-std__verdict">
                   <Button tone="secondary" icon={<Check />} busy={busy} disabled={!!noReview} disabledReason={noReview} onClick={() => void decide(row, true)}>
@@ -687,7 +718,7 @@ export default function FilesAiReviewPage({ api = aiReviewApi }: { api?: AiRevie
         open={Boolean(previewRow)}
         canEdit={false}
         canDelete={false}
-        onClose={() => setPreviewRow(null)}
+        onClose={closePreview}
         onShare={() => {}}
         onPermissions={() => {}}
         onDelete={() => {}}

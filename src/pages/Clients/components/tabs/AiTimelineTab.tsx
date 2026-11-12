@@ -5,7 +5,7 @@ import {
   Bot, User, Headset, Search, Send, CalendarCheck, LifeBuoy, HelpCircle, PenLine, ShieldQuestion, Flag, Globe, BellRing,
   MessageSquare, CalendarDays, RefreshCw, type LucideIcon,
 } from 'lucide-react';
-import { IconButton } from '@/components/ui/standard/Button';
+import { Button, IconButton } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { LoadingShapes } from '@/components/ui/standard/States';
@@ -79,8 +79,15 @@ export default function AiTimelineTab({ clientId, isAr }: { clientId: string; is
           />
         )}
         {!data && !error && <LoadingShapes variant="list" rows={3} label={isAr ? 'جارٍ تحميل سجل المساعد…' : 'Loading the assistant history…'} />}
-        {data && shown.length === 0 && (
+        {data && shown.length === 0 && events.length === 0 && (
           <p className="client-tab__note">{isAr ? 'لا شيء بعد. ستظهر هنا رسائل العميل وردود المساعد وما فعله.' : 'Nothing yet. The client’s messages, the assistant’s replies and what it did appear here.'}</p>
+        )}
+        {data && shown.length === 0 && events.length > 0 && (
+          // BW-CT-6: the history is not empty; this filter is.
+          <div className="client-tab__empty">
+            <p className="client-tab__text">{isAr ? 'لا شيء يطابق هذا الاختيار. في السجل أحداث أخرى.' : 'Nothing matches this choice. The history has other events.'}</p>
+            <div><Button tone="secondary" onClick={() => setFilter('all')}>{t('clients.ai_timeline.f_all')}</Button></div>
+          </div>
         )}
         {data && data.messages.length >= 80 && filter !== 'changes' && (
           <p className="client-tab__meta">{t('clients.ai_timeline.messages_capped', { n: data.messages.length })}</p>

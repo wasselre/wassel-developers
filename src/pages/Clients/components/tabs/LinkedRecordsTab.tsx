@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import type { AppRecord } from '@/types';
 import RelatedRecordsPanel from '@/pages/Records/components/RelatedRecordsPanel';
 import RecordFilesPanel from '@/pages/Records/components/RecordFilesPanel';
@@ -15,7 +16,7 @@ export default function LinkedRecordsTab({ client, isAr, canEdit, section }: { c
       {recordFilesEnabled() && <div data-foreign-part className="client-tab__foreign"><RecordFilesPanel modelId={client.model_id} recordId={client.id} /></div>}
       {serviceOn('/api/portal-registration') && (
         <details className="client-tab__card client-tab__disclosure" open={portalsOpen} onToggle={e => setPortalsOpen(e.currentTarget.open)}>
-          <summary>{isAr ? 'تسجيلات البوابات' : 'Portal registrations'}</summary>
+          <summary><ChevronDown className="client-tab__chevron" aria-hidden="true" />{isAr ? 'تسجيلات البوابات' : 'Portal registrations'}</summary>
           {portalsOpen && <ClientPortalsTab client={client} isAr={isAr} canEdit={canEdit} />}
         </details>
       )}

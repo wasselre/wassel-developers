@@ -126,6 +126,7 @@ useAppStore.setState({
 
 const review = buildAiReviewApi({
   fail: params.get('review') === 'refused' ? 'refused' : params.get('review') === 'offline' ? 'offline' : 'none',
+  refuseDecisions: params.get('save') === 'fail',
   projectModelId: fixture.models.find((m) => m.name === 'all_projects')!.id,
   projectId: '00000000-0000-4000-8000-000000000101',
 });

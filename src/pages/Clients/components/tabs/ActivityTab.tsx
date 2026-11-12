@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import type { ActivitySection } from '../../lib/profileNavigation';
 import type { ClientView, ClientViewCtx } from '../../lib/clientView';
@@ -34,7 +35,7 @@ export default function ActivityTab({ view, ctx, modelId, phones, isAr, initialS
         <>
           <TimelineTab view={view} ctx={ctx} isAr={isAr} />
           <details className="client-tab__card client-tab__disclosure" onToggle={e => setSourceOpen(e.currentTarget.open)}>
-            <summary>{isAr ? 'مصدر العميل' : 'Lead source'}</summary>
+            <summary><ChevronDown className="client-tab__chevron" aria-hidden="true" />{isAr ? 'مصدر العميل' : 'Lead source'}</summary>
             {sourceOpen && <div data-foreign-part className="client-tab__foreign"><ClientAcquisitionPanel modelId={modelId} recordId={view.id} variant="cockpit" /></div>}
           </details>
         </>

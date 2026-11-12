@@ -178,6 +178,7 @@ const T = {
     showEliminated: 'عرض المستبعدة', more: 'الحالة والترتيب والتصفية', status: 'الحالة', presented: 'تم العرض', interested: 'مهتم', clearAll: 'مسح الكل',
     showResults: 'عرض النتائج', priceFrom: 'السعر من (ريال)', optionStatus: 'حالة الخيار', statusSaid: 'غيّرنا حالة', eliminate: 'استبعاد', eliminateOption: 'استبعاد الخيار',
     reason: 'سبب الاستبعاد', eliminated: 'استبعدنا', remove: 'حذف من القائمة', cannotUndo: 'لا يمكن التراجع', removed: 'حذفنا', refusedSave: 'رفض النظام', connection: 'الاتصال',
+    source: 'نوع المصدر', sort: 'ترتيب الخيارات', quality: 'الجودة', units: 'الوحدات',
     editRegistration: 'تعديل التسجيل', portalRef: 'رقم العميل في البوابة', saveRegistration: 'حفظ التسجيل', savedRegistration: 'حفظنا تسجيل', refusedRead: 'رفض الخادم',
     offline: 'تعذّر الاتصال بالخادم', calls: 'المكالمات', assistant: 'سجل المساعد', aiText: 'لدينا خطة بدفعة أولى 5%', back: 'رجوع إلى العميل', history: 'سجل هذا التسجيل',
   },
@@ -186,6 +187,7 @@ const T = {
     showEliminated: 'Show eliminated', more: 'Status, sort and filters', status: 'Status', presented: 'Presented', interested: 'Interested', clearAll: 'Clear all',
     showResults: 'Show results', priceFrom: 'Price from (SAR)', optionStatus: 'Option status', statusSaid: 'We set', eliminate: 'Eliminate', eliminateOption: 'Eliminate option',
     reason: 'Elimination reason', eliminated: 'We eliminated', remove: 'Remove from list', cannotUndo: 'cannot be undone', removed: 'We removed', refusedSave: 'refused', connection: 'connection',
+    source: 'Source type', sort: 'Sort options', quality: 'Quality', units: 'Units',
     editRegistration: 'Edit registration', portalRef: "Client's number in the portal", saveRegistration: 'Save registration', savedRegistration: 'We saved the', refusedRead: 'The server refused',
     offline: 'Could not reach the server', calls: 'Calls', assistant: 'Assistant history', aiText: 'لدينا خطة بدفعة أولى 5%', back: 'Back to the client', history: 'History',
   },
@@ -193,7 +195,8 @@ const T = {
 
 const card = (page, id) => page.locator(`[data-option="${id}"]`);
 const optionData = (page, id) => page.evaluate((optionId) => window.clientTabsPreview.option(optionId)?.data ?? null, id);
-const result = (page) => page.locator('[data-client-tab="options"] .client-tab__result');
+/** UI-2 / BW-CT-1: a card's result is drawn in that card, or where the card was once it has left the list. */
+const cardResult = (page, id) => page.locator(`[data-option="${id}"] .client-tab__result, [data-option-gone="${id}"] .client-tab__result`);
 
 async function pickStatus(page, scope, t, name) {
   await scope.locator('[data-picker-trigger]').first().click();
@@ -226,11 +229,21 @@ async function checkOptions(page, origin, width, lang) {
   await card(page, OPTION.eliminated).waitFor({ state: 'visible' });
   await page.locator('[data-client-tab="options"]').getByRole('button', { name: new RegExp(t.showEliminated) }).first().click();
 
+  // UI-1: four options fit one page, so there is no pager.
+  if (await page.locator('[data-client-tab="options"] .client-tab__pager, [data-client-tab="options"] select').count()) throw new Error(`${label}: a pager or browser dropdown shows for one page`);
+  // UI-5: the way into the filters is fully on screen, never cut off in the chip row.
+  const moreButton = page.getByRole('button', { name: t.more });
+  const box = await moreButton.boundingBox();
+  if (!box || box.x < 0 || box.x + box.width > width) throw new Error(`${label}: «${t.more}» is cut off (${JSON.stringify(box)})`);
   // Status in «المزيد من التصفية» becomes a removable chip; «مسح الكل» clears it.
-  await page.getByRole('button', { name: t.more }).click();
+  await moreButton.click();
   const sheet = page.getByRole('dialog', { name: t.more });
   await sheet.waitFor({ state: 'visible' });
   await checkBasics(page, `${label}-filters`, width, 1);
+  // UI-3: every choice group in the sheet has a visible label.
+  for (const groupLabel of [t.source, t.sort, t.quality]) {
+    if (!await sheet.locator('.client-tab__field-label', { hasText: groupLabel }).first().isVisible()) throw new Error(`${label}: the «${groupLabel}» group has no visible label`);
+  }
   await pickStatus(page, sheet, t, t.presented);
   // Lesson 5: Arabic-Indic digits and «٬» in a typed price are read as a number.
   await sheet.getByLabel(t.priceFrom).fill('١٬٥٠٠٬٠٠٠');
@@ -242,8 +255,11 @@ async function checkOptions(page, origin, width, lang) {
 
   // A status change applies at once and is said in place, with the name (W3, DECISION C-D2).
   await pickStatus(page, card(page, OPTION.presented), t, t.interested);
-  await result(page).waitFor({ state: 'visible' });
-  if (!(await result(page).textContent()).includes(t.statusSaid)) throw new Error(`${label}: the status change was not said in place`);
+  await cardResult(page, OPTION.presented).waitFor({ state: 'visible' });
+  if (!(await cardResult(page, OPTION.presented).textContent()).includes(t.statusSaid)) throw new Error(`${label}: the status change was not said in its card`);
+  // The result is where the person is working: on screen, next to the card (not at the top of the options).
+  const onScreen = await cardResult(page, OPTION.presented).evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; });
+  if (!onScreen) throw new Error(`${label}: the card's result is off screen`);
   if ((await optionData(page, OPTION.presented)).status !== 'interested') throw new Error(`${label}: the status was not saved`);
 
   // Eliminate asks for a reason in a sheet with its own one main button.
@@ -255,6 +271,8 @@ async function checkOptions(page, origin, width, lang) {
   await reasonSheet.waitFor({ state: 'detached' });
   const unit = await optionData(page, OPTION.unit);
   if (unit.status !== 'eliminated' || unit.elimination_notes !== 'خارج الميزانية') throw new Error(`${label}: eliminate did not save the reason`);
+  // The eliminated card is hidden now; its result stands where it was.
+  if (!(await page.locator(`[data-option-gone="${OPTION.unit}"]`).textContent()).includes(t.eliminated)) throw new Error(`${label}: the elimination was not said where the card was`);
 
   // Removing cannot be undone: it asks first and says so (P3.2, DECISION C-D3).
   await card(page, OPTION.presented).getByRole('button', { name: t.remove }).click();
@@ -265,13 +283,34 @@ async function checkOptions(page, origin, width, lang) {
   await confirm.getByRole('button', { name: t.remove }).last().click();
   await confirm.waitFor({ state: 'detached' });
   if (await optionData(page, OPTION.presented)) throw new Error(`${label}: the option was not removed`);
-  if (!(await result(page).textContent()).includes(t.removed)) throw new Error(`${label}: the removal was not said in place`);
+  if (!(await cardResult(page, OPTION.presented).textContent()).includes(t.removed)) throw new Error(`${label}: the removal was not said where the card was`);
+
+  // BW-CT-2: the units pop-up stays a legacy modal, so its own legacy dialogs (compare, units PDF) open above it.
+  await card(page, OPTION.main).getByRole('button', { name: t.units, exact: true }).click();
+  await page.locator('[data-units-popup]').waitFor({ state: 'visible' });
+  const nestedOnTop = await page.evaluate(() => {
+    const nested = document.createElement('div');
+    nested.className = 'modal-overlay';
+    nested.setAttribute('data-probe', '');
+    nested.innerHTML = '<div style="width:200px;height:200px;background:#fff">probe</div>';
+    document.body.appendChild(nested);
+    const hit = document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2);
+    const onTop = !!hit?.closest('[data-probe]');
+    nested.remove();
+    return onTop;
+  });
+  if (!nestedOnTop) throw new Error(`${label}: a nested legacy dialog would open under the units pop-up`);
+  await page.keyboard.press('Escape');
+  await page.locator('[data-units-popup]').waitFor({ state: 'detached' });
 
   // Lesson 3: a refused save is said as a refusal, never as a connection failure.
   await open(page, origin, width, `?tab=options&save=fail${q}`);
   await pickStatus(page, card(page, OPTION.presented), t, t.interested);
-  await page.locator('.client-tab__result--failed').waitFor({ state: 'visible' });
-  const failed = await page.locator('.client-tab__result--failed').textContent();
+  // UI-2: the refusal is a FailureBanner with «إعادة المحاولة» in the card that was acted on.
+  const banner = card(page, OPTION.presented).locator('.standard-failure-banner');
+  await banner.waitFor({ state: 'visible' });
+  if (!await banner.getByRole('button', { name: lang === 'ar' ? 'إعادة المحاولة' : 'Try again' }).isVisible()) throw new Error(`${label}: the card's failure has no retry`);
+  const failed = await banner.textContent();
   if (!failed.includes(t.refusedSave) && !failed.includes(lang === 'ar' ? 'لم يُحفظ' : 'not saved')) throw new Error(`${label}: the refusal is not in plain words: ${failed}`);
   if (failed.toLowerCase().includes(t.connection)) throw new Error(`${label}: a refusal is called a connection failure`);
 
@@ -295,6 +334,7 @@ async function checkPortals(page, origin, width, lang) {
   await portals.getByRole('list', { name: t.history }).waitFor({ state: 'visible' });
   await portals.getByRole('button', { name: t.editRegistration }).click();
   const sheet = page.getByRole('dialog');
+  if (!await sheet.locator('.client-tab__field-label', { hasText: lang === 'ar' ? 'حالتنا' : 'Our status' }).isVisible()) throw new Error(`${label}: the status group has no visible label`);
   await sheet.getByLabel(t.portalRef).fill('20001');
   await checkBasics(page, `${label}-edit`, width, 1);
   await sheet.getByRole('button', { name: t.saveRegistration }).click();
@@ -323,11 +363,19 @@ async function checkActivity(page, origin, width, lang) {
   await tab.getByText(t.aiText).waitFor({ state: 'visible' });
   await checkBasics(page, `${label}-assistant`, width, 0);
   await tab.getByRole('radio', { name: lang === 'ar' ? 'آخر الأنشطة' : 'Recent activity' }).click();
+  // UI-7: the lead-source disclosure shows a chevron.
+  if (!await tab.locator('details summary .client-tab__chevron').first().isVisible()) throw new Error(`${label}: the lead source has no chevron`);
+  // UI-4: no stored date is shown as a summary.
+  if (/\d{4}-\d{2}-\d{2}T/.test(await tab.textContent())) throw new Error(`${label}: a raw date is shown`);
   const row = page.locator('[data-client-tab="timeline"] .client-tab__row').first();
+  const rowKey = await row.getAttribute('data-timeline-row');
   await row.click();
   await page.locator('[data-destination]').waitFor();
   await page.goBack();
   await page.locator('[data-client-tab="timeline"]').waitFor({ state: 'visible' });
+  // BW-CT-5 / C2: back returns focus to the row that was opened.
+  await page.waitForFunction((key) => document.activeElement?.getAttribute('data-timeline-row') === key, rowKey, { timeout: 5000 })
+    .catch(() => { throw new Error(`${label}: back did not return focus to the opened row`); });
   return basics;
 }
 
@@ -380,6 +428,28 @@ async function checkAiReview(page, origin, width, lang) {
   if (!(await page.evaluate(() => window.clientTabsPreview.review.attached)).includes(REVIEW.suggested)) throw new Error(`${label}: «${r.yes}» did not attach the suggested project`);
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached' });
+
+  // BW-CT-3: the file preview opens above focus mode (focus mode steps aside) and focus mode comes back after.
+  await go('');
+  await page.getByRole('button', { name: r.focus }).click();
+  await page.getByRole('dialog').locator('[data-focus-file]').waitFor({ state: 'visible' });
+  await page.getByRole('dialog').locator('.files-std__thumb').click();
+  await page.locator('[data-focus-file]').waitFor({ state: 'detached' });
+  const previewOnTop = await page.evaluate(() => {
+    const hit = document.elementFromPoint(window.innerWidth / 2, 30);
+    return !hit?.closest('.standard-overlay, .standard-overlay__surface') && !!hit?.closest('.fixed');
+  });
+  if (!previewOnTop) throw new Error(`${label}: the file preview is not on top of focus mode`);
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').locator('[data-focus-file]').waitFor({ state: 'visible' });
+  await page.keyboard.press('Escape');
+
+  // BW-CT-4: a refused approve is said on the file's own card, in plain words.
+  await go('&save=fail');
+  const linkedCard = page.locator(`[data-review-file="${REVIEW.linked}"]`);
+  await linkedCard.getByRole('button', { name: r.approve, exact: true }).click();
+  await linkedCard.locator('.standard-failure-banner').waitFor({ state: 'visible' });
+  if (!(await linkedCard.locator('.standard-failure-banner').textContent()).includes(r.refused)) throw new Error(`${label}: a refused approve is not said in plain words on its card`);
 
   await go('&review=refused');
   await page.locator('.standard-failure-banner').waitFor({ state: 'visible' });

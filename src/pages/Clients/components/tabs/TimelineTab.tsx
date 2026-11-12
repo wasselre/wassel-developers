@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, CircleDot } from 'lucide-react';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
@@ -23,6 +23,10 @@ const TONE: Record<FollowupTone, StatusTone> = {
 };
 
 type Row = TimelineItem & { followup?: FollowupCard };
+
+/** Which row was opened, so back can return focus to it (C2, BW-CT-5). Per tab, gone once used. */
+const OPENED_KEY = 'client-timeline-opened';
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$/;
 
 /** Group key for a timeline item: its Riyadh calendar day (C4, B6.3/B6.4), or "Undated". */
 function dayKey(item: TimelineItem, isAr: boolean): string {
@@ -61,6 +65,31 @@ export default function TimelineTab({ view, ctx, isAr }: TimelineTabProps) {
       && m.schema.sections.some((sec) => sec.fields.some((f) => f.type === 'lookup' && f.lookup_model_id === clientsId)));
   });
 
+  // C2 / lesson 1: back from a record focuses the row that opened it, only while focus is still on the page body.
+  useEffect(() => {
+    let key: string | null = null;
+    try { key = sessionStorage.getItem(OPENED_KEY); } catch { key = null; }
+    if (!key) return;
+    const frame = requestAnimationFrame(() => {
+      const row = [...document.querySelectorAll<HTMLButtonElement>('[data-timeline-row]')].find((el) => el.dataset.timelineRow === key);
+      if (row && (document.activeElement === document.body || document.activeElement === null)) row.focus();
+      try { sessionStorage.removeItem(OPENED_KEY); } catch { /* storage blocked: nothing to clear */ }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [items.length]);
+  const open = (item: Row) => {
+    try { sessionStorage.setItem(OPENED_KEY, `${item.modelName}-${item.id}`); } catch { /* storage blocked: focus is not restored */ }
+    navigate(item.href);
+  };
+  /** UI-4 (W5): a stored date is never a summary; it is the item's date already, or written in B6.3. */
+  const summaryOf = (item: Row) => {
+    const text = item.summary?.trim();
+    if (!text) return null;
+    if (!ISO_DATE.test(text)) return text;
+    if (item.date && Date.parse(text) === Date.parse(item.date)) return null;
+    return when(text, language);
+  };
+
   if (items.length === 0) {
     if (linkedStillLoading) return <LoadingShapes variant="list" rows={3} label={isAr ? 'جارٍ تحميل السجلات المرتبطة…' : 'Loading related records…'} />;
     return (
@@ -93,7 +122,7 @@ export default function TimelineTab({ view, ctx, isAr }: TimelineTabProps) {
           <ul className="client-tab__list">
             {group.items.map((item) => (
               <li key={`${item.modelName}-${item.id}`}>
-                <button type="button" onClick={() => navigate(item.href)} className="client-tab__row">
+                <button type="button" onClick={() => open(item)} className="client-tab__row" data-timeline-row={`${item.modelName}-${item.id}`}>
                   <span className="client-tab__row-icon" aria-hidden="true"><CircleDot /></span>
                   {item.followup ? <FollowupBody card={item.followup} ownerName={item.ownerName} language={language} undated={undated} /> : (
                     <span className="client-tab__row-body">
@@ -101,7 +130,7 @@ export default function TimelineTab({ view, ctx, isAr }: TimelineTabProps) {
                         <span className="client-tab__sub">{item.typeLabel}</span>
                         {item.status && <StatusChip tone="quiet">{item.status}</StatusChip>}
                       </span>
-                      {item.summary && <span className="client-tab__text client-tab__clamp">{item.summary}</span>}
+                      {summaryOf(item) && <span className="client-tab__text client-tab__clamp">{summaryOf(item)}</span>}
                       <span className="client-tab__meta">
                         {when(item.date, language) ?? undated}
                         {item.ownerName ? ` · ${item.ownerName}` : ''}

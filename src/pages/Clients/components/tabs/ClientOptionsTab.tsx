@@ -1,15 +1,15 @@
 import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
-import CollectionPager from '@/components/ui/CollectionPager';
+import Modal from '@/components/ui/Modal';
 import { MARKET_LISTINGS_ARCHIVED } from '@/lib/featureFlags';
 import { serviceOn } from '@/lib/services';
 import TrackedInterestList from '@/components/interest/TrackedInterestList';
 import { buildGeoNameMap } from '@/lib/geo/geoNameMap';
 import { pickLocalized } from '@/lib/geo/localizedName';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Star, ExternalLink, XCircle, RotateCcw, MapPin, Pencil, Plus, Compass, Send,
-  LayoutGrid, Search, CheckSquare, Square, Trash2, FileText, CalendarClock, Footprints, Tags,
+  LayoutGrid, Search, SlidersHorizontal, CheckSquare, Square, Trash2, FileText, CalendarClock, Footprints, Tags,
 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useModelsPending } from '@/lib/bootReadiness';
@@ -51,7 +51,18 @@ import { Overlay } from '@/components/ui/standard/Overlay';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { LoadingShapes } from '@/components/ui/standard/States';
 import { UserFacingError, userFacingMessage } from '@/components/ui/standard/UserFacingError';
-import { ResultNote, saveResultFailure, typedNumber, useResultLine } from './tabParts';
+import { LabelledChoice, ResultNote, saveResultFailure, typedNumber, useResultLine } from './tabParts';
+
+/** One card's own result: where it is said and, for a refusal, how to try again. */
+interface CardResult {
+  tone: 'done' | 'failed';
+  text: string;
+  /** The card's place in the list when it was acted on, for a card that has since left the list. */
+  index: number;
+  name: string;
+  retry?: () => Promise<void>;
+  attempt?: number;
+}
 
 interface Props {
   client: AppRecord;
@@ -527,13 +538,37 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
 
   const eliminatedCount = counts['eliminated'] ?? 0;
 
-  /** W3 on success; on a refusal, what failed and the store's own reason (W4, lesson 3). Never a toast (lesson 6). */
-  async function withBusy(id: string, fn: () => Promise<SimpleResult>, okMsg: string, errMsg: string) {
-    setBusyId(id);
+  /**
+   * Each card's own result (UI-2, BW-CT-1): said inside the card that was acted on — W3 on success, a FailureBanner
+   * with «إعادة المحاولة» on a refusal (W4, lesson 3) — and, when the card has left the list (eliminated while hidden,
+   * removed), where the card was. Nothing scrolls; only bulk results sit at the bulk bar.
+   */
+  const [cardResults, setCardResults] = useState<Record<string, CardResult>>({});
+  const setCardResult = (id: string, next: CardResult | null) => setCardResults((prev) => {
+    const copy = { ...prev };
+    if (next) copy[id] = next; else delete copy[id];
+    return copy;
+  });
+  const cardIndex = (id: string) => Math.max(0, resultPage.items.findIndex((r) => r.id === id));
+  const doneText = (res: SimpleResult, okMsg: string) => (res.status === 'queued' ? `${okMsg} ${L('سيُرسل عند عودة الاتصال.', 'It will be sent when the connection is back.')}` : okMsg);
+
+  /** W3 on success; on a refusal, what failed and the store's own reason, with a retry that runs the same write. */
+  async function withBusy(r: AppRecord, fn: () => Promise<SimpleResult>, okMsg: string, errMsg: string) {
+    const index = cardIndex(r.id);
+    const name = nameOf(r);
+    setBusyId(r.id);
     const res = await fn();
     setBusyId(null);
-    if (res.ok) result.say(res.status === 'queued' ? `${okMsg} ${L('سيُرسل عند عودة الاتصال.', 'It will be sent when the connection is back.')}` : okMsg);
-    else result.say(`${errMsg} ${saveResultFailure(res, isAr)}`, 'failed');
+    if (res.ok) {
+      setCardResult(r.id, { tone: 'done', text: doneText(res, okMsg), index, name });
+      return res;
+    }
+    const retry = async () => {
+      const again = await fn();
+      if (!again.ok) throw new UserFacingError(`${errMsg} ${saveResultFailure(again, isAr)}`);
+      setCardResult(r.id, { tone: 'done', text: doneText(again, okMsg), index, name });
+    };
+    setCardResults((prev) => ({ ...prev, [r.id]: { tone: 'failed', text: `${errMsg} ${saveResultFailure(res, isAr)}`, index, name, retry, attempt: (prev[r.id]?.attempt ?? 0) + 1 } }));
     return res;
   }
 
@@ -544,7 +579,7 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
     if (!canEdit) return;
     const isMain = r.data.is_main === true;
     void withBusy(
-      r.id,
+      r,
       () => (isMain ? updateOptionStatus(r.id, 'suitable') : setMainOption(client.id, r.id)),
       isMain ? L(`ألغينا التركيز الرئيسي عن «${nameOf(r)}».`, `We cleared the main focus from «${nameOf(r)}».`) : L(`جعلنا «${nameOf(r)}» الخيار الرئيسي.`, `We made «${nameOf(r)}» the main option.`),
       L('لم يُحدَّث الخيار الرئيسي.', 'The main option was not updated.'),
@@ -554,7 +589,7 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
   function onChangeStatus(r: AppRecord, status: ClientOptionStatus) {
     if (status === r.data.status) return;
     if (status === 'eliminated') { setEliminateNotes(String(r.data.elimination_notes ?? '')); setEliminateTarget(r); return; }
-    void withBusy(r.id, () => updateOptionStatus(r.id, status),
+    void withBusy(r, () => updateOptionStatus(r.id, status),
       L(`غيّرنا حالة «${nameOf(r)}» إلى ${statusWord(status)}.`, `We set «${nameOf(r)}» to ${statusWord(status)}.`),
       L('لم تتغير الحالة.', 'The status did not change.'));
   }
@@ -571,19 +606,23 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
       return;
     }
     if (!eliminateTarget) return;
-    const res = await withBusy(eliminateTarget.id, () => eliminateOption(eliminateTarget.id, eliminateNotes.trim()),
+    const res = await withBusy(eliminateTarget, () => eliminateOption(eliminateTarget.id, eliminateNotes.trim()),
       L(`استبعدنا «${nameOf(eliminateTarget)}».`, `We eliminated «${nameOf(eliminateTarget)}».`), L('لم يُستبعد الخيار.', 'The option was not eliminated.'));
-    if (!res.ok) throw new UserFacingError(`${L('لم يُستبعد الخيار.', 'The option was not eliminated.')} ${saveResultFailure(res, isAr)}`);
+    if (!res.ok) {
+      // The sheet is still open and says it; the card does not say it twice.
+      setCardResult(eliminateTarget.id, null);
+      throw new UserFacingError(`${L('لم يُستبعد الخيار.', 'The option was not eliminated.')} ${saveResultFailure(res, isAr)}`);
+    }
     setEliminateTarget(null);
     setEliminateNotes('');
   }
 
   function onReactivate(r: AppRecord) {
-    void withBusy(r.id, () => reactivateOption(r.id), L(`أعدنا تفعيل «${nameOf(r)}».`, `We reactivated «${nameOf(r)}».`), L('لم يُعد تفعيل الخيار.', 'The option was not reactivated.'));
+    void withBusy(r, () => reactivateOption(r.id), L(`أعدنا تفعيل «${nameOf(r)}».`, `We reactivated «${nameOf(r)}».`), L('لم يُعد تفعيل الخيار.', 'The option was not reactivated.'));
   }
 
   async function saveNotes(r: AppRecord) {
-    const res = await withBusy(r.id, () => updateSalesNotes(r.id, notesDraft.trim()), L(`حفظنا ملاحظة «${nameOf(r)}».`, `We saved the note on «${nameOf(r)}».`), L('لم تُحفظ الملاحظة.', 'The note was not saved.'));
+    const res = await withBusy(r, () => updateSalesNotes(r.id, notesDraft.trim()), L(`حفظنا ملاحظة «${nameOf(r)}».`, `We saved the note on «${nameOf(r)}».`), L('لم تُحفظ الملاحظة.', 'The note was not saved.'));
     // A refused note stays open with what was typed (W4).
     if (res.ok) setEditNotesId(null);
   }
@@ -651,7 +690,7 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
   };
 
   /** Open the send dialog (client has a phone) or download straight away. */
-  const openUnitPdf = async (ids: string[]) => {
+  const openUnitPdf = async (ids: string[], card?: AppRecord) => {
     if (ids.length === 0) return;
     if (chatPdf) { setUnitPdfIds(ids); return; }
     if (unitPdfDownloading) return;
@@ -661,7 +700,15 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
       downloadPdf(blob, unitPdfFilename(ids));
     } catch (err) {
       console.error('[ClientOptionsTab] unit PDF failed', err);
-      result.say(userFacingMessage(err, L('لم يُنشأ ملف PDF للوحدات. أعد المحاولة.', 'The units PDF was not created. Try again.')), 'failed');
+      const text = userFacingMessage(err, L('لم يُنشأ ملف PDF للوحدات. أعد المحاولة.', 'The units PDF was not created. Try again.'));
+      if (card) {
+        const retry = async () => {
+          const blob = await buildUnitSheetsPdf({ items: unitSheetItems(ids, isAr), isAr });
+          downloadPdf(blob, unitPdfFilename(ids));
+          setCardResult(card.id, null);
+        };
+        setCardResults((prev) => ({ ...prev, [card.id]: { tone: 'failed', text, index: cardIndex(card.id), name: nameOf(card), retry, attempt: (prev[card.id]?.attempt ?? 0) + 1 } }));
+      } else result.say(text, 'failed');
     } finally {
       setUnitPdfDownloading(false);
     }
@@ -768,8 +815,8 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
     if (!res.ok) throw new UserFacingError(`${L('لم يُحذف الخيار.', 'The option was not deleted.')} ${saveResultFailure(res, isAr)}`);
     const name = String(deleteTarget.data.source_name || L('الخيار', 'the option'));
     setSelectedIds((prev) => { const n = new Set(prev); n.delete(deleteTarget.id); return n; });
+    setCardResult(deleteTarget.id, { tone: 'done', text: L(`حذفنا «${name}» من خيارات العميل.`, `We removed «${name}» from the client’s list.`), index: cardIndex(deleteTarget.id), name });
     setDeleteTarget(null);
-    result.say(L(`حذفنا «${name}» من خيارات العميل.`, `We removed «${name}» from the client’s list.`));
   }
 
   function bulkReactivate() {
@@ -777,7 +824,11 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
     if (ids.length === 0) { result.say(L('لا خيارات مستبعدة ضمن التحديد.', 'No eliminated options in the selection.')); return; }
     applyBulk(ids, (id) => reactivateOption(id), L('أعدنا تفعيل الخيارات المستبعدة المحددة.', 'We reactivated the selected eliminated options.'));
   }
+  const noteBox = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  // The note box takes focus when its editor opens (optional review item); only then, never on later renders.
+  useEffect(() => { if (editNotesId) noteBox.current?.focus(); }, [editNotesId]);
   const [bulkStatusOpen, setBulkStatusOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [bulkStatus, setBulkStatus] = useState<ClientOptionStatus>('presented');
   const [eliminateFailure, setEliminateFailure] = useState<{ text: string; attempt: number } | null>(null);
   const statusLabel = (s: ClientOptionStatus) => (isAr ? CLIENT_OPTION_STATUS_META[s].ar : CLIENT_OPTION_STATUS_META[s].en);
@@ -790,6 +841,42 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
     } catch (error) {
       setEliminateFailure((current) => ({ text: userFacingMessage(error, L('لم يُستبعد الخيار.', 'The option was not eliminated.')), attempt: (current?.attempt ?? 0) + 1 }));
     }
+  };
+
+  const renderCardResult = (id: string) => {
+    const line = cardResults[id];
+    if (!line) return null;
+    if (line.tone === 'failed') {
+      return (
+        <FailureBanner
+          message={line.text}
+          attempt={line.attempt ?? 1}
+          onRetry={line.retry}
+          onClose={() => setCardResult(id, null)}
+        />
+      );
+    }
+    return (
+      <p className="client-tab__result client-tab__result--done" role="status" data-card-result={id}>
+        <span>{line.text}</span>
+        <button type="button" className="client-tab__result-close" onClick={() => setCardResult(id, null)}>{L('إخفاء', 'Hide')}</button>
+      </p>
+    );
+  };
+  /** The list with each card that has left it (eliminated while hidden, removed) replaced by its result, in place. */
+  const listWithGone = () => {
+    const shown = resultPage.items.map((r) => ({ key: r.id, node: renderOptionCard(r) }));
+    const present = new Set(resultPage.items.map((r) => r.id));
+    Object.entries(cardResults)
+      .filter(([id]) => !present.has(id))
+      .sort((a, b) => a[1].index - b[1].index)
+      .forEach(([id, line]) => {
+        shown.splice(Math.min(line.index, shown.length), 0, {
+          key: `gone-${id}`,
+          node: <div key={`gone-${id}`} className="client-tab__option client-tab__option--out" data-option-gone={id}>{renderCardResult(id)}</div>,
+        });
+      });
+    return shown.map((entry) => entry.node);
   };
 
   // ONE option-card renderer shared by the list view and the map view's
@@ -919,7 +1006,7 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
         {/* Sales notes (edited in place). */}
         {editNotesId === r.id ? (
           <div className="client-tab__form">
-            <TextField label={L('ملاحظات المبيعات', 'Sales notes')} textarea rows={2} value={notesDraft} onChange={setNotesDraft} />
+            <TextField label={L('ملاحظات المبيعات', 'Sales notes')} textarea rows={2} value={notesDraft} onChange={setNotesDraft} inputRef={noteBox} />
             <div className="client-tab__actions">
               <Button tone="secondary" busy={busy} onClick={() => void saveNotes(r)}>{L('حفظ الملاحظة', 'Save note')}</Button>
               <Button tone="quiet" onClick={() => setEditNotesId(null)}>{L('إلغاء', 'Cancel')}</Button>
@@ -973,7 +1060,7 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
           )}
           {/* Unit options: the unit's sheet as a link on WhatsApp, or a PDF download when the client has no phone. */}
           {d.source_type === 'unit' && d.source_id && (
-            <Button tone="secondary" icon={<FileText />} busy={unitPdfDownloading} onClick={() => void openUnitPdf([String(d.source_id)])}>
+            <Button tone="secondary" icon={<FileText />} busy={unitPdfDownloading} onClick={() => void openUnitPdf([String(d.source_id)], r)}>
               {chatPdf ? L('إرسال رابط الوحدة', 'Send unit link') : L('تنزيل PDF الوحدة', 'Download unit PDF')}
             </Button>
           )}
@@ -1013,6 +1100,7 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
             </Button>
           </div>
         )}
+        {renderCardResult(r.id)}
       </article>
     );
   };
@@ -1033,18 +1121,53 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
     { value: 'all', label: `${L('كل المصادر', 'All sources')} (${options.length})` },
     ...(Object.keys(CLIENT_OPTION_SOURCE_META) as ClientOptionSourceType[]).map((t) => ({ value: t, label: `${sourceLabel(t)} (${sourceCounts[t] ?? 0})` })),
   ];
-  const range = (from: string, to: string, unit: string) => [from && L(`من ${from}`, `from ${from}`), to && L(`إلى ${to}`, `to ${to}`)].filter(Boolean).join(' ') + (unit ? ` ${unit}` : '');
+  // B6.1: the chips repeat what was typed in Latin digits with grouping, whatever digits were typed (UI-6).
+  const latin = (raw: string) => { const n = typedNumber(raw); return n == null ? raw : n.toLocaleString('en-US'); };
+  const range = (from: string, to: string, unit: string) => [from && L(`من ${latin(from)}`, `from ${latin(from)}`), to && L(`إلى ${latin(to)}`, `to ${latin(to)}`)].filter(Boolean).join(' ') + (unit ? ` ${unit}` : '');
   const extraFilters: ActiveFilter[] = [
     ...(statusFilter !== 'all' ? [{ key: 'status', label: `${L('الحالة', 'Status')}: ${statusLabel(statusFilter)}`, onRemove: () => setStatusFilter('all') }] : []),
     ...(sourceFilter !== 'all' ? [{ key: 'source', label: sourceLabel(sourceFilter), onRemove: () => setSourceFilter('all') }] : []),
     ...(refine.priceMin || refine.priceMax ? [{ key: 'price', label: `${L('السعر', 'Price')} ${range(refine.priceMin, refine.priceMax, L('ريال', 'SAR'))}`, onRemove: () => setRefine((x) => ({ ...x, priceMin: '', priceMax: '' })) }] : []),
     ...(refine.areaMin || refine.areaMax ? [{ key: 'area', label: `${L('المساحة', 'Area')} ${range(refine.areaMin, refine.areaMax, L('م²', 'm²'))}`, onRemove: () => setRefine((x) => ({ ...x, areaMin: '', areaMax: '' })) }] : []),
-    ...(refine.bedsMin ? [{ key: 'beds', label: L(`الغرف ${refine.bedsMin}+`, `Bedrooms ${refine.bedsMin}+`), onRemove: () => setRefine((x) => ({ ...x, bedsMin: '' })) }] : []),
+    ...(refine.bedsMin ? [{ key: 'beds', label: L(`الغرف ${latin(refine.bedsMin)}+`, `Bedrooms ${latin(refine.bedsMin)}+`), onRemove: () => setRefine((x) => ({ ...x, bedsMin: '' })) }] : []),
     ...(refine.district !== 'all' ? [{ key: 'district', label: refine.district, onRemove: () => setRefine((x) => ({ ...x, district: 'all' })) }] : []),
     ...(refine.grade !== 'all' ? [{ key: 'grade', label: `${L('الجودة', 'Quality')} ${refine.grade}`, onRemove: () => setRefine((x) => ({ ...x, grade: 'all' })) }] : []),
   ];
   const clearAll = () => { setSearch(''); setStatusFilter('all'); setSourceFilter('all'); setRefine(REFINE_EMPTY); setShowEliminated(false); };
   const sortLabel = isAr ? SORT_LABELS[sortKey].ar : SORT_LABELS[sortKey].en;
+  const moreLabel = L('الحالة والترتيب والتصفية', 'Status, sort and filters');
+  const moreFiltersBody = (
+
+                <div className="client-tab__form">
+                  <SearchPicker label={L('الحالة', 'Status')} options={statusChoices} value={statusFilter} onChange={(value) => setStatusFilter(value as ClientOptionStatus | 'all')} noRecent />
+                  <LabelledChoice label={L('نوع المصدر', 'Source type')} options={sourceChoices} value={sourceFilter} onChange={(value) => setSourceFilter(value as 'all' | ClientOptionSourceType)} />
+                  <LabelledChoice label={L('ترتيب الخيارات', 'Sort options')} options={sortChoices} value={sortKey} onChange={(value) => setSortKey(value as OptionSortKey)} />
+                  <FormRow keepTogether>
+                    <TextField label={L('السعر من (ريال)', 'Price from (SAR)')} inputMode="decimal" value={refine.priceMin} onChange={(value) => setRefine((x) => ({ ...x, priceMin: value }))} />
+                    <TextField label={L('السعر إلى (ريال)', 'Price to (SAR)')} inputMode="decimal" value={refine.priceMax} onChange={(value) => setRefine((x) => ({ ...x, priceMax: value }))} />
+                  </FormRow>
+                  <FormRow keepTogether>
+                    <TextField label={L('المساحة من (م²)', 'Area from (m²)')} inputMode="decimal" value={refine.areaMin} onChange={(value) => setRefine((x) => ({ ...x, areaMin: value }))} />
+                    <TextField label={L('المساحة إلى (م²)', 'Area to (m²)')} inputMode="decimal" value={refine.areaMax} onChange={(value) => setRefine((x) => ({ ...x, areaMax: value }))} />
+                  </FormRow>
+                  <TextField label={L('الغرف (على الأقل)', 'Bedrooms (at least)')} inputMode="numeric" value={refine.bedsMin} onChange={(value) => setRefine((x) => ({ ...x, bedsMin: value }))} />
+                  {optionDistricts.length > 0 && (
+                    <SearchPicker
+                      label={L('الحي', 'District')}
+                      options={[{ value: 'all', label: L('كل الأحياء', 'All districts') }, ...optionDistricts.map((d) => ({ value: d, label: d }))]}
+                      value={refine.district}
+                      onChange={(value) => setRefine((x) => ({ ...x, district: value }))}
+                      recentKey="client-options.district"
+                    />
+                  )}
+                  <LabelledChoice
+                    label={L('الجودة', 'Quality')}
+                    options={[{ value: 'all', label: L('الكل', 'All') }, ...['A', 'B', 'C', 'D'].map((g) => ({ value: g, label: g }))]}
+                    value={refine.grade}
+                    onChange={(value) => setRefine((x) => ({ ...x, grade: value }))}
+                  />
+                </div>
+  );
 
   return (
     <div className="client-tab" data-client-tab="options">
@@ -1082,6 +1205,18 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
               value={view}
               onChange={(value) => setView(value as 'list' | 'map')}
             />
+            {/* UI-5: the way into status, sort and filters is first, on its own line, never cut off in the chip row. */}
+            <div className="client-tab__actions">
+              <Button tone="secondary" icon={<SlidersHorizontal />} aria-haspopup="dialog" onClick={() => setMoreOpen(true)}>{moreLabel}</Button>
+            </div>
+            <Overlay
+              open={moreOpen}
+              onClose={() => setMoreOpen(false)}
+              title={moreLabel}
+              primary={{ label: L(`عرض النتائج (${visible.length})`, `Show results (${visible.length})`), onClick: () => setMoreOpen(false) }}
+            >
+              {moreFiltersBody}
+            </Overlay>
             <ListControls
               views={[]}
               activeView=""
@@ -1096,38 +1231,6 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
               extraFilters={extraFilters}
               resultCount={visible.length}
               onClearFilters={clearAll}
-              moreFiltersLabel={L('الحالة والترتيب والتصفية', 'Status, sort and filters')}
-              moreFilters={(
-                <div className="client-tab__form">
-                  <SearchPicker label={L('الحالة', 'Status')} options={statusChoices} value={statusFilter} onChange={(value) => setStatusFilter(value as ClientOptionStatus | 'all')} noRecent />
-                  <ChoiceButtons label={L('نوع المصدر', 'Source type')} options={sourceChoices} value={sourceFilter} onChange={(value) => setSourceFilter(value as 'all' | ClientOptionSourceType)} />
-                  <ChoiceButtons label={L('ترتيب الخيارات', 'Sort options')} options={sortChoices} value={sortKey} onChange={(value) => setSortKey(value as OptionSortKey)} />
-                  <FormRow keepTogether>
-                    <TextField label={L('السعر من (ريال)', 'Price from (SAR)')} inputMode="decimal" value={refine.priceMin} onChange={(value) => setRefine((x) => ({ ...x, priceMin: value }))} />
-                    <TextField label={L('السعر إلى (ريال)', 'Price to (SAR)')} inputMode="decimal" value={refine.priceMax} onChange={(value) => setRefine((x) => ({ ...x, priceMax: value }))} />
-                  </FormRow>
-                  <FormRow keepTogether>
-                    <TextField label={L('المساحة من (م²)', 'Area from (m²)')} inputMode="decimal" value={refine.areaMin} onChange={(value) => setRefine((x) => ({ ...x, areaMin: value }))} />
-                    <TextField label={L('المساحة إلى (م²)', 'Area to (m²)')} inputMode="decimal" value={refine.areaMax} onChange={(value) => setRefine((x) => ({ ...x, areaMax: value }))} />
-                  </FormRow>
-                  <TextField label={L('الغرف (على الأقل)', 'Bedrooms (at least)')} inputMode="numeric" value={refine.bedsMin} onChange={(value) => setRefine((x) => ({ ...x, bedsMin: value }))} />
-                  {optionDistricts.length > 0 && (
-                    <SearchPicker
-                      label={L('الحي', 'District')}
-                      options={[{ value: 'all', label: L('كل الأحياء', 'All districts') }, ...optionDistricts.map((d) => ({ value: d, label: d }))]}
-                      value={refine.district}
-                      onChange={(value) => setRefine((x) => ({ ...x, district: value }))}
-                      recentKey="client-options.district"
-                    />
-                  )}
-                  <ChoiceButtons
-                    label={L('الجودة', 'Quality')}
-                    options={[{ value: 'all', label: L('الكل', 'All') }, ...['A', 'B', 'C', 'D'].map((g) => ({ value: g, label: g }))]}
-                    value={refine.grade}
-                    onChange={(value) => setRefine((x) => ({ ...x, grade: value }))}
-                  />
-                </div>
-              )}
             />
             <div className="client-tab__actions">
               <p className="client-tab__meta">{L(`الترتيب: ${sortLabel}`, `Sorted by: ${sortLabel}`)}</p>
@@ -1183,22 +1286,38 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
       )}
 
       {/* Option cards (list view) */}
-      <div data-foreign-part className="client-tab__foreign"><CollectionPager pagination={resultPage} isAr={isAr} /></div>
-      {view === 'list' && resultPage.items.length > 0 && <div className="client-tab__list">{resultPage.items.map((r) => renderOptionCard(r))}</div>}
+      {/* P10.5 pager on the standard (UI-1): none for one page. */}
+      {resultPage.pageCount > 1 && (
+        <nav className="client-tab__pager" aria-label={L('صفحات الخيارات', 'Option pages')}>
+          <p className="client-tab__meta">{L(`عرض ${resultPage.start}–${resultPage.end} من ${resultPage.total}`, `Showing ${resultPage.start}–${resultPage.end} of ${resultPage.total}`)}</p>
+          <div className="client-tab__actions">
+            <Button tone="secondary" disabled={resultPage.page <= 1} disabledReason={resultPage.page <= 1 ? L('هذه أول صفحة.', 'This is the first page.') : undefined} onClick={() => resultPage.onPageChange(resultPage.page - 1)}>{L('السابقة', 'Previous')}</Button>
+            <span className="client-tab__meta">{L(`صفحة ${resultPage.page} من ${resultPage.pageCount}`, `Page ${resultPage.page} of ${resultPage.pageCount}`)}</span>
+            <Button tone="secondary" disabled={resultPage.page >= resultPage.pageCount} disabledReason={resultPage.page >= resultPage.pageCount ? L('هذه آخر صفحة.', 'This is the last page.') : undefined} onClick={() => resultPage.onPageChange(resultPage.page + 1)}>{L('التالية', 'Next')}</Button>
+          </div>
+          <LabelledChoice
+            label={L('عدد الخيارات في الصفحة', 'Options per page')}
+            options={['25', '50', '100'].map((n) => ({ value: n, label: n }))}
+            value={String(resultPage.pageSize)}
+            onChange={(value) => resultPage.onPageSizeChange(Number(value))}
+          />
+        </nav>
+      )}
+      {view === 'list' && (resultPage.items.length > 0 || Object.keys(cardResults).length > 0) && <div className="client-tab__list">{listWithGone()}</div>}
 
       {/* Manual add-option picker */}
       {addOpen && <AddOptionModal clientId={client.id} isAr={isAr} onClose={() => setAddOpen(false)} />}
       {unansweredOpen && <LogUnansweredRequestModal clientId={client.id} isAr={isAr} onClose={() => setUnansweredOpen(false)} />}
 
       {/* Project units inventory — the same UnitsInventory the finder and project page use. Full screen on a phone. */}
-      <Overlay
-        open={!!unitsFor}
-        onClose={() => setUnitsFor(null)}
-        title={unitsFor ? L(`وحدات المشروع: ${unitsFor.name}`, `Project units: ${unitsFor.name}`) : ''}
-        phonePresentation="full-screen"
-      >
-        {unitsFor && <div data-foreign-part className="client-tab__foreign"><UnitsInventory projectId={unitsFor.projectId} projectName={unitsFor.name} isAr={isAr} chatPdf={chatPdf} clientId={client.id} /></div>}
-      </Overlay>
+      {/* Project units inventory — the same UnitsInventory the finder and project page use. It stays in the legacy
+          Modal (BW-CT-2): its own compare and units-PDF dialogs are legacy modals at the same layer, which a standard
+          Overlay would cover. */}
+      {unitsFor && (
+        <Modal open onClose={() => setUnitsFor(null)} title={L(`وحدات المشروع: ${unitsFor.name}`, `Project units: ${unitsFor.name}`)} maxWidth="max-w-6xl">
+          <div data-foreign-part className="client-tab__foreign" data-units-popup><UnitsInventory projectId={unitsFor.projectId} projectName={unitsFor.name} isAr={isAr} chatPdf={chatPdf} clientId={client.id} /></div>
+        </Modal>
+      )}
 
       {/* "Send to client" WhatsApp flow — stored message → chat composer; missing message → creation flow first. */}
       {sendTarget && (
@@ -1238,7 +1357,7 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
         primary={{ label: L(`تغيير إلى ${statusLabel(bulkStatus)}`, `Change to ${statusLabel(bulkStatus)}`), onClick: () => { setBulkStatusOpen(false); bulkSetStatus(bulkStatus); } }}
         secondary={{ label: L('إلغاء', 'Cancel'), onClick: () => setBulkStatusOpen(false) }}
       >
-        <ChoiceButtons
+        <LabelledChoice
           label={L('الحالة الجديدة', 'New status')}
           options={CLIENT_OPTION_STATUS_ORDER.filter((s) => s !== 'main_focus' && s !== 'eliminated').map((s) => ({ value: s, label: statusLabel(s) }))}
           value={bulkStatus}

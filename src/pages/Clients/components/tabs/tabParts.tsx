@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { ChoiceButtons, type ChoiceButtonsProps } from '@/components/ui/standard/ChoiceButtons';
 import type { SaveResult } from '@/types';
 import { refusalCode, saveConflictText } from '@/lib/parties/errors';
 import { whenText } from './OverviewTab';
@@ -96,4 +97,14 @@ export function typedNumber(raw: string): number | null {
   if (!latin) return null;
   const value = Number(latin);
   return Number.isFinite(value) ? value : null;
+}
+
+/** ChoiceButtons with its group label visible above it (P7.7, UI-3); ChoiceButtons alone names the group for screen readers only. */
+export function LabelledChoice(props: ChoiceButtonsProps) {
+  return (
+    <div className="client-tab__choice">
+      <p className="client-tab__field-label" aria-hidden="true">{props.label}</p>
+      <ChoiceButtons {...props} />
+    </div>
+  );
 }

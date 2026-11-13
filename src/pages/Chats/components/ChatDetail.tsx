@@ -39,7 +39,8 @@ import QuickVisitModal from '@/pages/Followups/components/QuickVisitModal';
 import ChatToolsMenu from './ChatToolsMenu';
 import ChatTaskBar from './ChatTaskBar';
 import type { ChatOutcomeSuggestion } from '@/lib/chatSuggestions/client';
-import { useChatOutcomeSuggestion } from '../lib/useChatOutcomeSuggestion';
+import { taskTypeLabel, useChatOutcomeSuggestion } from '../lib/useChatOutcomeSuggestion';
+import { lateWords } from '@/components/ui/standard/dates';
 import { readFollowupType } from '@/pages/Followups/lib/followupContext';
 import { clientActiveOptionRefs } from '@/lib/matching/clientOptionIndex';
 import { useModelsPending } from '@/lib/bootReadiness';
@@ -100,6 +101,10 @@ const TEXT = {
     project: 'المشروع',
     opening: 'جارٍ الفتح',
     loadingIdentity: 'جارٍ تجهيز المحادثة',
+    openTasks: 'المهام المفتوحة للعميل',
+    currentTask: 'في الشريط',
+    due: 'الموعد: ',
+    record: 'تسجيل النتيجة',
   },
   en: {
     notFound: 'Conversation not found. It may have been removed or not synced yet.',
@@ -123,6 +128,10 @@ const TEXT = {
     project: 'Project',
     opening: 'Opening',
     loadingIdentity: 'Preparing the conversation',
+    openTasks: 'The client’s open tasks',
+    currentTask: 'In the bar',
+    due: 'Due: ',
+    record: 'Record outcome',
   },
 } as const;
 
@@ -373,23 +382,27 @@ export default function ChatDetail({ recordId, line = null }: {
   // Collapse the conversation's top section (CRM actions, meta, preference
   // chips, study card) so the thread owns the height — especially useful in
   // split view where the chat column is narrow. Persisted; desktop-only effect.
-  const [headerCollapsed, setHeaderCollapsed] = useState<boolean>(() => {
+  // Null until the person chooses: then a short window (a laptop, BW-W3A-1) starts with it hidden and a tall one
+  // with it shown.
+  const [headerChoice, setHeaderChoice] = useState<boolean | null>(() => {
     try {
-      return appLocalStorage.getItem('wassell_chat_header_collapsed') === '1';
+      const stored = appLocalStorage.getItem('wassell_chat_header_collapsed');
+      return stored === '1' ? true : stored === '0' ? false : null;
     } catch {
-      return false;
+      return null;
     }
   });
-  const toggleHeaderCollapsed = () =>
-    setHeaderCollapsed((v) => {
-      const next = !v;
-      try {
-        appLocalStorage.setItem('wassell_chat_header_collapsed', next ? '1' : '0');
-      } catch {
-        /* non-fatal */
-      }
-      return next;
-    });
+  const shortWindow = useShortWindow();
+  const headerCollapsed = headerChoice ?? shortWindow;
+  const toggleHeaderCollapsed = () => {
+    const next = !headerCollapsed;
+    setHeaderChoice(next);
+    try {
+      appLocalStorage.setItem('wassell_chat_header_collapsed', next ? '1' : '0');
+    } catch {
+      /* non-fatal */
+    }
+  };
   // Phone: the CRM actions and the conversation's status live in ONE actions sheet (keeps the header compact so the
   // thread owns the screen; P3.6 one pop-up). Computer: the status in the same sheet, opened from «حالة المحادثة».
   const [sheet, setSheet] = useState<'actions' | 'status' | null>(null);
@@ -457,12 +470,27 @@ export default function ChatDetail({ recordId, line = null }: {
     if (rows.length === 0) return null;
     return rows.slice().sort((a, b) => new Date(b.created_at ?? 0).getTime() - new Date(a.created_at ?? 0).getTime())[0];
   }, [activeWaFollowup, followupsModel, records, clientLinkId]);
-  // Completion modal opened from the task bar / the AI card (never resolves the chat).
-  const [taskOutcome, setTaskOutcome] = useState<{ suggestion: ChatOutcomeSuggestion | null; preselect: boolean } | null>(null);
+  // BW-W3A-9: the client's other open tasks, most overdue first, so an older late task is never hidden behind the
+  // newer one the bar shows.
+  const otherOpenTasks = useMemo(() => {
+    if (!followupsModel || !clientLinkId || !activeTask) return [];
+    return (records[followupsModel.id] ?? []).filter((r) => {
+      if (r.id === activeTask.id) return false;
+      const d = r.data as Record<string, unknown>;
+      if (firstId(d.client_id) !== clientLinkId) return false;
+      const st = (typeof d.followup_status === 'string' && d.followup_status) ? d.followup_status : 'open';
+      return st === 'open' || st === 'in_progress';
+    }).sort((a, b) => dueTime(a) - dueTime(b));
+  }, [followupsModel, records, clientLinkId, activeTask]);
+  const [showOpenTasks, setShowOpenTasks] = useState(false);
+  // Completion modal opened from the task bar / the AI card (never resolves the chat). `taskId`: another open task
+  // chosen from the open tasks' list; none means the bar's task.
+  const [taskOutcome, setTaskOutcome] = useState<{ suggestion: ChatOutcomeSuggestion | null; preselect: boolean; taskId?: string } | null>(null);
   const recordTaskOutcome = useCallback(
     (suggestion: ChatOutcomeSuggestion | null, preselect: boolean) => setTaskOutcome({ suggestion, preselect }),
     [],
   );
+  const outcomeTask = taskOutcome?.taskId ? otherOpenTasks.find((r) => r.id === taskOutcome.taskId) ?? null : activeTask;
   // The AI's suggested outcome for activeTask — loaded ONCE here and shared by
   // the AI card's «النتائج» tab and the task bar's chip (one subscription).
   const outcomeSuggestion = useChatOutcomeSuggestion(clientLinkId, activeTask ?? null);
@@ -629,7 +657,8 @@ export default function ChatDetail({ recordId, line = null }: {
               {/* Phone: the status and the number share one line (UI-M1). */}
               {narrow && <><StatusChip tone={statusTone(status)}>{statusLabel(status, isAr)}</StatusChip>{' '}</>}
               {phone && <bdi dir="ltr" className="chats-head__number">{formatPhone(phone)}</bdi>}
-              {!collapsedHeader && !narrow && (
+              {/* The chat's kind and last message time: a short window leaves them out for the thread (BW-W3A-1). */}
+              {!collapsedHeader && !narrow && !shortWindow && (
                 <>
                   <span aria-hidden="true"> · </span>{kindLabel(kind, isAr)}
                   {headerLastAt && <><span aria-hidden="true"> · </span>{t.last}<Num>{whenText(headerLastAt, language)}</Num></>}
@@ -667,8 +696,13 @@ export default function ChatDetail({ recordId, line = null }: {
       {!narrow && !collapsedHeader && (
         <div className="chats-head__extra">
           <CrmActions {...crmActionProps} layout="inline" />
-          {prefChips.length > 0 && <PrefChips chips={prefChips} isAr={isAr} />}
-          {linkedClient && <div className="chats-head__interest"><MainProjectInterest client={linkedClient} canEdit={canEditClient} /></div>}
+          {/* BW-W3A-1: the preference chips and the main project share one row (one line on a short window). */}
+          {(prefChips.length > 0 || linkedClient) && (
+            <div className="chats-head__profile">
+              {prefChips.length > 0 && <PrefChips chips={prefChips} isAr={isAr} />}
+              {linkedClient && <div className="chats-head__interest"><MainProjectInterest client={linkedClient} canEdit={canEditClient} /></div>}
+            </div>
+          )}
         </div>
       )}
       {/* Phone: the preference picture in one row under the header, so a long list never pushes the thread down. */}
@@ -685,11 +719,13 @@ export default function ChatDetail({ recordId, line = null }: {
       {clientLinkId && activeTask && !(narrow && composerFocused) && (
         <ChatTaskBar
           key={clientLinkId}
-          compact={narrow}
+          compact={narrow || shortWindow}
           task={activeTask}
           live={outcomeSuggestion.live}
           onRecordOutcome={recordTaskOutcome}
           onShowSuggestion={() => recordTaskOutcome(outcomeSuggestion.live, false)}
+          others={otherOpenTasks}
+          onShowOthers={() => setShowOpenTasks(true)}
         />
       )}
 
@@ -856,6 +892,7 @@ export default function ChatDetail({ recordId, line = null }: {
           clientId={clientLinkId}
           clientName={linkedClientName ?? name}
           chatRecordId={recordId}
+          defaultDirection="whatsapp"
           onClose={() => setShowLogInteraction(false)}
           onRecorded={(text, tone) => setDetailNotice({ text, tone })}
         />
@@ -905,10 +942,28 @@ export default function ChatDetail({ recordId, line = null }: {
       )}
       {/* Record the outcome from the task bar — same completion modal, but the
           chat stays open (the rep is still talking to the client). */}
-      {taskOutcome && activeTask && followupsModel && (
+      {/* BW-W3A-9: every open task of the client, the bar's first, then the most overdue; each records its own outcome. */}
+      <Overlay open={showOpenTasks && !!activeTask} onClose={() => setShowOpenTasks(false)} title={t.openTasks}>
+        {activeTask && (
+          <ul className="chats-open-tasks">
+            {[activeTask, ...otherOpenTasks].map((task) => (
+              <OpenTaskRow
+                key={task.id}
+                task={task}
+                current={task.id === activeTask.id}
+                onRecord={() => {
+                  setShowOpenTasks(false);
+                  afterOverlayClose(() => setTaskOutcome({ suggestion: null, preselect: false, taskId: task.id === activeTask.id ? undefined : task.id }));
+                }}
+              />
+            ))}
+          </ul>
+        )}
+      </Overlay>
+      {taskOutcome && outcomeTask && followupsModel && (
         <CompleteWhatsAppFollowupModal
-          key={`${activeTask.id}:${taskOutcome.suggestion?.id ?? 'none'}:${taskOutcome.preselect}`}
-          followup={activeTask}
+          key={`${outcomeTask.id}:${taskOutcome.suggestion?.id ?? 'none'}:${taskOutcome.preselect}`}
+          followup={outcomeTask}
           followupModel={followupsModel}
           chatRecordId={recordId}
           clientId={clientLinkId}
@@ -930,6 +985,52 @@ export default function ChatDetail({ recordId, line = null }: {
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────
+
+/** A task's due moment in ms; a task without one sorts last. */
+function dueTime(task: AppRecord): number {
+  const v = (task.data as Record<string, unknown>).scheduled_datetime;
+  const ms = typeof v === 'string' ? Date.parse(v) : NaN;
+  return Number.isFinite(ms) ? ms : Infinity;
+}
+
+/** A computer window under 900 px tall (a laptop, BW-W3A-1): the top section starts hidden and the task bar is one row. */
+const SHORT_WINDOW = '(min-width: 768px) and (max-height: 899.98px)';
+function useShortWindow() {
+  const [short, setShort] = useState(() => typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    && window.matchMedia(SHORT_WINDOW).matches);
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia(SHORT_WINDOW);
+    const update = () => setShort(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return short;
+}
+
+/** One open task in the client's open tasks list: its type, due time, how late, and its own «تسجيل النتيجة». */
+function OpenTaskRow({ task, current, onRecord }: { task: AppRecord; current: boolean; onRecord: () => void }) {
+  const language = useStandardLanguage();
+  const isAr = language === 'ar';
+  const t = TEXT[language];
+  const due = (task.data as Record<string, unknown>).scheduled_datetime;
+  const dueMs = dueTime(task);
+  const lateBy = Number.isFinite(dueMs) ? Date.now() - dueMs : 0;
+  return (
+    <li className="chats-open-tasks__row">
+      <div className="chats-open-tasks__copy">
+        <span className="chats-open-tasks__type">{taskTypeLabel(task, isAr)}</span>
+        <span className="chats-open-tasks__meta">
+          {typeof due === 'string' && Number.isFinite(dueMs) && <Num>{t.due}{whenText(due, language)}</Num>}
+          {current && <StatusChip tone="quiet">{t.currentTask}</StatusChip>}
+          {lateBy > 60_000 && <StatusChip tone="danger"><Num>{lateWords(lateBy, language)}</Num></StatusChip>}
+        </span>
+      </div>
+      <Button tone="secondary" onClick={onRecord}>{t.record}</Button>
+    </li>
+  );
+}
 
 /** Chip tone per preference kind — sand for what the client wants, quiet for where and how (B1.3). */
 const DETAIL_CHIP_TONES: Record<ClientPrefDetailChip['kind'], StatusTone> = {

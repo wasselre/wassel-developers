@@ -12,6 +12,10 @@ import { useAppStore } from '@/stores/appStore';
 import { buildClientPageFixture } from '../clientpage/fixture';
 import i18n from '@/lib/i18n';
 import ChatsSplitPage from '@/pages/Chats/ChatsSplitPage';
+import { ChatsBasePathContext, SALES_CHATS_BASE } from '@/pages/Chats/chatsBasePath';
+import Header from '@/components/layout/Header';
+import Sidebar from '@/components/layout/Sidebar';
+import { SalesWhatsAppFrame } from '@/pages/Sales/SalesWorkspace';
 import ChatTemplateFormPage from '@/pages/Chats/ChatTemplateFormPage';
 import LogInteractionModal from '@/pages/Chats/components/LogInteractionModal';
 import ProjectMessageGeneratorModal from '@/pages/Chats/components/ProjectMessageGeneratorModal';
@@ -33,6 +37,8 @@ if (!import.meta.env.DEV) throw new Error('The Chats design preview is developme
  *   ?record=<template>    the template page for a template (contact, project, media) or new
  *   ?status=loading|empty|failed   the states (S1–S3)
  *   ?lang=en              English
+ *   ?frame=sales          the inbox where the app puts it: the real side menu, top bar (Header) and Sales section bar
+ *                         (SalesWhatsAppFrame) around the embedded inbox, so a laptop's height is measured as it is
  *   ?fail=save            every save is refused by the sample server; ?fail=send fails every send; ?fail=act refuses
  *                         the portal server's answers
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused and every
@@ -49,6 +55,7 @@ const language = params.get('lang') === 'en' ? 'en' : 'ar';
 const fail = params.get('fail') ?? '';
 const openKey = params.get('open') as keyof typeof CHAT_IDS | null;
 const recordKey = params.get('record') as keyof typeof TEMPLATE_IDS | 'new' | null;
+const salesFrame = params.get('frame') === 'sales';
 
 const blocked = () => Promise.reject(new TypeError('Failed to fetch: the design preview makes no network requests.'));
 const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
@@ -166,6 +173,8 @@ useAppStore.setState({
   },
   loadMessageProjects: async () => {},
   loadLinkEngagement: async () => {},
+  // TEST's refusal (BW-W3A-2): the client page's interest says it in words with a retry, never this text.
+  loadTrackedInterest: async () => { throw new Error('permission denied for function tracked_interest_score'); },
   patchChat: async (wid: string, patch: Record<string, unknown>) => { patchChatRecord(wid, patch); },
   sendChatMessage: async (wid: string, input: { body?: string; projectId?: string }) => {
     sent += 1;
@@ -227,8 +236,28 @@ function PopupHost({ title, render }: { title: string; render: (close: () => voi
 
 /** The inbox lives at its real address, so a conversation opened from it is one step after it in the history. */
 function Inbox() {
-  if (openKey && CHAT_IDS[openKey]) return <Navigate to={`/model/chats/${CHAT_IDS[openKey]}`} replace />;
-  return <Navigate to="/model/chats" replace />;
+  const base = salesFrame ? SALES_CHATS_BASE : '/model/chats';
+  if (openKey && CHAT_IDS[openKey]) return <Navigate to={`${base}/${CHAT_IDS[openKey]}`} replace />;
+  return <Navigate to={base} replace />;
+}
+
+/** BW-W3A-1: the app's own shell around the Sales WhatsApp section (AppLayout's side menu, top bar and padding). */
+function SalesShell() {
+  const lang = useStandardLanguage();
+  const [menuOpen, setMenuOpen] = useState(false);
+  return (
+    <div className="min-h-screen bg-cream-light overflow-x-hidden" data-frame="sales">
+      <Sidebar mobileOpen={menuOpen} onMobileClose={() => setMenuOpen(false)} />
+      <div className="main-content">
+        <Header onMenuClick={() => setMenuOpen(true)} />
+        <main className="safe-bottom px-4 md:px-8 py-6">
+          <SalesWhatsAppFrame isAr={lang === 'ar'}>
+            <ChatsBasePathContext.Provider value={SALES_CHATS_BASE}><ChatsSplitPage embedded /></ChatsBasePathContext.Provider>
+          </SalesWhatsAppFrame>
+        </main>
+      </div>
+    </div>
+  );
 }
 
 function Preview() {
@@ -241,11 +270,26 @@ function Preview() {
   }, [lang]);
   const first = screen === 'inbox' ? <Inbox />
     : screen === 'template' ? <Navigate to={`/model/chat_templates/${recordKey && recordKey !== 'new' ? TEMPLATE_IDS[recordKey] ?? 'new' : 'new'}`} replace />
-      : screen === 'log' ? <PopupHost title={isAr ? 'محادثة سارة' : 'Sara’s chat'} render={(close) => <LogInteractionModal clientId={id(201)} clientName="سارة القحطاني (تجريبي)" chatRecordId={CHAT_IDS.client} onClose={close} />} />
+      : screen === 'log' ? <PopupHost title={isAr ? 'محادثة سارة' : 'Sara’s chat'} render={(close) => <LogInteractionModal clientId={id(201)} clientName="سارة القحطاني (تجريبي)" chatRecordId={CHAT_IDS.client} defaultDirection="whatsapp" onClose={close} />} />
         : screen === 'schedule' ? <PopupHost title={isAr ? 'محادثة سارة' : 'Sara’s chat'} render={(close) => <SchedulePopover isAr={isAr} onClose={close} onConfirm={(iso) => { (window as unknown as { __scheduled?: string }).__scheduled = iso; close(); }} />} />
           : screen === 'picker' ? <PopupHost title={isAr ? 'محادثة سارة' : 'Sara’s chat'} render={(close) => <TemplatePickerModal currentLanguage={lang} onClose={close} onPick={(picked) => { (window as unknown as { __picked?: unknown }).__picked = picked; close(); }} />} />
             : screen === 'generator' ? <PopupHost title={isAr ? 'القوالب' : 'Templates'} render={(close) => <ProjectMessageGeneratorModal onClose={close} />} />
               : <PopupHost title={isAr ? 'محادثة سارة' : 'Sara’s chat'} render={(close) => <RegisterLeadPortalModal clientId={id(201)} clientName="سارة القحطاني (تجريبي)" preferredProjectIds={[id(101)]} onClose={close} />} />;
+  if (salesFrame) {
+    return (
+      <UndoProvider>
+      <BrowserRouter basename={BASE}>
+        <Routes>
+          <Route path={`${SALES_CHATS_BASE}`} element={<SalesShell />} />
+          <Route path={`${SALES_CHATS_BASE}/:recordId`} element={<SalesShell />} />
+          <Route path="/model/:model" element={<Destination />} />
+          <Route path="/model/:model/:recordId" element={<Destination />} />
+          <Route path="*" element={<Inbox />} />
+        </Routes>
+      </BrowserRouter>
+      </UndoProvider>
+    );
+  }
   return (
     <UndoProvider>
     <BrowserRouter basename={BASE}>

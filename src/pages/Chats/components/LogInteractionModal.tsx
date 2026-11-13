@@ -98,6 +98,7 @@ export default function LogInteractionModal({
   clientId,
   clientName,
   chatRecordId,
+  defaultDirection = 'outbound_call',
   onClose,
   onRecorded,
 }: {
@@ -105,6 +106,8 @@ export default function LogInteractionModal({
   clientName: string;
   /** When opened from a chat — stamped as completion evidence. */
   chatRecordId: string | null;
+  /** The channel it opens on: a WhatsApp conversation opens it on «واتساب» (BW-W3A-8). */
+  defaultDirection?: Direction;
   onClose: () => void;
   /** Says the result where the person returns (the conversation shows it above the message box, not a toast). */
   onRecorded?: (text: string, tone: 'success' | 'info') => void;
@@ -123,7 +126,7 @@ export default function LogInteractionModal({
   const clientsModel = models.find((m) => m.name === 'clients');
 
   const interactionId = useMemo(() => uuid(), []);
-  const [direction, setDirection] = useState<Direction>('outbound_call');
+  const [direction, setDirection] = useState<Direction>(defaultDirection);
   const [outcome, setOutcome] = useState('');
   const [outcomeError, setOutcomeError] = useState<string>();
   const [notes, setNotes] = useState('');

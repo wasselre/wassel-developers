@@ -9,6 +9,9 @@
  * words with its retry; the conversation's status in the standard pop-up; the template page's errors, refusal (C3)
  * and save (the saved form replaces its entry, C1); log interaction; schedule; the template picker; the project
  * message generator; register in portal (start, code, done); and the states. Exits 1 on failure.
+ * On a laptop (1280×800 and 1366×768, inside the app's own side menu, top bar and Sales section bar) the
+ * conversation keeps at least 280 px of messages, with the top section hidden and shown (BW-W3A-1); the task bar's
+ * «+1 مفتوحة · متأخرة …» opens the client's open tasks (BW-W3A-9); log interaction opens on WhatsApp (BW-W3A-8).
  * CHATS_PHONE_WIDTH (or DESIGN_PHONE_WIDTH) tries a narrower phone (e.g. 360); DESIGN_CPU_THROTTLE=6 slows the CPU as
  * a slow CI machine would.
  */
@@ -80,8 +83,8 @@ async function startServer() {
   throw new Error('Vite did not serve the Chats preview within 30 seconds');
 }
 
-async function open(page, origin, width, query = '') {
-  await page.setViewportSize({ width, height: isPhone(width) ? 844 : 900 });
+async function open(page, origin, width, query = '', height = isPhone(width) ? 844 : 900) {
+  await page.setViewportSize({ width, height });
   await page.goto(`${origin}${PREVIEW}${query}`, { waitUntil: 'networkidle' });
   await page.evaluate(() => document.fonts.ready);
 }
@@ -233,6 +236,32 @@ async function checkInbox(page, origin, width, lang) {
   if (!(await page.locator('.chats-task').textContent()).match(/متأخرة/)) throw new Error(`${label}: the late task does not say how late`);
   if (!(await page.locator('.chats-day').first().textContent()).includes('أمس')) throw new Error(`${label}: the first day is not «أمس»`);
 
+  // BW-W3A-9: the older call, three days late, is not hidden behind the newer WhatsApp task: «+1 مفتوحة · متأخرة 3 أيام»
+  // opens the client's open tasks, each with its own «تسجيل النتيجة».
+  // A phone's one row says «+1»; the button is under the tap on the task.
+  if (phone) {
+    if ((await page.locator('.chats-task__badge').textContent()).trim() !== '+1') throw new Error(`${label}: the phone task bar does not say «+1»`);
+    await page.locator('.chats-task__toggle').click();
+  }
+  const more = page.locator('.chats-task__more button');
+  if (!(await more.textContent()).includes('+1 مفتوحة · متأخرة 3 أيام')) throw new Error(`${label}: the task bar does not say «+1 مفتوحة · متأخرة 3 أيام»`);
+  await more.click();
+  const openTasks = page.getByRole('dialog', { name: 'المهام المفتوحة للعميل' });
+  await openTasks.waitFor({ state: 'visible' });
+  await checkBasics(page, `${label}-open-tasks`, width, 0);
+  if (await openTasks.locator('.chats-open-tasks__row').count() !== 2) throw new Error(`${label}: the open tasks list does not hold both tasks`);
+  if (!(await openTasks.locator('.chats-open-tasks__row').nth(1).textContent()).includes('متأخرة 3 أيام')) throw new Error(`${label}: the older task does not say it is 3 days late`);
+  await openTasks.locator('.chats-open-tasks__row').nth(1).getByRole('button', { name: 'تسجيل النتيجة' }).click();
+  await openTasks.waitFor({ state: 'detached' });
+  // The completion pop-up opens on the older call, not the bar's WhatsApp task; its close button is the header's first.
+  const outcomeTitle = page.locator('h2', { hasText: 'تسجيل نتيجة المتابعة' });
+  await outcomeTitle.waitFor({ state: 'visible' });
+  const outcome = outcomeTitle.locator('xpath=ancestor::div[contains(@class, "rounded-2xl")][1]');
+  if (!(await outcome.textContent()).includes('مكالمة استرجاع بعد عدم الحضور')) throw new Error(`${label}: the outcome pop-up is not for the older call`);
+  await outcome.locator('button').first().click();
+  await outcomeTitle.waitFor({ state: 'detached' });
+  if (phone) await page.locator('.chats-task__toggle').click();
+
   // A failed send says why in words and goes out again on «إعادة المحاولة».
   const failed = page.locator('.chats-bubble--failed');
   if (!(await failed.textContent()).includes('مضى أكثر من 24 ساعة')) throw new Error(`${label}: the failed send does not say why`);
@@ -375,6 +404,17 @@ async function checkLayers(page, origin, width) {
     await page.keyboard.press('Escape');
     await page.locator('.modal-overlay').waitFor({ state: 'detached' });
     if (!await layer.count()) throw new Error(`${label}: Escape on the dialog also closed the client's page`);
+    // BW-W3A-2: a refused interest load is said in words with a retry, never the database's text.
+    await layer.getByRole('tab', { name: 'الملف', exact: true }).or(layer.getByRole('button', { name: 'الملف', exact: true })).first().click();
+    const details = layer.getByRole('button', { name: 'تفاصيل الخيارات وإدارتها' });
+    if (await details.getAttribute('aria-expanded') !== 'true') await details.click();
+    const interest = layer.locator('[data-interest-failure]');
+    await interest.waitFor({ state: 'visible' });
+    if (!(await interest.textContent()).includes('تعذّر تحميل الاهتمام الآن. لم يتغير شيء. أعد المحاولة.')) throw new Error(`${label}: the interest failure is not in words`);
+    if (/permission denied|tracked_interest_score/.test(await layer.textContent())) throw new Error(`${label}: the database's text is on the client page`);
+    await interest.getByRole('button', { name: 'إعادة المحاولة' }).click();
+    await interest.locator('.standard-failure-banner__retry-failure').waitFor({ state: 'visible' });
+    steps.push('a refused interest load in words with a retry that says when it fails again');
     await page.goBack();
     await layer.waitFor({ state: 'detached' });
     await until(page, () => document.activeElement?.classList.contains('chats-head__name-button'), undefined, `${label}: focus did not return to the client's name`);
@@ -425,6 +465,8 @@ async function checkPopups(page, origin, width) {
   const log = page.getByRole('dialog');
   await log.waitFor({ state: 'visible' });
   await checkBasics(page, `${label}-log`, width, 1);
+  // BW-W3A-8: opened from a WhatsApp conversation, the channel is WhatsApp.
+  if (await log.getByRole('radio', { name: 'واتساب', exact: true }).getAttribute('aria-checked') !== 'true') throw new Error(`${label}: log interaction from a chat does not open on «واتساب»`);
   await log.getByRole('button', { name: 'تسجيل وتحريك العميل' }).click();
   await log.locator('.standard-field__error', { hasText: 'اختر نتيجة التواصل' }).waitFor({ state: 'visible' });
 
@@ -490,6 +532,42 @@ async function checkPopups(page, origin, width) {
   console.log(`ok ${label}: log interaction asks for the outcome; schedule an hour ahead; the picker asks the language and carries images; a new template's errors; the generator saves; the portal run with a code to done; a refusal in its own words`);
 }
 
+/**
+ * BW-W3A-1: on a laptop, inside the app's side menu, top bar and Sales section bar, an open conversation keeps at least
+ * 280 px of messages. The top section starts hidden; shown, it gives way and scrolls in itself, and the message box
+ * stays in view.
+ */
+async function checkLaptop(page, origin, [width, height], lang) {
+  const label = `chats-laptop-${width}x${height}-${lang}`;
+  await page.evaluate(() => { try { localStorage.clear(); } catch { /* none */ } });
+  await open(page, origin, width, `?frame=sales&open=client${lang === 'en' ? '&lang=en' : ''}`, height);
+  await page.locator('.chats-thread__scroll').waitFor({ state: 'visible' });
+  await settle(page, label);
+  const measure = () => page.evaluate(() => {
+    const box = (selector) => document.querySelector(selector)?.getBoundingClientRect();
+    return {
+      thread: Math.round(box('.chats-thread__scroll')?.height ?? 0),
+      composer: Math.round(box('.chats-detail__composer')?.bottom ?? Infinity),
+      sideways: document.documentElement.scrollWidth - window.innerWidth,
+    };
+  });
+  const toggle = page.locator('.chats-head__tools button[aria-pressed]');
+  if (await toggle.getAttribute('aria-pressed') !== 'true') throw new Error(`${label}: the top section does not start hidden on a short window`);
+  const hidden = await measure();
+  if (hidden.thread < 280) throw new Error(`${label}: the messages are ${hidden.thread} px tall with the top section hidden, below 280`);
+  if (hidden.composer > height) throw new Error(`${label}: the message box ends at ${hidden.composer}, below the window (${height})`);
+  if (hidden.sideways > 0) throw new Error(`${label}: sideways scroll of ${hidden.sideways} px`);
+  await toggle.click();
+  await page.locator('.chats-head__extra').waitFor({ state: 'visible' });
+  await settle(page, `${label}-shown`);
+  const shown = await measure();
+  if (shown.thread < 280) throw new Error(`${label}: the messages are ${shown.thread} px tall with the top section shown, below 280`);
+  if (shown.composer > height) throw new Error(`${label}: with the top section shown the message box ends at ${shown.composer}, below the window (${height})`);
+  await toggle.click();
+  await page.evaluate(() => { try { localStorage.clear(); } catch { /* none */ } });
+  console.log(`ok ${label}: messages ${hidden.thread} px with the top section hidden (the default), ${shown.thread} px shown; the message box in view`);
+}
+
 const STATES = [
   { query: '?status=loading', main: 0, ready: (page) => page.locator('.standard-loading[data-shown]').first().waitFor({ state: 'attached' }) },
   { query: '?status=empty', main: 1, ready: (page) => page.locator('.standard-state--empty').first().waitFor({ state: 'visible' }) },
@@ -540,6 +618,7 @@ async function main() {
       await checkPopups(page, server.origin, width);
       await checkStates(page, server.origin, width);
     }
+    for (const size of [[1280, 800], [1366, 768]]) for (const lang of ['ar', 'en']) await checkLaptop(page, server.origin, size, lang);
     if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
     console.log('ok chats preview: no request to another origin, /api or /rest');
     console.log('Chats rendered checks passed.');

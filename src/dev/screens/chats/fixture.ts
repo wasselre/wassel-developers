@@ -1,6 +1,7 @@
 /**
  * Labelled sample data for the WhatsApp inbox (Chats) on the design standard: chats, their messages, clients with
- * preferences, follow-ups (one late, one waiting on the customer), projects and chat templates. Everything is marked
+ * preferences, follow-ups (one late, one waiting on the customer, and an
+ * older call three days late behind Sara's WhatsApp task), projects and chat templates. Everything is marked
  * «(تجريبي)» / "(sample)". No network, no Supabase: the preview answers every store action from this data.
  */
 import { SEED_MODELS } from '@/data/seedModels';
@@ -81,6 +82,11 @@ export function buildChatsFixture({ status = 'ready', now = new Date(), origin =
     client_id: id(201), client_name: 'سارة القحطاني (تجريبي)', client_phone: '+966500000001', sales_rep: id(1),
     followup_type: ['whatsapp_follow_up'], followup_status: 'in_progress', scheduled_datetime: at(-125), whatsapp_state: 'replied', followup_number: 1,
   });
+  // BW-W3A-9: an older call for Sara, three days late, stays open behind the newer WhatsApp task the bar shows.
+  row('followups', 403, {
+    client_id: id(201), client_name: 'سارة القحطاني (تجريبي)', client_phone: '+966500000001', sales_rep: id(1),
+    followup_type: ['no_show_recovery_call'], followup_status: 'open', scheduled_datetime: at(-60 * 24 * 3 - 30), followup_number: 1,
+  }, { created_at: at(-60 * 24 * 4) });
   row('followups', 402, {
     client_id: id(202), client_name: 'نورة العتيبي (تجريبي)', client_phone: '+966500000002', sales_rep: id(1),
     followup_type: ['whatsapp_follow_up'], followup_status: 'in_progress', scheduled_datetime: at(120), whatsapp_state: 'message_sent_waiting_response', followup_number: 1,

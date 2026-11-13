@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Flame, Loader2, AlertCircle, Eye, Image as ImageIcon, PlayCircle, FileText, LayoutGrid, MapPin, Link2, ChevronDown, MessageCircle } from 'lucide-react';
+import { Flame, Loader2, Eye, Image as ImageIcon, PlayCircle, FileText, LayoutGrid, MapPin, Link2, ChevronDown, MessageCircle } from 'lucide-react';
 import InterestTimeline from './InterestTimeline';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { useAppStore } from '@/stores/appStore';
 import type { TrackedInterestRow } from '@/types';
 
@@ -29,28 +30,52 @@ export default function TrackedInterestList({
   const navigate = useNavigate();
   const loadTrackedInterest = useAppStore((s) => s.loadTrackedInterest);
   const [rows, setRows] = useState<TrackedInterestRow[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // A failed load (a refusal or no connection) is said in words with a retry; the database's text is never shown
+  // (BW-W3A-2). `attempt` rises with each failure so the banner announces it again.
+  const [failure, setFailure] = useState<{ attempt: number } | null>(null);
   // The row whose history (timeline + points) is open.
   const [openKey, setOpenKey] = useState<string | null>(null);
+
+  const load = useCallback(
+    // A loader that throws at once fails like one that rejects: in words, with the retry.
+    () => Promise.resolve().then(() => loadTrackedInterest(mode === 'project' ? { projectId: id } : { clientId: id })),
+    [mode, id, loadTrackedInterest],
+  );
 
   useEffect(() => {
     let alive = true;
     setRows(null);
-    setError(null);
-    loadTrackedInterest(mode === 'project' ? { projectId: id } : { clientId: id })
+    setFailure(null);
+    load()
       .then((r) => { if (alive) setRows(r); })
       .catch((e: unknown) => {
         console.error('[TrackedInterestList] load failed:', e);
-        if (alive) setError(e instanceof Error ? e.message : String(e));
+        if (alive) setFailure((current) => ({ attempt: (current?.attempt ?? 0) + 1 }));
       });
     return () => { alive = false; };
-  }, [mode, id, loadTrackedInterest]);
+  }, [load]);
 
-  if (error) {
+  // The retry rejects when it fails again, so the banner says so and stays.
+  const retry = async () => {
+    try {
+      const r = await load();
+      setRows(r);
+      setFailure(null);
+    } catch (e) {
+      console.error('[TrackedInterestList] retry failed:', e);
+      throw e;
+    }
+  };
+
+  if (failure) {
     return (
-      <div className="flex items-start gap-2 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
-        <AlertCircle size={16} className="mt-0.5 shrink-0" />
-        {L(`تعذّر تحميل الاهتمام — ${error}`, `Couldn't load interest — ${error}`)}
+      <div data-interest-failure>
+        <FailureBanner
+          placement="in-place"
+          message={L('تعذّر تحميل الاهتمام الآن. لم يتغير شيء. أعد المحاولة.', 'Couldn’t load the interest right now. Nothing changed. Try again.')}
+          attempt={failure.attempt}
+          onRetry={retry}
+        />
       </div>
     );
   }

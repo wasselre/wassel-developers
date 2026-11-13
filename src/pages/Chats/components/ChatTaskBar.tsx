@@ -14,6 +14,7 @@ import { StatusChip } from '@/components/ui/standard/Chips';
 import { Num } from '@/components/ui/standard/Num';
 import { lateWords } from '@/components/ui/standard/dates';
 import { useStandardLanguage } from '@/components/ui/standard/language';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { whenText } from './chatFormat';
 import './chats.css';
 
@@ -43,6 +44,8 @@ export default function ChatTaskBar({
   onRecordOutcome,
   onShowSuggestion,
   compact = false,
+  others = [],
+  onShowOthers,
 }: {
   /** Phone (UI-M1): one row — the task, how late, the action — with the rest behind a tap on the task. */
   compact?: boolean;
@@ -53,6 +56,9 @@ export default function ChatTaskBar({
   onRecordOutcome: (suggestion: ChatOutcomeSuggestion | null, preselect: boolean) => void;
   /** Bring the AI card's «النتائج» tab into view. */
   onShowSuggestion: () => void;
+  /** BW-W3A-9: the client's other open tasks, most overdue first; «+N مفتوحة · متأخرة …» opens their list. */
+  others?: AppRecord[];
+  onShowOthers?: () => void;
 }) {
   const language = useStandardLanguage();
   const isAr = language === 'ar';
@@ -85,6 +91,26 @@ export default function ChatTaskBar({
   const fromLabel = fromCfg ? (isAr ? fromCfg.label_ar : fromCfg.label_en) : null;
 
   const [open, setOpen] = useState(false);
+  const phone = useNarrowScreen();
+  // The most overdue of the other open tasks says how late it is, so an older late task is never hidden in the chat.
+  const firstOther = others[0];
+  const otherDue = firstOther && typeof firstOther.data.scheduled_datetime === 'string' ? Date.parse(firstOther.data.scheduled_datetime) : NaN;
+  const otherLate = Number.isFinite(otherDue) ? Date.now() - otherDue : 0;
+  const othersRest = `${isAr ? 'مفتوحة' : 'open'}${otherLate > 60_000 ? ` · ${lateWords(otherLate, language)}` : ''}`;
+  const othersText = `+${others.length} ${othersRest}`;
+  const more = others.length > 0 && onShowOthers && (
+    <span className="chats-task__more">
+      <Button
+        tone="secondary"
+        onClick={onShowOthers}
+        aria-haspopup="dialog"
+        aria-label={isAr ? `المهام المفتوحة الأخرى: ${othersText}` : `Other open tasks: ${othersText}`}
+        data-late={otherLate > 60_000 || undefined}
+      >
+        <Num>{othersText}</Num>
+      </Button>
+    </span>
+  );
   const late = lateBy > 60_000 && <StatusChip tone="danger"><Num>{lateWords(lateBy, language)}</Num></StatusChip>;
   const details = (
     <>
@@ -122,13 +148,16 @@ export default function ChatTaskBar({
             <Chevron aria-hidden="true" className="chats-task__icon" />
             {/* The task's type alone fits the phone's one row; the full line is read out. */}
             <span className="chats-task__title"><span className="standard-visually-hidden">{t('chats.task.current', { type: '' })}</span>{typeLabel}</span>
+            {/* A phone's one row says «+N» more open tasks; the button with how late they are is under the tap. */}
+            {phone && others.length > 0 && <span className="chats-task__badge"><Num>{`+${others.length}`}</Num></span>}
           </button>
           {late}
+          {!phone && more}
           {action}
         </div>
         {open && (
           <>
-            <div className="chats-task__details">{details}</div>
+            <div className="chats-task__details">{phone && more}{details}</div>
             {reasonLine}
           </>
         )}
@@ -144,6 +173,7 @@ export default function ChatTaskBar({
           {t('chats.task.current', { type: typeLabel })}
         </span>
         {late}
+        {more}
         {details}
         {action}
       </div>

@@ -34,7 +34,9 @@ the Meta picker on (`config/social-connect.json` `metaAdAccountPickerEnabled`), 
 Instagram account the client chose for its campaigns (`app_meta_campaign_identity`, migration
 `20261112301500`): one choice for ads and posts. With none chosen the reason is `several_accounts`
 ("Choose which Facebook Page and Instagram account to use", linking to Connections). With the picker
-off, exactly one healthy connection is used; several ask for the same choice.
+off, the Meta own connection does not switch on at all (recheck R1): the picker is the only place the
+client can choose, so the two are switched on together. A chosen Page or account that is not usable
+now (expired, needs reconnecting) reads "Reconnect the chosen Facebook Page or Instagram account".
 
 Every queued post keeps its route: an in-house post's destination carries
 `bundle_account_id = "inhouse:<connection id>"` and `connection_id` (migration `20261112301400`), so a
@@ -43,7 +45,7 @@ post is always followed on the route it was sent on, even if the platform's rout
 | Switch | Where | Default |
 | --- | --- | --- |
 | Automatic publishing (both routes) | `config/bundle-social.json` `automaticPublishingEnabled` + env `APP_INSTAGRAM_ENABLED=true`, service key, `CRON_SECRET` | off |
-| Instagram and Facebook, own connection | `config/social-adapters.json` `metaOrganicEnabled` + env `APP_META_ORGANIC_ENABLED=true` | off |
+| Instagram and Facebook, own connection | `config/social-adapters.json` `metaOrganicEnabled` + env `APP_META_ORGANIC_ENABLED=true` + B7's Meta picker (`config/social-connect.json` `metaAdAccountPickerEnabled`, which needs `connectEnabled` and `platforms.meta.enabled`) | off |
 | TikTok, own connection | `config/ad-platforms.json` `tiktok.organicEnabled` + env `APP_TIKTOK_ENABLED=true` | off |
 | Snapchat, own connection | `snapchat.organicEnabled` + `snapchatAllowlisted` + env `APP_SNAPCHAT_ENABLED=true` | off |
 | LinkedIn, own connection | `linkedin.organicEnabled` + env `APP_LINKEDIN_ENABLED=true` | off |
@@ -123,6 +125,8 @@ posting panel applies only to Wassel's own TikTok connection).
 2. Add the publishing cron to `vercel.json`: `/api/cron/instagram` every 5 minutes, with `CRON_SECRET`.
 3. Turn on automatic publishing (`automaticPublishingEnabled`, `APP_INSTAGRAM_ENABLED`).
 4. Per platform: its own switch once approved, or `"bundle"` plus the bundle.social team settings for the bridge.
+   Instagram and Facebook: switch on the Meta own connection together with B7's Meta picker
+   (`metaAdAccountPickerEnabled`), and have the client choose its Page and Instagram account.
 
 ## What must happen to prove it live
 

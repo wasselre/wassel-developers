@@ -9,7 +9,9 @@ export type PublishRouteReason='publishing_off'|'connect_account'|'several_accou
   /** The screen could not read the routes (no answer). */
   |'unknown'
   /** The in-house TikTok route has no connection to read its posting options from. */
-  |'reconnect_tiktok';
+  |'reconnect_tiktok'
+  /** The Page or Instagram account chosen in the Meta picker needs reconnecting. */
+  |'reconnect_meta';
 export interface PublishRouteView {platform:SocialPlatform;route:'in_house'|'bundle'|null;reason:PublishRouteReason|null;inHouseOn:boolean;bridgeOn:boolean;handle:string|null;
   /** The destination account row (mos_platform_accounts.id) a schedule names. */
   accountId:string|null;

@@ -19,6 +19,7 @@ export type PublishRoute = 'in_house' | 'bundle';
 
 /** Why a platform cannot be posted to now. The screen turns each into plain words. */
 export type RouteReason =
+  | 'reconnect_meta'          // the Page or Instagram account chosen in the Meta picker needs reconnecting
   | 'publishing_off'          // the company's automatic publishing is not switched on
   | 'connect_account'         // Wassel's own connection is on; no healthy connected account yet
   | 'several_accounts'        // Wassel's own connection is on; more than one connected account
@@ -54,10 +55,20 @@ export function isInHouseDestination(destination: SocialDestination | undefined 
 
 type Environment = Record<string, string | undefined>;
 
-/** Wassel's own posting switch for a platform. Every one is off by default. */
-export function inHouseSwitchOn(platform: PublishPlatform, env: Environment = process.env): boolean {
+/**
+ * Wassel's own posting switch for a platform. Every one is off by default.
+ * Instagram and Facebook also need B7's Meta picker on (`metaAdAccountPickerEnabled`): the picker is
+ * where the client chooses the one Page and Instagram account used for ads and posts, so the own
+ * connection never starts without a way to make that choice (B1 recheck R1).
+ */
+export function inHouseSwitchOn(
+  platform: PublishPlatform,
+  env: Environment = process.env,
+  meta: { organic?: boolean; picker?: () => boolean } = {},
+): boolean {
   if (platform === 'instagram' || platform === 'facebook') {
-    return (adapterMap as { metaOrganicEnabled?: boolean }).metaOrganicEnabled === true && env.APP_META_ORGANIC_ENABLED === 'true';
+    const organic = meta.organic ?? (adapterMap as { metaOrganicEnabled?: boolean }).metaOrganicEnabled === true;
+    return organic && env.APP_META_ORGANIC_ENABLED === 'true' && (meta.picker ?? (() => metaAdAccountPickerEnabled()))();
   }
   if (platform === 'snapchat') return adPlatformEnabled('snapchat', 'organic', env) && snapchatAllowlisted();
   return adPlatformEnabled(platform, 'organic', env);
@@ -94,7 +105,11 @@ export type ConnectionLookup = (platform: PublishPlatform) => Promise<RouteAccou
 
 /** No Page and Instagram account was chosen in the Meta picker while several could be used (B7). */
 export class MetaChoiceNeeded extends Error {
-  constructor() { super('Choose which Facebook Page and Instagram account to use.'); this.name = 'MetaChoiceNeeded'; }
+  /** 'choose': nothing chosen yet; 'reconnect': the chosen Page or account is not usable now. */
+  constructor(readonly need: 'choose' | 'reconnect' = 'choose') {
+    super(need === 'choose' ? 'Choose which Facebook Page and Instagram account to use.' : 'Reconnect the chosen Facebook Page or Instagram account.');
+    this.name = 'MetaChoiceNeeded';
+  }
 }
 
 type ConnectionRow = { id: string; external_id: string; display_name: string; health: string; token_expires_at: string | null; scopes: unknown; mode?: string | null };
@@ -137,7 +152,7 @@ export function registryConnections(
       const chosen = (identity.data?.[0] ?? null) as { page_connection_id?: string | null; ig_connection_id?: string | null } | null;
       const chosenId = platform === 'facebook' ? chosen?.page_connection_id : chosen?.ig_connection_id;
       const chosenRow = chosenId ? usable.find(row => row.id === chosenId) : undefined;
-      if (!chosenRow) throw new MetaChoiceNeeded();
+      if (!chosenRow) throw new MetaChoiceNeeded(chosenId ? 'reconnect' : 'choose');
       rows = [chosenRow];
     }
     return rows.map(row => ({
@@ -192,10 +207,10 @@ export async function resolveRoutes(options: RouteOptions, platforms: readonly P
       if (blocked(platform)) inHouseReason = 'in_house_blocked';
       else {
         let accounts: RouteAccount[] = [];
-        let choiceNeeded = false;
-        try { accounts = await options.connections(platform); } catch (error) { accounts = []; choiceNeeded = error instanceof MetaChoiceNeeded; }
+        let need: MetaChoiceNeeded['need'] | null = null;
+        try { accounts = await options.connections(platform); } catch (error) { accounts = []; need = error instanceof MetaChoiceNeeded ? error.need : null; }
         if (accounts.length === 1) { out.push({ ...base, route: 'in_house', reason: null, account: accounts[0]! }); continue; }
-        inHouseReason = choiceNeeded || accounts.length > 1 ? 'several_accounts' : 'connect_account';
+        inHouseReason = need === 'reconnect' ? 'reconnect_meta' : need === 'choose' || accounts.length > 1 ? 'several_accounts' : 'connect_account';
       }
     }
     if (bridgeOn && provider.isSocialPlatform(platform)) {

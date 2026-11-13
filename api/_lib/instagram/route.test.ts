@@ -178,6 +178,26 @@ describe('Facebook and Instagram use the Page and account chosen for campaigns (
     expect(routes[0]).toMatchObject({ route: null, reason: 'several_accounts' });
   });
 
+  it('the Meta own connection does not switch on without the picker, so several Pages are never a dead end', async () => {
+    const env = { APP_META_ORGANIC_ENABLED: 'true' };
+    expect(inHouseSwitchOn('facebook', env, { organic: true, picker: () => false })).toBe(false);
+    expect(inHouseSwitchOn('instagram', env, { organic: true, picker: () => false })).toBe(false);
+    expect(inHouseSwitchOn('facebook', env, { organic: true, picker: () => true })).toBe(true);
+    const db = registry([page(1, '111', 'client_owned'), page(2, '222', 'client_owned')], null);
+    const switchOn = (p: PublishPlatform) => inHouseSwitchOn(p, env, { organic: true, picker: () => false });
+    const noBridge = await resolveRoutes(options({ switchOn, connections: registryConnections(db, Date.now, () => false) }), ['facebook']);
+    expect(noBridge[0]).toMatchObject({ inHouseOn: false, route: null, reason: 'not_available' });
+    const bridged = await resolveRoutes(options({ switchOn, bridge: ['instagram'], teamTypes: ['INSTAGRAM'], connections: registryConnections(db, Date.now, () => false) }), ['instagram']);
+    expect(bridged[0]).toMatchObject({ inHouseOn: false, route: 'bundle' });
+  });
+
+  it('with the picker on and the chosen Page not usable now, asks to reconnect it', async () => {
+    const expired = { ...page(2, '222', 'client_owned'), token_expires_at: '2020-01-01T00:00:00Z' };
+    const db = registry([page(1, '111', 'client_owned'), expired], { page_connection_id: uuid(2), ig_connection_id: null });
+    const routes = await resolveRoutes(options({ on: ['facebook'], connections: registryConnections(db, Date.now, () => true) }), ['facebook']);
+    expect(routes[0]).toMatchObject({ route: null, reason: 'reconnect_meta' });
+  });
+
   it('with the picker on and no account connected at all, says to connect one', async () => {
     const routes = await resolveRoutes(options({ on: ['facebook'], connections: registryConnections(registry([], null), Date.now, () => true) }), ['facebook']);
     expect(routes[0]).toMatchObject({ route: null, reason: 'connect_account' });

@@ -13,7 +13,7 @@ import { PublishRoutes } from './PublishRoutes';
 import { tiktokSettingsReady } from '../StudioPublishing';
 
 const view = (patch: Partial<PublishRouteView>): PublishRouteView => ({ platform: 'instagram', route: null, reason: null, inHouseOn: false, bridgeOn: false, handle: null, accountId: null, ...patch });
-const REASONS = ['publishing_off', 'connect_account', 'several_accounts', 'in_house_blocked', 'bridge_account_missing', 'bridge_unreachable', 'not_available', 'unknown', 'reconnect_tiktok'] as const;
+const REASONS = ['publishing_off', 'connect_account', 'several_accounts', 'in_house_blocked', 'bridge_account_missing', 'bridge_unreachable', 'not_available', 'unknown', 'reconnect_tiktok', 'reconnect_meta'] as const;
 
 describe('publishing routes on the screen', () => {
   it('lists all six platforms, closed with a reason when the server has not said', () => {
@@ -38,7 +38,9 @@ describe('publishing routes on the screen', () => {
       expect(text).not.toMatch(/[٠-٩]/);
     }
     expect(routeText('tiktok', 'bundle', false)).toMatch(/^Posts through a partner service until TikTok approves .*'s own connection\.$/);
-    expect(routeReasonText('tiktok', 'bridge_unreachable', false)).toContain('Contact support');
+    expect(routeReasonText('tiktok', 'bridge_account_missing', false)).toContain('Contact support');
+    expect(routeReasonText('tiktok', 'bridge_unreachable', false)).toBe('The partner service did not answer. Try again shortly.');
+    expect(routeReasonText('instagram', 'reconnect_meta', false)).toBe('Reconnect the chosen Facebook Page or Instagram account, in Connections.');
     expect(routeReasonText('facebook', 'several_accounts', false)).toBe('Choose which Facebook Page and Instagram account to use, in Connections.');
     expect(routeReasonText('x', 'unknown', true)).toBe('تعذرت قراءة حالة النشر. حاول مرة أخرى.');
   });

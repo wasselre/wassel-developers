@@ -23,6 +23,11 @@ vi.mock('../../../config/runtimeBindings.js', async importOriginal => {
     adPlatforms: { ...real.adPlatforms, platforms: { ...real.adPlatforms.platforms, tiktok: { ...real.adPlatforms.platforms.tiktok, organicEnabled: true } } },
   };
 });
+// B7's Meta picker is on (the Meta own connection needs it), with the Instagram account chosen.
+vi.mock('../../../src/lib/isolation/socialConnect.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../src/lib/isolation/socialConnect.js')>(),
+  metaAdAccountPickerEnabled: () => true,
+}));
 vi.mock('../auth.js', () => ({ verifySupabaseJWT: vi.fn(async () => ({ userId: '00000000-0000-4000-8000-000000000077', email: 'synthetic@example.com' })) }));
 vi.mock('../workspaceAccess.js', () => ({
   hasAnyPermission: vi.fn(async (_db: unknown, needs: [string, string][]) => m.canPublish || !needs.some(n => n[1] === 'publishing.publish')),
@@ -49,7 +54,11 @@ vi.mock('../serviceClient.js', () => ({
           select: () => query,
           eq: (key: string, value: string) => { if (key === 'platform') platform = value; return query; },
           neq: () => query,
-          limit: async () => ({ data: table === 'app_social_connections' ? m.connections[platform] ?? [] : [], error: null }),
+          limit: async () => ({
+            data: table === 'app_social_connections' ? m.connections[platform] ?? []
+              : table === 'app_meta_campaign_identity' ? [{ page_connection_id: null, ig_connection_id: '00000000-0000-4000-8000-000000000001' }] : [],
+            error: null,
+          }),
           maybeSingle: async () => ({ data: table === 'app_instagram_jobs' ? m.rows.job ?? null : null, error: null }),
           single: async () => ({ data: m.rows[table] ?? { status: 'scheduled', error: null, provider_status: 'WAITING' }, error: null }),
         };

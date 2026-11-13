@@ -235,7 +235,6 @@ export function SchedulePublication({
       }
     >
       <ErrorNotice error={error} />
-      {!s.instagram.routes && s.instagram.error && <ErrorNotice error={s.instagram.error} />}
       {eligible.length ? (
         <>
           <div className="app-fields">
@@ -269,14 +268,14 @@ export function SchedulePublication({
                   {closed.map((r) => (
                     <li key={r.platform} className="publish-routes__detail">
                       <strong>{platformName(r.platform, s.ar)}</strong>: {routeReasonText(r.platform, r.reason, s.ar)}
-                      {(r.reason === "connect_account" || r.reason === "several_accounts" || r.reason === "reconnect_tiktok") && (
-                        <> <Link to={s.href("/m/connections")} onClick={onClose}>{s.text("الحسابات", "Connections")}</Link></>
+                      {(r.reason === "connect_account" || r.reason === "several_accounts" || r.reason === "reconnect_tiktok" || r.reason === "reconnect_meta") && (
+                        <> <Link to={s.href("/m/connections")} onClick={onClose}>{s.text("صفحة الاتصالات", "Connections")}</Link></>
                       )}
                     </li>
                   ))}
                 </ul>
               )}
-              {closed.some((r) => r.reason === "unknown") && (
+              {closed.some((r) => r.reason === "unknown" || r.reason === "bridge_unreachable") && (
                 <button type="button" className="app-btn" disabled={s.busy} onClick={() => void s.reload()}>
                   {s.text("إعادة المحاولة", "Try again")}
                 </button>
@@ -332,8 +331,7 @@ export function SchedulePublication({
           {open.length === 0 && (
             <div className="app-notice" role="status">
               <AlertCircle size={17} />
-              {s.text("لا توجد منصة متاحة للنشر الآن: ", "No platform can be posted to now: ")}
-              {[...new Set(closed.map((r) => routeReasonText(r.platform, r.reason, s.ar)))].join(" ")}
+              {s.text("لا توجد منصة متاحة للنشر الآن، والأسباب تحت «القناة».", "No platform can be posted to now; the reasons are under Channel.")}
             </div>
           )}
           <h3 className="app-panel-title">

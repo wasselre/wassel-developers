@@ -62,11 +62,19 @@ export function marketingCodeText(code: string, ar: boolean): string | null {
   return t ? t[ar ? 0 : 1] : null;
 }
 
+/** An Arabic count with its noun: 1 واحدة, 2 dual, 3–10 plural, 11+ singular. */
+function arabicCount(n: number, one: string, two: string, plural: string): string {
+  if (n === 1) return `${one} واحدة`;
+  if (n === 2) return two;
+  if (n >= 3 && n <= 10) return `${n} ${plural}`;
+  return `${n} ${one}`;
+}
+
 /** "Published 2 hours 5 minutes late …" from the queue's language-neutral note (INSTAGRAM:PUBLISHED_LATE <minutes>). */
 export function publishedLateText(minutes: number, ar: boolean): string {
   const h = Math.floor(minutes / 60), m = minutes % 60;
   const said = ar
-    ? [h === 1 ? 'ساعة' : h === 2 ? 'ساعتين' : h ? `${h} ساعات` : '', m ? `${m} دقيقة` : ''].filter(Boolean).join(' و')
+    ? [h ? arabicCount(h, 'ساعة', 'ساعتين', 'ساعات') : '', m ? arabicCount(m, 'دقيقة', 'دقيقتين', 'دقائق') : ''].filter(Boolean).join(' و')
     : [h ? `${h} hour${h === 1 ? '' : 's'}` : '', m ? `${m} minute${m === 1 ? '' : 's'}` : ''].filter(Boolean).join(' ');
   return ar ? `نُشر متأخرًا ${said} لأن فحص النشر تأخر.` : `Published ${said} late, because the publishing check ran late.`;
 }

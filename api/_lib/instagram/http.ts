@@ -44,7 +44,8 @@ export function routeReasonText(platform: PublishPlatform, reason: RouteReason):
       : `More than one ${name} account is connected. Keep one connected account for publishing, in Connections.`,
     in_house_blocked: `Wassel's own ${name} connection is not finished yet.`,
     bridge_account_missing: `Wassel support needs to reconnect the company's ${name} account. Contact support.`,
-    bridge_unreachable: `Wassel support needs to reconnect the company's ${name} account. Contact support.`,
+    bridge_unreachable: 'The partner service did not answer. Try again shortly.',
+    reconnect_meta: 'Reconnect the chosen Facebook Page or Instagram account, in Connections.',
     not_available: `${name} is waiting for its approval of Wassel's own connection.`,
   } satisfies Record<RouteReason, string>)[reason];
 }

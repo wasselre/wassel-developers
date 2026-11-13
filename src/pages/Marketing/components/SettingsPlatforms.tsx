@@ -21,6 +21,7 @@ import { Field, Modal, PageHead, Pill, type Tone } from './kit';
 import { MetaSyncCard } from './MetaSyncCard';
 import { IconBack, IconForward, IconPlus } from './icons';
 import { num, shortDate } from '../lib/format';
+import { accountsIntro } from '@/lib/marketingOS/publishRoutes';
 
 /* ------------------------------------------------------------------ */
 /* per-platform card copy, transcribed from s26.html                    */
@@ -314,8 +315,8 @@ export default function SettingsPlatforms({
       <PageHead
         title={isAr ? 'المنصات والحسابات' : 'Platforms and accounts'}
         sub={isAr
-          ? `${num(connected, true)} من ${num(accounts.length, true)} مربوطة · المنصات المربوطة تنشر تلقائيًا عبر bundle.social`
-          : `${connected} of ${accounts.length} connected · connected platforms auto-post via bundle.social`}
+          ? `${num(connected, true)} من ${num(accounts.length, true)} مربوطة · المنصات المربوطة تنشر تلقائيًا`
+          : `${connected} of ${accounts.length} connected · connected platforms post automatically`}
         crumb={
           <button type="button" onClick={() => navigate('/m/settings')}>
             <Back style={{ width: 11, height: 11, verticalAlign: -1 }} /> {isAr ? 'الإعدادات' : 'Settings'}
@@ -421,38 +422,21 @@ export default function SettingsPlatforms({
           })}
         </div>
 
-        {/* Organic posting now runs through bundle.social for connected platforms. */}
+        {/* How posts go out, without naming the partner service (B1 review R1-4). */}
         <div className="s26-note">
-          {isAr ? (
-            <>
-              <div>
-                <b style={{ fontWeight: 700 }}>النشر العضوي صار تلقائيًا.</b> الحسابات تُربط مرة واحدة من لوحة
-                bundle.social (عبر تدفّق تسجيل الدخول الخاص بها)، ثم من شاشة النشر يُنشر الملف المعتمد بضغطة —
-                الآن أو مجدولًا في موعده — إلى انستقرام وتيك توك وسناب. اضغط «تحديث حالة الربط» ليعكس النظام الحسابات
-                المتصلة فعليًا. تيك توك يقبل الفيديو فقط.
-              </div>
-              <div className="n-f">
-                <b style={{ fontWeight: 700 }}>ما يبقى يدويًا:</b> المنصات غير المربوطة (إكس، الموقع)، وسحب أرقام
-                الأداء التي تبقى إدخالًا يدويًا في شاشة الأرقام. وأولوية الربط المدفوع واضحة: <b>إعلانات ميتا</b> —
-                تُلغي الإدخال اليدوي من شاشات الحملات وتُسلّم العملاء خلال ثوانٍ.
-              </div>
-            </>
-          ) : (
-            <>
-              <div>
-                <b style={{ fontWeight: 700 }}>Organic posting is now automatic.</b> Accounts are connected once
-                from the bundle.social dashboard (its own sign-in flow); then from the Publish screen the approved
-                file posts with one tap — now or scheduled for its slot — to Instagram, TikTok and Snapchat. Hit
-                “Refresh connections” to reflect the accounts that are actually linked. TikTok accepts video only.
-              </div>
-              <div className="n-f">
-                <b style={{ fontWeight: 700 }}>What stays manual:</b> unconnected platforms (X, website), and
-                pulling performance numbers, which are still entered by hand on the Numbers screen. The clear paid
-                priority remains <b>Meta ads</b> — it ends manual entry across the campaign screens and delivers
-                leads within seconds.
-              </div>
-            </>
-          )}
+          <div>
+            <b style={{ fontWeight: 700 }}>{isAr ? 'النشر العضوي تلقائي.' : 'Organic posting is automatic.'}</b>{' '}
+            {accountsIntro(isAr)}{' '}
+            {isAr
+              ? 'من شاشة النشر يُنشر الملف المعتمد في موعده. اضغط «تحديث حالة الربط» ليعكس النظام الحسابات المتصلة فعليًا.'
+              : 'From the Publish screen the approved file posts at its time. Press “Refresh connections” to show the accounts that are actually linked.'}
+          </div>
+          <div className="n-f">
+            <b style={{ fontWeight: 700 }}>{isAr ? 'ما يبقى يدويًا:' : 'What stays manual:'}</b>{' '}
+            {isAr
+              ? 'المنصات غير المتاحة بعد، والموقع، وأرقام الأداء التي تُدخل يدويًا في شاشة الأرقام.'
+              : 'platforms not available yet, the website, and performance numbers, which are entered by hand on the Numbers screen.'}
+          </div>
         </div>
       </div>
 

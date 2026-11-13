@@ -100,6 +100,11 @@ describe('publishing through Wassel\'s own connection', () => {
     expect(lateNote(new Date(NOW - 45 * 60_000).toISOString(), NOW)).toBe('INSTAGRAM:PUBLISHED_LATE 45');
     expect(marketingErrorText('INSTAGRAM:PUBLISHED_LATE 125', false)).toBe('Published 2 hours 5 minutes late, because the publishing check ran late.');
     expect(marketingErrorText('INSTAGRAM:PUBLISHED_LATE 120', true)).toBe('نُشر متأخرًا ساعتين لأن فحص النشر تأخر.');
+    expect(marketingErrorText('INSTAGRAM:PUBLISHED_LATE 63', true)).toBe('نُشر متأخرًا ساعة واحدة و3 دقائق لأن فحص النشر تأخر.');
+    expect(marketingErrorText('INSTAGRAM:PUBLISHED_LATE 61', true)).toBe('نُشر متأخرًا ساعة واحدة ودقيقة واحدة لأن فحص النشر تأخر.');
+    expect(marketingErrorText('INSTAGRAM:PUBLISHED_LATE 62', true)).toBe('نُشر متأخرًا ساعة واحدة ودقيقتين لأن فحص النشر تأخر.');
+    expect(marketingErrorText('INSTAGRAM:PUBLISHED_LATE 660', true)).toBe('نُشر متأخرًا 11 ساعة لأن فحص النشر تأخر.');
+    expect(marketingErrorText('INSTAGRAM:PUBLISHED_LATE 45', true)).toBe('نُشر متأخرًا 45 دقيقة لأن فحص النشر تأخر.');
   });
 
   it('sends nothing when the platform\'s own switch was turned off while the post waited', async () => {

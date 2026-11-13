@@ -321,11 +321,22 @@ async function checkMany(page, origin, width) {
   const server = page.getByRole('button', { name: /^عرض المزيد \(\d+ من 236\)$/ });
   // One «عرض المزيد» once the list has drawn: wait until a button shows (a list still redrawing can have none for a
   // moment), then count once, so two at the same time still fail.
+  // On failure it says where: the step, the rows drawn, the server reads so far and every button under the list.
+  const where = async () => {
+    const state = await page.evaluate(() => ({
+      rows: document.querySelectorAll('.standard-data-list__card, .standard-data-list__table tbody tr').length,
+      reads: window.__salesreportsPreviewCalls.filter((c) => c.name === 'list').map((c) => c.args[1]),
+      buttons: [...document.querySelectorAll('.standard-data-list button, .coll-std__row button')]
+        .filter((b) => !b.closest('.standard-data-list__card, .standard-data-list__table tbody'))
+        .map((b) => `«${(b.getAttribute('aria-label') || b.textContent || '').trim()}»${b.getAttribute('aria-busy') ? ' busy' : ''}${b.getBoundingClientRect().height ? '' : ' unseen'}`),
+    }));
+    return `${state.rows} rows drawn, list read at offsets [${state.reads.join(', ')}], buttons in the list area: ${state.buttons.join(', ') || 'none'}`;
+  };
   const oneMore = async (when) => {
     await more.first().waitFor({ state: 'visible', timeout: 10000 })
-      .catch(() => { throw new Error(`${label}: 0 «عرض المزيد» buttons ${when}`); });
+      .catch(async () => { throw new Error(`${label}: 0 «عرض المزيد» buttons ${when}; ${await where()}`); });
     const count = await more.count();
-    if (count !== 1) throw new Error(`${label}: ${count} «عرض المزيد» buttons ${when}`);
+    if (count !== 1) throw new Error(`${label}: ${count} «عرض المزيد» buttons ${when}; ${await where()}`);
   };
   // SR-UI-2: the list's total is the server's, and there is one way to see more at any time.
   if (!(await page.locator('.standard-data-list__total').first().textContent()).includes('236')) throw new Error(`${label}: the list's total is not the server's 236`);
@@ -337,14 +348,24 @@ async function checkMany(page, origin, width) {
   await page.getByLabel('بحث في الدفعات').fill('');
   // The cleared search has reached the list once its note is gone.
   await page.getByText('البحث يشمل الدفعات المحمّلة فقط').waitFor({ state: 'detached' });
+  // The list also shows its next loaded rows by itself when its end scrolls into view, so it can reach the server
+  // button between two presses. Press only the loaded-rows button (exact name): a press of «عرض المزيد» that lands on
+  // the server button reads offset 200 early and leaves no button for the next step (CI run 43518552867).
+  const local = page.getByRole('button', { name: 'عرض المزيد', exact: true });
+  const drawn = () => page.evaluate(() => document.querySelectorAll('.standard-data-list__card, .standard-data-list__table tbody tr').length);
   for (let i = 0; i < 8; i += 1) {
-    await oneMore('at once');
+    await oneMore(`at once (step ${i + 1})`);
     if (await server.count()) break;
-    await more.first().click();
-    await page.waitForFunction((n) => document.querySelectorAll('.standard-data-list__card, .standard-data-list__table tbody tr').length > n, 50 * (i + 1) - 1);
+    const before = await drawn();
+    const pressed = await local.click({ timeout: 10000 }).then(() => true, () => false);
+    if (!pressed && !(await server.count())) throw new Error(`${label}: «عرض المزيد» could not be pressed (step ${i + 1}); ${await where()}`);
+    await page.waitForFunction(({ n, sel }) => document.querySelectorAll(sel).length > n
+      || [...document.querySelectorAll('button')].some((b) => /^عرض المزيد \(\d+ من 236\)$/.test(b.textContent.trim())),
+    { n: before, sel: '.standard-data-list__card, .standard-data-list__table tbody tr' });
   }
   await server.waitFor({ state: 'visible' });
   await oneMore('once the loaded rows show');
+  if ((await calls(page)).some((c) => c.name === 'list' && c.args[1] > 0)) throw new Error(`${label}: the server was read past the loaded rows before its button was pressed; ${await where()}`);
   if (!(await server.textContent()).includes('200 من 236')) throw new Error(`${label}: the server button is not labelled with the true total`);
   await server.click();
   await waitForCall(page, 'list', label, (c) => c.args[1] === 200);
@@ -593,6 +614,13 @@ async function main() {
     browser = await chromium.launch({ executablePath, headless: true });
     // Reduced motion and DESIGN_CPU_THROTTLE through the shared steady page; checkBasics settles before measuring.
     const { page } = await openSteadyPage(browser);
+    // SALESREPORTS_FALLBACK_FONT=1 (or DESIGN_FALLBACK_FONT=1) draws a wide fallback font, as on CI without Tajawal.
+    if ((process.env.SALESREPORTS_FALLBACK_FONT || process.env.DESIGN_FALLBACK_FONT) === '1') {
+      await page.addInitScript((css) => {
+        const add = () => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); };
+        if (document.head) add(); else document.addEventListener('DOMContentLoaded', add, { once: true });
+      }, "* { font-family: 'DejaVu Sans', Verdana, sans-serif !important; letter-spacing: 0.5px }");
+    }
     const outside = [];
     page.on('request', (request) => {
       const target = new URL(request.url());

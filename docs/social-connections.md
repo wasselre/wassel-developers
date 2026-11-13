@@ -119,6 +119,39 @@ The fleet command reads the selected company's registry using that company's own
 
 A healthy managed Meta business and its linked, healthy, unexpired ad-account row take precedence over the legacy environment binding. The business row's token is read through `connectionToken` and never copied into the shared asset binding or returned connection status. Missing registry tables/rows alone retain the old environment behavior. A single business row discovered during Connect, with no managed ad-account rows, also retains the environment fallback: discovery alone is not a managed ad-account configuration. Partial, ambiguous, expired, unhealthy, or unreadable managed configurations fail closed. The outer Meta ad-account egress guard checks this company's registry before the older route and mutation allowlists; only an environment fallback with no managed rows uses `META_AD_ACCOUNT_ID`.
 
+## Meta: choosing the client's own ad account (B7)
+
+**Built to the published spec, not observed live.** Spec: `docs/marketing/platforms/meta.md` §3.1 (read 2026-11-13).
+Switch: `config/social-connect.json` `metaAdAccountPickerEnabled` (shipped `false`), on top of `connectEnabled`,
+`platforms.meta.enabled` and `APP_CONNECT_ENABLED=true`. With the switch off nothing below runs or is served.
+
+- **Scopes:** `META_REQUIRED_SCOPES` no longer contains `leads_retrieval`; it returns with instant-form leads (B11).
+- **At the Meta callback:** `discoverMetaAdAccounts` asks `GET /me?fields=client_business_id`. With a portfolio id
+  (business integration system user token) it reads that portfolio's name and its `owned_ad_accounts` and
+  `client_ad_accounts`; without one it lists `/me/businesses` (at most 25) and reads each. Fields:
+  `id,account_id,name,account_status,currency,funding_source`; `limit=100`, cursor `after`, at most 5 pages per
+  list. `permitsMetaDiscovery` allows exactly these GET forms, only while the switch is on. The business row is keyed
+  to the client portfolio id when Meta gives one (otherwise the signed user id, as before). The list goes to
+  `app_meta_ad_account_choices` (service role only); nothing is registered. A failed read clears the list and puts
+  "Ad accounts could not be read" on the Meta business row.
+- **Choosing (`/m/connections`, `GET`/`POST /api/connect/ad-accounts`):** reading needs Marketing
+  `marketing.connections_manage` or `campaigns.view`; choosing needs `marketing.connections_manage`; both need the
+  `paid_ads` module. `app_meta_ad_account_choose` accepts only `account_status = 1`, refuses while a Wassel-managed Meta
+  ad account is registered, copies the portfolio's system-user token into the ad account's own Vault secret and
+  registers it as `platform='meta', account_kind='ad_account', mode='client_owned'`, parent = the business row's
+  external id. One client-owned Meta ad account is in use at a time: choosing another disconnects the earlier one.
+- **Campaigns:** `readManagedMetaRegistry` keeps a Wassel-managed account first. With none, and the switch on, the
+  one chosen client-owned account and its login are used (token from the ad account's Vault copy); two chosen accounts,
+  a missing or unhealthy login or an expired token fail closed; nothing chosen keeps the environment fallback. The
+  Meta egress guard follows the same registry. Billing: a client-owned account is held nothing (B8 and B23 decide
+  payment).
+- **Reconnect and disconnect:** a reconnect refreshes the chosen account's token copy if the account is still listed
+  and active, otherwise disconnects it. Disconnecting the client's Meta business also disconnects the account chosen
+  through it (`app_social_connection_disconnect`, migration `20261112301200_meta_ad_account_picker.sql`).
+- **To prove it live:** a Meta Business app with Facebook Login for Business, a configuration issuing business
+  integration system user tokens with `business_management`, `ads_management` and `ads_read`, a test client portfolio
+  with an ad account, then connect on the test company with the switch on and choose the account.
+
 ## Setup item (to add when onboarding ships)
 
 The setup catalog does not exist on this branch yet. When `src/lib/setup/items.ts` and `src/lib/setup/items/index.ts` ship, add `src/lib/setup/items/socialAds.ts` with:

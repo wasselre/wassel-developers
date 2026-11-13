@@ -213,6 +213,96 @@ GET /<V>/{page-id}?fields=instagram_business_account
 - Stories publishing is limited to **business** accounts.
 - Whether `me/accounts?fields=...,instagram_business_account` works in one call: NOT IN DOCS (pages read). Use the two-call form above.
 
+### 3.1 Business portfolios and ad accounts (added 2026-11-13 for B7)
+
+Sources (read **2026-11-13**; the `.md` pages are Meta's own Markdown copies of the reference, listed in
+https://developers.facebook.com/documentation/ads-commerce/marketing-api/reference/llms.txt):
+- https://developers.facebook.com/docs/facebook-login/facebook-login-for-business?locale=en_US
+- https://developers.facebook.com/docs/graph-api/reference/user/businesses/?locale=en_US
+- https://developers.facebook.com/documentation/ads-commerce/marketing-api/reference/business/owned_ad_accounts.md
+- https://developers.facebook.com/documentation/ads-commerce/marketing-api/reference/business/client_ad_accounts.md
+- https://developers.facebook.com/documentation/ads-commerce/marketing-api/reference/ad-account.md
+- https://developers.facebook.com/docs/marketing-api/reference/ad-account?locale=en_US
+- https://developers.facebook.com/docs/marketing-api/business-asset-management/guides/ad-accounts?locale=en_US
+- https://developers.facebook.com/docs/graph-api/results?locale=en_US (paging)
+
+**Status in Wassel: built to the published spec, not observed live.** No Meta app, configuration or client
+portfolio exists for Wassel yet (§8, "What Wassel must create"), so none of these calls has been made.
+
+**Client business of a system-user token** (FLfB, v27.0 example):
+```
+GET /<V>/me?fields=client_business_id     (Authorization: the business integration system user token)
+→ { "client_business_id": "<CLIENT_BUSINESS_ID>", "id": "<APP_SCOPED_ID>" }
+```
+- The token's access "is explicitly delegated at the time of authorization": only the assets the client
+  designated in the login dialog are reachable.
+
+**A person's businesses** (user token; used only when the configuration issues user tokens and no
+`client_business_id` comes back):
+```
+GET /<V>/{user-id}/businesses             (Wassel calls /me/businesses)
+→ { "data": [ <Business> … ], "paging": { … } }
+```
+- "This endpoint doesn't have any parameters" (other than the usual `fields`). Each Business node adds
+  `permitted_roles` (list<string>, "Roles the user has on the business").
+- Business fields used: `id` (numeric string, "The business account ID") and `name` ("The name of the business").
+- Errors: 100, 104, 110 (invalid user id), 190, 200 (permissions), 368, 459, 2500, 2635.
+- The reference names no permission. `business_management` is the documented permission for reading
+  Business Manager data (§2).
+
+**Ad accounts a business owns:**
+```
+GET /<V>/{business-id}/owned_ad_accounts
+→ { "data": [ <AdAccount> … ], "paging": { … }, "summary": { "total_count": <int32> } }
+```
+- Parameter: `search_query` (string). Wassel does not send it.
+- Errors: 100, 80004 (too many calls to this ad account; back off), 190, 368, 200, 104, 2635, 2500.
+- **CONFLICT:** the Markdown reference above documents reading; the older HTML page
+  (`/docs/graph-api/reference/business/owned_ad_accounts/`) says reading is not supported. The
+  business-asset-management guide documents `curl -G … /<BUSINESS_ID>/owned_ad_accounts` and says it
+  "returns all ad accounts owned by the business". Wassel follows the reference and the guide.
+
+**Ad accounts a business can use as a client asset** (another business owns them and shared them):
+```
+GET /<V>/{business-id}/client_ad_accounts
+→ { "data": [ <AdAccount + permitted_tasks> … ], "paging": { … }, "summary": { "total_count": <int32> } }
+```
+- "This business can access all these client-owned ad accounts." Each node adds `permitted_tasks`
+  (list<string>, "Tasks that are assignable to this ad account").
+- Parameter: `search_query`. Errors: 190, 200, 368, 100, 80004, 104, 2500.
+- Creating (POST) is "temporarily" limited to apps that called it in the last 30 days; Wassel never posts here.
+
+**Ad account fields Wassel reads** (from the AdAccount reference):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | string | "The string `act_{ad_account_id}`." |
+| `account_id` | numeric string | "The ID of the Ad Account." |
+| `name` | string | "Name of the account. If not set, the name of the first admin visible to the user will be returned." |
+| `account_status` | unsigned int32 | 1 ACTIVE, 2 DISABLED, 3 UNSETTLED, 7 PENDING_RISK_REVIEW, 8 PENDING_SETTLEMENT, 9 IN_GRACE_PERIOD, 100 PENDING_CLOSURE, 101 CLOSED, 201 ANY_ACTIVE, 202 ANY_CLOSED |
+| `currency` | string | "The currency used for the account, based on the corresponding value in the account settings." ISO 4217. |
+| `funding_source` | numeric string | "ID of the payment method. If the account does not have a payment method it will still be possible to create ads but these ads will get no delivery. Not available if the account is disabled." |
+
+- Not read by B7: `funding_source_details` (needs the `MANAGE` task on that account; B23 reads it),
+  `business`, `disable_reason`, `spend_cap`, `user_tasks` (undocumented: its description is just "user_tasks").
+- Wassel offers only `account_status = 1` (ACTIVE) for campaigns; every other value is shown with its
+  reason and cannot be chosen. A missing `funding_source` is shown as "no payment method yet": the account can
+  be chosen, but Meta will not deliver until one is added (B23).
+
+**Paging** (Graph API results guide): cursor-based `paging.cursors.before` / `paging.cursors.after`, plus
+`paging.next` and `paging.previous`. "If not included, this is the last page of data." A page can be empty
+and still carry `next`, so "Stop paging when the `next` link no longer appears." `limit` is "the maximum number
+of objects that may be returned". Wassel never follows the `next` URL itself: it repeats its own request with
+`after=<paging.cursors.after>` while `next` is present, at most 5 pages of `limit=100` per edge.
+
+**Not in the docs read, so not used:**
+- `GET /me/adaccounts` / `/{user-id}/adaccounts`: the User reference lists no `adaccounts` edge, and both
+  `…/reference/user/adaccounts` pages answer 404 (checked 2026-11-13).
+- `GET /{system-user-id}/assigned_ad_accounts`: the system-user reference lists no such edge (404).
+- Whether `/me/businesses` answers for a business integration system user token: NOT IN DOCS. Wassel asks
+  `client_business_id` first and uses `/me/businesses` only when that is absent.
+
+
 ---
 
 ## 4. Instagram Content Publishing (Facebook Login for Business variant)
@@ -666,6 +756,7 @@ Then `GET /{child}/extendedcredits?fields=id,max_balance` gives the `funding_id`
 - Errors: 3979 (over limit), 3980 (accounts in bad standing), 415 (2FA required), 3902, 457, 190, 23007.
 - Claim an existing account: `POST /{business-id}/owned_ad_accounts` with `adaccount_id=act_...`. Returns `access_status` = `CONFIRMED` or `PENDING`; an account admin must accept PENDING requests in Ads Manager.
 - `POST /{business-id}/client_ad_accounts`: NOT IN DOCS (guide read). Use claim/agency flows only as documented.
+  Reading `GET /{business-id}/client_ad_accounts` is documented in the Markdown reference (§3.1, read 2026-11-13).
 - Assign: `POST /act_<ID>/assigned_users` with `user`, `tasks` and (for system users) `business`.
   - `['ANALYZE']` = reporting only. `['ADVERTISE','ANALYZE']` = create ads. `['MANAGE','ADVERTISE','ANALYZE']` = admin.
 - Remove: `DELETE /act_<ID>/assigned_users?user=`.

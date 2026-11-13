@@ -6,6 +6,11 @@ export type ConnectPlatform = (typeof CONNECT_PLATFORMS)[number];
 
 export interface SocialConnectCapability {
   connectEnabled: boolean;
+  /**
+   * B7: Meta Connect also lists the client's business portfolios and ad accounts, the client chooses the one
+   * Wassel runs campaigns on, and that account is registered as `client_owned`. Off by default.
+   */
+  metaAdAccountPickerEnabled?: boolean;
   relayOrigin: string;
   platforms: Record<ConnectPlatform, { enabled: boolean }>;
 }
@@ -13,6 +18,7 @@ export interface SocialConnectCapability {
 export const socialConnectCapability: SocialConnectCapability = manifest;
 
 const API_PATHS: readonly string[] = ['/api/connect/start', '/api/connect/callback', '/api/connect/disconnect'];
+export const META_AD_ACCOUNTS_PATH = '/api/connect/ad-accounts';
 const TOKEN_ENDPOINTS = {
   meta: { origin: 'https://graph.facebook.com', path: `/${metaAds.graphVersion}/oauth/access_token`, method: 'GET' },
   tiktok: { origin: 'https://open.tiktokapis.com', path: '/v2/oauth/token/', method: 'POST' },
@@ -27,7 +33,13 @@ export function isConnectPlatform(value: unknown): value is ConnectPlatform {
 }
 
 export function socialConnectPathEnabled(path: string, config: SocialConnectCapability = socialConnectCapability): boolean {
+  if (path === META_AD_ACCOUNTS_PATH) return metaAdAccountPickerEnabled(config);
   return config.connectEnabled === true && API_PATHS.includes(path);
+}
+
+/** The ad-account picker needs Connect, the Meta platform and its own switch. */
+export function metaAdAccountPickerEnabled(config: SocialConnectCapability = socialConnectCapability): boolean {
+  return config.connectEnabled === true && config.platforms.meta?.enabled === true && config.metaAdAccountPickerEnabled === true;
 }
 
 export function socialConnectPlatformEnabled(platform: ConnectPlatform, config: SocialConnectCapability = socialConnectCapability): boolean {

@@ -11,6 +11,7 @@ import { serviceOn } from '@/lib/services';
 import { connectionStatus, type Connection } from '@/lib/socialConnections';
 import { useAppStore } from '@/stores/appStore';
 import { disconnectConnection, listConnections, startConnection } from './client';
+import MetaAdAccountPicker from './MetaAdAccountPicker';
 import { ACCOUNT_KIND_LABELS, CONNECTION_CARDS, accountCount, cardAccounts, cardStatus, platformLabel, splitRevoked, type ConnectionCardDefinition } from './model';
 
 const REDIRECT_MESSAGES: Record<string, [string, string]> = {
@@ -181,6 +182,9 @@ export default function ConnectionsPage() {
     ? CONNECTION_CARDS.find(card => socialConnectPlatformEnabled(card.key) && cardStatus(card, rows) !== 'connected')?.key ?? null
     : null, [rows, connectable]);
   const legacyUsed = Boolean(legacy?.connected && !metaAccounts.some(account => account.account_kind === 'ad_account'));
+  // B7: once the client's Meta login is stored, it chooses the ad account Wassel runs campaigns on.
+  const metaLoginStored = Boolean(rows?.some(row => row.platform === 'meta' && row.account_kind === 'business' && row.mode === 'client_owned' && row.health !== 'revoked'));
+  const showAdAccountPicker = metaLoginStored && serviceOn('/api/connect/ad-accounts');
 
   return <div className="mx-auto max-w-7xl space-y-6 p-4 md:p-6" dir={ar ? 'rtl' : 'ltr'}>
     <div className="flex flex-wrap items-start justify-between gap-4">
@@ -213,6 +217,7 @@ export default function ConnectionsPage() {
     {rows && !loading && <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
       {CONNECTION_CARDS.map(card => <ConnectionCard key={card.key} card={card} rows={rows} ar={ar} canManage={canManage} primary={card.key === primaryKey} busy={busy} onConnect={card => void connect(card)} onDisconnect={setDisconnecting} />)}
     </div>}
+    {rows && !loading && showAdAccountPicker && <MetaAdAccountPicker ar={ar} canManage={canManage} />}
     <ConfirmModal
       open={Boolean(disconnecting)}
       title={text('فصل هذا الحساب؟', 'Disconnect this account?')}

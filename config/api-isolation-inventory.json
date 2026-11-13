@@ -5,6 +5,7 @@
     "api/connect/disconnect.ts",
     "api/connect/erase.ts",
     "api/platform-data/deletion.ts",
+    "api/connect/ad-accounts.ts",
     "api/client-summary.ts",
     "api/client-summary-worker.ts",
     "api/files/delete.ts",

@@ -3,10 +3,11 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import type { Connection } from '@/lib/socialConnections';
 
-const state = vi.hoisted(() => ({ canManage: true, rows: [] as Connection[] }));
+const state = vi.hoisted(() => ({ canManage: true, rows: [] as Connection[], picker: false }));
 vi.mock('./client', () => ({ listConnections: vi.fn(async () => state.rows), startConnection: vi.fn(), disconnectConnection: vi.fn() }));
 vi.mock('@/lib/access/useAccess', () => ({ useHas: (_kind: string, key: string) => key === 'marketing.connections_manage' ? state.canManage : true }));
-vi.mock('@/lib/services', () => ({ serviceOn: (path: string) => path === '/api/connect/start' }));
+vi.mock('@/lib/services', () => ({ serviceOn: (path: string) => path === '/api/connect/start' || (state.picker && path === '/api/connect/ad-accounts') }));
+vi.mock('./MetaAdAccountPicker', () => ({ default: () => 'META-AD-ACCOUNT-PICKER' }));
 vi.mock('@/lib/isolation/socialConnect', () => ({ socialConnectPlatformEnabled: (key: string) => key === 'meta' || key === 'tiktok' }));
 vi.mock('@/lib/metaConnection/client', () => ({ loadMetaConnection: vi.fn() }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: <T,>(select: (value: { language: string }) => T) => select({ language: 'ar' }) }));
@@ -79,5 +80,24 @@ describe('Connections page', () => {
     const unknown = await render('/m/connections?error=module_state_unavailable');
     expect(unknown.json()).toContain('تعذر التحقق من باقة شركتك الآن');
     await act(async () => { unknown.renderer.unmount(); });
+  });
+
+  it('shows the Meta ad-account picker only with its service on and a stored client Meta login', async () => {
+    state.canManage = true;
+    const login: Connection = { ...row('login', 'meta', 'connected'), account_kind: 'business', mode: 'client_owned' };
+    state.rows = [login];
+    state.picker = false;
+    let f = await render();
+    expect(f.json()).not.toContain('META-AD-ACCOUNT-PICKER');
+    await act(async () => { f.renderer.unmount(); });
+    state.picker = true;
+    f = await render();
+    expect(f.json()).toContain('META-AD-ACCOUNT-PICKER');
+    await act(async () => { f.renderer.unmount(); });
+    state.rows = [{ ...login, health: 'revoked' }];
+    f = await render();
+    expect(f.json()).not.toContain('META-AD-ACCOUNT-PICKER');
+    await act(async () => { f.renderer.unmount(); });
+    state.picker = false;
   });
 });

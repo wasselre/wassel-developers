@@ -178,6 +178,7 @@ export const builders = {
 export const socialConnect = {
   "application": "wassel-developers",
   "connectEnabled": false,
+  "metaAdAccountPickerEnabled": false,
   "relayOrigin": "https://connect.wassel.re",
   "platforms": {
     "meta": {

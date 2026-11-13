@@ -5,6 +5,7 @@ import { setHealth, upsertConnection } from '../_lib/socialConnections/index.js'
 import { deploymentOrigin } from '../../src/lib/isolation/deployment.js';
 import {
   isConnectPlatform,
+  metaAdAccountPickerEnabled,
   socialConnectPathEnabled,
   socialConnectPlatformEnabled,
 } from '../../src/lib/isolation/socialConnect.js';
@@ -13,12 +14,15 @@ import {
   CONNECT_PLATFORM_DEFINITIONS,
   ConnectPlatformError,
   discoverAccounts,
+  discoverMetaAdAccounts,
   exchangePlatformCode,
   MetaDiscoveryError,
   missingMetaScopeDetail,
   missingMetaScopes,
   type DiscoveredAccount,
+  type MetaBusinessDiscovery,
 } from '../_lib/connect/platforms.js';
+import { replaceMetaAdAccountChoices } from '../_lib/connect/adAccounts.js';
 import { requireConnectModules } from '../_lib/connect/modules.js';
 import { linkMetaIdentity } from '../_lib/platformData/metaIdentity.js';
 
@@ -109,10 +113,25 @@ export async function connectCallbackHandler(req: Request): Promise<Response> {
 
   try {
     const definition = CONNECT_PLATFORM_DEFINITIONS[platform];
+    const grantedScopes = platform === 'meta' && requestUrl.searchParams.has('granted_scopes')
+      ? (requestUrl.searchParams.get('granted_scopes') ?? '').split(/[\s,]+/).filter(Boolean)
+      : exchanged.scopes;
+    // B7 (switch metaAdAccountPickerEnabled): the client's portfolios and ad accounts are listed for the picker.
+    // Nothing is registered here: the client chooses the ad account Wassel uses on /m/connections.
+    let portfolios: MetaBusinessDiscovery | null = null;
+    let portfoliosFailed = false;
+    if (platform === 'meta' && metaAdAccountPickerEnabled()) {
+      try {
+        portfolios = await discoverMetaAdAccounts(exchanged.token, { grantedScopes, expiresAt: exchanged.expiresAt });
+      } catch (error) {
+        if (!(error instanceof MetaDiscoveryError)) throw error;
+        portfoliosFailed = true;
+      }
+    }
     const businessId = await upsertConnection(service, {
       platform,
       kind: definition.kind,
-      externalId: exchanged.externalId ?? state.uid,
+      externalId: exchanged.externalId ?? portfolios?.clientBusinessId ?? state.uid,
       displayName: definition.displayName,
       scopes: exchanged.scopes,
       token: exchanged.token,
@@ -121,12 +140,16 @@ export async function connectCallbackHandler(req: Request): Promise<Response> {
       mode: CLIENT_LOGIN_MODE,
       connectedBy: state.uid,
     });
-    const grantedScopes = platform === 'meta' && requestUrl.searchParams.has('granted_scopes')
-      ? (requestUrl.searchParams.get('granted_scopes') ?? '').split(/[\s,]+/).filter(Boolean)
-      : exchanged.scopes;
+    if (platform === 'meta' && metaAdAccountPickerEnabled()) {
+      // A failed read clears the old list, so a stale account can never be chosen with the new token.
+      await replaceMetaAdAccountChoices(service, businessId, portfolios?.choices ?? []);
+    }
     if (platform === 'meta') {
       const missing = missingMetaScopes(grantedScopes);
       if (missing.length) await setHealth(service, businessId, 'needs_reconnect', missingMetaScopeDetail(missing));
+      else if (portfoliosFailed) {
+        await setHealth(service, businessId, 'connected', 'Ad accounts could not be read. Reconnect to list them again.');
+      }
     }
     let discovered: DiscoveredAccount[] = [];
     try {

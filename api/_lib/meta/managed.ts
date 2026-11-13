@@ -3,6 +3,7 @@ import {
   clearMetaRegistryBinding, metaAds, setMetaRegistryBinding,
 } from '../../../src/lib/isolation/deployment.js';
 import { connectionToken } from '../socialConnections/index.js';
+import { metaAdAccountPickerEnabled } from '../../../src/lib/isolation/socialConnect.js';
 import { loadMetaConfig, type MetaConfig } from '../marketing/metaMarketingApi.js';
 
 export type MetaRegistryClient = Pick<SupabaseClient, 'from' | 'rpc'>;
@@ -17,6 +18,8 @@ export interface ManagedMetaRow {
 export interface ManagedMetaRegistry {
   business: ManagedMetaRow;
   adAccount: ManagedMetaRow;
+  /** `client_owned`: the ad account the client chose on /m/connections (B7). */
+  mode?: 'wassel_managed' | 'client_owned';
 }
 export type ResolvedMetaConfig =
   | { kind: 'legacy'; config: MetaConfig | null }
@@ -42,6 +45,31 @@ function validRow(value: unknown): value is ManagedMetaRow {
       && Number.isFinite(Date.parse(row.token_expires_at)) && Date.parse(row.token_expires_at) > Date.now()));
 }
 
+/**
+ * B7: the client-owned ad account the client chose through the Meta picker, with the client's Meta business
+ * login it came from. Read only while `metaAdAccountPickerEnabled` is on and no Wassel-managed account exists.
+ * Null means none was chosen. Revoked rows are history and never count.
+ */
+async function readChosenClientMetaAccount(client: MetaRegistryClient): Promise<ManagedMetaRegistry | null> {
+  const { data, error } = await client.from('app_social_connections')
+    .select('id,account_kind,external_id,parent_external_id,health,token_expires_at,mode')
+    .eq('platform', 'meta').eq('mode', 'client_owned');
+  if (error) {
+    if (missingRegistry(error)) return null;
+    throw new Error('Meta connection registry is unavailable.');
+  }
+  const rows = (Array.isArray(data) ? data : []).filter(row => row?.mode === 'client_owned' && row.health !== 'revoked');
+  const accounts = rows.filter(row => row.account_kind === 'ad_account');
+  if (accounts.length === 0) return null;
+  const adAccount = accounts[0];
+  if (accounts.length !== 1 || !adAccount) throw new Error('Meta client account choice is ambiguous.');
+  const businesses = rows.filter(row => row.account_kind === 'business' && row.external_id === adAccount.parent_external_id);
+  const business = businesses[0];
+  if (businesses.length !== 1 || !business) throw new Error('Meta client account is not linked to its login.');
+  if (!validRow(business) || !validRow(adAccount)) throw new Error('Meta client account is not usable.');
+  return { business, adAccount, mode: 'client_owned' };
+}
+
 /** Null means there is no managed ad-account configuration and the legacy environment may be used. */
 export async function readManagedMetaRegistry(client: MetaRegistryClient): Promise<ManagedMetaRegistry | null> {
   const { data, error } = await client.from('app_social_connections')
@@ -51,17 +79,20 @@ export async function readManagedMetaRegistry(client: MetaRegistryClient): Promi
     if (missingRegistry(error)) return null;
     throw new Error('Meta connection registry is unavailable.');
   }
-  if (!Array.isArray(data) || data.length === 0) return null;
+  const pickerOn = metaAdAccountPickerEnabled();
+  if (!Array.isArray(data) || data.length === 0) return pickerOn ? readChosenClientMetaAccount(client) : null;
   const accounts = data.filter(row => row.account_kind === 'ad_account');
   const businesses = data.filter(row => row.account_kind === 'business');
-  if (accounts.length === 0 && businesses.length === 1 && typeof businesses[0]?.id === 'string') return null;
+  if (accounts.length === 0 && businesses.length === 1 && typeof businesses[0]?.id === 'string') {
+    return pickerOn ? readChosenClientMetaAccount(client) : null;
+  }
   if (accounts.length === 0) throw new Error('Meta managed connection is incomplete.');
   if (!data.every(validRow)) throw new Error('Meta managed connection is invalid.');
   const business = businesses[0];
   const adAccount = accounts[0];
   if (businesses.length !== 1 || accounts.length !== 1 || !business || !adAccount) throw new Error('Meta managed connection is incomplete.');
   if (adAccount.parent_external_id !== business.external_id) throw new Error('Meta managed assets are not linked.');
-  return { business, adAccount };
+  return { business, adAccount, mode: 'wassel_managed' };
 }
 
 export async function resolveMetaConnectionConfig(
@@ -76,7 +107,9 @@ export async function resolveMetaConnectionConfig(
     catch { return { kind: 'legacy_invalid' }; }
   }
   let token: string | null;
-  try { token = await readToken(registry.business.id); } catch { return { kind: 'managed_unavailable' }; }
+  // A chosen client account carries its own Vault copy of the client's system-user token (B7).
+  const tokenRow = registry.mode === 'client_owned' ? registry.adAccount : registry.business;
+  try { token = await readToken(tokenRow.id); } catch { return { kind: 'managed_unavailable' }; }
   const appId = env.META_APP_ID?.trim() ?? '';
   const appSecret = env.META_APP_SECRET?.trim() ?? '';
   if (!token || !appId || !appSecret) return { kind: 'managed_unavailable' };

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   connectRedirectUri,
+  metaAdAccountPickerEnabled,
   permitsConnectTokenExchange,
   socialConnectPathEnabled,
   socialConnectPlatformEnabled,
@@ -31,6 +32,16 @@ describe('social Connect capability', () => {
     expect(socialConnectPathEnabled('/api/connect/start', capability(false))).toBe(false);
     expect(socialConnectPathEnabled('/api/connect/callback', capability(false))).toBe(false);
     expect(socialConnectPathEnabled('/api/connect/disconnect', capability(false))).toBe(false);
+  });
+
+  it('opens the Meta ad-account picker only with Connect, Meta and its own switch on (off by default)', () => {
+    const path = '/api/connect/ad-accounts';
+    expect(socialConnectPathEnabled(path, capability(true))).toBe(false);
+    expect(metaAdAccountPickerEnabled(capability(true))).toBe(false);
+    expect(socialConnectPathEnabled(path, { ...capability(true), metaAdAccountPickerEnabled: true })).toBe(true);
+    expect(socialConnectPathEnabled(path, { ...capability(true, false), metaAdAccountPickerEnabled: true })).toBe(false);
+    expect(socialConnectPathEnabled(path, { ...capability(false), metaAdAccountPickerEnabled: true })).toBe(false);
+    expect(metaAdAccountPickerEnabled()).toBe(false);
   });
 
   it('requires both the global and platform switches', () => {

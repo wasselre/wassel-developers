@@ -4,13 +4,14 @@ import { createConnectState } from './state';
 import { __setModuleReaderForTests } from '../modules.js';
 import type { ModuleRow } from '../../../src/lib/modules/state.js';
 
-const mocks = vi.hoisted(() => ({ rpc: vi.fn(), upsert: vi.fn(), exchange: vi.fn(), discover: vi.fn(), setHealth: vi.fn() }));
+const mocks = vi.hoisted(() => ({ rpc: vi.fn(), upsert: vi.fn(), exchange: vi.fn(), discover: vi.fn(), setHealth: vi.fn(), portfolios: vi.fn() }));
 vi.mock('../supabaseServer.js', () => ({ getServiceSupabase: () => ({ rpc: mocks.rpc }) }));
 vi.mock('../socialConnections/index.js', () => ({ upsertConnection: mocks.upsert, setHealth: mocks.setHealth }));
 vi.mock('./platforms.js', async importOriginal => ({
   ...await importOriginal<typeof import('./platforms.js')>(),
   exchangePlatformCode: mocks.exchange,
   discoverAccounts: mocks.discover,
+  discoverMetaAdAccounts: mocks.portfolios,
 }));
 
 import { connectCallbackHandler } from '../../connect/callback.js';
@@ -44,7 +45,37 @@ describe('GET /api/connect/callback', () => {
     __setModuleReaderForTests(null);
     vi.unstubAllEnvs();
     socialConnectCapability.connectEnabled = false;
+    socialConnectCapability.metaAdAccountPickerEnabled = false;
     for (const platform of Object.values(socialConnectCapability.platforms)) platform.enabled = false;
+  });
+
+  it('reads no portfolios or ad accounts while the picker switch is off', async () => {
+    await connectCallbackHandler(await request());
+    expect(mocks.portfolios).not.toHaveBeenCalled();
+    expect(mocks.rpc).not.toHaveBeenCalledWith('app_meta_ad_account_choices_replace', expect.anything());
+  });
+
+  it('keys the business to the client portfolio and saves the ad accounts for the picker, registering none', async () => {
+    socialConnectCapability.metaAdAccountPickerEnabled = true;
+    const choice = { businessId: '1122334455', businessName: 'Client Developer Co', relation: 'owned', adAccountId: 'act_101', name: 'Riyadh launches', currency: 'SAR', accountStatus: 1, hasFundingSource: true };
+    mocks.portfolios.mockResolvedValue({ clientBusinessId: '1122334455', choices: [choice] });
+    const response = await connectCallbackHandler(await request());
+    expect(new URL(response.headers.get('Location')!).searchParams.get('connected')).toBe('meta');
+    expect(mocks.portfolios).toHaveBeenCalledWith('access-token', expect.objectContaining({ grantedScopes: ['scope'] }));
+    expect(mocks.upsert).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ platform: 'meta', kind: 'business', externalId: '1122334455', mode: 'client_owned' }));
+    expect(mocks.rpc).toHaveBeenCalledWith('app_meta_ad_account_choices_replace', { p_business_connection: 'connection-id', p_choices: [choice] });
+    for (const [, input] of mocks.upsert.mock.calls) expect(input.kind).not.toBe('ad_account');
+  });
+
+  it('clears the old list and says so when the ad accounts cannot be read', async () => {
+    socialConnectCapability.metaAdAccountPickerEnabled = true;
+    const { MetaDiscoveryError } = await import('./platforms.js');
+    mocks.portfolios.mockRejectedValue(new MetaDiscoveryError('refused'));
+    const response = await connectCallbackHandler(await request('meta', 'meta', origin, `&code=documented-code&granted_scopes=${encodeURIComponent('pages_show_list,pages_read_engagement,pages_manage_posts,pages_manage_ads,instagram_basic,instagram_content_publish,instagram_manage_insights,business_management,ads_management,ads_read')}`));
+    expect(new URL(response.headers.get('Location')!).searchParams.get('connected')).toBe('meta');
+    expect(mocks.upsert).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ kind: 'business', externalId: uid }));
+    expect(mocks.rpc).toHaveBeenCalledWith('app_meta_ad_account_choices_replace', { p_business_connection: 'connection-id', p_choices: [] });
+    expect(mocks.setHealth).toHaveBeenCalledWith(expect.anything(), 'connection-id', 'connected', expect.stringContaining('Ad accounts could not be read'));
   });
 
   it('burns the nonce once and refuses a replay before token exchange', async () => {

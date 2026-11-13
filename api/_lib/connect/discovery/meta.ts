@@ -1,6 +1,8 @@
-// Platform contract: docs/marketing/platforms/meta.md §§1–3 and 7.5.
+// Platform contract: docs/marketing/platforms/meta.md §§1–3, 3.1 and 7.5.
+// §3.1 (portfolios and ad accounts) is built to the published spec, not observed live.
 import { metaAds } from '../../../../config/runtimeBindings.js';
 import {
+  metaAdAccountPickerEnabled,
   socialConnectCapability,
   socialConnectPlatformEnabled,
   type SocialConnectCapability,
@@ -10,8 +12,10 @@ import type { Health } from '../../../../src/lib/socialConnections/types.js';
 export const META_REQUIRED_SCOPES = [
   'pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'pages_manage_ads',
   'instagram_basic', 'instagram_content_publish', 'instagram_manage_insights',
-  'business_management', 'ads_management', 'ads_read', 'leads_retrieval',
+  'business_management', 'ads_management', 'ads_read',
 ] as const;
+// `leads_retrieval` is left out until instant-form leads (B11) are built: Meta rejects permissions the app does
+// not use, and it needs Marketing API Full Access first (docs/marketing/platforms/meta.md §2).
 
 export interface MetaDiscoveredAccount {
   kind: 'page' | 'ig_account';
@@ -50,6 +54,21 @@ export function missingMetaScopeDetail(missing: readonly string[]): string {
   return `Missing scopes: ${missing.join(', ')}`;
 }
 
+/** Fields read from each ad account (meta.md §3.1). */
+export const META_AD_ACCOUNT_FIELDS = 'id,account_id,name,account_status,currency,funding_source';
+export const META_AD_ACCOUNT_PAGE_LIMIT = 100;
+export const META_AD_ACCOUNT_MAX_PAGES = 5;
+export const META_MAX_BUSINESSES = 25;
+const CURSOR = /^[A-Za-z0-9+/=_-]{1,1024}$/;
+
+function exactQuery(url: URL, required: Record<string, string>, optional: Record<string, RegExp> = {}): boolean {
+  const keys = [...new Set(url.searchParams.keys())];
+  if (keys.some(key => url.searchParams.getAll(key).length !== 1)) return false;
+  if (keys.some(key => !(key in required) && !(key in optional))) return false;
+  if (Object.entries(required).some(([key, value]) => url.searchParams.get(key) !== value)) return false;
+  return Object.entries(optional).every(([key, pattern]) => !url.searchParams.has(key) || pattern.test(url.searchParams.get(key)!));
+}
+
 export function permitsMetaDiscovery(
   url: URL,
   method: string,
@@ -61,11 +80,19 @@ export function permitsMetaDiscovery(
   const prefix = `/${metaAds.graphVersion}`;
   const versionPattern = metaAds.graphVersion.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   if (url.pathname === `${prefix}/me/accounts`) return url.search === '';
-  if (!new RegExp(`^/${versionPattern}/\\d+$`).test(url.pathname)) return false;
-  const keys = [...new Set(url.searchParams.keys())];
-  return keys.length === 1 && keys[0] === 'fields'
-    && url.searchParams.getAll('fields').length === 1
-    && url.searchParams.get('fields') === 'instagram_business_account';
+  const node = new RegExp(`^/${versionPattern}/\\d+$`).test(url.pathname);
+  if (node && exactQuery(url, { fields: 'instagram_business_account' })) return true;
+  // Portfolio and ad-account reads (meta.md §3.1) open only with the picker's own switch.
+  if (!metaAdAccountPickerEnabled(capability)) return false;
+  if (url.pathname === `${prefix}/me`) return exactQuery(url, { fields: 'client_business_id' });
+  if (url.pathname === `${prefix}/me/businesses`) {
+    return exactQuery(url, { fields: 'id,name', limit: String(META_AD_ACCOUNT_PAGE_LIMIT) }, { after: CURSOR });
+  }
+  if (node) return exactQuery(url, { fields: 'id,name' });
+  if (new RegExp(`^/${versionPattern}/\\d+/(?:owned_ad_accounts|client_ad_accounts)$`).test(url.pathname)) {
+    return exactQuery(url, { fields: META_AD_ACCOUNT_FIELDS, limit: String(META_AD_ACCOUNT_PAGE_LIMIT) }, { after: CURSOR });
+  }
+  return false;
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -74,9 +101,16 @@ function record(value: unknown): Record<string, unknown> {
     : {};
 }
 
-async function graphGet(token: string, path: string, fields: string | null, options: MetaDiscoveryOptions): Promise<unknown> {
+async function graphGet(
+  token: string,
+  path: string,
+  fields: string | null,
+  options: MetaDiscoveryOptions,
+  extra: Record<string, string> = {},
+): Promise<unknown> {
   const url = new URL(`https://graph.facebook.com/${metaAds.graphVersion}/${path}`);
   if (fields) url.searchParams.set('fields', fields);
+  for (const [key, value] of Object.entries(extra)) url.searchParams.set(key, value);
   const permit = options.permit ?? ((candidate: URL, method: string) => permitsMetaDiscovery(
     candidate,
     method,
@@ -154,6 +188,124 @@ export async function discoverMetaAccounts(token: string, options: MetaDiscovery
     }
   }
   return accounts;
+}
+
+/** One ad account the client may choose for Wassel's campaigns (meta.md §3.1). */
+export interface MetaAdAccountChoice {
+  businessId: string;
+  businessName: string;
+  /** `owned`: the portfolio owns it; `client`: another business shared it with the portfolio. */
+  relation: 'owned' | 'client';
+  adAccountId: string;
+  name: string;
+  currency: string | null;
+  accountStatus: number | null;
+  hasFundingSource: boolean;
+}
+
+export interface MetaBusinessDiscovery {
+  /** The client's business portfolio behind a business integration system user token, when Meta returns one. */
+  clientBusinessId: string | null;
+  choices: MetaAdAccountChoice[];
+}
+
+const NUMERIC = /^\d+$/;
+
+function text(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim().slice(0, 200) : null;
+}
+
+/** `GET /me?fields=client_business_id` (FLfB). Null when the token is not a system-user token or Meta says nothing. */
+export async function discoverMetaClientBusiness(token: string, options: MetaDiscoveryOptions = {}): Promise<string | null> {
+  const body = record(await graphGet(token, 'me', 'client_business_id', options));
+  const id = body.client_business_id;
+  return typeof id === 'string' && NUMERIC.test(id) ? id : null;
+}
+
+async function pagedData(
+  token: string,
+  path: string,
+  fields: string,
+  options: MetaDiscoveryOptions,
+): Promise<Record<string, unknown>[]> {
+  const rows: Record<string, unknown>[] = [];
+  let after: string | null = null;
+  for (let page = 0; page < META_AD_ACCOUNT_MAX_PAGES; page += 1) {
+    const extra: Record<string, string> = { limit: String(META_AD_ACCOUNT_PAGE_LIMIT) };
+    if (after) extra.after = after;
+    const body = record(await graphGet(token, path, fields, options, extra));
+    if (!Array.isArray(body.data)) throw new MetaDiscoveryError('Meta returned an invalid list. Reconnect and try again.');
+    for (const value of body.data) rows.push(record(value));
+    const paging = record(body.paging);
+    const cursor = record(paging.cursors).after;
+    // "Stop paging when the next link no longer appears" (Graph API results guide).
+    if (typeof paging.next !== 'string' || typeof cursor !== 'string' || !cursor || cursor === after) break;
+    after = cursor;
+  }
+  return rows;
+}
+
+function adAccountChoice(row: Record<string, unknown>, business: { id: string; name: string }, relation: 'owned' | 'client'): MetaAdAccountChoice | null {
+  const accountId = typeof row.account_id === 'string' && NUMERIC.test(row.account_id) ? row.account_id : null;
+  const id = typeof row.id === 'string' && /^act_\d+$/.test(row.id) ? row.id : accountId ? `act_${accountId}` : null;
+  if (!id || (accountId && id !== `act_${accountId}`)) return null;
+  const status = typeof row.account_status === 'number' && Number.isInteger(row.account_status) ? row.account_status : null;
+  const currency = typeof row.currency === 'string' && /^[A-Z]{3}$/.test(row.currency) ? row.currency : null;
+  return {
+    businessId: business.id,
+    businessName: business.name,
+    relation,
+    adAccountId: id,
+    name: text(row.name) ?? `Meta ad account ${id.slice(4)}`,
+    currency,
+    accountStatus: status,
+    hasFundingSource: typeof row.funding_source === 'string' && NUMERIC.test(row.funding_source),
+  };
+}
+
+/**
+ * Lists the client's business portfolios and the ad accounts each one owns or was given as a client asset
+ * (meta.md §3.1). A system-user token names its one portfolio through `client_business_id`; otherwise the
+ * person's businesses are listed. Built to the published spec, not observed live.
+ */
+export async function discoverMetaAdAccounts(token: string, options: MetaDiscoveryOptions = {}): Promise<MetaBusinessDiscovery> {
+  const granted = new Set(options.grantedScopes ?? META_REQUIRED_SCOPES);
+  if (!granted.has('business_management') || !granted.has('ads_management')) return { clientBusinessId: null, choices: [] };
+  let clientBusinessId: string | null = null;
+  try {
+    clientBusinessId = await discoverMetaClientBusiness(token, options);
+  } catch {
+    clientBusinessId = null;
+  }
+  const businesses: { id: string; name: string }[] = [];
+  if (clientBusinessId) {
+    let name: string | null = null;
+    try {
+      name = text(record(await graphGet(token, clientBusinessId, 'id,name', options)).name);
+    } catch {
+      name = null;
+    }
+    businesses.push({ id: clientBusinessId, name: name ?? `Business portfolio ${clientBusinessId}` });
+  } else {
+    for (const row of await pagedData(token, 'me/businesses', 'id,name', options)) {
+      const id = typeof row.id === 'string' && NUMERIC.test(row.id) ? row.id : null;
+      if (!id || businesses.some(business => business.id === id)) continue;
+      businesses.push({ id, name: text(row.name) ?? `Business portfolio ${id}` });
+      if (businesses.length >= META_MAX_BUSINESSES) break;
+    }
+  }
+  const choices = new Map<string, MetaAdAccountChoice>();
+  for (const business of businesses) {
+    for (const relation of ['owned', 'client'] as const) {
+      const rows = await pagedData(token, `${business.id}/${relation}_ad_accounts`, META_AD_ACCOUNT_FIELDS, options);
+      for (const row of rows) {
+        const choice = adAccountChoice(row, business, relation);
+        // An account seen twice keeps its first sighting: owned before client, earlier portfolio first.
+        if (choice && !choices.has(choice.adAccountId)) choices.set(choice.adAccountId, choice);
+      }
+    }
+  }
+  return { clientBusinessId, choices: [...choices.values()] };
 }
 
 export interface PartnerAccessRequest {

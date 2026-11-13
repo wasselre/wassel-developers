@@ -18,10 +18,13 @@ import {
 } from './discovery/meta.js';
 
 export {
+  discoverMetaAdAccounts,
   MetaDiscoveryError,
   missingMetaScopeDetail,
   missingMetaScopes,
   requestPartnerAccess,
+  type MetaAdAccountChoice,
+  type MetaBusinessDiscovery,
 } from './discovery/meta.js';
 
 export interface ConnectPlatformDefinition {

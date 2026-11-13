@@ -449,17 +449,48 @@ async function checkVisitTool(page, origin, width, height, lang) {
 }
 
 const STATES = { loading: 0, empty: 1, failed: 0, 'no-access': 0 };
+/** What each state shows once it has rendered. */
+const STATE_READY = {
+  loading: '.standard-loading[data-shown] .standard-loading__record-body',
+  empty: '.standard-state--empty',
+  failed: '.standard-failure-banner',
+  'no-access': '.standard-state--no-access',
+};
+
+/**
+ * A fresh Vite transforms the app's modules on the first load of each page, and the lazily opened record form on its
+ * first use; on a busy machine that alone can pass a step's 30 s wait (CI 43472087318 timed out on the last state with
+ * the page blank). Load every page the steps use once first, in both languages, waiting up to 3 minutes for each to
+ * render, and import the lazy record form now rather than inside a step.
+ */
+async function warmUp(page, origin) {
+  const pages = [
+    ...['late', 'new', 'whatsapp', 'retired', 'colleague&access=team'].map((client) => [`?client=${client}`, '.client-page']),
+    ...Object.entries(STATE_READY).map(([status, ready]) => [`?status=${status}`, ready]),
+  ];
+  await page.setViewportSize({ width: 1366, height: 900 });
+  for (const lang of ['ar', 'en']) {
+    for (const [query, ready] of pages) {
+      await page.goto(`${origin}${previewPath}${query}${lang === 'en' ? '&lang=en' : ''}`, { waitUntil: 'load', timeout: 180000 });
+      await page.locator(ready).first().waitFor({ state: 'visible', timeout: 180000 });
+    }
+  }
+  await page.evaluate(async (path) => { await import(/* @vite-ignore */ path); }, '/src/pages/Records/RecordFormPage.tsx');
+}
 
 async function checkStatus(page, origin, width, height, lang, status) {
   const label = `clientpage-${width}-${lang}-${status}`;
   await open(page, origin, width, height, `?status=${status}${lang === 'en' ? '&lang=en' : ''}`);
-  if (status === 'loading') await page.locator('.standard-loading[data-shown] .standard-loading__record-body').waitFor({ state: 'visible' });
-  else if (status === 'empty') await page.locator('.standard-state--empty').waitFor({ state: 'visible' });
-  else if (status === 'failed') {
-    await page.locator('.standard-failure-banner').waitFor({ state: 'visible' });
+  try {
+    await page.locator(STATE_READY[status]).waitFor({ state: 'visible' });
+  } catch (error) {
+    if (error?.name !== 'TimeoutError') throw error;
+    const shown = await page.evaluate(() => `data-status ${document.querySelector('[data-status]')?.getAttribute('data-status') ?? 'none'}, text «${document.body.innerText.trim().slice(0, 120)}»`).catch(() => 'unreadable');
+    throw new Error(`${label}: the state did not render within 30 s (${shown})`);
+  }
+  if (status === 'failed') {
     if (!await page.getByRole('button', { name: lang === 'en' ? 'Try again' : 'إعادة المحاولة', exact: true }).isVisible()) throw new Error(`${label}: no retry`);
-  } else {
-    await page.locator('.standard-state--no-access').waitFor({ state: 'visible' });
+  } else if (status === 'no-access') {
     const text = await page.locator('.standard-state--no-access').textContent();
     if (!text.includes(lang === 'en' ? 'You do not have permission to view this client' : 'لا تملك صلاحية عرض هذا العميل')) throw new Error(`${label}: no-access message changed`);
   }
@@ -483,6 +514,21 @@ async function main() {
     browser = await chromium.launch({ executablePath, headless: true });
     // Reduced motion and the optional CPU throttle (DESIGN_CPU_THROTTLE); open() waits until nothing moves.
     const { page } = await openSteadyPage(browser);
+    // Vite's live-reload socket is replaced by an inert one before any script runs, so Vite's client never reloads the
+    // page in the middle of a step (it does when its socket drops or the server asks). Each step loads its own page.
+    await page.addInitScript(() => {
+      class InertSocket {
+        static CONNECTING = 0; static OPEN = 1; static CLOSING = 2; static CLOSED = 3;
+        CONNECTING = 0; OPEN = 1; CLOSING = 2; CLOSED = 3;
+        readyState = 0;
+        constructor(url) { this.url = String(url); }
+        addEventListener() {}
+        removeEventListener() {}
+        send() {}
+        close() {}
+      }
+      window.WebSocket = InertSocket;
+    });
     // The preview runs on sample data only: no request leaves this dev server or reaches the app's API.
     const outside = [];
     page.on('request', (request) => {
@@ -490,6 +536,7 @@ async function main() {
       if (!['http:', 'https:'].includes(target.protocol)) return;
       if (target.origin !== server.origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
     });
+    await warmUp(page, server.origin);
     for (const [width, height] of SIZES) {
       for (const lang of ['ar', 'en']) {
         console.log(`ok clientpage-${width}-${lang}: ${await checkReady(page, server.origin, width, height, lang)}; L2 order, next step, contact actions, tabs, B6.8 times, options shortcut, retire asks first`);

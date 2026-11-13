@@ -551,7 +551,10 @@ async function checkLaptop(page, origin, [width, height], lang) {
   const label = `chats-laptop-${width}x${height}-${lang}`;
   await page.evaluate(() => { try { localStorage.clear(); } catch { /* none */ } });
   await open(page, origin, width, `?frame=sales&open=client${lang === 'en' ? '&lang=en' : ''}`, height);
-  await page.locator('.chats-thread__scroll').waitFor({ state: 'visible' });
+  await page.locator('.chats-thread__scroll').waitFor({ state: 'visible' }).catch(async (error) => {
+    const state = await page.evaluate(() => ({ url: location.href, text: document.body.innerText.slice(0, 160).replace(/\s+/g, ' ') }));
+    throw new Error(`${label}: the conversation did not open (${state.url} · «${state.text}»): ${error.message.split('\n')[0]}`);
+  });
   await settle(page, label);
   const measure = () => page.evaluate(() => {
     const box = (selector) => document.querySelector(selector)?.getBoundingClientRect();

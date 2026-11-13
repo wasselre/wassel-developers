@@ -65,6 +65,8 @@ const TEXT = {
     findProjects: 'الباحث عن المشاريع',
     visit: 'تسجيل زيارة',
     visitRetired: 'العميل متقاعد: أعده بـ«إعادة تنشيط» أولاً، ثم سجّل الزيارة.',
+    followupRetired: 'العميل متقاعد: أعده بـ«إعادة تنشيط» أولاً، ثم أضف المتابعة.',
+    appointmentRetired: 'العميل متقاعد: أعده بـ«إعادة تنشيط» أولاً، ثم أضف الموعد.',
     followup: 'متابعة جديدة',
     appointment: 'موعد جديد',
     advanced: 'العرض المتقدم',
@@ -109,6 +111,8 @@ const TEXT = {
     findProjects: 'Find projects',
     visit: 'Record a visit',
     visitRetired: 'This client is retired: bring them back with “Un-retire” first, then record the visit.',
+    followupRetired: 'This client is retired: bring them back with “Un-retire” first, then add the follow-up.',
+    appointmentRetired: 'This client is retired: bring them back with “Un-retire” first, then add the appointment.',
     followup: 'Follow-up',
     appointment: 'Appointment',
     advanced: 'Advanced view',
@@ -149,6 +153,17 @@ function afterOverlayClose(fn: () => void) {
 
 /** The stored stage of a client whose visit is booked: «تسجيل زيارة» comes first in their tools. */
 const VISIT_STAGE = 'موعد زيارة';
+
+/**
+ * DB-BW-2: «تسجيل زيارة», «متابعة جديدة» and «موعد جديد» (tools and contact bar) are gated alike: first the permission
+ * to edit this client, then a retired client, who gets no tasks until brought back. Undefined means the action is open.
+ */
+export function clientTaskBlocks(canEdit: boolean, isRetired: boolean, lang: 'ar' | 'en'): { visit?: string; followup?: string; appointment?: string } {
+  const t = TEXT[lang];
+  if (!canEdit) return { visit: t.noEdit, followup: t.noEdit, appointment: t.noEdit };
+  if (isRetired) return { visit: t.visitRetired, followup: t.followupRetired, appointment: t.appointmentRetired };
+  return {};
+}
 
 /** Follow-up states the database cancels when a client is retired (trigger records_cancel_followups_on_retire). */
 const OPEN_FOLLOWUP = new Set(['open', 'in_progress', 'scheduled']);
@@ -343,8 +358,10 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
     setNotice('');
     openWhatsApp(client.id, view.phone);
   };
+  const blocks = clientTaskBlocks(canEdit, !!view?.isRetired, lang);
   const newFollowup = () => {
-    if (!canEdit) return;
+    // DB-BW-2: a retired client gets no follow-ups, as the page says.
+    if (blocks.followup) return;
     setNotice('');
     setShowFollowupModal(true);
   };
@@ -397,18 +414,29 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
     afterOverlayClose(() => { void action(); });
   };
 
+  // DB-BW-2: an appointment is gated as «تسجيل زيارة» is, with the same reason for a retired client.
+  const canAppoint = !blocks.appointment;
+  const newAppointment = () => {
+    if (!canEdit) setNotice(t.noAppointment);
+    else if (blocks.appointment) setNotice(blocks.appointment);
+    else {
+      setNotice('');
+      setShowApptModal(true);
+    }
+  };
+
   const contact: Omit<RecordContactBarProps, 'placement'> = phoneHref
     ? {
       call: { href: phoneHref, onClick: () => setNotice('') },
       whatsapp: { onClick: whatsApp, opensDialog: true },
-      appointment: { onClick: () => { if (canEdit) { setNotice(''); setShowApptModal(true); } else setNotice(t.noAppointment); }, opensDialog: canEdit },
+      appointment: { onClick: newAppointment, opensDialog: canAppoint },
       activity: { onClick: () => openTab('activity') },
       file: { onClick: () => openTab('profile') },
     }
     : {
       call: { onClick: () => setNotice(t.noPhone) },
       whatsapp: { onClick: whatsApp },
-      appointment: { onClick: () => { if (canEdit) { setNotice(''); setShowApptModal(true); } else setNotice(t.noAppointment); }, opensDialog: canEdit },
+      appointment: { onClick: newAppointment, opensDialog: canAppoint },
       activity: { onClick: () => openTab('activity') },
       file: { onClick: () => openTab('profile') },
     };
@@ -451,7 +479,7 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
   // back first, so the visit's follow-up never lands on a client hidden from every list.
   const visitTool = ready && (
     <Button tone="secondary" fullWidth icon={<MapPin aria-hidden="true" />} aria-haspopup="dialog"
-      disabledReason={!canEdit ? t.noEdit : view.isRetired ? t.visitRetired : undefined} onClick={fromTools(() => setShowVisit(true))}>{t.visit}</Button>
+      disabledReason={blocks.visit} onClick={fromTools(() => setShowVisit(true))}>{t.visit}</Button>
   );
 
   return (
@@ -523,8 +551,8 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
             {/* First when the client is due for their visit. */}
             {canVisit && view.stage === VISIT_STAGE && visitTool}
             <Button tone="secondary" fullWidth icon={<icons.tasks />} disabledReason={view.nextFollowupId ? undefined : t.noFollowup} onClick={fromTools(openNextFollowup)}>{t.nextFollowup}</Button>
-            <Button tone="secondary" fullWidth icon={<icons.plus />} disabledReason={canEdit ? undefined : t.noEdit} onClick={fromTools(newFollowup)}>{t.followup}</Button>
-            <Button tone="secondary" fullWidth icon={<icons.appointment />} disabledReason={canEdit ? undefined : t.noEdit} onClick={fromTools(() => setShowApptModal(true))}>{t.appointment}</Button>
+            <Button tone="secondary" fullWidth icon={<icons.plus />} disabledReason={blocks.followup} onClick={fromTools(newFollowup)}>{t.followup}</Button>
+            <Button tone="secondary" fullWidth icon={<icons.appointment />} disabledReason={blocks.appointment} onClick={fromTools(() => setShowApptModal(true))}>{t.appointment}</Button>
             {canVisit && view.stage !== VISIT_STAGE && visitTool}
             {serviceOn('/api/project-finder') && (
               <Button tone="secondary" fullWidth icon={<Compass aria-hidden="true" />} onClick={fromTools(() => navigate(`/model/clients/${view.id}/projects`))}>{t.findProjects}</Button>

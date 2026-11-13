@@ -20,6 +20,7 @@ import {
   type DiscoveredAccount,
 } from '../_lib/connect/platforms.js';
 import { requireConnectModules } from '../_lib/connect/modules.js';
+import { linkMetaIdentity } from '../_lib/platformData/metaIdentity.js';
 
 export const config = {
   runtime: 'edge',
@@ -137,6 +138,7 @@ export async function connectCallbackHandler(req: Request): Promise<Response> {
       if (!(error instanceof MetaDiscoveryError)) throw error;
       await setHealth(service, businessId, 'needs_reconnect', error.message);
     }
+    const storedIds = [businessId];
     for (const account of discovered) {
       const accountPlatform = account.kind === 'page' ? 'facebook' : account.kind === 'ig_account' ? 'instagram' : platform;
       const id = await upsertConnection(service, {
@@ -151,10 +153,13 @@ export async function connectCallbackHandler(req: Request): Promise<Response> {
         mode: CLIENT_LOGIN_MODE,
         connectedBy: state.uid,
       });
+      storedIds.push(id);
       if (account.health || account.healthDetail !== undefined) {
         await setHealth(service, id, account.health ?? 'connected', account.healthDetail);
       }
     }
+    // Meta data deletion finds these rows by the person's app-scoped id (meta-data-deletion.md §3).
+    if (platform === 'meta') await linkMetaIdentity(service, exchanged.token, storedIds);
   } catch {
     return callbackRedirect(origin, { error: 'connection_store_failed' });
   }

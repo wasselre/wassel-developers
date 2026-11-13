@@ -21,6 +21,7 @@ import { permitsMarketingLandingPage } from '../../src/lib/marketingCompliance/c
 import { guardMetaAdAccountEgress } from './meta/egress.js';
 import { permitsMetaOrganic } from './social/adapters/meta.js';
 import { permitsMetaDiscovery } from './connect/discovery/meta.js';
+import { permitsMetaIdentity } from './platformData/metaIdentity.js';
 import { permitsAdPlatform } from '../../src/lib/isolation/adPlatforms.js';
 
 export { permitsMaqsam, permitsTelephony } from './telephony/egress.js';
@@ -66,6 +67,7 @@ async function permitsReviewedNetwork(url: URL, method: string): Promise<boolean
     || (process.env.APP_META_DRAFTS_ENABLED === 'true' && permitsMetaPausedCreation(url, method))
     || (process.env.APP_META_WORKFLOW_ENABLED === 'true' && !!workflowEdge(url, method))
     || !!managedNode(url, method)
+    || permitsMetaIdentity(url, method)
     || permitsConnectTokenExchange(url, method) || permitsMarketingLandingPage(url, method) || permitsMetaDiscovery(url, method)) return true;
   return (await permitsMaqsam(url, method)) || (await permitsTelephony(url, method)) || (await permitsAnyWhatsAppLine(url, method))
     || (await permitsMetaOrganic(url, method)) || (await permitsAdPlatform(url, method));

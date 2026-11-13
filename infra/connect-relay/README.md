@@ -20,6 +20,21 @@ https://connect.wassel.re/callback/<platform>
 
 `vercel.json` rewrites that path to the one function in `api/index.ts`. A valid return redirects to `<company origin>/api/connect/callback`. Invalid, expired, forged, cross-platform and unknown-origin states receive a static Arabic/English error page. Provider `error`, `error_reason` and `error_description` parameters are forwarded without logging them.
 
+## Meta data deletion callback
+
+Spec and design: `docs/marketing/providers/meta-data-deletion.md`.
+
+- `POST /data-deletion/meta`: register `https://connect.wassel.re/data-deletion/meta` as the **Data Deletion Request URL** in the Meta app's Basic Settings. It verifies `signed_request` with the app secret, forwards a signed deletion to every company in `DATA_DELETION_COMPANY_ORIGINS` (`/api/platform-data/deletion`), and answers `{ url, confirmation_code }` only when every company finished; otherwise 502.
+- `GET /data-deletion/status?code=<code>`: the person's status page. It asks the companies again and links `https://wassel.re/data-deletion`.
+
+Environment, all required for these routes (they answer 503 without them):
+
+- `META_DATA_DELETION_ENABLED`: exactly `true`.
+- `META_APP_SECRET`: the Meta app's secret. Only used to check `signed_request`; never logged or returned.
+- `APP_CONNECT_STATE_SECRET`: as above; the deletion signing key is derived from it.
+- `DATA_DELETION_COMPANY_ORIGINS`: comma-separated company origins, each allowed by the same origin rule as the OAuth return.
+- `CONNECT_RELAY_ORIGIN`: optional, default `https://connect.wassel.re`, used in the status link.
+
 ## Local checks
 
 ```bash

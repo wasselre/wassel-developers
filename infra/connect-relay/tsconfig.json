@@ -11,5 +11,5 @@
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true
   },
-  "include": ["api/index.ts", "api/state.ts"]
+  "include": ["api/index.ts", "api/state.ts", "api/deletion.ts", "api/deletionSignature.ts", "api/signedRequest.ts"]
 }

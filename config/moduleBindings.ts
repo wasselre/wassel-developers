@@ -33,7 +33,8 @@ export const modulesConfig = {
         "/api/billing/",
         "/api/files/",
         "/api/version",
-        "/api/fleet/monitor"
+        "/api/fleet/monitor",
+        "/api/platform-data/"
       ],
       "permissionPrefixes": [
         {
@@ -469,6 +470,10 @@ export const modulesConfig = {
         {
           "kind": "marketing",
           "prefix": "marketing.connections_manage"
+        },
+        {
+          "kind": "marketing",
+          "prefix": "marketing.connections_erase"
         },
         {
           "kind": "marketing",

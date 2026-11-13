@@ -1,5 +1,7 @@
 {
   "rewrites": [
-    { "source": "/callback/:platform", "destination": "/api/index" }
+    { "source": "/callback/:platform", "destination": "/api/index" },
+    { "source": "/data-deletion/meta", "destination": "/api/deletion" },
+    { "source": "/data-deletion/status", "destination": "/api/deletion" }
   ]
 }

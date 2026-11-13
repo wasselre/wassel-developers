@@ -128,10 +128,16 @@ export interface ShellPage {
   /** The page's own back; its name is the place it goes to, worked out by the shell when the page leaves it out. */
   back?: { href: string; name?: string; go: () => void };
   leave?: (go: () => void) => void;
+  /**
+   * The generic record form (RecordFormPage) is open here: the bar frames it as a record, also for the models whose
+   * other pages are not the records pages (a project's «مشروع جديد» or its full form, D1-BW-1).
+   */
+  recordForm?: boolean;
 }
 
 let openPage: ShellPage | null = null;
-let shellBars = 0;
+/** The path the top bar frames now (it draws the breadcrumb or back there), or null. */
+let framedPath: string | null = null;
 
 function announce() {
   listeners.forEach((listener) => listener());
@@ -150,6 +156,7 @@ export function useShellPage(page: ShellPage | null) {
   const backName = page?.back?.name;
   const hasBack = Boolean(page?.back);
   const hasLeave = Boolean(page?.leave);
+  const recordForm = Boolean(page?.recordForm);
   useLayoutEffect(() => {
     if (!path) return undefined;
     const entry: ShellPage = {
@@ -157,6 +164,7 @@ export function useShellPage(page: ShellPage | null) {
       name,
       back: hasBack ? { href: backHref!, name: backName, go: () => latest.current?.back?.go() } : undefined,
       leave: hasLeave ? (go) => { const guard = latest.current?.leave; if (guard) guard(go); else go(); } : undefined,
+      recordForm,
     };
     openPage = entry;
     announce();
@@ -166,7 +174,7 @@ export function useShellPage(page: ShellPage | null) {
         announce();
       }
     };
-  }, [path, name, backHref, backName, hasBack, hasLeave]);
+  }, [path, name, backHref, backName, hasBack, hasLeave, recordForm]);
 }
 
 /** useShellPage for a page that decides what it registers after its early returns: render it with the page. */
@@ -181,30 +189,38 @@ export function useOpenShellPage(path: string): ShellPage | null {
   return page && page.path === clean(path) ? page : null;
 }
 
-/** Called by the app's top bar (Header) while it is shown: the bar carries back and the breadcrumb. */
-export function useShellBar() {
+/**
+ * Called by the app's top bar (Header) with the path it frames now (shellPlace found a place there, so it draws the
+ * breadcrumb and the back), or null where it keeps its old title.
+ */
+export function useShellBar(path: string | null) {
+  const at = path ? clean(path) : null;
   useLayoutEffect(() => {
-    shellBars += 1;
+    framedPath = at;
     announce();
     return () => {
-      shellBars -= 1;
-      announce();
+      if (framedPath === at) {
+        framedPath = null;
+        announce();
+      }
     };
-  }, []);
+  }, [at]);
 }
 
 /**
- * Whether the app's top bar carries this page's back and breadcrumb (DB-UI-2, DB-UI-3), so the page draws neither of
- * its own. False only where a page is shown alone, as in a design preview.
+ * Whether the app's top bar frames `path` and so carries this page's back and breadcrumb (DB-UI-2, DB-UI-3): the page
+ * then draws neither of its own. False where the bar keeps its old title (a model not on the frame, D1-BW-1) and
+ * where a page is shown alone, as in a design preview.
  */
-export function useShellCarriesNavigation(): boolean {
-  return useSyncExternalStore(subscribe, () => shellBars > 0, () => shellBars > 0);
+export function useShellCarriesNavigation(path: string): boolean {
+  const at = clean(path);
+  return useSyncExternalStore(subscribe, () => framedPath === at, () => framedPath === at);
 }
 
-/** For tests: forget the open page; `bars` is how many top bars are shown (a server render runs no effects). */
-export function resetShellPage(bars = 0) {
+/** For tests: forget the open page; `framed` is the path a top bar frames (a server render runs no effects). */
+export function resetShellPage(framed: string | null = null) {
   openPage = null;
-  shellBars = bars;
+  framedPath = framed ? clean(framed) : null;
   announce();
 }
 
@@ -227,7 +243,15 @@ export interface PlaceContext {
   modelLabel?: (model: string) => string | null;
   /** The open page's name: the record's own name, or the job. */
   pageName?: string | null;
+  /** The generic record form registered itself on this path (ShellPage.recordForm). */
+  recordForm?: boolean;
+  /** A record's own name (a client's), for "back to …" (D1-BW-3); null when it is not loaded. */
+  recordName?: (model: string, id: string) => string | null;
 }
+
+const SETTINGS = { route: '/settings', ar: 'الإعدادات', en: 'Settings' } as const;
+/** The site settings record is reached from Settings and has no list of its own (RecordFormPage isSettingsOnly). */
+const SETTINGS_ONLY = new Set(['site_settings']);
 
 /**
  * The shell's breadcrumb for a route on the standard frame, or null for a route that still shows its title in the
@@ -252,9 +276,19 @@ export function shellPlace(path: string, language: ShellLanguage, names: Record<
       record: true,
     };
   }
-  const records = recordPageKind(at);
+  // D1-BW-1: the generic record form on a model whose other pages are not the records pages (a project's «مشروع
+  // جديد», its full form ?generic=1) is framed as a record once the form says it is open here.
+  const parts = at.split('/').filter(Boolean);
+  const records = recordPageKind(at)
+    ?? (context.recordForm && parts[0] === 'model' && parts[1] && parts.length === 3 && parts[1] !== 'chats'
+      ? { model: parts[1], kind: parts[2] === 'new' ? 'new' as const : 'record' as const }
+      : null);
   if (records) {
     const pageName = context.pageName?.trim() || null;
+    if (SETTINGS_ONLY.has(records.model) && records.kind !== 'list') {
+      // Its exits go to Settings, so the trail does too (rv optional, D1).
+      return { trail: [{ label: word(SETTINGS), href: SETTINGS.route }, ...(pageName ? [{ label: pageName }] : [])], framed: true, name: word(SETTINGS), record: true };
+    }
     if (records.kind === 'followup') {
       // DB-UI-2: Sales › My Work › the client, with back in the phone bar.
       const work = names[MY_WORK] ?? word(MY_WORK_WORDS);
@@ -310,9 +344,11 @@ export function placeName(href: string, language: ShellLanguage, names: Record<s
   if (at === CLIENTS_LIST || under(at, '/sales/my-clients')) return CLIENTS_WORDS[language];
   if (at === MY_WORK) return MY_WORK_WORDS[language];
   if (at === '/') return language === 'ar' ? 'الرئيسية' : 'Home';
-  // A model's records list, by the model's name.
-  const records = recordPageKind(at);
-  if (records?.kind === 'list') return context.modelLabel?.(records.model) ?? null;
+  if (at === SETTINGS.route) return SETTINGS[language];
+  // A model's records list, by the model's name; a record (a client page) by its own name (D1-BW-3).
+  const parts = at.split('/').filter(Boolean);
+  if (parts[0] === 'model' && parts[1] && parts.length === 2 && parts[1] !== 'chats') return context.modelLabel?.(parts[1]) ?? null;
+  if (parts[0] === 'model' && parts[1] && parts.length === 3 && parts[2] !== 'new' && parts[1] !== 'chats') return context.recordName?.(parts[1], parts[2]!) ?? null;
   const workspace = [...FRAMED_WORKSPACES, PROJECTS_INVENTORY].find((item) => under(at, item.route));
   return workspace ? workspace[language] : null;
 }

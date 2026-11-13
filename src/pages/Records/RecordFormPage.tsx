@@ -77,7 +77,7 @@ import { useCanEditRecord, useCanViewRecord, useFieldPermissionResolver, usePerm
 import { isButtonVisible } from '@/lib/permissions';
 import { readReturnAddress } from '@/lib/navigation/returnOrigin';
 import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
-import { recordTitle } from '@/lib/documents/links';
+import { resolveLookupLabel } from '@/lib/mirrorResolver';
 import { ShellPageRegistration, useShellCarriesNavigation } from '@/components/layout/shellTrail';
 import { saveConflictText } from '@/lib/parties/errors';
 
@@ -100,17 +100,64 @@ const NEW_RECORD_TITLES: Record<string, { ar: string; en: string }> = {
   units: { ar: 'وحدة جديدة', en: 'New unit' },
 };
 
+/** The job word that names a record by the person it is about (D1-BW-2): «زيارة · سارة». */
+const RECORD_JOB_WORDS: Record<string, { ar: string; en: string }> = {
+  visits: { ar: 'زيارة', en: 'Visit' },
+  followups: { ar: 'متابعة', en: 'Follow-up' },
+  appointments: { ar: 'موعد', en: 'Appointment' },
+  units: { ar: 'وحدة', en: 'Unit' },
+};
+
+/** The slugs that hold a record's own name, in order (as lib/documents/links recordTitle). */
+const OWN_NAME_SLUGS = ['client_name', 'project_name', 'full_name', 'name', 'title', 'label', 'unit_number', 'unit_name'];
+
+function text(value: unknown): string | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
 /**
- * The record page's one h1 (DB-UI-2, DB-BW-3): a record's own name; a new record's job («زيارة جديدة», else «إضافة إلى
- * <the model>»). Never «تعديل السجل — <the model>».
+ * The record page's one h1 (DB-UI-2, DB-BW-3, D1-BW-2), never «تعديل السجل — <the model>» and never an id:
+ *  1. the model's title field (its cards' and list's title, card_config.title_field_id);
+ *  2. the record's own name (client_name, title, name …);
+ *  3. the job and the person it is about, from its first lookup with a name: «زيارة · سارة»;
+ *  4. its first text field; else the job alone.
+ * A new record names the job: «زيارة جديدة», else «إضافة إلى <the model>».
  */
-export function recordPageTitle(model: AppModel, record: AppRecord | null, isAr: boolean): string {
+export function recordPageTitle(
+  model: AppModel,
+  record: AppRecord | null,
+  isAr: boolean,
+  context: { models?: AppModel[]; records?: Record<string, AppRecord[]> } = {},
+): string {
   const modelLabel = isAr ? model.label_ar : model.label_en;
   if (!record) {
     const known = NEW_RECORD_TITLES[model.name];
     return known ? known[isAr ? 'ar' : 'en'] : (isAr ? `إضافة إلى ${modelLabel}` : `Add to ${modelLabel}`);
   }
-  return recordTitle(model, record, isAr);
+  const data = record.data ?? {};
+  const fields = model.schema.sections.flatMap((section) => section.fields);
+  const titleField = model.card_config?.title_field_id ? fields.find((f) => f.id === model.card_config.title_field_id) : undefined;
+  const fromTitle = titleField && titleField.type !== 'lookup' ? text(data[titleField.name]) : null;
+  if (fromTitle) return fromTitle;
+  for (const slug of OWN_NAME_SLUGS) {
+    const own = text(data[slug]);
+    if (own) return own;
+  }
+  const job = RECORD_JOB_WORDS[model.name]?.[isAr ? 'ar' : 'en'] ?? modelLabel;
+  const lookups = [...(titleField?.type === 'lookup' ? [titleField] : []), ...fields.filter((f) => f.type === 'lookup')];
+  for (const field of lookups) {
+    const raw = data[field.name];
+    const id = typeof raw === 'string' ? raw : Array.isArray(raw) && typeof raw[0] === 'string' ? raw[0] : null;
+    if (!id || !field.lookup_model_id) continue;
+    const linkedModel = context.models?.find((m) => m.id === field.lookup_model_id);
+    const linked = context.records?.[field.lookup_model_id]?.find((r) => r.id === id);
+    if (!linked) continue;
+    const name = resolveLookupLabel(linked, field.lookup_display_field ?? 'name', { targetModel: linkedModel, allModels: context.models, allRecords: context.records });
+    if (name) return `${job} · ${name}`;
+  }
+  const firstText = fields.find((f) => f.type === 'text' && text(data[f.name]));
+  return firstText ? text(data[firstText.name])! : job;
 }
 
 export default function RecordFormPage() {
@@ -121,9 +168,10 @@ export default function RecordFormPage() {
 
 function GenericRecordFormPage() {
   const { modelName, recordId } = useParams();
-  const shellNavigation = useShellCarriesNavigation();
   const navigate = useNavigate();
   const location = useLocation();
+  // DB-UI-2, D1-BW-1: the page drops its own back and breadcrumb only where the top bar frames this path.
+  const shellNavigation = useShellCarriesNavigation(location.pathname);
   const returnTarget = useReturnTarget(modelName);
   const { t } = useTranslation();
   const {
@@ -1526,7 +1574,7 @@ function GenericRecordFormPage() {
     ? (isAr ? 'الإعدادات' : 'Settings')
     : exitPath === listPath ? modelLabel : (isAr ? 'رجوع' : 'Back');
   const Back = backIcon(standardDirection(lang));
-  const title = recordPageTitle(model, isNew ? null : existingRecord, isAr);
+  const title = recordPageTitle(model, isNew ? null : existingRecord, isAr, { models, records });
 
   const saveButton = !readOnly ? (
     <Button
@@ -1687,7 +1735,8 @@ function GenericRecordFormPage() {
 
   return (
     <div className={`records-screen${narrow ? ' records-screen--phone' : ''}`} dir={standardDirection(lang)} data-record-form={model.name}>
-      {isSettingsOnly && <BackToSettings />}
+      {/* The settings record's one back: the bar's «رجوع إلى الإعدادات» where it frames this page, else this link. */}
+      {isSettingsOnly && !shellNavigation && <BackToSettings />}
       {/* DB-UI-2: the app's top bar carries back and the breadcrumb (the model's list › this record), through this
           form's unsaved-changes guard; shown alone (a design preview), the page keeps its own. */}
       <ShellPageRegistration page={{
@@ -1695,6 +1744,7 @@ function GenericRecordFormPage() {
         name: title,
         back: { href: exitTarget, name: backLabel === modelLabel || isSettingsOnly ? backLabel : undefined, go: () => tryExit(() => leave()) },
         leave: tryExit,
+        recordForm: true,
       }} />
       {!shellNavigation && (
         <div>

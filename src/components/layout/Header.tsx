@@ -170,8 +170,6 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
   // keeps its title here until its screen moves to the standard.
   const lang = isAr ? 'ar' : 'en';
   const sectionNames = useSectionNames(lang);
-  // The bar carries back and the breadcrumb, so a page on the standard draws neither (DB-UI-2, DB-UI-3).
-  useShellBar();
   // The open page's own name and back, when it registered them (useShellPage): a record, a follow-up.
   const openPage = useOpenShellPage(location.pathname);
   const placeContext: PlaceContext = {
@@ -180,8 +178,20 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
       return model ? (isAr ? model.label_ar : model.label_en) : null;
     },
     pageName: openPage?.name,
+    recordForm: openPage?.recordForm,
+    // A client page is named by the client (D1-BW-3). Read when needed: the bar does not follow every record write.
+    recordName: (name, id) => {
+      const state = useAppStore.getState?.();
+      const model = state?.models.find((m) => m.name === name);
+      const row = model ? state?.records[model.id]?.find((r) => r.id === id) : undefined;
+      const value = row?.data?.client_name ?? row?.data?.name ?? row?.data?.title;
+      return typeof value === 'string' && value.trim() ? value.trim() : null;
+    },
   };
   const place = shellPlace(location.pathname, lang, sectionNames, placeContext);
+  // The bar frames this path and carries its back and breadcrumb, so the page draws neither (DB-UI-2, DB-UI-3); where
+  // it keeps its old title, the page keeps its own (D1-BW-1).
+  useShellBar(place ? location.pathname : null);
   // A record page's back goes where its own Back goes (useReturnTarget for its
   // model, or the page's own back with its guards), named for that page (F3, F5).
   const pathParts = location.pathname.split('/').filter(Boolean);
@@ -200,6 +210,26 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
     else navigate(href);
   };
   const Back = backIcon(isAr ? 'rtl' : 'ltr');
+  // D1-BW-3: on a computer the breadcrumb leads to the trail's parent; when the page's back goes somewhere else (a
+  // client page, a project), the bar also shows that back, as the phone bar does.
+  const trailParent = place?.record ? [...place.trail].reverse().find((crumb) => crumb.href)?.href : undefined;
+  const pathOf = (href: string) => (href.split(/[?#]/)[0] || '/').replace(/(.)\/+$/, '$1');
+  const backElsewhere = Boolean(place?.record) && (!trailParent || pathOf(back.href) !== pathOf(trailParent));
+  const backLink = (
+    <a
+      className="shell-bar__back"
+      href={back.href}
+      aria-label={back.label}
+      onClick={(event) => {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        back.go();
+      }}
+    >
+      <Back aria-hidden="true" />
+      <span>{back.name}</span>
+    </a>
+  );
   const [accountOpen, setAccountOpen] = useState(false);
   useEffect(() => { setAccountOpen(false); }, [location.pathname]);
 
@@ -303,21 +333,7 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
       <header className={`shell-bar shell-bar--phone safe-top sticky top-0 z-30 bg-cream-light/80 backdrop-blur-md ${hideOnPhone ? 'hidden' : ''}`} dir={isAr ? 'rtl' : 'ltr'}>
         <div className="shell-bar__row">
           <div className="shell-bar__start">
-            {place?.record ? (
-              <a
-                className="shell-bar__back"
-                href={back.href}
-                aria-label={back.label}
-                onClick={(event) => {
-                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                  event.preventDefault();
-                  back.go();
-                }}
-              >
-                <Back aria-hidden="true" />
-                <span>{back.name}</span>
-              </a>
-            ) : (
+            {place?.record ? backLink : (
               <>
                 {onMenuClick && (
                   <button type="button" onClick={onMenuClick} className="shell-bar__icon" aria-label={isAr ? 'فتح القائمة' : 'Open menu'}>
@@ -387,6 +403,7 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
     <header className="shell-bar shell-bar--computer safe-top sticky top-0 z-30 bg-cream-light/80 backdrop-blur-md" dir={isAr ? 'rtl' : 'ltr'}>
       <div className="shell-bar__row">
         <div className="shell-bar__start">
+          {place && backElsewhere && backLink}
           {place ? breadcrumb : title}
         </div>
         <div className="shell-bar__tools">

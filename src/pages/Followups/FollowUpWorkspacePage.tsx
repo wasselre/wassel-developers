@@ -186,7 +186,7 @@ export default function FollowUpWorkspacePage() {
 
   // DB-UI-2: the app's top bar carries back and the breadcrumb (Sales › My Work › the client), so the page draws
   // neither; the client's name is the breadcrumb's last crumb. Shown alone (a design preview), the page keeps its back.
-  const shellNavigation = useShellCarriesNavigation();
+  const shellNavigation = useShellCarriesNavigation(location.pathname);
   useShellPage(model && record && canView ? { path: location.pathname, name: missionClientName(ctx.client, draft, isAr).name } : null);
 
   const [showVisit, setShowVisit] = useState(false);

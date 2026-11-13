@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
 import { useAppStore } from '@/stores/appStore';
 import { usePermission } from '@/hooks/usePermission';
@@ -113,7 +113,8 @@ export default function ManualClientPage() {
   const isAr = language === 'ar';
   const t = TEXT[language];
   const narrow = useNarrowScreen();
-  const shellNavigation = useShellCarriesNavigation();
+  const { pathname } = useLocation();
+  const shellNavigation = useShellCarriesNavigation(pathname);
   const model = models.find((m) => m.name === 'clients');
   const canCreate = usePermission(model?.id ?? '', 'create');
   const navigate = useNavigate();

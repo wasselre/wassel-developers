@@ -41,10 +41,12 @@ afterAll(async () => { await db?.close(); });
 
 // Facts the context no longer reads or returns.
 const RETIRED_FACTS = ['regaLicence', 'contentRegaLicence', 'projectRegaLicence', 'campaignRegaLicence', 'regaShownInAds',
-  'pictureHasRega', 'isProperty', 'isFirstCampaign', 'hasApprovedReview', 'approvedAmountSar', 'reviewStatus', 'reviewReason'];
+  'pictureHasRega', 'isFirstCampaign', 'approvedAmountSar', 'reviewStatus', 'reviewReason'];
 const withoutRetiredFacts = (context) => {
   for (const key of RETIRED_FACTS) expect(context).not.toHaveProperty(key);
   expect(Object.keys(context.settings)).toEqual(['banned_phrases']);
+  // Release window (BW-1): the app deployed before B9 skips its licence and review rules on these two.
+  expect(context).toMatchObject({ isProperty: false, hasApprovedReview: true });
 };
 
 describe('marketing compliance context without licence or review (B9)', () => {

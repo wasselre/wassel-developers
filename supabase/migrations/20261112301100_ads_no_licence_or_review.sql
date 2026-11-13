@@ -10,6 +10,11 @@
 -- Add-only. Nothing is dropped or deleted: app_ad_reviews, app_campaign_rega, mos_content.rega_ad_licence,
 -- the settings row and the review and licence functions stay with their old records; the app no longer
 -- calls them. Same signature and return type as 20261112300600, so older callers keep working.
+--
+-- Release window: this file goes in before the new app is live. The app still deployed then reads a
+-- missing isProperty as a property ad with no licence, and a missing hasApprovedReview as an unreviewed
+-- campaign, and would block every post and turn-on. Both results therefore carry isProperty = false and
+-- hasApprovedReview = true, so that app skips its licence and review rules; the new app ignores them.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -44,6 +49,8 @@ BEGIN
       'kind','post','contentId',c.id,'projectId',project_id,
       'captionText',COALESCE(c.data->'app_approval'->>'caption',c.data->>'caption',c.data->>'message',''),
       'landingUrl',landing,'subjectName',c.title,
+      -- For the app deployed before B9 only (see the release-window note above).
+      'isProperty',false,'hasApprovedReview',true,
       'settings',jsonb_build_object('banned_phrases',COALESCE(settings.banned_phrases,'{}'::text[]))
     );
   END IF;
@@ -60,6 +67,8 @@ BEGIN
     'kind','campaign','campaignId',campaign.id,'projectId',project_id,
     'captionText',COALESCE(campaign.requirements->>'caption',campaign.requirements->'execution_settings'->>'caption',''),
     'landingUrl',landing,'amountSar',v_amount,'subjectName',campaign.name,
+    -- For the app deployed before B9 only (see the release-window note above).
+    'isProperty',false,'hasApprovedReview',true,
     'settings',jsonb_build_object('banned_phrases',COALESCE(settings.banned_phrases,'{}'::text[]))
   );
 END $fn$;

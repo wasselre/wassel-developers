@@ -34,11 +34,11 @@ export function useCampaignSpendCheck({ campaignId, spends, amountSar, dailyBudg
       {turningOn && dailyBudget && (
         <p className="app-muted">{s.text("تستخدم هذه الحملة ميزانية يومية، ووصل يدعم الميزانية الكاملة فقط. غيّرها في ميتا إلى ميزانية كاملة مع تاريخ انتهاء، ثم شغّلها من هنا.", "This campaign uses a daily budget, and Wassel supports lifetime budgets only. Change it at Meta to a lifetime budget with an end date, then turn it on here.")}</p>
       )}
-      {spends && (
+      {turningOn && (
         <p className="app-muted">{s.text("إذا كانت وصل تدفع لحساب الإعلانات هذا، تُحجز الميزانية مع رسوم خدمة وصل من المحفظة قبل الإرسال، ويعود الباقي بعد انتهاء الحملة بثلاثة أيام. الحساب المملوك لشركتكم يدفع لميتا مباشرة ولا يُحجز له شيء.", "If Wassel pays for this ad account, the budget plus Wassel's service fee is held from the wallet before anything is sent, and the rest comes back 3 days after the campaign ends. An ad account your company owns pays Meta directly, and nothing is held.")}</p>
       )}
       {spends && !campaignId && (
-        <div className="app-notice"><AlertCircle size={17} aria-hidden="true" /><span>{s.text("اربط هذه الحملة بحملة في وصل أولاً حتى يُسجَّل إنفاقها عليها.", "Match this campaign to a campaign in Wassel first, so its spending is recorded against it.")}</span></div>
+        <div className="app-notice"><AlertCircle size={17} aria-hidden="true" /><span>{s.text("اربط هذه الحملة بحملة في وصل أولاً حتى نتحقق من تصاميمها ونربط نتائجها بها.", "Match this campaign to a campaign in Wassel first, so its designs can be checked and its results linked to it.")}</span></div>
       )}
       {checks && campaignId && (
         <PreflightPanel ar={s.ar} result={check} loading={preflight.loading} error={preflight.error} onRetry={() => void preflight.reload()} />

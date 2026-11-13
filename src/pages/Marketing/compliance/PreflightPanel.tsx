@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { AlertCircle, CheckCircle2, RefreshCw } from 'lucide-react';
 import { issueText, type PreflightResult } from '@/lib/marketingCompliance/preflight';
 
@@ -22,10 +23,11 @@ export function PreflightPanel({
 }: PreflightPanelProps) {
   const text = (arabic: string, english: string) => ar ? arabic : english;
   const clear = Boolean(result && !result.blocked.length);
+  const titleId = useId();
   return (
-    <section className="app-card" dir={ar ? 'rtl' : 'ltr'} aria-labelledby="marketing-preflight-title">
+    <section className="app-card" dir={ar ? 'rtl' : 'ltr'} aria-labelledby={titleId}>
       <div className="app-section-head">
-        <h3 className="app-panel-title" id="marketing-preflight-title">
+        <h3 className="app-panel-title" id={titleId}>
           {text('فحص قبل النشر', 'Pre-publication check')}
         </h3>
         {result && !loading && !error && (
@@ -36,8 +38,8 @@ export function PreflightPanel({
       </div>
       {loading && (
         <div className="app-stack" role="status" aria-busy="true">
-          <div className="h-5 w-2/3 animate-pulse rounded-xl bg-[#E8D9C0]" aria-hidden="true" />
-          <div className="h-12 animate-pulse rounded-xl bg-[#E8D9C0]" aria-hidden="true" />
+          <div className="h-5 w-2/3 animate-pulse rounded-xl bg-sand" aria-hidden="true" />
+          <div className="h-12 animate-pulse rounded-xl bg-sand" aria-hidden="true" />
           <div className="app-sidebar-note">{text('جارٍ قراءة النص ورابط صفحة الهبوط…', 'Reading the copy and the landing-page link…')}</div>
         </div>
       )}

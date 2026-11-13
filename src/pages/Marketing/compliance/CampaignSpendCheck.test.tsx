@@ -53,17 +53,18 @@ describe('useCampaignSpendCheck (owner decision, 13 November 2026)', () => {
     expect(run({}, firstCampaign({ captionText: 'عائد مضمون' })).blocked).toBe(true);
   });
 
-  it('runs no check on a budget raise, as the server does, and still explains the hold', () => {
+  it('runs no check on a budget raise, as the server does, and leaves the hold to the dialog own notice', () => {
     const { blocked, html } = run({ turningOn: false }, firstCampaign({ captionText: 'عائد مضمون' }));
     expect(preflight.enabled).toEqual([false]);
     expect(blocked).toBe(false);
-    expect(html).toContain('تُحجز الميزانية');
+    // The budget dialog shows its own hold warning; this muted note would only repeat it.
+    expect(html).not.toContain('تُحجز الميزانية');
     expect(html).not.toContain('فحص قبل النشر');
   });
 
   it('needs the Meta campaign matched to a Wassel campaign, so its spending is recorded', () => {
     const { blocked, html } = run({ campaignId: null });
     expect(blocked).toBe(true);
-    expect(html).toContain('so its spending is recorded against it');
+    expect(html).toContain('so its designs can be checked and its results linked to it');
   });
 });

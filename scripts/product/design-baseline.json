@@ -359,7 +359,7 @@
     "src/components/agentQuestions/AgentQuestionItem.tsx": 4,
     "src/components/files/VideoTranscriptSection.tsx": 1,
     "src/components/interest/InterestTimeline.tsx": 3,
-    "src/components/interest/TrackedInterestList.tsx": 6,
+    "src/components/interest/TrackedInterestList.tsx": 4,
     "src/components/map/BaseMapView.tsx": 5,
     "src/components/map/useClientAreaLayer.ts": 1,
     "src/components/map/useMapElementLayers.ts": 1,

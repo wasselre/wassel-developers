@@ -43,12 +43,15 @@
 .chats-list__tabs { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .chats-list__tabs > .standard-tabs { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .chats-list__tabs .standard-tabs__control { padding-inline: var(--standard-space-12); flex: none; }
-.chats-list__tabs .standard-tabs__panel { flex: 1; min-height: 0; overflow-y: auto; padding: 0; margin: 0; }
-.chats-list__rows { display: flex; flex-direction: column; }
+.chats-list__tabs .standard-tabs__panel { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; position: relative; padding: 0; margin: 0; }
+/* DC-UI-2: the list holds its rows' hidden labels (absolutely placed); without a positioned box they escaped the
+   list's scroll box and stretched the whole page. */
+.chats-list__rows { display: flex; flex-direction: column; position: relative; }
 .chats-list__pager { padding: var(--standard-space-8) var(--standard-space-16); }
 .chats-list__items { list-style: none; margin: 0; padding: 0; }
 
 .chats-row {
+  position: relative;
   display: flex; align-items: flex-start; gap: var(--standard-space-12);
   width: 100%; min-height: 72px; box-sizing: border-box;
   padding: var(--standard-space-12) var(--standard-space-16);
@@ -194,7 +197,7 @@
 @media (min-width: 768px) {
   .chats-thread { border: 1px solid var(--standard-border-14); border-radius: var(--standard-radius-16); }
 }
-.chats-thread__scroll { flex: 1; overflow-y: auto; }
+.chats-thread__scroll { flex: 1; overflow-y: auto; overscroll-behavior: contain; position: relative; }
 .chats-thread__content { display: flex; flex-direction: column; gap: var(--standard-space-12); padding: var(--standard-space-12) var(--standard-space-16); }
 .chats-thread__older { display: flex; justify-content: center; }
 .chats-thread__day { display: flex; flex-direction: column; gap: var(--standard-space-8); }
@@ -608,3 +611,10 @@ button.chats-template:focus-visible { outline: 2px solid var(--standard-copper);
 .chats-head__interest .app-project-interest label { font-size: var(--standard-text-14); }
 .chats-head__interest .app-project-interest select { font-size: var(--standard-text-14); }
 .chats-head__interest .app-project-interest small { font-size: var(--standard-text-14); color: var(--standard-earth); }
+
+/* DC-UI-1: while a conversation is open the app's alerts (ui/Toast.tsx, fixed at the bottom) move to the top, under
+   the bars, so none ever sits over the message box; on a phone they keep inside the screen. */
+body:has(.chats-detail__composer) .wassel-toasts { bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 72px); max-width: min(480px, calc(100vw - 32px)); }
+@media (max-width: 767px) {
+  body:has(.chats-detail__composer) .wassel-toasts { inset-inline-start: 16px; }
+}

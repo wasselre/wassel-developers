@@ -611,10 +611,10 @@ async function checkLaptop(page, origin, [width, height], lang) {
  * FCL-UI-2: the task bar's row holds all its parts: every child of .chats-task__row lies inside the row and the window,
  * the late chip (with «+1» on a phone) is one line in its box, and the task's type keeps at least `minType` px.
  */
-async function checkTaskRow(page, origin, [width, height], lang, frame = false) {
-  const label = `chats-task-row-${width}x${height}-${lang}${frame ? '-sales' : ''}`;
+async function checkTaskRow(page, origin, [width, height], lang, frame = false, chat = 'client') {
+  const label = `chats-task-row-${width}x${height}-${lang}${frame ? '-sales' : ''}${chat === 'client' ? '' : `-${chat}`}`;
   await page.evaluate(() => { try { localStorage.clear(); } catch { /* none */ } });
-  await open(page, origin, width, `?open=client${frame ? '&frame=sales' : ''}${lang === 'en' ? '&lang=en' : ''}`, height);
+  await open(page, origin, width, `?open=${chat}${frame ? '&frame=sales' : ''}${lang === 'en' ? '&lang=en' : ''}`, height);
   const row = page.locator('.chats-task__row');
   await row.waitFor({ state: 'visible' });
   await settle(page, label);
@@ -639,9 +639,58 @@ async function checkTaskRow(page, origin, [width, height], lang, frame = false) 
   if (!m.chip || m.chip.height > 34 || m.chip.over > 1) throw new Error(`${label}: the late chip «${m.chip?.text}» is not one line in its box`);
   const phone = isPhone(width);
   if (phone && !m.chip.text.includes('+1')) throw new Error(`${label}: the phone's late chip «${m.chip.text}» does not say «+1»`);
+  // DC-UI-3: Noura's bar task is on time and her older call is 4 days late: the phone row shows the late pair, and
+  // the toggle's name says it in full.
+  if (phone && chat === 'waiting') {
+    if (!m.chip.text.includes(lang === 'en' ? '+1 · 4d late' : '+1 · متأخرة 4ي')) throw new Error(`${label}: the late pair reads «${m.chip.text}»`);
+    const toggleName = await page.locator('.chats-task__toggle').textContent();
+    if (!toggleName.includes(lang === 'en' ? '4 days late' : 'متأخرة 4 أيام')) throw new Error(`${label}: the toggle's name does not say how late («${toggleName}»)`);
+  }
   // About 6em of the 16 px type (a phone keeps at least 5em, 80 px).
   if (m.type < (phone ? 80 : 96)) throw new Error(`${label}: the task's type is ${m.type} px wide`);
   console.log(`ok ${label}: row ${m.rowWidth} px holds every part; chip «${m.chip.text}» one line; type ${m.type} px; action «${m.action}»`);
+}
+
+/**
+ * DC-UI-2: with a list longer than its pane (19 rows, the last ones unread) the page itself never scrolls in the
+ * Sales shell: the page is exactly the window's height and the message box stays on screen.
+ */
+async function checkPageFits(page, origin, [width, height], lang) {
+  const label = `chats-page-fits-${width}x${height}-${lang}`;
+  await open(page, origin, width, `?frame=sales&open=client&rows=many${lang === 'en' ? '&lang=en' : ''}`, height);
+  await page.locator('.chats-thread__scroll').waitFor({ state: 'visible' });
+  await settle(page, label);
+  const m = await page.evaluate(() => {
+    const rows = document.querySelectorAll('[data-chat-row]');
+    const lastUnread = !!rows[rows.length - 1]?.querySelector('.chats-row__unread');
+    window.scrollTo(0, 99999);
+    const scrolled = window.scrollY;
+    window.scrollTo(0, 0);
+    const composer = document.querySelector('.chats-detail__composer').getBoundingClientRect();
+    return { rows: rows.length, lastUnread, page: document.documentElement.scrollHeight, scrolled, composerBottom: Math.round(composer.bottom) };
+  });
+  if (m.rows < 16 || !m.lastUnread) throw new Error(`${label}: the long list is not set up (${m.rows} rows, last unread ${m.lastUnread})`);
+  if (m.page !== height || m.scrolled !== 0) throw new Error(`${label}: the page is ${m.page} px tall in a ${height} px window and scrolls ${m.scrolled} px`);
+  if (m.composerBottom > height) throw new Error(`${label}: the message box ends at ${m.composerBottom}, below the window`);
+  console.log(`ok ${label}: ${m.rows} rows (the last unread); the page is the window's ${height} px and does not scroll; the message box in view`);
+}
+
+/** DC-UI-1: an app alert (the sync failure TEST shows on opening a chat) never sits over the message box. */
+async function checkAlertPlacement(page, origin, [width, height], lang, frame) {
+  const label = `chats-alert-${width}x${height}-${lang}${frame ? '-sales' : ''}`;
+  await open(page, origin, width, `?open=client&toast=sync${frame ? '&frame=sales' : ''}${lang === 'en' ? '&lang=en' : ''}`, height);
+  await page.locator('.wassel-toasts').waitFor({ state: 'visible' });
+  await page.locator('.chats-detail__composer').waitFor({ state: 'visible' });
+  await settle(page, label);
+  const m = await page.evaluate(() => {
+    const t = document.querySelector('.wassel-toasts').getBoundingClientRect();
+    const c = document.querySelector('.chats-detail__composer').getBoundingClientRect();
+    const overlap = Math.max(0, Math.min(t.right, c.right) - Math.max(t.left, c.left)) * Math.max(0, Math.min(t.bottom, c.bottom) - Math.max(t.top, c.top));
+    return { overlap, inside: t.left >= -0.5 && t.right <= window.innerWidth + 0.5, composerOn: c.top >= 0 && c.bottom <= window.innerHeight + 0.5, toast: `${Math.round(t.top)}-${Math.round(t.bottom)}`, composer: `${Math.round(c.top)}-${Math.round(c.bottom)}` };
+  });
+  if (m.overlap > 0) throw new Error(`${label}: the alert (${m.toast}) sits over the message box (${m.composer})`);
+  if (!m.inside || !m.composerOn) throw new Error(`${label}: the alert leaves the screen or the message box is off it`);
+  console.log(`ok ${label}: the alert at ${m.toast} px, the message box at ${m.composer} px, apart`);
 }
 
 /** BW-FCL-1: on a computer the project page opened from a chat sits beside the app's side menu, not under it. */
@@ -749,7 +798,12 @@ async function main() {
     }
     for (const size of [[1280, 800], [1366, 768], [1366, 900]]) for (const lang of ['ar', 'en']) await checkLaptop(page, server.origin, size, lang);
     for (const lang of ['ar', 'en']) await checkLaptopLayer(page, server.origin, lang);
-    for (const width of [360, 390]) for (const lang of ['ar', 'en']) await checkTaskRow(page, server.origin, [width, 844], lang);
+    for (const size of [[1280, 800], [1366, 768], [1366, 900]]) for (const lang of ['ar', 'en']) await checkPageFits(page, server.origin, size, lang);
+    for (const lang of ['ar', 'en']) {
+      for (const size of [[360, 740], [390, 844]]) await checkAlertPlacement(page, server.origin, size, lang, false);
+      for (const size of [[1366, 768], [1280, 800]]) await checkAlertPlacement(page, server.origin, size, lang, true);
+    }
+    for (const width of [360, 390]) for (const lang of ['ar', 'en']) for (const chat of ['client', 'waiting']) await checkTaskRow(page, server.origin, [width, 844], lang, false, chat);
     for (const lang of ['ar', 'en']) {
       await checkTaskRow(page, server.origin, [1366, 900], lang);
       await checkTaskRow(page, server.origin, [1280, 800], lang, true);

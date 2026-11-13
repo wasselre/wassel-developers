@@ -27,7 +27,7 @@ const modelId = (name: string) => {
   return model.id;
 };
 
-export function buildChatsFixture({ status = 'ready', now = new Date(), origin = '' }: { status?: ChatsStatus; now?: Date; origin?: string } = {}) {
+export function buildChatsFixture({ status = 'ready', now = new Date(), origin = '', many = false }: { status?: ChatsStatus; now?: Date; origin?: string; many?: boolean } = {}) {
   const at = (minutes: number) => new Date(now.getTime() + minutes * 60_000).toISOString();
   const records: Record<string, AppRecord[]> = Object.fromEntries(SEED_MODELS.map((m) => [m.id, []]));
   const row = (model: string, n: number, data: Record<string, unknown>, extra: Partial<AppRecord> = {}) => {
@@ -77,6 +77,19 @@ export function buildChatsFixture({ status = 'ready', now = new Date(), origin =
     });
   }
 
+  // DC-UI-2: a long list (?rows=many): 14 older contacts, the oldest ones unread, so the list's last rows carry
+  // the hidden unread labels as on TEST.
+  if (many && status !== 'empty') {
+    for (let k = 0; k < 14; k += 1) {
+      const n = 320 + k;
+      row('chats', n, {
+        wid: `9665000001${String(k).padStart(2, '0')}@c.us`, name: `جهة اتصال ${k + 1} (تجريبي)`, phone: `+9665000001${String(k).padStart(2, '0')}`,
+        kind: 'user', status: 'active', device_id: 'app_sales', last_message_at: at(-60 * 24 * (6 + k)), last_message_flow: 'in',
+        last_message_preview: 'رسالة قديمة (تجريبي)', unread_count: k >= 10 ? k - 8 : 0,
+      });
+    }
+  }
+
   // Sara's task is late by about two hours; Noura's waits on the customer.
   row('followups', 401, {
     client_id: id(201), client_name: 'سارة القحطاني (تجريبي)', client_phone: '+966500000001', sales_rep: id(1),
@@ -87,6 +100,11 @@ export function buildChatsFixture({ status = 'ready', now = new Date(), origin =
     client_id: id(201), client_name: 'سارة القحطاني (تجريبي)', client_phone: '+966500000001', sales_rep: id(1),
     followup_type: ['no_show_recovery_call'], followup_status: 'open', scheduled_datetime: at(-60 * 24 * 3 - 30), followup_number: 1,
   }, { created_at: at(-60 * 24 * 4) });
+  // DC-UI-3: Noura's bar task is on time, but an older call of hers is four days late.
+  row('followups', 404, {
+    client_id: id(202), client_name: 'نورة العتيبي (تجريبي)', client_phone: '+966500000002', sales_rep: id(1),
+    followup_type: ['no_show_recovery_call'], followup_status: 'open', scheduled_datetime: at(-60 * 24 * 4 - 30), followup_number: 1,
+  }, { created_at: at(-60 * 24 * 5) });
   row('followups', 402, {
     client_id: id(202), client_name: 'نورة العتيبي (تجريبي)', client_phone: '+966500000002', sales_rep: id(1),
     followup_type: ['whatsapp_follow_up'], followup_status: 'in_progress', scheduled_datetime: at(120), whatsapp_state: 'message_sent_waiting_response', followup_number: 1,

@@ -16,6 +16,7 @@ import { ChatsBasePathContext, SALES_CHATS_BASE } from '@/pages/Chats/chatsBaseP
 import Header from '@/components/layout/Header';
 import Sidebar from '@/components/layout/Sidebar';
 import { SalesWhatsAppFrame } from '@/pages/Sales/SalesWorkspace';
+import ToastContainer from '@/components/ui/Toast';
 import ChatTemplateFormPage from '@/pages/Chats/ChatTemplateFormPage';
 import LogInteractionModal from '@/pages/Chats/components/LogInteractionModal';
 import ProjectMessageGeneratorModal from '@/pages/Chats/components/ProjectMessageGeneratorModal';
@@ -37,6 +38,8 @@ if (!import.meta.env.DEV) throw new Error('The Chats design preview is developme
  *   ?record=<template>    the template page for a template (contact, project, media) or new
  *   ?status=loading|empty|failed   the states (S1–S3)
  *   ?lang=en              English
+ *   ?toast=sync           the app's own alert shows TEST's sync failure (DC-UI-1), to check where it sits
+ *   ?rows=many           19 conversations, the oldest unread (the list longer than its pane)
  *   ?frame=sales          the inbox where the app puts it: the real side menu, top bar (Header) and Sales section bar
  *                         (SalesWhatsAppFrame) around the embedded inbox, so a laptop's height is measured as it is
  *   ?fail=save            every save is refused by the sample server; ?fail=send fails every send; ?fail=act refuses
@@ -121,7 +124,7 @@ window.WebSocket = class {
   }
 } as unknown as typeof WebSocket;
 
-const fixture = buildChatsFixture({ status, origin: window.location.origin });
+const fixture = buildChatsFixture({ status, origin: window.location.origin, many: params.get('rows') === 'many' });
 // The client's page opened over a chat reads the person's access like the app does: the client page preview's
 // sample access, as the company owner so every sample workspace (our projects for the generator) is visible, answered
 // in the page.
@@ -204,6 +207,9 @@ useAppStore.setState({
   addToast: (message: string) => { (window as unknown as { __previewToasts: string[] }).__previewToasts.push(message); },
 } as never);
 (window as unknown as { __previewToasts: string[] }).__previewToasts = [];
+const showToasts = params.get('toast') === 'sync';
+// DC-UI-1: the message appStore's sync reporter shows on TEST when clearing the unread count is refused.
+if (showToasts) useAppStore.setState({ toasts: [{ id: 'sample-sync', type: 'error', message: 'Server sync failed (records): new row violates row-level security policy for table "records" (sample)' }] } as never);
 void i18n.changeLanguage(language);
 
 /** Stands in for a page the screen opens (a client, the templates list); back returns to where the person was (F5). */
@@ -250,6 +256,7 @@ function SalesShell() {
       <Sidebar mobileOpen={menuOpen} onMobileClose={() => setMenuOpen(false)} />
       <div className="main-content">
         <Header onMenuClick={() => setMenuOpen(true)} />
+        {showToasts && <ToastContainer />}
         <main className="safe-bottom px-4 md:px-8 py-6">
           <SalesWhatsAppFrame isAr={lang === 'ar'}>
             <ChatsBasePathContext.Provider value={SALES_CHATS_BASE}><ChatsSplitPage embedded /></ChatsBasePathContext.Provider>
@@ -297,6 +304,7 @@ function Preview() {
         <p className="design-chats__note">
           {isAr ? 'معاينة محلية · بيانات تجريبية · لا اتصال بالشبكة' : 'Local preview · sample data · no network'}
         </p>
+        {showToasts && <ToastContainer />}
         <main className="design-chats__main" style={{ '--app-height': 'calc(100dvh - 44px)' } as React.CSSProperties}>
           <Routes>
             <Route path="/" element={first} />

@@ -162,10 +162,19 @@ export default function ChatTaskBar({
             <Chevron aria-hidden="true" className="chats-task__icon" />
             {/* The task's type alone fits the phone's one row; the full line is read out. */}
             <span className="chats-task__title"><span className="standard-visually-hidden">{t('chats.task.current', { type: '' })}</span>{typeLabel}</span>
-            {/* A phone's one row says «+N» more open tasks; the button with how late they are is under the tap. */}
-            {phoneCount && !(lateBy > 60_000) && <span className="chats-task__badge">{count}</span>}
+            {/* The toggle's name says the other open tasks in full (DC-BW-1). */}
+            {phoneCount && <span className="standard-visually-hidden"> · {othersText}</span>}
+            {/* A phone's one row says «+N» more open tasks when the bar's own task is not late and none of them is. */}
+            {phoneCount && !(lateBy > 60_000) && !(otherLate > 60_000) && <span className="chats-task__badge" aria-hidden="true">{count}</span>}
           </button>
           {late}
+          {/* DC-UI-3: the bar's own task is on time but another open task is late: the late pair, «+1 · متأخرة 4ي». */}
+          {phoneCount && !(lateBy > 60_000) && otherLate > 60_000 && (
+            <StatusChip tone="danger">
+              <span aria-hidden="true">{count} · <Num>{shortLate(otherLate, isAr)}</Num></span>
+              <span className="standard-visually-hidden">{othersText}</span>
+            </StatusChip>
+          )}
           {!phone && more}
           {action}
         </div>

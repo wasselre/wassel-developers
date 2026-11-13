@@ -1,5 +1,6 @@
 /// <reference types="vitest/config" />
-import { defineConfig, loadEnv, type Plugin } from 'vite';
+import { appendFileSync } from 'node:fs';
+import { createLogger, defineConfig, loadEnv, type Logger, type Plugin } from 'vite';
 import { configDefaults } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import path from 'path';
@@ -67,6 +68,27 @@ function localApiPlugin(names: string[], env: Record<string, string>): Plugin {
   };
 }
 
+/**
+ * The rendered design checks start Vite with its output ignored. When DESIGN_VITE_LOG names a file (set by
+ * scripts/product/check-design-screens.mjs for each check), Vite's messages also go there, so a failed check can show
+ * what the server did meanwhile: a dependency optimised mid-run, a reload it asked for, an error it hit.
+ */
+function designCheckLogger(file: string | undefined): Logger | undefined {
+  if (!file) return undefined;
+  const logger = createLogger('info', { allowClearScreen: false });
+  const write = (level: string, message: string) => {
+    try {
+      appendFileSync(file, `${new Date().toISOString()} ${level} ${message.replace(/\x1b\[[0-9;]*m/g, '').trim()}\n`);
+    } catch { /* the log is only an aid */ }
+  };
+  const { info, warn, warnOnce, error } = logger;
+  logger.info = (message, options) => { write('info', message); info(message, options); };
+  logger.warn = (message, options) => { write('warn', message); warn(message, options); };
+  logger.warnOnce = (message, options) => { write('warn', message); warnOnce(message, options); };
+  logger.error = (message, options) => { write('error', message); error(message, options); };
+  return logger;
+}
+
 // Tests run as a clearly fake company: the guards need a deployment to compare with.
 const FAKE_REF = 'faketestproject00000';
 const FAKE_DEPLOYMENT = {
@@ -107,6 +129,7 @@ export default defineConfig(({ command, mode }) => {
   const apiProxy = '';
   const localApis = (devEnv.WASSEL_DEV_LOCAL_API ?? '').split(',').map((s) => s.trim()).filter((s) => /^[a-z0-9/-]+$/i.test(s));
   return {
+  customLogger: command === 'serve' ? designCheckLogger(process.env.DESIGN_VITE_LOG?.trim()) : undefined,
   plugins: [react(), ...(localApis.length ? [localApiPlugin(localApis, devEnv)] : [])],
   // Honor an assigned PORT (Claude preview tooling / parallel worktree dev
   // servers all sharing one machine) — falls back to the historical fixed

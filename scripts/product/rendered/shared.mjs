@@ -130,7 +130,9 @@ async function openPage(browser, width, height, query) {
     if (target.origin !== origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
   });
   await page.goto(`${origin}${previewPath}${query}`, { waitUntil: 'networkidle' });
-  await page.locator('[data-ready="true"]').waitFor({ state: 'attached', timeout: 15000 });
+  // The first load of a view runs its modules for the first time; at DESIGN_CPU_THROTTLE=6 on a busy machine that took
+  // over 15 s (the list view). The wait is still on the page's own readiness, with room for a slow machine.
+  await page.locator('[data-ready="true"]').waitFor({ state: 'attached', timeout: 60000 });
   await page.evaluate(() => document.fonts.ready);
   await settle(page, query);
   return { page, context, errors };

@@ -116,6 +116,18 @@ describe('shellTrail', () => {
     for (const path of ['/model/chats/1', '/model/chats', '/model/all_projects/1', '/model/our_projects', '/model/chat_templates/new', '/model/clients']) {
       expect(recordPageKind(path), path).toBeNull();
     }
+    // D1-BW-1: a project's «مشروع جديد» and its full form (?generic=1) are framed once the record form says it is open.
+    const projects = (name: string) => (name === 'all_projects' ? 'المشاريع' : null);
+    expect(shellPlace('/model/all_projects/new', 'ar', {}, { modelLabel: projects })).toBeNull();
+    expect(shellPlace('/model/all_projects/new', 'ar', {}, { modelLabel: projects, recordForm: true, pageName: 'مشروع جديد' })).toMatchObject({
+      record: true, trail: [{ label: 'المشاريع', href: '/model/all_projects' }, { label: 'مشروع جديد' }],
+    });
+    expect(shellPlace('/model/all_projects/p1?generic=1', 'ar', {}, { modelLabel: projects, recordForm: true, pageName: 'برج' })?.trail.at(-1)).toEqual({ label: 'برج' });
+    expect(shellPlace('/model/chats/1', 'ar', {}, { modelLabel: () => 'المحادثات', recordForm: true })).toBeNull();
+    // The settings record: its trail goes to Settings, where its back goes.
+    expect(shellPlace('/model/site_settings/s1', 'en', {}, { modelLabel: () => 'Site settings', pageName: 'Website' })?.trail).toEqual([
+      { label: 'Settings', href: '/settings' }, { label: 'Website' },
+    ]);
     // DB-UI-3: the new-client form's own breadcrumb is gone; the bar names it.
     expect(shellPlace('/model/clients/new', 'ar')?.trail.at(-1)).toEqual({ label: 'عميل جديد' });
   });
@@ -128,6 +140,10 @@ describe('shellTrail', () => {
     expect(placeName('/model/units', 'ar')).toBeNull();
     expect(placeName('/model/units?q=1', 'ar', {}, { modelLabel: () => 'الوحدات' })).toBe('الوحدات');
     expect(placeName('/sales-workspace/work-queue', 'en')).toBe('My Work');
+    // D1-BW-3: a client page by the client's name.
+    expect(placeName('/model/clients/42?tab=x', 'ar', {}, { recordName: (m, id) => (m === 'clients' && id === '42' ? 'سارة' : null) })).toBe('سارة');
+    expect(placeName('/model/clients/new', 'ar', {}, { recordName: () => 'x' })).toBeNull();
+    expect(placeName('/settings', 'ar')).toBe('الإعدادات');
   });
 });
 
@@ -287,6 +303,15 @@ describe('Header (F2, F3, B3.2)', () => {
     } finally {
       state.value.models = [];
     }
+  });
+
+  it('shows back on a computer too when it goes somewhere other than the trail\'s parent (D1-BW-3)', () => {
+    // The page's back (mocked) goes to the clients list: from a follow-up that is off the trail (Sales › My Work) …
+    const followup = at('/model/followups/1', <Header onMenuClick={() => undefined} />);
+    expect(followup).toContain('class="shell-bar__back" href="/sales-workspace/clients" aria-label="رجوع إلى العملاء"');
+    expect(followup).toContain('shell-bar__breadcrumb');
+    // … but on a client page it is the trail's parent, so the breadcrumb alone carries it.
+    expect(at('/model/clients/42', <Header onMenuClick={() => undefined} />)).not.toContain('shell-bar__back');
   });
 
   it('puts back, named for where it goes, in the phone bar of a record page (F3)', () => {

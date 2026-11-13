@@ -63,6 +63,20 @@ const SCREENS = [
     crumbs: { ar: ['عقارات تجريبية', 'إضافة إلى عقارات تجريبية'], en: ['Sample properties', 'Add to Sample properties'] },
     title: { ar: 'إضافة إلى عقارات تجريبية', en: 'Add to Sample properties' },
   },
+  // D1-BW-1: a project's «مشروع جديد» and its full form are the record form on a model whose other pages are not on
+  // the frame: one back (the bar's) and one h1 all the same.
+  {
+    screen: 'project-new', framed: true, record: true, page: true, own: { ar: ['جميع المشاريع'], en: ['All Projects'] },
+    back: { ar: 'رجوع إلى جميع المشاريع', en: 'Back to All Projects' },
+    crumbs: { ar: ['جميع المشاريع', 'إضافة إلى جميع المشاريع'], en: ['All Projects', 'Add to All Projects'] },
+    title: { ar: 'إضافة إلى جميع المشاريع', en: 'Add to All Projects' },
+  },
+  {
+    screen: 'project-edit', framed: true, record: true, page: true, own: { ar: ['جميع المشاريع'], en: ['All Projects'] },
+    back: { ar: 'رجوع إلى جميع المشاريع', en: 'Back to All Projects' },
+    crumbs: { ar: ['جميع المشاريع', 'مشروع تجريبي أ'], en: ['All Projects', 'مشروع تجريبي أ'] },
+    title: { ar: 'مشروع تجريبي أ', en: 'مشروع تجريبي أ' },
+  },
   { screen: 'inventory', framed: true },
   { screen: 'settings', framed: false },
 ];
@@ -271,7 +285,7 @@ async function nothingCut(page, selector, label) {
   if (cut.length) throw new Error(`${label}: cut-off ${cut.slice(0, 5).join(', ')}`);
 }
 
-async function checkScreen(browser, { screen, framed, record, tabs, active, back, crumbs, title, page: realPage, today }, [width, height], lang) {
+async function checkScreen(browser, { screen, framed, record, tabs, active, back, crumbs, title, own: ownNames, page: realPage, today }, [width, height], lang) {
   const phone = width < 768;
   const label = `${screen} ${width}x${height} ${lang}`;
   const opened = await openPage(browser, width, height, `screen=${screen}${lang === 'en' ? '&lang=en' : ''}`);
@@ -335,7 +349,7 @@ async function checkScreen(browser, { screen, framed, record, tabs, active, back
       // The record form's own back row is gone: the only way back is the bar's (DB-UI-2).
       const own = await page.locator('main button, main a').evaluateAll((elements, names) => elements
         .filter((element) => element.getBoundingClientRect().width > 0 && names.includes(element.textContent?.trim()))
-        .map((element) => element.textContent?.trim()), [lang === 'ar' ? 'رجوع' : 'Back', lang === 'ar' ? 'عقارات تجريبية' : 'Sample properties']);
+        .map((element) => element.textContent?.trim()), [lang === 'ar' ? 'رجوع' : 'Back', ...(ownNames ? ownNames[lang] : [lang === 'ar' ? 'عقارات تجريبية' : 'Sample properties'])]);
       if (own.length) throw new Error(`${label}: the page still has its own back «${own.join(', ')}»`);
     }
     if (today) await checkToday(page, phone, lang, label);
@@ -429,15 +443,30 @@ async function checkToday(page, phone, lang, label) {
       copper: texts.filter((t) => t.color === 'rgb(184, 115, 79)').map((t) => t.text),
       oldPills: main.querySelectorAll('.rounded-full.font-semibold').length,
       links: [...main.querySelectorAll('a.standard-button--quiet')].map((a) => a.getAttribute('href')),
+      // D1-UI-2: each is worded as an action with the forward arrow, never a copy of its card's title.
+      repeated: [...main.querySelectorAll('a.standard-button--quiet')].filter((a) => !a.querySelector('svg')
+        || a.closest('section')?.querySelector('h3')?.textContent?.trim() === a.textContent?.trim()).map((a) => a.textContent?.trim()),
       refresh: [...main.querySelectorAll('button')].some((b) => /تحديث|Refresh/.test(b.textContent || '')),
       line: main.querySelector('.app-work-heading__text')?.textContent?.trim() ?? '',
     };
   });
+  // D1-UI-1: the line and «تحديث» start where the title starts (never centred under it on a phone).
+  const edges = await page.evaluate((rtl) => {
+    const start = (el) => { const r = el.getBoundingClientRect(); return rtl ? r.right : r.left; };
+    const h1 = document.querySelector('main h1');
+    const line = document.querySelector('main .app-work-heading__text');
+    const refresh = [...document.querySelectorAll('main .app-work-heading button')].find((b) => b.getBoundingClientRect().width > 0);
+    return { h1: h1 ? start(h1) : null, line: line ? start(line) : null, refresh: refresh ? start(refresh) : null };
+  }, lang === 'ar');
+  if (phone && [edges.line, edges.refresh].some((edge) => edge === null || Math.abs(edge - edges.h1) > 2)) {
+    throw new Error(`${label}: the heading's line or «تحديث» does not start with the title: ${JSON.stringify(edges)} (D1-UI-1)`);
+  }
   if (facts.eyebrows) throw new Error(`${label}: the page still draws its eyebrow under the frame's title (DB-UI-1)`);
   if (facts.headings.length) throw new Error(`${label}: a second heading «${facts.headings.join(', ')}» under the frame's title (DB-UI-1)`);
   if (!facts.refresh || !facts.line) throw new Error(`${label}: the page lost its line or «تحديث» (DB-UI-1)`);
   if (facts.small.length) throw new Error(`${label}: text under 13 px: ${facts.small.slice(0, 5).join(', ')} (DB-UI-6)`);
   if (facts.copper.length) throw new Error(`${label}: copper text: ${facts.copper.slice(0, 5).join(', ')} (DB-UI-6)`);
+  if (facts.repeated.length) throw new Error(`${label}: section buttons that repeat their card's title or have no arrow: ${facts.repeated.join(', ')} (D1-UI-2)`);
   if (facts.oldPills) throw new Error(`${label}: ${facts.oldPills} old pills instead of the standard chips (DB-UI-6)`);
   for (const href of ['/property-management/leasing', '/property-management/ejar', '/property-management/maintenance']) {
     if (!facts.links.includes(href)) throw new Error(`${label}: no section button to ${href} (DB-UI-6)`);

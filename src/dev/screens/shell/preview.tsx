@@ -43,20 +43,21 @@ if (!import.meta.env.DEV) throw new Error('Shell design preview is development-o
  *            `simple-hidden` a section the simple view leaves out (UI-SI-11); `property-today` the real Property
  *            management Today page (DB-UI-1, DB-UI-6); `followup` a follow-up opened from My Work (a stand-in page that
  *            names its client the way the follow-up workspace does); `records`, `record` and `record-new` the real
- *            records list and record form on the records preview's sample data (DB-UI-2)
+ *            records list and record form on the records preview's sample data (DB-UI-2); `project-new` and
+ *            `project-edit` the same record form on a sample project, whose other pages are not on the frame (D1-BW-1)
  *   ?preview=1    a profile preview is on (the banner and the exit control)
  *   ?lang=en      English
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
  */
 const params = new URLSearchParams(window.location.search);
-const SCREENS = ['sales', 'simple', 'simple-hidden', 'hr', 'property', 'property-today', 'legal', 'finance', 'client', 'new-client', 'followup', 'records', 'record', 'record-new', 'inventory', 'settings', 'whatsapp'] as const;
+const SCREENS = ['sales', 'simple', 'simple-hidden', 'hr', 'property', 'property-today', 'legal', 'finance', 'client', 'new-client', 'followup', 'records', 'record', 'record-new', 'project-new', 'project-edit', 'inventory', 'settings', 'whatsapp'] as const;
 type Screen = typeof SCREENS[number];
 const screen: Screen = SCREENS.find((value) => value === params.get('screen')) ?? 'sales';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
 const ME = 'sample-user';
 // The app's own words (i18n) in the preview's language, as the app sets them on sign-in.
 void i18n.changeLanguage(language);
-const RECORD_SCREENS: readonly Screen[] = ['records', 'record', 'record-new'];
+const RECORD_SCREENS: readonly Screen[] = ['records', 'record', 'record-new', 'project-new', 'project-edit'];
 const recordScreen = RECORD_SCREENS.includes(screen);
 
 const blocked = () => Promise.reject(new Error('The design preview makes no network requests.'));
@@ -107,8 +108,12 @@ useAppStore.setState({
  */
 const saves: unknown[] = [];
 (window as unknown as { shellPreview: unknown }).shellPreview = { saves };
+const recordsFixture = buildRecordsFixture({ status: 'ready', access: 'edit' });
+/** A sample project (all_projects): its «مشروع جديد» and full form are the generic record form (D1-BW-1). */
+const projectsModel = recordsFixture.models.find((m) => m.name === 'all_projects')!;
+const sampleProjectId = recordsFixture.records[projectsModel.id]![0]!.id;
 if (recordScreen) {
-  const fixture = buildRecordsFixture({ status: 'ready', access: 'edit' });
+  const fixture = recordsFixture;
   installAccessPreviewRpc(async (name) => {
     if (name === 'app_access_me') return fixture.access;
     if (name === 'app_modules_me') return [];
@@ -169,6 +174,8 @@ const PATHS: Record<Screen, string> = {
   records: `/model/${SAMPLE_MODEL}`,
   record: `/model/${SAMPLE_MODEL}/${sampleRecordId(1)}`,
   'record-new': `/model/${SAMPLE_MODEL}/new`,
+  'project-new': '/model/all_projects/new',
+  'project-edit': `/model/all_projects/${sampleProjectId}?generic=1`,
   inventory: '/projects-inventory',
   settings: '/settings',
   whatsapp: '/sales-workspace/whatsapp',

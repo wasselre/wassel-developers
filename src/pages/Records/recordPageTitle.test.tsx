@@ -11,7 +11,28 @@ describe('recordPageTitle', () => {
     const units = model('units', 'الوحدات', 'Units');
     expect(recordPageTitle(units, record({ unit_number: 'A-101' }), true)).toBe('A-101');
     expect(recordPageTitle(units, record({ title: 'شقة تجريبية' }), false)).toBe('شقة تجريبية');
-    expect(recordPageTitle(units, record({}), true)).toBe('الوحدات · 12345678');
+    expect(recordPageTitle(units, record({}), true)).toBe('وحدة');
+  });
+
+  it('never shows the id; names a record by the model title field, then the job and the person (D1-BW-2)', () => {
+    const clients = { id: 'm-clients', name: 'clients', label_ar: 'العملاء', label_en: 'Clients', schema: { sections: [{ fields: [{ id: 'f-name', name: 'client_name', type: 'text' }] }] } } as unknown as AppModel;
+    const sara = { id: 'c-1', data: { client_name: 'سارة' } } as unknown as AppRecord;
+    const visits = {
+      name: 'visits', label_ar: 'الزيارات', label_en: 'Visits', card_config: { title_field_id: 'f-note', shown_field_ids: [] },
+      schema: { sections: [{ fields: [
+        { id: 'f-note', name: 'visit_title', type: 'text' },
+        { id: 'f-client', name: 'client', type: 'lookup', lookup_model_id: 'm-clients', lookup_display_field: 'client_name' },
+        { id: 'f-internal', name: 'internal_ref', type: 'text' },
+      ] }] },
+    } as unknown as AppModel;
+    const context = { models: [clients], records: { 'm-clients': [sara] } };
+    expect(recordPageTitle(visits, record({ visit_title: 'زيارة الموقع', client: 'c-1' }), true, context)).toBe('زيارة الموقع');
+    expect(recordPageTitle(visits, record({ client: 'c-1', internal_ref: 'X-9' }), true, context)).toBe('زيارة · سارة');
+    expect(recordPageTitle(visits, record({ client: 'c-1' }), false, context)).toBe('Visit · سارة');
+    // The linked client not loaded: a text field, else the job alone, never the id.
+    expect(recordPageTitle(visits, record({ client: 'c-2', internal_ref: 'X-9' }), true, context)).toBe('X-9');
+    expect(recordPageTitle(visits, record({ client: 'c-2' }), true, context)).toBe('زيارة');
+    for (const isAr of [true, false]) expect(recordPageTitle(visits, record({}), isAr, context)).not.toContain('12345678');
   });
 
   it('names a new record by its job', () => {

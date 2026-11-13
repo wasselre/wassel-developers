@@ -33,14 +33,14 @@ afterEach(() => {
   resetShellPage();
 });
 
-function render(task: string, { shell, language = 'ar' }: { shell: boolean; language?: 'ar' | 'en' }) {
+function render(task: string, { shell, language = 'ar', framed }: { shell: boolean; language?: 'ar' | 'en'; framed?: string }) {
   const fixture = buildFollowupsFixture({ status: 'ready' });
   useAccessStore.setState({ me: fixture.access, status: 'ready', error: '' });
   useAppStore.setState({
     models: fixture.models, records: fixture.records, users: fixture.users, profiles: fixture.profiles,
     currentUserId: fixture.currentUserId, previewProfileId: null, initialized: fixture.initialized, language,
   });
-  resetShellPage(shell ? 1 : 0);
+  resetShellPage(framed ?? (shell ? `/model/followups/${task}` : null));
   return renderToStaticMarkup(
     <MemoryRouter initialEntries={[`/model/followups/${task}`]}>
       <Routes><Route path="/model/followups/:recordId" element={<FollowUpWorkspacePage />} /></Routes>
@@ -58,6 +58,10 @@ describe('the follow-up workspace in the app frame (DB-UI-2, DB-BW-3, DB-UI-7)',
       expect(render(task, { shell: true, language }), task).not.toContain(back);
       expect(render(task, { shell: false, language }), task).toContain('fu-page__top-row');
     }
+  });
+
+  it('keeps its back when the bar frames another page (D1-BW-1)', () => {
+    expect(render(TASK_BOOKING, { shell: false, framed: '/sales-workspace/work-queue' })).toContain('fu-page__top-row');
   });
 
   it.each(['ar', 'en'] as const)('names the job and the client in its one h1, never "Edit Record" (%s)', (language) => {

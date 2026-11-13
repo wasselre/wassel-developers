@@ -527,12 +527,20 @@ async function checkChipsInRoom(page, origin, lang) {
       const text = range.getBoundingClientRect();
       return chip.scrollHeight > chip.clientHeight + 1 || chip.scrollWidth > chip.clientWidth + 1 || text.height > box.height + 1 || range.getClientRects().length > 1 && text.height > 24;
     }).map((chip) => chip.textContent.trim());
-    return { scroll: scroll.scrollWidth, width: scroll.clientWidth, chips: chips.length, spill };
+    const result = { scroll: scroll.scrollWidth, width: scroll.clientWidth, chips: chips.length, spill, narrowest: -1 };
+    // The table's own narrowest width: with no room it shrinks to it and scrolls by the rest.
+    const width = scroll.style.width;
+    scroll.style.width = '300px';
+    result.narrowest = scroll.scrollWidth;
+    scroll.style.width = width;
+    return result;
   });
   if (room.width > 980) throw new Error(`${label}: the preview did not give the list the app's room (${room.width} px)`);
   if (!room.chips || room.spill.length) throw new Error(`${label}: chip text spills out of its chip: ${[...new Set(room.spill)].slice(0, 4).join(', ')}`);
   if (room.scroll > room.width + 1) throw new Error(`${label}: the table scrolls sideways (${room.scroll}/${room.width})`);
-  console.log(`ok ${label}: ${room.chips} state chips on one line inside their chips, the table fits ${room.width} px (${room.scroll}/${room.width})`);
+  // Room to spare, so wider fonts still fit: CI's Linux fonts needed about 45 px more than a Mac here (CI 43472087318).
+  if (room.narrowest < 0 || room.narrowest > room.width - 40) throw new Error(`${label}: the table has under 40 px to spare: needs ${room.narrowest} of ${room.width}`);
+  console.log(`ok ${label}: ${room.chips} state chips on one line inside their chips, the table fits ${room.width} px (${room.scroll}/${room.width}, needs ${room.narrowest})`);
 }
 
 async function main() {

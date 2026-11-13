@@ -105,6 +105,20 @@
   flex-direction: column;
 }
 
+/*
+ * Room for wider fonts: at 1366 the app leaves the list about 970 px. With the shared 224 px unit column and 128 px
+ * floors the English table needed 933 px on a Mac and 978 on CI's Linux fonts (CI 43472087318). The unit column wraps
+ * its name and context, and the state columns are sized by their chips, so their floors come down here.
+ */
+.pm-props__list .standard-data-list__table th,
+.pm-props__list .standard-data-list__table td {
+  min-width: 104px;
+}
+
+.pm-props__list .standard-data-list__table .standard-data-list__identifying {
+  min-width: 176px;
+}
+
 .pm-props__unit-name {
   overflow-wrap: anywhere;
 }

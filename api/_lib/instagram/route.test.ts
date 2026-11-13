@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { instagramAccount as account } from '../../../src/lib/isolation/deployment';
 import * as provider from './provider';
 import {
-  bridgeSelected, inHouseSwitchOn, isInHouseDestination, PUBLISH_PLATFORMS, registryConnections, resolveRoutes,
+  bridgeSelected, inHouseSwitchOn, isInHouseDestination, MetaChoiceNeeded, PUBLISH_PLATFORMS, registryConnections, resolveRoutes,
   type PublishPlatform, type RouteAccount, type RouteOptions,
 } from './route';
 
@@ -127,8 +127,59 @@ describe('switches and markers', () => {
     const filters: unknown[][] = [];
     const query = { select: () => query, eq: (...args: unknown[]) => { filters.push(args); return query; }, limit: async () => ({ data: rows, error: null }) };
     const db = { from: () => query } as unknown as SupabaseClient;
-    const found = await registryConnections(db)('tiktok');
+    const found = await registryConnections(db, Date.now, () => false)('tiktok');
     expect(found).toEqual([{ accountId: `inhouse:${uuid(1)}`, connectionId: uuid(1), externalId: 'a', handle: 'Fresh' }]);
     expect(filters).toEqual([['platform', 'tiktok'], ['account_kind', 'profile'], ['health', 'connected']]);
+  });
+});
+
+describe('Facebook and Instagram use the Page and account chosen for campaigns (B7)', () => {
+  const page = (id: number, external: string, mode: string) => ({ id: uuid(id), external_id: external, display_name: `Page ${external}`, health: 'connected', token_expires_at: null, scopes: [], mode });
+  function registry(rows: Record<string, unknown>[], identity: Record<string, unknown> | null) {
+    const db = {
+      from: (table: string) => {
+        if (table === 'app_meta_campaign_identity') {
+          const q = { select: () => q, limit: async () => ({ data: identity ? [identity] : [], error: null }) };
+          return q;
+        }
+        const q = { select: () => q, eq: () => q, limit: async () => ({ data: rows, error: null }) };
+        return q;
+      },
+    } as unknown as SupabaseClient;
+    return db;
+  }
+
+  it('counts a Page registered both as Wassel-managed and client-owned once, the client-owned row first', async () => {
+    const db = registry([page(1, '111', 'wassel_managed'), page(2, '111', 'client_owned')], null);
+    const found = await registryConnections(db, Date.now, () => false)('facebook');
+    expect(found).toEqual([{ accountId: `inhouse:${uuid(2)}`, connectionId: uuid(2), externalId: '111', handle: 'Page 111' }]);
+  });
+
+  it('with the picker off, two different Pages still ask for a choice', async () => {
+    const db = registry([page(1, '111', 'client_owned'), page(2, '222', 'client_owned')], null);
+    const routes = await resolveRoutes(options({ on: ['facebook'], connections: registryConnections(db, Date.now, () => false) }), ['facebook']);
+    expect(routes[0]).toMatchObject({ route: null, reason: 'several_accounts' });
+  });
+
+  it('with the picker on, posts go to the chosen Page and Instagram account', async () => {
+    const db = registry([page(1, '111', 'client_owned'), page(2, '222', 'client_owned')], { page_connection_id: uuid(2), ig_connection_id: uuid(1) });
+    const lookup = registryConnections(db, Date.now, () => true);
+    expect((await lookup('facebook')).map(a => a.connectionId)).toEqual([uuid(2)]);
+    expect((await lookup('instagram')).map(a => a.connectionId)).toEqual([uuid(1)]);
+    const routes = await resolveRoutes(options({ on: ['facebook'], connections: lookup }), ['facebook']);
+    expect(routes[0]).toMatchObject({ route: 'in_house', account: { connectionId: uuid(2), externalId: '222' } });
+  });
+
+  it('with the picker on and nothing chosen, asks to choose the Page and Instagram account', async () => {
+    const db = registry([page(1, '111', 'client_owned')], null);
+    const lookup = registryConnections(db, Date.now, () => true);
+    await expect(lookup('instagram')).rejects.toBeInstanceOf(MetaChoiceNeeded);
+    const routes = await resolveRoutes(options({ on: ['instagram'], connections: lookup }), ['instagram']);
+    expect(routes[0]).toMatchObject({ route: null, reason: 'several_accounts' });
+  });
+
+  it('with the picker on and no account connected at all, says to connect one', async () => {
+    const routes = await resolveRoutes(options({ on: ['facebook'], connections: registryConnections(registry([], null), Date.now, () => true) }), ['facebook']);
+    expect(routes[0]).toMatchObject({ route: null, reason: 'connect_account' });
   });
 });

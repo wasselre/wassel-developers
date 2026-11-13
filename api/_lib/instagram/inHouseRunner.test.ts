@@ -16,6 +16,7 @@ vi.mock('../social/adapters/registry.js', async importOriginal => ({
 }));
 vi.mock('../marketingCompliance/assertPreflight.js', () => ({ assertPreflight: mocks.preflight }));
 
+import { marketingErrorText } from '../../../src/lib/marketingOS/errors';
 import { drain, IN_HOUSE_LATE_MS, inHouseResultFor, lateNote, runJob } from './runner';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -94,9 +95,11 @@ describe('publishing through Wassel\'s own connection', () => {
   it('says how late a post went out when the check ran late', async () => {
     const f = database();
     await runJob(f.db, job({}, NOW - 2 * 3_600_000), undefined, NOW);
-    expect(f.last()).toMatchObject({ status: 'posted', error: 'Published 2 hours late, because the publishing check ran late.' });
+    expect(f.last()).toMatchObject({ status: 'posted', error: 'INSTAGRAM:PUBLISHED_LATE 120' });
     expect(lateNote(new Date(NOW - 10 * 60_000).toISOString(), NOW)).toBeNull();
-    expect(lateNote(new Date(NOW - 45 * 60_000).toISOString(), NOW)).toBe('Published 45 minutes late, because the publishing check ran late.');
+    expect(lateNote(new Date(NOW - 45 * 60_000).toISOString(), NOW)).toBe('INSTAGRAM:PUBLISHED_LATE 45');
+    expect(marketingErrorText('INSTAGRAM:PUBLISHED_LATE 125', false)).toBe('Published 2 hours 5 minutes late, because the publishing check ran late.');
+    expect(marketingErrorText('INSTAGRAM:PUBLISHED_LATE 120', true)).toBe('نُشر متأخرًا ساعتين لأن فحص النشر تأخر.');
   });
 
   it('sends nothing when the platform\'s own switch was turned off while the post waited', async () => {

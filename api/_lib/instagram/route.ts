@@ -9,6 +9,7 @@ import { socialAdapters as adapterMap } from '../../../config/runtimeBindings.js
 import { adPlatformEnabled, snapchatAllowlisted } from '../../../src/lib/isolation/adPlatforms.js';
 import { instagramAccount } from '../../../src/lib/isolation/deployment.js';
 import { CONNECT_PLATFORM_DEFINITIONS } from '../connect/platforms.js';
+import { metaAdAccountPickerEnabled } from '../../../src/lib/isolation/socialConnect.js';
 import { SOCIAL_ADAPTER_PLATFORMS, type SocialAdapterPlatform, type SocialDestination } from '../social/adapters/types.js';
 import * as provider from './provider.js';
 
@@ -91,24 +92,59 @@ const REQUIRED_SCOPES: Partial<Record<PublishPlatform, string[]>> = {
 
 export type ConnectionLookup = (platform: PublishPlatform) => Promise<RouteAccount[]>;
 
-/** The company's healthy, unexpired connections for a platform that grant its posting scopes. */
-export function registryConnections(db: SupabaseClient, now: () => number = Date.now): ConnectionLookup {
+/** No Page and Instagram account was chosen in the Meta picker while several could be used (B7). */
+export class MetaChoiceNeeded extends Error {
+  constructor() { super('Choose which Facebook Page and Instagram account to use.'); this.name = 'MetaChoiceNeeded'; }
+}
+
+type ConnectionRow = { id: string; external_id: string; display_name: string; health: string; token_expires_at: string | null; scopes: unknown; mode?: string | null };
+
+/**
+ * The company's healthy, unexpired connections for a platform that grant its posting scopes, one per
+ * platform account: a Page or profile registered twice (Wassel-managed and client-owned) counts once,
+ * the client-owned row first (B1 review F3).
+ *
+ * Facebook and Instagram with the Meta picker on (B7, `metaAdAccountPickerEnabled`): posts use the same
+ * Page and Instagram account the client chose for its campaigns (`app_meta_campaign_identity`), one choice
+ * for ads and posts. With none chosen, MetaChoiceNeeded asks for the choice. With the picker off, exactly
+ * one healthy connection is used, as before.
+ */
+export function registryConnections(
+  db: SupabaseClient,
+  now: () => number = Date.now,
+  pickerOn: () => boolean = () => metaAdAccountPickerEnabled(),
+): ConnectionLookup {
   return async platform => {
     const { data, error } = await db.from('app_social_connections')
-      .select('id,external_id,display_name,health,token_expires_at,scopes')
-      .eq('platform', platform).eq('account_kind', ACCOUNT_KIND[platform]).eq('health', 'connected').limit(5);
+      .select('id,external_id,display_name,health,token_expires_at,scopes,mode')
+      .eq('platform', platform).eq('account_kind', ACCOUNT_KIND[platform]).eq('health', 'connected').limit(20);
     if (error) throw new Error('The company\'s connected accounts could not be read.');
     const required = REQUIRED_SCOPES[platform] ?? [];
-    return (data ?? []).filter(row => {
-      const expires = row.token_expires_at as string | null;
+    const usable = ((data ?? []) as ConnectionRow[]).filter(row => {
+      const expires = row.token_expires_at;
       const fresh = expires === null || (Number.isFinite(Date.parse(expires)) && Date.parse(expires) > now());
       const scopes = Array.isArray(row.scopes) ? row.scopes as string[] : [];
       return fresh && required.every(scope => scopes.includes(scope));
-    }).map(row => ({
-      accountId: `${IN_HOUSE_PREFIX}${row.id as string}`,
-      connectionId: row.id as string,
-      externalId: row.external_id as string,
-      handle: (row.display_name as string) || (row.external_id as string),
+    });
+    const byAccount = new Map<string, ConnectionRow>();
+    for (const row of [...usable].sort((a, b) => Number(b.mode === 'client_owned') - Number(a.mode === 'client_owned'))) {
+      if (!byAccount.has(row.external_id)) byAccount.set(row.external_id, row);
+    }
+    let rows = [...byAccount.values()];
+    if ((platform === 'instagram' || platform === 'facebook') && pickerOn() && rows.length > 0) {
+      const identity = await db.from('app_meta_campaign_identity').select('page_connection_id,ig_connection_id').limit(1);
+      if (identity.error) throw new Error('The chosen Facebook Page and Instagram account could not be read.');
+      const chosen = (identity.data?.[0] ?? null) as { page_connection_id?: string | null; ig_connection_id?: string | null } | null;
+      const chosenId = platform === 'facebook' ? chosen?.page_connection_id : chosen?.ig_connection_id;
+      const chosenRow = chosenId ? usable.find(row => row.id === chosenId) : undefined;
+      if (!chosenRow) throw new MetaChoiceNeeded();
+      rows = [chosenRow];
+    }
+    return rows.map(row => ({
+      accountId: `${IN_HOUSE_PREFIX}${row.id}`,
+      connectionId: row.id,
+      externalId: row.external_id,
+      handle: row.display_name || row.external_id,
     }));
   };
 }
@@ -156,9 +192,10 @@ export async function resolveRoutes(options: RouteOptions, platforms: readonly P
       if (blocked(platform)) inHouseReason = 'in_house_blocked';
       else {
         let accounts: RouteAccount[] = [];
-        try { accounts = await options.connections(platform); } catch { accounts = []; }
+        let choiceNeeded = false;
+        try { accounts = await options.connections(platform); } catch (error) { accounts = []; choiceNeeded = error instanceof MetaChoiceNeeded; }
         if (accounts.length === 1) { out.push({ ...base, route: 'in_house', reason: null, account: accounts[0]! }); continue; }
-        inHouseReason = accounts.length > 1 ? 'several_accounts' : 'connect_account';
+        inHouseReason = choiceNeeded || accounts.length > 1 ? 'several_accounts' : 'connect_account';
       }
     }
     if (bridgeOn && provider.isSocialPlatform(platform)) {

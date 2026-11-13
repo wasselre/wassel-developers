@@ -28,12 +28,13 @@ Client screens never name bundle.social or a "bridge": they say "a partner servi
 approves Wassel's own connection", and bridge problems read "Wassel support needs to reconnect the
 company's <platform> account. Contact support."
 
-**TODO (after B7 is on `main`):** several connected Facebook Pages or Instagram accounts show
-`several_accounts` ("Choose which Facebook Page and Instagram account to use", linking to
-Connections). Once B7 (`claude/meta-ad-account-picker-1b893619`, migration `20261112301500`,
-`app_meta_campaign_identity`) is on `main`, publishing uses the same chosen Page and Instagram
-account as the ads (one choice for both), and connections are de-duplicated by `external_id` across
-managed and client-owned rows.
+**Facebook Page and Instagram account (B7, review F3).** A Page or account registered twice
+(Wassel-managed and client-owned) counts once, by `external_id`, the client-owned row first. With
+the Meta picker on (`config/social-connect.json` `metaAdAccountPickerEnabled`), posts use the Page and
+Instagram account the client chose for its campaigns (`app_meta_campaign_identity`, migration
+`20261112301500`): one choice for ads and posts. With none chosen the reason is `several_accounts`
+("Choose which Facebook Page and Instagram account to use", linking to Connections). With the picker
+off, exactly one healthy connection is used; several ask for the same choice.
 
 Every queued post keeps its route: an in-house post's destination carries
 `bundle_account_id = "inhouse:<connection id>"` and `connection_id` (migration `20261112301400`), so a
@@ -63,8 +64,9 @@ bundle.social settings can post through Wassel's own connections alone.
   (`*/5 * * * *`, already the `activationCron` in `config/instagram-capability.json`); a post then
   goes out within about 5 minutes of its time. `vercel.json` has no cron today; adding it is part of
   activation (see the list below), not of this build.
-- A post sent more than 30 minutes late says so ("Published 2 hours late, because the publishing
-  check ran late."). A post whose time passed more than **6 hours** ago is not sent; it is marked
+- A post sent more than 30 minutes late says so. The queue stores it language-neutral
+  (`INSTAGRAM:PUBLISHED_LATE <minutes>`) and the screen says it in Arabic or English ("Published
+  2 hours late, because the publishing check ran late."). A post whose time passed more than **6 hours** ago is not sent; it is marked
   "schedule it again". Six hours is a judgment call (review F8); the owner can change
   `IN_HOUSE_LATE_MS` in `api/_lib/instagram/runner.ts`.
 - If a platform's own switch is turned off while a post waits, nothing is sent and the post reads

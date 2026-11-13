@@ -38,14 +38,14 @@ const NOT_POSTED_STEPS: Partial<Record<SocialAdapterPlatform, string[]>> = {
 };
 /** The platforms whose published spec gives no way to read a post's status: a person settles an unclear one. */
 export const NO_STATUS_READ: readonly SocialAdapterPlatform[] = ['snapchat', 'x'];
-/** "Published 2 hours late …" for a post that went out more than 30 minutes after its time. */
+/**
+ * A post that went out more than 30 minutes after its time says so, language-neutral:
+ * "INSTAGRAM:PUBLISHED_LATE <minutes>"; the screen says it in Arabic or English (marketingErrorText).
+ */
 export function lateNote(scheduledAt: string, sentAt: number): string | null {
   const late = sentAt - Date.parse(scheduledAt);
   if (!Number.isFinite(late) || late <= IN_HOUSE_LATE_NOTE_MS) return null;
-  const hours = Math.floor(late / 3_600_000);
-  const minutes = Math.round((late % 3_600_000) / 60_000);
-  const said = hours ? `${hours} hour${hours === 1 ? '' : 's'}${minutes ? ` ${minutes} minutes` : ''}` : `${minutes} minutes`;
-  return `Published ${said} late, because the publishing check ran late.`;
+  return `INSTAGRAM:PUBLISHED_LATE ${Math.round(late / 60_000)}`;
 }
 const PLATFORM_NAME: Record<SocialAdapterPlatform, string> = {
   instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', snapchat: 'Snapchat', linkedin: 'LinkedIn', x: 'X',

@@ -62,9 +62,20 @@ export function marketingCodeText(code: string, ar: boolean): string | null {
   return t ? t[ar ? 0 : 1] : null;
 }
 
+/** "Published 2 hours 5 minutes late …" from the queue's language-neutral note (INSTAGRAM:PUBLISHED_LATE <minutes>). */
+export function publishedLateText(minutes: number, ar: boolean): string {
+  const h = Math.floor(minutes / 60), m = minutes % 60;
+  const said = ar
+    ? [h === 1 ? 'ساعة' : h === 2 ? 'ساعتين' : h ? `${h} ساعات` : '', m ? `${m} دقيقة` : ''].filter(Boolean).join(' و')
+    : [h ? `${h} hour${h === 1 ? '' : 's'}` : '', m ? `${m} minute${m === 1 ? '' : 's'}` : ''].filter(Boolean).join(' ');
+  return ar ? `نُشر متأخرًا ${said} لأن فحص النشر تأخر.` : `Published ${said} late, because the publishing check ran late.`;
+}
+
 /** A readable, translated message for an error thrown by a marketing RPC. */
 export function marketingErrorText(error: unknown, ar: boolean): string {
   const raw = error instanceof Error ? error.message : String(error);
+  const late = /^INSTAGRAM:PUBLISHED_LATE (\d+)$/.exec(raw.trim());
+  if (late) return publishedLateText(Number(late[1]), ar);
   const m = /(?:MARKETING|INSTAGRAM):([A-Z_]+)\s*([\s\S]*)$/.exec(raw);
   const text = m ? marketingCodeText(m[1]!, ar) : null;
   if (!m || !text) return raw;

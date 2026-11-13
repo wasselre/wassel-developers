@@ -12,6 +12,9 @@ const PLATFORM: Record<SocialPlatform, { name: [string, string]; supports: [stri
   instagram: { name: ["إنستغرام", "Instagram"], supports: ["الفيد، الكاروسيل، الريلز والستوري", "Feed, carousel, Reels and Stories"] },
   tiktok: { name: ["تيك توك", "TikTok"], supports: ["الفيديو والصور", "Video and images"] },
   snapchat: { name: ["سناب شات", "Snapchat"], supports: ["ستوري بملف واحد", "A single-file Story"] },
+  facebook: { name: ["فيسبوك", "Facebook"], supports: ["منشورات الصفحة والريلز والستوري", "Page posts, Reels and Stories"] },
+  linkedin: { name: ["لينكدإن", "LinkedIn"], supports: ["منشورات صفحة الشركة", "Company Page posts"] },
+  x: { name: ["إكس", "X"], supports: ["منشور بنص وصور أو فيديو", "A post with text and images or a video"] },
 };
 
 export const platformName = (p: string, ar: boolean) => {

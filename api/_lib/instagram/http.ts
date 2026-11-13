@@ -13,19 +13,69 @@ import { hasAnyPermission, type Need } from '../workspaceAccess.js';
 import { assertPreflight } from '../marketingCompliance/assertPreflight.js';
 import { adPlatformEnabled } from '../../../src/lib/isolation/adPlatforms.js';
 import { tiktokAdapter } from '../social/adapters/tiktok.js';
+import { bridgeConfigured, bridgeSelected, PUBLISH_PLATFORMS, registryConnections, resolveRoutes, type PlatformRoute, type PublishPlatform, type RouteOptions, type RouteReason } from './route.js';
 
 export function cronAuthorized(value: string | null, secret = process.env.CRON_SECRET): boolean {
   if (!secret || secret.length < 32 || !value) return false;
   const actual=Buffer.from(value),expected=Buffer.from(`Bearer ${secret}`);
   return actual.length===expected.length && timingSafeEqual(actual,expected);
 }
+/**
+ * The company's automatic publishing is switched on. It no longer needs bundle.social: each platform
+ * then posts through Wassel's own connection or the bridge, whichever its route is (route.ts).
+ */
 export function runtimeReady(): boolean {
-  return binding.automaticPublishingEnabled && process.env.APP_INSTAGRAM_ENABLED==='true' && connectionConfigured() && !!process.env.SUPABASE_SERVICE_ROLE_KEY
+  return binding.automaticPublishingEnabled && process.env.APP_INSTAGRAM_ENABLED==='true' && !!process.env.SUPABASE_SERVICE_ROLE_KEY
     && (process.env.CRON_SECRET?.length ?? 0)>=32;
 }
 /** This company's own bundle.social team is set. Reading it publishes nothing. */
-function connectionConfigured(): boolean {
-  return !!process.env.BUNDLE_SOCIAL_API_KEY?.trim() && !!instagramAccount.teamId && !!instagramAccount.organizationId;
+const connectionConfigured = () => bridgeConfigured();
+
+const PLATFORM_NAME: Record<PublishPlatform, string> = { instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', snapchat: 'Snapchat', linkedin: 'LinkedIn', x: 'X' };
+/** Why a platform cannot be posted to, in plain words (the screen has its own Arabic and English). */
+export function routeReasonText(platform: PublishPlatform, reason: RouteReason): string {
+  const name = PLATFORM_NAME[platform];
+  return ({
+    publishing_off: 'Automatic publishing is not switched on for this company.',
+    connect_account: `Connect the company's ${name} account in Connections before publishing.`,
+    several_accounts: `More than one ${name} account is connected. Keep one connected account for publishing.`,
+    in_house_blocked: `Wassel's own ${name} sign-in is not finished yet, and the bridge is not set up for ${name}.`,
+    bridge_account_missing: `Reconnect the company's ${name} account in the bridge publishing service before publishing.`,
+    bridge_unreachable: 'The bridge publishing service did not answer. Try again shortly.',
+    not_available: `${name} is waiting for approval of Wassel's own connection, and the bridge is not set up for it.`,
+  } satisfies Record<RouteReason, string>)[reason];
+}
+
+/** The TikTok posting panel's choices, checked and turned into the adapter's fields (B5). */
+export function tiktokSettingsData(value: unknown): Record<string, unknown> {
+  const v = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  if (!v) throw new Error('Fill in the TikTok posting panel before scheduling.');
+  const flag = (key: string) => {
+    if (v[key] !== undefined && typeof v[key] !== 'boolean') throw new Error('The TikTok posting choices are invalid.');
+    return v[key] === true;
+  };
+  const privacy = v.privacyLevel;
+  if (typeof privacy !== 'string' || !['PUBLIC_TO_EVERYONE','FOLLOWER_OF_CREATOR','MUTUAL_FOLLOW_FRIENDS','SELF_ONLY'].includes(privacy)) throw new Error('Choose who can watch the TikTok video.');
+  if (!flag('musicConfirmed')) throw new Error('Confirm the right to use the music in this video.');
+  const commercial = flag('commercialContent'), organic = flag('brandOrganic'), branded = flag('brandContent');
+  if (commercial && !organic && !branded) throw new Error('Choose a commercial content type before publishing.');
+  if (branded && !flag('brandedPolicyConfirmed')) throw new Error('Agree to TikTok’s Branded Content Policy before publishing branded content.');
+  if (branded && privacy === 'SELF_ONLY') throw new Error('Branded content cannot be private.');
+  return {
+    privacy_level: privacy,
+    allow_comment: flag('allowComment'), allow_duet: flag('allowDuet'), allow_stitch: flag('allowStitch'),
+    commercial_content: commercial, brand_organic_toggle: commercial && organic, brand_content_toggle: commercial && branded,
+  };
+}
+
+/** Each platform's route for this company. Reading routes publishes nothing. */
+export async function publishRoutes(db: SupabaseClient | null, extra: Partial<RouteOptions> = {}): Promise<PlatformRoute[]> {
+  return resolveRoutes({
+    publishingOn: runtimeReady() && !!db,
+    connections: db ? registryConnections(db) : async () => [],
+    team: connectionConfigured() ? () => provider.getTeam() : undefined,
+    ...extra,
+  });
 }
 
 export interface ChannelState { platform: provider.SocialPlatform; state: 'connected' | 'not_connected'; handle: string | null }
@@ -48,9 +98,12 @@ async function withTikTokProfile(view: ChannelsView, db?: SupabaseClient): Promi
   return { ...view, tiktokProfile: { connectionId: profile.id, externalId: profile.external_id, displayName: profile.display_name } };
 }
 
+/** The platforms the bridge is selected for (config/social-adapters.json). */
+const BRIDGE_PLATFORMS = () => provider.SOCIAL_PLATFORMS.filter(platform => bridgeSelected(platform));
+
 /** What the Social section shows: each platform's account in this company's team. Never fails the page. */
 export async function channelsView(api: Pick<typeof provider, 'getTeam' | 'verifyTeam' | 'channelOf'> = provider, registryDb?: SupabaseClient): Promise<ChannelsView> {
-  const closed = async (team: ChannelsView['team']): Promise<ChannelsView> => withTikTokProfile({ activated: runtimeReady(), team, channels: provider.SOCIAL_PLATFORMS.map((platform) => ({ platform, state: 'not_connected', handle: null })) }, registryDb);
+  const closed = async (team: ChannelsView['team']): Promise<ChannelsView> => withTikTokProfile({ activated: runtimeReady(), team, channels: BRIDGE_PLATFORMS().map((platform) => ({ platform, state: 'not_connected', handle: null })) }, registryDb);
   if (!binding.connectionChecksEnabled || !connectionConfigured()) return closed('not_configured');
   let team: provider.Team;
   try {
@@ -60,7 +113,7 @@ export async function channelsView(api: Pick<typeof provider, 'getTeam' | 'verif
     console.error(`[social] team read failed: ${e instanceof Error ? e.message : String(e)}`);
     return closed(e instanceof provider.ProviderError ? 'unreachable' : 'mismatch');
   }
-  return withTikTokProfile({ activated: runtimeReady(), team: 'ok', channels: provider.SOCIAL_PLATFORMS.map((platform) => {
+  return withTikTokProfile({ activated: runtimeReady(), team: 'ok', channels: BRIDGE_PLATFORMS().map((platform) => {
     const channel = api.channelOf(team, platform);
     return { platform, state: channel ? 'connected' : 'not_connected', handle: channel?.handle ?? null };
   }) }, registryDb);
@@ -74,7 +127,9 @@ export async function refreshResults(db: SupabaseClient, api: Pick<typeof provid
   let updated = 0;
   for (const p of posts) {
     if (!provider.isSocialPlatform(p.platform)) continue;
-    const type = p.platform.toUpperCase();
+    // Only bundle.social's own post ids (UUIDs); a post sent through Wassel's own connection has the platform's id.
+    if (!/^[a-f0-9-]{36}$/.test(p.bundle_post_id)) continue;
+    const type = provider.TYPE[p.platform];
     const latest = latestAnalytics(await api.postAnalytics<BundlePostAnalytics>(p.bundle_post_id, type));
     if (!latest) continue;
     const snapshot = analyticsToSnapshot(latest, type);
@@ -130,31 +185,39 @@ export async function instagramHttp(req: Request, cron = false): Promise<Respons
       if (!db) throw new Error('Server database settings are missing.');
       return reply(await refreshResults(db));
     }
-    if (!runtimeReady()) return reply({ready:false,connected:false,handle:instagramAccount.handle,error:'Publishing has not been activated on this deployment.'},!cron && req.method==='GET'?200:503);
+    const isPublishPlatform=(v: unknown): v is PublishPlatform => typeof v==='string' && (PUBLISH_PLATFORMS as readonly string[]).includes(v);
+    const routeView=(r: PlatformRoute, accountId: string | null=null) => ({platform:r.platform,route:r.route,reason:r.reason,inHouseOn:r.inHouseOn,bridgeOn:r.bridgeOn,handle:r.account?.handle??null,accountId,
+      ...(r.route==='in_house' && r.account ? {connectionId:r.account.connectionId??null,externalId:r.account.externalId} : {})});
+    if (!runtimeReady()) {
+      const routes=!cron && req.method==='GET' ? (await publishRoutes(null)).map(r=>routeView(r)) : undefined;
+      return reply({ready:false,connected:false,handle:instagramAccount.handle,error:'Publishing has not been activated on this deployment.',...(routes ? {routes} : {})},!cron && req.method==='GET'?200:503);
+    }
     const db=makeServiceClient('api:app-instagram');
     if (!db) throw new Error('Server database settings are missing.');
     if (cron) return reply({checked:await drain(db)});
-    const team=await provider.getTeam();
-    /** A platform's account, written to the destination list so a post can name it. */
-    const destinationOf=async (platform: provider.SocialPlatform) => {
-      const connected=provider.verifyTeam(team,platform);
-      const channel=provider.channelOf(team,platform);
-      if (!channel) return {connected,channel,accountId:null};
-      const destination={platform,handle:channel.handle,bundle_account_id:channel.accountId};
-      const account=await service<{account_id:string}>(db,'account',{connected,...destination});
-      return {connected,channel,accountId:account.account_id};
+    const routes=await publishRoutes(db);
+    /** A platform's account on its route, written to the destination list so a post can name it. */
+    const destinationOf=async (platform: PublishPlatform) => {
+      const route=routes.find(r=>r.platform===platform)!;
+      if (!route.route || !route.account) return {route,accountId:null};
+      const account=await service<{account_id:string}>(db,'account',{connected:true,platform,handle:route.account.handle,bundle_account_id:route.account.accountId});
+      return {route,accountId:account.account_id};
     };
     if (req.method==='GET') {
-      const instagram=await destinationOf('instagram');
-      for (const platform of provider.SOCIAL_PLATFORMS.filter(p=>p!=='instagram')) await destinationOf(platform);
-      return reply({ready:instagram.connected,connected:instagram.connected,activated:true,handle:instagram.channel?.handle??instagramAccount.handle,accountId:instagram.accountId});
+      const views=[];
+      for (const platform of PUBLISH_PLATFORMS) {
+        const d=await destinationOf(platform);
+        views.push(routeView(d.route,d.accountId));
+      }
+      const instagram=views.find(v=>v.platform==='instagram')!;
+      return reply({ready:Boolean(instagram.route),connected:Boolean(instagram.route),activated:true,handle:instagram.handle??instagramAccount.handle,accountId:instagram.accountId,routes:views});
     }
     const action=payload.action;
     if (!['schedule','cancel','recheck','publish'].includes(String(action))) return reply({error:'Unknown publishing action'},400);
-    let platform: provider.SocialPlatform='instagram';
+    let platform: PublishPlatform='instagram';
     let complianceContentId: string | undefined;
     if (action==='schedule') {
-      if (!provider.isSocialPlatform(payload.platform)) return reply({error:'This platform is not published through the app.'},400);
+      if (!isPublishPlatform(payload.platform)) return reply({error:'This platform is not published through the app.'},400);
       platform=payload.platform;
       if (typeof payload.scheduled_at!=='string' || !Number.isFinite(Date.parse(payload.scheduled_at)) || Date.parse(payload.scheduled_at)<Date.now()+120_000) return reply({error:'Choose a publishing time at least two minutes ahead.'},400);
       if (typeof payload.content_id!=='string') return reply({error:'Approved content is required'},400);
@@ -166,21 +229,28 @@ export async function instagramHttp(req: Request, cron = false): Promise<Respons
       if (execution.error || execution.data.kind!=='organic') return reply({error:'Organic publication not found'},404);
       publicationId=execution.data.publication_id;
       const named=(execution.data.snapshot as {platform?:unknown}|null)?.platform;
-      if (provider.isSocialPlatform(named)) platform=named;
+      if (isPublishPlatform(named)) platform=named;
     }
     if (action==='publish') {
       if (!publicationId) return reply({error:'Publication not found'},404);
       const named=await db.from('mos_publications').select('platform,content_id').eq('id',publicationId).single();
-      if (named.error || !provider.isSocialPlatform(named.data.platform)) return reply({error:'This platform is not published through the app.'},400);
+      if (named.error || !isPublishPlatform(named.data.platform)) return reply({error:'This platform is not published through the app.'},400);
       platform=named.data.platform;
       complianceContentId=named.data.content_id;
     }
     if (complianceContentId) await assertPreflight(db,{kind:'post',subjectRef:complianceContentId,contentId:complianceContentId,platform});
     const destination=await destinationOf(platform);
-    if (!destination.connected || !destination.channel) return reply({error:`Reconnect the company's ${platform} account before publishing.`},409);
+    // A post already queued is settled on its own route (runner.ts); only new handoffs need one now.
+    const needsRoute=action==='schedule' || action==='publish';
+    const routed=destination.route.account;
+    if (needsRoute && (!destination.route.route || !routed)) return reply({error:routeReasonText(platform,destination.route.reason ?? 'not_available'),reason:destination.route.reason},409);
     if (action==='schedule' && payload.account_id!==destination.accountId) return reply({error:'Only the connected account of this platform is allowed.'},400);
-    // The queue keeps this account on the job, so a replacement account never inherits the post.
-    const queueDestination={platform,handle:destination.channel.handle,bundle_account_id:destination.channel.accountId,external_id:destination.channel.externalId};
+    let postData: Record<string,unknown> | undefined;
+    if (action==='schedule' && platform==='tiktok' && destination.route.route==='in_house') {
+      try { postData=tiktokSettingsData(payload.tiktok); } catch (e) { return reply({error:e instanceof Error ? e.message : 'The TikTok posting choices are invalid.'},400); }
+    }
+    // The queue keeps this account and route on the job, so a replacement account never inherits the post.
+    const queueDestination=routed ? {platform,handle:routed.handle,bundle_account_id:routed.accountId,external_id:routed.externalId,...(routed.connectionId ? {connection_id:routed.connectionId} : {}),...(postData ? {data:postData} : {})} : null;
     let existing: Job | undefined;
     if (publicationId) {
       const query=await db.from('app_instagram_jobs').select('*').eq('publication_id',publicationId).neq('status','cancelled').maybeSingle();
@@ -211,6 +281,7 @@ export async function instagramHttp(req: Request, cron = false): Promise<Respons
       }
     }
     if (!publicationId) return reply({error:'Publication not found'},404);
+    if (!(existing && action==='recheck') && !queueDestination) return reply({error:routeReasonText(platform,destination.route.reason ?? 'not_available'),reason:destination.route.reason},409);
     const job=existing && action==='recheck' ? existing : await service<Job>(db,'enqueue',{publication_id:publicationId,...queueDestination});
     if (action==='recheck') await service(db,'recheck',{id:job.id});
     await drain(db,job.id,false,1);

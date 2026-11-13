@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   AlertCircle,
@@ -34,9 +34,19 @@ import { useOptionalWorkspace } from "./workspace/context";
 import { blocksRelease, FRESHNESS } from "./workspace/facts";
 import { PreflightPanel } from "./compliance/PreflightPanel";
 import { usePreflight } from "./compliance/usePreflight";
+import { ChoiceButtons } from "@/components/ui/standard/ChoiceButtons";
+import { loadTikTokCreatorInfo } from "@/lib/marketingOS/instagram";
+import { routeText, routesFor } from "@/lib/marketingOS/publishRoutes";
+import { PublishRoutes } from "./social/PublishRoutes";
+import { TikTokPostingScreen, type TikTokPostSettings } from "./social/TikTokPostingScreen";
 
-/** The platforms that publish through the app, each with its one account in the company's team. */
-const PUBLISHED_PLATFORMS = ["instagram", "tiktok", "snapchat"];
+/** The TikTok panel's choices are complete enough to send (the server checks them again). */
+export function tiktokSettingsReady(settings: TikTokPostSettings | null): boolean {
+  if (!settings?.privacyLevel || !settings.musicConfirmed) return false;
+  if (settings.commercialContent && !settings.brandOrganic && !settings.brandContent) return false;
+  if (settings.brandContent && (!settings.brandedPolicyConfirmed || settings.privacyLevel === "SELF_ONLY")) return false;
+  return true;
+}
 
 /** "Instagram story" for a publication's placement, or the platform alone for older ones. */
 function placementLabel(p: Publication, catalog: Placement[], ar: boolean) {
@@ -89,9 +99,16 @@ export function SchedulePublication({
   );
   const content = eligible.find((c) => c.id === id);
   const catalog = usePlacementCatalog();
-  const planned = PUBLISHED_PLATFORMS.filter((p) => catalog.some((x) => x.platform === p && (content?.placements ?? []).includes(x.key)));
+  // Every platform is listed with its route; only those with a route now can be chosen (B1).
+  const routes = routesFor(s.instagram.routes);
+  const open = routes.filter((r) => r.route).map((r) => r.platform as string);
+  const planned = open.filter((p) => catalog.some((x) => x.platform === p && (content?.placements ?? []).includes(x.key)));
   const [platformChoice, setPlatformChoice] = useState(publication?.platform ?? "");
-  const platform = (PUBLISHED_PLATFORMS.includes(platformChoice) ? platformChoice : planned[0]) ?? "instagram";
+  const platform = ((publication || open.includes(platformChoice)) && platformChoice ? platformChoice : planned[0] ?? open[0]) ?? "instagram";
+  const route = routes.find((r) => r.platform === platform);
+  const [tiktok, setTiktok] = useState<TikTokPostSettings | null>(null);
+  const onTiktok = useCallback((settings: TikTokPostSettings) => setTiktok(settings), []);
+  const tiktokPanel = platform === "tiktok" && route?.route === "in_house";
   // Each placement is its own publication with the files of its shape.
   const choices = catalog.filter((p) => p.platform === platform && (content?.placements ?? []).includes(p.key));
   const [placementKey, setPlacementKey] = useState(publication?.placement ?? "");
@@ -100,7 +117,8 @@ export function SchedulePublication({
   const showsCaption = placement ? placement.shows_caption !== false : true;
   const [dims, setDims] = useState<Record<string, { width: number; height: number; kind: string | null }>>({});
   const destination = s.data.accounts.find((a) => a.platform === platform && a.is_connected && a.can_publish);
-  const account = publication?.platform === platform && publication.account_id ? publication.account_id : destination?.id ?? "";
+  // The route's own account row; older servers without routes keep the account list.
+  const account = route?.accountId ?? (publication?.platform === platform && publication.account_id ? publication.account_id : destination?.id ?? "");
   const [date, setDate] = useState(
     riyadhInput(
       publication?.scheduled_at ?? content?.target_publish_at ?? null,
@@ -139,8 +157,9 @@ export function SchedulePublication({
     showsCaption ? String(content?.data.caption ?? "") : "",
     { captionRequired: showsCaption },
   );
-  const connected =
-    s.data.accounts.find((a) => a.id === account)?.is_connected ?? false;
+  const connected = s.instagram.routes
+    ? Boolean(route?.route && route.accountId)
+    : s.data.accounts.find((a) => a.id === account)?.is_connected ?? false;
   const activated = s.instagram.activated ?? s.instagram.ready;
   // The database refuses approved work whose project facts changed (MARKETING:FACTS_CHANGED); the check says so first.
   const workspace = useOptionalWorkspace();
@@ -174,6 +193,8 @@ export function SchedulePublication({
         );
       if (!preflight.ok)
         throw new Error(s.text("أكمل فحص ما قبل النشر وعالج أسباب المنع أولاً.", "Complete the pre-publication check and resolve its blockers first."));
+      if (tiktokPanel && !tiktokSettingsReady(tiktok))
+        throw new Error(s.text("أكمل خيارات نشر تيك توك أولاً.", "Complete the TikTok posting choices first."));
       await s.act("publication_schedule", {
         publication_id: publication?.id,
         content_id: id,
@@ -181,6 +202,7 @@ export function SchedulePublication({
         ...(placement ? { placement: placement.key } : {}),
         account_id: account,
         scheduled_at: riyadhISO(date),
+        ...(tiktokPanel ? { tiktok } : {}),
       });
       onClose();
     } catch (e) {
@@ -202,7 +224,7 @@ export function SchedulePublication({
           </button>
           <button
             className="app-btn primary"
-            disabled={s.busy || !eligible.length || !rules.ok || !preflight.ok || !activated || !connected || (placed && !placement) || stale}
+            disabled={s.busy || !eligible.length || !rules.ok || !preflight.ok || !activated || !connected || (placed && !placement) || stale || (tiktokPanel && !tiktokSettingsReady(tiktok))}
             onClick={() => void schedule()}
           >
             {s.text("جدولة النشر التلقائي", "Schedule automatic publishing")}
@@ -227,18 +249,17 @@ export function SchedulePublication({
                 ))}
               </select>
             </Field>
-            <Field label={s.text("القناة", "Channel")}>
-              <select
+            <Field full label={s.text("القناة", "Channel")} hint={route?.route ? routeText(route.route, s.ar) : undefined}>
+              <ChoiceButtons
+                label={s.text("القناة", "Channel")}
                 value={platform}
-                disabled={Boolean(publication)}
-                onChange={(e) => { setPlatformChoice(e.target.value); setPlacementKey(""); }}
-              >
-                {PUBLISHED_PLATFORMS.map((p) => (
-                  <option key={p} value={p}>
-                    {platformName(p, s.ar)}
-                  </option>
-                ))}
-              </select>
+                options={routes.map((r) => ({
+                  value: r.platform,
+                  label: platformName(r.platform, s.ar),
+                  disabled: Boolean(publication) ? r.platform !== platform : !r.route,
+                }))}
+                onChange={(value) => { setPlatformChoice(value); setPlacementKey(""); setTiktok(null); }}
+              />
             </Field>
             {placed && (
               <Field label={s.text("الموضع", "Placement")} hint={choices.length ? undefined : s.text("هذا المحتوى غير مخطط لهذه المنصة.", "This content is not planned for this platform.")}>
@@ -251,7 +272,7 @@ export function SchedulePublication({
               </Field>
             )}
             <Field label={s.text("حساب الوجهة", "Destination account")}>
-              <input readOnly dir="ltr" value={destination?.handle ?? s.text("لم يُربط بعد", "Not connected yet")} />
+              <input readOnly dir="ltr" value={(s.instagram.routes ? route?.handle : destination?.handle) ?? s.text("لم يُربط بعد", "Not connected yet")} />
             </Field>
             <Field
               full
@@ -267,6 +288,17 @@ export function SchedulePublication({
               />
             </Field>
           </div>
+          <details>
+            <summary>{s.text("طريق النشر لكل منصة", "How each platform is posted to")}</summary>
+            <PublishRoutes routes={routes} chosen={platform} ar={s.ar} />
+          </details>
+          {tiktokPanel && route?.connectionId && (
+            <TikTokPostingScreen
+              profile={{ connectionId: route.connectionId, externalId: route.externalId ?? "", displayName: route.handle ?? "" }}
+              loadCreator={loadTikTokCreatorInfo}
+              onChange={onTiktok}
+            />
+          )}
           <PreflightPanel
             result={preflight.result}
             loading={preflight.loading}
@@ -307,8 +339,11 @@ export function SchedulePublication({
             [rules.ok, s.text("متطلبات القناة", "Channel requirements")],
             [
               connected,
-              s.text("حساب الوجهة مربوط", "Destination account connected"),
+              connected && route?.route
+                ? `${s.text("حساب الوجهة مربوط", "Destination account connected")} · ${routeText(route.route, s.ar)}`
+                : s.text("حساب الوجهة مربوط", "Destination account connected"),
             ],
+            ...(tiktokPanel ? [[tiktokSettingsReady(tiktok), s.text("خيارات نشر تيك توك مكتملة", "TikTok posting choices complete")]] : []),
             [
               activated,
               s.text(

@@ -30,6 +30,8 @@ export interface SocialPost {
   scheduledAt: string;
   caption: string;
   placement: 'feed' | 'story';
+  /** The app_placements key (for example facebook_reels), when the publication names one. */
+  placementKey?: string;
   media: SocialMedia[];
   data?: Record<string, unknown>;
 }

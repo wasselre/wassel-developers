@@ -1,8 +1,16 @@
 import { supabase } from '@/lib/supabase';
 export interface InstagramConnection {ready:boolean;connected:boolean;handle:string;accountId?:string;error?:string;
   /** Publishing is switched on, whichever platforms are connected. */
-  activated?:boolean}
-export type SocialPlatform='instagram'|'tiktok'|'snapchat';
+  activated?:boolean;
+  /** How each platform's posts go now (B1): Wassel's own connection, the bridge, or not at all and why. */
+  routes?:PublishRouteView[]}
+export type SocialPlatform='instagram'|'facebook'|'tiktok'|'snapchat'|'linkedin'|'x';
+export type PublishRouteReason='publishing_off'|'connect_account'|'several_accounts'|'in_house_blocked'|'bridge_account_missing'|'bridge_unreachable'|'not_available';
+export interface PublishRouteView {platform:SocialPlatform;route:'in_house'|'bundle'|null;reason:PublishRouteReason|null;inHouseOn:boolean;bridgeOn:boolean;handle:string|null;
+  /** The destination account row (mos_platform_accounts.id) a schedule names. */
+  accountId:string|null;
+  /** The in-house connection, when the route is Wassel's own. */
+  connectionId?:string|null;externalId?:string|null}
 export interface ChannelState {platform:SocialPlatform;state:'connected'|'not_connected';handle:string|null}
 export interface TikTokProfileView {connectionId:string;externalId:string;displayName:string}
 export interface TikTokCreatorOptions {creatorUsername:string;creatorNickname:string;privacyLevelOptions:Array<'PUBLIC_TO_EVERYONE'|'FOLLOWER_OF_CREATOR'|'MUTUAL_FOLLOW_FRIENDS'|'SELF_ONLY'>;commentDisabled:boolean;duetDisabled:boolean;stitchDisabled:boolean;maxVideoPostDurationSec:number}

@@ -12,11 +12,23 @@ export type BundlePlatform = liveProvider.SocialPlatform;
 export type BundleProvider = Pick<typeof liveProvider,
   'upload' | 'create' | 'findPost' | 'getPost' | 'remove' | 'postAnalytics' | 'getTeam' | 'verifyTeam' | 'channelOf'>;
 
-const PERMALINK_HOSTS: Record<string, string[]> = {
+export const PERMALINK_HOSTS: Record<string, string[]> = {
   INSTAGRAM: ['instagram.com', 'www.instagram.com'],
+  FACEBOOK: ['facebook.com', 'www.facebook.com', 'm.facebook.com'],
   TIKTOK: ['tiktok.com', 'www.tiktok.com', 'vm.tiktok.com'],
   SNAPCHAT: ['snapchat.com', 'www.snapchat.com', 'story.snapchat.com'],
+  LINKEDIN: ['linkedin.com', 'www.linkedin.com'],
+  TWITTER: ['x.com', 'twitter.com', 'www.x.com', 'www.twitter.com'],
 };
+
+/** bundle's own words for why a post failed on a platform, if it gave any. */
+export function bundleErrorText(post: Pick<liveProvider.ProviderPost, 'errors' | 'errorsVerbose'>, type: string): string | null {
+  const verbose = post.errorsVerbose?.[type];
+  for (const value of [verbose?.userFacingMessage, post.errors?.[type], verbose?.errorMessage]) {
+    if (typeof value === 'string' && value.trim()) return value.trim().slice(0, 500);
+  }
+  return null;
+}
 
 function checkChannel(ctx: SocialAdapterContext, platform: BundlePlatform): liveProvider.Channel {
   const channel = ctx.channel;
@@ -75,7 +87,7 @@ function resultOf(post: liveProvider.ProviderPost, channel: liveProvider.Channel
     state, externalId: post.id, providerStatus: post.status, publishedAt, publication,
     ...(url ? { url } : {}),
     ...(state === 'unknown' ? { detail: 'The platform confirmed the post; its publication timestamp is still unavailable.' } : {}),
-    ...(state === 'failed' ? { detail: 'Publishing requires attention. Review the provider schedule before retrying.' } : {}),
+    ...(state === 'failed' ? { detail: bundleErrorText(post, channel.type) ?? 'Publishing requires attention. Review the provider schedule before retrying.' } : {}),
   };
 }
 
@@ -98,7 +110,7 @@ export function createBundleAdapter(platform: BundlePlatform, api: BundleProvide
     const channel = await resolveChannel(api, platform, ctx);
     const uploads: PlatformUpload[] = [];
     for (const media of post.media) uploads.push({ id: await api.upload(media.url), kind: media.kind });
-    const built = buildPlatformData(platform, { text: post.caption, uploads, placement: post.placement });
+    const built = buildPlatformData(platform, { text: post.caption, uploads, placement: post.placement, placementKey: post.placementKey ?? null });
     if (!built) throw new Error('The platform requires approved media.');
     if (built.socialAccountType !== channel.type) throw new Error('A post goes to exactly one connected platform.');
     return { ...post, data: built.data };

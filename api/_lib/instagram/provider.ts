@@ -5,16 +5,23 @@ import { assertProjectUrl } from '../../../src/lib/isolation/policy.js';
 export class ProviderError extends Error {
   constructor(readonly status: number) { super(`Publishing provider request failed (${status || 'network'}).`); }
 }
-/** The platforms one bundle.social team publishes to. X, YouTube and websites stay manual. */
-export const SOCIAL_PLATFORMS = ['instagram', 'tiktok', 'snapchat'] as const;
+/**
+ * The platforms one bundle.social team can publish to (the bridge). Each is used only when
+ * config/social-adapters.json selects "bundle" for it. YouTube and websites stay manual.
+ * Type names: docs/marketing/providers/bundle-social.md (bundle calls X "TWITTER").
+ */
+export const SOCIAL_PLATFORMS = ['instagram', 'facebook', 'tiktok', 'snapchat', 'linkedin', 'x'] as const;
 export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number];
-const TYPE: Record<SocialPlatform, string> = { instagram: 'INSTAGRAM', tiktok: 'TIKTOK', snapchat: 'SNAPCHAT' };
+export const TYPE: Record<SocialPlatform, string> = { instagram: 'INSTAGRAM', facebook: 'FACEBOOK', tiktok: 'TIKTOK', snapchat: 'SNAPCHAT', linkedin: 'LINKEDIN', x: 'TWITTER' };
 export const isSocialPlatform = (v: unknown): v is SocialPlatform => typeof v === 'string' && (SOCIAL_PLATFORMS as readonly string[]).includes(v);
 /** One platform's account in this company's team. */
 export interface Channel { platform: SocialPlatform; type: string; accountId: string; externalId: string; handle: string }
 export interface ProviderPost {
   id: string; teamId: string; organizationId: string; referenceKey: string;
   status: string; postedDate?: string | null; postDate?: string;
+  /** Per-platform error text, keyed by type (bundle's get-post reference). */
+  errors?: Record<string, string | null> | null;
+  errorsVerbose?: Record<string, { userFacingMessage?: string | null; errorMessage?: string | null } | null> | null;
   externalData?: Record<string, Record<string, unknown>> | null;
   socialAccounts: { socialAccountId: string; socialAccount?: { externalId: string } }[];
 }
@@ -31,7 +38,7 @@ export async function providerRequest<T>(method: 'GET'|'POST'|'DELETE', path: st
     || (method === 'POST' && ['/post/','/upload/from-url'].includes(path))
     || (method === 'GET' && /^\/post\/reference-key\/app-ig-[a-f0-9-]{36}$/.test(path))
     || (['GET','DELETE'].includes(method) && /^\/post\/[a-f0-9-]{36}$/.test(path))
-    || (method === 'GET' && /^\/analytics\/post\?postId=[a-f0-9-]{36}&platformType=(?:INSTAGRAM|TIKTOK|SNAPCHAT)$/.test(path));
+    || (method === 'GET' && /^\/analytics\/post\?postId=[a-f0-9-]{36}&platformType=(?:INSTAGRAM|FACEBOOK|TIKTOK|SNAPCHAT|LINKEDIN|TWITTER)$/.test(path));
   if (!allowed) throw new Error('Publishing provider route is outside the reviewed capability.');
   return new Promise((resolve, reject) => {
     const bytes = body === undefined ? undefined : JSON.stringify(body);

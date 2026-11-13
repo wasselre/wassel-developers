@@ -2,8 +2,10 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { preflightPublishSet, RENDITION_BOX, isRenderableImage } from '../../../src/lib/marketingOS/platformRules.js';
 import * as liveProvider from './provider.js';
 import { getSocialAdapter, isSocialAdapterPlatform } from '../social/adapters/registry.js';
-import type { SocialAdapterContext, SocialDestination, SocialPost, SocialResult } from '../social/adapters/types.js';
+import { AdapterNotEnabled, type SocialAdapterContext, type SocialAdapterPlatform, type SocialDestination, type SocialPost, type SocialResult } from '../social/adapters/types.js';
+import { bundleErrorText, PERMALINK_HOSTS } from '../social/adapters/bundle.js';
 import { assertPreflight } from '../marketingCompliance/assertPreflight.js';
+import { inHouseSwitchOn, isInHouseDestination } from './route.js';
 
 export interface Job {
   id: string; execution_id: string; content_id: string; publication_id: string;
@@ -12,17 +14,20 @@ export interface Job {
   /** placement: the app_placements key; the queue already kept only its files (and no caption for a story). */
   snapshot: { caption: string | null; scheduled_at: string; platform: string; placement?: string | null; files: ApprovedFile[]; destination?: Destination; data?: SocialPost['data'] };
 }
-/** The account a post was queued for, recorded by the queue; a later replacement never inherits the post. */
+/**
+ * The account a post was queued for, recorded by the queue; a later replacement never inherits the post.
+ * bundle_account_id starting with "inhouse:" marks a post sent through Wassel's own connection (B1).
+ */
 export interface Destination extends SocialDestination { bundle_account_id: string }
 interface ApprovedFile { asset_id: string; file_id: string; bucket: string; path: string; mime_type: string; size_bytes: number; etag: string | null }
 export async function service<T>(db: SupabaseClient, action: string, payload: Record<string,unknown> = {}): Promise<T> {
   const result = await db.rpc('app_instagram_service', {p_action:action,p_payload:payload});
   if (result.error) throw new Error(result.error.message); return result.data as T;
 }
-const PERMALINK_HOSTS: Record<string, string[]> = {
-  INSTAGRAM: ['instagram.com', 'www.instagram.com'],
-  TIKTOK: ['tiktok.com', 'www.tiktok.com', 'vm.tiktok.com'],
-  SNAPCHAT: ['snapchat.com', 'www.snapchat.com', 'story.snapchat.com'],
+/** A post Wassel posts itself is not sent when its time passed this long ago (a stopped queue must not post stale work). */
+export const IN_HOUSE_LATE_MS = 24 * 3_600_000;
+const PLATFORM_NAME: Record<SocialAdapterPlatform, string> = {
+  instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', snapchat: 'Snapchat', linkedin: 'LinkedIn', x: 'X',
 };
 export function resultFor(post: liveProvider.ProviderPost, type = 'INSTAGRAM'): Record<string,unknown> {
   const posted = post.status === 'POSTED';
@@ -36,7 +41,32 @@ export function resultFor(post: liveProvider.ProviderPost, type = 'INSTAGRAM'): 
     }
   }
   const attention = !posted && !['SCHEDULED','PROCESSING','RETRYING'].includes(post.status);
-  return {status:posted ? 'posted' : attention ? 'error' : 'scheduled',provider_id:post.id,provider_status:post.status,published_at:posted ? date : null,external_url:posted ? url : null,error:attention ? 'Publishing requires attention. Review the provider schedule before retrying.' : null};
+  const said = attention ? bundleErrorText(post, type) : null;
+  return {status:posted ? 'posted' : attention ? 'error' : 'scheduled',provider_id:post.id,provider_status:post.status,published_at:posted ? date : null,external_url:posted ? url : null,error:attention ? said ?? 'Publishing requires attention. Review the provider schedule before retrying.' : null};
+}
+/** An https link on the platform's own host, or nothing. */
+function platformUrl(value: string | undefined, type: string): string | null {
+  if (!value) return null;
+  try { const url = new URL(value); return url.protocol === 'https:' && (PERMALINK_HOSTS[type] ?? []).includes(url.hostname) ? url.href : null; }
+  catch { return null; }
+}
+/**
+ * What a post sent through Wassel's own connection now is, in the queue's words. A confirmed post
+ * needs its platform id; its time is the platform's own, or the moment Wassel saw it confirmed.
+ */
+export function inHouseResultFor(result: SocialResult, platform: SocialAdapterPlatform, knownId: string | null, now = Date.now()): Record<string,unknown> {
+  const name = PLATFORM_NAME[platform];
+  const type = platform === 'x' ? 'TWITTER' : platform.toUpperCase();
+  const id = result.externalId ?? result.publication?.id ?? knownId ?? null;
+  if (result.state === 'confirmed') {
+    if (!id) return {status:'uncertain',provider_status:result.providerStatus??null,error:`${name} accepted the post but gave no post id, so Wassel cannot link to it. Check the account on ${name}.`};
+    const stated = result.publishedAt ?? result.publication?.postedDate ?? null;
+    const publishedAt = stated && Number.isFinite(Date.parse(stated)) ? stated : new Date(now).toISOString();
+    return {status:'posted',provider_id:id,provider_status:'POSTED',published_at:publishedAt,external_url:platformUrl(result.url,type),error:null};
+  }
+  if (result.state === 'pending') return {status:'scheduled',provider_id:id,provider_status:result.providerStatus??'PROCESSING',error:result.detail??`${name} is still processing this post. Wassel checks it again in a few minutes.`};
+  if (result.state === 'failed') return {status:'error',provider_id:id,provider_status:result.providerStatus??'FAILED',error:result.detail??`${name} refused this post. Check the account and the files, then schedule it again.`};
+  return {status:'uncertain',provider_id:id,provider_status:result.providerStatus??null,error:result.detail??`${name} did not confirm this post yet. Wassel checks it again and will not post it twice.`};
 }
 function adapterResultFor(result: SocialResult, type: string): Record<string,unknown> {
   if (result.publication) return resultFor(result.publication as unknown as liveProvider.ProviderPost, type);
@@ -77,7 +107,9 @@ export async function runJob(db: SupabaseClient, job: Job, provider = liveProvid
     }
     const platform = job.snapshot.platform;
     if (!isSocialAdapterPlatform(platform)) throw new Error('This platform is not published through the app.');
-    const adapter = getSocialAdapter(platform, {bundleProvider:provider});
+    // The post is followed on the route it was queued on, even if the platform's route changed since.
+    const inHouse = isInHouseDestination(job.snapshot.destination);
+    const adapter = getSocialAdapter(platform, {bundleProvider:provider,route:inHouse ? 'in_house' : 'bundle'});
     // A story is one file and no caption; feed and Reels carry the approved caption.
     const placement = job.snapshot.placement?.endsWith('_story') ? 'story' : 'feed';
     const ctx: SocialAdapterContext = {
@@ -92,13 +124,22 @@ export async function runJob(db: SupabaseClient, job: Job, provider = liveProvid
       },
       cancelling:job.status==='cancelling',
     };
-    const result = (p: SocialResult) => adapterResultFor(p, platform.toUpperCase());
+    const result = (p: SocialResult) => inHouse ? inHouseResultFor(p, platform, job.provider_id, now) : adapterResultFor(p, liveProvider.TYPE[platform as liveProvider.SocialPlatform] ?? platform.toUpperCase());
     let post: SocialResult | null;
-    try {post = await adapter.status(job.provider_id,ctx);}
-    catch(e) {
-      // A known provider ID returning 404 after a delete confirms cancellation.
-      if (job.status==='cancelling' && job.provider_id && e instanceof liveProvider.ProviderError && e.status===404) return void await finish({status:'cancelled',provider_status:'DELETED'});
-      throw e;
+    if (inHouse && !job.provider_id && !attempted) post = null; // nothing was sent yet; nothing to look up
+    else {
+      try {post = await adapter.status(job.provider_id,ctx);}
+      catch(e) {
+        // A known provider ID returning 404 after a delete confirms cancellation.
+        if (job.status==='cancelling' && job.provider_id && e instanceof liveProvider.ProviderError && e.status===404) return void await finish({status:'cancelled',provider_status:'DELETED'});
+        if (inHouse && e instanceof AdapterNotEnabled) {
+          const name = PLATFORM_NAME[platform];
+          return void await finish({status:'uncertain',provider_id:job.provider_id??undefined,provider_status:job.provider_status??null,error:inHouseSwitchOn(platform)
+            ? `${name} gives Wassel no way to check this post. Open the account on ${name} to see whether it was published; it will not be posted again.`
+            : `Wassel's own ${name} connection was switched off after this post was sent, so its result cannot be checked. It will not be posted again.`});
+        }
+        throw e;
+      }
     }
     const providerStatus = post?.providerStatus ?? post?.publication?.status;
     if (job.status === 'cancelling') {
@@ -112,6 +153,14 @@ export async function runJob(db: SupabaseClient, job: Job, provider = liveProvid
       return void await finish({status:'cancelled',provider_status:'DELETED'});
     }
     if (post) return void await finish(result(post));
+    // Wassel's own connection posts at the time itself (platforms are not asked to hold it):
+    // until then the post waits in the queue, and each check after the time sends it once.
+    if (inHouse && !attempted && !job.provider_id && Date.parse(job.snapshot.scheduled_at) > now) {
+      return void await finish({status:'scheduled',provider_status:'WAITING',error:null});
+    }
+    if (inHouse && !attempted && !job.provider_id && Date.parse(job.snapshot.scheduled_at) < now-IN_HOUSE_LATE_MS) {
+      return void await finish({status:'error',error:'The publishing time passed more than a day ago and nothing was sent. Schedule it again for a new time.'});
+    }
     // referenceKey is a lookup aid, not a documented idempotency guarantee.
     // Once a create was attempted, NEVER create another post, even after 404/timeout.
     const resumingContainer = platform==='instagram' && job.provider_id?.startsWith('container:') && job.provider_status==='CONTAINER_CREATED';
@@ -122,7 +171,7 @@ export async function runJob(db: SupabaseClient, job: Job, provider = liveProvid
       await finish(result(post));
       return;
     }
-    if (Date.parse(job.snapshot.scheduled_at) < now+120_000 || !Number.isFinite(Date.parse(job.snapshot.scheduled_at))) throw new Error('Choose a publication time at least two minutes ahead.');
+    if (!Number.isFinite(Date.parse(job.snapshot.scheduled_at)) || (!inHouse && Date.parse(job.snapshot.scheduled_at) < now+120_000)) throw new Error('Choose a publication time at least two minutes ahead.');
     const media: {approved: ApprovedFile; file: Record<string,unknown>; asset: Record<string,unknown>; rendered: boolean}[] = [];
     for (const approved of job.snapshot.files) {
       const [f,a] = await Promise.all([db.from('files').select('*').eq('id',approved.file_id).single(),db.from('mos_assets').select('*').eq('id',approved.asset_id).single()]);
@@ -135,6 +184,7 @@ export async function runJob(db: SupabaseClient, job: Job, provider = liveProvid
     await assertPreflight(db,{kind:'post',subjectRef:job.content_id,contentId:job.content_id,platform,captionText:job.snapshot.caption??''});
     const socialPost: SocialPost = {
       referenceKey:key,scheduledAt:job.snapshot.scheduled_at,caption:job.snapshot.caption??'',placement,media:[],
+      ...(job.snapshot.placement ? {placementKey:job.snapshot.placement} : {}),
       ...(job.snapshot.data || media.length===1 ? {data:{...(job.snapshot.data??{}),...(media.length===1 ? approvedMediaData(media[0]!) : {})}} : {}),
     };
     for (const m of media) {
@@ -143,7 +193,7 @@ export async function runJob(db: SupabaseClient, job: Job, provider = liveProvid
       socialPost.media.push({url:signed.data.signedUrl,kind:m.asset.kind as SocialPost['media'][number]['kind']});
     }
     const prepared = adapter.prepare ? await adapter.prepare(socialPost,ctx) : socialPost;
-    if (Date.parse(job.snapshot.scheduled_at) < Date.now()+60_000) throw new Error('Media preparation took too long. Choose a later publication time.');
+    if (!inHouse && Date.parse(job.snapshot.scheduled_at) < Date.now()+60_000) throw new Error('Media preparation took too long. Choose a later publication time.');
     // Persist uncertainty before the HTTP side effect. If saving the result fails, recovery looks it up.
     await service(db,'attempt',{id:job.id,lease_token:job.lease_token}); attempted=true; ctx.attempted=true;
     post = await adapter.publish(prepared,ctx);

@@ -74,9 +74,29 @@ function selectedAdapter(platform: SocialAdapterPlatform, options: { bundleProvi
   return disabledSocialAdapter(platform);
 }
 
+/** Wassel's own adapter for a platform (B1). Each still checks its own switch before any call. */
+export function inHouseAdapter(platform: SocialAdapterPlatform): SocialAdapter {
+  switch (platform) {
+    case 'instagram': return metaAdapter;
+    case 'facebook': return facebookMetaAdapter;
+    case 'tiktok': return tiktokAdapter;
+    case 'snapchat': return snapchatAdapter;
+    case 'linkedin': return linkedinAdapter;
+    case 'x': return xAdapter;
+  }
+}
+
+/**
+ * `route` names the way a post goes, chosen per platform by api/_lib/instagram/route.ts and kept on
+ * the queued post: 'in_house' is the platform's own adapter, 'bundle' the bundle.social bridge.
+ * Without a route the static selection in config/social-adapters.json applies (older callers).
+ */
 export function getSocialAdapter(
   platform: SocialAdapterPlatform,
-  options: { bundleProvider?: BundleProvider; moduleGate?: ModuleGate } = {},
+  options: { bundleProvider?: BundleProvider; moduleGate?: ModuleGate; route?: 'in_house' | 'bundle' } = {},
 ): SocialAdapter {
-  return moduleGated(selectedAdapter(platform, options), options.moduleGate ?? requireModule);
+  const adapter = options.route === 'in_house' ? inHouseAdapter(platform)
+    : options.route === 'bundle' ? (isSocialPlatform(platform) ? createBundleAdapter(platform, options.bundleProvider) : disabledSocialAdapter(platform))
+      : selectedAdapter(platform, options);
+  return moduleGated(adapter, options.moduleGate ?? requireModule);
 }

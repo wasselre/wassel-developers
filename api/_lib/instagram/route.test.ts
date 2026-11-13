@@ -1,0 +1,129 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { instagramAccount as account } from '../../../src/lib/isolation/deployment';
+import * as provider from './provider';
+import {
+  bridgeSelected, inHouseSwitchOn, isInHouseDestination, PUBLISH_PLATFORMS, registryConnections, resolveRoutes,
+  type PublishPlatform, type RouteAccount, type RouteOptions,
+} from './route';
+
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+// Instagram is the deployment-bound account; the others are one account per type.
+const team = (...types: string[]): provider.Team => ({
+  id: account.teamId, organizationId: account.organizationId,
+  socialAccounts: types.map((type, i) => type === 'INSTAGRAM'
+    ? { id: account.bundleAccountId || uuid(i + 1), type, externalId: account.externalId, username: account.handle }
+    : { id: uuid(i + 1), type, externalId: `ext-${type}`, username: `co_${type.toLowerCase()}` }),
+});
+const own = (platform: string): RouteAccount => ({ accountId: `inhouse:${uuid(50)}`, connectionId: uuid(50), externalId: `own-${platform}`, handle: `Own ${platform}` });
+
+function options(patch: Partial<RouteOptions> & { on?: PublishPlatform[]; connected?: PublishPlatform[]; bridge?: PublishPlatform[]; teamTypes?: string[] } = {}): RouteOptions {
+  const { on = [], connected = [], bridge = [], teamTypes = [], ...rest } = patch;
+  return {
+    publishingOn: true,
+    switchOn: p => on.includes(p),
+    blocked: () => null,
+    selected: p => bridge.includes(p),
+    configured: () => bridge.length > 0,
+    connections: async p => (connected.includes(p) ? [own(p)] : []),
+    team: async () => team(...teamTypes),
+    verifyTeam: () => true,
+    channelOf: provider.channelOf,
+    ...rest,
+  };
+}
+const routeOf = async (opts: RouteOptions, platform: PublishPlatform) => (await resolveRoutes(opts, [platform]))[0]!;
+
+describe('per-platform route selection (B1)', () => {
+  it('lists every platform, in order, all closed while automatic publishing is off', async () => {
+    const routes = await resolveRoutes(options({ publishingOn: false, on: ['instagram'], connected: ['instagram'] }));
+    expect(routes.map(r => r.platform)).toEqual(['instagram', 'facebook', 'tiktok', 'snapchat', 'linkedin', 'x']);
+    expect(routes.every(r => r.route === null && r.reason === 'publishing_off')).toBe(true);
+  });
+
+  it('uses Wassel\'s own connection when its switch is on and one healthy account is connected, even with the bridge set up', async () => {
+    const r = await routeOf(options({ on: ['tiktok'], connected: ['tiktok'], bridge: ['tiktok'], teamTypes: ['TIKTOK'] }), 'tiktok');
+    expect(r).toMatchObject({ route: 'in_house', reason: null, inHouseOn: true, bridgeOn: true, account: { accountId: `inhouse:${uuid(50)}` } });
+  });
+
+  it('falls back to the bridge while the own connection has no account yet', async () => {
+    const r = await routeOf(options({ on: ['instagram'], bridge: ['instagram'], teamTypes: ['INSTAGRAM'] }), 'instagram');
+    expect(r).toMatchObject({ route: 'bundle', reason: null, account: { accountId: account.bundleAccountId || uuid(1) } });
+  });
+
+  it('uses the bridge when the own connection is off', async () => {
+    const r = await routeOf(options({ bridge: ['snapchat'], teamTypes: ['SNAPCHAT'] }), 'snapchat');
+    expect(r).toMatchObject({ route: 'bundle', inHouseOn: false });
+  });
+
+  it('says to connect the account when the own connection is on, nothing is connected, and there is no bridge', async () => {
+    expect(await routeOf(options({ on: ['linkedin'] }), 'linkedin')).toMatchObject({ route: null, reason: 'connect_account' });
+  });
+
+  it('refuses to guess between two connected accounts', async () => {
+    const opts = options({ on: ['facebook'], connections: async () => [own('a'), own('b')] });
+    expect(await routeOf(opts, 'facebook')).toMatchObject({ route: null, reason: 'several_accounts' });
+  });
+
+  it('names a spec gap that stops the own sign-in', async () => {
+    const opts = options({ on: ['x'], blocked: p => (p === 'x' ? 'X code exchange is incomplete' : null) });
+    expect(await routeOf(opts, 'x')).toMatchObject({ route: null, reason: 'in_house_blocked' });
+  });
+
+  it('tells a missing bridge account from a bridge that did not answer', async () => {
+    expect(await routeOf(options({ bridge: ['tiktok'], teamTypes: ['INSTAGRAM'] }), 'tiktok')).toMatchObject({ reason: 'bridge_account_missing' });
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const down = options({ bridge: ['tiktok'], team: async () => { throw new provider.ProviderError(500); } });
+    expect(await routeOf(down, 'tiktok')).toMatchObject({ reason: 'bridge_unreachable' });
+  });
+
+  it('is not available when neither route is on', async () => {
+    expect(await routeOf(options(), 'x')).toMatchObject({ route: null, reason: 'not_available', inHouseOn: false, bridgeOn: false });
+  });
+
+  it('reads the bridge team once for all platforms, and not at all when no platform needs it', async () => {
+    const read = vi.fn(async () => team('INSTAGRAM', 'TIKTOK'));
+    await resolveRoutes(options({ bridge: ['instagram', 'tiktok', 'snapchat'], team: read }));
+    expect(read).toHaveBeenCalledOnce();
+    const unused = vi.fn(async () => team());
+    await resolveRoutes(options({ on: [...PUBLISH_PLATFORMS], connected: [...PUBLISH_PLATFORMS], team: unused }));
+    expect(unused).not.toHaveBeenCalled();
+  });
+
+  it('a lookup failure for one platform does not stop the others', async () => {
+    const opts = options({ on: ['instagram', 'tiktok'], connections: async p => { if (p === 'instagram') throw new Error('down'); return [own(p)]; } });
+    const routes = await resolveRoutes(opts, ['instagram', 'tiktok']);
+    expect(routes.map(r => r.route)).toEqual([null, 'in_house']);
+  });
+});
+
+describe('switches and markers', () => {
+  it('keeps every own connection off by default, whatever the environment says', () => {
+    const env = { APP_META_ORGANIC_ENABLED: 'true', APP_TIKTOK_ENABLED: 'true', APP_SNAPCHAT_ENABLED: 'true', APP_LINKEDIN_ENABLED: 'true', APP_X_ENABLED: 'true' };
+    for (const platform of PUBLISH_PLATFORMS) expect(inHouseSwitchOn(platform, env)).toBe(false);
+  });
+
+  it('selects the bridge only for the platforms the config names', () => {
+    expect(PUBLISH_PLATFORMS.filter(bridgeSelected)).toEqual(['instagram', 'tiktok', 'snapchat']);
+  });
+
+  it('marks an in-house destination so the post is followed on the same route', () => {
+    expect(isInHouseDestination({ bundle_account_id: `inhouse:${uuid(1)}` })).toBe(true);
+    expect(isInHouseDestination({ bundle_account_id: uuid(1) })).toBe(false);
+    expect(isInHouseDestination(undefined)).toBe(false);
+  });
+
+  it('counts only healthy, unexpired connections that grant the posting scopes', async () => {
+    const rows = [
+      { id: uuid(1), external_id: 'a', display_name: 'Fresh', health: 'connected', token_expires_at: null, scopes: ['video.publish'] },
+      { id: uuid(2), external_id: 'b', display_name: 'Expired', health: 'connected', token_expires_at: '2020-01-01T00:00:00Z', scopes: ['video.publish'] },
+      { id: uuid(3), external_id: 'c', display_name: 'No scope', health: 'connected', token_expires_at: null, scopes: ['user.info.basic'] },
+    ];
+    const filters: unknown[][] = [];
+    const query = { select: () => query, eq: (...args: unknown[]) => { filters.push(args); return query; }, limit: async () => ({ data: rows, error: null }) };
+    const db = { from: () => query } as unknown as SupabaseClient;
+    const found = await registryConnections(db)('tiktok');
+    expect(found).toEqual([{ accountId: `inhouse:${uuid(1)}`, connectionId: uuid(1), externalId: 'a', handle: 'Fresh' }]);
+    expect(filters).toEqual([['platform', 'tiktok'], ['account_kind', 'profile'], ['health', 'connected']]);
+  });
+});

@@ -1,0 +1,177 @@
+// Which way each platform's posts go (build item B1, owner decision 13 Nov 2026).
+// A platform posts through Wassel's own connection once its switch is on and the company has one
+// healthy connected account for it; until then it posts through bundle.social (the bridge) when the
+// bridge is set up for this company and selected for the platform; otherwise it cannot be posted to,
+// and the reason says why in plain words.
+// The in-house adapters are built to each platform's published spec, not observed live.
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { socialAdapters as adapterMap } from '../../../config/runtimeBindings.js';
+import { adPlatformEnabled, snapchatAllowlisted } from '../../../src/lib/isolation/adPlatforms.js';
+import { instagramAccount } from '../../../src/lib/isolation/deployment.js';
+import { CONNECT_PLATFORM_DEFINITIONS } from '../connect/platforms.js';
+import { SOCIAL_ADAPTER_PLATFORMS, type SocialAdapterPlatform, type SocialDestination } from '../social/adapters/types.js';
+import * as provider from './provider.js';
+
+export const PUBLISH_PLATFORMS = SOCIAL_ADAPTER_PLATFORMS;
+export type PublishPlatform = SocialAdapterPlatform;
+export type PublishRoute = 'in_house' | 'bundle';
+
+/** Why a platform cannot be posted to now. The screen turns each into plain words. */
+export type RouteReason =
+  | 'publishing_off'          // the company's automatic publishing is not switched on
+  | 'connect_account'         // Wassel's own connection is on; no healthy connected account yet
+  | 'several_accounts'        // Wassel's own connection is on; more than one connected account
+  | 'in_house_blocked'        // Wassel's own connection cannot sign in yet (a gap in the platform's published spec)
+  | 'bridge_account_missing'  // the bridge is set up, but this platform's account is not in the company's team
+  | 'bridge_unreachable'      // the bridge did not answer, or its team does not match this company
+  | 'not_available';          // neither Wassel's own connection nor the bridge is on for this platform
+
+export interface RouteAccount {
+  /** app_social_connections.id for in-house; bundle.social account id for the bridge. */
+  accountId: string;
+  externalId: string;
+  handle: string;
+  connectionId?: string;
+}
+
+export interface PlatformRoute {
+  platform: PublishPlatform;
+  route: PublishRoute | null;
+  reason: RouteReason | null;
+  /** Wassel's own connection is switched on for this platform. */
+  inHouseOn: boolean;
+  /** bundle.social is selected for this platform and set up for this company. */
+  bridgeOn: boolean;
+  account: RouteAccount | null;
+}
+
+/** The marker a queued post carries so it is followed on the same route it was sent on. */
+export const IN_HOUSE_PREFIX = 'inhouse:';
+export function isInHouseDestination(destination: SocialDestination | undefined | null): boolean {
+  return typeof destination?.bundle_account_id === 'string' && destination.bundle_account_id.startsWith(IN_HOUSE_PREFIX);
+}
+
+type Environment = Record<string, string | undefined>;
+
+/** Wassel's own posting switch for a platform. Every one is off by default. */
+export function inHouseSwitchOn(platform: PublishPlatform, env: Environment = process.env): boolean {
+  if (platform === 'instagram' || platform === 'facebook') {
+    return (adapterMap as { metaOrganicEnabled?: boolean }).metaOrganicEnabled === true && env.APP_META_ORGANIC_ENABLED === 'true';
+  }
+  if (platform === 'snapchat') return adPlatformEnabled('snapchat', 'organic', env) && snapchatAllowlisted();
+  return adPlatformEnabled(platform, 'organic', env);
+}
+
+/** A gap in the platform's published spec that stops Wassel's own sign-in, if any. */
+export function inHouseBlocked(platform: PublishPlatform): string | null {
+  if (platform === 'x') return CONNECT_PLATFORM_DEFINITIONS.x.exchangeSpecGap ?? null;
+  return null;
+}
+
+/** bundle.social is chosen as the bridge for this platform (config/social-adapters.json: "bundle"). */
+export function bridgeSelected(platform: PublishPlatform): boolean {
+  return (adapterMap as Record<string, unknown>)[platform] === 'bundle' && provider.isSocialPlatform(platform);
+}
+
+/** This company's own bundle.social team is set. Reading it publishes nothing. */
+export function bridgeConfigured(env: Environment = process.env): boolean {
+  return !!env.BUNDLE_SOCIAL_API_KEY?.trim() && !!instagramAccount.teamId && !!instagramAccount.organizationId;
+}
+
+const ACCOUNT_KIND: Record<PublishPlatform, string> = {
+  instagram: 'ig_account', facebook: 'page', tiktok: 'profile', snapchat: 'profile', linkedin: 'organization', x: 'profile',
+};
+/** The scopes each in-house adapter checks before it posts (api/_lib/social/adapters/direct.ts). */
+const REQUIRED_SCOPES: Partial<Record<PublishPlatform, string[]>> = {
+  tiktok: ['video.publish'],
+  snapchat: ['snapchat-profile-api'],
+  linkedin: ['w_organization_social', 'r_organization_social'],
+  x: ['tweet.read', 'tweet.write', 'users.read', 'media.write'],
+};
+
+export type ConnectionLookup = (platform: PublishPlatform) => Promise<RouteAccount[]>;
+
+/** The company's healthy, unexpired connections for a platform that grant its posting scopes. */
+export function registryConnections(db: SupabaseClient, now: () => number = Date.now): ConnectionLookup {
+  return async platform => {
+    const { data, error } = await db.from('app_social_connections')
+      .select('id,external_id,display_name,health,token_expires_at,scopes')
+      .eq('platform', platform).eq('account_kind', ACCOUNT_KIND[platform]).eq('health', 'connected').limit(5);
+    if (error) throw new Error('The company\'s connected accounts could not be read.');
+    const required = REQUIRED_SCOPES[platform] ?? [];
+    return (data ?? []).filter(row => {
+      const expires = row.token_expires_at as string | null;
+      const fresh = expires === null || (Number.isFinite(Date.parse(expires)) && Date.parse(expires) > now());
+      const scopes = Array.isArray(row.scopes) ? row.scopes as string[] : [];
+      return fresh && required.every(scope => scopes.includes(scope));
+    }).map(row => ({
+      accountId: `${IN_HOUSE_PREFIX}${row.id as string}`,
+      connectionId: row.id as string,
+      externalId: row.external_id as string,
+      handle: (row.display_name as string) || (row.external_id as string),
+    }));
+  };
+}
+
+export interface RouteOptions {
+  /** The company's automatic publishing switch (both routes). */
+  publishingOn: boolean;
+  connections: ConnectionLookup;
+  /** Reads the company's bundle.social team; called at most once, only when a platform needs the bridge. */
+  team?: () => Promise<provider.Team>;
+  verifyTeam?: typeof provider.verifyTeam;
+  channelOf?: typeof provider.channelOf;
+  switchOn?: (platform: PublishPlatform) => boolean;
+  blocked?: (platform: PublishPlatform) => string | null;
+  selected?: (platform: PublishPlatform) => boolean;
+  configured?: () => boolean;
+}
+
+/** Each platform's route, in the order the screen shows them. Never throws for one platform's trouble. */
+export async function resolveRoutes(options: RouteOptions, platforms: readonly PublishPlatform[] = PUBLISH_PLATFORMS): Promise<PlatformRoute[]> {
+  const switchOn = options.switchOn ?? (p => inHouseSwitchOn(p));
+  const blocked = options.blocked ?? inHouseBlocked;
+  const selected = options.selected ?? bridgeSelected;
+  const configured = (options.configured ?? (() => bridgeConfigured()))();
+  let team: Promise<provider.Team | null> | null = null;
+  const readTeam = () => team ??= (async () => {
+    if (!options.team) return null;
+    try {
+      const value = await options.team();
+      (options.verifyTeam ?? provider.verifyTeam)(value);
+      return value;
+    } catch (error) {
+      console.error(`[social] bridge team read failed: ${error instanceof Error ? error.message : String(error)}`);
+      return null;
+    }
+  })();
+  const out: PlatformRoute[] = [];
+  for (const platform of platforms) {
+    const inHouseOn = switchOn(platform);
+    const bridgeOn = selected(platform) && configured;
+    const base = { platform, inHouseOn, bridgeOn };
+    if (!options.publishingOn) { out.push({ ...base, route: null, reason: 'publishing_off', account: null }); continue; }
+    let inHouseReason: RouteReason | null = null;
+    if (inHouseOn) {
+      if (blocked(platform)) inHouseReason = 'in_house_blocked';
+      else {
+        let accounts: RouteAccount[] = [];
+        try { accounts = await options.connections(platform); } catch { accounts = []; }
+        if (accounts.length === 1) { out.push({ ...base, route: 'in_house', reason: null, account: accounts[0]! }); continue; }
+        inHouseReason = accounts.length > 1 ? 'several_accounts' : 'connect_account';
+      }
+    }
+    if (bridgeOn && provider.isSocialPlatform(platform)) {
+      const current = await readTeam();
+      const channel = current ? (options.channelOf ?? provider.channelOf)(current, platform) : null;
+      if (channel) {
+        out.push({ ...base, route: 'bundle', reason: null, account: { accountId: channel.accountId, externalId: channel.externalId, handle: channel.handle } });
+        continue;
+      }
+      out.push({ ...base, route: null, reason: inHouseReason ?? (current ? 'bridge_account_missing' : 'bridge_unreachable'), account: null });
+      continue;
+    }
+    out.push({ ...base, route: null, reason: inHouseReason ?? 'not_available', account: null });
+  }
+  return out;
+}

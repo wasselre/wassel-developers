@@ -33,14 +33,21 @@ export function loadBundleConfig(env: NodeJS.ProcessEnv = process.env): BundleCo
   return { apiKey, teamId };
 }
 
-/** Our platform slug → bundle.social socialAccountType. Only the three we run. */
+/**
+ * Our platform slug → bundle.social socialAccountType. Facebook, LinkedIn and X are bridge
+ * platforms used only when config/social-adapters.json selects "bundle" for them
+ * (docs/marketing/providers/bundle-social.md).
+ */
 export const BUNDLE_PLATFORM_TYPE: Record<string, string> = {
   instagram: 'INSTAGRAM',
+  facebook: 'FACEBOOK',
   tiktok: 'TIKTOK',
   snapchat: 'SNAPCHAT',
+  linkedin: 'LINKEDIN',
+  x: 'TWITTER',
 };
 
-/** The platforms we can push via API. Others (x/website) stay manual. */
+/** The platforms we can push via API. Websites stay manual. */
 export function isBundlePlatform(platform: string): boolean {
   return Object.prototype.hasOwnProperty.call(BUNDLE_PLATFORM_TYPE, platform);
 }
@@ -441,7 +448,7 @@ const isVideoUpload = (u: PlatformUpload): boolean => u.kind === 'video' || u.ki
  */
 export function buildPlatformData(
   platform: string,
-  opts: { text: string; uploads: PlatformUpload[]; placement?: 'feed' | 'story' | null },
+  opts: { text: string; uploads: PlatformUpload[]; placement?: 'feed' | 'story' | null; placementKey?: string | null },
 ): { socialAccountType: string; data: Record<string, unknown> } | null {
   const type = BUNDLE_PLATFORM_TYPE[platform];
   if (!type || opts.uploads.length === 0) return null;
@@ -503,6 +510,35 @@ export function buildPlatformData(
       socialAccountType: type,
       data: { SNAPCHAT: { type: 'STORY', text: opts.text, uploadIds } },
     };
+  }
+  // Facebook, LinkedIn and X (bridge): fields from bundle's platform-parameters reference,
+  // read 2026-11-13. Built to the published spec, not observed live.
+  const oneVideoOrImages = (label: string) => {
+    if (videos > 1 || (videos === 1 && opts.uploads.length > 1)) {
+      throw new Error(`${label} takes images, or a single video, in one post.`);
+    }
+  };
+  if (platform === 'facebook') {
+    if (opts.placement === 'story') {
+      if (opts.uploads.length !== 1) throw new Error('A Facebook story takes exactly one file.');
+      return { socialAccountType: type, data: { FACEBOOK: { type: 'STORY', uploadIds } } };
+    }
+    oneVideoOrImages('Facebook');
+    const reel = opts.placementKey === 'facebook_reels';
+    if (reel && !(videos === 1 && opts.uploads.length === 1)) throw new Error('A Facebook Reel takes exactly one video.');
+    return { socialAccountType: type, data: { FACEBOOK: { type: reel ? 'REEL' : 'POST', text: opts.text, uploadIds } } };
+  }
+  if (platform === 'linkedin') {
+    if (!opts.text.trim()) throw new Error('A LinkedIn post needs its approved text.');
+    if (opts.text.length > 3000) throw new Error('LinkedIn posts take at most 3000 characters.');
+    oneVideoOrImages('LinkedIn');
+    return { socialAccountType: type, data: { LINKEDIN: { text: opts.text, uploadIds } } };
+  }
+  if (platform === 'x') {
+    if (opts.text.length > 280) throw new Error('X posts take at most 280 characters.');
+    oneVideoOrImages('X');
+    if (videos === 0 && opts.uploads.length > 4) throw new Error('X takes at most 4 images in one post.');
+    return { socialAccountType: type, data: { TWITTER: { text: opts.text, uploadIds } } };
   }
   return null;
 }

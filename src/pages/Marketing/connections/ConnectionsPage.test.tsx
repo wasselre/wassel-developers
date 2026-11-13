@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Connection } from '@/lib/socialConnections';
 
 const state = vi.hoisted(() => ({ canManage: true, rows: [] as Connection[], picker: false }));
-vi.mock('./client', () => ({ listConnections: vi.fn(async () => state.rows), startConnection: vi.fn(), disconnectConnection: vi.fn() }));
+vi.mock('./client', () => ({ listConnections: vi.fn(async () => state.rows), startConnection: vi.fn(), disconnectConnection: vi.fn(),
+  listMetaAdAccounts: vi.fn(async () => ({ accounts: [], identities: [], managedPresent: false, blockers: [{ name: 'Launch campaign', state: 'active' }] })) }));
 vi.mock('@/lib/access/useAccess', () => ({ useHas: (_kind: string, key: string) => key === 'marketing.connections_manage' ? state.canManage : true }));
 vi.mock('@/lib/services', () => ({ serviceOn: (path: string) => path === '/api/connect/start' || (state.picker && path === '/api/connect/ad-accounts') }));
 vi.mock('./MetaAdAccountPicker', async () => {
@@ -17,7 +18,7 @@ vi.mock('./MetaAdAccountPicker', async () => {
 vi.mock('@/lib/isolation/socialConnect', () => ({ socialConnectPlatformEnabled: (key: string) => key === 'meta' || key === 'tiktok' }));
 vi.mock('@/lib/metaConnection/client', () => ({ loadMetaConnection: vi.fn() }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: <T,>(select: (value: { language: string }) => T) => select({ language: 'ar' }) }));
-vi.mock('@/components/ui/ConfirmModal', () => ({ default: () => null }));
+vi.mock('@/components/ui/ConfirmModal', () => ({ default: ({ open, message }: { open: boolean; message: unknown }) => open ? message : null }));
 import ConnectionsPage from './ConnectionsPage';
 
 function row(id: string, platform: Connection['platform'], health: Connection['health']): Connection {
@@ -118,6 +119,22 @@ describe('Connections page', () => {
     expect(text).toContain('تعذر قراءة حسابات الإعلانات من Meta');
     const meta = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-meta');
     expect(meta.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('إعادة الربط'))).toHaveLength(1);
+    await act(async () => { f.renderer.unmount(); });
+    state.picker = false;
+  });
+
+  it('warns before disconnecting a Meta login that its campaigns keep spending in Meta (BW-11)', async () => {
+    state.canManage = true;
+    state.picker = true;
+    state.rows = [{ ...row('login', 'meta', 'connected'), account_kind: 'business', mode: 'client_owned' }];
+    const f = await render();
+    const meta = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-meta');
+    const disconnect = meta.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('فصل الحساب'))[0]!;
+    await act(async () => { disconnect.props.onClick(); });
+    await act(async () => { await Promise.resolve(); });
+    const text = f.json();
+    expect(text).toContain('ستبقى تعمل وتصرف في Meta');
+    expect(text).toContain('Launch campaign');
     await act(async () => { f.renderer.unmount(); });
     state.picker = false;
   });

@@ -22,6 +22,7 @@ import { metaInsightsCapability } from '../src/lib/isolation/metaInsights.js';
 import { readNodeBodyLimited, PayloadTooLargeError, sendPayloadTooLarge } from './_lib/httpBody.js';
 import { MetaMarketingClient } from './_lib/marketing/metaMarketingApi.js';
 import { campaignMetaConfig, MetaConfigUnavailable } from './_lib/meta/managed.js';
+import { metaAdAccountPickerEnabled } from '../src/lib/isolation/socialConnect.js';
 import { runInsightsSync, type InsightsDb, type Trigger } from './_lib/meta/insights/sync.js';
 import { closeDueHolds, settleMetaDailyRows } from './_lib/ads/billing.js';
 
@@ -42,7 +43,7 @@ function userDatabase(authorization: string) {
   return createClient(assertProjectUrl(url), key, { auth: { persistSession: false }, global: { headers: { Authorization: authorization } } });
 }
 
-function database(svc: NonNullable<ReturnType<typeof makeServiceClient>>): InsightsDb {
+export function insightsDatabase(svc: NonNullable<ReturnType<typeof makeServiceClient>>, adAccountId: string | null = null): InsightsDb {
   const call = async <T>(name: string, args: Record<string, unknown>): Promise<T> => {
     const { data, error } = await svc.rpc(name, args);
     if (error) throw new Error(`Database ${name}: ${String(error.message ?? '').slice(0, 200)}`);
@@ -50,7 +51,16 @@ function database(svc: NonNullable<ReturnType<typeof makeServiceClient>>): Insig
   };
   return {
     claim: (trigger, user) => call('app_meta_insights_claim', { p_trigger: trigger, p_user: user }),
-    store: async (lease, payload) => { await call('app_meta_insights_store', { p_lease: lease, p: payload }); },
+    store: async (lease, payload) => {
+      await call('app_meta_insights_store', { p_lease: lease, p: payload });
+      // B7, BW-12: with the picker on, record which ad account the stored objects came from, so an account
+      // switch is blocked only by campaigns on that account.
+      const objects = (payload as { objects?: unknown }).objects;
+      if (adAccountId && metaAdAccountPickerEnabled() && Array.isArray(objects) && objects.length) {
+        const ids = objects.map(item => (item as { meta_id?: unknown })?.meta_id).filter((id): id is string => typeof id === 'string');
+        if (ids.length) await call('app_meta_objects_set_account', { p_lease: lease, p_ad_account: `act_${adAccountId}`, p_ids: ids });
+      }
+    },
     finish: async (lease, r) => {
       await call('app_meta_insights_finish', { p_lease: lease, p_status: r.status, p_since: r.since, p_until: r.until, p_counts: r.counts,
         p_warnings: r.warnings, p_error: r.error, p_retry_seconds: r.retrySeconds, p_backfilled_from: r.backfilledFrom });
@@ -97,7 +107,7 @@ export async function handle(req: Request): Promise<Response> {
   if (!svc) return reply({ error: 'Server database settings are missing.' }, 500);
   const meta = new MetaMarketingClient(cfg);
   const result = await runInsightsSync({
-    db: database(svc), trigger, user,
+    db: insightsDatabase(svc, cfg.adAccountId), trigger, user,
     meta: {
       accountId: cfg.adAccountId,
       account: () => meta.getAdAccount(),

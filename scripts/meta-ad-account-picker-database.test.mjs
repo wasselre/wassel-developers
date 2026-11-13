@@ -53,6 +53,9 @@ beforeAll(async () => {
     -- The columns of 20261019230000_meta_insights.sql that the switch check reads.
     CREATE TABLE public.app_meta_objects (meta_id text PRIMARY KEY, level text NOT NULL, name text, status text,
       effective_status text, budget_remaining numeric);
+    -- The import's lease check (20261019230000_meta_insights.sql), reduced to the one lease this test holds.
+    CREATE FUNCTION app_private.meta_insights_lease_ok(p_lease uuid) RETURNS uuid LANGUAGE plpgsql AS $$
+      BEGIN IF p_lease <> '00000000-0000-4000-8000-00000000aaaa' THEN RAISE EXCEPTION 'The import lease is no longer held'; END IF; RETURN p_lease; END $$;
   `);
   await db.exec(read('_social_connections.sql'));
   await db.exec(read('_meta_ad_account_picker.sql'));
@@ -131,16 +134,32 @@ describe('Meta ad-account picker database (B7)', () => {
     await expect(service(() => call('app_meta_ad_account_choose', crypto.randomUUID(), U.manager))).rejects.toThrow(/choice_not_found/);
   });
 
-  it('refuses a switch while campaigns on the account in use are running or paused with budget (BW-2)', async () => {
+  it('refuses a switch while campaigns on the account in use are running or paused with budget (BW-2, BW-12)', async () => {
     await q(`insert into app_meta_objects values ('1000001','campaign','Launch','ACTIVE','ACTIVE',null),
-      ('1000002','campaign','Autumn','PAUSED','PAUSED',250), ('1000003','campaign','Done','PAUSED','PAUSED',0), ('1000004','adset','Set','ACTIVE','ACTIVE',null)`);
+      ('1000002','campaign','Autumn','PAUSED','PAUSED',250), ('1000003','campaign','Done','PAUSED','PAUSED',0), ('1000004','adset','Set','ACTIVE','ACTIVE',null),
+      ('1000005','campaign','Legacy','ACTIVE','ACTIVE',null)`);
+    // Only the import tags rows, and only under its lease.
+    const lease = '00000000-0000-4000-8000-00000000aaaa';
+    await expect(service(() => call('app_meta_objects_set_account', crypto.randomUUID(), 'act_101', ['1000001']))).rejects.toThrow(/lease/);
+    expect(await service(() => call('app_meta_objects_set_account', lease, 'act_101', ['1000001', '1000002', '1000003', '1000004']))).toBe(4);
+    // Legacy rows (no account recorded) never block.
     expect(await service(() => q('select name, state from app_meta_ad_account_switch_blockers()'))).toEqual([
       { name: 'Autumn', state: 'paused_with_budget' }, { name: 'Launch', state: 'active' },
     ]);
+    expect(await service(() => q(`select * from app_meta_ad_account_switch_blockers('act_101')`))).toEqual([]);
     await expect(service(async () => call('app_meta_ad_account_choose', await pick('act_201'), U.manager))).rejects.toThrow(/campaigns_active/);
     expect(await accountRow('act_101')).toMatchObject({ health: 'connected' });
     // Choosing the account already in use is not a switch.
     await service(async () => call('app_meta_ad_account_choose', await pick('act_101'), U.manager));
+  });
+
+  it('disconnecting the account first does not bypass the check (BW-11)', async () => {
+    const inUse = (await accountRow('act_101')).id;
+    await service(() => call('app_social_connection_disconnect', inUse));
+    await expect(service(async () => call('app_meta_ad_account_choose', await pick('act_201'), U.manager))).rejects.toThrow(/campaigns_active/);
+    // Its own campaigns never block choosing that account again.
+    await service(async () => call('app_meta_ad_account_choose', await pick('act_101'), U.manager));
+    expect(await accountRow('act_101')).toMatchObject({ health: 'connected' });
     await q(`delete from app_meta_objects`);
   });
 

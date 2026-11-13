@@ -91,16 +91,34 @@ describe('Meta ad account picker', () => {
     await act(async () => { renderer.unmount(); });
   });
 
-  it('names the campaigns to pause when a switch is refused, and lists them up front', async () => {
+  it('closes switching while campaigns would be stranded, with the reason under each button', async () => {
     const blockers = [{ name: 'Launch campaign', state: 'active' as const }];
     state.list = listOf([account('101', { chosen: true, chosenHealth: 'connected' }), account('102')], { blockers });
+    const renderer = await render();
+    const text = all(renderer);
+    expect(text).toContain('أوقف هذه الحملات على الحساب الحالي أولاً');
+    expect(text).toContain('Launch campaign');
+    expect(text).toContain('أوقف الحملات المذكورة أعلاه أولاً ثم غيّر الحساب.');
+    expect(buttons(renderer, 'استخدم هذا الحساب لحملاتك')[0]!.props.disabled).toBe(true);
+    await act(async () => { renderer.unmount(); });
+  });
+
+  it('names the campaigns once when the server refuses a switch the list did not foresee', async () => {
+    const blockers = [{ name: 'Launch campaign', state: 'active' as const }];
+    state.list = listOf([account('101', { chosen: true, chosenHealth: 'connected' }), account('102')]);
     state.choose.mockRejectedValue(new PickerRequestError(409, 'campaigns_active', blockers));
     const renderer = await render();
-    expect(all(renderer)).toContain('أوقف هذه الحملات على الحساب الحالي أولاً');
     await act(async () => { await buttons(renderer, 'استخدم هذا الحساب لحملاتك')[0]!.props.onClick(); });
     const text = all(renderer);
     expect(text).toContain('أوقفها أولاً ثم غيّر الحساب');
-    expect(text).toContain('Launch campaign');
+    expect(text.match(/Launch campaign/g)).toHaveLength(1);
+    await act(async () => { renderer.unmount(); });
+  });
+
+  it('warns on the green line when the chosen account has no payment method', async () => {
+    state.list = listOf([account('101', { chosen: true, chosenHealth: 'connected', hasFundingSource: false })]);
+    const renderer = await render();
+    expect(all(renderer)).toContain('لن تعمل الإعلانات حتى تُضاف طريقة دفع لدى Meta.');
     await act(async () => { renderer.unmount(); });
   });
 
@@ -110,6 +128,8 @@ describe('Meta ad account picker', () => {
     const text = all(renderer);
     expect(text).toContain('يحتاج إعادة ربط Meta قبل تشغيل أي حملة');
     expect(text).not.toContain('حملاتك تعمل على:');
+    const chip = renderer.root.findAll(node => node.type === 'span' && textOf(node as unknown as Node) === 'يحتاج إعادة ربط')[0]!;
+    expect(chip.props.className).toContain('bg-white');
     const reconnectButtons = buttons(renderer, 'إعادة ربط Meta');
     expect(reconnectButtons.length).toBeGreaterThan(0);
     await act(async () => { reconnectButtons[0]!.props.onClick(); });

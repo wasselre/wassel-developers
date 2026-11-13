@@ -195,7 +195,7 @@ export default function MetaAdAccountPicker({
     const view = views[failure.code] ?? { message: ['لم يُحفظ الاختيار: تعذر الوصول إلى الخادم. لم يتغير شيء؛ أعد المحاولة.', 'The choice was not saved: the server could not be reached. Nothing changed; try again.'] as Pair, action: refresh };
     return <div className="mt-3">
       <FailureBanner message={pair(view.message)} attempt={failure.attempt} onClose={() => setFailure(null)} {...(view.action ?? {})} />
-      {failure.code === 'campaigns_active' && failure.campaigns.length > 0 && <BlockerList campaigns={failure.campaigns} text={text} />}
+      {failure.code === 'campaigns_active' && failure.campaigns.length > 0 && !(list?.blockers.length) && <BlockerList campaigns={failure.campaigns} text={text} />}
     </div>;
   })();
 
@@ -211,6 +211,9 @@ export default function MetaAdAccountPicker({
     : null;
   const locked = !canManage || Boolean(list?.managedPresent) || Boolean(busy);
   const blockers = list?.blockers ?? [];
+  // UI minor 1 (W7): while campaigns would be stranded, switching is closed and the reason sits under each button.
+  const switchBlocked = blockers.length > 0;
+  const switchReason = text('أوقف الحملات المذكورة أعلاه أولاً ثم غيّر الحساب.', 'Pause the campaigns listed above first, then switch.');
 
   return <section id="meta-ad-account-picker" className="rounded-2xl border border-[rgba(107,66,38,0.14)] bg-white p-5" aria-labelledby="meta-ad-account-picker-title" dir={ar ? 'rtl' : 'ltr'}>
     <h2 id="meta-ad-account-picker-title" className="text-xl font-bold text-charcoal">{text('حملاتك في Meta', 'Your Meta campaigns')}</h2>
@@ -219,6 +222,7 @@ export default function MetaAdAccountPicker({
     {list?.managedPresent && <p className="mt-3 rounded-xl bg-cream p-3 text-base text-charcoal">{text('شركتك تستخدم حساب إعلانات تديره وصل، فالحملات تعمل عليه لا على هذه القائمة. لتغيير ذلك تواصل مع وصل.', 'Your company uses an ad account Wassel manages, so campaigns run there, not on this list. Contact Wassel to change this.')}</p>}
     {!list?.managedPresent && chosen && !chosenNeedsReconnect && <p className="mt-3 rounded-xl bg-[#E2ECDF] p-3 text-base text-[#2F5634]" role="status">
       {text('حملاتك تعمل على: ', 'Your campaigns run on: ')}<bdi className="font-bold">{chosen.accountName}</bdi>
+      {!chosen.hasFundingSource && <span className="mt-1 block font-bold text-[#8E2F22]">{text('لن تعمل الإعلانات حتى تُضاف طريقة دفع لدى Meta.', 'Ads will not run until a payment method is added in Meta.')}</span>}
     </p>}
     {!list?.managedPresent && chosenNeedsReconnect && chosen && <div className="mt-3 rounded-xl bg-[#F6DED8] p-3 text-base text-[#8E2F22]" role="alert">
       <p>{text('حساب حملاتك ', 'Your campaign account ')}<bdi className="font-bold">{chosen.accountName}</bdi>{text(' يحتاج إعادة ربط Meta قبل تشغيل أي حملة.', ' needs Meta reconnected before any campaign can run.')}</p>
@@ -236,15 +240,14 @@ export default function MetaAdAccountPicker({
     </div>}
 
     {list && accounts.length === 0 && <div className="mt-4">
-      <EmptyState
-        message={text('لم نجد حسابات إعلانات في محافظ الأعمال التي سمحت بها. أعد ربط Meta واختر محفظة أعمالك وحساب الإعلانات.', 'No ad accounts were found in the portfolios you allowed. Reconnect Meta and select your portfolio and ad account.')}
-        action={canManage ? { label: text('إعادة ربط Meta', 'Reconnect Meta'), onClick: onReconnect, icon: <RefreshCw size={20} aria-hidden="true" /> } : undefined}
-      />
+      <EmptyState message={text('لم نجد حسابات إعلانات في محافظ الأعمال التي سمحت بها. أعد ربط Meta واختر محفظة أعمالك وحساب الإعلانات.', 'No ad accounts were found in the portfolios you allowed. Reconnect Meta and select your portfolio and ad account.')} />
+      {/* The page's one main button is the Meta card's; this Reconnect is secondary (P1.2). */}
+      {canManage && <Button tone="secondary" className="mt-2" busy={reconnecting} icon={<RefreshCw size={20} aria-hidden="true" />} onClick={onReconnect}>{text('إعادة ربط Meta', 'Reconnect Meta')}</Button>}
     </div>}
 
     {list && accounts.length > 0 && <>
       <h3 className="mt-5 text-lg font-bold text-charcoal">{text('حساب الإعلانات', 'Ad account')}</h3>
-      {chosen && blockers.length > 0 && !list.managedPresent && <div className="mt-2 rounded-xl bg-cream p-3 text-base text-charcoal">
+      {blockers.length > 0 && !list.managedPresent && <div className="mt-2 rounded-xl bg-cream p-3 text-base text-charcoal">
         <p>{text('لتغيير الحساب أوقف هذه الحملات على الحساب الحالي أولاً:', 'To switch accounts, pause these campaigns on the current account first:')}</p>
         <BlockerList campaigns={blockers} text={text} />
       </div>}
@@ -252,7 +255,7 @@ export default function MetaAdAccountPicker({
         <label className="flex min-h-11 flex-1 items-center gap-2 rounded-xl border border-[rgba(107,66,38,0.30)] bg-white px-3 focus-within:ring-2 focus-within:ring-[#B8734F]">
           <Search size={20} aria-hidden="true" className="text-[#B8734F]" />
           <span className="sr-only">{text('ابحث في حسابات الإعلانات', 'Search ad accounts')}</span>
-          <input type="search" value={query} onChange={event => setQuery(event.target.value)} className="min-h-11 w-full bg-transparent text-base text-charcoal outline-none" placeholder={text('اسم الحساب أو رقمه أو محفظة الأعمال', 'Account name or number, or portfolio')} />
+          <input type="search" value={query} onChange={event => setQuery(event.target.value)} className="min-h-11 w-full bg-transparent text-base text-charcoal outline-none [&::-webkit-search-cancel-button]:appearance-none" placeholder={text('اسم الحساب أو رقمه أو محفظة الأعمال', 'Account name or number, or portfolio')} />
         </label>
         {query && <Button tone="quiet" icon={<X size={20} aria-hidden="true" />} onClick={() => setQuery('')}>{text('مسح البحث', 'Clear search')}</Button>}
       </div>}
@@ -276,7 +279,7 @@ export default function MetaAdAccountPicker({
                   ? text('طريقة الدفع مضافة في Meta', 'A payment method is added in Meta')
                   : text('لا توجد طريقة دفع في Meta بعد: لن تعمل الإعلانات حتى تُضاف', 'No payment method in Meta yet: ads will not run until one is added')}</p>
               </div>
-              <span className={`inline-flex min-h-7 items-center rounded-full px-3 text-sm font-bold ${CHIP[accountNeedsReconnect ? 'danger' : status.tone]}`}>
+              <span className={`inline-flex min-h-7 items-center rounded-full px-3 text-sm font-bold ${accountNeedsReconnect ? 'border border-[#8E2F22] bg-white text-[#8E2F22]' : CHIP[status.tone]}`}>
                 {accountNeedsReconnect ? text('يحتاج إعادة ربط', 'Needs reconnecting') : pair(status.label)}
               </span>
             </div>
@@ -289,8 +292,10 @@ export default function MetaAdAccountPicker({
                 </div>
                 : <p className="mt-3 inline-flex items-center gap-2 text-base font-bold text-chocolate"><Check size={20} aria-hidden="true" className="text-[#B8734F]" />{text('الحساب المستخدم لحملاتك', 'The account your campaigns use')}</p>
               : <div className="mt-3">
-                <Button tone="secondary" busy={busy === account.id} disabled={locked || account.status !== 'active'}
-                  disabledReason={!locked && account.status !== 'active' ? text('Meta لا تسمح بتشغيل إعلانات على هذا الحساب الآن.', 'Meta does not allow ads on this account right now.') : undefined}
+                <Button tone="secondary" busy={busy === account.id} disabled={locked || account.status !== 'active' || switchBlocked}
+                  disabledReason={locked ? undefined : account.status !== 'active'
+                    ? text('Meta لا تسمح بتشغيل إعلانات على هذا الحساب الآن.', 'Meta does not allow ads on this account right now.')
+                    : switchBlocked ? switchReason : undefined}
                   onClick={() => void choose(account)}>
                   {text('استخدم هذا الحساب لحملاتك', 'Use this account for campaigns')}
                 </Button>
@@ -305,10 +310,10 @@ export default function MetaAdAccountPicker({
       <p className="mt-1 text-base text-chocolate">{text('تظهر إعلاناتك باسم هذه الصفحة وهذا الحساب.', 'Your ads appear under this Page and account.')}</p>
       {!identityChosen && pages.length > 0 && <p className="mt-2 rounded-xl bg-cream p-3 text-base text-charcoal">{text('اختر الصفحة وحساب إنستغرام قبل تشغيل أي حملة.', 'Choose the Page and Instagram account before running any campaign.')}</p>}
       {pages.length === 0
-        ? <div className="mt-3"><EmptyState
-          message={text('لم نجد صفحات فيسبوك في هذا الربط. أعد ربط Meta واختر صفحتك وحساب إنستغرام المرتبط بها.', 'No Facebook Pages were found in this connection. Reconnect Meta and select your Page and its Instagram account.')}
-          action={canManage ? { label: text('إعادة ربط Meta', 'Reconnect Meta'), onClick: onReconnect, icon: <RefreshCw size={20} aria-hidden="true" /> } : undefined}
-        /></div>
+        ? <div className="mt-3">
+          <EmptyState message={text('لم نجد صفحات فيسبوك في هذا الربط. أعد ربط Meta واختر صفحتك وحساب إنستغرام المرتبط بها.', 'No Facebook Pages were found in this connection. Reconnect Meta and select your Page and its Instagram account.')} />
+          {canManage && <Button tone="secondary" className="mt-2" busy={reconnecting} icon={<RefreshCw size={20} aria-hidden="true" />} onClick={onReconnect}>{text('إعادة ربط Meta', 'Reconnect Meta')}</Button>}
+        </div>
         : <ul className="mt-3 space-y-3" aria-label={text('الصفحات وحسابات إنستغرام', 'Pages and Instagram accounts')}>
           {pages.map(page => {
             const linked = instagramFor(page);

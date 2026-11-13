@@ -8,6 +8,15 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
+-- Which ad account each imported Meta object came from (BW-12), so a switch is blocked only by campaigns on the
+-- account they belong to. Filled by the insights import while the picker is on; NULL for rows imported before.
+DO $do$
+BEGIN
+  IF to_regclass('public.app_meta_objects') IS NOT NULL THEN
+    ALTER TABLE public.app_meta_objects ADD COLUMN IF NOT EXISTS ad_account_id text CHECK (ad_account_id ~ '^act_[0-9]+$');
+  END IF;
+END $do$;
+
 -- What the client's last Meta login could see. Service role only.
 CREATE TABLE IF NOT EXISTS public.app_meta_ad_account_choices (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -392,9 +401,11 @@ END $fn$;
 REVOKE ALL ON FUNCTION public.app_meta_campaign_identity_choose(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.app_meta_campaign_identity_choose(uuid, uuid, uuid) TO service_role;
 
--- Campaigns on the account in use that a switch would strand (BW-2): running, paused with budget left, or a
--- paused creation still in flight. The app keeps one Meta account's objects at a time.
-CREATE OR REPLACE FUNCTION public.app_meta_ad_account_switch_blockers() RETURNS TABLE(name text, state text)
+-- Campaigns a switch would strand (BW-2, BW-11, BW-12): imported campaigns of a known ad account other than
+-- p_target that are running or paused with budget left, plus a paused creation still in flight while a client
+-- account is in use. Objects imported before the account was recorded (NULL) never block. With p_target NULL
+-- (the list and the disconnect warning) every tagged account counts.
+CREATE OR REPLACE FUNCTION public.app_meta_ad_account_switch_blockers(p_target text DEFAULT NULL) RETURNS TABLE(name text, state text)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $fn$
 BEGIN
   IF to_regclass('public.app_meta_objects') IS NOT NULL THEN
@@ -404,12 +415,16 @@ BEGIN
                   THEN 'active' ELSE 'paused_with_budget' END
         FROM public.app_meta_objects o
        WHERE o.level = 'campaign'
+         AND o.ad_account_id IS NOT NULL AND ($1 IS NULL OR o.ad_account_id <> $1)
          AND (upper(COALESCE(o.effective_status, o.status, '')) IN ('ACTIVE','IN_PROCESS','WITH_ISSUES','PENDING_REVIEW')
               OR (upper(COALESCE(o.status, o.effective_status, '')) IN ('PAUSED','CAMPAIGN_PAUSED')
                   AND COALESCE(o.budget_remaining, 0) > 0))
-       ORDER BY 1 $q$;
+       ORDER BY 1 $q$ USING p_target;
   END IF;
-  IF to_regclass('public.app_meta_campaign_drafts') IS NOT NULL AND to_regclass('public.mos_campaigns') IS NOT NULL THEN
+  IF to_regclass('public.app_meta_campaign_drafts') IS NOT NULL AND to_regclass('public.mos_campaigns') IS NOT NULL
+     AND EXISTS (SELECT 1 FROM public.app_social_connections a
+                  WHERE a.platform = 'meta' AND a.account_kind = 'ad_account' AND a.mode = 'client_owned'
+                    AND a.health <> 'revoked' AND a.external_id IS DISTINCT FROM p_target) THEN
     RETURN QUERY EXECUTE $q$
       SELECT COALESCE(NULLIF(btrim(c.name), ''), 'Campaign'), 'creating'::text
         FROM public.app_meta_campaign_drafts d JOIN public.mos_campaigns c ON c.id = d.campaign_id
@@ -417,8 +432,23 @@ BEGIN
        ORDER BY 1 $q$;
   END IF;
 END $fn$;
-REVOKE ALL ON FUNCTION public.app_meta_ad_account_switch_blockers() FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.app_meta_ad_account_switch_blockers() TO service_role;
+REVOKE ALL ON FUNCTION public.app_meta_ad_account_switch_blockers(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.app_meta_ad_account_switch_blockers(text) TO service_role;
+
+-- The insights import records which ad account the objects it stored came from (picker on only).
+CREATE OR REPLACE FUNCTION public.app_meta_objects_set_account(p_lease uuid, p_ad_account text, p_ids text[])
+RETURNS integer
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $fn$
+DECLARE v_count integer;
+BEGIN
+  PERFORM app_private.meta_insights_lease_ok(p_lease);
+  IF p_ad_account !~ '^act_[0-9]+$' THEN RAISE EXCEPTION 'Invalid ad account' USING ERRCODE = '22023'; END IF;
+  UPDATE public.app_meta_objects SET ad_account_id = p_ad_account WHERE meta_id = ANY(COALESCE(p_ids, '{}'));
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  RETURN v_count;
+END $fn$;
+REVOKE ALL ON FUNCTION public.app_meta_objects_set_account(uuid, text, text[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.app_meta_objects_set_account(uuid, text, text[]) TO service_role;
 
 -- Registers the chosen account as the one Wassel runs campaigns on. One client-owned Meta ad account is in
 -- use at a time, because campaigns run on one account: choosing another disconnects the earlier one, and is
@@ -450,10 +480,8 @@ BEGIN
                 AND m.health <> 'revoked') THEN
     RAISE EXCEPTION 'managed_account_present' USING ERRCODE = '22023';
   END IF;
-  IF EXISTS (SELECT 1 FROM public.app_social_connections a
-              WHERE a.platform = 'meta' AND a.account_kind = 'ad_account' AND a.mode = 'client_owned'
-                AND a.health <> 'revoked' AND a.external_id <> v_choice.ad_account_id)
-     AND EXISTS (SELECT 1 FROM public.app_meta_ad_account_switch_blockers()) THEN
+  -- Checked whether or not another client account is still live, so disconnecting first does not bypass it (BW-11).
+  IF EXISTS (SELECT 1 FROM public.app_meta_ad_account_switch_blockers(v_choice.ad_account_id)) THEN
     RAISE EXCEPTION 'campaigns_active' USING ERRCODE = '22023';
   END IF;
   v_token := app_private.social_token_get(v_business.token_secret_name);

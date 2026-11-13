@@ -7,8 +7,9 @@ Each company runs its Meta ads from its own deployment, against its own ad accou
 The company's accounts are rows of `app_social_connections`, one registry per company database. A row holds the platform, kind (`business`, `ad_account`, `page`, `ig_account` …), the external ID, the health and the mode. Tokens are never in the row: they sit in that company's Vault, and only the service role reads them (`app_social_connection_token`).
 
 - **Wassel-managed** (`mode = wassel_managed`): a child business and ad account provisioned under Wassel's business manager (`scripts/fleet/ads-accounts.mjs`, `api/_lib/ads/provisionCore.mjs`; still dry-run only). The registry needs exactly one connected `business` row and one connected `ad_account` row whose parent is that business. `resolveMetaConnectionConfig` (`api/_lib/meta/managed.ts`) then binds the deployment to that ad account and reads the business token from Vault.
-- **Client-owned** (`mode = client_owned`): Pages and Instagram accounts found through the company's own Facebook login (Connect). Wassel never holds money for them, because the company pays Meta directly.
-- With no managed registry rows, the deployment falls back to its environment (`META_AD_ACCOUNT_ID` and the other `META_*` names below). An incomplete or broken managed registry fails closed instead of falling back.
+- **Client-owned** (`mode = client_owned`): Pages and Instagram accounts found through the company's own Facebook login (Connect), and, with the B7 picker switch on (`metaAdAccountPickerEnabled`), the ad account, Page and Instagram account the company chose on `/m/connections` ([social-connections.md](social-connections.md)). Wassel never holds money for a client-owned ad account, because the company pays Meta directly.
+- With no managed registry rows (and, with the picker on, no live client Meta login), the deployment falls back to its environment (`META_AD_ACCOUNT_ID` and the other `META_*` names below). An incomplete or broken managed registry fails closed instead of falling back.
+- **The environment account is Wassel's own** (B7 round 1, owner-accepted judgment call): `metaConnectionMode` takes the mode from the registry, and an environment account with no registry row counts as Wassel-managed. So turning a Meta campaign on, or raising its budget, now needs the wallet holds switched on: `config/ads-billing.json` `holdsEnabled: true` **and** env `APP_ADS_HOLDS_ENABLED=true`. While either is off, Meta turn-on is refused with `managed_holds_disabled`. Before this change that account held nothing.
 
 `guardMetaAdAccountEgress` (`api/_lib/meta/egress.ts`) runs before every other Meta allowlist. Any Graph URL naming `act_<id>` is refused unless it is the company's registered managed ad account (or, with no registry, the environment's account).
 
@@ -59,7 +60,7 @@ The Paid ads dialog runs the same pre-flight in the browser when turning on (`Ca
 
 ### Wallet hold
 
-For a Wassel-managed ad account, the wallet holds budget × (1 + the `ads_spend` margin in the price list) before Meta is called. The margin is 30% today, and it is frozen on the hold when the hold opens. No VAT is added on top: tax is collected when the wallet is topped up. A larger budget holds only the difference, at the hold's frozen margin. A client-owned account, or an account with no registry row, holds nothing. If Meta refuses a turn-on, the hold is cancelled and the money is released. Settlement is in [ad-attribution.md](ad-attribution.md#settlement).
+For a Wassel-managed ad account, the wallet holds budget × (1 + the `ads_spend` margin in the price list) before Meta is called. The margin is 30% today, and it is frozen on the hold when the hold opens. No VAT is added on top: tax is collected when the wallet is topped up. A larger budget holds only the difference, at the hold's frozen margin. A client-owned account holds nothing; the environment account with no registry row is Wassel-managed and is held like one. If Meta refuses a turn-on, the hold is cancelled and the money is released. Settlement is in [ad-attribution.md](ad-attribution.md#settlement).
 
 ## Switches today
 
@@ -73,7 +74,7 @@ For a Wassel-managed ad account, the wallet holds budget × (1 + the `ads_spend`
 | `config/social-connect.json` `connectEnabled`, `platforms.meta.enabled`, plus env `APP_CONNECT_ENABLED` | Off |
 | `config/social-adapters.json` `metaOrganicEnabled`, plus env `APP_META_ORGANIC_ENABLED` | Off |
 
-Everything added for social and ads is off. Turning on a Wassel-managed campaign also needs the holds switch, so spending stays refused there until the wallet capability is switched on.
+Everything added for social and ads is off. Turning on a Wassel-managed campaign also needs the holds switch, so spending stays refused there until the wallet capability is switched on. That now includes the environment's own Meta account (above): **Meta turn-on needs `holdsEnabled` and `APP_ADS_HOLDS_ENABLED=true`.**
 
 Server environment names only, never values: `META_APP_ID`, `META_APP_SECRET`, `META_SYSTEM_USER_TOKEN`, `META_AD_ACCOUNT_ID`, `META_PAGE_ID`, `META_INSTAGRAM_ID`, `META_INSTAGRAM_HANDLE`, `META_GRAPH_VERSION`, `APP_META_DRAFTS_ENABLED`, `APP_META_WORKFLOW_ENABLED`, `APP_META_MANAGE_ENABLED`, `APP_META_SPENDING_ENABLED`, `APP_ADS_HOLDS_ENABLED`, `APP_MARKETING_LANDING_CHECK_ENABLED`. Each company sets its own in its own deployment. Tokens and secrets stay in the server's secret store or Vault, never in `VITE_` variables, source, the browser or API responses.
 

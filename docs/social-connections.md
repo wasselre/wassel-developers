@@ -163,6 +163,15 @@ campaign routes use `loadMetaConfig()` exactly as before.
 - **Billing (`metaConnectionMode`):** the mode comes from the same registry. The environment account with no registry
   row is Wassel's own and counts as Wassel-managed: a hold is required, so activation is refused while holds are off.
   A client-owned account is held nothing (B8 and B23 decide payment).
+- **Switch blockers (BW-11, BW-12):** with the picker on, the insights import records each object's ad account
+  (`app_meta_objects.ad_account_id`, `app_meta_objects_set_account`, under the import's lease). Campaigns of another
+  known account that are running or paused with budget left block a switch, also after that account was disconnected;
+  objects imported before (`ad_account_id` NULL) never block. The disconnect confirmation for a Meta login or ad account
+  names them and warns that they keep spending in Meta with nothing in Wassel managing them.
+- **Operator step, clearing old blockers:** after a switch the import no longer reads the earlier account, so its
+  campaigns' state is frozen. Once the company confirms in Meta Ads Manager that those campaigns are stopped, clear them
+  on that company's database (service role, reviewed): `UPDATE public.app_meta_objects SET ad_account_id = NULL WHERE
+  ad_account_id = 'act_<earlier id>' AND level = 'campaign';`
 - **Disconnect:** disconnecting the client's Meta business also disconnects the account chosen through it.
 - **To prove it live:** a Meta Business app with Facebook Login for Business, a configuration issuing business
   integration system user tokens with `business_management`, `ads_management` and `ads_read`, a test client portfolio

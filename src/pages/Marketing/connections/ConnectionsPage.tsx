@@ -10,7 +10,7 @@ import type { MetaConnectionStatus } from '@/lib/metaConnection/types';
 import { serviceOn } from '@/lib/services';
 import { connectionStatus, type Connection } from '@/lib/socialConnections';
 import { useAppStore } from '@/stores/appStore';
-import { disconnectConnection, listConnections, startConnection } from './client';
+import { disconnectConnection, listConnections, listMetaAdAccounts, startConnection, type MetaSwitchBlocker } from './client';
 import MetaAdAccountPicker, { type PickerSummary } from './MetaAdAccountPicker';
 import { useModules } from '@/lib/modules/useModules';
 import { healthDetailText } from '@/lib/socialConnections/healthDetails';
@@ -121,6 +121,7 @@ export default function ConnectionsPage() {
   const [disconnecting, setDisconnecting] = useState<Connection | null>(null);
   const [pickerSummary, setPickerSummary] = useState<PickerSummary | null>(null);
   const [pickerKey, setPickerKey] = useState(0);
+  const [disconnectBlockers, setDisconnectBlockers] = useState<MetaSwitchBlocker[]>([]);
   const { on: moduleOn } = useModules();
   const [searchParams, setSearchParams] = useSearchParams();
   // The platform's answer is read once, then taken off the address so a reload does not repeat it.
@@ -153,6 +154,17 @@ export default function ConnectionsPage() {
   }, [canCheckLegacy]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // BW-11: disconnecting a Meta login or ad account leaves its campaigns running in Meta; name them first.
+  const disconnectingMeta = Boolean(disconnecting && disconnecting.platform === 'meta'
+    && (disconnecting.account_kind === 'business' || disconnecting.account_kind === 'ad_account'));
+  useEffect(() => {
+    setDisconnectBlockers([]);
+    if (!disconnectingMeta || !serviceOn('/api/connect/ad-accounts')) return;
+    let live = true;
+    listMetaAdAccounts().then(list => { if (live) setDisconnectBlockers(list.blockers); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [disconnectingMeta, disconnecting?.id]);
 
   async function connect(card: ConnectionCardDefinition) {
     setBusy(`connect:${card.key}`);
@@ -198,6 +210,13 @@ export default function ConnectionsPage() {
   const showAdAccountPicker = metaLoginStored && serviceOn('/api/connect/ad-accounts') && moduleOn('paid_ads');
   const metaCard = CONNECTION_CARDS.find(card => card.key === 'meta');
   const onPickerSummary = useCallback((summary: PickerSummary) => setPickerSummary(summary), []);
+  // The post-connect line is decided once, so a screen reader announces it once (UI optional).
+  const [metaBanner, setMetaBanner] = useState<'choose' | 'done' | null>(null);
+  useEffect(() => {
+    if (metaBanner || redirect.connected !== 'meta' || !pickerSummary) return;
+    setMetaBanner(pickerSummary.needsChoice ? 'choose' : 'done');
+  }, [metaBanner, redirect.connected, pickerSummary]);
+  const waitingForMetaBanner = redirect.connected === 'meta' && showAdAccountPicker && !metaBanner;
 
   return <div className="mx-auto max-w-7xl space-y-6 p-4 md:p-6" dir={ar ? 'rtl' : 'ltr'}>
     <div className="flex flex-wrap items-start justify-between gap-4">
@@ -210,7 +229,7 @@ export default function ConnectionsPage() {
         <RefreshCw size={18} aria-hidden="true" />{text('تحديث الحالة', 'Refresh status')}
       </Button>
     </div>
-    {connected && (connected === 'meta' && showAdAccountPicker && pickerSummary?.needsChoice
+    {connected && !waitingForMetaBanner && (connected === 'meta' && showAdAccountPicker && metaBanner === 'choose'
       ? <p className="rounded-xl bg-[#E2ECDF] p-4 text-base text-[#2F5634]" role="status">{text('اكتمل ربط Meta. اختر الآن حساب الإعلانات وصفحة فيسبوك وحساب إنستغرام لحملاتك. ', 'Meta is connected. Now choose the ad account, Facebook Page and Instagram account for your campaigns. ')}<a href="#meta-ad-account-picker" className="font-bold underline">{text('اذهب إلى الاختيار', 'Go to the choice')}</a></p>
       : <p className="rounded-xl bg-[#E2ECDF] p-4 text-base text-[#2F5634]" role="status">{text(`اكتمل ربط ${platformLabel(connected, true)} ورُصدت الحسابات المتاحة. راجع حالة كل حساب أدناه.`, `${platformLabel(connected, false)} is connected and its available accounts were discovered. Review each account below.`)}</p>)}
     {!canManage && <p className="rounded-xl border border-[rgba(107,66,38,0.14)] bg-white p-4 text-base text-charcoal">{text('ربط الحسابات وفصلها متاح لمن يملك صلاحية «إدارة الحسابات المتصلة» في التسويق. اطلبها من مسؤول مساحة العمل.', 'Connecting and disconnecting accounts is open to people with the Marketing “manage connected accounts” permission. Ask your workspace administrator.')}</p>}
@@ -239,7 +258,13 @@ export default function ConnectionsPage() {
     <ConfirmModal
       open={Boolean(disconnecting)}
       title={text('فصل هذا الحساب؟', 'Disconnect this account?')}
-      message={text('سيُحذف رمز الوصول من مساحة الشركة ويتوقف استخدام الحساب في النشر والإعلانات. لن يُحذف الحساب لدى المنصة.', 'The access token will be deleted from the company workspace and this account will stop being used for publishing and ads. The platform account itself will not be deleted.')}
+      message={<>
+        <span>{text('سيُحذف رمز الوصول من مساحة الشركة ويتوقف استخدام الحساب في النشر والإعلانات. لن يُحذف الحساب لدى المنصة.', 'The access token will be deleted from the company workspace and this account will stop being used for publishing and ads. The platform account itself will not be deleted.')}</span>
+        {disconnectBlockers.length > 0 && <span className="mt-3 block rounded-xl bg-[#F6DED8] p-3 text-[#8E2F22]" role="alert">
+          {text('هذه الحملات ستبقى تعمل وتصرف في Meta، ولن يديرها شيء في وصل بعد الفصل. أوقفها أولاً:', 'These campaigns will keep running and spending in Meta, with nothing in Wassel managing them after you disconnect. Pause them first:')}
+          <span className="mt-1 block">{disconnectBlockers.map(campaign => campaign.name).join('، ')}</span>
+        </span>}
+      </>}
       confirmLabel={text('فصل الحساب', 'Disconnect account')}
       cancelLabel={text('إبقاء الحساب', 'Keep account')}
       busy={Boolean(busy)}

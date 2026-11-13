@@ -9,6 +9,7 @@ import {
 } from '@/lib/salesProcess';
 import { readFollowupType } from '@/pages/Followups/lib/followupContext';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { lateWords } from '@/components/ui/standard/dates';
 import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { StandardForm, TextField, useStandardForm } from '@/components/ui/standard/Field';
@@ -30,6 +31,7 @@ const TEXT = {
     channel: 'نوع التواصل',
     directions: { outbound_call: 'اتصلنا به', inbound_call: 'اتصل بنا', whatsapp: 'واتساب', in_person: 'زيارة مكتب' },
     openTask: 'المهمة المفتوحة الحالية',
+    whichTask: 'أي مهمة مفتوحة يخص هذا التواصل؟',
     taskActions: { complete: 'أكملها بهذه النتيجة (مستحسن)', keep: 'أبقها مفتوحة', cancel: 'ألغِها' },
     outcome: 'النتيجة',
     outcomeSearch: 'ابحث عن نتيجة',
@@ -52,6 +54,7 @@ const TEXT = {
     channel: 'Channel',
     directions: { outbound_call: 'We called', inbound_call: 'They called', whatsapp: 'WhatsApp', in_person: 'Walk-in' },
     openTask: 'Current open task',
+    whichTask: 'Which open task is this about?',
     taskActions: { complete: 'Complete it with this result (recommended)', keep: 'Keep it open', cancel: 'Cancel it' },
     outcome: 'Outcome',
     outcomeSearch: 'Search an outcome',
@@ -99,6 +102,7 @@ export default function LogInteractionModal({
   clientName,
   chatRecordId,
   defaultDirection = 'outbound_call',
+  proposedTaskId = null,
   onClose,
   onRecorded,
 }: {
@@ -108,6 +112,8 @@ export default function LogInteractionModal({
   chatRecordId: string | null;
   /** The channel it opens on: a WhatsApp conversation opens it on «واتساب» (BW-W3A-8). */
   defaultDirection?: Direction;
+  /** The task to propose completing: from a chat, the task its bar shows (BW-FCL-3). */
+  proposedTaskId?: string | null;
   onClose: () => void;
   /** Says the result where the person returns (the conversation shows it above the message box, not a toast). */
   onRecorded?: (text: string, tone: 'success' | 'info') => void;
@@ -137,9 +143,10 @@ export default function LogInteractionModal({
   const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
   const fail = (message: string) => setFailure((current) => ({ message, attempt: (current?.attempt ?? 0) + 1 }));
 
-  // The client's current open task (earliest scheduled first).
-  const openTask: AppRecord | null = useMemo(() => {
-    if (!followupsModel) return null;
+  // The client's open tasks (earliest scheduled first). Opened from a chat the bar's task is proposed (BW-FCL-3);
+  // otherwise the earliest, as before. With more than one the person chooses which one this completes.
+  const openTasks: AppRecord[] = useMemo(() => {
+    if (!followupsModel) return [];
     const rows = (records[followupsModel.id] ?? []).filter((r) => {
       const d = r.data as Record<string, unknown>;
       const cid = Array.isArray(d.client_id) ? d.client_id[0] : d.client_id;
@@ -147,13 +154,21 @@ export default function LogInteractionModal({
       const st = typeof d.followup_status === 'string' && d.followup_status ? d.followup_status : 'open';
       return st === 'open' || st === 'in_progress';
     });
-    if (rows.length === 0) return null;
     return rows.slice().sort((a, b) => {
       const av = typeof a.data.scheduled_datetime === 'string' ? Date.parse(a.data.scheduled_datetime) : Infinity;
       const bv = typeof b.data.scheduled_datetime === 'string' ? Date.parse(b.data.scheduled_datetime) : Infinity;
       return av - bv;
-    })[0] ?? null;
+    });
   }, [followupsModel, records, clientId]);
+  const [chosenTaskId, setChosenTaskId] = useState<string | null>(proposedTaskId);
+  const openTask: AppRecord | null = openTasks.find((r) => r.id === chosenTaskId) ?? openTasks.find((r) => r.id === proposedTaskId) ?? openTasks[0] ?? null;
+  const taskChoiceLabel = (task: AppRecord) => {
+    const cfg = getFollowUpTypeConfig(readFollowupType(task.data) ?? '');
+    const type = cfg ? (isAr ? cfg.label_ar : cfg.label_en) : (readFollowupType(task.data) ?? '');
+    const due = typeof task.data.scheduled_datetime === 'string' ? Date.parse(task.data.scheduled_datetime) : NaN;
+    const late = Number.isFinite(due) ? lateWords(Date.now() - due, language) : '';
+    return late ? `${type} · ${late}` : type;
+  };
 
   // Which follow-up TYPE the outcome vocabulary comes from: the open task's
   // type when completing it; else inferred from the interaction channel.
@@ -307,6 +322,17 @@ export default function LogInteractionModal({
             />
           </div>
 
+          {openTasks.length > 1 && openTask && (
+            <div className="chats-form__group">
+              <span className="chats-form__label">{t.whichTask}</span>
+              <ChoiceButtons
+                label={t.whichTask}
+                options={openTasks.map((task) => ({ value: task.id, label: taskChoiceLabel(task) }))}
+                value={openTask.id}
+                onChange={(value) => { setChosenTaskId(value); setOutcome(''); setExtra({}); setExtraErrors({}); }}
+              />
+            </div>
+          )}
           {openTask && (
             <div className="chats-form__group">
               <span className="chats-form__label">

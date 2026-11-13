@@ -75,6 +75,7 @@ export default function TrackedInterestList({
           message={L('تعذّر تحميل الاهتمام الآن. لم يتغير شيء. أعد المحاولة.', 'Couldn’t load the interest right now. Nothing changed. Try again.')}
           attempt={failure.attempt}
           onRetry={retry}
+          retryFailedMessage={L('لم تنجح إعادة المحاولة. لم يتغيّر شيء.', 'The retry failed. Nothing changed.')}
         />
       </div>
     );

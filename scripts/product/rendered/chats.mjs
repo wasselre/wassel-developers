@@ -240,11 +240,16 @@ async function checkInbox(page, origin, width, lang) {
   // opens the client's open tasks, each with its own «تسجيل النتيجة».
   // A phone's one row says «+1»; the button is under the tap on the task.
   if (phone) {
-    if ((await page.locator('.chats-task__badge').textContent()).trim() !== '+1') throw new Error(`${label}: the phone task bar does not say «+1»`);
+    // FCL-UI-2: «+1» rides in the late chip, so the task's type keeps its room.
+    if (!(await page.locator('.chats-task .standard-status-chip').first().textContent()).includes('+1')) throw new Error(`${label}: the phone task bar's late chip does not say «+1»`);
+    const typeWidth = await page.locator('.chats-task__title').evaluate((e) => e.getBoundingClientRect().width);
+    if (typeWidth < 48) throw new Error(`${label}: the phone task bar's type is ${Math.round(typeWidth)} px wide`);
     await page.locator('.chats-task__toggle').click();
   }
   const more = page.locator('.chats-task__more button');
   if (!(await more.textContent()).includes('+1 مفتوحة · متأخرة 3 أيام')) throw new Error(`${label}: the task bar does not say «+1 مفتوحة · متأخرة 3 أيام»`);
+  // FCL-UI-4: the count is its own left-to-right run, so it reads «+1», not «1+».
+  if ((await more.locator('bdi[dir="ltr"]').first().textContent()) !== '+1') throw new Error(`${label}: «+1» is not kept left to right`);
   await more.click();
   const openTasks = page.getByRole('dialog', { name: 'المهام المفتوحة للعميل' });
   await openTasks.waitFor({ state: 'visible' });
@@ -467,6 +472,10 @@ async function checkPopups(page, origin, width) {
   await checkBasics(page, `${label}-log`, width, 1);
   // BW-W3A-8: opened from a WhatsApp conversation, the channel is WhatsApp.
   if (await log.getByRole('radio', { name: 'واتساب', exact: true }).getAttribute('aria-checked') !== 'true') throw new Error(`${label}: log interaction from a chat does not open on «واتساب»`);
+  // BW-FCL-3: it proposes the bar's task (WhatsApp) and offers the older call as a choice.
+  const which = log.getByRole('radiogroup', { name: 'أي مهمة مفتوحة يخص هذا التواصل؟' });
+  if (await which.getByRole('radio').count() !== 2) throw new Error(`${label}: log interaction does not offer both open tasks`);
+  if (await which.getByRole('radio', { name: /متابعة واتساب/ }).getAttribute('aria-checked') !== 'true') throw new Error(`${label}: log interaction does not propose the bar's task`);
   await log.getByRole('button', { name: 'تسجيل وتحريك العميل' }).click();
   await log.locator('.standard-field__error', { hasText: 'اختر نتيجة التواصل' }).waitFor({ state: 'visible' });
 
@@ -558,14 +567,65 @@ async function checkLaptop(page, origin, [width, height], lang) {
   if (hidden.composer > height) throw new Error(`${label}: the message box ends at ${hidden.composer}, below the window (${height})`);
   if (hidden.sideways > 0) throw new Error(`${label}: sideways scroll of ${hidden.sideways} px`);
   await toggle.click();
-  await page.locator('.chats-head__extra').waitFor({ state: 'visible' });
+  const extra = page.locator('.chats-head__extra');
+  await extra.waitFor({ state: 'visible' });
   await settle(page, `${label}-shown`);
   const shown = await measure();
   if (shown.thread < 280) throw new Error(`${label}: the messages are ${shown.thread} px tall with the top section shown, below 280`);
-  if (shown.composer > height) throw new Error(`${label}: with the top section shown the message box ends at ${shown.composer}, below the window (${height})`);
+  // FCL-UI-1: shown, the section is never clipped: every control in it is wholly inside it and on the screen.
+  const outside = await extra.evaluate((box) => {
+    const b = box.getBoundingClientRect();
+    if (box.scrollHeight > box.clientHeight + 1) return ['the section scrolls inside itself'];
+    return [...box.querySelectorAll('button, a[href], select')].flatMap((e) => {
+      const r = e.getBoundingClientRect();
+      const inside = r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5 && r.left >= Math.max(b.left, 0) - 0.5 && r.right <= Math.min(b.right, window.innerWidth) + 0.5;
+      return inside ? [] : [`${(e.getAttribute('aria-label') || e.textContent || e.tagName).trim().slice(0, 30)} ${Math.round(r.left)},${Math.round(r.top)}-${Math.round(r.right)},${Math.round(r.bottom)}`];
+    });
+  });
+  if (outside.length) throw new Error(`${label}: controls cut in the shown top section: ${outside.slice(0, 4).join(' | ')}`);
+  // The rest of the actions are under «المزيد»: tools and the agent review.
+  await extra.getByRole('button', { name: /^(المزيد|More)$/ }).click();
+  const moreSheet = page.getByRole('dialog', { name: lang === 'en' ? 'More actions' : 'إجراءات أخرى' });
+  await moreSheet.waitFor({ state: 'visible' });
+  for (const name of lang === 'en' ? [/Agent review/, /Log interaction/] : [/مراجعة المساعد/, /تسجيل تواصل/]) {
+    if (!await moreSheet.getByRole('button', { name }).count()) throw new Error(`${label}: «المزيد» does not hold ${name}`);
+  }
+  await page.keyboard.press('Escape');
+  await moreSheet.waitFor({ state: 'detached' });
+  // If the section and the thread do not both fit, the whole conversation scrolls and the message box is reached.
+  await page.locator('.chats-detail__composer').scrollIntoViewIfNeeded();
+  const composerBottom = await page.locator('.chats-detail__composer').evaluate((e) => Math.round(e.getBoundingClientRect().bottom));
+  if (composerBottom > height) throw new Error(`${label}: with the top section shown the message box cannot be reached (${composerBottom} > ${height})`);
   await toggle.click();
   await page.evaluate(() => { try { localStorage.clear(); } catch { /* none */ } });
-  console.log(`ok ${label}: messages ${hidden.thread} px with the top section hidden (the default), ${shown.thread} px shown; the message box in view`);
+  console.log(`ok ${label}: messages ${hidden.thread} px with the top section hidden (the default), ${shown.thread} px shown with every control whole and the rest under «المزيد»; the message box in view`);
+}
+
+/** BW-FCL-1: on a computer the project page opened from a chat sits beside the app's side menu, not under it. */
+async function checkLaptopLayer(page, origin, lang) {
+  const label = `chats-laptop-layer-1280x800-${lang}`;
+  await open(page, origin, 1280, `?frame=sales&open=client${lang === 'en' ? '&lang=en' : ''}`, 800);
+  const bubbleButton = page.locator('.chats-bubble__actions').first().getByRole('button', { name: lang === 'en' ? /Project details/ : 'تفاصيل المشروع' });
+  await bubbleButton.click();
+  const layer = page.locator('.chats-layer');
+  const back = layer.getByRole('button', { name: lang === 'en' ? 'Back' : 'رجوع', exact: true });
+  await back.waitFor({ state: 'visible' });
+  await settle(page, label);
+  const onTop = await back.evaluate((e) => {
+    const r = e.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return !!hit && (hit === e || e.contains(hit));
+  });
+  if (!onTop) throw new Error(`${label}: «رجوع» on the project page is covered at its centre`);
+  const menuOver = await layer.evaluate((e) => {
+    const side = document.querySelector('.sidebar')?.getBoundingClientRect();
+    const r = e.getBoundingClientRect();
+    return side ? Math.max(0, Math.min(r.right, side.right) - Math.max(r.left, side.left)) : 0;
+  });
+  if (menuOver > 0) throw new Error(`${label}: the side menu overlaps the project page by ${Math.round(menuOver)} px`);
+  await back.click();
+  await layer.waitFor({ state: 'detached' });
+  console.log(`ok ${label}: the project page sits beside the side menu and «رجوع» is on top at its centre`);
 }
 
 const STATES = [
@@ -619,6 +679,7 @@ async function main() {
       await checkStates(page, server.origin, width);
     }
     for (const size of [[1280, 800], [1366, 768]]) for (const lang of ['ar', 'en']) await checkLaptop(page, server.origin, size, lang);
+    for (const lang of ['ar', 'en']) await checkLaptopLayer(page, server.origin, lang);
     if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
     console.log('ok chats preview: no request to another origin, /api or /rest');
     console.log('Chats rendered checks passed.');

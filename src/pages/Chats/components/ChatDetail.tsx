@@ -2,7 +2,7 @@ import { appLocalStorage } from '../../../lib/isolation/storage';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useChatsBasePath } from '../chatsBasePath';
-import { Sparkles, X, User, UserPlus, UserCheck, Megaphone, Contact, MoreVertical, LayoutGrid, ChevronUp, ChevronDown, CheckCheck, RotateCcw } from 'lucide-react';
+import { Sparkles, X, User, UserPlus, UserCheck, Megaphone, Contact, MoreVertical, MoreHorizontal, LayoutGrid, ChevronUp, ChevronDown, CheckCheck, RotateCcw } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { setOpenChatLine } from '@/lib/chat/openLine';
 import type { AppRecord } from '@/types';
@@ -63,6 +63,7 @@ import FullScreenLayer from './FullScreenLayer';
 import { useHistoryLayer } from './historyLayer';
 import { whenText } from './chatFormat';
 import { afterOverlayClose } from './afterClose';
+import { appointmentFollowupId, dueTime, otherOpenTasks as otherOpenTasksOf } from './chatTasks';
 import { failureWords } from './failureWords';
 import { saveConflictText } from '@/lib/parties/errors';
 import './chats.css';
@@ -102,6 +103,8 @@ const TEXT = {
     opening: 'جارٍ الفتح',
     loadingIdentity: 'جارٍ تجهيز المحادثة',
     openTasks: 'المهام المفتوحة للعميل',
+    moreActions: 'إجراءات أخرى',
+    showActions: 'الإجراءات',
     currentTask: 'في الشريط',
     due: 'الموعد: ',
     record: 'تسجيل النتيجة',
@@ -129,6 +132,8 @@ const TEXT = {
     opening: 'Opening',
     loadingIdentity: 'Preparing the conversation',
     openTasks: 'The client’s open tasks',
+    moreActions: 'More actions',
+    showActions: 'Actions',
     currentTask: 'In the bar',
     due: 'Due: ',
     record: 'Record outcome',
@@ -472,16 +477,14 @@ export default function ChatDetail({ recordId, line = null }: {
   }, [activeWaFollowup, followupsModel, records, clientLinkId]);
   // BW-W3A-9: the client's other open tasks, most overdue first, so an older late task is never hidden behind the
   // newer one the bar shows.
-  const otherOpenTasks = useMemo(() => {
-    if (!followupsModel || !clientLinkId || !activeTask) return [];
-    return (records[followupsModel.id] ?? []).filter((r) => {
-      if (r.id === activeTask.id) return false;
-      const d = r.data as Record<string, unknown>;
-      if (firstId(d.client_id) !== clientLinkId) return false;
-      const st = (typeof d.followup_status === 'string' && d.followup_status) ? d.followup_status : 'open';
-      return st === 'open' || st === 'in_progress';
-    }).sort((a, b) => dueTime(a) - dueTime(b));
-  }, [followupsModel, records, clientLinkId, activeTask]);
+  const otherOpenTasks = useMemo(
+    () => (followupsModel ? otherOpenTasksOf(records[followupsModel.id] ?? [], clientLinkId, activeTask?.id ?? null) : []),
+    [followupsModel, records, clientLinkId, activeTask],
+  );
+  // BW-FCL-2: the task whose outcome led to «حجز موعد»; the appointment is linked to it (null: the WhatsApp task).
+  const [bookingTaskId, setBookingTaskId] = useState<string | null>(null);
+  // FCL-UI-1: the actions a short window keeps off its one line.
+  const [showMoreActions, setShowMoreActions] = useState(false);
   const [showOpenTasks, setShowOpenTasks] = useState(false);
   // Completion modal opened from the task bar / the AI card (never resolves the chat). `taskId`: another open task
   // chosen from the open tasks' list; none means the bar's task.
@@ -612,7 +615,7 @@ export default function ChatDetail({ recordId, line = null }: {
     onOpenAdvertiser: openAdvertiserRecord,
     onOpenOfficer: openOfficerRecord,
     onLogInteraction: () => setShowLogInteraction(true),
-    onBookAppointment: () => setShowBookAppointment(true),
+    onBookAppointment: () => { setBookingTaskId(null); setShowBookAppointment(true); },
     onRecordVisit: () => setShowRecordVisit(true),
     onAgentReview: () => setShowAgentReview(true),
     onLeadIntake: operationsChat ? null : () => setShowLeadIntake(true),
@@ -671,12 +674,14 @@ export default function ChatDetail({ recordId, line = null }: {
         {/* Computer: collapse the client section, the status, Done / Reopen. */}
         {!narrow && (
           <div className="chats-head__tools">
-            <IconButton
-              label={collapsedHeader ? t.showTop : t.hideTop}
-              icon={collapsedHeader ? <ChevronDown /> : <ChevronUp />}
-              onClick={toggleHeaderCollapsed}
-              aria-pressed={collapsedHeader}
-            />
+            {/* Hidden, the section's button says what it brings back (the actions), not only a chevron. */}
+            {collapsedHeader ? (
+              <Button tone="quiet" icon={<ChevronDown />} onClick={toggleHeaderCollapsed} aria-pressed title={t.showTop}>
+                {t.showActions}
+              </Button>
+            ) : (
+              <IconButton label={t.hideTop} icon={<ChevronUp />} onClick={toggleHeaderCollapsed} aria-pressed={false} />
+            )}
             <IconButton label={t.more} icon={<MoreVertical />} onClick={() => setSheet('status')} aria-haspopup="dialog" disabled={!chatWid} />
             <DoneButton chatWid={chatWid} closed={closed} isAr={isAr} onChange={requestStatusChange} />
           </div>
@@ -695,7 +700,8 @@ export default function ChatDetail({ recordId, line = null }: {
           collapsed (re-clicking the chevron brings them back). */}
       {!narrow && !collapsedHeader && (
         <div className="chats-head__extra">
-          <CrmActions {...crmActionProps} layout="inline" />
+          {/* FCL-UI-1: a short window keeps the actions on one line; the rest are under «المزيد». */}
+          <CrmActions {...crmActionProps} layout="inline" compact={shortWindow} onMore={() => setShowMoreActions(true)} />
           {/* BW-W3A-1: the preference chips and the main project share one row (one line on a short window). */}
           {(prefChips.length > 0 || linkedClient) && (
             <div className="chats-head__profile">
@@ -789,6 +795,10 @@ export default function ChatDetail({ recordId, line = null }: {
             </>
           )}
         </div>
+      </Overlay>
+
+      <Overlay open={showMoreActions} onClose={() => setShowMoreActions(false)} title={t.moreActions}>
+        <CrmActions {...crmActionProps} layout="sheet" omit={['projects', 'client']} close={() => setShowMoreActions(false)} />
       </Overlay>
 
       <Overlay
@@ -893,6 +903,7 @@ export default function ChatDetail({ recordId, line = null }: {
           clientName={linkedClientName ?? name}
           chatRecordId={recordId}
           defaultDirection="whatsapp"
+          proposedTaskId={activeTask?.id ?? null}
           onClose={() => setShowLogInteraction(false)}
           onRecorded={(text, tone) => setDetailNotice({ text, tone })}
         />
@@ -905,9 +916,9 @@ export default function ChatDetail({ recordId, line = null }: {
           clientId={clientLinkId}
           phone={phone}
           salesRep={currentUserId}
-          followupId={activeWaFollowup?.id ?? null}
-          onClose={() => setShowBookAppointment(false)}
-          onSaved={() => setShowBookAppointment(false)}
+          followupId={appointmentFollowupId(bookingTaskId, activeWaFollowup?.id ?? null)}
+          onClose={() => { setShowBookAppointment(false); setBookingTaskId(null); }}
+          onSaved={() => { setShowBookAppointment(false); setBookingTaskId(null); }}
         />
       )}
 
@@ -973,7 +984,7 @@ export default function ChatDetail({ recordId, line = null }: {
           suggestion={taskOutcome.suggestion}
           preselect={taskOutcome.preselect}
           resolveChatOnComplete={false}
-          onBookAppointment={() => { setTaskOutcome(null); setShowBookAppointment(true); }}
+          onBookAppointment={() => { setBookingTaskId(outcomeTask.id); setTaskOutcome(null); setShowBookAppointment(true); }}
           onResolveChat={() => undefined}
           onOpenChat={() => setTaskOutcome(null)}
           onClose={() => setTaskOutcome(null)}
@@ -985,13 +996,6 @@ export default function ChatDetail({ recordId, line = null }: {
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────
-
-/** A task's due moment in ms; a task without one sorts last. */
-function dueTime(task: AppRecord): number {
-  const v = (task.data as Record<string, unknown>).scheduled_datetime;
-  const ms = typeof v === 'string' ? Date.parse(v) : NaN;
-  return Number.isFinite(ms) ? ms : Infinity;
-}
 
 /** A computer window under 900 px tall (a laptop, BW-W3A-1): the top section starts hidden and the task bar is one row. */
 const SHORT_WINDOW = '(min-width: 768px) and (max-height: 899.98px)';
@@ -1091,6 +1095,9 @@ function CrmActions({
   onOfficerIntake,
   layout,
   close,
+  compact = false,
+  onMore,
+  omit = [],
 }: {
   isAr: boolean;
   phone: string | null;
@@ -1115,6 +1122,11 @@ function CrmActions({
   layout: 'inline' | 'sheet';
   clientId?: string | null;
   close?: () => void;
+  /** One line (a short computer window): the call as an icon, projects, the client and «المزيد» for the rest. */
+  compact?: boolean;
+  onMore?: () => void;
+  /** Actions already on the line, left out of the «المزيد» sheet. */
+  omit?: string[];
 }) {
   const sheet = layout === 'sheet';
   // Every tap closes the sheet first (no-op on desktop), then runs the action.
@@ -1124,11 +1136,23 @@ function CrmActions({
     close();
     afterOverlayClose(fn);
   };
-  const action = (key: string, icon: JSX.Element, label: string, onClick: () => void, title?: string) => (
+  const action = (key: string, icon: JSX.Element, label: string, onClick: () => void, title?: string) => omit.includes(key) ? null : (
     <Button key={key} tone="secondary" icon={icon} onClick={run(onClick)} title={title} fullWidth={sheet}>
       <span className="chats-action__label">{label}</span>
     </Button>
   );
+
+  if (compact && layout === 'inline' && onMore) {
+    return (
+      <div className="chats-actions chats-actions--inline chats-actions--line">
+        <MaqsamCallButton phone={phone} isAr={isAr} compact className="standard-button standard-button--secondary chats-link-button chats-call--icon" />
+        {action('projects', <LayoutGrid />, isAr ? 'المشاريع والوحدات' : 'Projects & units', onOpenProjectsBrowser,
+          isAr ? 'تصفح المشاريع والوحدات دون مغادرة المحادثة' : 'Browse projects & units without leaving the conversation')}
+        {onOpenClient && action('client', <User />, isAr ? 'ملف العميل' : 'Client profile', onOpenClient, isAr ? 'عرض ملف العميل' : 'View client profile')}
+        <Button tone="secondary" icon={<MoreHorizontal />} onClick={onMore} aria-haspopup="dialog">{isAr ? 'المزيد' : 'More'}</Button>
+      </div>
+    );
+  }
 
   return (
     <div className={`chats-actions chats-actions--${layout}`}>

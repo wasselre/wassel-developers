@@ -98,6 +98,8 @@ export default function ChatTaskBar({
   const otherLate = Number.isFinite(otherDue) ? Date.now() - otherDue : 0;
   const othersRest = `${isAr ? 'مفتوحة' : 'open'}${otherLate > 60_000 ? ` · ${lateWords(otherLate, language)}` : ''}`;
   const othersText = `+${others.length} ${othersRest}`;
+  // FCL-UI-4: «+N» keeps its sign before the number in a right-to-left line.
+  const count = <bdi dir="ltr">{`+${others.length}`}</bdi>;
   const more = others.length > 0 && onShowOthers && (
     <span className="chats-task__more">
       <Button
@@ -107,11 +109,18 @@ export default function ChatTaskBar({
         aria-label={isAr ? `المهام المفتوحة الأخرى: ${othersText}` : `Other open tasks: ${othersText}`}
         data-late={otherLate > 60_000 || undefined}
       >
-        <Num>{othersText}</Num>
+        {count} <Num>{othersRest}</Num>
       </Button>
     </span>
   );
-  const late = lateBy > 60_000 && <StatusChip tone="danger"><Num>{lateWords(lateBy, language)}</Num></StatusChip>;
+  // FCL-UI-2: on a phone the «+N» of the other open tasks rides in the late chip, so the task's type keeps its room.
+  const phoneCount = compact && phone && others.length > 0;
+  const late = lateBy > 60_000 && (
+    <StatusChip tone="danger">
+      <Num>{lateWords(lateBy, language)}</Num>
+      {phoneCount && <> · {count}</>}
+    </StatusChip>
+  );
   const details = (
     <>
       {stateLabel && <StatusChip tone={waState === 'replied' ? 'success' : 'sand'}>{stateLabel}</StatusChip>}
@@ -149,7 +158,7 @@ export default function ChatTaskBar({
             {/* The task's type alone fits the phone's one row; the full line is read out. */}
             <span className="chats-task__title"><span className="standard-visually-hidden">{t('chats.task.current', { type: '' })}</span>{typeLabel}</span>
             {/* A phone's one row says «+N» more open tasks; the button with how late they are is under the tap. */}
-            {phone && others.length > 0 && <span className="chats-task__badge"><Num>{`+${others.length}`}</Num></span>}
+            {phoneCount && !(lateBy > 60_000) && <span className="chats-task__badge">{count}</span>}
           </button>
           {late}
           {!phone && more}

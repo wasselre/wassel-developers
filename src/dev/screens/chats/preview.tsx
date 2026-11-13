@@ -270,7 +270,7 @@ function Preview() {
   }, [lang]);
   const first = screen === 'inbox' ? <Inbox />
     : screen === 'template' ? <Navigate to={`/model/chat_templates/${recordKey && recordKey !== 'new' ? TEMPLATE_IDS[recordKey] ?? 'new' : 'new'}`} replace />
-      : screen === 'log' ? <PopupHost title={isAr ? 'محادثة سارة' : 'Sara’s chat'} render={(close) => <LogInteractionModal clientId={id(201)} clientName="سارة القحطاني (تجريبي)" chatRecordId={CHAT_IDS.client} defaultDirection="whatsapp" onClose={close} />} />
+      : screen === 'log' ? <PopupHost title={isAr ? 'محادثة سارة' : 'Sara’s chat'} render={(close) => <LogInteractionModal clientId={id(201)} clientName="سارة القحطاني (تجريبي)" chatRecordId={CHAT_IDS.client} defaultDirection="whatsapp" proposedTaskId={id(401)} onClose={close} />} />
         : screen === 'schedule' ? <PopupHost title={isAr ? 'محادثة سارة' : 'Sara’s chat'} render={(close) => <SchedulePopover isAr={isAr} onClose={close} onConfirm={(iso) => { (window as unknown as { __scheduled?: string }).__scheduled = iso; close(); }} />} />
           : screen === 'picker' ? <PopupHost title={isAr ? 'محادثة سارة' : 'Sara’s chat'} render={(close) => <TemplatePickerModal currentLanguage={lang} onClose={close} onPick={(picked) => { (window as unknown as { __picked?: unknown }).__picked = picked; close(); }} />} />
             : screen === 'generator' ? <PopupHost title={isAr ? 'القوالب' : 'Templates'} render={(close) => <ProjectMessageGeneratorModal onClose={close} />} />

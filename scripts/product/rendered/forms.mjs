@@ -250,9 +250,11 @@ const langQuery = (lang) => (lang === 'en' ? '&lang=en' : '');
 const textbox = (page, name) => page.getByRole('textbox', { name, exact: false }).first();
 const alertWith = (page, text) => page.getByRole('alert').filter({ hasText: text });
 
+// A condition, never a pause: 15 s covers a first render while every design check starts its own Vite at once
+// (verify's design screens step), where 5 s was too short (SH-R2-1 follow-up).
 async function expectVisible(locator, message) {
   try {
-    await locator.first().waitFor({ state: 'visible', timeout: 5000 });
+    await locator.first().waitFor({ state: 'visible', timeout: 15000 });
   } catch {
     throw new Error(message);
   }
@@ -328,7 +330,8 @@ async function checkClientReady(browser, width, height, lang) {
     return bar ? getComputedStyle(bar).position : 'none';
   });
   if (phone ? fixed !== 'fixed' : fixed !== 'none') throw new Error(`${label}: save sits ${fixed}, expected ${phone ? 'a fixed bottom bar' : 'the end of the form'}`);
-  if (phone && !await page.getByRole('button', { name: t.clients, exact: true }).isVisible()) throw new Error(`${label}: the phone back does not name the previous page`);
+  // One back on a phone: the app's top bar carries it (the shell's record-page bar), so the form has none of its own.
+  if (phone && await page.getByRole('button', { name: t.clients, exact: true }).count()) throw new Error(`${label}: the form shows its own back on a phone, beside the top bar's`);
   // UI-4: the country name is never cut off.
   const country = await page.locator('.standard-phone-field__country .standard-picker-trigger__value').evaluate((element) => ({ text: element.textContent, cut: element.scrollWidth > element.clientWidth + 1 }));
   if (country.cut) throw new Error(`${label}: the country «${country.text}» is cut off`);
@@ -374,7 +377,7 @@ async function checkClientReady(browser, width, height, lang) {
   await page.getByRole('button').filter({ hasText: lang === 'ar' ? 'عميل جديد آخر' : 'Another new client' }).click();
   await expectVisible(page.getByRole('heading', { level: 1, name: t.clientTitle }), `${label}: the form did not open again`);
   if (await textbox(page, t.name).inputValue() !== '') throw new Error(`${label}: the draft stayed after the save`);
-  console.log(`ok ${label}: one-main-button (1), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked} text nodes), form text in Tajawal, save ${phone ? 'fixed at the bottom' : 'at the end of the form'}, save-time errors and focus, draft restore, call time picker, «${t.save}» → saved on the button → the client, same saved fields`);
+  console.log(`ok ${label}: one-main-button (1), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked} text nodes), no own back on a phone, form text in Tajawal, save ${phone ? 'fixed at the bottom' : 'at the end of the form'}, save-time errors and focus, draft restore, call time picker, «${t.save}» → saved on the button → the client, same saved fields`);
   await close(opened, label);
 }
 
@@ -413,9 +416,9 @@ async function checkClientLinked(browser) {
 }
 
 async function checkClientMore(browser) {
-  // Back returns where the person came from.
-  let opened = await openPage(browser, PHONE_WIDTH, 844, '?screen=client');
-  await opened.page.getByRole('button', { name: TEXT.ar.clients, exact: true }).click();
+  // Back returns where the person came from: the breadcrumb on a computer (on a phone the app's top bar carries it).
+  let opened = await openPage(browser, 1366, 900, '?screen=client');
+  await opened.page.getByRole('link', { name: TEXT.ar.clients, exact: true }).click();
   await opened.page.waitForSelector('[data-destination="list"]', { timeout: 5000 });
   await close(opened, 'client-back');
 

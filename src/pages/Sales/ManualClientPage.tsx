@@ -13,7 +13,6 @@ import { FormRow, PhoneField, StandardForm, TextField, useStandardForm } from '@
 import { PageTop } from '@/components/ui/standard/PageTop';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
-import { backIcon } from '@/components/ui/standard/icons';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { useDraft } from '@/components/ui/standard/useDraft';
@@ -188,7 +187,6 @@ export default function ManualClientPage() {
     : !model ? 'failed'
       : !canCreate ? 'no-access'
         : 'ready';
-  const Back = backIcon(standardDirection(language));
   const goBack = () => navigate(backTarget);
 
   const projectChoices = [
@@ -212,11 +210,8 @@ export default function ManualClientPage() {
 
   return (
     <div className="mx-auto flex w-full max-w-[960px] flex-col gap-4" dir={standardDirection(language)}>
-      {narrow && (
-        <div>
-          <Button tone="quiet" icon={<Back />} onClick={goBack}>{t.clients}</Button>
-        </div>
-      )}
+      {/* One back on a phone: the app's top bar carries it, named for where it goes, on /model/clients/new (the shell's
+          record-page bar, as on the client page). A computer keeps the breadcrumb below. This form is never embedded. */}
       <PageTop
         title={t.title}
         phone={narrow}

@@ -49,7 +49,8 @@ describe('record screens tell a refusal from another user\'s edit', () => {
     expect(stop).toBeGreaterThan(0);
     expect(form.slice(stop, stop + 700)).toMatch(/linkedCreateFailureText\(linkedFailure, createdLinked, isAr\)[\s\S]*return false;/);
     // A client the Save created is named when the record's own save then stops (refused, or changed by another user).
-    expect(form).toContain("addToast(saveConflictText(result, isAr) + linkedCreatedClause(createdLinked, isAr), 'error');");
+    // The form says it in the standard in-view failure (fail -> FailureInView) rather than a toast.
+    expect(form).toContain('fail(saveConflictText(result, isAr) + linkedCreatedClause(createdLinked, isAr));');
     const sameFields = form.indexOf('reload to see their changes before saving.');
     expect(form.slice(sameFields, sameFields + 250)).toContain('+ linkedCreatedClause(createdLinked, isAr)');
     // The stop comes before the record itself is saved.

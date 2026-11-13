@@ -247,7 +247,7 @@ async function checkReady(page, origin, width, lang) {
       return result;
     });
     if (fit.scroll < 0 || fit.scroll > fit.client + 1) throw new Error(`${label}: the comparison scrolls inside its table at the app's 1366 width: ${fit.scroll} > ${fit.client}`);
-    // Room to spare, so a machine with wider fallback fonts (CI's Linux needed 23 px more) still fits.
+    // Room to spare, so a machine with wider fallback fonts (CI's Linux needs about 56 px more than a Mac) still fits.
     if (fit.narrowest < 0 || fit.narrowest > fit.client - 40) throw new Error(`${label}: the comparison has under 40 px to spare at the app's 1366 width: needs ${fit.narrowest} of ${fit.client}`);
     fits = `, comparison fits ${fit.scroll}/${fit.client} at the app's 1366 width (needs ${fit.narrowest})`;
   }

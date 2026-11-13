@@ -44,6 +44,15 @@ jobs:
       - run: node scripts/product/check-design.mjs
       - run: node --test scripts/product/check-design.test.mjs
       - run: npx playwright-core install chromium
+      # The rendered checks' browser keeps its shared memory in files under /tmp (Playwright launches Chromium with
+      # --disable-dev-shm-usage), on the runner's small disk. Run 43477553868 warned "Free space left: 1 MB" in the
+      # middle of a check whose page then never drew; the other timeouts were the same blank page. The runner's
+      # unused toolchains are removed first, so the checks have the disk they need.
+      - name: Free runner disk for the rendered checks
+        run: |
+          df -h / /tmp /dev/shm
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h / /tmp /dev/shm
       - run: node scripts/product/check-design-rendered.mjs
       - run: node scripts/product/check-design-screens.mjs
       # No feature without a permission (AGENTS.md, Product rule 1).

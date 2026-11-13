@@ -48,6 +48,7 @@ export function StudioMetaConnection() {
     instagram_missing: ['حساب إنستغرام يحتاج ربطاً بحساب الإعلانات.', 'The Instagram identity needs to be connected to the ad account.'],
     account_unavailable: ['حساب الإعلانات غير متاح للتشغيل لدى Meta.', 'The ad account is not available for use at Meta.'],
     managed_unavailable: ['الحساب المسجل يحتاج إعادة ربط قبل استخدامه للإعلانات.', 'The managed account needs reconnecting before it can be used for ads.'],
+    choice_required: ['اختر حساب الإعلانات وصفحة فيسبوك وحساب إنستغرام لحملاتك من صفحة الحسابات المتصلة.', 'Choose the ad account, Facebook Page and Instagram account for your campaigns on the connections page.'],
   };
   const reason = connection?.reason ? reasons[connection.reason] : null;
   return <section className="app-card" aria-label={s.text('حالة حسابات Meta', 'Meta account status')}>

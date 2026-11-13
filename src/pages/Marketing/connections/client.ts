@@ -48,33 +48,76 @@ export interface MetaAdAccountOption {
   hasFundingSource: boolean;
   chosen: boolean;
   chosenHealth: string | null;
+  loginHealth: string | null;
+}
+
+export interface MetaIdentityOption {
+  id: string;
+  kind: 'page' | 'ig_account';
+  name: string;
+  pageKey: string;
+  health: string;
+  chosen: boolean;
+}
+
+export interface MetaSwitchBlocker {
+  name: string;
+  state: 'active' | 'paused_with_budget' | 'creating';
 }
 
 export interface MetaAdAccountList {
   accounts: MetaAdAccountOption[];
+  identities: MetaIdentityOption[];
+  blockers: MetaSwitchBlocker[];
   managedPresent: boolean;
 }
 
-async function authorizedFetch(path: string, init: RequestInit = {}): Promise<Record<string, unknown>> {
-  if (!supabase) throw new Error('backend_unavailable');
+/** A refused picker request: its HTTP status, the server's code, and for a refused switch the campaigns to pause. */
+export class PickerRequestError extends Error {
+  constructor(public readonly status: number, public readonly code: string, public readonly campaigns: MetaSwitchBlocker[] = []) {
+    super(code);
+    this.name = 'PickerRequestError';
+  }
+}
+
+async function pickerFetch(init: RequestInit = {}): Promise<Record<string, unknown>> {
+  if (!supabase) throw new PickerRequestError(0, 'backend_unavailable');
   const { data: { session } } = await supabase.auth.getSession();
-  if (!session) throw new Error('sign_in_required');
-  const response = await fetch(path, {
-    ...init,
-    headers: { Authorization: `Bearer ${session.access_token}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
-    signal: AbortSignal.timeout(25_000),
-  });
+  if (!session) throw new PickerRequestError(401, 'sign_in_required');
+  let response: Response;
+  try {
+    response = await fetch('/api/connect/ad-accounts', {
+      ...init,
+      headers: { Authorization: `Bearer ${session.access_token}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
+      signal: AbortSignal.timeout(25_000),
+    });
+  } catch {
+    throw new PickerRequestError(0, 'network');
+  }
   const result = await response.json().catch(() => ({})) as Record<string, unknown>;
-  if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : 'connection_request_failed');
+  if (!response.ok) {
+    // A module refusal carries `code`; a choice refusal carries `error` as its code.
+    const code = typeof result.code === 'string' ? result.code : typeof result.error === 'string' && /^[a-z_]+$/.test(result.error) ? result.error : 'request_failed';
+    throw new PickerRequestError(response.status, code, Array.isArray(result.campaigns) ? result.campaigns as MetaSwitchBlocker[] : []);
+  }
   return result;
 }
 
 export async function listMetaAdAccounts(): Promise<MetaAdAccountList> {
-  const result = await authorizedFetch('/api/connect/ad-accounts');
-  if (!Array.isArray(result.accounts)) throw new Error('connection_request_failed');
-  return { accounts: result.accounts as MetaAdAccountOption[], managedPresent: result.managedPresent === true };
+  const result = await pickerFetch();
+  if (!Array.isArray(result.accounts)) throw new PickerRequestError(502, 'request_failed');
+  return {
+    accounts: result.accounts as MetaAdAccountOption[],
+    identities: Array.isArray(result.identities) ? result.identities as MetaIdentityOption[] : [],
+    blockers: Array.isArray(result.blockers) ? result.blockers as MetaSwitchBlocker[] : [],
+    managedPresent: result.managedPresent === true,
+  };
 }
 
 export async function chooseMetaAdAccount(id: string): Promise<void> {
-  await authorizedFetch('/api/connect/ad-accounts', { method: 'POST', body: JSON.stringify({ id }) });
+  await pickerFetch({ method: 'POST', body: JSON.stringify({ id }) });
+}
+
+export async function chooseMetaIdentity(pageId: string, instagramId: string): Promise<void> {
+  await pickerFetch({ method: 'POST', body: JSON.stringify({ pageId, instagramId }) });
 }

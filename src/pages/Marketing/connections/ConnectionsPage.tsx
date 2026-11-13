@@ -11,7 +11,9 @@ import { serviceOn } from '@/lib/services';
 import { connectionStatus, type Connection } from '@/lib/socialConnections';
 import { useAppStore } from '@/stores/appStore';
 import { disconnectConnection, listConnections, startConnection } from './client';
-import MetaAdAccountPicker from './MetaAdAccountPicker';
+import MetaAdAccountPicker, { type PickerSummary } from './MetaAdAccountPicker';
+import { useModules } from '@/lib/modules/useModules';
+import { healthDetailText } from '@/lib/socialConnections/healthDetails';
 import { ACCOUNT_KIND_LABELS, CONNECTION_CARDS, accountCount, cardAccounts, cardStatus, platformLabel, splitRevoked, type ConnectionCardDefinition } from './model';
 
 const REDIRECT_MESSAGES: Record<string, [string, string]> = {
@@ -23,6 +25,7 @@ const REDIRECT_MESSAGES: Record<string, [string, string]> = {
   module_not_in_plan: ['هذا النوع من الحسابات ليس ضمن باقة شركتك. تواصل مع وصل لإضافته.', 'This account type is not part of your company’s plan. Contact Wassel to add it.'],
   module_state_unavailable: ['تعذر التحقق من باقة شركتك الآن. أعد المحاولة بعد قليل.', 'We could not check your company’s plan right now. Try again shortly.'],
   connection_store_failed: ['تعذر حفظ الحسابات المكتشفة. أعد الربط وتحقق من الصلاحيات.', 'The discovered accounts could not be saved. Reconnect and review permissions.'],
+  managed_business: ['لم يُحفظ الربط: محفظة الأعمال هذه تديرها وصل لشركتك. تواصل مع وصل.', 'The connection was not saved: Wassel manages this business portfolio for your company. Contact Wassel.'],
 };
 
 function statusLabel(status: ReturnType<typeof connectionStatus>, ar: boolean): string {
@@ -40,6 +43,7 @@ function ConnectionCard({
   busy,
   onConnect,
   onDisconnect,
+  reconnectAnyway = false,
 }: {
   card: ConnectionCardDefinition;
   rows: Connection[];
@@ -50,6 +54,8 @@ function ConnectionCard({
   busy: string | null;
   onConnect: (card: ConnectionCardDefinition) => void;
   onDisconnect: (connection: Connection) => void;
+  /** B7: the Meta login is stored but its ad accounts are missing or need reconnecting, so offer Reconnect anyway. */
+  reconnectAnyway?: boolean;
 }) {
   const text = (arabic: string, english: string) => ar ? arabic : english;
   const { live: accounts, revoked } = splitRevoked(cardAccounts(card, rows));
@@ -75,7 +81,7 @@ function ConnectionCard({
           <span className="text-sm font-bold text-charcoal">{statusLabel(connectionStatus([account]), ar)}</span>
         </div>
         {account.mode === 'client_owned' && <p className="mt-2 text-sm font-bold text-chocolate">{text('حساب الشركة الخاص', 'Company-owned account')}</p>}
-        {account.health_detail && <p className="mt-2 text-sm leading-6 text-charcoal"><bdi>{account.health_detail}</bdi></p>}
+        {account.health_detail && <p className="mt-2 text-sm leading-6 text-charcoal"><bdi>{healthDetailText(account.health_detail, ar)}</bdi></p>}
         {controls && <Button type="button" variant="ghost" className="mt-2 min-h-11 px-3" disabled={Boolean(busy)} onClick={() => onDisconnect(account)}>
           {text('فصل الحساب', 'Disconnect')}
         </Button>}
@@ -92,9 +98,9 @@ function ConnectionCard({
         </li>)}
       </ul>
     </details>}
-    {controls && status !== 'connected' && <Button type="button" variant={primary ? 'primary' : 'secondary'} className="mt-5 min-h-11" disabled={Boolean(busy)} onClick={() => onConnect(card)}>
+    {controls && (status !== 'connected' || reconnectAnyway) && <Button type="button" variant={primary ? 'primary' : 'secondary'} className="mt-5 min-h-11" disabled={Boolean(busy)} onClick={() => onConnect(card)}>
       <Link2 size={18} aria-hidden="true" />
-      {busy === `connect:${card.key}` ? text('جارٍ تجهيز الربط…', 'Preparing connection…') : status === 'needs_reconnect' ? text('إعادة الربط', 'Reconnect') : text('ربط الحساب', 'Connect')}
+      {busy === `connect:${card.key}` ? text('جارٍ تجهيز الربط…', 'Preparing connection…') : status === 'needs_reconnect' || reconnectAnyway ? text('إعادة الربط', 'Reconnect') : text('ربط الحساب', 'Connect')}
     </Button>}
   </article>;
 }
@@ -113,6 +119,9 @@ export default function ConnectionsPage() {
   const [notice, setNotice] = useState('');
   const [actionError, setActionError] = useState('');
   const [disconnecting, setDisconnecting] = useState<Connection | null>(null);
+  const [pickerSummary, setPickerSummary] = useState<PickerSummary | null>(null);
+  const [pickerKey, setPickerKey] = useState(0);
+  const { on: moduleOn } = useModules();
   const [searchParams, setSearchParams] = useSearchParams();
   // The platform's answer is read once, then taken off the address so a reload does not repeat it.
   const [redirect] = useState(() => ({ connected: searchParams.get('connected'), error: searchParams.get('error') }));
@@ -165,6 +174,7 @@ export default function ConnectionsPage() {
     try {
       await disconnectConnection(disconnecting.id);
       setDisconnecting(null);
+      setPickerKey(key => key + 1);
       setNotice(text('فُصل الحساب وحُذف رمز الوصول من مساحة الشركة.', 'The account was disconnected and its access token deleted from the company workspace.'));
       await load();
     } catch {
@@ -184,7 +194,10 @@ export default function ConnectionsPage() {
   const legacyUsed = Boolean(legacy?.connected && !metaAccounts.some(account => account.account_kind === 'ad_account'));
   // B7: once the client's Meta login is stored, it chooses the ad account Wassel runs campaigns on.
   const metaLoginStored = Boolean(rows?.some(row => row.platform === 'meta' && row.account_kind === 'business' && row.mode === 'client_owned' && row.health !== 'revoked'));
-  const showAdAccountPicker = metaLoginStored && serviceOn('/api/connect/ad-accounts');
+  // The picker is paid-ads work: hidden when the plan has no paid ads (BW-7); the server refuses as well.
+  const showAdAccountPicker = metaLoginStored && serviceOn('/api/connect/ad-accounts') && moduleOn('paid_ads');
+  const metaCard = CONNECTION_CARDS.find(card => card.key === 'meta');
+  const onPickerSummary = useCallback((summary: PickerSummary) => setPickerSummary(summary), []);
 
   return <div className="mx-auto max-w-7xl space-y-6 p-4 md:p-6" dir={ar ? 'rtl' : 'ltr'}>
     <div className="flex flex-wrap items-start justify-between gap-4">
@@ -197,7 +210,9 @@ export default function ConnectionsPage() {
         <RefreshCw size={18} aria-hidden="true" />{text('تحديث الحالة', 'Refresh status')}
       </Button>
     </div>
-    {connected && <p className="rounded-xl bg-[#E2ECDF] p-4 text-base text-[#2F5634]" role="status">{text(`اكتمل ربط ${platformLabel(connected, true)} ورُصدت الحسابات المتاحة. راجع حالة كل حساب أدناه.`, `${platformLabel(connected, false)} is connected and its available accounts were discovered. Review each account below.`)}</p>}
+    {connected && (connected === 'meta' && showAdAccountPicker && pickerSummary?.needsChoice
+      ? <p className="rounded-xl bg-[#E2ECDF] p-4 text-base text-[#2F5634]" role="status">{text('اكتمل ربط Meta. اختر الآن حساب الإعلانات وصفحة فيسبوك وحساب إنستغرام لحملاتك. ', 'Meta is connected. Now choose the ad account, Facebook Page and Instagram account for your campaigns. ')}<a href="#meta-ad-account-picker" className="font-bold underline">{text('اذهب إلى الاختيار', 'Go to the choice')}</a></p>
+      : <p className="rounded-xl bg-[#E2ECDF] p-4 text-base text-[#2F5634]" role="status">{text(`اكتمل ربط ${platformLabel(connected, true)} ورُصدت الحسابات المتاحة. راجع حالة كل حساب أدناه.`, `${platformLabel(connected, false)} is connected and its available accounts were discovered. Review each account below.`)}</p>)}
     {!canManage && <p className="rounded-xl border border-[rgba(107,66,38,0.14)] bg-white p-4 text-base text-charcoal">{text('ربط الحسابات وفصلها متاح لمن يملك صلاحية «إدارة الحسابات المتصلة» في التسويق. اطلبها من مسؤول مساحة العمل.', 'Connecting and disconnecting accounts is open to people with the Marketing “manage connected accounts” permission. Ask your workspace administrator.')}</p>}
     {redirectError && <p className="rounded-xl bg-[#F6DED8] p-4 text-base text-[#8E2F22]" role="alert">{text(...(REDIRECT_MESSAGES[redirectError] ?? ['لم يكتمل الربط. ابدأ طلباً جديداً وراجع صلاحيات المنصة.', 'The connection was not completed. Start a new request and review platform permissions.']))}</p>}
     {notice && <p className="rounded-xl bg-[#E2ECDF] p-4 text-base text-[#2F5634]" role="status">{notice}</p>}
@@ -215,9 +230,12 @@ export default function ConnectionsPage() {
       <Button type="button" variant="secondary" className="mt-3 min-h-11" onClick={() => void load()}>{text('إعادة المحاولة', 'Try again')}</Button>
     </section>}
     {rows && !loading && <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-      {CONNECTION_CARDS.map(card => <ConnectionCard key={card.key} card={card} rows={rows} ar={ar} canManage={canManage} primary={card.key === primaryKey} busy={busy} onConnect={card => void connect(card)} onDisconnect={setDisconnecting} />)}
+      {CONNECTION_CARDS.map(card => <ConnectionCard key={card.key} card={card} rows={rows} ar={ar} canManage={canManage} primary={card.key === primaryKey} busy={busy} onConnect={card => void connect(card)} onDisconnect={setDisconnecting}
+        reconnectAnyway={card.key === 'meta' && showAdAccountPicker && Boolean(pickerSummary?.needsReconnect)} />)}
     </div>}
-    {rows && !loading && showAdAccountPicker && <MetaAdAccountPicker ar={ar} canManage={canManage} />}
+    {rows && showAdAccountPicker && metaCard && <MetaAdAccountPicker key={pickerKey} ar={ar} canManage={canManage}
+      onReconnect={() => void connect(metaCard)} reconnecting={busy === 'connect:meta'}
+      onChanged={() => void load()} onSummary={onPickerSummary} />}
     <ConfirmModal
       open={Boolean(disconnecting)}
       title={text('فصل هذا الحساب؟', 'Disconnect this account?')}

@@ -7,7 +7,13 @@ const state = vi.hoisted(() => ({ canManage: true, rows: [] as Connection[], pic
 vi.mock('./client', () => ({ listConnections: vi.fn(async () => state.rows), startConnection: vi.fn(), disconnectConnection: vi.fn() }));
 vi.mock('@/lib/access/useAccess', () => ({ useHas: (_kind: string, key: string) => key === 'marketing.connections_manage' ? state.canManage : true }));
 vi.mock('@/lib/services', () => ({ serviceOn: (path: string) => path === '/api/connect/start' || (state.picker && path === '/api/connect/ad-accounts') }));
-vi.mock('./MetaAdAccountPicker', () => ({ default: () => 'META-AD-ACCOUNT-PICKER' }));
+vi.mock('./MetaAdAccountPicker', async () => {
+  const { useEffect } = await import('react');
+  return { default: ({ onSummary }: { onSummary?: (summary: { needsChoice: boolean; needsReconnect: boolean }) => void }) => {
+    useEffect(() => { onSummary?.({ needsChoice: true, needsReconnect: true }); }, [onSummary]);
+    return 'META-AD-ACCOUNT-PICKER';
+  } };
+});
 vi.mock('@/lib/isolation/socialConnect', () => ({ socialConnectPlatformEnabled: (key: string) => key === 'meta' || key === 'tiktok' }));
 vi.mock('@/lib/metaConnection/client', () => ({ loadMetaConnection: vi.fn() }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: <T,>(select: (value: { language: string }) => T) => select({ language: 'ar' }) }));
@@ -97,6 +103,21 @@ describe('Connections page', () => {
     state.rows = [{ ...login, health: 'revoked' }];
     f = await render();
     expect(f.json()).not.toContain('META-AD-ACCOUNT-PICKER');
+    await act(async () => { f.renderer.unmount(); });
+    state.picker = false;
+  });
+
+  it('after a Meta login with nothing chosen, points to the picker and keeps Reconnect on the Meta card', async () => {
+    state.canManage = true;
+    state.picker = true;
+    const login: Connection = { ...row('login', 'meta', 'connected'), account_kind: 'business', mode: 'client_owned', health_detail: 'Ad accounts could not be read. Reconnect to list them again.' };
+    state.rows = [login];
+    const f = await render('/m/connections?connected=meta');
+    const text = f.json();
+    expect(text).toContain('اختر الآن حساب الإعلانات');
+    expect(text).toContain('تعذر قراءة حسابات الإعلانات من Meta');
+    const meta = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-meta');
+    expect(meta.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('إعادة الربط'))).toHaveLength(1);
     await act(async () => { f.renderer.unmount(); });
     state.picker = false;
   });

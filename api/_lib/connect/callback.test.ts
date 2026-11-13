@@ -55,27 +55,54 @@ describe('GET /api/connect/callback', () => {
     expect(mocks.rpc).not.toHaveBeenCalledWith('app_meta_ad_account_choices_replace', expect.anything());
   });
 
-  it('keys the business to the client portfolio and saves the ad accounts for the picker, registering none', async () => {
+  it('keys the business to the client portfolio, saves the ad accounts and Pages, and retires older logins', async () => {
     socialConnectCapability.metaAdAccountPickerEnabled = true;
     const choice = { businessId: '1122334455', businessName: 'Client Developer Co', relation: 'owned', adAccountId: 'act_101', name: 'Riyadh launches', currency: 'SAR', accountStatus: 1, hasFundingSource: true };
-    mocks.portfolios.mockResolvedValue({ clientBusinessId: '1122334455', choices: [choice] });
+    mocks.portfolios.mockResolvedValue({ clientBusinessId: '1122334455', choices: [choice], complete: true });
+    mocks.discover.mockResolvedValue([
+      { kind: 'page', externalId: '134895793791914', displayName: 'Documented Page', scopes: [], token: 'page_access_token', expiresAt: null, parent: null },
+      { kind: 'ig_account', externalId: '17841405822304914', displayName: 'Instagram', scopes: [], token: 'page_access_token', expiresAt: null, parent: '134895793791914' },
+    ]);
+    mocks.upsert.mockImplementation(async (_client: unknown, input: { kind: string }) => `${input.kind}-row`);
     const response = await connectCallbackHandler(await request());
     expect(new URL(response.headers.get('Location')!).searchParams.get('connected')).toBe('meta');
     expect(mocks.portfolios).toHaveBeenCalledWith('access-token', expect.objectContaining({ grantedScopes: ['scope'] }));
     expect(mocks.upsert).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ platform: 'meta', kind: 'business', externalId: '1122334455', mode: 'client_owned' }));
-    expect(mocks.rpc).toHaveBeenCalledWith('app_meta_ad_account_choices_replace', { p_business_connection: 'connection-id', p_choices: [choice] });
+    expect(mocks.rpc).toHaveBeenCalledWith('app_meta_ad_account_choices_replace', { p_business_connection: 'business-row', p_choices: [choice], p_complete: true });
+    expect(mocks.rpc).toHaveBeenCalledWith('app_meta_login_assets_replace', { p_business_connection: 'business-row', p_pages: ['page-row'], p_instagram: ['ig_account-row'] });
+    expect(mocks.rpc).toHaveBeenCalledWith('app_meta_login_supersede', { p_business_connection: 'business-row' });
+    expect(mocks.rpc).not.toHaveBeenCalledWith('app_meta_login_refresh', expect.anything());
     for (const [, input] of mocks.upsert.mock.calls) expect(input.kind).not.toBe('ad_account');
   });
 
-  it('clears the old list and says so when the ad accounts cannot be read', async () => {
+  it('keeps the list and the chosen account when the ad accounts cannot be read, and says so', async () => {
     socialConnectCapability.metaAdAccountPickerEnabled = true;
     const { MetaDiscoveryError } = await import('./platforms.js');
     mocks.portfolios.mockRejectedValue(new MetaDiscoveryError('refused'));
     const response = await connectCallbackHandler(await request('meta', 'meta', origin, `&code=documented-code&granted_scopes=${encodeURIComponent('pages_show_list,pages_read_engagement,pages_manage_posts,pages_manage_ads,instagram_basic,instagram_content_publish,instagram_manage_insights,business_management,ads_management,ads_read')}`));
     expect(new URL(response.headers.get('Location')!).searchParams.get('connected')).toBe('meta');
     expect(mocks.upsert).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ kind: 'business', externalId: uid }));
-    expect(mocks.rpc).toHaveBeenCalledWith('app_meta_ad_account_choices_replace', { p_business_connection: 'connection-id', p_choices: [] });
+    expect(mocks.rpc).toHaveBeenCalledWith('app_meta_login_refresh', { p_business_connection: 'connection-id' });
+    expect(mocks.rpc).not.toHaveBeenCalledWith('app_meta_ad_account_choices_replace', expect.anything());
     expect(mocks.setHealth).toHaveBeenCalledWith(expect.anything(), 'connection-id', 'connected', expect.stringContaining('Ad accounts could not be read'));
+  });
+
+  it('keeps the earlier Pages when the Page list cannot be read', async () => {
+    socialConnectCapability.metaAdAccountPickerEnabled = true;
+    const { MetaDiscoveryError } = await import('./platforms.js');
+    mocks.portfolios.mockResolvedValue({ clientBusinessId: null, choices: [], complete: true });
+    mocks.discover.mockRejectedValue(new MetaDiscoveryError('refused'));
+    await connectCallbackHandler(await request());
+    expect(mocks.rpc).toHaveBeenCalledWith('app_meta_login_assets_replace', { p_business_connection: 'connection-id', p_pages: null, p_instagram: null });
+  });
+
+  it('never turns a Wassel-managed business into the client\'s login', async () => {
+    socialConnectCapability.metaAdAccountPickerEnabled = true;
+    mocks.portfolios.mockResolvedValue({ clientBusinessId: '999', choices: [], complete: true });
+    mocks.upsert.mockRejectedValueOnce(new Error('app_social_connection_upsert failed: managed_row_protected'));
+    const response = await connectCallbackHandler(await request());
+    expect(new URL(response.headers.get('Location')!).searchParams.get('error')).toBe('managed_business');
+    expect(mocks.rpc).not.toHaveBeenCalledWith('app_meta_ad_account_choices_replace', expect.anything());
   });
 
   it('burns the nonce once and refuses a replay before token exchange', async () => {

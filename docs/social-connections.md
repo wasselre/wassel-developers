@@ -119,38 +119,55 @@ The fleet command reads the selected company's registry using that company's own
 
 A healthy managed Meta business and its linked, healthy, unexpired ad-account row take precedence over the legacy environment binding. The business row's token is read through `connectionToken` and never copied into the shared asset binding or returned connection status. Missing registry tables/rows alone retain the old environment behavior. A single business row discovered during Connect, with no managed ad-account rows, also retains the environment fallback: discovery alone is not a managed ad-account configuration. Partial, ambiguous, expired, unhealthy, or unreadable managed configurations fail closed. The outer Meta ad-account egress guard checks this company's registry before the older route and mutation allowlists; only an environment fallback with no managed rows uses `META_AD_ACCOUNT_ID`.
 
-## Meta: choosing the client's own ad account (B7)
+## Meta: choosing the client's own ad account, Page and Instagram account (B7)
 
 **Built to the published spec, not observed live.** Spec: `docs/marketing/platforms/meta.md` §3.1 (read 2026-11-13).
 Switch: `config/social-connect.json` `metaAdAccountPickerEnabled` (shipped `false`), on top of `connectEnabled`,
-`platforms.meta.enabled` and `APP_CONNECT_ENABLED=true`. With the switch off nothing below runs or is served.
+`platforms.meta.enabled` and `APP_CONNECT_ENABLED=true`. With the switch off nothing below runs or is served, and
+campaign routes use `loadMetaConfig()` exactly as before.
 
 - **Scopes:** `META_REQUIRED_SCOPES` no longer contains `leads_retrieval`; it returns with instant-form leads (B11).
 - **At the Meta callback:** `discoverMetaAdAccounts` asks `GET /me?fields=client_business_id`. With a portfolio id
   (business integration system user token) it reads that portfolio's name and its `owned_ad_accounts` and
   `client_ad_accounts`; without one it lists `/me/businesses` (at most 25) and reads each. Fields:
-  `id,account_id,name,account_status,currency,funding_source`; `limit=100`, cursor `after`, at most 5 pages per
-  list. `permitsMetaDiscovery` allows exactly these GET forms, only while the switch is on. The business row is keyed
-  to the client portfolio id when Meta gives one (otherwise the signed user id, as before). The list goes to
-  `app_meta_ad_account_choices` (service role only); nothing is registered. A failed read clears the list and puts
-  "Ad accounts could not be read" on the Meta business row.
+  `id,account_id,name,account_status,currency,funding_source`; `limit=100`, cursor `after`, at most 5 pages per list.
+  `permitsMetaDiscovery` allows exactly these GET forms, only with the switch on, and the node and edge reads only for
+  portfolio ids Meta named at this login. Missing `business_management` or `ads_management` is a failed read.
+- **What is stored:** the business row is keyed to the client portfolio id when Meta gives one (else the signed user
+  id); a client login never takes over a Wassel-managed business or ad account (`managed_row_protected`, redirect
+  `managed_business`). A successful read replaces `app_meta_ad_account_choices`; the chosen account follows the new
+  token when Meta lists it ACTIVE, and is disconnected when Meta lists it inactive or a complete list leaves it out
+  (a list cut short by the caps disconnects nothing). A failed read keeps the list and the chosen account, moves its
+  token copy to the new login (`app_meta_login_refresh`) and puts "Ad accounts could not be read" on the login, shown
+  in Arabic on the page. The Pages and Instagram accounts found are recorded per login (`app_meta_login_assets`; when
+  the Pages could not be read, the earlier ones carry over). Older client Meta logins are then disconnected
+  (`app_meta_login_supersede`). When nothing is chosen yet and the choice is unambiguous (one ACTIVE account, no
+  Wassel-managed account; one Page with one Instagram account), it is chosen automatically.
 - **Choosing (`/m/connections`, `GET`/`POST /api/connect/ad-accounts`):** reading needs Marketing
   `marketing.connections_manage` or `campaigns.view`; choosing needs `marketing.connections_manage`; both need the
-  `paid_ads` module. `app_meta_ad_account_choose` accepts only `account_status = 1`, refuses while a Wassel-managed Meta
-  ad account is registered, copies the portfolio's system-user token into the ad account's own Vault secret and
-  registers it as `platform='meta', account_kind='ad_account', mode='client_owned'`, parent = the business row's
-  external id. One client-owned Meta ad account is in use at a time: choosing another disconnects the earlier one.
-- **Campaigns:** `readManagedMetaRegistry` keeps a Wassel-managed account first. With none, and the switch on, the
-  one chosen client-owned account and its login are used (token from the ad account's Vault copy); two chosen accounts,
-  a missing or unhealthy login or an expired token fail closed; nothing chosen keeps the environment fallback. The
-  Meta egress guard follows the same registry. Billing: a client-owned account is held nothing (B8 and B23 decide
-  payment).
-- **Reconnect and disconnect:** a reconnect refreshes the chosen account's token copy if the account is still listed
-  and active, otherwise disconnects it. Disconnecting the client's Meta business also disconnects the account chosen
-  through it (`app_social_connection_disconnect`, migration `20261112301200_meta_ad_account_picker.sql`).
+  `paid_ads` module (the page also hides the picker without it). `app_meta_ad_account_choose` takes an advisory lock,
+  accepts only `account_status = 1`, refuses while a Wassel-managed Meta ad account is registered, and refuses a switch
+  with `campaigns_active` (409, with the campaign names) while a campaign in `app_meta_objects` is running or paused with
+  budget left, or a paused creation is in flight. It copies the portfolio's system-user token into the ad account's own
+  Vault secret and registers it as `platform='meta', account_kind='ad_account', mode='client_owned'`. One client-owned
+  Meta ad account is in use at a time; a switch shows the undo bar, and undo chooses the earlier account again.
+  `app_meta_campaign_identity_choose` records the Page and an Instagram account linked to that Page, both found
+  through the same login.
+- **Campaigns:** `campaignMetaConfig` (`api/_lib/meta/managed.ts`) is used by paused campaign creation, the workflow,
+  management, the ads adapter and the insights import. With the switch on, `readManagedMetaRegistry` keeps a live
+  Wassel-managed account first (revoked rows ignored). With none, a live client Meta login means the chosen ad account
+  with its own token copy, and the chosen Page and Instagram account (never `META_PAGE_ID` / `META_INSTAGRAM_ID`);
+  nothing chosen answers `choice_required` (409), never the environment account. Two chosen accounts, an unhealthy
+  login, Page or Instagram account, or an expired token fail closed. No live client login keeps the environment
+  fallback. The Meta egress guard follows the same registry.
+- **Billing (`metaConnectionMode`):** the mode comes from the same registry. The environment account with no registry
+  row is Wassel's own and counts as Wassel-managed: a hold is required, so activation is refused while holds are off.
+  A client-owned account is held nothing (B8 and B23 decide payment).
+- **Disconnect:** disconnecting the client's Meta business also disconnects the account chosen through it.
 - **To prove it live:** a Meta Business app with Facebook Login for Business, a configuration issuing business
   integration system user tokens with `business_management`, `ads_management` and `ads_read`, a test client portfolio
-  with an ad account, then connect on the test company with the switch on and choose the account.
+  with an ad account and a Page linked to an Instagram professional account, then connect on the test company with the
+  switch on and choose them.
 
 ## Setup item (to add when onboarding ships)
 

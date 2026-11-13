@@ -1,7 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { AuthError } from '../auth.js';
 import { makeServiceClient } from '../serviceClient.js';
-import { loadMetaConfig, MetaApiError, MetaMarketingClient } from '../marketing/metaMarketingApi.js';
+import { MetaApiError, MetaMarketingClient } from '../marketing/metaMarketingApi.js';
+import { campaignMetaConfig, MetaConfigUnavailable } from './managed.js';
 import { metaAds } from '../../../src/lib/isolation/deployment.js';
 import {
   changePayload, DAILY_BUDGET_REFUSAL, managementOn, spendingOn, spendsMoney, validMetaId,
@@ -248,9 +249,12 @@ export function changeStore(db: SupabaseClient): ChangeStore {
   };
 }
 
-function metaClient(): MetaMarketingClient {
+async function metaClient(): Promise<MetaMarketingClient> {
   let cfg;
-  try { cfg = loadMetaConfig(); } catch { throw new AuthError(503, 'Meta asset settings do not match this deployment.'); }
+  try { cfg = await campaignMetaConfig(); } catch (error) {
+    if (error instanceof MetaConfigUnavailable) throw new AuthError(error.status, error.message);
+    throw new AuthError(503, 'Meta asset settings do not match this deployment.');
+  }
   if (!cfg) throw new AuthError(503, 'Meta connection credentials are missing.');
   return new MetaMarketingClient(cfg);
 }
@@ -269,13 +273,13 @@ async function actorOf(db: SupabaseClient, authUid: string): Promise<string | nu
 
 export async function changeRequest(metaId: string, change: ManagedChange, authUid: string): Promise<ChangeOutcome> {
   const db = serviceDb();
-  return applyChange(metaId, change, await actorOf(db, authUid), changeStore(db), metaClient(), metaSpendingGuard(db));
+  return applyChange(metaId, change, await actorOf(db, authUid), changeStore(db), await metaClient(), metaSpendingGuard(db));
 }
 
-export const recheckRequest = (id: string): Promise<ChangeOutcome> => recheckChange(id, changeStore(serviceDb()), metaClient());
+export const recheckRequest = async (id: string): Promise<ChangeOutcome> => recheckChange(id, changeStore(serviceDb()), await metaClient());
 
 /** The Saved Audiences of the bound account, for the settings screen. */
 export async function savedAudiences(): Promise<{ id: string; name: string }[]> {
-  const list = await metaClient().listSavedAudiences();
+  const list = await (await metaClient()).listSavedAudiences();
   return list.map((a) => ({ id: a.id, name: a.name }));
 }

@@ -2,7 +2,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { AuthError } from '../auth.js';
 import { makeServiceClient } from '../serviceClient.js';
 import { metaAds } from '../../../src/lib/isolation/deployment.js';
-import { MetaMarketingClient, loadMetaConfig } from '../marketing/metaMarketingApi.js';
+import { MetaMarketingClient } from '../marketing/metaMarketingApi.js';
+import { campaignMetaConfig, MetaConfigUnavailable } from './managed.js';
 import { campaignRequest } from './campaigns.js';
 import { inspectContent, mediaUploadPayload } from './workflowMedia.js';
 import { runWorkflowStep, type WorkflowStore } from './workflowRunner.js';
@@ -26,7 +27,8 @@ export async function workflowService(db:SupabaseClient,id:string,action:'status
     return {plan:plan.data?.plan??null,steps:(steps.data??[]).map(rowReceipt),advertisingEnabled:false};
   };
   if(action==='status')return publicWorkflowView(await read());
-  const cfg=loadMetaConfig();if(!cfg)throw new AuthError(503,'Meta connection credentials are missing.');
+  let cfg;try{cfg=await campaignMetaConfig();}catch(error){if(error instanceof MetaConfigUnavailable)throw new AuthError(error.status,error.message);throw new AuthError(503,'Meta asset settings do not match this deployment.');}
+  if(!cfg)throw new AuthError(503,'Meta connection credentials are missing.');
   const provider=new MetaMarketingClient(cfg);
   if(action==='options')return provider.workflowOptions(typeof payload.q==='string'?payload.q:undefined);
   if(process.env.APP_META_WORKFLOW_ENABLED!=='true')throw new AuthError(503,'The full paused workflow is not configured.');

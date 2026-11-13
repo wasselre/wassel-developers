@@ -212,3 +212,62 @@ describe('daily settlement', () => {
     expect(results.map(r => r.ok)).toEqual([false, true]);
   });
 });
+
+describe('Meta connection mode from the registry (B7, BW-4)', () => {
+  function registry(rows: Record<string, unknown>[], extra: Record<string, Record<string, unknown>[]> = {}) {
+    const tables: Record<string, Record<string, unknown>[]> = { app_social_connections: rows, ...extra };
+    const from = vi.fn((table: string) => {
+      const filters: [string, unknown][] = [];
+      const builder: Record<string, unknown> = {};
+      builder.select = vi.fn(() => builder);
+      builder.eq = vi.fn((column: string, value: unknown) => { filters.push([column, value]); return builder; });
+      builder.then = (resolve: (value: unknown) => unknown) => resolve({
+        data: (tables[table] ?? []).filter(row => filters.every(([column, value]) => (row[column] ?? (column === 'platform' ? 'meta' : undefined)) === value)),
+        error: null,
+      });
+      return builder;
+    });
+    return { from, rpc: vi.fn() } as unknown as BillingClient;
+  }
+  const row = (kind: string, external: string, mode: string, parent: string | null = null, platform = 'meta') => ({
+    id: `${kind}-${external}`, account_kind: kind, external_id: external, parent_external_id: parent,
+    health: 'connected', token_expires_at: null, mode, platform,
+  });
+  const noMode: ActivationBillingInput = { ...input, connectionMode: undefined };
+
+  it('holds for a Wassel-managed account stored as act_<id> (refused while holds are off)', async () => {
+    const client = registry([row('business', '111', 'wassel_managed'), row('ad_account', 'act_123', 'wassel_managed', '111')]);
+    await expect(beforeActivate(client, noMode)).rejects.toMatchObject({ code: 'managed_holds_disabled' });
+  });
+
+  it('treats the environment account with no registry row as Wassel\'s own: a hold is required', async () => {
+    await expect(beforeActivate(registry([]), noMode)).rejects.toMatchObject({ code: 'managed_holds_disabled' });
+  });
+
+  it('holds nothing for the client\'s own chosen account', async () => {
+    const { socialConnectCapability } = await import('../../../src/lib/isolation/socialConnect.js');
+    socialConnectCapability.connectEnabled = true;
+    socialConnectCapability.platforms.meta.enabled = true;
+    socialConnectCapability.metaAdAccountPickerEnabled = true;
+    try {
+      const client = registry([
+        row('business', '555', 'client_owned'), row('ad_account', 'act_101', 'client_owned', '555'),
+        row('page', '134895793791914', 'client_owned', null, 'facebook'), row('ig_account', '17841405822304914', 'client_owned', '134895793791914', 'instagram'),
+      ], {
+        app_meta_campaign_identity: [{ page_connection_id: 'page-134895793791914', ig_connection_id: 'ig_account-17841405822304914' }],
+        app_meta_login_assets: [
+          { business_connection_id: 'business-555', connection_id: 'page-134895793791914', kind: 'page' },
+          { business_connection_id: 'business-555', connection_id: 'ig_account-17841405822304914', kind: 'ig_account' },
+        ],
+      });
+      await expect(beforeActivate(client, noMode)).resolves.toBeNull();
+      // A client login with nothing chosen refuses instead of guessing.
+      const unchosen = registry([row('business', '555', 'client_owned')]);
+      await expect(beforeActivate(unchosen, noMode)).rejects.toMatchObject({ code: 'connection_mode_unavailable' });
+    } finally {
+      socialConnectCapability.connectEnabled = false;
+      socialConnectCapability.platforms.meta.enabled = false;
+      socialConnectCapability.metaAdAccountPickerEnabled = false;
+    }
+  });
+});

@@ -68,6 +68,7 @@ describe('Meta business portfolios and ad accounts (B7)', () => {
     });
     const result = await discoverMetaAdAccounts('system-user-token', { fetch: fetcher });
     expect(result.clientBusinessId).toBe(CLIENT_BUSINESS);
+    expect(result.complete).toBe(true);
     expect(result.choices).toEqual([
       { businessId: CLIENT_BUSINESS, businessName: 'Client Developer Co', relation: 'owned', adAccountId: 'act_101', name: 'Riyadh launches', currency: 'SAR', accountStatus: 1, hasFundingSource: true },
       { businessId: CLIENT_BUSINESS, businessName: 'Client Developer Co', relation: 'owned', adAccountId: 'act_102', name: 'Second account', currency: 'SAR', accountStatus: 1, hasFundingSource: false },
@@ -75,7 +76,7 @@ describe('Meta business portfolios and ad accounts (B7)', () => {
       { businessId: CLIENT_BUSINESS, businessName: 'Client Developer Co', relation: 'client', adAccountId: 'act_201', name: 'Agency shared', currency: 'SAR', accountStatus: 1, hasFundingSource: true },
     ]);
     for (const url of seen) {
-      expect(permitsMetaDiscovery(url, 'GET')).toBe(true);
+      expect(permitsMetaDiscovery(url, 'GET', undefined, undefined, { businessIds: [CLIENT_BUSINESS] })).toBe(true);
       if (url.pathname.endsWith('_ad_accounts')) {
         expect(url.searchParams.get('fields')).toBe(META_AD_ACCOUNT_FIELDS);
         expect(url.searchParams.get('limit')).toBe('100');
@@ -104,10 +105,10 @@ describe('Meta business portfolios and ad accounts (B7)', () => {
     ]);
   });
 
-  it('asks Meta nothing when business_management or ads_management was not granted', async () => {
+  it('treats a login without business_management or ads_management as a failed read and asks Meta nothing', async () => {
     const { fetcher } = fakeGraph({});
     const scopes = META_REQUIRED_SCOPES.filter(scope => scope !== 'ads_management');
-    await expect(discoverMetaAdAccounts('token', { fetch: fetcher, grantedScopes: scopes })).resolves.toEqual({ clientBusinessId: null, choices: [] });
+    await expect(discoverMetaAdAccounts('token', { fetch: fetcher, grantedScopes: scopes })).rejects.toBeInstanceOf(MetaDiscoveryError);
     expect(fetcher).not.toHaveBeenCalled();
   });
 
@@ -129,7 +130,7 @@ describe('Meta business portfolios and ad accounts (B7)', () => {
     });
     const result = await discoverMetaAdAccounts('t', { fetch: fetcher });
     expect(result.choices.map(choice => choice.adAccountId)).toEqual(['act_305']);
-    expect(result.choices[0]!.name).toBe('Meta ad account 305');
+    expect(result.choices[0]!.name).toBe('Ad account 305');
   });
 
   it('stops after five pages even if Meta keeps sending a next link', async () => {
@@ -139,8 +140,9 @@ describe('Meta business portfolios and ad accounts (B7)', () => {
       [`${CLIENT_BUSINESS}/owned_ad_accounts`]: () => { calls += 1; return { data: [], paging: { cursors: { after: `c${calls}` }, next: 'https://graph.facebook.com/next' } }; },
       [`${CLIENT_BUSINESS}/client_ad_accounts`]: () => ({ data: [] }),
     });
-    await discoverMetaAdAccounts('t', { fetch: fetcher });
+    const result = await discoverMetaAdAccounts('t', { fetch: fetcher });
     expect(calls).toBe(5);
+    expect(result.complete).toBe(false);
   });
 
   it('opens the portfolio and ad-account reads only with the picker switch, and only in their documented forms', () => {
@@ -151,7 +153,11 @@ describe('Meta business portfolios and ad accounts (B7)', () => {
       graph(`${CLIENT_BUSINESS}/owned_ad_accounts?fields=${encodeURIComponent(META_AD_ACCOUNT_FIELDS)}&limit=100`),
       graph(`${CLIENT_BUSINESS}/client_ad_accounts?fields=${encodeURIComponent(META_AD_ACCOUNT_FIELDS)}&limit=100&after=QVFIUm`),
     ];
-    for (const url of ok) expect(permitsMetaDiscovery(url, 'GET')).toBe(true);
+    const scope = { businessIds: [CLIENT_BUSINESS] };
+    for (const url of ok) expect(permitsMetaDiscovery(url, 'GET', undefined, undefined, scope)).toBe(true);
+    // A portfolio Meta did not name for this login is never read (release F2).
+    for (const url of ok.slice(2)) expect(permitsMetaDiscovery(url, 'GET', undefined, undefined, { businessIds: ['999'] })).toBe(false);
+    for (const url of ok.slice(2)) expect(permitsMetaDiscovery(url, 'GET')).toBe(false);
     const refused = [
       graph('me?fields=client_business_id,name'),
       graph('me/adaccounts?fields=id'),
@@ -161,9 +167,9 @@ describe('Meta business portfolios and ad accounts (B7)', () => {
       graph(`${CLIENT_BUSINESS}/adaccount?fields=id`),
       graph(`act_101?fields=id,name`),
     ];
-    for (const url of refused) expect(permitsMetaDiscovery(url, 'GET')).toBe(false);
-    expect(permitsMetaDiscovery(ok[3]!, 'POST')).toBe(false);
+    for (const url of refused) expect(permitsMetaDiscovery(url, 'GET', undefined, undefined, scope)).toBe(false);
+    expect(permitsMetaDiscovery(ok[3]!, 'POST', undefined, undefined, scope)).toBe(false);
     socialConnectCapability.metaAdAccountPickerEnabled = false;
-    for (const url of ok) expect(permitsMetaDiscovery(url, 'GET')).toBe(false);
+    for (const url of ok) expect(permitsMetaDiscovery(url, 'GET', undefined, undefined, scope)).toBe(false);
   });
 });

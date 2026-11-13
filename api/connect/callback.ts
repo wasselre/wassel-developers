@@ -22,7 +22,8 @@ import {
   type DiscoveredAccount,
   type MetaBusinessDiscovery,
 } from '../_lib/connect/platforms.js';
-import { replaceMetaAdAccountChoices } from '../_lib/connect/adAccounts.js';
+import { autoChooseAfterLogin, finishMetaLogin, saveMetaLogin } from '../_lib/connect/adAccounts.js';
+import { HEALTH_DETAIL_AD_ACCOUNTS_UNREADABLE } from '../../src/lib/socialConnections/healthDetails.js';
 import { requireConnectModules } from '../_lib/connect/modules.js';
 import { linkMetaIdentity } from '../_lib/platformData/metaIdentity.js';
 
@@ -111,47 +112,52 @@ export async function connectCallbackHandler(req: Request): Promise<Response> {
     return callbackRedirect(origin, { error: code });
   }
 
+  const picker = platform === 'meta' && metaAdAccountPickerEnabled();
   try {
     const definition = CONNECT_PLATFORM_DEFINITIONS[platform];
     const grantedScopes = platform === 'meta' && requestUrl.searchParams.has('granted_scopes')
       ? (requestUrl.searchParams.get('granted_scopes') ?? '').split(/[\s,]+/).filter(Boolean)
       : exchanged.scopes;
     // B7 (switch metaAdAccountPickerEnabled): the client's portfolios and ad accounts are listed for the picker.
-    // Nothing is registered here: the client chooses the ad account Wassel uses on /m/connections.
+    // The client chooses on /m/connections; only an unambiguous single choice is made here (autoChooseAfterLogin).
     let portfolios: MetaBusinessDiscovery | null = null;
-    let portfoliosFailed = false;
-    if (platform === 'meta' && metaAdAccountPickerEnabled()) {
+    if (picker) {
       try {
         portfolios = await discoverMetaAdAccounts(exchanged.token, { grantedScopes, expiresAt: exchanged.expiresAt });
       } catch (error) {
         if (!(error instanceof MetaDiscoveryError)) throw error;
-        portfoliosFailed = true;
+        portfolios = null;
       }
     }
-    const businessId = await upsertConnection(service, {
-      platform,
-      kind: definition.kind,
-      externalId: exchanged.externalId ?? portfolios?.clientBusinessId ?? state.uid,
-      displayName: definition.displayName,
-      scopes: exchanged.scopes,
-      token: exchanged.token,
-      expiresAt: exchanged.expiresAt,
-      parent: null,
-      mode: CLIENT_LOGIN_MODE,
-      connectedBy: state.uid,
-    });
-    if (platform === 'meta' && metaAdAccountPickerEnabled()) {
-      // A failed read clears the old list, so a stale account can never be chosen with the new token.
-      await replaceMetaAdAccountChoices(service, businessId, portfolios?.choices ?? []);
+    let businessId: string;
+    try {
+      businessId = await upsertConnection(service, {
+        platform,
+        kind: definition.kind,
+        externalId: exchanged.externalId ?? portfolios?.clientBusinessId ?? state.uid,
+        displayName: definition.displayName,
+        scopes: exchanged.scopes,
+        token: exchanged.token,
+        expiresAt: exchanged.expiresAt,
+        parent: null,
+        mode: CLIENT_LOGIN_MODE,
+        connectedBy: state.uid,
+      });
+    } catch (error) {
+      // A client's login never takes over a business Wassel manages (BW-8).
+      if (error instanceof Error && error.message.includes('managed_row_protected')) {
+        return callbackRedirect(origin, { error: 'managed_business' });
+      }
+      throw error;
     }
+    if (picker) await saveMetaLogin(service, businessId, portfolios);
     if (platform === 'meta') {
       const missing = missingMetaScopes(grantedScopes);
       if (missing.length) await setHealth(service, businessId, 'needs_reconnect', missingMetaScopeDetail(missing));
-      else if (portfoliosFailed) {
-        await setHealth(service, businessId, 'connected', 'Ad accounts could not be read. Reconnect to list them again.');
-      }
+      else if (picker && !portfolios) await setHealth(service, businessId, 'connected', HEALTH_DETAIL_AD_ACCOUNTS_UNREADABLE);
     }
     let discovered: DiscoveredAccount[] = [];
+    let pagesRead = true;
     try {
       discovered = await discoverAccounts(platform, exchanged.token, {
         grantedScopes,
@@ -159,9 +165,13 @@ export async function connectCallbackHandler(req: Request): Promise<Response> {
       });
     } catch (error) {
       if (!(error instanceof MetaDiscoveryError)) throw error;
+      pagesRead = false;
       await setHealth(service, businessId, 'needs_reconnect', error.message);
     }
+    // Meta data deletion finds these rows by the person's app-scoped id (meta-data-deletion.md §3).
     const storedIds = [businessId];
+    const pages: string[] = [];
+    const instagram: string[] = [];
     for (const account of discovered) {
       const accountPlatform = account.kind === 'page' ? 'facebook' : account.kind === 'ig_account' ? 'instagram' : platform;
       const id = await upsertConnection(service, {
@@ -177,11 +187,17 @@ export async function connectCallbackHandler(req: Request): Promise<Response> {
         connectedBy: state.uid,
       });
       storedIds.push(id);
+      if (account.kind === 'page') pages.push(id);
+      if (account.kind === 'ig_account') instagram.push(id);
       if (account.health || account.healthDetail !== undefined) {
         await setHealth(service, id, account.health ?? 'connected', account.healthDetail);
       }
     }
-    // Meta data deletion finds these rows by the person's app-scoped id (meta-data-deletion.md §3).
+    if (picker) {
+      // Pages that could not be read keep the earlier login's Pages (null), never an empty list.
+      await finishMetaLogin(service, businessId, pagesRead ? pages : null, pagesRead ? instagram : null);
+      await autoChooseAfterLogin(service, state.uid);
+    }
     if (platform === 'meta') await linkMetaIdentity(service, exchanged.token, storedIds);
   } catch {
     return callbackRedirect(origin, { error: 'connection_store_failed' });

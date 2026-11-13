@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearMetaRegistryBinding } from '../../../src/lib/isolation/deployment.js';
 import { checkMetaConnection } from './connection.js';
-import type { MetaRegistryClient } from './managed.js';
+import { resolveMetaConnectionConfig, type MetaRegistryClient } from './managed.js';
 import { socialConnectCapability } from '../../../src/lib/isolation/socialConnect.js';
 
 const TOKEN = 'MANAGED-TOKEN-SENTINEL';
@@ -92,19 +92,27 @@ describe('company-managed Meta connection', () => {
 });
 
 describe('client-owned Meta ad account chosen through the picker (B7)', () => {
-  const clientBusiness = { ...business, id: 'client-business-row', external_id: '1122334455', mode: 'client_owned' };
-  const chosen = { ...account, id: 'chosen-account-row', external_id: 'act_101', parent_external_id: '1122334455', mode: 'client_owned' };
-  const page = { id: 'page-row', account_kind: 'page', external_id: '134895793791914', parent_external_id: null, health: 'connected', token_expires_at: null, mode: 'client_owned' };
+  const clientBusiness = { ...business, id: 'client-business-row', external_id: '1122334455', mode: 'client_owned', platform: 'meta' };
+  const chosen = { ...account, id: 'chosen-account-row', external_id: 'act_101', parent_external_id: '1122334455', mode: 'client_owned', platform: 'meta' };
+  const page = { id: 'page-row', account_kind: 'page', external_id: '134895793791914', parent_external_id: null, health: 'connected', token_expires_at: null, mode: 'client_owned', platform: 'facebook' };
+  const ig = { id: 'ig-row', account_kind: 'ig_account', external_id: '17841405822304914', parent_external_id: '134895793791914', health: 'connected', token_expires_at: null, mode: 'client_owned', platform: 'instagram' };
+  const identity = [{ page_connection_id: 'page-row', ig_connection_id: 'ig-row' }];
+  const assets = [{ connection_id: 'page-row', kind: 'page', business_connection_id: 'client-business-row' }, { connection_id: 'ig-row', kind: 'ig_account', business_connection_id: 'client-business-row' }];
 
-  // Applies the .eq() filters, so the Wassel-managed and client-owned reads see different rows.
-  function filtered(rows: Record<string, unknown>[], token: string | null = TOKEN) {
-    const from = vi.fn(() => {
+  // Applies the .eq() filters per table, so the Wassel-managed and client-owned reads see different rows.
+  function filtered(connections: Record<string, unknown>[], tables: { identity?: unknown[]; assets?: unknown[] } = {}, token: string | null = TOKEN) {
+    const source: Record<string, Record<string, unknown>[]> = {
+      app_social_connections: connections,
+      app_meta_campaign_identity: (tables.identity ?? identity) as Record<string, unknown>[],
+      app_meta_login_assets: (tables.assets ?? assets) as Record<string, unknown>[],
+    };
+    const from = vi.fn((table: string) => {
       const filters: [string, unknown][] = [];
       const query: Record<string, unknown> = {};
       query.select = vi.fn(() => query);
       query.eq = vi.fn((column: string, value: unknown) => { filters.push([column, value]); return query; });
       query.then = (resolve: (value: unknown) => unknown) => resolve({
-        data: rows.filter(row => filters.every(([column, value]) => (row[column] ?? (column === 'platform' ? 'meta' : undefined)) === value)),
+        data: (source[table] ?? []).filter(row => filters.every(([column, value]) => (row[column] ?? (column === 'platform' ? 'meta' : undefined)) === value)),
         error: null,
       });
       return query;
@@ -124,19 +132,21 @@ describe('client-owned Meta ad account chosen through the picker (B7)', () => {
     socialConnectCapability.metaAdAccountPickerEnabled = true;
   };
 
-  it('runs campaigns on the chosen account with its own Vault token copy', async () => {
+  it('runs campaigns on the chosen account, Page and Instagram account, with the account\'s own Vault token copy', async () => {
     pickerOn();
-    const { client, rpc } = filtered([clientBusiness, chosen, page]);
-    const clientFactory = vi.fn(() => provider('act_101'));
+    const { client, rpc } = filtered([clientBusiness, chosen, page, ig]);
+    const clientFactory = vi.fn(() => ({ ...provider('act_101'), getInstagramIdentities: vi.fn(async () => [{ id: ig.external_id, username: 'client_handle' }]) }));
     const status = await checkMetaConnection(env, clientFactory as never, client);
-    expect(status).toMatchObject({ configured: true, connected: true, adAccount: { id: '101' } });
+    expect(status).toMatchObject({ configured: true, connected: true, adAccount: { id: '101' }, pageId: page.external_id, instagram: { id: ig.external_id, connected: true } });
     expect(rpc).toHaveBeenCalledWith('app_social_connection_token', { p_id: chosen.id });
-    expect(clientFactory).toHaveBeenCalledWith(expect.objectContaining({ token: TOKEN, adAccountId: '101' }));
+    expect(clientFactory).toHaveBeenCalledWith(expect.objectContaining({ token: TOKEN, adAccountId: '101', pageId: page.external_id, instagramId: ig.external_id }));
+    const resolved = await resolveMetaConnectionConfig(env, client);
+    expect(resolved).toMatchObject({ kind: 'managed', mode: 'client_owned' });
   });
 
   it('ignores a chosen account while the picker switch is off', async () => {
     for (const [key, value] of Object.entries(env)) vi.stubEnv(key, String(value));
-    const { client } = filtered([clientBusiness, chosen]);
+    const { client } = filtered([clientBusiness, chosen, page, ig]);
     const clientFactory = vi.fn(() => provider('act_999'));
     const status = await checkMetaConnection(env, clientFactory as never, client);
     expect(status).toMatchObject({ adAccount: { id: '999' } });
@@ -146,29 +156,57 @@ describe('client-owned Meta ad account chosen through the picker (B7)', () => {
     pickerOn();
     const managedBusiness = { ...business, mode: 'wassel_managed' };
     const managedAccount = { ...account, mode: 'wassel_managed' };
-    const { client } = filtered([managedBusiness, managedAccount, clientBusiness, chosen]);
+    const { client } = filtered([managedBusiness, managedAccount, clientBusiness, chosen, page, ig]);
     const clientFactory = vi.fn(() => provider('act_222'));
     const status = await checkMetaConnection(env, clientFactory as never, client);
     expect(status).toMatchObject({ connected: true, adAccount: { id: '222' } });
   });
 
-  it('falls back to the old environment when the client has connected but chosen nothing', async () => {
+  it('ignores revoked Wassel-managed rows, as the database does (release F1)', async () => {
+    pickerOn();
+    const revokedBusiness = { ...business, mode: 'wassel_managed', health: 'revoked' };
+    const revokedAccount = { ...account, mode: 'wassel_managed', health: 'revoked' };
+    const { client } = filtered([revokedBusiness, revokedAccount, clientBusiness, chosen, page, ig]);
+    const resolved = await resolveMetaConnectionConfig(env, client);
+    expect(resolved).toMatchObject({ kind: 'managed', mode: 'client_owned', config: { adAccountId: '101' } });
+  });
+
+  it('never falls back to the environment account while a client Meta login is live (BW-3)', async () => {
     pickerOn();
     for (const [key, value] of Object.entries(env)) vi.stubEnv(key, String(value));
-    const { client } = filtered([clientBusiness, page, { ...chosen, health: 'revoked' }]);
     const clientFactory = vi.fn(() => provider('act_999'));
-    const status = await checkMetaConnection(env, clientFactory as never, client);
-    expect(status).toMatchObject({ adAccount: { id: '999' } });
+    const nothingChosen = filtered([clientBusiness, page, ig, { ...chosen, health: 'revoked' }]);
+    expect(await checkMetaConnection(env, clientFactory as never, nothingChosen.client))
+      .toMatchObject({ configured: false, connected: false, reason: 'choice_required', choiceNeeded: 'ad_account' });
+    const noIdentity = filtered([clientBusiness, chosen, page, ig], { identity: [] });
+    expect(await checkMetaConnection(env, clientFactory as never, noIdentity.client))
+      .toMatchObject({ reason: 'choice_required', choiceNeeded: 'page_and_instagram' });
+    const pageFromAnotherLogin = filtered([clientBusiness, chosen, page, ig], { assets: [] });
+    expect(await checkMetaConnection(env, clientFactory as never, pageFromAnotherLogin.client))
+      .toMatchObject({ reason: 'choice_required', choiceNeeded: 'page_and_instagram' });
+    const unlinkedInstagram = filtered([clientBusiness, chosen, page, { ...ig, parent_external_id: '999' }]);
+    expect(await checkMetaConnection(env, clientFactory as never, unlinkedInstagram.client))
+      .toMatchObject({ reason: 'choice_required', choiceNeeded: 'page_and_instagram' });
+    expect(clientFactory).not.toHaveBeenCalled();
+  });
+
+  it('keeps the environment fallback when no client Meta login exists', async () => {
+    pickerOn();
+    for (const [key, value] of Object.entries(env)) vi.stubEnv(key, String(value));
+    const { client } = filtered([{ ...clientBusiness, health: 'revoked' }, page]);
+    const clientFactory = vi.fn(() => provider('act_999'));
+    expect(await checkMetaConnection(env, clientFactory as never, client)).toMatchObject({ adAccount: { id: '999' } });
   });
 
   it.each([
-    ['two chosen accounts', [clientBusiness, chosen, { ...chosen, id: 'second', external_id: 'act_102' }]],
-    ['a chosen account without its login', [chosen]],
-    ['a login that needs reconnecting', [{ ...clientBusiness, health: 'needs_reconnect' }, chosen]],
-    ['an expired token copy', [clientBusiness, { ...chosen, token_expires_at: '2020-01-01T00:00:00Z' }]],
+    ['two chosen accounts', [clientBusiness, chosen, { ...chosen, id: 'second', external_id: 'act_102' }, page, ig]],
+    ['a chosen account without its login', [chosen, page, ig]],
+    ['a login that needs reconnecting', [{ ...clientBusiness, health: 'needs_reconnect' }, chosen, page, ig]],
+    ['an expired token copy', [clientBusiness, { ...chosen, token_expires_at: '2020-01-01T00:00:00Z' }, page, ig]],
+    ['a Page that needs reconnecting', [clientBusiness, chosen, { ...page, health: 'needs_reconnect' }, ig]],
   ])('fails closed for %s', async (_name, rows) => {
     pickerOn();
-    const { client } = filtered(rows);
+    const { client } = filtered(rows as Record<string, unknown>[]);
     const clientFactory = vi.fn(() => provider());
     const status = await checkMetaConnection(env, clientFactory as never, client);
     expect(status).toMatchObject({ configured: false, connected: false, reason: 'managed_unavailable' });

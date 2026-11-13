@@ -35,7 +35,12 @@ export interface MetaDiscoveryOptions {
   fetch?: typeof fetch;
   env?: Record<string, string | undefined>;
   capability?: SocialConnectCapability;
-  permit?: (url: URL, method: string) => boolean;
+  permit?: (url: URL, method: string, context?: MetaDiscoveryContext) => boolean;
+}
+
+/** Which portfolios a portfolio or ad-account read may name (release F2). */
+export interface MetaDiscoveryContext {
+  businessIds?: readonly string[];
 }
 
 export class MetaDiscoveryError extends Error {
@@ -74,6 +79,7 @@ export function permitsMetaDiscovery(
   method: string,
   env: Record<string, string | undefined> = process.env,
   capability: SocialConnectCapability = socialConnectCapability,
+  context: MetaDiscoveryContext = {},
 ): boolean {
   if (env.APP_CONNECT_ENABLED !== 'true' || !socialConnectPlatformEnabled('meta', capability)
     || method !== 'GET' || url.origin !== 'https://graph.facebook.com' || url.username || url.password || url.hash) return false;
@@ -88,9 +94,12 @@ export function permitsMetaDiscovery(
   if (url.pathname === `${prefix}/me/businesses`) {
     return exactQuery(url, { fields: 'id,name', limit: String(META_AD_ACCOUNT_PAGE_LIMIT) }, { after: CURSOR });
   }
-  if (node) return exactQuery(url, { fields: 'id,name' });
-  if (new RegExp(`^/${versionPattern}/\\d+/(?:owned_ad_accounts|client_ad_accounts)$`).test(url.pathname)) {
-    return exactQuery(url, { fields: META_AD_ACCOUNT_FIELDS, limit: String(META_AD_ACCOUNT_PAGE_LIMIT) }, { after: CURSOR });
+  // Only the portfolios Meta named for this login: the client_business_id, or one listed by /me/businesses.
+  const expected = (id: string | undefined) => Boolean(id && context.businessIds?.includes(id));
+  if (node) return expected(url.pathname.split('/')[2]) && exactQuery(url, { fields: 'id,name' });
+  const edge = url.pathname.match(new RegExp(`^/${versionPattern}/(\\d+)/(?:owned_ad_accounts|client_ad_accounts)$`));
+  if (edge) {
+    return expected(edge[1]) && exactQuery(url, { fields: META_AD_ACCOUNT_FIELDS, limit: String(META_AD_ACCOUNT_PAGE_LIMIT) }, { after: CURSOR });
   }
   return false;
 }
@@ -107,17 +116,19 @@ async function graphGet(
   fields: string | null,
   options: MetaDiscoveryOptions,
   extra: Record<string, string> = {},
+  context: MetaDiscoveryContext = {},
 ): Promise<unknown> {
   const url = new URL(`https://graph.facebook.com/${metaAds.graphVersion}/${path}`);
   if (fields) url.searchParams.set('fields', fields);
   for (const [key, value] of Object.entries(extra)) url.searchParams.set(key, value);
-  const permit = options.permit ?? ((candidate: URL, method: string) => permitsMetaDiscovery(
+  const permit = options.permit ?? ((candidate: URL, method: string, scope?: MetaDiscoveryContext) => permitsMetaDiscovery(
     candidate,
     method,
     options.env ?? process.env,
     options.capability ?? socialConnectCapability,
+    scope,
   ));
-  if (!permit(url, 'GET')) throw new MetaDiscoveryError('Meta account discovery is not enabled.');
+  if (!permit(url, 'GET', context)) throw new MetaDiscoveryError('Meta account discovery is not enabled.');
   let response: Response;
   try {
     response = await (options.fetch ?? fetch)(url, {
@@ -207,6 +218,8 @@ export interface MetaBusinessDiscovery {
   /** The client's business portfolio behind a business integration system user token, when Meta returns one. */
   clientBusinessId: string | null;
   choices: MetaAdAccountChoice[];
+  /** False when Wassel's caps (25 portfolios, 5 pages per list) cut the read short. */
+  complete: boolean;
 }
 
 const NUMERIC = /^\d+$/;
@@ -227,22 +240,23 @@ async function pagedData(
   path: string,
   fields: string,
   options: MetaDiscoveryOptions,
-): Promise<Record<string, unknown>[]> {
+  context: MetaDiscoveryContext = {},
+): Promise<{ rows: Record<string, unknown>[]; complete: boolean }> {
   const rows: Record<string, unknown>[] = [];
   let after: string | null = null;
   for (let page = 0; page < META_AD_ACCOUNT_MAX_PAGES; page += 1) {
     const extra: Record<string, string> = { limit: String(META_AD_ACCOUNT_PAGE_LIMIT) };
     if (after) extra.after = after;
-    const body = record(await graphGet(token, path, fields, options, extra));
+    const body = record(await graphGet(token, path, fields, options, extra, context));
     if (!Array.isArray(body.data)) throw new MetaDiscoveryError('Meta returned an invalid list. Reconnect and try again.');
     for (const value of body.data) rows.push(record(value));
     const paging = record(body.paging);
     const cursor = record(paging.cursors).after;
     // "Stop paging when the next link no longer appears" (Graph API results guide).
-    if (typeof paging.next !== 'string' || typeof cursor !== 'string' || !cursor || cursor === after) break;
+    if (typeof paging.next !== 'string' || typeof cursor !== 'string' || !cursor || cursor === after) return { rows, complete: true };
     after = cursor;
   }
-  return rows;
+  return { rows, complete: false };
 }
 
 function adAccountChoice(row: Record<string, unknown>, business: { id: string; name: string }, relation: 'owned' | 'client'): MetaAdAccountChoice | null {
@@ -256,7 +270,7 @@ function adAccountChoice(row: Record<string, unknown>, business: { id: string; n
     businessName: business.name,
     relation,
     adAccountId: id,
-    name: text(row.name) ?? `Meta ad account ${id.slice(4)}`,
+    name: text(row.name) ?? `Ad account ${id.slice(4)}`,
     currency,
     accountStatus: status,
     hasFundingSource: typeof row.funding_source === 'string' && NUMERIC.test(row.funding_source),
@@ -270,7 +284,11 @@ function adAccountChoice(row: Record<string, unknown>, business: { id: string; n
  */
 export async function discoverMetaAdAccounts(token: string, options: MetaDiscoveryOptions = {}): Promise<MetaBusinessDiscovery> {
   const granted = new Set(options.grantedScopes ?? META_REQUIRED_SCOPES);
-  if (!granted.has('business_management') || !granted.has('ads_management')) return { clientBusinessId: null, choices: [] };
+  // Without these two scopes nothing can be read; that is a failed read, never an empty portfolio.
+  if (!granted.has('business_management') || !granted.has('ads_management')) {
+    throw new MetaDiscoveryError('Ad account access was not granted. Reconnect and allow it.');
+  }
+  let complete = true;
   let clientBusinessId: string | null = null;
   try {
     clientBusinessId = await discoverMetaClientBusiness(token, options);
@@ -281,31 +299,34 @@ export async function discoverMetaAdAccounts(token: string, options: MetaDiscove
   if (clientBusinessId) {
     let name: string | null = null;
     try {
-      name = text(record(await graphGet(token, clientBusinessId, 'id,name', options)).name);
+      name = text(record(await graphGet(token, clientBusinessId, 'id,name', options, {}, { businessIds: [clientBusinessId] })).name);
     } catch {
       name = null;
     }
     businesses.push({ id: clientBusinessId, name: name ?? `Business portfolio ${clientBusinessId}` });
   } else {
-    for (const row of await pagedData(token, 'me/businesses', 'id,name', options)) {
+    const listed = await pagedData(token, 'me/businesses', 'id,name', options);
+    complete = listed.complete;
+    for (const row of listed.rows) {
       const id = typeof row.id === 'string' && NUMERIC.test(row.id) ? row.id : null;
       if (!id || businesses.some(business => business.id === id)) continue;
+      if (businesses.length >= META_MAX_BUSINESSES) { complete = false; break; }
       businesses.push({ id, name: text(row.name) ?? `Business portfolio ${id}` });
-      if (businesses.length >= META_MAX_BUSINESSES) break;
     }
   }
   const choices = new Map<string, MetaAdAccountChoice>();
   for (const business of businesses) {
     for (const relation of ['owned', 'client'] as const) {
-      const rows = await pagedData(token, `${business.id}/${relation}_ad_accounts`, META_AD_ACCOUNT_FIELDS, options);
-      for (const row of rows) {
+      const read = await pagedData(token, `${business.id}/${relation}_ad_accounts`, META_AD_ACCOUNT_FIELDS, options, { businessIds: [business.id] });
+      if (!read.complete) complete = false;
+      for (const row of read.rows) {
         const choice = adAccountChoice(row, business, relation);
         // An account seen twice keeps its first sighting: owned before client, earlier portfolio first.
         if (choice && !choices.has(choice.adAccountId)) choices.set(choice.adAccountId, choice);
       }
     }
   }
-  return { clientBusinessId, choices: [...choices.values()] };
+  return { clientBusinessId, choices: [...choices.values()], complete };
 }
 
 export interface PartnerAccessRequest {

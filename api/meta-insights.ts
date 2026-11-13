@@ -20,7 +20,8 @@ import { makeServiceClient } from './_lib/serviceClient.js';
 import { assertProjectUrl } from '../src/lib/isolation/policy.js';
 import { metaInsightsCapability } from '../src/lib/isolation/metaInsights.js';
 import { readNodeBodyLimited, PayloadTooLargeError, sendPayloadTooLarge } from './_lib/httpBody.js';
-import { loadMetaConfig, MetaMarketingClient } from './_lib/marketing/metaMarketingApi.js';
+import { MetaMarketingClient } from './_lib/marketing/metaMarketingApi.js';
+import { campaignMetaConfig, MetaConfigUnavailable } from './_lib/meta/managed.js';
 import { runInsightsSync, type InsightsDb, type Trigger } from './_lib/meta/insights/sync.js';
 import { closeDueHolds, settleMetaDailyRows } from './_lib/ads/billing.js';
 
@@ -87,7 +88,10 @@ export async function handle(req: Request): Promise<Response> {
     }
   }
   let cfg;
-  try { cfg = loadMetaConfig(); } catch { return reply({ error: 'Meta settings do not match the approved account.' }, 503); }
+  try { cfg = await campaignMetaConfig(); } catch (error) {
+    if (error instanceof MetaConfigUnavailable) return reply({ error: error.message }, error.status);
+    return reply({ error: 'Meta settings do not match the approved account.' }, 503);
+  }
   if (!cfg) return reply({ error: 'Meta is not configured on the server.' }, 503);
   const svc = makeServiceClient('api:meta-insights');
   if (!svc) return reply({ error: 'Server database settings are missing.' }, 500);

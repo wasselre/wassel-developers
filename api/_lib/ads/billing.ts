@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { AuthError } from '../auth.js';
 import { assertPreflight, type PreflightSubject } from '../marketingCompliance/assertPreflight.js';
 import { adsHoldsEnabled, adsSettlementEnabled } from '../../../src/lib/isolation/adsBilling.js';
-import { metaAds } from '../../../src/lib/isolation/deployment.js';
+import { readManagedMetaRegistry } from '../meta/managed.js';
 import type { AdsAdapterPlatform, AdsMutationResult } from './adapters/types.js';
 
 export type BillingClient = Pick<SupabaseClient, 'from' | 'rpc'>;
@@ -102,15 +102,21 @@ function holdResult(value: Record<string, unknown>, required = true): BillingHol
   return { ok: true, holdId: value.hold_id, amountHeld: amount(value.amount_held), required, mode: String(value.mode ?? 'wallet') };
 }
 
+/**
+ * Who pays Meta for the account campaigns run on, from the same registry the campaign routes use (BW-4):
+ * a Wassel-managed registry account, or the client's own chosen account. With no registry account the
+ * environment's account is used, and that is Wassel's own advertising account, so it counts as Wassel-managed
+ * (a hold is required; activation fails closed while holds are off). An unreadable or incomplete registry, or a
+ * client login with nothing chosen, refuses.
+ */
 export async function metaConnectionMode(client: BillingClient): Promise<ConnectionMode> {
-  const { data, error } = await client.from('app_social_connections').select('mode')
-    .eq('platform', 'meta').eq('account_kind', 'ad_account').eq('external_id', metaAds.adAccountId).limit(2);
-  if (error) throw new AdsBillingError(503, 'connection_mode_unavailable', 'تعذر التحقق من نوع حساب الإعلانات. لم تُفعّل الحملة.');
-  if ((data ?? []).length > 1) return 'wassel_managed';
-  if (!data?.length) return 'client_owned';
-  const mode = (data[0] as { mode?: unknown }).mode;
-  if (mode === 'client_owned') return mode;
-  return 'wassel_managed';
+  let registry;
+  try {
+    registry = await readManagedMetaRegistry(client);
+  } catch {
+    throw new AdsBillingError(503, 'connection_mode_unavailable', 'تعذر التحقق من نوع حساب الإعلانات. لم تُفعّل الحملة.');
+  }
+  return registry?.mode ?? 'wassel_managed';
 }
 
 async function bindExternalId(client: BillingClient, holdId: string, externalCampaignId?: string): Promise<void> {

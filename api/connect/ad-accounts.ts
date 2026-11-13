@@ -6,8 +6,10 @@ import { requireModule } from '../_lib/modules.js';
 import { moduleRefusalMessage } from '../_lib/connect/modules.js';
 import {
   chooseMetaAdAccount,
+  chooseMetaCampaignIdentity,
   listMetaAdAccountChoices,
   MetaAdAccountChoiceError,
+  type MetaChoiceErrorCode,
 } from '../_lib/connect/adAccounts.js';
 import { META_AD_ACCOUNTS_PATH, socialConnectPathEnabled } from '../../src/lib/isolation/socialConnect.js';
 
@@ -19,18 +21,23 @@ export const config = {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
-const CHOOSE_STATUS: Record<MetaAdAccountChoiceError['code'], number> = {
+const CHOOSE_STATUS: Record<MetaChoiceErrorCode, number> = {
   choice_not_found: 404,
+  page_not_found: 404,
   business_not_connected: 409,
   account_not_active: 409,
   managed_account_present: 409,
+  campaigns_active: 409,
+  instagram_not_linked: 409,
   unavailable: 503,
 };
 
 /**
- * B7: lists the Meta ad accounts found at the client's last Meta login (GET) and registers the one the client
- * chooses as the client-owned account Wassel runs campaigns on (POST). No Meta call is made here: the list
- * was read at login (api/connect/callback.ts). Behind `metaAdAccountPickerEnabled`, Connect and Meta.
+ * B7: lists the Meta ad accounts, Pages and Instagram accounts found at the client's last Meta login (GET);
+ * registers the ad account the client chooses as the client-owned account Wassel runs campaigns on
+ * (POST {id}), or records the Page and Instagram account campaigns use (POST {pageId, instagramId}). No Meta
+ * call is made here: the lists were read at login (api/connect/callback.ts). Behind
+ * `metaAdAccountPickerEnabled`, Connect and Meta.
  */
 export async function metaAdAccountsHandler(req: Request): Promise<Response> {
   if (req.method !== 'GET' && req.method !== 'POST') return jsonError(405, `Method ${req.method} not allowed`);
@@ -54,14 +61,24 @@ export async function metaAdAccountsHandler(req: Request): Promise<Response> {
         return jsonError(503, 'The ad accounts could not be loaded. Try again.');
       }
     }
-    const body = await req.json().catch(() => null) as { id?: unknown } | null;
-    if (typeof body?.id !== 'string' || !UUID.test(body.id)) return jsonError(400, 'Choose one of the listed ad accounts.');
+    const body = await req.json().catch(() => null) as { id?: unknown; pageId?: unknown; instagramId?: unknown } | null;
+    const choosingIdentity = body?.pageId !== undefined || body?.instagramId !== undefined;
+    if (choosingIdentity
+      ? typeof body?.pageId !== 'string' || !UUID.test(body.pageId) || typeof body.instagramId !== 'string' || !UUID.test(body.instagramId)
+      : typeof body?.id !== 'string' || !UUID.test(body.id)) {
+      return jsonError(400, 'Choose one of the listed accounts.');
+    }
     try {
-      await chooseMetaAdAccount(service, body.id, user.userId);
+      if (choosingIdentity) await chooseMetaCampaignIdentity(service, body!.pageId as string, body!.instagramId as string, user.userId);
+      else await chooseMetaAdAccount(service, body!.id as string, user.userId);
       return Response.json({ chosen: true }, { headers: NO_STORE });
     } catch (error) {
       const code = error instanceof MetaAdAccountChoiceError ? error.code : 'unavailable';
-      return Response.json({ error: code }, { status: CHOOSE_STATUS[code], headers: NO_STORE });
+      // A refused switch names the campaigns to pause first (BW-2).
+      const blockers = code === 'campaigns_active'
+        ? await listMetaAdAccountChoices(service).then(list => list.blockers).catch(() => [])
+        : undefined;
+      return Response.json({ error: code, ...(blockers ? { campaigns: blockers } : {}) }, { status: CHOOSE_STATUS[code], headers: NO_STORE });
     }
   });
 }

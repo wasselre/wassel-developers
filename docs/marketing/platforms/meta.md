@@ -225,6 +225,7 @@ https://developers.facebook.com/documentation/ads-commerce/marketing-api/referen
 - https://developers.facebook.com/docs/marketing-api/reference/ad-account?locale=en_US
 - https://developers.facebook.com/docs/marketing-api/business-asset-management/guides/ad-accounts?locale=en_US
 - https://developers.facebook.com/docs/graph-api/results?locale=en_US (paging)
+- https://developers.facebook.com/documentation/ads-commerce/marketing-api/reference/business.md (Business node; read 2026-11-13)
 
 **Status in Wassel: built to the published spec, not observed live.** No Meta app, configuration or client
 portfolio exists for Wassel yet (§8, "What Wassel must create"), so none of these calls has been made.
@@ -236,6 +237,16 @@ GET /<V>/me?fields=client_business_id     (Authorization: the business integrati
 ```
 - The token's access "is explicitly delegated at the time of authorization": only the assets the client
   designated in the login dialog are reachable.
+
+**The portfolio's name** (Business node reference, v25.0 example):
+```
+GET /<V>/{business-id}?fields=id,name
+→ { "id": "<numeric string>", "name": "<string>" }
+```
+- "Represents a business on Facebook." Fields used: `id` ("The business account ID", default) and `name` ("The name of
+  the business", default). Reading errors: 100, 190, 200, 368, 80004, 2500.
+- Wassel reads it only for the `client_business_id` Meta just returned; `permitsMetaDiscovery` allows the node read
+  and the two ad-account edges only for portfolio ids Meta named at this login (release F2).
 
 **A person's businesses** (user token; used only when the configuration issues user tokens and no
 `client_business_id` comes back):

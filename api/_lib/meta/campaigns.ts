@@ -1,7 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { AuthError } from '../auth.js';
 import { makeServiceClient } from '../serviceClient.js';
-import { loadMetaConfig, MetaApiError, MetaMarketingClient } from '../marketing/metaMarketingApi.js';
+import { MetaApiError, MetaMarketingClient } from '../marketing/metaMarketingApi.js';
+import { campaignMetaConfig, MetaConfigUnavailable } from './managed.js';
 import { checkMetaConnection } from './connection.js';
 import { metaAds } from '../../../src/lib/isolation/deployment.js';
 import { pausedCampaignPayload, type DraftSnapshot, type MetaCampaignDraft } from '../../../src/lib/metaConnection/drafts.js';
@@ -67,7 +68,10 @@ export async function campaignRequest(userDb: SupabaseClient, campaignId: string
   if (action === 'status') return present(campaignId, await read());
   if (!metaAds.pausedCampaignCreationEnabled || process.env.APP_META_DRAFTS_ENABLED !== 'true') throw new AuthError(503, 'Paused Meta campaign creation is not configured.');
   let cfg;
-  try { cfg = loadMetaConfig(); } catch { throw new AuthError(503, 'Meta asset settings do not match this deployment.'); }
+  try { cfg = await campaignMetaConfig(); } catch (error) {
+    if (error instanceof MetaConfigUnavailable) throw new AuthError(error.status, error.message);
+    throw new AuthError(503, 'Meta asset settings do not match this deployment.');
+  }
   if (!cfg) throw new AuthError(503, 'Meta connection credentials are missing.');
   if (action === 'create' || action === 'retry') {
     pausedCampaignPayload({ name: accessible.data.name, objective: accessible.data.objective });

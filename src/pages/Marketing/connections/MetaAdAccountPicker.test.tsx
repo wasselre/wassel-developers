@@ -1,104 +1,195 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MetaAdAccountList, MetaAdAccountOption } from './client';
+import type { MetaAdAccountList, MetaAdAccountOption, MetaIdentityOption } from './client';
 
-const state = vi.hoisted(() => ({ list: null as MetaAdAccountList | null, fail: false, choose: vi.fn() }));
-vi.mock('./client', () => ({
-  listMetaAdAccounts: vi.fn(async () => { if (state.fail) throw new Error('down'); return state.list; }),
-  chooseMetaAdAccount: state.choose,
+const state = vi.hoisted(() => ({
+  list: null as MetaAdAccountList | null,
+  fail: null as null | { status: number; code: string },
+  choose: vi.fn(), chooseIdentity: vi.fn(), undo: null as null | { show: ReturnType<typeof vi.fn> },
 }));
+vi.mock('./client', () => {
+  class PickerRequestError extends Error {
+    constructor(public readonly status: number, public readonly code: string, public readonly campaigns: unknown[] = []) { super(code); }
+  }
+  return {
+    PickerRequestError,
+    listMetaAdAccounts: vi.fn(async () => { if (state.fail) throw new PickerRequestError(state.fail.status, state.fail.code); return state.list; }),
+    chooseMetaAdAccount: state.choose,
+    chooseMetaIdentity: state.chooseIdentity,
+  };
+});
+vi.mock('@/components/ui/standard/UndoProvider', () => ({ useOptionalUndo: () => state.undo }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: <T,>(select: (value: { language: string }) => T) => select({ language: 'ar' }) }));
 import MetaAdAccountPicker from './MetaAdAccountPicker';
+import { PickerRequestError } from './client';
 
 const account = (id: string, extra: Partial<MetaAdAccountOption> = {}): MetaAdAccountOption => ({
   id, businessName: 'Client Developer Co', relation: 'owned', accountName: `Account ${id}`, accountNumber: id,
-  currency: 'SAR', status: 'active', hasFundingSource: true, chosen: false, chosenHealth: null, ...extra,
+  currency: 'SAR', status: 'active', hasFundingSource: true, chosen: false, chosenHealth: null, loginHealth: 'connected', ...extra,
 });
+const page: MetaIdentityOption = { id: 'page-1', kind: 'page', name: 'Documented Page', pageKey: '134', health: 'connected', chosen: false };
+const ig: MetaIdentityOption = { id: 'ig-1', kind: 'ig_account', name: 'Instagram one', pageKey: '134', health: 'connected', chosen: false };
+const listOf = (accounts: MetaAdAccountOption[], extra: Partial<MetaAdAccountList> = {}): MetaAdAccountList => ({ accounts, identities: [page, ig], blockers: [], managedPresent: false, ...extra });
 
 type Node = { children: Array<Node | string> | null };
 const textOf = (node: Node | string | null): string => node === null ? '' : typeof node === 'string' ? node : (node.children ?? []).map(textOf).join('');
 
+const reconnect = vi.fn();
+const changed = vi.fn();
 async function render(canManage = true) {
   let renderer!: ReactTestRenderer;
-  await act(async () => { renderer = create(<MetaAdAccountPicker ar canManage={canManage} />); });
+  await act(async () => { renderer = create(<MetaAdAccountPicker ar canManage={canManage} onReconnect={reconnect} onChanged={changed} />); });
   return renderer;
 }
 const buttons = (renderer: ReactTestRenderer, label: string) => renderer.root.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes(label));
+const all = (renderer: ReactTestRenderer) => textOf(renderer.toJSON() as unknown as Node);
 
 describe('Meta ad account picker', () => {
-  beforeEach(() => { vi.stubGlobal('window', globalThis); state.fail = false; state.choose.mockReset(); state.choose.mockResolvedValue(undefined); });
+  beforeEach(() => {
+    vi.stubGlobal('window', globalThis);
+    state.fail = null; state.undo = null;
+    state.choose.mockReset(); state.choose.mockResolvedValue(undefined);
+    state.chooseIdentity.mockReset(); state.chooseIdentity.mockResolvedValue(undefined);
+    reconnect.mockReset(); changed.mockReset();
+  });
   afterEach(() => { vi.unstubAllGlobals(); });
 
-  it('lists the accounts with status, payment method and one choose button each, no select box', async () => {
-    state.list = { managedPresent: false, accounts: [account('101'), account('102', { status: 'disabled', hasFundingSource: false, relation: 'client' })] };
+  it('lists the accounts with status, next step, payment method and currency in Arabic, no select box', async () => {
+    state.list = listOf([account('101'), account('102', { status: 'disabled', hasFundingSource: false, relation: 'client' }), account('103', { status: 'review', currency: 'USD' })]);
     const renderer = await render();
-    const text = textOf(renderer.toJSON() as unknown as Node);
-    expect(text).toContain('Account 101');
+    const text = all(renderer);
+    expect(text).toContain('ريال سعودي');
+    expect(text).toContain('دولار أمريكي');
+    expect(text).not.toContain('SAR');
     expect(text).toContain('موقوف من Meta');
-    expect(text).toContain('لا توجد طريقة دفع في Meta بعد');
-    expect(text).toContain('مشارك مع محفظة الأعمال');
+    expect(text).toContain('راجع سبب الإيقاف');
+    expect(text).toContain('لن تعمل الإعلانات حتى تُضاف');
     expect(renderer.root.findAll(node => node.type === 'select')).toHaveLength(0);
-    const choose = buttons(renderer, 'تشغيل الحملات على هذا الحساب');
-    expect(choose).toHaveLength(2);
+    const choose = buttons(renderer, 'استخدم هذا الحساب لحملاتك');
+    expect(choose).toHaveLength(3);
     expect(choose[1]!.props.disabled).toBe(true);
-    expect(text).toContain('Meta لا تسمح بتشغيل إعلانات على هذا الحساب الآن.');
+    const chips = renderer.root.findAll(node => node.type === 'span' && String(node.props.className).includes('rounded-full'));
+    expect(chips.find(chip => textOf(chip as unknown as Node) === 'قيد مراجعة Meta')!.props.className).toContain('bg-sand');
+    expect(chips.find(chip => textOf(chip as unknown as Node) === 'موقوف من Meta')!.props.className).toContain('#F6DED8');
     expect(text).not.toMatch(/[٠-٩]/);
     await act(async () => { await choose[0]!.props.onClick(); });
     expect(state.choose).toHaveBeenCalledWith('101');
+    expect(changed).toHaveBeenCalled();
     await act(async () => { renderer.unmount(); });
   });
 
-  it('marks the chosen account and offers to switch to another', async () => {
-    state.list = { managedPresent: false, accounts: [account('101', { chosen: true, chosenHealth: 'connected' }), account('102')] };
+  it('switching shows the undo bar, and undo chooses the earlier account again', async () => {
+    state.undo = { show: vi.fn() };
+    state.list = listOf([account('101', { chosen: true, chosenHealth: 'connected' }), account('102')]);
     const renderer = await render();
-    const text = textOf(renderer.toJSON() as unknown as Node);
-    expect(text).toContain('حملاتك تعمل على: Account 101');
-    expect(text).toContain('الحساب المستخدم لحملاتك');
-    expect(buttons(renderer, 'بدلاً منه')).toHaveLength(1);
+    expect(all(renderer)).toContain('حملاتك تعمل على: Account 101');
+    await act(async () => { await buttons(renderer, 'استخدم هذا الحساب لحملاتك')[0]!.props.onClick(); });
+    expect(state.choose).toHaveBeenCalledWith('102');
+    expect(state.undo.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'حملاتك تعمل الآن على Account 102' }));
+    await act(async () => { await state.undo!.show.mock.calls[0]![0].undo(); });
+    expect(state.choose).toHaveBeenLastCalledWith('101');
     await act(async () => { renderer.unmount(); });
   });
 
-  it('says why choosing is closed without the permission or with a Wassel-managed account', async () => {
-    state.list = { managedPresent: false, accounts: [account('101')] };
+  it('names the campaigns to pause when a switch is refused, and lists them up front', async () => {
+    const blockers = [{ name: 'Launch campaign', state: 'active' as const }];
+    state.list = listOf([account('101', { chosen: true, chosenHealth: 'connected' }), account('102')], { blockers });
+    state.choose.mockRejectedValue(new PickerRequestError(409, 'campaigns_active', blockers));
+    const renderer = await render();
+    expect(all(renderer)).toContain('أوقف هذه الحملات على الحساب الحالي أولاً');
+    await act(async () => { await buttons(renderer, 'استخدم هذا الحساب لحملاتك')[0]!.props.onClick(); });
+    const text = all(renderer);
+    expect(text).toContain('أوقفها أولاً ثم غيّر الحساب');
+    expect(text).toContain('Launch campaign');
+    await act(async () => { renderer.unmount(); });
+  });
+
+  it('shows a reconnect pair, not green, when the chosen account or its login needs reconnecting', async () => {
+    state.list = listOf([account('101', { chosen: true, chosenHealth: 'connected', loginHealth: 'needs_reconnect' })]);
+    const renderer = await render();
+    const text = all(renderer);
+    expect(text).toContain('يحتاج إعادة ربط Meta قبل تشغيل أي حملة');
+    expect(text).not.toContain('حملاتك تعمل على:');
+    const reconnectButtons = buttons(renderer, 'إعادة ربط Meta');
+    expect(reconnectButtons.length).toBeGreaterThan(0);
+    await act(async () => { reconnectButtons[0]!.props.onClick(); });
+    expect(reconnect).toHaveBeenCalled();
+    await act(async () => { renderer.unmount(); });
+  });
+
+  it('says list-wide reasons once, not on every card', async () => {
+    state.list = listOf([account('101'), account('102')]);
     let renderer = await render(false);
-    expect(buttons(renderer, 'تشغيل الحملات')[0]!.props.disabled).toBe(true);
-    expect(textOf(renderer.toJSON() as unknown as Node)).toContain('إدارة الحسابات المتصلة');
+    expect(all(renderer).match(/إدارة الحسابات المتصلة/g)).toHaveLength(1);
+    expect(buttons(renderer, 'استخدم هذا الحساب')[0]!.props.disabled).toBe(true);
     await act(async () => { renderer.unmount(); });
-    state.list = { managedPresent: true, accounts: [account('101')] };
+    state.list = listOf([account('101', { chosen: true, chosenHealth: 'connected' })], { managedPresent: true });
     renderer = await render();
-    expect(textOf(renderer.toJSON() as unknown as Node)).toContain('تديره وصل');
-    expect(buttons(renderer, 'تشغيل الحملات')[0]!.props.disabled).toBe(true);
+    const text = all(renderer);
+    expect(text).toContain('تديره وصل');
+    expect(text).not.toContain('حملاتك تعمل على:');
     await act(async () => { renderer.unmount(); });
   });
 
-  it('shows a plain failure when the choice is refused and keeps the list', async () => {
-    state.list = { managedPresent: false, accounts: [account('101')] };
-    state.choose.mockRejectedValue(new Error('business_not_connected'));
+  it('chooses the Page and its Instagram account, and says when none is chosen', async () => {
+    state.list = listOf([account('101', { chosen: true, chosenHealth: 'connected' })]);
     const renderer = await render();
-    await act(async () => { await buttons(renderer, 'تشغيل الحملات')[0]!.props.onClick(); });
-    const text = textOf(renderer.toJSON() as unknown as Node);
-    expect(text).toContain('أعد ربط Meta ثم اختر الحساب');
-    expect(text).toContain('Account 101');
+    expect(all(renderer)).toContain('اختر الصفحة وحساب إنستغرام قبل تشغيل أي حملة');
+    await act(async () => { await buttons(renderer, 'استخدم هذه الصفحة وهذا الحساب')[0]!.props.onClick(); });
+    expect(state.chooseIdentity).toHaveBeenCalledWith('page-1', 'ig-1');
     await act(async () => { renderer.unmount(); });
+    state.list = listOf([account('101', { chosen: true })], { identities: [{ ...page, chosen: true }, { ...ig, chosen: true }] });
+    const chosenRenderer = await render();
+    expect(all(chosenRenderer)).toContain('المستخدمان لحملاتك');
+    await act(async () => { chosenRenderer.unmount(); });
   });
 
-  it('draws the empty and failed states', async () => {
-    state.list = { managedPresent: false, accounts: [] };
+  it('offers Refresh list when the list changed, and Reconnect when the login ended', async () => {
+    state.list = listOf([account('101')]);
+    state.choose.mockRejectedValue(new PickerRequestError(404, 'choice_not_found'));
     let renderer = await render();
-    expect(textOf(renderer.toJSON() as unknown as Node)).toContain('بعد ربط Meta');
+    await act(async () => { await buttons(renderer, 'استخدم هذا الحساب لحملاتك')[0]!.props.onClick(); });
+    expect(buttons(renderer, 'تحديث القائمة')).toHaveLength(1);
     await act(async () => { renderer.unmount(); });
-    state.fail = true;
+    state.choose.mockRejectedValue(new PickerRequestError(409, 'business_not_connected'));
     renderer = await render();
-    expect(textOf(renderer.toJSON() as unknown as Node)).toContain('تعذر تحميل حسابات الإعلانات');
+    await act(async () => { await buttons(renderer, 'استخدم هذا الحساب لحملاتك')[0]!.props.onClick(); });
+    expect(all(renderer)).toContain('أعد ربط Meta ثم اختر الحساب');
+    expect(buttons(renderer, 'إعادة ربط Meta').length).toBeGreaterThan(0);
     await act(async () => { renderer.unmount(); });
   });
 
-  it('adds a search box from eight accounts', async () => {
-    state.list = { managedPresent: false, accounts: Array.from({ length: 8 }, (_, i) => account(String(100 + i))) };
+  it('draws the empty state with a real Reconnect action, the failed state, no access and no module', async () => {
+    state.list = listOf([], { identities: [] });
+    let renderer = await render();
+    expect(all(renderer)).toContain('لم نجد حسابات إعلانات في محافظ الأعمال التي سمحت بها');
+    await act(async () => { buttons(renderer, 'إعادة ربط Meta')[0]!.props.onClick(); });
+    expect(reconnect).toHaveBeenCalled();
+    await act(async () => { renderer.unmount(); });
+    state.fail = { status: 503, code: 'request_failed' };
+    renderer = await render();
+    expect(all(renderer)).toContain('تعذر تحميل حسابات الإعلانات');
+    await act(async () => { renderer.unmount(); });
+    state.fail = { status: 403, code: 'request_failed' };
+    renderer = await render();
+    expect(all(renderer)).toContain('لا تملك صلاحية هنا');
+    await act(async () => { renderer.unmount(); });
+    state.fail = { status: 403, code: 'MODULE_NOT_IN_PLAN' };
+    renderer = await render();
+    expect(all(renderer)).toContain('الإعلانات المدفوعة ليست ضمن باقة شركتك');
+    await act(async () => { renderer.unmount(); });
+  });
+
+  it('searches from eight accounts, says when nothing matches and clears', async () => {
+    state.list = listOf(Array.from({ length: 8 }, (_, i) => account(String(100 + i))));
     const renderer = await render();
     const input = renderer.root.findByType('input');
     await act(async () => { input.props.onChange({ target: { value: '107' } }); });
-    expect(buttons(renderer, 'تشغيل الحملات')).toHaveLength(1);
+    expect(buttons(renderer, 'استخدم هذا الحساب لحملاتك')).toHaveLength(1);
+    await act(async () => { renderer.root.findByType('input').props.onChange({ target: { value: 'nothing' } }); });
+    expect(all(renderer)).toContain('لا يوجد حساب بهذا الاسم أو الرقم');
+    await act(async () => { buttons(renderer, 'مسح البحث')[0]!.props.onClick(); });
+    expect(buttons(renderer, 'استخدم هذا الحساب لحملاتك')).toHaveLength(8);
     await act(async () => { renderer.unmount(); });
   });
 });

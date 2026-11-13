@@ -18,11 +18,14 @@ export async function checkMetaConnection(env: NodeJS.ProcessEnv = process.env,
   clearMetaRegistryBinding();
   const result = emptyConnection();
   let cfg: MetaConfig | null;
+  let clientOwned = false;
   try {
     const resolved = await resolveMetaConnectionConfig(env, registryClient ?? getServiceSupabase());
     if (resolved.kind === 'managed_unavailable') return { ...emptyConnection(), reason: 'managed_unavailable' };
+    if (resolved.kind === 'choice_required') return { ...emptyConnection(), reason: 'choice_required', choiceNeeded: resolved.need };
     if (resolved.kind === 'legacy_invalid') return { ...result, reason: 'binding_mismatch' };
     cfg = resolved.config;
+    clientOwned = resolved.kind === 'managed' && resolved.mode === 'client_owned';
   } catch {
     clearMetaRegistryBinding();
     return { ...emptyConnection(), reason: 'managed_unavailable' };
@@ -40,7 +43,9 @@ export async function checkMetaConnection(env: NodeJS.ProcessEnv = process.env,
       client.getInstagramIdentities('connected_instagram_accounts'),
     ]);
     if (account.id !== `act_${cfg.adAccountId}`) return { ...result, reason: 'binding_mismatch' };
-    const matches = (items: { id: string; username: string }[]) => items.some(item => item.id === cfg.instagramId && item.username === metaAds.instagramHandle);
+    // The client's own Instagram account is matched by id: its handle is the client's, not a deployment setting.
+    const matches = (items: { id: string; username: string }[]) => items.some(item => item.id === cfg.instagramId
+      && (clientOwned || item.username === metaAds.instagramHandle));
     result.adAccount = { id: cfg.adAccountId, name: account.name, status: account.account_status };
     result.instagram.connected = matches(identities) && matches(connected);
     result.checkedAt = new Date().toISOString();

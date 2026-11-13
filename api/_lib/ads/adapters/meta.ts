@@ -1,6 +1,7 @@
 // Platform contract: docs/marketing/platforms/meta.md (Marketing API, money units and Insights).
 import { AuthError } from '../../auth.js';
-import { loadMetaConfig, MetaMarketingClient } from '../../marketing/metaMarketingApi.js';
+import { MetaMarketingClient } from '../../marketing/metaMarketingApi.js';
+import { campaignMetaConfig, MetaConfigUnavailable } from '../../meta/managed.js';
 import { campaignRequest } from '../../meta/campaigns.js';
 import {
   applyChange, changeStore, metaSpendingGuard, type ChangeClient, type ChangeOutcome, type SpendingGuard,
@@ -25,7 +26,7 @@ export interface MetaAdsDependencies {
   applyChange: typeof applyChange;
   changeStore: typeof changeStore;
   spendingGuard(db: AdsAdapterContext['db']): SpendingGuard;
-  client(): MetaAdsClient;
+  client(): MetaAdsClient | Promise<MetaAdsClient>;
   workflowService: typeof runMetaWorkflowService;
   runWorkflowStep: typeof runMetaWorkflowStep;
 }
@@ -36,9 +37,12 @@ export interface MetaAdsAdapter extends AdsAdapter {
   runWorkflowStep: typeof runMetaWorkflowStep;
 }
 
-function defaultClient(): MetaAdsClient {
+async function defaultClient(): Promise<MetaAdsClient> {
   let cfg;
-  try { cfg = loadMetaConfig(); } catch { throw new AuthError(503, 'Meta asset settings do not match this deployment.'); }
+  try { cfg = await campaignMetaConfig(); } catch (error) {
+    if (error instanceof MetaConfigUnavailable) throw new AuthError(error.status, error.message);
+    throw new AuthError(503, 'Meta asset settings do not match this deployment.');
+  }
   if (!cfg) throw new AuthError(503, 'Meta connection credentials are missing.');
   return new MetaMarketingClient(cfg);
 }
@@ -92,7 +96,7 @@ export function createMetaAdsAdapter(overrides: Partial<MetaAdsDependencies> = {
   const deps = { ...defaults, ...overrides };
   const change = async (id: string, requested: ManagedChange, ctx: AdsAdapterContext): Promise<AdsMutationResult> => {
     checkId(id);
-    const outcome = await deps.applyChange(id, requested, ctx.actorId ?? null, deps.changeStore(ctx.db), deps.client(), deps.spendingGuard(ctx.db));
+    const outcome = await deps.applyChange(id, requested, ctx.actorId ?? null, deps.changeStore(ctx.db), await deps.client(), deps.spendingGuard(ctx.db));
     return mutationResult(outcome);
   };
   return {
@@ -110,7 +114,7 @@ export function createMetaAdsAdapter(overrides: Partial<MetaAdsDependencies> = {
     async readSpend(id, range, _ctx): Promise<AdsSpendRow[]> {
       checkId(id);
       if (!validDay(range.from) || !validDay(range.to) || range.from > range.to) throw new AuthError(400, 'A valid inclusive date range is required.');
-      const client = deps.client();
+      const client = await deps.client();
       const currency = await sarCurrency(client);
       const rows = await client.insightRows({
         level: 'campaign',
@@ -132,7 +136,7 @@ export function createMetaAdsAdapter(overrides: Partial<MetaAdsDependencies> = {
     },
     async readInsights(id, _ctx): Promise<AdsInsights> {
       checkId(id);
-      const client = deps.client();
+      const client = await deps.client();
       const currency = await sarCurrency(client);
       const rows = await client.insightRows({
         level: 'campaign', fields: [...CORE_FIELDS, 'account_currency'].join(','), date_preset: 'maximum',

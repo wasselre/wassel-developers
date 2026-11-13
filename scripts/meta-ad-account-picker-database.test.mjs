@@ -26,9 +26,18 @@ const choice = (adAccountId, extra = {}) => ({
 });
 const accountRow = (externalId) => q(`select id, mode, health, parent_external_id, token_secret_name from app_social_connections
   where platform='meta' and account_kind='ad_account' and external_id=$1`, [externalId]).then((rows) => rows[0]);
+const businessRow = (id) => q('select id, health, token_secret_name, mode from app_social_connections where id=$1', [id]).then((rows) => rows[0]);
 const secret = async (row) => (row?.token_secret_name
   ? (await q('select secret from vault.secrets where name=$1', [row.token_secret_name]))[0]?.secret ?? null
   : null);
+const list = () => service(() => q('select * from app_meta_ad_account_choices_list()'));
+const pick = async (adAccountId) => (await list()).find((row) => row.ad_account_id === adAccountId).id;
+const login = (externalId, token) => service(() => call('app_social_connection_upsert',
+  'meta', 'business', externalId, 'Meta business', ['business_management', 'ads_management'], token, null, null, 'client_owned', U.manager));
+const pageRow = (externalId, name, token = 'fake-page-token') => service(() => call('app_social_connection_upsert',
+  'facebook', 'page', externalId, name, [], token, null, null, 'client_owned', U.manager));
+const igRow = (externalId, parent) => service(() => call('app_social_connection_upsert',
+  'instagram', 'ig_account', externalId, `Instagram ${externalId}`, [], 'fake-page-token', null, parent, 'client_owned', U.manager));
 
 beforeAll(async () => {
   ({ db, q, scalar, U, read } = await marketingDatabase());
@@ -41,6 +50,9 @@ beforeAll(async () => {
         INSERT INTO vault.secrets(name,secret,description) VALUES(p_name,p_secret,p_description) RETURNING id INTO v_id; RETURN v_id;
       END $$;
     CREATE FUNCTION vault.delete_secret(p_name text) RETURNS void LANGUAGE sql AS $$ DELETE FROM vault.secrets WHERE name=p_name $$;
+    -- The columns of 20261019230000_meta_insights.sql that the switch check reads.
+    CREATE TABLE public.app_meta_objects (meta_id text PRIMARY KEY, level text NOT NULL, name text, status text,
+      effective_status text, budget_remaining numeric);
   `);
   await db.exec(read('_social_connections.sql'));
   await db.exec(read('_meta_ad_account_picker.sql'));
@@ -50,104 +62,165 @@ afterAll(async () => { await db?.close(); });
 
 describe('Meta ad-account picker database (B7)', () => {
   let business;
+  let page;
+  let ig;
 
-  it('keeps the list and the choose functions away from browser roles', async () => {
+  it('keeps the tables and functions away from browser roles', async () => {
     await as(U.manager, async () => {
-      await expect(q('select * from app_meta_ad_account_choices')).rejects.toThrow(/permission denied/);
-      await expect(q('select * from app_meta_ad_account_choices_list()')).rejects.toThrow(/permission denied/);
+      for (const table of ['app_meta_ad_account_choices', 'app_meta_login_assets', 'app_meta_campaign_identity']) {
+        await expect(q(`select * from ${table}`)).rejects.toThrow(/permission denied/);
+      }
+      for (const fn of ['app_meta_ad_account_choices_list()', 'app_meta_campaign_identity_options()', 'app_meta_ad_account_switch_blockers()']) {
+        await expect(q(`select * from ${fn}`)).rejects.toThrow(/permission denied/);
+      }
       await expect(call('app_meta_ad_account_choose', crypto.randomUUID(), U.manager)).rejects.toThrow(/permission denied/);
-      await expect(call('app_meta_ad_account_choices_replace', crypto.randomUUID(), '[]')).rejects.toThrow(/permission denied/);
+      await expect(call('app_meta_campaign_identity_choose', crypto.randomUUID(), crypto.randomUUID(), U.manager)).rejects.toThrow(/permission denied/);
+      await expect(call('app_meta_ad_account_choices_replace', crypto.randomUUID(), '[]', true)).rejects.toThrow(/permission denied/);
+      await expect(call('app_meta_login_refresh', crypto.randomUUID())).rejects.toThrow(/permission denied/);
     });
   });
 
-  it('saves the discovered accounts for a client login and registers none of them', async () => {
-    business = await service(() => call('app_social_connection_upsert',
-      'meta', 'business', '1122334455', 'Meta business', ['business_management', 'ads_management'], 'fake-system-user-token-1', null, null, 'client_owned', U.manager));
+  it('saves the discovered accounts and Pages for a client login and registers none of them', async () => {
+    business = await login('1122334455', 'fake-system-user-token-1');
     const saved = await service(() => call('app_meta_ad_account_choices_replace', business, json([
       choice('act_101'), choice('act_102', { accountStatus: 2, name: 'Disabled account' }), choice('act_201', { relation: 'client', hasFundingSource: false }),
       choice('act_101'),
-    ])));
+    ]), true));
     expect(saved).toBe(3);
-    const list = await service(() => q('select * from app_meta_ad_account_choices_list()'));
-    expect(list.map((row) => [row.ad_account_id, row.relation, row.account_status, row.has_funding_source, row.chosen])).toEqual([
+    expect((await list()).map((row) => [row.ad_account_id, row.relation, row.account_status, row.has_funding_source, row.chosen])).toEqual([
       ['act_201', 'client', 1, false, false], ['act_101', 'owned', 1, true, false], ['act_102', 'owned', 2, true, false],
     ]);
     expect(await accountRow('act_101')).toBeUndefined();
+    page = await pageRow('134895793791914', 'Documented Page');
+    ig = await igRow('17841405822304914', '134895793791914');
+    const other = await pageRow('222', 'Other Page');
+    expect(await service(() => call('app_meta_login_assets_replace', business, [page, other], [ig]))).toBe(3);
+    const options = await service(() => q('select kind, display_name, chosen from app_meta_campaign_identity_options()'));
+    expect(options.map((row) => [row.kind, row.display_name, row.chosen])).toEqual([
+      ['page', 'Documented Page', false], ['page', 'Other Page', false], ['ig_account', 'Instagram 17841405822304914', false],
+    ]);
   });
 
   it('refuses a malformed list from Meta without changing anything', async () => {
-    await expect(service(() => call('app_meta_ad_account_choices_replace', business, json([choice('101')])))).rejects.toThrow();
-    await expect(service(() => call('app_meta_ad_account_choices_replace', business, json({ data: [] })))).rejects.toThrow(/Invalid ad account list/);
-    const wassel = await service(() => call('app_social_connection_upsert',
-      'meta', 'business', '999', 'Wassel business', [], 'fake-wassel-token', null, null, 'wassel_managed', null));
-    await expect(service(() => call('app_meta_ad_account_choices_replace', wassel, '[]'))).rejects.toThrow(/not found/);
-    await service(() => call('app_social_connection_disconnect', wassel));
-    expect((await service(() => q('select * from app_meta_ad_account_choices_list()'))).length).toBe(3);
+    await expect(service(() => call('app_meta_ad_account_choices_replace', business, json([choice('101')]), true))).rejects.toThrow();
+    await expect(service(() => call('app_meta_ad_account_choices_replace', business, json({ data: [] }), true))).rejects.toThrow(/Invalid ad account list/);
+    expect((await list()).length).toBe(3);
+  });
+
+  it('records the Page and its own Instagram account only (BW-1)', async () => {
+    const other = (await service(() => q(`select connection_id from app_meta_campaign_identity_options() where display_name='Other Page'`)))[0].connection_id;
+    await expect(service(() => call('app_meta_campaign_identity_choose', other, ig, U.manager))).rejects.toThrow(/instagram_not_linked/);
+    await expect(service(() => call('app_meta_campaign_identity_choose', ig, ig, U.manager))).rejects.toThrow(/page_not_found/);
+    await service(() => call('app_meta_campaign_identity_choose', page, ig, U.manager));
+    const chosen = await service(() => q('select display_name from app_meta_campaign_identity_options() where chosen order by 1'));
+    expect(chosen.map((row) => row.display_name)).toEqual(['Documented Page', 'Instagram 17841405822304914']);
   });
 
   it('registers the chosen active account as client_owned with its own Vault copy of the token', async () => {
-    const list = await service(() => q('select id, ad_account_id from app_meta_ad_account_choices_list()'));
-    const pick = list.find((row) => row.ad_account_id === 'act_101').id;
-    const id = await service(() => call('app_meta_ad_account_choose', pick, U.manager));
+    const id = await service(async () => call('app_meta_ad_account_choose', await pick('act_101'), U.manager));
     const row = await accountRow('act_101');
     expect(row).toMatchObject({ id, mode: 'client_owned', health: 'connected', parent_external_id: '1122334455' });
     expect(await secret(row)).toBe('fake-system-user-token-1');
-    const businessSecret = (await q('select token_secret_name from app_social_connections where id=$1', [business]))[0].token_secret_name;
-    expect(row.token_secret_name).not.toBe(businessSecret);
+    expect(row.token_secret_name).not.toBe((await businessRow(business)).token_secret_name);
     expect(await service(() => call('app_social_connection_permits', 'meta', 'act_101'))).toBe(true);
-    const after = await service(() => q('select ad_account_id, chosen from app_meta_ad_account_choices_list() where chosen'));
-    expect(after.map((r) => r.ad_account_id)).toEqual(['act_101']);
+    expect((await list()).filter((r) => r.chosen).map((r) => [r.ad_account_id, r.chosen_health, r.login_health])).toEqual([['act_101', 'connected', 'connected']]);
   });
 
-  it('refuses an account that is not active', async () => {
-    const disabled = (await service(() => q(`select id from app_meta_ad_account_choices_list() where ad_account_id='act_102'`)))[0].id;
-    await expect(service(() => call('app_meta_ad_account_choose', disabled, U.manager))).rejects.toThrow(/account_not_active/);
+  it('refuses an account that is not active, or an unknown choice', async () => {
+    await expect(service(async () => call('app_meta_ad_account_choose', await pick('act_102'), U.manager))).rejects.toThrow(/account_not_active/);
     await expect(service(() => call('app_meta_ad_account_choose', crypto.randomUUID(), U.manager))).rejects.toThrow(/choice_not_found/);
+  });
+
+  it('refuses a switch while campaigns on the account in use are running or paused with budget (BW-2)', async () => {
+    await q(`insert into app_meta_objects values ('1000001','campaign','Launch','ACTIVE','ACTIVE',null),
+      ('1000002','campaign','Autumn','PAUSED','PAUSED',250), ('1000003','campaign','Done','PAUSED','PAUSED',0), ('1000004','adset','Set','ACTIVE','ACTIVE',null)`);
+    expect(await service(() => q('select name, state from app_meta_ad_account_switch_blockers()'))).toEqual([
+      { name: 'Autumn', state: 'paused_with_budget' }, { name: 'Launch', state: 'active' },
+    ]);
+    await expect(service(async () => call('app_meta_ad_account_choose', await pick('act_201'), U.manager))).rejects.toThrow(/campaigns_active/);
+    expect(await accountRow('act_101')).toMatchObject({ health: 'connected' });
+    // Choosing the account already in use is not a switch.
+    await service(async () => call('app_meta_ad_account_choose', await pick('act_101'), U.manager));
+    await q(`delete from app_meta_objects`);
   });
 
   it('uses one account at a time: choosing another disconnects the earlier one and drops its token', async () => {
     const before = await accountRow('act_101');
-    const other = (await service(() => q(`select id from app_meta_ad_account_choices_list() where ad_account_id='act_201'`)))[0].id;
-    await service(() => call('app_meta_ad_account_choose', other, U.manager));
-    const old = await accountRow('act_101');
-    expect(old).toMatchObject({ health: 'revoked', token_secret_name: null });
+    await service(async () => call('app_meta_ad_account_choose', await pick('act_201'), U.manager));
+    expect(await accountRow('act_101')).toMatchObject({ health: 'revoked', token_secret_name: null });
     expect((await q('select count(*)::int as n from vault.secrets where name=$1', [before.token_secret_name]))[0].n).toBe(0);
     expect(await accountRow('act_201')).toMatchObject({ health: 'connected', mode: 'client_owned' });
+    // Undo: choosing the earlier account again works.
+    await service(async () => call('app_meta_ad_account_choose', await pick('act_101'), U.manager));
+    expect(await accountRow('act_101')).toMatchObject({ health: 'connected' });
+    expect(await accountRow('act_201')).toMatchObject({ health: 'revoked' });
   });
 
-  it('on reconnect, moves the chosen account to the new token, or disconnects it when it is no longer listed', async () => {
-    await service(() => call('app_social_connection_upsert',
-      'meta', 'business', '1122334455', 'Meta business', ['business_management', 'ads_management'], 'fake-system-user-token-2', null, null, 'client_owned', U.manager));
-    await service(() => call('app_meta_ad_account_choices_replace', business, json([choice('act_201', { relation: 'client' })])));
-    expect(await secret(await accountRow('act_201'))).toBe('fake-system-user-token-2');
-    await service(() => call('app_meta_ad_account_choices_replace', business, '[]'));
-    expect(await accountRow('act_201')).toMatchObject({ health: 'revoked', token_secret_name: null });
-    expect(await service(() => call('app_social_connection_permits', 'meta', 'act_201'))).toBe(false);
+  it('a failed read at reconnect keeps the list and the chosen account, on the new token (BW-3)', async () => {
+    await login('1122334455', 'fake-system-user-token-2');
+    await service(() => call('app_meta_login_refresh', business));
+    expect((await list()).length).toBe(3);
+    const row = await accountRow('act_101');
+    expect(row).toMatchObject({ health: 'connected' });
+    expect(await secret(row)).toBe('fake-system-user-token-2');
   });
 
-  it('refuses to choose while a Wassel-managed Meta account is registered', async () => {
-    await service(() => call('app_meta_ad_account_choices_replace', business, json([choice('act_101')])));
+  it('a list cut short by the caps never disconnects an account that is merely missing', async () => {
+    await service(() => call('app_meta_ad_account_choices_replace', business, json([choice('act_201', { relation: 'client' })]), false));
+    expect(await accountRow('act_101')).toMatchObject({ health: 'connected' });
+  });
+
+  it('a complete list disconnects the chosen account only when Meta lists it inactive or not at all', async () => {
+    await service(() => call('app_meta_ad_account_choices_replace', business, json([choice('act_101'), choice('act_201')]), true));
+    expect(await accountRow('act_101')).toMatchObject({ health: 'connected' });
+    await service(() => call('app_meta_ad_account_choices_replace', business, json([choice('act_101', { accountStatus: 2 })]), true));
+    expect(await accountRow('act_101')).toMatchObject({ health: 'revoked', token_secret_name: null });
+    await service(() => call('app_meta_ad_account_choices_replace', business, json([choice('act_101'), choice('act_201')]), true));
+    await service(async () => call('app_meta_ad_account_choose', await pick('act_101'), U.manager));
+    await service(() => call('app_meta_ad_account_choices_replace', business, json([choice('act_201')]), true));
+    expect(await accountRow('act_101')).toMatchObject({ health: 'revoked' });
+  });
+
+  it('a new login keyed to another portfolio takes over the chosen account and retires the old login (BW-8)', async () => {
+    await service(() => call('app_meta_ad_account_choices_replace', business, json([choice('act_101'), choice('act_201')]), true));
+    await service(async () => call('app_meta_ad_account_choose', await pick('act_101'), U.manager));
+    const newer = await login('9988776655', 'fake-system-user-token-3');
+    await service(() => call('app_meta_ad_account_choices_replace', newer, json([choice('act_101', { businessId: '9988776655' })]), true));
+    await service(() => call('app_meta_login_assets_replace', newer, null, null));
+    expect(await service(() => call('app_meta_login_supersede', newer))).toBe(1);
+    expect(await businessRow(business)).toMatchObject({ health: 'revoked', token_secret_name: null });
+    const row = await accountRow('act_101');
+    expect(row).toMatchObject({ health: 'connected', parent_external_id: '9988776655' });
+    expect(await secret(row)).toBe('fake-system-user-token-3');
+    expect((await list()).map((r) => r.ad_account_id)).toEqual(['act_101']);
+    // The Pages carried over (the new login could not read them), so the identity choice still holds.
+    const chosen = await service(() => q('select display_name from app_meta_campaign_identity_options() where chosen'));
+    expect(chosen).toHaveLength(2);
+    business = newer;
+  });
+
+  it('never turns a Wassel-managed business or ad account into a client-owned one', async () => {
+    await service(() => call('app_social_connection_upsert', 'meta', 'business', '777', 'Wassel', [], 'fake-wassel-token', null, null, 'wassel_managed', null));
+    await expect(login('777', 'fake-client-token')).rejects.toThrow(/managed_row_protected/);
     const managed = await service(() => call('app_social_connection_upsert',
-      'meta', 'ad_account', 'act_555', 'Wassel managed', [], 'fake-managed-token', future, '999', 'wassel_managed', null));
-    const pick = (await service(() => q('select id, managed_present from app_meta_ad_account_choices_list()')))[0];
-    expect(pick.managed_present).toBe(true);
-    await expect(service(() => call('app_meta_ad_account_choose', pick.id, U.manager))).rejects.toThrow(/managed_account_present/);
+      'meta', 'ad_account', 'act_555', 'Wassel managed', [], 'fake-managed-token', future, '777', 'wassel_managed', null));
+    await expect(service(() => call('app_social_connection_upsert', 'meta', 'ad_account', 'act_555', 'x', [], 't', null, '1', 'client_owned', null))).rejects.toThrow(/managed_row_protected/);
+    expect((await list())[0].managed_present).toBe(true);
+    await expect(service(async () => call('app_meta_ad_account_choose', await pick('act_101'), U.manager))).rejects.toThrow(/managed_account_present/);
     await service(() => call('app_social_connection_disconnect', managed));
   });
 
   it('disconnecting the client login disconnects the account chosen through it and empties the picker', async () => {
-    const pick = (await service(() => q('select id from app_meta_ad_account_choices_list()')))[0].id;
-    await service(() => call('app_meta_ad_account_choose', pick, U.manager));
     expect(await accountRow('act_101')).toMatchObject({ health: 'connected' });
+    const choiceId = await pick('act_101');
     await service(() => call('app_social_connection_disconnect', business));
     expect(await accountRow('act_101')).toMatchObject({ health: 'revoked', token_secret_name: null });
-    expect(await service(() => q('select * from app_meta_ad_account_choices_list()'))).toEqual([]);
-    await expect(service(() => call('app_meta_ad_account_choose', pick, U.manager))).rejects.toThrow(/business_not_connected/);
+    expect(await list()).toEqual([]);
+    expect(await service(() => q('select * from app_meta_campaign_identity_options()'))).toEqual([]);
+    await expect(service(() => call('app_meta_ad_account_choose', choiceId, U.manager))).rejects.toThrow(/business_not_connected/);
   });
 
   it('leaves other disconnects as they were', async () => {
-    const page = await service(() => call('app_social_connection_upsert',
-      'facebook', 'page', '134895793791914', 'Documented Page', [], 'fake-page-token', null, null, 'client_owned', null));
     await service(() => call('app_social_connection_disconnect', page));
     expect((await q('select health, token_secret_name from app_social_connections where id=$1', [page]))[0]).toEqual({ health: 'revoked', token_secret_name: null });
     await expect(service(() => call('app_social_connection_disconnect', crypto.randomUUID()))).rejects.toThrow(/not found/);

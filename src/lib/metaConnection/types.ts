@@ -12,5 +12,7 @@ export interface MetaConnectionStatus {
   adAccount: { id: string; name?: string; status?: number };
   instagram: { id: string; handle: string; connected: boolean };
   pageId: string;
-  reason?: 'not_configured' | 'binding_mismatch' | 'verification_failed' | 'instagram_missing' | 'account_unavailable' | 'managed_unavailable';
+  reason?: 'not_configured' | 'binding_mismatch' | 'verification_failed' | 'instagram_missing' | 'account_unavailable' | 'managed_unavailable' | 'choice_required';
+  /** B7: what the client still has to choose on the connections page. */
+  choiceNeeded?: 'ad_account' | 'page_and_instagram';
 }

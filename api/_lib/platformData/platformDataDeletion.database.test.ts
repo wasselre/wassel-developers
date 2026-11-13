@@ -123,6 +123,35 @@ describe('platform data deletion', () => {
       .toEqual([{ status: 'unverified', unlinked_remaining: 1, completed_at: null }]);
   });
 
+  it('completes an unverified request on replay once the unlinked rows are resolved', async () => {
+    const mine = await connect('facebook', 'page', '1007');
+    await link(A, [mine]);
+    const unlinked = await connect('facebook', 'page', '1008');
+    expect(await deletePerson(A, 'ccccccccccccccccccc1')).toEqual({ status: 'unverified', held: true });
+    // Still unresolved: a replay stays unverified and keeps what it already recorded.
+    expect(await deletePerson(A, 'ccccccccccccccccccc1')).toEqual({ status: 'unverified', held: true });
+    // Resolved: the other person reconnects the Page (recording who they are).
+    await link('555', [unlinked]);
+    expect(await deletePerson(A, 'ccccccccccccccccccc1')).toEqual({ status: 'completed', held: true });
+    const [log] = await q<Record<string, unknown>>('select status, held, connections_deleted, unlinked_remaining, completed_at from app_platform_data_deletions where confirmation_code = $1', ['ccccccccccccccccccc1']);
+    expect(log).toMatchObject({ status: 'completed', held: true, connections_deleted: 1, unlinked_remaining: 0 });
+    expect(log!.completed_at).not.toBeNull();
+    // Completed now: a further replay returns it unchanged.
+    expect(await deletePerson(A, 'ccccccccccccccccccc1')).toEqual({ status: 'completed', held: true });
+    expect(await ids()).toEqual([unlinked]);
+  });
+
+  it('counts rows deleted on a later replay of an unverified request', async () => {
+    await connect('facebook', 'page', '1009');
+    expect(await deletePerson(A, 'ddddddddddddddddddd1')).toEqual({ status: 'unverified', held: false });
+    // A then reconnects the unlinked Page, so the replay finds and deletes it.
+    const page = (await ids())[0]!;
+    await link(A, [page]);
+    expect(await deletePerson(A, 'ddddddddddddddddddd1')).toEqual({ status: 'completed', held: true });
+    expect(await scalar('select connections_deleted from app_platform_data_deletions where confirmation_code = $1', ['ddddddddddddddddddd1'])).toBe(1);
+    expect(await ids()).toEqual([]);
+  });
+
   it("moves a re-stored Page to the newer person, so A's deletion keeps B's live connection", async () => {
     const businessA = await connect('meta', 'business', 'fixture-business-a');
     const pageForA = await connect('facebook', 'page', '1010');

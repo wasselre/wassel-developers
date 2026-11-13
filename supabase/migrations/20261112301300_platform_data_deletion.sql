@@ -107,7 +107,7 @@ REVOKE ALL ON FUNCTION public.app_social_identity_link(text, text, uuid[]) FROM 
 GRANT EXECUTE ON FUNCTION public.app_social_identity_link(text, text, uuid[]) TO service_role;
 
 -- A platform's deletion request for one person, forwarded by the connect relay. Idempotent on the code:
--- a repeat returns the first result. Every company records the code, also when it held nothing, so the
+-- a repeat returns a completed or failed result unchanged, and re-runs an unverified one. Every company records the code, also when it held nothing, so the
 -- relay's status page can tell "finished everywhere" from "not received yet".
 -- Returns {"status": "completed" | "unverified", "held": boolean}.
 CREATE FUNCTION public.app_platform_data_delete_person(
@@ -126,8 +126,10 @@ BEGIN
     RAISE EXCEPTION 'Invalid deletion request' USING ERRCODE = '22023';
   END IF;
   PERFORM pg_advisory_xact_lock(hashtext('app_platform_data_delete:' || p_code));
-  SELECT d.status, d.held INTO v_done FROM public.app_platform_data_deletions d WHERE d.confirmation_code = p_code;
-  IF FOUND THEN RETURN jsonb_build_object('status', v_done.status, 'held', v_done.held); END IF;
+  -- A finished result is returned as it was. An `unverified` one runs again (after the unlinked rows were
+  -- reconnected or erased), so a replay of the same code can complete it.
+  SELECT d.status, d.held, d.connections_deleted INTO v_done FROM public.app_platform_data_deletions d WHERE d.confirmation_code = p_code;
+  IF FOUND AND v_done.status IN ('completed', 'failed') THEN RETURN jsonb_build_object('status', v_done.status, 'held', v_done.held); END IF;
 
   SELECT COALESCE(array_agg(DISTINCT i.connection_id), '{}') INTO v_ids
     FROM public.app_social_connection_identities i
@@ -147,6 +149,16 @@ BEGIN
      AND NOT EXISTS (SELECT 1 FROM public.app_social_connection_identities i WHERE i.connection_id = c.id);
   v_status := CASE WHEN v_unlinked > 0 THEN 'unverified' ELSE 'completed' END;
 
+  IF v_done.status IS NOT NULL THEN
+    UPDATE public.app_platform_data_deletions
+       SET status = v_status,
+           held = v_done.held OR v_count > 0,
+           connections_deleted = v_done.connections_deleted + v_count,
+           unlinked_remaining = v_unlinked,
+           completed_at = CASE WHEN v_status = 'completed' THEN now() END
+     WHERE confirmation_code = p_code;
+    RETURN jsonb_build_object('status', v_status, 'held', v_done.held OR v_count > 0);
+  END IF;
   INSERT INTO public.app_platform_data_deletions(
     confirmation_code, platform, source, status, held, connections_deleted, unlinked_remaining, requested_at, completed_at)
   VALUES (p_code, p_platform, 'platform_request', v_status, v_count > 0, v_count, v_unlinked, COALESCE(p_requested_at, now()),

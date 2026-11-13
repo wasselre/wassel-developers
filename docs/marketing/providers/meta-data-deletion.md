@@ -95,6 +95,8 @@ fleet registry; up to 200). When `wd-control` exists, a small lookup there can r
   - deletes every connection linked to that person, plus the accounts under them (an Instagram account under its
     Page) unless another person's login stored them last, dropping each Vault token;
   - the identity rows go with them (`ON DELETE CASCADE`);
+  - a repeat with the same code returns a `completed` or `failed` result unchanged; an `unverified` one runs again and
+    updates its log row (status, `held` stays true once true, `connections_deleted` adds up, `unlinked_remaining`, `completed_at`);
   - returns `completed` with `held` true or false; or **`unverified`** when client-owned Meta rows with no recorded
     person remain (stored before identities were recorded, or whose `/me` read failed). It never claims completion
     while such rows exist; Wassel checks them by hand (§10);
@@ -143,6 +145,9 @@ fleet registry; up to 200). When `wd-control` exists, a small lookup there can r
      `<EraseConnectionData connection={account} accountsUnder={rows.filter(r => r.parent_external_id === account.external_id)} ar={ar} disabled={Boolean(busy)} disabledReason={busy ? <busy text> : undefined} onErased={code => { setErasedCode(code); void load(); }} onGone={() => { setNotice(eraseGoneText(ar)); void load(); }} />`.
   3. The same on each «فُصلت سابقاً» row, guarded by `controls`.
   4. Keep `platformDataDeletionCapability.enabled` false until it is mounted and reviewed.
+- Language: `ConfirmAction` reads the app language through `useStandardLanguage`, while `EraseConnectionData` takes
+  `ar`. When mounting, pass `ar` from the same app-store language the page uses (`useAppStore(state => state.language === 'ar')`),
+  so the dialog's own words and the erase texts never differ.
 - Not changed: the shared `ConfirmModal` in `src/components/ui` (claimed by another session); the erase uses the
   standard `ConfirmAction` instead.
 
@@ -217,7 +222,9 @@ first result. It reports each company as deleted, held nothing, unverified (chec
 1 while any is not confirmed. Run it again for those.
 
 **Unverified requests:** an operator lists `app_platform_data_deletions` rows with status `unverified` and resolves the
-unlinked rows (gate 2); the code's status stays "under review" until then.
+unlinked rows (gate 2); the code's status stays "under review" until then. After resolving, re-run the replay for the
+listed codes' ids (same `--issued-at`, so the same codes): a replay re-runs an `unverified` request and completes it, while
+a completed one is returned unchanged.
 
 ## 11. Tests
 

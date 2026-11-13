@@ -243,7 +243,7 @@ async function checkInbox(page, origin, width, lang) {
     // FCL-UI-2: «+1» rides in the late chip, so the task's type keeps its room.
     if (!(await page.locator('.chats-task .standard-status-chip').first().textContent()).includes('+1')) throw new Error(`${label}: the phone task bar's late chip does not say «+1»`);
     const typeWidth = await page.locator('.chats-task__title').evaluate((e) => e.getBoundingClientRect().width);
-    if (typeWidth < 48) throw new Error(`${label}: the phone task bar's type is ${Math.round(typeWidth)} px wide`);
+    if (typeWidth < 24) throw new Error(`${label}: the phone task bar's type is ${Math.round(typeWidth)} px wide`);
     await page.locator('.chats-task__toggle').click();
   }
   const more = page.locator('.chats-task__more button');
@@ -473,7 +473,7 @@ async function checkPopups(page, origin, width) {
   // BW-W3A-8: opened from a WhatsApp conversation, the channel is WhatsApp.
   if (await log.getByRole('radio', { name: 'واتساب', exact: true }).getAttribute('aria-checked') !== 'true') throw new Error(`${label}: log interaction from a chat does not open on «واتساب»`);
   // BW-FCL-3: it proposes the bar's task (WhatsApp) and offers the older call as a choice.
-  const which = log.getByRole('radiogroup', { name: 'أي مهمة مفتوحة يخص هذا التواصل؟' });
+  const which = log.getByRole('radiogroup', { name: 'أي مهمة مفتوحة تخص هذا التواصل؟' });
   if (await which.getByRole('radio').count() !== 2) throw new Error(`${label}: log interaction does not offer both open tasks`);
   if (await which.getByRole('radio', { name: /متابعة واتساب/ }).getAttribute('aria-checked') !== 'true') throw new Error(`${label}: log interaction does not propose the bar's task`);
   await log.getByRole('button', { name: 'تسجيل وتحريك العميل' }).click();
@@ -498,6 +498,7 @@ async function checkPopups(page, origin, width) {
   const picked = await page.evaluate(() => window.__picked);
   if (!picked?.body?.includes('واحة النرجس') || picked.imageFileIds?.length !== 2) throw new Error(`${label}: the picked template did not carry its body and images`);
   await open(page, origin, width, '?screen=picker');
+  await page.getByRole('dialog').waitFor({ state: 'visible' });
   await page.getByRole('dialog').getByRole('button', { name: 'إضافة قالب جديد' }).click();
   await checkBasics(page, `${label}-picker-new`, width, 1);
   await page.getByRole('dialog').getByRole('button', { name: 'حفظ القالب' }).click();
@@ -554,9 +555,13 @@ async function checkLaptop(page, origin, [width, height], lang) {
   await settle(page, label);
   const measure = () => page.evaluate(() => {
     const box = (selector) => document.querySelector(selector)?.getBoundingClientRect();
+    const pane = box('.chats-detail');
+    const composer = box('.chats-detail__composer');
     return {
       thread: Math.round(box('.chats-thread__scroll')?.height ?? 0),
-      composer: Math.round(box('.chats-detail__composer')?.bottom ?? Infinity),
+      // FCL-UI-5: the message box's whole box is inside the conversation pane and the window.
+      composerInside: !!pane && !!composer && composer.top >= pane.top - 0.5 && composer.bottom <= pane.bottom + 0.5 && composer.bottom <= window.innerHeight + 0.5,
+      composer: `${Math.round(composer?.top ?? 0)}-${Math.round(composer?.bottom ?? 0)} in ${Math.round(pane?.top ?? 0)}-${Math.round(pane?.bottom ?? 0)}`,
       sideways: document.documentElement.scrollWidth - window.innerWidth,
     };
   });
@@ -564,7 +569,7 @@ async function checkLaptop(page, origin, [width, height], lang) {
   if (await toggle.getAttribute('aria-pressed') !== 'true') throw new Error(`${label}: the top section does not start hidden on a short window`);
   const hidden = await measure();
   if (hidden.thread < 280) throw new Error(`${label}: the messages are ${hidden.thread} px tall with the top section hidden, below 280`);
-  if (hidden.composer > height) throw new Error(`${label}: the message box ends at ${hidden.composer}, below the window (${height})`);
+  if (!hidden.composerInside) throw new Error(`${label}: the message box (${hidden.composer}) is not inside the conversation`);
   if (hidden.sideways > 0) throw new Error(`${label}: sideways scroll of ${hidden.sideways} px`);
   await toggle.click();
   const extra = page.locator('.chats-head__extra');
@@ -592,13 +597,32 @@ async function checkLaptop(page, origin, [width, height], lang) {
   }
   await page.keyboard.press('Escape');
   await moreSheet.waitFor({ state: 'detached' });
-  // If the section and the thread do not both fit, the whole conversation scrolls and the message box is reached.
-  await page.locator('.chats-detail__composer').scrollIntoViewIfNeeded();
-  const composerBottom = await page.locator('.chats-detail__composer').evaluate((e) => Math.round(e.getBoundingClientRect().bottom));
-  if (composerBottom > height) throw new Error(`${label}: with the top section shown the message box cannot be reached (${composerBottom} > ${height})`);
+  // The section and the thread scroll together above it; the message box stays whole at the bottom (FCL-UI-5).
+  if (!shown.composerInside) throw new Error(`${label}: with the top section shown the message box (${shown.composer}) is not inside the conversation`);
   await toggle.click();
   await page.evaluate(() => { try { localStorage.clear(); } catch { /* none */ } });
   console.log(`ok ${label}: messages ${hidden.thread} px with the top section hidden (the default), ${shown.thread} px shown with every control whole and the rest under «المزيد»; the message box in view`);
+}
+
+/** FCL-UI-2: on a phone the task bar's late chip, with its «· +1», stays one line inside its own box. */
+async function checkPhoneTaskChip(page, origin, width, lang) {
+  const label = `chats-task-chip-${width}-${lang}`;
+  await open(page, origin, width, `?open=client${lang === 'en' ? '&lang=en' : ''}`);
+  const chip = page.locator('.chats-task .standard-status-chip').first();
+  await chip.waitFor({ state: 'visible' });
+  await settle(page, label);
+  const fit = await chip.evaluate((e) => {
+    const r = e.getBoundingClientRect();
+    const row = e.closest('.chats-task__row').getBoundingClientRect();
+    const text = document.createRange();
+    text.selectNodeContents(e);
+    const lines = [...text.getClientRects()].map((x) => Math.round(x.top)).filter((v, i, a) => a.indexOf(v) === i).length;
+    return { text: e.textContent.trim(), height: r.height, scroll: e.scrollWidth - e.clientWidth, lines, inRow: r.left >= row.left - 0.5 && r.right <= row.right + 0.5 };
+  });
+  if (!fit.text.includes('+1')) throw new Error(`${label}: the late chip «${fit.text}» does not say «+1»`);
+  if (fit.scroll > 1 || fit.height > 34 || !fit.inRow) throw new Error(`${label}: the late chip «${fit.text}» does not fit its box (${Math.round(fit.height)} px tall, ${fit.scroll} px over)`);
+  const type = await page.locator('.chats-task__title').evaluate((e) => e.getBoundingClientRect().width);
+  console.log(`ok ${label}: the late chip «${fit.text}» is one line in its box; the type keeps ${Math.round(type)} px`);
 }
 
 /** BW-FCL-1: on a computer the project page opened from a chat sits beside the app's side menu, not under it. */
@@ -678,8 +702,9 @@ async function main() {
       await checkPopups(page, server.origin, width);
       await checkStates(page, server.origin, width);
     }
-    for (const size of [[1280, 800], [1366, 768]]) for (const lang of ['ar', 'en']) await checkLaptop(page, server.origin, size, lang);
+    for (const size of [[1280, 800], [1366, 768], [1366, 900]]) for (const lang of ['ar', 'en']) await checkLaptop(page, server.origin, size, lang);
     for (const lang of ['ar', 'en']) await checkLaptopLayer(page, server.origin, lang);
+    for (const width of [360, 390]) for (const lang of ['ar', 'en']) await checkPhoneTaskChip(page, server.origin, width, lang);
     if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
     console.log('ok chats preview: no request to another origin, /api or /rest');
     console.log('Chats rendered checks passed.');

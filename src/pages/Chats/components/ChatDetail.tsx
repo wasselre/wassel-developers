@@ -397,7 +397,10 @@ export default function ChatDetail({ recordId, line = null }: {
       return null;
     }
   });
-  const shortWindow = useShortWindow();
+  // The conversation pane itself (FCL-UI-5): a short pane, wherever it sits (a laptop, under the Sales shell), starts
+  // with the top section hidden.
+  const [detailEl, setDetailEl] = useState<HTMLDivElement | null>(null);
+  const shortWindow = useShortPane(detailEl);
   const headerCollapsed = headerChoice ?? shortWindow;
   const toggleHeaderCollapsed = () => {
     const next = !headerCollapsed;
@@ -633,7 +636,10 @@ export default function ChatDetail({ recordId, line = null }: {
   const statusOptions: ChatStatus[] = ['active', 'resolved', 'archived'];
 
   return (
-    <div className="chats-detail" dir={standardDirection(language)} lang={language}>
+    <div ref={setDetailEl} className={`chats-detail${shortWindow ? ' chats-detail--short' : ''}`} dir={standardDirection(language)} lang={language}>
+      {/* FCL-UI-5: the header, the top section, the task bar and the thread scroll together when they do not all fit;
+          the thread keeps at least 280 px and the message box below is always the pane's last row, never scrolled. */}
+      <div className="chats-detail__body">
       {/* Header — compact messaging-style bar. On a phone the CRM stack and the status move OUT of the bar (into
           the actions sheet) so the thread owns the screen; a computer keeps the full inline header. */}
       <header className="chats-head safe-top">
@@ -738,6 +744,7 @@ export default function ChatDetail({ recordId, line = null }: {
       {/* Thread — full-bleed scroll area on mobile, framed card on desktop. */}
       <div className="chats-detail__thread">
         <MessageThread chatWid={chatWid ?? ''} line={threadLine} renderProjectActions={renderProjectActions} />
+      </div>
       </div>
 
       {/* Composer — mounted ONLY once the conversation identity is resolved.
@@ -997,19 +1004,28 @@ export default function ChatDetail({ recordId, line = null }: {
 
 // ─── Helpers ────────────────────────────────────────────────────────
 
-/** A computer window under 900 px tall (a laptop, BW-W3A-1): the top section starts hidden and the task bar is one row. */
-const SHORT_WINDOW = '(min-width: 768px) and (max-height: 899.98px)';
-function useShortWindow() {
-  const [short, setShort] = useState(() => typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-    && window.matchMedia(SHORT_WINDOW).matches);
+/**
+ * A short conversation pane on a computer (under 760 px tall): the top section starts hidden, the task bar is one
+ * row and the actions are one line (BW-W3A-1, FCL-UI-5). Measured on the pane itself, so the app's top bar and a
+ * workspace's section bar count; before the first measure, the window's height stands in.
+ */
+const SHORT_PANE = 760;
+function useShortPane(element: HTMLElement | null) {
+  const computer = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    && window.matchMedia('(min-width: 768px)').matches;
+  const [short, setShort] = useState(() => computer() && window.innerHeight < 900);
   useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return;
-    const query = window.matchMedia(SHORT_WINDOW);
-    const update = () => setShort(query.matches);
+    if (!element) return;
+    const update = () => {
+      const height = element.getBoundingClientRect().height;
+      if (height > 0) setShort(computer() && height < SHORT_PANE);
+    };
     update();
-    query.addEventListener('change', update);
-    return () => query.removeEventListener('change', update);
-  }, []);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    observer?.observe(element);
+    window.addEventListener('resize', update);
+    return () => { observer?.disconnect(); window.removeEventListener('resize', update); };
+  }, [element]);
   return short;
 }
 

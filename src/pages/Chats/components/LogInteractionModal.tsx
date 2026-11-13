@@ -31,7 +31,7 @@ const TEXT = {
     channel: 'نوع التواصل',
     directions: { outbound_call: 'اتصلنا به', inbound_call: 'اتصل بنا', whatsapp: 'واتساب', in_person: 'زيارة مكتب' },
     openTask: 'المهمة المفتوحة الحالية',
-    whichTask: 'أي مهمة مفتوحة يخص هذا التواصل؟',
+    whichTask: 'أي مهمة مفتوحة تخص هذا التواصل؟',
     taskActions: { complete: 'أكملها بهذه النتيجة (مستحسن)', keep: 'أبقها مفتوحة', cancel: 'ألغِها' },
     outcome: 'النتيجة',
     outcomeSearch: 'ابحث عن نتيجة',

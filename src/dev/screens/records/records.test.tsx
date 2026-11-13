@@ -5,7 +5,8 @@ import { useAccessStore } from '@/lib/access/useAccess';
 import { useAppStore } from '@/stores/appStore';
 import DynamicField, { parseTypedNumber } from '@/pages/Records/components/DynamicField';
 import { formatNumberWithCommas, formatRangeValue, parseFormattedNumber } from '@/pages/Records/components/RangeField';
-import type { FieldType, ModelField } from '@/types';
+import { recordRowName } from '@/pages/Records/components/TableView';
+import type { AppModel, AppRecord, FieldType, ModelField } from '@/types';
 import { buildRecordsFixture, type RecordsFixtureStatus } from './fixture';
 
 // Zustand's server snapshot is the initial (empty) store: read the current state instead, keeping the real setters.
@@ -123,5 +124,30 @@ describe('numbers people type and numbers shown', () => {
     expect(formatNumberWithCommas(1250000, false)).toBe('1,250,000');
     const range = { id: 'r', name: 'r', type: 'range', label_ar: 'م', label_en: 'm', range_unit_ar: 'م²' } as unknown as ModelField;
     expect(formatRangeValue(range, { min: 100, max: 200 }, true)).not.toMatch(/[٠-٩]/);
+  });
+});
+
+describe('row names on the row buttons (DB-BW-4)', () => {
+  const CLIENT_ID = 'aaacf212-0000-4000-8000-000000000001';
+  const clients = {
+    id: 'm-clients', name: 'clients',
+    schema: { sections: [{ id: 's', fields: [{ id: 'f-name', name: 'full_name', type: 'text', label_ar: 'الاسم', label_en: 'Name' }] }] },
+  } as unknown as AppModel;
+  const lookup = {
+    id: 'f-client', name: 'client', type: 'lookup', label_ar: 'العميل', label_en: 'Client', lookup_model_id: clients.id, lookup_display_field: 'full_name',
+  } as unknown as ModelField;
+  const allRecords = { [clients.id]: [{ id: CLIENT_ID, model_id: clients.id, data: { full_name: 'نورة التجريبية' } }] } as unknown as Record<string, AppRecord[]>;
+  const row = (data: Record<string, unknown>) => ({ id: 'r1', model_id: 'm-followups', data }) as unknown as AppRecord;
+
+  it('a linked title reads as the linked record\'s name, never its id', () => {
+    expect(recordRowName(row({ client: CLIENT_ID }), lookup, { models: [clients], allRecords }, true)).toBe('نورة التجريبية');
+    expect(recordRowName(row({ client: [CLIENT_ID] }), lookup, { models: [clients], allRecords }, false)).toBe('نورة التجريبية');
+  });
+
+  it('a link that cannot be read, or a bare id, says «السجل» instead of the id', () => {
+    expect(recordRowName(row({ client: 'bbbbbbbb-0000-4000-8000-000000000002' }), lookup, { models: [clients], allRecords }, true)).toBe('السجل');
+    const text = { id: 'f-t', name: 'title', type: 'text' } as unknown as ModelField;
+    expect(recordRowName(row({ title: CLIENT_ID }), text, { models: [], allRecords: {} }, false)).toBe('record');
+    expect(recordRowName(row({ title: 'شقة 12' }), text, { models: [], allRecords: {} }, true)).toBe('شقة 12');
   });
 });

@@ -25,6 +25,8 @@ import type { AppModel, AppRecord, AttachmentRef, ModelField, ModelView } from '
 import { sortRecordsByFieldName, type SortCtx } from '@/lib/recordSort';
 import { getEntityFieldText, useRecordTranslationVersion } from '@/lib/recordTranslation/store';
 import { shortenGoogleMapsUrl } from '@/lib/urlUtils';
+import { resolveLookupLabel } from '@/lib/mirrorResolver';
+import { rowById } from '@/lib/records/largeCollections';
 import { saveConflictText } from '@/lib/parties/errors';
 import { Button, IconButton } from '@/components/ui/standard/Button';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
@@ -77,6 +79,35 @@ interface TableViewProps {
    * that needs a per-row affordance can reuse it.
    */
   rowBadge?: (record: AppRecord) => React.ReactNode;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The name a row's buttons («تحديد …», «فتح …», «حذف …») use. A title that links to another record (a follow-up's
+ * client) reads as that record's label, never its id (DB-BW-4); with no readable name it says «السجل».
+ */
+export function recordRowName(
+  record: AppRecord,
+  titleField: ModelField | null,
+  ctx: { models: AppModel[]; allRecords: Record<string, AppRecord[]> },
+  isAr: boolean,
+): string {
+  const fallback = isAr ? 'السجل' : 'record';
+  if (!titleField) return fallback;
+  const raw = record.data[titleField.name];
+  if (titleField.type === 'lookup') {
+    if (!titleField.lookup_model_id || !titleField.lookup_display_field) return fallback;
+    const targetModel = ctx.models.find((m) => m.id === titleField.lookup_model_id);
+    const linked = ctx.allRecords[titleField.lookup_model_id] ?? [];
+    const names = (Array.isArray(raw) ? raw : [raw])
+      .map((id) => rowById(linked, id))
+      .map((row) => (row ? resolveLookupLabel(row, titleField.lookup_display_field!, { targetModel, allModels: ctx.models, allRecords: ctx.allRecords }) : null))
+      .filter((name): name is string => !!name);
+    return names.length ? names.join(isAr ? '، ' : ', ') : fallback;
+  }
+  const text = typeof raw === 'string' || typeof raw === 'number' ? String(raw).trim() : '';
+  return text && !UUID.test(text) ? text : fallback;
 }
 
 export default function TableView({ model, records, onRowClick, onDelete, view, selectedIds, onToggleSelect, onToggleSelectAll, readOnly = false, sortField: controlledSortField, sortDir: controlledSortDir, onToggleSort, rowBadge }: TableViewProps) {
@@ -249,13 +280,9 @@ export default function TableView({ model, records, onRowClick, onDelete, view, 
     }
   };
 
-  /** The words a row's buttons use for it: its title field, else its first column. */
+  /** The words a row's buttons use for it: its title field, a linked title read as the linked record's name. */
   const titleField = titleExpanded?.field ?? null;
-  const rowName = (record: AppRecord) => {
-    const raw = titleField ? record.data[titleField.name] : undefined;
-    const text = typeof raw === 'string' || typeof raw === 'number' ? String(raw).trim() : '';
-    return text || (isAr ? 'السجل' : 'record');
-  };
+  const rowName = (record: AppRecord) => recordRowName(record, titleField, { models, allRecords }, isAr);
 
   const updateField = (fieldName: string, value: unknown) => {
     setEditData((prev) => ({ ...prev, [fieldName]: value }));

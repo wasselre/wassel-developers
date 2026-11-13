@@ -41,6 +41,10 @@ if (!import.meta.env.DEV) throw new Error('The records preview is development-on
  *                                            open a record, the new-record form, or the listing message pop-up
  *                                            (an existing message, a new one, or one whose photos are cleaned)
  *   ?status=loading|empty|failed             the list's other states (S1–S3; the route guard owns no-access)
+ *   ?scope=late|failed|none                  workspace access still loading (window.recordsPreview.accessReady()
+ *                                            brings it), its read failing until window.recordsPreview.accessUp(),
+ *                                            or loaded without the sample record type (DB-BW-1); the older account
+ *                                            profile opens nothing
  *   ?access=view                             may view but not change (no save, no delete, no import or export)
  *   ?save=refuse|queue                       what every save answers (refused, or kept on this device)
  *   ?lang=en                                 English
@@ -57,6 +61,8 @@ const saveParam = params.get('save') === 'queue' ? 'queued' : params.get('save')
 const saveMode = (['refuse', 'queued'] as const).find((value) => value === saveParam) ?? 'saved';
 const start = params.get('start') ?? '';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
+const scope = (['late', 'failed', 'none'] as const).find((value) => value === params.get('scope')) ?? null;
+let accessDown = scope === 'failed';
 
 const blocked = () => Promise.reject(new Error('The records preview makes no network requests.'));
 const originalFetch = window.fetch.bind(window);
@@ -83,12 +89,18 @@ window.WebSocket = class {
 
 void i18n.changeLanguage(language);
 const fixture = buildRecordsFixture({ status, access });
+if (scope === 'none') fixture.access.model_grants = fixture.access.model_grants.filter((grant) => grant.model !== SAMPLE_MODEL);
 installAccessPreviewRpc(async (name) => {
-  if (name === 'app_access_me') return fixture.access;
+  if (name === 'app_access_me') {
+    if (accessDown) throw new Error('The sample access read is down.');
+    return fixture.access;
+  }
   if (name === 'app_modules_me') return [];
   throw new Error(`The records preview has no ${name}.`);
 });
-useAccessStore.setState({ me: fixture.access, status: 'ready', error: '' });
+useAccessStore.setState(scope === 'late' ? { me: null, status: 'loading', error: '' }
+  : scope === 'failed' ? { me: null, status: 'error', error: 'The sample access read is down.' }
+    : { me: fixture.access, status: 'ready', error: '' });
 setPreviewService('/api/marketing', true);
 installRecordFilesPreview({
   list: async (_modelId, recordId) => (recordId === sampleRecordId(1) ? sampleFiles() : []),
@@ -100,6 +112,8 @@ const refused = { status: 'conflict', kind: 'hard_stop', message: 'Permission re
 (window as unknown as { recordsPreview: unknown }).recordsPreview = {
   saves,
   record: (recordId: string) => useAppStore.getState().records[SAMPLE_MODEL_ID]?.find((r) => r.id === recordId),
+  accessReady: () => useAccessStore.setState({ me: fixture.access, status: 'ready', error: '' }),
+  accessUp: () => { accessDown = false; },
 };
 useAppStore.setState({
   initialized: fixture.initialized,
@@ -107,7 +121,8 @@ useAppStore.setState({
   models: fixture.models,
   records: fixture.records,
   users: fixture.users,
-  profiles: fixture.profiles,
+  // Before workspace access loads, permissions come from the older account profile; here it opens no record type.
+  profiles: scope ? fixture.profiles.map((profile) => ({ ...profile, is_admin: false, model_permissions: [] })) : fixture.profiles,
   views: fixture.views,
   currentUserId: fixture.currentUserId,
   previewProfileId: null,

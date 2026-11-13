@@ -29,12 +29,50 @@ import type {
 // profile" override. The permission layer only honors it for users
 // carrying the explicit `can_preview_profiles` grant.
 
-/** Re-render when workspace access loads: permissions follow workspace roles. */
+/**
+ * Re-render when workspace access loads: permissions follow workspace roles. Returns the loaded access, so a
+ * memoised permission result can list it as a dependency and is worked out again once access arrives (DB-BW-1:
+ * a list scoped before access loaded stayed empty after it loaded).
+ */
 function useWorkspaceAccess(currentUserId: string | null) {
-  useAccessStore((s) => s.me);
+  const accessMe = useAccessStore((s) => s.me);
   useModules();
   const loadAccess = useAccessStore((s) => s.load);
   useEffect(() => { if (currentUserId) void loadAccess(); }, [currentUserId, loadAccess]);
+  return accessMe;
+}
+
+export interface ViewScopeState {
+  /** Workspace access is still loading, so what this person may see is not known yet. */
+  pending: boolean;
+  /** Workspace access could not be read; the older account profile decides until a retry works. */
+  failed: boolean;
+  retry: () => Promise<void>;
+}
+
+/**
+ * Whether the record view scope is settled. Until workspace access has loaded, the scope comes from the older
+ * account profile, which can hide every row, so a list must keep showing its loading state rather than say there
+ * are no records (DB-BW-1).
+ */
+export function useViewScopeState(): ViewScopeState {
+  const currentUserId = useAppStore((s) => s.currentUserId);
+  const previewProfileId = useAppStore((s) => s.previewProfileId);
+  const status = useAccessStore((s) => s.status);
+  const load = useAccessStore((s) => s.load);
+  useEffect(() => { if (currentUserId) void load(); }, [currentUserId, load]);
+  // A preview evaluates the previewed profile, never workspace access (permissions.ts resolveActiveProfile).
+  const settled = currentUserId === null || !!previewProfileId || status === 'ready';
+  return useMemo(() => ({
+    pending: !settled && status !== 'error',
+    failed: !settled && status === 'error',
+    // The failed state's Retry must reject when the read fails again, so its banner says so (States.tsx).
+    retry: async () => {
+      await load(true);
+      const after = useAccessStore.getState();
+      if (after.status === 'error') throw new Error(after.error || 'Workspace access could not be read.');
+    },
+  }), [settled, status, load]);
 }
 
 export function usePermission(modelId: string, permission: ModelPermission): boolean {
@@ -119,11 +157,12 @@ export function useFieldPermission(modelId: string, field: ModelField): FieldPer
  */
 export function useFieldPermissionResolver(modelId: string): (field: ModelField) => FieldPermission {
   const { currentUserId, users, profiles, previewProfileId } = useAppStore();
-  useWorkspaceAccess(currentUserId);
+  const accessMe = useWorkspaceAccess(currentUserId);
   return useMemo(
     () => (field: ModelField) =>
       getFieldPermission(currentUserId, users, profiles, modelId, field, previewProfileId),
-    [currentUserId, users, profiles, modelId, previewProfileId],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- accessMe: the result follows workspace access once it loads
+    [currentUserId, users, profiles, modelId, previewProfileId, accessMe],
   );
 }
 
@@ -148,7 +187,7 @@ export function useApplyViewScope(
   records: AppRecord[],
 ): AppRecord[] {
   const { currentUserId, users, profiles, roles, previewProfileId } = useAppStore();
-  useWorkspaceAccess(currentUserId);
+  const accessMe = useWorkspaceAccess(currentUserId);
   const me = users.find((u) => u.id === currentUserId) ?? null;
   // Preview-aware: the effective profile is what the scope walk evaluates.
   const myProfile = resolveEffectiveProfile(me, profiles, previewProfileId);
@@ -161,7 +200,7 @@ export function useApplyViewScope(
     // Bail-out fast paths short-circuit before the scope walk.
     return applyViewScopeToRecords(currentUserId, users, profiles, roles, model, records, previewProfileId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentUserId, me, myProfile, rolesVersion, model, records, previewProfileId]);
+  }, [currentUserId, me, myProfile, rolesVersion, model, records, previewProfileId, accessMe]);
 }
 
 /**
@@ -171,10 +210,11 @@ export function useApplyViewScope(
  */
 export function useApplyVisibleViews(views: ModelView[]): ModelView[] {
   const { currentUserId, users, profiles, previewProfileId } = useAppStore();
-  useWorkspaceAccess(currentUserId);
+  const accessMe = useWorkspaceAccess(currentUserId);
   return useMemo(
     () => applyVisibleViews(currentUserId, users, profiles, views, previewProfileId),
-    [currentUserId, users, profiles, views, previewProfileId],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- accessMe: the result follows workspace access once it loads
+    [currentUserId, users, profiles, views, previewProfileId, accessMe],
   );
 }
 

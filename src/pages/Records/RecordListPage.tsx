@@ -38,7 +38,7 @@ import {
   saveAdhocFilters,
   type AdhocFilterState,
 } from '@/lib/adhocFilterUtils';
-import { useApplyViewScope, useApplyVisibleViews, useModelPermissions } from '@/hooks/usePermission';
+import { useApplyViewScope, useApplyVisibleViews, useModelPermissions, useViewScopeState } from '@/hooks/usePermission';
 import { sortRecordsByFieldName, type SortCtx } from '@/lib/recordSort';
 import { bootSlimKeys } from '@/lib/bootRecords';
 import { useModelDisplayKeysPending, whenModelDisplayKeysRead } from '@/lib/recordHydration';
@@ -74,6 +74,8 @@ const TEXT = {
     loading: 'جارٍ تحميل السجلات',
     loadingListings: 'جارٍ تحميل القوائم',
     failedListings: 'تعذّر تحميل القوائم. ما زالت محفوظة؛ أعد المحاولة.',
+    failedScope: 'تعذّر تحميل صلاحياتك، فلا نعرف بعد أي السجلات تظهر لك. السجلات محفوظة؛ أعد المحاولة.',
+    noneInView: 'لا يظهر لك أي سجل هنا: السجلات الموجودة خارج ما تسمح لك صلاحياتك برؤيته.',
     export: 'تصدير',
     template: 'قالب',
     import: 'استيراد',
@@ -123,6 +125,8 @@ const TEXT = {
     loading: 'Loading records',
     loadingListings: 'Loading listings',
     failedListings: 'Could not load listings. They are still saved; try again.',
+    failedScope: 'Could not load your permissions, so the records you can see are not known yet. The records are saved; try again.',
+    noneInView: 'No record here is shown to you: the records that exist are outside what your permissions let you see.',
     export: 'Export',
     template: 'Template',
     import: 'Import',
@@ -206,6 +210,9 @@ export default function RecordListPage() {
   // Records that don't pass view-scope are invisible everywhere downstream:
   // counts, search, ad-hoc filters, exports, sort/pagination, prev/next nav.
   const modelRecords = useApplyViewScope(model, allModelRecords);
+  // DB-BW-1: until workspace access has loaded, the scope above comes from the older account profile and can hide
+  // every row. The list keeps loading until both this model's records and the scope are in.
+  const viewScope = useViewScopeState();
   const perms = useModelPermissions(model?.id ?? '');
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -524,8 +531,11 @@ export default function RecordListPage() {
   };
 
   // The five states (S1–S4). A list has no no-access state of its own: the route guard decides who opens it.
-  const listLoading = (recordsPending || (isSummary && !!summaryState?.loading)) && modelRecords.length === 0;
-  const listFailed = isSummary && !!summaryState?.error && modelRecords.length === 0 && !summaryState?.loading;
+  const listLoading = (recordsPending || viewScope.pending || (isSummary && !!summaryState?.loading)) && modelRecords.length === 0;
+  const scopeFailed = viewScope.failed && modelRecords.length === 0;
+  const listFailed = scopeFailed || (isSummary && !!summaryState?.error && modelRecords.length === 0 && !summaryState?.loading);
+  // Records were loaded but the scope hides every one: say so, never «no records yet».
+  const hiddenByScope = modelRecords.length === 0 && allModelRecords.length > 0;
   const status: ScreenStatus = !model ? 'failed'
     : listLoading ? 'loading'
       : listFailed ? 'failed'
@@ -567,6 +577,16 @@ export default function RecordListPage() {
   const dir = standardDirection(lang);
   const screenClass = `records-screen${narrow ? ' records-screen--phone' : ''}`;
 
+  if (!model && !initialized) {
+    return (
+      <div className={screenClass} dir={dir}>
+        <PageTop title={isAr ? 'السجلات' : 'Records'} phone={narrow} />
+        <ScreenState status="loading" loading={{ variant: 'list', label: words.loading }} failed={{ message: words.notFound, onRetry: () => { window.location.reload(); } }}>
+          {null}
+        </ScreenState>
+      </div>
+    );
+  }
   if (!model) {
     return (
       <div className={screenClass} dir={dir}>
@@ -904,8 +924,12 @@ export default function RecordListPage() {
       <ScreenState
         status={status}
         loading={{ variant: 'list', label: isSummary ? words.loadingListings : words.loading }}
-        empty={{ message: t('records.no_records'), action: perms.has('create') ? { label: t('records.new_record'), onClick: openNew, icon: <Plus /> } : undefined }}
-        failed={{ message: words.failedListings, onRetry: async () => { await loadSummaryRecords(model.id, { force: true }); } }}
+        empty={hiddenByScope
+          ? { message: words.noneInView }
+          : { message: t('records.no_records'), action: perms.has('create') ? { label: t('records.new_record'), onClick: openNew, icon: <Plus /> } : undefined }}
+        failed={scopeFailed
+          ? { message: words.failedScope, onRetry: viewScope.retry }
+          : { message: words.failedListings, onRetry: async () => { await loadSummaryRecords(model.id, { force: true }); } }}
       >
         <div className="flex flex-col gap-4">
           {tools}

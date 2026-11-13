@@ -436,6 +436,36 @@ async function checkStatus(page, origin, width, status) {
   console.log(`ok ${label}: ${await checkBasics(page, label, width, STATES[status])}`);
 }
 
+/**
+ * DB-BW-1: while workspace access loads, the older account profile opens nothing, so the list must stay loading (never
+ * «لا توجد سجلات بعد») and show the rows once access arrives; a failed access read is the failed state with a Retry.
+ */
+async function checkScope(page, origin, width) {
+  const label = `records-scope-${width}`;
+  await open(page, origin, width, '?scope=late');
+  await page.locator('.standard-loading').first().waitFor({ state: 'attached' });
+  if (await page.locator('.standard-state--empty').count()) throw new Error(`${label}: the list says it is empty while access loads`);
+  await page.evaluate(() => window.recordsPreview.accessReady());
+  await listShown(page);
+  await page.locator('.standard-page-top h1', { hasText: '60' }).waitFor({ state: 'visible' });
+  if (await page.locator('.standard-state--empty').count()) throw new Error(`${label}: empty after access loaded`);
+  await open(page, origin, width, '?scope=failed');
+  const failed = page.locator('.standard-state--failed');
+  await failed.waitFor({ state: 'visible' });
+  if (!(await failed.textContent()).includes('تعذّر تحميل صلاحياتك')) throw new Error(`${label}: the failed state does not say the permissions could not load`);
+  if (await page.locator('.standard-state--empty').count()) throw new Error(`${label}: a failed access read says the list is empty`);
+  const basics = await checkBasics(page, `${label}-failed`, width, 0);
+  await page.evaluate(() => window.recordsPreview.accessUp());
+  await failed.getByRole('button').first().click();
+  await page.locator('.standard-page-top h1', { hasText: '60' }).waitFor({ state: 'visible' });
+  // Access loaded, but none of the loaded rows is open to this person: say so, never «لا توجد سجلات بعد».
+  await open(page, origin, width, '?scope=none');
+  const empty = page.locator('.standard-state--empty');
+  await empty.waitFor({ state: 'visible' });
+  if (!(await empty.textContent()).includes('خارج ما تسمح لك صلاحياتك برؤيته')) throw new Error(`${label}: rows hidden by the scope read as «${(await empty.textContent()).trim()}»`);
+  console.log(`ok ${label}: loading (not empty) until access loads, then 60 rows; a failed access read is the failed state, and Retry shows the rows; rows outside the scope are said so; ${basics}`);
+}
+
 async function checkViewOnly(page, origin, width) {
   const label = `records-view-only-${width}`;
   await open(page, origin, width, '?access=view');
@@ -482,6 +512,7 @@ async function main() {
       await checkDeleteAndViews(page, server.origin, width);
       await checkPanels(page, server.origin, width);
       await checkViewOnly(page, server.origin, width);
+      await checkScope(page, server.origin, width);
       for (const status of Object.keys(STATES)) await checkStatus(page, server.origin, width, status);
     }
     if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);

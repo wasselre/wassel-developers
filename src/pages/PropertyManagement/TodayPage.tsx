@@ -7,7 +7,8 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { dayText } from '@/lib/commerce/format';
 import { EJAR_STATE, REQUEST_STATUS, URGENCY, word } from '@/lib/propertyManagement/labels';
-import { Heading, Loading, Pill, Refusal, Section, usePmLoad, useIsAr, useT } from './parts';
+import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
+import { Heading, Loading, Refusal, Section, usePmLoad, useIsAr, useT } from './parts';
 import { RequestPanel } from './MaintenancePage';
 import type { Row } from '@/lib/propertyManagement/api';
 import { useCan } from '@/lib/access/useAccess';
@@ -15,6 +16,23 @@ import type { Scope } from '@/lib/access/types';
 import { useAppStore } from '@/stores/appStore';
 
 type List = Row[];
+
+/** DB-UI-6: the cards' chips are the standard status pairs (P11.1, B1.8), never the old slate and amber pills. */
+const CHIP_TONE: Record<'good' | 'warn' | 'bad' | 'info' | 'quiet', StatusTone> = { good: 'success', warn: 'sand', bad: 'danger', info: 'quiet', quiet: 'quiet' };
+function Chip({ text, tone = 'quiet' }: { text: string; tone?: keyof typeof CHIP_TONE }) {
+  return <StatusChip tone={CHIP_TONE[tone]}>{text}</StatusChip>;
+}
+
+/** DB-UI-6: each card's way to its section is a quiet button, 40 px tall on a computer and 44 on a phone (B3.2). */
+function SectionLink({ to, text }: { to: string; text: string }) {
+  return <Link className="standard-button standard-button--quiet" to={to}>{text}</Link>;
+}
+
+/** An empty card says so in 14 px shade text (B2.2), not 12 px at 60 %. */
+function Nothing() {
+  const t = useT();
+  return <p className="text-sm text-charcoal">{t('لا شيء.', 'Nothing.')}</p>;
+}
 
 export default function TodayPage() {
   const isAr = useIsAr();
@@ -38,40 +56,40 @@ export default function TodayPage() {
     {!d && !error && <Loading />}
     {d && <div className="grid gap-3 lg:grid-cols-2">
       <MyRepairs />
-      <Section title={t('عقود تنتهي قريباً', 'Leases ending soon')} actions={<Link className="text-xs underline" to="/property-management/leasing">{t('التأجير', 'Leasing')}</Link>}>
-        {list('leases_ending').length === 0 ? <p className="text-xs text-charcoal/60">{t('لا شيء.', 'Nothing.')}</p> :
+      <Section title={t('عقود تنتهي قريباً', 'Leases ending soon')} actions={<SectionLink to="/property-management/leasing" text={t('التأجير', 'Leasing')} />}>
+        {list('leases_ending').length === 0 ? <Nothing /> :
           <ul className="space-y-1 text-sm">{list('leases_ending').map((l) => <li key={String(l.id)}>{String(l.number)} · {String(l.unit ?? '')} · {dayText(l.ends_on, isAr)}</li>)}</ul>}
       </Section>
       <Section title={t('خروج لم يكتمل', 'Move-outs not finished')}>
-        {list('move_outs_open').length === 0 ? <p className="text-xs text-charcoal/60">{t('لا شيء.', 'Nothing.')}</p> :
+        {list('move_outs_open').length === 0 ? <Nothing /> :
           <ul className="space-y-1 text-sm">{list('move_outs_open').map((l) => <li key={String(l.id)} className="flex flex-wrap items-center gap-2">
             {String(l.number)} · {String(l.unit ?? '')}
-            <Pill tone="warn" text={l.moved_out ? t('ينقصه فحص التسليم', 'Move-out inspection missing') : t('المفاتيح لم تُسلّم', 'Keys not back')} />
+            <Chip tone="warn" text={l.moved_out ? t('ينقصه فحص التسليم', 'Move-out inspection missing') : t('المفاتيح لم تُسلّم', 'Keys not back')} />
           </li>)}</ul>}
       </Section>
-      <Section title={t('إيجار', 'Ejar')} actions={<Link className="text-xs underline" to="/property-management/ejar">{t('إيجار', 'Ejar')}</Link>}>
-        {list('ejar').length === 0 ? <p className="text-xs text-charcoal/60">{t('لا شيء.', 'Nothing.')}</p> :
+      <Section title={t('إيجار', 'Ejar')} actions={<SectionLink to="/property-management/ejar" text={t('إيجار', 'Ejar')} />}>
+        {list('ejar').length === 0 ? <Nothing /> :
           <ul className="space-y-1 text-sm">{list('ejar').map((e) => {
             const st = e.status as Row;
             return <li key={String(e.lease_id)} className="flex flex-wrap items-center gap-2">{String(e.number)}
-              {e.missing_number ? <Pill tone="bad" text={t('رقم العقد ناقص', 'Contract number missing')} /> : null}
-              {st?.state && st.state !== 'none' ? <Pill tone={st.stale ? 'warn' : 'info'} text={`${word(EJAR_STATE, String(st.state), isAr)}${st.stale ? t(' · قديم', ' · stale') : ''}`} /> : null}
+              {e.missing_number ? <Chip tone="bad" text={t('رقم العقد ناقص', 'Contract number missing')} /> : null}
+              {st?.state && st.state !== 'none' ? <Chip tone={st.stale ? 'warn' : 'info'} text={`${word(EJAR_STATE, String(st.state), isAr)}${st.stale ? t(' · قديم', ' · stale') : ''}`} /> : null}
             </li>;
           })}</ul>}
       </Section>
-      <Section title={t('الصيانة', 'Repairs')} actions={<Link className="text-xs underline" to="/property-management/maintenance">{t('الصيانة', 'Maintenance')}</Link>}>
-        {list('repairs').length === 0 ? <p className="text-xs text-charcoal/60">{t('لا شيء.', 'Nothing.')}</p> :
+      <Section title={t('الصيانة', 'Repairs')} actions={<SectionLink to="/property-management/maintenance" text={t('الصيانة', 'Maintenance')} />}>
+        {list('repairs').length === 0 ? <Nothing /> :
           <ul className="space-y-1 text-sm">{list('repairs').map((r) => <li key={String(r.id)} className="flex flex-wrap items-center gap-2">
-            <Pill tone={r.urgency === 'emergency' ? 'bad' : r.urgency === 'high' ? 'warn' : 'quiet'} text={word(URGENCY, String(r.urgency), isAr)} />
-            {String(r.title)} · {String(r.unit ?? '')} <Pill text={word(REQUEST_STATUS, String(r.status), isAr)} />
-            {!r.assigned && <Pill tone="warn" text={t('بلا مسؤول', 'Unassigned')} />}
+            <Chip tone={r.urgency === 'emergency' ? 'bad' : r.urgency === 'high' ? 'warn' : 'quiet'} text={word(URGENCY, String(r.urgency), isAr)} />
+            {String(r.title)} · {String(r.unit ?? '')} <Chip text={word(REQUEST_STATUS, String(r.status), isAr)} />
+            {!r.assigned && <Chip tone="warn" text={t('بلا مسؤول', 'Unassigned')} />}
           </li>)}</ul>}
       </Section>
       <Section title={t('استفسارات ومعاينات', 'Enquiries and viewings')}>
         <p className="text-sm">{t('استفسارات حان موعدها', 'Enquiries due')}: <strong>{list('enquiries_due').length}</strong> · {t('معاينات اليوم', 'Viewings today')}: <strong>{list('viewings_today').length}</strong></p>
       </Section>
       <AgreementsAndUnits agreementsEnding={list('agreements_ending').length} unassigned={everyUnit ? count('units_unassigned') : null} />
-      {d.rent_enabled ? <Section title={t('التحصيل والمالية', 'Rent and finance')} actions={<Link className="text-xs underline" to="/property-management/rent">{t('التحصيل', 'Rent')}</Link>}>
+      {d.rent_enabled ? <Section title={t('التحصيل والمالية', 'Rent and finance')} actions={<SectionLink to="/property-management/rent" text={t('التحصيل', 'Rent')} />}>
         <ul className="grid grid-cols-2 gap-1 text-sm">
           {'receipts_to_verify' in d && <li>{t('مقبوضات للتحقق', 'Receipts to verify')}: <strong>{count('receipts_to_verify')}</strong></li>}
           {'arrears' in d && <li>{t('عقود متأخرة', 'Leases in arrears')}: <strong>{count('arrears')}</strong></li>}
@@ -82,7 +100,7 @@ export default function TodayPage() {
           {'settlements_to_approve' in d && <li>{t('تسويات للاعتماد', 'Settlements to approve')}: <strong>{count('settlements_to_approve')}</strong></li>}
           {'deposits_open' in d && <li>{t('تأمينات قيد التسوية', 'Deposits being settled')}: <strong>{count('deposits_open')}</strong></li>}
         </ul>
-      </Section> : <Section title={t('التحصيل والمالية', 'Rent and finance')}><p className="text-xs text-charcoal/60">{t('متوقفة حتى يعتمد المحاسب القواعد.', 'Off until the accountant approves the rules.')}</p></Section>}
+      </Section> : <Section title={t('التحصيل والمالية', 'Rent and finance')}><p className="text-sm text-charcoal">{t('متوقفة حتى يعتمد المحاسب القواعد.', 'Off until the accountant approves the rules.')}</p></Section>}
     </div>}
   </section>;
 }
@@ -113,9 +131,9 @@ function MyRepairs() {
   return <div className="lg:col-span-2"><Section title={t('صيانة مسندة إليك', 'Repairs assigned to you')}>
     <ul className="space-y-2 text-sm">{list.map((r) => <li key={String(r.id)} className="rounded-lg border border-[#e3ccb866] p-2">
       <button type="button" className="flex w-full flex-wrap items-center gap-2 text-start" aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : String(r.id))}>
-        <Pill tone={r.urgency === 'emergency' ? 'bad' : r.urgency === 'high' ? 'warn' : 'quiet'} text={word(URGENCY, String(r.urgency), isAr)} />
-        <strong className="min-w-0 break-words text-[#6B4226]">{String(r.title)}</strong><span className="text-xs">{String(r.unit ?? r.building ?? '')}</span>
-        <Pill tone="info" text={word(REQUEST_STATUS, String(r.status), isAr)} />
+        <Chip tone={r.urgency === 'emergency' ? 'bad' : r.urgency === 'high' ? 'warn' : 'quiet'} text={word(URGENCY, String(r.urgency), isAr)} />
+        <strong className="min-w-0 break-words text-[#6B4226]">{String(r.title)}</strong><span className="text-sm">{String(r.unit ?? r.building ?? '')}</span>
+        <Chip tone="info" text={word(REQUEST_STATUS, String(r.status), isAr)} />
       </button>
       {open === r.id && <RequestPanel id={String(r.id)} contractors={(data?.contractors as List | undefined) ?? []} onChanged={() => void reload()} />}
     </li>)}</ul>

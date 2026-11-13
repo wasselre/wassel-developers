@@ -6,6 +6,8 @@
 import { useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Loader2, RefreshCw } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
+import { useFrameDrawsTitle } from '@/components/layout/WorkspaceFrame';
+import { Button } from '@/components/ui/standard/Button';
 import { dayText, sar } from '@/lib/commerce/format';
 import {
   EVIDENCE_BY_COLLEAGUE_WORDS, EVIDENCE_HINT_WORDS, HANDOFF_EVENT_WORDS, HANDOFF_MODE_WORDS, HANDOFF_STATUS_WORDS, RECEIVER_OFF_WORDS,
@@ -52,11 +54,18 @@ export function useAct(): { busy: boolean; error: string; act: (fn: () => Promis
 
 export function Heading({ eyebrow, title, text, onReload, loading, children }: { eyebrow: string; title: string; text?: string; onReload?: () => void; loading?: boolean; children?: ReactNode }) {
   const t = useT();
+  // DB-UI-1: inside a workspace frame that draws the section's h1, the eyebrow and the title would repeat it; only
+  // the line of description and the actions stay.
+  const framed = useFrameDrawsTitle();
+  if (framed && !text && !children && !onReload) return null;
   return <div className="app-work-heading">
-    <div><p className="app-eyebrow">{eyebrow}</p><h2>{title}</h2>{text && <p>{text}</p>}</div>
+    {framed ? (text ? <p className="app-work-heading__text">{text}</p> : <span />) : <div><p className="app-eyebrow">{eyebrow}</p><h2>{title}</h2>{text && <p>{text}</p>}</div>}
     <div className="flex flex-wrap items-center gap-2">
       {children}
-      {onReload && <button type="button" className="app-secondary" onClick={onReload} disabled={loading}>{loading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}{t('تحديث', 'Refresh')}</button>}
+      {onReload && (framed
+        // Under the frame the refresh is a standard quiet button, 40 px on a computer and 44 on a phone (B3.2).
+        ? <Button tone="quiet" busy={loading} icon={<RefreshCw aria-hidden="true" />} onClick={onReload}>{t('تحديث', 'Refresh')}</Button>
+        : <button type="button" className="app-secondary" onClick={onReload} disabled={loading}>{loading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}{t('تحديث', 'Refresh')}</button>)}
     </div>
   </div>;
 }

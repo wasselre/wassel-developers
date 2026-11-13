@@ -11,7 +11,7 @@
  *
  * The bar tells the shell its section names (shellTrail.ts), so the breadcrumb names the open section.
  */
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { icons } from '@/components/ui/standard/icons';
@@ -36,6 +36,17 @@ export interface WorkspaceTab {
  * screen readers.
  */
 export type SectionTitle = 'own' | 'shown' | 'hidden';
+
+/**
+ * True inside a section whose title the frame draws (title 'shown'): the section's own heading then leaves out its
+ * eyebrow and title and keeps only its line of description and its actions (DB-UI-1, F2, B2.4).
+ */
+const FrameTitle = createContext(false);
+
+/** Whether the workspace frame already draws this section's title (its h1). */
+export function useFrameDrawsTitle(): boolean {
+  return useContext(FrameTitle);
+}
 
 const TEXT = {
   ar: { more: 'المزيد', moreSections: 'المزيد من الأقسام', moreCount: (n: number) => `المزيد: ${n} أقسام` },
@@ -228,7 +239,7 @@ export function WorkspaceFrame({ label, tabs, active, tools, title = 'shown', ch
       <WorkspaceSectionBar label={label} tabs={tabs} active={active} tools={tools} />
       {open && title === 'shown' && <PageTop title={open.label} phone={narrow} />}
       {open && title === 'hidden' && <h1 className="standard-visually-hidden">{open.label}</h1>}
-      {children}
+      <FrameTitle.Provider value={Boolean(open) && title === 'shown'}>{children}</FrameTitle.Provider>
     </div>
   );
 }

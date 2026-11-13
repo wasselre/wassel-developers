@@ -499,3 +499,15 @@
 .shell-frame .standard-page-top--phone h1 {
   font-size: var(--standard-text-24);
 }
+
+/* DB-UI-1: under the frame's title a section's own heading keeps only its line of description, in shade at 14 px
+   (A1, B2.2), right under the title. */
+.shell-frame .app-work-heading p.app-work-heading__text {
+  margin-top: 0;
+  color: var(--standard-shade);
+  font-size: var(--standard-text-14);
+}
+
+.shell-frame .app-work-heading {
+  align-items: center;
+}

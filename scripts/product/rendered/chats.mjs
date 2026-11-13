@@ -732,10 +732,18 @@ async function warmUp(page, origin) {
     ['?screen=template&record=project', '.chats-page, .standard-frame, h1'],
     ['?screen=portal', '[role="dialog"]'],
   ];
+  // Now and then the very first page of a fresh Vite stays blank (seen 5 times in about 30 runs, cause not found:
+  // possibly a reload Vite announces over the socket the preview refuses). Each page is loaded again until it
+  // renders, within the same 3 minutes; the steps after it never reload.
   for (const [query, ready] of pages) {
     await page.setViewportSize({ width: 1366, height: 900 });
-    await page.goto(`${origin}${PREVIEW}${query}`, { waitUntil: 'load', timeout: 180000 });
-    await page.locator(ready).first().waitFor({ state: 'visible', timeout: 180000 });
+    const deadline = Date.now() + 180000;
+    for (let attempt = 1; ; attempt += 1) {
+      await page.goto(`${origin}${PREVIEW}${query}`, { waitUntil: 'load', timeout: 180000 });
+      const shown = await page.locator(ready).first().waitFor({ state: 'visible', timeout: 30000 }).then(() => true, () => false);
+      if (shown) break;
+      if (Date.now() > deadline) throw new Error(`warm-up: ${PREVIEW}${query} did not render in 3 minutes (${attempt} loads)`);
+    }
   }
   // The pages a conversation opens on demand (lazy), transformed now rather than inside a step's wait.
   await page.evaluate(async (paths) => { for (const path of paths) await import(/* @vite-ignore */ path); }, [

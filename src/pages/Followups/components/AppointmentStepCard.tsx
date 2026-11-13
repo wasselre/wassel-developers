@@ -84,7 +84,7 @@ export default function AppointmentStepCard({ mode, appointmentId, isAr, onResch
         )}
         {mode === 'recovery' && (
           <Button tone="secondary" icon={<MapPin aria-hidden="true" />} onClick={onRecordVisit}>
-            {isAr ? 'زار المشروع — سجّل الزيارة' : 'They visited — record the visit'}
+            {isAr ? 'سجّل الزيارة' : 'Record the visit'}
           </Button>
         )}
       </div>

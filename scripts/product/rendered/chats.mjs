@@ -243,7 +243,7 @@ async function checkInbox(page, origin, width, lang) {
     // FCL-UI-2: «+1» rides in the late chip, so the task's type keeps its room.
     if (!(await page.locator('.chats-task .standard-status-chip').first().textContent()).includes('+1')) throw new Error(`${label}: the phone task bar's late chip does not say «+1»`);
     const typeWidth = await page.locator('.chats-task__title').evaluate((e) => e.getBoundingClientRect().width);
-    if (typeWidth < 24) throw new Error(`${label}: the phone task bar's type is ${Math.round(typeWidth)} px wide`);
+    if (typeWidth < 80) throw new Error(`${label}: the phone task bar's type is ${Math.round(typeWidth)} px wide`);
     await page.locator('.chats-task__toggle').click();
   }
   const more = page.locator('.chats-task__more button');
@@ -607,25 +607,41 @@ async function checkLaptop(page, origin, [width, height], lang) {
   console.log(`ok ${label}: messages ${hidden.thread} px with the top section hidden (the default), ${shown.thread} px shown with every control whole and the rest under «المزيد»; the message box in view`);
 }
 
-/** FCL-UI-2: on a phone the task bar's late chip, with its «· +1», stays one line inside its own box. */
-async function checkPhoneTaskChip(page, origin, width, lang) {
-  const label = `chats-task-chip-${width}-${lang}`;
-  await open(page, origin, width, `?open=client${lang === 'en' ? '&lang=en' : ''}`);
-  const chip = page.locator('.chats-task .standard-status-chip').first();
-  await chip.waitFor({ state: 'visible' });
+/**
+ * FCL-UI-2: the task bar's row holds all its parts: every child of .chats-task__row lies inside the row and the window,
+ * the late chip (with «+1» on a phone) is one line in its box, and the task's type keeps at least `minType` px.
+ */
+async function checkTaskRow(page, origin, [width, height], lang, frame = false) {
+  const label = `chats-task-row-${width}x${height}-${lang}${frame ? '-sales' : ''}`;
+  await page.evaluate(() => { try { localStorage.clear(); } catch { /* none */ } });
+  await open(page, origin, width, `?open=client${frame ? '&frame=sales' : ''}${lang === 'en' ? '&lang=en' : ''}`, height);
+  const row = page.locator('.chats-task__row');
+  await row.waitFor({ state: 'visible' });
   await settle(page, label);
-  const fit = await chip.evaluate((e) => {
-    const r = e.getBoundingClientRect();
-    const row = e.closest('.chats-task__row').getBoundingClientRect();
-    const text = document.createRange();
-    text.selectNodeContents(e);
-    const lines = [...text.getClientRects()].map((x) => Math.round(x.top)).filter((v, i, a) => a.indexOf(v) === i).length;
-    return { text: e.textContent.trim(), height: r.height, scroll: e.scrollWidth - e.clientWidth, lines, inRow: r.left >= row.left - 0.5 && r.right <= row.right + 0.5 };
+  const m = await row.evaluate((r) => {
+    const box = r.getBoundingClientRect();
+    const out = [...r.children].flatMap((c) => {
+      const b = c.getBoundingClientRect();
+      if (!b.width) return [];
+      const inside = b.left >= box.left - 0.5 && b.right <= box.right + 0.5 && b.left >= -0.5 && b.right <= window.innerWidth + 0.5;
+      return inside ? [] : [`${c.textContent.trim().slice(0, 24)} ${Math.round(b.left)}-${Math.round(b.right)} (row ${Math.round(box.left)}-${Math.round(box.right)})`];
+    });
+    const chip = r.querySelector('.standard-status-chip');
+    const cb = chip?.getBoundingClientRect();
+    return {
+      out, over: r.scrollWidth - r.clientWidth, rowWidth: Math.round(box.width),
+      chip: chip ? { text: chip.textContent.trim(), height: Math.round(cb.height), over: chip.scrollWidth - chip.clientWidth } : null,
+      type: Math.round(r.querySelector('.chats-task__title')?.getBoundingClientRect().width ?? 0),
+      action: r.querySelector('.chats-task__action')?.textContent.trim(),
+    };
   });
-  if (!fit.text.includes('+1')) throw new Error(`${label}: the late chip «${fit.text}» does not say «+1»`);
-  if (fit.scroll > 1 || fit.height > 34 || !fit.inRow) throw new Error(`${label}: the late chip «${fit.text}» does not fit its box (${Math.round(fit.height)} px tall, ${fit.scroll} px over)`);
-  const type = await page.locator('.chats-task__title').evaluate((e) => e.getBoundingClientRect().width);
-  console.log(`ok ${label}: the late chip «${fit.text}» is one line in its box; the type keeps ${Math.round(type)} px`);
+  if (m.out.length || m.over > 1) throw new Error(`${label}: the task bar's parts leave the row (${m.over} px over): ${m.out.join(' | ')}`);
+  if (!m.chip || m.chip.height > 34 || m.chip.over > 1) throw new Error(`${label}: the late chip «${m.chip?.text}» is not one line in its box`);
+  const phone = isPhone(width);
+  if (phone && !m.chip.text.includes('+1')) throw new Error(`${label}: the phone's late chip «${m.chip.text}» does not say «+1»`);
+  // About 6em of the 16 px type (a phone keeps at least 5em, 80 px).
+  if (m.type < (phone ? 80 : 96)) throw new Error(`${label}: the task's type is ${m.type} px wide`);
+  console.log(`ok ${label}: row ${m.rowWidth} px holds every part; chip «${m.chip.text}» one line; type ${m.type} px; action «${m.action}»`);
 }
 
 /** BW-FCL-1: on a computer the project page opened from a chat sits beside the app's side menu, not under it. */
@@ -733,7 +749,11 @@ async function main() {
     }
     for (const size of [[1280, 800], [1366, 768], [1366, 900]]) for (const lang of ['ar', 'en']) await checkLaptop(page, server.origin, size, lang);
     for (const lang of ['ar', 'en']) await checkLaptopLayer(page, server.origin, lang);
-    for (const width of [360, 390]) for (const lang of ['ar', 'en']) await checkPhoneTaskChip(page, server.origin, width, lang);
+    for (const width of [360, 390]) for (const lang of ['ar', 'en']) await checkTaskRow(page, server.origin, [width, 844], lang);
+    for (const lang of ['ar', 'en']) {
+      await checkTaskRow(page, server.origin, [1366, 900], lang);
+      await checkTaskRow(page, server.origin, [1280, 800], lang, true);
+    }
     if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
     console.log('ok chats preview: no request to another origin, /api or /rest');
     console.log('Chats rendered checks passed.');

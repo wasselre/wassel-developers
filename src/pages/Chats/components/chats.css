@@ -577,7 +577,17 @@ button.chats-template:focus-visible { outline: 2px solid var(--standard-copper);
 .chats-task--compact .chats-task__row > .standard-status-chip,
 .chats-task--compact .chats-task__row > span:has(> .standard-status-chip) { flex: none; white-space: nowrap; }
 .chats-task--compact .chats-task__row .standard-status-chip { white-space: nowrap; }
-.chats-task--compact .chats-task__toggle { min-width: 3em; }
+/* The type keeps about 6em of the row (FCL-UI-2); on a phone the chip and the action are short to make room. */
+.chats-task--compact .chats-task__title { min-width: 5em; }
+@media (max-width: 767px) {
+  .chats-task--compact { padding-inline: var(--standard-space-12); }
+  .chats-task--compact .chats-task__row { gap: var(--standard-space-4); }
+}
+/* On a computer the one-row task bar (a short pane) keeps its whole type and lets the rest wrap under it. */
+@media (min-width: 768px) {
+  .chats-task--compact .chats-task__row { flex-wrap: wrap; }
+  .chats-task--compact .chats-task__toggle { flex: 1 0 auto; max-width: 100%; }
+}
 .chats-task__badge {
   flex: none; padding: 0 var(--standard-space-8); border-radius: var(--standard-radius-chip);
   background: var(--standard-sand); color: var(--standard-shade); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold);

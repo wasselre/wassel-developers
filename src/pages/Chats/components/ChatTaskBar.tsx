@@ -114,10 +114,14 @@ export default function ChatTaskBar({
     </span>
   );
   // FCL-UI-2: on a phone the «+N» of the other open tasks rides in the late chip, so the task's type keeps its room.
-  const phoneCount = compact && phone && others.length > 0;
+  const phoneRow = compact && phone;
+  const phoneCount = phoneRow && others.length > 0;
+  // FCL-UI-2: the phone's one row says how late in short («متأخرة 2س» / "2h late"); the full words are read out.
   const late = lateBy > 60_000 && (
     <StatusChip tone="danger">
-      <Num>{lateWords(lateBy, language)}</Num>
+      {phoneRow
+        ? <><span aria-hidden="true"><Num>{shortLate(lateBy, isAr)}</Num></span><span className="standard-visually-hidden">{lateWords(lateBy, language)}</span></>
+        : <Num>{lateWords(lateBy, language)}</Num>}
       {phoneCount && <> · {count}</>}
     </StatusChip>
   );
@@ -141,8 +145,9 @@ export default function ChatTaskBar({
           {t('chats.task.suggested_chip', { outcome: outcomeLabel(live, isAr) })}
         </Button>
       ) : (
-        <Button tone="secondary" onClick={() => onRecordOutcome(null, false)}>
-          {t('chats.task.record_outcome')}
+        <Button tone="secondary" onClick={() => onRecordOutcome(null, false)} aria-label={phoneRow ? t('chats.task.record_outcome') : undefined}>
+          {/* A phone's one row: «النتيجة» / "Outcome"; read out in full. */}
+          {phoneRow ? (isAr ? 'النتيجة' : 'Outcome') : t('chats.task.record_outcome')}
         </Button>
       )}
     </span>
@@ -189,4 +194,13 @@ export default function ChatTaskBar({
       {reasonLine}
     </div>
   );
+}
+
+/** How late, short, for a phone's one row: «متأخرة 2س» / "2h late" (days ي/d, hours س/h, minutes د/m). */
+export function shortLate(milliseconds: number, isAr: boolean): string {
+  const minutes = Math.max(1, Math.floor(milliseconds / 60_000));
+  const hours = Math.floor(milliseconds / 3_600_000);
+  const days = Math.floor(milliseconds / 86_400_000);
+  const [amount, ar, en] = days ? [days, 'ي', 'd'] : hours ? [hours, 'س', 'h'] : [minutes, 'د', 'm'];
+  return isAr ? `متأخرة ${amount}${ar}` : `${amount}${en} late`;
 }

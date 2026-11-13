@@ -90,13 +90,13 @@ describe('DynamicField maps every field type to the standard pieces', () => {
   });
 });
 
-describe('adding a choice is a record-form action (RV-5)', () => {
-  it('compact and inline boxes only pick from the existing choices', () => {
+describe('who may add a choice (RV-5, RV-6)', () => {
+  it('compact boxes on other screens keep «إضافة خيار» (RV-6); only allowCreateOption={false} hides it', () => {
     setup();
     const field = { id: 's', name: 's', type: 'dropdown', label_ar: 'الحالة', label_en: 'Status', required: false, order: 1, section_id: 's', width: 'half', show_in_table: false, options: [{ id: 'o', value: 'a', label_ar: 'أ', label_en: 'A' }] } as unknown as ModelField;
     expect(renderToStaticMarkup(<DynamicField field={field} value="a" onChange={() => undefined} />)).toContain('إضافة خيار');
-    expect(renderToStaticMarkup(<DynamicField field={field} value="a" onChange={() => undefined} compact />)).not.toContain('إضافة خيار');
-    expect(renderToStaticMarkup(<DynamicField field={field} value="a" onChange={() => undefined} allowCreateOption={false} />)).not.toContain('إضافة خيار');
+    expect(renderToStaticMarkup(<DynamicField field={field} value="a" onChange={() => undefined} compact />)).toContain('إضافة خيار');
+    expect(renderToStaticMarkup(<DynamicField field={field} value="a" onChange={() => undefined} compact allowCreateOption={false} />)).not.toContain('إضافة خيار');
   });
 });
 

@@ -86,9 +86,9 @@ interface DynamicFieldProps {
    */
   onPatch?: (patch: Record<string, unknown>) => void;
   /**
-   * RV-5: whether this box may add a new choice to the field for everyone. Adding choices is a record-form action;
-   * compact and inline uses (table cells, other screens' boxes) only pick from the existing choices. Defaults to
-   * true on the form and false when `compact`.
+   * RV-5 / RV-6: whether this box may add a new choice to the field for everyone. True by default, compact
+   * included (QuickVisit, bulk edit, the finder and other screens keep it, as on main); the records table's inline
+   * cells pass false, since inline editing only picks from the existing choices.
    */
   allowCreateOption?: boolean;
 }
@@ -217,7 +217,7 @@ export default function DynamicField({
   // In compact mode the column header already shows the field title — strip
   // placeholders so empty cells don't echo the same label on every row.
   const placeholder = compact ? '' : label;
-  const canCreateOption = allowCreateOption ?? !compact;
+  const canCreateOption = allowCreateOption ?? true;
   const labelId = useLabelId();
 
   // Bilingual W3b: existing translatable fields on saved records edit through

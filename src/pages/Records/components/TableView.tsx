@@ -637,7 +637,7 @@ function InlineInput({
       // The same pieces as the form (UI-REC-4): up to seven choices as buttons with «إضافة خيار», more in a picker.
       return (
         <div onClick={(e) => e.stopPropagation()} className="min-w-56">
-          <DynamicField field={field} value={value} onChange={onChange} compact modelId={modelId} recordId={recordId} />
+          <DynamicField field={field} value={value} onChange={onChange} compact allowCreateOption={false} modelId={modelId} recordId={recordId} />
         </div>
       );
 

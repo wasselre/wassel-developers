@@ -1147,7 +1147,6 @@ export const modulesConfig = {
       "requires": [],
       "alwaysOn": false,
       "pages": [
-        "marketing_ad_reviews",
         "marketing_spend"
       ],
       "apiPrefixes": [

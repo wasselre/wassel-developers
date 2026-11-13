@@ -27,6 +27,10 @@ describe('the retired Settings pages', () => {
 
   it('take out of Roles only the permissions that open nothing else', () => {
     for (const key of ['translations.manage', 'content_intelligence.view']) expect(keyRetired(key)).toBe(true);
+    // The ad review queue was removed (owner, 13 November 2026); ads.spend_view still opens Spend.
+    expect(keyRetired('ads.review')).toBe(true);
+    expect(PAGE_GRANTS.marketing_ad_reviews).toBeUndefined();
+    expect(keyRetired('ads.spend_view')).toBe(false);
     // geo.manage also decides who edits cities and districts. The AI use page came back for
     // clients on 2026-11-03 (docs/ai-billing.md), so Roles offers its keys again.
     for (const key of ['geo.manage', 'audit.view', 'health.view', 'website.view', 'users.manage', 'ai.usage_view', 'ai.usage_manage', 'ai.billing_pay']) expect(keyRetired(key)).toBe(false);

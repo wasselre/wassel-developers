@@ -44,8 +44,8 @@ Existing companies are grandfathered: every module is entitled for them, so noth
 
 ## Social publishing, paid ads and connections (2026-11-12)
 
-- **`paid_ads`** owns the ad pages (`marketing_ad_reviews`, `marketing_spend`), the `ads.*` Marketing
-  permissions (`ads.review`, `ads.spend_view`) and the ad configs (`config/ad-platforms.json`,
+- **`paid_ads`** owns the ad page (`marketing_spend`), the `ads.*` Marketing
+  permissions (`ads.spend_view`; `ads.review` is retired since the ad review was removed on 13 November 2026) and the ad configs (`config/ad-platforms.json`,
   `config/ads-billing.json`, `config/marketing-compliance.json`, `config/meta-ads.json`).
   `config/ad-platforms.json` also carries the TikTok and Snapchat `organicEnabled` switches, but a config has
   one owner and most of the file is about ads.

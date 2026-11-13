@@ -743,7 +743,7 @@
       "sale": "base",
       "requires": [],
       "alwaysOn": false,
-      "pages": ["marketing_ad_reviews", "marketing_spend"],
+      "pages": ["marketing_spend"],
       "apiPrefixes": ["/api/meta"],
       "permissionPrefixes": [
         { "kind": "any", "prefix": "ad_links." },

@@ -48,7 +48,7 @@ describe('the workspace follows the developer’s path', () => {
     const social = WORKSPACE_TABS.find((t) => t.key === 'social')!;
     expect(tabDestination(social, analyst)).toBe('/m/social/results');
     expect(visibleLinks(social, analyst).map((l) => l.to)).toEqual(['/m/social/results']);
-    // campaigns.view also reads the connections list (marketing_connections); spend and reviews have their own keys.
+    // campaigns.view also reads the connections list (marketing_connections); spend has its own key.
     expect(visibleLinks(WORKSPACE_TABS.find((t) => t.key === 'ads'), role(['campaigns.view'])).map((l) => l.to)).toEqual(['/m/campaigns', '/m/connections']);
     expect(visibleTabs(role([]))).toEqual([]);
   });
@@ -59,10 +59,13 @@ describe('the workspace follows the developer’s path', () => {
     expect(tabDestination(ads, rulesOnly)).toBe('/m/rules');
     expect(visibleLinks(ads, rulesOnly).map((l) => l.to)).toEqual(['/m/rules']);
 
-    const reviewer = role(['ads.review']);
-    expect(visibleTabs(reviewer).map((t) => t.key)).toEqual(['ads']);
-    expect(tabDestination(ads, reviewer)).toBe('/m/ad-reviews');
-    expect(visibleLinks(ads, role(['ads.spend_view', 'ads.review'])).map((l) => l.to)).toEqual(['/m/spend', '/m/ad-reviews']);
+    const spendOnly = role(['ads.spend_view']);
+    expect(visibleTabs(spendOnly).map((t) => t.key)).toEqual(['ads']);
+    expect(tabDestination(ads, spendOnly)).toBe('/m/spend');
+    // Wassel no longer reviews ads (owner, 13 November 2026): ads.review opens no tab or link.
+    expect(visibleTabs(role(['ads.review']))).toEqual([]);
+    expect(visibleLinks(ads, role(['ads.spend_view', 'ads.review'])).map((l) => l.to)).toEqual(['/m/spend']);
+    expect(ads.links.some((l) => l.to === '/m/ad-reviews')).toBe(false);
     expect(tabOfPath('/m/spend')?.key).toBe('ads');
     expect(linkOfPath(ads, '/m/connections')?.to).toBe('/m/connections');
 

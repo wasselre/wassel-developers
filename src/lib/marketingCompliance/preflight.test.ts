@@ -4,7 +4,6 @@ import {
   DEFAULT_COMPLIANCE_SETTINGS,
   issueText,
   normalizeDigits,
-  normalizeRegaLicence,
   noopPolicyReader,
   publicHttpsLandingUrl,
   runMarketingPreflight,
@@ -13,48 +12,35 @@ import {
 } from './preflight';
 
 const input = (patch: Partial<PreflightInput> = {}): PreflightInput => ({
-  kind: 'post', isProperty: true, regaLicence: '1234567', captionText: 'ترخيص الإعلان 1234567',
+  kind: 'post', captionText: 'شقق جديدة في الرياض',
   settings: { ...DEFAULT_COMPLIANCE_SETTINGS }, ...patch,
 });
 const codes = (value: Partial<PreflightInput>) => runMarketingPreflight(input(value)).blocked.map(issue => issue.code);
 
-describe('REGA preflight', () => {
-  it('normalizes both Arabic digit sets without changing ASCII digits', () => {
+describe('no REGA licence and no Wassel review (owner decision, 13 November 2026)', () => {
+  it('passes a post with no licence in the caption or anywhere else', () => {
+    expect(runMarketingPreflight(input({ captionText: 'تصميم المشروع' }))).toEqual({ blocked: [], warnings: [] });
+    expect(runMarketingPreflight(input({ captionText: '' }))).toEqual({ blocked: [], warnings: [] });
+  });
+
+  it('lets a first campaign at or above SAR 5,000 be turned on with no licence and no review', () => {
+    for (const amountSar of [0, 4999.99, 5000, 40000]) {
+      expect(runMarketingPreflight(input({ kind: 'campaign', captionText: '', amountSar }))).toEqual({ blocked: [], warnings: [] });
+    }
+  });
+
+  it('has no review or licence settings left to configure', () => {
+    expect(DEFAULT_COMPLIANCE_SETTINGS).toEqual({ banned_phrases: [] });
+  });
+
+  it('still normalizes both Arabic digit sets for the phrase check', () => {
     expect(normalizeDigits('١٢٣٤٥٦٧٨٩٠ ۱۲۳۴۵۶۷۸۹۰ 123')).toBe('1234567890 1234567890 123');
-    expect(normalizeRegaLicence('  ١٢٣٤٥٦٧  ')).toBe('1234567');
-    expect(codes({ regaLicence: '۱۲۳۴۵۶۷', captionText: 'الترخيص ۱۲۳۴۵۶۷' })).toEqual([]);
   });
 
-  it.each(['123456', '1234567890123', 'REGA-1234567', '123 4567', '١٢٣abc'])('refuses malformed licence %s', regaLicence => {
-    expect(codes({ regaLicence })).toContain('rega_malformed');
-  });
-
-  it('requires a licence when the property link is absent or unknown, even for a system owner', () => {
-    expect(codes({ regaLicence: '' })).toEqual(['rega_missing']);
-    expect(codes({ isProperty: undefined, regaLicence: '', isSystemOwner: true })).toEqual(['rega_missing']);
-    expect(codes({ isProperty: false, regaLicence: '', captionText: '' })).toEqual([]);
-    const missing = runMarketingPreflight(input({ regaLicence: '' })).blocked[0];
-    expect(missing.message).toBe('أضف رقم ترخيص الإعلان العقاري من هيئة العقار في حقل ترخيص المحتوى أو في بطاقة المشروع قبل الجدولة');
-    expect(issueText(missing, false)).toContain('or on the project card');
-  });
-
-  it('words the licence blockers for a campaign around its ads', () => {
-    const missing = runMarketingPreflight(input({ kind: 'campaign', regaLicence: '' })).blocked[0];
-    expect(issueText(missing, false)).toContain("this campaign's ads carry");
-    const hidden = runMarketingPreflight(input({ kind: 'campaign', captionText: '' })).blocked.find(issue => issue.code === 'rega_not_displayed');
-    expect(issueText(hidden!, false)).toBe("Confirm that the licence number is shown in this campaign's ads");
-  });
-
-  it('requires the normalized licence in the caption unless the designer confirmed it on the picture', () => {
-    expect(codes({ captionText: 'تصميم المشروع' })).toEqual(['rega_not_displayed']);
-    expect(codes({ captionText: 'تصميم المشروع', pictureHasRega: true })).toEqual([]);
-    expect(codes({ captionText: 'تصميم المشروع', pictureHasRega: false })).toEqual(['rega_not_displayed']);
-    expect(codes({ captionText: '12345678' })).toEqual(['rega_not_displayed']);
-    expect(codes({ regaLicence: '۱۲۳۴۵۶۷', captionText: 'الرقم ١٢٣٤٥٦٧' })).toEqual([]);
-    const shown = runMarketingPreflight(input({ captionText: '' })).blocked[0];
-    expect(shown.message).toBe('اكتب رقم الترخيص في نص المنشور');
-    expect(issueText(shown, false)).toBe('Write the licence number in the post caption');
-    expect(issueText(shown, true)).toBe('اكتب رقم الترخيص في نص المنشور');
+  it('shows each issue in the reader language', () => {
+    const issue = runMarketingPreflight(input({ captionText: 'عائد مضمون' })).blocked[0];
+    expect(issueText(issue, true)).toContain('عائد مضمون');
+    expect(issueText(issue, false)).toContain('Remove the banned promotional phrase');
   });
 });
 
@@ -81,30 +67,14 @@ describe('landing-page policy', () => {
   });
 });
 
-describe('campaign wording and human review', () => {
+describe('campaign wording', () => {
   it.each(BUILT_IN_BANNED_PHRASES)('blocks built-in banned phrase %s', phrase => {
     expect(codes({ captionText: `عرض ${phrase} اليوم` })).toContain('banned_phrase');
   });
 
   it('merges configured phrases, folds case and whitespace, and never removes the built-ins', () => {
-    expect(codes({ captionText: 'A   very\nspecial offer', settings: { ...DEFAULT_COMPLIANCE_SETTINGS, banned_phrases: ['very SPECIAL offer'] } })).toContain('banned_phrase');
-    expect(codes({ captionText: 'Guaranteed Return', settings: { ...DEFAULT_COMPLIANCE_SETTINGS, banned_phrases: [] } })).toContain('banned_phrase');
-  });
-
-  it('requires first-campaign review only when that setting is enabled', () => {
-    expect(runMarketingPreflight(input({ kind: 'campaign', isFirstCampaign: true })).needsWasselReview).toBe(true);
-    expect(runMarketingPreflight(input({ kind: 'campaign', isFirstCampaign: true, settings: { ...DEFAULT_COMPLIANCE_SETTINGS, first_campaign_review: false } })).needsWasselReview).toBe(false);
-  });
-
-  it('uses an inclusive budget threshold and accepts only an approved review', () => {
-    expect(runMarketingPreflight(input({ kind: 'campaign', amountSar: 5000 })).needsWasselReview).toBe(true);
-    expect(runMarketingPreflight(input({ kind: 'campaign', amountSar: 4999.99 })).needsWasselReview).toBe(false);
-    expect(runMarketingPreflight(input({ kind: 'campaign', amountSar: 5000, hasApprovedReview: true })).needsWasselReview).toBe(false);
-    expect(runMarketingPreflight(input({ kind: 'post', amountSar: 9000, isFirstCampaign: true })).needsWasselReview).toBe(false);
-  });
-
-  it('never lets an owner flag bypass a campaign review', () => {
-    expect(runMarketingPreflight(input({ kind: 'campaign', amountSar: 5000, isSystemOwner: true })).needsWasselReview).toBe(true);
+    expect(codes({ captionText: 'A   very\nspecial offer', settings: { banned_phrases: ['very SPECIAL offer'] } })).toContain('banned_phrase');
+    expect(codes({ captionText: 'Guaranteed Return', settings: { banned_phrases: [] } })).toContain('banned_phrase');
   });
 });
 
@@ -115,8 +85,9 @@ describe('advisory policy reader', () => {
   });
 
   it('adds advisory findings as warnings only and cannot clear existing blocks', async () => {
-    const before = runMarketingPreflight(input({ regaLicence: '' }));
-    const result = await withPolicyAdvice(input({ regaLicence: '' }), before, {
+    const before = runMarketingPreflight(input({ captionText: 'عائد مضمون' }));
+    expect(before.blocked).not.toEqual([]);
+    const result = await withPolicyAdvice(input({ captionText: 'عائد مضمون' }), before, {
       read: async () => [{ code: 'wording', message: 'راجع صياغة العرض' }],
     });
     expect(result.blocked).toEqual(before.blocked);

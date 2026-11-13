@@ -10,7 +10,6 @@ import { Tabs } from '@/components/ui/standard/Tabs';
 import { inventoryTotals, STATUS_OPTIONS } from '@/lib/inventory/commercial';
 import { fieldByCandidates, optionsFor, type ProjectView } from '@/lib/projects/projectView';
 import { useSignedImage } from '@/lib/projects/useSignedImage';
-import { ProjectRegaLicenceCard } from '@/pages/Marketing/compliance/ProjectRegaLicenceCard';
 import { FilesTab } from '@/pages/Projects/components/ProjectExtraTabs';
 import UnitsInventory from '@/pages/Projects/components/UnitsInventory';
 import PaymentPlansTabPane from '@/pages/Records/components/PaymentPlansTabPane';
@@ -83,10 +82,6 @@ export function ProjectPage({ project, model, units, tab, onTab, onBack, backTo 
 
   const overview = (
     <div className="inventory-project-grid">
-      {/* «inventory-legacy»: the shared pieces not yet on the standard (PARITY G8). */}
-      <div className="inventory-project-grid__wide inventory-legacy">
-        <ProjectRegaLicenceCard key={project.raw.id} record={project.raw} />
-      </div>
       <section className="inventory-panel" aria-label={project.name ?? t.projectTabs.overview}>
         <ProjectImage view={project} />
         <p className="inventory-paragraph">{String(data.description ?? data.project_description ?? '—')}</p>

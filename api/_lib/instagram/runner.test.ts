@@ -11,16 +11,16 @@ const file={asset_id:uuid(2),file_id:uuid(3),bucket:'test',path:'approved.jpg',m
 const job:Job={id:uuid(1),execution_id:uuid(4),content_id:uuid(5),publication_id:uuid(6),status:'publishing',lease_token:uuid(7),create_attempted_at:null,provider_id:null,snapshot:{platform:'instagram',scheduled_at:new Date(Date.now()+86400000).toISOString(),caption:'The approved caption',files:[file]}};
 const team:provider.Team={id:account.teamId,organizationId:account.organizationId,socialAccounts:[{id:account.bundleAccountId,type:'INSTAGRAM',externalId:account.externalId,username:account.handle}]};
 const post:provider.ProviderPost={id:uuid(8),teamId:account.teamId,organizationId:account.organizationId,referenceKey:`app-ig-${job.id}`,status:'SCHEDULED',socialAccounts:[{socialAccountId:account.bundleAccountId}]};
-function fixture(current = true, compliance: {licence?:string|null;pictureHasRega?:boolean} = {}) {
+function fixture(current = true) {
   const writes:{action:string;payload:Record<string,unknown>}[]=[];
   type Row=Record<string,unknown>;
   const tables:Record<string,Row[]>={
     files:[{id:file.file_id,storage_bucket:file.bucket,storage_path:file.path,mime_type:file.mime_type,size_bytes:file.size_bytes,content_etag:null}],
     mos_assets:[{id:file.asset_id,file_id:file.file_id,kind:'design',mime_type:file.mime_type,size_bytes:100}],
-    mos_content:[{id:job.content_id,project_id:null,campaign_id:null,rega_ad_licence:compliance.licence===undefined?'1234567':compliance.licence,data:{caption:job.snapshot.caption,picture_has_rega:compliance.pictureHasRega!==false}}],
+    // No REGA licence anywhere: Wassel does not check licences (owner, 13 November 2026).
+    mos_content:[{id:job.content_id,project_id:null,campaign_id:null,data:{caption:job.snapshot.caption}}],
     mos_campaigns:[],records:[],
-    app_marketing_compliance_settings:[{id:true,first_campaign_review:true,review_threshold_sar:5000,banned_phrases:[]}],
-    app_ad_reviews:[],
+    app_marketing_compliance_settings:[{id:true,banned_phrases:[]}],
   };
   function from(name:string) {
     let rows=[...(tables[name]??[])];
@@ -60,13 +60,13 @@ describe('Instagram capability',()=>{
     expect(f.writes.map(w=>w.action)).toEqual(['attempt','finish']);
     expect(f.writes[1]!.payload.status).toBe('scheduled');
   });
-  it('refuses missing REGA compliance before media preparation or provider creation',async()=>{
-    const f=fixture(true,{licence:null,pictureHasRega:false});
-    await runJob(f.db,job,f.fake);
+  it('refuses a banned phrase before media preparation or provider creation',async()=>{
+    const f=fixture(true);
+    await runJob(f.db,{...job,snapshot:{...job.snapshot,caption:'Guaranteed return on every unit'}},f.fake);
     expect(f.fake.upload).not.toHaveBeenCalled();expect(f.fake.create).not.toHaveBeenCalled();
     expect(f.writes.map(w=>w.action)).toEqual(['finish']);
     expect(f.writes[0]!.payload.status).toBe('error');
-    expect(String(f.writes[0]!.payload.error)).toContain('أضف رقم ترخيص الإعلان العقاري');
+    expect(String(f.writes[0]!.payload.error)).toContain('guaranteed return');
   });
   it('holds stale content before any upload; current content proceeds',async()=>{
     const stale=fixture(false);await runJob(stale.db,job,stale.fake);

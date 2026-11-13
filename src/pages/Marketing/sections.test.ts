@@ -22,7 +22,6 @@ describe('the three sections', () => {
   it('own their pages', () => {
     expect(sectionOfPath('/m/campaigns/abc')?.key).toBe('ads');
     expect(sectionOfPath('/m/spend')?.key).toBe('ads');
-    expect(sectionOfPath('/m/ad-reviews')?.key).toBe('ads');
     expect(sectionOfPath('/m/connections')?.key).toBe('ads');
     expect(sectionOfPath('/m/publishing')?.key).toBe('social');
     expect(sectionOfPath('/m/content/abc')?.key).toBe('social');

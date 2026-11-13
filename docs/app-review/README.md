@@ -34,7 +34,7 @@ The plan's reasons: most reviews need a recording of a finished feature. Meta is
 
 - **Address:** `https://wd-test-wassel1.vercel.app`. Every recording, reviewer login, Connect and test post uses this address only.
 - **Name no other company.** A recording, form, use-case text or screenshot must not show or name any customer company. Check the company switcher, page titles and sample data before recording.
-- **Sample data:** use clearly fake projects, clients and captions on the test company. Use a test REGA advertising licence number (7 to 12 digits) entered on a test project.
+- **Sample data:** use clearly fake projects, clients and captions on the test company. Wassel does not check REGA licences or review ads (owner, 13 November 2026): each client answers for its own licences under Wassel's terms, so no licence number is needed.
 - **Posts and ads go only to Wassel's own test accounts.** Never connect a customer's Page, profile or ad account for a recording.
 - **Real spend needs the owner's yes for that test, with an amount.** The plan suggests SAR 40 for one day. Otherwise campaigns stay paused.
 - **Reviewer login:** the owner creates a reviewer account on the test company and gives it to each platform through that platform's own form. The deployed sign-in review is blocked on this Mac until the owner restores `.fleet/test.json` (BUILD-DECISIONS 2d-2). Do not create accounts as a workaround.
@@ -81,7 +81,7 @@ Give these through the test company's Marketing roles. Never use a system owner,
 - `publishing.schedule` and `publishing.publish`: schedule and send posts (`/m/publishing`).
 - `campaigns.view`, `campaigns.manage`, `campaigns.push`, `campaigns.activate`, `campaigns.budget`: campaigns (`/m/campaigns`).
 - `ads.spend_view`: the spend statement (`/m/spend`).
-- `ads.review`: the Wassel ad-review queue (`/m/ad-reviews`). Only a Wassel system owner who holds `ads.review` can approve or reject, and never the person who asked; record the approval as that second person. The rule above about not using a system owner applies to the person making the main recording.
+- There is no ad-review step: Wassel does not approve its clients' ads (owner, 13 November 2026). The old `ads.review` key opens nothing and Roles no longer offers it.
 
 ## What every platform asks for that does not exist yet
 

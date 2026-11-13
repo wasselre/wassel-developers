@@ -47,12 +47,11 @@ export const WORKSPACE_TABS: WorkspaceTab[] = [
   },
   {
     key: 'ads', to: '/m/campaigns', ar: 'الإعلانات', en: 'Ads', Icon: Megaphone, page: 'marketing_ads',
-    owns: ['/m/campaigns', '/m/rules', '/m/spend', '/m/ad-reviews', '/m/connections'],
+    owns: ['/m/campaigns', '/m/rules', '/m/spend', '/m/connections'],
     links: [
       { to: '/m/campaigns', ar: 'الحملات', en: 'Campaigns', page: 'marketing_ads', owns: ['/m/campaigns'] },
       { to: '/m/rules', ar: 'القواعد', en: 'Rules', page: 'marketing_rules', owns: ['/m/rules'] },
       { to: '/m/spend', ar: 'الإنفاق', en: 'Spend', page: 'marketing_spend', owns: ['/m/spend'] },
-      { to: '/m/ad-reviews', ar: 'مراجعة الإعلانات', en: 'Ad reviews', page: 'marketing_ad_reviews', owns: ['/m/ad-reviews'] },
       { to: '/m/connections', ar: 'الحسابات المتصلة', en: 'Connections', page: 'marketing_connections', owns: ['/m/connections'] },
     ],
   },

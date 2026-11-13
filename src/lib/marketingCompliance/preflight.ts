@@ -1,20 +1,17 @@
+/**
+ * The pre-publication check (F6). Owner decision, 13 November 2026: Wassel does not approve its clients'
+ * ads and does not check their REGA licence. Each client is responsible for its own licences under
+ * Wassel's terms. What remains is the copy (banned promotional phrases) and the landing-page link.
+ */
 export interface ComplianceSettings {
-  first_campaign_review: boolean;
-  review_threshold_sar: number;
   banned_phrases: string[];
 }
 
 export interface PreflightInput {
   kind: 'post' | 'campaign';
-  isProperty?: boolean;
-  regaLicence?: string;
   captionText: string;
-  pictureHasRega?: boolean;
   landingUrl?: string;
   amountSar?: number;
-  isFirstCampaign?: boolean;
-  hasApprovedReview?: boolean;
-  isSystemOwner?: boolean;
   settings: ComplianceSettings;
 }
 
@@ -34,7 +31,6 @@ export function issueText(issue: Issue, ar: boolean): string {
 export interface PreflightResult {
   blocked: Issue[];
   warnings: Issue[];
-  needsWasselReview: boolean;
 }
 
 export interface PolicyAdvisory {
@@ -48,22 +44,12 @@ export interface PolicyReader {
 
 export const noopPolicyReader: PolicyReader = { read: async () => [] };
 export const DEFAULT_COMPLIANCE_SETTINGS: ComplianceSettings = {
-  first_campaign_review: true,
-  review_threshold_sar: 5000,
   banned_phrases: [],
 };
 export const BUILT_IN_BANNED_PHRASES = ['عائد مضمون', 'guaranteed return', 'أرباح مضمونة'];
 
 export function normalizeDigits(value: string): string {
   return value.replace(/[\u0660-\u0669\u06F0-\u06F9]/g, digit => String('\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9'.indexOf(digit) % 10));
-}
-
-export function normalizeRegaLicence(value: string | null | undefined): string {
-  return normalizeDigits(value?.trim() ?? '');
-}
-
-export function validRegaLicence(value: string | null | undefined): value is string {
-  return /^\d{7,12}$/.test(normalizeRegaLicence(value));
 }
 
 function normalizedPhrase(value: string): string {
@@ -108,34 +94,9 @@ export function publicHttpsLandingUrl(value: string | null | undefined): URL | n
   }
 }
 
-function captionHasLicence(caption: string, licence: string): boolean {
-  const normalized = normalizeDigits(caption);
-  return new RegExp(`(^|[^0-9])${licence}([^0-9]|$)`).test(normalized);
-}
-
 export function runMarketingPreflight(input: PreflightInput): PreflightResult {
   const blocked: Issue[] = [];
   const warnings: Issue[] = [];
-  const isProperty = input.isProperty !== false;
-  const licence = normalizeRegaLicence(input.regaLicence);
-  const campaign = input.kind === 'campaign';
-  if (isProperty && !licence) {
-    blocked.push(campaign ? {
-      code: 'rega_missing',
-      message: 'أضف رقم ترخيص الإعلان العقاري الذي تحمله إعلانات هذه الحملة، أو أضفه في بطاقة المشروع، قبل التفعيل',
-      en: "Add the REGA advertising licence number this campaign's ads carry, or add it on the project card, before activation",
-    } : {
-      code: 'rega_missing',
-      message: 'أضف رقم ترخيص الإعلان العقاري من هيئة العقار في حقل ترخيص المحتوى أو في بطاقة المشروع قبل الجدولة',
-      en: 'Add the REGA real-estate advertising licence number in the content licence field or on the project card before scheduling',
-    });
-  } else if (isProperty && !validRegaLicence(licence)) {
-    blocked.push({ code: 'rega_malformed', message: 'رقم ترخيص الإعلان العقاري يجب أن يتكون من 7 إلى 12 رقماً فقط', en: 'The REGA advertising licence must contain 7 to 12 digits only' });
-  } else if (isProperty && input.pictureHasRega !== true && !captionHasLicence(input.captionText ?? '', licence)) {
-    blocked.push(campaign
-      ? { code: 'rega_not_displayed', message: 'أكّد أن رقم الترخيص ظاهر في إعلانات هذه الحملة', en: "Confirm that the licence number is shown in this campaign's ads" }
-      : { code: 'rega_not_displayed', message: 'اكتب رقم الترخيص في نص المنشور', en: 'Write the licence number in the post caption' });
-  }
   if (input.landingUrl?.trim()) {
     if (!publicHttpsLandingUrl(input.landingUrl)) {
       blocked.push({ code: 'landing_url_invalid', message: 'استخدم رابط صفحة هبوط عاماً يبدأ بـ https، وليس عنواناً محلياً أو خاصاً', en: 'Use a public landing-page link that starts with https, not a local or private address' });
@@ -148,12 +109,7 @@ export function runMarketingPreflight(input: PreflightInput): PreflightResult {
   for (const phrase of new Set(banned.map(normalizedPhrase).filter(Boolean))) {
     if (caption.includes(phrase)) blocked.push({ code: 'banned_phrase', message: `احذف العبارة الدعائية المحظورة: ${phrase}`, en: `Remove the banned promotional phrase: ${phrase}` });
   }
-  const amount = Number(input.amountSar ?? 0);
-  const threshold = Number(input.settings?.review_threshold_sar ?? DEFAULT_COMPLIANCE_SETTINGS.review_threshold_sar);
-  const needsWasselReview = input.kind === 'campaign' && input.hasApprovedReview !== true
-    && ((input.settings?.first_campaign_review !== false && input.isFirstCampaign === true)
-      || (Number.isFinite(amount) && amount >= (Number.isFinite(threshold) ? threshold : 5000)));
-  return { blocked, warnings, needsWasselReview };
+  return { blocked, warnings };
 }
 
 export async function withPolicyAdvice(

@@ -107,7 +107,6 @@ const READ_ONLY_RPCS: Readonly<Record<string, readonly string[]>> = {
   app_key_numbers: [],
   app_marketing_ads: ['p_campaign'],
   app_marketing_compliance_context: ['p_kind', 'p_ref', 'p_platform'],
-  app_ad_reviews_list: ['p_status'],
   app_ad_spend_statement: ['p_from', 'p_to'],
   app_social_connections_list: [],
   app_my_duty: ['p_at'],

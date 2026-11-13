@@ -63,13 +63,13 @@ Before recording, on the test company only:
 3. Click «فصل الحساب» / "Disconnect" on a row and show the confirmation text (the token is deleted from the company workspace; the platform account is not deleted). Click «إبقاء الحساب» / "Keep account" unless you mean to reconnect.
 
 **R3. Publish a post (instagram_content_publish, pages_manage_posts)**
-1. Prepare an approved post on a test project with a test REGA licence number.
+1. Prepare an approved post on a test project.
 2. Open `/m/publishing` (Social → Publishing) and click «جدولة منشور» / "Schedule publication".
 3. Choose the approved creative, the channel «إنستغرام» / Instagram, the placement and a Riyadh time a few minutes ahead.
 4. Show the pre-publication check reach «جاهز» / "Ready".
 5. Click «جدولة النشر التلقائي» / "Schedule automatic publishing".
 6. Wait for the post to turn «منشور» / "Published". Open the details and click «فتح المنشور المباشر» / "Open live post".
-7. **The reviewer must see:** the post on the Wassel test Instagram account with the same caption and the licence number on the creative.
+7. **The reviewer must see:** the post on the Wassel test Instagram account with the same caption.
 8. Facebook Page post: **cannot be recorded today**. The publishing screen offers only Instagram, TikTok and Snapchat as channels (`PUBLISHED_PLATFORMS` in `src/pages/Marketing/StudioPublishing.tsx`).
 
 **R4. Insights (instagram_manage_insights)**
@@ -83,14 +83,12 @@ Before recording, on the test company only:
 4. Click «إنشاء جميع الإعلانات متوقفة» / "Create all ads as paused".
 5. **The reviewer must see:** the notice that every ad set, creative and ad was created and verified and stays paused. Then open Meta Ads Manager and show the same campaign, ad sets and ads there, all paused.
 
-**R6. Turn on with pre-flight and review (ads_management)**
+**R6. Turn on with the pre-flight check (ads_management)**
 Only with the owner's yes and an amount (suggested SAR 40 for one day). Otherwise record up to the dialog and click «إلغاء» / "Cancel".
 1. On `/m/campaigns`, on the paused campaign's row, click «تشغيل» / "Turn on".
-2. **The reviewer must see** in the dialog: the warning that it goes live at Meta and spending can start at once, the lifetime budget, the advertising licence field with «أؤكد أن رقم الترخيص ظاهر في إعلانات هذه الحملة» / "I confirm the licence number is shown in this campaign's ads", and the wallet hold notice.
-3. A company's first campaign, or one at or above the review threshold (SAR 5,000), needs Wassel review. Click «إرسال للمراجعة» / "Send for review".
-4. As a Wassel system owner who also holds `ads.review` (a different person from the one who asked for the review), open `/m/ad-reviews`. Show the licence, caption, landing page and budget, click «اعتماد الإعلان» / "Approve ad" and confirm.
-5. Back as the first person, click «تشغيل وبدء الإنفاق» / "Turn on and start spending". Show «أكدت ميتا التغيير.» / "Meta confirmed the change."
-6. Show «إيقاف» / "Pause" straight after, unless the test day was approved.
+2. **The reviewer must see** in the dialog: the warning that it goes live at Meta and spending can start at once, the lifetime budget, the wallet hold notice, and the pre-publication check reaching «جاهز» / "Ready" (the copy and landing page). There is no licence field and no Wassel review: each client answers for its own licences (owner, 13 November 2026).
+3. Click «تشغيل وبدء الإنفاق» / "Turn on and start spending". Show «أكدت ميتا التغيير.» / "Meta confirmed the change."
+4. Show «إيقاف» / "Pause" straight after, unless the test day was approved.
 
 **R7. Results and the spend statement (ads_read)**
 1. On `/m/campaigns`, click «تحديث الأرقام» / "Update numbers". Show spend, conversations and leads.
@@ -101,7 +99,7 @@ Only with the owner's yes and an amount (suggested SAR 40 for one day). Otherwis
 - It never shows or sends a token to the browser; tokens stay in the company's vault.
 - It creates campaigns, ad sets and ads paused. It never turns an ad on by itself. Generic Graph writes are off (`writesEnabled: false`); only pause, resume, rename and lifetime budget, one object at a time.
 - It turns on and raises lifetime budgets only, never daily budgets.
-- A property post or ad without a REGA advertising licence number cannot be scheduled or turned on.
+- It does not check REGA licences or approve ads; each client is responsible for its own licences under Wassel's terms. It does refuse banned promotional phrases and a non-public landing-page link.
 - Its rules watch spend and results and tell people; they never change anything at Meta.
 - It does not read Page followers' personal data, Messenger conversations or comments.
 - It does not create child business accounts or ad accounts today. That step is a dry-run plan only (`scripts/fleet/ads-accounts.mjs`).
@@ -116,7 +114,7 @@ Only with the owner's yes and an amount (suggested SAR 40 for one day). Otherwis
 | Insights import every 15 minutes | Built, off until switched on per company. |
 | Direct Meta organic publishing (Instagram, Facebook) | Built behind `metaOrganicEnabled` and `APP_META_ORGANIC_ENABLED`, off. Instagram is still on bundle.social; Facebook is not selected. |
 | Wallet hold before turning on | Built, off. |
-| Pre-flight and Wassel ad review (`/m/ad-reviews`) | Built. |
+| Pre-flight check (copy and landing page; no licence check or Wassel review since 13 November 2026) | Built. |
 | Spend statement (`/m/spend`) | Built, read-only. |
 | Child business account per client (M2) | Library and dry-run plan only. |
 

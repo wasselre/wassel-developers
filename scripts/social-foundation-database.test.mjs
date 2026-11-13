@@ -308,6 +308,7 @@ describe('compliance and publishing requirements database', () => {
     expect(await service(() => call('app_ad_hold_increase', closedId, 500, null))).toMatchObject({ ok: false, reason: 'hold_closed' });
   });
 
+  // The app no longer asks for or decides reviews (B9, owner 13 November 2026); the left-over function keeps its guard.
   it('lets only Wassel decide a review, never the requester, and records the reviewer', async () => {
     const reviewId = await as(U.manager, () => call('app_ad_review_request', 'campaign', 'campaign-review', 'meta', 5000));
     expect(reviewId).toBeTruthy();
@@ -330,7 +331,7 @@ describe('compliance and publishing requirements database', () => {
     });
   });
 
-  it('lets no company role loosen the review rules, and keeps the licence in record data', async () => {
+  it('keeps the compliance settings read-only to company roles, and the old licence column in place', async () => {
     await as(U.manager, async () => {
       await expect(q(`update app_marketing_compliance_settings set first_campaign_review=false, review_threshold_sar=1e9 where id=true`)).rejects.toThrow(/permission denied/);
       const [settings] = await q('select * from app_marketing_compliance_settings');

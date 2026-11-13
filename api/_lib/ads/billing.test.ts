@@ -35,24 +35,25 @@ function fake({ hold = null as Record<string, unknown> | null, list = [] as Reco
 }
 
 beforeEach(() => {
+  vi.mocked(assertPreflight).mockClear();
   vi.mocked(adsHoldsEnabled).mockReturnValue(false);
   vi.mocked(adsSettlementEnabled).mockReturnValue(false);
-  vi.mocked(assertPreflight).mockResolvedValue({ blocked: [], warnings: [], needsWasselReview: false });
+  vi.mocked(assertPreflight).mockResolvedValue({ blocked: [], warnings: [] });
 });
 afterEach(() => vi.unstubAllEnvs());
 
 describe('activation billing', () => {
-  it('keeps client-owned activation working without a hold but never skips REGA', async () => {
+  it('keeps client-owned activation working without a hold, after the copy check', async () => {
     const f = fake();
     await expect(beforeActivate(f.client, input)).resolves.toBeNull();
     expect(assertPreflight).toHaveBeenCalledWith(f.client, expect.objectContaining({ subjectRef: 'campaign-1', amountSar: 100 }));
     expect(f.rpc).not.toHaveBeenCalled();
   });
 
-  it('refuses on REGA even when holds are off, before any wallet call', async () => {
+  it('refuses a blocked copy check even when holds are off, before any wallet call', async () => {
     const f = fake();
-    vi.mocked(assertPreflight).mockRejectedValue(new Error('أضف رقم ترخيص الإعلان العقاري'));
-    await expect(beforeActivate(f.client, input)).rejects.toThrow('أضف رقم ترخيص الإعلان العقاري');
+    vi.mocked(assertPreflight).mockRejectedValue(new Error('احذف العبارة الدعائية المحظورة'));
+    await expect(beforeActivate(f.client, input)).rejects.toThrow('احذف العبارة الدعائية المحظورة');
     expect(f.rpc).not.toHaveBeenCalled();
   });
 
@@ -96,7 +97,7 @@ describe('activation billing', () => {
       responses: { app_ad_hold_increase: { ok: true, hold_id: 'hold-1', amount_held: 195, additional_held: 65, mode: 'shadow' } },
     });
     await expect(beforeBudgetIncrease(f.client, { ...managed, lifetimeBudgetSar: 150, previousLifetimeBudgetSar: 100 })).resolves.toMatchObject({ amountHeld: 195 });
-    expect(assertPreflight).toHaveBeenCalledWith(f.client, expect.objectContaining({ subjectRef: 'campaign-1', amountSar: 150 }));
+    expect(assertPreflight).not.toHaveBeenCalled();
     expect(f.rpc).toHaveBeenCalledWith('app_ad_hold_increase', { p_hold: 'hold-1', p_lifetime_budget: 150, p_ends_at: input.endsAt });
   });
 
@@ -108,12 +109,11 @@ describe('activation billing', () => {
     expect(f.rpc).not.toHaveBeenCalled();
   });
 
-  it('re-runs the compliance check for the new amount when a budget is raised', async () => {
+  it('raises a budget past SAR 5,000 with no Wassel review (owner, 13 November 2026)', async () => {
     const f = fake();
-    vi.mocked(assertPreflight).mockRejectedValue(new Error('needs Wassel review'));
-    await expect(beforeBudgetIncrease(f.client, { ...input, lifetimeBudgetSar: 40000, previousLifetimeBudgetSar: 4000 })).rejects.toThrow('needs Wassel review');
-    expect(assertPreflight).toHaveBeenCalledWith(f.client, expect.objectContaining({ amountSar: 40000 }));
-    expect(f.rpc).not.toHaveBeenCalled();
+    vi.mocked(assertPreflight).mockRejectedValue(new Error('must not be called'));
+    await expect(beforeBudgetIncrease(f.client, { ...input, lifetimeBudgetSar: 40000, previousLifetimeBudgetSar: 4000 })).resolves.toBeNull();
+    expect(assertPreflight).not.toHaveBeenCalled();
   });
 
   it('opens no Wassel hold on a platform whose spend is not settled', async () => {

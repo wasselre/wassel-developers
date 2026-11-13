@@ -144,6 +144,7 @@ async function holdNeeded(client: BillingClient, input: ActivationBillingInput):
 }
 
 export async function beforeActivate(client: BillingClient, input: ActivationBillingInput): Promise<BillingHold | null> {
+  // The copy and landing-page check. No REGA licence and no Wassel review (owner, 13 November 2026).
   await assertPreflight(client, { ...input.subject, amountSar: input.lifetimeBudgetSar });
   checkedBudget(input.lifetimeBudgetSar);
   if (input.platform === 'meta' && (!input.endsAt || !Number.isFinite(Date.parse(input.endsAt)))) {
@@ -162,8 +163,8 @@ export async function beforeActivate(client: BillingClient, input: ActivationBil
 export async function beforeBudgetIncrease(client: BillingClient, input: BudgetIncreaseInput): Promise<BillingHold | null> {
   checkedBudget(input.lifetimeBudgetSar);
   checkedBudget(input.previousLifetimeBudgetSar);
-  // A larger budget passes the same checks as turning on: crossing the review threshold needs Wassel's approval for the new amount.
-  await assertPreflight(client, { ...input.subject, amountSar: input.lifetimeBudgetSar });
+  // A larger budget changes neither the copy nor the landing page, and Wassel no longer reviews ads by
+  // amount (owner, 13 November 2026), so only the wallet hold below follows the new amount.
   const hold = await existingHold(client, input.platform, input.campaignRef);
   if (hold?.status === 'closed') throw new AdsBillingError(409, 'hold_closed', 'انتهت هذه الحملة وسُوّي إنفاقها. أنشئ حملة جديدة بدلاً من زيادة ميزانيتها.');
   if (!await holdNeeded(client, input)) return null;

@@ -144,9 +144,9 @@ describe('unclear handoff recovery', () => {
           : name === 'mos_assets'
             ? [{ id: file.asset_id, file_id: file.file_id, kind: 'design', mime_type: file.mime_type, size_bytes: 100 }]
             : name === 'mos_content'
-              ? [{ id: job.content_id, project_id: null, campaign_id: null, rega_ad_licence: '1234567', data: { caption: job.snapshot.caption, picture_has_rega: true } }]
+              ? [{ id: job.content_id, project_id: null, campaign_id: null, data: { caption: job.snapshot.caption } }]
               : name === 'app_marketing_compliance_settings'
-                ? [{ id: true, first_campaign_review: true, review_threshold_sar: 5000, banned_phrases: [] }]
+                ? [{ id: true, banned_phrases: [] }]
                 : [];
         let rows = [...source];
         const query = {

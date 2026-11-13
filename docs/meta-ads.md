@@ -41,23 +41,20 @@ One budget change, and one ad set, can carry at most SAR 50,000 of lifetime budg
 
 ## What has to pass before money is spent
 
-Turning on and raising a budget go through the same checks, judged on the platform lifetime budget being asked for (`beforeActivate`, `beforeBudgetIncrease` in `api/_lib/ads/billing.ts`). The Meta campaign has to match exactly one local campaign first. Nothing reaches Meta when a check refuses.
+Turning on and raising a budget go through these checks, on the platform lifetime budget being asked for (`beforeActivate`, `beforeBudgetIncrease` in `api/_lib/ads/billing.ts`). The Meta campaign has to match exactly one local campaign first. Nothing reaches Meta when a check refuses.
 
 1. **Designs still match the project.** If a design's facts changed since approval (`app_marketing_object_stale`), turning on and raising are refused.
-2. **Pre-flight** (`assertPreflight`, below).
+2. **Pre-flight** (`assertPreflight`, below), when turning on. A budget raise changes neither the copy nor the landing page, so it skips it.
 3. **Wallet hold** for a Wassel-managed account (below).
 
-The Paid ads dialog runs the same pre-flight in the browser (`CampaignSpendCheck.tsx`). It shows what is missing, lets a campaign manager (`campaigns.manage`) record the campaign's licence, and sends the campaign for Wassel review at the amount being asked for. The server decides again either way.
+The Paid ads dialog runs the same pre-flight in the browser when turning on (`CampaignSpendCheck.tsx`), and explains the hold and the daily-budget limit. The server decides again either way.
 
 ### Pre-flight
 
 `src/lib/marketingCompliance/preflight.ts` holds the rules, and `api/_lib/marketingCompliance/assertPreflight.ts` loads the facts and enforces them.
 
-- **REGA licence**, required for property ads, with no override. It must be 7 to 12 digits.
-  - For a post, the licence comes from the content's licence field or the project card (`records.data.rega_ad_licence`), and the number must appear in the caption (or the picture must be marked as carrying it).
-  - For a campaign, the licence comes from the campaign manager's confirmation in `app_campaign_rega` (licence and "shown in the ads"), falling back to the project card.
+- **No REGA licence check and no Wassel review** (owner, 13 November 2026). Wassel's terms make each client responsible for its own licences, and Wassel does not approve its clients' ads. Migration `20261112301100_ads_no_licence_or_review.sql` stopped `app_marketing_compliance_context` from returning licence, first-campaign and review facts. The old review and licence records (`app_ad_reviews`, `app_campaign_rega`, `mos_content.rega_ad_licence`) are kept but no longer used, and `ads.review` opens nothing.
 - **Banned phrases**: the built-in list (such as guaranteed returns) plus the company's own.
-- **Wassel review**, for a company's first campaign and for any campaign of SAR 5,000 or more. A company cannot loosen either rule: its stored threshold can only be lower. An approval covers only the amount it was given for, so a larger budget needs a new one. Only a system owner who holds `ads.review` can decide, and never on their own request. The queue is `/m/ad-reviews`.
 - **Landing page**: the link must be a public HTTPS address. With the switch on, the server also sends one HEAD request with manual redirects and an 8-second timeout, and refuses an unreachable page.
 
 ### Wallet hold
@@ -82,7 +79,7 @@ Server environment names only, never values: `META_APP_ID`, `META_APP_SECRET`, `
 
 ## Modules and permissions
 
-- `paid_ads`: `/api/meta`, the review queue and the spend statement, the `ads.*` keys (`ads.review`, `ads.spend_view`) and the Meta, ad-platform, billing and compliance configs.
+- `paid_ads`: `/api/meta`, the spend statement, the `ads.*` keys (`ads.spend_view`; `ads.review` is retired) and the Meta, ad-platform, billing and compliance configs.
 - `social_publishing`: organic posting (`publishing.*`, bundle.social and the social adapters).
 - `marketing`: the workspace itself, `campaigns.*` and `marketing.connections_manage`. One connections page serves organic and ad accounts, and each login then needs the service modules its scopes serve (`api/_lib/connect/modules.ts`).
 

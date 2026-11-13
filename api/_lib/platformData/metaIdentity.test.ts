@@ -12,12 +12,12 @@ const on = {
       google_ads: { enabled: false }, linkedin: { enabled: false }, x: { enabled: false },
     },
   },
-  deletion: { enabled: true, apiPaths: ['/api/platform-data/deletion', '/api/connect/erase'] },
 };
 const meUrl = () => new URL(`https://graph.facebook.com/${metaAds.graphVersion}/me?fields=id`);
 
 describe('permitsMetaIdentity', () => {
-  it('allows exactly GET /me?fields=id while Meta Connect and data deletion are on', () => {
+  it('allows exactly GET /me?fields=id while Meta Connect is on, deletion switch or not', () => {
+    expect(permitsMetaIdentity(meUrl(), 'GET', { ...on, env: { APP_CONNECT_ENABLED: 'true' } })).toBe(true);
     expect(permitsMetaIdentity(meUrl(), 'GET', on)).toBe(true);
     expect(permitsMetaIdentity(meUrl(), 'POST', on)).toBe(false);
     expect(permitsMetaIdentity(new URL(`https://graph.facebook.com/${metaAds.graphVersion}/me?fields=id,name`), 'GET', on)).toBe(false);
@@ -26,10 +26,8 @@ describe('permitsMetaIdentity', () => {
     expect(permitsMetaIdentity(new URL('https://example.test/me?fields=id'), 'GET', on)).toBe(false);
   });
 
-  it('is off when any switch is off', () => {
-    expect(permitsMetaIdentity(meUrl(), 'GET', { ...on, env: { ...on.env, APP_PLATFORM_DATA_DELETION_ENABLED: 'false' } })).toBe(false);
+  it('is off when Meta Connect is off', () => {
     expect(permitsMetaIdentity(meUrl(), 'GET', { ...on, env: { ...on.env, APP_CONNECT_ENABLED: 'false' } })).toBe(false);
-    expect(permitsMetaIdentity(meUrl(), 'GET', { ...on, deletion: { ...on.deletion, enabled: false } })).toBe(false);
     expect(permitsMetaIdentity(meUrl(), 'GET', { ...on, connect: { ...on.connect, platforms: { ...on.connect.platforms, meta: { enabled: false } } } })).toBe(false);
     // The product defaults: everything off.
     expect(permitsMetaIdentity(meUrl(), 'GET', { env: on.env })).toBe(false);
@@ -51,7 +49,7 @@ describe('linkMetaIdentity', () => {
   it('never calls Meta or the database when off, and never fails on a bad answer', async () => {
     const fetcher = vi.fn(async () => Response.json({ id: '218471' }));
     const rpc = vi.fn();
-    expect(await linkMetaIdentity({ rpc } as never, 'fixture-token', ['00000000-0000-4000-8000-000000000001'], { env: on.env, fetch: fetcher as unknown as typeof fetch })).toBe(false);
+    expect(await linkMetaIdentity({ rpc } as never, 'fixture-token', ['00000000-0000-4000-8000-000000000001'], { env: { APP_CONNECT_ENABLED: 'false' }, connect: on.connect, fetch: fetcher as unknown as typeof fetch })).toBe(false);
     expect(fetcher).not.toHaveBeenCalled();
     for (const answer of [Response.json({ id: 'abc' }), Response.json({}), new Response('no', { status: 400 })]) {
       expect(await metaAppScopedUserId('fixture-token', { ...on, fetch: vi.fn(async () => answer) as unknown as typeof fetch })).toBeNull();

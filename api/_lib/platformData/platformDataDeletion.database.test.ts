@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
 
 // 20261112301300: deleting a Meta person's stored platform data, the deletion log and the admin erase.
-// A throwaway PGlite with stand-ins for the access tables and Vault; synthetic data only.
+// A throwaway PGlite with stand-ins for the access tables and Supabase Vault 0.3.1 as deployed: a secrets table
+// and create_secret, and no delete_secret. Synthetic data only.
 let db: PGlite;
 const q = async <T = Record<string, unknown>>(sql: string, args: unknown[] = []) => (await db.query<T>(sql, args)).rows;
 const scalar = async <T = unknown>(sql: string, args: unknown[] = []): Promise<T> => Object.values((await q<Record<string, T>>(sql, args))[0] ?? { v: null })[0] as T;
@@ -25,15 +26,26 @@ CREATE TABLE vault.secrets(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name t
 CREATE VIEW vault.decrypted_secrets AS SELECT id, name, secret AS decrypted_secret FROM vault.secrets;
 CREATE FUNCTION vault.create_secret(p_secret text, p_name text, p_description text) RETURNS uuid LANGUAGE sql AS
   $$ INSERT INTO vault.secrets(secret, name, description) VALUES (p_secret, p_name, p_description) RETURNING id $$;
-CREATE FUNCTION vault.delete_secret(p_name text) RETURNS void LANGUAGE sql AS $$ DELETE FROM vault.secrets WHERE name = p_name $$;
+CREATE TABLE public.app_ad_holds(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), platform text, campaign_ref text, status text);
 `;
 
-async function connect(platform: string, kind: string, externalId: string, parent: string | null = null): Promise<string> {
+const A = '218471';
+const B = '555001';
+let tokenCounter = 0;
+
+async function connect(platform: string, kind: string, externalId: string, parent: string | null = null, mode = 'client_owned'): Promise<string> {
+  tokenCounter += 1;
   return service(() => scalar<string>(
     'select public.app_social_connection_upsert($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
-    [platform, kind, externalId, `Fixture ${externalId}`, ['ads_read'], `fixture-token-${externalId}`, null, parent, 'client_owned', null],
+    [platform, kind, externalId, `Fixture ${externalId}`, ['ads_read'], `fixture-token-${tokenCounter}`, null, parent, mode, null],
   ));
 }
+const link = (person: string, ids: string[]) => service(() => scalar('select public.app_social_identity_link($1,$2,$3)', ['meta', person, ids]));
+const deletePerson = (person: string, code: string) => service(() => scalar<{ status: string; held: boolean }>(
+  'select public.app_platform_data_delete_person($1,$2,$3,$4)', ['meta', person, code, '2010-12-08T19:33:20Z']));
+const erase = (id: string, by: string | null = '00000000-0000-4000-8000-000000000010') => service(() => scalar<Record<string, unknown>>(
+  'select public.app_social_connection_erase($1,$2)', [id, by]));
+const ids = async () => (await q<{ id: string }>('select id from app_social_connections')).map(row => row.id).sort();
 
 beforeAll(async () => {
   db = new PGlite();
@@ -46,12 +58,28 @@ beforeAll(async () => {
   }
 }, 120_000);
 
+beforeEach(async () => {
+  await db.exec('DELETE FROM app_social_connections; DELETE FROM vault.secrets; DELETE FROM app_platform_data_deletions; DELETE FROM app_ad_holds;');
+});
+
 afterAll(async () => { await db?.close(); });
 
-describe('platform data deletion migration', () => {
-  it('adds the erase permission to the roles that could already manage connections', async () => {
+describe('Vault 0.3.1 token deletion', () => {
+  it('disconnect and token rotation drop the old secret without vault.delete_secret', async () => {
+    expect(await scalar("select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'vault' and p.proname = 'delete_secret'")).toBe(0);
+    const id = await connect('facebook', 'page', '9001');
+    await connect('facebook', 'page', '9001');
+    expect(await scalar('select count(*)::int from vault.secrets')).toBe(1);
+    await service(() => scalar('select public.app_social_connection_disconnect($1)', [id]));
+    expect(await scalar('select count(*)::int from vault.secrets')).toBe(0);
+    expect(await scalar('select health from app_social_connections where id = $1', [id])).toBe('revoked');
+  });
+});
+
+describe('platform data deletion', () => {
+  it('leaves the erase permission to the owner: no role receives it', async () => {
     expect(await scalar("select workspace_kind from app_permission_catalog where key = 'marketing.connections_erase'")).toBe('marketing');
-    expect(await scalar("select count(*)::int from app_workspace_role_permissions where permission_key = 'marketing.connections_erase'")).toBe(1);
+    expect(await scalar("select count(*)::int from app_workspace_role_permissions where permission_key = 'marketing.connections_erase'")).toBe(0);
   });
 
   it("deletes only that person's connections, their Vault tokens and children, and logs the code without the id", async () => {
@@ -59,47 +87,91 @@ describe('platform data deletion migration', () => {
     const page = await connect('facebook', 'page', '1001');
     const instagram = await connect('instagram', 'ig_account', '2001', '1001');
     const other = await connect('facebook', 'page', '1002');
-    await service(() => scalar('select public.app_social_identity_link($1,$2,$3)', ['meta', '218471', [business, page]]));
-    await service(() => scalar('select public.app_social_identity_link($1,$2,$3)', ['meta', '555', [other]]));
+    await link(A, [business, page, instagram]);
+    await link('555', [other]);
     expect(await scalar('select count(*)::int from vault.secrets')).toBe(4);
 
-    const status = await service(() => scalar('select public.app_platform_data_delete_person($1,$2,$3,$4)', ['meta', '218471', '7a642750c31ffb0d2b7e', '2010-12-08T19:33:20Z']));
-    expect(status).toBe('completed');
-    const left = await q<{ id: string }>('select id from app_social_connections order by id');
-    expect(left.map(row => row.id)).toEqual([other]);
+    expect(await deletePerson(A, '7a642750c31ffb0d2b7e')).toEqual({ status: 'completed', held: true });
+    expect(await ids()).toEqual([other]);
     expect(await scalar('select count(*)::int from vault.secrets')).toBe(1);
-    expect(await scalar("select count(*)::int from app_social_connection_identities where provider_user_id = '218471'")).toBe(0);
+    expect(await scalar('select count(*)::int from app_social_connection_identities where provider_user_id = $1', [A])).toBe(0);
     const [log] = await q('select * from app_platform_data_deletions where confirmation_code = $1', ['7a642750c31ffb0d2b7e']);
-    expect(log).toMatchObject({ platform: 'meta', source: 'platform_request', status: 'completed', connections_deleted: 3, requested_by: null });
-    expect(JSON.stringify(log)).not.toContain('218471');
-    expect(instagram).toBeTruthy();
+    expect(log).toMatchObject({ platform: 'meta', source: 'platform_request', status: 'completed', held: true, connections_deleted: 3, unlinked_remaining: 0, requested_by: null });
+    expect(JSON.stringify(log)).not.toContain(A);
+
+    // A repeat of the same code returns the first result.
+    expect(await deletePerson(A, '7a642750c31ffb0d2b7e')).toEqual({ status: 'completed', held: true });
   });
 
-  it('is idempotent on the code, records a code even when nothing was held, and reports status', async () => {
-    await connect('facebook', 'page', '1003');
-    expect(await service(() => scalar('select public.app_platform_data_delete_person($1,$2,$3,$4)', ['meta', '218471', '7a642750c31ffb0d2b7e', null]))).toBe('completed');
-    expect(await scalar('select connections_deleted from app_platform_data_deletions where confirmation_code = $1', ['7a642750c31ffb0d2b7e'])).toBe(3);
-    expect(await service(() => scalar('select public.app_platform_data_delete_person($1,$2,$3,$4)', ['meta', '999', '0123456789abcdef0123', null]))).toBe('completed');
-    expect(await scalar('select connections_deleted from app_platform_data_deletions where confirmation_code = $1', ['0123456789abcdef0123'])).toBe(0);
-    expect(await service(() => scalar('select public.app_platform_data_deletion_status($1)', ['0123456789abcdef0123']))).toBe('completed');
+  it('says nothing was held when the person has no rows, and reports status by code', async () => {
+    await link('555', [await connect('facebook', 'page', '1003')]);
+    expect(await deletePerson('999', '0123456789abcdef0123')).toEqual({ status: 'completed', held: false });
+    expect(await ids()).toHaveLength(1);
+    expect(await service(() => scalar('select public.app_platform_data_deletion_status($1)', ['0123456789abcdef0123']))).toEqual({ status: 'completed', held: false });
     expect(await service(() => scalar('select public.app_platform_data_deletion_status($1)', ['ffffffffffffffffffff']))).toBeNull();
-    await expect(service(() => scalar('select public.app_platform_data_delete_person($1,$2,$3,$4)', ['meta', 'abc', '0123456789abcdef0124', null]))).rejects.toThrow(/Invalid deletion request/);
-    await expect(service(() => scalar('select public.app_platform_data_delete_person($1,$2,$3,$4)', ['meta', '1', 'NOT-A-CODE', null]))).rejects.toThrow(/Invalid deletion request/);
+    await expect(deletePerson('abc', '0123456789abcdef0124')).rejects.toThrow(/Invalid deletion request/);
+    await expect(deletePerson('1', 'NOT-A-CODE')).rejects.toThrow(/Invalid deletion request/);
   });
 
-  it('lets the admin erase one connection and the accounts under it, with a log row', async () => {
-    const page = await connect('facebook', 'page', '1010');
-    await connect('instagram', 'ig_account', '2010', '1010');
-    const before = await scalar<number>('select count(*)::int from app_social_connections');
-    const by = '00000000-0000-4000-8000-000000000010';
-    const code = await service(() => scalar<string>('select public.app_social_connection_erase($1,$2)', [page, by]));
+  it('never reports completed while client-owned Meta rows with no recorded person remain', async () => {
+    const mine = await connect('facebook', 'page', '1004');
+    await link(A, [mine]);
+    await connect('facebook', 'page', '1005');
+    await connect('facebook', 'page', '1006', null, 'wassel_managed');
+    expect(await deletePerson(A, 'aaaaaaaaaaaaaaaaaaa1')).toEqual({ status: 'unverified', held: true });
+    expect(await q('select status, unlinked_remaining, completed_at from app_platform_data_deletions where confirmation_code = $1', ['aaaaaaaaaaaaaaaaaaa1']))
+      .toEqual([{ status: 'unverified', unlinked_remaining: 1, completed_at: null }]);
+  });
+
+  it("moves a re-stored Page to the newer person, so A's deletion keeps B's live connection", async () => {
+    const businessA = await connect('meta', 'business', 'fixture-business-a');
+    const pageForA = await connect('facebook', 'page', '1010');
+    await link(A, [businessA, pageForA]);
+    // B connects the same Page: the upsert keeps the row and replaces its token with B's.
+    const businessB = await connect('meta', 'business', 'fixture-business-b');
+    const pageForB = await connect('facebook', 'page', '1010');
+    expect(pageForB).toBe(pageForA);
+    await link(B, [businessB, pageForB]);
+    expect(await q('select provider_user_id from app_social_connection_identities where connection_id = $1', [pageForB])).toEqual([{ provider_user_id: B }]);
+
+    expect(await deletePerson(A, 'bbbbbbbbbbbbbbbbbbb1')).toEqual({ status: 'completed', held: true });
+    expect(await ids()).toEqual([businessB, pageForB].sort());
+    expect(await scalar('select health from app_social_connections where id = $1', [pageForB])).toBe('connected');
+    expect(await scalar("select count(*)::int from vault.secrets where name like 'social_connection:' || $1 || ':%'", [pageForB])).toBe(1);
+  });
+});
+
+describe('admin erase', () => {
+  it('erases one connection and the accounts under it, with a log row', async () => {
+    const page = await connect('facebook', 'page', '1020');
+    await connect('instagram', 'ig_account', '2020', '1020');
+    const keep = await connect('facebook', 'page', '1021');
+    const result = await erase(page);
+    expect(result).toMatchObject({ erased: true });
+    const code = result.confirmation_code as string;
     expect(code).toMatch(/^[0-9a-f]{20}$/);
-    expect(await scalar('select count(*)::int from app_social_connections')).toBe(before - 2);
-    expect(await scalar("select count(*)::int from vault.secrets where name like 'social_connection:' || $1 || ':%'", [page])).toBe(0);
+    expect(await ids()).toEqual([keep]);
+    expect(await scalar('select count(*)::int from vault.secrets')).toBe(1);
     expect((await q('select * from app_platform_data_deletions where confirmation_code = $1', [code]))[0]).toMatchObject({
-      platform: 'facebook', source: 'company_admin', status: 'completed', connections_deleted: 2, requested_by: by,
+      platform: 'facebook', source: 'company_admin', status: 'completed', held: true, connections_deleted: 2,
+      requested_by: '00000000-0000-4000-8000-000000000010',
     });
-    await expect(service(() => scalar('select public.app_social_connection_erase($1,$2)', [page, by]))).rejects.toThrow(/not found/);
+    await expect(erase(page)).rejects.toThrow(/not found/);
+  });
+
+  it('refuses Wassel-managed accounts', async () => {
+    const managed = await connect('meta', 'ad_account', 'act_1', null, 'wassel_managed');
+    expect(await erase(managed)).toEqual({ erased: false, reason: 'wassel_managed' });
+    expect(await ids()).toEqual([managed]);
+  });
+
+  it('refuses an ad account while campaigns on its platform still hold money, and lists them', async () => {
+    const account = await connect('meta', 'ad_account', 'act_2');
+    await q("insert into app_ad_holds(platform, campaign_ref, status) values ('meta','camp-b','open'),('meta','camp-a','open'),('meta','camp-old','closed'),('tiktok','camp-t','open')");
+    expect(await erase(account)).toEqual({ erased: false, reason: 'running_campaigns', campaigns: ['camp-a', 'camp-b'] });
+    expect(await ids()).toEqual([account]);
+    await q("update app_ad_holds set status = 'closed' where platform = 'meta'");
+    expect(await erase(account)).toMatchObject({ erased: true });
   });
 
   it('keeps every new function and table away from signed-in people', async () => {
@@ -110,6 +182,7 @@ describe('platform data deletion migration', () => {
         'select * from app_social_connection_identities',
         "select public.app_platform_data_deletion_status('0123456789abcdef0123')",
         "select public.app_social_connection_erase('00000000-0000-4000-8000-000000000011', null)",
+        "select public.app_social_identity_link('meta', '1', '{}')",
       ]) await expect(q(sql)).rejects.toThrow(/permission denied/);
     } finally {
       await db.exec('RESET ROLE');

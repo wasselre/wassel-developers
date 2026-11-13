@@ -35,9 +35,10 @@ beforeAll(async () => {
       LANGUAGE plpgsql AS $$ DECLARE v_id uuid; BEGIN
         INSERT INTO vault.secrets(name,secret,description) VALUES(p_name,p_secret,p_description) RETURNING id INTO v_id; RETURN v_id;
       END $$;
-    CREATE FUNCTION vault.delete_secret(p_name text) RETURNS void LANGUAGE sql AS $$ DELETE FROM vault.secrets WHERE name=p_name $$;
   `);
   await db.exec(read('_social_connections.sql'));
+  // Supabase Vault 0.3.1 has no delete_secret; 20261112301300 makes token deletion work without it.
+  await db.exec(read('_platform_data_deletion.sql'));
 
   await db.exec(`CREATE FUNCTION public.app_instagram_service(p_action text,p_payload jsonb) RETURNS jsonb
     LANGUAGE plpgsql AS $$ BEGIN

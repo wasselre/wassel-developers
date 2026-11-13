@@ -54,3 +54,17 @@ export async function verifyDeletionSignature(
   const expected = hex(await hmac(await deletionKey(secret), `${timestamp}.${body}`));
   return sameText(expected, match[2]!);
 }
+
+function hexText(bytes: ArrayBuffer): string {
+  return hex(new Uint8Array(bytes));
+}
+
+/**
+ * The confirmation code for one platform request: the first 20 hex characters of HMAC-SHA256(key,
+ * "<platform>:<user id>:<issued_at>"). The same request always gets the same code, so a retry or a replay
+ * (scripts/fleet/meta-data-deletion-replay.mjs) finds the first result. No company or id can be read from it.
+ */
+export async function deletionConfirmationCode(secret: string, platform: 'meta', userId: string, issuedAt: number): Promise<string> {
+  const key = await crypto.subtle.importKey('raw', await deletionKey(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return hexText(await crypto.subtle.sign('HMAC', key, encoder.encode(`${platform}:${userId}:${issuedAt}`))).slice(0, 20);
+}

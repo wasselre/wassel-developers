@@ -41,7 +41,17 @@ export interface DeletionDeps {
   nowSeconds?: () => number;
 }
 
-/** Answers `{ known, status }` only: never which connections, accounts or counts. */
+export type DeletionOutcome = { status: 'completed' | 'unverified' | 'failed'; held: boolean };
+
+/** The database's `{ status, held }`, or null for anything else. */
+export function readOutcome(value: unknown): DeletionOutcome | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const row = value as Record<string, unknown>;
+  if (!['completed', 'unverified', 'failed'].includes(row.status as string) || typeof row.held !== 'boolean') return null;
+  return { status: row.status as DeletionOutcome['status'], held: row.held };
+}
+
+/** Answers `{ known, status, held }` only: never which connections, accounts or counts. */
 export async function handlePlatformDataDeletion(req: Request, deps: DeletionDeps): Promise<Response> {
   const env = deps.env ?? process.env;
   if (req.method !== 'POST') return json(405, { error: 'method_not_allowed' });
@@ -64,7 +74,8 @@ export async function handlePlatformDataDeletion(req: Request, deps: DeletionDep
   if (request.action === 'status') {
     const { data, error } = await db.rpc('app_platform_data_deletion_status', { p_code: request.confirmation_code });
     if (error) return json(503, { error: 'status_unavailable' });
-    return json(200, typeof data === 'string' ? { known: true, status: data } : { known: false });
+    const outcome = readOutcome(data);
+    return json(200, outcome ? { known: true, ...outcome } : { known: false });
   }
   const { data, error } = await db.rpc('app_platform_data_delete_person', {
     p_platform: request.platform,
@@ -72,6 +83,7 @@ export async function handlePlatformDataDeletion(req: Request, deps: DeletionDep
     p_code: request.confirmation_code,
     p_requested_at: request.requested_at,
   });
-  if (error || typeof data !== 'string') return json(503, { error: 'deletion_failed' });
-  return json(200, { known: true, status: data });
+  const outcome = readOutcome(data);
+  if (error || !outcome) return json(503, { error: 'deletion_failed' });
+  return json(200, { known: true, ...outcome });
 }

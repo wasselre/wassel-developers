@@ -1,6 +1,6 @@
-import { createHmac } from 'node:crypto';
-import { describe, expect, it, vi } from 'vitest';
-import { combineAnswers, confirmationCode, deletionStatusPage, metaDeletionCallback, PUBLIC_DELETION_PAGE } from './deletion';
+import { createHash, createHmac } from 'node:crypto';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { combineAnswers, confirmationCode, deletionStatusPage, groupedCode, metaDeletionCallback, PUBLIC_DELETION_PAGE, resetStatusThrottles, STATUS_STYLE } from './deletion';
 import { signDeletionBody, verifyDeletionSignature } from './deletionSignature';
 import { parseMetaSignedRequest, SignedRequestError } from './signedRequest';
 
@@ -88,7 +88,7 @@ describe('POST /data-deletion/meta', () => {
         action: 'delete', platform: 'meta', provider_user_id: '218471',
         confirmation_code: '7a642750c31ffb0d2b7e', requested_at: '2010-12-08T19:33:20.000Z',
       });
-      return Response.json({ known: true, status: 'completed' });
+      return Response.json({ known: true, status: 'completed', held: true });
     });
     const response = await metaDeletionCallback(metaPost(`signed_request=${encodeURIComponent(signedRequest())}`), env, fetcher as unknown as typeof fetch);
     expect(response.status).toBe(200);
@@ -100,10 +100,22 @@ describe('POST /data-deletion/meta', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
+  it('gives a tracking code when a company holds the request for a check by hand, never when one did not record it', async () => {
+    const review = companies(origin => Response.json(origin === 'https://beta.app.wassel.re'
+      ? { known: true, status: 'unverified', held: false } : { known: true, status: 'completed', held: false }));
+    const reviewed = await metaDeletionCallback(metaPost(`signed_request=${encodeURIComponent(signedRequest())}`), env, review as unknown as typeof fetch);
+    expect(reviewed.status).toBe(200);
+    expect(await reviewed.json()).toMatchObject({ confirmation_code: '7a642750c31ffb0d2b7e' });
+    for (const answer of [{ known: false }, { known: true, status: 'failed', held: false }]) {
+      const fetcher = companies(() => Response.json(answer));
+      expect((await metaDeletionCallback(metaPost(`signed_request=${encodeURIComponent(signedRequest())}`), env, fetcher as unknown as typeof fetch)).status).toBe(502);
+    }
+  });
+
   it('never confirms while a company has not finished', async () => {
     const fetcher = companies(origin => origin === 'https://beta.app.wassel.re'
       ? new Response('down', { status: 503 })
-      : Response.json({ known: true, status: 'completed' }));
+      : Response.json({ known: true, status: 'completed', held: true }));
     const response = await metaDeletionCallback(metaPost(`signed_request=${encodeURIComponent(signedRequest())}`), env, fetcher as unknown as typeof fetch);
     expect(response.status).toBe(502);
     expect(await response.json()).toEqual({ error: 'deletion_incomplete' });
@@ -136,39 +148,80 @@ describe('POST /data-deletion/meta', () => {
 });
 
 describe('GET /data-deletion/status', () => {
-  const page = (code: string) => new Request(`https://connect.wassel.re/data-deletion/status?code=${code}`);
+  const page = (code: string, address = '203.0.113.7') => new Request(`https://connect.wassel.re/data-deletion/status?code=${code}`, { headers: { 'x-real-ip': address } });
+  beforeEach(() => resetStatusThrottles());
 
   it('shows completed only when every company has the code completed, and links the public page', async () => {
     const fetcher = companies((_origin, body) => {
       expect(body).toEqual({ action: 'status', confirmation_code: '7a642750c31ffb0d2b7e' });
-      return Response.json({ known: true, status: 'completed' });
+      return Response.json({ known: true, status: 'completed', held: true });
     });
     const response = await deletionStatusPage(page('7a642750c31ffb0d2b7e'), env, fetcher as unknown as typeof fetch);
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).toContain('اكتمل الحذف');
     expect(html).toContain('Deletion complete');
-    expect(html).toContain('7a642750c31ffb0d2b7e');
+    expect(html).toContain('7a64 2750 c31f fb0d 2b7e');
     expect(html).toContain(`href="${PUBLIC_DELETION_PAGE}"`);
+    expect(html).toContain('role="status"');
+    expect(html).toContain('وصل · Wassel');
+    const hash = createHash('sha256').update(STATUS_STYLE).digest('base64');
+    expect(response.headers.get('Content-Security-Policy')).toContain(`style-src 'sha256-${hash}'`);
+    expect(STATUS_STYLE).toContain('max-width:40rem');
+  });
+
+  it('says plainly when nothing was held, when Wassel checks by hand, and when it cannot tell', async () => {
+    const held = (state: Record<string, unknown>) => companies(() => Response.json(state));
+    const none = await deletionStatusPage(page('0123456789abcdef0001'), env, held({ known: true, status: 'completed', held: false }) as unknown as typeof fetch);
+    expect(await none.text()).toContain('We hold no data linked to this Meta account');
+    const review = await deletionStatusPage(page('0123456789abcdef0002'), env, held({ known: true, status: 'unverified', held: true }) as unknown as typeof fetch);
+    expect(await review.text()).toContain('Request under review');
+    const down = await deletionStatusPage(page('0123456789abcdef0003'), env, vi.fn(async () => new Response('down', { status: 503 })) as unknown as typeof fetch);
+    expect(down.status).toBe(503);
+    expect(await down.text()).toContain('Status unavailable right now');
+    const off = await deletionStatusPage(page('0123456789abcdef0004'), { ...env, META_DATA_DELETION_ENABLED: 'false' }, vi.fn() as unknown as typeof fetch);
+    expect(await off.text()).toContain('Status unavailable right now');
+  });
+
+  it('asks the companies once per code within the memo, and limits views per address', async () => {
+    const fetcher = companies(() => Response.json({ known: true, status: 'completed', held: true }));
+    await deletionStatusPage(page('0123456789abcdef0005'), env, fetcher as unknown as typeof fetch, 1_000);
+    await deletionStatusPage(page('0123456789abcdef0005'), env, fetcher as unknown as typeof fetch, 2_000);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    let last: Response | null = null;
+    for (let index = 0; index < 21; index += 1) {
+      last = await deletionStatusPage(page(`0123456789abcdef${String(1000 + index)}`, '198.51.100.9'), env, fetcher as unknown as typeof fetch, 5_000);
+    }
+    expect(last!.status).toBe(429);
+    expect(groupedCode('0123456789abcdef0123')).toBe('0123 4567 89ab cdef 0123');
   });
 
   it('combines company answers', () => {
-    const done = { ok: true as const, known: true, status: 'completed' };
-    const unknown = { ok: true as const, known: false, status: null };
-    expect(combineAnswers([done, done])).toBe('completed');
+    const done = { ok: true as const, known: true, status: 'completed', held: true };
+    const empty = { ok: true as const, known: true, status: 'completed', held: false };
+    const unknown = { ok: true as const, known: false, status: null, held: false };
+    expect(combineAnswers([done, empty])).toBe('completed');
+    expect(combineAnswers([empty, empty])).toBe('no_data');
+    expect(combineAnswers([done, { ok: true, known: true, status: 'unverified', held: false }])).toBe('unverified');
     expect(combineAnswers([done, unknown])).toBe('in_progress');
-    expect(combineAnswers([done, { ok: false }])).toBe('in_progress');
+    expect(combineAnswers([done, { ok: false }])).toBe('unavailable');
+    expect(combineAnswers([])).toBe('unavailable');
     expect(combineAnswers([unknown, unknown])).toBe('not_found');
-    expect(combineAnswers([done, { ok: true, known: true, status: 'failed' }])).toBe('failed');
+    expect(combineAnswers([done, { ok: true, known: true, status: 'failed', held: false }])).toBe('failed');
   });
 
-  it('refuses a malformed code without asking any company', async () => {
+  it('refuses a malformed code with its own text, without asking any company', async () => {
     const fetcher = vi.fn();
     for (const code of ['', 'ABC', '<script>', '7a642750c31ffb0d2b7e00']) {
       const response = await deletionStatusPage(page(encodeURIComponent(code)), env, fetcher as unknown as typeof fetch);
       expect(response.status).toBe(400);
-      expect(await response.text()).not.toContain('<script>');
+      const html = await response.text();
+      expect(html).not.toContain('<script>');
+      expect(html).toContain('Incomplete link');
     }
+    const post = await deletionStatusPage(new Request('https://connect.wassel.re/data-deletion/status?code=0123456789abcdef0123', { method: 'POST' }), env, fetcher as unknown as typeof fetch);
+    expect(post.status).toBe(405);
+    expect(await post.text()).toContain('Open this page in a browser.');
     expect(fetcher).not.toHaveBeenCalled();
   });
 

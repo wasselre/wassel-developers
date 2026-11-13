@@ -1,10 +1,11 @@
 # Meta data deletion callback (B12)
 
-Build item B12 of the platform applications plan: Meta's **Data Deletion Request Callback** on the connect
-relay, deleting the person's stored platform data in each company, a status page, and an in-app way for a
-company admin to delete everything stored for one connection.
+Build item B12 of the platform applications plan: Meta's **Data Deletion Request Callback** on the connect relay,
+deleting the person's stored platform data in each company, a status page, and an in-app way for a company admin
+to delete everything stored for one connection.
 
-**Status: built to the published spec, not observed live.** Everything is off by default (§7).
+**Status: built to the published spec, not observed live.** Everything is off by default (§7). It must not be
+switched on before the release gate in §10 passes.
 
 ## 1. Sources (read 13 November 2026)
 
@@ -40,17 +41,19 @@ expiry of a login token, not of the request. No freshness check is needed becaus
 
 ## 3. How a company knows a Meta person's data
 
-Today the registry (`app_social_connections`) did not record who at Meta granted a login: a Meta login's own row
-uses the Wassel user id as `external_id`. So:
+The registry (`app_social_connections`) did not record who at Meta granted a login: a Meta login's own row uses the
+Wassel user id as `external_id`. So:
 
-- After a Meta login stores its rows, `api/connect/callback.ts` reads `GET /{version}/me?fields=id` with the login token
-  (`api/_lib/platformData/metaIdentity.ts`, egress permit `permitsMetaIdentity`: exactly that GET, only while Meta Connect
-  and data deletion are on) and records the id against every row that login stored, in
-  `app_social_connection_identities` (`app_social_identity_link`).
-- This never fails a connection. If the id cannot be read, Meta's request will not find those rows; the admin erase (§6)
-  and Meta's 21-day list are the fallback.
-- **NOT CONFIRMED:** with a *business integration system user* token, whether `/me`'s app-scoped id is the same id Meta
-  puts in the deletion `signed_request` for the person who removed the app. Check it on the first live test.
+- After every Meta login stores its rows, `api/connect/callback.ts` reads `GET /{version}/me?fields=id` with the login
+  token (`api/_lib/platformData/metaIdentity.ts`, egress permit `permitsMetaIdentity`: exactly that GET) and records the
+  id against every row that login stored, in `app_social_connection_identities` (`app_social_identity_link`).
+- This runs **whenever Meta Connect is on**, not only when deletion is on, so the links build up from the first login.
+- A row the login stores again (a Page two people manage) **moves to the newer person**: the link function deletes that
+  row's old links before adding the new one, because the row now holds the newer person's token. A's later deletion
+  therefore does not delete B's live Page.
+- This never fails a connection. If the id cannot be read, the rows stay unlinked, and §5 then reports `unverified`.
+- **NOT CONFIRMED:** with a *business integration system user* token, whether `/me`'s id is the same id Meta puts in
+  the deletion `signed_request` for the person who removed the app. This is release gate 1 (§10).
 
 ## 4. Routing: the stateless relay fans out (design)
 
@@ -61,21 +64,23 @@ relay cannot look up which company holds a person. It asks every company:
 2. The relay verifies `signed_request` with `META_APP_SECRET`, then computes
    `confirmation_code = first 20 hex of HMAC-SHA256(K, "meta:<user_id>:<issued_at>")`, where
    `K = HMAC-SHA256(APP_CONNECT_STATE_SECRET, "wassel/platform-data-deletion/v1")`. The same request always gets the
-   same code, so a retry finds the first result. No company or id is in the code.
+   same code, so a retry or a replay (§10) finds the first result. No company or id can be read from the code.
 3. It posts, concurrently (10 s timeout each), to `<origin>/api/platform-data/deletion` of every origin in
    `DATA_DELETION_COMPANY_ORIGINS`:
    `{"action":"delete","platform":"meta","provider_user_id":"<user_id>","confirmation_code":"<code>","requested_at":"<issued_at ISO>"}`
    with header `X-Wassel-Deletion-Signature: t=<unix>,v1=<hex HMAC-SHA256(K, "<t>.<body>")>`. Companies accept ±300 s.
    `K` is derived, so these signatures can never pass as Connect state tokens signed with the same secret.
-4. Every company deletes what it holds (possibly nothing) and records the code; it answers `{ "known": true, "status": "completed" }`.
-5. Only when **every** company answered `completed` does the relay answer Meta 200
-   `{ "url": "https://connect.wassel.re/data-deletion/status?code=<code>", "confirmation_code": "<code>" }`.
-   Otherwise it answers 502 `{ "error": "deletion_incomplete" }`: Meta never gets a confirmation for data still held.
+4. Each company deletes what it holds and records the code; it answers `{ known: true, status, held }` (§5).
+5. Only when **every** company recorded the request (`completed`, or `unverified` held for a check by hand) does the
+   relay answer Meta 200 `{ "url": "https://connect.wassel.re/data-deletion/status?code=<code>", "confirmation_code": "<code>" }`.
+   The code is a tracking code: whether the data is gone is what the status page says. If any company did not answer,
+   did not know the code or failed, the relay answers 502 `{ "error": "deletion_incomplete" }` and the replay (§10) is
+   the recovery.
 
-Why this design: it needs no new store and no new secret, it reuses the relay's company-origin rule
-(`https://company.app.wassel.re` or `CONNECT_ALLOWED_ORIGINS`), and each company still decides only about its own
-database. The cost: every company learns the app-scoped id of a deletion request, even when it held nothing for
-that person. They are all Wassel's own deployments and the id is deleted again with nothing kept (the log has the code only).
+Why this design: no new store and no new secret, the relay's existing company-origin rule
+(`https://company.app.wassel.re` or `CONNECT_ALLOWED_ORIGINS`), and each company decides only about its own database.
+The cost: every company learns the app-scoped id of a deletion request, even when it held nothing for that person.
+They are all Wassel's own deployments and keep nothing from it (the log has the code only).
 
 `DATA_DELETION_COMPANY_ORIGINS` is the list of every company deployment (fleet operations keeps it in step with the
 fleet registry; up to 200). When `wd-control` exists, a small lookup there can replace the fan-out.
@@ -84,28 +89,62 @@ fleet registry; up to 200). When `wd-control` exists, a small lookup there can r
 
 - `POST /api/platform-data/deletion` (`api/platform-data/deletion.ts`, `api/_lib/platformData/deletion.ts`): machine-only,
   timestamped HMAC as above. In the always-on core module, so a deletion works even if the plan drops marketing.
-  Answers `{ known, status }` only, never accounts or counts.
-- `app_platform_data_delete_person(platform, provider_user_id, code, requested_at)`: idempotent on the code (advisory
-  lock + log row). Deletes every connection linked to that person, plus the accounts under them
-  (an Instagram account under its Page), dropping each Vault token (`app_private.social_connections_erase`).
-  The identity rows go with them (`ON DELETE CASCADE`). Writes one `app_platform_data_deletions` row:
-  code, platform, source `platform_request`, status, `connections_deleted`, times. **No user id.**
-- `{"action":"status","confirmation_code":...}` → `app_platform_data_deletion_status(code)`.
-- What is deleted: tokens in Vault, registry rows, the discovered Pages and Instagram accounts (the discovery cache is
-  those rows), identity links. What stays: ad spend, holds, insights and billing rows (business and financial records,
-  no personal data), and the one-use Connect nonces (random values, no personal data, they expire).
+  Answers `{ known, status, held }` only, never accounts or counts.
+- `app_platform_data_delete_person(platform, provider_user_id, code, requested_at)`, idempotent on the code
+  (advisory lock + log row):
+  - deletes every connection linked to that person, plus the accounts under them (an Instagram account under its
+    Page) unless another person's login stored them last, dropping each Vault token;
+  - the identity rows go with them (`ON DELETE CASCADE`);
+  - returns `completed` with `held` true or false; or **`unverified`** when client-owned Meta rows with no recorded
+    person remain (stored before identities were recorded, or whose `/me` read failed). It never claims completion
+    while such rows exist; Wassel checks them by hand (§10);
+  - writes one `app_platform_data_deletions` row: code, platform, source `platform_request`, status, `held`,
+    `connections_deleted`, `unlinked_remaining`, times. **No user id.**
+- `{"action":"status","confirmation_code":...}` → `app_platform_data_deletion_status(code)` → `{status, held}` or unknown.
+- **Deleted:** tokens in Vault, registry rows, the discovered Pages and Instagram accounts (the discovery cache is those
+  rows), identity links.
+- **Kept, and why:**
+  - ad spend, holds, insights and billing rows: the company's financial records, about its own ad account, with no
+    data about the person;
+  - CRM leads and contacts: the company's own customer records, which it holds as controller under its own policy
+    (leads retrieval is not built yet; B11 must revisit this);
+  - published posts: the company's own content on its own Page, not data received from the person's Meta account;
+  - `connected_by` on rows that stay: a Wassel user id, not Meta data; it goes when the row goes;
+  - one-use Connect nonces: random values that expire.
+- Token deletion: Supabase Vault 0.3.1 on the companies has `create_secret` and `update_secret` but **no
+  `delete_secret`**. This migration replaces `app_private.social_token_drop` with `DELETE FROM vault.secrets WHERE
+  name = …`, which also fixes the released disconnect and token rotation.
 
 ## 6. Admin: delete all stored data for one connection
 
 - `POST /api/connect/erase` with `{ id }` (`api/connect/erase.ts`), permission **`marketing.connections_erase`**
-  ("Delete all stored data for a connected account"), seeded to the roles that hold `marketing.connections_manage`.
-- `app_social_connection_erase(id, by)`: drops the token, deletes the row and the accounts under it, records a log row
-  with source `company_admin` and `requested_by`; returns the confirmation code.
-- Disconnect is unchanged (drops the token, keeps a `revoked` row for history). Erase removes the row too.
-- Screen: `src/components/platformData/EraseConnectionData.tsx` (button + confirmation, hidden without the permission
-  or while `/api/connect/erase` is off). **Not yet placed on `/m/connections`**: another session is changing that page.
-  Place it next to «فصل الحساب» in `ConnectionCard`'s account list (live and revoked rows) with
-  `onErased={code => { setNotice(...code...); void load(); }}` once that work lands.
+  ("Delete all stored data for a connected account"). **Seeded to no role**: it cannot be undone, so system owners
+  (who pass every check) give it to a role in that workspace's Roles settings.
+- `app_social_connection_erase(id, by)` returns `{erased: true, confirmation_code}` after dropping the tokens and
+  deleting the row and the accounts under it, with a log row (source `company_admin`, `requested_by`). It refuses
+  (409) a **Wassel-managed** account, and a set that includes an **ad account while campaigns on that platform still
+  hold wallet money** (open `app_ad_holds`), listing those campaigns. Holds do not record their ad account, so the
+  check is per platform, the stricter side. Scheduled posts keep their account inside job payloads that SQL cannot
+  read reliably, so they are not checked: the dialog says publishing and ads from the account stop (as disconnect does).
+- Disconnect is unchanged (drops the token, keeps a `revoked` row for history). Erase removes the rows too.
+- Screen: `src/components/platformData/EraseConnectionData.tsx`, on the design standard:
+  - the button is hidden without the permission or while `/api/connect/erase` is off; `disabledReason` shows under it (W7);
+  - `ConfirmAction` with **type the account name** before the red button works (P3.3), naming the accounts under it and
+    "publishing and ads from this account stop";
+  - 403 says who can give the permission; 409 lists the campaigns; any other failure says nothing is confirmed deleted
+    yet and the red button retries (P5.3); all in the dialog's failure banner, nothing deleted;
+  - 404 calls `onGone` (show `eraseGoneText`, reload the list);
+  - success calls `onErased(code)`: show `EraseConnectionNotice` (lasting `role="status"`, the code in groups of four,
+    "Copy code"), then reload the list.
+- **Mount plan on `/m/connections` (not done here; the page is being changed by B7, `claude/meta-ad-account-picker-1b893619`):**
+  1. In `ConnectionsPage`, add state `erasedCode` and `goneNotice`; render `EraseConnectionNotice` above the cards when
+     `erasedCode` is set, and the `goneNotice` text in the existing `notice` banner.
+  2. In `ConnectionCard`'s live account `<li>`, right after «فصل الحساب», inside the same `controls &&` guard:
+     `<EraseConnectionData connection={account} accountsUnder={rows.filter(r => r.parent_external_id === account.external_id)} ar={ar} disabled={Boolean(busy)} disabledReason={busy ? <busy text> : undefined} onErased={code => { setErasedCode(code); void load(); }} onGone={() => { setNotice(eraseGoneText(ar)); void load(); }} />`.
+  3. The same on each «فُصلت سابقاً» row, guarded by `controls`.
+  4. Keep `platformDataDeletionCapability.enabled` false until it is mounted and reviewed.
+- Not changed: the shared `ConfirmModal` in `src/components/ui` (claimed by another session); the erase uses the
+  standard `ConfirmAction` instead.
 
 ## 7. Switches and environment
 
@@ -113,7 +152,7 @@ fleet registry; up to 200). When `wd-control` exists, a small lookup there can r
 | --- | --- | --- |
 | Company | `src/lib/isolation/platformDataDeletion.ts` `enabled` (serves `/api/platform-data/deletion`, `/api/connect/erase`) | `false` |
 | Company | env `APP_PLATFORM_DATA_DELETION_ENABLED=true`, and `APP_CONNECT_STATE_SECRET` | not set |
-| Company | `/me` read also needs `APP_CONNECT_ENABLED=true` and Meta enabled in `config/social-connect.json` | off |
+| Company | identity record (`/me`): `APP_CONNECT_ENABLED=true` and Meta enabled in `config/social-connect.json` | off |
 | Relay | env `META_DATA_DELETION_ENABLED=true`, `META_APP_SECRET`, `APP_CONNECT_STATE_SECRET`, `DATA_DELETION_COMPANY_ORIGINS`; optional `CONNECT_RELAY_ORIGIN` (default `https://connect.wassel.re`) | not set |
 
 `META_APP_SECRET` is the secret of the Meta app that holds the callback (the planned "Wassel Marketing" app). It lives
@@ -121,32 +160,77 @@ only on the relay and is never logged or returned.
 
 ## 8. Status page
 
-`GET https://connect.wassel.re/data-deletion/status?code=<20 hex>`: the relay asks every company for the code and shows,
-in Arabic and English, one of: deletion complete (all companies completed); in progress (a company did not answer or
-does not know the code yet); not completed (a company reported failure: contact us with the code); request not found.
-It never names a company. It links the public page https://wassel.re/data-deletion. A malformed code asks no company.
-Each view asks every company once; if the page is abused, add a short cache or a rate limit on the relay.
+`GET https://connect.wassel.re/data-deletion/status?code=<20 hex>`. The relay asks every company for the code and shows,
+in Arabic and English, one of:
+
+| State | When |
+| --- | --- |
+| Deletion complete | every company completed, at least one held data |
+| No data held ("We hold no data linked to this Meta account") | every company completed, none held data |
+| Request under review | a company holds the request as `unverified` (§5): deleted what it found, checking the rest by hand |
+| In progress | some companies have the code, others not yet |
+| Not completed | a company reported failure: contact us with the code |
+| Request not found | no company knows the code |
+| Status unavailable right now | the feature is off, a company did not answer, or the view limit was reached |
+| Incomplete link | the code is missing or malformed (no company is asked) |
+
+It never names a company. Layout: a "وصل · Wassel" line, a `role="status"` card, Arabic first then English, the code in
+groups of four in a monospace block, a link to https://wassel.re/data-deletion. One small inline `<style>` allowed by its
+SHA-256 hash in the CSP; system Arabic fonts; only B1 colours; 40rem wide, centred, 17px text. A 405 page for other methods.
+
+Throttles (best effort, per edge instance): each code's result is kept for 30 seconds, and an address may make 20 views
+a minute that ask the companies (then "Status unavailable", HTTP 429).
 
 ## 9. To register in Meta's App Dashboard (owner)
 
 - **Data Deletion Request URL:** `https://connect.wassel.re/data-deletion/meta`
 - Privacy policy and the public page `https://wassel.re/data-deletion` as before.
 
-## 10. Proving it live (owner, not done)
+## 10. Enabling: release gates and recovery (owner and fleet operations, not done)
 
-1. Deploy the relay with the environment in §7 and the company with its switches on (test company only).
-2. Connect a Wassel test Facebook account through Meta Connect on the test company; confirm a row in
-   `app_social_connection_identities`.
-3. Remove the app from that Facebook account's settings (Settings → Apps and websites) so Meta calls the callback;
-   open the returned status link. Confirm the rows and Vault secrets are gone.
-4. Record whether the `/me` id matched the `user_id` Meta sent (§3, NOT CONFIRMED).
+Release gates, in order. Do not switch the company capability or the relay on before each passes:
+
+1. **Identity match (live).** On the test company, with Meta Connect on, connect a Wassel test Facebook account; confirm
+   a row in `app_social_connection_identities`. Remove the app from that account (Settings → Apps and websites) so Meta
+   calls the callback. **The `user_id` Meta sends must equal the recorded `/me` id.** If it does not (for example with
+   system-user tokens), stop: the design in §3 needs a different routing key.
+2. **Unlinked rows.** Count client-owned Meta rows with no identity on each company. While any exist, every deletion
+   answers `unverified`. Reconnect those accounts (that records the person) or erase them, then re-check.
+3. Deploy the relay with the environment in §7; set `DATA_DELETION_COMPANY_ORIGINS` to every company.
+4. Apply the migration (it also fixes disconnect on Vault 0.3.1), mount the erase button (§6), switch the company
+   capability and env on (test company first).
+5. Open the returned status link; confirm the rows and Vault secrets are gone.
+
+**Recovery when a company was down** (the callback answered 502, or the status page stays "in progress"), and for
+Meta's 21-day list:
+
+```bash
+# Dry run first: prints each id, code and company, sends nothing.
+node scripts/fleet/meta-data-deletion-replay.mjs --user-id <id> --issued-at <unix seconds>
+node scripts/fleet/meta-data-deletion-replay.mjs --ids-file <one id per line> --issued-at <date of the list, unix seconds>
+# Then send, with APP_CONNECT_STATE_SECRET and DATA_DELETION_COMPANY_ORIGINS set:
+FLEET_ALLOW_PROVIDER_WRITES=1 node scripts/fleet/meta-data-deletion-replay.mjs ... --apply
+```
+
+It sends exactly what the relay sends (same signature and code), so companies that already finished answer with their
+first result. It reports each company as deleted, held nothing, unverified (check by hand) or not confirmed, and exits
+1 while any is not confirmed. Run it again for those.
+
+**Unverified requests:** an operator lists `app_platform_data_deletions` rows with status `unverified` and resolves the
+unlinked rows (gate 2); the code's status stays "under review" until then.
 
 ## 11. Tests
 
 - `infra/connect-relay/api/deletion.test.ts`: Meta's documented payload signed as documented; valid, bad signature,
-  tampered payload, wrong algorithm, malformed requests; fan-out and its signature; incomplete deletion → 502; switches;
-  status page states; shared signature vector.
-- `api/_lib/platformData/deletion.test.ts`: the same vector, request parsing, signature, stale and unsigned requests, status.
-- `api/_lib/platformData/metaIdentity.test.ts`, `erase.test.ts`, `src/components/platformData/EraseConnectionData.test.tsx`.
-- `api/_lib/platformData/platformDataDeletion.database.test.ts` (PGlite): the migration, deletion with Vault and children,
-  idempotency, status, admin erase, and no access for signed-in people.
+  tampered payload, wrong algorithm, malformed requests; fan-out and its signature; incomplete or unknown → 502;
+  `unverified` still gets a tracking code; switches; every status state, the style hash, grouping, 405, the memo and
+  the per-address limit; the shared signature vector.
+- `api/_lib/platformData/deletion.test.ts`: the same vector, request parsing, signature, stale and unsigned requests, outcomes.
+- `api/_lib/platformData/metaIdentity.test.ts`, `erase.test.ts`, `src/components/platformData/EraseConnectionData.test.tsx`
+  (typed confirmation, disabled reason, 403/404/409/other, the lasting code notice and copy).
+- `api/_lib/platformData/platformDataDeletion.database.test.ts` (PGlite with Vault 0.3.1, no `delete_secret`): disconnect
+  and rotation drop secrets; deletion with Vault and children; idempotency; held false; `unverified`; two people on one
+  Page; status; admin erase, its refusals; no access for signed-in people.
+- `scripts/social-foundation-database.test.mjs` now models Vault 0.3.1 too and applies this migration.
+- `scripts/fleet/meta-data-deletion-replay.test.mjs`: the replay matches the relay's signature and code, dry run by
+  default, write switch, unconfirmed companies reported.

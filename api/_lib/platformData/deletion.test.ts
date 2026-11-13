@@ -18,7 +18,7 @@ async function post(body: unknown, options: { header?: string | null; at?: numbe
   });
 }
 
-function db(result: { data: unknown; error: unknown } = { data: 'completed', error: null }) {
+function db(result: { data: unknown; error: unknown } = { data: { status: 'completed', held: true }, error: null }) {
   const rpc = vi.fn(async () => result);
   return { rpc, service: () => ({ rpc }) as never };
 }
@@ -53,16 +53,16 @@ describe('POST /api/platform-data/deletion', () => {
     const fake = db();
     const response = await handlePlatformDataDeletion(await post(deleteBody), { service: fake.service, env });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ known: true, status: 'completed' });
+    expect(await response.json()).toEqual({ known: true, status: 'completed', held: true });
     expect(fake.rpc).toHaveBeenCalledWith('app_platform_data_delete_person', {
       p_platform: 'meta', p_provider_user_id: '218471', p_code: code, p_requested_at: '2010-12-08T19:33:20.000Z',
     });
   });
 
   it('reports a status by code, known or not', async () => {
-    const known = db({ data: 'completed', error: null });
+    const known = db({ data: { status: 'unverified', held: false }, error: null });
     const response = await handlePlatformDataDeletion(await post({ action: 'status', confirmation_code: code }), { service: known.service, env });
-    expect(await response.json()).toEqual({ known: true, status: 'completed' });
+    expect(await response.json()).toEqual({ known: true, status: 'unverified', held: false });
     expect(known.rpc).toHaveBeenCalledWith('app_platform_data_deletion_status', { p_code: code });
     const unknown = db({ data: null, error: null });
     const missing = await handlePlatformDataDeletion(await post({ action: 'status', confirmation_code: code }), { service: unknown.service, env });
@@ -90,5 +90,7 @@ describe('POST /api/platform-data/deletion', () => {
     const response = await handlePlatformDataDeletion(await post(deleteBody), { service: failing.service, env });
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ error: 'deletion_failed' });
+    const odd = db({ data: 'completed', error: null });
+    expect((await handlePlatformDataDeletion(await post(deleteBody), { service: odd.service, env })).status).toBe(503);
   });
 });

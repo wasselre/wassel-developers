@@ -24,7 +24,7 @@ https://connect.wassel.re/callback/<platform>
 
 Spec and design: `docs/marketing/providers/meta-data-deletion.md`.
 
-- `POST /data-deletion/meta`: register `https://connect.wassel.re/data-deletion/meta` as the **Data Deletion Request URL** in the Meta app's Basic Settings. It verifies `signed_request` with the app secret, forwards a signed deletion to every company in `DATA_DELETION_COMPANY_ORIGINS` (`/api/platform-data/deletion`), and answers `{ url, confirmation_code }` only when every company finished; otherwise 502.
+- `POST /data-deletion/meta`: register `https://connect.wassel.re/data-deletion/meta` as the **Data Deletion Request URL** in the Meta app's Basic Settings. It verifies `signed_request` with the app secret, forwards a signed deletion to every company in `DATA_DELETION_COMPANY_ORIGINS` (`/api/platform-data/deletion`), and answers `{ url, confirmation_code }` only when every company recorded it (finished, or held for a check by hand); otherwise 502, and `scripts/fleet/meta-data-deletion-replay.mjs` replays it.
 - `GET /data-deletion/status?code=<code>`: the person's status page. It asks the companies again and links `https://wassel.re/data-deletion`.
 
 Environment, all required for these routes (they answer 503 without them):

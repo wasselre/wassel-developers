@@ -31,7 +31,7 @@ describe('POST /api/connect/erase', () => {
     vi.clearAllMocks();
     vi.stubEnv('APP_PLATFORM_DATA_DELETION_ENABLED', 'true');
     mocks.requirePermission.mockResolvedValue(undefined);
-    mocks.rpc.mockResolvedValue({ data: '0123456789abcdef0123', error: null });
+    mocks.rpc.mockResolvedValue({ data: { erased: true, confirmation_code: '0123456789abcdef0123' }, error: null });
   });
   afterEach(() => vi.unstubAllEnvs());
 
@@ -56,6 +56,17 @@ describe('POST /api/connect/erase', () => {
     expect((await connectEraseHandler(request())).status).toBe(404);
     mocks.rpc.mockResolvedValueOnce({ data: null, error: { code: '57014', message: 'timeout' } });
     expect((await connectEraseHandler(request())).status).toBe(503);
+  });
+
+  it('refuses Wassel-managed accounts and accounts with running campaigns with 409', async () => {
+    mocks.rpc.mockResolvedValueOnce({ data: { erased: false, reason: 'wassel_managed' }, error: null });
+    const managed = await connectEraseHandler(request());
+    expect(managed.status).toBe(409);
+    expect(await managed.json()).toMatchObject({ reason: 'wassel_managed' });
+    mocks.rpc.mockResolvedValueOnce({ data: { erased: false, reason: 'running_campaigns', campaigns: ['camp-1', 2] }, error: null });
+    const running = await connectEraseHandler(request());
+    expect(running.status).toBe(409);
+    expect(await running.json()).toMatchObject({ reason: 'running_campaigns', campaigns: ['camp-1'] });
   });
 
   it('stays off without its runtime switch', async () => {

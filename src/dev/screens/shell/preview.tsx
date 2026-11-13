@@ -15,7 +15,7 @@ import { LEGAL_SECTIONS } from '@/pages/Legal/sections';
 import { PM_SECTIONS } from '@/pages/PropertyManagement/sections';
 import { salesTabs } from '@/pages/Sales/components/SalesSectionBar';
 import SalesToolsMenu from '@/pages/Sales/components/SalesToolsMenu';
-import { sections as SALES_SECTIONS, SimpleViewNotice } from '@/pages/Sales/SalesWorkspace';
+import { SalesWhatsAppFrame, sections as SALES_SECTIONS, SimpleViewNotice } from '@/pages/Sales/SalesWorkspace';
 import { useAppStore } from '@/stores/appStore';
 import '@/index.css';
 import '@/lib/i18n';
@@ -36,7 +36,7 @@ if (!import.meta.env.DEV) throw new Error('Shell design preview is development-o
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
  */
 const params = new URLSearchParams(window.location.search);
-const SCREENS = ['sales', 'simple', 'simple-hidden', 'hr', 'property', 'legal', 'finance', 'client', 'new-client', 'inventory', 'settings'] as const;
+const SCREENS = ['sales', 'simple', 'simple-hidden', 'hr', 'property', 'legal', 'finance', 'client', 'new-client', 'inventory', 'settings', 'whatsapp'] as const;
 type Screen = typeof SCREENS[number];
 const screen: Screen = SCREENS.find((value) => value === params.get('screen')) ?? 'sales';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
@@ -91,6 +91,7 @@ const PATHS: Record<Screen, string> = {
   'new-client': '/model/clients/new?returnTo=%2Fsales-workspace%2Fclients',
   inventory: '/projects-inventory',
   settings: '/settings',
+  whatsapp: '/sales-workspace/whatsapp',
 };
 
 function tabsFor(path: string, ar: boolean): { label: string; tabs: WorkspaceTab[]; tools?: React.ReactNode } | null {
@@ -114,6 +115,17 @@ function Body() {
   const narrow = useNarrowScreen();
   const workspace = tabsFor(pathname, ar);
   const sample = <p className="design-shell__sample">{ar ? 'محتوى القسم التجريبي' : 'Sample section content'}</p>;
+  if (screen === 'whatsapp') {
+    // A full-height screen: the WhatsApp inbox fills what is left of the viewport under the bars. The stand-in carries
+    // the embedded ChatsSplitPage list's own classes, so the page must not scroll at all.
+    return (
+      <SalesWhatsAppFrame isAr={ar} visible={SALES_SECTIONS}>
+        <div className="chats-split h-[calc(var(--app-height)-8rem)] rounded-2xl border border-sand/20 md:static md:z-auto md:h-[calc(100vh-8rem)] md:shrink-0 md:min-h-0 md:rounded-2xl md:border md:border-sand/20 flex flex-col overflow-hidden bg-white" data-full-height="true">
+          {sample}
+        </div>
+      </SalesWhatsAppFrame>
+    );
+  }
   if (workspace) {
     const active = pathname.split('/')[2];
     if (screen === 'simple-hidden' && active === 'overview') {
@@ -156,7 +168,7 @@ function Shell() {
         <Header onMenuClick={() => setMenuOpen(true)} authAvailable />
         <main className="safe-bottom px-4 md:px-8 py-6">
           {/* The workspaces sit in the Sales look's wrapper, as in the app; record pages and other pages do not. */}
-          {['sales-workspace', 'hr', 'property-management', 'legal', 'finance'].includes(PATHS[screen].split('/')[1]!)
+          {screen !== 'whatsapp' && ['sales-workspace', 'hr', 'property-management', 'legal', 'finance'].includes(PATHS[screen].split('/')[1]!)
             ? <div className="app-sales app-sales-workspace" dir={standardDirection(lang)}><Body /></div>
             : <Body />}
         </main>

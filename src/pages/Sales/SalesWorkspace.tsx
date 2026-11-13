@@ -62,12 +62,20 @@ export function SalesWhatsAppFrame({ children, isAr, visible = sections }: { chi
             }
         };
         place();
+        // Anything above the section may change height after the first paint (a notice or banner in the top bar,
+        // the fonts arriving), which moves the section down: measure again then, or the page scrolls by that much.
+        // The body is watched for that; the section's own new height never moves its top, so this settles at once.
         const bar = el.querySelector<HTMLElement>('.shell-tabs');
-        const observer = typeof ResizeObserver === 'undefined' || !bar ? null : new ResizeObserver(place);
+        const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
         if (bar) observer?.observe(bar);
+        observer?.observe(document.body);
+        const header = document.querySelector<HTMLElement>('header.shell-bar');
+        if (header) observer?.observe(header);
+        let live = true;
+        void document.fonts?.ready.then(() => { if (live) place(); });
         window.addEventListener('resize', place);
         window.visualViewport?.addEventListener('resize', place);
-        return () => { observer?.disconnect(); window.removeEventListener('resize', place); window.visualViewport?.removeEventListener('resize', place); };
+        return () => { live = false; observer?.disconnect(); window.removeEventListener('resize', place); window.visualViewport?.removeEventListener('resize', place); };
     }, [pathname]); // an open conversation hides the header on a phone; back at the list it returns
     return <div ref={frameRef} className="app-sales-whatsapp flex flex-col min-h-0" dir={isAr ? 'rtl' : 'ltr'}>
         <SalesFrame sections={visible} active="whatsapp" isAr={isAr} title="hidden">{children}</SalesFrame>

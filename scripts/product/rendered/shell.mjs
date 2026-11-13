@@ -472,6 +472,36 @@ async function checkNoMenuRow(browser) {
   return label;
 }
 
+/**
+ * A full-height screen (the Sales WhatsApp inbox) fills the viewport exactly: the page itself never scrolls, also when
+ * something above it (a notice in the top bar) grows after the first paint.
+ */
+async function checkFullHeight(browser, [width, height], lang) {
+  const label = `full height ${width}x${height} ${lang}`;
+  const opened = await openPage(browser, width, height, `screen=whatsapp${lang === 'en' ? '&lang=en' : ''}`);
+  const { page } = opened;
+  const exact = async (when) => {
+    try {
+      await page.waitForFunction(() => document.documentElement.scrollHeight === window.innerHeight
+        && Math.round(document.querySelector('[data-full-height]').getBoundingClientRect().bottom) === window.innerHeight,
+      undefined, { timeout: TIMEOUT });
+    } catch {
+      const facts = await page.evaluate(() => [document.documentElement.scrollHeight, window.innerHeight,
+        Math.round(document.querySelector('[data-full-height]').getBoundingClientRect().bottom)]);
+      throw new Error(`${label} ${when}: page height ${facts[0]}, viewport ${facts[1]}, inbox ends at ${facts[2]}`);
+    }
+  };
+  await exact('on open');
+  await page.evaluate(() => {
+    const late = document.createElement('div');
+    late.style.height = '13px';
+    document.querySelector('header.shell-bar').appendChild(late);
+  });
+  await exact('after the top bar grows by 13 px');
+  await close(opened, label);
+  return label;
+}
+
 /** UI-SI-11: a section the simple view leaves out is named, with one main button to the full view. */
 async function checkSimpleViewNotice(browser, [width, height], lang) {
   const label = `simple view notice ${width} ${lang}`;
@@ -511,6 +541,9 @@ try {
     for (const size of SIZES) passed.push(await checkSimpleViewNotice(browser, size, lang));
   }
   passed.push(await checkNoMenuRow(browser));
+  for (const size of [[1366, 768], [1280, 800], [PHONE_WIDTH, 844]]) {
+    for (const lang of LANGS) passed.push(await checkFullHeight(browser, size, lang));
+  }
   if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
   console.log(`Shell rendered check passed (${passed.length} checks at ${PHONE_WIDTH} and 1366, ar and en).`);
 } catch (error) {

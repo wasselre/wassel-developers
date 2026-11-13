@@ -5,7 +5,8 @@ import type { Job } from './runner';
 
 // The publish path with Wassel's own connection (B1): no bundle.social, the platform's own adapter,
 // posting at the time itself, and following each post until it is published or failed.
-const mocks = vi.hoisted(() => ({ status: vi.fn(), prepare: vi.fn(), publish: vi.fn(), preflight: vi.fn(), routes: [] as unknown[] }));
+const mocks = vi.hoisted(() => ({ status: vi.fn(), prepare: vi.fn(), publish: vi.fn(), preflight: vi.fn(), routes: [] as unknown[], switchOn: vi.fn(() => true) }));
+vi.mock('./route.js', async importOriginal => ({ ...await importOriginal<typeof import('./route.js')>(), inHouseSwitchOn: mocks.switchOn }));
 vi.mock('../social/adapters/registry.js', async importOriginal => ({
   ...await importOriginal<typeof import('../social/adapters/registry.js')>(),
   getSocialAdapter: (platform: string, options: { route?: string }) => {
@@ -15,7 +16,7 @@ vi.mock('../social/adapters/registry.js', async importOriginal => ({
 }));
 vi.mock('../marketingCompliance/assertPreflight.js', () => ({ assertPreflight: mocks.preflight }));
 
-import { IN_HOUSE_LATE_MS, inHouseResultFor, runJob } from './runner';
+import { drain, IN_HOUSE_LATE_MS, inHouseResultFor, lateNote, runJob } from './runner';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const NOW = Date.parse('2026-11-13T12:00:00Z');
@@ -54,6 +55,7 @@ function database() {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.routes.length = 0;
+  mocks.switchOn.mockReturnValue(true);
   mocks.status.mockResolvedValue(null);
   mocks.preflight.mockResolvedValue(undefined);
   mocks.prepare.mockImplementation(async (post: SocialPost) => post);
@@ -76,22 +78,52 @@ describe('publishing through Wassel\'s own connection', () => {
     await runJob(f.db, job({}, NOW + 3_600_000), undefined, NOW);
     expect(mocks.publish).not.toHaveBeenCalled();
     expect(mocks.prepare).not.toHaveBeenCalled();
-    expect(f.writes).toEqual([expect.objectContaining({ action: 'finish', status: 'scheduled', provider_status: 'WAITING' })]);
+    // Next checked at its own time, so waiting posts never crowd out due ones.
+    expect(f.writes).toEqual([expect.objectContaining({ action: 'finish', status: 'scheduled', provider_status: 'WAITING', next_check_at: new Date(NOW + 3_600_000).toISOString() })]);
   });
 
-  it('does not send a post whose time passed more than a day ago', async () => {
+  it('does not send a post whose time passed more than six hours ago', async () => {
+    expect(IN_HOUSE_LATE_MS).toBe(6 * 3_600_000);
     const f = database();
     await runJob(f.db, job({}, NOW - IN_HOUSE_LATE_MS - 60_000), undefined, NOW);
     expect(mocks.publish).not.toHaveBeenCalled();
     expect(f.last()).toMatchObject({ status: 'error' });
-    expect(String(f.last().error)).toContain('more than a day ago');
+    expect(String(f.last().error)).toContain('more than six hours ago');
   });
 
-  it('keeps a bridge post on the bridge', async () => {
+  it('says how late a post went out when the check ran late', async () => {
     const f = database();
-    await runJob(f.db, job({}, NOW + 86_400_000, { bundle_account_id: uuid(9), external_id: 'x', handle: 'brand' }), undefined, NOW);
+    await runJob(f.db, job({}, NOW - 2 * 3_600_000), undefined, NOW);
+    expect(f.last()).toMatchObject({ status: 'posted', error: 'Published 2 hours late, because the publishing check ran late.' });
+    expect(lateNote(new Date(NOW - 10 * 60_000).toISOString(), NOW)).toBeNull();
+    expect(lateNote(new Date(NOW - 45 * 60_000).toISOString(), NOW)).toBe('Published 45 minutes late, because the publishing check ran late.');
+  });
+
+  it('sends nothing when the platform\'s own switch was turned off while the post waited', async () => {
+    mocks.switchOn.mockReturnValue(false);
+    const f = database();
+    await runJob(f.db, job(), undefined, NOW);
+    expect(mocks.prepare).not.toHaveBeenCalled();
+    expect(mocks.publish).not.toHaveBeenCalled();
+    expect(f.writes.map(w => w.action)).toEqual(['finish']);
+    expect(f.last()).toMatchObject({ status: 'error', error: "Wassel's own LinkedIn connection is switched off. Nothing was sent. Schedule it again." });
+  });
+
+  it('turns a switched-off adapter into plain words', async () => {
+    mocks.prepare.mockRejectedValue(new AdapterNotEnabled('linkedin', 'prepare'));
+    const f = database();
+    await runJob(f.db, job(), undefined, NOW);
+    expect(f.last()).toMatchObject({ status: 'error', error: "Wassel's own LinkedIn connection is switched off. Nothing was sent. Schedule it again." });
+  });
+
+  it('keeps a bridge post on the bridge, and checks a post the partner holds again at its time', async () => {
+    const f = database();
+    const later = NOW + 86_400_000;
+    mocks.status.mockResolvedValue({ state: 'pending', externalId: uuid(10), providerStatus: 'SCHEDULED' });
+    await runJob(f.db, job({}, later, { bundle_account_id: uuid(9), external_id: 'x', handle: 'brand' }), undefined, NOW);
     expect(mocks.routes).toEqual(['bundle']);
     expect(mocks.status).toHaveBeenCalledOnce();
+    expect(f.last()).toMatchObject({ status: 'scheduled', provider_status: 'SCHEDULED', next_check_at: new Date(later).toISOString() });
   });
 
   it('follows a processing post until the platform confirms it', async () => {
@@ -116,6 +148,17 @@ describe('publishing through Wassel\'s own connection', () => {
     expect(String(f.last().error)).toBe('LinkedIn refused this post. Check the account and the files, then schedule it again.');
   });
 
+  it('a Snapchat post stopped before the post itself was not posted, and can be cancelled', async () => {
+    mocks.status.mockRejectedValue(new AdapterNotEnabled('snapchat', 'status'));
+    const snap = (patch: Partial<Job>) => ({ ...job({ create_attempted_at: new Date(NOW).toISOString(), provider_id: 'media_1', provider_status: 'MEDIA_UPLOADED', ...patch }), snapshot: { ...job().snapshot, platform: 'snapchat' } });
+    const f = database();
+    await runJob(f.db, snap({}), undefined, NOW);
+    expect(f.last()).toMatchObject({ status: 'error', error: 'It was not posted. Schedule it again.' });
+    const c = database();
+    await runJob(c.db, snap({ status: 'cancelling' }), undefined, NOW);
+    expect(c.last()).toMatchObject({ status: 'cancelled' });
+  });
+
   it('says so plainly when the platform gives no way to check a post', async () => {
     mocks.status.mockRejectedValue(new AdapterNotEnabled('snapchat', 'status'));
     const f = database();
@@ -123,7 +166,28 @@ describe('publishing through Wassel\'s own connection', () => {
     expect(mocks.publish).not.toHaveBeenCalled();
     expect(f.last()).toMatchObject({ status: 'uncertain' });
     expect(String(f.last().error)).toContain('Snapchat');
-    expect(String(f.last().error)).toContain('will not be posted again');
+    expect(String(f.last().error)).toContain('mark it as published or not published');
+  });
+});
+
+describe('the cron works through due posts', () => {
+  it('runs due posts one after another until none is left, the job limit, or the time budget', async () => {
+    const queue = [1, 2, 3].map(n => job({ id: uuid(100 + n) }, NOW + 3_600_000));
+    const claimed: string[] = [];
+    const db = {
+      rpc: vi.fn(async (_name: string, args: { p_action: string }) => {
+        if (args.p_action === 'claim') { const next = queue.shift() ?? null; if (next) claimed.push(next.id); return { data: next, error: null }; }
+        return { data: {}, error: null };
+      }),
+      from: () => ({}),
+    } as unknown as SupabaseClient;
+    expect(await drain(db, undefined, false, 20, 45_000)).toBe(3);
+    expect(claimed).toHaveLength(3);
+    queue.push(...[4, 5, 6].map(n => job({ id: uuid(100 + n) }, NOW + 3_600_000)));
+    expect(await drain(db, undefined, false, 2, 45_000)).toBe(2);
+    let t = 0;
+    queue.length = 0; queue.push(...[7, 8].map(n => job({ id: uuid(100 + n) }, NOW + 3_600_000)));
+    expect(await drain(db, undefined, false, 20, 45_000, () => (t += 50_000))).toBe(1);
   });
 });
 

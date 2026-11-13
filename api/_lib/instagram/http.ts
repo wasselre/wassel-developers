@@ -8,12 +8,13 @@ import { instagramBinding as binding } from '../../../src/lib/isolation/instagra
 import { instagramAccount } from '../../../src/lib/isolation/deployment.js';
 import { analyticsToSnapshot, latestAnalytics, type BundlePostAnalytics } from '../marketing/bundleSocial.js';
 import * as provider from './provider.js';
-import { drain, service, type Job } from './runner.js';
+import { CRON_DRAIN, drain, NO_STATUS_READ, service, type Job } from './runner.js';
 import { hasAnyPermission, type Need } from '../workspaceAccess.js';
 import { assertPreflight } from '../marketingCompliance/assertPreflight.js';
 import { adPlatformEnabled } from '../../../src/lib/isolation/adPlatforms.js';
 import { tiktokAdapter } from '../social/adapters/tiktok.js';
-import { bridgeConfigured, bridgeSelected, PUBLISH_PLATFORMS, registryConnections, resolveRoutes, type PlatformRoute, type PublishPlatform, type RouteOptions, type RouteReason } from './route.js';
+import { PERMALINK_HOSTS } from '../social/adapters/bundle.js';
+import { bridgeConfigured, bridgeSelected, isInHouseDestination, PUBLISH_PLATFORMS, registryConnections, resolveRoutes, type PlatformRoute, type PublishPlatform, type RouteOptions, type RouteReason } from './route.js';
 
 export function cronAuthorized(value: string | null, secret = process.env.CRON_SECRET): boolean {
   if (!secret || secret.length < 32 || !value) return false;
@@ -38,11 +39,13 @@ export function routeReasonText(platform: PublishPlatform, reason: RouteReason):
   return ({
     publishing_off: 'Automatic publishing is not switched on for this company.',
     connect_account: `Connect the company's ${name} account in Connections before publishing.`,
-    several_accounts: `More than one ${name} account is connected. Keep one connected account for publishing.`,
-    in_house_blocked: `Wassel's own ${name} sign-in is not finished yet, and the bridge is not set up for ${name}.`,
-    bridge_account_missing: `Reconnect the company's ${name} account in the bridge publishing service before publishing.`,
-    bridge_unreachable: 'The bridge publishing service did not answer. Try again shortly.',
-    not_available: `${name} is waiting for approval of Wassel's own connection, and the bridge is not set up for it.`,
+    several_accounts: platform === 'instagram' || platform === 'facebook'
+      ? 'Choose which Facebook Page and Instagram account to use, in Connections.'
+      : `More than one ${name} account is connected. Keep one connected account for publishing, in Connections.`,
+    in_house_blocked: `Wassel's own ${name} connection is not finished yet.`,
+    bridge_account_missing: `Wassel support needs to reconnect the company's ${name} account. Contact support.`,
+    bridge_unreachable: `Wassel support needs to reconnect the company's ${name} account. Contact support.`,
+    not_available: `${name} is waiting for its approval of Wassel's own connection.`,
   } satisfies Record<RouteReason, string>)[reason];
 }
 
@@ -146,19 +149,46 @@ export async function refreshResults(db: SupabaseClient, api: Pick<typeof provid
 const STATUS_NEEDS: Need[] = [['marketing', 'content.view'], ['marketing', 'publishing.schedule'], ['technical', 'connections.view']];
 const SCHEDULE: Need[] = [['marketing', 'publishing.schedule']];
 const PUBLISH: Need[] = [['marketing', 'publishing.publish']];
-const ACTION_NEEDS: Record<string, Need[]> = { schedule: SCHEDULE, cancel: SCHEDULE, recheck: SCHEDULE, publish: PUBLISH, results: [['marketing', 'performance.view']] };
+const ACTION_NEEDS: Record<string, Need[]> = { schedule: SCHEDULE, cancel: SCHEDULE, recheck: SCHEDULE, publish: PUBLISH, resolve: PUBLISH, results: [['marketing', 'performance.view']] };
+
+/**
+ * A person settles a post sent through Wassel's own connection on a platform that cannot report its
+ * result (Snapchat, X): "it was published" (with an optional link on the platform's own site) or
+ * "it was not published" (it can be scheduled again). Who did it is kept on the job.
+ */
+async function resolveByHand(db: SupabaseClient, payload: Record<string,unknown>, userId: string | null): Promise<[unknown, number]> {
+  if (!userId) return [{error:'Sign in again to record this.'},401];
+  if (payload.outcome!=='published' && payload.outcome!=='not_published') return [{error:'Say whether it was published.'},400];
+  const execution=await db.from('app_marketing_execution').select('publication_id,kind').eq('id',payload.id).single();
+  if (execution.error || execution.data.kind!=='organic') return [{error:'Organic publication not found'},404];
+  const found=await db.from('app_instagram_jobs').select('*').eq('publication_id',execution.data.publication_id).neq('status','cancelled').maybeSingle();
+  const job=found.data as Job | null;
+  const platform=job?.snapshot.platform as PublishPlatform | undefined;
+  if (found.error || !job || job.status!=='uncertain' || !isInHouseDestination(job.snapshot.destination) || !platform || !NO_STATUS_READ.includes(platform)) {
+    return [{error:'Only a post whose result the platform cannot report can be marked by hand.'},409];
+  }
+  let url: string | undefined;
+  if (payload.outcome==='published' && typeof payload.external_url==='string' && payload.external_url.trim()) {
+    const hosts=PERMALINK_HOSTS[provider.TYPE[platform]] ?? [];
+    try { const parsed=new URL(payload.external_url.trim()); if (parsed.protocol==='https:' && hosts.includes(parsed.hostname)) url=parsed.href; } catch { /* checked below */ }
+    if (!url) return [{error:'Paste the post\'s link from the platform itself, or leave it empty.'},400];
+  }
+  await service(db,'resolve',{id:job.id,outcome:payload.outcome,user_id:userId,...(url ? {external_url:url} : {})});
+  return [{resolved:payload.outcome},200];
+}
 
 export async function instagramHttp(req: Request, cron = false): Promise<Response> {
   const reply = (body: unknown,status=200) => Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
   try {
     let userDb: SupabaseClient | null = null;
+    let userId: string | null = null;
     let payload: Record<string,unknown> = {};
     const view = new URL(req.url).searchParams.get('view');
     if (cron) {
       if (!cronAuthorized(req.headers.get('authorization'))) return reply({error:'Unauthorized'},401);
       if (req.method!=='GET') return reply({error:'Method not allowed'},405);
     } else {
-      await verifySupabaseJWT(req);
+      userId=(await verifySupabaseJWT(req))?.userId ?? null;
       const url=process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
       const anon=process.env.SUPABASE_ANON_KEY ?? process.env.VITE_SUPABASE_ANON_KEY;
       if (!url || !anon) throw new Error('Database settings are missing.');
@@ -194,7 +224,7 @@ export async function instagramHttp(req: Request, cron = false): Promise<Respons
     }
     const db=makeServiceClient('api:app-instagram');
     if (!db) throw new Error('Server database settings are missing.');
-    if (cron) return reply({checked:await drain(db)});
+    if (cron) return reply({checked:await drain(db,undefined,false,CRON_DRAIN.maxJobs,CRON_DRAIN.maxMs)});
     const routes=await publishRoutes(db);
     /** A platform's account on its route, written to the destination list so a post can name it. */
     const destinationOf=async (platform: PublishPlatform) => {
@@ -213,7 +243,8 @@ export async function instagramHttp(req: Request, cron = false): Promise<Respons
       return reply({ready:Boolean(instagram.route),connected:Boolean(instagram.route),activated:true,handle:instagram.handle??instagramAccount.handle,accountId:instagram.accountId,routes:views});
     }
     const action=payload.action;
-    if (!['schedule','cancel','recheck','publish'].includes(String(action))) return reply({error:'Unknown publishing action'},400);
+    if (!['schedule','cancel','recheck','publish','resolve'].includes(String(action))) return reply({error:'Unknown publishing action'},400);
+    if (action==='resolve') return reply(...await resolveByHand(db,payload,userId));
     let platform: PublishPlatform='instagram';
     let complianceContentId: string | undefined;
     if (action==='schedule') {
@@ -231,12 +262,15 @@ export async function instagramHttp(req: Request, cron = false): Promise<Respons
       const named=(execution.data.snapshot as {platform?:unknown}|null)?.platform;
       if (isPublishPlatform(named)) platform=named;
     }
+    let savedSettings: unknown;
     if (action==='publish') {
       if (!publicationId) return reply({error:'Publication not found'},404);
-      const named=await db.from('mos_publications').select('platform,content_id').eq('id',publicationId).single();
+      // '*' so a database without post_settings (before 20261112301400) still answers.
+      const named=await db.from('mos_publications').select('*').eq('id',publicationId).single();
       if (named.error || !isPublishPlatform(named.data.platform)) return reply({error:'This platform is not published through the app.'},400);
       platform=named.data.platform;
       complianceContentId=named.data.content_id;
+      savedSettings=(named.data as {post_settings?: unknown}).post_settings;
     }
     if (complianceContentId) await assertPreflight(db,{kind:'post',subjectRef:complianceContentId,contentId:complianceContentId,platform});
     const destination=await destinationOf(platform);
@@ -248,6 +282,14 @@ export async function instagramHttp(req: Request, cron = false): Promise<Respons
     let postData: Record<string,unknown> | undefined;
     if (action==='schedule' && platform==='tiktok' && destination.route.route==='in_house') {
       try { postData=tiktokSettingsData(payload.tiktok); } catch (e) { return reply({error:e instanceof Error ? e.message : 'The TikTok posting choices are invalid.'},400); }
+    }
+    // A held TikTok post is released with the choices saved when it was scheduled, re-confirmed by the releaser.
+    if (action==='publish' && platform==='tiktok' && destination.route.route==='in_house') {
+      if (!savedSettings || typeof savedSettings!=='object' || Array.isArray(savedSettings)) {
+        return reply({error:'This TikTok post has no saved posting choices. Reschedule it and fill in the TikTok posting panel.',reason:'tiktok_choices_missing'},409);
+      }
+      if (payload.confirm_settings!==true) return reply({error:'Confirm the saved TikTok posting choices before sending.',reason:'tiktok_choices_unconfirmed'},400);
+      postData=savedSettings as Record<string,unknown>;
     }
     // The queue keeps this account and route on the job, so a replacement account never inherits the post.
     const queueDestination=routed ? {platform,handle:routed.handle,bundle_account_id:routed.accountId,external_id:routed.externalId,...(routed.connectionId ? {connection_id:routed.connectionId} : {}),...(postData ? {data:postData} : {})} : null;
@@ -276,7 +318,7 @@ export async function instagramHttp(req: Request, cron = false): Promise<Respons
       publicationId=result.data.id;
       // Scheduling is on the calendar now; sending it is its own permission.
       if (!(await hasAnyPermission(userDb!,PUBLISH))) {
-        await service(db,'hold',{publication_id:publicationId});
+        await service(db,'hold',{publication_id:publicationId,...(postData ? {data:postData} : {})});
         return reply({id:publicationId,status:'waiting_release'});
       }
     }

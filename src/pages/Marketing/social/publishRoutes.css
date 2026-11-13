@@ -1,0 +1,12 @@
+/* Where each platform's posts go (B1). Design standard: B1 colours, 16 px quiet text, 12 px corners. */
+.publish-routes { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.publish-routes__row {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  padding: 12px 14px; border: 1px solid rgba(107, 66, 38, 0.14); border-radius: 12px; background: #FFFFFF;
+}
+.publish-routes__row[aria-current="true"] { border-color: #B8734F; box-shadow: inset 3px 0 0 #B8734F; }
+[dir="rtl"] .publish-routes__row[aria-current="true"] { box-shadow: inset -3px 0 0 #B8734F; }
+.publish-routes__name { color: #302820; font-size: 16px; font-weight: 700; }
+.publish-routes__handle { color: #6B4226; font-size: 16px; }
+.publish-routes__detail { display: block; margin-top: 4px; color: #8A7A6C; font-size: 16px; line-height: 1.5; }
+.publish-routes__chosen { color: #6B4226; font-size: 14px; font-weight: 700; }

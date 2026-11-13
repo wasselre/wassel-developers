@@ -5,7 +5,11 @@ export interface InstagramConnection {ready:boolean;connected:boolean;handle:str
   /** How each platform's posts go now (B1): Wassel's own connection, the bridge, or not at all and why. */
   routes?:PublishRouteView[]}
 export type SocialPlatform='instagram'|'facebook'|'tiktok'|'snapchat'|'linkedin'|'x';
-export type PublishRouteReason='publishing_off'|'connect_account'|'several_accounts'|'in_house_blocked'|'bridge_account_missing'|'bridge_unreachable'|'not_available';
+export type PublishRouteReason='publishing_off'|'connect_account'|'several_accounts'|'in_house_blocked'|'bridge_account_missing'|'bridge_unreachable'|'not_available'
+  /** The screen could not read the routes (no answer). */
+  |'unknown'
+  /** The in-house TikTok route has no connection to read its posting options from. */
+  |'reconnect_tiktok';
 export interface PublishRouteView {platform:SocialPlatform;route:'in_house'|'bundle'|null;reason:PublishRouteReason|null;inHouseOn:boolean;bridgeOn:boolean;handle:string|null;
   /** The destination account row (mos_platform_accounts.id) a schedule names. */
   accountId:string|null;
@@ -21,7 +25,7 @@ export async function instagramRequest<T>(payload?:Record<string,unknown>,query=
   if (!session?.data.session) throw new Error('Sign in to manage publishing.');
   const response=await fetch(`/api/instagram${query}`,{method:payload?'POST':'GET',headers:{Authorization:`Bearer ${session.data.session.access_token}`,...(payload?{'Content-Type':'application/json'}:{})},body:payload?JSON.stringify(payload):undefined});
   const result=await response.json();
-  if (!response.ok) throw new Error(result.error ?? 'Publishing could not be reached.');
+  if (!response.ok) throw Object.assign(new Error(result.error ?? 'Publishing could not be reached.'),{reason:typeof result.reason==='string'?result.reason:undefined});
   return result as T;
 }
 export async function loadInstagram():Promise<InstagramConnection> {

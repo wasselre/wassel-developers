@@ -5,6 +5,7 @@ import { useHas } from "@/lib/access/useAccess";
 import { loadChannels, refreshSocialResults, type ChannelsView, type SocialPlatform } from "@/lib/marketingOS/instagram";
 import { supabase } from "@/lib/supabase";
 import { snapchatAllowlisted } from "@/lib/isolation/adPlatforms";
+import { accountsIntro } from "@/lib/marketingOS/publishRoutes";
 import { ErrorNotice, Status, StudioEmpty, dateText, useStudio } from "../StudioWorkspace";
 import { useOptionalWorkspace } from "../workspace/context";
 
@@ -69,7 +70,7 @@ export function SocialAccounts({ load = loadChannels }: { load?: () => Promise<C
       <div className="app-section-head">
         <div>
           <h2>{s.text("الحسابات المرتبطة", "Connected accounts")}</h2>
-          <p>{s.text("ينشر النظام عبر bundle.social بفريق خاص بالشركة وحساب واحد لكل منصة.", "Posts go out through bundle.social, with one team for the company and one account per platform.")}</p>
+          <p>{accountsIntro(s.ar)}</p>
         </div>
         <button className="app-btn" disabled={busy} onClick={() => void refresh()}>
           <RefreshCw size={15} className={busy ? "app-spin" : ""} />
@@ -97,9 +98,7 @@ export function SocialAccounts({ load = loadChannels }: { load?: () => Promise<C
           </article>
         ))}
       </div>
-      {/* TikTokPostingScreen is not shown here: its choices only matter on one post, and the
-          schedule request (publication_schedule) cannot carry them to the server yet. It mounts in
-          the schedule flow once the server accepts the TikTok post settings. */}
+      {/* TikTokPostingScreen mounts in the schedule flow (StudioPublishing), where its choices travel with the post. */}
       {!view && !error && <div className="app-loading" role="status">{s.text("جارٍ فحص الحسابات…", "Checking the accounts…")}</div>}
     </>
   );

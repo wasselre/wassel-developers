@@ -19,8 +19,21 @@ For each of Instagram, Facebook, TikTok, Snapchat, LinkedIn and X, in this order
    this company's bundle.social team is set (`BUNDLE_SOCIAL_API_KEY`, `BUNDLE_SOCIAL_TEAM_ID`,
    `BUNDLE_SOCIAL_ORGANIZATION_ID`), and the team holds one account of that type.
 3. **Unavailable**, with a reason: `publishing_off`, `connect_account`, `several_accounts`,
-   `in_house_blocked` (a gap in the platform's published spec stops Wassel's own sign-in; today X's
-   code exchange), `bridge_account_missing`, `bridge_unreachable`, `not_available`.
+   `in_house_blocked` (a gap in the platform's published spec stops Wassel's own connection; today X's
+   code exchange), `bridge_account_missing`, `bridge_unreachable`, `not_available`. When the own
+   connection is blocked by a spec gap and the bridge is on, the bridge's own reason is shown. The
+   screen adds `unknown` (the routes could not be read) and `reconnect_tiktok`.
+
+Client screens never name bundle.social or a "bridge": they say "a partner service until <platform>
+approves Wassel's own connection", and bridge problems read "Wassel support needs to reconnect the
+company's <platform> account. Contact support."
+
+**TODO (after B7 is on `main`):** several connected Facebook Pages or Instagram accounts show
+`several_accounts` ("Choose which Facebook Page and Instagram account to use", linking to
+Connections). Once B7 (`claude/meta-ad-account-picker-1b893619`, migration `20261112301500`,
+`app_meta_campaign_identity`) is on `main`, publishing uses the same chosen Page and Instagram
+account as the ads (one choice for both), and connections are de-duplicated by `external_id` across
+managed and client-owned rows.
 
 Every queued post keeps its route: an in-house post's destination carries
 `bundle_account_id = "inhouse:<connection id>"` and `connection_id` (migration `20261112301400`), so a
@@ -42,13 +55,32 @@ bundle.social settings can post through Wassel's own connections alone.
 ## Posting at the time, and following each post
 
 - The bridge hands the post to bundle.social with its time; bundle.social posts it.
-- Wassel's own connection posts at the time itself: the queued post waits (`WAITING`) and the
-  publishing check that runs after the time sends it once. A post whose time passed more than a day
-  ago is not sent; it is marked for attention so it can be scheduled again.
+- Wassel's own connection posts at the time itself: the queued post waits (`WAITING`) with its next
+  check set to its own time, so waiting posts never crowd out due ones, and checking a waiting post
+  is not counted as an attempt. The first check after the time sends it once.
+- **The publishing cron** (`/api/cron/instagram`) works through due posts in next-check order, up to
+  20 posts or 45 seconds per run. In-house posting needs it to run **every 5 minutes**
+  (`*/5 * * * *`, already the `activationCron` in `config/instagram-capability.json`); a post then
+  goes out within about 5 minutes of its time. `vercel.json` has no cron today; adding it is part of
+  activation (see the list below), not of this build.
+- A post sent more than 30 minutes late says so ("Published 2 hours late, because the publishing
+  check ran late."). A post whose time passed more than **6 hours** ago is not sent; it is marked
+  "schedule it again". Six hours is a judgment call (review F8); the owner can change
+  `IN_HOUSE_LATE_MS` in `api/_lib/instagram/runner.ts`.
+- If a platform's own switch is turned off while a post waits, nothing is sent and the post reads
+  "Wassel's own <platform> connection is switched off. Nothing was sent. Schedule it again."
+- A bridge post that bundle.social holds is next checked at its own time (or in 5 minutes, whichever
+  is later).
+- A held post (scheduled by someone without the publish permission) keeps its checked TikTok choices
+  (`mos_publications.post_settings`); the person who releases it sees them, confirms them, and they
+  are sent. An in-house TikTok post with no saved choices cannot be released; it is rescheduled.
 - Each post is checked until it is published or failed: bundle's get-post, or the platform's own
   status read (Instagram container and media, Facebook post, TikTok `status/fetch`, LinkedIn post).
-  Snapchat and X have no reviewed status read; a post whose answer was unclear is marked "check it on
-  the platform" in plain words and is never posted twice.
+  Snapchat and X have no reviewed status read. A post whose answer was unclear asks a person to open
+  the account and record "It was published" (with an optional link on the platform's own site) or
+  "It was not published" (the post can then be scheduled again); who and when are kept on the job
+  (`resolved_by`, `resolved_at`, `resolution`). A Snapchat or X post stopped before the post itself
+  (media created or uploaded only) reads "It was not posted. Schedule it again." It is never posted twice.
 - A published post records the platform's post id, the time, and the link when the platform gave one
   on its own host. A failure records the reason in plain words (bundle's `errorsVerbose` user-facing
   message or `errors` text for the bridge).
@@ -82,6 +114,13 @@ New post `data` blocks (Instagram, TikTok and Snapchat are unchanged):
 Not used: Facebook `link`, `mediaItems`, `nativeScheduleTime`; LinkedIn `link`, `poll`, `privacy`;
 X `replySettings`, `isAiGenerated`; TikTok `isBrandContent`, `isOrganicBrandContent` (the TikTok
 posting panel applies only to Wassel's own TikTok connection).
+
+## Activation list (owner)
+
+1. Apply `20261112301400` to the company.
+2. Add the publishing cron to `vercel.json`: `/api/cron/instagram` every 5 minutes, with `CRON_SECRET`.
+3. Turn on automatic publishing (`automaticPublishingEnabled`, `APP_INSTAGRAM_ENABLED`).
+4. Per platform: its own switch once approved, or `"bundle"` plus the bundle.social team settings for the bridge.
 
 ## What must happen to prove it live
 

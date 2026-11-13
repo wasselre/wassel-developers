@@ -7,6 +7,8 @@ const m = vi.hoisted(() => ({
   userRpc: vi.fn(),
   connections: {} as Record<string, Record<string, unknown>[]>,
   getTeam: vi.fn(),
+  canPublish: true,
+  rows: {} as Record<string, Record<string, unknown> | null>,
 }));
 
 vi.mock('../../../src/lib/isolation/instagramConfig.js', async importOriginal => {
@@ -21,8 +23,10 @@ vi.mock('../../../config/runtimeBindings.js', async importOriginal => {
     adPlatforms: { ...real.adPlatforms, platforms: { ...real.adPlatforms.platforms, tiktok: { ...real.adPlatforms.platforms.tiktok, organicEnabled: true } } },
   };
 });
-vi.mock('../auth.js', () => ({ verifySupabaseJWT: vi.fn(async () => ({ id: 'synthetic-user' })) }));
-vi.mock('../workspaceAccess.js', () => ({ hasAnyPermission: vi.fn(async () => true) }));
+vi.mock('../auth.js', () => ({ verifySupabaseJWT: vi.fn(async () => ({ userId: '00000000-0000-4000-8000-000000000077', email: 'synthetic@example.com' })) }));
+vi.mock('../workspaceAccess.js', () => ({
+  hasAnyPermission: vi.fn(async (_db: unknown, needs: [string, string][]) => m.canPublish || !needs.some(n => n[1] === 'publishing.publish')),
+}));
 vi.mock('../marketingCompliance/assertPreflight.js', () => ({ assertPreflight: vi.fn(async () => undefined) }));
 vi.mock('@supabase/supabase-js', async importOriginal => ({
   ...await importOriginal<typeof import('@supabase/supabase-js')>(),
@@ -46,8 +50,8 @@ vi.mock('../serviceClient.js', () => ({
           eq: (key: string, value: string) => { if (key === 'platform') platform = value; return query; },
           neq: () => query,
           limit: async () => ({ data: table === 'app_social_connections' ? m.connections[platform] ?? [] : [], error: null }),
-          maybeSingle: async () => ({ data: null, error: null }),
-          single: async () => ({ data: { status: 'scheduled', error: null, provider_status: 'WAITING' }, error: null }),
+          maybeSingle: async () => ({ data: table === 'app_instagram_jobs' ? m.rows.job ?? null : null, error: null }),
+          single: async () => ({ data: m.rows[table] ?? { status: 'scheduled', error: null, provider_status: 'WAITING' }, error: null }),
         };
         return query;
       },
@@ -68,6 +72,8 @@ const tiktokChoices = { privacyLevel: 'SELF_ONLY', musicConfirmed: true, allowCo
 
 beforeEach(() => {
   m.service.length = 0;
+  m.canPublish = true;
+  m.rows = {};
   m.userRpc.mockReset().mockResolvedValue({ data: { id: uuid(4) }, error: null });
   m.getTeam.mockReset();
   m.connections = {
@@ -139,7 +145,7 @@ describe('publishing without bundle.social', () => {
   it('refuses a platform with no route, in plain words, before anything is scheduled', async () => {
     const response = await instagramHttp(request({ action: 'schedule', platform: 'linkedin', content_id: uuid(3), account_id: 'acct-linkedin', scheduled_at: new Date(Date.now() + 3_600_000).toISOString() }));
     expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ reason: 'not_available', error: "LinkedIn is waiting for approval of Wassel's own connection, and the bridge is not set up for it." });
+    expect(await response.json()).toMatchObject({ reason: 'not_available', error: "LinkedIn is waiting for its approval of Wassel's own connection." });
     expect(m.userRpc).not.toHaveBeenCalled();
   });
 });
@@ -153,5 +159,56 @@ describe('TikTok panel choices', () => {
     expect(() => tiktokSettingsData({ ...tiktokChoices, privacyLevel: 'PUBLIC_TO_EVERYONE', commercialContent: true, brandContent: true })).toThrow(/Branded Content Policy/);
     expect(() => tiktokSettingsData({ ...tiktokChoices, commercialContent: true, brandContent: true, brandedPolicyConfirmed: true })).toThrow(/cannot be private/);
     expect(tiktokSettingsData({ ...tiktokChoices, privacyLevel: 'PUBLIC_TO_EVERYONE', commercialContent: true, brandOrganic: true })).toMatchObject({ brand_organic_toggle: true, brand_content_toggle: false });
+  });
+});
+
+describe('a held TikTok post keeps its choices for release', () => {
+  const at = () => new Date(Date.now() + 3_600_000).toISOString();
+  it('keeps the checked choices with the held post', async () => {
+    m.canPublish = false;
+    const response = await instagramHttp(request({ action: 'schedule', platform: 'tiktok', content_id: uuid(3), account_id: 'acct-tiktok', scheduled_at: at(), tiktok: tiktokChoices }));
+    expect(await response.json()).toMatchObject({ status: 'waiting_release' });
+    expect(m.service.find(s => s.action === 'hold')?.payload).toEqual({ publication_id: uuid(4), data: tiktokSettingsData(tiktokChoices) });
+    expect(m.service.some(s => s.action === 'enqueue')).toBe(false);
+  });
+
+  it('releases with the saved choices once the releaser confirms them, and refuses without', async () => {
+    m.rows.mos_publications = { platform: 'tiktok', content_id: uuid(3), post_settings: tiktokSettingsData(tiktokChoices) };
+    const unconfirmed = await instagramHttp(request({ action: 'publish', publication_id: uuid(4) }));
+    expect(unconfirmed.status).toBe(400);
+    expect(await unconfirmed.json()).toMatchObject({ reason: 'tiktok_choices_unconfirmed' });
+    const sent = await instagramHttp(request({ action: 'publish', publication_id: uuid(4), confirm_settings: true }));
+    expect(sent.status).toBe(200);
+    expect(m.service.find(s => s.action === 'enqueue')?.payload.data).toEqual(tiktokSettingsData(tiktokChoices));
+  });
+
+  it('refuses to release an in-house TikTok post with no saved choices', async () => {
+    m.rows.mos_publications = { platform: 'tiktok', content_id: uuid(3), post_settings: null };
+    const response = await instagramHttp(request({ action: 'publish', publication_id: uuid(4), confirm_settings: true }));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ reason: 'tiktok_choices_missing' });
+    expect(m.service.some(s => s.action === 'enqueue')).toBe(false);
+  });
+});
+
+describe('settling an unclear post by hand', () => {
+  const unclear = (platform: string, destination = `inhouse:${uuid(2)}`) => {
+    m.rows.app_marketing_execution = { publication_id: uuid(4), kind: 'organic' };
+    m.rows.job = { id: uuid(9), status: 'uncertain', snapshot: { platform, destination: { bundle_account_id: destination } } };
+  };
+  it('records who said it was published, with a link on the platform itself', async () => {
+    unclear('snapchat');
+    const response = await instagramHttp(request({ action: 'resolve', id: uuid(8), outcome: 'published', external_url: 'https://www.snapchat.com/p/abc' }));
+    expect(response.status).toBe(200);
+    expect(m.service.find(s => s.action === 'resolve')?.payload).toEqual({ id: uuid(9), outcome: 'published', user_id: '00000000-0000-4000-8000-000000000077', external_url: 'https://www.snapchat.com/p/abc' });
+  });
+  it('refuses a link to another site, a platform that reports its own result, and a bridge post', async () => {
+    unclear('x');
+    expect((await instagramHttp(request({ action: 'resolve', id: uuid(8), outcome: 'published', external_url: 'https://evil.example/p' }))).status).toBe(400);
+    unclear('instagram');
+    expect((await instagramHttp(request({ action: 'resolve', id: uuid(8), outcome: 'not_published' }))).status).toBe(409);
+    unclear('snapchat', uuid(5));
+    expect((await instagramHttp(request({ action: 'resolve', id: uuid(8), outcome: 'not_published' }))).status).toBe(409);
+    expect(m.service.some(s => s.action === 'resolve')).toBe(false);
   });
 });

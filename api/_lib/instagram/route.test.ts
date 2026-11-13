@@ -70,6 +70,11 @@ describe('per-platform route selection (B1)', () => {
     expect(await routeOf(opts, 'x')).toMatchObject({ route: null, reason: 'in_house_blocked' });
   });
 
+  it('says what the bridge needs when the own connection is stopped by a spec gap', async () => {
+    const opts = options({ on: ['x'], bridge: ['x'], teamTypes: [], blocked: () => 'X code exchange is incomplete' });
+    expect(await routeOf(opts, 'x')).toMatchObject({ route: null, reason: 'bridge_account_missing' });
+  });
+
   it('tells a missing bridge account from a bridge that did not answer', async () => {
     expect(await routeOf(options({ bridge: ['tiktok'], teamTypes: ['INSTAGRAM'] }), 'tiktok')).toMatchObject({ reason: 'bridge_account_missing' });
     vi.spyOn(console, 'error').mockImplementation(() => undefined);

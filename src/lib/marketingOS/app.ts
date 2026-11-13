@@ -116,6 +116,8 @@ export interface Publication {
   bundle_error: string | null;
   /** The placement (app_placements key) this publication is for. */
   placement?: string | null;
+  /** Post settings checked when it was scheduled (TikTok's posting choices), sent again on release. */
+  post_settings?: Record<string, unknown> | null;
 }
 export interface Person {
   id: string;
@@ -328,7 +330,7 @@ export async function marketingAction<T = { id?: string }>(
   payload: Record<string, unknown>,
 ): Promise<T> {
   if (!supabase) throw new Error("Supabase is not configured");
-  const instagramAction = ({publication_schedule:'schedule',publication_release:'publish',instagram_cancel:'cancel',instagram_recheck:'recheck'} as Record<string,string>)[action];
+  const instagramAction = ({publication_schedule:'schedule',publication_release:'publish',instagram_cancel:'cancel',instagram_recheck:'recheck',publication_resolve:'resolve'} as Record<string,string>)[action];
   if (instagramAction) {
     return instagramRequest<T>({...payload,action:instagramAction});
   }

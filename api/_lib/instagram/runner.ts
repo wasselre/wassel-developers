@@ -24,8 +24,29 @@ export async function service<T>(db: SupabaseClient, action: string, payload: Re
   const result = await db.rpc('app_instagram_service', {p_action:action,p_payload:payload});
   if (result.error) throw new Error(result.error.message); return result.data as T;
 }
-/** A post Wassel posts itself is not sent when its time passed this long ago (a stopped queue must not post stale work). */
-export const IN_HOUSE_LATE_MS = 24 * 3_600_000;
+/**
+ * A post Wassel posts itself is not sent when its time passed this long ago: a stopped queue must not
+ * post stale work. Six hours is a judgment call (B1 review F8); the owner can change it.
+ */
+export const IN_HOUSE_LATE_MS = 6 * 3_600_000;
+/** A post sent more than this after its time says how late it went out. */
+export const IN_HOUSE_LATE_NOTE_MS = 30 * 60_000;
+/** Snapchat and X steps that come before the post itself: nothing was published. */
+const NOT_POSTED_STEPS: Partial<Record<SocialAdapterPlatform, string[]>> = {
+  snapchat: ['MEDIA_CREATED', 'UPLOAD_ATTEMPTED', 'MEDIA_UPLOADED'],
+  x: ['MEDIA_UPLOADED'],
+};
+/** The platforms whose published spec gives no way to read a post's status: a person settles an unclear one. */
+export const NO_STATUS_READ: readonly SocialAdapterPlatform[] = ['snapchat', 'x'];
+/** "Published 2 hours late …" for a post that went out more than 30 minutes after its time. */
+export function lateNote(scheduledAt: string, sentAt: number): string | null {
+  const late = sentAt - Date.parse(scheduledAt);
+  if (!Number.isFinite(late) || late <= IN_HOUSE_LATE_NOTE_MS) return null;
+  const hours = Math.floor(late / 3_600_000);
+  const minutes = Math.round((late % 3_600_000) / 60_000);
+  const said = hours ? `${hours} hour${hours === 1 ? '' : 's'}${minutes ? ` ${minutes} minutes` : ''}` : `${minutes} minutes`;
+  return `Published ${said} late, because the publishing check ran late.`;
+}
 const PLATFORM_NAME: Record<SocialAdapterPlatform, string> = {
   instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', snapchat: 'Snapchat', linkedin: 'LinkedIn', x: 'X',
 };
@@ -134,9 +155,17 @@ export async function runJob(db: SupabaseClient, job: Job, provider = liveProvid
         if (job.status==='cancelling' && job.provider_id && e instanceof liveProvider.ProviderError && e.status===404) return void await finish({status:'cancelled',provider_status:'DELETED'});
         if (inHouse && e instanceof AdapterNotEnabled) {
           const name = PLATFORM_NAME[platform];
+          // Snapchat and X steps before the post itself: nothing went out, so it can be cancelled or scheduled again.
+          const notPosted = (NOT_POSTED_STEPS[platform] ?? []).includes(job.provider_status ?? '');
+          if (job.status==='cancelling') {
+            if (notPosted) return void await finish({status:'cancelled',provider_status:'DELETED'});
+            return void await finish({status:'uncertain',provider_id:job.provider_id??undefined,provider_status:job.provider_status??null,
+              error:`${name} gives Wassel no way to check or remove this post. Open the account on ${name}, then mark it as published or not published.`});
+          }
+          if (notPosted) return void await finish({status:'error',provider_id:job.provider_id??undefined,provider_status:job.provider_status??null,error:'It was not posted. Schedule it again.'});
           return void await finish({status:'uncertain',provider_id:job.provider_id??undefined,provider_status:job.provider_status??null,error:inHouseSwitchOn(platform)
-            ? `${name} gives Wassel no way to check this post. Open the account on ${name} to see whether it was published; it will not be posted again.`
-            : `Wassel's own ${name} connection was switched off after this post was sent, so its result cannot be checked. It will not be posted again.`});
+            ? `${name} gives Wassel no way to check this post. Open the account on ${name}, then mark it as published or not published. It will not be posted again.`
+            : `Wassel's own ${name} connection was switched off after this post was sent, so its result cannot be checked. Open the account on ${name}, then mark it as published or not published.`});
         }
         throw e;
       }
@@ -152,14 +181,25 @@ export async function runJob(db: SupabaseClient, job: Job, provider = liveProvid
       }
       return void await finish({status:'cancelled',provider_status:'DELETED'});
     }
-    if (post) return void await finish(result(post));
+    if (post) {
+      const outcome = result(post);
+      // The bridge holds a scheduled post until its time: the next useful check is then.
+      if (!inHouse && outcome.status==='scheduled' && outcome.provider_status==='SCHEDULED') {
+        outcome.next_check_at = new Date(Math.max(now+5*60_000, Date.parse(job.snapshot.scheduled_at) || 0)).toISOString();
+      }
+      return void await finish(outcome);
+    }
     // Wassel's own connection posts at the time itself (platforms are not asked to hold it):
     // until then the post waits in the queue, and each check after the time sends it once.
     if (inHouse && !attempted && !job.provider_id && Date.parse(job.snapshot.scheduled_at) > now) {
-      return void await finish({status:'scheduled',provider_status:'WAITING',error:null});
+      return void await finish({status:'scheduled',provider_status:'WAITING',error:null,next_check_at:job.snapshot.scheduled_at});
     }
     if (inHouse && !attempted && !job.provider_id && Date.parse(job.snapshot.scheduled_at) < now-IN_HOUSE_LATE_MS) {
-      return void await finish({status:'error',error:'The publishing time passed more than a day ago and nothing was sent. Schedule it again for a new time.'});
+      return void await finish({status:'error',error:'The publishing time passed more than six hours ago and nothing was sent. Schedule it again for a new time.'});
+    }
+    // The platform's own switch was turned off while the post waited: nothing is sent.
+    if (inHouse && !attempted && !job.provider_id && !inHouseSwitchOn(platform)) {
+      return void await finish({status:'error',error:`Wassel's own ${PLATFORM_NAME[platform]} connection is switched off. Nothing was sent. Schedule it again.`});
     }
     // referenceKey is a lookup aid, not a documented idempotency guarantee.
     // Once a create was attempted, NEVER create another post, even after 404/timeout.
@@ -197,14 +237,28 @@ export async function runJob(db: SupabaseClient, job: Job, provider = liveProvid
     // Persist uncertainty before the HTTP side effect. If saving the result fails, recovery looks it up.
     await service(db,'attempt',{id:job.id,lease_token:job.lease_token}); attempted=true; ctx.attempted=true;
     post = await adapter.publish(prepared,ctx);
-    await finish(result(post));
+    const outcome = result(post);
+    const late = inHouse && outcome.status==='posted' ? lateNote(job.snapshot.scheduled_at, now) : null;
+    await finish(late ? {...outcome,error:late} : outcome);
   } catch (e) {
-    await finish({status:attempted ? 'uncertain' : 'error',error:e instanceof Error ? e.message : 'Publishing could not be completed.'});
+    await finish({status:attempted ? 'uncertain' : 'error',error:plainError(e, job.snapshot.platform)});
   }
 }
-export async function drain(db: SupabaseClient, id?: string, cancel = false, limit = 1): Promise<number> {
+/** An error as the people who schedule posts should read it. */
+export function plainError(e: unknown, platform: string): string {
+  if (e instanceof AdapterNotEnabled) {
+    const name = PLATFORM_NAME[platform as SocialAdapterPlatform] ?? platform;
+    return `Wassel's own ${name} connection is switched off. Nothing was sent. Schedule it again.`;
+  }
+  return e instanceof Error ? e.message : 'Publishing could not be completed.';
+}
+/** The cron's budget per run: due posts are worked through in next-check order until one runs out. */
+export const CRON_DRAIN = { maxJobs: 20, maxMs: 45_000 } as const;
+export async function drain(db: SupabaseClient, id?: string, cancel = false, limit = 1, budgetMs = Infinity, clock: () => number = Date.now): Promise<number> {
   let count = 0;
+  const started = clock();
   for (; count < limit; count++) {
+    if (count > 0 && clock() - started >= budgetMs) break;
     const job = await service<Job | null>(db,cancel ? 'cancel_claim':'claim',id ? {id} : {});
     if (!job) break;
     await runJob(db,job);

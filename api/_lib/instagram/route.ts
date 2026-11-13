@@ -168,7 +168,9 @@ export async function resolveRoutes(options: RouteOptions, platforms: readonly P
         out.push({ ...base, route: 'bundle', reason: null, account: { accountId: channel.accountId, externalId: channel.externalId, handle: channel.handle } });
         continue;
       }
-      out.push({ ...base, route: null, reason: inHouseReason ?? (current ? 'bridge_account_missing' : 'bridge_unreachable'), account: null });
+      // A spec gap on the own connection is not something the company can act on: say what the bridge needs.
+      const bridgeReason: RouteReason = current ? 'bridge_account_missing' : 'bridge_unreachable';
+      out.push({ ...base, route: null, reason: inHouseReason && inHouseReason !== 'in_house_blocked' ? inHouseReason : bridgeReason, account: null });
       continue;
     }
     out.push({ ...base, route: null, reason: inHouseReason ?? 'not_available', account: null });

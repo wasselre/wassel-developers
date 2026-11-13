@@ -36,7 +36,8 @@ import { PreflightPanel } from "./compliance/PreflightPanel";
 import { usePreflight } from "./compliance/usePreflight";
 import { ChoiceButtons } from "@/components/ui/standard/ChoiceButtons";
 import { loadTikTokCreatorInfo } from "@/lib/marketingOS/instagram";
-import { routeText, routesFor } from "@/lib/marketingOS/publishRoutes";
+import { publishErrorText, routeReasonText, routesFor, tiktokChoicesText } from "@/lib/marketingOS/publishRoutes";
+import type { SocialPlatform } from "@/lib/marketingOS/instagram";
 import { PublishRoutes } from "./social/PublishRoutes";
 import { TikTokPostingScreen, type TikTokPostSettings } from "./social/TikTokPostingScreen";
 
@@ -100,7 +101,8 @@ export function SchedulePublication({
   const content = eligible.find((c) => c.id === id);
   const catalog = usePlacementCatalog();
   // Every platform is listed with its route; only those with a route now can be chosen (B1).
-  const routes = routesFor(s.instagram.routes);
+  const routes = routesFor(s.instagram.routes, Boolean(s.instagram.error));
+  const closed = routes.filter((r) => !r.route);
   const open = routes.filter((r) => r.route).map((r) => r.platform as string);
   const planned = open.filter((p) => catalog.some((x) => x.platform === p && (content?.placements ?? []).includes(x.key)));
   const [platformChoice, setPlatformChoice] = useState(publication?.platform ?? "");
@@ -206,7 +208,7 @@ export function SchedulePublication({
       });
       onClose();
     } catch (e) {
-      setError(marketingErrorText(e, s.ar));
+      setError(publishErrorText(e, platform as SocialPlatform, s.ar) ?? marketingErrorText(e, s.ar));
     }
   }
   return (
@@ -233,6 +235,7 @@ export function SchedulePublication({
       }
     >
       <ErrorNotice error={error} />
+      {!s.instagram.routes && s.instagram.error && <ErrorNotice error={s.instagram.error} />}
       {eligible.length ? (
         <>
           <div className="app-fields">
@@ -249,7 +252,7 @@ export function SchedulePublication({
                 ))}
               </select>
             </Field>
-            <Field full label={s.text("القناة", "Channel")} hint={route?.route ? routeText(route.route, s.ar) : undefined}>
+            <Field full label={s.text("القناة", "Channel")}>
               <ChoiceButtons
                 label={s.text("القناة", "Channel")}
                 value={platform}
@@ -260,6 +263,24 @@ export function SchedulePublication({
                 }))}
                 onChange={(value) => { setPlatformChoice(value); setPlacementKey(""); setTiktok(null); }}
               />
+              {/* SPEC W7: a platform that cannot be chosen says why, right under the choices. */}
+              {closed.length > 0 && !publication && (
+                <ul className="publish-routes" aria-label={s.text("منصات غير متاحة الآن", "Platforms not available now")}>
+                  {closed.map((r) => (
+                    <li key={r.platform} className="publish-routes__detail">
+                      <strong>{platformName(r.platform, s.ar)}</strong>: {routeReasonText(r.platform, r.reason, s.ar)}
+                      {(r.reason === "connect_account" || r.reason === "several_accounts" || r.reason === "reconnect_tiktok") && (
+                        <> <Link to={s.href("/m/connections")} onClick={onClose}>{s.text("الحسابات", "Connections")}</Link></>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {closed.some((r) => r.reason === "unknown") && (
+                <button type="button" className="app-btn" disabled={s.busy} onClick={() => void s.reload()}>
+                  {s.text("إعادة المحاولة", "Try again")}
+                </button>
+              )}
             </Field>
             {placed && (
               <Field label={s.text("الموضع", "Placement")} hint={choices.length ? undefined : s.text("هذا المحتوى غير مخطط لهذه المنصة.", "This content is not planned for this platform.")}>
@@ -272,7 +293,7 @@ export function SchedulePublication({
               </Field>
             )}
             <Field label={s.text("حساب الوجهة", "Destination account")}>
-              <input readOnly dir="ltr" value={(s.instagram.routes ? route?.handle : destination?.handle) ?? s.text("لم يُربط بعد", "Not connected yet")} />
+              <input readOnly dir="ltr" value={(s.instagram.routes ? (route?.handle ? `@${route.handle}` : null) : destination?.handle) ?? s.text("لم يُربط بعد", "Not connected yet")} />
             </Field>
             <Field
               full
@@ -288,10 +309,11 @@ export function SchedulePublication({
               />
             </Field>
           </div>
-          <details>
-            <summary>{s.text("طريق النشر لكل منصة", "How each platform is posted to")}</summary>
-            <PublishRoutes routes={routes} chosen={platform} ar={s.ar} />
-          </details>
+          <h3 className="app-panel-title">{s.text("النشر لكل منصة", "Publishing for each platform")}</h3>
+          <PublishRoutes routes={routes} chosen={platform} ar={s.ar} />
+          {platform === "tiktok" && route?.route === "bundle" && (
+            <p className="publish-routes__detail">{s.text("يحدد الشريك خيارات نشر تيك توك حتى توافق تيك توك على اتصال وصل المباشر.", "The partner service sets TikTok's posting choices until TikTok approves Wassel's own connection.")}</p>
+          )}
           {tiktokPanel && route?.connectionId && (
             <TikTokPostingScreen
               profile={{ connectionId: route.connectionId, externalId: route.externalId ?? "", displayName: route.handle ?? "" }}
@@ -307,6 +329,13 @@ export function SchedulePublication({
             ar={s.ar}
           />
           <div className="app-divider" />
+          {open.length === 0 && (
+            <div className="app-notice" role="status">
+              <AlertCircle size={17} />
+              {s.text("لا توجد منصة متاحة للنشر الآن: ", "No platform can be posted to now: ")}
+              {[...new Set(closed.map((r) => routeReasonText(r.platform, r.reason, s.ar)))].join(" ")}
+            </div>
+          )}
           <h3 className="app-panel-title">
             {s.text("فحص الجاهزية", "Readiness check")}
           </h3>
@@ -339,9 +368,7 @@ export function SchedulePublication({
             [rules.ok, s.text("متطلبات القناة", "Channel requirements")],
             [
               connected,
-              connected && route?.route
-                ? `${s.text("حساب الوجهة مربوط", "Destination account connected")} · ${routeText(route.route, s.ar)}`
-                : s.text("حساب الوجهة مربوط", "Destination account connected"),
+              s.text("حساب الوجهة مربوط", "Destination account connected"),
             ],
             ...(tiktokPanel ? [[tiktokSettingsReady(tiktok), s.text("خيارات نشر تيك توك مكتملة", "TikTok posting choices complete")]] : []),
             [
@@ -416,6 +443,24 @@ export function OrganicPublishing() {
   const [month, setMonth] = useState(
     () => new Date(riyadhDate(new Date().toISOString()) + "T12:00:00"),
   );
+  // A held TikTok post sent through the platform's own connection is released with its saved choices,
+  // re-confirmed here; an unclear Snapchat or X post is settled by a person (B1 review F2, F4).
+  const [choicesConfirmed, setChoicesConfirmed] = useState(false);
+  const [liveLink, setLiveLink] = useState("");
+  useEffect(() => { setChoicesConfirmed(false); setLiveLink(""); }, [selected?.id]);
+  const tiktokOwn = routesFor(s.instagram.routes).find((r) => r.platform === "tiktok")?.route === "in_house";
+  const heldTiktok = (p: Publication) => p.hold_reason === "waiting_release" && p.platform === "tiktok" && tiktokOwn;
+  const settleByHand = (p: Publication) => p.hold_reason === "uncertain" && (p.platform === "snapchat" || p.platform === "x");
+  async function resolve(p: Publication, outcome: "published" | "not_published") {
+    const ex = job(p);
+    if (!ex) return;
+    try {
+      await s.act("publication_resolve", { id: ex.id, outcome, ...(outcome === "published" && liveLink.trim() ? { external_url: liveLink.trim() } : {}) });
+      setSelected(null);
+    } catch (e) {
+      setError(publishErrorText(e, p.platform as SocialPlatform, s.ar) ?? (e instanceof Error ? e.message : String(e)));
+    }
+  }
   const job = (p: Publication) =>
     s.data.execution.find((e) => e.publication_id === p.id);
   const state = (p: Publication) => publicationState(p, job(p));
@@ -752,13 +797,13 @@ export function OrganicPublishing() {
                   {selected.hold_reason === "waiting_release" && canPublish && (
                     <button
                       className="app-btn primary"
-                      disabled={s.busy}
+                      disabled={s.busy || (heldTiktok(selected) && (!selected.post_settings || !choicesConfirmed))}
                       onClick={async () => {
                         try {
-                          await s.act("publication_release", { publication_id: selected.id });
+                          await s.act("publication_release", { publication_id: selected.id, ...(heldTiktok(selected) ? { confirm_settings: choicesConfirmed } : {}) });
                           setSelected(null);
                         } catch (e) {
-                          setError(e instanceof Error ? e.message : String(e));
+                          setError(publishErrorText(e, selected.platform as SocialPlatform, s.ar) ?? (e instanceof Error ? e.message : String(e)));
                         }
                       }}
                     >
@@ -820,6 +865,36 @@ export function OrganicPublishing() {
               <div className="app-notice">
                 <AlertCircle size={16} />
                 {reason(selected)}
+              </div>
+            )}
+            {heldTiktok(selected) && canPublish && (
+              selected.post_settings ? (
+                <div className="app-stack">
+                  <h4>{s.text("خيارات نشر تيك توك المحفوظة", "Saved TikTok posting choices")}</h4>
+                  <ul className="publish-routes">
+                    {tiktokChoicesText(selected.post_settings, s.ar).map((line) => <li key={line} className="publish-routes__detail">{line}</li>)}
+                  </ul>
+                  <label className="app-check">
+                    <input type="checkbox" checked={choicesConfirmed} onChange={(e) => setChoicesConfirmed(e.target.checked)} />
+                    {s.text("راجعت هذه الخيارات وأؤكدها.", "I have checked these choices and confirm them.")}
+                  </label>
+                  {!choicesConfirmed && <p className="publish-routes__detail">{s.text("أكّد الخيارات لتفعيل «إرسال للنشر».", "Confirm the choices to enable Send to publishing.")}</p>}
+                </div>
+              ) : (
+                <div className="app-notice" role="status">{routeReasonText("tiktok", "tiktok_choices_missing", s.ar)}</div>
+              )
+            )}
+            {settleByHand(selected) && canPublish && (
+              <div className="app-stack">
+                <h4>{s.text("هل نُشر؟", "Was it published?")}</h4>
+                <p className="publish-routes__detail">{s.text("هذه المنصة لا تتيح لوصل التحقق من المنشور. افتح الحساب على المنصة ثم سجّل ما حدث.", "This platform does not let Wassel check the post. Open the account on the platform, then record what happened.")}</p>
+                <Field full label={s.text("رابط المنشور (اختياري)", "Link to the post (optional)")}>
+                  <input dir="ltr" type="url" value={liveLink} onChange={(e) => setLiveLink(e.target.value)} />
+                </Field>
+                <div className="app-toolbar">
+                  <button type="button" className="app-btn primary" disabled={s.busy} onClick={() => void resolve(selected, "published")}>{s.text("نُشر", "It was published")}</button>
+                  <button type="button" className="app-btn" disabled={s.busy} onClick={() => void resolve(selected, "not_published")}>{s.text("لم يُنشر", "It was not published")}</button>
+                </div>
               </div>
             )}
             {selected.external_url && (

@@ -30,6 +30,7 @@ import { useUndoableAction } from '@/components/ui/standard/useUndoableAction';
 const RecordFormPage = lazy(() => import('@/pages/Records/RecordFormPage'));
 import RecordFormModal from '@/pages/Records/components/RecordFormModal';
 import QuickVisitModal from '@/pages/Followups/components/QuickVisitModal';
+import QuickFollowupModal from '@/pages/Followups/components/QuickFollowupModal';
 import { resolveClientView, isGenericMode, allFields, nonEmptyString, type ClientViewCtx } from './lib/clientView';
 import { profileDestination, type ProfileTabKey } from './lib/profileNavigation';
 import { getEntityFieldText, useRecordTranslationVersion } from '@/lib/recordTranslation/store';
@@ -580,19 +581,19 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
       )}
 
       {/* Create follow-up */}
+      {/* DB-BW-5: the short form (type, when, who, note); the full record form keeps every field. */}
       {ready && showFollowupModal && followupsModelId && (
-        <RecordFormModal
-          modelId={followupsModelId}
-          recordId={null}
-          prefill={{
-            ...(fuClientSlug ? { [fuClientSlug]: client.id } : {}),
-            phone_number: phones[0] ?? '',
-            sales_rep: view.ownerId ?? currentUserId ?? null,
-          }}
+        <QuickFollowupModal
+          clientSlug={fuClientSlug}
+          clientId={client.id}
+          clientName={view.name}
+          phone={phones[0] ?? null}
+          salesRep={view.ownerId ?? currentUserId ?? null}
           onClose={() => setShowFollowupModal(false)}
-          onSaved={() => {
+          onSaved={(_id, status) => {
             setShowFollowupModal(false);
-            addToast(t.followupCreated, 'success');
+            if (status === 'queued') setNotice(t.queued);
+            else addToast(t.followupCreated, 'success');
           }}
         />
       )}

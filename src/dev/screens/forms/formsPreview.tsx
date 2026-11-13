@@ -7,10 +7,11 @@ import { standardDirection, useStandardLanguage } from '@/components/ui/standard
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { installAccessPreviewRpc } from '@/lib/access/client';
 import { useAccessStore } from '@/lib/access/useAccess';
+import QuickFollowupModal from '@/pages/Followups/components/QuickFollowupModal';
 import QuickVisitModal from '@/pages/Followups/components/QuickVisitModal';
 import ManualClientPage from '@/pages/Sales/ManualClientPage';
 import { useAppStore } from '@/stores/appStore';
-import type { AppRecord } from '@/types';
+import type { AppRecord, ModelField } from '@/types';
 import { buildFormsFixture, type FormsFixtureStatus } from './formsFixture';
 import '@/index.css';
 import '@/lib/i18n';
@@ -20,8 +21,10 @@ import '@/dev/designStandardScreensPreview.css';
 if (!import.meta.env.DEV) throw new Error('Design standard forms preview is development-only.');
 
 /*
- * The real «عميل جديد» page (ManualClientPage) and «تسجيل زيارة» pop-up (QuickVisitModal) on sample data.
- *   ?screen=client|visit                   which screen (client by default)
+ * The real «عميل جديد» page (ManualClientPage), «تسجيل زيارة» pop-up (QuickVisitModal) and the client page's
+ * «متابعة جديدة» pop-up (QuickFollowupModal) on sample data.
+ *   ?screen=client|visit|followup          which screen (client by default)
+ *   ?types=many                            more than seven follow-up types, so the type is a search picker
  *   ?status=loading|failed|no-access       the client page's other states (a form has no empty state)
  *   ?from=tools|followup|chat              who opens the visit pop-up (Sales tools, a follow-up, a chat)
  *   ?save=saved|queued|refuse              what the save answers
@@ -32,7 +35,7 @@ if (!import.meta.env.DEV) throw new Error('Design standard forms preview is deve
  */
 const BASE = '/design-standard-forms-preview.html';
 const params = new URLSearchParams(window.location.search);
-const screen = params.get('screen') === 'visit' ? 'visit' : 'client';
+const screen = (['visit', 'followup'] as const).find((value) => value === params.get('screen')) ?? 'client';
 const statuses: FormsFixtureStatus[] = ['loading', 'failed', 'no-access'];
 const status: FormsFixtureStatus = statuses.find((value) => value === params.get('status')) ?? 'ready';
 const from = (['tools', 'followup', 'chat'] as const).find((value) => value === params.get('from')) ?? 'tools';
@@ -54,6 +57,20 @@ window.WebSocket = class {
 } as unknown as typeof WebSocket;
 
 const fixture = buildFormsFixture({ status, manyProjects: params.get('projects') === 'many' });
+// The follow-ups record type as companies have it: a note, and (?types=many) the sales process's many types.
+const followupsModel = fixture.models.find((m) => m.name === 'followups');
+const followupsBasic = followupsModel?.schema.sections.find((section) => section.fields.some((f) => f.name === 'followup_type'));
+if (followupsBasic && !followupsBasic.fields.some((f) => f.name === 'notes')) {
+  followupsBasic.fields.push({
+    id: '66666666-0000-4000-8000-000000000001', name: 'notes', type: 'textarea', label_ar: 'ملاحظات', label_en: 'Notes', required: false,
+    order: 20, section_id: followupsBasic.id, width: 'full', show_in_table: false,
+  } as ModelField);
+}
+const typeField = followupsBasic?.fields.find((f) => f.name === 'followup_type');
+if (typeField && params.get('types') === 'many') {
+  typeField.options = ['مكالمة أولى', 'تأكيد موعد', 'بعد الزيارة', 'واتساب', 'استعادة بعد عدم الحضور', 'تذكير بالدفعة', 'عرض جديد', 'إعادة تواصل', 'متابعة الحجز']
+    .map((label, index) => ({ id: `66666666-0000-4000-8000-0000000001${index}0`, value: `sample_type_${index + 1}`, label_ar: label, label_en: `Sample type ${index + 1}`, color: '#6B4226' }));
+}
 installAccessPreviewRpc(async (name) => {
   if (name === 'app_access_me') return fixture.access;
   if (name === 'app_modules_me') return [];
@@ -134,6 +151,43 @@ function VisitHost() {
   );
 }
 
+/** The client page's «متابعة جديدة», opened as the client page opens it (the client, its phone and its owner). */
+function FollowupHost() {
+  const lang = useStandardLanguage();
+  const isAr = lang === 'ar';
+  const [open, setOpen] = React.useState(true);
+  const [saved, setSaved] = React.useState('');
+  const users = useAppStore((state) => state.users);
+  const currentUserId = useAppStore((state) => state.currentUserId);
+  const models = useAppStore((state) => state.models);
+  const clients = useAppStore((state) => state.records[state.models.find((m) => m.name === 'clients')?.id ?? ''] ?? []);
+  const client = clients[0];
+  const followups = models.find((m) => m.name === 'followups');
+  const clientSlug = followups?.schema.sections.flatMap((section) => section.fields).find((f) => f.type === 'lookup' && f.name === 'client_id')?.name ?? null;
+  // The client's owner: another sample person, so the check sees the rep start as the owner, not the person adding it.
+  const owner = users.find((u) => u.id !== currentUserId && u.is_active)?.id ?? currentUserId;
+  if (!client) return null;
+  return (
+    <section className="design-screens__destination" aria-labelledby="followup-host-title">
+      <h1 id="followup-host-title">{String(client.data.client_name ?? '')}</h1>
+      <p>{isAr ? 'صفحة بديلة تفتح «متابعة جديدة» كما تفتحها صفحة العميل.' : 'A stand-in page that opens «New follow-up» as the client page does.'}</p>
+      <Button tone="secondary" onClick={() => setOpen(true)}>{isAr ? 'متابعة جديدة' : 'New follow-up'}</Button>
+      {saved && <p data-saved-followup={saved}>{isAr ? 'أُنشئت المتابعة.' : 'The follow-up was created.'}</p>}
+      {open && (
+        <QuickFollowupModal
+          clientSlug={clientSlug}
+          clientId={client.id}
+          clientName={String(client.data.client_name ?? '')}
+          phone={String(client.data.phone_number ?? '') || null}
+          salesRep={owner}
+          onClose={() => setOpen(false)}
+          onSaved={(savedId, how) => { setOpen(false); setSaved(`${savedId}:${how}`); }}
+        />
+      )}
+    </section>
+  );
+}
+
 function Toasts() {
   const toasts = useAppStore((state) => state.toasts);
   return (
@@ -157,7 +211,7 @@ function Preview() {
           {lang === 'ar' ? 'معاينة محلية · بيانات تجريبية · مستشار · لا اتصال بالشبكة' : 'Local preview · sample data · sales rep · no network'}
         </p>
         <main className="design-screens__main">
-          {screen === 'visit' ? <><VisitHost /><Toasts /></> : (
+          {screen === 'followup' ? <><FollowupHost /><Toasts /></> : screen === 'visit' ? <><VisitHost /><Toasts /></> : (
             <>
               <Routes>
                 <Route path="/model/clients/new" element={<ManualClientPage />} />

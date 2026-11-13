@@ -710,6 +710,118 @@ async function checkVisitChat(browser) {
   console.log('ok visit: a retried walk-in keeps one client id; chat caller saves its client without a follow-up, Escape and «إلغاء» close, refusals show a banner with retry inside the pop-up and keep the typing');
 }
 
+// ---- «متابعة جديدة» from the client page (DB-BW-5, DB-BW-6) ----------------------------------------------------
+const FOLLOWUP_TEXT = {
+  ar: { title: 'متابعة جديدة', save: 'حفظ المتابعة', type: 'نوع المتابعة', when: 'موعد المتابعة المجدول', who: 'مندوب المبيعات',
+    pickType: 'اختر نوع المتابعة', keep: 'متابعة التعديل', discard: 'إغلاق دون حفظ', ask: 'لم تُحفظ المتابعة بعد.', refused: 'لم تُحفظ المتابعة:' },
+  en: { title: 'New follow-up', save: 'Save follow-up', type: 'Follow-up Type', when: 'Scheduled Follow-up', who: 'Sales Rep',
+    pickType: 'Choose Follow-up Type', keep: 'Keep editing', discard: 'Close without saving', ask: 'The follow-up is not saved yet.', refused: 'The follow-up was not saved:' },
+};
+/** Fields the full record form keeps and this short form must not show. */
+const INTERNAL = ['actual_datetime', 'fired_at', 'call_result', 'whatsapp_result', 'appointment_id'];
+
+async function checkQuickFollowup(browser, width, height, lang) {
+  const t = FOLLOWUP_TEXT[lang];
+  const label = `followup-new-${width}-${lang}`;
+  const opened = await openPage(browser, width, height, `?screen=followup&types=many${langQuery(lang)}`);
+  const { page } = opened;
+  const surface = page.locator('.standard-overlay__surface');
+  await expectVisible(surface, `${label}: the pop-up did not open`);
+  await settle(page, label);
+  if (!(await surface.locator('h2').first().textContent()).includes(t.title)) throw new Error(`${label}: the title does not name the task`);
+  const { controls, overflow, contrast } = await checkBasics(page, label, width, 1);
+  // Only type, when, who and a note: none of the record's internal fields.
+  const triggers = await surface.locator('[data-picker-trigger] .standard-picker-trigger__label').allTextContents();
+  if (triggers.length !== 3) throw new Error(`${label}: expected the type, when and who pickers, found ${triggers.join(' | ')}`);
+  if (!triggers.some((text) => text.startsWith(t.type) && text.trim().endsWith('*'))) throw new Error(`${label}: the required type has no star (${triggers.join(' | ')})`);
+  if (!triggers.some((text) => text.startsWith(t.when) && text.trim().endsWith('*'))) throw new Error(`${label}: the required time has no star`);
+  if (await surface.getByRole('textbox').count() !== 1) throw new Error(`${label}: expected one note box`);
+  if (await page.locator('select, input[type="date"], input[type="time"], input[type="datetime-local"]').count()) throw new Error(`${label}: a browser box is in the pop-up`);
+  const body = await surface.textContent();
+  for (const internal of ['Stage at Creation', 'Section mirror', 'إضافة خيار', 'Add a choice', 'Actual Follow-up', 'موعد المتابعة الفعلي']) {
+    if (body.includes(internal)) throw new Error(`${label}: shows «${internal}»`);
+  }
+  // The time starts on the next working slot and the rep on the client's owner.
+  const whenTrigger = surface.locator('.standard-date-time-picker [data-picker-trigger]');
+  if (await whenTrigger.locator('.standard-picker-trigger__value--empty').count()) throw new Error(`${label}: the time starts empty`);
+  const whoTrigger = surface.locator('[data-picker-trigger]').filter({ hasText: t.who });
+  if (await whoTrigger.locator('.standard-picker-trigger__value--empty').count()) throw new Error(`${label}: the rep starts empty`);
+  // Without a type, «حفظ المتابعة» is held and says why under itself, in the pop-up (not in a toast).
+  if (!await surface.locator('button[data-tone="main"]').isDisabled()) throw new Error(`${label}: saving is open without a type`);
+  await expectVisible(surface.locator('.standard-button__reason').filter({ hasText: t.pickType }), `${label}: the held save does not say why`);
+  if (await page.locator('[data-toast]').count()) throw new Error(`${label}: a refusal became a toast`);
+  if ((await saves(page)).length) throw new Error(`${label}: saved without a type`);
+
+  // DB-BW-6: Escape in an open picker closes the picker only.
+  const typeTrigger = surface.locator('[data-picker-trigger]').filter({ hasText: t.type });
+  await typeTrigger.click();
+  await expectVisible(page.getByRole('option').first(), `${label}: the type picker did not open`);
+  await page.keyboard.press('Escape');
+  await page.getByRole('option').first().waitFor({ state: 'detached' });
+  if (!await surface.isVisible()) throw new Error(`${label}: Escape in the type picker closed the whole pop-up`);
+  // Choose a type, then Escape: a changed form asks first and keeps what was chosen.
+  await typeTrigger.click();
+  await page.getByRole('option').nth(4).click();
+  const chosen = (await typeTrigger.locator('.standard-picker-trigger__value').textContent()).trim();
+  // The picker has closed and given focus back to its box (it does so a moment later), as before a person's Escape.
+  await page.getByRole('option').first().waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.activeElement?.matches('[data-picker-trigger]') ?? false, null, { timeout: 15000 });
+  await page.keyboard.press('Escape');
+  const ask = surface.locator('[data-quick-followup-ask]');
+  await expectVisible(ask, `${label}: Escape on a changed form closed it without asking`);
+  if (!(await ask.textContent()).includes(t.ask)) throw new Error(`${label}: the question does not say the follow-up is not saved`);
+  // A condition, not a read: the question's focus lands after it is drawn, later on a loaded machine.
+  try {
+    await page.waitForFunction((keep) => document.activeElement?.textContent?.trim() === keep, t.keep, { timeout: 15000 });
+  } catch {
+    throw new Error(`${label}: focus is not on «${t.keep}» (it is on «${await page.evaluate(() => document.activeElement?.textContent?.trim().slice(0, 40))}»)`);
+  }
+  await ask.getByRole('button', { name: t.keep }).click();
+  await ask.waitFor({ state: 'detached' });
+  if ((await typeTrigger.locator('.standard-picker-trigger__value').textContent()).trim() !== chosen) throw new Error(`${label}: keep editing lost the chosen type`);
+  // «إلغاء» asks the same way; «إغلاق دون حفظ» closes and saves nothing.
+  await surface.getByRole('button', { name: lang === 'ar' ? 'إلغاء' : 'Cancel', exact: true }).click();
+  await expectVisible(ask, `${label}: «Cancel» on a changed form closed it without asking`);
+  await ask.getByRole('button', { name: t.discard }).click();
+  await surface.waitFor({ state: 'detached' });
+  if ((await saves(page)).length) throw new Error(`${label}: closing saved something`);
+
+  // Open again, choose a type and save: the follow-up is open, on this client, the owner's, at the suggested time.
+  await page.getByRole('button', { name: t.title, exact: true }).click();
+  await expectVisible(surface, `${label}: the pop-up did not open again`);
+  await surface.locator('[data-picker-trigger]').filter({ hasText: t.type }).click();
+  await page.getByRole('option').nth(4).click();
+  await surface.getByRole('textbox').fill(lang === 'ar' ? 'اتصل بعد الظهر' : 'Call after noon');
+  await surface.locator('button[data-tone="main"]').click();
+  await surface.waitFor({ state: 'detached' });
+  const [record] = await saves(page);
+  const data = record?.data ?? {};
+  if (data.followup_status !== 'open') throw new Error(`${label}: status ${JSON.stringify(data.followup_status)}`);
+  if (!data.client_id || !Array.isArray(data.followup_type) || data.followup_type[0] !== 'sample_type_5') throw new Error(`${label}: saved ${JSON.stringify(data)}`);
+  if (!data.sales_rep || data.sales_rep === AGENT) throw new Error(`${label}: the rep is not the client's owner (${data.sales_rep})`);
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:(00|30)$/.test(data.scheduled_datetime ?? '')) throw new Error(`${label}: time ${data.scheduled_datetime}`);
+  if (!data.notes) throw new Error(`${label}: the note was not saved`);
+  for (const key of INTERNAL) if (key in data) throw new Error(`${label}: saved the internal field ${key}`);
+  await expectVisible(page.locator('[data-saved-followup]'), `${label}: the caller was not told it saved`);
+  console.log(`ok ${label}: ${isPhone(width) ? 'bottom sheet' : 'centred card'}, one-main-button (1), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked} text nodes); type, when, who and note only, required starred, open by default, the owner's, the next working slot; Escape closes the picker first, a changed form asks before closing and keeps the typing`);
+  await close(opened, label);
+
+  // A refusal stays in the pop-up, in words, with what was chosen.
+  const refused = await openPage(browser, width, height, `?screen=followup&save=refuse${langQuery(lang)}`);
+  const second = refused.page;
+  const box = second.locator('.standard-overlay__surface');
+  await expectVisible(box, `${label}-refused: the pop-up did not open`);
+  // Four types (no ?types=many): choice buttons, all visible (P4.1).
+  if (await box.getByRole('radio').count() !== 4) throw new Error(`${label}-refused: four types are not four choice buttons`);
+  await box.getByRole('radio').first().click();
+  await box.locator('button[data-tone="main"]').click();
+  await expectVisible(alertWith(second, t.refused), `${label}-refused: the refusal is not in the pop-up`);
+  if (await second.locator('[data-toast]').count()) throw new Error(`${label}-refused: the refusal is also a toast`);
+  if (!await box.isVisible()) throw new Error(`${label}-refused: the pop-up closed on a refusal`);
+  console.log(`ok ${label}-refused: four types are choice buttons; the refusal is said in the pop-up and nothing closes`);
+  await close(refused, `${label}-refused`);
+}
+
 async function main() {
   const executablePath = browserExecutable();
   if (!executablePath) {
@@ -731,6 +843,7 @@ async function main() {
         await checkClientReady(browser, width, height, lang);
         await checkVisitTools(browser, width, height, lang);
         await checkVisitFollowup(browser, width, height, lang);
+        await checkQuickFollowup(browser, width, height, lang);
       }
     }
     await checkClientMore(browser);

@@ -1,0 +1,25 @@
+/* «متابعة جديدة»: the question before closing a changed form (DB-BW-6). */
+.quick-followup__ask {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-12);
+  padding: var(--standard-space-16);
+  border: 1px solid var(--standard-border-20);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-cream);
+  color: var(--standard-earth);
+  font-size: var(--standard-text-16);
+  line-height: var(--standard-line-paragraph);
+}
+
+.quick-followup__ask-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--standard-space-8);
+}
+
+.quick-followup__required {
+  margin: 0;
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+}

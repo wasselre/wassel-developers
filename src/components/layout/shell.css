@@ -508,6 +508,16 @@
   font-size: var(--standard-text-14);
 }
 
-.shell-frame .app-work-heading {
-  align-items: center;
+/* D1-UI-1: centred only beside each other (the row on a computer); on a phone the column keeps the start edge. */
+@media (min-width: 701px) {
+  .shell-frame .app-work-heading {
+    align-items: center;
+  }
+}
+
+/* D1-BW-3: on a computer, the back to a place off the trail (a client page, a project) sits before the breadcrumb. */
+.shell-bar--computer .shell-bar__back {
+  min-height: var(--standard-tap-computer);
+  margin-inline-end: var(--standard-space-12);
+  font-size: var(--standard-text-14);
 }

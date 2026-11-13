@@ -8,6 +8,7 @@ import { Link } from 'react-router-dom';
 import { dayText } from '@/lib/commerce/format';
 import { EJAR_STATE, REQUEST_STATUS, URGENCY, word } from '@/lib/propertyManagement/labels';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
+import { backIcon } from '@/components/ui/standard/icons';
 import { Heading, Loading, Refusal, Section, usePmLoad, useIsAr, useT } from './parts';
 import { RequestPanel } from './MaintenancePage';
 import type { Row } from '@/lib/propertyManagement/api';
@@ -23,9 +24,14 @@ function Chip({ text, tone = 'quiet' }: { text: string; tone?: keyof typeof CHIP
   return <StatusChip tone={CHIP_TONE[tone]}>{text}</StatusChip>;
 }
 
-/** DB-UI-6: each card's way to its section is a quiet button, 40 px tall on a computer and 44 on a phone (B3.2). */
+/**
+ * DB-UI-6, D1-UI-2: each card's way to its section is a quiet button, 40 px tall on a computer and 44 on a phone
+ * (B3.2), worded as an action («افتح إيجار») with the forward chevron, never a second copy of the card's title.
+ */
 function SectionLink({ to, text }: { to: string; text: string }) {
-  return <Link className="standard-button standard-button--quiet" to={to}>{text}</Link>;
+  // Forward is the other way from back: ← in right-to-left, → in left-to-right (B5.4).
+  const Forward = backIcon(useIsAr() ? 'ltr' : 'rtl');
+  return <Link className="standard-button standard-button--quiet" to={to}>{text}<Forward aria-hidden="true" /></Link>;
 }
 
 /** An empty card says so in 14 px shade text (B2.2), not 12 px at 60 %. */
@@ -56,7 +62,7 @@ export default function TodayPage() {
     {!d && !error && <Loading />}
     {d && <div className="grid gap-3 lg:grid-cols-2">
       <MyRepairs />
-      <Section title={t('عقود تنتهي قريباً', 'Leases ending soon')} actions={<SectionLink to="/property-management/leasing" text={t('التأجير', 'Leasing')} />}>
+      <Section title={t('عقود تنتهي قريباً', 'Leases ending soon')} actions={<SectionLink to="/property-management/leasing" text={t('افتح التأجير', 'Open Leasing')} />}>
         {list('leases_ending').length === 0 ? <Nothing /> :
           <ul className="space-y-1 text-sm">{list('leases_ending').map((l) => <li key={String(l.id)}>{String(l.number)} · {String(l.unit ?? '')} · {dayText(l.ends_on, isAr)}</li>)}</ul>}
       </Section>
@@ -67,7 +73,7 @@ export default function TodayPage() {
             <Chip tone="warn" text={l.moved_out ? t('ينقصه فحص التسليم', 'Move-out inspection missing') : t('المفاتيح لم تُسلّم', 'Keys not back')} />
           </li>)}</ul>}
       </Section>
-      <Section title={t('إيجار', 'Ejar')} actions={<SectionLink to="/property-management/ejar" text={t('إيجار', 'Ejar')} />}>
+      <Section title={t('إيجار', 'Ejar')} actions={<SectionLink to="/property-management/ejar" text={t('افتح إيجار', 'Open Ejar')} />}>
         {list('ejar').length === 0 ? <Nothing /> :
           <ul className="space-y-1 text-sm">{list('ejar').map((e) => {
             const st = e.status as Row;
@@ -77,7 +83,7 @@ export default function TodayPage() {
             </li>;
           })}</ul>}
       </Section>
-      <Section title={t('الصيانة', 'Repairs')} actions={<SectionLink to="/property-management/maintenance" text={t('الصيانة', 'Maintenance')} />}>
+      <Section title={t('الصيانة', 'Repairs')} actions={<SectionLink to="/property-management/maintenance" text={t('كل الصيانة', 'All repairs')} />}>
         {list('repairs').length === 0 ? <Nothing /> :
           <ul className="space-y-1 text-sm">{list('repairs').map((r) => <li key={String(r.id)} className="flex flex-wrap items-center gap-2">
             <Chip tone={r.urgency === 'emergency' ? 'bad' : r.urgency === 'high' ? 'warn' : 'quiet'} text={word(URGENCY, String(r.urgency), isAr)} />
@@ -89,7 +95,7 @@ export default function TodayPage() {
         <p className="text-sm">{t('استفسارات حان موعدها', 'Enquiries due')}: <strong>{list('enquiries_due').length}</strong> · {t('معاينات اليوم', 'Viewings today')}: <strong>{list('viewings_today').length}</strong></p>
       </Section>
       <AgreementsAndUnits agreementsEnding={list('agreements_ending').length} unassigned={everyUnit ? count('units_unassigned') : null} />
-      {d.rent_enabled ? <Section title={t('التحصيل والمالية', 'Rent and finance')} actions={<SectionLink to="/property-management/rent" text={t('التحصيل', 'Rent')} />}>
+      {d.rent_enabled ? <Section title={t('التحصيل والمالية', 'Rent and finance')} actions={<SectionLink to="/property-management/rent" text={t('افتح التحصيل', 'Open Rent')} />}>
         <ul className="grid grid-cols-2 gap-1 text-sm">
           {'receipts_to_verify' in d && <li>{t('مقبوضات للتحقق', 'Receipts to verify')}: <strong>{count('receipts_to_verify')}</strong></li>}
           {'arrears' in d && <li>{t('عقود متأخرة', 'Leases in arrears')}: <strong>{count('arrears')}</strong></li>}

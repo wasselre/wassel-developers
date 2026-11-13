@@ -486,7 +486,8 @@ async function checkPopups(page, origin, width) {
   await checkBasics(page, `${label}-schedule`, width, 1);
   await schedule.getByRole('button', { name: /بعد ساعة/ }).click();
   const scheduled = await page.evaluate(() => window.__scheduled);
-  if (!scheduled || new Date(scheduled).getTime() < Date.now() + 50 * 60_000) throw new Error(`${label}: «بعد ساعة» did not schedule an hour ahead (${scheduled})`);
+  const pageNow = await page.evaluate(() => Date.now());
+  if (!scheduled || new Date(scheduled).getTime() < pageNow + 50 * 60_000) throw new Error(`${label}: «بعد ساعة» did not schedule an hour ahead (${scheduled})`);
 
   // The template picker: a two-language template asks which language, then inserts it.
   await open(page, origin, width, '?screen=picker');
@@ -789,6 +790,9 @@ async function main() {
     browser = await chromium.launch({ executablePath, headless: true });
     // Reduced motion and DESIGN_CPU_THROTTLE come from the shared openSteadyPage; checkBasics settles before measuring.
     const { page } = await openSteadyPage(browser);
+    // CHATS_NOW=<ISO> starts the preview's clock at that moment (it then runs on), e.g. a minute after Riyadh's
+    // midnight, to prove the day labels hold at any hour.
+    if (process.env.CHATS_NOW) await page.clock.install({ time: new Date(process.env.CHATS_NOW) });
     const outside = [];
     page.on('request', (request) => {
       const target = new URL(request.url());

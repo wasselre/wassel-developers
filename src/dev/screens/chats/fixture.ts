@@ -29,6 +29,14 @@ const modelId = (name: string) => {
 
 export function buildChatsFixture({ status = 'ready', now = new Date(), origin = '', many = false }: { status?: ChatsStatus; now?: Date; origin?: string; many?: boolean } = {}) {
   const at = (minutes: number) => new Date(now.getTime() + minutes * 60_000).toISOString();
+  // Riyadh calendar days (C4), whatever the hour and the machine's time zone: «أمس» is Riyadh's yesterday and the
+  // newest messages stay on Riyadh's today, even a minute after midnight.
+  const RIYADH = 3 * 3_600_000;
+  const todayStart = Math.floor((now.getTime() + RIYADH) / 86_400_000) * 86_400_000 - RIYADH;
+  const sinceMidnight = now.getTime() - todayStart;
+  const yesterdayAt = (minutesAfterMidnight: number) => new Date(todayStart - 86_400_000 + minutesAfterMidnight * 60_000).toISOString();
+  // `minutes` before now, but never before today's midnight (then a share of today so far, keeping the order).
+  const todayAgo = (minutes: number) => new Date(Math.max(now.getTime() - minutes * 60_000, todayStart + sinceMidnight * (1 - minutes / 60))).toISOString();
   const records: Record<string, AppRecord[]> = Object.fromEntries(SEED_MODELS.map((m) => [m.id, []]));
   const row = (model: string, n: number, data: Record<string, unknown>, extra: Partial<AppRecord> = {}) => {
     records[modelId(model)]!.push({ id: id(n), model_id: modelId(model), data, created_at: at(-60 * 24 * 3), updated_at: at(-30), version: 1, ...extra });
@@ -55,7 +63,7 @@ export function buildChatsFixture({ status = 'ready', now = new Date(), origin =
   if (status !== 'empty') {
     row('chats', 301, {
       wid: '966500000001@c.us', name: 'سارة', phone: '+966500000001', kind: 'user', status: 'active', client_link: id(201),
-      device_id: 'app_sales', last_message_at: at(-8), last_message_flow: 'in',
+      device_id: 'app_sales', last_message_at: todayAgo(8), last_message_flow: 'in',
       last_message_preview: 'إيه لو سمحت. وهل في دفعة أولى أقل من 10%؟', unread_count: 2,
     });
     row('chats', 302, {
@@ -125,28 +133,28 @@ export function buildChatsFixture({ status = 'ready', now = new Date(), origin =
     media_kind: 'document', media_file_id: 'sample-plan.pdf', media_mime: 'application/pdf', media_size: 1_200_000, media_filename: 'المخطط (تجريبي).pdf',
   });
 
-  const message = (n: number, wid: string, flow: 'in' | 'out', minutes: number, body: string | null, extra: Partial<ChatMessage> = {}): ChatMessage => ({
+  const message = (n: number, wid: string, flow: 'in' | 'out', date: string, body: string | null, extra: Partial<ChatMessage> = {}): ChatMessage => ({
     id: `sample-${n}`, chat_wid: wid, device_id: 'app_sales', flow, kind: 'text', body, from_phone: flow === 'in' ? wid.split('@')[0]! : null,
-    to_phone: null, ack: flow === 'out' ? 'read' : null, date: at(minutes), media_file_id: null, media_mime: null, media_size: null,
+    to_phone: null, ack: flow === 'out' ? 'read' : null, date, media_file_id: null, media_mime: null, media_size: null,
     media_caption: null, reference: null, quoted: null, ...extra,
   });
   const sara = '966500000001@c.us';
   const messages: Record<string, ChatMessage[]> = status === 'empty' ? {} : {
     [sara]: [
-      message(1, sara, 'in', -60 * 24 - 40, '3 غرف، والميزانية حول مليون ونص (تجريبي)'),
-      message(2, sara, 'out', -60 * 24 - 37, 'عندنا خيارات مناسبة لك. أرسل لك المخطط والأسعار؟ (تجريبي)'),
-      message(3, sara, 'out', -60 * 24 - 36, 'واحة النرجس: شقق 3 غرف من 1,340,000 ريال. (تجريبي)', { project_id: id(101) }),
-      message(4, sara, 'in', -60 * 24 - 30, null, { kind: 'call_log', subtype: 'voice' }),
-      message(5, sara, 'in', -60 * 24 - 20, null, {
+      message(1, sara, 'in', yesterdayAt(14 * 60 + 20), '3 غرف، والميزانية حول مليون ونص (تجريبي)'),
+      message(2, sara, 'out', yesterdayAt(14 * 60 + 23), 'عندنا خيارات مناسبة لك. أرسل لك المخطط والأسعار؟ (تجريبي)'),
+      message(3, sara, 'out', yesterdayAt(14 * 60 + 24), 'واحة النرجس: شقق 3 غرف من 1,340,000 ريال. (تجريبي)', { project_id: id(101) }),
+      message(4, sara, 'in', yesterdayAt(14 * 60 + 30), null, { kind: 'call_log', subtype: 'voice' }),
+      message(5, sara, 'in', yesterdayAt(14 * 60 + 40), null, {
         kind: 'document', media_file_id: 'wf_sample/doc-1.pdf', media_mime: 'application/pdf', media_size: 5_452_595, media_filename: 'هوية العميل (تجريبي).pdf',
       }),
-      message(6, sara, 'out', -30, 'هذه خطة الدفع المحدثة. (تجريبي)', {
+      message(6, sara, 'out', todayAgo(30), 'هذه خطة الدفع المحدثة. (تجريبي)', {
         ack: 'failed', send_error: { code: 131047, title: null, details: null } as ChatMessage['send_error'],
       }),
-      message(7, sara, 'in', -8, 'إيه لو سمحت. وهل في دفعة أولى أقل من 10%؟ (تجريبي)', {
+      message(7, sara, 'in', todayAgo(8), 'إيه لو سمحت. وهل في دفعة أولى أقل من 10%؟ (تجريبي)', {
         quoted: { wid: 'sample-2', body: 'عندنا خيارات مناسبة لك. أرسل لك المخطط والأسعار؟ (تجريبي)', kind: 'text' } as ChatMessage['quoted'],
       }),
-      message(8, sara, 'in', -7, '\u{1F44D}', { kind: 'reaction', quoted: { wid: 'sample-2', body: null, kind: 'text' } as ChatMessage['quoted'] }),
+      message(8, sara, 'in', todayAgo(7), '\u{1F44D}', { kind: 'reaction', quoted: { wid: 'sample-2', body: null, kind: 'text' } as ChatMessage['quoted'] }),
     ],
   };
 

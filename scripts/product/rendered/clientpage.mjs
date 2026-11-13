@@ -536,6 +536,9 @@ async function main() {
       if (!['http:', 'https:'].includes(target.protocol)) return;
       if (target.origin !== server.origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
     });
+    // CLIENTPAGE_NOW (an ISO time) starts the page's clock there and lets it run, to prove an hour such as just after
+    // midnight in Riyadh: the sample's times and the screen's words both come from that one clock.
+    if (process.env.CLIENTPAGE_NOW) await page.clock.install({ time: new Date(process.env.CLIENTPAGE_NOW) });
     await warmUp(page, server.origin);
     for (const [width, height] of SIZES) {
       for (const lang of ['ar', 'en']) {

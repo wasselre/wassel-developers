@@ -212,3 +212,17 @@ describe('cancelledOnRetire (the retire trigger\'s count)', () => {
     expect(cancelledOnRetire({ client_id: 'other' }, id)).toBe(false);
   });
 });
+
+describe('the sample client\'s last activity (B6.8, C4)', () => {
+  // It failed between midnight and 2 am Riyadh when it sat a fixed 26 hours back (two Riyadh days back).
+  it.each(['2026-11-14T00:13:00+03:00', '2026-11-14T01:59:00+03:00', '2026-11-14T02:01:00+03:00', '2026-11-14T12:00:00+03:00', '2026-11-14T23:59:00+03:00'])(
+    'reads «أمس 9:12 م» at %s',
+    (time) => {
+      const now = Date.parse(time);
+      const fixture = buildClientPageFixture({ now });
+      const client = Object.values(fixture.records).flat().find((record) => record.id === CLIENT_LATE_CALL)!;
+      expect(whenText(String(client.data.last_activity_at), 'ar', now)).toBe('أمس 9:12 م');
+      expect(whenText(String(client.data.last_activity_at), 'en', now)).toMatch(/^Yesterday 9:12/);
+    },
+  );
+});

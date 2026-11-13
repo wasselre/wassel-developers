@@ -1,6 +1,7 @@
 import { SEED_MODELS } from '@/data/seedModels';
 import type { GrantScope, MyAccess } from '@/lib/access/types';
 import type { AppRecord, Profile, User } from '@/types';
+import { toDateValue } from '@/components/ui/standard/dates';
 
 /**
  * Synthetic data for the client page (Client 360) preview and its rendered check. Labelled sample people and clients
@@ -49,6 +50,9 @@ export function buildClientPageFixture({ status = 'ready', access: level = 'edit
   const model = (name: string) => models.find((m) => m.name === name)!;
   const records: Record<string, AppRecord[]> = Object.fromEntries(models.map((m) => [m.id, []]));
   const at = (hours: number) => new Date(now + hours * 3_600_000).toISOString();
+  // B6.8's «أمس 9:12 م»: the last call and message were yesterday at 9:12 pm on the Riyadh calendar (C4), whatever the
+  // hour now or the machine's timezone. A fixed 26 hours back fell two Riyadh days back between midnight and 2 am.
+  const yesterdayEvening = new Date(Date.parse(`${toDateValue(new Date(now))}T21:12:00+03:00`) - 86_400_000).toISOString();
   const row = (name: string, n: number, data: Record<string, unknown>) => {
     const record = { id: id(n), model_id: model(name).id, data, created_at: at(-24 * 40), updated_at: at(-1), version: 1 } as AppRecord;
     records[record.model_id]!.push(record);
@@ -62,7 +66,7 @@ export function buildClientPageFixture({ status = 'ready', access: level = 'edit
     client_name: 'سارة · عميلة تجريبية', client_id: 'TEST-201', phone_number: '+966500000201', client_owner: CLIENT_PAGE_REP_ID,
     client_stage: 'الاتصال لحجز موعد', client_status: 'مهتم', preferred_unit_type: ['شقة'], budget: { min: 1_000_000, max: 1_500_000 },
     main_project_id: id(101), next_action_type: 'appointment_booking_call', next_action_due_at: at(-2), next_followup_id: id(301),
-    lifecycle_health: 'overdue', last_activity_at: at(-26),
+    lifecycle_health: 'overdue', last_activity_at: yesterdayEvening,
     notes: [{ id: id(801), text: 'تشتري لوالديها؛ تفضل دوراً منخفضاً.', author_id: CLIENT_PAGE_REP_ID, created_at: at(-30) }],
   });
   row('clients', 202, {
@@ -87,12 +91,12 @@ export function buildClientPageFixture({ status = 'ready', access: level = 'edit
   });
 
   row('followups', 301, { client_id: id(201), followup_type: ['appointment_booking_call'], followup_status: 'open', scheduled_datetime: at(-2), sales_rep: CLIENT_PAGE_REP_ID, notes: 'سألت أمس عن دفعة أولى أقل من 10%' });
-  row('followups', 302, { client_id: id(201), followup_type: ['appointment_booking_call'], followup_status: 'completed', call_result: 'no_answer', actual_datetime: at(-26), sales_rep: CLIENT_PAGE_REP_ID });
+  row('followups', 302, { client_id: id(201), followup_type: ['appointment_booking_call'], followup_status: 'completed', call_result: 'no_answer', actual_datetime: yesterdayEvening, sales_rep: CLIENT_PAGE_REP_ID });
   row('followups', 303, { client_id: id(203), followup_type: ['whatsapp_follow_up'], followup_status: 'open', scheduled_datetime: at(26), sales_rep: CLIENT_PAGE_REP_ID });
   row('appointments', 401, { client_id: id(203), appointment_date: at(50), appointment_status: 'confirmed', sales_rep: CLIENT_PAGE_REP_ID });
   row('client_property_options', 501, { client_id: id(201), source_type: 'project', source_id: id(101), source_name: 'مشروع تجريبي أ', status: 'interested', added_from: 'manual' });
   row('client_property_options', 502, { client_id: id(201), source_type: 'project', source_id: id(102), source_name: 'مشروع تجريبي ب', status: 'presented', added_from: 'manual' });
-  row('chats', 601, { client_link: id(201), phone: '+966500000201', kind: 'direct', last_message_preview: 'هل الدفعة الأولى أقل من 10%؟', last_message_at: at(-26) });
+  row('chats', 601, { client_link: id(201), phone: '+966500000201', kind: 'direct', last_message_preview: 'هل الدفعة الأولى أقل من 10%؟', last_message_at: yesterdayEvening });
 
   // Loading: the login read has not landed yet, so no client is in the store.
   if (status === 'loading') records[model('clients').id] = [];

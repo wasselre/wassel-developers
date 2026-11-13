@@ -11,10 +11,11 @@
 -- the settings row and the review and licence functions stay with their old records; the app no longer
 -- calls them. Same signature and return type as 20261112300600, so older callers keep working.
 --
--- Release window: this file goes in before the new app is live. The app still deployed then reads a
--- missing isProperty as a property ad with no licence, and a missing hasApprovedReview as an unreviewed
--- campaign, and would block every post and turn-on. Both results therefore carry isProperty = false and
--- hasApprovedReview = true, so that app skips its licence and review rules; the new app ignores them.
+-- Release order: the B9 code ships first, then this migration. The extra keys isProperty = false,
+-- hasApprovedReview = true and (for a campaign) approvedAmountSar = its amount exist only to soften any
+-- window where this migration lands while the pre-B9 app is still live: that app would otherwise read
+-- their absence as a property ad with no licence, or an unreviewed campaign, and block every post and
+-- turn-on. With them it skips its licence and review rules. The B9 app ignores all three.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -68,7 +69,7 @@ BEGIN
     'captionText',COALESCE(campaign.requirements->>'caption',campaign.requirements->'execution_settings'->>'caption',''),
     'landingUrl',landing,'amountSar',v_amount,'subjectName',campaign.name,
     -- For the app deployed before B9 only (see the release-window note above).
-    'isProperty',false,'hasApprovedReview',true,
+    'isProperty',false,'hasApprovedReview',true,'approvedAmountSar',v_amount,
     'settings',jsonb_build_object('banned_phrases',COALESCE(settings.banned_phrases,'{}'::text[]))
   );
 END $fn$;

@@ -41,7 +41,7 @@ afterAll(async () => { await db?.close(); });
 
 // Facts the context no longer reads or returns.
 const RETIRED_FACTS = ['regaLicence', 'contentRegaLicence', 'projectRegaLicence', 'campaignRegaLicence', 'regaShownInAds',
-  'pictureHasRega', 'isFirstCampaign', 'approvedAmountSar', 'reviewStatus', 'reviewReason'];
+  'pictureHasRega', 'isFirstCampaign', 'reviewStatus', 'reviewReason'];
 const withoutRetiredFacts = (context) => {
   for (const key of RETIRED_FACTS) expect(context).not.toHaveProperty(key);
   expect(Object.keys(context.settings)).toEqual(['banned_phrases']);
@@ -70,6 +70,8 @@ describe('marketing compliance context without licence or review (B9)', () => {
     expect(await scalar(`select count(*)::int from app_ad_reviews`)).toBe(0);
     const context = await as(U.manager, () => call('app_marketing_compliance_context', 'campaign', id, 'meta'));
     expect(context).toMatchObject({ kind: 'campaign', campaignId: id, amountSar: 40000, captionText: 'افتتاح المشروع', landingUrl: 'https://example.com/offer' });
+    // R1-1: the pre-B9 dialog's approvalCovers() is satisfied up to the campaign's own amount.
+    expect(Number(context.approvedAmountSar)).toBe(40000);
     withoutRetiredFacts(context);
     expect(runMarketingPreflight(context)).toMatchObject({ blocked: [] });
     expect(runMarketingPreflight(context)).not.toHaveProperty('needsWasselReview');

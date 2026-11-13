@@ -655,6 +655,31 @@ async function checkLaptopLayer(page, origin, lang) {
   console.log(`ok ${label}: the project page sits beside the side menu and «رجوع» is on top at its centre`);
 }
 
+/**
+ * A fresh Vite transforms the app's modules on the first load of each page; on a busy machine that alone can pass a
+ * step's 30 s wait. Load every page the steps use once first, waiting (up to 3 minutes) for each to render.
+ */
+async function warmUp(page, origin) {
+  const pages = [
+    ['', '[data-chat-row]'],
+    ['?open=client', '.chats-thread__scroll'],
+    ['?frame=sales&open=client', '.chats-thread__scroll'],
+    ['?screen=template&record=project', '.chats-page, .standard-frame, h1'],
+    ['?screen=portal', '[role="dialog"]'],
+  ];
+  for (const [query, ready] of pages) {
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto(`${origin}${PREVIEW}${query}`, { waitUntil: 'load', timeout: 180000 });
+    await page.locator(ready).first().waitFor({ state: 'visible', timeout: 180000 });
+  }
+  // The pages a conversation opens on demand (lazy), transformed now rather than inside a step's wait.
+  await page.evaluate(async (paths) => { for (const path of paths) await import(/* @vite-ignore */ path); }, [
+    '/src/pages/Clients/ClientDetailPage.tsx', '/src/pages/Projects/ProjectDetailPage.tsx',
+    '/src/pages/Records/components/RecordFormModal.tsx', '/src/pages/Chats/components/ProjectsUnitsBrowser.tsx',
+    '/src/pages/Followups/components/ProjectUnitsModal.tsx',
+  ]);
+}
+
 const STATES = [
   { query: '?status=loading', main: 0, ready: (page) => page.locator('.standard-loading[data-shown]').first().waitFor({ state: 'attached' }) },
   { query: '?status=empty', main: 1, ready: (page) => page.locator('.standard-state--empty').first().waitFor({ state: 'visible' }) },
@@ -697,6 +722,7 @@ async function main() {
       if (!['http:', 'https:'].includes(target.protocol)) return;
       if (target.origin !== server.origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
     });
+    await warmUp(page, server.origin);
     for (const width of [PHONE_WIDTH, 1366]) {
       for (const lang of ['ar', 'en']) await checkInbox(page, server.origin, width, lang);
       for (const lang of ['ar', 'en']) await checkTemplatePage(page, server.origin, width, lang);

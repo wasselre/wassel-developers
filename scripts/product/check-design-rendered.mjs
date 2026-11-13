@@ -54,6 +54,140 @@ export const SETTLE_TIMEOUT_MS = 10000;
 const MOTION_MAX_MS = 1000;
 let throttleShown = false;
 
+// ---- A timed-out wait explains itself ------------------------------------------------------------------------------
+// CI's rendered checks failed with a bare "locator.waitFor: Timeout 30000ms exceeded" (43485553517), which says
+// nothing of what the page showed. Every page from openSteadyPage keeps its last console errors, page errors and
+// failed requests (a 504 from Vite's optimiser among them), and any Playwright timeout on that page has the page's
+// address, its state and the start of its text added to the error.
+//
+// A page that lost some of its modules to the browser's network layer never draws and never recovers: the first
+// check run with this report (records.mjs, on this Mac) showed «#root children 0» with every pending module request
+// failed as net::ERR_NETWORK_CHANGED (Chromium cancels requests in flight when the machine's network interfaces
+// change), and on CI's Linux the browser's shared memory lives in files under /tmp (Playwright's
+// --disable-dev-shm-usage), so a full disk (run 43477553868: "Free space left: 1 MB") fails requests the same way.
+// Neither is the screen's doing, so page.goto and page.reload load the page again when a request failed for one of
+// those reasons while it loaded, at most LOAD_ATTEMPTS times, and say so.
+
+const PAGE_LOG_LIMIT = 8;
+const LOAD_ATTEMPTS = 3;
+const LOST_TO_THE_MACHINE = /^net::ERR_(NETWORK_CHANGED|NETWORK_IO_SUSPENDED|INSUFFICIENT_RESOURCES|OUT_OF_MEMORY|CONNECTION_RESET|CONNECTION_CLOSED|EMPTY_RESPONSE)\b/;
+const pageLogs = new WeakMap();
+let timeoutsPatched = false;
+
+function remember(list, line) {
+  list.push(line.replace(/\s+/g, ' ').slice(0, 240));
+  if (list.length > PAGE_LOG_LIMIT) list.shift();
+}
+
+/** Runs in the page: what is on screen. */
+function screenNow() {
+  const root = document.getElementById('root');
+  const text = (document.body?.innerText ?? '').replace(/\s+/g, ' ').trim();
+  return `readyState ${document.readyState}, #root children ${root ? root.childElementCount : 'none'}, text «${text.slice(0, 200)}»`;
+}
+
+/** The page's address, its state and what it logged, for a timed-out wait. Never throws; at most 5 s. */
+export async function describePage(page) {
+  const log = pageLogs.get(page) ?? { errors: [], requests: [], lost: [] };
+  let shown;
+  if (page.isClosed()) shown = 'the page is closed';
+  else {
+    let timer = null;
+    shown = await Promise.race([
+      page.evaluate(screenNow).catch((error) => `unreadable (${error.message.split('\n')[0]})`),
+      new Promise((resolve) => { timer = setTimeout(() => resolve('unreadable (no answer in 5 s)'), 5000); }),
+    ]);
+    clearTimeout(timer);
+  }
+  return [
+    `page ${page.isClosed() ? '(closed)' : page.url()}: ${shown}`,
+    `page errors and console errors: ${log.errors.length ? log.errors.join(' | ') : 'none'}`,
+    `failed requests: ${log.requests.length ? log.requests.join(' | ') : 'none'}`,
+  ].join('\n');
+}
+
+function patchTimeouts(page) {
+  if (timeoutsPatched) return;
+  timeoutsPatched = true;
+  const pagePrototype = Object.getPrototypeOf(page);
+  const locatorPrototype = Object.getPrototypeOf(page.locator('body'));
+  // Loads again a page that lost requests to the machine (see above); the timeout report below wraps this.
+  for (const name of ['goto', 'reload']) {
+    const original = pagePrototype[name];
+    pagePrototype[name] = async function loadWhole(...args) {
+      const log = pageLogs.get(this);
+      if (!log) return original.apply(this, args);
+      for (let attempt = 1; ; attempt += 1) {
+        const before = log.lost.length;
+        let response;
+        let failure = null;
+        try {
+          response = await original.apply(this, args);
+        } catch (error) {
+          failure = error;
+        }
+        const lost = log.lost.slice(before);
+        if (failure && LOST_TO_THE_MACHINE.test(failure.message.replace(/^page\.\w+: /, ''))) lost.push(failure.message.split('\n')[0]);
+        if (!lost.length || attempt >= LOAD_ATTEMPTS) {
+          if (failure) throw failure;
+          return response;
+        }
+        console.log(`note: ${lost.length} request(s) failed while the page loaded (${lost[0]}${lost.length > 1 ? ', …' : ''}); loading it again (${attempt + 1} of ${LOAD_ATTEMPTS})`);
+      }
+    };
+  }
+  const wrap = (prototype, name, pageOf) => {
+    const original = prototype[name];
+    if (typeof original !== 'function') return;
+    prototype[name] = async function explained(...args) {
+      try {
+        return await original.apply(this, args);
+      } catch (error) {
+        const owner = pageOf(this);
+        if (error?.name === 'TimeoutError' && owner && pageLogs.has(owner) && !error.message.includes('\npage ')) {
+          // The checks print error.stack, which kept the message it was created with.
+          const before = error.message;
+          error.message = `${before}\n${await describePage(owner)}`;
+          if (typeof error.stack === 'string') {
+            error.stack = error.stack.includes(before) ? error.stack.replace(before, error.message) : `${error.message}\n${error.stack}`;
+          }
+        }
+        throw error;
+      }
+    };
+  };
+  for (const name of ['waitFor', 'click', 'fill', 'press', 'check', 'hover', 'focus', 'textContent', 'innerText', 'getAttribute', 'evaluate', 'boundingBox', 'selectOption', 'type', 'pressSequentially', 'scrollIntoViewIfNeeded']) {
+    wrap(locatorPrototype, name, (locator) => locator.page());
+  }
+  for (const name of ['waitForFunction', 'waitForSelector', 'waitForURL', 'goto', 'reload', 'goBack', 'goForward', 'waitForLoadState', 'waitForEvent', 'waitForRequest', 'waitForResponse']) {
+    wrap(pagePrototype, name, (owner) => owner);
+  }
+}
+
+function explainTimeouts(page) {
+  if (pageLogs.has(page)) return;
+  const log = { errors: [], requests: [], lost: [] };
+  pageLogs.set(page, log);
+  page.on('pageerror', (error) => remember(log.errors, `pageerror ${error.message}`));
+  // A 4xx or 5xx answer (Vite's 504 "Outdated Optimize Dep" among them) is a console error of its own, «Failed to load
+  // resource: the server responded with a status of 504», so no listener on every response is needed: a check makes
+  // thousands of requests and each would cost the Playwright client memory.
+  page.on('console', (message) => {
+    if (message.type() !== 'error') return;
+    const where = message.location()?.url;
+    remember(log.errors, `console ${message.text()}${where && /status of \d{3}/.test(message.text()) ? ` (${where})` : ''}`);
+  });
+  page.on('requestfailed', (request) => {
+    const reason = request.failure()?.errorText ?? 'failed';
+    // Leaving a page cancels its pending requests: that is every navigation, not a failure.
+    if (reason === 'net::ERR_ABORTED') return;
+    remember(log.requests, `${reason} ${request.url()}`);
+    if (LOST_TO_THE_MACHINE.test(reason)) log.lost.push(`${reason} ${request.url()}`);
+  });
+  page.on('crash', () => remember(log.errors, 'the page crashed'));
+  patchTimeouts(page);
+}
+
 /**
  * A new browser context and page that prefer reduced motion. DESIGN_CPU_THROTTLE=<rate> (e.g. 6) slows the page's
  * CPU through CDP Emulation.setCPUThrottlingRate, as a slow CI machine would (Chromium only), to prove the waits hold.
@@ -62,6 +196,8 @@ let throttleShown = false;
 export async function openSteadyPage(browser, options = {}) {
   const context = await browser.newContext({ ...options, reducedMotion: 'reduce' });
   const page = await context.newPage();
+  explainTimeouts(page);
+  context.on('page', explainTimeouts);
   const setting = process.env.DESIGN_CPU_THROTTLE;
   if (setting) {
     const rate = Number(setting);

@@ -16,6 +16,7 @@ import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States'
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { useDraft } from '@/components/ui/standard/useDraft';
+import { useShellCarriesNavigation } from '@/components/layout/shellTrail';
 
 /**
  * «عميل جديد»: the few boxes the first step needs (L4.1) — name, phone, the main project and how to start. Routing
@@ -112,6 +113,7 @@ export default function ManualClientPage() {
   const isAr = language === 'ar';
   const t = TEXT[language];
   const narrow = useNarrowScreen();
+  const shellNavigation = useShellCarriesNavigation();
   const model = models.find((m) => m.name === 'clients');
   const canCreate = usePermission(model?.id ?? '', 'create');
   const navigate = useNavigate();
@@ -210,12 +212,13 @@ export default function ManualClientPage() {
 
   return (
     <div className="mx-auto flex w-full max-w-[960px] flex-col gap-4" dir={standardDirection(language)}>
-      {/* One back on a phone: the app's top bar carries it, named for where it goes, on /model/clients/new (the shell's
-          record-page bar, as on the client page). A computer keeps the breadcrumb below. This form is never embedded. */}
+      {/* One back and one breadcrumb: the app's top bar carries them on /model/clients/new (Sales · Clients · New client
+          on a computer, back named for where it goes on a phone), so the form draws neither (DB-UI-3). Shown alone (a
+          design preview), it keeps its own breadcrumb. This form is never embedded. */}
       <PageTop
         title={t.title}
         phone={narrow}
-        breadcrumb={[{ label: t.clients, href: backTarget, onClick: goBack }, { label: t.title }]}
+        breadcrumb={shellNavigation ? undefined : [{ label: t.clients, href: backTarget, onClick: goBack }, { label: t.title }]}
       />
       <ScreenState
         status={status}

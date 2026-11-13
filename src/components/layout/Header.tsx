@@ -20,7 +20,7 @@ import { Overlay } from '@/components/ui/standard/Overlay';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
-import { PROJECTS_INVENTORY, placeName, shellPlace, useSectionNames } from './shellTrail';
+import { PROJECTS_INVENTORY, placeName, shellPlace, useOpenShellPage, useSectionNames, useShellBar, type PlaceContext } from './shellTrail';
 import '@/components/ui/standard/tokens.css';
 import './shell.css';
 
@@ -170,11 +170,35 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
   // keeps its title here until its screen moves to the standard.
   const lang = isAr ? 'ar' : 'en';
   const sectionNames = useSectionNames(lang);
-  const place = shellPlace(location.pathname, lang, sectionNames);
-  // A record page's back goes where its own Back goes (useReturnTarget), named
-  // for that page (F3, F5).
-  const backTarget = useReturnTarget('clients');
-  const backName = placeName(backTarget, lang, sectionNames) ?? (isAr ? 'رجوع' : 'Back');
+  // The bar carries back and the breadcrumb, so a page on the standard draws neither (DB-UI-2, DB-UI-3).
+  useShellBar();
+  // The open page's own name and back, when it registered them (useShellPage): a record, a follow-up.
+  const openPage = useOpenShellPage(location.pathname);
+  const placeContext: PlaceContext = {
+    modelLabel: (name) => {
+      const model = models.find((m) => m.name === name);
+      return model ? (isAr ? model.label_ar : model.label_en) : null;
+    },
+    pageName: openPage?.name,
+  };
+  const place = shellPlace(location.pathname, lang, sectionNames, placeContext);
+  // A record page's back goes where its own Back goes (useReturnTarget for its
+  // model, or the page's own back with its guards), named for that page (F3, F5).
+  const pathParts = location.pathname.split('/').filter(Boolean);
+  const backTarget = useReturnTarget(pathParts[0] === 'model' && pathParts[1] ? pathParts[1] : 'clients');
+  const backTo = openPage?.back ?? { href: backTarget, name: undefined, go: () => navigate(backTarget) };
+  const backPlace = backTo.name ?? placeName(backTo.href, lang, sectionNames, placeContext);
+  // Named for where it goes; plain «رجوع» when that page has no name here (never «رجوع إلى رجوع»).
+  const back = {
+    ...backTo,
+    name: backPlace ?? (isAr ? 'رجوع' : 'Back'),
+    label: backPlace ? (isAr ? `رجوع إلى ${backPlace}` : `Back to ${backPlace}`) : (isAr ? 'رجوع' : 'Back'),
+  };
+  /** A link in the bar leaves the page through the page's own guard (unsaved changes), when it has one. */
+  const leaveTo = (href: string) => {
+    if (openPage?.leave) openPage.leave(() => navigate(href));
+    else navigate(href);
+  };
   const Back = backIcon(isAr ? 'rtl' : 'ltr');
   const [accountOpen, setAccountOpen] = useState(false);
   useEffect(() => { setAccountOpen(false); }, [location.pathname]);
@@ -262,7 +286,7 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
                 ? <a href={crumb.href} onClick={(event) => {
                   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                   event.preventDefault();
-                  navigate(crumb.href!);
+                  leaveTo(crumb.href!);
                 }}>{crumb.label}</a>
                 : <span aria-current="page">{crumb.label}</span>}
             </li>
@@ -282,16 +306,16 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
             {place?.record ? (
               <a
                 className="shell-bar__back"
-                href={backTarget}
-                aria-label={isAr ? `رجوع إلى ${backName}` : `Back to ${backName}`}
+                href={back.href}
+                aria-label={back.label}
                 onClick={(event) => {
                   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                   event.preventDefault();
-                  navigate(backTarget);
+                  back.go();
                 }}
               >
                 <Back aria-hidden="true" />
-                <span>{backName}</span>
+                <span>{back.name}</span>
               </a>
             ) : (
               <>

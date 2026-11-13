@@ -27,19 +27,33 @@ interface MissionHeaderProps {
 }
 
 /**
- * The top of the task (SPEC L2.1): who it is about (the h1), the task and its goal on one line, then where the
- * client stands and when the task is due, with how late it is in words (P11.2).
+ * Who the task is about: the client's name, or a number that is not a client yet (a missed or incoming call), or
+ * «عميل». The shell's breadcrumb ends with it (DB-UI-2).
+ */
+export function missionClientName(client: Record<string, unknown> | null, draft: Record<string, unknown>, isAr: boolean): { name: string; isNumber: boolean } {
+  const callerPhone = typeof draft.caller_phone === 'string' && draft.caller_phone ? formatPhone(draft.caller_phone) : '';
+  const name = (client?.client_name as string) ?? (draft.client_name as string) ?? (callerPhone || (isAr ? 'عميل' : 'Client'));
+  return { name, isNumber: Boolean(callerPhone) && name === callerPhone };
+}
+
+/** The task's job in words: its type («مكالمة متابعة»), or «متابعة». */
+export function missionTaskName(typeConfig: FollowUpTypeConfig | undefined, typeKeyRaw: string | null, isAr: boolean): string {
+  return typeConfig ? (isAr ? typeConfig.label_ar : typeConfig.label_en) : (typeKeyRaw ?? (isAr ? 'متابعة' : 'Follow-up'));
+}
+
+/**
+ * The top of the task (SPEC L2.1): the h1 names the job and who it is about («مكالمة متابعة · العميل», DB-BW-3), the
+ * goal under it, then where the client stands and when the task is due, with how late it is in words (P11.2).
  */
 export default function MissionHeader({ typeConfig, typeKeyRaw, client, draft, attemptNumber, onRecordVisit, onBookAppointment, readOnly = false, showActions = true, onViewClient }: MissionHeaderProps) {
   const lang = useStandardLanguage();
   const isAr = lang === 'ar';
   const narrow = useNarrowScreen();
 
-  const title = typeConfig ? (isAr ? typeConfig.label_ar : typeConfig.label_en) : (typeKeyRaw ?? (isAr ? 'متابعة' : 'Follow-up'));
+  const title = missionTaskName(typeConfig, typeKeyRaw, isAr);
   const objective = typeConfig ? (isAr ? typeConfig.objective_ar : typeConfig.objective_en) : '';
   // A number that is not a client yet is named by its number (a missed or incoming call).
-  const callerPhone = typeof draft.caller_phone === 'string' && draft.caller_phone ? formatPhone(draft.caller_phone) : '';
-  const clientName = (client?.client_name as string) ?? (draft.client_name as string) ?? (callerPhone || (isAr ? 'عميل' : 'Client'));
+  const { name: clientName, isNumber } = missionClientName(client, draft, isAr);
   const clientPhone = (client?.phone_number as string) ?? (draft.client_phone as string) ?? '';
   // UI-FU-3: a saved choice is shown by its option's label in the person's language.
   const models = useAppStore((s) => s.models);
@@ -56,12 +70,12 @@ export default function MissionHeader({ typeConfig, typeKeyRaw, client, draft, a
   const late = draft.followup_status !== 'completed' ? fuLate(draft.scheduled_datetime, lang) : '';
   const callPhone = typeof draft.call_phone === 'string' && draft.call_phone && draft.call_phone !== clientPhone ? draft.call_phone : '';
 
-  const subtitle = <>{title}{objective && <> · {isAr ? 'الهدف: ' : 'Goal: '}{objective}</>}</>;
+  const subtitle = objective ? <>{isAr ? 'الهدف: ' : 'Goal: '}{objective}</> : undefined;
 
   return (
     <div className="fu-stack" data-mission>
       {/* UI-FU-2: a number as the title keeps its groups in order inside the right-to-left heading. */}
-      <PageTop title={clientName === callerPhone ? <Num>{clientName}</Num> : clientName} subtitle={subtitle} phone={narrow} />
+      <PageTop title={<>{title} · {isNumber ? <Num>{clientName}</Num> : clientName}</>} subtitle={subtitle} phone={narrow} />
       {onViewClient && (
         <div><Button tone="quiet" icon={<User aria-hidden="true" />} aria-haspopup="dialog" onClick={onViewClient}>{isAr ? 'عرض العميل' : 'View Client'}</Button></div>
       )}

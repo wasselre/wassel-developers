@@ -13,7 +13,8 @@ import type { AppRecord } from '@/types';
 import { saveConflictText } from '@/lib/parties/errors';
 import { resolveFollowupContext } from './lib/followupContext';
 import { useQualificationDraft } from './hooks/useQualificationDraft';
-import MissionHeader from './components/MissionHeader';
+import MissionHeader, { missionClientName } from './components/MissionHeader';
+import { useShellCarriesNavigation, useShellPage } from '@/components/layout/shellTrail';
 import PrimaryAction from './components/PrimaryAction';
 import PreferenceSummary from './components/PreferenceSummary';
 import BookingProjectPreferences, { type BookingProjectSelection } from './components/BookingProjectPreferences';
@@ -183,6 +184,11 @@ export default function FollowUpWorkspacePage() {
 
 
 
+  // DB-UI-2: the app's top bar carries back and the breadcrumb (Sales › My Work › the client), so the page draws
+  // neither; the client's name is the breadcrumb's last crumb. Shown alone (a design preview), the page keeps its back.
+  const shellNavigation = useShellCarriesNavigation();
+  useShellPage(model && record && canView ? { path: location.pathname, name: missionClientName(ctx.client, draft, isAr).name } : null);
+
   const [showVisit, setShowVisit] = useState(false);
   const [showClient360, setShowClient360] = useState(false);
   // Client preferences stay behind one button; the suggested options follow it.
@@ -212,9 +218,11 @@ export default function FollowUpWorkspacePage() {
     const status: ScreenStatus = !model ? (initialized ? 'failed' : 'loading') : !record ? (initialized ? 'empty' : 'loading') : 'no-access';
     return (
       <div ref={pageRef} className="fu-page" dir={direction} data-status={status}>
-        <div className="fu-page__top-row">
-          <Button tone="quiet" icon={<Back />} onClick={() => navigate(backTarget)}>{isAr ? 'رجوع' : 'Back'}</Button>
-        </div>
+        {!shellNavigation && (
+          <div className="fu-page__top-row">
+            <Button tone="quiet" icon={<Back />} onClick={() => navigate(backTarget)}>{isAr ? 'رجوع' : 'Back'}</Button>
+          </div>
+        )}
         <PageTop title={isAr ? 'المتابعة' : 'Follow-up'} phone={narrow} />
         <ScreenState
           status={status}
@@ -415,7 +423,7 @@ export default function FollowUpWorkspacePage() {
   if (classifying) {
     return (
       <div ref={pageRef} className="fu-page" dir={direction} data-mode="classify">
-        <div className="fu-page__top-row">{backButton}</div>
+        {!shellNavigation && <div className="fu-page__top-row">{backButton}</div>}
         <MissionHeader typeConfig={typeConfig} typeKeyRaw={ctx.typeKey} client={ctx.client} draft={draft} attemptNumber={ctx.attemptNumber}
           onRecordVisit={() => setShowVisit(true)} onBookAppointment={() => setShowApptModal(true)} readOnly showActions={false}
           onViewClient={ctx.clientId ? () => setShowClient360(true) : undefined} />
@@ -457,7 +465,7 @@ export default function FollowUpWorkspacePage() {
 
   return (
     <div ref={pageRef} className="fu-page" dir={direction} data-mode="task">
-      <div className="fu-page__top-row">{backButton}</div>
+      {!shellNavigation && <div className="fu-page__top-row">{backButton}</div>}
 
       {/* L2.1: who the task is about, the task and its goal, where the client stands, when it is due. */}
       <MissionHeader
@@ -472,6 +480,13 @@ export default function FollowUpWorkspacePage() {
         showActions={false}
         onViewClient={ctx.clientId ? () => setShowClient360(true) : undefined}
       />
+      {/* DB-UI-7: appointments and visits are a labelled button in the page, under the title, never a floating «+»
+          over the page's own buttons. */}
+      {!readOnly && <BookingQuickActions
+        isAr={isAr}
+        onBookAppointment={() => { closePageDialogs(); if (canMoveAppointment) { pickReschedule(); return; } setShowVisit(false); setShowApptModal(true); }}
+        onRecordVisit={() => { closePageDialogs(); setShowApptModal(false); setShowVisit(true); }}
+      />}
       {callsCard}
 
       {/* Every task is one page: context, outreach, preferences and result together, in the booking call's order. */}
@@ -579,12 +594,6 @@ export default function FollowUpWorkspacePage() {
         </Button>
       </div>
 
-      {/* Preferences are edited inline; the corner button books or records a visit. */}
-      {!readOnly && <BookingQuickActions
-        isAr={isAr}
-        onBookAppointment={() => { closePageDialogs(); if (canMoveAppointment) { pickReschedule(); return; } setShowVisit(false); setShowApptModal(true); }}
-        onRecordVisit={() => { closePageDialogs(); setShowApptModal(false); setShowVisit(true); }}
-      />}
 
       {showApptModal && (
         <QuickAppointmentModal

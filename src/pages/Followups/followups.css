@@ -479,6 +479,24 @@
   cursor: pointer;
 }
 
+/* DB-UI-7: appointments and visits sit in the page as a labelled button; the class stays as the pop-up hook only. */
+.fu-corner.fu-corner--inline {
+  position: static;
+  z-index: auto;
+  display: block;
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  box-shadow: none;
+}
+
+.fu-corner--inline .standard-button__icon svg {
+  width: var(--standard-text-20);
+  height: var(--standard-text-20);
+}
+
 .fu-corner--over-units {
   /* The preferences circle stays above the units window (old dialogs' tier, z 50); every other pop-up hides it. */
   z-index: 55;

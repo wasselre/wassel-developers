@@ -19,7 +19,7 @@ import { rebaseFormSave, sameValue } from '@/lib/records/rebaseFormSave';
 import { bootSlimKeys } from '@/lib/bootRecords';
 import { useDisplayKeysPending } from '@/lib/recordHydration';
 import { isSummaryModel } from '@/lib/lazyModels';
-import type { AppRecord, CustomButton } from '@/types';
+import type { AppModel, AppRecord, CustomButton } from '@/types';
 import { componentCountError } from '@/lib/projects/unitComponentCounts';
 
 /**
@@ -77,6 +77,8 @@ import { useCanEditRecord, useCanViewRecord, useFieldPermissionResolver, usePerm
 import { isButtonVisible } from '@/lib/permissions';
 import { readReturnAddress } from '@/lib/navigation/returnOrigin';
 import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
+import { recordTitle } from '@/lib/documents/links';
+import { ShellPageRegistration, useShellCarriesNavigation } from '@/components/layout/shellTrail';
 import { saveConflictText } from '@/lib/parties/errors';
 
 /**
@@ -90,6 +92,27 @@ interface NewLinkedNotice {
   onContinue: () => void;
 }
 
+/** A new record's title names the job (DB-BW-3): «زيارة جديدة» for the models people add every day. */
+const NEW_RECORD_TITLES: Record<string, { ar: string; en: string }> = {
+  visits: { ar: 'زيارة جديدة', en: 'New visit' },
+  followups: { ar: 'متابعة جديدة', en: 'New follow-up' },
+  appointments: { ar: 'موعد جديد', en: 'New appointment' },
+  units: { ar: 'وحدة جديدة', en: 'New unit' },
+};
+
+/**
+ * The record page's one h1 (DB-UI-2, DB-BW-3): a record's own name; a new record's job («زيارة جديدة», else «إضافة إلى
+ * <the model>»). Never «تعديل السجل — <the model>».
+ */
+export function recordPageTitle(model: AppModel, record: AppRecord | null, isAr: boolean): string {
+  const modelLabel = isAr ? model.label_ar : model.label_en;
+  if (!record) {
+    const known = NEW_RECORD_TITLES[model.name];
+    return known ? known[isAr ? 'ar' : 'en'] : (isAr ? `إضافة إلى ${modelLabel}` : `Add to ${modelLabel}`);
+  }
+  return recordTitle(model, record, isAr);
+}
+
 export default function RecordFormPage() {
   const { modelName, recordId } = useParams();
   if (modelName === 'clients' && (!recordId || recordId === 'new')) return <ManualClientPage/>;
@@ -98,6 +121,7 @@ export default function RecordFormPage() {
 
 function GenericRecordFormPage() {
   const { modelName, recordId } = useParams();
+  const shellNavigation = useShellCarriesNavigation();
   const navigate = useNavigate();
   const location = useLocation();
   const returnTarget = useReturnTarget(modelName);
@@ -1502,9 +1526,7 @@ function GenericRecordFormPage() {
     ? (isAr ? 'الإعدادات' : 'Settings')
     : exitPath === listPath ? modelLabel : (isAr ? 'رجوع' : 'Back');
   const Back = backIcon(standardDirection(lang));
-  const title = isNew
-    ? `${t('records.new_record')} — ${modelLabel}`
-    : `${t('records.edit_record')} — ${modelLabel}`;
+  const title = recordPageTitle(model, isNew ? null : existingRecord, isAr);
 
   const saveButton = !readOnly ? (
     <Button
@@ -1666,15 +1688,25 @@ function GenericRecordFormPage() {
   return (
     <div className={`records-screen${narrow ? ' records-screen--phone' : ''}`} dir={standardDirection(lang)} data-record-form={model.name}>
       {isSettingsOnly && <BackToSettings />}
-      <div>
-        <Button tone="quiet" icon={<Back />} onClick={() => tryExit(() => leave())}>{backLabel}</Button>
-      </div>
+      {/* DB-UI-2: the app's top bar carries back and the breadcrumb (the model's list › this record), through this
+          form's unsaved-changes guard; shown alone (a design preview), the page keeps its own. */}
+      <ShellPageRegistration page={{
+        path: location.pathname,
+        name: title,
+        back: { href: exitTarget, name: backLabel === modelLabel || isSettingsOnly ? backLabel : undefined, go: () => tryExit(() => leave()) },
+        leave: tryExit,
+      }} />
+      {!shellNavigation && (
+        <div>
+          <Button tone="quiet" icon={<Back />} onClick={() => tryExit(() => leave())}>{backLabel}</Button>
+        </div>
+      )}
       <PageTop
         title={title}
         phone={narrow}
-        breadcrumb={[
+        breadcrumb={shellNavigation ? undefined : [
           { label: backLabel, href: exitTarget, onClick: () => tryExit(() => leave()) },
-          { label: isNew ? t('records.new_record') : t('records.edit_record') },
+          { label: title },
         ]}
         action={!narrow ? saveButton : undefined}
       />

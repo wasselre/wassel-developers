@@ -1,10 +1,19 @@
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import Header from '@/components/layout/Header';
 import Sidebar from '@/components/layout/Sidebar';
 import { WorkspaceFrame, type WorkspaceTab } from '@/components/layout/WorkspaceFrame';
 import { PageTop } from '@/components/ui/standard/PageTop';
+import { UndoProvider } from '@/components/ui/standard/UndoProvider';
+import { useShellPage } from '@/components/layout/shellTrail';
+import { PmApiContext, type PmApi } from '@/lib/propertyManagement/api';
+import { setPreviewService } from '@/lib/services';
+import RecordFormPage from '@/pages/Records/RecordFormPage';
+import RecordListPage from '@/pages/Records/RecordListPage';
+import { installRecordFilesPreview } from '@/pages/Records/components/RecordFilesPanel';
+import PmTodayPage from '@/pages/PropertyManagement/TodayPage';
+import { buildRecordsFixture, sampleFiles, sampleMarketing, sampleRecordId, SAMPLE_DOCUMENT_TYPES, SAMPLE_MODEL } from '@/dev/screens/records/fixture';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { installAccessPreviewRpc } from '@/lib/access/client';
@@ -18,7 +27,7 @@ import SalesToolsMenu from '@/pages/Sales/components/SalesToolsMenu';
 import { SalesWhatsAppFrame, sections as SALES_SECTIONS, SimpleViewNotice } from '@/pages/Sales/SalesWorkspace';
 import { useAppStore } from '@/stores/appStore';
 import '@/index.css';
-import '@/lib/i18n';
+import i18n from '@/lib/i18n';
 import '@/components/ui/standard/tokens.css';
 import '@/pages/Sales/sales.css';
 import './preview.css';
@@ -28,24 +37,37 @@ if (!import.meta.env.DEV) throw new Error('Shell design preview is development-o
 /*
  * The real app shell on the standard frame: the top bar (Header), the side menu (Sidebar, unchanged) and the shared
  * workspace section bar (WorkspaceFrame) with each workspace's real section list, on labelled sample data.
- *   ?screen=sales|simple|simple-hidden|hr|property|legal|finance|client|new-client|inventory|settings
+ *   ?screen=sales|simple|simple-hidden|hr|property|property-today|legal|finance|client|new-client|followup|records|
+ *           record|record-new|inventory|settings
  *            which place in the app (Sales clients by default); `simple` is the Sales simple view's three sections,
- *            `simple-hidden` a section the simple view leaves out (UI-SI-11)
+ *            `simple-hidden` a section the simple view leaves out (UI-SI-11); `property-today` the real Property
+ *            management Today page (DB-UI-1, DB-UI-6); `followup` a follow-up opened from My Work (a stand-in page that
+ *            names its client the way the follow-up workspace does); `records`, `record` and `record-new` the real
+ *            records list and record form on the records preview's sample data (DB-UI-2)
  *   ?preview=1    a profile preview is on (the banner and the exit control)
  *   ?lang=en      English
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
  */
 const params = new URLSearchParams(window.location.search);
-const SCREENS = ['sales', 'simple', 'simple-hidden', 'hr', 'property', 'legal', 'finance', 'client', 'new-client', 'inventory', 'settings', 'whatsapp'] as const;
+const SCREENS = ['sales', 'simple', 'simple-hidden', 'hr', 'property', 'property-today', 'legal', 'finance', 'client', 'new-client', 'followup', 'records', 'record', 'record-new', 'inventory', 'settings', 'whatsapp'] as const;
 type Screen = typeof SCREENS[number];
 const screen: Screen = SCREENS.find((value) => value === params.get('screen')) ?? 'sales';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
 const ME = 'sample-user';
+// The app's own words (i18n) in the preview's language, as the app sets them on sign-in.
+void i18n.changeLanguage(language);
+const RECORD_SCREENS: readonly Screen[] = ['records', 'record', 'record-new'];
+const recordScreen = RECORD_SCREENS.includes(screen);
 
 const blocked = () => Promise.reject(new Error('The design preview makes no network requests.'));
 const originalFetch = window.fetch.bind(window);
-window.fetch = (input, init) => {
+window.fetch = async (input, init) => {
   const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.origin);
+  // A sample record's marketing tab is answered here, in the page, as the records preview does.
+  if (url.origin === window.location.origin && url.pathname === '/api/marketing') {
+    const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as { action?: string };
+    return new Response(JSON.stringify(sampleMarketing(body.action ?? '')), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }
   // Only this dev server's own module files load; the app's API and every other origin are refused.
   if (url.origin !== window.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/rest/')) return blocked();
   return originalFetch(input, init);
@@ -79,16 +101,74 @@ useAppStore.setState({
   signOutAndClear: async () => { document.body.dataset.signedOut = 'true'; },
 } as never);
 
+/*
+ * The records screens: the records preview's sample data («عقارات تجريبية») in memory, with the real list and form.
+ * A save or delete changes only this page's memory; window.shellPreview.saves keeps what was saved.
+ */
+const saves: unknown[] = [];
+(window as unknown as { shellPreview: unknown }).shellPreview = { saves };
+if (recordScreen) {
+  const fixture = buildRecordsFixture({ status: 'ready', access: 'edit' });
+  installAccessPreviewRpc(async (name) => {
+    if (name === 'app_access_me') return fixture.access;
+    if (name === 'app_modules_me') return [];
+    throw new Error(`The design preview has no ${name}.`);
+  });
+  useAccessStore.setState({ me: fixture.access, status: 'ready', error: '' } as never);
+  setPreviewService('/api/marketing', true);
+  installRecordFilesPreview({
+    list: async (_modelId, recordId) => (recordId === sampleRecordId(1) ? sampleFiles() : []),
+    types: async () => SAMPLE_DOCUMENT_TYPES,
+  });
+  useAppStore.setState({
+    initialized: fixture.initialized,
+    bootPendingModelIds: [],
+    models: fixture.models,
+    records: fixture.records,
+    users: fixture.users,
+    profiles: fixture.profiles,
+    views: fixture.views,
+    currentUserId: fixture.currentUserId,
+    saveRecord: async (record: { id: string; model_id: string }) => {
+      saves.push(structuredClone(record));
+      return { status: 'saved' };
+    },
+    loadSummaryRecords: async () => undefined,
+    refreshRecordById: async () => undefined,
+  } as never);
+}
+
+/** Property management's Today, answered in the page with labelled sample rows (no network). */
+const PM_TODAY = {
+  leases_ending: [{ id: 'l1', number: 'عقد تجريبي 1', unit: 'وحدة تجريبية 1', ends_on: '2026-12-01' }],
+  move_outs_open: [],
+  ejar: [{ lease_id: 'l2', number: 'عقد تجريبي 2', missing_number: true, status: { state: 'none' } }],
+  repairs: [{ id: 'r1', title: 'تسريب تجريبي', unit: 'وحدة تجريبية 2', urgency: 'normal', status: 'new', assigned: false }],
+  enquiries_due: [], viewings_today: [], agreements_ending: [], units_unassigned: 1, rent_enabled: false,
+};
+const pmApi = new Proxy({}, {
+  get: (_target, name) => async () => {
+    if (name === 'today') return PM_TODAY;
+    if (name === 'maintenance') return { requests: [], contractors: [] };
+    throw new Error(`The design preview has no Property management ${String(name)}.`);
+  },
+}) as PmApi;
+
 const PATHS: Record<Screen, string> = {
   sales: '/sales-workspace/clients',
   simple: '/sales-workspace/work-queue',
   'simple-hidden': '/sales-workspace/overview',
   hr: '/hr/today',
   property: '/property-management/properties',
+  'property-today': '/property-management/today',
   legal: '/legal/requests',
   finance: '/finance/bills',
   client: '/model/clients/sample-client?returnTo=%2Fsales-workspace%2Fclients',
   'new-client': '/model/clients/new?returnTo=%2Fsales-workspace%2Fclients',
+  followup: '/model/followups/sample-task?returnTo=%2Fsales-workspace%2Fwork-queue',
+  records: `/model/${SAMPLE_MODEL}`,
+  record: `/model/${SAMPLE_MODEL}/${sampleRecordId(1)}`,
+  'record-new': `/model/${SAMPLE_MODEL}/new`,
   inventory: '/projects-inventory',
   settings: '/settings',
   whatsapp: '/sales-workspace/whatsapp',
@@ -126,6 +206,14 @@ function Body() {
       </SalesWhatsAppFrame>
     );
   }
+  if (workspace && screen === 'property-today') {
+    // The real Today page in the real frame: the frame draws the h1, the page only its line and «تحديث».
+    return (
+      <WorkspaceFrame label={workspace.label} tabs={workspace.tabs} active="today">
+        <PmApiContext.Provider value={pmApi}><PmTodayPage /></PmApiContext.Provider>
+      </WorkspaceFrame>
+    );
+  }
   if (workspace) {
     const active = pathname.split('/')[2];
     if (screen === 'simple-hidden' && active === 'overview') {
@@ -144,11 +232,33 @@ function Body() {
       </div>
     );
   }
+  if (recordScreen) {
+    return (
+      <UndoProvider>
+        <Routes>
+          <Route path="/model/:modelName" element={<RecordListPage />} />
+          <Route path="/model/:modelName/new" element={<RecordFormPage />} />
+          <Route path="/model/:modelName/:recordId" element={<RecordFormPage />} />
+        </Routes>
+      </UndoProvider>
+    );
+  }
+  if (pathname.startsWith('/model/followups/')) return <FollowupStandIn />;
   if (pathname.startsWith('/model/clients/new')) return <><PageTop title={ar ? 'عميل جديد' : 'New client'} phone={narrow} />{sample}</>;
   if (pathname.startsWith('/model/clients/')) return <><PageTop title={ar ? 'عميل تجريبي باسم طويل' : 'A sample client with a long name'} phone={narrow} />{sample}</>;
   if (pathname.startsWith('/projects-inventory')) return <><PageTop title={ar ? 'المشاريع والمخزون' : 'Projects & Inventory'} phone={narrow} />{sample}</>;
   // An older page that still has its title in the bar.
   return sample;
+}
+
+/** A follow-up opened from My Work: names its client for the bar, as FollowUpWorkspacePage does (useShellPage). */
+function FollowupStandIn() {
+  const { pathname } = useLocation();
+  const ar = useStandardLanguage() === 'ar';
+  const narrow = useNarrowScreen();
+  const client = ar ? 'عميل تجريبي' : 'Sample client';
+  useShellPage({ path: pathname, name: client });
+  return <><PageTop title={`${ar ? 'مكالمة متابعة' : 'Follow-up call'} · ${client}`} phone={narrow} />{<p className="design-shell__sample">{ar ? 'محتوى المتابعة التجريبي' : 'Sample follow-up content'}</p>}</>;
 }
 
 function Shell() {

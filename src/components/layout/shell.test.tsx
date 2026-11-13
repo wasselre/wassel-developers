@@ -1,8 +1,12 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clientPageKind, placeName, registerSectionNames, resetSectionNames, shellPlace } from './shellTrail';
-import { phoneFit, WorkspaceFrame, WorkspaceSectionBar, type WorkspaceTab } from './WorkspaceFrame';
+import { clientPageKind, placeName, recordPageKind, registerSectionNames, resetSectionNames, shellPlace } from './shellTrail';
+import { phoneFit, useFrameDrawsTitle, WorkspaceFrame, WorkspaceSectionBar, type WorkspaceTab } from './WorkspaceFrame';
+import { Heading as PmHeading } from '@/pages/PropertyManagement/parts';
+import { Heading as HrHeading } from '@/pages/HR/parts';
+import { Heading as LegalHeading } from '@/pages/Legal/parts';
+import { Heading as FinanceHeading } from '@/pages/Finance/parts';
 import Header from './Header';
 
 const state = vi.hoisted(() => ({
@@ -88,7 +92,32 @@ describe('shellTrail', () => {
     expect(shellPlace('/projects-inventory', 'en')?.trail).toEqual([{ label: 'Projects & Inventory' }]);
     expect(shellPlace('/settings', 'ar')).toBeNull();
     expect(shellPlace('/procurement/requests', 'ar')).toBeNull();
-    expect(shellPlace('/model/followups/1', 'ar')).toBeNull();
+  });
+
+  it('puts the follow-up and the records pages on the frame, named for the page and the job (DB-UI-2, DB-BW-3)', () => {
+    const modelLabel = (name: string) => ({ units: 'الوحدات', followups: 'المتابعات' } as Record<string, string>)[name] ?? null;
+    // Follow-up: Sales › My Work › the client, back in the phone bar.
+    expect(recordPageKind('/model/followups/1')).toEqual({ model: 'followups', kind: 'followup' });
+    const followup = shellPlace('/model/followups/1?x=1', 'ar', {}, { modelLabel, pageName: 'نورة' });
+    expect(followup).toMatchObject({ framed: true, record: true });
+    expect(followup?.trail).toEqual([
+      { label: 'المبيعات', href: '/sales-workspace' }, { label: 'عملي', href: '/sales-workspace/work-queue' }, { label: 'نورة' },
+    ]);
+    // Records: the model's list, then the model › the record's own name (or the job).
+    expect(shellPlace('/model/units', 'ar', {}, { modelLabel })).toEqual({ trail: [{ label: 'الوحدات' }], framed: true, name: 'الوحدات', record: false });
+    expect(shellPlace('/model/units/9', 'ar', {}, { modelLabel, pageName: 'A-101' })?.trail).toEqual([{ label: 'الوحدات', href: '/model/units' }, { label: 'A-101' }]);
+    expect(shellPlace('/model/units/new', 'en', {}, { modelLabel: () => 'Units', pageName: 'New unit' })).toMatchObject({ record: true, trail: [{ label: 'Units', href: '/model/units' }, { label: 'New unit' }] });
+    for (const path of ['/model/units', '/model/units/9', '/model/followups/1']) {
+      expect(JSON.stringify(shellPlace(path, 'ar', {}, { modelLabel, pageName: 'x' }))).not.toMatch(/تعديل|Edit|سجل جديد|New Record/);
+    }
+    // Not on the frame: a model not loaded, sub-pages, and pages that are not the records list or form.
+    expect(shellPlace('/model/units', 'ar')).toBeNull();
+    expect(shellPlace('/model/followups/1/projects', 'ar', {}, { modelLabel })).toBeNull();
+    for (const path of ['/model/chats/1', '/model/chats', '/model/all_projects/1', '/model/our_projects', '/model/chat_templates/new', '/model/clients']) {
+      expect(recordPageKind(path), path).toBeNull();
+    }
+    // DB-UI-3: the new-client form's own breadcrumb is gone; the bar names it.
+    expect(shellPlace('/model/clients/new', 'ar')?.trail.at(-1)).toEqual({ label: 'عميل جديد' });
   });
 
   it('names where back goes (F3)', () => {
@@ -97,6 +126,8 @@ describe('shellTrail', () => {
     expect(placeName('/', 'en')).toBe('Home');
     expect(placeName('/legal/requests', 'en')).toBe('Legal');
     expect(placeName('/model/units', 'ar')).toBeNull();
+    expect(placeName('/model/units?q=1', 'ar', {}, { modelLabel: () => 'الوحدات' })).toBe('الوحدات');
+    expect(placeName('/sales-workspace/work-queue', 'en')).toBe('My Work');
   });
 });
 
@@ -161,6 +192,39 @@ describe('WorkspaceSectionBar (P6)', () => {
   });
 });
 
+describe('A section heading under the frame (DB-UI-1)', () => {
+  const pmTabs: WorkspaceTab[] = [{ key: 'today', label: 'اليوم', href: '/property-management/today' }];
+  const headings = [
+    ['Property management', <PmHeading key="pm" eyebrow="إدارة الأملاك" title="اليوم" text="سطر الوصف" onReload={() => undefined} />],
+    ['HR', <HrHeading key="hr" title="اليوم" text="سطر الوصف" onReload={() => undefined} />],
+    ['Legal', <LegalHeading key="legal" eyebrow="الشؤون القانونية" title="اليوم" text="سطر الوصف" onReload={() => undefined} />],
+    ['Finance', <FinanceHeading key="finance" eyebrow="المالية" title="اليوم" text="سطر الوصف" onReload={() => undefined} />],
+  ] as const;
+
+  it.each(headings)('%s: keeps only its line and «تحديث» when the frame draws the title', (_name, heading) => {
+    const html = at('/property-management/today', <WorkspaceFrame label="أقسام" tabs={pmTabs} active="today">{heading}</WorkspaceFrame>);
+    expect(count(html, /<h1/g)).toBe(1);
+    expect(count(html, /<h2/g)).toBe(0);
+    expect(html).not.toContain('app-eyebrow');
+    expect(html).toContain('سطر الوصف');
+    expect(html).toContain('تحديث');
+    expect(html).toContain('standard-button--quiet');
+  });
+
+  it.each(headings)('%s: keeps its title where the section draws its own (title own) or outside the frame', (_name, heading) => {
+    const own = at('/property-management/today', <WorkspaceFrame label="أقسام" tabs={pmTabs} active="today" title="own">{heading}</WorkspaceFrame>);
+    expect(count(own, /<h2/g)).toBe(1);
+    expect(count(at('/x', heading), /<h2/g)).toBe(1);
+  });
+
+  it('tells only the sections whose title it draws', () => {
+    const Probe = () => <i data-framed={String(useFrameDrawsTitle())} />;
+    expect(at('/p', <WorkspaceFrame label="أقسام" tabs={pmTabs} active="today"><Probe /></WorkspaceFrame>)).toContain('data-framed="true"');
+    expect(at('/p', <WorkspaceFrame label="أقسام" tabs={pmTabs} active="today" title="hidden"><Probe /></WorkspaceFrame>)).toContain('data-framed="false"');
+    expect(at('/p', <WorkspaceFrame label="أقسام" tabs={pmTabs} active={undefined}><Probe /></WorkspaceFrame>)).toContain('data-framed="false"');
+  });
+});
+
 describe('Header (F2, F3, B3.2)', () => {
   it('shows a breadcrumb and no h1 on a workspace page on a computer (UI-SI-01)', () => {
     const html = at('/sales-workspace/clients', <Header onMenuClick={() => undefined} />);
@@ -204,6 +268,24 @@ describe('Header (F2, F3, B3.2)', () => {
         expect(html, path).toContain(name);
         expect(html, path).not.toContain('nav.home');
       }
+    }
+  });
+
+  it('draws no "Edit Record" h1 on a record page: the breadcrumb names the model (DB-UI-2)', () => {
+    state.value.models = [{ name: 'units', label_ar: 'الوحدات', label_en: 'Units' }];
+    try {
+      const html = at('/model/units/9', <Header onMenuClick={() => undefined} />);
+      expect(count(html, /<h1/g)).toBe(0);
+      expect(html).toContain('shell-bar__breadcrumb');
+      expect(html).toContain('href="/model/units"');
+      expect(html).not.toMatch(/records\.edit_record|records\.new_record/);
+      screen(true);
+      const phone = at('/model/followups/1', <Header onMenuClick={() => undefined} />);
+      expect(phone).toContain('class="shell-bar__back"');
+      expect(phone).not.toContain('فتح القائمة');
+      expect(count(phone, /<h1/g)).toBe(0);
+    } finally {
+      state.value.models = [];
     }
   });
 

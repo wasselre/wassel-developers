@@ -14,6 +14,12 @@
  *   - every control in the bar and the section bar is at least 44×44 on a phone and 40 px tall on a computer; text
  *     contrast is at least 4.5:1 (3:1 at 24 px); nothing in them is cut off; the page never scrolls sideways;
  *   - the Sales simple view says when it leaves a section out and offers the full view (UI-SI-11);
+ *   - the records list and record form (real pages) and a follow-up are on the frame: the breadcrumb names the model's
+ *     list › the record (Sales › My Work › the client for a follow-up), the record's h1 is its own name, never "Edit
+ *     Record", the page draws no back or breadcrumb of its own, and the bar's back and breadcrumb go through the
+ *     form's unsaved-changes question (DB-UI-2, DB-RV-2, DB-BW-3); the new-client form has one breadcrumb (DB-UI-3);
+ *   - Property management's Today (the real page): one title, no eyebrow or second heading, standard chips, no copper
+ *     text and nothing under 13 px, and each card's section link a quiet button 40/44 px tall (DB-UI-1, DB-UI-6);
  *   - no request leaves the preview, and the page throws no error.
  * Exits 1 on failure.
  */
@@ -40,8 +46,23 @@ const SCREENS = [
   { screen: 'property', framed: true, tabs: 12, active: 'properties' },
   { screen: 'legal', framed: true, tabs: 8, active: 'requests' },
   { screen: 'finance', framed: true, tabs: 7, active: 'bills' },
+  { screen: 'property-today', framed: true, tabs: 12, active: 'today', today: true },
   { screen: 'client', framed: true, record: true },
-  { screen: 'new-client', framed: true, record: true },
+  { screen: 'new-client', framed: true, record: true, crumbs: { ar: ['المبيعات', 'العملاء', 'عميل جديد'], en: ['Sales', 'Clients', 'New client'] } },
+  {
+    screen: 'followup', framed: true, record: true, back: { ar: 'رجوع إلى عملي', en: 'Back to My Work' },
+    crumbs: { ar: ['المبيعات', 'عملي', 'عميل تجريبي'], en: ['Sales', 'My Work', 'Sample client'] },
+  },
+  { screen: 'records', framed: true, crumbs: { ar: ['عقارات تجريبية'], en: ['Sample properties'] }, page: true },
+  {
+    screen: 'record', framed: true, record: true, page: true, back: { ar: 'رجوع إلى عقارات تجريبية', en: 'Back to Sample properties' },
+    crumbs: { ar: ['عقارات تجريبية', 'عقار تجريبي 1'], en: ['Sample properties', 'عقار تجريبي 1'] }, title: { ar: 'عقار تجريبي 1', en: 'عقار تجريبي 1' },
+  },
+  {
+    screen: 'record-new', framed: true, record: true, page: true, back: { ar: 'رجوع إلى عقارات تجريبية', en: 'Back to Sample properties' },
+    crumbs: { ar: ['عقارات تجريبية', 'إضافة إلى عقارات تجريبية'], en: ['Sample properties', 'Add to Sample properties'] },
+    title: { ar: 'إضافة إلى عقارات تجريبية', en: 'Add to Sample properties' },
+  },
   { screen: 'inventory', framed: true },
   { screen: 'settings', framed: false },
 ];
@@ -250,7 +271,7 @@ async function nothingCut(page, selector, label) {
   if (cut.length) throw new Error(`${label}: cut-off ${cut.slice(0, 5).join(', ')}`);
 }
 
-async function checkScreen(browser, { screen, framed, record, tabs, active }, [width, height], lang) {
+async function checkScreen(browser, { screen, framed, record, tabs, active, back, crumbs, title, page: realPage, today }, [width, height], lang) {
   const phone = width < 768;
   const label = `${screen} ${width}x${height} ${lang}`;
   const opened = await openPage(browser, width, height, `screen=${screen}${lang === 'en' ? '&lang=en' : ''}`);
@@ -270,6 +291,9 @@ async function checkScreen(browser, { screen, framed, record, tabs, active }, [w
           .filter((element) => element.getBoundingClientRect().width > 0).map((element) => element.getAttribute('aria-label') || element.textContent?.trim()),
         menu: Boolean(bar?.querySelector('[aria-label="فتح القائمة"], [aria-label="Open menu"]')),
         back: bar?.querySelector('.shell-bar__back')?.getAttribute('aria-label') ?? null,
+        crumbs: [...(crumb?.querySelectorAll('li') ?? [])].map((li) => li.textContent?.trim()).filter((text) => text && text !== '·'),
+        // A page on the frame draws no back and no breadcrumb of its own (DB-UI-2, DB-UI-3).
+        pageCrumbs: document.querySelectorAll('main .standard-page-top__breadcrumb').length,
         page: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
         viewport: window.innerWidth,
       };
@@ -286,6 +310,9 @@ async function checkScreen(browser, { screen, framed, record, tabs, active }, [w
       throw new Error(`${label}: an older page lost its bar title`);
     }
     if (/Edit Record|تعديل السجل|New Record|سجل جديد/.test(facts.barText + facts.h1[0].text)) throw new Error(`${label}: the title says "Edit Record" (UI-SI-09)`);
+    if (title && facts.h1[0].text !== title[lang]) throw new Error(`${label}: the page title is «${facts.h1[0].text}», expected «${title[lang]}» (DB-BW-3)`);
+    if (crumbs && !phone && facts.crumbs.join(' › ') !== crumbs[lang].join(' › ')) throw new Error(`${label}: breadcrumb ${facts.crumbs.join(' › ')}, expected ${crumbs[lang].join(' › ')} (DB-UI-2)`);
+    if (facts.pageCrumbs) throw new Error(`${label}: the page draws a second breadcrumb under the bar's (DB-UI-3)`);
     if (screen === 'inventory' && /Home|الرئيسية/.test(facts.barText)) throw new Error(`${label}: Projects & Inventory is called Home (UI-SI-15)`);
 
     if (phone) {
@@ -294,7 +321,7 @@ async function checkScreen(browser, { screen, framed, record, tabs, active }, [w
       if (facts.tools.length > 2) throw new Error(`${label}: phone bar has ${facts.tools.length} icons: ${facts.tools.join(', ')}`);
       if (facts.tools.some((name) => /Sign out|تسجيل الخروج|^EN$|^AR$|English|العربية/.test(name || ''))) throw new Error(`${label}: sign out or language in the phone bar`);
       if (record) {
-        const expected = lang === 'ar' ? 'رجوع إلى العملاء' : 'Back to Clients';
+        const expected = back ? back[lang] : lang === 'ar' ? 'رجوع إلى العملاء' : 'Back to Clients';
         if (facts.back !== expected) throw new Error(`${label}: back in the bar says ${JSON.stringify(facts.back)}, expected ${expected}`);
         if (facts.menu) throw new Error(`${label}: a record page shows the menu instead of back`);
       } else if (!facts.menu || facts.back) {
@@ -304,6 +331,14 @@ async function checkScreen(browser, { screen, framed, record, tabs, active }, [w
       throw new Error(`${label}: computer bar ${facts.rowHeight}px tall, one row expected`);
     }
 
+    if (realPage && record) {
+      // The record form's own back row is gone: the only way back is the bar's (DB-UI-2).
+      const own = await page.locator('main button, main a').evaluateAll((elements, names) => elements
+        .filter((element) => element.getBoundingClientRect().width > 0 && names.includes(element.textContent?.trim()))
+        .map((element) => element.textContent?.trim()), [lang === 'ar' ? 'رجوع' : 'Back', lang === 'ar' ? 'عقارات تجريبية' : 'Sample properties']);
+      if (own.length) throw new Error(`${label}: the page still has its own back «${own.join(', ')}»`);
+    }
+    if (today) await checkToday(page, phone, lang, label);
     await tapSizes(page, '.shell-bar, .shell-tabs, .shell-view-notice', phone, label);
     await contrast(page, '.shell-bar, .shell-tabs, main h1', label);
     await nothingCut(page, '.shell-bar__row, .shell-tabs', label);
@@ -350,7 +385,7 @@ async function checkScreen(browser, { screen, framed, record, tabs, active }, [w
       if (bar.scroll > 1) throw new Error(`${label}: the section bar scrolls sideways by ${bar.scroll}px (P6.2/P6.3)`);
       if (bar.outside.length) throw new Error(`${label}: tabs outside the bar: ${bar.outside.join(', ')}`);
       if (bar.ellipsis.length) throw new Error(`${label}: tab names cut: ${bar.ellipsis.join(', ')}`);
-      const href = `/${screen === 'sales' || screen === 'simple' ? 'sales-workspace' : screen === 'property' ? 'property-management' : screen}/${active}`;
+      const href = `/${screen === 'sales' || screen === 'simple' ? 'sales-workspace' : screen === 'property' || screen === 'property-today' ? 'property-management' : screen}/${active}`;
       // The open section is marked once: its tab, or «المزيد» when it sits in the sheet (the order never changes).
       const marked = bar.current.length === 1 ? bar.current[0] === href && !bar.moreCurrent : bar.current.length === 0 && phone && bar.moreCurrent;
       if (!marked) throw new Error(`${label}: open tab ${JSON.stringify(bar.current)}${bar.moreCurrent ? ' and «المزيد»' : ''}, expected ${href}`);
@@ -370,6 +405,67 @@ async function checkScreen(browser, { screen, framed, record, tabs, active }, [w
     await opened.context.close();
     throw error;
   }
+  return label;
+}
+
+/** DB-UI-1, DB-UI-6: Property management's Today under the frame's one title. */
+async function checkToday(page, phone, lang, label) {
+  await page.locator('main .standard-status-chip').first().waitFor({ state: 'visible', timeout: TIMEOUT });
+  const facts = await page.evaluate(() => {
+    const main = document.querySelector('main');
+    const visible = (element) => { const r = element.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+    const texts = [];
+    const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const element = node.parentElement;
+      if (!node.nodeValue?.trim() || !element || !visible(element) || element.closest('.standard-visually-hidden')) continue;
+      const style = getComputedStyle(element);
+      texts.push({ text: node.nodeValue.trim().slice(0, 30), size: parseFloat(style.fontSize), color: style.color });
+    }
+    return {
+      eyebrows: main.querySelectorAll('.app-eyebrow').length,
+      headings: [...main.querySelectorAll('h2')].map((h) => h.textContent?.trim()),
+      small: texts.filter((t) => t.size < 13).map((t) => `${t.text} ${t.size}px`),
+      copper: texts.filter((t) => t.color === 'rgb(184, 115, 79)').map((t) => t.text),
+      oldPills: main.querySelectorAll('.rounded-full.font-semibold').length,
+      links: [...main.querySelectorAll('a.standard-button--quiet')].map((a) => a.getAttribute('href')),
+      refresh: [...main.querySelectorAll('button')].some((b) => /تحديث|Refresh/.test(b.textContent || '')),
+      line: main.querySelector('.app-work-heading__text')?.textContent?.trim() ?? '',
+    };
+  });
+  if (facts.eyebrows) throw new Error(`${label}: the page still draws its eyebrow under the frame's title (DB-UI-1)`);
+  if (facts.headings.length) throw new Error(`${label}: a second heading «${facts.headings.join(', ')}» under the frame's title (DB-UI-1)`);
+  if (!facts.refresh || !facts.line) throw new Error(`${label}: the page lost its line or «تحديث» (DB-UI-1)`);
+  if (facts.small.length) throw new Error(`${label}: text under 13 px: ${facts.small.slice(0, 5).join(', ')} (DB-UI-6)`);
+  if (facts.copper.length) throw new Error(`${label}: copper text: ${facts.copper.slice(0, 5).join(', ')} (DB-UI-6)`);
+  if (facts.oldPills) throw new Error(`${label}: ${facts.oldPills} old pills instead of the standard chips (DB-UI-6)`);
+  for (const href of ['/property-management/leasing', '/property-management/ejar', '/property-management/maintenance']) {
+    if (!facts.links.includes(href)) throw new Error(`${label}: no section button to ${href} (DB-UI-6)`);
+  }
+  await tapSizes(page, 'main .shell-frame', phone, `${label} (section buttons)`);
+  await contrast(page, 'main .shell-frame', label);
+}
+
+/**
+ * DB-UI-2: with the record form changed, the bar's back (phone) and breadcrumb (computer) ask about the unsaved
+ * changes first, as the form's own back did; closing the question stays on the record with the typing kept.
+ */
+async function checkRecordGuard(browser, [width, height], lang) {
+  const phone = width < 768;
+  const label = `record guard ${width} ${lang}`;
+  const opened = await openPage(browser, width, height, `screen=record${lang === 'en' ? '&lang=en' : ''}`);
+  const { page } = opened;
+  const box = page.getByRole('textbox', { name: lang === 'ar' ? 'اسم العقار' : 'Property name' }).first();
+  await box.fill('عقار تجريبي معدل');
+  if (phone) await page.locator('.shell-bar__back').click();
+  else await page.locator('.shell-bar__breadcrumb a').first().click();
+  const question = page.getByRole('dialog', { name: lang === 'ar' ? 'تغييرات غير محفوظة' : 'Unsaved changes' });
+  await question.waitFor({ state: 'visible', timeout: TIMEOUT }).catch((error) => { throw new Error(`${label}: no unsaved-changes question (${error.message.split('\n')[0]})`); });
+  await page.keyboard.press('Escape');
+  await question.waitFor({ state: 'detached', timeout: TIMEOUT });
+  if (await page.locator('main h1').textContent() !== 'عقار تجريبي 1') throw new Error(`${label}: closing the question left the record`);
+  if (await box.inputValue() !== 'عقار تجريبي معدل') throw new Error(`${label}: closing the question lost the typing`);
+  await close(opened, label);
   return label;
 }
 
@@ -539,6 +635,7 @@ try {
     passed.push(await checkMoreSheet(browser, lang));
     passed.push(await checkAccountSheet(browser, lang));
     for (const size of SIZES) passed.push(await checkSimpleViewNotice(browser, size, lang));
+    for (const size of SIZES) passed.push(await checkRecordGuard(browser, size, lang));
   }
   passed.push(await checkNoMenuRow(browser));
   for (const size of [[1366, 768], [1280, 800], [PHONE_WIDTH, 844]]) {

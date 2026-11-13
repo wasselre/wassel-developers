@@ -3,7 +3,8 @@
 -- app_social_connections as `client_owned` with its own copy of the portfolio's system-user token in Vault.
 -- Behind config/social-connect.json `metaAdAccountPickerEnabled` (off). Built to the published spec
 -- (docs/marketing/platforms/meta.md §3.1), not observed live. Uses objects from
--- 20261112300000_social_connections.sql, and reads app_meta_objects / app_meta_campaign_drafts (October
+-- 20261112300000_social_connections.sql and 20261112301300_platform_data_deletion.sql (B12: the person a
+-- connection came from, app_social_connection_identities; token deletion stays app_private.social_token_drop), and reads app_meta_objects / app_meta_campaign_drafts (October
 -- migrations) only when they exist. No company data.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -168,6 +169,43 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION app_private.meta_client_login(uuid) FROM PUBLIC, anon, authenticated;
 
+-- B7, R1 (with B12): a client-owned ad account chosen through a Meta login carries that login's person, so a
+-- Meta deletion request for that person finds it, and no chosen account is ever left without a recorded person
+-- while its login has one. Called wherever such an account is created or moved, and after the callback records
+-- the login's person.
+CREATE OR REPLACE FUNCTION app_private.meta_identity_follow(p_business_connection uuid) RETURNS integer
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  v_external text;
+  v_children uuid[];
+  v_count integer;
+BEGIN
+  SELECT b.external_id INTO v_external FROM public.app_social_connections b
+   WHERE b.id = p_business_connection AND b.platform = 'meta' AND b.account_kind = 'business' AND b.mode = 'client_owned';
+  IF v_external IS NULL OR NOT EXISTS (SELECT 1 FROM public.app_social_connection_identities i
+                                        WHERE i.connection_id = p_business_connection AND i.platform = 'meta') THEN
+    RETURN 0;
+  END IF;
+  SELECT COALESCE(array_agg(a.id), '{}') INTO v_children FROM public.app_social_connections a
+   WHERE a.platform = 'meta' AND a.account_kind = 'ad_account' AND a.mode = 'client_owned' AND a.parent_external_id = v_external;
+  DELETE FROM public.app_social_connection_identities i WHERE i.platform = 'meta' AND i.connection_id = ANY(v_children);
+  INSERT INTO public.app_social_connection_identities(connection_id, platform, provider_user_id)
+  SELECT child.id, i.platform, i.provider_user_id
+    FROM unnest(v_children) AS child(id)
+    JOIN public.app_social_connection_identities i ON i.connection_id = p_business_connection AND i.platform = 'meta'
+  ON CONFLICT DO NOTHING;
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  RETURN v_count;
+END $$;
+REVOKE ALL ON FUNCTION app_private.meta_identity_follow(uuid) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.app_meta_login_identity_follow(p_business_connection uuid) RETURNS integer
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+  SELECT app_private.meta_identity_follow(p_business_connection)
+$$;
+REVOKE ALL ON FUNCTION public.app_meta_login_identity_follow(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.app_meta_login_identity_follow(uuid) TO service_role;
+
 -- Replaces the list for one Meta login after a successful read and keeps the chosen account in step:
 -- listed and ACTIVE, its token copy follows this login (also when it was chosen through an older login);
 -- listed but not ACTIVE, or missing from a complete list, it is disconnected. A list cut short by Wassel's
@@ -217,6 +255,7 @@ BEGIN
       PERFORM public.app_social_connection_disconnect(v_row.id);
     END IF;
   END LOOP;
+  PERFORM app_private.meta_identity_follow(p_business_connection);
   RETURN v_count;
 END $fn$;
 REVOKE ALL ON FUNCTION public.app_meta_ad_account_choices_replace(uuid, jsonb, boolean) FROM PUBLIC, anon, authenticated;
@@ -252,6 +291,7 @@ BEGIN
    WHERE ch.business_connection_id <> p_business_connection
      AND NOT EXISTS (SELECT 1 FROM public.app_meta_ad_account_choices x
                       WHERE x.business_connection_id = p_business_connection AND x.ad_account_id = ch.ad_account_id);
+  PERFORM app_private.meta_identity_follow(p_business_connection);
   RETURN v_count;
 END $fn$;
 REVOKE ALL ON FUNCTION public.app_meta_login_refresh(uuid) FROM PUBLIC, anon, authenticated;
@@ -498,6 +538,7 @@ BEGIN
 
   v_id := public.app_social_connection_upsert('meta', 'ad_account', v_choice.ad_account_id, v_choice.account_name,
     v_business.scopes, v_token, v_business.token_expires_at, v_business.external_id, 'client_owned', p_connected_by);
+  PERFORM app_private.meta_identity_follow(v_business.id);
   RETURN v_id;
 END $fn$;
 REVOKE ALL ON FUNCTION public.app_meta_ad_account_choose(uuid, uuid) FROM PUBLIC, anon, authenticated;

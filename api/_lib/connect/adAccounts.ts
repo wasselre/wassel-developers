@@ -53,7 +53,7 @@ export interface MetaAdAccountList {
 
 export type MetaChoiceErrorCode =
   | 'choice_not_found' | 'business_not_connected' | 'account_not_active' | 'managed_account_present'
-  | 'campaigns_active' | 'page_not_found' | 'instagram_not_linked' | 'unavailable';
+  | 'campaigns_active' | 'page_not_found' | 'instagram_not_linked' | 'managed_row_protected' | 'unavailable';
 
 export class MetaAdAccountChoiceError extends Error {
   constructor(public readonly code: MetaChoiceErrorCode) {
@@ -82,7 +82,7 @@ function row(value: unknown): Record<string, unknown> {
 }
 
 const KNOWN_ERRORS: MetaChoiceErrorCode[] = ['choice_not_found', 'business_not_connected', 'account_not_active',
-  'managed_account_present', 'campaigns_active', 'page_not_found', 'instagram_not_linked'];
+  'managed_account_present', 'campaigns_active', 'page_not_found', 'instagram_not_linked', 'managed_row_protected'];
 
 async function rpc(client: RpcClient, name: string, args?: Record<string, unknown>): Promise<unknown> {
   const { data, error } = await client.rpc(name, args);
@@ -108,6 +108,14 @@ export async function saveMetaLogin(
   } else {
     await rpc(client, 'app_meta_login_refresh', { p_business_connection: businessConnectionId });
   }
+}
+
+/**
+ * B7, R1: after the callback recorded who this login came from (B12's linkMetaIdentity), the ad account chosen
+ * through it carries the same person. Never fails the connection.
+ */
+export async function followMetaLoginIdentity(client: RpcClient, businessConnectionId: string): Promise<void> {
+  await client.rpc('app_meta_login_identity_follow', { p_business_connection: businessConnectionId }).then(() => undefined, () => undefined);
 }
 
 /** Records the Pages and Instagram accounts found at this login, then retires older Meta logins (BW-8). */

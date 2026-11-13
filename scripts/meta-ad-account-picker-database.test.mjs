@@ -49,7 +49,6 @@ beforeAll(async () => {
       LANGUAGE plpgsql AS $$ DECLARE v_id uuid; BEGIN
         INSERT INTO vault.secrets(name,secret,description) VALUES(p_name,p_secret,p_description) RETURNING id INTO v_id; RETURN v_id;
       END $$;
-    CREATE FUNCTION vault.delete_secret(p_name text) RETURNS void LANGUAGE sql AS $$ DELETE FROM vault.secrets WHERE name=p_name $$;
     -- The columns of 20261019230000_meta_insights.sql that the switch check reads.
     CREATE TABLE public.app_meta_objects (meta_id text PRIMARY KEY, level text NOT NULL, name text, status text,
       effective_status text, budget_remaining numeric);
@@ -57,7 +56,10 @@ beforeAll(async () => {
     CREATE FUNCTION app_private.meta_insights_lease_ok(p_lease uuid) RETURNS uuid LANGUAGE plpgsql AS $$
       BEGIN IF p_lease <> '00000000-0000-4000-8000-00000000aaaa' THEN RAISE EXCEPTION 'The import lease is no longer held'; END IF; RETURN p_lease; END $$;
   `);
+  // The combined chain: 20261112300000, B12's 20261112301300 (Vault 0.3.1 has no delete_secret; token deletion and
+  // the person a connection came from), then this file, 20261112301500.
   await db.exec(read('_social_connections.sql'));
+  await db.exec(read('_platform_data_deletion.sql'));
   await db.exec(read('_meta_ad_account_picker.sql'));
 }, 120_000);
 
@@ -243,5 +245,44 @@ describe('Meta ad-account picker database (B7)', () => {
     await service(() => call('app_social_connection_disconnect', page));
     expect((await q('select health, token_secret_name from app_social_connections where id=$1', [page]))[0]).toEqual({ health: 'revoked', token_secret_name: null });
     await expect(service(() => call('app_social_connection_disconnect', crypto.randomUUID()))).rejects.toThrow(/not found/);
+  });
+
+  describe('with B12 data deletion (R1)', () => {
+    const codeA = 'aaaaaaaaaaaaaaaaaaaa';
+    const codeB = 'bbbbbbbbbbbbbbbbbbbb';
+    let login1;
+    let accountId;
+
+    it('the chosen client account carries its login\'s person, also when the person is recorded after the choice', async () => {
+      await q('delete from app_social_connections');
+      await q('delete from vault.secrets');
+      login1 = await login('5544332211', 'fake-token-x');
+      await service(() => call('app_meta_ad_account_choices_replace', login1, json([choice('act_901', { businessId: '5544332211' })]), true));
+      accountId = await service(async () => call('app_meta_ad_account_choose', await pick('act_901'), U.manager));
+      expect((await q('select count(*)::int as n from app_social_connection_identities where connection_id=$1', [accountId]))[0].n).toBe(0);
+      // The callback order: B12 records the login's person, then B7 makes the chosen account follow it.
+      await service(() => call('app_social_identity_link', 'meta', '1111', [login1]));
+      expect(await service(() => call('app_meta_login_identity_follow', login1))).toBe(1);
+      expect((await q('select provider_user_id from app_social_connection_identities where connection_id=$1', [accountId]))).toEqual([{ provider_user_id: '1111' }]);
+      // Choosing again (or a refresh) keeps it linked.
+      await service(() => call('app_meta_login_refresh', login1));
+      expect((await q('select count(*)::int as n from app_social_connection_identities where connection_id=$1', [accountId]))[0].n).toBe(1);
+    });
+
+    it('a deletion for an unrelated person completes with no data, and leaves the client\'s rows', async () => {
+      const result = await service(() => call('app_platform_data_delete_person', 'meta', '2222', codeA, new Date().toISOString()));
+      expect(result).toEqual({ status: 'completed', held: false });
+      expect(await accountRow('act_901')).toMatchObject({ health: 'connected' });
+    });
+
+    it('a deletion for the login\'s person deletes the login, the chosen account and its Vault copy, and completes', async () => {
+      const secrets = (await q('select token_secret_name from app_social_connections where id = any($1)', [[login1, accountId]])).map((row) => row.token_secret_name);
+      expect(secrets.every(Boolean)).toBe(true);
+      const result = await service(() => call('app_platform_data_delete_person', 'meta', '1111', codeB, new Date().toISOString()));
+      expect(result).toEqual({ status: 'completed', held: true });
+      expect((await q('select count(*)::int as n from app_social_connections where id = any($1)', [[login1, accountId]]))[0].n).toBe(0);
+      expect((await q('select count(*)::int as n from vault.secrets where name = any($1)', [secrets]))[0].n).toBe(0);
+      expect(await list()).toEqual([]);
+    });
   });
 });

@@ -22,7 +22,7 @@ import {
   type DiscoveredAccount,
   type MetaBusinessDiscovery,
 } from '../_lib/connect/platforms.js';
-import { autoChooseAfterLogin, finishMetaLogin, saveMetaLogin } from '../_lib/connect/adAccounts.js';
+import { autoChooseAfterLogin, finishMetaLogin, followMetaLoginIdentity, saveMetaLogin } from '../_lib/connect/adAccounts.js';
 import { HEALTH_DETAIL_AD_ACCOUNTS_UNREADABLE } from '../../src/lib/socialConnections/healthDetails.js';
 import { requireConnectModules } from '../_lib/connect/modules.js';
 import { linkMetaIdentity } from '../_lib/platformData/metaIdentity.js';
@@ -198,7 +198,11 @@ export async function connectCallbackHandler(req: Request): Promise<Response> {
       await finishMetaLogin(service, businessId, pagesRead ? pages : null, pagesRead ? instagram : null);
       await autoChooseAfterLogin(service, state.uid);
     }
-    if (platform === 'meta') await linkMetaIdentity(service, exchanged.token, storedIds);
+    if (platform === 'meta') {
+      await linkMetaIdentity(service, exchanged.token, storedIds);
+      // B7, R1: the ad account chosen through this login carries the same person, so a Meta deletion request finds it.
+      if (picker) await followMetaLoginIdentity(service, businessId);
+    }
   } catch {
     return callbackRedirect(origin, { error: 'connection_store_failed' });
   }

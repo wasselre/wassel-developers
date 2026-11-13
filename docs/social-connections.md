@@ -173,6 +173,12 @@ campaign routes use `loadMetaConfig()` exactly as before.
   on that company's database (service role, reviewed): `UPDATE public.app_meta_objects SET ad_account_id = NULL WHERE
   ad_account_id = 'act_<earlier id>' AND level = 'campaign';`
 - **Disconnect:** disconnecting the client's Meta business also disconnects the account chosen through it.
+- **Data deletion (with B12, `20261112301300`):** the chosen client ad account carries the person of the Meta login it
+  was chosen through (`app_social_connection_identities`): `app_meta_ad_account_choose`, `app_meta_ad_account_choices_replace`
+  and `app_meta_login_refresh` copy it, and the callback calls `app_meta_login_identity_follow` right after B12's
+  `linkMetaIdentity`. So a Meta deletion request for that person deletes the login, the chosen account and its Vault
+  copy and completes, and a request for anyone else completes with nothing held instead of `unverified`. This file
+  (`20261112301500`) must apply after `20261112301300`.
 - **To prove it live:** a Meta Business app with Facebook Login for Business, a configuration issuing business
   integration system user tokens with `business_management`, `ads_management` and `ads_read`, a test client portfolio
   with an ad account and a Page linked to an Instagram professional account, then connect on the test company with the

@@ -107,6 +107,10 @@ describe('/api/connect/ad-accounts (B7)', () => {
     const inactive = await metaAdAccountsHandler(post());
     expect(inactive.status).toBe(409);
     expect(await inactive.json()).toEqual({ error: 'account_not_active' });
+    mocks.rpc.mockResolvedValue({ data: null, error: { message: 'managed_row_protected' } });
+    const managed = await metaAdAccountsHandler(post());
+    expect(managed.status).toBe(409);
+    expect(await managed.json()).toEqual({ error: 'managed_row_protected' });
     mocks.rpc.mockResolvedValue({ data: null, error: { message: 'connection reset' } });
     expect((await metaAdAccountsHandler(post())).status).toBe(503);
   });

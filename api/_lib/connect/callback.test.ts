@@ -4,7 +4,8 @@ import { createConnectState } from './state';
 import { __setModuleReaderForTests } from '../modules.js';
 import type { ModuleRow } from '../../../src/lib/modules/state.js';
 
-const mocks = vi.hoisted(() => ({ rpc: vi.fn(), upsert: vi.fn(), exchange: vi.fn(), discover: vi.fn(), setHealth: vi.fn(), portfolios: vi.fn() }));
+const mocks = vi.hoisted(() => ({ rpc: vi.fn(), upsert: vi.fn(), exchange: vi.fn(), discover: vi.fn(), setHealth: vi.fn(), portfolios: vi.fn(), linkIdentity: vi.fn() }));
+vi.mock('../platformData/metaIdentity.js', () => ({ linkMetaIdentity: mocks.linkIdentity }));
 vi.mock('../supabaseServer.js', () => ({ getServiceSupabase: () => ({ rpc: mocks.rpc }) }));
 vi.mock('../socialConnections/index.js', () => ({ upsertConnection: mocks.upsert, setHealth: mocks.setHealth }));
 vi.mock('./platforms.js', async importOriginal => ({
@@ -71,6 +72,12 @@ describe('GET /api/connect/callback', () => {
     expect(mocks.rpc).toHaveBeenCalledWith('app_meta_ad_account_choices_replace', { p_business_connection: 'business-row', p_choices: [choice], p_complete: true });
     expect(mocks.rpc).toHaveBeenCalledWith('app_meta_login_assets_replace', { p_business_connection: 'business-row', p_pages: ['page-row'], p_instagram: ['ig_account-row'] });
     expect(mocks.rpc).toHaveBeenCalledWith('app_meta_login_supersede', { p_business_connection: 'business-row' });
+    // R1 / R2: B12 records the person for the login, its Pages and Instagram rows, then the chosen account follows.
+    expect(mocks.linkIdentity).toHaveBeenCalledWith(expect.anything(), 'access-token', ['business-row', 'page-row', 'ig_account-row']);
+    const followCall = mocks.rpc.mock.calls.findIndex(([name]) => name === 'app_meta_login_identity_follow');
+    const supersedeCall = mocks.rpc.mock.calls.findIndex(([name]) => name === 'app_meta_login_supersede');
+    expect(followCall).toBeGreaterThan(supersedeCall);
+    expect(mocks.linkIdentity.mock.invocationCallOrder[0]).toBeLessThan(mocks.rpc.mock.invocationCallOrder[followCall]!);
     expect(mocks.rpc).not.toHaveBeenCalledWith('app_meta_login_refresh', expect.anything());
     for (const [, input] of mocks.upsert.mock.calls) expect(input.kind).not.toBe('ad_account');
   });

@@ -29,6 +29,7 @@ const CHOOSE_STATUS: Record<MetaChoiceErrorCode, number> = {
   managed_account_present: 409,
   campaigns_active: 409,
   instagram_not_linked: 409,
+  managed_row_protected: 409,
   unavailable: 503,
 };
 

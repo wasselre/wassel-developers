@@ -66,7 +66,8 @@ let throttleShown = false;
 // change), and on CI's Linux the browser's shared memory lives in files under /tmp (Playwright's
 // --disable-dev-shm-usage), so a full disk (run 43477553868: "Free space left: 1 MB") fails requests the same way.
 // Neither is the screen's doing, so page.goto and page.reload load the page again when a request failed for one of
-// those reasons while it loaded, at most LOAD_ATTEMPTS times, and say so.
+// those reasons while it loaded, or Vite answered 504 (a dependency re-optimised mid-run), at most LOAD_ATTEMPTS
+// times, and say so. The Chats writer saw the same blank first page on this Mac about 5 times in 30 runs.
 
 const PAGE_LOG_LIMIT = 8;
 const LOAD_ATTEMPTS = 3;
@@ -176,6 +177,9 @@ function explainTimeouts(page) {
     if (message.type() !== 'error') return;
     const where = message.location()?.url;
     remember(log.errors, `console ${message.text()}${where && /status of \d{3}/.test(message.text()) ? ` (${where})` : ''}`);
+    // Vite answers 504 for a pre-bundled dependency it has just re-optimised; the preview refuses Vite's reload
+    // socket, so such a page would stay blank. It is the server's doing, not the screen's: load the page again.
+    if (/status of 504/.test(message.text())) log.lost.push(`504 ${where ?? ''}`.trim());
   });
   page.on('requestfailed', (request) => {
     const reason = request.failure()?.errorText ?? 'failed';

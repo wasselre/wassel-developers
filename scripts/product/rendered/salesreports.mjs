@@ -319,20 +319,32 @@ async function checkMany(page, origin, width) {
   await listReady(page);
   const more = page.getByRole('button', { name: /^عرض المزيد/ });
   const server = page.getByRole('button', { name: /^عرض المزيد \(\d+ من 236\)$/ });
+  // One «عرض المزيد» once the list has drawn: wait until a button shows (a list still redrawing can have none for a
+  // moment), then count once, so two at the same time still fail.
+  const oneMore = async (when) => {
+    await more.first().waitFor({ state: 'visible', timeout: 10000 })
+      .catch(() => { throw new Error(`${label}: 0 «عرض المزيد» buttons ${when}`); });
+    const count = await more.count();
+    if (count !== 1) throw new Error(`${label}: ${count} «عرض المزيد» buttons ${when}`);
+  };
   // SR-UI-2: the list's total is the server's, and there is one way to see more at any time.
   if (!(await page.locator('.standard-data-list__total').first().textContent()).includes('236')) throw new Error(`${label}: the list's total is not the server's 236`);
+  await oneMore('when the list opens');
   if (await server.count()) throw new Error(`${label}: the server button shows before the loaded rows are shown`);
   await page.getByLabel('بحث في الدفعات').fill('شهرية');
   await page.getByText('البحث يشمل الدفعات المحمّلة فقط (200 من 236).').waitFor({ state: 'visible' });
   await checkBasics(page, label, width, 0);
   await page.getByLabel('بحث في الدفعات').fill('');
-  for (let i = 0; i < 8 && !(await server.count()); i += 1) {
-    if (await more.count() !== 1) throw new Error(`${label}: ${await more.count()} «عرض المزيد» buttons at once`);
+  // The cleared search has reached the list once its note is gone.
+  await page.getByText('البحث يشمل الدفعات المحمّلة فقط').waitFor({ state: 'detached' });
+  for (let i = 0; i < 8; i += 1) {
+    await oneMore('at once');
+    if (await server.count()) break;
     await more.first().click();
     await page.waitForFunction((n) => document.querySelectorAll('.standard-data-list__card, .standard-data-list__table tbody tr').length > n, 50 * (i + 1) - 1);
   }
   await server.waitFor({ state: 'visible' });
-  if (await more.count() !== 1) throw new Error(`${label}: ${await more.count()} «عرض المزيد» buttons once the loaded rows show`);
+  await oneMore('once the loaded rows show');
   if (!(await server.textContent()).includes('200 من 236')) throw new Error(`${label}: the server button is not labelled with the true total`);
   await server.click();
   await waitForCall(page, 'list', label, (c) => c.args[1] === 200);

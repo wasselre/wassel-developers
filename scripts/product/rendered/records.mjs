@@ -463,6 +463,11 @@ async function main() {
     child = server.child;
     browser = await chromium.launch({ executablePath, headless: true });
     const { page } = await openSteadyPage(browser);
+    // Waits are on conditions, never on time. With the CPU slowed (DESIGN_CPU_THROTTLE) a cold record page can take
+    // longer than Playwright's 30 s to mount, so each condition may take up to that much longer (seen once at 6×
+    // with other checks running on the same machine).
+    const slow = Math.max(1, Number(process.env.DESIGN_CPU_THROTTLE) || 1);
+    page.context().setDefaultTimeout(30000 * Math.min(slow, 4));
     const outside = [];
     page.on('request', (request) => {
       const target = new URL(request.url());

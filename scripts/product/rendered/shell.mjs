@@ -74,6 +74,11 @@ const SCREENS = [
     back: { ar: 'رجوع إلى عقارات تجريبية', en: 'Back to Sample properties' },
     crumbs: { ar: ['عقارات تجريبية'], en: ['Sample properties'] }, missing: true,
   },
+  {
+    screen: 'record-pending', framed: true, record: true, title: { ar: 'السجل', en: 'Record' },
+    back: { ar: 'رجوع إلى عقارات تجريبية', en: 'Back to Sample properties' },
+    crumbs: { ar: ['عقارات تجريبية'], en: ['Sample properties'] }, pending: true,
+  },
   // D1-BW-1: a project's «مشروع جديد» and its full form are the record form on a model whose other pages are not on
   // the frame: one back (the bar's) and one h1 all the same.
   {
@@ -315,7 +320,7 @@ async function nothingCut(page, selector, label) {
   if (cut.length) throw new Error(`${label}: cut-off ${cut.slice(0, 5).join(', ')}`);
 }
 
-async function checkScreen(browser, { screen, framed, record, tabs, active, back, crumbs, title, own: ownNames, page: realPage, today, computerBack, longName, oneBack, missing }, [width, height], lang) {
+async function checkScreen(browser, { screen, framed, record, tabs, active, back, crumbs, title, own: ownNames, page: realPage, today, computerBack, longName, oneBack, missing, pending }, [width, height], lang) {
   const phone = width < 768;
   const label = `${screen} ${width}x${height} ${lang}`;
   const opened = await openPage(browser, width, height, `screen=${screen}${lang === 'en' ? '&lang=en' : ''}`);
@@ -381,6 +386,15 @@ async function checkScreen(browser, { screen, framed, record, tabs, active, back
       const words = await page.locator('main').textContent();
       if (!/هذا السجل غير موجود|This record does not exist/.test(words || '')) throw new Error(`${label}: a record not in the store is not shown as not found (DF-RV-3)`);
       if (/جديد|New /.test(words || '')) throw new Error(`${label}: a record not in the store shows a new-record title (DF-RV-3)`);
+    }
+    if (pending) {
+      // DFF-RV-1: its model has not landed yet, so the page waits; it never says the record is not found.
+      const state = await page.evaluate(() => ({
+        loading: Boolean(document.querySelector('main [aria-busy="true"], main .standard-loading')),
+        words: document.querySelector('main')?.textContent ?? '',
+      }));
+      if (!state.loading) throw new Error(`${label}: a record whose model is still loading shows no loading state (DFF-RV-1)`);
+      if (/غير موجود|does not exist/.test(state.words)) throw new Error(`${label}: a record whose model is still loading says not found (DFF-RV-1)`);
     }
     if (oneBack) {
       const backs = await page.evaluate((words) => [...document.querySelectorAll('.shell-bar__back, main button, main a')]
@@ -569,8 +583,18 @@ async function checkRecordGuard(browser, [width, height], lang) {
   await question.waitFor({ state: 'detached', timeout: TIMEOUT });
   if (await page.locator('main h1').textContent() !== 'عقار تجريبي 1') throw new Error(`${label}: closing the question left the record`);
   if (await box.inputValue() !== 'عقار تجريبي معدل') throw new Error(`${label}: closing the question lost the typing`);
-  if (!phone) {
-    // DF-BW-3: a side-menu link asks first too, and closing the question stays with the typing kept.
+  {
+    // DF-BW-3: a side-menu link asks first too, and closing the question stays with the typing kept. On a phone the
+    // menu is a drawer, opened from the account sheet on a record page.
+    if (phone) {
+      await page.locator('.shell-bar__tools button[aria-haspopup="dialog"]').click();
+      const sheet = page.getByRole('dialog');
+      await sheet.waitFor({ state: 'visible', timeout: TIMEOUT });
+      await sheet.getByRole('button', { name: lang === 'ar' ? 'القائمة' : 'Menu', exact: true }).click();
+      await sheet.waitFor({ state: 'detached', timeout: TIMEOUT });
+      await page.locator('.sidebar.is-open').waitFor({ state: 'attached', timeout: TIMEOUT });
+      await settle(page, label);
+    }
     await page.locator('.sidebar a[href]:visible').first().click();
     await question.waitFor({ state: 'visible', timeout: TIMEOUT }).catch((error) => { throw new Error(`${label}: the side menu left without the unsaved-changes question (${error.message.split('\n')[0]})`); });
     await page.keyboard.press('Escape');

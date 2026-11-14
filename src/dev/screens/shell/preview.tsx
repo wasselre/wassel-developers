@@ -13,7 +13,7 @@ import RecordFormPage from '@/pages/Records/RecordFormPage';
 import RecordListPage from '@/pages/Records/RecordListPage';
 import { installRecordFilesPreview } from '@/pages/Records/components/RecordFilesPanel';
 import PmTodayPage from '@/pages/PropertyManagement/TodayPage';
-import { buildRecordsFixture, sampleFiles, sampleMarketing, sampleRecordId, SAMPLE_DOCUMENT_TYPES, SAMPLE_MODEL } from '@/dev/screens/records/fixture';
+import { buildRecordsFixture, sampleFiles, sampleMarketing, sampleRecordId, SAMPLE_DOCUMENT_TYPES, SAMPLE_MODEL, SAMPLE_MODEL_ID } from '@/dev/screens/records/fixture';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { installAccessPreviewRpc } from '@/lib/access/client';
@@ -51,14 +51,14 @@ if (!import.meta.env.DEV) throw new Error('Shell design preview is development-o
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
  */
 const params = new URLSearchParams(window.location.search);
-const SCREENS = ['sales', 'simple', 'simple-hidden', 'hr', 'property', 'property-today', 'legal', 'finance', 'client', 'client-elsewhere', 'new-client', 'followup', 'followup-elsewhere', 'records', 'record', 'record-new', 'record-missing', 'project-new', 'project-edit', 'project-long', 'inventory', 'settings', 'whatsapp'] as const;
+const SCREENS = ['sales', 'simple', 'simple-hidden', 'hr', 'property', 'property-today', 'legal', 'finance', 'client', 'client-elsewhere', 'new-client', 'followup', 'followup-elsewhere', 'records', 'record', 'record-new', 'record-missing', 'record-pending', 'project-new', 'project-edit', 'project-long', 'inventory', 'settings', 'whatsapp'] as const;
 type Screen = typeof SCREENS[number];
 const screen: Screen = SCREENS.find((value) => value === params.get('screen')) ?? 'sales';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
 const ME = 'sample-user';
 // The app's own words (i18n) in the preview's language, as the app sets them on sign-in.
 void i18n.changeLanguage(language);
-const RECORD_SCREENS: readonly Screen[] = ['records', 'record', 'record-new', 'record-missing', 'project-new', 'project-edit', 'project-long'];
+const RECORD_SCREENS: readonly Screen[] = ['records', 'record', 'record-new', 'record-missing', 'record-pending', 'project-new', 'project-edit', 'project-long'];
 const recordScreen = RECORD_SCREENS.includes(screen);
 
 const blocked = () => Promise.reject(new Error('The design preview makes no network requests.'));
@@ -139,6 +139,10 @@ if (recordScreen) {
     profiles: fixture.profiles,
     views: fixture.views,
     currentUserId: fixture.currentUserId,
+    ...(screen === 'record-pending' ? {
+      bootPendingModelIds: [SAMPLE_MODEL_ID],
+      records: { ...fixture.records, [SAMPLE_MODEL_ID]: [] },
+    } : {}),
     saveRecord: async (record: { id: string; model_id: string }) => {
       saves.push(structuredClone(record));
       return { status: 'saved' };
@@ -185,6 +189,9 @@ const PATHS: Record<Screen, string> = {
   'record-new': `/model/${SAMPLE_MODEL}/new`,
   // A record this person cannot see (not in the store): not found, never «زيارة جديدة» over a blank form (DF-RV-3).
   'record-missing': `/model/${SAMPLE_MODEL}/77777777-0000-4000-8000-0000000fffff`,
+  // The app is up but this model comes in the second boot wave (as units do) and has not landed: loading, never not
+  // found (DFF-RV-1).
+  'record-pending': `/model/${SAMPLE_MODEL}/${sampleRecordId(1)}`,
   'project-new': '/model/all_projects/new',
   'project-edit': `/model/all_projects/${sampleProjectId}?generic=1`,
   'project-long': `/model/all_projects/${LONG_PROJECT_ID}?generic=1&returnTo=%2Fprojects-inventory`,

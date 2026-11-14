@@ -79,6 +79,7 @@ import { readReturnAddress } from '@/lib/navigation/returnOrigin';
 import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
 import { recordPageTitle } from './recordTitles';
 import { UnsavedLinkGuard } from './unsavedLinkGuard';
+import { useModelsPending } from '@/lib/bootReadiness';
 import { ShellPageRegistration, useShellCarriesNavigation } from '@/components/layout/shellTrail';
 import { saveConflictText } from '@/lib/parties/errors';
 
@@ -112,7 +113,6 @@ function GenericRecordFormPage() {
   const {
     models,
     records,
-    initialized,
     language,
     saveRecord,
     deleteRecord,
@@ -137,6 +137,8 @@ function GenericRecordFormPage() {
   const canCreate = usePermission(model?.id ?? '', 'create');
   const canDelete = usePermission(model?.id ?? '', 'delete');
   const isNew = !recordId || recordId === 'new';
+  // DFF-RV-1: true until this model's rows are in the store (the main wave, or the second for units).
+  const modelPending = useModelsPending(modelName ? [modelName] : []);
   // Summary models (e.g. market_listings) keep ALL rows in the in-memory
   // store but SLIM — the heavy per-record fields (description, image_urls,
   // video_urls, …) are NOT loaded in bulk. So on open we ALWAYS fetch the
@@ -681,9 +683,10 @@ function GenericRecordFormPage() {
   // existence. Skip the check while existingRecord is still resolving (e.g.
   // first paint before initialize() drains pending writes) to avoid flicker.
   if (!isNew && existingRecord && !canViewExisting) return missingScreen(false);
-  // DF-RV-3: a record that is not in the store once the app has loaded (another person's, or gone) is not found; it
-  // never shows the new-record title above a blank form. While the app still loads it waits.
-  if (!isNew && !isSummary && !existingRecord) return missingScreen(!initialized);
+  // DF-RV-3: a record that is not in the store once its model has landed (another person's, or gone) is not found; it
+  // never shows the new-record title above a blank form. While the app or this model still loads (units come in the
+  // second boot wave, DFF-RV-1) it waits.
+  if (!isNew && !isSummary && !existingRecord) return missingScreen(modelPending);
 
   const handleFieldChange = (fieldName: string, value: unknown) => {
     setFormData((prev) => {

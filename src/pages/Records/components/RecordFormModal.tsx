@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { v4 as uuid } from 'uuid';
 import { Save, Loader2, ExternalLink } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
+import { recordModalTitle } from '../recordTitles';
 import { useFieldPermissionResolver } from '@/hooks/usePermission';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
@@ -150,9 +151,8 @@ export default function RecordFormModal({
 
   if (!model) return null;
 
-  const title = titleOverride ?? (isNew
-    ? `${t('records.new_record')} — ${isAr ? model.label_ar : model.label_en}`
-    : `${t('records.edit_record')} — ${isAr ? model.label_ar : model.label_en}`);
+  // DF-BW-2: named by the job and the record («مشروع جديد», «تعديل · <name>»), as the record page is.
+  const title = titleOverride ?? recordModalTitle(model, isNew ? null : resolvedRecord ?? null, isAr, { models, records });
 
   const handleFieldChange = (fieldName: string, value: unknown) => {
     setFormData((prev) => {

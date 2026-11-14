@@ -19,7 +19,7 @@ import { rebaseFormSave, sameValue } from '@/lib/records/rebaseFormSave';
 import { bootSlimKeys } from '@/lib/bootRecords';
 import { useDisplayKeysPending } from '@/lib/recordHydration';
 import { isSummaryModel } from '@/lib/lazyModels';
-import type { AppModel, AppRecord, CustomButton } from '@/types';
+import type { AppRecord, CustomButton } from '@/types';
 import { componentCountError } from '@/lib/projects/unitComponentCounts';
 
 /**
@@ -77,7 +77,8 @@ import { useCanEditRecord, useCanViewRecord, useFieldPermissionResolver, usePerm
 import { isButtonVisible } from '@/lib/permissions';
 import { readReturnAddress } from '@/lib/navigation/returnOrigin';
 import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
-import { resolveLookupLabel } from '@/lib/mirrorResolver';
+import { recordPageTitle } from './recordTitles';
+import { UnsavedLinkGuard } from './unsavedLinkGuard';
 import { ShellPageRegistration, useShellCarriesNavigation } from '@/components/layout/shellTrail';
 import { saveConflictText } from '@/lib/parties/errors';
 
@@ -92,76 +93,7 @@ interface NewLinkedNotice {
   onContinue: () => void;
 }
 
-/** A new record's title names the job (DB-BW-3): «زيارة جديدة» for the models people add every day. */
-const NEW_RECORD_TITLES: Record<string, { ar: string; en: string }> = {
-  visits: { ar: 'زيارة جديدة', en: 'New visit' },
-  followups: { ar: 'متابعة جديدة', en: 'New follow-up' },
-  appointments: { ar: 'موعد جديد', en: 'New appointment' },
-  units: { ar: 'وحدة جديدة', en: 'New unit' },
-};
-
-/** The job word that names a record by the person it is about (D1-BW-2): «زيارة · سارة». */
-const RECORD_JOB_WORDS: Record<string, { ar: string; en: string }> = {
-  visits: { ar: 'زيارة', en: 'Visit' },
-  followups: { ar: 'متابعة', en: 'Follow-up' },
-  appointments: { ar: 'موعد', en: 'Appointment' },
-  units: { ar: 'وحدة', en: 'Unit' },
-};
-
-/** The slugs that hold a record's own name, in order (as lib/documents/links recordTitle). */
-const OWN_NAME_SLUGS = ['client_name', 'project_name', 'full_name', 'name', 'title', 'label', 'unit_number', 'unit_name'];
-
-function text(value: unknown): string | null {
-  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
-  return typeof value === 'string' && value.trim() ? value.trim() : null;
-}
-
-/**
- * The record page's one h1 (DB-UI-2, DB-BW-3, D1-BW-2), never «تعديل السجل — <the model>» and never an id:
- *  1. the model's title field (its cards' and list's title, card_config.title_field_id);
- *  2. the record's own name (client_name, title, name …);
- *  3. the job and the person it is about, from its first lookup with a name: «زيارة · سارة»;
- *  4. its first text field; else the job alone.
- * A new record names the job: «زيارة جديدة», else «إضافة إلى <the model>».
- */
-export function recordPageTitle(
-  model: AppModel,
-  record: AppRecord | null,
-  isAr: boolean,
-  context: { models?: AppModel[]; records?: Record<string, AppRecord[]> } = {},
-): string {
-  const modelLabel = isAr ? model.label_ar : model.label_en;
-  if (!record) {
-    const known = NEW_RECORD_TITLES[model.name];
-    return known ? known[isAr ? 'ar' : 'en'] : (isAr ? `إضافة إلى ${modelLabel}` : `Add to ${modelLabel}`);
-  }
-  const data = record.data ?? {};
-  const fields = model.schema.sections.flatMap((section) => section.fields);
-  const titleField = model.card_config?.title_field_id ? fields.find((f) => f.id === model.card_config.title_field_id) : undefined;
-  // A choice is named by its option's label (D1-UI-3 optional), not its stored value.
-  const titleOption = titleField?.options?.find((option) => option.value === data[titleField.name]);
-  const fromTitle = titleOption ? text(isAr ? titleOption.label_ar : titleOption.label_en) ?? text(titleOption.value)
-    : titleField && titleField.type !== 'lookup' ? text(data[titleField.name]) : null;
-  if (fromTitle) return fromTitle;
-  for (const slug of OWN_NAME_SLUGS) {
-    const own = text(data[slug]);
-    if (own) return own;
-  }
-  const job = RECORD_JOB_WORDS[model.name]?.[isAr ? 'ar' : 'en'] ?? modelLabel;
-  const lookups = [...(titleField?.type === 'lookup' ? [titleField] : []), ...fields.filter((f) => f.type === 'lookup')];
-  for (const field of lookups) {
-    const raw = data[field.name];
-    const id = typeof raw === 'string' ? raw : Array.isArray(raw) && typeof raw[0] === 'string' ? raw[0] : null;
-    if (!id || !field.lookup_model_id) continue;
-    const linkedModel = context.models?.find((m) => m.id === field.lookup_model_id);
-    const linked = context.records?.[field.lookup_model_id]?.find((r) => r.id === id);
-    if (!linked) continue;
-    const name = resolveLookupLabel(linked, field.lookup_display_field ?? 'name', { targetModel: linkedModel, allModels: context.models, allRecords: context.records });
-    if (name) return `${job} · ${name}`;
-  }
-  const firstText = fields.find((f) => f.type === 'text' && text(data[f.name]));
-  return firstText ? text(data[firstText.name])! : job;
-}
+export { recordPageTitle } from './recordTitles';
 
 export default function RecordFormPage() {
   const { modelName, recordId } = useParams();
@@ -180,6 +112,7 @@ function GenericRecordFormPage() {
   const {
     models,
     records,
+    initialized,
     language,
     saveRecord,
     deleteRecord,
@@ -748,6 +681,9 @@ function GenericRecordFormPage() {
   // existence. Skip the check while existingRecord is still resolving (e.g.
   // first paint before initialize() drains pending writes) to avoid flicker.
   if (!isNew && existingRecord && !canViewExisting) return missingScreen(false);
+  // DF-RV-3: a record that is not in the store once the app has loaded (another person's, or gone) is not found; it
+  // never shows the new-record title above a blank form. While the app still loads it waits.
+  if (!isNew && !isSummary && !existingRecord) return missingScreen(!initialized);
 
   const handleFieldChange = (fieldName: string, value: unknown) => {
     setFormData((prev) => {
@@ -1749,6 +1685,8 @@ function GenericRecordFormPage() {
         leave: tryExit,
         recordForm: true,
       }} />
+      {/* DF-BW-3: any other in-app link (the side menu) asks first while the form is changed. */}
+      <UnsavedLinkGuard active={isDirty} ask={tryExit} />
       {!shellNavigation && (
         <div>
           <Button tone="quiet" icon={<Back />} onClick={() => tryExit(() => leave())}>{backLabel}</Button>

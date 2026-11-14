@@ -65,9 +65,14 @@ describe('record view scope follows workspace access (DB-BW-1)', () => {
     vi.mocked(loadMyAccess).mockRejectedValueOnce(new Error('network'));
     await act(async () => { mounted = create(<Probe />); });
     expect(seen).toMatchObject({ rows: 0, scope: { pending: false, failed: true } });
-    // A retry that fails again rejects, so the failed banner says the retry failed.
-    vi.mocked(loadMyAccess).mockRejectedValueOnce(new Error('network'));
-    await act(async () => { await expect(seen!.scope.retry()).rejects.toThrow('network'); });
+    // A retry that fails again rejects, so the failed banner says the retry failed; while it runs the state stays
+    // failed (D2-UI-5), never the first load's loading.
+    let reject: (e: Error) => void = () => undefined;
+    vi.mocked(loadMyAccess).mockImplementationOnce(() => new Promise<MyAccess>((_r, j) => { reject = j; }));
+    let retrying: Promise<void> = Promise.resolve();
+    await act(async () => { retrying = seen!.scope.retry(); });
+    expect(seen).toMatchObject({ scope: { pending: false, failed: true } });
+    await act(async () => { reject(new Error('network')); await expect(retrying).rejects.toThrow('network'); });
     vi.mocked(loadMyAccess).mockResolvedValueOnce(access);
     await act(async () => { await seen!.scope.retry(); });
     expect(seen).toMatchObject({ rows: 2, scope: { pending: false, failed: false } });

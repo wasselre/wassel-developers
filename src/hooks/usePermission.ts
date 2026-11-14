@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useAccessStore } from '@/lib/access/useAccess';
 import { useModules } from '@/lib/modules/useModules';
 import { useAppStore } from '@/stores/appStore';
@@ -63,16 +63,22 @@ export function useViewScopeState(): ViewScopeState {
   useEffect(() => { if (currentUserId) void load(); }, [currentUserId, load]);
   // A preview evaluates the previewed profile, never workspace access (permissions.ts resolveActiveProfile).
   const settled = currentUserId === null || !!previewProfileId || status === 'ready';
+  // D2-UI-5: once the read failed, a retry's own loading stays the failed state (its banner shows the retry is
+  // running, and says so if it fails again) instead of turning back into the first load.
+  const failedBefore = useRef(false);
+  if (status === 'error') failedBefore.current = true;
+  else if (status === 'ready') failedBefore.current = false;
+  const failedNow = !settled && (status === 'error' || failedBefore.current);
   return useMemo(() => ({
-    pending: !settled && status !== 'error',
-    failed: !settled && status === 'error',
+    pending: !settled && !failedNow,
+    failed: failedNow,
     // The failed state's Retry must reject when the read fails again, so its banner says so (States.tsx).
     retry: async () => {
       await load(true);
       const after = useAccessStore.getState();
       if (after.status === 'error') throw new Error(after.error || 'Workspace access could not be read.');
     },
-  }), [settled, status, load]);
+  }), [settled, failedNow, load]);
 }
 
 export function usePermission(modelId: string, permission: ModelPermission): boolean {

@@ -75,7 +75,7 @@ const TEXT = {
     loadingListings: 'جارٍ تحميل القوائم',
     failedListings: 'تعذّر تحميل القوائم. ما زالت محفوظة؛ أعد المحاولة.',
     failedScope: 'تعذّر تحميل صلاحياتك، فلا نعرف بعد أي السجلات تظهر لك. السجلات محفوظة؛ أعد المحاولة.',
-    noneInView: 'لا يظهر لك أي سجل هنا: السجلات الموجودة خارج ما تسمح لك صلاحياتك برؤيته.',
+    noneInView: 'لا توجد سجلات مسندة إليك هنا بعد.',
     export: 'تصدير',
     template: 'قالب',
     import: 'استيراد',
@@ -126,7 +126,7 @@ const TEXT = {
     loadingListings: 'Loading listings',
     failedListings: 'Could not load listings. They are still saved; try again.',
     failedScope: 'Could not load your permissions, so the records you can see are not known yet. The records are saved; try again.',
-    noneInView: 'No record here is shown to you: the records that exist are outside what your permissions let you see.',
+    noneInView: 'Nothing assigned to you here yet.',
     export: 'Export',
     template: 'Template',
     import: 'Import',
@@ -924,9 +924,11 @@ export default function RecordListPage() {
       <ScreenState
         status={status}
         loading={{ variant: 'list', label: isSummary ? words.loadingListings : words.loading }}
-        empty={hiddenByScope
-          ? { message: words.noneInView }
-          : { message: t('records.no_records'), action: perms.has('create') ? { label: t('records.new_record'), onClick: openNew, icon: <Plus /> } : undefined }}
+        // D2-UI-2: rows outside the person's scope get their own words, and keep «سجل جديد» when they may create.
+        empty={{
+          message: hiddenByScope ? words.noneInView : t('records.no_records'),
+          action: perms.has('create') ? { label: t('records.new_record'), onClick: openNew, icon: <Plus /> } : undefined,
+        }}
         failed={scopeFailed
           ? { message: words.failedScope, onRetry: viewScope.retry }
           : { message: words.failedListings, onRetry: async () => { await loadSummaryRecords(model.id, { force: true }); } }}

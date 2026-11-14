@@ -440,6 +440,14 @@ async function checkStatus(page, origin, width, status) {
  * DB-BW-1: while workspace access loads, the older account profile opens nothing, so the list must stay loading (never
  * «لا توجد سجلات بعد») and show the rows once access arrives; a failed access read is the failed state with a Retry.
  */
+async function expectRetryFailed(page, label) {
+  try {
+    await page.locator('.standard-state--failed').getByText('لم تنجح إعادة المحاولة').first().waitFor({ state: 'visible', timeout: 15000 });
+  } catch {
+    throw new Error(`${label}: a retry that failed again does not say so`);
+  }
+}
+
 async function checkScope(page, origin, width) {
   const label = `records-scope-${width}`;
   await open(page, origin, width, '?scope=late');
@@ -455,6 +463,10 @@ async function checkScope(page, origin, width) {
   if (!(await failed.textContent()).includes('تعذّر تحميل صلاحياتك')) throw new Error(`${label}: the failed state does not say the permissions could not load`);
   if (await page.locator('.standard-state--empty').count()) throw new Error(`${label}: a failed access read says the list is empty`);
   const basics = await checkBasics(page, `${label}-failed`, width, 0);
+  // D2-UI-5: a retry that fails again keeps the failed banner and says so, never the grey loading shapes.
+  await failed.getByRole('button').first().click();
+  await expectRetryFailed(page, label);
+  if (await page.locator('.standard-loading').count()) throw new Error(`${label}: a failed retry went back to loading`);
   await page.evaluate(() => window.recordsPreview.accessUp());
   await failed.getByRole('button').first().click();
   await page.locator('.standard-page-top h1', { hasText: '60' }).waitFor({ state: 'visible' });
@@ -462,8 +474,10 @@ async function checkScope(page, origin, width) {
   await open(page, origin, width, '?scope=none');
   const empty = page.locator('.standard-state--empty');
   await empty.waitFor({ state: 'visible' });
-  if (!(await empty.textContent()).includes('خارج ما تسمح لك صلاحياتك برؤيته')) throw new Error(`${label}: rows hidden by the scope read as «${(await empty.textContent()).trim()}»`);
-  console.log(`ok ${label}: loading (not empty) until access loads, then 60 rows; a failed access read is the failed state, and Retry shows the rows; rows outside the scope are said so; ${basics}`);
+  if (!(await empty.textContent()).includes('لا توجد سجلات مسندة إليك هنا بعد')) throw new Error(`${label}: rows hidden by the scope read as «${(await empty.textContent()).trim()}»`);
+  // D2-UI-2: a person who may create keeps «سجل جديد» there.
+  if (!await empty.getByRole('button', { name: 'سجل جديد' }).count()) throw new Error(`${label}: the scoped empty state has no «سجل جديد»`);
+  console.log(`ok ${label}: loading (not empty) until access loads, then 60 rows; a failed access read is the failed state, and Retry shows the rows; a failed retry says so in the banner; rows outside the scope are said so with «سجل جديد»; ${basics}`);
 }
 
 async function checkViewOnly(page, origin, width) {

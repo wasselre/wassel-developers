@@ -350,6 +350,7 @@ export default function TableView({ model, records, onRowClick, onDelete, view, 
   /** The words a row's buttons use for it: its title field, a linked title read as the linked record's name. */
   const titleField = titleExpanded?.field ?? null;
   const rowName = useRowNames(model, records, titleField, isAr);
+  const routedNoteId = useId();
 
   const updateField = (fieldName: string, value: unknown) => {
     setEditData((prev) => ({ ...prev, [fieldName]: value }));
@@ -569,17 +570,18 @@ export default function TableView({ model, records, onRowClick, onDelete, view, 
                           onClick={() => onRowClick(record)}
                         />
                         {canEditFor(record) && (salesRouted(model, record) ? (
-                          // DG-RV-2b: a follow-up sales routing assigned is held, with its reason under the button.
-                          <Button
-                            tone="quiet"
+                          // DG-RV-2b, DG-UI-5: a follow-up sales routing assigned keeps the 44 px icon, held
+                          // (aria-disabled), with the reason as its description and tooltip, and once under the table.
+                          <IconButton
+                            label={isAr ? `حذف ${rowName(record)}` : `Delete ${rowName(record)}`}
                             icon={<Trash2 />}
+                            aria-disabled="true"
+                            aria-describedby={routedNoteId}
+                            title={DELETE_TEXT[isAr ? 'ar' : 'en'].routed}
                             className="records-table__held-delete"
-                            aria-label={isAr ? `حذف ${rowName(record)}` : `Delete ${rowName(record)}`}
-                            disabledReason={DELETE_TEXT[isAr ? 'ar' : 'en'].routed}
                             data-routed-delete={record.id}
-                          >
-                            {isAr ? 'حذف' : 'Delete'}
-                          </Button>
+                            onClick={(event) => event.preventDefault()}
+                          />
                         ) : (
                           <IconButton
                             label={isAr ? `حذف ${rowName(record)}` : `Delete ${rowName(record)}`}
@@ -601,6 +603,9 @@ export default function TableView({ model, records, onRowClick, onDelete, view, 
         </tbody>
       </table>
       </div>
+      {records.some((r) => salesRouted(model, r)) && (
+        <p id={routedNoteId} className="records-note" data-routed-note>{DELETE_TEXT[isAr ? 'ar' : 'en'].routedLine}</p>
+      )}
     </div>
   );
 }

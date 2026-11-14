@@ -493,24 +493,39 @@ async function checkScope(page, origin, width) {
 }
 
 /**
- * DG-RV-2: a follow-up sales routing assigned holds «حذف» with its reason (on its row and its page) and opens no
- * question; bulk delete is held with its reason. DG-BW-3: a delete the server turns into nothing puts the row back
- * and says so in view (list and record page), with no «deleted» toast.
+ * DG-RV-2, DG-UI-5: a follow-up sales routing assigned keeps a held 44 px «حذف» (aria-disabled, the reason as its
+ * description and tooltip, one line under the table) without growing its row, and opens no question; bulk delete is
+ * held. DG-BW-3, DG-RV-3, DG-RV-4, DG-UI-6, DG-BW-4: the server answers a delete first. Confirmed: the question is busy
+ * («جارٍ الحذف…»), then the row goes. Refused, linked or no answer: nothing changes, the row stays in its place, and
+ * the question says so where the person is, naming the record; the record page stays.
  */
 async function checkDeleteHonesty(page, origin, width) {
   const label = `records-delete-honesty-${width}`;
-  const routedReason = 'لا تُحذف: وزّعها نظام المبيعات';
+  const routedLine = 'متابعات التوزيع لا تُحذف';
   await open(page, origin, width, '?list=followups');
   await page.locator('[data-model="followups"]').waitFor({ state: 'visible' });
   if (isPhone(width)) await showAs(page, 'جدول');
   const held = page.locator('[data-routed-delete]').first();
   await held.waitFor({ state: 'visible' });
-  if (!await held.isDisabled() && await held.getAttribute('aria-disabled') !== 'true') throw new Error(`${label}: «حذف» is open on a routed follow-up`);
-  const row = page.locator('[data-record-row]').filter({ has: held });
-  if (!(await row.textContent()).includes(routedReason)) throw new Error(`${label}: the routed «حذف» does not give its reason`);
-  await held.click({ force: true }).catch(() => undefined);
+  const heldInfo = await held.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const describedBy = el.getAttribute('aria-describedby');
+    const row = el.closest('[data-record-row]');
+    const other = row?.nextElementSibling ?? row?.previousElementSibling;
+    return {
+      disabled: el.getAttribute('aria-disabled') === 'true', w: r.width, h: r.height, title: el.getAttribute('title') ?? '',
+      described: describedBy ? document.getElementById(describedBy)?.textContent ?? '' : '',
+      rowH: row?.getBoundingClientRect().height ?? 0, otherH: other?.getBoundingClientRect().height ?? 0,
+    };
+  });
+  if (!heldInfo.disabled) throw new Error(`${label}: the routed «حذف» is not held`);
+  if (heldInfo.w < 40 || heldInfo.h < 40) throw new Error(`${label}: the held «حذف» is ${heldInfo.w}x${heldInfo.h}`);
+  if (!heldInfo.described.includes(routedLine) || !heldInfo.title.includes('وزّعها نظام المبيعات')) throw new Error(`${label}: the held «حذف» has no reason as its description and tooltip`);
+  if (heldInfo.otherH && heldInfo.rowH > heldInfo.otherH + 4) throw new Error(`${label}: the routed row grew to ${heldInfo.rowH}px (others ${heldInfo.otherH}px)`);
+  if (!await page.locator('[data-routed-note]').isVisible()) throw new Error(`${label}: no line under the table says routed follow-ups are not deleted`);
+  await held.click({ force: true });
   if (await page.getByRole('dialog', { name: 'حذف السجل' }).count()) throw new Error(`${label}: a routed follow-up asks to be deleted`);
-  if (await page.locator('[data-records-delete-note]').count()) throw new Error(`${label}: a stale note is shown`);
+  const row = page.locator('[data-record-row]').filter({ has: held });
   await row.locator('input[type="checkbox"]').check();
   await page.locator('.records-selection').waitFor({ state: 'visible' });
   try {
@@ -521,33 +536,53 @@ async function checkDeleteHonesty(page, origin, width) {
   const formDelete = page.getByRole('button', { name: 'حذف', exact: true });
   await formDelete.waitFor({ state: 'visible' });
   if (!await formDelete.isDisabled() && await formDelete.getAttribute('aria-disabled') !== 'true') throw new Error(`${label}: «حذف» is open on the routed follow-up's page`);
-  if (!(await page.locator('body').textContent()).includes(routedReason)) throw new Error(`${label}: the routed follow-up's page does not give the reason`);
+  if (!(await page.locator('body').textContent()).includes('لا تُحذف: وزّعها نظام المبيعات')) throw new Error(`${label}: the routed follow-up's page does not give the reason`);
 
-  // A delete the server turned into nothing (row rules): the list puts the row back and says so in view.
-  await open(page, origin, width, '?delete=noop');
-  await listShown(page);
-  await showAs(page, 'جدول');
-  const target = page.locator(`[data-record-row="${RECORD(3)}"]`);
-  await target.getByRole('button', { name: /^حذف / }).click();
-  const confirm = page.getByRole('dialog', { name: 'حذف السجل' });
-  await confirm.getByRole('button', { name: 'حذف السجل نهائياً', exact: true }).click();
-  try {
-    await page.locator('[data-records-delete-note]', { hasText: 'لم يُحذف السجل: لا تملك صلاحية حذفه' }).waitFor({ state: 'visible', timeout: 20000 });
-  } catch { throw new Error(`${label}: a refused delete is not said in view`); }
-  // The row is back in the list: the count is 60 again (it may land on another page of the list).
-  await page.locator('.standard-page-top h1', { hasText: '60' }).waitFor({ state: 'visible' });
-  if (!await page.evaluate((id) => !!window.recordsPreview.record(id), RECORD(3))) throw new Error(`${label}: the refused record was not put back`);
-  if (await page.locator('.records-preview__toasts p').filter({ hasText: /حُذف|تم الحذف|deleted/i }).count()) throw new Error(`${label}: a refused delete says it was deleted`);
-  // …and the record page stays, with the reason in its failure banner.
-  await open(page, origin, width, '?delete=noop&start=record');
+  const ask = async (query) => {
+    await open(page, origin, width, query);
+    await listShown(page);
+    await showAs(page, 'جدول');
+    const ids = await page.locator('[data-record-row]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-record-row')));
+    const index = ids.indexOf(RECORD(3));
+    const target = page.locator(`[data-record-row="${RECORD(3)}"]`);
+    const name = (await target.getByRole('button', { name: /^حذف / }).getAttribute('aria-label')).replace(/^حذف /, '');
+    await target.getByRole('button', { name: /^حذف / }).click();
+    const confirm = page.getByRole('dialog', { name: 'حذف السجل' });
+    await confirm.getByRole('button', { name: 'حذف السجل نهائياً', exact: true }).click();
+    return { confirm, target, index, name };
+  };
+  // Confirmed: busy while the server answers, then the row goes and «تم الحذف» is said.
+  {
+    const { confirm, target } = await ask('');
+    await confirm.getByText('جارٍ الحذف…').first().waitFor({ state: 'visible' }).catch(() => { throw new Error(`${label}: the question is not busy while the server answers`); });
+    await confirm.waitFor({ state: 'detached' });
+    await target.waitFor({ state: 'detached' });
+    if (await page.evaluate(() => window.recordsPreview.deletes.length) !== 1) throw new Error(`${label}: the server was not asked once`);
+  }
+  // Refused (row rules), linked (23503) and no answer: the row stays where it was and the question says why.
+  for (const [mode, words] of [['refused', 'لا تملك صلاحية حذفه'], ['linked', 'سجلات أخرى مرتبطة به'], ['offline', 'تعذّر الاتصال']]) {
+    const { confirm, target, index, name } = await ask(`?delete=${mode}`);
+    const failure = confirm.locator('.standard-failure-banner');
+    try { await failure.filter({ hasText: words }).first().waitFor({ state: 'visible', timeout: 15000 }); } catch { throw new Error(`${label}-${mode}: the question does not say «${words}»`); }
+    const said = await failure.first().textContent();
+    if (mode !== 'offline' && !said.includes(`«${name}»`)) throw new Error(`${label}-${mode}: the refusal does not name «${name}»`);
+    if (!await failure.first().evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; })) throw new Error(`${label}-${mode}: the refusal is out of view`);
+    await page.keyboard.press('Escape');
+    await confirm.waitFor({ state: 'detached' });
+    const ids = await page.locator('[data-record-row]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-record-row')));
+    if (ids.indexOf(RECORD(3)) !== index || !await target.isVisible()) throw new Error(`${label}-${mode}: the row left its place`);
+    if (await page.locator('.records-preview__toasts p').filter({ hasText: /تم الحذف|Deleted/ }).count()) throw new Error(`${label}-${mode}: says it was deleted`);
+  }
+  // The record page stays, with the reason in its question.
+  await open(page, origin, width, '?delete=refused&start=record');
   await formShown(page);
   await page.getByRole('button', { name: 'حذف', exact: true }).click();
-  await page.getByRole('dialog', { name: 'حذف السجل' }).getByRole('button', { name: 'حذف السجل نهائياً', exact: true }).click();
-  try {
-    await page.getByText('لم يُحذف السجل: لا تملك صلاحية حذفه').first().waitFor({ state: 'visible', timeout: 20000 });
-  } catch { throw new Error(`${label}: the record page does not say the delete was refused`); }
+  const formConfirm = page.getByRole('dialog', { name: 'حذف السجل' });
+  await formConfirm.getByRole('button', { name: 'حذف السجل نهائياً', exact: true }).click();
+  try { await formConfirm.locator('.standard-failure-banner').filter({ hasText: 'لم يُحذف «' }).first().waitFor({ state: 'visible', timeout: 15000 }); } catch { throw new Error(`${label}: the record page does not say the delete was refused`); }
+  await page.keyboard.press('Escape');
   await formShown(page);
-  console.log(`ok ${label}: a routed follow-up holds «حذف» with its reason on its row and page, opens no question, and bulk delete is held; a delete the server refused puts the row back and says so in view on the list and the page`);
+  console.log(`ok ${label}: a routed follow-up keeps a held 44 px «حذف» with its reason as description, tooltip and one line under the table, its row not grown, no question, bulk held; a confirmed delete is busy then gone; refused, linked and no answer leave the row in its place and say so in view, naming it; the record page stays`);
 }
 
 async function checkViewOnly(page, origin, width) {

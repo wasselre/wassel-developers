@@ -85,6 +85,7 @@ const TEXT = {
     retiredDone: (name: string) => `أخفينا ${name} من القوائم والأعداد`,
     unretiredDone: (name: string) => `أعدنا تنشيط ${name}. التراجع يعيده متقاعدًا ويُلغي أي متابعة جديدة.`,
     followupCreated: 'تم إنشاء المتابعة',
+    followupAdded: (name: string) => `أُضيفت متابعة جديدة لـ${name}.`,
     appointmentCreated: 'تم إنشاء الموعد',
     loading: 'جارٍ تحميل ملف العميل',
     failed: 'تعذّر فتح ملف العميل: إعداد العملاء غير موجود. لم يتغير شيء. أعد المحاولة أو اطلب المساعدة من مدير مساحة العمل.',
@@ -131,6 +132,7 @@ const TEXT = {
     retiredDone: (name: string) => `Client retired: ${name}`,
     unretiredDone: (name: string) => `Client un-retired: ${name}. Undo retires them again and cancels any new follow-up.`,
     followupCreated: 'Follow-up created',
+    followupAdded: (name: string) => `New follow-up added for ${name}.`,
     appointmentCreated: 'Appointment created',
     loading: 'Loading the client',
     failed: 'Clients model not found. Nothing changed. Try again, or ask your workspace manager.',
@@ -592,8 +594,8 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
           onClose={() => setShowFollowupModal(false)}
           onSaved={(_id, status) => {
             setShowFollowupModal(false);
-            if (status === 'queued') setNotice(t.queued);
-            else addToast(t.followupCreated, 'success');
+            // D2-UI-4: said in the page's pinned notice (above the phone's contact bar), naming the client; no toast.
+            setNotice(status === 'queued' ? t.queued : t.followupAdded(name));
           }}
         />
       )}

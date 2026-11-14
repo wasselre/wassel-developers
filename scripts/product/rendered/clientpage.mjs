@@ -448,6 +448,95 @@ async function checkVisitTool(page, origin, width, height, lang) {
   return `${isPhone(width) ? 'no own back on the phone (the top bar has it)' : 'own back kept on the computer'}, first in the tools when the visit is booked, opens with focus inside and the client filled in and saves on this client, disabled with its reason for a retired client and gated as its siblings on a colleague's client, later in the list otherwise, not offered to a view-only person`;
 }
 
+/** «متابعة جديدة» and «موعد جديد» from the client page: the retired gate, the saved result, and the old-Modal nesting. */
+const FU = {
+  ar: { followupRetired: 'العميل متقاعد: أعده بـ«إعادة تنشيط» أولاً، ثم أضف المتابعة.', appointmentRetired: 'العميل متقاعد: أعده بـ«إعادة تنشيط» أولاً، ثم أضف الموعد.',
+    quickTitle: 'متابعة جديدة', pickType: 'اختر نوع المتابعة', added: 'أُضيفت متابعة جديدة لـ', ask: 'لم تُحفظ المتابعة بعد.', discard: 'إغلاق دون حفظ', cancel: 'إلغاء', created: 'تم إنشاء المتابعة' },
+  en: { followupRetired: 'This client is retired: bring them back with “Un-retire” first, then add the follow-up.', appointmentRetired: 'This client is retired: bring them back with “Un-retire” first, then add the appointment.',
+    quickTitle: 'New follow-up', pickType: 'Choose Follow-up Type', added: 'New follow-up added for', ask: 'The follow-up is not saved yet.', discard: 'Close without saving', cancel: 'Cancel', created: 'Follow-up created' },
+};
+
+async function checkFollowupTools(page, origin, width, height, lang) {
+  const t = T[lang];
+  const f = FU[lang];
+  const q = lang === 'en' ? '&lang=en' : '';
+  const label = `clientpage-${width}-${lang}-followup`;
+  const openTools = async () => {
+    await page.getByRole('button', { name: t.tools }).first().click();
+    const sheet = page.getByRole('dialog').filter({ has: page.locator('.client-page__tools') });
+    await sheet.waitFor({ state: 'visible' });
+    await settle(page, label);
+    return sheet;
+  };
+  const isOff = async (button) => (await button.isDisabled()) || (await button.getAttribute('aria-disabled')) === 'true';
+
+  // DB-BW-2: a retired client's follow-up and appointment are closed, each with the un-retire reason, as the visit is.
+  await open(page, origin, width, height, `?client=retired${q}`);
+  await page.locator('.client-page__next').waitFor({ state: 'visible' });
+  let sheet = await openTools();
+  for (const [name, reason] of [[t.followupTool, f.followupRetired], [t.appointmentTool, f.appointmentRetired]]) {
+    if (!await isOff(sheet.getByRole('button', { name, exact: true }))) throw new Error(`${label}: «${name}» is open for a retired client`);
+    if (!(await sheet.textContent()).includes(reason)) throw new Error(`${label}: «${name}» does not give the un-retire reason`);
+  }
+  await page.keyboard.press('Escape');
+  await sheet.waitFor({ state: 'detached' });
+  // The contact bar's «موعد» says the same reason and opens nothing.
+  await page.locator('.standard-contact-bar').first().getByRole('button', { name: t.contact[2], exact: true }).click();
+  try {
+    await page.locator('.client-page__notice').filter({ hasText: f.appointmentRetired }).first().waitFor({ state: 'visible', timeout: 15000 });
+  } catch { throw new Error(`${label}: the contact bar's «${t.contact[2]}» does not say why for a retired client`); }
+  if (await page.getByRole('dialog').count()) throw new Error(`${label}: the contact bar's «${t.contact[2]}» opened a pop-up for a retired client`);
+
+  // D2-UI-4: a saved follow-up is said in the page's pinned notice, naming the client; no toast over the contact bar.
+  await open(page, origin, width, height, `?client=late${q}`);
+  await page.locator('.client-page__next').waitFor({ state: 'visible' });
+  const name = (await page.locator('.standard-page-top h1').first().textContent()).trim();
+  sheet = await openTools();
+  await sheet.getByRole('button', { name: t.followupTool, exact: true }).click();
+  const quick = page.locator('[data-quick-followup]');
+  await quick.waitFor({ state: 'visible' });
+  await page.locator('.standard-overlay__surface .standard-button__reason').filter({ hasText: f.pickType }).first().waitFor({ state: 'visible' });
+  await quick.getByRole('radio').first().click();
+  await page.locator('.standard-overlay__surface button[data-tone="main"]').click();
+  await quick.waitFor({ state: 'detached' });
+  try {
+    await page.locator('.client-page__notice').filter({ hasText: f.added }).filter({ hasText: name }).first().waitFor({ state: 'visible', timeout: 15000 });
+  } catch { throw new Error(`${label}: the saved follow-up is not said in the page notice with «${name}»`); }
+  if (await page.locator('.wassel-toasts').getByText(f.created).count()) throw new Error(`${label}: the saved follow-up is also a toast`);
+  if (isPhone(width)) {
+    const notice = await page.locator('.client-page__notice').first().boundingBox();
+    const bar = await page.locator('.standard-contact-bar').first().boundingBox();
+    if (notice && bar && notice.y + notice.height > bar.y + 1) throw new Error(`${label}: the notice covers the contact bar`);
+  }
+
+  // D2-UI-1 (wave rule 9): inside the follow-up's «عرض العميل» (the old Modal), Escape on a changed «متابعة جديدة»
+  // asks first and leaves the client pop-up open; only a last Escape, with nothing above it, closes the old Modal.
+  await open(page, origin, width, height, `?host=modal&client=late${q}`);
+  const oldModal = page.locator('.modal-overlay');
+  await oldModal.waitFor({ state: 'visible' });
+  await oldModal.locator('.client-page__next').waitFor({ state: 'visible' });
+  sheet = await openTools();
+  await sheet.getByRole('button', { name: t.followupTool, exact: true }).click();
+  await quick.waitFor({ state: 'visible' });
+  await page.locator('.standard-overlay__surface .standard-button__reason').filter({ hasText: f.pickType }).first().waitFor({ state: 'visible' });
+  await quick.getByRole('radio').first().click();
+  await page.keyboard.press('Escape');
+  const ask = page.locator('[data-quick-followup-ask]');
+  try { await ask.waitFor({ state: 'visible', timeout: 15000 }); } catch { throw new Error(`${label}: Escape over the old client pop-up closed the changed form without asking`); }
+  if (!await oldModal.isVisible()) throw new Error(`${label}: Escape in «${f.quickTitle}» also closed the client pop-up below it`);
+  await page.keyboard.press('Escape');
+  await ask.waitFor({ state: 'detached' });
+  if (!await quick.isVisible() || !await oldModal.isVisible()) throw new Error(`${label}: Escape on the question closed a pop-up`);
+  await page.locator('.standard-overlay__surface').getByRole('button', { name: f.cancel, exact: true }).click();
+  await ask.getByRole('button', { name: f.discard }).click();
+  await quick.waitFor({ state: 'detached' });
+  if (!await oldModal.isVisible()) throw new Error(`${label}: closing «${f.quickTitle}» closed the client pop-up`);
+  await page.locator('.standard-overlay').waitFor({ state: 'detached' });
+  await page.keyboard.press('Escape');
+  await oldModal.waitFor({ state: 'detached' });
+  return 'a retired client\'s follow-up and appointment closed with the un-retire reason (tools and contact bar), a saved follow-up said in the pinned notice with the client\'s name and no toast, and over the old client pop-up Escape asks first and closes only the top pop-up';
+}
+
 const STATES = { loading: 0, empty: 1, failed: 0, 'no-access': 0 };
 /** What each state shows once it has rendered. */
 const STATE_READY = {
@@ -546,6 +635,7 @@ async function main() {
         await checkVariants(page, server.origin, width, height, lang);
         console.log(`ok clientpage-${width}-${lang}: no next step, view-only and no-phone reasons on screen, WhatsApp composer, upcoming appointment, un-retire undo restores, a retired client's next step is «${T[lang].unretire}», refused retire`);
         console.log(`ok clientpage-${width}-${lang}-visit: ${await checkVisitTool(page, server.origin, width, height, lang)}`);
+        console.log(`ok clientpage-${width}-${lang}-followup: ${await checkFollowupTools(page, server.origin, width, height, lang)}`);
         for (const status of Object.keys(STATES)) console.log(`ok clientpage-${width}-${lang}-${status}: ${await checkStatus(page, server.origin, width, height, lang, status)}`);
       }
     }

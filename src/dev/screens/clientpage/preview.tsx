@@ -10,6 +10,8 @@ import ToastContainer from '@/components/ui/Toast';
 import { installAccessPreviewRpc } from '@/lib/access/client';
 import { useAccessStore } from '@/lib/access/useAccess';
 import ClientDetailPage from '@/pages/Clients/ClientDetailPage';
+import ClientDetailModal from '@/pages/Followups/components/ClientDetailModal';
+import { installCoveragePreview } from '@/pages/Followups/components/QuickFollowupModal';
 import { useAppStore } from '@/stores/appStore';
 import type { AppRecord } from '@/types';
 import {
@@ -37,10 +39,19 @@ if (!import.meta.env.DEV) throw new Error('The client page preview is developmen
  *   ?access=view                             may view but not edit the client
  *   ?access=team&client=colleague            views every client, edits only their own: a colleague's client (BW-FS-2)
  *   ?save=fail                               every save is refused, to show the failure messages
+ *   ?host=modal                              the page inside the follow-up's «عرض العميل» pop-up (the old Modal),
+ *                                            so a standard pop-up opens above an old one (wave rule 9, D2-UI-1)
  *   ?lang=en                                 English
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
  */
 const BASE = '/design-standard-clientpage-preview.html';
+// «متابعة جديدة» reads the Sales coverage: here, 16:00–22:00 Riyadh every day, answered in the page.
+installCoveragePreview(async (from, to) => {
+  const windows = [];
+  const first = Date.parse(`${new Date(from.getTime() + 3 * 3600_000).toISOString().slice(0, 10)}T00:00:00+03:00`);
+  for (let day = first; day < to.getTime(); day += 86_400_000) windows.push({ start: day + 16 * 3600_000, end: day + 22 * 3600_000 });
+  return windows;
+});
 const params = new URLSearchParams(window.location.search);
 const statuses: ClientPageStatus[] = ['loading', 'empty', 'failed', 'no-access'];
 const status: ClientPageStatus = statuses.find((value) => value === params.get('status')) ?? 'ready';
@@ -148,6 +159,19 @@ function Destination() {
   );
 }
 
+/** The follow-up workspace's «عرض العميل»: the real ClientDetailModal (old Modal) over a stand-in follow-up page. */
+function ModalHost() {
+  const [open, setOpen] = React.useState(true);
+  const lang = useStandardLanguage();
+  return (
+    <section data-modal-host>
+      <h1>{lang === 'ar' ? 'متابعة تجريبية' : 'Sample follow-up'}</h1>
+      <button type="button" onClick={() => setOpen(true)}>{lang === 'ar' ? 'عرض العميل' : 'View client'}</button>
+      {open && <ClientDetailModal clientId={startClient} onClose={() => setOpen(false)} />}
+    </section>
+  );
+}
+
 function Preview() {
   const lang = useStandardLanguage();
   const narrow = useNarrowScreen();
@@ -162,11 +186,11 @@ function Preview() {
           {lang === 'ar' ? 'معاينة محلية · بيانات تجريبية · لا اتصال بالشبكة' : 'Local preview · sample data · no network'}
         </p>
         <main className="client-preview__main">
-          <Routes>
+          {params.get('host') === 'modal' ? <ModalHost /> : <Routes>
             <Route path="/model/clients/:recordId" element={<ClientDetailPage />} />
             <Route path="/" element={<Navigate to={`/model/clients/${startClient}${window.location.search}`} replace />} />
             <Route path="*" element={<Destination />} />
-          </Routes>
+          </Routes>}
         </main>
       </div>
       <ToastContainer />

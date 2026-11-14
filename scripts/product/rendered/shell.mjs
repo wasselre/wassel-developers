@@ -167,8 +167,18 @@ async function barSettled(page) {
   }, undefined, { timeout: TIMEOUT });
 }
 
+/** DESIGN_FALLBACK_FONT=1 draws a wide fallback font everywhere, as on CI's Linux without Tajawal (as salesreports.mjs). */
+const FALLBACK_FONT = process.env.DESIGN_FALLBACK_FONT === '1';
+const FALLBACK_FONT_CSS = "* { font-family: 'DejaVu Sans', Verdana, sans-serif !important; letter-spacing: 0.5px }";
+
 async function openPage(browser, width, height, query) {
   const { context, page } = await openSteadyPage(browser, { viewport: { width, height } });
+  if (FALLBACK_FONT) {
+    await page.addInitScript((css) => {
+      const add = () => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); };
+      if (document.head) add(); else document.addEventListener('DOMContentLoaded', add, { once: true });
+    }, FALLBACK_FONT_CSS);
+  }
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('request', (request) => {
@@ -350,6 +360,21 @@ async function checkScreen(browser, { screen, framed, record, tabs, active, back
       throw new Error(`${label}: the computer bar's back is ${JSON.stringify(facts.back)}, expected ${computerBack ? back[lang] : 'none (the breadcrumb leads back)'}`);
     } else if (facts.rowHeight > 72) {
       throw new Error(`${label}: computer bar ${facts.rowHeight}px tall, one row expected`);
+    }
+    if (!phone) {
+      // Room to spare: the bar's start (back and breadcrumb, or the title) needs at least 40 px less than it has, so
+      // wider fonts (CI's Linux, a person's own) keep it on one row (F2). Measured at its natural, unwrapped width.
+      const fit = await page.evaluate(() => {
+        const start = document.querySelector('.shell-bar__start');
+        const copy = start.cloneNode(true);
+        copy.style.cssText = 'position:absolute;visibility:hidden;width:max-content;flex:none';
+        copy.querySelectorAll('ol').forEach((list) => { list.style.flexWrap = 'nowrap'; });
+        start.parentElement.append(copy);
+        const need = copy.getBoundingClientRect().width;
+        copy.remove();
+        return { need: Math.ceil(need), room: Math.floor(start.clientWidth) };
+      });
+      if (fit.need > fit.room - 40) throw new Error(`${label}: the bar's breadcrumb needs ${fit.need} of ${fit.room} px, under 40 px to spare (F2)`);
     }
 
     if (realPage && record) {

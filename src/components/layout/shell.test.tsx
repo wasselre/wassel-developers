@@ -308,7 +308,9 @@ describe('Header (F2, F3, B3.2)', () => {
   it('shows back on a computer too when it goes somewhere other than the trail\'s parent (D1-BW-3)', () => {
     // The page's back (mocked) goes to the clients list: from a follow-up that is off the trail (Sales › My Work) …
     const followup = at('/model/followups/1', <Header onMenuClick={() => undefined} />);
-    expect(followup).toContain('class="shell-bar__back" href="/sales-workspace/clients" aria-label="رجوع إلى العملاء"');
+    expect(followup).toContain('class="shell-bar__back" href="/sales-workspace/clients" aria-label="رجوع إلى العملاء" title="رجوع إلى العملاء"');
+    // Short on a computer, so the row stays one line with wide fonts; the full name is its accessible name and tooltip.
+    expect(followup).toMatch(/shell-bar__back[^>]*>[^]*?<span>رجوع<\/span><\/a>/);
     expect(followup).toContain('shell-bar__breadcrumb');
     // … but on a client page it is the trail's parent, so the breadcrumb alone carries it.
     expect(at('/model/clients/42', <Header onMenuClick={() => undefined} />)).not.toContain('shell-bar__back');

@@ -215,11 +215,17 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
   const trailParent = place?.record ? [...place.trail].reverse().find((crumb) => crumb.href)?.href : undefined;
   const pathOf = (href: string) => (href.split(/[?#]/)[0] || '/').replace(/(.)\/+$/, '$1');
   const backElsewhere = Boolean(place?.record) && (!trailParent || pathOf(back.href) !== pathOf(trailParent));
-  const backLink = (
+  /**
+   * The bar's back. On a phone it is named for where it goes (F3). On a computer it sits beside the breadcrumb, so it
+   * shows the arrow and the short «رجوع» and keeps the full «رجوع إلى <place>» in its accessible name and tooltip: the
+   * row stays one line with wide fonts too (CI's Linux, a person's own fonts).
+   */
+  const backLink = (computer: boolean) => (
     <a
       className="shell-bar__back"
       href={back.href}
       aria-label={back.label}
+      title={computer ? back.label : undefined}
       onClick={(event) => {
         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
@@ -227,7 +233,7 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
       }}
     >
       <Back aria-hidden="true" />
-      <span>{back.name}</span>
+      <span>{computer ? (isAr ? 'رجوع' : 'Back') : back.name}</span>
     </a>
   );
   const [accountOpen, setAccountOpen] = useState(false);
@@ -333,7 +339,7 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
       <header className={`shell-bar shell-bar--phone safe-top sticky top-0 z-30 bg-cream-light/80 backdrop-blur-md ${hideOnPhone ? 'hidden' : ''}`} dir={isAr ? 'rtl' : 'ltr'}>
         <div className="shell-bar__row">
           <div className="shell-bar__start">
-            {place?.record ? backLink : (
+            {place?.record ? backLink(false) : (
               <>
                 {onMenuClick && (
                   <button type="button" onClick={onMenuClick} className="shell-bar__icon" aria-label={isAr ? 'فتح القائمة' : 'Open menu'}>
@@ -403,7 +409,7 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
     <header className="shell-bar shell-bar--computer safe-top sticky top-0 z-30 bg-cream-light/80 backdrop-blur-md" dir={isAr ? 'rtl' : 'ltr'}>
       <div className="shell-bar__row">
         <div className="shell-bar__start">
-          {place && backElsewhere && backLink}
+          {place && backElsewhere && backLink(true)}
           {place ? breadcrumb : title}
         </div>
         <div className="shell-bar__tools">

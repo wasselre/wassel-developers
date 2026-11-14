@@ -7,11 +7,11 @@ import { standardDirection, useStandardLanguage } from '@/components/ui/standard
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { installAccessPreviewRpc } from '@/lib/access/client';
 import { useAccessStore } from '@/lib/access/useAccess';
-import QuickFollowupModal from '@/pages/Followups/components/QuickFollowupModal';
+import QuickFollowupModal, { installCoveragePreview, type CoverageWindow, type LoadCoverage } from '@/pages/Followups/components/QuickFollowupModal';
 import QuickVisitModal from '@/pages/Followups/components/QuickVisitModal';
 import ManualClientPage from '@/pages/Sales/ManualClientPage';
 import { useAppStore } from '@/stores/appStore';
-import type { AppRecord, ModelField } from '@/types';
+import type { AppRecord } from '@/types';
 import { buildFormsFixture, type FormsFixtureStatus } from './formsFixture';
 import '@/index.css';
 import '@/lib/i18n';
@@ -25,6 +25,8 @@ if (!import.meta.env.DEV) throw new Error('Design standard forms preview is deve
  * «متابعة جديدة» pop-up (QuickFollowupModal) on sample data.
  *   ?screen=client|visit|followup          which screen (client by default)
  *   ?types=many                            more than seven follow-up types, so the type is a search picker
+ *   ?coverage=none                         no Sales coverage configured (the form's fallback hours apply);
+ *                                          otherwise Sales covers 16:00–22:00 Riyadh every day, as on TEST
  *   ?status=loading|failed|no-access       the client page's other states (a form has no empty state)
  *   ?from=tools|followup|chat              who opens the visit pop-up (Sales tools, a follow-up, a chat)
  *   ?save=saved|queued|refuse              what the save answers
@@ -57,15 +59,9 @@ window.WebSocket = class {
 } as unknown as typeof WebSocket;
 
 const fixture = buildFormsFixture({ status, manyProjects: params.get('projects') === 'many' });
-// The follow-ups record type as companies have it: a note, and (?types=many) the sales process's many types.
+// The follow-ups record type as the seed has it; ?types=many gives it the sales process's many types.
 const followupsModel = fixture.models.find((m) => m.name === 'followups');
 const followupsBasic = followupsModel?.schema.sections.find((section) => section.fields.some((f) => f.name === 'followup_type'));
-if (followupsBasic && !followupsBasic.fields.some((f) => f.name === 'notes')) {
-  followupsBasic.fields.push({
-    id: '66666666-0000-4000-8000-000000000001', name: 'notes', type: 'textarea', label_ar: 'ملاحظات', label_en: 'Notes', required: false,
-    order: 20, section_id: followupsBasic.id, width: 'full', show_in_table: false,
-  } as ModelField);
-}
 const typeField = followupsBasic?.fields.find((f) => f.name === 'followup_type');
 if (typeField && params.get('types') === 'many') {
   typeField.options = ['مكالمة أولى', 'تأكيد موعد', 'بعد الزيارة', 'واتساب', 'استعادة بعد عدم الحضور', 'تذكير بالدفعة', 'عرض جديد', 'إعادة تواصل', 'متابعة الحجز']
@@ -150,6 +146,16 @@ function VisitHost() {
     </section>
   );
 }
+
+/** Sample Sales coverage: 16:00–22:00 Riyadh every day (or none with ?coverage=none). Answered in the page. */
+const sampleCoverage: LoadCoverage = async (from, to) => {
+  if (params.get('coverage') === 'none') return null;
+  const windows: CoverageWindow[] = [];
+  const first = Date.parse(`${new Date(from.getTime() + 3 * 3600_000).toISOString().slice(0, 10)}T00:00:00+03:00`);
+  for (let day = first; day < to.getTime(); day += 86_400_000) windows.push({ start: day + 16 * 3600_000, end: day + 22 * 3600_000 });
+  return windows;
+};
+installCoveragePreview(sampleCoverage);
 
 /** The client page's «متابعة جديدة», opened as the client page opens it (the client, its phone and its owner). */
 function FollowupHost() {

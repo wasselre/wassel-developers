@@ -1,9 +1,11 @@
 // Drawn with the design standard (L5, P3, P2): a bottom sheet on a phone, a centred card on a computer, one main
 // button «حفظ المتابعة», refusals in a banner inside the pop-up.
 //
-// «متابعة جديدة» from the client page (DB-BW-5): only what a person decides — the type, when, who and a note.
-// The client, its phone and the status (open) are filled in and hidden; the record's internal fields stay in the
-// full record form. Saved through saveRecord, like the full form, so the follow-up workflows run the same way.
+// «متابعة جديدة» from the client page (DB-BW-5): only what a person decides — the type, when and who. There is no
+// note box: the follow-ups record type has no note field (only outcome_notes, which holds the result; owner
+// question OD-4). The client, its phone and the status (open) are filled in and hidden; the record's internal
+// fields stay in the full record form. The suggested time is the next Sales coverage window (D2-BW-1), saved with
+// the Riyadh offset (D2-RV-1). Saved through saveRecord, like the full form, so the follow-up workflows run the same way.
 // Escape first closes an open picker (the standard pickers take it), and closing a changed form asks first (DB-BW-6).
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -12,11 +14,12 @@ import { Button } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
-import { TextField } from '@/components/ui/standard/Field';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { SearchPicker, type SearchOption } from '@/components/ui/standard/SearchPicker';
 import { RIYADH_TZ_OFFSET_HOURS } from '@/lib/dateFormat';
+import { supabase } from '@/lib/supabase';
+import { riyadhInputValue, withRiyadhOffset } from '@/lib/time/riyadhInput';
 import { filterEligibleAssignees } from '@/lib/assigneeEligibility';
 import { saveRefusalReason } from '@/lib/parties/errors';
 import { useAutoFill } from '@/pages/Records/hooks/useAutoFill';
@@ -28,15 +31,19 @@ import '../followups.css';
 import './QuickFollowupModal.css';
 
 /** The follow-up fields this form shows, by their names in the follow-ups model. */
-export const QUICK_FOLLOWUP_FIELDS = { type: 'followup_type', when: 'scheduled_datetime', who: 'sales_rep', note: 'notes' } as const;
+export const QUICK_FOLLOWUP_FIELDS = { type: 'followup_type', when: 'scheduled_datetime', who: 'sales_rep' } as const;
 
-/** Working hours for the suggested time (Riyadh wall clock); the picker offers the same span. */
+/**
+ * The fallback hours, used only when the company has no Sales coverage configured (or it cannot be read): 10:00–21:00
+ * Riyadh, not Friday. The picker then offers the same span.
+ */
 const DAY_START = '10:00';
 const DAY_END = '21:00';
-const PICKER_FROM = '08:00';
-const PICKER_TO = '22:00';
-/** Friday is the weekly day off; every other day is a working day. */
 const DAY_OFF = 5;
+const STEP = 15;
+/** How far ahead the coverage is read, and how long the form waits for it before using the fallback. */
+const COVERAGE_DAYS = 14;
+const COVERAGE_WAIT_MS = 6000;
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
@@ -61,14 +68,73 @@ export function nextWorkingSlot(now: Date = new Date()): string {
   return `${date}T${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
 }
 
-/** What the new follow-up starts with: the client, its phone, open, the client's owner and the next working slot. */
+/** A coverage window as instants (ms). */
+export interface CoverageWindow { start: number; end: number }
+/** Reads the Sales coverage windows between two instants; null when none are configured or they cannot be read. */
+export type LoadCoverage = (from: Date, to: Date) => Promise<CoverageWindow[] | null>;
+
+let previewCoverage: LoadCoverage | null = null;
+/** Previews answer the coverage read in the page (never the network). */
+export function installCoveragePreview(fn: LoadCoverage) {
+  if (!import.meta.env.DEV && import.meta.env.MODE !== 'test') throw new Error('Preview fixtures are development-only');
+  previewCoverage = fn;
+}
+
+/** The Sales coverage (Settings → Workspaces → «التغطية والدوام»), read as SalesDashboard does. */
+export const loadSalesCoverage: LoadCoverage = async (from, to) => {
+  if (previewCoverage) return previewCoverage(from, to);
+  if (!supabase) return null;
+  const res = await supabase.rpc('app_coverage_windows', { p_kind: 'sales', p_coverages: ['sales'], p_from: from.toISOString(), p_to: to.toISOString() });
+  const data = res.data as { configured?: boolean; windows?: Array<{ starts_at: string; ends_at: string }> } | null;
+  if (res.error || !data?.configured) return null;
+  const windows = (data.windows ?? [])
+    .map((w) => ({ start: Date.parse(w.starts_at), end: Date.parse(w.ends_at) }))
+    .filter((w) => Number.isFinite(w.start) && Number.isFinite(w.end) && w.end > w.start);
+  return windows.length ? windows : null;
+};
+
+/** An instant as the picker's Riyadh wall-clock value "YYYY-MM-DDTHH:mm". */
+function riyadhWall(ms: number): string {
+  return new Date(ms + RIYADH_TZ_OFFSET_HOURS * 3600_000).toISOString().slice(0, 16);
+}
+
+/**
+ * The first coverage window at least an hour from now, at a half hour (Riyadh's offset is whole hours, so instants
+ * rounded to the half hour are Riyadh half hours). Null when no window has room.
+ */
+export function coverageSlot(now: Date, windows: CoverageWindow[]): string | null {
+  const earliest = now.getTime() + 3600_000;
+  for (const w of [...windows].sort((a, b) => a.start - b.start)) {
+    const at = Math.ceil(Math.max(w.start, earliest) / 1800_000) * 1800_000;
+    if (at < w.end) return riyadhWall(at);
+  }
+  return null;
+}
+
+/** The times the picker offers: the coverage's earliest start to its latest end (the fallback hours without one). */
+export function coverageSpan(windows: CoverageWindow[] | null): { from: string; to: string } {
+  if (!windows?.length) return { from: DAY_START, to: DAY_END };
+  let from = 24 * 60;
+  let to = 0;
+  for (const w of windows) {
+    const start = riyadhWall(w.start);
+    const end = riyadhWall(w.end - STEP * 60_000);
+    // A window over midnight offers the whole day.
+    if (start.slice(0, 10) !== end.slice(0, 10)) return { from: '00:00', to: '23:45' };
+    from = Math.min(from, minutesOf(start.slice(11)));
+    to = Math.max(to, minutesOf(end.slice(11)));
+  }
+  const clock = (m: number) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+  return { from: clock(from), to: clock(to) };
+}
+
+/** What the new follow-up starts with: the client, its phone, open and the client's owner (the time follows). */
 export function quickFollowupDefaults(input: {
   model: AppModel;
   clientSlug: string | null;
   clientId: string;
   phone: string | null;
   salesRep: string | null;
-  now?: Date;
 }): Record<string, unknown> {
   const fields = input.model.schema.sections.flatMap((s) => s.fields);
   const has = (name: string) => fields.some((f) => f.name === name);
@@ -78,7 +144,6 @@ export function quickFollowupDefaults(input: {
   // The database reads a missing status as open (COALESCE(NULLIF(data->>'followup_status', ''), 'open')); say it.
   data.followup_status = 'open';
   if (input.salesRep && has(QUICK_FOLLOWUP_FIELDS.who)) data[QUICK_FOLLOWUP_FIELDS.who] = input.salesRep;
-  if (has(QUICK_FOLLOWUP_FIELDS.when)) data[QUICK_FOLLOWUP_FIELDS.when] = nextWorkingSlot(input.now);
   return data;
 }
 
@@ -113,6 +178,8 @@ interface QuickFollowupModalProps {
   salesRep: string | null;
   onClose: () => void;
   onSaved: (followupId: string, status: 'saved' | 'queued') => void;
+  /** Where the Sales coverage comes from; the preview passes sample hours. */
+  loadCoverage?: LoadCoverage;
 }
 
 const TEXT = {
@@ -128,7 +195,8 @@ const TEXT = {
     askTitle: 'لم تُحفظ المتابعة بعد.',
     askBody: 'إن أغلقت الآن يضيع ما اخترته وكتبته.',
     discard: 'إغلاق دون حفظ',
-    keep: 'متابعة التعديل',
+    keep: 'أكمل التعديل',
+    timing: 'جارٍ حساب أقرب موعد في الدوام',
     duplicate: (label: string, value: string) => `لم تُحفظ المتابعة: توجد متابعة بنفس «${label}» (${value}). افتحها من قائمة المتابعات أو غيّر القيمة.`,
     refused: (reason: string) => `لم تُحفظ المتابعة: ${reason}`,
     offline: 'لم تُحفظ المتابعة: لا يوجد اتصال. ما اخترته ما زال هنا؛ أعد المحاولة.',
@@ -146,13 +214,14 @@ const TEXT = {
     askBody: 'If you close now, what you chose and typed is lost.',
     discard: 'Close without saving',
     keep: 'Keep editing',
+    timing: 'Working out the next time in working hours',
     duplicate: (label: string, value: string) => `The follow-up was not saved: one with the same “${label}” (${value}) exists. Open it from the follow-ups list or change the value.`,
     refused: (reason: string) => `The follow-up was not saved: ${reason}`,
     offline: 'The follow-up was not saved: no connection. What you chose is still here; try again.',
   },
 } as const;
 
-export default function QuickFollowupModal({ clientSlug, clientId, clientName, phone, salesRep, onClose, onSaved }: QuickFollowupModalProps) {
+export default function QuickFollowupModal({ clientSlug, clientId, clientName, phone, salesRep, onClose, onSaved, loadCoverage = loadSalesCoverage }: QuickFollowupModalProps) {
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
   const users = useAppStore((s) => s.users);
@@ -162,21 +231,50 @@ export default function QuickFollowupModal({ clientSlug, clientId, clientName, p
   const text = TEXT[language];
   const model = models.find((m) => m.name === 'followups');
   const recordId = useMemo(() => uuid(), []);
-  const initial = useMemo(
+  // What the form opened with; the suggested time joins it once worked out, so it alone never counts as a change.
+  const [initial, setInitial] = useState<Record<string, unknown>>(
     () => (model ? quickFollowupDefaults({ model, clientSlug, clientId, phone, salesRep }) : {}),
-    // Worked out once, when the pop-up opens.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
   );
   const [data, setData] = useState<Record<string, unknown>>(initial);
+  // undefined while the coverage is read; null when none is configured (the fallback hours apply).
+  const [coverage, setCoverage] = useState<CoverageWindow[] | null | undefined>(undefined);
+  const timeTouched = useRef(false);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const rep = typeof data[QUICK_FOLLOWUP_FIELDS.who] === 'string' ? (data[QUICK_FOLLOWUP_FIELDS.who] as string) : '';
+  // D2-BW-1: the suggested time is the next Sales coverage window, worked out again when the rep changes, unless the
+  // person has already set the time. (The coverage read is the workspace's Sales hours; there is no per-person read.)
+  useEffect(() => {
+    let live = true;
+    const now = new Date();
+    const timeout = new Promise<null>((resolve) => { window.setTimeout(() => resolve(null), COVERAGE_WAIT_MS); });
+    void Promise.race([loadCoverage(now, new Date(now.getTime() + COVERAGE_DAYS * 86_400_000)).catch(() => null), timeout]).then((windows) => {
+      if (!live) return;
+      setCoverage(windows);
+      if (timeTouched.current) return;
+      const slot = (windows && coverageSlot(now, windows)) || nextWorkingSlot(now);
+      setData((d) => ({ ...d, [QUICK_FOLLOWUP_FIELDS.when]: slot }));
+      setInitial((d) => ({ ...d, [QUICK_FOLLOWUP_FIELDS.when]: slot }));
+    });
+    return () => { live = false; };
+  }, [loadCoverage, rep]);
   const [saving, setSaving] = useState(false);
   const [asking, setAsking] = useState(false);
   const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
   const keepRef = useRef<HTMLButtonElement>(null);
   const fail = (message: string) => setFailure((current) => ({ message, attempt: (current?.attempt ?? 0) + 1 }));
-  // The question takes focus when it appears, so Enter or Space keeps editing.
+  // The question takes focus when it appears, so Enter or Space keeps editing; when it goes, focus returns to the
+  // control that had it (D2-BW-3), only if nothing else took focus meanwhile (lesson 1).
+  const wasAsking = useRef(false);
   useEffect(() => {
     if (asking) keepRef.current?.focus({ preventScroll: false });
+    else if (wasAsking.current) {
+      const back = returnFocus.current;
+      window.requestAnimationFrame(() => {
+        const active = document.activeElement;
+        if ((!active || active === document.body || !active.isConnected) && back?.isConnected) back.focus({ preventScroll: true });
+      });
+    }
+    wasAsking.current = asking;
   }, [asking]);
 
   // The same auto-link and auto-fill the full record form runs, so the saved follow-up carries the same values.
@@ -187,8 +285,7 @@ export default function QuickFollowupModal({ clientSlug, clientId, clientName, p
   const typeField = fieldOf(QUICK_FOLLOWUP_FIELDS.type);
   const whenField = fieldOf(QUICK_FOLLOWUP_FIELDS.when);
   const whoField = fieldOf(QUICK_FOLLOWUP_FIELDS.who);
-  const noteField = fieldOf(QUICK_FOLLOWUP_FIELDS.note);
-  const shown = [typeField, whenField, whoField, noteField].filter((f): f is ModelField => !!f);
+  const shown = [typeField, whenField, whoField].filter((f): f is ModelField => !!f);
 
   const whoOptions: SearchOption[] = useMemo(() => {
     if (!whoField) return [];
@@ -223,15 +320,18 @@ export default function QuickFollowupModal({ clientSlug, clientId, clientName, p
       onClose();
       return;
     }
+    const active = document.activeElement;
+    returnFocus.current = active instanceof HTMLElement && active !== document.body ? active : null;
     setAsking(true);
   };
 
   const missing = missingQuickFollowupField(shown, data);
-  const saveReason = missing ? text.pick(plainLabel(missing)) : undefined;
+  const saveReason = coverage === undefined && whenField ? text.timing : missing ? text.pick(plainLabel(missing)) : undefined;
+  const span = coverageSpan(coverage ?? null);
 
   /** True when the follow-up was saved (or kept to sync); false when the pop-up stays with the reason. */
   const save = async (): Promise<boolean> => {
-    if (saving || missing) return false;
+    if (saving || missing || (coverage === undefined && whenField)) return false;
     const duplicate = findDuplicateRecord(model, data, records[model.id] ?? []);
     if (duplicate) {
       fail(text.duplicate(plainLabel(duplicate.field), duplicate.existingValue));
@@ -240,7 +340,10 @@ export default function QuickFollowupModal({ clientSlug, clientId, clientName, p
     setSaving(true);
     try {
       const now = new Date().toISOString();
-      const record: AppRecord = { id: recordId, model_id: model.id, data, created_at: now, updated_at: now };
+      // D2-RV-1: saved with the Riyadh offset, as the visit and the engine's own follow-ups are.
+      const when = data[QUICK_FOLLOWUP_FIELDS.when];
+      const saved = when ? { ...data, [QUICK_FOLLOWUP_FIELDS.when]: withRiyadhOffset(when) } : data;
+      const record: AppRecord = { id: recordId, model_id: model.id, data: saved, created_at: now, updated_at: now };
       const result = await saveRecord(record, { expectedVersion: null });
       if (result.status === 'conflict') {
         fail(text.refused(saveRefusalReason(result, isAr)));
@@ -267,7 +370,7 @@ export default function QuickFollowupModal({ clientSlug, clientId, clientName, p
     setField(typeField.name, typeField.type === 'multiselect' || typeField.type === 'section_selector' ? (value ? [value] : []) : value);
   };
   const typeOptions = (typeField?.options ?? []).map((o) => ({ value: o.value, label: (isAr ? o.label_ar : o.label_en) || o.label_en || o.label_ar || o.value }));
-  const whenValue = typeof data[QUICK_FOLLOWUP_FIELDS.when] === 'string' ? (data[QUICK_FOLLOWUP_FIELDS.when] as string) : '';
+  const whenValue = riyadhInputValue(data[QUICK_FOLLOWUP_FIELDS.when]);
 
   return (
     <Overlay
@@ -298,7 +401,11 @@ export default function QuickFollowupModal({ clientSlug, clientId, clientName, p
         )}
         {shown.some((f) => f.required) && <p className="quick-followup__required">{text.required}</p>}
         {typeField && (typeOptions.length > 0 && typeOptions.length <= 7 ? (
-          <ChoiceButtons label={labelOf(typeField)} options={typeOptions} value={typeValue} onChange={setType} />
+          // D2-UI-3: a visible label above the choices, as «تسجيل زيارة» shows its own.
+          <div className="quick-followup__choice">
+            <span className="quick-followup__label" aria-hidden="true">{labelOf(typeField)}</span>
+            <ChoiceButtons label={labelOf(typeField)} options={typeOptions} value={typeValue} onChange={setType} />
+          </div>
         ) : (
           <SearchPicker
             label={labelOf(typeField)}
@@ -314,11 +421,11 @@ export default function QuickFollowupModal({ clientSlug, clientId, clientName, p
           <DateTimePicker
             label={labelOf(whenField)}
             value={whenValue}
-            onChange={(value) => setField(whenField.name, value)}
-            from={PICKER_FROM}
-            to={PICKER_TO}
-            step={15}
-            defaultTime={whenValue.slice(11, 16) || DAY_START}
+            onChange={(value) => { timeTouched.current = true; setField(whenField.name, value); }}
+            from={span.from}
+            to={span.to}
+            step={STEP}
+            defaultTime={whenValue.slice(11, 16) || span.from}
             confirmLabel={text.confirmWhen}
           />
         )}
@@ -331,16 +438,6 @@ export default function QuickFollowupModal({ clientSlug, clientId, clientName, p
             recentKey={`record-assignee-${whoField.id}`}
             placeholder={text.pick(plainLabel(whoField))}
             searchPlaceholder={text.whoSearch}
-          />
-        )}
-        {noteField && (
-          <TextField
-            label={plainLabel(noteField)}
-            required={!!noteField.required}
-            textarea
-            rows={3}
-            value={typeof data[noteField.name] === 'string' ? (data[noteField.name] as string) : ''}
-            onChange={(value) => setField(noteField.name, value)}
           />
         )}
       </div>

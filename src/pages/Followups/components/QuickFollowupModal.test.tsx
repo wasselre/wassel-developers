@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AppModel, ModelField } from '@/types';
-import { coverageSlot, coverageSpan, missingQuickFollowupField, nextWorkingSlot, quickFollowupChanged, quickFollowupDefaults } from './QuickFollowupModal';
+import { coverageSlot, coverageSpan, outsideCoverage, PICKER_SPAN, missingQuickFollowupField, nextWorkingSlot, quickFollowupChanged, quickFollowupDefaults } from './QuickFollowupModal';
 
 /** A UTC instant from a Riyadh wall-clock time (UTC+3). */
 const riyadh = (wall: string) => new Date(`${wall}:00+03:00`);
@@ -25,6 +25,18 @@ describe('the suggested time follows the Sales coverage (D2-BW-1)', () => {
   it('the picker offers the coverage span, or the fallback hours when none is configured', () => {
     expect(coverageSpan(salesDays('2026-11-13', 3))).toEqual({ from: '16:00', to: '21:45' });
     expect(coverageSpan(null)).toEqual({ from: '10:00', to: '21:00' });
+  });
+});
+
+describe('a time outside Sales coverage can still be chosen (D2-BW-4)', () => {
+  it('the picker offers the whole day, and an outside time is only marked', () => {
+    expect(PICKER_SPAN).toEqual({ from: '00:00', to: '23:45' });
+    const windows = salesDays('2026-11-13', 3);
+    expect(outsideCoverage('2026-11-14T09:00', windows)).toBe(true);
+    expect(outsideCoverage('2026-11-14T16:30', windows)).toBe(false);
+    expect(outsideCoverage('2026-11-14T09:00', null)).toBe(false);
+    // Past the coverage that was read nothing is known: no mark.
+    expect(outsideCoverage('2026-12-20T09:00', windows)).toBe(false);
   });
 });
 

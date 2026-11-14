@@ -713,9 +713,9 @@ async function checkVisitChat(browser) {
 // ---- «متابعة جديدة» from the client page (DB-BW-5, DB-BW-6) ----------------------------------------------------
 const FOLLOWUP_TEXT = {
   ar: { title: 'متابعة جديدة', save: 'حفظ المتابعة', type: 'نوع المتابعة', when: 'موعد المتابعة المجدول', who: 'مندوب المبيعات',
-    pickType: 'اختر نوع المتابعة', keep: 'أكمل التعديل', discard: 'إغلاق دون حفظ', ask: 'لم تُحفظ المتابعة بعد.', refused: 'لم تُحفظ المتابعة:' },
+    pickType: 'اختر نوع المتابعة', keep: 'أكمل التعديل', confirmWhen: 'تأكيد موعد المتابعة', discard: 'إغلاق دون حفظ', ask: 'لم تُحفظ المتابعة بعد.', refused: 'لم تُحفظ المتابعة:' },
   en: { title: 'New follow-up', save: 'Save follow-up', type: 'Follow-up Type', when: 'Scheduled Follow-up', who: 'Sales Rep',
-    pickType: 'Choose Follow-up Type', keep: 'Keep editing', discard: 'Close without saving', ask: 'The follow-up is not saved yet.', refused: 'The follow-up was not saved:' },
+    pickType: 'Choose Follow-up Type', keep: 'Keep editing', confirmWhen: 'Confirm the follow-up time', discard: 'Close without saving', ask: 'The follow-up is not saved yet.', refused: 'The follow-up was not saved:' },
 };
 /** Fields the full record form keeps and this short form must not show. */
 const INTERNAL = ['actual_datetime', 'fired_at', 'call_result', 'whatsapp_result', 'appointment_id'];
@@ -742,7 +742,7 @@ async function checkQuickFollowup(browser, width, height, lang) {
   for (const internal of ['Stage at Creation', 'Section mirror', 'إضافة خيار', 'Add a choice', 'Actual Follow-up', 'موعد المتابعة الفعلي']) {
     if (body.includes(internal)) throw new Error(`${label}: shows «${internal}»`);
   }
-  // The time starts in the Sales coverage (16:00–22:00 in the sample) and the rep on the client's owner.
+  // The time starts in the Sales coverage (21:30–23:30 in the sample) and the rep on the client's owner.
   const whenTrigger = surface.locator('.standard-date-time-picker [data-picker-trigger]');
   if (await whenTrigger.locator('.standard-picker-trigger__value--empty').count()) throw new Error(`${label}: the time starts empty`);
   const whoTrigger = surface.locator('[data-picker-trigger]').filter({ hasText: t.who });
@@ -809,10 +809,12 @@ async function checkQuickFollowup(browser, width, height, lang) {
   if (data.followup_status !== 'open') throw new Error(`${label}: status ${JSON.stringify(data.followup_status)}`);
   if (!data.client_id || !Array.isArray(data.followup_type) || data.followup_type[0] !== 'sample_type_5') throw new Error(`${label}: saved ${JSON.stringify(data)}`);
   if (!data.sales_rep || data.sales_rep === AGENT) throw new Error(`${label}: the rep is not the client's owner (${data.sales_rep})`);
-  // D2-RV-1: saved with the Riyadh offset, on a half hour inside the coverage, at least an hour away.
+  // D2-RV-1: saved with the Riyadh offset, on a half hour inside the coverage, at least an hour away. The sample
+  // coverage (21:30–23:30) is out of the fallback rule's reach (10:00–21:00), so this fails on the old rule at any hour.
   const at = /^\d{4}-\d{2}-\d{2}T(\d{2}):(00|30):00\+03:00$/.exec(data.scheduled_datetime ?? '');
   if (!at) throw new Error(`${label}: time ${data.scheduled_datetime} is not a Riyadh half hour with +03:00`);
-  if (Number(at[1]) < 16 || Number(at[1]) > 21) throw new Error(`${label}: time ${data.scheduled_datetime} is outside the Sales coverage`);
+  const minutes = Number(at[1]) * 60 + Number(at[2]);
+  if (minutes < 21 * 60 + 30 || minutes >= 23 * 60 + 30) throw new Error(`${label}: time ${data.scheduled_datetime} is outside the Sales coverage`);
   if (Date.parse(data.scheduled_datetime) < Date.now() + 55 * 60_000) throw new Error(`${label}: time ${data.scheduled_datetime} is less than an hour away`);
   if ('notes' in data || 'outcome_notes' in data) throw new Error(`${label}: saved a note field`);
   for (const key of INTERNAL) if (key in data) throw new Error(`${label}: saved the internal field ${key}`);
@@ -829,12 +831,18 @@ async function checkQuickFollowup(browser, width, height, lang) {
   if (await box.getByRole('radio').count() !== 4) throw new Error(`${label}-refused: four types are not four choice buttons`);
   if (!await box.locator('.quick-followup__label').filter({ hasText: `${t.type} *` }).isVisible()) throw new Error(`${label}-refused: the type choices have no visible label`);
   await expectVisible(box.locator('.standard-button__reason').filter({ hasText: t.pickType }), `${label}-refused: the time was not worked out`);
+  // D2-BW-4: a time outside Sales coverage (tomorrow 9:00 AM) can still be chosen; the form says it is outside the
+  // hours and keeps it.
+  await pickDateTime(second, box, TEXT[lang].tomorrow, '9:00', t.confirmWhen, TEXT[lang].changeDate);
+  await expectVisible(box.locator('[data-quick-followup-outside]'), `${label}-refused: a time outside Sales hours is not said`);
   await box.getByRole('radio').first().click();
   await box.locator('button[data-tone="main"]').click();
   await expectVisible(alertWith(second, t.refused), `${label}-refused: the refusal is not in the pop-up`);
+  const [outside] = await saves(second);
+  if (!/T09:00:00\+03:00$/.test(outside?.data.scheduled_datetime ?? '')) throw new Error(`${label}-refused: the chosen 9:00 was saved as ${outside?.data.scheduled_datetime}`);
   if (await second.locator('[data-toast]').count()) throw new Error(`${label}-refused: the refusal is also a toast`);
   if (!await box.isVisible()) throw new Error(`${label}-refused: the pop-up closed on a refusal`);
-  console.log(`ok ${label}-refused: four types are labelled choice buttons; the refusal is said in the pop-up and nothing closes`);
+  console.log(`ok ${label}-refused: four types are labelled choice buttons; 9:00 AM outside Sales hours is offered, said and kept; the refusal is said in the pop-up and nothing closes`);
   await close(refused, `${label}-refused`);
 
   // No Sales coverage configured: the fallback hours (10:00–21:00 Riyadh, not Friday) still give a time.

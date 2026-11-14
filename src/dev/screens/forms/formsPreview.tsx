@@ -26,7 +26,9 @@ if (!import.meta.env.DEV) throw new Error('Design standard forms preview is deve
  *   ?screen=client|visit|followup          which screen (client by default)
  *   ?types=many                            more than seven follow-up types, so the type is a search picker
  *   ?coverage=none                         no Sales coverage configured (the form's fallback hours apply);
- *                                          otherwise Sales covers 16:00–22:00 Riyadh every day, as on TEST
+ *                                          otherwise Sales covers 21:30–23:30 Riyadh every day: hours the
+ *                                          fallback rule (10:00–21:00) can never give, so the check proves the
+ *                                          time follows the coverage at any hour it runs
  *   ?status=loading|failed|no-access       the client page's other states (a form has no empty state)
  *   ?from=tools|followup|chat              who opens the visit pop-up (Sales tools, a follow-up, a chat)
  *   ?save=saved|queued|refuse              what the save answers
@@ -147,12 +149,12 @@ function VisitHost() {
   );
 }
 
-/** Sample Sales coverage: 16:00–22:00 Riyadh every day (or none with ?coverage=none). Answered in the page. */
+/** Sample Sales coverage: 21:30–23:30 Riyadh every day (or none with ?coverage=none). Answered in the page. */
 const sampleCoverage: LoadCoverage = async (from, to) => {
   if (params.get('coverage') === 'none') return null;
   const windows: CoverageWindow[] = [];
   const first = Date.parse(`${new Date(from.getTime() + 3 * 3600_000).toISOString().slice(0, 10)}T00:00:00+03:00`);
-  for (let day = first; day < to.getTime(); day += 86_400_000) windows.push({ start: day + 16 * 3600_000, end: day + 22 * 3600_000 });
+  for (let day = first; day < to.getTime(); day += 86_400_000) windows.push({ start: day + 21.5 * 3600_000, end: day + 23.5 * 3600_000 });
   return windows;
 };
 installCoveragePreview(sampleCoverage);

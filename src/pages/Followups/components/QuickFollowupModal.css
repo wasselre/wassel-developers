@@ -35,3 +35,10 @@
   font-size: var(--standard-text-16);
   font-weight: var(--standard-weight-bold);
 }
+
+.quick-followup__hint {
+  margin: 0;
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  line-height: var(--standard-line-paragraph);
+}

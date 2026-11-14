@@ -111,7 +111,22 @@ export function coverageSlot(now: Date, windows: CoverageWindow[]): string | nul
   return null;
 }
 
-/** The times the picker offers: the coverage's earliest start to its latest end (the fallback hours without one). */
+/** The picker offers the whole day, as the full record form does: a call promised outside Sales hours is still kept
+ * (D2-BW-4). Only the suggested time follows the coverage. */
+export const PICKER_SPAN = { from: '00:00', to: '23:45' } as const;
+
+/** Whether a picked Riyadh wall-clock time falls outside every coverage window (no windows: never). */
+export function outsideCoverage(value: string, windows: CoverageWindow[] | null): boolean {
+  if (!windows?.length || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return false;
+  const at = Date.parse(`${value}:00+03:00`);
+  const first = Math.min(...windows.map((w) => w.start));
+  const last = Math.max(...windows.map((w) => w.end));
+  // Beyond the coverage that was read, nothing is known: say nothing.
+  if (at < first || at >= last) return false;
+  return !windows.some((w) => at >= w.start && at < w.end);
+}
+
+/** The coverage's earliest start to its latest end (the fallback hours without one). */
 export function coverageSpan(windows: CoverageWindow[] | null): { from: string; to: string } {
   if (!windows?.length) return { from: DAY_START, to: DAY_END };
   let from = 24 * 60;
@@ -193,7 +208,8 @@ const TEXT = {
     confirmWhen: 'تأكيد موعد المتابعة',
     required: '* حقل مطلوب',
     askTitle: 'لم تُحفظ المتابعة بعد.',
-    askBody: 'إن أغلقت الآن يضيع ما اخترته وكتبته.',
+    askBody: 'إن أغلقت الآن يضيع ما اخترته.',
+    outside: 'هذا الوقت خارج ساعات دوام المبيعات؛ ستُحفظ المتابعة كما اخترتها.',
     discard: 'إغلاق دون حفظ',
     keep: 'أكمل التعديل',
     timing: 'جارٍ حساب أقرب موعد في الدوام',
@@ -211,7 +227,8 @@ const TEXT = {
     confirmWhen: 'Confirm the follow-up time',
     required: '* Required',
     askTitle: 'The follow-up is not saved yet.',
-    askBody: 'If you close now, what you chose and typed is lost.',
+    askBody: 'If you close now, what you chose is lost.',
+    outside: 'This time is outside Sales working hours; the follow-up is saved as you chose it.',
     discard: 'Close without saving',
     keep: 'Keep editing',
     timing: 'Working out the next time in working hours',
@@ -327,7 +344,7 @@ export default function QuickFollowupModal({ clientSlug, clientId, clientName, p
 
   const missing = missingQuickFollowupField(shown, data);
   const saveReason = coverage === undefined && whenField ? text.timing : missing ? text.pick(plainLabel(missing)) : undefined;
-  const span = coverageSpan(coverage ?? null);
+  const span = PICKER_SPAN;
 
   /** True when the follow-up was saved (or kept to sync); false when the pop-up stays with the reason. */
   const save = async (): Promise<boolean> => {
@@ -425,9 +442,12 @@ export default function QuickFollowupModal({ clientSlug, clientId, clientName, p
             from={span.from}
             to={span.to}
             step={STEP}
-            defaultTime={whenValue.slice(11, 16) || span.from}
+            defaultTime={whenValue.slice(11, 16) || coverageSpan(coverage ?? null).from}
             confirmLabel={text.confirmWhen}
           />
+        )}
+        {whenField && outsideCoverage(whenValue, coverage ?? null) && (
+          <p className="quick-followup__hint" role="status" data-quick-followup-outside>{text.outside}</p>
         )}
         {whoField && (
           <SearchPicker

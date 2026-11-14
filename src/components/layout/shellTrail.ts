@@ -249,6 +249,8 @@ export interface PlaceContext {
   recordName?: (model: string, id: string) => string | null;
 }
 
+/** The projects lists, on their own pages that draw their own h1. */
+const PROJECT_LISTS = new Set(['all_projects', 'our_projects']);
 const SETTINGS = { route: '/settings', ar: 'الإعدادات', en: 'Settings' } as const;
 /** The site settings record is reached from Settings and has no list of its own (RecordFormPage isSettingsOnly). */
 const SETTINGS_ONLY = new Set(['site_settings']);
@@ -283,6 +285,12 @@ export function shellPlace(path: string, language: ShellLanguage, names: Record<
     ?? (context.recordForm && parts[0] === 'model' && parts[1] && parts.length === 3 && parts[1] !== 'chats'
       ? { model: parts[1], kind: parts[2] === 'new' ? 'new' as const : 'record' as const }
       : null);
+  // DF-BW-4: the projects lists draw their own h1 (ProjectsListPage, OurProjectsPortfolioPage), so the bar shows the
+  // breadcrumb there instead of a second title.
+  if (parts[0] === 'model' && parts.length === 2 && PROJECT_LISTS.has(parts[1]!)) {
+    const label = context.modelLabel?.(parts[1]!) ?? null;
+    return label ? { trail: [{ label }], framed: true, name: label, record: false } : null;
+  }
   if (records) {
     const pageName = context.pageName?.trim() || null;
     if (SETTINGS_ONLY.has(records.model) && records.kind !== 'list') {

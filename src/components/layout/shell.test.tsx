@@ -29,7 +29,8 @@ vi.mock('@/stores/appStore', () => ({
 }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('@/lib/auth', () => ({ isAuthAvailable: () => true }));
-vi.mock('@/lib/navigation/useReturnTarget', () => ({ useReturnTarget: () => '/sales-workspace/clients' }));
+const returnTarget = vi.hoisted(() => ({ value: '/sales-workspace/clients' }));
+vi.mock('@/lib/navigation/useReturnTarget', () => ({ useReturnTarget: () => returnTarget.value }));
 // The notices and the bell are other features' files; here they are one marked button each.
 vi.mock('@/components/WhatsAppOwnerBell', () => ({ default: () => <button type="button" data-part="bell">bell</button> }));
 vi.mock('@/components/WhatsAppLineNotices', () => ({ default: () => <button type="button" data-part="line">line</button> }));
@@ -124,6 +125,10 @@ describe('shellTrail', () => {
     });
     expect(shellPlace('/model/all_projects/p1?generic=1', 'ar', {}, { modelLabel: projects, recordForm: true, pageName: 'برج' })?.trail.at(-1)).toEqual({ label: 'برج' });
     expect(shellPlace('/model/chats/1', 'ar', {}, { modelLabel: () => 'المحادثات', recordForm: true })).toBeNull();
+    // DF-BW-4: the projects lists draw their own h1, so the bar shows their name as the breadcrumb.
+    expect(shellPlace('/model/all_projects?view=map', 'ar', {}, { modelLabel: projects })).toEqual({ trail: [{ label: 'المشاريع' }], framed: true, name: 'المشاريع', record: false });
+    expect(shellPlace('/model/our_projects', 'en', {}, { modelLabel: () => 'Our Projects' })?.trail).toEqual([{ label: 'Our Projects' }]);
+    expect(shellPlace('/model/chats', 'ar', {}, { modelLabel: () => 'المحادثات' })).toBeNull();
     // The settings record: its trail goes to Settings, where its back goes.
     expect(shellPlace('/model/site_settings/s1', 'en', {}, { modelLabel: () => 'Site settings', pageName: 'Website' })?.trail).toEqual([
       { label: 'Settings', href: '/settings' }, { label: 'Website' },
@@ -314,6 +319,27 @@ describe('Header (F2, F3, B3.2)', () => {
     expect(followup).toContain('shell-bar__breadcrumb');
     // … but on a client page it is the trail's parent, so the breadcrumb alone carries it.
     expect(at('/model/clients/42', <Header onMenuClick={() => undefined} />)).not.toContain('shell-bar__back');
+  });
+
+  it('sends the parent crumb exactly where back goes, query included (DF-BW-1)', () => {
+    returnTarget.value = '/sales-workspace/work-queue?work-view=all';
+    try {
+      const html = at('/model/followups/1', <Header onMenuClick={() => undefined} />);
+      expect(html).toContain('<a href="/sales-workspace/work-queue?work-view=all">عملي</a>');
+      // The same place: no second back beside the breadcrumb.
+      expect(html).not.toContain('shell-bar__back');
+    } finally {
+      returnTarget.value = '/sales-workspace/clients';
+    }
+  });
+
+  it('adds no computer back on the client page, which draws its own (DF-RV-1)', () => {
+    returnTarget.value = '/model/followups/9';
+    try {
+      expect(at('/model/clients/42', <Header onMenuClick={() => undefined} />)).not.toContain('shell-bar__back');
+    } finally {
+      returnTarget.value = '/sales-workspace/clients';
+    }
   });
 
   it('puts back, named for where it goes, in the phone bar of a record page (F3)', () => {

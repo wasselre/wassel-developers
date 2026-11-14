@@ -20,7 +20,7 @@ import { Overlay } from '@/components/ui/standard/Overlay';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
-import { PROJECTS_INVENTORY, placeName, shellPlace, useOpenShellPage, useSectionNames, useShellBar, type PlaceContext } from './shellTrail';
+import { PROJECTS_INVENTORY, clientPageKind, placeName, shellPlace, useOpenShellPage, useSectionNames, useShellBar, type PlaceContext } from './shellTrail';
 import '@/components/ui/standard/tokens.css';
 import './shell.css';
 
@@ -125,12 +125,11 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
       const modelName = params.modelName ?? path.split('/')[2];
       const model = models.find((m) => m.name === modelName);
       if (model) {
-        const recordId = params.recordId;
         // A conversation is not a record being edited — the chat header under
         // this bar already names the person, so the bar just says «المحادثات».
         if (model.name === 'chats') return isAr ? model.label_ar : model.label_en;
-        if (recordId) return `${t('records.edit_record')} — ${isAr ? model.label_ar : model.label_en}`;
-        if (path.endsWith('/new')) return `${t('records.new_record')} — ${isAr ? model.label_ar : model.label_en}`;
+        // A page not on the frame yet (a chat template) is named by its model, never «تعديل السجل — …» (DF-BW-2).
+        if (path.endsWith('/new')) return isAr ? `إضافة إلى ${model.label_ar}` : `Add to ${model.label_en}`;
         return isAr ? model.label_ar : model.label_en;
       }
     }
@@ -214,7 +213,14 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
   // client page, a project), the bar also shows that back, as the phone bar does.
   const trailParent = place?.record ? [...place.trail].reverse().find((crumb) => crumb.href)?.href : undefined;
   const pathOf = (href: string) => (href.split(/[?#]/)[0] || '/').replace(/(.)\/+$/, '$1');
-  const backElsewhere = Boolean(place?.record) && (!trailParent || pathOf(back.href) !== pathOf(trailParent));
+  // DF-RV-1: the client page draws its own «رجوع» on a computer (ClientDetailPage), so the bar adds none there.
+  const pageHasOwnBack = clientPageKind(location.pathname) === 'record';
+  const backElsewhere = Boolean(place?.record) && !pageHasOwnBack && (!trailParent || pathOf(back.href) !== pathOf(trailParent));
+  // DF-BW-1: when the page's back goes to the trail's parent, that crumb goes exactly where back goes, query included
+  // (My Work's lane «?work-view=all», a list's search), and through the page's own back.
+  const trail = (place?.trail ?? []).map((crumb) => (place?.record && crumb.href && crumb.href === trailParent && pathOf(crumb.href) === pathOf(back.href)
+    ? { ...crumb, href: back.href, back: true }
+    : { ...crumb, back: false }));
   /**
    * The bar's back. On a phone it is named for where it goes (F3). On a computer it sits beside the breadcrumb, so it
    * shows the arrow and the short «رجوع» and keeps the full «رجوع إلى <place>» in its accessible name and tooltip: the
@@ -314,7 +320,7 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
   const breadcrumb = place && (
     <nav className="shell-bar__breadcrumb" aria-label={isAr ? 'المسار' : 'Breadcrumb'}>
       <ol>
-        {place.trail.map((crumb, index) => (
+        {trail.map((crumb, index) => (
           <Fragment key={`${crumb.label}-${index}`}>
             {index > 0 && <li aria-hidden="true">·</li>}
             <li>
@@ -322,7 +328,8 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
                 ? <a href={crumb.href} onClick={(event) => {
                   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                   event.preventDefault();
-                  leaveTo(crumb.href!);
+                  if (crumb.back) back.go();
+                  else leaveTo(crumb.href!);
                 }}>{crumb.label}</a>
                 : <span aria-current="page" title={crumb.label}>{crumb.label}</span>}
             </li>

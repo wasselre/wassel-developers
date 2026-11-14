@@ -477,7 +477,16 @@ async function checkScope(page, origin, width) {
   if (!(await empty.textContent()).includes('لا توجد سجلات مسندة إليك هنا بعد')) throw new Error(`${label}: rows hidden by the scope read as «${(await empty.textContent()).trim()}»`);
   // D2-UI-2: a person who may create keeps «سجل جديد» there.
   if (!await empty.getByRole('button', { name: 'سجل جديد' }).count()) throw new Error(`${label}: the scoped empty state has no «سجل جديد»`);
-  console.log(`ok ${label}: loading (not empty) until access loads, then 60 rows; a failed access read is the failed state, and Retry shows the rows; a failed retry says so in the banner; rows outside the scope are said so with «سجل جديد»; ${basics}`);
+  // DG-RV-1: someone who sees only their own records, with none of them yet, reads the "assigned to you" wording, and
+  // keeps «سجل جديد».
+  await open(page, origin, width, '?status=empty&viewscope=own');
+  const own = page.locator('.standard-state--empty');
+  await own.waitFor({ state: 'visible' });
+  if (!(await own.textContent()).includes('لا توجد سجلات مسندة إليك هنا بعد')) throw new Error(`${label}: an own-scope empty list reads «${(await own.textContent()).trim()}»`);
+  if (!await own.getByRole('button', { name: 'سجل جديد' }).count()) throw new Error(`${label}: the own-scope empty list has no «سجل جديد»`);
+  await open(page, origin, width, '?status=empty');
+  if ((await page.locator('.standard-state--empty').textContent()).includes('مسندة إليك')) throw new Error(`${label}: an all-scope empty list says «مسندة إليك»`);
+  console.log(`ok ${label}: loading (not empty) until access loads, then 60 rows; a failed access read is the failed state, and Retry shows the rows; a failed retry says so in the banner; rows outside the scope, and an own-scope empty list, are said so with «سجل جديد»; ${basics}`);
 }
 
 async function checkViewOnly(page, origin, width) {

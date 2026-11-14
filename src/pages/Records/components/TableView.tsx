@@ -27,6 +27,8 @@ import { getEntityFieldText, useRecordTranslationVersion } from '@/lib/recordTra
 import { shortenGoogleMapsUrl } from '@/lib/urlUtils';
 import { resolveLookupLabel } from '@/lib/mirrorResolver';
 import { rowById } from '@/lib/records/largeCollections';
+import { riyadhInputValue } from '@/lib/time/riyadhInput';
+import { formatDate } from '@/components/ui/standard/dates';
 import { saveConflictText } from '@/lib/parties/errors';
 import { Button, IconButton } from '@/components/ui/standard/Button';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
@@ -87,27 +89,66 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * The name a row's buttons («تحديد …», «فتح …», «حذف …») use. A title that links to another record (a follow-up's
  * client) reads as that record's label, never its id (DB-BW-4); with no readable name it says «السجل».
  */
+/** The readable name a field gives this record: a linked record's label, or its own text; null when it has none. */
+function fieldName(record: AppRecord, field: ModelField, ctx: { models: AppModel[]; allRecords: Record<string, AppRecord[]> }, isAr: boolean): string | null {
+  const raw = record.data[field.name];
+  if (field.type === 'lookup') {
+    if (!field.lookup_model_id || !field.lookup_display_field) return null;
+    const targetModel = ctx.models.find((m) => m.id === field.lookup_model_id);
+    const linked = ctx.allRecords[field.lookup_model_id] ?? [];
+    const names = (Array.isArray(raw) ? raw : [raw])
+      .map((id) => rowById(linked, id))
+      .map((row) => (row ? resolveLookupLabel(row, field.lookup_display_field!, { targetModel, allModels: ctx.models, allRecords: ctx.allRecords }) : null))
+      .filter((name): name is string => !!name);
+    return names.length ? names.join(isAr ? '، ' : ', ') : null;
+  }
+  const text = typeof raw === 'string' || typeof raw === 'number' ? String(raw).trim() : '';
+  return text && !UUID.test(text) ? text : null;
+}
+
+/**
+ * The name a row's buttons («تحديد …», «فتح …», «حذف …») use: the title field, a linked title read as the linked
+ * record's name, never its id (DB-BW-4). When the title is empty, the first linked client names it (DG-BW-2); with no
+ * readable name it says «السجل».
+ */
 export function recordRowName(
   record: AppRecord,
   titleField: ModelField | null,
-  ctx: { models: AppModel[]; allRecords: Record<string, AppRecord[]> },
+  ctx: { models: AppModel[]; allRecords: Record<string, AppRecord[]>; model?: AppModel },
   isAr: boolean,
 ): string {
   const fallback = isAr ? 'السجل' : 'record';
-  if (!titleField) return fallback;
-  const raw = record.data[titleField.name];
-  if (titleField.type === 'lookup') {
-    if (!titleField.lookup_model_id || !titleField.lookup_display_field) return fallback;
-    const targetModel = ctx.models.find((m) => m.id === titleField.lookup_model_id);
-    const linked = ctx.allRecords[titleField.lookup_model_id] ?? [];
-    const names = (Array.isArray(raw) ? raw : [raw])
-      .map((id) => rowById(linked, id))
-      .map((row) => (row ? resolveLookupLabel(row, titleField.lookup_display_field!, { targetModel, allModels: ctx.models, allRecords: ctx.allRecords }) : null))
-      .filter((name): name is string => !!name);
-    return names.length ? names.join(isAr ? '، ' : ', ') : fallback;
+  const own = titleField ? fieldName(record, titleField, ctx, isAr) : null;
+  if (own) return own;
+  const clientsId = ctx.models.find((m) => m.name === 'clients')?.id;
+  const clientField = clientsId
+    ? ctx.model?.schema.sections.flatMap((section) => section.fields).find((f) => f.type === 'lookup' && f.lookup_model_id === clientsId && f.id !== titleField?.id)
+    : undefined;
+  return (clientField && fieldName(record, clientField, ctx, isAr)) || fallback;
+}
+
+/**
+ * What tells apart rows that share a name (DG-UI-4): the first choice column's value and the first date column's day,
+ * «متابعة واتس اب · 13 نوفمبر». Empty when the row has neither.
+ */
+export function recordRowDetail(record: AppRecord, fields: ModelField[], isAr: boolean): string {
+  const parts: string[] = [];
+  const choice = fields.find((f) => ['dropdown', 'multiselect', 'section_selector'].includes(f.type) && !isEmptyValue(record.data[f.name]));
+  if (choice) {
+    const values = Array.isArray(record.data[choice.name]) ? (record.data[choice.name] as unknown[]) : [record.data[choice.name]];
+    const labels = values.map((v) => choice.options?.find((o) => o.value === v)).map((o) => (o ? (isAr ? o.label_ar : o.label_en) || o.label_en || o.label_ar : null)).filter((x): x is string => !!x);
+    if (labels.length) parts.push(labels.join(isAr ? '، ' : ', '));
   }
-  const text = typeof raw === 'string' || typeof raw === 'number' ? String(raw).trim() : '';
-  return text && !UUID.test(text) ? text : fallback;
+  const dateField = fields.find((f) => (f.type === 'date' || f.type === 'datetime') && typeof record.data[f.name] === 'string' && record.data[f.name]);
+  const source = dateField ? record.data[dateField.name] : record.created_at;
+  // A date-only value is its own day; a time is read as its Riyadh day.
+  const day = typeof source === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(source) ? source : riyadhInputValue(source).slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(day)) parts.push(formatDate(day, new Date(), isAr ? 'ar' : 'en'));
+  return parts.join(' · ');
+}
+
+function isEmptyValue(value: unknown): boolean {
+  return value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0);
 }
 
 export default function TableView({ model, records, onRowClick, onDelete, view, selectedIds, onToggleSelect, onToggleSelectAll, readOnly = false, sortField: controlledSortField, sortDir: controlledSortDir, onToggleSort, rowBadge }: TableViewProps) {
@@ -282,7 +323,23 @@ export default function TableView({ model, records, onRowClick, onDelete, view, 
 
   /** The words a row's buttons use for it: its title field, a linked title read as the linked record's name. */
   const titleField = titleExpanded?.field ?? null;
-  const rowName = (record: AppRecord) => recordRowName(record, titleField, { models, allRecords }, isAr);
+  // DG-UI-4: rows on this page that share a name also say their type and day, so their buttons can be told apart.
+  const baseNames = useMemo(
+    () => new Map(records.map((r) => [r.id, recordRowName(r, titleField, { models, allRecords, model }, isAr)])),
+    [records, titleField, models, allRecords, model, isAr],
+  );
+  const repeated = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const name of baseNames.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
+    return counts;
+  }, [baseNames]);
+  const modelFields = useMemo(() => model.schema.sections.flatMap((section) => section.fields), [model]);
+  const rowName = (record: AppRecord) => {
+    const name = baseNames.get(record.id) ?? recordRowName(record, titleField, { models, allRecords, model }, isAr);
+    if ((repeated.get(name) ?? 0) < 2) return name;
+    const detail = recordRowDetail(record, modelFields, isAr);
+    return detail ? `${detail} · ${name}` : name;
+  };
 
   const updateField = (fieldName: string, value: unknown) => {
     setEditData((prev) => ({ ...prev, [fieldName]: value }));

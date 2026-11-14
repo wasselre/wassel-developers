@@ -47,6 +47,7 @@ if (!import.meta.env.DEV) throw new Error('The records preview is development-on
  *                                            created, and created none of these (DB-BW-1, D2-UI-2); for late and
  *                                            failed the older account profile opens nothing
  *   ?access=view                             may view but not change (no save, no delete, no import or export)
+ *   ?viewscope=own                           sees only their own sample records (the server's scope, DG-RV-1)
  *   ?save=refuse|queue                       what every save answers (refused, or kept on this device)
  *   ?lang=en                                 English
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused, except
@@ -92,6 +93,7 @@ void i18n.changeLanguage(language);
 const fixture = buildRecordsFixture({ status, access });
 // ?scope=none: the account profile decides (the loaded access belongs to someone else), and it opens the sample
 // record type for viewing and creating, scoped to «records I created» — none of the samples.
+if (params.get('viewscope') === 'own') fixture.access.workspaces[0]!.permissions['samples.view'] = 'own';
 if (scope === 'none') fixture.access.user_id = '77777777-0000-4000-8000-00000000ffff';
 const ownOnly = [{
   model_id: SAMPLE_MODEL_ID,

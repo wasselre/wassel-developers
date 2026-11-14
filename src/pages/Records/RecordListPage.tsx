@@ -39,6 +39,8 @@ import {
   type AdhocFilterState,
 } from '@/lib/adhocFilterUtils';
 import { useApplyViewScope, useApplyVisibleViews, useModelPermissions, useViewScopeState } from '@/hooks/usePermission';
+import { scopeFor, useAccessStore } from '@/lib/access/useAccess';
+import { modelGrantFor } from '@/lib/access/workspaceProfile';
 import { sortRecordsByFieldName, type SortCtx } from '@/lib/recordSort';
 import { bootSlimKeys } from '@/lib/bootRecords';
 import { useModelDisplayKeysPending, whenModelDisplayKeysRead } from '@/lib/recordHydration';
@@ -67,6 +69,18 @@ const DEFAULT_VIEW = '__default';
  */
 let lastOpened: { model: string; id: string } | null = null;
 
+/**
+ * DG-RV-2: a follow-up that sales routing assigned has a row in the allocation record (app_sales_allocations), which
+ * refuses its delete (ON DELETE RESTRICT). That record is not readable in the browser; routing writes allocation_day
+ * and routing_reason on the follow-up itself, so those mark it. (The store's delete does not yet say when the server
+ * refused, so the list says it before trying.)
+ */
+export function salesRouted(model: { name: string }, record: AppRecord): boolean {
+  if (model.name !== 'followups') return false;
+  const data = record.data ?? {};
+  return Boolean(data.allocation_day) || Boolean(data.routing_reason);
+}
+
 /** The words this page adds (existing ones stay in i18n). */
 const TEXT = {
   ar: {
@@ -76,6 +90,8 @@ const TEXT = {
     failedListings: 'تعذّر تحميل القوائم. ما زالت محفوظة؛ أعد المحاولة.',
     failedScope: 'تعذّر تحميل صلاحياتك، فلا نعرف بعد أي السجلات تظهر لك. السجلات محفوظة؛ أعد المحاولة.',
     noneInView: 'لا توجد سجلات مسندة إليك هنا بعد.',
+    routedNoDelete: 'لا تُحذف هذه المتابعة: وزّعها نظام المبيعات فتبقى في سجل التوزيع. غيّر حالتها إلى «ملغاة» بدلاً من الحذف.',
+    bulkRouted: 'بين المحدد متابعات وزّعها نظام المبيعات ولا تُحذف؛ ألغِ تحديدها أو غيّر حالتها إلى «ملغاة».',
     export: 'تصدير',
     template: 'قالب',
     import: 'استيراد',
@@ -127,6 +143,8 @@ const TEXT = {
     failedListings: 'Could not load listings. They are still saved; try again.',
     failedScope: 'Could not load your permissions, so the records you can see are not known yet. The records are saved; try again.',
     noneInView: 'Nothing assigned to you here yet.',
+    routedNoDelete: 'This follow-up cannot be deleted: sales routing assigned it, so it stays in the allocation record. Set its status to Cancelled instead.',
+    bulkRouted: 'The selection includes follow-ups sales routing assigned, which cannot be deleted; unselect them or set them to Cancelled.',
     export: 'Export',
     template: 'Template',
     import: 'Import',
@@ -244,6 +262,8 @@ export default function RecordListPage() {
   const [search, setSearch] = useKeptState<string>(`records-search-${modelName ?? ''}`, '');
   const [searchField, setSearchField] = useKeptState<string>(`records-scope-${modelName ?? ''}`, ALL_FIELDS); // 'all' or an expanded field id
   const [deletingRecord, setDeletingRecord] = useState<AppRecord | null>(null);
+  const [deleteNote, setDeleteNote] = useState('');
+  const accessMe = useAccessStore((s) => s.me);
   const [deletingView, setDeletingView] = useState<ModelView | null>(null);
   /** The property group whose member listings are being inspected, if any. */
   const [openGroup, setOpenGroup] = useState<PropertyGroup | null>(null);
@@ -535,7 +555,11 @@ export default function RecordListPage() {
   const scopeFailed = viewScope.failed && modelRecords.length === 0;
   const listFailed = scopeFailed || (isSummary && !!summaryState?.error && modelRecords.length === 0 && !summaryState?.loading);
   // Records were loaded but the scope hides every one: say so, never «no records yet».
-  const hiddenByScope = modelRecords.length === 0 && allModelRecords.length > 0;
+  // DG-RV-1: the server already leaves out rows outside the person's scope, so the browser rarely holds hidden rows; a
+  // person whose view of this model is their own or their team's gets the "assigned to you" wording for an empty list.
+  const grant = model ? modelGrantFor(accessMe, model.name) : undefined;
+  const viewScopeKind = grant?.view ? scopeFor(accessMe, grant.kind, grant.view) : 'none';
+  const hiddenByScope = modelRecords.length === 0 && (allModelRecords.length > 0 || viewScopeKind === 'own' || viewScopeKind === 'team');
   const status: ScreenStatus = !model ? 'failed'
     : listLoading ? 'loading'
       : listFailed ? 'failed'
@@ -826,7 +850,14 @@ export default function RecordListPage() {
             <Button tone="secondary" icon={<Pencil />} onClick={() => setBulkEditOpen(true)}>{t('records.bulk_edit')}</Button>
           )}
           {perms.has('delete') && (
-            <Button tone="secondary" icon={<Trash2 />} onClick={() => setBulkDeleteOpen(true)}>{t('records.bulk_delete')}</Button>
+            <Button
+              tone="secondary"
+              icon={<Trash2 />}
+              disabledReason={model && [...selectedIds].some((id) => { const r = modelRecords.find((x) => x.id === id); return !!r && salesRouted(model, r); }) ? words.bulkRouted : undefined}
+              onClick={() => setBulkDeleteOpen(true)}
+            >
+              {t('records.bulk_delete')}
+            </Button>
           )}
         </div>
       </div>
@@ -946,6 +977,7 @@ export default function RecordListPage() {
           {searchControls}
           {viewModeToggle}
           {selectionBar}
+          {deleteNote && <p className="records-note" role="status" data-records-delete-note>{deleteNote}</p>}
           {/* Grouping is never silent: if rows were collapsed, say how many and why. */}
           {collapsedCount > 0 && (
             <p className="records-note records-tools">
@@ -972,7 +1004,11 @@ export default function RecordListPage() {
               model={model}
               records={pagedRecords}
               onRowClick={openRecord}
-              onDelete={setDeletingRecord}
+              onDelete={(rec) => {
+                if (salesRouted(model, rec)) { setDeleteNote(words.routedNoDelete); return; }
+                setDeleteNote('');
+                setDeletingRecord(rec);
+              }}
               view={activeView}
               sortField={sortFieldName}
               sortDir={sortDir}

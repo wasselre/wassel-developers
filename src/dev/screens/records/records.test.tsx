@@ -5,7 +5,8 @@ import { useAccessStore } from '@/lib/access/useAccess';
 import { useAppStore } from '@/stores/appStore';
 import DynamicField, { parseTypedNumber } from '@/pages/Records/components/DynamicField';
 import { formatNumberWithCommas, formatRangeValue, parseFormattedNumber } from '@/pages/Records/components/RangeField';
-import { recordRowName } from '@/pages/Records/components/TableView';
+import { recordRowDetail, recordRowName } from '@/pages/Records/components/TableView';
+import { salesRouted } from '@/pages/Records/RecordListPage';
 import type { AppModel, AppRecord, FieldType, ModelField } from '@/types';
 import { buildRecordsFixture, type RecordsFixtureStatus } from './fixture';
 
@@ -149,5 +150,39 @@ describe('row names on the row buttons (DB-BW-4)', () => {
     const text = { id: 'f-t', name: 'title', type: 'text' } as unknown as ModelField;
     expect(recordRowName(row({ title: CLIENT_ID }), text, { models: [], allRecords: {} }, false)).toBe('record');
     expect(recordRowName(row({ title: 'شقة 12' }), text, { models: [], allRecords: {} }, true)).toBe('شقة 12');
+  });
+});
+
+describe('row names: the client when the title is empty, and type and day when repeated (DG-BW-2, DG-UI-4)', () => {
+  const CLIENT_ID = 'aaacf212-0000-4000-8000-000000000001';
+  const clients = { id: 'm-clients', name: 'clients', schema: { sections: [{ id: 's', fields: [{ id: 'f-name', name: 'full_name', type: 'text' }] }] } } as unknown as AppModel;
+  const clientField = { id: 'f-client', name: 'client_id', type: 'lookup', lookup_model_id: clients.id, lookup_display_field: 'full_name' } as unknown as ModelField;
+  const titleField = { id: 'f-title', name: 'name', type: 'text' } as unknown as ModelField;
+  const typeField = { id: 'f-type', name: 'followup_type', type: 'section_selector', options: [{ id: 'o', value: 'wa', label_ar: 'متابعة واتس اب', label_en: 'WhatsApp follow-up' }] } as unknown as ModelField;
+  const whenField = { id: 'f-when', name: 'scheduled_datetime', type: 'datetime' } as unknown as ModelField;
+  const visits = { id: 'm-visits', name: 'visits', schema: { sections: [{ id: 's', fields: [titleField, clientField, typeField, whenField] }] } } as unknown as AppModel;
+  const allRecords = { [clients.id]: [{ id: CLIENT_ID, model_id: clients.id, data: { full_name: 'نورة' } }] } as unknown as Record<string, AppRecord[]>;
+  const row = { id: 'v1', model_id: visits.id, data: { client_id: CLIENT_ID, followup_type: ['wa'], scheduled_datetime: '2026-11-13T16:00:00+03:00' }, created_at: '2026-11-01T00:00:00Z' } as unknown as AppRecord;
+
+  it('an empty title reads as the first linked client', () => {
+    expect(recordRowName(row, titleField, { models: [clients, visits], allRecords, model: visits }, true)).toBe('نورة');
+    expect(recordRowName({ ...row, data: {} } as AppRecord, titleField, { models: [clients, visits], allRecords, model: visits }, true)).toBe('السجل');
+  });
+
+  it('a repeated name gains the type and the Riyadh day', () => {
+    const detail = recordRowDetail(row, [titleField, clientField, typeField, whenField], true);
+    expect(detail).toContain('متابعة واتس اب');
+    expect(detail).toMatch(/13/);
+    expect(recordRowDetail({ ...row, data: {} } as AppRecord, [titleField], false)).toMatch(/1/);
+  });
+});
+
+describe('a follow-up sales routing assigned is not offered for delete (DG-RV-2)', () => {
+  const followups = { name: 'followups' };
+  it('is marked by its routing fields, only on follow-ups', () => {
+    expect(salesRouted(followups, { data: { allocation_day: '2026-11-14' } } as unknown as AppRecord)).toBe(true);
+    expect(salesRouted(followups, { data: { routing_reason: 'owner' } } as unknown as AppRecord)).toBe(true);
+    expect(salesRouted(followups, { data: {} } as unknown as AppRecord)).toBe(false);
+    expect(salesRouted({ name: 'visits' }, { data: { routing_reason: 'owner' } } as unknown as AppRecord)).toBe(false);
   });
 });

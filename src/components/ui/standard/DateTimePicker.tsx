@@ -185,15 +185,18 @@ export function DateTimePicker(props: DateTimePickerProps) {
           />
         ) : (
           <div>
-            <Button tone="quiet" className="standard-picker__back" onClick={() => setStage('date')}>
-              {language === 'ar' ? 'تعديل التاريخ' : 'Change date'}
-            </Button>
-            <p className="standard-picker__summary">
-              <bdi>{ready
-                ? formatDateTime(draftDate, draftTime, current, language)
-                : `${formatDate(draftDate, current, language)} · ${language === 'ar' ? 'اختر الوقت' : 'Choose a time'}`}</bdi>
-              {showHijri && <small>{language === 'ar' ? 'الموافق' : 'Hijri:'} {hijriLine(draftDate, language)}</small>}
-            </p>
+            {/* The day, the full value and «تعديل التاريخ» stay in view above the scrolling times (P2.4). */}
+            <div className="standard-picker__time-head">
+              <Button tone="quiet" className="standard-picker__back" onClick={() => setStage('date')}>
+                {language === 'ar' ? 'تعديل التاريخ' : 'Change date'}
+              </Button>
+              <p className="standard-picker__summary">
+                <bdi>{ready
+                  ? formatDateTime(draftDate, draftTime, current, language)
+                  : `${formatDate(draftDate, current, language)} · ${language === 'ar' ? 'اختر الوقت' : 'Choose a time'}`}</bdi>
+                {showHijri && <small>{language === 'ar' ? 'الموافق' : 'Hijri:'} {hijriLine(draftDate, language)}</small>}
+              </p>
+            </div>
             <TimeChoices
               date={draftDate}
               value={draftTime}

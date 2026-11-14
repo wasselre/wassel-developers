@@ -367,3 +367,17 @@
     min-height: var(--standard-tap-computer);
   }
 }
+
+/* The time step's day line stays above the times as they scroll (P2.4); the times reveal below it. */
+.standard-picker__time-head {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  padding-block-end: var(--standard-space-8);
+  background: var(--standard-white);
+}
+
+.standard-picker__time-head ~ * .standard-time-choices__time,
+.standard-picker__time-head ~ .standard-time-choices .standard-time-choices__time {
+  scroll-margin-block-start: 112px;
+}

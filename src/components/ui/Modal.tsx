@@ -34,7 +34,13 @@ export default function Modal({
   useEffect(() => {
     if (!open) return;
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      // A standard Overlay (z-index 1000) open above this dialog owns Escape: it closes its picker, asks before
+      // dropping a changed form, or closes itself. Its listener runs after this one (it was added later), so this
+      // dialog must leave the key alone rather than close underneath it (D2-UI-1, wave rule 9). A suspended
+      // Overlay (one that stepped aside for this dialog) does not count.
+      if (document.querySelector('.standard-overlay:not([data-suspended])')) return;
+      onClose();
     };
     document.addEventListener('keydown', handleEsc);
     return () => document.removeEventListener('keydown', handleEsc);

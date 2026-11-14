@@ -53,6 +53,10 @@ const SCREENS = [
     screen: 'followup', framed: true, record: true, back: { ar: 'رجوع إلى عملي', en: 'Back to My Work' },
     crumbs: { ar: ['المبيعات', 'عملي', 'عميل تجريبي'], en: ['Sales', 'My Work', 'Sample client'] },
   },
+  {
+    screen: 'followup-elsewhere', framed: true, record: true, back: { ar: 'رجوع إلى المشاريع والمخزون', en: 'Back to Projects & Inventory' },
+    computerBack: true, crumbs: { ar: ['المبيعات', 'عملي', 'عميل تجريبي'], en: ['Sales', 'My Work', 'Sample client'] },
+  },
   { screen: 'records', framed: true, crumbs: { ar: ['عقارات تجريبية'], en: ['Sample properties'] }, page: true },
   {
     screen: 'record', framed: true, record: true, page: true, back: { ar: 'رجوع إلى عقارات تجريبية', en: 'Back to Sample properties' },
@@ -285,7 +289,7 @@ async function nothingCut(page, selector, label) {
   if (cut.length) throw new Error(`${label}: cut-off ${cut.slice(0, 5).join(', ')}`);
 }
 
-async function checkScreen(browser, { screen, framed, record, tabs, active, back, crumbs, title, own: ownNames, page: realPage, today }, [width, height], lang) {
+async function checkScreen(browser, { screen, framed, record, tabs, active, back, crumbs, title, own: ownNames, page: realPage, today, computerBack }, [width, height], lang) {
   const phone = width < 768;
   const label = `${screen} ${width}x${height} ${lang}`;
   const opened = await openPage(browser, width, height, `screen=${screen}${lang === 'en' ? '&lang=en' : ''}`);
@@ -341,6 +345,9 @@ async function checkScreen(browser, { screen, framed, record, tabs, active, back
       } else if (!facts.menu || facts.back) {
         throw new Error(`${label}: the phone bar should open the menu`);
       }
+    } else if (computerBack ? facts.back !== back[lang] : record && facts.back) {
+      // D1-BW-3: a computer shows the bar's back only when it goes off the trail.
+      throw new Error(`${label}: the computer bar's back is ${JSON.stringify(facts.back)}, expected ${computerBack ? back[lang] : 'none (the breadcrumb leads back)'}`);
     } else if (facts.rowHeight > 72) {
       throw new Error(`${label}: computer bar ${facts.rowHeight}px tall, one row expected`);
     }
@@ -444,6 +451,8 @@ async function checkToday(page, phone, lang, label) {
       oldPills: main.querySelectorAll('.rounded-full.font-semibold').length,
       links: [...main.querySelectorAll('a.standard-button--quiet')].map((a) => a.getAttribute('href')),
       // D1-UI-2: each is worded as an action with the forward arrow, never a copy of its card's title.
+      // D1-UI-3: one line, label and arrow side by side: never taller than a tap (44 phone, 42 computer).
+      tall: [...main.querySelectorAll('a.standard-button--quiet')].map((a) => ({ text: a.textContent?.trim(), height: a.getBoundingClientRect().height })),
       repeated: [...main.querySelectorAll('a.standard-button--quiet')].filter((a) => !a.querySelector('svg')
         || a.closest('section')?.querySelector('h3')?.textContent?.trim() === a.textContent?.trim()).map((a) => a.textContent?.trim()),
       refresh: [...main.querySelectorAll('button')].some((b) => /تحديث|Refresh/.test(b.textContent || '')),
@@ -466,6 +475,8 @@ async function checkToday(page, phone, lang, label) {
   if (!facts.refresh || !facts.line) throw new Error(`${label}: the page lost its line or «تحديث» (DB-UI-1)`);
   if (facts.small.length) throw new Error(`${label}: text under 13 px: ${facts.small.slice(0, 5).join(', ')} (DB-UI-6)`);
   if (facts.copper.length) throw new Error(`${label}: copper text: ${facts.copper.slice(0, 5).join(', ')} (DB-UI-6)`);
+  const tallest = facts.tall.filter((b) => b.height > (phone ? 44 : 42) + 0.5);
+  if (tallest.length) throw new Error(`${label}: section buttons taller than one line: ${tallest.map((b) => `${b.text} ${Math.round(b.height)}px`).join(', ')} (D1-UI-3)`);
   if (facts.repeated.length) throw new Error(`${label}: section buttons that repeat their card's title or have no arrow: ${facts.repeated.join(', ')} (D1-UI-2)`);
   if (facts.oldPills) throw new Error(`${label}: ${facts.oldPills} old pills instead of the standard chips (DB-UI-6)`);
   for (const href of ['/property-management/leasing', '/property-management/ejar', '/property-management/maintenance']) {

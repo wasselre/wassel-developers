@@ -31,7 +31,10 @@ function Chip({ text, tone = 'quiet' }: { text: string; tone?: keyof typeof CHIP
 function SectionLink({ to, text }: { to: string; text: string }) {
   // Forward is the other way from back: ← in right-to-left, → in left-to-right (B5.4).
   const Forward = backIcon(useIsAr() ? 'ltr' : 'rtl');
-  return <Link className="standard-button standard-button--quiet" to={to}>{text}<Forward aria-hidden="true" /></Link>;
+  // The Button's own inner markup (Button.tsx), so the label and the arrow sit on one line (D1-UI-3).
+  return <Link className="standard-button standard-button--quiet" to={to}>
+    <span className="standard-button__content"><span>{text}</span><span className="standard-button__icon" aria-hidden="true"><Forward /></span></span>
+  </Link>;
 }
 
 /** An empty card says so in 14 px shade text (B2.2), not 12 px at 60 %. */

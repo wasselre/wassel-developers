@@ -33,6 +33,12 @@ describe('recordPageTitle', () => {
     expect(recordPageTitle(visits, record({ client: 'c-2', internal_ref: 'X-9' }), true, context)).toBe('X-9');
     expect(recordPageTitle(visits, record({ client: 'c-2' }), true, context)).toBe('زيارة');
     for (const isAr of [true, false]) expect(recordPageTitle(visits, record({}), isAr, context)).not.toContain('12345678');
+    // A choice as the title field is named by its option's label.
+    const withChoice = { ...visits, card_config: { title_field_id: 'f-kind', shown_field_ids: [] }, schema: { sections: [{ fields: [
+      { id: 'f-kind', name: 'kind', type: 'dropdown', options: [{ id: 'o1', value: 'site', label_ar: 'زيارة موقع', label_en: 'Site visit' }] },
+    ] }] } } as unknown as AppModel;
+    expect(recordPageTitle(withChoice, record({ kind: 'site' }), true, context)).toBe('زيارة موقع');
+    expect(recordPageTitle(withChoice, record({ kind: 'site' }), false, context)).toBe('Site visit');
   });
 
   it('names a new record by its job', () => {

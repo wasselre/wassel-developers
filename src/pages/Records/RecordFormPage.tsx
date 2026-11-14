@@ -138,7 +138,10 @@ export function recordPageTitle(
   const data = record.data ?? {};
   const fields = model.schema.sections.flatMap((section) => section.fields);
   const titleField = model.card_config?.title_field_id ? fields.find((f) => f.id === model.card_config.title_field_id) : undefined;
-  const fromTitle = titleField && titleField.type !== 'lookup' ? text(data[titleField.name]) : null;
+  // A choice is named by its option's label (D1-UI-3 optional), not its stored value.
+  const titleOption = titleField?.options?.find((option) => option.value === data[titleField.name]);
+  const fromTitle = titleOption ? text(isAr ? titleOption.label_ar : titleOption.label_en) ?? text(titleOption.value)
+    : titleField && titleField.type !== 'lookup' ? text(data[titleField.name]) : null;
   if (fromTitle) return fromTitle;
   for (const slug of OWN_NAME_SLUGS) {
     const own = text(data[slug]);

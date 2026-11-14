@@ -11,6 +11,7 @@ import RecordFormPage from '@/pages/Records/RecordFormPage';
 import RecordListPage from '@/pages/Records/RecordListPage';
 import ListingMessageModal from '@/pages/Records/components/ListingMessageModal';
 import { installRecordFilesPreview } from '@/pages/Records/components/RecordFilesPanel';
+import { installDeleteReadBackPreview } from '@/pages/Records/salesRouted';
 import { seedListingJobForPreview } from '@/lib/listingMessage/jobRunner';
 import { useAppStore } from '@/stores/appStore';
 import type { AppRecord, ModelView } from '@/types';
@@ -48,6 +49,10 @@ if (!import.meta.env.DEV) throw new Error('The records preview is development-on
  *                                            failed the older account profile opens nothing
  *   ?access=view                             may view but not change (no save, no delete, no import or export)
  *   ?viewscope=own                           sees only their own sample records (the server's scope, DG-RV-1)
+ *   ?list=followups                          the sample follow-ups list; its first follow-up was assigned by sales
+ *                                            routing (DG-RV-2); ?start=routed opens that follow-up's page
+ *   ?delete=noop                             a delete the server turns into nothing (row rules): the row is still
+ *                                            there when read back (DG-BW-3)
  *   ?save=refuse|queue                       what every save answers (refused, or kept on this device)
  *   ?lang=en                                 English
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused, except
@@ -93,6 +98,15 @@ void i18n.changeLanguage(language);
 const fixture = buildRecordsFixture({ status, access });
 // ?scope=none: the account profile decides (the loaded access belongs to someone else), and it opens the sample
 // record type for viewing and creating, scoped to «records I created» — none of the samples.
+// The sample follow-ups: opened for viewing, changing and deleting; the first one carries sales routing's marks.
+const followupsModel = fixture.models.find((m) => m.name === 'followups');
+const routedFollowup = followupsModel ? fixture.records[followupsModel.id]?.[0] : undefined;
+if (params.get('list') === 'followups' && followupsModel) {
+  fixture.access.model_grants.push({ model: 'followups', kind: 'sales', view: 'samples.view', edit: 'samples.edit', delete: 'samples.delete', hidden: false, guarded: {} });
+  if (routedFollowup) routedFollowup.data = { ...routedFollowup.data, routing_reason: 'owner', allocation_day: '2026-11-14' };
+}
+// The delete's read-back is answered here: gone, or (?delete=noop) still there.
+installDeleteReadBackPreview(async () => params.get('delete') === 'noop');
 if (params.get('viewscope') === 'own') fixture.access.workspaces[0]!.permissions['samples.view'] = 'own';
 if (scope === 'none') fixture.access.user_id = '77777777-0000-4000-8000-00000000ffff';
 const ownOnly = [{
@@ -226,8 +240,9 @@ function Toasts() {
   );
 }
 
-const list = `/model/${SAMPLE_MODEL}`;
-const startPath = start === 'record' ? `${list}/${sampleRecordId(1)}` : start === 'new' ? `${list}/new` : list;
+const list = params.get('list') === 'followups' ? '/model/followups' : `/model/${SAMPLE_MODEL}`;
+const startPath = start === 'routed' && routedFollowup ? `${list}/${routedFollowup.id}`
+  : start === 'record' ? `${list}/${sampleRecordId(1)}` : start === 'new' ? `${list}/new` : list;
 
 function Preview() {
   const lang = useStandardLanguage();

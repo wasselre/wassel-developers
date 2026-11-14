@@ -41,6 +41,8 @@ import {
 import { useApplyViewScope, useApplyVisibleViews, useModelPermissions, useViewScopeState } from '@/hooks/usePermission';
 import { scopeFor, useAccessStore } from '@/lib/access/useAccess';
 import { modelGrantFor } from '@/lib/access/workspaceProfile';
+import { DELETE_TEXT, deleteAndConfirm, salesRouted } from './salesRouted';
+import { recordModalTitle } from './recordTitles';
 import { sortRecordsByFieldName, type SortCtx } from '@/lib/recordSort';
 import { bootSlimKeys } from '@/lib/bootRecords';
 import { useModelDisplayKeysPending, whenModelDisplayKeysRead } from '@/lib/recordHydration';
@@ -69,18 +71,6 @@ const DEFAULT_VIEW = '__default';
  */
 let lastOpened: { model: string; id: string } | null = null;
 
-/**
- * DG-RV-2: a follow-up that sales routing assigned has a row in the allocation record (app_sales_allocations), which
- * refuses its delete (ON DELETE RESTRICT). That record is not readable in the browser; routing writes allocation_day
- * and routing_reason on the follow-up itself, so those mark it. (The store's delete does not yet say when the server
- * refused, so the list says it before trying.)
- */
-export function salesRouted(model: { name: string }, record: AppRecord): boolean {
-  if (model.name !== 'followups') return false;
-  const data = record.data ?? {};
-  return Boolean(data.allocation_day) || Boolean(data.routing_reason);
-}
-
 /** The words this page adds (existing ones stay in i18n). */
 const TEXT = {
   ar: {
@@ -90,8 +80,6 @@ const TEXT = {
     failedListings: 'تعذّر تحميل القوائم. ما زالت محفوظة؛ أعد المحاولة.',
     failedScope: 'تعذّر تحميل صلاحياتك، فلا نعرف بعد أي السجلات تظهر لك. السجلات محفوظة؛ أعد المحاولة.',
     noneInView: 'لا توجد سجلات مسندة إليك هنا بعد.',
-    routedNoDelete: 'لا تُحذف هذه المتابعة: وزّعها نظام المبيعات فتبقى في سجل التوزيع. غيّر حالتها إلى «ملغاة» بدلاً من الحذف.',
-    bulkRouted: 'بين المحدد متابعات وزّعها نظام المبيعات ولا تُحذف؛ ألغِ تحديدها أو غيّر حالتها إلى «ملغاة».',
     export: 'تصدير',
     template: 'قالب',
     import: 'استيراد',
@@ -143,8 +131,6 @@ const TEXT = {
     failedListings: 'Could not load listings. They are still saved; try again.',
     failedScope: 'Could not load your permissions, so the records you can see are not known yet. The records are saved; try again.',
     noneInView: 'Nothing assigned to you here yet.',
-    routedNoDelete: 'This follow-up cannot be deleted: sales routing assigned it, so it stays in the allocation record. Set its status to Cancelled instead.',
-    bulkRouted: 'The selection includes follow-ups sales routing assigned, which cannot be deleted; unselect them or set them to Cancelled.',
     export: 'Export',
     template: 'Template',
     import: 'Import',
@@ -196,7 +182,7 @@ export default function RecordListPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useTranslation();
-  const { models, records, summaryLoadState, loadSummaryRecords, views, language, currentUserId, users, deleteRecord, addToast, setRecordNavContext, loadChatsFromHaberchat, initialized, bootPendingModelIds, deleteView, setDefaultView } = useAppStore();
+  const { models, records, summaryLoadState, loadSummaryRecords, views, language, currentUserId, users, addToast, setRecordNavContext, loadChatsFromHaberchat, initialized, bootPendingModelIds, deleteView, setDefaultView } = useAppStore();
   const isAr = language === 'ar';
   const lang = useStandardLanguage();
   const words = TEXT[lang];
@@ -624,11 +610,15 @@ export default function RecordListPage() {
 
   const modelLabel = isAr ? model.label_ar : model.label_en;
 
-  const handleDelete = () => {
+  // DG-BW-3: the delete is read back from the server; a delete the server refused (row rules, a linked record) puts
+  // the row back and says so in view.
+  const handleDelete = async () => {
     if (!deletingRecord) return;
-    deleteRecord(model.id, deletingRecord.id);
-    addToast(t('toast.deleted'), 'success');
+    const record = deletingRecord;
     setDeletingRecord(null);
+    setDeleteNote('');
+    if (await deleteAndConfirm(model.id, record)) addToast(t('toast.deleted'), 'success');
+    else setDeleteNote(DELETE_TEXT[lang].notDeleted);
   };
 
   const toggleSelect = (id: string) => {
@@ -662,12 +652,15 @@ export default function RecordListPage() {
 
   const clearSelection = () => setSelectedIds(new Set());
 
-  const handleBulkDelete = () => {
+  const handleBulkDelete = async () => {
     if (selectedIds.size === 0) return;
-    for (const id of selectedIds) deleteRecord(model.id, id);
-    addToast(t('toast.deleted'), 'success');
+    const chosen = modelRecords.filter((r) => selectedIds.has(r.id));
     setSelectedIds(new Set());
     setBulkDeleteOpen(false);
+    setDeleteNote('');
+    const results = await Promise.all(chosen.map((r) => deleteAndConfirm(model.id, r)));
+    if (results.every(Boolean)) addToast(t('toast.deleted'), 'success');
+    else setDeleteNote(DELETE_TEXT[lang].notDeleted);
   };
 
   const handleBulkExport = () => {
@@ -681,8 +674,10 @@ export default function RecordListPage() {
   };
 
   // ---- Pieces ---------------------------------------------------------------------------------------------------
+  // DF-BW-2: the create button names the job («زيارة جديدة», «إضافة إلى …»), as the new record's page does.
+  const newLabel = recordModalTitle(model, null, isAr, { models, records });
   const createButton = perms.has('create')
-    ? <Button icon={<Plus />} fullWidth={narrow} onClick={openNew}>{t('records.new_record')}</Button>
+    ? <Button icon={<Plus />} fullWidth={narrow} onClick={openNew}>{newLabel}</Button>
     : null;
 
   const toolButtons = (perms.has('export') || perms.has('import')) && (
@@ -853,7 +848,7 @@ export default function RecordListPage() {
             <Button
               tone="secondary"
               icon={<Trash2 />}
-              disabledReason={model && [...selectedIds].some((id) => { const r = modelRecords.find((x) => x.id === id); return !!r && salesRouted(model, r); }) ? words.bulkRouted : undefined}
+              disabledReason={model && [...selectedIds].some((id) => { const r = modelRecords.find((x) => x.id === id); return !!r && salesRouted(model, r); }) ? DELETE_TEXT[lang].bulkRouted : undefined}
               onClick={() => setBulkDeleteOpen(true)}
             >
               {t('records.bulk_delete')}
@@ -958,7 +953,7 @@ export default function RecordListPage() {
         // D2-UI-2: rows outside the person's scope get their own words, and keep «سجل جديد» when they may create.
         empty={{
           message: hiddenByScope ? words.noneInView : t('records.no_records'),
-          action: perms.has('create') ? { label: t('records.new_record'), onClick: openNew, icon: <Plus /> } : undefined,
+          action: perms.has('create') ? { label: newLabel, onClick: openNew, icon: <Plus /> } : undefined,
         }}
         failed={scopeFailed
           ? { message: words.failedScope, onRetry: viewScope.retry }
@@ -977,7 +972,7 @@ export default function RecordListPage() {
           {searchControls}
           {viewModeToggle}
           {selectionBar}
-          {deleteNote && <p className="records-note" role="status" data-records-delete-note>{deleteNote}</p>}
+          {deleteNote && <p className="records-note" role="alert" data-records-delete-note>{deleteNote}</p>}
           {/* Grouping is never silent: if rows were collapsed, say how many and why. */}
           {collapsedCount > 0 && (
             <p className="records-note records-tools">
@@ -1005,7 +1000,8 @@ export default function RecordListPage() {
               records={pagedRecords}
               onRowClick={openRecord}
               onDelete={(rec) => {
-                if (salesRouted(model, rec)) { setDeleteNote(words.routedNoDelete); return; }
+                // The table holds «حذف» for a routed follow-up with its reason (DG-RV-2b); this is a last guard.
+                if (salesRouted(model, rec)) return;
                 setDeleteNote('');
                 setDeletingRecord(rec);
               }}

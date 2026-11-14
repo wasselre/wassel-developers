@@ -78,6 +78,7 @@ import { isButtonVisible } from '@/lib/permissions';
 import { readReturnAddress } from '@/lib/navigation/returnOrigin';
 import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
 import { recordPageTitle } from './recordTitles';
+import { DELETE_TEXT, deleteAndConfirm, salesRouted } from './salesRouted';
 import { UnsavedLinkGuard } from './unsavedLinkGuard';
 import { useModelsPending } from '@/lib/bootReadiness';
 import { ShellPageRegistration, useShellCarriesNavigation } from '@/components/layout/shellTrail';
@@ -115,7 +116,6 @@ function GenericRecordFormPage() {
     records,
     language,
     saveRecord,
-    deleteRecord,
     addToast,
     currentUserId,
     users,
@@ -1433,9 +1433,15 @@ function GenericRecordFormPage() {
     }
   };
 
-  const handleDelete = () => {
+  // DG-BW-3: the delete is read back from the server before leaving; a refused one (row rules, a linked record) puts
+  // the record back and says so here, in view, and the page stays.
+  const handleDelete = async () => {
     if (existingRecord) {
-      deleteRecord(model.id, existingRecord.id);
+      if (!(await deleteAndConfirm(model.id, existingRecord))) {
+        setShowDelete(false);
+        fail(DELETE_TEXT[isAr ? 'ar' : 'en'].notDeleted);
+        return;
+      }
       addToast(t('toast.deleted'), 'success');
     }
     setShowDelete(false);
@@ -1609,7 +1615,14 @@ function GenericRecordFormPage() {
         );
       })}
       {!isNew && canDelete && (
-        <Button tone="secondary" icon={<Trash2 />} onClick={() => setShowDelete(true)}>
+        // DG-RV-2a: a follow-up sales routing assigned cannot be deleted (the allocation record holds it): held here
+        // with the reason, as on the list.
+        <Button
+          tone="secondary"
+          icon={<Trash2 />}
+          disabledReason={existingRecord && salesRouted(model, existingRecord) ? DELETE_TEXT[isAr ? 'ar' : 'en'].routed : undefined}
+          onClick={() => setShowDelete(true)}
+        >
           {t('common.delete')}
         </Button>
       )}

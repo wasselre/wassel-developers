@@ -26,6 +26,9 @@ const PHONE_WIDTH = Number(process.env.RECORDS_PHONE_WIDTH || process.env.DESIGN
 const isPhone = (width) => width < 768;
 const RECORD = (n) => `77777777-0000-4000-8000-${String(1000 + n).padStart(12, '0')}`;
 const LIST = '/model/sample_listings';
+/** DF-BW-2: the list's create button names the job: «إضافة إلى عقارات تجريبية» for the sample record type. */
+const NEW_AR = 'إضافة إلى عقارات تجريبية';
+const NEW_EN = 'Add to Sample properties';
 
 function browserExecutable() {
   const configured = process.env.DESIGN_BROWSER_EXE || process.env.REVIEW_BROWSER_EXE;
@@ -195,8 +198,8 @@ async function checkList(page, origin, width, lang) {
   if (await page.locator('.records-screen').first().getAttribute('dir') !== (ar ? 'rtl' : 'ltr')) throw new Error(`${label}: wrong direction`);
   const title = (await page.locator('.standard-page-top h1').textContent()).trim();
   if (!title.startsWith(ar ? 'عقارات تجريبية' : 'Sample properties') || !title.includes('60')) throw new Error(`${label}: title «${title}»`);
-  if (await visibleMain(page) !== (ar ? 'سجل جديد' : 'New Record')) throw new Error(`${label}: the main button is «${await visibleMain(page)}»`);
-  if (isPhone(width) && !await page.locator('.standard-frame__phone-action button[data-tone="main"]').count()) throw new Error(`${label}: «سجل جديد» is not in the phone's bottom bar`);
+  if (await visibleMain(page) !== (ar ? NEW_AR : NEW_EN)) throw new Error(`${label}: the main button is «${await visibleMain(page)}»`);
+  if (isPhone(width) && !await page.locator('.standard-frame__phone-action button[data-tone="main"]').count()) throw new Error(`${label}: «${NEW_AR}» is not in the phone's bottom bar`);
   // UI-REC-3: a phone opens cards, a computer a table; each shows the first 25.
   const unit = isPhone(width) ? '[data-record-card]' : '[data-record-row]';
   if (await page.locator(unit).count() !== 25) throw new Error(`${label}: the first page does not show 25 ${isPhone(width) ? 'cards' : 'rows'}`);
@@ -212,7 +215,7 @@ async function checkList(page, origin, width, lang) {
     await checkBasics(page, `${label}-table`, width, 1);
     await showAs(page, ar ? 'بطاقات' : 'Cards');
   }
-  console.log(`ok ${label}: title with count, «${ar ? 'سجل جديد' : 'New Record'}» ${isPhone(width) ? 'in the bottom bar, cards by default (chip, 44 px tick, Latin date), table on request' : 'in the title row, 25 rows'}, ${basics}`);
+  console.log(`ok ${label}: title with count, «${ar ? NEW_AR : NEW_EN}» ${isPhone(width) ? 'in the bottom bar, cards by default (chip, 44 px tick, Latin date), table on request' : 'in the title row, 25 rows'}, ${basics}`);
 }
 
 /** C1/C2: search kept by the browser's Back, focus on the title then back on the row; a save returns to the list. */
@@ -476,24 +479,82 @@ async function checkScope(page, origin, width) {
   await empty.waitFor({ state: 'visible' });
   if (!(await empty.textContent()).includes('لا توجد سجلات مسندة إليك هنا بعد')) throw new Error(`${label}: rows hidden by the scope read as «${(await empty.textContent()).trim()}»`);
   // D2-UI-2: a person who may create keeps «سجل جديد» there.
-  if (!await empty.getByRole('button', { name: 'سجل جديد' }).count()) throw new Error(`${label}: the scoped empty state has no «سجل جديد»`);
+  if (!await empty.getByRole('button', { name: NEW_AR }).count()) throw new Error(`${label}: the scoped empty state has no «${NEW_AR}»`);
   // DG-RV-1: someone who sees only their own records, with none of them yet, reads the "assigned to you" wording, and
   // keeps «سجل جديد».
   await open(page, origin, width, '?status=empty&viewscope=own');
   const own = page.locator('.standard-state--empty');
   await own.waitFor({ state: 'visible' });
   if (!(await own.textContent()).includes('لا توجد سجلات مسندة إليك هنا بعد')) throw new Error(`${label}: an own-scope empty list reads «${(await own.textContent()).trim()}»`);
-  if (!await own.getByRole('button', { name: 'سجل جديد' }).count()) throw new Error(`${label}: the own-scope empty list has no «سجل جديد»`);
+  if (!await own.getByRole('button', { name: NEW_AR }).count()) throw new Error(`${label}: the own-scope empty list has no «${NEW_AR}»`);
   await open(page, origin, width, '?status=empty');
   if ((await page.locator('.standard-state--empty').textContent()).includes('مسندة إليك')) throw new Error(`${label}: an all-scope empty list says «مسندة إليك»`);
   console.log(`ok ${label}: loading (not empty) until access loads, then 60 rows; a failed access read is the failed state, and Retry shows the rows; a failed retry says so in the banner; rows outside the scope, and an own-scope empty list, are said so with «سجل جديد»; ${basics}`);
+}
+
+/**
+ * DG-RV-2: a follow-up sales routing assigned holds «حذف» with its reason (on its row and its page) and opens no
+ * question; bulk delete is held with its reason. DG-BW-3: a delete the server turns into nothing puts the row back
+ * and says so in view (list and record page), with no «deleted» toast.
+ */
+async function checkDeleteHonesty(page, origin, width) {
+  const label = `records-delete-honesty-${width}`;
+  const routedReason = 'لا تُحذف: وزّعها نظام المبيعات';
+  await open(page, origin, width, '?list=followups');
+  await page.locator('[data-model="followups"]').waitFor({ state: 'visible' });
+  if (isPhone(width)) await showAs(page, 'جدول');
+  const held = page.locator('[data-routed-delete]').first();
+  await held.waitFor({ state: 'visible' });
+  if (!await held.isDisabled() && await held.getAttribute('aria-disabled') !== 'true') throw new Error(`${label}: «حذف» is open on a routed follow-up`);
+  const row = page.locator('[data-record-row]').filter({ has: held });
+  if (!(await row.textContent()).includes(routedReason)) throw new Error(`${label}: the routed «حذف» does not give its reason`);
+  await held.click({ force: true }).catch(() => undefined);
+  if (await page.getByRole('dialog', { name: 'حذف السجل' }).count()) throw new Error(`${label}: a routed follow-up asks to be deleted`);
+  if (await page.locator('[data-records-delete-note]').count()) throw new Error(`${label}: a stale note is shown`);
+  await row.locator('input[type="checkbox"]').check();
+  await page.locator('.records-selection').waitFor({ state: 'visible' });
+  try {
+    await page.locator('.records-selection .standard-button__reason', { hasText: 'بين المحدد متابعات وزّعها نظام المبيعات' }).waitFor({ state: 'visible', timeout: 15000 });
+  } catch { throw new Error(`${label}: bulk delete is not held with its reason for a routed follow-up`); }
+  // The routed follow-up's own page holds «حذف» the same way.
+  await open(page, origin, width, '?list=followups&start=routed');
+  const formDelete = page.getByRole('button', { name: 'حذف', exact: true });
+  await formDelete.waitFor({ state: 'visible' });
+  if (!await formDelete.isDisabled() && await formDelete.getAttribute('aria-disabled') !== 'true') throw new Error(`${label}: «حذف» is open on the routed follow-up's page`);
+  if (!(await page.locator('body').textContent()).includes(routedReason)) throw new Error(`${label}: the routed follow-up's page does not give the reason`);
+
+  // A delete the server turned into nothing (row rules): the list puts the row back and says so in view.
+  await open(page, origin, width, '?delete=noop');
+  await listShown(page);
+  await showAs(page, 'جدول');
+  const target = page.locator(`[data-record-row="${RECORD(3)}"]`);
+  await target.getByRole('button', { name: /^حذف / }).click();
+  const confirm = page.getByRole('dialog', { name: 'حذف السجل' });
+  await confirm.getByRole('button', { name: 'حذف السجل نهائياً', exact: true }).click();
+  try {
+    await page.locator('[data-records-delete-note]', { hasText: 'لم يُحذف السجل: لا تملك صلاحية حذفه' }).waitFor({ state: 'visible', timeout: 20000 });
+  } catch { throw new Error(`${label}: a refused delete is not said in view`); }
+  // The row is back in the list: the count is 60 again (it may land on another page of the list).
+  await page.locator('.standard-page-top h1', { hasText: '60' }).waitFor({ state: 'visible' });
+  if (!await page.evaluate((id) => !!window.recordsPreview.record(id), RECORD(3))) throw new Error(`${label}: the refused record was not put back`);
+  if (await page.locator('.records-preview__toasts p').filter({ hasText: /حُذف|تم الحذف|deleted/i }).count()) throw new Error(`${label}: a refused delete says it was deleted`);
+  // …and the record page stays, with the reason in its failure banner.
+  await open(page, origin, width, '?delete=noop&start=record');
+  await formShown(page);
+  await page.getByRole('button', { name: 'حذف', exact: true }).click();
+  await page.getByRole('dialog', { name: 'حذف السجل' }).getByRole('button', { name: 'حذف السجل نهائياً', exact: true }).click();
+  try {
+    await page.getByText('لم يُحذف السجل: لا تملك صلاحية حذفه').first().waitFor({ state: 'visible', timeout: 20000 });
+  } catch { throw new Error(`${label}: the record page does not say the delete was refused`); }
+  await formShown(page);
+  console.log(`ok ${label}: a routed follow-up holds «حذف» with its reason on its row and page, opens no question, and bulk delete is held; a delete the server refused puts the row back and says so in view on the list and the page`);
 }
 
 async function checkViewOnly(page, origin, width) {
   const label = `records-view-only-${width}`;
   await open(page, origin, width, '?access=view');
   await listShown(page);
-  if (await page.getByRole('button', { name: /تصدير|استيراد|سجل جديد/ }).count()) throw new Error(`${label}: view-only shows export, import or create`);
+  if (await page.getByRole('button', { name: /تصدير|استيراد|سجل جديد|إضافة إلى/ }).count()) throw new Error(`${label}: view-only shows export, import or create`);
   await checkBasics(page, label, width, 0);
   await open(page, origin, width, '?access=view&start=record');
   await formShown(page);
@@ -536,6 +597,7 @@ async function main() {
       await checkPanels(page, server.origin, width);
       await checkViewOnly(page, server.origin, width);
       await checkScope(page, server.origin, width);
+      await checkDeleteHonesty(page, server.origin, width);
       for (const status of Object.keys(STATES)) await checkStatus(page, server.origin, width, status);
     }
     if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);

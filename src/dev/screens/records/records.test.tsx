@@ -6,7 +6,7 @@ import { useAppStore } from '@/stores/appStore';
 import DynamicField, { parseTypedNumber } from '@/pages/Records/components/DynamicField';
 import { formatNumberWithCommas, formatRangeValue, parseFormattedNumber } from '@/pages/Records/components/RangeField';
 import { recordRowDetail, recordRowName } from '@/pages/Records/components/TableView';
-import { salesRouted } from '@/pages/Records/RecordListPage';
+import { salesRouted } from '@/pages/Records/salesRouted';
 import type { AppModel, AppRecord, FieldType, ModelField } from '@/types';
 import { buildRecordsFixture, type RecordsFixtureStatus } from './fixture';
 

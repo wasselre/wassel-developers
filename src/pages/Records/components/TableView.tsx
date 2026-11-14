@@ -29,6 +29,7 @@ import { resolveLookupLabel } from '@/lib/mirrorResolver';
 import { rowById } from '@/lib/records/largeCollections';
 import { riyadhInputValue } from '@/lib/time/riyadhInput';
 import { formatDate } from '@/components/ui/standard/dates';
+import { DELETE_TEXT, salesRouted } from '../salesRouted';
 import { saveConflictText } from '@/lib/parties/errors';
 import { Button, IconButton } from '@/components/ui/standard/Button';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
@@ -145,6 +146,31 @@ export function recordRowDetail(record: AppRecord, fields: ModelField[], isAr: b
   const day = typeof source === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(source) ? source : riyadhInputValue(source).slice(0, 10);
   if (/^\d{4}-\d{2}-\d{2}$/.test(day)) parts.push(formatDate(day, new Date(), isAr ? 'ar' : 'en'));
   return parts.join(' · ');
+}
+
+/**
+ * The names the rows on one page use for their buttons (DG-UI-4): recordRowName, and when names repeat on the page,
+ * recordRowDetail before it. Shared by the table and the cards (never an id).
+ */
+export function useRowNames(model: AppModel, records: AppRecord[], titleField: ModelField | null, isAr: boolean) {
+  const models = useAppStore((s) => s.models);
+  const allRecords = useAppStore((s) => s.records);
+  const baseNames = useMemo(
+    () => new Map(records.map((r) => [r.id, recordRowName(r, titleField, { models, allRecords, model }, isAr)])),
+    [records, titleField, models, allRecords, model, isAr],
+  );
+  const repeated = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const name of baseNames.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
+    return counts;
+  }, [baseNames]);
+  const modelFields = useMemo(() => model.schema.sections.flatMap((section) => section.fields), [model]);
+  return (record: AppRecord) => {
+    const name = baseNames.get(record.id) ?? recordRowName(record, titleField, { models, allRecords, model }, isAr);
+    if ((repeated.get(name) ?? 0) < 2) return name;
+    const detail = recordRowDetail(record, modelFields, isAr);
+    return detail ? `${detail} · ${name}` : name;
+  };
 }
 
 function isEmptyValue(value: unknown): boolean {
@@ -323,23 +349,7 @@ export default function TableView({ model, records, onRowClick, onDelete, view, 
 
   /** The words a row's buttons use for it: its title field, a linked title read as the linked record's name. */
   const titleField = titleExpanded?.field ?? null;
-  // DG-UI-4: rows on this page that share a name also say their type and day, so their buttons can be told apart.
-  const baseNames = useMemo(
-    () => new Map(records.map((r) => [r.id, recordRowName(r, titleField, { models, allRecords, model }, isAr)])),
-    [records, titleField, models, allRecords, model, isAr],
-  );
-  const repeated = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const name of baseNames.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
-    return counts;
-  }, [baseNames]);
-  const modelFields = useMemo(() => model.schema.sections.flatMap((section) => section.fields), [model]);
-  const rowName = (record: AppRecord) => {
-    const name = baseNames.get(record.id) ?? recordRowName(record, titleField, { models, allRecords, model }, isAr);
-    if ((repeated.get(name) ?? 0) < 2) return name;
-    const detail = recordRowDetail(record, modelFields, isAr);
-    return detail ? `${detail} · ${name}` : name;
-  };
+  const rowName = useRowNames(model, records, titleField, isAr);
 
   const updateField = (fieldName: string, value: unknown) => {
     setEditData((prev) => ({ ...prev, [fieldName]: value }));
@@ -558,13 +568,25 @@ export default function TableView({ model, records, onRowClick, onDelete, view, 
                           data-record-open={record.id}
                           onClick={() => onRowClick(record)}
                         />
-                        {canEditFor(record) && (
+                        {canEditFor(record) && (salesRouted(model, record) ? (
+                          // DG-RV-2b: a follow-up sales routing assigned is held, with its reason under the button.
+                          <Button
+                            tone="quiet"
+                            icon={<Trash2 />}
+                            className="records-table__held-delete"
+                            aria-label={isAr ? `حذف ${rowName(record)}` : `Delete ${rowName(record)}`}
+                            disabledReason={DELETE_TEXT[isAr ? 'ar' : 'en'].routed}
+                            data-routed-delete={record.id}
+                          >
+                            {isAr ? 'حذف' : 'Delete'}
+                          </Button>
+                        ) : (
                           <IconButton
                             label={isAr ? `حذف ${rowName(record)}` : `Delete ${rowName(record)}`}
                             icon={<Trash2 />}
                             onClick={() => onDelete(record)}
                           />
-                        )}
+                        ))}
                       </>
                     )}
                   </div>

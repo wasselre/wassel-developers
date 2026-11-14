@@ -2,6 +2,7 @@ import { rowById } from '@/lib/records/largeCollections';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
+import { useRowNames } from './TableView';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { formatDate, normalizeDateValue, toDateValue } from '@/components/ui/standard/dates';
@@ -202,6 +203,9 @@ export default function CardView({ model, records, onCardClick, selectedIds, onT
   const titleEf = model.card_config.title_field_id ? expandedById.get(model.card_config.title_field_id) : undefined;
   const subtitleEf = model.card_config.subtitle_field_id ? expandedById.get(model.card_config.subtitle_field_id) : undefined;
   const badgeEf = model.card_config.badge_field_id ? expandedById.get(model.card_config.badge_field_id) : undefined;
+  // DG-UI-4a: the same names as the table's row buttons: the linked client for an empty title, type and day when
+  // repeated, never an id.
+  const rowName = useRowNames(model, records, titleEf?.kind === 'local' ? titleEf.field : null, isAr);
   const shownEfs = model.card_config.shown_field_ids
     .map((id) => expandedById.get(id))
     .filter((ef): ef is ExpandedField => Boolean(ef));
@@ -227,9 +231,9 @@ export default function CardView({ model, records, onCardClick, selectedIds, onT
       {records.map((record) => {
         const badgeOption = badgeEf ? badgeOptionForExpanded(badgeEf, record, allRecords, models, model) : null;
         const isSelected = selectionEnabled && selectedIds!.has(record.id);
-        const title = titleEf
-          ? displayExpandedField(titleEf, record, allRecords, models, model, isAr)
-          : `#${record.id.slice(0, 8)}`;
+        const name = rowName(record);
+        const shownTitle = titleEf ? displayExpandedField(titleEf, record, allRecords, models, model, isAr) : null;
+        const title = typeof shownTitle === 'string' && shownTitle.trim() && shownTitle.trim() !== '—' ? shownTitle : name;
         let created = '';
         try { created = formatDate(toDateValue(new Date(record.created_at)), new Date(), isAr ? 'ar' : 'en'); } catch { created = ''; }
 
@@ -251,7 +255,7 @@ export default function CardView({ model, records, onCardClick, selectedIds, onT
                     type="checkbox"
                     checked={isSelected}
                     onChange={() => onToggleSelect!(record.id)}
-                    aria-label={isAr ? `تحديد ${title}` : `Select ${title}`}
+                    aria-label={isAr ? `تحديد ${name}` : `Select ${name}`}
                   />
                 </label>
               )}

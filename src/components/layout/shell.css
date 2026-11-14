@@ -521,3 +521,36 @@
   margin-inline-end: var(--standard-space-12);
   font-size: var(--standard-text-14);
 }
+
+/* DF-UI-1: the computer bar stays one row. Only the current page's crumb (a record's name, which the h1 shows in full)
+   gives way: one line with an ellipsis, its full name in its tooltip. The back and the earlier crumbs stay whole. */
+.shell-bar--computer .shell-bar__breadcrumb {
+  min-width: 0;
+}
+
+.shell-bar--computer .shell-bar__breadcrumb ol {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.shell-bar--computer .shell-bar__breadcrumb li {
+  flex: none;
+  white-space: nowrap;
+}
+
+.shell-bar--computer .shell-bar__breadcrumb li:last-child {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.shell-bar--computer .shell-bar__breadcrumb [aria-current='page'] {
+  display: block;
+  max-width: 32ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shell-bar--computer .shell-bar__back {
+  flex: none;
+  white-space: nowrap;
+}

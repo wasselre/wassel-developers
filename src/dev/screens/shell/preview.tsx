@@ -51,14 +51,14 @@ if (!import.meta.env.DEV) throw new Error('Shell design preview is development-o
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
  */
 const params = new URLSearchParams(window.location.search);
-const SCREENS = ['sales', 'simple', 'simple-hidden', 'hr', 'property', 'property-today', 'legal', 'finance', 'client', 'new-client', 'followup', 'followup-elsewhere', 'records', 'record', 'record-new', 'project-new', 'project-edit', 'inventory', 'settings', 'whatsapp'] as const;
+const SCREENS = ['sales', 'simple', 'simple-hidden', 'hr', 'property', 'property-today', 'legal', 'finance', 'client', 'new-client', 'followup', 'followup-elsewhere', 'records', 'record', 'record-new', 'project-new', 'project-edit', 'project-long', 'inventory', 'settings', 'whatsapp'] as const;
 type Screen = typeof SCREENS[number];
 const screen: Screen = SCREENS.find((value) => value === params.get('screen')) ?? 'sales';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
 const ME = 'sample-user';
 // The app's own words (i18n) in the preview's language, as the app sets them on sign-in.
 void i18n.changeLanguage(language);
-const RECORD_SCREENS: readonly Screen[] = ['records', 'record', 'record-new', 'project-new', 'project-edit'];
+const RECORD_SCREENS: readonly Screen[] = ['records', 'record', 'record-new', 'project-new', 'project-edit', 'project-long'];
 const recordScreen = RECORD_SCREENS.includes(screen);
 
 const blocked = () => Promise.reject(new Error('The design preview makes no network requests.'));
@@ -113,6 +113,10 @@ const recordsFixture = buildRecordsFixture({ status: 'ready', access: 'edit' });
 /** A sample project (all_projects): its «مشروع جديد» and full form are the generic record form (D1-BW-1). */
 const projectsModel = recordsFixture.models.find((m) => m.name === 'all_projects')!;
 const sampleProjectId = recordsFixture.records[projectsModel.id]![0]!.id;
+/** DF-UI-1: a project with a long name (about 60 characters), opened from off its trail. */
+const LONG_PROJECT_ID = '77777777-0000-4000-8000-00000000feed';
+const LONG_PROJECT_NAME = 'مشروع تجريبي باسم طويل جدا للتحقق من شريط المسار - مرحلة 7';
+recordsFixture.records[projectsModel.id]!.push({ ...recordsFixture.records[projectsModel.id]![0]!, id: LONG_PROJECT_ID, data: { project_name: LONG_PROJECT_NAME } });
 if (recordScreen) {
   const fixture = recordsFixture;
   installAccessPreviewRpc(async (name) => {
@@ -179,6 +183,7 @@ const PATHS: Record<Screen, string> = {
   'record-new': `/model/${SAMPLE_MODEL}/new`,
   'project-new': '/model/all_projects/new',
   'project-edit': `/model/all_projects/${sampleProjectId}?generic=1`,
+  'project-long': `/model/all_projects/${LONG_PROJECT_ID}?generic=1&returnTo=%2Fprojects-inventory`,
   inventory: '/projects-inventory',
   settings: '/settings',
   whatsapp: '/sales-workspace/whatsapp',

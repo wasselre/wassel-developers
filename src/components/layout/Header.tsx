@@ -324,7 +324,7 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
                   event.preventDefault();
                   leaveTo(crumb.href!);
                 }}>{crumb.label}</a>
-                : <span aria-current="page">{crumb.label}</span>}
+                : <span aria-current="page" title={crumb.label}>{crumb.label}</span>}
             </li>
           </Fragment>
         ))}

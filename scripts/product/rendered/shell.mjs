@@ -81,6 +81,13 @@ const SCREENS = [
     crumbs: { ar: ['جميع المشاريع', 'مشروع تجريبي أ'], en: ['All Projects', 'مشروع تجريبي أ'] },
     title: { ar: 'مشروع تجريبي أ', en: 'مشروع تجريبي أ' },
   },
+  // DF-UI-1: a 60-character record name and a back off the trail: the computer bar stays one row, the back whole, and
+  // only the current crumb gives way (an ellipsis, its full name in the tooltip; the h1 shows it in full).
+  {
+    screen: 'project-long', framed: true, record: true, page: true, own: { ar: ['جميع المشاريع'], en: ['All Projects'] },
+    back: { ar: 'رجوع إلى المشاريع والمخزون', en: 'Back to Projects & Inventory' }, computerBack: true, longName: true,
+    title: { ar: 'مشروع تجريبي باسم طويل جدا للتحقق من شريط المسار - مرحلة 7', en: 'مشروع تجريبي باسم طويل جدا للتحقق من شريط المسار - مرحلة 7' },
+  },
   { screen: 'inventory', framed: true },
   { screen: 'settings', framed: false },
 ];
@@ -287,7 +294,9 @@ async function nothingCut(page, selector, label) {
       for (const element of scope.querySelectorAll('a, button, span, p, h1, li')) {
         const rect = element.getBoundingClientRect();
         if (rect.width === 0 || rect.height === 0) continue;
-        if (element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).overflow !== 'visible') {
+        // The current crumb may end in an ellipsis on purpose: its full name is its tooltip and the page's h1 (DF-UI-1).
+        const shortened = element.matches('.shell-bar__breadcrumb [aria-current="page"]') && element.getAttribute('title') === element.textContent?.trim();
+        if (!shortened && element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).overflow !== 'visible') {
           found.push(element.textContent?.trim().slice(0, 30));
         }
         // Inside the viewport, sideways.
@@ -299,7 +308,7 @@ async function nothingCut(page, selector, label) {
   if (cut.length) throw new Error(`${label}: cut-off ${cut.slice(0, 5).join(', ')}`);
 }
 
-async function checkScreen(browser, { screen, framed, record, tabs, active, back, crumbs, title, own: ownNames, page: realPage, today, computerBack }, [width, height], lang) {
+async function checkScreen(browser, { screen, framed, record, tabs, active, back, crumbs, title, own: ownNames, page: realPage, today, computerBack, longName }, [width, height], lang) {
   const phone = width < 768;
   const label = `${screen} ${width}x${height} ${lang}`;
   const opened = await openPage(browser, width, height, `screen=${screen}${lang === 'en' ? '&lang=en' : ''}`);
@@ -360,6 +369,18 @@ async function checkScreen(browser, { screen, framed, record, tabs, active, back
       throw new Error(`${label}: the computer bar's back is ${JSON.stringify(facts.back)}, expected ${computerBack ? back[lang] : 'none (the breadcrumb leads back)'}`);
     } else if (facts.rowHeight > 72) {
       throw new Error(`${label}: computer bar ${facts.rowHeight}px tall, one row expected`);
+    }
+    if (longName && !phone) {
+      const parts = await page.evaluate(() => {
+        const back = document.querySelector('.shell-bar__back span');
+        const current = document.querySelector('.shell-bar__breadcrumb [aria-current="page"]');
+        return {
+          backCut: back ? back.scrollWidth > back.clientWidth + 1 || back.getBoundingClientRect().width === 0 : true,
+          crumbTitle: current?.getAttribute('title') ?? '', crumbText: current?.textContent?.trim() ?? '',
+        };
+      });
+      if (parts.backCut) throw new Error(`${label}: the bar's back is cut (DF-UI-1)`);
+      if (parts.crumbTitle !== title[lang]) throw new Error(`${label}: the current crumb's tooltip is «${parts.crumbTitle}», expected the full name (DF-UI-1)`);
     }
     if (!phone) {
       // Room to spare: the bar's start (back and breadcrumb, or the title) needs at least 40 px less than it has, so

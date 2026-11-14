@@ -43,8 +43,9 @@ if (!import.meta.env.DEV) throw new Error('The records preview is development-on
  *   ?status=loading|empty|failed             the list's other states (S1–S3; the route guard owns no-access)
  *   ?scope=late|failed|none                  workspace access still loading (window.recordsPreview.accessReady()
  *                                            brings it), its read failing until window.recordsPreview.accessUp(),
- *                                            or loaded without the sample record type (DB-BW-1); the older account
- *                                            profile opens nothing
+ *                                            or (none) a person who may view and create only the records they
+ *                                            created, and created none of these (DB-BW-1, D2-UI-2); for late and
+ *                                            failed the older account profile opens nothing
  *   ?access=view                             may view but not change (no save, no delete, no import or export)
  *   ?save=refuse|queue                       what every save answers (refused, or kept on this device)
  *   ?lang=en                                 English
@@ -89,7 +90,14 @@ window.WebSocket = class {
 
 void i18n.changeLanguage(language);
 const fixture = buildRecordsFixture({ status, access });
-if (scope === 'none') fixture.access.model_grants = fixture.access.model_grants.filter((grant) => grant.model !== SAMPLE_MODEL);
+// ?scope=none: the account profile decides (the loaded access belongs to someone else), and it opens the sample
+// record type for viewing and creating, scoped to «records I created» — none of the samples.
+if (scope === 'none') fixture.access.user_id = '77777777-0000-4000-8000-00000000ffff';
+const ownOnly = [{
+  model_id: SAMPLE_MODEL_ID,
+  permissions: ['view', 'create'],
+  view_scope: { mode: 'filtered', conditions: [{ id: 'own', field: { kind: 'created_by' }, operator: 'equals', source: { kind: 'current_user' } }] },
+}];
 installAccessPreviewRpc(async (name) => {
   if (name === 'app_access_me') {
     if (accessDown) throw new Error('The sample access read is down.');
@@ -122,7 +130,7 @@ useAppStore.setState({
   records: fixture.records,
   users: fixture.users,
   // Before workspace access loads, permissions come from the older account profile; here it opens no record type.
-  profiles: scope ? fixture.profiles.map((profile) => ({ ...profile, is_admin: false, model_permissions: [] })) : fixture.profiles,
+  profiles: scope ? fixture.profiles.map((profile) => ({ ...profile, is_admin: false, model_permissions: scope === 'none' ? ownOnly : [] })) : fixture.profiles,
   views: fixture.views,
   currentUserId: fixture.currentUserId,
   previewProfileId: null,

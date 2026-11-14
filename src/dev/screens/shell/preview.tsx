@@ -51,14 +51,14 @@ if (!import.meta.env.DEV) throw new Error('Shell design preview is development-o
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
  */
 const params = new URLSearchParams(window.location.search);
-const SCREENS = ['sales', 'simple', 'simple-hidden', 'hr', 'property', 'property-today', 'legal', 'finance', 'client', 'new-client', 'followup', 'followup-elsewhere', 'records', 'record', 'record-new', 'project-new', 'project-edit', 'project-long', 'inventory', 'settings', 'whatsapp'] as const;
+const SCREENS = ['sales', 'simple', 'simple-hidden', 'hr', 'property', 'property-today', 'legal', 'finance', 'client', 'client-elsewhere', 'new-client', 'followup', 'followup-elsewhere', 'records', 'record', 'record-new', 'record-missing', 'project-new', 'project-edit', 'project-long', 'inventory', 'settings', 'whatsapp'] as const;
 type Screen = typeof SCREENS[number];
 const screen: Screen = SCREENS.find((value) => value === params.get('screen')) ?? 'sales';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
 const ME = 'sample-user';
 // The app's own words (i18n) in the preview's language, as the app sets them on sign-in.
 void i18n.changeLanguage(language);
-const RECORD_SCREENS: readonly Screen[] = ['records', 'record', 'record-new', 'project-new', 'project-edit', 'project-long'];
+const RECORD_SCREENS: readonly Screen[] = ['records', 'record', 'record-new', 'record-missing', 'project-new', 'project-edit', 'project-long'];
 const recordScreen = RECORD_SCREENS.includes(screen);
 
 const blocked = () => Promise.reject(new Error('The design preview makes no network requests.'));
@@ -175,12 +175,16 @@ const PATHS: Record<Screen, string> = {
   finance: '/finance/bills',
   client: '/model/clients/sample-client?returnTo=%2Fsales-workspace%2Fclients',
   'new-client': '/model/clients/new?returnTo=%2Fsales-workspace%2Fclients',
+  // A client opened from a follow-up (off its trail): the page's own «رجوع» is its only back on a computer (DF-RV-1).
+  'client-elsewhere': '/model/clients/sample-client?returnTo=%2Fmodel%2Ffollowups%2Fsample-task',
   followup: '/model/followups/sample-task?returnTo=%2Fsales-workspace%2Fwork-queue',
   // Opened from somewhere off its trail (Sales › My Work): a computer shows the bar's back too (D1-BW-3).
   'followup-elsewhere': '/model/followups/sample-task?returnTo=%2Fprojects-inventory',
   records: `/model/${SAMPLE_MODEL}`,
   record: `/model/${SAMPLE_MODEL}/${sampleRecordId(1)}`,
   'record-new': `/model/${SAMPLE_MODEL}/new`,
+  // A record this person cannot see (not in the store): not found, never «زيارة جديدة» over a blank form (DF-RV-3).
+  'record-missing': `/model/${SAMPLE_MODEL}/77777777-0000-4000-8000-0000000fffff`,
   'project-new': '/model/all_projects/new',
   'project-edit': `/model/all_projects/${sampleProjectId}?generic=1`,
   'project-long': `/model/all_projects/${LONG_PROJECT_ID}?generic=1&returnTo=%2Fprojects-inventory`,
@@ -260,7 +264,13 @@ function Body() {
   }
   if (pathname.startsWith('/model/followups/')) return <FollowupStandIn />;
   if (pathname.startsWith('/model/clients/new')) return <><PageTop title={ar ? 'عميل جديد' : 'New client'} phone={narrow} />{sample}</>;
-  if (pathname.startsWith('/model/clients/')) return <><PageTop title={ar ? 'عميل تجريبي باسم طويل' : 'A sample client with a long name'} phone={narrow} />{sample}</>;
+  if (pathname.startsWith('/model/clients/')) {
+    // As ClientDetailPage: its own «رجوع» on a computer (the phone bar carries back there).
+    return <>
+      {!narrow && <div className="client-page__top-row"><button type="button" className="standard-button standard-button--quiet">{ar ? 'رجوع' : 'Back'}</button></div>}
+      <PageTop title={ar ? 'عميل تجريبي باسم طويل' : 'A sample client with a long name'} phone={narrow} />{sample}
+    </>;
+  }
   if (pathname.startsWith('/projects-inventory')) return <><PageTop title={ar ? 'المشاريع والمخزون' : 'Projects & Inventory'} phone={narrow} />{sample}</>;
   // An older page that still has its title in the bar.
   return sample;

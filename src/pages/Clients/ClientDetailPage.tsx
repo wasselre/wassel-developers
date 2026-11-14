@@ -86,6 +86,8 @@ const TEXT = {
     unretiredDone: (name: string) => `أعدنا تنشيط ${name}. التراجع يعيده متقاعدًا ويُلغي أي متابعة جديدة.`,
     followupCreated: 'تم إنشاء المتابعة',
     followupAdded: (name: string) => `أُضيفت متابعة جديدة لـ\u2068${name}\u2069.`,
+    followupAddedRouted: (name: string) => `أُضيفت متابعة جديدة لـ\u2068${name}\u2069، وتُسند حسب توزيع المبيعات.`,
+    followupAddedTo: (name: string, rep: string) => `أُضيفت متابعة جديدة لـ\u2068${name}\u2069، وأُسندت إلى \u2068${rep}\u2069.`,
     appointmentCreated: 'تم إنشاء الموعد',
     loading: 'جارٍ تحميل ملف العميل',
     failed: 'تعذّر فتح ملف العميل: إعداد العملاء غير موجود. لم يتغير شيء. أعد المحاولة أو اطلب المساعدة من مدير مساحة العمل.',
@@ -134,6 +136,8 @@ const TEXT = {
     followupCreated: 'Follow-up created',
     // The name is isolated (FSI … PDI), so an Arabic name reads in order inside the English line.
     followupAdded: (name: string) => `New follow-up added for \u2068${name}\u2069.`,
+    followupAddedRouted: (name: string) => `New follow-up added for \u2068${name}\u2069; sales routing assigns the rep.`,
+    followupAddedTo: (name: string, rep: string) => `New follow-up added for \u2068${name}\u2069, assigned to \u2068${rep}\u2069.`,
     appointmentCreated: 'Appointment created',
     loading: 'Loading the client',
     failed: 'Clients model not found. Nothing changed. Try again, or ask your workspace manager.',
@@ -275,6 +279,8 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
   const [toolsOpen, setToolsOpen] = useState(false);
   const [confirmRetire, setConfirmRetire] = useState(false);
   const [notice, setNotice] = useState('');
+  /** The follow-up just added from «متابعة جديدة», whose routed rep the notice names once the store has it. */
+  const [addedFollowup, setAddedFollowup] = useState<string | null>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!notice) return;
@@ -329,6 +335,16 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
     ? phoneFieldSlugs(clientsModel).map((slug) => nonEmptyString(client.data[slug])).filter((p): p is string => !!p)
     : [];
   const followupsModelId = models.find((m) => m.name === 'followups')?.id;
+  // DG-BW-1: once the store holds the added follow-up with the rep routing gave it, the notice names that rep.
+  const addedRepId = addedFollowup && followupsModelId
+    ? (records[followupsModelId] ?? []).find((r) => r.id === addedFollowup)?.data.sales_rep
+    : undefined;
+  const addedRep = typeof addedRepId === 'string' ? users.find((u) => u.id === addedRepId) : undefined;
+  const addedRepName = addedRep ? ((lang === 'ar' ? addedRep.name_ar : addedRep.name_en) || addedRep.name_en || addedRep.name_ar || '') : '';
+  useEffect(() => {
+    if (addedFollowup && addedRepName) setNotice(t.followupAddedTo(name, addedRepName));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the routed rep arrives
+  }, [addedFollowup, addedRepName]);
   const appointmentsModelId = models.find((m) => m.name === 'appointments')?.id;
   const fuClientSlug = clientsModel ? clientLookupSlug(followupsModelId, models, clientsModel.id) : null;
   const apptClientSlug = clientsModel ? clientLookupSlug(appointmentsModelId, models, clientsModel.id) : null;
@@ -591,12 +607,13 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
           clientId={client.id}
           clientName={view.name}
           phone={phones[0] ?? null}
-          salesRep={view.ownerId ?? currentUserId ?? null}
           onClose={() => setShowFollowupModal(false)}
-          onSaved={(_id, status) => {
+          onSaved={(id, status) => {
             setShowFollowupModal(false);
             // D2-UI-4: said in the page's pinned notice (above the phone's contact bar), naming the client; no toast.
-            setNotice(status === 'queued' ? t.queued : t.followupAdded(name));
+            // DG-BW-1: routing assigns the rep; the notice names the one the record got once the store has it.
+            setNotice(status === 'queued' ? t.queued : t.followupAddedRouted(name));
+            if (status === 'saved') setAddedFollowup(id);
           }}
         />
       )}

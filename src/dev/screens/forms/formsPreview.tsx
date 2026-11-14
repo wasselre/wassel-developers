@@ -93,7 +93,12 @@ useAppStore.setState({
     saves.push(record);
     if (saveMode === 'refuse') return { status: 'conflict', kind: 'hard_stop', message: 'Permission required' };
     if (saveMode === 'queued') return { status: 'queued' };
-    useAppStore.setState((state) => ({ records: { ...state.records, [record.model_id]: [...(state.records[record.model_id] ?? []), record] } }));
+    // Like the server's sales routing, a new follow-up gets a rep the form did not send (DG-BW-1).
+    const state0 = useAppStore.getState();
+    const routed = state0.models.find((m) => m.name === 'followups')?.id === record.model_id
+      ? { ...record, data: { ...record.data, sales_rep: state0.users.find((u) => u.id !== state0.currentUserId && u.is_active)?.id } }
+      : record;
+    useAppStore.setState((state) => ({ records: { ...state.records, [record.model_id]: [...(state.records[record.model_id] ?? []), routed] } }));
     return { status: 'saved', record };
   },
 } as never);
@@ -165,15 +170,11 @@ function FollowupHost() {
   const isAr = lang === 'ar';
   const [open, setOpen] = React.useState(true);
   const [saved, setSaved] = React.useState('');
-  const users = useAppStore((state) => state.users);
-  const currentUserId = useAppStore((state) => state.currentUserId);
   const models = useAppStore((state) => state.models);
   const clients = useAppStore((state) => state.records[state.models.find((m) => m.name === 'clients')?.id ?? ''] ?? []);
   const client = clients[0];
   const followups = models.find((m) => m.name === 'followups');
   const clientSlug = followups?.schema.sections.flatMap((section) => section.fields).find((f) => f.type === 'lookup' && f.name === 'client_id')?.name ?? null;
-  // The client's owner: another sample person, so the check sees the rep start as the owner, not the person adding it.
-  const owner = users.find((u) => u.id !== currentUserId && u.is_active)?.id ?? currentUserId;
   if (!client) return null;
   return (
     <section className="design-screens__destination" aria-labelledby="followup-host-title">
@@ -187,7 +188,6 @@ function FollowupHost() {
           clientId={client.id}
           clientName={String(client.data.client_name ?? '')}
           phone={String(client.data.phone_number ?? '') || null}
-          salesRep={owner}
           onClose={() => setOpen(false)}
           onSaved={(savedId, how) => { setOpen(false); setSaved(`${savedId}:${how}`); }}
         />

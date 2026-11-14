@@ -98,9 +98,17 @@ useAppStore.setState({
   saveRecord: async (record: AppRecord) => {
     asked.saves.push(structuredClone(record.data));
     if (saveFails) return refused;
-    useAppStore.setState((state) => ({
-      records: { ...state.records, [record.model_id]: (state.records[record.model_id] ?? []).map((r) => (r.id === record.id ? { ...record, version: (r.version ?? 1) + 1 } : r)) },
-    }));
+    useAppStore.setState((state) => {
+      const list = state.records[record.model_id] ?? [];
+      if (list.some((r) => r.id === record.id)) {
+        return { records: { ...state.records, [record.model_id]: list.map((r) => (r.id === record.id ? { ...record, version: (r.version ?? 1) + 1 } : r)) } };
+      }
+      // A new follow-up gets its rep from sales routing, as on the server (DG-BW-1): another sample person.
+      const routed = state.models.find((m) => m.name === 'followups')?.id === record.model_id
+        ? { ...record, version: 1, data: { ...record.data, sales_rep: state.users.find((u) => u.id !== state.currentUserId && u.is_active)?.id } }
+        : { ...record, version: 1 };
+      return { records: { ...state.records, [record.model_id]: [...list, routed] } };
+    });
     return { status: 'saved' };
   },
   openChatComposer: (request: unknown) => { asked.composer.push(request); },

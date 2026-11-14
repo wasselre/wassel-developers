@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AppModel, ModelField } from '@/types';
-import { coverageSlot, coverageSpan, outsideCoverage, PICKER_SPAN, missingQuickFollowupField, nextWorkingSlot, quickFollowupChanged, quickFollowupDefaults } from './QuickFollowupModal';
+import { coverageSlot, coverageSpan, optionLabel, outsideCoverage, PICKER_SPAN, riyadhDayStart, missingQuickFollowupField, nextWorkingSlot, quickFollowupChanged, quickFollowupDefaults } from './QuickFollowupModal';
 
 /** A UTC instant from a Riyadh wall-clock time (UTC+3). */
 const riyadh = (wall: string) => new Date(`${wall}:00+03:00`);
@@ -38,6 +38,26 @@ describe('a time outside Sales coverage can still be chosen (D2-BW-4)', () => {
     // Past the coverage that was read nothing is known: no mark.
     expect(outsideCoverage('2026-12-20T09:00', windows)).toBe(false);
   });
+  it('a time earlier today, before the first window, is outside when the read started at the start of today (DG-UI-2)', () => {
+    const now = riyadh('2026-11-14T06:30');
+    const from = riyadhDayStart(now).getTime();
+    expect(from).toBe(riyadh('2026-11-14T00:00').getTime());
+    const windows = salesDays('2026-11-14', 3);
+    const range = { from, to: now.getTime() + 14 * 86_400_000 };
+    expect(outsideCoverage('2026-11-14T09:00', windows, range)).toBe(true);
+    expect(outsideCoverage('2026-11-14T16:30', windows, range)).toBe(false);
+    // Without the range, the first window bounds what is known (the old behaviour this case guards against).
+    expect(outsideCoverage('2026-11-14T09:00', windows)).toBe(false);
+  });
+});
+
+describe('type labels never show a raw key', () => {
+  it('reads a key as words, or uses the other language when it is a real label', () => {
+    expect(optionLabel({ value: 'no_show_recovery_call', label_ar: 'استعادة بعد عدم الحضور', label_en: 'no_show_recovery_call' }, false)).toBe('No show recovery call');
+    expect(optionLabel({ value: 'no_show_recovery_call', label_ar: 'استعادة بعد عدم الحضور', label_en: 'no_show_recovery_call' }, true)).toBe('استعادة بعد عدم الحضور');
+    expect(optionLabel({ value: 'x_y', label_ar: '', label_en: 'WhatsApp follow-up' }, true)).toBe('WhatsApp follow-up');
+    expect(optionLabel({ value: 'call', label_ar: 'مكالمة', label_en: 'Call' }, false)).toBe('Call');
+  });
 });
 
 describe('without coverage, the fallback is the next working slot', () => {
@@ -65,13 +85,13 @@ const model = {
 } as unknown as AppModel;
 
 describe('what the short form starts with', () => {
-  it('fills the client, its phone, open and the client\'s owner; nothing internal (the time follows the coverage)', () => {
-    const data = quickFollowupDefaults({ model, clientSlug: 'client_id', clientId: 'c1', phone: '+966500000001', salesRep: 'u-owner' });
-    expect(data).toEqual({ client_id: 'c1', phone_number: '+966500000001', followup_status: 'open', sales_rep: 'u-owner' });
+  it('fills the client, its phone and open; no rep (routing assigns it, DG-BW-1) and nothing internal', () => {
+    const data = quickFollowupDefaults({ model, clientSlug: 'client_id', clientId: 'c1', phone: '+966500000001' });
+    expect(data).toEqual({ client_id: 'c1', phone_number: '+966500000001', followup_status: 'open' });
   });
 
   it('names the first required field still empty (starred in the form), and none once filled', () => {
-    const fields = model.schema.sections[0]!.fields.filter((f) => ['followup_type', 'scheduled_datetime', 'sales_rep'].includes(f.name));
+    const fields = model.schema.sections[0]!.fields.filter((f) => ['followup_type', 'scheduled_datetime'].includes(f.name));
     expect(missingQuickFollowupField(fields, { scheduled_datetime: '2026-11-15T12:30' })?.name).toBe('followup_type');
     expect(missingQuickFollowupField(fields, { followup_type: [], scheduled_datetime: '2026-11-15T12:30' })?.name).toBe('followup_type');
     expect(missingQuickFollowupField(fields, { followup_type: ['call'], scheduled_datetime: '2026-11-15T12:30' })).toBeNull();

@@ -712,9 +712,9 @@ async function checkVisitChat(browser) {
 
 // ---- «متابعة جديدة» from the client page (DB-BW-5, DB-BW-6) ----------------------------------------------------
 const FOLLOWUP_TEXT = {
-  ar: { title: 'متابعة جديدة', save: 'حفظ المتابعة', type: 'نوع المتابعة', when: 'موعد المتابعة المجدول', who: 'مندوب المبيعات',
+  ar: { title: 'متابعة جديدة', save: 'حفظ المتابعة', type: 'نوع المتابعة', when: 'موعد المتابعة المجدول', routed: 'تُسند حسب توزيع المبيعات',
     pickType: 'اختر نوع المتابعة', keep: 'أكمل التعديل', confirmWhen: 'تأكيد موعد المتابعة', discard: 'إغلاق دون حفظ', ask: 'لم تُحفظ المتابعة بعد.', refused: 'لم تُحفظ المتابعة:' },
-  en: { title: 'New follow-up', save: 'Save follow-up', type: 'Follow-up Type', when: 'Scheduled Follow-up', who: 'Sales Rep',
+  en: { title: 'New follow-up', save: 'Save follow-up', type: 'Follow-up Type', when: 'Scheduled Follow-up', routed: 'assigned by sales routing',
     pickType: 'Choose Follow-up Type', keep: 'Keep editing', confirmWhen: 'Confirm the follow-up time', discard: 'Close without saving', ask: 'The follow-up is not saved yet.', refused: 'The follow-up was not saved:' },
 };
 /** Fields the full record form keeps and this short form must not show. */
@@ -734,7 +734,7 @@ async function checkQuickFollowup(browser, width, height, lang) {
   const { controls, overflow, contrast } = await checkBasics(page, label, width, 1);
   // Exactly type, when and who, from the real follow-ups record type: any other field fails (D2-RV-2).
   const triggers = (await surface.locator('[data-picker-trigger] .standard-picker-trigger__label').allTextContents()).map((x) => x.trim());
-  const expected = [`${t.type} *`, `${t.when} *`, t.who];
+  const expected = [`${t.type} *`, `${t.when} *`];
   if (JSON.stringify(triggers) !== JSON.stringify(expected)) throw new Error(`${label}: fields ${triggers.join(' | ')}, expected ${expected.join(' | ')}`);
   if (await surface.locator('input:not([type="hidden"]), textarea, [role="radiogroup"], [role="group"]').count()) throw new Error(`${label}: an unexpected field is in the pop-up`);
   if (await page.locator('select, input[type="date"], input[type="time"], input[type="datetime-local"]').count()) throw new Error(`${label}: a browser box is in the pop-up`);
@@ -745,8 +745,23 @@ async function checkQuickFollowup(browser, width, height, lang) {
   // The time starts in the Sales coverage (21:30–23:30 in the sample) and the rep on the client's owner.
   const whenTrigger = surface.locator('.standard-date-time-picker [data-picker-trigger]');
   if (await whenTrigger.locator('.standard-picker-trigger__value--empty').count()) throw new Error(`${label}: the time starts empty`);
-  const whoTrigger = surface.locator('[data-picker-trigger]').filter({ hasText: t.who });
-  if (await whoTrigger.locator('.standard-picker-trigger__value--empty').count()) throw new Error(`${label}: the rep starts empty`);
+  // DG-BW-1: no rep picker; the form says sales routing assigns it.
+  if (!(await surface.locator('[data-quick-followup-routed]').textContent()).includes(t.routed)) throw new Error(`${label}: the form does not say routing assigns the rep`);
+  // DG-UI-3: the time picker opens with its day line, full value and «تعديل التاريخ» in view above the times.
+  await whenTrigger.click();
+  const head = page.locator('.standard-picker__time-head');
+  await expectVisible(head, `${label}: the time picker has no day line`);
+  await settle(page, `${label}-time`);
+  const shown = await head.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const back = el.querySelector('.standard-picker__back')?.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height - 2, 12));
+    return { top: r.top, bottom: r.bottom, vh: window.innerHeight, back: !!back && back.height > 0, onTop: !!hit && el.contains(hit) };
+  });
+  if (shown.top < 0 || shown.bottom > shown.vh || !shown.back || !shown.onTop) throw new Error(`${label}: the day line is not in view above the times (${JSON.stringify(shown)})`);
+  if (!/\d/.test(await head.locator('.standard-picker__summary').textContent())) throw new Error(`${label}: the day line does not write the full value`);
+  await page.keyboard.press('Escape');
+  await head.waitFor({ state: 'detached' });
   // Without a type, «حفظ المتابعة» is held and says why under itself, in the pop-up (not in a toast).
   if (!await surface.locator('button[data-tone="main"]').isDisabled()) throw new Error(`${label}: saving is open without a type`);
   await expectVisible(surface.locator('.standard-button__reason').filter({ hasText: t.pickType }), `${label}: the held save does not say why`);
@@ -808,7 +823,7 @@ async function checkQuickFollowup(browser, width, height, lang) {
   const data = record?.data ?? {};
   if (data.followup_status !== 'open') throw new Error(`${label}: status ${JSON.stringify(data.followup_status)}`);
   if (!data.client_id || !Array.isArray(data.followup_type) || data.followup_type[0] !== 'sample_type_5') throw new Error(`${label}: saved ${JSON.stringify(data)}`);
-  if (!data.sales_rep || data.sales_rep === AGENT) throw new Error(`${label}: the rep is not the client's owner (${data.sales_rep})`);
+  if ('sales_rep' in data) throw new Error(`${label}: the form sent a rep (${data.sales_rep}); routing assigns it`);
   // D2-RV-1: saved with the Riyadh offset, on a half hour inside the coverage, at least an hour away. The sample
   // coverage (21:30–23:30) is out of the fallback rule's reach (10:00–21:00), so this fails on the old rule at any hour.
   const at = /^\d{4}-\d{2}-\d{2}T(\d{2}):(00|30):00\+03:00$/.exec(data.scheduled_datetime ?? '');
@@ -819,7 +834,7 @@ async function checkQuickFollowup(browser, width, height, lang) {
   if ('notes' in data || 'outcome_notes' in data) throw new Error(`${label}: saved a note field`);
   for (const key of INTERNAL) if (key in data) throw new Error(`${label}: saved the internal field ${key}`);
   await expectVisible(page.locator('[data-saved-followup]'), `${label}: the caller was not told it saved`);
-  console.log(`ok ${label}: ${isPhone(width) ? 'bottom sheet' : 'centred card'}, one-main-button (1), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked} text nodes); type, when and who only, required starred, open by default, the owner's, the next Sales coverage slot saved with +03:00; Escape closes the picker first, a changed form asks before closing and keeps the typing`);
+  console.log(`ok ${label}: ${isPhone(width) ? 'bottom sheet' : 'centred card'}, one-main-button (1), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked} text nodes); type and when only (routing assigns the rep, none sent), required starred, open by default, the next Sales coverage slot saved with +03:00; Escape closes the picker first, a changed form asks before closing and keeps the typing`);
   await close(opened, label);
 
   // A refusal stays in the pop-up, in words, with what was chosen.

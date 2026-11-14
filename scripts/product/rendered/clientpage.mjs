@@ -451,9 +451,9 @@ async function checkVisitTool(page, origin, width, height, lang) {
 /** «متابعة جديدة» and «موعد جديد» from the client page: the retired gate, the saved result, and the old-Modal nesting. */
 const FU = {
   ar: { followupRetired: 'العميل متقاعد: أعده بـ«إعادة تنشيط» أولاً، ثم أضف المتابعة.', appointmentRetired: 'العميل متقاعد: أعده بـ«إعادة تنشيط» أولاً، ثم أضف الموعد.',
-    quickTitle: 'متابعة جديدة', pickType: 'اختر نوع المتابعة', added: 'أُضيفت متابعة جديدة لـ', ask: 'لم تُحفظ المتابعة بعد.', discard: 'إغلاق دون حفظ', cancel: 'إلغاء', created: 'تم إنشاء المتابعة' },
+    quickTitle: 'متابعة جديدة', pickType: 'اختر نوع المتابعة', added: 'أُضيفت متابعة جديدة لـ', assignedTo: 'وأُسندت إلى', ask: 'لم تُحفظ المتابعة بعد.', discard: 'إغلاق دون حفظ', cancel: 'إلغاء', created: 'تم إنشاء المتابعة' },
   en: { followupRetired: 'This client is retired: bring them back with “Un-retire” first, then add the follow-up.', appointmentRetired: 'This client is retired: bring them back with “Un-retire” first, then add the appointment.',
-    quickTitle: 'New follow-up', pickType: 'Choose Follow-up Type', added: 'New follow-up added for', ask: 'The follow-up is not saved yet.', discard: 'Close without saving', cancel: 'Cancel', created: 'Follow-up created' },
+    quickTitle: 'New follow-up', pickType: 'Choose Follow-up Type', added: 'New follow-up added for', assignedTo: 'assigned to', ask: 'The follow-up is not saved yet.', discard: 'Close without saving', cancel: 'Cancel', created: 'Follow-up created' },
 };
 
 async function checkFollowupTools(page, origin, width, height, lang) {
@@ -500,8 +500,11 @@ async function checkFollowupTools(page, origin, width, height, lang) {
   await page.locator('.standard-overlay__surface button[data-tone="main"]').click();
   await quick.waitFor({ state: 'detached' });
   try {
-    await page.locator('.client-page__notice').filter({ hasText: f.added }).filter({ hasText: name }).first().waitFor({ state: 'visible', timeout: 15000 });
-  } catch { throw new Error(`${label}: the saved follow-up is not said in the page notice with «${name}»`); }
+    await page.locator('.client-page__notice').filter({ hasText: f.added }).filter({ hasText: name }).filter({ hasText: f.assignedTo }).first().waitFor({ state: 'visible', timeout: 15000 });
+  } catch { throw new Error(`${label}: the saved follow-up is not said in the page notice with «${name}» and the routed rep`); }
+  // DG-BW-1: the form sends no rep; routing sets it, and the notice names the rep the record got.
+  const sent = await page.evaluate(() => window.clientPagePreview.asked.saves.at(-1));
+  if (sent && 'sales_rep' in sent) throw new Error(`${label}: the short form sent a rep (${sent.sales_rep})`);
   if (await page.locator('.wassel-toasts').getByText(f.created).count()) throw new Error(`${label}: the saved follow-up is also a toast`);
   if (isPhone(width)) {
     const notice = await page.locator('.client-page__notice').first().boundingBox();

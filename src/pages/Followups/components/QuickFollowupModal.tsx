@@ -16,22 +16,27 @@ import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
 import { Overlay } from '@/components/ui/standard/Overlay';
-import { SearchPicker, type SearchOption } from '@/components/ui/standard/SearchPicker';
+import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { RIYADH_TZ_OFFSET_HOURS } from '@/lib/dateFormat';
 import { supabase } from '@/lib/supabase';
 import { riyadhInputValue, withRiyadhOffset } from '@/lib/time/riyadhInput';
-import { filterEligibleAssignees } from '@/lib/assigneeEligibility';
 import { saveRefusalReason } from '@/lib/parties/errors';
 import { useAutoFill } from '@/pages/Records/hooks/useAutoFill';
 import { useAutoLink } from '@/pages/Records/hooks/useAutoLink';
 import { findDuplicateRecord } from '@/pages/Records/utils/findDuplicateRecord';
 import { useAppStore } from '@/stores/appStore';
-import type { AppModel, AppRecord, ModelField, User } from '@/types';
+import type { AppModel, AppRecord, ModelField } from '@/types';
 import '../followups.css';
 import './QuickFollowupModal.css';
 
 /** The follow-up fields this form shows, by their names in the follow-ups model. */
-export const QUICK_FOLLOWUP_FIELDS = { type: 'followup_type', when: 'scheduled_datetime', who: 'sales_rep' } as const;
+export const QUICK_FOLLOWUP_FIELDS = { type: 'followup_type', when: 'scheduled_datetime' } as const;
+/**
+ * The rep is not chosen here (DG-BW-1): sales routing (the duty roster and the service rules) sets `sales_rep` on the
+ * server whatever the form sends, so the form says so and sends none. Whether a person's choice should win is owner
+ * decision OD-5.
+ */
+const ROUTED_FIELD = 'sales_rep';
 
 /**
  * The fallback hours, used only when the company has no Sales coverage configured (or it cannot be read): 10:00–21:00
@@ -115,15 +120,36 @@ export function coverageSlot(now: Date, windows: CoverageWindow[]): string | nul
  * (D2-BW-4). Only the suggested time follows the coverage. */
 export const PICKER_SPAN = { from: '00:00', to: '23:45' } as const;
 
-/** Whether a picked Riyadh wall-clock time falls outside every coverage window (no windows: never). */
-export function outsideCoverage(value: string, windows: CoverageWindow[] | null): boolean {
+/** The start of the Riyadh day an instant falls in. */
+export function riyadhDayStart(now: Date): Date {
+  return new Date(Date.parse(`${riyadhWall(now.getTime()).slice(0, 10)}T00:00:00+03:00`));
+}
+
+/**
+ * Whether a picked Riyadh wall-clock time falls outside every coverage window. `range` is what was read: inside it,
+ * a time in no window is outside (also earlier today, before the first window, DG-UI-2); beyond it nothing is known.
+ * No windows: never.
+ */
+export function outsideCoverage(value: string, windows: CoverageWindow[] | null, range?: { from: number; to: number }): boolean {
   if (!windows?.length || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return false;
   const at = Date.parse(`${value}:00+03:00`);
-  const first = Math.min(...windows.map((w) => w.start));
-  const last = Math.max(...windows.map((w) => w.end));
-  // Beyond the coverage that was read, nothing is known: say nothing.
-  if (at < first || at >= last) return false;
+  const from = range?.from ?? Math.min(...windows.map((w) => w.start));
+  const to = range?.to ?? Math.max(...windows.map((w) => w.end));
+  if (at < from || at >= to) return false;
   return !windows.some((w) => at >= w.start && at < w.end);
+}
+
+/** An option label that is a raw key ("no_show_recovery_call") reads as words instead. */
+export function optionLabel(option: { value: string; label_ar?: string; label_en?: string }, isAr: boolean): string {
+  const key = /^[a-z0-9]+(?:_[a-z0-9]+)+$/;
+  const own = (isAr ? option.label_ar : option.label_en)?.trim();
+  if (own && !key.test(own)) return own;
+  const other = (isAr ? option.label_en : option.label_ar)?.trim();
+  if (other && !key.test(other) && (isAr || !/[\u0600-\u06FF]/.test(other))) return other;
+  const raw = own || option.value;
+  if (!key.test(raw)) return raw;
+  const words = raw.split('_').join(' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /** The coverage's earliest start to its latest end (the fallback hours without one). */
@@ -143,22 +169,18 @@ export function coverageSpan(windows: CoverageWindow[] | null): { from: string; 
   return { from: clock(from), to: clock(to) };
 }
 
-/** What the new follow-up starts with: the client, its phone, open and the client's owner (the time follows). */
+/** What the new follow-up starts with: the client, its phone and open (the time follows; routing sets the rep). */
 export function quickFollowupDefaults(input: {
   model: AppModel;
   clientSlug: string | null;
   clientId: string;
   phone: string | null;
-  salesRep: string | null;
 }): Record<string, unknown> {
-  const fields = input.model.schema.sections.flatMap((s) => s.fields);
-  const has = (name: string) => fields.some((f) => f.name === name);
   const data: Record<string, unknown> = {};
   if (input.clientSlug) data[input.clientSlug] = input.clientId;
   if (input.phone) data.phone_number = input.phone;
   // The database reads a missing status as open (COALESCE(NULLIF(data->>'followup_status', ''), 'open')); say it.
   data.followup_status = 'open';
-  if (input.salesRep && has(QUICK_FOLLOWUP_FIELDS.who)) data[QUICK_FOLLOWUP_FIELDS.who] = input.salesRep;
   return data;
 }
 
@@ -189,8 +211,6 @@ interface QuickFollowupModalProps {
   clientId: string;
   clientName: string | null;
   phone: string | null;
-  /** The client's owner (or the person adding it): the rep it starts with. */
-  salesRep: string | null;
   onClose: () => void;
   onSaved: (followupId: string, status: 'saved' | 'queued') => void;
   /** Where the Sales coverage comes from; the preview passes sample hours. */
@@ -203,8 +223,7 @@ const TEXT = {
     save: 'حفظ المتابعة',
     cancel: 'إلغاء',
     pick: (label: string) => `اختر ${label}`,
-    nobody: 'بدون مسؤول',
-    whoSearch: 'اسم الزميل أو بريده',
+    routed: 'مستشار المبيعات: تُسند حسب توزيع المبيعات.',
     confirmWhen: 'تأكيد موعد المتابعة',
     required: '* حقل مطلوب',
     askTitle: 'لم تُحفظ المتابعة بعد.',
@@ -222,8 +241,7 @@ const TEXT = {
     save: 'Save follow-up',
     cancel: 'Cancel',
     pick: (label: string) => `Choose ${label}`,
-    nobody: 'No one',
-    whoSearch: 'Name or email',
+    routed: 'Sales rep: assigned by sales routing.',
     confirmWhen: 'Confirm the follow-up time',
     required: '* Required',
     askTitle: 'The follow-up is not saved yet.',
@@ -238,10 +256,9 @@ const TEXT = {
   },
 } as const;
 
-export default function QuickFollowupModal({ clientSlug, clientId, clientName, phone, salesRep, onClose, onSaved, loadCoverage = loadSalesCoverage }: QuickFollowupModalProps) {
+export default function QuickFollowupModal({ clientSlug, clientId, clientName, phone, onClose, onSaved, loadCoverage = loadSalesCoverage }: QuickFollowupModalProps) {
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
-  const users = useAppStore((s) => s.users);
   const saveRecord = useAppStore((s) => s.saveRecord);
   const language = useStandardLanguage();
   const isAr = language === 'ar';
@@ -250,30 +267,34 @@ export default function QuickFollowupModal({ clientSlug, clientId, clientName, p
   const recordId = useMemo(() => uuid(), []);
   // What the form opened with; the suggested time joins it once worked out, so it alone never counts as a change.
   const [initial, setInitial] = useState<Record<string, unknown>>(
-    () => (model ? quickFollowupDefaults({ model, clientSlug, clientId, phone, salesRep }) : {}),
+    () => (model ? quickFollowupDefaults({ model, clientSlug, clientId, phone }) : {}),
   );
   const [data, setData] = useState<Record<string, unknown>>(initial);
   // undefined while the coverage is read; null when none is configured (the fallback hours apply).
   const [coverage, setCoverage] = useState<CoverageWindow[] | null | undefined>(undefined);
+  const [coverageRange, setCoverageRange] = useState<{ from: number; to: number } | undefined>(undefined);
   const timeTouched = useRef(false);
   const returnFocus = useRef<HTMLElement | null>(null);
-  const rep = typeof data[QUICK_FOLLOWUP_FIELDS.who] === 'string' ? (data[QUICK_FOLLOWUP_FIELDS.who] as string) : '';
   // D2-BW-1: the suggested time is the next Sales coverage window, worked out again when the rep changes, unless the
   // person has already set the time. (The coverage read is the workspace's Sales hours; there is no per-person read.)
   useEffect(() => {
     let live = true;
     const now = new Date();
     const timeout = new Promise<null>((resolve) => { window.setTimeout(() => resolve(null), COVERAGE_WAIT_MS); });
-    void Promise.race([loadCoverage(now, new Date(now.getTime() + COVERAGE_DAYS * 86_400_000)).catch(() => null), timeout]).then((windows) => {
+    // Read from the start of today, so a time earlier today is known to be inside or outside the hours (DG-UI-2).
+    const from = riyadhDayStart(now);
+    const to = new Date(now.getTime() + COVERAGE_DAYS * 86_400_000);
+    void Promise.race([loadCoverage(from, to).catch(() => null), timeout]).then((windows) => {
       if (!live) return;
       setCoverage(windows);
+      setCoverageRange({ from: from.getTime(), to: to.getTime() });
       if (timeTouched.current) return;
       const slot = (windows && coverageSlot(now, windows)) || nextWorkingSlot(now);
       setData((d) => ({ ...d, [QUICK_FOLLOWUP_FIELDS.when]: slot }));
       setInitial((d) => ({ ...d, [QUICK_FOLLOWUP_FIELDS.when]: slot }));
     });
     return () => { live = false; };
-  }, [loadCoverage, rep]);
+  }, [loadCoverage]);
   const [saving, setSaving] = useState(false);
   const [asking, setAsking] = useState(false);
   const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
@@ -301,17 +322,9 @@ export default function QuickFollowupModal({ clientSlug, clientId, clientName, p
   const fieldOf = (name: string) => model?.schema.sections.flatMap((s) => s.fields).find((f) => f.name === name) ?? null;
   const typeField = fieldOf(QUICK_FOLLOWUP_FIELDS.type);
   const whenField = fieldOf(QUICK_FOLLOWUP_FIELDS.when);
-  const whoField = fieldOf(QUICK_FOLLOWUP_FIELDS.who);
-  const shown = [typeField, whenField, whoField].filter((f): f is ModelField => !!f);
+  const routedField = fieldOf(ROUTED_FIELD);
+  const shown = [typeField, whenField].filter((f): f is ModelField => !!f);
 
-  const whoOptions: SearchOption[] = useMemo(() => {
-    if (!whoField) return [];
-    const eligible: User[] = whoField.type === 'assignee' ? filterEligibleAssignees(whoField, users) : users.filter((u) => u.is_active);
-    return [
-      ...(whoField.required ? [] : [{ value: '', label: text.nobody }]),
-      ...eligible.map((u) => ({ value: u.id, label: (isAr ? u.name_ar : u.name_en) || u.email, description: u.email, keywords: `${u.name_ar} ${u.name_en} ${u.email}` })),
-    ];
-  }, [whoField, users, isAr, text.nobody]);
 
   if (!model) return null;
 
@@ -359,7 +372,9 @@ export default function QuickFollowupModal({ clientSlug, clientId, clientName, p
       const now = new Date().toISOString();
       // D2-RV-1: saved with the Riyadh offset, as the visit and the engine's own follow-ups are.
       const when = data[QUICK_FOLLOWUP_FIELDS.when];
-      const saved = when ? { ...data, [QUICK_FOLLOWUP_FIELDS.when]: withRiyadhOffset(when) } : data;
+      const saved: Record<string, unknown> = when ? { ...data, [QUICK_FOLLOWUP_FIELDS.when]: withRiyadhOffset(when) } : { ...data };
+      // DG-BW-1: routing sets the rep; the form sends none (an auto-fill must not either).
+      delete saved[ROUTED_FIELD];
       const record: AppRecord = { id: recordId, model_id: model.id, data: saved, created_at: now, updated_at: now };
       const result = await saveRecord(record, { expectedVersion: null });
       if (result.status === 'conflict') {
@@ -386,7 +401,7 @@ export default function QuickFollowupModal({ clientSlug, clientId, clientName, p
     // A section selector and a multi-select hold a list; a follow-up has one type.
     setField(typeField.name, typeField.type === 'multiselect' || typeField.type === 'section_selector' ? (value ? [value] : []) : value);
   };
-  const typeOptions = (typeField?.options ?? []).map((o) => ({ value: o.value, label: (isAr ? o.label_ar : o.label_en) || o.label_en || o.label_ar || o.value }));
+  const typeOptions = (typeField?.options ?? []).map((o) => ({ value: o.value, label: optionLabel(o, isAr) }));
   const whenValue = riyadhInputValue(data[QUICK_FOLLOWUP_FIELDS.when]);
 
   return (
@@ -446,19 +461,11 @@ export default function QuickFollowupModal({ clientSlug, clientId, clientName, p
             confirmLabel={text.confirmWhen}
           />
         )}
-        {whenField && outsideCoverage(whenValue, coverage ?? null) && (
+        {whenField && outsideCoverage(whenValue, coverage ?? null, coverageRange) && (
           <p className="quick-followup__hint" role="status" data-quick-followup-outside>{text.outside}</p>
         )}
-        {whoField && (
-          <SearchPicker
-            label={labelOf(whoField)}
-            options={whoOptions}
-            value={typeof data[whoField.name] === 'string' ? (data[whoField.name] as string) : ''}
-            onChange={(value) => setField(whoField.name, value || undefined)}
-            recentKey={`record-assignee-${whoField.id}`}
-            placeholder={text.pick(plainLabel(whoField))}
-            searchPlaceholder={text.whoSearch}
-          />
+        {routedField && (
+          <p className="quick-followup__hint" data-quick-followup-routed>{text.routed}</p>
         )}
       </div>
     </Overlay>

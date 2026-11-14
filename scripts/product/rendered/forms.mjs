@@ -760,6 +760,21 @@ async function checkQuickFollowup(browser, width, height, lang) {
   });
   if (shown.top < 0 || shown.bottom > shown.vh || !shown.back || !shown.onTop) throw new Error(`${label}: the day line is not in view above the times (${JSON.stringify(shown)})`);
   if (!/\d/.test(await head.locator('.standard-picker__summary').textContent())) throw new Error(`${label}: the day line does not write the full value`);
+  // DG-UI-3b: one compact line; DG-UI-3a: scrolled, it stays on the scroll area's top edge with no time showing above it.
+  const compact = await head.evaluate((el) => el.getBoundingClientRect().height);
+  if (compact > 80) throw new Error(`${label}: the day line is ${compact}px tall (one compact line expected)`);
+  const pinned = await head.evaluate((el) => {
+    let area = el.parentElement;
+    while (area && !/(auto|scroll)/.test(getComputedStyle(area).overflowY)) area = area.parentElement;
+    if (!area) return { ok: true };
+    area.scrollTop = area.scrollHeight;
+    const a = area.getBoundingClientRect();
+    const h = el.getBoundingClientRect();
+    const gap = h.top - a.top;
+    const above = gap > 1 ? document.elementFromPoint(h.left + h.width / 2, a.top + gap / 2) : null;
+    return { ok: gap <= 1 || !above?.closest('.standard-time-choices'), gap };
+  });
+  if (!pinned.ok) throw new Error(`${label}: times show above the pinned day line (${pinned.gap}px)`);
   await page.keyboard.press('Escape');
   await head.waitFor({ state: 'detached' });
   // Without a type, «حفظ المتابعة» is held and says why under itself, in the pop-up (not in a toast).

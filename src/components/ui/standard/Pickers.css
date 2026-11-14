@@ -368,16 +368,37 @@
   }
 }
 
-/* The time step's day line stays above the times as they scroll (P2.4); the times reveal below it. */
+/*
+ * The time step's day line stays above the times as they scroll (P2.4), in one compact line («تعديل التاريخ» beside
+ * the value) so a short panel still shows several rows of times (DG-UI-3b). It is pinned to the scroll area's own top
+ * edge: the scrolling body (picker panel or pop-up) has 8 px of top padding, so the head sits 8 px higher and carries
+ * that padding itself, and no time shows through above it (DG-UI-3a).
+ */
 .standard-picker__time-head {
   position: sticky;
-  inset-block-start: 0;
+  inset-block-start: calc(-1 * var(--standard-space-8));
   z-index: 1;
-  padding-block-end: var(--standard-space-8);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--standard-space-8);
+  margin-block-start: calc(-1 * var(--standard-space-8));
+  padding-block: var(--standard-space-8);
   background: var(--standard-white);
+}
+
+.standard-picker__time-head .standard-picker__summary {
+  flex: 1 1 12rem;
+  margin: 0;
+  padding: var(--standard-space-8) var(--standard-space-12);
+  font-size: var(--standard-text-16);
+}
+
+.standard-picker__time-head .standard-picker__back {
+  margin: 0;
 }
 
 .standard-picker__time-head ~ * .standard-time-choices__time,
 .standard-picker__time-head ~ .standard-time-choices .standard-time-choices__time {
-  scroll-margin-block-start: 112px;
+  scroll-margin-block-start: 72px;
 }

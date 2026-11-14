@@ -78,7 +78,8 @@ import { isButtonVisible } from '@/lib/permissions';
 import { readReturnAddress } from '@/lib/navigation/returnOrigin';
 import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
 import { recordPageTitle } from './recordTitles';
-import { DELETE_TEXT, deleteAndConfirm, salesRouted } from './salesRouted';
+import { DELETE_TEXT, deleteFailureText, deleteRecordConfirmed, salesRouted } from './salesRouted';
+import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import { UnsavedLinkGuard } from './unsavedLinkGuard';
 import { useModelsPending } from '@/lib/bootReadiness';
 import { ShellPageRegistration, useShellCarriesNavigation } from '@/components/layout/shellTrail';
@@ -286,6 +287,7 @@ function GenericRecordFormPage() {
     model?.updated_at ?? null,
   );
   const [showDelete, setShowDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   // Open "new client created" popup, set by a caller after a save that
   // auto-created a linked record. Null when no popup is showing.
   const [newLinkedNotice, setNewLinkedNotice] = useState<NewLinkedNotice | null>(null);
@@ -1433,14 +1435,17 @@ function GenericRecordFormPage() {
     }
   };
 
-  // DG-BW-3: the delete is read back from the server before leaving; a refused one (row rules, a linked record) puts
-  // the record back and says so here, in view, and the page stays.
+  // DG-BW-3, DG-RV-3, DG-RV-4: the server deletes first; the question stays open and busy until it answers. Only a
+  // confirmed delete leaves the page; a refusal or no answer changes nothing and is said in the question, naming the
+  // record, and the page stays.
   const handleDelete = async () => {
     if (existingRecord) {
-      if (!(await deleteAndConfirm(model.id, existingRecord))) {
-        setShowDelete(false);
-        fail(DELETE_TEXT[isAr ? 'ar' : 'en'].notDeleted);
-        return;
+      setDeleting(true);
+      try {
+        const outcome = await deleteRecordConfirmed(model, existingRecord);
+        if (outcome.kind !== 'deleted') throw new UserFacingError(deleteFailureText(outcome, recordPageTitle(model, existingRecord, isAr, { models, records }), isAr));
+      } finally {
+        setDeleting(false);
       }
       addToast(t('toast.deleted'), 'success');
     }
@@ -1860,7 +1865,7 @@ function GenericRecordFormPage() {
         consequence={isAr
           ? 'يُحذف السجل نهائياً ولا يمكن التراجع. الحقول التي تشير إليه في سجلات أخرى تبقى بلا قيمة.'
           : 'The record is deleted for good and cannot be undone. Fields in other records that point to it are left empty.'}
-        actionLabel={isAr ? 'حذف السجل نهائياً' : 'Delete the record for good'}
+        actionLabel={deleting ? DELETE_TEXT[isAr ? 'ar' : 'en'].deleting : (isAr ? 'حذف السجل نهائياً' : 'Delete the record for good')}
         onConfirm={handleDelete}
       />
 

@@ -1,16 +1,16 @@
 /**
- * Deleting records honestly (DG-RV-2, DG-BW-3), shared by the records list and the record page.
+ * Deleting records honestly (DG-RV-2, DG-BW-3, DG-RV-3, DG-RV-4), shared by the records list and the record page.
  *
  * - A follow-up that sales routing assigned has a row in the allocation record (app_sales_allocations), which refuses
  *   its delete (ON DELETE RESTRICT). That record is not readable in the browser; routing writes allocation_day and
  *   routing_reason on the follow-up itself, so those mark it, and «حذف» is held with its reason.
  * - The store's delete (appStore deleteRecord) removes the row at once and treats a delete the row rules turned into
- *   nothing as done. Until that changes there, the screens read the row back from the server after a delete: if it is
- *   still there, they bring it back and say so in view.
+ *   nothing as done. So the screens delete on the server first and wait for its answer (deleteOnServer); only a
+ *   confirmed delete is then removed locally, through the store (its own server delete is then a 0-row no-op).
  */
 import { supabase } from '@/lib/supabase';
 import { useAppStore } from '@/stores/appStore';
-import type { AppRecord } from '@/types';
+import type { AppModel, AppRecord } from '@/types';
 
 export function salesRouted(model: { name: string }, record: AppRecord): boolean {
   if (model.name !== 'followups') return false;
@@ -21,56 +21,101 @@ export function salesRouted(model: { name: string }, record: AppRecord): boolean
 export const DELETE_TEXT = {
   ar: {
     routed: 'لا تُحذف: وزّعها نظام المبيعات. غيّر حالتها إلى «ملغاة» بدلاً من الحذف.',
+    routedLine: 'متابعات التوزيع لا تُحذف؛ غيّر حالتها إلى «ملغاة».',
     bulkRouted: 'بين المحدد متابعات وزّعها نظام المبيعات ولا تُحذف؛ ألغِ تحديدها أو غيّر حالتها إلى «ملغاة».',
     notDeleted: 'لم يُحذف السجل: لا تملك صلاحية حذفه، أو أن السجل مرتبط بغيره.',
+    refused: (name: string, why: string) => `لم يُحذف «${name}»: ${why}`,
+    noPermission: 'لا تملك صلاحية حذفه.',
+    linked: 'سجلات أخرى مرتبطة به، فيبقى.',
+    notDone: 'لا تملك صلاحية حذفه، أو أنه مرتبط بغيره.',
+    offline: 'لم يُحذف السجل: تعذّر الاتصال. حاول مرة أخرى.',
+    deleting: 'جارٍ الحذف…',
+    some: (failed: number, total: number, names: string) => `لم يُحذف ${failed} من ${total}: ${names}. البقية حُذفت.`,
   },
   en: {
     routed: 'Cannot be deleted: sales routing assigned it. Set its status to Cancelled instead.',
+    routedLine: 'Follow-ups sales routing assigned cannot be deleted; set their status to Cancelled.',
     bulkRouted: 'The selection includes follow-ups sales routing assigned, which cannot be deleted; unselect them or set them to Cancelled.',
     notDeleted: 'The record was not deleted: you may not delete it, or other records depend on it.',
+    refused: (name: string, why: string) => `“${name}” was not deleted: ${why}`,
+    noPermission: 'you may not delete it.',
+    linked: 'other records depend on it, so it stays.',
+    notDone: 'you may not delete it, or other records depend on it.',
+    offline: 'The record was not deleted: the connection failed. Try again.',
+    deleting: 'Deleting…',
+    some: (failed: number, total: number, names: string) => `${failed} of ${total} were not deleted: ${names}. The rest were deleted.`,
   },
 } as const;
 
-/** Whether the record is still on the server; null when that cannot be read (no answer means no claim either way). */
-type StillThere = (recordId: string) => Promise<boolean | null>;
+/** What the server said about a delete. */
+export type DeleteOutcome =
+  | { kind: 'deleted' }
+  /** Nothing was deleted: the row rules left it (no rows), or a coded refusal (42501 permission, 23503 linked). */
+  | { kind: 'refused'; code: string | null }
+  /** No answer: the connection failed. Nothing is claimed. */
+  | { kind: 'offline' };
 
-let previewStillThere: StillThere | null = null;
-/** Previews answer the read-back in the page (never the network). */
-export function installDeleteReadBackPreview(fn: StillThere) {
+type ServerDelete = (model: Pick<AppModel, 'id' | 'is_hardcoded'>, recordId: string) => Promise<DeleteOutcome>;
+
+let previewDelete: ServerDelete | null = null;
+/** Previews answer the server's delete in the page (never the network). */
+export function installServerDeletePreview(fn: ServerDelete) {
   if (!import.meta.env.DEV && import.meta.env.MODE !== 'test') throw new Error('Preview fixtures are development-only');
-  previewStillThere = fn;
+  previewDelete = fn;
 }
 
-const stillThere: StillThere = async (recordId) => {
-  if (previewStillThere) return previewStillThere(recordId);
-  if (!supabase) return null;
-  const { data, error } = await supabase.from('records').select('id').eq('id', recordId).maybeSingle();
-  if (error) return null;
-  return Boolean(data);
-};
-
-/** How long after the delete the server is asked, and how often: the store's delete runs a moment after it returns. */
-const READ_BACK_AFTER_MS = [1500, 3500];
+/** A PostgREST error carries a code; a failed request (no answer) does not. */
+function outcomeOf(error: { code?: string | null; message?: string } | null): DeleteOutcome | null {
+  if (!error) return null;
+  const code = error.code?.trim() || null;
+  if (!code && /fetch|network|timeout|abort/i.test(error.message ?? '')) return { kind: 'offline' };
+  return code ? { kind: 'refused', code } : { kind: 'offline' };
+}
 
 /**
- * Deletes through the store, then reads the row back. Resolves true when it is gone (or the server cannot be asked),
- * false when it is still there; the row is then put back in the list: reloaded from the server, or the copy from
- * before the delete if that reload brings nothing.
+ * Deletes on the server and waits for its answer, as the store does: ordinary record types through the records table
+ * (asking it to return the deleted row, so a delete the row rules turned into nothing reads as refused), built-in
+ * ones through record_delete, then reading unified_records to see the row is gone (record_delete says nothing when it
+ * left the row).
  */
-export async function deleteAndConfirm(modelId: string, record: AppRecord): Promise<boolean> {
-  const store = useAppStore.getState();
-  store.deleteRecord(modelId, record.id);
-  let present: boolean | null = null;
-  for (const wait of READ_BACK_AFTER_MS) {
-    await new Promise((resolve) => { setTimeout(resolve, wait); });
-    present = await stillThere(record.id).catch(() => null);
-    if (present === false) return true;
+export async function deleteOnServer(model: Pick<AppModel, 'id' | 'is_hardcoded'>, recordId: string): Promise<DeleteOutcome> {
+  if (previewDelete) return previewDelete(model, recordId);
+  if (!supabase) return { kind: 'offline' };
+  try {
+    if (model.is_hardcoded) {
+      const { error } = await supabase.rpc('record_delete', { p_model_id: model.id, p_id: recordId });
+      const failed = outcomeOf(error);
+      if (failed) return failed;
+      const read = await supabase.from('unified_records').select('id').eq('id', recordId).maybeSingle();
+      const unread = outcomeOf(read.error);
+      if (unread) return unread;
+      return read.data ? { kind: 'refused', code: null } : { kind: 'deleted' };
+    }
+    const { data, error } = await supabase.from('records').delete().eq('id', recordId).eq('model_id', model.id).select('id');
+    const failed = outcomeOf(error);
+    if (failed) return failed;
+    return Array.isArray(data) && data.length > 0 ? { kind: 'deleted' } : { kind: 'refused', code: null };
+  } catch {
+    return { kind: 'offline' };
   }
-  if (!present) return true;
-  await useAppStore.getState().refreshRecordById?.(record.id);
-  const back = (useAppStore.getState().records[modelId] ?? []).some((r) => r.id === record.id);
-  if (!back) {
-    useAppStore.setState((state) => ({ records: { ...state.records, [modelId]: [...(state.records[modelId] ?? []), record] } }));
-  }
-  return false;
+}
+
+/** The words for a delete that did not happen, naming the record. */
+export function deleteFailureText(outcome: DeleteOutcome, name: string, isAr: boolean): string {
+  const text = DELETE_TEXT[isAr ? 'ar' : 'en'];
+  if (outcome.kind === 'offline') return text.offline;
+  const why = outcome.kind === 'refused' && outcome.code === '42501' ? text.noPermission
+    : outcome.kind === 'refused' && outcome.code === '23503' ? text.linked
+      : text.notDone;
+  return text.refused(name, why);
+}
+
+/**
+ * Deletes a record: the server first; only a confirmed delete is then removed locally (the store's deleteRecord,
+ * whose own server delete is then a harmless no-op). Anything else changes nothing here.
+ */
+export async function deleteRecordConfirmed(model: Pick<AppModel, 'id' | 'is_hardcoded'>, record: AppRecord): Promise<DeleteOutcome> {
+  const outcome = await deleteOnServer(model, record.id);
+  if (outcome.kind === 'deleted') useAppStore.getState().deleteRecord(model.id, record.id);
+  return outcome;
 }

@@ -11,7 +11,7 @@ import RecordFormPage from '@/pages/Records/RecordFormPage';
 import RecordListPage from '@/pages/Records/RecordListPage';
 import ListingMessageModal from '@/pages/Records/components/ListingMessageModal';
 import { installRecordFilesPreview } from '@/pages/Records/components/RecordFilesPanel';
-import { installDeleteReadBackPreview } from '@/pages/Records/salesRouted';
+import { installServerDeletePreview } from '@/pages/Records/salesRouted';
 import { seedListingJobForPreview } from '@/lib/listingMessage/jobRunner';
 import { useAppStore } from '@/stores/appStore';
 import type { AppRecord, ModelView } from '@/types';
@@ -51,8 +51,10 @@ if (!import.meta.env.DEV) throw new Error('The records preview is development-on
  *   ?viewscope=own                           sees only their own sample records (the server's scope, DG-RV-1)
  *   ?list=followups                          the sample follow-ups list; its first follow-up was assigned by sales
  *                                            routing (DG-RV-2); ?start=routed opens that follow-up's page
- *   ?delete=noop                             a delete the server turns into nothing (row rules): the row is still
- *                                            there when read back (DG-BW-3)
+ *   ?delete=refused|linked|offline           what the server answers a delete: nothing deleted (row rules), a
+ *                                            linked record refusing it (23503), or no answer; by default it
+ *                                            confirms (DG-BW-3, DG-RV-3, DG-RV-4). The answer takes a moment, so the
+ *                                            busy question shows; window.recordsPreview.deletes lists the asks
  *   ?save=refuse|queue                       what every save answers (refused, or kept on this device)
  *   ?lang=en                                 English
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused, except
@@ -105,8 +107,17 @@ if (params.get('list') === 'followups' && followupsModel) {
   fixture.access.model_grants.push({ model: 'followups', kind: 'sales', view: 'samples.view', edit: 'samples.edit', delete: 'samples.delete', hidden: false, guarded: {} });
   if (routedFollowup) routedFollowup.data = { ...routedFollowup.data, routing_reason: 'owner', allocation_day: '2026-11-14' };
 }
-// The delete's read-back is answered here: gone, or (?delete=noop) still there.
-installDeleteReadBackPreview(async () => params.get('delete') === 'noop');
+// The server's delete is answered here, after a moment: confirmed, or refused, linked or no answer.
+const deleteAsks: Array<{ modelId: string; recordId: string; builtIn: boolean }> = [];
+installServerDeletePreview(async (model, recordId) => {
+  deleteAsks.push({ modelId: model.id, recordId, builtIn: !!model.is_hardcoded });
+  await new Promise((resolve) => { setTimeout(resolve, 600); });
+  const mode = params.get('delete');
+  if (mode === 'refused') return { kind: 'refused', code: null };
+  if (mode === 'linked') return { kind: 'refused', code: '23503' };
+  if (mode === 'offline') return { kind: 'offline' };
+  return { kind: 'deleted' };
+});
 if (params.get('viewscope') === 'own') fixture.access.workspaces[0]!.permissions['samples.view'] = 'own';
 if (scope === 'none') fixture.access.user_id = '77777777-0000-4000-8000-00000000ffff';
 const ownOnly = [{
@@ -136,6 +147,7 @@ const refused = { status: 'conflict', kind: 'hard_stop', message: 'Permission re
 (window as unknown as { recordsPreview: unknown }).recordsPreview = {
   saves,
   record: (recordId: string) => useAppStore.getState().records[SAMPLE_MODEL_ID]?.find((r) => r.id === recordId),
+  deletes: deleteAsks,
   accessReady: () => useAccessStore.setState({ me: fixture.access, status: 'ready', error: '' }),
   accessUp: () => { accessDown = false; },
 };

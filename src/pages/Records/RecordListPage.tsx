@@ -41,8 +41,9 @@ import {
 import { useApplyViewScope, useApplyVisibleViews, useModelPermissions, useViewScopeState } from '@/hooks/usePermission';
 import { scopeFor, useAccessStore } from '@/lib/access/useAccess';
 import { modelGrantFor } from '@/lib/access/workspaceProfile';
-import { DELETE_TEXT, deleteAndConfirm, salesRouted } from './salesRouted';
-import { recordModalTitle } from './recordTitles';
+import { DELETE_TEXT, deleteFailureText, deleteRecordConfirmed, salesRouted } from './salesRouted';
+import { recordModalTitle, recordPageTitle } from './recordTitles';
+import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import { sortRecordsByFieldName, type SortCtx } from '@/lib/recordSort';
 import { bootSlimKeys } from '@/lib/bootRecords';
 import { useModelDisplayKeysPending, whenModelDisplayKeysRead } from '@/lib/recordHydration';
@@ -248,7 +249,7 @@ export default function RecordListPage() {
   const [search, setSearch] = useKeptState<string>(`records-search-${modelName ?? ''}`, '');
   const [searchField, setSearchField] = useKeptState<string>(`records-scope-${modelName ?? ''}`, ALL_FIELDS); // 'all' or an expanded field id
   const [deletingRecord, setDeletingRecord] = useState<AppRecord | null>(null);
-  const [deleteNote, setDeleteNote] = useState('');
+  const [deleting, setDeleting] = useState(false);
   const accessMe = useAccessStore((s) => s.me);
   const [deletingView, setDeletingView] = useState<ModelView | null>(null);
   /** The property group whose member listings are being inspected, if any. */
@@ -610,15 +611,21 @@ export default function RecordListPage() {
 
   const modelLabel = isAr ? model.label_ar : model.label_en;
 
-  // DG-BW-3: the delete is read back from the server; a delete the server refused (row rules, a linked record) puts
-  // the row back and says so in view.
+  const nameOf = (record: AppRecord) => recordPageTitle(model, record, isAr, { models, records });
+  // DG-BW-3, DG-RV-3, DG-RV-4: the server deletes first and the question stays open, busy («جارٍ الحذف…»), until it
+  // answers. Only a confirmed delete leaves the list; a refusal or no answer changes nothing and is said in the
+  // question itself, naming the record, where the person is (the row stays in its place).
   const handleDelete = async () => {
     if (!deletingRecord) return;
     const record = deletingRecord;
-    setDeletingRecord(null);
-    setDeleteNote('');
-    if (await deleteAndConfirm(model.id, record)) addToast(t('toast.deleted'), 'success');
-    else setDeleteNote(DELETE_TEXT[lang].notDeleted);
+    setDeleting(true);
+    try {
+      const outcome = await deleteRecordConfirmed(model, record);
+      if (outcome.kind !== 'deleted') throw new UserFacingError(deleteFailureText(outcome, nameOf(record), isAr));
+      addToast(t('toast.deleted'), 'success');
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const toggleSelect = (id: string) => {
@@ -655,12 +662,24 @@ export default function RecordListPage() {
   const handleBulkDelete = async () => {
     if (selectedIds.size === 0) return;
     const chosen = modelRecords.filter((r) => selectedIds.has(r.id));
-    setSelectedIds(new Set());
-    setBulkDeleteOpen(false);
-    setDeleteNote('');
-    const results = await Promise.all(chosen.map((r) => deleteAndConfirm(model.id, r)));
-    if (results.every(Boolean)) addToast(t('toast.deleted'), 'success');
-    else setDeleteNote(DELETE_TEXT[lang].notDeleted);
+    setDeleting(true);
+    try {
+      const outcomes = await Promise.all(chosen.map(async (r) => ({ record: r, outcome: await deleteRecordConfirmed(model, r) })));
+      const failed = outcomes.filter((x) => x.outcome.kind !== 'deleted');
+      // What was deleted leaves the selection; what was not stays selected, and the question says which.
+      setSelectedIds(new Set(failed.map((x) => x.record.id)));
+      if (failed.length === 0) {
+        addToast(t('toast.deleted'), 'success');
+        return;
+      }
+      if (failed.length === 1) throw new UserFacingError(deleteFailureText(failed[0]!.outcome, nameOf(failed[0]!.record), isAr));
+      const names = failed.slice(0, 3).map((x) => `«${nameOf(x.record)}»`).join(isAr ? '، ' : ', ') + (failed.length > 3 ? '…' : '');
+      throw new UserFacingError(failed.some((x) => x.outcome.kind === 'offline') && failed.every((x) => x.outcome.kind === 'offline')
+        ? DELETE_TEXT[lang].offline
+        : DELETE_TEXT[lang].some(failed.length, chosen.length, names));
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const handleBulkExport = () => {
@@ -972,7 +991,6 @@ export default function RecordListPage() {
           {searchControls}
           {viewModeToggle}
           {selectionBar}
-          {deleteNote && <p className="records-note" role="alert" data-records-delete-note>{deleteNote}</p>}
           {/* Grouping is never silent: if rows were collapsed, say how many and why. */}
           {collapsedCount > 0 && (
             <p className="records-note records-tools">
@@ -1002,7 +1020,6 @@ export default function RecordListPage() {
               onDelete={(rec) => {
                 // The table holds «حذف» for a routed follow-up with its reason (DG-RV-2b); this is a last guard.
                 if (salesRouted(model, rec)) return;
-                setDeleteNote('');
                 setDeletingRecord(rec);
               }}
               view={activeView}
@@ -1061,7 +1078,7 @@ export default function RecordListPage() {
           onClose={() => setDeletingRecord(null)}
           title={words.deleteTitle}
           consequence={words.deleteConsequence}
-          actionLabel={words.deleteAction}
+          actionLabel={deleting ? DELETE_TEXT[lang].deleting : words.deleteAction}
           onConfirm={handleDelete}
         />
 
@@ -1070,7 +1087,7 @@ export default function RecordListPage() {
           onClose={() => setBulkDeleteOpen(false)}
           title={words.bulkDeleteTitle(selectedIds.size)}
           consequence={words.bulkDeleteConsequence(selectedIds.size)}
-          actionLabel={words.bulkDeleteAction(selectedIds.size)}
+          actionLabel={deleting ? DELETE_TEXT[lang].deleting : words.bulkDeleteAction(selectedIds.size)}
           onConfirm={handleBulkDelete}
         />
 

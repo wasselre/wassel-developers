@@ -761,8 +761,13 @@ async function checkQuickFollowup(browser, width, height, lang) {
   if (shown.top < 0 || shown.bottom > shown.vh || !shown.back || !shown.onTop) throw new Error(`${label}: the day line is not in view above the times (${JSON.stringify(shown)})`);
   if (!/\d/.test(await head.locator('.standard-picker__summary').textContent())) throw new Error(`${label}: the day line does not write the full value`);
   // DG-UI-3b: one compact line; DG-UI-3a: scrolled, it stays on the scroll area's top edge with no time showing above it.
-  const compact = await head.evaluate((el) => el.getBoundingClientRect().height);
-  if (compact > 80) throw new Error(`${label}: the day line is ${compact}px tall (one compact line expected)`);
+  // One row: «تعديل التاريخ» beside the value (a long value may wrap inside its own box on a narrow phone).
+  const compact = await head.evaluate((el) => {
+    const back = el.querySelector('.standard-picker__back').getBoundingClientRect();
+    const value = el.querySelector('.standard-picker__summary').getBoundingClientRect();
+    return { height: el.getBoundingClientRect().height, sameRow: back.top < value.bottom && value.top < back.bottom };
+  });
+  if (!compact.sameRow || compact.height > 100) throw new Error(`${label}: the day line is not one compact row (${JSON.stringify(compact)})`);
   const pinned = await head.evaluate((el) => {
     let area = el.parentElement;
     while (area && !/(auto|scroll)/.test(getComputedStyle(area).overflowY)) area = area.parentElement;

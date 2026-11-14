@@ -379,7 +379,7 @@
   inset-block-start: calc(-1 * var(--standard-space-8));
   z-index: 1;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: var(--standard-space-8);
   margin-block-start: calc(-1 * var(--standard-space-8));
@@ -387,8 +387,11 @@
   background: var(--standard-white);
 }
 
+/* The value takes the room left beside the button and wraps inside its own box on a narrow phone. */
 .standard-picker__time-head .standard-picker__summary {
-  flex: 1 1 12rem;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin: 0;
   padding: var(--standard-space-8) var(--standard-space-12);
   font-size: var(--standard-text-16);
@@ -396,6 +399,10 @@
 
 .standard-picker__time-head .standard-picker__back {
   margin: 0;
+}
+
+.standard-picker__time-head > .standard-button-wrap {
+  flex: 0 0 auto;
 }
 
 .standard-picker__time-head ~ * .standard-time-choices__time,

@@ -259,6 +259,39 @@ async function checkReady(page, origin, width, height, lang) {
   return basics;
 }
 
+/** DHI-BW-1: the client workspace and its advanced form can replace one another without a reload or a hook error. */
+async function checkAdvancedNavigation(page, origin, width, height, lang) {
+  const t = T[lang];
+  const label = `clientpage-${width}-${lang}-advanced`;
+  const advanced = lang === 'ar' ? 'العرض المتقدم' : 'Advanced view';
+  const backToWorkspace = lang === 'ar' ? 'العودة إلى ملف العميل' : 'Back to client workspace';
+  const errors = [];
+  const onPageError = (error) => errors.push(error.message);
+  page.on('pageerror', onPageError);
+  try {
+    await open(page, origin, width, height, `?client=late${lang === 'en' ? '&lang=en' : ''}`);
+    await page.locator('.client-page__next').waitFor({ state: 'visible' });
+    const before = page.url();
+    await page.evaluate(() => { window.__clientPageAdvancedNavigation = 'same-document'; });
+    await page.getByRole('button', { name: t.tools }).click();
+    await page.getByRole('dialog').getByRole('button', { name: advanced, exact: true }).click();
+    const back = page.getByRole('button', { name: backToWorkspace, exact: true });
+    await back.waitFor({ state: 'visible' });
+    if (!page.url().includes('generic=1')) throw new Error('the advanced view did not open');
+    if (errors.length) throw new Error(errors.join(' | '));
+    await back.click();
+    await page.locator('.client-page__next').waitFor({ state: 'visible' });
+    if (page.url() !== before) throw new Error(`back opened ${page.url()}, expected ${before}`);
+    if (await page.evaluate(() => window.__clientPageAdvancedNavigation !== 'same-document')) throw new Error('the navigation reloaded the document');
+    if (errors.length) throw new Error(errors.join(' | '));
+    return 'advanced view and back stay in one document with no page error';
+  } catch (error) {
+    throw new Error(`${label}: ${errors.length ? errors.join(' | ') : error.message}`);
+  } finally {
+    page.off('pageerror', onPageError);
+  }
+}
+
 /** A new client with no next step, a view-only person, and a client without a phone: the one-tap reasons. */
 async function checkVariants(page, origin, width, height, lang) {
   const t = T[lang];
@@ -632,6 +665,7 @@ async function main() {
     // midnight in Riyadh: the sample's times and the screen's words both come from that one clock.
     if (process.env.CLIENTPAGE_NOW) await page.clock.install({ time: new Date(process.env.CLIENTPAGE_NOW) });
     await warmUp(page, server.origin);
+    console.log(`ok clientpage-1366-ar-advanced: ${await checkAdvancedNavigation(page, server.origin, 1366, 900, 'ar')}`);
     for (const [width, height] of SIZES) {
       for (const lang of ['ar', 'en']) {
         console.log(`ok clientpage-${width}-${lang}: ${await checkReady(page, server.origin, width, height, lang)}; L2 order, next step, contact actions, tabs, B6.8 times, options shortcut, retire asks first`);

@@ -301,6 +301,19 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
     };
   }, [contactBarAtBottom]);
 
+  const followupsModelId = models.find((m) => m.name === 'followups')?.id;
+  // DG-BW-1: once the store holds the added follow-up with the rep routing gave it, the notice names that rep.
+  const addedRepId = addedFollowup && followupsModelId
+    ? (records[followupsModelId] ?? []).find((r) => r.id === addedFollowup)?.data.sales_rep
+    : undefined;
+  const addedRep = typeof addedRepId === 'string' ? users.find((u) => u.id === addedRepId) : undefined;
+  const addedRepName = addedRep ? ((lang === 'ar' ? addedRep.name_ar : addedRep.name_en) || addedRep.name_en || addedRep.name_ar || '') : '';
+  const name = view?.name ?? t.unnamed;
+  useEffect(() => {
+    if (addedFollowup && addedRepName) setNotice(t.followupAddedTo(name, addedRepName));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the routed rep arrives
+  }, [addedFollowup, addedRepName]);
+
   // Advanced view (`?generic=1`) — the raw record form, incl. the permission-gated
   // delete button. A slim bar on top routes back to the workspace view.
   if (generic) {
@@ -328,23 +341,11 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
       : !canView ? 'no-access'
         : 'ready';
   const ready = status === 'ready' && client && view && clientsModel;
-  const name = view?.name ?? t.unnamed;
 
   // Phones for the Call History panel (every phone-type field on the client).
   const phones = clientsModel && client
     ? phoneFieldSlugs(clientsModel).map((slug) => nonEmptyString(client.data[slug])).filter((p): p is string => !!p)
     : [];
-  const followupsModelId = models.find((m) => m.name === 'followups')?.id;
-  // DG-BW-1: once the store holds the added follow-up with the rep routing gave it, the notice names that rep.
-  const addedRepId = addedFollowup && followupsModelId
-    ? (records[followupsModelId] ?? []).find((r) => r.id === addedFollowup)?.data.sales_rep
-    : undefined;
-  const addedRep = typeof addedRepId === 'string' ? users.find((u) => u.id === addedRepId) : undefined;
-  const addedRepName = addedRep ? ((lang === 'ar' ? addedRep.name_ar : addedRep.name_en) || addedRep.name_en || addedRep.name_ar || '') : '';
-  useEffect(() => {
-    if (addedFollowup && addedRepName) setNotice(t.followupAddedTo(name, addedRepName));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the routed rep arrives
-  }, [addedFollowup, addedRepName]);
   const appointmentsModelId = models.find((m) => m.name === 'appointments')?.id;
   const fuClientSlug = clientsModel ? clientLookupSlug(followupsModelId, models, clientsModel.id) : null;
   const apptClientSlug = clientsModel ? clientLookupSlug(appointmentsModelId, models, clientsModel.id) : null;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WhatsAppNumber } from '@/types';
-import { isOperationsChat } from './chatLines';
+import { isOperationsChat, LINE_KIND_TONE, lineKind, lineKindLabel } from './chatLines';
 
 const number = (device_id: string, extra: Partial<WhatsAppNumber>): WhatsAppNumber => ({
   device_id, phone: '+966500000000', friendly_name_ar: null, friendly_name_en: null,
@@ -21,5 +21,22 @@ describe('isOperationsChat', () => {
     expect(isOperationsChat({ lines: ['app_sales'] }, [])).toBe(false);
     expect(isOperationsChat({}, [ops])).toBe(false);
     expect(isOperationsChat(null, [ops])).toBe(false);
+  });
+});
+
+describe('lineKind (Sales V1 S0.2)', () => {
+  it('names Meta lines official and every other provider a Wassel line', () => {
+    expect(lineKind({ provider: 'meta_cloud' })).toBe('official');
+    expect(lineKind({ provider: 'waha' })).toBe('wassel');
+    expect(lineKind({ provider: 'haberchat' })).toBe('wassel');
+    expect(lineKind({ provider: null })).toBe('wassel');
+    expect(lineKind(undefined)).toBeNull();
+  });
+  it('says it in both languages with calm tones', () => {
+    expect(lineKindLabel('official', true)).toBe('رسمي');
+    expect(lineKindLabel('wassel', true)).toBe('خط وصل');
+    expect(lineKindLabel('official', false)).toBe('Official');
+    expect(lineKindLabel('wassel', false)).toBe('Wassel line');
+    expect(LINE_KIND_TONE).toEqual({ official: 'sand', wassel: 'quiet' });
   });
 });

@@ -105,6 +105,8 @@
 }
 .chats-head__main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .chats-head__title-row { display: flex; align-items: center; gap: var(--standard-space-8); min-width: 0; flex-wrap: wrap; }
+/* The line's kind keeps its place beside the name on a computer, and joins the status line on a phone (Sales V1 S0.2). */
+.chats-head__line { flex: none; }
 .chats-head__name {
   margin: 0; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: var(--standard-text-18); font-weight: var(--standard-weight-extra-bold); line-height: 1.35;
@@ -617,4 +619,11 @@ button.chats-template:focus-visible { outline: 2px solid var(--standard-copper);
 body:has(.chats-detail__composer) .wassel-toasts { bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 72px); max-width: min(480px, calc(100vw - 32px)); }
 @media (max-width: 767px) {
   body:has(.chats-detail__composer) .wassel-toasts { inset-inline-start: 16px; }
+}
+
+/* A Wassel line's chat: the official line's actions it cannot use, disabled with the reason (Sales V1 S0.2). */
+.chats-line-actions {
+  display: flex; align-items: flex-start; gap: var(--standard-space-8);
+  padding: var(--standard-space-8) var(--standard-space-12);
+  border-top: 1px solid var(--standard-divider-10);
 }

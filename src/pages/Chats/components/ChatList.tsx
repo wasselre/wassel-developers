@@ -11,7 +11,7 @@ import { buildClientPrefChips, buildGeoNameMap, isClosedChat, type ClientPrefChi
 import { matchRecordByPhone, phoneFieldSlugs } from '@/lib/haberchat/normalize';
 import { resolveChatDisplayName } from '../lib/chatDisplayName';
 import { isRetiredModel } from '@/lib/featureFlags';
-import { chatLineRows, isOperationsChat, lineLabel, switcherLines, type ChatLineRow } from '../lib/chatLines';
+import { chatLineRows, isOperationsChat, LINE_KIND_TONE, lineKind, lineKindLabel, lineLabel, switcherLines, type ChatLineRow, type LineKind } from '../lib/chatLines';
 import { useChatLineFilter } from '../lib/lineFilter';
 import type { AppRecord } from '@/types';
 import { IconButton } from '@/components/ui/standard/Button';
@@ -383,6 +383,8 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
     return map;
   }, [waDevices, isAr]);
   const showDeviceBadges = waDevices.filter((d) => d.is_active).length > 1;
+  // Every row says which kind of line it is on, even with one line (owner, 2026-11-15).
+  const deviceKinds = useMemo(() => new Map(waDevices.map((d) => [d.device_id, lineKind(d)])), [waDevices]);
 
   const closedCount = useMemo(
     () => countRows(clientChats.filter((r) => isClosedChat(r.data as Record<string, unknown>))),
@@ -456,6 +458,7 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
                   displayName={resolveChatDisplayName(record.data as Record<string, unknown>, contact, client, officer)}
                   isContact={contact !== null}
                   prefChips={client ? buildClientPrefChips(client.data as Record<string, unknown>, clientsModel, geoNames, isAr) : []}
+                  lineKind={deviceKinds.get(line ? line.group : (record.data as Record<string, unknown>).device_id as string) ?? null}
                   deviceLabel={
                     !showDeviceBadges
                       ? null
@@ -570,6 +573,7 @@ function ChatRow({
   record,
   line,
   selected,
+  lineKind: rowLineKind,
   deviceLabel,
   advertiserName,
   officerName,
@@ -583,6 +587,8 @@ function ChatRow({
   /** This row's number when the list shows one chat per number. */
   line: ChatLineRow | null;
   selected: boolean;
+  /** Official (Meta) or Wassel line; null while the lines are not loaded. */
+  lineKind: LineKind | null;
   deviceLabel: string | null;
   advertiserName: string | null;
   officerName: string | null;
@@ -603,7 +609,7 @@ function ChatRow({
   const unread = line ? line.unread_count : (typeof data.unread_count === 'number' ? data.unread_count : 0);
   const status = (data.status as string | null) ?? 'active';
   const avatarLetter = (name.trim().charAt(0) || '#').toUpperCase();
-  const chips = status === 'resolved' || status === 'archived' || deviceLabel || advertiserName || officerName || isContact || prefChips.length > 0;
+  const chips = rowLineKind !== null || status === 'resolved' || status === 'archived' || deviceLabel || advertiserName || officerName || isContact || prefChips.length > 0;
 
   return (
     <button
@@ -631,6 +637,7 @@ function ChatRow({
         {chips && (
           <span className="chats-row__chips">
             {/* The contact's or officer's name is the row title now — these only say what kind of number it is. */}
+            {rowLineKind && <StatusChip tone={LINE_KIND_TONE[rowLineKind]} className={`chats-row__line chats-row__line--${rowLineKind}`}>{lineKindLabel(rowLineKind, language === 'ar')}</StatusChip>}
             {isContact && <StatusChip tone="quiet">{t.contact}</StatusChip>}
             {officerName && <StatusChip tone="sand">{t.officer}</StatusChip>}
             {advertiserName && <StatusChip tone="sand" className="chats-chip--clip">{t.advertiser}{advertiserName}</StatusChip>}

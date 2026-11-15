@@ -39,6 +39,7 @@ if (!import.meta.env.DEV) throw new Error('The Chats design preview is developme
  *   ?lang=en              English
  *   ?toast=sync           the app's own alert shows TEST's sync failure (DC-UI-1), to check where it sits
  *   ?rows=many           19 conversations, the oldest unread (the list longer than its pane)
+ *   ?lines=both          a second, official (Meta) line with one chat, so rows show both kinds of line
  *   ?frame=sales          the inbox where the app puts it: the real side menu, top bar (Header) and Sales section bar
  *                         (SalesWhatsAppFrame) around the embedded inbox, so a laptop's height is measured as it is
  *   ?fail=save            every save is refused by the sample server; ?fail=send fails every send
@@ -73,7 +74,8 @@ window.WebSocket = class {
   }
 } as unknown as typeof WebSocket;
 
-const fixture = buildChatsFixture({ status, origin: window.location.origin, many: params.get('rows') === 'many' });
+const officialLine = params.get('lines') === 'both';
+const fixture = buildChatsFixture({ status, origin: window.location.origin, many: params.get('rows') === 'many', official: officialLine });
 // The client's page opened over a chat reads the person's access like the app does: the client page preview's
 // sample access, as the company owner so every sample workspace (our projects for the generator) is visible, answered
 // in the page.
@@ -107,7 +109,8 @@ useAppStore.setState({
   previewProfileId: null,
   models: fixture.models,
   records: fixture.records,
-  waDevices: [{ device_id: 'app_sales', phone: '+966500000000', friendly_name_ar: 'المبيعات (تجريبي)', friendly_name_en: 'Sales (sample)', is_default: true, is_operations: false, is_active: true, provider: 'waha', session_name: 'app_sales', created_at: new Date().toISOString(), updated_at: new Date().toISOString() }],
+  waDevices: [{ device_id: 'app_sales', phone: '+966500000000', friendly_name_ar: 'المبيعات (تجريبي)', friendly_name_en: 'Sales (sample)', is_default: true, is_operations: false, is_active: true, provider: 'waha', session_name: 'app_sales', created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+    ...(officialLine ? [{ device_id: 'app_official', phone: '+15550000000', friendly_name_ar: 'الخط الرسمي (تجريبي)', friendly_name_en: 'Official (sample)', is_default: false, is_operations: false, is_active: true, provider: 'meta_cloud' as const, session_name: 'app_official', created_at: new Date().toISOString(), updated_at: new Date().toISOString() }] : [])],
   waDevicesLive: [],
   waDevicesLoaded: true,
   chatMessages: fixture.messages,

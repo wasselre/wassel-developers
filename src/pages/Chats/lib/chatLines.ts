@@ -165,3 +165,22 @@ export function messageInLine(
   if (filter.exclude) return !deviceId || !filter.exclude.includes(deviceId);
   return true;
 }
+
+/**
+ * Which kind of line a chat is on (owner, 2026-11-15: in a chat you always know which one).
+ * `official` is Meta's WhatsApp platform; every other provider is a Wassel line (the WAHA gateway).
+ */
+export type LineKind = 'official' | 'wassel';
+
+export function lineKind(device: Pick<WhatsAppNumber, 'provider'> | null | undefined): LineKind | null {
+  if (!device) return null;
+  return device.provider === 'meta_cloud' ? 'official' : 'wassel';
+}
+
+export function lineKindLabel(kind: LineKind, isAr: boolean): string {
+  if (kind === 'official') return isAr ? 'رسمي' : 'Official';
+  return isAr ? 'خط وصل' : 'Wassel line';
+}
+
+/** Two calm chip pairs, never danger (SPEC B1.6, P11.1). */
+export const LINE_KIND_TONE: Record<LineKind, 'sand' | 'quiet'> = { official: 'sand', wassel: 'quiet' };

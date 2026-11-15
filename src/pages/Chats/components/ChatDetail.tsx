@@ -24,6 +24,7 @@ import MessageThread from './MessageThread';
 import type { MessageProjectActions } from './MessageBubble';
 import Composer, { OfflineChatDraft } from './Composer';
 import OfficialChatBar from '@/pages/WhatsAppCloud/OfficialChatBar';
+import WasselLineActions from './WasselLineActions';
 import { whatsappReadiness } from '@/lib/whatsappReadiness';
 import ClientAgentReview from '@/lib/whatsappAgent/ClientAgentReview';
 import MainProjectInterest from '@/pages/Sales/components/MainProjectInterest';
@@ -48,7 +49,7 @@ import { buildDetailedClientPrefChips, buildGeoNameMap, type ClientPrefDetailChi
 import { resolveChatDisplayName } from '../lib/chatDisplayName';
 import { isRetiredModel } from '@/lib/featureFlags';
 import { resolveConversationIdentity, conversationIdentityMessage } from '../lib/conversationIdentity';
-import { chatLineRows, isOperationsChat, lineMessageFilter, switcherLines } from '../lib/chatLines';
+import { chatLineRows, isOperationsChat, LINE_KIND_TONE, lineKind, lineKindLabel, lineMessageFilter, switcherLines } from '../lib/chatLines';
 import { Button, IconButton } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
@@ -212,6 +213,8 @@ export default function ChatDetail({ recordId, line = null }: {
       }),
     [recordId, chatsModel, records, waDevices, waDevicesLive, waDevicesLoaded, openLine],
   );
+  // Which kind of line this chat is on, shown next to the name (owner, 2026-11-15).
+  const chatLineKind = identity.status === 'ready' ? lineKind(waDevices.find((d) => d.device_id === identity.deviceId)) : null;
 
   const data = record?.data as Record<string, unknown> | undefined;
   const chatWid = (data?.wid as string | undefined) ?? null;
@@ -659,12 +662,21 @@ export default function ChatDetail({ recordId, line = null }: {
                 <button type="button" onClick={openClientProfile} className="chats-head__name-button" title={t.viewClient}>{name}</button>
               ) : name}
             </Title>
+            {/* The line's kind beside the name; a phone puts it on the next line with the status, so the name keeps its room. */}
+            {chatLineKind && !narrow && (
+              <StatusChip tone={LINE_KIND_TONE[chatLineKind]} className={`chats-head__line chats-head__line--${chatLineKind}`}>
+                {lineKindLabel(chatLineKind, isAr)}
+              </StatusChip>
+            )}
             {!narrow && <StatusChip tone={statusTone(status)}>{statusLabel(status, isAr)}</StatusChip>}
           </div>
           {(phone || narrow) && (
             <p className="chats-head__meta">
               {/* Phone: the status and the number share one line (UI-M1). */}
               {narrow && <><StatusChip tone={statusTone(status)}>{statusLabel(status, isAr)}</StatusChip>{' '}</>}
+              {narrow && chatLineKind && (
+                <><StatusChip tone={LINE_KIND_TONE[chatLineKind]} className={`chats-head__line chats-head__line--${chatLineKind}`}>{lineKindLabel(chatLineKind, isAr)}</StatusChip>{' '}</>
+              )}
               {phone && <bdi dir="ltr" className="chats-head__number">{formatPhone(phone)}</bdi>}
               {/* The chat's kind and last message time: a short window leaves them out for the thread (BW-W3A-1). */}
               {!collapsedHeader && !narrow && !shortWindow && (
@@ -762,9 +774,10 @@ export default function ChatDetail({ recordId, line = null }: {
             <IconButton label={t.dismiss} icon={<X />} onClick={() => setDetailNotice(null)} />
           </p>
         )}
-        {identity.status === 'ready' && waDevices.find((d) => d.device_id === identity.deviceId)?.provider === 'meta_cloud' && (
+        {identity.status === 'ready' && chatLineKind === 'official' && (
           <OfficialChatBar chat={identity} lastMessageAt={lastMessageAt} />
         )}
+        {identity.status === 'ready' && chatLineKind === 'wassel' && kind === 'user' && <WasselLineActions />}
         {identity.status === 'ready' ? <Composer identity={identity} /> : !whatsappReadiness.sendingEnabled && chatWid && kind === 'user' ? <OfflineChatDraft key={chatWid} chatWid={chatWid} isAr={isAr} /> : (
           <div className="chats-composer chats-composer--waiting" role="status" aria-busy={identity.status === 'loading' || undefined}>
             {identity.status === 'loading' && <span className="standard-visually-hidden">{t.loadingIdentity}</span>}

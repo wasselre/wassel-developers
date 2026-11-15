@@ -27,7 +27,7 @@ const modelId = (name: string) => {
   return model.id;
 };
 
-export function buildChatsFixture({ status = 'ready', now = new Date(), origin = '', many = false }: { status?: ChatsStatus; now?: Date; origin?: string; many?: boolean } = {}) {
+export function buildChatsFixture({ status = 'ready', now = new Date(), origin = '', many = false, official = false }: { status?: ChatsStatus; now?: Date; origin?: string; many?: boolean; official?: boolean } = {}) {
   const at = (minutes: number) => new Date(now.getTime() + minutes * 60_000).toISOString();
   // Riyadh calendar days (C4), whatever the hour and the machine's time zone: «أمس» is Riyadh's yesterday and the
   // newest messages stay on Riyadh's today, even a minute after midnight.
@@ -82,6 +82,14 @@ export function buildChatsFixture({ status = 'ready', now = new Date(), origin =
       wid: '966500000010@c.us', name: 'A long sample name that keeps going to check the row on a narrow phone (sample)', phone: '+966500000010',
       kind: 'user', status: 'archived', device_id: 'app_sales', last_message_at: at(-60 * 24 * 40), last_message_flow: 'out',
       last_message_preview: 'A long sample preview that keeps going and going so the row must cut it with an ellipsis (sample)', unread_count: 120,
+    });
+  }
+
+  // Sales V1 S0.2 (?lines=both): one chat on an official (Meta) line, so the list shows both kinds of line.
+  if (official && status !== 'empty') {
+    row('chats', 311, {
+      wid: '966500000011@c.us', name: 'ريم (تجريبي)', phone: '+966500000011', kind: 'user', status: 'active',
+      device_id: 'app_official', last_message_at: todayAgo(30), last_message_flow: 'in', last_message_preview: 'مرحباً، وصلني إعلانكم', unread_count: 1,
     });
   }
 

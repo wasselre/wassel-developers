@@ -4,10 +4,11 @@ import { CheckCircle2, ExternalLink, RefreshCw } from "lucide-react";
 import { useHas } from "@/lib/access/useAccess";
 import { loadChannels, refreshSocialResults, type ChannelsView, type SocialPlatform } from "@/lib/marketingOS/instagram";
 import { supabase } from "@/lib/supabase";
-import { snapchatAllowlisted } from "@/lib/isolation/adPlatforms";
+import { useCanAccessPage } from "@/hooks/usePermission";
 import { accountsIntro, routeBadge, routeReasonText, routeText, routesFor } from "@/lib/marketingOS/publishRoutes";
 import { ErrorNotice, Status, StudioEmpty, dateText, useStudio } from "../StudioWorkspace";
 import { useOptionalWorkspace } from "../workspace/context";
+import "./publishRoutes.css";
 
 const PLATFORM: Record<SocialPlatform, { name: [string, string]; supports: [string, string] }> = {
   instagram: { name: ["إنستغرام", "Instagram"], supports: ["الفيد، الكاروسيل، الريلز والستوري", "Feed, carousel, Reels and Stories"] },
@@ -53,7 +54,9 @@ function nextStep(view: ChannelsView, s: ReturnType<typeof useStudio>): string {
 }
 
 /** Reasons a person fixes on the Connected accounts page (/m/connections). */
-const CONNECT_REASONS = new Set(["connect_account", "several_accounts", "reconnect_tiktok", "reconnect_meta"]);
+export const CONNECT_REASONS = new Set(["connect_account", "several_accounts", "reconnect_tiktok", "reconnect_meta"]);
+/** Said instead of the Connections link to someone whose role does not open that page (WF-3). */
+export const CONNECTIONS_HOLDER: [string, string] = ["يربطها من يملك صلاحية إدارة الحسابات المتصلة.", "Someone with permission to manage Connections links it."];
 
 /**
  * Connected accounts: all six platforms the app posts to, each with the route its posts take or why
@@ -76,6 +79,12 @@ export function SocialAccounts({ load = loadChannels }: { load?: () => Promise<C
   }, [load, reloadStudio]);
   useEffect(() => { void refresh(); }, [refresh]);
   const routes = routesFor(s.instagram.routes, Boolean(s.instagram.error));
+  const canOpenConnections = useCanAccessPage("marketing_connections");
+  // The company's link to the partner service is not usable, or publishing is off: said once (WF-4).
+  const pageNotice = !view ? null
+    : view.team !== "ok" ? nextStep(view, s)
+      : !view.activated ? s.text("النشر التلقائي غير مفعّل لهذه الشركة بعد. يفعّله فريق الدعم؛ يمكنك تخطيط المنشورات في التقويم، ولن يُرسل شيء.", "Automatic publishing is not switched on for this company yet. The support team switches it on; you can plan posts on the calendar, and nothing is sent.")
+        : null;
   return (
     <>
       <div className="app-section-head">
@@ -90,11 +99,9 @@ export function SocialAccounts({ load = loadChannels }: { load?: () => Promise<C
       </div>
       <SocialNav />
       <ErrorNotice error={error} />
-      {view && !view.activated && (
-        <div className="app-notice">{s.text("النشر التلقائي غير مفعّل لهذه الشركة بعد. يمكنك تجهيز المنشورات وجدولتها في التقويم، ولن يُرسل شيء.", "Automatic publishing is not switched on for this company yet. You can prepare posts and plan them on the calendar; nothing is sent.")}</div>
-      )}
-      {/* The company's link to the partner service is not usable: one line says what to do. */}
-      {view && view.team !== "ok" && <div className="app-notice" role="status">{nextStep(view, s)}</div>}
+      {/* One notice for the whole page when nothing can be posted yet; the cards then keep their badge only. */}
+      {pageNotice && <div className="app-notice" role="status">{pageNotice}</div>}
+      {!view && !error && <div className="app-loading" role="status">{s.text("جارٍ فحص الحسابات…", "Checking the accounts…")}</div>}
       <div className="app-grid cards" role="list" aria-label={s.text("المنصات", "Platforms")}>
         {routes.map((r) => {
           const channel = view?.channels.find((c) => c.platform === r.platform);
@@ -106,20 +113,18 @@ export function SocialAccounts({ load = loadChannels }: { load?: () => Promise<C
                 <Status tone={r.route ? "success" : "attention"}>{routeBadge(r.route, s.ar)}</Status>
               </div>
               <p className="app-muted">{PLATFORM[r.platform].supports[s.ar ? 0 : 1]}</p>
-              {r.platform === "snapchat" && !snapchatAllowlisted() && <div className="app-notice">{s.text("بانتظار موافقة سناب", "Waiting for Snapchat approval")}</div>}
               {handle && <p dir="ltr" className="sec-handle">@{handle}</p>}
               {r.route
-                ? <p className="app-sidebar-note"><CheckCircle2 size={14} aria-hidden="true" /> {routeText(r.platform, r.route, s.ar)}</p>
-                : <p className="app-sidebar-note">{routeReasonText(r.platform, r.reason, s.ar)}</p>}
-              {!r.route && CONNECT_REASONS.has(r.reason ?? "") && (
-                <Link className="app-btn" to={s.href("/m/connections")}>{s.text("فتح الحسابات المتصلة", "Open Connections")}</Link>
-              )}
+                ? <p className="social-account__line"><CheckCircle2 size={16} aria-hidden="true" /><span>{routeText(r.platform, r.route, s.ar)}</span></p>
+                : !(pageNotice && r.reason === "publishing_off") && <p className="social-account__line"><span>{routeReasonText(r.platform, r.reason, s.ar)}</span></p>}
+              {!r.route && CONNECT_REASONS.has(r.reason ?? "") && (canOpenConnections
+                ? <Link className="app-btn" to={s.href("/m/connections")}>{s.text("فتح الحسابات المتصلة", "Open Connections")}</Link>
+                : <p className="social-account__line"><span>{CONNECTIONS_HOLDER[s.ar ? 0 : 1]}</span></p>)}
             </article>
           );
         })}
       </div>
       {/* TikTokPostingScreen mounts in the schedule flow (StudioPublishing), where its choices travel with the post. */}
-      {!view && !error && <div className="app-loading" role="status">{s.text("جارٍ فحص الحسابات…", "Checking the accounts…")}</div>}
     </>
   );
 }

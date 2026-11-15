@@ -17,3 +17,8 @@
   .schedule-action { align-items: stretch; flex: 1 1 100%; }
   .schedule-action__reason { max-width: none; text-align: start; }
 }
+/* The schedule pop-up's footer: Cancel keeps its own height beside the button with its reason (UI-3). */
+.app-modal-footer:has(.schedule-action) { align-items: flex-start; }
+/* Social › Accounts: a platform's route or reason, earth 14 px with its icon inline (B1.7, UI-1). */
+.social-account__line { display: flex; align-items: flex-start; gap: 6px; margin: 8px 0 0; color: #6B4226; font-size: 14px; line-height: 1.5; }
+.social-account__line svg { flex: none; margin-top: 2px; }

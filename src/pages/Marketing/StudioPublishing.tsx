@@ -26,7 +26,8 @@ import {
 import { Field, Modal } from "./StudioForms";
 import { supabase } from "@/lib/supabase";
 import { useHas } from "@/lib/access/useAccess";
-import { SocialNav, platformName } from "./social/SocialPage";
+import { CONNECT_REASONS, CONNECTIONS_HOLDER, SocialNav, platformName } from "./social/SocialPage";
+import { useCanAccessPage } from "@/hooks/usePermission";
 import { loadPlacements, type Placement } from "@/lib/marketingOS/planning";
 import { fitsPlacement } from "@/lib/marketingOS/formats";
 import { marketingErrorText } from "@/lib/marketingOS/errors";
@@ -35,6 +36,7 @@ import { blocksRelease, FRESHNESS } from "./workspace/facts";
 import { PreflightPanel } from "./compliance/PreflightPanel";
 import { usePreflight } from "./compliance/usePreflight";
 import { ChoiceButtons } from "@/components/ui/standard/ChoiceButtons";
+import { formatMonth } from "@/components/ui/standard/dates";
 import { loadTikTokCreatorInfo } from "@/lib/marketingOS/instagram";
 import { publishErrorText, routeReasonText, routesFor, tiktokChoicesText } from "@/lib/marketingOS/publishRoutes";
 import type { SocialPlatform } from "@/lib/marketingOS/instagram";
@@ -52,6 +54,11 @@ export function scheduleBlockedReason(state: {
   activated: boolean;
   platformsOpen: boolean;
   connected: boolean;
+  /** The chosen platform, its route, and why it has none (older servers send no routes). */
+  platform: SocialPlatform;
+  routeOpen: boolean;
+  routeReason: string | null;
+  routesKnown: boolean;
   placementMissing: boolean;
   rulesOk: boolean;
   preflightOk: boolean;
@@ -62,7 +69,9 @@ export function scheduleBlockedReason(state: {
   if (!state.eligible) return t("لا يوجد محتوى معتمد نهائياً للنشر بعد.", "There is no creative with final approval to publish yet.");
   if (!state.activated) return t("النشر التلقائي غير مفعّل لهذه الشركة بعد.", "Automatic publishing is not switched on for this company yet.");
   if (!state.platformsOpen) return t("لا توجد منصة متاحة للنشر الآن، والأسباب تحت «القناة».", "No platform can be posted to now; the reasons are under Channel.");
-  if (!state.connected) return t("حساب الوجهة غير مربوط. اربطه من صفحة الاتصالات.", "The destination account is not connected. Connect it in Connections.");
+  // The chosen platform has no route (a reschedule keeps its platform): say its own reason, not a guess.
+  if (state.routesKnown && !state.routeOpen) return routeReasonText(state.platform, state.routeReason, state.ar);
+  if (!state.connected) return t("حساب الوجهة غير مربوط. اربطه من صفحة الحسابات المتصلة.", "The destination account is not connected. Connect it in Connections.");
   if (state.stale) return t("تغيّرت حقائق المشروع بعد الاعتماد. أكّد في صفحة العمل أنه ما زال صحيحاً.", "The project's facts changed after approval. Confirm on the work's page that it still holds.");
   if (state.placementMissing) return t("اختر الموضع الذي يُنشر فيه.", "Choose which placement to publish to.");
   if (!state.rulesOk) return t("أصلح متطلبات الملفات والقناة المبيّنة أعلاه.", "Fix the creative and channel requirements shown above.");
@@ -123,6 +132,7 @@ export function SchedulePublication({
   onClose: () => void;
 }) {
   const s = useStudio();
+  const canOpenConnections = useCanAccessPage("marketing_connections");
   const eligible = s.data.content.filter(
     (c) => c.purpose !== "paid" && approved(c, s.data.tasks),
   );
@@ -213,6 +223,10 @@ export function SchedulePublication({
     activated,
     platformsOpen: open.length > 0,
     connected,
+    platform: platform as SocialPlatform,
+    routeOpen: Boolean(route?.route),
+    routeReason: route?.reason ?? null,
+    routesKnown: Boolean(s.instagram.routes),
     placementMissing: placed && !placement,
     rulesOk: rules.ok,
     preflightOk: preflight.ok,
@@ -312,14 +326,14 @@ export function SchedulePublication({
                 onChange={(value) => { setPlatformChoice(value); setPlacementKey(""); setTiktok(null); }}
               />
               {/* SPEC W7: a platform that cannot be chosen says why, right under the choices. */}
-              {closed.length > 0 && !publication && (
+              {closed.length > 0 && (
                 <ul className="publish-routes" aria-label={s.text("منصات غير متاحة الآن", "Platforms not available now")}>
                   {closed.map((r) => (
                     <li key={r.platform} className="publish-routes__detail">
                       <strong>{platformName(r.platform, s.ar)}</strong>: {routeReasonText(r.platform, r.reason, s.ar)}
-                      {(r.reason === "connect_account" || r.reason === "several_accounts" || r.reason === "reconnect_tiktok" || r.reason === "reconnect_meta") && (
-                        <> <Link to={s.href("/m/connections")} onClick={onClose}>{s.text("صفحة الاتصالات", "Connections")}</Link></>
-                      )}
+                      {CONNECT_REASONS.has(r.reason ?? "") && (canOpenConnections
+                        ? <> <Link to={s.href("/m/connections")} onClick={onClose}>{s.text("الحسابات المتصلة", "Connections")}</Link></>
+                        : <> {CONNECTIONS_HOLDER[s.ar ? 0 : 1]}</>)}
                     </li>
                   ))}
                 </ul>
@@ -657,10 +671,7 @@ export function OrganicPublishing() {
         <div className="app-calendar">
           <div className="app-calendar-head">
             <strong>
-              {month.toLocaleDateString(s.ar ? "ar-SA-u-ca-gregory" : "en-GB", {
-                month: "long",
-                year: "numeric",
-              })}
+              {formatMonth(month.getFullYear(), month.getMonth(), s.ar ? "ar" : "en")}
             </strong>
             <span className="app-muted">
               {s.text("توقيت الرياض", "Riyadh time")}

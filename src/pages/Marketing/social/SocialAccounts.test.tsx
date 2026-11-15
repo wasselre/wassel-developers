@@ -3,7 +3,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import type { ChannelsView, PublishRouteView } from '@/lib/marketingOS/instagram';
 
-const studio = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
+const studio = vi.hoisted(() => ({ value: {} as Record<string, unknown>, canConnections: true }));
+vi.mock('@/hooks/usePermission', () => ({ useCanAccessPage: () => studio.canConnections }));
 vi.mock('../StudioWorkspace', () => ({
   useStudio: () => studio.value,
   Status: ({ tone, children }: { tone: string; children: unknown }) => <span data-tone={tone}>{children as string}</span>,
@@ -46,8 +47,32 @@ describe('Social › Accounts lists every platform the app posts to (B1)', () =>
     expect(all).toContain('بانتظار موافقة لينكدإن');
     expect(all).toContain('بانتظار موافقة إكس');
     expect(all).not.toMatch(/bundle|bridge/i);
+    expect(all).toContain('اربط حساب فيسبوك للشركة من صفحة الحسابات المتصلة.');
+    // The route and reason lines are earth 14 px in their own class, never the faint sidebar note (UI-1).
+    const lines = tree.root.findAll((n) => n.type === 'p' && n.props.className === 'social-account__line');
+    expect(lines.length).toBeGreaterThanOrEqual(6);
+    expect(tree.root.findAll((n) => n.props.className === 'app-sidebar-note')).toHaveLength(0);
+    // Snapchat's reason comes from its route alone, without the old allowlist box (UI-2).
+    expect(all).not.toContain('بانتظار موافقة سناب');
     const links = tree.root.findAll((n) => n.props.href === '/m/connections' && n.type === 'a');
     expect(links).toHaveLength(1);
+  });
+
+  it('tells someone without the Connections page who can link the account, instead of a link (WF-3)', async () => {
+    studio.canConnections = false;
+    try {
+      const tree = await render(true, [route({ platform: 'facebook', reason: 'connect_account' })]);
+      expect(tree.root.findAll((n) => n.props.href === '/m/connections' && n.type === 'a')).toHaveLength(0);
+      expect(JSON.stringify(tree.toJSON())).toContain('يربطها من يملك صلاحية إدارة الحسابات المتصلة.');
+    } finally { studio.canConnections = true; }
+  });
+
+  it('says once that publishing is off, and the cards keep only their badge for it (WF-4)', async () => {
+    const tree = await render(true, undefined, async () => ({ activated: false, team: 'ok', channels: [] }));
+    const all = JSON.stringify(tree.toJSON());
+    expect(all).toContain('يفعّله فريق الدعم؛ يمكنك تخطيط المنشورات في التقويم');
+    expect(all).not.toContain('النشر التلقائي غير مفعّل لهذه الشركة.');
+    expect(tree.root.findAll((n) => n.type === 'div' && n.props.role === 'status')).toHaveLength(1);
   });
 
   it('closes every platform with a reason when the server has not said, in English too', async () => {

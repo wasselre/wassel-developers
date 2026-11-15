@@ -36,6 +36,11 @@ export const WATCHED = [
  * and the geo/preference cards left the chat), but `src/pages/Chats/components` is claimed by the
  * design session's chats branch. They are deleted once that claim is released; then this list
  * shrinks to nothing.
+ *
+ * Also pending (Sales V1 S0, claims held by older sessions): remove the page entries of the deleted
+ * Requests and Portals sections, `sw_unanswered` and `sw_portals`, from src/lib/customPages.ts,
+ * src/lib/access/pages.ts, config/modules.json (regenerate config/moduleBindings.ts) and the
+ * AGENTS.md example. Both are hidden from the sidebar and redirect to the first allowed section.
  */
 const CHATS_PENDING = 'unused; deletion waits for the design session\'s claim on src/pages/Chats (Sales V1 S0)';
 export const SCREEN_EXCEPTIONS = Object.fromEntries([
@@ -95,9 +100,14 @@ function resolveImport(fromFile, spec) {
 
 const IMPORT_RE = /(?:import|export)\s+(?:type\s+)?(?:[^'"`;]*?\s+from\s+)?['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g;
 
+/** Drops comments so an import written inside one never counts as live. Strings are kept. */
+export function stripComments(text) {
+  return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1');
+}
+
 export function importsOf(file, text = readFileSync(file, 'utf8')) {
   const found = [];
-  for (const m of text.matchAll(IMPORT_RE)) {
+  for (const m of stripComments(text).matchAll(IMPORT_RE)) {
     const whole = m[0];
     if (/^import\s+type\s/.test(whole) || /^export\s+type\s/.test(whole)) continue;
     const spec = m[1] ?? m[2];
@@ -131,6 +141,18 @@ export function unreachable({ watched = WATCHED, exceptions = SCREEN_EXCEPTIONS,
     .sort();
 }
 
+/**
+ * An exception that no longer applies is an error: its file was deleted, or the app imports it
+ * again. So the list shrinks by itself and never hides a screen that came back to life.
+ */
+export function staleExceptions(exceptions = SCREEN_EXCEPTIONS) {
+  const reach = reachableFrom(ENTRY);
+  return Object.keys(exceptions).filter((rel) => {
+    const full = join(ROOT, rel);
+    return !existsSync(full) || reach.has(full);
+  }).sort();
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const list = process.argv.includes('--list');
   const bad = unreachable({ all: list });
@@ -138,10 +160,18 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.log(bad.join('\n'));
     process.exit(0);
   }
-  if (bad.length) {
-    console.error(`check-screens: ${bad.length} screen file(s) the app never imports. Delete the old view, or add it to SCREEN_EXCEPTIONS with the reason:`);
-    for (const f of bad) console.error('  ' + f);
+  const stale = staleExceptions();
+  if (bad.length || stale.length) {
+    if (bad.length) {
+      console.error(`check-screens: ${bad.length} screen file(s) the app never imports. Delete the old view, or add it to SCREEN_EXCEPTIONS with the reason:`);
+      for (const f of bad) console.error('  ' + f);
+    }
+    if (stale.length) {
+      console.error(`check-screens: ${stale.length} SCREEN_EXCEPTIONS entr(ies) no longer apply (deleted, or imported again). Remove them:`);
+      for (const f of stale) console.error('  ' + f);
+    }
     process.exit(1);
   }
-  console.log(`check-screens: every file in ${WATCHED.length} watched folders is reachable from src/main.tsx.`);
+  const outside = unreachable({ all: true }).filter((f) => !WATCHED.some((w) => f.startsWith(w + '/')) && f.startsWith('src/pages/')).length;
+  console.log(`check-screens: every file in ${WATCHED.length} watched folders is reachable from src/main.tsx (${Object.keys(SCREEN_EXCEPTIONS).length} pending exceptions). Unused page files in folders not watched yet: ${outside}.`);
 }

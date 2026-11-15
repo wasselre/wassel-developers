@@ -616,6 +616,36 @@ async function checkAppointmentNames(page, origin, width) {
   }
 }
 
+/**
+ * DHI-UI-2: units with only a number read as that number, never «السجل»; two follow-ups of one client, one type and
+ * one day are told apart by their time.
+ */
+async function checkRepeatedNames(page, origin, width) {
+  const label = `records-repeated-names-${width}`;
+  await open(page, origin, width, '?list=units');
+  await page.locator('[data-model="units"]').waitFor({ state: 'visible' });
+  for (const [mode, unit] of [['جدول', '[data-record-row]'], ['بطاقات', '[data-record-card]']]) {
+    await showAs(page, mode);
+    const names = await rowButtonNames(page, unit);
+    if (!names.length || names.some((name) => name.includes('السجل'))) throw new Error(`${label}-units-${mode}: a unit reads «السجل» (${names.slice(0, 3).join(' | ')})`);
+    for (const number of ['105', '106', '107']) {
+      if (!names.includes(`فتح ${number}`) && !names.includes(`تحديد ${number}`)) throw new Error(`${label}-units-${mode}: no row is named «${number}» (${names.slice(0, 3).join(' | ')})`);
+    }
+  }
+  await open(page, origin, width, '?list=followups');
+  await page.locator('[data-model="followups"]').waitFor({ state: 'visible' });
+  await showAs(page, 'جدول');
+  const pair = [];
+  for (const n of [0, 1]) {
+    const row = page.locator(`[data-record-row="77777777-0000-4000-8000-${String(3200 + n).padStart(12, '0')}"]`);
+    if (!await row.count()) throw new Error(`${label}: the same-day follow-up ${n} is not on the first page`);
+    pair.push((await row.getByRole('button', { name: /^فتح / }).getAttribute('aria-label')).replace(/^فتح /, ''));
+  }
+  if (pair[0] === pair[1]) throw new Error(`${label}: two follow-ups on one day read the same: «${pair[0]}»`);
+  if (!pair.every((name) => /\d{1,2}:\d{2}/.test(name))) throw new Error(`${label}: the same-day follow-ups carry no time: ${pair.join(' | ')}`);
+  console.log(`ok ${label}: units read as their number in the table and cards; same-day follow-ups gain the time («${pair[0]}»)`);
+}
+
 async function checkViewOnly(page, origin, width) {
   const label = `records-view-only-${width}`;
   await open(page, origin, width, '?access=view');
@@ -665,6 +695,7 @@ async function main() {
       await checkScope(page, server.origin, width);
       await checkDeleteHonesty(page, server.origin, width);
       await checkAppointmentNames(page, server.origin, width);
+      await checkRepeatedNames(page, server.origin, width);
       for (const status of Object.keys(STATES)) await checkStatus(page, server.origin, width, status);
     }
     if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);

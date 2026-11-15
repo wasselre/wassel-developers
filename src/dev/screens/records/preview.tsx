@@ -53,6 +53,7 @@ if (!import.meta.env.DEV) throw new Error('The records preview is development-on
  *                                            routing (DG-RV-2); ?start=routed opens that follow-up's page
  *   ?list=appointments                       sample appointments, titled by their date-time, each linked to a
  *                                            sample client (DHI-UI-1)
+ *   ?list=units                              sample units with only a unit number (DHI-UI-2)
  *   ?delete=refused|linked|offline           what the server answers a delete: nothing deleted (row rules), a
  *                                            linked record refusing it (23503), or no answer; by default it
  *                                            confirms (DG-BW-3, DG-RV-3, DG-RV-4). The answer takes a moment, so the
@@ -128,6 +129,36 @@ if (params.get('list') === 'appointments' && appointmentsModel && clientsModel) 
       client_id: clients[n === 3 ? 0 : n]?.id ?? null,
     },
   }) as AppRecord);
+}
+// ?list=units: sample units with no unit name, only their number, as on TEST (DHI-UI-2: each row reads as its number,
+// never «السجل»). ?list=followups adds two follow-ups of one client and type on one day, an hour apart (DHI-UI-2:
+// the time tells them apart).
+const unitsModel = fixture.models.find((m) => m.name === 'units');
+if (params.get('list') === 'units' && unitsModel) {
+  const stamp = new Date(Date.now() - 8 * 86_400_000).toISOString();
+  fixture.records[unitsModel.id] = [0, 1, 2].map((n) => ({
+    id: `77777777-0000-4000-8000-${String(3100 + n).padStart(12, '0')}`,
+    model_id: unitsModel.id,
+    version: 1,
+    created_at: stamp,
+    updated_at: stamp,
+    data: { unit_number: String(105 + n), unit_name: '' },
+  }) as AppRecord);
+}
+if (params.get('list') === 'followups' && followupsModel && clientsModel) {
+  const client = fixture.records[clientsModel.id]?.[1]?.id ?? null;
+  const callType = followupsModel.schema.sections.flatMap((s) => s.fields).find((f) => f.name === 'followup_type')?.options?.[0]?.value;
+  const stamp = new Date(Date.now() - 86_400_000).toISOString();
+  for (const [n, hour] of [[0, 13], [1, 14]] as const) {
+    (fixture.records[followupsModel.id] ??= []).splice(1 + n, 0, {
+      id: `77777777-0000-4000-8000-${String(3200 + n).padStart(12, '0')}`,
+      model_id: followupsModel.id,
+      version: 1,
+      created_at: stamp,
+      updated_at: stamp,
+      data: { client_id: client, followup_type: callType ? [callType] : [], scheduled_datetime: `2026-11-20T${hour}:00:00+03:00` },
+    } as AppRecord);
+  }
 }
 // The server's delete is answered here, after a moment: confirmed, or refused, linked or no answer.
 const deleteAsks: Array<{ modelId: string; recordId: string; builtIn: boolean }> = [];
@@ -275,7 +306,7 @@ function Toasts() {
 }
 
 const listParam = params.get('list');
-const list = listParam === 'followups' || listParam === 'appointments' ? `/model/${listParam}` : `/model/${SAMPLE_MODEL}`;
+const list = listParam === 'followups' || listParam === 'appointments' || listParam === 'units' ? `/model/${listParam}` : `/model/${SAMPLE_MODEL}`;
 const startPath = start === 'routed' && routedFollowup ? `${list}/${routedFollowup.id}`
   : start === 'record' ? `${list}/${sampleRecordId(1)}` : start === 'new' ? `${list}/new` : list;
 

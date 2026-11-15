@@ -28,7 +28,7 @@ import { shortenGoogleMapsUrl } from '@/lib/urlUtils';
 import { resolveLookupLabel } from '@/lib/mirrorResolver';
 import { rowById } from '@/lib/records/largeCollections';
 import { riyadhInputValue } from '@/lib/time/riyadhInput';
-import { formatDate } from '@/components/ui/standard/dates';
+import { formatDate, formatTime } from '@/components/ui/standard/dates';
 import { DELETE_TEXT, salesRouted } from '../salesRouted';
 import { saveConflictText } from '@/lib/parties/errors';
 import { Button, IconButton } from '@/components/ui/standard/Button';
@@ -109,6 +109,9 @@ function fieldName(record: AppRecord, field: ModelField, ctx: { models: AppModel
 
 /** A date or time is no name (DHI-UI-1, as recordPageTitle's DF-RV-2): an appointment's «2026-11-08T18:00:00+03:00». */
 const TIME_FIELD_TYPES = new Set(['date', 'datetime', 'time']);
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}/;
+/** The slugs that hold a record's own name, in order: the same list as recordPageTitle (recordTitles.ts). */
+const OWN_NAME_SLUGS = ['client_name', 'project_name', 'full_name', 'name', 'title', 'label', 'unit_number', 'unit_name'];
 
 /**
  * The name a row's buttons («تحديد …», «فتح …», «حذف …») use: the title field, a linked title read as the linked
@@ -124,6 +127,12 @@ export function recordRowName(
   const fallback = isAr ? 'السجل' : 'record';
   const own = titleField && !TIME_FIELD_TYPES.has(titleField.type) ? fieldName(record, titleField, ctx, isAr) : null;
   if (own) return own;
+  // DHI-UI-2: the record's own name (a unit's unit_number …) before the client and before «السجل», as recordPageTitle.
+  for (const slug of OWN_NAME_SLUGS) {
+    const raw = record.data[slug];
+    const text = typeof raw === 'string' || (typeof raw === 'number' && Number.isFinite(raw)) ? String(raw).trim() : '';
+    if (text && !UUID.test(text) && !ISO_DATE.test(text)) return text;
+  }
   const clientsId = ctx.models.find((m) => m.name === 'clients')?.id;
   const clientField = clientsId
     ? ctx.model?.schema.sections.flatMap((section) => section.fields).find((f) => f.type === 'lookup' && f.lookup_model_id === clientsId && f.id !== titleField?.id)
@@ -131,23 +140,35 @@ export function recordRowName(
   return (clientField && fieldName(record, clientField, ctx, isAr)) || fallback;
 }
 
+/** A choice field that says what kind of record this is (followup_type, unit_type, type …). */
+const isTypeField = (field: ModelField) => /(^|_)type$/.test(field.name);
+const CHOICE_TYPES = ['dropdown', 'multiselect', 'section_selector'];
+
 /**
- * What tells apart rows that share a name (DG-UI-4): the first choice column's value and the first date column's day,
- * «متابعة واتس اب · 13 نوفمبر». Empty when the row has neither.
+ * What tells apart rows that share a name (DG-UI-4): the record's type (DHI-UI-2: followup_type before its status),
+ * else its first choice, and the first date column's day, «متابعة واتس اب · 13 نوفمبر». With `withTime`, a time of
+ * day is added for rows that fall on the same day. Empty when the row has neither.
  */
-export function recordRowDetail(record: AppRecord, fields: ModelField[], isAr: boolean): string {
+export function recordRowDetail(record: AppRecord, fields: ModelField[], isAr: boolean, withTime = false): string {
   const parts: string[] = [];
-  const choice = fields.find((f) => ['dropdown', 'multiselect', 'section_selector'].includes(f.type) && !isEmptyValue(record.data[f.name]));
-  if (choice) {
+  const choices = fields.filter((f) => CHOICE_TYPES.includes(f.type) && !isEmptyValue(record.data[f.name]));
+  for (const choice of [...choices.filter(isTypeField), ...choices.filter((f) => !isTypeField(f))]) {
     const values = Array.isArray(record.data[choice.name]) ? (record.data[choice.name] as unknown[]) : [record.data[choice.name]];
     const labels = values.map((v) => choice.options?.find((o) => o.value === v)).map((o) => (o ? (isAr ? o.label_ar : o.label_en) || o.label_en || o.label_ar : null)).filter((x): x is string => !!x);
-    if (labels.length) parts.push(labels.join(isAr ? '، ' : ', '));
+    if (labels.length) { parts.push(labels.join(isAr ? '، ' : ', ')); break; }
   }
   const dateField = fields.find((f) => (f.type === 'date' || f.type === 'datetime') && typeof record.data[f.name] === 'string' && record.data[f.name]);
   const source = dateField ? record.data[dateField.name] : record.created_at;
   // A date-only value is its own day; a time is read as its Riyadh day.
-  const day = typeof source === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(source) ? source : riyadhInputValue(source).slice(0, 10);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(day)) parts.push(formatDate(day, new Date(), isAr ? 'ar' : 'en'));
+  const dateOnly = typeof source === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(source);
+  const local = dateOnly ? `${source}T` : riyadhInputValue(source);
+  const day = local.slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+    const time = local.slice(11, 16);
+    parts.push(withTime && /^\d{2}:\d{2}$/.test(time)
+      ? `${formatDate(day, new Date(), isAr ? 'ar' : 'en')} ${formatTime(time, isAr ? 'ar' : 'en')}`
+      : formatDate(day, new Date(), isAr ? 'ar' : 'en'));
+  }
   return parts.join(' · ');
 }
 
@@ -168,11 +189,24 @@ export function useRowNames(model: AppModel, records: AppRecord[], titleField: M
     return counts;
   }, [baseNames]);
   const modelFields = useMemo(() => model.schema.sections.flatMap((section) => section.fields), [model]);
+  // DHI-UI-2: rows whose name and detail still match (same type, same day) gain the time of day.
+  const sameDetail = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const record of records) {
+      const name = baseNames.get(record.id) ?? '';
+      if ((repeated.get(name) ?? 0) < 2) continue;
+      const key = `${recordRowDetail(record, modelFields, isAr)} · ${name}`;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  }, [records, baseNames, repeated, modelFields, isAr]);
   return (record: AppRecord) => {
     const name = baseNames.get(record.id) ?? recordRowName(record, titleField, { models, allRecords, model }, isAr);
     if ((repeated.get(name) ?? 0) < 2) return name;
     const detail = recordRowDetail(record, modelFields, isAr);
-    return detail ? `${detail} · ${name}` : name;
+    if (!detail) return name;
+    if ((sameDetail.get(`${detail} · ${name}`) ?? 0) < 2) return `${detail} · ${name}`;
+    return `${recordRowDetail(record, modelFields, isAr, true)} · ${name}`;
   };
 }
 

@@ -8,6 +8,7 @@ import { formatNumberWithCommas, formatRangeValue, parseFormattedNumber } from '
 import { recordRowDetail, recordRowName } from '@/pages/Records/components/TableView';
 import { salesRouted } from '@/pages/Records/salesRouted';
 import { SEED_MODELS } from '@/data/seedModels';
+import { recordPageTitle } from '@/pages/Records/recordTitles';
 import type { AppModel, AppRecord, FieldType, ModelField } from '@/types';
 import { buildRecordsFixture, type RecordsFixtureStatus } from './fixture';
 
@@ -207,6 +208,39 @@ describe('an appointment row is named by its client, never by its date-time titl
     const timeTitle = { id: 'f-t', name: 'at', type: 'time' } as unknown as ModelField;
     expect(recordRowName({ ...appt, data: { listed_on: '2026-11-08' } } as AppRecord, dateTitle, { models: [], allRecords: {} }, false)).toBe('record');
     expect(recordRowName({ ...appt, data: { at: '18:00' } } as AppRecord, timeTitle, { models: [], allRecords: {} }, false)).toBe('record');
+  });
+});
+
+describe('rows that share a name are told apart by their own name, type and time (DHI-UI-2)', () => {
+  const units = SEED_MODELS.find((m) => m.name === 'units')!;
+  const unitTitle = units.schema.sections.flatMap((s) => s.fields).find((f) => f.id === units.card_config.title_field_id)!;
+  const unit = (data: Record<string, unknown>) => ({ id: 'u1', model_id: units.id, data, created_at: '2026-11-07T09:00:00Z' }) as unknown as AppRecord;
+
+  it('a unit with no title reads as its own number, as its page does, not «السجل»', () => {
+    const ctx = { models: SEED_MODELS, allRecords: {}, model: units };
+    expect(recordRowName(unit({ unit_number: '105' }), unitTitle, ctx, true)).toBe('105');
+    expect(recordRowName(unit({ unit_number: 106 }), unitTitle, ctx, false)).toBe('106');
+    expect(recordRowName(unit({ unit_number: '105' }), unitTitle, ctx, true)).toBe(recordPageTitle(units, unit({ unit_number: '105' }), true));
+    expect(recordRowName(unit({ unit_name: 'A-12', unit_number: '105' }), unitTitle, ctx, true)).toBe('A-12');
+    expect(recordRowName(unit({}), unitTitle, ctx, true)).toBe('السجل');
+  });
+
+  const status = { id: 'f-status', name: 'status', type: 'dropdown', options: [{ id: 'o1', value: 'cancelled', label_ar: 'ملغاة', label_en: 'Cancelled' }] } as unknown as ModelField;
+  const type = { id: 'f-type', name: 'followup_type', type: 'section_selector', options: [{ id: 'o2', value: 'call', label_ar: 'مكالمة', label_en: 'Call' }, { id: 'o3', value: 'qa', label_ar: 'مراجعة الجودة', label_en: 'Quality review' }] } as unknown as ModelField;
+  const when = { id: 'f-when', name: 'scheduled_datetime', type: 'datetime' } as unknown as ModelField;
+  const fu = (data: Record<string, unknown>) => ({ id: 'f1', model_id: 'm', data, created_at: '2026-11-01T00:00:00Z' }) as unknown as AppRecord;
+
+  it('the type comes before the status, which is used only when there is no type', () => {
+    const detail = recordRowDetail(fu({ status: 'cancelled', followup_type: ['qa'], scheduled_datetime: '2026-11-14T16:00:00+03:00' }), [status, type, when], true);
+    expect(detail).toMatch(/^مراجعة الجودة · /);
+    expect(detail).not.toContain('ملغاة');
+    expect(recordRowDetail(fu({ status: 'cancelled' }), [status, type, when], true)).toMatch(/^ملغاة/);
+  });
+
+  it('with the time asked for, the day carries the Riyadh time of day', () => {
+    const row = fu({ followup_type: ['call'], scheduled_datetime: '2026-11-14T13:00:00Z' });
+    expect(recordRowDetail(row, [type, when], false, true)).toMatch(/4:00 pm/i);
+    expect(recordRowDetail(row, [type, when], false)).not.toMatch(/pm/i);
   });
 });
 

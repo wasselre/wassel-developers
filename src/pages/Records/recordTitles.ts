@@ -26,8 +26,11 @@ const RECORD_JOB_WORDS: Record<string, { ar: string; en: string }> = {
   our_projects: { ar: 'مشروع', en: 'Project' },
 };
 
-/** The slugs that hold a record's own name, in order (as lib/documents/links recordTitle). */
-const OWN_NAME_SLUGS = ['client_name', 'project_name', 'full_name', 'name', 'title', 'label', 'unit_number', 'unit_name'];
+/**
+ * The slugs that hold a record's own name, in order (as lib/documents/links recordTitle). Shared with the list rows'
+ * names (TableView recordRowName, DHI-UI-2), so a row and its page read the same.
+ */
+export const OWN_NAME_SLUGS: readonly string[] = ['client_name', 'project_name', 'full_name', 'name', 'title', 'label', 'unit_number', 'unit_name'];
 
 function text(value: unknown): string | null {
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);

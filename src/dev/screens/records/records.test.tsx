@@ -8,7 +8,7 @@ import { formatNumberWithCommas, formatRangeValue, parseFormattedNumber } from '
 import { recordRowDetail, recordRowName } from '@/pages/Records/components/TableView';
 import { salesRouted } from '@/pages/Records/salesRouted';
 import { SEED_MODELS } from '@/data/seedModels';
-import { recordPageTitle } from '@/pages/Records/recordTitles';
+import { OWN_NAME_SLUGS, recordPageTitle } from '@/pages/Records/recordTitles';
 import type { AppModel, AppRecord, FieldType, ModelField } from '@/types';
 import { buildRecordsFixture, type RecordsFixtureStatus } from './fixture';
 
@@ -223,6 +223,15 @@ describe('rows that share a name are told apart by their own name, type and time
     expect(recordRowName(unit({ unit_number: '105' }), unitTitle, ctx, true)).toBe(recordPageTitle(units, unit({ unit_number: '105' }), true));
     expect(recordRowName(unit({ unit_name: 'A-12', unit_number: '105' }), unitTitle, ctx, true)).toBe('A-12');
     expect(recordRowName(unit({}), unitTitle, ctx, true)).toBe('السجل');
+  });
+
+  it('every own-name field names a row as it names the record\'s page (one shared list)', () => {
+    const ctx = { models: SEED_MODELS, allRecords: {}, model: units };
+    for (const slug of OWN_NAME_SLUGS) {
+      if (slug === unitTitle.name) continue;
+      const record = unit({ [slug]: `اسم ${slug}` });
+      expect(recordRowName(record, unitTitle, ctx, true)).toBe(recordPageTitle(units, record, true));
+    }
   });
 
   const status = { id: 'f-status', name: 'status', type: 'dropdown', options: [{ id: 'o1', value: 'cancelled', label_ar: 'ملغاة', label_en: 'Cancelled' }] } as unknown as ModelField;

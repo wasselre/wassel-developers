@@ -30,6 +30,7 @@ import { rowById } from '@/lib/records/largeCollections';
 import { riyadhInputValue } from '@/lib/time/riyadhInput';
 import { formatDate, formatTime } from '@/components/ui/standard/dates';
 import { DELETE_TEXT, salesRouted } from '../salesRouted';
+import { OWN_NAME_SLUGS } from '../recordTitles';
 import { saveConflictText } from '@/lib/parties/errors';
 import { Button, IconButton } from '@/components/ui/standard/Button';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
@@ -110,8 +111,6 @@ function fieldName(record: AppRecord, field: ModelField, ctx: { models: AppModel
 /** A date or time is no name (DHI-UI-1, as recordPageTitle's DF-RV-2): an appointment's «2026-11-08T18:00:00+03:00». */
 const TIME_FIELD_TYPES = new Set(['date', 'datetime', 'time']);
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}/;
-/** The slugs that hold a record's own name, in order: the same list as recordPageTitle (recordTitles.ts). */
-const OWN_NAME_SLUGS = ['client_name', 'project_name', 'full_name', 'name', 'title', 'label', 'unit_number', 'unit_name'];
 
 /**
  * The name a row's buttons («تحديد …», «فتح …», «حذف …») use: the title field, a linked title read as the linked

@@ -91,7 +91,7 @@ Left out. Wassel's AI briefing needs a model call on a schedule, and this produc
 ## Moved and removed
 
 - `AppOverview.tsx` is gone. Its team pulse is replaced by the alarms and the measures; daily allocations, retrying unassigned work and the assistant's settings moved to `BoardTools.tsx`.
-- `LevelZeroBoard.tsx` became `board/LevelZeroMeasures.tsx`, without its own period picker. `level-zero-preview.html` went with it; `manager-board-preview.html` replaces it, on synthetic figures rather than real migrations in the browser.
+- `LevelZeroBoard.tsx` became `board/LevelZeroMeasures.tsx`, without its own period picker. `level-zero-preview.html` went with it; `manager-board-preview.html` replaced it, and is now itself replaced by `design-standard-managerboard-preview.html`.
 - The Level Zero report takes a list of people (`lz_report_people`), so team scope works. The old names are wrappers. `app_level_zero_report` now follows `board.performance.view`.
 
 ## Checks
@@ -99,4 +99,4 @@ Left out. Wassel's AI briefing needs a model call on a schedule, and this produc
 - `node scripts/test-sales-board-database.mjs` (PGlite, 11 checks), also run by `npx vitest run` through `scripts/sales-board-database.test.mjs`.
 - `node scripts/test-lead-to-keys-database.mjs`: every figure on "How sales is going" equals the rows its list opens, for a manager, a person picked by the manager and an agent.
 - `src/lib/salesBoard/labels.test.ts`: wording against the migrations, "Nothing needs you", "No data", links, the period.
-- `manager-board-preview.html` (DEV, no backend): busy, quiet and empty days, manager or agent, Arabic or English.
+- `design-standard-managerboard-preview.html` (DEV, no backend): busy, quiet and empty days, manager or agent, Arabic or English.

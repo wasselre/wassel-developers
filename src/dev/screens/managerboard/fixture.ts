@@ -1,6 +1,6 @@
 /**
  * Sample data for the manager board's design-standard preview: labelled sample people, clients and
- * figures only (copied from src/dev/managerBoardPreview.tsx and the clients fixture), no real
+ * figures only (first copied from the old manager-board preview and the clients fixture), no real
  * contacts, no credentials. Answers the board's own preview seams; nothing reaches a network.
  */
 import type { GrantScope, MyAccess } from '@/lib/access/types';

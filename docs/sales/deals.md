@@ -80,5 +80,5 @@ The financing and transfer records carry `client_id`, `project_id`, `unit_id`, `
   - the hold and the manager's extension
   - notes on a request
 - `npx vitest run src/lib/deals` — stages, flags, filters and counts.
-- `deals-preview.html` (DEV, no backend): the tab and the panel on synthetic deals in every stage, Arabic and English, as a manager or an agent.
+- `design-standard-brokers-preview.html` (DEV, no backend; it replaced the old `deals-preview.html`): the tab and the panel on synthetic deals in every stage, Arabic and English, as a manager or an agent.
 - Release under the lock with `scripts/reservation-signing/release.mjs` (`--history`, `--dry-run`, `--apply`, `--verify`).

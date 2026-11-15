@@ -31,9 +31,17 @@ export const ACCOUNT_KIND_LABELS = {
   ig_account: ['حساب إنستغرام', 'Instagram account'],
   ad_account: ['حساب إعلاني', 'Ad account'],
   profile: ['الملف التجاري', 'Business profile'],
-  customer: ['حساب العميل الإعلاني', 'Ad customer'],
+  customer: ['حساب إعلانات Google', 'Google Ads account'],
   organization: ['المؤسسة', 'Organization'],
+  login: ['تسجيل الدخول إلى Google', 'Google sign-in'],
 } as const;
+
+/** The kind of one stored account in the reader's language; an X profile is simply the account (UI O-1). */
+export function accountKindLabel(account: Pick<Connection, 'platform' | 'account_kind'>, ar: boolean): string {
+  if (account.platform === 'x' && account.account_kind === 'profile') return ar ? 'الحساب' : 'Profile';
+  const label = ACCOUNT_KIND_LABELS[account.account_kind];
+  return ar ? label[0] : label[1];
+}
 
 /** One name per platform key, for every Marketing screen that shows a stored platform. */
 export const PLATFORM_LABELS: Record<string, readonly [string, string]> = {

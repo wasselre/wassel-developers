@@ -176,27 +176,52 @@ describe('GET /api/connect/callback', () => {
     }));
   });
 
-  it('stores every discovered Google customer with the OAuth token bundle', async () => {
-    mocks.exchange.mockResolvedValue({ token: 'google-access-token', refreshToken: 'google-refresh-token', expiresAt: '2027-01-01T00:00:00.000Z', scopes: ['https://www.googleapis.com/auth/adwords'], externalId: null });
+  it('stores one Google login holding the token bundle and its customers as tokenless children', async () => {
+    const sub = '110169484474386276334';
+    mocks.exchange.mockResolvedValue({ token: 'google-access-token', refreshToken: 'google-refresh-token', expiresAt: '2027-01-01T00:00:00.000Z', scopes: ['https://www.googleapis.com/auth/adwords', 'openid'], externalId: sub });
     mocks.discover.mockResolvedValue([
-      { kind: 'customer', externalId: '1234567890', displayName: 'Google Ads customer 1234567890', scopes: ['https://www.googleapis.com/auth/adwords'], parent: null },
-      { kind: 'customer', externalId: '9876543210', displayName: 'Google Ads customer 9876543210', scopes: ['https://www.googleapis.com/auth/adwords'], parent: null },
+      { kind: 'customer', externalId: '1234567890', displayName: 'Riyadh Launches (123-456-7890)', scopes: [], parent: null, google: { name: 'Riyadh Launches', manager: false, currency: 'SAR', readable: true } },
+      { kind: 'customer', externalId: '9876543210', displayName: 'Agency MCC (987-654-3210)', scopes: [], parent: null, google: { name: 'Agency MCC', manager: true, currency: 'USD', readable: true } },
     ]);
+    mocks.upsert.mockResolvedValue('login-row');
     const response = await connectCallbackHandler(await request('google_ads'));
     expect(new URL(response.headers.get('Location')!).searchParams.get('connected')).toBe('google_ads');
-    expect(mocks.upsert).toHaveBeenCalledTimes(2);
-    expect(mocks.upsert.mock.calls.map(([, input]) => input.externalId)).toEqual(['1234567890', '9876543210']);
-    for (const [, input] of mocks.upsert.mock.calls) expect(input).toMatchObject({
-      platform: 'google_ads', kind: 'customer', token: 'google-access-token', refreshToken: 'google-refresh-token', mode: 'client_owned',
+    // One stored grant per Google user, not one copy per customer.
+    expect(mocks.upsert).toHaveBeenCalledOnce();
+    expect(mocks.upsert).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      platform: 'google_ads', kind: 'login', externalId: sub, token: 'google-access-token', refreshToken: 'google-refresh-token',
+      expiresAt: '2027-01-01T00:00:00.000Z', parent: null, mode: 'client_owned', connectedBy: uid,
+    }));
+    expect(mocks.rpc).toHaveBeenCalledWith('app_google_ads_login_customers_replace', {
+      p_login: 'login-row',
+      p_customers: [
+        { customerId: '1234567890', displayName: 'Riyadh Launches (123-456-7890)', name: 'Riyadh Launches', manager: false, currency: 'SAR', readable: true },
+        { customerId: '9876543210', displayName: 'Agency MCC (987-654-3210)', name: 'Agency MCC', manager: true, currency: 'USD', readable: true },
+      ],
     });
+    expect(mocks.linkIdentity).not.toHaveBeenCalled();
   });
 
-  it('writes no placeholder when Google returns no accessible customers', async () => {
-    mocks.exchange.mockResolvedValue({ token: 'google-access-token', refreshToken: 'google-refresh-token', expiresAt: null, scopes: ['scope'], externalId: null });
-    mocks.discover.mockResolvedValue([]);
-    const response = await connectCallbackHandler(await request('google_ads'));
-    expect(new URL(response.headers.get('Location')!).searchParams.get('error')).toBe('account_discovery_failed');
+  it.each([
+    ['no_accessible_customers', 'google_ads'],
+    ['account_discovery_failed', 'google_ads'],
+    ['x_profile_failed', 'x'],
+  ] as const)('redirects with %s and stores nothing when %s discovery fails', async (code, platform) => {
+    const { ConnectDiscoveryError } = await import('./platforms.js');
+    mocks.exchange.mockResolvedValue({ token: 'access-token', refreshToken: 'refresh-token', expiresAt: null, scopes: ['scope'], externalId: '110169484474386276334' });
+    mocks.discover.mockRejectedValue(new ConnectDiscoveryError(code));
+    const response = await connectCallbackHandler(await request(platform));
+    expect(new URL(response.headers.get('Location')!).searchParams.get('error')).toBe(code);
     expect(mocks.upsert).not.toHaveBeenCalled();
+  });
+
+  it('reports a failed customer store as a store failure', async () => {
+    mocks.exchange.mockResolvedValue({ token: 'access-token', refreshToken: 'refresh-token', expiresAt: null, scopes: ['scope'], externalId: '110169484474386276334' });
+    mocks.discover.mockResolvedValue([{ kind: 'customer', externalId: '1234567890', displayName: '123-456-7890', scopes: [], parent: null }]);
+    mocks.rpc.mockImplementation(async (name: string) => name === 'app_google_ads_login_customers_replace'
+      ? { data: null, error: { message: 'down' } } : { data: true, error: null });
+    const response = await connectCallbackHandler(await request('google_ads'));
+    expect(new URL(response.headers.get('Location')!).searchParams.get('error')).toBe('connection_store_failed');
   });
 
   it('forwards a provider denial as a safe error code and burns the nonce', async () => {

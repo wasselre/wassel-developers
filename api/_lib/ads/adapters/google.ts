@@ -2,6 +2,7 @@
 import { microUnitsToSar, sarToMicroUnits } from '../currency.js';
 import { beforeActivate as billBeforeActivate, type ActivationBillingInput, type BillingHold } from '../billing.js';
 import { connectionToken, createSocialConnectionRequest, permitsSocialAccount } from '../../socialConnections/index.js';
+import { freshConnectionToken } from '../../connect/freshToken.js';
 import { adPlatformEnabled, permitsAdPlatform } from '../../../../src/lib/isolation/adPlatforms.js';
 import { AdapterNotEnabled, type AdsAdapter, type AdsAdapterContext, type AdsCampaign, type AdsCreateResult, type AdsSpendRow } from './types.js';
 import { checkedRange, httpsUrl, nonNegativeInteger, optionalText, record, requiredText, safeExternalId, sarNumber, stringArray, type AdPlatformPermit, type DirectAdAccount } from './direct.js';
@@ -62,14 +63,24 @@ export async function registryGoogleAccount(externalId: string, ctx: AdsAdapterC
     .select('id,external_id,parent_external_id,health,token_expires_at,mode')
     .eq('platform', 'google_ads').eq('account_kind', 'customer').eq('external_id', externalId).single();
   const account = record(data);
+  if (error || typeof account.id !== 'string' || account.external_id !== externalId || account.health !== 'connected') throw new Error('The Google Ads customer needs reconnection.');
+  if (account.mode === 'client_owned') {
+    // B13: a client's customer holds no token; its Google login does, and is renewed here when it is about to
+    // expire. Every such customer came from listAccessibleCustomers, so it is opened directly (no login-customer-id).
+    let token: string;
+    try { token = await freshConnectionToken(ctx.db, account.id); }
+    catch { throw new Error('The Google Ads customer needs reconnection.'); }
+    if (!await permitsSocialAccount('google_ads', externalId, createSocialConnectionRequest(ctx.db))) throw new Error('The Google Ads customer is not registered.');
+    return { externalId, token, mode: 'client_owned' };
+  }
   const expires = account.token_expires_at;
   const fresh = expires === null || (typeof expires === 'string' && Number.isFinite(Date.parse(expires)) && Date.parse(expires) > Date.now());
-  if (error || typeof account.id !== 'string' || account.external_id !== externalId || account.health !== 'connected' || !fresh) throw new Error('The Google Ads customer needs reconnection.');
+  if (!fresh) throw new Error('The Google Ads customer needs reconnection.');
   if (!await permitsSocialAccount('google_ads', externalId, createSocialConnectionRequest(ctx.db))) throw new Error('The Google Ads customer is not registered.');
   const token = await connectionToken(ctx.db, account.id);
   if (!token) throw new Error('The Google Ads customer needs reconnection.');
   const managerId = typeof account.parent_external_id === 'string' && /^\d+$/.test(account.parent_external_id) ? account.parent_external_id : undefined;
-  return { externalId, token, managerId, mode: account.mode === 'client_owned' ? 'client_owned' : 'wassel_managed' };
+  return { externalId, token, managerId, mode: 'wassel_managed' };
 }
 
 function customerId(settings: Record<string, unknown>): string {

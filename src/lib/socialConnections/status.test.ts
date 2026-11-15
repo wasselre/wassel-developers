@@ -33,14 +33,14 @@ describe('social connection status', () => {
   });
 
   it.each([
-    ['an explicit reconnect state', row('x', 'needs_reconnect')],
-    ['a provider error', row('x', 'error')],
-    ['an expired token', row('x', 'connected', '2026-11-12T11:59:59Z')],
-    ['a token expiring now', row('x', 'connected', '2026-11-12T12:00:00Z')],
-    ['an invalid expiry', row('x', 'connected', 'not-a-date')],
+    ['an explicit reconnect state', row('linkedin', 'needs_reconnect')],
+    ['a provider error', row('linkedin', 'error')],
+    ['an expired token', row('linkedin', 'connected', '2026-11-12T11:59:59Z')],
+    ['a token expiring now', row('linkedin', 'connected', '2026-11-12T12:00:00Z')],
+    ['an invalid expiry', row('linkedin', 'connected', 'not-a-date')],
   ])('needs reconnect for %s', (_label, connection) => {
     expect(connectionStatus([connection], NOW)).toBe('needs_reconnect');
-    expect(summarizePlatform('x', [connection], NOW)).toMatchObject({
+    expect(summarizePlatform('linkedin', [connection], NOW)).toMatchObject({
       label_ar: 'يحتاج إعادة ربط', label_en: 'Needs reconnect',
     });
   });
@@ -48,5 +48,13 @@ describe('social connection status', () => {
   it('does not offer reconnect for pending or deliberately disconnected rows', () => {
     expect(connectionStatus([row('linkedin', 'pending')], NOW)).toBe('not_connected');
     expect(connectionStatus([row('linkedin', 'revoked')], NOW)).toBe('not_connected');
+  });
+  it('treats an expired X or Google token as connected: the server renews it before use (B13)', () => {
+    expect(connectionStatus([row('x', 'connected', '2026-11-12T10:00:00Z')], NOW)).toBe('connected');
+    expect(connectionStatus([row('google_ads', 'connected', '2026-11-12T10:00:00Z')], NOW)).toBe('connected');
+    // A refused renewal changes the health, which still shows.
+    expect(connectionStatus([row('x', 'needs_reconnect', '2026-11-12T10:00:00Z')], NOW)).toBe('needs_reconnect');
+    // Platforms without a stored refresh token still need reconnecting once expired.
+    expect(connectionStatus([row('tiktok', 'connected', '2026-11-12T10:00:00Z')], NOW)).toBe('needs_reconnect');
   });
 });

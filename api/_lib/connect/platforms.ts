@@ -63,9 +63,10 @@ export const CONNECT_PLATFORM_DEFINITIONS: Record<ConnectPlatform, ConnectPlatfo
   google_ads: {
     authorizeEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
     tokenEndpoint: 'https://oauth2.googleapis.com/token',
-    scopes: ['https://www.googleapis.com/auth/adwords'],
-    kind: 'customer',
-    displayName: 'Google Ads customer',
+    // openid adds Google's id_token, whose `sub` keys one login row per Google user (google-ads.md, OAuth).
+    scopes: ['https://www.googleapis.com/auth/adwords', 'openid'],
+    kind: 'login',
+    displayName: 'Google login',
   },
   linkedin: {
     authorizeEndpoint: 'https://www.linkedin.com/oauth/v2/authorization',
@@ -84,7 +85,8 @@ export const CONNECT_PLATFORM_DEFINITIONS: Record<ConnectPlatform, ConnectPlatfo
 };
 
 export class ConnectPlatformError extends Error {
-  constructor(public readonly code: 'not_configured' | 'spec_gap' | 'token_exchange_failed' | 'egress_refused') {
+  /** grant_invalid: the platform refused the code or refresh token (invalid_grant or HTTP 400); reconnecting is the fix. */
+  constructor(public readonly code: 'not_configured' | 'spec_gap' | 'token_exchange_failed' | 'grant_invalid' | 'egress_refused') {
     super(code);
     this.name = 'ConnectPlatformError';
   }
@@ -92,14 +94,13 @@ export class ConnectPlatformError extends Error {
 
 type Environment = Record<string, string | undefined>;
 
-function credentials(platform: ConnectPlatform, env: Environment): { clientId: string; clientSecret: string; configId: string | null; developerToken: string | null } {
+function credentials(platform: ConnectPlatform, env: Environment): { clientId: string; clientSecret: string; configId: string | null } {
   const prefix = `APP_${platform.toUpperCase()}`;
   const clientId = env[`${prefix}_CLIENT_ID`]?.trim() ?? '';
   const clientSecret = env[`${prefix}_CLIENT_SECRET`]?.trim() ?? '';
   const configId = platform === 'meta' ? env.APP_META_CONFIG_ID?.trim() ?? '' : null;
-  const developerToken = platform === 'google_ads' ? env.APP_GOOGLE_ADS_DEVELOPER_TOKEN?.trim() ?? '' : null;
   if (!clientId || !clientSecret || (platform === 'meta' && !configId)) throw new ConnectPlatformError('not_configured');
-  return { clientId, clientSecret, configId, developerToken };
+  return { clientId, clientSecret, configId };
 }
 
 export function buildPlatformAuthorizeUrl(
@@ -261,6 +262,7 @@ export interface ExchangedConnectToken {
   refreshToken: string | null;
   expiresAt: string | null;
   scopes: string[];
+  /** TikTok's open_id, or the Google user's OpenID `sub` from the initial exchange's id_token. */
   externalId: string | null;
 }
 
@@ -270,6 +272,23 @@ function record(value: unknown): Record<string, unknown> {
 
 function optionalSeconds(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+/**
+ * The `sub` claim of an id_token received straight from Google's token endpoint over TLS with the client secret.
+ * Google says such a token needs no signature check (openid-connect, read 2026-11-15); it is never passed on.
+ */
+function googleSubject(idToken: unknown): string | null {
+  if (typeof idToken !== 'string') return null;
+  const payload = idToken.split('.')[1];
+  if (!payload || !/^[A-Za-z0-9_-]+$/.test(payload)) return null;
+  try {
+    const padded = payload.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - payload.length % 4) % 4);
+    const claims = record(JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(padded), char => char.charCodeAt(0)))));
+    return typeof claims.sub === 'string' && /^[A-Za-z0-9._-]{1,255}$/.test(claims.sub) ? claims.sub : null;
+  } catch {
+    return null;
+  }
 }
 
 function parseTokenResponse(platform: ConnectPlatform, value: unknown, now: number, previousRefreshToken: string | null = null): ExchangedConnectToken {
@@ -286,8 +305,10 @@ function parseTokenResponse(platform: ConnectPlatform, value: unknown, now: numb
   if (typeof body.scope === 'string' && body.scope.trim()) {
     scopes = body.scope.split(platform === 'tiktok' ? ',' : ' ').map(scope => scope.trim()).filter(Boolean);
   }
-  const externalId = platform === 'tiktok' && typeof body.open_id === 'string' && body.open_id ? body.open_id : null;
-  if (platform === 'tiktok' && !externalId) throw new ConnectPlatformError('token_exchange_failed');
+  const initial = previousRefreshToken === null;
+  const externalId = platform === 'tiktok' && typeof body.open_id === 'string' && body.open_id ? body.open_id
+    : platform === 'google_ads' && initial ? googleSubject(body.id_token) : null;
+  if ((platform === 'tiktok' || (platform === 'google_ads' && initial)) && !externalId) throw new ConnectPlatformError('token_exchange_failed');
   return { token, refreshToken, expiresAt, scopes, externalId };
 }
 
@@ -316,7 +337,9 @@ async function requestPlatformToken(platform: ConnectPlatform, request: TokenReq
     throw new ConnectPlatformError('token_exchange_failed');
   }
   const body = await response.json().catch(() => null) as unknown;
-  if (!response.ok || record(body).error !== undefined) throw new ConnectPlatformError('token_exchange_failed');
+  if (!response.ok || record(body).error !== undefined) {
+    throw new ConnectPlatformError(response.status === 400 || record(body).error === 'invalid_grant' ? 'grant_invalid' : 'token_exchange_failed');
+  }
   return parseTokenResponse(platform, body, options.now ?? Date.now(), previousRefreshToken);
 }
 
@@ -349,14 +372,77 @@ export interface DiscoveredAccount {
   parent?: string | null;
   health?: Health;
   healthDetail?: string | null;
+  /** Google Ads customers: what GAQL said about the account (google-ads.md, Accessible customers). */
+  google?: GoogleCustomerDetails;
 }
 
-export class ConnectDiscoveryError extends Error {
-  readonly code = 'account_discovery_failed';
+export interface GoogleCustomerDetails {
+  name: string | null;
+  manager: boolean;
+  currency: string | null;
+  /** False when the customer's own details could not be read; it is listed but cannot be chosen. */
+  readable: boolean;
+}
 
-  constructor() {
-    super('account_discovery_failed');
+/**
+ * account_discovery_failed: the platform's account request failed. no_accessible_customers: Google answered
+ * with an empty list (the login opens no Google Ads account). x_profile_failed: the X profile could not be read.
+ */
+export type ConnectDiscoveryCode = 'account_discovery_failed' | 'no_accessible_customers' | 'x_profile_failed';
+
+export class ConnectDiscoveryError extends Error {
+  constructor(readonly code: ConnectDiscoveryCode = 'account_discovery_failed') {
+    super(code);
     this.name = 'ConnectDiscoveryError';
+  }
+}
+
+export const GOOGLE_ADS_API_ORIGIN = 'https://googleads.googleapis.com';
+export const GOOGLE_ADS_CUSTOMER_QUERY = 'SELECT customer.id, customer.descriptive_name, customer.manager, customer.currency_code FROM customer';
+const GOOGLE_DISCOVERY_CONCURRENCY = 5;
+
+/** "1234567890" → "123-456-7890", the way Google Ads shows a customer id. */
+export function dashedCustomerId(id: string): string {
+  return /^\d{10}$/.test(id) ? `${id.slice(0, 3)}-${id.slice(3, 6)}-${id.slice(6)}` : id;
+}
+
+export function googleCustomerDisplayName(id: string, name: string | null): string {
+  return name ? `${name} (${dashedCustomerId(id)})` : dashedCustomerId(id);
+}
+
+type DiscoveryPermit = (url: URL, method: string) => boolean;
+
+async function discoveryFetch(
+  url: URL, init: RequestInit, permit: DiscoveryPermit, fetcher: typeof fetch, code: ConnectDiscoveryCode,
+): Promise<{ response: Response; body: Record<string, unknown> }> {
+  if (!permit(url, init.method ?? 'GET')) throw new ConnectDiscoveryError(code);
+  let response: Response;
+  try {
+    response = await fetcher(url, { ...init, signal: AbortSignal.timeout(15_000), redirect: 'manual' });
+  } catch {
+    throw new ConnectDiscoveryError(code);
+  }
+  const body = record(await response.json().catch(() => null));
+  if (!response.ok || (body.error !== undefined && body.error !== null)) throw new ConnectDiscoveryError(code);
+  return { response, body };
+}
+
+/** One customer's own details; a refusal (a cancelled or unreachable account) lists it by its id only. */
+async function readGoogleCustomer(id: string, token: string, permit: DiscoveryPermit, fetcher: typeof fetch): Promise<GoogleCustomerDetails> {
+  try {
+    const { body } = await discoveryFetch(new URL(`${GOOGLE_ADS_API_ORIGIN}/v26/customers/${id}/googleAds:search`), {
+      method: 'POST',
+      // Direct access needs no login-customer-id (rest/examples): every id here came from listAccessibleCustomers.
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: GOOGLE_ADS_CUSTOMER_QUERY }),
+    }, permit, fetcher, 'account_discovery_failed');
+    const customer = record(Array.isArray(body.results) ? record(body.results[0]).customer : null);
+    if (String(customer.id ?? '') !== id) return { name: null, manager: false, currency: null, readable: false };
+    const name = typeof customer.descriptiveName === 'string' && customer.descriptiveName.trim() ? customer.descriptiveName.trim().slice(0, 200) : null;
+    const currency = typeof customer.currencyCode === 'string' && /^[A-Z]{3}$/.test(customer.currencyCode) ? customer.currencyCode : null;
+    return { name, manager: customer.manager === true, currency, readable: true };
+  } catch {
+    return { name: null, manager: false, currency: null, readable: false };
   }
 }
 
@@ -369,51 +455,44 @@ export async function discoverAccounts(
   if (platform !== 'x' && platform !== 'google_ads') return [];
   const env = options.env ?? process.env;
   const definition = CONNECT_PLATFORM_DEFINITIONS[platform];
-  let developerToken: string | null = null;
-  if (platform === 'google_ads') {
-    developerToken = credentials(platform, env).developerToken;
-    if (!developerToken) throw new ConnectDiscoveryError();
-  }
-  const url = new URL(platform === 'x' ? 'https://api.x.com/2/users/me' : 'https://googleads.googleapis.com/v26/customers:listAccessibleCustomers');
-  const permit = options.permit ?? ((candidate: URL, method: string) => permitsConnectAccountDiscovery(
+  const permit: DiscoveryPermit = options.permit ?? ((candidate: URL, method: string) => permitsConnectAccountDiscovery(
     candidate,
     method,
     env.APP_CONNECT_ENABLED === 'true',
     options.capability ?? socialConnectCapability,
   ));
-  if (!permit(url, 'GET')) throw new ConnectDiscoveryError();
-  let response: Response;
-  try {
-    response = await (options.fetch ?? fetch)(url, {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        ...(developerToken ? { 'developer-token': developerToken } : {}),
-        ...(platform === 'google_ads' ? { 'Content-Type': 'application/json' } : {}),
-      },
-      signal: AbortSignal.timeout(15_000),
-      redirect: 'manual',
-    });
-  } catch {
-    throw new ConnectDiscoveryError();
-  }
-  const body = record(await response.json().catch(() => null));
-  if (!response.ok || (body.error !== undefined && body.error !== null)) throw new ConnectDiscoveryError();
+  const fetcher = options.fetch ?? fetch;
   const scopes = [...new Set(options.grantedScopes ?? definition.scopes)];
   if (platform === 'x') {
-    if (body.errors !== undefined && (!Array.isArray(body.errors) || body.errors.length > 0)) throw new ConnectDiscoveryError();
+    const { body } = await discoveryFetch(new URL('https://api.x.com/2/users/me'), {
+      method: 'GET', headers: { Authorization: `Bearer ${token}` },
+    }, permit, fetcher, 'x_profile_failed');
+    if (body.errors !== undefined && (!Array.isArray(body.errors) || body.errors.length > 0)) throw new ConnectDiscoveryError('x_profile_failed');
     const data = record(body.data);
     if (typeof data.id !== 'string' || !/^\d{1,64}$/.test(data.id)
       || typeof data.username !== 'string' || !/^[A-Za-z0-9_]{1,50}$/.test(data.username)) {
-      throw new ConnectDiscoveryError();
+      throw new ConnectDiscoveryError('x_profile_failed');
     }
     return [{ kind: 'profile', externalId: data.id, displayName: `@${data.username}`, scopes, parent: null }];
   }
-  if (!Array.isArray(body.resourceNames)) throw new ConnectDiscoveryError();
-  const customers = body.resourceNames.map(value => typeof value === 'string' ? /^customers\/(\d+)$/.exec(value)?.[1] ?? null : null);
+  // Developer tokens were retired on 2026-09-09 (google-ads.md §2), so no developer-token header is sent.
+  const { body } = await discoveryFetch(new URL(`${GOOGLE_ADS_API_ORIGIN}/v26/customers:listAccessibleCustomers`), {
+    method: 'GET', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+  }, permit, fetcher, 'account_discovery_failed');
+  if (body.resourceNames !== undefined && !Array.isArray(body.resourceNames)) throw new ConnectDiscoveryError();
+  const names = Array.isArray(body.resourceNames) ? body.resourceNames : [];
+  const customers = names.map(value => typeof value === 'string' ? /^customers\/(\d{1,20})$/.exec(value)?.[1] ?? null : null);
   if (customers.some(id => id === null)) throw new ConnectDiscoveryError();
-  return [...new Set(customers as string[])].map(id => ({
-    kind: 'customer', externalId: id, displayName: `Google Ads customer ${id}`, scopes, parent: null,
+  const ids = [...new Set(customers as string[])];
+  if (!ids.length) throw new ConnectDiscoveryError('no_accessible_customers');
+  const details: GoogleCustomerDetails[] = new Array(ids.length);
+  for (let start = 0; start < ids.length; start += GOOGLE_DISCOVERY_CONCURRENCY) {
+    const slice = ids.slice(start, start + GOOGLE_DISCOVERY_CONCURRENCY);
+    const read = await Promise.all(slice.map(id => readGoogleCustomer(id, token, permit, fetcher)));
+    read.forEach((value, index) => { details[start + index] = value; });
+  }
+  return ids.map((id, index) => ({
+    kind: 'customer', externalId: id, displayName: googleCustomerDisplayName(id, details[index]!.name), scopes, parent: null, google: details[index]!,
   }));
 }
 
@@ -450,6 +529,7 @@ export const CONNECT_SCOPE_MODULES: Readonly<Record<string, ConnectModule | 'sha
   'snapchat-profile-api': 'social_publishing',
   // Google Ads (google-ads.md)
   'https://www.googleapis.com/auth/adwords': 'paid_ads',
+  openid: 'shared',
   // LinkedIn (linkedin.md)
   r_basicprofile: 'shared',
   r_organization_admin: 'shared',

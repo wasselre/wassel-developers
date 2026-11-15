@@ -50,6 +50,22 @@ function callbackRedirect(origin: string, result: { connected?: string; error?: 
  */
 const CLIENT_LOGIN_MODE = 'client_owned' as const;
 
+/** B13: the customers one Google login opens, stored under it with what GAQL said about each. */
+async function storeGoogleCustomers(service: ReturnType<typeof getServiceSupabase>, loginId: string, customers: DiscoveredAccount[]): Promise<void> {
+  const { error } = await service.rpc('app_google_ads_login_customers_replace', {
+    p_login: loginId,
+    p_customers: customers.map(customer => ({
+      customerId: customer.externalId,
+      displayName: customer.displayName,
+      name: customer.google?.name ?? null,
+      manager: customer.google?.manager ?? false,
+      currency: customer.google?.currency ?? null,
+      readable: customer.google?.readable ?? false,
+    })),
+  });
+  if (error) throw new Error('google_customers_store_failed');
+}
+
 function stateErrorCode(error: unknown): string {
   return error instanceof ConnectStateError ? error.code : 'invalid_state';
 }
@@ -130,30 +146,28 @@ export async function connectCallbackHandler(req: Request): Promise<Response> {
         portfolios = null;
       }
     }
-    const identityDiscovery = platform === 'x' || platform === 'google_ads';
-    let discovered: DiscoveredAccount[] = [];
-    let pagesRead = true;
-    if (identityDiscovery) {
-      discovered = await discoverAccounts(platform, exchanged.token, {
-        grantedScopes,
-        expiresAt: exchanged.expiresAt,
-        env: process.env,
-      });
-      if (!discovered.length) throw new ConnectDiscoveryError();
+    // X and Google: the identity (and Google's customers) are read before any registry write, so a failed or
+    // empty discovery stores nothing.
+    let identity: DiscoveredAccount[] = [];
+    if (platform === 'x' || platform === 'google_ads') {
+      identity = await discoverAccounts(platform, exchanged.token, { grantedScopes, expiresAt: exchanged.expiresAt, env: process.env });
+      if (!identity.length) throw new ConnectDiscoveryError(platform === 'x' ? 'x_profile_failed' : 'no_accessible_customers');
     }
-    const primary = identityDiscovery ? discovered[0] : undefined;
+    // The row that holds the login's token: the Meta business, the X profile, or one Google login per Google
+    // user (its OpenID `sub`); Google's customers are tokenless children of that login (20261112301600).
+    const xProfile = platform === 'x' ? identity[0] : undefined;
     let businessId: string;
     try {
       businessId = await upsertConnection(service, {
         platform,
-        kind: definition.kind,
-        externalId: primary?.externalId ?? exchanged.externalId ?? portfolios?.clientBusinessId ?? state.uid,
-        displayName: primary?.displayName ?? definition.displayName,
+        kind: xProfile?.kind ?? definition.kind,
+        externalId: xProfile?.externalId ?? exchanged.externalId ?? portfolios?.clientBusinessId ?? state.uid,
+        displayName: xProfile?.displayName ?? definition.displayName,
         scopes: exchanged.scopes,
         token: exchanged.token,
         refreshToken: exchanged.refreshToken,
-        expiresAt: primary?.expiresAt ?? exchanged.expiresAt,
-        parent: primary?.parent ?? null,
+        expiresAt: exchanged.expiresAt,
+        parent: null,
         mode: CLIENT_LOGIN_MODE,
         connectedBy: state.uid,
       });
@@ -164,14 +178,21 @@ export async function connectCallbackHandler(req: Request): Promise<Response> {
       }
       throw error;
     }
+    if (platform === 'google_ads') {
+      await storeGoogleCustomers(service, businessId, identity);
+      return callbackRedirect(origin, { connected: platform });
+    }
     if (picker) await saveMetaLogin(service, businessId, portfolios);
     if (platform === 'meta') {
       const missing = missingMetaScopes(grantedScopes);
       if (missing.length) await setHealth(service, businessId, 'needs_reconnect', missingMetaScopeDetail(missing));
       else if (picker && !portfolios) await setHealth(service, businessId, 'connected', HEALTH_DETAIL_AD_ACCOUNTS_UNREADABLE);
     }
+    let discovered: DiscoveredAccount[] = [];
+    let pagesRead = true;
     try {
-      discovered = identityDiscovery ? discovered.slice(1) : await discoverAccounts(platform, exchanged.token, {
+      // Meta's Pages and Instagram accounts; every other platform finds nothing more here.
+      discovered = platform === 'x' ? [] : await discoverAccounts(platform, exchanged.token, {
         grantedScopes,
         expiresAt: exchanged.expiresAt,
       });
@@ -192,9 +213,8 @@ export async function connectCallbackHandler(req: Request): Promise<Response> {
         externalId: account.externalId,
         displayName: account.displayName,
         scopes: account.scopes,
-        token: account.token ?? (identityDiscovery ? exchanged.token : undefined),
-        refreshToken: identityDiscovery ? exchanged.refreshToken : undefined,
-        expiresAt: account.expiresAt ?? (identityDiscovery ? exchanged.expiresAt : undefined),
+        token: account.token,
+        expiresAt: account.expiresAt,
         parent: account.parent,
         mode: CLIENT_LOGIN_MODE,
         connectedBy: state.uid,

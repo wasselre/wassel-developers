@@ -1,0 +1,93 @@
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { GoogleAdsAccountOption } from './client';
+
+const state = vi.hoisted(() => ({
+  accounts: [] as GoogleAdsAccountOption[],
+  fail: null as null | { status: number; code: string },
+  choose: vi.fn(),
+}));
+vi.mock('./client', () => {
+  class PickerRequestError extends Error {
+    constructor(public readonly status: number, public readonly code: string) { super(code); }
+  }
+  return {
+    PickerRequestError,
+    listGoogleAdsAccounts: vi.fn(async () => { if (state.fail) throw new PickerRequestError(state.fail.status, state.fail.code); return state.accounts; }),
+    chooseGoogleAdsAccount: state.choose,
+  };
+});
+import GoogleAdsAccountChoice from './GoogleAdsAccountChoice';
+import { PickerRequestError } from './client';
+
+const account = (id: string, extra: Partial<GoogleAdsAccountOption> = {}): GoogleAdsAccountOption => ({
+  id, displayName: `Account ${id} (123-456-${id})`, customerId: `123456${id}`, manager: false, currency: 'SAR', readable: true, connected: true, chosen: false, ...extra,
+});
+
+type Node = { children: Array<Node | string> | null };
+const textOf = (node: Node | string | null): string => node === null ? '' : typeof node === 'string' ? node : (node.children ?? []).map(textOf).join('');
+const reconnect = vi.fn();
+async function render(canManage = true) {
+  let renderer!: ReactTestRenderer;
+  await act(async () => { renderer = create(<GoogleAdsAccountChoice ar canManage={canManage} onReconnect={reconnect} />); });
+  return renderer;
+}
+const buttons = (renderer: ReactTestRenderer, label: string) => renderer.root.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes(label));
+const all = (renderer: ReactTestRenderer) => textOf(renderer.toJSON() as unknown as Node);
+
+describe('Google Ads account choice (B13)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('window', globalThis);
+    state.fail = null;
+    state.choose.mockReset(); state.choose.mockResolvedValue(undefined);
+    reconnect.mockReset();
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('lists the accounts with currency, marks a manager account as not usable, and keeps its button closed with the reason', async () => {
+    state.accounts = [account('7890'), account('3210', { manager: true, displayName: 'Agency MCC (987-654-3210)' })];
+    const renderer = await render();
+    const text = all(renderer);
+    expect(text).toContain('Account 7890 (123-456-7890)');
+    expect(text).toContain('حساب مدير، لا تعمل عليه الحملات');
+    expect(text).toContain('SAR');
+    const choices = buttons(renderer, 'استخدم هذا الحساب لحملاتك');
+    expect(choices.map(button => button.props.disabled)).toEqual([false, true]);
+    expect(text).toContain('حساب مدير: لا تعمل عليه الحملات.');
+  });
+
+  it('records the choice and says which account campaigns now use', async () => {
+    state.accounts = [account('7890')];
+    const renderer = await render();
+    state.accounts = [account('7890', { chosen: true })];
+    await act(async () => { buttons(renderer, 'استخدم هذا الحساب لحملاتك')[0]!.props.onClick(); });
+    expect(state.choose).toHaveBeenCalledWith('7890');
+    const text = all(renderer);
+    expect(text).toContain('حملات Google تعمل الآن على Account 7890');
+    expect(text).toContain('الحساب المستخدم لحملات Google');
+  });
+
+  it('explains a refused switch in plain words', async () => {
+    state.accounts = [account('7890')];
+    state.choose.mockRejectedValue(new PickerRequestError(409, 'campaigns_active'));
+    const renderer = await render();
+    await act(async () => { buttons(renderer, 'استخدم هذا الحساب لحملاتك')[0]!.props.onClick(); });
+    expect(all(renderer)).toContain('حملات Google ما زالت تعمل');
+    expect(all(renderer)).not.toContain('campaigns_active');
+  });
+
+  it('shows the first five accounts and the rest on request', async () => {
+    state.accounts = Array.from({ length: 7 }, (_, index) => account(String(1000 + index)));
+    const renderer = await render();
+    expect(buttons(renderer, 'استخدم هذا الحساب لحملاتك')).toHaveLength(5);
+    await act(async () => { buttons(renderer, 'عرض كل الحسابات')[0]!.props.onClick(); });
+    expect(buttons(renderer, 'استخدم هذا الحساب لحملاتك')).toHaveLength(7);
+  });
+
+  it('keeps every choice closed without the manage permission and says who can choose', async () => {
+    state.accounts = [account('7890')];
+    const renderer = await render(false);
+    expect(buttons(renderer, 'استخدم هذا الحساب لحملاتك')[0]!.props.disabled).toBe(true);
+    expect(all(renderer)).toContain('«إدارة الحسابات المتصلة»');
+  });
+});

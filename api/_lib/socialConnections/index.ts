@@ -38,9 +38,7 @@ export function upsertConnection(client: SupabaseClient, input: UpsertConnection
     p_external_id: input.externalId,
     p_display_name: input.displayName,
     p_scopes: input.scopes,
-    p_token: input.token && input.refreshToken
-      ? JSON.stringify({ v: 1, access_token: input.token, refresh_token: input.refreshToken })
-      : input.token ?? null,
+    p_token: input.token && input.refreshToken ? encodeOAuthToken(input.token, input.refreshToken) : input.token ?? null,
     p_expires_at: input.expiresAt ?? null,
     p_parent: input.parent ?? null,
     p_mode: input.mode ?? 'wassel_managed',
@@ -53,7 +51,12 @@ export interface ConnectionOAuthToken {
   refreshToken: string | null;
 }
 
-function decodeOAuthToken(value: string | null): ConnectionOAuthToken | null {
+/** The versioned Vault value for an access token with its refresh token (X and Google). */
+export function encodeOAuthToken(token: string, refreshToken: string): string {
+  return JSON.stringify({ v: 1, access_token: token, refresh_token: refreshToken });
+}
+
+export function decodeOAuthToken(value: string | null): ConnectionOAuthToken | null {
   if (!value) return null;
   try {
     const parsed = JSON.parse(value) as unknown;

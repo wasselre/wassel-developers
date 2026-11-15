@@ -1,33 +1,128 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ConnectPlatform } from '../../../src/lib/isolation/socialConnect.js';
-import { connectionOAuthToken, upsertConnection, type UpsertConnectionInput } from '../socialConnections/index.js';
-import {
-  ConnectPlatformError,
-  refreshPlatformToken,
-  type ExchangedConnectToken,
-  type PlatformTokenOptions,
-} from './platforms.js';
+import { HEALTH_DETAIL_CONSENT_EXPIRED, HEALTH_DETAIL_RENEWAL_NOT_SAVED } from '../../../src/lib/socialConnections/healthDetails.js';
+import { decodeOAuthToken, encodeOAuthToken } from '../socialConnections/index.js';
+import { ConnectPlatformError, refreshPlatformToken, type PlatformTokenOptions } from './platforms.js';
 
-export interface RefreshConnectionInput extends UpsertConnectionInput {
-  id: string;
-  platform: ConnectPlatform;
+/** Renew when the stored token has less than this left (B13 round 1: about five minutes). */
+export const REFRESH_MARGIN_SECONDS = 300;
+const BUSY_ATTEMPTS = 4;
+
+/**
+ * needs_reconnect: the platform refused the grant (the row now says so) or nothing usable is stored.
+ * unavailable: a temporary failure (provider, network, another worker still renewing); try again later.
+ */
+export class RefreshConnectionError extends Error {
+  constructor(readonly code: 'needs_reconnect' | 'unavailable') {
+    super(code);
+    this.name = 'RefreshConnectionError';
+  }
 }
 
+export interface RefreshConnectionOptions extends PlatformTokenOptions {
+  sleep?: (ms: number) => Promise<void>;
+  marginSeconds?: number;
+}
+
+export interface FreshAccessToken {
+  token: string;
+  expiresAt: string | null;
+  refreshed: boolean;
+}
+
+interface Begin {
+  state: 'fresh' | 'busy' | 'unavailable' | 'claimed';
+  token?: string | null;
+  lease?: string;
+  platform?: string;
+  expires_at?: string | null;
+}
+
+async function rpc<T>(client: SupabaseClient, name: string, args: Record<string, unknown>): Promise<T> {
+  const { data, error } = await client.rpc(name, args);
+  if (error) throw Object.assign(new Error(`${name} failed`), { rpcMessage: error.message });
+  return data as T;
+}
+
+const begin = (client: SupabaseClient, id: string, margin: number) => rpc<Begin>(client, 'app_social_connection_refresh_begin', { p_id: id, p_margin_seconds: margin });
+
+async function release(client: SupabaseClient, id: string, lease: string, health: 'needs_reconnect' | null, detail: string | null): Promise<void> {
+  await rpc<boolean>(client, 'app_social_connection_refresh_release', { p_id: id, p_lease: lease, p_health: health, p_detail: detail }).catch(() => undefined);
+}
+
+/**
+ * Returns an access token for the connection holding a stored X or Google grant, renewing it first when it has
+ * less than five minutes left. Takes only the connection id; everything else is read on the server.
+ *
+ * Single-flight (X may rotate its refresh token): a 30-second lease from `app_social_connection_refresh_begin`
+ * lets one worker renew while others wait and then use the renewed token. The new token is stored through
+ * `app_social_connection_replace_token`, which swaps only the Vault secret, expiry and scopes; a failed store is
+ * retried once. invalid_grant (or HTTP 400) marks the row needs_reconnect with a plain detail.
+ */
 export async function refreshPlatformConnection(
   client: SupabaseClient,
-  input: RefreshConnectionInput,
-  options: PlatformTokenOptions = {},
-): Promise<ExchangedConnectToken> {
-  const { id, ...connection } = input;
-  const current = await connectionOAuthToken(client, id);
-  if (!current?.refreshToken) throw new ConnectPlatformError('token_exchange_failed');
-  const refreshed = await refreshPlatformToken(input.platform, current.refreshToken, options);
-  await upsertConnection(client, {
-    ...connection,
-    token: refreshed.token,
-    refreshToken: refreshed.refreshToken,
-    expiresAt: refreshed.expiresAt,
-    scopes: refreshed.scopes,
-  });
-  return refreshed;
+  id: string,
+  options: RefreshConnectionOptions = {},
+): Promise<FreshAccessToken> {
+  const margin = options.marginSeconds ?? REFRESH_MARGIN_SECONDS;
+  const sleep = options.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
+  for (let attempt = 0; attempt < BUSY_ATTEMPTS; attempt += 1) {
+    let started: Begin;
+    try {
+      started = await begin(client, id, margin);
+    } catch {
+      throw new RefreshConnectionError('unavailable');
+    }
+    if (started.state === 'fresh') {
+      const stored = decodeOAuthToken(started.token ?? null);
+      if (!stored) throw new RefreshConnectionError('needs_reconnect');
+      return { token: stored.token, expiresAt: started.expires_at ?? null, refreshed: false };
+    }
+    if (started.state === 'unavailable') throw new RefreshConnectionError('needs_reconnect');
+    if (started.state === 'busy') {
+      await sleep(500 * (attempt + 1));
+      continue;
+    }
+    return renew(client, id, started, options, margin);
+  }
+  throw new RefreshConnectionError('unavailable');
+}
+
+async function renew(client: SupabaseClient, id: string, started: Begin, options: RefreshConnectionOptions, margin: number): Promise<FreshAccessToken> {
+  const lease = started.lease!;
+  const platform = started.platform as ConnectPlatform;
+  const stored = decodeOAuthToken(started.token ?? null);
+  if (!stored?.refreshToken || (platform !== 'x' && platform !== 'google_ads')) {
+    await release(client, id, lease, 'needs_reconnect', HEALTH_DETAIL_CONSENT_EXPIRED);
+    throw new RefreshConnectionError('needs_reconnect');
+  }
+  let refreshed;
+  try {
+    refreshed = await refreshPlatformToken(platform, stored.refreshToken, options);
+  } catch (error) {
+    const refused = error instanceof ConnectPlatformError && error.code === 'grant_invalid';
+    await release(client, id, lease, refused ? 'needs_reconnect' : null, refused ? HEALTH_DETAIL_CONSENT_EXPIRED : null);
+    throw new RefreshConnectionError(refused ? 'needs_reconnect' : 'unavailable');
+  }
+  const value = encodeOAuthToken(refreshed.token, refreshed.refreshToken ?? stored.refreshToken);
+  const args = { p_id: id, p_lease: lease, p_token: value, p_expires_at: refreshed.expiresAt, p_scopes: refreshed.scopes };
+  for (let store = 0; store < 2; store += 1) {
+    try {
+      await rpc<null>(client, 'app_social_connection_replace_token', args);
+      return { token: refreshed.token, expiresAt: refreshed.expiresAt, refreshed: true };
+    } catch {
+      // Retried once below; an answer lost after the store committed shows up as a fresh token next.
+    }
+  }
+  const after = await begin(client, id, margin).catch(() => null);
+  if (after?.state === 'fresh') {
+    const now = decodeOAuthToken(after.token ?? null);
+    if (now) return { token: now.token, expiresAt: after.expires_at ?? null, refreshed: true };
+  }
+  if (after?.state === 'claimed' && after.lease) {
+    await release(client, id, after.lease, 'needs_reconnect', HEALTH_DETAIL_RENEWAL_NOT_SAVED);
+  } else {
+    await release(client, id, lease, 'needs_reconnect', HEALTH_DETAIL_RENEWAL_NOT_SAVED);
+  }
+  throw new RefreshConnectionError('needs_reconnect');
 }

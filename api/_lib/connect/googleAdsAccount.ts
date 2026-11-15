@@ -1,0 +1,48 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+/** One Google Ads customer found through the client's Google login (20261112301600). */
+export interface GoogleAdsAccountChoice {
+  id: string;
+  displayName: string;
+  customerId: string;
+  manager: boolean;
+  currency: string | null;
+  /** False when Google did not return the customer's details; such a customer cannot be chosen. */
+  readable: boolean;
+  /** The customer and the Google login it came from are both connected. */
+  connected: boolean;
+  chosen: boolean;
+}
+
+export type GoogleAdsChoiceErrorCode = 'choice_not_found' | 'manager_account' | 'account_unreadable' | 'not_connected' | 'campaigns_active' | 'unavailable';
+
+export class GoogleAdsChoiceError extends Error {
+  constructor(readonly code: GoogleAdsChoiceErrorCode) {
+    super(code);
+    this.name = 'GoogleAdsChoiceError';
+  }
+}
+
+const CODES: readonly GoogleAdsChoiceErrorCode[] = ['choice_not_found', 'manager_account', 'account_unreadable', 'not_connected', 'campaigns_active'];
+
+export async function listGoogleAdsAccountChoices(client: SupabaseClient): Promise<GoogleAdsAccountChoice[]> {
+  const { data, error } = await client.rpc('app_google_ads_customer_choices_list');
+  if (error) throw new GoogleAdsChoiceError('unavailable');
+  return ((data ?? []) as Record<string, unknown>[]).map(row => ({
+    id: String(row.id),
+    displayName: String(row.display_name),
+    customerId: String(row.customer_id),
+    manager: row.manager === true,
+    currency: typeof row.currency === 'string' ? row.currency : null,
+    readable: row.readable === true,
+    connected: row.health === 'connected' && row.login_health === 'connected',
+    chosen: row.chosen === true,
+  }));
+}
+
+export async function chooseGoogleAdsAccount(client: SupabaseClient, id: string, chosenBy: string): Promise<void> {
+  const { error } = await client.rpc('app_google_ads_customer_choose', { p_connection: id, p_chosen_by: chosenBy });
+  if (!error) return;
+  const code = CODES.find(candidate => error.message?.includes(candidate));
+  throw new GoogleAdsChoiceError(code ?? 'unavailable');
+}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   connectRedirectUri,
+  GOOGLE_ADS_ACCOUNT_PATH,
   metaAdAccountPickerEnabled,
   permitsConnectAccountDiscovery,
   permitsConnectTokenExchange,
@@ -116,5 +117,27 @@ describe('social Connect capability', () => {
       'https://u:p@api.x.com/2/users/me',
       'https://example.test/2/users/me',
     ]) expect(permitsConnectAccountDiscovery(new URL(url), 'GET', true, on)).toBe(false);
+  });
+
+  it('permits the Google customer-details search as a POST on one numeric customer only', () => {
+    const on = capability(true);
+    const search = 'https://googleads.googleapis.com/v26/customers/1234567890/googleAds:search';
+    expect(permitsConnectAccountDiscovery(new URL(search), 'POST', true, on)).toBe(true);
+    expect(permitsConnectAccountDiscovery(new URL(search), 'GET', true, on)).toBe(false);
+    expect(permitsConnectAccountDiscovery(new URL(`${search}?alt=json`), 'POST', true, on)).toBe(false);
+    expect(permitsConnectAccountDiscovery(new URL(search), 'POST', true, capability(false))).toBe(false);
+    for (const url of [
+      'https://googleads.googleapis.com/v26/customers/123-456-7890/googleAds:search',
+      'https://googleads.googleapis.com/v26/customers/1234567890/googleAds:searchStream',
+      'https://googleads.googleapis.com/v26/customers/1234567890/googleAds:mutate',
+      'https://googleads.googleapis.com/v25/customers/1234567890/googleAds:search',
+      'https://api.x.com/v26/customers/1234567890/googleAds:search',
+    ]) expect(permitsConnectAccountDiscovery(new URL(url), 'POST', true, on)).toBe(false);
+  });
+
+  it('serves the Google Ads account choice only while Connect and Google Ads are on', () => {
+    expect(socialConnectPathEnabled(GOOGLE_ADS_ACCOUNT_PATH, capability(true))).toBe(true);
+    expect(socialConnectPathEnabled(GOOGLE_ADS_ACCOUNT_PATH, capability(false))).toBe(false);
+    expect(socialConnectPathEnabled(GOOGLE_ADS_ACCOUNT_PATH, capability(true, false))).toBe(false);
   });
 });

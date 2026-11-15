@@ -50,9 +50,9 @@ describe('Connect signed state', () => {
     await expect(verifyConnectState(state, secret, { platform: 'tiktok' }, now)).rejects.toMatchObject({ code: 'wrong_platform' });
   });
 
-  it('derives the PKCE verifier from the secret and nonce and never puts it in state', async () => {
+  it('derives the X verifier from the secret and nonce and never puts it in state', async () => {
     const verifier = await deriveConnectCodeVerifier(secret, nonce);
-    const expectedVerifier = createHmac('sha256', secret).update(`connect-pkce:${nonce}`).digest('base64url');
+    const expectedVerifier = createHmac('sha256', secret).update(`x-pkce:${nonce}`).digest('base64url');
     expect(verifier).toBe(expectedVerifier);
     await expect(connectCodeChallenge(verifier)).resolves.toBe(createHash('sha256').update(verifier).digest('base64url'));
     const state = await createConnectState({ origin, platform: 'x', uid }, secret, now, nonce);

@@ -1,7 +1,7 @@
 export const PLATFORMS = ['meta', 'instagram', 'facebook', 'tiktok', 'snapchat', 'google_ads', 'linkedin', 'x'] as const;
 
 export type Platform = (typeof PLATFORMS)[number];
-export type AccountKind = 'business' | 'page' | 'ig_account' | 'ad_account' | 'profile' | 'customer' | 'organization';
+export type AccountKind = 'business' | 'page' | 'ig_account' | 'ad_account' | 'profile' | 'customer' | 'organization' | 'login';
 export type Health = 'connected' | 'needs_reconnect' | 'revoked' | 'error' | 'pending';
 export type ConnectionMode = 'wassel_managed' | 'client_owned';
 

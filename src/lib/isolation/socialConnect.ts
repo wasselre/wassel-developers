@@ -19,6 +19,8 @@ export const socialConnectCapability: SocialConnectCapability = manifest;
 
 const API_PATHS: readonly string[] = ['/api/connect/start', '/api/connect/callback', '/api/connect/disconnect'];
 export const META_AD_ACCOUNTS_PATH = '/api/connect/ad-accounts';
+/** B13: lists the client's Google Ads customers and records the one campaigns use. Connect and Google Ads on. */
+export const GOOGLE_ADS_ACCOUNT_PATH = '/api/connect/google-ads-account';
 const TOKEN_ENDPOINTS = {
   meta: { origin: 'https://graph.facebook.com', path: `/${metaAds.graphVersion}/oauth/access_token`, method: 'GET' },
   tiktok: { origin: 'https://open.tiktokapis.com', path: '/v2/oauth/token/', method: 'POST' },
@@ -34,6 +36,7 @@ export function isConnectPlatform(value: unknown): value is ConnectPlatform {
 
 export function socialConnectPathEnabled(path: string, config: SocialConnectCapability = socialConnectCapability): boolean {
   if (path === META_AD_ACCOUNTS_PATH) return metaAdAccountPickerEnabled(config);
+  if (path === GOOGLE_ADS_ACCOUNT_PATH) return socialConnectPlatformEnabled('google_ads', config);
   return config.connectEnabled === true && API_PATHS.includes(path);
 }
 
@@ -79,18 +82,26 @@ const DISCOVERY_ENDPOINTS = {
   google_ads: { origin: 'https://googleads.googleapis.com', path: '/v26/customers:listAccessibleCustomers' },
   x: { origin: 'https://api.x.com', path: '/2/users/me' },
 } as const;
+/** Each listed customer's own name, manager flag and currency: POST googleAds:search with one GAQL query (google-ads.md). */
+const GOOGLE_CUSTOMER_SEARCH = /^\/v26\/customers\/\d{1,20}\/googleAds:search$/;
 
+/**
+ * Connect discovery only: GET X `/2/users/me`, GET Google `customers:listAccessibleCustomers`, and POST Google
+ * `customers/{id}/googleAds:search` (the customer's own details), each while its platform is switched on.
+ */
 export function permitsConnectAccountDiscovery(
   url: URL,
   method: string,
   enabled = typeof process !== 'undefined' && process.env?.APP_CONNECT_ENABLED === 'true',
   config: SocialConnectCapability = socialConnectCapability,
 ): boolean {
-  if (!enabled || !config.connectEnabled || method !== 'GET' || url.search || url.username || url.password || url.hash) return false;
+  if (!enabled || !config.connectEnabled || url.search || url.username || url.password || url.hash) return false;
   for (const platform of ['google_ads', 'x'] as const) {
     if (!socialConnectPlatformEnabled(platform, config)) continue;
     const endpoint = DISCOVERY_ENDPOINTS[platform];
-    if (url.origin === endpoint.origin && url.pathname === endpoint.path) return true;
+    if (url.origin !== endpoint.origin) continue;
+    if (method === 'GET' && url.pathname === endpoint.path) return true;
+    if (platform === 'google_ads' && method === 'POST' && GOOGLE_CUSTOMER_SEARCH.test(url.pathname)) return true;
   }
   return false;
 }

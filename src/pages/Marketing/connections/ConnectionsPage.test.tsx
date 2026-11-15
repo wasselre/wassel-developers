@@ -3,11 +3,12 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import type { Connection } from '@/lib/socialConnections';
 
-const state = vi.hoisted(() => ({ canManage: true, rows: [] as Connection[], picker: false }));
+const state = vi.hoisted(() => ({ canManage: true, rows: [] as Connection[], picker: false, google: false }));
 vi.mock('./client', () => ({ listConnections: vi.fn(async () => state.rows), startConnection: vi.fn(), disconnectConnection: vi.fn(),
   listMetaAdAccounts: vi.fn(async () => ({ accounts: [], identities: [], managedPresent: false, blockers: [{ name: 'Launch campaign', state: 'active' }] })) }));
 vi.mock('@/lib/access/useAccess', () => ({ useHas: (_kind: string, key: string) => key === 'marketing.connections_manage' ? state.canManage : true }));
-vi.mock('@/lib/services', () => ({ serviceOn: (path: string) => path === '/api/connect/start' || (state.picker && path === '/api/connect/ad-accounts') }));
+vi.mock('@/lib/services', () => ({ serviceOn: (path: string) => path === '/api/connect/start' || (state.picker && path === '/api/connect/ad-accounts') || (state.google && path === '/api/connect/google-ads-account') }));
+vi.mock('./GoogleAdsAccountChoice', () => ({ default: () => 'GOOGLE-ADS-ACCOUNT-CHOICE' }));
 vi.mock('./MetaAdAccountPicker', async () => {
   const { useEffect } = await import('react');
   return { default: ({ onSummary }: { onSummary?: (summary: { needsChoice: boolean; needsReconnect: boolean }) => void }) => {
@@ -15,7 +16,7 @@ vi.mock('./MetaAdAccountPicker', async () => {
     return 'META-AD-ACCOUNT-PICKER';
   } };
 });
-vi.mock('@/lib/isolation/socialConnect', () => ({ socialConnectPlatformEnabled: (key: string) => key === 'meta' || key === 'tiktok' }));
+vi.mock('@/lib/isolation/socialConnect', () => ({ socialConnectPlatformEnabled: (key: string) => key === 'meta' || key === 'tiktok' || key === 'google_ads' || key === 'x' }));
 vi.mock('@/lib/metaConnection/client', () => ({ loadMetaConnection: vi.fn() }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: <T,>(select: (value: { language: string }) => T) => select({ language: 'ar' }) }));
 vi.mock('@/components/ui/ConfirmModal', () => ({ default: ({ open, message }: { open: boolean; message: unknown }) => open ? message : null }));
@@ -61,7 +62,7 @@ describe('Connections page', () => {
     state.rows = [];
     const f = await render('/m/connections?connected=tiktok');
     const connects = f.renderer.root.findAll(node => node.type === 'button' && textOf(node as unknown as Node).trim() === 'ربط الحساب');
-    expect(connects.length).toBe(2);
+    expect(connects.length).toBe(4);
     expect(connects.filter(node => !String(node.props.className).includes('bg-white'))).toHaveLength(1);
     expect(f.json()).toContain('اكتمل ربط تيك توك');
     expect(search).toBe('');
@@ -137,5 +138,65 @@ describe('Connections page', () => {
     expect(text).toContain('Launch campaign');
     await act(async () => { f.renderer.unmount(); });
     state.picker = false;
+  });
+
+  it.each([
+    ['no_accessible_customers', 'لا يفتح تسجيل الدخول هذا في Google أي حساب Google Ads، فلم يُحفظ شيء'],
+    ['account_discovery_failed', 'تعذر قراءة الحسابات من المنصة، فلم يُحفظ شيء'],
+    ['x_profile_failed', 'تعذر قراءة ملفك في X، فلم يُحفظ شيء'],
+  ])('says plainly what happened for %s, without the code', async (code, words) => {
+    state.canManage = true;
+    state.rows = [];
+    const f = await render(`/m/connections?error=${code}`);
+    expect(f.json()).toContain(words);
+    expect(f.json()).not.toContain(code);
+    await act(async () => { f.renderer.unmount(); });
+  });
+
+  it('shows a Google login whose token expired as connected, and folds its customers after five', async () => {
+    state.canManage = true;
+    const login: Connection = { ...row('login', 'google_ads', 'connected'), account_kind: 'login', mode: 'client_owned', token_expires_at: '2020-01-01T00:00:00Z', display_name: 'Google login' };
+    const customers = Array.from({ length: 6 }, (_, index): Connection => ({ ...row(`c${index}`, 'google_ads', 'connected'), account_kind: 'customer', mode: 'client_owned', parent_external_id: 'login' }));
+    state.rows = [login, ...customers];
+    const f = await render();
+    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+    const text = textOf(google as unknown as Node);
+    expect(text).toContain('متصل');
+    expect(text).not.toContain('يحتاج إعادة ربط');
+    expect(google.findAll(node => node.type === 'li')).toHaveLength(5);
+    const more = google.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('عرض كل الحسابات'));
+    expect(more).toHaveLength(1);
+    await act(async () => { more[0]!.props.onClick(); });
+    expect(google.findAll(node => node.type === 'li')).toHaveLength(7);
+    await act(async () => { f.renderer.unmount(); });
+  });
+
+  it('names an X account a profile («الحساب»)', async () => {
+    state.canManage = true;
+    state.rows = [{ ...row('x1', 'x', 'connected'), display_name: '@DocumentedUser', mode: 'client_owned' }];
+    const f = await render();
+    const x = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-x');
+    expect(textOf(x as unknown as Node)).toContain('الحساب');
+    expect(textOf(x as unknown as Node)).not.toContain('الملف التجاري');
+    await act(async () => { f.renderer.unmount(); });
+  });
+
+  it('shows the Google Ads account choice only with its service on and a stored client Google login', async () => {
+    state.canManage = true;
+    const login: Connection = { ...row('login', 'google_ads', 'connected'), account_kind: 'login', mode: 'client_owned' };
+    state.rows = [login];
+    state.google = false;
+    let f = await render();
+    expect(f.json()).not.toContain('GOOGLE-ADS-ACCOUNT-CHOICE');
+    await act(async () => { f.renderer.unmount(); });
+    state.google = true;
+    f = await render();
+    expect(f.json()).toContain('GOOGLE-ADS-ACCOUNT-CHOICE');
+    await act(async () => { f.renderer.unmount(); });
+    state.rows = [{ ...login, health: 'revoked' }];
+    f = await render();
+    expect(f.json()).not.toContain('GOOGLE-ADS-ACCOUNT-CHOICE');
+    await act(async () => { f.renderer.unmount(); });
+    state.google = false;
   });
 });

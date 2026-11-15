@@ -1,4 +1,5 @@
 import { connectionToken, createSocialConnectionRequest, permitsSocialAccount } from '../../socialConnections/index.js';
+import { freshConnectionToken } from '../../connect/freshToken.js';
 import type { SocialAdapterContext, SocialPost } from './types.js';
 
 export interface OrganicAccount {
@@ -94,7 +95,8 @@ export function registryOrganicAccount(platform: 'tiktok' | 'snapchat' | 'linked
     const { data, error } = await query.single();
     const row = record(data);
     const expires = row.token_expires_at;
-    const fresh = expires === null || (typeof expires === 'string' && Number.isFinite(Date.parse(expires)) && Date.parse(expires) > Date.now());
+    // X keeps a refresh token (B13), so an expired access token is renewed below instead of refused.
+    const fresh = platform === 'x' || expires === null || (typeof expires === 'string' && Number.isFinite(Date.parse(expires)) && Date.parse(expires) > Date.now());
     if (error || typeof row.id !== 'string' || typeof row.external_id !== 'string' || row.health !== 'connected' || !fresh
       || (pinnedId && row.external_id !== pinnedId)) throw new Error(`The selected ${platform} ${accountKind} needs reconnection.`);
     const requiredScopes = platform === 'tiktok' ? ['video.publish']
@@ -105,8 +107,16 @@ export function registryOrganicAccount(platform: 'tiktok' | 'snapchat' | 'linked
     if (requiredScopes.some(scope => !scopes.includes(scope))) {
       throw new Error(`The selected ${platform} ${accountKind} does not grant the required publishing scopes.`);
     }
+    // The fresh-token step renews before the registry permit, which requires an unexpired token.
+    let token: string | null;
+    if (platform === 'x') {
+      try { token = await freshConnectionToken(ctx.db, row.id); }
+      catch { throw new Error(`The selected ${platform} ${accountKind} needs reconnection.`); }
+    } else {
+      token = null;
+    }
     if (!await permitsSocialAccount(platform, row.external_id, createSocialConnectionRequest(ctx.db))) throw new Error(`The selected ${platform} ${accountKind} is not registered for publishing.`);
-    const token = await connectionToken(ctx.db, row.id);
+    token ??= await connectionToken(ctx.db, row.id);
     if (!token) throw new Error(`The selected ${platform} ${accountKind} needs reconnection.`);
     return { externalId: row.external_id, token };
   };

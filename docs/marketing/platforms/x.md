@@ -60,6 +60,24 @@ invalid, expired, revoked, or mismatched authorization code or refresh token, pl
 `error_description` and `error_uri`. Provider error details and response tokens are never logged, returned to
 the browser, or copied into the callback redirect. The client sees only a safe failure code.
 
+### Renewal and single flight (B13 round 1)
+
+Source: https://docs.x.com/resources/fundamentals/authentication/oauth-2-0/user-access-token (read 2026-11-15).
+The page shows the refresh request (Step 5) but does not say whether a refresh returns a new refresh token,
+whether the old one stops working, or how long a refresh token lasts. Wassel therefore assumes rotation: it
+stores a returned `refresh_token` in place of the old one, and renews **single-flight** so two workers never
+spend the same refresh token. Adapters call `freshConnectionToken` (`api/_lib/connect/freshToken.ts`): when the
+access token has expired or has less than five minutes left, one worker takes a 30-second lease
+(`app_social_connection_refresh_begin`, migration `20261112301600`), renews, and swaps only the Vault secret and
+expiry (`app_social_connection_replace_token`, retried once); workers that find the lease held wait and then use
+the renewed token. `invalid_grant` or HTTP 400 marks the profile `needs_reconnect` with "Consent was revoked or
+has expired. Reconnect to keep using this account." A failed profile read at connect redirects with
+`x_profile_failed` and stores nothing.
+
+Revocation (same page, Step 6): `POST https://api.x.com/2/oauth2/revoke`, form field `token`, with the Basic
+header for confidential clients; it "invalidates an access token or refresh token". Disconnect does not call it
+in this round (not built); the person can also remove the app at x.com/settings/connected_apps.
+
 ### User identity discovery
 
 After exchange, `GET https://api.x.com/2/users/me` with `Authorization: Bearer ACCESS_TOKEN`; no query or

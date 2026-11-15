@@ -23,7 +23,6 @@ const env = {
   APP_CONNECT_STATE_SECRET: 'fixture-connect-state-secret-with-32-bytes',
   APP_GOOGLE_ADS_CLIENT_ID: 'google-id',
   APP_GOOGLE_ADS_CLIENT_SECRET: 'google-secret',
-  APP_GOOGLE_ADS_DEVELOPER_TOKEN: 'google-developer-token',
   APP_X_CLIENT_ID: 'x-id',
   APP_X_CLIENT_SECRET: 'x-secret',
 };
@@ -36,6 +35,9 @@ const baseState: ConnectStatePayload = {
   uid: '00000000-0000-4000-8000-000000000010',
 };
 const now = 1_800_000_000_000;
+// An id_token shaped like Google's (header.payload.signature); only `sub` is read. Fake values.
+const idToken = (claims: Record<string, unknown>) => `e30.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.c2ln`;
+const GOOGLE_SUB = '110169484474386276334';
 const stateFor = (platform: ConnectPlatform): ConnectStatePayload => ({ ...baseState, platform });
 const jsonResponse = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'Content-Type': 'application/json' },
@@ -53,7 +55,7 @@ describe('Google Ads and X OAuth contracts', () => {
       client_id: 'google-id',
       redirect_uri: 'https://connect.wassel.re/callback/google_ads',
       response_type: 'code',
-      scope: 'https://www.googleapis.com/auth/adwords',
+      scope: 'https://www.googleapis.com/auth/adwords openid',
       state: 'signed-state',
       code_challenge: 'challenge',
       code_challenge_method: 'S256',
@@ -115,26 +117,41 @@ describe('Google Ads and X OAuth contracts', () => {
       access_token: '1/fFAGRNJru1FTz70BzhT3Zg',
       expires_in: 3920,
       token_type: 'Bearer',
-      scope: 'https://www.googleapis.com/auth/adwords',
+      scope: 'openid https://www.googleapis.com/auth/adwords',
       refresh_token: '1//xEoDL4iW3cxlI7yDbSRFYNG01kVKM2C-259HOF2aQbI',
+      id_token: idToken({ iss: 'https://accounts.google.com', sub: GOOGLE_SUB, aud: 'google-id' }),
     }));
     const result = await exchangePlatformCode('google_ads', 'code', stateFor('google_ads'), { fetch: fetchFake, env, capability, now });
     expect(result).toMatchObject({
       token: '1/fFAGRNJru1FTz70BzhT3Zg',
       refreshToken: '1//xEoDL4iW3cxlI7yDbSRFYNG01kVKM2C-259HOF2aQbI',
       expiresAt: new Date(now + 3920 * 1000).toISOString(),
-      scopes: ['https://www.googleapis.com/auth/adwords'],
+      scopes: ['openid', 'https://www.googleapis.com/auth/adwords'],
+      // One login row per Google user: the OpenID subject.
+      externalId: GOOGLE_SUB,
     });
   });
 
-  it.each(['x', 'google_ads'] as const)('collapses invalid_grant for %s without reflecting provider details', async platform => {
+  it('refuses an initial Google exchange without a usable id_token subject', async () => {
+    for (const id_token of [undefined, 'not-a-jwt', idToken({ sub: '' }), idToken({ sub: 'has space' })]) {
+      const fetchFake = vi.fn(async () => jsonResponse({ access_token: 'a', refresh_token: 'r', expires_in: 3600, id_token }));
+      await expect(exchangePlatformCode('google_ads', 'code', stateFor('google_ads'), { fetch: fetchFake, env, capability }))
+        .rejects.toMatchObject({ code: 'token_exchange_failed' });
+    }
+  });
+
+  it.each(['x', 'google_ads'] as const)('reports invalid_grant for %s as grant_invalid without reflecting provider details', async platform => {
     const fetchFake = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => jsonResponse({
       error: 'invalid_grant', error_description: 'provider detail that must not be returned',
     }, 400));
     await expect(exchangePlatformCode(platform, 'code', stateFor(platform), { fetch: fetchFake, env, capability }))
-      .rejects.toMatchObject({ code: 'token_exchange_failed', message: 'token_exchange_failed' });
+      .rejects.toMatchObject({ code: 'grant_invalid', message: 'grant_invalid' });
     await expect(refreshPlatformToken(platform, 'stored-refresh-token', { fetch: fetchFake, env, capability }))
-      .rejects.toMatchObject({ code: 'token_exchange_failed', message: 'token_exchange_failed' });
+      .rejects.toMatchObject({ code: 'grant_invalid', message: 'grant_invalid' });
+    // A server failure is temporary, not a refused grant.
+    const down = vi.fn(async () => jsonResponse({ error: 'server_error' }, 503));
+    await expect(refreshPlatformToken(platform, 'stored-refresh-token', { fetch: down, env, capability }))
+      .rejects.toMatchObject({ code: 'token_exchange_failed' });
   });
 
   it.each(['x', 'google_ads'] as const)('refuses an initial %s response without a refresh token', async platform => {
@@ -188,44 +205,62 @@ describe('Google Ads and X OAuth contracts', () => {
     expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer x-access-token');
   });
 
-  it('reads the documented v26 accessible-customer response with the required headers', async () => {
-    const fetchFake = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => jsonResponse({
-      resourceNames: ['customers/1234567890', 'customers/9876543210'],
-    }));
+  it('lists accessible customers and reads each one\'s name, manager flag and currency without a developer token', async () => {
+    const fetchFake = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('customers:listAccessibleCustomers')) return jsonResponse({ resourceNames: ['customers/1234567890', 'customers/9876543210', 'customers/5555555555'] });
+      // REST JSON mapping: int64 ids are strings, fields are lowerCamelCase.
+      if (url.includes('/1234567890/')) return jsonResponse({ results: [{ customer: { resourceName: 'customers/1234567890', id: '1234567890', descriptiveName: 'Riyadh Launches', manager: false, currencyCode: 'SAR' } }], fieldMask: 'customer.id,customer.descriptiveName,customer.manager,customer.currencyCode' });
+      if (url.includes('/9876543210/')) return jsonResponse({ results: [{ customer: { id: '9876543210', descriptiveName: 'Agency MCC', manager: true, currencyCode: 'USD' } }] });
+      return jsonResponse({ error: { code: 403, message: 'CUSTOMER_NOT_ENABLED' } }, 403);
+    });
+    const scopes = CONNECT_PLATFORM_DEFINITIONS.google_ads.scopes;
     await expect(discoverAccounts('google_ads', 'google-access-token', { fetch: fetchFake, env, capability })).resolves.toEqual([
-      { kind: 'customer', externalId: '1234567890', displayName: 'Google Ads customer 1234567890', scopes: CONNECT_PLATFORM_DEFINITIONS.google_ads.scopes, parent: null },
-      { kind: 'customer', externalId: '9876543210', displayName: 'Google Ads customer 9876543210', scopes: CONNECT_PLATFORM_DEFINITIONS.google_ads.scopes, parent: null },
+      { kind: 'customer', externalId: '1234567890', displayName: 'Riyadh Launches (123-456-7890)', scopes, parent: null, google: { name: 'Riyadh Launches', manager: false, currency: 'SAR', readable: true } },
+      { kind: 'customer', externalId: '9876543210', displayName: 'Agency MCC (987-654-3210)', scopes, parent: null, google: { name: 'Agency MCC', manager: true, currency: 'USD', readable: true } },
+      { kind: 'customer', externalId: '5555555555', displayName: '555-555-5555', scopes, parent: null, google: { name: null, manager: false, currency: null, readable: false } },
     ]);
     const [url, init] = fetchFake.mock.calls[0]!;
     expect(String(url)).toBe('https://googleads.googleapis.com/v26/customers:listAccessibleCustomers');
     expect(init?.method).toBe('GET');
     expect(init?.body).toBeUndefined();
-    const headers = new Headers(init?.headers);
-    expect(headers.get('Authorization')).toBe('Bearer google-access-token');
-    expect(headers.get('developer-token')).toBe('google-developer-token');
-    expect(headers.get('Content-Type')).toBe('application/json');
+    for (const [, call] of fetchFake.mock.calls) {
+      const headers = new Headers(call?.headers);
+      expect(headers.get('Authorization')).toBe('Bearer google-access-token');
+      // Developer tokens were retired on 2026-09-09; no header is sent and none is configured here.
+      expect(headers.has('developer-token')).toBe(false);
+      expect(headers.has('login-customer-id')).toBe(false);
+    }
+    const search = fetchFake.mock.calls.find(([candidate]) => String(candidate).includes('/1234567890/'))!;
+    expect(String(search[0])).toBe('https://googleads.googleapis.com/v26/customers/1234567890/googleAds:search');
+    expect(search[1]?.method).toBe('POST');
+    expect(JSON.parse(search[1]?.body as string)).toEqual({ query: 'SELECT customer.id, customer.descriptive_name, customer.manager, customer.currency_code FROM customer' });
   });
 
-  it('refuses invalid identity responses and missing Google discovery configuration', async () => {
+  it('tells an empty Google list from a failed request, and names a failed X profile read', async () => {
     const partial = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => jsonResponse({
       data: { id: '2244994945', username: 'DocumentedUser' }, errors: [{ detail: 'not reflected' }],
     }));
     await expect(discoverAccounts('x', 'token', { fetch: partial, env, capability }))
-      .rejects.toMatchObject({ code: 'account_discovery_failed', message: 'account_discovery_failed' });
-    const missingDeveloperToken = vi.fn();
-    await expect(discoverAccounts('google_ads', 'token', {
-      fetch: missingDeveloperToken as typeof fetch,
-      env: { ...env, APP_GOOGLE_ADS_DEVELOPER_TOKEN: '' }, capability,
-    })).rejects.toMatchObject({ code: 'account_discovery_failed' });
-    expect(missingDeveloperToken).not.toHaveBeenCalled();
-    await expect(discoverAccounts('google_ads', 'token', {
-      fetch: vi.fn(async () => jsonResponse({ resourceNames: [] })), env, capability,
-    })).resolves.toEqual([]);
+      .rejects.toMatchObject({ code: 'x_profile_failed', message: 'x_profile_failed' });
+    await expect(discoverAccounts('x', 'token', { fetch: vi.fn(async () => jsonResponse({}, 401)), env, capability }))
+      .rejects.toMatchObject({ code: 'x_profile_failed' });
+    for (const body of [{ resourceNames: [] }, {}]) {
+      await expect(discoverAccounts('google_ads', 'token', { fetch: vi.fn(async () => jsonResponse(body)), env, capability }))
+        .rejects.toMatchObject({ code: 'no_accessible_customers' });
+    }
+    await expect(discoverAccounts('google_ads', 'token', { fetch: vi.fn(async () => jsonResponse({ error: { code: 401 } }, 401)), env, capability }))
+      .rejects.toMatchObject({ code: 'account_discovery_failed' });
+    await expect(discoverAccounts('google_ads', 'token', { fetch: vi.fn(async () => jsonResponse({ resourceNames: ['customers/12-3'] })), env, capability }))
+      .rejects.toMatchObject({ code: 'account_discovery_failed' });
   });
 
   it('does not call discovery when its egress permit refuses the request', async () => {
     const fetchFake = vi.fn();
     await expect(discoverAccounts('x', 'token', {
+      fetch: fetchFake as typeof fetch, env, capability, permit: () => false,
+    })).rejects.toMatchObject({ code: 'x_profile_failed' });
+    await expect(discoverAccounts('google_ads', 'token', {
       fetch: fetchFake as typeof fetch, env, capability, permit: () => false,
     })).rejects.toMatchObject({ code: 'account_discovery_failed' });
     expect(fetchFake).not.toHaveBeenCalled();

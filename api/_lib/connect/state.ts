@@ -114,9 +114,13 @@ export async function verifyConnectState(
   return payload;
 }
 
+/**
+ * The PKCE verifier for X and Google. The `x-pkce:` label predates Google and stays, so an X login started before
+ * this release still verifies; Google shares it safely because every nonce is unique and used once.
+ */
 export async function deriveConnectCodeVerifier(secret: string, nonce: string): Promise<string> {
   if (!/^[A-Za-z0-9_-]{22}$/.test(nonce)) throw new ConnectStateError('invalid_state');
-  return encodeBytes(await hmac(secret, `connect-pkce:${nonce}`));
+  return encodeBytes(await hmac(secret, `x-pkce:${nonce}`));
 }
 
 export async function connectCodeChallenge(verifier: string): Promise<string> {

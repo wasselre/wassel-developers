@@ -14,7 +14,8 @@ import { disconnectConnection, listConnections, listMetaAdAccounts, startConnect
 import MetaAdAccountPicker, { type PickerSummary } from './MetaAdAccountPicker';
 import { useModules } from '@/lib/modules/useModules';
 import { healthDetailText } from '@/lib/socialConnections/healthDetails';
-import { ACCOUNT_KIND_LABELS, CONNECTION_CARDS, accountCount, cardAccounts, cardStatus, platformLabel, splitRevoked, type ConnectionCardDefinition } from './model';
+import GoogleAdsAccountChoice from './GoogleAdsAccountChoice';
+import { accountKindLabel, CONNECTION_CARDS, accountCount, cardAccounts, cardStatus, platformLabel, splitRevoked, type ConnectionCardDefinition } from './model';
 
 const REDIRECT_MESSAGES: Record<string, [string, string]> = {
   access_denied: ['لم يكتمل الربط لأن الوصول رُفض. يمكنك المحاولة مرة أخرى.', 'The connection was not completed because access was declined. You can try again.'],
@@ -25,8 +26,13 @@ const REDIRECT_MESSAGES: Record<string, [string, string]> = {
   module_not_in_plan: ['هذا النوع من الحسابات ليس ضمن باقة شركتك. تواصل مع وصل لإضافته.', 'This account type is not part of your company’s plan. Contact Wassel to add it.'],
   module_state_unavailable: ['تعذر التحقق من باقة شركتك الآن. أعد المحاولة بعد قليل.', 'We could not check your company’s plan right now. Try again shortly.'],
   connection_store_failed: ['تعذر حفظ الحسابات المكتشفة. أعد الربط وتحقق من الصلاحيات.', 'The discovered accounts could not be saved. Reconnect and review permissions.'],
+  no_accessible_customers: ['لا يفتح تسجيل الدخول هذا في Google أي حساب Google Ads، فلم يُحفظ شيء. سجّل الدخول بحساب Google يملك الوصول إلى حساب شركتك، أو اطلب من مسؤوله إضافتك.', 'This Google login has no Google Ads account it can open. Nothing was saved. Sign in with a Google login that has access to your company’s account, or ask its administrator to add you.'],
+  account_discovery_failed: ['تعذر قراءة الحسابات من المنصة، فلم يُحفظ شيء. أعد الربط بعد قليل.', 'The accounts could not be read from the platform. Nothing was saved; connect again shortly.'],
+  x_profile_failed: ['تعذر قراءة ملفك في X، فلم يُحفظ شيء. أعد الربط.', 'We could not read your X profile. Nothing was saved; connect again.'],
   managed_business: ['لم يُحفظ الربط: محفظة الأعمال هذه تديرها وصل لشركتك. تواصل مع وصل.', 'The connection was not saved: Wassel manages this business portfolio for your company. Contact Wassel.'],
 };
+
+const ACCOUNTS_SHOWN = 5;
 
 function statusLabel(status: ReturnType<typeof connectionStatus>, ar: boolean): string {
   if (status === 'connected') return ar ? 'متصل' : 'Connected';
@@ -62,6 +68,9 @@ function ConnectionCard({
   const enabled = socialConnectPlatformEnabled(card.key);
   const status = cardStatus(card, rows);
   const controls = canManage && serviceOn('/api/connect/start') && enabled;
+  // A Google login can open many customers: the first five show, the rest one tap away (UI optional).
+  const [showAll, setShowAll] = useState(false);
+  const shown = showAll || accounts.length <= ACCOUNTS_SHOWN ? accounts : accounts.slice(0, ACCOUNTS_SHOWN);
   const label = enabled ? statusLabel(status, ar) : text('بانتظار موافقة المنصة', 'Waiting for platform approval');
   return <article className="rounded-2xl border border-[rgba(107,66,38,0.14)] bg-white p-5" aria-labelledby={`connection-${card.key}`}>
     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -72,11 +81,11 @@ function ConnectionCard({
       <span className={`rounded-full px-3 py-1 text-sm font-bold ${enabled && status === 'connected' ? 'bg-[#E2ECDF] text-[#2F5634]' : enabled && status === 'needs_reconnect' ? 'bg-[#F6DED8] text-[#8E2F22]' : 'bg-sand text-charcoal'}`}>{label}</span>
     </div>
     {accounts.length ? <ul className="mt-5 space-y-3" aria-label={text('الحسابات المرتبطة', 'Connected accounts')}>
-      {accounts.map(account => <li key={account.id} className="rounded-xl bg-cream p-3">
+      {shown.map(account => <li key={account.id} className="rounded-xl bg-cream p-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
             <p className="font-bold text-charcoal"><bdi>{account.display_name}</bdi></p>
-            <p className="mt-1 text-sm text-charcoal">{text(ACCOUNT_KIND_LABELS[account.account_kind][0], ACCOUNT_KIND_LABELS[account.account_kind][1])}</p>
+            <p className="mt-1 text-sm text-charcoal">{accountKindLabel(account, ar)}</p>
           </div>
           <span className="text-sm font-bold text-charcoal">{statusLabel(connectionStatus([account]), ar)}</span>
         </div>
@@ -86,7 +95,11 @@ function ConnectionCard({
           {text('فصل الحساب', 'Disconnect')}
         </Button>}
       </li>)}
-    </ul> : <p className="mt-5 rounded-xl bg-cream p-4 text-base text-charcoal">{enabled
+    </ul> : null}
+    {accounts.length > ACCOUNTS_SHOWN && !showAll && <Button type="button" variant="ghost" className="mt-2 min-h-11 px-3" onClick={() => setShowAll(true)}>
+      {text('عرض كل الحسابات', 'Show all')} <bdi>{accounts.length}</bdi>
+    </Button>}
+    {accounts.length ? null : <p className="mt-5 rounded-xl bg-cream p-4 text-base text-charcoal">{enabled
       ? text('لا توجد حسابات مرتبطة بعد.', 'No accounts connected yet.')
       : text('يظهر الربط هنا بعد موافقة المنصة وتفعيلها.', 'Connection becomes available after platform approval and activation.')}</p>}
     {revoked.length > 0 && <details className="mt-4 text-sm text-charcoal">
@@ -94,7 +107,7 @@ function ConnectionCard({
       <ul className="mt-2 space-y-2" aria-label={text('حسابات فُصلت سابقاً', 'Accounts disconnected earlier')}>
         {revoked.map(account => <li key={account.id} className="rounded-xl border border-[rgba(107,66,38,0.14)] p-3">
           <p><bdi>{account.display_name}</bdi></p>
-          <p className="mt-1">{text(ACCOUNT_KIND_LABELS[account.account_kind][0], ACCOUNT_KIND_LABELS[account.account_kind][1])}</p>
+          <p className="mt-1">{accountKindLabel(account, ar)}</p>
         </li>)}
       </ul>
     </details>}
@@ -209,6 +222,10 @@ export default function ConnectionsPage() {
   // The picker is paid-ads work: hidden when the plan has no paid ads (BW-7); the server refuses as well.
   const showAdAccountPicker = metaLoginStored && serviceOn('/api/connect/ad-accounts') && moduleOn('paid_ads');
   const metaCard = CONNECTION_CARDS.find(card => card.key === 'meta');
+  // B13: once a client's Google login is stored, it chooses the Google Ads account campaigns use.
+  const googleLoginStored = Boolean(rows?.some(row => row.platform === 'google_ads' && row.account_kind === 'login' && row.mode === 'client_owned' && row.health !== 'revoked'));
+  const showGoogleAccountChoice = googleLoginStored && serviceOn('/api/connect/google-ads-account') && moduleOn('paid_ads');
+  const googleCard = CONNECTION_CARDS.find(card => card.key === 'google_ads');
   const onPickerSummary = useCallback((summary: PickerSummary) => setPickerSummary(summary), []);
   // The post-connect line is decided once, so a screen reader announces it once (UI optional).
   const [metaBanner, setMetaBanner] = useState<'choose' | 'done' | null>(null);
@@ -255,6 +272,8 @@ export default function ConnectionsPage() {
     {rows && showAdAccountPicker && metaCard && <MetaAdAccountPicker key={pickerKey} ar={ar} canManage={canManage}
       onReconnect={() => void connect(metaCard)} reconnecting={busy === 'connect:meta'}
       onChanged={() => void load()} onSummary={onPickerSummary} />}
+    {rows && showGoogleAccountChoice && googleCard && <GoogleAdsAccountChoice ar={ar} canManage={canManage}
+      onReconnect={() => void connect(googleCard)} onChanged={() => void load()} />}
     <ConfirmModal
       open={Boolean(disconnecting)}
       title={text('فصل هذا الحساب؟', 'Disconnect this account?')}

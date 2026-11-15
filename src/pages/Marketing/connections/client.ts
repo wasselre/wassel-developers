@@ -121,3 +121,47 @@ export async function chooseMetaAdAccount(id: string): Promise<void> {
 export async function chooseMetaIdentity(pageId: string, instagramId: string): Promise<void> {
   await pickerFetch({ method: 'POST', body: JSON.stringify({ pageId, instagramId }) });
 }
+
+/** B13: one Google Ads account found at the client's Google login (api/connect/google-ads-account.ts). */
+export interface GoogleAdsAccountOption {
+  id: string;
+  displayName: string;
+  customerId: string;
+  manager: boolean;
+  currency: string | null;
+  readable: boolean;
+  connected: boolean;
+  chosen: boolean;
+}
+
+async function googleAccountFetch(init: RequestInit = {}): Promise<Record<string, unknown>> {
+  if (!supabase) throw new PickerRequestError(0, 'backend_unavailable');
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) throw new PickerRequestError(401, 'sign_in_required');
+  let response: Response;
+  try {
+    response = await fetch('/api/connect/google-ads-account', {
+      ...init,
+      headers: { Authorization: `Bearer ${session.access_token}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
+      signal: AbortSignal.timeout(25_000),
+    });
+  } catch {
+    throw new PickerRequestError(0, 'network');
+  }
+  const result = await response.json().catch(() => ({})) as Record<string, unknown>;
+  if (!response.ok) {
+    const code = typeof result.code === 'string' ? result.code : typeof result.error === 'string' && /^[a-z_]+$/.test(result.error) ? result.error : 'request_failed';
+    throw new PickerRequestError(response.status, code);
+  }
+  return result;
+}
+
+export async function listGoogleAdsAccounts(): Promise<GoogleAdsAccountOption[]> {
+  const result = await googleAccountFetch();
+  if (!Array.isArray(result.accounts)) throw new PickerRequestError(502, 'request_failed');
+  return result.accounts as GoogleAdsAccountOption[];
+}
+
+export async function chooseGoogleAdsAccount(id: string): Promise<void> {
+  await googleAccountFetch({ method: 'POST', body: JSON.stringify({ id }) });
+}

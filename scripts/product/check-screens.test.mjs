@@ -15,7 +15,7 @@ test('tests, previews and type files are never screens', () => {
   assert.equal(isScreenCandidate('src/pages/Sales/board.css'), false);
 });
 
-test('follows static, re-export and dynamic imports, and skips type-only ones', () => {
+test('follows static, re-export, dynamic and type-only imports', () => {
   const dir = mkdtempSync(join(tmpdir(), 'screens-'));
   mkdirSync(join(dir, 'sub'));
   for (const f of ['a.tsx', 'b.ts', 'sub/index.ts', 'd.tsx', 't.ts']) writeFileSync(join(dir, f), '');
@@ -28,7 +28,7 @@ test('follows static, re-export and dynamic imports, and skips type-only ones', 
     "import React from 'react';",
   ].join('\n');
   const found = importsOf(join(dir, 'entry.tsx'), text).map((p) => p.slice(dir.length + 1)).sort();
-  assert.deepEqual(found, ['a.tsx', 'b.ts', 'd.tsx', 'sub/index.ts']);
+  assert.deepEqual(found, ['a.tsx', 'b.ts', 'd.tsx', 'sub/index.ts', 't.ts']);
 });
 
 test('every exception gives a reason', () => {

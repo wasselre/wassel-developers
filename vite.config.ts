@@ -158,6 +158,6 @@ export default defineConfig(({ command, mode }) => {
     __BUILD_VERSION__: JSON.stringify(buildVersion),
     __RELEASE_FACTS__: JSON.stringify(releaseFacts(deployment.VITE_APP_PROJECT_REF?.trim())),
   },
-  test: { env: FAKE_DEPLOYMENT, exclude: [...configDefaults.exclude, 'scripts/product/check-design.test.mjs'] },
+  test: { env: FAKE_DEPLOYMENT, exclude: [...configDefaults.exclude, 'scripts/product/check-design.test.mjs', 'scripts/product/check-screens.test.mjs'] },
   };
 });

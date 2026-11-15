@@ -5,7 +5,7 @@
  * deleted, not left behind for reviewers and design checks to find.
  *
  * Reachability follows static `import`/`export … from`, dynamic `import()`, and the `@/` alias.
- * Tests, previews (src/dev) and type-only files are never screens. A file that is mounted some
+ * Tests, previews (src/dev) and declaration files are never screens; a type-only import still counts. A file that is mounted some
  * other way goes on SCREEN_EXCEPTIONS with the reason.
  *
  *   node scripts/product/check-screens.mjs          check; exit 1 on unreachable screens
@@ -108,8 +108,7 @@ export function stripComments(text) {
 export function importsOf(file, text = readFileSync(file, 'utf8')) {
   const found = [];
   for (const m of stripComments(text).matchAll(IMPORT_RE)) {
-    const whole = m[0];
-    if (/^import\s+type\s/.test(whole) || /^export\s+type\s/.test(whole)) continue;
+    // Type-only imports count too: any importer means the file is in use.
     const spec = m[1] ?? m[2];
     const target = resolveImport(file, spec);
     if (target) found.push(target);

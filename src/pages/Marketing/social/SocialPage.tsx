@@ -81,6 +81,7 @@ export function SocialAccounts({ load = loadChannels }: { load?: () => Promise<C
   const routes = routesFor(s.instagram.routes, Boolean(s.instagram.error));
   const canOpenConnections = useCanAccessPage("marketing_connections");
   // The company's link to the partner service is not usable, or publishing is off: said once (WF-4).
+  // While the status is still loading the cards hold back the publishing-off line too, so nothing flashes (UI-D1).
   const pageNotice = !view ? null
     : view.team !== "ok" ? nextStep(view, s)
       : !view.activated ? s.text("النشر التلقائي غير مفعّل لهذه الشركة بعد. يفعّله فريق الدعم؛ يمكنك تخطيط المنشورات في التقويم، ولن يُرسل شيء.", "Automatic publishing is not switched on for this company yet. The support team switches it on; you can plan posts on the calendar, and nothing is sent.")
@@ -116,7 +117,7 @@ export function SocialAccounts({ load = loadChannels }: { load?: () => Promise<C
               {handle && <p dir="ltr" className="sec-handle">@{handle}</p>}
               {r.route
                 ? <p className="social-account__line"><CheckCircle2 size={16} aria-hidden="true" /><span>{routeText(r.platform, r.route, s.ar)}</span></p>
-                : !(pageNotice && r.reason === "publishing_off") && <p className="social-account__line"><span>{routeReasonText(r.platform, r.reason, s.ar)}</span></p>}
+                : !((pageNotice || !view) && r.reason === "publishing_off") && <p className="social-account__line"><span>{routeReasonText(r.platform, r.reason, s.ar)}</span></p>}
               {!r.route && CONNECT_REASONS.has(r.reason ?? "") && (canOpenConnections
                 ? <Link className="app-btn" to={s.href("/m/connections")}>{s.text("فتح الحسابات المتصلة", "Open Connections")}</Link>
                 : <p className="social-account__line"><span>{CONNECTIONS_HOLDER[s.ar ? 0 : 1]}</span></p>)}

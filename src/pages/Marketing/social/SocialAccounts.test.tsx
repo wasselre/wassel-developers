@@ -75,6 +75,14 @@ describe('Social › Accounts lists every platform the app posts to (B1)', () =>
     expect(tree.root.findAll((n) => n.type === 'div' && n.props.role === 'status')).toHaveLength(1);
   });
 
+  it('holds back the publishing-off line while the status is still loading, so the cards do not flash (UI-D1)', async () => {
+    const pending = () => new Promise<ChannelsView>(() => {});
+    const tree = await render(true, [route({ platform: 'instagram', reason: 'publishing_off' }), route({ platform: 'facebook', reason: 'publishing_off' })], pending);
+    const all = JSON.stringify(tree.toJSON());
+    expect(all).toContain('جارٍ فحص الحسابات');
+    expect(all).not.toContain('النشر التلقائي غير مفعّل لهذه الشركة.');
+  });
+
   it('closes every platform with a reason when the server has not said, in English too', async () => {
     const tree = await render(false, undefined);
     const all = JSON.stringify(tree.toJSON());

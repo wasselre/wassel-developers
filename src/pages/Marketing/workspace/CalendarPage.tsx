@@ -110,7 +110,7 @@ export function CalendarPage() {
       await s.reload();
       // Say what moved with the date, and what a person should look at.
       const parts = [day ? text(`خُطّط «${content.title}» ليوم ${dayName(day)}`, `“${content.title}” is planned for ${dayName(day)}`) : text(`أُزيل موعد «${content.title}»؛ مواعيد خطواته باقية.`, `“${content.title}” has no date now; its step deadlines stay as they were.`)];
-      const num = (v: number) => new Intl.NumberFormat('ar-SA').format(v);
+      const num = (v: number) => String(v); // Latin digits (B6.1)
       if (r.moved_steps > 0) parts.push(text(`خطوات انتقل موعدها معه: ${num(r.moved_steps)}.`, `${counted(false, r.moved_steps, WORDS.step)} moved with it.`));
       if (r.kept_steps > 0) parts.push(text(`خطوات احتفظت بمواعيدها المستقلة: ${num(r.kept_steps)}.`, `${counted(false, r.kept_steps, WORDS.step)} kept their separate deadlines.`));
       if (r.past_steps > 0) parts.push(text(`خطوات صار موعدها قبل اليوم: ${num(r.past_steps)}. أخبر الفريق.`, `${counted(false, r.past_steps, WORDS.step)} now due before today: tell the team.`));
@@ -224,7 +224,7 @@ export function CalendarPage() {
                 return (
                   <div key={day} role="cell" className={`mw-cal-day ${inMonth ? '' : 'outside'} ${day === today ? 'today' : ''}`}>
                     <div className="mw-cal-date">
-                      <span>{new Intl.NumberFormat(ar ? 'ar-SA' : 'en-SA').format(Number(day.slice(8, 10)))}</span>
+                      <span>{Number(day.slice(8, 10))}</span>
                       {canPlan && <button className="mw-icon-btn" onClick={() => openNote(day)} aria-label={text(`أضف ملاحظة ليوم ${dayName(day)}`, `Add a note for ${dayName(day)}`)}><Plus size={14} /></button>}
                     </div>
                     {dayNotes.map(noteRow)}

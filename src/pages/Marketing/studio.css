@@ -324,8 +324,8 @@
   width: 75px;
   height: 75px;
   border-radius: 22px;
-  background: #f1ebf8;
-  color: #9c81bd;
+  background: var(--app-sand);
+  color: var(--app-earth);
   display: grid;
   place-items: center;
 }

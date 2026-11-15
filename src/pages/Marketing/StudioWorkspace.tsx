@@ -27,6 +27,7 @@ import {
   marketingAction,
   type WorkspaceData,
 } from "@/lib/marketingOS/app";
+import { formatDate, formatFull, toDateValue } from "@/components/ui/standard/dates";
 import "./studio.css";
 import "./sectionPages.css";
 import { loadInstagram, type InstagramConnection } from '@/lib/marketingOS/instagram';
@@ -126,18 +127,26 @@ export function Money({ value }: { value: number | null | undefined }) {
     </>
   );
 }
+/**
+ * A date as the standard writes it (B6.1, B6.3, B6.4): the Riyadh calendar day in Latin digits,
+ * "الأحد 8 نوفمبر", with " · 4:30 م" when `time` is asked for. A plain day (YYYY-MM-DD) stays that day.
+ */
 export function dateText(
   value: string | null | undefined,
   ar: boolean,
   time = false,
+  now: Date = new Date(),
 ) {
   if (!value) return "—";
-  return new Date(value).toLocaleString(
-    ar ? "ar-SA-u-ca-gregory" : "en-GB",
-    time
-      ? { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Riyadh" }
-      : { dateStyle: "medium", timeZone: "Asia/Riyadh" },
-  );
+  const language = ar ? "ar" : "en";
+  try {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return formatDate(value, now, language);
+    const at = new Date(value);
+    if (Number.isNaN(at.getTime())) return "—";
+    return time ? formatFull(at, now, language) : formatDate(toDateValue(at), now, language);
+  } catch {
+    return "—";
+  }
 }
 export function ErrorNotice({ error }: { error: string | null }) {
   return error ? (

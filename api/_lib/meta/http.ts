@@ -27,7 +27,8 @@ const VIEW: Need[] = [['marketing', 'campaigns.view']];
 const PUSH: Need[] = [['marketing', 'campaigns.push']];
 const AUDIENCES: Need[] = [['marketing', 'campaigns.manage']];
 // B23: the client-owned account's money and payment state, and the button that opens Meta's payment pop-up.
-const BILLING: Need[] = [['marketing', 'ads.meta_billing']];
+// The same people who see the spend statement on that page (BW-8).
+const BILLING: Need[] = [['marketing', 'ads.spend_view']];
 const CHANGE_NEEDS: Record<string, Need[]> = {
   object_pause: PUSH,
   object_rename: PUSH,

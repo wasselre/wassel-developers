@@ -6,6 +6,7 @@ import { useAppStore } from '@/stores/appStore';
 import DateTimePicker from '@/pages/Records/components/DateTimePicker';
 import GoogleTransparency from './GoogleTransparency';
 import MetaAccountOverview from './MetaAccountOverview';
+import ClientOwnedSpend from './ClientOwnedSpend';
 import { platformLabel } from '../connections/model';
 
 export interface SpendStatementRow {
@@ -195,6 +196,7 @@ export default function SpendPage() {
         </article>)}</div>
       </section>}
     </>}
+    <ClientOwnedSpend range={loaded} ar={ar} />
     <GoogleTransparency />
   </div>;
 }

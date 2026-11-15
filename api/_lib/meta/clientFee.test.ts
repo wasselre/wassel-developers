@@ -29,9 +29,11 @@ describe('Meta client fee on real spend (B23)', () => {
   });
 
   it('records each campaign day through the database, which charges only the fee', async () => {
-    const rpc = vi.fn(async () => ({ data: { ok: true, fee_sar: 30, charged_sar: 30, mode: 'wallet' }, error: null }));
-    const results = await chargeMetaClientFees({ rpc, from: vi.fn() } as never, [row, { ...row, meta_id: 'x' }], { enabled: true, registry: async () => account('client_owned') });
-    expect(rpc).toHaveBeenCalledTimes(1);
+    const rpc = vi.fn(async (name: string) => ({ data: name === 'app_ad_client_fee_retry' ? { tried: 0, ok: 0, reasons: {} } : { ok: true, fee_sar: 30, charged_sar: 30, mode: 'wallet' }, error: null }));
+    const log = vi.fn();
+    const results = await chargeMetaClientFees({ rpc, from: vi.fn() } as never, [row, { ...row, meta_id: 'x' }], { enabled: true, registry: async () => account('client_owned'), log });
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(rpc).toHaveBeenLastCalledWith('app_ad_client_fee_retry', { p_limit: 200 });
     expect(rpc).toHaveBeenCalledWith('app_ad_client_fee_record', {
       p_platform: 'meta', p_ad_account: 'act_1234567890', p_external_campaign_id: '120200000000001', p_day: '2026-11-14', p_platform_spend: 100,
     });
@@ -39,13 +41,24 @@ describe('Meta client fee on real spend (B23)', () => {
       { campaign: '120200000000001', day: '2026-11-14', ok: true, feeSar: 30, chargedSar: 30 },
       { campaign: 'x', day: '2026-11-14', ok: false, reason: 'invalid_row' },
     ]);
+    expect(log).toHaveBeenCalledWith('Meta client fee: not every day was charged.', expect.objectContaining({ days: 1, reasons: { invalid_row: 1 } }));
+  });
+
+  it('stays quiet for campaigns outside the fee scope', async () => {
+    const rpc = vi.fn(async (name: string) => ({ data: name === 'app_ad_client_fee_retry' ? { tried: 0, ok: 0, reasons: {} } : { ok: false, reason: 'not_wassel_campaign' }, error: null }));
+    const log = vi.fn();
+    await chargeMetaClientFees({ rpc, from: vi.fn() } as never, [row], { enabled: true, registry: async () => account('client_owned'), log });
+    expect(log).not.toHaveBeenCalled();
   });
 
   it('keeps going after one refused day', async () => {
     const rpc = vi.fn()
-      .mockResolvedValueOnce({ data: { ok: false, reason: 'wallet_insufficient', fee_sar: 30 }, error: null })
-      .mockResolvedValueOnce({ data: null, error: { message: 'down' } });
-    const results = await chargeMetaClientFees({ rpc, from: vi.fn() } as never, [row, { ...row, day: '2026-11-13' }], { enabled: true, registry: async () => account('client_owned') });
+      .mockResolvedValueOnce({ data: { ok: false, reason: 'wallet_insufficient', fee_sar: 30, not_charged_sar: 30 }, error: null })
+      .mockResolvedValueOnce({ data: null, error: { message: 'down' } })
+      .mockResolvedValueOnce({ data: { tried: 1, ok: 0, reasons: { wallet_insufficient: 1 } }, error: null });
+    const log = vi.fn();
+    const results = await chargeMetaClientFees({ rpc, from: vi.fn() } as never, [row, { ...row, day: '2026-11-13' }], { enabled: true, registry: async () => account('client_owned'), log });
     expect(results.map(result => result.reason)).toEqual(['wallet_insufficient', 'database_unavailable']);
+    expect(log).toHaveBeenCalledWith('Meta client fee: not every day was charged.', expect.objectContaining({ days: 2, notChargedSar: 30 }));
   });
 });

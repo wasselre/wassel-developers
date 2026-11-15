@@ -17,6 +17,8 @@ export interface MetaBillingAccount {
   /** "Bill amount due for this Ad Account." */
   balance: number | null;
   accountStatus: number | null;
+  /** Ad Account `disable_reason` (0 NONE … 15), only meaningful while the account is disabled. */
+  disableReason: number | null;
 }
 
 export interface MetaBillingCampaign {
@@ -42,8 +44,14 @@ export type MetaBillingOverview =
     /** A short description Meta gives of the payment method, if any (never a card number Wassel keeps). */
     paymentLabel?: string;
     campaigns: MetaBillingCampaign[];
-    /** Server time of the read, ISO. */
+    /** Server time of the read from Meta, ISO. */
     readAt: string;
+    /** When Wassel last imported the campaigns' spend, ISO; null before the first import. */
+    spendReadAt: string | null;
+    /** Whether Wassel charges its fee on this account's real spend (`metaClientFeeEnabled`). */
+    feeOnSpend: boolean;
+    /** The Meta login this account came through, and who connected it, for the MANAGE message. */
+    connection?: { name: string; connectedBy?: { ar: string; en: string } };
   };
 
 /** The raw Graph shape this reads (Ad Account reference, read 2026-11-15). */
@@ -88,4 +96,18 @@ export function accountMoney(value: unknown, currency: string): number | null {
   const amount = Number(value);
   if (!Number.isFinite(amount)) return null;
   return amount / (NO_MINOR_UNITS.has(currency) ? 1 : 100);
+}
+
+/** account_status values for which Meta could not take a payment: unsettled, pending settlement, grace period. */
+export const UNPAID_STATUSES: ReadonlySet<number> = new Set([3, 8, 9]);
+/** Disabled, closing or closed. */
+export const CLOSED_STATUSES: ReadonlySet<number> = NOT_OPEN;
+
+/**
+ * Meta's Billing & payments page for one ad account, opened in a new tab when the pop-up cannot be used.
+ * The path comes from vendor help pages, not Meta's developer docs (NOT CONFIRMED; meta.md §9.5).
+ */
+export function metaBillingPageUrl(adAccountId: string): string | null {
+  const digits = /^act_(\d{1,30})$/.exec(adAccountId)?.[1];
+  return digits ? `https://business.facebook.com/billing_hub/payment_settings/?asset_id=${digits}` : null;
 }

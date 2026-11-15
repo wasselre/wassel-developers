@@ -22,13 +22,13 @@ describe('Meta management HTTP budgets', () => {
 describe('Meta billing overview HTTP (B23)', () => {
   const get = (query: string) => new Request(`https://app.invalid/api/meta${query}`, { headers: { Authorization: 'Bearer test' } });
 
-  it('asks for the Meta billing permission and answers the overview', async () => {
+  it('asks for the spend-statement permission and answers the overview', async () => {
     const authorize = vi.fn(async () => {});
     const billing = vi.fn(async () => ({ state: 'off' as const }));
     const response = await metaHttp(get('?view=billing'), { authorize, billing });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ state: 'off' });
-    expect(authorize).toHaveBeenCalledWith(expect.any(Request), [['marketing', 'ads.meta_billing']]);
+    expect(authorize).toHaveBeenCalledWith(expect.any(Request), [['marketing', 'ads.spend_view']]);
     expect(billing).toHaveBeenCalledTimes(1);
   });
 

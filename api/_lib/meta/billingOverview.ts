@@ -7,7 +7,7 @@ import { MetaApiError, MetaMarketingClient, type MetaAdAccountBilling, type Meta
 import { getServiceSupabase } from '../supabaseServer.js';
 import { resolveMetaConnectionConfig, type MetaRegistryClient, type ResolvedMetaConfig } from './managed.js';
 import {
-  ACCOUNT_BILLING_FIELDS, ACCOUNT_BILLING_FIELDS_WITHOUT_DETAILS, metaBillingCapability, metaBillingOverviewEnabled,
+  ACCOUNT_BILLING_FIELDS, ACCOUNT_BILLING_FIELDS_WITHOUT_DETAILS, metaBillingCapability, metaBillingOverviewEnabled, metaClientFeeEnabled,
   type MetaBillingCapability,
 } from '../../../src/lib/isolation/metaBilling.js';
 import {
@@ -38,7 +38,7 @@ const finite = (value: unknown): number | null => {
 };
 
 /** Active campaigns on that account with Wassel's last imported lifetime spend. Budgets are stored in major units. */
-export async function activeCampaigns(client: Database, adAccount: string): Promise<MetaBillingCampaign[]> {
+export async function activeCampaigns(client: Database, adAccount: string): Promise<{ campaigns: MetaBillingCampaign[]; spendReadAt: string | null }> {
   const { data, error } = await client.from('app_meta_objects')
     .select('meta_id,name,daily_budget,lifetime_budget,effective_status')
     .eq('level', 'campaign').eq('ad_account_id', adAccount).eq('effective_status', 'ACTIVE')
@@ -47,20 +47,44 @@ export async function activeCampaigns(client: Database, adAccount: string): Prom
   const rows = (Array.isArray(data) ? data : []) as Array<Record<string, unknown>>;
   const ids = rows.map(row => row.meta_id).filter((id): id is string => typeof id === 'string');
   const spend = new Map<string, number | null>();
+  let spendReadAt: string | null = null;
   if (ids.length) {
-    const totals = await client.from('app_meta_insights_total').select('meta_id,spend').eq('level', 'campaign').in('meta_id', ids);
+    const totals = await client.from('app_meta_insights_total').select('meta_id,spend,fetched_at').eq('level', 'campaign').in('meta_id', ids);
     if (totals.error) throw new Error('Meta spend is unavailable.');
     for (const row of (Array.isArray(totals.data) ? totals.data : []) as Array<Record<string, unknown>>) {
       if (typeof row.meta_id === 'string') spend.set(row.meta_id, finite(row.spend));
+      if (typeof row.fetched_at === 'string' && Number.isFinite(Date.parse(row.fetched_at))
+        && (!spendReadAt || Date.parse(row.fetched_at) > Date.parse(spendReadAt))) spendReadAt = new Date(row.fetched_at).toISOString();
     }
   }
-  return rows.filter(row => typeof row.meta_id === 'string').map(row => ({
+  const campaigns = rows.filter(row => typeof row.meta_id === 'string').map(row => ({
     metaId: String(row.meta_id),
     name: typeof row.name === 'string' && row.name.trim() ? row.name : String(row.meta_id),
     dailyBudget: finite(row.daily_budget),
     lifetimeBudget: finite(row.lifetime_budget),
     spend: spend.get(String(row.meta_id)) ?? null,
   }));
+  return { campaigns, spendReadAt };
+}
+
+/** The client's Meta login this account came through and who connected it; best effort, never fails the overview. */
+export async function connectionOwner(client: Database): Promise<{ name: string; connectedBy?: { ar: string; en: string } } | undefined> {
+  try {
+    const { data, error } = await client.from('app_social_connections').select('display_name,connected_by,health')
+      .eq('platform', 'meta').eq('mode', 'client_owned').eq('account_kind', 'business');
+    if (error || !Array.isArray(data)) return undefined;
+    const login = (data as Array<Record<string, unknown>>).find(row => row.health !== 'revoked');
+    if (!login || typeof login.display_name !== 'string') return undefined;
+    const by = typeof login.connected_by === 'string' ? login.connected_by : '';
+    if (!/^[0-9a-f-]{36}$/i.test(by)) return { name: login.display_name };
+    const people = await client.from('users').select('name_ar,name_en').or(`id.eq.${by},auth_uid.eq.${by}`).limit(1);
+    const person = !people.error && Array.isArray(people.data) ? people.data[0] as Record<string, unknown> | undefined : undefined;
+    return person && typeof person.name_ar === 'string' && typeof person.name_en === 'string'
+      ? { name: login.display_name, connectedBy: { ar: person.name_ar, en: person.name_en } }
+      : { name: login.display_name };
+  } catch {
+    return undefined;
+  }
 }
 
 export async function metaBillingOverview(dependencies: Partial<BillingOverviewDependencies> = {}): Promise<MetaBillingOverview> {
@@ -105,9 +129,10 @@ export async function metaBillingOverview(dependencies: Partial<BillingOverviewD
   const currency = typeof account?.currency === 'string' && /^[A-Z]{3}$/.test(account.currency) ? account.currency : '';
   if (!currency) return { state: 'unavailable', reason: 'meta' };
   const adAccount = `act_${config.adAccountId}`;
-  let campaigns: MetaBillingCampaign[];
-  try { campaigns = await activeCampaigns(deps.client, adAccount); } catch { return { state: 'unavailable', reason: 'meta' }; }
   const { payment, note } = paymentStateOf(account, detailsRead);
+  let imported: { campaigns: MetaBillingCampaign[]; spendReadAt: string | null };
+  try { imported = await activeCampaigns(deps.client, adAccount); } catch { return { state: 'unavailable', reason: 'meta' }; }
+  const connection = note === 'manage_task_missing' ? await connectionOwner(deps.client) : undefined;
   const spendCap = accountMoney(account.spend_cap, currency);
   const label = account.funding_source_details && typeof account.funding_source_details.display_string === 'string'
     ? account.funding_source_details.display_string.slice(0, 60) : '';
@@ -119,11 +144,15 @@ export async function metaBillingOverview(dependencies: Partial<BillingOverviewD
       spendCap: spendCap === 0 ? null : spendCap,
       balance: accountMoney(account.balance, currency),
       accountStatus: typeof account.account_status === 'number' ? account.account_status : null,
+      disableReason: typeof account.disable_reason === 'number' ? account.disable_reason : null,
     },
     payment,
     ...(note ? { paymentNote: note } : {}),
     ...(payment === 'has_payment_method' && label ? { paymentLabel: label } : {}),
-    campaigns,
+    campaigns: imported.campaigns,
     readAt: deps.now().toISOString(),
+    spendReadAt: imported.spendReadAt,
+    feeOnSpend: metaClientFeeEnabled(env, deps.capability),
+    ...(connection ? { connection } : {}),
   };
 }

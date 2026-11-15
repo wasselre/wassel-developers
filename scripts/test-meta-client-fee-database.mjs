@@ -35,6 +35,15 @@ await db.exec(`
   INSERT INTO public.app_meta_objects VALUES ('120200000000001','campaign','Client spring','act_1234567890'),
     ('120200000000002','campaign','Other account','act_999'), ('120200000000003','campaign','Wassel paid','act_1234567890');
   INSERT INTO public.app_meta_insights_daily VALUES ('campaign','120200000000001','2026-11-10',1000,40);
+  CREATE TABLE IF NOT EXISTS public.mos_campaigns (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text NOT NULL);
+  CREATE TABLE IF NOT EXISTS public.app_meta_campaign_drafts (campaign_id uuid PRIMARY KEY, status text NOT NULL, provider_id text,
+    updated_at timestamptz NOT NULL DEFAULT now());
+  INSERT INTO public.mos_campaigns(id, name) VALUES ('00000000-0000-4000-8000-000000000101', 'Spring launch (Wassel)'),
+    ('00000000-0000-4000-8000-000000000103', 'Held');
+  INSERT INTO public.app_meta_campaign_drafts(campaign_id, status, provider_id) VALUES
+    ('00000000-0000-4000-8000-000000000101', 'created', '120200000000001'),
+    ('00000000-0000-4000-8000-000000000103', 'created', '120200000000003');
+  INSERT INTO public.app_meta_objects VALUES ('120200000000004','campaign','Client runs it in Ads Manager','act_1234567890');
 `);
 await load('20261112301700_meta_client_billing.sql');
 
@@ -58,14 +67,18 @@ const setBalance = async (target) => {
   await q('update app_wallet set balance_sar = $1, held_sar = 0, floor_sar = 0, state = \'active\' where id', [target]);
 };
 
-await check('the permission is in the catalogue for Marketing', async () => {
-  const row = await one(`select workspace_kind, scoped from app_permission_catalog where key = 'ads.meta_billing'`);
-  assert.deepEqual(row, { workspace_kind: 'marketing', scoped: false });
+await check('only the service role may record or retry a fee', async () => {
+  for (const name of ['app_ad_client_fee_record', 'app_ad_client_fee_retry']) {
+    const grants = await q(`select grantee from information_schema.routine_privileges where routine_name = $1`, [name]);
+    assert.deepEqual(grants.map((g) => g.grantee).filter((g) => ['anon', 'authenticated', 'PUBLIC'].includes(g)), [], name);
+  }
+  assert.equal(await one(`select count(*)::int as n from app_permission_catalog where key = 'ads.meta_billing'`).then((r) => r.n), 0);
 });
 
-await check('only the service role may record a fee', async () => {
-  const grants = await q(`select grantee from information_schema.routine_privileges where routine_name = 'app_ad_client_fee_record'`);
-  assert.deepEqual(grants.map((g) => g.grantee).filter((g) => ['anon', 'authenticated', 'PUBLIC'].includes(g)), []);
+await check('default scope: a campaign the client runs itself in Ads Manager is never charged', async () => {
+  const r = await fee('120200000000004', '2026-11-10', 100);
+  assert.equal(r.ok, false); assert.equal(r.reason, 'not_wassel_campaign');
+  assert.equal(await one(`select count(*)::int as n from app_ad_client_fee_daily where external_campaign_id='120200000000004'`).then((x) => x.n), 0);
 });
 
 await check('shadow mode: the fee is recorded and marked, no money moves', async () => {
@@ -91,10 +104,13 @@ await check('wallet mode: only Wassel\'s 30% on real spend, idempotent, upward r
   near(repeat.charged_sar, 0); near((await wallet()).balance_sar, 988);
   const up = await fee('120200000000001', '2026-11-10', 50);
   near(up.fee_sar, 15); near(up.charged_sar, 3); near((await wallet()).balance_sar, 985);
+  // Meta revises the day down: the difference goes back to the wallet as a refund.
   const down = await fee('120200000000001', '2026-11-10', 30);
-  assert.equal(down.ok, true); near(down.charged_sar, 0); near((await wallet()).balance_sar, 985);
+  assert.equal(down.ok, true, JSON.stringify(down)); near(down.refunded_sar, 6); near((await wallet()).balance_sar, 991);
   const row = await one(`select platform_spend, fee, charged_sar, revised_down_sar from app_ad_client_fee_daily where external_campaign_id='120200000000001' and day='2026-11-10'`);
-  near(row.platform_spend, 30); near(row.fee, 9); near(row.charged_sar, 15); near(row.revised_down_sar, 6);
+  near(row.platform_spend, 30); near(row.fee, 9); near(row.charged_sar, 9); near(row.revised_down_sar, 0);
+  const repeatDown = await fee('120200000000001', '2026-11-10', 30);
+  assert.equal(repeatDown.ok, true); near((await wallet()).balance_sar, 991);
 });
 
 await check('refuses a campaign on another account, a Wassel-paid campaign and a non-riyal account', async () => {
@@ -107,22 +123,33 @@ await check('refuses a campaign on another account, a Wassel-paid campaign and a
   await q(`update app_private.meta_insights_state set currency='SAR'`);
 });
 
-await check('a short wallet refuses and the next import retries the same day', async () => {
+await check('a short wallet leaves the fee not yet charged, and the retry pass charges it after a top-up', async () => {
   await setBalance(1);
   const short = await fee('120200000000001', '2026-11-12', 100);
-  assert.equal(short.ok, false); assert.equal(short.reason, 'wallet_insufficient', JSON.stringify(short));
+  assert.equal(short.ok, false); assert.equal(short.reason, 'wallet_insufficient', JSON.stringify(short)); near(short.not_charged_sar, 30);
+  const stillShort = (await one('select public.app_ad_client_fee_retry(50) as v')).v;
+  assert.equal(stillShort.tried, 1); assert.equal(stillShort.ok, 0); assert.equal(stillShort.reasons.wallet_insufficient, 1);
   await setBalance(100);
-  const retried = await fee('120200000000001', '2026-11-12', 100);
-  assert.equal(retried.ok, true, JSON.stringify(retried)); near(retried.charged_sar, 30);
+  const retried = (await one('select public.app_ad_client_fee_retry(50) as v')).v;
+  assert.equal(retried.ok, 1, JSON.stringify(retried)); near((await wallet()).balance_sar, 70);
+  assert.equal((await one('select public.app_ad_client_fee_retry(50) as v')).v.tried, 0);
 });
 
-await check('the statement lists the client-owned spend and Wassel\'s fee in separate columns', async () => {
+await check('the client-owned statement keeps card spend, charged, not yet charged, owed back and estimates apart', async () => {
   await q(`create or replace function app_private.has(p_kind text, p_key text) returns boolean language sql as $$ select true $$`);
-  const rows = await q(`select * from public.app_ad_spend_statement('2026-11-01','2026-11-30') where external_campaign_id='120200000000001'`);
+  await setBalance(0);
+  await fee('120200000000001', '2026-11-13', 10);
+  const rows = await q(`select * from public.app_ad_client_fee_statement('2026-11-01','2026-11-30')`);
   assert.equal(rows.length, 1);
-  assert.equal(rows[0].campaign_ref, 'Client spring');
-  near(rows[0].platform_spend, 100 + 30 + 100); near(rows[0].fee, 30 + 9 + 30); near(rows[0].total, 230 + 69);
-  assert.equal(Number(rows[0].impressions), 1000); assert.equal(Number(rows[0].clicks), 40);
+  const [row] = rows;
+  assert.equal(row.campaign_ref, 'Spring launch (Wassel)');
+  near(row.card_spend, 100 + 30 + 100 + 10);
+  near(row.fee_charged, 30 + 9 + 30); near(row.fee_not_charged, 3); near(row.fee_owed_back, 0);
+  assert.equal(row.estimate, true); // the 9 November day was marked in shadow mode
+  assert.equal(Number(row.impressions), 1000); assert.equal(Number(row.clicks), 40);
+  // The Wassel-paid statement is unchanged: client-owned rows never enter its totals.
+  const paid = await q(`select * from public.app_ad_spend_statement('2026-11-01','2026-11-30') where external_campaign_id='120200000000001'`);
+  assert.equal(paid.length, 0);
 });
 
 console.log(`${passed} Meta client fee checks passed`);

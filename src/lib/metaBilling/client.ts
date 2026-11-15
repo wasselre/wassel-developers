@@ -9,7 +9,7 @@ export class MetaBillingLoadError extends Error {
   }
 }
 
-/** GET /api/meta?view=billing: the server checks `ads.meta_billing` and reads Meta only while its switch is on. */
+/** GET /api/meta?view=billing: the server checks `ads.spend_view` and reads Meta only while its switch is on. */
 export async function loadMetaBillingOverview(): Promise<MetaBillingOverview> {
   const session = await supabase?.auth.getSession();
   const token = session?.data.session?.access_token;

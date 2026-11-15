@@ -919,12 +919,26 @@ Payment state Wassel shows (`src/lib/metaBilling/overview.ts`):
 ### 9.3 How Wassel builds it (all off)
 | Switch (code, `src/lib/isolation/metaBilling.ts`) | Environment | What it opens |
 |---|---|---|
-| `overviewEnabled` | `APP_META_BILLING_ENABLED=true` | `/api/meta?view=billing` (permission `ads.meta_billing`) reads the account with the GET in 9.2; egress `permitsMetaBillingRead` admits only those two field lists on the bound account, plus `appsecret_proof`. Campaign budgets and spend come from what Wassel already imports (`app_meta_objects`, `app_meta_insights_total`). |
+| `overviewEnabled` | `APP_META_BILLING_ENABLED=true` | `/api/meta?view=billing` (permission `ads.spend_view`, the same as the spend statement on that page) reads the account with the GET in 9.2; egress `permitsMetaBillingRead` admits only those two field lists on the bound account, plus `appsecret_proof`. Campaign budgets and spend come from what Wassel already imports (`app_meta_objects`, `app_meta_insights_total`). |
 | `paymentDialogEnabled` | `VITE_META_PAYMENT_DIALOG_ENABLED=true`, `VITE_META_APP_ID` (public), `VITE_META_PAYMENT_DIALOG_ORIGIN` | «إضافة وسيلة دفع» on `/m/spend` loads the SDK **on click only** and calls `FB.ui({ method: 'ads_payment', account_id, display: 'popup' })`, only when the page's origin equals the one registered origin; then it re-reads 9.2. |
-| `metaClientFeeEnabled` | `APP_META_CLIENT_FEE_ENABLED=true` | After each Insights import, `app_ad_client_fee_record` charges the wallet **only** Wassel's `ads_spend` margin on a client-owned account's daily spend (migration `20261112301700_meta_client_billing.sql`); `/m/spend` lists spend and fee separately. Riyal accounts only; a Wassel-paid (held) campaign is never also charged here. **Owner has not decided.** |
+| `metaClientFeeEnabled` | `APP_META_CLIENT_FEE_ENABLED=true` | After each Insights import, `app_ad_client_fee_record` charges the wallet **only** Wassel's `ads_spend` margin on a client-owned account's daily spend (migration `20261112301700_meta_client_billing.sql`). Riyal accounts only; a Wassel-paid (held) campaign is never also charged here. A short wallet leaves the day "not yet charged" and `app_ad_client_fee_retry` charges it on a later import, whatever the window; a downward revision is refunded to the wallet (`app_wallet_credit('refund', …)`, reference `ads_fee_refund:meta:<campaign>:<day>:<fee in halalas>`), or shown as owed back until it can be. `/m/spend` shows these campaigns apart from the Wassel-paid statement ("Paid to Meta on your card", "Charged from wallet", "Not yet charged", "Owed back"); in shadow mode the fee is labelled an estimate. **Owner has not decided** whether to charge, nor the scope (next row). |
+| Fee scope (default) | — | Only campaigns Wassel created (`app_meta_campaign_drafts.status = 'created'`, `provider_id` = the Meta campaign id). Campaigns the client runs itself in Ads Manager on the same account are never charged. **The owner decides the scope** before the fee is switched on. |
 
-### 9.4 What the owner must do in the Meta app before the pop-up works
+### 9.4 Hard checks before `overviewEnabled` is switched on
+- **Units of `amount_spent` and `balance`** (NOT IN DOCS): read both on Wassel's own test ad account and compare with Ads Manager. If they are not in offset units like `spend_cap`, fix `accountMoney` before anything is shown to a client.
+- The screen shows "Read from Meta at …" (the GET's time) and "Campaign spend as of the last import …" (the newest `app_meta_insights_total.fetched_at`), so stale numbers are visible.
+
+### 9.5 Meta's billing page (fallback link)
+When the pop-up is not usable (switch off, not configured, another origin, SDK failed to load) or the account is
+unsettled, in grace, pending settlement, disabled or closed, the card links to
+`https://business.facebook.com/billing_hub/payment_settings/?asset_id=<ad account digits>` in a new tab.
+Source: vendor help pages only (Hubbli "How to update your Meta payment method"; EasyAds "how to add a payment
+method to an ad account"), read 2026-11-15. The `billing_hub/payment_settings` path is **NOT CONFIRMED** in Meta's
+own documentation, and the `asset_id` parameter is **NOT CONFIRMED**; check it on the test account.
+
+### 9.6 What the owner must do in the Meta app before the pop-up works
 App **Wassel Marketing**, App ID `2643950019445026` (today its JavaScript SDK login is **off** and the allowed domains list is **empty**):
 1. App Dashboard → Facebook Login (for Business) → Settings → Client OAuth Settings → **Login with JavaScript SDK: Yes**.
 2. Add the one Wassel HTTPS domain the pop-up opens from under **Allowed Domains for JavaScript SDK**. Each company runs at its own address, so either register each company address that should offer the button (and set `VITE_META_PAYMENT_DIALOG_ORIGIN` to it on that deployment), or host the opener on one shared Wassel domain such as the connect relay (not built: the relay is claimed by another session).
 3. Then a reviewed change turns on `paymentDialogEnabled` / `overviewEnabled` and the deployment's variables; test on Wassel's own test ad account with a test card before any client.
+4. **Per company (onboarding checklist):** register that company's address in **Allowed Domains for JavaScript SDK** and set `VITE_META_PAYMENT_DIALOG_ORIGIN` (with `VITE_META_PAYMENT_DIALOG_ENABLED`, `VITE_META_APP_ID`) on its deployment. To add to `docs/onboarding.md` (claimed by the onboarding session; not edited here). Later, prefer one shared opener domain so only one domain is registered (note only, not built).

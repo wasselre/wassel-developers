@@ -533,6 +533,13 @@ async function checkClientMore(browser) {
   await menuLink(page).click();
   await page.waitForSelector('[data-destination="queue"]');
   await close(opened, 'client-unsaved-untouched');
+  // A phone that came in the address, left as it came, is not typing: the link leaves at once.
+  opened = await openPage(browser, 1366, 900, `?screen=client&menu=1&phone=${encodeURIComponent('+966501234567')}`);
+  page = opened.page;
+  if (!(await textbox(page, TEXT.ar.phone).inputValue()).replace(/\D/g, '').endsWith('501234567')) throw new Error('client-unsaved-linked: the phone from the address is not filled in');
+  await menuLink(page).click();
+  await page.waitForSelector('[data-destination="queue"]');
+  await close(opened, 'client-unsaved-linked');
 
   console.log('ok client: back names and returns to the clients, leaving the scheduled call drops its time (initial_action_at null), a past draft time asks for a coming one, a refusal shows a banner with retry and keeps the typing, more than seven projects use a search picker; a typed form asks before a side-menu link leaves (stay keeps it, discard drops the draft, save-and-exit saves then goes)');
 }

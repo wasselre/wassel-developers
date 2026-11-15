@@ -202,7 +202,9 @@ export default function ManualClientPage() {
         : 'ready';
   // DHI-BW-2: while a name or phone is typed and not saved, leaving by any in-app link (the side menu, the bar's back
   // or breadcrumb, the page's own breadcrumb) asks first, as the record form does (DF-BW-3).
-  const typedSomething = Boolean(draft.name.trim()) || typedDigits(draft.phone) > 0;
+  // A name or phone filled in from the address (?name=, ?phone=) and left as it came is not typing (DHIF optional).
+  const typedSomething = (Boolean(draft.name.trim()) && draft.name !== linked.name)
+    || (typedDigits(draft.phone) > 0 && draft.phone !== linked.phone);
   const dirty = typedSomething && !saved && status === 'ready';
   const [pendingExit, setPendingExit] = useState<{ run: () => void } | null>(null);
   // Set once a «إنشاء العميل والخروج» left the page, so the saved button's own move to the client does not follow.

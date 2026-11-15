@@ -36,16 +36,16 @@ export function routeReasonText(platform: SocialPlatform, reason: PublishRouteRe
   const n = name(platform, ar);
   switch (reason) {
     case 'publishing_off': return ar ? 'النشر التلقائي غير مفعّل لهذه الشركة.' : 'Automatic publishing is not switched on for this company.';
-    case 'connect_account': return ar ? `اربط حساب ${n} للشركة من صفحة الحسابات.` : `Connect the company's ${n} account in Connections.`;
+    case 'connect_account': return ar ? `اربط حساب ${n} للشركة من صفحة الحسابات المتصلة.` : `Connect the company's ${n} account in Connections.`;
     case 'several_accounts': return platform === 'instagram' || platform === 'facebook'
-      ? (ar ? 'اختر صفحة فيسبوك وحساب إنستغرام المستخدمَين من صفحة الحسابات.' : 'Choose which Facebook Page and Instagram account to use, in Connections.')
-      : (ar ? `أكثر من حساب ${n} مربوط. أبقِ حسابًا واحدًا للنشر من صفحة الحسابات.` : `More than one ${n} account is connected. Keep one for publishing, in Connections.`);
+      ? (ar ? 'اختر صفحة فيسبوك وحساب إنستغرام المستخدمَين من صفحة الحسابات المتصلة.' : 'Choose which Facebook Page and Instagram account to use, in Connections.')
+      : (ar ? `أكثر من حساب ${n} مربوط. أبقِ حسابًا واحدًا للنشر من صفحة الحسابات المتصلة.` : `More than one ${n} account is connected. Keep one for publishing, in Connections.`);
     case 'in_house_blocked': return ar ? `اتصال وصل المباشر مع ${n} لم يكتمل بعد.` : `Wassel's own ${n} connection is not finished yet.`;
     case 'bridge_account_missing': return ar ? `يحتاج دعم وصل إلى إعادة ربط حساب ${n} للشركة. تواصل مع الدعم.` : `Wassel support needs to reconnect the company's ${n} account. Contact support.`;
     case 'bridge_unreachable': return ar ? 'الخدمة الشريكة لم ترد. حاول بعد قليل.' : 'The partner service did not answer. Try again shortly.';
-    case 'reconnect_meta': return ar ? 'أعد ربط صفحة فيسبوك أو حساب إنستغرام المختار من صفحة الحسابات.' : 'Reconnect the chosen Facebook Page or Instagram account, in Connections.';
+    case 'reconnect_meta': return ar ? 'أعد ربط صفحة فيسبوك أو حساب إنستغرام المختار من صفحة الحسابات المتصلة.' : 'Reconnect the chosen Facebook Page or Instagram account, in Connections.';
     case 'unknown': return ar ? 'تعذرت قراءة حالة النشر. حاول مرة أخرى.' : 'Could not read the publishing status. Try again.';
-    case 'reconnect_tiktok': return ar ? 'أعد ربط حساب تيك توك من صفحة الحسابات.' : 'Reconnect the TikTok account in Connections.';
+    case 'reconnect_tiktok': return ar ? 'أعد ربط حساب تيك توك من صفحة الحسابات المتصلة.' : 'Reconnect the TikTok account in Connections.';
     case 'tiktok_choices_missing': return ar ? 'لا توجد خيارات نشر محفوظة لهذا المنشور. أعد جدولته واملأ خيارات تيك توك.' : 'This TikTok post has no saved posting choices. Reschedule it and fill in the TikTok posting choices.';
     case 'tiktok_choices_unconfirmed': return ar ? 'أكّد خيارات نشر تيك توك المحفوظة قبل الإرسال.' : 'Confirm the saved TikTok posting choices before sending.';
     default: return ar ? `بانتظار موافقة ${n} على اتصال وصل المباشر.` : `Waiting for ${n} to approve Wassel's own connection.`;

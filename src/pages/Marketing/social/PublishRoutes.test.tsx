@@ -6,7 +6,8 @@ import { PUBLISH_PLATFORMS, publishErrorText, routeBadge, routeReasonText, route
 vi.mock('../StudioWorkspace', () => ({
   Status: ({ tone, children }: { tone: string; children: unknown }) => <span data-tone={tone}>{children as string}</span>,
 }));
-vi.mock('./SocialPage', () => ({ platformName: (p: string) => p.toUpperCase() }));
+vi.mock('./SocialPage', () => ({ platformName: (p: string) => p.toUpperCase(), CONNECT_REASONS: new Set(), CONNECTIONS_HOLDER: ['', ''] }));
+vi.mock('@/hooks/usePermission', () => ({ useCanAccessPage: () => true }));
 vi.mock('../StudioForms', () => ({}));
 
 import { PublishRoutes } from './PublishRoutes';
@@ -46,7 +47,7 @@ describe('publishing routes on the screen', () => {
   });
 
   it('turns a refusal\'s reason into the reader\'s language', () => {
-    expect(publishErrorText(Object.assign(new Error('x'), { reason: 'connect_account' }), 'tiktok', true)).toBe('اربط حساب تيك توك للشركة من صفحة الحسابات.');
+    expect(publishErrorText(Object.assign(new Error('x'), { reason: 'connect_account' }), 'tiktok', true)).toBe('اربط حساب تيك توك للشركة من صفحة الحسابات المتصلة.');
     expect(publishErrorText(new Error('plain'), 'tiktok', true)).toBeNull();
   });
 

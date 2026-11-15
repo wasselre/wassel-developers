@@ -12,8 +12,8 @@ export const RETIRE_TEXT = {
     retire: 'تقاعد',
     retireTitle: 'تقاعد هذا العميل؟',
     // BW4-BW-4: the count is what this browser holds; the database cancels every open follow-up, so with none counted
-    // it still says they are cancelled, if there are any.
-    retireConsequence: (n: number) => `سيُخفى العميل من القوائم والأعداد ${n ? `وتُلغى ${n === 1 ? 'متابعة واحدة مفتوحة' : n === 2 ? 'متابعتان مفتوحتان' : `${n} متابعات مفتوحة`}` : 'وتُلغى متابعاته المفتوحة إن وُجدت'}. يظهر تلقائيًا إذا راسلنا.`,
+    // it still says they are cancelled, if there are any, and a count shown is a floor («على الأقل»).
+    retireConsequence: (n: number) => `سيُخفى العميل من القوائم والأعداد وتُلغى متابعاته المفتوحة ${n ? `(${n === 1 ? 'واحدة' : n === 2 ? 'اثنتان' : n} على الأقل)` : 'إن وُجدت'}. يظهر تلقائيًا إذا راسلنا.`,
     retireAction: 'تقاعد العميل',
     queued: 'لم يُؤكَّد الحفظ بعد: لا يوجد اتصال. سنحفظه عند عودة الاتصال.',
     notSaved: 'لم يُحفظ: لم نجد العميل. أعد تحميل الصفحة وحاول مرة أخرى.',
@@ -22,7 +22,7 @@ export const RETIRE_TEXT = {
   en: {
     retire: 'Retire',
     retireTitle: 'Retire this client?',
-    retireConsequence: (n: number) => `They will be hidden from lists and counts (not deleted), and ${n ? (n === 1 ? 'one open follow-up' : `${n} open follow-ups`) : 'any open follow-ups they have'} will be cancelled. They will reappear automatically if they message us.`,
+    retireConsequence: (n: number) => `They will be hidden from lists and counts (not deleted), and ${n ? `their open follow-ups (at least ${n})` : 'any open follow-ups they have'} will be cancelled. They will reappear automatically if they message us.`,
     retireAction: 'Retire the client',
     queued: 'Not confirmed yet: no connection. It will be saved when the connection is back.',
     notSaved: 'Not saved: the client was not found. Reload the page and try again.',

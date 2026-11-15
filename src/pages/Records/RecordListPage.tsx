@@ -41,7 +41,7 @@ import {
 import { useApplyViewScope, useApplyVisibleViews, useModelPermissions, useViewScopeState } from '@/hooks/usePermission';
 import { scopeFor, useAccessStore } from '@/lib/access/useAccess';
 import { modelGrantFor } from '@/lib/access/workspaceProfile';
-import { DELETE_TEXT, deleteFailureText, deleteRecordConfirmed, salesRouted } from './salesRouted';
+import { DELETE_TEXT, deleteConsequenceText, deleteFailureText, deleteRecordConfirmed, firstLinkedRecordName, salesRouted } from './salesRouted';
 import { recordModalTitle, recordPageTitle } from './recordTitles';
 import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import { sortRecordsByFieldName, type SortCtx } from '@/lib/recordSort';
@@ -114,10 +114,8 @@ const TEXT = {
     next: 'الصفحة التالية',
     last: 'الصفحة الأخيرة',
     deleteTitle: 'حذف السجل',
-    deleteConsequence: 'يُحذف السجل نهائياً ولا يمكن التراجع. الحقول التي تشير إليه في سجلات أخرى تبقى بلا قيمة.',
     deleteAction: 'حذف السجل نهائياً',
     bulkDeleteTitle: (n: number) => `حذف ${n} سجل`,
-    bulkDeleteConsequence: (n: number) => `تُحذف ${n} سجلات نهائياً ولا يمكن التراجع. الحقول التي تشير إليها في سجلات أخرى تبقى بلا قيمة.`,
     bulkDeleteAction: (n: number) => `حذف ${n} سجل نهائياً`,
     viewDeleteConsequence: 'يُحذف هذا العرض المحفوظ لك ولمن شاركته معهم. السجلات لا تتغيّر.',
     exportFailed: 'تعذّر تحميل كل البيانات للتصدير — حاول مرة أخرى.',
@@ -165,10 +163,8 @@ const TEXT = {
     next: 'Next page',
     last: 'Last page',
     deleteTitle: 'Delete the record',
-    deleteConsequence: 'The record is deleted for good and cannot be undone. Fields in other records that point to it are left empty.',
     deleteAction: 'Delete the record for good',
     bulkDeleteTitle: (n: number) => `Delete ${n} records`,
-    bulkDeleteConsequence: (n: number) => `${n} records are deleted for good and cannot be undone. Fields in other records that point to them are left empty.`,
     bulkDeleteAction: (n: number) => `Delete ${n} records for good`,
     viewDeleteConsequence: 'This saved view is deleted for you and anyone you shared it with. The records do not change.',
     exportFailed: 'Could not load every value for the export — try again.',
@@ -612,6 +608,8 @@ export default function RecordListPage() {
   const modelLabel = isAr ? model.label_ar : model.label_en;
 
   const nameOf = (record: AppRecord) => recordPageTitle(model, record, isAr, { models, records });
+  // DHI-BW-3: the first record in the browser that links to this one, to name what holds a delete.
+  const linkedOf = (record: AppRecord) => firstLinkedRecordName(model, record.id, models, records, isAr);
   // DG-BW-3, DG-RV-3, DG-RV-4: the server deletes first and the question stays open, busy («جارٍ الحذف…»), until it
   // answers. Only a confirmed delete leaves the list; a refusal or no answer changes nothing and is said in the
   // question itself, naming the record, where the person is (the row stays in its place).
@@ -621,7 +619,7 @@ export default function RecordListPage() {
     setDeleting(true);
     try {
       const outcome = await deleteRecordConfirmed(model, record);
-      if (outcome.kind !== 'deleted') throw new UserFacingError(deleteFailureText(outcome, nameOf(record), isAr));
+      if (outcome.kind !== 'deleted') throw new UserFacingError(deleteFailureText(outcome, nameOf(record), isAr, linkedOf(record)));
       addToast(t('toast.deleted'), 'success');
     } finally {
       setDeleting(false);
@@ -672,7 +670,7 @@ export default function RecordListPage() {
         addToast(t('toast.deleted'), 'success');
         return;
       }
-      if (failed.length === 1) throw new UserFacingError(deleteFailureText(failed[0]!.outcome, nameOf(failed[0]!.record), isAr));
+      if (failed.length === 1) throw new UserFacingError(deleteFailureText(failed[0]!.outcome, nameOf(failed[0]!.record), isAr, linkedOf(failed[0]!.record)));
       const names = failed.slice(0, 3).map((x) => `«${nameOf(x.record)}»`).join(isAr ? '، ' : ', ') + (failed.length > 3 ? '…' : '');
       throw new UserFacingError(failed.some((x) => x.outcome.kind === 'offline') && failed.every((x) => x.outcome.kind === 'offline')
         ? DELETE_TEXT[lang].offline
@@ -1072,12 +1070,13 @@ export default function RecordListPage() {
           onSaved={(v) => selectView(v.id)}
         />
 
-        {/* Deleting a record cannot be undone (deleteRecord removes the row and leaves other records' links empty). */}
+        {/* Deleting a record cannot be undone. Linked records can hold it (23503), so the question names one it knows of
+          * instead of saying their links are left empty (DHI-BW-3). */}
         <ConfirmAction
           open={!!deletingRecord}
           onClose={() => setDeletingRecord(null)}
           title={words.deleteTitle}
-          consequence={words.deleteConsequence}
+          consequence={deleteConsequenceText(deletingRecord ? linkedOf(deletingRecord) : null, isAr)}
           actionLabel={deleting ? DELETE_TEXT[lang].deleting : words.deleteAction}
           onConfirm={handleDelete}
         />
@@ -1086,7 +1085,7 @@ export default function RecordListPage() {
           open={bulkDeleteOpen}
           onClose={() => setBulkDeleteOpen(false)}
           title={words.bulkDeleteTitle(selectedIds.size)}
-          consequence={words.bulkDeleteConsequence(selectedIds.size)}
+          consequence={DELETE_TEXT[lang].bulkConsequence(selectedIds.size)}
           actionLabel={deleting ? DELETE_TEXT[lang].deleting : words.bulkDeleteAction(selectedIds.size)}
           onConfirm={handleBulkDelete}
         />

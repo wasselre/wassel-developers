@@ -35,7 +35,8 @@ vi.mock('@/lib/supabase', () => {
   };
 });
 
-import { deleteFailureText, deleteOnServer } from './salesRouted';
+import { deleteConsequenceText, deleteFailureText, deleteOnServer, firstLinkedRecordName } from './salesRouted';
+import type { AppModel, AppRecord } from '@/types';
 
 beforeEach(() => {
   Object.assign(server, { deleted: [{ id: 'r1' }], deleteError: null, rpcError: null, readRow: null, readError: null, calls: [] });
@@ -73,8 +74,39 @@ describe('a delete is what the server answers (DG-RV-3, DG-RV-4, DG-BW-6)', () =
   });
 
   it('the words name the record and never claim a delete', () => {
-    expect(deleteFailureText({ kind: 'refused', code: '23503' }, 'عقار تجريبي 1', true)).toBe('لم يُحذف «عقار تجريبي 1»: سجلات أخرى مرتبطة به، فيبقى.');
-    expect(deleteFailureText({ kind: 'refused', code: '42501' }, 'عقار تجريبي 1', true)).toBe('لم يُحذف «عقار تجريبي 1»: لا تملك صلاحية حذفه.');
+    expect(deleteFailureText({ kind: 'refused', code: '23503' }, 'عقار تجريبي 1', true)).toBe('لم يُحذف «عقار تجريبي 1»: سجلات أخرى مرتبطة به، فيبقى. احذفها أو أزل ارتباطها به أولاً.');
+    expect(deleteFailureText({ kind: 'refused', code: '42501' }, 'عقار تجريبي 1', true)).toBe('لم يُحذف «عقار تجريبي 1»: لا تملك صلاحية حذفه. اطلب حذفه ممن يملك الصلاحية، كمدير النظام.');
     expect(deleteFailureText({ kind: 'offline' }, 'x', true)).toBe('لم يُحذف السجل: تعذّر الاتصال. حاول مرة أخرى.');
+  });
+
+  it('DHI-BW-3: no permission and linked records are two different reasons, each saying what to do', () => {
+    // A delete the row rules turned into nothing (no rows, no code) is a permission refusal.
+    const noRows = deleteFailureText({ kind: 'refused', code: null }, 'س', true);
+    expect(noRows).toBe(deleteFailureText({ kind: 'refused', code: '42501' }, 'س', true));
+    expect(noRows).toContain('لا تملك صلاحية حذفه');
+    expect(noRows).not.toContain('مرتبط');
+    const linked = deleteFailureText({ kind: 'refused', code: '23503' }, 'س', true, 'متابعة · نورة');
+    expect(linked).toContain('«متابعة · نورة»');
+    expect(linked).not.toContain('صلاحية');
+    expect(deleteFailureText({ kind: 'refused', code: 'P0001' }, 'x', false)).toBe('“x” was not deleted: the server refused the delete, and nothing was deleted.');
+    // The question before deleting never says linked fields are left empty: linked records hold a delete.
+    for (const isAr of [true, false]) {
+      expect(deleteConsequenceText(null, isAr)).not.toMatch(/بلا قيمة|left empty/);
+      expect(deleteConsequenceText('متابعة · نورة', isAr)).toContain('متابعة · نورة');
+    }
+  });
+
+  it('DHI-BW-3: the first record in the browser that links to this one is named as its page names it', () => {
+    const clients = { id: 'mc', name: 'clients', label_ar: 'العملاء', label_en: 'Clients', schema: { sections: [{ id: 's', fields: [{ id: 'cn', name: 'client_name', type: 'text' }] }] }, card_config: {} } as unknown as AppModel;
+    const followups = {
+      id: 'mf', name: 'followups', label_ar: 'المتابعات', label_en: 'Follow-ups', card_config: { title_field_id: 'fc' },
+      schema: { sections: [{ id: 's', fields: [{ id: 'fc', name: 'client_id', type: 'lookup', lookup_model_id: 'mc', lookup_display_field: 'client_name' }] }] },
+    } as unknown as AppModel;
+    const records = {
+      mc: [{ id: 'c1', model_id: 'mc', data: { client_name: 'نورة' } }, { id: 'c2', model_id: 'mc', data: { client_name: 'سارة' } }],
+      mf: [{ id: 'f1', model_id: 'mf', data: { client_id: 'c2' } }],
+    } as unknown as Record<string, AppRecord[]>;
+    expect(firstLinkedRecordName(clients, 'c2', [clients, followups], records, true)).toBe('متابعة · سارة');
+    expect(firstLinkedRecordName(clients, 'c1', [clients, followups], records, true)).toBeNull();
   });
 });

@@ -78,7 +78,7 @@ import { isButtonVisible } from '@/lib/permissions';
 import { readReturnAddress } from '@/lib/navigation/returnOrigin';
 import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
 import { recordPageTitle } from './recordTitles';
-import { DELETE_TEXT, deleteFailureText, deleteRecordConfirmed, salesRouted } from './salesRouted';
+import { DELETE_TEXT, deleteConsequenceText, deleteFailureText, deleteRecordConfirmed, firstLinkedRecordName, salesRouted } from './salesRouted';
 import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import { UnsavedLinkGuard } from './unsavedLinkGuard';
 import { useModelsPending } from '@/lib/bootReadiness';
@@ -1443,7 +1443,10 @@ function GenericRecordFormPage() {
       setDeleting(true);
       try {
         const outcome = await deleteRecordConfirmed(model, existingRecord);
-        if (outcome.kind !== 'deleted') throw new UserFacingError(deleteFailureText(outcome, recordPageTitle(model, existingRecord, isAr, { models, records }), isAr));
+        if (outcome.kind !== 'deleted') {
+          const linked = firstLinkedRecordName(model, existingRecord.id, models, records, isAr);
+          throw new UserFacingError(deleteFailureText(outcome, recordPageTitle(model, existingRecord, isAr, { models, records }), isAr, linked));
+        }
       } finally {
         setDeleting(false);
       }
@@ -1857,14 +1860,13 @@ function GenericRecordFormPage() {
         </p>
       </Overlay>
 
-      {/* Deleting cannot be undone: deleteRecord removes the row and leaves other records' links to it empty. */}
+      {/* Deleting cannot be undone. Linked records can hold it (23503), so the question names one it knows of instead
+        * of saying their links are left empty (DHI-BW-3). */}
       <ConfirmAction
         open={showDelete}
         onClose={() => setShowDelete(false)}
         title={t('records.delete_record')}
-        consequence={isAr
-          ? 'يُحذف السجل نهائياً ولا يمكن التراجع. الحقول التي تشير إليه في سجلات أخرى تبقى بلا قيمة.'
-          : 'The record is deleted for good and cannot be undone. Fields in other records that point to it are left empty.'}
+        consequence={deleteConsequenceText(showDelete && existingRecord ? firstLinkedRecordName(model, existingRecord.id, models, records, isAr) : null, isAr)}
         actionLabel={deleting ? DELETE_TEXT[isAr ? 'ar' : 'en'].deleting : (isAr ? 'حذف السجل نهائياً' : 'Delete the record for good')}
         onConfirm={handleDelete}
       />

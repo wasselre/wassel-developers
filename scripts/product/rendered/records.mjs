@@ -585,6 +585,59 @@ async function checkDeleteHonesty(page, origin, width) {
   console.log(`ok ${label}: a routed follow-up keeps a held 44 px «حذف» with its reason as description, tooltip and one line under the table, its row not grown, no question, bulk held; a confirmed delete is busy then gone; refused, linked and no answer leave the row in its place and say so in view, naming it; the record page stays`);
 }
 
+/**
+ * DHI-BW-3: a role that may change but not delete is never offered «حذف»: each row keeps a held 44 px icon with
+ * «لا تملك صلاحية الحذف هنا» as its description and tooltip and once under the table, and opens no question; there is
+ * no bulk delete and no «حذف» on the record's page. The delete question no longer says linked fields are left empty,
+ * and a linked refusal says what to do.
+ */
+async function checkNoDeletePermission(page, origin, width) {
+  const label = `records-no-delete-${width}`;
+  const reason = 'لا تملك صلاحية الحذف هنا';
+  await open(page, origin, width, '?nodelete=1');
+  await listShown(page);
+  await showAs(page, 'جدول');
+  // The rows are shown (showAs waited for them); each row's «حذف» is either held or missing.
+  if (await page.locator('[data-record-row] button[aria-label^="حذف "]:not([aria-disabled="true"])').count()) {
+    throw new Error(`${label}: an open «حذف» is offered to a role without the delete permission`);
+  }
+  const held = page.locator('[data-no-delete]').first();
+  await held.waitFor({ state: 'visible' });
+  const info = await held.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const describedBy = el.getAttribute('aria-describedby');
+    return { disabled: el.getAttribute('aria-disabled') === 'true', w: r.width, h: r.height, title: el.getAttribute('title') ?? '', described: describedBy ? document.getElementById(describedBy)?.textContent ?? '' : '' };
+  });
+  if (!info.disabled) throw new Error(`${label}: «حذف» is not held`);
+  if (info.w < 44 || info.h < 44) throw new Error(`${label}: the held «حذف» is ${info.w}x${info.h}`);
+  if (!info.title.includes(reason) || !info.described.includes(reason)) throw new Error(`${label}: the held «حذف» does not give «${reason}» as its tooltip and description (${JSON.stringify(info)})`);
+  if (!await page.locator('[data-no-delete-note]').isVisible()) throw new Error(`${label}: no line under the table gives the reason`);
+  if (await page.locator('[data-routed-note]').count()) throw new Error(`${label}: the routed line shows for a role that deletes nothing`);
+  await held.click({ force: true });
+  if (await page.getByRole('dialog', { name: 'حذف السجل' }).count()) throw new Error(`${label}: the held «حذف» opens the question`);
+  await page.locator('[data-record-row] input[type="checkbox"]').first().check();
+  await page.locator('.records-selection').waitFor({ state: 'visible' });
+  if (await page.locator('.records-selection').getByRole('button', { name: /^حذف/ }).count()) throw new Error(`${label}: bulk delete is offered`);
+  await open(page, origin, width, '?nodelete=1&start=record');
+  await formShown(page);
+  if (await page.getByRole('button', { name: 'حذف', exact: true }).count()) throw new Error(`${label}: the record page offers «حذف»`);
+  // With the permission, the question says for good, without «تبقى بلا قيمة»; a linked refusal says what to do.
+  await open(page, origin, width, '?delete=linked&start=record');
+  await formShown(page);
+  await page.getByRole('button', { name: 'حذف', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: 'حذف السجل' });
+  await confirm.waitFor({ state: 'visible' });
+  const body = await confirm.textContent();
+  if (body.includes('بلا قيمة')) throw new Error(`${label}: the question still says linked fields are left empty`);
+  if (!body.includes('يُحذف السجل نهائياً')) throw new Error(`${label}: the question does not say the delete is for good`);
+  await confirm.getByRole('button', { name: 'حذف السجل نهائياً', exact: true }).click();
+  try { await confirm.locator('.standard-failure-banner').filter({ hasText: 'احذفها أو أزل ارتباطها به أولاً' }).first().waitFor({ state: 'visible', timeout: 15000 }); } catch { throw new Error(`${label}: a linked refusal does not say what to do`); }
+  if ((await confirm.locator('.standard-failure-banner').first().textContent()).includes('صلاحية')) throw new Error(`${label}: a linked refusal mentions permission`);
+  await page.keyboard.press('Escape');
+  await confirm.waitFor({ state: 'detached' });
+  console.log(`ok ${label}: no open «حذف» without the permission (held 44 px icon with its reason as tooltip, description and one line; no question, no bulk, none on the page); the question drops «تبقى بلا قيمة»; a linked refusal says what to do`);
+}
+
 /** The accessible names of every row's or card's own buttons and ticks («فتح …», «حذف …», «تحديد …»). */
 async function rowButtonNames(page, unit) {
   return page.locator(unit).evaluateAll((units) => units.flatMap((el) => [...el.querySelectorAll('button[aria-label], input[aria-label], label[aria-label]')]
@@ -696,6 +749,7 @@ async function main() {
       await checkDeleteHonesty(page, server.origin, width);
       await checkAppointmentNames(page, server.origin, width);
       await checkRepeatedNames(page, server.origin, width);
+      await checkNoDeletePermission(page, server.origin, width);
       for (const status of Object.keys(STATES)) await checkStatus(page, server.origin, width, status);
     }
     if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);

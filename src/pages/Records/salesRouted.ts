@@ -11,6 +11,7 @@
 import { supabase } from '@/lib/supabase';
 import { useAppStore } from '@/stores/appStore';
 import type { AppModel, AppRecord } from '@/types';
+import { recordPageTitle } from './recordTitles';
 
 export function salesRouted(model: { name: string }, record: AppRecord): boolean {
   if (model.name !== 'followups') return false;
@@ -23,11 +24,16 @@ export const DELETE_TEXT = {
     routed: 'لا تُحذف: وزّعها نظام المبيعات. غيّر حالتها إلى «ملغاة» بدلاً من الحذف.',
     routedLine: 'متابعات التوزيع لا تُحذف؛ غيّر حالتها إلى «ملغاة».',
     bulkRouted: 'بين المحدد متابعات وزّعها نظام المبيعات ولا تُحذف؛ ألغِ تحديدها أو غيّر حالتها إلى «ملغاة».',
-    notDeleted: 'لم يُحذف السجل: لا تملك صلاحية حذفه، أو أن السجل مرتبط بغيره.',
     refused: (name: string, why: string) => `لم يُحذف «${name}»: ${why}`,
-    noPermission: 'لا تملك صلاحية حذفه.',
-    linked: 'سجلات أخرى مرتبطة به، فيبقى.',
-    notDone: 'لا تملك صلاحية حذفه، أو أنه مرتبط بغيره.',
+    noPermission: 'لا تملك صلاحية حذفه. اطلب حذفه ممن يملك الصلاحية، كمدير النظام.',
+    linked: (first: string | null) => (first
+      ? `سجلات أخرى مرتبطة به، منها «${first}»، فيبقى. احذفها أو أزل ارتباطها به أولاً.`
+      : 'سجلات أخرى مرتبطة به، فيبقى. احذفها أو أزل ارتباطها به أولاً.'),
+    notDone: 'رفض الخادم الحذف، ولم يُحذف شيء.',
+    noDeleteHere: 'لا تملك صلاحية الحذف هنا.',
+    consequence: 'يُحذف السجل نهائياً ولا يمكن التراجع.',
+    consequenceLinked: (first: string) => `يُحذف السجل نهائياً ولا يمكن التراجع. «${first}» مرتبط به؛ إن منع ذلك حذفه يبقى كما هو.`,
+    bulkConsequence: (n: number) => `تُحذف ${n} سجلات نهائياً ولا يمكن التراجع. ما ترتبط به سجلات أخرى يبقى كما هو.`,
     offline: 'لم يُحذف السجل: تعذّر الاتصال. حاول مرة أخرى.',
     deleting: 'جارٍ الحذف…',
     some: (failed: number, total: number, names: string) => `لم يُحذف ${failed} من ${total}: ${names}. البقية حُذفت.`,
@@ -36,11 +42,16 @@ export const DELETE_TEXT = {
     routed: 'Cannot be deleted: sales routing assigned it. Set its status to Cancelled instead.',
     routedLine: 'Follow-ups sales routing assigned cannot be deleted; set their status to Cancelled.',
     bulkRouted: 'The selection includes follow-ups sales routing assigned, which cannot be deleted; unselect them or set them to Cancelled.',
-    notDeleted: 'The record was not deleted: you may not delete it, or other records depend on it.',
     refused: (name: string, why: string) => `“${name}” was not deleted: ${why}`,
-    noPermission: 'you may not delete it.',
-    linked: 'other records depend on it, so it stays.',
-    notDone: 'you may not delete it, or other records depend on it.',
+    noPermission: 'you may not delete it. Ask someone who may, such as an administrator.',
+    linked: (first: string | null) => (first
+      ? `other records depend on it, including “${first}”, so it stays. Delete them or remove their link to it first.`
+      : 'other records depend on it, so it stays. Delete them or remove their link to it first.'),
+    notDone: 'the server refused the delete, and nothing was deleted.',
+    noDeleteHere: 'You may not delete records here.',
+    consequence: 'The record is deleted for good and cannot be undone.',
+    consequenceLinked: (first: string) => `The record is deleted for good and cannot be undone. “${first}” depends on it; if that stops the delete, it stays as it is.`,
+    bulkConsequence: (n: number) => `${n} records are deleted for good and cannot be undone. Any that other records depend on stay as they are.`,
     offline: 'The record was not deleted: the connection failed. Try again.',
     deleting: 'Deleting…',
     some: (failed: number, total: number, names: string) => `${failed} of ${total} were not deleted: ${names}. The rest were deleted.`,
@@ -100,14 +111,49 @@ export async function deleteOnServer(model: Pick<AppModel, 'id' | 'is_hardcoded'
   }
 }
 
-/** The words for a delete that did not happen, naming the record. */
-export function deleteFailureText(outcome: DeleteOutcome, name: string, isAr: boolean): string {
+/**
+ * The words for a delete that did not happen, naming the record (DHI-BW-3): the two reasons are told apart.
+ * No permission: a coded 42501, or a delete the row rules turned into nothing (no rows, no code). Linked: 23503, naming
+ * the first linked record when it is known. Any other code: the server refused it and nothing was deleted.
+ */
+export function deleteFailureText(outcome: DeleteOutcome, name: string, isAr: boolean, firstLinked: string | null = null): string {
   const text = DELETE_TEXT[isAr ? 'ar' : 'en'];
   if (outcome.kind === 'offline') return text.offline;
-  const why = outcome.kind === 'refused' && outcome.code === '42501' ? text.noPermission
-    : outcome.kind === 'refused' && outcome.code === '23503' ? text.linked
+  const code = outcome.kind === 'refused' ? outcome.code : null;
+  const why = code === null || code === '42501' ? text.noPermission
+    : code === '23503' ? text.linked(firstLinked)
       : text.notDone;
   return text.refused(name, why);
+}
+
+/**
+ * The first record this one has in the browser that links to it (a follow-up's client field pointing at a client),
+ * named as its page names it; null when none is loaded. Used to say which linked record holds a delete (DHI-BW-3).
+ */
+export function firstLinkedRecordName(
+  model: Pick<AppModel, 'id'>,
+  recordId: string,
+  models: AppModel[],
+  records: Record<string, AppRecord[]>,
+  isAr: boolean,
+): string | null {
+  for (const other of models) {
+    const links = other.schema.sections.flatMap((section) => section.fields)
+      .filter((f) => f.type === 'lookup' && f.lookup_model_id === model.id);
+    if (!links.length) continue;
+    const linked = (records[other.id] ?? []).find((r) => r.id !== recordId && links.some((f) => {
+      const value = r.data?.[f.name];
+      return value === recordId || (Array.isArray(value) && value.includes(recordId));
+    }));
+    if (linked) return recordPageTitle(other, linked, isAr, { models, records });
+  }
+  return null;
+}
+
+/** What the delete question says before deleting: for good, and the linked record known here, if any (DHI-BW-3). */
+export function deleteConsequenceText(firstLinked: string | null, isAr: boolean): string {
+  const text = DELETE_TEXT[isAr ? 'ar' : 'en'];
+  return firstLinked ? text.consequenceLinked(firstLinked) : text.consequence;
 }
 
 /**

@@ -49,6 +49,7 @@ if (!import.meta.env.DEV) throw new Error('The records preview is development-on
  *                                            failed the older account profile opens nothing
  *   ?access=view                             may view but not change (no save, no delete, no import or export)
  *   ?viewscope=own                           sees only their own sample records (the server's scope, DG-RV-1)
+ *   ?nodelete=1                              may view and change, but not delete (DHI-BW-3: «حذف» is held)
  *   ?list=followups                          the sample follow-ups list; its first follow-up was assigned by sales
  *                                            routing (DG-RV-2); ?start=routed opens that follow-up's page
  *   ?list=appointments                       sample appointments, titled by their date-time, each linked to a
@@ -172,6 +173,8 @@ installServerDeletePreview(async (model, recordId) => {
   return { kind: 'deleted' };
 });
 if (params.get('viewscope') === 'own') fixture.access.workspaces[0]!.permissions['samples.view'] = 'own';
+// ?nodelete=1: may view and change the samples but not delete them (DHI-BW-3).
+if (params.get('nodelete') === '1') delete fixture.access.workspaces[0]!.permissions['samples.delete'];
 if (scope === 'none') fixture.access.user_id = '77777777-0000-4000-8000-00000000ffff';
 const ownOnly = [{
   model_id: SAMPLE_MODEL_ID,

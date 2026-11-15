@@ -20,7 +20,7 @@ import { VideoFieldInput, MultiVideoFieldInput } from './VideoField';
 import AttachmentFieldInput from './AttachmentFieldInput';
 import { filterEligibleAssignees } from '@/lib/assigneeEligibility';
 import { collectViewFields, readExpandedValue, type ExpandedField } from '@/lib/sectionMirrorExpand';
-import { canEditRecord, getFieldPermission } from '@/lib/permissions';
+import { canEditRecord, getFieldPermission, hasPermission } from '@/lib/permissions';
 import type { AppModel, AppRecord, AttachmentRef, ModelField, ModelView } from '@/types';
 import { sortRecordsByFieldName, type SortCtx } from '@/lib/recordSort';
 import { getEntityFieldText, useRecordTranslationVersion } from '@/lib/recordTranslation/store';
@@ -388,6 +388,10 @@ export default function TableView({ model, records, onRowClick, onDelete, view, 
   const titleField = titleExpanded?.field ?? null;
   const rowName = useRowNames(model, records, titleField, isAr);
   const routedNoteId = useId();
+  const noDeleteNoteId = useId();
+  // DHI-BW-3: a role without the delete permission is never offered «حذف»: the row keeps it held, with the reason.
+  const canDelete = hasPermission(currentUserId, users, profiles, model.id, 'delete', previewProfileId);
+  const deleteHeldFor = (record: AppRecord): 'permission' | 'routed' | null => (!canDelete ? 'permission' : salesRouted(model, record) ? 'routed' : null);
 
   const updateField = (fieldName: string, value: unknown) => {
     setEditData((prev) => ({ ...prev, [fieldName]: value }));
@@ -606,7 +610,19 @@ export default function TableView({ model, records, onRowClick, onDelete, view, 
                           data-record-open={record.id}
                           onClick={() => onRowClick(record)}
                         />
-                        {canEditFor(record) && (salesRouted(model, record) ? (
+                        {(canEditFor(record) || canDelete) && (deleteHeldFor(record) === 'permission' ? (
+                          // DHI-BW-3: no delete permission here: the same held 44 px icon, with that reason.
+                          <IconButton
+                            label={isAr ? `حذف ${rowName(record)}` : `Delete ${rowName(record)}`}
+                            icon={<Trash2 />}
+                            aria-disabled="true"
+                            aria-describedby={noDeleteNoteId}
+                            title={DELETE_TEXT[isAr ? 'ar' : 'en'].noDeleteHere}
+                            className="records-table__held-delete"
+                            data-no-delete={record.id}
+                            onClick={(event) => event.preventDefault()}
+                          />
+                        ) : deleteHeldFor(record) === 'routed' ? (
                           // DG-RV-2b, DG-UI-5: a follow-up sales routing assigned keeps the 44 px icon, held
                           // (aria-disabled), with the reason as its description and tooltip, and once under the table.
                           <IconButton
@@ -640,8 +656,11 @@ export default function TableView({ model, records, onRowClick, onDelete, view, 
         </tbody>
       </table>
       </div>
-      {records.some((r) => salesRouted(model, r)) && (
+      {!readOnly && canDelete && records.some((r) => salesRouted(model, r)) && (
         <p id={routedNoteId} className="records-note" data-routed-note>{DELETE_TEXT[isAr ? 'ar' : 'en'].routedLine}</p>
+      )}
+      {!readOnly && !canDelete && records.some(canEditFor) && (
+        <p id={noDeleteNoteId} className="records-note" data-no-delete-note>{DELETE_TEXT[isAr ? 'ar' : 'en'].noDeleteHere}</p>
       )}
     </div>
   );

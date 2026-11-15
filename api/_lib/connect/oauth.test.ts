@@ -154,6 +154,25 @@ describe('Google Ads and X OAuth contracts', () => {
       .rejects.toMatchObject({ code: 'token_exchange_failed' });
   });
 
+  it.each(['invalid_request', 'invalid_client', undefined])('treats a 400 with %s as a temporary or configuration failure, logged without secrets', async error => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const fetchFake = vi.fn(async () => jsonResponse({ error, error_description: 'provider detail that must not be logged' }, 400));
+    await expect(refreshPlatformToken('x', 'stored-refresh-token', { fetch: fetchFake, env, capability }))
+      .rejects.toMatchObject({ code: 'token_exchange_failed' });
+    const logged = warn.mock.calls.map(call => call.join(' ')).join('\n');
+    expect(logged).toContain('HTTP 400');
+    expect(logged).not.toMatch(/stored-refresh-token|x-secret|provider detail/);
+    warn.mockRestore();
+  });
+
+  it('bounds every token request with a 15-second timeout and no redirects (RV-5)', async () => {
+    const fetchFake = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => jsonResponse({ access_token: 'a', refresh_token: 'r', expires_in: 60 }));
+    await refreshPlatformToken('x', 'stored-refresh-token', { fetch: fetchFake, env, capability });
+    const init = fetchFake.mock.calls[0]![1]!;
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+    expect(init.redirect).toBe('manual');
+  });
+
   it.each(['x', 'google_ads'] as const)('refuses an initial %s response without a refresh token', async platform => {
     const fetchFake = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => jsonResponse({
       access_token: 'short-lived-access-token', expires_in: 3600, token_type: 'Bearer',

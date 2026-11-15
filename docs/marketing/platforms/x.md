@@ -70,7 +70,7 @@ spend the same refresh token. Adapters call `freshConnectionToken` (`api/_lib/co
 access token has expired or has less than five minutes left, one worker takes a 30-second lease
 (`app_social_connection_refresh_begin`, migration `20261112301600`), renews, and swaps only the Vault secret and
 expiry (`app_social_connection_replace_token`, retried once); workers that find the lease held wait and then use
-the renewed token. `invalid_grant` or HTTP 400 marks the profile `needs_reconnect` with "Consent was revoked or
+the renewed token. Only `invalid_grant` marks the profile `needs_reconnect` with "Consent was revoked or
 has expired. Reconnect to keep using this account." A failed profile read at connect redirects with
 `x_profile_failed` and stores nothing.
 

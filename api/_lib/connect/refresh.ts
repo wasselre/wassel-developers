@@ -57,7 +57,7 @@ async function release(client: SupabaseClient, id: string, lease: string, health
  * Single-flight (X may rotate its refresh token): a 30-second lease from `app_social_connection_refresh_begin`
  * lets one worker renew while others wait and then use the renewed token. The new token is stored through
  * `app_social_connection_replace_token`, which swaps only the Vault secret, expiry and scopes; a failed store is
- * retried once. invalid_grant (or HTTP 400) marks the row needs_reconnect with a plain detail.
+ * retried once. invalid_grant marks the row needs_reconnect with a plain detail.
  */
 export async function refreshPlatformConnection(
   client: SupabaseClient,

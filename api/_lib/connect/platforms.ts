@@ -85,7 +85,7 @@ export const CONNECT_PLATFORM_DEFINITIONS: Record<ConnectPlatform, ConnectPlatfo
 };
 
 export class ConnectPlatformError extends Error {
-  /** grant_invalid: the platform refused the code or refresh token (invalid_grant or HTTP 400); reconnecting is the fix. */
+  /** grant_invalid: the platform answered invalid_grant for the code or refresh token; reconnecting is the fix. */
   constructor(public readonly code: 'not_configured' | 'spec_gap' | 'token_exchange_failed' | 'grant_invalid' | 'egress_refused') {
     super(code);
     this.name = 'ConnectPlatformError';
@@ -320,6 +320,8 @@ export interface PlatformTokenOptions {
   permit?: (url: URL, method: string) => boolean;
 }
 
+const TOKEN_TIMEOUT_MS = 15_000;
+
 async function requestPlatformToken(platform: ConnectPlatform, request: TokenRequest, options: PlatformTokenOptions, previousRefreshToken: string | null = null): Promise<ExchangedConnectToken> {
   const env = options.env ?? process.env;
   const method = request.init.method ?? 'GET';
@@ -332,13 +334,21 @@ async function requestPlatformToken(platform: ConnectPlatform, request: TokenReq
   if (!permit(new URL(request.url), method)) throw new ConnectPlatformError('egress_refused');
   let response: Response;
   try {
-    response = await (options.fetch ?? fetch)(request.url, request.init);
+    // RV-5: a token request always ends within 15 s, well inside the 30-second refresh lease.
+    response = await (options.fetch ?? fetch)(request.url, { ...request.init, signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS), redirect: 'manual' });
   } catch {
     throw new ConnectPlatformError('token_exchange_failed');
   }
   const body = await response.json().catch(() => null) as unknown;
   if (!response.ok || record(body).error !== undefined) {
-    throw new ConnectPlatformError(response.status === 400 || record(body).error === 'invalid_grant' ? 'grant_invalid' : 'token_exchange_failed');
+    const error = record(body).error;
+    // Only invalid_grant means the person must sign in again. Any other refusal (invalid_request, invalid_client,
+    // a server error) is a temporary or configuration failure; its OAuth error code alone is logged, never a
+    // token, secret or provider description.
+    if (error === 'invalid_grant') throw new ConnectPlatformError('grant_invalid');
+    const code = typeof error === 'string' && /^[a-z_]{1,40}$/.test(error) ? error : 'none';
+    console.warn(`[connect] ${platform} token request refused: HTTP ${response.status}, OAuth error ${code}`);
+    throw new ConnectPlatformError('token_exchange_failed');
   }
   return parseTokenResponse(platform, body, options.now ?? Date.now(), previousRefreshToken);
 }

@@ -141,7 +141,9 @@ string under the REST mapping), `descriptive_name` ("Optional, non-unique descri
 `SearchGoogleAdsResponse.results[]` holds `GoogleAdsRow`s; Wassel reads `results[0].customer.id`,
 `.descriptiveName`, `.manager` and `.currencyCode`. The egress permit (`permitsConnectAccountDiscovery`)
 allows only this POST on `/v26/customers/<digits>/googleAds:search`, and only while Connect and Google Ads
-are switched on.
+are switched on. **Accepted decision (RV-6, 2026-11-15):** this global egress permit admits the read-only
+`googleAds:search` for any customer id while Connect and Google Ads are on, not only registered ones; accepted
+because search is read-only and every mutation goes through the registry-checked Google Ads adapter.
 
 The customer is stored with display name `"<descriptive name> (123-456-7890)"`, or the dashed id when it has
 no name. A customer whose search fails (for example a cancelled account) is still listed by its dashed id,
@@ -171,7 +173,7 @@ Every adapter asks `freshConnectionToken` for the token. When the login's access
 less than five minutes left, it is renewed with the stored refresh token through the refresh request above,
 under a 30-second lease so only one worker renews at a time (`app_social_connection_refresh_begin`), and
 stored by swapping only the Vault secret and expiry (`app_social_connection_replace_token`; a failed store is
-retried once). `invalid_grant` or HTTP 400 marks the login `needs_reconnect` with "Consent was revoked or has
+retried once). Each token request times out after 15 seconds, inside the lease. Only `invalid_grant` marks the login `needs_reconnect` with "Consent was revoked or has
 expired. Reconnect to keep using this account." Revoking the token at Google on disconnect is not built in
 this round (`https://oauth2.googleapis.com/revoke` exists; the person can also remove access in their Google
 Account).

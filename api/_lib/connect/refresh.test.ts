@@ -159,6 +159,22 @@ describe('stored OAuth refresh (B13 round 1)', () => {
     expect(rpc).toHaveBeenCalledWith('app_social_connection_refresh_release', expect.objectContaining({ p_health: null }));
   });
 
+  it('reports a token request that times out as temporary, never needs_reconnect (RV-5)', async () => {
+    const { client, rows } = registry({ [X_ID]: xRow(PAST) }, { [X_ID]: bundle('x-access-1', 'x-refresh-1') });
+    const timedOut = vi.fn(async () => { throw new DOMException('The operation timed out.', 'TimeoutError'); });
+    await expect(refreshPlatformConnection(client, X_ID, { fetch: timedOut, env, capability })).rejects.toMatchObject({ code: 'unavailable' });
+    expect(rows[X_ID].health).toBe('connected');
+  });
+
+  it('keeps the row connected for a 400 that is not invalid_grant', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { client, rows } = registry({ [X_ID]: xRow(PAST) }, { [X_ID]: bundle('x-access-1', 'x-refresh-1') });
+    const misconfigured = vi.fn(async () => Response.json({ error: 'invalid_client' }, { status: 400 }));
+    await expect(refreshPlatformConnection(client, X_ID, { fetch: misconfigured, env, capability })).rejects.toMatchObject({ code: 'unavailable' });
+    expect(rows[X_ID].health).toBe('connected');
+    warn.mockRestore();
+  });
+
   it('retries the store once, and marks the row needs_reconnect only when it fails twice', async () => {
     const once = registry({ [X_ID]: xRow(PAST) }, { [X_ID]: bundle('x-access-1', 'x-refresh-1') }, { failStores: 1 });
     await expect(refreshPlatformConnection(once.client, X_ID, { fetch: xRenewed(), env, capability })).resolves.toMatchObject({ token: 'x-access-2' });

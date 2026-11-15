@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  connectionToken, createSocialConnectionRequest, disconnect,
+  connectionOAuthToken, connectionToken, createSocialConnectionRequest, disconnect,
   permitsSocialAccount, setHealth, upsertConnection,
 } from './index.js';
 
@@ -30,6 +30,26 @@ describe('social connection server helpers', () => {
       p_scopes: ['pages_show_list'], p_token: 'fake-token', p_expires_at: '2026-12-01T00:00:00Z',
       p_parent: 'parent', p_mode: 'client_owned', p_connected_by: 'user-id',
     });
+  });
+
+  it('round-trips the OAuth bundle while existing token readers receive only the access token', async () => {
+    let secret: string | null = null;
+    const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
+      if (name === 'app_social_connection_upsert') {
+        secret = args.p_token as string;
+        return ok('connection-id');
+      }
+      if (name === 'app_social_connection_token') return ok(secret);
+      throw new Error(`Unexpected RPC ${name}`);
+    });
+    const client = { rpc } as unknown as SupabaseClient;
+    await upsertConnection(client, {
+      platform: 'google_ads', kind: 'customer', externalId: '1234567890', displayName: 'Customer',
+      scopes: ['https://www.googleapis.com/auth/adwords'], token: 'access-token', refreshToken: 'refresh-token',
+    });
+    expect(JSON.parse(secret!)).toEqual({ v: 1, access_token: 'access-token', refresh_token: 'refresh-token' });
+    await expect(connectionToken(client, 'connection-id')).resolves.toBe('access-token');
+    await expect(connectionOAuthToken(client, 'connection-id')).resolves.toEqual({ token: 'access-token', refreshToken: 'refresh-token' });
   });
 
   it('defaults optional upsert values without inventing a token', async () => {

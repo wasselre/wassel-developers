@@ -6,16 +6,18 @@ The Connect flow links a company's social and ad accounts without putting platfo
 
 1. `POST /api/connect/start` requires the Marketing permission `marketing.connections_manage`. It returns an authorize URL with a ten-minute signed state containing the deployment origin, platform, random 128-bit nonce, expiry and user id.
 2. The provider returns to `https://connect.wassel.re/callback/<platform>`. The stateless relay in `infra/connect-relay/` verifies the signature, expiry, platform and HTTPS company origin, then redirects to the company's `/api/connect/callback`. It stores nothing and does not log OAuth parameters.
-3. The company callback verifies the state and exact deployment origin again, burns the nonce through `app_connect_nonce_use`, exchanges the code, and writes through `upsertConnection`. The access token goes to the company Vault through the connections registry; the browser never receives it. A replay cannot exchange a code or write a connection again.
+3. The company callback verifies the state and exact deployment origin again, burns the nonce through `app_connect_nonce_use`, exchanges the code, discovers the provider identity/customers, and writes through `upsertConnection`. Tokens go to the company Vault through the connections registry; the browser never receives them. A replay cannot exchange a code or write a connection again.
 4. The callback redirects to `/marketing/connections?connected=<platform>` or a safe `?error=<code>`. Provider error descriptions, codes and state are never reflected into that page address.
 
-Meta's documented exchange is a GET with its four documented query fields. TikTok, Snapchat and LinkedIn use POST form exchange. Meta stores a business token row and runs Page and Instagram discovery after the exchange. Where a token response has no account id, the signed user id is a provisional registry key and cannot authorize account-specific provider paths. TikTok uses its documented `open_id`.
+Meta's documented exchange is a GET with its four documented query fields. TikTok, Snapchat and LinkedIn use POST form exchange; Google and X use their documented PKCE form exchanges. Meta stores a business token row and runs Page and Instagram discovery after the exchange. Where a token response has no account id, the signed user id is a provisional registry key and cannot authorize account-specific provider paths. TikTok uses its documented `open_id`.
 
 `discoverAccounts` calls the documented `GET /<version>/me/accounts`, then `GET /<version>/<page-id>?fields=instagram_business_account` for each Page. It registers each Page and linked Instagram business account with the Page token in Vault. Refused or partially granted scopes and a missing `CREATE_CONTENT` Page task mark the affected rows `needs_reconnect` and name the missing grants. A Page without a linked Instagram account stays connected with a plain linking hint; a failed Instagram lookup is not presented as "not linked".
 
+X reads `GET https://api.x.com/2/users/me` and registers the returned user id and username. Google reads `GET https://googleads.googleapis.com/v26/customers:listAccessibleCustomers` and registers each returned numeric customer ID, with the same OAuth token bundle in each row's Vault secret. Discovery completes before any registry write; a failed or empty result creates no connection. X and Google refresh tokens are stored with the access token in a versioned JSON value in the existing Vault secret. `connectionToken()` continues to return only the access token to existing adapter callers; `connectionOAuthToken()` reads the full bundle for renewal. `refreshPlatformConnection()` refreshes it and writes it back through `upsertConnection`, retaining registry metadata. There is no automatic adapter or background renewal.
+
 `POST /api/connect/disconnect` requires `marketing.connections_manage` and a registry UUID. Its service-only RPC deletes the Vault token and marks the row revoked. `/marketing/connections` lists the accounts without token fields, offers management only to that permission, and allows read-only viewing with `campaigns.view`. Disconnect requires an in-app confirmation. `requestPartnerAccess` in `api/_lib/connect/discovery/meta.ts` only prepares the `POST /<page-id>/agencies` request; it is explicitly **NOT VERIFIED API**, always a dry run, and never sends a request.
 
-The registry receives the access token, scopes and expiry. Refresh-token storage and renewal belong to the later platform adapters; no undocumented registry fields are used.
+The registry receives scopes and expiry as before; no undocumented registry fields are used. Other platforms retain their raw Vault access-token values.
 
 ## Switches and environment
 
@@ -24,13 +26,14 @@ The registry receives the access token, scopes and expiry. Refresh-token storage
 New server variables used by the company deployment:
 
 - `APP_CONNECT_ENABLED`: runtime enable flag; must be exactly `true`.
-- `APP_CONNECT_STATE_SECRET`: HMAC-SHA256 key shared with the relay. Use at least 32 random bytes. It also derives the X PKCE verifier from the nonce, so no verifier is stored or put in state.
+- `APP_CONNECT_STATE_SECRET`: HMAC-SHA256 key shared with the relay. Use at least 32 random bytes. It also derives the Google and X PKCE verifier from the nonce, so no verifier is stored or put in state.
 - `APP_META_CLIENT_ID`, `APP_META_CLIENT_SECRET`, `APP_META_CONFIG_ID`: Facebook Login for Business app and configuration. The configuration carries the scopes listed in `api/_lib/connect/platforms.ts`.
 - `APP_TIKTOK_CLIENT_ID`, `APP_TIKTOK_CLIENT_SECRET`: TikTok Login Kit client key and secret.
 - `APP_SNAPCHAT_CLIENT_ID`, `APP_SNAPCHAT_CLIENT_SECRET`: Snap Business Dashboard OAuth app credentials.
-- `APP_GOOGLE_ADS_CLIENT_ID`, `APP_GOOGLE_ADS_CLIENT_SECRET`: Google web OAuth client credentials, reserved until the spec gap below is resolved.
+- `APP_GOOGLE_ADS_CLIENT_ID`, `APP_GOOGLE_ADS_CLIENT_SECRET`: Google web OAuth client credentials.
+- `APP_GOOGLE_ADS_DEVELOPER_TOKEN`: server-only value for the customer-list request's `developer-token` header. B13 explicitly requires this header although Google says it is retired and ignored; it is never exposed to the browser or relay.
 - `APP_LINKEDIN_CLIENT_ID`, `APP_LINKEDIN_CLIENT_SECRET`: LinkedIn OAuth client credentials.
-- `APP_X_CLIENT_ID`, `APP_X_CLIENT_SECRET`: X confidential web app credentials, reserved until the spec gap below is resolved.
+- `APP_X_CLIENT_ID`, `APP_X_CLIENT_SECRET`: X confidential web app credentials.
 - `APP_META_ORGANIC_ENABLED`: direct Meta organic publishing flag; must be exactly `true` together with `config/social-adapters.json` `metaOrganicEnabled: true`.
 
 Direct Meta organic publishing is off by default under both `metaOrganicEnabled: false` and the unset environment flag. `permitsMetaOrganic` allows only the documented Graph paths and registered, connected accounts, and the adapter durably checkpoints container and publication IDs so an unclear answer never creates another object. Instagram remains on `"instagram": "bundle"`; selecting `"instagram": "meta"` is a separate owner configuration change and does not by itself enable the capability. Facebook remains on `"facebook": "none"`.
@@ -84,8 +87,8 @@ New server variable:
 
 ## Published-spec limits
 
-- **Google Ads:** `docs/marketing/platforms/google-ads.md` documents the adwords scope and refresh-token endpoint, but not the web authorize URL or authorization-code exchange. Start and exchange return `spec_gap` without a network request. Fill the spec from the official reference before enabling this path.
-- **X:** the user-facing authorize URL, scopes and PKCE challenge are implemented. The spec does not completely document the confidential-client Authorization header and exchange response, so exchange returns `spec_gap` without a network request. The verifier derivation is ready for the completed contract.
+- **Google Ads:** B13 documents and implements the web-server PKCE authorize/exchange flow, refresh, and v26 accessible-customer discovery in `docs/marketing/platforms/google-ads.md`. The old exchange spec gap is removed. This is built from the published specification and fake-fetch contracts, not observed live; Google-approved app access and all connect switches remain required.
+- **X:** B13 completes the confidential-client PKCE exchange, refresh, and `/2/users/me` identity discovery documented in `docs/marketing/platforms/x.md`. The verifier is derived from the signed nonce for both X and Google. This is built from the published specification and fake-fetch contracts, not observed live; X app approval and all connect switches remain required.
 
 All providers require owner-approved apps, redirect registration and any platform review described in their reference files. Enabling a switch does not assert that those approvals exist.
 

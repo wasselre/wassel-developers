@@ -76,20 +76,23 @@ describe('POST /api/connect/start', () => {
     expect(authorize.searchParams.get('redirect_uri')).toBe('https://connect.wassel.re/callback/meta');
   });
 
-  it('puts only the derived PKCE challenge in the X authorize URL', async () => {
+  it.each(['x', 'google_ads'] as const)('puts only the derived PKCE challenge in the %s authorize URL', async platform => {
     socialConnectCapability.connectEnabled = true;
-    socialConnectCapability.platforms.x.enabled = true;
-    vi.stubEnv('APP_X_CLIENT_ID', 'x-id');
-    vi.stubEnv('APP_X_CLIENT_SECRET', 'x-secret');
+    socialConnectCapability.platforms[platform].enabled = true;
     mocks.requirePermission.mockResolvedValue(undefined);
-    const response = await connectStartHandler(request('x'));
+    const response = await connectStartHandler(request(platform));
+    expect(response.status).toBe(200);
     const { url } = await response.json() as { url: string };
     const authorize = new URL(url);
     const state = authorize.searchParams.get('state')!;
-    const payload = await verifyConnectState(state, secret, { origin, platform: 'x' });
+    const payload = await verifyConnectState(state, secret, { origin, platform });
     const verifier = await deriveConnectCodeVerifier(secret, payload.nonce);
     expect(authorize.searchParams.get('code_challenge')).toBe(await connectCodeChallenge(verifier));
     expect(url).not.toContain(verifier);
+    if (platform === 'google_ads') {
+      expect(authorize.searchParams.get('access_type')).toBe('offline');
+      expect(authorize.searchParams.get('prompt')).toBe('consent');
+    }
   });
 
   it('refuses everything while the global, env or per-platform switch is off', async () => {
@@ -121,8 +124,7 @@ describe('POST /api/connect/start', () => {
     expect((await connectStartHandler(request('tiktok'))).status).toBe(403);
     expect((await connectStartHandler(request('x'))).status).toBe(403);
     expect((await connectStartHandler(request('meta'))).status).toBe(403);
-    // Google Ads stays on the spec gap once its module passes.
-    expect((await connectStartHandler(request('google_ads'))).status).toBe(503);
+    expect((await connectStartHandler(request('google_ads'))).status).toBe(200);
 
     __setModuleReaderForTests(async () => { throw new Error('module state down'); });
     const unavailable = await connectStartHandler(request('tiktok'));

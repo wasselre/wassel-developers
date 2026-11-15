@@ -16,7 +16,7 @@ import { cloudAccountApproved, cloudNumberApproved } from './whatsappCloud/lines
 import { deploymentOrigin } from '../../src/lib/isolation/deployment.js';
 import { permitsMaqsam, permitsTelephony } from './telephony/egress.js';
 import { permitsWhatsAppLineService } from '../../src/lib/isolation/whatsappLineService.js';
-import { permitsConnectTokenExchange } from '../../src/lib/isolation/socialConnect.js';
+import { permitsConnectAccountDiscovery, permitsConnectTokenExchange } from '../../src/lib/isolation/socialConnect.js';
 import { permitsMarketingLandingPage } from '../../src/lib/marketingCompliance/capability.js';
 import { guardMetaAdAccountEgress } from './meta/egress.js';
 import { permitsMetaOrganic } from './social/adapters/meta.js';
@@ -68,7 +68,8 @@ async function permitsReviewedNetwork(url: URL, method: string): Promise<boolean
     || (process.env.APP_META_WORKFLOW_ENABLED === 'true' && !!workflowEdge(url, method))
     || !!managedNode(url, method)
     || permitsMetaIdentity(url, method)
-    || permitsConnectTokenExchange(url, method) || permitsMarketingLandingPage(url, method) || permitsMetaDiscovery(url, method)) return true;
+    || permitsConnectTokenExchange(url, method) || permitsConnectAccountDiscovery(url, method)
+    || permitsMarketingLandingPage(url, method) || permitsMetaDiscovery(url, method)) return true;
   return (await permitsMaqsam(url, method)) || (await permitsTelephony(url, method)) || (await permitsAnyWhatsAppLine(url, method))
     || (await permitsMetaOrganic(url, method)) || (await permitsAdPlatform(url, method));
 }

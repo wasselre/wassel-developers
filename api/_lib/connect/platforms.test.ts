@@ -113,12 +113,11 @@ describe('Connect platform contracts', () => {
     expect(linkedin.scopes).toEqual(['r_basicprofile']);
   });
 
-  it('fails closed at the Google and X spec gaps without calling fetch', async () => {
-    const fetchFake = vi.fn();
-    await expect(exchangePlatformCode('google_ads', 'code', { ...state, platform: 'google_ads' }, { fetch: fetchFake as typeof fetch, env, capability, permit: () => true })).rejects.toMatchObject({ code: 'spec_gap' });
-    await expect(exchangePlatformCode('x', 'code', { ...state, platform: 'x' }, { fetch: fetchFake as typeof fetch, env, capability, permit: () => true })).rejects.toMatchObject({ code: 'spec_gap' });
-    expect(() => buildPlatformAuthorizeUrl('google_ads', 'state', undefined, env, capability)).toThrowError(expect.objectContaining({ code: 'spec_gap' }));
-    expect(fetchFake).not.toHaveBeenCalled();
+  it('has no remaining Google or X authorize/exchange spec gaps', () => {
+    for (const platform of ['google_ads', 'x'] as const) {
+      expect(CONNECT_PLATFORM_DEFINITIONS[platform].authorizeSpecGap).toBeUndefined();
+      expect(CONNECT_PLATFORM_DEFINITIONS[platform].exchangeSpecGap).toBeUndefined();
+    }
   });
 
   it('does not call fetch when the egress permit refuses the exchange', async () => {

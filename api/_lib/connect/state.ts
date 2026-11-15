@@ -116,7 +116,7 @@ export async function verifyConnectState(
 
 export async function deriveConnectCodeVerifier(secret: string, nonce: string): Promise<string> {
   if (!/^[A-Za-z0-9_-]{22}$/.test(nonce)) throw new ConnectStateError('invalid_state');
-  return encodeBytes(await hmac(secret, `x-pkce:${nonce}`));
+  return encodeBytes(await hmac(secret, `connect-pkce:${nonce}`));
 }
 
 export async function connectCodeChallenge(verifier: string): Promise<string> {

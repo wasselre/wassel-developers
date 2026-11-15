@@ -43,7 +43,7 @@ export async function connectStartHandler(req: Request): Promise<Response> {
     try {
       const nonce = newConnectNonce();
       const state = await createConnectState({ origin, platform, uid: user.userId }, secret, undefined, nonce);
-      const codeChallenge = platform === 'x'
+      const codeChallenge = platform === 'x' || platform === 'google_ads'
         ? await connectCodeChallenge(await deriveConnectCodeVerifier(secret, nonce))
         : undefined;
       const url = buildPlatformAuthorizeUrl(platform, state, codeChallenge);

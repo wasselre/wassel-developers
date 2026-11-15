@@ -11,60 +11,86 @@ ones in both cases. Examples the summariser invented were discarded and are not 
 
 ---
 
-## 1. OAuth 2.0 Authorization Code with PKCE
+## OAuth
 
-Source: https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code (read 2026-11-11)
+Read 2026-11-15 from these official pages:
 
-### Authorize URL
-- Guide: `https://x.com/i/oauth2/authorize`
-- The API reference for POST /2/tweets lists the authorization URL as `https://api.x.com/2/oauth2/authorize`
-  (source: https://docs.x.com/x-api/posts/create-post, read 2026-11-11). **The two pages disagree.** The
-  guide's `x.com/i/oauth2/authorize` is the user-facing consent page. Confirm in the Developer Console before shipping.
+- https://docs.x.com/fundamentals/authentication/oauth-2-0/user-access-token
+- https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code
+- https://docs.x.com/x-api/users/user-lookup-me
+- https://www.rfc-editor.org/rfc/rfc6749#section-5.2 (OAuth error response)
 
-| Parameter | Value |
-|---|---|
-| response_type | `code` |
-| client_id | Client ID from the Developer Console |
-| redirect_uri | must exactly match a callback URL in the App settings |
-| scope | space-separated, percent-encoded |
-| state | random CSRF string, up to 500 characters |
-| code_challenge | PKCE challenge |
-| code_challenge_method | `S256` or `plain` |
+Wassel uses a **confidential web client**, authorization code with PKCE, and S256. The client credentials come
+only from `APP_X_CLIENT_ID` and `APP_X_CLIENT_SECRET`; they never go to the browser or stateless relay.
 
-### Token URL
-- `POST https://api.x.com/2/oauth2/token`, `Content-Type: application/x-www-form-urlencoded`
-- **Confidential clients** (Web App, Automated App or bot) authenticate with an Authorization header and do
-  not need `client_id` in the body. The exact header format is **NOT IN DOCS** on this page (it points to the
-  authentication guides; Basic auth was not confirmed today).
-- **Public clients** (Native App, Single Page App) must send `client_id` in the body.
-- Token request body fields for the code exchange (`grant_type=authorization_code`, `code`, `redirect_uri`,
-  `code_verifier`): **the summary read today did not reproduce them verbatim**. Treat them as the standard
-  PKCE fields and confirm against the page before coding.
-- **Refresh:** `grant_type=refresh_token`, `refresh_token`, `client_id`.
+### Authorize
 
-### Token lifetimes
-- "By default, an access token is valid for two hours."
-- A refresh token is issued **only** when `offline.access` is requested. With it, the connection lasts until the user revokes access.
-- Refresh token lifetime or rotation: **NOT IN DOCS** on the page read.
+`GET https://x.com/i/oauth2/authorize` (the application redirects the user here) with query fields
+`response_type=code`, `client_id`, `redirect_uri`, `scope`, `state`, `code_challenge`, and
+`code_challenge_method=S256`. The callback must exactly match the registered callback. The guide's
+user-facing `x.com` consent URL is used; the different `api.x.com/2/oauth2/authorize` value in the posting
+reference is not used. Authorization codes last 30 seconds.
 
-### Scopes Wassel needs (descriptions from the docs)
-| Scope | Description |
-|---|---|
-| `tweet.read` | View all Tweets you can see, including protected accounts |
-| `tweet.write` | Post and Retweet on your behalf |
-| `users.read` | View any account you can see, including protected accounts |
-| `media.write` | Upload media |
-| `offline.access` | Stay connected until access is revoked, and receive a refresh token |
+Scopes: `tweet.read tweet.write users.read media.write offline.access`, space-separated and URL-encoded.
+`offline.access` is required to receive a refresh token. Access tokens last two hours by default.
 
-POST /2/tweets requires `tweet.write`, `users.read` and `tweet.read` (create-post reference).
-Media upload requires `media.write` (upload-media reference).
+### Exchange and refresh
+
+Both requests use `POST https://api.x.com/2/oauth2/token` with
+`Content-Type: application/x-www-form-urlencoded`. Confidential clients authenticate with
+`Authorization: Basic base64(client_id:client_secret)`. The client ID and secret are separated by one colon
+before base64 encoding. **No `client_id` goes in the form body for this confidential-client flow**; the public
+client examples that include it are not Wassel's flow.
+
+Code-exchange form fields, in the published confidential-client example: `code`,
+`grant_type=authorization_code`, `redirect_uri`, and `code_verifier`. Refresh form fields:
+`grant_type=refresh_token` and `refresh_token`, with the same Basic header. The verifier is derived again
+from the signed callback nonce; it is not sent to the browser or stored in the registry.
+
+The token response fields consumed are `access_token`, `refresh_token`, `expires_in` (seconds), and optional
+space-separated `scope`; `token_type` is not needed. A successful initial exchange must include a nonempty
+`refresh_token` because Wassel requests `offline.access`. On refresh, a returned replacement is stored;
+otherwise the supplied refresh token is retained. The two X guides publish request examples but no verbatim
+successful token JSON example, so token fixtures are field-level contracts rather than claimed verbatim
+responses. An initial response without the refresh token is refused instead of making a connection that
+cannot renew.
+
+OAuth errors use HTTP failure status and an `error` field; RFC 6749 §5.2 defines `invalid_grant` for an
+invalid, expired, revoked, or mismatched authorization code or refresh token, plus optional
+`error_description` and `error_uri`. Provider error details and response tokens are never logged, returned to
+the browser, or copied into the callback redirect. The client sees only a safe failure code.
+
+### User identity discovery
+
+After exchange, `GET https://api.x.com/2/users/me` with `Authorization: Bearer ACCESS_TOKEN`; no query or
+request body. The response schema's `data.id` is the registry's external ID and `data.username` is its
+`@username` display name. The published response schema is:
+
+```json
+{
+  "data": { "id": "<string>", "name": "<string>", "username": "<string>" },
+  "errors": [
+    {
+      "detail": "<string>", "resource_type": "<string>", "title": "<string>",
+      "type": "https://api.x.com/2/problems/resource-not-found",
+      "parameter": "<string>", "resource_id": "<string>", "status": 123, "value": "<string>"
+    }
+  ]
+}
+```
+
+Only `data.id`, `data.username`, and the presence of `errors[]` are consumed. Any `errors[]` entry, a failed
+request, or missing/invalid identity fails discovery; no provisional user-id placeholder is stored. A 200
+can carry partial `errors[]`, so HTTP success alone is insufficient. The response's many optional user fields
+are not read.
 
 ### App setup
+
 Source: https://docs.x.com/x-api/getting-started/getting-access (read 2026-11-11)
 - Sign up at console.x.com, accept the Developer Agreement and Policy, then create an App with "New App".
+- Configure a Web App (confidential client), the exact callback, and the OAuth 2.0 scopes above.
 - "Credentials are only displayed once." Regenerating them invalidates the old ones.
-- Credit purchase requirements, callback setup and app type are **NOT IN DOCS** on this page. The app types (Web App
-  is confidential, Native App and SPA are public) come from the OAuth page above.
+- Credit purchase requirements and callback setup are **NOT IN DOCS** on that page.
 
 ---
 

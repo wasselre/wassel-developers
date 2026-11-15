@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   connectRedirectUri,
   metaAdAccountPickerEnabled,
+  permitsConnectAccountDiscovery,
   permitsConnectTokenExchange,
   socialConnectPathEnabled,
   socialConnectPlatformEnabled,
@@ -80,5 +81,40 @@ describe('social Connect capability', () => {
     expect(permitsConnectTokenExchange(new URL('https://open.tiktokapis.com/v2/oauth/token/?code=code'), 'POST', true, on)).toBe(false);
     expect(permitsConnectTokenExchange(new URL('https://u:p@open.tiktokapis.com/v2/oauth/token/'), 'POST', true, on)).toBe(false);
     expect(permitsConnectTokenExchange(new URL('https://open.tiktokapis.com/v2/oauth/token/#fragment'), 'POST', true, on)).toBe(false);
+  });
+
+  it('permits exactly the Google and X token endpoints only while their Connect switches are on', () => {
+    const on = capability(true);
+    for (const url of ['https://oauth2.googleapis.com/token', 'https://api.x.com/2/oauth2/token']) {
+      expect(permitsConnectTokenExchange(new URL(url), 'POST', true, on)).toBe(true);
+      expect(permitsConnectTokenExchange(new URL(`${url}?code=code`), 'POST', true, on)).toBe(false);
+      expect(permitsConnectTokenExchange(new URL(url), 'GET', true, on)).toBe(false);
+      expect(permitsConnectTokenExchange(new URL(url), 'POST', false, on)).toBe(false);
+      expect(permitsConnectTokenExchange(new URL(url), 'POST', true, capability(false))).toBe(false);
+      expect(permitsConnectTokenExchange(new URL(url), 'POST', true, capability(true, false))).toBe(false);
+    }
+    expect(permitsConnectTokenExchange(new URL('https://www.googleapis.com/oauth2/v3/token'), 'POST', true, on)).toBe(false);
+    expect(permitsConnectTokenExchange(new URL('https://example.test/token'), 'POST', true, on)).toBe(false);
+  });
+
+  it('permits exactly the two discovery GETs, with no query, credentials or fragment', () => {
+    const on = capability(true);
+    for (const url of ['https://api.x.com/2/users/me', 'https://googleads.googleapis.com/v26/customers:listAccessibleCustomers']) {
+      expect(permitsConnectAccountDiscovery(new URL(url), 'GET', true, on)).toBe(true);
+      expect(permitsConnectAccountDiscovery(new URL(url), 'POST', true, on)).toBe(false);
+      expect(permitsConnectAccountDiscovery(new URL(`${url}?user=id`), 'GET', true, on)).toBe(false);
+      expect(permitsConnectAccountDiscovery(new URL(`${url}#fragment`), 'GET', true, on)).toBe(false);
+      expect(permitsConnectAccountDiscovery(new URL(url), 'GET', false, on)).toBe(false);
+      expect(permitsConnectAccountDiscovery(new URL(url), 'GET', true, capability(false))).toBe(false);
+      expect(permitsConnectAccountDiscovery(new URL(url), 'GET', true, capability(true, false))).toBe(false);
+    }
+    for (const url of [
+      'https://api.x.com/2/users/2244994945',
+      'https://api.x.com/2/tweets',
+      'https://googleads.googleapis.com/v25/customers:listAccessibleCustomers',
+      'https://googleads.googleapis.com/v26/customers/1234567890',
+      'https://u:p@api.x.com/2/users/me',
+      'https://example.test/2/users/me',
+    ]) expect(permitsConnectAccountDiscovery(new URL(url), 'GET', true, on)).toBe(false);
   });
 });

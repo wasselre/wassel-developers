@@ -12,6 +12,90 @@ samples use single-quoted pseudo-JSON with trailing commas; here they are normal
 
 ---
 
+## OAuth
+
+Read 2026-11-15 from these official pages:
+
+- https://developers.google.com/identity/protocols/oauth2/web-server
+- https://developers.google.com/google-ads/api/docs/oauth/overview
+- https://developers.google.com/google-ads/api/rest/examples
+- https://developers.google.com/google-ads/api/rest/design/json-mappings
+- https://developers.google.com/google-ads/api/reference/rpc/v26/CustomerService#listaccessiblecustomers
+- https://developers.google.com/google-ads/api/reference/rpc/v26/ListAccessibleCustomersResponse
+
+The v26 REST-reference URLs `.../rest/reference/rest/v26/customers/listAccessibleCustomers` and the v25
+equivalent returned 404. The working v26 RPC reference and REST examples above are the sources used. The API
+version is **v26** (`v26.1` is the minor release; the REST path segment is `/v26/`), as selected in §1.
+
+Wassel uses the web-server flow for managing a user's Google Ads accounts. Client credentials come only from
+`APP_GOOGLE_ADS_CLIENT_ID` and `APP_GOOGLE_ADS_CLIENT_SECRET`. The customer-list request sends the
+`developer-token` header from `APP_GOOGLE_ADS_DEVELOPER_TOKEN` as required by B13. Google says developer
+tokens were retired on 2026-09-09 and this header is now optional and ignored (§2); retaining it does not
+replace Cloud-project access approval. The environment value is read only on the server and is never logged.
+
+### Authorize
+
+Redirect the user to `https://accounts.google.com/o/oauth2/v2/auth` with exactly these query fields:
+`client_id`, `redirect_uri`, `response_type=code`, `scope=https://www.googleapis.com/auth/adwords`, `state`,
+`code_challenge`, `code_challenge_method=S256`, `access_type=offline`, and `prompt=consent`. Offline access
+and consent ask Google to return a refresh token for subsequent server-side calls. The PKCE verifier is
+derived again from the signed callback nonce and is not stored or exposed in the authorize URL.
+
+### Exchange and refresh
+
+Code exchange: `POST https://oauth2.googleapis.com/token` with
+`Content-Type: application/x-www-form-urlencoded` and form fields `client_id`, `client_secret`, `code`,
+`code_verifier`, `grant_type=authorization_code`, and `redirect_uri`. This replaces the older v3 refresh-only
+endpoint previously recorded below.
+
+Refresh: the same endpoint and content type, with `client_id`, `client_secret`, `refresh_token`, and
+`grant_type=refresh_token`. Refresh responses normally omit `refresh_token`; the existing one is retained.
+A replacement, if supplied, is stored instead.
+
+The response fields consumed are `access_token`, `refresh_token`, `expires_in` (seconds), and optional
+space-separated `scope`; `token_type` is not needed. A successful initial exchange must contain a nonempty
+refresh token. Google's published token example is:
+
+```json
+{
+  "access_token": "1/fFAGRNJru1FTz70BzhT3Zg",
+  "expires_in": 3920,
+  "token_type": "Bearer",
+  "scope": "https://www.googleapis.com/auth/drive.metadata.readonly https://www.googleapis.com/auth/calendar.readonly",
+  "refresh_token": "1//xEoDL4iW3cxlI7yDbSRFYNG01kVKM2C-259HOF2aQbI"
+}
+```
+
+The published refresh response has `access_token`, `expires_in`, `scope`, and `token_type`, but no
+`refresh_token`. Tests use these documented shapes with the requested Ads scope. OAuth errors carry `error`
+and optional `error_description`/`error_uri`; `invalid_grant` means the code or refresh token is invalid,
+expired, revoked, or does not match the client/redirect. Testing-mode consent can expire refresh tokens after
+seven days. HTTP failure, `error`, absent access token, or an initial response without refresh token produces
+only a safe `token_exchange_failed`; provider details and tokens are never reflected or logged.
+
+### Accessible customers
+
+After exchange, request `GET https://googleads.googleapis.com/v26/customers:listAccessibleCustomers` with
+`Authorization: Bearer ACCESS_TOKEN`, `developer-token: APP_GOOGLE_ADS_DEVELOPER_TOKEN`, and
+`Content-Type: application/json`. There is no query, body, manager ID, or customer ID in this request.
+`ListAccessibleCustomersResponse.resource_names[]` contains resource names of customers directly accessible
+to the authenticating user. REST's canonical JSON mapping converts that protobuf field name to `resourceNames`
+on the wire (§3). Each value must be `customers/<digits>`; the digits become one registry `customer` external
+ID per row. An example reconstructed from the official response schema and REST mapping (not a live response) is:
+
+```json
+{
+  "resourceNames": ["customers/1234567890", "customers/9876543210"]
+}
+```
+
+Failure, an invalid list, or an empty list does not create a
+provisional user-id connection. Google Ads errors use `code`, `message`, and `details[]` (§8); common
+authentication errors include `invalid_grant`, `OAUTH_TOKEN_INVALID`, and
+`ACCESS_TOKEN_SCOPE_INSUFFICIENT`. These details are not reflected to the browser.
+
+---
+
 ## 1. API version
 
 Source: https://developers.google.com/google-ads/api/docs/release-notes (read 2026-11-11)
@@ -38,7 +122,7 @@ Source: https://developers.google.com/google-ads/api/rest/auth (read 2026-11-11)
 Source: https://developers.google.com/google-ads/api/docs/get-started/make-first-call (read 2026-11-11)
 
 - **OAuth 2.0 scope: `https://www.googleapis.com/auth/adwords`.** It is the same for the user flow and service accounts.
-- Refresh an access token (verbatim from the docs):
+- Refresh an access token (see the OAuth section above for the complete web-server contract):
 
 ```
 curl \
@@ -46,7 +130,7 @@ curl \
   --data "client_id=CLIENT_ID" \
   --data "client_secret=CLIENT_SECRET" \
   --data "refresh_token=REFRESH_TOKEN" \
-  https://www.googleapis.com/oauth2/v3/token
+  https://oauth2.googleapis.com/token
 ```
 
 - Headers:
@@ -55,13 +139,13 @@ curl \
   - `linked-customer-id: ADVERTISER_CUSTOMER_ID`: for partners acting on a linked account.
   - `Content-Type: application/json`
 
-Example call headers (from the docs):
+Example call headers (from the docs). Listing accessible customers uses no manager or client account ID; B13 additionally sends the developer-token header documented above:
 
 ```
 GET /v26/customers:listAccessibleCustomers HTTP/1.1
 Host: googleads.googleapis.com
 Authorization: Bearer ACCESS_TOKEN
-login-customer-id: MANAGER_CUSTOMER_ID
+Content-Type: application/json
 ```
 
 ### Developer token: RETIRED (sunset 2026-09-09)
@@ -71,7 +155,7 @@ Source: https://developers.google.com/google-ads/api/docs/api-policy/access-leve
 
 - Developer tokens "were sunset on **September 9, 2026**."
 - **Access now belongs to the Google Cloud project** that owns your OAuth client ID and secret (or your service account).
-- The `developer-token` header: "You can continue sending developer tokens in your API call headers, but this is optional and ignored by the API servers." Rejection of the header "will come later, in a future major version", so **do not send it**.
+- The `developer-token` header: "You can continue sending developer tokens in your API call headers, but this is optional and ignored by the API servers." Rejection of the header "will come later, in a future major version". Only the B13 Connect customer-list request retains the explicitly requested header (see OAuth above); the direct campaign/provisioning adapters do not add it.
 - New sign-up happens "directly in the Google Cloud Console without requiring a Google Ads manager account." Do not apply through the old API Center (those requests are not processed). The App Conversion Tracking API is the only exception: it still uses a developer token.
 - Old tokens' access was auto-transferred based on activity in the 90 days before the sunset. A token approved but never used is dead and returns `CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION`.
 - Known issues on the page today:
@@ -414,7 +498,7 @@ and the customer ID must be shown or available on request.
 
 ## 11. Gotchas for Wassel
 
-1. **There is no developer token any more.** Access is tied to the Google Cloud project that owns the OAuth client. Do not build developer-token storage. If sent, the header is ignored.
+1. **Developer tokens are retired.** Access is tied to the Google Cloud project that owns the OAuth client. B13's Connect customer-list request reads `APP_GOOGLE_ADS_DEVELOPER_TOKEN` from server environment and sends the now-ignored header by explicit requirement; no token is stored in the database. Direct campaign/provisioning calls do not add the header.
 2. **Explorer access cannot create accounts.** `createCustomerClient` needs Basic or higher (Basic needs brand verification) **and** an advertiser with more than $1,000 USD spend in good standing.
 3. The Cloud project must not be on the Free Trial, or Basic and Explorer approval is rejected (a known issue).
 4. With the consent screen in Testing, refresh tokens die after 7 days. Publish the consent screen to production.

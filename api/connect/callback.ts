@@ -12,6 +12,7 @@ import {
 import { ConnectStateError, verifyConnectState } from '../_lib/connect/state.js';
 import {
   CONNECT_PLATFORM_DEFINITIONS,
+  ConnectDiscoveryError,
   ConnectPlatformError,
   discoverAccounts,
   discoverMetaAdAccounts,
@@ -129,17 +130,30 @@ export async function connectCallbackHandler(req: Request): Promise<Response> {
         portfolios = null;
       }
     }
+    const identityDiscovery = platform === 'x' || platform === 'google_ads';
+    let discovered: DiscoveredAccount[] = [];
+    let pagesRead = true;
+    if (identityDiscovery) {
+      discovered = await discoverAccounts(platform, exchanged.token, {
+        grantedScopes,
+        expiresAt: exchanged.expiresAt,
+        env: process.env,
+      });
+      if (!discovered.length) throw new ConnectDiscoveryError();
+    }
+    const primary = identityDiscovery ? discovered[0] : undefined;
     let businessId: string;
     try {
       businessId = await upsertConnection(service, {
         platform,
         kind: definition.kind,
-        externalId: exchanged.externalId ?? portfolios?.clientBusinessId ?? state.uid,
-        displayName: definition.displayName,
+        externalId: primary?.externalId ?? exchanged.externalId ?? portfolios?.clientBusinessId ?? state.uid,
+        displayName: primary?.displayName ?? definition.displayName,
         scopes: exchanged.scopes,
         token: exchanged.token,
-        expiresAt: exchanged.expiresAt,
-        parent: null,
+        refreshToken: exchanged.refreshToken,
+        expiresAt: primary?.expiresAt ?? exchanged.expiresAt,
+        parent: primary?.parent ?? null,
         mode: CLIENT_LOGIN_MODE,
         connectedBy: state.uid,
       });
@@ -156,10 +170,8 @@ export async function connectCallbackHandler(req: Request): Promise<Response> {
       if (missing.length) await setHealth(service, businessId, 'needs_reconnect', missingMetaScopeDetail(missing));
       else if (picker && !portfolios) await setHealth(service, businessId, 'connected', HEALTH_DETAIL_AD_ACCOUNTS_UNREADABLE);
     }
-    let discovered: DiscoveredAccount[] = [];
-    let pagesRead = true;
     try {
-      discovered = await discoverAccounts(platform, exchanged.token, {
+      discovered = identityDiscovery ? discovered.slice(1) : await discoverAccounts(platform, exchanged.token, {
         grantedScopes,
         expiresAt: exchanged.expiresAt,
       });
@@ -180,8 +192,9 @@ export async function connectCallbackHandler(req: Request): Promise<Response> {
         externalId: account.externalId,
         displayName: account.displayName,
         scopes: account.scopes,
-        token: account.token,
-        expiresAt: account.expiresAt,
+        token: account.token ?? (identityDiscovery ? exchanged.token : undefined),
+        refreshToken: identityDiscovery ? exchanged.refreshToken : undefined,
+        expiresAt: account.expiresAt ?? (identityDiscovery ? exchanged.expiresAt : undefined),
         parent: account.parent,
         mode: CLIENT_LOGIN_MODE,
         connectedBy: state.uid,
@@ -203,7 +216,8 @@ export async function connectCallbackHandler(req: Request): Promise<Response> {
       // B7, R1: the ad account chosen through this login carries the same person, so a Meta deletion request finds it.
       if (picker) await followMetaLoginIdentity(service, businessId);
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof ConnectDiscoveryError) return callbackRedirect(origin, { error: error.code });
     return callbackRedirect(origin, { error: 'connection_store_failed' });
   }
   return callbackRedirect(origin, { connected: platform });

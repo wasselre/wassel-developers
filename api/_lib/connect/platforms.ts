@@ -1,16 +1,17 @@
 // Provider references: docs/marketing/platforms/meta.md, tiktok.md, snapchat.md,
-// google-ads.md, linkedin.md and x.md (all read 2026-11-11).
+// google-ads.md, linkedin.md and x.md; Google Ads and X OAuth read 2026-11-15.
 import { metaAds } from '../../../config/runtimeBindings.js';
 import {
   connectRedirectUri,
   isConnectPlatform,
+  permitsConnectAccountDiscovery,
   permitsConnectTokenExchange,
   socialConnectCapability,
   type ConnectPlatform,
   type SocialConnectCapability,
 } from '../../../src/lib/isolation/socialConnect.js';
 import type { AccountKind, Health } from '../../../src/lib/socialConnections/types.js';
-import type { ConnectStatePayload } from './state.js';
+import { deriveConnectCodeVerifier, type ConnectStatePayload } from './state.js';
 import {
   discoverMetaAccounts,
   META_REQUIRED_SCOPES,
@@ -60,14 +61,11 @@ export const CONNECT_PLATFORM_DEFINITIONS: Record<ConnectPlatform, ConnectPlatfo
     displayName: 'Snapchat profile',
   },
   google_ads: {
-    // SPEC GAP: the Google spec documents only refresh at this token endpoint, not web authorize or code exchange.
-    authorizeEndpoint: null,
-    tokenEndpoint: 'https://www.googleapis.com/oauth2/v3/token',
+    authorizeEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
+    tokenEndpoint: 'https://oauth2.googleapis.com/token',
     scopes: ['https://www.googleapis.com/auth/adwords'],
     kind: 'customer',
     displayName: 'Google Ads customer',
-    authorizeSpecGap: 'Google web authorization and code exchange are absent from docs/marketing/platforms/google-ads.md.',
-    exchangeSpecGap: 'Google authorization-code exchange is absent from docs/marketing/platforms/google-ads.md.',
   },
   linkedin: {
     authorizeEndpoint: 'https://www.linkedin.com/oauth/v2/authorization',
@@ -82,8 +80,6 @@ export const CONNECT_PLATFORM_DEFINITIONS: Record<ConnectPlatform, ConnectPlatfo
     scopes: ['tweet.read', 'tweet.write', 'users.read', 'media.write', 'offline.access'],
     kind: 'profile',
     displayName: 'X profile',
-    // SPEC GAP: X's confidential-client Authorization header and full exchange response are not in the spec.
-    exchangeSpecGap: 'X confidential-client code exchange is incomplete in docs/marketing/platforms/x.md.',
   },
 };
 
@@ -96,13 +92,14 @@ export class ConnectPlatformError extends Error {
 
 type Environment = Record<string, string | undefined>;
 
-function credentials(platform: ConnectPlatform, env: Environment): { clientId: string; clientSecret: string; configId: string | null } {
+function credentials(platform: ConnectPlatform, env: Environment): { clientId: string; clientSecret: string; configId: string | null; developerToken: string | null } {
   const prefix = `APP_${platform.toUpperCase()}`;
   const clientId = env[`${prefix}_CLIENT_ID`]?.trim() ?? '';
   const clientSecret = env[`${prefix}_CLIENT_SECRET`]?.trim() ?? '';
   const configId = platform === 'meta' ? env.APP_META_CONFIG_ID?.trim() ?? '' : null;
+  const developerToken = platform === 'google_ads' ? env.APP_GOOGLE_ADS_DEVELOPER_TOKEN?.trim() ?? '' : null;
   if (!clientId || !clientSecret || (platform === 'meta' && !configId)) throw new ConnectPlatformError('not_configured');
-  return { clientId, clientSecret, configId };
+  return { clientId, clientSecret, configId, developerToken };
 }
 
 export function buildPlatformAuthorizeUrl(
@@ -133,13 +130,17 @@ export function buildPlatformAuthorizeUrl(
     url.searchParams.set('client_id', clientId);
     url.searchParams.set('response_type', 'code');
     url.searchParams.set('scope', definition.scopes.join(' '));
-  } else if (platform === 'x') {
+  } else if (platform === 'x' || platform === 'google_ads') {
     if (!codeChallenge) throw new ConnectPlatformError('not_configured');
     url.searchParams.set('client_id', clientId);
     url.searchParams.set('response_type', 'code');
     url.searchParams.set('scope', definition.scopes.join(' '));
     url.searchParams.set('code_challenge', codeChallenge);
     url.searchParams.set('code_challenge_method', 'S256');
+    if (platform === 'google_ads') {
+      url.searchParams.set('access_type', 'offline');
+      url.searchParams.set('prompt', 'consent');
+    }
   }
   return url.toString();
 }
@@ -149,15 +150,25 @@ interface TokenRequest {
   init: RequestInit;
 }
 
-function formRequest(url: string, fields: Record<string, string>): TokenRequest {
+function formRequest(url: string, fields: Record<string, string>, authorization?: string): TokenRequest {
   return {
     url,
     init: {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        ...(authorization ? { Authorization: authorization } : {}),
+      },
       body: new URLSearchParams(fields).toString(),
     },
   };
+}
+
+function basicAuthorization(clientId: string, clientSecret: string): string {
+  const bytes = new TextEncoder().encode(`${clientId}:${clientSecret}`);
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return `Basic ${btoa(binary)}`;
 }
 
 export async function buildPlatformTokenRequest(
@@ -197,12 +208,57 @@ export async function buildPlatformTokenRequest(
       redirect_uri: redirectUri,
     });
   }
-  void state;
+  if (platform === 'x' || platform === 'google_ads') {
+    if (!env.APP_CONNECT_STATE_SECRET) throw new ConnectPlatformError('not_configured');
+    const codeVerifier = await deriveConnectCodeVerifier(env.APP_CONNECT_STATE_SECRET, state.nonce);
+    if (platform === 'x') {
+      return formRequest(definition.tokenEndpoint, {
+        code,
+        grant_type: 'authorization_code',
+        redirect_uri: redirectUri,
+        code_verifier: codeVerifier,
+      }, basicAuthorization(clientId, clientSecret));
+    }
+    return formRequest(definition.tokenEndpoint, {
+      client_id: clientId,
+      client_secret: clientSecret,
+      code,
+      code_verifier: codeVerifier,
+      grant_type: 'authorization_code',
+      redirect_uri: redirectUri,
+    });
+  }
   throw new ConnectPlatformError('spec_gap');
+}
+
+export function buildPlatformRefreshRequest(
+  platform: ConnectPlatform,
+  refreshToken: string,
+  env: Environment = process.env,
+  capability: SocialConnectCapability = socialConnectCapability,
+): TokenRequest {
+  if (platform !== 'x' && platform !== 'google_ads') throw new ConnectPlatformError('token_exchange_failed');
+  if (!refreshToken.trim()) throw new ConnectPlatformError('token_exchange_failed');
+  const { clientId, clientSecret } = credentials(platform, env);
+  const definition = CONNECT_PLATFORM_DEFINITIONS[platform];
+  connectRedirectUri(platform, capability);
+  if (platform === 'x') {
+    return formRequest(definition.tokenEndpoint, {
+      grant_type: 'refresh_token',
+      refresh_token: refreshToken,
+    }, basicAuthorization(clientId, clientSecret));
+  }
+  return formRequest(definition.tokenEndpoint, {
+    client_id: clientId,
+    client_secret: clientSecret,
+    refresh_token: refreshToken,
+    grant_type: 'refresh_token',
+  });
 }
 
 export interface ExchangedConnectToken {
   token: string;
+  refreshToken: string | null;
   expiresAt: string | null;
   scopes: string[];
   externalId: string | null;
@@ -216,10 +272,13 @@ function optionalSeconds(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
-function parseTokenResponse(platform: ConnectPlatform, value: unknown, now: number): ExchangedConnectToken {
+function parseTokenResponse(platform: ConnectPlatform, value: unknown, now: number, previousRefreshToken: string | null = null): ExchangedConnectToken {
   const body = record(value);
   const token = typeof body.access_token === 'string' && body.access_token.length > 0 ? body.access_token : null;
   if (!token) throw new ConnectPlatformError('token_exchange_failed');
+  const suppliedRefreshToken = typeof body.refresh_token === 'string' && body.refresh_token.trim() ? body.refresh_token : null;
+  const refreshToken = suppliedRefreshToken ?? previousRefreshToken;
+  if ((platform === 'x' || platform === 'google_ads') && !refreshToken) throw new ConnectPlatformError('token_exchange_failed');
   const seconds = optionalSeconds(body.expires_in);
   const expiresAt = seconds === null ? null : new Date(now + seconds * 1000).toISOString();
   const definition = CONNECT_PLATFORM_DEFINITIONS[platform];
@@ -229,23 +288,19 @@ function parseTokenResponse(platform: ConnectPlatform, value: unknown, now: numb
   }
   const externalId = platform === 'tiktok' && typeof body.open_id === 'string' && body.open_id ? body.open_id : null;
   if (platform === 'tiktok' && !externalId) throw new ConnectPlatformError('token_exchange_failed');
-  return { token, expiresAt, scopes, externalId };
+  return { token, refreshToken, expiresAt, scopes, externalId };
 }
 
-export async function exchangePlatformCode(
-  platform: ConnectPlatform,
-  code: string,
-  state: ConnectStatePayload,
-  options: {
-    fetch?: typeof fetch;
-    env?: Environment;
-    now?: number;
-    capability?: SocialConnectCapability;
-    permit?: (url: URL, method: string) => boolean;
-  } = {},
-): Promise<ExchangedConnectToken> {
+export interface PlatformTokenOptions {
+  fetch?: typeof fetch;
+  env?: Environment;
+  now?: number;
+  capability?: SocialConnectCapability;
+  permit?: (url: URL, method: string) => boolean;
+}
+
+async function requestPlatformToken(platform: ConnectPlatform, request: TokenRequest, options: PlatformTokenOptions, previousRefreshToken: string | null = null): Promise<ExchangedConnectToken> {
   const env = options.env ?? process.env;
-  const request = await buildPlatformTokenRequest(platform, code, state, env, options.capability);
   const method = request.init.method ?? 'GET';
   const permit = options.permit ?? ((url: URL, requestMethod: string) => permitsConnectTokenExchange(
     url,
@@ -254,10 +309,34 @@ export async function exchangePlatformCode(
     options.capability ?? socialConnectCapability,
   ));
   if (!permit(new URL(request.url), method)) throw new ConnectPlatformError('egress_refused');
-  const response = await (options.fetch ?? fetch)(request.url, request.init);
+  let response: Response;
+  try {
+    response = await (options.fetch ?? fetch)(request.url, request.init);
+  } catch {
+    throw new ConnectPlatformError('token_exchange_failed');
+  }
   const body = await response.json().catch(() => null) as unknown;
-  if (!response.ok) throw new ConnectPlatformError('token_exchange_failed');
-  return parseTokenResponse(platform, body, options.now ?? Date.now());
+  if (!response.ok || record(body).error !== undefined) throw new ConnectPlatformError('token_exchange_failed');
+  return parseTokenResponse(platform, body, options.now ?? Date.now(), previousRefreshToken);
+}
+
+export async function exchangePlatformCode(
+  platform: ConnectPlatform,
+  code: string,
+  state: ConnectStatePayload,
+  options: PlatformTokenOptions = {},
+): Promise<ExchangedConnectToken> {
+  const request = await buildPlatformTokenRequest(platform, code, state, options.env ?? process.env, options.capability);
+  return requestPlatformToken(platform, request, options);
+}
+
+export async function refreshPlatformToken(
+  platform: ConnectPlatform,
+  refreshToken: string,
+  options: PlatformTokenOptions = {},
+): Promise<ExchangedConnectToken> {
+  const request = buildPlatformRefreshRequest(platform, refreshToken, options.env ?? process.env, options.capability);
+  return requestPlatformToken(platform, request, options, refreshToken);
 }
 
 export interface DiscoveredAccount {
@@ -272,12 +351,70 @@ export interface DiscoveredAccount {
   healthDetail?: string | null;
 }
 
+export class ConnectDiscoveryError extends Error {
+  readonly code = 'account_discovery_failed';
+
+  constructor() {
+    super('account_discovery_failed');
+    this.name = 'ConnectDiscoveryError';
+  }
+}
+
 export async function discoverAccounts(
   platform: ConnectPlatform,
   token: string,
   options: MetaDiscoveryOptions = {},
 ): Promise<DiscoveredAccount[]> {
-  return platform === 'meta' ? discoverMetaAccounts(token, options) : [];
+  if (platform === 'meta') return discoverMetaAccounts(token, options);
+  if (platform !== 'x' && platform !== 'google_ads') return [];
+  const env = options.env ?? process.env;
+  const definition = CONNECT_PLATFORM_DEFINITIONS[platform];
+  let developerToken: string | null = null;
+  if (platform === 'google_ads') {
+    developerToken = credentials(platform, env).developerToken;
+    if (!developerToken) throw new ConnectDiscoveryError();
+  }
+  const url = new URL(platform === 'x' ? 'https://api.x.com/2/users/me' : 'https://googleads.googleapis.com/v26/customers:listAccessibleCustomers');
+  const permit = options.permit ?? ((candidate: URL, method: string) => permitsConnectAccountDiscovery(
+    candidate,
+    method,
+    env.APP_CONNECT_ENABLED === 'true',
+    options.capability ?? socialConnectCapability,
+  ));
+  if (!permit(url, 'GET')) throw new ConnectDiscoveryError();
+  let response: Response;
+  try {
+    response = await (options.fetch ?? fetch)(url, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(developerToken ? { 'developer-token': developerToken } : {}),
+        ...(platform === 'google_ads' ? { 'Content-Type': 'application/json' } : {}),
+      },
+      signal: AbortSignal.timeout(15_000),
+      redirect: 'manual',
+    });
+  } catch {
+    throw new ConnectDiscoveryError();
+  }
+  const body = record(await response.json().catch(() => null));
+  if (!response.ok || (body.error !== undefined && body.error !== null)) throw new ConnectDiscoveryError();
+  const scopes = [...new Set(options.grantedScopes ?? definition.scopes)];
+  if (platform === 'x') {
+    if (body.errors !== undefined && (!Array.isArray(body.errors) || body.errors.length > 0)) throw new ConnectDiscoveryError();
+    const data = record(body.data);
+    if (typeof data.id !== 'string' || !/^\d{1,64}$/.test(data.id)
+      || typeof data.username !== 'string' || !/^[A-Za-z0-9_]{1,50}$/.test(data.username)) {
+      throw new ConnectDiscoveryError();
+    }
+    return [{ kind: 'profile', externalId: data.id, displayName: `@${data.username}`, scopes, parent: null }];
+  }
+  if (!Array.isArray(body.resourceNames)) throw new ConnectDiscoveryError();
+  const customers = body.resourceNames.map(value => typeof value === 'string' ? /^customers\/(\d+)$/.exec(value)?.[1] ?? null : null);
+  if (customers.some(id => id === null)) throw new ConnectDiscoveryError();
+  return [...new Set(customers as string[])].map(id => ({
+    kind: 'customer', externalId: id, displayName: `Google Ads customer ${id}`, scopes, parent: null,
+  }));
 }
 
 export function isExchangedConnectPlatform(value: unknown): value is ConnectPlatform {

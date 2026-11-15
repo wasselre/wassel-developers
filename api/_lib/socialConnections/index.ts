@@ -9,6 +9,7 @@ export interface UpsertConnectionInput {
   displayName: string;
   scopes: string[];
   token?: string | null;
+  refreshToken?: string | null;
   expiresAt?: string | null;
   parent?: string | null;
   mode?: ConnectionMode;
@@ -37,7 +38,9 @@ export function upsertConnection(client: SupabaseClient, input: UpsertConnection
     p_external_id: input.externalId,
     p_display_name: input.displayName,
     p_scopes: input.scopes,
-    p_token: input.token ?? null,
+    p_token: input.token && input.refreshToken
+      ? JSON.stringify({ v: 1, access_token: input.token, refresh_token: input.refreshToken })
+      : input.token ?? null,
     p_expires_at: input.expiresAt ?? null,
     p_parent: input.parent ?? null,
     p_mode: input.mode ?? 'wassel_managed',
@@ -45,8 +48,33 @@ export function upsertConnection(client: SupabaseClient, input: UpsertConnection
   });
 }
 
-export function connectionToken(client: SupabaseClient, id: string): Promise<string | null> {
-  return call<string | null>(client, 'app_social_connection_token', { p_id: id });
+export interface ConnectionOAuthToken {
+  token: string;
+  refreshToken: string | null;
+}
+
+function decodeOAuthToken(value: string | null): ConnectionOAuthToken | null {
+  if (!value) return null;
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) && 'v' in parsed) {
+      const bundle = parsed as Record<string, unknown>;
+      if (bundle.v !== 1 || typeof bundle.access_token !== 'string' || !bundle.access_token
+        || typeof bundle.refresh_token !== 'string' || !bundle.refresh_token) return null;
+      return { token: bundle.access_token, refreshToken: bundle.refresh_token };
+    }
+  } catch {
+    return { token: value, refreshToken: null };
+  }
+  return { token: value, refreshToken: null };
+}
+
+export async function connectionOAuthToken(client: SupabaseClient, id: string): Promise<ConnectionOAuthToken | null> {
+  return decodeOAuthToken(await call<string | null>(client, 'app_social_connection_token', { p_id: id }));
+}
+
+export async function connectionToken(client: SupabaseClient, id: string): Promise<string | null> {
+  return (await connectionOAuthToken(client, id))?.token ?? null;
 }
 
 export async function setHealth(client: SupabaseClient, id: string, health: Health, detail?: string | null): Promise<void> {

@@ -22,7 +22,7 @@ const origin = 'https://example.app.wassel.re';
 const uid = '00000000-0000-4000-8000-000000000010';
 const nonce = 'AAAAAAAAAAAAAAAAAAAAAA';
 
-async function request(platform: 'meta' | 'tiktok' = 'meta', statePlatform = platform, stateOrigin = origin, suffix = '&code=documented-code') {
+async function request(platform: 'meta' | 'tiktok' | 'google_ads' | 'x' = 'meta', statePlatform = platform, stateOrigin = origin, suffix = '&code=documented-code') {
   const state = await createConnectState({ origin: stateOrigin, platform: statePlatform, uid }, secret, undefined, nonce);
   return new Request(`${origin}/api/connect/callback?platform=${platform}&state=${encodeURIComponent(state)}${suffix}`);
 }
@@ -161,6 +161,42 @@ describe('GET /api/connect/callback', () => {
     const response = await connectCallbackHandler(await request('tiktok'));
     expect(new URL(response.headers.get('Location')!).searchParams.get('connected')).toBe('tiktok');
     expect(mocks.upsert).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ platform: 'tiktok', kind: 'profile', externalId: 'documented-open-id' }));
+  });
+
+  it('stores the discovered X identity and refresh token, never a local-user placeholder', async () => {
+    mocks.exchange.mockResolvedValue({ token: 'x-access-token', refreshToken: 'x-refresh-token', expiresAt: null, scopes: ['users.read'], externalId: null });
+    mocks.discover.mockResolvedValue([{ kind: 'profile', externalId: '2244994945', displayName: '@DocumentedUser', scopes: ['users.read'], parent: null }]);
+    const response = await connectCallbackHandler(await request('x'));
+    expect(new URL(response.headers.get('Location')!).searchParams.get('connected')).toBe('x');
+    expect(mocks.discover).toHaveBeenCalledWith('x', 'x-access-token', expect.objectContaining({ env: process.env }));
+    expect(mocks.upsert).toHaveBeenCalledOnce();
+    expect(mocks.upsert).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      platform: 'x', kind: 'profile', externalId: '2244994945', displayName: '@DocumentedUser',
+      token: 'x-access-token', refreshToken: 'x-refresh-token', mode: 'client_owned', connectedBy: uid,
+    }));
+  });
+
+  it('stores every discovered Google customer with the OAuth token bundle', async () => {
+    mocks.exchange.mockResolvedValue({ token: 'google-access-token', refreshToken: 'google-refresh-token', expiresAt: '2027-01-01T00:00:00.000Z', scopes: ['https://www.googleapis.com/auth/adwords'], externalId: null });
+    mocks.discover.mockResolvedValue([
+      { kind: 'customer', externalId: '1234567890', displayName: 'Google Ads customer 1234567890', scopes: ['https://www.googleapis.com/auth/adwords'], parent: null },
+      { kind: 'customer', externalId: '9876543210', displayName: 'Google Ads customer 9876543210', scopes: ['https://www.googleapis.com/auth/adwords'], parent: null },
+    ]);
+    const response = await connectCallbackHandler(await request('google_ads'));
+    expect(new URL(response.headers.get('Location')!).searchParams.get('connected')).toBe('google_ads');
+    expect(mocks.upsert).toHaveBeenCalledTimes(2);
+    expect(mocks.upsert.mock.calls.map(([, input]) => input.externalId)).toEqual(['1234567890', '9876543210']);
+    for (const [, input] of mocks.upsert.mock.calls) expect(input).toMatchObject({
+      platform: 'google_ads', kind: 'customer', token: 'google-access-token', refreshToken: 'google-refresh-token', mode: 'client_owned',
+    });
+  });
+
+  it('writes no placeholder when Google returns no accessible customers', async () => {
+    mocks.exchange.mockResolvedValue({ token: 'google-access-token', refreshToken: 'google-refresh-token', expiresAt: null, scopes: ['scope'], externalId: null });
+    mocks.discover.mockResolvedValue([]);
+    const response = await connectCallbackHandler(await request('google_ads'));
+    expect(new URL(response.headers.get('Location')!).searchParams.get('error')).toBe('account_discovery_failed');
+    expect(mocks.upsert).not.toHaveBeenCalled();
   });
 
   it('forwards a provider denial as a safe error code and burns the nonce', async () => {

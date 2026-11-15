@@ -120,7 +120,12 @@ export const DELETE_TEXT = {
     deleted: (name: string) => `حُذف «${iso(name)}»`,
     offline: 'لم يُحذف السجل: تعذّر الاتصال. حاول مرة أخرى.',
     deleting: 'جارٍ الحذف…',
-    some: (failed: number, total: number, names: string) => `لم يُحذف ${recordsAr(failed)} من ${total}: ${names}. البقية حُذفت.`,
+    // BW4-UI-4: the records the server refused (or did not answer for), named, with the reason; never «the rest».
+    refusedGroup: (names: string, why: string) => `لم يُحذف ${names}: ${why}`,
+    offlineWhy: 'تعذّر الاتصال. حاول مرة أخرى.',
+    noPermissionMany: 'لا تملك صلاحية حذفها. اطلب حذفها ممن يملك الصلاحية، كمدير النظام.',
+    linkedMany: 'سجلات أخرى مرتبطة بها، فتبقى. أزل ارتباطها بها أولاً.',
+    andMore: (n: number) => ` و${recordsAr(n)} غيرها`,
   },
   en: {
     routed: 'Cannot be deleted: sales routing assigned it. Set its status to Cancelled instead.',
@@ -163,7 +168,11 @@ export const DELETE_TEXT = {
     deleted: (name: string) => `Deleted “${iso(name)}”`,
     offline: 'The record was not deleted: the connection failed. Try again.',
     deleting: 'Deleting…',
-    some: (failed: number, total: number, names: string) => `${failed} of ${recordsEn(total)} ${failed === 1 ? 'was' : 'were'} not deleted: ${names}. The rest were deleted.`,
+    refusedGroup: (names: string, why: string, n = 1) => `${names} ${n === 1 ? 'was' : 'were'} not deleted: ${why}`,
+    offlineWhy: 'the connection failed. Try again.',
+    noPermissionMany: 'you may not delete them. Ask someone who may, such as an administrator.',
+    linkedMany: 'other records depend on them, so they stay. Remove their link to them first.',
+    andMore: (n: number) => ` and ${recordsEn(n)} more`,
   },
 } as const;
 
@@ -191,7 +200,14 @@ export interface DeleteServer {
    * hold `recordId`, and how many do; null and 0 when none.
    */
   findLinked?: (ask: LinkAsk) => Promise<{ data: AppRecord | null; count: number | null; error: ServerError }>;
+  /**
+   * BW4-RV-4: for one linking record type and a whole selection, the records whose lookup fields hold any of
+   * `recordIds` (up to `limit`), and how many there are in all (to tell a full answer from a cut one).
+   */
+  findLinkedMany?: (ask: LinkManyAsk) => Promise<{ data: AppRecord[] | null; count: number | null; error: ServerError }>;
 }
+/** One linking record type's lookup fields, asked about several records at once. */
+export interface LinkManyAsk { modelId: string; fields: Array<{ name: string; multi: boolean }>; recordIds: string[]; limit: number }
 
 let previewServer: DeleteServer | null = null;
 /** Previews answer the server's record_delete and read-back in the page (never the network). */
@@ -238,6 +254,16 @@ async function findLinkedOnSupabase(client: NonNullable<typeof supabase>, ask: L
   return { data: found, count: total, error: null };
 }
 
+/** BW4-RV-4: one read per linking type for a chunk of a selection: every (field, id) a containment term in one or(). */
+async function findLinkedManyOnSupabase(client: NonNullable<typeof supabase>, ask: LinkManyAsk): ReturnType<NonNullable<DeleteServer['findLinkedMany']>> {
+  const terms = ask.recordIds.flatMap((id) => ask.fields.map((field) => `data.cs.${quoted({ [field.name]: field.multi ? [id] : id })}`));
+  const { data, count, error } = await client.from('unified_records').select('*', { count: 'exact' })
+    .eq('model_id', ask.modelId)
+    .or(terms.join(','))
+    .limit(ask.limit);
+  return { data: (data ?? null) as AppRecord[] | null, count: count ?? null, error };
+}
+
 /**
  * Deletes on the server and waits for its answer (DHIF-RV-1): every record type goes through record_delete, which
  * applies the role's delete grant and its own/team scope (app_private.record_allowed) and refuses with 42501; a
@@ -250,6 +276,7 @@ function activeServer(): DeleteServer | null {
     recordDelete: async (args) => client.rpc('record_delete', args),
     readBack: async (id) => client.from('unified_records').select('id').eq('id', id).maybeSingle(),
     findLinked: async (ask) => findLinkedOnSupabase(client, ask),
+    findLinkedMany: async (ask) => findLinkedManyOnSupabase(client, ask),
   } : null);
 }
 
@@ -387,13 +414,15 @@ export const LINK_READS_AT_ONCE = 4;
 let inFlight = 0;
 const waiting: Array<() => void> = [];
 async function limited<T>(read: () => Promise<T>): Promise<T> {
+  // A finished read hands its place straight to the next waiting one, so no fifth read slips in between.
   if (inFlight >= LINK_READS_AT_ONCE) await new Promise<void>((resolve) => { waiting.push(resolve); });
-  inFlight += 1;
+  else inFlight += 1;
   try {
     return await read();
   } finally {
-    inFlight -= 1;
-    waiting.shift()?.();
+    const next = waiting.shift();
+    if (next) next();
+    else inFlight -= 1;
   }
 }
 
@@ -432,6 +461,8 @@ export async function findLinkedRecord(
     if (count > 0) links.push({ modelId: other.id, label: typeLabel(other, isAr), count });
     if (!first && answer !== 'failed' && answer.record) first = linkedName(other, answer.record, models, records, isAr);
   });
+  // A count with no row to name (an answer cut short) is still a link: named by its record type.
+  first ??= links[0]?.label ?? null;
   if (first) return { kind: 'linked', first, links };
   return answers.includes('failed') ? { kind: 'unknown' } : { kind: 'none' };
 }
@@ -459,24 +490,136 @@ export async function deleteRecordConfirmed(
   return outcome;
 }
 
+/** BW4-RV-4: how many ids one bulk read asks about (each id × each lookup field is one term of its or()). */
+export const BULK_LINK_IDS_PER_READ = 20;
+/** The most linked records one bulk read brings back; a cut answer is checked again record by record. */
+export const BULK_LINK_ROWS_PER_READ = 1000;
+
 /**
- * Deletes a selection (bulk), each record through deleteRecordConfirmed: what others link to (or could not be
- * checked) is held and never sent to the server (DHI-BW-4). The linked-record reads share the limit above.
+ * BW4-RV-4: whether other records link to each record of a selection, with one read per linking record type for a
+ * chunk of ids (not one per record and type), the answers mapped back to each id and merged with what the browser
+ * holds. Where a read was refused as a filter it could not parse (PGRST1xx), or its answer was cut, those ids are
+ * checked one by one (findLinkedRecord, with its own per-field fallback); any other failure holds those ids.
+ */
+export async function findLinkedForSelection(
+  model: Pick<AppModel, 'id'>,
+  recordIds: string[],
+  models: AppModel[],
+  records: Record<string, AppRecord[]>,
+  isAr: boolean,
+  index: Map<string, KnownLinks> = linkedRecordIndex(model, models, records),
+): Promise<Map<string, LinkCheck>> {
+  const result = new Map<string, LinkCheck>();
+  const linkTypes = linkFieldsTo(model.id, models);
+  if (!linkTypes.length) {
+    for (const id of recordIds) result.set(id, { kind: 'none' });
+    return result;
+  }
+  const many = activeServer()?.findLinkedMany;
+  const failed = new Set<string>();
+  const recheck = new Set<string>();
+  // Per id: the first linked record found on the server, and the server's count per linking type.
+  const found = new Map<string, { other: AppModel; record: AppRecord }>();
+  const serverCounts = new Map<string, Map<string, number>>();
+  const chunks: string[][] = [];
+  for (let i = 0; i < recordIds.length; i += BULK_LINK_IDS_PER_READ) chunks.push(recordIds.slice(i, i + BULK_LINK_IDS_PER_READ));
+  if (!many) {
+    for (const id of recordIds) recheck.add(id);
+  } else {
+    await Promise.all(linkTypes.flatMap(({ other, fields }) => chunks.map((chunk) => limited(async () => {
+      try {
+        const asked = fields.map((f) => ({ name: f.name, multi: !!f.is_multi }));
+        const { data, count, error } = await many({ modelId: other.id, fields: asked, recordIds: chunk, limit: BULK_LINK_ROWS_PER_READ });
+        if (error) {
+          for (const id of chunk) (/^PGRST1/.test(error.code ?? '') ? recheck : failed).add(id);
+          return;
+        }
+        const rows = data ?? [];
+        const inChunk = new Set(chunk);
+        const hit = new Set<string>();
+        for (const row of rows) {
+          const targets = new Set<string>();
+          for (const field of fields) {
+            const value = row.data?.[field.name];
+            for (const id of Array.isArray(value) ? value : [value]) {
+              if (typeof id === 'string' && inChunk.has(id) && id !== row.id) targets.add(id);
+            }
+          }
+          for (const id of targets) {
+            hit.add(id);
+            if (!found.has(id)) found.set(id, { other, record: row });
+            const counts = serverCounts.get(id) ?? new Map<string, number>();
+            counts.set(other.id, (counts.get(other.id) ?? 0) + 1);
+            serverCounts.set(id, counts);
+          }
+        }
+        // A cut answer: an id with no match here may have one beyond the cut, so it is checked on its own.
+        if ((count ?? rows.length) > rows.length) for (const id of chunk) if (!hit.has(id)) recheck.add(id);
+      } catch {
+        for (const id of chunk) failed.add(id);
+      }
+    }))));
+  }
+  await Promise.all(recordIds.map(async (id) => {
+    if (recheck.has(id) && !failed.has(id)) {
+      result.set(id, await findLinkedRecord(model, id, models, records, isAr, index));
+      return;
+    }
+    const known = index.get(id);
+    const first = known ? known.first : found.get(id);
+    const links: LinkCount[] = [];
+    for (const { other } of linkTypes) {
+      const count = Math.max(serverCounts.get(id)?.get(other.id) ?? 0, known?.counts.get(other.id) ?? 0);
+      if (count > 0) links.push({ modelId: other.id, label: typeLabel(other, isAr), count });
+    }
+    if (first) result.set(id, { kind: 'linked', first: linkedName(first.other, first.record, models, records, isAr), links });
+    else result.set(id, failed.has(id) ? { kind: 'unknown' } : { kind: 'none' });
+  }));
+  return result;
+}
+
+/**
+ * Deletes a selection (bulk). The linked-record check covers every id right before record_delete (BW4-RV-4: one read
+ * per linking type for each chunk of the selection): what others link to (or could not be checked) is held and never
+ * sent to the server (DHI-BW-4); only the rest are deleted, each confirmed by the server.
  */
 export async function deleteSelectionConfirmed(
   model: Pick<AppModel, 'id' | 'is_hardcoded'>,
   chosen: AppRecord[],
   context: { models: AppModel[]; records: Record<string, AppRecord[]>; isAr: boolean },
 ): Promise<Array<{ record: AppRecord; outcome: DeleteOutcome }>> {
-  const index = linkedRecordIndex(model, context.models, context.records);
-  return Promise.all(chosen.map(async (record) => ({ record, outcome: await deleteRecordConfirmed(model, record, { ...context, index }) })));
+  const checks = await findLinkedForSelection(model, chosen.map((r) => r.id), context.models, context.records, context.isAr);
+  return Promise.all(chosen.map(async (record) => {
+    const link = checks.get(record.id) ?? { kind: 'unknown' as const };
+    if (link.kind === 'linked') return { record, outcome: { kind: 'linked', first: link.first, links: link.links } as DeleteOutcome };
+    if (link.kind === 'unknown') return { record, outcome: { kind: 'unchecked' } as DeleteOutcome };
+    const outcome = await deleteOnServer(model, record.id);
+    if (outcome.kind === 'deleted') useAppStore.getState().deleteRecord(model.id, record.id);
+    return { record, outcome };
+  }));
+}
+
+/** Why the server did not delete a record, as the end of a sentence (for a bulk result's refusal groups). */
+function refusalReason(outcome: DeleteOutcome): 'offline' | 'permission' | 'linked' | 'refused' {
+  if (outcome.kind === 'offline') return 'offline';
+  const code = outcome.kind === 'refused' ? outcome.code : null;
+  return code === null || code === '42501' ? 'permission' : code === '23503' ? 'linked' : 'refused';
+}
+function refusalWhy(reason: ReturnType<typeof refusalReason>, many: boolean, isAr: boolean): string {
+  const text = DELETE_TEXT[isAr ? 'ar' : 'en'];
+  return reason === 'offline' ? text.offlineWhy
+    : reason === 'permission' ? (many ? text.noPermissionMany : text.noPermission)
+      : reason === 'linked' ? (many ? text.linkedMany : text.linked(null))
+        : text.notDone;
 }
 
 /**
- * What a bulk delete says once it is done (BW4-UI-2): null when everything was deleted; 'held' when everything left
- * was held (linked or unchecked: the question closes and this is said where the person works); 'failed' otherwise (a
- * result with only «إغلاق»). One record names itself; held records are counted with why; other failures name up to
- * three records. `offerRetire`: whether retire is open for the held records (clients someone may change).
+ * What a bulk delete says once it is done (BW4-UI-2, BW4-UI-4): null when everything was deleted. Otherwise how many
+ * were deleted («لم يُحذف شيء.» when none: never «the rest were deleted»), then the held records counted with why
+ * (linked, or not checked), then the records the server refused, named («…» in Arabic, “…” in English: BW4-UI-5) and
+ * grouped by their reason. 'held' when nothing was refused (the question closes and this is said on the page);
+ * 'failed' otherwise (a result with only «إغلاق»). A one-record selection names itself. `offerRetire`: whether retire
+ * is open for a held record (a client someone may change).
  */
 export function bulkDeleteResult(
   outcomes: Array<{ record: AppRecord; outcome: DeleteOutcome }>,
@@ -489,27 +632,25 @@ export function bulkDeleteResult(
   const failed = outcomes.filter((x) => x.outcome.kind !== 'deleted');
   if (failed.length === 0) return null;
   const linked = failed.filter((x) => x.outcome.kind === 'linked');
-  const unchecked = failed.filter((x) => x.outcome.kind === 'unchecked').length;
-  const allHeld = linked.length + unchecked === failed.length;
-  if (failed.length === 1 && outcomes.length === 1) {
+  const unchecked = failed.filter((x) => x.outcome.kind === 'unchecked');
+  const refused = failed.filter((x) => x.outcome.kind !== 'linked' && x.outcome.kind !== 'unchecked');
+  const kind = refused.length ? 'failed' : 'held';
+  if (outcomes.length === 1) {
     const only = failed[0]!;
-    return { kind: allHeld ? 'held' : 'failed', message: deleteFailureText(only.outcome, nameOf(only.record), isAr, null, hold(only.record)) };
+    return { kind, message: deleteFailureText(only.outcome, nameOf(only.record), isAr, null, hold(only.record)) };
   }
-  if (allHeld) {
-    return {
-      kind: 'held',
-      message: [
-        text.bulkDeleted(outcomes.length - failed.length, outcomes.length),
-        linked.length ? text.bulkLinked(linked.length, linked.some((x) => offerRetire(x.record))) : '',
-        unchecked ? text.bulkUnknown(unchecked) : '',
-      ].filter(Boolean).join(' '),
-    };
+  const parts = [text.bulkDeleted(outcomes.length - failed.length, outcomes.length)];
+  if (linked.length) parts.push(text.bulkLinked(linked.length, linked.some((x) => offerRetire(x.record))));
+  if (unchecked.length) parts.push(text.bulkUnknown(unchecked.length));
+  const groups = new Map<ReturnType<typeof refusalReason>, AppRecord[]>();
+  for (const x of refused) {
+    const reason = refusalReason(x.outcome);
+    groups.set(reason, [...(groups.get(reason) ?? []), x.record]);
   }
-  if (failed.length === 1) {
-    const only = failed[0]!;
-    return { kind: 'failed', message: deleteFailureText(only.outcome, nameOf(only.record), isAr, null, hold(only.record)) };
+  const quote = (name: string) => (isAr ? `«${iso(name)}»` : `“${iso(name)}”`);
+  for (const [reason, group] of groups) {
+    const names = group.slice(0, 3).map((r) => quote(nameOf(r))).join(isAr ? '، ' : ', ') + (group.length > 3 ? text.andMore(group.length - 3) : '');
+    parts.push(text.refusedGroup(names, refusalWhy(reason, group.length > 1, isAr), group.length));
   }
-  if (failed.every((x) => x.outcome.kind === 'offline')) return { kind: 'failed', message: text.offline };
-  const names = failed.slice(0, 3).map((x) => `«${iso(nameOf(x.record))}»`).join(isAr ? '، ' : ', ') + (failed.length > 3 ? '…' : '');
-  return { kind: 'failed', message: text.some(failed.length, outcomes.length, names) };
+  return { kind, message: parts.join(' ') };
 }

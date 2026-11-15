@@ -649,9 +649,10 @@ export default function RecordListPage() {
     setBulkNotice(null);
     try {
       const outcomes = await deleteSelectionConfirmed(model, chosen, { models, records, isAr });
-      // What was deleted leaves the selection; what was not stays selected, and the result says which and why
-      // (DHI-BW-4: held because others link to them, counted).
-      setSelectedIds(new Set(outcomes.filter((x) => x.outcome.kind !== 'deleted').map((x) => x.record.id)));
+      // What was deleted leaves the selection, and so does what is held because others link to it (another «حذف
+      // المحدد» would only hold it again); what could not be checked, was refused or had no answer stays selected, to
+      // try again. The result says which.
+      setSelectedIds(new Set(outcomes.filter((x) => x.outcome.kind !== 'deleted' && x.outcome.kind !== 'linked').map((x) => x.record.id)));
       const result = bulkDeleteResult(outcomes, nameOf, isAr,
         (record) => recordDelete.retireStateFor(record) === 'offer',
         (record) => ({ state: recordDelete.retireStateFor(record), modelName: model.name }));

@@ -680,11 +680,13 @@ async function checkLinkedHold(page, origin, width, lang) {
     held: /is not deleted$/, retireAction: 'Retire the client', retired: 'Client retired', retiredWords: 'This client is retired and', unknown: 'could not be checked',
     deleted: 'Deleted “', bulkStayed: '1 record stayed because other records link to it', bulkDone: '2 of 3 records were deleted', del: 'Delete',
     bulkTitle: 'Delete 3 records', result: 'Delete result', close: 'Close', count: 'Linked to it: ', ifAny: 'will be cancelled',
+    nothing: 'Nothing was deleted.', refusedNames: (a, b) => `“${a}”, “${b}” were not deleted: you may not delete them.`, rest: /The rest/,
   } : {
     table: 'جدول', linked: 'مرتبط به «', retire: 'تقاعد العميل بدلاً من حذفه', line: 'العملاء المرتبطة بهم سجلات أخرى لا يُحذفون',
     held: /^لا يُحذف «/, retireAction: 'تقاعد العميل', retired: 'أخفينا', retiredWords: 'العميل متقاعد، ومرتبط به «', unknown: 'تعذّر التأكد من السجلات المرتبطة به',
     deleted: 'حُذف «', bulkStayed: 'بقي سجل واحد لأن سجلات أخرى مرتبطة به', bulkDone: 'حُذف سجلان من 3', del: 'حذف',
     bulkTitle: 'حذف 3 سجلات', result: 'نتيجة الحذف', close: 'إغلاق', count: 'ترتبط به: ', ifAny: 'وتُلغى ',
+    nothing: 'لم يُحذف شيء.', refusedNames: (a, b) => `لم يُحذف «${a}»، «${b}»: لا تملك صلاحية حذفها.`, rest: /البقية/,
   };
   const hedge = /إن منع|يبقى كما هو|if that stops|stays as it is/;
   const shown = async (query) => {
@@ -776,17 +778,33 @@ async function checkLinkedHold(page, origin, width, lang) {
   if (sent.includes(clients[0]) || !sent.includes(clients[3]) || !sent.includes(clients[4])) throw new Error(`${label}: bulk sent ${JSON.stringify(sent)}`);
   const atOnce = await page.evaluate(() => window.recordsPreview.linkReadsAtOnce());
   if (atOnce > 4) throw new Error(`${label}: ${atOnce} linked-record reads were in flight at once (BW4-RV-1)`);
+  // BW4-RV-4: the bulk check read once per linking type for the whole selection, not per record.
+  const bulkReads = await page.evaluate(() => window.recordsPreview.deletes.filter((ask) => ask.call === 'find_linked_many').map((ask) => ask.recordId));
+  if (!bulkReads.length || bulkReads.some((ids) => ids.split(',').length !== 3)) throw new Error(`${label}: the bulk check did not ask once per type for the whole selection (${JSON.stringify(bulkReads.slice(0, 3))})`);
+  // The held client leaves the selection, so «حذف المحدد» does not just hold it again.
+  if (await page.locator(`[data-record-row="${clients[0]}"] input[type="checkbox"]`).isChecked()) throw new Error(`${label}: the held client stays selected after the bulk delete`);
 
-  // 5. A refusal that is not a hold: a result with «إغلاق» only, never the red question again.
+  // 5. BW4-UI-4: a refusal mixed with a hold, nothing deleted: a result with «إغلاق» only that says nothing was
+  // deleted, counts the held one with why, and names the refused ones (“…” in English) with theirs; never «the rest».
   await shown('&delete=refused');
-  for (const id of [clients[3], clients[4]]) await page.locator(`[data-record-row="${id}"] input[type="checkbox"]`).check();
+  const names = await page.evaluate((ids) => ids.map((id) => window.recordsPreview.client(id)?.data?.client_name), [clients[3], clients[4]]);
+  for (const id of [clients[0], clients[3], clients[4]]) await page.locator(`[data-record-row="${id}"] input[type="checkbox"]`).check();
   await page.locator('.records-selection').getByRole('button', { name: new RegExp(`^${W.del}`) }).click();
   await page.locator('.standard-confirm__action').click();
   const result = page.getByRole('dialog', { name: W.result });
   try { await result.waitFor({ state: 'visible', timeout: 15000 }); } catch { throw new Error(`${label}: a refused bulk delete shows no result`); }
+  const mixed = (await result.textContent()).replace(/[\u2068\u2069]/g, '');
+  if (W.rest.test(mixed)) throw new Error(`${label}: the result says the rest were deleted (${mixed})`);
+  for (const part of [W.nothing, W.bulkStayed, W.refusedNames(names[0], names[1])]) {
+    if (!mixed.includes(part)) throw new Error(`${label}: the mixed result does not say «${part}» (${mixed})`);
+  }
+  if (en && /[«»]/.test(mixed)) throw new Error(`${label}: English names are in «…»`);
   if (await result.locator('.standard-confirm__action').count() || await result.getByRole('button', { name: new RegExp(`^${W.del}`) }).count()) throw new Error(`${label}: the result offers to delete again`);
+  if ((await recordDeletes()).includes(clients[0])) throw new Error(`${label}: the linked client was sent to record_delete`);
   await result.getByRole('button', { name: W.close, exact: true }).click();
   await result.waitFor({ state: 'detached' });
+  // The refused ones stay selected to try again; the held one does not.
+  if (!await page.locator(`[data-record-row="${clients[3]}"] input[type="checkbox"]`).isChecked() || await page.locator(`[data-record-row="${clients[0]}"] input[type="checkbox"]`).isChecked()) throw new Error(`${label}: after a mixed result the selection keeps the wrong records`);
 
   // 6. The lookup fails: held, «can't confirm», no retire offered, nothing sent.
   await shown('&links=down');
@@ -833,7 +851,7 @@ async function checkLinkedHold(page, origin, width, lang) {
   try { await heldDialog.waitFor({ state: 'visible' }); } catch { throw new Error(`${label}: the record page deletes a client only the server links to`); }
   if ((await recordDeletes()).length) throw new Error(`${label}: the record page sent a linked client to record_delete`);
   await page.keyboard.press('Escape');
-  console.log(`ok ${label}: a linked client's 44 px «حذف» gives its reason and opens the explanation with the count and «${W.retireAction}» (BW4-BW-1), and once retired says so without retire (BW4-UI-1); a server-only link is found first; an unlinked client gets the plain question and an isolated «${W.deleted}…»; bulk closes and says «${W.bulkStayed}» on the page, ≤4 reads at once (${atOnce}); a refused bulk is a result with «${W.close}» only (BW4-UI-2); a failed lookup holds; no retire for someone who may not change clients; the record page holds «حذف» with retire beside it until retired`);
+  console.log(`ok ${label}: a linked client's 44 px «حذف» gives its reason and opens the explanation with the count and «${W.retireAction}» (BW4-BW-1), and once retired says so without retire (BW4-UI-1); a server-only link is found first; an unlinked client gets the plain question and an isolated «${W.deleted}…»; bulk closes and says «${W.bulkStayed}» on the page, ≤4 reads at once (${atOnce}); bulk reads once per type for the whole selection and deselects the held one (BW4-RV-4); a refused+linked bulk is a result with «${W.close}» only that says «${W.nothing}», counts the held one and names the refused ones, never «the rest» (BW4-UI-2, BW4-UI-4, BW4-UI-5); a failed lookup holds; no retire for someone who may not change clients; the record page holds «حذف» with retire beside it until retired`);
 }
 
 /**

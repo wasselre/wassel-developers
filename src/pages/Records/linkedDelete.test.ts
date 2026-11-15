@@ -12,6 +12,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const server = vi.hoisted(() => ({
   calls: [] as string[],
   rpcError: null as { code?: string; message?: string } | null,
+  /** A refusal for one record id only (BW4-UI-4 mixes). */
+  rpcErrors: {} as Record<string, { code?: string; message?: string }>,
+  /** When set, every lookup answer is cut to this many rows (its count stays the full number). */
+  cut: null as number | null,
   readRow: null as { id: string } | null,
   /** The server's records linking to an id, by `${modelId}:${recordId}`. */
   linked: {} as Record<string, unknown[]>,
@@ -34,7 +38,7 @@ vi.mock('@/lib/supabase', () => {
         neq: () => chain,
         contains: (_column: string, value: Record<string, unknown>) => { q.contains = value; return chain; },
         or: (filter: string) => { q.or = filter; return chain; },
-        limit: async () => {
+        limit: async (n: number) => {
           const modelId = String(q.eq.model_id);
           const [field, value] = Object.entries(q.contains ?? {})[0] ?? [];
           server.calls.push(q.or ? `find ${table} ${modelId} or(${q.or})` : `find ${table} ${modelId} ${String(field)} ${JSON.stringify(value)}`);
@@ -45,9 +49,15 @@ vi.mock('@/lib/supabase', () => {
             if (server.findThrows) throw new Error('Failed to fetch');
             if (q.or && server.orError) return { data: null, count: null, error: server.orError };
             if (server.findError) return { data: null, count: null, error: server.findError };
-            const id = q.or ? /\\"[^\\"]+\\":\\"([^\\"]+)\\"/.exec(q.or)?.[1] : Array.isArray(value) ? value[0] : value;
-            const rows = server.linked[`${modelId}:${String(id)}`] ?? [];
-            return { data: rows.slice(0, 1), count: rows.length, error: null };
+            // Every id the filter asks about (one per or() term), each term's id as the server would match it.
+            const ids = q.or
+              ? [...q.or.matchAll(/\\":\\?\[?\\"([^\\"]+)\\"/g)].map((m) => m[1]!)
+              : [Array.isArray(value) ? value[0] : value].map(String);
+            const seen = new Set<string>();
+            const rows = [...new Set(ids)].flatMap((id) => (server.linked[`${modelId}:${id}`] ?? []) as Array<{ id: string }>)
+              .filter((row) => (seen.has(row.id) ? false : (seen.add(row.id), true)));
+            const limit = server.cut ?? n;
+            return { data: rows.slice(0, limit), count: rows.length, error: null };
           } finally {
             server.inFlight -= 1;
           }
@@ -65,7 +75,7 @@ vi.mock('@/lib/supabase', () => {
       from,
       rpc: async (name: string, args: { p_model_id: string; p_id: string }) => {
         server.calls.push(`rpc ${name} ${args.p_model_id} ${args.p_id}`);
-        return { data: null, error: server.rpcError };
+        return { data: null, error: server.rpcErrors[args.p_id] ?? server.rpcError };
       },
     },
   };
@@ -122,7 +132,7 @@ const records = {
 const context = { models, records, isAr: true };
 
 beforeEach(() => {
-  Object.assign(server, { calls: [], rpcError: null, readRow: null, linked: {}, findError: null, orError: null, findThrows: false, deleted: [], hold: null, inFlight: 0, most: 0 });
+  Object.assign(server, { calls: [], rpcError: null, rpcErrors: {}, cut: null, readRow: null, linked: {}, findError: null, orError: null, findThrows: false, deleted: [], hold: null, inFlight: 0, most: 0 });
   server.linked['mf:c3'] = [0, 1, 2].map((n) => ({ id: `f9${n}`, model_id: 'mf', data: { client_id: 'c3' } }));
 });
 
@@ -182,14 +192,14 @@ describe('DHI-BW-4: a record other records link to is never deleted', () => {
     server.calls = [];
     let release = () => undefined as void;
     server.hold = new Promise<void>((resolve) => { release = resolve; });
-    const many = Array.from({ length: 30 }, (_, n) => ({ id: `cx${n}`, model_id: 'mc', data: { client_name: `x${n}` } }) as unknown as AppRecord);
-    const run = deletes.deleteSelectionConfirmed(clients, many, withChats);
+    // Twenty single checks at once (record pages, lists): four in flight, never more.
+    const singles = Promise.all(Array.from({ length: 20 }, (_, n) => deletes.findLinkedRecord(clients, `cy${n}`, withChats.models, {}, true)));
     await new Promise((resolve) => { setTimeout(resolve, 20); });
     expect(server.inFlight).toBe(deletes.LINK_READS_AT_ONCE);
     release();
-    await run;
+    await singles;
     expect(server.most).toBeLessThanOrEqual(4);
-    expect(server.calls.filter((call) => call.startsWith('find'))).toHaveLength(60);
+    expect(server.calls.filter((call) => call.startsWith('find'))).toHaveLength(40);
   });
 
   it('BW4-RV-1: should PostgREST refuse the joined filter, each field is read on its own and the counts added', async () => {
@@ -293,6 +303,110 @@ describe('the held words say what can be done (round 1)', () => {
   it('BW4-BW-4: retire says open follow-ups are cancelled even when none are counted', () => {
     expect(RETIRE_TEXT.ar.retireConsequence(0)).toContain('وتُلغى متابعاته المفتوحة إن وُجدت');
     expect(RETIRE_TEXT.en.retireConsequence(0)).toContain('any open follow-ups they have will be cancelled');
-    expect(RETIRE_TEXT.ar.retireConsequence(2)).toContain('متابعتان مفتوحتان');
+    expect(RETIRE_TEXT.ar.retireConsequence(2)).toContain('(اثنتان على الأقل)');
+  });
+});
+
+describe('bulk results and reads (recheck 1)', () => {
+  const name = (r: AppRecord) => String(r.data.client_name);
+  const lina = { id: 'c4', model_id: 'mc', data: { client_name: 'لينا' } } as unknown as AppRecord;
+  const reem = { id: 'c5', model_id: 'mc', data: { client_name: 'ريم' } } as unknown as AppRecord;
+  const five = { ...noraUnlinked, records: { ...noraUnlinked.records, mc: [nora, sara, huda, lina, reem] } };
+  const run = async (chosen: AppRecord[], isAr = true) => {
+    const outcomes = await deletes.deleteSelectionConfirmed(clients, chosen, five);
+    return { outcomes, result: deletes.bulkDeleteResult(outcomes, name, isAr, () => true) };
+  };
+
+  it('BW4-UI-4: nothing deleted, refused and linked: never «the rest were deleted»; held counted, refused named with why', async () => {
+    server.rpcError = { code: '42501', message: 'Permission required' };
+    const { result } = await run([sara, lina, reem]);
+    expect(result!.kind).toBe('failed');
+    expect(plain(result!.message)).toBe('لم يُحذف شيء. بقي سجل واحد لأن سجلات أخرى مرتبطة به؛ تقاعده بدلاً من حذفه. لم يُحذف «لينا»، «ريم»: لا تملك صلاحية حذفها. اطلب حذفها ممن يملك الصلاحية، كمدير النظام.');
+    const en = deletes.bulkDeleteResult((await deletes.deleteSelectionConfirmed(clients, [sara, lina, reem], five)), name, false, () => true)!;
+    expect(plain(en.message)).toBe('Nothing was deleted. 1 record stayed because other records link to it; retire it instead. “لينا”, “ريم” were not deleted: you may not delete them. Ask someone who may, such as an administrator.');
+    expect(en.message + result!.message).not.toMatch(/البقية|The rest/);
+  });
+
+  it('BW4-UI-4: some deleted, one refused: the deleted count, then the refused record named with its reason', async () => {
+    server.rpcErrors.c5 = { code: 'P0001', message: 'refused' };
+    const { outcomes, result } = await run([nora, lina, reem]);
+    expect(outcomes.map((x) => x.outcome.kind)).toEqual(['deleted', 'deleted', 'refused']);
+    expect(plain(result!.message)).toBe('حُذف سجلان من 3. لم يُحذف «ريم»: رفض الخادم الحذف، ولم يُحذف شيء.');
+    expect(result!.message).not.toContain('البقية');
+  });
+
+  it('BW4-UI-4: all refused: nothing deleted, every one named under its reason (offline and permission apart)', async () => {
+    server.rpcErrors.c1 = { code: '42501', message: 'Permission required' };
+    server.rpcErrors.c4 = { code: '', message: 'TypeError: Failed to fetch' };
+    server.rpcErrors.c5 = { code: '42501', message: 'Permission required' };
+    const { result } = await run([nora, lina, reem]);
+    expect(result!.kind).toBe('failed');
+    expect(plain(result!.message)).toBe('لم يُحذف شيء. لم يُحذف «نورة»، «ريم»: لا تملك صلاحية حذفها. اطلب حذفها ممن يملك الصلاحية، كمدير النظام. لم يُحذف «لينا»: تعذّر الاتصال. حاول مرة أخرى.');
+  });
+
+  it('BW4-UI-4: all held: nothing deleted, held counted with why, nothing named as refused', async () => {
+    const { result } = await run([sara, huda]);
+    expect(result).toEqual({ kind: 'held', message: 'لم يُحذف شيء. بقي سجلان لأن سجلات أخرى مرتبطة بها؛ تقاعدها بدلاً من حذفها.' });
+  });
+
+  it('BW4-UI-4: more than three refused are named three and counted', async () => {
+    server.rpcError = { code: '42501', message: 'Permission required' };
+    const many = Array.from({ length: 5 }, (_, n) => ({ id: `cz${n}`, model_id: 'mc', data: { client_name: `ع${n}` } }) as unknown as AppRecord);
+    const outcomes = await deletes.deleteSelectionConfirmed(clients, many, five);
+    expect(plain(deletes.bulkDeleteResult(outcomes, name, true)!.message)).toBe('لم يُحذف شيء. لم يُحذف «ع0»، «ع1»، «ع2» وسجلان غيرها: لا تملك صلاحية حذفها. اطلب حذفها ممن يملك الصلاحية، كمدير النظام.');
+  });
+
+  it('BW4-UI-5: English bulk names are in “…”, isolated', async () => {
+    server.rpcError = { code: 'P0001', message: 'refused' };
+    const outcomes = await deletes.deleteSelectionConfirmed(clients, [lina, reem], five);
+    const message = deletes.bulkDeleteResult(outcomes, name, false)!.message;
+    expect(message).toContain(`“${FSI}لينا${PDI}”, “${FSI}ريم${PDI}” were not deleted`);
+    expect(message).not.toMatch(/[«»]/);
+  });
+
+  it('BW4-RV-4: a bulk delete reads once per linking type for each chunk of 20, and maps the answers back to each id', async () => {
+    const withChats = { ...five, models: [...models, chats] };
+    server.linked['mh:cb7'] = [{ id: 'h7', model_id: 'mh', data: { other_client: 'cb7' } }];
+    server.linked['mf:cb33'] = [{ id: 'f33', model_id: 'mf', data: { client_id: 'cb33' } }, { id: 'f34', model_id: 'mf', data: { client_id: 'cb33' } }];
+    const many = Array.from({ length: 45 }, (_, n) => ({ id: `cb${n}`, model_id: 'mc', data: { client_name: `b${n}` } }) as unknown as AppRecord);
+    const outcomes = await deletes.deleteSelectionConfirmed(clients, many, withChats);
+    const finds = server.calls.filter((call) => call.startsWith('find'));
+    expect(finds).toHaveLength(6);
+    expect(finds.every((call) => call.includes(' or('))).toBe(true);
+    // The chats type's first read asks every (field, id) pair of its 20 ids: 40 terms.
+    expect((finds.find((call) => call.includes(' mh '))!.match(/data\.cs\./g) ?? []).length).toBe(40);
+    const kinds = Object.fromEntries(outcomes.map((x) => [x.record.id, x.outcome.kind]));
+    expect(kinds.cb7).toBe('linked');
+    expect(kinds.cb33).toBe('linked');
+    expect(outcomes.find((x) => x.record.id === 'cb33')!.outcome).toMatchObject({ links: [{ modelId: 'mf', count: 2 }] });
+    expect(outcomes.filter((x) => x.outcome.kind === 'deleted')).toHaveLength(43);
+    // Every id was covered right before record_delete, and no linked one was sent.
+    expect(server.calls.filter((call) => call.startsWith('rpc'))).toHaveLength(43);
+    expect(server.calls.some((call) => / cb7$| cb33$/.test(call) && call.startsWith('rpc'))).toBe(false);
+  });
+
+  it('BW4-RV-4: a cut answer checks the unmatched ids one by one; a parse refusal falls back per id; any other error holds', async () => {
+    server.linked['mf:c4'] = [{ id: 'f40', model_id: 'mf', data: { client_id: 'c4' } }];
+    server.cut = 0;
+    const cut = await deletes.findLinkedForSelection(clients, ['c4', 'c5'], models, five.records, true);
+    expect(cut.get('c4')!.kind).toBe('linked');
+    expect(cut.get('c5')!.kind).toBe('none');
+    server.cut = null;
+    server.calls = [];
+    server.orError = { code: 'PGRST100', message: 'failed to parse logic tree' };
+    const parsed = await deletes.findLinkedForSelection(clients, ['c4', 'c5'], models, five.records, true);
+    expect(parsed.get('c4')!.kind).toBe('linked');
+    expect(server.calls.filter((call) => !call.includes(' or('))).toHaveLength(2);
+    server.orError = { code: '22P02', message: 'invalid input syntax for type json' };
+    const other = await deletes.findLinkedForSelection(clients, ['c4', 'c5'], models, five.records, true);
+    expect([other.get('c4')!.kind, other.get('c5')!.kind]).toEqual(['unknown', 'unknown']);
+    // What the browser holds still names a link when the read fails.
+    expect((await deletes.findLinkedForSelection(clients, ['c2'], models, five.records, true)).get('c2')!.kind).toBe('linked');
+  });
+
+  it('retire: a count shown is a floor («على الأقل», "at least")', () => {
+    expect(RETIRE_TEXT.ar.retireConsequence(1)).toContain('وتُلغى متابعاته المفتوحة (واحدة على الأقل)');
+    expect(RETIRE_TEXT.ar.retireConsequence(3)).toContain('(3 على الأقل)');
+    expect(RETIRE_TEXT.en.retireConsequence(2)).toContain('their open follow-ups (at least 2) will be cancelled');
   });
 });

@@ -276,6 +276,25 @@ installServerDeletePreview({
       linkReads.now -= 1;
     }
   },
+  // BW4-RV-4: a bulk delete asks once per linking type for a chunk of the selection.
+  findLinkedMany: async ({ modelId, fields, recordIds, limit }) => {
+    deleteAsks.push({ call: 'find_linked_many', modelId, recordId: recordIds.join(',') });
+    linkReads.now += 1;
+    linkReads.most = Math.max(linkReads.most, linkReads.now);
+    try {
+      await new Promise((resolve) => { setTimeout(resolve, 400); });
+      if (params.get('links') === 'down') return { data: null, count: null, error: { code: '', message: 'TypeError: Failed to fetch' } };
+      const ids = new Set(recordIds);
+      const rows = [...(useAppStore.getState().records[modelId] ?? []), ...serverOnlyLinks.filter((r) => r.model_id === modelId)];
+      const hits = rows.filter((r) => !serverGone.has(r.id) && fields.some(({ name }) => {
+        const value = r.data?.[name];
+        return (Array.isArray(value) ? value : [value]).some((v) => typeof v === 'string' && ids.has(v) && v !== r.id);
+      }));
+      return { data: hits.slice(0, limit), count: hits.length, error: null };
+    } finally {
+      linkReads.now -= 1;
+    }
+  },
 });
 if (params.get('viewscope') === 'own') fixture.access.workspaces[0]!.permissions['samples.view'] = 'own';
 // ?nodelete=1: may view and change the samples but not delete them (DHI-BW-3).

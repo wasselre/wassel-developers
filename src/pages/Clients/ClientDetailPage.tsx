@@ -22,7 +22,7 @@ import { StageBar } from '@/components/ui/standard/StageBar';
 import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
 import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
 import { UserFacingError } from '@/components/ui/standard/UserFacingError';
-import { saveConflictText } from '@/lib/parties/errors';
+import { cancelledOnRetire, RETIRE_TEXT, retireFailureText } from './lib/retire';
 import type { AppRecord, SaveResult } from '@/types';
 import { Tabs } from '@/components/ui/standard/Tabs';
 import { useUndoableAction } from '@/components/ui/standard/useUndoableAction';
@@ -43,10 +43,14 @@ import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
 
 type ClientTabKey = 'overview' | ProfileTabKey;
 /** The phone contact bar's height (Frame.css .standard-contact-bar--bar), kept clear for the undo bar. */
+// Kept here for its callers; the rule lives with the retire words (lib/retire.ts).
+export { cancelledOnRetire };
+
 const PHONE_CONTACT_BAR = 64;
 
 const TEXT = {
   ar: {
+    ...RETIRE_TEXT.ar,
     tabs: 'أقسام ملف العميل',
     overview: 'نظرة عامة',
     profile: 'ملف العميل',
@@ -72,17 +76,10 @@ const TEXT = {
     appointment: 'موعد جديد',
     advanced: 'العرض المتقدم',
     advancedHint: 'فتح نموذج السجل الكامل (تعديل وحذف)',
-    retire: 'تقاعد',
-    retireTitle: 'تقاعد هذا العميل؟',
-    retireConsequence: (n: number) => `سيُخفى العميل من القوائم والأعداد${n ? ` وتُلغى ${n === 1 ? 'متابعة واحدة مفتوحة' : n === 2 ? 'متابعتان مفتوحتان' : `${n} متابعات مفتوحة`}` : ''}. يظهر تلقائيًا إذا راسلنا.`,
-    retireAction: 'تقاعد العميل',
-    queued: 'لم يُؤكَّد الحفظ بعد: لا يوجد اتصال. سنحفظه عند عودة الاتصال.',
-    notSaved: 'لم يُحفظ: لم نجد العميل. أعد تحميل الصفحة وحاول مرة أخرى.',
     unretire: 'إعادة تنشيط',
     noEdit: 'تحتاج صلاحية تعديل هذا العميل.',
     noPhone: 'لا يوجد رقم جوال لهذا العميل.',
     noAppointment: 'لا يمكنك إضافة موعد: تحتاج صلاحية تعديل هذا العميل.',
-    retiredDone: (name: string) => `أخفينا ${name} من القوائم والأعداد`,
     unretiredDone: (name: string) => `أعدنا تنشيط ${name}. التراجع يعيده متقاعدًا ويُلغي أي متابعة جديدة.`,
     followupCreated: 'تم إنشاء المتابعة',
     followupAdded: (name: string) => `أُضيفت متابعة جديدة لـ\u2068${name}\u2069.`,
@@ -96,6 +93,7 @@ const TEXT = {
     noAccess: 'لا تملك صلاحية عرض هذا العميل',
   },
   en: {
+    ...RETIRE_TEXT.en,
     tabs: 'Client profile sections',
     overview: 'Overview',
     profile: 'Profile',
@@ -121,17 +119,10 @@ const TEXT = {
     appointment: 'Appointment',
     advanced: 'Advanced view',
     advancedHint: 'Open the full record form (edit & delete)',
-    retire: 'Retire',
-    retireTitle: 'Retire this client?',
-    retireConsequence: (n: number) => `They will be hidden from lists and counts (not deleted)${n ? `, and ${n === 1 ? 'one open follow-up' : `${n} open follow-ups`} will be cancelled` : ''}. They will reappear automatically if they message us.`,
-    retireAction: 'Retire the client',
-    queued: 'Not confirmed yet: no connection. It will be saved when the connection is back.',
-    notSaved: 'Not saved: the client was not found. Reload the page and try again.',
     unretire: 'Un-retire',
     noEdit: 'You need permission to edit this client.',
     noPhone: 'This client has no mobile number.',
     noAppointment: 'You cannot add an appointment: you need permission to edit this client.',
-    retiredDone: (name: string) => `Client retired: ${name}`,
     unretiredDone: (name: string) => `Client un-retired: ${name}. Undo retires them again and cancels any new follow-up.`,
     followupCreated: 'Follow-up created',
     // The name is isolated (FSI … PDI), so an Arabic name reads in order inside the English line.
@@ -171,21 +162,6 @@ export function clientTaskBlocks(canEdit: boolean, isRetired: boolean, lang: 'ar
   if (!canEdit) return { visit: t.noEdit, followup: t.noEdit, appointment: t.noEdit };
   if (isRetired) return { visit: t.visitRetired, followup: t.followupRetired, appointment: t.appointmentRetired };
   return {};
-}
-
-/** Follow-up states the database cancels when a client is retired (trigger records_cancel_followups_on_retire). */
-const OPEN_FOLLOWUP = new Set(['open', 'in_progress', 'scheduled']);
-
-/**
- * Whether the retire trigger cancels this follow-up, read as the trigger reads it: `data->>'client_id'` equals the
- * client's id as text, and `COALESCE(NULLIF(data->>'followup_status', ''), 'open')` is open, in progress or scheduled.
- * `->>` gives a JSON string as itself and anything else as its JSON text, so only a plain string can match.
- */
-export function cancelledOnRetire(data: Record<string, unknown>, clientId: string): boolean {
-  const text = (value: unknown) => (value === undefined || value === null ? null : typeof value === 'string' ? value : JSON.stringify(value));
-  if (text(data.client_id) !== clientId) return false;
-  const status = text(data.followup_status);
-  return OPEN_FOLLOWUP.has(status === null || status === '' ? 'open' : status);
 }
 
 /** The retirement fields as they are now, to put back exactly on undo (is_retired and every retired_* key). */
@@ -386,9 +362,7 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
     setNotice('');
     setShowFollowupModal(true);
   };
-  const failure = (result: SaveResult | null) => result?.status === 'conflict' ? saveConflictText(result, lang === 'ar')
-    : result?.status === 'queued' ? t.queued
-      : t.notSaved;
+  const failure = (result: SaveResult | null) => retireFailureText(result, lang);
   // The follow-ups the database will cancel on retire, counted from what the store holds.
   const openFollowups = client && followupsModelId
     ? (records[followupsModelId] ?? []).filter((r) => cancelledOnRetire(r.data, client.id)).length

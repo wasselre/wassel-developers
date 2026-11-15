@@ -639,6 +639,11 @@ async function main() {
     browser = await chromium.launch({ executablePath, headless: true });
     // Reduced motion and the optional CPU throttle (DESIGN_CPU_THROTTLE); open() waits until nothing moves.
     const { page } = await openSteadyPage(browser);
+    // Waits are on conditions, never on time. With the CPU slowed (DESIGN_CPU_THROTTLE) a cold client page can take
+    // longer than Playwright's 30 s to mount (seen once at 6× with other checks on the machine: #root still empty), so
+    // each condition may take up to that much longer, as records.mjs does.
+    const slow = Math.max(1, Number(process.env.DESIGN_CPU_THROTTLE) || 1);
+    page.context().setDefaultTimeout(30000 * Math.min(slow, 4));
     // Vite's live-reload socket is replaced by an inert one before any script runs, so Vite's client never reloads the
     // page in the middle of a step (it does when its socket drops or the server asks). Each step loads its own page.
     await page.addInitScript(() => {

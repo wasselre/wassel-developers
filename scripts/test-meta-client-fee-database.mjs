@@ -44,6 +44,10 @@ await db.exec(`
     ('00000000-0000-4000-8000-000000000101', 'created', '120200000000001'),
     ('00000000-0000-4000-8000-000000000103', 'created', '120200000000003');
   INSERT INTO public.app_meta_objects VALUES ('120200000000004','campaign','Client runs it in Ads Manager','act_1234567890');
+  INSERT INTO public.app_meta_objects SELECT '12020000000000' || n, 'campaign', 'Wassel ' || n, 'act_1234567890' FROM generate_series(5, 8) n;
+  INSERT INTO public.mos_campaigns(id, name) SELECT ('00000000-0000-4000-8000-00000000010' || n)::uuid, 'Wassel ' || n FROM generate_series(5, 8) n;
+  INSERT INTO public.app_meta_campaign_drafts(campaign_id, status, provider_id)
+    SELECT ('00000000-0000-4000-8000-00000000010' || n)::uuid, 'created', '12020000000000' || n FROM generate_series(5, 8) n;
 `);
 await load('20261112301700_meta_client_billing.sql');
 
@@ -54,6 +58,10 @@ const fee = async (campaign, day, spend, account = 'act_1234567890') =>
 const near = (a, b, eps = 0.0001) => assert.ok(Math.abs(Number(a) - Number(b)) <= eps, `${a} is not ${b}`);
 const wallet = () => one('select * from app_wallet where id');
 const feeLedger = () => q(`select amount_sar, ref from app_wallet_ledger where ref like 'ads_fee:%' order by ref`);
+/** Net wallet money for one campaign day: charges are negative in the ledger, refunds positive. */
+const netTaken = async (campaign, day) => -Number((await one(`select coalesce(sum(amount_sar), 0) as n from app_wallet_ledger
+  where ref like $1 or ref like $2`, [`ads_fee:meta:${campaign}:${day}:%`, `ads_fee_refund:meta:${campaign}:${day}:%`])).n);
+const dayRow = (campaign, day) => one(`select * from app_ad_client_fee_daily where external_campaign_id=$1 and day=$2`, [campaign, day]);
 let passed = 0;
 const check = async (name, fn) => {
   try { await fn(); passed += 1; console.log('ok', name); }
@@ -84,6 +92,9 @@ await check('default scope: a campaign the client runs itself in Ads Manager is 
 await check('shadow mode: the fee is recorded and marked, no money moves', async () => {
   // Every mode but 'wallet' is a shadow for the wallet's charge function.
   assert.notEqual((await wallet()).billing_mode, 'wallet');
+  // BW-11 set-up: a day marked in shadow mode (fee 10.00, no real money).
+  const marked = await fee('120200000000008', '2026-11-08', 33.34);
+  assert.equal(marked.ok, true, JSON.stringify(marked)); near(marked.fee_sar, 10);
   const r = await fee('120200000000001', '2026-11-09', 100);
   assert.equal(r.ok, true, JSON.stringify(r)); near(r.fee_sar, 30); assert.equal(r.mode, 'shadow');
   assert.equal((await feeLedger()).length, 0);
@@ -113,6 +124,46 @@ await check('wallet mode: only Wassel\'s 30% on real spend, idempotent, upward r
   assert.equal(repeatDown.ok, true); near((await wallet()).balance_sar, 991);
 });
 
+await check('RV-1: 100 -> 80 -> 100 uses a new wallet reference each time and the wallet ends at the fee', async () => {
+  await setBalance(1000);
+  const c = '120200000000005';
+  assert.equal((await fee(c, '2026-11-10', 100)).ok, true);
+  const down = await fee(c, '2026-11-10', 80); assert.equal(down.ok, true, JSON.stringify(down)); near(down.refunded_sar, 6);
+  const up = await fee(c, '2026-11-10', 100); assert.equal(up.ok, true, JSON.stringify(up)); near(up.charged_sar, 6);
+  near(await netTaken(c, '2026-11-10'), 30);
+  const row = await dayRow(c, '2026-11-10');
+  near(row.charged_sar, 30); near(row.paid_sar, 30); assert.equal(row.revision, 3);
+  near((await wallet()).balance_sar, 970);
+  const refs = (await q(`select ref from app_wallet_ledger where ref like '%:${c}:2026-11-10:%'`)).map((x) => x.ref);
+  assert.equal(new Set(refs).size, refs.length);
+});
+
+await check('RV-1/BW-12: down -> up -> down (15 -> 9 -> 15 -> 9) keeps wallet money equal to the fee', async () => {
+  await setBalance(1000);
+  const c = '120200000000006';
+  for (const [spend, expectFee] of [[50, 15], [30, 9], [50, 15], [30, 9]]) {
+    const r = await fee(c, '2026-11-10', spend);
+    assert.equal(r.ok, true, JSON.stringify(r)); near(r.fee_sar, expectFee);
+  }
+  near(await netTaken(c, '2026-11-10'), 9);
+  near((await dayRow(c, '2026-11-10')).paid_sar, 9);
+  near((await wallet()).balance_sar, 991);
+  assert.equal((await one('select public.app_ad_client_fee_retry(50) as v')).v.tried, 0);
+});
+
+await check('BW-11: a refund never pays back money shadow mode never took', async () => {
+  await setBalance(1000);
+  const c = '120200000000008';
+  const up = await fee(c, '2026-11-08', 40); // fee 12: only the 2 above the shadow-marked 10 is real money
+  assert.equal(up.ok, true, JSON.stringify(up)); near(up.charged_sar, 2);
+  const down = await fee(c, '2026-11-08', 16.67); // fee 5: refund at most the 2 really taken
+  assert.equal(down.ok, true, JSON.stringify(down)); near(down.refunded_sar, 2);
+  near(await netTaken(c, '2026-11-08'), 0);
+  near((await wallet()).balance_sar, 1000);
+  const row = await dayRow(c, '2026-11-08');
+  near(row.charged_sar, 5); near(row.paid_sar, 0);
+});
+
 await check('refuses a campaign on another account, a Wassel-paid campaign and a non-riyal account', async () => {
   assert.equal((await fee('120200000000002', '2026-11-10', 40)).reason, 'campaign_not_on_account');
   assert.equal((await fee('120200000000001', '2026-11-10', 40, 'act_999')).reason, 'campaign_not_on_account');
@@ -135,17 +186,32 @@ await check('a short wallet leaves the fee not yet charged, and the retry pass c
   assert.equal((await one('select public.app_ad_client_fee_retry(50) as v')).v.tried, 0);
 });
 
+await check('BW-13: a day that can no longer be charged is marked, skipped by the retry and shown apart', async () => {
+  await setBalance(0);
+  const c = '120200000000007';
+  const short = await fee(c, '2026-11-14', 100);
+  assert.equal(short.reason, 'wallet_insufficient');
+  await q(`insert into app_ad_holds(platform, campaign_ref, external_campaign_id, lifetime_budget, status) values ('meta','W-7',$1,100,'open')`, [c]);
+  const first = (await one('select public.app_ad_client_fee_retry(50) as v')).v;
+  assert.equal(first.reasons.wassel_paid_campaign, 1, JSON.stringify(first));
+  assert.equal((await dayRow(c, '2026-11-14')).blocked_reason, 'wassel_paid_campaign');
+  const next = (await one('select public.app_ad_client_fee_retry(50) as v')).v;
+  assert.equal(next.reasons.wassel_paid_campaign, undefined, JSON.stringify(next));
+});
+
 await check('the client-owned statement keeps card spend, charged, not yet charged, owed back and estimates apart', async () => {
   await q(`create or replace function app_private.has(p_kind text, p_key text) returns boolean language sql as $$ select true $$`);
   await setBalance(0);
   await fee('120200000000001', '2026-11-13', 10);
   const rows = await q(`select * from public.app_ad_client_fee_statement('2026-11-01','2026-11-30')`);
-  assert.equal(rows.length, 1);
-  const [row] = rows;
+  const row = rows.find((x) => x.external_campaign_id === '120200000000001');
+  const blocked = rows.find((x) => x.external_campaign_id === '120200000000007');
+  near(blocked.fee_not_charged, 0); near(blocked.fee_not_chargeable, 30);
   assert.equal(row.campaign_ref, 'Spring launch (Wassel)');
   near(row.card_spend, 100 + 30 + 100 + 10);
   near(row.fee_charged, 30 + 9 + 30); near(row.fee_not_charged, 3); near(row.fee_owed_back, 0);
   assert.equal(row.estimate, true); // the 9 November day was marked in shadow mode
+  assert.equal(row.estimate_only, false); // later days took real money
   assert.equal(Number(row.impressions), 1000); assert.equal(Number(row.clicks), 40);
   // The Wassel-paid statement is unchanged: client-owned rows never enter its totals.
   const paid = await q(`select * from public.app_ad_spend_statement('2026-11-01','2026-11-30') where external_campaign_id='120200000000001'`);

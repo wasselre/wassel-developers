@@ -100,10 +100,10 @@ function when(value: string | null, ar: boolean): string {
   return formatFull(new Date(value), new Date(), ar ? 'ar' : 'en');
 }
 
-function BillingLink({ adAccountId, ar }: { adAccountId: string; ar: boolean }) {
+function BillingLink({ adAccountId, ar, linkRef }: { adAccountId: string; ar: boolean; linkRef?: React.Ref<HTMLAnchorElement> }) {
   const href = metaBillingPageUrl(adAccountId);
   if (!href) return null;
-  return <a href={href} target="_blank" rel="noopener noreferrer"
+  return <a ref={linkRef} href={href} target="_blank" rel="noopener noreferrer"
     className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[rgba(107,66,38,0.30)] bg-white px-4 text-base font-bold text-[#6B4226] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#B8734F]">
     <ExternalLink size={20} aria-hidden="true" />
     {ar ? 'فتح الفوترة في مدير إعلانات ميتا' : 'Open billing in Meta Ads Manager'}
@@ -138,6 +138,7 @@ export default function MetaAccountOverview({
   const failures = useRef(0);
   const ticket = useRef(0);
   const noticeRef = useRef<HTMLParagraphElement>(null);
+  const billingLinkRef = useRef<HTMLAnchorElement>(null);
   const dialog = settings ?? paymentDialogSettings();
 
   const read = useCallback(async (): Promise<MetaBillingOverview | null> => {
@@ -185,6 +186,8 @@ export default function MetaAccountOverview({
   }, [opening]);
 
   useEffect(() => { if (notice) noticeRef.current?.focus(); }, [notice]);
+  // The add button goes away when Meta's SDK cannot load: focus moves to the billing link that replaces it (UI-12).
+  useEffect(() => { if (sdkFailed && popupFailure) billingLinkRef.current?.focus(); }, [sdkFailed, popupFailure?.attempt]);
 
   if (!may || status.kind === 'hidden') return null;
 
@@ -249,12 +252,14 @@ export default function MetaAccountOverview({
     }
   };
 
-  const addPayment = async () => {
+  const addPayment = async (fromBanner = false) => {
     setOpening(true);
     setNotice('');
-    setPopupFailure(null);
+    // A retry from the banner keeps the banner (and its attempt count) until the pop-up has opened.
+    if (!fromBanner) setPopupFailure(null);
     try {
       await openDialog(ok.account.id);
+      setPopupFailure(null);
     } catch (cause) {
       setOpening(false);
       const setup = cause instanceof Error && cause.message === 'meta_sdk_unavailable';
@@ -272,7 +277,7 @@ export default function MetaAccountOverview({
     {popupReady && <p className="text-base text-[#6B4226]">{text('سجّل الدخول إلى فيسبوك بحساب شخص يدير المدفوعات لهذا الحساب الإعلاني.', 'Sign in to Facebook as someone who manages payments for this ad account.')}</p>}
     <div className="flex flex-wrap items-start gap-3">
       {popupReady && <Button icon={<CreditCard aria-hidden="true" />} busy={opening} onClick={() => void addPayment().catch(() => undefined)}>{label}</Button>}
-      {(!popupReady || unpaid) && <BillingLink adAccountId={ok.account.id} ar={ar} />}
+      {(!popupReady || unpaid) && <BillingLink adAccountId={ok.account.id} ar={ar} linkRef={billingLinkRef} />}
     </div>
     {!popupReady && !sdkFailed && <p className="text-base text-[#6B4226]">{dialogReason(dialog, ar)}</p>}
     {opening && closedHint && <Button tone="secondary" busy={rereading} onClick={() => { setOpening(false); void afterPopup(); }}>
@@ -303,8 +308,8 @@ export default function MetaAccountOverview({
     {closed && <div className="mt-4"><BillingLink adAccountId={ok.account.id} ar={ar} /></div>}
     {!closed && ok.payment === 'none' && popupButton(text('إضافة وسيلة دفع في ميتا', 'Add a payment method in Meta'))}
     {!closed && ok.payment !== 'none' && unpaid && popupButton(text('تغيير وسيلة الدفع في ميتا', 'Change payment method in Meta'))}
-    {popupFailure && <div className="mt-3" role="alert">
-      <FailureBanner message={popupFailure.message} attempt={popupFailure.attempt} onRetry={popupReady ? addPayment : undefined} onClose={() => setPopupFailure(null)} />
+    {popupFailure && <div className="mt-3">
+      <FailureBanner message={popupFailure.message} attempt={popupFailure.attempt} onRetry={popupReady ? () => addPayment(true) : undefined} onClose={() => setPopupFailure(null)} />
     </div>}
     {notice && <p ref={noticeRef} tabIndex={-1} className="mt-3 text-base font-bold text-[#2F5634] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#B8734F]" role="status">{notice}</p>}
     <dl className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

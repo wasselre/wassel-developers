@@ -98,6 +98,10 @@ describe('Meta ad account overview on /m/spend (B23)', () => {
     expect(r.root.findAll(node => node.props.role === 'alert').length).toBeGreaterThan(0);
     expect(text(r)).toContain('اسمح بالنوافذ المنبثقة');
     expect(buttons(r, 'إعادة المحاولة').length).toBeGreaterThan(0);
+    // Retrying from the banner keeps the banner while Meta's window is tried again (UI-12).
+    await act(async () => { await Promise.resolve(buttons(r, 'إعادة المحاولة')[0]!.props.onClick()).catch(() => undefined); });
+    expect(openDialog).toHaveBeenCalledTimes(2);
+    expect(r.root.findAll(node => node.props.role === 'alert').length).toBeGreaterThan(0);
   });
 
   it('treats an SDK that will not load as a setup problem and falls back to Meta\'s billing page', async () => {

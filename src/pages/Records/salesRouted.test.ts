@@ -46,17 +46,21 @@ describe('a delete is what the server answers (DG-RV-3, DG-RV-4, DG-BW-6)', () =
   const ordinary = { id: 'm1', is_hardcoded: false };
   const builtIn = { id: 'm2', is_hardcoded: true };
 
-  it('an ordinary record is deleted only when the server returns the deleted row', async () => {
+  it('DHIF-RV-1: an ordinary record goes through record_delete too (its grants and scopes), never the records table', async () => {
     expect(await deleteOnServer(ordinary, 'r1')).toEqual({ kind: 'deleted' });
-    expect(server.calls).toEqual(['delete records r1 m1']);
-    server.deleted = [];
+    expect(server.calls).toEqual(['rpc record_delete m1 r1', 'read unified_records r1']);
+    expect(server.calls.some((call) => call.startsWith('delete '))).toBe(false);
+    // The row is still there after the call: nothing was deleted.
+    server.readRow = { id: 'r1' };
     expect(await deleteOnServer(ordinary, 'r1')).toEqual({ kind: 'refused', code: null });
   });
 
   it('a coded refusal is refused; a failed request is no answer, never deleted', async () => {
-    server.deleteError = { code: '23503', message: 'violates foreign key constraint' };
+    server.rpcError = { code: '42501', message: 'Permission required to delete this record' };
+    expect(await deleteOnServer(ordinary, 'r1')).toEqual({ kind: 'refused', code: '42501' });
+    server.rpcError = { code: '23503', message: 'violates foreign key constraint' };
     expect(await deleteOnServer(ordinary, 'r1')).toEqual({ kind: 'refused', code: '23503' });
-    server.deleteError = { code: '', message: 'TypeError: Failed to fetch' };
+    server.rpcError = { code: '', message: 'TypeError: Failed to fetch' };
     expect(await deleteOnServer(ordinary, 'r1')).toEqual({ kind: 'offline' });
   });
 

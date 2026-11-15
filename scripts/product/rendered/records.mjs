@@ -557,7 +557,26 @@ async function checkDeleteHonesty(page, origin, width) {
     await confirm.getByText('جارٍ الحذف…').first().waitFor({ state: 'visible' }).catch(() => { throw new Error(`${label}: the question is not busy while the server answers`); });
     await confirm.waitFor({ state: 'detached' });
     await target.waitFor({ state: 'detached' });
-    if (await page.evaluate(() => window.recordsPreview.deletes.length) !== 1) throw new Error(`${label}: the server was not asked once`);
+    const asks = await page.evaluate(() => window.recordsPreview.deletes);
+    if (asks.length !== 1) throw new Error(`${label}: the server was not asked once`);
+    // DHIF-RV-1: an ordinary record type (the samples) is deleted through record_delete, which applies the grants.
+    if (asks[0].call !== 'record_delete') throw new Error(`${label}: the sample delete did not go through record_delete (${JSON.stringify(asks[0])})`);
+  }
+  // DHIF-RV-1: a second record type with the delete grant (a follow-up routing did not assign) is deleted the same
+  // way, and the row goes.
+  {
+    await open(page, origin, width, '?list=followups');
+    await page.locator('[data-model="followups"]').waitFor({ state: 'visible' });
+    await showAs(page, 'جدول');
+    const row = page.locator('[data-record-row]').filter({ has: page.locator('button[aria-label^="حذف "]:not([aria-disabled="true"])') }).first();
+    const rowId = await row.getAttribute('data-record-row');
+    await row.locator('button[aria-label^="حذف "]').click();
+    const confirm = page.getByRole('dialog', { name: 'حذف السجل' });
+    await confirm.getByRole('button', { name: 'حذف السجل نهائياً', exact: true }).click();
+    await confirm.waitFor({ state: 'detached' });
+    await page.locator(`[data-record-row="${rowId}"]`).waitFor({ state: 'detached' });
+    const asks = await page.evaluate(() => window.recordsPreview.deletes);
+    if (asks.length !== 1 || asks[0].call !== 'record_delete' || asks[0].recordId !== rowId) throw new Error(`${label}: the follow-up delete did not go through record_delete (${JSON.stringify(asks)})`);
   }
   // Refused (row rules), linked (23503) and no answer: the row stays where it was and the question says why.
   for (const [mode, words] of [['refused', 'لا تملك صلاحية حذفه'], ['linked', 'سجلات أخرى مرتبطة به'], ['offline', 'تعذّر الاتصال']]) {

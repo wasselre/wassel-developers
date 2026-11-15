@@ -5,8 +5,9 @@
  *   its delete (ON DELETE RESTRICT). That record is not readable in the browser; routing writes allocation_day and
  *   routing_reason on the follow-up itself, so those mark it, and «حذف» is held with its reason.
  * - The store's delete (appStore deleteRecord) removes the row at once and treats a delete the row rules turned into
- *   nothing as done. So the screens delete on the server first and wait for its answer (deleteOnServer); only a
- *   confirmed delete is then removed locally, through the store (its own server delete is then a 0-row no-op).
+ *   nothing as done. So the screens delete on the server first, through record_delete for every record type, and
+ *   wait for its answer (deleteOnServer); only a confirmed delete is then removed locally, through the store (its own
+ *   server delete is then a 0-row no-op).
  */
 import { supabase } from '@/lib/supabase';
 import { useAppStore } from '@/stores/appStore';
@@ -66,13 +67,18 @@ export type DeleteOutcome =
   /** No answer: the connection failed. Nothing is claimed. */
   | { kind: 'offline' };
 
-type ServerDelete = (model: Pick<AppModel, 'id' | 'is_hardcoded'>, recordId: string) => Promise<DeleteOutcome>;
+type ServerError = { code?: string | null; message?: string } | null;
+/** The two server calls a delete makes, so a preview can answer them in the page. */
+export interface DeleteServer {
+  recordDelete: (args: { p_model_id: string; p_id: string }) => Promise<{ error: ServerError }>;
+  readBack: (recordId: string) => Promise<{ data: { id: string } | null; error: ServerError }>;
+}
 
-let previewDelete: ServerDelete | null = null;
-/** Previews answer the server's delete in the page (never the network). */
-export function installServerDeletePreview(fn: ServerDelete) {
+let previewServer: DeleteServer | null = null;
+/** Previews answer the server's record_delete and read-back in the page (never the network). */
+export function installServerDeletePreview(server: DeleteServer) {
   if (!import.meta.env.DEV && import.meta.env.MODE !== 'test') throw new Error('Preview fixtures are development-only');
-  previewDelete = fn;
+  previewServer = server;
 }
 
 /** A PostgREST error carries a code; a failed request (no answer) does not. */
@@ -84,28 +90,26 @@ function outcomeOf(error: { code?: string | null; message?: string } | null): De
 }
 
 /**
- * Deletes on the server and waits for its answer, as the store does: ordinary record types through the records table
- * (asking it to return the deleted row, so a delete the row rules turned into nothing reads as refused), built-in
- * ones through record_delete, then reading unified_records to see the row is gone (record_delete says nothing when it
- * left the row).
+ * Deletes on the server and waits for its answer (DHIF-RV-1): every record type goes through record_delete, which
+ * applies the role's delete grant and its own/team scope (app_private.record_allowed) and refuses with 42501; a
+ * direct delete on the records table is open only to the service role, so it left every other person's delete at
+ * 0 rows. Then unified_records is read to see the row is gone (record_delete says nothing when it left the row).
  */
 export async function deleteOnServer(model: Pick<AppModel, 'id' | 'is_hardcoded'>, recordId: string): Promise<DeleteOutcome> {
-  if (previewDelete) return previewDelete(model, recordId);
-  if (!supabase) return { kind: 'offline' };
+  const client = supabase;
+  const server: DeleteServer | null = previewServer ?? (client ? {
+    recordDelete: async (args) => client.rpc('record_delete', args),
+    readBack: async (id) => client.from('unified_records').select('id').eq('id', id).maybeSingle(),
+  } : null);
+  if (!server) return { kind: 'offline' };
   try {
-    if (model.is_hardcoded) {
-      const { error } = await supabase.rpc('record_delete', { p_model_id: model.id, p_id: recordId });
-      const failed = outcomeOf(error);
-      if (failed) return failed;
-      const read = await supabase.from('unified_records').select('id').eq('id', recordId).maybeSingle();
-      const unread = outcomeOf(read.error);
-      if (unread) return unread;
-      return read.data ? { kind: 'refused', code: null } : { kind: 'deleted' };
-    }
-    const { data, error } = await supabase.from('records').delete().eq('id', recordId).eq('model_id', model.id).select('id');
+    const { error } = await server.recordDelete({ p_model_id: model.id, p_id: recordId });
     const failed = outcomeOf(error);
     if (failed) return failed;
-    return Array.isArray(data) && data.length > 0 ? { kind: 'deleted' } : { kind: 'refused', code: null };
+    const read = await server.readBack(recordId);
+    const unread = outcomeOf(read.error);
+    if (unread) return unread;
+    return read.data ? { kind: 'refused', code: null } : { kind: 'deleted' };
   } catch {
     return { kind: 'offline' };
   }

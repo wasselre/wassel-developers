@@ -161,16 +161,24 @@ if (params.get('list') === 'followups' && followupsModel && clientsModel) {
     } as AppRecord);
   }
 }
-// The server's delete is answered here, after a moment: confirmed, or refused, linked or no answer.
-const deleteAsks: Array<{ modelId: string; recordId: string; builtIn: boolean }> = [];
-installServerDeletePreview(async (model, recordId) => {
-  deleteAsks.push({ modelId: model.id, recordId, builtIn: !!model.is_hardcoded });
-  await new Promise((resolve) => { setTimeout(resolve, 600); });
-  const mode = params.get('delete');
-  if (mode === 'refused') return { kind: 'refused', code: null };
-  if (mode === 'linked') return { kind: 'refused', code: '23503' };
-  if (mode === 'offline') return { kind: 'offline' };
-  return { kind: 'deleted' };
+// The server's delete is answered here, after a moment (0.6 s), so the busy question shows.
+const deleteAsks: Array<{ call: string; modelId: string; recordId: string }> = [];
+// DHIF-RV-1: the page answers the same two calls the app makes, record_delete then the read-back, so the real path
+// runs: confirmed (the row is gone), refused (no error, the row stays), linked (23503), no answer (a failed request),
+// or, without the delete grant (?nodelete=1), 42501.
+const serverGone = new Set<string>();
+installServerDeletePreview({
+  recordDelete: async ({ p_model_id: modelId, p_id: recordId }) => {
+    deleteAsks.push({ call: 'record_delete', modelId, recordId });
+    await new Promise((resolve) => { setTimeout(resolve, 600); });
+    const mode = params.get('delete');
+    if (params.get('nodelete') === '1') return { error: { code: '42501', message: 'Permission required to delete this record' } };
+    if (mode === 'linked') return { error: { code: '23503', message: 'violates foreign key constraint' } };
+    if (mode === 'offline') return { error: { code: '', message: 'TypeError: Failed to fetch' } };
+    if (mode !== 'refused') serverGone.add(recordId);
+    return { error: null };
+  },
+  readBack: async (recordId) => ({ data: serverGone.has(recordId) ? null : { id: recordId }, error: null }),
 });
 if (params.get('viewscope') === 'own') fixture.access.workspaces[0]!.permissions['samples.view'] = 'own';
 // ?nodelete=1: may view and change the samples but not delete them (DHI-BW-3).

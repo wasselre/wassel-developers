@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { useAppStore } from '@/stores/appStore';
 import DateTimePicker from '@/pages/Records/components/DateTimePicker';
 import GoogleTransparency from './GoogleTransparency';
+import MetaAccountOverview from './MetaAccountOverview';
 import { platformLabel } from '../connections/model';
 
 export interface SpendStatementRow {
@@ -131,6 +132,8 @@ export default function SpendPage() {
       </div>
       <Link className="app-btn" to="/m/campaigns">{text('العودة إلى الحملات', 'Back to campaigns')}</Link>
     </div>
+
+    <MetaAccountOverview />
 
     <section className="rounded-2xl border border-[rgba(107,66,38,0.14)] bg-white p-4 md:p-6" aria-labelledby="spend-range-title">
       <h2 id="spend-range-title" className="text-xl font-bold text-[#302820]">{text('الفترة', 'Date range')}</h2>

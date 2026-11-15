@@ -18,3 +18,26 @@ describe('Meta management HTTP budgets', () => {
     expect(change).not.toHaveBeenCalled();
   });
 });
+
+describe('Meta billing overview HTTP (B23)', () => {
+  const get = (query: string) => new Request(`https://app.invalid/api/meta${query}`, { headers: { Authorization: 'Bearer test' } });
+
+  it('asks for the Meta billing permission and answers the overview', async () => {
+    const authorize = vi.fn(async () => {});
+    const billing = vi.fn(async () => ({ state: 'off' as const }));
+    const response = await metaHttp(get('?view=billing'), { authorize, billing });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ state: 'off' });
+    expect(authorize).toHaveBeenCalledWith(expect.any(Request), [['marketing', 'ads.meta_billing']]);
+    expect(billing).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a billing view with a campaign or a search', async () => {
+    const billing = vi.fn();
+    for (const query of ['?view=billing&campaign_id=00000000-0000-4000-8000-000000000000', '?view=billing&q=x']) {
+      const response = await metaHttp(get(query), { authorize: vi.fn(async () => {}), billing });
+      expect(response.status).toBe(400);
+    }
+    expect(billing).not.toHaveBeenCalled();
+  });
+});

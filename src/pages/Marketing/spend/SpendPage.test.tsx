@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('@/lib/supabase', () => ({ supabase: { rpc: vi.fn() } }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: <T,>(select: (state: { language: string }) => T) => select({ language: 'ar' }) }));
 vi.mock('./GoogleTransparency', () => ({ default: () => null }));
+vi.mock('./MetaAccountOverview', () => ({ default: () => null }));
 vi.mock('@/pages/Records/components/DateTimePicker', () => ({
   default: ({ value, onChange }: { value: string; onChange: (next: string) => void }) => <input data-picker aria-label="date" value={value} onChange={event => onChange(event.target.value)} />,
 }));

@@ -226,6 +226,14 @@ export class MetaMarketingClient {
     });
   }
 
+  /**
+   * B23: the account's money and payment fields, one GET with a reviewed field list
+   * (src/lib/isolation/metaBilling.ts permits only those two lists, and only while its switch is on).
+   */
+  async getAdAccountBilling(fields: string): Promise<MetaAdAccountBilling> {
+    return this.request<MetaAdAccountBilling>('GET', this.act, { fields });
+  }
+
   async verifySystemUserToken(): Promise<boolean> {
     const { data } = await this.request<{ data: { app_id: string; type: string; is_valid: boolean; scopes?: string[]; expires_at?: number; data_access_expires_at?: number } }>(
       'GET', 'debug_token', { input_token: this.cfg.token }, `${this.cfg.appId}|${this.cfg.appSecret}`,
@@ -474,6 +482,19 @@ export interface MetaAdAccount {
   timezone_name?: string;
   amount_spent?: string;
   business_name?: string;
+}
+
+/** Ad Account reference (read 2026-11-15): numeric strings, except the two status codes and the details object. */
+export interface MetaAdAccountBilling {
+  id?: string;
+  currency?: string;
+  amount_spent?: string;
+  spend_cap?: string;
+  balance?: string;
+  account_status?: number;
+  disable_reason?: number;
+  funding_source?: string;
+  funding_source_details?: { id?: string; type?: number; display_string?: string } & Record<string, unknown>;
 }
 
 export interface MetaCampaign {

@@ -25,6 +25,7 @@ import { campaignMetaConfig, MetaConfigUnavailable } from './_lib/meta/managed.j
 import { metaAdAccountPickerEnabled } from '../src/lib/isolation/socialConnect.js';
 import { runInsightsSync, type InsightsDb, type Trigger } from './_lib/meta/insights/sync.js';
 import { closeDueHolds, settleMetaDailyRows } from './_lib/ads/billing.js';
+import { chargeMetaClientFees } from './_lib/meta/clientFee.js';
 
 export const config = { runtime: 'nodejs', maxDuration: 60 };
 
@@ -65,7 +66,11 @@ export function insightsDatabase(svc: NonNullable<ReturnType<typeof makeServiceC
       await call('app_meta_insights_finish', { p_lease: lease, p_status: r.status, p_since: r.since, p_until: r.until, p_counts: r.counts,
         p_warnings: r.warnings, p_error: r.error, p_retry_seconds: r.retrySeconds, p_backfilled_from: r.backfilledFrom });
     },
-    afterCampaignDaily: async ({ rows }) => { await settleMetaDailyRows(svc, rows); },
+    afterCampaignDaily: async ({ rows }) => {
+      await settleMetaDailyRows(svc, rows);
+      // B23: Wassel's fee on a client-owned account's real spend; nothing happens while its switch is off.
+      await chargeMetaClientFees(svc, rows);
+    },
     afterImport: async () => {
       await call('app_marketing_rules_after_import', {});
       // Final settlement runs after every import, whether or not this window brought campaign rows: an ended

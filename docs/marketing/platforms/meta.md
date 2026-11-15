@@ -858,3 +858,73 @@ Sources (read 2026-11-11):
 10. Decide the **HOUSING special ad category** policy for Saudi real-estate campaigns (§6.3).
 
 Until steps 1–4 are done, only role-holders (admins, developers, testers) of the app can connect their own Pages and ad accounts.
+
+---
+
+## 9. Option (b): the client's card pays Meta, from a pop-up inside Wassel (B23, read 2026-11-15)
+
+Owner decision, 15 November 2026 (`Docs/build-plans/meta-credit-lines.md`, top): clients connect their own Meta
+accounts; **Meta bills the client directly on the client's own payment method**; Wassel shows an overview of
+budgets, spend and payment state and opens Meta's own pop-ups when the client must act. **Wassel does not pay
+Meta** (option (a) stays off, `config/ads-billing.json`). Whether Wassel charges a fee on real spend is
+**not decided**: it is built behind its own switch, off.
+
+Sources (read **2026-11-15**, `?locale=en_US` where the page takes it):
+- FB.ui reference: https://developers.facebook.com/docs/javascript/reference/FB.ui?locale=en_US
+- JavaScript SDK quickstart: https://developers.facebook.com/docs/javascript/quickstart?locale=en_US
+- Facebook Login for the web (allowed domains): https://developers.facebook.com/docs/facebook-login/web?locale=en_US
+- Ad Account reference: https://developers.facebook.com/docs/marketing-api/reference/ad-account?locale=en_US
+- 2018 announcement of the dialog: https://developers.facebook.com/ads/blog/post/2018/10/02/ads-dialog-widget-payments
+- Business Management APIs (the FB.ui reference's link target): https://developers.facebook.com/docs/marketing-api/business-manager-api?locale=en_US
+- Old guide: https://developers.facebook.com/docs/marketing-apis/guides/javascript-ads-dialog-for-payments → **HTTP 404** on 2026-11-15.
+
+### 9.1 The Ads Payments dialog (`FB.ui`)
+| Item | What the docs say | Source |
+|---|---|---|
+| Call shape | `FB.ui(params, function(response))`. `method` is required ("The UI dialog that is being invoked"). The callback "is called whenever the UI dialog is closed, either by success, cancellation, or errors" (default `null`). Each dialog has its own parameters in its own reference. | FB.ui reference |
+| Dialog listed | "Ads Payments" is among the 12 dialogs listed, described as letting people add payment methods to their ad account from your app. **No deprecation note.** It names no `method` value and no parameters; it links to the Business Management APIs page (`#paydialog`). | FB.ui reference |
+| Link target | The Business Management APIs page has **no** payment-dialog section any more (only a link to billing / credit resources). | Business Management APIs |
+| Parameters used | `FB.ui({ account_id: '<ACCOUNT-ID>', display: 'popup', method: 'ads_payment' })`; the sample's id has **no `act_` prefix**; tie the call to a button click; insert the SDK "including your own app ID". The callback's contents are **NOT IN DOCS**. | 2018 announcement |
+| After the dialog | "If the fields are not present in the response, no payment method has been added to the account" (`funding_source`, `funding_source_details`). | 2018 announcement |
+| SDK | Script `https://connect.facebook.net/en_US/sdk.js`, `async`, `defer`, `crossorigin="anonymous"`; `FB.init({ appId, xfbml, version })`; the sample uses `version: 'v27.0'`. Wassel passes its pinned `graphVersion` (§0, `v26.0`). | Quickstart |
+| Allowed domains | In the App Dashboard → Facebook Login → Settings → **Client OAuth Settings**: turn on **Login with JavaScript SDK** and add the page's domain under **Allowed Domains for JavaScript SDK**. "Only https pages are supported for authentication actions with the Facebook JavaScript SDK." | Facebook Login for the web |
+
+**NOT CONFIRMED:** the dialog is listed but its own guide is gone (404). Whether it still opens, and whether it
+works for ad accounts in Saudi Arabia, has not been observed. Test it on Wassel's own test ad account first.
+
+### 9.2 The fields read after the pop-up closes: `GET /<V>/act_{id}?fields=…`
+One GET, with exactly `currency,amount_spent,spend_cap,balance,account_status,disable_reason,funding_source,funding_source_details`.
+If Meta refuses it with a permissions error (code 10 or 200), the same GET is repeated once without
+`funding_source_details`, and the payment state is then "unknown" (the client's person lacks the MANAGE task).
+
+| Field | Type | What the reference says |
+|---|---|---|
+| `currency` | string | The account's currency (ISO 4217 on create). |
+| `amount_spent` | numeric string | "Current amount spent by the account with respect to `spend_cap`. Or total amount in the absence of `spend_cap`." Unit: **NOT IN DOCS**; Wassel reads it in the currency's offset units like `spend_cap` (§6.1). **NOT CONFIRMED**: compare with Ads Manager on the test account. |
+| `spend_cap` | numeric string | Maximum the account can spend; delivery stops at it. Read in "basic unit of the currency, for example 'cents' for USD" (the update parameter says standard denomination: CONFLICT, §6.1). **`0` means no spending cap.** |
+| `balance` | numeric string | "Bill amount due for this Ad Account." Unit: **NOT IN DOCS**; read like `spend_cap`. **NOT CONFIRMED.** |
+| `account_status` | uint32 | 1 ACTIVE, 2 DISABLED, 3 UNSETTLED, 7 PENDING_RISK_REVIEW, 8 PENDING_SETTLEMENT, 9 IN_GRACE_PERIOD, 100 PENDING_CLOSURE, 101 CLOSED, 201 ANY_ACTIVE, 202 ANY_CLOSED. |
+| `disable_reason` | uint32 | 0 NONE … 15 COMPROMISED_AD_ACCOUNT (1 ADS_INTEGRITY_POLICY, 3 RISK_PAYMENT, 7 PERMANENT_CLOSE, 9 UNUSED_ACCOUNT). Read, not shown yet. |
+| `funding_source` | numeric string | ID of the payment method. "Without one, ads can still be created but will not deliver." **Not available if the account is disabled.** |
+| `funding_source_details` | FundingSourceDetails | `ID`, `COUPON`, `COUPONS`, `AMOUNT`, `CURRENCY`, `EXPIRATION`, `TYPE` (0 UNSET … 20 STORED_BALANCE; 1 CREDIT_CARD, 4 FACEBOOK_EXTENDED_CREDIT). **Needs the `MANAGE` task on that ad account.** |
+
+Permissions: the reference names none for the node. The token is the client's system-user token chosen
+through B7 (`ads_management`, `business_management`, §2), and the person who connected must hold **MANAGE**.
+
+Payment state Wassel shows (`src/lib/metaBilling/overview.ts`):
+- **has a payment method:** `funding_source` is a positive id, or `funding_source_details` has a TYPE other than 0 (or an id);
+- **none:** both missing on an open account (`account_status` not 2, 100 or 101) read **with** the details;
+- **unknown:** the account is disabled or closing, or the details could not be read (MANAGE missing), or the answer is odd.
+
+### 9.3 How Wassel builds it (all off)
+| Switch (code, `src/lib/isolation/metaBilling.ts`) | Environment | What it opens |
+|---|---|---|
+| `overviewEnabled` | `APP_META_BILLING_ENABLED=true` | `/api/meta?view=billing` (permission `ads.meta_billing`) reads the account with the GET in 9.2; egress `permitsMetaBillingRead` admits only those two field lists on the bound account, plus `appsecret_proof`. Campaign budgets and spend come from what Wassel already imports (`app_meta_objects`, `app_meta_insights_total`). |
+| `paymentDialogEnabled` | `VITE_META_PAYMENT_DIALOG_ENABLED=true`, `VITE_META_APP_ID` (public), `VITE_META_PAYMENT_DIALOG_ORIGIN` | «إضافة وسيلة دفع» on `/m/spend` loads the SDK **on click only** and calls `FB.ui({ method: 'ads_payment', account_id, display: 'popup' })`, only when the page's origin equals the one registered origin; then it re-reads 9.2. |
+| `metaClientFeeEnabled` | `APP_META_CLIENT_FEE_ENABLED=true` | After each Insights import, `app_ad_client_fee_record` charges the wallet **only** Wassel's `ads_spend` margin on a client-owned account's daily spend (migration `20261112301700_meta_client_billing.sql`); `/m/spend` lists spend and fee separately. Riyal accounts only; a Wassel-paid (held) campaign is never also charged here. **Owner has not decided.** |
+
+### 9.4 What the owner must do in the Meta app before the pop-up works
+App **Wassel Marketing**, App ID `2643950019445026` (today its JavaScript SDK login is **off** and the allowed domains list is **empty**):
+1. App Dashboard → Facebook Login (for Business) → Settings → Client OAuth Settings → **Login with JavaScript SDK: Yes**.
+2. Add the one Wassel HTTPS domain the pop-up opens from under **Allowed Domains for JavaScript SDK**. Each company runs at its own address, so either register each company address that should offer the button (and set `VITE_META_PAYMENT_DIALOG_ORIGIN` to it on that deployment), or host the opener on one shared Wassel domain such as the connect relay (not built: the relay is claimed by another session).
+3. Then a reviewed change turns on `paymentDialogEnabled` / `overviewEnabled` and the deployment's variables; test on Wassel's own test ad account with a test card before any client.

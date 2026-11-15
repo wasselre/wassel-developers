@@ -9,6 +9,7 @@ import { changeRequest, recheckRequest, savedAudiences } from './management.js';
 import { validMetaId, type ManagedChange } from '../../../src/lib/metaConnection/management.js';
 import { hasAnyPermission, type Need } from '../workspaceAccess.js';
 import { PreflightBlocked } from '../marketingCompliance/assertPreflight.js';
+import { metaBillingOverview } from './billingOverview.js';
 
 function userDatabase(req: Request) {
   const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
@@ -25,6 +26,8 @@ const CONNECTION: Need[] = [['technical', 'connections.view'], ['marketing', 'ca
 const VIEW: Need[] = [['marketing', 'campaigns.view']];
 const PUSH: Need[] = [['marketing', 'campaigns.push']];
 const AUDIENCES: Need[] = [['marketing', 'campaigns.manage']];
+// B23: the client-owned account's money and payment state, and the button that opens Meta's payment pop-up.
+const BILLING: Need[] = [['marketing', 'ads.meta_billing']];
 const CHANGE_NEEDS: Record<string, Need[]> = {
   object_pause: PUSH,
   object_rename: PUSH,
@@ -43,7 +46,8 @@ const defaults = { authorize, check: checkMetaConnection,
   campaign: (req: Request, id: string, action: 'status' | 'create' | 'retry' | 'recheck') => campaignRequest(userDatabase(req), id, action),
   change: async (req: Request, metaId: string, change: ManagedChange) => changeRequest(metaId, change, (await verifySupabaseJWT(req)).userId),
   recheck: (_req: Request, id: string) => recheckRequest(id),
-  audiences: () => savedAudiences() };
+  audiences: () => savedAudiences(),
+  billing: () => metaBillingOverview() };
 export async function metaHttp(req: Request, dependencies: Partial<typeof defaults> = {}): Promise<Response> {
   const deps = { ...defaults, ...dependencies };
   const reply = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -52,7 +56,7 @@ export async function metaHttp(req: Request, dependencies: Partial<typeof defaul
   const id = url.searchParams.get('campaign_id');
   const view=url.searchParams.get('view');
   if ([...url.searchParams.keys()].some(key => !['campaign_id','view','q'].includes(key)) || [...url.searchParams.keys()].some(key=>url.searchParams.getAll(key).length>1)
-    || (view!==null&&!['workflow','options','audiences'].includes(view))||(view==='audiences'&&id!==null)||((view&&view!=='audiences'||url.searchParams.has('q'))&&!id)||(url.searchParams.has('q')&&view!=='options')
+    || (view!==null&&!['workflow','options','audiences','billing'].includes(view))||((view==='audiences'||view==='billing')&&id!==null)||((view&&view!=='audiences'&&view!=='billing'||url.searchParams.has('q'))&&!id)||(url.searchParams.has('q')&&view!=='options')
     || (id !== null && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))) return reply({ error: 'Unsupported connection request.' }, 400);
   try {
     // The permission depends on the action, so the body is read before it is judged.
@@ -60,7 +64,7 @@ export async function metaHttp(req: Request, dependencies: Partial<typeof defaul
     let parsed: unknown;
     try { parsed = raw ? JSON.parse(raw) : undefined; } catch { parsed = undefined; }
     const asked = parsed && typeof parsed === 'object' ? String((parsed as { action?: unknown }).action) : '';
-    await deps.authorize(req, req.method === 'POST' ? CHANGE_NEEDS[asked] ?? PUSH : view === 'audiences' ? AUDIENCES : id ? VIEW : CONNECTION);
+    await deps.authorize(req, req.method === 'POST' ? CHANGE_NEEDS[asked] ?? PUSH : view === 'audiences' ? AUDIENCES : view === 'billing' ? BILLING : id ? VIEW : CONNECTION);
     if (req.method === 'POST') {
       if (url.search || !req.headers.get('content-type')?.startsWith('application/json')) return reply({ error: 'Unsupported campaign request.' }, 400);
       if (parsed === undefined) return reply({ error: 'Invalid campaign request.' }, 400);
@@ -85,6 +89,7 @@ export async function metaHttp(req: Request, dependencies: Partial<typeof defaul
       return reply(await deps.campaign(req, body.campaign_id, body.action === 'create_paused' ? 'create' : body.action === 'retry_paused' ? 'retry' : 'recheck'));
     }
     if(view==='audiences')return reply({audiences:await deps.audiences()});
+    if(view==='billing')return reply(await deps.billing());
     if(id&&view)return reply(await deps.workflow(req,id,view==='workflow'?'status':'options',url.searchParams.has('q')?{q:url.searchParams.get('q')}:{}));
     if (id) return reply(await deps.campaign(req, id, 'status'));
     return reply(await deps.check());

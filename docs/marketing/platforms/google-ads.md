@@ -145,7 +145,11 @@ are switched on.
 
 The customer is stored with display name `"<descriptive name> (123-456-7890)"`, or the dashed id when it has
 no name. A customer whose search fails (for example a cancelled account) is still listed by its dashed id,
-marked unreadable, and cannot be chosen.
+marked unreadable ("Google did not share this account's details. Reconnect, or contact Wassel if this
+continues."), and cannot be chosen. A customer the team disconnected stays disconnected when a later sign-in
+lists it again; customers disconnected together with their Google sign-in come back with the next sign-in.
+A temporary renewal failure is reported as "Google could not be reached; this will be retried." and never as a
+reconnect.
 
 **Manager accounts:** Wassel marks them "manager, not usable for campaigns" and does not list their client
 accounts. This was chosen over walking `customer_client` because it is the simpler correct option: a
@@ -157,6 +161,9 @@ Google login to the client account directly (or a later round adds `customer_cli
 as "the account Wassel runs Google campaigns on" (`/api/connect/google-ads-account`, Marketing
 `marketing.connections_manage`, `paid_ads` module; stored in `app_google_ads_campaign_account`). A switch is
 refused while Google campaigns hold wallet money. B14/B18 read this choice.
+**Note for B14:** the Google Ads adapter still takes the customer from the campaign's `settings.customer_id`
+(`ad_account_id`); B14 must enforce `app_google_ads_campaign_account` so a client-owned campaign runs only on the
+chosen customer.
 
 ### Renewal (B13 round 1)
 

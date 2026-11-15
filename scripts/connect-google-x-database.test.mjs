@@ -194,4 +194,21 @@ describe('Google and X Connect tokens (B13)', () => {
     expect(Number(await scalar('select count(*) from app_google_ads_customer_details where connection_id=$1', [customerBefore.id]))).toBe(0);
     expect(await byExternal('customer', '4444444444')).toBeDefined();
   });
+
+  it('a new sign-in keeps a customer the team disconnected, and brings back those disconnected with the sign-in (N2)', async () => {
+    const third = await upsert('google_ads', 'login', '300000000000000000003', bundle('g3', 'r3'), future);
+    await service(() => call('app_google_ads_login_customers_replace', third, JSON.stringify([customer('8888888888'), customer('8888888889')])));
+    const dropped = await byExternal('customer', '8888888888');
+    await service(() => call('app_social_connection_disconnect', dropped.id));
+    await service(() => call('app_google_ads_login_customers_replace', third, JSON.stringify([customer('8888888888'), customer('8888888889')])));
+    expect(await byExternal('customer', '8888888888')).toMatchObject({ health: 'revoked' });
+    expect(await byExternal('customer', '8888888889')).toMatchObject({ health: 'connected' });
+
+    await service(() => call('app_social_connection_disconnect', third));
+    expect(await byExternal('customer', '8888888889')).toMatchObject({ health: 'revoked', health_detail: 'Disconnected with its Google sign-in.' });
+    await upsert('google_ads', 'login', '300000000000000000003', bundle('g3b', 'r3b'), future);
+    await service(() => call('app_google_ads_login_customers_replace', third, JSON.stringify([customer('8888888888'), customer('8888888889')])));
+    expect(await byExternal('customer', '8888888889')).toMatchObject({ health: 'connected', health_detail: null });
+    expect(await byExternal('customer', '8888888888')).toMatchObject({ health: 'revoked' });
+  });
 });

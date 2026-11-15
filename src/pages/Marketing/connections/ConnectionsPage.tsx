@@ -50,6 +50,7 @@ function ConnectionCard({
   onConnect,
   onDisconnect,
   reconnectAnyway = false,
+  connectedBy,
 }: {
   card: ConnectionCardDefinition;
   rows: Connection[];
@@ -62,6 +63,8 @@ function ConnectionCard({
   onDisconnect: (connection: Connection) => void;
   /** B7: the Meta login is stored but its ad accounts are missing or need reconnecting, so offer Reconnect anyway. */
   reconnectAnyway?: boolean;
+  /** The team member who connected a row, from the team list already loaded (N1); null when unknown. */
+  connectedBy?: (connection: Connection) => string | null;
 }) {
   const text = (arabic: string, english: string) => ar ? arabic : english;
   const { live: accounts, revoked } = splitRevoked(cardAccounts(card, rows));
@@ -90,6 +93,7 @@ function ConnectionCard({
           <span className="text-sm font-bold text-charcoal">{statusLabel(connectionStatus([account]), ar)}</span>
         </div>
         {account.mode === 'client_owned' && <p className="mt-2 text-sm font-bold text-chocolate">{text('حساب الشركة الخاص', 'Company-owned account')}</p>}
+        {connectedBy?.(account) && <p className="mt-1 text-sm text-chocolate">{text('ربطه: ', 'Connected by ')}<bdi>{connectedBy(account)}</bdi></p>}
         {account.health_detail && <p className="mt-2 text-sm leading-6 text-charcoal"><bdi>{healthDetailText(account.health_detail, ar)}</bdi></p>}
         {controls && <Button type="button" variant="ghost" className="mt-2 min-h-11 px-3" disabled={Boolean(busy)} onClick={() => onDisconnect(account)}>
           {text('فصل الحساب', 'Disconnect')}
@@ -122,6 +126,13 @@ export default function ConnectionsPage() {
   const ar = useAppStore(state => state.language === 'ar');
   const text = (arabic: string, english: string) => ar ? arabic : english;
   const canManage = useHas('marketing', 'marketing.connections_manage');
+  const team = useAppStore(state => state.users);
+  // connected_by is the signed-in person's auth id (api/connect/callback.ts); names come from the loaded team list.
+  const connectedBy = useCallback((connection: Connection): string | null => {
+    if (!connection.connected_by) return null;
+    const member = (team ?? []).find(user => user.auth_uid === connection.connected_by || user.id === connection.connected_by);
+    return member ? (ar ? member.name_ar : member.name_en) || null : null;
+  }, [team, ar]);
   const canCheckLegacy = useHas('marketing', 'campaigns.view');
   const [rows, setRows] = useState<Connection[] | null>(null);
   const [legacy, setLegacy] = useState<MetaConnectionStatus | null>(null);
@@ -267,7 +278,7 @@ export default function ConnectionsPage() {
     </section>}
     {rows && !loading && <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
       {CONNECTION_CARDS.map(card => <ConnectionCard key={card.key} card={card} rows={rows} ar={ar} canManage={canManage} primary={card.key === primaryKey} busy={busy} onConnect={card => void connect(card)} onDisconnect={setDisconnecting}
-        reconnectAnyway={card.key === 'meta' && showAdAccountPicker && Boolean(pickerSummary?.needsReconnect)} />)}
+        reconnectAnyway={card.key === 'meta' && showAdAccountPicker && Boolean(pickerSummary?.needsReconnect)} connectedBy={connectedBy} />)}
     </div>}
     {rows && showAdAccountPicker && metaCard && <MetaAdAccountPicker key={pickerKey} ar={ar} canManage={canManage}
       onReconnect={() => void connect(metaCard)} reconnecting={busy === 'connect:meta'}

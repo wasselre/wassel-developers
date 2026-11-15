@@ -90,4 +90,16 @@ describe('Google Ads account choice (B13)', () => {
     expect(buttons(renderer, 'استخدم هذا الحساب لحملاتك')[0]!.props.disabled).toBe(true);
     expect(all(renderer)).toContain('«إدارة الحسابات المتصلة»');
   });
+
+  it('offers Reconnect Google when an account needs its Google connection reconnected (UI-4)', async () => {
+    state.accounts = [account('7890', { connected: false })];
+    const renderer = await render();
+    expect(buttons(renderer, 'استخدم هذا الحساب لحملاتك')[0]!.props.disabled).toBe(true);
+    const reconnectButtons = buttons(renderer, 'إعادة ربط Google');
+    expect(reconnectButtons).toHaveLength(1);
+    await act(async () => { reconnectButtons[0]!.props.onClick(); });
+    expect(reconnect).toHaveBeenCalledOnce();
+    state.accounts = [account('7890')];
+    expect(buttons(await render(), 'إعادة ربط Google')).toHaveLength(0);
+  });
 });

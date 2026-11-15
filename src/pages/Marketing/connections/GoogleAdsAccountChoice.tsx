@@ -17,7 +17,7 @@ type Pair = [string, string];
 
 const FAILURES: Record<string, Pair> = {
   manager_account: ['لم يُختر الحساب: هذا حساب مدير، والحملات تعمل على حساب عميل. اختر حساباً آخر.', 'The account was not chosen: this is a manager account, and campaigns run on a client account. Choose another account.'],
-  account_unreadable: ['لم يُختر الحساب: تعذر قراءة تفاصيله من Google. أعد ربط Google ثم اختر مرة أخرى.', 'The account was not chosen: its details could not be read from Google. Reconnect Google, then choose again.'],
+  account_unreadable: ['لم يُختر الحساب: لم تشارك Google تفاصيل هذا الحساب. أعد الربط، أو تواصل مع وصل إذا تكرر ذلك.', 'The account was not chosen: Google did not share this account’s details. Reconnect, or contact Wassel if this continues.'],
   not_connected: ['لم يُختر الحساب: ربطه بـ Google يحتاج إعادة ربط. أعد ربط Google ثم اختر الحساب.', 'The account was not chosen: its Google connection needs reconnecting. Reconnect Google, then choose the account.'],
   choice_not_found: ['لم يُختر الحساب: القائمة تغيّرت منذ فتحها. حدّث القائمة واختر مرة أخرى.', 'The account was not chosen: the list changed since it opened. Refresh it and choose again.'],
   campaigns_active: ['لم يتغير الحساب: حملات Google ما زالت تعمل أو بقي من ميزانيتها. أوقفها أولاً ثم غيّر الحساب.', 'The account did not change: Google campaigns are still running or have budget left. Pause them first, then switch.'],
@@ -75,7 +75,7 @@ export default function GoogleAdsAccountChoice({ ar, canManage, onReconnect, onC
   const reason = (account: GoogleAdsAccountOption): string | undefined => {
     if (!canManage || busy) return undefined;
     if (account.manager) return text('حساب مدير: لا تعمل عليه الحملات.', 'Manager account: campaigns do not run on it.');
-    if (!account.readable) return text('تعذر قراءة تفاصيله من Google. أعد ربط Google.', 'Its details could not be read from Google. Reconnect Google.');
+    if (!account.readable) return text('لم تشارك Google تفاصيل هذا الحساب. أعد الربط، أو تواصل مع وصل إذا تكرر ذلك.', 'Google did not share this account’s details. Reconnect, or contact Wassel if this continues.');
     if (!account.connected) return text('يحتاج إعادة ربط Google.', 'Needs Google reconnected.');
     return undefined;
   };
@@ -104,6 +104,10 @@ export default function GoogleAdsAccountChoice({ ar, canManage, onReconnect, onC
     </div>}
     {accounts && accounts.length === 0 && <div className="mt-4">
       <EmptyState message={text('لا توجد حسابات Google Ads من ربط Google. أعد ربط Google بتسجيل دخول يملك الوصول إلى حساب شركتك.', 'No Google Ads accounts came from the Google connection. Reconnect Google with a login that can open your company’s account.')} />
+      {canManage && <Button tone="secondary" className="mt-2" onClick={onReconnect}>{text('إعادة ربط Google', 'Reconnect Google')}</Button>}
+    </div>}
+    {accounts && accounts.some(account => !account.connected) && <div className="mt-3 rounded-xl bg-[#F6DED8] p-3 text-base text-[#8E2F22]" role="alert">
+      <p>{text('ربط Google يحتاج إعادة ربط قبل اختيار حساب أو تشغيل أي حملة.', 'The Google connection needs reconnecting before an account can be chosen or any campaign can run.')}</p>
       {canManage && <Button tone="secondary" className="mt-2" onClick={onReconnect}>{text('إعادة ربط Google', 'Reconnect Google')}</Button>}
     </div>}
     {accounts && accounts.length > 0 && <ul className="mt-4 space-y-3" aria-label={text('حسابات Google Ads المتاحة', 'Available Google Ads accounts')}>

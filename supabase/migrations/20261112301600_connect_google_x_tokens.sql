@@ -184,7 +184,8 @@ REVOKE ALL ON FUNCTION public.app_social_connection_refresh_release(uuid, uuid, 
 GRANT EXECUTE ON FUNCTION public.app_social_connection_refresh_release(uuid, uuid, text, text) TO service_role;
 
 -- 3. Same as 20261112301500, plus: disconnecting a client's Google login disconnects the customers found
---    through it, and a disconnect drops any refresh lease.
+--    through it (marked as disconnected with the sign-in, so a new sign-in brings them back), and a
+--    disconnect drops any refresh lease.
 CREATE OR REPLACE FUNCTION public.app_social_connection_disconnect(p_id uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE
@@ -215,6 +216,7 @@ BEGIN
          AND a.parent_external_id = v_row.external_id AND a.health <> 'revoked'
     LOOP
       PERFORM public.app_social_connection_disconnect(v_child);
+      UPDATE public.app_social_connections SET health_detail = 'Disconnected with its Google sign-in.' WHERE id = v_child;
     END LOOP;
   END IF;
 END $$;
@@ -308,7 +310,8 @@ GRANT ALL ON public.app_google_ads_campaign_account TO service_role;
 -- Stores the customers one Google login opens: tokenless child rows under the login, with their details.
 -- p_customers: [{"customerId": "1234567890", "displayName": text, "name": text|null, "manager": bool,
 -- "currency": text|null, "readable": bool}]. A Wassel-managed customer is never taken over (it keeps its own
--- token). A customer this login listed before but not now needs reconnecting. Returns the rows stored.
+-- token). A customer the team disconnected stays disconnected (only one disconnected together with its Google
+-- sign-in comes back). A customer this login listed before but not now needs reconnecting. Returns the rows stored.
 CREATE OR REPLACE FUNCTION public.app_google_ads_login_customers_replace(p_login uuid, p_customers jsonb)
 RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
@@ -345,7 +348,13 @@ BEGIN
       'connected', NULL, 'client_owned', v_login.external_id, v_login.connected_by, now())
     ON CONFLICT (platform, account_kind, external_id) DO UPDATE SET
       display_name = EXCLUDED.display_name, scopes = EXCLUDED.scopes, token_secret_name = NULL, token_expires_at = NULL,
-      health = 'connected', health_detail = NULL, mode = 'client_owned', parent_external_id = EXCLUDED.parent_external_id,
+      health = CASE WHEN public.app_social_connections.health = 'revoked'
+                     AND public.app_social_connections.health_detail IS DISTINCT FROM 'Disconnected with its Google sign-in.'
+                    THEN 'revoked' ELSE 'connected' END,
+      health_detail = CASE WHEN public.app_social_connections.health = 'revoked'
+                     AND public.app_social_connections.health_detail IS DISTINCT FROM 'Disconnected with its Google sign-in.'
+                    THEN public.app_social_connections.health_detail END,
+      mode = 'client_owned', parent_external_id = EXCLUDED.parent_external_id,
       connected_by = COALESCE(EXCLUDED.connected_by, public.app_social_connections.connected_by),
       refresh_lease = NULL, refresh_lease_until = NULL, last_checked_at = now(), updated_at = now();
     -- A customer row that held its own copy of the grant before (an earlier login) keeps none now.

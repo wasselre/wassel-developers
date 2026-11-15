@@ -1,5 +1,5 @@
 import { connectionToken, createSocialConnectionRequest, permitsSocialAccount } from '../../socialConnections/index.js';
-import { freshConnectionToken } from '../../connect/freshToken.js';
+import { freshConnectionToken, RefreshConnectionError } from '../../connect/freshToken.js';
 import type { SocialAdapterContext, SocialPost } from './types.js';
 
 export interface OrganicAccount {
@@ -111,7 +111,11 @@ export function registryOrganicAccount(platform: 'tiktok' | 'snapchat' | 'linked
     let token: string | null;
     if (platform === 'x') {
       try { token = await freshConnectionToken(ctx.db, row.id); }
-      catch { throw new Error(`The selected ${platform} ${accountKind} needs reconnection.`); }
+      catch (error) {
+        // N3: a temporary failure is retried; only a refused or missing grant asks for a reconnect.
+        if (error instanceof RefreshConnectionError && error.code === 'unavailable') throw new Error('X could not be reached; this will be retried.');
+        throw new Error(`The selected ${platform} ${accountKind} needs reconnection.`);
+      }
     } else {
       token = null;
     }

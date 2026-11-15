@@ -2,7 +2,7 @@
 import { microUnitsToSar, sarToMicroUnits } from '../currency.js';
 import { beforeActivate as billBeforeActivate, type ActivationBillingInput, type BillingHold } from '../billing.js';
 import { connectionToken, createSocialConnectionRequest, permitsSocialAccount } from '../../socialConnections/index.js';
-import { freshConnectionToken } from '../../connect/freshToken.js';
+import { freshConnectionToken, RefreshConnectionError } from '../../connect/freshToken.js';
 import { adPlatformEnabled, permitsAdPlatform } from '../../../../src/lib/isolation/adPlatforms.js';
 import { AdapterNotEnabled, type AdsAdapter, type AdsAdapterContext, type AdsCampaign, type AdsCreateResult, type AdsSpendRow } from './types.js';
 import { checkedRange, httpsUrl, nonNegativeInteger, optionalText, record, requiredText, safeExternalId, sarNumber, stringArray, type AdPlatformPermit, type DirectAdAccount } from './direct.js';
@@ -69,7 +69,11 @@ export async function registryGoogleAccount(externalId: string, ctx: AdsAdapterC
     // expire. Every such customer came from listAccessibleCustomers, so it is opened directly (no login-customer-id).
     let token: string;
     try { token = await freshConnectionToken(ctx.db, account.id); }
-    catch { throw new Error('The Google Ads customer needs reconnection.'); }
+    catch (error) {
+      // N3: a temporary failure is retried; only a refused or missing grant asks for a reconnect.
+      if (error instanceof RefreshConnectionError && error.code === 'unavailable') throw new Error('Google could not be reached; this will be retried.');
+      throw new Error('The Google Ads customer needs reconnection.');
+    }
     if (!await permitsSocialAccount('google_ads', externalId, createSocialConnectionRequest(ctx.db))) throw new Error('The Google Ads customer is not registered.');
     return { externalId, token, mode: 'client_owned' };
   }

@@ -18,7 +18,7 @@ vi.mock('./MetaAdAccountPicker', async () => {
 });
 vi.mock('@/lib/isolation/socialConnect', () => ({ socialConnectPlatformEnabled: (key: string) => key === 'meta' || key === 'tiktok' || key === 'google_ads' || key === 'x' }));
 vi.mock('@/lib/metaConnection/client', () => ({ loadMetaConnection: vi.fn() }));
-vi.mock('@/stores/appStore', () => ({ useAppStore: <T,>(select: (value: { language: string }) => T) => select({ language: 'ar' }) }));
+vi.mock('@/stores/appStore', () => ({ useAppStore: <T,>(select: (value: { language: string; users: unknown[] }) => T) => select({ language: 'ar', users: [{ id: 'user-1', auth_uid: '00000000-0000-4000-8000-000000000010', name_ar: 'سارة', name_en: 'Sara' }] }) }));
 vi.mock('@/components/ui/ConfirmModal', () => ({ default: ({ open, message }: { open: boolean; message: unknown }) => open ? message : null }));
 import ConnectionsPage from './ConnectionsPage';
 
@@ -198,5 +198,34 @@ describe('Connections page', () => {
     expect(f.json()).not.toContain('GOOGLE-ADS-ACCOUNT-CHOICE');
     await act(async () => { f.renderer.unmount(); });
     state.google = false;
+  });
+
+  it('shows the Google card as needing reconnect when Google refused the sign-in renewal, with Reconnect (UI-4)', async () => {
+    state.canManage = true;
+    state.google = true;
+    const login: Connection = { ...row('login', 'google_ads', 'needs_reconnect'), account_kind: 'login', mode: 'client_owned', health_detail: 'Consent was revoked or has expired. Reconnect to keep using this account.' };
+    const customer: Connection = { ...row('c1', 'google_ads', 'connected'), account_kind: 'customer', mode: 'client_owned', parent_external_id: 'login' };
+    state.rows = [login, customer];
+    const f = await render();
+    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+    const text = textOf(google as unknown as Node);
+    expect(text).toContain('يحتاج إعادة ربط');
+    expect(text).toContain('سُحبت الموافقة على الوصول');
+    expect(google.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('إعادة الربط'))).toHaveLength(1);
+    expect(f.json()).toContain('GOOGLE-ADS-ACCOUNT-CHOICE');
+    await act(async () => { f.renderer.unmount(); });
+    state.google = false;
+  });
+
+  it('names the team member who connected a Google sign-in (N1)', async () => {
+    state.canManage = true;
+    state.rows = [{ ...row('login', 'google_ads', 'connected'), account_kind: 'login', mode: 'client_owned', connected_by: '00000000-0000-4000-8000-000000000010' },
+      { ...row('other', 'google_ads', 'connected'), account_kind: 'login', mode: 'client_owned', connected_by: '00000000-0000-4000-8000-000000000099' }];
+    const f = await render();
+    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+    const text = textOf(google as unknown as Node);
+    expect(text).toContain('ربطه: سارة');
+    expect(text.match(/ربطه:/g)).toHaveLength(1);
+    await act(async () => { f.renderer.unmount(); });
   });
 });

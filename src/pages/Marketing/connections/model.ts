@@ -22,7 +22,13 @@ export function cardAccounts(card: ConnectionCardDefinition, rows: Connection[])
 }
 
 export function cardStatus(card: ConnectionCardDefinition, rows: Connection[]) {
-  return connectionStatus(cardAccounts(card, rows));
+  const accounts = cardAccounts(card, rows);
+  // B13 (UI-4): Google customers hold no token; their Google sign-in does. A live sign-in that is not connected
+  // (Google refused the renewal) means the card needs reconnecting, whatever its customer rows say.
+  if (card.key === 'google_ads' && accounts.some(row => row.account_kind === 'login' && row.health !== 'revoked' && row.health !== 'connected')) {
+    return 'needs_reconnect' as const;
+  }
+  return connectionStatus(accounts);
 }
 
 export const ACCOUNT_KIND_LABELS = {

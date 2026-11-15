@@ -231,4 +231,19 @@ describe('adapters take the fresh-token step (B13 finding 1)', () => {
       expect(reg.rows['login-row']!.health).toBe('needs_reconnect');
     });
   });
+
+  it('says a temporary failure will be retried, not that the account needs reconnecting (N3)', async () => {
+    const google = registry(googleRows(PAST), { 'login-row': bundle('g-access-1', 'g-refresh-1') });
+    await switchedOn('google_ads', async () => {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ error: 'server_error' }, { status: 503 }));
+      await expect(registryGoogleAccount('1234567890', { db: google.client } as never)).rejects.toThrow('Google could not be reached; this will be retried.');
+      expect(google.rows['login-row']!.health).toBe('connected');
+    });
+    const x = registry({ [X_ID]: xRow(PAST) }, { [X_ID]: bundle('x-access-1', 'x-refresh-1') });
+    await switchedOn('x', async () => {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async () => { throw new TypeError('network'); });
+      await expect(registryOrganicAccount('x')({ db: x.client, destination: { connection_id: X_ID } } as never)).rejects.toThrow('X could not be reached; this will be retried.');
+      expect(x.rows[X_ID]!.health).toBe('connected');
+    });
+  });
 });

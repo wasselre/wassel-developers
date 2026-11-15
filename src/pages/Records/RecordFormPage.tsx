@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { v4 as uuid } from 'uuid';
 import { useAppStore } from '@/stores/appStore';
 import * as lucideIcons from 'lucide-react';
-import { Trash2, ChevronLeft, ChevronRight, Sparkles, SquarePen, type LucideIcon } from 'lucide-react';
+import { Archive, Trash2, ChevronLeft, ChevronRight, Sparkles, SquarePen, type LucideIcon } from 'lucide-react';
 import { resolveSectionMirror } from '@/lib/sectionMirrorResolver';
 import { resolveSectionMirrorFieldMulti } from '@/lib/sectionMirrorExpand';
 import { isFieldVisible } from '@/lib/fieldVisibility';
@@ -78,7 +78,9 @@ import { isButtonVisible } from '@/lib/permissions';
 import { readReturnAddress } from '@/lib/navigation/returnOrigin';
 import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
 import { recordPageTitle } from './recordTitles';
-import { DELETE_TEXT, deleteConsequenceText, deleteFailureText, deleteRecordConfirmed, firstLinkedRecordName, salesRouted } from './salesRouted';
+import { DELETE_TEXT, deleteFailureText, deleteRecordConfirmed, findLinkedRecord, firstLinkedRecordName, retireOffered, salesRouted, type LinkCheck } from './salesRouted';
+import { LinkedDeleteHold } from './components/LinkedDeleteHold';
+import { cancelledOnRetire, RETIRE_TEXT, retireFailureText } from '@/pages/Clients/lib/retire';
 import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import { UnsavedLinkGuard } from './unsavedLinkGuard';
 import { useModelsPending } from '@/lib/bootReadiness';
@@ -288,6 +290,11 @@ function GenericRecordFormPage() {
   );
   const [showDelete, setShowDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // DHI-BW-4: «حذف» first asks whether another record links to this one; a link found (or a failed lookup) opens the
+  // held explanation, not the delete question. A client known to be linked is offered «تقاعد العميل» beside «حذف».
+  const [checkingDelete, setCheckingDelete] = useState(false);
+  const [heldDelete, setHeldDelete] = useState<{ record: AppRecord; check: Exclude<LinkCheck, { kind: 'none' }> } | null>(null);
+  const [confirmRetire, setConfirmRetire] = useState(false);
   // Open "new client created" popup, set by a caller after a save that
   // auto-created a linked record. Null when no popup is showing.
   const [newLinkedNotice, setNewLinkedNotice] = useState<NewLinkedNotice | null>(null);
@@ -1435,6 +1442,32 @@ function GenericRecordFormPage() {
     }
   };
 
+  // DHI-BW-4: the record the browser holds that links to this one, if any: «حذف» is held with its name.
+  const knownLinked = existingRecord && canDelete ? firstLinkedRecordName(model, existingRecord.id, models, records, isAr) : null;
+  const followupsModelIdForRetire = models.find((m) => m.name === 'followups')?.id;
+  const openFollowupsOnRetire = existingRecord && followupsModelIdForRetire
+    ? (records[followupsModelIdForRetire] ?? []).filter((r) => cancelledOnRetire(r.data ?? {}, existingRecord.id)).length
+    : 0;
+  // The linked-record check (the browser's records, then the server) comes before the delete question.
+  const requestDelete = async () => {
+    if (!existingRecord || checkingDelete || salesRouted(model, existingRecord) || knownLinked) return;
+    setCheckingDelete(true);
+    try {
+      const check = await findLinkedRecord(model, existingRecord.id, models, records, isAr);
+      if (check.kind === 'none') setShowDelete(true);
+      else setHeldDelete({ record: existingRecord, check });
+    } finally {
+      setCheckingDelete(false);
+    }
+  };
+  /** Retire instead of delete (clients): the store's retireClient, as the client page's «تقاعد»; the page stays. */
+  const retireInstead = async () => {
+    if (!existingRecord) return;
+    const result = await useAppStore.getState().retireClient(existingRecord.id);
+    if (result?.status !== 'saved') throw new UserFacingError(retireFailureText(result, lang));
+    addToast(RETIRE_TEXT[lang].retiredDone(recordPageTitle(model, existingRecord, isAr, { models, records })), 'success');
+  };
+
   // DG-BW-3, DG-RV-3, DG-RV-4: the server deletes first; the question stays open and busy until it answers. Only a
   // confirmed delete leaves the page; a refusal or no answer changes nothing and is said in the question, naming the
   // record, and the page stays.
@@ -1442,15 +1475,15 @@ function GenericRecordFormPage() {
     if (existingRecord) {
       setDeleting(true);
       try {
-        const outcome = await deleteRecordConfirmed(model, existingRecord);
+        const outcome = await deleteRecordConfirmed(model, existingRecord, { models, records, isAr });
         if (outcome.kind !== 'deleted') {
           const linked = firstLinkedRecordName(model, existingRecord.id, models, records, isAr);
-          throw new UserFacingError(deleteFailureText(outcome, recordPageTitle(model, existingRecord, isAr, { models, records }), isAr, linked));
+          throw new UserFacingError(deleteFailureText(outcome, recordPageTitle(model, existingRecord, isAr, { models, records }), isAr, linked, retireOffered(model)));
         }
       } finally {
         setDeleting(false);
       }
-      addToast(t('toast.deleted'), 'success');
+      addToast(DELETE_TEXT[lang].deleted(recordPageTitle(model, existingRecord, isAr, { models, records })), 'success');
     }
     setShowDelete(false);
     // BW-4: back to the list with its search (history.back() when the list opened this record), else the record's
@@ -1622,14 +1655,23 @@ function GenericRecordFormPage() {
           </Button>
         );
       })}
+      {!isNew && canDelete && existingRecord && knownLinked && retireOffered(model) && canEditExisting && existingRecord.data?.is_retired !== true && (
+        // DHI-BW-4: a client other records link to is retired instead, as the client page's «تقاعد» does it.
+        <Button tone="secondary" icon={<Archive aria-hidden="true" />} data-retire-instead onClick={() => setConfirmRetire(true)}>
+          {RETIRE_TEXT[lang].retireAction}
+        </Button>
+      )}
       {!isNew && canDelete && (
         // DG-RV-2a: a follow-up sales routing assigned cannot be deleted (the allocation record holds it): held here
-        // with the reason, as on the list.
+        // with the reason, as on the list. DHI-BW-4: so is a record another record links to, naming it.
         <Button
           tone="secondary"
           icon={<Trash2 />}
-          disabledReason={existingRecord && salesRouted(model, existingRecord) ? DELETE_TEXT[isAr ? 'ar' : 'en'].routed : undefined}
-          onClick={() => setShowDelete(true)}
+          busy={checkingDelete}
+          disabledReason={existingRecord && salesRouted(model, existingRecord) ? DELETE_TEXT[lang].routed
+            : knownLinked ? DELETE_TEXT[lang].linkedHeld(knownLinked, retireOffered(model)) : undefined}
+          data-record-delete
+          onClick={() => { void requestDelete(); }}
         >
           {t('common.delete')}
         </Button>
@@ -1860,16 +1902,35 @@ function GenericRecordFormPage() {
         </p>
       </Overlay>
 
-      {/* Deleting cannot be undone. Linked records can hold it (23503), so the question names one it knows of instead
-        * of saying their links are left empty (DHI-BW-3). */}
+      {/* Deleting cannot be undone. It is asked only after the linked-record check found none (DHI-BW-4); a record
+        * found linked meanwhile is held when confirmed, and the question says so, naming it. */}
       <ConfirmAction
         open={showDelete}
         onClose={() => setShowDelete(false)}
         title={t('records.delete_record')}
-        consequence={deleteConsequenceText(showDelete && existingRecord ? firstLinkedRecordName(model, existingRecord.id, models, records, isAr) : null, isAr)}
+        consequence={DELETE_TEXT[lang].consequence}
         actionLabel={deleting ? DELETE_TEXT[isAr ? 'ar' : 'en'].deleting : (isAr ? 'حذف السجل نهائياً' : 'Delete the record for good')}
         onConfirm={handleDelete}
       />
+
+      {existingRecord && (
+        <LinkedDeleteHold
+          held={heldDelete}
+          model={model}
+          name={recordPageTitle(model, existingRecord, isAr, { models, records })}
+          onClose={() => setHeldDelete(null)}
+        />
+      )}
+      {existingRecord && retireOffered(model) && (
+        <ConfirmAction
+          open={confirmRetire}
+          onClose={() => setConfirmRetire(false)}
+          title={RETIRE_TEXT[lang].retireTitle}
+          consequence={RETIRE_TEXT[lang].retireConsequence(openFollowupsOnRetire)}
+          actionLabel={RETIRE_TEXT[lang].retireAction}
+          onConfirm={retireInstead}
+        />
+      )}
 
       {/* Unsaved-changes guard — leaving a dirty form by back, a breadcrumb or prev/next. Save & Exit saves then
         * completes the navigation; Discard & Exit navigates without saving; closing stays. */}

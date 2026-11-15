@@ -35,7 +35,7 @@ vi.mock('@/lib/supabase', () => {
   };
 });
 
-import { deleteConsequenceText, deleteFailureText, deleteOnServer, firstLinkedRecordName } from './salesRouted';
+import { DELETE_TEXT, deleteFailureText, deleteOnServer, firstLinkedRecordName } from './salesRouted';
 import type { AppModel, AppRecord } from '@/types';
 
 beforeEach(() => {
@@ -93,10 +93,10 @@ describe('a delete is what the server answers (DG-RV-3, DG-RV-4, DG-BW-6)', () =
     expect(linked).toContain('«متابعة · نورة»');
     expect(linked).not.toContain('صلاحية');
     expect(deleteFailureText({ kind: 'refused', code: 'P0001' }, 'x', false)).toBe('“x” was not deleted: the server refused the delete, and nothing was deleted.');
-    // The question before deleting never says linked fields are left empty: linked records hold a delete.
-    for (const isAr of [true, false]) {
-      expect(deleteConsequenceText(null, isAr)).not.toMatch(/بلا قيمة|left empty/);
-      expect(deleteConsequenceText('متابعة · نورة', isAr)).toContain('متابعة · نورة');
+    // The question before deleting never says linked fields are left empty, and is asked only when nothing links to
+    // the record (DHI-BW-4), so it never hedges about a link.
+    for (const text of [DELETE_TEXT.ar, DELETE_TEXT.en]) {
+      expect(text.consequence).not.toMatch(/بلا قيمة|left empty|مرتبط|depends/);
     }
   });
 

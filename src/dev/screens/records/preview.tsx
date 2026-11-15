@@ -55,6 +55,11 @@ if (!import.meta.env.DEV) throw new Error('The records preview is development-on
  *   ?list=appointments                       sample appointments, titled by their date-time, each linked to a
  *                                            sample client (DHI-UI-1)
  *   ?list=units                              sample units with only a unit number (DHI-UI-2)
+ *   ?list=clients                            sample clients (DHI-BW-4): the first has a follow-up in the browser
+ *                                            (its «حذف» is held, naming it), the second one only the server holds
+ *                                            (found when «حذف» is pressed), the rest nothing links to;
+ *                                            ?start=linked|serverlinked|unlinked opens that client's record page;
+ *                                            ?links=down makes the server's linked-record lookup fail
  *   ?delete=refused|linked|offline           what the server answers a delete: nothing deleted (row rules), a
  *                                            linked record refusing it (23503), or no answer; by default it
  *                                            confirms (DG-BW-3, DG-RV-3, DG-RV-4). The answer takes a moment, so the
@@ -161,6 +166,35 @@ if (params.get('list') === 'followups' && followupsModel && clientsModel) {
     } as AppRecord);
   }
 }
+// ?list=clients (DHI-BW-4): only the first client keeps a record linked to it in the browser (one follow-up); every
+// other record that pointed at a client is dropped, and the second client's follow-up is held «on the server» only.
+// Six sample clients, so every one is on the list's first page.
+if (params.get('list') === 'clients' && clientsModel) fixture.records[clientsModel.id] = (fixture.records[clientsModel.id] ?? []).slice(0, 6);
+const clientRows = clientsModel ? fixture.records[clientsModel.id] ?? [] : [];
+const serverOnlyLinks: AppRecord[] = [];
+if (params.get('list') === 'clients' && clientsModel && followupsModel) {
+  const permissions = fixture.access.workspaces[0]!.permissions;
+  permissions['clients.view'] = 'all';
+  permissions['clients.edit'] = 'all';
+  permissions['clients.delete'] = 'all';
+  for (const other of fixture.models) {
+    const links = other.schema.sections.flatMap((section) => section.fields).filter((f) => f.type === 'lookup' && f.lookup_model_id === clientsModel.id);
+    if (links.length) fixture.records[other.id] = (fixture.records[other.id] ?? []).filter((r) => !links.some((f) => r.data?.[f.name]));
+  }
+  const stamp = new Date(Date.now() - 86_400_000).toISOString();
+  const followup = (n: number, clientId: string) => ({
+    id: `77777777-0000-4000-8000-${String(3300 + n).padStart(12, '0')}`,
+    model_id: followupsModel.id,
+    version: 1,
+    created_at: stamp,
+    updated_at: stamp,
+    data: { client_id: clientId, followup_type: ['whatsapp_follow_up'], followup_status: 'open', scheduled_datetime: '2026-11-20T10:00:00+03:00' },
+  }) as AppRecord;
+  if (clientRows[0]) (fixture.records[followupsModel.id] ??= []).push(followup(0, clientRows[0].id));
+  if (clientRows[1]) serverOnlyLinks.push(followup(1, clientRows[1].id));
+}
+const clientStart = { linked: clientRows[0], serverlinked: clientRows[1], unlinked: clientRows[2] }[start as 'linked' | 'serverlinked' | 'unlinked'];
+
 // The server's delete is answered here, after a moment (0.6 s), so the busy question shows.
 const deleteAsks: Array<{ call: string; modelId: string; recordId: string }> = [];
 // DHIF-RV-1: the page answers the same two calls the app makes, record_delete then the read-back, so the real path
@@ -179,6 +213,18 @@ installServerDeletePreview({
     return { error: null };
   },
   readBack: async (recordId) => ({ data: serverGone.has(recordId) ? null : { id: recordId }, error: null }),
+  // DHI-BW-4: the server's linked-record lookup, answered from the page's records and the server-only links after a
+  // moment (0.4 s), so the busy «حذف» shows; ?links=down fails it.
+  findLinked: async ({ modelId, field, recordId, multi }) => {
+    deleteAsks.push({ call: 'find_linked', modelId, recordId });
+    await new Promise((resolve) => { setTimeout(resolve, 400); });
+    if (params.get('links') === 'down') return { data: null, error: { code: '', message: 'TypeError: Failed to fetch' } };
+    const rows = [...(useAppStore.getState().records[modelId] ?? []), ...serverOnlyLinks.filter((r) => r.model_id === modelId)];
+    const hit = rows.find((r) => r.id !== recordId && !serverGone.has(r.id) && (multi
+      ? Array.isArray(r.data?.[field]) && (r.data[field] as unknown[]).includes(recordId)
+      : r.data?.[field] === recordId));
+    return { data: hit ?? null, error: null };
+  },
 });
 if (params.get('viewscope') === 'own') fixture.access.workspaces[0]!.permissions['samples.view'] = 'own';
 // ?nodelete=1: may view and change the samples but not delete them (DHI-BW-3).
@@ -212,6 +258,9 @@ const refused = { status: 'conflict', kind: 'hard_stop', message: 'Permission re
   saves,
   record: (recordId: string) => useAppStore.getState().records[SAMPLE_MODEL_ID]?.find((r) => r.id === recordId),
   deletes: deleteAsks,
+  // DHI-BW-4: the sample clients' ids (?list=clients), and one client's stored row (to see a retire).
+  clients: clientRows.map((r) => r.id),
+  client: (recordId: string) => (clientsModel ? useAppStore.getState().records[clientsModel.id]?.find((r) => r.id === recordId) : undefined),
   accessReady: () => useAccessStore.setState({ me: fixture.access, status: 'ready', error: '' }),
   accessUp: () => { accessDown = false; },
 };
@@ -317,8 +366,9 @@ function Toasts() {
 }
 
 const listParam = params.get('list');
-const list = listParam === 'followups' || listParam === 'appointments' || listParam === 'units' ? `/model/${listParam}` : `/model/${SAMPLE_MODEL}`;
+const list = listParam === 'followups' || listParam === 'appointments' || listParam === 'units' || listParam === 'clients' ? `/model/${listParam}` : `/model/${SAMPLE_MODEL}`;
 const startPath = start === 'routed' && routedFollowup ? `${list}/${routedFollowup.id}`
+  : clientStart && listParam === 'clients' ? `${list}/${clientStart.id}`
   : start === 'record' ? `${list}/${sampleRecordId(1)}` : start === 'new' ? `${list}/new` : list;
 
 function Preview() {

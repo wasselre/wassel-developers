@@ -44,6 +44,14 @@ interface TableViewProps {
   onRowClick: (record: AppRecord) => void;
   onDelete: (record: AppRecord) => void;
   /**
+   * DHI-BW-4: the first record in the browser that links to this one, named; a row with one holds «حذف» with that
+   * reason, as a routed follow-up's does. retireOffered: the record type offers retire instead (clients).
+   */
+  linkedOf?: (record: AppRecord) => string | null;
+  retireOffered?: boolean;
+  /** The row whose linked-record check is running (its «حذف» is busy meanwhile). */
+  checkingDeleteId?: string | null;
+  /**
    * Optional saved view. When provided, its field_ids (in order) drive columns
    * and its sort is used as the initial sort. When absent, columns fall back
    * to fields with `show_in_table=true` (with the title field prepended).
@@ -213,7 +221,7 @@ function isEmptyValue(value: unknown): boolean {
   return value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0);
 }
 
-export default function TableView({ model, records, onRowClick, onDelete, view, selectedIds, onToggleSelect, onToggleSelectAll, readOnly = false, sortField: controlledSortField, sortDir: controlledSortDir, onToggleSort, rowBadge }: TableViewProps) {
+export default function TableView({ model, records, onRowClick, onDelete, linkedOf, retireOffered = false, checkingDeleteId = null, view, selectedIds, onToggleSelect, onToggleSelectAll, readOnly = false, sortField: controlledSortField, sortDir: controlledSortDir, onToggleSort, rowBadge }: TableViewProps) {
   const { t } = useTranslation();
   // Narrow per-field selectors (not a whole-store `useAppStore()`): this
   // component and its ~pageSize×columns DynamicCell children used to re-render
@@ -388,9 +396,12 @@ export default function TableView({ model, records, onRowClick, onDelete, view, 
   const rowName = useRowNames(model, records, titleField, isAr);
   const routedNoteId = useId();
   const noDeleteNoteId = useId();
+  const linkedNoteId = useId();
   // DHI-BW-3: a role without the delete permission is never offered «حذف»: the row keeps it held, with the reason.
   const canDelete = hasPermission(currentUserId, users, profiles, model.id, 'delete', previewProfileId);
-  const deleteHeldFor = (record: AppRecord): 'permission' | 'routed' | null => (!canDelete ? 'permission' : salesRouted(model, record) ? 'routed' : null);
+  const deleteHeldFor = (record: AppRecord): 'permission' | 'routed' | 'linked' | null => (!canDelete ? 'permission'
+    : salesRouted(model, record) ? 'routed'
+      : linkedOf?.(record) ? 'linked' : null);
 
   const updateField = (fieldName: string, value: unknown) => {
     setEditData((prev) => ({ ...prev, [fieldName]: value }));
@@ -634,11 +645,31 @@ export default function TableView({ model, records, onRowClick, onDelete, view, 
                             data-routed-delete={record.id}
                             onClick={(event) => event.preventDefault()}
                           />
+                        ) : deleteHeldFor(record) === 'linked' ? (
+                          // DHI-BW-4: another record links to this one: held the same way, its own reason (naming the
+                          // linked record) as its description and tooltip, and the line under the table.
+                          <>
+                            <IconButton
+                              label={isAr ? `حذف ${rowName(record)}` : `Delete ${rowName(record)}`}
+                              icon={<Trash2 />}
+                              aria-disabled="true"
+                              aria-describedby={`${linkedNoteId}-${record.id}`}
+                              title={DELETE_TEXT[isAr ? 'ar' : 'en'].linkedHeld(linkedOf?.(record) ?? '', retireOffered)}
+                              className="records-table__held-delete"
+                              data-linked-delete={record.id}
+                              onClick={(event) => event.preventDefault()}
+                            />
+                            <span id={`${linkedNoteId}-${record.id}`} hidden>{DELETE_TEXT[isAr ? 'ar' : 'en'].linkedHeld(linkedOf?.(record) ?? '', retireOffered)}</span>
+                          </>
                         ) : (
                           <IconButton
                             label={isAr ? `حذف ${rowName(record)}` : `Delete ${rowName(record)}`}
                             icon={<Trash2 />}
-                            onClick={() => onDelete(record)}
+                            aria-busy={checkingDeleteId === record.id ? 'true' : undefined}
+                            aria-disabled={checkingDeleteId === record.id ? 'true' : undefined}
+                            title={checkingDeleteId === record.id ? DELETE_TEXT[isAr ? 'ar' : 'en'].checking : undefined}
+                            data-delete={record.id}
+                            onClick={() => { if (checkingDeleteId !== record.id) onDelete(record); }}
                           />
                         ))}
                       </>
@@ -657,6 +688,9 @@ export default function TableView({ model, records, onRowClick, onDelete, view, 
       </div>
       {!readOnly && canDelete && records.some((r) => salesRouted(model, r)) && (
         <p id={routedNoteId} className="records-note" data-routed-note>{DELETE_TEXT[isAr ? 'ar' : 'en'].routedLine}</p>
+      )}
+      {!readOnly && canDelete && records.some((r) => deleteHeldFor(r) === 'linked') && (
+        <p id={linkedNoteId} className="records-note" data-linked-note>{DELETE_TEXT[isAr ? 'ar' : 'en'].linkedLine(retireOffered)}</p>
       )}
       {!readOnly && !canDelete && records.some(canEditFor) && (
         <p id={noDeleteNoteId} className="records-note" data-no-delete-note>{DELETE_TEXT[isAr ? 'ar' : 'en'].noDeleteHere}</p>

@@ -41,7 +41,8 @@ import {
 import { useApplyViewScope, useApplyVisibleViews, useModelPermissions, useViewScopeState } from '@/hooks/usePermission';
 import { scopeFor, useAccessStore } from '@/lib/access/useAccess';
 import { modelGrantFor } from '@/lib/access/workspaceProfile';
-import { DELETE_TEXT, deleteConsequenceText, deleteFailureText, deleteRecordConfirmed, firstLinkedRecordName, salesRouted } from './salesRouted';
+import { bulkDeleteResultText, DELETE_TEXT, deleteFailureText, deleteRecordConfirmed, deleteSelectionConfirmed, findLinkedRecord, firstLinkedRecordName, linkedNameFromIndex, linkedRecordIndex, retireOffered, salesRouted, type LinkCheck } from './salesRouted';
+import { LinkedDeleteHold } from './components/LinkedDeleteHold';
 import { recordModalTitle, recordPageTitle } from './recordTitles';
 import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import { sortRecordsByFieldName, type SortCtx } from '@/lib/recordSort';
@@ -211,6 +212,8 @@ export default function RecordListPage() {
   // Records that don't pass view-scope are invisible everywhere downstream:
   // counts, search, ad-hoc filters, exports, sort/pagination, prev/next nav.
   const modelRecords = useApplyViewScope(model, allModelRecords);
+  // DHI-BW-4: the records of this type that a record in the browser links to (a follow-up's client), for the rows.
+  const linkIndex = useMemo(() => (model ? linkedRecordIndex(model, models, records) : new Map()), [model, models, records]);
   // DB-BW-1: until workspace access has loaded, the scope above comes from the older account profile and can hide
   // every row. The list keeps loading until both this model's records and the scope are in.
   const viewScope = useViewScopeState();
@@ -245,6 +248,10 @@ export default function RecordListPage() {
   const [search, setSearch] = useKeptState<string>(`records-search-${modelName ?? ''}`, '');
   const [searchField, setSearchField] = useKeptState<string>(`records-scope-${modelName ?? ''}`, ALL_FIELDS); // 'all' or an expanded field id
   const [deletingRecord, setDeletingRecord] = useState<AppRecord | null>(null);
+  // DHI-BW-4: «حذف» first asks whether a record links to this one; while it asks, the row's icon is busy. A link found
+  // (or a lookup that failed) opens the held explanation instead of the delete question.
+  const [checkingDeleteId, setCheckingDeleteId] = useState<string | null>(null);
+  const [heldDelete, setHeldDelete] = useState<{ record: AppRecord; check: Exclude<LinkCheck, { kind: 'none' }> } | null>(null);
   const [deleting, setDeleting] = useState(false);
   const accessMe = useAccessStore((s) => s.me);
   const [deletingView, setDeletingView] = useState<ModelView | null>(null);
@@ -610,6 +617,20 @@ export default function RecordListPage() {
   const nameOf = (record: AppRecord) => recordPageTitle(model, record, isAr, { models, records });
   // DHI-BW-3: the first record in the browser that links to this one, to name what holds a delete.
   const linkedOf = (record: AppRecord) => firstLinkedRecordName(model, record.id, models, records, isAr);
+  const deleteContext = { models, records, isAr };
+  const canRetire = retireOffered(model);
+  // DHI-BW-4: before the delete question, the linked-record check (the browser's records, then the server).
+  const requestDelete = async (record: AppRecord) => {
+    if (salesRouted(model, record) || checkingDeleteId) return;
+    setCheckingDeleteId(record.id);
+    try {
+      const check = await findLinkedRecord(model, record.id, models, records, isAr);
+      if (check.kind === 'none') setDeletingRecord(record);
+      else setHeldDelete({ record, check });
+    } finally {
+      setCheckingDeleteId(null);
+    }
+  };
   // DG-BW-3, DG-RV-3, DG-RV-4: the server deletes first and the question stays open, busy («جارٍ الحذف…»), until it
   // answers. Only a confirmed delete leaves the list; a refusal or no answer changes nothing and is said in the
   // question itself, naming the record, where the person is (the row stays in its place).
@@ -618,9 +639,9 @@ export default function RecordListPage() {
     const record = deletingRecord;
     setDeleting(true);
     try {
-      const outcome = await deleteRecordConfirmed(model, record);
-      if (outcome.kind !== 'deleted') throw new UserFacingError(deleteFailureText(outcome, nameOf(record), isAr, linkedOf(record)));
-      addToast(t('toast.deleted'), 'success');
+      const outcome = await deleteRecordConfirmed(model, record, deleteContext);
+      if (outcome.kind !== 'deleted') throw new UserFacingError(deleteFailureText(outcome, nameOf(record), isAr, linkedOf(record), canRetire));
+      addToast(DELETE_TEXT[lang].deleted(nameOf(record)), 'success');
     } finally {
       setDeleting(false);
     }
@@ -662,19 +683,13 @@ export default function RecordListPage() {
     const chosen = modelRecords.filter((r) => selectedIds.has(r.id));
     setDeleting(true);
     try {
-      const outcomes = await Promise.all(chosen.map(async (r) => ({ record: r, outcome: await deleteRecordConfirmed(model, r) })));
-      const failed = outcomes.filter((x) => x.outcome.kind !== 'deleted');
-      // What was deleted leaves the selection; what was not stays selected, and the question says which.
-      setSelectedIds(new Set(failed.map((x) => x.record.id)));
-      if (failed.length === 0) {
-        addToast(t('toast.deleted'), 'success');
-        return;
-      }
-      if (failed.length === 1) throw new UserFacingError(deleteFailureText(failed[0]!.outcome, nameOf(failed[0]!.record), isAr, linkedOf(failed[0]!.record)));
-      const names = failed.slice(0, 3).map((x) => `«${nameOf(x.record)}»`).join(isAr ? '، ' : ', ') + (failed.length > 3 ? '…' : '');
-      throw new UserFacingError(failed.some((x) => x.outcome.kind === 'offline') && failed.every((x) => x.outcome.kind === 'offline')
-        ? DELETE_TEXT[lang].offline
-        : DELETE_TEXT[lang].some(failed.length, chosen.length, names));
+      const outcomes = await deleteSelectionConfirmed(model, chosen, deleteContext);
+      // What was deleted leaves the selection; what was not stays selected, and the question says which and why
+      // (DHI-BW-4: held because others link to them, counted).
+      setSelectedIds(new Set(outcomes.filter((x) => x.outcome.kind !== 'deleted').map((x) => x.record.id)));
+      const problem = bulkDeleteResultText(outcomes, nameOf, isAr, canRetire, linkedOf);
+      if (problem) throw new UserFacingError(problem);
+      addToast(chosen.length === 1 ? DELETE_TEXT[lang].deleted(nameOf(chosen[0]!)) : t('toast.deleted'), 'success');
     } finally {
       setDeleting(false);
     }
@@ -1016,10 +1031,14 @@ export default function RecordListPage() {
               records={pagedRecords}
               onRowClick={openRecord}
               onDelete={(rec) => {
-                // The table holds «حذف» for a routed follow-up with its reason (DG-RV-2b); this is a last guard.
-                if (salesRouted(model, rec)) return;
-                setDeletingRecord(rec);
+                // The table holds «حذف» for a routed follow-up or a linked record with its reason (DG-RV-2b,
+                // DHI-BW-4); requestDelete checks again before asking.
+                if (salesRouted(model, rec) || linkIndex.has(rec.id)) return;
+                void requestDelete(rec);
               }}
+              linkedOf={(rec) => linkedNameFromIndex(linkIndex, rec.id, models, records, isAr)}
+              retireOffered={canRetire}
+              checkingDeleteId={checkingDeleteId}
               view={activeView}
               sortField={sortFieldName}
               sortDir={sortDir}
@@ -1070,15 +1089,22 @@ export default function RecordListPage() {
           onSaved={(v) => selectView(v.id)}
         />
 
-        {/* Deleting a record cannot be undone. Linked records can hold it (23503), so the question names one it knows of
-          * instead of saying their links are left empty (DHI-BW-3). */}
+        {/* Deleting a record cannot be undone. It is asked only after the linked-record check found none (DHI-BW-4); a
+          * record found linked meanwhile is held when confirmed, and the question says so, naming it. */}
         <ConfirmAction
           open={!!deletingRecord}
           onClose={() => setDeletingRecord(null)}
           title={words.deleteTitle}
-          consequence={deleteConsequenceText(deletingRecord ? linkedOf(deletingRecord) : null, isAr)}
+          consequence={DELETE_TEXT[lang].consequence}
           actionLabel={deleting ? DELETE_TEXT[lang].deleting : words.deleteAction}
           onConfirm={handleDelete}
+        />
+
+        <LinkedDeleteHold
+          held={heldDelete}
+          model={model}
+          name={heldDelete ? nameOf(heldDelete.record) : ''}
+          onClose={() => setHeldDelete(null)}
         />
 
         <ConfirmAction

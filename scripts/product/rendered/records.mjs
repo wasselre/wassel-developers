@@ -557,7 +557,7 @@ async function checkDeleteHonesty(page, origin, width) {
     await confirm.getByText('جارٍ الحذف…').first().waitFor({ state: 'visible' }).catch(() => { throw new Error(`${label}: the question is not busy while the server answers`); });
     await confirm.waitFor({ state: 'detached' });
     await target.waitFor({ state: 'detached' });
-    const asks = await page.evaluate(() => window.recordsPreview.deletes);
+    const asks = await page.evaluate(() => window.recordsPreview.deletes.filter((ask) => ask.call === 'record_delete'));
     if (asks.length !== 1) throw new Error(`${label}: the server was not asked once`);
     // DHIF-RV-1: an ordinary record type (the samples) is deleted through record_delete, which applies the grants.
     if (asks[0].call !== 'record_delete') throw new Error(`${label}: the sample delete did not go through record_delete (${JSON.stringify(asks[0])})`);
@@ -575,7 +575,7 @@ async function checkDeleteHonesty(page, origin, width) {
     await confirm.getByRole('button', { name: 'حذف السجل نهائياً', exact: true }).click();
     await confirm.waitFor({ state: 'detached' });
     await page.locator(`[data-record-row="${rowId}"]`).waitFor({ state: 'detached' });
-    const asks = await page.evaluate(() => window.recordsPreview.deletes);
+    const asks = await page.evaluate(() => window.recordsPreview.deletes.filter((ask) => ask.call === 'record_delete'));
     if (asks.length !== 1 || asks[0].call !== 'record_delete' || asks[0].recordId !== rowId) throw new Error(`${label}: the follow-up delete did not go through record_delete (${JSON.stringify(asks)})`);
   }
   // Refused (row rules), linked (23503) and no answer: the row stays where it was and the question says why.
@@ -655,6 +655,135 @@ async function checkNoDeletePermission(page, origin, width) {
   await page.keyboard.press('Escape');
   await confirm.waitFor({ state: 'detached' });
   console.log(`ok ${label}: no open «حذف» without the permission (held 44 px icon with its reason as tooltip, description and one line; no question, no bulk, none on the page); the question drops «تبقى بلا قيمة»; a linked refusal says what to do`);
+}
+
+/**
+ * DHI-BW-4: a client other records link to is never deleted. In the list, a client with a follow-up in the browser
+ * keeps a held 44 px «حذف» (aria-disabled, its own reason naming the follow-up as description and tooltip, one line
+ * under the table) and opens no question. A client whose follow-up only the server holds: «حذف» asks the server
+ * first, then says it is not deleted, naming the follow-up, and offers «تقاعد العميل», which retires it. A client
+ * nothing links to keeps the plain question (no hedging) and is deleted, «حُذف «…»» said. Bulk deletes only the
+ * unlinked and counts what stayed and why. A failed lookup holds the delete. The record page holds «حذف» the same
+ * way, with «تقاعد العميل» beside it. Both languages.
+ */
+async function checkLinkedHold(page, origin, width, lang) {
+  const label = `records-linked-hold-${width}-${lang}`;
+  const en = lang === 'en';
+  const q = (query) => `?list=clients${en ? '&lang=en' : ''}${query}`;
+  const W = en ? {
+    table: 'Table', linked: 'is linked to it', retire: 'Retire the client instead', line: 'Clients that other records link to are not deleted',
+    held: /is not deleted$/, retireAction: 'Retire the client', retired: 'Client retired', unknown: 'could not be checked',
+    deleted: 'Deleted “', bulkStayed: '1 stayed because other records link to them', bulkDone: '2 of 3 were deleted', del: 'Delete',
+  } : {
+    table: 'جدول', linked: 'مرتبط به «', retire: 'تقاعد العميل بدلاً من حذفه', line: 'العملاء المرتبطة بهم سجلات أخرى لا يُحذفون',
+    held: /^لا يُحذف «/, retireAction: 'تقاعد العميل', retired: 'أخفينا', unknown: 'تعذّر التأكد من السجلات المرتبطة به',
+    deleted: 'حُذف «', bulkStayed: 'بقي 1 لأن سجلات أخرى مرتبطة بها', bulkDone: 'حُذف 2 من 3', del: 'حذف',
+  };
+  const hedge = /إن منع|يبقى كما هو|if that stops|stays as it is/;
+  const shown = async (query) => {
+    await open(page, origin, width, q(query));
+    await page.locator('[data-model="clients"]').waitFor({ state: 'visible' });
+    await showAs(page, W.table);
+  };
+  const recordDeletes = () => page.evaluate(() => window.recordsPreview.deletes.filter((ask) => ask.call === 'record_delete').map((ask) => ask.recordId));
+
+  await shown('');
+  const clients = await page.evaluate(() => window.recordsPreview.clients);
+  if (clients.length < 6) throw new Error(`${label}: the preview has ${clients.length} sample clients`);
+  // 1. Linked in the browser: held like a routed follow-up, its own reason naming the follow-up.
+  const held = page.locator(`[data-linked-delete="${clients[0]}"]`);
+  await held.waitFor({ state: 'visible' });
+  const info = await held.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const describedBy = el.getAttribute('aria-describedby');
+    return { disabled: el.getAttribute('aria-disabled') === 'true', w: r.width, h: r.height, title: el.getAttribute('title') ?? '', described: describedBy ? document.getElementById(describedBy)?.textContent ?? '' : '' };
+  });
+  if (!info.disabled) throw new Error(`${label}: the linked client's «حذف» is not held`);
+  if (info.w < 44 || info.h < 44) throw new Error(`${label}: the held «حذف» is ${info.w}x${info.h}`);
+  for (const text of [W.linked, W.retire]) {
+    if (!info.title.includes(text) || !info.described.includes(text)) throw new Error(`${label}: the held «حذف» does not give «${text}» as tooltip and description (${JSON.stringify(info)})`);
+  }
+  const line = page.locator('[data-linked-note]');
+  if (!await line.isVisible() || !(await line.textContent()).includes(W.line)) throw new Error(`${label}: no line under the table says linked clients are not deleted`);
+  if (await page.locator(`[data-linked-delete="${clients[2]}"]`).count()) throw new Error(`${label}: a client nothing links to is held`);
+  await held.click({ force: true });
+  if (await page.getByRole('dialog').count()) throw new Error(`${label}: the held «حذف» opens a question`);
+
+  // 2. Linked only on the server: «حذف» asks the server, then says it is not deleted and offers retire.
+  await page.locator(`[data-delete="${clients[1]}"]`).click();
+  const heldDialog = page.getByRole('dialog', { name: W.held });
+  try { await heldDialog.waitFor({ state: 'visible' }); } catch { throw new Error(`${label}: a client only the server links to is not held`); }
+  const heldText = await heldDialog.textContent();
+  if (!heldText.includes(W.linked) || !heldText.includes(W.retire)) throw new Error(`${label}: the held explanation does not name the follow-up and retire (${heldText})`);
+  if (hedge.test(heldText)) throw new Error(`${label}: the held explanation hedges`);
+  if ((await recordDeletes()).length) throw new Error(`${label}: a linked client was sent to record_delete`);
+  const asks = await page.evaluate(() => window.recordsPreview.deletes.map((ask) => ask.call));
+  if (!asks.includes('find_linked')) throw new Error(`${label}: the server was not asked for linked records`);
+  await heldDialog.getByRole('button', { name: W.retireAction, exact: true }).click();
+  await heldDialog.waitFor({ state: 'detached' });
+  await page.locator('.records-preview__toasts p').filter({ hasText: W.retired }).first().waitFor({ state: 'visible' });
+  if ((await page.evaluate((id) => window.recordsPreview.client(id)?.data?.is_retired, clients[1])) !== true) throw new Error(`${label}: «${W.retireAction}» did not retire the client`);
+  if ((await recordDeletes()).length) throw new Error(`${label}: retire sent a delete`);
+
+  // 3. Nothing links to it: the plain question, no hedging, then deleted and named.
+  await page.locator(`[data-delete="${clients[2]}"]`).click();
+  const confirm = page.getByRole('dialog').filter({ has: page.locator('.standard-confirm__action') });
+  await confirm.waitFor({ state: 'visible' });
+  if (hedge.test(await confirm.textContent())) throw new Error(`${label}: the delete question still hedges`);
+  await confirm.locator('.standard-confirm__action').click();
+  await confirm.waitFor({ state: 'detached' });
+  await page.locator(`[data-record-row="${clients[2]}"]`).waitFor({ state: 'detached' });
+  await page.locator('.records-preview__toasts p').filter({ hasText: W.deleted }).first().waitFor({ state: 'visible' });
+  if (JSON.stringify(await recordDeletes()) !== JSON.stringify([clients[2]])) throw new Error(`${label}: the unlinked delete did not go through record_delete once`);
+
+  // 4. Bulk: the linked client stays, the others go, and the question counts what stayed and why.
+  for (const id of [clients[0], clients[3], clients[4]]) await page.locator(`[data-record-row="${id}"] input[type="checkbox"]`).check();
+  await page.locator('.records-selection').waitFor({ state: 'visible' });
+  await page.locator('.records-selection').getByRole('button', { name: new RegExp(`^${W.del}`) }).click();
+  const bulk = page.getByRole('dialog').filter({ has: page.locator('.standard-confirm__action') });
+  await bulk.waitFor({ state: 'visible' });
+  if (hedge.test(await bulk.textContent())) throw new Error(`${label}: the bulk question hedges`);
+  await bulk.locator('.standard-confirm__action').click();
+  const banner = bulk.locator('.standard-failure-banner');
+  try { await banner.filter({ hasText: W.bulkStayed }).first().waitFor({ state: 'visible', timeout: 15000 }); } catch { throw new Error(`${label}: bulk does not say how many stayed and why`); }
+  if (!(await banner.first().textContent()).includes(W.bulkDone)) throw new Error(`${label}: bulk does not say how many were deleted`);
+  await page.keyboard.press('Escape');
+  await bulk.waitFor({ state: 'detached' });
+  if (!await page.locator(`[data-record-row="${clients[0]}"]`).isVisible()) throw new Error(`${label}: the linked client left the list`);
+  const sent = await recordDeletes();
+  if (sent.includes(clients[0]) || !sent.includes(clients[3]) || !sent.includes(clients[4])) throw new Error(`${label}: bulk sent ${JSON.stringify(sent)}`);
+
+  // 5. The lookup fails: held, «can't confirm», no retire offered, nothing sent.
+  await shown('&links=down');
+  await page.locator(`[data-delete="${clients[2]}"]`).click();
+  const down = page.getByRole('dialog', { name: W.held });
+  try { await down.waitFor({ state: 'visible' }); } catch { throw new Error(`${label}: a failed lookup does not hold the delete`); }
+  if (!(await down.textContent()).includes(W.unknown)) throw new Error(`${label}: a failed lookup does not say it could not check`);
+  if (await down.getByRole('button', { name: W.retireAction, exact: true }).count()) throw new Error(`${label}: a failed lookup offers retire`);
+  if ((await recordDeletes()).length) throw new Error(`${label}: a failed lookup sent a delete`);
+  await page.keyboard.press('Escape');
+  await down.waitFor({ state: 'detached' });
+
+  // 6. The linked client's record page (the client's advanced view): «حذف» held with the reason, retire beside it.
+  await open(page, origin, width, q('&start=linked'));
+  const formDelete = page.locator('[data-record-delete]');
+  await formDelete.waitFor({ state: 'visible' });
+  if (!await formDelete.isDisabled() && await formDelete.getAttribute('aria-disabled') !== 'true') throw new Error(`${label}: «حذف» is open on the linked client's page`);
+  const pageText = await page.locator('body').textContent();
+  if (!pageText.includes(W.linked) || !pageText.includes(W.retire)) throw new Error(`${label}: the linked client's page does not give the reason`);
+  const retireButton = page.locator('[data-retire-instead]');
+  if (!await retireButton.isVisible()) throw new Error(`${label}: the linked client's page does not offer «${W.retireAction}»`);
+  // The same size as «حذف» beside it (the standard's button: 44 px on a phone).
+  const box = await retireButton.boundingBox();
+  const deleteBox = await formDelete.boundingBox();
+  if (!box || !deleteBox || box.height < deleteBox.height - 1 || (isPhone(width) && box.height < 44)) throw new Error(`${label}: «${W.retireAction}» is ${box?.height}px tall («حذف» ${deleteBox?.height}px)`);
+  // A client only the server links to: «حذف» checks first, then holds with the reason.
+  await open(page, origin, width, q('&start=serverlinked'));
+  await page.locator('[data-record-delete]').click();
+  try { await page.getByRole('dialog', { name: W.held }).waitFor({ state: 'visible' }); } catch { throw new Error(`${label}: the record page deletes a client only the server links to`); }
+  if ((await recordDeletes()).length) throw new Error(`${label}: the record page sent a linked client to record_delete`);
+  await page.keyboard.press('Escape');
+  console.log(`ok ${label}: a linked client keeps a held 44 px «حذف» with its reason (naming the follow-up, retire instead) as tooltip and description and one line, no question; a link only the server holds is found first, held, and «${W.retireAction}» retires it; an unlinked client gets the plain question and «${W.deleted}…»»; bulk deletes 2 of 3 and says 1 stayed and why; a failed lookup holds with no retire; the record page holds «حذف» with retire beside it`);
 }
 
 /** The accessible names of every row's or card's own buttons and ticks («فتح …», «حذف …», «تحديد …»). */
@@ -769,6 +898,7 @@ async function main() {
       await checkAppointmentNames(page, server.origin, width);
       await checkRepeatedNames(page, server.origin, width);
       await checkNoDeletePermission(page, server.origin, width);
+      for (const lang of ['ar', 'en']) await checkLinkedHold(page, server.origin, width, lang);
       for (const status of Object.keys(STATES)) await checkStatus(page, server.origin, width, status);
     }
     if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);

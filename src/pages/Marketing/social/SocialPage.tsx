@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { NavLink } from "react-router-dom";
+import { Link, NavLink } from "react-router-dom";
 import { CheckCircle2, ExternalLink, RefreshCw } from "lucide-react";
 import { useHas } from "@/lib/access/useAccess";
 import { loadChannels, refreshSocialResults, type ChannelsView, type SocialPlatform } from "@/lib/marketingOS/instagram";
 import { supabase } from "@/lib/supabase";
 import { snapchatAllowlisted } from "@/lib/isolation/adPlatforms";
-import { accountsIntro } from "@/lib/marketingOS/publishRoutes";
+import { accountsIntro, routeBadge, routeReasonText, routeText, routesFor } from "@/lib/marketingOS/publishRoutes";
 import { ErrorNotice, Status, StudioEmpty, dateText, useStudio } from "../StudioWorkspace";
 import { useOptionalWorkspace } from "../workspace/context";
 
@@ -43,7 +43,7 @@ export function SocialNav() {
   );
 }
 
-/** What a person does when a platform is not connected, in order. */
+/** What a person does when the company's social link is not usable. */
 function nextStep(view: ChannelsView, s: ReturnType<typeof useStudio>): string {
   // Customers read this: what to do, in their words. The support team sets up and links the accounts.
   if (view.team === "not_configured") return s.text("الربط بحسابات التواصل لم يُجهَّز لشركتك بعد. يجهّزه فريق الدعم لك. التخطيط والمراجعة يعملان من الآن.", "Posting to social accounts is not set up for your company yet. The support team sets it up for you. Planning and review work already.");
@@ -52,19 +52,30 @@ function nextStep(view: ChannelsView, s: ReturnType<typeof useStudio>): string {
   return s.text("حسابك على هذه المنصة غير مربوط بعد. يربطه فريق الدعم مع شركتك، ثم اضغط «تحديث الحالة».", "Your account on this platform is not linked yet. The support team links it with your company; then press Refresh status.");
 }
 
-/** Connected accounts: each platform's state, and what to do when one is not connected. */
+/** Reasons a person fixes on the Connected accounts page (/m/connections). */
+const CONNECT_REASONS = new Set(["connect_account", "several_accounts", "reconnect_tiktok", "reconnect_meta"]);
+
+/**
+ * Connected accounts: all six platforms the app posts to, each with the route its posts take or why
+ * it cannot post yet (B1, the same routes the schedule pop-up offers), and what to do next.
+ */
 export function SocialAccounts({ load = loadChannels }: { load?: () => Promise<ChannelsView> }) {
   const s = useStudio();
   const [view, setView] = useState<ChannelsView | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const refresh = useCallback(async () => {
+  const reloadStudio = s.reload;
+  const refresh = useCallback(async (routesToo = false) => {
     setBusy(true);
-    try { setView(await load()); setError(null); }
+    try {
+      const [next] = await Promise.all([load(), routesToo ? reloadStudio() : Promise.resolve()]);
+      setView(next); setError(null);
+    }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
-  }, [load]);
+  }, [load, reloadStudio]);
   useEffect(() => { void refresh(); }, [refresh]);
+  const routes = routesFor(s.instagram.routes, Boolean(s.instagram.error));
   return (
     <>
       <div className="app-section-head">
@@ -72,7 +83,7 @@ export function SocialAccounts({ load = loadChannels }: { load?: () => Promise<C
           <h2>{s.text("الحسابات المرتبطة", "Connected accounts")}</h2>
           <p>{accountsIntro(s.ar)}</p>
         </div>
-        <button className="app-btn" disabled={busy} onClick={() => void refresh()}>
+        <button className="app-btn" disabled={busy} onClick={() => void refresh(true)}>
           <RefreshCw size={15} className={busy ? "app-spin" : ""} />
           {s.text("تحديث الحالة", "Refresh status")}
         </button>
@@ -82,21 +93,30 @@ export function SocialAccounts({ load = loadChannels }: { load?: () => Promise<C
       {view && !view.activated && (
         <div className="app-notice">{s.text("النشر التلقائي غير مفعّل لهذه الشركة بعد. يمكنك تجهيز المنشورات وجدولتها في التقويم، ولن يُرسل شيء.", "Automatic publishing is not switched on for this company yet. You can prepare posts and plan them on the calendar; nothing is sent.")}</div>
       )}
-      <div className="app-grid cards">
-        {(view?.channels ?? []).map((c) => (
-          <article className="app-card" key={c.platform}>
-            <div className="app-card-top">
-              <strong>{PLATFORM[c.platform].name[s.ar ? 0 : 1]}</strong>
-              <Status tone={c.state === "connected" ? "success" : "attention"}>{c.state === "connected" ? s.text("مرتبط", "Connected") : s.text("غير مرتبط", "Not connected")}</Status>
-            </div>
-            <p className="app-muted">{PLATFORM[c.platform].supports[s.ar ? 0 : 1]}</p>
-            {c.platform === "snapchat" && !snapchatAllowlisted() && <div className="app-notice">{s.text("بانتظار موافقة سناب", "Waiting for Snapchat approval")}</div>}
-            {c.handle && <p dir="ltr" className="sec-handle">@{c.handle}</p>}
-            {c.state === "connected"
-              ? <p className="app-sidebar-note"><CheckCircle2 size={14} /> {view?.activated ? s.text("جاهز للنشر.", "Ready to publish.") : s.text("الحساب جاهز، والنشر ينتظر التفعيل.", "The account is ready; publishing waits for activation.")}</p>
-              : <p className="app-sidebar-note">{view ? nextStep(view, s) : null}</p>}
-          </article>
-        ))}
+      {/* The company's link to the partner service is not usable: one line says what to do. */}
+      {view && view.team !== "ok" && <div className="app-notice" role="status">{nextStep(view, s)}</div>}
+      <div className="app-grid cards" role="list" aria-label={s.text("المنصات", "Platforms")}>
+        {routes.map((r) => {
+          const channel = view?.channels.find((c) => c.platform === r.platform);
+          const handle = r.handle ?? channel?.handle ?? null;
+          return (
+            <article className="app-card" key={r.platform} role="listitem" data-platform={r.platform}>
+              <div className="app-card-top">
+                <strong>{PLATFORM[r.platform].name[s.ar ? 0 : 1]}</strong>
+                <Status tone={r.route ? "success" : "attention"}>{routeBadge(r.route, s.ar)}</Status>
+              </div>
+              <p className="app-muted">{PLATFORM[r.platform].supports[s.ar ? 0 : 1]}</p>
+              {r.platform === "snapchat" && !snapchatAllowlisted() && <div className="app-notice">{s.text("بانتظار موافقة سناب", "Waiting for Snapchat approval")}</div>}
+              {handle && <p dir="ltr" className="sec-handle">@{handle}</p>}
+              {r.route
+                ? <p className="app-sidebar-note"><CheckCircle2 size={14} aria-hidden="true" /> {routeText(r.platform, r.route, s.ar)}</p>
+                : <p className="app-sidebar-note">{routeReasonText(r.platform, r.reason, s.ar)}</p>}
+              {!r.route && CONNECT_REASONS.has(r.reason ?? "") && (
+                <Link className="app-btn" to={s.href("/m/connections")}>{s.text("فتح الحسابات المتصلة", "Open Connections")}</Link>
+              )}
+            </article>
+          );
+        })}
       </div>
       {/* TikTokPostingScreen mounts in the schedule flow (StudioPublishing), where its choices travel with the post. */}
       {!view && !error && <div className="app-loading" role="status">{s.text("جارٍ فحص الحسابات…", "Checking the accounts…")}</div>}

@@ -157,7 +157,7 @@ export function buildChatsFixture({ status = 'ready', now = new Date(), origin =
         kind: 'document', media_file_id: 'wf_sample/doc-1.pdf', media_mime: 'application/pdf', media_size: 5_452_595, media_filename: 'هوية العميل (تجريبي).pdf',
       }),
       message(6, sara, 'out', todayAgo(30), 'هذه خطة الدفع المحدثة. (تجريبي)', {
-        ack: 'failed', send_error: { code: 131047, title: null, details: null } as ChatMessage['send_error'],
+        ack: 'failed', send_error: { code: 131026, title: null, details: null } as ChatMessage['send_error'],
       }),
       message(7, sara, 'in', todayAgo(8), 'إيه لو سمحت. وهل في دفعة أولى أقل من 10%؟ (تجريبي)', {
         quoted: { wid: 'sample-2', body: 'عندنا خيارات مناسبة لك. أرسل لك المخطط والأسعار؟ (تجريبي)', kind: 'text' } as ChatMessage['quoted'],

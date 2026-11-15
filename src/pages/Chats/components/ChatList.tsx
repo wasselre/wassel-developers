@@ -8,10 +8,10 @@ import { RefreshCw, Plus } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import StartChatModal from './StartChatModal';
 import { buildClientPrefChips, buildGeoNameMap, isClosedChat, type ClientPrefChip } from '../lib/prefChips';
-import { matchRecordByPhone, phoneFieldSlugs } from '@/lib/haberchat/normalize';
+import { deviceIdString, matchRecordByPhone, phoneFieldSlugs } from '@/lib/haberchat/normalize';
 import { resolveChatDisplayName } from '../lib/chatDisplayName';
 import { isRetiredModel } from '@/lib/featureFlags';
-import { chatLineRows, isOperationsChat, LINE_KIND_TONE, lineKind, lineKindLabel, lineLabel, switcherLines, type ChatLineRow, type LineKind } from '../lib/chatLines';
+import { chatLineKindOf, chatLineRows, hasBothLineKinds, isOperationsChat, LINE_KIND_TONE, lineKindLabel, lineLabel, switcherLines, type ChatLineRow, type LineKind } from '../lib/chatLines';
 import { useChatLineFilter } from '../lib/lineFilter';
 import type { AppRecord } from '@/types';
 import { IconButton } from '@/components/ui/standard/Button';
@@ -383,8 +383,8 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
     return map;
   }, [waDevices, isAr]);
   const showDeviceBadges = waDevices.filter((d) => d.is_active).length > 1;
-  // Every row says which kind of line it is on, even with one line (owner, 2026-11-15).
-  const deviceKinds = useMemo(() => new Map(waDevices.map((d) => [d.device_id, lineKind(d)])), [waDevices]);
+  // Rows say which kind of line they are on when the company has both kinds (owner, 2026-11-15); the open chat always does.
+  const showLineKinds = hasBothLineKinds(waDevices);
 
   const closedCount = useMemo(
     () => countRows(clientChats.filter((r) => isClosedChat(r.data as Record<string, unknown>))),
@@ -458,7 +458,9 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
                   displayName={resolveChatDisplayName(record.data as Record<string, unknown>, contact, client, officer)}
                   isContact={contact !== null}
                   prefChips={client ? buildClientPrefChips(client.data as Record<string, unknown>, clientsModel, geoNames, isAr) : []}
-                  lineKind={deviceKinds.get(line ? line.group : (record.data as Record<string, unknown>).device_id as string) ?? null}
+                  lineKind={showLineKinds
+                    ? chatLineKindOf(line ? line.group : deviceIdString((record.data as Record<string, unknown>).device_id), waDevices, true)
+                    : null}
                   deviceLabel={
                     !showDeviceBadges
                       ? null

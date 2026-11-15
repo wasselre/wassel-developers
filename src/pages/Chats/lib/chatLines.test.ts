@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WhatsAppNumber } from '@/types';
-import { isOperationsChat, LINE_KIND_TONE, lineKind, lineKindLabel } from './chatLines';
+import { chatLineKindOf, hasBothLineKinds, isOperationsChat, LINE_KIND_TONE, lineKind, lineKindLabel } from './chatLines';
 
 const number = (device_id: string, extra: Partial<WhatsAppNumber>): WhatsAppNumber => ({
   device_id, phone: '+966500000000', friendly_name_ar: null, friendly_name_en: null,
@@ -38,5 +38,22 @@ describe('lineKind (Sales V1 S0.2)', () => {
     expect(lineKindLabel('official', false)).toBe('Official');
     expect(lineKindLabel('wassel', false)).toBe('Wassel line');
     expect(LINE_KIND_TONE).toEqual({ official: 'sand', wassel: 'quiet' });
+  });
+});
+
+describe('chatLineKindOf and hasBothLineKinds (Sales V1 S0.2 review)', () => {
+  const official = number('app_official', { provider: 'meta_cloud', is_active: true });
+  const wassel = number('app_sales', { provider: 'waha', is_active: true });
+  it('reads a known line, treats an unknown one as a Wassel line once loaded, and waits while loading', () => {
+    expect(chatLineKindOf('app_official', [official, wassel], true)).toBe('official');
+    expect(chatLineKindOf('app_sales', [official, wassel], true)).toBe('wassel');
+    expect(chatLineKindOf('wassel_main', [official, wassel], true)).toBe('wassel');
+    expect(chatLineKindOf('wassel_main', [], false)).toBeNull();
+    expect(chatLineKindOf(null, [wassel], true)).toBe('wassel');
+  });
+  it('rows tell kinds apart only when both are active', () => {
+    expect(hasBothLineKinds([official, wassel])).toBe(true);
+    expect(hasBothLineKinds([wassel])).toBe(false);
+    expect(hasBothLineKinds([{ ...official, is_active: false }, wassel])).toBe(false);
   });
 });

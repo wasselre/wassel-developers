@@ -269,7 +269,7 @@ async function checkInbox(page, origin, width, lang) {
 
   // A failed send says why in words and goes out again on «إعادة المحاولة».
   const failed = page.locator('.chats-bubble--failed');
-  if (!(await failed.textContent()).includes('مضى أكثر من 24 ساعة')) throw new Error(`${label}: the failed send does not say why`);
+  if (!(await failed.textContent()).includes('تعذر توصيل الرسالة')) throw new Error(`${label}: the failed send does not say why`);
   await failed.getByRole('button', { name: 'إعادة المحاولة' }).click();
   await failed.waitFor({ state: 'detached' });
 
@@ -318,7 +318,12 @@ async function checkInbox(page, origin, width, lang) {
   if (phone) await page.getByRole('button', { name: 'إجراءات العميل والمشاريع' }).click();
   else await page.getByRole('button', { name: 'حالة المحادثة' }).click();
   await page.getByRole('dialog').getByRole('radio', { name: 'نشط' }).click();
-  await page.locator('.chats-head .standard-status-chip', { hasText: 'نشط' }).waitFor({ state: 'visible' });
+  // A phone leaves the default «نشط» out of the header once the line's kind is there (one status line, Sales V1 S0.2):
+  // the archived chip goes and the line's chip stays.
+  if (phone) {
+    await page.locator('.chats-head .standard-status-chip', { hasText: 'مؤرشف' }).waitFor({ state: 'detached' });
+    await page.locator('.chats-head .chats-head__line').waitFor({ state: 'visible' });
+  } else await page.locator('.chats-head .standard-status-chip', { hasText: 'نشط' }).waitFor({ state: 'visible' });
 
   // C1: the system back returns to the list (phone: the list shows again); C2: focus goes back to the row.
   await page.goBack();
@@ -760,8 +765,13 @@ async function checkStates(page, origin, width) {
 async function checkLineKinds(page, origin, width, lang) {
   const label = `chats-lines-${width}-${lang}`;
   const en = lang === 'en';
-  const words = en ? { official: 'Official', wassel: 'Wassel line', reason: 'only on official lines' } : { official: 'رسمي', wassel: 'خط وصل', reason: 'على الخطوط الرسمية فقط' };
-  await open(page, origin, width, `?lines=both${en ? '&lang=en' : ''}`);
+  const words = en
+    ? { official: 'Official', wassel: 'Wassel line', reason: 'official line only' }
+    : { official: 'رسمي', wassel: 'خط وصل', reason: 'على الخط الرسمي فقط' };
+  const q = (extra = '') => `?lines=both${extra}${en ? '&lang=en' : ''}`;
+
+  // The list: with both kinds of line, every row says its kind beside the name, inside the row.
+  await open(page, origin, width, q());
   await page.locator('[data-chat-row]').first().waitFor({ state: 'visible' });
   const rows = await page.evaluate(() => [...document.querySelectorAll('[data-chat-row]')].map((row) => {
     const chip = row.querySelector('.chats-row__line');
@@ -780,37 +790,52 @@ async function checkLineKinds(page, origin, width, lang) {
   }));
   const official = rows.filter((row) => row.kind === 'official');
   const wassel = rows.filter((row) => row.kind === 'wassel');
-  if (official.length !== 1 || wassel.length < 1) throw new Error(`${label}: rows by kind ${JSON.stringify(rows.map((row) => row.kind))}`);
+  if (official.length !== 1 || wassel.length < 1 || rows.some((row) => !row.kind)) throw new Error(`${label}: rows by kind ${JSON.stringify(rows.map((row) => row.kind))}`);
   if (official[0].text !== words.official || wassel.some((row) => row.text !== words.wassel)) throw new Error(`${label}: chip words ${JSON.stringify(rows.map((row) => row.text))}`);
-  const bad = rows.filter((row) => row.kind && (!row.inside || !row.nameShown));
+  const bad = rows.filter((row) => !row.inside || !row.nameShown);
   if (bad.length) throw new Error(`${label}: a line chip leaves its row or hides the name: ${bad.map((row) => row.key).join(', ')}`);
   await checkBasics(page, `${label}-list`, width, 0);
 
-  await open(page, origin, width, `?open=client${en ? '&lang=en' : ''}`);
+  // A Wassel line's chat: the chip beside the name (a phone: on the one status line under it, which stays one line),
+  // and «إرسال قالب» disabled with its reason beside it, in one slim row.
+  const header = async (kind) => {
+    const chip = page.locator(`.chats-head__line--${kind}`);
+    await chip.waitFor({ state: 'visible' });
+    if ((await chip.textContent()).trim() !== words[kind]) throw new Error(`${label}: the ${kind} header chip says «${(await chip.textContent()).trim()}»`);
+    const fits = await page.evaluate(() => {
+      const nameEl = document.querySelector('.chats-head__name');
+      const name = nameEl?.getBoundingClientRect();
+      const whole = !!nameEl && (nameEl.scrollWidth <= nameEl.clientWidth + 1 || (name?.width ?? 0) >= 40);
+      const chip = document.querySelector('.chats-head__line')?.getBoundingClientRect();
+      const head = document.querySelector('.chats-head')?.getBoundingClientRect();
+      const meta = document.querySelector('.chats-head__meta');
+      const metaChips = meta ? [...meta.querySelectorAll('.standard-status-chip')].map((el) => el.getBoundingClientRect().top) : [];
+      const oneLine = metaChips.every((top) => Math.abs(top - (metaChips[0] ?? top)) < 4);
+      const ok = !!name && !!chip && !!head && whole && name.width > 0 && chip.right <= head.right + 0.5 && chip.left >= head.left - 0.5
+        && (window.innerWidth >= 768 ? Math.abs((chip.top + chip.bottom) / 2 - (name.top + name.bottom) / 2) < 16 : chip.top >= name.bottom - 8 && chip.top - name.bottom < 40 && oneLine);
+      const r = (b) => b ? `${Math.round(b.left)}-${Math.round(b.right)}x${Math.round(b.top)}-${Math.round(b.bottom)}` : 'none';
+      return { ok, detail: `name ${r(name)} chip ${r(chip)} head ${r(head)} meta chips on one line ${oneLine}` };
+    });
+    if (!fits.ok) throw new Error(`${label}: the ${kind} header chip is not placed beside a visible name (${fits.detail})`);
+  };
+  await open(page, origin, width, q('&open=client'));
   await page.locator('.chats-thread__scroll').waitFor({ state: 'visible' });
-  const head = page.locator('.chats-head__line--wassel');
-  await head.waitFor({ state: 'visible' });
-  if ((await head.textContent()).trim() !== words.wassel) throw new Error(`${label}: the header chip says «${(await head.textContent()).trim()}»`);
-  const fits = await page.evaluate(() => {
-    const nameEl = document.querySelector('.chats-head__name');
-    const name = nameEl?.getBoundingClientRect();
-    const whole = !!nameEl && (nameEl.scrollWidth <= nameEl.clientWidth + 1 || (name?.width ?? 0) >= 40);
-    const chip = document.querySelector('.chats-head__line')?.getBoundingClientRect();
-    const head = document.querySelector('.chats-head')?.getBoundingClientRect();
-    const ok = !!name && !!chip && !!head && whole && name.width > 0 && chip.right <= head.right + 0.5 && chip.left >= head.left - 0.5
-      // A computer: beside the name. A phone: the line under it, with the status (the name keeps its room).
-      && (window.innerWidth >= 768 ? Math.abs((chip.top + chip.bottom) / 2 - (name.top + name.bottom) / 2) < 16 : chip.top >= name.bottom - 8 && chip.top - name.bottom < 40);
-    const r = (b) => b ? `${Math.round(b.left)}-${Math.round(b.right)}x${Math.round(b.top)}-${Math.round(b.bottom)}` : 'none';
-    return { ok, detail: `name ${r(name)} chip ${r(chip)} head ${r(head)}` };
-  });
-  if (!fits.ok) throw new Error(`${label}: the header chip is not beside a visible name (${fits.detail})`);
-  const action = page.locator('[data-line-actions="wassel"] button');
-  await action.waitFor({ state: 'visible' });
-  if (!await action.isDisabled()) throw new Error(`${label}: «${en ? 'Send a template' : 'إرسال قالب'}» is not disabled on a Wassel line`);
-  const reason = await page.locator('[data-line-actions="wassel"]').innerText();
-  if (!reason.includes(words.reason)) throw new Error(`${label}: the disabled action does not say why («${reason.trim()}»)`);
-  await checkBasics(page, `${label}-open`, width, 1);
-  console.log(`ok ${label}: rows say ${words.official} and ${words.wassel} beside the name; the open chat says ${words.wassel}; the template action is disabled with its reason`);
+  await header('wassel');
+  const actions = page.locator('[data-line-actions="wassel"]');
+  await actions.waitFor({ state: 'visible' });
+  if (!await actions.locator('button').isDisabled()) throw new Error(`${label}: «${en ? 'Send a template' : 'إرسال قالب'}» is not disabled on a Wassel line`);
+  if (!(await actions.innerText()).includes(words.reason)) throw new Error(`${label}: the disabled action does not say why («${(await actions.innerText()).trim()}»)`);
+  const tall = Math.round((await actions.boundingBox())?.height ?? 999);
+  if (tall > 56) throw new Error(`${label}: the disabled template row is ${tall} px tall (at most 56, so the thread keeps its room)`);
+  await checkBasics(page, `${label}-wassel`, width, 1);
+
+  // The official chat: its chip, and no disabled row (its own bar has the real actions).
+  await open(page, origin, width, q());
+  await page.locator('.chats-row__line--official').first().click();
+  await page.locator('.chats-thread__scroll').waitFor({ state: 'visible' });
+  await header('official');
+  if (await page.locator('[data-line-actions]').count()) throw new Error(`${label}: an official chat shows the Wassel line's disabled row`);
+  console.log(`ok ${label}: rows say ${words.official} and ${words.wassel} beside the name; each open chat says its kind; a Wassel chat's template action is disabled with its reason in one row of ${tall} px; none on the official chat`);
 }
 
 async function main() {

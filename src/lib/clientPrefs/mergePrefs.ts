@@ -1,6 +1,6 @@
 // How a rep's ticked chat-preference suggestions land on the client record.
-// PURE, and imported by BOTH the SPA card (PrefSuggestionsSection) and the
-// server review endpoint (api/client-prefs/review.ts) — so no `@/` imports and
+// PURE, and imported by the server review endpoint (api/client-prefs/review.ts)
+// as well as the browser — so no `@/` imports and
 // no store here, only relative imports of other pure modules.
 //
 //   set fields   (unit type, purpose, amenities) → UNION with the fresh row

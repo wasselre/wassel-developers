@@ -6,9 +6,8 @@ import { PREF_FIELD_KINDS, asSetValue, asRangeValue } from '@/lib/clientPrefs/me
 
 /**
  * Field labels + value formatting for the client preference fields, from the
- * LIVE clients schema in the store — shared by the chat's preference section
- * (PrefSuggestionsSection) and the call audit's (CallAuditSection) so both
- * name and format a field the same way.
+ * LIVE clients schema in the store, so every screen that shows a client
+ * preference names and formats a field the same way.
  */
 export function usePrefFieldFormat(): {
   isAr: boolean;

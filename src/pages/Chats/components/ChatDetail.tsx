@@ -49,7 +49,8 @@ import { buildDetailedClientPrefChips, buildGeoNameMap, type ClientPrefDetailChi
 import { resolveChatDisplayName } from '../lib/chatDisplayName';
 import { isRetiredModel } from '@/lib/featureFlags';
 import { resolveConversationIdentity, conversationIdentityMessage } from '../lib/conversationIdentity';
-import { chatLineRows, isOperationsChat, LINE_KIND_TONE, lineKind, lineKindLabel, lineMessageFilter, switcherLines } from '../lib/chatLines';
+import { chatLineKindOf, chatLineRows, isOperationsChat, LINE_KIND_TONE, lineKind, lineKindLabel, lineMessageFilter, switcherLines } from '../lib/chatLines';
+import { deviceIdString } from '@/lib/haberchat/normalize';
 import { Button, IconButton } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
@@ -213,10 +214,16 @@ export default function ChatDetail({ recordId, line = null }: {
       }),
     [recordId, chatsModel, records, waDevices, waDevicesLive, waDevicesLoaded, openLine],
   );
-  // Which kind of line this chat is on, shown next to the name (owner, 2026-11-15).
-  const chatLineKind = identity.status === 'ready' ? lineKind(waDevices.find((d) => d.device_id === identity.deviceId)) : null;
 
   const data = record?.data as Record<string, unknown> | undefined;
+  // Which kind of line this chat is on, shown next to the name (owner, 2026-11-15): the reply line once known, else
+  // the line the list opened, else the record's own; the same rule as the list (chatLineKindOf).
+  const chatLineKind = chatLineKindOf(
+    identity.status === 'ready' ? identity.deviceId : openLine?.group ?? deviceIdString(data?.device_id),
+    waDevices,
+    waDevicesLoaded,
+  );
+  const companyHasOfficialLine = waDevices.some((d) => d.is_active && lineKind(d) === 'official');
   const chatWid = (data?.wid as string | undefined) ?? null;
   // Everything sent while this per-number chat is open leaves from its number
   // (text, attachments, project photos, PDFs) — see @/lib/chat/openLine.
@@ -673,7 +680,8 @@ export default function ChatDetail({ recordId, line = null }: {
           {(phone || narrow) && (
             <p className="chats-head__meta">
               {/* Phone: the status and the number share one line (UI-M1). */}
-              {narrow && <><StatusChip tone={statusTone(status)}>{statusLabel(status, isAr)}</StatusChip>{' '}</>}
+              {/* With the line's kind on this line too, the default «active» status is left out so it stays one line. */}
+              {narrow && (status !== 'active' || !chatLineKind) && <><StatusChip tone={statusTone(status)}>{statusLabel(status, isAr)}</StatusChip>{' '}</>}
               {narrow && chatLineKind && (
                 <><StatusChip tone={LINE_KIND_TONE[chatLineKind]} className={`chats-head__line chats-head__line--${chatLineKind}`}>{lineKindLabel(chatLineKind, isAr)}</StatusChip>{' '}</>
               )}
@@ -777,7 +785,9 @@ export default function ChatDetail({ recordId, line = null }: {
         {identity.status === 'ready' && chatLineKind === 'official' && (
           <OfficialChatBar chat={identity} lastMessageAt={lastMessageAt} />
         )}
-        {identity.status === 'ready' && chatLineKind === 'wassel' && kind === 'user' && <WasselLineActions />}
+        {identity.status === 'ready' && chatLineKind === 'wassel' && !isOperationsChat(data, waDevices) && (
+          <WasselLineActions companyHasOfficialLine={companyHasOfficialLine} />
+        )}
         {identity.status === 'ready' ? <Composer identity={identity} /> : !whatsappReadiness.sendingEnabled && chatWid && kind === 'user' ? <OfflineChatDraft key={chatWid} chatWid={chatWid} isAr={isAr} /> : (
           <div className="chats-composer chats-composer--waiting" role="status" aria-busy={identity.status === 'loading' || undefined}>
             {identity.status === 'loading' && <span className="standard-visually-hidden">{t.loadingIdentity}</span>}

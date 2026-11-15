@@ -4,9 +4,8 @@ import { toArabicDigits } from '@/pages/Marketing/lib/format';
 /**
  * "What did the AI put on the map for this mention?" — one bilingual line.
  *
- * Shared by the conversation grader (`ConversationGrader.tsx`) and the chat's
- * location card (`src/pages/Chats/components/GeoPrefCard.tsx`) so a rep and a
- * grader read the same sentence for the same placement. The server-side twin
+ * Used by the conversation grader (`ConversationGrader.tsx`), so a grader reads
+ * the same sentence for the same placement as the verifier. The server-side twin
  * the verifier reads is `placementSentence` in
  * `api/_lib/geoPreference/placementText.ts` — keep the two in step (sides,
  * distances, the side-clip wording and when a clip saves nothing). PURE — no IO.

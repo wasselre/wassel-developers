@@ -177,6 +177,27 @@ export function lineKind(device: Pick<WhatsAppNumber, 'provider'> | null | undef
   return device.provider === 'meta_cloud' ? 'official' : 'wassel';
 }
 
+/**
+ * The kind of the line a chat's messages are on, the same way for the list and the open chat. A session that is not a
+ * known number (the retired `wassel_main`, old Haberchat ids) was always the gateway, so it is a Wassel line once the
+ * numbers are loaded; null only while they are loading.
+ */
+export function chatLineKindOf(
+  deviceId: string | null | undefined,
+  waDevices: WhatsAppNumber[] | null | undefined,
+  loaded: boolean,
+): LineKind | null {
+  const device = deviceId ? (waDevices ?? []).find((d) => d.device_id === deviceId) : undefined;
+  if (device) return lineKind(device);
+  return loaded ? 'wassel' : null;
+}
+
+/** Whether the company has both kinds of active line, so list rows need to tell them apart. */
+export function hasBothLineKinds(waDevices: WhatsAppNumber[] | null | undefined): boolean {
+  const active = (waDevices ?? []).filter((d) => d.is_active);
+  return active.some((d) => lineKind(d) === 'official') && active.some((d) => lineKind(d) === 'wassel');
+}
+
 export function lineKindLabel(kind: LineKind, isAr: boolean): string {
   if (kind === 'official') return isAr ? 'رسمي' : 'Official';
   return isAr ? 'خط وصل' : 'Wassel line';

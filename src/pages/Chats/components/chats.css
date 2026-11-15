@@ -623,7 +623,12 @@ body:has(.chats-detail__composer) .wassel-toasts { bottom: auto; top: calc(env(s
 
 /* A Wassel line's chat: the official line's actions it cannot use, disabled with the reason (Sales V1 S0.2). */
 .chats-line-actions {
-  display: flex; align-items: flex-start; gap: var(--standard-space-8);
-  padding: var(--standard-space-8) var(--standard-space-12);
+  display: flex; align-items: center; gap: var(--standard-space-8);
+  padding: 0 var(--standard-space-12);
   border-top: 1px solid var(--standard-divider-10);
+}
+.chats-line-actions .standard-button-wrap { flex: none; }
+.chats-line-actions__reason {
+  margin: 0; flex: 1 1 auto; min-width: 0;
+  font-size: var(--standard-text-14); line-height: 1.35; color: var(--standard-earth);
 }

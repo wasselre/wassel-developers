@@ -5,7 +5,14 @@
  * records and are always counted. The rule itself is app_private.meta_import_coverage
  * (migration 20261103600100); this module only words it.
  */
+import { formatDate } from '@/components/ui/standard/dates';
 import type { PaidAds } from './client';
+
+/** A coverage day (YYYY-MM-DD) as the standard writes it, «الثلاثاء 20 أكتوبر» (B6.1, B6.3), or a dash. */
+export function coverageDay(day: string | null | undefined, ar: boolean, now: Date = new Date()): string {
+  if (!day) return '—';
+  try { return formatDate(day.slice(0, 10), now, ar ? 'ar' : 'en'); } catch { return '—'; }
+}
 
 export type MetaNumbers = 'unknown' | 'partial' | 'known';
 
@@ -33,7 +40,7 @@ export function coverageNotice(ads: Pick<PaidAds, 'coverage' | 'updated_at'>, ar
       : "Meta's numbers have never been imported for this company, so spend and conversations are unknown.";
   }
   if (numbers === 'partial') {
-    const from = ads.coverage?.covered_from ?? '—', to = ads.coverage?.covered_to ?? '—';
+    const from = coverageDay(ads.coverage?.covered_from, ar), to = coverageDay(ads.coverage?.covered_to, ar);
     return ar ? `أرقام ميتا مستوردة من ${from} إلى ${to} فقط؛ الفترة أطول، فالإنفاق والمحادثات جزئية.`
       : `Meta's numbers are imported only from ${from} to ${to}; the period reaches beyond, so spend and conversations are partial.`;
   }

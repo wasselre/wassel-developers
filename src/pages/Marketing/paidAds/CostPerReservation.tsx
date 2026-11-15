@@ -11,6 +11,7 @@ import { ChevronDown, ChevronUp, Info, Loader2, PencilLine } from 'lucide-react'
 import { useAppStore } from '@/stores/appStore';
 import { riyadhDay } from '@/lib/deals/deals';
 import { commerceError } from '@/lib/commerce/errors';
+import { coverageDay } from '@/lib/paidAds/coverage';
 import { CostReportApiContext, type AttributionModel, type CampaignLine, type CostReport, type ReportReservation } from '@/lib/campaignResults/client';
 import {
   costText, moneyText, MODEL_DEFINITION, MODEL_LABEL, periodEndingToday, reservationStatusText, SIGNED_DEFINITION, spendText, SPEND_REASON_LABEL, SPEND_STATUS_LABEL,
@@ -73,8 +74,8 @@ export function CostPerReservation({ days, campaignIds, projectLabel }: { days: 
     {coverage && coverage.state !== 'covered' && <div className="app-notice" role="status">
       {coverage.state === 'never_imported'
         ? t('لم تُستورد أرقام ميتا لهذه الشركة بعد، فالإنفاق غير معروف ولا تُحسب تكلفة.', 'Meta’s numbers have never been imported for this company, so spend is unknown and no cost is worked out.')
-        : t(`أرقام ميتا مستوردة من ${coverage.covered_from ?? '—'} إلى ${coverage.covered_to ?? '—'} فقط؛ الفترة أطول، فالإنفاق جزئي ولا تُحسب تكلفة.`,
-          `Meta’s numbers are imported only from ${coverage.covered_from ?? '—'} to ${coverage.covered_to ?? '—'}; the period reaches beyond, so spend is partial and no cost is worked out.`)}
+        : t(`أرقام ميتا مستوردة من ${coverageDay(coverage.covered_from, true)} إلى ${coverageDay(coverage.covered_to, true)} فقط؛ الفترة أطول، فالإنفاق جزئي ولا تُحسب تكلفة.`,
+          `Meta’s numbers are imported only from ${coverageDay(coverage.covered_from, false)} to ${coverageDay(coverage.covered_to, false)}; the period reaches beyond, so spend is partial and no cost is worked out.`)}
     </div>}
     {report && <>
       {campaignIds && <p className="app-muted">{projectLabel

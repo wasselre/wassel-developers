@@ -1,8 +1,7 @@
 /**
  * Settings → Platforms — the LIVE Meta Marketing API card.
  *
- * Unlike the static per-platform cards in SettingsPlatforms (which describe the
- * manual publishing posture), this one talks to OUR ad account: it shows the
+ * This card talks to OUR ad account: it shows the
  * last sync outcome and lets a manage_paid_ads role run a sync on demand or flip
  * the kill switch. Campaigns/ad sets/ads + spend/lead metrics flow into the MOS
  * spine; Click-to-WhatsApp lead attribution self-heals on every sync.

@@ -24,7 +24,11 @@ describe('paid ads coverage', () => {
     expect(coverageNotice({ updated_at: null }, false)).toMatch(/never been imported/);
     expect(coverageNotice({ updated_at: null }, true)).toMatch(/لم تُستورد/);
     const partial = coverageNotice({ coverage: { ...covered, state: 'outside_import' }, updated_at: '2026-11-03T08:00:00Z' }, false);
-    expect(partial).toContain('from 2026-08-05 to 2026-11-03');
+    // The standard's day words in Latin digits, never a raw ISO day (B6.1, B6.3).
+    expect(partial).toMatch(/from Wednesday 5 August( 2026)? to Tuesday 3 November( 2026)?;/);
+    const partialAr = coverageNotice({ coverage: { ...covered, state: 'outside_import' }, updated_at: '2026-11-03T08:00:00Z' }, true);
+    expect(partialAr).toMatch(/من الأربعاء 5 أغسطس( 2026)? إلى الثلاثاء 3 نوفمبر/);
+    expect(partialAr).not.toMatch(/[٠-٩]|2026-08-05/);
     expect(coverageNotice({ coverage: covered, updated_at: '2026-11-03T08:00:00Z' }, false)).toBeNull();
   });
 });

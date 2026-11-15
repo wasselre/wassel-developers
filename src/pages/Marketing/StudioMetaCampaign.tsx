@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { metaCampaignRequest } from '@/lib/metaConnection/client';
 import type { MetaCampaignDraft } from '@/lib/metaConnection/drafts';
-import { useStudio, Status } from './StudioWorkspace';
+import { dateText, useStudio, Status } from './StudioWorkspace';
 
 export function StudioMetaCampaign({ campaignId }: { campaignId: string }) {
   const s = useStudio();
@@ -29,7 +29,7 @@ export function StudioMetaCampaign({ campaignId }: { campaignId: string }) {
     {unknown && <p role="status">{s.text('قد يكون الطلب وصل إلى Meta. أعد التحقق من النتيجة؛ لن يُرسل طلب إنشاء آخر.', 'Meta may have received the request. Recheck its result; another create request will not be sent.')}</p>}
     {draft?.state === 'rejected' && <p role="alert">{s.text('رفضت Meta الإنشاء. راجع صلاحيات الحساب وإعداداته قبل إعادة المحاولة.', 'Meta rejected creation. Review account permissions and settings before retrying.')} {draft.reason}</p>}
     {error && <p role="alert">{error}</p>}
-    {draft?.checkedAt && <p className="app-sidebar-note">{s.text('آخر تأكيد للتوقف', 'Last confirmed paused')}: {new Date(draft.checkedAt).toLocaleString(s.ar ? 'ar-SA' : 'en-US')}</p>}
+    {draft?.checkedAt && <p className="app-sidebar-note">{s.text('آخر تأكيد للتوقف', 'Last confirmed paused')}: {dateText(draft.checkedAt, s.ar, true)}</p>}
     {review ? <div className="app-notice">
       <p>{s.text('سيُرسل اسم الحملة وهدفها إلى حساب الإعلانات المربوط بالحالة PAUSED، دون ميزانية أو إعلانات. لن يبدأ أي إنفاق.', 'The campaign name and objective will be sent to the connected ad account with PAUSED status, without a budget or ads. Spending will not begin.')}</p>
       <button className="app-btn primary" disabled={busy} onClick={() => void act(draft?.state === 'rejected' ? 'retry_paused' : 'create_paused')}>{s.text('تأكيد إنشاء حملة متوقفة', 'Confirm paused campaign creation')}</button>

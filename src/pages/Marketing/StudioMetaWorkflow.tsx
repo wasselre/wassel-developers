@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useStudio } from './StudioWorkspace';
+import { dateText, useStudio } from './StudioWorkspace';
 import { approved } from '@/lib/marketingOS/app';
 import { loadMetaWorkflow,prepareMetaWorkflow,runMetaWorkflowStep,metaWorkflowOptions,previewMetaApprovedFile } from '@/lib/metaConnection/client';
 import type { WorkflowSettings,WorkflowView,WorkflowReceipt } from '@/lib/metaConnection/workflow';
@@ -103,7 +103,7 @@ export function MetaWorkflowPanel(p:{campaignId:string;objective:string;lifetime
       {review&&<div className="app-notice"><p>{t('سيُرفع المحتوى المعتمد ويُنشأ في حساب الإعلانات المربوط. تُحفظ الميزانيات المخططة، وتبقى الحملات والمجموعات والإعلانات PAUSED.','Approved media will be uploaded to the connected ad account. Planned budgets are saved; campaigns, ad sets and ads stay PAUSED.')}</p><button className="app-btn primary" onClick={()=>void runAll()}>{t('تأكيد الإنشاء دون تشغيل','Confirm creation without activation')}</button><button className="app-btn" onClick={()=>setReview(false)}>{t('إلغاء','Cancel')}</button></div>}
       <ul style={{paddingInlineStart:20}}>{view.steps.map(step=><li key={step.key} style={{marginTop:10}}>{names[step.kind]} · {step.variant==='feed'?t('فيد','Feed'):t('ستوري/ريلز','Stories/Reels')} · {states[step.state]}
         {step.providerId&&<bdi style={{marginInline:8}}>{step.providerId}</bdi>}{step.reason&&<span> · {reason(step.reason)}</span>}
-        {step.checkedAt&&<span className="app-muted"> · {new Date(step.checkedAt).toLocaleString(p.ar?'ar-SA':'en-US')}</span>}
+        {step.checkedAt&&<span className="app-muted"> · {dateText(step.checkedAt,p.ar,true)}</span>}
         {step.state!=='pending'&&<button className="app-btn" disabled={busy} onClick={()=>void one(step)}>{step.state==='rejected'?t('إعادة المحاولة','Retry'):t('فحص نفس الطلب','Recheck same request')}</button>}
       </li>)}</ul>
     </div>}

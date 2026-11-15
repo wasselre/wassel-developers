@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { AlertTriangle, CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, FileWarning, Plus, Send, StickyNote, X } from 'lucide-react';
 import { useHas } from '@/lib/access/useAccess';
 import { openTask, publicationState, type Content } from '@/lib/marketingOS/app';
+import { formatDate, formatMonth } from '@/components/ui/standard/dates';
 import { useStudio } from '../StudioWorkspace';
 import { platformName } from '../social/SocialPage';
 import { explain, type Note, type PlanResult } from './api';
@@ -140,9 +141,9 @@ export function CalendarPage() {
     finally { setBusy(false); }
   }
 
-  const dayName = (day: string, style: 'long' | 'short' = 'long') => new Intl.DateTimeFormat(ar ? 'ar-SA-u-ca-gregory' : 'en-GB',
-    { weekday: style, day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`));
-  const monthName = new Intl.DateTimeFormat(ar ? 'ar-SA-u-ca-gregory' : 'en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(cursor.year, cursor.month, 1)));
+  // The standard's words and Latin digits (B6.1, B6.3): «الأحد 8 نوفمبر», «نوفمبر 2026».
+  const dayName = (day: string) => formatDate(day, new Date(), ar ? 'ar' : 'en');
+  const monthName = formatMonth(cursor.year, cursor.month, ar ? 'ar' : 'en');
   const step = (delta: number) => setCursor(({ year, month }) => { const d = new Date(Date.UTC(year, month + delta, 1)); return { year: d.getUTCFullYear(), month: d.getUTCMonth() }; });
   const lifecycle = (c?: Content) => !c ? null : openTask(c, data.tasks) ? text('قيد العمل', 'In progress')
     : c.data.app_approval ? (blocksRelease(w.freshness[c.id]) ? text('معتمد · تغيّرت الحقائق', 'Approved · facts changed') : text('معتمد', 'Approved')) : text('مسودة', 'Draft');

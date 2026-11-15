@@ -6,6 +6,7 @@ import { moneyText, periodEndingToday } from '@/lib/campaignResults/format';
 import type { CostReport } from '@/lib/campaignResults/client';
 import { useStudio } from '../StudioWorkspace';
 import { CostPerReservation } from '../paidAds/CostPerReservation';
+import { coverageDay } from '@/lib/paidAds/coverage';
 import { explain } from './api';
 import { useCanOpen, useWorkspace } from './context';
 import { resultsByProject, type ProjectResult } from './results';
@@ -81,7 +82,7 @@ export function ResultsPage() {
             {report.coverage.state !== 'covered' && (
               <p className="app-notice" role="note">{report.coverage.state === 'never_imported'
                 ? text('لم تُستورد أرقام ميتا لشركتك بعد: الإنفاق غير معروف، والعملاء والزيارات والحجوزات تُعدّ كاملة.', 'Meta’s numbers have never been imported for your company: spend is unknown, while clients, visits and reservations are counted in full.')
-                : text(`أرقام ميتا مستوردة من ${report.coverage.covered_from ?? '—'} إلى ${report.coverage.covered_to ?? '—'} فقط، فالإنفاق جزئي.`, `Meta’s numbers are imported only from ${report.coverage.covered_from ?? '—'} to ${report.coverage.covered_to ?? '—'}, so spend is partial.`)}</p>
+                : text(`أرقام ميتا مستوردة من ${coverageDay(report.coverage.covered_from, true)} إلى ${coverageDay(report.coverage.covered_to, true)} فقط، فالإنفاق جزئي.`, `Meta’s numbers are imported only from ${coverageDay(report.coverage.covered_from, false)} to ${coverageDay(report.coverage.covered_to, false)}, so spend is partial.`)}</p>
             )}
             {rows.length === 0 && shownQuiet.length === 0 ? <p className="app-muted">{text('لا مشاريع ولا حملات بعد.', 'No projects or campaigns yet.')}</p> : (
               <div className="app-table-wrap">

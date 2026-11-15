@@ -1,3 +1,4 @@
+import { formatDate } from '@/components/ui/standard/dates';
 import type { FactChange, Freshness, FreshnessState, RuleCondition, RuleMetric } from './api';
 
 /** Riyadh's calendar day of an instant, as YYYY-MM-DD. */
@@ -84,7 +85,7 @@ export function factValue(key: string, value: unknown, ar: boolean): string {
   if (value === null || value === undefined || value === '') return '—';
   if ((key === 'project_status' || key === 'construction_status') && typeof value === 'string' && STATUS_WORDS[value]) return STATUS_WORDS[value][ar ? 0 : 1];
   if (key === 'handover_date' && typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)) {
-    return new Intl.DateTimeFormat(ar ? 'ar-SA-u-ca-gregory' : 'en-GB', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${value.slice(0, 10)}T00:00:00Z`));
+    try { return formatDate(value.slice(0, 10), new Date(), ar ? 'ar' : 'en'); } catch { return value.slice(0, 10); }
   }
   if (typeof value === 'boolean') return value ? (ar ? 'نعم' : 'Yes') : (ar ? 'لا' : 'No');
   const unit = key === 'price' ? (ar ? ' ر.س' : ' SAR') : key === 'area' ? (ar ? ' م²' : ' m²') : '';

@@ -1,15 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Search, Trash2 } from 'lucide-react';
+import { Search } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useApplyViewScope, useApplyVisibleViews } from '@/hooks/usePermission';
 import { buildExpandedFieldSearchText, buildRecordSearchText, normalizeForSearch } from '@/lib/recordSearch';
 import { getEntityFieldText, useRecordTranslationVersion } from '@/lib/recordTranslation/store';
 import { collectViewFields, type ExpandedField } from '@/lib/sectionMirrorExpand';
-import Button from '@/components/ui/Button';
-import Modal from '@/components/ui/Modal';
 import TableView from './TableView';
+import { useRecordDelete } from '../useRecordDelete';
 import ViewSelector from './ViewSelector';
 import ViewEditor from './ViewEditor';
 import { PageSizeSelector, PageNavigator } from './PaginationControls';
@@ -40,8 +39,6 @@ export default function UnitsTabPane({ projectId }: UnitsTabPaneProps) {
   const records = useAppStore((s) => s.records);
   const views = useAppStore((s) => s.views);
   const currentUserId = useAppStore((s) => s.currentUserId);
-  const deleteRecord = useAppStore((s) => s.deleteRecord);
-  const addToast = useAppStore((s) => s.addToast);
   const users = useAppStore((s) => s.users);
 
   const allProjectsModel = useMemo(
@@ -49,6 +46,11 @@ export default function UnitsTabPane({ projectId }: UnitsTabPaneProps) {
     [models],
   );
   const unitsModel = useMemo(() => models.find((m) => m.name === 'units') ?? null, [models]);
+  // BW4-BW-2: the Units tab deletes as the records list does: the linked-record check, the question, the server.
+  const recordDelete = useRecordDelete(unitsModel, {
+    title: t('records.delete_record'),
+    action: isAr ? 'حذف السجل نهائياً' : 'Delete the record for good',
+  });
 
   // Lookup field(s) on the units model that point at all_projects. Scanned
   // rather than hardcoding `project_id` so a rename in the Builder doesn't
@@ -96,7 +98,6 @@ export default function UnitsTabPane({ projectId }: UnitsTabPaneProps) {
   const activeView = unitViews.find((v) => v.id === activeViewId) ?? null;
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingView, setEditingView] = useState<ModelView | null>(null);
-  const [deletingRecord, setDeletingRecord] = useState<AppRecord | null>(null);
   const [search, setSearch] = useState('');
   const [searchField, setSearchField] = useState<string>('all'); // 'all' = every field
 
@@ -205,12 +206,6 @@ export default function UnitsTabPane({ projectId }: UnitsTabPaneProps) {
     );
   }
 
-  const handleDelete = () => {
-    if (!deletingRecord) return;
-    deleteRecord(unitsModel.id, deletingRecord.id);
-    addToast(t('toast.deleted'), 'success');
-    setDeletingRecord(null);
-  };
 
   const selectedFieldLabel =
     searchField === 'all'
@@ -303,7 +298,11 @@ export default function UnitsTabPane({ projectId }: UnitsTabPaneProps) {
                 model={unitsModel}
                 records={pagedUnits}
                 onRowClick={(rec) => navigate(`/model/${unitsModel.name}/${rec.id}`)}
-                onDelete={setDeletingRecord}
+                // BW4-BW-2: a unit other records link to (a follow-up's post-visit unit, a reservation) is held like on
+                // the units list; any other is asked about, then deleted on the server first (useRecordDelete).
+                onDelete={(rec) => { void recordDelete.request(rec); }}
+                linkHold={recordDelete.hold}
+                checkingDeleteId={recordDelete.checkingId}
                 view={activeView}
                 sortField={sortFieldName}
                 sortDir={sortDir}
@@ -329,25 +328,7 @@ export default function UnitsTabPane({ projectId }: UnitsTabPaneProps) {
         onSaved={(v) => setActiveViewId(v.id)}
       />
 
-      {/* Delete confirmation */}
-      <Modal
-        open={!!deletingRecord}
-        onClose={() => setDeletingRecord(null)}
-        title={t('records.delete_record')}
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setDeletingRecord(null)}>
-              {t('common.cancel')}
-            </Button>
-            <Button variant="danger" onClick={handleDelete}>
-              <Trash2 size={14} />
-              {t('common.delete')}
-            </Button>
-          </>
-        }
-      >
-        <p className="text-charcoal">{t('records.delete_confirm')}</p>
-      </Modal>
+      {recordDelete.elements}
     </div>
   );
 }

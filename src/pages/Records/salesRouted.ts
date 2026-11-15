@@ -1,5 +1,6 @@
 /**
- * Deleting records honestly (DG-RV-2, DG-BW-3, DG-RV-3, DG-RV-4), shared by the records list and the record page.
+ * Deleting records honestly (DG-RV-2, DG-BW-3, DG-RV-3, DG-RV-4), shared by the records list, the record page and a
+ * project's Units tab.
  *
  * - A follow-up that sales routing assigned has a row in the allocation record (app_sales_allocations), which refuses
  *   its delete (ON DELETE RESTRICT). That record is not readable in the browser; routing writes allocation_day and
@@ -11,9 +12,11 @@
  * - A record other records link to through a lookup field (a follow-up's client) is never deleted here (DHI-BW-4):
  *   record_delete checks only the delete grant, and a lookup is a value in the record's data, not a foreign key, so
  *   the server would delete the client and leave its follow-ups pointing at nothing. Before any delete the app looks
- *   for a linked record, first among the records it holds and then on the server (findLinkedRecord); a link found
- *   holds «حذف» with its reason, and a lookup that fails holds it too («can't confirm»), never allowing the delete.
- *   A client is retired instead (lib/retire.ts). The server lookup sees only the records this person may read.
+ *   for linked records, among the records it holds and on the server (findLinkedRecord: one counted read per linking
+ *   record type, a few at a time); a link found holds «حذف» with its reason, naming the first linked record and how
+ *   many of each type link to it, and a lookup that fails holds it too («can't confirm»), never allowing the delete.
+ *   A client is retired instead (lib/retire.ts), where the person may change it. The server lookup sees only the
+ *   records this person may read.
  */
 import { supabase } from '@/lib/supabase';
 import { useAppStore } from '@/stores/appStore';
@@ -26,69 +29,141 @@ export function salesRouted(model: { name: string }, record: AppRecord): boolean
   return Boolean(data.allocation_day) || Boolean(data.routing_reason);
 }
 
+/** A name inside a sentence, isolated (FSI … PDI) so an Arabic name reads in order in English and the reverse. */
+const iso = (name: string) => `⁨${name}⁩`;
+
+/** «سجل واحد», «سجلان» (or «سجلين» after a verb's object or a preposition), «3 سجلات», «11 سجلًا», «100 سجل». */
+export function recordsAr(n: number, genitive = false): string {
+  if (n === 1) return 'سجل واحد';
+  if (n === 2) return genitive ? 'سجلين' : 'سجلان';
+  const rest = n % 100;
+  if (rest >= 3 && rest <= 10) return `${n} سجلات`;
+  if (rest >= 11 && rest <= 99) return `${n} سجلًا`;
+  return `${n} سجل`;
+}
+export const recordsEn = (n: number) => `${n} ${n === 1 ? 'record' : 'records'}`;
+
+/**
+ * What a held delete can offer instead (DHI-BW-4, BW4-UI-1): a client someone may change can be retired ('offer');
+ * one already retired says so ('retired'); one this person may not change is retired by someone who may ('noedit');
+ * every other record type has its own advice ('none').
+ */
+export type RetireState = 'offer' | 'retired' | 'noedit' | 'none';
+export function retireStateOf(model: Pick<AppModel, 'name'>, record: AppRecord | null | undefined, canEdit: boolean): RetireState {
+  if (!retireOffered(model)) return 'none';
+  if (record?.data?.is_retired === true) return 'retired';
+  return canEdit ? 'offer' : 'noedit';
+}
+
+/** How many records of each type link to this one (BW4-BW-3), e.g. «المتابعات (3)». */
+export interface LinkCount { modelId: string; label: string; count: number }
+
+/** Advice for a linked record that is not a client, which the person can follow (never «delete the follow-up»). */
+const ADVICE = {
+  ar: {
+    appointments: 'غيّر حالته إلى «ملغي» بدلاً من حذفه.',
+    followups: 'غيّر حالتها إلى «ملغاة» بدلاً من حذفها.',
+    other: 'أزل ارتباط تلك السجلات به أولاً.',
+  },
+  en: {
+    appointments: 'Set its status to Cancelled instead.',
+    followups: 'Set its status to Cancelled instead.',
+    other: 'Remove those records’ link to it first.',
+  },
+} as const;
+const adviceKey = (modelName: string) => (modelName === 'appointments' || modelName === 'followups' ? modelName : 'other');
+
+const countsAr = (links: LinkCount[]) => (links.length ? ` ترتبط به: ${links.map((l) => `${iso(l.label)} (${l.count})`).join('، ')}.` : '');
+const countsEn = (links: LinkCount[]) => (links.length ? ` Linked to it: ${links.map((l) => `${iso(l.label)} (${l.count})`).join(', ')}.` : '');
+
 export const DELETE_TEXT = {
   ar: {
     routed: 'لا تُحذف: وزّعها نظام المبيعات. غيّر حالتها إلى «ملغاة» بدلاً من الحذف.',
     routedLine: 'متابعات التوزيع لا تُحذف؛ غيّر حالتها إلى «ملغاة».',
     bulkRouted: 'بين المحدد متابعات وزّعها نظام المبيعات ولا تُحذف؛ ألغِ تحديدها أو غيّر حالتها إلى «ملغاة».',
-    refused: (name: string, why: string) => `لم يُحذف «${name}»: ${why}`,
+    refused: (name: string, why: string) => `لم يُحذف «${iso(name)}»: ${why}`,
     noPermission: 'لا تملك صلاحية حذفه. اطلب حذفه ممن يملك الصلاحية، كمدير النظام.',
+    // The server's own refusal (23503). Never «احذفها»: a routed follow-up cannot be deleted (DG-RV-2a).
     linked: (first: string | null) => (first
-      ? `سجلات أخرى مرتبطة به، منها «${first}»، فيبقى. احذفها أو أزل ارتباطها به أولاً.`
-      : 'سجلات أخرى مرتبطة به، فيبقى. احذفها أو أزل ارتباطها به أولاً.'),
+      ? `سجلات أخرى مرتبطة به، منها «${iso(first)}»، فيبقى. أزل ارتباطها به أولاً.`
+      : 'سجلات أخرى مرتبطة به، فيبقى. أزل ارتباطها به أولاً.'),
     notDone: 'رفض الخادم الحذف، ولم يُحذف شيء.',
     noDeleteHere: 'لا تملك صلاحية الحذف هنا.',
     consequence: 'يُحذف السجل نهائياً ولا يمكن التراجع.',
-    bulkConsequence: (n: number) => `تُحذف ${n} سجلات نهائياً ولا يمكن التراجع، إلا ما ترتبط به سجلات أخرى فلا يُحذف.`,
-    // DHI-BW-4: a record other records link to is held, and says so; a client is retired instead.
-    linkedHeld: (first: string, retire: boolean) => (retire
-      ? `مرتبط به «${first}». تقاعد العميل بدلاً من حذفه.`
-      : `مرتبط به «${first}»، فلا يُحذف. احذف ما يرتبط به أو أزل ارتباطه به أولاً.`),
+    bulkTitle: (n: number) => `حذف ${recordsAr(n, true)}`,
+    bulkAction: (n: number) => `حذف ${recordsAr(n, true)} نهائياً`,
+    bulkConsequence: (n: number) => `المحدد: ${recordsAr(n)}. يُحذف نهائياً ولا يمكن التراجع، إلا ما ترتبط به سجلات أخرى فلا يُحذف.`,
+    // DHI-BW-4: a record other records link to is held, and says so, naming the first and counting each type.
+    linkedHeld: (first: string, state: RetireState, modelName: string, links: LinkCount[] = []) => (
+      state === 'retired' ? `العميل متقاعد، ومرتبط به «${iso(first)}»، فلا يُحذف.`
+        : state === 'offer' ? `مرتبط به «${iso(first)}». تقاعد العميل بدلاً من حذفه.`
+          : state === 'noedit' ? `مرتبط به «${iso(first)}»، فلا يُحذف. اطلب تقاعده ممن يملك تعديله.`
+            : `مرتبط به «${iso(first)}»، فلا يُحذف. ${ADVICE.ar[adviceKey(modelName)]}`) + countsAr(links),
     linkedUnknown: 'تعذّر التأكد من السجلات المرتبطة به، فلا يُحذف الآن. حاول مرة أخرى.',
-    linkedLine: (retire: boolean) => (retire
-      ? 'العملاء المرتبطة بهم سجلات أخرى لا يُحذفون؛ تقاعدهم بدلاً من حذفهم.'
-      : 'ما ترتبط به سجلات أخرى لا يُحذف؛ احذف ما يرتبط به أو أزل ارتباطه أولاً.'),
-    heldTitle: (name: string) => `لا يُحذف «${name}»`,
+    linkedLine: (modelName: string, offerRetire: boolean) => (
+      modelName === 'clients' ? (offerRetire ? 'العملاء المرتبطة بهم سجلات أخرى لا يُحذفون؛ تقاعدهم بدلاً من حذفهم.' : 'العملاء المرتبطة بهم سجلات أخرى لا يُحذفون.')
+        : modelName === 'appointments' ? 'المواعيد المرتبطة بها سجلات أخرى لا تُحذف؛ غيّر حالتها إلى «ملغي» بدلاً من ذلك.'
+          : modelName === 'followups' ? 'المتابعات المرتبطة بها سجلات أخرى لا تُحذف؛ غيّر حالتها إلى «ملغاة» بدلاً من ذلك.'
+            : 'ما ترتبط به سجلات أخرى لا يُحذف؛ أزل ارتباطها به أولاً.'),
+    heldTitle: (name: string) => `لا يُحذف «${iso(name)}»`,
     checking: 'جارٍ التحقق من السجلات المرتبطة…',
     close: 'إغلاق',
-    bulkLinked: (n: number, retire: boolean) => `بقي ${n} لأن سجلات أخرى مرتبطة بها${retire ? '؛ تقاعدها بدلاً من حذفها' : ''}.`,
-    bulkUnknown: (n: number) => `بقي ${n} لأنه تعذّر التأكد من السجلات المرتبطة بها؛ حاول مرة أخرى.`,
-    bulkDeleted: (n: number, total: number) => (n ? `حُذف ${n} من ${total}.` : 'لم يُحذف شيء.'),
-    deleted: (name: string) => `حُذف «${name}»`,
+    resultTitle: 'نتيجة الحذف',
+    bulkLinked: (n: number, offerRetire: boolean) => (n === 1
+      ? `بقي سجل واحد لأن سجلات أخرى مرتبطة به${offerRetire ? '؛ تقاعده بدلاً من حذفه' : ''}.`
+      : `بقي ${recordsAr(n)} لأن سجلات أخرى مرتبطة بها${offerRetire ? '؛ تقاعدها بدلاً من حذفها' : ''}.`),
+    bulkUnknown: (n: number) => (n === 1
+      ? 'بقي سجل واحد لأنه تعذّر التأكد من السجلات المرتبطة به؛ حاول مرة أخرى.'
+      : `بقي ${recordsAr(n)} لأنه تعذّر التأكد من السجلات المرتبطة بها؛ حاول مرة أخرى.`),
+    bulkDeleted: (n: number, total: number) => (n ? `حُذف ${recordsAr(n)} من ${total}.` : 'لم يُحذف شيء.'),
+    bulkAllDeleted: (n: number) => `حُذف ${recordsAr(n)}`,
+    deleted: (name: string) => `حُذف «${iso(name)}»`,
     offline: 'لم يُحذف السجل: تعذّر الاتصال. حاول مرة أخرى.',
     deleting: 'جارٍ الحذف…',
-    some: (failed: number, total: number, names: string) => `لم يُحذف ${failed} من ${total}: ${names}. البقية حُذفت.`,
+    some: (failed: number, total: number, names: string) => `لم يُحذف ${recordsAr(failed)} من ${total}: ${names}. البقية حُذفت.`,
   },
   en: {
     routed: 'Cannot be deleted: sales routing assigned it. Set its status to Cancelled instead.',
     routedLine: 'Follow-ups sales routing assigned cannot be deleted; set their status to Cancelled.',
     bulkRouted: 'The selection includes follow-ups sales routing assigned, which cannot be deleted; unselect them or set them to Cancelled.',
-    refused: (name: string, why: string) => `“${name}” was not deleted: ${why}`,
+    refused: (name: string, why: string) => `“${iso(name)}” was not deleted: ${why}`,
     noPermission: 'you may not delete it. Ask someone who may, such as an administrator.',
     linked: (first: string | null) => (first
-      ? `other records depend on it, including “${first}”, so it stays. Delete them or remove their link to it first.`
-      : 'other records depend on it, so it stays. Delete them or remove their link to it first.'),
+      ? `other records depend on it, including “${iso(first)}”, so it stays. Remove their link to it first.`
+      : 'other records depend on it, so it stays. Remove their link to it first.'),
     notDone: 'the server refused the delete, and nothing was deleted.',
     noDeleteHere: 'You may not delete records here.',
     consequence: 'The record is deleted for good and cannot be undone.',
-    bulkConsequence: (n: number) => `${n} records are deleted for good and cannot be undone, except any that other records link to, which are not deleted.`,
-    linkedHeld: (first: string, retire: boolean) => (retire
-      ? `“${first}” is linked to it. Retire the client instead of deleting it.`
-      : `“${first}” is linked to it, so it is not deleted. Delete what links to it or remove that link first.`),
+    bulkTitle: (n: number) => `Delete ${recordsEn(n)}`,
+    bulkAction: (n: number) => `Delete ${recordsEn(n)} for good`,
+    bulkConsequence: (n: number) => `Selected: ${recordsEn(n)}. They are deleted for good and cannot be undone, except any that other records link to, which are not deleted.`,
+    linkedHeld: (first: string, state: RetireState, modelName: string, links: LinkCount[] = []) => (
+      state === 'retired' ? `This client is retired and “${iso(first)}” is linked to it, so it is not deleted.`
+        : state === 'offer' ? `“${iso(first)}” is linked to it. Retire the client instead of deleting it.`
+          : state === 'noedit' ? `“${iso(first)}” is linked to it, so it is not deleted. Ask someone who may change it to retire it.`
+            : `“${iso(first)}” is linked to it, so it is not deleted. ${ADVICE.en[adviceKey(modelName)]}`) + countsEn(links),
     linkedUnknown: 'Its linked records could not be checked, so it is not deleted now. Try again.',
-    linkedLine: (retire: boolean) => (retire
-      ? 'Clients that other records link to are not deleted; retire them instead.'
-      : 'Records that other records link to are not deleted; delete what links to them or remove that link first.'),
-    heldTitle: (name: string) => `“${name}” is not deleted`,
+    linkedLine: (modelName: string, offerRetire: boolean) => (
+      modelName === 'clients' ? (offerRetire ? 'Clients that other records link to are not deleted; retire them instead.' : 'Clients that other records link to are not deleted.')
+        : modelName === 'appointments' ? 'Appointments that other records link to are not deleted; set their status to Cancelled instead.'
+          : modelName === 'followups' ? 'Follow-ups that other records link to are not deleted; set their status to Cancelled instead.'
+            : 'Records that other records link to are not deleted; remove those links first.'),
+    heldTitle: (name: string) => `“${iso(name)}” is not deleted`,
     checking: 'Checking linked records…',
     close: 'Close',
-    bulkLinked: (n: number, retire: boolean) => `${n} stayed because other records link to them${retire ? '; retire them instead' : ''}.`,
-    bulkUnknown: (n: number) => `${n} stayed because their linked records could not be checked; try again.`,
-    bulkDeleted: (n: number, total: number) => (n ? `${n} of ${total} were deleted.` : 'Nothing was deleted.'),
-    deleted: (name: string) => `Deleted “${name}”`,
+    resultTitle: 'Delete result',
+    bulkLinked: (n: number, offerRetire: boolean) => (n === 1
+      ? `1 record stayed because other records link to it${offerRetire ? '; retire it instead' : ''}.`
+      : `${n} records stayed because other records link to them${offerRetire ? '; retire them instead' : ''}.`),
+    bulkUnknown: (n: number) => (n === 1
+      ? '1 record stayed because its linked records could not be checked; try again.'
+      : `${n} records stayed because their linked records could not be checked; try again.`),
+    bulkDeleted: (n: number, total: number) => (n ? `${n} of ${recordsEn(total)} ${n === 1 ? 'was' : 'were'} deleted.` : 'Nothing was deleted.'),
+    bulkAllDeleted: (n: number) => `Deleted ${recordsEn(n)}`,
+    deleted: (name: string) => `Deleted “${iso(name)}”`,
     offline: 'The record was not deleted: the connection failed. Try again.',
     deleting: 'Deleting…',
-    some: (failed: number, total: number, names: string) => `${failed} of ${total} were not deleted: ${names}. The rest were deleted.`,
+    some: (failed: number, total: number, names: string) => `${failed} of ${recordsEn(total)} ${failed === 1 ? 'was' : 'were'} not deleted: ${names}. The rest were deleted.`,
   },
 } as const;
 
@@ -99,18 +174,23 @@ export type DeleteOutcome =
   | { kind: 'refused'; code: string | null }
   /** No answer: the connection failed. Nothing is claimed. */
   | { kind: 'offline' }
-  /** Not asked (DHI-BW-4): another record links to it, named as its page names it. */
-  | { kind: 'linked'; first: string }
+  /** Not asked (DHI-BW-4): other records link to it, the first named as its page names it, and counted by type. */
+  | { kind: 'linked'; first: string; links: LinkCount[] }
   /** Not asked (DHI-BW-4): whether another record links to it could not be checked. */
   | { kind: 'unchecked' };
 
 type ServerError = { code?: string | null; message?: string } | null;
-/** The two server calls a delete makes, so a preview can answer them in the page. */
+/** One linking record type's lookup fields that point at the record being deleted. */
+export interface LinkAsk { modelId: string; fields: Array<{ name: string; multi: boolean }>; recordId: string }
+/** The server calls a delete makes, so a preview can answer them in the page. */
 export interface DeleteServer {
   recordDelete: (args: { p_model_id: string; p_id: string }) => Promise<{ error: ServerError }>;
   readBack: (recordId: string) => Promise<{ data: { id: string } | null; error: ServerError }>;
-  /** One record of `modelId` (other than `recordId`) whose lookup `field` holds `recordId`, or null (DHI-BW-4). */
-  findLinked?: (args: { modelId: string; field: string; recordId: string; multi: boolean }) => Promise<{ data: AppRecord | null; error: ServerError }>;
+  /**
+   * DHI-BW-4, BW4-RV-1: for one linking record type, the first record (other than `recordId`) whose lookup fields
+   * hold `recordId`, and how many do; null and 0 when none.
+   */
+  findLinked?: (ask: LinkAsk) => Promise<{ data: AppRecord | null; count: number | null; error: ServerError }>;
 }
 
 let previewServer: DeleteServer | null = null;
@@ -128,6 +208,36 @@ function outcomeOf(error: { code?: string | null; message?: string } | null): De
   return code ? { kind: 'refused', code } : { kind: 'offline' };
 }
 
+/** A JSON value as a quoted PostgREST filter value (reserved characters inside double quotes, `"` and `\` escaped). */
+const quoted = (value: unknown) => `"${JSON.stringify(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+
+/**
+ * The linking type's lookup fields as jsonb containment ({"client_id": id}, or {"x": [id]} for a multi lookup), which
+ * the records table's GIN index (idx_records_data_gin) answers. One read per type, its fields joined by or(); should
+ * PostgREST refuse that filter (a PGRST1xx parse error), each field is read on its own instead and the counts added.
+ */
+async function findLinkedOnSupabase(client: NonNullable<typeof supabase>, ask: LinkAsk): ReturnType<NonNullable<DeleteServer['findLinked']>> {
+  const containment = (field: { name: string; multi: boolean }) => ({ [field.name]: field.multi ? [ask.recordId] : ask.recordId });
+  const base = () => client.from('unified_records').select('*', { count: 'exact' }).eq('model_id', ask.modelId).neq('id', ask.recordId);
+  const first = (data: unknown) => ((data ?? []) as AppRecord[])[0] ?? null;
+  if (ask.fields.length === 1) {
+    const { data, count, error } = await base().contains('data', containment(ask.fields[0]!)).limit(1);
+    return { data: first(data), count: count ?? null, error };
+  }
+  const joined = ask.fields.map((field) => `data.cs.${quoted(containment(field))}`).join(',');
+  const { data, count, error } = await base().or(joined).limit(1);
+  if (!error || !/^PGRST1/.test(error.code ?? '')) return { data: first(data), count: count ?? null, error };
+  let found: AppRecord | null = null;
+  let total = 0;
+  for (const field of ask.fields) {
+    const one = await base().contains('data', containment(field)).limit(1);
+    if (one.error) return { data: null, count: null, error: one.error };
+    found ??= first(one.data);
+    total += one.count ?? 0;
+  }
+  return { data: found, count: total, error: null };
+}
+
 /**
  * Deletes on the server and waits for its answer (DHIF-RV-1): every record type goes through record_delete, which
  * applies the role's delete grant and its own/team scope (app_private.record_allowed) and refuses with 42501; a
@@ -139,16 +249,7 @@ function activeServer(): DeleteServer | null {
   return previewServer ?? (client ? {
     recordDelete: async (args) => client.rpc('record_delete', args),
     readBack: async (id) => client.from('unified_records').select('id').eq('id', id).maybeSingle(),
-    // The lookup's value is the linked record's id (a list of ids for a multi lookup): jsonb containment matches
-    // either, so {"client_id": id} or {"client_id": [id]}.
-    findLinked: async ({ modelId, field, recordId, multi }) => {
-      const { data, error } = await client.from('unified_records').select('*')
-        .eq('model_id', modelId)
-        .neq('id', recordId)
-        .contains('data', { [field]: multi ? [recordId] : recordId })
-        .limit(1);
-      return { data: ((data ?? []) as AppRecord[])[0] ?? null, error };
-    },
+    findLinked: async (ask) => findLinkedOnSupabase(client, ask),
   } : null);
 }
 
@@ -168,15 +269,19 @@ export async function deleteOnServer(model: Pick<AppModel, 'id' | 'is_hardcoded'
   }
 }
 
+/** How a held delete is worded: what retire can do here, and the record type (for its own advice). */
+export interface HoldWording { state?: RetireState; modelName?: string }
+
 /**
- * The words for a delete that did not happen, naming the record (DHI-BW-3): the two reasons are told apart.
+ * The words for a delete that did not happen, naming the record (DHI-BW-3): the reasons are told apart.
  * No permission: a coded 42501, or a delete the row rules turned into nothing (no rows, no code). Linked: 23503, naming
- * the first linked record when it is known. Any other code: the server refused it and nothing was deleted.
+ * the first linked record when it is known. Held here (DHI-BW-4): linked, or not checked. Any other code: the server
+ * refused it and nothing was deleted.
  */
-export function deleteFailureText(outcome: DeleteOutcome, name: string, isAr: boolean, firstLinked: string | null = null, retire = false): string {
+export function deleteFailureText(outcome: DeleteOutcome, name: string, isAr: boolean, firstLinked: string | null = null, hold: HoldWording = {}): string {
   const text = DELETE_TEXT[isAr ? 'ar' : 'en'];
   if (outcome.kind === 'offline') return text.offline;
-  if (outcome.kind === 'linked') return text.refused(name, text.linkedHeld(outcome.first, retire));
+  if (outcome.kind === 'linked') return text.refused(name, text.linkedHeld(outcome.first, hold.state ?? 'none', hold.modelName ?? '', outcome.links));
   if (outcome.kind === 'unchecked') return text.refused(name, text.linkedUnknown);
   const code = outcome.kind === 'refused' ? outcome.code : null;
   const why = code === null || code === '42501' ? text.noPermission
@@ -194,11 +299,6 @@ function linkFieldsTo(modelId: string, models: AppModel[]): Array<{ other: AppMo
   });
 }
 
-const linksTo = (record: AppRecord, field: AppField, recordId: string) => {
-  const value = record.data?.[field.name];
-  return value === recordId || (Array.isArray(value) && value.includes(recordId));
-};
-
 /** A linked record named as its page names it; the record type's name when that cannot be worked out. */
 function linkedName(other: AppModel, linked: AppRecord, models: AppModel[], records: Record<string, AppRecord[]>, isAr: boolean): string {
   try {
@@ -206,6 +306,60 @@ function linkedName(other: AppModel, linked: AppRecord, models: AppModel[], reco
   } catch {
     return (isAr ? other.label_ar : other.label_en) || other.name;
   }
+}
+const typeLabel = (other: AppModel, isAr: boolean) => (isAr ? other.label_ar : other.label_en) || other.name;
+
+/** What the browser holds about the records linking to one record: the first, and how many of each type. */
+export interface KnownLinks { first: { other: AppModel; record: AppRecord }; counts: Map<string, number> }
+
+/**
+ * Every record of this type that a record in the browser links to (DHI-BW-4), with the first such record and how
+ * many of each type, built once per list (or page) rather than searched per row. Names are worked out only when asked.
+ */
+export function linkedRecordIndex(
+  model: Pick<AppModel, 'id'>,
+  models: AppModel[],
+  records: Record<string, AppRecord[]>,
+): Map<string, KnownLinks> {
+  const index = new Map<string, KnownLinks>();
+  for (const { other, fields } of linkFieldsTo(model.id, models)) {
+    for (const record of records[other.id] ?? []) {
+      const targets = new Set<string>();
+      for (const field of fields) {
+        const value = record.data?.[field.name];
+        for (const id of Array.isArray(value) ? value : [value]) {
+          if (typeof id === 'string' && id && id !== record.id) targets.add(id);
+        }
+      }
+      for (const id of targets) {
+        const known = index.get(id);
+        if (!known) index.set(id, { first: { other, record }, counts: new Map([[other.id, 1]]) });
+        else known.counts.set(other.id, (known.counts.get(other.id) ?? 0) + 1);
+      }
+    }
+  }
+  return index;
+}
+
+/** The first linked record an index holds for this record, named; null when it holds none. */
+export function linkedNameFromIndex(
+  index: Map<string, KnownLinks>,
+  recordId: string,
+  models: AppModel[],
+  records: Record<string, AppRecord[]>,
+  isAr: boolean,
+): string | null {
+  const hit = index.get(recordId);
+  return hit ? linkedName(hit.first.other, hit.first.record, models, records, isAr) : null;
+}
+
+/** The linked records the browser holds for this one, as a held check (BW4-BW-1: the held «حذف» opens with this). */
+export function knownLinkCheck(known: KnownLinks, models: AppModel[], records: Record<string, AppRecord[]>, isAr: boolean): Extract<LinkCheck, { kind: 'linked' }> {
+  return {
+    kind: 'linked',
+    first: linkedName(known.first.other, known.first.record, models, records, isAr),
+    links: models.filter((m) => known.counts.has(m.id)).map((m) => ({ modelId: m.id, label: typeLabel(m, isAr), count: known.counts.get(m.id)! })),
+  };
 }
 
 /**
@@ -219,55 +373,35 @@ export function firstLinkedRecordName(
   records: Record<string, AppRecord[]>,
   isAr: boolean,
 ): string | null {
-  for (const { other, fields } of linkFieldsTo(model.id, models)) {
-    const linked = (records[other.id] ?? []).find((r) => r.id !== recordId && fields.some((f) => linksTo(r, f, recordId)));
-    if (linked) return linkedName(other, linked, models, records, isAr);
-  }
-  return null;
+  return linkedNameFromIndex(linkedRecordIndex(model, models, records), recordId, models, records, isAr);
 }
 
+/** Whether other records link to this one: named and counted, none, or not known (the lookup failed). */
+export type LinkCheck = { kind: 'none' } | { kind: 'linked'; first: string; links: LinkCount[] } | { kind: 'unknown' };
+
 /**
- * For a list (DHI-BW-4): every record of this type that a record in the browser links to, with the first such record,
- * built once per list rather than searched per row. Names are worked out only when asked.
+ * BW4-RV-1: at most this many linked-record reads are in flight at once, across every check (a bulk delete of 50
+ * clients asks one type at a time per client, four at a time in all, never hundreds together).
  */
-export function linkedRecordIndex(
-  model: Pick<AppModel, 'id'>,
-  models: AppModel[],
-  records: Record<string, AppRecord[]>,
-): Map<string, { other: AppModel; record: AppRecord }> {
-  const index = new Map<string, { other: AppModel; record: AppRecord }>();
-  for (const { other, fields } of linkFieldsTo(model.id, models)) {
-    for (const record of records[other.id] ?? []) {
-      for (const field of fields) {
-        const value = record.data?.[field.name];
-        for (const id of Array.isArray(value) ? value : [value]) {
-          if (typeof id === 'string' && id && id !== record.id && !index.has(id)) index.set(id, { other, record });
-        }
-      }
-    }
+export const LINK_READS_AT_ONCE = 4;
+let inFlight = 0;
+const waiting: Array<() => void> = [];
+async function limited<T>(read: () => Promise<T>): Promise<T> {
+  if (inFlight >= LINK_READS_AT_ONCE) await new Promise<void>((resolve) => { waiting.push(resolve); });
+  inFlight += 1;
+  try {
+    return await read();
+  } finally {
+    inFlight -= 1;
+    waiting.shift()?.();
   }
-  return index;
 }
-
-/** Names the first linked record an index holds for this record, or null. */
-export function linkedNameFromIndex(
-  index: Map<string, { other: AppModel; record: AppRecord }>,
-  recordId: string,
-  models: AppModel[],
-  records: Record<string, AppRecord[]>,
-  isAr: boolean,
-): string | null {
-  const hit = index.get(recordId);
-  return hit ? linkedName(hit.other, hit.record, models, records, isAr) : null;
-}
-
-/** Whether another record links to this one: named, none, or not known (the lookup failed). */
-export type LinkCheck = { kind: 'none' } | { kind: 'linked'; first: string } | { kind: 'unknown' };
 
 /**
- * DHI-BW-4: looks for a record that links to this one: first among the records the browser holds, then on the server
- * (one read per lookup field that points at this record type). A failed or missing lookup is «unknown», which holds
- * the delete as a link does: the app never deletes what it could not check.
+ * DHI-BW-4: looks for records that link to this one, among the records the browser holds and on the server (one
+ * counted read per linking record type). The first is named and each type counted (the larger of what the browser and
+ * the server know). A failed read holds the delete when nothing else was found: the app never deletes what it could
+ * not check.
  */
 export async function findLinkedRecord(
   model: Pick<AppModel, 'id'>,
@@ -275,24 +409,30 @@ export async function findLinkedRecord(
   models: AppModel[],
   records: Record<string, AppRecord[]>,
   isAr: boolean,
+  index?: Map<string, KnownLinks>,
 ): Promise<LinkCheck> {
-  const known = firstLinkedRecordName(model, recordId, models, records, isAr);
-  if (known) return { kind: 'linked', first: known };
-  const links = linkFieldsTo(model.id, models);
-  if (!links.length) return { kind: 'none' };
+  const linkTypes = linkFieldsTo(model.id, models);
+  if (!linkTypes.length) return { kind: 'none' };
+  const known = (index ?? linkedRecordIndex(model, models, records)).get(recordId);
   const find = activeServer()?.findLinked;
-  if (!find) return { kind: 'unknown' };
-  const asks = links.flatMap(({ other, fields }) => fields.map((field) => ({ other, field })));
-  const answers = await Promise.all(asks.map(async ({ other, field }) => {
+  const answers = find ? await Promise.all(linkTypes.map(({ other, fields }) => limited(async () => {
     try {
-      const { data, error } = await find({ modelId: other.id, field: field.name, recordId, multi: !!field.is_multi });
-      return error ? 'failed' as const : data ? { other, record: data } : null;
+      const { data, count, error } = await find({ modelId: other.id, fields: fields.map((f) => ({ name: f.name, multi: !!f.is_multi })), recordId });
+      return error ? 'failed' as const : { other, record: data, count: count ?? (data ? 1 : 0) };
     } catch {
       return 'failed' as const;
     }
-  }));
-  const found = answers.find((a): a is { other: AppModel; record: AppRecord } => !!a && a !== 'failed');
-  if (found) return { kind: 'linked', first: linkedName(found.other, found.record, models, records, isAr) };
+  }))) : linkTypes.map(() => 'failed' as const);
+  const links: LinkCount[] = [];
+  let first: string | null = known ? linkedName(known.first.other, known.first.record, models, records, isAr) : null;
+  linkTypes.forEach(({ other }, i) => {
+    const answer = answers[i]!;
+    const server = answer === 'failed' ? 0 : answer.count;
+    const count = Math.max(server, known?.counts.get(other.id) ?? 0);
+    if (count > 0) links.push({ modelId: other.id, label: typeLabel(other, isAr), count });
+    if (!first && answer !== 'failed' && answer.record) first = linkedName(other, answer.record, models, records, isAr);
+  });
+  if (first) return { kind: 'linked', first, links };
   return answers.includes('failed') ? { kind: 'unknown' } : { kind: 'none' };
 }
 
@@ -309,10 +449,10 @@ export function retireOffered(model: Pick<AppModel, 'name'>): boolean {
 export async function deleteRecordConfirmed(
   model: Pick<AppModel, 'id' | 'is_hardcoded'>,
   record: AppRecord,
-  context: { models: AppModel[]; records: Record<string, AppRecord[]>; isAr: boolean },
+  context: { models: AppModel[]; records: Record<string, AppRecord[]>; isAr: boolean; index?: Map<string, KnownLinks> },
 ): Promise<DeleteOutcome> {
-  const link = await findLinkedRecord(model, record.id, context.models, context.records, context.isAr);
-  if (link.kind === 'linked') return { kind: 'linked', first: link.first };
+  const link = await findLinkedRecord(model, record.id, context.models, context.records, context.isAr, context.index);
+  if (link.kind === 'linked') return { kind: 'linked', first: link.first, links: link.links };
   if (link.kind === 'unknown') return { kind: 'unchecked' };
   const outcome = await deleteOnServer(model, record.id);
   if (outcome.kind === 'deleted') useAppStore.getState().deleteRecord(model.id, record.id);
@@ -321,46 +461,55 @@ export async function deleteRecordConfirmed(
 
 /**
  * Deletes a selection (bulk), each record through deleteRecordConfirmed: what others link to (or could not be
- * checked) is held and never sent to the server (DHI-BW-4).
+ * checked) is held and never sent to the server (DHI-BW-4). The linked-record reads share the limit above.
  */
 export async function deleteSelectionConfirmed(
   model: Pick<AppModel, 'id' | 'is_hardcoded'>,
   chosen: AppRecord[],
   context: { models: AppModel[]; records: Record<string, AppRecord[]>; isAr: boolean },
 ): Promise<Array<{ record: AppRecord; outcome: DeleteOutcome }>> {
-  return Promise.all(chosen.map(async (record) => ({ record, outcome: await deleteRecordConfirmed(model, record, context) })));
+  const index = linkedRecordIndex(model, context.models, context.records);
+  return Promise.all(chosen.map(async (record) => ({ record, outcome: await deleteRecordConfirmed(model, record, { ...context, index }) })));
 }
 
 /**
- * What a bulk delete says when not everything was deleted, or null when it all was. One record names itself; held
- * records are counted with why (linked, or not checked); other failures name up to three records.
+ * What a bulk delete says once it is done (BW4-UI-2): null when everything was deleted; 'held' when everything left
+ * was held (linked or unchecked: the question closes and this is said where the person works); 'failed' otherwise (a
+ * result with only «إغلاق»). One record names itself; held records are counted with why; other failures name up to
+ * three records. `offerRetire`: whether retire is open for the held records (clients someone may change).
  */
-export function bulkDeleteResultText(
+export function bulkDeleteResult(
   outcomes: Array<{ record: AppRecord; outcome: DeleteOutcome }>,
   nameOf: (record: AppRecord) => string,
   isAr: boolean,
-  retire: boolean,
-  firstLinkedOf: (record: AppRecord) => string | null = () => null,
-): string | null {
+  offerRetire: (record: AppRecord) => boolean = () => false,
+  hold: (record: AppRecord) => HoldWording = () => ({}),
+): { kind: 'held' | 'failed'; message: string } | null {
   const text = DELETE_TEXT[isAr ? 'ar' : 'en'];
   const failed = outcomes.filter((x) => x.outcome.kind !== 'deleted');
   if (failed.length === 0) return null;
-  if (failed.length === 1 && outcomes.length === 1) {
-    return deleteFailureText(failed[0]!.outcome, nameOf(failed[0]!.record), isAr, firstLinkedOf(failed[0]!.record), retire);
-  }
-  const linked = failed.filter((x) => x.outcome.kind === 'linked').length;
+  const linked = failed.filter((x) => x.outcome.kind === 'linked');
   const unchecked = failed.filter((x) => x.outcome.kind === 'unchecked').length;
-  if (linked + unchecked === failed.length) {
-    return [
-      text.bulkDeleted(outcomes.length - failed.length, outcomes.length),
-      linked ? text.bulkLinked(linked, retire) : '',
-      unchecked ? text.bulkUnknown(unchecked) : '',
-    ].filter(Boolean).join(' ');
+  const allHeld = linked.length + unchecked === failed.length;
+  if (failed.length === 1 && outcomes.length === 1) {
+    const only = failed[0]!;
+    return { kind: allHeld ? 'held' : 'failed', message: deleteFailureText(only.outcome, nameOf(only.record), isAr, null, hold(only.record)) };
+  }
+  if (allHeld) {
+    return {
+      kind: 'held',
+      message: [
+        text.bulkDeleted(outcomes.length - failed.length, outcomes.length),
+        linked.length ? text.bulkLinked(linked.length, linked.some((x) => offerRetire(x.record))) : '',
+        unchecked ? text.bulkUnknown(unchecked) : '',
+      ].filter(Boolean).join(' '),
+    };
   }
   if (failed.length === 1) {
-    return deleteFailureText(failed[0]!.outcome, nameOf(failed[0]!.record), isAr, firstLinkedOf(failed[0]!.record), retire);
+    const only = failed[0]!;
+    return { kind: 'failed', message: deleteFailureText(only.outcome, nameOf(only.record), isAr, null, hold(only.record)) };
   }
-  if (failed.every((x) => x.outcome.kind === 'offline')) return text.offline;
-  const names = failed.slice(0, 3).map((x) => `«${nameOf(x.record)}»`).join(isAr ? '، ' : ', ') + (failed.length > 3 ? '…' : '');
-  return text.some(failed.length, outcomes.length, names);
+  if (failed.every((x) => x.outcome.kind === 'offline')) return { kind: 'failed', message: text.offline };
+  const names = failed.slice(0, 3).map((x) => `«${iso(nameOf(x.record))}»`).join(isAr ? '، ' : ', ') + (failed.length > 3 ? '…' : '');
+  return { kind: 'failed', message: text.some(failed.length, outcomes.length, names) };
 }

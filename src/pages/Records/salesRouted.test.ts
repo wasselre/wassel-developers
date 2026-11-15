@@ -38,6 +38,8 @@ vi.mock('@/lib/supabase', () => {
 import { DELETE_TEXT, deleteFailureText, deleteOnServer, firstLinkedRecordName } from './salesRouted';
 import type { AppModel, AppRecord } from '@/types';
 
+const plain = (text: string) => text.replace(/[\u2068\u2069]/g, '');
+
 beforeEach(() => {
   Object.assign(server, { deleted: [{ id: 'r1' }], deleteError: null, rpcError: null, readRow: null, readError: null, calls: [] });
 });
@@ -78,8 +80,9 @@ describe('a delete is what the server answers (DG-RV-3, DG-RV-4, DG-BW-6)', () =
   });
 
   it('the words name the record and never claim a delete', () => {
-    expect(deleteFailureText({ kind: 'refused', code: '23503' }, 'عقار تجريبي 1', true)).toBe('لم يُحذف «عقار تجريبي 1»: سجلات أخرى مرتبطة به، فيبقى. احذفها أو أزل ارتباطها به أولاً.');
-    expect(deleteFailureText({ kind: 'refused', code: '42501' }, 'عقار تجريبي 1', true)).toBe('لم يُحذف «عقار تجريبي 1»: لا تملك صلاحية حذفه. اطلب حذفه ممن يملك الصلاحية، كمدير النظام.');
+    // Names are isolated (FSI … PDI, BW4-UI-3); the server's linked refusal never says «احذفها» (BW4-BW-3).
+    expect(plain(deleteFailureText({ kind: 'refused', code: '23503' }, 'عقار تجريبي 1', true))).toBe('لم يُحذف «عقار تجريبي 1»: سجلات أخرى مرتبطة به، فيبقى. أزل ارتباطها به أولاً.');
+    expect(plain(deleteFailureText({ kind: 'refused', code: '42501' }, 'عقار تجريبي 1', true))).toBe('لم يُحذف «عقار تجريبي 1»: لا تملك صلاحية حذفه. اطلب حذفه ممن يملك الصلاحية، كمدير النظام.');
     expect(deleteFailureText({ kind: 'offline' }, 'x', true)).toBe('لم يُحذف السجل: تعذّر الاتصال. حاول مرة أخرى.');
   });
 
@@ -89,10 +92,10 @@ describe('a delete is what the server answers (DG-RV-3, DG-RV-4, DG-BW-6)', () =
     expect(noRows).toBe(deleteFailureText({ kind: 'refused', code: '42501' }, 'س', true));
     expect(noRows).toContain('لا تملك صلاحية حذفه');
     expect(noRows).not.toContain('مرتبط');
-    const linked = deleteFailureText({ kind: 'refused', code: '23503' }, 'س', true, 'متابعة · نورة');
+    const linked = plain(deleteFailureText({ kind: 'refused', code: '23503' }, 'س', true, 'متابعة · نورة'));
     expect(linked).toContain('«متابعة · نورة»');
     expect(linked).not.toContain('صلاحية');
-    expect(deleteFailureText({ kind: 'refused', code: 'P0001' }, 'x', false)).toBe('“x” was not deleted: the server refused the delete, and nothing was deleted.');
+    expect(plain(deleteFailureText({ kind: 'refused', code: 'P0001' }, 'x', false))).toBe('“x” was not deleted: the server refused the delete, and nothing was deleted.');
     // The question before deleting never says linked fields are left empty, and is asked only when nothing links to
     // the record (DHI-BW-4), so it never hedges about a link.
     for (const text of [DELETE_TEXT.ar, DELETE_TEXT.en]) {

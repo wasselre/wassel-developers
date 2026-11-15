@@ -78,7 +78,8 @@ import { isButtonVisible } from '@/lib/permissions';
 import { readReturnAddress } from '@/lib/navigation/returnOrigin';
 import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
 import { recordPageTitle } from './recordTitles';
-import { DELETE_TEXT, deleteFailureText, deleteRecordConfirmed, findLinkedRecord, firstLinkedRecordName, retireOffered, salesRouted, type LinkCheck } from './salesRouted';
+import { DELETE_TEXT, deleteFailureText, deleteRecordConfirmed, findLinkedRecord, knownLinkCheck, linkedRecordIndex, retireOffered, retireStateOf, salesRouted } from './salesRouted';
+import type { HeldDelete } from './components/LinkedDeleteHold';
 import { LinkedDeleteHold } from './components/LinkedDeleteHold';
 import { cancelledOnRetire, RETIRE_TEXT, retireFailureText } from '@/pages/Clients/lib/retire';
 import { UserFacingError } from '@/components/ui/standard/UserFacingError';
@@ -293,8 +294,15 @@ function GenericRecordFormPage() {
   // DHI-BW-4: «حذف» first asks whether another record links to this one; a link found (or a failed lookup) opens the
   // held explanation, not the delete question. A client known to be linked is offered «تقاعد العميل» beside «حذف».
   const [checkingDelete, setCheckingDelete] = useState(false);
-  const [heldDelete, setHeldDelete] = useState<{ record: AppRecord; check: Exclude<LinkCheck, { kind: 'none' }> } | null>(null);
+  const [heldDelete, setHeldDelete] = useState<HeldDelete | null>(null);
   const [confirmRetire, setConfirmRetire] = useState(false);
+  // BW4-RV-2: what the browser holds about records linking to this one, worked out when the records change, not on
+  // every keystroke.
+  const pageLinkIndex = useMemo(
+    () => (model && existingRecord && canDelete ? linkedRecordIndex(model, models, records) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the record's id, not each edit of it
+    [model, existingRecord?.id, models, records, canDelete],
+  );
   // Open "new client created" popup, set by a caller after a save that
   // auto-created a linked record. Null when no popup is showing.
   const [newLinkedNotice, setNewLinkedNotice] = useState<NewLinkedNotice | null>(null);
@@ -1443,7 +1451,10 @@ function GenericRecordFormPage() {
   };
 
   // DHI-BW-4: the record the browser holds that links to this one, if any: «حذف» is held with its name.
-  const knownLinked = existingRecord && canDelete ? firstLinkedRecordName(model, existingRecord.id, models, records, isAr) : null;
+  const knownLinks = existingRecord ? pageLinkIndex?.get(existingRecord.id) : undefined;
+  const knownLinked = knownLinks ? knownLinkCheck(knownLinks, models, records, isAr) : null;
+  // BW4-UI-1: retire is advised only where it is open: a client this person may change and not retired yet.
+  const retireState = retireStateOf(model, existingRecord, canEditExisting);
   const followupsModelIdForRetire = models.find((m) => m.name === 'followups')?.id;
   const openFollowupsOnRetire = existingRecord && followupsModelIdForRetire
     ? (records[followupsModelIdForRetire] ?? []).filter((r) => cancelledOnRetire(r.data ?? {}, existingRecord.id)).length
@@ -1453,7 +1464,7 @@ function GenericRecordFormPage() {
     if (!existingRecord || checkingDelete || salesRouted(model, existingRecord) || knownLinked) return;
     setCheckingDelete(true);
     try {
-      const check = await findLinkedRecord(model, existingRecord.id, models, records, isAr);
+      const check = await findLinkedRecord(model, existingRecord.id, models, records, isAr, pageLinkIndex ?? undefined);
       if (check.kind === 'none') setShowDelete(true);
       else setHeldDelete({ record: existingRecord, check });
     } finally {
@@ -1475,10 +1486,10 @@ function GenericRecordFormPage() {
     if (existingRecord) {
       setDeleting(true);
       try {
-        const outcome = await deleteRecordConfirmed(model, existingRecord, { models, records, isAr });
+        const outcome = await deleteRecordConfirmed(model, existingRecord, { models, records, isAr, index: pageLinkIndex ?? undefined });
         if (outcome.kind !== 'deleted') {
-          const linked = firstLinkedRecordName(model, existingRecord.id, models, records, isAr);
-          throw new UserFacingError(deleteFailureText(outcome, recordPageTitle(model, existingRecord, isAr, { models, records }), isAr, linked, retireOffered(model)));
+          const linked = knownLinked?.first ?? null;
+          throw new UserFacingError(deleteFailureText(outcome, recordPageTitle(model, existingRecord, isAr, { models, records }), isAr, linked, { state: retireState, modelName: model.name }));
         }
       } finally {
         setDeleting(false);
@@ -1655,7 +1666,7 @@ function GenericRecordFormPage() {
           </Button>
         );
       })}
-      {!isNew && canDelete && existingRecord && knownLinked && retireOffered(model) && canEditExisting && existingRecord.data?.is_retired !== true && (
+      {!isNew && canDelete && existingRecord && knownLinked && retireState === 'offer' && (
         // DHI-BW-4: a client other records link to is retired instead, as the client page's «تقاعد» does it.
         <Button tone="secondary" icon={<Archive aria-hidden="true" />} data-retire-instead onClick={() => setConfirmRetire(true)}>
           {RETIRE_TEXT[lang].retireAction}
@@ -1669,7 +1680,7 @@ function GenericRecordFormPage() {
           icon={<Trash2 />}
           busy={checkingDelete}
           disabledReason={existingRecord && salesRouted(model, existingRecord) ? DELETE_TEXT[lang].routed
-            : knownLinked ? DELETE_TEXT[lang].linkedHeld(knownLinked, retireOffered(model)) : undefined}
+            : knownLinked ? DELETE_TEXT[lang].linkedHeld(knownLinked.first, retireState, model.name, knownLinked.links) : undefined}
           data-record-delete
           onClick={() => { void requestDelete(); }}
         >

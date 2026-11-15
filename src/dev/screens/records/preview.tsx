@@ -59,7 +59,12 @@ if (!import.meta.env.DEV) throw new Error('The records preview is development-on
  *                                            (its «حذف» is held, naming it), the second one only the server holds
  *                                            (found when «حذف» is pressed), the rest nothing links to;
  *                                            ?start=linked|serverlinked|unlinked opens that client's record page;
- *                                            ?links=down makes the server's linked-record lookup fail
+ *                                            ?links=down makes the server's linked-record lookup fail;
+ *                                            ?edit=none: may delete clients but not change them (no retire);
+ *   ?list=projectunits                       the first sample project's page on its Units tab (BW4-BW-2): its first
+ *                                            unit has a follow-up's post-visit unit pointing at it in the browser,
+ *                                            (open with &tab=units)
+ *                                            the second one only on the server, the rest nothing
  *   ?delete=refused|linked|offline           what the server answers a delete: nothing deleted (row rules), a
  *                                            linked record refusing it (23503), or no answer; by default it
  *                                            confirms (DG-BW-3, DG-RV-3, DG-RV-4). The answer takes a moment, so the
@@ -140,6 +145,25 @@ if (params.get('list') === 'appointments' && appointmentsModel && clientsModel) 
 // never «السجل»). ?list=followups adds two follow-ups of one client and type on one day, an hour apart (DHI-UI-2:
 // the time tells them apart).
 const unitsModel = fixture.models.find((m) => m.name === 'units');
+// ?list=projectunits (BW4-BW-2): three units of the first sample project, on its Units tab; units may be deleted.
+const projectsModel = fixture.models.find((m) => m.name === 'all_projects');
+const projectUnits: AppRecord[] = [];
+if (params.get('list') === 'projectunits' && unitsModel && projectsModel) {
+  const permissions = fixture.access.workspaces[0]!.permissions;
+  permissions['projects.edit'] = 'all';
+  permissions['projects.delete'] = 'all';
+  const project = fixture.records[projectsModel.id]?.[0]?.id ?? null;
+  const stamp = new Date(Date.now() - 8 * 86_400_000).toISOString();
+  fixture.records[unitsModel.id] = [0, 1, 2].map((n) => ({
+    id: `77777777-0000-4000-8000-${String(3400 + n).padStart(12, '0')}`,
+    model_id: unitsModel.id,
+    version: 1,
+    created_at: stamp,
+    updated_at: stamp,
+    data: { unit_number: String(201 + n), unit_name: `وحدة تجريبية ${201 + n}`, project_id: project },
+  }) as AppRecord);
+  projectUnits.push(...fixture.records[unitsModel.id]!);
+}
 if (params.get('list') === 'units' && unitsModel) {
   const stamp = new Date(Date.now() - 8 * 86_400_000).toISOString();
   fixture.records[unitsModel.id] = [0, 1, 2].map((n) => ({
@@ -192,6 +216,24 @@ if (params.get('list') === 'clients' && clientsModel && followupsModel) {
   }) as AppRecord;
   if (clientRows[0]) (fixture.records[followupsModel.id] ??= []).push(followup(0, clientRows[0].id));
   if (clientRows[1]) serverOnlyLinks.push(followup(1, clientRows[1].id));
+  // ?edit=none: may delete the clients but not change them, so retire is not theirs to do (BW4-UI-1).
+  if (params.get('edit') === 'none') delete permissions['clients.edit'];
+}
+if (params.get('list') === 'projectunits' && followupsModel) {
+  // Every record that pointed at a unit is dropped; the first unit gets a follow-up's post-visit unit in the browser,
+  // the second one only on the server.
+  for (const other of fixture.models) {
+    const links = other.schema.sections.flatMap((section) => section.fields).filter((f) => f.type === 'lookup' && f.lookup_model_id === unitsModel?.id);
+    if (links.length) fixture.records[other.id] = (fixture.records[other.id] ?? []).filter((r) => !links.some((f) => r.data?.[f.name]));
+  }
+  const stamp = new Date(Date.now() - 86_400_000).toISOString();
+  const visit = (n: number, unitId: string) => ({
+    id: `77777777-0000-4000-8000-${String(3500 + n).padStart(12, '0')}`,
+    model_id: followupsModel.id, version: 1, created_at: stamp, updated_at: stamp,
+    data: { client_id: clientRows[0]?.id ?? null, post_visit_unit: unitId, followup_status: 'completed' },
+  }) as AppRecord;
+  if (projectUnits[0]) (fixture.records[followupsModel.id] ??= []).push(visit(0, projectUnits[0].id));
+  if (projectUnits[1]) serverOnlyLinks.push(visit(1, projectUnits[1].id));
 }
 const clientStart = { linked: clientRows[0], serverlinked: clientRows[1], unlinked: clientRows[2] }[start as 'linked' | 'serverlinked' | 'unlinked'];
 
@@ -201,6 +243,7 @@ const deleteAsks: Array<{ call: string; modelId: string; recordId: string }> = [
 // runs: confirmed (the row is gone), refused (no error, the row stays), linked (23503), no answer (a failed request),
 // or, without the delete grant (?nodelete=1), 42501.
 const serverGone = new Set<string>();
+const linkReads = { now: 0, most: 0 };
 installServerDeletePreview({
   recordDelete: async ({ p_model_id: modelId, p_id: recordId }) => {
     deleteAsks.push({ call: 'record_delete', modelId, recordId });
@@ -215,15 +258,23 @@ installServerDeletePreview({
   readBack: async (recordId) => ({ data: serverGone.has(recordId) ? null : { id: recordId }, error: null }),
   // DHI-BW-4: the server's linked-record lookup, answered from the page's records and the server-only links after a
   // moment (0.4 s), so the busy «حذف» shows; ?links=down fails it.
-  findLinked: async ({ modelId, field, recordId, multi }) => {
+  // One ask per linking record type, as the app makes it (BW4-RV-1); window.recordsPreview.linkReadsAtOnce is the
+  // most that were in flight together.
+  findLinked: async ({ modelId, fields, recordId }) => {
     deleteAsks.push({ call: 'find_linked', modelId, recordId });
-    await new Promise((resolve) => { setTimeout(resolve, 400); });
-    if (params.get('links') === 'down') return { data: null, error: { code: '', message: 'TypeError: Failed to fetch' } };
-    const rows = [...(useAppStore.getState().records[modelId] ?? []), ...serverOnlyLinks.filter((r) => r.model_id === modelId)];
-    const hit = rows.find((r) => r.id !== recordId && !serverGone.has(r.id) && (multi
-      ? Array.isArray(r.data?.[field]) && (r.data[field] as unknown[]).includes(recordId)
-      : r.data?.[field] === recordId));
-    return { data: hit ?? null, error: null };
+    linkReads.now += 1;
+    linkReads.most = Math.max(linkReads.most, linkReads.now);
+    try {
+      await new Promise((resolve) => { setTimeout(resolve, 400); });
+      if (params.get('links') === 'down') return { data: null, count: null, error: { code: '', message: 'TypeError: Failed to fetch' } };
+      const rows = [...(useAppStore.getState().records[modelId] ?? []), ...serverOnlyLinks.filter((r) => r.model_id === modelId)];
+      const hits = rows.filter((r) => r.id !== recordId && !serverGone.has(r.id) && fields.some(({ name, multi }) => (multi
+        ? Array.isArray(r.data?.[name]) && (r.data[name] as unknown[]).includes(recordId)
+        : r.data?.[name] === recordId)));
+      return { data: hits[0] ?? null, count: hits.length, error: null };
+    } finally {
+      linkReads.now -= 1;
+    }
   },
 });
 if (params.get('viewscope') === 'own') fixture.access.workspaces[0]!.permissions['samples.view'] = 'own';
@@ -260,6 +311,8 @@ const refused = { status: 'conflict', kind: 'hard_stop', message: 'Permission re
   deletes: deleteAsks,
   // DHI-BW-4: the sample clients' ids (?list=clients), and one client's stored row (to see a retire).
   clients: clientRows.map((r) => r.id),
+  units: projectUnits.map((r) => r.id),
+  linkReadsAtOnce: () => linkReads.most,
   client: (recordId: string) => (clientsModel ? useAppStore.getState().records[clientsModel.id]?.find((r) => r.id === recordId) : undefined),
   accessReady: () => useAccessStore.setState({ me: fixture.access, status: 'ready', error: '' }),
   accessUp: () => { accessDown = false; },
@@ -366,9 +419,11 @@ function Toasts() {
 }
 
 const listParam = params.get('list');
-const list = listParam === 'followups' || listParam === 'appointments' || listParam === 'units' || listParam === 'clients' ? `/model/${listParam}` : `/model/${SAMPLE_MODEL}`;
+const list = listParam === 'followups' || listParam === 'appointments' || listParam === 'units' || listParam === 'clients' ? `/model/${listParam}`
+  : listParam === 'projectunits' && projectsModel ? `/model/all_projects` : `/model/${SAMPLE_MODEL}`;
 const startPath = start === 'routed' && routedFollowup ? `${list}/${routedFollowup.id}`
   : clientStart && listParam === 'clients' ? `${list}/${clientStart.id}`
+    : listParam === 'projectunits' && projectsModel && fixture.records[projectsModel.id]?.[0] ? `${list}/${fixture.records[projectsModel.id]![0]!.id}`
   : start === 'record' ? `${list}/${sampleRecordId(1)}` : start === 'new' ? `${list}/new` : list;
 
 function Preview() {

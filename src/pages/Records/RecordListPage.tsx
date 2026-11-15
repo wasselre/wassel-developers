@@ -41,10 +41,10 @@ import {
 import { useApplyViewScope, useApplyVisibleViews, useModelPermissions, useViewScopeState } from '@/hooks/usePermission';
 import { scopeFor, useAccessStore } from '@/lib/access/useAccess';
 import { modelGrantFor } from '@/lib/access/workspaceProfile';
-import { bulkDeleteResultText, DELETE_TEXT, deleteFailureText, deleteRecordConfirmed, deleteSelectionConfirmed, findLinkedRecord, firstLinkedRecordName, linkedNameFromIndex, linkedRecordIndex, retireOffered, salesRouted, type LinkCheck } from './salesRouted';
-import { LinkedDeleteHold } from './components/LinkedDeleteHold';
+import { bulkDeleteResult, DELETE_TEXT, deleteSelectionConfirmed, salesRouted } from './salesRouted';
+import { useRecordDelete } from './useRecordDelete';
+import { Overlay } from '@/components/ui/standard/Overlay';
 import { recordModalTitle, recordPageTitle } from './recordTitles';
-import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import { sortRecordsByFieldName, type SortCtx } from '@/lib/recordSort';
 import { bootSlimKeys } from '@/lib/bootRecords';
 import { useModelDisplayKeysPending, whenModelDisplayKeysRead } from '@/lib/recordHydration';
@@ -116,8 +116,6 @@ const TEXT = {
     last: 'الصفحة الأخيرة',
     deleteTitle: 'حذف السجل',
     deleteAction: 'حذف السجل نهائياً',
-    bulkDeleteTitle: (n: number) => `حذف ${n} سجل`,
-    bulkDeleteAction: (n: number) => `حذف ${n} سجل نهائياً`,
     viewDeleteConsequence: 'يُحذف هذا العرض المحفوظ لك ولمن شاركته معهم. السجلات لا تتغيّر.',
     exportFailed: 'تعذّر تحميل كل البيانات للتصدير — حاول مرة أخرى.',
     templateFailed: 'تعذّر تنزيل القالب',
@@ -165,8 +163,6 @@ const TEXT = {
     last: 'Last page',
     deleteTitle: 'Delete the record',
     deleteAction: 'Delete the record for good',
-    bulkDeleteTitle: (n: number) => `Delete ${n} records`,
-    bulkDeleteAction: (n: number) => `Delete ${n} records for good`,
     viewDeleteConsequence: 'This saved view is deleted for you and anyone you shared it with. The records do not change.',
     exportFailed: 'Could not load every value for the export — try again.',
     templateFailed: 'Could not download template',
@@ -212,8 +208,8 @@ export default function RecordListPage() {
   // Records that don't pass view-scope are invisible everywhere downstream:
   // counts, search, ad-hoc filters, exports, sort/pagination, prev/next nav.
   const modelRecords = useApplyViewScope(model, allModelRecords);
-  // DHI-BW-4: the records of this type that a record in the browser links to (a follow-up's client), for the rows.
-  const linkIndex = useMemo(() => (model ? linkedRecordIndex(model, models, records) : new Map()), [model, models, records]);
+  // DHI-BW-4: «حذف» checks for linked records first (useRecordDelete); a linked row explains and offers retire.
+  const recordDelete = useRecordDelete(model, { title: words.deleteTitle, action: words.deleteAction });
   // DB-BW-1: until workspace access has loaded, the scope above comes from the older account profile and can hide
   // every row. The list keeps loading until both this model's records and the scope are in.
   const viewScope = useViewScopeState();
@@ -247,11 +243,11 @@ export default function RecordListPage() {
   // The search and its scope are kept on this history entry: Back from a record finds them as they were (C1).
   const [search, setSearch] = useKeptState<string>(`records-search-${modelName ?? ''}`, '');
   const [searchField, setSearchField] = useKeptState<string>(`records-scope-${modelName ?? ''}`, ALL_FIELDS); // 'all' or an expanded field id
-  const [deletingRecord, setDeletingRecord] = useState<AppRecord | null>(null);
-  // DHI-BW-4: «حذف» first asks whether a record links to this one; while it asks, the row's icon is busy. A link found
-  // (or a lookup that failed) opens the held explanation instead of the delete question.
-  const [checkingDeleteId, setCheckingDeleteId] = useState<string | null>(null);
-  const [heldDelete, setHeldDelete] = useState<{ record: AppRecord; check: Exclude<LinkCheck, { kind: 'none' }> } | null>(null);
+  // BW4-UI-2: the bulk question's count is the one it opened with; its outcome is a page line (everything left was
+  // held) or a result with «إغلاق» only, never the question again.
+  const [bulkCount, setBulkCount] = useState(0);
+  const [bulkNotice, setBulkNotice] = useState<string | null>(null);
+  const [bulkResult, setBulkResult] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const accessMe = useAccessStore((s) => s.me);
   const [deletingView, setDeletingView] = useState<ModelView | null>(null);
@@ -615,38 +611,6 @@ export default function RecordListPage() {
   const modelLabel = isAr ? model.label_ar : model.label_en;
 
   const nameOf = (record: AppRecord) => recordPageTitle(model, record, isAr, { models, records });
-  // DHI-BW-3: the first record in the browser that links to this one, to name what holds a delete.
-  const linkedOf = (record: AppRecord) => firstLinkedRecordName(model, record.id, models, records, isAr);
-  const deleteContext = { models, records, isAr };
-  const canRetire = retireOffered(model);
-  // DHI-BW-4: before the delete question, the linked-record check (the browser's records, then the server).
-  const requestDelete = async (record: AppRecord) => {
-    if (salesRouted(model, record) || checkingDeleteId) return;
-    setCheckingDeleteId(record.id);
-    try {
-      const check = await findLinkedRecord(model, record.id, models, records, isAr);
-      if (check.kind === 'none') setDeletingRecord(record);
-      else setHeldDelete({ record, check });
-    } finally {
-      setCheckingDeleteId(null);
-    }
-  };
-  // DG-BW-3, DG-RV-3, DG-RV-4: the server deletes first and the question stays open, busy («جارٍ الحذف…»), until it
-  // answers. Only a confirmed delete leaves the list; a refusal or no answer changes nothing and is said in the
-  // question itself, naming the record, where the person is (the row stays in its place).
-  const handleDelete = async () => {
-    if (!deletingRecord) return;
-    const record = deletingRecord;
-    setDeleting(true);
-    try {
-      const outcome = await deleteRecordConfirmed(model, record, deleteContext);
-      if (outcome.kind !== 'deleted') throw new UserFacingError(deleteFailureText(outcome, nameOf(record), isAr, linkedOf(record), canRetire));
-      addToast(DELETE_TEXT[lang].deleted(nameOf(record)), 'success');
-    } finally {
-      setDeleting(false);
-    }
-  };
-
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -682,14 +646,23 @@ export default function RecordListPage() {
     if (selectedIds.size === 0) return;
     const chosen = modelRecords.filter((r) => selectedIds.has(r.id));
     setDeleting(true);
+    setBulkNotice(null);
     try {
-      const outcomes = await deleteSelectionConfirmed(model, chosen, deleteContext);
-      // What was deleted leaves the selection; what was not stays selected, and the question says which and why
+      const outcomes = await deleteSelectionConfirmed(model, chosen, { models, records, isAr });
+      // What was deleted leaves the selection; what was not stays selected, and the result says which and why
       // (DHI-BW-4: held because others link to them, counted).
       setSelectedIds(new Set(outcomes.filter((x) => x.outcome.kind !== 'deleted').map((x) => x.record.id)));
-      const problem = bulkDeleteResultText(outcomes, nameOf, isAr, canRetire, linkedOf);
-      if (problem) throw new UserFacingError(problem);
-      addToast(chosen.length === 1 ? DELETE_TEXT[lang].deleted(nameOf(chosen[0]!)) : t('toast.deleted'), 'success');
+      const result = bulkDeleteResult(outcomes, nameOf, isAr,
+        (record) => recordDelete.retireStateFor(record) === 'offer',
+        (record) => ({ state: recordDelete.retireStateFor(record), modelName: model.name }));
+      if (!result) {
+        addToast(chosen.length === 1 ? DELETE_TEXT[lang].deleted(nameOf(chosen[0]!)) : DELETE_TEXT[lang].bulkAllDeleted(chosen.length), 'success');
+        return;
+      }
+      // BW4-UI-2: the question closes. Everything left held: said on the page, by the selection. Otherwise a
+      // result with «إغلاق» only.
+      if (result.kind === 'held') setBulkNotice(result.message);
+      else setBulkResult(result.message);
     } finally {
       setDeleting(false);
     }
@@ -881,7 +854,7 @@ export default function RecordListPage() {
               tone="secondary"
               icon={<Trash2 />}
               disabledReason={model && [...selectedIds].some((id) => { const r = modelRecords.find((x) => x.id === id); return !!r && salesRouted(model, r); }) ? DELETE_TEXT[lang].bulkRouted : undefined}
-              onClick={() => setBulkDeleteOpen(true)}
+              onClick={() => { setBulkCount(selectedIds.size); setBulkNotice(null); setBulkDeleteOpen(true); }}
             >
               {t('records.bulk_delete')}
             </Button>
@@ -1004,6 +977,10 @@ export default function RecordListPage() {
           {searchControls}
           {viewModeToggle}
           {selectionBar}
+          {bulkNotice && (
+            // BW4-UI-2: what a bulk delete held, said where the person is working (by the selection).
+            <p className="records-note" role="status" data-bulk-notice>{bulkNotice}</p>
+          )}
           {/* Grouping is never silent: if rows were collapsed, say how many and why. */}
           {collapsedCount > 0 && (
             <p className="records-note records-tools">
@@ -1032,13 +1009,12 @@ export default function RecordListPage() {
               onRowClick={openRecord}
               onDelete={(rec) => {
                 // The table holds «حذف» for a routed follow-up or a linked record with its reason (DG-RV-2b,
-                // DHI-BW-4); requestDelete checks again before asking.
-                if (salesRouted(model, rec) || linkIndex.has(rec.id)) return;
-                void requestDelete(rec);
+                // DHI-BW-4); a linked row opens the held explanation. The check runs again before asking.
+                if (salesRouted(model, rec)) return;
+                void recordDelete.request(rec);
               }}
-              linkedOf={(rec) => linkedNameFromIndex(linkIndex, rec.id, models, records, isAr)}
-              retireOffered={canRetire}
-              checkingDeleteId={checkingDeleteId}
+              linkHold={recordDelete.hold}
+              checkingDeleteId={recordDelete.checkingId}
               view={activeView}
               sortField={sortFieldName}
               sortDir={sortDir}
@@ -1089,32 +1065,24 @@ export default function RecordListPage() {
           onSaved={(v) => selectView(v.id)}
         />
 
-        {/* Deleting a record cannot be undone. It is asked only after the linked-record check found none (DHI-BW-4); a
-          * record found linked meanwhile is held when confirmed, and the question says so, naming it. */}
-        <ConfirmAction
-          open={!!deletingRecord}
-          onClose={() => setDeletingRecord(null)}
-          title={words.deleteTitle}
-          consequence={DELETE_TEXT[lang].consequence}
-          actionLabel={deleting ? DELETE_TEXT[lang].deleting : words.deleteAction}
-          onConfirm={handleDelete}
-        />
-
-        <LinkedDeleteHold
-          held={heldDelete}
-          model={model}
-          name={heldDelete ? nameOf(heldDelete.record) : ''}
-          onClose={() => setHeldDelete(null)}
-        />
+        {recordDelete.elements}
 
         <ConfirmAction
           open={bulkDeleteOpen}
           onClose={() => setBulkDeleteOpen(false)}
-          title={words.bulkDeleteTitle(selectedIds.size)}
-          consequence={DELETE_TEXT[lang].bulkConsequence(selectedIds.size)}
-          actionLabel={deleting ? DELETE_TEXT[lang].deleting : words.bulkDeleteAction(selectedIds.size)}
+          title={DELETE_TEXT[lang].bulkTitle(bulkCount)}
+          consequence={DELETE_TEXT[lang].bulkConsequence(bulkCount)}
+          actionLabel={deleting ? DELETE_TEXT[lang].deleting : DELETE_TEXT[lang].bulkAction(bulkCount)}
           onConfirm={handleBulkDelete}
         />
+
+        <Overlay
+          open={!!bulkResult}
+          onClose={() => setBulkResult(null)}
+          title={DELETE_TEXT[lang].resultTitle}
+        >
+          <p className="standard-confirm__consequence" data-bulk-result>{bulkResult}</p>
+        </Overlay>
 
         <ConfirmAction
           open={!!deletingView}

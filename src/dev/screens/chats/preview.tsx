@@ -20,7 +20,6 @@ import ToastContainer from '@/components/ui/Toast';
 import ChatTemplateFormPage from '@/pages/Chats/ChatTemplateFormPage';
 import LogInteractionModal from '@/pages/Chats/components/LogInteractionModal';
 import ProjectMessageGeneratorModal from '@/pages/Chats/components/ProjectMessageGeneratorModal';
-import RegisterLeadPortalModal from '@/pages/Chats/components/RegisterLeadPortalModal';
 import SchedulePopover from '@/pages/Chats/components/SchedulePopover';
 import TemplatePickerModal from '@/pages/Chats/components/TemplatePickerModal';
 import type { AppRecord, ChatMessage, SaveResult } from '@/types';
@@ -33,7 +32,7 @@ if (!import.meta.env.DEV) throw new Error('The Chats design preview is developme
 
 /*
  * The real WhatsApp inbox and its pop-ups on sample data, for review without signing in.
- *   ?screen=inbox|template|log|schedule|picker|generator|portal   which screen (the inbox by default)
+ *   ?screen=inbox|template|log|schedule|picker|generator          which screen (the inbox by default)
  *   ?open=<chat>          open a conversation (client, waiting, resolved, other, long)
  *   ?record=<template>    the template page for a template (contact, project, media) or new
  *   ?status=loading|empty|failed   the states (S1–S3)
@@ -42,14 +41,13 @@ if (!import.meta.env.DEV) throw new Error('The Chats design preview is developme
  *   ?rows=many           19 conversations, the oldest unread (the list longer than its pane)
  *   ?frame=sales          the inbox where the app puts it: the real side menu, top bar (Header) and Sales section bar
  *                         (SalesWhatsAppFrame) around the embedded inbox, so a laptop's height is measured as it is
- *   ?fail=save            every save is refused by the sample server; ?fail=send fails every send; ?fail=act refuses
- *                         the portal server's answers
+ *   ?fail=save            every save is refused by the sample server; ?fail=send fails every send
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused and every
  * store action that would call the server is answered from fixture.ts.
  */
 const BASE = '/design-standard-chats-preview.html';
 const params = new URLSearchParams(window.location.search);
-const screens = ['inbox', 'template', 'log', 'schedule', 'picker', 'generator', 'portal'] as const;
+const screens = ['inbox', 'template', 'log', 'schedule', 'picker', 'generator'] as const;
 type Screen = (typeof screens)[number];
 const screen: Screen = screens.find((value) => value === params.get('screen')) ?? 'inbox';
 const statuses: ChatsStatus[] = ['loading', 'empty', 'failed'];
@@ -61,59 +59,10 @@ const recordKey = params.get('record') as keyof typeof TEMPLATE_IDS | 'new' | nu
 const salesFrame = params.get('frame') === 'sales';
 
 const blocked = () => Promise.reject(new TypeError('Failed to fetch: the design preview makes no network requests.'));
-const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
-
-/** The register-in-portal server, answered in the page from sample data (never sent): portals, a run that asks for a code, then done. */
-const portalServer = (() => {
-  const portals = [
-    {
-      id: 'portal-1', name: 'بوابة المطور (تجريبي)', login_url: 'https://portal.example.invalid/login', login_phone: '+966500000077', otp_channel: 'sms',
-      coverage: 'developer', recipe_ok: true, recipe_error: null,
-      prefill: { full_name: 'سارة القحطاني (تجريبي)', mobile: '0500000001', interest: 'apartment', id_number: '1000000001' },
-      fields: [
-        { key: 'full_name', label_ar: 'اسم العميل', label_en: 'Client name', type: 'text', required: true },
-        { key: 'mobile', label_ar: 'جوال العميل', label_en: 'Client mobile', type: 'phone', required: true },
-        { key: 'interest', label_ar: 'نوع الوحدة', label_en: 'Unit type', type: 'select', required: true, options: [
-          { value: 'apartment', label_ar: 'شقة', label_en: 'Apartment' }, { value: 'villa', label_ar: 'فيلا', label_en: 'Villa' },
-        ] },
-        { key: 'notes', label_ar: 'ملاحظات', label_en: 'Notes', type: 'textarea', required: false },
-        { key: 'id_number', label_ar: 'رقم الهوية', label_en: 'ID number', type: 'text', required: true, hidden: true },
-      ],
-    },
-    { id: 'portal-2', name: 'بوابة المسوّق (تجريبي)', login_url: 'https://marketer.example.invalid', login_phone: null, otp_channel: null, coverage: 'marketer', recipe_ok: false, recipe_error: 'no steps yet (sample)', prefill: {}, fields: [] },
-  ];
-  const history = [{ id: 'h1', portal_record_id: 'portal-2', portal_name: 'بوابة المسوّق (تجريبي)', project_record_id: id(101), status: 'failed', error_message: null, created_at: new Date(Date.now() - 86_400_000 * 3).toISOString(), finished_at: new Date(Date.now() - 86_400_000 * 3).toISOString(), origin: 'manual' }];
-  let polls = 0;
-  let codeSent = false;
-  const job = () => {
-    polls += 1;
-    const awaiting = !codeSent && polls >= 2;
-    const status = codeSent ? 'done' : awaiting ? 'awaiting_input' : 'running';
-    return {
-      id: 'job-1', portal_record_id: 'portal-1', client_record_id: id(201), project_record_id: id(101), status,
-      phase: null, phase_ar: 'تعبئة بيانات العميل (تجريبي)', phase_en: 'Filling in the client (sample)',
-      input_request: awaiting ? { key: 'otp', kind: 'otp', prompt_ar: 'اكتب رمز التحقق الذي وصل إلى رقم الدخول', prompt_en: 'Type the code sent to the sign-in number', length: 4, otp_channel: 'sms' } : null,
-      input_requested_at: null, live_view_url: null, screenshots: [], screenshot_urls: [], result: null, error_message: null,
-      created_at: new Date().toISOString(), started_at: new Date().toISOString(), finished_at: codeSent ? new Date().toISOString() : null,
-    };
-  };
-  return async (url: URL, init?: RequestInit) => {
-    if (fail === 'act') return json({ error: 'permission_required: sample refusal' }, 403);
-    if ((init?.method ?? 'GET') === 'GET') {
-      if (url.searchParams.get('job_id')) return json({ job: job() });
-      return json({ portals, history, registrations: [] });
-    }
-    const body = JSON.parse(String(init?.body ?? '{}')) as { action?: string };
-    if (body.action === 'start') { polls = 0; codeSent = false; return json({ job_id: 'job-1' }); }
-    if (body.action === 'input') { codeSent = true; return json({ ok: true }); }
-    return json({ ok: true });
-  };
-})();
 
 const originalFetch = window.fetch.bind(window);
 window.fetch = (input, init) => {
   const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.origin);
-  if (url.origin === window.location.origin && url.pathname === '/api/portal-registration') return portalServer(url, init);
   // Only this dev server's own module files load; the app's API and every other origin are refused.
   if (url.origin !== window.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/rest/')) return blocked();
   return originalFetch(input, init);
@@ -280,8 +229,7 @@ function Preview() {
       : screen === 'log' ? <PopupHost title={isAr ? 'محادثة سارة' : 'Sara’s chat'} render={(close) => <LogInteractionModal clientId={id(201)} clientName="سارة القحطاني (تجريبي)" chatRecordId={CHAT_IDS.client} defaultDirection="whatsapp" proposedTaskId={id(401)} onClose={close} />} />
         : screen === 'schedule' ? <PopupHost title={isAr ? 'محادثة سارة' : 'Sara’s chat'} render={(close) => <SchedulePopover isAr={isAr} onClose={close} onConfirm={(iso) => { (window as unknown as { __scheduled?: string }).__scheduled = iso; close(); }} />} />
           : screen === 'picker' ? <PopupHost title={isAr ? 'محادثة سارة' : 'Sara’s chat'} render={(close) => <TemplatePickerModal currentLanguage={lang} onClose={close} onPick={(picked) => { (window as unknown as { __picked?: unknown }).__picked = picked; close(); }} />} />
-            : screen === 'generator' ? <PopupHost title={isAr ? 'القوالب' : 'Templates'} render={(close) => <ProjectMessageGeneratorModal onClose={close} />} />
-              : <PopupHost title={isAr ? 'محادثة سارة' : 'Sara’s chat'} render={(close) => <RegisterLeadPortalModal clientId={id(201)} clientName="سارة القحطاني (تجريبي)" preferredProjectIds={[id(101)]} onClose={close} />} />;
+            : <PopupHost title={isAr ? 'القوالب' : 'Templates'} render={(close) => <ProjectMessageGeneratorModal onClose={close} />} />;
   if (salesFrame) {
     return (
       <UndoProvider>

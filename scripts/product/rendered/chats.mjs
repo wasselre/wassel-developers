@@ -8,7 +8,7 @@
  * title takes focus, C2) and back to the list (system back, C1, focus on the row); sending a message; a failed send in
  * words with its retry; the conversation's status in the standard pop-up; the template page's errors, refusal (C3)
  * and save (the saved form replaces its entry, C1); log interaction; schedule; the template picker; the project
- * message generator; register in portal (start, code, done); and the states. Exits 1 on failure.
+ * message generator; and the states. Exits 1 on failure.
  * On a laptop (1280×800 and 1366×768, inside the app's own side menu, top bar and Sales section bar) the
  * conversation keeps at least 280 px of messages, with the top section hidden and shown (BW-W3A-1); the task bar's
  * «+1 مفتوحة · متأخرة …» opens the client's open tasks (BW-W3A-9); log interaction opens on WhatsApp (BW-W3A-8).
@@ -517,30 +517,7 @@ async function checkPopups(page, origin, width) {
   await card.getByRole('button', { name: 'حفظ', exact: true }).click();
   await card.locator('.standard-status-chip', { hasText: 'محفوظ' }).waitFor({ state: 'visible' });
 
-  // Register in portal: start, the portal asks for a code, the code is sent, the run is done.
-  await open(page, origin, width, '?screen=portal');
-  const portal = page.getByRole('dialog');
-  await portal.getByRole('radio', { name: /بوابة المطور/ }).waitFor({ state: 'visible' });
-  await checkBasics(page, `${label}-portal`, width, 1);
-  await portal.getByRole('textbox', { name: /اسم العميل/ }).fill('');
-  if (!(await portal.textContent()).includes('أكمل الحقول المطلوبة: اسم العميل')) throw new Error(`${label}: start does not say which field is missing`);
-  await portal.getByRole('textbox', { name: /اسم العميل/ }).fill('سارة القحطاني (تجريبي)');
-  await portal.getByRole('button', { name: 'ابدأ التسجيل' }).click();
-  await portal.getByRole('textbox', { name: 'الرمز' }).waitFor({ state: 'visible', timeout: 20000 });
-  // UI-C3: a run in progress is not closed by Escape or the close button; «إيقاف التسجيل» stops it.
-  await page.keyboard.press('Escape');
-  if (!await portal.isVisible()) throw new Error(`${label}: the portal pop-up closed during a run`);
-  await portal.getByRole('textbox', { name: 'الرمز' }).fill('١٢٣٤');
-  if (await portal.getByRole('textbox', { name: 'الرمز' }).inputValue() !== '1234') throw new Error(`${label}: Arabic-Indic digits in the code were not made Latin`);
-  await portal.getByRole('button', { name: 'إرسال الرمز' }).click();
-  await portal.locator('.standard-status-chip', { hasText: 'تم التسجيل' }).waitFor({ state: 'visible', timeout: 20000 });
-  await checkBasics(page, `${label}-portal-done`, width, 1);
-  // A refusal is not a connection error (wave 2 lesson 3).
-  await open(page, origin, width, '?screen=portal&fail=act');
-  const refusal = page.getByRole('dialog').locator('.standard-failure-banner');
-  await refusal.waitFor({ state: 'visible' });
-  if (!(await refusal.textContent()).includes('ليست لديك صلاحية')) throw new Error(`${label}: the portal's refusal is not in its own words`);
-  console.log(`ok ${label}: log interaction asks for the outcome; schedule an hour ahead; the picker asks the language and carries images; a new template's errors; the generator saves; the portal run with a code to done; a refusal in its own words`);
+  console.log(`ok ${label}: log interaction asks for the outcome; schedule an hour ahead; the picker asks the language and carries images; a new template's errors; the generator saves`);
 }
 
 /**
@@ -731,7 +708,7 @@ async function warmUp(page, origin) {
     ['?open=client', '.chats-thread__scroll'],
     ['?frame=sales&open=client', '.chats-thread__scroll'],
     ['?screen=template&record=project', '.chats-page, .standard-frame, h1'],
-    ['?screen=portal', '[role="dialog"]'],
+    ['?screen=generator', '[role="dialog"]'],
   ];
   // Now and then the very first page of a fresh Vite stays blank (seen 5 times in about 30 runs, cause not found:
   // possibly a reload Vite announces over the socket the preview refuses). Each page is loaded again until it

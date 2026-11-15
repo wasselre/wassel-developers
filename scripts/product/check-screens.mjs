@@ -31,39 +31,14 @@ export const WATCHED = [
 ];
 
 /**
- * Reachable some other way than an import, or waiting for deletion; each entry says why.
- * The chat files below are unused (no importer since the AI activity cards replaced the reply box
- * and the geo/preference cards left the chat), but `src/pages/Chats/components` is claimed by the
- * design session's chats branch. They are deleted once that claim is released; then this list
- * shrinks to nothing.
+ * Reachable some other way than an import; each entry says why.
  *
- * Also pending (Sales V1 S0, claims held by older sessions): remove the page entries of the deleted
+ * Pending (Sales V1 S0, claims held by older sessions): remove the page entries of the deleted
  * Requests and Portals sections, `sw_unanswered` and `sw_portals`, from src/lib/customPages.ts,
  * src/lib/access/pages.ts, config/modules.json (regenerate config/moduleBindings.ts) and the
  * AGENTS.md example. Both are hidden from the sidebar and redirect to the first allowed section.
  */
-const CHATS_PENDING = 'unused; deletion waits for the design session\'s claim on src/pages/Chats (Sales V1 S0)';
-export const SCREEN_EXCEPTIONS = Object.fromEntries([
-  'src/pages/Chats/components/AgentQuestionsCard.tsx',
-  'src/pages/Chats/components/AiActivityPanel.tsx',
-  'src/pages/Chats/components/AiAgentSwitch.tsx',
-  'src/pages/Chats/components/AiChangesSection.tsx',
-  'src/pages/Chats/components/CallAuditSection.tsx',
-  'src/pages/Chats/components/CardTile.tsx',
-  'src/pages/Chats/components/GeoPrefCard.tsx',
-  'src/pages/Chats/components/NotifyOfficerModal.tsx',
-  'src/pages/Chats/components/OutcomeSuggestionSlide.tsx',
-  'src/pages/Chats/components/PlaceTiles.tsx',
-  'src/pages/Chats/components/PrefCardSlider.tsx',
-  'src/pages/Chats/components/PrefSuggestionsSection.tsx',
-  'src/pages/Chats/components/RegisterLeadPortalModal.tsx',
-  'src/pages/Chats/components/SlideParts.tsx',
-  'src/pages/Chats/components/SpecTiles.tsx',
-  'src/pages/Chats/components/StudyJobCard.tsx',
-  'src/pages/Chats/lib/callBlocks.ts',
-  'src/pages/Chats/lib/cardSlides.ts',
-  'src/pages/Chats/lib/geoRows.ts',
-].map((f) => [f, CHATS_PENDING]));
+export const SCREEN_EXCEPTIONS = {};
 
 const toPosix = (p) => p.split(sep).join('/');
 

@@ -153,9 +153,11 @@ async function checkPaidAds(page, origin, width, lang) {
   if (notices.length !== 3) throw new Error(`${label}: expected the three notices, found ${notices.length}`);
   const off = notices.filter((n) => n.background !== 'rgb(232, 217, 192)' || n.color !== 'rgb(107, 66, 38)' || n.size < 13);
   if (off.length) throw new Error(`${label}: a notice is off the B1 palette: ${JSON.stringify(off)}`);
+  const raw = (await page.locator('.app-notice').allTextContents()).find((t) => /\d{4}-\d{2}-\d{2}|[٠-٩]/.test(t));
+  if (raw) throw new Error(`${label}: a notice prints a raw or Arabic-Indic date: «${raw.trim()}»`);
   const track = await page.locator('.pa-bar .app-switch').evaluate((e) => getComputedStyle(e).backgroundColor);
   if (track !== SAND) throw new Error(`${label}: the tab track is ${track}, not sand`);
-  console.log(`ok ${label}: no-sideways-scroll (${scroll}), nothing past the screen with or without the numbers, ${tabs} tabs and the header actions inside their rows, 3 notices earth on sand`);
+  console.log(`ok ${label}: no-sideways-scroll (${scroll}), nothing past the screen with or without the numbers, ${tabs} tabs and the header actions inside their rows, 3 notices earth on sand with standard dates`);
 }
 
 async function checkContentDates(page, origin, width, lang) {
@@ -180,10 +182,13 @@ async function checkSocialAccounts(page, origin, width, lang) {
   if (chips !== 6) throw new Error(`${label}: ${chips} route chips, expected 6`);
   const text = await page.locator('main, #root').first().textContent();
   if (/bundle|bridge/i.test(text)) throw new Error(`${label}: the partner service is named`);
+  const lines = await page.locator('[data-platform] .social-account__line').evaluateAll((elements) => elements.map((e) => ({ color: getComputedStyle(e).color, size: parseFloat(getComputedStyle(e).fontSize), text: e.textContent.trim().slice(0, 30) })));
+  const faint = lines.filter((line) => line.color !== EARTH || line.size < 14);
+  if (lines.length < 6 || faint.length) throw new Error(`${label}: route lines are not earth 14 px: ${JSON.stringify(faint.length ? faint : lines)}`);
   const connections = await page.locator('[data-platform="facebook"] a[href*="/m/connections"]').count();
   if (connections !== 1) throw new Error(`${label}: Facebook does not offer Connections`);
   const scroll = await noSidewaysScroll(page, label);
-  console.log(`ok ${label}: six platforms in order with route chips, Connections offered for Facebook, no-sideways-scroll (${scroll})`);
+  console.log(`ok ${label}: six platforms in order with route chips and earth 14 px route lines, Connections offered for Facebook, no-sideways-scroll (${scroll})`);
 }
 
 async function checkScheduleReason(page, origin, width, lang) {
@@ -204,9 +209,11 @@ async function checkScheduleReason(page, origin, width, lang) {
   const [b, r] = await Promise.all([button.boundingBox(), reason.boundingBox()]);
   if (!b || !r || r.y < b.y + b.height - 1) throw new Error(`${label}: the reason is not under the button`);
   if (r.x < -1 || r.x + r.width > width + 1) throw new Error(`${label}: the reason runs off the screen`);
+  const cancel = await dialog.getByRole('button', { name: lang === 'ar' ? 'إلغاء' : 'Cancel', exact: true }).boundingBox();
+  if (!cancel || cancel.height > b.height + 1) throw new Error(`${label}: Cancel stretches to ${Math.round(cancel?.height ?? 0)} px beside a ${Math.round(b.height)} px button`);
   const style = await reason.evaluate((e) => ({ color: getComputedStyle(e).color, size: parseFloat(getComputedStyle(e).fontSize) }));
   if (style.color !== EARTH || style.size < 14) throw new Error(`${label}: the reason is ${JSON.stringify(style)}`);
-  console.log(`ok ${label}: disabled with «${said}» under it, tied by aria-describedby`);
+  console.log(`ok ${label}: disabled with «${said}» under it, tied by aria-describedby; Cancel keeps its height`);
 }
 
 async function main() {

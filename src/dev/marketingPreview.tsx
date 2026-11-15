@@ -250,6 +250,11 @@ function Preview() {
   );
 }
 
-useAppStore.setState({ language: 'ar', currentUserId: uuid(3) });
+// A signed-in account, so page access (the Connections link) is decided by the role picked above.
+useAppStore.setState({
+  language: 'ar', currentUserId: uuid(3),
+  users: [{ id: uuid(3), is_active: true, profile_id: 'preview' }] as unknown as ReturnType<typeof useAppStore.getState>['users'],
+  profiles: [{ id: 'preview', is_admin: false, page_access: {} }] as unknown as ReturnType<typeof useAppStore.getState>['profiles'],
+});
 useAccessStore.setState({ me: ROLES.owner!, status: 'ready' });
 createRoot(document.getElementById('root')!).render(<Preview />);

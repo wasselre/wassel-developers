@@ -496,7 +496,45 @@ async function checkClientMore(browser) {
     throw new Error(`client-projects: saved ${JSON.stringify(record.data)}`);
   }
   await close(opened, 'client-projects');
-  console.log('ok client: back names and returns to the clients, leaving the scheduled call drops its time (initial_action_at null), a past draft time asks for a coming one, a refusal shows a banner with retry and keeps the typing, more than seven projects use a search picker');
+  // DHI-BW-2: with a name typed, a side-menu link asks «تغييرات غير محفوظة» first. Closing it stays with the typing;
+  // «تجاهل والخروج» leaves and drops the draft; «إنشاء العميل والخروج» saves, then goes where the link pointed.
+  // An untouched form leaves at once.
+  const menuLink = (p) => p.locator('[data-side-menu] a');
+  const question = (p) => p.getByRole('dialog', { name: 'تغييرات غير محفوظة' });
+  opened = await openPage(browser, 1366, 900, '?screen=client&menu=1');
+  page = opened.page;
+  await textbox(page, TEXT.ar.name).fill('عميل لم يُحفظ');
+  await menuLink(page).click();
+  await expectVisible(question(page), 'client-unsaved: the side menu left a typed form without asking');
+  if (await page.locator('[data-destination]').count()) throw new Error('client-unsaved: the page left while asking');
+  await page.keyboard.press('Escape');
+  await question(page).waitFor({ state: 'detached' });
+  if (await textbox(page, TEXT.ar.name).inputValue() !== 'عميل لم يُحفظ') throw new Error('client-unsaved: staying lost the typing');
+  await menuLink(page).click();
+  await question(page).getByRole('button', { name: 'تجاهل والخروج', exact: true }).click();
+  await page.waitForSelector('[data-destination="queue"]');
+  if (await page.evaluate(() => Object.keys(localStorage).some((key) => key.endsWith(':standard-draft:sales-manual-client') && /لم يُحفظ/.test(localStorage.getItem(key) ?? '')))) {
+    throw new Error('client-unsaved: «تجاهل والخروج» kept the draft');
+  }
+  if ((await saves(page)).length) throw new Error('client-unsaved: «تجاهل والخروج» saved');
+  await close(opened, 'client-unsaved-discard');
+  opened = await openPage(browser, 1366, 900, '?screen=client&menu=1');
+  page = opened.page;
+  await textbox(page, TEXT.ar.name).fill('عميل يُحفظ عند الخروج');
+  await textbox(page, TEXT.ar.phone).fill('0501234567');
+  await menuLink(page).click();
+  await question(page).getByRole('button', { name: 'إنشاء العميل والخروج', exact: true }).click();
+  await page.waitForSelector('[data-destination="queue"]');
+  const [kept] = await saves(page);
+  if (kept?.data.client_name !== 'عميل يُحفظ عند الخروج') throw new Error(`client-unsaved: «إنشاء العميل والخروج» saved ${JSON.stringify(kept?.data)}`);
+  await close(opened, 'client-unsaved-save');
+  opened = await openPage(browser, 1366, 900, '?screen=client&menu=1');
+  page = opened.page;
+  await menuLink(page).click();
+  await page.waitForSelector('[data-destination="queue"]');
+  await close(opened, 'client-unsaved-untouched');
+
+  console.log('ok client: back names and returns to the clients, leaving the scheduled call drops its time (initial_action_at null), a past draft time asks for a coming one, a refusal shows a banner with retry and keeps the typing, more than seven projects use a search picker; a typed form asks before a side-menu link leaves (stay keeps it, discard drops the draft, save-and-exit saves then goes)');
 }
 
 // ---- «تسجيل زيارة» -------------------------------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
 import { useAppStore } from '@/stores/appStore';
@@ -16,7 +16,9 @@ import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States'
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { useDraft } from '@/components/ui/standard/useDraft';
-import { useShellCarriesNavigation } from '@/components/layout/shellTrail';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { ShellPageRegistration, useShellCarriesNavigation } from '@/components/layout/shellTrail';
+import { UnsavedLinkGuard } from '@/pages/Records/unsavedLinkGuard';
 
 /**
  * «عميل جديد»: the few boxes the first step needs (L4.1) — name, phone, the main project and how to start. Routing
@@ -48,6 +50,10 @@ const TEXT = {
     noAccess: 'لا تملك صلاحية إنشاء عميل.',
     loading: 'جارٍ فتح نموذج العميل',
     failed: 'لم نتمكن من فتح نموذج العميل. أعد المحاولة بعد قليل.',
+    unsavedTitle: 'تغييرات غير محفوظة',
+    unsavedMessage: 'لم يُنشأ العميل بعد. هل تريد إنشاءه قبل الخروج؟',
+    saveAndExit: 'إنشاء العميل والخروج',
+    discardAndExit: 'تجاهل والخروج',
   },
   en: {
     title: 'New client',
@@ -73,6 +79,10 @@ const TEXT = {
     noAccess: 'Client creation access required.',
     loading: 'Opening the client form',
     failed: 'We could not open the client form. Try again in a moment.',
+    unsavedTitle: 'Unsaved changes',
+    unsavedMessage: 'The client is not created yet. Create it before leaving?',
+    saveAndExit: 'Create client & exit',
+    discardAndExit: 'Discard & exit',
   },
 } as const;
 
@@ -190,7 +200,32 @@ export default function ManualClientPage() {
     : !model ? 'failed'
       : !canCreate ? 'no-access'
         : 'ready';
-  const goBack = () => navigate(backTarget);
+  // DHI-BW-2: while a name or phone is typed and not saved, leaving by any in-app link (the side menu, the bar's back
+  // or breadcrumb, the page's own breadcrumb) asks first, as the record form does (DF-BW-3).
+  const typedSomething = Boolean(draft.name.trim()) || typedDigits(draft.phone) > 0;
+  const dirty = typedSomething && !saved && status === 'ready';
+  const [pendingExit, setPendingExit] = useState<{ run: () => void } | null>(null);
+  // Set once a «إنشاء العميل والخروج» left the page, so the saved button's own move to the client does not follow.
+  const exited = useRef(false);
+  const tryExit = (go: () => void) => {
+    if (dirty) setPendingExit({ run: go });
+    else go();
+  };
+  const saveAndExit = async () => {
+    const exit = pendingExit;
+    // A refused or incomplete save closes the question, so its reason on the page can be read and fixed.
+    setPendingExit(null);
+    if (!await save()) return;
+    exited.current = true;
+    exit?.run();
+  };
+  const discardAndExit = () => {
+    const exit = pendingExit;
+    setPendingExit(null);
+    clearDraft();
+    exit?.run();
+  };
+  const goBack = () => tryExit(() => navigate(backTarget));
 
   const projectChoices = [
     { value: UNRESOLVED, label: t.unresolved },
@@ -204,7 +239,7 @@ export default function ManualClientPage() {
       fullWidth={narrow}
       busy={saving}
       result={saved ? 'saved' : undefined}
-      onResultEnd={() => { if (saved) navigate(saved.to); }}
+      onResultEnd={() => { if (saved && !exited.current) navigate(saved.to); }}
       onClick={() => { void save(); }}
     >
       {t.save}
@@ -213,6 +248,18 @@ export default function ManualClientPage() {
 
   return (
     <div className="mx-auto flex w-full max-w-[960px] flex-col gap-4" dir={standardDirection(language)}>
+      {/* The bar's back and breadcrumb leave through the same question (they are not plain links to the guard). */}
+      <ShellPageRegistration page={{ path: pathname, back: { href: backTarget, go: goBack }, leave: tryExit }} />
+      <UnsavedLinkGuard active={dirty} ask={tryExit} />
+      <Overlay
+        open={pendingExit !== null}
+        onClose={() => setPendingExit(null)}
+        title={t.unsavedTitle}
+        primary={{ label: t.saveAndExit, busy: saving, onClick: saveAndExit }}
+        secondary={{ label: t.discardAndExit, onClick: discardAndExit }}
+      >
+        <p className="standard-field__hint">{t.unsavedMessage}</p>
+      </Overlay>
       {/* One back and one breadcrumb: the app's top bar carries them on /model/clients/new (Sales · Clients · New client
           on a computer, back named for where it goes on a phone), so the form draws neither (DB-UI-3). Shown alone (a
           design preview), it keeps its own breadcrumb. This form is never embedded. */}

@@ -1,6 +1,6 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Route, Routes, useNavigate, useParams } from 'react-router-dom';
+import { BrowserRouter, Link, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { Button } from '@/components/ui/standard/Button';
 import { backIcon } from '@/components/ui/standard/icons';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
@@ -33,6 +33,8 @@ if (!import.meta.env.DEV) throw new Error('Design standard forms preview is deve
  *   ?from=tools|followup|chat              who opens the visit pop-up (Sales tools, a follow-up, a chat)
  *   ?save=saved|queued|refuse              what the save answers
  *   ?projects=many                         more than seven projects, so the project is a search picker
+ *   ?menu=1                                a stand-in side-menu link beside the new-client page (DHI-BW-2: leaving
+ *                                          a typed form through it asks first)
  *   ?lang=en                               English
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
  * Each save is kept in window.__formsPreviewSaves for the rendered check.
@@ -45,6 +47,7 @@ const status: FormsFixtureStatus = statuses.find((value) => value === params.get
 const from = (['tools', 'followup', 'chat'] as const).find((value) => value === params.get('from')) ?? 'tools';
 const saveMode = (['saved', 'queued', 'refuse'] as const).find((value) => value === params.get('save')) ?? 'saved';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
+const sideMenu = params.get('menu') === '1';
 
 const blocked = () => Promise.reject(new Error('The design preview makes no network requests.'));
 const originalFetch = window.fetch.bind(window);
@@ -221,6 +224,12 @@ function Preview() {
         <main className="design-screens__main">
           {screen === 'followup' ? <><FollowupHost /><Toasts /></> : screen === 'visit' ? <><VisitHost /><Toasts /></> : (
             <>
+              {/* The app's side menu is a router link outside the page, as Sidebar.tsx draws it. */}
+              {sideMenu && (
+                <nav aria-label={lang === 'ar' ? 'القائمة الجانبية' : 'Side menu'} data-side-menu>
+                  <Link to="/sales-workspace/work-queue">{lang === 'ar' ? 'قائمة المهام' : 'Work queue'}</Link>
+                </nav>
+              )}
               <Routes>
                 <Route path="/model/clients/new" element={<ManualClientPage />} />
                 <Route path="/model/clients/:id" element={<Destination kind="client" />} />

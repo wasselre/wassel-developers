@@ -199,9 +199,15 @@
   font-size: 12px;
   line-height: 1.7;
 }
+/* The header's actions wrap onto more lines rather than run off the screen (SPEC A4, F7). */
+.app-section-head > div:first-child {
+  min-width: 0;
+}
 .app-section-head .app-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+  max-width: 100%;
 }
 .app-grid {
   display: grid;
@@ -332,17 +338,18 @@
   line-height: 1.9;
   font-size: 13px;
 }
+/* Notices on the B1 palette: earth on sand for a note (B1.3), the danger pair for a failure (B1.6). */
 .app-notice {
   display: flex;
   gap: 10px;
   align-items: flex-start;
-  border-radius: 10px;
-  border: 1px solid #e3d6ef;
-  background: #f6f1fb;
-  padding: 13px 16px;
-  color: #7d6797;
-  font-size: 12px;
-  line-height: 1.7;
+  border-radius: 12px;
+  border: 1px solid var(--standard-border-20, rgba(107, 66, 38, 0.2));
+  background: var(--standard-sand, #e8d9c0);
+  padding: 12px 16px;
+  color: var(--standard-earth, #6b4226);
+  font-size: 14px;
+  line-height: 1.6;
   margin: 12px 0;
 }
 .app-notice svg {
@@ -350,9 +357,9 @@
   margin-top: 2px;
 }
 .app-notice.danger {
-  color: #a34d57;
-  background: #fff2f3;
-  border-color: #f0d5d9;
+  color: var(--standard-danger, #8e2f22);
+  background: var(--standard-danger-surface, #f6ded8);
+  border-color: transparent;
 }
 .app-kpis {
   display: grid;
@@ -376,6 +383,7 @@
   font-size: 26px;
   margin-top: 9px;
   font-weight: 700;
+  overflow-wrap: anywhere;
 }
 .app-kpi small {
   font-size: 10px;
@@ -383,17 +391,19 @@
 }
 .app-switch {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   padding: 4px;
-  background: #eee8f3;
+  background: var(--standard-sand, #e8d9c0);
   border-radius: 9px;
   gap: 3px;
 }
 .app-switch button {
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   padding: 7px 15px;
   border-radius: 6px;
-  color: #887a98;
+  color: var(--standard-earth, #6b4226);
   cursor: pointer;
 }
 .app-switch button.active {
@@ -828,7 +838,7 @@
     grid-template-columns: 1fr;
   }
   .app-kpis {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 9px;
   }
   .app-kpi {

@@ -107,10 +107,13 @@ function fieldName(record: AppRecord, field: ModelField, ctx: { models: AppModel
   return text && !UUID.test(text) ? text : null;
 }
 
+/** A date or time is no name (DHI-UI-1, as recordPageTitle's DF-RV-2): an appointment's «2026-11-08T18:00:00+03:00». */
+const TIME_FIELD_TYPES = new Set(['date', 'datetime', 'time']);
+
 /**
  * The name a row's buttons («تحديد …», «فتح …», «حذف …») use: the title field, a linked title read as the linked
- * record's name, never its id (DB-BW-4). When the title is empty, the first linked client names it (DG-BW-2); with no
- * readable name it says «السجل».
+ * record's name, never its id (DB-BW-4). A date or time title is no name (DHI-UI-1). When the title gives no name,
+ * the first linked client names it (DG-BW-2); with no readable name it says «السجل».
  */
 export function recordRowName(
   record: AppRecord,
@@ -119,7 +122,7 @@ export function recordRowName(
   isAr: boolean,
 ): string {
   const fallback = isAr ? 'السجل' : 'record';
-  const own = titleField ? fieldName(record, titleField, ctx, isAr) : null;
+  const own = titleField && !TIME_FIELD_TYPES.has(titleField.type) ? fieldName(record, titleField, ctx, isAr) : null;
   if (own) return own;
   const clientsId = ctx.models.find((m) => m.name === 'clients')?.id;
   const clientField = clientsId

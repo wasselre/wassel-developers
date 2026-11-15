@@ -51,6 +51,8 @@ if (!import.meta.env.DEV) throw new Error('The records preview is development-on
  *   ?viewscope=own                           sees only their own sample records (the server's scope, DG-RV-1)
  *   ?list=followups                          the sample follow-ups list; its first follow-up was assigned by sales
  *                                            routing (DG-RV-2); ?start=routed opens that follow-up's page
+ *   ?list=appointments                       sample appointments, titled by their date-time, each linked to a
+ *                                            sample client (DHI-UI-1)
  *   ?delete=refused|linked|offline           what the server answers a delete: nothing deleted (row rules), a
  *                                            linked record refusing it (23503), or no answer; by default it
  *                                            confirms (DG-BW-3, DG-RV-3, DG-RV-4). The answer takes a moment, so the
@@ -106,6 +108,26 @@ const routedFollowup = followupsModel ? fixture.records[followupsModel.id]?.[0] 
 if (params.get('list') === 'followups' && followupsModel) {
   fixture.access.model_grants.push({ model: 'followups', kind: 'sales', view: 'samples.view', edit: 'samples.edit', delete: 'samples.delete', hidden: false, guarded: {} });
   if (routedFollowup) routedFollowup.data = { ...routedFollowup.data, routing_reason: 'owner', allocation_day: '2026-11-14' };
+}
+// ?list=appointments: sample appointments, whose title field is the appointment's date-time; each is linked to a
+// sample client, and two share a client (DHI-UI-1: rows and cards are named by the client, never the date).
+const appointmentsModel = fixture.models.find((m) => m.name === 'appointments');
+const clientsModel = fixture.models.find((m) => m.name === 'clients');
+if (params.get('list') === 'appointments' && appointmentsModel && clientsModel) {
+  fixture.access.model_grants.push({ model: 'appointments', kind: 'sales', view: 'samples.view', edit: 'samples.edit', delete: 'samples.delete', hidden: false, guarded: {} });
+  const clients = fixture.records[clientsModel.id] ?? [];
+  const stamp = new Date(Date.now() - 2 * 86_400_000).toISOString();
+  fixture.records[appointmentsModel.id] = [0, 1, 2, 3].map((n) => ({
+    id: `77777777-0000-4000-8000-${String(3000 + n).padStart(12, '0')}`,
+    model_id: appointmentsModel.id,
+    version: 1,
+    created_at: stamp,
+    updated_at: stamp,
+    data: {
+      appointment_date: `2026-11-${String(8 + n).padStart(2, '0')}T18:00:00+03:00`,
+      client_id: clients[n === 3 ? 0 : n]?.id ?? null,
+    },
+  }) as AppRecord);
 }
 // The server's delete is answered here, after a moment: confirmed, or refused, linked or no answer.
 const deleteAsks: Array<{ modelId: string; recordId: string; builtIn: boolean }> = [];
@@ -252,7 +274,8 @@ function Toasts() {
   );
 }
 
-const list = params.get('list') === 'followups' ? '/model/followups' : `/model/${SAMPLE_MODEL}`;
+const listParam = params.get('list');
+const list = listParam === 'followups' || listParam === 'appointments' ? `/model/${listParam}` : `/model/${SAMPLE_MODEL}`;
 const startPath = start === 'routed' && routedFollowup ? `${list}/${routedFollowup.id}`
   : start === 'record' ? `${list}/${sampleRecordId(1)}` : start === 'new' ? `${list}/new` : list;
 

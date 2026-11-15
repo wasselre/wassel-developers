@@ -585,6 +585,37 @@ async function checkDeleteHonesty(page, origin, width) {
   console.log(`ok ${label}: a routed follow-up keeps a held 44 px «حذف» with its reason as description, tooltip and one line under the table, its row not grown, no question, bulk held; a confirmed delete is busy then gone; refused, linked and no answer leave the row in its place and say so in view, naming it; the record page stays`);
 }
 
+/** The accessible names of every row's or card's own buttons and ticks («فتح …», «حذف …», «تحديد …»). */
+async function rowButtonNames(page, unit) {
+  return page.locator(unit).evaluateAll((units) => units.flatMap((el) => [...el.querySelectorAll('button[aria-label], input[aria-label], label[aria-label]')]
+    .map((b) => b.getAttribute('aria-label') ?? '')
+    .filter((name) => /^(فتح|حذف|تحديد|Open|Delete|Select) /.test(name))));
+}
+
+/**
+ * DHI-UI-1: appointments, whose title field is their date-time, are named by their client in the table and in the
+ * cards, in both languages; never by a stored ISO date-time.
+ */
+async function checkAppointmentNames(page, origin, width) {
+  for (const lang of ['ar', 'en']) {
+    const label = `records-appointment-names-${width}-${lang}`;
+    const ar = lang === 'ar';
+    await open(page, origin, width, `?list=appointments${ar ? '' : '&lang=en'}`);
+    await page.locator('[data-model="appointments"]').waitFor({ state: 'visible' });
+    for (const [mode, unit] of [[ar ? 'جدول' : 'Table', '[data-record-row]'], [ar ? 'بطاقات' : 'Cards', '[data-record-card]']]) {
+      await showAs(page, mode);
+      if (await page.locator(unit).count() !== 4) throw new Error(`${label}-${mode}: expected the 4 sample appointments`);
+      const names = await rowButtonNames(page, unit);
+      if (!names.length) throw new Error(`${label}-${mode}: the rows' buttons have no names`);
+      const raw = names.find((name) => /\d{4}-\d{2}-\d{2}|T\d{2}:\d{2}/.test(name));
+      if (raw) throw new Error(`${label}-${mode}: a row is named by its raw date-time: «${raw}»`);
+      const unnamed = names.find((name) => !/عميل تجريبي \d/.test(name));
+      if (unnamed) throw new Error(`${label}-${mode}: a row is not named by its client: «${unnamed}»`);
+    }
+    console.log(`ok ${label}: appointments are named by their client in the table and the cards, never by the date-time`);
+  }
+}
+
 async function checkViewOnly(page, origin, width) {
   const label = `records-view-only-${width}`;
   await open(page, origin, width, '?access=view');
@@ -633,6 +664,7 @@ async function main() {
       await checkViewOnly(page, server.origin, width);
       await checkScope(page, server.origin, width);
       await checkDeleteHonesty(page, server.origin, width);
+      await checkAppointmentNames(page, server.origin, width);
       for (const status of Object.keys(STATES)) await checkStatus(page, server.origin, width, status);
     }
     if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);

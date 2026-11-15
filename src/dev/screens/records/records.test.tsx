@@ -7,6 +7,7 @@ import DynamicField, { parseTypedNumber } from '@/pages/Records/components/Dynam
 import { formatNumberWithCommas, formatRangeValue, parseFormattedNumber } from '@/pages/Records/components/RangeField';
 import { recordRowDetail, recordRowName } from '@/pages/Records/components/TableView';
 import { salesRouted } from '@/pages/Records/salesRouted';
+import { SEED_MODELS } from '@/data/seedModels';
 import type { AppModel, AppRecord, FieldType, ModelField } from '@/types';
 import { buildRecordsFixture, type RecordsFixtureStatus } from './fixture';
 
@@ -174,6 +175,38 @@ describe('row names: the client when the title is empty, and type and day when r
     expect(detail).toContain('متابعة واتس اب');
     expect(detail).toMatch(/13/);
     expect(recordRowDetail({ ...row, data: {} } as AppRecord, [titleField], false)).toMatch(/1/);
+  });
+});
+
+describe('an appointment row is named by its client, never by its date-time title (DHI-UI-1)', () => {
+  const models = SEED_MODELS;
+  const appointments = models.find((m) => m.name === 'appointments')!;
+  const clients = models.find((m) => m.name === 'clients')!;
+  const fields = appointments.schema.sections.flatMap((s) => s.fields);
+  const titleField = fields.find((f) => f.id === appointments.card_config.title_field_id)!;
+  const CLIENT_ID = 'aaacf212-0000-4000-8000-000000000009';
+  const allRecords = { [clients.id]: [{ id: CLIENT_ID, model_id: clients.id, data: { client_name: 'سارة التجريبية' } }] } as unknown as Record<string, AppRecord[]>;
+  const appt = { id: 'a1', model_id: appointments.id, data: { appointment_date: '2026-11-08T18:00:00+03:00', client_id: CLIENT_ID }, created_at: '2026-11-01T00:00:00Z' } as unknown as AppRecord;
+
+  it('the seed appointments title is a date-time (the case this covers)', () => {
+    expect(titleField.type).toBe('datetime');
+  });
+
+  it('reads as the linked client in both languages, with no ISO date', () => {
+    for (const isAr of [true, false]) {
+      const name = recordRowName(appt, titleField, { models, allRecords, model: appointments }, isAr);
+      expect(name).toBe('سارة التجريبية');
+      expect(name).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+    }
+  });
+
+  it('with no client to read, it says «السجل», still never the date', () => {
+    const lone = { ...appt, data: { appointment_date: '2026-11-08T18:00:00+03:00' } } as AppRecord;
+    expect(recordRowName(lone, titleField, { models, allRecords, model: appointments }, true)).toBe('السجل');
+    const dateTitle = { id: 'f-d', name: 'listed_on', type: 'date' } as unknown as ModelField;
+    const timeTitle = { id: 'f-t', name: 'at', type: 'time' } as unknown as ModelField;
+    expect(recordRowName({ ...appt, data: { listed_on: '2026-11-08' } } as AppRecord, dateTitle, { models: [], allRecords: {} }, false)).toBe('record');
+    expect(recordRowName({ ...appt, data: { at: '18:00' } } as AppRecord, timeTitle, { models: [], allRecords: {} }, false)).toBe('record');
   });
 });
 

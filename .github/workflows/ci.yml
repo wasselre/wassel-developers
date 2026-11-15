@@ -57,6 +57,9 @@ jobs:
       - run: node scripts/product/check-design-screens.mjs
       # No feature without a permission (AGENTS.md, Product rule 1).
       - run: node scripts/product/check-access.mjs
+      # One screen per view: no unused screen files in the watched folders.
+      - run: node scripts/product/check-screens.mjs
+      - run: node --test scripts/product/check-screens.test.mjs
       - run: node scripts/product/check-modules.mjs
       - run: node scripts/product/check-json-imports.mjs
       - name: Module tests for both editions

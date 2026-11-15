@@ -10,7 +10,6 @@ import { describe, expect, it } from 'vitest';
  */
 const SCREENS: Record<string, string[]> = {
   'src/components/PreferenceProfileBar.tsx': ['Client was edited elsewhere'],
-  'src/pages/Clients/components/tabs/SalesNotesTab.tsx': ['Client was edited elsewhere'],
   'src/lib/clients/preferences.ts': ['Client was edited elsewhere'],
   'src/pages/Chats/components/ProjectsUnitsBrowser.tsx': ['The client was edited elsewhere'],
   'src/pages/Followups/components/CallResultConfirmHost.tsx': ['just edited elsewhere'],

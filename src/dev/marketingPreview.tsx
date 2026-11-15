@@ -5,7 +5,7 @@ import { useAccessStore } from '@/lib/access/useAccess';
 import type { MyAccess } from '@/lib/access/types';
 import { DEFAULT_AD_SETTINGS } from '@/lib/metaConnection/adSettings';
 import type { WorkspaceData } from '@/lib/marketingOS/app';
-import type { ChannelsView } from '@/lib/marketingOS/instagram';
+import type { ChannelsView, PublishRouteView } from '@/lib/marketingOS/instagram';
 import type { PaidAds, PaidAdsApi, PaidObject } from '@/lib/paidAds/client';
 import { WriterApiProvider, type FoundType, type LearnRun, type ProfileRow, type ProfileVersion, type WriterApi, type WritingCard, type WritingPost } from '@/lib/studioWriter/client';
 import { EMPTY_BRAND, cleanProfileSpec, splitPastedPosts, type BrandSettings, type CardDraft, type ProfileSample } from '@/lib/studioWriter/core';
@@ -43,16 +43,25 @@ const ROLES: Record<string, MyAccess> = {
 
 /* ── the shell ─────────────────────────────────────────────────────────── */
 const data: WorkspaceData = {
-  content: [{ id: uuid(10), ref: 'C-101', title: 'منشور مزايا المشروع', content_type_id: uuid(11), project_id: PROJECT, campaign_id: null, purpose: 'organic', workflow_version_id: uuid(12), row_id: null, due_at: now, target_publish_at: now, organic_platforms: ['instagram'], placements: [], format: 'image', data: {}, updated_at: now, created_at: now }],
-  campaigns: [{ id: uuid(20), ref: 'CMP-7', name: 'حملة الإطلاق', project_id: PROJECT, objective: 'leads', status: 'planned', starts_on: null, ends_on: null, audience: null, requirements: {}, created_at: now }],
+  content: [{ id: uuid(10), ref: 'C-101', title: 'منشور مزايا المشروع', content_type_id: uuid(11), project_id: PROJECT, campaign_id: null, purpose: 'organic', workflow_version_id: uuid(12), row_id: null, due_at: now, target_publish_at: now, organic_platforms: ['instagram'], placements: [], format: 'image', data: { app_approval: true }, updated_at: now, created_at: now }],
+  campaigns: [{ id: uuid(20), ref: 'CMP-7', name: 'حملة الإطلاق', project_id: PROJECT, objective: 'leads', status: 'planned', starts_on: '2026-11-08', ends_on: '2026-12-07', audience: null, requirements: {}, created_at: now }],
   tasks: [], publications: [], execution: [], presets: [],
   people: [{ id: uuid(3), name_ar: 'مسؤول التسويق', name_en: 'Marketing lead', email: 'lead@example.com' }],
   projects: [{ id: PROJECT, project_name: 'مشروع الواحة' }, { id: PROJECT2, project_name: 'مشروع النخيل' }],
   types: [{ id: uuid(11), key: 'post', label_ar: 'منشور', label_en: 'Post', workflow_id: null }], versions: [], assets: [], links: [], comments: [],
   accounts: [{ id: uuid(30), platform: 'instagram', handle: 'company', is_connected: true, can_publish: true }], standalone: [], paid: [], attributions: [], paidAds: [],
 };
+// Each platform's publishing route, one of each kind the Accounts page and the schedule pop-up explain.
+const routes: PublishRouteView[] = [
+  { platform: 'instagram', route: 'bundle', reason: null, inHouseOn: false, bridgeOn: true, handle: 'company', accountId: uuid(30) },
+  { platform: 'facebook', route: null, reason: 'connect_account', inHouseOn: true, bridgeOn: false, handle: null, accountId: null },
+  { platform: 'tiktok', route: null, reason: 'in_house_blocked', inHouseOn: false, bridgeOn: false, handle: null, accountId: null },
+  { platform: 'snapchat', route: null, reason: 'bridge_account_missing', inHouseOn: false, bridgeOn: true, handle: null, accountId: null },
+  { platform: 'linkedin', route: null, reason: 'not_available', inHouseOn: false, bridgeOn: false, handle: null, accountId: null },
+  { platform: 'x', route: null, reason: 'not_available', inHouseOn: false, bridgeOn: false, handle: null, accountId: null },
+];
 const shell: StudioShellApi = {
-  instagram: async () => ({ ready: false, connected: true, activated: false, handle: 'company' }),
+  instagram: async () => ({ ready: false, connected: true, activated: false, handle: 'company', routes }),
   marketing: async () => data,
   action: (async () => ({})) as StudioShellApi['action'],
   currency: async () => 'SAR',
@@ -86,7 +95,10 @@ const unimported = (o: PaidObject): PaidObject => ({ ...o, spend: 0, impressions
 const paidApi: PaidAdsApi = {
   load: async () => (previewCoverage === 'never'
     ? { ...ads, campaigns: ads.campaigns.map(unimported), adsets: ads.adsets.map(unimported), ads: ads.ads.map(unimported) } : ads),
-  connection: async () => ({ configured: true, connected: true, advertisingEnabled: false, management: true, spending: true, adAccount: { id: 'act_1', name: 'Company' }, instagram: { id: '1', handle: 'company', connected: true }, pageId: '1' }),
+  // ?notices=1: Meta not set up and changes switched off, so the page's notices show.
+  connection: async () => (new URLSearchParams(window.location.search).get('notices')
+    ? { configured: false, connected: false, advertisingEnabled: false, management: false, spending: false, reason: 'not_configured', adAccount: null, instagram: null, pageId: null } as unknown as Awaited<ReturnType<PaidAdsApi['connection']>>
+    : { configured: true, connected: true, advertisingEnabled: false, management: true, spending: true, adAccount: { id: 'act_1', name: 'Company' }, instagram: { id: '1', handle: 'company', connected: true }, pageId: '1' }),
   change: async () => ({ id: uuid(41), status: 'confirmed' }),
   recheck: async () => ({ id: uuid(40), status: 'confirmed' }),
   settings: async () => DEFAULT_AD_SETTINGS,
@@ -220,6 +232,7 @@ function Preview() {
               <Route path="/m/social" element={<SocialAccounts load={channels} />} />
               <Route path="/m/social/results" element={<SocialResults api={results} />} />
               <Route path="/m/publishing" element={<OrganicPublishing />} />
+              <Route path="/m/connections" element={<p>Connections</p>} />
               <Route path="/m/content" element={<ContentTasks />} />
               <Route path="/m/studio" element={<WriterHome />} />
               <Route path="/m/studio/cards/:cardId" element={<CardPage />} />

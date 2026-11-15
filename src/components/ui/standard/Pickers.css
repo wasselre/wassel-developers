@@ -387,14 +387,22 @@
   background: var(--standard-white);
 }
 
-/* The value takes the room left beside the button and wraps inside its own box on a narrow phone. */
+/* The full value stays in the text and title; a narrow phone clips its visible line instead of growing the head. */
 .standard-picker__time-head .standard-picker__summary {
   flex: 1 1 0;
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow: hidden;
   margin: 0;
   padding: var(--standard-space-8) var(--standard-space-12);
   font-size: var(--standard-text-16);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.standard-picker__time-head .standard-picker__summary small {
+  display: inline;
+  margin-top: 0;
+  margin-inline-start: var(--standard-space-4);
 }
 
 .standard-picker__time-head .standard-picker__back {

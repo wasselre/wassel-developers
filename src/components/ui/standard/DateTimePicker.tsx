@@ -89,6 +89,11 @@ export function DateTimePicker(props: DateTimePickerProps) {
   const current = now ?? new Date();
   const preferredTime = normalizeTimeValue(defaultTime, 'DateTimePicker defaultTime');
   const ready = Boolean(draftDate && draftTime);
+  const timeHeadValue = draftDate
+    ? ready
+      ? formatDateTime(draftDate, draftTime, current, language)
+      : `${formatDate(draftDate, current, language)} · ${language === 'ar' ? 'اختر الوقت' : 'Choose a time'}`
+    : '';
   const canClear = clearable || optional;
   const triggerValue = combined.date
     ? combined.time
@@ -190,10 +195,8 @@ export function DateTimePicker(props: DateTimePickerProps) {
               <Button tone="quiet" className="standard-picker__back" onClick={() => setStage('date')}>
                 {language === 'ar' ? 'تعديل التاريخ' : 'Change date'}
               </Button>
-              <p className="standard-picker__summary">
-                <bdi>{ready
-                  ? formatDateTime(draftDate, draftTime, current, language)
-                  : `${formatDate(draftDate, current, language)} · ${language === 'ar' ? 'اختر الوقت' : 'Choose a time'}`}</bdi>
+              <p className="standard-picker__summary" title={timeHeadValue}>
+                <bdi>{timeHeadValue}</bdi>
                 {showHijri && <small>{language === 'ar' ? 'الموافق' : 'Hijri:'} {hijriLine(draftDate, language)}</small>}
               </p>
             </div>

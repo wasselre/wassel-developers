@@ -21,6 +21,9 @@ const PHONE_WIDTH = Number(process.env.DESIGN_PHONE_WIDTH || 390);
 const SIZES = [[PHONE_WIDTH, 844], [1366, 900]];
 const isPhone = (width) => width < 768;
 const LANGS = ['ar', 'en'];
+/** DESIGN_FALLBACK_FONT=1 draws a wide fallback font everywhere, as on CI's Linux without Tajawal (as shell.mjs). */
+const FALLBACK_FONT = process.env.DESIGN_FALLBACK_FONT === '1';
+const FALLBACK_FONT_CSS = "* { font-family: 'DejaVu Sans', Verdana, sans-serif !important; letter-spacing: 0.5px }";
 
 function browserExecutable() {
   const configured = process.env.DESIGN_BROWSER_EXE || process.env.REVIEW_BROWSER_EXE;
@@ -228,6 +231,12 @@ let origin = '';
 async function openPage(browser, width, height, query) {
   // Reduced motion and the optional CPU throttle (DESIGN_CPU_THROTTLE); checkBasics waits until nothing moves.
   const { context, page } = await openSteadyPage(browser, { viewport: { width, height } });
+  if (FALLBACK_FONT) {
+    await page.addInitScript((css) => {
+      const add = () => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); };
+      if (document.head) add(); else document.addEventListener('DOMContentLoaded', add, { once: true });
+    }, FALLBACK_FONT_CSS);
+  }
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('request', (request) => {
@@ -305,7 +314,7 @@ async function checkClientReady(browser, width, height, lang) {
   if (await page.locator(`[dir="${lang === 'ar' ? 'rtl' : 'ltr'}"]`).count() === 0) throw new Error(`${label}: wrong direction`);
   const { controls, overflow, contrast } = await checkBasics(page, label, width, 1);
   // UI-SI-13 / B2.1: every word of the form is in Tajawal, also where the app's English page is Arial (src/brand.css),
-  // which the preview's own frame would otherwise hide.
+  // which the preview's own frame would otherwise hide. The fallback-font run deliberately overrides it to stress layout.
   const fonts = await page.evaluate(() => {
     const style = document.createElement('style');
     style.dataset.appFont = '';
@@ -320,7 +329,7 @@ async function checkClientReady(browser, width, height, lang) {
     style.remove();
     return off;
   });
-  if (fonts.length) throw new Error(`${label}: text outside Tajawal under the app's English font: ${fonts.slice(0, 4).join(' | ')}`);
+  if (!FALLBACK_FONT && fonts.length) throw new Error(`${label}: text outside Tajawal under the app's English font: ${fonts.slice(0, 4).join(' | ')}`);
   if (await page.locator('select, input[type="date"], input[type="time"], input[type="datetime-local"]').count()) {
     throw new Error(`${label}: a browser dropdown or date box is still on the page`);
   }
@@ -759,15 +768,18 @@ async function checkQuickFollowup(browser, width, height, lang) {
     return { top: r.top, bottom: r.bottom, vh: window.innerHeight, back: !!back && back.height > 0, onTop: !!hit && el.contains(hit) };
   });
   if (shown.top < 0 || shown.bottom > shown.vh || !shown.back || !shown.onTop) throw new Error(`${label}: the day line is not in view above the times (${JSON.stringify(shown)})`);
-  if (!/\d/.test(await head.locator('.standard-picker__summary').textContent())) throw new Error(`${label}: the day line does not write the full value`);
+  const summary = head.locator('.standard-picker__summary');
+  const fullValue = (await summary.locator('bdi').textContent()).trim();
+  if (!/\d/.test(fullValue)) throw new Error(`${label}: the day line does not write the full value`);
+  if (await summary.getAttribute('title') !== fullValue) throw new Error(`${label}: the clipped day line does not keep its full value as a title`);
   // DG-UI-3b: one compact line; DG-UI-3a: scrolled, it stays on the scroll area's top edge with no time showing above it.
-  // One row: «تعديل التاريخ» beside the value (a long value may wrap inside its own box on a narrow phone).
+  // One row: «تعديل التاريخ» beside the value, which is ellipsized rather than wrapped on a narrow phone.
   const compact = await head.evaluate((el) => {
     const back = el.querySelector('.standard-picker__back').getBoundingClientRect();
     const value = el.querySelector('.standard-picker__summary').getBoundingClientRect();
     return { height: el.getBoundingClientRect().height, sameRow: back.top < value.bottom && value.top < back.bottom };
   });
-  if (!compact.sameRow || compact.height > 100) throw new Error(`${label}: the day line is not one compact row (${JSON.stringify(compact)})`);
+  if (!compact.sameRow || compact.height > 64) throw new Error(`${label}: the day line is not one compact row (${JSON.stringify(compact)})`);
   const pinned = await head.evaluate((el) => {
     let area = el.parentElement;
     while (area && !/(auto|scroll)/.test(getComputedStyle(area).overflowY)) area = area.parentElement;

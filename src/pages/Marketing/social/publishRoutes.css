@@ -10,3 +10,10 @@
 .publish-routes__handle { color: #6B4226; font-size: 16px; }
 .publish-routes__detail { display: block; margin-top: 4px; color: #8A7A6C; font-size: 16px; line-height: 1.5; }
 .publish-routes__chosen { color: #6B4226; font-size: 14px; font-weight: 700; }
+/* The schedule pop-up's main button with its reason under it while it cannot be pressed (P1.5, W7). */
+.schedule-action { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 0; }
+.schedule-action__reason { margin: 0; max-width: 320px; color: #6B4226; font-size: 14px; line-height: 1.5; text-align: end; }
+@media (max-width: 640px) {
+  .schedule-action { align-items: stretch; flex: 1 1 100%; }
+  .schedule-action__reason { max-width: none; text-align: start; }
+}

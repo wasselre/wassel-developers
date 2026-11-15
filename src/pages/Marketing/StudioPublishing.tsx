@@ -41,6 +41,37 @@ import type { SocialPlatform } from "@/lib/marketingOS/instagram";
 import { PublishRoutes } from "./social/PublishRoutes";
 import { TikTokPostingScreen, type TikTokPostSettings } from "./social/TikTokPostingScreen";
 
+/**
+ * Why «جدولة النشر التلقائي» cannot be pressed yet, in the order a person fixes things, or null when
+ * nothing is in the way. The server checks every condition again.
+ */
+export function scheduleBlockedReason(state: {
+  ar: boolean;
+  eligible: boolean;
+  stale: boolean;
+  activated: boolean;
+  platformsOpen: boolean;
+  connected: boolean;
+  placementMissing: boolean;
+  rulesOk: boolean;
+  preflightOk: boolean;
+  preflightLoading: boolean;
+  tiktokMissing: boolean;
+}): string | null {
+  const t = (ar: string, en: string) => (state.ar ? ar : en);
+  if (!state.eligible) return t("لا يوجد محتوى معتمد نهائياً للنشر بعد.", "There is no creative with final approval to publish yet.");
+  if (!state.activated) return t("النشر التلقائي غير مفعّل لهذه الشركة بعد.", "Automatic publishing is not switched on for this company yet.");
+  if (!state.platformsOpen) return t("لا توجد منصة متاحة للنشر الآن، والأسباب تحت «القناة».", "No platform can be posted to now; the reasons are under Channel.");
+  if (!state.connected) return t("حساب الوجهة غير مربوط. اربطه من صفحة الاتصالات.", "The destination account is not connected. Connect it in Connections.");
+  if (state.stale) return t("تغيّرت حقائق المشروع بعد الاعتماد. أكّد في صفحة العمل أنه ما زال صحيحاً.", "The project's facts changed after approval. Confirm on the work's page that it still holds.");
+  if (state.placementMissing) return t("اختر الموضع الذي يُنشر فيه.", "Choose which placement to publish to.");
+  if (!state.rulesOk) return t("أصلح متطلبات الملفات والقناة المبيّنة أعلاه.", "Fix the creative and channel requirements shown above.");
+  if (state.preflightLoading) return t("جارٍ فحص ما قبل النشر…", "The pre-publication check is running…");
+  if (!state.preflightOk) return t("عالج أسباب المنع في فحص ما قبل النشر أعلاه.", "Resolve the blockers in the pre-publication check above.");
+  if (state.tiktokMissing) return t("أكمل خيارات نشر تيك توك أولاً.", "Complete the TikTok posting choices first.");
+  return null;
+}
+
 /** The TikTok panel's choices are complete enough to send (the server checks them again). */
 export function tiktokSettingsReady(settings: TikTokPostSettings | null): boolean {
   if (!settings?.privacyLevel || !settings.musicConfirmed) return false;
@@ -174,6 +205,20 @@ export function SchedulePublication({
     enabled: Boolean(id && eligible.length),
     ar: s.ar,
   });
+  // SPEC P1.5 / W7: the disabled button says why under it, the first thing still in the way.
+  const blockedReason = scheduleBlockedReason({
+    ar: s.ar,
+    eligible: eligible.length > 0,
+    stale,
+    activated,
+    platformsOpen: open.length > 0,
+    connected,
+    placementMissing: placed && !placement,
+    rulesOk: rules.ok,
+    preflightOk: preflight.ok,
+    preflightLoading: preflight.loading,
+    tiktokMissing: tiktokPanel && !tiktokSettingsReady(tiktok),
+  });
   async function schedule() {
     setError(null);
     try {
@@ -224,13 +269,17 @@ export function SchedulePublication({
           <button className="app-btn" onClick={onClose}>
             {s.text("إلغاء", "Cancel")}
           </button>
-          <button
-            className="app-btn primary"
-            disabled={s.busy || !eligible.length || !rules.ok || !preflight.ok || !activated || !connected || (placed && !placement) || stale || (tiktokPanel && !tiktokSettingsReady(tiktok))}
-            onClick={() => void schedule()}
-          >
-            {s.text("جدولة النشر التلقائي", "Schedule automatic publishing")}
-          </button>
+          <div className="schedule-action">
+            <button
+              className="app-btn primary"
+              disabled={s.busy || Boolean(blockedReason)}
+              aria-describedby={blockedReason ? "schedule-blocked-reason" : undefined}
+              onClick={() => void schedule()}
+            >
+              {s.text("جدولة النشر التلقائي", "Schedule automatic publishing")}
+            </button>
+            {blockedReason && <p id="schedule-blocked-reason" className="schedule-action__reason">{blockedReason}</p>}
+          </div>
         </>
       }
     >

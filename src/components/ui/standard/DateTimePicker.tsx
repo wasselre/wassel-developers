@@ -1,11 +1,15 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { CalendarClock } from 'lucide-react';
 import { Button } from './Button';
 import { DateChoices } from './DateChoices';
 import {
   formatDate,
   formatDateTime,
+  formatTime,
+  fromDateValue,
   hijriLine,
+  RIYADH_TIME_ZONE,
+  toDateValue,
   normalizeDateTimeValue,
   normalizeDateValue,
   normalizeTimeValue,
@@ -15,6 +19,86 @@ import { standardDirection, useStandardLanguage } from './language';
 import { PickerPanel, PickerTrigger } from './PickerPanel';
 import { TimeChoices, type TimeSlots } from './TimeChoices';
 import './tokens.css';
+
+/**
+ * The day in fewer letters, for the time step's day line when the full day does not fit beside «تعديل التاريخ»
+ * (DHI-UI-3): "Sun 15 Nov", then "15 Nov"; in Arabic «15 نوفمبر» (its weekday has no short form). The year only when
+ * it is not this one.
+ */
+function shortDate(value: string, now: Date, language: 'ar' | 'en', weekday: boolean) {
+  const otherYear = value.slice(0, 4) !== toDateValue(now).slice(0, 4);
+  const text = new Intl.DateTimeFormat(language === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB-u-ca-gregory-nu-latn', {
+    timeZone: RIYADH_TIME_ZONE,
+    weekday: language === 'ar' || !weekday ? undefined : 'short',
+    day: 'numeric',
+    month: language === 'ar' ? 'long' : 'short',
+    year: otherYear ? 'numeric' : undefined,
+  }).format(fromDateValue(value));
+  return text.replace(/,/g, '');
+}
+
+/**
+ * The time step's day line (P2.4, DG-UI-3, DHI-UI-3): the chosen day and time, in full for screen readers and as the
+ * tooltip. On screen the time never shrinks and is never cut; when the full day does not fit beside it, the short day
+ * shows instead, and only that part may be cut with «…» as a last resort. Measured, so it holds with any font.
+ */
+function TimeHeadSummary({ date, time, now, language, hijri }: { date: string; time: string; now: Date; language: 'ar' | 'en'; hijri?: string }) {
+  const fullDate = formatDate(date, now, language);
+  const timeText = time ? formatTime(time, language) : (language === 'ar' ? 'اختر الوقت' : 'Choose a time');
+  const full = `${fullDate} · ${timeText}`;
+  // The day's forms, longest first: the line shows the first that fits beside the time.
+  const forms = [fullDate, shortDate(date, now, language, true), shortDate(date, now, language, false)];
+  const summaryRef = useRef<HTMLParagraphElement>(null);
+  const measureRef = useRef<HTMLSpanElement>(null);
+  const [level, setLevel] = useState(0);
+  useLayoutEffect(() => {
+    const summary = summaryRef.current;
+    const measure = measureRef.current;
+    if (!summary || !measure) return undefined;
+    const fit = () => {
+      const style = getComputedStyle(summary);
+      // Everything is measured off screen, so what the line shows now never changes the choice (no flip-flop).
+      const parts = [...measure.children] as HTMLElement[];
+      const timeWidth = parts[parts.length - 1]!.offsetWidth;
+      const room = summary.clientWidth - parseFloat(style.paddingInlineStart || '0') - parseFloat(style.paddingInlineEnd || '0') - timeWidth;
+      const widths = parts.slice(0, -1).map((child) => child.offsetWidth);
+      const first = widths.findIndex((width) => width <= room + 0.5);
+      // Not even the shortest day fits beside the time: the day and the time take a line each (still within the
+      // head's 64 px), so neither is cut.
+      setLevel(first === -1 ? widths.length : first);
+    };
+    fit();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    // A font arriving late or a narrower panel changes the widths.
+    const observer = new ResizeObserver(fit);
+    observer.observe(summary);
+    for (const child of measure.children) observer.observe(child);
+    return () => observer.disconnect();
+  }, [full]);
+  return (
+    <p
+      className="standard-picker__summary"
+      title={full}
+      data-short-date={level > 0 || undefined}
+      data-two-lines={level >= forms.length || undefined}
+      ref={summaryRef}
+    >
+      <span className="standard-visually-hidden">{full}</span>
+      <bdi className="standard-picker__summary-value" aria-hidden="true">
+        <span className="standard-picker__summary-date">{forms[Math.min(level, forms.length - 1)]}</span>
+        <span className="standard-picker__summary-time">
+          <span className="standard-picker__summary-separator">{'\u00a0· '}</span>{timeText}
+        </span>
+      </bdi>
+      {/* Each form of the day, laid out off screen: which one fits beside the time. */}
+      <span className="standard-picker__summary-measure" aria-hidden="true" ref={measureRef}>
+        {forms.map((form, index) => <span key={index}>{form}</span>)}
+        <span>{'\u00a0· '}{timeText}</span>
+      </span>
+      {hijri && <small>{hijri}</small>}
+    </p>
+  );
+}
 
 interface DateTimePickerBaseProps {
   label: string;
@@ -89,11 +173,6 @@ export function DateTimePicker(props: DateTimePickerProps) {
   const current = now ?? new Date();
   const preferredTime = normalizeTimeValue(defaultTime, 'DateTimePicker defaultTime');
   const ready = Boolean(draftDate && draftTime);
-  const timeHeadValue = draftDate
-    ? ready
-      ? formatDateTime(draftDate, draftTime, current, language)
-      : `${formatDate(draftDate, current, language)} · ${language === 'ar' ? 'اختر الوقت' : 'Choose a time'}`
-    : '';
   const canClear = clearable || optional;
   const triggerValue = combined.date
     ? combined.time
@@ -195,10 +274,13 @@ export function DateTimePicker(props: DateTimePickerProps) {
               <Button tone="quiet" className="standard-picker__back" onClick={() => setStage('date')}>
                 {language === 'ar' ? 'تعديل التاريخ' : 'Change date'}
               </Button>
-              <p className="standard-picker__summary" title={timeHeadValue}>
-                <bdi>{timeHeadValue}</bdi>
-                {showHijri && <small>{language === 'ar' ? 'الموافق' : 'Hijri:'} {hijriLine(draftDate, language)}</small>}
-              </p>
+              <TimeHeadSummary
+                date={draftDate}
+                time={ready ? draftTime : ''}
+                now={current}
+                language={language}
+                hijri={showHijri ? `${language === 'ar' ? 'الموافق' : 'Hijri:'} ${hijriLine(draftDate, language)}` : undefined}
+              />
             </div>
             <TimeChoices
               date={draftDate}

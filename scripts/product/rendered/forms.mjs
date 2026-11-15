@@ -807,9 +807,31 @@ async function checkQuickFollowup(browser, width, height, lang) {
   });
   if (shown.top < 0 || shown.bottom > shown.vh || !shown.back || !shown.onTop) throw new Error(`${label}: the day line is not in view above the times (${JSON.stringify(shown)})`);
   const summary = head.locator('.standard-picker__summary');
-  const fullValue = (await summary.locator('bdi').textContent()).trim();
-  if (!/\d/.test(fullValue)) throw new Error(`${label}: the day line does not write the full value`);
-  if (await summary.getAttribute('title') !== fullValue) throw new Error(`${label}: the clipped day line does not keep its full value as a title`);
+  const fullValue = ((await summary.getAttribute('title')) ?? '').trim();
+  if (!/\d/.test(fullValue)) throw new Error(`${label}: the day line does not keep its full value as a title`);
+  const spoken = summary.locator('.standard-visually-hidden');
+  if (!await spoken.count() || (await spoken.textContent()).trim() !== fullValue) throw new Error(`${label}: the day line does not give screen readers its full value`);
+  // DHI-UI-3, P2.4: the time being picked is on screen in full, never cut: its box lies inside the line's content box
+  // and inside the screen, and its text is not clipped; the day beside it is not cut either.
+  const shownTime = await summary.evaluate((el) => {
+    const time = el.querySelector('.standard-picker__summary-time');
+    const day = el.querySelector('.standard-picker__summary-date');
+    if (!time || !day) return { missing: true };
+    const box = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    const left = box.left + parseFloat(style.paddingLeft) - 0.5;
+    const right = box.right - parseFloat(style.paddingRight) + 0.5;
+    const t = time.getBoundingClientRect();
+    return {
+      text: time.textContent.trim(), day: day.textContent.trim(), short: el.hasAttribute('data-short-date'),
+      inside: t.left >= left && t.right <= right && t.left >= 0 && t.right <= window.innerWidth && t.width > 0,
+      timeCut: time.scrollWidth > time.clientWidth + 1, dayCut: day.scrollWidth > day.clientWidth + 1,
+    };
+  });
+  if (shownTime.missing) throw new Error(`${label}: the day line has no separate time`);
+  if (!/\d{1,2}:\d{2}/.test(shownTime.text) || !fullValue.endsWith(shownTime.text.replace(/^·\s*/, '').trim())) throw new Error(`${label}: the day line does not show the chosen time (${JSON.stringify(shownTime)})`);
+  if (!shownTime.inside || shownTime.timeCut) throw new Error(`${label}: the chosen time is cut off or off screen (${JSON.stringify(shownTime)})`);
+  if (shownTime.dayCut) throw new Error(`${label}: the day is cut off beside the time (${JSON.stringify(shownTime)})`);
   // DG-UI-3b: one compact line; DG-UI-3a: scrolled, it stays on the scroll area's top edge with no time showing above it.
   // One row: «تعديل التاريخ» beside the value, which is ellipsized rather than wrapped on a narrow phone.
   const compact = await head.evaluate((el) => {

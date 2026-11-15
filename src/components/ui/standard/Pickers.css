@@ -387,20 +387,77 @@
   background: var(--standard-white);
 }
 
-/* The full value stays in the text and title; a narrow phone clips its visible line instead of growing the head. */
+/*
+ * One line beside «تعديل التاريخ» (DG-UI-3b), however wide the font (DHI-UI-3): the time never shrinks and is never
+ * cut; the day takes what is left, its short form when the full one does not fit (TimeHeadSummary measures), and only
+ * the day may end in «…» as a last resort. The full value is the line's screen-reader text and tooltip.
+ */
 .standard-picker__time-head .standard-picker__summary {
+  position: relative;
+  display: flex;
   flex: 1 1 0;
+  align-items: baseline;
   min-width: 0;
   overflow: hidden;
   margin: 0;
   padding: var(--standard-space-8) var(--standard-space-12);
   font-size: var(--standard-text-16);
   white-space: nowrap;
+}
+
+.standard-picker__summary-value {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.standard-picker__summary-date {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.standard-picker__summary-time {
+  flex: none;
+}
+
+/* Last resort, when not even the shortest day fits beside the time: a line each, closer together, inside 64 px. */
+.standard-picker__time-head .standard-picker__summary[data-two-lines] {
+  padding-block: 0;
+  line-height: 1.25;
+}
+
+.standard-picker__summary[data-two-lines] .standard-picker__summary-value {
+  flex-direction: column;
+}
+
+.standard-picker__summary[data-two-lines] .standard-picker__summary-separator {
+  display: none;
+}
+
+/* Laid out off screen at the line's font, to know whether the full day fits. */
+.standard-picker__summary-measure {
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-start: 0;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.standard-picker__summary-measure > span {
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-start: 0;
 }
 
 .standard-picker__time-head .standard-picker__summary small {
   display: inline;
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   margin-top: 0;
   margin-inline-start: var(--standard-space-4);
 }

@@ -328,13 +328,17 @@ async function checkDeepLinkAndBack(page, origin, width, lang) {
   await open(page, origin, width, lang, '', '/m/studio');
   await page.locator('.studio-views a', { hasText: WRITER_VIEWS[lang][1] }).click();
   await page.waitForURL((url) => url.hash === '#/m/studio/profiles');
+  // Press Back only once the profiles have drawn, as a person would: on a throttled CPU the address changes well
+  // before the page does, and a Back pressed in between lands on a render that is still catching up.
+  await page.waitForFunction((name) => document.querySelector('.studio-views a[aria-current="page"]')?.textContent?.trim() === name,
+    WRITER_VIEWS[lang][1], { timeout: 15000 });
   await page.goBack();
   await page.waitForURL((url) => url.hash === '#/m/studio');
-  // The profiles page has filter chips too: wait for the switch itself to mark «البطاقات», as a slow CPU paints late.
+  // Wait for the switch itself to mark «البطاقات» (the profiles page has filter chips too).
   const returned = await page.waitForFunction((name) => document.querySelector('.studio-views a[aria-current="page"]')?.textContent?.trim() === name,
     WRITER_VIEWS[lang][0], { timeout: 15000 }).then(() => true, () => false);
   nav = await readNavigation(page);
-  if (!returned || nav.rows[0]?.links.findIndex((l) => l.current) !== 0) throw new Error(`${label}: Back did not return to «${WRITER_VIEWS[lang][0]}»`);
+  if (!returned || nav.rows[0]?.links.findIndex((l) => l.current) !== 0) throw new Error(`${label}: Back did not return to «${WRITER_VIEWS[lang][0]}» (${await page.evaluate(() => location.hash)}, waited: ${returned}, rows: ${JSON.stringify(nav.rows.map((r) => r.links.map((l) => `${l.label}${l.current ? '*' : ''}`)))})`);
   console.log(`ok ${label}: the deep link opens under «${nav.open}»; Back from «${WRITER_VIEWS[lang][1]}» returns to «${WRITER_VIEWS[lang][0]}»`);
 }
 

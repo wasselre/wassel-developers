@@ -85,12 +85,14 @@ describe('Social › Meta post results', () => {
     expect(api.refreshMeta).toHaveBeenCalledOnce();
   });
 
-  it('combines provider totals and includes the exact Meta read scope in Arabic', async () => {
+  it('combines provider update totals in one Arabic sentence', async () => {
     const api = fixture();
     const tree = await render(true, api);
     await click(tree, 'تحديث الأرقام');
-    expect(text(tree)).toContain('حُدّثت أرقام 12 من 18 منشوراً (ميتا 8، النشر التلقائي 4)');
-    expect(text(tree)).toContain('قرأنا أحدث 18 من المنشورات التي نشرها وصل على فيسبوك وإنستغرام في آخر 30 يوماً (حتى 50)');
+    expect(text(tree)).toContain('حُدّثت أرقام 12 منشوراً (ميتا 8، النشر التلقائي 4).');
+    expect(text(tree)).not.toContain('12 من 18');
+    const note = tree.root.find(n => n.props.role === 'status' && textContent(n).includes('حُدّثت أرقام'));
+    expect(note.findAllByType('bdi').map(textContent)).toEqual(['12', '8', '4']);
     expect(api.load).toHaveBeenCalledTimes(2);
   });
 
@@ -100,12 +102,20 @@ describe('Social › Meta post results', () => {
     expect(resultPostCount(count, true)).toBe(expected);
   });
 
-  it('uses English singular and plural and combines both provider counts', () => {
+  it.each([
+    [1, 'حُدّثت أرقام منشور واحد.'], [2, 'حُدّثت أرقام منشورين.'], [3, 'حُدّثت أرقام 3 منشورات.'],
+    [10, 'حُدّثت أرقام 10 منشورات.'], [11, 'حُدّثت أرقام 11 منشوراً.'],
+  ])('writes one complete Arabic refresh sentence for %i', (count, expected) => {
+    expect(combinedRefreshNote(null, { ...summary, updated: count }, true)).toBe(expected);
+  });
+
+  it('uses English singular and plural and names both sources only when both ran', () => {
     expect(resultPostCount(1, false)).toBe('1 post');
     expect(resultPostCount(2, false)).toBe('2 posts');
-    expect(combinedRefreshNote({ checked: 18, updated: 4 }, summary, false)).toContain('Updated 12 of 18 posts (Meta 8, automatic publishing 4).');
-    expect(combinedRefreshNote({ checked: 1, updated: 0 }, { ...summary, checked: 1, updated: 1 }, false)).toContain('Updated 1 of 1 post');
-    expect(combinedRefreshNote(null, summary, false)).toContain('Read the newest 18 of the posts Wassel published to Facebook/Instagram in the last 30 days (up to 50)');
+    expect(combinedRefreshNote({ checked: 18, updated: 4 }, summary, false)).toBe('Updated 12 posts (Meta 8, automatic publishing 4).');
+    expect(combinedRefreshNote(null, { ...summary, updated: 1 }, false)).toBe('Updated 1 post.');
+    expect(combinedRefreshNote(null, summary, false)).toBe('Updated 8 posts.');
+    expect(combinedRefreshNote({ checked: 18, updated: 4 }, null, false)).toBe('Updated 4 posts.');
   });
 
   it('quietly skips the automatic-publishing 409 when Meta ran', async () => {
@@ -113,23 +123,62 @@ describe('Social › Meta post results', () => {
     api.refresh = vi.fn(async () => { throw Object.assign(new Error("Connect this company's publishing team first."), { status: 409 }); });
     const tree = await render(false, api);
     await click(tree, 'Update numbers');
-    expect(text(tree)).toContain('Updated 8 of 18 posts (Meta 8).');
+    expect(text(tree)).toContain('Updated 8 posts.');
     expect(text(tree)).not.toContain("Connect this company's publishing team first");
+    expect(text(tree)).not.toContain('Connect your publishing accounts first');
     expect(tree.root.findAll(n => n.props.role === 'alert')).toHaveLength(0);
   });
 
-  it('does not hide an automatic-publishing 409 when Meta was disabled', async () => {
+  it('directs an automatic-publishing 409 to Connections without retry when Meta was disabled', async () => {
     const api = fixture();
     api.refresh = vi.fn(async () => { throw Object.assign(new Error('raw provider response'), { status: 409 }); });
     api.refreshMeta = vi.fn(async () => ({ ...summary, outcome: 'disabled' }));
     const tree = await render(false, api);
     await click(tree, 'Update numbers');
-    expect(text(tree)).toContain('The numbers could not be updated. Try again.');
+    expect(text(tree)).toContain('Connect your publishing accounts first in Connected accounts.');
+    expect(textContent(tree.root.findAllByType('a').find(item => item.props.href === '/m/connections')!)).toBe('Connected accounts');
     expect(text(tree)).not.toContain('raw provider response');
+    expect(text(tree)).not.toContain('The numbers could not be updated. Try again.');
+    expect(tree.root.findAllByType('button').some(item => textContent(item).includes('Try again'))).toBe(false);
+  });
+
+  it('directs an automatic-publishing 409 to Connections without retry when Meta is off', async () => {
+    const api = fixture();
+    api.capability = vi.fn(async () => ({ enabled: false }));
+    api.refresh = vi.fn(async () => { throw Object.assign(new Error('raw provider response'), { status: 409 }); });
+    const tree = await render(true, api);
+    await click(tree, 'تحديث الأرقام');
+    expect(api.refreshMeta).not.toHaveBeenCalled();
+    expect(text(tree)).toContain('اربط حسابات النشر أولاً من الحسابات المتصلة.');
+    expect(textContent(tree.root.findAllByType('a').find(item => item.props.href === '/m/connections')!)).toBe('الحسابات المتصلة');
+    expect(tree.root.findAllByType('button').some(item => textContent(item).includes('إعادة المحاولة'))).toBe(false);
+  });
+
+  it('uses the Connections holder for an automatic-publishing 409 without page access', async () => {
+    studio.canOpenConnections = false;
+    const api = fixture();
+    api.capability = vi.fn(async () => ({ enabled: false }));
+    api.refresh = vi.fn(async () => { throw Object.assign(new Error('raw provider response'), { status: 409 }); });
+    const tree = await render(false, api);
+    await click(tree, 'Update numbers');
+    expect(text(tree)).toContain('Connect your publishing accounts first in Connected accounts.');
+    expect(text(tree)).toContain('Someone with permission to manage Connections links it.');
+    expect(tree.root.findAllByType('a').some(item => item.props.href === '/m/connections')).toBe(false);
+    expect(tree.root.findAllByType('button').some(item => textContent(item).includes('Try again'))).toBe(false);
+  });
+
+  it('keeps a rejected Meta refresh generic and retryable', async () => {
+    const api = fixture();
+    api.refreshMeta = vi.fn(async () => { throw new Error('raw Meta response'); });
+    const tree = await render(false, api);
+    await click(tree, 'Update numbers');
+    expect(text(tree)).toContain('The numbers could not be updated. Try again.');
+    expect(text(tree)).not.toContain('Connect your publishing accounts first');
+    expect(text(tree)).not.toContain('raw Meta response');
     expect(button(tree, 'Try again')).toBeDefined();
   });
 
-  it('keeps the off-state screen and original automatic-publishing note unchanged', async () => {
+  it('keeps the off-state screen and uses one automatic-publishing sentence', async () => {
     const api = fixture({ read_state: 'no_data', read_at: measuredAt });
     api.capability = vi.fn(async () => ({ enabled: false }));
     const tree = await render(false, api);
@@ -138,8 +187,8 @@ describe('Social › Meta post results', () => {
     }
     await click(tree, 'Update numbers');
     expect(api.refreshMeta).not.toHaveBeenCalled();
-    expect(text(tree)).toContain('Checked 18, updated 4.');
-    expect(text(tree)).not.toContain('Read the newest');
+    expect(text(tree)).toContain('Updated 4 posts.');
+    expect(text(tree)).not.toContain('Meta 8');
   });
 
   it('keeps every Meta column visible with null data and formats numbers with Latin digits', async () => {
@@ -200,13 +249,27 @@ describe('Social › Meta post results', () => {
     expect(tree.root.findAll(n => n.props.role === 'alert')).toHaveLength(0);
   });
 
-  it('labels Facebook likes and explains why Page-post engagement is a dash', async () => {
+  it('labels Facebook likes in the header and explains why Page-post engagement is a dash', async () => {
     const tree = await render(false, fixture({ platform: 'facebook', engagement: null }));
+    expect(tree.root.find(n => n.type === 'th' && textContent(n) === 'Likes / reactions')).toBeDefined();
     expect(tree.root.find(n => n.type === 'td' && n.props['data-label'] === 'Likes / reactions').children).toEqual(['610']);
     expect(tree.root.find(n => n.type === 'td' && n.props['data-label'] === 'Engagement').children).toEqual(['—']);
     expect(text(tree)).toContain('Meta provides no single engagement number');
     const arabic = await render(true, fixture({ platform: 'facebook', engagement: null }));
+    expect(arabic.root.find(n => n.type === 'th' && textContent(n) === 'الإعجابات والتفاعلات')).toBeDefined();
     expect(arabic.root.findAll(n => n.type === 'td' && n.props['data-label'] === 'الإعجابات والتفاعلات')).toHaveLength(1);
+  });
+
+  it('keeps an Instagram row labelled Likes beside a Facebook reactions header', async () => {
+    const api = fixture();
+    api.load = vi.fn(async () => ({ posts: [
+      post({ publication_id: '00000000-0000-4000-8000-000000000021', platform: 'facebook' }),
+      post({ publication_id: '00000000-0000-4000-8000-000000000022', platform: 'instagram' }),
+    ] }));
+    const tree = await render(false, api);
+    expect(tree.root.findAll(n => n.type === 'th' && textContent(n) === 'Likes / reactions')).toHaveLength(1);
+    expect(tree.root.findAll(n => n.type === 'td' && n.props['data-label'] === 'Likes / reactions')).toHaveLength(1);
+    expect(tree.root.findAll(n => n.type === 'td' && n.props['data-label'] === 'Likes')).toHaveLength(1);
   });
 
   it.each([true, false])('shows the no-data delay only with Meta enabled in Arabic=%s', async ar => {
@@ -252,7 +315,7 @@ describe('Social › Meta post results', () => {
     expect(text(tree)).not.toContain('raw network details');
     await click(tree, 'Try again');
     expect(api.refresh).toHaveBeenCalledTimes(2);
-    expect(text(tree)).toContain('Checked 2, updated 1.');
+    expect(text(tree)).toContain('Updated 1 post.');
   });
 
   it('gives every error kind a natural English twin without provider codes', () => {

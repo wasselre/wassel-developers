@@ -1,3 +1,6 @@
+-- TEST's fleet.releases ledger, read 2026-11-16, already contains migrations through
+-- 20261116700000, so this file runs out of order there. scripts/fleet/apply-chain.mjs treats
+-- that as a warning; this migration has no dependency on any later file.
 -- Organic Meta insights: append metric snapshots and keep the latest read outcome beside them.
 -- Only the service role can read the publishing binding or record a result; people read the
 -- projection through app_social_results with marketing performance.view.

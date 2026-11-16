@@ -92,7 +92,7 @@ describe('Meta account discovery', () => {
         expect(missingMetaScopes(granted, env).includes(scope)).toBe(enabled);
         for (const account of accounts) {
           expect(account.health).toBe(enabled ? 'needs_reconnect' : 'connected');
-          expect(account.healthDetail).toContain(`${enabled ? 'Missing scopes' : 'Optional scopes missing'}: ${scope}`);
+          expect(account.healthDetail).toBe(enabled ? `Missing scopes: ${scope}` : null);
         }
       }
     } finally {

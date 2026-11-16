@@ -20,7 +20,6 @@ import {
   MetaDiscoveryError,
   missingMetaScopeDetail,
   missingMetaScopes,
-  optionalMissingMetaScopes,
   type DiscoveredAccount,
   type MetaBusinessDiscovery,
 } from '../_lib/connect/platforms.js';
@@ -186,13 +185,13 @@ export async function connectCallbackHandler(req: Request): Promise<Response> {
     if (picker) await saveMetaLogin(service, businessId, portfolios);
     if (platform === 'meta') {
       const missing = missingMetaScopes(grantedScopes);
-      const optional = optionalMissingMetaScopes(grantedScopes);
-      const details = [
-        ...(missing.length ? [missingMetaScopeDetail(missing)] : []),
-        ...(optional.length ? [missingMetaScopeDetail(optional, true)] : []),
-        ...(picker && !portfolios ? [HEALTH_DETAIL_AD_ACCOUNTS_UNREADABLE] : []),
-      ];
-      if (details.length) await setHealth(service, businessId, missing.length ? 'needs_reconnect' : 'connected', details.join(' '));
+      // Required scopes take precedence so the login records one actionable detail, never joined translations.
+      const detail = missing.length
+        ? missingMetaScopeDetail(missing)
+        : picker && !portfolios
+          ? HEALTH_DETAIL_AD_ACCOUNTS_UNREADABLE
+          : null;
+      if (detail) await setHealth(service, businessId, missing.length ? 'needs_reconnect' : 'connected', detail);
     }
     let discovered: DiscoveredAccount[] = [];
     let pagesRead = true;

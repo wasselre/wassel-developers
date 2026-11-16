@@ -232,11 +232,11 @@ async function checkPostResults(page, origin, width, lang) {
   }
   if (/[٠-٩۰-۹]/.test(text)) throw new Error(`${label}: Arabic-Indic digits in the post results`);
   await refresh.click();
-  const summary = lang === 'ar' ? 'حُدّثت أرقام 1 من منشور واحد (ميتا 1، النشر التلقائي 0)' : 'Updated 1 of 1 post (Meta 1, automatic publishing 0).';
-  const scope = lang === 'ar' ? 'قرأنا أحدث 1 من المنشورات التي نشرها وصل على فيسبوك وإنستغرام في آخر 30 يوماً (حتى 50)' : 'Read the newest 1 of the posts Wassel published to Facebook/Instagram in the last 30 days (up to 50)';
+  const summary = lang === 'ar' ? 'حُدّثت أرقام منشورين (ميتا 1، النشر التلقائي 1).' : 'Updated 2 posts (Meta 1, automatic publishing 1).';
   const note = page.locator('.app-notice').filter({ hasText: summary });
   await note.waitFor({ state: 'visible' });
-  if (!(await note.textContent()).includes(scope)) throw new Error(`${label}: the combined note omits the Meta read scope`);
+  const said = (await note.textContent()).trim();
+  if (said !== summary) throw new Error(`${label}: the combined note reads «${said}»`);
   await settle(page, label);
   const scroll = await noSidewaysScroll(page, label);
   await nothingClipped(page, label);

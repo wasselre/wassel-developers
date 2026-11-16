@@ -59,14 +59,8 @@ export function missingMetaScopes(granted: readonly string[], env: Record<string
     && (resultsEnabled || !(META_RESULTS_SCOPES as readonly string[]).includes(scope)));
 }
 
-export function optionalMissingMetaScopes(granted: readonly string[], env: Record<string, string | undefined> = process.env): string[] {
-  if (metaPostResultsEnabled(env)) return [];
-  const scopes = new Set(granted);
-  return META_RESULTS_SCOPES.filter(scope => !scopes.has(scope));
-}
-
-export function missingMetaScopeDetail(missing: readonly string[], optional = false): string {
-  return `${optional ? 'Optional scopes missing' : 'Missing scopes'}: ${missing.join(', ')}`;
+export function missingMetaScopeDetail(missing: readonly string[]): string {
+  return `Missing scopes: ${missing.join(', ')}`;
 }
 
 /** Fields read from each ad account (meta.md §3.1). */
@@ -157,12 +151,11 @@ async function graphGet(
   return body;
 }
 
-function healthFor(missing: readonly string[], tasks: readonly string[], optional: readonly string[]): { health: Health; details: string[] } {
+function healthFor(missing: readonly string[], tasks: readonly string[]): { health: Health; details: string[] } {
   const details: string[] = [];
   if (missing.length) details.push(missingMetaScopeDetail(missing));
   const missingTask = !tasks.includes('CREATE_CONTENT');
   if (missingTask) details.push('Missing Page task: CREATE_CONTENT');
-  if (optional.length) details.push(missingMetaScopeDetail(optional, true));
   return { health: missing.length || missingTask ? 'needs_reconnect' : 'connected', details };
 }
 
@@ -170,7 +163,6 @@ export async function discoverMetaAccounts(token: string, options: MetaDiscovery
   const granted = [...new Set(options.grantedScopes ?? META_REQUIRED_SCOPES)];
   const env = options.env ?? process.env;
   const missing = missingMetaScopes(granted, env);
-  const optional = optionalMissingMetaScopes(granted, env);
   if (missing.includes('pages_show_list')) return [];
   const body = record(await graphGet(token, 'me/accounts', null, options));
   if (!Array.isArray(body.data)) throw new MetaDiscoveryError('Meta returned an invalid Page list. Reconnect and try again.');
@@ -182,7 +174,7 @@ export async function discoverMetaAccounts(token: string, options: MetaDiscovery
     if (!pageId || !pageToken) continue;
     const pageName = typeof page.name === 'string' && page.name.trim() ? page.name.trim() : `Facebook Page ${pageId}`;
     const tasks = Array.isArray(page.tasks) ? page.tasks.filter((task): task is string => typeof task === 'string') : [];
-    const state = healthFor(missing, tasks, optional);
+    const state = healthFor(missing, tasks);
     let instagramId: string | null = null;
     let instagramCheckFailed = false;
     try {

@@ -3,6 +3,7 @@ import { socialConnectCapability } from '../../../src/lib/isolation/socialConnec
 import { createConnectState } from './state';
 import { __setModuleReaderForTests } from '../modules.js';
 import type { ModuleRow } from '../../../src/lib/modules/state.js';
+import { HEALTH_DETAIL_AD_ACCOUNTS_UNREADABLE } from '../../../src/lib/socialConnections/healthDetails.js';
 
 let originalCapability: typeof socialConnectCapability;
 beforeAll(() => {
@@ -95,7 +96,7 @@ describe('GET /api/connect/callback', () => {
     expect(mocks.upsert).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ kind: 'business', externalId: uid }));
     expect(mocks.rpc).toHaveBeenCalledWith('app_meta_login_refresh', { p_business_connection: 'connection-id' });
     expect(mocks.rpc).not.toHaveBeenCalledWith('app_meta_ad_account_choices_replace', expect.anything());
-    expect(mocks.setHealth).toHaveBeenCalledWith(expect.anything(), 'connection-id', 'connected', expect.stringContaining('Ad accounts could not be read'));
+    expect(mocks.setHealth).toHaveBeenCalledWith(expect.anything(), 'connection-id', 'connected', HEALTH_DETAIL_AD_ACCOUNTS_UNREADABLE);
   });
 
   it('keeps the earlier Pages when the Page list cannot be read', async () => {
@@ -160,7 +161,7 @@ describe('GET /api/connect/callback', () => {
     expect(mocks.discover).toHaveBeenCalledWith('meta', 'access-token', expect.objectContaining({ grantedScopes: ['pages_show_list', 'instagram_basic'] }));
   });
 
-  it.each(['read_insights', 'instagram_manage_insights'] as const)('keeps %s optional in callback health only while Meta post results are off', async scope => {
+  it.each(['read_insights', 'instagram_manage_insights'] as const)('writes no callback health for %s while Meta post results are off', async scope => {
     const { socialAdapters } = await import('../../../config/runtimeBindings.js');
     const { META_REQUIRED_SCOPES } = await import('./discovery/meta.js');
     socialAdapters.metaPostResultsEnabled = true;
@@ -170,11 +171,33 @@ describe('GET /api/connect/callback', () => {
         mocks.setHealth.mockClear();
         const granted = META_REQUIRED_SCOPES.filter(item => item !== scope).join(',');
         await connectCallbackHandler(await request('meta', 'meta', origin, `&code=documented-code&granted_scopes=${encodeURIComponent(granted)}`));
-        expect(mocks.setHealth).toHaveBeenCalledWith(
-          expect.anything(), 'connection-id', enabled ? 'needs_reconnect' : 'connected',
-          `${enabled ? 'Missing scopes' : 'Optional scopes missing'}: ${scope}`,
-        );
+        if (enabled) {
+          expect(mocks.setHealth).toHaveBeenCalledWith(expect.anything(), 'connection-id', 'needs_reconnect', `Missing scopes: ${scope}`);
+        } else {
+          expect(mocks.setHealth).not.toHaveBeenCalled();
+        }
       }
+    } finally {
+      socialAdapters.metaPostResultsEnabled = false;
+    }
+  });
+
+  it.each([false, true])('stores one health detail when ad accounts are unreadable and insights are missing (enabled=%s)', async enabled => {
+    const { socialAdapters } = await import('../../../config/runtimeBindings.js');
+    const { MetaDiscoveryError } = await import('./platforms.js');
+    const { META_REQUIRED_SCOPES } = await import('./discovery/meta.js');
+    socialAdapters.metaPostResultsEnabled = true;
+    socialConnectCapability.metaAdAccountPickerEnabled = true;
+    vi.stubEnv('APP_META_POST_RESULTS_ENABLED', String(enabled));
+    mocks.portfolios.mockRejectedValue(new MetaDiscoveryError('refused'));
+    try {
+      const granted = META_REQUIRED_SCOPES.filter(item => item !== 'read_insights').join(',');
+      await connectCallbackHandler(await request('meta', 'meta', origin, `&code=documented-code&granted_scopes=${encodeURIComponent(granted)}`));
+      expect(mocks.setHealth).toHaveBeenCalledTimes(1);
+      expect(mocks.setHealth).toHaveBeenCalledWith(
+        expect.anything(), 'connection-id', enabled ? 'needs_reconnect' : 'connected',
+        enabled ? 'Missing scopes: read_insights' : HEALTH_DETAIL_AD_ACCOUNTS_UNREADABLE,
+      );
     } finally {
       socialAdapters.metaPostResultsEnabled = false;
     }

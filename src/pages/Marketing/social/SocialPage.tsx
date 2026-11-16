@@ -172,19 +172,19 @@ export function resultPostCount(count: number, ar: boolean): string {
 }
 
 export function combinedRefreshNote(automatic: { checked: number; updated: number } | null, meta: MetaRefreshResult | null, ar: boolean): string {
-  if (meta?.outcome !== "ok") return automatic ? ar ? `فُحص ${automatic.checked} وحُدّث ${automatic.updated}.` : `Checked ${automatic.checked}, updated ${automatic.updated}.` : "";
-  const checked = Math.max(meta.checked, automatic?.checked ?? 0);
-  const updated = meta.updated + (automatic?.updated ?? 0);
-  const sources = ar
-    ? [`ميتا ${meta.updated}`, ...(automatic ? [`النشر التلقائي ${automatic.updated}`] : [])].join("، ")
-    : [`Meta ${meta.updated}`, ...(automatic ? [`automatic publishing ${automatic.updated}`] : [])].join(", ");
-  const summary = ar
-    ? `حُدّثت أرقام ${updated} من ${resultPostCount(checked, true)} (${sources})`
-    : `Updated ${updated} of ${resultPostCount(checked, false)} (${sources}).`;
-  const scope = ar
-    ? `قرأنا أحدث ${checked} من المنشورات التي نشرها وصل على فيسبوك وإنستغرام في آخر 30 يوماً (حتى 50)`
-    : `Read the newest ${checked} of the posts Wassel published to Facebook/Instagram in the last 30 days (up to 50)`;
-  return `${summary} ${scope}`;
+  const metaUpdated = meta?.outcome === "ok" ? meta.updated : null;
+  if (!automatic && metaUpdated === null) return "";
+  const updated = (automatic?.updated ?? 0) + (metaUpdated ?? 0);
+  const sources = automatic && metaUpdated !== null
+    ? ar ? ` (ميتا ${metaUpdated}، النشر التلقائي ${automatic.updated})` : ` (Meta ${metaUpdated}, automatic publishing ${automatic.updated})`
+    : "";
+  return ar
+    ? `حُدّثت أرقام ${resultPostCount(updated, true)}${sources}.`
+    : `Updated ${resultPostCount(updated, false)}${sources}.`;
+}
+
+function isolatedNumbers(value: string) {
+  return value.split(/(\d+)/).map((part, index) => /^\d+$/.test(part) ? <bdi key={index}>{part}</bdi> : part);
 }
 
 function noMetaDataYet(post: ResultPost): boolean {
@@ -205,13 +205,14 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
   const [metaEnabled, setMetaEnabled] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [retryAction, setRetryAction] = useState<"load" | "refresh" | null>(null);
+  const [publishingAccountsNeeded, setPublishingAccountsNeeded] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const load = useCallback(async (keepError = false) => {
     try {
       const [result, capability] = await Promise.all([api.load(), api.capability().catch(() => ({ enabled: false }))]);
       setPosts(result.posts); setMetaEnabled(capability.enabled);
-      if (!keepError) { setError(null); setRetryAction(null); }
+      if (!keepError) { setError(null); setRetryAction(null); setPublishingAccountsNeeded(false); }
     } catch {
       setError(s.text("تعذّر تحميل النتائج. أعد المحاولة.", "The results could not be loaded. Try again."));
       setRetryAction("load");
@@ -219,7 +220,7 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
   }, [api, s.ar]);
   useEffect(() => { void load(); }, [load]);
   async function refresh() {
-    setBusy(true); setNote(""); setError(null); setRetryAction(null);
+    setBusy(true); setNote(""); setError(null); setRetryAction(null); setPublishingAccountsNeeded(false);
     const metaRequested = metaEnabled;
     try {
       const [automaticOutcome, metaOutcome] = await Promise.allSettled([
@@ -229,11 +230,15 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
       const automatic = automaticOutcome.status === "fulfilled" ? automaticOutcome.value : null;
       const meta = metaOutcome.status === "fulfilled" ? metaOutcome.value : null;
       const metaRan = meta?.outcome === "ok";
-      const skipAutomatic = metaRan && automaticOutcome.status === "rejected" && errorStatus(automaticOutcome.reason) === 409;
-      const failed = (automaticOutcome.status === "rejected" && !skipAutomatic) || (metaRequested && metaOutcome.status === "rejected");
+      const automatic409 = automaticOutcome.status === "rejected" && errorStatus(automaticOutcome.reason) === 409;
+      const needsPublishingAccounts = automatic409 && (!metaRequested || meta?.outcome === "disabled");
+      const skipAutomatic = metaRan && automatic409;
+      const failed = (automaticOutcome.status === "rejected" && !skipAutomatic && !needsPublishingAccounts) || (metaRequested && metaOutcome.status === "rejected");
       if (meta?.outcome === "disabled") setMetaEnabled(false);
       if (automatic || metaRan) setNote(combinedRefreshNote(automatic, meta, s.ar));
-      if (failed) {
+      if (needsPublishingAccounts) {
+        setPublishingAccountsNeeded(true);
+      } else if (failed) {
         setError(s.text("تعذّر تحديث الأرقام. أعد المحاولة.", "The numbers could not be updated. Try again."));
         setRetryAction("refresh");
       } else if (metaRan && meta.stopped) {
@@ -245,17 +250,20 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
       }
       await load(true);
     } catch {
+      setPublishingAccountsNeeded(false);
       setError(s.text("تعذّر تحديث الأرقام. أعد المحاولة.", "The numbers could not be updated. Try again."));
       setRetryAction("refresh");
     } finally { setBusy(false); }
   }
   const n = (v: number | null) => (v == null ? "—" : new Intl.NumberFormat("en-US").format(v));
-  const head = [s.text("المنشور", "Post"), s.text("المنصة", "Platform"), s.text("نُشر", "Published"), s.text("المشاهدات", "Views"), s.text("التفاعل", "Engagement"), s.text("الإعجابات", "Likes")];
+  const likes = s.text("الإعجابات", "Likes");
+  const hasFacebook = metaEnabled && posts?.some(p => p.platform === "facebook") === true;
   const labels = {
     comments: s.text("التعليقات", "Comments"), saves: s.text("الحفظ", "Saves"),
     reach: s.text("الوصول", "Reach"), shares: s.text("المشاركات", "Shares"), clicks: s.text("النقرات", "Clicks"),
     facebookLikes: s.text("الإعجابات والتفاعلات", "Likes / reactions"),
   };
+  const head = [s.text("المنشور", "Post"), s.text("المنصة", "Platform"), s.text("نُشر", "Published"), s.text("المشاهدات", "Views"), s.text("التفاعل", "Engagement"), hasFacebook ? labels.facebookLikes : likes];
   return (
     <>
       <div className="app-section-head">
@@ -271,14 +279,19 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
         </div>
       </div>
       <SocialNav />
-      <ErrorNotice error={error} />
+      {publishingAccountsNeeded ? <div className="app-notice danger" role="alert">
+        <span>{s.text("اربط حسابات النشر أولاً من الحسابات المتصلة.", "Connect your publishing accounts first in Connected accounts.")} </span>
+        {canOpenConnections
+          ? <Link to={s.href("/m/connections")}>{s.text("الحسابات المتصلة", "Connected accounts")}</Link>
+          : <span>{CONNECTIONS_HOLDER[s.ar ? 0 : 1]}</span>}
+      </div> : <ErrorNotice error={error} />}
       {error && retryAction && <button className="app-btn" disabled={busy} onClick={() => void (retryAction === "load" ? load() : refresh())}>
         {s.text("إعادة المحاولة", "Try again")}
       </button>}
-      {note && <div className="app-notice" role="status">{note}</div>}
+      {note && <div className="app-notice" role="status">{isolatedNumbers(note)}</div>}
       {posts?.length ? (
         <div>
-          {metaEnabled && posts.some(p => p.platform === "facebook") && <p className="app-muted">{s.text(
+          {hasFacebook && <p className="app-muted">{s.text(
             "في منشورات صفحة فيسبوك، يبقى «التفاعل» «—» لأن ميتا لا توفر رقماً واحداً للتفاعل. تعرض خانة «الإعجابات والتفاعلات» التفاعلات المتاحة.",
             "For Facebook Page posts, Engagement is “—” because Meta provides no single engagement number. Likes / reactions shows the available reactions.",
           )}</p>}
@@ -319,7 +332,7 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
                     <td data-label={head[2]}>{dateText(p.published_at, s.ar)}</td>
                     <td data-label={head[3]}>{n(p.views)}</td>
                     <td data-label={head[4]}>{n(p.engagement)}</td>
-                    <td data-label={p.platform === "facebook" ? labels.facebookLikes : head[5]}>{n(p.likes)}</td>
+                    <td data-label={metaEnabled && p.platform === "facebook" ? labels.facebookLikes : likes}>{n(p.likes)}</td>
                     {metaEnabled && <><td data-label={labels.comments}>{n(p.comments)}</td><td data-label={labels.saves}>{n(p.saves)}</td><td data-label={labels.reach}>{n(p.reach)}</td><td data-label={labels.shares}>{n(p.shares)}</td><td data-label={labels.clicks}>{n(p.clicks)}</td></>}
                   </tr>;
                 })}

@@ -65,13 +65,11 @@ describe('the writer names no company', () => {
   it.each(['worker/src/studioWriter', 'src/lib/studioWriter', 'api/_lib/studio', 'src/pages/Marketing/studio', 'src/pages/Marketing/paidAds', 'src/pages/Marketing/social'])('in %s', (dir) => {
     // The product's own name is the application id. scripts/product/check-neutral.mjs covers every other company.
     const banned = /wassel(?!-developers)|وصل العقارية/i;
-    // Reviewed exceptions, exact text per file. Product rule 4: app screens carry the Wassel identity; the
-    // paid-ads page states Wassel's own service fees, and the post-results note names the product as publisher.
-    // There is no app-identity constant; other app screens write «وصل» / "Wassel" by hand. Nothing else passes.
+    // Reviewed exception, exact text per file. Product rule 4: app screens carry the Wassel identity; the
+    // paid-ads page states Wassel's own service fees. There is no app-identity constant; other app screens
+    // write «وصل» / "Wassel" by hand. Nothing else passes.
     const allowed: Record<string, readonly string[]> = {
       'src/pages/Marketing/paidAds/PaidAdsPage.tsx': ['"Spend and Wassel fees"'],
-      'src/pages/Marketing/social/SocialPage.tsx': ['Wassel published'],
-      'src/pages/Marketing/social/SocialResults.test.tsx': ['Wassel published'],
     };
     for (const file of sources(join(root, dir))) {
       let text = readFileSync(file, 'utf8');

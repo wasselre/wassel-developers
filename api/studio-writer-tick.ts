@@ -20,6 +20,11 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { getServiceSupabase } from './_lib/supabaseServer.js';
 import { studioWriter } from '../config/runtimeBindings.js';
 import { runOne, sweep } from '../worker/src/studioWriter/runner.js';
+import { setStudioModelSwitches } from '../worker/src/ai/studioModels.js';
+
+// The bundle carries no config files: the writer's model switches come from the generated bindings,
+// so this lane and the AI worker's backup lane follow the same config/studio-writer.json (all off).
+setStudioModelSwitches('writer', studioWriter.modelSwitches);
 
 export const config = { runtime: 'nodejs', regions: ['bom1'] };
 

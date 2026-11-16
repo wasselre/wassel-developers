@@ -104,7 +104,7 @@ export async function runProfileRead(ctx: JobCtx): Promise<Record<string, unknow
     const user = batch.map((p) => `${ref.get(p.id)} (${p.type}${p.slides.length > 1 ? `, ${p.slides.length} slides with words` : ''})\n${postText(p)}`).join('\n\n---\n\n');
     const res = await ask<{ posts: { post: string; kind: string; purpose: string; structure: string }[] }>(ctx, {
       model: settings.reader_model, operation: 'profile_describe', system: DESCRIBE_SYSTEM(brand), user,
-      schema: obj({ posts: { type: 'array', items: obj({ post: str, kind: str, purpose: str, structure: str }) } }), maxTokens: 12000,
+      schema: obj({ posts: { type: 'array', items: obj({ post: str, kind: str, purpose: str, structure: str }) } }), maxTokens: 12000, effort: 'low',
     });
     const rows = (res.posts ?? []).map((d) => ({ d, p: byRef.get(d.post) })).filter((x) => x.p && batch.includes(x.p))
       .map(({ d, p }) => ({ post_id: p!.id, words_sig: wordsSig(p!), kind: d.kind.slice(0, 200), purpose: d.purpose.slice(0, 600), structure: d.structure.slice(0, 1200), model: settings.reader_model, updated_at: new Date().toISOString() }));
@@ -326,7 +326,7 @@ export async function fillProfileArabic(ctx: JobCtx, profileId: string, version:
     if (!asks.length) return;
     const out = await ask<{ items: { id: string; ar: string }[] }>(ctx, {
       model, operation: 'profile_arabic', system: ARABIC_SYSTEM(brand), user: JSON.stringify(asks),
-      schema: obj({ items: { type: 'array', items: obj({ id: str, ar: str }) } }), maxTokens: 8000,
+      schema: obj({ items: { type: 'array', items: obj({ id: str, ar: str }) } }), maxTokens: 8000, effort: 'medium',
     });
     const items = Array.isArray(out.items) ? out.items : [];
     const u = await ctx.sb.from('mos_writing_profile_versions').update({ spec: applyProfileArabic(spec, items), samples: applySampleArabic(samples, items) }).eq('profile_id', profileId).eq('version', version);

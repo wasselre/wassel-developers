@@ -7,6 +7,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { readPicture, type PictureRead } from './ai.js';
 import { downloadFile, type JobCtx } from './context.js';
 import { smallJpeg } from './img.js';
+import { studioModel } from '../ai/studioModels.js';
 
 export interface ProjectPicture { fileId: string; role: string; width: number | null; height: number | null; read: PictureRead | null }
 
@@ -45,7 +46,7 @@ export async function ensureReads(ctx: Pick<JobCtx, 'sb' | 'ai' | 'spend'>, mode
     try {
       const f = await downloadFile(ctx.sb, p.fileId);
       p.read = await readPicture(ctx, model, await smallJpeg(f.bytes, 1024));
-      const up = await ctx.sb.from('mos_design_picture_reads').upsert({ file_id: p.fileId, project_id: projectId, read: p.read, model, updated_at: new Date().toISOString() });
+      const up = await ctx.sb.from('mos_design_picture_reads').upsert({ file_id: p.fileId, project_id: projectId, read: p.read, model: studioModel('designer', 'picture_read', model), updated_at: new Date().toISOString() });
       if (up.error) console.error(`[studio-designer] picture read cache write failed for ${p.fileId}: ${up.error.message}`);
     } catch (e) {
       // The picture is simply not offered; the job says how many it could use.

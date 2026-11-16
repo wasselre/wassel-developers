@@ -5,6 +5,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { callRole, type AiContext, type JSONSchema, type RoleImage } from '../ai/index.js';
+import { holdEstimateUsd, studioCall, type Effort } from '../ai/studioModels.js';
 import { JobCancelled, newSpend, spentUsd, type Spend } from '../studioDesigner/context.js';
 
 export { JobCancelled, newSpend, spentUsd, type Spend };
@@ -42,20 +43,28 @@ export interface Ask {
   images?: RoleImage[];
   schema: JSONSchema;
   maxTokens: number;
-  effort?: 'low' | 'medium' | 'high';
+  /** Required on every call (ai-rethink RT-02): low for reading and checking, medium for writing. */
+  effort: Effort;
 }
 
-/** One structured model call, added to the job's spend; its own cost too (null while unknown). */
-export async function askCost<T>(ctx: Pick<JobCtx, 'ai' | 'spend'>, a: Ask): Promise<{ output: T; cost: number | null }> {
+/**
+ * One structured model call, added to the job's spend; its own cost too (null while unknown), and the
+ * model it used. The brochures' model switches (config/studio-brochures.json `modelSwitches`, all off)
+ * may move it to another model or effort; its hold is sized to the model it actually uses (RT-05).
+ */
+export async function askCost<T>(ctx: Pick<JobCtx, 'ai' | 'spend'>, asked: Ask): Promise<{ output: T; cost: number | null; model: string }> {
+  const pick = studioCall('brochures', asked.operation, asked.model, asked.effort);
+  const a: Ask = { ...asked, model: pick.model, effort: pick.effort };
   const res = await callRole<T>(
-    { provider: 'anthropic', model: a.model, params: { max_tokens: a.maxTokens, ...(a.effort ? { effort: a.effort } : {}) } },
+    { provider: 'anthropic', model: a.model, params: { max_tokens: a.maxTokens, effort: a.effort } },
     { system: a.system, user: a.user, schema: a.schema, cache: false, ...(a.images?.length ? { images: a.images } : {}) },
     // Every call is the company's brochure design use: held, capped and billed under that feature (docs/ai-billing.md).
-    { ...ctx.ai, trackAs: `brochure_${a.operation}`, trackArea: 'marketing', trackFeature: 'brochure_design' },
+    { ...ctx.ai, trackAs: `brochure_${a.operation}`, trackArea: 'marketing', trackFeature: 'brochure_design',
+      estimateUsd: holdEstimateUsd(a.model, { ...a, images: a.images?.length ?? 0 }) },
   );
   if (typeof res.cost_usd === 'number') ctx.spend.usd += res.cost_usd;
   else ctx.spend.unknown += 1;
-  return { output: res.output, cost: typeof res.cost_usd === 'number' ? res.cost_usd : null };
+  return { output: res.output, cost: typeof res.cost_usd === 'number' ? res.cost_usd : null, model: a.model };
 }
 
 export async function ask<T>(ctx: Pick<JobCtx, 'ai' | 'spend'>, a: Ask): Promise<T> {

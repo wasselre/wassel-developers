@@ -98,13 +98,13 @@ export async function runBrochureRead(ctx: JobCtx): Promise<Record<string, unkno
         if (dl.error || !dl.data) throw new Error(`page picture ${p.image_path}: ${dl.error?.message ?? 'empty'}`);
         const base64 = Buffer.from(await dl.data.arrayBuffer()).toString('base64');
         const res = await askCost<PageRead>(ctx, {
-          model: s.reader_model, operation: 'page_read', maxTokens: 8000, system: PAGE_SYSTEM, schema: PAGE_SCHEMA,
+          model: s.reader_model, operation: 'page_read', maxTokens: 8000, effort: 'low', system: PAGE_SYSTEM, schema: PAGE_SCHEMA,
           images: [{ base64, mime: 'image/jpeg' }], user: pageUser(p.page_no, of.get(p.source_id) ?? 0, p.layer_text ?? ''),
         });
         const cost = res.cost ?? 0;
         const up = await sb.from('mos_brochure_source_pages').update({
           read: res.output, role: res.output.role.slice(0, 200), layer_check: res.output.layer_check.slice(0, 40),
-          model: s.reader_model, cost_usd: res.cost, read_at: new Date().toISOString(),
+          model: res.model, cost_usd: res.cost, read_at: new Date().toISOString(),
         }).eq('source_id', p.source_id).eq('page_no', p.page_no);
         if (up.error) throw new Error(`store the page read failed: ${up.error.message}`);
         p.read = res.output;
@@ -131,11 +131,11 @@ export async function runBrochureRead(ctx: JobCtx): Promise<Record<string, unkno
     if (x.digest) { digested += 1; continue; }
     if (left() < digestCost * 1.5 + typesCost()) { budgetHit = true; break; }
     const res = await askCost<BrochureDigest>(ctx, {
-      model: s.reader_model, operation: 'digest', maxTokens: 6000, system: DIGEST_SYSTEM, schema: DIGEST_SCHEMA,
+      model: s.reader_model, operation: 'digest', maxTokens: 6000, effort: 'low', system: DIGEST_SYSTEM, schema: DIGEST_SCHEMA,
       user: `BROCHURE: ${x.project_name ?? ''} by ${x.company_label ?? ''}, ${x.pages} pages, ${x.orientation ?? ''}. Pages read: ${ps.length} of ${x.pages}.\n\n${ps.map((p) => pageLines(p.page_no, p.read!)).join('\n\n')}`,
     });
     usd += res.cost ?? 0;
-    const up = await sb.from('mos_brochure_sources').update({ digest: res.output, digest_model: s.reader_model, digest_cost_usd: res.cost, digested_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', x.id);
+    const up = await sb.from('mos_brochure_sources').update({ digest: res.output, digest_model: res.model, digest_cost_usd: res.cost, digested_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', x.id);
     if (up.error) throw new Error(`store the digest failed: ${up.error.message}`);
     x.digest = res.output;
     digested += 1;

@@ -126,6 +126,17 @@ export const studioWriter = {
     "writer": "claude-opus-5-5",
     "reader": "claude-sonnet-5-5"
   },
+  "modelSwitches": {
+    "factCheckOnHaiku": {
+      "enabled": false,
+      "operations": [
+        "fact_check"
+      ],
+      "model": "claude-haiku-5-5",
+      "effort": "low",
+      "approval": "Needs the owner's approval of a small paid test on real examples before it is switched on (ai-rethink.md R8, RT-04). While off, the model in the company's settings is used."
+    }
+  },
   "queue": {
     "table": "mos_writing_jobs",
     "settingsTable": "mos_writing_settings",
@@ -157,6 +168,26 @@ export const studioDesigner = {
   "models": {
     "reader": "claude-sonnet-5-5",
     "builder": "claude-opus-5-5"
+  },
+  "modelSwitches": {
+    "pictureReadOnHaiku": {
+      "enabled": false,
+      "operations": [
+        "picture_read"
+      ],
+      "model": "claude-haiku-5-5",
+      "effort": "low",
+      "approval": "Needs the owner's approval of a small paid test on real examples before it is switched on (ai-rethink.md R8, RT-04). While off, the model in the company's settings is used."
+    },
+    "buildingCheckOnHaiku": {
+      "enabled": false,
+      "operations": [
+        "building_check"
+      ],
+      "model": "claude-haiku-5-5",
+      "effort": "low",
+      "approval": "Needs the owner's approval of a small paid test on real examples before it is switched on (ai-rethink.md R8, RT-04). While off, the model in the company's settings is used."
+    }
   },
   "queue": {
     "table": "mos_design_jobs",
@@ -301,6 +332,35 @@ export const studioBrochures = {
   "models": {
     "reader": "claude-sonnet-5-5",
     "writer": "claude-opus-5-5"
+  },
+  "modelSwitches": {
+    "pictureReadOnHaiku": {
+      "enabled": false,
+      "operations": [
+        "picture_read"
+      ],
+      "model": "claude-haiku-5-5",
+      "effort": "low",
+      "approval": "Needs the owner's approval of a small paid test on real examples before it is switched on (ai-rethink.md R8, RT-04). While off, the model in the company's settings is used."
+    },
+    "pageReadOnHaiku": {
+      "enabled": false,
+      "operations": [
+        "page_read"
+      ],
+      "model": "claude-haiku-5-5",
+      "effort": "low",
+      "approval": "Needs the owner's approval of a small paid test on real examples before it is switched on (ai-rethink.md R8, RT-04). While off, the model in the company's settings is used."
+    },
+    "writeOnOpusMedium": {
+      "enabled": false,
+      "operations": [
+        "write"
+      ],
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "approval": "Needs the owner's approval of a small paid test on real examples before it is switched on (ai-rethink.md R8, RT-04). While off, the model in the company's settings is used."
+    }
   },
   "queue": {
     "table": "mos_brochure_jobs",

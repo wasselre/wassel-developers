@@ -178,7 +178,7 @@ export async function checkWords(ctx: JobCtx, model: string, brand: WriterBrand,
     model, operation: 'fact_check', system: MEANING_SYSTEM(brand),
     user: `FACTS:\n${factsCatalog(facts)}\n\nAD COPY (JSON):\n${JSON.stringify(copy, null, 1)}`,
     schema: { type: 'object', properties: { problems: { type: 'array', items: { type: 'object', properties: { where: str, text: str, reason: str }, required: ['where', 'text', 'reason'], additionalProperties: false } } }, required: ['problems'], additionalProperties: false },
-    maxTokens: 1500,
+    maxTokens: 1500, effort: 'low',
   });
   return [...code, ...(out.problems ?? []).map((m) => `${m.where}: ${m.reason} — «${m.text.slice(0, 80)}»`)];
 }

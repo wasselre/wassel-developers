@@ -230,6 +230,11 @@ export interface AiContext {
   trackArea?: AiArea;
   /** The feature a company sees this call under on its AI usage page; without it the database derives one from the call site. */
   trackFeature?: AiFeature;
+  /**
+   * The hold this call takes, in USD, sized to its model (ai-rethink RT-05): without it the database
+   * holds the feature's fixed amount. Only callRole reads it.
+   */
+  estimateUsd?: number | null;
 }
 
 const defaultsWarned = new Set<RoleKey>();
@@ -306,7 +311,11 @@ export async function callRole<T>(role: RoleKey | RoleConfig, req: CallRequest, 
   const { key, cfg } = await resolveOne(role, ctx);
   if (isEmbeddingProvider(cfg.provider)) throw providerError(cfg.provider, `role '${key ?? cfg.model}' is an embedding role — use embed()`);
   const provider = llmFor(cfg.provider, ctx);
-  const hold = await reserveAiBudget({ callSite: trackSite(key, cfg, ctx), ...(ctx.trackFeature ? { feature: ctx.trackFeature } : {}) });
+  const hold = await reserveAiBudget({
+    callSite: trackSite(key, cfg, ctx),
+    ...(ctx.trackFeature ? { feature: ctx.trackFeature } : {}),
+    ...(typeof ctx.estimateUsd === 'number' ? { estimateUsd: ctx.estimateUsd } : {}),
+  });
   const started = Date.now();
   try {
     const res = await provider.call<T>(cfg, req);

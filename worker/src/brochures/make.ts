@@ -26,6 +26,7 @@ import { PICTURE_KINDS, type PictureRead } from '../studioDesigner/ai.js';
 import { downloadFile, shownDomain } from '../studioDesigner/context.js';
 import { dHash, getSharp, hamming, smallJpeg, toJpeg } from '../studioDesigner/img.js';
 import { listProjectPictures, type ProjectPicture } from '../studioDesigner/pictures.js';
+import { studioModel } from '../ai/studioModels.js';
 import { factsCatalog, loadProjectFacts, type ProjectFacts } from '../studioWriter/facts.js';
 import { loadCompanyFacts } from '../studioWriter/context.js';
 import { companyLabel, fillCompany, resolveBrand, WRITER_RULES, type BrandSettings } from '../studioWriter/core/index.js';
@@ -112,11 +113,11 @@ async function ensureReads(ctx: JobCtx, model: string, projectId: string, pics: 
     try {
       const f = await downloadFile(ctx.sb, p.fileId);
       p.read = await ask<PictureRead>(ctx, {
-        model, operation: 'picture_read', maxTokens: 800, images: [await smallJpeg(f.bytes, 1024)], schema: PICTURE_SCHEMA,
+        model, operation: 'picture_read', maxTokens: 800, effort: 'low', images: [await smallJpeg(f.bytes, 1024)], schema: PICTURE_SCHEMA,
         system: 'You classify real-estate project pictures for a designer. Be literal: describe only what is visible. quality is 1 (unusable) to 5 (excellent, sharp, well lit). is_finished_ad = the picture is already a designed post or ad with typography. bright = full daylight, no dark sky.',
         user: 'Classify this picture.',
       });
-      const up = await ctx.sb.from('mos_design_picture_reads').upsert({ file_id: p.fileId, project_id: projectId, read: p.read, model, updated_at: new Date().toISOString() });
+      const up = await ctx.sb.from('mos_design_picture_reads').upsert({ file_id: p.fileId, project_id: projectId, read: p.read, model: studioModel('brochures', 'picture_read', model), updated_at: new Date().toISOString() });
       if (up.error) console.error(`[brochures] picture read cache write failed for ${p.fileId}: ${up.error.message}`);
     } catch (e) {
       // A refused budget stops the job (the lane waits); any other failure leaves the picture out.
@@ -487,7 +488,7 @@ export async function runBrochureMake(ctx: JobCtx): Promise<Record<string, unkno
     const bad = [...byKey.values()].filter((p) => !p.skip && unverified(p, allowed).length);
     if (bad.length) {
       const fix = await askCost<{ pages: WrittenPage[] }>(ctx, {
-        model: s.reader_model, operation: 'fix_numbers', maxTokens: 12000, system, schema: WRITE_SCHEMA,
+        model: s.reader_model, operation: 'fix_numbers', maxTokens: 12000, effort: 'medium', system, schema: WRITE_SCHEMA,
         user: `These pages carry numbers that are NOT in the facts. Rewrite each page so that every number comes from the facts; remove what cannot be said. Keep everything else.\n\nFACTS:\n${factsCatalog(facts)}\n\n${bad.map((p) => `PAGE ${p.key}, unverified numbers: ${unverified(p, allowed).join(', ')}\n${JSON.stringify(p)}`).join('\n\n')}`,
       });
       for (const p of fix.output.pages) if (byKey.has(p.key)) byKey.set(p.key, p);
@@ -616,7 +617,7 @@ export async function runBrochureMake(ctx: JobCtx): Promise<Record<string, unkno
         status: 'ready', stage: 'done', error: null, profile_version: version, pdf_file_id: pdfId, pages: previews, issues, finished_at: now, cost_usd: total(),
         plan: {
           maker: MAKER_VERSION, prices: spec.writing.prices,
-          spec_pages: planned.map((p) => ({ key: p.key, layout: p.layout, unit_type: p.unitType ?? null })), pictures: catalog.length, model: s.writer_model,
+          spec_pages: planned.map((p) => ({ key: p.key, layout: p.layout, unit_type: p.unitType ?? null })), pictures: catalog.length, model: wr.model,
         },
         progress: { pages: pages.length, cost_usd: total() },
       });

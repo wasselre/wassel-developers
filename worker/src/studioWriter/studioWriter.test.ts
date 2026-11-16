@@ -167,7 +167,7 @@ describe('writer feature ownership', () => {
         job: { id: 'job', kind: 'write', card_id: null, input: {}, attempts: 0, max_attempts: 1, requested_by_user_id: null },
         ai: { providers: { llm: { anthropic: { kind: 'anthropic', call } } } },
         spend: { usd: 0, unknown: 0 }, step: async () => undefined, log: () => undefined,
-      }, { model: 'claude-sonnet-5-5', operation: 'test', system: 'system', user: 'user', schema: { type: 'object' }, maxTokens: 20 });
+      }, { model: 'claude-sonnet-5-5', operation: 'test', system: 'system', user: 'user', schema: { type: 'object' }, maxTokens: 20, effort: 'low' });
       expect(output).toEqual({ ok: true });
       expect(call).toHaveBeenCalledOnce();
       expect(reserves).toHaveLength(1);

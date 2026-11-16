@@ -8,6 +8,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { callRole, computeCostUsd, providerError, type AiContext, type JSONSchema } from '../ai/index.js';
 import { trackedAnthropic, trackedAnthropicStream } from '../lib/aiUsage.js';
 import { anthropicApiKey } from '../lib/providerKeys.js';
+import { holdEstimateUsd, studioCall, type Effort } from '../ai/studioModels.js';
 import { brandProblems, resolveBrand, type BrandSettings, type CompanyFacts, type WriterBrand } from './core/index.js';
 
 export interface JobRow {
@@ -64,16 +65,23 @@ export interface Ask {
   user: string;
   schema: JSONSchema;
   maxTokens: number;
-  effort?: 'low' | 'medium' | 'high';
+  /** Required on every call (ai-rethink RT-02): low for reading and checking, medium for writing. */
+  effort: Effort;
 }
 
-/** One structured model call, added to the job's spend. */
-export async function ask<T>(ctx: JobCtx, a: Ask): Promise<T> {
+/**
+ * One structured model call, added to the job's spend. The writer's model switches
+ * (config/studio-writer.json `modelSwitches`, all off) may move it to another model; its hold is
+ * sized to the model it actually uses (RT-05).
+ */
+export async function ask<T>(ctx: JobCtx, asked: Ask): Promise<T> {
+  const pick = studioCall('writer', asked.operation, asked.model, asked.effort);
+  const a: Ask = { ...asked, model: pick.model, effort: pick.effort };
   if (a.maxTokens > STREAM_ABOVE_TOKENS) return askStreamed<T>(ctx, a);
   const res = await callRole<T>(
-    { provider: 'anthropic', model: a.model, params: { max_tokens: a.maxTokens, ...(a.effort ? { effort: a.effort } : {}) } },
+    { provider: 'anthropic', model: a.model, params: { max_tokens: a.maxTokens, effort: a.effort } },
     { system: a.system, user: a.user, schema: a.schema },
-    { ...ctx.ai, trackAs: `writer_${a.operation}`, trackArea: 'marketing', trackFeature: 'studio_writer' },
+    { ...ctx.ai, trackAs: `writer_${a.operation}`, trackArea: 'marketing', trackFeature: 'studio_writer', estimateUsd: holdEstimateUsd(a.model, a) },
   );
   if (typeof res.cost_usd === 'number') ctx.spend.usd += res.cost_usd;
   else ctx.spend.unknown += 1;
@@ -91,10 +99,10 @@ async function askStreamed<T>(ctx: JobCtx, a: Ask): Promise<T> {
     model: a.model, max_tokens: a.maxTokens,
     system: [{ type: 'text', text: a.system, cache_control: { type: 'ephemeral' } }],
     messages: [{ role: 'user', content: [{ type: 'text', text: a.user }] }],
-    output_config: { ...(a.effort ? { effort: a.effort } : {}), format: { type: 'json_schema', schema: a.schema } },
+    output_config: { effort: a.effort, format: { type: 'json_schema', schema: a.schema } },
   } as unknown as Anthropic.MessageStreamParams;
   const res = await trackedAnthropicStream(
-    { area: 'marketing', callSite, feature: 'studio_writer', provider: 'anthropic', model: a.model },
+    { area: 'marketing', callSite, feature: 'studio_writer', provider: 'anthropic', model: a.model, estimateUsd: holdEstimateUsd(a.model, a) },
     () => client.messages.stream(params),
   );
   const u = res.usage;

@@ -146,6 +146,25 @@ For deduplication, fleet-ops must set `FLEET_ALERT_STATE_FILE` and persist that 
 - `node scripts/test-ai-billing-database.mjs` (PGlite, the real migrations, synthetic data; in `npm test` through `scripts/ai-billing-database.test.mjs`): prices and their sources, the old price door closed, the raw ledger closed to people, the hold and its settlement at cost plus the margin, what is never billed, an unknown call staying unbilled once priced, holds that expire, the ceiling and its alerts (tight, then closed), the repair window, the admins' ceiling with version checks and the month reopening with alerts of its own, never invoicing above the approved ceiling, no close without invoice details, alert recipients, the breaker for a rejected key with Wassel's system alert, failures and quota with one probe at a time, the hourly cap, what the page shows and never shows (every feature for admins, only people with access offered for alerts), the estimate, notices, top-ups to the halala, month close with prepaid credit and the month list saying so, invoices with VAT and card payment, void and reissue, months in order, the fleet's settings, a recount, the queues waiting and resuming, the runner refused, and a bookkeeping fault never failing the write. Edition checks cover the real feature-key mapping, the two new registry rows, the no-editions fallback, the stubbed brochure exclusion, the ordered read shape and the read permission.
 - `npx vitest run api/_lib/__tests__/aiBudget.test.ts api/_lib/__tests__/clientSummaryBudget.test.ts api/_lib/appAgent src/lib/aiUsage src/lib/isolation/aiBilling.test.ts scripts/fleet/aiBilling.test.mjs`: among them, the client summary answers 409 on a refusal and its worker puts temporary refusals back to wait and stops taking batches, while `feature_not_offered` drops the request. The writer and designer suites cover their permanent not-in-plan failures alongside budget waits; the shared budget suite covers every waiting refusal reason.
 
+## The Studio's effort, holds and model switches (Marketing V1 P5)
+
+The writer, the designer and the brochures (`worker/src/studioWriter`, `worker/src/studioDesigner`, `worker/src/brochures`) choose their model and effort in one place, `worker/src/ai/studioModels.ts` (ai-rethink.md RT-02, RT-04, RT-05). Nothing there calls a model.
+
+- **Effort on every call (RT-02).** Each lane's `ask` requires `effort`. Reading and checking run at `low` (writer `profile_describe`, `fact_check`; designer `picture_read`, `building_check`, `design_read`; brochures `page_read`, `digest`, `picture_read`), writing at `medium` (writer `write`, `profile_arabic`; brochures `fix_numbers`). The profile-learning calls and the brochure write keep the `high` they had until an evaluation shows otherwise.
+- **Holds sized to the model (RT-05).** Each call passes `estimateUsd` to `app_ai_reserve`: the prompt (2 characters a token, 1,600 tokens a picture, at the cache-write rate) plus `max_tokens` at the price of the model actually used (`holdEstimateUsd`). A model without a price row in `worker/src/ai/pricing.ts` sends none, so the database holds the feature's fixed amount. Haiku 5.5 now has its row there ($0.10 / $0.50 up to 100K-token prompts).
+- **Model switches (RT-04), all off.** Each lane's capability file has `modelSwitches`. While a switch is off, the call uses the model the company's settings name, as before; on, it moves only the operations it lists. The Vercel writer reads the same entries from `config/runtimeBindings.ts` (`node scripts/generate-runtime-bindings.mjs`).
+
+| File | Switch | Moves | To |
+| --- | --- | --- | --- |
+| `config/studio-writer.json` | `factCheckOnHaiku` | `fact_check` | `claude-haiku-5-5`, low |
+| `config/studio-designer.json` | `pictureReadOnHaiku` | `picture_read` | `claude-haiku-5-5`, low |
+| `config/studio-designer.json` | `buildingCheckOnHaiku` | `building_check` | `claude-haiku-5-5`, low |
+| `config/studio-brochures.json` | `pictureReadOnHaiku` | `picture_read` | `claude-haiku-5-5`, low |
+| `config/studio-brochures.json` | `pageReadOnHaiku` | `page_read` | `claude-haiku-5-5`, low |
+| `config/studio-brochures.json` | `writeOnOpusMedium` | `write` | `claude-opus-5-5`, medium (from high) |
+
+**Each switch needs an owner-approved test before it is turned on** (ai-rethink.md R8): a small paid test on the company's real examples (for example 30 pictures for the designer's reads, 3 brochures for the write), approved by the owner. No test or script here calls a model API. Checks: `worker/src/ai/studioModels.test.ts` (effort on every call path, holds per model, switches off leave the current models, a switch turned on in the test only moves its operation to the mapped model).
+
 ## Not done, and why
 
 - The owner's to decide:

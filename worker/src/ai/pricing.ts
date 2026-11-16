@@ -52,6 +52,10 @@ export const PRICING: Readonly<Record<string, ModelPrice>> = Object.freeze({
   'claude-sonnet-5-5': tier(2, 10),
   'claude-sonnet-5': tier(2, 10),
   'claude-sonnet-4-6': tier(3, 15),
+  // Haiku 5.5 — $0.10 / $0.50 for prompts up to 100K tokens, cache reads $0.01 (the price book in
+  // supabase/migrations/20261112500000_ai_price_haiku55.sql; ai-rethink.md §2). Prompts above 100K
+  // tokens cost $0.50 / $2.50 there; no Studio call comes near that, and the database prices the ledger.
+  'claude-haiku-5-5': tier(0.1, 0.5),
   // Haiku 4.5 (alias + dated snapshot).
   'claude-haiku-4-5': HAIKU_45,
   'claude-haiku-4-5-20251001': HAIKU_45,

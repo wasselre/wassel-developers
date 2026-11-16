@@ -42,7 +42,7 @@ const PICTURE_SCHEMA = obj({
 
 export function readPicture(c: Caller, model: string, image: RoleImage): Promise<PictureRead> {
   return ask<PictureRead>(c, {
-    model, operation: 'picture_read', maxTokens: 800, images: [image], schema: PICTURE_SCHEMA,
+    model, operation: 'picture_read', maxTokens: 800, effort: 'low', images: [image], schema: PICTURE_SCHEMA,
     system: 'You classify real-estate project pictures for a designer. Be literal: describe only what is visible. quality is 1 (unusable) to 5 (excellent, sharp, well lit). is_finished_ad = the picture is already a designed post or ad with typography. bright = full daylight, no dark sky.',
     user: 'Classify this picture.',
   });
@@ -54,7 +54,7 @@ export interface BuildingSpot { found: boolean; top: number; base: number; left:
 
 export function locateBuilding(c: Caller, model: string, image: RoleImage): Promise<BuildingSpot> {
   return ask<BuildingSpot>(c, {
-    model, operation: 'building_check', maxTokens: 400, images: [image],
+    model, operation: 'building_check', maxTokens: 400, effort: 'low', images: [image],
     schema: obj({ found: bool, top: num, base: num, left: num, right: num, sky_above: bool, cut_top: bool }),
     system: 'You measure a picture of a building. top and base are shares of the image height: 0 is the very top edge, 1 is the very bottom edge. top = the highest point of the main building or group of buildings. base = where the front of the main building meets the ground. left and right are shares of the image width: 0 is the left edge, 1 is the right edge; they are the left-most and right-most points of the same building or group. sky_above = true when open sky (clear or cloudy) fills most of the width between the top of the main building and the top edge of the picture; false when what is above it is more buildings, a city, ground, trees or a ceiling, or when the building reaches the top edge. cut_top = true when the main building runs off the top edge, so its top is not in the picture. Be as exact as you can. found = false when there is no building; then top and left are 0, base and right are 1.',
     user: 'Measure this picture.',
@@ -82,7 +82,7 @@ Describe only what is there.`;
 
 export function readExample(c: Caller, model: string, company: string, image: RoleImage): Promise<ExampleRead> {
   return ask<ExampleRead>(c, {
-    model, operation: 'design_read', maxTokens: 4000, images: [image], schema: obj(Object.fromEntries(READ_KEYS.map((k) => [k, str]))),
+    model, operation: 'design_read', maxTokens: 4000, effort: 'low', images: [image], schema: obj(Object.fromEntries(READ_KEYS.map((k) => [k, str]))),
     system: READ_SYSTEM(company), user: 'This design is the image above.',
   });
 }

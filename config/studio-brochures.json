@@ -16,6 +16,35 @@
     "reader": "claude-sonnet-5-5",
     "writer": "claude-opus-5-5"
   },
+  "modelSwitches": {
+    "pictureReadOnHaiku": {
+      "enabled": false,
+      "operations": [
+        "picture_read"
+      ],
+      "model": "claude-haiku-5-5",
+      "effort": "low",
+      "approval": "Needs the owner's approval of a small paid test on real examples before it is switched on (ai-rethink.md R8, RT-04). While off, the model in the company's settings is used."
+    },
+    "pageReadOnHaiku": {
+      "enabled": false,
+      "operations": [
+        "page_read"
+      ],
+      "model": "claude-haiku-5-5",
+      "effort": "low",
+      "approval": "Needs the owner's approval of a small paid test on real examples before it is switched on (ai-rethink.md R8, RT-04). While off, the model in the company's settings is used."
+    },
+    "writeOnOpusMedium": {
+      "enabled": false,
+      "operations": [
+        "write"
+      ],
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "approval": "Needs the owner's approval of a small paid test on real examples before it is switched on (ai-rethink.md R8, RT-04). While off, the model in the company's settings is used."
+    }
+  },
   "queue": {
     "table": "mos_brochure_jobs",
     "settingsTable": "mos_brochure_settings"

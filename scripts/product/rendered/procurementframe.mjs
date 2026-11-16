@@ -33,10 +33,10 @@ const SECTIONS = [
   { id: 'orders', ar: 'الأوامر والاستلام', en: 'Orders & deliveries', title: null },
   { id: 'suppliers', ar: 'الموردون', en: 'Suppliers', title: { ar: 'الموردون', en: 'Suppliers' } },
   { id: 'approvals', ar: 'الاعتمادات', en: 'Approvals', title: { ar: 'الاعتمادات', en: 'Approvals' } },
-  { id: 'settings', ar: 'الإعدادات', en: 'Settings', title: { ar: 'الإعدادات', en: 'Settings' } },
+  { id: 'settings', ar: 'الإعدادات', en: 'Settings', title: { ar: 'إعدادات المشتريات', en: 'Procurement settings' } },
 ];
 /** The sections whose screens are on the design standard, so their whole screen is checked as well as the frame. */
-const STANDARD = new Set(['today', 'requests', 'orders']);
+const STANDARD = new Set(['today', 'requests', 'orders', 'approvals', 'settings']);
 
 function browserExecutable() {
   const configured = process.env.DESIGN_BROWSER_EXE || process.env.REVIEW_BROWSER_EXE;
@@ -301,6 +301,80 @@ async function checkTabs(page, origin, width) {
   console.log(`ok ${label}: the «الطلبات» tab opens the requests in the frame`);
 }
 
+const calls = (page) => page.evaluate(() => window.__procPreview.calls.map((c) => c.name));
+async function waitCall(page, name, label) {
+  try {
+    await page.waitForFunction((n) => window.__procPreview.calls.some((c) => c.name === n), name, { timeout: 10000 });
+  } catch {
+    throw new Error(`${label}: the action «${name}» was not sent (sent: ${(await calls(page)).join(', ')})`);
+  }
+}
+
+/** The other states of a section on the standard (S1–S3), in the frame. */
+async function checkStates(page, origin, width, section, { empty = true } = {}) {
+  for (const status of ['loading', 'failed', ...(empty ? ['empty'] : [])]) {
+    const label = `${section.id}-${width}-${status}`;
+    await open(page, origin, width, `?frame=${section.id}&status=${status}`);
+    if (status === 'loading') await page.locator('.standard-loading[data-shown]').waitFor({ state: 'attached', timeout: 15000 });
+    else if (status === 'failed') await page.locator('.standard-state--failed').waitFor({ state: 'visible', timeout: 15000 });
+    else await page.locator('.standard-state--empty').waitFor({ state: 'visible', timeout: 15000 });
+    console.log(`ok ${label}: ${await checkFrame(page, label, width, 'ar', section)}, ${await checkBasics(page, label, width, status === 'empty' ? -1 : 0)}`);
+  }
+}
+
+/** Approvals: approving asks first and says what it does (P3.2), then sends it; rejecting needs its reason (P7.4). */
+async function checkApprovals(page, origin, width) {
+  let label = `approvals-${width}-approve`;
+  await open(page, origin, width, '?frame=approvals');
+  await page.getByRole('button', { name: 'اعتماد', exact: true }).first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.waitFor({ state: 'visible' });
+  if (!(await dialog.textContent()).includes('PR-2026-0002')) throw new Error(`${label}: the question does not name the request`);
+  await settle(page, label);
+  await dialog.getByRole('button', { name: 'اعتماد الاحتياج' }).click();
+  await waitCall(page, 'request approve', label);
+  console.log(`ok ${label}: asked first with the request named, then sent`);
+
+  label = `approvals-${width}-reject`;
+  await open(page, origin, width, '?frame=approvals');
+  await page.getByRole('button', { name: 'رفض', exact: true }).first().click();
+  const sheet = page.getByRole('dialog');
+  await sheet.waitFor({ state: 'visible' });
+  await settle(page, label);
+  await sheet.getByRole('button', { name: 'رفض', exact: true }).click();
+  await sheet.getByText('اكتب السبب للمتابعة.').waitFor({ state: 'visible' });
+  await sheet.getByRole('textbox').fill('السعر أعلى من الميزانية');
+  await sheet.getByRole('button', { name: 'رفض', exact: true }).click();
+  await waitCall(page, 'request reject', label);
+  console.log(`ok ${label}: the reason is asked for, then the rejection is sent`);
+
+  label = `approvals-${width}-refused`;
+  await open(page, origin, width, '?frame=approvals&fail=1');
+  await page.getByRole('button', { name: 'اعتماد الترسية', exact: true }).first().click();
+  await page.getByRole('dialog').waitFor({ state: 'visible' });
+  await settle(page, label);
+  await page.getByRole('dialog').getByRole('button', { name: 'اعتماد الترسية' }).click();
+  await page.getByRole('dialog').locator('.standard-failure-banner').waitFor({ state: 'visible', timeout: 10000 })
+    .catch(() => { throw new Error(`${label}: a refused approval shows no failure banner in its question`); });
+  console.log(`ok ${label}: a refused approval keeps its question open with the failure banner`);
+}
+
+/** Settings: the save shows «تم الحفظ» on its own button (P5.1); switching off needs its reason first (W7). */
+async function checkSettings(page, origin, width) {
+  const label = `settings-${width}-save`;
+  await open(page, origin, width, '?frame=settings');
+  await page.getByLabel('حد الإعفاء شامل الضريبة (ريال)').fill('75000');
+  const save = page.getByRole('button', { name: 'حفظ الإعدادات' }).filter({ visible: true }).first();
+  await save.click();
+  await waitCall(page, 'saveSettings', label);
+  await page.locator('button[data-tone="main"]:visible', { hasText: 'تم الحفظ' }).waitFor({ state: 'visible', timeout: 10000 })
+    .catch(() => { throw new Error(`${label}: the save does not show «تم الحفظ» on its button`); });
+  const off = page.getByRole('button', { name: 'إيقاف المشتريات' });
+  if (!(await off.isDisabled())) throw new Error(`${label}: switching off is possible without a reason`);
+  if (!(await page.getByText('اكتب سبب الإيقاف للمتابعة.').isVisible())) throw new Error(`${label}: the disabled switch does not say why (W7)`);
+  console.log(`ok ${label}: saved on its button; switching off waits for its reason, saying so`);
+}
+
 async function main() {
   const executablePath = browserExecutable();
   if (!executablePath) {
@@ -328,6 +402,9 @@ async function main() {
       }
       await checkToday(page, server.origin, width);
       await checkTabs(page, server.origin, width);
+      await checkApprovals(page, server.origin, width);
+      await checkSettings(page, server.origin, width);
+      for (const id of ['approvals', 'settings']) await checkStates(page, server.origin, width, SECTIONS.find((s) => s.id === id), { empty: id !== 'settings' });
     }
     if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
     console.log('ok procurement frame preview: no request to another origin, /api or /rest');

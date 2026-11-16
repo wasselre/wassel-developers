@@ -365,6 +365,21 @@
   border-bottom: 0;
 }
 
+/* A plain list inside a card's item: its lines, the quotes compared, the history (16 px, no bullets). */
+.proc-std-plain {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.proc-std-lines p {
+  margin: 0;
+}
+
 /* ---- Inside the workspace wrapper -------------------------------------------------------------------------------
    The workspace sits in the older look's wrapper for its spacing (.app-sales, as HR, Finance, Legal and Property
    management do). Its heading rules (`.app-sales h2` 26 px earth, `.app-sales[dir=ltr] h2` Arial) must not reach the

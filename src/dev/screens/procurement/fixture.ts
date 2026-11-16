@@ -175,7 +175,7 @@ export function buildProcFixture({ status = 'ready', role = 'manager', fail = fa
     legal_exemption_limit: '50000.00', single_source_reason_required: true, order_prefix: 'PO', request_prefix: 'PR', package_prefix: 'RFQ', receipt_prefix: 'GRN',
     default_vat_rate: '15', enabled: true, switch: { reason: 'تشغيل أول', changed_at: new Date(now - 30 * DAY).toISOString(), changed_by: me },
     standard_terms: { id: 't3', version: '3', sha256: 'a'.repeat(64), approved_at: day(-30, now) },
-    history: [{ at: new Date(now - 2 * DAY).toISOString(), by: me, action: 'settings_changed', details: { legal_exemption_limit: { from: null, to: '50000.00' }, single_source_reason_required: { from: false, to: true } }, reason: null }],
+    history: [{ at: new Date(now - 2 * DAY).toISOString(), by: me, action: 'changed', details: { legal_exemption_limit: { from: null, to: '50000.00' }, single_source_reason_required: { from: false, to: true } }, reason: null }],
   };
   const party = (id: string, ar: string, en: string, trade: Row, extra: Partial<Party> = {}): Party => ({
     id, kind: 'company', name_ar: ar, name_en: en, cr_number: '1010000001', vat_number: '300000000000003', email: null, phone: '0500001234', city: 'الرياض', address: null,

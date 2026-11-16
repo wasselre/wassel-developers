@@ -29,16 +29,27 @@ async function readWhatsAppTenant(): Promise<string | null> {
   return tenant;
 }
 
-/** The company's line drafts. Call only for holders of Technical `connections.manage`. */
+/** The company's lines, without the pairing tenant: what Sales `lines.assign` holders need to pick a line's
+ *  owner (app_whatsapp_setup admits them; the session endpoint is connections.manage only). */
+export async function loadWhatsAppLines(): Promise<WhatsAppDraft[]> {
+  if (!supabase) throw new WhatsAppSetupLoadError('unavailable', 'The database is not configured.');
+  const { data, error } = await supabase.rpc('app_whatsapp_setup');
+  if (error) throw setupReadError(error);
+  return (data ?? []) as WhatsAppDraft[];
+}
+
+function setupReadError(error: unknown): WhatsAppSetupLoadError {
+  const code = (error as { code?: string }).code ?? '';
+  if (code === '42501') return new WhatsAppSetupLoadError('not_allowed', 'This account cannot manage WhatsApp lines.');
+  if (code === '42883' || code === 'PGRST202' || code === '42P01') return new WhatsAppSetupLoadError('not_set_up', 'WhatsApp line setup is not installed for this company yet.');
+  return new WhatsAppSetupLoadError('unavailable', 'WhatsApp line setup could not be read.');
+}
+
+/** The company's line drafts and the pairing tenant. Call only for holders of Technical `connections.manage`. */
 export async function loadWhatsAppDrafts(): Promise<WhatsAppDraft[]> {
   if (!supabase) throw new WhatsAppSetupLoadError('unavailable', 'The database is not configured.');
   const { data, error } = await supabase.rpc('app_whatsapp_setup');
-  if (error) {
-    const code = (error as { code?: string }).code ?? '';
-    if (code === '42501') throw new WhatsAppSetupLoadError('not_allowed', 'This account cannot manage WhatsApp lines.');
-    if (code === '42883' || code === 'PGRST202' || code === '42P01') throw new WhatsAppSetupLoadError('not_set_up', 'WhatsApp line setup is not installed for this company yet.');
-    throw new WhatsAppSetupLoadError('unavailable', 'WhatsApp line setup could not be read.');
-  }
+  if (error) throw setupReadError(error);
   await readWhatsAppTenant();
   return (data ?? []) as WhatsAppDraft[];
 }

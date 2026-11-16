@@ -5,7 +5,7 @@ import { useAccessStore, useHas } from '@/lib/access/useAccess';
 import type { WorkspaceMember } from '@/lib/access/types';
 import { Phone, ShieldCheck, Save, Plus, MessageCircle } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
-import { loadWhatsAppDrafts, saveWhatsAppDraft, setWhatsAppPairing, WhatsAppSetupLoadError } from '@/lib/whatsappSetup/client';
+import { loadWhatsAppDrafts, loadWhatsAppLines, saveWhatsAppDraft, setWhatsAppPairing, WhatsAppSetupLoadError } from '@/lib/whatsappSetup/client';
 import { activateWahaLine } from '@/lib/waha/client';
 import { emptySalesDraft, normalizeWhatsAppPhone, validOwnSession, whatsappStructure, type WhatsAppDraft } from '@/lib/whatsappSetup/config';
 import WahaConnectionCard from './WahaConnectionCard';
@@ -16,8 +16,10 @@ export type SetupServices = {
   save: (draft: WhatsAppDraft) => Promise<WhatsAppDraft>;
   setPairing: (draft: WhatsAppDraft, enabled: boolean) => Promise<WhatsAppDraft>;
   activate: (session: string) => Promise<WhatsAppDraft>;
+  /** The lines alone, for Sales `lines.assign` holders who may not manage connections. */
+  loadLines?: () => Promise<WhatsAppDraft[]>;
 };
-const liveServices: SetupServices = { load: loadWhatsAppDrafts, save: saveWhatsAppDraft, setPairing: setWhatsAppPairing, activate: activateWahaLine };
+const liveServices: SetupServices = { load: loadWhatsAppDrafts, loadLines: loadWhatsAppLines, save: saveWhatsAppDraft, setPairing: setWhatsAppPairing, activate: activateWahaLine };
 
 /** Why the setup could not be read, in words that say what to do: "not set up" is the company's state, "not allowed" this person's. */
 export function setupLoadMessage(err: unknown, ar: boolean): string {
@@ -77,6 +79,7 @@ export default function WhatsAppSetupPanel({ services = liveServices }: { servic
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
     finally { setSaving(null); }
   };
+  if (!canConnect && canAssignOwner) return <LineOwnersView services={services} ar={ar} />;
   if (!canConnect) {
     return <section className="max-w-5xl space-y-5" dir={ar ? 'rtl' : 'ltr'} aria-label="WhatsApp connection setup">
       <WhatsAppReadiness isAr={ar} />
@@ -112,6 +115,34 @@ export default function WhatsAppSetupPanel({ services = liveServices }: { servic
     </div>)}
     <button className="rounded-xl px-4 py-3 border border-sand bg-white disabled:opacity-50 flex gap-2 items-center" disabled={!ready || drafts.some(d => d.version === 0)} onClick={() => setDrafts(rows => [...rows,{...emptySalesDraft(),expected_phone:null,session_name: rows.some(d => d.session_name === 'app_operations') ? `app_operations_${rows.length+1}` : 'app_operations',purpose:'operations',label_ar:'العمليات',label_en:'Operations'}])}><Plus size={16}/>{ar ? 'إضافة خط آخر' : 'Add another line'}</button>
     <div className="card p-5"><h3 className="font-bold flex gap-2 items-center"><ShieldCheck size={18}/>{ar ? 'الخطوة التالية' : 'Next step'}</h3><ol className="list-decimal list-inside text-sm space-y-2 mt-3"><li>{ar ? 'تجهيز خادم اتصال مستقل للشركة.' : 'Configure the company’s independent gateway.'}</li><li>{ar ? 'تسجيل رقم الشركة والتحقق من تطابقه عند الربط.' : 'Record the company number and verify it during pairing.'}</li><li>{ar ? 'اختبار رسالة واردة وصادرة ثم تفعيل استخدام الخط.' : 'Test one incoming and outgoing message, then activate the line.'}</li></ol><p className="text-xs mt-3 text-charcoal/60">{ar ? 'تصل الرسائل إلى سجل العميل وتُنشأ مهام الرد وفق نظام المبيعات. مساعد المشاريع مجهز، وينتظر ربط النظام واختبار الردود قبل التفعيل.' : 'Messages join client history and create reply work through Sales. The project assistant is prepared and awaits connection and reply testing before activation.'}</p></div>
+  </section>;
+}
+
+/** Sales `lines.assign` without `connections.manage`: the company's sales lines, read-only, each with its owner picker. */
+function LineOwnersView({ services, ar }: { services: SetupServices; ar: boolean }) {
+  const [lines, setLines] = useState<WhatsAppDraft[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void (services.loadLines ?? loadWhatsAppLines)().then((all) => {
+      if (alive) setLines(all.filter((row) => row.provider !== 'meta_cloud' && row.purpose === 'sales' && row.version > 0));
+    }).catch((err: unknown) => { if (alive) { setLines([]); setError(setupLoadMessage(err, ar)); } });
+    return () => { alive = false; };
+  }, [services, ar]);
+  const setOwner = (session: string, owner: string | null) => setLines((rows) => (rows ?? []).map((row) => row.session_name === session ? { ...row, owner_user_id: owner } : row));
+  return <section className="max-w-5xl space-y-5" dir={ar ? 'rtl' : 'ltr'} aria-label="WhatsApp line owners">
+    <WhatsAppReadiness isAr={ar} />
+    <p role="status" className="card p-4 text-sm">{ar
+      ? 'يمكنك هنا تحديد صاحب كل خط مبيعات. فتح الخطوط وربطها وإيقافها يحتاج صلاحية «إدارة الاتصالات».'
+      : 'Here you can choose who owns each sales line. Opening, pairing and pausing lines needs the “Manage connections” permission.'}</p>
+    {error && <p role="alert" className="card p-4 text-sm">{error}</p>}
+    {lines === null && !error && <p role="status" className="text-sm">{ar ? 'جارٍ تحميل الخطوط…' : 'Loading lines…'}</p>}
+    {lines !== null && !error && lines.length === 0 && <p className="card p-4 text-sm">{ar ? 'لا توجد خطوط مبيعات محفوظة بعد.' : 'No sales lines have been saved yet.'}</p>}
+    {(lines ?? []).map((line) => <div key={line.session_name} className="card p-5 space-y-3">
+      <div className="flex items-center gap-2"><Phone size={19}/><h3 className="font-bold">{(ar ? line.label_ar : line.label_en) || line.session_name}</h3>
+        <span className="text-xs ms-auto" dir="ltr">{line.expected_phone ?? (ar ? 'بلا رقم بعد' : 'No number yet')}</span></div>
+      <LineOwnerPicker draft={line} ar={ar} onSaved={(owner) => setOwner(line.session_name, owner)} />
+    </div>)}
   </section>;
 }
 

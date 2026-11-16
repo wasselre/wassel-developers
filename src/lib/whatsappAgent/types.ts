@@ -13,7 +13,7 @@ export interface AgentPolicy extends AssistantSettings {
     max_turns: number;
     version: number;
     runtime_enabled?: boolean;
-    /** The emergency stop (migration 20261116410100): when it was last pressed, who wrote meanwhile, follow-ups that fell due. */
+    /** The emergency stop (migration 20261116900000): when it was last pressed, who wrote meanwhile, follow-ups that fell due. */
     stopped_at?: string | null;
     stop_handovers?: number;
     late_followups?: number;

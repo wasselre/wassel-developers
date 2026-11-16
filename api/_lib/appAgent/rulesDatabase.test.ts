@@ -177,7 +177,7 @@ describe('what the runtime reads', () => {
   });
 });
 
-describe('review round 1 (migration 20261116410100)', () => {
+describe('review round 1 (migration 20261116900000)', () => {
   const save = async (p: unknown, f: unknown = null) => { const v = await version(); return as(PEOPLE.manager, () => call('app_wa_agent_rules_save', p, f, v)); };
   it('refuses an added word under three letters that would match anywhere, and keeps whole phrases', async () => {
     const v = await version();

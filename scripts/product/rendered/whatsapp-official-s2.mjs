@@ -6,7 +6,7 @@
  * English, and checks: no sideways scroll, tap sizes (44 on a phone, 40 on a computer), contrast and text size, no
  * browser dropdown or date box, Latin digits, no request to another origin, and the flows (what remains is counted,
  * missing settings are named and wrap, a failed check offers a retry, the Meta link opens in a new tab with
- * noopener, no wallet wording, and a person without the usage permission is told so). Exits 1 on failure.
+ * noopener, no wallet wording, marketing first and free replies apart, setting names that break only at underscores with a copy button, and a failed count with a retry). Exits 1 on failure.
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -126,12 +126,22 @@ async function checkReadiness(page, origin, width, lang) {
   await open(page, origin, width, `lang=${lang}&state=waiting`);
   await page.locator('.readiness-item').first().waitFor({ state: 'visible' });
   const words = await page.locator('main').textContent();
-  const remaining = ar ? 'بقيت 3 بنود قبل تفعيل التسجيل.' : '3 items remain before sign-up can be switched on.';
+  const remaining = ar ? 'بقي بندان قبل تفعيل التسجيل.' : '2 items remain before sign-up can be switched on.';
   if (!words.includes(remaining)) throw new Error(`${label}: the summary does not count what remains`);
   if (await page.locator('.readiness-item').count() !== 6) throw new Error(`${label}: expected six readiness items`);
   for (const name of ['APP_WHATSAPP_LINE_SERVICE_KEY', 'VITE_WA_CLOUD_CONFIG_ID', 'APP_WHATSAPP_CONTROL_URL']) {
     if (!words.includes(name)) throw new Error(`${label}: the missing setting ${name} is not named`);
   }
+  // The exchange row waiting on those settings does not repeat them.
+  const exchange = page.locator('.readiness-item').nth(2);
+  if (await exchange.locator('.readiness-name').count()) throw new Error(`${label}: the exchange row repeats setting names`);
+  // A setting name breaks only after an underscore, and has its own copy button.
+  const names = page.locator('.readiness-name');
+  if (await names.count() !== 3) throw new Error(`${label}: expected three named settings, found ${await names.count()}`);
+  const wrapping = await names.first().locator('bdi').evaluate((el) => getComputedStyle(el).overflowWrap);
+  if (wrapping !== 'normal') throw new Error(`${label}: setting names may break mid-word (${wrapping})`);
+  if (await page.getByRole('button', { name: ar ? 'نسخ اسم الإعداد APP_WHATSAPP_LINE_SERVICE_KEY' : 'Copy the setting name APP_WHATSAPP_LINE_SERVICE_KEY' }).count() !== 1) throw new Error(`${label}: no copy button for a setting name`);
+  if (/هذا النشر|this deployment/i.test(words)) throw new Error(`${label}: says «this deployment» instead of where to enter settings`);
   // A long setting name wraps inside its card instead of running off a narrow phone.
   const spill = await page.locator('.readiness-item li').evaluateAll((items) => items.filter((item) => {
     const card = item.closest('.readiness-item').getBoundingClientRect();
@@ -158,10 +168,13 @@ async function checkBroadcasts(page, origin, width, lang) {
   const ar = lang === 'ar';
   const label = `s2-broadcasts-${width}-${lang}`;
   await open(page, origin, width, `lang=${lang}&screen=broadcasts`);
-  const paid = ar ? 'الرسائل المدفوعة' : 'Paid messages';
+  const paid = ar ? 'الرسائل المدفوعة لدى ميتا في' : 'Paid messages at Meta in';
   await page.getByText(paid).waitFor({ state: 'visible' });
+  await page.locator('.spend-marketing').waitFor({ state: 'visible' });
   const words = await page.locator('main').textContent();
-  if (!words.includes('253')) throw new Error(`${label}: the paid message count is missing`);
+  const headline = (await page.locator('.spend-marketing').textContent()).trim();
+  if (headline !== (ar ? 'تسويقية: 212' : 'Marketing: 212')) throw new Error(`${label}: the headline is «${headline}», not the marketing count`);
+  if (!words.includes(ar ? 'ردود العملاء والرسائل المجانية (لا تُحسب): 380' : 'Customer replies and other free messages (not charged): 380')) throw new Error(`${label}: free replies are not kept apart`);
   if (!words.includes(ar ? 'لا تحجز وصل أي مبلغ' : 'Wassel holds no amount')) throw new Error(`${label}: route 3 is not said in words`);
   if (/(wallet|محفظ)/i.test(words)) throw new Error(`${label}: wallet wording on a route-3 screen`);
   const link = page.locator('a.spend-meta-link');
@@ -172,11 +185,11 @@ async function checkBroadcasts(page, origin, width, lang) {
   }
   const basics = await checkBasics(page, label, width);
 
-  await open(page, origin, width, `lang=${lang}&screen=broadcasts&use=off`);
-  const told = ar ? 'أعداد الرسائل تحتاج صلاحية عرض استهلاك واتساب' : 'The message counts need the WhatsApp usage permission.';
+  await open(page, origin, width, `lang=${lang}&screen=broadcasts&spend=failed`);
+  const told = ar ? 'تعذّر تحميل رسائل هذا الشهر. لم يتغيّر شيء. أعد المحاولة.' : 'This month’s messages could not be loaded. Nothing changed. Try again.';
   await page.getByText(told).waitFor({ state: 'visible' });
-  if ((await page.locator('main').textContent()).includes(paid)) throw new Error(`${label}: counts shown without the usage permission`);
-  await checkBasics(page, `${label}-no-use`, width);
+  if (await page.locator('a.spend-meta-link').count() !== 1) throw new Error(`${label}: the Meta link is gone when counts fail`);
+  await checkBasics(page, `${label}-spend-failed`, width);
   return basics;
 }
 

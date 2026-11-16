@@ -1,6 +1,6 @@
 // Sales V1 S2 local preview: the official sign-up readiness card and Broadcasts with Meta spend
 // (route 3), on sample data with no database and no network. ?lang=en, ?state=waiting|ready|failed,
-// ?use=off (no WhatsApp usage permission), ?screen=readiness|broadcasts.
+// ?spend=failed, ?screen=readiness|broadcasts.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -32,7 +32,7 @@ const READINESS: Record<string, Readiness> = {
     items: [
       { key: 'secrets', state: 'missing', missing: ['APP_WHATSAPP_LINE_SERVICE_KEY'] },
       { key: 'settings', state: 'missing', missing: ['VITE_WA_CLOUD_CONFIG_ID', 'APP_WHATSAPP_CONTROL_URL'] },
-      { key: 'exchange', state: 'missing', missing: ['APP_WHATSAPP_CONTROL_URL', 'APP_WHATSAPP_LINE_SERVICE_KEY'] },
+      { key: 'exchange', state: 'waiting', detail: { needs_settings: true } },
       { key: 'webhook', state: 'ready', detail: { verify_answers: true, inbound_on: true, callback_fits: true } },
       { key: 'migrations', state: 'ready', detail: { files: [{ file: '20261112700600_whatsapp_cloud_signup.sql', applied: true }, { file: '20261112700700_whatsapp_cloud_bsuid_threads.sql', applied: true }] } },
       { key: 'switches', state: 'waiting', detail: { signup: false, service_signup: false } },
@@ -73,11 +73,14 @@ function query(table: string) {
   return builder;
 }
 const RPC: Record<string, (args: Row) => unknown> = {
-  app_whatsapp_usage_month: ({ p_month }) => ({ month: p_month, lines: [{ line: 'official_sales', kind: 'official', label_ar: 'الخط الرسمي', label_en: 'Official line', meta_marketing: 212, meta_utility: 41, meta_authentication: 0, meta_service: 380, billable_count: 253 }] }),
+  app_whatsapp_broadcast_spend_month: ({ p_month }) => params.get('spend') === 'failed' ? (() => { throw new Error('Preview: set to fail.'); })() : ({ month: p_month, paid: { marketing: 212, utility: 41, authentication: 0, other: 0 }, paid_total: 253, free_total: 380, unknown_total: 0 }),
 };
 const database = {
   from: (table: string) => query(table),
-  rpc: (name: string, args: Row = {}) => Promise.resolve(RPC[name] ? { data: structuredClone(RPC[name]!(args)), error: null } : { data: null, error: { message: `The preview does not simulate ${name}.` } }),
+  rpc: (name: string, args: Row = {}) => {
+    try { return Promise.resolve(RPC[name] ? { data: structuredClone(RPC[name]!(args)), error: null } : { data: null, error: { message: `The preview does not simulate ${name}.` } }); }
+    catch (error) { return Promise.resolve({ data: null, error: { message: error instanceof Error ? error.message : String(error) } }); }
+  },
   auth: { getSession: async () => ({ data: { session: { access_token: 'preview' } }, error: null }) },
 } as unknown as SupabaseClient;
 setPreviewBackend({ database, capability: { ...whatsappCloudCapability, inboundEnabled: true, sendingEnabled: true, templateSendingEnabled: true, broadcastsEnabled: true } });
@@ -95,7 +98,7 @@ const me: MyAccess = {
   user_id: id(1), is_owner: false, kinds: [], model_grants: [],
   workspaces: [
     { id: id(20), kind: 'sales', name_en: 'Sales', name_ar: 'المبيعات', member: true, can_configure: false, permissions },
-    { id: id(21), kind: 'technical', name_en: 'Technical', name_ar: 'التقنية', member: true, can_configure: false, permissions: params.get('use') === 'off' ? { 'whatsapp.official.connect': 'all' } : { 'whatsapp.official.connect': 'all', 'whatsapp.usage.view': 'all' } },
+    { id: id(21), kind: 'technical', name_en: 'Technical', name_ar: 'التقنية', member: true, can_configure: false, permissions: { 'whatsapp.official.connect': 'all' } },
   ],
 } as unknown as MyAccess;
 useAccessStore.setState({ me, status: 'ready', error: '' });

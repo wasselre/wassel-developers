@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clientPageKind, placeName, recordPageKind, registerSectionNames, resetSectionNames, shellPlace } from './shellTrail';
-import { phoneFit, useFrameDrawsTitle, WorkspaceFrame, WorkspaceSectionBar, type WorkspaceTab } from './WorkspaceFrame';
+import { phoneFit, phoneShown, useFrameDrawsTitle, WorkspaceFrame, WorkspaceSectionBar, type WorkspaceTab } from './WorkspaceFrame';
 import { Heading as PmHeading } from '@/pages/PropertyManagement/parts';
 import { Heading as HrHeading } from '@/pages/HR/parts';
 import { Heading as LegalHeading } from '@/pages/Legal/parts';
@@ -184,6 +184,18 @@ describe('WorkspaceSectionBar (P6)', () => {
     expect(phoneFit({ widths, gap: 4, chrome: 10, room: 150, more: 104 })).toEqual({ slots: 1, tight: true });
     // Even when every tab would fit, a phone shows three plus «المزيد».
     expect(phoneFit({ widths, gap: 4, chrome: 10, room: 2000, more: 104 }).slots).toBe(3);
+  });
+
+  it('keeps the open section on screen: it takes the last visible slot, measured at its own width (ST-UI-10)', () => {
+    const widths = [70, 80, 120, 60, 200, 60];
+    // Open is the fifth (200 px): beside 70 + 80 and «المزيد» it needs 70+80+200 + 2 gaps + 10 + 104 = 472.
+    expect(phoneFit({ widths, gap: 4, chrome: 10, room: 480, more: 104, open: 4 })).toEqual({ slots: 3, tight: false });
+    // Without room for three, two: 70 + the open 200 + 1 gap + 10 + 104 = 388.
+    expect(phoneFit({ widths, gap: 4, chrome: 10, room: 400, more: 104, open: 4 })).toEqual({ slots: 2, tight: false });
+    expect(phoneShown(['a', 'b', 'c', 'd', 'e', 'f'], 3, 4)).toEqual(['a', 'b', 'e']);
+    expect(phoneShown(['a', 'b', 'c', 'd', 'e', 'f'], 2, 4)).toEqual(['a', 'e']);
+    expect(phoneShown(['a', 'b', 'c', 'd', 'e', 'f'], 3, 1)).toEqual(['a', 'b', 'c']);
+    expect(phoneShown(['a', 'b', 'c', 'd'], 3, -1)).toEqual(['a', 'b', 'c']);
   });
 
   it('measures every tab, «المزيد» included, before the first paint on a phone', () => {

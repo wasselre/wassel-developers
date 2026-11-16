@@ -219,18 +219,21 @@ async function checkFrame(page, label, width, lang, section) {
   if (facts.barLabel !== barLabel) throw new Error(`${label}: the section bar is named «${facts.barLabel}», expected «${barLabel}»`);
   const expected = SECTIONS.map((s) => `/procurement/${s.id}`);
   const hrefs = facts.tabs.map((tab) => tab.href);
-  if (hrefs.join() !== expected.slice(0, hrefs.length).join()) throw new Error(`${label}: section links ${hrefs.join(', ')} are not the sections in order`);
+  // The sections in order; on a phone an open section later than those shown takes the last slot (ST-UI-10).
+  const openIndex = SECTIONS.findIndex((s) => s.id === section.id);
+  const order = (list) => (openIndex >= hrefs.length ? [...list.slice(0, hrefs.length - 1), list[openIndex]] : list.slice(0, hrefs.length));
+  if (hrefs.join() !== order(expected).join()) throw new Error(`${label}: section links ${hrefs.join(', ')} are not the sections in order`);
   if (phone) {
     if (hrefs.length > 3 || !facts.more) throw new Error(`${label}: a phone shows ${hrefs.length} sections and ${facts.more ? 'a' : 'no'} «المزيد» (P6.1)`);
   } else if (hrefs.length !== SECTIONS.length || facts.more) {
     throw new Error(`${label}: a computer shows ${hrefs.length} of ${SECTIONS.length} sections${facts.more ? ' and «المزيد»' : ''} (P6.2)`);
   }
   const names = facts.tabs.map((tab) => tab.text);
-  const words = SECTIONS.slice(0, names.length).map((s) => s[lang]);
+  const words = order(SECTIONS.map((s) => s[lang]));
   if (names.join('|') !== words.join('|')) throw new Error(`${label}: section names ${names.join('|')}, expected ${words.join('|')}`);
   const current = facts.tabs.filter((tab) => tab.current).map((tab) => tab.href);
-  const inBar = hrefs.includes(`/procurement/${section.id}`);
-  if (inBar ? current.join() !== `/procurement/${section.id}` : !(current.length === 0 && facts.more?.current)) {
+  // The open section is always on the bar and marked there, never only through «المزيد» (ST-UI-10).
+  if (current.join() !== `/procurement/${section.id}` || facts.more?.current) {
     throw new Error(`${label}: the open section is not the one marked current (${current.join(', ') || (facts.more?.current ? '«المزيد»' : 'none')})`);
   }
   if (facts.h1.length !== 1) throw new Error(`${label}: one-h1 found ${facts.h1.length}: ${facts.h1.map((h) => h.text).join(' | ')}`);

@@ -10,7 +10,9 @@
  *   - the phone bar is 56 px with the menu (or back, on a record page, named for where it goes) and at most two icons;
  *     sign out and language are not in it but in the account sheet, which works;
  *   - the section bar never scrolls sideways: every tab shows on a computer, at most three plus «المزيد» on a phone,
- *     the open one always shown and marked; «المزيد» opens the rest and a pick opens that section;
+ *     the open one always shown and marked, a sand fill on a computer too (never an underline), and on a phone in
+ *     the last visible slot when it comes later in the order; «المزيد» opens the rest and a pick opens that section
+ *     and takes that slot;
  *   - at 320 and 350 px as well, whatever DESIGN_PHONE_WIDTH is, every workspace bar stays inside the screen with
  *     nothing cut and 44×44 taps, and the page never scrolls sideways (DS-SHELL-350);
  *   - every control in the bar and the section bar is at least 44×44 on a phone and 40 px tall on a computer; text
@@ -459,12 +461,17 @@ async function checkScreen(browser, { screen, framed, record, tabs, active, back
         // at its natural width, and the next one as a copy of a shown tab, without letting the page re-render.
         let nextWouldFit = false;
         const names = JSON.parse(document.querySelector('[data-tabs]')?.getAttribute('data-tabs') || '[]');
-        if (more && shown.length < 3 && names[shown.length]) {
+        // When the open section sits in the last slot out of order (ST-UI-10), one more slot would hold the one it
+        // displaced, the next in order before it.
+        const lastText = shown[shown.length - 1]?.textContent?.trim();
+        const swapped = names.indexOf(lastText) > shown.length - 1;
+        const nextName = names[swapped ? shown.length - 1 : shown.length];
+        if (more && shown.length < 3 && nextName) {
           const frame = document.querySelector('.shell-tabs');
           frame.classList.add('shell-tabs--measuring');
           const probe = list.lastElementChild.cloneNode(true);
           probe.querySelector('a').classList.remove('shell-tabs__tab--current');
-          probe.querySelector('span').textContent = names[shown.length];
+          probe.querySelector('span').textContent = nextName;
           list.appendChild(probe);
           const style = getComputedStyle(list);
           const chrome = ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'].reduce((sum, side) => sum + parseFloat(style[side]), 0);
@@ -482,6 +489,16 @@ async function checkScreen(browser, { screen, framed, record, tabs, active, back
           shown: shown.length,
           current: shown.filter((tab) => tab.getAttribute('aria-current') === 'page').map((tab) => tab.getAttribute('href')),
           moreCurrent: more?.getAttribute('aria-current') === 'page',
+          // How the open section is marked: a sand fill, never an underline (ST-UI-8).
+          open: (() => {
+            const tab = shown.find((element) => element.getAttribute('aria-current') === 'page');
+            if (!tab) return null;
+            const style = getComputedStyle(tab);
+            const after = getComputedStyle(tab, '::after');
+            const line = (after.content !== 'none' && parseFloat(after.borderBottomWidth) >= 2 && after.borderBottomColor !== 'rgba(0, 0, 0, 0)')
+              || (parseFloat(style.borderBottomWidth) >= 2 && style.borderBottomColor !== 'rgba(0, 0, 0, 0)');
+            return { background: style.backgroundColor, radius: parseFloat(style.borderTopLeftRadius), underline: line, visible: tab.getBoundingClientRect().width > 0 };
+          })(),
           outside: shown.filter((tab) => { const r = tab.getBoundingClientRect(); return r.left < listRect.left - 1 || r.right > listRect.right + 1; }).map((tab) => tab.textContent),
           ellipsis: shown.filter((tab) => { const span = tab.querySelector('span'); return span && span.scrollWidth > span.clientWidth + 1; }).map((tab) => tab.textContent),
           more: Boolean(more),
@@ -492,9 +509,15 @@ async function checkScreen(browser, { screen, framed, record, tabs, active, back
       if (bar.outside.length) throw new Error(`${label}: tabs outside the bar: ${bar.outside.join(', ')}`);
       if (bar.ellipsis.length) throw new Error(`${label}: tab names cut: ${bar.ellipsis.join(', ')}`);
       const href = `/${screen === 'sales' || screen === 'simple' ? 'sales-workspace' : screen === 'property' || screen === 'property-today' ? 'property-management' : screen}/${active}`;
-      // The open section is marked once: its tab, or «المزيد» when it sits in the sheet (the order never changes).
-      const marked = bar.current.length === 1 ? bar.current[0] === href && !bar.moreCurrent : bar.current.length === 0 && phone && bar.moreCurrent;
-      if (!marked) throw new Error(`${label}: open tab ${JSON.stringify(bar.current)}${bar.moreCurrent ? ' and «المزيد»' : ''}, expected ${href}`);
+      // The open section is marked once, on its own tab, which is always on screen: on a phone it takes the last
+      // visible slot rather than hide behind «المزيد» (ST-UI-10, P4.5).
+      const marked = bar.current.length === 1 && bar.current[0] === href && !bar.moreCurrent && bar.open?.visible;
+      if (!marked) throw new Error(`${label}: open tab ${JSON.stringify(bar.current)}${bar.moreCurrent ? ' and «المزيد»' : ''}, expected ${href} on screen`);
+      // Every workspace marks its open section with a sand fill and a 12 px corner on a computer, and sand on a phone;
+      // never the underline of the tabs inside a page (ST-UI-8, B1.3, P6.4).
+      if (bar.open.background !== 'rgb(232, 217, 192)' || bar.open.underline || (!phone && bar.open.radius < 12)) {
+        throw new Error(`${label}: the open section is ${JSON.stringify(bar.open)}, not a sand fill${phone ? '' : ' with a 12 px corner'} without an underline`);
+      }
       if (phone) {
         if (bar.shown > 3) throw new Error(`${label}: ${bar.shown} tabs on a phone, at most 3 (P6.1)`);
         if (tabs > bar.shown !== bar.more) throw new Error(`${label}: «المزيد» ${bar.more ? 'shown' : 'missing'} for ${tabs} sections and ${bar.shown} shown`);
@@ -632,16 +655,22 @@ async function checkMoreSheet(browser, lang) {
   const picked = (await last.textContent())?.trim();
   await last.click();
   await sheet.waitFor({ state: 'detached', timeout: TIMEOUT });
-  // The section opens (its title), «المزيد» carries the mark and the row keeps its order (SHELL-R1-01).
+  // The section opens (its title) and takes the bar's last visible slot, marked there; the ones before it keep their
+  // order, «المزيد» is not marked, and the sheet holds the one it displaced (ST-UI-10, SHELL-R1-01).
   await page.waitForFunction((name) => document.querySelector('main h1')?.textContent?.trim() === name, picked, { timeout: TIMEOUT });
-  await page.waitForFunction(() => document.querySelector('.shell-tabs__more')?.getAttribute('aria-current') === 'page', undefined, { timeout: TIMEOUT });
+  await page.waitForFunction((name) => document.querySelector('.shell-tabs__tab[aria-current="page"]')?.textContent?.trim() === name, picked, { timeout: TIMEOUT });
   await barSettled(page);
-  const after = await page.locator('.shell-tabs__tab').allTextContents();
-  if (after.join('|') !== order.join('|')) throw new Error(`${label}: the row changed order after a pick: ${order.join(', ')} -> ${after.join(', ')}`);
+  const after = (await page.locator('.shell-tabs__tab').allTextContents()).map((text) => text.trim());
+  const kept = after.slice(0, -1);
+  if (after[after.length - 1] !== picked || kept.join('|') !== order.slice(0, kept.length).map((text) => text.trim()).join('|')) {
+    throw new Error(`${label}: after a pick the row is ${after.join(', ')}, expected the first of ${order.join(', ')} then ${picked}`);
+  }
+  if (await page.locator('.shell-tabs__more[aria-current="page"]').count()) throw new Error(`${label}: «المزيد» is marked while the open section is on the bar`);
   await page.locator('.shell-tabs__more').click();
   await sheet.waitFor({ state: 'visible', timeout: TIMEOUT });
-  const marked = await sheet.locator('.shell-tabs__sheet-item[aria-current="page"]').allTextContents();
-  if (marked.length !== 1 || marked[0].trim() !== picked) throw new Error(`${label}: the sheet marks ${JSON.stringify(marked)}, expected ${picked}`);
+  const marked = await sheet.locator('.shell-tabs__sheet-item[aria-current="page"]').count();
+  const inSheet = (await sheet.locator('.shell-tabs__sheet-item').allTextContents()).map((text) => text.trim());
+  if (marked || inSheet.includes(picked)) throw new Error(`${label}: the sheet still holds or marks ${picked}`);
   await close(opened, label);
   return label;
 }
@@ -773,13 +802,17 @@ async function checkNarrowBar(browser, { screen }, width, lang) {
   const { page } = opened;
   const facts = await page.evaluate(() => {
     const strip = document.querySelector('.shell-tabs')?.getBoundingClientRect();
+    const open = document.querySelector('.shell-tabs__tab[aria-current="page"]')?.getBoundingClientRect();
     return {
+      open: open ? { left: open.left, right: open.right, width: open.width } : null,
       page: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
       viewport: window.innerWidth,
       strip: strip ? { left: strip.left, right: strip.right } : null,
     };
   });
   if (!facts.strip) throw new Error(`${label}: no section bar`);
+  // The open section is on screen at the narrowest widths too, not behind «المزيد» (ST-UI-10).
+  if (!facts.open || facts.open.width < 1 || facts.open.left < -1 || facts.open.right > facts.viewport + 1) throw new Error(`${label}: the open section is not on screen`);
   if (facts.page > facts.viewport) throw new Error(`${label}: no-sideways-scroll ${facts.page} > ${facts.viewport}`);
   if (facts.strip.left < -1 || facts.strip.right > facts.viewport + 1) {
     throw new Error(`${label}: the section bar runs past the screen (${Math.round(facts.strip.left)}..${Math.round(facts.strip.right)} of ${facts.viewport})`);

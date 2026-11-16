@@ -8,7 +8,8 @@
  *   - every Studio page: no row of two or more links to the strip's other sections outside the strip; at most one
  *     tab-like row (a nav, tablist or pill row) under the strip; the strip marks the page's own section; the page
  *     never scrolls sideways (F7) and is drawn in the language's direction (A3);
- *   - the strip itself: one row, nothing cut, 44 px on a phone (3 + «المزيد», P6.1); on a computer 16 px bold, 40 px,
+ *   - the strip itself: one row, nothing cut, 44 px on a phone (3 + «المزيد», P6.1) with the open section always on
+ *     screen (in the last slot when it comes later); on a computer 16 px bold, 40 px,
  *     the open section a sand fill with a 12 px corner and no underline, so only a page's own tabs are underlined;
  *   - the writer and the designer: their one sub-view switch (البطاقات | ملفات الكتابة; التصاميم | ملفات التصميم)
  *     with the open view marked: underlined on a computer; on a phone the strip's own segmented style (a white
@@ -218,8 +219,8 @@ async function checkPage(page, origin, width, lang, spec) {
   const problems = [];
   if (nav.dir !== (lang === 'ar' ? 'rtl' : 'ltr')) problems.push(`drawn ${nav.dir || 'without a direction'}`);
   const section = SECTION[spec.section][lang];
-  const inSheet = nav.openInMore && !nav.stripLabels.includes(section);
-  if (nav.open !== section && !inSheet) problems.push(`the strip marks «${nav.open ?? (nav.openInMore ? 'المزيد' : 'nothing')}», not «${section}»`);
+  // The open section is always on the strip, at 320 too, never behind «المزيد» (ST-UI-10, ST-BW-5).
+  if (nav.open !== section || nav.openInMore) problems.push(`the strip marks «${nav.open ?? (nav.openInMore ? 'المزيد' : 'nothing')}», not «${section}» on screen`);
   const phone = width < 768;
   // The strip: one row, nothing cut, 44 px on a phone (B3.2, P6.1, P6.3); on a computer 16 px bold, 40 px, its open
   // section a sand fill with a 12 px corner and no underline, so only a page's own tabs are underlined (B1.3, P6.4).

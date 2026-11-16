@@ -2,9 +2,11 @@
  * The one section bar of every workspace on the standard frame (Sales, HR, Property management, Legal, Finance,
  * Procurement), and the title of a section that does not draw its own (SPEC P6, F2, B2.4, B3.2, A1).
  *
- * - Computer: underline tabs, every one visible, wrapping to a second line; never a sideways scroll (P6.2, P6.3).
+ * - Computer: every section visible, wrapping to a second line, never a sideways scroll (P6.2, P6.3); the open one is
+ *   a sand fill, so the bar never looks like the underline tabs inside a page (P6.4, B1.3).
  * - Phone: a segmented control of at most three sections plus «المزيد», which opens the rest in a sheet (P6.1).
- *   Fewer show when three do not fit the width, and the open section is always one of them.
+ *   Fewer show when three do not fit the width, and the open section is always one of them: when it comes later in
+ *   the order it takes the last visible slot (P4.5).
  * - Tabs are links (A2), the open one marked with aria-current; text is earth or shade on white or sand (A1), and the
  *   open phone tab is sand with an earth outline, never an earth fill that reads as a main button (P1.2, B1.3).
  * - Taps are 44 px on a phone and 40 px on a computer (B3.2).
@@ -59,9 +61,12 @@ const PHONE_SLOTS = 3;
 /**
  * How many phone tabs show (SHELL-R1-01): `widths` are every tab's natural width in order, `gap` and `chrome` the
  * list's gap and its padding plus border, `room` the width the bar may use, `more` the «المزيد» button with its gap.
+ * `open` is the open section's index: when it falls behind «المزيد» it takes the last visible slot (`phoneShown`), so
+ * the row is measured with its width there (ST-UI-10, P4.5).
  */
-export function phoneFit({ widths, gap, chrome, room, more }: { widths: number[]; gap: number; chrome: number; room: number; more: number }) {
-  const row = (count: number) => widths.slice(0, count).reduce((sum, value) => sum + value, 0) + gap * Math.max(0, count - 1) + chrome;
+export function phoneFit({ widths, gap, chrome, room, more, open = -1 }: { widths: number[]; gap: number; chrome: number; room: number; more: number; open?: number }) {
+  const shownWidths = (count: number) => (open >= count ? [...widths.slice(0, count - 1), widths[open]!] : widths.slice(0, count));
+  const row = (count: number) => shownWidths(count).reduce((sum, value) => sum + value, 0) + gap * Math.max(0, count - 1) + chrome;
   const fits = (width: number) => width <= room + 0.5;
   // Three or fewer always show together, tighter when they must; never with «المزيد».
   if (widths.length <= PHONE_SLOTS) return { slots: widths.length, tight: !fits(row(widths.length)) };
@@ -70,6 +75,12 @@ export function phoneFit({ widths, gap, chrome, room, more }: { widths: number[]
     if (fits(row(count) + more)) return { slots: count, tight: false };
   }
   return { slots: 1, tight: true };
+}
+
+/** The phone tabs shown in `slots`: the first ones in order, the open one in the last slot when it would be hidden. */
+export function phoneShown<T>(tabs: readonly T[], slots: number, open: number): T[] {
+  if (open < slots || open >= tabs.length) return tabs.slice(0, slots);
+  return [...tabs.slice(0, slots - 1), tabs[open]!];
 }
 
 function follow(href: string, navigate: (href: string) => void) {
@@ -111,11 +122,12 @@ export function WorkspaceSectionBar({ label, tabs, active, tools }: {
   //    drawn tighter (14 px, 6 px padding, a name on two lines where still too wide, an ellipsis only for a single
   //    word wider than its tab), as the simple view's switch always was.
   //  - More than three: as many of the first three as fit beside «المزيد» (P6.1), whose width is taken off the row
-  //    first. The order never changes; when the open section is in the
-  //    sheet, «المزيد» is marked as the current place.
+  //    first. The order never changes, except that an open section later than those takes the last visible slot
+  //    (ST-UI-10), so it is always on screen; «المزيد» is marked current only if it ever holds the open one.
   const [width, setWidth] = useState(() => (typeof window === 'undefined' ? 0 : window.innerWidth));
   const [fonts, setFonts] = useState(0);
-  const fitFor = [width, fonts, language, names].join('|');
+  const openIndex = tabs.findIndex((tab) => tab.key === active);
+  const fitFor = [width, fonts, language, names, openIndex].join('|');
   const measuring = narrow && layout?.key !== fitFor;
   useEffect(() => {
     if (!narrow || typeof window === 'undefined') return;
@@ -136,7 +148,7 @@ export function WorkspaceSectionBar({ label, tabs, active, tools }: {
     const navGap = parseFloat(getComputedStyle(nav).columnGap) || 0;
     const widths = [...list.children].map((item) => item.getBoundingClientRect().width);
     const more = moreRef.current ? moreRef.current.getBoundingClientRect().width + navGap : 0;
-    const { slots, tight } = phoneFit({ widths, gap, chrome, room: nav.clientWidth, more });
+    const { slots, tight } = phoneFit({ widths, gap, chrome, room: nav.clientWidth, more, open: openIndex });
     setLayout({ key: fitFor, slots, tight });
   });
   // DS-SHELL-350: a tight row keeps each tab at least as wide as its longest word, so names take a second line before
@@ -152,8 +164,9 @@ export function WorkspaceSectionBar({ label, tabs, active, tools }: {
   const tight = narrow && !measuring && layout!.tight;
   const squeeze = tight && Boolean(layout!.squeeze);
   const needsMore = narrow && (measuring ? tabs.length > PHONE_SLOTS : slots < tabs.length);
-  const shown = tabs.slice(0, slots);
-  const rest = narrow && !measuring ? tabs.slice(slots) : [];
+  // The open section is never behind «المزيد»: it takes the last visible slot, as the standard Tabs do (P4.5).
+  const shown = narrow && !measuring ? phoneShown(tabs, slots, openIndex) : tabs.slice(0, slots);
+  const rest = narrow && !measuring ? tabs.filter((tab) => !shown.includes(tab)) : [];
   const currentInMore = rest.some((tab) => tab.key === active);
 
   const go = (href: string) => {

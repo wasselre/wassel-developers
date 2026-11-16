@@ -74,25 +74,21 @@
   flex: 0 0 auto;
 }
 
-/* Computer: underline tabs, all visible, wrapping to a second line (P6.2). */
+/*
+ * Computer: every section visible, wrapping to a second line, never a sideways scroll (P6.2, P6.3). The open section is
+ * a sand fill with a 12 px corner (B1.3 selected fills, B3.3), as on a phone and as the side menu marks its workspace
+ * (F1): this bar is the workspace's navigation, so it never takes the underline of the tabs that switch views of one
+ * thing inside a page (P6.4, standard Tabs).
+ */
 .shell-tabs--computer .shell-tabs__list {
   flex-wrap: wrap;
-  gap: 0 var(--standard-space-16);
-  border-bottom: 1px solid var(--standard-border-20);
+  gap: var(--standard-space-4) var(--standard-space-8);
 }
 
 .shell-tabs--computer .shell-tabs__tab {
-  position: relative;
   min-height: var(--standard-tap-computer);
-  padding: 0 var(--standard-space-4);
-}
-
-.shell-tabs--computer .shell-tabs__tab::after {
-  position: absolute;
-  inset-inline: 0;
-  inset-block-end: -1px;
-  border-bottom: 3px solid transparent;
-  content: '';
+  padding: 0 var(--standard-space-12);
+  border-radius: var(--standard-radius-12);
 }
 
 .shell-tabs--computer .shell-tabs__tab:hover {
@@ -100,11 +96,8 @@
 }
 
 .shell-tabs--computer .shell-tabs__tab--current {
+  background: var(--standard-sand);
   color: var(--standard-shade);
-}
-
-.shell-tabs--computer .shell-tabs__tab--current::after {
-  border-color: var(--standard-earth);
 }
 
 .shell-tabs--computer .shell-tabs__tools :is(button, a) {

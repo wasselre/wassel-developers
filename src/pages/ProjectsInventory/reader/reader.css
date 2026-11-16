@@ -77,7 +77,8 @@
 .reader__note {
   margin: 0;
   font-size: var(--standard-text-13);
-  color: var(--standard-quiet);
+  /* Shade, not quiet: quiet text on white measured 4.13:1 in the rendered check, under the 4.5 needed. */
+  color: var(--standard-shade);
 }
 .reader__problem {
   margin: 0;
@@ -95,7 +96,7 @@
 .reader__calc {
   margin-inline-start: var(--standard-space-4);
   font-size: var(--standard-text-13);
-  color: var(--standard-quiet);
+  color: var(--standard-shade);
 }
 .reader__fields {
   display: grid;
@@ -105,7 +106,7 @@
 .reader__field-note {
   margin: var(--standard-space-4) 0 0;
   font-size: var(--standard-text-13);
-  color: var(--standard-quiet);
+  color: var(--standard-shade);
 }
 .reader__field-problem {
   margin: var(--standard-space-4) 0 0;

@@ -116,9 +116,12 @@ export function DesignerHome() {
           </button>
         </section>
       )}
-      <StudioFilters label={s.text("حالة التصاميم", "The designs' status")} on={on} onChange={setOn} noun={DESIGNS}
-        filters={(["work", "approved"] as Section[]).map((k) => ({ key: k, label: k === "work" ? s.text("قيد العمل", "In progress") : s.text("معتمدة", "Approved"), count: inSection(k).length }))}
-        shown={shown.length} total={list.length} />
+      {/* No status row over an empty list, as on the cards. */}
+      {list.length > 0 && (
+        <StudioFilters label={s.text("حالة التصاميم", "The designs' status")} on={on} onChange={setOn} noun={DESIGNS}
+          filters={(["work", "approved"] as Section[]).map((k) => ({ key: k, label: k === "work" ? s.text("قيد العمل", "In progress") : s.text("معتمدة", "Approved"), count: inSection(k).length }))}
+          shown={shown.length} total={list.length} />
+      )}
       {designs.data && !shown.length && <StudioEmpty title={s.text("لا تصاميم هنا", "No designs here")} description={s.text("اختر كلمات معتمدة وملف تصميم معتمدًا لتبدأ.", "Choose approved words and an approved design profile to start.")} />}
       <div className="app-grid cards">
         {shown.map((x) => (

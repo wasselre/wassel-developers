@@ -9,7 +9,7 @@ import ConfirmModal from "@/components/ui/ConfirmModal";
 import { NOT_IN_PLAN } from "@/lib/aiPlanText";
 import { ErrorNotice, Status, dateText, useStudio } from "../../StudioWorkspace";
 import { useAct, useLoad } from "../common";
-import { brochuresText, matchProjects, pagesText, reasonText } from "./reasons";
+import { brochuresText, matchProjects, pagesText, reasonText, unlessOff } from "./reasons";
 
 const BROCHURE_STATUS: Record<BrochureStatus, { ar: string; en: string; tone: string }> = {
   queued: { ar: "في الانتظار", en: "Queued", tone: "neutral" },
@@ -80,10 +80,14 @@ export function BrochuresPage() {
   const s = useStudio();
   const canMake = useHas("marketing", "studio.brochure_make");
   const canRelease = useHas("marketing", "studio.brochure_release");
-  const overview = useLoad(() => (canMake ? brochureApi.overview() : Promise.resolve(null)), [canMake]);
+  // ST-BW-7: a read refused because the designer is not switched on («brochures_off», 409) is not a failure to show in
+  // red: the sand note below says it once.
+  const [offRefused, setOffRefused] = useState(false);
+  const quiet = <T,>(read: Promise<T>, instead: T) => unlessOff(read, instead, () => setOffRefused(true));
+  const overview = useLoad(() => (canMake ? quiet(brochureApi.overview(), null) : Promise.resolve(null)), [canMake]);
   // Everyone who opens the page learns whether the designer is on and in the plan.
-  const status = useLoad(() => (!canMake && canRelease ? brochureApi.status() : Promise.resolve(null)), [canMake, canRelease]);
-  const waiting = useLoad(() => (canRelease ? brochureApi.waiting() : Promise.resolve(null)), [canRelease]);
+  const status = useLoad(() => (!canMake && canRelease ? quiet(brochureApi.status(), null) : Promise.resolve(null)), [canMake, canRelease]);
+  const waiting = useLoad(() => (canRelease ? quiet(brochureApi.waiting(), { brochures: [], covers: {} }) : Promise.resolve(null)), [canRelease]);
   const { busy, run: act } = useAct();
   const { confirmCost, costDialog } = useAiCostConfirm();
   const [project, setProject] = useState(s.project || "");
@@ -107,8 +111,8 @@ export function BrochuresPage() {
   const o = overview.data;
   const sw = o ?? status.data;
   const latestRun = o?.runs[0] ?? null;
-  const run = useLoad(() => (latestRun?.status === "types_ready" ? brochureApi.run(latestRun.id) : Promise.resolve(null)), [latestRun?.id, latestRun?.status]);
-  const off = sw ? !sw.enabled || !sw.switched_on : false;
+  const run = useLoad(() => (latestRun?.status === "types_ready" ? quiet(brochureApi.run(latestRun.id), null) : Promise.resolve(null)), [latestRun?.id, latestRun?.status]);
+  const off = offRefused || (sw ? !sw.enabled || !sw.switched_on : false);
   const notOffered = sw?.in_plan === false;
   const offText = s.text("مصمم البروشورات غير مفعّل لهذه الشركة بعد.", "The brochure designer is not switched on for this company yet.");
   const blockedText = notOffered ? s.text(NOT_IN_PLAN.ar, NOT_IN_PLAN.en) : off ? offText : undefined;
@@ -116,7 +120,7 @@ export function BrochuresPage() {
     ? s.text("أضف هاتف الشركة أو بريدها أو عنوانها في «ملف الشركة» أولًا؛ فالغلاف الأخير للبروشور يطبعها، ولا يُرسل بروشور بدونها.",
       "Add the company's phone, email or address in the Company profile first: a brochure's back cover prints them, and none is sent without them.")
     : undefined;
-  const loading = (canMake && !o && !overview.error) || (canRelease && !waiting.data && !waiting.error) || (!canMake && canRelease && !status.data && !status.error);
+  const loading = !offRefused && ((canMake && !o && !overview.error) || (canRelease && !waiting.data && !waiting.error) || (!canMake && canRelease && !status.data && !status.error));
   const manyProjects = s.data.projects.length > 7;
   const projects = useMemo(() => matchProjects(s.data.projects, manyProjects ? filter : "", project, manyProjects ? 7 : 50), [s.data.projects, filter, project, manyProjects]);
   const profiles = (o?.profiles ?? []).filter((p) => p.status === "draft" || p.status === "approved");

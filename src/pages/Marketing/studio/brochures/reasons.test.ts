@@ -1,7 +1,8 @@
 // AI-24 r1: the brochure page's words. Arabic counting, translated failures (never the worker's text),
 // and the project search beyond seven projects.
-import { describe, expect, it } from "vitest";
-import { REASON, brochuresText, matchProjects, pagesText, reasonText } from "./reasons";
+import { describe, expect, it, vi } from "vitest";
+import { WriterError } from "@/lib/studioWriter/client";
+import { REASON, brochuresText, matchProjects, pagesText, reasonText, unlessOff } from "./reasons";
 
 describe("brochure words", () => {
   it("counts pages and brochures in Arabic", () => {
@@ -21,5 +22,21 @@ describe("brochure words", () => {
     expect(matchProjects(all, "north", "", 7).every((p) => p.project_name.startsWith("North"))).toBe(true);
     expect(matchProjects(all, "NORTH", "p3", 7)[0]!.id).toBe("p3");
     expect(matchProjects(all, "", "", 7)).toHaveLength(7);
+  });
+});
+
+describe("unlessOff (ST-BW-7)", () => {
+  it("turns «brochures_off» into the quiet value and reports it once", async () => {
+    const onOff = vi.fn();
+    const off = new WriterError("The brochure designer is not switched on for this company yet.", "مصمم البروشورات غير مفعّل لهذه الشركة بعد.", "brochures_off");
+    await expect(unlessOff(Promise.reject(off), { brochures: [] }, onOff)).resolves.toEqual({ brochures: [] });
+    expect(onOff).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps every other failure", async () => {
+    const onOff = vi.fn();
+    await expect(unlessOff(Promise.reject(new WriterError("x", null, "not_ready")), null, onOff)).rejects.toThrow("x");
+    await expect(unlessOff(Promise.reject(new Error("network")), null, onOff)).rejects.toThrow("network");
+    expect(onOff).not.toHaveBeenCalled();
   });
 });

@@ -42,9 +42,12 @@ export function DesignProfilesPage() {
       </div>
       <DesignerViews />
       <ErrorNotice error={profiles.error ?? versions.error ?? covers.error} />
-      <StudioFilters label={s.text("حالة الملفات", "The profiles' status")} on={on} onChange={setAsked} noun={PROFILES}
-        filters={(["waiting", "approved", "archived"] as Section[]).map((k) => ({ key: k, label: labels[k], count: inSection(k).length }))}
-        shown={shown.length} total={list.length} />
+      {/* No status row over an empty list, as on the cards. */}
+      {list.length > 0 && (
+        <StudioFilters label={s.text("حالة الملفات", "The profiles' status")} on={on} onChange={setAsked} noun={PROFILES}
+          filters={(["waiting", "approved", "archived"] as Section[]).map((k) => ({ key: k, label: labels[k], count: inSection(k).length }))}
+          shown={shown.length} total={list.length} />
+      )}
       {profiles.data && !shown.length && <StudioEmpty title={s.text("لا ملفات هنا", "No profiles here")} description={s.text("ارفع تصاميم الشركة السابقة واطلب القراءة، ثم اختر الأنواع التي تصبح ملفات.", "Upload the company's past designs and ask for a reading, then pick the types that become profiles.")} />}
       <div className="app-grid cards">
         {shown.map((p) => {

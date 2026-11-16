@@ -4,6 +4,7 @@
  */
 import { NOT_IN_PLAN } from "@/lib/aiPlanText";
 import type { ReasonKind } from "@/lib/studioBrochures/client";
+import { WriterError } from "@/lib/studioWriter/client";
 
 export const REASON: Record<ReasonKind, { ar: string; en: string }> = {
   not_in_plan: NOT_IN_PLAN,
@@ -47,4 +48,16 @@ export function matchProjects<T extends { id: string; project_name: string }>(al
   const hits = q ? all.filter((p) => p.project_name.toLocaleLowerCase().includes(q)) : all;
   const first = hits.filter((p) => p.id === chosen);
   return [...first, ...hits.filter((p) => p.id !== chosen)].slice(0, limit);
+}
+
+/**
+ * A read the endpoint refuses because the brochure designer is not switched on («brochures_off», 409) gives `instead`
+ * and calls `onOff`, so the page says it once in its sand note rather than also as a red failure (ST-BW-7). Any
+ * other failure still fails.
+ */
+export function unlessOff<T>(read: Promise<T>, instead: T, onOff: () => void): Promise<T> {
+  return read.catch((e: unknown) => {
+    if (e instanceof WriterError && e.code === "brochures_off") { onOff(); return instead; }
+    throw e;
+  });
 }

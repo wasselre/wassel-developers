@@ -53,9 +53,12 @@ export function ProfilesPage() {
       </div>
       <WriterViews />
       <ErrorNotice error={profiles.error} />
-      <StudioFilters label={s.text("حالة الملفات", "The profiles' status")} on={on} onChange={setAsked} noun={PROFILES}
-        filters={(["waiting", "approved", "archived"] as Section[]).map((k) => ({ key: k, label: labels[k], count: inSection(k).length }))}
-        shown={shown.length} total={list.length} />
+      {/* No status row over an empty list, as on the cards. */}
+      {list.length > 0 && (
+        <StudioFilters label={s.text("حالة الملفات", "The profiles' status")} on={on} onChange={setAsked} noun={PROFILES}
+          filters={(["waiting", "approved", "archived"] as Section[]).map((k) => ({ key: k, label: labels[k], count: inSection(k).length }))}
+          shown={shown.length} total={list.length} />
+      )}
       {profiles.data && !shown.length && <StudioEmpty title={s.text("لا ملفات هنا", "No profiles here")} description={s.text("تعلّم ملفاً من منشورات الشركة، أو عدّل أحد الملفات الجاهزة.", "Learn a profile from the company's posts, or edit one of the starter profiles.")} />}
       <div className="app-grid cards">
         {shown.map((p) => <ProfileTile key={p.id} p={p} version={(versions.data ?? []).find((v) => v.profile_id === p.id && v.version === p.current_version)} />)}

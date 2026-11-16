@@ -13,7 +13,7 @@ const waiting: Readiness = {
   items: [
     { key: 'secrets', state: 'missing', missing: ['APP_WHATSAPP_LINE_SERVICE_KEY'] },
     { key: 'settings', state: 'ready', missing: [] },
-    { key: 'exchange', state: 'failed', detail: { reason: 'unreachable' } },
+    { key: 'exchange', state: 'waiting', detail: { needs_settings: true } },
     { key: 'webhook', state: 'ready', detail: { verify_answers: true, inbound_on: true, callback_fits: true } },
     { key: 'migrations', state: 'ready', detail: { files: [{ file: 'a', applied: true }, { file: 'b', applied: true }] } },
     { key: 'switches', state: 'waiting', detail: { signup: false } },
@@ -33,9 +33,12 @@ describe('official sign-up readiness card', () => {
   it('counts what remains and names the missing setting, never a value', async () => {
     const view = await mount(async () => waiting);
     const words = text(view.root);
-    expect(words).toContain('2 items remain before sign-up can be switched on.');
+    expect(words).toContain('1 item remains before sign-up can be switched on.');
     expect(words).toContain('APP_WHATSAPP_LINE_SERVICE_KEY');
-    expect(words).toContain('It does not answer. It may not be deployed yet.');
+    expect(words).toContain('Waiting: it can be checked once the settings above are entered.');
+    expect(words).toContain('in the site hosting settings (Vercel)');
+    expect(words).not.toMatch(/this deployment/i);
+    expect(view.root.findAllByProps({ 'aria-label': 'Copy the setting name APP_WHATSAPP_LINE_SERVICE_KEY' }).filter((node) => node.type === 'button')).toHaveLength(1);
     expect(words).toContain('Off. It is switched on last');
     expect(view.root.findAllByType('select')).toHaveLength(0);
   });
@@ -52,6 +55,6 @@ describe('official sign-up readiness card', () => {
     expect(text(view.root)).toContain('The check could not run. Nothing was changed. Try again.');
     const retry = view.root.findAllByType('button').find((node) => text(node).includes('Try again'));
     await act(async () => { retry!.props.onClick(); await Promise.resolve(); await Promise.resolve(); });
-    expect(text(view.root)).toContain('2 items remain');
+    expect(text(view.root)).toContain('1 item remains');
   });
 });

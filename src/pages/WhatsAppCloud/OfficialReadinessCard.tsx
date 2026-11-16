@@ -1,7 +1,7 @@
 // Settings → WhatsApp → Official lines: is everything in place to switch official sign-up on?
 // Reads GET /api/whatsapp/cloud-line?view=readiness. It names the settings to enter, never a value.
 import { useCallback, useEffect, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { Copy, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
 import { FailedState, LoadingShapes } from '@/components/ui/standard/States';
@@ -20,7 +20,7 @@ const CHIP: Record<ReadinessState, { tone: StatusTone; en: string; ar: string }>
 
 function title(item: ReadinessItem, t: T): string {
   switch (item.key) {
-    case 'secrets': return t('The three secrets on this deployment', 'الأسرار الثلاثة في هذا النشر');
+    case 'secrets': return t('The three secrets in the site hosting settings (Vercel)', 'الأسرار الثلاثة في إعدادات استضافة الموقع (Vercel)');
     case 'settings': return t("Meta's public ids and the exchange service address", 'معرّفات ميتا العامة وعنوان خدمة التبادل');
     case 'exchange': return t('Exchange service on Wassel control', 'خدمة التبادل في مركز تحكم وصل');
     case 'webhook': return t("Meta's webhook check", 'فحص ميتا لعنوان استقبال الرسائل');
@@ -34,20 +34,21 @@ function line(item: ReadinessItem, t: T): string {
   switch (item.key) {
     case 'secrets':
       return item.state === 'ready' ? t('All three are entered. Their values are never shown here.', 'الثلاثة مُدخلة. لا تظهر قيمها هنا أبداً.')
-        : t('Enter the missing ones in this deployment’s settings, then check again.', 'أدخل الناقص منها في إعدادات هذا النشر ثم أعد الفحص.');
+        : t('Enter the missing ones in the site hosting settings (Vercel), then check again.', 'أدخل الناقص منها في إعدادات استضافة الموقع (Vercel) ثم أعد الفحص.');
     case 'settings':
-      return item.state === 'ready' ? t('All are set.', 'كلها مضبوطة.') : t('Set the missing ones in this deployment’s settings.', 'اضبط الناقص منها في إعدادات هذا النشر.');
+      return item.state === 'ready' ? t('All are set.', 'كلها مضبوطة.') : t('Set the missing ones in the site hosting settings (Vercel).', 'اضبط الناقص منها في إعدادات استضافة الموقع (Vercel).');
     case 'exchange':
       if (item.state === 'ready') return t('Reachable, accepts this company’s key, and the exchange is on.', 'تردّ، وتقبل مفتاح هذه الشركة، والتبادل مفعّل فيها.');
-      if (item.state === 'waiting') return t('Reachable and accepts this company’s key; its exchange switch is still off.', 'تردّ وتقبل مفتاح هذه الشركة، ومفتاح التبادل فيها ما زال مطفأ.');
+      if (item.state === 'waiting' && detail.needs_settings) return t('Waiting: it can be checked once the settings above are entered.', 'بالانتظار: تُفحص بعد إدخال الإعدادات أعلاه.');
+      if (item.state === 'waiting') return t('Reachable and accepts this company’s key; its exchange switch is still off in Wassel control (Supabase).', 'تردّ وتقبل مفتاح هذه الشركة، ومفتاح التبادل فيها ما زال مطفأ في مركز تحكم وصل (Supabase).');
       if (detail.reason === 'key_refused') return t('It answered but refused this company: the signing key does not match, or the company is not registered with its address.', 'ردّت ورفضت هذه الشركة: مفتاح التوقيع غير مطابق، أو الشركة غير مسجلة بعنوانها.');
       if (detail.reason === 'unreachable') return t('It does not answer. It may not be deployed yet.', 'لا تردّ. ربما لم تُنشر بعد.');
-      return detail.reachable ? t('It answers, but these are not entered there yet:', 'تردّ، لكن هذه غير مُدخلة فيها بعد:') : t('This deployment is missing:', 'ينقص هذا النشر:');
+      return t('It answers, but these are not entered in Wassel control (Supabase) yet:', 'تردّ، لكن هذه غير مُدخلة في مركز تحكم وصل (Supabase) بعد:');
     case 'webhook':
-      if (item.state === 'ready') return t('This deployment answers Meta’s check with its verify token.', 'يجيب هذا النشر فحص ميتا برمز التحقق الخاص به.');
-      if (item.state === 'missing') return t('Missing before Meta can check:', 'ينقص قبل أن تفحص ميتا:');
+      if (item.state === 'ready') return t('The site answers Meta’s check with its verify token.', 'يجيب الموقع فحص ميتا برمز التحقق الخاص به.');
+      if (item.state === 'missing') return t('Missing in the site hosting settings (Vercel) before Meta can check:', 'ينقص في إعدادات استضافة الموقع (Vercel) قبل أن تفحص ميتا:');
       if (detail.inbound_on === false) return t('Receiving on official lines is switched off.', 'الاستقبال على الخطوط الرسمية مطفأ.');
-      if (detail.callback_fits === false) return t('This deployment’s address is too long for Meta (200 characters at most).', 'عنوان هذا النشر أطول مما تقبله ميتا (200 حرف على الأكثر).');
+      if (detail.callback_fits === false) return t('The site’s address is too long for Meta (200 characters at most).', 'عنوان الموقع أطول مما تقبله ميتا (200 حرف على الأكثر).');
       return t('The check did not answer as Meta expects.', 'لم يجب الفحص كما تتوقع ميتا.');
     case 'migrations': {
       const files = Array.isArray(detail.files) ? detail.files as Array<{ applied: boolean | null }> : [];
@@ -77,7 +78,8 @@ export default function OfficialReadinessCard({ ar, load = loadOfficialReadiness
   }, [load]);
   useEffect(() => { void check().catch(() => undefined); }, [check]);
 
-  const remaining = readiness ? readiness.items.filter((item) => item.key !== 'switches' && item.state !== 'ready').length : 0;
+  // A row waiting only on settings named in another row is not a separate thing to do.
+  const remaining = readiness ? readiness.items.filter((item) => item.key !== 'switches' && item.state !== 'ready' && !item.detail?.needs_settings).length : 0;
   const summary = !readiness ? '' : readiness.signup_on ? t('Official sign-up is on.', 'التسجيل الرسمي مفعّل.')
     : readiness.ready_to_switch_on ? t('Everything is in place. Sign-up can be switched on once Meta approves.', 'كل شيء جاهز. يمكن تفعيل التسجيل بعد موافقة ميتا.')
       : t(`${remaining} ${remaining === 1 ? 'item remains' : 'items remain'} before sign-up can be switched on.`, `${remaining === 1 ? 'بقي بند واحد' : remaining === 2 ? 'بقي بندان' : `بقيت ${remaining} بنود`} قبل تفعيل التسجيل.`);
@@ -100,7 +102,7 @@ export default function OfficialReadinessCard({ ar, load = loadOfficialReadiness
             </div>
             <p className="mt-1 text-base leading-7" style={{ color: lineColors.earth }}>{line(item, t)}</p>
             {!!item.missing?.length && <ul className="mt-2 flex flex-wrap gap-2" aria-label={t('Settings to enter', 'إعدادات للإدخال')}>
-              {item.missing.map((name) => <li key={name} className="max-w-full rounded-xl px-3 py-1 text-base [overflow-wrap:anywhere]" style={{ background: lineColors.sand, color: lineColors.shade }}><bdi dir="ltr">{name}</bdi></li>)}
+              {item.missing.map((name) => <SettingName key={name} name={name} t={t} />)}
             </ul>}
           </li>;
         })}
@@ -109,3 +111,25 @@ export default function OfficialReadinessCard({ ar, load = loadOfficialReadiness
     </div>}
   </LinePanel>;
 }
+
+/** A setting's name, broken only after an underscore, with a 44 px button that copies the name (never a value). */
+function SettingName({ name, t }: { name: string; t: T }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+  const parts = name.split('_');
+  const copy = () => {
+    void navigator.clipboard?.writeText(name).then(() => setCopied(true), () => undefined);
+  };
+  return <li className="readiness-name flex max-w-full items-center gap-1 rounded-xl ps-3 text-base" style={{ background: lineColors.sand, color: lineColors.shade }}>
+    <bdi dir="ltr" className="min-w-0 py-2">{parts.map((part, index) => <span key={index}>{part}{index < parts.length - 1 && <>_<wbr /></>}</span>)}</bdi>
+    <button type="button" onClick={copy} aria-label={t(`Copy the setting name ${name}`, `نسخ اسم الإعداد ${name}`)}
+      className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2" style={{ color: lineColors.earth }}>
+      {copied ? <span className="px-2 text-sm font-bold" role="status">{t('Copied', 'نُسخ')}</span> : <Copy size={20} aria-hidden="true" />}
+    </button>
+  </li>;
+}
+

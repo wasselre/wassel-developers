@@ -41,7 +41,8 @@ function settingsItem(deps: ReadinessDeps): ReadinessItem {
 }
 
 function exchangeItem(health: ControlHealth): ReadinessItem {
-  if (health.state === 'not_configured') return { key: 'exchange', state: 'missing', missing: health.missing };
+  // Only this company's own settings are missing: the settings rows name them; this row waits on them.
+  if (health.state === 'not_configured') return { key: 'exchange', state: 'waiting', detail: { needs_settings: true } };
   if (health.state === 'unreachable') return { key: 'exchange', state: 'failed', detail: { reason: 'unreachable' } };
   if (health.state === 'key_refused') return { key: 'exchange', state: 'failed', detail: { reason: 'key_refused' } };
   const missing = [...(health.meta_app_id ? [] : ['META_APP_ID']), ...(health.meta_app_secret ? [] : ['META_APP_SECRET'])];

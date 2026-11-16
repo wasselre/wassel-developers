@@ -51,6 +51,12 @@ describe('official sign-up readiness', () => {
     expect(result.ready_to_switch_on).toBe(false);
   });
 
+  it('an exchange row waiting only on this company’s settings names nothing twice', async () => {
+    const result = await officialReadiness(deps({ health: async () => ({ state: 'not_configured', missing: ['APP_WHATSAPP_CONTROL_URL'] }) }));
+    expect(result.items.find((item) => item.key === 'exchange')).toEqual({ key: 'exchange', state: 'waiting', detail: { needs_settings: true } });
+    expect(result.ready_to_switch_on).toBe(false);
+  });
+
   it('a migration not applied, or not readable, holds readiness', async () => {
     const missing = await officialReadiness(deps({ migration: async (file) => file === SIGNUP_MIGRATIONS[0] }));
     expect(missing.items.find((item) => item.key === 'migrations')?.state).toBe('missing');

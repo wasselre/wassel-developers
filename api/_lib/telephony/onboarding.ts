@@ -1,21 +1,19 @@
-// /api/telephony/onboarding: automatic Hatif onboarding through Hatif's Partner API (Sales V1 S6, docs/calling.md).
-// Served only while config/telephony.json `partnerOnboarding.enabled` (and the calling capability) are on, which they
-// are not: Wassel holds no partner key yet. Every action checks its own Technical permission here and again in SQL.
-import { isolatedHandler } from '../_lib/isolation.js';
-import { AuthError, jsonError, withAuth } from '../_lib/auth.js';
-import { makeServiceClient } from '../_lib/serviceClient.js';
-import { requirePermission, type Need } from '../_lib/workspaceAccess.js';
-import { requireModule, type ModuleGateResult } from '../_lib/modules.js';
-import { telephonyCallerClient, type RpcClient } from '../_lib/telephony/database.js';
-import { parseTelephonyCredentials } from '../_lib/telephony/providers.js';
+// Automatic Hatif onboarding through Hatif's Partner API (Sales V1 S6, docs/calling.md), served by the calling entry
+// point as POST /api/telephony/connection?flow=onboarding. It answers only while config/telephony.json
+// `partnerOnboarding.enabled` and the calling capability are both on, which they are not: Wassel holds no partner key
+// yet. Every action checks its own Technical permission here and again in SQL.
+import { AuthError, jsonError } from '../auth.js';
+import { makeServiceClient } from '../serviceClient.js';
+import { requirePermission, type Need } from '../workspaceAccess.js';
+import { requireModule, type ModuleGateResult } from '../modules.js';
+import { telephonyCallerClient, type RpcClient } from './database.js';
+import { parseTelephonyCredentials } from './providers.js';
 import {
   createLiveHatifPartner, HatifPartnerError, NUMBER_REGIONS, NUMBER_TYPES, quoteExpired, quotePaid,
   type BusinessSize, type HatifPartnerApi, type HatifPartnerFailure, type NumberRegion, type NumberType, type RegistrationDetails, type WorkspaceKey,
-} from '../_lib/telephony/hatifPartner.js';
-import { telephony } from '../../config/runtimeBindings.js';
-import { telephonyOnboardingEnabled } from '../../src/lib/isolation/telephony.js';
-
-export const config = { runtime: 'edge', regions: ['bom1'] };
+} from './hatifPartner.js';
+import { telephony } from '../../../config/runtimeBindings.js';
+import { telephonyOnboardingEnabled } from '../../../src/lib/isolation/telephony.js';
 
 export type OnboardingDependencies = {
   requireModule: (key: string) => Promise<ModuleGateResult>;
@@ -261,8 +259,11 @@ export async function onboardingAction(req: Request, deps: OnboardingDependencie
   }
 }
 
-async function handler(req: Request): Promise<Response> {
-  return withAuth(req, () => onboardingAction(req));
-}
+/** The query flag that sends a calling request to the onboarding flow. */
+export const ONBOARDING_FLOW = 'onboarding';
 
-export default isolatedHandler(handler, '/api/telephony/onboarding');
+/** Refuses as a switched-off capability does unless the onboarding switch and the calling capability are on. */
+export async function onboardingRoute(req: Request, deps: OnboardingDependencies = liveDependencies, enabled = telephonyOnboardingEnabled()): Promise<Response> {
+  if (!enabled) return respond({ error: 'Automatic Hatif onboarding is switched off.', code: 'CAPABILITY_DISABLED' }, 503);
+  return onboardingAction(req, deps);
+}

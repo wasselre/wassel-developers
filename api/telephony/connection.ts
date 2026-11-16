@@ -4,6 +4,7 @@ import { makeServiceClient } from '../_lib/serviceClient.js';
 import { requirePermission, type Need } from '../_lib/workspaceAccess.js';
 import { requireModule, type ModuleGateResult } from '../_lib/modules.js';
 import { telephonyCallerClient, type RpcClient } from '../_lib/telephony/database.js';
+import { ONBOARDING_FLOW, onboardingRoute } from '../_lib/telephony/onboarding.js';
 import { hatifProvider, maqsamAgents, parseTelephonyCredentials, telephonyProviderFailure, TelephonyProviderError, type TelephonyAgent, type TelephonyCredentials } from '../_lib/telephony/providers.js';
 
 export const config = { runtime: 'edge', regions: ['bom1'] };
@@ -130,6 +131,8 @@ export async function connectionAction(req: Request, deps: ConnectionDependencie
 }
 
 async function handler(req: Request): Promise<Response> {
+  // Automatic Hatif onboarding (S6) shares this entry point; it has its own switch, checked in onboardingRoute.
+  if (new URL(req.url).searchParams.get('flow') === ONBOARDING_FLOW) return withAuth(req, () => onboardingRoute(req));
   return withAuth(req, () => connectionAction(req));
 }
 

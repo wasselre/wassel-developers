@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthError } from '../auth.js';
-import { onboardingAction, type OnboardingDependencies } from '../../telephony/onboarding.js';
+import { onboardingAction, onboardingRoute, type OnboardingDependencies } from './onboarding.js';
 import { createFakeHatifPartner, FAKE_CODE, type FakeHatifPartner } from './hatifPartnerFake.js';
 import type { RpcClient } from './database.js';
 
@@ -41,7 +41,7 @@ function setup(partner: FakeHatifPartner | null = createFakeHatifPartner(), over
   };
   return { deps, applied, vault, serviceRpc, callerRpc, handles };
 }
-const post = (body: unknown) => new Request('https://app.invalid/api/telephony/onboarding', { method: 'POST', headers: { Authorization: 'Bearer synthetic' }, body: JSON.stringify(body) });
+const post = (body: unknown) => new Request('https://app.invalid/api/telephony/connection?flow=onboarding', { method: 'POST', headers: { Authorization: 'Bearer synthetic' }, body: JSON.stringify(body) });
 const call = async (deps: OnboardingDependencies, body: Record<string, unknown>) => {
   const response = await onboardingAction(post(body), deps);
   return { status: response.status, body: await response.json() as Record<string, unknown> };
@@ -50,6 +50,16 @@ const call = async (deps: OnboardingDependencies, body: Record<string, unknown>)
 beforeEach(() => vi.restoreAllMocks());
 
 describe('Hatif onboarding endpoint', () => {
+  it('answers as a switched-off capability while the onboarding switch is off', async () => {
+    const { deps, serviceRpc } = setup();
+    const response = await onboardingRoute(post({ action: 'status' }), deps);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: 'CAPABILITY_DISABLED' });
+    expect(deps.requireModule).not.toHaveBeenCalled();
+    expect(serviceRpc).not.toHaveBeenCalled();
+    expect((await onboardingRoute(post({ action: 'status' }), deps, true)).status).toBe(200);
+  });
+
   it('refuses outside the calling module before permission or database work', async () => {
     const { deps, serviceRpc } = setup(undefined, { requireModule: vi.fn(async () => ({ ok: false as const, status: 403 as const, code: 'MODULE_NOT_IN_PLAN' as const })) });
     expect((await call(deps, { action: 'register', ...details })).status).toBe(403);

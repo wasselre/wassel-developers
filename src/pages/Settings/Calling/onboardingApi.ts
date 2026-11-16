@@ -1,7 +1,11 @@
 import { supabase } from '@/lib/supabase';
+import { serviceOn } from '@/lib/services';
+import { telephonyOnboardingEnabled } from '@/lib/isolation/telephony';
 import type { HatifNumberOption, HatifPlanOption, OnboardingState } from './onboarding';
 
-export const ONBOARDING_PATH = '/api/telephony/onboarding';
+/** The onboarding shares the calling entry point (api/telephony/connection.ts) and has its own switch. */
+export const CALLING_PATH = '/api/telephony/connection';
+const ONBOARDING_URL = `${CALLING_PATH}?flow=onboarding`;
 
 export class OnboardingApiError extends Error {
   constructor(public code: string, public status: number, public state: OnboardingState | null, public field: string | null = null) { super(code); }
@@ -12,6 +16,12 @@ export interface OnboardingResponse { state?: OnboardingState; plans?: HatifPlan
 /** The local preview answers through the fake Hatif partner; production always calls the endpoint. */
 export interface OnboardingPreviewBackend { request(action: string, payload: Record<string, unknown>): Promise<OnboardingResponse> }
 let previewBackend: OnboardingPreviewBackend | null = null;
+
+/** Whether this deployment offers automatic Hatif onboarding (config/telephony.json partnerOnboarding). */
+export function onboardingOn(): boolean {
+  if (import.meta.env.DEV && previewBackend) return serviceOn(CALLING_PATH);
+  return serviceOn(CALLING_PATH) && telephonyOnboardingEnabled();
+}
 export function setOnboardingPreviewBackend(next: OnboardingPreviewBackend | null): void {
   if (!import.meta.env.DEV) throw new Error('A stand-in backend is for local previews only.');
   previewBackend = next;
@@ -23,7 +33,7 @@ export async function onboardingRequest(action: string, payload: Record<string, 
   const token = data.session?.access_token;
   let response: Response;
   try {
-    response = await fetch(ONBOARDING_PATH, {
+    response = await fetch(ONBOARDING_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: JSON.stringify({ action, ...payload }),

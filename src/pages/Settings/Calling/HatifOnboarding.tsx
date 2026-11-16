@@ -1,5 +1,5 @@
 // Settings → Calling: open a Hatif account from inside Wassel, step by step (Sales V1 S6). Shown only while
-// /api/telephony/onboarding is served (config/telephony.json partnerOnboarding, off by default). Every step's state
+// the onboarding switch is on (config/telephony.json partnerOnboarding, off by default; onboardingOn()). Every step's state
 // comes from the server, so a reload resumes where the person stopped. Wassel never sees card details: payment and
 // the contract happen on Hatif's own pages, opened in a new tab.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';

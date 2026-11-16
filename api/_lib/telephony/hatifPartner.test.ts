@@ -156,10 +156,11 @@ describe('Hatif Partner egress stays closed', () => {
   it('ships switched off', () => {
     expect(config.partnerOnboarding.enabled).toBe(false);
     expect(telephonyOnboardingEnabled()).toBe(false);
-    expect(telephonyPathEnabled('/api/telephony/onboarding')).toBe(false);
-    expect(telephonyPathEnabled('/api/telephony/onboarding', true, false)).toBe(false);
-    expect(telephonyPathEnabled('/api/telephony/onboarding', false, true)).toBe(false);
-    expect(telephonyPathEnabled('/api/telephony/onboarding', true, true)).toBe(true);
+    expect(telephonyOnboardingEnabled(true, false)).toBe(false);
+    expect(telephonyOnboardingEnabled(false, true)).toBe(false);
+    expect(telephonyOnboardingEnabled(true, true)).toBe(true);
+    // No separate entry point: the onboarding rides on the calling path, behind its own switch.
+    expect(telephonyPathEnabled('/api/telephony/onboarding', true)).toBe(false);
   });
 
   it('has no live allowlist entry: the reviewed permit refuses while off, and the calling permit never covers partner paths', async () => {

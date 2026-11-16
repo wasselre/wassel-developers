@@ -1,6 +1,6 @@
 // The automatic Hatif onboarding screen's model (Sales V1 S6): which step is where, and every failure in plain words.
 // Pure: the screen (HatifOnboarding.tsx) and its tests read this; the server state comes from
-// app_telephony_onboarding_status through /api/telephony/onboarding.
+// app_telephony_onboarding_status through /api/telephony/connection?flow=onboarding.
 
 export type OnboardingStep = 'details' | 'mobile_code' | 'email_code' | 'plan' | 'number' | 'payment' | 'contract' | 'webhook' | 'cancelled';
 

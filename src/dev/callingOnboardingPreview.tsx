@@ -11,7 +11,7 @@ import { setPreviewService } from '@/lib/services';
 import RequireConfigAccess from '@/components/guards/RequireConfigAccess';
 import CallingRoute from '@/pages/Settings/Calling/CallingRoute';
 import { setPreviewBackend } from '@/pages/Settings/Calling/api';
-import { setOnboardingPreviewBackend, ONBOARDING_PATH, type OnboardingResponse } from '@/pages/Settings/Calling/onboardingApi';
+import { setOnboardingPreviewBackend, type OnboardingResponse } from '@/pages/Settings/Calling/onboardingApi';
 import type { OnboardingState, OnboardingView } from '@/pages/Settings/Calling/onboarding';
 import type { CallingConnection } from '@/pages/Settings/Calling/types';
 import { createFakeHatifPartner, FAKE_CODE, type FakeHatifPartner } from '../../api/_lib/telephony/hatifPartnerFake';
@@ -183,7 +183,7 @@ function createServer() {
 
 const initialState = (PREVIEW_STATES as readonly string[]).includes(params.get('state') ?? '') ? params.get('state') as PreviewState : 'none';
 const server = createServer();
-setOnboardingPreviewBackend({ request: (action, payload) => server.request(action, payload) });
+if (params.get('switches') !== 'off') setOnboardingPreviewBackend({ request: (action, payload) => server.request(action, payload) });
 setPreviewBackend({
   async request<T>(action: string): Promise<T> {
     if (action === 'status') { const c = server.connection(); return (c ? [c] : []) as T; }
@@ -197,7 +197,6 @@ setPreviewBackend({
   webhookUrl(connectionId) { return `${window.location.origin}/functions/v1/hatif-call/${connectionId}`; },
 });
 setPreviewService('/api/telephony/connection', true);
-setPreviewService(ONBOARDING_PATH, params.get('switches') !== 'off');
 
 function configure(role: PreviewRole, language: 'ar' | 'en') {
   const permissions: Record<string, GrantScope> = role === 'owner'

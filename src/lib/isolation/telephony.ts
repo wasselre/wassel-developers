@@ -4,15 +4,15 @@ export const telephonyCapability = telephony;
 export type TelephonyProvider = keyof typeof telephony.providers;
 
 /**
- * Automatic Hatif onboarding through Hatif's Partner API (Sales V1 S6). Its own switch, off until Wassel holds a
- * partner key, and only ever on together with the calling capability itself.
+ * Automatic Hatif onboarding through Hatif's Partner API (Sales V1 S6), served by /api/telephony/connection with
+ * ?flow=onboarding. Its own switch, off until Wassel holds a partner key, and only ever on together with the calling
+ * capability itself.
  */
 export function telephonyOnboardingEnabled(enabled = telephony.enabled, onboarding = telephony.partnerOnboarding.enabled): boolean {
   return enabled && onboarding;
 }
 
-export function telephonyPathEnabled(path: string, enabled = telephony.enabled, onboarding = telephony.partnerOnboarding.enabled): boolean {
-  if (path === telephony.partnerOnboarding.apiPath) return telephonyOnboardingEnabled(enabled, onboarding);
+export function telephonyPathEnabled(path: string, enabled = telephony.enabled): boolean {
   return enabled && (telephony.apiPaths as readonly string[]).includes(path);
 }
 

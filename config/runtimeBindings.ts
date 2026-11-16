@@ -35,7 +35,6 @@ export const telephony = {
   },
   "partnerOnboarding": {
     "enabled": false,
-    "apiPath": "/api/telephony/onboarding",
     "industryCode": null,
     "quoteExpirationDays": 7,
     "statusPollSeconds": 20

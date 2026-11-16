@@ -3,14 +3,13 @@ import { Phone } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useHas } from '@/lib/access/useAccess';
 import { usePolled } from '@/lib/whatsappLine/usePolled';
-import { serviceOn } from '@/lib/services';
 import { agentsRequest, connectionRequest, readAppUsers, readCallingHealth } from './api';
 import CallingSettingsPanel from './CallingSettingsPanel';
 import ConnectionOverview from './ConnectionOverview';
 import ConnectionWizard from './ConnectionWizard';
 import StaffMapping from './StaffMapping';
 import HatifOnboarding from './HatifOnboarding';
-import { ONBOARDING_PATH } from './onboardingApi';
+import { onboardingOn as onboardingServiceOn } from './onboardingApi';
 import { callingHealthText } from './health';
 import { initialWizard, wizardReducer } from './wizard';
 import type { AppUser, CallingAgent, CallingAgentsView, CallingConnection, CallingHealthRow } from './types';
@@ -23,7 +22,7 @@ export default function CallingPage({ pollIntervalMs }: { pollIntervalMs?: numbe
   const canTranscribe = useHas('technical', 'calls.transcription_manage');
   const canOnboard = [useHas('technical', 'calls.connection_manage.hatif_register'), useHas('technical', 'calls.connection_manage.hatif_plan'),
     useHas('technical', 'calls.connection_manage.hatif_number'), useHas('technical', 'calls.connection_manage.hatif_contract')].some(Boolean);
-  const onboardingOn = serviceOn(ONBOARDING_PATH) && canManage && canOnboard;
+  const onboardingOn = onboardingServiceOn() && canManage && canOnboard;
   const [onboardingActive, setOnboardingActive] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   // Once per page: the onboarding saved the key into a new Hatif connection, so read it for the wizard's webhook step.

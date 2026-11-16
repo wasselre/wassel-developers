@@ -4,7 +4,8 @@
  * workspace. Every write goes through app_access_save, which re-checks the
  * caller's permissions and refuses grants beyond what the caller holds.
  */
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Megaphone, Handshake, Building2, Cpu, LayoutGrid, RefreshCw, KeyRound, Globe, ShoppingCart, Landmark, Scale, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { loadWorkspaceConfig, saveWorkspace } from '@/lib/access/client';
@@ -25,7 +26,21 @@ import { BrokerRulesPanel, CollectionRulesPanel } from '@/pages/Sales/Brokers/Ru
 import ManagerBoardSection from './ManagerBoardSection';
 import WhatsAppLineAlertsPanel from '@/pages/Settings/components/WhatsAppLineAlertsPanel';
 
-const AssistantSettings = lazy(() => import('@/pages/Settings/WhatsAppAiPage'));
+/** The assistant has one home, Settings → WhatsApp → مساعد واتساب (BW-S7-13): this section points there. */
+function AssistantHome() {
+  const isAr = useIsAr();
+  return (
+    <section className="card p-5 space-y-3" dir={isAr ? 'rtl' : 'ltr'}>
+      <h2 className="text-xl font-bold text-brand-shade">{isAr ? 'مساعد واتساب' : 'WhatsApp assistant'}</h2>
+      <p className="text-base text-brand-earth">{isAr
+        ? 'إعدادات المساعد في مكان واحد: الإعدادات ← واتساب ← مساعد واتساب.'
+        : 'The assistant\'s settings are in one place: Settings → WhatsApp → WhatsApp assistant.'}</p>
+      <Link to="/settings/whatsapp?tab=ai" className="inline-flex min-h-[44px] items-center rounded-xl border border-brand-earth/30 bg-white px-4 text-base font-bold text-brand-earth">
+        {isAr ? 'فتح إعدادات المساعد' : 'Open the assistant settings'}
+      </Link>
+    </section>
+  );
+}
 
 /** Icons a kind may name in app_workspace_kinds; anything else shows the plain grid. */
 const KIND_ICONS: Record<string, LucideIcon> = {
@@ -138,7 +153,7 @@ export default function WorkspacesSettings({ initialKind, only }: { initialKind?
         : section === 'workflow' && TASK_KINDS.includes(props.config.workspace.kind) ? <WorkflowSection {...props} />
         : section === 'capacity' && TASK_KINDS.includes(props.config.workspace.kind) ? <CapacitySection {...props} />
         : section === 'coverage' && COVERAGE_KINDS.includes(props.config.workspace.kind) ? <CoverageSection {...props} />
-        : section === 'assistant' && COVERAGE_KINDS.includes(props.config.workspace.kind) ? <Suspense fallback={null}><AssistantSettings /></Suspense>
+        : section === 'assistant' && COVERAGE_KINDS.includes(props.config.workspace.kind) ? <AssistantHome />
         : section === 'test_numbers' && COVERAGE_KINDS.includes(props.config.workspace.kind) ? <TestNumbersSection {...props} />
         : section === 'project_messages' && COVERAGE_KINDS.includes(props.config.workspace.kind) ? <ProjectMessagesSection {...props} />
         : section === 'reservation_form' && COVERAGE_KINDS.includes(props.config.workspace.kind) ? <ReservationFormSection {...props} />

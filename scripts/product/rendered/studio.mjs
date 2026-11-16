@@ -330,9 +330,11 @@ async function checkDeepLinkAndBack(page, origin, width, lang) {
   await page.waitForURL((url) => url.hash === '#/m/studio/profiles');
   await page.goBack();
   await page.waitForURL((url) => url.hash === '#/m/studio');
-  await page.locator('.standard-filter-chip').first().waitFor({ state: 'visible' });
+  // The profiles page has filter chips too: wait for the switch itself to mark «البطاقات», as a slow CPU paints late.
+  const returned = await page.waitForFunction((name) => document.querySelector('.studio-views a[aria-current="page"]')?.textContent?.trim() === name,
+    WRITER_VIEWS[lang][0], { timeout: 15000 }).then(() => true, () => false);
   nav = await readNavigation(page);
-  if (nav.rows[0]?.links.findIndex((l) => l.current) !== 0) throw new Error(`${label}: Back did not return to «${WRITER_VIEWS[lang][0]}»`);
+  if (!returned || nav.rows[0]?.links.findIndex((l) => l.current) !== 0) throw new Error(`${label}: Back did not return to «${WRITER_VIEWS[lang][0]}»`);
   console.log(`ok ${label}: the deep link opens under «${nav.open}»; Back from «${WRITER_VIEWS[lang][1]}» returns to «${WRITER_VIEWS[lang][0]}»`);
 }
 

@@ -120,7 +120,7 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   settings_geo_zones: { kind: 'inventory', key: 'geo.manage' },
   settings_marketing_ops: { kind: 'marketing', key: 'operations.view' },
   settings_content_intelligence: { kind: 'marketing', key: 'content_intelligence.view' },
-  settings_whatsapp: { kind: 'technical', key: 'connections.manage', or: [['technical', 'connections.alerts.manage'], ['sales', 'lines.assign'], ['sales', 'assistant.view'], ['technical', 'whatsapp.lines.order'], ['technical', 'whatsapp.lines.cancel'], ['technical', 'whatsapp.usage.view'], ['technical', 'whatsapp.official.connect']] },
+  settings_whatsapp: { kind: 'technical', key: 'connections.manage', or: [['technical', 'connections.alerts.manage'], ['sales', 'lines.assign'], ['sales', 'assistant.view'], ['technical', 'whatsapp.lines.order'], ['technical', 'whatsapp.lines.cancel'], ['technical', 'whatsapp.usage.view'], ['technical', 'whatsapp.official.connect'], ['sales', 'templates.manage'], ['sales', 'tags.manage'], ['sales', 'broadcasts.view'], ['sales', 'broadcasts.send'], ['sales', 'automations.view'], ['sales', 'automations.manage']] },
   settings_whatsapp_add_line: { kind: 'technical', key: 'whatsapp.lines.order', or: [['technical', 'whatsapp.lines.cancel'], ['technical', 'whatsapp.usage.view'], ['technical', 'whatsapp.official.connect']] },
   settings_calling: { kind: 'technical', key: 'calls.connection_manage', or: [['technical', 'calls.agents_map']] },
   settings_document_templates: { kind: 'technical', key: 'document_templates.manage' },

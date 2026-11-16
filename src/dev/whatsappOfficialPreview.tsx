@@ -420,9 +420,9 @@ useAppStore.setState({
 
 const SCREENS: Array<{ path: string; en: string; ar: string }> = [
   { path: `/model/chats/${id(301)}`, en: 'Conversation', ar: 'المحادثة' },
-  { path: '/flows', en: 'Flows', ar: 'المسارات' },
+  { path: '/settings/whatsapp?tab=flows', en: 'Flows', ar: 'المسارات' },
   { path: '/builder', en: 'Flow builder', ar: 'منشئ المسار' },
-  { path: '/broadcasts', en: 'Broadcasts', ar: 'الرسائل الجماعية' },
+  { path: '/settings/whatsapp?tab=broadcasts', en: 'Broadcasts', ar: 'الرسائل الجماعية' },
   { path: '/settings/whatsapp?tab=templates', en: 'Templates', ar: 'القوالب' },
   { path: '/settings/whatsapp?tab=tags', en: 'Tags', ar: 'الوسوم' },
   { path: '/settings/whatsapp?tab=official', en: 'Official lines', ar: 'الخطوط الرسمية' },

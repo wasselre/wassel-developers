@@ -43,7 +43,7 @@ With the config copy (`src/lib/configCache/`) the chrome — models, profiles, u
 | Client overview "projects in options" | «…» |
 | Lookup cells into a model still loading (e.g. `found_option`) | «…» instead of "deleted record" |
 | Related records panel, client timeline | "the rest is still loading" |
-| My clients (`/sales-workspace/clients`, `/sales/my-clients`) and broadcast audiences (`/sales-workspace/broadcasts`) | the page waits in `AppLayout` (`ROUTES_WAITING_FOR_CLIENT_OPTIONS`): their option filters live in files other sessions own (`src/pages/Sales/lib/salesClientFilters.ts`, `MyClientsPage.tsx`, `src/pages/Broadcasts`). Remove a route once its page waits itself. |
+| My clients (`/sales-workspace/clients`, `/sales/my-clients`) | the page waits in `AppLayout` (`ROUTES_WAITING_FOR_CLIENT_OPTIONS`): their option filters live in files other sessions own (`src/pages/Sales/lib/salesClientFilters.ts`, `MyClientsPage.tsx`, `src/pages/Broadcasts`). Remove a route once its page waits itself. |
 
 A late load that fails is retried after 3, 10 and 30 s and stays pending (readers keep waiting) — never released onto an empty list.
 

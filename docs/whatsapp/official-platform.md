@@ -53,7 +53,7 @@ Settings → WhatsApp → **Tags** (`tags.manage`); tagging in the inbox (`conve
 
 ### Step 5: broadcasts
 
-Sales → **Broadcasts** (`broadcasts.view`, `broadcasts.send`): one approved template to conversations holding any of the chosen tags and none of the excluded ones, optionally only customers who wrote within some days. There is no "everyone". Scheduling runs as the sender, so the audience is frozen as they see it, minus opt-outs. The timer claims recipients in batches, sends, keeps Meta's message id, and receipts move each recipient forward. Stop words record an opt-out and confirm it; a start word undoes it.
+Settings → WhatsApp → **Broadcasts** (moved from the Sales workspace in Sales V1 S0.3; `broadcasts.view`, `broadcasts.send`): one approved template to conversations holding any of the chosen tags and none of the excluded ones, optionally only customers who wrote within some days. There is no "everyone". Scheduling runs as the sender, so the audience is frozen as they see it, minus opt-outs. The timer claims recipients in batches, sends, keeps Meta's message id, and receipts move each recipient forward. Stop words record an opt-out and confirm it; a start word undoes it.
 
 Before scheduling, the screen saves the draft and asks `/api/whatsapp/cloud-broadcast` for an estimate. The database counts recipients and reads `whatsapp_official_marketing` from the wallet price list if that function exists: the result is `count × price_sar = total_sar`, or **Estimate unavailable**. No price is invented. **Review cost** does not schedule; **Confirm schedule** is a separate action.
 
@@ -61,7 +61,7 @@ With the default route 3, an unavailable estimate does not stop scheduling: the 
 
 ### Step 6: flows
 
-Sales → **Flows** (`automations.view`, `automations.manage`): a canvas builder with steps for messages, reply buttons, menu lists, questions, pictures/files, conditions, tags, waits, approved templates, remembering a value, handing to a person, and ending. Triggers include keywords, the first message, a default reply with cooldown, an ad, a template button, or a person. The engine is shared with the builder's checks; switching a flow on runs the same checks. The runner keeps one leased live run per customer per line, sends each step and records it in the inbox; a person's message, or pausing the flow, stops it.
+Settings → WhatsApp → **Flows** (moved from the Sales workspace in Sales V1 S0.3; `automations.view`, `automations.manage`): a canvas builder with steps for messages, reply buttons, menu lists, questions, pictures/files, conditions, tags, waits, approved templates, remembering a value, handing to a person, and ending. Triggers include keywords, the first message, a default reply with cooldown, an ad, a template button, or a person. The engine is shared with the builder's checks; switching a flow on runs the same checks. The runner keeps one leased live run per customer per line, sends each step and records it in the inbox; a person's message, or pausing the flow, stops it.
 
 ### Step 7: ads
 

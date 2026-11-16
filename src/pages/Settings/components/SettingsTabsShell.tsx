@@ -4,6 +4,7 @@ import type { LucideIcon } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import BackToSettings from './BackToSettings';
 import { SettingsEmbedded } from './settingsEmbed';
+import { Tabs } from '@/components/ui/standard/Tabs';
 
 export interface SettingsTab {
   id: string;
@@ -59,31 +60,17 @@ export default function SettingsTabsShell({
         </div>
       </div>
 
-      <div role="tablist" className="tab-row gap-1 border-b border-sand/50 mb-6">
-        {tabs.map((t) => {
-          const TabIcon = t.icon;
-          const on = t.id === active.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={on}
-              onClick={() => select(t.id)}
-              className={`inline-flex items-center gap-1.5 whitespace-nowrap px-3.5 py-2.5 text-sm font-semibold border-b-2 -mb-px transition-colors ${
-                on ? 'border-copper text-copper' : 'border-transparent text-charcoal/55 hover:text-charcoal'
-              }`}
-            >
-              <TabIcon size={15} />
-              {isAr ? t.ar : t.en}
-            </button>
-          );
-        })}
-      </div>
-
-      <SettingsEmbedded>
-        <div key={active.id}>{active.render()}</div>
-      </SettingsEmbedded>
+      {/* The standard tabs (SPEC P6.1, P6.2): three plus «المزيد» on a phone, all visible and wrapping on a computer. */}
+      <Tabs
+        label={isAr ? titleAr : titleEn}
+        selectedKey={active.id}
+        onChange={select}
+        items={tabs.map((t) => ({
+          key: t.id,
+          label: isAr ? t.ar : t.en,
+          content: <SettingsEmbedded><div key={t.id}>{t.render()}</div></SettingsEmbedded>,
+        }))}
+      />
     </div>
   );
 }

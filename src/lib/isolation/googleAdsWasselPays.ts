@@ -1,38 +1,39 @@
 import { googleAdsWasselPays as manifest } from '../../../config/runtimeBindings.js';
-import { adPlatformEnabled } from './adPlatforms.js';
+import { adPlatformCapability, adPlatformEnabled } from './adPlatforms.js';
 import { adsFeeNoticeEnabled } from './adsFeeNotice.js';
 
 export interface GoogleAdsWasselPaysCapability {
   campaignsEnabled: boolean;
   wasselBillingEnabled: boolean;
+  _comment?: string;
 }
 
 export const googleAdsWasselPaysCapability: GoogleAdsWasselPaysCapability = manifest;
 type Environment = Record<string, string | undefined>;
-const serverEnv = (): Environment => typeof process !== 'undefined' ? process.env : {};
+const serverEnv = (): Environment | undefined => typeof process !== 'undefined' ? process.env : undefined;
+const egressEnv = (): Environment => typeof process !== 'undefined' ? process.env : {};
 
-export function googleAdsManagerId(env: Environment = serverEnv()): string | null {
-  const id = env.APP_GOOGLE_ADS_MANAGER_ID;
+export function googleAdsManagerId(env: Environment | undefined = serverEnv()): string | null {
+  const id = env?.APP_GOOGLE_ADS_MANAGER_ID;
   return id && /^\d{10}$/.test(id) ? id : null;
 }
 
 export function googleCampaignsEnabled(
-  env: Environment = serverEnv(),
+  env: Environment | undefined = serverEnv(),
   config: GoogleAdsWasselPaysCapability = googleAdsWasselPaysCapability,
 ): boolean {
-  return config.campaignsEnabled === true
-    && adPlatformEnabled('google_ads', 'ads', env)
-    && env.APP_GOOGLE_ADS_CAMPAIGNS_ENABLED === 'true';
+  const configured = config.campaignsEnabled === true && adPlatformCapability.platforms.google_ads?.adsEnabled === true;
+  if (!configured) return false;
+  if (env === undefined) return true;
+  return adPlatformEnabled('google_ads', 'ads', env) && env.APP_GOOGLE_ADS_CAMPAIGNS_ENABLED === 'true';
 }
 
 export function googleWasselBillingEnabled(
-  env: Environment = serverEnv(),
+  env: Environment | undefined = serverEnv(),
   config: GoogleAdsWasselPaysCapability = googleAdsWasselPaysCapability,
 ): boolean {
-  return googleCampaignsEnabled(env, config)
-    && config.wasselBillingEnabled === true
-    && env.APP_GOOGLE_ADS_BILLING_ENABLED === 'true'
-    && googleAdsManagerId(env) !== null;
+  if (!googleCampaignsEnabled(env, config) || config.wasselBillingEnabled !== true) return false;
+  return env === undefined || (env.APP_GOOGLE_ADS_BILLING_ENABLED === 'true' && googleAdsManagerId(env) !== null);
 }
 
 export function googleAdsPathEnabled(path: string): boolean {
@@ -47,7 +48,7 @@ export function adsFeeNoticePathEnabled(path: string): boolean {
 export function permitsGoogleAdsWasselBilling(
   url: URL,
   method: string,
-  env: Environment = serverEnv(),
+  env: Environment = egressEnv(),
   config: GoogleAdsWasselPaysCapability = googleAdsWasselPaysCapability,
 ): boolean {
   if (!googleWasselBillingEnabled(env, config) || url.protocol !== 'https:' || url.username || url.password || url.hash || url.search) return false;
@@ -60,4 +61,32 @@ export function permitsGoogleAdsWasselBilling(
   if (method === 'POST' && /^\/v26\/customers\/\d{1,20}\/customerManagerLinks:mutate$/.test(path)) return true;
   if (method === 'GET' && /^\/v26\/customers\/\d{1,20}\/paymentsAccounts$/.test(path)) return true;
   return method === 'POST' && /^\/v26\/customers\/\d{1,20}\/billingSetups:mutate$/.test(path);
+}
+
+export async function permitsGoogleAdsWasselBillingCustomer(
+  url: URL,
+  method: string,
+  customerId: string,
+  permitChosenCustomer: (customerId: string) => Promise<boolean>,
+  env: Environment = egressEnv(),
+  config: GoogleAdsWasselPaysCapability = googleAdsWasselPaysCapability,
+): Promise<boolean> {
+  if (!permitsGoogleAdsWasselBilling(url, method, env, config)) return false;
+  const pathCustomer = url.pathname.match(/^\/v26\/customers\/(\d{1,20})\//)?.[1];
+  return pathCustomer === customerId && await permitChosenCustomer(customerId);
+}
+
+export async function permitsGoogleAdsManagerFallback(
+  url: URL,
+  method: string,
+  customerId: string,
+  permitActiveLink: (customerId: string) => Promise<boolean>,
+  env: Environment = egressEnv(),
+  config: GoogleAdsWasselPaysCapability = googleAdsWasselPaysCapability,
+): Promise<boolean> {
+  if (!googleWasselBillingEnabled(env, config) || method !== 'POST' || url.origin !== 'https://googleads.googleapis.com'
+    || url.protocol !== 'https:' || url.username || url.password || url.hash || url.search) return false;
+  if (url.pathname !== `/v26/customers/${customerId}/googleAds:search`
+    && url.pathname !== `/v26/customers/${customerId}/campaigns:mutate`) return false;
+  return /^\d{1,20}$/.test(customerId) && await permitActiveLink(customerId);
 }

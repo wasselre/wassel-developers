@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { AuthError } from '../auth.js';
 import { googleAdsHttp } from './http.js';
+import { GoogleCampaignError } from './campaigns.js';
 
 const createBody = {
   action: 'create_paused', campaign_id: '00000000-0000-4000-8000-000000000001', lifetime_budget: 100.25,
@@ -14,26 +15,29 @@ const bodies: Record<string, Record<string, unknown>> = {
   create_paused: createBody,
   activate: { action: 'activate', external_id: '42' },
   pause: { action: 'pause', external_id: '42' },
+  end_campaign: { action: 'end_campaign', external_id: '42' },
   recheck: { action: 'recheck', external_id: '42' },
   sync: { action: 'sync', external_id: '42' },
   billing_link: { action: 'billing_link' },
   billing_setup: { action: 'billing_setup' },
+  billing_stop: { action: 'billing_stop' },
   billing_recheck: { action: 'billing_recheck' },
 };
 const needs: Record<string, unknown> = {
-  create_paused: [['marketing', 'campaigns.push']], pause: [['marketing', 'campaigns.push']], recheck: [['marketing', 'campaigns.push']],
+  create_paused: [['marketing', 'campaigns.push']], pause: [['marketing', 'campaigns.push']], end_campaign: [['marketing', 'campaigns.push']], recheck: [['marketing', 'campaigns.push']],
   activate: [['marketing', 'campaigns.activate']], sync: [['marketing', 'campaigns.view']],
   billing_link: [['marketing', 'ads.wassel_billing_setup']], billing_setup: [['marketing', 'ads.wassel_billing_setup']],
-  billing_recheck: [['marketing', 'ads.wassel_billing_setup']],
+  billing_stop: [['marketing', 'ads.wassel_billing_setup']], billing_recheck: [['marketing', 'ads.wassel_billing_setup']],
 };
 
 function fixture() {
   const functions = {
     campaigns: vi.fn(async () => ({ campaigns: [] })), billingView: vi.fn(async () => ({ enabled: false })),
     create: vi.fn(async () => ({ state: 'confirmed' })), activate: vi.fn(async () => ({ state: 'confirmed' })),
-    pause: vi.fn(async () => ({ state: 'confirmed' })), recheck: vi.fn(async () => ({ state: 'confirmed', status: 'ENABLED' })), sync: vi.fn(async () => ({ rows: [] })),
+    pause: vi.fn(async () => ({ state: 'confirmed' })), end: vi.fn(async () => ({ state: 'confirmed', status: 'ENDED' })),
+    recheck: vi.fn(async () => ({ state: 'confirmed', status: 'ENABLED' })), sync: vi.fn(async () => ({ rows: [] })),
     billingLink: vi.fn(async () => ({ link_status: 'active' })), billingSetup: vi.fn(async () => ({ billing_status: 'pending' })),
-    billingRecheck: vi.fn(async () => ({ link_status: 'active' })),
+    billingStop: vi.fn(async () => ({ billing_status: 'stop_requested' })), billingRecheck: vi.fn(async () => ({ link_status: 'active' })),
   };
   const actions = vi.fn(() => functions);
   const authorize = vi.fn(async () => {});
@@ -101,16 +105,30 @@ describe('Google Ads HTTP validation and access', () => {
     const called = action === 'create_paused' ? f.functions.create
       : action === 'activate' ? f.functions.activate
         : action === 'pause' ? f.functions.pause
-          : action === 'recheck' ? f.functions.recheck
-            : action === 'sync' ? f.functions.sync
-              : action === 'billing_link' ? f.functions.billingLink
-                : action === 'billing_setup' ? f.functions.billingSetup : f.functions.billingRecheck;
+          : action === 'end_campaign' ? f.functions.end
+            : action === 'recheck' ? f.functions.recheck
+              : action === 'sync' ? f.functions.sync
+                : action === 'billing_link' ? f.functions.billingLink
+                  : action === 'billing_setup' ? f.functions.billingSetup
+                    : action === 'billing_stop' ? f.functions.billingStop : f.functions.billingRecheck;
     expect(called).toHaveBeenCalledOnce();
     if (action === 'create_paused') {
       const { action: _action, ...input } = createBody;
       expect(f.functions.create).toHaveBeenCalledWith(input);
     }
-    if (['activate', 'pause', 'recheck', 'sync'].includes(action)) expect(called).toHaveBeenCalledWith('42');
+    if (['activate', 'pause', 'end_campaign', 'recheck', 'sync'].includes(action)) expect(called).toHaveBeenCalledWith('42');
+  });
+
+  it('returns campaign names, clear dates and hold outcomes in refusal payloads', async () => {
+    const f = fixture();
+    f.functions.activate.mockRejectedValueOnce(new GoogleCampaignError(409, 'outside_spend', {
+      campaigns: [{ name: 'Direct campaign', cost_micros: '1000000', clears_on: '2026-12-16' }], hold_kept: true,
+    }));
+    const response = await googleAdsHttp(post(bodies.activate!), f.dependencies);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      code: 'outside_spend', campaigns: [{ name: 'Direct campaign', cost_micros: '1000000', clears_on: '2026-12-16' }], hold_kept: true,
+    });
   });
 
   it('never accepts a customer from the request and enforces strict keys and an 8 KiB body limit', async () => {

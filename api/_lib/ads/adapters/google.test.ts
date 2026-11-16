@@ -21,6 +21,7 @@ function fixture(overrides: { mode?: 'wassel_managed' | 'client_owned'; chosenId
   let unclear = false;
   let refused = false;
   let liveStatus: string | undefined;
+  let clientUnavailable = false;
   const transport = vi.fn(async (request: GoogleTransportRequest) => {
     requests.push(request);
     if (request.url.endsWith('/googleAds:mutate')) {
@@ -40,14 +41,22 @@ function fixture(overrides: { mode?: 'wassel_managed' | 'client_owned'; chosenId
       { campaign: { id: 42 }, segments: { date: '2026-11-11' }, metrics: { costMicros: 1000000, impressions: 10, clicks: 2 } },
     ] } };
   });
+  const resolveManagerAccount = vi.fn(async (externalId: string) => ({
+    externalId, managerId: '9988776655', token: 'synthetic-manager-token', mode: 'client_owned' as const, managerFallback: true,
+  }));
   const adapter = createGoogleAdsAdapter({
     enabled: () => true, transport, store, beforeActivate, permit: async () => true,
-    resolveAccount: async externalId => ({ externalId, managerId: '9988776655', token: 'synthetic-token', mode: overrides.mode ?? 'wassel_managed' }),
+    resolveAccount: async externalId => {
+      if (clientUnavailable) throw new Error('documented fake disconnected client');
+      return { externalId, managerId: '9988776655', token: 'synthetic-token', mode: overrides.mode ?? 'wassel_managed' };
+    },
+    resolveManagerAccount,
     chosenAccount: async () => ({ connectionId: 'chosen-row', customerId: overrides.chosenId ?? '1234567890', displayName: 'Chosen client', currency: overrides.chosenCurrency ?? 'SAR', connected: true, manager: false, readable: true, mode: 'client_owned' }),
     now: () => Date.parse('2026-11-12T12:00:00Z'),
   });
-  return { adapter, requests, store, beforeActivate, campaign: campaign(), ctx: { db: {} as SupabaseClient },
-    setUnclear: () => { unclear = true; }, setRefused: () => { refused = true; }, setLiveStatus: (status: string | undefined) => { liveStatus = status; } };
+  return { adapter, requests, store, beforeActivate, resolveManagerAccount, campaign: campaign(), ctx: { db: {} as SupabaseClient },
+    setUnclear: () => { unclear = true; }, setRefused: () => { refused = true; }, setLiveStatus: (status: string | undefined) => { liveStatus = status; },
+    setClientUnavailable: () => { clientUnavailable = true; } };
 }
 
 describe('Google Ads v26', () => {
@@ -150,6 +159,47 @@ describe('Google Ads v26', () => {
     f.setLiveStatus(undefined);
     await expect(f.adapter.readStatus('42', f.ctx)).resolves.toMatchObject({ state: 'unknown' });
     expect([...f.store.rows.values()][0]?.status).toBe('PAUSED');
+  });
+
+  it('falls back to the manager token for pause, status and spend reads after client revocation', async () => {
+    const f = fixture();
+    await f.adapter.createPaused(f.campaign, f.ctx);
+    f.setClientUnavailable();
+    await expect(f.adapter.pause('42', f.ctx)).resolves.toMatchObject({ state: 'confirmed', status: 'PAUSED' });
+    expect(f.requests.at(-1)).toMatchObject({ token: 'synthetic-manager-token', managerId: '9988776655' });
+    f.setLiveStatus('ENABLED');
+    await expect(f.adapter.readStatus('42', f.ctx)).resolves.toEqual({ state: 'confirmed', status: 'ENABLED' });
+    expect(f.requests.at(-1)).toMatchObject({ token: 'synthetic-manager-token', managerId: '9988776655' });
+    await expect(f.adapter.readSpend('42', { from: '2026-11-10', to: '2026-11-11' }, f.ctx)).resolves.toHaveLength(2);
+    expect(f.requests.at(-1)).toMatchObject({ token: 'synthetic-manager-token', managerId: '9988776655' });
+    expect(f.resolveManagerAccount).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not use the manager fallback to create or enable', async () => {
+    const f = fixture();
+    await f.adapter.createPaused(f.campaign, f.ctx);
+    f.setClientUnavailable();
+    const before = f.requests.length;
+    await expect(f.adapter.activate('42', f.ctx)).rejects.toThrow('documented fake disconnected client');
+    await expect(f.adapter.createPaused({ ...f.campaign, campaignRef: 'synthetic-search-2' }, f.ctx)).rejects.toThrow('documented fake disconnected client');
+    expect(f.requests).toHaveLength(before);
+    expect(f.resolveManagerAccount).not.toHaveBeenCalled();
+    expect(f.beforeActivate).not.toHaveBeenCalled();
+  });
+
+  it('does not let provider pause, status or billing-stop work reopen a durable ENDED campaign', async () => {
+    const f = fixture();
+    await f.adapter.createPaused(f.campaign, f.ctx);
+    await f.store.update('google_ads:synthetic-search-1:search_atomic', { status: 'ENDED' });
+    f.setLiveStatus('ENABLED');
+    await expect(f.adapter.readStatus('42', f.ctx)).resolves.toEqual({ state: 'confirmed', status: 'ENABLED' });
+    expect([...f.store.rows.values()][0]?.status).toBe('ENDED');
+    await expect(f.adapter.pause('42', f.ctx)).resolves.toMatchObject({ state: 'confirmed', status: 'PAUSED' });
+    expect([...f.store.rows.values()][0]?.status).toBe('ENDED');
+    const before = f.requests.length;
+    await expect(f.adapter.changeStatus('42', f.ctx, 'ENABLED')).resolves.toMatchObject({ state: 'unknown' });
+    expect(f.requests).toHaveLength(before);
+    expect([...f.store.rows.values()][0]?.status).toBe('ENDED');
   });
 
   it('stays off by default and never sends a developer token', async () => {

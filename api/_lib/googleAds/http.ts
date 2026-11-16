@@ -7,11 +7,12 @@ import { googleCampaignsEnabled } from '../../../src/lib/isolation/googleAdsWass
 import { AdsBillingError } from '../ads/billing.js';
 import { PreflightBlocked } from '../marketingCompliance/assertPreflight.js';
 import { httpsUrl } from '../ads/adapters/direct.js';
-import { activateGoogleCampaign, createPausedGoogleCampaign, GoogleCampaignError, googleCampaignsView, pauseGoogleCampaign, recheckGoogleCampaign } from './campaigns.js';
+import { activateGoogleCampaign, createPausedGoogleCampaign, endGoogleCampaign, GoogleCampaignError, googleCampaignsView, pauseGoogleCampaign, recheckGoogleCampaign } from './campaigns.js';
 import { googleBillingService, GoogleBillingError } from './billingLink.js';
 import { GoogleCustomerError } from './account.js';
 import { ManagerTokenError } from './managerToken.js';
 import { GoogleSpendSyncError, syncGoogleCampaign } from './spendSync.js';
+import { GoogleOutsideSpendError } from './outsideSpend.js';
 import { FeeNoticeError } from '../feeNotice/http.js';
 import { requireModule } from '../modules.js';
 import { moduleRefusalMessage } from '../connect/modules.js';
@@ -21,8 +22,8 @@ const PUSH: Need[] = [['marketing', 'campaigns.push']];
 const ACTIVATE: Need[] = [['marketing', 'campaigns.activate']];
 const BILLING: Need[] = [['marketing', 'ads.wassel_billing_setup']];
 const NEEDS: Record<string, Need[]> = {
-  create_paused: PUSH, pause: PUSH, recheck: PUSH, activate: ACTIVATE, sync: VIEW,
-  billing_link: BILLING, billing_setup: BILLING, billing_recheck: BILLING,
+  create_paused: PUSH, pause: PUSH, end_campaign: PUSH, recheck: PUSH, activate: ACTIVATE, sync: VIEW,
+  billing_link: BILLING, billing_setup: BILLING, billing_recheck: BILLING, billing_stop: BILLING,
 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ID = /^\d{1,20}$/;
@@ -36,10 +37,12 @@ export function googleRouteActions(db: SupabaseClient, caller: SupabaseClient, a
     create: (body: Parameters<typeof createPausedGoogleCampaign>[3]) => createPausedGoogleCampaign(db, caller, actorId, body),
     activate: (id: string) => activateGoogleCampaign(db, actorId, id),
     pause: (id: string) => pauseGoogleCampaign(db, actorId, id),
+    end: (id: string) => endGoogleCampaign(db, actorId, id),
     recheck: (id: string) => recheckGoogleCampaign(db, actorId, id),
     sync: (id: string) => syncGoogleCampaign(db, actorId, id),
     billingLink: () => billing.link(),
     billingSetup: () => billing.setup(),
+    billingStop: () => billing.stop(),
     billingRecheck: () => billing.recheck(),
   };
 }
@@ -132,21 +135,26 @@ export async function googleAdsHttp(req: Request, dependencies: Partial<typeof d
     if (!gate.ok) return reply({ error: moduleRefusalMessage(gate), code: gate.code }, gate.status);
     const actions = deps.actions(deps.database(), deps.caller(req), user.userId);
     if (req.method === 'GET') return reply(url.searchParams.get('view') === 'billing' ? await actions.billingView() : await actions.campaigns());
-    if (['billing_link', 'billing_setup', 'billing_recheck'].includes(action as string)) {
+    if (['billing_link', 'billing_setup', 'billing_stop', 'billing_recheck'].includes(action as string)) {
       exact(parsed!, ['action']);
-      return reply({ billing: action === 'billing_link' ? await actions.billingLink() : action === 'billing_setup' ? await actions.billingSetup() : await actions.billingRecheck() });
+      return reply({ billing: action === 'billing_link' ? await actions.billingLink()
+        : action === 'billing_setup' ? await actions.billingSetup()
+          : action === 'billing_stop' ? await actions.billingStop() : await actions.billingRecheck() });
     }
     if (action === 'create_paused') return reply(await actions.create(createInput(parsed!)));
     exact(parsed!, ['action', 'external_id']);
     if (typeof parsed!.external_id !== 'string' || !ID.test(parsed!.external_id)) invalid();
     if (action === 'activate') return reply(await actions.activate(parsed!.external_id));
     if (action === 'pause') return reply(await actions.pause(parsed!.external_id));
+    if (action === 'end_campaign') return reply(await actions.end(parsed!.external_id));
     if (action === 'recheck') return reply(await actions.recheck(parsed!.external_id));
     return reply(await actions.sync(parsed!.external_id));
   } catch (error) {
-    if (error instanceof GoogleCampaignError) return reply({ error: error.code, code: error.code, ...error.extra }, error.status);
+    if (error instanceof GoogleCampaignError || error instanceof GoogleBillingError || error instanceof GoogleOutsideSpendError) {
+      return reply({ error: error.code, code: error.code, ...error.extra }, error.status);
+    }
     if (error instanceof GoogleCustomerError) return reply({ error: error.code, code: error.code }, 409);
-    if (error instanceof GoogleBillingError || error instanceof ManagerTokenError || error instanceof GoogleSpendSyncError || error instanceof FeeNoticeError) {
+    if (error instanceof ManagerTokenError || error instanceof GoogleSpendSyncError || error instanceof FeeNoticeError) {
       return reply({ error: error.code, code: error.code }, error.status);
     }
     if (error instanceof AdsBillingError) return reply({ error: error.code, code: error.code, ...(error.neededSar !== undefined ? { needed_sar: error.neededSar } : {}) }, error.status);

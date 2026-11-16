@@ -105,11 +105,13 @@ export function Field({
   children,
   full = false,
   hint,
+  error,
 }: {
   label: string;
   children: ReactNode;
   full?: boolean;
   hint?: string;
+  error?: string;
 }) {
   const id = useId();
   const control =
@@ -120,9 +122,10 @@ export function Field({
     <div className={`app-field ${full ? "full" : ""}`}>
       <label htmlFor={control ? id : undefined}>{label}</label>
       {control
-        ? cloneElement(children as ReactElement<{ id?: string }>, { id })
+        ? cloneElement(children as ReactElement<{ id?: string; "aria-describedby"?: string }>, { id, ...(error ? { "aria-describedby": `${id}-error` } : {}) })
         : children}
       {hint && <small>{hint}</small>}
+      {error && <small id={`${id}-error`} role="alert">{error}</small>}
     </div>
   );
 }

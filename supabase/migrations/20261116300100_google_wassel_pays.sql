@@ -91,7 +91,7 @@ BEGIN
   END IF;
   RETURN QUERY
     SELECT v_fee, a.id IS NOT NULL, a.accepted_at,
-      (SELECT COALESCE(NULLIF(u.name_ar, ''), NULLIF(u.name_en, ''), u.email)
+      (SELECT COALESCE(NULLIF(u.name_ar, ''), NULLIF(u.name_en, ''), 'A team member')
          FROM public.users u
         WHERE u.id = a.accepted_by OR u.auth_uid = a.accepted_by
         ORDER BY u.id LIMIT 1)
@@ -128,7 +128,8 @@ CREATE TABLE IF NOT EXISTS public.app_google_ads_billing_links (
   manager_link_id text,
   link_status text NOT NULL DEFAULT 'none' CHECK (link_status IN ('none','pending','active','refused','inactive','failed')),
   billing_setup_id text,
-  billing_status text NOT NULL DEFAULT 'none' CHECK (billing_status IN ('none','pending','approved_held','approved','cancelled','failed')),
+  billing_status text NOT NULL DEFAULT 'none' CHECK (billing_status IN ('none','pending','approved_held','approved','cancelled','failed','stop_requested')),
+  billing_start_date_time text,
   payments_account text,
   detail text,
   checked_at timestamptz,
@@ -159,6 +160,125 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.app_google_ads_billing_link_state() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.app_google_ads_billing_link_state() TO authenticated, service_role;
+
+CREATE TABLE IF NOT EXISTS public.app_google_ads_outside_spend_events (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  customer_id text NOT NULL CHECK (customer_id ~ '^\d{1,20}$'),
+  campaign_id text NOT NULL CHECK (campaign_id ~ '^\d+$'),
+  campaign_name text NOT NULL,
+  cost_micros numeric NOT NULL CHECK (cost_micros >= 0),
+  window_from date NOT NULL,
+  window_to date NOT NULL,
+  clears_on date NOT NULL,
+  paused boolean NOT NULL DEFAULT false,
+  detail text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS app_google_ads_outside_spend_events_created
+  ON public.app_google_ads_outside_spend_events(created_at DESC);
+ALTER TABLE public.app_google_ads_outside_spend_events ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.app_google_ads_outside_spend_events FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.app_google_ads_outside_spend_events TO service_role;
+
+CREATE OR REPLACE FUNCTION public.app_google_ads_outside_spend_events_list()
+RETURNS SETOF public.app_google_ads_outside_spend_events
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+BEGIN
+  IF current_setting('role', true) IS DISTINCT FROM 'service_role'
+    AND NOT app_private.has('marketing', 'campaigns.view') THEN
+    RAISE EXCEPTION 'Permission required: Google outside spend' USING ERRCODE = '42501';
+  END IF;
+  RETURN QUERY
+    SELECT e.* FROM public.app_google_ads_outside_spend_events e
+     WHERE e.customer_id = (
+       SELECT c.external_id FROM public.app_google_ads_campaign_account a
+       JOIN public.app_social_connections c ON c.id = a.connection_id
+       WHERE a.id
+     )
+     ORDER BY e.created_at DESC LIMIT 50;
+END $$;
+REVOKE ALL ON FUNCTION public.app_google_ads_outside_spend_events_list() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.app_google_ads_outside_spend_events_list() TO authenticated, service_role;
+
+DO $guard$
+BEGIN
+  IF to_regclass('public.app_ad_holds') IS NULL
+    OR to_regclass('public.app_ad_spend_daily') IS NULL
+    OR to_regclass('public.app_ad_hold_topups') IS NULL THEN
+    RETURN;
+  END IF;
+  ALTER TABLE public.app_ad_holds ADD COLUMN IF NOT EXISTS early_close_requested_at timestamptz;
+  EXECUTE $create$
+CREATE OR REPLACE FUNCTION public.app_ad_hold_close(p_hold uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $fn$
+DECLARE
+  h public.app_ad_holds;
+  part record;
+  v_platform_spend numeric;
+  v_cumulative numeric;
+  v_before_caps numeric := 0;
+  v_base_cap numeric;
+  v_target numeric;
+  v_total numeric;
+  v_wallet jsonb;
+  v_released numeric := 0;
+BEGIN
+  SELECT * INTO h FROM public.app_ad_holds WHERE id = p_hold FOR UPDATE;
+  IF h.id IS NULL THEN RAISE EXCEPTION 'Ad hold not found' USING ERRCODE = '22023'; END IF;
+  IF h.status = 'closed' THEN RETURN jsonb_build_object('ok', true, 'hold_id', h.id, 'total_settled', h.amount_settled, 'released_sar', 0); END IF;
+  SELECT COALESCE(sum(s.platform_spend), 0), COALESCE(sum(round(s.platform_spend * h.margin_factor, 2)), 0)
+    INTO v_platform_spend, v_cumulative FROM public.app_ad_spend_daily s WHERE s.hold_id = h.id;
+  v_cumulative := GREATEST(v_cumulative, h.amount_settled);
+  IF h.early_close_requested_at IS NULL AND (v_platform_spend > 0 OR h.amount_settled > 0)
+    AND (h.ends_at IS NULL OR now() < h.ends_at + interval '3 days') THEN
+    RETURN jsonb_build_object('ok', false, 'reason', CASE WHEN h.ends_at IS NULL THEN 'campaign_end_required' ELSE 'close_too_early' END,
+      'close_after', h.ends_at + interval '3 days');
+  END IF;
+  IF h.wallet_hold_ref IS NULL THEN
+    IF v_platform_spend > 0 OR h.amount_settled > 0 THEN RETURN jsonb_build_object('ok', false, 'reason', 'wallet_unavailable'); END IF;
+    UPDATE public.app_ad_holds SET status = 'closed', closed_at = now() WHERE id = h.id;
+    RETURN jsonb_build_object('ok', true, 'hold_id', h.id, 'total_settled', 0, 'released_sar', 0);
+  END IF;
+  IF to_regprocedure('public.app_wallet_hold_settle(text,numeric,boolean,jsonb)') IS NULL
+    OR to_regprocedure('public.app_wallet_hold_release(text,text)') IS NULL THEN RETURN jsonb_build_object('ok', false, 'reason', 'wallet_unavailable'); END IF;
+  v_total := h.amount_settled;
+  v_base_cap := h.amount_held - COALESCE((SELECT sum(t.amount_held) FROM public.app_ad_hold_topups t WHERE t.hold_id = h.id), 0);
+  FOR part IN
+    SELECT 'base'::text AS kind, h.id AS id, h.wallet_hold_ref AS ref, v_base_cap AS cap, (h.amount_settled - COALESCE((SELECT sum(t.amount_settled) FROM public.app_ad_hold_topups t WHERE t.hold_id = h.id), 0)) AS settled, h.opened_at AS opened_at
+    UNION ALL
+    SELECT 'topup', t.id, t.wallet_hold_ref, t.amount_held, t.amount_settled, t.opened_at
+      FROM public.app_ad_hold_topups t WHERE t.hold_id = h.id AND t.status = 'open'
+    ORDER BY opened_at, kind
+  LOOP
+    v_target := LEAST(GREATEST(v_cumulative - v_before_caps, 0), part.cap);
+    v_before_caps := v_before_caps + part.cap;
+    v_target := GREATEST(v_target, part.settled);
+    IF v_target = part.settled AND part.settled > 0 THEN
+      v_wallet := public.app_wallet_hold_release(part.ref, 'campaign_final');
+    ELSE
+      v_wallet := public.app_wallet_hold_settle(part.ref, v_target, true,
+        jsonb_build_object('hold_id', h.id, 'part_id', part.id, 'part_kind', part.kind, 'platform_spend', v_platform_spend, 'ends_at', h.ends_at));
+    END IF;
+    IF NOT COALESCE((v_wallet ->> 'ok')::boolean, false) THEN
+      RETURN jsonb_build_object('ok', false, 'reason', 'wallet_unavailable', 'wallet_reason', v_wallet ->> 'reason');
+    END IF;
+    v_total := v_total + GREATEST(v_target - part.settled, 0);
+    v_released := v_released + COALESCE((v_wallet ->> 'released_sar')::numeric, 0);
+    IF part.kind = 'topup' THEN UPDATE public.app_ad_hold_topups SET amount_settled = v_target, status = 'closed' WHERE id = part.id; END IF;
+  END LOOP;
+  UPDATE public.app_ad_holds SET status = 'closed', closed_at = now(), amount_settled = v_total,
+    revised_down_sar = GREATEST(v_total - (SELECT COALESCE(sum(round(s.platform_spend * h.margin_factor, 2)), 0) FROM public.app_ad_spend_daily s WHERE s.hold_id = h.id), 0)
+   WHERE id = h.id RETURNING revised_down_sar INTO h.revised_down_sar;
+  RETURN jsonb_build_object('ok', true, 'hold_id', h.id, 'total_settled', v_total, 'released_sar', v_released, 'mode', h.wallet_mode,
+    'revised_down_sar', h.revised_down_sar);
+EXCEPTION WHEN undefined_function THEN
+  RETURN jsonb_build_object('ok', false, 'reason', 'wallet_unavailable');
+END $fn$;
+  $create$;
+  EXECUTE 'REVOKE ALL ON FUNCTION public.app_ad_hold_close(uuid) FROM PUBLIC, anon, authenticated';
+  EXECUTE 'GRANT EXECUTE ON FUNCTION public.app_ad_hold_close(uuid) TO service_role';
+END
+$guard$;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;

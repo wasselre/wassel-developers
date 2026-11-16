@@ -25,7 +25,8 @@ export interface GoogleBillingState {
   manager_link_id: string | null;
   link_status: 'none' | 'pending' | 'active' | 'refused' | 'inactive' | 'failed';
   billing_setup_id: string | null;
-  billing_status: 'none' | 'pending' | 'approved_held' | 'approved' | 'cancelled' | 'failed';
+  billing_status: 'none' | 'pending' | 'approved_held' | 'approved' | 'cancelled' | 'failed' | 'stop_requested';
+  billing_start_date_time: string | null;
   payments_account: string | null;
   detail: string | null;
   checked_at: string | null;
@@ -47,11 +48,24 @@ export interface GoogleCampaign {
   clicks: number;
 }
 
+export interface GoogleOutsideSpendEvent {
+  customer_id: string;
+  campaign_name: string;
+  cost_micros: string;
+  window_from: string;
+  window_to: string;
+  clears_on: string;
+  paused: boolean;
+  detail: string | null;
+  created_at: string;
+}
+
 export interface GoogleCampaignsView {
   customer: GoogleCustomer | null;
   fee_notice: GoogleFeeNotice;
   fee_notice_enabled: boolean;
   billing: GoogleBillingState | null;
+  outside_spend_events: GoogleOutsideSpendEvent[];
   campaigns: GoogleCampaign[];
 }
 
@@ -81,10 +95,30 @@ export interface GoogleActionResult {
   [key: string]: unknown;
 }
 
+export interface GoogleErrorCampaign {
+  name: string;
+  cost_micros?: string;
+  clears_on?: string;
+}
+
 export class GoogleRequestError extends Error {
-  constructor(readonly status: number, readonly code: string, readonly neededSar?: number) {
+  readonly campaigns: GoogleErrorCampaign[];
+  readonly holdReleased: boolean;
+  readonly holdKept: boolean;
+
+  constructor(readonly status: number, readonly code: string, readonly neededSar?: number, readonly details: Record<string, unknown> = {}) {
     super(code);
     this.name = 'GoogleRequestError';
+    this.campaigns = Array.isArray(details.campaigns)
+      ? details.campaigns.flatMap(value => {
+        if (typeof value === 'string') return [{ name: value }];
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+        const row = value as Record<string, unknown>;
+        return typeof row.name === 'string' ? [{ name: row.name, ...(typeof row.cost_micros === 'string' ? { cost_micros: row.cost_micros } : {}), ...(typeof row.clears_on === 'string' ? { clears_on: row.clears_on } : {}) }] : [];
+      })
+      : [];
+    this.holdReleased = details.hold_released === true;
+    this.holdKept = details.hold_kept === true;
   }
 }
 
@@ -107,7 +141,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const code = typeof result.code === 'string' ? result.code
       : typeof result.error === 'string' && /^[A-Za-z0-9_]+$/.test(result.error) ? result.error
         : response.status === 403 ? 'permission_required' : response.status === 401 ? 'sign_in_required' : 'request_failed';
-    throw new GoogleRequestError(response.status, code, typeof result.needed_sar === 'number' ? result.needed_sar : undefined);
+    throw new GoogleRequestError(response.status, code, typeof result.needed_sar === 'number' ? result.needed_sar : undefined, result);
   }
   return result as T;
 }
@@ -122,10 +156,12 @@ export interface GoogleAdsApi {
   create(input: CreateGoogleCampaignInput): Promise<GoogleActionResult>;
   activate(externalId: string): Promise<GoogleActionResult>;
   pause(externalId: string): Promise<GoogleActionResult>;
+  end(externalId: string): Promise<GoogleActionResult>;
   recheck(externalId: string): Promise<GoogleActionResult>;
   sync(externalId: string): Promise<GoogleActionResult>;
   billingLink(): Promise<{ billing: GoogleBillingState }>;
   billingSetup(): Promise<{ billing: GoogleBillingState }>;
+  billingStop(): Promise<{ billing: GoogleBillingState }>;
   billingRecheck(): Promise<{ billing: GoogleBillingState }>;
   feeNotice(route: AdFeeRoute): Promise<GoogleFeeNotice>;
   acceptFeeNotice(route: AdFeeRoute, version: string, feePct: number): Promise<GoogleFeeNotice>;
@@ -137,10 +173,12 @@ export const googleAdsApi: GoogleAdsApi = {
   create: input => post({ action: 'create_paused', ...input }),
   activate: externalId => post({ action: 'activate', external_id: externalId }),
   pause: externalId => post({ action: 'pause', external_id: externalId }),
+  end: externalId => post({ action: 'end_campaign', external_id: externalId }),
   recheck: externalId => post({ action: 'recheck', external_id: externalId }),
   sync: externalId => post({ action: 'sync', external_id: externalId }),
   billingLink: () => post({ action: 'billing_link' }),
   billingSetup: () => post({ action: 'billing_setup' }),
+  billingStop: () => post({ action: 'billing_stop' }),
   billingRecheck: () => post({ action: 'billing_recheck' }),
   feeNotice: route => request<GoogleFeeNotice>(`/api/ads-fee-notice?route=${encodeURIComponent(route)}`),
   acceptFeeNotice: (route, version, feePct) => request<GoogleFeeNotice>('/api/ads-fee-notice', {

@@ -1,17 +1,15 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { createGoogleAdsAdapter, googleAdsTransport, registryGoogleAccount, type GoogleAdsAdapter, type GoogleTransport } from '../ads/adapters/google.js';
-import { permitsAdPlatform } from '../../../src/lib/isolation/adPlatforms.js';
-import { createSocialConnectionRequest, permitsSocialAccount } from '../socialConnections/index.js';
-import { nonNegativeInteger, record, type AdPlatformPermit } from '../ads/adapters/direct.js';
-import { beforeActivate, cancelHold, type BillingHold } from '../ads/billing.js';
+import { createGoogleAdsAdapter, googleAdsTransport, type GoogleAdsAdapter, type GoogleTransport } from '../ads/adapters/google.js';
+import { record, type AdPlatformPermit } from '../ads/adapters/direct.js';
+import { beforeActivate, cancelHold, closeHold, type BillingHold } from '../ads/billing.js';
 import { googleCampaignsEnabled, googleWasselBillingEnabled } from '../../../src/lib/isolation/googleAdsWasselPays.js';
 import { adsFeeNoticeEnabled } from '../../../src/lib/isolation/adsFeeNotice.js';
 import { readFeeNotice, type FeeNoticeState } from '../feeNotice/http.js';
 import { googleBillingService } from './billingLink.js';
 import { chosenGoogleCustomer, requireChosenGoogleCustomer } from './account.js';
 import { syncHold, type SyncOptions } from './spendSync.js';
+import { checkGoogleOutsideSpend, riyadhDay, type OutsideSpendOptions } from './outsideSpend.js';
 
-export const outsideSpendQuery = (now: number) => `SELECT campaign.id, metrics.cost_micros FROM campaign WHERE segments.date BETWEEN '${riyadhDay(now - 29 * 86_400_000)}' AND '${riyadhDay(now)}'`;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export class GoogleCampaignError extends Error {
@@ -32,7 +30,7 @@ export interface CreateGoogleCampaignInput {
   final_url: string;
 }
 
-interface CampaignOptions {
+export interface CampaignOptions extends OutsideSpendOptions {
   enabled?: () => boolean;
   adapter?: GoogleAdsAdapter;
   feeEnabled?: () => boolean;
@@ -41,11 +39,13 @@ interface CampaignOptions {
   requirePayer?: () => Promise<unknown>;
   beforeActivate?: typeof beforeActivate;
   cancelHold?: typeof cancelHold;
+  closeHold?: typeof closeHold;
   settle?: SyncOptions['settle'];
   close?: SyncOptions['close'];
   transport?: GoogleTransport;
   permit?: AdPlatformPermit;
   now?: () => number;
+  outsideCheck?: typeof checkGoogleOutsideSpend;
 }
 
 function runtime(options: CampaignOptions) {
@@ -58,6 +58,8 @@ function runtime(options: CampaignOptions) {
     payerEnabled: options.payerEnabled ?? googleWasselBillingEnabled,
     before: options.beforeActivate ?? beforeActivate,
     cancel: options.cancelHold ?? cancelHold,
+    earlyClose: options.closeHold ?? closeHold,
+    outside: options.outsideCheck ?? checkGoogleOutsideSpend,
     transport: options.transport ?? googleAdsTransport,
     now: options.now ?? Date.now,
   };
@@ -82,47 +84,16 @@ async function chosenForObject(db: SupabaseClient, object: Record<string, unknow
   return chosen;
 }
 
+async function setCampaignStatus(db: SupabaseClient, requestKey: string, status: 'ending' | 'ENDED'): Promise<void> {
+  const { data, error } = await db.from('app_ad_platform_objects').update({ status }).eq('request_key', requestKey).select('request_key').maybeSingle();
+  if (error || !data) throw new GoogleCampaignError(503, 'campaign_unavailable', { hold_kept: true });
+}
+
 export async function assertNoOutsideSpend(db: SupabaseClient, actorId: string, options: CampaignOptions = {}): Promise<void> {
   const deps = runtime(options);
   if (!deps.enabled()) throw new GoogleCampaignError(503, 'google_campaigns_disabled');
   const chosen = requireChosenGoogleCustomer(await chosenGoogleCustomer(db));
-  const account = await registryGoogleAccount(chosen.customerId, { db, actorId });
-  const own = await db.from('app_ad_platform_objects').select('external_id')
-    .eq('platform', 'google_ads').eq('kind', 'campaign').eq('parent', chosen.customerId).not('external_id', 'is', null);
-  if (own.error) throw new GoogleCampaignError(503, 'outside_spend_unavailable');
-  const ids = new Set((own.data ?? []).map(row => String(row.external_id)));
-  const outside: string[] = [];
-  let pageToken = '';
-  do {
-    const url = new URL(`https://googleads.googleapis.com/v26/customers/${chosen.customerId}/googleAds:search`);
-    const permit = options.permit ?? ((candidate: URL, method: string, externalId: string) => permitsAdPlatform(candidate, method, {
-      operation: 'ads', accountExternalId: externalId,
-      permitAccount: (platform, id) => permitsSocialAccount(platform, id, createSocialConnectionRequest(db)),
-    }));
-    if (!await permit(url, 'POST', chosen.customerId)) throw new GoogleCampaignError(503, 'egress_refused');
-    let response;
-    try {
-      response = await deps.transport({ url: url.href, token: account.token, ...(account.managerId ? { loginCustomerId: account.managerId } : {}),
-        body: { query: outsideSpendQuery(deps.now()), ...(pageToken ? { pageToken } : {}) } });
-    } catch {
-      throw new GoogleCampaignError(503, 'outside_spend_unavailable');
-    }
-    if (response.status < 200 || response.status >= 300 || response.body === null || record(response.body).error) {
-      throw new GoogleCampaignError(503, 'outside_spend_unavailable');
-    }
-    const rows = record(response.body).results;
-    for (const item of Array.isArray(rows) ? rows : []) {
-      const row = record(item);
-      const id = String(record(row.campaign).id ?? '');
-      let cost: number;
-      try { cost = nonNegativeInteger(record(row.metrics).costMicros ?? 0, 'Google cost micros'); }
-      catch { throw new GoogleCampaignError(503, 'outside_spend_unavailable'); }
-      if (!/^\d+$/.test(id)) throw new GoogleCampaignError(503, 'outside_spend_unavailable');
-      if (cost > 0 && !ids.has(id)) outside.push(id);
-    }
-    pageToken = typeof record(response.body).nextPageToken === 'string' ? record(response.body).nextPageToken as string : '';
-  } while (pageToken);
-  if (outside.length) throw new GoogleCampaignError(409, 'outside_spend', { campaigns: [...new Set(outside)] });
+  await deps.outside(db, actorId, chosen.customerId, 'refuse', options);
 }
 
 export async function createPausedGoogleCampaign(db: SupabaseClient, caller: SupabaseClient, actorId: string, input: CreateGoogleCampaignInput, options: CampaignOptions = {}) {
@@ -176,25 +147,65 @@ export async function activateGoogleCampaign(db: SupabaseClient, actorId: string
   try {
     changed = await deps.adapter.changeStatus(externalId, { db, actorId, level: 'campaign' }, 'ENABLED');
   } catch (error) {
-    await deps.cancel(db, 'google_ads', String(object.campaign_ref));
+    const cancelled = await deps.cancel(db, 'google_ads', String(object.campaign_ref));
+    if (cancelled?.ok !== true) throw new GoogleCampaignError(409, 'enable_unconfirmed', { hold_released: false, hold_kept: true });
     throw error;
   }
   if (changed.state === 'failed') {
-    await deps.cancel(db, 'google_ads', String(object.campaign_ref));
-    throw new GoogleCampaignError(502, 'enable_refused', { hold_released: true });
+    const cancelled = await deps.cancel(db, 'google_ads', String(object.campaign_ref));
+    const released = cancelled?.ok === true;
+    throw new GoogleCampaignError(502, 'enable_refused', { hold_released: released, hold_kept: !released });
   }
-  if (changed.state === 'unknown') throw new GoogleCampaignError(409, 'enable_unconfirmed', { hold_kept: true });
+  if (changed.state === 'unknown') throw new GoogleCampaignError(409, 'enable_unconfirmed', { hold_released: false, hold_kept: true });
   return { ...changed, external_id: externalId, hold: { id: held.holdId, amount_held: held.amountHeld } };
 }
 
 export async function pauseGoogleCampaign(db: SupabaseClient, actorId: string, externalId: string, options: CampaignOptions = {}) {
   const deps = runtime(options);
   if (!deps.enabled()) throw new GoogleCampaignError(503, 'google_campaigns_disabled');
-  const object = await campaignObject(db, externalId);
-  await chosenForObject(db, object);
+  await campaignObject(db, externalId);
   const result = await deps.adapter.pause(externalId, { db, actorId, level: 'campaign' });
   if (result.state !== 'confirmed') throw new GoogleCampaignError(502, 'pause_unconfirmed');
   return { ...result, external_id: externalId };
+}
+
+export async function endGoogleCampaign(db: SupabaseClient, actorId: string, externalId: string, options: CampaignOptions = {}) {
+  const deps = runtime(options);
+  if (!deps.enabled()) throw new GoogleCampaignError(503, 'google_campaigns_disabled');
+  const object = await campaignObject(db, externalId);
+  if (object.status === 'ENDED') return { state: 'confirmed', status: 'ENDED', external_id: externalId, already_ended: true };
+  if (!['PAUSED', 'ENABLED', 'ending'].includes(String(object.status))) throw new GoogleCampaignError(409, 'campaign_state_unclear', { hold_kept: true });
+  if (object.status !== 'ending') await setCampaignStatus(db, String(object.request_key), 'ending');
+  let paused;
+  try { paused = await deps.adapter.pause(externalId, { db, actorId, level: 'campaign' }); }
+  catch (error) {
+    try { await setCampaignStatus(db, String(object.request_key), 'ending'); } catch { /* The original pause failure remains authoritative. */ }
+    throw error;
+  }
+  if (paused.state !== 'confirmed') {
+    await setCampaignStatus(db, String(object.request_key), 'ending');
+    throw new GoogleCampaignError(409, 'pause_unconfirmed', { hold_kept: true });
+  }
+  await setCampaignStatus(db, String(object.request_key), 'ending');
+  const { data: hold, error } = await db.from('app_ad_holds').select('id,external_campaign_id,opened_at,status')
+    .eq('platform', 'google_ads').eq('campaign_ref', String(object.campaign_ref)).eq('external_campaign_id', externalId).maybeSingle();
+  if (error) throw new GoogleCampaignError(503, 'hold_unavailable', { hold_kept: true });
+  if (!hold) {
+    await setCampaignStatus(db, String(object.request_key), 'ENDED');
+    return { state: 'confirmed', status: 'ENDED', external_id: externalId, hold_closed: false };
+  }
+  if (hold.status === 'open') {
+    await syncHold(db, actorId, hold, { ...options, fromHoldStart: true, checkOutside: true });
+    const { data: marked, error: markError } = await db.from('app_ad_holds')
+      .update({ early_close_requested_at: new Date(deps.now()).toISOString() }).eq('id', String(hold.id)).select('id').maybeSingle();
+    if (markError || !marked) throw new GoogleCampaignError(503, 'early_close_failed', { hold_kept: true });
+    const closed = await deps.earlyClose(db, String(hold.id));
+    if (closed.ok !== true) throw new GoogleCampaignError(409, String(closed.reason ?? 'early_close_failed'), { hold_kept: true });
+    await setCampaignStatus(db, String(object.request_key), 'ENDED');
+    return { state: 'confirmed', status: 'ENDED', external_id: externalId, hold_closed: true, released_sar: Number(closed.released_sar ?? 0) };
+  }
+  await setCampaignStatus(db, String(object.request_key), 'ENDED');
+  return { state: 'confirmed', status: 'ENDED', external_id: externalId, hold_closed: true, released_sar: 0 };
 }
 
 export async function recheckGoogleCampaign(db: SupabaseClient, actorId: string, externalId: string, options: CampaignOptions = {}) {
@@ -202,7 +213,6 @@ export async function recheckGoogleCampaign(db: SupabaseClient, actorId: string,
   if (!deps.enabled()) throw new GoogleCampaignError(503, 'google_campaigns_disabled');
   const object = await campaignObject(db, externalId);
   const enableUnconfirmed = object.status === 'enabling' || object.status === 'enable_unclear';
-  await chosenForObject(db, object);
   const result = await deps.adapter.readStatus(externalId, { db, actorId, level: 'campaign' });
   if (result.state !== 'confirmed') return { state: 'unknown' as const, external_id: externalId, detail: result.detail };
   let holdReleased = false;
@@ -217,7 +227,7 @@ export async function recheckGoogleCampaign(db: SupabaseClient, actorId: string,
       if (synced.rows.some(row => !Number.isFinite(row.spend) || row.spend < 0)) throw new GoogleCampaignError(503, 'google_response_invalid');
       if (synced.rows.some(row => row.spend > 0)) {
         holdKept = true;
-      } else if (settled === 0) {
+      } else if (settled === 0 && Date.parse(hold.opened_at) <= deps.now() - 3 * 60 * 60 * 1000) {
         const cancelled = await deps.cancel(db, 'google_ads', String(object.campaign_ref));
         holdReleased = cancelled?.ok === true;
         holdKept = !holdReleased;
@@ -227,12 +237,6 @@ export async function recheckGoogleCampaign(db: SupabaseClient, actorId: string,
     }
   }
   return { ...result, external_id: externalId, hold_released: holdReleased, hold_kept: holdKept };
-}
-
-function riyadhDay(timestamp: number): string {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(timestamp);
-  const value = Object.fromEntries(parts.map(part => [part.type, part.value]));
-  return `${value.year}-${value.month}-${value.day}`;
 }
 
 export async function googleCampaignsView(db: SupabaseClient, actorId: string, options: CampaignOptions = {}) {
@@ -248,13 +252,14 @@ export async function googleCampaignsView(db: SupabaseClient, actorId: string, o
   const rows = objects.data ?? [];
   const refs = rows.map(row => row.campaign_ref);
   const externalIds = rows.map(row => row.external_id).filter((id): id is string => typeof id === 'string');
-  const [names, holds, insights] = await Promise.all([
+  const [names, holds, insights, outside] = await Promise.all([
     refs.length ? db.from('mos_campaigns').select('id,name').in('id', refs) : Promise.resolve({ data: [], error: null }),
     refs.length ? db.from('app_ad_holds').select('campaign_ref,amount_held,amount_settled,status,opened_at,ends_at').eq('platform', 'google_ads').in('campaign_ref', refs) : Promise.resolve({ data: [], error: null }),
     externalIds.length ? db.from('app_ad_insights_daily').select('external_id,day,spend,impressions,clicks,currency')
       .eq('platform', 'google_ads').in('external_id', externalIds).gte('day', riyadhDay(deps.now() - 29 * 86_400_000)).lte('day', riyadhDay(deps.now())) : Promise.resolve({ data: [], error: null }),
+    chosen ? db.rpc('app_google_ads_outside_spend_events_list') : Promise.resolve({ data: [], error: null }),
   ]);
-  if (names.error || holds.error || insights.error) throw new GoogleCampaignError(503, 'campaign_unavailable');
+  if (names.error || holds.error || insights.error || outside.error) throw new GoogleCampaignError(503, 'campaign_unavailable');
   return {
     customer: chosen ? {
       id: chosen.customerId,
@@ -264,6 +269,7 @@ export async function googleCampaignsView(db: SupabaseClient, actorId: string, o
     fee_notice: fee,
     fee_notice_enabled: deps.feeEnabled(),
     billing,
+    outside_spend_events: outside.data ?? [],
     campaigns: rows.map(row => {
       const days = (insights.data ?? []).filter(item => item.external_id === row.external_id);
       const hold = (holds.data ?? []).find(item => item.campaign_ref === row.campaign_ref) ?? null;

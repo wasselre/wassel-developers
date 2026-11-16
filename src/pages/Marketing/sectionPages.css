@@ -54,6 +54,9 @@
 .app-marketing h4 { font-size: 14px; font-weight: 700; margin: 16px 0 6px; }
 
 /* Paid ads */
+.google-fee-terms { display: grid; gap: 8px; padding-inline-start: 22px; }
+.google-billing-actions { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.google-billing-button { display: inline-flex; align-items: center; white-space: nowrap; }
 .pa-bar { display: flex; gap: 10px; justify-content: space-between; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
 .pa-bar .app-switch { flex-wrap: wrap; margin: 0; }
 .pa-filters { display: flex; gap: 8px; flex-wrap: wrap; }

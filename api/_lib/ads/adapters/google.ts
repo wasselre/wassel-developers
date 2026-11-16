@@ -4,13 +4,16 @@ import { beforeActivate as billBeforeActivate, type ActivationBillingInput, type
 import { connectionToken, createSocialConnectionRequest, permitsSocialAccount } from '../../socialConnections/index.js';
 import { freshConnectionToken, RefreshConnectionError } from '../../connect/freshToken.js';
 import { adPlatformEnabled, permitsAdPlatform } from '../../../../src/lib/isolation/adPlatforms.js';
+import { permitsGoogleAdsManagerFallback } from '../../../../src/lib/isolation/googleAdsWasselPays.js';
 import { AdapterNotEnabled, type AdsAdapter, type AdsAdapterContext, type AdsCampaign, type AdsCreateResult, type AdsSpendRow } from './types.js';
 import { checkedRange, httpsUrl, nonNegativeInteger, optionalText, record, requiredText, safeExternalId, sarNumber, stringArray, type AdPlatformPermit, type DirectAdAccount } from './direct.js';
 import { supabaseAdObjectStore, type AdObjectStore, type AdPlatformObject } from './objects.js';
 import { chosenGoogleCustomer, requireChosenGoogleCustomer, type ChosenGoogleCustomer } from '../../googleAds/account.js';
+import { activeGoogleManagerLink, managerGoogleAccount } from '../../googleAds/managerAccess.js';
 
 export interface GoogleAccount extends DirectAdAccount {
   managerId?: string;
+  managerFallback?: boolean;
 }
 
 export type GoogleCampaignStatusResult =
@@ -43,6 +46,7 @@ export interface GoogleAdsAdapterOptions {
   enabled?: () => boolean;
   transport?: GoogleTransport;
   resolveAccount?: (externalId: string, ctx: AdsAdapterContext) => Promise<GoogleAccount>;
+  resolveManagerAccount?: (externalId: string, ctx: AdsAdapterContext) => Promise<GoogleAccount>;
   permit?: AdPlatformPermit;
   store?: AdObjectStore;
   beforeActivate?: (input: ActivationBillingInput) => Promise<BillingHold | null>;
@@ -211,9 +215,15 @@ export function createGoogleAdsAdapter(options: GoogleAdsAdapterOptions = {}): G
   const enabled = options.enabled ?? (() => adPlatformEnabled('google_ads', 'ads'));
   const transport = options.transport ?? googleAdsTransport;
   const resolve = options.resolveAccount ?? registryGoogleAccount;
+  const resolveManager = options.resolveManagerAccount ?? managerGoogleAccount;
   const chosenAccount = options.chosenAccount ?? (ctx => chosenGoogleCustomer(ctx.db));
   const store = options.store;
   const now = options.now ?? Date.now;
+
+  async function resolveForReadOrPause(externalId: string, ctx: AdsAdapterContext): Promise<GoogleAccount> {
+    try { return await resolve(externalId, ctx); }
+    catch { return resolveManager(externalId, ctx); }
+  }
 
   function objects(ctx: AdsAdapterContext): AdObjectStore {
     return store ?? supabaseAdObjectStore(ctx.db);
@@ -225,10 +235,13 @@ export function createGoogleAdsAdapter(options: GoogleAdsAdapterOptions = {}): G
 
   async function call(account: GoogleAccount, ctx: AdsAdapterContext, path: string, body: Record<string, unknown>, bindAccount = true): Promise<GoogleTransportResponse> {
     const url = new URL(`https://googleads.googleapis.com/v26${path}`);
-    const permit = options.permit ?? ((candidate: URL, method: string, externalId: string) => permitsAdPlatform(candidate, method, {
-      operation: 'ads', ...(bindAccount ? { accountExternalId: externalId } : {}),
-      permitAccount: (platform, id) => permitsSocialAccount(platform, id, createSocialConnectionRequest(ctx.db)),
-    }));
+    const permit = options.permit ?? (account.managerFallback
+      ? (candidate: URL, method: string, externalId: string) => permitsGoogleAdsManagerFallback(candidate, method, externalId,
+        async customerId => { await activeGoogleManagerLink(ctx.db, customerId); return true; })
+      : (candidate: URL, method: string, externalId: string) => permitsAdPlatform(candidate, method, {
+        operation: 'ads', ...(bindAccount ? { accountExternalId: externalId } : {}),
+        permitAccount: (platform, id) => permitsSocialAccount(platform, id, createSocialConnectionRequest(ctx.db)),
+      }));
     let permitted = false;
     try { permitted = await permit(url, 'POST', account.externalId); }
     catch { throw new GoogleProviderError(false, 'Google Ads egress could not be checked; nothing was sent.'); }
@@ -256,7 +269,7 @@ export function createGoogleAdsAdapter(options: GoogleAdsAdapterOptions = {}): G
       return { state: 'unknown', detail: 'An earlier enable has no confirmed outcome. Reconcile it at Google; no second enable was sent.' };
     }
     if (status === 'ENABLED' && object.status !== 'PAUSED') return { state: 'unknown', detail: 'The durable campaign state does not permit an enable.' };
-    const account = await resolve(object.parent!, ctx);
+    const account = status === 'PAUSED' ? await resolveForReadOrPause(object.parent!, ctx) : await resolve(object.parent!, ctx);
     if (status === 'ENABLED') await objects(ctx).update(object.request_key, { status: 'enabling' });
     try {
       await call(account, ctx, `/customers/${account.externalId}/campaigns:mutate`, {
@@ -275,7 +288,7 @@ export function createGoogleAdsAdapter(options: GoogleAdsAdapterOptions = {}): G
       return { state: failed ? 'failed' : 'unknown', detail };
     }
     try {
-      await objects(ctx).update(object.request_key, { status });
+      await objects(ctx).update(object.request_key, { status: object.status === 'ending' || object.status === 'ENDED' ? object.status : status });
       return { state: 'confirmed', status };
     } catch {
       if (status === 'ENABLED') { try { await objects(ctx).update(object.request_key, { status: 'enable_unclear' }); } catch { /* Keep the original enabling checkpoint. */ } }
@@ -285,14 +298,14 @@ export function createGoogleAdsAdapter(options: GoogleAdsAdapterOptions = {}): G
 
   async function readStatus(id: string, ctx: AdsAdapterContext): Promise<GoogleCampaignStatusResult> {
     const object = await campaignObject(id, ctx);
-    const account = await resolve(object.parent!, ctx);
+    const account = await resolveForReadOrPause(object.parent!, ctx);
     try {
       const response = await call(account, ctx, `/customers/${account.externalId}/googleAds:search`, { query: googleCampaignStatusQuery(id) });
       const matches = results(response.body).filter(result => String(record(record(result).campaign).id ?? '') === id);
       if (matches.length !== 1) return { state: 'unknown', detail: 'Google did not return exactly one campaign status.' };
       const status = record(matches[0]!.campaign).status;
       if (status !== 'ENABLED' && status !== 'PAUSED') return { state: 'unknown', detail: 'Google returned no confirmed enabled or paused state.' };
-      await objects(ctx).update(object.request_key, { status });
+      await objects(ctx).update(object.request_key, { status: object.status === 'ending' || object.status === 'ENDED' ? object.status : status });
       return { state: 'confirmed', status };
     } catch (error) {
       return { state: 'unknown', detail: error instanceof Error ? error.message : 'Google campaign status could not be read.' };
@@ -302,7 +315,7 @@ export function createGoogleAdsAdapter(options: GoogleAdsAdapterOptions = {}): G
   async function spend(id: string, range: { from: string; to: string }, ctx: AdsAdapterContext): Promise<AdsSpendRow[]> {
     checkedRange(range, 365);
     const object = await campaignObject(id, ctx);
-    const account = await resolve(object.parent!, ctx);
+    const account = await resolveForReadOrPause(object.parent!, ctx);
     const rows: AdsSpendRow[] = [];
     let token = '';
     let pages = 0;

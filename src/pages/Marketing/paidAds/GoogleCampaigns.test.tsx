@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GoogleRequestError, type GoogleAdsApi, type GoogleCampaignsView, type GoogleFeeNotice } from '@/lib/googleAds/client';
+import type { WalletSummary } from '@/pages/Settings/Plan/planApi';
 
 const flags = vi.hoisted(() => ({ enabled: true, ar: true, can: true }));
 vi.mock('@/lib/services', () => ({ serviceOn: (path: string) => path === '/api/google-ads' ? flags.enabled : true }));
@@ -19,7 +20,7 @@ vi.mock('../StudioWorkspace', () => ({
 }));
 vi.mock('../StudioForms', () => ({
   Modal: ({ title, children, footer }: { title: string; children: ReactNode; footer?: ReactNode }) => <section role="dialog" aria-label={title}><h3>{title}</h3>{children}{footer}</section>,
-  Field: ({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) => <label>{label}{children}<small>{hint}</small></label>,
+  Field: ({ label, hint, error, children }: { label: string; hint?: string; error?: string; children: ReactNode }) => <label>{label}{children}<small>{hint}</small>{error && <small role="alert">{error}</small>}</label>,
 }));
 vi.mock('@/components/ui/standard/SearchPicker', () => ({
   SearchPicker: ({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) => <input aria-label={label} value={value} onChange={event => onChange(event.target.value)} />,
@@ -34,13 +35,13 @@ vi.mock('./FeeNotice', () => ({ default: () => <div>إشعار الرسوم</div
 
 import GoogleCampaigns, { exactGoogleHoldAmount } from './GoogleCampaigns';
 
-const fee: GoogleFeeNotice = { route: 'google_ads', version: '2026-11-16', fee_pct: 30, terms_url: 'https://wassel.re/terms', accepted: true, accepted_at: null, accepted_by_name: null };
+const fee: GoogleFeeNotice = { route: 'google_ads', version: '2026-11-17', fee_pct: 30, terms_url: 'https://wassel.re/terms', accepted: true, accepted_at: null, accepted_by_name: null };
 const view = (): GoogleCampaignsView => ({
   customer: { id: '1234567890', customer_id_dashed: '123-456-7890', display_name: 'حساب العميل', currency: 'SAR', connected: true },
-  fee_notice: fee, fee_notice_enabled: true,
+  fee_notice: fee, fee_notice_enabled: true, outside_spend_events: [],
   billing: {
     customer_id: '1234567890', manager_id: '1234567890', manager_link_id: '7788', link_status: 'active', billing_setup_id: '8899',
-    billing_status: 'approved', payments_account: 'customers/1234567890/paymentsAccounts/1234-5678-9012-3456', detail: null,
+    billing_status: 'approved', billing_start_date_time: '2026-11-16 00:00:00', payments_account: 'customers/1234567890/paymentsAccounts/1234-5678-9012-3456', detail: null,
     checked_at: null, updated_by: null, updated_at: null, wassel_payer: true,
   },
   campaigns: [{
@@ -53,18 +54,24 @@ function fixture() {
     campaigns: vi.fn(async () => view()), billing: vi.fn(async () => ({ enabled: false })),
     create: vi.fn(async () => ({ state: 'confirmed' as const, externalCampaignId: '42' })),
     activate: vi.fn(async () => ({ state: 'confirmed' as const })), pause: vi.fn(async () => ({ state: 'confirmed' as const })),
+    end: vi.fn(async () => ({ state: 'confirmed' as const, status: 'ENDED' })),
     recheck: vi.fn(async () => ({ state: 'confirmed' as const, status: 'ENABLED' })), sync: vi.fn(async () => ({ rows: [] })),
-    billingLink: vi.fn(), billingSetup: vi.fn(), billingRecheck: vi.fn(), feeNotice: vi.fn(async () => fee), acceptFeeNotice: vi.fn(async () => fee),
+    billingLink: vi.fn(), billingSetup: vi.fn(), billingStop: vi.fn(), billingRecheck: vi.fn(), feeNotice: vi.fn(async () => fee), acceptFeeNotice: vi.fn(async () => fee),
   };
   return { api };
 }
+const walletSummary = (available = 1000): WalletSummary => ({
+  mode: 'wallet', shadow: false, state: 'active', balance_sar: available, included_sar: 0, included_month: null,
+  held_sar: 0, floor_sar: 0, available_sar: available, owed_sar: 0, grace_since: null, read_only_on: null,
+  runway_days: null, today_spend_sar: 0, alarm_sar: 0, low_balance_sar: 0, low: false,
+});
 type Node = { children: Array<Node | string> | null };
 const textOf = (node: Node | string | null): string => node === null ? '' : typeof node === 'string' ? node : (node.children ?? []).map(textOf).join('');
 const all = (renderer: ReactTestRenderer) => textOf(renderer.toJSON() as unknown as Node);
 const button = (renderer: ReactTestRenderer, label: string) => renderer.root.find(node => node.type === 'button' && textOf(node as unknown as Node).includes(label));
-async function render(api: GoogleAdsApi) {
+async function render(api: GoogleAdsApi, wallet: { summary: () => Promise<WalletSummary> } = { summary: async () => walletSummary() }) {
   let renderer!: ReactTestRenderer;
-  await act(async () => { renderer = create(<MemoryRouter><GoogleCampaigns api={api} /></MemoryRouter>); });
+  await act(async () => { renderer = create(<MemoryRouter><GoogleCampaigns api={api} wallet={wallet} /></MemoryRouter>); });
   return renderer;
 }
 
@@ -78,18 +85,38 @@ describe('Google campaign screen', () => {
     expect(f.api.campaigns).not.toHaveBeenCalled();
   });
 
-  it('shows Arabic with Western digits and the exact two-decimal hold before activation', async () => {
+  it('shows Arabic with Western digits, the exact hold and fee, wallet balance, and one primary dialog action', async () => {
+    const summary = vi.fn(async () => walletSummary());
     const f = fixture();
-    const renderer = await render(f.api);
+    const renderer = await render(f.api, { summary });
     expect(all(renderer)).toContain('حملاتك على Google');
     expect(all(renderer)).toContain('123-456-7890');
     expect(all(renderer)).not.toMatch(/[٠-٩]/);
+    expect(all(renderer)).not.toContain('SAR');
+    expect(button(renderer, 'تشغيل').props.className).not.toContain('primary');
+    expect(button(renderer, 'حملة Google Search جديدة').props.className).not.toContain('primary');
     await act(async () => { button(renderer, 'تشغيل').props.onClick(); });
     expect(exactGoogleHoldAmount(100.2, 30)).toBe('130.26');
     expect(textOf(renderer.root.findByProps({ 'data-testid': 'google-hold-amount' }) as unknown as Node)).toContain('130.26');
+    expect(all(renderer)).toContain('رسوم وصل:');
+    expect(all(renderer)).toContain('30.06');
+    expect(all(renderer)).toContain('30%');
+    expect(all(renderer)).toContain('الرصيد المتاح في المحفظة:');
+    expect(summary).toHaveBeenCalledOnce();
+    expect(button(renderer, 'احجز وشغّل').props.className).toContain('primary');
     await act(async () => { button(renderer, 'احجز وشغّل').props.onClick(); });
     expect(f.api.activate).toHaveBeenCalledWith('42');
     expect(f.api.campaigns).toHaveBeenCalledTimes(2);
+  });
+
+  it('disables turn-on and links to the existing wallet page when available balance is insufficient', async () => {
+    const f = fixture();
+    const renderer = await render(f.api, { summary: async () => walletSummary(50) });
+    await act(async () => { button(renderer, 'تشغيل').props.onClick(); });
+    expect(all(renderer)).toContain('الرصيد المتاح لا يكفي');
+    expect(button(renderer, 'احجز وشغّل').props.disabled).toBe(true);
+    expect(renderer.root.find(node => node.type === 'a' && node.props.href === '/settings/plan')).toBeTruthy();
+    expect(f.api.activate).not.toHaveBeenCalled();
   });
 
   it('turns a refusal code into a plain Arabic sentence without showing the code', async () => {
@@ -100,6 +127,41 @@ describe('Google campaign screen', () => {
     await act(async () => { button(renderer, 'احجز وشغّل').props.onClick(); });
     expect(all(renderer)).toContain('هناك إنفاق على حملات أخرى');
     expect(all(renderer)).not.toContain('outside_spend');
+  });
+
+  it('retries a failed campaign load', async () => {
+    const f = fixture();
+    f.api.campaigns.mockRejectedValueOnce(new GoogleRequestError(0, 'network'));
+    const renderer = await render(f.api);
+    expect(all(renderer)).toContain('تعذر الوصول إلى الخادم');
+    await act(async () => { button(renderer, 'إعادة المحاولة').props.onClick(); });
+    expect(f.api.campaigns).toHaveBeenCalledTimes(2);
+    expect(all(renderer)).toContain('حملة البحث');
+  });
+
+  it('shows outside-spend names, pause outcome, clear date and irreversible-spend wording', async () => {
+    const f = fixture();
+    const data = view();
+    data.outside_spend_events = [{
+      customer_id: '1234567890', campaign_name: 'حملة مباشرة', cost_micros: '1000000', window_from: '2026-11-01', window_to: '2026-11-17',
+      clears_on: '2026-12-01', paused: true, detail: null, created_at: '2026-11-17T00:00:00Z',
+    }];
+    f.api.campaigns = vi.fn(async () => data);
+    const renderer = await render(f.api);
+    expect(all(renderer)).toContain('حملة مباشرة');
+    expect(all(renderer)).toContain('لا يمكن التراجع عنه');
+    expect(all(renderer)).toContain('2026-12-01');
+  });
+
+  it('disables new campaign with a Connections reason when no connected SAR customer exists', async () => {
+    const f = fixture();
+    const data = view();
+    data.customer = null;
+    f.api.campaigns = vi.fn(async () => data);
+    const renderer = await render(f.api);
+    expect(button(renderer, 'حملة Google Search جديدة').props.disabled).toBe(true);
+    expect(all(renderer)).toContain('إنشاء حملة يحتاج حساب Google Ads متصلاً بالريال السعودي');
+    expect(renderer.root.findAll(node => node.type === 'a' && node.props.href === '/m/connections').length).toBeGreaterThan(0);
   });
 
   it('blocks Turn on with the reviewed explanation when the fee notice is switched off', async () => {
@@ -158,14 +220,36 @@ describe('Google campaign screen', () => {
     expect(all(renderer)).not.toContain('enable_unconfirmed');
   });
 
-  it('validates the form locally, shows live 30/90 counters, and sends a paused Search input', async () => {
+  it('explains paused holds and confirms early ending before calling the end action', async () => {
+    const f = fixture();
+    const data = view();
+    data.campaigns[0]!.status = 'ENABLED';
+    f.api.campaigns = vi.fn(async () => data);
+    const renderer = await render(f.api);
+    await act(async () => { button(renderer, 'إيقاف').props.onClick(); });
+    expect(all(renderer)).toContain('يعود المبلغ غير المستخدم بعد التسوية أو تاريخ الانتهاء');
+    await act(async () => { button(renderer, 'إنهاء الحملة وإرجاع المبلغ غير المستخدم').props.onClick(); });
+    expect(f.api.end).not.toHaveBeenCalled();
+    expect(all(renderer)).toContain('لا يمكن تشغيلها بعد إنهائها');
+    await act(async () => { button(renderer, 'أوقف وسوِّ وأرجع غير المستخدم').props.onClick(); });
+    expect(f.api.end).toHaveBeenCalledWith('42');
+  });
+
+  it('uses noValidate, bilingual match labels and field-level errors, then sends a paused Search input', async () => {
     const f = fixture();
     const renderer = await render(f.api);
     await act(async () => { button(renderer, 'حملة Google Search جديدة').props.onClick(); });
     const form = () => renderer.root.findByProps({ id: 'google-search-campaign-form' });
+    expect(form().props.noValidate).toBe(true);
+    expect(all(renderer)).toContain('مطابقة تامة');
+    expect(all(renderer)).toContain('مطابقة العبارة');
+    expect(all(renderer)).toContain('مطابقة واسعة');
+    expect(all(renderer)).toContain('التامة تطابق العبارة نفسها');
     await act(async () => { form().props.onSubmit({ preventDefault: vi.fn() }); });
     expect(f.api.create).not.toHaveBeenCalled();
     expect(all(renderer)).toContain('اختر حملة وصل.');
+    expect(all(renderer)).toContain('أدخل ميزانية موجبة');
+    expect(renderer.root.findAllByProps({ role: 'alert' }).length).toBeGreaterThan(3);
 
     const field = (label: string) => renderer.root.find(node => (node.type === 'input' || node.type === 'textarea') && node.props['aria-label'] === label);
     await act(async () => {

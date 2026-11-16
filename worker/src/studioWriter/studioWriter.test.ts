@@ -81,19 +81,24 @@ describe('the writer names no company', () => {
       'src/pages/Marketing/paidAds/FeeNotice.tsx': [
         '"Reading Wassel\'s fee…"', '"Wassel\'s fee for ads Wassel pays for"',
         "`Google charges Wassel for your ads. Wassel charges your wallet the actual Google cost plus Wassel's service fee of ${fee}%.`",
+        "'Wassel becomes the payer for the whole Google Ads account. Campaigns outside Wassel are not allowed and are paused if found.'",
         "`Before a campaign turns on, Wassel holds its full budget plus ${fee}% from your wallet.`",
-        "`Each day Wassel charges only what Google actually spent plus ${fee}%; when the campaign ends, everything not spent is returned to your wallet.`",
-        '"Your monthly statement shows Google’s cost and Wassel\'s fee as separate lines."',
-        "'الشروط الكاملة: wassel.re/terms'", "'Full terms: wassel.re/terms'",
+        "`Wassel settles on Google's reported cost: each day it charges only actual spend plus ${fee}%.`",
+        '"Amounts exclude VAT, which is added per Wassel\'s terms."',
+        '"Your monthly statement shows Google’s cost and Wassel\'s fee as separate lines."', '"Accept Wassel\'s fee"',
       ],
       'src/pages/Marketing/paidAds/GoogleCampaigns.tsx': [
         '"Turning on needs Wassel\'s fee notice, which is not switched on yet."', '"Wassel can\'t pay Google yet."',
+        "'Wassel payment stop is requested; end the active billing setup in Google first.'",
         '"Wassel isn\'t the payer yet — finish the link and billing setup in Connections."',
         "'Wassel pays Google: the manager link is active and billing is approved.'",
         "'Wassel pays Google: an active manager link is still needed. '",
         "'Wassel pays Google: approval on Wassel’s selected payments account is still needed. '",
+        "'Past spend was found on campaigns outside Wassel; it cannot be undone. '",
+        '`${event.campaign_name}: ${event.paused ? \'paused through Wassel’s manager\' : \'pause was not confirmed\'}; the block clears on ${event.clears_on}.`',
         "'Wassel checks the fee, live payer and outside spend, then holds your wallet amount before turning on the campaign.'",
         "'Wassel fee: '", "'Choose a Wassel campaign.'", "'Wassel campaign'", 'wassel_payer',
+        '`Wassel will pause “${ending.name}” first. If pause is not confirmed, the campaign and hold stay unchanged. After a confirmed pause, Wassel settles real spend, ends the campaign and returns unused money; it cannot be turned on again.`',
       ],
     };
     for (const file of sources(join(root, dir))) {

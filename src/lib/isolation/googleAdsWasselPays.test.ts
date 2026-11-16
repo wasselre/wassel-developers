@@ -1,7 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { adPlatformCapability } from './adPlatforms';
 import { apiPathEnabled } from './policy';
-import { googleAdsManagerId, googleAdsWasselPaysCapability, googleCampaignsEnabled, googleWasselBillingEnabled, permitsGoogleAdsWasselBilling } from './googleAdsWasselPays';
+import {
+  googleAdsManagerId, googleAdsWasselPaysCapability, googleCampaignsEnabled, googleWasselBillingEnabled,
+  permitsGoogleAdsManagerFallback, permitsGoogleAdsWasselBilling, permitsGoogleAdsWasselBillingCustomer,
+} from './googleAdsWasselPays';
 import { adsFeeNoticeCapability, adsFeeNoticeEnabled } from './adsFeeNotice';
 
 const env = {
@@ -16,13 +19,17 @@ beforeEach(() => {
   oldGoogle = adPlatformCapability.platforms.google_ads.adsEnabled;
   adPlatformCapability.platforms.google_ads.adsEnabled = true;
 });
-afterEach(() => { adPlatformCapability.platforms.google_ads.adsEnabled = oldGoogle; });
+afterEach(() => {
+  adPlatformCapability.platforms.google_ads.adsEnabled = oldGoogle;
+  vi.unstubAllGlobals();
+});
 
 describe('Google Wassel-pays and fee-notice switches', () => {
   it('ships off and composes the existing Google platform switch', () => {
     adPlatformCapability.platforms.google_ads.adsEnabled = false;
-    expect(googleAdsWasselPaysCapability).toEqual({ campaignsEnabled: false, wasselBillingEnabled: false });
-    expect(adsFeeNoticeCapability.enabled).toBe(false);
+    expect(googleAdsWasselPaysCapability).toMatchObject({ campaignsEnabled: false, wasselBillingEnabled: false });
+    expect(googleAdsWasselPaysCapability._comment).toContain('must not go on until');
+    expect(adsFeeNoticeCapability).toMatchObject({ enabled: false, version: '2026-11-17' });
     expect(adsFeeNoticeEnabled()).toBe(false);
     expect(googleCampaignsEnabled(env, config)).toBe(false);
     expect(apiPathEnabled('/api/google-ads')).toBe(false);
@@ -38,6 +45,14 @@ describe('Google Wassel-pays and fee-notice switches', () => {
     } finally {
       adPlatformCapability.platforms.google_ads.adsEnabled = oldGoogle;
     }
+  });
+
+  it('uses config-only gates in a browser with no process.env while server env remains mandatory', () => {
+    vi.stubGlobal('process', undefined);
+    expect(googleCampaignsEnabled(undefined, config)).toBe(true);
+    expect(googleWasselBillingEnabled(undefined, config)).toBe(true);
+    expect(googleCampaignsEnabled(undefined, { ...config, campaignsEnabled: false })).toBe(false);
+    expect(googleWasselBillingEnabled(undefined, { ...config, wasselBillingEnabled: false })).toBe(false);
   });
 });
 
@@ -75,5 +90,38 @@ describe('Google Wassel-pays exact egress permits', () => {
     expect(permitsGoogleAdsWasselBilling(url('/v26/customers/1234567890/googleAds:search?x=1'), 'POST', env, config)).toBe(false);
     expect(permitsGoogleAdsWasselBilling(new URL('https://user@googleads.googleapis.com/v26/customers/1234567890/googleAds:search'), 'POST', env, config)).toBe(false);
     for (const [method, path] of allowed) expect(permitsGoogleAdsWasselBilling(url(path), method, env, googleAdsWasselPaysCapability)).toBe(false);
+  });
+
+  it.each([
+    ['POST', '/v26/customers/123456789012/customerManagerLinks:mutate'],
+    ['GET', '/v26/customers/123456789012/paymentsAccounts'],
+    ['POST', '/v26/customers/123456789012/billingSetups:mutate'],
+  ])('binds the billing customer permit to the path and fresh chosen connection for %s %s', async (method, path) => {
+    const chosen = vi.fn(async () => true);
+    await expect(permitsGoogleAdsWasselBillingCustomer(url(path), method, '123456789012', chosen, env, config)).resolves.toBe(true);
+    expect(chosen).toHaveBeenCalledWith('123456789012');
+    await expect(permitsGoogleAdsWasselBillingCustomer(url(path), method, '999999999999', chosen, env, config)).resolves.toBe(false);
+    await expect(permitsGoogleAdsWasselBillingCustomer(url(path), method, '123456789012', async () => false, env, config)).resolves.toBe(false);
+  });
+
+  it('refuses a customer permit when its path customer differs even if the callback would allow it', async () => {
+    const chosen = vi.fn(async () => true);
+    await expect(permitsGoogleAdsWasselBillingCustomer(
+      url('/v26/customers/999999999999/billingSetups:mutate'), 'POST', '123456789012', chosen, env, config,
+    )).resolves.toBe(false);
+    expect(chosen).not.toHaveBeenCalled();
+  });
+
+  it('allows manager fallback only for the active linked customer search and campaign pause paths', async () => {
+    const active = vi.fn(async () => true);
+    for (const path of ['/v26/customers/123456789012/googleAds:search', '/v26/customers/123456789012/campaigns:mutate']) {
+      await expect(permitsGoogleAdsManagerFallback(url(path), 'POST', '123456789012', active, env, config)).resolves.toBe(true);
+    }
+    await expect(permitsGoogleAdsManagerFallback(url('/v26/customers/999999999999/googleAds:search'), 'POST', '123456789012', active, env, config)).resolves.toBe(false);
+    await expect(permitsGoogleAdsManagerFallback(url('/v26/customers/123456789012/billingSetups:mutate'), 'POST', '123456789012', active, env, config)).resolves.toBe(false);
+    await expect(permitsGoogleAdsManagerFallback(url('/v26/customers/123456789012/googleAds:search?x=1'), 'POST', '123456789012', active, env, config)).resolves.toBe(false);
+    await expect(permitsGoogleAdsManagerFallback(url('/v26/customers/123456789012/googleAds:search'), 'GET', '123456789012', active, env, config)).resolves.toBe(false);
+    await expect(permitsGoogleAdsManagerFallback(url('/v26/customers/123456789012/googleAds:search'), 'POST', '123456789012', async () => false, env, config)).resolves.toBe(false);
+    await expect(permitsGoogleAdsManagerFallback(url('/v26/customers/123456789012/googleAds:search'), 'POST', '123456789012', active, env, googleAdsWasselPaysCapability)).resolves.toBe(false);
   });
 });

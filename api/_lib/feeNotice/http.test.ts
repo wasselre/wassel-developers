@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { AuthError } from '../auth.js';
 import { feeNoticeHttp } from './http.js';
 
-const VERSION = '2026-11-16';
+const VERSION = '2026-11-17';
 
 function fixture() {
   let accepted = false;

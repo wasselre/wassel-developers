@@ -3,6 +3,7 @@ import { createGoogleAdsAdapter, type GoogleAdsAdapter } from '../ads/adapters/g
 import { closeDueHolds, recordDailySpend } from '../ads/billing.js';
 import { googleCampaignsEnabled } from '../../../src/lib/isolation/googleAdsWasselPays.js';
 import type { AdsSpendRow } from '../ads/adapters/types.js';
+import { checkGoogleOutsideSpend, type OutsideSpendOptions } from './outsideSpend.js';
 
 export class GoogleSpendSyncError extends Error {
   constructor(readonly status: number, readonly code: string) {
@@ -17,7 +18,7 @@ function day(timestamp: number): string {
   return `${values.year}-${values.month}-${values.day}`;
 }
 
-export interface SyncOptions {
+export interface SyncOptions extends OutsideSpendOptions {
   enabled?: () => boolean;
   adapter?: GoogleAdsAdapter;
   settle?: typeof recordDailySpend;
@@ -25,6 +26,8 @@ export interface SyncOptions {
   now?: () => number;
   fromHoldStart?: boolean;
   skipZeroSettlement?: boolean;
+  checkOutside?: boolean;
+  outsideCheck?: typeof checkGoogleOutsideSpend;
 }
 
 export interface HoldRow {
@@ -34,12 +37,23 @@ export interface HoldRow {
   status: string;
 }
 
+async function holdCustomer(db: SupabaseClient, externalId: string): Promise<string> {
+  const { data, error } = await db.from('app_ad_platform_objects').select('parent')
+    .eq('platform', 'google_ads').eq('kind', 'campaign').eq('external_id', externalId).maybeSingle();
+  if (error || typeof data?.parent !== 'string' || !/^\d{1,20}$/.test(data.parent)) throw new GoogleSpendSyncError(503, 'campaign_unavailable');
+  return data.parent;
+}
+
 export async function syncHold(db: SupabaseClient, actorId: string, hold: HoldRow, options: SyncOptions) {
   const enabled = options.enabled ?? googleCampaignsEnabled;
   if (!enabled()) throw new GoogleSpendSyncError(503, 'google_campaigns_disabled');
   const adapter = options.adapter ?? createGoogleAdsAdapter({ enabled });
   const now = options.now ?? Date.now;
   if (hold.status !== 'open' || !/^\d+$/.test(hold.external_campaign_id)) throw new GoogleSpendSyncError(409, 'hold_closed');
+  if (options.checkOutside) {
+    const customerId = await holdCustomer(db, hold.external_campaign_id);
+    await (options.outsideCheck ?? checkGoogleOutsideSpend)(db, actorId, customerId, 'pause', options);
+  }
   const from = day(options.fromHoldStart ? Date.parse(hold.opened_at) : Math.max(Date.parse(hold.opened_at), now() - 89 * 86_400_000));
   const to = day(now());
   const rows = await adapter.readSpend(hold.external_campaign_id, { from, to }, { db, actorId, level: 'campaign' });
@@ -72,7 +86,7 @@ export async function syncGoogleCampaign(db: SupabaseClient, actorId: string, ex
     .select('id,external_campaign_id,opened_at,status').eq('platform', 'google_ads').eq('external_campaign_id', externalId).maybeSingle();
   if (error) throw new GoogleSpendSyncError(503, 'hold_unavailable');
   if (!data) throw new GoogleSpendSyncError(404, 'hold_not_found');
-  return syncHold(db, actorId, data as HoldRow, options);
+  return syncHold(db, actorId, data as HoldRow, { ...options, checkOutside: true });
 }
 
 export async function syncAllGoogleHolds(db: SupabaseClient, actorId = 'server', options: SyncOptions = {}) {
@@ -80,10 +94,26 @@ export async function syncAllGoogleHolds(db: SupabaseClient, actorId = 'server',
   const { data, error } = await db.from('app_ad_holds').select('id,external_campaign_id,opened_at,status')
     .eq('platform', 'google_ads').eq('status', 'open').not('external_campaign_id', 'is', null).limit(200);
   if (error) throw new GoogleSpendSyncError(503, 'hold_unavailable');
+  const holds = (data ?? []) as HoldRow[];
+  const externalIds = [...new Set(holds.map(hold => hold.external_campaign_id))];
+  if (externalIds.length) {
+    const { data: objects, error: objectError } = await db.from('app_ad_platform_objects').select('external_id,parent')
+      .eq('platform', 'google_ads').eq('kind', 'campaign').in('external_id', externalIds);
+    if (objectError) throw new GoogleSpendSyncError(503, 'campaign_unavailable');
+    const customers = new Set<string>();
+    for (const externalId of externalIds) {
+      const parent = (objects ?? []).find(row => row.external_id === externalId)?.parent;
+      if (typeof parent !== 'string' || !/^\d{1,20}$/.test(parent)) throw new GoogleSpendSyncError(503, 'campaign_unavailable');
+      customers.add(parent);
+    }
+    for (const customerId of customers) {
+      await (options.outsideCheck ?? checkGoogleOutsideSpend)(db, actorId, customerId, 'pause', options);
+    }
+  }
   const results: Array<{ hold_id: string; ok: boolean; reason?: string }> = [];
-  for (const hold of (data ?? []) as HoldRow[]) {
+  for (const hold of holds) {
     try {
-      await syncHold(db, actorId, hold, options);
+      await syncHold(db, actorId, hold, { ...options, checkOutside: false });
       results.push({ hold_id: hold.id, ok: true });
     } catch (error) {
       results.push({ hold_id: hold.id, ok: false, reason: error instanceof GoogleSpendSyncError ? error.code : 'sync_failed' });

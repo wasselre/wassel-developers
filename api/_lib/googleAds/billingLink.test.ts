@@ -6,6 +6,7 @@ import {
   parseManagerLinkId, selectBillingSetup, selectPaymentsAccount, type BillingLinkRow,
 } from './billingLink.js';
 import { chosenGoogleCustomer } from './account.js';
+import { GoogleOutsideSpendError } from './outsideSpend.js';
 
 vi.mock('../ads/adapters/google.js', async importOriginal => {
   const actual = await importOriginal<typeof import('../ads/adapters/google.js')>();
@@ -35,8 +36,16 @@ function fixture() {
   let inviteRefused = false;
   const upsert = vi.fn(async (value: BillingLinkRow) => { row = { ...value }; return { error: null }; });
   const from = vi.fn((table: string) => {
-    if (table !== 'app_google_ads_billing_links') throw new Error(`Unexpected table ${table}`);
-    return { upsert };
+    if (table === 'app_google_ads_billing_links') return { upsert };
+    if (table === 'app_ad_platform_objects') {
+      const builder: Record<string, unknown> = {};
+      builder.select = vi.fn(() => builder);
+      builder.eq = vi.fn(() => builder);
+      builder.not = vi.fn(() => builder);
+      builder.then = (resolve: (value: unknown) => unknown) => resolve({ data: [{ external_id: '42' }], error: null });
+      return builder;
+    }
+    throw new Error(`Unexpected table ${table}`);
   });
   const rpc = vi.fn((name: string) => {
     if (name !== 'app_google_ads_billing_link_state') throw new Error(`Unexpected RPC ${name}`);
@@ -68,9 +77,11 @@ function fixture() {
     throw new Error(`Unexpected fake path ${path}`);
   });
   const permit = vi.fn(async () => true);
-  const service = googleBillingService(db, 'actor', { enabled: () => true, env, transport, token: async () => 'synthetic-manager-token', permit, now: () => NOW });
+  const runningCheck = vi.fn(async () => {});
+  const pauseCampaigns = vi.fn(async () => {});
+  const service = googleBillingService(db, 'actor', { enabled: () => true, env, transport, token: async () => 'synthetic-manager-token', permit, runningCheck, pauseCampaigns, now: () => NOW });
   return {
-    db, from, rpc, upsert, transport, permit, service,
+    db, from, rpc, upsert, transport, permit, runningCheck, pauseCampaigns, service,
     setLink: (status: string) => { linkResults = [{ customerClientLink: { clientCustomer: `customers/${CLIENT}`, managerLinkId: '7788', status } }]; },
     setBilling: (status: string, paymentsAccount = RESOURCE, schedule: Record<string, unknown> = {}) => {
       billingResults = [{ billingSetup: { id: '8899', status, paymentsAccount, ...CURRENT_SCHEDULE, ...schedule } }];
@@ -137,10 +148,11 @@ describe('Google manager and payments contracts', () => {
     expect(f.transport.mock.calls.filter(call => call[0].url.endsWith('/customerManagerLinks:mutate'))).toHaveLength(1);
   });
 
-  it('uses the selected existing payments account, never paymentsAccountInfo, then rechecks pending setup', async () => {
+  it('checks for other running campaigns before listing payments or creating a setup', async () => {
     const f = fixture();
     f.setLink('ACTIVE');
     await expect(f.service.setup()).resolves.toMatchObject({ link_status: 'active', billing_status: 'pending', payments_account: RESOURCE });
+    expect(f.runningCheck).toHaveBeenCalledWith(f.db, 'actor', CLIENT, expect.objectContaining({ transport: f.transport }));
     const list = f.transport.mock.calls[2]![0];
     expect(list).toMatchObject({ url: `https://googleads.googleapis.com/v26/customers/${CLIENT}/paymentsAccounts`, method: 'GET', token: 'synthetic-manager-token', loginCustomerId: MANAGER });
     expect(list.body).toBeUndefined();
@@ -152,13 +164,23 @@ describe('Google manager and payments contracts', () => {
     expect(setup.body).not.toHaveProperty('operation.create.paymentsAccountInfo');
   });
 
-  it('requires a live APPROVED setup on the configured resource before calling Wassel the payer', async () => {
+  it('refuses setup with running-campaign names before payments or billing mutation', async () => {
+    const f = fixture();
+    f.setLink('ACTIVE');
+    f.runningCheck.mockRejectedValueOnce(new GoogleOutsideSpendError(409, 'other_campaigns_running', { campaigns: ['Direct campaign'] }));
+    await expect(f.service.setup()).rejects.toMatchObject({ status: 409, code: 'other_campaigns_running', extra: { campaigns: ['Direct campaign'] } });
+    expect(f.transport.mock.calls.some(call => call[0].url.endsWith('/paymentsAccounts'))).toBe(false);
+    expect(f.transport.mock.calls.some(call => call[0].url.endsWith('/billingSetups:mutate'))).toBe(false);
+  });
+
+  it('requires a live APPROVED setup and persists its billing start for the outside-spend window', async () => {
     const f = fixture();
     f.setLink('ACTIVE');
     f.setBilling('APPROVED');
-    await expect(f.service.requirePayer()).resolves.toMatchObject({ wassel_payer: true, billing_status: 'approved' });
+    await expect(f.service.requirePayer()).resolves.toMatchObject({ wassel_payer: true, billing_status: 'approved', billing_start_date_time: CURRENT_SCHEDULE.startDateTime });
     expect(f.transport.mock.calls[0]![0]).toMatchObject({ loginCustomerId: MANAGER, body: { query: managerLinkQuery(CLIENT) } });
     expect(f.transport.mock.calls[1]![0]).toMatchObject({ loginCustomerId: MANAGER, body: { query: billingSetupQuery } });
+    expect(f.upsert.mock.lastCall?.[0]).toMatchObject({ billing_start_date_time: CURRENT_SCHEDULE.startDateTime });
     expect(billingSetupQuery).toBe('SELECT billing_setup.id, billing_setup.status, billing_setup.payments_account, billing_setup.start_date_time, billing_setup.end_date_time, billing_setup.end_time_type FROM billing_setup');
     f.setBilling('APPROVED', `customers/${CLIENT}/paymentsAccounts/9999-9999-9999-9999`);
     await expect(f.service.recheck()).resolves.toMatchObject({
@@ -191,6 +213,59 @@ describe('Google manager and payments contracts', () => {
     expect(selectBillingSetup({ results: [legacy] }, CLIENT, env)).toBeUndefined();
     expect(selectBillingSetup({ results: [legacy, pending] }, CLIENT, env)).toEqual(pending.billingSetup);
     expect(selectBillingSetup({ results: [legacy, pending, approved] }, CLIENT, env)).toEqual(approved.billingSetup);
+  });
+
+  it('pauses all Wassel campaigns before removing a pending billing setup', async () => {
+    const f = fixture();
+    f.setLink('ACTIVE');
+    f.setBilling('PENDING');
+    await expect(f.service.stop()).resolves.toMatchObject({ billing_status: 'cancelled' });
+    expect(f.pauseCampaigns).toHaveBeenCalledWith(CLIENT, ['42']);
+    const removeIndex = f.transport.mock.calls.findIndex(call => call[0].url.endsWith('/billingSetups:mutate'));
+    const remove = f.transport.mock.calls[removeIndex]?.[0];
+    expect(remove).toMatchObject({
+      loginCustomerId: MANAGER,
+      body: { operation: { remove: `customers/${CLIENT}/billingSetups/8899` } },
+    });
+    expect(f.pauseCampaigns.mock.invocationCallOrder[0]).toBeLessThan(f.transport.mock.invocationCallOrder[removeIndex]!);
+  });
+
+  it('removes an APPROVED setup whose start is still in the future', async () => {
+    const f = fixture();
+    f.setLink('ACTIVE');
+    f.setBilling('APPROVED', RESOURCE, { startDateTime: '2026-11-17 00:00:00' });
+    await expect(f.service.stop()).resolves.toMatchObject({ billing_status: 'cancelled' });
+    const remove = f.transport.mock.calls.find(call => call[0].url.endsWith('/billingSetups:mutate'))?.[0];
+    expect(remove?.body).toEqual({ operation: { remove: `customers/${CLIENT}/billingSetups/8899` } });
+  });
+
+  it('does not send a billing mutation after an unconfirmed campaign pause', async () => {
+    const f = fixture();
+    f.setLink('ACTIVE');
+    f.setBilling('PENDING');
+    f.pauseCampaigns.mockRejectedValueOnce(new Error('documented fake pause failure'));
+    await expect(f.service.stop()).rejects.toThrow('documented fake pause failure');
+    expect(f.transport.mock.calls.some(call => call[0].url.endsWith('/billingSetups:mutate'))).toBe(false);
+  });
+
+  it('records a sticky stop for an active APPROVED setup without inventing an API termination', async () => {
+    const f = fixture();
+    f.setLink('ACTIVE');
+    f.setBilling('APPROVED');
+    await expect(f.service.stop()).resolves.toMatchObject({ billing_status: 'stop_requested', detail: expect.stringContaining('Google Ads billing settings') });
+    expect(f.transport.mock.calls.some(call => call[0].url.endsWith('/billingSetups:mutate'))).toBe(false);
+    await expect(f.service.requirePayer()).rejects.toMatchObject({ status: 409, code: 'billing_stop_requested' });
+    await expect(f.service.setup()).rejects.toMatchObject({ status: 409, code: 'billing_stop_requested' });
+  });
+
+  it('can record an active-approved stop after the client connection is revoked', async () => {
+    const f = fixture();
+    vi.mocked(chosenGoogleCustomer).mockResolvedValue({ ...chosen, connected: false });
+    f.setLink('ACTIVE');
+    f.setBilling('APPROVED');
+    await expect(f.service.stop()).resolves.toMatchObject({ billing_status: 'stop_requested' });
+    expect(f.pauseCampaigns).toHaveBeenCalledWith(CLIENT, ['42']);
+    expect(f.transport.mock.calls.some(call => call[0].url.endsWith('/billingSetups:mutate'))).toBe(false);
   });
 
   it('reports disabled without reading a customer, database or transport', async () => {

@@ -6,69 +6,140 @@ to its manager, uses an existing Wassel payments account, and holds the client's
 The implementation follows the published Google v26 contracts in
 [platforms/google-ads.md](platforms/google-ads.md); no live Google or deployment verification has been performed.
 
+## Hard release precondition
+
+**`wasselBillingEnabled` must not go on until all three of these are true:**
+
+1. Either a confirmed `AccountBudgetProposal` capped to the open holds is in place, **or** a scheduled account-wide
+   spend check is running.
+2. Google has answered whether account budgets apply to a manager payments account.
+3. Before `wasselBillingEnabled` goes on, the 30-day connection purge must delete identifying connection data on day
+   30 even while a hold is open, keeping only the accounting link (hold, spend and campaign ids). Today the purge
+   waits for open holds, which would break the privacy promise ("within 30 days of disconnect") for Wassel-paid
+   accounts.
+
+Neither an `AccountBudgetProposal` nor a scheduler is built by this change. The turn-on and manual-sync guards below
+do not satisfy this precondition. The day-30 purge requirement is also not implemented by this documentation-only
+change. These requirements are also recorded in `config/google-ads-wassel-pays.json` and the switch table below;
+enabling the billing switch is a separately reviewed capability change.
+
 ## Flow
 
 1. **Choose the account.** `app_google_ads_campaign_account` identifies the customer, never the request body. Its
    customer row and Google login must be `connected`; the customer must be directly readable, non-manager,
    `client_owned`, and use SAR. Campaign start/end input is Riyadh wall time because this customer record has no
-   time-zone field. Campaign currency comes from the customer, not user input.
+   time-zone field. Campaign currency comes from the customer, not user input. The existing choose/re-add database
+   functions refuse to change the selected Google account while a Google hold is open (`campaigns_active`), including
+   when a stale choice must be retained for hold protection.
 2. **Create paused.** `POST /api/google-ads` action `create_paused` takes the readable Wassel campaign UUID, a
    positive two-decimal lifetime budget, start/end, 1–20 keywords, 3–15 headlines, 2–4 descriptions and an HTTPS
    landing page. The adapter creates the total campaign budget (`CUSTOM_PERIOD` and `totalAmountMicros`), paused
    Search campaign, ad group, keywords and responsive search ad. The ad group and ad are enabled inside the paused
-   campaign, which therefore cannot serve. Durable checkpoints prevent a blind duplicate create or enable.
+   campaign, which therefore cannot serve. Durable checkpoints prevent a blind duplicate create or enable. Creation
+   never falls back to manager credentials.
 3. **Link the manager.** `billing_link` first reads the link and billing state. If needed, Wassel's manager invites
    the client, then the client's own fresh token accepts the returned numeric manager-link id. Only a later GAQL
    readback can record `active`. Any non-2xx invite response causes a link readback before another decision, since
    the exact existing-link error strings are not established. A refused/inactive/unknown link is not re-invited
-   blindly.
-4. **Make Wassel the payer.** With an active link, `billing_setup` lists payments accounts and selects exactly the
-   configured dashed id whose paying manager is Wassel's manager and whose currency is SAR. It creates a billing
-   setup using that resource and `startTimeType: NOW`; it never sends `paymentsAccountInfo` or creates a new
-   payments account. `billing_recheck` reads both manager link and billing setup again, considering only the exact
-   configured payments resource, never a fallback client setup. `APPROVED_HELD` is recorded but does not establish
-   Wassel as payer. An `APPROVED` setup must also have started and be `FOREVER` or end after the current Riyadh wall
-   time; its account time zone is assumed to be Asia/Riyadh. Another payer produces `billing_status = none` and the
-   detail "The account is billed to another payments account."
+   blindly, and the card offers the appropriate Google Ads/support next step instead of another invitation.
+4. **Make Wassel the payer.** The confirmation explicitly says Wassel will pay for the whole account and campaigns
+   outside Wassel are not allowed. With an active link, `billing_setup` first reads all `ENABLED` campaigns and
+   refuses `other_campaigns_running`, listing non-Wassel campaign names, before listing payments accounts or making
+   a billing mutation. It then selects exactly the configured dashed payments-account id whose paying manager is
+   Wassel's manager and whose currency is SAR. It creates a setup using that resource and `startTimeType: NOW`; it
+   never sends `paymentsAccountInfo` or creates a new payments account. `billing_recheck` reads both manager link and
+   billing setup again, considering only the exact configured payments resource, never a fallback client setup.
+   `APPROVED_HELD` is recorded but does not establish Wassel as payer. An `APPROVED` setup must also have started and
+   be `FOREVER` or end after the current Riyadh wall time; its account time zone is assumed to be Asia/Riyadh.
+   Another payer produces `billing_status = none` and a plain-language mismatch explanation, not a provider code.
 5. **Accept the fee.** `/api/ads-fee-notice?route=google_ads` returns the live fee
-   `round((app_private.ads_margin_factor() - 1) * 100, 2)`, notice version and acceptance. Acceptance is route-,
-   version- and exact-fee-specific, idempotent, and rejects a stale fee. The fee route type leaves room for
-   LinkedIn later, but this route currently accepts only `google_ads`. Both the enabled notice switch and current
-   acceptance are mandatory for turn-on; switching the notice off blocks activation with `fee_notice_required`.
-6. **Turn on and reconcile.** `activate` checks, in order: the enabled and accepted current fee; live manager link
-   plus a currently effective `APPROVED` billing setup on exactly the configured payments resource; the chosen
-   connected customer; and no spend outside Wassel's campaigns. Only then does `beforeActivate` open the full
+   `round((app_private.ads_margin_factor() - 1) * 100, 2)`, notice version `2026-11-17` and acceptance. Acceptance
+   is route-, version- and exact-fee-specific, idempotent, and rejects a stale fee. A missing acceptor name falls
+   back to “A team member”, never an email address. The fee route type leaves room for LinkedIn later, but this route
+   currently accepts only `google_ads`. Both the enabled notice switch and current acceptance are mandatory for
+   turn-on; switching the notice off blocks activation with `fee_notice_required`.
+
+   The bilingual notice says Wassel pays for the whole account, outside campaigns are forbidden and paused if found,
+   paused campaigns remain held until settlement or their end date, settlement uses Google's reported cost, early
+   ending returns unused money, and amounts exclude VAT which is added per Wassel's terms. It displays the configured
+   terms URL host and path and uses spaced bullets and Western digits. **The owner must approve the final wording and
+   VAT treatment before the notice switch goes on.**
+6. **Turn on.** `activate` checks, in order: the enabled and accepted current fee; live manager link plus a currently
+   effective `APPROVED` billing setup on exactly the configured payments resource, with no sticky stop request; the
+   chosen connected customer; and no spend outside Wassel's campaigns. Only then does `beforeActivate` open the full
    lifetime-budget-plus-fee wallet hold with `payer: 'wassel'`, even though the account is client-owned. Only after
-   the hold does the adapter send the ENABLED mutate. A definite refusal restores durable `PAUSED`, cancels the hold,
-   and answers `enable_refused`. An unclear outcome keeps the hold and durable `enable_unclear`, answers 409
-   `enable_unconfirmed` with `hold_kept: true`, and never sends a second ENABLED blindly. The `recheck` action reads
-   the live status: ENABLED keeps the hold. PAUSED cancels an open hold only when the durable state before readback
-   was `enabling` or `enable_unclear`, no spend was previously settled, and a fresh read from the hold's opening
-   Riyadh day through today returns zero cost. Recheck upserts those daily rows either way. Positive spend keeps the
-   hold and runs normal daily settlement, reporting `hold_kept: true`; a previously ENABLED campaign never releases
-   its hold merely because settlement has not run. An unclear status or spend read keeps the hold.
-7. **Settle and finish.** `sync` reads daily spend from the hold's Riyadh opening day through today, limited to 90
-   days, upserts `app_ad_insights_daily`, calls `recordDailySpend`, and then `closeDueHolds`. Actual Google spend
-   plus the same fee is settled daily; over-budget handling pauses the campaign and the closing RPC releases the
-   unused remainder. `syncAllGoogleHolds` isolates failures per hold. There is deliberately no cron or schedule:
-   the person presses **Update numbers**. Any future scheduler needs a separately reviewed capability.
+   the hold does the adapter send the ENABLED mutate; ENABLE never uses the manager-token fallback. A definite
+   refusal restores durable `PAUSED`, cancels the hold, and answers `enable_refused`. `hold_released` is true only
+   when cancellation returned `ok === true`; every other result reports `hold_kept`. An unclear outcome keeps the
+   hold and durable `enable_unclear`, answers 409 `enable_unconfirmed`, and never sends a second ENABLED blindly.
+
+   The confirmation shows the lifetime budget, separately formatted Wassel fee and percentage, exact two-decimal
+   hold, and available balance from the existing wallet summary. An unavailable balance blocks confirmation and has
+   Retry. A balance below the hold disables turn-on and links to the existing Plan settings top-up page. These
+   browser checks supplement, rather than replace, the server's wallet hold.
+7. **Check outside spend.** Before turn-on, single-hold sync, and batch sync, account-wide GAQL selects campaign id,
+   campaign name, `segments.date`, and cost micros. The window ends today in Asia/Riyadh and starts at the later of
+   today minus 29 Riyadh days and the selected BillingSetup's `startDateTime`. Positive cost on a campaign absent
+   from Wassel's durable registry blocks turn-on with `outside_spend`, returning names, aggregate costs and clear
+   dates. A clear date is the latest positive-spend date plus 30 days; past spend cannot be undone.
+
+   Single sync completes this check before reading or settling the hold. Batch sync checks each affected customer
+   once before the first settlement. During sync, Wassel pauses each outside campaign through the manager token and
+   active manager link (`login-customer-id = manager`) with the documented status-only campaign mutate. It writes
+   `app_google_ads_outside_spend_events` including name, aggregate cost, window, clear date, pause outcome and detail;
+   failed pauses are not presented as successful. The campaign view reads only the chosen customer's events through
+   the `campaigns.view`-checked RPC and shows the warning and clear date. Invalid/unreadable reports and audit-write
+   failures fail closed.
+8. **Settle, pause and recheck.** After the outside-spend check, `sync` reads daily spend from the hold's Riyadh
+   opening day through today, limited to 90 days, upserts `app_ad_insights_daily`, calls `recordDailySpend`, and then
+   `closeDueHolds`. Actual Google spend plus the same fee is settled daily; over-budget handling pauses the campaign
+   and the closing RPC releases the unused remainder. `syncAllGoogleHolds` isolates failures per hold. Pause, status
+   reads and spend reads use the manager token through the active manager link when the client token or selected
+   choice has disappeared; creation and ENABLE do not. Pause tells the user unused money returns after settlement or
+   the end date.
+
+   `recheck` reads live status. ENABLED keeps the hold. PAUSED cancels an open hold only when the durable state was
+   `enabling` or `enable_unclear`, the hold is at least three hours old, no spend was previously settled, and a fresh
+   read from the hold's opening Riyadh day through today returns zero cost. Recheck upserts those rows either way.
+   Positive spend keeps the hold and runs normal settlement. A previously ENABLED campaign never releases its hold
+   merely because settlement has not run. An unclear read or failed cancellation keeps the hold.
+9. **End early and return unused money.** `end_campaign` requires confirmation and `campaigns.push`. It records the
+   local `ending` state, requires a confirmed pause, performs the outside-spend check and full spend sync, marks the
+   hold with `early_close_requested_at`, calls the existing `closeHold` RPC, and only then records durable `ENDED`.
+   An unclear pause stops the sequence and keeps the hold; sync, marker or close failures also keep it. `ending` and
+   `ENDED` cannot be activated, and PAUSED/ENABLED provider readbacks cannot reopen them. They are Wassel workflow
+   states, not claimed Google status values.
+10. **Stop Wassel paying.** The operator action needs `ads.wassel_billing_setup` and confirmation. It remains
+    available for the selected readable client-owned customer after client-token revocation. It first pauses all
+    registered Wassel campaigns using the manager fallback, then re-reads the raw BillingSetup. A PENDING setup or an
+    APPROVED setup whose start is in the future is removed with the documented
+    `{operation:{remove:"customers/{CLIENT}/billingSetups/{ID}"}}` body, and the returned resource must match.
+    Billing mutations still require a connected chosen customer.
+
+    For an active APPROVED setup, **NOT IN DOCS: an API operation that terminates it**. Wassel sends no invented
+    termination call, records sticky `stop_requested`, blocks all subsequent turn-on/setup attempts, and tells the
+    operator to end the setup in Google Ads billing settings or through Google support. Stopping cannot undo past
+    spend. This is a local block, not proof that Google has stopped billing.
 
 The campaign screen shows the chosen customer, missing fee/billing steps, held and charged amounts, and the last
-30 Riyadh days of Google cost, clicks and impressions. Connections shows the dashed manager id, link/payer states,
-and the explicit link, setup and recheck actions. Arabic and English refusal text hides internal codes, and numbers
-use Western digits. The turn-on dialog computes the exact two-decimal hold from the live fee returned by the server.
+30 Riyadh days of Google cost, clicks and impressions. It has no campaign-id column or raw currency code. Its primary
+action is contextual: fee acceptance while the notice is pending, or “Hold and turn on” in the confirmation; row and
+new-campaign actions are secondary. The form uses `noValidate`, places errors under their own fields, and labels
+match types in Arabic and English with a hint. Connections keeps the dashed manager id inside a details disclosure,
+explains pending states and next steps, and lays out billing buttons with inline-flex/nowrap. Arabic and English
+refusal text hides internal codes, and numbers use Western digits.
 
 ## Switches and environment
 
 All new switches default to off. An off route returns 503 before authentication, a database read/write or a Google
-call; the corresponding UI renders nothing. Enabling this capability is a reviewed deployment change, not something
-the migration does.
+call; the corresponding UI renders nothing. In the browser, absent `process.env` means config-only gating so the
+compiled service switches work; server routes retain every environment check.
 
 | Setting | Required effect |
 | --- | --- |
 | `config/google-ads-wassel-pays.json` `campaignsEnabled` | Must be `true` with the existing `google_ads` ads platform switch and `APP_GOOGLE_ADS_CAMPAIGNS_ENABLED=true`. |
-| `config/google-ads-wassel-pays.json` `wasselBillingEnabled` | Must be `true` with campaigns, `APP_GOOGLE_ADS_BILLING_ENABLED=true`, and a valid manager id. |
-| `config/ads-fee-notice.json` | `enabled` controls the fee route/UI and is mandatory for campaign turn-on; `version` and the configured HTTPS `termsUrl` identify the notice. |
+| `config/google-ads-wassel-pays.json` `wasselBillingEnabled` | Must be `true` with campaigns, `APP_GOOGLE_ADS_BILLING_ENABLED=true`, and a valid manager id. **Off until the scheduler-or-confirmed-AccountBudgetProposal precondition above is satisfied and Google has answered the manager-payments account-budget question. Before enablement, the 30-day connection purge must delete identifying connection data on day 30 even while a hold is open, keeping only the accounting link (hold, spend and campaign ids). Today the purge waits for open holds, which would break the privacy promise ("within 30 days of disconnect") for Wassel-paid accounts.** |
+| `config/ads-fee-notice.json` | `enabled` controls the fee route/UI and is mandatory for campaign turn-on; `version` and the configured HTTPS `termsUrl` identify the notice. Owner approval of final wording and VAT treatment is required before enabling. |
 | `config/ad-platforms.json` and `APP_GOOGLE_ADS_ENABLED=true` | Existing Google Ads platform gate; unchanged by this feature. |
 | Existing Connect switches and Google OAuth connection | Supply the chosen client customer and its renewable token. |
 | `config/ads-billing.json` `holdsEnabled` / `settlementEnabled`, `APP_ADS_HOLDS_ENABLED=true` | Required for the wallet hold and daily settlement. No new wallet table or schedule is added. |
@@ -79,12 +150,13 @@ the migration does.
 
 The manager token exchange is cached until five minutes before expiry, single-flight, and times out after 15
 seconds. The service-role database functions and exact server/egress gates enforce access independently of hidden
-buttons. Permissions are `campaigns.view` (reads/sync), `campaigns.push` (create/pause/recheck),
-`campaigns.activate` (turn on), `ads.fee_notice_accept` (fee acceptance), and `ads.wassel_billing_setup` (billing
-view/actions). Both API routes independently require the `paid_ads` module after authentication and permission
-checks, and return its refusal before constructing the service database client or running an action. Migration
-`20261116300100_google_wassel_pays.sql` seeds the two new permissions from the closest existing roles. The migration
-is not applied by this implementation.
+buttons. Permissions are `campaigns.view` (campaign reads/sync/outside-spend audit), `campaigns.push`
+(create/pause/recheck/end), `campaigns.activate` (turn on), `ads.fee_notice_accept` (fee acceptance), and
+`ads.wassel_billing_setup` (billing view/actions/stop). Both API routes independently require the `paid_ads` module
+after authentication and permission checks, and return its refusal before constructing the service database client
+or running an action. Migration `20261116300100_google_wassel_pays.sql` seeds the two new permissions from the
+closest existing roles, adds billing-start/stop and outside-spend audit state, and adds the explicit early-close
+marker. **The migration is not applied by this implementation.**
 
 ## Refusal codes
 
@@ -95,13 +167,15 @@ The UI translates these into plain Arabic and English; unknown codes get a non-r
   `managed_holds_disabled`, `platform_billing_unavailable`, `connection_mode_unavailable`, `egress_refused`.
 - Fee/account/payer: `fee_notice_required`, `fee_changed`, `customer_not_connected`, `currency_not_sar`,
   `wassel_not_payer`, `manager_link_required`, `manager_link_not_pending`, `manager_link_unconfirmed`,
-  `billing_setup_unconfirmed`, `billing_link_unavailable`, `outside_spend`, `outside_spend_unavailable`.
+  `billing_setup_unconfirmed`, `billing_link_unavailable`, `billing_stop_requested`, `billing_stop_unconfirmed`.
+- Outside campaigns: `other_campaigns_running`, `outside_spend`, `outside_spend_unavailable`,
+  `outside_spend_log_unavailable`.
 - Provider and campaign state: `google_response_invalid`, `google_request_refused`, `google_unavailable`,
   `campaign_unavailable`, `campaign_not_found`, `campaign_not_readable`, `campaign_state_unclear`, `enable_refused`,
-  `enable_unconfirmed`, `pause_unconfirmed`, `preflight_blocked`.
+  `enable_unconfirmed`, `pause_unconfirmed`, `early_close_failed`, `preflight_blocked`.
 - Holds/settlement: `hold_required`, `hold_closed`, `hold_not_found`, `hold_unavailable`, `wallet_insufficient`,
   `wallet_unavailable`, `campaign_binding_required`, `invalid_lifetime_budget`, `campaign_end_required`,
-  `invalid_daily_spend`, `insights_unavailable`.
+  `close_too_early`, `invalid_daily_spend`, `insights_unavailable`.
 - Request/access/module: `invalid_request`, `invalid_json`, `body_too_large`, `invalid_route`,
   `method_not_allowed`, `sign_in_required`, `permission_required`, `backend_unavailable`, `network`,
   `MODULE_NOT_IN_PLAN` / `module_not_in_plan`, `MODULE_STATE_UNAVAILABLE`. Batch sync records `sync_failed` for an
@@ -109,23 +183,22 @@ The UI translates these into plain Arabic and English; unknown codes get a non-r
 
 ## Safety boundaries and unresolved questions
 
-- The campaign total budget caps Wassel's own campaign at Google. The separate account-level
-  `AccountBudgetProposal` is **not built**. Google's material says an account budget points to one of the account's
-  billing setups and only one active budget is allowed per customer, but **NOT IN DOCS:** whether it applies to a
-  manager payments profile without monthly invoicing. Thus there is no claim of an account-wide hard cap.
-- Before every turn-on, the outside-spend GAQL uses `segments.date BETWEEN` the Riyadh dates today minus 29 days and
-  today, so the 30-day window explicitly includes today (`DURING LAST_30_DAYS` excludes it). Any cost on a campaign
-  id not recorded as Wassel's blocks the hold and enable. Failure to obtain a complete, valid report also blocks
-  turn-on. This is a guard, not a continuously running account-spend limiter.
-- Only the documented v26 campaign calls and exact manager/token endpoints are permitted. Manager/link ids and the
-  chosen customer are checked in code; customer campaign mutations use the registry-bound existing adapter permit.
-  Query strings, wrong hosts/methods/ids, additional path segments and `:moveManagerLink` are refused.
-- **NOT IN DOCS:** REST JSON response examples for manager invite, client accept, payments-account listing and
-  billing-setup mutation; whether an existing approved client billing setup can switch to Wassel's manager payments
-  account using `NOW`; and exact already-existing-link error strings. The implementation handles these without
-  inventing response examples or matching provider error prose.
-- Owner inputs before any live trial: the manager and existing SAR payments account above, the manager user's OAuth
-  credentials/access, a connected chosen client customer, funded/test wallet configuration, reviewed fee version and
-  terms, migration application, and Google Ads API **Basic** access suitable for BillingSetup (Explorer excludes
-  billing). Confirm the unresolved billing-switch and account-budget behavior with Google before relying on either.
-  No external service, migration, scheduler or deployment is activated by this code.
+- Each Wassel campaign has a Google total-budget cap equal to its wallet-held lifetime budget. There is no claim of
+  an account-wide hard cap. The hard release precondition at the top remains unsatisfied by this code.
+- **NOT IN DOCS:** whether `AccountBudgetProposal` applies to a manager payments account without monthly invoicing;
+  whether an existing approved client billing setup can switch to Wassel's manager payments account using `NOW`; an
+  API operation to terminate an active APPROVED BillingSetup; REST JSON response examples for the manager invite,
+  client accept, payments-account list and BillingSetup create/remove; and exact already-existing-link error strings.
+  No unobserved response or termination operation is invented.
+- Only the documented v26 campaign/search/billing calls and exact manager/token endpoints are permitted. Customer
+  billing mutations are bound in the permit path to the chosen connected customer. Manager fallback is restricted to
+  the active-linked customer's campaign search and status pause, never create/ENABLE. Query strings, wrong
+  hosts/methods/ids, additional path segments and `:moveManagerLink` are refused.
+- There is deliberately no cron or schedule: the person presses **Update numbers**. A future scheduler needs its own
+  reviewed capability. No external service, migration, scheduler or deployment is activated by this code.
+- Owner inputs before any live trial: satisfy the hard release precondition; obtain Google's account-budget answer;
+  approve final fee wording/VAT treatment; supply the manager and existing SAR payments account, manager user's OAuth
+  credentials/access, connected chosen client customer, funded/test wallet configuration and reviewed terms; apply
+  the migration through the reviewed release process; and obtain Google Ads API **Basic** access suitable for
+  BillingSetup (Explorer excludes billing). Confirm the unresolved billing-switch behavior with Google before relying
+  on it.

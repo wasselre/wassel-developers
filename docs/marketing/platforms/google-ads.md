@@ -783,6 +783,37 @@ BillingSetup documentation distinguishes `paymentsAccount`, for an existing paym
   account with `NOW`. This must be established with Google before relying on that transition. Wassel rechecks rather
   than assuming approval.
 
+### Stop Wassel paying: BillingSetup removal and its boundary
+
+Before changing billing, Wassel pauses all of its registered campaigns on the client and then reads the BillingSetup
+again. It does not rely on the status saved before those pauses. For a `PENDING` setup, or an `APPROVED` setup whose
+`startDateTime` is still in the future, the documented remove operation is used:
+
+- Method/path: `POST https://googleads.googleapis.com/v26/customers/{CLIENT}/billingSetups:mutate`.
+- Headers: `Authorization: Bearer <manager access token>`, `login-customer-id: {MANAGER}`,
+  `Content-Type: application/json`; no query string.
+- Body:
+
+```json
+{
+  "operation": {
+    "remove": "customers/{CLIENT}/billingSetups/{ID}"
+  }
+}
+```
+
+- Response field read: `result.resourceName`, which must equal the removed resource before Wassel records its local
+  `cancelled` state. No `paymentsAccountInfo` or invented cancellation field is sent.
+- **NOT IN DOCS:** a REST JSON response example for this remove operation. The request and response fields come from
+  the v26 RPC and resource protos.
+
+For an active `APPROVED` setup, **NOT IN DOCS: an API operation that terminates the setup**. Wassel sends no billing
+mutation in that case. It records the internal `stop_requested` state, blocks every later turn-on and setup attempt,
+and tells the operator to end the setup in Google Ads billing settings or through Google support. This internal
+state is not a claimed Google BillingSetup status. An `APPROVED_HELD` setup likewise receives no invented removal;
+its operator next step is to review it in Google. A stop after client-token revocation can still read through the
+active manager link, but any billing mutation still requires the selected, connected client customer.
+
 ### Billing readback and campaign-spend GAQL
 
 All these calls use `POST https://googleads.googleapis.com/v26/customers/{CUSTOMER}/googleAds:search`, a body
@@ -821,7 +852,8 @@ FROM billing_setup
    `endTimeType = FOREVER` or an end wall time later than now. Compare `yyyy-MM-dd HH:mm:ss` strings in Asia/Riyadh;
    the account time zone is assumed to be Asia/Riyadh because the chosen-customer record has no time-zone field.
    Missing or invalid schedule fields fail closed. This readback happens on demand and again immediately before
-   every turn-on.
+   every turn-on. The selected setup's `startDateTime` is persisted for the outside-spend window below. A previously
+   recorded `stop_requested` remains sticky across readbacks.
 
 3. **Campaign-status recheck after an unclear enable.** Path customer `{CLIENT}`; use the client connection's access
    token and existing registry-bound campaign search permit, with the same headers as the outside-spend read below:
@@ -834,34 +866,80 @@ WHERE campaign.id = {CAMPAIGN_ID}
 
    Exactly one matching `ENABLED` or `PAUSED` result updates the durable status. Any other answer leaves it unchanged.
    `ENABLED` keeps the wallet hold. `PAUSED` releases an open hold only when the durable state before this readback
-   was `enabling` or `enable_unclear`, no spend was previously settled, and a fresh daily-spend read using (5) from
-   the hold's opening Riyadh day through today (without the ordinary sync's 90-day cap) returns zero cost on every
-   row. The daily rows are upserted whether their cost is zero or positive. Any positive cost keeps the hold, runs
-   the normal `recordDailySpend` settlement with over-budget pause and `closeDueHolds`, and reports `hold_kept: true`.
-   A previously `ENABLED` campaign's hold is never released merely because its unsettled ledger says zero. An
-   unclear status or spend read keeps the hold. A definite enable refusal instead restores durable `PAUSED` and
-   cancels the new hold; an unclear enable keeps `enable_unclear`, answers `enable_unconfirmed` with
-   `hold_kept: true`, and never sends a second ENABLED mutate. The screen exposes this read as **Check at Google**
-   for `enabling`/`enable_unclear`.
+   was `enabling` or `enable_unclear`, the hold has been open for at least three hours, no spend was previously
+   settled, and a fresh daily-spend read using (6) from the hold's opening Riyadh day through today (without the
+   ordinary sync's 90-day cap) returns zero cost on every row. The daily rows are upserted whether their cost is
+   zero or positive. Any positive cost keeps the hold, runs the normal `recordDailySpend` settlement with
+   over-budget pause and `closeDueHolds`, and reports `hold_kept: true`. Zero-spend cancellation reports
+   `hold_released` only when `cancelHold` returned `ok === true`; every other outcome reports `hold_kept`. A
+   previously `ENABLED` campaign's hold is never released merely because its unsettled ledger says zero. An unclear
+   status or spend read keeps the hold. A definite enable refusal instead restores durable `PAUSED` and cancels the
+   new hold; an unclear enable keeps `enable_unclear`, answers `enable_unconfirmed` with `hold_kept: true`, and never
+   sends a second ENABLED mutate. The screen exposes this read as **Check at Google** for
+   `enabling`/`enable_unclear`.
 
-4. **Outside-spend guard before turn-on.** Path customer `{CLIENT}`; use the client connection's access token and
-   the existing registry-bound campaign search permit. Headers are `Authorization: Bearer <client access token>`,
-   `Content-Type: application/json`, and `login-customer-id` only when the existing registry account supplies one
-   (§§2, 7). The query is built from the documented fields and `BETWEEN` syntax in §7:
+4. **Account-wide outside-spend guard before turn-on and every sync.** Path customer `{CLIENT}`. The query is built
+   from the documented campaign, segment and metric fields and `BETWEEN` syntax in §7:
 
 ```sql
-SELECT campaign.id, metrics.cost_micros
+SELECT campaign.id, campaign.name, segments.date, metrics.cost_micros
 FROM campaign
 WHERE segments.date BETWEEN 'YYYY-MM-DD' AND 'YYYY-MM-DD'
 ```
 
-   The first date is today minus 29 days in Asia/Riyadh and the second is today in Asia/Riyadh. This explicit range
-   includes today; `DURING LAST_30_DAYS` excludes today and is not used. Read `results[].campaign.id` and
-   `.metrics.costMicros`, following every result page. A positive cost on any campaign id absent from Wassel's
-   durable campaign-object registry refuses turn-on with `outside_spend`, before a wallet hold or enable mutate.
+   Read `results[].campaign.id`, `.campaign.name`, `.segments.date`, and `.metrics.costMicros`, following every
+   result page. The second date is today in Asia/Riyadh. The first is the later of today minus 29 Riyadh days and
+   the date portion of the selected BillingSetup's `startDateTime`; if that start is still in the future, there is
+   no report to inspect. This explicit range includes today; `DURING LAST_30_DAYS` excludes today and is not used.
+   Normally this read uses the client token and existing registry-bound campaign permit, with
+   `login-customer-id` only when that account supplies one. If the client token or choice is unavailable, the read
+   instead uses `Authorization: Bearer <manager access token>` and `login-customer-id: {MANAGER}` through the stored
+   active manager link.
 
-5. **Daily Wassel-campaign settlement.** Same client path, token, headers and registry-bound permit as (4). The
-   documented query shape is in §7; Wassel substitutes the actual Riyadh-day bounds:
+   Aggregate each non-Wassel campaign's positive cost over the window. Before turn-on, any such cost refuses with
+   `outside_spend` before a wallet hold or enable mutate, and supplies the campaign names, aggregate cost micros and
+   clear dates. A campaign's block clears on the day after its latest positive-cost day leaves the rolling window
+   (latest spend date plus 30 days); past spend cannot be undone. A missing, incomplete or invalid report fails
+   closed.
+
+   Single-hold sync runs this check before reading or settling that hold. Batch sync runs it once for every affected
+   customer before any settlement. On finding outside cost during sync, Wassel pauses each outside campaign through
+   the manager token and active manager link, using `login-customer-id: {MANAGER}` and the documented §6 operation:
+
+```json
+{
+  "operations": [
+    {
+      "update": {
+        "resourceName": "customers/{CLIENT}/campaigns/{CAMPAIGN_ID}",
+        "status": "PAUSED"
+      },
+      "updateMask": "status"
+    }
+  ]
+}
+```
+
+   It records `app_google_ads_outside_spend_events` with the customer, campaign id and name, aggregate cost, window,
+   clear date, whether pause was confirmed, detail and creation time. Failure of a pause is recorded, not presented
+   as success. The permission-checked read RPC returns only the chosen customer's audit rows to `campaigns.view`.
+
+5. **Other running campaigns before billing setup.** Before listing payments accounts or creating a BillingSetup,
+   read path customer `{CLIENT}` with the client-token read or the same active-manager fallback as (4):
+
+```sql
+SELECT campaign.id, campaign.name, campaign.status
+FROM campaign
+WHERE campaign.status = 'ENABLED'
+```
+
+   Read `results[].campaign.id`, `.name`, and `.status`. Any `ENABLED` campaign whose id is absent from Wassel's
+   durable registry produces `other_campaigns_running` with its names; no payments-account list or billing mutation
+   follows. This is a setup-time check, not a scheduler.
+
+6. **Daily Wassel-campaign settlement.** Same client path, token, headers and registry-bound permit as (4), with the
+   same active-manager fallback when the client connection is gone. The documented query shape is in §7; Wassel
+   substitutes the actual Riyadh-day bounds:
 
 ```sql
 SELECT campaign.id, segments.date, metrics.cost_micros, metrics.impressions, metrics.clicks
@@ -878,7 +956,15 @@ Campaign creation, paused/ENABLED status changes and their durable checkpoints r
 `campaigns:mutate`, `campaignBudgets:mutate`, ad-group, criterion and ad operations in §§5–6. The lifetime budget is
 represented by `CUSTOM_PERIOD` and `totalAmountMicros`, and the request customer is resolved only from the chosen
 connected campaign account. The ad group and ad remain enabled inside a paused campaign, as §6 documents; that is
-not an enabled serving campaign.
+not an enabled serving campaign. Pause, status and spend reads may fall back to the manager token and
+`login-customer-id: {MANAGER}` through the stored active manager link when the client token or choice is gone.
+Create and ENABLE never use that fallback: they still require the chosen, connected client customer.
+
+Ending a campaign early first marks the durable object with internal status `ending`, then requires confirmed pause,
+the outside-spend check and daily settlement, sets the hold's explicit early-close marker, and calls the existing
+`closeHold` RPC. Only a successful close permits durable `ENDED`; a pause, sync or close failure keeps the hold.
+`ending` and `ENDED` are local Wassel states, not Google CampaignStatus values, and provider PAUSED or ENABLED
+readbacks cannot reopen them. Activation refuses both states.
 
 ### Account-budget boundary
 
@@ -888,8 +974,10 @@ active account budget is allowed per customer."
 - **Not built:** `AccountBudgetProposal` or any account-level budget proposal call.
 - **NOT IN DOCS:** whether an account budget applies to this manager-payments arrangement without monthly invoicing.
 - Consequence: each Wassel campaign has its own total-budget cap, but Wassel does **not** claim a hard account-wide
-  cap. The outside-spend GAQL above is the pre-turn-on guard; it is not a scheduler or a substitute for an account
-  budget.
+  cap. The outside-spend GAQL above is a turn-on/sync guard; it is not a scheduler or a substitute for an account
+  budget. `wasselBillingEnabled` must remain off until either a confirmed AccountBudgetProposal capped to open
+  holds or a scheduled account-wide spend check is running, **and** Google has answered whether account budgets
+  apply to a manager payments account. No such scheduler or proposal is built here.
 
 BillingSetup is excluded by Explorer access (§2); Basic access suitable for billing is an owner prerequisite. No
 request or response in this section was observed against a live Google account.

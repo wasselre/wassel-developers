@@ -9,7 +9,8 @@ import {
   type GoogleCampaign, type GoogleCampaignsView,
 } from '@/lib/googleAds/client';
 import { googleAdsErrorText } from '@/lib/googleAds/errors';
-import { ErrorNotice, PlusButton, Status, StudioEmpty, useStudio } from '../StudioWorkspace';
+import { planApi, type PlanApi, type WalletSummary } from '@/pages/Settings/Plan/planApi';
+import { ErrorNotice, Status, StudioEmpty, useStudio } from '../StudioWorkspace';
 import { Field, Modal } from '../StudioForms';
 import { formats } from '../StudioMetaNumbers';
 import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
@@ -37,24 +38,29 @@ function wallTime(value: string): string | null {
 }
 
 function campaignStatus(row: GoogleCampaign, ar: boolean): { label: string; tone: string; ended: boolean } {
-  const ended = row.hold?.status === 'closed' || Date.parse(row.ends_at) <= Date.now();
+  if (row.status === 'ending') return { label: ar ? 'جارٍ الإنهاء' : 'Ending', tone: 'attention', ended: true };
+  const ended = row.status === 'ENDED' || row.hold?.status === 'closed' || Date.parse(row.ends_at) <= Date.now();
   if (ended) return { label: ar ? 'منتهية' : 'Ended', tone: 'neutral', ended: true };
   if (row.status === 'ENABLED') return { label: ar ? 'تعمل' : 'On', tone: 'good', ended: false };
   if (row.status === 'PAUSED') return { label: ar ? 'متوقفة' : 'Paused', tone: 'neutral', ended: false };
   return { label: ar ? 'تحتاج تحققاً' : 'Needs checking', tone: 'attention', ended: false };
 }
 
-export default function GoogleCampaigns({ api = googleAdsApi }: { api?: GoogleAdsApi }) {
+export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }: { api?: GoogleAdsApi; wallet?: Pick<PlanApi, 'summary'> }) {
   const s = useStudio();
   const enabled = serviceOn('/api/google-ads');
   const canPush = useHas('marketing', 'campaigns.push');
   const canActivate = useHas('marketing', 'campaigns.activate');
   const [data, setData] = useState<GoogleCampaignsView | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<string>('');
   const [busy, setBusy] = useState('');
   const [creating, setCreating] = useState(false);
   const [turnOn, setTurnOn] = useState<GoogleCampaign | null>(null);
+  const [ending, setEnding] = useState<GoogleCampaign | null>(null);
+  const [balance, setBalance] = useState<WalletSummary | null>(null);
+  const [balanceError, setBalanceError] = useState(false);
+  const [balanceRetry, setBalanceRetry] = useState(0);
   const f = formats(s.ar, 'SAR');
 
   const load = useCallback(async () => {
@@ -65,32 +71,42 @@ export default function GoogleCampaigns({ api = googleAdsApi }: { api?: GoogleAd
     } catch (cause) { setError(cause); }
   }, [api, enabled]);
   useEffect(() => { if (enabled) void load(); }, [enabled, load]);
+  useEffect(() => {
+    let live = true;
+    if (!turnOn) return;
+    setBalance(null);
+    setBalanceError(false);
+    wallet.summary().then(value => { if (live) setBalance(value); }).catch(() => { if (live) setBalanceError(true); });
+    return () => { live = false; };
+  }, [turnOn, wallet, balanceRetry]);
 
-  async function run(action: 'activate' | 'pause' | 'recheck' | 'sync', externalId: string) {
+  async function run(action: 'activate' | 'pause' | 'end' | 'recheck' | 'sync', externalId: string) {
     setBusy(`${action}:${externalId}`);
     setError(null);
     setNotice('');
     try {
       const result = action === 'activate' ? await api.activate(externalId)
         : action === 'pause' ? await api.pause(externalId)
-          : action === 'recheck' ? await api.recheck(externalId) : await api.sync(externalId);
+          : action === 'end' ? await api.end(externalId)
+            : action === 'recheck' ? await api.recheck(externalId) : await api.sync(externalId);
       if (action === 'recheck') {
         setNotice(result.state !== 'confirmed'
           ? s.text('لم تتأكد حالة الحملة في Google بعد. لم يتغير الحجز.', 'Google’s campaign state is still unclear. The hold was not changed.')
           : result.status === 'PAUSED'
             ? result.hold_released === true
               ? s.text('أكدت Google إيقاف الحملة، وأُلغي الحجز لعدم وجود إنفاق مسجل.', 'Google confirmed the campaign is paused; the hold with no recorded spend was released.')
-              : s.text('أكدت Google إيقاف الحملة، ولم يُلغَ حجز عليه إنفاق مسجل.', 'Google confirmed the campaign is paused; no hold with recorded spend was released.')
+              : s.text('أكدت Google إيقاف الحملة، والحجز باقٍ حتى التسوية أو تاريخ الانتهاء.', 'Google confirmed the campaign is paused; its hold remains until settlement or the end date.')
             : s.text('أكدت Google أن الحملة تعمل، والحجز باقٍ.', 'Google confirmed that the campaign is on; its hold remains.'));
         await load();
         return;
       }
       if (result.state && result.state !== 'confirmed') {
-        throw new GoogleRequestError(502, action === 'activate' ? result.state === 'failed' ? 'enable_refused' : 'enable_unconfirmed' : action === 'pause' ? 'pause_unconfirmed' : 'google_unavailable');
+        throw new GoogleRequestError(502, action === 'activate' ? result.state === 'failed' ? 'enable_refused' : 'enable_unconfirmed' : action === 'pause' || action === 'end' ? 'pause_unconfirmed' : 'google_unavailable');
       }
       setNotice(action === 'activate' ? s.text('أكدت Google تشغيل الحملة.', 'Google confirmed that the campaign is on.')
-        : action === 'pause' ? s.text('أكدت Google إيقاف الحملة.', 'Google confirmed that the campaign is paused.')
-          : s.text('حُدّثت تكلفة Google والتسوية.', 'Google cost and settlement were updated.'));
+        : action === 'pause' ? s.text('أكدت Google إيقاف الحملة. يعود المبلغ غير المستخدم بعد التسوية أو تاريخ الانتهاء.', 'Google confirmed the campaign is paused. Unused money returns after settlement or the end date.')
+          : action === 'end' ? s.text('توقفت الحملة وأُغلق حجزها، وأُعيد المبلغ غير المستخدم إلى المحفظة.', 'The campaign ended, its hold closed, and unused money returned to the wallet.')
+            : s.text('حُدّثت تكلفة Google والتسوية.', 'Google cost and settlement were updated.'));
       await load();
     } catch (cause) { setError(cause); }
     finally { setBusy(''); }
@@ -107,9 +123,12 @@ export default function GoogleCampaigns({ api = googleAdsApi }: { api?: GoogleAd
     ? s.text('لا يمكن التشغيل قبل تفعيل إشعار رسوم وصل.', "Turning on needs Wassel's fee notice, which is not switched on yet.")
     : !feeAccepted ? s.text('وافق على إشعار الرسوم أعلاه', 'Accept the fee notice above')
       : billing === null ? s.text('لا يمكن لوصل الدفع لـ Google بعد.', "Wassel can't pay Google yet.")
-        : billing.wassel_payer !== true
-          ? s.text('وصل ليست الجهة الدافعة بعد — أكمل الربط وإعداد الدفع من الحسابات المتصلة.', "Wassel isn't the payer yet — finish the link and billing setup in Connections.")
-          : '';
+        : billing.billing_status === 'stop_requested' ? s.text('إيقاف دفع وصل مطلوب؛ أنهِ إعداد الدفع النشط في Google أولاً.', 'Wassel payment stop is requested; end the active billing setup in Google first.')
+          : billing.wassel_payer !== true
+            ? s.text('وصل ليست الجهة الدافعة بعد — أكمل الربط وإعداد الدفع من الحسابات المتصلة.', "Wassel isn't the payer yet — finish the link and billing setup in Connections.")
+            : '';
+  const holdAmount = turnOn && data ? Number(exactGoogleHoldAmount(turnOn.lifetime_budget, data.fee_notice.fee_pct)) : 0;
+  const insufficient = Boolean(turnOn && balance && balance.available_sar < holdAmount);
   return <section className="pa-local google-campaigns" aria-labelledby="google-campaigns-title">
     <div className="app-section-head">
       <div>
@@ -117,10 +136,12 @@ export default function GoogleCampaigns({ api = googleAdsApi }: { api?: GoogleAd
         <p>{s.text('حملات بحث تُنشأ متوقفة، ولا تعمل إلا بعد إشعار الرسوم والتحقق من الدفع والمحفظة.', 'Search campaigns are created paused and turn on only after fee, payer and wallet checks.')}</p>
       </div>
       <div className="app-actions">
-        {canPush && <PlusButton onClick={() => setCreating(true)}>{s.text('حملة Google Search جديدة', 'New Google Search campaign')}</PlusButton>}
+        {canPush && <button className="app-btn" disabled={!customerReady} onClick={() => setCreating(true)}>{s.text('حملة Google Search جديدة', 'New Google Search campaign')}</button>}
       </div>
     </div>
+    {data && !customerReady && <p className="app-muted">{s.text('إنشاء حملة يحتاج حساب Google Ads متصلاً بالريال السعودي. ', 'Creating a campaign needs a connected Google Ads account in Saudi riyals. ')}<Link to={s.href('/m/connections')}>{s.text('الحسابات المتصلة', 'Connections')}</Link></p>}
     <ErrorNotice error={error ? googleAdsErrorText(error, s.ar) : null} />
+    {Boolean(error) && <button className="app-btn" onClick={() => void load()}>{s.text('إعادة المحاولة', 'Retry')}</button>}
     {notice && <div className="app-notice" role="status">{notice}</div>}
     {!data && !error && <div className="app-loading" role="status">{s.text('جارٍ تحميل حملات Google…', 'Loading Google campaigns…')}</div>}
     {data && <>
@@ -130,18 +151,26 @@ export default function GoogleCampaigns({ api = googleAdsApi }: { api?: GoogleAd
           ? s.text('حساب Google المختار ليس بالريال السعودي. ', 'The chosen Google account is not in Saudi riyals. ')
           : s.text('اختر حساب Google Ads متصلاً من الحسابات المتصلة. ', 'Choose a connected Google Ads account in Connections. ')}
           <Link to={s.href('/m/connections')}>{s.text('الحسابات المتصلة', 'Connections')}</Link></span>
-      </div> : <p><bdi>{customer!.customer_id_dashed} · {customer!.display_name}</bdi> <span className="app-muted">· {customer!.currency}</span></p>}
+      </div> : <p><bdi>{customer!.customer_id_dashed} · {customer!.display_name}</bdi></p>}
 
       {!data.fee_notice_enabled
         ? <div className="app-notice"><AlertCircle size={17} /><span>{activationReason}</span></div>
         : !data.fee_notice.accepted && <FeeNotice route="google_ads" onAccepted={() => void load()} />}
-      {billing && <div className={`app-notice ${billing.wassel_payer ? '' : 'danger'}`}>
+      {billing && <div className="app-notice">
         <AlertCircle size={17} />
-        <span>{billing.wassel_payer
-          ? s.text('تدفع وصل لـ Google: الربط نشط وإعداد الدفع معتمد.', 'Wassel pays Google: the manager link is active and billing is approved.')
-          : billing.link_status !== 'active' ? s.text('تدفع وصل لـ Google: ينقص الربط النشط بمدير وصل. ', 'Wassel pays Google: an active manager link is still needed. ')
-            : s.text('تدفع وصل لـ Google: ينقص اعتماد إعداد الدفع على حساب وصل المختار. ', 'Wassel pays Google: approval on Wassel’s selected payments account is still needed. ')}
+        <span>{billing.billing_status === 'stop_requested'
+          ? s.text('طلب إيقاف دفع وصل مسجل. أنهِ إعداد الدفع النشط من إعدادات الفوترة في Google Ads أو عبر دعم Google؛ التشغيل متوقف.', 'A stop request is recorded. End the active billing setup in Google Ads billing settings or through Google support; turn-on is blocked.')
+          : billing.wassel_payer
+            ? s.text('تدفع وصل لـ Google: الربط نشط وإعداد الدفع معتمد.', 'Wassel pays Google: the manager link is active and billing is approved.')
+            : billing.link_status !== 'active' ? s.text('تدفع وصل لـ Google: ينقص الربط النشط بمدير وصل. ', 'Wassel pays Google: an active manager link is still needed. ')
+              : s.text('تدفع وصل لـ Google: ينقص اعتماد إعداد الدفع على حساب وصل المختار. ', 'Wassel pays Google: approval on Wassel’s selected payments account is still needed. ')}
           <Link to={s.href('/m/connections')}>{s.text('إعداد الدفع', 'Billing setup')}</Link></span>
+      </div>}
+      {(data.outside_spend_events ?? []).length > 0 && <div className="app-notice" role="status">
+        <AlertCircle size={17} /><span>{s.text('وُجد إنفاق سابق على حملات خارج وصل؛ لا يمكن التراجع عنه. ', 'Past spend was found on campaigns outside Wassel; it cannot be undone. ')}
+          {(data.outside_spend_events ?? []).map(event => <span key={`${event.created_at}:${event.campaign_name}`} style={{ display: 'block' }}>
+            {s.text(`${event.campaign_name}: ${event.paused ? 'أُوقفت عبر مدير وصل' : 'لم يتأكد إيقافها'}؛ يزول المنع في ${event.clears_on}.`, `${event.campaign_name}: ${event.paused ? 'paused through Wassel’s manager' : 'pause was not confirmed'}; the block clears on ${event.clears_on}.`)}
+          </span>)}</span>
       </div>}
 
       {data.campaigns.length === 0 ? <StudioEmpty icon="campaign" title={s.text('لا توجد حملات Google بعد', 'No Google campaigns yet')}
@@ -155,22 +184,23 @@ export default function GoogleCampaigns({ api = googleAdsApi }: { api?: GoogleAd
           <tbody>{data.campaigns.map(row => {
             const status = campaignStatus(row, s.ar);
             return <tr key={row.external_id}>
-              <td className="app-title-cell" data-label={s.text('الاسم', 'Name')}><Link to={s.href(`/m/campaigns/${row.campaign_id}`)}>{row.name}</Link><span className="app-muted"><bdi>{row.external_id}</bdi></span></td>
+              <td className="app-title-cell" data-label={s.text('الاسم', 'Name')}><Link to={s.href(`/m/campaigns/${row.campaign_id}`)}>{row.name}</Link></td>
               <td data-label={s.text('الحالة', 'Status')}><Status tone={status.tone}>{status.label}</Status></td>
-              <td data-label={s.text('الميزانية الكاملة', 'Lifetime budget')}>{f.money(row.lifetime_budget)}</td>
-              <td data-label={s.text('المحجوز', 'Held')}>{f.money(row.hold?.amount_held)}</td>
-              <td data-label={s.text('المشحون حتى الآن', 'Charged so far')}>{f.money(row.hold?.amount_settled)}</td>
-              <td data-label={s.text('تكلفة Google (30 يوماً)', 'Google cost (30 days)')}>{f.money(row.google_cost)}</td>
+              <td data-label={s.text('الميزانية الكاملة', 'Lifetime budget')}><bdi>{f.money(row.lifetime_budget)}</bdi></td>
+              <td data-label={s.text('المحجوز', 'Held')}><bdi>{f.money(row.hold?.amount_held)}</bdi></td>
+              <td data-label={s.text('المشحون حتى الآن', 'Charged so far')}><bdi>{f.money(row.hold?.amount_settled)}</bdi></td>
+              <td data-label={s.text('تكلفة Google (30 يوماً)', 'Google cost (30 days)')}><bdi>{f.money(row.google_cost)}</bdi></td>
               <td data-label={s.text('النقرات', 'Clicks')}>{f.n(row.clicks)}</td>
               <td data-label={s.text('مرات الظهور', 'Impressions')}>{f.n(row.impressions)}</td>
               <td data-label={s.text('الإجراء', 'Action')}><div className="pa-actions">
                 {row.status === 'PAUSED' && !status.ended && canActivate && (feeAccepted && billing?.wassel_payer === true
-                  ? <button className="app-btn primary" disabled={Boolean(busy)} onClick={() => setTurnOn(row)}>{s.text('تشغيل', 'Turn on')}</button>
+                  ? <button className="app-btn" disabled={Boolean(busy)} onClick={() => setTurnOn(row)}>{s.text('تشغيل', 'Turn on')}</button>
                   : <span className="app-muted">{activationReason}</span>)}
                 {['enabling', 'enable_unclear'].includes(row.status) && canPush && <button className="app-btn" disabled={Boolean(busy)} onClick={() => void run('recheck', row.external_id)}>
                   <RefreshCw size={14} className={busy === `recheck:${row.external_id}` ? 'app-spin' : ''} />{s.text('تحقق في Google', 'Check at Google')}
                 </button>}
                 {row.status === 'ENABLED' && canPush && <button className="app-btn" disabled={Boolean(busy)} onClick={() => void run('pause', row.external_id)}>{s.text('إيقاف', 'Pause')}</button>}
+                {['PAUSED', 'ENABLED', 'ending'].includes(row.status) && canPush && <button className="app-btn" disabled={Boolean(busy)} onClick={() => setEnding(row)}>{s.text('إنهاء الحملة وإرجاع المبلغ غير المستخدم', 'End campaign and return unused money')}</button>}
                 {row.hold?.status === 'open' && <button className="app-btn" disabled={Boolean(busy)} onClick={() => void run('sync', row.external_id)}>
                   <RefreshCw size={14} className={busy === `sync:${row.external_id}` ? 'app-spin' : ''} />{s.text('تحديث الأرقام', 'Update numbers')}
                 </button>}
@@ -187,20 +217,31 @@ export default function GoogleCampaigns({ api = googleAdsApi }: { api?: GoogleAd
     }} />}
     {turnOn && data && <Modal title={s.text('تشغيل حملة Google', 'Turn on Google campaign')} onClose={() => setTurnOn(null)} footer={<>
       <button className="app-btn" onClick={() => setTurnOn(null)}>{s.text('إلغاء', 'Cancel')}</button>
-      <button className="app-btn danger" disabled={Boolean(busy)} onClick={() => { const row = turnOn; setTurnOn(null); void run('activate', row.external_id); }}>
+      <button className="app-btn primary" disabled={Boolean(busy) || !balance || insufficient} onClick={() => { const row = turnOn; setTurnOn(null); void run('activate', row.external_id); }}>
         {s.text('احجز وشغّل', 'Hold and turn on')}
       </button>
     </>}>
       <p><strong>{turnOn.name}</strong></p>
-      <div className="app-notice danger"><AlertCircle size={17} /><span>
+      <div className="app-notice"><AlertCircle size={17} /><span>
         {s.text('ستتحقق وصل من الرسوم والجهة الدافعة والإنفاق الآخر، ثم تحجز من محفظتك قبل تشغيل الحملة.', 'Wassel checks the fee, live payer and outside spend, then holds your wallet amount before turning on the campaign.')}
       </span></div>
-      <p>{s.text('الميزانية الكاملة: ', 'Lifetime budget: ')}<strong>{f.money(turnOn.lifetime_budget)}</strong><br />
-        {s.text('رسوم وصل: ', 'Wassel fee: ')}<strong>{f.pct(data.fee_notice.fee_pct)}</strong><br />
-        {s.text('المبلغ الذي سيُحجز بالضبط: ', 'Exact amount to be held: ')}<strong data-testid="google-hold-amount">{exactGoogleHoldAmount(turnOn.lifetime_budget, data.fee_notice.fee_pct)} SAR</strong></p>
+      <p>{s.text('الميزانية الكاملة: ', 'Lifetime budget: ')}<strong><bdi>{f.money(turnOn.lifetime_budget)}</bdi></strong><br />
+        {s.text('رسوم وصل: ', 'Wassel fee: ')}<strong><bdi>{f.money(turnOn.lifetime_budget * data.fee_notice.fee_pct / 100)} ({f.pct(data.fee_notice.fee_pct)})</bdi></strong><br />
+        {s.text('المبلغ الذي سيُحجز بالضبط: ', 'Exact amount to be held: ')}<strong data-testid="google-hold-amount"><bdi>{f.money(holdAmount)}</bdi></strong><br />
+        {s.text('الرصيد المتاح في المحفظة: ', 'Available wallet balance: ')}<strong><bdi>{balance ? f.money(balance.available_sar) : '…'}</bdi></strong></p>
+      {balanceError && <div className="app-notice danger" role="alert">{s.text('تعذر قراءة الرصيد المتاح. ', 'The available balance could not be read. ')}<button className="app-btn" onClick={() => setBalanceRetry(value => value + 1)}>{s.text('إعادة المحاولة', 'Retry')}</button></div>}
+      {insufficient && <div className="app-notice danger" role="alert">{s.text('الرصيد المتاح لا يكفي لهذا الحجز. ', 'The available balance is insufficient for this hold. ')}<Link to={s.href('/settings/plan')}>{s.text('اشحن المحفظة من إعدادات الباقة', 'Top up in Plan settings')}</Link></div>}
+    </Modal>}
+    {ending && <Modal title={s.text('إنهاء حملة Google', 'End Google campaign')} onClose={() => setEnding(null)} footer={<>
+      <button className="app-btn" onClick={() => setEnding(null)}>{s.text('إلغاء', 'Cancel')}</button>
+      <button className="app-btn primary" disabled={Boolean(busy)} onClick={() => { const row = ending; setEnding(null); void run('end', row.external_id); }}>{s.text('أوقف وسوِّ وأرجع غير المستخدم', 'Pause, settle and return unused money')}</button>
+    </>}>
+      <p>{s.text(`ستوقف وصل «${ending.name}» أولاً. إذا لم يتأكد الإيقاف تبقى الحملة والحجز دون تغيير. بعد تأكيد الإيقاف تسوّي الإنفاق الفعلي وتغلق الحملة وترجع المبلغ غير المستخدم؛ لا يمكن تشغيلها بعد إنهائها.`, `Wassel will pause “${ending.name}” first. If pause is not confirmed, the campaign and hold stay unchanged. After a confirmed pause, Wassel settles real spend, ends the campaign and returns unused money; it cannot be turned on again.`)}</p>
     </Modal>}
   </section>;
 }
+
+type FormErrorKey = 'campaign' | 'budget' | 'start' | 'end' | 'keywords' | 'headlines' | 'descriptions' | 'finalUrl';
 
 function GoogleCampaignForm({ campaigns, api, onClose, onCreated }: {
   campaigns: WorkspaceData['campaigns'];
@@ -220,6 +261,7 @@ function GoogleCampaignForm({ campaigns, api, onClose, onCreated }: {
   const [finalUrl, setFinalUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [errors, setErrors] = useState<Partial<Record<FormErrorKey, string>>>({});
   const headlineLines = textLines(headlines);
   const descriptionLines = textLines(descriptions);
   const longestHeadline = Math.max(0, ...headlineLines.map(line => line.length));
@@ -230,20 +272,21 @@ function GoogleCampaignForm({ campaigns, api, onClose, onCreated }: {
     const startTime = wallTime(start), endTime = wallTime(end);
     const keywordLines = textLines(keywords);
     const numericBudget = Number(budget);
-    let problem: [string, string] | null = null;
-    if (!campaigns.some(campaign => campaign.id === campaignId)) problem = ['اختر حملة وصل.', 'Choose a Wassel campaign.'];
-    else if (!/^\d+(?:\.\d{1,2})?$/.test(budget) || !Number.isFinite(numericBudget) || numericBudget <= 0) problem = ['أدخل ميزانية موجبة بحد أقصى منزلتين عشريتين.', 'Enter a positive budget with at most two decimal places.'];
-    else if (!startTime || !endTime || startTime >= endTime) problem = ['أدخل وقت بداية ونهاية صحيحين، وتكون النهاية بعد البداية.', 'Enter a valid start and end, with the end after the start.'];
-    else if (keywordLines.length < 1 || keywordLines.length > 20 || keywordLines.some(line => line.length > 80)) problem = ['أدخل من كلمة مفتاحية إلى 20، كل واحدة في سطر وبحد أقصى 80 حرفاً.', 'Enter 1–20 keywords, one per line, with at most 80 characters each.'];
-    else if (headlineLines.length < 3 || headlineLines.length > 15 || longestHeadline > 30 || new Set(headlineLines).size !== headlineLines.length) problem = ['أدخل من 3 إلى 15 عنواناً مختلفاً، كل واحد في سطر وبحد أقصى 30 حرفاً.', 'Enter 3–15 distinct headlines, one per line, with at most 30 characters each.'];
-    else if (descriptionLines.length < 2 || descriptionLines.length > 4 || longestDescription > 90 || new Set(descriptionLines).size !== descriptionLines.length) problem = ['أدخل من وصفين إلى 4 أوصاف مختلفة، كل واحد في سطر وبحد أقصى 90 حرفاً.', 'Enter 2–4 distinct descriptions, one per line, with at most 90 characters each.'];
-    else {
-      try {
-        const url = new URL(finalUrl);
-        if (url.protocol !== 'https:' || url.username || url.password || url.hash) problem = ['أدخل رابط HTTPS عاماً لصفحة الهبوط.', 'Enter a public HTTPS landing-page URL.'];
-      } catch { problem = ['أدخل رابط HTTPS عاماً لصفحة الهبوط.', 'Enter a public HTTPS landing-page URL.']; }
-    }
-    if (problem || !startTime || !endTime) { setError(problem ? problem[s.ar ? 0 : 1] : s.text('راجع الحقول ثم أعد المحاولة.', 'Review the fields and try again.')); return; }
+    const next: Partial<Record<FormErrorKey, string>> = {};
+    if (!campaigns.some(campaign => campaign.id === campaignId)) next.campaign = s.text('اختر حملة وصل.', 'Choose a Wassel campaign.');
+    if (!/^\d+(?:\.\d{1,2})?$/.test(budget) || !Number.isFinite(numericBudget) || numericBudget <= 0) next.budget = s.text('أدخل ميزانية موجبة بحد أقصى منزلتين عشريتين.', 'Enter a positive budget with at most two decimal places.');
+    if (!startTime) next.start = s.text('أدخل وقت بداية صحيحاً.', 'Enter a valid start time.');
+    if (!endTime) next.end = s.text('أدخل وقت نهاية صحيحاً.', 'Enter a valid end time.');
+    else if (startTime && startTime >= endTime) next.end = s.text('يجب أن تكون النهاية بعد البداية.', 'The end must follow the start.');
+    if (keywordLines.length < 1 || keywordLines.length > 20 || keywordLines.some(line => line.length > 80)) next.keywords = s.text('أدخل من كلمة مفتاحية إلى 20، كل واحدة في سطر وبحد أقصى 80 حرفاً.', 'Enter 1–20 keywords, one per line, with at most 80 characters each.');
+    if (headlineLines.length < 3 || headlineLines.length > 15 || longestHeadline > 30 || new Set(headlineLines).size !== headlineLines.length) next.headlines = s.text('أدخل من 3 إلى 15 عنواناً مختلفاً، كل واحد في سطر وبحد أقصى 30 حرفاً.', 'Enter 3–15 distinct headlines, one per line, with at most 30 characters each.');
+    if (descriptionLines.length < 2 || descriptionLines.length > 4 || longestDescription > 90 || new Set(descriptionLines).size !== descriptionLines.length) next.descriptions = s.text('أدخل من وصفين إلى 4 أوصاف مختلفة، كل واحد في سطر وبحد أقصى 90 حرفاً.', 'Enter 2–4 distinct descriptions, one per line, with at most 90 characters each.');
+    try {
+      const url = new URL(finalUrl);
+      if (url.protocol !== 'https:' || url.username || url.password || url.hash) next.finalUrl = s.text('أدخل رابط HTTPS عاماً لصفحة الهبوط.', 'Enter a public HTTPS landing-page URL.');
+    } catch { next.finalUrl = s.text('أدخل رابط HTTPS عاماً لصفحة الهبوط.', 'Enter a public HTTPS landing-page URL.'); }
+    setErrors(next);
+    if (Object.keys(next).length || !startTime || !endTime) return;
     const input: CreateGoogleCampaignInput = {
       campaign_id: campaignId, lifetime_budget: numericBudget, start_date_time: startTime, end_date_time: endTime,
       keywords: keywordLines.map(text => ({ text, match_type: matchType })), headlines: headlineLines, descriptions: descriptionLines, final_url: finalUrl,
@@ -263,25 +306,28 @@ function GoogleCampaignForm({ campaigns, api, onClose, onCreated }: {
   </>}>
     <p className="app-notice">{s.text('تُنشأ الحملة والمجموعة والإعلان دون تشغيل الحملة. لا يبدأ أي إنفاق، والتشغيل خطوة منفصلة.', 'The campaign, ad group and ad are created with the campaign paused. No spending starts; turn-on is separate.')}</p>
     <ErrorNotice error={typeof error === 'string' ? error : error ? googleAdsErrorText(error, s.ar) : null} />
-    <form id="google-search-campaign-form" onSubmit={event => { event.preventDefault(); void submit(); }}>
+    <form noValidate id="google-search-campaign-form" onSubmit={event => { event.preventDefault(); void submit(); }}>
       <div className="app-fields">
         <div className="app-field full"><SearchPicker label={s.text('حملة وصل', 'Wassel campaign')} value={campaignId}
           options={campaigns.map(campaign => ({ value: campaign.id, label: campaign.name }))} onChange={setCampaignId}
-          placeholder={s.text('اختر حملة', 'Choose a campaign')} /></div>
-        <Field label={s.text('الميزانية الكاملة (ر.س)', 'Lifetime budget (SAR)')}><input required aria-label={s.text('الميزانية الكاملة (ر.س)', 'Lifetime budget (SAR)')}
+          placeholder={s.text('اختر حملة', 'Choose a campaign')} />{errors.campaign && <small role="alert">{errors.campaign}</small>}</div>
+        <Field label={s.text('الميزانية الكاملة (ر.س)', 'Lifetime budget (SAR)')} error={errors.budget}><input required aria-label={s.text('الميزانية الكاملة (ر.س)', 'Lifetime budget (SAR)')}
           type="number" min="0.01" step="0.01" value={budget} onChange={event => setBudget(event.target.value)} /></Field>
-        <Field label={s.text('نوع المطابقة للكلمات', 'Keyword match type')}><ChoiceButtons label={s.text('نوع المطابقة للكلمات', 'Keyword match type')}
-          value={matchType} options={['EXACT', 'PHRASE', 'BROAD'].map(value => ({ value, label: value }))}
-          onChange={value => setMatchType(value as typeof matchType)} /></Field>
-        <DateTimePicker label={s.text('البداية (بتوقيت الرياض)', 'Start (Riyadh time)')} value={start} onChange={setStart} from="00:00" to="23:45" step={15} />
-        <DateTimePicker label={s.text('النهاية (بتوقيت الرياض)', 'End (Riyadh time)')} value={end} onChange={setEnd} from="00:00" to="23:45" step={15} />
-        <Field full label={s.text('الكلمات المفتاحية، واحدة في كل سطر', 'Keywords, one per line')} hint={s.text(`${textLines(keywords).length}/20`, `${textLines(keywords).length}/20`)}>
+        <Field label={s.text('نوع المطابقة للكلمات', 'Keyword match type')} hint={s.text('التامة تطابق العبارة نفسها، والعبارة تحافظ على ترتيبها، والواسعة تسمح بصيغ مرتبطة.', 'Exact matches the same phrase, Phrase preserves its order, and Broad allows related wording.')}><ChoiceButtons label={s.text('نوع المطابقة للكلمات', 'Keyword match type')}
+          value={matchType} options={[
+            { value: 'EXACT', label: s.text('مطابقة تامة', 'Exact') },
+            { value: 'PHRASE', label: s.text('مطابقة العبارة', 'Phrase') },
+            { value: 'BROAD', label: s.text('مطابقة واسعة', 'Broad') },
+          ]} onChange={value => setMatchType(value as typeof matchType)} /></Field>
+        <div className="app-field"><DateTimePicker label={s.text('البداية (بتوقيت الرياض)', 'Start (Riyadh time)')} value={start} onChange={setStart} from="00:00" to="23:45" step={15} />{errors.start && <small role="alert">{errors.start}</small>}</div>
+        <div className="app-field"><DateTimePicker label={s.text('النهاية (بتوقيت الرياض)', 'End (Riyadh time)')} value={end} onChange={setEnd} from="00:00" to="23:45" step={15} />{errors.end && <small role="alert">{errors.end}</small>}</div>
+        <Field full label={s.text('الكلمات المفتاحية، واحدة في كل سطر', 'Keywords, one per line')} error={errors.keywords} hint={s.text(`${textLines(keywords).length}/20`, `${textLines(keywords).length}/20`)}>
           <textarea required aria-label={s.text('الكلمات المفتاحية، واحدة في كل سطر', 'Keywords, one per line')} rows={5} value={keywords} onChange={event => setKeywords(event.target.value)} /></Field>
-        <Field full label={s.text('العناوين، واحد في كل سطر', 'Headlines, one per line')} hint={s.text(`${headlineLines.length}/15 · ${longestHeadline}/30`, `${headlineLines.length}/15 · ${longestHeadline}/30`)}>
+        <Field full label={s.text('العناوين، واحد في كل سطر', 'Headlines, one per line')} error={errors.headlines} hint={s.text(`${headlineLines.length}/15 · ${longestHeadline}/30`, `${headlineLines.length}/15 · ${longestHeadline}/30`)}>
           <textarea required aria-label={s.text('العناوين، واحد في كل سطر', 'Headlines, one per line')} rows={6} value={headlines} onChange={event => setHeadlines(event.target.value)} /></Field>
-        <Field full label={s.text('الأوصاف، واحد في كل سطر', 'Descriptions, one per line')} hint={s.text(`${descriptionLines.length}/4 · ${longestDescription}/90`, `${descriptionLines.length}/4 · ${longestDescription}/90`)}>
+        <Field full label={s.text('الأوصاف، واحد في كل سطر', 'Descriptions, one per line')} error={errors.descriptions} hint={s.text(`${descriptionLines.length}/4 · ${longestDescription}/90`, `${descriptionLines.length}/4 · ${longestDescription}/90`)}>
           <textarea required aria-label={s.text('الأوصاف، واحد في كل سطر', 'Descriptions, one per line')} rows={5} value={descriptions} onChange={event => setDescriptions(event.target.value)} /></Field>
-        <Field full label={s.text('رابط صفحة الهبوط (HTTPS)', 'Landing-page URL (HTTPS)')}><input required aria-label={s.text('رابط صفحة الهبوط (HTTPS)', 'Landing-page URL (HTTPS)')}
+        <Field full label={s.text('رابط صفحة الهبوط (HTTPS)', 'Landing-page URL (HTTPS)')} error={errors.finalUrl}><input required aria-label={s.text('رابط صفحة الهبوط (HTTPS)', 'Landing-page URL (HTTPS)')}
           type="url" value={finalUrl} onChange={event => setFinalUrl(event.target.value)} /></Field>
       </div>
     </form>

@@ -47,25 +47,34 @@ export default function FeeNotice({ route, onAccepted, api = googleAdsApi }: {
 
   if (!enabled) return null;
   if (!notice && !error) return <div className="app-loading" role="status">{s.text('جارٍ قراءة رسوم وصل…', "Reading Wassel's fee…")}</div>;
-  if (!notice) return <ErrorNotice error={googleAdsErrorText(error, s.ar)} />;
+  if (!notice) return <>
+    <ErrorNotice error={googleAdsErrorText(error, s.ar)} />
+    <button className="app-btn" onClick={() => void load()}>{s.text('إعادة المحاولة', 'Retry')}</button>
+  </>;
 
   const fee = formats(s.ar, 'SAR').d(notice.fee_pct);
   const date = notice.accepted_at?.slice(0, 10) ?? '—';
   const name = notice.accepted_by_name ?? s.text('عضو الفريق', 'A team member');
+  let termsLabel = '';
+  try { const url = new URL(notice.terms_url); termsLabel = `${url.host}${url.pathname}`; } catch { termsLabel = ''; }
   return <section className="pa-local google-fee-notice" aria-labelledby={`fee-notice-${route}`}>
     <h3 id={`fee-notice-${route}`}>{s.text('رسوم وصل على الإعلانات التي تدفعها وصل', "Wassel's fee for ads Wassel pays for")}</h3>
-    <ul>
+    <ul className="google-fee-terms">
       <li>{s.text(`تحاسب Google وصل على إعلاناتك، وتخصم وصل من محفظتك تكلفة Google الفعلية مضافاً إليها رسوم خدمة وصل بنسبة ${fee}%.`, `Google charges Wassel for your ads. Wassel charges your wallet the actual Google cost plus Wassel's service fee of ${fee}%.`)}</li>
+      <li>{s.text('تصبح وصل الجهة الدافعة لحساب Google Ads كاملاً. الحملات خارج وصل غير مسموحة وتُوقف إذا وُجدت.', 'Wassel becomes the payer for the whole Google Ads account. Campaigns outside Wassel are not allowed and are paused if found.')}</li>
       <li>{s.text(`قبل تشغيل الحملة تحجز وصل من محفظتك ميزانيتها كاملة مضافاً إليها ${fee}%.`, `Before a campaign turns on, Wassel holds its full budget plus ${fee}% from your wallet.`)}</li>
-      <li>{s.text(`كل يوم تخصم وصل ما أنفقته Google فعلاً مضافاً إليه ${fee}% فقط، وعند انتهاء الحملة يعود كل ما لم يُنفق إلى محفظتك.`, `Each day Wassel charges only what Google actually spent plus ${fee}%; when the campaign ends, everything not spent is returned to your wallet.`)}</li>
+      <li>{s.text('تبقى ميزانية الحملة المتوقفة محجوزة حتى التسوية أو تاريخ انتهائها.', 'A paused campaign stays held until settlement or its end date.')}</li>
+      <li>{s.text(`تسوّي وصل الرسوم على التكلفة التي تبلغ عنها Google؛ كل يوم تخصم ما أُنفق فعلاً مضافاً إليه ${fee}% فقط.`, `Wassel settles on Google's reported cost: each day it charges only actual spend plus ${fee}%.`)}</li>
+      <li>{s.text('عند انتهاء الحملة يعود كل ما لم يُنفق إلى محفظتك، ويعيد إنهاء الحملة مبكراً المبلغ غير المستخدم أيضاً.', 'When the campaign ends, everything not spent returns to your wallet. Ending a campaign early also returns the unused amount.')}</li>
+      <li>{s.text('لا تشمل المبالغ ضريبة القيمة المضافة؛ تُضاف حسب شروط وصل', "Amounts exclude VAT, which is added per Wassel's terms.")}</li>
       <li>{s.text('يعرض كشفك الشهري تكلفة Google ورسوم وصل في سطرين منفصلين.', "Your monthly statement shows Google’s cost and Wassel's fee as separate lines.")}</li>
     </ul>
-    <p><a href={notice.terms_url} target="_blank" rel="noopener noreferrer">{s.text('الشروط الكاملة: wassel.re/terms', 'Full terms: wassel.re/terms')}</a></p>
+    {termsLabel && <p><a href={notice.terms_url} target="_blank" rel="noopener noreferrer">{s.text(`الشروط الكاملة: ${termsLabel}`, `Full terms: ${termsLabel}`)}</a></p>}
     <ErrorNotice error={error ? googleAdsErrorText(error, s.ar) : null} />
     {notice.accepted
       ? <p className="app-notice" role="status">{s.text(`وافق عليه ${name} بتاريخ ${date}`, `Accepted by ${name} on ${date}`)}</p>
       : <>
-        <button className="app-btn primary" disabled={busy || !canAccept} onClick={() => void accept()}>{busy ? s.text('جارٍ الحفظ…', 'Saving…') : s.text('أوافق', 'I accept')}</button>
+        <button className="app-btn primary" disabled={busy || !canAccept} onClick={() => void accept()}>{busy ? s.text('جارٍ الحفظ…', 'Saving…') : s.text('أوافق على رسوم وصل', "Accept Wassel's fee")}</button>
         {!canAccept && <p className="app-muted">{s.text('الموافقة تحتاج صلاحية قبول إشعار الرسوم في دورك.', 'Accepting needs the fee-notice acceptance permission in your role.')}</p>}
       </>}
   </section>;

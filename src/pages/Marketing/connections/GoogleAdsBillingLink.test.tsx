@@ -10,6 +10,11 @@ vi.mock('@/components/ui/standard/Button', () => ({
   Button: ({ children, busy, disabled, onClick }: { children: ReactNode; busy?: boolean; disabled?: boolean; onClick?: () => void }) =>
     <button disabled={disabled || busy} onClick={onClick}>{children}</button>,
 }));
+vi.mock('@/components/ui/ConfirmModal', () => ({
+  default: ({ open, message, confirmLabel, onConfirm, onClose }: {
+    open: boolean; message: string; confirmLabel: string; onConfirm: () => void; onClose: () => void;
+  }) => open ? <div role="dialog"><p>{message}</p><button onClick={onConfirm}>{confirmLabel}</button><button onClick={onClose}>Cancel</button></div> : null,
+}));
 
 import GoogleAdsBillingLink from './GoogleAdsBillingLink';
 
@@ -18,7 +23,8 @@ const view = (): GoogleBillingView => ({
   customer: { id: '123456789012', customer_id_dashed: '123-456-789012', display_name: 'Synthetic client', currency: 'SAR', connected: true },
   billing: {
     customer_id: '123456789012', manager_id: '1234567890', manager_link_id: '7788', link_status: 'active',
-    billing_setup_id: '8899', billing_status: 'pending', payments_account: 'customers/123456789012/paymentsAccounts/1234-5678-9012-3456',
+    billing_setup_id: '8899', billing_status: 'pending', billing_start_date_time: '2026-11-17 10:00:00',
+    payments_account: 'customers/123456789012/paymentsAccounts/1234-5678-9012-3456',
     detail: null, checked_at: null, updated_by: null, updated_at: null, wassel_payer: false,
   },
 });
@@ -26,14 +32,19 @@ type Node = { children: Array<Node | string> | null };
 const textOf = (node: Node | string | null): string => node === null ? '' : typeof node === 'string' ? node : (node.children ?? []).map(textOf).join('');
 const all = (renderer: ReactTestRenderer) => textOf(renderer.toJSON() as unknown as Node);
 const button = (renderer: ReactTestRenderer, label: string) => renderer.root.find(node => node.type === 'button' && textOf(node as unknown as Node).includes(label));
+const dialogButton = (renderer: ReactTestRenderer, label: string) => {
+  const dialog = renderer.root.find(node => node.props.role === 'dialog');
+  return dialog.find(node => node.type === 'button' && textOf(node as unknown as Node).includes(label));
+};
 
 function fixture() {
   const api = {
     billing: vi.fn(async () => view()),
     billingLink: vi.fn(async () => ({ billing: view().billing! })),
     billingSetup: vi.fn(async () => ({ billing: view().billing! })),
+    billingStop: vi.fn(async () => ({ billing: view().billing! })),
     billingRecheck: vi.fn(async () => ({ billing: view().billing! })),
-  } satisfies Pick<GoogleAdsApi, 'billing' | 'billingLink' | 'billingSetup' | 'billingRecheck'>;
+  } satisfies Pick<GoogleAdsApi, 'billing' | 'billingLink' | 'billingSetup' | 'billingStop' | 'billingRecheck'>;
   return { api };
 }
 async function render(api: ReturnType<typeof fixture>['api']) {
@@ -62,17 +73,31 @@ describe('Google Wassel billing link panel', () => {
     expect(f.api.billing).toHaveBeenCalledOnce();
   });
 
-  it('shows the dashed manager and billing states, and performs setup and recheck actions', async () => {
+  it('keeps manager details disclosed and confirms the whole-account payer warning before setup', async () => {
     const f = fixture();
+    const ready = view();
+    ready.billing!.billing_status = 'none';
+    f.api.billing.mockResolvedValue(ready);
     const renderer = await render(f.api);
-    expect(all(renderer)).toContain('123-456-7890');
+    expect(textOf(renderer.root.findByType('details') as unknown as Node)).toContain('123-456-7890');
+    expect(all(renderer).match(/123-456-7890/g)).toHaveLength(1);
     expect(all(renderer)).toContain('الربط بمدير وصل: نشط');
-    expect(all(renderer)).toContain('تدفع وصل لـ Google: بانتظار الموافقة');
     await act(async () => { button(renderer, 'اجعل وصل الجهة الدافعة').props.onClick(); });
+    expect(f.api.billingSetup).not.toHaveBeenCalled();
+    expect(all(renderer)).toContain('ستدفع وصل لكل ما في حساب Google Ads هذا. لا تنشئ أو تشغّل حملات مباشرة في Google؛ الحملات خارج وصل غير مسموحة.');
+    await act(async () => { dialogButton(renderer, 'اجعل وصل الجهة الدافعة').props.onClick(); });
     expect(f.api.billingSetup).toHaveBeenCalledOnce();
     expect(f.api.billing).toHaveBeenCalledTimes(2);
     await act(async () => { button(renderer, 'تحقق مرة أخرى').props.onClick(); });
     expect(f.api.billingRecheck).toHaveBeenCalledOnce();
+  });
+
+  it('explains pending approval without exposing a provider status code', async () => {
+    const f = fixture();
+    const renderer = await render(f.api);
+    expect(all(renderer)).toContain('تدفع وصل لـ Google: بانتظار الموافقة');
+    expect(all(renderer)).toContain('إعداد الدفع بانتظار موافقة Google');
+    expect(all(renderer)).not.toContain('PENDING');
   });
 
   it('offers the manager link when none is active', async () => {
@@ -84,5 +109,42 @@ describe('Google Wassel billing link panel', () => {
     const renderer = await render(f.api);
     await act(async () => { button(renderer, 'الربط بوصل').props.onClick(); });
     expect(f.api.billingLink).toHaveBeenCalledOnce();
+  });
+
+  it('does not offer another invitation for refused or inactive links', async () => {
+    for (const status of ['refused', 'inactive'] as const) {
+      const f = fixture();
+      const next = view();
+      next.billing!.link_status = status;
+      f.api.billing.mockResolvedValue(next);
+      const renderer = await render(f.api);
+      expect(renderer.root.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('الربط بوصل'))).toEqual([]);
+      expect(all(renderer)).toContain(status === 'refused' ? 'رفضت Google ربط المدير' : 'ربط المدير غير نشط');
+    }
+  });
+
+  it('uses plain wording for a payer mismatch', async () => {
+    const f = fixture();
+    const mismatch = view();
+    mismatch.billing!.detail = 'The account is billed to another payments account.';
+    f.api.billing.mockResolvedValue(mismatch);
+    const renderer = await render(f.api);
+    expect(all(renderer)).toContain('حساب Google مسدد عبر حساب دفع آخر، وليس حساب وصل المختار');
+    expect(all(renderer)).not.toContain('another payments account');
+  });
+
+  it('confirms stopping even after the selected customer is disconnected', async () => {
+    const f = fixture();
+    const stopped = view();
+    stopped.customer!.connected = false;
+    stopped.billing!.billing_status = 'approved';
+    f.api.billing.mockResolvedValue(stopped);
+    const renderer = await render(f.api);
+    expect(renderer.root.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('تحقق مرة أخرى'))).toEqual([]);
+    await act(async () => { button(renderer, 'إيقاف دفع وصل').props.onClick(); });
+    expect(f.api.billingStop).not.toHaveBeenCalled();
+    expect(all(renderer)).toContain('ستوقف وصل كل حملاتها على هذا الحساب أولاً');
+    await act(async () => { dialogButton(renderer, 'إيقاف دفع وصل').props.onClick(); });
+    expect(f.api.billingStop).toHaveBeenCalledOnce();
   });
 });

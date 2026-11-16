@@ -180,8 +180,9 @@ describe('WorkspaceSectionBar (P6)', () => {
     // 70+80+120 + 2 gaps + chrome = 288; with More (104) it needs 392.
     expect(phoneFit({ widths, gap: 4, chrome: 10, room: 400, more: 104 })).toEqual({ slots: 3, tight: false });
     expect(phoneFit({ widths, gap: 4, chrome: 10, room: 300, more: 104 })).toEqual({ slots: 2, tight: false });
-    // Two that do not fit at 16 px are tried tight first (ST-BW-6); one only once the bar found two tight too wide.
-    expect(phoneFit({ widths, gap: 4, chrome: 10, room: 190, more: 104 })).toEqual({ slots: 2, tight: true });
+    // Two that do not fit at 16 px: the tight style is tried first, from three down (ST-BW-6); one only once the bar
+    // found two tight too wide.
+    expect(phoneFit({ widths, gap: 4, chrome: 10, room: 190, more: 104 })).toEqual({ slots: 3, tight: true });
     expect(phoneFit({ widths, gap: 4, chrome: 10, room: 190, more: 104, tightFailed: true })).toEqual({ slots: 1, tight: false });
     expect(phoneFit({ widths, gap: 4, chrome: 10, room: 150, more: 104, tightFailed: true })).toEqual({ slots: 1, tight: true });
     // Even when every tab would fit, a phone shows three plus «المزيد».
@@ -205,10 +206,13 @@ describe('WorkspaceSectionBar (P6)', () => {
     const widths = [64, 90, 80, 70, 76, 84, 100, 96, 120];
     // 64 + 100 + 1 gap + 10 = 178, + 104 = 282 fits: two natural slots.
     expect(phoneFit({ widths, gap: 4, chrome: 10, room: 290, more: 104, open: 6 })).toEqual({ slots: 2, tight: false });
-    // At 250 px they do not fit at 16 px: two tight, «عملي» and «التحصيل», not «التحصيل» alone.
+    // At 250 px they do not fit at 16 px: the tight style, starting at three; when the bar finds those too wide it
+    // steps to two, «عملي» and «التحصيل», never «التحصيل» alone.
     const fit = phoneFit({ widths, gap: 4, chrome: 10, room: 250, more: 104, open: 6 });
-    expect(fit).toEqual({ slots: 2, tight: true });
-    expect(phoneShown(['عملي', 'العملاء', 'المتابعات', 'واتساب', 'الصفقات', 'الوسطاء', 'التحصيل', 'التقارير', 'حقيبة المبيعات'], fit.slots, 6)).toEqual(['عملي', 'التحصيل']);
+    expect(fit).toEqual({ slots: 3, tight: true });
+    const names = ['عملي', 'العملاء', 'المتابعات', 'واتساب', 'الصفقات', 'الوسطاء', 'التحصيل', 'التقارير', 'حقيبة المبيعات'];
+    expect(phoneShown(names, fit.slots, 6)).toEqual(['عملي', 'العملاء', 'التحصيل']);
+    expect(phoneShown(names, 2, 6)).toEqual(['عملي', 'التحصيل']);
   });
 
   it('measures every tab, «المزيد» included, before the first paint on a phone', () => {

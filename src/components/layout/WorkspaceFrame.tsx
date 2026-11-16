@@ -63,9 +63,10 @@ const PHONE_SLOTS = 3;
  * list's gap and its padding plus border, `room` the width the bar may use, `more` the «المزيد» button with its gap.
  * `open` is the open section's index: when it falls behind «المزيد» it takes the last visible slot (`phoneShown`), so
  * the row is measured with its width there (ST-UI-10, P4.5).
- * When two do not fit at their natural width, two are tried in the tight style (14 px, 6 px padding, names on two
- * lines) before one, so the workspace's first section stays beside a long open one (ST-BW-6); `tightFailed` says
- * the bar drew those two tight and they still did not fit, and only then is one slot left.
+ * When two do not fit at their natural width, the tight style (14 px, 6 px padding, names on two lines) is tried
+ * before one slot: three tight, and the bar drops to two tight when those overflow, so the workspace's first section
+ * stays beside a long open one (ST-BW-6). `tightFailed` says the bar drew two tight and they still did not fit; only
+ * then is one slot left.
  */
 export function phoneFit({ widths, gap, chrome, room, more, open = -1, tightFailed = false }: {
   widths: number[]; gap: number; chrome: number; room: number; more: number; open?: number; tightFailed?: boolean;
@@ -79,7 +80,7 @@ export function phoneFit({ widths, gap, chrome, room, more, open = -1, tightFail
   for (let count = PHONE_SLOTS; count >= 2; count -= 1) {
     if (fits(row(count) + more)) return { slots: count, tight: false };
   }
-  if (!tightFailed) return { slots: 2, tight: true };
+  if (!tightFailed) return { slots: PHONE_SLOTS, tight: true };
   return { slots: 1, tight: !fits(row(1) + more) };
 }
 
@@ -167,11 +168,14 @@ export function WorkspaceSectionBar({ label, tabs, active, tools }: {
     const list = listRef.current;
     if (!narrow || measuring || !layout?.tight || layout.squeeze || !list) return;
     if (list.scrollWidth <= list.clientWidth + 1) return;
-    // ST-BW-6: two tight tabs beside «المزيد» that still do not fit first draw «المزيد» as its icon alone (its name
-    // stays its accessible name), then leave the open section alone; only then the ellipsis.
-    if (tabs.length > PHONE_SLOTS && layout.slots === 2 && !layout.tightFailed && natural.current) {
-      if (!layout.moreIcon) setLayout({ ...layout, moreIcon: true });
-      else setLayout({ ...layout, ...phoneFit({ ...natural.current, open: openIndex, tightFailed: true }), tightFailed: true, moreIcon: false });
+    // ST-BW-6: tight tabs beside «المزيد» that do not fit step down one at a time: three tight, two tight, two tight
+    // with «المزيد» as its icon alone (its name stays its accessible name), then the open section alone; only then
+    // the ellipsis. The bar measures each step as drawn, so no width is guessed.
+    if (tabs.length > PHONE_SLOTS && !layout.tightFailed && natural.current) {
+      if (layout.slots > 2) setLayout({ ...layout, slots: layout.slots - 1 });
+      else if (layout.slots === 2 && !layout.moreIcon) setLayout({ ...layout, moreIcon: true });
+      else if (layout.slots === 2) setLayout({ ...layout, ...phoneFit({ ...natural.current, open: openIndex, tightFailed: true }), tightFailed: true, moreIcon: false });
+      else setLayout({ ...layout, squeeze: true });
       return;
     }
     setLayout({ ...layout, squeeze: true });

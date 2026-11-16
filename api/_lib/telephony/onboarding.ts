@@ -292,12 +292,15 @@ export async function onboardingAction(req: Request, deps: OnboardingDependencie
     if (error instanceof AuthError) return jsonError(error.status, error.message);
     if (error instanceof InputError) return respond({ error: 'A field needs fixing.', code: 'invalid_input', field: error.message }, 400);
     const failure: HatifPartnerFailure = error instanceof HatifPartnerError ? error.code : 'unavailable';
-    // Only the failure code is logged: never a code typed by the client, a detail or a key.
-    console.error(JSON.stringify({ event: 'telephony_onboarding_failed', action, code: failure }));
     let state: unknown = null;
     if (service && actor && RECORDED_AS[action]) {
       state = await rpc(service, 'app_telephony_onboarding_apply', { p_actor: actor, p_action: 'failed', p_payload: { for: RECORDED_AS[action], code: failure } }).catch(() => null);
     }
+    // Only the failure code is logged, against the reference the screen shows support (HATIF-<short id>, UI-S6-10):
+    // never a code typed by the client, a detail or a key.
+    const onboardingId = (state as { onboarding?: { id?: unknown } } | null)?.onboarding?.id;
+    const reference = typeof onboardingId === 'string' ? `HATIF-${onboardingId.slice(0, 8).toUpperCase()}` : null;
+    console.error(JSON.stringify({ event: 'telephony_onboarding_failed', action, code: failure, reference }));
     const status = failure === 'not_configured' ? 503 : ['wrong_code', 'detail_refused', 'not_verified', 'plan_not_eligible'].includes(failure) ? 400
       : failure === 'too_many_codes' ? 429 : ['unavailable', 'invalid_response', 'wrong_credentials'].includes(failure) ? 502 : 409;
     return respond({ error: 'Hatif did not complete this step.', code: failure, state }, status);

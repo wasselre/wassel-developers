@@ -41,6 +41,6 @@ describe('Hatif onboarding steps', () => {
     expect(hasExpired('2000-01-01T00:00:00Z')).toBe(true);
     expect(hasExpired(new Date(Date.now() + 60_000).toISOString())).toBe(false);
     expect(hasExpired(null)).toBe(false);
-    expect(supportReference({ id: '1a2b3c4d-0000-4000-8000-000000000000', last_error: 'unavailable' })).toBe('HATIF-1A2B3C4D-UNAVAILABLE');
+    expect(supportReference({ id: '1a2b3c4d-0000-4000-8000-000000000000' })).toBe('HATIF-1A2B3C4D');
   });
 });

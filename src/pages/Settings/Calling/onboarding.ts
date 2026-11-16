@@ -188,7 +188,8 @@ export function hasExpired(at: string | null | undefined, now = Date.now()): boo
   return Number.isFinite(value) && value <= now;
 }
 
-/** What a person gives support when a step needs help: no personal data, just where and what. */
-export function supportReference(view: Pick<OnboardingView, 'id' | 'last_error'>): string {
-  return `HATIF-${view.id.slice(0, 8).toUpperCase()}-${(view.last_error ?? 'none').toUpperCase()}`;
+/** What a person gives support when a step needs help: a short id, no personal data. The server logs the error
+ *  code against the same reference (api/_lib/telephony/onboarding.ts), so support can look it up (UI-S6-10). */
+export function supportReference(view: Pick<OnboardingView, 'id'>): string {
+  return `HATIF-${view.id.slice(0, 8).toUpperCase()}`;
 }

@@ -86,11 +86,29 @@ export async function loadVocabulary(sb: SupabaseClient, kind: string, settings:
   };
 }
 
-export interface FillRequest { tool: Anthropic.Tool; prompt: string; required: string[] }
+export interface FillRequest {
+  tool: Anthropic.Tool; prompt: string; required: string[];
+  props: Record<string, unknown>;
+  messages: Array<{ role: 'user'; content: Anthropic.ContentBlockParam[] }>;
+}
 
-export function buildEnrichmentRequest({ kind, vocab, settings, transcript, digest }: {
-  kind: string; vocab: Vocabulary; settings: CompanySettings; transcript: string; digest: string;
-}): FillRequest {
+type FillArgs = { kind: string; vocab: Vocabulary; settings: CompanySettings; transcript: string; digest: string; blocks?: Anthropic.ContentBlockParam[] };
+/** The shape callers used before S5 (scripts/ai-evals): the lists one by one; read as the default settings. */
+type LegacyArgs = {
+  kind: string; applicable: Row[]; natureRows: Row[]; acqRows: Row[]; rightsRows: Row[]; stateRows: Row[]; pcatRows: Row[];
+  transcript: string; blocks: Anthropic.ContentBlockParam[];
+};
+
+export function buildEnrichmentRequest(args: FillArgs | LegacyArgs): FillRequest {
+  if ('vocab' in args) return buildFill(args);
+  return buildFill({
+    kind: args.kind, transcript: args.transcript, digest: '', blocks: args.blocks, settings: { ...DEFAULT_SETTINGS, autoLink: true },
+    vocab: { subjects: args.applicable, primary: args.pcatRows, nature: args.natureRows, acquisition: args.acqRows, rights: args.rightsRows,
+      state: args.stateRows, targets: [{ model: 'all_projects', label_ar: 'المشاريع العقارية أو المطوّرين', label_en: 'Projects or developers' }] },
+  });
+}
+
+function buildFill({ kind, vocab, settings, transcript, digest, blocks = [] }: FillArgs): FillRequest {
   const want = new Set(settings.fillFields);
   const en = settings.language === 'en';
   const lang = en ? 'بالإنجليزية' : 'بالعربية';
@@ -138,7 +156,7 @@ export function buildEnrichmentRequest({ kind, vocab, settings, transcript, dige
   if (digest) prompt += `\n\nمحتوى الملف كما قُرئ صفحةً صفحة (نصه، والتعرف الضوئي، وملاحظات على الصور):\n${digest}`;
   if (transcript) prompt += `\n\nنص الكلام في الملف (منسوخ آلياً):\n${transcript}`;
   if (kind === 'audio') prompt += `\n\n(هذا ملف صوتي — اعتمد على النص أعلاه.)`;
-  return { tool, prompt, required };
+  return { tool, prompt, required, props, messages: [{ role: 'user', content: [...blocks, { type: 'text', text: prompt }] }] };
 }
 
 /** Deterministic closest primary category when the answer has none from the list: marked as guessed. */

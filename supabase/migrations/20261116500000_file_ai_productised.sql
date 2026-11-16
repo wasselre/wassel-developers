@@ -492,7 +492,7 @@ BEGIN
     updated_by = public.wassell_app_user_id(auth.uid())
   WHERE id AND settings_version = p_version
   RETURNING settings_version INTO v;
-  IF v IS NULL THEN RAISE EXCEPTION 'file AI settings changed meanwhile; reload' USING ERRCODE = '40001'; END IF;
+  IF v IS NULL THEN RAISE EXCEPTION 'file AI settings changed meanwhile; reload' USING ERRCODE = 'WS409'; END IF;
   RETURN jsonb_build_object('version', v);
 END $function$;
 

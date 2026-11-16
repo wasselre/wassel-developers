@@ -61,7 +61,7 @@ export interface FileAiApi {
 
 function refusal(error: { code?: string; message?: string }): FileAiSettingsError {
   if (error.code === '42501') return new FileAiSettingsError('no_access', error.message ?? '');
-  if (error.code === '40001') return new FileAiSettingsError('changed', error.message ?? '');
+  if (error.code === 'WS409') return new FileAiSettingsError('changed', error.message ?? '');
   if (error.code === '22023') return new FileAiSettingsError('invalid', error.message ?? '');
   return new FileAiSettingsError('failed', error.message ?? '');
 }

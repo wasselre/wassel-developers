@@ -14,6 +14,8 @@ The provider evidence, payload examples and unverified behavior are in [Hatif's 
 - A Maqsam connection stores its own `https://api.<account-middle>.maqsam.com` origin. The portal is derived by replacing `api.` with `portal.`; no account origin is held in shared configuration. API, autologin and recording paths remain allowlisted, and server egress asks the service-only stored-origin RPC before every request.
 - Status and mapping responses contain no decrypted credentials. Server/Edge credential decryption is service-role-only. Browser roles cannot execute the connection-mutating RPC: the API reads the caller's actor ID, checks workspace permission, and invokes the service-only authorized mutation.
 
+- `telephony.partnerOnboarding.enabled` (default **false**) opens `/api/telephony/onboarding`, and only together with `telephony.enabled`. The live Hatif Partner adapter additionally needs server env `HATIF_PARTNER_ENABLED=true`, `HATIF_PARTNER_CLIENT_ID` and `HATIF_PARTNER_CLIENT_SECRET` (Wassel's partner key from `partners.hatif.io`), and `partnerOnboarding.industryCode` set to Hatif's real-estate industry code. None of these exists yet. See "Automatic Hatif onboarding" below.
+
 Turning on a switch is a separate reviewed capability and release action. It does not create a provider workspace, issue credentials, configure a webhook, enable paid calls or prove microphone/audio behavior.
 
 ## Permissions
@@ -26,6 +28,15 @@ The migration adds these Technical workspace permissions, in Arabic and English,
 | `calls.agents_map` | ربط موظفي الاتصال بالمستخدمين | Link phone staff to users | Read the narrow staff view; confirm or choose app-user mappings |
 | `calls.contact_sync_manage` | مزامنة أسماء العملاء مع نظام الهاتف | Sync client names to the phone system | Change the client-name sync setting |
 | `calls.transcription_manage` | تفريغ المكالمات بالذكاء الاصطناعي | Transcribe calls with AI | Change the own-transcription setting |
+
+Migration `20261116200000_calling_hatif_onboarding.sql` adds four more Technical permissions for automatic Hatif onboarding, seeded to roles that hold `calls.connection_manage`. Their keys sit under `calls.connection_manage.` so the module map's existing `calling` prefix owns them:
+
+| Key | Arabic | English | Controls |
+| --- | --- | --- | --- |
+| `calls.connection_manage.hatif_register` | فتح حساب هاتف: بيانات الشركة ورموز التحقق | Open a Hatif account: company details and verification codes | Company details, Hatif's terms, mobile and email codes, creating the account (the workspace key goes to Vault), cancelling before the account exists |
+| `calls.connection_manage.hatif_plan` | اختيار باقة هاتف وفتح رابط الدفع | Choose the Hatif plan and open its payment link | Reading plans, choosing one, making the payment link, checking payment |
+| `calls.connection_manage.hatif_number` | اختيار رقم هاتف | Choose the Hatif phone number | Listing available numbers and choosing one |
+| `calls.connection_manage.hatif_contract` | فتح عقد هاتف ومتابعته | Open and follow the Hatif contract | Getting the activation (contract) link and checking the number's status |
 
 `calls.recordings` and `calls.recordings_all` remain separate Sales permissions. Recording visibility also follows the existing task/call visibility rule. A Technical connection manager does not gain recording playback.
 
@@ -136,10 +147,42 @@ Each transition into live stores a fresh `calling_live_period_id` and activates 
 
 The guarded daily job sums active recording bytes and records **bytes/GiB divided by the number of days in that Riyadh month**, with reference `rec_gb:<YYYY-MM-DD>`. A month's daily quantities therefore sum to GiB-months rather than charging a whole month each day. Repeating a day uses the wallet idempotency reference. All wallet calls are checked with `to_regprocedure`; failures and shadow-mode outcomes never block calls or recordings.
 
+## Automatic Hatif onboarding (Sales V1 S6)
+
+**Switched off.** Built against a fake Hatif partner; Wassel holds no partner key and no partner agreement. The provider contract is `docs/calling/providers/hatif.md` §9, read from Hatif's published Partner API on 2026-11-16. Every point the reference leaves open is marked **ASSUMED — confirm with Hatif** there and in `api/_lib/telephony/hatifPartner.ts`:
+
+- the partner token's scope (`PartnerAPI`, while the endpoint pages say `VoxaAPI`);
+- which token the catalog, quote and available-number calls take (we use the workspace token);
+- the real-estate `industry` code (`partnerOnboarding.industryCode` is `null`; the live adapter refuses to register until it is set);
+- the quote `status` words that mean paid (`paid`, `completed`, `succeeded`, `success`, any case);
+- how a customer "grants the partner access" (we show "waiting for Hatif" on `Voxa:Partners:AccessNotGranted`);
+- that error bodies carry the `Voxa:…` code as text;
+- the address of Hatif's terms of service (the screen links `https://hatif.io`).
+
+**Flow.** Settings → Calling offers «افتح حساب هاتف» to a company with no phone connection. The steps, all resumable after a reload because the state is the company's own `app_telephony_onboarding` row:
+
+1. Company details (Arabic/English name, optional CR number, team size, owner's name, email, Saudi mobile) and the owner's acceptance of Hatif's terms → `POST /v1/partner-api/registrations` (partner token).
+2. The mobile code, typed in Wassel (resend available) → `verify-mobile`, then `email-otp` at once.
+3. The email code, typed in Wassel → `verify-email`. If Hatif says the email already belongs to this mobile's account, this step is skipped. A refused detail (CR number or email in use) is corrected in the same form and sent again (`PUT` the registration, then `email-otp`).
+4. The workspace key: `complete` returns `apiCredential.clientSecret` once. The server passes it straight to the service-only `app_telephony_onboarding_apply('completed', …)`, which creates a **Hatif draft connection** and writes `telephony/<connection>/client_id` and `client_secret` with `telephony_secret_write`. The key is never in a table column, a response, a log or the browser. A failed save is recovered by calling `complete` again, which Hatif answers with a new key.
+5. Plan: Hatif's catalog (prices in milli-SAR, shown as ريال before VAT). The chosen plan's price is read from Hatif again on the server, never from the browser.
+6. Number: type (landline needs a region, mobile, 9200, 800) and one of Hatif's available numbers; it goes into the quote and is held until the quote expires.
+7. Payment: `POST /workspace/quotes` returns `paymentUrl`; the screen shows amount, VAT and total and opens Hatif's page in a new tab (`noopener`). **Wassel never sees or takes card details.** The quote is polled every `partnerOnboarding.statusPollSeconds` (20 s) while the screen is open, because Hatif's payment event webhook is "not available yet". An expired unpaid link offers a new one; the plan and number can change until payment.
+8. Contract: `POST /workspace/activation-link` (only after payment) gives the contract link, opened in a new tab; `GET /v1/channels/service-account` `phoneNumberStatus` is polled: 5 waiting for the signature, 6 signed and in Hatif's review, 2 active.
+9. Signed (6 or 2) hands over to the existing wizard at its **check** step for the new draft connection. The call webhook and channel signing keys stay the **guided manual step** documented above, because Hatif has no API for them yet.
+
+**Honest states.** Each failure is recorded on the row (`last_error`, `consecutive_failures`) and shown in plain words after a reload. "Waiting for Hatif" is shown for a missing partner key or industry code (`not_configured`), no partner agreement (409 on `complete`) and partner access not granted. A wrong or expired code and too many codes are not counted as failures. Three other failures in a row, or an unknown registration, a revoked contract link, a mobile registered with another partner or an unreadable answer, mark the step **needs help** (يحتاج مساعدة). Nothing typed is lost, and nothing is paid inside Wassel.
+
+**Server and database.** `/api/telephony/onboarding` (`api/telephony/onboarding.ts`) requires the `calling` module, then the one permission each action needs (`requirePermission`), then calls the adapter, then records the result through `app_telephony_onboarding_apply(p_actor, …)`, which checks the actor's own permission for that action again and enforces the step order. Browsers read only `app_telephony_onboarding_status()`; the table, the writer and `app_telephony_onboarding_handles()` are service-only. One open onboarding per company; a company that already has an open phone connection cannot start one.
+
+**Egress stays closed.** The partner paths are in no live allowlist: `permitsTelephony` covers only the workspace paths, and the reviewed `permitsHatifPartner` (`api/_lib/telephony/hatifPartner.ts`) is deliberately not wired into `api/_lib/networkIsolation.ts`. Even wired, it refuses unless the config switch and `HATIF_PARTNER_ENABLED=true` are both on.
+
+**Activation checklist (owner and Hatif):** the partner agreement in force; a partner key in server env; Hatif's answers to every ASSUMED line above; `industryCode`; wire `permitsHatifPartner` into `networkIsolation.ts`; switch `partnerOnboarding.enabled` and `telephony.enabled` on in a reviewed capability change; a first live registration with an owner-approved mobile and email and no payment.
+
 ## Follow-ups beyond this phase
 
 - Build the recording-retention deletion job; storing the day limit does not delete files.
-- C3.4 automatic Hatif workspace/key/webhook provisioning still needs Hatif's partner API and approval.
+- C3.4 / S6 automatic Hatif onboarding is built against the fake and switched off (above); the webhook stays manual until Hatif offers an API. S6b (calling inside Wassel's apps) waits for Hatif's reply.
 - C2.6 Maqsam IVR/incoming-call behavior remains unbuilt and unverified.
 - C6 AI calling remains a later optional capability with its own resources, permissions and billing.
 - The AI-services stream supplies the transcription worker.
@@ -155,12 +198,19 @@ Use `?lang=en` for English. `?role=viewer` exercises refusal; `?role=mapper` ope
 
 In Hatif waiting, **Simulate the first test call** signs the full synthetic Call Completed example and passes it through `createHatifWebhookHandler` and its normalizer in memory. The reducer advances to staff only after the resulting call is read. `staff` performs the same delivery automatically; polling is accelerated to 250 ms. In timeout, retry the wait or review webhook/signing before simulating again.
 
+### Onboarding preview
+
+Open <http://localhost:5212/calling-onboarding-preview.html> (any free port). It renders the real Calling page with the onboarding against the fake Hatif partner (codes are always `1234`); nothing leaves the browser. `?state=` accepts `none`, `details`, `mobile_code`, `email_refused`, `email_code`, `no_agreement`, `plan`, `number`, `payment_new`, `payment`, `payment_expired`, `contract_new`, `contract`, `review`, `active`, `needs_help`, `waiting` and `other_connection`; `?role=register_only` shows the later steps shut with their reason; `?lang=en`. The toolbar simulates payment, signing and the end of Hatif's review. `node scripts/product/rendered/calling-onboarding.mjs` walks the whole flow at 360, 390 and 1366 px in Arabic and English.
+
 ## Verification and remaining live work
 
 Local-only checks use PGlite, fake project origins and synthetic credentials. Run:
 
 ```bash
 node scripts/test-calling-database.mjs
+node scripts/test-calling-onboarding-database.mjs
+npx vitest run api/_lib/telephony/hatifPartner.test.ts api/_lib/telephony/onboarding.test.ts src/pages/Settings/Calling/onboarding.test.ts --maxWorkers=2
+node scripts/product/rendered/calling-onboarding.mjs
 npx vitest run scripts/calling-database.test.mjs --maxWorkers=2
 npx vitest run src/pages/Settings/Calling src/components/CallingHealthBanner.test.tsx api/_lib/telephony/connection.test.ts supabase/functions/_shared/hatif.test.ts --maxWorkers=2
 npx vitest run supabase/functions/hatif-contact-sync/*.test.ts supabase/functions/hatif-call/*.test.ts --maxWorkers=2

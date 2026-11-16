@@ -33,6 +33,13 @@ export const telephony = {
       "apiOriginPattern": "^https://api\\.[a-z0-9-]+\\.maqsam\\.com$"
     }
   },
+  "partnerOnboarding": {
+    "enabled": false,
+    "apiPath": "/api/telephony/onboarding",
+    "industryCode": null,
+    "quoteExpirationDays": 7,
+    "statusPollSeconds": 20
+  },
   "recordingBucket": "call-recordings",
   "recordingMaxBytes": 26214400,
   "signedUrlSeconds": 300,

@@ -1,13 +1,16 @@
-import { useEffect, useReducer, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { Phone } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useHas } from '@/lib/access/useAccess';
 import { usePolled } from '@/lib/whatsappLine/usePolled';
+import { serviceOn } from '@/lib/services';
 import { agentsRequest, connectionRequest, readAppUsers, readCallingHealth } from './api';
 import CallingSettingsPanel from './CallingSettingsPanel';
 import ConnectionOverview from './ConnectionOverview';
 import ConnectionWizard from './ConnectionWizard';
 import StaffMapping from './StaffMapping';
+import HatifOnboarding from './HatifOnboarding';
+import { ONBOARDING_PATH } from './onboardingApi';
 import { callingHealthText } from './health';
 import { initialWizard, wizardReducer } from './wizard';
 import type { AppUser, CallingAgent, CallingAgentsView, CallingConnection, CallingHealthRow } from './types';
@@ -18,6 +21,18 @@ export default function CallingPage({ pollIntervalMs }: { pollIntervalMs?: numbe
   const canMap = useHas('technical', 'calls.agents_map');
   const canContactSync = useHas('technical', 'calls.contact_sync_manage');
   const canTranscribe = useHas('technical', 'calls.transcription_manage');
+  const canOnboard = [useHas('technical', 'calls.connection_manage.hatif_register'), useHas('technical', 'calls.connection_manage.hatif_plan'),
+    useHas('technical', 'calls.connection_manage.hatif_number'), useHas('technical', 'calls.connection_manage.hatif_contract')].some(Boolean);
+  const onboardingOn = serviceOn(ONBOARDING_PATH) && canManage && canOnboard;
+  const [onboardingActive, setOnboardingActive] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  // Once per page: the onboarding saved the key into a new Hatif connection, so read it for the wizard's webhook step.
+  const webhookReached = useRef(false);
+  const reloadConnection = useCallback(() => {
+    if (webhookReached.current) return;
+    webhookReached.current = true;
+    setReloadKey(key => key + 1);
+  }, []);
   const [wizard, dispatch] = useReducer(wizardReducer, initialWizard);
   const [agentsView, setAgentsView] = useState<CallingAgentsView | null>(null);
   const [users, setUsers] = useState<AppUser[]>([]);
@@ -29,7 +44,8 @@ export default function CallingPage({ pollIntervalMs }: { pollIntervalMs?: numbe
 
   useEffect(() => {
     let live = true;
-    setLoaded(false); setError('');
+    if (reloadKey === 0) setLoaded(false);
+    setError('');
     void (async () => {
       if (canManage) {
         const rows: CallingConnection[] = await connectionRequest('status');
@@ -41,7 +57,7 @@ export default function CallingPage({ pollIntervalMs }: { pollIntervalMs?: numbe
       if (live) setLoaded(true);
     })().catch(() => { if (live) { setError(isAr ? 'تعذر قراءة ربط الهاتف. أعد تحميل الصفحة.' : 'The phone connection could not be read. Reload the page.'); setLoaded(true); } });
     return () => { live = false; };
-  }, [canManage, isAr]);
+  }, [canManage, isAr, reloadKey]);
   useEffect(() => {
     if (!canMap) { setUsers([]); return; }
     let live = true;
@@ -110,9 +126,12 @@ export default function CallingPage({ pollIntervalMs }: { pollIntervalMs?: numbe
           <h2 className="text-base font-bold">{isAr ? 'الربط يحتاج إلى مراجعة' : 'The connection needs attention'}</h2>
           <p className="text-sm mt-2">{callingHealthText(healthProblem, isAr)}</p>
         </div>}
-        {connection && !['live', 'paused'].includes(connection.status) && setupWizard}
-        {overview}
-        {(!connection || ['live', 'paused'].includes(connection.status)) && setupWizard}
+        {onboardingOn && <HatifOnboarding isAr={isAr} onReachedWebhook={reloadConnection} onActive={setOnboardingActive} pollMs={pollIntervalMs} />}
+        {!(onboardingOn && onboardingActive) && <>
+          {connection && !['live', 'paused'].includes(connection.status) && setupWizard}
+          {overview}
+          {(!connection || ['live', 'paused'].includes(connection.status)) && setupWizard}
+        </>}
         {connection?.status === 'paused' && <section className="rounded-2xl border border-sand/30 bg-white p-5"><p className="text-base text-chocolate">{isAr ? 'استأنف الربط من الأعلى عندما تكون جاهزاً. سيطلب التطبيق مكالمة تجريبية جديدة.' : 'Resume from above when ready. The app will ask for a new test call.'}</p></section>}
         {connection && <StaffMapping connection={connection} users={users} canMap={canMap} isAr={isAr} onMap={mapAgent} />}
         <CallingSettingsPanel isAr={isAr} canContactSync={canContactSync} canTranscribe={canTranscribe} provider={connection?.provider ?? null} />

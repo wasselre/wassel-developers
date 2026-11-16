@@ -305,3 +305,61 @@ A lifecycle event that must be acknowledged and dropped (REPO-LIVE `M:api/webhoo
 - Map status 0–8 as published, **9 → missed**, and anything else or missing → `unknown`, logged.
 - Stay under 120 requests a minute per workspace, and respect `Retry-After`.
 - Store the raw body for forensics, with personal data handled under the project's rules.
+
+## 9. Partner API: automatic onboarding (S6)
+
+Read 2026-11-16 from the public reference (index <https://docs.hatif.io/llms.txt>, section "Partner API"). The pages are OpenAPI 3.0.1 on server `https://api.voxa.sa`. Wassel holds **no partner key**, so none of this has been called. Everything below is **built to the published spec, not observed live**. Lines marked **ASSUMED — confirm with Hatif** are our reading where the reference is silent or contradicts itself; they are repeated as code comments in `api/_lib/telephony/hatifPartner.ts`.
+
+### 9.1 Tokens
+
+| Fact | Label |
+|---|---|
+| Partner key from `partners.hatif.io` → API keys (`client_id`, `client_secret`, secret shown once). Exchange at `POST /connect/token`, `grant_type=client_credentials`, `scope=PartnerAPI`, then `Authorization: Bearer`. | PUBLISHED <https://docs.hatif.io/1-create-registration-46775300e0.md> |
+| The same page's security scheme says the token "must carry the `VoxaAPI` scope". We send `PartnerAPI` for the partner key. | **ASSUMED — confirm with Hatif** |
+| Registration calls (§9.2) use the **partner** token. | PUBLISHED (registration overview) |
+| `balance`, `quotes/balance`, `activation-link` and `phone-number` say "call with the **workspace token**": the workspace key from §9.2 step 5, `scope=VoxaAPI`. | PUBLISHED |
+| `workspace/catalog`, `workspace/quotes`, `workspace/quotes/{id}` and `workspace/available-numbers` do not say which token. We use the workspace token, as the `/workspace/` path suggests. | **ASSUMED — confirm with Hatif** |
+
+### 9.2 Register the customer
+
+| Step | Call | Request | Success | Errors | Label |
+|---|---|---|---|---|---|
+| 1 | `POST /v1/partner-api/registrations` | `CreateRegistration`: `companyNameAr` (≤256), `companyNameEn` (≤256), `crNumber` (≤32, nullable), `businessSize` (1=2–5, 2=6–9, 3=10–50, 4=50+, 5=Solo), `industry` (integer; only "7=Food & beverage" is published), `name` (≤100), `email`, `mobileNumber` (`+966500000001`), `agreedToTermsOfService` (true only after the customer accepted Hatif's terms) | `200 {registrationId, expiresAt}`; sends a code to the mobile (WhatsApp/SMS). Same mobile again resumes and replaces details | 400 invalid mobile / terms / missing field; 404 mobile mid-registration with another partner; 429 too many codes this minute | PUBLISHED |
+| — | `PUT /v1/partner-api/registrations/{id}` | `RegistrationDetails` | 204 | 404 not your registration | PUBLISHED |
+| — | `POST /v1/partner-api/registrations/{id}/mobile-otp` | — | 200 (a still-valid code is not replaced) | 404, 429 | PUBLISHED |
+| 2 | `POST /v1/partner-api/registrations/{id}/verify-mobile` | `{otpCode}` (exactly 4 characters) | `200 {success, hasExistingUser}` | 400 wrong or expired code; 404 | PUBLISHED |
+| 3 | `POST /v1/partner-api/registrations/{id}/email-otp` | — | `200 {success, requiresEmailVerification}`; false means the email already belongs to this mobile's account: skip step 4 | 400 a detail refused (CR number or email in use: fix with `PUT`, call again); 404 also "mobile not verified yet"; 429 | PUBLISHED |
+| 4 | `POST /v1/partner-api/registrations/{id}/verify-email` | `{otpCode}` | 200 | 400 wrong or expired; 404 | PUBLISHED |
+| 5 | `POST /v1/partner-api/registrations/{id}/complete` | `{apiKeyDescription}` (≤200) | `200 {workspaceId, userId, apiCredential{clientId, clientSecret (once), description, createdAt}}`; calling again returns the same workspace with a **new** key | 400 a code not verified; 404; 409 no partner agreement in force | PUBLISHED |
+| — | `POST /v1/partner-api/customers/{workspaceId}/api-credentials` | `{description}` | `200 ApiCredential`; old keys keep working | 403 not registered by you / customer removed you; 404 | PUBLISHED (not used in S6) |
+| — | Industry code for real estate | — | — | — | **ASSUMED — confirm with Hatif**: `config/telephony.json` `partnerOnboarding.industryCode` is `null`, and the live adapter refuses to register until it is set |
+
+### 9.3 Plan, payment and number
+
+| Call | Request | Success | Errors | Label |
+|---|---|---|---|---|
+| `GET /v1/partner-api/workspace/catalog` | — | `{isTrial, currentPlanId, subscriptionEndDate, maxDiscountRate, plans[{id, nameEn, nameAr, price, setupFee, billingCycleType, includedNumberChoices[]}]}`; prices in **milli-SAR** | — | PUBLISHED |
+| `GET /v1/partner-api/workspace/available-numbers?type=&region=` | `type` ∈ `FixedNumber` (default, needs `region`), `MobileNumber`, `UnifiedNumber`, `TollFreeNumber`; `region` ∈ `Riyadh`, `Western`, `Eastern`, `Northern`, `Qassim`, `Southern` | `[{id, number, type, region}]` ("a few") | — | PUBLISHED |
+| `POST /v1/partner-api/workspace/quotes` | `planId` (required), `phoneNumberId` (optional, reserved until the quote expires), `discountPercentage` (0–100, ≤ `maxDiscountRate`), `expirationDays` (1–30), `includedNumberType` (trial upgrade) | `Quote {id, status, amount (before VAT, milli-SAR), vatAmount, totalAmount, paymentUrl, expiresAt}`. Nothing is charged until the customer pays | 400 plan not eligible or discount above maximum | PUBLISHED |
+| `GET /v1/partner-api/workspace/quotes/{quoteId}` | — | `Quote` (poll for payment) | 404 | PUBLISHED |
+| Quote `status` values | — | Not enumerated (`string`; the balance quote says `integer`). We treat a case-insensitive `paid`, `completed` or `succeeded` as paid, an expired unpaid quote as expired, and anything else as waiting | — | **ASSUMED — confirm with Hatif** |
+| Payment-received event | — | `PUT /v1/partner-api/workspace/webhooks` is "not available yet" (§3.6), so Wassel polls the quote | — | PUBLISHED |
+| `POST /v1/partner-api/workspace/phone-number` | `{phoneNumberId, channelId}` | `{channelId, number}`; not needed when the number was in the quote | 400 `Voxa:Channel:TrialCannotAssignNumber` …; 403 partner access; 409 `Voxa:PhoneNumber:NotAvailable` | PUBLISHED (not used in S6: the number goes into the quote) |
+
+Wassel never sees or takes card details: the customer pays on Hatif's own `paymentUrl`, opened in a new tab.
+
+### 9.4 Contract and number status
+
+| Fact | Label |
+|---|---|
+| `POST /v1/partner-api/workspace/activation-link` (workspace token) → `{url}` such as `https://app.hatif.io/ar/activate/{token}`; the same link until it expires; only after payment and once the customer has granted the partner access | PUBLISHED <https://docs.hatif.io/get-activation-link-46871478e0.md> |
+| Errors: 401; 403 `Voxa:Partners:NotActive`, `Voxa:Partners:AccessNotGranted`, `Voxa:ApiKeyNotAllowed`; 409 `Voxa:TrialWorkspaceHasNoActivationLink`, `Voxa:ActivationLinkRevoked` (only the owner can issue a new one) | PUBLISHED |
+| The older `GET …/contract/signing-link` and `GET …/contract` return 501 and are replaced | PUBLISHED |
+| Number status is `channel.phoneNumber.phoneNumberStatus` from `GET /v1/channels/service-account`: **5** waiting for the contract, **6** signed and waiting for Hatif's review and outbound test, **2** active | PUBLISHED |
+| How the customer "grants the partner access" (a step in Hatif's app, or automatic for a partner registration) | **ASSUMED — confirm with Hatif**: we show "waiting for Hatif" on `AccessNotGranted` |
+| Error bodies carry the `Voxa:…` code as text somewhere in the body; we search the body text for it | **ASSUMED — confirm with Hatif** |
+
+### 9.5 What stays manual
+
+- The post-call webhook URL and each channel's signing key (§3.6): no API yet. After the contract, the existing Settings → Calling wizard guides the person through it.
+- Users and agents: no API.

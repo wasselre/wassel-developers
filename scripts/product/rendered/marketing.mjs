@@ -16,6 +16,9 @@
  *   - Social › Accounts shows all six platforms in order, each with its route chip, without naming the partner
  *     service, and offers Connections where that is the fix;
  *   - the schedule pop-up's disabled «جدولة النشر التلقائي» has its reason written under it and tied to it (P1.5, W7);
+ *   - Results (/m/results) and the workspace's Home, Projects, Rules, Readiness and Paid ads (fix-mkt-chips): earth fills only the
+ *     one main button, never a chosen period or chip; the open period is the standard choice button, sand with an earth
+ *     border, «آخر 90 يومًا» in Latin digits; no Arabic-Indic digit anywhere on the page (B1.2, B1.3, B6.1, P1.2);
  *   - Social › Post results refreshes synthetic automatic-publishing and Meta numbers through one action and shows
  *     their combined note, source and Riyadh as-of time in Latin digits; the workspace preview opens that same real
  *     screen with only performance.view.
@@ -27,6 +30,7 @@ import { createServer } from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
 import { openSteadyPage, settle } from '../check-design-rendered.mjs';
+import { fillAndDigitProblems, readFillsAndDigits } from './studio.mjs';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const PREVIEW = '/marketing-preview.html';
@@ -410,6 +414,61 @@ async function checkTopBar(page, origin, width, lang, spec) {
     : `all ${top.items.length} in a white track, the open one sand with an earth ring, no earth fill but the main button`}; no-sideways-scroll (${top.page}/${top.viewport})`);
 }
 
+/**
+ * fix-mkt-chips: the workspace's own pages, Results first. Earth fills only the one main button, never a chosen period
+ * or chip; the open period is the standard choice button, sand with a 2 px earth border, «آخر 90 يومًا» at first and
+ * «آخر 30 يومًا» once chosen; nothing on the page carries an Arabic-Indic digit (B1.2, B1.3, B6.1, P1.2).
+ */
+const PERIOD_WORDS = { ar: ['آخر 30 يومًا', 'آخر 90 يومًا', 'آخر 180 يومًا'], en: ['Last 30 days', 'Last 90 days', 'Last 180 days'] };
+const SWEEP_PAGES = ['/m', '/m/projects', '/m/rules', '/m/readiness', '/m/campaigns'];
+
+async function checkResultsPeriods(page, origin, width, lang) {
+  const label = `marketing-results-periods-${width}-${lang}`;
+  await openWorkspace(page, origin, width, lang, '/m/results');
+  await page.locator('.mw-page table, .mw-page .app-notice').first().waitFor({ state: 'visible' });
+  await settle(page, label);
+  const problems = fillAndDigitProblems(await readFillsAndDigits(page));
+  const group = page.getByRole('radiogroup', { name: lang === 'ar' ? 'الفترة' : 'Period', exact: true });
+  if (!(await group.waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false))) {
+    problems.push(`the periods are not the standard choice buttons (no radio group named «${lang === 'ar' ? 'الفترة' : 'Period'}»)`);
+    throw new Error(`${label}: ${problems.join('; ')}`);
+  }
+  const readPeriods = () => group.locator('button').evaluateAll((buttons) => buttons.map((b) => {
+    const st = getComputedStyle(b);
+    return { text: b.textContent.trim(), chosen: b.getAttribute('aria-checked') === 'true', background: st.backgroundColor, border: `${st.borderTopWidth} ${st.borderTopColor}`, height: b.getBoundingClientRect().height };
+  }));
+  const look = (periods, want) => {
+    if (periods.map((p) => p.text).join('|') !== PERIOD_WORDS[lang].join('|')) problems.push(`the periods read «${periods.map((p) => p.text).join(' | ')}»`);
+    const chosen = periods.filter((p) => p.chosen).map((p) => p.text);
+    if (chosen.join('|') !== want) problems.push(`«${chosen.join(' | ')}» chosen, not «${want}»`);
+    for (const p of periods) {
+      if (p.chosen && (p.background !== SAND || p.border !== `2px ${EARTH}`)) problems.push(`chosen «${p.text}» is ${p.background} with a ${p.border} border, not sand with a 2px earth border`);
+      if (!p.chosen && (p.background === EARTH || p.background === SAND)) problems.push(`unchosen «${p.text}» is ${p.background}`);
+      if (p.height + 0.5 < (width < 768 ? 44 : 40)) problems.push(`«${p.text}» is ${Math.round(p.height)} px tall`);
+    }
+  };
+  look(await readPeriods(), PERIOD_WORDS[lang][1]);
+  await group.getByRole('radio', { name: PERIOD_WORDS[lang][0], exact: true }).click();
+  await page.locator('.mw-page table, .mw-page .app-notice').first().waitFor({ state: 'visible' });
+  await settle(page, `${label}-30`);
+  look(await readPeriods(), PERIOD_WORDS[lang][0]);
+  problems.push(...fillAndDigitProblems(await readFillsAndDigits(page)).map((p) => `after choosing 30 days: ${p}`));
+  const scroll = await noSidewaysScroll(page, label);
+  if (problems.length) throw new Error(`${label}: ${[...new Set(problems)].join('; ')}`);
+  console.log(`ok ${label}: «${PERIOD_WORDS[lang][1]}» then «${PERIOD_WORDS[lang][0]}» chosen, sand with an earth border; earth only on the main button; Latin digits; no-sideways-scroll (${scroll})`);
+}
+
+async function checkWorkspaceSweep(page, origin, width, lang, hash) {
+  const label = `marketing-sweep${hash.replace(/\//g, '-')}-${width}-${lang}`;
+  await openWorkspace(page, origin, width, lang, hash);
+  await page.locator('.mw-page h1, .mw-page h2, .app-section-head h1, .app-section-head h2').first().waitFor({ state: 'visible' });
+  await page.waitForFunction(() => !document.querySelector('.mw-page [role="status"]')?.textContent?.match(/جارٍ التحميل|Loading/), undefined, { timeout: 15000 }).catch(() => {});
+  await settle(page, label);
+  const problems = fillAndDigitProblems(await readFillsAndDigits(page));
+  if (problems.length) throw new Error(`${label}: ${problems.join('; ')}`);
+  console.log(`ok ${label}: earth only on the main button, Latin digits`);
+}
+
 async function main() {
   const executablePath = browserExecutable();
   if (!executablePath) {
@@ -436,7 +495,15 @@ async function main() {
         }
       }
     }
-    if (failures.length) throw new Error(`${failures.length} top-bar checks failed:\n  ${failures.join('\n  ')}`);
+    for (const lang of ['ar', 'en']) {
+      for (const width of [...new Set([PHONE_WIDTH, 1366])]) {
+        try { await checkResultsPeriods(page, server.origin, width, lang); } catch (error) { failures.push(error.message); console.log(`FAIL ${error.message}`); }
+        for (const hash of SWEEP_PAGES) {
+          try { await checkWorkspaceSweep(page, server.origin, width, lang, hash); } catch (error) { failures.push(error.message); console.log(`FAIL ${error.message}`); }
+        }
+      }
+    }
+    if (failures.length) throw new Error(`${failures.length} top-bar, Results or sweep checks failed:\n  ${failures.join('\n  ')}`);
     for (const lang of ['ar', 'en']) {
       for (const width of [390, 350, 1366]) await checkPaidAds(page, server.origin, width, lang);
       for (const width of [390, 1366]) {

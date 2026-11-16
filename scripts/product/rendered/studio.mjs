@@ -19,7 +19,10 @@
  *   - the status rows are standard filter chips (P8.2, P11.3) with each status's count that toggle at once, with the
  *     result count in Arabic number agreement and «مسح التصفية» while a chip is on; 44 px on a phone;
  *   - a deep link to ملفات الكتابة opens it under الكاتب, and Back from a sub-view returns to the one before (F5);
- *   - the «الكاتب غير مفعّل» notice is the standard note: earth on sand (B1.3), announced as a status.
+ *   - the «الكاتب غير مفعّل» notice is the standard note: earth on sand (B1.3), announced as a status;
+ *   - the designer's pages (fix-mkt-chips): earth fills only the one main button, never a chosen size or setting; a
+ *     chosen size is the standard choice button, sand with an earth border; «منشور 4:5» and every other digit on the
+ *     page are Latin (B1.2, B1.3, B6.1, P1.2).
  * DESIGN_CPU_THROTTLE=<rate> slows the page (openSteadyPage). Requests to any other origin are refused, so nothing
  * leaves the machine. Exits 1 on failure.
  */
@@ -368,6 +371,104 @@ async function checkNotice(page, origin, width, lang) {
   console.log(`ok ${label}: earth on sand, ${style.size} px, role=status`);
 }
 
+// The main button's classes in the Studio (the standard Button and the older Studio button).
+const MAIN_BUTTON = '.standard-button--main, .app-btn.primary';
+const CHOSEN = '[aria-pressed], [aria-checked], [aria-selected], [role="radio"], [role="tab"]';
+const ARABIC_INDIC = /[٠-٩]/;
+
+/**
+ * Every earth fill on the screen and every Arabic-Indic digit in what it says (B1.2, B1.3, B6.1, P1.2): earth fills only
+ * the main button, at most one, never a chosen chip or tab; the text, labels, titles and placeholders carry Latin
+ * digits only. Exported for marketing.mjs, which checks the workspace's pages the same way.
+ */
+export function readFillsAndDigits(page) {
+  return page.evaluate(({ mainButton, chosen, earth }) => {
+    const shown = (e) => { const b = e.getBoundingClientRect(); const st = getComputedStyle(e); return b.width > 0 && b.height > 0 && st.visibility !== 'hidden' && st.display !== 'none'; };
+    const inPage = [...document.querySelectorAll('#root *')].filter((e) => !e.closest('[data-testid="preview-bar"]') && shown(e));
+    const name = (e) => `${e.tagName.toLowerCase()}${String(e.className || '').split(' ').filter(Boolean).map((c) => `.${c}`).join('')} «${(e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 24)}»`;
+    const fills = inPage.filter((e) => getComputedStyle(e).backgroundColor === earth);
+    const mains = fills.filter((e) => e.matches(mainButton) && !e.matches(chosen));
+    const others = fills.filter((e) => !mains.some((m) => m === e || m.contains(e)));
+    const digit = /[٠-٩]/;
+    const texts = [];
+    for (const root of document.querySelectorAll('#root > *')) {
+      if (root.matches('[data-testid="preview-bar"]')) continue;
+      for (const line of (root.innerText || '').split('\n')) if (digit.test(line)) texts.push(line.trim().slice(0, 60));
+    }
+    for (const e of inPage) {
+      for (const attr of ['aria-label', 'title', 'placeholder', 'alt']) {
+        const v = e.getAttribute(attr);
+        if (v && digit.test(v)) texts.push(`${attr}=«${v.slice(0, 50)}»`);
+      }
+    }
+    return { mains: mains.map(name), others: others.map(name), digits: [...new Set(texts)] };
+  }, { mainButton: MAIN_BUTTON, chosen: CHOSEN, earth: EARTH });
+}
+
+/** The problems readFillsAndDigits found, in words; empty when the screen keeps to the rules. */
+export function fillAndDigitProblems(read) {
+  const problems = [];
+  if (read.others.length) problems.push(`earth fills besides the main button: ${read.others.slice(0, 5).join(' | ')}`);
+  if (read.mains.length > 1) problems.push(`${read.mains.length} main buttons: ${read.mains.slice(0, 4).join(' | ')}`);
+  if (read.digits.length) problems.push(`Arabic-Indic digits: ${read.digits.slice(0, 5).map((t) => `«${t}»`).join(' | ')}`);
+  return problems;
+}
+
+const DESIGNER_PAGES = [
+  { hash: '/m/studio/designer', sizes: true },
+  { hash: '/m/studio/designer/profiles' },
+  { hash: `/m/studio/designer/profiles/${uuid(100)}` },
+  { hash: '/m/studio/designer/learn' },
+];
+const SIZE_WORDS = { ar: ['منشور 4:5', 'عمودي 9:16', 'إعلان 16:19'], en: ['Post 4:5', 'Vertical 9:16', 'Ad 16:19'] };
+
+/**
+ * fix-mkt-chips: the designer's pages. Only the main button («أنشئ التصميم») is earth; a chosen size is the standard
+ * choice button, sand with a 2 px earth border; the size names read «منشور 4:5» in Latin digits, and nothing on the
+ * page carries an Arabic-Indic digit. Choosing and unchoosing a size keeps it so, and the last size cannot be unchosen.
+ */
+async function checkDesignerChoices(page, origin, width, lang, spec) {
+  const label = `studio-designer-choices${spec.hash.replace(/\//g, '-').replace(/-m-studio-designer/, '')}-${width}-${lang}`;
+  await open(page, origin, width, lang, '', spec.hash);
+  if (spec.sizes) await page.locator('.app-btn.primary, .standard-button--main').first().waitFor({ state: 'visible' });
+  await settle(page, label);
+  const problems = fillAndDigitProblems(await readFillsAndDigits(page));
+  let said = '';
+  const group = page.getByRole('group', { name: lang === 'ar' ? 'المقاسات' : 'The sizes', exact: true });
+  const hasGroup = spec.sizes && await group.waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false);
+  if (spec.sizes && !hasGroup) problems.push('the sizes are not the standard choice buttons (no group named for them)');
+  if (hasGroup) {
+    const readSizes = () => group.locator('button').evaluateAll((buttons) => buttons.map((b) => {
+      const st = getComputedStyle(b);
+      return { text: b.textContent.trim(), pressed: b.getAttribute('aria-pressed') === 'true', background: st.backgroundColor, border: `${st.borderTopWidth} ${st.borderTopColor}`, height: b.getBoundingClientRect().height };
+    }));
+    const look = (sizes) => {
+      if (sizes.map((x) => x.text).join('|') !== SIZE_WORDS[lang].join('|')) problems.push(`the sizes read «${sizes.map((x) => x.text).join(' | ')}»`);
+      for (const x of sizes) {
+        if (x.pressed && (x.background !== SAND || x.border !== `2px ${EARTH}`)) problems.push(`chosen «${x.text}» is ${x.background} with a ${x.border} border, not sand with a 2px earth border`);
+        if (!x.pressed && (x.background === EARTH || x.background === SAND)) problems.push(`unchosen «${x.text}» is ${x.background}`);
+        if (x.height + 0.5 < (width < 768 ? 44 : 40)) problems.push(`«${x.text}» is ${Math.round(x.height)} px tall`);
+      }
+    };
+    const before = await readSizes();
+    look(before);
+    if (before.filter((x) => x.pressed).map((x) => x.text).join('|') !== SIZE_WORDS[lang].slice(0, 2).join('|')) problems.push(`the sizes chosen at first are «${before.filter((x) => x.pressed).map((x) => x.text).join(' | ')}»`);
+    // Choose the third, then unchoose all but one: the last stays chosen.
+    await group.getByRole('button', { name: SIZE_WORDS[lang][2], exact: true }).click();
+    await group.getByRole('button', { name: SIZE_WORDS[lang][0], exact: true }).click();
+    await group.getByRole('button', { name: SIZE_WORDS[lang][1], exact: true }).click();
+    await group.getByRole('button', { name: SIZE_WORDS[lang][2], exact: true }).click();
+    const after = await readSizes();
+    look(after);
+    const chosenAfter = after.filter((x) => x.pressed).map((x) => x.text);
+    if (chosenAfter.join('|') !== SIZE_WORDS[lang][2]) problems.push(`after the clicks «${chosenAfter.join(' | ')}» are chosen, not «${SIZE_WORDS[lang][2]}» alone`);
+    problems.push(...fillAndDigitProblems(await readFillsAndDigits(page)).map((p) => `after choosing: ${p}`));
+    said = `; sizes «${before.map((x) => `${x.text}${x.pressed ? '*' : ''}`).join(' | ')}» sand with an earth border when chosen, the last one stays chosen`;
+  }
+  if (problems.length) throw new Error(`${label}: ${[...new Set(problems)].join('; ')}`);
+  console.log(`ok ${label}: earth only on the main button, Latin digits${said}`);
+}
+
 async function main() {
   const executablePath = browserExecutable();
   if (!executablePath) {
@@ -395,6 +496,9 @@ async function main() {
         for (const spec of PAGES) await attempt(() => checkPage(page, server.origin, width, lang, spec));
         await attempt(() => checkWriterFilters(page, server.origin, width, lang));
         await attempt(() => checkProfileFilters(page, server.origin, width, lang));
+      }
+      for (const width of [...new Set([PHONE, 1366])]) {
+        for (const spec of DESIGNER_PAGES) await attempt(() => checkDesignerChoices(page, server.origin, width, lang, spec));
       }
       for (const width of [WIDTHS[0], 1366]) {
         await attempt(() => checkDeepLinkAndBack(page, server.origin, width, lang));

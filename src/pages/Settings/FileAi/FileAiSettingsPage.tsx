@@ -23,6 +23,7 @@ import {
   FILE_KINDS, FILL_FIELDS, failureLine, fileAiApi, FileAiSettingsError,
   type FileAiApi, type FileAiPage, type FileKind, type FillField, type LinkTarget, type ListEntry, type SettingsPatch,
 } from '@/lib/fileAi/settings';
+import fileAiConfig from '../../../../config/file-ai.json';
 import '@/components/ui/standard/tokens.css';
 import './fileAi.css';
 
@@ -55,6 +56,12 @@ const T = {
     retry: (n: number) => `إعادة قراءة الملفات المتعثرة (${n})`, retried: (n: number) => `أعدنا ${n} ملف إلى الطابور`,
     viewOnly: 'للعرض فقط: التعديل يحتاج صلاحية «تعديل إعدادات قراءة الملفات بالذكاء الاصطناعي».',
     saved: 'تم الحفظ', saveFailed: 'لم يُحفظ التغيير. الإعدادات كما كانت.', changed: 'غيّر شخص آخر الإعدادات للتو، فحمّلنا الجديدة. أعد التغيير إن لزم.',
+    method: 'طريقة القراءة', methodClassic: 'القراءة الكاملة: تُقرأ الصورة أو ملف PDF كاملاً دفعة واحدة. Word وPowerPoint يُقرآن صفحةً صفحة.',
+    methodPages: 'القراءة صفحةً صفحة: نص الملف أولاً، ثم الصفحات التي لم يغطها النص فقط.',
+    methodNext: 'تتغير الطريقة بعد مقارنة الطريقتين على ملفات حقيقية يوافق عليها المالك.',
+    per100: (n: string) => `التكلفة التقديرية: نحو ${n} ريال لكل 100 ملف (من استهلاك هذا الشهر).`,
+    per100None: 'تظهر التكلفة التقديرية لكل 100 ملف بعد قراءة أول الملفات هذا الشهر.',
+    clientsWarn: 'الملف المربوط بعميل يظهر في ملف العميل لكل من يرى العميل.',
     loadFailed: 'تعذّر تحميل الإعدادات. لم يتغير شيء.', noAccess: 'هذه الصفحة لمن يملك صلاحية إعدادات قراءة الملفات.', grantedBy: 'مدير الإعدادات التقنية',
   },
   en: {
@@ -84,6 +91,12 @@ const T = {
     retry: (n: number) => `Read the stuck files again (${n})`, retried: (n: number) => `Put ${n} files back in the queue`,
     viewOnly: 'View only: changing this needs the permission "Change file AI settings and lists".',
     saved: 'Saved', saveFailed: 'The change was not saved. The settings are as they were.', changed: 'Someone else just changed the settings, so we loaded theirs. Make your change again if needed.',
+    method: 'How files are read', methodClassic: 'Whole-file reading: a picture or PDF is read whole at once. Word and PowerPoint are read page by page.',
+    methodPages: 'Page-by-page reading: the file’s own text first, then only the pages the text did not cover.',
+    methodNext: 'The method changes after both are compared on real files and the owner approves.',
+    per100: (n: string) => `Estimated cost: about ${n} SAR per 100 files (from this month’s use).`,
+    per100None: 'The estimated cost per 100 files shows once the first files are read this month.',
+    clientsWarn: 'A file linked to a client shows in that client’s file to everyone who can see the client.',
     loadFailed: 'The settings could not be loaded. Nothing changed.', noAccess: 'This page is for people with the file AI settings permission.', grantedBy: 'the technical settings admin',
   },
 } as const;
@@ -97,7 +110,7 @@ export default function FileAiSettingsPage({ api = fileAiApi }: { api?: FileAiAp
   const [status, setStatus] = useState<Status>('loading');
   const [page, setPage] = useState<FileAiPage | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const [failure, setFailure] = useState<{ message: string; attempt: number; retry?: () => Promise<void> } | null>(null);
+  const [failure, setFailure] = useState<{ message: string; attempt: number; group: string; retry?: () => Promise<void> } | null>(null);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const savedTimer = useRef<number | null>(null);
   const { run: runUndoable } = useUndoableAction();
@@ -135,10 +148,10 @@ export default function FileAiSettingsPage({ api = fileAiApi }: { api?: FileAiAp
         setPage(before);
         if (e instanceof FileAiSettingsError && e.kind === 'changed') {
           await load().catch(() => undefined);
-          setFailure((f) => ({ message: t.changed, attempt: (f?.attempt ?? 0) + 1 }));
+          setFailure((f) => ({ message: t.changed, group, attempt: (f?.attempt ?? 0) + 1 }));
           return;
         }
-        setFailure((f) => ({ message: t.saveFailed, attempt: (f?.attempt ?? 0) + 1, retry: async () => {
+        setFailure((f) => ({ message: t.saveFailed, group, attempt: (f?.attempt ?? 0) + 1, retry: async () => {
           const { version } = await api.save(patch, before.settings.version);
           setPage((p) => (p ? { ...p, settings: { ...p.settings, ...patch, version } } : p));
           setFailure(null); showSaved(group);
@@ -164,7 +177,7 @@ export default function FileAiSettingsPage({ api = fileAiApi }: { api?: FileAiAp
       setFailure(null);
       showSaved('lists');
     } catch {
-      setFailure((f) => ({ message: t.saveFailed, attempt: (f?.attempt ?? 0) + 1 }));
+      setFailure((f) => ({ message: t.saveFailed, group: 'lists', attempt: (f?.attempt ?? 0) + 1 }));
       throw new Error('not saved');
     }
   }, [api, page, t]);
@@ -177,23 +190,29 @@ export default function FileAiSettingsPage({ api = fileAiApi }: { api?: FileAiAp
 
   const s = page.settings;
   const can = page.can_manage;
-  const reason = can ? undefined : t.viewOnly;
+  // One view-only notice, at the top (UI-S7-8); the cards do not repeat it.
+  const reason: string | undefined = undefined;
   const modelName = (name: string) => {
     const m = page.models.find((x) => x.name === name);
     return m ? (lang === 'ar' ? m.label_ar : m.label_en) : name;
   };
+  // A failed save is said inside the group that changed, beside where «تم الحفظ» shows, with «إعادة المحاولة» (UI-S7-3).
   const savedLine = (group: string) => (
-    <span className="file-ai__saved" role="status" aria-live="polite">{savedAt === group ? <>{<icons.check />} {t.saved}</> : null}</span>
+    <>
+      <span className="file-ai__saved" role="status" aria-live="polite">{savedAt === group ? <>{<icons.check />} {t.saved}</> : null}</span>
+      {failure?.group === group && (
+        <div className="file-ai__group-failure">
+          <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)}
+            {...(failure.retry ? { onRetry: failure.retry } : {})} />
+        </div>
+      )}
+    </>
   );
 
   return (
     <div className={`file-ai${narrow ? ' file-ai--phone' : ''}`} dir={standardDirection(lang)} lang={lang}>
       <PageTop title={t.title} subtitle={t.subtitle} phone={narrow}
         breadcrumb={[{ label: t.crumbSettings, href: '/settings' }, { label: t.title }]} />
-      {failure && (
-        <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)}
-          {...(failure.retry ? { onRetry: failure.retry } : {})} />
-      )}
       {!can && <p className="file-ai__note">{t.viewOnly}</p>}
 
       <div className="file-ai__layout">
@@ -254,12 +273,15 @@ export default function FileAiSettingsPage({ api = fileAiApi }: { api?: FileAiAp
 
 type Texts = (typeof T)[Lang];
 
+const LINKABLE_MODELS = ['all_projects', 'our_projects', 'buildings', 'units', 'clients', 'deals', 'reservations', 'developers'];
+
 function LinksCard({ t, lang, page, can, reason, modelName, savedLine, onChange }: {
   t: Texts; lang: Lang; page: FileAiPage; can: boolean; reason?: string; modelName: (n: string) => string; savedLine: React.ReactNode;
   onChange: (patch: SettingsPatch) => void;
 }) {
   const s = page.settings;
-  const free = page.models.filter((m) => !s.link_targets.some((x) => x.model === m.name));
+  // The record types a file is about (BW-S7-8), whichever this company has; not every model.
+  const free = page.models.filter((m) => LINKABLE_MODELS.includes(m.name) && !s.link_targets.some((x) => x.model === m.name));
   const setTargets = (targets: LinkTarget[]) => onChange({ link_targets: targets });
   const level = (c: number) => (c >= 1 ? '1' : c >= 0.9 ? '0.9' : '0.75');
   return (
@@ -273,6 +295,7 @@ function LinksCard({ t, lang, page, can, reason, modelName, savedLine, onChange 
           <li key={target.model} className="file-ai__target">
             <div className="file-ai__target-head">
               <span className="file-ai__target-name">{modelName(target.model)}</span>
+              {target.model === 'clients' && <span className="file-ai__note">{t.clientsWarn}</span>}
               <IconButton icon={<icons.close />} label={t.removeTarget(modelName(target.model))} disabled={!can}
                 onClick={() => setTargets(s.link_targets.filter((x) => x.model !== target.model))} />
             </div>
@@ -383,6 +406,11 @@ function UseCard({ t, lang, page, can, reason, api, onRetried }: {
         <h2 id="file-ai-use-title">{t.groups.use}</h2>
         {u?.state === 'paused' && <StatusChip tone="danger">{t.paused}</StatusChip>}
       </div>
+      <h3 className="file-ai__sub">{t.method}</h3>
+      <p className="file-ai__quiet">{(fileAiConfig as { analysis?: { pipeline?: string } }).analysis?.pipeline === 'pages' ? t.methodPages : t.methodClassic} {t.methodNext}</p>
+      <p className="file-ai__quiet">{u && u.calls > 0
+        ? t.per100(((u.sar / u.calls) * 100).toLocaleString('en-US', { maximumFractionDigits: 0 }))
+        : t.per100None}</p>
       <dl className="file-ai__counters">
         <div><dt>{t.month}</dt><dd>{u ? sar(u.sar) : <Num>0</Num>}<span className="file-ai__meta">{u ? <><Num>{u.calls}</Num> {t.calls}</> : t.noUse}</span></dd></div>
         <div><dt>{t.read30}</dt><dd><Num>{q.completed_30d}</Num></dd></div>
@@ -409,7 +437,7 @@ function UseCard({ t, lang, page, can, reason, api, onRetried }: {
       )}
       {failed > 0 && <FailureBanner message={t.saveFailed} attempt={failed} onClose={() => setFailed(0)} />}
       {retryable > 0 && (
-        <Button tone="secondary" icon={<icons.retry />} busy={busy} disabled={!can} disabledReason={reason}
+        <Button tone="secondary" icon={<icons.retry />} busy={busy} disabled={!can} disabledReason={can ? reason : t.viewOnly}
           onClick={async () => {
             setBusy(true);
             try { const n = await api.retryFailed(); setDone(t.retried(n)); onRetried(); } catch { setFailed((x) => x + 1); } finally { setBusy(false); }

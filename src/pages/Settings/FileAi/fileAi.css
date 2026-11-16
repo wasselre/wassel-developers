@@ -65,3 +65,7 @@
 }
 .file-ai__failures li { flex-direction: column; gap: var(--standard-space-4); }
 .file-ai__failure-name { font-weight: var(--standard-weight-bold); overflow-wrap: anywhere; }
+
+/* A failed save shows inside its group, on its own row under the group's title (UI-S7-3). */
+.file-ai__card-head { flex-wrap: wrap; }
+.file-ai__group-failure { flex-basis: 100%; }

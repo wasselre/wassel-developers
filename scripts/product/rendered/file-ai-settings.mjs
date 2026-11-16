@@ -154,6 +154,8 @@ async function flows(page, origin, width, lang) {
   await pdf2.click();
   await page.getByText(w.notSaved).waitFor();
   if (await pdf2.getAttribute('aria-pressed') !== was) throw new Error(`${label}: a refused change was not put back`);
+  // UI-S7-3: the failure is said inside the group that changed, with «إعادة المحاولة», not only at the page top.
+  if (!await page.locator('#file-ai-run').getByText(w.notSaved).isVisible()) throw new Error(`${label}: the refused save is not said inside its group`);
   done.push(`refused save: ${await checkBasics(page, `${label}-refused`, width)}`);
   // View only: disabled with the reason (W7).
   await open(page, origin, width, lang, 'access=view');

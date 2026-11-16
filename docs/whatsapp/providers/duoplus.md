@@ -216,3 +216,42 @@ Amounts are strings with a `$` prefix; currency code not named.
 8. Whether `power on` charges under subscription startup when one is bound (mode `1` "prioritize subscription").
 </content>
 </invoke>
+
+## AI-controlled cloud phone (device control) — read 2026-11-16 for Sales V1 S3
+
+Sources (docs only; no account, key or API call used):
+- https://help.duoplus.net/docs/AIControlled-Cloud-Phone-API
+- https://help.duoplus.net/docs/uiautomator-dump
+- https://help.duoplus.net/docs/adb-command-intro
+- https://help.duoplus.net/docs/Batch-Start-App
+- https://help.duoplus.net/docs/Batch-Enable-ADB
+
+| Item | Documented value |
+|---|---|
+| Endpoint | `POST https://agent-gateway.duoplus.net/agent-command` |
+| Headers | `Authorization: Bearer <API key>`, `Region: <list item region>`, `CloudIP: <list item ip>`, `Content-Type: application/json` |
+| Where Region and CloudIP come from | `POST /api/v1/cloudPhone/list`: `data.list[].region` and `data.list[].ip` |
+| Operations | `health`, `ready` (ready when `executor == "ready"` or `ready == true`; 503 / NOT_READY = poll again), `submit`, `query` (`command_id`), `stop` (`command_id`, `task_id`, `reason`; only for stuck tasks) |
+| Submit shape | top level `operation: "submit"`, unique `command_id`, unique `task_id`, `action: "execute"`, `payload`; `payload.task_type: "ai"`, `payload.task_id` equal to the top-level one, `payload.action_name`, `payload.params` |
+| Screen | `get_ui_state` as top-level `action` and `payload.action`, with `lang`; returns the UI element tree and a Base64 screenshot |
+| Actions | `CLICK_ELEMENT` / `LONG_ELEMENT` (selectors `text`, `resource_id`, `content_desc`, `class_name`, `element_order`; `wait_after`), `CLICK_COORDINATE` etc. (0–1000 scale), `INPUT_CONTENT` (`content`, `clear_first`; tap the field first), `KEYBOARD_OPERATION` (`enter`, `delete`, `tab`, `escape`, `space`), `SLIDE_PAGE`, `OPEN_APP` (`package_name`, `wait_after`), `GO_TO_HOME`, `PAGE_BACK`, `WAIT_TIME`, `WAIT_FOR_SELECTOR` (default 10 s), `GET_SINGLE_ELEMENT_TEXT`, `SHELL_COMMAND` (about 20 s, `need_screenshot` default true) |
+| Answer | `command_id`, `task_id`, `state` (success value `SUCCEEDED`), `success`, `message`, `result_json` (a string: `success`, `message`, `result_text`, `screenshot`, `current_app`) |
+| Success rule | HTTP ok, `state == "SUCCEEDED"`, `success == true`, parsed `result_json.success == true`, and a fresh screen read confirming the change; a screenshot alone proves nothing |
+| Timing | a synchronous action can run about 300 s (allow about 310 s) |
+| Failures | 401 = key or device authentication; after a timeout query the original `command_id`; never repeat a state-changing action with an unknown outcome; retry an approach at most three times |
+| Safety | allowlisted shell commands only, never built from input; `need_screenshot` false; pause for a person before CAPTCHAs, payments, account recovery or destructive actions |
+| Fallback | `/api/v1/cloudPhone/command` only when the gateway is unavailable or confirmed failed. `DuoPlusDumpUI /sdcard/uidump.xml` (Android 10/11/12/15; `DuoPlusDumpUI2` for 15pro) dumps uiautomator XML and "only supports API calls" |
+| Start an app (OpenAPI) | `POST /api/v1/app/start`, `image_ids` (max 20), `pkg` |
+| Enable ADB (OpenAPI) | `POST /api/v1/cloudPhone/openAdb`, `image_ids`; answer `success`, `fail`, `fail_reason` |
+
+What the code does with it: `control/whatsapp/lib/duoplusAgent.mjs` (client), `lineService/device.mjs` (screen, tap, type, key, open app), `lineService/runner.mjs` (read, check the control, act, re-read; three tries; unknown screen = needs help), `lineService/automate.mjs` (which company state follows each outcome). The client never sends `SHELL_COMMAND` and never asks for a screenshot.
+
+**ASSUMED — confirm with DuoPlus:**
+1. The field that holds `get_ui_state`'s element tree and its element field names (the page shows none). `uiNodes()` accepts uiautomator XML in `result_text`/`ui_tree`/`xml`, or an element array under `elements`/`nodes`/`ui_tree`/`a11y_tree`/`children`.
+2. That `INPUT_CONTENT` types Arabic (the business name) as well as digits; the page shows only `"hello world"`.
+3. State values other than `SUCCEEDED` (none documented) and the shape of a `query` answer.
+4. The gateway's rate limit (none stated; the OpenAPI's 1 QPS per endpoint is not said to apply).
+5. Every WhatsApp Business resource id and English label in `lineService/screens.mjs`; the phone's locale is set to English through `initProxy` `locale`.
+6. That a phone needs `http_status == "1"` in the list before the gateway reaches it (the page says "HTTP is enabled"; the enabling call is not documented).
+
+Proof still owed: recordings of each setup step from a real DuoPlus phone (get_ui_state answers saved per screen) replacing `lineService/fixtures/scripts.mjs`. That needs a DuoPlus account and balance, which the owner has not created.

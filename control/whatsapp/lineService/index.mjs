@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { assistedChecklist, ORDER_STATES, targetStateForStep } from './checklist.mjs';
 import { assertObject, companyCallbackUrl, redact, signedJsonRequest, verifyWasselSignature } from '../lib/security.mjs';
+import { automateNumber, automateSecret, handOver } from './automate.mjs';
+import { reservePhone } from '../stock.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ACTIONS = new Set(['create', 'code', 'pin', 'cancel']);
@@ -59,6 +61,7 @@ export async function receive({
   db,
   phoneStep,
   advanceOrder,
+  automation,
   now = Date.now(),
 } = {}) {
   if (!ACTIONS.has(action) || !UUID.test(orderId ?? '')) throw new Error('Invalid line service request');
@@ -122,11 +125,16 @@ export async function receive({
   if (typeof value !== 'string' || !/^\d{6}$/.test(value)) throw new Error(`A six-digit ${action} is required`);
   const expected = action === 'code' ? 'waiting_for_code' : 'pin_needed';
   if (order.state !== expected) throw new Error(`This order is not waiting for a ${action}`);
-  if (typeof phoneStep !== 'function') throw new Error(`No phone step is available for this ${action}`);
-  try {
-    await phoneStep({ action, secret: value, order });
-  } catch {
-    throw new Error(`The ${action} could not be passed to the phone`);
+  // Automatic orders type the code on the phone in the background (the company waits 15 seconds at most);
+  // assisted orders keep the injected phone step.
+  const automatic = order.queue === 'automation' && automation && typeof automation.deviceFor === 'function';
+  if (!automatic) {
+    if (typeof phoneStep !== 'function') throw new Error(`No phone step is available for this ${action}`);
+    try {
+      await phoneStep({ action, secret: value, order });
+    } catch {
+      throw new Error(`The ${action} could not be passed to the phone`);
+    }
   }
   const checklist = markSecretArrival(order, action, at);
   await db.query('UPDATE public.wa_line_service_orders SET checklist = $2::jsonb, updated_at = now() WHERE id = $1', [order.id, JSON.stringify(checklist)]);
@@ -137,12 +145,118 @@ export async function receive({
   );
   const updated = { ...order, checklist };
   const callback = typeof advanceOrder === 'function' ? await advanceOrder(updated, 'code_checking', {}) : null;
+  let background = null;
+  if (automatic) {
+    if (typeof advanceOrder !== 'function') throw new Error('Automatic setup needs company callback wiring');
+    const run = () => runSecretAutomation({ db, order: updated, action, secret: value, automation, advanceOrder });
+    const defer = typeof automation.defer === 'function' ? automation.defer : (task) => task();
+    background = Promise.resolve(defer(run)).catch(() => null);
+  }
   return {
     ok: true,
     order: updated,
     [`${action}ReceivedAt`]: at,
     ...(callback ? { callback } : { pendingCallback: { state: 'code_checking', detail: {} } }),
+    ...(background ? { background } : {}),
   };
+}
+
+/** Store a hand-over on the control order: queue assisted, the step, the screen, when. */
+export function saveHelpIn(db) {
+  return async (order, help) => {
+    if (!db?.query) return;
+    await db.query(
+      `UPDATE public.wa_line_service_orders
+          SET queue = CASE WHEN queue = 'closed' THEN queue ELSE 'assisted' END,
+              automation = coalesce(automation, '{}'::jsonb) || jsonb_build_object('help', $2::jsonb),
+              updated_at = now()
+        WHERE id = $1`,
+      [order.id, JSON.stringify(redact(help))],
+    );
+    await db.query(
+      `INSERT INTO public.wa_line_service_events(order_id, event_id, direction, kind, state, detail)
+       VALUES ($1, $2, 'internal', 'automation_hand_over', $3, $4::jsonb)`,
+      [order.id, `automation:help:${randomUUID()}`, order.state ?? null, JSON.stringify(redact(help))],
+    );
+  };
+}
+
+export function saveWrongCodesIn(db) {
+  return async (order, count) => {
+    if (!db?.query) return;
+    await db.query(
+      `UPDATE public.wa_line_service_orders
+          SET automation = coalesce(automation, '{}'::jsonb) || jsonb_build_object('wrong_codes', $2::integer), updated_at = now()
+        WHERE id = $1`,
+      [order.id, count],
+    );
+  };
+}
+
+function automationContext({ db, order, automation, advanceOrder, device }) {
+  return {
+    order,
+    device,
+    advanceOrder,
+    getPairingCode: automation.getPairingCode,
+    profile: typeof automation.profileFor === 'function' ? automation.profileFor(order) : automation.profile,
+    saveHelp: automation.saveHelp ?? saveHelpIn(db),
+    saveWrongCodes: automation.saveWrongCodes ?? saveWrongCodesIn(db),
+    wrongCodes: Number(order.automation?.wrong_codes ?? 0) || 0,
+    runOptions: automation.runOptions,
+  };
+}
+
+async function withDevice({ db, order, automation, advanceOrder }, step, run) {
+  const base = automationContext({ db, order, automation, advanceOrder, device: null });
+  let device;
+  try {
+    device = await automation.deviceFor(order);
+    if (!device) throw new Error('no device');
+  } catch {
+    return handOver({ ...base, step, result: { reason: 'phone_unreachable' } });
+  }
+  try {
+    return await run({ ...base, device });
+  } catch {
+    // A company callback or the database failed mid-step: the order is still handed to a person.
+    try { return await handOver({ ...base, device, step, result: { reason: 'automation_error' } }); } catch { return { status: 'failed', step }; }
+  }
+}
+
+export async function runSecretAutomation({ db, order, action, secret, automation, advanceOrder }) {
+  return withDevice({ db, order, automation, advanceOrder }, action === 'code' ? 'type_code' : 'type_pin',
+    (context) => automateSecret(context, action, secret));
+}
+
+/**
+ * Start an automatic order: reserve a stock phone, power it on (only within the configured price ceiling),
+ * tell the company the phone is ready, then enter the number. Anything missing hands the order to a person.
+ */
+export async function startLineAutomation({ db, order, automation, advanceOrder, duoplus, power = {} }) {
+  if (order.queue !== 'automation' || !automation || typeof automation.deviceFor !== 'function') return { status: 'assisted' };
+  const base = automationContext({ db, order, automation, advanceOrder, device: null });
+  let phone;
+  try {
+    phone = await reservePhone(db, order.id, order.company ?? null);
+  } catch {
+    return handOver({ ...base, step: 'reserve_phone', result: { reason: 'stock_unavailable' } });
+  }
+  if (!phone) return handOver({ ...base, step: 'reserve_phone', result: { reason: 'no_stock_phone' } });
+  if (db?.query) await db.query('UPDATE public.wa_line_service_orders SET phone = $2, updated_at = now() WHERE id = $1', [order.id, phone.id]);
+  if (phone.power_status !== 'on') {
+    try {
+      if (!duoplus?.powerOn) throw new Error('no DuoPlus client');
+      await duoplus.powerOn([phone.duoplus_id], { apply: true, priceCeilingUsd: power.priceCeilingUsd, estimatedPriceUsd: power.estimatedPriceUsd });
+    } catch {
+      return handOver({ ...base, step: 'power_on', result: { reason: 'power_on_not_allowed' } });
+    }
+  }
+  const withPhone = { ...order, phone: phone.id, duoplus_id: phone.duoplus_id };
+  return withDevice({ db, order: withPhone, automation, advanceOrder }, 'enter_number', async (context) => {
+    await advanceOrder(withPhone, 'phone_ready', {});
+    return automateNumber(context);
+  });
 }
 
 export async function advance(order, state, detail = {}, options = {}) {

@@ -58,7 +58,9 @@ if (!import.meta.env.DEV) throw new Error('The records preview is development-on
  *   ?list=clients                            sample clients (DHI-BW-4): the first has a follow-up in the browser
  *                                            (its «حذف» is held, naming it), the second one only the server holds
  *                                            (found when «حذف» is pressed), the rest nothing links to;
- *                                            ?start=linked|serverlinked|unlinked opens that client's record page;
+ *                                            the sixth has a follow-up titled only by its own name and a phone call
+ *                                            titled only by a phone number (BW4-UI-6: neither names the link);
+ *                                            ?start=linked|serverlinked|unlinked|selfnamed opens that client's page;
  *                                            ?links=down makes the server's linked-record lookup fail;
  *                                            ?edit=none: may delete clients but not change them (no retire);
  *   ?list=projectunits                       the first sample project's page on its Units tab (BW4-BW-2): its first
@@ -216,6 +218,20 @@ if (params.get('list') === 'clients' && clientsModel && followupsModel) {
   }) as AppRecord;
   if (clientRows[0]) (fixture.records[followupsModel.id] ??= []).push(followup(0, clientRows[0].id));
   if (clientRows[1]) serverOnlyLinks.push(followup(1, clientRows[1].id));
+  // BW4-UI-6: the sixth client, as on TEST: its follow-up is titled only by the client's own name (the client_name the
+  // workflow copies onto it) and its phone call only by a phone number, so neither may name the link.
+  const selfNamed = clientRows[5];
+  const callsModel = fixture.models.find((m) => m.name === 'phone_calls');
+  if (selfNamed) {
+    const own = followup(2, selfNamed.id);
+    (fixture.records[followupsModel.id] ??= []).push({ ...own, data: { ...own.data, client_name: selfNamed.data?.client_name } });
+    if (callsModel) {
+      (fixture.records[callsModel.id] ??= []).push({
+        id: '77777777-0000-4000-8000-000000003600', model_id: callsModel.id, version: 1, created_at: stamp, updated_at: stamp,
+        data: { client_link: selfNamed.id, customer_phone: '+12025550111' },
+      } as AppRecord);
+    }
+  }
   // ?edit=none: may delete the clients but not change them, so retire is not theirs to do (BW4-UI-1).
   if (params.get('edit') === 'none') delete permissions['clients.edit'];
 }
@@ -235,7 +251,7 @@ if (params.get('list') === 'projectunits' && followupsModel) {
   if (projectUnits[0]) (fixture.records[followupsModel.id] ??= []).push(visit(0, projectUnits[0].id));
   if (projectUnits[1]) serverOnlyLinks.push(visit(1, projectUnits[1].id));
 }
-const clientStart = { linked: clientRows[0], serverlinked: clientRows[1], unlinked: clientRows[2] }[start as 'linked' | 'serverlinked' | 'unlinked'];
+const clientStart = { linked: clientRows[0], serverlinked: clientRows[1], unlinked: clientRows[2], selfnamed: clientRows[5] }[start as 'linked' | 'serverlinked' | 'unlinked' | 'selfnamed'];
 
 // The server's delete is answered here, after a moment (0.6 s), so the busy question shows.
 const deleteAsks: Array<{ call: string; modelId: string; recordId: string }> = [];
@@ -332,7 +348,9 @@ const refused = { status: 'conflict', kind: 'hard_stop', message: 'Permission re
   clients: clientRows.map((r) => r.id),
   units: projectUnits.map((r) => r.id),
   linkReadsAtOnce: () => linkReads.most,
+  linkReadsNow: () => linkReads.now,
   client: (recordId: string) => (clientsModel ? useAppStore.getState().records[clientsModel.id]?.find((r) => r.id === recordId) : undefined),
+  anyRecord: (recordId: string) => Object.values(useAppStore.getState().records).flat().find((r) => r.id === recordId),
   accessReady: () => useAccessStore.setState({ me: fixture.access, status: 'ready', error: '' }),
   accessUp: () => { accessDown = false; },
 };

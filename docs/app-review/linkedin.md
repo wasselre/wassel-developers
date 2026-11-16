@@ -32,7 +32,7 @@ Spec: `docs/marketing/platforms/linkedin.md` (scopes and comments read 2026-11-1
 | `w_organization_social` | "Wassel publishes approved posts, with images, to the developer's LinkedIn Page at the scheduled time." |
 | `rw_ads`, `r_ads_reporting` | Advertising API, later (B14). Not requested until then (B17). |
 
-**Fixed (B17):** the connect flow now requests exactly `r_basicprofile`, `rw_organization_admin`, `r_organization_social`, `r_organization_social_feed`, `w_organization_social`, in that order (`api/_lib/connect/platforms.ts`). Community Management grants `rw_organization_admin`, not `r_organization_admin`; the comment-reading scope replaces the former advertising permissions for this feature. `rw_ads` and `r_ads_reporting` wait for B14. `w_organization_social_feed` is not requested because replies are not built, and the separate OpenID Connect product's `openid` and `profile` scopes are not requested.
+**Fixed (B17):** the connect flow now requests exactly `r_basicprofile`, `rw_organization_admin`, `r_organization_social`, `r_organization_social_feed`, `w_organization_social`, in that order (`api/_lib/connect/platforms.ts`). Community Management grants `rw_organization_admin`, not `r_organization_admin`; the comment-reading scope replaces the former advertising permissions for this feature. `rw_ads` and `r_ads_reporting` return with B14; existing LinkedIn Page connections will then need to reconnect to grant them. `w_organization_social_feed` is not requested because replies are not built, and the separate OpenID Connect product's `openid` and `profile` scopes are not requested.
 
 To post, the member needs `ADMINISTRATOR`, `DIRECT_SPONSORED_CONTENT_POSTER` or `CONTENT_ADMIN` on the Page (spec).
 
@@ -54,6 +54,12 @@ The Comments API returns a commenter URN, not a member name. Wassel makes no Pro
 - whether the comment has an image, without rendering it, and a first-level reply count without fetching replies.
 
 Wassel shows no member name, photo, headline, profile link or URN. It stores no comment text, author identifier or other comment data in a table, cache or log. Every open fetches first-level comments live, one page only. The existing publication link opens the post on LinkedIn. Replying and writing comments are not built.
+
+### Ready form answer (L-R4 / L-R3)
+
+"None. Wassel shows only the comment text, its time and whether the author is a member or a Page. It makes no Profile API call and shows no name, photo, headline or profile link. Comments are fetched live and not stored."
+
+Question L2 is now moot because comments are shown in the app.
 
 ## 5. What the app does not do
 

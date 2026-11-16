@@ -350,9 +350,10 @@ X-Restli-Protocol-Version: 2.0.0
 
 The docs' own URL sample is
 `https://api.linkedin.com/rest/socialActions/urn%3Ali%3AugcPost%3A7096759617162018816/comments`.
-They recommend a count below 200. Wassel requests one page only, `start=0&count=50`; if `paging.total` exceeds
-the returned count, the screen says it is showing only the newest returned page. With no paging total it adds
-no such note.
+They recommend a count below 200. Wassel requests one page only, `start=0&count=50`: the first page of up to
+50 first-level comments, in the order LinkedIn returns them. If `paging.total` exceeds the returned count, the
+screen says how many of the total it is showing and offers the post link to see all of them. With no paging
+total it adds no such note.
 
 Documented response from the network-update-social-actions page, used verbatim as a contract fixture:
 
@@ -421,7 +422,7 @@ URN, never a name. LinkedIn's Profile API page
 
 Wassel therefore shows each comment's text, creation time and author kind only: "LinkedIn member"; the
 connected Page's own already-saved display name when the organization id matches (or "Your Page" without a
-name); or "A LinkedIn Page". It shows no member name, photo, headline, profile URL or URN and makes no
+name); "A LinkedIn Page"; or "Another author" for an unknown or missing actor type. It shows no member name, photo, headline, profile URL or URN and makes no
 Profile API lookup. It does not render comment images, only a note to open the post on LinkedIn. It shows
 first-level comments and `commentsSummary.aggregatedTotalComments` as a reply count; it never fetches nested
 replies. The existing publication `external_url` opens the post on LinkedIn. Comments are fetched live every

@@ -33,7 +33,7 @@ export interface LinkedInComment {
   id: string;
   text: string;
   createdAt: string | null;
-  from: 'member' | 'own_page' | 'other_page';
+  from: 'member' | 'own_page' | 'other_page' | 'other';
   hasImage: boolean;
   replies: number;
 }
@@ -46,6 +46,15 @@ export interface LinkedInCommentsResult {
 
 export interface LinkedInOrganicAdapter extends SocialAdapter {
   comments(postUrn: string, ctx: SocialAdapterContext): Promise<LinkedInCommentsResult>;
+}
+
+export type LinkedInCommentsErrorReason = 'no_post_reference' | 'reconnect' | 'unclear';
+
+export class LinkedInCommentsError extends Error {
+  constructor(readonly reason: LinkedInCommentsErrorReason, message: string) {
+    super(message);
+    this.name = 'LinkedInCommentsError';
+  }
 }
 
 class LinkedInProviderError extends Error {
@@ -141,27 +150,30 @@ export function createLinkedInOrganicAdapter(options: LinkedInOrganicOptions = {
       permitAccount: (platform, id) => permitsSocialAccount(platform, id, createSocialConnectionRequest(ctx.db!)),
     }));
     if (!await permit(url, request.method, account.externalId)) {
-      throw new LinkedInProviderError(false, behavior.comments
-        ? 'This Page connection cannot read LinkedIn comments. Reconnect the Page with comment-reading access.'
-        : 'LinkedIn egress was refused for this registered organization and reviewed path.');
+      if (behavior.comments) {
+        throw new LinkedInCommentsError('reconnect', 'This Page connection cannot read LinkedIn comments. Reconnect the Page with comment-reading access.');
+      }
+      throw new LinkedInProviderError(false, 'LinkedIn egress was refused for this registered organization and reviewed path.');
     }
     let response: LinkedInTransportResponse;
     try { response = await transport({ ...request, token: account.token }); }
     catch {
-      throw new LinkedInProviderError(true, behavior.comments
-        ? 'LinkedIn did not answer clearly. Try loading the comments again.'
-        : 'LinkedIn did not give a clear answer. The same object will not be created again.');
+      if (behavior.comments) throw new LinkedInCommentsError('unclear', 'LinkedIn did not answer clearly. Try loading the comments again.');
+      throw new LinkedInProviderError(true, 'LinkedIn did not give a clear answer. The same object will not be created again.');
     }
     if (behavior.allow404 && response.status === 404) return response;
     if (response.status >= 500 || response.status === 429) {
-      throw new LinkedInProviderError(true, behavior.comments
-        ? 'LinkedIn did not answer clearly. Try loading the comments again.'
-        : 'LinkedIn did not confirm the outcome. No second create will be sent.');
+      if (behavior.comments) throw new LinkedInCommentsError('unclear', 'LinkedIn did not answer clearly. Try loading the comments again.');
+      throw new LinkedInProviderError(true, 'LinkedIn did not confirm the outcome. No second create will be sent.');
     }
     if (response.status < 200 || response.status >= 300) {
-      throw new LinkedInProviderError(false, behavior.comments
-        ? 'LinkedIn would not let Wassel read these comments. Reconnect the Page with comment-reading access, then try again.'
-        : 'LinkedIn refused this request. Review the organization access and approved content.');
+      if (behavior.comments) {
+        const reconnect = response.status === 401 || response.status === 403;
+        throw new LinkedInCommentsError(reconnect ? 'reconnect' : 'unclear', reconnect
+          ? 'LinkedIn would not let Wassel read these comments. Reconnect the Page with comment-reading access, then try again.'
+          : 'LinkedIn did not answer clearly. Try loading the comments again.');
+      }
+      throw new LinkedInProviderError(false, 'LinkedIn refused this request. Review the organization access and approved content.');
     }
     return response;
   }
@@ -318,8 +330,12 @@ export function createLinkedInOrganicAdapter(options: LinkedInOrganicOptions = {
     },
     async comments(externalId, ctx): Promise<LinkedInCommentsResult> {
       assertEnabled('comments');
-      const urn = postUrn(externalId);
-      const account = await resolve(ctx);
+      let urn: string;
+      try { urn = postUrn(externalId); }
+      catch { throw new LinkedInCommentsError('no_post_reference', 'This LinkedIn post has no readable post reference.'); }
+      let account: { externalId: string; token: string };
+      try { account = await resolve(ctx); }
+      catch { throw new LinkedInCommentsError('reconnect', 'Reconnect the LinkedIn Page with comment-reading access, then try again.'); }
       const response = await call(account, ctx, {
         method: 'GET', url: `${API}/rest/socialActions/${encodeURIComponent(urn)}/comments?start=0&count=50`,
       }, { allow404: true, comments: true });
@@ -327,34 +343,31 @@ export function createLinkedInOrganicAdapter(options: LinkedInOrganicOptions = {
       const ownPageName = handle && !handle.includes('urn:li:') ? handle.slice(0, 200) : null;
       if (response.status === 404) return { comments: [], total: 0, ownPageName };
       const body = record(response.body);
-      const total = record(body.paging).total;
-      if (!Array.isArray(body.elements)
-        || (total !== undefined && (typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0))) {
-        throw new LinkedInProviderError(true, 'LinkedIn did not give a clear comments response. Try again.');
+      if (!Array.isArray(body.elements)) {
+        throw new LinkedInCommentsError('unclear', 'LinkedIn did not give a clear comments response. Try again.');
       }
-      const comments = body.elements.map((value): LinkedInComment => {
+      const total = record(body.paging).total;
+      const comments = body.elements.flatMap((value): LinkedInComment[] => {
         const item = record(value);
+        const text = record(item.message).text;
+        if (typeof item.id !== 'string' || !/^\d+$/.test(item.id) || typeof text !== 'string') return [];
         const actor = item.actor;
-        if (typeof item.id !== 'string' || !/^\d+$/.test(item.id)
-          || typeof actor !== 'string' || !/^urn:li:(?:person|organization|organizationBrand):[A-Za-z0-9_-]+$/.test(actor)
-          || typeof record(item.message).text !== 'string') {
-          throw new LinkedInProviderError(true, 'LinkedIn did not give a clear comments response. Try again.');
-        }
+        const knownActor = typeof actor === 'string' && /^urn:li:(?:person|organization|organizationBrand):[A-Za-z0-9_-]+$/.test(actor);
         const milliseconds = record(item.created).time;
         let createdAt: string | null = null;
         if (typeof milliseconds === 'number' && Number.isFinite(milliseconds)) {
           try { createdAt = new Date(milliseconds).toISOString(); } catch { createdAt = null; }
         }
         const replies = record(item.commentsSummary).aggregatedTotalComments;
-        return {
+        return [{
           id: item.id,
-          text: record(item.message).text as string,
+          text,
           createdAt,
-          from: actor.startsWith('urn:li:person:') ? 'member'
+          from: !knownActor ? 'other' : actor.startsWith('urn:li:person:') ? 'member'
             : actor === `urn:li:organization:${account.externalId}` ? 'own_page' : 'other_page',
           hasImage: Array.isArray(item.content) && item.content.length > 0,
           replies: typeof replies === 'number' && Number.isSafeInteger(replies) && replies > 0 ? replies : 0,
-        };
+        }];
       });
       return {
         comments,

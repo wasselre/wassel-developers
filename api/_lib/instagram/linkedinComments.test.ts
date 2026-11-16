@@ -28,9 +28,14 @@ vi.mock('@supabase/supabase-js', async importOriginal => ({
   createClient: m.createClient,
 }));
 vi.mock('../serviceClient.js', () => ({ makeServiceClient: m.makeServiceClient }));
-vi.mock('../social/adapters/linkedin.js', () => ({ linkedinAdapter: { comments: m.comments } }));
+vi.mock('../social/adapters/linkedin.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../social/adapters/linkedin.js')>(),
+  linkedinAdapter: { comments: m.comments },
+}));
 
 import { instagramHttp } from './http';
+import { LinkedInCommentsError } from '../social/adapters/linkedin';
+import { AdapterNotEnabled } from '../social/adapters/types';
 
 const publicationId = '00000000-0000-4000-8000-000000000016';
 const urn = 'urn:li:share:7096759617162018816';
@@ -82,11 +87,11 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs(); });
 
 describe('LinkedIn comments action', () => {
-  it('answers before authentication, database or adapter work while the switch is off', async () => {
+  it('answers not_enabled before authentication, database or adapter work while the switch is off', async () => {
     vi.stubEnv('APP_LINKEDIN_ENABLED', 'false');
     const response = await instagramHttp(request());
     expect(response.status).toBe(503);
-    expect(await response.json()).toEqual({ error: 'LinkedIn comments are not enabled for this company.' });
+    expect(await response.json()).toEqual({ error: 'LinkedIn comments are not enabled for this company.', reason: 'not_enabled' });
     expect(m.verify).not.toHaveBeenCalled();
     expect(m.createClient).not.toHaveBeenCalled();
     expect(m.makeServiceClient).not.toHaveBeenCalled();
@@ -97,16 +102,48 @@ describe('LinkedIn comments action', () => {
     m.can = false;
     const response = await instagramHttp(request());
     expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: 'Workspace permission required', reason: 'not_allowed' });
     expect(m.hasAnyPermission).toHaveBeenCalledWith(expect.anything(), [['marketing', 'performance.comments']]);
     expect(m.makeServiceClient).not.toHaveBeenCalled();
     expect(m.comments).not.toHaveBeenCalled();
   });
 
-  it('refuses a non-LinkedIn publication before the adapter', async () => {
+  it('answers bad_request for an invalid publication id', async () => {
+    const response = await instagramHttp(request('not-a-uuid'));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'Choose a published LinkedIn post.', reason: 'bad_request' });
+    expect(m.makeServiceClient).not.toHaveBeenCalled();
+  });
+
+  it('answers not_linkedin for another platform before the adapter', async () => {
     m.publication = { ...m.publication, platform: 'instagram' };
     const response = await instagramHttp(request());
     expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({ error: 'This is not a LinkedIn post published by Wassel.' });
+    expect(await response.json()).toEqual({ error: 'This is not a LinkedIn post published by Wassel.', reason: 'not_linkedin' });
+    expect(m.comments).not.toHaveBeenCalled();
+  });
+
+  it('answers not_published before the adapter', async () => {
+    m.publication = { ...m.publication, status: 'scheduled' };
+    const response = await instagramHttp(request());
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ reason: 'not_published' });
+    expect(m.comments).not.toHaveBeenCalled();
+  });
+
+  it('answers no_post_reference before reading the job', async () => {
+    m.publication = { ...m.publication, external_id: 'urn:li:comment:123' };
+    const response = await instagramHttp(request());
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ reason: 'no_post_reference' });
+    expect(m.comments).not.toHaveBeenCalled();
+  });
+
+  it('answers not_in_house for a publication sent through another route', async () => {
+    m.job = { provider_id: urn, snapshot: { platform: 'linkedin', destination: { ...destination, bundle_account_id: 'external-account' } } };
+    const response = await instagramHttp(request());
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ reason: 'not_in_house' });
     expect(m.comments).not.toHaveBeenCalled();
   });
 
@@ -124,10 +161,15 @@ describe('LinkedIn comments action', () => {
     });
   });
 
-  it('refuses a publication that was not sent through Wassel\'s own LinkedIn route', async () => {
-    m.job = { provider_id: urn, snapshot: { platform: 'linkedin', destination: { ...destination, bundle_account_id: 'external-account' } } };
+  it.each([
+    [new LinkedInCommentsError('reconnect', 'Reconnect the Page.'), 409, 'reconnect'],
+    [new LinkedInCommentsError('unclear', 'Try again.'), 502, 'unclear'],
+    [new AdapterNotEnabled('linkedin', 'comments'), 503, 'not_enabled'],
+    [new Error('unexpected detail'), 502, 'unclear'],
+  ])('maps adapter failures to a reason response', async (failure, status, reason) => {
+    m.comments.mockRejectedValueOnce(failure);
     const response = await instagramHttp(request());
-    expect(response.status).toBe(409);
-    expect(m.comments).not.toHaveBeenCalled();
+    expect(response.status).toBe(status);
+    expect(await response.json()).toMatchObject({ reason });
   });
 });

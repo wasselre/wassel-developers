@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { Link, NavLink } from "react-router-dom";
-import { CheckCircle2, ExternalLink, RefreshCw } from "lucide-react";
+import { CheckCircle2, ExternalLink, MessageSquare, RefreshCw } from "lucide-react";
 import { useHas } from "@/lib/access/useAccess";
 import { loadChannels, metaResultsStatus, refreshMetaResults, refreshSocialResults, type ChannelsView, type MetaReadError, type MetaRefreshResult, type SocialPlatform } from "@/lib/marketingOS/instagram";
 import { supabase } from "@/lib/supabase";
@@ -317,8 +317,8 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
                         ? <a href={p.external_url} target="_blank" rel="noopener noreferrer">{p.title} <ExternalLink size={12} /></a>
                         : <strong>{p.title}</strong>}
                       {showComments && (
-                        <button type="button" className="app-btn" aria-expanded={commentsOpen === p.publication_id} aria-controls={panelId} onClick={() => setCommentsOpen(open => open === p.publication_id ? null : p.publication_id)}>
-                          {s.text("التعليقات", "Comments")}
+                        <button type="button" className="app-btn linkedin-comments-button" aria-expanded={commentsOpen === p.publication_id} aria-controls={panelId} onClick={() => setCommentsOpen(open => open === p.publication_id ? null : p.publication_id)}>
+                          <MessageSquare size={16} aria-hidden="true" /> {s.text("التعليقات", "Comments")}
                         </button>
                       )}
                       {metaEnabled && p.measured_at && <div className="app-muted">
@@ -347,7 +347,7 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
                     {metaEnabled && <><td data-label={labels.comments}>{n(p.comments)}</td><td data-label={labels.saves}>{n(p.saves)}</td><td data-label={labels.reach}>{n(p.reach)}</td><td data-label={labels.shares}>{n(p.shares)}</td><td data-label={labels.clicks}>{n(p.clicks)}</td></>}
                   </tr>
                   {showComments && commentsOpen === p.publication_id && (
-                    <tr><td colSpan={head.length + (metaEnabled ? 5 : 0)}><LinkedInComments publicationId={p.publication_id} panelId={panelId} /></td></tr>
+                    <tr className="linkedin-comments-row"><td className="linkedin-comments-cell" colSpan={head.length + (metaEnabled ? 5 : 0)}><LinkedInComments publicationId={p.publication_id} panelId={panelId} /></td></tr>
                   )}
                   </Fragment>;
                 })}

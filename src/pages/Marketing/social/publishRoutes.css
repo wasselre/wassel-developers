@@ -22,3 +22,37 @@
 /* Social › Accounts: a platform's route or reason, earth 14 px with its icon inline (B1.7, UI-1). */
 .social-account__line { display: flex; align-items: flex-start; gap: 6px; margin: 8px 0 0; color: #6B4226; font-size: 14px; line-height: 1.5; }
 .social-account__line svg { flex: none; margin-top: 2px; }
+
+.linkedin-comments-row,
+.linkedin-comments-cell { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.linkedin-comments-cell { white-space: normal; }
+.linkedin-comments {
+  box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; padding: 16px;
+  white-space: normal; font-size: 14px; overflow-wrap: anywhere;
+}
+.linkedin-comments__top { min-width: 0; flex-wrap: wrap; }
+.linkedin-comments__title { min-width: 0; margin: 0; font-size: 17px; font-weight: 700; line-height: 1.6; overflow-wrap: anywhere; }
+.linkedin-comments__post-link { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.linkedin-comments__privacy { max-width: 100%; margin: 0 0 16px; font-size: 14px; line-height: 1.7; white-space: normal; overflow-wrap: anywhere; }
+.linkedin-comments .app-loading,
+.linkedin-comments .app-notice { max-width: 100%; font-size: 14px; white-space: normal; overflow-wrap: anywhere; }
+.linkedin-comments__failure { display: grid; justify-items: start; gap: 12px; min-width: 0; max-width: 100%; }
+.linkedin-comments__failure .app-btn { max-width: 100%; white-space: normal; }
+.linkedin-comments__list { list-style: none; margin: 0; padding: 0; display: grid; min-width: 0; max-width: 100%; }
+.linkedin-comments__item { min-width: 0; max-width: 100%; }
+.linkedin-comments__item + .linkedin-comments__item { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--app-line); }
+.linkedin-comments__meta { display: flex; flex-wrap: nowrap; align-items: baseline; gap: 8px; min-width: 0; max-width: 100%; font-size: 14px; }
+.linkedin-comments__meta strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.linkedin-comments__meta time { flex: 0 0 auto; margin-inline-start: auto; white-space: nowrap; }
+.linkedin-comments__text { max-width: 100%; margin: 10px 0; font-size: 16px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+.linkedin-comments__detail { max-width: 100%; font-size: 14px; line-height: 1.6; white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  .linkedin-comments-button { min-height: 44px; border: 1px solid var(--app-line); }
+  .pa-table tr.linkedin-comments-row { display: block; width: 100%; min-width: 0; max-width: 100%; padding: 0; }
+  .pa-table td.linkedin-comments-cell,
+  .pa-table td:last-child.linkedin-comments-cell {
+    display: block; box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; padding: 0;
+    white-space: normal; overflow-wrap: anywhere;
+  }
+  .pa-table td.linkedin-comments-cell::before { display: none; }
+}

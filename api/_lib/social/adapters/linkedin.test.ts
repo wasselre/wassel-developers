@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createLinkedInOrganicAdapter, linkedinAdapter, type LinkedInTransportRequest } from './linkedin';
+import { createLinkedInOrganicAdapter, LinkedInCommentsError, linkedinAdapter, type LinkedInTransportRequest } from './linkedin';
 import { AdapterNotEnabled, type SocialAdapterContext, type SocialPost } from './types';
 
 const post: SocialPost = { referenceKey: 'post-synthetic', scheduledAt: '2026-11-13T10:00:00Z', caption: 'Synthetic organization post', placement: 'feed', media: [] };
@@ -166,11 +166,43 @@ describe('LinkedIn first-level post comments', () => {
     expect(f.transport).toHaveBeenCalledTimes(2);
   });
 
-  it('uses plain reconnect and unclear-answer errors', async () => {
-    const refused = commentFixture({ status: 403, body: { message: 'provider detail must not leak' } });
-    await expect(refused.adapter.comments(urn, refused.ctx)).rejects.toThrow('LinkedIn would not let Wassel read these comments. Reconnect the Page with comment-reading access, then try again.');
-    const unclear = commentFixture({ status: 500, body: null });
-    await expect(unclear.adapter.comments(urn, unclear.ctx)).rejects.toThrow('LinkedIn did not answer clearly. Try loading the comments again.');
+  it.each([401, 403])('marks a %s refusal as reconnect with a plain message', async status => {
+    const f = commentFixture({ status, body: { message: 'provider detail must not leak' } });
+    const failure = await f.adapter.comments(urn, f.ctx).catch(error => error);
+    expect(failure).toBeInstanceOf(LinkedInCommentsError);
+    expect(failure).toMatchObject({ reason: 'reconnect' });
+    expect(failure.message).not.toContain('provider detail must not leak');
+  });
+
+  it.each([429, 500, 503])('marks a %s answer as unclear and retryable', async status => {
+    const f = commentFixture({ status, body: null });
+    await expect(f.adapter.comments(urn, f.ctx)).rejects.toMatchObject({ reason: 'unclear' });
+  });
+
+  it('marks network and malformed answers as unclear', async () => {
+    const network = commentFixture();
+    network.transport.mockRejectedValueOnce(new Error('synthetic network failure'));
+    await expect(network.adapter.comments(urn, network.ctx)).rejects.toMatchObject({ reason: 'unclear' });
+    for (const body of [{}, { elements: 'not-an-array' }]) {
+      const malformed = commentFixture({ status: 200, body });
+      await expect(malformed.adapter.comments(urn, malformed.ctx)).rejects.toMatchObject({ reason: 'unclear' });
+    }
+  });
+
+  it('labels unknown or missing actors as another author and skips incomplete elements', async () => {
+    const f = commentFixture({ status: 200, body: {
+      paging: { total: 'not-a-number' },
+      elements: [
+        { id: '1', actor: 'urn:li:group:unexpected', message: { text: 'Unknown actor' } },
+        { id: '2', message: { text: 'Missing actor' } },
+        { actor: 'urn:li:person:A8xe03Qt10', message: { text: 'Missing id' } },
+        { id: '4', actor: 'urn:li:person:A8xe03Qt10', message: {} },
+      ],
+    } });
+    await expect(f.adapter.comments(urn, f.ctx)).resolves.toMatchObject({
+      comments: [{ id: '1', from: 'other', text: 'Unknown actor' }, { id: '2', from: 'other', text: 'Missing actor' }],
+      total: null,
+    });
   });
 
   it('does nothing while switched off and refuses an invalid URN before resolving an account', async () => {
@@ -181,16 +213,20 @@ describe('LinkedIn first-level post comments', () => {
     expect(transport).not.toHaveBeenCalled();
     expect(resolveAccount).not.toHaveBeenCalled();
     const f = commentFixture();
-    await expect(f.adapter.comments('urn:li:comment:123', f.ctx)).rejects.toThrow(/valid post/);
+    await expect(f.adapter.comments('urn:li:comment:123', f.ctx)).rejects.toMatchObject({ reason: 'no_post_reference' });
     expect(f.transport).not.toHaveBeenCalled();
     expect(f.resolveAccount).not.toHaveBeenCalled();
     await expect(linkedinAdapter.comments(urn, { referenceKey: 'comments-default-off' })).rejects.toBeInstanceOf(AdapterNotEnabled);
   });
 
-  it('never calls the transport when the reviewed permit refuses the read', async () => {
+  it('marks account resolution and permit refusal as reconnect without calling the transport', async () => {
+    const unresolved = commentFixture();
+    unresolved.resolveAccount.mockRejectedValueOnce(new Error('registry unavailable'));
+    await expect(unresolved.adapter.comments(urn, unresolved.ctx)).rejects.toMatchObject({ reason: 'reconnect' });
+    expect(unresolved.transport).not.toHaveBeenCalled();
     const f = commentFixture();
     f.permit.mockResolvedValueOnce(false);
-    await expect(f.adapter.comments(urn, f.ctx)).rejects.toThrow(/Reconnect the Page/);
+    await expect(f.adapter.comments(urn, f.ctx)).rejects.toMatchObject({ reason: 'reconnect' });
     expect(f.transport).not.toHaveBeenCalled();
   });
 });

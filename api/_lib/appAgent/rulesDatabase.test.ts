@@ -204,6 +204,7 @@ describe('review round 1 (migration 20261116900000)', () => {
     await q('insert into records(id,model_id,data) values($1,$2,$3)', [client, await model('clients'), JSON.stringify({ client_name: 'Stop client', phone_number: '+966502222222' })]);
     const chatRecord = uuid(601);
     await q('insert into records(id,model_id,data) values($1,$2,$3)', [chatRecord, await model('chats'), JSON.stringify({ client_link: client, wid: '966502222222@c.us' })]);
+    await q('update app_wa_agent_projects set enabled=true');
     await as(PEOPLE.manager, () => call('app_wa_agent_emergency', true));
     for (const id of ['m-stop-1', 'm-stop-2']) {
       await q(`insert into chat_messages(id,device_id,chat_wid,conversation_record_id,flow,kind,body) values($1,'app_sales','966502222222@c.us',$2,'in','text','hello?')`, [id, chatRecord]);
@@ -248,5 +249,62 @@ describe('only what differs from the defaults is stored (RV-1)', () => {
     await as(PEOPLE.manager, () => call('app_wa_agent_rules_save', rulesPayload(back), null, v2));
     expect(await scalar('select rules from app_wa_agent_rule_settings')).toEqual({});
     expect(await scalar(`select app_private.wa_agent_rules_compact($1::jsonb)`, [JSON.stringify({ greeting: readAssistantRules({}).greeting, broker: { enabled: true, words: [] }, signals: { person_ask: [] }, lines: { handover_ar: '' } })])).toEqual({});
+  });
+});
+
+describe('the stop hands over only where the assistant would have answered (BW-2a)', () => {
+  let n = 700;
+  /** A client and chat with one inbound message enqueued while stopped; returns whether a person got the chat. */
+  async function writesWhileStopped(setup: (chat: string, client: string) => Promise<void>) {
+    const model = (name: string) => scalar<string>('select id from models where name=$1', [name]);
+    const k = n++;
+    const digits = `9665030${String(k).padStart(5, '0')}`;
+    const chat = `${digits}@c.us`;
+    const client = uuid(k);
+    await q('insert into records(id,model_id,data) values($1,$2,$3)', [client, await model('clients'), JSON.stringify({ client_name: `C${k}`, phone_number: `+${digits}` })]);
+    const record = uuid(k + 1000);
+    await q('insert into records(id,model_id,data) values($1,$2,$3)', [record, await model('chats'), JSON.stringify({ client_link: client, wid: chat })]);
+    await q(`insert into app_wa_agent_conversations(session,chat_wid,client_id,last_inbound,status) values('app_sales',$1,$2,now()-interval '1 hour','active')`, [chat, client]);
+    // The one-call save test approved no project; an approved one is part of «would have answered».
+    await q('update app_wa_agent_projects set enabled=true');
+    await setup(chat, client);
+    await q('update app_wa_agent_policy set runtime_enabled=false');
+    const before = await scalar<number>('select stop_handovers from app_wa_agent_policy');
+    const id = `m-bw2a-${k}`;
+    await q(`insert into chat_messages(id,device_id,chat_wid,conversation_record_id,flow,kind,body) values($1,'app_sales',$2,$3,'in','text','hello?')`, [id, chat, record]);
+    await db.exec('SET ROLE service_role');
+    try { await call('app_wa_agent_enqueue', 'app_sales', id); } finally { await db.exec('RESET ROLE'); }
+    const handed = (await scalar<number>('select stop_handovers from app_wa_agent_policy')) > before;
+    await q('update app_wa_agent_policy set runtime_enabled=true');
+    return { handed, status: await scalar<string>('select status from app_wa_agent_conversations where chat_wid=$1', [chat]) };
+  }
+  it('hands over an ordinary chat', async () => {
+    expect(await writesWhileStopped(async () => {})).toEqual({ handed: true, status: 'human' });
+  });
+  it('not a customer who opted out on another line', async () => {
+    expect((await writesWhileStopped(async (_chat, client) => {
+      await q(`insert into app_wa_agent_conversations(session,chat_wid,client_id,last_inbound,status) values('app_second','other@c.us',$1,now(),'stopped')`, [client]);
+    })).handed).toBe(false);
+  });
+  it('not a chat paused by a person', async () => {
+    expect(await writesWhileStopped(async (chat) => { await q(`update app_wa_agent_conversations set status='paused' where chat_wid=$1`, [chat]); })).toEqual({ handed: false, status: 'paused' });
+  });
+  it('not a chat at the reply limit', async () => {
+    expect((await writesWhileStopped(async (chat) => { await q(`update app_wa_agent_conversations set turns=999 where chat_wid=$1`, [chat]); })).handed).toBe(false);
+  });
+  it('not outside the reply hours', async () => {
+    const config = await scalar<Record<string, unknown>>('select config from app_wa_agent_policy');
+    const result = await writesWhileStopped(async () => {
+      await q(`update app_wa_agent_policy set config=config||'{"schedule_mode":"inside_hours","work_days":[],"start_hour":9,"end_hour":18}'::jsonb`);
+    });
+    await q('update app_wa_agent_policy set config=$1::jsonb', [JSON.stringify(config)]);
+    expect(result.handed).toBe(false);
+  });
+  it('copies the one send check exactly, without the stop', async () => {
+    const block = await scalar<string>(`select pg_get_functiondef('app_private.wa_agent_block(text,text,timestamptz,boolean,boolean)'::regprocedure)`);
+    const copy = await scalar<string>(`select pg_get_functiondef('app_private.wa_agent_block_unstopped(text,text,timestamptz,boolean,boolean)'::regprocedure)`);
+    const expected = block.replace('app_private.wa_agent_block(', 'app_private.wa_agent_block_unstopped(')
+      .replace("IF p IS NULL OR NOT coalesce(live,false) THEN RETURN 'emergency_stop'; END IF;", "IF p IS NULL THEN RETURN 'emergency_stop'; END IF; -- copied without the emergency stop (20261116900100)");
+    expect(copy).toBe(expected);
   });
 });

@@ -26,6 +26,7 @@ if (!import.meta.env.DEV) throw new Error('The assistant settings preview is dev
  *   ?projects=none           no project yet (the empty state)
  *   ?stopped=1               the emergency stop is on (with ?late=2: two follow-ups fell due meanwhile)
  *   ?stopfail=1              the emergency stop fails
+ *   ?rowfail=1               the review list's actions fail (with ?feed=1)
  * The screen sits in the app's real frame classes (AppLayout's outer box and main, appFrame.ts) and the real
  * WhatsApp settings tab shell, so sticky parts behave as in the app.
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
@@ -94,13 +95,17 @@ function Preview() {
     setSettings((s) => ({ ...s, policy: { ...s.policy, runtime_enabled: !stop, late_followups: stop ? s.policy.late_followups : 0 } }));
     return { cancelled_replies: stop ? 2 : 0 };
   };
+  const rowAction = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    if (params.get('rowfail') === '1') throw new Error(ar ? 'لم يتم: تعذّر الاتصال. لم يتغير شيء، حاول مرة أخرى.' : 'Not done: the connection failed. Nothing changed; try again.');
+  };
   return <MemoryRouter initialEntries={['/settings/whatsapp?tab=ai']}>
     <div className={APP_FRAME_CLASS} data-frame="app">
       <div className="main-content">
         <main className={APP_MAIN_CLASS}>
           <SettingsTabsShell titleAr="واتساب" titleEn="WhatsApp" descAr="خطوط الشركة وقوالبها ووسومها ورسائلها الجماعية ومساراتها." descEn="The company lines, templates, tags, broadcasts and flows." icon={Bot} color="#6B4226"
             tabs={[{ id: 'ai', page: 'settings_whatsapp', ar: 'مساعد واتساب', en: 'WhatsApp assistant', icon: Bot,
-              render: () => <AssistantSettingsScreen settings={settings} feed={feed} ai={AI_FACTS} ar={ar} onSave={save} onEmergency={emergency} onReview={async () => { }} onControl={async () => { }} onResolve={async () => { }} /> }]} />
+              render: () => <AssistantSettingsScreen settings={settings} feed={feed} ai={AI_FACTS} ar={ar} onSave={save} onEmergency={emergency} onReview={rowAction} onControl={rowAction} onResolve={rowAction} /> }]} />
         </main>
       </div>
     </div>

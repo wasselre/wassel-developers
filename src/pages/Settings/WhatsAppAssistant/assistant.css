@@ -167,6 +167,7 @@
 .wa-details > .wa-facts { margin-block-start: var(--standard-space-8); }
 .wa-save__actions { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); justify-content: flex-end; }
 @media (max-width: 767px) {
-  .wa-save__actions { display: grid; }
+  .wa-save__actions { display: grid; grid-template-columns: 1fr; justify-content: stretch; }
+  .wa-save__actions > * { width: 100%; }
   .wa-save__actions .standard-button { width: 100%; min-height: 48px; }
 }

@@ -11,7 +11,7 @@ const CHAIN = [
   '_manychat_inbox.sql', '_manychat_automatic_links.sql', '_manychat_inbox_previews.sql', '_manychat_cloud_collector.sql', '_workspaces_access.sql',
   '_manychat_notifications.sql', '_sales_inventory_access.sql', '_retire_legacy_access.sql', '_level_zero_coverage.sql', '_level_zero_response.sql',
   '_level_zero_next_action.sql', '_level_zero_journey.sql', '_sales_remove_offers_and_payment_followup.sql', '_sales_schedules_service_rules.sql',
-  '_sales_duty_roster.sql', '_assistant_settings.sql', '_whatsapp_line_state.sql', '_assistant_waits_for_line.sql', '_assistant_rules.sql', '_assistant_rules_fixes.sql',
+  '_sales_duty_roster.sql', '_assistant_settings.sql', '_whatsapp_line_state.sql', '_assistant_waits_for_line.sql', '_assistant_rules.sql', '_assistant_rules_fixes.sql', '_assistant_stop_handover_checks.sql',
 ];
 
 const FOUNDATION = `

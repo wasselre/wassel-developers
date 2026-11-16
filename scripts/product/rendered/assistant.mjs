@@ -236,8 +236,10 @@ async function checkScreen(page, origin, width, lang) {
   const reason = await page.locator('.wa-save').textContent();
   if (!(lang === 'ar' ? /لم يتغير شيء بعد/ : /Nothing has changed yet/).test(reason)) throw new Error(`${label}: the disabled save does not say why`);
   if (isPhone(width)) {
-    const h = (await page.locator('.wa-save button[data-tone="main"]').boundingBox()).height;
-    if (h < 48 || h > 52) throw new Error(`${label}: the phone save button is ${h}px, not 48-52`);
+    const box = await page.locator('.wa-save button[data-tone="main"]').boundingBox();
+    const bar = await page.locator('.wa-save').boundingBox();
+    if (box.height < 48 || box.height > 52) throw new Error(`${label}: the phone save button is ${box.height}px, not 48-52`);
+    if (box.width < bar.width - 2 * 16 - 2) throw new Error(`${label}: the phone save button is not full width (${box.width} of ${bar.width})`);
   }
   await checkSticky(page, width, label);
   console.log(`ok ${label}: the save bar and the try panel stay on screen inside the app frame`);
@@ -313,9 +315,18 @@ async function checkFailure(page, origin, width) {
   await alert.waitFor({ state: 'visible' });
   const box = await alert.boundingBox();
   if (!box || box.y < 0 || box.y > (isPhone(width) ? 844 : 900)) throw new Error(`${label}: the failure is not on screen`);
-  if (!await page.locator('.wa-save').getByRole('button', { name: 'إعادة المحاولة' }).count()) throw new Error(`${label}: no «إعادة المحاولة» beside the failure`);
+  if ((await page.locator('.wa-save button').count()) !== 1 || !await page.locator('.wa-save').getByRole('button', { name: 'إعادة المحاولة' }).count()) throw new Error(`${label}: the failure does not leave exactly one action, «إعادة المحاولة»`);
+  await page.waitForTimeout(300);
+  if (await page.locator('.wa-save button[data-result="saved"]').count() || await page.locator('.wa-save [role="status"]').filter({ hasText: 'تم الحفظ' }).count()) throw new Error(`${label}: a failed save shows «تم الحفظ»`);
   if (await page.locator('#wa-talks').getByRole('textbox', { name: 'الاسم بالعربية' }).inputValue() !== 'نور') throw new Error(`${label}: the draft was lost`);
-  console.log(`ok ${label}: the failure shows in the save bar with a retry and keeps the draft`);
+  console.log(`ok ${label}: the failure shows in the save bar with one retry, never «تم الحفظ», and keeps the draft`);
+  await open(page, origin, width, '?feed=1&rowfail=1');
+  const pause = page.getByRole('button', { name: 'إيقاف في هذه المحادثة' });
+  await pause.click();
+  const rowAlert = page.locator('#wa-review .wa-list__item').filter({ has: pause }).locator('[role="alert"]');
+  await rowAlert.waitFor({ state: 'visible' });
+  if (!(await rowAlert.textContent()).includes('لم يتم')) throw new Error(`${label}: a failed pause in a chat is not said beside it`);
+  console.log(`ok assistant-rowfail-${width}: a failed review-list action is said beside its row`);
 }
 
 async function checkStop(page, origin, width) {
@@ -323,10 +334,10 @@ async function checkStop(page, origin, width) {
   await page.getByRole('button', { name: 'إيقاف المساعد الآن' }).click();
   await page.getByRole('button', { name: 'إعادة تشغيل المساعد' }).waitFor({ state: 'visible' });
   const top = await page.locator('.wa-assistant__top').textContent();
-  if (!top.includes('الإيقاف الطارئ مفعّل') || !top.includes('أوقفنا المساعد. ألغينا 2 ردود مجهزة')) throw new Error('assistant-stop: the top does not say what the stop did');
+  if (!top.includes('الإيقاف الطارئ مفعّل') || !top.includes('أوقفنا المساعد. ألغينا ردّين مجهزين')) throw new Error('assistant-stop: the top does not say what the stop did');
   console.log(`ok assistant-stop-${width}: ${await checkBasics(page, `assistant-stop-${width}`, width, 1)}`);
   await open(page, origin, width, '?stopped=1&late=2');
-  if (!await page.getByRole('button', { name: 'إعادة التشغيل وإرسال 2 متابعات متأخرة' }).count() || !await page.getByRole('button', { name: 'إعادة التشغيل دون المتأخرة' }).count()) throw new Error('assistant-restart: late follow-ups are not asked about');
+  if (!await page.getByRole('button', { name: 'إعادة التشغيل وإرسال متابعتين متأخرتين' }).count() || !await page.getByRole('button', { name: 'إعادة التشغيل دون المتأخرة' }).count()) throw new Error('assistant-restart: late follow-ups are not asked about');
   if (!(await page.locator('.wa-assistant__top').textContent()).includes('كتب عميل واحد أثناء الإيقاف')) throw new Error('assistant-restart: who wrote meanwhile is not said');
   console.log(`ok assistant-restart-${width}: ${await checkBasics(page, `assistant-restart-${width}`, width, 1)}`);
   await open(page, origin, width, '?stopfail=1');

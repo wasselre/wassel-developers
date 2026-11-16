@@ -97,11 +97,12 @@ export default function WhatsAppAiPage() {
       p_rules: rulesPart && changes.rules ? rulesPayload(draft.rules) : rulesPart ? {} : null, p_followups: rulesPart && changes.wording ? draft.wording : null, p_rules_version: draft.rules.version,
     });
   }, 'save');
-  const quiet = (fn: () => Promise<unknown>) => act(fn, 'save').then(() => undefined).catch(() => undefined);
+  // A review-list action rejects with its message; the screen shows it beside that row.
+  const row = (fn: () => Promise<unknown>) => act(fn, 'stop').then(() => undefined);
   return <AssistantSettingsScreen settings={settings} feed={feed} ai={AI_FACTS} ar={ar} busy={busy}
     onSave={save}
     onEmergency={(stop, late) => act(() => call<EmergencyResult>('app_wa_agent_emergency', late ? { p_stop: stop, p_late_followups: late } : { p_stop: stop }), 'stop')}
-    onReview={(id, action, answer) => quiet(() => call('app_wa_agent_review', { p_id: id, p_action: action, p_answer: answer ?? null }))}
-    onResolve={(id, note) => quiet(() => call('app_wa_agent_resolve', { p_id: id, p_note: note }))}
-    onControl={(session, chat, action) => quiet(() => call('app_wa_agent_control', { p_session: session, p_chat: chat, p_action: action }))} />;
+    onReview={(id, action, answer) => row(() => call('app_wa_agent_review', { p_id: id, p_action: action, p_answer: answer ?? null }))}
+    onResolve={(id, note) => row(() => call('app_wa_agent_resolve', { p_id: id, p_note: note }))}
+    onControl={(session, chat, action) => row(() => call('app_wa_agent_control', { p_session: session, p_chat: chat, p_action: action }))} />;
 }

@@ -101,6 +101,13 @@ export function saveProblem(d: Draft, t: T, changes: Changes): string | null {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/** An Arabic count with its noun: [one, two, three to ten, eleven and more]. */
+export function arabicCount(n: number, [one, two, few, many]: [string, string, string, string]): string {
+  if (n === 1) return one;
+  if (n === 2) return two;
+  return n >= 3 && n <= 10 ? `${n} ${few}` : `${n} ${many}`;
+}
+
 /** What the emergency stop did, for the line under it. */
 export interface EmergencyResult { cancelled_replies?: number; dropped_followups?: number }
 
@@ -129,7 +136,7 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
   const [stopNote, setStopNote] = useState('');
   const [stopError, setStopError] = useState('');
   const [openProject, setOpenProject] = useState('');
-  const [saved, setSaved] = useState(false);
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
   // New settings from the server (after a save or a reload) replace the draft; the first render keeps a restored one.
@@ -170,16 +177,23 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
   }, [dirty]);
   const save = async () => {
     setSaveError('');
-    try { await onSave(draft, changes); setSaved(true); }
-    catch (e) { setSaveError(e instanceof Error ? e.message : String(e)); }
+    // A failure is said in the save bar and rethrown, so the button never shows «تم الحفظ» for it.
+    try { await onSave(draft, changes); }
+    catch (e) { setSaveError(e instanceof Error ? e.message : String(e)); throw e; }
   };
+  /** A review-list action: its failure is said next to its own row, never silently (BW-8). */
+  const rowAct = async (key: string, fn: () => Promise<void>) => {
+    setRowErrors((e) => ({ ...e, [key]: '' }));
+    try { await fn(); } catch (e) { setRowErrors((x) => ({ ...x, [key]: e instanceof Error ? e.message : String(e) })); }
+  };
+  const rowError = (key: string) => rowErrors[key] ? <p role="alert" className="wa-problem" data-wide="">{rowErrors[key]}</p> : null;
   const emergency = async (stop: boolean, late?: 'send' | 'drop') => {
     setStopError(''); setStopNote('');
     try {
       const result = await onEmergency(stop, late);
       const n = result?.cancelled_replies ?? 0;
       setStopNote(stop
-        ? t(`We stopped the assistant. We cancelled ${n} prepared ${n === 1 ? 'reply' : 'replies'}.`, n === 0 ? 'أوقفنا المساعد. لم يكن هناك ردود مجهزة.' : n === 1 ? 'أوقفنا المساعد. ألغينا رداً مجهزاً واحداً.' : `أوقفنا المساعد. ألغينا ${n} ردود مجهزة.`)
+        ? t(`We stopped the assistant. We cancelled ${n} prepared ${n === 1 ? 'reply' : 'replies'}.`, n === 0 ? 'أوقفنا المساعد. لم يكن هناك ردود مجهزة.' : `أوقفنا المساعد. ألغينا ${arabicCount(n, ['رداً مجهزاً واحداً', 'ردّين مجهزين', 'ردود مجهزة', 'رداً مجهزاً'])}.`)
         : late === 'drop' ? t('We started the assistant again and dropped the late follow-ups.', 'أعدنا تشغيل المساعد وألغينا المتابعات المتأخرة.')
           : t('We started the assistant again.', 'أعدنا تشغيل المساعد.'));
     } catch (e) {
@@ -230,14 +244,14 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
           ? <Button tone="secondary" busy={busy} disabledReason={settings.can_stop ? undefined : t('The emergency stop needs its own permission.', 'الإيقاف الطارئ يحتاج صلاحية خاصة به.')} onClick={() => emergency(true)}>{t('Stop the assistant now', 'إيقاف المساعد الآن')}</Button>
           : late > 0
             ? <>
-              <Button tone="secondary" busy={busy} disabledReason={settings.can_stop ? undefined : t('Starting it again needs the emergency stop permission.', 'إعادة التشغيل تحتاج صلاحية الإيقاف الطارئ.')} onClick={() => emergency(false, 'send')}>{t(`Start again and send ${late} late follow-ups`, `إعادة التشغيل وإرسال ${late} متابعات متأخرة`)}</Button>
+              <Button tone="secondary" busy={busy} disabledReason={settings.can_stop ? undefined : t('Starting it again needs the emergency stop permission.', 'إعادة التشغيل تحتاج صلاحية الإيقاف الطارئ.')} onClick={() => emergency(false, 'send')}>{t(`Start again and send ${late} late follow-up${late === 1 ? '' : 's'}`, `إعادة التشغيل وإرسال ${arabicCount(late, ['متابعة متأخرة واحدة', 'متابعتين متأخرتين', 'متابعات متأخرة', 'متابعة متأخرة'])}`)}</Button>
               <Button tone="quiet" busy={busy} disabledReason={settings.can_stop ? undefined : t('Starting it again needs the emergency stop permission.', 'إعادة التشغيل تحتاج صلاحية الإيقاف الطارئ.')} onClick={() => emergency(false, 'drop')}>{t('Start again without them', 'إعادة التشغيل دون المتأخرة')}</Button>
             </>
             : <Button tone="secondary" busy={busy} disabledReason={settings.can_stop ? undefined : t('Starting it again needs the emergency stop permission.', 'إعادة التشغيل تحتاج صلاحية الإيقاف الطارئ.')} onClick={() => emergency(false)}>{t('Start the assistant again', 'إعادة تشغيل المساعد')}</Button>}
         <p className="wa-note">{running
-          ? t('Stops every reply and follow-up at once and cancels replies already prepared. Customers who write meanwhile go to their sales owner.', 'يوقف كل الردود والمتابعات فوراً ويلغي الردود المجهزة. ومن يكتب أثناء الإيقاف تذهب محادثته إلى مسؤول المبيعات.')
-          : t('Customers who write now go to their sales owner with a task; the assistant does not answer them later.', 'من يكتب الآن تذهب محادثته إلى مسؤول المبيعات بمهمة، ولا يرد عليه المساعد لاحقاً.')}</p>
-        {wroteWhileStopped > 0 && <p className="wa-note">{t(`${wroteWhileStopped} customers wrote while it was stopped; their chats went to their sales owners.`, wroteWhileStopped === 1 ? 'كتب عميل واحد أثناء الإيقاف، فذهبت محادثته إلى مسؤوله.' : `كتب ${wroteWhileStopped} عملاء أثناء الإيقاف، فذهبت محادثاتهم إلى مسؤوليهم.`)}</p>}
+          ? t('Stops every reply and follow-up at once and cancels replies already prepared. A customer the assistant would have answered meanwhile goes to their sales owner.', 'يوقف كل الردود والمتابعات فوراً ويلغي الردود المجهزة. ومن يكتب أثناء الإيقاف وكان المساعد سيرد عليه تذهب محادثته إلى مسؤول المبيعات.')
+          : t('A customer the assistant would have answered goes to their sales owner with a task now; the assistant does not answer them later.', 'من يكتب الآن وكان المساعد سيرد عليه تذهب محادثته إلى مسؤول المبيعات بمهمة، ولا يرد عليه المساعد لاحقاً.')}</p>
+        {wroteWhileStopped > 0 && <p className="wa-note">{t(`${wroteWhileStopped} customers wrote while it was stopped; their chats went to their sales owners.`, wroteWhileStopped === 1 ? 'كتب عميل واحد أثناء الإيقاف، فذهبت محادثته إلى مسؤوله.' : `كتب ${arabicCount(wroteWhileStopped, ['عميل واحد', 'عميلان', 'عملاء', 'عميلاً'])} أثناء الإيقاف، فذهبت محادثاتهم إلى مسؤوليهم.`)}</p>}
         {stopNote && <p role="status" className="wa-done">{stopNote}</p>}
         {stopError && <p role="alert" className="wa-problem">{stopError}</p>}
       </div>
@@ -442,21 +456,24 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
                 {x.kind === 'preferences' && <ul data-wide="" className="wa-note">{preferenceReviewLines((x.payload.changes ?? {}) as Record<string, unknown>, ar).map((line) => <li key={line}>{line}</li>)}</ul>}
                 {x.status === 'answered' ? <p className="wa-note">{t('Answer saved, waiting to be sent', 'تم حفظ الإجابة، بانتظار الإرسال')}</p> : <div className="wa-row" data-wide="">
                   {x.kind === 'question' && <><TextField label={t('Verified answer', 'الإجابة الموثقة')} value={answers[x.id] ?? ''} textarea rows={2} onChange={(v) => setAnswers((a) => ({ ...a, [x.id]: v }))} />
-                    <Button tone="secondary" disabledReason={answers[x.id]?.trim() ? undefined : t('Write the answer first.', 'اكتب الإجابة أولاً.')} onClick={() => onReview(x.id, 'answer', answers[x.id])}>{t('Save the answer', 'حفظ الإجابة')}</Button></>}
-                  <Button tone="quiet" onClick={() => onReview(x.id, 'handled')}>{t('Mark reviewed', 'تمت المراجعة')}</Button>
+                    <Button tone="secondary" disabledReason={answers[x.id]?.trim() ? undefined : t('Write the answer first.', 'اكتب الإجابة أولاً.')} onClick={() => rowAct(x.id, () => onReview(x.id, 'answer', answers[x.id]))}>{t('Save the answer', 'حفظ الإجابة')}</Button></>}
+                  <Button tone="quiet" onClick={() => rowAct(x.id, () => onReview(x.id, 'handled'))}>{t('Mark reviewed', 'تمت المراجعة')}</Button>
                 </div>}
+                {rowError(x.id)}
               </li>)}
               {feed.conversations.map((c) => <li key={c.session + c.chat_wid} className="wa-list__item">
                 <a className="wa-reason" href={`/model/clients/${c.client_id}`}>{t('Client record', 'سجل العميل')}</a>
                 <span>{t(`${c.turns} replies`, `${c.turns} ردود`)}</span>
-                <Button tone="secondary" onClick={() => onControl(c.session, c.chat_wid, c.status === 'active' ? 'pause' : 'resume')}>{c.status === 'active' ? t('Pause in this chat', 'إيقاف في هذه المحادثة') : t('Resume for future messages', 'استئناف للرسائل القادمة')}</Button>
+                <Button tone="secondary" onClick={() => rowAct(c.session + c.chat_wid, () => onControl(c.session, c.chat_wid, c.status === 'active' ? 'pause' : 'resume'))}>{c.status === 'active' ? t('Pause in this chat', 'إيقاف في هذه المحادثة') : t('Resume for future messages', 'استئناف للرسائل القادمة')}</Button>
+                {rowError(c.session + c.chat_wid)}
               </li>)}
               {feed.deliveries.map((d) => <li key={d.id} className="wa-list__item">
                 <a className="wa-reason" href={`/model/clients/${d.client_id}`}>{d.reconcile_error ? t('Check the chat history', 'راجع سجل المحادثة') : t('A reply may not have arrived: check the chat before anything else', 'قد لا يكون الرد وصل: راجع المحادثة قبل أي شيء')}</a>
                 {onResolve && <div className="wa-row" data-wide="">
                   <TextField label={t('Review note', 'ملاحظة المراجعة')} value={notes[d.id] ?? ''} onChange={(v) => setNotes((n) => ({ ...n, [d.id]: v }))} />
-                  <Button tone="secondary" disabledReason={notes[d.id]?.trim() ? undefined : t('Write a note first.', 'اكتب ملاحظة أولاً.')} onClick={() => onResolve(d.id, notes[d.id]!)}>{t('Stop it and pause the assistant here', 'إيقافها وإيقاف المساعد هنا')}</Button>
+                  <Button tone="secondary" disabledReason={notes[d.id]?.trim() ? undefined : t('Write a note first.', 'اكتب ملاحظة أولاً.')} onClick={() => rowAct(d.id, () => onResolve(d.id, notes[d.id]!))}>{t('Stop it and pause the assistant here', 'إيقافها وإيقاف المساعد هنا')}</Button>
                 </div>}
+                {rowError(d.id)}
               </li>)}
               {feed.jobs.length > 0 && <li className="wa-list__item"><span>{t(`${feed.jobs.length} replies could not be prepared and need a look`, `${feed.jobs.length} ردود تعذر تجهيزها وتحتاج مراجعة`)}</span></li>}
             </ul>}
@@ -476,8 +493,8 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
           : <p className={problem && dirty ? 'wa-problem' : 'wa-note'} role={problem && dirty ? 'alert' : undefined}>{dirty ? problem ?? t('Unsaved changes, kept on this device until you save.', 'تغييرات لم تُحفظ، محفوظة على هذا الجهاز حتى تحفظها.') : t('Everything is saved.', 'كل شيء محفوظ.')}</p>}
       </div>
       <div className="wa-save__actions">
-        {saveError && <Button tone="secondary" disabled={busy} onClick={save}>{t('Try again', 'إعادة المحاولة')}</Button>}
-        <Button tone="main" savable result={saved ? 'saved' : undefined} onResultEnd={() => setSaved(false)} disabledReason={saveReason} busy={busy} onClick={save}>{t('Save changes', 'حفظ التغييرات')}</Button>
+        {/* One action: after a failure the same button says «إعادة المحاولة». */}
+        <Button tone="main" savable disabledReason={saveError ? undefined : saveReason} busy={busy} onClick={save}>{saveError ? t('Try again', 'إعادة المحاولة') : t('Save changes', 'حفظ التغييرات')}</Button>
       </div>
     </div>}
   </div>;

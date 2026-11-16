@@ -1,5 +1,16 @@
 {
   "mode": "warn",
   "since": "20261111171000",
-  "accepted": []
+  "accepted": [
+    {
+      "file": "20261116900000_assistant_rules_fixes.sql",
+      "object": "public.app_wa_agent_emergency",
+      "reason": "Sales V1 S4: (boolean) replaced by (boolean, text DEFAULT NULL) in the same file; the running app calls it with p_stop only, which the new signature serves. Reviewed by the S4 release-verifier (RV-4)."
+    },
+    {
+      "file": "20261116900000_assistant_rules_fixes.sql",
+      "object": "app_private.wa_agent_emergency",
+      "reason": "Sales V1 S4: the private body behind public.app_wa_agent_emergency, replaced with the same default argument; nothing else calls it."
+    }
+  ]
 }

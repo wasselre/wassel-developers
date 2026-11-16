@@ -22,11 +22,23 @@ import {
 } from './standardParts';
 
 /** A setting's old or new value in words: never raw JSON (R17-U-11). */
-function settingValue(v: unknown, isAr: boolean): string {
+function settingValue(v: unknown, isAr: boolean, key = ''): string {
   if (v === null || v === undefined || v === '') return isAr ? 'فارغ' : 'empty';
+  // PR-UI-4: an amount reads «50,000 ريال» (B6.2).
+  if (key === 'legal_exemption_limit') return procMoney(v, isAr ? 'ar' : 'en');
   if (typeof v === 'boolean') return v ? (isAr ? 'نعم' : 'yes') : (isAr ? 'لا' : 'no');
   if (typeof v === 'object') return Object.entries(v as Record<string, unknown>).map(([k, x]) => `${k}: ${String(x)}`).join('، ');
   return String(v);
+}
+
+/**
+ * PR-UI-4: the stored limit ("50000.00") shown with thousands separators and no empty halalas ("50,000"); the save
+ * reads it back through asciiNumber, which drops the separators, so the same number is sent.
+ */
+function limitText(value: string | null): string {
+  if (value === null || value === '') return '';
+  const n = Number(value);
+  return Number.isFinite(n) ? new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(n) : value;
 }
 
 type Prefix = 'order_prefix' | 'request_prefix' | 'package_prefix' | 'receipt_prefix';
@@ -43,7 +55,7 @@ export default function SettingsPage() {
   const [saved, setSaved] = useState(false);
   const action = useProcAction();
   useEffect(() => {
-    if (data) setF({ legal_exemption_limit: data.legal_exemption_limit ?? '', single_source_reason_required: data.single_source_reason_required, default_vat_rate: data.default_vat_rate,
+    if (data) setF({ legal_exemption_limit: limitText(data.legal_exemption_limit), single_source_reason_required: data.single_source_reason_required, default_vat_rate: data.default_vat_rate,
       order_prefix: data.order_prefix, request_prefix: data.request_prefix, package_prefix: data.package_prefix, receipt_prefix: data.receipt_prefix });
   }, [data]);
   const status: ScreenStatus = !data ? (loaded.error ? 'failed' : 'loading') : 'ready';
@@ -79,6 +91,7 @@ export default function SettingsPage() {
               ? t(`شروط الشراء القياسية المعتمدة حالياً: النسخة ${data.standard_terms.version}.`, `Approved standard purchase terms now: version ${data.standard_terms.version}.`)
               : t('لا توجد لدى الشؤون القانونية شروط شراء قياسية معتمدة بعد، فلا يُعفى أي أمر.', 'Legal has no approved standard purchase terms yet, so no order is exempt.')}</Note>
             <TextField label={t('حد الإعفاء شامل الضريبة (ريال)', 'Exemption limit, total with VAT (SAR)')} value={f.legal_exemption_limit} inputMode="decimal" dir="ltr"
+              suffix={t('ريال', 'SAR')}
               onChange={(v) => setF({ ...f, legal_exemption_limit: v })}
               hint={f.legal_exemption_limit.trim()
                 ? t(`الأمر على الشروط القياسية الحالية وإجماليه حتى ${procMoney(asciiNumber(f.legal_exemption_limit), 'ar')} يُعفى تلقائياً؛ غيره يذهب للشؤون القانونية.`, `An order on the current standard terms with a total up to ${procMoney(asciiNumber(f.legal_exemption_limit), 'en')} is exempt automatically; any other goes to Legal.`)
@@ -124,7 +137,7 @@ export default function SettingsPage() {
           {data.history.length === 0 && <p className="proc-std-quiet">{t('لا تغييرات بعد. يظهر هنا كل تغيير في الإعدادات ومن غيّره.', 'No changes yet. Every change to the settings, and who made it, appears here.')}</p>}
           {data.history.length > 0 && <ul className="proc-std-lines">{data.history.map((h, i) => <li key={i}>
             <When value={h.at} /> · {personName(h.by, isAr)} · {word(HISTORY_ACTION, h.action, isAr)}
-            {Object.entries(h.details ?? {}).map(([k, v]) => <span key={k}> · {word(SETTING_WORDS, k, isAr)}: <bdi>{settingValue((v as { from?: unknown })?.from, isAr)}</bdi> {changeArrow(isAr)} <bdi>{settingValue((v as { to?: unknown })?.to, isAr)}</bdi></span>)}{h.reason ? ` · ${h.reason}` : ''}
+            {Object.entries(h.details ?? {}).map(([k, v]) => <span key={k}> · {word(SETTING_WORDS, k, isAr)}: <bdi>{settingValue((v as { from?: unknown })?.from, isAr, k)}</bdi> {changeArrow(isAr)} <bdi>{settingValue((v as { to?: unknown })?.to, isAr, k)}</bdi></span>)}{h.reason ? ` · ${h.reason}` : ''}
           </li>)}</ul>}
         </Card>
         {narrow && <PhoneBottom>{saveButton}</PhoneBottom>}

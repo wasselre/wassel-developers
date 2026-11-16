@@ -271,6 +271,16 @@ async function checkToday(page, origin, width) {
   const wanted = ['/procurement/approvals', '/procurement/requests', '/procurement/orders', '/procurement/packages'];
   for (const href of wanted) if (!links.some((link) => link.href === href)) throw new Error(`${label}: no counter links to ${href} (${links.map((l) => l.href).join(', ')})`);
   if (links.some((link) => !SECTIONS.some((s) => link.href === `/procurement/${s.id}`))) throw new Error(`${label}: a counter links outside the sections`);
+  // PR-BW-6: each order not issued yet opens that order.
+  const orderLinks = await page.locator('a.proc-std-tile--order').evaluateAll((all) => all.map((a) => a.getAttribute('href')));
+  if (orderLinks.join() !== '/procurement/orders?proc-open-x-order=o2,/procurement/orders?proc-open-x-order=o3') throw new Error(`${label}: order rows link to ${orderLinks.join(', ')}`);
+  // PR-UI-3: in Arabic the order's number sits on the row's start (right) edge, with its supplier.
+  const edges = await page.locator('a.proc-std-tile--order').first().evaluate((a) => {
+    const code = a.querySelector('bdi').getBoundingClientRect();
+    const label = a.querySelector('.proc-std-tile__label').getBoundingClientRect();
+    return { code: code.right, label: label.right };
+  });
+  if (Math.abs(edges.code - edges.label) > 2) throw new Error(`${label}: the order number is not at the row's start edge (${Math.round(edges.code)} vs ${Math.round(edges.label)})`);
   // L6.1: what waits on the person comes first.
   const waiting = await page.locator('.proc-std-tiles--grid a.proc-std-tile').evaluateAll((all) => all.map((a) => a.classList.contains('proc-std-tile--waiting')));
   if (waiting.indexOf(false) !== -1 && waiting.lastIndexOf(true) > waiting.indexOf(false)) throw new Error(`${label}: a waiting counter comes after one that is not (L6.1)`);
@@ -341,6 +351,10 @@ async function checkApprovals(page, origin, width) {
   const sheet = page.getByRole('dialog');
   await sheet.waitFor({ state: 'visible' });
   await settle(page, label);
+  // PR-UI-1: the sheet names what is rejected, and closes with the same word as the approve question.
+  const sheetText = await sheet.textContent();
+  if (!sheetText.includes('رفض الاحتياج PR-2026-0002')) throw new Error(`${label}: the reject sheet does not name the request («${sheetText.slice(0, 80)}»)`);
+  if (!(await sheet.getByRole('button', { name: 'إلغاء', exact: true }).count())) throw new Error(`${label}: the reject sheet's way out is not «إلغاء»`);
   await sheet.getByRole('button', { name: 'رفض', exact: true }).click();
   await sheet.getByText('اكتب السبب للمتابعة.').waitFor({ state: 'visible' });
   await sheet.getByRole('textbox').fill('السعر أعلى من الميزانية');
@@ -363,6 +377,10 @@ async function checkApprovals(page, origin, width) {
 async function checkSettings(page, origin, width) {
   const label = `settings-${width}-save`;
   await open(page, origin, width, '?frame=settings');
+  // PR-UI-4: the stored limit reads «50,000», and the log «50,000 ريال».
+  const shown = await page.getByLabel('حد الإعفاء شامل الضريبة (ريال)').inputValue();
+  if (shown !== '50,000') throw new Error(`${label}: the limit box shows «${shown}», expected «50,000»`);
+  if (!(await page.locator('body').innerText()).includes('50,000 ريال')) throw new Error(`${label}: the settings log does not write «50,000 ريال»`);
   await page.getByLabel('حد الإعفاء شامل الضريبة (ريال)').fill('75000');
   const save = page.getByRole('button', { name: 'حفظ الإعدادات' }).filter({ visible: true }).first();
   await save.click();
@@ -399,6 +417,38 @@ async function checkPackages(page, origin, width) {
   await page.getByRole('button', { name: 'حفظ العرض' }).filter({ visible: true }).first().click();
   await page.getByText('اختر المورد الذي أرسل العرض.').waitFor({ state: 'visible' });
   console.log(`ok packages-${width}-quote: ${await checkBasics(page, `packages-${width}-quote`, width, 1)}; the supplier is asked for`);
+
+  // PR-BW-2: system back from a half-typed quote returns to the package, not the list.
+  await page.getByLabel('رقم عرض المورد').fill('Q-77');
+  await page.goBack();
+  await page.waitForFunction(() => [...document.querySelectorAll('h1')].some((h) => h.getBoundingClientRect().width > 0 && h.textContent.includes('حديد الدور الثالث')), null, { timeout: 15000 })
+    .catch(async () => { throw new Error(`packages-${width}-back: back from the quote form did not return to the package (h1 «${await page.locator('h1:visible').first().textContent()}»)`); });
+  console.log(`ok packages-${width}-back: back from the quote form returns to the package`);
+
+  // PR-UI-2: the decide and order states each show exactly one main button, inside «الخطوة التالية».
+  for (const [id, main] of [['k3', 'اعتماد الترسية'], ['k4', 'إعداد أمر الشراء']]) {
+    const stateLabel = `packages-${width}-${id}-next`;
+    await open(page, origin, width, `?frame=packages&proc-packages-x-open=${id}`);
+    await page.locator('#proc-package-next').waitFor({ state: 'visible', timeout: 15000 })
+      .catch(() => { throw new Error(`${stateLabel}: no «الخطوة التالية» card`); });
+    const mains = await page.locator('button[data-tone="main"]:visible').evaluateAll((all) => all.map((b) => ({ text: b.textContent.trim(), inNext: Boolean(b.closest('section')?.querySelector('#proc-package-next')) })));
+    if (mains.length !== 1 || !mains[0].inNext || !mains[0].text.includes(main)) throw new Error(`${stateLabel}: main buttons ${JSON.stringify(mains)}, expected only «${main}» inside «الخطوة التالية»`);
+    console.log(`ok ${stateLabel}: one main button «${main}» inside «الخطوة التالية», ${await checkBasics(page, stateLabel, width, 1)}`);
+  }
+  // PR-BW-3: drafting the order sends it and opens Orders (the app's address then carries proc-open-x-order=<id>).
+  await page.getByRole('button', { name: 'إعداد أمر الشراء' }).click();
+  await waitCall(page, 'order draft', `packages-${width}-draft`);
+  await page.waitForFunction(() => [...document.querySelectorAll('.shell-tabs a[aria-current="page"], .shell-tabs__more[aria-current="page"]')].length > 0
+    && [...document.querySelectorAll('h1')].some((h) => h.getBoundingClientRect().width > 0 && /الأوامر|أوامر/.test(h.textContent)), null, { timeout: 15000 })
+    .catch(() => { throw new Error(`packages-${width}-draft: drafting did not open Orders`); });
+  console.log(`ok packages-${width}-draft: the draft is sent and Orders opens`);
+
+  // PR-BW-5: empty, the page says a request is approved first and leads to Requests, not to an empty form.
+  await open(page, origin, width, '?frame=packages&status=empty');
+  await page.locator('.standard-state--empty').waitFor({ state: 'visible', timeout: 15000 });
+  if (!(await page.locator('.standard-state--empty').textContent()).includes('يُعتمد الطلب أولاً')) throw new Error(`packages-${width}-empty: the empty line does not say a request is approved first`);
+  if (!(await page.getByRole('button', { name: 'فتح الطلبات' }).count())) throw new Error(`packages-${width}-empty: no way to the requests`);
+  console.log(`ok packages-${width}-empty: says to approve a request first, with «فتح الطلبات»`);
 }
 
 /** Suppliers: one opens as its record and its trade details save on their button; the add form is a page. */

@@ -539,7 +539,8 @@ export function ReasonSheet({ title, label, action, consequence, optional = fals
   };
   return <Overlay open onClose={onClose} title={title} closeBlocked={act.busy !== null}
     primary={{ label: action, busy: act.busy !== null, onClick: async () => { await send(); } }}
-    secondary={{ label: t('إغلاق', 'Close'), onClick: onClose }}>
+    // PR-UI-1: the same word as the standard question's own way out (ConfirmAction), «إلغاء».
+    secondary={{ label: t('إلغاء', 'Cancel'), onClick: onClose }}>
     <StandardForm form={form} onSubmit={() => { void send(); }}>
       <div className="proc-std-stack" dir={dir}>
         <ActionFailure action={act} />

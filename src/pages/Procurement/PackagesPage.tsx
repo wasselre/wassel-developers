@@ -11,7 +11,7 @@
  * in the URL with the chip (F5).
  */
 import { useContext, useMemo, useState, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/standard/Button';
 import { FilterChip } from '@/components/ui/standard/Chips';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
@@ -35,10 +35,19 @@ import {
 } from './standardParts';
 
 interface PackageRow extends DataRow { k: ProcPackage }
+
+/** «طلب معتمد واحد بانتظار حزمة» / "1 approved request is waiting for a package", with Arabic's own number words. */
+function readyWords(n: number, isAr: boolean): string {
+  if (!isAr) return n === 1 ? '1 approved request is waiting for a package.' : `${n} approved requests are waiting for a package.`;
+  if (n === 1) return 'طلب معتمد واحد بانتظار حزمة.';
+  if (n === 2) return 'طلبان معتمدان بانتظار حزمة.';
+  return n <= 10 ? `${n} طلبات معتمدة بانتظار حزمة.` : `${n} طلباً معتمداً بانتظار حزمة.`;
+}
 type ReadyRequest = Pick<ProcRequest, 'id' | 'number' | 'title' | 'project' | 'cost_code'>;
 
 export default function PackagesPage() {
   const { t, isAr, dir } = useProcWords();
+  const navigate = useNavigate();
   const narrow = useNarrowScreen();
   const list = useListState('proc-packages', { extras: ['open', 'form'], pageSize: 50 });
   const closed = list.filters.includes('closed');
@@ -88,17 +97,25 @@ export default function PackagesPage() {
     ? <Button icon={<icons.plus />} fullWidth={narrow} onClick={newPackage}>{t('حزمة جديدة', 'New package')}</Button> : undefined;
 
   return <div className="proc-std" dir={dir} aria-label={t('الحزم والعروض', 'Packages & quotes')}>
-    {creating && data && <PackageFormPage ready={data.ready_requests} onClose={toList} onSaved={async () => { toList(); await loaded.reload(); }} />}
-    {open && !creating && <PackageRecord id={open} onBack={toList} onChanged={() => void loaded.reload()} />}
+    {/* PR-BW-4: a new package opens straight away, in place of its form, for its first quotes. */}
+    {creating && data && <PackageFormPage ready={data.ready_requests} onClose={toList} onSaved={async (saved) => {
+      if (saved?.id) go({ open: saved.id }, 'replace'); else toList();
+      await loaded.reload();
+    }} />}
+    {/* PR-BW-2: the package's own pages (scope, quote) are in the URL too, so system back returns to the package. */}
+    {open && !creating && <PackageRecord id={open} page={form} onBack={toList}
+      onPage={(next) => (next ? go({ open, form: next }, 'push') : back({ open }))} onChanged={() => void loaded.reload()} />}
     <div className="proc-std" hidden={!showingList}>
       <PageTop title={t('الحزم والعروض', 'Packages & quotes')} count={status === 'ready' ? data?.packages.length : undefined} phone={narrow} action={addButton}
         subtitle={t('عرض المورد يُحفظ كما ورد؛ المقارنة تعدَّل بجانبه مع ذكر السبب.', 'A supplier\'s quote is kept as received; the comparison is adjusted beside it, with a reason.')} />
       <ScreenState status={status}
         loading={{ variant: 'list', label: t('جارٍ تحميل الحزم', 'Loading packages') }}
         empty={{
-          message: [t('لا توجد حزم بعد. تظهر هنا كل حزمة تجمع طلبات معتمدة لطلب عروض الموردين.', 'No packages yet. Every package that groups approved requests for supplier quotes will appear here.'),
-            data?.can.create ? t('تُعدّ الحزمة من الطلبات المعتمدة.', 'A package is made from approved requests.') : ''].filter(Boolean).join(' '),
-          action: data?.can.create ? { label: t('حزمة جديدة', 'New package'), icon: <icons.plus />, onClick: newPackage } : undefined,
+          // PR-BW-5: empty means no package and no approved request either, so a new package would have nothing to hold;
+          // the first step is a request approved, in Requests.
+          message: t('لا توجد حزم بعد، ولا طلب معتمد ينتظر حزمة. يُعتمد الطلب أولاً، ثم تُعدّ منه حزمة هنا لطلب عروض الموردين.',
+            'No packages yet, and no approved request waiting for one. A request is approved first; a package for supplier quotes is then made from it here.'),
+          action: { label: t('فتح الطلبات', 'Open the requests'), onClick: () => navigate('/procurement/requests') },
         }}
         failed={{ message: loaded.error || t('لم نتمكن من تحميل الحزم. لم يتغير شيء. اضغط «إعادة المحاولة».', 'We could not load the packages. Nothing changed. Press “Try again”.'), onRetry: loaded.retry, attempt: loaded.attempt }}>
         <div className="proc-std-stack">
@@ -107,7 +124,10 @@ export default function PackagesPage() {
           </div>
           <LoadFailure loaded={loaded} />
           <OffNote on={data?.can.on} />
-          {data && data.ready_requests.length > 0 && <Note>{t(`${data.ready_requests.length} طلب معتمد بانتظار حزمة.`, `${data.ready_requests.length} approved request(s) waiting for a package.`)}</Note>}
+          {data && data.ready_requests.length > 0 && <p className="proc-std-note">
+            {/* PR-UI-5: the line leads to those requests. */}
+            <Link className="proc-std-link" to="/procurement/requests">{readyWords(data.ready_requests.length, isAr)}</Link>
+          </p>}
           <div className="proc-std-row">
             <FilterChip pressed={closed} onChange={(on) => list.setFilters(on ? ['closed'] : [])}>{t('عرض المغلقة', 'Show closed')}</FilterChip>
           </div>
@@ -124,7 +144,7 @@ export default function PackagesPage() {
 
 // ---------------------------------------------------------------- the package form (L4)
 
-function PackageFormPage({ ready, existing, onClose, onSaved }: { ready: ReadyRequest[]; existing?: ProcPackage; onClose: () => void; onSaved: () => Promise<void> }) {
+function PackageFormPage({ ready, existing, onClose, onSaved }: { ready: ReadyRequest[]; existing?: ProcPackage; onClose: () => void; onSaved: (saved?: ProcPackage) => Promise<void> }) {
   const { t, dir } = useProcWords();
   const narrow = useNarrowScreen();
   const api = useContext(ProcApiContext);
@@ -138,11 +158,12 @@ function PackageFormPage({ ready, existing, onClose, onSaved }: { ready: ReadyRe
   const action = useProcAction();
   const focusRef = useFocusTitle<HTMLDivElement>(existing ? `package-edit-${existing.id}` : 'package-new');
   const options: ReadyRequest[] = [...(existing?.requests ?? []).map((r) => ({ id: r.id, number: r.number, title: r.title, project: existing?.project ?? null, cost_code: existing?.cost_code ?? null })), ...ready];
+  let saved: ProcPackage | undefined;
   const save = () => action.run('save', async () => {
     const fileId = file ? await api.upload(file) : undefined;
-    await api.packageAction('save', { ...(existing ? { id: existing.id, version: existing.version, reason } : { request_key: key }), title, request_ids: chosen,
+    saved = await api.packageAction('save', { ...(existing ? { id: existing.id, version: existing.version, reason } : { request_key: key }), title, request_ids: chosen,
       scope_note: note, ...(fileId ? { scope_file_id: fileId } : {}) });
-  }, onSaved);
+  }, () => onSaved(saved));
   const pageTitle = existing ? t('تغيير النطاق أو الطلبات', 'Change the scope or requests') : t('حزمة جديدة', 'New package');
   const backName = existing ? existing.number : t('الحزم والعروض', 'Packages & quotes');
   const saveButton = <Button type="button" fullWidth={narrow} busy={action.busy === 'save'} onClick={() => { if (formHandle.check()) void save(); }}>{t('حفظ الحزمة', 'Save the package')}</Button>;
@@ -255,16 +276,39 @@ function QuoteFormPage({ k, replaces, onClose, onSaved }: { k: ProcPackage; repl
 // ---------------------------------------------------------------- the comparison
 
 function QuoteActions({ k, q, onAdjust, onRevise, onWithdraw, onRecommend }: { k: ProcPackage; q: ComparedQuote; onAdjust: () => void; onRevise: () => void; onWithdraw: () => void; onRecommend: () => void }) {
-  const { t } = useProcWords();
+  const { t, isAr } = useProcWords();
+  const narrow = useNarrowScreen();
   const api = useContext(ProcApiContext);
   const action = useProcAction();
+  const [more, setMore] = useState(false);
+  const recommends = Boolean(k.can?.recommend && q.on_current_scope);
+  const original = q.original_file_id && <Button tone="quiet" icon={<icons.fileText />} onClick={() => { setMore(false); void action.run('open', () => api.openFile(q.original_file_id!)); }}>{t('العرض الأصلي', 'Original quote')}</Button>;
+  const pick = (fn: () => void) => () => { setMore(false); fn(); };
+  if (narrow) {
+    // Optional UI polish: on a phone the quote's usual step shows, the rarer ones wait behind «المزيد» in a sheet.
+    return <div className="proc-std-actions">
+      <ActionFailure action={action} />
+      {recommends ? <Button tone="secondary" onClick={onRecommend}>{t('التوصية بالترسية', 'Recommend award')}</Button>
+        : <Button tone="secondary" onClick={onAdjust}>{t('تعديل المقارنة', 'Adjust')}</Button>}
+      <Button tone="quiet" icon={<icons.more />} aria-haspopup="dialog" onClick={() => setMore(true)}>{t('المزيد', 'More')}</Button>
+      <Overlay open={more} onClose={() => setMore(false)} title={`${supplierName(q.supplier, isAr)} · v${q.version_no}`} phonePresentation="sheet"
+        secondary={{ label: t('إلغاء', 'Cancel'), onClick: () => setMore(false) }}>
+        <div className="proc-std-stack">
+          {original}
+          {recommends && <Button tone="secondary" onClick={pick(onAdjust)}>{t('تعديل المقارنة', 'Adjust')}</Button>}
+          <Button tone="secondary" onClick={pick(onRevise)}>{t('نسخة جديدة', 'New version')}</Button>
+          <Button tone="quiet" onClick={pick(onWithdraw)}>{t('سحب العرض', 'Withdraw')}</Button>
+        </div>
+      </Overlay>
+    </div>;
+  }
   return <div className="proc-std-actions">
     <ActionFailure action={action} />
-    {q.original_file_id && <Button tone="quiet" icon={<icons.fileText />} onClick={() => void action.run('open', () => api.openFile(q.original_file_id!))}>{t('العرض الأصلي', 'Original quote')}</Button>}
+    {original}
     <Button tone="secondary" onClick={onAdjust}>{t('تعديل المقارنة', 'Adjust')}</Button>
     <Button tone="secondary" onClick={onRevise}>{t('نسخة جديدة', 'New version')}</Button>
     <Button tone="quiet" onClick={onWithdraw}>{t('سحب العرض', 'Withdraw')}</Button>
-    {k.can?.recommend && q.on_current_scope && <Button tone="secondary" onClick={onRecommend}>{t('التوصية بالترسية', 'Recommend award')}</Button>}
+    {recommends && <Button tone="secondary" onClick={onRecommend}>{t('التوصية بالترسية', 'Recommend award')}</Button>}
   </div>;
 }
 
@@ -422,32 +466,38 @@ function RecommendSheet({ q, k, onClose, onDone }: { q: ComparedQuote; k: ProcPa
 type Sheet = { kind: 'adjust' | 'withdraw' | 'recommend'; q: ComparedQuote } | { kind: 'reject' | 'withdraw_award' | 'cancel' | 'approve' };
 type Page = { kind: 'edit' } | { kind: 'quote'; q?: ComparedQuote };
 
-function PackageRecord({ id, onBack, onChanged }: { id: string; onBack: () => void; onChanged: () => void }) {
+function PackageRecord({ id, page: pageKey, onBack, onPage, onChanged }: { id: string; page: string; onBack: () => void; onPage: (page: string) => void; onChanged: () => void }) {
   const { t, isAr, dir } = useProcWords();
   const narrow = useNarrowScreen();
   const api = useContext(ProcApiContext);
   const navigate = useNavigate();
   const loaded = useProcData((a) => a.package(id), [id]);
-  const [page, setPage] = useState<Page | null>(null);
   const [sheet, setSheet] = useState<Sheet | null>(null);
-  const focusRef = useFocusTitle<HTMLDivElement>(`package-${id}-${page?.kind ?? 'record'}`);
-  const rememberRecord = useKeepScroll(!page);
+  const focusRef = useFocusTitle<HTMLDivElement>(`package-${id}-${pageKey || 'record'}`);
+  const rememberRecord = useKeepScroll(!pageKey);
   const action = useProcAction();
   const confirmed = useConfirmed();
   const k = loaded.data;
-  const done = async () => { setSheet(null); setPage(null); await loaded.reload(); onChanged(); };
+  const k0 = loaded.data;
+  // The open page, from the URL: «edit», «quote», or «revise-<quote id>» for a new version of that quote.
+  const page: Page | null = pageKey === 'edit' ? { kind: 'edit' } : pageKey === 'quote' ? { kind: 'quote' }
+    : pageKey.startsWith('revise-') ? { kind: 'quote', q: k0?.comparison?.quotes.find((q) => q.quote_id === pageKey.slice(7)) } : null;
+  const closePage = () => onPage('');
+  const done = async () => { setSheet(null); if (pageKey) closePage(); await loaded.reload(); onChanged(); };
   const listName = t('الحزم والعروض', 'Packages & quotes');
-  const openPage = (next: Page) => { rememberRecord(); setPage(next); };
+  const openPage = (next: Page) => { rememberRecord(); onPage(next.kind === 'edit' ? 'edit' : next.q ? `revise-${next.q.quote_id}` : 'quote'); };
 
-  if (k && page?.kind === 'edit') return <PackageEditPage k={k} onClose={() => setPage(null)} onSaved={done} />;
-  if (k && page?.kind === 'quote') return <QuoteFormPage k={k} replaces={page.q} onClose={() => setPage(null)} onSaved={done} />;
+  if (k && page?.kind === 'edit' && k.can?.edit) return <PackageEditPage k={k} onClose={closePage} onSaved={done} />;
+  if (k && page?.kind === 'quote' && k.can?.quote && (!pageKey.startsWith('revise-') || page.q)) return <QuoteFormPage k={k} replaces={page.q} onClose={closePage} onSaved={done} />;
 
   const status: ScreenStatus = k ? 'ready' : loaded.error ? 'failed' : 'loading';
   const can = k?.can ?? { edit: false, quote: false, recommend: false, withdraw_award: false, decide_award: false, draft_order: false, cancel: false, history: false };
   // L2.2 / P1.2: one main button for the package's next step; everything else is secondary or quiet.
   const main = can.draft_order ? 'order' : can.decide_award ? 'decide' : can.quote && (k?.comparison?.quotes.length ?? 0) === 0 ? 'quote' : null;
   const draftOrder = k && <Button tone={main === 'order' ? 'main' : 'secondary'} busy={action.busy === 'order'} disabled={action.busy !== null}
-    onClick={() => void action.run('order', () => api.orderAction('draft', { package_id: k.id, request_key: procRequestKey() }), () => navigate('/procurement/orders'))}>
+    onClick={() => { let drafted: { id?: string } | undefined; void action.run('order', async () => { drafted = await api.orderAction('draft', { package_id: k.id, request_key: procRequestKey() }); },
+      // PR-BW-3: straight to the drafted order (OrdersPage opens it from proc-open-x-order).
+      () => navigate(drafted?.id ? `/procurement/orders?proc-open-x-order=${encodeURIComponent(drafted.id)}` : '/procurement/orders')); }}>
     {k.order ? t('تحديث مسودة الأمر بالترسية الجديدة', 'Bring the draft order onto the new award') : t('إعداد أمر الشراء', 'Draft the purchase order')}</Button>;
   const decide = k && <Button tone={main === 'decide' ? 'main' : 'secondary'} icon={<icons.check />} onClick={() => setSheet({ kind: 'approve' })}>{t('اعتماد الترسية', 'Approve the award')}</Button>;
   const addQuote = <Button tone={main === 'quote' ? 'main' : 'secondary'} icon={<icons.plus />} onClick={() => openPage({ kind: 'quote' })}>{t('عرض مورد', 'Supplier quote')}</Button>;
@@ -509,7 +559,9 @@ function PackageRecord({ id, onBack, onChanged }: { id: string; onBack: () => vo
 
         {(k.quote_history ?? []).length > 0 && <Card id="proc-package-quotes" title={t('كل نسخ العروض', 'Every quote version')}>
           <ul className="proc-std-lines">{(k.quote_history ?? []).map((q) => <li key={q.id} className="proc-std-stack">
-            <div className="proc-std-row"><strong>{supplierName(q.supplier, isAr)}</strong> <Code>{`v${q.version_no}`}</Code> ({t('نطاق', 'scope')} <Code>{`v${q.scope_version}`}</Code>)
+            <div className="proc-std-row"><strong>{supplierName(q.supplier, isAr)}</strong> <Code>{`v${q.version_no}`}</Code>
+              {/* PR-UI-5: one unit, so no stray space before the bracket and no break inside it. */}
+              <span className="whitespace-nowrap">({t('نطاق', 'scope')} <Code>{`v${q.scope_version}`}</Code>)</span>
               <Chip tone="quiet">{word(QUOTE_STATUS, q.status, isAr)}</Chip></div>
             <p><AmountShort amount={q.amount} /> · <Day value={q.received_on} /></p>
           </li>)}</ul>
@@ -527,7 +579,7 @@ function PackageRecord({ id, onBack, onChanged }: { id: string; onBack: () => vo
         {sheet?.kind === 'withdraw' && <ReasonSheet title={t('سحب العرض', 'Withdraw the quote')} label={t('سبب سحب العرض', 'Why is the quote withdrawn?')} action={t('سحب العرض', 'Withdraw the quote')}
           consequence={t(`يُسحب عرض ${supplierName(sheet.q.supplier, true)} من المقارنة ويبقى في سجل النسخ.`, `${supplierName(sheet.q.supplier, false)}'s quote leaves the comparison and stays in the version history.`)}
           onClose={() => setSheet(null)} onSubmit={async (reason) => { await api.packageAction('quote_withdraw', { quote_id: sheet.q.quote_id, reason }); await done(); }} />}
-        {sheet?.kind === 'reject' && k.award && <ReasonSheet title={t('رفض الترسية', 'Reject the award')} label={t('سبب الرفض', 'Why is it rejected?')} action={t('رفض', 'Reject')}
+        {sheet?.kind === 'reject' && k.award && <ReasonSheet title={t(`رفض ترسية ${k.number} على ${supplierName(k.award.supplier, true)} بإجمالي ${procMoney(awardTotal, 'ar')}`, `Reject the award of ${k.number} to ${supplierName(k.award.supplier, false)} for ${procMoney(awardTotal, 'en')}`)} label={t('سبب الرفض', 'Why is it rejected?')} action={t('رفض', 'Reject')}
           onClose={() => setSheet(null)} onSubmit={async (note) => { await api.packageAction('award_decide', { award_id: k.award!.id, approve: false, note }); await done(); }} />}
         {sheet?.kind === 'withdraw_award' && k.award && <ReasonSheet title={t('سحب الترسية', 'Withdraw the award')} label={t('سبب سحب الترسية', 'Why is the award withdrawn?')} action={t('سحب الترسية', 'Withdraw the award')}
           onClose={() => setSheet(null)} onSubmit={async (reason) => { await api.packageAction('award_withdraw', { award_id: k.award!.id, reason }); await done(); }} />}

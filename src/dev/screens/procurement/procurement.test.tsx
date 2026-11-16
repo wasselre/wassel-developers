@@ -137,7 +137,7 @@ describe('Procurement requests and orders on the design standard', () => {
       SettingsPage: ['a.settings()', 'api.saveSettings({ ...f', 'enabled: false, switch_reason', 'enabled: true', 'asciiNumber(f.legal_exemption_limit)', 'data.history'],
       SuppliersPage: ['api.parties(search || null)', 'api.saveParty(null, null', 'api.saveTrade(party.id, party.version', 'data?.can.create', 'data?.can.trade', "status: 'provisional'"],
       PackagesPage: ['api.packages({ closed })', 'a.package(id)', "packageAction('save'", "packageAction('quote_save'", "packageAction('quote_withdraw'", "packageAction('adjust'",
-        "packageAction('recommend'", "packageAction('award_decide'", "packageAction('award_withdraw'", "packageAction('cancel'", "orderAction('draft'", "navigate('/procurement/orders')",
+        "packageAction('recommend'", "packageAction('award_decide'", "packageAction('award_withdraw'", "packageAction('cancel'", "orderAction('draft'", '/procurement/orders?proc-open-x-order=',
         'can.edit', 'can.quote', 'can?.recommend', 'can.withdraw_award', 'can.decide_award', 'can.draft_order', 'can.cancel', 'can.history', 'a.parties(null)', 'a.packages({})'],
     };
     for (const [name, words] of Object.entries(kept)) {

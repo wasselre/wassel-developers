@@ -22,7 +22,8 @@ import {
 } from './standardParts';
 
 type Asking = { kind: 'request' | 'award' | 'variation'; id: string; version?: number; title: string; consequence: string; action: string };
-type Rejecting = { kind: 'request' | 'award' | 'variation'; id: string; version?: number };
+/** PR-UI-1: the sheet names what is rejected, as the approve question does, since on a phone it covers the card. */
+type Rejecting = { kind: 'request' | 'award' | 'variation'; id: string; version?: number; title: string };
 
 export default function ApprovalsPage() {
   const { t, isAr, dir } = useProcWords();
@@ -75,7 +76,7 @@ export default function ApprovalsPage() {
               ? <div className="proc-std-actions">
                 <Button tone="secondary" icon={<icons.check />} onClick={() => setAsking({ kind: 'request', id: r.id, version: r.version, title: t('اعتماد الاحتياج', 'Approve the need'), action: t('اعتماد الاحتياج', 'Approve the need'),
                   consequence: t(`اعتماد احتياج ${r.number}: ${r.title}؟ يصبح جاهزاً لحزمة عروض.`, `Approve the need ${r.number}: ${r.title}? It becomes ready for a quotes package.`) })}>{t('اعتماد', 'Approve')}</Button>
-                {rejectButton({ kind: 'request', id: r.id, version: r.version })}
+                {rejectButton({ kind: 'request', id: r.id, version: r.version, title: t(`رفض الاحتياج ${r.number}: ${r.title}`, `Reject the need ${r.number}: ${r.title}`) })}
               </div>
               : <Note>{t('رفعتَ هذا الطلب، فيعتمده زميل آخر.', 'You raised this request, so a colleague approves it.')}</Note>}
           </li>)}</ul>
@@ -99,7 +100,7 @@ export default function ApprovalsPage() {
                   <Button tone="secondary" icon={<icons.check />} onClick={() => setAsking({ kind: 'award', id: a.id, title: t('اعتماد الترسية', 'Approve the award'), action: t('اعتماد الترسية', 'Approve the award'),
                     consequence: t(`ترسية ${a.package.number} على ${supplierName(a.supplier, true)} بإجمالي ${procMoney(chosen?.amount.total, 'ar')} شامل الضريبة؟`,
                       `Award ${a.package.number} to ${supplierName(a.supplier, false)} for ${procMoney(chosen?.amount.total, 'en')} with VAT?`) })}>{t('اعتماد الترسية', 'Approve the award')}</Button>
-                  {rejectButton({ kind: 'award', id: a.id })}
+                  {rejectButton({ kind: 'award', id: a.id, title: t(`رفض ترسية ${a.package.number} على ${supplierName(a.supplier, true)} بإجمالي ${procMoney(chosen?.amount.total, 'ar')}`, `Reject the award of ${a.package.number} to ${supplierName(a.supplier, false)} for ${procMoney(chosen?.amount.total, 'en')}`) })}
                 </div>}
             </li>;
           })}</ul>
@@ -118,7 +119,7 @@ export default function ApprovalsPage() {
                 <Button tone="secondary" icon={<icons.check />} onClick={() => setAsking({ kind: 'variation', id: v.id, title: t('اعتماد التغيير المسعّر', 'Approve the priced change'), action: t('اعتماد التغيير', 'Approve the change'),
                   consequence: t(`اعتماد التغيير على ${v.order.number} بفرق ${procMoney(v.delta_before_vat, 'ar')} قبل الضريبة؟ يُرسل الأمر للتمويل والمراجعة من جديد.`,
                     `Approve the change to ${v.order.number}, a difference of ${procMoney(v.delta_before_vat, 'en')} before VAT? The order goes to funding and review again.`) })}>{t('اعتماد', 'Approve')}</Button>
-                {rejectButton({ kind: 'variation', id: v.id })}
+                {rejectButton({ kind: 'variation', id: v.id, title: t(`رفض تغيير ${v.order.number} v${String(v.base_version)}`, `Reject the change to ${v.order.number} v${String(v.base_version)}`) })}
               </div>}
           </li>)}</ul>
         </Card>}
@@ -126,7 +127,7 @@ export default function ApprovalsPage() {
     </ScreenState>
     {asking && <ConfirmAction open onClose={() => setAsking(null)} title={asking.title} consequence={asking.consequence}
       actionLabel={asking.action} onConfirm={confirmed(async () => { await approve(asking); await done(); })} />}
-    {rejecting && <ReasonSheet title={t('رفض', 'Reject')} label={t('سبب الرفض', 'Why is it rejected?')} action={t('رفض', 'Reject')}
+    {rejecting && <ReasonSheet title={rejecting.title} label={t('سبب الرفض', 'Why is it rejected?')} action={t('رفض', 'Reject')}
       onClose={() => setRejecting(null)} onSubmit={async (note) => { await reject(rejecting, note); await done(); }} />}
   </div>;
 }

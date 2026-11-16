@@ -73,9 +73,11 @@ export default function TodayPage() {
         </ul>}
         {data.orders_waiting.length > 0 && <Card id="proc-today-orders" title={t('أوامر لم تصدر بعد', 'Orders not issued yet')}>
           <ul className="proc-std-tiles">{data.orders_waiting.map((o) => <li key={o.id}>
-            <Link className="proc-std-tile proc-std-tile--order" to="/procurement/orders">
+            {/* PR-BW-6: each row opens its own order (OrdersPage reads proc-open-x-order). */}
+            <Link className="proc-std-tile proc-std-tile--order" to={`/procurement/orders?proc-open-x-order=${encodeURIComponent(o.id)}`}>
               <span className="proc-std-tile__label">
-                <Code className="proc-std-strong">{o.number}</Code>
+                {/* PR-UI-3: the line follows the page's direction; only the code inside it is kept left to right. */}
+                <span><Code className="proc-std-strong">{o.number}</Code></span>
                 <span>{supplierName(o.supplier, isAr)} · <Code>{`v${o.version}`}</Code></span>
                 {o.blockers.length > 0 && <span className="proc-std-row">{o.blockers.map((b) => <Chip key={b} tone="sand">{word(BLOCKERS, b, isAr)}</Chip>)}</span>}
               </span>

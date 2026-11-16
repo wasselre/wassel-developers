@@ -18,6 +18,7 @@ import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States'
 import { icons } from '@/components/ui/standard/icons';
 import { useListState } from '@/components/ui/standard/useListState';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { phone } from '@/components/ui/standard/format';
 import { partyRequestKey, type Party, type SimilarParty } from '@/lib/parties/api';
 import { ProcApiContext, tradeOf, type TradeDetails } from '@/lib/procurement/api';
 import { TRADE_STATUS, supplierName, word } from '@/lib/procurement/labels';
@@ -187,15 +188,16 @@ function SupplierRecord({ party, loading, canTrade, onBack, onChanged }: { party
           {(current.categories ?? []).map((c) => <Chip key={c} tone="sand">{c}</Chip>)}
           <Chip tone={party.has_verified_bank ? 'success' : 'quiet'}>{party.has_verified_bank ? t('حساب بنكي متحقق منه', 'Verified bank account') : t('لا حساب متحقق منه', 'No verified bank account')}</Chip>
         </div>
-        <Card id="proc-supplier-details" title={t('التفاصيل', 'Details')}>
+        <Card id="proc-supplier-details" title={t('بيانات المورد', 'Supplier details')}>
           <Facts items={[
             { label: t('الرقم الضريبي', 'VAT number'), value: party.vat_number ? <Code>{party.vat_number}</Code> : '—' },
-            { label: t('الجوال', 'Phone'), value: party.phone ? <Code>{party.phone}</Code> : '—' },
+            { label: t('الجوال', 'Phone'), value: party.phone ? <Code>{phone(party.phone)}</Code> : '—' },
             { label: t('المدينة', 'City'), value: party.city ?? '—' },
-            { label: t('مدة التوريد', 'Lead time'), value: <>{current.lead_time_days ?? '—'} {t('يوم', 'days')}</> },
-            { label: t('مدة السداد', 'Payment terms'), value: <>{current.payment_terms_days ?? '—'} {t('يوم', 'days')}</> },
-            { label: t('جهة التواصل', 'Contact'), value: [current.contact_name, current.contact_phone].filter(Boolean).join(' · ') || '—' },
-            !!current.status_reason && { label: t('سبب الإيقاف', 'Why suspended'), value: current.status_reason, wide: true },
+            // The trade details are read here only by those who cannot change them; the others see them once, in the form below.
+            !canTrade && { label: t('مدة التوريد', 'Lead time'), value: <>{current.lead_time_days ?? '—'} {t('يوم', 'days')}</> },
+            !canTrade && { label: t('مدة السداد', 'Payment terms'), value: <>{current.payment_terms_days ?? '—'} {t('يوم', 'days')}</> },
+            !canTrade && { label: t('جهة التواصل', 'Contact'), value: [current.contact_name, current.contact_phone ? phone(current.contact_phone) : null].filter(Boolean).join(' · ') || '—' },
+            !canTrade && !!current.status_reason && { label: t('سبب الإيقاف', 'Why suspended'), value: current.status_reason, wide: true },
           ]} />
         </Card>
         {canTrade && <TradeForm key={party.id} party={party} onChanged={onChanged} />}

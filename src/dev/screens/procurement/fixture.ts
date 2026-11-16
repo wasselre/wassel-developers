@@ -143,30 +143,50 @@ export function buildProcFixture({ status = 'ready', role = 'manager', fail = fa
     single_source: false, single_source_reason: null, recommended_by: colleague, recommended_at: new Date(now - DAY).toISOString(),
     decided_by: st === 'approved' ? me : null, decided_at: null, decision_note: null, void_reason: null, current: true,
   });
-  const pkg = (id: string, number: string, title: string, st: ProcPackage['status'], extra: Partial<ProcPackage> = {}): ProcPackage => ({
-    id, number, title, project, cost_code: 'CC-100', scope_version: 2, status: st, version: 3, cancel_reason: null,
-    requests: [{ id: 'r1', number: 'PR-2026-0001', title: 'حديد تسليح للدور الثالث', origin: 'site', requested_by: colleague }],
-    quotes_count: 2, award: award('recommended'), order: null, created_by: me, created_at: new Date(now - 6 * DAY).toISOString(),
-    scopes: [{ version: 1, file_id: null, note: 'النطاق الأول', reason: null, request_ids: ['r1'], by: me, at: new Date(now - 6 * DAY).toISOString() },
-      { version: 2, file_id: 'f-scope', note: 'أضيفت أسلاك الربط', reason: 'نقص في الطلب', request_ids: ['r1'], by: me, at: new Date(now - 4 * DAY).toISOString() }],
-    comparison: { lines: [{ request_line_id: 'r1-l1', request_id: 'r1', request_number: 'PR-2026-0001', line_no: 1, description: 'حديد تسليح 12 مم', qty: '12', unit: 'طن' },
-      { request_line_id: 'r1-l2', request_id: 'r1', request_number: 'PR-2026-0001', line_no: 2, description: 'أسلاك ربط', qty: '40', unit: 'لفة' }], quotes },
-    quote_history: [{ id: 'q0', supplier: SAMPLE_SUPPLIER, version_no: 1, scope_version: 1, status: 'superseded', received_on: day(-5, now), amount: amount('1250.00', '187.50', '1437.50'), withdraw_reason: null, recorded_by: me, recorded_at: new Date(now - 5 * DAY).toISOString() }],
-    awards: [award('recommended'), { ...award('void'), id: 'a0', quote_version: 1, scope_version: 1, void_reason: 'scope_changed', current: false }],
-    files: [{ id: 'kf1', file_id: 'f-scope', kind: 'scope', name: 'scope-v2.pdf', mime_type: 'application/pdf', added_by: me, added_at: new Date(now - 4 * DAY).toISOString() }],
-    can: { edit: role === 'manager' || role === 'buyer', quote: role === 'manager' || role === 'buyer', recommend: role === 'manager' || role === 'buyer', withdraw_award: role === 'manager' || role === 'buyer',
-      decide_award: false, draft_order: false, cancel: role === 'manager' || role === 'buyer', history: true },
-    ...extra,
-  });
+  // PR-UI-2: a package's permissions follow the server's (app_private.proc_package_json, 20261111141200): recommend only
+  // while no award stands, decide only a recommended award (procurement.awards.approve), draft the order only from an
+  // approved one with no order yet (procurement.orders.issue and orders.view).
+  const manages = role === 'manager' || role === 'buyer';
+  const approvesAwards = role === 'manager' || role === 'approver';
+  const issuesOrders = role === 'manager' || role === 'buyer';
+  const pkg = (id: string, number: string, title: string, st: ProcPackage['status'], extra: Partial<ProcPackage> = {}): ProcPackage => {
+    const base: ProcPackage = {
+      id, number, title, project, cost_code: 'CC-100', scope_version: 2, status: st, version: 3, cancel_reason: null,
+      requests: [{ id: 'r1', number: 'PR-2026-0001', title: 'حديد تسليح للدور الثالث', origin: 'site', requested_by: colleague }],
+      quotes_count: 2, award: null, order: null, created_by: me, created_at: new Date(now - 6 * DAY).toISOString(),
+      scopes: [{ version: 1, file_id: null, note: 'النطاق الأول', reason: null, request_ids: ['r1'], by: me, at: new Date(now - 6 * DAY).toISOString() },
+        { version: 2, file_id: 'f-scope', note: 'أضيفت أسلاك الربط', reason: 'نقص في الطلب', request_ids: ['r1'], by: me, at: new Date(now - 4 * DAY).toISOString() }],
+      comparison: { lines: [{ request_line_id: 'r1-l1', request_id: 'r1', request_number: 'PR-2026-0001', line_no: 1, description: 'حديد تسليح 12 مم', qty: '12', unit: 'طن' },
+        { request_line_id: 'r1-l2', request_id: 'r1', request_number: 'PR-2026-0001', line_no: 2, description: 'أسلاك ربط', qty: '40', unit: 'لفة' }], quotes },
+      quote_history: [{ id: 'q0', supplier: SAMPLE_SUPPLIER, version_no: 1, scope_version: 1, status: 'superseded', received_on: day(-5, now), amount: amount('1250.00', '187.50', '1437.50'), withdraw_reason: null, recorded_by: me, recorded_at: new Date(now - 5 * DAY).toISOString() }],
+      awards: [{ ...award('void'), id: 'a0', quote_version: 1, scope_version: 1, void_reason: 'scope_changed', current: false }],
+      files: [{ id: 'kf1', file_id: 'f-scope', kind: 'scope', name: 'scope-v2.pdf', mime_type: 'application/pdf', added_by: me, added_at: new Date(now - 4 * DAY).toISOString() }],
+      ...extra,
+    };
+    const a = base.award;
+    const o = base.order;
+    const open = base.status === 'open';
+    base.can = {
+      edit: manages && open, quote: manages && open && o?.status !== 'issued', recommend: manages && open && !a,
+      withdraw_award: manages && Boolean(a) && o?.status !== 'issued', decide_award: approvesAwards && a?.status === 'recommended',
+      draft_order: issuesOrders && a?.status === 'approved' && !o, cancel: manages && open && !o, history: true,
+    };
+    return base;
+  };
   const packages: ProcPackage[] = empty ? [] : [
+    // Quotes in, no award yet: the officer recommends one.
     pkg('k1', 'RFQ-2026-0001', 'حديد الدور الثالث', 'open'),
+    // A recommended award: «الخطوة التالية» is the approver's «اعتماد الترسية».
+    pkg('k3', 'RFQ-2026-0003', 'أبواب الشقق', 'open', { award: award('recommended') }),
+    // An approved award with no order: «الخطوة التالية» is «إعداد أمر الشراء».
+    pkg('k4', 'RFQ-2026-0004', 'تكييف الردهة', 'open', { award: award('approved') }),
     pkg('k2', 'RFQ-2026-0002', 'أعمال الدهان الخارجي للواجهة الشمالية والجنوبية، بعنوان طويل يلتف على الجوال', 'ordered',
       { award: { ...award('approved'), supplier: SB }, order: { id: 'o1', number: 'PO-2026-0001', status: 'issued', version: 3 }, quotes_count: 1 }),
   ];
   const approvalsData = () => ({
     requests: empty ? [] : [requests.find((r) => r.id === 'r2')!],
-    awards: empty ? [] : [{ ...award('recommended'), package: packages[0]!, comparison: packages[0]!.comparison, mine: false },
-      { ...award('recommended'), id: 'a2', package: { ...packages[0]!, id: 'k3', number: 'RFQ-2026-0003', title: 'أبواب الشقق' }, comparison: packages[0]!.comparison, mine: true, current: false }],
+    awards: empty ? [] : [{ ...award('recommended'), package: packages[1]!, comparison: packages[1]!.comparison, mine: false },
+      { ...award('recommended'), id: 'a2', package: { ...packages[1]!, id: 'k5', number: 'RFQ-2026-0005', title: 'أبواب المداخل' }, comparison: packages[1]!.comparison, mine: true, current: false }],
     variations: empty ? [] : [{ id: 'v1', order: orders[0]!, base_version: 3, delta_before_vat: '225.00', delta_vat: '33.75', reason: 'سقف الدور الثالث يحتاج حديداً أكثر', proposed_by: colleague, mine: false,
       changes: [{ description: 'حديد تسليح 12 مم', from_qty: '12', qty: '14', from_unit_price: '95.00', unit_price: '95.00' }, { new: { description: 'كراسي حديد', qty: '100', unit_price: '0.75' } }] }],
     can: { requests: approver, awards: approver, on: true },

@@ -6,7 +6,7 @@ import { useDesignerApi, useDesignerLive, useSignedUrls } from "@/lib/studioDesi
 import { ErrorNotice, Status, dateText, useStudio } from "../../StudioWorkspace";
 import { Field } from "../../StudioForms";
 import { useAct, useLoad } from "../common";
-import { DESIGN_STEP, DesignerNav, DrawnTile } from "./common";
+import { DESIGN_STEP, DrawnTile } from "./common";
 
 /** One design: its sizes as drawn and checked, and the decision. Redrawing keeps the words and the profile version. */
 export function DesignPage() {
@@ -32,7 +32,6 @@ export function DesignPage() {
       <Link className="app-back" to="/m/studio/designer">
         {s.ar ? <ArrowRight size={14} /> : <ArrowLeft size={14} />} {s.text("كل التصاميم", "All designs")}
       </Link>
-      <DesignerNav />
       <ErrorNotice error={q.error ?? pics.error} />
       {q.data === null && <p className="app-muted">{s.text("التصميم غير موجود.", "That design was not found.")}</p>}
       {d && (

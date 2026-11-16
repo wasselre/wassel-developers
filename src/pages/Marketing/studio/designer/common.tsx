@@ -1,30 +1,8 @@
-import { NavLink } from "react-router-dom";
 import { AlertCircle, CheckCircle2, TriangleAlert } from "lucide-react";
-import { useHas } from "@/lib/access/useAccess";
 import type { DesignStep, DrawnPicture, ProfileStatus } from "@/lib/studioDesigner/client";
 import type { Issue } from "@/lib/studioDesigner/core";
 import { useStudio } from "../../StudioWorkspace";
-import { StudioNav } from "../common";
 import "./designer.css";
-
-/** The designer's own views, under the Studio's. */
-export function DesignerNav() {
-  const s = useStudio();
-  const canMake = useHas("marketing", "designer.make");
-  const items: [string, string][] = [
-    ["/m/studio/designer", s.text("التصاميم", "Designs")],
-    ["/m/studio/designer/profiles", s.text("ملفات التصميم", "Design profiles")],
-    ...(canMake ? [["/m/studio/designer/learn", s.text("تعلّم من تصاميمنا", "Learn from our designs")] as [string, string]] : []),
-  ];
-  return (
-    <>
-      <StudioNav />
-      <nav className="sec-pills dz-nav" aria-label={s.text("أقسام المصمم", "Designer sections")}>
-        {items.map(([to, label]) => <NavLink key={to} end to={to} className={({ isActive }) => (isActive ? "on" : "")}>{label}</NavLink>)}
-      </nav>
-    </>
-  );
-}
 
 export const PROFILE_STATUS: Record<ProfileStatus, { ar: string; en: string; tone: string }> = {
   building: { ar: "يُبنى الآن", en: "Being drafted", tone: "purple" },

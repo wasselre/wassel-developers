@@ -1,0 +1,65 @@
+/*
+ * A Studio page's own controls under the workspace's section strip (SPEC P6, P8, P11.3):
+ * - .studio-views: the page's one sub-view switch, the standard tabs drawn as links (Tabs.css), the open view marked
+ *   by aria-current. A tight label takes a second line on a narrow phone instead of the row scrolling (P6.3).
+ * - .studio-filters: the standard filter chips with their counts, and the result count (P8.2).
+ */
+.studio-views {
+  margin: 4px 0 16px;
+}
+
+.studio-views .standard-tabs__tab {
+  text-decoration: none;
+}
+
+.studio-views .standard-tabs__tab[aria-current='page'] {
+  background: var(--standard-sand);
+  color: var(--standard-shade);
+}
+
+.studio-views.standard-tabs--computer .standard-tabs__tab[aria-current='page'] {
+  background: transparent;
+}
+
+.studio-views.standard-tabs--computer .standard-tabs__tab[aria-current='page']::after {
+  border-color: var(--standard-earth);
+}
+
+.studio-views.standard-tabs--phone .standard-tabs__tab {
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: normal;
+  text-align: center;
+}
+
+.studio-views .standard-tabs__tab:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
+.studio-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--standard-space-8);
+  margin: 0 0 16px;
+}
+
+.studio-filters .standard-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--standard-space-4);
+}
+
+.studio-filters__chip-count {
+  min-width: 20px;
+  text-align: center;
+  font-size: var(--standard-text-14);
+}
+
+.studio-filters__count {
+  color: var(--standard-earth);
+  font-family: var(--standard-font-family);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+}

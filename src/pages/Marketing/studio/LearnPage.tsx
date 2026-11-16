@@ -6,7 +6,7 @@ import { useWriterApi, useWriterLive, writerAttentionText, type FoundType, type 
 import { splitPastedPosts } from "@/lib/studioWriter/core";
 import { ErrorNotice, Status, dateText, useStudio } from "../StudioWorkspace";
 import { Field } from "../StudioForms";
-import { StudioNav, useAct, useLoad } from "./common";
+import { useAct, useLoad } from "./common";
 import { useAiCostConfirm } from "@/components/AiCostConfirm";
 import { studioWriter } from "../../../../config/runtimeBindings.js";
 
@@ -90,7 +90,6 @@ export function LearnPage() {
           <p>{s.text("أضف منشورات الشركة السابقة، ثم اطلب القراءة. يجد الذكاء الاصطناعي أنواعها بنفسه، وتختار أنت ما يصبح ملفاً.", "Add the company's past posts, then ask for a reading. The AI finds their types itself, and you pick which become a profile.")}</p>
         </div>
       </div>
-      <StudioNav />
       <ErrorNotice error={posts.error ?? run.error ?? types.error ?? setup.error} />
       <div className="sec-two">
         <section className="app-card">

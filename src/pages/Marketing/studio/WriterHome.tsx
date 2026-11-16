@@ -1,12 +1,12 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { CheckCircle2, Circle, Sparkles } from "lucide-react";
+import { CheckCircle2, Circle, Info, Sparkles } from "lucide-react";
 import { useHas } from "@/lib/access/useAccess";
 import { useWriterApi, useWriterLive, writerAttentionText, type WritingCard } from "@/lib/studioWriter/client";
 import { POST_GOALS, type CardStep } from "@/lib/studioWriter/core";
 import { ErrorNotice, PlusButton, Status, StudioEmpty, dateText, useStudio } from "../StudioWorkspace";
 import { Field, Modal } from "../StudioForms";
-import { StudioNav, useAct, useLoad } from "./common";
+import { StudioFilters, WriterViews, useAct, useLoad } from "./common";
 
 const STEP_TONE: Record<CardStep, string> = { brief: "neutral", writing: "purple", words: "attention", approved: "success" };
 
@@ -29,8 +29,9 @@ export function WriterHome() {
   useWriterLive(["mos_writing_cards"], () => void cards.reload());
   const { busy, run } = useAct();
   const [creating, setCreating] = useState(false);
-  const [filter, setFilter] = useState<CardStep | "all">("all");
-  const list = useMemo(() => (cards.data ?? []).filter((c) => filter === "all" || c.step === filter), [cards.data, filter]);
+  // The status chips filter at once; none on shows every card (P8.2).
+  const [on, setOn] = useState<CardStep[]>([]);
+  const list = useMemo(() => (cards.data ?? []).filter((c) => !on.length || on.includes(c.step)), [cards.data, on]);
   const counts = (step: CardStep) => (cards.data ?? []).filter((c) => c.step === step).length;
   const steps = setup.data ? [
     { done: setup.data.brand_named, ar: "اكتب اسم الشركة وهويتها", en: "Set the company's name and brand", to: "/m/studio/brand" },
@@ -46,10 +47,10 @@ export function WriterHome() {
         </div>
         {canMake && <PlusButton onClick={() => setCreating(true)}>{s.text("بطاقة جديدة", "New card")}</PlusButton>}
       </div>
-      <StudioNav />
+      <WriterViews />
       <ErrorNotice error={setup.error ?? cards.error} />
       {setup.data && !setup.data.enabled && (
-        <div className="app-notice">{s.text("الكاتب غير مفعّل لهذه الشركة بعد. يفعّله مسؤول الذكاء الاصطناعي من الإعدادات. يمكنك تجهيز الهوية والملفات الآن.", "The writer is not switched on for this company yet. An AI manager switches it on in Settings. You can prepare the brand and the profiles now.")}</div>
+        <div className="app-notice" role="status"><Info size={17} aria-hidden="true" /><span>{s.text("الكاتب غير مفعّل لهذه الشركة بعد. يفعّله مسؤول الذكاء الاصطناعي من الإعدادات. يمكنك تجهيز الهوية والملفات الآن.", "The writer is not switched on for this company yet. An AI manager switches it on in Settings. You can prepare the brand and the profiles now.")}</span></div>
       )}
       {steps.some((x) => !x.done) && (
         <section className="app-card sec-checklist" aria-label={s.text("قبل أن يبدأ الكاتب", "Before the writer starts")}>
@@ -62,15 +63,16 @@ export function WriterHome() {
           ))}
         </section>
       )}
-      <div className="sec-pills">
-        <button className={filter === "all" ? "on" : ""} onClick={() => setFilter("all")}>{s.text("الكل", "All")}</button>
-        {(["words", "writing", "brief", "approved"] as CardStep[]).map((k) => (
-          <button key={k} className={filter === k ? "on" : ""} onClick={() => setFilter(k)}>{stepLabel(k, s.text)} <span>{counts(k)}</span></button>
-        ))}
-      </div>
+      {cards.data && cards.data.length > 0 && (
+        <StudioFilters label={s.text("حالة البطاقات", "The cards' status")} on={on}
+          filters={(["words", "writing", "brief", "approved"] as CardStep[]).map((k) => ({ key: k, label: stepLabel(k, s.text), count: counts(k) }))}
+          onPress={(k, pressed) => setOn((cur) => (pressed ? [...cur, k] : cur.filter((x) => x !== k)))}
+          shown={on.length ? s.text(`${list.length} من ${cards.data.length} بطاقة`, `${list.length} of ${cards.data.length} cards`) : s.text(`${cards.data.length} بطاقة`, `${cards.data.length} cards`)} />
+      )}
       {cards.data && !list.length && (
         <StudioEmpty title={s.text("لا بطاقات هنا", "No cards here")} description={s.text("البطاقة منشور واحد: مشروع وهدف وملف كتابة.", "A card is one post: a project, a goal and a writing profile.")}
-          action={canMake ? <PlusButton onClick={() => setCreating(true)}>{s.text("بطاقة جديدة", "New card")}</PlusButton> : undefined} />
+          action={on.length ? <button type="button" className="app-btn" onClick={() => setOn([])}>{s.text("مسح التصفية", "Clear the filter")}</button>
+            : canMake ? <PlusButton onClick={() => setCreating(true)}>{s.text("بطاقة جديدة", "New card")}</PlusButton> : undefined} />
       )}
       <div className="app-grid cards">
         {list.map((c) => <CardTile key={c.id} card={c} />)}

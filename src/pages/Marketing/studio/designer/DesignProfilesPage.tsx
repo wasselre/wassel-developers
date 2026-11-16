@@ -6,9 +6,10 @@ import {
   useDesignerApi, useDesignerLive, useSignedUrls, type DesignProfileRow, type DesignProfileVersion, type ProfileStatus,
 } from "@/lib/studioDesigner/client";
 import { cleanDesignSettings, PICTURE_LIGHTS, PICTURE_SUBJECTS, type DesignSettings } from "@/lib/studioDesigner/core";
+import { Tabs } from "@/components/ui/standard/Tabs";
 import { ErrorNotice, Status, StudioEmpty, dateText, useStudio } from "../../StudioWorkspace";
-import { useAct, useLoad } from "../common";
-import { DesignerNav, DrawnTile, PROFILE_STATUS } from "./common";
+import { DesignerViews, StudioFilters, useAct, useLoad } from "../common";
+import { DrawnTile, PROFILE_STATUS } from "./common";
 
 type Section = "waiting" | "approved" | "archived";
 const SECTION_OF: Record<ProfileStatus, Section> = { draft: "waiting", building: "waiting", failed: "waiting", approved: "approved", archived: "archived" };
@@ -36,13 +37,12 @@ export function DesignProfilesPage() {
         </div>
         {canMake && <Link className="app-btn primary" to="/m/studio/designer/learn"><Plus size={17} />{s.text("تعلّم من تصاميمنا", "Learn from our designs")}</Link>}
       </div>
-      <DesignerNav />
+      <DesignerViews />
       <ErrorNotice error={profiles.error ?? versions.error ?? covers.error} />
-      <div className="sec-pills">
-        {(["waiting", "approved", "archived"] as Section[]).map((k) => (
-          <button key={k} className={section === k ? "on" : ""} onClick={() => setAsked(k)}>{labels[k]} <span>{inSection(k).length}</span></button>
-        ))}
-      </div>
+      <StudioFilters label={s.text("حالة الملفات", "The profiles' status")} on={[section]}
+        filters={(["waiting", "approved", "archived"] as Section[]).map((k) => ({ key: k, label: labels[k], count: inSection(k).length }))}
+        onPress={(k) => setAsked(k)}
+        shown={s.text(`${inSection(section).length} من ${list.length} ملف`, `${inSection(section).length} of ${list.length} profiles`)} />
       {profiles.data && !inSection(section).length && <StudioEmpty title={s.text("لا ملفات هنا", "No profiles here")} description={s.text("ارفع تصاميم الشركة السابقة واطلب القراءة، ثم اختر الأنواع التي تصبح ملفات.", "Upload the company's past designs and ask for a reading, then pick the types that become profiles.")} />}
       <div className="app-grid cards">
         {inSection(section).map((p) => {
@@ -106,7 +106,6 @@ export function DesignProfilePage() {
       <Link className="app-back" to="/m/studio/designer/profiles">
         {s.ar ? <ArrowRight size={14} /> : <ArrowLeft size={14} />} {s.text("كل ملفات التصميم", "All design profiles")}
       </Link>
-      <DesignerNav />
       <ErrorNotice error={q.error ?? pics.error} />
       {q.data === null && <p className="app-muted">{s.text("الملف غير موجود.", "That profile was not found.")}</p>}
       {profile && (
@@ -122,54 +121,50 @@ export function DesignProfilePage() {
           {profile.error && <div className="app-notice danger" role="alert"><AlertCircle size={17} /><span>{profile.error}</span></div>}
           <ProfileActions profile={profile} current={current} drawing={drawing} busy={busy} canMake={canMake} canApprove={canApprove}
             onAct={(action, payload, done) => void act(action, payload, done)} />
-          <div className="sec-pills">
-            {tabs.map(([k, label]) => <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{label}</button>)}
-          </div>
-          {tab === "samples" && current && (
-            <section className="app-card">
-              <div className="app-meta-row">
-                <select aria-label={s.text("مشروع العينات", "Sample project")} value={project} disabled={!canMake || busy} onChange={(e) => setProject(e.target.value)}>
-                  <option value="">{s.text("اختر مشروع العينات", "Choose the samples' project")}</option>
-                  {s.data.projects.map((p) => <option key={p.id} value={p.id}>{p.project_name}</option>)}
-                </select>
-                {canMake && (
-                  <button className="app-btn" disabled={busy || drawing || !project || off} title={off ? s.text("المصمم غير مفعّل لهذه الشركة بعد.", "The designer is not switched on for this company yet.") : undefined} onClick={() => void act("design_profile_samples", { version: current.version, project_id: project }, s.text("بدأ رسم العينات.", "Drawing the samples."))}>
-                    {s.text("ارسم العينات من جديد", "Draw the samples again")}
-                  </button>
-                )}
-              </div>
-              <p className="app-sidebar-note">{samplesText(current, s.ar)}</p>
-              {current.samples_error && <div className="app-notice danger" role="alert"><AlertCircle size={17} /><span>{current.samples_error}</span></div>}
-              <div className="dz-tiles">
-                {current.samples.map((x) => <DrawnTile key={x.path} d={x} url={pics.urls[x.path]} caption={x.headline} />)}
-              </div>
-            </section>
-          )}
-          {tab === "settings" && current && (
-            <SettingsEditor key={`${current.profile_id}-${current.version}`} v={current} canEdit={canMake && ["draft", "approved"].includes(profile.status)} busy={busy}
-              onSave={(settings) => run(async () => { await api.act("design_profile_save", { profile_id: profileId, expected_version: profile.current_version, settings }); await q.reload(); setTab("samples"); }, s.text("حُفظت نسخة جديدة، وتُرسم عيناتها.", "A new version was saved; its samples are being drawn."))} />
-          )}
-          {tab === "directions" && current && (
-            <section className="app-card dz-groups">
-              {Object.entries(current.directions).map(([k, d]) => (
-                <div key={k} className="dz-group"><h4>{s.ar ? PART_LABEL[k]?.ar ?? k : PART_LABEL[k]?.en ?? k}</h4><p>{(s.ar ? d.ar : d.en) || "—"}</p></div>
-              ))}
-            </section>
-          )}
-          {tab === "versions" && (
-            <section className="app-card">
-              <ul className="dz-versions">
-                {(q.data?.versions ?? []).map((v) => (
-                  <li key={v.version}>
-                    <strong>v{v.version}</strong>
-                    <span>{v.source === "ai" ? s.text("من الذكاء الاصطناعي", "By the AI") : s.text("عدّلها شخص", "Edited by a person")}</span>
-                    <span className="app-muted">{dateText(v.created_at, s.ar, true)}</span>
-                    {v.version === profile.approved_version && <Status tone="success">{s.text("المعتمدة", "Approved")}</Status>}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
+          {/* The profile's own sections, the record's one row of tabs (P6). */}
+          <Tabs label={s.text("أقسام الملف", "The profile's sections")} selectedKey={tab} onChange={(k) => setTab(k as Tab)}
+            items={tabs.map(([key, label]) => ({ key, label, content: key === "samples" ? (current && (
+                <section className="app-card">
+                  <div className="app-meta-row">
+                    <select aria-label={s.text("مشروع العينات", "Sample project")} value={project} disabled={!canMake || busy} onChange={(e) => setProject(e.target.value)}>
+                      <option value="">{s.text("اختر مشروع العينات", "Choose the samples' project")}</option>
+                      {s.data.projects.map((p) => <option key={p.id} value={p.id}>{p.project_name}</option>)}
+                    </select>
+                    {canMake && (
+                      <button className="app-btn" disabled={busy || drawing || !project || off} title={off ? s.text("المصمم غير مفعّل لهذه الشركة بعد.", "The designer is not switched on for this company yet.") : undefined} onClick={() => void act("design_profile_samples", { version: current.version, project_id: project }, s.text("بدأ رسم العينات.", "Drawing the samples."))}>
+                        {s.text("ارسم العينات من جديد", "Draw the samples again")}
+                      </button>
+                    )}
+                  </div>
+                  <p className="app-sidebar-note">{samplesText(current, s.ar)}</p>
+                  {current.samples_error && <div className="app-notice danger" role="alert"><AlertCircle size={17} /><span>{current.samples_error}</span></div>}
+                  <div className="dz-tiles">
+                    {current.samples.map((x) => <DrawnTile key={x.path} d={x} url={pics.urls[x.path]} caption={x.headline} />)}
+                  </div>
+                </section>
+            )) : key === "settings" ? (current && (
+                <SettingsEditor key={`${current.profile_id}-${current.version}`} v={current} canEdit={canMake && ["draft", "approved"].includes(profile.status)} busy={busy}
+                  onSave={(settings) => run(async () => { await api.act("design_profile_save", { profile_id: profileId, expected_version: profile.current_version, settings }); await q.reload(); setTab("samples"); }, s.text("حُفظت نسخة جديدة، وتُرسم عيناتها.", "A new version was saved; its samples are being drawn."))} />
+            )) : key === "directions" ? (current && (
+                <section className="app-card dz-groups">
+                  {Object.entries(current.directions).map(([k, d]) => (
+                    <div key={k} className="dz-group"><h4>{s.ar ? PART_LABEL[k]?.ar ?? k : PART_LABEL[k]?.en ?? k}</h4><p>{(s.ar ? d.ar : d.en) || "—"}</p></div>
+                  ))}
+                </section>
+            )) : (
+                <section className="app-card">
+                  <ul className="dz-versions">
+                    {(q.data?.versions ?? []).map((v) => (
+                      <li key={v.version}>
+                        <strong>v{v.version}</strong>
+                        <span>{v.source === "ai" ? s.text("من الذكاء الاصطناعي", "By the AI") : s.text("عدّلها شخص", "Edited by a person")}</span>
+                        <span className="app-muted">{dateText(v.created_at, s.ar, true)}</span>
+                        {v.version === profile.approved_version && <Status tone="success">{s.text("المعتمدة", "Approved")}</Status>}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+            ) }))} />
         </>
       )}
     </>

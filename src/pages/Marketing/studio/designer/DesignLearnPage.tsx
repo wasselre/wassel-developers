@@ -6,8 +6,7 @@ import { uploadFile } from "@/lib/files/client";
 import { useDesignerApi, useDesignerLive, useSignedUrls, type DesignType, type RunStatus } from "@/lib/studioDesigner/client";
 import { ErrorNotice, Status, dateText, useStudio } from "../../StudioWorkspace";
 import { useAiCostConfirm } from "@/components/AiCostConfirm";
-import { useAct, useLoad } from "../common";
-import { DesignerNav } from "./common";
+import { DesignerViews, useAct, useLoad } from "../common";
 
 const STAGES: { key: string; ar: string; en: string }[] = [
   { key: "gather", ar: "جمع التصاميم", en: "Gathering the designs" },
@@ -77,7 +76,7 @@ export function DesignLearnPage() {
           <p>{s.text("أضف صور تصاميم الشركة السابقة، ثم اطلب القراءة. يجد الذكاء الاصطناعي أنواعها بنفسه، وتختار أنت ما يصبح ملفاً.", "Add images of the company's past designs, then ask for a reading. The AI finds their types itself, and you pick which become a profile.")}</p>
         </div>
       </div>
-      <DesignerNav />
+      <DesignerViews />
       <ErrorNotice error={examples.error ?? run.error ?? types.error ?? thumbs.error} />
       {off && <div className="app-notice" role="status"><span>{offText}</span></div>}
       <section className="app-card">

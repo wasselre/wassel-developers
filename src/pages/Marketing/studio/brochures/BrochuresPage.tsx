@@ -8,7 +8,7 @@ import { useAiCostConfirm } from "@/components/AiCostConfirm";
 import ConfirmModal from "@/components/ui/ConfirmModal";
 import { NOT_IN_PLAN } from "@/lib/aiPlanText";
 import { ErrorNotice, Status, dateText, useStudio } from "../../StudioWorkspace";
-import { StudioNav, useAct, useLoad } from "../common";
+import { useAct, useLoad } from "../common";
 import { brochuresText, matchProjects, pagesText, reasonText } from "./reasons";
 
 const BROCHURE_STATUS: Record<BrochureStatus, { ar: string; en: string; tone: string }> = {
@@ -210,7 +210,6 @@ export function BrochuresPage() {
           <p>{s.text("بروشورات مطبوعة لمشاريع الشركة بهويتها، من معلومات المشروع الموثّقة وصوره. لا يُرسل بروشور حتى يعتمده من يملك صلاحية «اعتماد البروشورات للإرسال».", "Printed brochures for the company's projects in its own brand, from the project's verified facts and pictures. No brochure is sent until someone who may release brochures for sending releases it.")}</p>
         </div>
       </div>
-      <StudioNav />
       <ErrorNotice error={overview.error ?? status.error ?? waiting.error ?? run.error} />
       {blockedText && <div className="app-notice" role="status"><span>{blockedText}</span></div>}
       {!blockedText && noContactText && (

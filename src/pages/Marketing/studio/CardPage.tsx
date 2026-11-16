@@ -8,7 +8,7 @@ import { cleanBrief, profilePiecesToLines, type BrandCta, type CardBrief, type C
 import { resolveBrand } from "@/lib/studioWriter/core";
 import { ErrorNotice, ProjectChip, Status, StudioEmpty, useStudio } from "../StudioWorkspace";
 import { Field } from "../StudioForms";
-import { StudioNav, useAct, useLoad } from "./common";
+import { useAct, useLoad } from "./common";
 import { stepLabel } from "./WriterHome";
 
 /**
@@ -31,7 +31,6 @@ export function CardPage() {
       <Link className="app-back" to="/m/studio">
         {s.ar ? <ArrowRight size={14} /> : <ArrowLeft size={14} />} {s.text("كل البطاقات", "All cards")}
       </Link>
-      <StudioNav />
       <ErrorNotice error={card.error ?? profiles.error ?? brand.error} />
       {card.data === null && !card.error && <div className="app-loading" role="status">{s.text("جارٍ التحميل…", "Loading…")}</div>}
       {c && (

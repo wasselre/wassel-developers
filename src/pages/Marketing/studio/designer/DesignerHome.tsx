@@ -7,8 +7,8 @@ import { useWriterApi } from "@/lib/studioWriter/client";
 import type { FormatKey } from "@/lib/studioDesigner/core";
 import { ErrorNotice, Status, StudioEmpty, dateText, useStudio } from "../../StudioWorkspace";
 import { Field } from "../../StudioForms";
-import { useAct, useLoad } from "../common";
-import { DESIGN_STEP, DesignerNav, FORMAT_LABEL } from "./common";
+import { DesignerViews, StudioFilters, useAct, useLoad } from "../common";
+import { DESIGN_STEP, FORMAT_LABEL } from "./common";
 
 type Section = "work" | "approved";
 const SECTION_OF: Record<DesignStep, Section> = { brief: "work", drawing: "work", review: "work", approved: "approved" };
@@ -64,7 +64,7 @@ export function DesignerHome() {
           <p>{s.text("يرسم التصميم من كلمات معتمدة وملف تصميم معتمد وصور المشروع نفسه، ثم يفحصه ويصلح ما يحتاج، ولا يُنشر شيء قبل موافقة شخص.", "It draws a design from approved words, an approved design profile and the project's own pictures, then checks it and fixes what needs it. Nothing goes out before a person approves it.")}</p>
         </div>
       </div>
-      <DesignerNav />
+      <DesignerViews />
       <ErrorNotice error={setup.error ?? designs.error ?? profiles.error ?? cards.error} />
       {d && checks.some(([done]) => !done) && (
         <section className="app-card">
@@ -115,13 +115,10 @@ export function DesignerHome() {
           </button>
         </section>
       )}
-      <div className="sec-pills">
-        {(["work", "approved"] as Section[]).map((k) => (
-          <button key={k} className={section === k ? "on" : ""} onClick={() => setAsked(k)}>
-            {k === "work" ? s.text("قيد العمل", "In progress") : s.text("معتمدة", "Approved")} <span>{inSection(k).length}</span>
-          </button>
-        ))}
-      </div>
+      <StudioFilters label={s.text("حالة التصاميم", "The designs' status")} on={[section]}
+        filters={(["work", "approved"] as Section[]).map((k) => ({ key: k, label: k === "work" ? s.text("قيد العمل", "In progress") : s.text("معتمدة", "Approved"), count: inSection(k).length }))}
+        onPress={(k) => setAsked(k)}
+        shown={s.text(`${inSection(section).length} من ${(designs.data ?? []).length} تصميم`, `${inSection(section).length} of ${(designs.data ?? []).length} designs`)} />
       {designs.data && !inSection(section).length && <StudioEmpty title={s.text("لا تصاميم هنا", "No designs here")} description={s.text("اختر كلمات معتمدة وملف تصميم معتمدًا لتبدأ.", "Choose approved words and an approved design profile to start.")} />}
       <div className="app-grid cards">
         {inSection(section).map((x) => (

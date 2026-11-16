@@ -9,7 +9,7 @@ import {
 } from "@/lib/studioWriter/core";
 import { ErrorNotice, Status, StudioEmpty, useStudio } from "../StudioWorkspace";
 import { Field } from "../StudioForms";
-import { StudioNav, useAct, useLoad } from "./common";
+import { StudioFilters, WriterViews, useAct, useLoad } from "./common";
 
 const STATUS: Record<ProfileStatus, { ar: string; en: string; tone: string }> = {
   building: { ar: "يُبنى الآن", en: "Being drafted", tone: "purple" },
@@ -48,13 +48,13 @@ export function ProfilesPage() {
         </div>
         {canMake && <Link className="app-btn primary" to="/m/studio/learn"><Plus size={17} />{s.text("تعلّم من منشوراتنا", "Learn from our posts")}</Link>}
       </div>
-      <StudioNav />
+      <WriterViews />
       <ErrorNotice error={profiles.error} />
-      <div className="sec-pills">
-        {(["waiting", "approved", "archived"] as Section[]).map((k) => (
-          <button key={k} className={section === k ? "on" : ""} onClick={() => setAsked(k)}>{labels[k]} <span>{inSection(k).length}</span></button>
-        ))}
-      </div>
+      {/* One status at a time, the one needing a decision first. */}
+      <StudioFilters label={s.text("حالة الملفات", "The profiles' status")} on={[section]}
+        filters={(["waiting", "approved", "archived"] as Section[]).map((k) => ({ key: k, label: labels[k], count: inSection(k).length }))}
+        onPress={(k) => setAsked(k)}
+        shown={s.text(`${inSection(section).length} من ${(profiles.data ?? []).length} ملف`, `${inSection(section).length} of ${(profiles.data ?? []).length} profiles`)} />
       {profiles.data && !inSection(section).length && <StudioEmpty title={s.text("لا ملفات هنا", "No profiles here")} description={s.text("تعلّم ملفاً من منشورات الشركة، أو عدّل أحد الملفات الجاهزة.", "Learn a profile from the company's posts, or edit one of the starter profiles.")} />}
       <div className="app-grid cards">
         {inSection(section).map((p) => <ProfileTile key={p.id} p={p} version={(versions.data ?? []).find((v) => v.profile_id === p.id && v.version === p.current_version)} />)}
@@ -111,7 +111,6 @@ export function ProfilePage() {
       <Link className="app-back" to="/m/studio/profiles">
         {s.ar ? <ArrowRight size={14} /> : <ArrowLeft size={14} />} {s.text("كل الملفات", "All profiles")}
       </Link>
-      <StudioNav />
       <ErrorNotice error={q.error} />
       {profile && (
         <>

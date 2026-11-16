@@ -8,7 +8,7 @@ import { useWriterApi } from "@/lib/studioWriter/client";
 import { CTA_PRESETS, EMPTY_BRAND, POST_GOALS, type BrandCta, type BrandGoalChange, type BrandRule, type BrandSettings, type CompanyFacts } from "@/lib/studioWriter/core";
 import { ErrorNotice, useStudio } from "../StudioWorkspace";
 import { Field } from "../StudioForms";
-import { StudioNav, useAct, useLoad } from "./common";
+import { useAct, useLoad } from "./common";
 
 /**
  * Who the writer writes as. Anything left empty reads the company profile, then the
@@ -46,7 +46,6 @@ export function BrandPage() {
           <p>{s.text("اسم الشركة وألوانها وخطوطها وقواعدها. يكتب بها الكاتب، ولن يذكر غيرها.", "The company's name, colours, fonts and rules. The writer writes as this company and names no other.")}</p>
         </div>
       </div>
-      <StudioNav />
       <ErrorNotice error={q.error} />
       <section className="app-card">
         <h3 className="app-panel-title">{s.text("الشركة", "The company")}</h3>

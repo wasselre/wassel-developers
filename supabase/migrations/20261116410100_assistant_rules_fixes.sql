@@ -4,6 +4,9 @@
 --   least three letters or two words: a short word would match inside other words, and an opt-out
 --   is permanent on every line. The runtime also matches added words on whole words only.
 -- * {{ company }} and {{ assistant }} are saved as {{company}} and {{assistant}}.
+-- * Only what differs from the defaults is stored (empty = the defaults, so a better default reaches
+--   everyone who did not change that part); lists keep their order without repeats; the audit names
+--   only what changed. A row saved before this release is compacted the same way.
 -- * One call saves the settings and the rules together (app_wa_agent_save_all), so a save never
 --   lands half.
 -- * The emergency stop tells the truth:
@@ -110,11 +113,81 @@ BEGIN
   EXECUTE def;
 END $$;
 
-SELECT pg_temp.fn_patch('app_private.wa_agent_rules_save(jsonb,jsonb,integer)',
-  $p$ IF NOT app_private.has('sales', 'assistant.rules') THEN RAISE EXCEPTION 'Permission required: change the WhatsApp assistant''s rules' USING ERRCODE = '42501'; END IF;$p$,
-  $p$ IF NOT app_private.has('sales', 'assistant.rules') THEN RAISE EXCEPTION 'Permission required: change the WhatsApp assistant''s rules' USING ERRCODE = '42501'; END IF;
- p_rules := app_private.wa_agent_placeholders(p_rules);
- p_followups := app_private.wa_agent_placeholders(p_followups);$p$);
+-- Only what differs from today's defaults is stored: an empty part means "the defaults", so a better
+-- default later reaches every company that did not change that part. Same shape as rulesPayload in
+-- src/lib/whatsappAgent/rules.ts.
+CREATE OR REPLACE FUNCTION app_private.wa_agent_rules_compact(r jsonb) RETURNS jsonb LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog AS $$
+DECLARE out jsonb := '{}'::jsonb; part jsonb; grp text; k text; v jsonb;
+ default_greeting constant jsonb := '{"enabled":true,"words":["السلام عليكم","السلام عليكم ورحمة الله","السلام عليكم ورحمة الله وبركاته","هلا","مرحبا","أهلا","hello","hi","hey"],"reply_ar":"","reply_en":""}';
+BEGIN
+ IF r IS NULL OR jsonb_typeof(r) <> 'object' THEN RETURN '{}'::jsonb; END IF;
+ IF r ? 'greeting' AND (default_greeting || r->'greeting') IS DISTINCT FROM default_greeting THEN out := out || jsonb_build_object('greeting', r->'greeting'); END IF;
+ IF r ? 'broker' AND (('{"enabled":true,"words":[]}'::jsonb) || r->'broker') IS DISTINCT FROM '{"enabled":true,"words":[]}'::jsonb THEN out := out || jsonb_build_object('broker', r->'broker'); END IF;
+ FOREACH grp IN ARRAY ARRAY['signals','topics'] LOOP
+  part := '{}'::jsonb;
+  IF jsonb_typeof(r->grp) = 'object' THEN
+   FOR k, v IN SELECT key, value FROM jsonb_each(r->grp) LOOP
+    IF jsonb_typeof(v) = 'array' AND jsonb_array_length(v) > 0 THEN part := part || jsonb_build_object(k, v); END IF;
+   END LOOP;
+  END IF;
+  IF part <> '{}'::jsonb THEN out := out || jsonb_build_object(grp, part); END IF;
+ END LOOP;
+ part := '{}'::jsonb;
+ IF jsonb_typeof(r->'lines') = 'object' THEN
+  FOR k, v IN SELECT key, value FROM jsonb_each(r->'lines') LOOP
+   IF jsonb_typeof(v) = 'string' AND btrim(v #>> '{}') <> '' THEN part := part || jsonb_build_object(k, v); END IF;
+  END LOOP;
+ END IF;
+ IF part <> '{}'::jsonb THEN out := out || jsonb_build_object('lines', part); END IF;
+ RETURN out;
+END $$;
+
+-- A list as it was typed, without repeats, in its first order.
+CREATE OR REPLACE FUNCTION app_private.wa_agent_words_ordered(p jsonb) RETURNS text[] LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
+ SELECT coalesce(array_agg(w ORDER BY first), '{}'::text[]) FROM (
+   SELECT btrim(x) AS w, min(o) AS first FROM jsonb_array_elements_text(p) WITH ORDINALITY AS e(x, o) GROUP BY btrim(x)) d
+$$;
+
+-- The save: assistant.rules, the version the page read, the rules replaced (not merged) with what
+-- differs from the defaults, and the audit names only what really changed.
+CREATE OR REPLACE FUNCTION app_private.wa_agent_rules_save(p_rules jsonb, p_followups jsonb, p_version integer) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private AS $$
+DECLARE cur public.app_wa_agent_rule_settings; actor uuid := app_private.app_user_id(); ws uuid := app_private.workspace_of_kind('sales'); before jsonb; after jsonb; changed jsonb; k text;
+BEGIN
+ IF NOT app_private.has('sales', 'assistant.rules') THEN RAISE EXCEPTION 'Permission required: change the WhatsApp assistant''s rules' USING ERRCODE = '42501'; END IF;
+ p_rules := app_private.wa_agent_placeholders(coalesce(p_rules, '{}'::jsonb));
+ p_followups := app_private.wa_agent_placeholders(p_followups);
+ INSERT INTO public.app_wa_agent_rule_settings(id) VALUES (true) ON CONFLICT (id) DO NOTHING;
+ SELECT * INTO cur FROM public.app_wa_agent_rule_settings WHERE id FOR UPDATE;
+ IF cur.version <> p_version THEN RAISE EXCEPTION 'version_mismatch' USING ERRCODE = 'WS409'; END IF;
+ PERFORM app_private.wa_agent_rules_check(p_rules);
+ before := app_private.wa_agent_rules_read();
+ -- A part the page did not send keeps its value. The constraint refuses removing a built-in opt-out word.
+ UPDATE public.app_wa_agent_rule_settings SET
+   opt_out_phrases = CASE WHEN p_rules ? 'opt_out_phrases' THEN app_private.wa_agent_words_ordered(p_rules->'opt_out_phrases') ELSE opt_out_phrases END,
+   opt_out_exact = CASE WHEN p_rules ? 'opt_out_exact' THEN app_private.wa_agent_words_ordered(p_rules->'opt_out_exact') ELSE opt_out_exact END,
+   rules = CASE WHEN p_rules ? 'rules' THEN app_private.wa_agent_rules_compact(p_rules->'rules') ELSE rules END,
+   wait_seconds = coalesce((p_rules->>'wait_seconds')::integer, wait_seconds),
+   visit_timezone = coalesce(p_rules->>'visit_timezone', visit_timezone),
+   version = version + 1, updated_at = now(), updated_by = actor
+ WHERE id;
+ IF p_followups IS NOT NULL AND jsonb_typeof(p_followups) = 'object' THEN PERFORM app_private.wa_agent_followup_wording_store(p_followups, actor); END IF;
+ after := app_private.wa_agent_rules_read();
+ changed := '[]'::jsonb;
+ FOREACH k IN ARRAY ARRAY['opt_out_phrases','opt_out_exact','wait_seconds','visit_timezone'] LOOP
+  IF after->k IS DISTINCT FROM before->k THEN changed := changed || to_jsonb(k); END IF;
+ END LOOP;
+ FOREACH k IN ARRAY ARRAY['greeting','broker','signals','topics','lines'] LOOP
+  IF after->'rules'->k IS DISTINCT FROM before->'rules'->k THEN changed := changed || to_jsonb('rules.' || k); END IF;
+ END LOOP;
+ IF p_followups IS NOT NULL AND app_private.wa_agent_followup_wording() IS DISTINCT FROM (before->'followup_wording') THEN changed := changed || '"followup_wording"'::jsonb; END IF;
+ INSERT INTO public.app_access_audit(actor_user_id, workspace_id, action, payload)
+ VALUES (actor, ws, 'assistant_rules_save', jsonb_build_object('version', cur.version + 1, 'changed', changed));
+ RETURN app_private.wa_agent_settings();
+END $$;
+
+-- A row saved before this release holds every default as well: keep only what differs from them.
+UPDATE public.app_wa_agent_rule_settings SET rules = app_private.wa_agent_rules_compact(rules) WHERE rules IS DISTINCT FROM app_private.wa_agent_rules_compact(rules);
 
 -- ---------------------------------------------------------------- one save
 CREATE OR REPLACE FUNCTION app_private.wa_agent_save_all(p_policy jsonb, p_projects jsonb, p_policy_version integer, p_rules jsonb, p_followups jsonb, p_rules_version integer) RETURNS jsonb
@@ -208,7 +281,7 @@ SELECT pg_temp.fn_patch('app_private.wa_agent_settings()',
 DO $grants$
 DECLARE f text;
 BEGIN
- FOREACH f IN ARRAY ARRAY['app_private.wa_agent_phrase_ok(text)','app_private.wa_agent_phrases_check(jsonb,text)','app_private.wa_agent_placeholders(jsonb)',
+ FOREACH f IN ARRAY ARRAY['app_private.wa_agent_phrase_ok(text)','app_private.wa_agent_phrases_check(jsonb,text)','app_private.wa_agent_placeholders(jsonb)','app_private.wa_agent_rules_compact(jsonb)','app_private.wa_agent_words_ordered(jsonb)',
   'app_private.wa_agent_save_all(jsonb,jsonb,integer,jsonb,jsonb,integer)','public.app_wa_agent_save_all(jsonb,jsonb,integer,jsonb,jsonb,integer)',
   'app_private.wa_agent_late_followups()','app_private.wa_agent_stop_handover(text,text,uuid,text)',
   'app_private.wa_agent_emergency(boolean,text)','public.app_wa_agent_emergency(boolean,text)'] LOOP

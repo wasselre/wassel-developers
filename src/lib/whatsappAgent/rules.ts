@@ -170,12 +170,25 @@ export function readAssistantRules(raw: unknown): AssistantRules {
   };
 }
 
-/** What the save sends: the editable part only, in the database's shape. */
+/**
+ * What the save sends: the editable part only, in the database's shape, and of the rules only what
+ * differs from the defaults, so an untouched part keeps following the defaults (the database
+ * compacts the same way, app_private.wa_agent_rules_compact).
+ */
 export function rulesPayload(rules: AssistantRules): Record<string, unknown> {
+  const d = DEFAULT_ASSISTANT_RULES;
+  const nonEmpty = (record: Record<string, string[]>) => Object.fromEntries(Object.entries(record).filter(([, words]) => words.length > 0));
+  const lines = Object.fromEntries(Object.entries(rules.lines).filter(([, line]) => line.trim() !== ''));
+  const compact: Record<string, unknown> = {};
+  if (JSON.stringify(rules.greeting) !== JSON.stringify(d.greeting)) compact.greeting = rules.greeting;
+  if (!rules.broker.enabled || rules.broker.words.length) compact.broker = rules.broker;
+  if (Object.keys(nonEmpty(rules.signals)).length) compact.signals = nonEmpty(rules.signals);
+  if (Object.keys(nonEmpty(rules.topics)).length) compact.topics = nonEmpty(rules.topics);
+  if (Object.keys(lines).length) compact.lines = lines;
   return {
     opt_out_phrases: rules.opt_out_phrases,
     opt_out_exact: rules.opt_out_exact,
-    rules: { greeting: rules.greeting, broker: rules.broker, signals: rules.signals, topics: rules.topics, lines: rules.lines },
+    rules: compact,
     wait_seconds: rules.wait_seconds,
     visit_timezone: rules.visit_timezone,
   };

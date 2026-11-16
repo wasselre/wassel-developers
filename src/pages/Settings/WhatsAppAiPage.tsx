@@ -11,7 +11,7 @@ import { readAssistantSettings } from '@/lib/whatsappAgent/settings';
 import { EMPTY_FOLLOWUP_WORDING, readAssistantRules, readFollowupWording, rulesPayload } from '@/lib/whatsappAgent/rules';
 import { EMPTY_COMPANY_PROFILE } from '@/lib/companyProfile/format';
 import type { AgentPolicy } from '@/lib/whatsappAgent/types';
-import { AssistantSettingsScreen, emptyAgentFeed, type AgentFeed, type AgentSettings, type AiFacts, type Changes, type Draft } from './WhatsAppAssistant/AssistantScreen';
+import { AssistantSettingsScreen, emptyAgentFeed, type AgentFeed, type AgentSettings, type AiFacts, type Changes, type Draft, type EmergencyResult } from './WhatsAppAssistant/AssistantScreen';
 
 export type { AgentSettings, AgentFeed } from './WhatsAppAssistant/AssistantScreen';
 
@@ -57,8 +57,6 @@ export default function WhatsAppAiPage() {
   const [feed, setFeed] = useState<AgentFeed>(emptyAgentFeed);
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [attempt, setAttempt] = useState(1);
   const t = (en: string, arabic: string) => (ar ? arabic : en);
   const load = async () => {
     const [s, f] = await Promise.all([call<Record<string, unknown>>('app_wa_agent_settings'), call<AgentFeed>('app_wa_agent_feed')]);
@@ -67,34 +65,43 @@ export default function WhatsAppAiPage() {
     setStatus('ready');
   };
   useEffect(() => { load().catch(() => setStatus('failed')); }, []);
-  const failed = (e: unknown) => {
+  /** The failure in the person's words (W4); the screen shows it where the action was. */
+  const words = (e: unknown, what: 'save' | 'stop'): string => {
     const message = e instanceof Error ? e.message : String(e);
-    setError(/version_mismatch/.test(message)
-      ? t('Not saved: someone else changed these settings. The latest are shown; make your change again.', 'لم يُحفظ: غيّر شخص آخر هذه الإعدادات. تظهر الآن الأحدث، فأعد تعديلك.')
-      : /Permission required/.test(message) ? t('Not saved: your role cannot make this change.', 'لم يُحفظ: دورك لا يتيح هذا التغيير.')
-        : t('Not saved. Your changes are still on screen; try again.', 'لم يُحفظ. تغييراتك ما زالت على الشاشة، حاول مرة أخرى.'));
-    setAttempt((n) => n + 1);
+    if (/version_mismatch/.test(message)) return t('Not saved: someone else changed these settings meanwhile. The latest are shown now; make your change again.', 'لم يُحفظ: غيّر شخص آخر هذه الإعدادات في الأثناء. تظهر الآن الأحدث، فأعد تعديلك.');
+    if (/Permission required/.test(message)) return t('Not done: your role cannot make this change.', 'لم يتم: دورك لا يتيح هذا التغيير.');
+    if (/three letters/.test(message)) return t('Not saved: a word you added is too short. Use at least three letters, or two words.', 'لم يُحفظ: كلمة أضفتها قصيرة. استخدم ثلاثة أحرف على الأقل أو كلمتين.');
+    return what === 'save'
+      ? t('Not saved: the connection failed. Your changes are still here; try again.', 'لم يُحفظ: تعذّر الاتصال. تغييراتك ما زالت هنا، حاول مرة أخرى.')
+      : t('Not done: the connection failed. Nothing changed; try again.', 'لم يتم: تعذّر الاتصال. لم يتغير شيء، حاول مرة أخرى.');
   };
-  const act = async (fn: () => Promise<unknown>) => {
-    setBusy(true); setError('');
-    try { await fn(); await load(); } catch (e) { failed(e); throw e; } finally { setBusy(false); }
+  const act = async <R,>(fn: () => Promise<R>, what: 'save' | 'stop'): Promise<R> => {
+    setBusy(true);
+    try { const result = await fn(); await load(); return result; }
+    catch (e) {
+      // A newer version on the server: show it, and say so.
+      if (/version_mismatch/.test(e instanceof Error ? e.message : String(e))) await load().catch(() => undefined);
+      throw new Error(words(e, what));
+    } finally { setBusy(false); }
   };
   if (status === 'loading' || (status === 'ready' && !settings)) return <LoadingShapes variant="form" label={t('Loading the assistant', 'جارٍ تحميل المساعد')} />;
   if (status === 'failed' || !settings) return <FailedState message={t('The assistant\'s settings did not load, or your role cannot see them.', 'لم تُحمّل إعدادات المساعد، أو أن دورك لا يتيح الاطلاع عليها.')} onRetry={async () => { setStatus('loading'); await load().catch((e) => { setStatus('failed'); throw e; }); }} />;
+  // One call saves the settings and the rules together: both or neither (app_wa_agent_save_all).
   const save = (draft: Draft, changes: Changes) => act(async () => {
-    if (changes.policy && settings.can_manage) {
-      const { version, runtime_enabled, ...policy } = draft.policy;
-      void runtime_enabled;
-      await call('app_wa_agent_save', { p_policy: policy, p_version: version, p_projects: draft.projects.map(({ id, enabled, knowledge }) => ({ id, enabled, knowledge })) });
-    }
-    if ((changes.rules || changes.wording) && settings.can_rules) {
-      await call('app_wa_agent_rules_save', { p_rules: changes.rules ? rulesPayload(draft.rules) : {}, p_followups: changes.wording ? draft.wording : null, p_version: draft.rules.version });
-    }
-  });
-  return <AssistantSettingsScreen settings={settings} feed={feed} ai={AI_FACTS} ar={ar} busy={busy} error={error} errorAttempt={attempt} onCloseError={() => setError('')}
+    const { version, runtime_enabled, stopped_at, stop_handovers, late_followups, ...policy } = draft.policy;
+    void runtime_enabled; void stopped_at; void stop_handovers; void late_followups;
+    const policyPart = changes.policy && settings.can_manage;
+    const rulesPart = (changes.rules || changes.wording) && settings.can_rules;
+    await call('app_wa_agent_save_all', {
+      p_policy: policyPart ? policy : null, p_projects: policyPart ? draft.projects.map(({ id, enabled, knowledge }) => ({ id, enabled, knowledge })) : null, p_policy_version: version,
+      p_rules: rulesPart && changes.rules ? rulesPayload(draft.rules) : rulesPart ? {} : null, p_followups: rulesPart && changes.wording ? draft.wording : null, p_rules_version: draft.rules.version,
+    });
+  }, 'save');
+  const quiet = (fn: () => Promise<unknown>) => act(fn, 'save').then(() => undefined).catch(() => undefined);
+  return <AssistantSettingsScreen settings={settings} feed={feed} ai={AI_FACTS} ar={ar} busy={busy}
     onSave={save}
-    onEmergency={(stop) => act(() => call('app_wa_agent_emergency', { p_stop: stop }))}
-    onReview={(id, action, answer) => act(() => call('app_wa_agent_review', { p_id: id, p_action: action, p_answer: answer ?? null }))}
-    onResolve={(id, note) => act(() => call('app_wa_agent_resolve', { p_id: id, p_note: note }))}
-    onControl={(session, chat, action) => act(() => call('app_wa_agent_control', { p_session: session, p_chat: chat, p_action: action }))} />;
+    onEmergency={(stop, late) => act(() => call<EmergencyResult>('app_wa_agent_emergency', late ? { p_stop: stop, p_late_followups: late } : { p_stop: stop }), 'stop')}
+    onReview={(id, action, answer) => quiet(() => call('app_wa_agent_review', { p_id: id, p_action: action, p_answer: answer ?? null }))}
+    onResolve={(id, note) => quiet(() => call('app_wa_agent_resolve', { p_id: id, p_note: note }))}
+    onControl={(session, chat, action) => quiet(() => call('app_wa_agent_control', { p_session: session, p_chat: chat, p_action: action }))} />;
 }

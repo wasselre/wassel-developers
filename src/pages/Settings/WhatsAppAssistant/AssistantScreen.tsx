@@ -6,12 +6,12 @@
  * cannot use: the database enforces assistant.view, assistant.manage, assistant.rules, assistant.stop
  * and assistant.try.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, IconButton } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { FilterChip, StatusChip } from '@/components/ui/standard/Chips';
 import { Switch, TextField } from '@/components/ui/standard/Field';
-import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { useDraft } from '@/components/ui/standard/useDraft';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { EmptyState } from '@/components/ui/standard/States';
 import { icons } from '@/components/ui/standard/icons';
@@ -25,7 +25,7 @@ import {
   assistantNameOk, openingLineProblem, type HandoverTrigger, type QualifyingQuestion, type RefusedTopic,
 } from '@/lib/whatsappAgent/settings';
 import {
-  BUILT_IN_EXAMPLES, DEFAULT_OPT_OUT_EXACT, DEFAULT_OPT_OUT_PHRASES, SIGNAL_TRIGGERS, VISIT_TIMEZONES, WAIT_SECONDS, defaultFixedLine, followupWordingProblem,
+  BUILT_IN_EXAMPLES, DEFAULT_OPT_OUT_EXACT, DEFAULT_OPT_OUT_PHRASES, DEFAULT_VISIT_TIMEZONE, SIGNAL_TRIGGERS, VISIT_TIMEZONES, WAIT_SECONDS, defaultFixedLine, followupWordingProblem,
   rulesProblem, type AssistantRules, type FixedLineKey, type FollowupWording, type SignalTrigger, type VisitTimezone,
 } from '@/lib/whatsappAgent/rules';
 import { Group, NumberField, StepCard, WordList, type T } from './parts';
@@ -86,6 +86,7 @@ export function saveProblem(d: Draft, t: T, changes: Changes): string | null {
     const r = rulesProblem(d.rules);
     if (r?.kind === 'line') return t(`A fixed line: ${lineWords(r.problem, t)}.`, `جملة ثابتة: ${lineWords(r.problem, t)}.`);
     if (r?.kind === 'opt_out_removed') return t('The built-in opt-out words cannot be removed.', 'كلمات الإيقاف المدمجة لا تُحذف.');
+    if (r?.kind === 'short_word') return t(`«${r.word}» is too short: a word you add needs at least three letters, or two words.`, `«${r.word}» قصيرة: الكلمة المضافة تحتاج ثلاثة أحرف على الأقل أو كلمتين.`);
     if (r?.kind === 'wait') return t(`The waiting time is ${WAIT_SECONDS.min} to ${WAIT_SECONDS.max} seconds.`, `وقت الانتظار من ${WAIT_SECONDS.min} إلى ${WAIT_SECONDS.max} ثانية.`);
     if (r) return t('Check the rules before the AI.', 'راجع القواعد قبل الذكاء الاصطناعي.');
   }
@@ -100,17 +101,19 @@ export function saveProblem(d: Draft, t: T, changes: Changes): string | null {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, error, errorAttempt = 1, onCloseError, onSave, onEmergency, onReview, onControl, onResolve, tryRunner }: {
+/** What the emergency stop did, for the line under it. */
+export interface EmergencyResult { cancelled_replies?: number; dropped_followups?: number }
+
+export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, onSave, onEmergency, onReview, onControl, onResolve, tryRunner }: {
   settings: AgentSettings;
   feed: AgentFeed;
   ai: AiFacts;
   ar: boolean;
   busy?: boolean;
-  error?: string;
-  errorAttempt?: number;
-  onCloseError?: () => void;
+  /** Rejects with an Error whose message is already in the person's words. */
   onSave: (draft: Draft, changes: Changes) => Promise<void>;
-  onEmergency: (stop: boolean) => Promise<void>;
+  /** Rejects with an Error whose message is already in the person's words. */
+  onEmergency: (stop: boolean, lateFollowups?: 'send' | 'drop') => Promise<EmergencyResult | void>;
   onReview: (id: string, action: string, answer?: string) => Promise<void>;
   onControl: (session: string, chat: string, action: string) => Promise<void>;
   onResolve?: (id: string, note: string) => Promise<void>;
@@ -119,13 +122,23 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
   const t: T = (en, arabic) => (ar ? arabic : en);
   const lang = ar ? 'ar' : 'en';
   const initial = useMemo<Draft>(() => ({ policy: settings.policy, projects: settings.projects, rules: settings.rules, wording: settings.followup_wording }), [settings]);
-  const [draft, setDraft] = useState<Draft>(initial);
-  const [phones, setPhones] = useState(settings.policy.test_phones.join('\n'));
+  // L4.4: unsaved changes stay on this device as a draft; one written against older settings is dropped.
+  const [draft, setDraft, clearDraft] = useDraft<Draft>('wa-assistant-settings', initial, { baseVersion: `${settings.policy.version}:${settings.rules.version}` });
+  const [phones, setPhones] = useState(draft.policy.test_phones.join('\n'));
+  const [saveError, setSaveError] = useState('');
+  const [stopNote, setStopNote] = useState('');
+  const [stopError, setStopError] = useState('');
   const [openProject, setOpenProject] = useState('');
   const [saved, setSaved] = useState(false);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
-  useEffect(() => { setDraft(initial); setPhones(initial.policy.test_phones.join('\n')); }, [initial]);
+  // New settings from the server (after a save or a reload) replace the draft; the first render keeps a restored one.
+  const firstLoad = useRef(true);
+  useEffect(() => {
+    if (firstLoad.current) { firstLoad.current = false; return; }
+    clearDraft();
+    setPhones(initial.policy.test_phones.join('\n'));
+  }, [initial, clearDraft]);
 
   const p = draft.policy;
   const r = draft.rules;
@@ -148,12 +161,45 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
   const dirty = changes.policy || changes.rules || changes.wording;
   const problem = saveProblem(draft, t, changes);
   const saveReason = !dirty ? t('Nothing has changed yet.', 'لم يتغير شيء بعد.') : problem ?? undefined;
-  const save = async () => { await onSave(draft, changes); setSaved(true); };
+  // Leaving the browser tab with unsaved changes asks first; the draft stays on the device either way.
+  useEffect(() => {
+    if (!dirty) return undefined;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+  const save = async () => {
+    setSaveError('');
+    try { await onSave(draft, changes); setSaved(true); }
+    catch (e) { setSaveError(e instanceof Error ? e.message : String(e)); }
+  };
+  const emergency = async (stop: boolean, late?: 'send' | 'drop') => {
+    setStopError(''); setStopNote('');
+    try {
+      const result = await onEmergency(stop, late);
+      const n = result?.cancelled_replies ?? 0;
+      setStopNote(stop
+        ? t(`We stopped the assistant. We cancelled ${n} prepared ${n === 1 ? 'reply' : 'replies'}.`, n === 0 ? 'أوقفنا المساعد. لم يكن هناك ردود مجهزة.' : n === 1 ? 'أوقفنا المساعد. ألغينا رداً مجهزاً واحداً.' : `أوقفنا المساعد. ألغينا ${n} ردود مجهزة.`)
+        : late === 'drop' ? t('We started the assistant again and dropped the late follow-ups.', 'أعدنا تشغيل المساعد وألغينا المتابعات المتأخرة.')
+          : t('We started the assistant again.', 'أعدنا تشغيل المساعد.'));
+    } catch (e) {
+      setStopError(e instanceof Error ? e.message : String(e));
+    }
+  };
 
   const modeLabel = p.mode === 'off' ? t('Off', 'متوقف') : p.mode === 'test' ? t('Test numbers only', 'أرقام الاختبار فقط') : t('On', 'يعمل');
   const running = settings.policy.runtime_enabled !== false;
   const approved = draft.projects.filter((x) => x.enabled).length;
-  const zone = (key: VisitTimezone) => VISIT_TIMEZONES.find((z) => z.key === key)!;
+  const late = settings.policy.late_followups ?? 0;
+  const wroteWhileStopped = settings.policy.stop_handovers ?? 0;
+  const readOnly = !canManage && !canRules;
+  const hourLabel = (h: number) => {
+    const at = h % 24;
+    const twelve = at % 12 === 0 ? 12 : at % 12;
+    return ar ? `${twelve}:00 ${at < 12 ? 'ص' : 'م'}${h === 24 ? ' (منتصف الليل)' : ''}` : `${twelve}:00 ${at < 12 ? 'AM' : 'PM'}${h === 24 ? ' (midnight)' : ''}`;
+  };
+  const zones = VISIT_TIMEZONES.filter((z) => z.key === DEFAULT_VISIT_TIMEZONE || z.key === 'Asia/Dubai' || z.key === r.visit_timezone);
+  const zoneLabel = (key: VisitTimezone) => key === 'Asia/Dubai' ? t('UTC+4 (Dubai and Muscat)', 'UTC+4 (دبي ومسقط)') : `${label(VISIT_TIMEZONES.find((z) => z.key === key)!)} (UTC+${VISIT_TIMEZONES.find((z) => z.key === key)!.offset_minutes / 60})`;
   const people = settings.people.map((x) => ({ value: x.id, label: ar ? x.name_ar || x.name_en : x.name_en || x.name_ar }));
   const asked = p.qualifying_questions;
   const move = (key: QualifyingQuestion, by: number) => { const next = [...asked]; const at = next.indexOf(key); next.splice(at, 1); next.splice(at + by, 0, key); setPolicy({ qualifying_questions: next }); };
@@ -161,22 +207,41 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
   const label = (row: { label_ar: string; label_en: string }) => (ar ? row.label_ar : row.label_en);
   const lineField = (key: FixedLineKey, labelText: string) => <TextField key={key} label={labelText} value={r.lines[key]} textarea rows={2} maxLength={300} dir={key.endsWith('_ar') ? 'rtl' : 'ltr'} disabled={!canRules}
     hint={t(`Empty: «${defaultFixedLine(key)}»`, `فارغة: «${defaultFixedLine(key)}»`)} onChange={(v) => setLine(key, v)} />;
-  const examples = (key: SignalTrigger | 'broker') => t(`Built in, always on: ${BUILT_IN_EXAMPLES[key].en.join(', ')}…`, `مدمجة وتعمل دائماً: ${BUILT_IN_EXAMPLES[key].ar.join('، ')}…`);
+  const examples = (key: SignalTrigger | 'broker') => t(`Already recognised, always: ${BUILT_IN_EXAMPLES[key].en.join(', ')}…`, `يتعرف عليها دائماً، مثل: ${BUILT_IN_EXAMPLES[key].ar.join('، ')}…`);
+  const LOCKED_LINES: Record<string, [string, string]> = {
+    person_ask: ['Always on: a customer who asks for a person always reaches one.', 'يعمل دائماً: العميل الذي يطلب موظفاً يصل إليه دائماً.'],
+    complaint: ['Always on: a complaint always reaches a person.', 'يعمل دائماً: الشكوى تصل إلى موظف دائماً.'],
+  };
 
   return <div className="wa-assistant" dir={ar ? 'rtl' : 'ltr'} aria-label={t('WhatsApp assistant', 'مساعد واتساب')}>
     <header className="wa-assistant__top">
-      <h1>{t('WhatsApp assistant', 'مساعد واتساب')}</h1>
       <p className="wa-assistant__lead">{t('It answers buyers on your sales line from approved projects, and brings in your team when a person is needed.', 'يرد على المشترين في خط المبيعات من المشاريع المعتمدة، ويحوّل لفريقك حين يلزم موظف.')}</p>
+      {readOnly && <p className="wa-reason" data-read-only="">{t('View only: your role can see these settings but not change them.', 'للاطلاع فقط: دورك يتيح رؤية هذه الإعدادات دون تعديلها.')}</p>}
       <div className="wa-assistant__chips">
         <StatusChip tone={p.mode === 'on' && running ? 'success' : 'quiet'}>{t('Mode', 'الوضع')}: {modeLabel}</StatusChip>
-        {!running && <StatusChip tone="danger">{t('Emergency stop on', 'الإيقاف الطارئ مفعّل')}</StatusChip>}
         <StatusChip tone={settings.line_ready ? 'success' : 'quiet'}>{settings.line_ready ? t('Sales line ready', 'خط المبيعات جاهز') : t('No sales line paired', 'لا يوجد خط مبيعات مربوط')}</StatusChip>
-        <StatusChip tone={approved ? 'success' : 'quiet'}>{t(`${approved} approved projects`, `${approved} مشاريع معتمدة`)}</StatusChip>
-        <StatusChip tone={ai.activated ? 'success' : 'quiet'}>{ai.activated ? t('Replies switched on', 'الردود مفعّلة') : t('Replies not switched on yet: saving sends nothing', 'الردود غير مفعّلة بعد: الحفظ لا يرسل شيئاً')}</StatusChip>
+        <StatusChip tone={approved ? 'success' : 'quiet'}>{approved === 0 ? t('No approved project', 'لا يوجد مشروع معتمد') : approved === 1 ? t('One approved project', 'مشروع معتمد واحد') : approved === 2 ? t('Two approved projects', 'مشروعان معتمدان') : t(`${approved} approved projects`, `${approved} مشاريع معتمدة`)}</StatusChip>
+        <StatusChip tone={ai.activated ? 'success' : 'quiet'}>{ai.activated ? t('Replies switched on', 'الردود مفعّلة') : readOnly ? t('Replies not switched on yet', 'الردود غير مفعّلة بعد') : t('Replies not switched on yet: saving sends nothing', 'الردود غير مفعّلة بعد: الحفظ لا يرسل شيئاً')}</StatusChip>
+      </div>
+      {/* The emergency stop sits at the top: no question first, because speed matters; it says at once what it did. */}
+      <div className="wa-stop" role="group" aria-label={t('Emergency stop', 'الإيقاف الطارئ')}>
+        <StatusChip tone={running ? 'success' : 'danger'}>{running ? t('Assistant running', 'المساعد يعمل') : t('Emergency stop on', 'الإيقاف الطارئ مفعّل')}</StatusChip>
+        {running
+          ? <Button tone="secondary" busy={busy} disabledReason={settings.can_stop ? undefined : t('The emergency stop needs its own permission.', 'الإيقاف الطارئ يحتاج صلاحية خاصة به.')} onClick={() => emergency(true)}>{t('Stop the assistant now', 'إيقاف المساعد الآن')}</Button>
+          : late > 0
+            ? <>
+              <Button tone="secondary" busy={busy} disabledReason={settings.can_stop ? undefined : t('Starting it again needs the emergency stop permission.', 'إعادة التشغيل تحتاج صلاحية الإيقاف الطارئ.')} onClick={() => emergency(false, 'send')}>{t(`Start again and send ${late} late follow-ups`, `إعادة التشغيل وإرسال ${late} متابعات متأخرة`)}</Button>
+              <Button tone="quiet" busy={busy} disabledReason={settings.can_stop ? undefined : t('Starting it again needs the emergency stop permission.', 'إعادة التشغيل تحتاج صلاحية الإيقاف الطارئ.')} onClick={() => emergency(false, 'drop')}>{t('Start again without them', 'إعادة التشغيل دون المتأخرة')}</Button>
+            </>
+            : <Button tone="secondary" busy={busy} disabledReason={settings.can_stop ? undefined : t('Starting it again needs the emergency stop permission.', 'إعادة التشغيل تحتاج صلاحية الإيقاف الطارئ.')} onClick={() => emergency(false)}>{t('Start the assistant again', 'إعادة تشغيل المساعد')}</Button>}
+        <p className="wa-note">{running
+          ? t('Stops every reply and follow-up at once and cancels replies already prepared. Customers who write meanwhile go to their sales owner.', 'يوقف كل الردود والمتابعات فوراً ويلغي الردود المجهزة. ومن يكتب أثناء الإيقاف تذهب محادثته إلى مسؤول المبيعات.')
+          : t('Customers who write now go to their sales owner with a task; the assistant does not answer them later.', 'من يكتب الآن تذهب محادثته إلى مسؤول المبيعات بمهمة، ولا يرد عليه المساعد لاحقاً.')}</p>
+        {wroteWhileStopped > 0 && <p className="wa-note">{t(`${wroteWhileStopped} customers wrote while it was stopped; their chats went to their sales owners.`, wroteWhileStopped === 1 ? 'كتب عميل واحد أثناء الإيقاف، فذهبت محادثته إلى مسؤوله.' : `كتب ${wroteWhileStopped} عملاء أثناء الإيقاف، فذهبت محادثاتهم إلى مسؤوليهم.`)}</p>}
+        {stopNote && <p role="status" className="wa-done">{stopNote}</p>}
+        {stopError && <p role="alert" className="wa-problem">{stopError}</p>}
       </div>
     </header>
-
-    {error && (onCloseError ? <FailureBanner message={error} attempt={errorAttempt} onClose={onCloseError} /> : <p role="alert" className="wa-problem">{error}</p>)}
 
     <div className="wa-assistant__layout">
       <div className="wa-assistant__cards">
@@ -185,7 +250,7 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
             <li>{t('When it answers: the mode, reply hours, the reply limit and a short wait so a burst of messages gets one reply.', 'متى يرد: الوضع وأوقات الرد وحد الردود، وانتظار قصير حتى تُجمع رسائل العميل المتتالية في رد واحد.')}</li>
             <li>{t('What it knows: only the projects you approve, with their reviewed facts. Prices and availability come from inventory.', 'ما يعرفه: المشاريع التي تعتمدها فقط بمعلوماتها الموثقة، والأسعار والتوفر من المخزون.')}</li>
             <li>{t('Rules before the AI: opt-out, brokers, hand-over words, a bare greeting and refused topics are decided by fixed rules, at no AI cost.', 'قواعد قبل الذكاء الاصطناعي: طلب الإيقاف والوسطاء وكلمات التحويل والتحية وحدها والمواضيع المرفوضة تحسمها قواعد ثابتة بلا تكلفة.')}</li>
-            <li>{t('The AI writes the reply, and checks run on it before it goes: every number must come from your data or the customer\'s words.', 'يكتب الذكاء الاصطناعي الرد، وتمر عليه فحوص قبل الإرسال: كل رقم من بياناتك أو من كلام العميل.')}</li>
+            <li>{t('How it talks: the AI writes the reply in your tone and language, and checks run on it before it goes: every number must come from your data or the customer\'s words.', 'كيف يتكلم: يكتب الذكاء الاصطناعي الرد بأسلوبك ولغتك، وتمر عليه فحوص قبل الإرسال: كل رقم من بياناتك أو من كلام العميل.')}</li>
             <li>{t('When it hands over: a person gets the chat with a sales task, and the assistant stops in it.', 'متى يحوّل: يستلم موظف المحادثة بمهمة مبيعات، ويتوقف المساعد فيها.')}</li>
             <li>{t('Follow-ups: if the customer goes quiet, it follows up on the days you choose.', 'المتابعات: إذا توقف العميل عن الرد، يتابعه في الأيام التي تحددها.')}</li>
           </ol>
@@ -193,10 +258,15 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
             <dl className="wa-facts">
               <div><dt>{t('Model', 'النموذج')}</dt><dd dir="ltr">{ai.model}</dd></div>
               <div><dt>{t('Conversation it reads', 'ما يقرؤه من المحادثة')}</dt><dd>{t(`The last ${ai.history} messages`, `آخر ${ai.history} رسالة`)}</dd></div>
-              <div><dt>{t('Prompt caching', 'التخزين المؤقت للتعليمات')}</dt><dd>{ai.caching ? t('On', 'يعمل') : t('Off', 'متوقف')}</dd></div>
-              <div><dt>{t('Tool rounds per reply', 'جولات الأدوات لكل رد')}</dt><dd>{t(`Up to ${ai.rounds}`, `حتى ${ai.rounds}`)}</dd></div>
               <div><dt>{t('AI connection', 'اتصال الذكاء الاصطناعي')}</dt><dd>{ai.providerConnected ? t('Connected', 'موصول') : t('Not connected for this company yet', 'غير موصول لهذه الشركة بعد')}</dd></div>
             </dl>
+            <details className="wa-details">
+              <summary>{t('Technical details', 'تفاصيل تقنية')}</summary>
+              <dl className="wa-facts">
+                <div><dt>{t('Reusing its instructions', 'إعادة استخدام التعليمات')}</dt><dd>{ai.caching ? t('On: the assistant\'s fixed instructions are reused between replies, so a reply is faster and cheaper', 'يعمل: تُعاد تعليمات المساعد الثابتة بين الردود، فيكون الرد أسرع وأقل تكلفة') : t('Off', 'متوقف')}</dd></div>
+                <div><dt>{t('Look-ups before a reply', 'عمليات البحث قبل الرد')}</dt><dd>{t(`Up to ${ai.rounds} look-ups in your projects before it writes`, `حتى ${ai.rounds} عمليات بحث في مشاريعك قبل أن يكتب`)}</dd></div>
+              </dl>
+            </details>
           </Group>
         </StepCard>
 
@@ -216,27 +286,23 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
                 {DAYS.map((n, i) => <FilterChip key={n} pressed={p.work_days.includes(n)} disabled={!canManage} onChange={(on) => setPolicy({ work_days: on ? [...p.work_days, n] : p.work_days.filter((v) => v !== n) })}>{DAY_NAMES[lang][i]}</FilterChip>)}
               </div>
               <div className="wa-row wa-row--two">
-                <NumberField label={t('From hour', 'من الساعة')} value={p.start_hour} min={0} max={23} disabled={!canManage} onChange={(n) => setPolicy({ start_hour: n })} />
-                <NumberField label={t('To hour', 'إلى الساعة')} value={p.end_hour} min={1} max={24} disabled={!canManage} onChange={(n) => setPolicy({ end_hour: n })} />
+                <SearchPicker label={t('Team hours start', 'تبدأ ساعات الفريق')} noRecent disabled={!canManage} value={String(p.start_hour)} valueLabel={hourLabel(p.start_hour)}
+                  options={Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: hourLabel(h) }))} onChange={(v) => setPolicy({ start_hour: Number(v) })} />
+                <SearchPicker label={t('Team hours end', 'تنتهي ساعات الفريق')} noRecent disabled={!canManage} value={String(p.end_hour)} valueLabel={hourLabel(p.end_hour)}
+                  options={Array.from({ length: 24 }, (_, i) => i + 1).filter((h) => h > p.start_hour).map((h) => ({ value: String(h), label: hourLabel(h) }))} onChange={(v) => setPolicy({ end_hour: Number(v) })} />
               </div>
             </>}
           </Group>
           <Group label={t('Limits and waiting', 'الحدود والانتظار')}>
             <div className="wa-row wa-row--two">
-              <NumberField label={t('Most replies in one conversation', 'أقصى عدد ردود في المحادثة')} value={p.max_turns} min={1} max={100} disabled={!canManage} hint={t('At the limit a person gets the chat.', 'عند الحد تنتقل المحادثة إلى موظف.')} onChange={(n) => setPolicy({ max_turns: n })} />
-              <NumberField label={t('Wait before replying, in seconds', 'الانتظار قبل الرد بالثواني')} value={r.wait_seconds} min={WAIT_SECONDS.min} max={WAIT_SECONDS.max} disabled={!canRules}
+              <NumberField t={t} label={t('Most replies in one conversation', 'أقصى عدد ردود في المحادثة')} value={p.max_turns} min={1} max={100} disabled={!canManage} hint={t('At the limit a person gets the chat.', 'عند الحد تنتقل المحادثة إلى موظف.')} onChange={(n) => setPolicy({ max_turns: n })} />
+              <NumberField t={t} label={t('Wait before replying, in seconds', 'الانتظار قبل الرد بالثواني')} value={r.wait_seconds} min={WAIT_SECONDS.min} max={WAIT_SECONDS.max} disabled={!canRules}
                 hint={t('So messages sent in a row get one reply; never more than 60 seconds from the first.', 'حتى تُجمع الرسائل المتتالية في رد واحد، وبحد أقصى 60 ثانية من أولها.')} onChange={(n) => setRules({ wait_seconds: n })} />
             </div>
           </Group>
           <Group label={t('Time zone for visit times', 'المنطقة الزمنية لمواعيد الزيارة')} hint={t('Visit times customers agree are in this time zone, and "today" for the greeting follows it.', 'مواعيد الزيارة التي يتفق عليها العميل بهذا التوقيت، و«اليوم» في التحية يتبعه.')}>
             <ChoiceButtons label={t('Time zone for visit times', 'المنطقة الزمنية لمواعيد الزيارة')} value={r.visit_timezone} onChange={(v) => setRules({ visit_timezone: v as VisitTimezone })}
-              options={VISIT_TIMEZONES.map((z) => ({ value: z.key, label: `${label(z)} (UTC+${z.offset_minutes / 60})`, disabled: !canRules }))} />
-            <p className="wa-note">{t('Chosen', 'المختار')}: {label(zone(r.visit_timezone))}</p>
-          </Group>
-          <Group label={t('Emergency stop', 'الإيقاف الطارئ')} hint={t('Stops every reply and follow-up at once, on every chat, and drops replies already prepared. Start it again here.', 'يوقف كل الردود والمتابعات فوراً في كل المحادثات، ويلغي الردود المجهزة. تعيد تشغيله من هنا.')}>
-            <p><StatusChip tone={running ? 'success' : 'danger'}>{running ? t('Running', 'يعمل') : t('Stopped', 'متوقف طارئاً')}</StatusChip></p>
-            <Button tone="secondary" disabledReason={settings.can_stop ? undefined : t('The emergency stop needs its own permission.', 'الإيقاف الطارئ يحتاج صلاحية خاصة به.')} busy={busy}
-              onClick={() => onEmergency(running)}>{running ? t('Stop the assistant now', 'إيقاف المساعد الآن') : t('Start the assistant again', 'إعادة تشغيل المساعد')}</Button>
+              options={zones.map((z) => ({ value: z.key, label: zoneLabel(z.key), disabled: !canRules }))} />
           </Group>
         </StepCard>
 
@@ -260,15 +326,17 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
         <StepCard step={3} id="wa-rules" title={t('Rules before the AI', 'قواعد قبل الذكاء الاصطناعي')} hint={t('Checked in this order before any AI, at no AI cost. Built-in words always apply; you add your own.', 'تُفحص بهذا الترتيب قبل الذكاء الاصطناعي وبلا تكلفة. الكلمات المدمجة تعمل دائماً، وتضيف كلماتك.')}>
           {noRules && <p className="wa-reason">{noRules}</p>}
           <Group label={t('Opt-out words', 'كلمات إيقاف الرسائل')} hint={t('A customer who writes one is never messaged again, on any line. You can add words; the built-in ones always stay.', 'العميل الذي يكتب إحداها لا يُراسل مرة أخرى على أي خط. تضيف كلمات، والمدمجة تبقى دائماً.')}>
-            <WordList t={t} label={t('Stops messages wherever it appears', 'توقف الرسائل أينما وردت')} words={r.opt_out_phrases} locked={DEFAULT_OPT_OUT_PHRASES} disabled={!canRules} disabledReason={noRules} onChange={(w) => setRules({ opt_out_phrases: w })} />
-            <WordList t={t} label={t('Stops messages when it is the whole message', 'توقفها حين تكون الرسالة وحدها')} words={r.opt_out_exact} locked={DEFAULT_OPT_OUT_EXACT} disabled={!canRules} disabledReason={noRules} onChange={(w) => setRules({ opt_out_exact: w })} />
+            <WordList t={t} anywhere heading={t('Anywhere in a message', 'أينما وردت في الرسالة')} label={t('Add a word that stops messages', 'أضف كلمة توقف الرسائل')} words={r.opt_out_phrases} locked={DEFAULT_OPT_OUT_PHRASES} disabled={!canRules} disabledReason={noRules} onChange={(w) => setRules({ opt_out_phrases: w })} />
+            <WordList t={t} heading={t('When it is the whole message', 'حين تكون الرسالة كلها هذه الكلمة')} label={t('Add a word that stops messages on its own', 'أضف كلمة توقفها وحدها')} words={r.opt_out_exact} locked={DEFAULT_OPT_OUT_EXACT} disabled={!canRules} disabledReason={noRules} onChange={(w) => setRules({ opt_out_exact: w })} />
           </Group>
           <Group label={t('Outside brokers', 'الوسطاء الخارجيون')} hint={t('When a broker or marketer writes about their own buyers.', 'حين يكتب وسيط أو مسوق عن عملائه.')}>
-            <Switch label={t('Recognise brokers', 'التعرّف على الوسطاء')} description={r.broker.enabled ? examples('broker') : t('Off: brokers are answered like any customer.', 'متوقف: يُعامل الوسيط كأي عميل.')} checked={r.broker.enabled} disabled={!canRules} onChange={(on) => setRules({ broker: { ...r.broker, enabled: on } })} />
-            {r.broker.enabled && <WordList t={t} label={t('Add a word that means a broker', 'أضف كلمة تدل على وسيط')} words={r.broker.words} disabled={!canRules} disabledReason={noRules} onChange={(w) => setRules({ broker: { ...r.broker, words: w } })} />}
             <ChoiceButtons label={t('What it does with them', 'ماذا يفعل معهم')} value={p.broker_policy} onChange={(v) => setPolicy({ broker_policy: v as AgentPolicy['broker_policy'] })}
               options={BROKER_POLICIES.map((b) => ({ value: b.key, label: label(b), disabled: !canManage }))} />
             <p className="wa-note">{t(BROKER_POLICIES.find((b) => b.key === p.broker_policy)!.hint_en, BROKER_POLICIES.find((b) => b.key === p.broker_policy)!.hint_ar)}</p>
+            {p.broker_policy !== 'answer' && <>
+              <p className="wa-note">{examples('broker')}</p>
+              <WordList t={t} anywhere label={t('Add a word that means a broker', 'أضف كلمة تدل على وسيط')} words={r.broker.words} disabled={!canRules} disabledReason={noRules} onChange={(w) => setRules({ broker: { ...r.broker, enabled: true, words: w } })} />
+            </>}
             {p.broker_policy === 'decline' && <div className="wa-row wa-row--two">{lineField('broker_ar', t('Decline line in Arabic', 'جملة الاعتذار بالعربية'))}{lineField('broker_en', t('Decline line in English', 'جملة الاعتذار بالإنجليزية'))}</div>}
           </Group>
           <Group label={t('A bare greeting', 'التحية وحدها')} hint={t('A message that is only a greeting gets the fixed greeting, once a day; later the same day the AI carries on instead.', 'رسالة فيها تحية فقط يُرد عليها بالترحيب الثابت مرة في اليوم، وبعدها في اليوم نفسه يكمل الذكاء الاصطناعي.')}>
@@ -285,7 +353,7 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
             <ul className="wa-list">{REFUSED_TOPICS.map((topic) => { const on = p.refused_topics.includes(topic.key as RefusedTopic); return <li key={topic.key} className="wa-list__item">
               <Switch label={label(topic)} description={on ? t('Refused', 'يعتذر عنه') : t('Not refused', 'لا يعتذر عنه')} checked={on} disabled={!canManage}
                 onChange={(v) => setPolicy({ refused_topics: v ? [...p.refused_topics, topic.key] : p.refused_topics.filter((k) => k !== topic.key) })} />
-              {on && <div data-wide=""><WordList t={t} label={t('Add a word for this topic', 'أضف كلمة لهذا الموضوع')} words={r.topics[topic.key as RefusedTopic]} disabled={!canRules} disabledReason={noRules}
+              {on && <div data-wide=""><WordList t={t} anywhere label={t('Add a word for this topic', 'أضف كلمة لهذا الموضوع')} words={r.topics[topic.key as RefusedTopic]} disabled={!canRules} disabledReason={noRules}
                 onChange={(w) => setRules({ topics: { ...r.topics, [topic.key]: w } })} /></div>}
             </li>; })}</ul>
             <div className="wa-row wa-row--two">{lineField('refusal_ar', t('Refusal line in Arabic', 'جملة الاعتذار عن الموضوع بالعربية'))}{lineField('refusal_en', t('Refusal line in English', 'جملة الاعتذار عن الموضوع بالإنجليزية'))}</div>
@@ -321,11 +389,11 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
         <StepCard step={5} id="wa-handover" title={t('When it hands over', 'متى يحوّل لموظف')} hint={t('A person gets the chat with a sales task and a notice; the assistant stops in it until someone resumes it.', 'يستلم موظف المحادثة بمهمة مبيعات وتنبيه، ويتوقف المساعد فيها حتى يستأنفه أحد.')}>
           <ul className="wa-list">{HANDOVER_TRIGGERS.map((row) => { const key = row.key as HandoverTrigger; const locked = LOCKED_TRIGGERS.includes(key); const on = locked || p.handover.triggers.includes(key); const signal = (SIGNAL_TRIGGERS as readonly string[]).includes(key) ? key as SignalTrigger : null;
             return <li key={key} className="wa-list__item">
-              <Switch label={label(row)} description={locked ? t('Always on: a customer who asks for a person always reaches one.', 'يعمل دائماً: العميل الذي يطلب موظفاً يصل إليه دائماً.') : on ? t('Hands over', 'يحوّل') : t('Stays with the assistant', 'يبقى مع المساعد')}
+              <Switch label={label(row)} description={locked ? t(LOCKED_LINES[key]![0], LOCKED_LINES[key]![1]) : on ? t('Hands over', 'يحوّل') : t('Stays with the assistant', 'يبقى مع المساعد')}
                 checked={on} disabled={!canManage || locked} onChange={(v) => setHandover({ triggers: v ? [...p.handover.triggers, key] : p.handover.triggers.filter((k) => k !== key) })} />
               {on && signal && <div data-wide="" className="wa-words"><p className="wa-note">{examples(signal)}</p>
-                <WordList t={t} label={t('Add a word for this', 'أضف كلمة لهذا')} words={r.signals[signal]} disabled={!canRules} disabledReason={noRules} onChange={(w) => setRules({ signals: { ...r.signals, [signal]: w } })} /></div>}
-              {on && key === 'high_budget' && <div data-wide=""><NumberField label={t('Budget line in riyals', 'حد الميزانية بالريال')} value={p.handover.budget_line} min={0} max={999999999} disabled={!canManage} suffix={t('SAR', 'ريال')}
+                <WordList t={t} anywhere label={t('Add a word for this', 'أضف كلمة لهذا')} words={r.signals[signal]} disabled={!canRules} disabledReason={noRules} onChange={(w) => setRules({ signals: { ...r.signals, [signal]: w } })} /></div>}
+              {on && key === 'high_budget' && <div data-wide=""><NumberField t={t} label={t('Budget line in riyals', 'حد الميزانية بالريال')} value={p.handover.budget_line} min={0} max={999999999} disabled={!canManage} suffix={t('SAR', 'ريال')}
                 hint={t('A budget at or above it hands over: a saved one once, on the first reply; a new one whenever it is stated.', 'الميزانية عند الحد أو فوقه تحوّل: المحفوظة مرة عند أول رد، والجديدة كلما ذُكرت.')} onChange={(n) => setHandover({ budget_line: n })} /></div>}
             </li>; })}</ul>
           <Group label={t('Who receives it', 'من يستلم')}>
@@ -344,10 +412,10 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
           <Group label={t('Rounds', 'الجولات')}>
             <ChoiceButtons label={t('Rounds', 'الجولات')} value={String(gaps.length)} onChange={(v) => { const n = Number(v); setPolicy({ followups: { ...p.followups, gaps_days: Array.from({ length: n }, (_, i) => gaps[i] ?? DEFAULT_ASSISTANT_SETTINGS.followups.gaps_days[i] ?? 7) } }); }}
               options={Array.from({ length: MAX_FOLLOWUP_ROUNDS }, (_, i) => ({ value: String(i + 1), label: String(i + 1), disabled: !canManage }))} />
-            <div className="wa-row wa-row--two">{gaps.map((gap, i) => <NumberField key={i} label={t(`Round ${i + 1}: days after the one before`, `الجولة ${i + 1}: بعد أيام من التي قبلها`)} value={gap} min={1} max={60} disabled={!canManage}
+            <div className="wa-row wa-row--two">{gaps.map((gap, i) => <NumberField key={i} t={t} label={i === 0 ? t('Round 1: how many days after the last message', 'الجولة 1: بعد كم يوم من آخر رسالة') : t(`Round ${i + 1}: how many days after round ${i}`, `الجولة ${i + 1}: بعد كم يوم من الجولة ${i}`)} value={gap} min={1} max={60} disabled={!canManage}
               onChange={(n) => setPolicy({ followups: { ...p.followups, gaps_days: gaps.map((g, at) => (at === i ? n : g)) } })} />)}</div>
           </Group>
-          <Group label={t('What it sends', 'ما يرسله')} hint={t('Word for word. You may use {{company}}. No links or numbers. The last message is the last round\'s.', 'كما هي. يمكنك استخدام {{company}}. بلا روابط أو أرقام. الرسالة الأخيرة للجولة الأخيرة.')}>
+          <Group label={t('What it sends', 'ما يرسله')} hint={t('Word for word. You may use {{company}}. No links or numbers. The last message is the last round\'s. A change applies to follow-ups scheduled from now on. The same wording is the «The assistant follows up» sequence in Sales settings.', 'كما هي. يمكنك استخدام {{company}}. بلا روابط أو أرقام. الرسالة الأخيرة للجولة الأخيرة. التغيير ينطبق على المتابعات المجدولة من الآن. هذه النصوص نفسها هي تسلسل «متابعة المساعد» في إعدادات المبيعات.')}>
             <div className="wa-row wa-row--two">{([['check_in_ar', 'Check-in in Arabic', 'رسالة المتابعة بالعربية', 'rtl'], ['check_in_en', 'Check-in in English', 'رسالة المتابعة بالإنجليزية', 'ltr'], ['last_ar', 'Last message in Arabic', 'الرسالة الأخيرة بالعربية', 'rtl'], ['last_en', 'Last message in English', 'الرسالة الأخيرة بالإنجليزية', 'ltr']] as const)
               .map(([key, en, arabic, dir]) => <TextField key={key} label={t(en, arabic)} value={draft.wording[key]} textarea rows={2} maxLength={300} dir={dir} disabled={!canRules} onChange={(v) => setWording({ [key]: v })} />)}</div>
             {noRules && <p className="wa-reason">{noRules}</p>}
@@ -357,7 +425,7 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
         <StepCard id="wa-locked" title={t('Locked', 'ثابت لا يتغير')} hint={t('These protect customers and the company, whatever is chosen above.', 'تحمي العملاء والشركة مهما كانت الاختيارات أعلاه.')}>
           <ul className="wa-steps">
             <li>{t('The number checks: every number comes from verified facts or the customer\'s own words.', 'فحص الأرقام: كل رقم من معلومة موثقة أو من كلام العميل.')}</li>
-            <li>{t('No distances, no "booked" or "sent" claims.', 'لا مسافات، ولا ادعاء «تم الحجز» أو «تم الإرسال».')}</li>
+            <li>{t('It never states distances or travel times, and never says something was booked or sent.', 'لا يذكر مسافات أو أوقات وصول، ولا يقول «تم الحجز» أو «تم الإرسال».')}</li>
             <li>{t('The pause: when a person replies or takes over, the assistant stops.', 'الإيقاف عند تدخل موظف: إذا رد موظف أو تولى المحادثة يتوقف المساعد.')}</li>
             <li>{t('The built-in opt-out words, and asking for a person or complaining always reaching a person.', 'كلمات الإيقاف المدمجة، ووصول من يطلب موظفاً أو يشتكي إلى موظف دائماً.')}</li>
           </ul>
@@ -396,13 +464,21 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
       </div>
 
       <aside className="wa-assistant__aside" aria-label={t('Try it', 'جرّبه')}>
-        <RulesTry t={t} ar={ar} settings={draft.policy} rules={draft.rules} company={settings.company} canTry={settings.can_try} tryRunner={tryRunner} dirty={dirty} />
+        <RulesTry t={t} ar={ar} settings={draft.policy} rules={draft.rules} company={settings.company} canTry={settings.can_try} tryRunner={tryRunner} dirty={dirty}
+          silent={p.mode === 'off' || !running || !ai.activated} />
       </aside>
     </div>
 
     {(canManage || canRules) && <div className="wa-save">
-      <p className={problem && dirty ? 'wa-problem' : 'wa-note'} role={problem && dirty ? 'alert' : undefined}>{dirty ? problem ?? t('You have unsaved changes.', 'لديك تغييرات لم تُحفظ.') : t('Everything is saved.', 'كل شيء محفوظ.')}</p>
-      <Button tone="main" savable result={saved ? 'saved' : undefined} onResultEnd={() => setSaved(false)} disabledReason={saveReason} busy={busy} onClick={save}>{t('Save changes', 'حفظ التغييرات')}</Button>
+      <div className="wa-save__text">
+        {saveError
+          ? <p role="alert" className="wa-problem">{saveError}</p>
+          : <p className={problem && dirty ? 'wa-problem' : 'wa-note'} role={problem && dirty ? 'alert' : undefined}>{dirty ? problem ?? t('Unsaved changes, kept on this device until you save.', 'تغييرات لم تُحفظ، محفوظة على هذا الجهاز حتى تحفظها.') : t('Everything is saved.', 'كل شيء محفوظ.')}</p>}
+      </div>
+      <div className="wa-save__actions">
+        {saveError && <Button tone="secondary" disabled={busy} onClick={save}>{t('Try again', 'إعادة المحاولة')}</Button>}
+        <Button tone="main" savable result={saved ? 'saved' : undefined} onResultEnd={() => setSaved(false)} disabledReason={saveReason} busy={busy} onClick={save}>{t('Save changes', 'حفظ التغييرات')}</Button>
+      </div>
     </div>}
   </div>;
 }

@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import Header from './Header';
+import { APP_FRAME_CLASS, APP_MAIN_CLASS } from './appFrame';
 import GlobalChatComposer from '@/pages/Chats/components/GlobalChatComposer';
 import JobsIndicator from '@/components/JobsIndicator';
 import SalesNotifications from '@/components/SalesNotifications';
@@ -79,7 +80,7 @@ export default function AppLayout() {
   }, [navigate]);
 
   return (
-    <div className="min-h-screen bg-cream-light overflow-x-hidden">
+    <div className={APP_FRAME_CLASS}>
       <Sidebar
         mobileOpen={mobileSidebarOpen}
         onMobileClose={() => setMobileSidebarOpen(false)}
@@ -95,7 +96,7 @@ export default function AppLayout() {
         <Header onMenuClick={() => setMobileSidebarOpen(true)} hideOnPhone={conversationOpen} />
         {/* `safe-bottom` keeps the last row of content above the home
             indicator when running standalone from the Home Screen. */}
-        <main className="safe-bottom px-4 md:px-8 py-6">
+        <main className={APP_MAIN_CLASS}>
           {/* Route-level code-splitting: authenticated pages are lazy-loaded, so
               the initial JS bundle is the shell + current page, not the whole
               app. This content-area fallback keeps the sidebar/header on screen

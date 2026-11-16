@@ -23,7 +23,6 @@
     {"file":"src/dev/projectSendPreview.tsx","max":11,"reason":"Local preview on synthetic data; never built into the app."},
     {"file":"src/dev/reservationSigningPreview.tsx","max":1,"reason":"Local preview on synthetic data; never built into the app."},
     {"file":"src/dev/salesPreview.tsx","max":4,"reason":"Local preview on synthetic data; never built into the app."},
-    {"file":"src/dev/whatsappAgentPreview.tsx","max":1,"reason":"Local preview on synthetic data; never built into the app."},
     {"file":"src/dev/whatsappChatsPreview.tsx","max":4,"reason":"Local preview on synthetic data; never built into the app."},
     {"file":"src/dev/whatsappGatewayPreview.tsx","max":3,"reason":"Local preview on synthetic data; never built into the app."},
     {"file":"src/dev/whatsappPreview.tsx","max":1,"reason":"Local preview on synthetic data; never built into the app."},

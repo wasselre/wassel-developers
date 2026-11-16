@@ -108,7 +108,7 @@ describe('the save', () => {
     expect(read.lines.handover_ar).toBe('زميلنا في {{company}} بيكلمك.');
     expect(read).toMatchObject({ wait_seconds: 12, visit_timezone: 'Asia/Dubai', version: v + 1 });
     const audit = await q<{ payload: { changed: string[] } }>(`select payload from app_access_audit where action='assistant_rules_save' order by id desc limit 1`);
-    expect(audit[0].payload.changed).toEqual(expect.arrayContaining(['opt_out_phrases', 'rules', 'visit_timezone', 'wait_seconds']));
+    expect(audit[0].payload.changed).toEqual(expect.arrayContaining(['opt_out_phrases', 'rules.broker', 'rules.signals', 'rules.topics', 'rules.lines', 'rules.greeting', 'visit_timezone', 'wait_seconds']));
     await expect(as(PEOPLE.manager, () => call('app_wa_agent_rules_save', { wait_seconds: 9 }, null, v))).rejects.toThrow(/version_mismatch/);
   });
   it('never lets a built-in opt-out word go, from the save or straight on the table', async () => {
@@ -224,5 +224,29 @@ describe('review round 1 (migration 20261116410100)', () => {
     const after = await as(PEOPLE.manager, () => call('app_wa_agent_emergency', false, 'drop')) as Settings & { dropped_followups: number };
     expect(after.dropped_followups).toBe(1);
     expect(after.policy.runtime_enabled).toBe(true);
+  });
+});
+
+describe('only what differs from the defaults is stored (RV-1)', () => {
+  it('stores no default, keeps list order, replaces rather than merges, and audits only what changed', async () => {
+    const v = await version();
+    // Start from what is saved now, back at the defaults for the rules jsonb.
+    const current = readAssistantRules(await scalar('select app_private.wa_agent_rules_read()'));
+    const r = { ...readAssistantRules({}), wait_seconds: current.wait_seconds, visit_timezone: current.visit_timezone, opt_out_phrases: [...current.opt_out_phrases] };
+    await as(PEOPLE.manager, () => call('app_wa_agent_rules_save', rulesPayload(r), null, v));
+    const v1 = await version();
+    r.opt_out_phrases = [...r.opt_out_phrases, 'بلا رسائل', 'لا تزعجوني', 'بلا رسائل'];
+    r.lines.refusal_ar = 'نعتذر عن هذا الموضوع.';
+    const after = await as(PEOPLE.manager, () => call('app_wa_agent_rules_save', rulesPayload(r), null, v1)) as Settings;
+    expect(await scalar('select rules from app_wa_agent_rule_settings')).toEqual({ lines: { refusal_ar: 'نعتذر عن هذا الموضوع.' } });
+    expect(readAssistantRules(after.rules).opt_out_phrases.slice(-2)).toEqual(['بلا رسائل', 'لا تزعجوني']);
+    const audit = await q<{ payload: { changed: string[] } }>(`select payload from app_access_audit where action='assistant_rules_save' order by id desc limit 1`);
+    expect(audit[0].payload.changed).toEqual(['opt_out_phrases', 'rules.lines']);
+    // Back to the defaults: the stored rules are empty again, not merged with the old line.
+    const back = { ...r, opt_out_phrases: readAssistantRules(after.rules).opt_out_phrases, lines: readAssistantRules({}).lines };
+    const v2 = await version();
+    await as(PEOPLE.manager, () => call('app_wa_agent_rules_save', rulesPayload(back), null, v2));
+    expect(await scalar('select rules from app_wa_agent_rule_settings')).toEqual({});
+    expect(await scalar(`select app_private.wa_agent_rules_compact($1::jsonb)`, [JSON.stringify({ greeting: readAssistantRules({}).greeting, broker: { enabled: true, words: [] }, signals: { person_ask: [] }, lines: { handover_ar: '' } })])).toEqual({});
   });
 });

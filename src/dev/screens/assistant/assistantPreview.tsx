@@ -1,6 +1,10 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
+import { Bot } from 'lucide-react';
 import { AssistantSettingsScreen, emptyAgentFeed, type AgentFeed, type AgentSettings, type Changes, type Draft } from '@/pages/Settings/WhatsAppAssistant/AssistantScreen';
+import SettingsTabsShell from '@/pages/Settings/components/SettingsTabsShell';
+import { APP_FRAME_CLASS, APP_MAIN_CLASS } from '@/components/layout/appFrame';
 import { AI_FACTS, readAgentSettings } from '@/pages/Settings/WhatsAppAiPage';
 import { DEFAULT_ASSISTANT_SETTINGS } from '@/lib/whatsappAgent/settings';
 import { rulesPayload } from '@/lib/whatsappAgent/rules';
@@ -20,7 +24,10 @@ if (!import.meta.env.DEV) throw new Error('The assistant settings preview is dev
  *   ?feed=1                  items waiting for the team
  *   ?save=fail               the save fails (the banner, the draft kept)
  *   ?projects=none           no project yet (the empty state)
- *   ?stopped=1               the emergency stop is on
+ *   ?stopped=1               the emergency stop is on (with ?late=2: two follow-ups fell due meanwhile)
+ *   ?stopfail=1              the emergency stop fails
+ * The screen sits in the app's real frame classes (AppLayout's outer box and main, appFrame.ts) and the real
+ * WhatsApp settings tab shell, so sticky parts behave as in the app.
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
  * Each save is kept in window.__assistantPreviewSaves for the rendered check.
  */
@@ -46,7 +53,7 @@ const project = (id: string, name: string, enabled: boolean) => ({
   assets: [{ id: `${id}-f1`, name: ar ? 'كتيب المشروع.pdf' : 'Project brochure.pdf' }, { id: `${id}-f2`, name: ar ? 'مخطط الدور.png' : 'Floor plan.png' }],
 });
 const base = readAgentSettings({
-  policy: { ...DEFAULT_ASSISTANT_SETTINGS, mode: 'test', test_phones: ['+966500000001'], schedule_mode: 'outside_hours', work_days: [7, 1, 2, 3, 4], start_hour: 9, end_hour: 18, max_turns: 20, version: 3, runtime_enabled: params.get('stopped') !== '1',
+  policy: { ...DEFAULT_ASSISTANT_SETTINGS, mode: 'test', test_phones: ['+966500000001'], schedule_mode: 'outside_hours', work_days: [7, 1, 2, 3, 4], start_hour: 9, end_hour: 18, max_turns: 20, version: 3, runtime_enabled: params.get('stopped') !== '1', stop_handovers: params.get('stopped') === '1' ? 1 : 0, late_followups: Number(params.get('late') ?? 0),
     handover: { ...DEFAULT_ASSISTANT_SETTINGS.handover, triggers: [...DEFAULT_ASSISTANT_SETTINGS.handover.triggers, 'high_budget'], budget_line: 3000000 } },
   projects: params.get('projects') === 'none' ? [] : [project('sample-1', ar ? 'مشروع العرض الأول' : 'Sample project one', true), project('sample-2', ar ? 'مشروع العرض الثاني' : 'Sample project two', false)],
   company: { ...EMPTY_COMPANY_PROFILE, display_name_ar: 'شركة تجريبية', display_name_en: 'Sample Developer' },
@@ -73,23 +80,30 @@ const saves: unknown[] = [];
 
 function Preview() {
   const [settings, setSettings] = React.useState<AgentSettings>(base);
-  const [error, setError] = React.useState('');
-  const [attempt, setAttempt] = React.useState(1);
   const save = async (draft: Draft, changes: Changes) => {
     await new Promise((resolve) => setTimeout(resolve, 150));
-    if (params.get('save') === 'fail') {
-      setError(ar ? 'لم يُحفظ. تغييراتك ما زالت على الشاشة، حاول مرة أخرى.' : 'Not saved. Your changes are still on screen; try again.');
-      setAttempt((n) => n + 1);
-      throw new Error('preview_refused');
-    }
+    if (params.get('save') === 'fail') throw new Error(ar ? 'لم يُحفظ: تعذّر الاتصال. تغييراتك ما زالت هنا، حاول مرة أخرى.' : 'Not saved: the connection failed. Your changes are still here; try again.');
     saves.push({ changes, policy: draft.policy, rules: rulesPayload(draft.rules), wording: changes.wording ? draft.wording : null });
     setSettings((s) => ({ ...s, policy: { ...draft.policy, version: draft.policy.version + (changes.policy ? 1 : 0) }, projects: draft.projects,
       rules: { ...draft.rules, version: draft.rules.version + (changes.rules || changes.wording ? 1 : 0) }, followup_wording: draft.wording }));
   };
-  const emergency = async (stop: boolean) => { saves.push({ emergency: stop }); setSettings((s) => ({ ...s, policy: { ...s.policy, runtime_enabled: !stop } })); };
-  return <main className="design-screens__main" style={{ padding: 'var(--standard-space-16)' }}>
-    <AssistantSettingsScreen settings={settings} feed={feed} ai={AI_FACTS} ar={ar} error={error} errorAttempt={attempt} onCloseError={() => setError('')}
-      onSave={save} onEmergency={emergency} onReview={async () => { }} onControl={async () => { }} onResolve={async () => { }} />
-  </main>;
+  const emergency = async (stop: boolean, late?: 'send' | 'drop') => {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    if (params.get('stopfail') === '1') throw new Error(ar ? 'لم يتم: تعذّر الاتصال. لم يتغير شيء، حاول مرة أخرى.' : 'Not done: the connection failed. Nothing changed; try again.');
+    saves.push({ emergency: stop, late });
+    setSettings((s) => ({ ...s, policy: { ...s.policy, runtime_enabled: !stop, late_followups: stop ? s.policy.late_followups : 0 } }));
+    return { cancelled_replies: stop ? 2 : 0 };
+  };
+  return <MemoryRouter initialEntries={['/settings/whatsapp?tab=ai']}>
+    <div className={APP_FRAME_CLASS} data-frame="app">
+      <div className="main-content">
+        <main className={APP_MAIN_CLASS}>
+          <SettingsTabsShell titleAr="واتساب" titleEn="WhatsApp" descAr="خطوط الشركة وقوالبها ووسومها ورسائلها الجماعية ومساراتها." descEn="The company lines, templates, tags, broadcasts and flows." icon={Bot} color="#6B4226"
+            tabs={[{ id: 'ai', page: 'settings_whatsapp', ar: 'مساعد واتساب', en: 'WhatsApp assistant', icon: Bot,
+              render: () => <AssistantSettingsScreen settings={settings} feed={feed} ai={AI_FACTS} ar={ar} onSave={save} onEmergency={emergency} onReview={async () => { }} onControl={async () => { }} onResolve={async () => { }} /> }]} />
+        </main>
+      </div>
+    </div>
+  </MemoryRouter>;
 }
 createRoot(document.getElementById('root')!).render(<Preview />);

@@ -6,10 +6,12 @@
  * phone, 40 on a computer), no sideways scroll, contrast, no cut-off text, no browser dropdown or date box, no
  * Arabic-Indic digits, no request to another origin, /api or /rest; the six steps in order with the explanation and
  * the read-only AI step; the try panel beside the cards on a computer and under them on a phone; the try panel naming
- * the rule that fires (opt-out, a word added on screen and not saved, broker, hand-over, greeting once a day,
+ * the rule that fires (opt-out, a word added on screen and not saved, matched as a whole word, broker, hand-over, greeting once a day,
  * refused topic, the AI); the built-in opt-out words cannot be removed; the save sends the edited rules, and says why
  * it is disabled; a role with view only or without the rules permission; a failed save keeps the draft; the
- * emergency stop; no projects. Exits 1 on failure.
+ * emergency stop at the top (what it did, late follow-ups on restart, a failed stop); no projects; a kept draft. The
+ * preview sits in the app's frame classes (appFrame.ts) and the real settings tab shell, and the save bar and the try
+ * panel must stay on screen while the page scrolls. Exits 1 on failure.
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -98,6 +100,8 @@ async function checkBasics(page, label, width, expectedMain) {
     const style = getComputedStyle(element);
     const rect = element.getBoundingClientRect();
     if (style.display === 'none' || style.visibility === 'hidden' || rect.width === 0 || rect.height === 0) return [];
+    // The settings tab shell around the screen (its back link, its tabs) is another screen's, checked by its own check.
+    if (!element.closest('.wa-assistant')) return [];
 
     return [{ label: element.getAttribute('aria-label') || element.textContent?.trim().slice(0, 40) || element.tagName, width: rect.width, height: rect.height }];
   }));
@@ -132,7 +136,7 @@ async function checkBasics(page, label, width, expectedMain) {
     const failures = [];
     let checked = 0;
     // With a sheet open only the sheet is read: the page behind it is dimmed on purpose.
-    const scope = document.querySelector('[role="dialog"]') ?? document.body;
+    const scope = document.querySelector('[role="dialog"]') ?? document.querySelector('.wa-assistant') ?? document.body;
     const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const text = node.nodeValue?.trim();
@@ -192,23 +196,51 @@ async function tryText(page, text, wroteToday = false) {
 }
 const saves = (page) => page.evaluate(() => window.__assistantPreviewSaves);
 
+/** UI-S4-1: inside the app's frame the save bar stays on screen while the page scrolls, and the try panel stays beside the cards. */
+async function checkSticky(page, width, label) {
+  const height = isPhone(width) ? 844 : 900;
+  const total = await page.evaluate(() => document.documentElement.scrollHeight);
+  if (total < height * 3) throw new Error(`${label}: the page is too short to prove sticking (${total})`);
+  await page.evaluate(() => window.scrollTo(0, Math.floor(document.documentElement.scrollHeight / 2)));
+  await page.waitForTimeout(100);
+  const bar = await page.locator('.wa-save').boundingBox();
+  if (!bar || bar.y + bar.height > height + 1 || bar.y < height / 2) throw new Error(`${label}: the save bar does not stay at the bottom of the screen (${JSON.stringify(bar)})`);
+  if (!isPhone(width)) {
+    const aside = await page.locator('.wa-assistant__aside').boundingBox();
+    if (!aside || aside.y < -1 || aside.y > 120) throw new Error(`${label}: the try panel does not stay on screen beside the cards (${JSON.stringify(aside)})`);
+  }
+  await page.evaluate(() => window.scrollTo(0, 0));
+}
+
 async function checkScreen(page, origin, width, lang) {
   const label = `assistant-${width}-${lang}`;
   await open(page, origin, width, lang === 'en' ? '?lang=en' : '');
   await page.locator('#wa-how').waitFor({ state: 'visible' });
+  if (!await page.locator('[data-frame="app"] .main-content main .wa-assistant').count()) throw new Error(`${label}: the screen is not inside the app frame`);
   console.log(`ok ${label}: ${await checkBasics(page, label, width, 1)}`);
   const ids = await page.locator('.wa-assistant__cards > .wa-card').evaluateAll((cards) => cards.map((c) => c.id));
   const order = ['wa-how', 'wa-when', 'wa-knows', 'wa-rules', 'wa-talks', 'wa-handover', 'wa-followups'];
   if (ids.slice(0, order.length).join() !== order.join()) throw new Error(`${label}: the steps are out of order: ${ids.join(', ')}`);
+  const steps = await page.locator('#wa-how ol.wa-steps > li').count();
+  if (steps !== 6) throw new Error(`${label}: the explanation has ${steps} numbered steps, not the six cards`);
+  if (await page.locator('.wa-assistant h1').count()) throw new Error(`${label}: the screen repeats the tab's title as its own h1`);
   const text = await page.locator('#wa-how').textContent();
   if (!/Claude Opus 5\.5/.test(text) || !(lang === 'ar' ? /آخر 40 رسالة/ : /last 40 messages/).test(text)) throw new Error(`${label}: the AI step does not show the model and 40 messages`);
   if (await page.locator('#wa-how input, #wa-how button').count()) throw new Error(`${label}: the AI step can be edited`);
+  if (await page.getByText(/اكتب كلمة أو عبارة أولاً|Type a word or phrase first/).count()) throw new Error(`${label}: the empty-word reason shows before anyone pressed «إضافة»`);
+  if (!await page.locator('.wa-assistant__top .wa-stop').count()) throw new Error(`${label}: the emergency stop is not at the top`);
   const aside = await page.locator('.wa-assistant__aside').boundingBox();
   const cards = await page.locator('.wa-assistant__cards').boundingBox();
   if (isPhone(width)) { if (aside.y < cards.y + cards.height - 1) throw new Error(`${label}: the try panel is not under the cards on a phone`); }
   else if (aside.y > cards.y + 200 || (lang === 'ar' ? aside.x > cards.x : aside.x < cards.x)) throw new Error(`${label}: the try panel is not beside the cards on a computer`);
   const reason = await page.locator('.wa-save').textContent();
   if (!(lang === 'ar' ? /لم يتغير شيء بعد/ : /Nothing has changed yet/).test(reason)) throw new Error(`${label}: the disabled save does not say why`);
+  if (isPhone(width)) {
+    const h = (await page.locator('.wa-save button[data-tone="main"]').boundingBox()).height;
+    if (h < 48 || h > 52) throw new Error(`${label}: the phone save button is ${h}px, not 48-52`);
+  }
+  await checkSticky(page, width, label);
+  console.log(`ok ${label}: the save bar and the try panel stay on screen inside the app frame`);
 }
 
 async function checkTry(page, origin, width) {
@@ -217,20 +249,43 @@ async function checkTry(page, origin, width) {
   const cases = [['stop', 'opt_out'], ['لا ترسلون لي شي', 'opt_out'], ['انا وسيط عقاري', 'broker'], ['معك مكتب تسويق', 'broker'], ['ابي اكلم موظف', 'handover'],
     ['السلام عليكم', 'greeting'], ['كم السعر؟', 'model'], ['هل البنك بيوافق على تمويلي؟', 'handover'], ['تفسير العقد قانونيا', 'refused']];
   for (const [text, rule] of cases) { const got = await tryText(page, text); if (got !== rule) throw new Error(`${label}: «${text}» fired ${got}, expected ${rule}`); }
+  const chip = await page.locator('.wa-try__result .standard-status-chip').textContent();
+  if (!/^الخطوة 3 · /.test(chip.trim())) throw new Error(`${label}: the rule chip does not name its card («${chip}»)`);
   if (await tryText(page, 'السلام عليكم', true) !== 'greeting_again') throw new Error(`${label}: a greeting later the same day is answered again`);
   await tryText(page, 'السلام عليكم');
-  // A word added on screen applies to the try at once, before any save.
   const rules = page.locator('#wa-rules');
-  await rules.getByRole('textbox', { name: /توقف الرسائل أينما وردت/ }).fill('لا تزعجوني');
-  await rules.getByRole('button', { name: 'إضافة' }).first().click();
-  if (await tryText(page, 'تكفى لا تزعجوني') !== 'opt_out') throw new Error(`${label}: an added opt-out word does not fire before saving`);
+  // UI-S4-5, BW-1: «إضافة» on an empty box says why; a short word is refused with the reason.
+  const box = rules.getByRole('textbox', { name: 'أضف كلمة توقف الرسائل' });
+  const add = box.locator('xpath=ancestor::form[1]').getByRole('button', { name: 'إضافة' });
+  await add.click();
+  if (!await rules.getByText('اكتب كلمة أو عبارة أولاً.').count()) throw new Error(`${label}: «إضافة» on an empty box does not say why`);
+  await box.fill('قف');
+  await add.click();
+  if (!await rules.getByText(/قصيرة: الكلمة المضافة تحتاج ثلاثة أحرف/).count()) throw new Error(`${label}: a two-letter opt-out word is accepted`);
+  // A word added on screen applies to the try at once, before any save, as a whole word only.
+  await box.fill('وقف');
+  await add.click();
+  if (await tryText(page, 'وقف لو سمحت') !== 'opt_out') throw new Error(`${label}: an added opt-out word does not fire before saving`);
+  if (!(await page.locator('.wa-try__result').textContent()).includes('طابقت كلمتك «وقف»')) throw new Error(`${label}: the try panel does not say which added word matched`);
+  if (await tryText(page, 'عندكم موقف سيارات؟') === 'opt_out') throw new Error(`${label}: an added word matches inside another word`);
   if (await rules.getByRole('button', { name: /إزالة (stop|لا ترسل)/ }).count()) throw new Error(`${label}: a built-in opt-out word can be removed`);
+  if (!(await page.locator('.wa-try__result').textContent()).includes('المساعد متوقف الآن فلن يرد')) throw new Error(`${label}: the try panel does not say the assistant would not answer now`);
   console.log(`ok ${label}: ${await checkBasics(page, label, width, 1)}`);
   await main_(page).click();
   await page.waitForFunction(() => window.__assistantPreviewSaves.length > 0);
   const [saved] = await saves(page);
-  if (!saved.changes.rules || !saved.rules.opt_out_phrases.includes('لا تزعجوني')) throw new Error(`${label}: the save did not send the added word`);
-  console.log(`ok ${label}: the rule fires as typed, the added word is saved`);
+  if (!saved.changes.rules || !saved.rules.opt_out_phrases.includes('وقف')) throw new Error(`${label}: the save did not send the added word`);
+  console.log(`ok ${label}: rules fire as typed, by whole words, and the added word is saved`);
+}
+
+async function checkDraft(page, origin, width) {
+  const label = `assistant-draft-${width}`;
+  await open(page, origin, width, '?keepdraft=1');
+  await page.locator('#wa-talks').getByRole('textbox', { name: 'الاسم بالعربية' }).fill('نور');
+  await page.waitForTimeout(150);
+  await page.reload({ waitUntil: 'networkidle' });
+  if (await page.locator('#wa-talks').getByRole('textbox', { name: 'الاسم بالعربية' }).inputValue() !== 'نور') throw new Error(`${label}: an unsaved change is lost on reload`);
+  console.log(`ok ${label}: an unsaved change is kept as a draft`);
 }
 
 async function checkAccess(page, origin, width) {
@@ -238,7 +293,8 @@ async function checkAccess(page, origin, width) {
   const label = `assistant-view-${width}`;
   if (await page.locator('.wa-save').count()) throw new Error(`${label}: a role that only sees can save`);
   if (await page.locator('#wa-when [role="radio"]:not([disabled])').count()) throw new Error(`${label}: a role that only sees can change the mode`);
-  if (!(await page.locator('#wa-when').textContent()).includes('دورك يتيح الاطلاع')) throw new Error(`${label}: no reason why nothing can be changed`);
+  if (!(await page.locator('.wa-assistant__top').textContent()).includes('للاطلاع فقط')) throw new Error(`${label}: no view-only line at the top`);
+  if ((await page.locator('.wa-assistant__top').textContent()).includes('الحفظ لا يرسل شيئاً')) throw new Error(`${label}: a view-only role is told about saving`);
   console.log(`ok ${label}: ${await checkBasics(page, label, width, 0)}`);
   await open(page, origin, width, '?access=manage');
   const rules = page.locator('#wa-rules');
@@ -253,17 +309,30 @@ async function checkFailure(page, origin, width) {
   await open(page, origin, width, '?save=fail');
   await page.locator('#wa-talks').getByRole('textbox', { name: 'الاسم بالعربية' }).fill('نور');
   await main_(page).click();
-  await page.getByRole('alert').filter({ hasText: 'لم يُحفظ' }).first().waitFor({ state: 'visible' });
+  const alert = page.locator('.wa-save [role="alert"]').filter({ hasText: 'لم يُحفظ' });
+  await alert.waitFor({ state: 'visible' });
+  const box = await alert.boundingBox();
+  if (!box || box.y < 0 || box.y > (isPhone(width) ? 844 : 900)) throw new Error(`${label}: the failure is not on screen`);
+  if (!await page.locator('.wa-save').getByRole('button', { name: 'إعادة المحاولة' }).count()) throw new Error(`${label}: no «إعادة المحاولة» beside the failure`);
   if (await page.locator('#wa-talks').getByRole('textbox', { name: 'الاسم بالعربية' }).inputValue() !== 'نور') throw new Error(`${label}: the draft was lost`);
-  console.log(`ok ${label}: the failure says so and keeps the draft`);
+  console.log(`ok ${label}: the failure shows in the save bar with a retry and keeps the draft`);
 }
 
 async function checkStop(page, origin, width) {
   await open(page, origin, width);
   await page.getByRole('button', { name: 'إيقاف المساعد الآن' }).click();
   await page.getByRole('button', { name: 'إعادة تشغيل المساعد' }).waitFor({ state: 'visible' });
-  if (!(await page.locator('.wa-assistant__top').textContent()).includes('الإيقاف الطارئ مفعّل')) throw new Error('assistant-stop: the top does not say the assistant is stopped');
+  const top = await page.locator('.wa-assistant__top').textContent();
+  if (!top.includes('الإيقاف الطارئ مفعّل') || !top.includes('أوقفنا المساعد. ألغينا 2 ردود مجهزة')) throw new Error('assistant-stop: the top does not say what the stop did');
   console.log(`ok assistant-stop-${width}: ${await checkBasics(page, `assistant-stop-${width}`, width, 1)}`);
+  await open(page, origin, width, '?stopped=1&late=2');
+  if (!await page.getByRole('button', { name: 'إعادة التشغيل وإرسال 2 متابعات متأخرة' }).count() || !await page.getByRole('button', { name: 'إعادة التشغيل دون المتأخرة' }).count()) throw new Error('assistant-restart: late follow-ups are not asked about');
+  if (!(await page.locator('.wa-assistant__top').textContent()).includes('كتب عميل واحد أثناء الإيقاف')) throw new Error('assistant-restart: who wrote meanwhile is not said');
+  console.log(`ok assistant-restart-${width}: ${await checkBasics(page, `assistant-restart-${width}`, width, 1)}`);
+  await open(page, origin, width, '?stopfail=1');
+  await page.getByRole('button', { name: 'إيقاف المساعد الآن' }).click();
+  await page.locator('.wa-stop [role="alert"]').filter({ hasText: 'لم يتم' }).waitFor({ state: 'visible' });
+  console.log(`ok assistant-stopfail-${width}: a failed stop says so under the stop button`);
   await open(page, origin, width, '?projects=none&feed=1');
   await page.locator('#wa-knows .standard-state').waitFor({ state: 'visible' });
   console.log(`ok assistant-empty-${width}: ${await checkBasics(page, `assistant-empty-${width}`, width, 1)}`);
@@ -283,7 +352,9 @@ async function main() {
     const server = await startServer();
     child = server.child;
     browser = await chromium.launch({ executablePath, headless: true });
-    const { page } = await openSteadyPage(browser);
+    const { context, page } = await openSteadyPage(browser);
+    // Each open starts without a draft, except the draft check's own reload.
+    await context.addInitScript(() => { if (!location.search.includes('keepdraft')) { try { localStorage.clear(); } catch { /* none */ } } });
     const outside = [];
     page.on('request', (request) => {
       const target = new URL(request.url());
@@ -296,6 +367,7 @@ async function main() {
       await checkAccess(page, server.origin, width);
       await checkFailure(page, server.origin, width);
       await checkStop(page, server.origin, width);
+      await checkDraft(page, server.origin, width);
     }
     if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
     console.log('ok assistant preview: no request to another origin, /api or /rest');

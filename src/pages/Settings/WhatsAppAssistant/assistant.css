@@ -149,3 +149,24 @@
 .wa-list__item > [data-wide] { flex-basis: 100%; min-width: 0; }
 .wa-list__item a { display: inline-flex; min-height: var(--standard-tap-phone); align-items: center; color: var(--standard-earth); font-weight: var(--standard-weight-bold); }
 .wa-assistant .standard-choice-buttons__choice { min-width: 48px; }
+
+.wa-stop {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--standard-space-8);
+  align-items: center;
+  padding: var(--standard-space-12);
+  border: 1px solid var(--standard-border-20);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
+}
+.wa-stop > p { flex-basis: 100%; }
+.wa-done { color: var(--standard-success); font-weight: var(--standard-weight-bold); }
+.wa-words__heading { font-weight: var(--standard-weight-bold); }
+.wa-details > summary { display: flex; min-height: var(--standard-tap-phone); align-items: center; color: var(--standard-earth); font-weight: var(--standard-weight-bold); cursor: pointer; }
+.wa-details > .wa-facts { margin-block-start: var(--standard-space-8); }
+.wa-save__actions { display: flex; flex-wrap: wrap; gap: var(--standard-space-8); justify-content: flex-end; }
+@media (max-width: 767px) {
+  .wa-save__actions { display: grid; }
+  .wa-save__actions .standard-button { width: 100%; min-height: 48px; }
+}

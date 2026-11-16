@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { Button, IconButton } from '@/components/ui/standard/Button';
 import { TextField } from '@/components/ui/standard/Field';
 import { icons } from '@/components/ui/standard/icons';
-import { cleanWords, MAX_RULE_WORDS } from '@/lib/whatsappAgent/rules';
+import { cleanWords, MAX_RULE_WORDS, phraseOk } from '@/lib/whatsappAgent/rules';
 
 export type T = (en: string, ar: string) => string;
 
@@ -28,42 +28,52 @@ export function Group({ label, hint, children }: { label: string; hint?: string;
 
 /**
  * A short list of words: the locked ones first (built in, never removed), then the company's own,
- * each removable, and a box to add one more. A word is a plain phrase, never a pattern.
+ * each removable, and a box to add one more. A word is a plain phrase, never a pattern. `anywhere`
+ * lists match a word wherever it stands as a whole word, so they need three letters or two words.
  */
-export function WordList({ t, label, words, locked = [], onChange, disabled, disabledReason }: {
-  t: T; label: string; words: string[]; locked?: readonly string[]; onChange: (words: string[]) => void; disabled: boolean; disabledReason?: string;
+export function WordList({ t, label, heading, words, locked = [], anywhere = false, onChange, disabled, disabledReason }: {
+  t: T; label: string; heading?: string; words: string[]; locked?: readonly string[]; anywhere?: boolean; onChange: (words: string[]) => void; disabled: boolean; disabledReason?: string;
 }) {
   const [draft, setDraft] = useState('');
+  const [error, setError] = useState('');
   const own = words.filter((w) => !locked.includes(w));
   const full = own.length >= MAX_RULE_WORDS;
   const add = () => {
-    const next = cleanWords([...words, draft]);
+    const word = draft.trim();
+    if (!word) { setError(t('Type a word or phrase first.', 'اكتب كلمة أو عبارة أولاً.')); return; }
+    if (anywhere && !phraseOk(word)) { setError(t('Too short: a word you add needs at least three letters, or two words, or it would match too much.', 'قصيرة: الكلمة المضافة تحتاج ثلاثة أحرف على الأقل أو كلمتين، وإلا طابقت أكثر مما تريد.')); return; }
+    const next = cleanWords([...words, word]);
     if (next.length !== words.length) onChange(next);
-    setDraft('');
+    setDraft(''); setError('');
   };
-  const addReason = disabled ? disabledReason : full ? t(`At most ${MAX_RULE_WORDS} words.`, `${MAX_RULE_WORDS} كلمة كحد أقصى.`) : !draft.trim() ? t('Type a word or phrase first.', 'اكتب كلمة أو عبارة أولاً.') : undefined;
+  const addReason = disabled ? disabledReason : full ? t(`At most ${MAX_RULE_WORDS} words.`, `${MAX_RULE_WORDS} كلمة كحد أقصى.`) : undefined;
   return <div className="wa-words">
-    {(locked.length > 0 || own.length > 0) && <ul className="wa-words__chips" aria-label={label}>
+    {heading && <p className="wa-words__heading">{heading}</p>}
+    {(locked.length > 0 || own.length > 0) && <ul className="wa-words__chips" aria-label={heading ?? label}>
       {locked.map((w) => <li key={`l-${w}`} className="wa-word wa-word--locked"><span aria-hidden="true">{icons.lock({ size: 14 })}</span><span className="wa-word__text">{w}</span><span className="standard-visually-hidden">{t('(built in, always on)', '(مدمجة، تعمل دائماً)')}</span></li>)}
       {own.map((w) => <li key={`o-${w}`} className="wa-word"><span className="wa-word__text">{w}</span>
         <IconButton label={t(`Remove ${w}`, `إزالة ${w}`)} icon={icons.close({ size: 18 })} disabled={disabled} onClick={() => onChange(words.filter((x) => x !== w))} /></li>)}
     </ul>}
+    {anywhere && <p className="wa-note">{t('Matched as a whole word: «stop» does not match «stopped».', 'تُطابق ككلمة كاملة: «وقف» لا تطابق «موقف».')}</p>}
     {/* Enter in the box adds the word: a form of its own, never the page's save. */}
     <form className="wa-words__add" onSubmit={(e) => { e.preventDefault(); if (!addReason) add(); }}>
-      <TextField label={label} value={draft} maxLength={60} disabled={disabled} onChange={(v) => setDraft(v)} />
+      <TextField label={label} value={draft} maxLength={60} disabled={disabled} onChange={(v) => { setDraft(v); if (error) setError(''); }} />
       <Button type="submit" tone="secondary" icon={icons.plus({ size: 20 })} disabledReason={addReason}>{t('Add', 'إضافة')}</Button>
     </form>
+    {error && <p role="alert" className="wa-problem">{error}</p>}
   </div>;
 }
 
-/** A whole number in a box; the draft keeps what was typed until it is a number. */
-export function NumberField({ label, value, min, max, onChange, disabled, hint, suffix }: {
-  label: string; value: number; min: number; max: number; onChange: (n: number) => void; disabled: boolean; hint?: string; suffix?: string;
+/** A whole number in a box; the draft keeps what was typed, and a problem shows in words after leaving the box (P7.4). */
+export function NumberField({ t, label, value, min, max, onChange, disabled, hint, suffix }: {
+  t: T; label: string; value: number; min: number; max: number; onChange: (n: number) => void; disabled: boolean; hint?: string; suffix?: string;
 }) {
   const [text, setText] = useState(String(value));
+  const [left, setLeft] = useState(false);
   const shown = Number(text) === value ? text : String(value);
   const out = !/^\d+$/.test(shown) || Number(shown) < min || Number(shown) > max;
   return <TextField label={label} value={shown} inputMode="numeric" dir="ltr" disabled={disabled} hint={hint} suffix={suffix}
-    error={out ? `${min} – ${max}` : undefined}
+    error={left && out ? t(`Write a whole number from ${min} to ${max}.`, `اكتب رقماً صحيحاً من ${min} إلى ${max}.`) : undefined}
+    onBlur={() => setLeft(true)}
     onChange={(v) => { const digits = v.replace(/[^\d]/g, '').slice(0, 9); setText(digits); if (digits) onChange(Number(digits)); }} />;
 }

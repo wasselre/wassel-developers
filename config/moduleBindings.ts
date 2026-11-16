@@ -112,6 +112,7 @@ export const modulesConfig = {
       "cronJobs": [
         "app-billing-renew",
         "app-capture-drain",
+        "app-connection-purge",
         "app-cron-history-trim",
         "app-storage-snapshot"
       ],

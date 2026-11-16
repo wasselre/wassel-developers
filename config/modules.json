@@ -64,7 +64,7 @@
         "pushPollLoop",
         "translationPollLoop"
       ],
-      "cronJobs": ["app-billing-renew", "app-capture-drain", "app-cron-history-trim", "app-storage-snapshot"],
+      "cronJobs": ["app-billing-renew", "app-capture-drain", "app-connection-purge", "app-cron-history-trim", "app-storage-snapshot"],
       "planned": {
         "cronJobs": ["app-ai-worker-rewake"]
       },

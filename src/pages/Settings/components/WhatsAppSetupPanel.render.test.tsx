@@ -11,6 +11,8 @@ vi.mock('@/lib/supabase', () => ({ supabase: null }));
 vi.mock('@/lib/access/client', () => ({ loadWorkspaceConfig: vi.fn() }));
 vi.mock('@/lib/waha/client', () => ({ activateWahaLine: vi.fn() }));
 vi.mock('./WahaConnectionCard', () => ({ default: () => null }));
+// The standard picker draws in the browser; here it is its label and value.
+vi.mock('@/components/ui/standard/SearchPicker', () => ({ SearchPicker: ({ label, value }: { label: string; value: string }) => <div data-part="picker">{label}{value}</div> }));
 vi.mock('@/pages/Chats/components/WhatsAppReadiness', () => ({ default: () => null }));
 
 import WhatsAppSetupPanel, { setupLoadMessage, type SetupServices } from './WhatsAppSetupPanel';
@@ -75,5 +77,23 @@ describe('WhatsApp line setup', () => {
     const s = services();
     s.loadLines = vi.fn(async () => { throw new WhatsAppSetupLoadError('unavailable', 'x'); });
     expect(await text(s)).toContain('could not be read right now');
+  });
+});
+
+describe('line owners (S7 BW-S7-6, UI-S7-4)', () => {
+  it('lists official sales lines for their owner too, with the standard picker', async () => {
+    f.canAssign = true;
+    const s = services();
+    s.loadLines = vi.fn(async () => [line(), line({ session_name: 'app_cloud_1', provider: 'meta_cloud', label_en: 'Cloud sales' })] as never);
+    const out = await text(s);
+    expect(out).toContain('Cloud sales');
+    expect(out).toContain('Official');
+    expect(out).not.toContain('"select"');
+  });
+  it('says a refused save in plain words, never the database text', async () => {
+    const { lineSaveMessage } = await import('./WhatsAppSetupPanel');
+    expect(lineSaveMessage(new Error('This member already has a WhatsApp line'), false)).toContain('already has another WhatsApp line');
+    expect(lineSaveMessage(Object.assign(new Error('duplicate key value violates unique constraint'), { code: '23505' }), true)).not.toMatch(/duplicate|constraint/);
+    expect(lineSaveMessage({ code: '42501', message: 'Sales manager required' }, true)).toContain('عرض خطوط واتساب وتحديد مسؤول كل خط');
   });
 });

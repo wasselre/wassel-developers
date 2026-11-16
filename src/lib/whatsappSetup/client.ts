@@ -53,6 +53,10 @@ export async function loadWhatsAppDrafts(): Promise<WhatsAppDraft[]> {
   await readWhatsAppTenant();
   return (data ?? []) as WhatsAppDraft[];
 }
+/** A refused save keeps the database's code (and its text, for the console) so the screen can say it in plain words (writeFailureMessage). */
+function saveError(error: { message: string; code?: string | null }): Error {
+  return Object.assign(new Error(error.message), { code: error.code ?? null });
+}
 export async function saveWhatsAppDraft(draft: WhatsAppDraft): Promise<WhatsAppDraft> {
   if (!supabase) throw new Error('The database is not configured.');
   const sessionName = draft.version === 0
@@ -62,13 +66,13 @@ export async function saveWhatsAppDraft(draft: WhatsAppDraft): Promise<WhatsAppD
     session_name: sessionName, expected_phone: draft.expected_phone, purpose: draft.purpose,
     label_ar: draft.label_ar, label_en: draft.label_en, version: draft.version,
   } });
-  if (error) throw new Error(error.message);
+  if (error) throw saveError(error);
   return data as WhatsAppDraft;
 }
 /** Opens a saved line for pairing, or pauses it (it leaves messaging and can be edited again). */
 export async function setWhatsAppPairing(draft: WhatsAppDraft, enabled: boolean): Promise<WhatsAppDraft> {
   if (!supabase) throw new Error('The database is not configured.');
   const { data, error } = await supabase.rpc('app_whatsapp_pairing_set', { p_session: draft.session_name, p_enabled: enabled, p_version: draft.version });
-  if (error) throw new Error(error.message);
+  if (error) throw saveError(error);
   return data as WhatsAppDraft;
 }

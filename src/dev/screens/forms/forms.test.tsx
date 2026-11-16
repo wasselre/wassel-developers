@@ -55,7 +55,7 @@ describe('ManualClientPage on the design standard', () => {
 
   it('keeps every English string', () => {
     const html = render({ language: 'en' });
-    for (const text of ['New client', 'Client name', 'Phone number', 'Main project interest', 'Unresolved', 'Initial action', 'Initial call', 'Answer in WhatsApp', 'Scheduled call', 'Record only — no task', 'Create client', 'Routing assigns the task using project interest and capacity.']) {
+    for (const text of ['New client', 'Client name', 'Phone number', 'Main project interest', 'Unresolved', 'Initial action', 'Initial call', 'Answer in WhatsApp', 'Scheduled call', 'Record only — no task', 'Create client', 'Choose the right starting action.']) {
       expect(html).toContain(text);
     }
   });

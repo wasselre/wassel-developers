@@ -60,6 +60,8 @@ interface Props {
    *  the resolved role allows delete (owner — admins and the uploader resolve
    *  to owner); the server re-checks before removing anything. */
   onDelete?: () => void;
+  /** Shown inside the standard Overlay (below 1601 px wide): the Overlay carries the title and the close. */
+  inOverlay?: boolean;
   /** Signed thumbnail from the page's batch sign — the panel never signs its
    *  own URL, because the page already signed every image in the slice in one
    *  request and a second one would be pure duplication. */
@@ -108,7 +110,7 @@ function draftFrom(file: BusinessFileRow): Draft {
   };
 }
 
-export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOpenPreview, onDelete, thumbUrl }: Props) {
+export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOpenPreview, onDelete, thumbUrl, inOverlay = false }: Props) {
   const { t, i18n } = useTranslation();
   const isAiAr = (i18n?.language ?? 'ar').startsWith('ar');
   const isAr = useAppStore((s) => s.language === 'ar');
@@ -304,10 +306,11 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
 
   return (
     <aside
-      // Beside the grid from 1440 wide; below that it opens over the page as a sheet, so the grid keeps its width (UI-S7-9).
-      className="w-104 shrink-0 card p-5 space-y-5 max-h-[calc(100vh-7rem)] overflow-auto max-[1439px]:fixed max-[1439px]:inset-y-0 max-[1439px]:end-0 max-[1439px]:z-50 max-[1439px]:w-[min(26rem,100%)] max-[1439px]:max-h-none max-[1439px]:rounded-none max-[1439px]:shadow-[0_8px_24px_rgba(48,40,32,0.12)]"
+      // Beside the grid from 1601 wide; narrower, the page opens it in the standard Overlay (UI-S7-9a).
+      className={inOverlay ? 'space-y-5' : 'w-104 shrink-0 card p-5 space-y-5 max-h-[calc(100vh-7rem)] overflow-auto'}
       aria-label={t('files.library.details')}
     >
+      {!inOverlay && (
       <div className="flex items-start justify-between gap-2">
         <h2 className="text-sm font-bold text-charcoal/60 uppercase tracking-widest">
           {t('files.library.details')}
@@ -321,6 +324,7 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
           <X size={16} aria-hidden />
         </button>
       </div>
+      )}
 
       {/* Preview */}
       <div className={`relative h-40 rounded-xl overflow-hidden flex items-center justify-center ${accent.bg}`}>

@@ -37,6 +37,7 @@ import { AlertTriangle, FolderSearch, Loader2, Upload } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import Button from '@/components/ui/Button';
 import ConfirmModal from '@/components/ui/ConfirmModal';
+import { Overlay } from '@/components/ui/standard/Overlay';
 import type {
   BusinessFileFacets, BusinessFileRow, BusinessFileSort, FileDocumentTypeRow,
   FileVocabRow, LibraryFilters, LibraryGrouping, PageLinkSummary, FileRow,
@@ -82,6 +83,8 @@ interface FilesLibraryPageProps {
 
 export default function FilesLibraryPage({ basePath = '/files', defaultView = null, shelf }: FilesLibraryPageProps = {}) {
   const { t } = useTranslation();
+  // From 1601 px the details sit beside the grid; narrower they would squeeze it (UI-S7-9a).
+  const sideBySide = useMinWidth(1601);
   const navigate = useNavigate();
   const location = useLocation();
   const isAr = useAppStore((s) => s.language === 'ar');
@@ -687,7 +690,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
               )}
             </div>
 
-            {selected && (
+            {selected && sideBySide && (
               <LibraryDetailPanel
                 file={selected}
                 types={types}
@@ -697,6 +700,25 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
                 onOpenPreview={(id) => void openPreview(id)}
                 onDelete={() => askDeleteRow(selected)}
               />
+            )}
+            {/* Narrower than 1601 the grid needs its width: the details open in the standard Overlay (a sheet on a phone,
+                a centred card on a computer) with its title, close, dimmed page, Escape and focus trap (UI-S7-9a). */}
+            {!sideBySide && (
+              <Overlay open={!!selected} onClose={() => setSelected(null)} title={t('files.library.details')} phonePresentation="sheet"
+                suspend={!!previewRow || !!pendingDelete}>
+                {selected && (
+                  <LibraryDetailPanel
+                    inOverlay
+                file={selected}
+                types={types}
+                thumbUrl={fullUrls[selected.id] ?? thumbs[selected.id] ?? null}
+                onClose={() => setSelected(null)}
+                onSaved={onRowSaved}
+                onOpenPreview={(id) => void openPreview(id)}
+                onDelete={() => askDeleteRow(selected)}
+              />
+                )}
+              </Overlay>
             )}
           </div>
         </div>
@@ -770,4 +792,19 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
       />
     </div>
   );
+}
+
+/** Whether the window is at least this wide, following resizes. */
+function useMinWidth(px: number): boolean {
+  const query = `(min-width: ${px}px)`;
+  const [wide, setWide] = useState(() => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const list = window.matchMedia(query);
+    const update = () => setWide(list.matches);
+    update();
+    list.addEventListener('change', update);
+    return () => list.removeEventListener('change', update);
+  }, [query]);
+  return wide;
 }

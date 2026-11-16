@@ -45,7 +45,7 @@ const TEXT = {
     whenError: 'اختر موعد الاتصال',
     whenPast: 'اختر موعداً قادماً',
     whenConfirm: 'تأكيد موعد الاتصال',
-    help: 'اختر البداية المناسبة لهذا العميل. يحدد النظام مسؤول المهمة حسب المشروع والطاقة.',
+    help: 'اختر البداية المناسبة لهذا العميل.',
     save: 'إنشاء العميل',
     queued: 'حُفظ محلياً؛ ينتظر المزامنة',
     noAccess: 'لا تملك صلاحية إنشاء عميل.',
@@ -56,6 +56,7 @@ const TEXT = {
     saveAndExit: 'إنشاء العميل والخروج',
     discardAndExit: 'تجاهل والخروج',
     ownerIs: 'سيكون المسؤول:',
+    firstCall: 'المكالمة الأولى:',
     ownerMe: 'أنا',
     ownerLater: 'يُحدَّد حين تُوزَّع أول مهمة',
     ownerCreator: 'العميل الذي تضيفه يبقى لك (إعدادات المبيعات ← التوزيع).',
@@ -81,7 +82,7 @@ const TEXT = {
     whenError: 'Choose the call time',
     whenPast: 'Choose a time that has not passed',
     whenConfirm: 'Confirm the call time',
-    help: 'Choose the right starting action. Routing assigns the task using project interest and capacity.',
+    help: 'Choose the right starting action.',
     save: 'Create client',
     queued: 'Saved locally; awaiting sync',
     noAccess: 'Client creation access required.',
@@ -92,6 +93,7 @@ const TEXT = {
     saveAndExit: 'Create client & exit',
     discardAndExit: 'Discard & exit',
     ownerIs: 'Owner will be:',
+    firstCall: 'First call:',
     ownerMe: 'Me',
     ownerLater: 'Set when the first task is routed',
     ownerCreator: 'A client you add stays yours (Sales settings → routing).',
@@ -128,7 +130,11 @@ function callTimeHasPassed(when: string, now = Date.now()) {
   return Number.isNaN(at) || at <= now;
 }
 
-interface OwnerPreview { rule: 'creator' | 'routing' | 'later'; user_id: string | null; is_me: boolean; me_can_own: boolean; name_ar: string | null; name_en: string | null }
+interface OwnerPreview {
+  rule: 'creator' | 'routing' | 'later'; user_id: string | null; is_me: boolean; me_can_own: boolean; name_ar: string | null; name_en: string | null;
+  /** Who makes the first call (a new-lead duty may make it rather than the owner). Older servers omit it. */
+  first_call_user_id?: string | null; first_call_is_me?: boolean; first_call_name_ar?: string | null; first_call_name_en?: string | null;
+}
 
 /** Who will own the client being added (app_sales_new_client_owner, migration 20261116990000); null while unknown. */
 function useOwnerPreview(project: string, action: string): OwnerPreview | null {
@@ -389,6 +395,12 @@ export default function ManualClientPage() {
                       : owner.user_id ? (isAr ? owner.name_ar : owner.name_en) ?? t.ownerLater
                         : t.ownerLater}
                 </p>
+                {owner.rule !== 'creator' && !ownMe && owner.first_call_user_id && (
+                  <p className="text-base text-brand-shade">
+                    <b>{t.firstCall}</b>{' '}
+                    {owner.first_call_is_me ? t.ownerMe : (isAr ? owner.first_call_name_ar : owner.first_call_name_en) ?? t.ownerLater}
+                  </p>
+                )}
                 <p className="standard-field__hint">{owner.rule === 'creator' ? t.ownerCreator : t.ownerRouted}</p>
                 {canTakeIt && !saved && (
                   <div>

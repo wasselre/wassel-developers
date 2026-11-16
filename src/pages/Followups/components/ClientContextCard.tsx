@@ -107,16 +107,21 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
 
   // A refusal belongs to one client; the next client asks again.
   useEffect(() => { setRefused(false); }, [clientId]);
-  // BW-S7-11: a first summary still not started after a few minutes means the summary service is not running for
-  // this company (its switch or key is off on the server). Say so instead of «يُحضَّر…» forever.
+  // BW-S7-11: a first summary still not started some minutes after it was queued (the server's own times) means the
+  // summary service is not running for this company. Say so instead of «يُحضَّر…» forever.
   const [stalled, setStalled] = useState(false);
   const firstPending = !!saved?.pending && !saved?.summary && !saved?.waiting_for && !saved?.not_in_plan;
+  const queuedAt = saved?.queued_at ?? null;
+  const serverNow = saved?.server_now ?? null;
   useEffect(() => {
     setStalled(false);
     if (!firstPending) return;
-    const timer = window.setTimeout(() => setStalled(true), STALL_MS);
+    // Waited so far by the server's clock; an older server without the times counts from now.
+    const waited = queuedAt && serverNow ? Math.max(0, Date.parse(serverNow) - Date.parse(queuedAt)) : 0;
+    const left = Math.max(0, STALL_MS - (Number.isFinite(waited) ? waited : 0));
+    const timer = window.setTimeout(() => setStalled(true), left);
     return () => window.clearTimeout(timer);
-  }, [firstPending, clientId]);
+  }, [firstPending, clientId, queuedAt, serverNow]);
 
   useEffect(() => {
     const generation = ++generationRef.current;

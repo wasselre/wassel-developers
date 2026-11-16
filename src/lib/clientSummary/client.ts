@@ -253,6 +253,9 @@ export interface SavedClientSummary {
   not_in_plan?: boolean;
   can_manage_ai?: boolean;
   support?: { email?: unknown; phone?: unknown };
+  /** When the summary was queued, and the server's time then (migration 20261116991000; older servers omit both). */
+  queued_at?: string | null;
+  server_now?: string | null;
 }
 
 /** A database error with its code kept, so the card can tell a refusal (42501) from a failure. */

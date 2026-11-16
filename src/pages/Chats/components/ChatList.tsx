@@ -86,7 +86,8 @@ const TEXT = {
     advertiser: 'معلن · ',
     resolved: 'مغلقة',
     archived: 'مؤرشف',
-    unread: (n: number) => `${arabicCount(n, MESSAGES)} غير مقروءة`,
+    // The adjective agrees too: «رسالتان غير مقروءتين» (UI-S7-7).
+    unread: (n: number) => (n === 2 ? 'رسالتان غير مقروءتين' : `${arabicCount(n, MESSAGES)} غير مقروءة`),
     found: (n: number) => (n === 0 ? 'لا توجد محادثات تطابق البحث' : n === 1 ? 'محادثة واحدة تطابق البحث' : `${n} محادثات تطابق البحث`),
   },
   en: {

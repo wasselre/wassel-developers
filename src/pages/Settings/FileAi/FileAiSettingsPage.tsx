@@ -201,7 +201,9 @@ export default function FileAiSettingsPage({ api = fileAiApi }: { api?: FileAiAp
     <>
       <span className="file-ai__saved" role="status" aria-live="polite">{savedAt === group ? <>{<icons.check />} {t.saved}</> : null}</span>
       {failure?.group === group && (
-        <div className="file-ai__group-failure">
+        // Brought into view and focused when it appears, so on a phone it is never above the screen (UI-S7-3 recheck).
+        <div className="file-ai__group-failure" key={failure.attempt} tabIndex={-1} role="group" aria-label={failure.message}
+          ref={(el) => { if (el && typeof el.scrollIntoView === 'function') { el.scrollIntoView({ block: 'center', behavior: 'auto' }); el.focus({ preventScroll: true }); } }}>
           <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)}
             {...(failure.retry ? { onRetry: failure.retry } : {})} />
         </div>

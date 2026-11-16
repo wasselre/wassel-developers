@@ -151,6 +151,7 @@ Sources (read 2026-11-11):
 |---|---|---|---|
 | `pages_show_list` | List the Pages a person manages; confirm they manage a Page | none | Login flow, and Pages connecting to the app |
 | `pages_read_engagement` | Read Page content (posts, photos, videos, events), followers (names, PSIDs, pictures), metadata and insights | pages_show_list | Reading content for others' Pages |
+| `read_insights` | Read Page and Page-post Insights with a Page token from a person who can perform ANALYZE | pages_read_engagement | Organic Page post results on `/m/social/results` (spec section below) |
 | `pages_manage_posts` | Create, edit and delete Page posts, photos and videos | pages_read_engagement, pages_show_list | Create, edit and delete a post, then show it on the Page |
 | `pages_manage_ads` | Manage ads tied to a Page, including click-to-Messenger, IG Direct and WhatsApp | pages_show_list | Ad creation and the resulting ads |
 | `instagram_basic` | Read IG professional account profile info and media | **pages_read_user_content**, pages_show_list | Profile fields used; login flow including IG account selection |
@@ -524,6 +525,73 @@ Multi-photo post: NOT IN DOCS (pages read).
   1. `POST /<V>/<APP_ID>/uploads?file_name=&file_length=&file_type=video/mp4&access_token=<USER_TOKEN>` → `{ "id": "upload:<SESSION>" }`
   2. `POST /<V>/upload:<SESSION>` with headers `Authorization: OAuth <USER_TOKEN>`, `file_offset: 0`, body = bytes → `{ "h": "<HANDLE>" }`
   3. To resume: `GET /<V>/upload:<SESSION>` → `{ "file_offset": ... }`
+
+---
+
+## Insights (organic posts)
+
+Official sources, **read 2026-11-16**:
+- Page/Post Insights reference: https://developers.facebook.com/docs/graph-api/reference/v26.0/insights
+- Post Insights endpoint: https://developers.facebook.com/docs/graph-api/reference/post/insights
+- Page Insights guide: https://developers.facebook.com/docs/platforminsights/page
+- Instagram media Insights (updated 11/09/2026): https://developers.facebook.com/docs/instagram-platform/reference/instagram-media/insights
+- Graph v26 changelog: https://developers.facebook.com/docs/graph-api/changelog/version26.0
+
+Wassel stays on **`v26.0`** (`config/meta-ads.json`), even where the current documentation examples show a newer version. The implementation in `api/_lib/social/metaPostResults.ts` is against these published documents and synthetic response fixtures, **not observed live**.
+
+### Requests and response shapes
+
+For a Facebook Page post:
+
+```http
+GET https://graph.facebook.com/v26.0/{page-post-id}/insights?metric=post_media_view,post_total_media_view_unique,post_reactions_by_type_total,post_clicks&period=lifetime
+Authorization: Bearer <page-access-token>
+```
+
+For Instagram FEED, carousel and REELS media, use the same host, version and `period=lifetime` on `/{ig-media-id}/insights`, with `metric=views,reach,likes,comments,saved,shares,total_interactions`. For STORY media the metric list is `views,reach,shares,total_interactions`. Wassel chooses the list from the publication's stored placement, not from a browser-supplied list. It sends no `breakdown` and no token query parameter.
+
+A documented metric entry can contain `values[0].value`; some samples instead contain `total_value.value`. Both shapes are accepted:
+
+```json
+{"data":[{"name":"views","period":"lifetime","values":[{"value":42}],"title":"Views","description":"...","id":"17900000000000000/insights/views/lifetime"}]}
+```
+
+```json
+{"data":[{"name":"reach","period":"lifetime","total_value":{"value":31},"title":"Reach","description":"...","id":"17900000000000000/insights/reach/lifetime"}]}
+```
+
+Facebook's `post_reactions_by_type_total` value is an object keyed by reaction type. Wassel sums all its numeric values rather than treating the object itself as a count. Missing entries and missing values stay `null`; an empty `data` array means no data yet, not zero.
+
+### Metrics Wassel reads
+
+| Platform metric | Meaning in the reference | Wassel snapshot field |
+| --- | --- | --- |
+| `post_media_view` | Times the content was played or displayed; lifetime, with documented `is_from_ads` / `is_from_followers` breakdowns (Wassel requests no breakdown). | `views` |
+| `post_total_media_view_unique` | Total unique media viewers for a Facebook post; lifetime. | `reach` |
+| `post_reactions_by_type_total` | Total post reactions by type; lifetime. | Sum into `likes` |
+| `post_clicks` | Clicks anywhere on a post that did not create a story; lifetime. | `clicks` |
+| Instagram `views` | Total plays/views of the IG media on Instagram; FEED, REELS and STORY. | `views` |
+| Instagram `reach` | Unique Instagram accounts that viewed the media; an estimated metric. | `reach` |
+| Instagram `likes` | Likes on the media; FEED and REELS. | `likes` |
+| Instagram `comments` | Comments on the media; FEED and REELS. | `comments` |
+| Instagram `saved` | Saves of the media; FEED and REELS. | `saves` |
+| Instagram `shares` | Shares of the media; FEED, REELS and STORY. | `shares` |
+| Instagram `total_interactions` | Likes, saves, comments and shares, net of removals, as defined by Meta. | `engagement` |
+
+Facebook `engagement`, `comments`, `saves` and `shares` are deliberately `null`: Wassel does not invent a sum or substitute a different metric. Instagram `clicks` is `null`; Story `likes`, `comments`, `saves` and `clicks` are `null`. Every source snapshot is marked `source='meta'`, with its own read time. A failed or empty later read changes read state only and leaves the previous snapshot intact.
+
+**Do not substitute deprecated or different metrics.** `post_impressions`, `post_impressions_unique`, `post_video_views_unique`, `post_impressions_fan_unique`, `post_impressions_organic_unique`, `post_impressions_nonviral_unique` and the other documented `post_impressions*` deprecations after v25 are not used; neither are `post_engaged_users`, Instagram `impressions`, `plays` or `video_views`. Instagram `impressions` is deprecated for media created after 2024-07-02. The v26 Page reference also carries a notice that a number of Page Insights metrics were to be deprecated for all versions by 2026-06-15; the four Page metrics above are nevertheless the ones its current v26 sections specify. Their live availability must be checked during activation.
+
+### Permissions, limits and errors
+
+- Facebook Page reads require **`pages_read_engagement` and `read_insights`**, a **Page access token**, and a person able to perform the **ANALYZE** task on that Page. Wassel reuses the exact registered Page connection/token that published the post. `read_insights` is therefore in `META_REQUIRED_SCOPES` and classified as `social_publishing`.
+- Instagram reads use `instagram_basic`, `instagram_manage_insights` and `pages_read_engagement` on `graph.facebook.com`, with the token used to publish that media. If the app user received the linked Page role through Business Manager, the reference additionally requires `ads_read` or `ads_management`.
+- Insights data may lag by **up to 48 hours** and is retained for **up to two years**. An unavailable individual metric produces an empty data set, not a numeric zero.
+- Album **children have no insights**. Wassel reads only the published carousel parent, never a `container:` id or an album child.
+- Story metrics are available for **24 hours**; a later refresh can honestly have no current Story data. Stories with fewer than five viewers return code 10 and `(#10) Not enough viewers for the media to show insights`, which Wassel shows as its own state rather than a permission failure.
+- The Page reference lists errors **100, 190, 200, 80001, 3001 (subcode 1504028, no metric specified), 104 and 2500**. Wassel also stops the bounded refresh on rate-limit codes **4, 17, 32, 613 or 80001**, or HTTP 429. It records the current post's error, does not call the remaining posts, and asks the person to try later. Code 190 is an expired connection; codes 10/200 are permission refusals, except the Story viewer case above. Other errors remain visible with their provider code when one exists.
+
+B10 reads at most 50 published in-house Meta posts from the last 30 days, sequentially, only when `metaPostResultsEnabled` and `APP_META_POST_RESULTS_ENABLED=true` are both on. The egress permit accepts only the exact bound object, version, placement metric list and `period=lifetime`; the service-role writer rechecks the publication/job/connection binding before appending a snapshot.
 
 ---
 

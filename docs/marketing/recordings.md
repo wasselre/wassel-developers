@@ -9,7 +9,7 @@ Every recording Wassel needs, per platform. Written 16 November 2026 (B22) from 
 | [M-R1](#m-r1-connect-meta-and-choose-accounts) | Meta: connect and choose accounts | Facebook test-user sign-in | — |
 | [M-R2](#m-r2-post-to-instagram) | Meta: post to Instagram | — | Publishing cron |
 | [M-R3](#m-r3-post-to-the-facebook-page) | Meta: post to the Facebook Page | — | Publishing cron |
-| [M-R4](#m-r4-post-results-from-meta) | Meta: post results from Meta | — | B10 (or drop the permission) |
+| [M-R4](#m-r4-post-results-from-meta) | Meta: post results from Meta | — | TEST activation and live recording |
 | [M-R5](#m-r5-create-a-paused-campaign) | Meta: create a paused campaign | Ads Manager sign-in if asked | — |
 | [M-R6](#m-r6-turn-on-pause-and-budget) | Meta: turn on, pause, budget | Card on the test ad account; yes and an amount for spend | — |
 | [M-R7](#m-r7-numbers-and-the-account-overview) | Meta: numbers and account overview | — | — |
@@ -98,12 +98,15 @@ For: `pages_manage_posts`. Screen: `/m/publishing`.
 
 ### M-R4. Post results from Meta
 
-For: `instagram_manage_insights`. Screen: `/m/social/results`.
-1. The published post's views and engagement, read from Meta.
+For: `instagram_manage_insights` and `read_insights`. Screen: `/m/social/results`.
+1. Open an Instagram media post published through Wassel's own Meta connection, then press «تحديث من ميتا» / "Update from Meta".
+2. Show its views, reach and interactions, with Meta as the source and the Riyadh "numbers as of" time. Repeat for a Facebook Page post to show `read_insights` in use.
+3. Show that a missing number remains a dash, and that an empty answer says Meta may take up to 48 hours rather than inventing zeroes.
+4. If Meta refuses a post or asks the app to slow down, show its plain-language state beside that post. Earlier bundle numbers and their source/time remain visible.
 
 - **Owner needed:** none.
-- **Blocked by:** B10. No insights call exists in the code. Build B10, or drop the permission before submitting ([meta.md](../app-review/meta.md) section 7).
-- Technical: wd-test `APP_META_CLIENT_ID`, `APP_META_CLIENT_SECRET`, `APP_META_CONFIG_ID`; `config/social-connect.json` `platforms.meta.enabled: true`; `metaAdAccountPickerEnabled: true`.
+- **Blocked by:** activation on TEST and live observation, not by B10 code. M-R2/M-R3 supply the published posts. The implementation and synthetic tests do not prove a live Meta response; record this screen before submitting.
+- Technical: wd-test `APP_META_CLIENT_ID`, `APP_META_CLIENT_SECRET`, `APP_META_CONFIG_ID`; `config/social-connect.json` `platforms.meta.enabled: true`; `metaAdAccountPickerEnabled: true`; `config/social-adapters.json` `metaPostResultsEnabled: true`; env `APP_META_POST_RESULTS_ENABLED=true`; Meta connection grants both insights scopes.
 
 ### M-R5. Create a paused campaign
 
@@ -328,7 +331,7 @@ For: Wassel's records. Screen: `/m/publishing`.
 2. **T-R1, T-R2** first: the TikTok app cannot be saved without its sandbox video.
 3. **M-R1** (it also logs the API calls Meta needs before review opens), then **M-R5, M-R6, M-R7**, then **M-R2, M-R3**.
 4. **G-R1** once brand verification is published, and G-R3 as it stands; **G-R2** after B14.
-5. Decide **M-R4** (build B10 or drop the permission); submit Meta once M-R1 to M-R7 are done.
+5. Activate post results on TEST and record **M-R4** for Instagram and Facebook; submit Meta once M-R1 to M-R7 are done.
 6. **M-R8** last for Meta: it disconnects and erases the test connection.
 7. **X-R1**, then **X-R2** once the owner buys credits.
 8. After the owner signs in: **S-R1, S-R2** (then the allowlist email); **L-R1, L-R2** once B17 is fixed; **L-R3** after B16; submit LinkedIn once.

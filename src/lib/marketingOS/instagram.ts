@@ -38,3 +38,9 @@ export const loadChannels=()=>instagramRequest<ChannelsView>(undefined,'?view=ch
 export const loadTikTokCreatorInfo=(connectionId:string)=>instagramRequest<TikTokCreatorOptions>({action:'tiktok_creator_info',connection_id:connectionId});
 /** Reads bundle.social's latest numbers for the newest published posts. */
 export const refreshSocialResults=()=>instagramRequest<{checked:number;updated:number}>({action:'results'});
+export type MetaReadErrorKind='expired'|'permission'|'rate_limit'|'story_viewers'|'unavailable';
+export interface MetaReadError {kind:MetaReadErrorKind;code:string|null;message:string}
+export interface MetaRefreshResult {outcome:'disabled'|'ok';checked:number;updated:number;noData:number;errors:number;stopped:boolean;error?:MetaReadError}
+export const metaResultsStatus=()=>instagramRequest<{enabled:boolean}>({action:'meta_results_status'});
+/** Reads insights only for posts sent through Wassel's own Meta connection. */
+export const refreshMetaResults=()=>instagramRequest<MetaRefreshResult>({action:'meta_results'});

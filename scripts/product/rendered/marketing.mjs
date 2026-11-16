@@ -9,7 +9,9 @@
  *   - the content list's dates are the Riyadh day written "الأحد 1 نوفمبر" in Latin digits (B6.1, B6.3);
  *   - Social › Accounts shows all six platforms in order, each with its route chip, without naming the partner
  *     service, and offers Connections where that is the fix;
- *   - the schedule pop-up's disabled «جدولة النشر التلقائي» has its reason written under it and tied to it (P1.5, W7).
+ *   - the schedule pop-up's disabled «جدولة النشر التلقائي» has its reason written under it and tied to it (P1.5, W7);
+ *   - Social › Post results refreshes synthetic Meta numbers and shows their source and Riyadh as-of time in Latin digits;
+ *     the workspace preview opens that same real screen with only the results and platform-refresh permissions.
  * Requests to any other origin are refused, so nothing leaves the machine. Exits 1 on failure.
  */
 import { spawn } from 'node:child_process';
@@ -216,6 +218,40 @@ async function checkScheduleReason(page, origin, width, lang) {
   console.log(`ok ${label}: disabled with «${said}» under it, tied by aria-describedby; Cancel keeps its height`);
 }
 
+async function checkPostResults(page, origin, width, lang) {
+  const label = `marketing-post-results-${width}-${lang}`;
+  await open(page, origin, width, lang, '', '/m/social/results');
+  const refresh = page.getByRole('button', { name: lang === 'ar' ? 'تحديث من ميتا' : 'Update from Meta', exact: true });
+  await refresh.waitFor({ state: 'visible' });
+  const table = page.locator('table');
+  await table.waitFor({ state: 'visible' });
+  const text = await table.textContent();
+  for (const expected of ['12,400', '10,200', '35', '12:00', lang === 'ar' ? 'ميتا' : 'Meta']) {
+    if (!text.includes(expected)) throw new Error(`${label}: missing «${expected}» in the post results`);
+  }
+  if (/[٠-٩۰-۹]/.test(text)) throw new Error(`${label}: Arabic-Indic digits in the post results`);
+  await refresh.click();
+  await page.getByText(lang === 'ar' ? 'فُحص 1 منشوراً في ميتا: حُدّث 1، بلا أرقام 0، وتعذّر 0.' : 'Checked 1 Meta posts: 1 updated, 0 with no data, 0 failed.', { exact: true }).waitFor({ state: 'visible' });
+  await settle(page, label);
+  const scroll = await noSidewaysScroll(page, label);
+  await nothingClipped(page, label);
+  console.log(`ok ${label}: real results UI, Meta refresh, source and Riyadh as-of time, Latin digits, no-sideways-scroll (${scroll})`);
+}
+
+async function checkWorkspacePostResults(page, origin, lang) {
+  const label = `marketing-workspace-post-results-${lang}`;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${origin}/marketing-workspace-preview.html#/m/social/results`, { waitUntil: 'networkidle' });
+  if (lang === 'en') await page.getByRole('button', { name: 'English', exact: true }).click();
+  await page.getByLabel('Role', { exact: true }).selectOption('postResultsOnly');
+  await page.getByRole('button', { name: lang === 'ar' ? 'تحديث من ميتا' : 'Update from Meta', exact: true }).waitFor({ state: 'visible' });
+  await page.locator('table').waitFor({ state: 'visible' });
+  await settle(page, label);
+  await noSidewaysScroll(page, label);
+  await nothingClipped(page, label);
+  console.log(`ok ${label}: the results-only role opens the real results UI with its platform refresh permission`);
+}
+
 async function main() {
   const executablePath = browserExecutable();
   if (!executablePath) {
@@ -239,7 +275,9 @@ async function main() {
         await checkContentDates(page, server.origin, width, lang);
         await checkSocialAccounts(page, server.origin, width, lang);
         await checkScheduleReason(page, server.origin, width, lang);
+        await checkPostResults(page, server.origin, width, lang);
       }
+      await checkWorkspacePostResults(page, server.origin, lang);
     }
     console.log('Marketing rendered checks passed.');
   } finally {

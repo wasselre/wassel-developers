@@ -15,6 +15,7 @@ import { adPlatformEnabled } from '../../../src/lib/isolation/adPlatforms.js';
 import { tiktokAdapter } from '../social/adapters/tiktok.js';
 import { PERMALINK_HOSTS } from '../social/adapters/bundle.js';
 import { bridgeConfigured, bridgeSelected, isInHouseDestination, PUBLISH_PLATFORMS, registryConnections, resolveRoutes, type PlatformRoute, type PublishPlatform, type RouteOptions, type RouteReason } from './route.js';
+import { metaPostResultsEnabled, refreshMetaPostResults } from '../social/metaPostResults.js';
 
 export function cronAuthorized(value: string | null, secret = process.env.CRON_SECRET): boolean {
   if (!secret || secret.length < 32 || !value) return false;
@@ -150,7 +151,11 @@ export async function refreshResults(db: SupabaseClient, api: Pick<typeof provid
 const STATUS_NEEDS: Need[] = [['marketing', 'content.view'], ['marketing', 'publishing.schedule'], ['technical', 'connections.view']];
 const SCHEDULE: Need[] = [['marketing', 'publishing.schedule']];
 const PUBLISH: Need[] = [['marketing', 'publishing.publish']];
-const ACTION_NEEDS: Record<string, Need[]> = { schedule: SCHEDULE, cancel: SCHEDULE, recheck: SCHEDULE, publish: PUBLISH, resolve: PUBLISH, results: [['marketing', 'performance.view']] };
+const ACTION_NEEDS: Record<string, Need[]> = {
+  schedule: SCHEDULE, cancel: SCHEDULE, recheck: SCHEDULE, publish: PUBLISH, resolve: PUBLISH,
+  results: [['marketing', 'performance.view']], meta_results_status: [['marketing', 'performance.view']],
+  meta_results: [['marketing', 'performance.refresh_platform']],
+};
 
 /**
  * A person settles a post sent through Wassel's own connection on a platform that cannot report its
@@ -209,6 +214,13 @@ export async function instagramHttp(req: Request, cron = false): Promise<Respons
       const db=makeServiceClient('api:app-tiktok-creator');
       if (!db) throw new Error('Server database settings are missing.');
       return reply(await tiktokAdapter.creatorInfo({db,referenceKey:'creator-info',destination:{connection_id:payload.connection_id}}));
+    }
+    if (!cron && payload.action==='meta_results_status') return reply({enabled:metaPostResultsEnabled()});
+    if (!cron && payload.action==='meta_results') {
+      if (!metaPostResultsEnabled()) return reply({outcome:'disabled'});
+      const db=makeServiceClient('api:app-meta-post-results');
+      if (!db) throw new Error('Server database settings are missing.');
+      return reply(await refreshMetaPostResults(db));
     }
     if (!cron && payload.action==='results') {
       if (!binding.connectionChecksEnabled || !connectionConfigured()) return reply({error:'Connect this company\'s publishing team first.'},409);

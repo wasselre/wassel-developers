@@ -251,6 +251,7 @@ export const marketingCompliance = {
 
 export const socialAdapters = {
   "metaOrganicEnabled": false,
+  "metaPostResultsEnabled": false,
   "instagram": "bundle",
   "facebook": "none",
   "tiktok": "bundle",

@@ -3,11 +3,11 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { socialAdapters as adapterConfig } from '../../../../config/runtimeBindings.js';
 import { metaAds } from '../../../../config/runtimeBindings.js';
 import {
-  connectionToken,
   createSocialConnectionRequest,
   permitsSocialAccount,
 } from '../../socialConnections/index.js';
 import { getServiceSupabase } from '../../supabaseServer.js';
+import { registryAccount, type MetaOrganicAccount } from '../metaAccount.js';
 import {
   AdapterNotEnabled,
   type SocialAdapter,
@@ -16,6 +16,10 @@ import {
   type SocialPublishRequirements,
   type SocialResult,
 } from './types.js';
+
+export { registryAccount } from '../metaAccount.js';
+export { permitsMetaPostResults } from '../metaPostResults.js';
+export type { MetaOrganicAccount } from '../metaAccount.js';
 
 export interface MetaGraphRequest {
   method: 'GET' | 'POST' | 'DELETE';
@@ -31,12 +35,6 @@ export interface MetaGraphResponse {
 }
 
 export type MetaGraphTransport = (request: MetaGraphRequest) => Promise<MetaGraphResponse>;
-
-export interface MetaOrganicAccount {
-  connectionId: string;
-  externalId: string;
-  token: string;
-}
 
 export interface MetaAdapterOptions {
   transport?: MetaGraphTransport;
@@ -120,39 +118,6 @@ async function graph(transport: MetaGraphTransport, request: MetaGraphRequest): 
     throw new MetaGraphError(false, `Meta refused this request${code}. Review the connected account and media.`);
   }
   return record(response.body);
-}
-
-function validExpiry(value: unknown): boolean {
-  return value === null || (typeof value === 'string' && Number.isFinite(Date.parse(value)) && Date.parse(value) > Date.now());
-}
-
-async function registryAccount(platform: MetaPlatform, ctx: SocialAdapterContext): Promise<MetaOrganicAccount> {
-  if (!ctx.db) throw new Error('The publishing registry is unavailable.');
-  const connectionId = ctx.destination?.connection_id ?? ctx.channel?.accountId ?? null;
-  const pinnedExternalId = ctx.destination?.external_id ?? ctx.channel?.externalId ?? null;
-  let query = ctx.db.from('app_social_connections')
-    .select('id,external_id,health,token_expires_at')
-    .eq('platform', platform)
-    .eq('account_kind', platform === 'instagram' ? 'ig_account' : 'page');
-  if (connectionId && /^[0-9a-f-]{36}$/i.test(connectionId)) query = query.eq('id', connectionId);
-  else if (pinnedExternalId) query = query.eq('external_id', pinnedExternalId);
-  else throw new Error('Choose a registered Meta account before publishing.');
-  const { data, error } = await query.single();
-  const row = record(data);
-  if (error || typeof row.id !== 'string' || typeof row.external_id !== 'string'
-    || row.health !== 'connected' || !validExpiry(row.token_expires_at)
-    || (pinnedExternalId && row.external_id !== pinnedExternalId)) {
-    throw new Error('The selected Meta account needs reconnection.');
-  }
-  const permitted = await permitsSocialAccount(
-    platform,
-    row.external_id,
-    createSocialConnectionRequest(ctx.db),
-  );
-  if (!permitted) throw new Error('The selected Meta account is not registered for publishing.');
-  const token = await connectionToken(ctx.db, row.id);
-  if (!token) throw new Error('The selected Meta account needs reconnection.');
-  return { connectionId: row.id, externalId: row.external_id, token };
 }
 
 function metaPlan(platform: MetaPlatform, post: SocialPost): MetaPlan {

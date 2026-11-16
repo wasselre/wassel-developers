@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, NavLink } from "react-router-dom";
 import { CheckCircle2, ExternalLink, RefreshCw } from "lucide-react";
 import { useHas } from "@/lib/access/useAccess";
-import { loadChannels, refreshSocialResults, type ChannelsView, type SocialPlatform } from "@/lib/marketingOS/instagram";
+import { loadChannels, metaResultsStatus, refreshMetaResults, refreshSocialResults, type ChannelsView, type MetaReadError, type MetaRefreshResult, type SocialPlatform } from "@/lib/marketingOS/instagram";
 import { supabase } from "@/lib/supabase";
 import { useCanAccessPage } from "@/hooks/usePermission";
 import { accountsIntro, routeBadge, routeReasonText, routeText, routesFor } from "@/lib/marketingOS/publishRoutes";
@@ -130,13 +130,17 @@ export function SocialAccounts({ load = loadChannels }: { load?: () => Promise<C
   );
 }
 
-interface ResultPost {
+export interface ResultPost {
   publication_id: string; content_id: string; title: string; platform: string; placement: string | null; published_at: string; external_url: string | null;
   views: number | null; engagement: number | null; likes: number | null; comments: number | null; saves: number | null; measured_at: string | null;
+  reach: number | null; shares: number | null; clicks: number | null; source: string | null;
+  read_state: "ok" | "no_data" | "error" | null; read_error: MetaReadError | null; read_at: string | null; meta_in_house: boolean;
 }
 export interface SocialResultsApi {
   load(): Promise<{ posts: ResultPost[] }>;
   refresh(): Promise<{ checked: number; updated: number }>;
+  capability(): Promise<{ enabled: boolean }>;
+  refreshMeta(): Promise<MetaRefreshResult>;
 }
 const liveResults: SocialResultsApi = {
   load: async () => {
@@ -146,50 +150,112 @@ const liveResults: SocialResultsApi = {
     return data as { posts: ResultPost[] };
   },
   refresh: refreshSocialResults,
+  capability: metaResultsStatus,
+  refreshMeta: refreshMetaResults,
 };
+
+export function metaReadErrorText(error: MetaReadError | null, ar: boolean): string {
+  const text = (a: string, e: string) => ar ? a : e;
+  const code = error?.code ? text(` (رمز ميتا ${error.code})`, ` (Meta code ${error.code})`) : "";
+  if (error?.kind === "expired") return text("انتهى ربط حساب ميتا، أعد الربط من الحسابات المتصلة", "The Meta account connection has expired. Reconnect it in Connected accounts.");
+  if (error?.kind === "permission") return text("ميتا لا تسمح بقراءة نتائج هذا المنشور: صلاحية الإحصاءات غير ممنوحة", "Meta does not allow this post's results to be read: the insights permission has not been granted.") + code;
+  if (error?.kind === "rate_limit") return text("ميتا طلبت التمهّل، أعد المحاولة بعد قليل", "Meta asked us to slow down. Try again shortly.") + code;
+  if (error?.kind === "story_viewers") return text("عدد المشاهدين أقل من أن تعرض ميتا أرقامه", "There are too few viewers for Meta to show this Story's numbers.") + code;
+  return text("تعذّرت قراءة الأرقام من ميتا", "The numbers could not be read from Meta.") + code;
+}
+
+function noMetaDataYet(post: ResultPost): boolean {
+  if (!post.meta_in_house) return false;
+  if (post.read_state === "no_data") return true;
+  return !post.measured_at && !post.read_state && Date.now() - Date.parse(post.published_at) <= 48 * 60 * 60 * 1000;
+}
+
+function resultTime(value: string): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Riyadh", dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+}
 
 /** Published posts with their newest numbers. A missing number stays a dash, never a zero. */
 export function SocialResults({ api = liveResults }: { api?: SocialResultsApi }) {
   const s = useStudio();
+  const canRefreshMeta = useHas("marketing", "performance.refresh_platform");
   const [posts, setPosts] = useState<ResultPost[] | null>(null);
+  const [metaEnabled, setMetaEnabled] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  const load = useCallback(async () => {
-    try { setPosts((await api.load()).posts); setError(null); }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  const [bundleBusy, setBundleBusy] = useState(false);
+  const [metaBusy, setMetaBusy] = useState(false);
+  const busy = bundleBusy || metaBusy;
+  const load = useCallback(async (keepError = false) => {
+    try {
+      const [result, capability] = await Promise.all([api.load(), api.capability().catch(() => ({ enabled: false }))]);
+      setPosts(result.posts); setMetaEnabled(capability.enabled);
+      if (!keepError) setError(null);
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   }, [api]);
   useEffect(() => { void load(); }, [load]);
   async function refresh() {
-    setBusy(true); setNote("");
+    setBundleBusy(true); setNote(""); setError(null);
     try {
       const r = await api.refresh();
       setNote(s.text(`فُحص ${r.checked} وحُدّث ${r.updated}.`, `Checked ${r.checked}, updated ${r.updated}.`));
       await load();
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(false); }
+    finally { setBundleBusy(false); }
   }
-  const n = (v: number | null) => (v == null ? "—" : new Intl.NumberFormat(s.ar ? "ar-SA" : "en-US").format(v));
+  async function refreshMeta() {
+    setMetaBusy(true); setNote(""); setError(null);
+    try {
+      const r = await api.refreshMeta();
+      if (r.outcome === "disabled") { setMetaEnabled(false); return; }
+      setNote(s.text(
+        `فُحص ${r.checked} منشوراً في ميتا: حُدّث ${r.updated}، بلا أرقام ${r.noData}، وتعذّر ${r.errors}.`,
+        `Checked ${r.checked} Meta posts: ${r.updated} updated, ${r.noData} with no data, ${r.errors} failed.`,
+      ));
+      if (r.stopped) setError(metaReadErrorText(r.error ?? { kind: "rate_limit", code: null, message: "" }, s.ar));
+      else if (r.errors) setError(s.text("تعذّرت قراءة بعض النتائج من ميتا؛ السبب موضح بجانب كل منشور.", "Some Meta results could not be read. The reason is shown beside each post."));
+      await load(true);
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setMetaBusy(false); }
+  }
+  const n = (v: number | null) => (v == null ? "—" : new Intl.NumberFormat("en-US").format(v));
+  const hasReach = posts?.some(p => p.reach !== null) ?? false;
+  const hasShares = posts?.some(p => p.shares !== null) ?? false;
+  const hasClicks = posts?.some(p => p.clicks !== null) ?? false;
   const head = [s.text("المنشور", "Post"), s.text("المنصة", "Platform"), s.text("نُشر", "Published"), s.text("المشاهدات", "Views"), s.text("التفاعل", "Engagement"), s.text("الإعجابات", "Likes")];
+  const labels = {
+    comments: s.text("التعليقات", "Comments"), saves: s.text("الحفظ", "Saves"),
+    reach: s.text("الوصول", "Reach"), shares: s.text("المشاركات", "Shares"), clicks: s.text("النقرات", "Clicks"),
+  };
   return (
     <>
       <div className="app-section-head">
         <div>
           <h2>{s.text("النتائج", "Results")}</h2>
-          <p>{s.text("المنشورات المنشورة في آخر ٣٠ يوماً وأرقامها.", "Posts published in the last 30 days, with their numbers.")}</p>
+          <p>{s.text("المنشورات المنشورة في آخر 30 يوماً وأرقامها.", "Posts published in the last 30 days, with their numbers.")}</p>
         </div>
-        <button className="app-btn" disabled={busy} onClick={() => void refresh()}>
-          <RefreshCw size={15} className={busy ? "app-spin" : ""} />
-          {s.text("تحديث الأرقام", "Update numbers")}
-        </button>
+        <div className="app-actions">
+          <button className="app-btn" disabled={busy} onClick={() => void refresh()}>
+            <RefreshCw size={15} className={bundleBusy ? "app-spin" : ""} />
+            {s.text("تحديث الأرقام", "Update numbers")}
+          </button>
+          {metaEnabled && canRefreshMeta && <button className="app-btn" disabled={busy} onClick={() => void refreshMeta()}>
+            <RefreshCw size={15} className={metaBusy ? "app-spin" : ""} />
+            {s.text("تحديث من ميتا", "Update from Meta")}
+          </button>}
+        </div>
       </div>
       <SocialNav />
       <ErrorNotice error={error} />
+      {metaBusy && <div className="app-notice" role="status">{s.text("جارٍ قراءة الأرقام من ميتا…", "Reading numbers from Meta…")}</div>}
       {note && <div className="app-notice" role="status">{note}</div>}
       {posts?.length ? (
         <div className="app-table-wrap pa-table-wrap">
           <table className="app-table pa-table">
-            <thead><tr>{head.map((h) => <th key={h}>{h}</th>)}</tr></thead>
+            <thead><tr>
+              {head.map(h => <th key={h}>{h}</th>)}
+              <th>{labels.comments}</th><th>{labels.saves}</th>
+              {hasReach && <th>{labels.reach}</th>}{hasShares && <th>{labels.shares}</th>}{hasClicks && <th>{labels.clicks}</th>}
+            </tr></thead>
             <tbody>
               {posts.map((p) => (
                 <tr key={p.publication_id}>
@@ -197,12 +263,26 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
                     {p.external_url
                       ? <a href={p.external_url} target="_blank" rel="noopener noreferrer">{p.title} <ExternalLink size={12} /></a>
                       : <strong>{p.title}</strong>}
+                    {p.measured_at && <div className="app-muted">
+                      {s.text("الأرقام حتى", "Numbers as of")} <time dateTime={p.measured_at} dir="ltr">{resultTime(p.measured_at)}</time>
+                      {" · "}{p.source === "meta" ? s.text("ميتا", "Meta") : p.source === "api" ? "bundle" : s.text("يدوي", "Manual")}
+                    </div>}
+                    {!p.measured_at && p.read_at && <div className="app-muted">
+                      {s.text("آخر قراءة من ميتا", "Last Meta read")} <time dateTime={p.read_at} dir="ltr">{resultTime(p.read_at)}</time>
+                    </div>}
+                    {p.read_state === "error" && <div className="app-notice danger" role="alert">{metaReadErrorText(p.read_error, s.ar)}</div>}
+                    {p.read_state !== "error" && noMetaDataYet(p) && <div className="app-muted" role="status">{s.text("لا أرقام بعد؛ قد تتأخر ميتا حتى 48 ساعة", "No numbers yet; Meta can take up to 48 hours.")}</div>}
                   </td>
                   <td data-label={head[1]}>{platformName(p.platform, s.ar)}</td>
                   <td data-label={head[2]}>{dateText(p.published_at, s.ar)}</td>
                   <td data-label={head[3]}>{n(p.views)}</td>
                   <td data-label={head[4]}>{n(p.engagement)}</td>
                   <td data-label={head[5]}>{n(p.likes)}</td>
+                  <td data-label={labels.comments}>{n(p.comments)}</td>
+                  <td data-label={labels.saves}>{n(p.saves)}</td>
+                  {hasReach && <td data-label={labels.reach}>{n(p.reach)}</td>}
+                  {hasShares && <td data-label={labels.shares}>{n(p.shares)}</td>}
+                  {hasClicks && <td data-label={labels.clicks}>{n(p.clicks)}</td>}
                 </tr>
               ))}
             </tbody>

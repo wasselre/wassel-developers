@@ -23,6 +23,7 @@ import { ContentDetail, } from '../pages/Marketing/StudioContent';
 import type { Attention, Freshness, Note, Person, ProjectFile, ProjectSummary, Readiness, Rule, RuleDefinition, RuleFile, WorkspaceApi } from '../pages/Marketing/workspace/api';
 import type { MetaConnectionStatus } from '@/lib/metaConnection/types';
 import { tabDestination, visibleTabs } from '../pages/Marketing/workspace/nav';
+import { SocialResults, type SocialResultsApi } from '../pages/Marketing/social/SocialPage';
 
 // A DEV-only exercise of the marketing workspace's pages. Synthetic data; no requests.
 if (!import.meta.env.DEV) throw Error('This fixture is development-only.');
@@ -39,12 +40,12 @@ const grant = (keys: string[]): MyAccess => ({
 const ROLES: Record<string, MyAccess> = {
   owner: { user_id: ME, is_owner: true, workspaces: [] } as unknown as MyAccess,
   manager: grant(['overview.view', 'facts.view', 'facts.approve', 'content.recheck', 'content.view', 'content.plan', 'campaigns.view', 'campaigns.manage', 'campaigns.cost_report',
-    'performance.view', 'publishing.schedule', 'studio.view', 'studio.approve', 'rules.view', 'rules.manage', 'assets.library']),
+    'performance.view', 'performance.refresh_platform', 'publishing.schedule', 'studio.view', 'studio.approve', 'rules.view', 'rules.manage', 'assets.library']),
   writer: grant(['overview.view', 'facts.view', 'content.view', 'content.plan', 'studio.view', 'studio.make']),
   analyst: grant(['overview.view', 'facts.view', 'campaigns.view', 'performance.view', 'campaigns.cost_report', 'rules.view']),
   rulesOnly: grant(['rules.view']),
   studioOnly: grant(['studio.view']),
-  postResultsOnly: grant(['performance.view']),
+  postResultsOnly: grant(['performance.view', 'performance.refresh_platform']),
   noPermissions: grant([]),
 };
 
@@ -378,6 +379,13 @@ const previewCampaignApis: CampaignApis = {
   },
 };
 
+const previewSocialResults: SocialResultsApi = {
+  load: async () => ({ posts: [{ publication_id: uuid(51), content_id: uuid(23), title: 'فيديو الموقع', platform: 'instagram', placement: 'instagram_feed', published_at: day(-2, 18), external_url: 'https://www.instagram.com/p/synthetic', views: 12400, engagement: 830, likes: 610, comments: 44, saves: 21, reach: 10200, shares: 35, clicks: null, source: 'meta', measured_at: day(0, 8), read_state: 'ok', read_error: null, read_at: day(0, 8), meta_in_house: true }] }),
+  refresh: async () => ({ checked: 1, updated: 1 }),
+  capability: async () => ({ enabled: true }),
+  refreshMeta: async () => ({ outcome: 'ok', checked: 1, updated: 1, noData: 0, errors: 0, stopped: false }),
+};
+
 function PreviewCampaigns() {
   const s = useStudio();
   const campaigns = s.data.campaigns.filter((c) => !s.project || c.project_id === s.project);
@@ -499,7 +507,7 @@ function Preview() {
               <Route path="/m/studio/*" element={<PreviewOnly ar="الكاتب والمصمم والهوية" en="Writer, designer and brand" />} />
               <Route path="/m/library" element={<PreviewOnly ar="مكتبة الملفات" en="File library" />} />
               <Route path="/m/publishing" element={<PreviewOnly ar="النشر" en="Publishing" />} />
-              <Route path="/m/social/results" element={<PreviewOnly ar="نتائج المنشورات" en="Post results" />} />
+              <Route path="/m/social/results" element={<PreviewPageAccess pageId="marketing_results"><SocialResults api={previewSocialResults} /></PreviewPageAccess>} />
               <Route path="/m/social" element={<PreviewOnly ar="حسابات النشر" en="Publishing accounts" />} />
               <Route path="/m/settings" element={<PreviewOnly ar="إعدادات التسويق" en="Marketing settings" />} />
             </Route>

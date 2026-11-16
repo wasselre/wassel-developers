@@ -90,7 +90,7 @@ describe('GET /api/connect/callback', () => {
     socialConnectCapability.metaAdAccountPickerEnabled = true;
     const { MetaDiscoveryError } = await import('./platforms.js');
     mocks.portfolios.mockRejectedValue(new MetaDiscoveryError('refused'));
-    const response = await connectCallbackHandler(await request('meta', 'meta', origin, `&code=documented-code&granted_scopes=${encodeURIComponent('pages_show_list,pages_read_engagement,pages_manage_posts,pages_manage_ads,instagram_basic,instagram_content_publish,instagram_manage_insights,business_management,ads_management,ads_read')}`));
+    const response = await connectCallbackHandler(await request('meta', 'meta', origin, `&code=documented-code&granted_scopes=${encodeURIComponent('pages_show_list,pages_read_engagement,read_insights,pages_manage_posts,pages_manage_ads,instagram_basic,instagram_content_publish,instagram_manage_insights,business_management,ads_management,ads_read')}`));
     expect(new URL(response.headers.get('Location')!).searchParams.get('connected')).toBe('meta');
     expect(mocks.upsert).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ kind: 'business', externalId: uid }));
     expect(mocks.rpc).toHaveBeenCalledWith('app_meta_login_refresh', { p_business_connection: 'connection-id' });

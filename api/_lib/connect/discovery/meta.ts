@@ -10,7 +10,7 @@ import {
 import type { Health } from '../../../../src/lib/socialConnections/types.js';
 
 export const META_REQUIRED_SCOPES = [
-  'pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'pages_manage_ads',
+  'pages_show_list', 'pages_read_engagement', 'read_insights', 'pages_manage_posts', 'pages_manage_ads',
   'instagram_basic', 'instagram_content_publish', 'instagram_manage_insights',
   'business_management', 'ads_management', 'ads_read',
 ] as const;

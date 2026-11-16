@@ -46,7 +46,7 @@ describe('Connect platform contracts', () => {
     expect(url.searchParams.get('redirect_uri')).toBe('https://connect.wassel.re/callback/meta');
     expect(url.searchParams.has('scope')).toBe(false);
     expect(CONNECT_PLATFORM_DEFINITIONS.meta.scopes).toEqual([
-      'pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'pages_manage_ads',
+      'pages_show_list', 'pages_read_engagement', 'read_insights', 'pages_manage_posts', 'pages_manage_ads',
       'instagram_basic', 'instagram_content_publish', 'instagram_manage_insights',
       'business_management', 'ads_management', 'ads_read',
     ]);

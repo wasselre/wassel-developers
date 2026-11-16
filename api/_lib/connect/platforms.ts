@@ -536,6 +536,7 @@ export const CONNECT_SCOPE_MODULES: Readonly<Record<string, ConnectModule | 'sha
   // Meta (meta.md)
   pages_show_list: 'social_publishing',
   pages_read_engagement: 'social_publishing',
+  read_insights: 'social_publishing',
   pages_manage_posts: 'social_publishing',
   instagram_basic: 'social_publishing',
   instagram_content_publish: 'social_publishing',

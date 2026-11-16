@@ -92,8 +92,8 @@ describe('a delete is what the server answers (DG-RV-3, DG-RV-4, DG-BW-6)', () =
     expect(noRows).toBe(deleteFailureText({ kind: 'refused', code: '42501' }, 'س', true));
     expect(noRows).toContain('لا تملك صلاحية حذفه');
     expect(noRows).not.toContain('مرتبط');
-    const linked = plain(deleteFailureText({ kind: 'refused', code: '23503' }, 'س', true, 'متابعة · نورة'));
-    expect(linked).toContain('«متابعة · نورة»');
+    const linked = plain(deleteFailureText({ kind: 'refused', code: '23503' }, 'س', true, { noun: 'متابعة', feminine: true, name: 'نورة' }));
+    expect(linked).toContain('منها متابعة («نورة»)');
     expect(linked).not.toContain('صلاحية');
     expect(plain(deleteFailureText({ kind: 'refused', code: 'P0001' }, 'x', false))).toBe('“x” was not deleted: the server refused the delete, and nothing was deleted.');
     // The question before deleting never says linked fields are left empty, and is asked only when nothing links to
@@ -103,7 +103,7 @@ describe('a delete is what the server answers (DG-RV-3, DG-RV-4, DG-BW-6)', () =
     }
   });
 
-  it('DHI-BW-3: the first record in the browser that links to this one is named as its page names it', () => {
+  it('DHI-BW-3, BW4-UI-6: the first record in the browser that links to this one is named by its type, never by the held record\'s name', () => {
     const clients = { id: 'mc', name: 'clients', label_ar: 'العملاء', label_en: 'Clients', schema: { sections: [{ id: 's', fields: [{ id: 'cn', name: 'client_name', type: 'text' }] }] }, card_config: {} } as unknown as AppModel;
     const followups = {
       id: 'mf', name: 'followups', label_ar: 'المتابعات', label_en: 'Follow-ups', card_config: { title_field_id: 'fc' },
@@ -113,7 +113,8 @@ describe('a delete is what the server answers (DG-RV-3, DG-RV-4, DG-BW-6)', () =
       mc: [{ id: 'c1', model_id: 'mc', data: { client_name: 'نورة' } }, { id: 'c2', model_id: 'mc', data: { client_name: 'سارة' } }],
       mf: [{ id: 'f1', model_id: 'mf', data: { client_id: 'c2' } }],
     } as unknown as Record<string, AppRecord[]>;
-    expect(firstLinkedRecordName(clients, 'c2', [clients, followups], records, true)).toBe('متابعة · سارة');
+    // «متابعة · سارة» is only the type and Sara's own name: the type alone is given.
+    expect(firstLinkedRecordName(clients, 'c2', [clients, followups], records, true)).toEqual({ noun: 'متابعة', feminine: true, name: null });
     expect(firstLinkedRecordName(clients, 'c1', [clients, followups], records, true)).toBeNull();
   });
 });

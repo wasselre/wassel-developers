@@ -32,6 +32,14 @@ const RECORD_JOB_WORDS: Record<string, { ar: string; en: string }> = {
  */
 export const OWN_NAME_SLUGS: readonly string[] = ['client_name', 'project_name', 'full_name', 'name', 'title', 'label', 'unit_number', 'unit_name'];
 
+/**
+ * The word a record page puts before the person a record is about («متابعة» in «متابعة · سارة»): the job word, else
+ * the record type's label. The held-delete words (BW4-UI-6) take it off a linked record's name.
+ */
+export function recordJobWord(model: Pick<AppModel, 'name' | 'label_ar' | 'label_en'>, isAr: boolean): string {
+  return RECORD_JOB_WORDS[model.name]?.[isAr ? 'ar' : 'en'] ?? (isAr ? model.label_ar : model.label_en);
+}
+
 function text(value: unknown): string | null {
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
   return typeof value === 'string' && value.trim() ? value.trim() : null;

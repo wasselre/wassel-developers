@@ -13,15 +13,17 @@
  *   record_delete checks only the delete grant, and a lookup is a value in the record's data, not a foreign key, so
  *   the server would delete the client and leave its follow-ups pointing at nothing. Before any delete the app looks
  *   for linked records, among the records it holds and on the server (findLinkedRecord: one counted read per linking
- *   record type, a few at a time); a link found holds «حذف» with its reason, naming the first linked record and how
- *   many of each type link to it, and a lookup that fails holds it too («can't confirm»), never allowing the delete.
+ *   record type, a few at a time); a link found holds «حذف» with its reason, naming the first linked record by its type
+ *   (BW4-UI-6: its own name only when it is not the held record's) and how many of each type link to it, and a lookup
+ *   that fails holds it too («can't confirm»), never allowing the delete.
  *   A client is retired instead (lib/retire.ts), where the person may change it. The server lookup sees only the
  *   records this person may read.
  */
 import { supabase } from '@/lib/supabase';
 import { useAppStore } from '@/stores/appStore';
 import type { AppModel, AppRecord, ModelField as AppField } from '@/types';
-import { recordPageTitle } from './recordTitles';
+import { latinDigits } from '@/components/ui/standard/format';
+import { recordJobWord, recordPageTitle } from './recordTitles';
 
 export function salesRouted(model: { name: string }, record: AppRecord): boolean {
   if (model.name !== 'followups') return false;
@@ -73,8 +75,50 @@ const ADVICE = {
 } as const;
 const adviceKey = (modelName: string) => (modelName === 'appointments' || modelName === 'followups' ? modelName : 'other');
 
-const countsAr = (links: LinkCount[]) => (links.length ? ` ترتبط به: ${links.map((l) => `${iso(l.label)} (${l.count})`).join('، ')}.` : '');
-const countsEn = (links: LinkCount[]) => (links.length ? ` Linked to it: ${links.map((l) => `${iso(l.label)} (${l.count})`).join(', ')}.` : '');
+const countListAr = (links: LinkCount[]) => links.map((l) => `${iso(l.label)} (${l.count})`).join('، ');
+const countListEn = (links: LinkCount[]) => links.map((l) => `${iso(l.label)} (${l.count})`).join(', ');
+const countsAr = (links: LinkCount[]) => (links.length ? ` ترتبط به: ${countListAr(links)}.` : '');
+const countsEn = (links: LinkCount[]) => (links.length ? ` Linked to it: ${countListEn(links)}.` : '');
+
+/**
+ * A linked record as the held words name it (BW4-UI-6): by its record type in the singular («متابعة», "a follow-up"),
+ * with its own name only when that name says something the held record's does not. `name` is null when the linked
+ * record's title is the held record's own name (a follow-up titled by its client), empty, or only a phone number;
+ * the words then lead with the counts per type instead.
+ */
+export interface LinkedRecord { noun: string; feminine: boolean; name: string | null }
+
+/** Each record type's singular, where one is known; Arabic gender for the words that agree with it. */
+const SINGULAR: Record<string, { ar: string; feminine: boolean; en: string }> = {
+  followups: { ar: 'متابعة', feminine: true, en: 'a follow-up' },
+  appointments: { ar: 'موعد', feminine: false, en: 'an appointment' },
+  visits: { ar: 'زيارة', feminine: true, en: 'a visit' },
+  units: { ar: 'وحدة', feminine: true, en: 'a unit' },
+  all_projects: { ar: 'مشروع', feminine: false, en: 'a project' },
+  our_projects: { ar: 'مشروع', feminine: false, en: 'a project' },
+  targeted_projects: { ar: 'مشروع', feminine: false, en: 'a project' },
+  phone_calls: { ar: 'مكالمة', feminine: true, en: 'a phone call' },
+  chats: { ar: 'محادثة', feminine: true, en: 'a chat' },
+  ai_chats: { ar: 'محادثة مع المساعد الذكي', feminine: true, en: 'an AI assistant chat' },
+  client_property_options: { ar: 'خيار عقاري', feminine: false, en: 'a property option' },
+};
+
+/** The record type in the singular; a type with none is «سجل من <its label>», "a record of <its label>". */
+export function linkedNoun(other: Pick<AppModel, 'name' | 'label_ar' | 'label_en'>, isAr: boolean): Omit<LinkedRecord, 'name'> {
+  const known = SINGULAR[other.name];
+  if (known) return { noun: isAr ? known.ar : known.en, feminine: isAr && known.feminine };
+  const label = (isAr ? other.label_ar : other.label_en) || other.name;
+  return { noun: isAr ? `سجل من ${iso(label)}` : `a record of ${iso(label)}`, feminine: false };
+}
+
+/** «مرتبطة به متابعة («…»)» / «مرتبط به موعد»: the predicate agrees with the type's gender. */
+const linkedAr = (l: LinkedRecord) => `${l.feminine ? 'مرتبطة' : 'مرتبط'} به ${l.noun}${l.name ? ` («${iso(l.name)}»)` : ''}`;
+/** "a follow-up (“…”)". */
+const linkedEn = (l: LinkedRecord) => `${l.noun}${l.name ? ` (“${iso(l.name)}”)` : ''}`;
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+/** The counts that lead when the linked record has no name of its own to give. */
+const leadAr = (links: LinkCount[]) => (links.length ? `ترتبط به: ${countListAr(links)}` : 'سجلات أخرى مرتبطة به');
+const leadEn = (links: LinkCount[]) => (links.length ? `Linked to it: ${countListEn(links)}` : 'Other records are linked to it');
 
 export const DELETE_TEXT = {
   ar: {
@@ -84,8 +128,8 @@ export const DELETE_TEXT = {
     refused: (name: string, why: string) => `لم يُحذف «${iso(name)}»: ${why}`,
     noPermission: 'لا تملك صلاحية حذفه. اطلب حذفه ممن يملك الصلاحية، كمدير النظام.',
     // The server's own refusal (23503). Never «احذفها»: a routed follow-up cannot be deleted (DG-RV-2a).
-    linked: (first: string | null) => (first
-      ? `سجلات أخرى مرتبطة به، منها «${iso(first)}»، فيبقى. أزل ارتباطها به أولاً.`
+    linked: (first: LinkedRecord | null) => (first
+      ? `سجلات أخرى مرتبطة به، منها ${first.noun}${first.name ? ` («${iso(first.name)}»)` : ''}، فيبقى. أزل ارتباطها به أولاً.`
       : 'سجلات أخرى مرتبطة به، فيبقى. أزل ارتباطها به أولاً.'),
     notDone: 'رفض الخادم الحذف، ولم يُحذف شيء.',
     noDeleteHere: 'لا تملك صلاحية الحذف هنا.',
@@ -93,12 +137,17 @@ export const DELETE_TEXT = {
     bulkTitle: (n: number) => `حذف ${recordsAr(n, true)}`,
     bulkAction: (n: number) => `حذف ${recordsAr(n, true)} نهائياً`,
     bulkConsequence: (n: number) => `المحدد: ${recordsAr(n)}. يُحذف نهائياً ولا يمكن التراجع، إلا ما ترتبط به سجلات أخرى فلا يُحذف.`,
-    // DHI-BW-4: a record other records link to is held, and says so, naming the first and counting each type.
-    linkedHeld: (first: string, state: RetireState, modelName: string, links: LinkCount[] = []) => (
-      state === 'retired' ? `العميل متقاعد، ومرتبط به «${iso(first)}»، فلا يُحذف.`
-        : state === 'offer' ? `مرتبط به «${iso(first)}». تقاعد العميل بدلاً من حذفه.`
-          : state === 'noedit' ? `مرتبط به «${iso(first)}»، فلا يُحذف. اطلب تقاعده ممن يملك تعديله.`
-            : `مرتبط به «${iso(first)}»، فلا يُحذف. ${ADVICE.ar[adviceKey(modelName)]}`) + countsAr(links),
+    // DHI-BW-4: a record other records link to is held, and says so, naming the first by its type and counting each
+    // type (BW4-UI-6); when the first has no name of its own to give, the counts lead.
+    linkedHeld: (first: LinkedRecord, state: RetireState, modelName: string, links: LinkCount[] = []) => (first.name
+      ? (state === 'retired' ? `العميل متقاعد، و${linkedAr(first)}، فلا يُحذف.`
+        : state === 'offer' ? `${linkedAr(first)}. تقاعد العميل بدلاً من حذفه.`
+          : state === 'noedit' ? `${linkedAr(first)}، فلا يُحذف. اطلب تقاعده ممن يملك تعديله.`
+            : `${linkedAr(first)}، فلا يُحذف. ${ADVICE.ar[adviceKey(modelName)]}`) + countsAr(links)
+      : state === 'retired' ? `${leadAr(links)}. العميل متقاعد، فلا يُحذف.`
+        : state === 'offer' ? `${leadAr(links)}. تقاعد العميل بدلاً من حذفه.`
+          : state === 'noedit' ? `${leadAr(links)}، فلا يُحذف. اطلب تقاعده ممن يملك تعديله.`
+            : `${leadAr(links)}، فلا يُحذف. ${ADVICE.ar[adviceKey(modelName)]}`),
     linkedUnknown: 'تعذّر التأكد من السجلات المرتبطة به، فلا يُحذف الآن. حاول مرة أخرى.',
     linkedLine: (modelName: string, offerRetire: boolean) => (
       modelName === 'clients' ? (offerRetire ? 'العملاء المرتبطة بهم سجلات أخرى لا يُحذفون؛ تقاعدهم بدلاً من حذفهم.' : 'العملاء المرتبطة بهم سجلات أخرى لا يُحذفون.')
@@ -133,8 +182,8 @@ export const DELETE_TEXT = {
     bulkRouted: 'The selection includes follow-ups sales routing assigned, which cannot be deleted; unselect them or set them to Cancelled.',
     refused: (name: string, why: string) => `“${iso(name)}” was not deleted: ${why}`,
     noPermission: 'you may not delete it. Ask someone who may, such as an administrator.',
-    linked: (first: string | null) => (first
-      ? `other records depend on it, including “${iso(first)}”, so it stays. Remove their link to it first.`
+    linked: (first: LinkedRecord | null) => (first
+      ? `other records depend on it, including ${linkedEn(first)}, so it stays. Remove their link to it first.`
       : 'other records depend on it, so it stays. Remove their link to it first.'),
     notDone: 'the server refused the delete, and nothing was deleted.',
     noDeleteHere: 'You may not delete records here.',
@@ -142,11 +191,15 @@ export const DELETE_TEXT = {
     bulkTitle: (n: number) => `Delete ${recordsEn(n)}`,
     bulkAction: (n: number) => `Delete ${recordsEn(n)} for good`,
     bulkConsequence: (n: number) => `Selected: ${recordsEn(n)}. They are deleted for good and cannot be undone, except any that other records link to, which are not deleted.`,
-    linkedHeld: (first: string, state: RetireState, modelName: string, links: LinkCount[] = []) => (
-      state === 'retired' ? `This client is retired and “${iso(first)}” is linked to it, so it is not deleted.`
-        : state === 'offer' ? `“${iso(first)}” is linked to it. Retire the client instead of deleting it.`
-          : state === 'noedit' ? `“${iso(first)}” is linked to it, so it is not deleted. Ask someone who may change it to retire it.`
-            : `“${iso(first)}” is linked to it, so it is not deleted. ${ADVICE.en[adviceKey(modelName)]}`) + countsEn(links),
+    linkedHeld: (first: LinkedRecord, state: RetireState, modelName: string, links: LinkCount[] = []) => (first.name
+      ? (state === 'retired' ? `This client is retired and ${linkedEn(first)} is linked to it, so it is not deleted.`
+        : state === 'offer' ? `${capital(linkedEn(first))} is linked to it. Retire the client instead of deleting it.`
+          : state === 'noedit' ? `${capital(linkedEn(first))} is linked to it, so it is not deleted. Ask someone who may change it to retire it.`
+            : `${capital(linkedEn(first))} is linked to it, so it is not deleted. ${ADVICE.en[adviceKey(modelName)]}`) + countsEn(links)
+      : state === 'retired' ? `${leadEn(links)}. This client is retired, so it is not deleted.`
+        : state === 'offer' ? `${leadEn(links)}. Retire the client instead of deleting it.`
+          : state === 'noedit' ? `${leadEn(links)}, so it is not deleted. Ask someone who may change it to retire it.`
+            : `${leadEn(links)}, so it is not deleted. ${ADVICE.en[adviceKey(modelName)]}`),
     linkedUnknown: 'Its linked records could not be checked, so it is not deleted now. Try again.',
     linkedLine: (modelName: string, offerRetire: boolean) => (
       modelName === 'clients' ? (offerRetire ? 'Clients that other records link to are not deleted; retire them instead.' : 'Clients that other records link to are not deleted.')
@@ -183,8 +236,11 @@ export type DeleteOutcome =
   | { kind: 'refused'; code: string | null }
   /** No answer: the connection failed. Nothing is claimed. */
   | { kind: 'offline' }
-  /** Not asked (DHI-BW-4): other records link to it, the first named as its page names it, and counted by type. */
-  | { kind: 'linked'; first: string; links: LinkCount[] }
+  /**
+   * Not asked (DHI-BW-4): other records link to it, the first named by its type (with its own name when it has one,
+   * BW4-UI-6), and counted by type.
+   */
+  | { kind: 'linked'; first: LinkedRecord; links: LinkCount[] }
   /** Not asked (DHI-BW-4): whether another record links to it could not be checked. */
   | { kind: 'unchecked' };
 
@@ -305,7 +361,7 @@ export interface HoldWording { state?: RetireState; modelName?: string }
  * the first linked record when it is known. Held here (DHI-BW-4): linked, or not checked. Any other code: the server
  * refused it and nothing was deleted.
  */
-export function deleteFailureText(outcome: DeleteOutcome, name: string, isAr: boolean, firstLinked: string | null = null, hold: HoldWording = {}): string {
+export function deleteFailureText(outcome: DeleteOutcome, name: string, isAr: boolean, firstLinked: LinkedRecord | null = null, hold: HoldWording = {}): string {
   const text = DELETE_TEXT[isAr ? 'ar' : 'en'];
   if (outcome.kind === 'offline') return text.offline;
   if (outcome.kind === 'linked') return text.refused(name, text.linkedHeld(outcome.first, hold.state ?? 'none', hold.modelName ?? '', outcome.links));
@@ -326,18 +382,49 @@ function linkFieldsTo(modelId: string, models: AppModel[]): Array<{ other: AppMo
   });
 }
 
-/** A linked record named as its page names it; the record type's name when that cannot be worked out. */
-function linkedName(other: AppModel, linked: AppRecord, models: AppModel[], records: Record<string, AppRecord[]>, isAr: boolean): string {
+/** A name compared as a person reads it: no isolates or marks, Latin digits, one space, any case. */
+const comparable = (value: string) => latinDigits(value).replace(/[\u200e\u200f\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+/** Only a phone number («+966 55 …», "(202) 555-0111"): no name to give. */
+const onlyPhone = (value: string) => /^[+\d\s().-]+$/.test(latinDigits(value)) && latinDigits(value).replace(/\D/g, '').length >= 6;
+
+/** The held record's own name as its page names it, when the browser holds it; null when it does not. */
+function heldTitle(model: Pick<AppModel, 'id'>, recordId: string, models: AppModel[], records: Record<string, AppRecord[]>, isAr: boolean): string | null {
+  const heldModel = models.find((m) => m.id === model.id);
+  const held = records[model.id]?.find((r) => r.id === recordId);
+  if (!heldModel || !held) return null;
   try {
-    return recordPageTitle(other, linked, isAr, { models, records });
+    return recordPageTitle(heldModel, held, isAr, { models, records });
   } catch {
-    return (isAr ? other.label_ar : other.label_en) || other.name;
+    return null;
   }
+}
+
+/**
+ * A linked record as the held words name it (BW4-UI-6): by its type in the singular, with the name its page gives it
+ * (less a leading «متابعة · », which the type already says). That name is dropped when it is empty, only the type,
+ * only a phone number, or the held record's own name (a follow-up titled by its client): the client is not linked to
+ * itself, so the words then lead with the counts per type.
+ */
+function linkedName(other: AppModel, linked: AppRecord, models: AppModel[], records: Record<string, AppRecord[]>, isAr: boolean, held: string | null): LinkedRecord {
+  const noun = linkedNoun(other, isAr);
+  let title = '';
+  try {
+    title = recordPageTitle(other, linked, isAr, { models, records }).trim();
+  } catch {
+    title = '';
+  }
+  const job = recordJobWord(other, isAr);
+  const prefix = `${job} · `;
+  const own = title.startsWith(prefix) ? title.slice(prefix.length).trim() : title;
+  const typeWords = [job, other.label_ar, other.label_en, other.name].filter(Boolean).map(comparable);
+  const dropped = !own || typeWords.includes(comparable(own)) || onlyPhone(own)
+    || (held !== null && (comparable(own) === comparable(held) || comparable(title) === comparable(held)));
+  return { ...noun, name: dropped ? null : own };
 }
 const typeLabel = (other: AppModel, isAr: boolean) => (isAr ? other.label_ar : other.label_en) || other.name;
 
-/** What the browser holds about the records linking to one record: the first, and how many of each type. */
-export interface KnownLinks { first: { other: AppModel; record: AppRecord }; counts: Map<string, number> }
+/** What the browser holds about the records linking to one record (its model and id): the first, and how many of each type. */
+export interface KnownLinks { target: { modelId: string; recordId: string }; first: { other: AppModel; record: AppRecord }; counts: Map<string, number> }
 
 /**
  * Every record of this type that a record in the browser links to (DHI-BW-4), with the first such record and how
@@ -360,7 +447,7 @@ export function linkedRecordIndex(
       }
       for (const id of targets) {
         const known = index.get(id);
-        if (!known) index.set(id, { first: { other, record }, counts: new Map([[other.id, 1]]) });
+        if (!known) index.set(id, { target: { modelId: model.id, recordId: id }, first: { other, record }, counts: new Map([[other.id, 1]]) });
         else known.counts.set(other.id, (known.counts.get(other.id) ?? 0) + 1);
       }
     }
@@ -368,30 +455,30 @@ export function linkedRecordIndex(
   return index;
 }
 
-/** The first linked record an index holds for this record, named; null when it holds none. */
+/** The first linked record an index holds for this record, named (BW4-UI-6); null when it holds none. */
 export function linkedNameFromIndex(
   index: Map<string, KnownLinks>,
   recordId: string,
   models: AppModel[],
   records: Record<string, AppRecord[]>,
   isAr: boolean,
-): string | null {
+): LinkedRecord | null {
   const hit = index.get(recordId);
-  return hit ? linkedName(hit.first.other, hit.first.record, models, records, isAr) : null;
+  return hit ? linkedName(hit.first.other, hit.first.record, models, records, isAr, heldTitle({ id: hit.target.modelId }, recordId, models, records, isAr)) : null;
 }
 
 /** The linked records the browser holds for this one, as a held check (BW4-BW-1: the held «حذف» opens with this). */
 export function knownLinkCheck(known: KnownLinks, models: AppModel[], records: Record<string, AppRecord[]>, isAr: boolean): Extract<LinkCheck, { kind: 'linked' }> {
   return {
     kind: 'linked',
-    first: linkedName(known.first.other, known.first.record, models, records, isAr),
+    first: linkedName(known.first.other, known.first.record, models, records, isAr, heldTitle({ id: known.target.modelId }, known.target.recordId, models, records, isAr)),
     links: models.filter((m) => known.counts.has(m.id)).map((m) => ({ modelId: m.id, label: typeLabel(m, isAr), count: known.counts.get(m.id)! })),
   };
 }
 
 /**
  * The first record this one has in the browser that links to it (a follow-up's client field pointing at a client),
- * named as its page names it; null when none is loaded. Used to say which linked record holds a delete (DHI-BW-3).
+ * named by its type (BW4-UI-6); null when none is loaded. Used to say which linked record holds a delete (DHI-BW-3).
  */
 export function firstLinkedRecordName(
   model: Pick<AppModel, 'id'>,
@@ -399,12 +486,12 @@ export function firstLinkedRecordName(
   models: AppModel[],
   records: Record<string, AppRecord[]>,
   isAr: boolean,
-): string | null {
+): LinkedRecord | null {
   return linkedNameFromIndex(linkedRecordIndex(model, models, records), recordId, models, records, isAr);
 }
 
 /** Whether other records link to this one: named and counted, none, or not known (the lookup failed). */
-export type LinkCheck = { kind: 'none' } | { kind: 'linked'; first: string; links: LinkCount[] } | { kind: 'unknown' };
+export type LinkCheck = { kind: 'none' } | { kind: 'linked'; first: LinkedRecord; links: LinkCount[] } | { kind: 'unknown' };
 
 /**
  * BW4-RV-1: at most this many linked-record reads are in flight at once, across every check (a bulk delete of 50
@@ -453,16 +540,18 @@ export async function findLinkedRecord(
     }
   }))) : linkTypes.map(() => 'failed' as const);
   const links: LinkCount[] = [];
-  let first: string | null = known ? linkedName(known.first.other, known.first.record, models, records, isAr) : null;
+  const held = heldTitle(model, recordId, models, records, isAr);
+  let first: LinkedRecord | null = known ? linkedName(known.first.other, known.first.record, models, records, isAr, held) : null;
   linkTypes.forEach(({ other }, i) => {
     const answer = answers[i]!;
     const server = answer === 'failed' ? 0 : answer.count;
     const count = Math.max(server, known?.counts.get(other.id) ?? 0);
     if (count > 0) links.push({ modelId: other.id, label: typeLabel(other, isAr), count });
-    if (!first && answer !== 'failed' && answer.record) first = linkedName(other, answer.record, models, records, isAr);
+    if (!first && answer !== 'failed' && answer.record) first = linkedName(other, answer.record, models, records, isAr, held);
   });
-  // A count with no row to name (an answer cut short) is still a link: named by its record type.
-  first ??= links[0]?.label ?? null;
+  // A count with no row to name (an answer cut short) is still a link: named by its record type alone.
+  const firstType = links[0] ? models.find((m) => m.id === links[0]!.modelId) : undefined;
+  if (!first && firstType) first = { ...linkedNoun(firstType, isAr), name: null };
   if (first) return { kind: 'linked', first, links };
   return answers.includes('failed') ? { kind: 'unknown' } : { kind: 'none' };
 }
@@ -572,7 +661,7 @@ export async function findLinkedForSelection(
       const count = Math.max(serverCounts.get(id)?.get(other.id) ?? 0, known?.counts.get(other.id) ?? 0);
       if (count > 0) links.push({ modelId: other.id, label: typeLabel(other, isAr), count });
     }
-    if (first) result.set(id, { kind: 'linked', first: linkedName(first.other, first.record, models, records, isAr), links });
+    if (first) result.set(id, { kind: 'linked', first: linkedName(first.other, first.record, models, records, isAr, heldTitle(model, id, models, records, isAr)), links });
     else result.set(id, failed.has(id) ? { kind: 'unknown' } : { kind: 'none' });
   }));
   return result;

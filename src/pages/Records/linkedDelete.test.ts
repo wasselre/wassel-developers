@@ -5,7 +5,8 @@
  * Round 1 (fix-bw4): the held words follow what retire can do (BW4-UI-1), bulk results are counted in proper forms
  * (BW4-UI-2), names are isolated (BW4-UI-3), reads are one per linking type and a few at a time (BW4-RV-1), the
  * held words name the types and counts with advice that can be followed (BW4-BW-3), and retire always says open
- * follow-ups are cancelled (BW4-BW-4).
+ * follow-ups are cancelled (BW4-BW-4). fix-bw6 (BW4-UI-6): a linked record is named by its type, and its own name is
+ * dropped when it is the held record's (a follow-up titled by its client), empty or only a phone; the counts lead then.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -91,6 +92,9 @@ import { RETIRE_TEXT } from '@/pages/Clients/lib/retire';
 import type { AppModel, AppRecord } from '@/types';
 
 const FSI = '⁨';
+/** A follow-up as the held words name it: by its type; null when its name is the held record's own. */
+const followup = (name: string | null = null) => ({ noun: 'متابعة', feminine: true, name });
+const followupEn = (name: string | null = null) => ({ noun: 'a follow-up', feminine: false, name });
 const PDI = '⁩';
 const plain = (text: string) => text.replace(/[⁨⁩]/g, '');
 
@@ -142,14 +146,15 @@ const noraUnlinked = { ...context, records: { ...records, mf: [records.mf![0]!] 
 describe('DHI-BW-4: a record other records link to is never deleted', () => {
   it('a client with a follow-up in the browser is held, naming it and counting it, and record_delete is never called', async () => {
     const outcome = await deleteRecordConfirmed(clients, sara, context);
-    expect(outcome).toEqual({ kind: 'linked', first: 'متابعة · سارة', links: [{ modelId: 'mf', label: 'المتابعات', count: 1 }] });
+    // «متابعة · سارة» is the type and Sara's own name: no name of its own to give (BW4-UI-6).
+    expect(outcome).toEqual({ kind: 'linked', first: followup(), links: [{ modelId: 'mf', label: 'المتابعات', count: 1 }] });
     expect(deleteAsked()).toBe(false);
     expect(server.deleted).toEqual([]);
   });
 
   it('a client whose follow-ups only the server holds is held, with the server\'s count', async () => {
     const outcome = await deleteRecordConfirmed(clients, huda, context);
-    expect(outcome).toEqual({ kind: 'linked', first: 'متابعة · هدى', links: [{ modelId: 'mf', label: 'المتابعات', count: 3 }] });
+    expect(outcome).toEqual({ kind: 'linked', first: followup(), links: [{ modelId: 'mf', label: 'المتابعات', count: 3 }] });
     expect(server.calls).toEqual(['find unified_records mf client_id "c3"']);
     expect(deleteAsked()).toBe(false);
   });
@@ -252,11 +257,12 @@ describe('DHI-BW-4: a record other records link to is never deleted', () => {
 describe('the held words say what can be done (round 1)', () => {
   it('BW4-UI-1: retire is advised only where it is open; a retired client says so', () => {
     const t = DELETE_TEXT.ar;
-    expect(plain(t.linkedHeld('متابعة · سارة', 'offer', 'clients'))).toBe('مرتبط به «متابعة · سارة». تقاعد العميل بدلاً من حذفه.');
-    expect(plain(t.linkedHeld('متابعة · سارة', 'retired', 'clients'))).toBe('العميل متقاعد، ومرتبط به «متابعة · سارة»، فلا يُحذف.');
-    expect(plain(DELETE_TEXT.en.linkedHeld('Follow-up · Sara', 'retired', 'clients'))).toBe('This client is retired and “Follow-up · Sara” is linked to it, so it is not deleted.');
-    expect(t.linkedHeld('x', 'noedit', 'clients')).not.toContain('تقاعد العميل بدلاً');
-    expect(DELETE_TEXT.en.linkedHeld('x', 'noedit', 'clients')).not.toMatch(/Retire the client instead/);
+    expect(plain(t.linkedHeld(followup('زيارة المعرض'), 'offer', 'clients'))).toBe('مرتبطة به متابعة («زيارة المعرض»). تقاعد العميل بدلاً من حذفه.');
+    expect(plain(t.linkedHeld(followup('زيارة المعرض'), 'retired', 'clients'))).toBe('العميل متقاعد، ومرتبطة به متابعة («زيارة المعرض»)، فلا يُحذف.');
+    expect(plain(DELETE_TEXT.en.linkedHeld(followupEn('Show visit'), 'retired', 'clients'))).toBe('This client is retired and a follow-up (“Show visit”) is linked to it, so it is not deleted.');
+    expect(t.linkedHeld(followup('x'), 'noedit', 'clients')).not.toContain('تقاعد العميل بدلاً');
+    expect(DELETE_TEXT.en.linkedHeld(followupEn('x'), 'noedit', 'clients')).not.toMatch(/Retire the client instead/);
+    expect(t.linkedHeld(followup(), 'noedit', 'clients')).not.toContain('تقاعد العميل بدلاً');
     expect(deletes.retireStateOf(clients, sara, true)).toBe('offer');
     expect(deletes.retireStateOf(clients, { ...sara, data: { ...sara.data, is_retired: true } }, true)).toBe('retired');
     expect(deletes.retireStateOf(clients, sara, false)).toBe('noedit');
@@ -267,13 +273,14 @@ describe('the held words say what can be done (round 1)', () => {
 
   it('BW4-BW-3: the types and counts are named, with advice that can be followed; never «delete them»', () => {
     const links = [{ modelId: 'mu', label: 'الوحدات', count: 200 }, { modelId: 'mf', label: 'المتابعات', count: 3 }];
-    expect(plain(DELETE_TEXT.ar.linkedHeld('وحدة A-101', 'none', 'all_projects', links)))
-      .toBe('مرتبط به «وحدة A-101»، فلا يُحذف. أزل ارتباط تلك السجلات به أولاً. ترتبط به: الوحدات (200)، المتابعات (3).');
-    expect(plain(DELETE_TEXT.en.linkedHeld('Unit A-101', 'none', 'all_projects', links.map((l) => ({ ...l, label: l.modelId === 'mu' ? 'Units' : 'Follow-ups' })))))
-      .toBe('“Unit A-101” is linked to it, so it is not deleted. Remove those records’ link to it first. Linked to it: Units (200), Follow-ups (3).');
-    expect(DELETE_TEXT.ar.linkedHeld('x', 'none', 'appointments')).toContain('غيّر حالته إلى «ملغي» بدلاً من حذفه');
-    expect(DELETE_TEXT.en.linkedHeld('x', 'none', 'appointments')).toContain('Set its status to Cancelled instead');
-    expect(DELETE_TEXT.ar.linkedHeld('x', 'none', 'followups')).toContain('«ملغاة»');
+    const unit = { noun: 'وحدة', feminine: true, name: 'A-101' };
+    expect(plain(DELETE_TEXT.ar.linkedHeld(unit, 'none', 'all_projects', links)))
+      .toBe('مرتبطة به وحدة («A-101»)، فلا يُحذف. أزل ارتباط تلك السجلات به أولاً. ترتبط به: الوحدات (200)، المتابعات (3).');
+    expect(plain(DELETE_TEXT.en.linkedHeld({ noun: 'a unit', feminine: false, name: 'A-101' }, 'none', 'all_projects', links.map((l) => ({ ...l, label: l.modelId === 'mu' ? 'Units' : 'Follow-ups' })))))
+      .toBe('A unit (“A-101”) is linked to it, so it is not deleted. Remove those records’ link to it first. Linked to it: Units (200), Follow-ups (3).');
+    expect(DELETE_TEXT.ar.linkedHeld(followup('x'), 'none', 'appointments')).toContain('غيّر حالته إلى «ملغي» بدلاً من حذفه');
+    expect(DELETE_TEXT.en.linkedHeld(followupEn('x'), 'none', 'appointments')).toContain('Set its status to Cancelled instead');
+    expect(DELETE_TEXT.ar.linkedHeld(followup('x'), 'none', 'followups')).toContain('«ملغاة»');
     const every = JSON.stringify([DELETE_TEXT.ar, DELETE_TEXT.en].map((t) => Object.values(t).map((v) => (typeof v === 'function' ? (v as (...a: unknown[]) => string)('X', 'none', 'followups') : v))));
     expect(every).not.toMatch(/احذفها|احذف ما يرتبط|Delete them|Delete what links/);
     expect(every).not.toMatch(/إن منع|if that stops|يبقى كما هو|stay as they are/);
@@ -281,7 +288,7 @@ describe('the held words say what can be done (round 1)', () => {
 
   it('BW4-UI-3: every inserted name is isolated (FSI … PDI) in both languages', () => {
     for (const t of [DELETE_TEXT.ar, DELETE_TEXT.en]) {
-      for (const text of [t.refused('سارة', 'x'), t.linkedHeld('سارة', 'offer', 'clients'), t.heldTitle('سارة'), t.deleted('سارة'), t.linked('سارة')]) {
+      for (const text of [t.refused('سارة', 'x'), t.linkedHeld(followup('سارة'), 'offer', 'clients'), t.heldTitle('سارة'), t.deleted('سارة'), t.linked(followup('سارة'))]) {
         expect(text).toContain(`${FSI}سارة${PDI}`);
       }
     }
@@ -289,14 +296,14 @@ describe('the held words say what can be done (round 1)', () => {
   });
 
   it('the failure words name the record and the hold', () => {
-    expect(plain(deletes.deleteFailureText({ kind: 'linked', first: 'متابعة · سارة', links: [] }, 'سارة', true, null, { state: 'offer', modelName: 'clients' })))
-      .toBe('لم يُحذف «سارة»: مرتبط به «متابعة · سارة». تقاعد العميل بدلاً من حذفه.');
+    expect(plain(deletes.deleteFailureText({ kind: 'linked', first: followup('زيارة المعرض'), links: [] }, 'سارة', true, null, { state: 'offer', modelName: 'clients' })))
+      .toBe('لم يُحذف «سارة»: مرتبطة به متابعة («زيارة المعرض»). تقاعد العميل بدلاً من حذفه.');
     expect(plain(deletes.deleteFailureText({ kind: 'unchecked' }, 'سارة', true))).toBe('لم يُحذف «سارة»: تعذّر التأكد من السجلات المرتبطة به، فلا يُحذف الآن. حاول مرة أخرى.');
   });
 
   it('BW4-BW-1: the browser\'s links make a held check at once, named and counted', () => {
     const index = deletes.linkedRecordIndex(clients, models, records);
-    expect(deletes.knownLinkCheck(index.get('c2')!, models, records, true)).toEqual({ kind: 'linked', first: 'متابعة · سارة', links: [{ modelId: 'mf', label: 'المتابعات', count: 1 }] });
+    expect(deletes.knownLinkCheck(index.get('c2')!, models, records, true)).toEqual({ kind: 'linked', first: followup(), links: [{ modelId: 'mf', label: 'المتابعات', count: 1 }] });
     expect(index.has('c3')).toBe(false);
   });
 
@@ -408,5 +415,129 @@ describe('bulk results and reads (recheck 1)', () => {
     expect(RETIRE_TEXT.ar.retireConsequence(1)).toContain('وتُلغى متابعاته المفتوحة (واحدة على الأقل)');
     expect(RETIRE_TEXT.ar.retireConsequence(3)).toContain('(3 على الأقل)');
     expect(RETIRE_TEXT.en.retireConsequence(2)).toContain('their open follow-ups (at least 2) will be cancelled');
+  });
+});
+
+describe('BW4-UI-6: a linked record is named by its type, never by the held record\'s own name', () => {
+  /** Phone calls, titled by the customer's phone (as on TEST and the sample clients). */
+  const calls = {
+    id: 'mp', name: 'phone_calls', label_ar: 'المكالمات', label_en: 'Phone Calls', is_hardcoded: true, card_config: { title_field_id: 'pp' },
+    schema: { sections: [{ id: 's', fields: [
+      { id: 'pp', name: 'customer_phone', type: 'phone' },
+      { id: 'pl', name: 'client_link', type: 'lookup', lookup_model_id: 'mc', lookup_display_field: 'client_name' },
+    ] }] },
+  } as unknown as AppModel;
+  const withCalls = [clients, followups, units, calls];
+  // Lina's follow-up carries her name (the workflow copies client_name onto it: its title is only her name) and her
+  // phone call only a phone number; nothing else links to her.
+  const lina = { id: 'c4', model_id: 'mc', data: { client_name: 'BW4 review · linked' } } as unknown as AppRecord;
+  const selfRecords = {
+    ...records,
+    mc: [...records.mc!, lina],
+    mf: [...records.mf!, { id: 'f4', model_id: 'mf', data: { client_id: 'c4', client_name: 'BW4 review · linked' } }],
+    mp: [{ id: 'p4', model_id: 'mp', data: { client_link: 'c4', customer_phone: '+12025550111' } }],
+  } as unknown as Record<string, AppRecord[]>;
+  const both = (isAr: boolean) => [
+    { modelId: 'mf', label: isAr ? 'المتابعات' : 'Follow-ups', count: 1 },
+    { modelId: 'mp', label: isAr ? 'المكالمات' : 'Phone Calls', count: 1 },
+  ];
+
+  it('a follow-up titled only by its client gives no name; the words lead with the counts (AR and EN)', async () => {
+    const ar = await deletes.findLinkedRecord(clients, 'c4', withCalls, selfRecords, true);
+    expect(ar).toEqual({ kind: 'linked', first: followup(), links: both(true) });
+    const en = await deletes.findLinkedRecord(clients, 'c4', withCalls, selfRecords, false);
+    expect(en).toEqual({ kind: 'linked', first: followupEn(), links: both(false) });
+    if (ar.kind !== 'linked' || en.kind !== 'linked') throw new Error('not linked');
+    expect(plain(DELETE_TEXT.ar.linkedHeld(ar.first, 'offer', 'clients', ar.links))).toBe('ترتبط به: المتابعات (1)، المكالمات (1). تقاعد العميل بدلاً من حذفه.');
+    expect(plain(DELETE_TEXT.en.linkedHeld(en.first, 'offer', 'clients', en.links))).toBe('Linked to it: Follow-ups (1), Phone Calls (1). Retire the client instead of deleting it.');
+    for (const text of [DELETE_TEXT.ar.linkedHeld(ar.first, 'offer', 'clients', ar.links), DELETE_TEXT.en.linkedHeld(en.first, 'offer', 'clients', en.links)]) {
+      expect(plain(text)).not.toContain('BW4 review · linked');
+    }
+  });
+
+  it('every state leads with the counts when there is no name: retired, no edit, other types', () => {
+    const links = both(true);
+    expect(plain(DELETE_TEXT.ar.linkedHeld(followup(), 'retired', 'clients', links))).toBe('ترتبط به: المتابعات (1)، المكالمات (1). العميل متقاعد، فلا يُحذف.');
+    expect(plain(DELETE_TEXT.ar.linkedHeld(followup(), 'noedit', 'clients', links))).toBe('ترتبط به: المتابعات (1)، المكالمات (1)، فلا يُحذف. اطلب تقاعده ممن يملك تعديله.');
+    expect(plain(DELETE_TEXT.ar.linkedHeld(followup(), 'none', 'units', links))).toBe('ترتبط به: المتابعات (1)، المكالمات (1)، فلا يُحذف. أزل ارتباط تلك السجلات به أولاً.');
+    const en = both(false);
+    expect(plain(DELETE_TEXT.en.linkedHeld(followupEn(), 'retired', 'clients', en))).toBe('Linked to it: Follow-ups (1), Phone Calls (1). This client is retired, so it is not deleted.');
+    expect(plain(DELETE_TEXT.en.linkedHeld(followupEn(), 'noedit', 'clients', en))).toBe('Linked to it: Follow-ups (1), Phone Calls (1), so it is not deleted. Ask someone who may change it to retire it.');
+    expect(plain(DELETE_TEXT.en.linkedHeld(followupEn(), 'none', 'appointments', en))).toBe('Linked to it: Follow-ups (1), Phone Calls (1), so it is not deleted. Set its status to Cancelled instead.');
+    // No counts known (a refusal with no lookup): still no self-name.
+    expect(plain(DELETE_TEXT.ar.linkedHeld(followup(), 'offer', 'clients'))).toBe('سجلات أخرى مرتبطة به. تقاعد العميل بدلاً من حذفه.');
+    expect(plain(DELETE_TEXT.en.linkedHeld(followupEn(), 'offer', 'clients'))).toBe('Other records are linked to it. Retire the client instead of deleting it.');
+  });
+
+  it('a phone call titled only by a phone number gives no name, in Latin or Arabic digits', async () => {
+    const onlyCall = { ...selfRecords, mf: records.mf! };
+    const check = await deletes.findLinkedRecord(clients, 'c4', withCalls, onlyCall, false);
+    expect(check).toEqual({ kind: 'linked', first: { noun: 'a phone call', feminine: false, name: null }, links: [{ modelId: 'mp', label: 'Phone Calls', count: 1 }] });
+    const arabicDigits = { ...onlyCall, mp: [{ id: 'p5', model_id: 'mp', data: { client_link: 'c4', customer_phone: '+٩٦٦٥٠٠٠٠٠٠٠١' } }] } as unknown as Record<string, AppRecord[]>;
+    expect(await deletes.findLinkedRecord(clients, 'c4', withCalls, arabicDigits, true)).toMatchObject({ kind: 'linked', first: { noun: 'مكالمة', feminine: true, name: null } });
+    expect(plain(DELETE_TEXT.en.linkedHeld({ noun: 'a phone call', feminine: false, name: null }, 'offer', 'clients', [{ modelId: 'mp', label: 'Phone Calls', count: 1 }])))
+      .not.toMatch(/\+1202|“\+/);
+  });
+
+  it('a linked record with a name of its own is named after its type: «مرتبطة به متابعة («…»)» / "A follow-up (“…”) is linked to it"', async () => {
+    // A follow-up's post-visit unit: titled «متابعة · نورة», which is not the unit's own name.
+    const ar = await deletes.findLinkedRecord(units, 'u1', models, records, true);
+    expect(ar).toEqual({ kind: 'linked', first: followup('نورة'), links: [{ modelId: 'mf', label: 'المتابعات', count: 1 }] });
+    if (ar.kind !== 'linked') throw new Error('not linked');
+    expect(DELETE_TEXT.ar.linkedHeld(ar.first, 'none', 'units', ar.links))
+      .toBe(`مرتبطة به متابعة («${FSI}نورة${PDI}»)، فلا يُحذف. أزل ارتباط تلك السجلات به أولاً. ترتبط به: ${FSI}المتابعات${PDI} (1).`);
+    const en = await deletes.findLinkedRecord(units, 'u1', models, records, false);
+    if (en.kind !== 'linked') throw new Error('not linked');
+    expect(en.first).toEqual(followupEn('نورة'));
+    expect(DELETE_TEXT.en.linkedHeld(en.first, 'none', 'units', en.links))
+      .toBe(`A follow-up (“${FSI}نورة${PDI}”) is linked to it, so it is not deleted. Remove those records’ link to it first. Linked to it: ${FSI}Follow-ups${PDI} (1).`);
+    expect(DELETE_TEXT.en.linkedHeld(en.first, 'none', 'units', en.links)).not.toMatch(/[«»]/);
+  });
+
+  it('the type agrees in Arabic (masculine «مرتبط به موعد», feminine «مرتبطة به متابعة»); a type with no singular is «سجل من …»', () => {
+    const appointments = { id: 'ma', name: 'appointments', label_ar: 'المواعيد', label_en: 'Appointments' } as AppModel;
+    expect(deletes.linkedNoun(appointments, true)).toEqual({ noun: 'موعد', feminine: false });
+    expect(deletes.linkedNoun(appointments, false)).toEqual({ noun: 'an appointment', feminine: false });
+    expect(plain(DELETE_TEXT.ar.linkedHeld({ ...deletes.linkedNoun(appointments, true), name: 'زيارة المعرض' }, 'offer', 'clients'))).toBe('مرتبط به موعد («زيارة المعرض»). تقاعد العميل بدلاً من حذفه.');
+    expect(plain(DELETE_TEXT.en.linkedHeld({ ...deletes.linkedNoun(appointments, false), name: 'Show visit' }, 'offer', 'clients'))).toBe('An appointment (“Show visit”) is linked to it. Retire the client instead of deleting it.');
+    const custom = { id: 'mz', name: 'site_notes', label_ar: 'ملاحظات الموقع', label_en: 'Site notes' } as AppModel;
+    expect(deletes.linkedNoun(custom, true)).toEqual({ noun: `سجل من ${FSI}ملاحظات الموقع${PDI}`, feminine: false });
+    expect(plain(DELETE_TEXT.en.linkedHeld({ ...deletes.linkedNoun(custom, false), name: 'Gate code' }, 'offer', 'clients'))).toBe('A record of Site notes (“Gate code”) is linked to it. Retire the client instead of deleting it.');
+  });
+
+  it('the server\'s 23503 refusal names the type too, and drops a self-name', () => {
+    expect(plain(DELETE_TEXT.ar.linked(followup('نورة')))).toBe('سجلات أخرى مرتبطة به، منها متابعة («نورة»)، فيبقى. أزل ارتباطها به أولاً.');
+    expect(plain(DELETE_TEXT.ar.linked(followup()))).toBe('سجلات أخرى مرتبطة به، منها متابعة، فيبقى. أزل ارتباطها به أولاً.');
+    expect(plain(DELETE_TEXT.en.linked(followupEn('Nora')))).toBe('other records depend on it, including a follow-up (“Nora”), so it stays. Remove their link to it first.');
+    expect(plain(DELETE_TEXT.en.linked(followupEn()))).toBe('other records depend on it, including a follow-up, so it stays. Remove their link to it first.');
+    expect(plain(deletes.deleteFailureText({ kind: 'refused', code: '23503' }, 'سارة', true, followup()))).toBe('لم يُحذف «سارة»: سجلات أخرى مرتبطة به، منها متابعة، فيبقى. أزل ارتباطها به أولاً.');
+  });
+
+  it('the row\'s words (the browser\'s index) and the bulk result give no self-name either', async () => {
+    const index = deletes.linkedRecordIndex(clients, withCalls, selfRecords);
+    const known = deletes.knownLinkCheck(index.get('c4')!, withCalls, selfRecords, true);
+    expect(known).toEqual({ kind: 'linked', first: followup(), links: both(true) });
+    expect(deletes.linkedNameFromIndex(index, 'c4', withCalls, selfRecords, false)).toEqual(followupEn());
+    expect(deletes.firstLinkedRecordName(clients, 'c4', withCalls, selfRecords, true)).toEqual(followup());
+    // One record selected: the bulk result is its own hold, named, then the counts.
+    const ctx = { models: withCalls, records: selfRecords, isAr: true };
+    const outcomes = await deletes.deleteSelectionConfirmed(clients, [lina], ctx);
+    const name = (r: AppRecord) => String(r.data.client_name);
+    const hold = () => ({ state: 'offer' as const, modelName: 'clients' });
+    expect(plain(deletes.bulkDeleteResult(outcomes, name, true, () => true, hold)!.message))
+      .toBe('لم يُحذف «BW4 review · linked»: ترتبط به: المتابعات (1)، المكالمات (1). تقاعد العميل بدلاً من حذفه.');
+    const en = await deletes.deleteSelectionConfirmed(clients, [lina], { ...ctx, isAr: false });
+    expect(plain(deletes.bulkDeleteResult(en, name, false, () => true, hold)!.message))
+      .toBe('“BW4 review · linked” was not deleted: Linked to it: Follow-ups (1), Phone Calls (1). Retire the client instead of deleting it.');
+    expect(deleteAsked()).toBe(false);
+    // Found only on the server (the bulk read): no self-name.
+    const huda3 = await deletes.findLinkedForSelection(clients, ['c3'], models, records, true);
+    expect(huda3.get('c3')).toEqual({ kind: 'linked', first: followup(), links: [{ modelId: 'mf', label: 'المتابعات', count: 3 }] });
+  });
+
+  it('a count with no row to name is named by its type alone', async () => {
+    server.cut = 0;
+    const check = await deletes.findLinkedRecord(clients, 'c3', models, records, true);
+    expect(check).toEqual({ kind: 'linked', first: followup(), links: [{ modelId: 'mf', label: 'المتابعات', count: 3 }] });
   });
 });

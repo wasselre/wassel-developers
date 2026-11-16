@@ -1,0 +1,152 @@
+/**
+ * The rules before the AI (src/lib/whatsappAgent/rules.ts) reaching the turn: today's behaviour with
+ * no saved rules, each editable rule when a company changes it, and the three faults fixed (a saved
+ * budget handing over every reply, a bare greeting answered again the same day, the two config keys).
+ */
+import { describe, it, expect, vi } from 'vitest';
+import type { AgentContext } from '../../../src/lib/whatsappAgent/types.js';
+import { planAgentTurn, isOptOut, type Generate, type ModelBlock } from './brain.js';
+import { appSystemPrompt } from './prompt.js';
+import { TurnTools } from './tools.js';
+import { EMPTY_COMPANY_PROFILE } from '../../../src/lib/companyProfile/format.js';
+import { DEFAULT_ASSISTANT_SETTINGS as DEFAULTS, brokerDeclineLine, handoverLine, refusalLine, type AssistantSettings } from '../../../src/lib/whatsappAgent/settings.js';
+import {
+  DEFAULT_ASSISTANT_RULES, DEFAULT_VISIT_TIMEZONE, DEFAULT_WAIT_SECONDS, firstPreRule, fixedLine, greetedToday, isBareGreetingBy, isOptOutBy,
+  readAssistantRules, rulesProblem, type AssistantRules,
+} from '../../../src/lib/whatsappAgent/rules.js';
+import { whatsappAgent as config } from '../../../config/runtimeBindings.js';
+
+const company = { ...EMPTY_COMPANY_PROFILE, display_name_ar: 'شركة الاختبار', display_name_en: 'Test Developer' };
+const settings = (patch: Partial<AssistantSettings> = {}): AssistantSettings => ({ ...DEFAULTS, ...patch });
+const rules = (edit: (r: AssistantRules) => void = () => {}): AssistantRules => { const r = readAssistantRules({}); edit(r); return r; };
+const NOW = '2026-10-06T16:00:00+03:00';
+const ctx = (text: string, patch: Partial<AgentContext> = {}): AgentContext => ({
+  session: 'app_sales', chat_wid: 'synthetic@c.us', client_id: 'client', now: NOW, language: /[ء-ي]/.test(text) ? 'ar' : 'en', company, settings: settings(), inside_team_hours: true,
+  messages: [{ id: 'm', role: 'customer', text, at: '2026-10-06T15:59:00+03:00' }],
+  calls: [], profiles: [], main_project: null, original_attribution: {}, commitments: [], asked: [], sent_projects: [], pending_questions: [], colleague_answers: [],
+  projects: [{ id: 'p1', name: 'Test One', city: 'Riyadh', district: 'North', readiness: 'ready', handover: null, knowledge: {}, revision: '1:1' }],
+  units: [{ id: 'u1', project_id: 'p1', code: 'U-1', type: 'villa', bedrooms: 4, area: 300, price: 2100000, floor: '1', components: [], revision: '1' }],
+  ...patch,
+});
+const text = (t: string): ModelBlock => ({ type: 'text', text: t });
+const script = (...turns: ModelBlock[][]): Generate => vi.fn(async () => ({ content: turns.shift() ?? [text('<no_reply>')], usage: { input_tokens: 1, output_tokens: 1 } }));
+const never = () => vi.fn<Generate>(async () => { throw new Error('The model must not be called'); });
+const OLD_OPT_OUT = /لا تتواصل|لا ترسل|لا تراسل|وقف الرسائل|ايقاف الرسائل|إيقاف الرسائل|الغاء الاشتراك|إلغاء الاشتراك|unsubscribe|stop messaging|^stop[!.]?$|^إيقاف[!.]?$|^ايقاف[!.]?$/i;
+const OLD_GREETING = /^(?:السلام عليكم(?: ورحمة الله(?: وبركاته)?)?|هلا|مرحبا|أهلا|hello|hi|hey)[! .،]*$/i;
+
+describe('no saved rules: today\'s behaviour', () => {
+  const samples = ['stop', 'Stop.', 'STOP!', 'إيقاف', 'ايقاف', 'لا ترسلون لي', 'وقف الرسائل لو سمحت', 'please unsubscribe me', 'stop messaging me', 'stop by tomorrow', 'bus stop near the project',
+    'لا تتواصلوا معي', 'كيف الحال', 'ابي شقة', 'إلغاء الاشتراك', 'السلام عليكم', 'هلا!', 'مرحبا .', 'hello', 'Hi', 'hey there', 'السلام عليكم ورحمة الله وبركاته', 'هلا ابي شقة'];
+  it('stops on the same messages as the old opt-out pattern', () => {
+    for (const s of samples) expect(isOptOutBy(DEFAULT_ASSISTANT_RULES, s), s).toBe(OLD_OPT_OUT.test(s.trim()));
+    expect(isOptOut('stop')).toBe(true);
+  });
+  it('counts the same messages as a bare greeting', () => {
+    for (const s of samples) expect(isBareGreetingBy(DEFAULT_ASSISTANT_RULES, s), s).toBe(OLD_GREETING.test(s));
+  });
+  it('keeps today\'s fixed lines, waiting time and time zone, from the product config', () => {
+    for (const lang of ['ar', 'en'] as const) {
+      expect(fixedLine(undefined, 'handover', lang)).toBe(handoverLine(lang));
+      expect(fixedLine(DEFAULT_ASSISTANT_RULES, 'refusal', lang)).toBe(refusalLine(lang));
+      expect(fixedLine(DEFAULT_ASSISTANT_RULES, 'broker', lang)).toBe(brokerDeclineLine(lang));
+    }
+    expect(DEFAULT_WAIT_SECONDS).toBe(config.debounceSeconds);
+    expect(DEFAULT_VISIT_TIMEZONE).toBe(config.timezone);
+    expect(appSystemPrompt(company, settings())).toContain('exact time in local time (UTC+3)');
+    expect(appSystemPrompt(company, settings(), DEFAULT_ASSISTANT_RULES)).toBe(appSystemPrompt(company, settings()));
+  });
+  it('never loses a built-in opt-out word, whatever was saved', () => {
+    const read = readAssistantRules({ opt_out_phrases: [], opt_out_exact: ['قف'] });
+    expect(isOptOutBy(read, 'unsubscribe')).toBe(true);
+    expect(isOptOutBy(read, 'قف')).toBe(true);
+    expect(rulesProblem(rules((r) => { r.opt_out_phrases = r.opt_out_phrases.filter((w) => w !== 'unsubscribe'); }))).toEqual({ kind: 'opt_out_removed' });
+  });
+});
+
+describe('a company\'s own rules', () => {
+  it('adds opt-out words, anywhere or as the whole message', async () => {
+    const r = rules((x) => { x.opt_out_phrases.push('لا تزعجوني'); x.opt_out_exact.push('خلاص'); });
+    const plan = await planAgentTurn(ctx('تكفون لا تزعجوني', { rules: r }), never());
+    expect(plan.actions).toContainEqual(expect.objectContaining({ kind: 'stop' }));
+    expect(isOptOutBy(r, 'خلاص.')).toBe(true);
+    expect(isOptOutBy(r, 'خلاص ابي الفيلا')).toBe(false);
+  });
+  it('answers a bare greeting with its own reply, or not at all when switched off', async () => {
+    const own = rules((x) => { x.greeting.reply_ar = 'هلا وغلا في {{company}}'; x.greeting.words.push('يا هلا'); });
+    expect((await planAgentTurn(ctx('يا هلا', { rules: own }), never())).reply).toBe('هلا وغلا في شركة الاختبار');
+    const off = rules((x) => { x.greeting.enabled = false; });
+    const generate = script([text('حياك، وش تدور عليه؟')]);
+    expect((await planAgentTurn(ctx('السلام عليكم', { rules: off }), generate)).model_used).toBe(true);
+  });
+  it('detects brokers by its own words, and not at all when switched off', async () => {
+    const r = rules((x) => { x.broker.words.push('مكتب تسويق'); });
+    const plan = await planAgentTurn(ctx('معك مكتب تسويق عقاري', { rules: r, settings: settings({ broker_policy: 'decline' }) }), never());
+    expect(plan.reply).toBe(brokerDeclineLine('ar'));
+    const own = rules((x) => { x.broker.words.push('مكتب تسويق'); x.lines.broker_ar = 'نعتذر، الرقم للمشترين فقط.'; });
+    expect((await planAgentTurn(ctx('معك مكتب تسويق عقاري', { rules: own, settings: settings({ broker_policy: 'decline' }) }), never())).reply).toBe('نعتذر، الرقم للمشترين فقط.');
+    const off = rules((x) => { x.broker.enabled = false; });
+    expect(firstPreRule({ text: 'انا وسيط عقاري', settings: settings(), rules: off, handsOver: () => false, greetedToday: false })).toEqual({ kind: 'model' });
+  });
+  it('hands over on a signal\'s added words, with its own line', async () => {
+    const r = rules((x) => { x.signals.person_ask.push('ابي المشرف'); x.lines.handover_ar = 'بيكلمك واحد من الفريق.'; });
+    const plan = await planAgentTurn(ctx('لو سمحت ابي المشرف', { rules: r }), never());
+    expect(plan.actions).toContainEqual(expect.objectContaining({ kind: 'handoff', reason: 'person_ask' }));
+    expect(plan.reply).toBe('بيكلمك واحد من الفريق.');
+    // An unticked signal's words do nothing.
+    const untick = rules((x) => { x.signals.multi_unit.push('شقتين'); });
+    expect(firstPreRule({ text: 'ابي شقتين', settings: settings(), rules: untick, handsOver: (t) => DEFAULTS.handover.triggers.includes(t), greetedToday: false }).kind).toBe('model');
+  });
+  it('refuses a topic by its added words, with its own refusal line', async () => {
+    const r = rules((x) => { x.topics.legal.push('صك'); x.lines.refusal_ar = 'هذا خارج ما أقدر أساعد فيه.'; });
+    const plan = await planAgentTurn(ctx('وش وضع الصك؟', { rules: r }), script([text('<no_reply>')]));
+    expect(plan.opening).toBe('هذا خارج ما أقدر أساعد فيه.');
+    expect(firstPreRule({ text: 'وش وضع الصك؟', settings: settings({ refused_topics: [] }), rules: r, handsOver: () => false, greetedToday: false }).kind).toBe('model');
+  });
+  it('uses the visit time zone for visit times and the prompt', () => {
+    const dubai = rules((x) => { x.visit_timezone = 'Asia/Dubai'; });
+    expect(appSystemPrompt(company, settings(), dubai)).toContain('exact time in local time (UTC+4)');
+    const tools = new TurnTools(ctx('زيارة بكرة', { rules: dubai }));
+    const visit = (at: string) => tools.execute('book_visit', { project_id: 'p1', at, customer_evidence: 'زيارة بكرة' });
+    return Promise.all([
+      expect(visit('2026-10-07T17:00:00+03:00')).rejects.toThrow(/local date/),
+      expect(visit('2026-10-07T17:00:00+04:00')).resolves.toMatchObject({ status: 'request_only' }),
+    ]);
+  });
+  it('refuses lines that cannot reach a customer', () => {
+    expect(rulesProblem(rules((x) => { x.lines.handover_en = 'Call 0500000000'; }))).toMatchObject({ kind: 'line', key: 'handover_en', problem: 'number' });
+    expect(rulesProblem(rules((x) => { x.greeting.reply_ar = 'زورونا www.example.com'; }))).toMatchObject({ kind: 'line', key: 'greeting_reply_ar', problem: 'link' });
+    expect(rulesProblem(rules((x) => { x.wait_seconds = 2; }))).toEqual({ kind: 'wait' });
+    expect(rulesProblem(rules())).toBeNull();
+  });
+});
+
+describe('the faults fixed', () => {
+  const highBudget = settings({ handover: { ...DEFAULTS.handover, triggers: ['person_ask', 'complaint', 'high_budget'], budget_line: 2000000 } });
+  const profiles = [{ id: 'p', name: 'Me', preferences: { budget: { max: 3000000 } } }];
+  const earlier = [{ id: 'a0', role: 'agent' as const, text: 'حياك', at: '2026-10-06T10:00:00+03:00' }, { id: 'c0', role: 'customer' as const, text: 'ابي فيلا', at: '2026-10-06T10:01:00+03:00' }];
+  it('a saved budget above the line hands over once, on the first reply, not after every reply', async () => {
+    const first = await planAgentTurn(ctx('وش عندكم؟', { settings: highBudget, profiles }), script([text('عندنا فلل في الشمال.')]));
+    expect(first.actions).toContainEqual(expect.objectContaining({ kind: 'handoff', reason: 'high_budget' }));
+    const later = await planAgentTurn(ctx('وش عندكم؟', { settings: highBudget, profiles, messages: [...earlier, { id: 'm', role: 'customer', text: 'وش عندكم؟', at: '2026-10-06T15:59:00+03:00' }] }),
+      script([{ type: 'tool_use', id: 't', name: 'search_projects', input: { budget_max: 3000000 } }], [text('عندنا فلل في الشمال.')]));
+    expect(later.actions.some((a) => a.kind === 'handoff')).toBe(false);
+  });
+  it('a new budget above the line stated later still hands over', async () => {
+    const plan = await planAgentTurn(ctx('ميزانيتي 2500000', { settings: highBudget, profiles: [], messages: [...earlier, { id: 'm', role: 'customer', text: 'ميزانيتي 2500000', at: '2026-10-06T15:59:00+03:00' }] }),
+      script([{ type: 'tool_use', id: 't', name: 'search_projects', input: { budget_max: 2500000 } }], [text('عندنا فيلا في الشمال.')]));
+    expect(plan.actions).toContainEqual(expect.objectContaining({ kind: 'handoff', reason: 'high_budget' }));
+  });
+  it('a bare greeting gets the fixed greeting once a day; later the same day the model carries on', async () => {
+    const fresh = await planAgentTurn(ctx('السلام عليكم'), never());
+    expect(fresh.model_used).toBe(false);
+    expect(fresh.reply).toContain('حياك الله');
+    const sameDay = [...earlier, { id: 'm', role: 'customer' as const, text: 'السلام عليكم', at: '2026-10-06T15:59:00+03:00' }];
+    expect(greetedToday(sameDay, NOW, DEFAULT_ASSISTANT_RULES)).toBe(true);
+    const again = await planAgentTurn(ctx('السلام عليكم', { messages: sameDay }), script([text('هلا، كمّلنا عن الفيلا؟')]));
+    expect(again.model_used).toBe(true);
+    expect(again.reply).toBe('هلا، كمّلنا عن الفيلا؟');
+    // Yesterday's reply does not count: a new day gets the greeting again.
+    const yesterday = [{ ...earlier[0], at: '2026-10-05T22:00:00+03:00' }, { id: 'm', role: 'customer' as const, text: 'السلام عليكم', at: '2026-10-06T15:59:00+03:00' }];
+    expect((await planAgentTurn(ctx('السلام عليكم', { messages: yesterday }), never())).model_used).toBe(false);
+  });
+});

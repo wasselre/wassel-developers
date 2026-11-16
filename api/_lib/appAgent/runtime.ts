@@ -5,6 +5,7 @@ import { readStoredProfiles } from '../clientPrefs/profileTarget.js';
 import { languageOf, planAgentTurn, type Generate } from './brain.js';
 import { createAgentGenerator, modelActive } from './provider.js';
 import { readAssistantSettings } from '../../../src/lib/whatsappAgent/settings.js';
+import { readAssistantRules } from '../../../src/lib/whatsappAgent/rules.js';
 import { whatsappAgent as config, whatsapp } from '../../../config/runtimeBindings.js';
 import { requireRegisteredSession, verifyPairedIdentity } from '../whatsappConnection.js';
 import { readLine, sendOnLine, uploadFile, WhatsAppLineDownError } from '../whatsappGateway.js';
@@ -36,8 +37,9 @@ export async function runClaimedAgent(svc: SupabaseClient, job: {
     const snapshot = await rpc<AgentContext & {
         client_preferences?: Record<string, unknown>;
     }>(svc, 'app_wa_agent_context', { p_job: job.id, p_token: job.token });
-    const policy = await rpc<{ settings: unknown; inside_team_hours: boolean; resumed_at: string | null }>(svc, 'app_wa_agent_turn_policy', { p_job: job.id, p_token: job.token });
-    const context: AgentContext = { ...contextFromSnapshot(snapshot), company: await loadCompanyProfile(svc), settings: readAssistantSettings(policy.settings), inside_team_hours: policy.inside_team_hours, resumed_at: policy.resumed_at };
+    const policy = await rpc<{ settings: unknown; rules?: unknown; inside_team_hours: boolean; resumed_at: string | null }>(svc, 'app_wa_agent_turn_policy', { p_job: job.id, p_token: job.token });
+    // An older database sends no rules: readAssistantRules gives today's defaults.
+    const context: AgentContext = { ...contextFromSnapshot(snapshot), company: await loadCompanyProfile(svc), settings: readAssistantSettings(policy.settings), rules: readAssistantRules(policy.rules), inside_team_hours: policy.inside_team_hours, resumed_at: policy.resumed_at };
     const plan = await planAgentTurn(context, generate);
     return rpc(svc, 'app_wa_agent_commit', { p_job: job.id, p_token: job.token, p_plan: plan });
 }
@@ -278,6 +280,7 @@ type TryClaim = Pick<AgentContext, 'projects' | 'units'> & {
     messages: Array<{ role: 'customer' | 'agent'; text: string }>;
     now: string;
     settings: unknown;
+    rules?: unknown;
     inside_team_hours: boolean;
     reply_hours_open: boolean;
     mode: string;
@@ -298,7 +301,7 @@ export async function runAssistantTry(svc: SupabaseClient, id: string, generate?
             session: 'try', chat_wid: 'try', client_id: 'try', now: claim.now, language: languageOf(latest?.text ?? ''),
             messages: claim.messages.map((m, i) => ({ id: `try-${i}`, role: m.role, text: m.text, at: claim.now })),
             calls: [], profiles: [], main_project: null, original_attribution: {}, commitments: [], asked: [], sent_projects: [], pending_questions: [], colleague_answers: [],
-            projects: claim.projects, units: claim.units, company: await loadCompanyProfile(svc), settings: readAssistantSettings(claim.settings), inside_team_hours: claim.inside_team_hours,
+            projects: claim.projects, units: claim.units, company: await loadCompanyProfile(svc), settings: readAssistantSettings(claim.settings), rules: readAssistantRules(claim.rules), inside_team_hours: claim.inside_team_hours,
         };
         const live = generate ?? (modelActive() ? createAgentGenerator('assistant_try', { kind: 'assistant_try', id }) : null);
         let modelOff = false;

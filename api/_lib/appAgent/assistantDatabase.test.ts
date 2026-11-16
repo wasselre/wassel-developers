@@ -78,9 +78,9 @@ beforeAll(async () => {
 afterAll(async () => { await db?.close(); });
 
 describe('who may change the assistant', () => {
-  it('seeds three labelled permissions to the manager role only', async () => {
+  it('seeds five labelled permissions to the manager role only', async () => {
     const rows = await q<{ key: string; label_ar: string; label_en: string; workspace_kind: string }>(`select key,label_ar,label_en,workspace_kind from app_permission_catalog where key like 'assistant.%' order by key`);
-    expect(rows.map((r) => r.key)).toEqual(['assistant.manage', 'assistant.try', 'assistant.view']);
+    expect(rows.map((r) => r.key)).toEqual(['assistant.manage', 'assistant.rules', 'assistant.stop', 'assistant.try', 'assistant.view']);
     for (const r of rows) { expect(r.workspace_kind).toBe('sales'); expect(r.label_ar).toBeTruthy(); expect(r.label_en).toBeTruthy(); }
     const roles = await q<{ key: string }>(`select distinct r.key from app_workspace_role_permissions p join app_workspace_roles r on r.id=p.role_id where p.permission_key like 'assistant.%'`);
     expect(roles.map((r) => r.key)).toEqual(['manager']);

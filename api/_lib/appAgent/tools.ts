@@ -2,6 +2,7 @@ import type { AgentAction, AgentContext, SearchCriteria } from '../../../src/lib
 import { fittingUnits, fold, searchCatalog, validateCriteria, profileCriteria } from './catalog.js';
 import { customerSaidIt, decideHandover } from './handover.js';
 import { DEFAULT_ASSISTANT_SETTINGS, type HandoverTrigger } from '../../../src/lib/whatsappAgent/settings.js';
+import { offsetText, visitTimezone } from '../../../src/lib/whatsappAgent/rules.js';
 const searchProperties = {
     project_id: { type: 'string' }, city: { type: 'string' }, district: { type: 'string' }, readiness: { type: 'string' },
     unit_type: { type: 'string' }, bedrooms: { type: 'number' }, budget_max: { type: 'number' }, area_min: { type: 'number' }, area_max: { type: 'number' },
@@ -40,10 +41,17 @@ export class TurnTools {
     private readonly budgets: number[] = [];
     constructor(readonly ctx: AgentContext) { }
     isStopped() { return this.stopped; }
-    /** Every budget stated in saved profiles or searched this turn, for the manager's budget line. */
+    /** Budgets already saved on the client's preference profiles. */
+    savedBudgets(): number[] {
+        return this.ctx.profiles.map(p => (p.preferences.budget as { max?: unknown } | null | undefined)?.max).filter((n): n is number => typeof n === 'number');
+    }
+    /** Budgets searched this turn. */
+    turnBudgets(): number[] {
+        return [...this.budgets];
+    }
+    /** Every budget stated in saved profiles or searched this turn. */
     statedBudgets(): number[] {
-        const saved = this.ctx.profiles.map(p => (p.preferences.budget as { max?: unknown } | null | undefined)?.max).filter((n): n is number => typeof n === 'number');
-        return [...saved, ...this.budgets];
+        return [...this.savedBudgets(), ...this.budgets];
     }
     /**
      * A person takes over. Questions and preference proposals survive, because a person
@@ -153,9 +161,11 @@ export class TurnTools {
             const p = this.project(text(input, 'project_id', 80));
             const evidence = this.evidence(input);
             const at = text(input, 'at', 40);
-            if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\+03:00$/.test(at) || !Number.isFinite(Date.parse(at)))
-                throw new Error('Exact Riyadh date/time required');
-            if (new Date(Date.parse(at) + 3 * 60 * 60 * 1000).toISOString().slice(0, 19) !== at.slice(0, 19))
+            // The company's visit time zone (rules), Riyadh unless it chose another.
+            const zone = visitTimezone(this.ctx.rules);
+            if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00[+-]\d{2}:\d{2}$/.test(at) || !at.endsWith(offsetText(zone.offset_minutes)) || !Number.isFinite(Date.parse(at)))
+                throw new Error('Exact local date/time required');
+            if (new Date(Date.parse(at) + zone.offset_minutes * 60 * 1000).toISOString().slice(0, 19) !== at.slice(0, 19))
                 throw new Error('Invalid calendar date');
             if (!/زيار|موعد|زور|visit|viewing|appointment/i.test(evidence))
                 throw new Error('Visit intent required in customer evidence');

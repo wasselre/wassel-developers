@@ -15,28 +15,16 @@
  * customer who asks for a person always reaches one.
  */
 import { foldForTopics, type AssistantSettings, type HandoverTrigger } from '../../../src/lib/whatsappAgent/settings.js';
+import { DEFAULT_ASSISTANT_RULES, handoverSignalsBy, looksLikeBrokerBy, type AssistantRules } from '../../../src/lib/whatsappAgent/rules.js';
 
-/** A customer on these words is signalling this reason; narrow, because a hit stops the assistant. */
-const SIGNALS: ReadonlyArray<[HandoverTrigger, RegExp]> = [
-  ['person_ask', /(?:ابي|ابغي|ابغى|اريد|ودي|ممكن) (?:اكلم|اتكلم|اتحدث|موظف|مندوب|احد)|كلموني|اتصلوا علي|اتصل علي|تواصلوا معي|رقم (?:المبيعات|الموظف)|(?:speak|talk) (?:to|with) (?:a |an |your )?(?:person|human|agent|someone|sales)|call me|real person/],
-  ['complaint', /شكوي|اشتكي|مو راضي|غير راضي|خدمه سيئه|تاخرتوا علي|\bcomplain|terrible service|unacceptable/],
-  ['negotiation', /اخر سعر|تخفيض|تنزل(?:ون)? السعر|نتفاوض|تفاوض علي السعر|\bnegotiate|lower the price|best price/],
-  ['reservation', /(?:ابي|ابغي|ابغى|اريد) احجز|كيف ادفع|عربون|رقم الحساب|\b(?:i want to|how do i|can i) (?:reserve|pay)\b|pay the deposit/],
-  ['financing', /اهليه التمويل|(?:هل|كم).{0,20}(?:يوافق|يمولني|اهليتي).{0,20}(?:البنك|تمويل)|(?:bank|mortgage) approval|do i qualify/],
-  ['on_site', /(?:انا|وصلت)(?: الحين)? (?:في|عند|الي) (?:المشروع|الموقع)|في الطريق لكم|جايكم الحين|\bi(?:'m| am) (?:here|at the (?:site|project)|on (?:the|my) way)/],
-  ['multi_unit', /وحدتين|ثلاث وحدات|كذا وحده|عده وحدات|(?:two|several|multiple) units/],
-];
-
-const BROKER = /وسيط عقاري|سمسار|مسوق عقاري|مكتب عقار|معي عميل|عندي عميل|لدي عميل|عمولتي|عموله للوسيط|\breal estate (?:agent|broker)\b|\bbroker\b|\bmy client\b|broker commission/;
-
-/** The reasons the customer's words signal, in the order the settings would act on them. */
-export function readHandoverSignals(text: string): HandoverTrigger[] {
-  const folded = foldForTopics(text);
-  return SIGNALS.filter(([, re]) => re.test(folded)).map(([key]) => key);
+/** The reasons the customer's words signal, in the order the settings would act on them; built-in words plus the company's. */
+export function readHandoverSignals(text: string, rules: AssistantRules = DEFAULT_ASSISTANT_RULES): HandoverTrigger[] {
+  return handoverSignalsBy(rules, text);
 }
 
-export function looksLikeBroker(text: string): boolean {
-  return BROKER.test(foldForTopics(text));
+/** An outside broker, by the built-in words and the company's own; never when the company switched detection off. */
+export function looksLikeBroker(text: string, rules: AssistantRules = DEFAULT_ASSISTANT_RULES): boolean {
+  return looksLikeBrokerBy(rules, text);
 }
 
 /** The customer really said it. Whitespace and spelling are folded; an empty quote says nothing. */

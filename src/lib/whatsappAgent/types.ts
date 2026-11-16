@@ -1,5 +1,6 @@
 import type { PublicCompanyProfile } from '../companyProfile/format';
 import type { AssistantSettings } from './settings';
+import type { AssistantRules } from './rules';
 
 export type Language = 'ar' | 'en';
 export interface AgentPolicy extends AssistantSettings {
@@ -59,6 +60,8 @@ export interface AgentContext {
     company?: PublicCompanyProfile;
     /** What the manager chose. Absent means the defaults. */
     settings?: AssistantSettings;
+    /** The rules before the AI (rules.ts). Absent means today's defaults. */
+    rules?: AssistantRules;
     /** Inside the team's hours now: this picks the greeting or the after-hours line. */
     inside_team_hours?: boolean;
     /** When a person last gave this chat back; a handover is held back for a while after it. */

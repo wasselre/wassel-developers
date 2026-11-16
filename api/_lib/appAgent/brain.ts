@@ -2,12 +2,13 @@ import type { AgentContext, AgentPlan, Language } from '../../../src/lib/whatsap
 import { checkReply, groundedNumbers } from '../salesAgent/guard.js';
 import { AGENT_TOOLS, TurnTools } from './tools.js';
 import { appSystemPrompt } from './prompt.js';
-import { looksLikeBroker, readHandoverSignals, decideHandover } from './handover.js';
+import { decideHandover } from './handover.js';
 import { EMPTY_COMPANY_PROFILE } from '../../../src/lib/companyProfile/format.js';
 import {
-  DEFAULT_ASSISTANT_SETTINGS, brokerDeclineLine, handoverLine, openingLine, refusalLine, refusedClaimsIn, refusedTopicsIn, replyLanguage,
+  DEFAULT_ASSISTANT_SETTINGS, openingLine, refusedClaimsIn, replyLanguage,
   type AssistantSettings,
 } from '../../../src/lib/whatsappAgent/settings.js';
+import { DEFAULT_ASSISTANT_RULES, firstPreRule, fixedLine, greetedToday, greetingReply, isOptOutBy, refusedTopicsBy } from '../../../src/lib/whatsappAgent/rules.js';
 import { whatsappAgent as config } from '../../../config/runtimeBindings.js';
 import { isAiBudgetRefusal } from '../aiUsage.js';
 
@@ -45,14 +46,12 @@ export type Generate = (request: {
 
 export function languageOf(text: string): Language { return /[ء-ي]/.test(text) ? 'ar' : /[A-Za-z]{2,}/.test(text) ? 'en' : 'ar'; }
 
-// ---------------------------------------------------------------- locked in code
-// The customer's opt-out. No setting reaches this line: it runs before anything else
-// and needs no model.
-const OPT_OUT = /لا تتواصل|لا ترسل|لا تراسل|وقف الرسائل|ايقاف الرسائل|إيقاف الرسائل|الغاء الاشتراك|إلغاء الاشتراك|unsubscribe|stop messaging|^stop[!.]?$|^إيقاف[!.]?$|^ايقاف[!.]?$/i;
-export const isOptOut = (text: string): boolean => OPT_OUT.test(text.trim());
+// ---------------------------------------------------------------- the customer's opt-out
+// The built-in words always apply, and a company can only add to them (src/lib/whatsappAgent/rules.ts).
+// It runs before anything else and needs no model.
+export const isOptOut = (text: string, rules = DEFAULT_ASSISTANT_RULES): boolean => isOptOutBy(rules, text);
 
 const fallbackText = (lang: Language) => (lang === 'ar' ? 'أحتاج أتأكد من هالنقطة مع زميلي، وبيتابع معك.' : 'A colleague will check this and follow up with you.');
-const PURE_GREETING = /^(?:السلام عليكم(?: ورحمة الله(?: وبركاته)?)?|هلا|مرحبا|أهلا|hello|hi|hey)[! .،]*$/i;
 
 /** The turn's reply checks. The number checks are locked: no setting relaxes them. */
 export function checkAgentReply(reply: string, tools: TurnTools, ctx: AgentContext, settings: AssistantSettings = ctx.settings ?? DEFAULT_ASSISTANT_SETTINGS): string[] {
@@ -97,42 +96,51 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
         guard_problems: problems, fallback: extra.fallback ?? false, model_used: modelUsed, usage,
         ...(modelFallbacks.length ? { model_fallbacks: modelFallbacks } : {}),
     });
+    // The rules before the AI, in one order the settings screen's try panel shares (firstPreRule).
+    const rules = ctx.rules ?? DEFAULT_ASSISTANT_RULES;
+    const customerMessages = ctx.messages.filter(m => m.role === 'customer').map(m => m.text);
+    const rule = firstPreRule({
+        text: raw, settings, rules,
+        // The reasons a person takes over: code decides, from the customer's own words.
+        handsOver: trigger => decideHandover({ reading: { trigger, quote: raw }, settings, customerMessages, resumedAt: ctx.resumed_at, now: new Date(ctx.now) }).handOver,
+        greetedToday: greetedToday(ctx.messages, ctx.now, rules),
+    });
     // 1. Locked first: a stop request and media nobody has read are never a model's call.
-    if (isOptOut(raw)) {
+    if (rule.kind === 'opt_out') {
         await tools.execute('end_conversation', { reason: 'customer_opt_out' });
         return make(null);
     }
-    if (!raw || raw === '[MEDIA_UNTRANSCRIBED]') {
+    if (rule.kind === 'media') {
         tools.handover('unreviewed_media', 'Customer media needs a human or a verified transcript.');
         return make(fallbackText(language), { fallback: true });
     }
     // 2. The people this line does not sell to, by the manager's choice.
-    if (looksLikeBroker(raw) && settings.broker_policy !== 'answer') {
-        tools.handover('broker', 'An outside broker wrote to the line.', settings.broker_policy === 'handover');
-        return make(settings.broker_policy === 'decline' ? brokerDeclineLine(language) : handoverLine(language));
+    if (rule.kind === 'broker') {
+        tools.handover('broker', 'An outside broker wrote to the line.', rule.policy === 'handover');
+        return make(fixedLine(rules, rule.policy === 'decline' ? 'broker' : 'handover', language, company, settings));
     }
-    // 3. The reasons a person takes over: code decides, from the customer's own words.
-    const customerMessages = ctx.messages.filter(m => m.role === 'customer').map(m => m.text);
-    for (const trigger of readHandoverSignals(raw)) {
-        const decision = decideHandover({ reading: { trigger, quote: raw }, settings, customerMessages, resumedAt: ctx.resumed_at, now: new Date(ctx.now) });
-        if (decision.handOver) {
-            tools.handover(trigger, 'The customer wrote: ' + raw.slice(0, 400));
-            return make(handoverLine(language));
-        }
+    // 3. A reason the manager ticked, in the customer's own words.
+    if (rule.kind === 'handover') {
+        tools.handover(rule.trigger, 'The customer wrote: ' + raw.slice(0, 400));
+        return make(fixedLine(rules, 'handover', language, company, settings));
     }
-    // 4. A bare greeting needs no model.
-    if (PURE_GREETING.test(raw))
-        return make(openingLine(settings, company, language, ctx.inside_team_hours ?? true));
+    // 4. A bare greeting needs no model, once a day: later the same day the model carries the chat on.
+    if (rule.kind === 'greeting')
+        return make(greetingReply(rules, settings, company, language, ctx.inside_team_hours ?? true));
     // 5. Declined topics go out as a fixed line; the model answers only the rest.
-    const refusedNow = refusedTopicsIn(raw, settings.refused_topics);
-    const lead = refusedNow.length ? refusalLine(language) : opening;
+    const refusedNow = refusedTopicsBy(rules, raw, settings.refused_topics);
+    const lead = refusedNow.length ? fixedLine(rules, 'refusal', language, company, settings) : opening;
     const messages: ModelMessage[] = [{ role: 'user', content: JSON.stringify({ now: ctx.now, language, history: ctx.messages.slice(-config.maxHistory), calls: ctx.calls, profiles: ctx.profiles, main_project: ctx.main_project, original_attribution: ctx.original_attribution, commitments: ctx.commitments, asked: ctx.asked, sent_projects: ctx.sent_projects, pending_questions: ctx.pending_questions, colleague_answers: ctx.colleague_answers, refused_now: refusedNow }) }];
     const signal = AbortSignal.timeout(limits.deadlineMs);
-    const system = appSystemPrompt(company, settings);
+    const system = appSystemPrompt(company, settings, rules);
     let rewritten = false;
     const finish = (reply: string): AgentPlan => {
         // The budget line is the manager's: the reply goes out, then a person has the chat.
-        const budget = Math.max(0, ...tools.statedBudgets());
+        // A saved budget counts once, on the assistant's first reply; after that only a budget stated
+        // this turn that is not already saved, so a saved budget above the line does not hand over every reply.
+        const saved = tools.savedBudgets();
+        const stated = tools.turnBudgets().filter(b => firstReply || !saved.includes(b));
+        const budget = Math.max(0, ...(firstReply ? saved : []), ...stated);
         if (!tools.isStopped() && decideHandover({ reading: { trigger: null, quote: null }, settings, customerMessages, budget, resumedAt: ctx.resumed_at, now: new Date(ctx.now) }).handOver)
             tools.handover('high_budget', 'The stated budget is at or above the company\'s line.');
         if (!tools.isStopped() && settings.handover.triggers.includes('visit') && tools.actions.some(a => a.kind === 'visit_request'))

@@ -1,0 +1,206 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { registryGoogleAccount, type GoogleTransportRequest } from '../ads/adapters/google.js';
+import {
+  billingSetupQuery, googleBillingService, managerLinkQuery, mapBillingStatus, mapLinkStatus,
+  parseManagerLinkId, selectBillingSetup, selectPaymentsAccount, type BillingLinkRow,
+} from './billingLink.js';
+import { chosenGoogleCustomer } from './account.js';
+
+vi.mock('../ads/adapters/google.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('../ads/adapters/google.js')>();
+  return { ...actual, registryGoogleAccount: vi.fn() };
+});
+vi.mock('./account.js', () => ({
+  chosenGoogleCustomer: vi.fn(),
+  requireChosenGoogleCustomer: (value: unknown) => value,
+}));
+
+const MANAGER = '1234567890';
+const CLIENT = '123456789012';
+const PAYMENTS = '1234-5678-9012-3456';
+const RESOURCE = `customers/${CLIENT}/paymentsAccounts/${PAYMENTS}`;
+const NOW = Date.parse('2026-11-16T12:00:00Z');
+const CURRENT_SCHEDULE = { startDateTime: '2026-11-16 00:00:00', endDateTime: null, endTimeType: 'FOREVER' };
+const env = { APP_GOOGLE_ADS_MANAGER_ID: MANAGER, APP_GOOGLE_ADS_PAYMENTS_ACCOUNT_ID: PAYMENTS };
+const chosen = {
+  connectionId: 'customer-row', customerId: CLIENT, displayName: 'Synthetic client', currency: 'SAR', connected: true,
+  manager: false, readable: true, mode: 'client_owned' as const,
+};
+
+function fixture() {
+  let row: BillingLinkRow | null = null;
+  let linkResults: Record<string, unknown>[] = [];
+  let billingResults: Record<string, unknown>[] = [];
+  let inviteRefused = false;
+  const upsert = vi.fn(async (value: BillingLinkRow) => { row = { ...value }; return { error: null }; });
+  const from = vi.fn((table: string) => {
+    if (table !== 'app_google_ads_billing_links') throw new Error(`Unexpected table ${table}`);
+    return { upsert };
+  });
+  const rpc = vi.fn((name: string) => {
+    if (name !== 'app_google_ads_billing_link_state') throw new Error(`Unexpected RPC ${name}`);
+    return { maybeSingle: async () => ({ data: row, error: null }) };
+  });
+  const db = { from, rpc } as unknown as SupabaseClient;
+  const transport = vi.fn(async (request: GoogleTransportRequest) => {
+    const path = new URL(request.url).pathname;
+    if (path.endsWith('/customerClientLinks:mutate')) {
+      if (inviteRefused) {
+        linkResults = [{ customerClientLink: { clientCustomer: `customers/${CLIENT}`, managerLinkId: '7788', status: 'PENDING' } }];
+        return { status: 400, body: { error: { message: 'documented fake: existing link' } } };
+      }
+      return { status: 200, body: { result: { resourceName: `customers/${MANAGER}/customerClientLinks/${CLIENT}~7788` } } };
+    }
+    if (path.endsWith('/customerManagerLinks:mutate')) {
+      linkResults = [{ customerClientLink: { clientCustomer: `customers/${CLIENT}`, managerLinkId: '7788', status: 'ACTIVE' } }];
+      return { status: 200, body: { results: [{ resourceName: `customers/${CLIENT}/customerManagerLinks/${MANAGER}~7788` }] } };
+    }
+    if (path.endsWith('/paymentsAccounts')) {
+      return { status: 200, body: { paymentsAccounts: [{ resourceName: RESOURCE, paymentsAccountId: PAYMENTS, name: 'Synthetic SAR profile', currencyCode: 'SAR', paymentsProfileId: '123456789012', payingManagerCustomer: `customers/${MANAGER}` }] } };
+    }
+    if (path.endsWith('/billingSetups:mutate')) {
+      billingResults = [{ billingSetup: { id: '8899', status: 'PENDING', paymentsAccount: RESOURCE } }];
+      return { status: 200, body: { result: { resourceName: `customers/${CLIENT}/billingSetups/8899` } } };
+    }
+    if (path === `/v26/customers/${MANAGER}/googleAds:search`) return { status: 200, body: { results: linkResults } };
+    if (path === `/v26/customers/${CLIENT}/googleAds:search`) return { status: 200, body: { results: billingResults } };
+    throw new Error(`Unexpected fake path ${path}`);
+  });
+  const permit = vi.fn(async () => true);
+  const service = googleBillingService(db, 'actor', { enabled: () => true, env, transport, token: async () => 'synthetic-manager-token', permit, now: () => NOW });
+  return {
+    db, from, rpc, upsert, transport, permit, service,
+    setLink: (status: string) => { linkResults = [{ customerClientLink: { clientCustomer: `customers/${CLIENT}`, managerLinkId: '7788', status } }]; },
+    setBilling: (status: string, paymentsAccount = RESOURCE, schedule: Record<string, unknown> = {}) => {
+      billingResults = [{ billingSetup: { id: '8899', status, paymentsAccount, ...CURRENT_SCHEDULE, ...schedule } }];
+    },
+    refuseInvite: () => { inviteRefused = true; },
+  };
+}
+
+beforeEach(() => {
+  vi.mocked(chosenGoogleCustomer).mockReset();
+  vi.mocked(chosenGoogleCustomer).mockResolvedValue(chosen);
+  vi.mocked(registryGoogleAccount).mockReset();
+  vi.mocked(registryGoogleAccount).mockResolvedValue({ externalId: CLIENT, token: 'synthetic-client-token', mode: 'client_owned' });
+});
+
+describe('Google manager and payments contracts', () => {
+  it('parses only the documented manager-link resource and maps only known statuses', () => {
+    expect(parseManagerLinkId(`customers/${MANAGER}/customerClientLinks/${CLIENT}~7788`, MANAGER, CLIENT)).toBe('7788');
+    for (const invalid of [`customers/${MANAGER}/customerClientLinks/${CLIENT}~abc`, `customers/${MANAGER}/customerClientLinks/${CLIENT}`, `customers/${CLIENT}/customerClientLinks/${CLIENT}~7788`]) {
+      expect(() => parseManagerLinkId(invalid, MANAGER, CLIENT)).toThrow();
+    }
+    expect(mapLinkStatus('ACTIVE')).toEqual({ status: 'active', detail: null });
+    expect(mapLinkStatus('UNKNOWN')).toMatchObject({ status: 'failed', detail: expect.stringContaining('UNKNOWN') });
+    expect(mapBillingStatus('APPROVED_HELD')).toEqual({ status: 'approved_held', detail: null });
+    expect(mapBillingStatus('CANCELLED')).toEqual({ status: 'cancelled', detail: null });
+  });
+
+  it('selects exactly the configured SAR payments account owned by the manager', () => {
+    const account = { resourceName: RESOURCE, paymentsAccountId: PAYMENTS, payingManagerCustomer: `customers/${MANAGER}`, currencyCode: 'SAR' };
+    expect(selectPaymentsAccount({ paymentsAccounts: [{ ...account, currencyCode: 'USD' }, account] }, CLIENT, MANAGER, env)).toBe(RESOURCE);
+    for (const wrong of [
+      { ...account, paymentsAccountId: '9999-9999-9999-9999' },
+      { ...account, payingManagerCustomer: 'customers/9999999999' },
+      { ...account, currencyCode: 'USD' },
+    ]) expect(() => selectPaymentsAccount({ paymentsAccounts: [wrong] }, CLIENT, MANAGER, env)).toThrow('payments_account_missing');
+  });
+
+  it('invites as the manager, accepts as the client, and becomes active only after readback', async () => {
+    const f = fixture();
+    await expect(f.service.link()).resolves.toMatchObject({ link_status: 'active', manager_link_id: '7788' });
+    expect(f.transport).toHaveBeenCalledTimes(6);
+    const invite = f.transport.mock.calls[2]![0];
+    expect(invite).toMatchObject({
+      url: `https://googleads.googleapis.com/v26/customers/${MANAGER}/customerClientLinks:mutate`, method: 'POST',
+      token: 'synthetic-manager-token', loginCustomerId: MANAGER,
+      body: { operation: { create: { clientCustomer: `customers/${CLIENT}`, status: 'PENDING' } } },
+    });
+    const accept = f.transport.mock.calls[3]![0];
+    expect(accept).toMatchObject({
+      url: `https://googleads.googleapis.com/v26/customers/${CLIENT}/customerManagerLinks:mutate`, method: 'POST',
+      token: 'synthetic-client-token', loginCustomerId: CLIENT,
+      body: { operations: [{ updateMask: 'status', update: { resourceName: `customers/${CLIENT}/customerManagerLinks/${MANAGER}~7788`, status: 'ACTIVE' } }] },
+    });
+    expect(f.transport.mock.calls[0]![0].body).toEqual({ query: managerLinkQuery(CLIENT) });
+    expect(f.transport.mock.calls[1]![0].body).toEqual({ query: billingSetupQuery });
+    expect(f.permit).toHaveBeenCalledWith(expect.any(URL), 'POST', CLIENT);
+  });
+
+  it('rechecks an already-existing link instead of inviting a second time', async () => {
+    const f = fixture();
+    f.refuseInvite();
+    await expect(f.service.link()).resolves.toMatchObject({ link_status: 'active', manager_link_id: '7788' });
+    expect(f.transport.mock.calls.filter(call => call[0].url.endsWith('/customerClientLinks:mutate'))).toHaveLength(1);
+    expect(f.transport.mock.calls.filter(call => call[0].url.endsWith('/customerManagerLinks:mutate'))).toHaveLength(1);
+  });
+
+  it('uses the selected existing payments account, never paymentsAccountInfo, then rechecks pending setup', async () => {
+    const f = fixture();
+    f.setLink('ACTIVE');
+    await expect(f.service.setup()).resolves.toMatchObject({ link_status: 'active', billing_status: 'pending', payments_account: RESOURCE });
+    const list = f.transport.mock.calls[2]![0];
+    expect(list).toMatchObject({ url: `https://googleads.googleapis.com/v26/customers/${CLIENT}/paymentsAccounts`, method: 'GET', token: 'synthetic-manager-token', loginCustomerId: MANAGER });
+    expect(list.body).toBeUndefined();
+    const setup = f.transport.mock.calls[3]![0];
+    expect(setup).toMatchObject({
+      url: `https://googleads.googleapis.com/v26/customers/${CLIENT}/billingSetups:mutate`, method: 'POST', loginCustomerId: MANAGER,
+      body: { operation: { create: { paymentsAccount: RESOURCE, startTimeType: 'NOW' } } },
+    });
+    expect(setup.body).not.toHaveProperty('operation.create.paymentsAccountInfo');
+  });
+
+  it('requires a live APPROVED setup on the configured resource before calling Wassel the payer', async () => {
+    const f = fixture();
+    f.setLink('ACTIVE');
+    f.setBilling('APPROVED');
+    await expect(f.service.requirePayer()).resolves.toMatchObject({ wassel_payer: true, billing_status: 'approved' });
+    expect(f.transport.mock.calls[0]![0]).toMatchObject({ loginCustomerId: MANAGER, body: { query: managerLinkQuery(CLIENT) } });
+    expect(f.transport.mock.calls[1]![0]).toMatchObject({ loginCustomerId: MANAGER, body: { query: billingSetupQuery } });
+    expect(billingSetupQuery).toBe('SELECT billing_setup.id, billing_setup.status, billing_setup.payments_account, billing_setup.start_date_time, billing_setup.end_date_time, billing_setup.end_time_type FROM billing_setup');
+    f.setBilling('APPROVED', `customers/${CLIENT}/paymentsAccounts/9999-9999-9999-9999`);
+    await expect(f.service.recheck()).resolves.toMatchObject({
+      wassel_payer: false, billing_status: 'none', billing_setup_id: null, payments_account: null,
+      detail: 'The account is billed to another payments account.',
+    });
+    await expect(f.service.requirePayer()).rejects.toMatchObject({ status: 409, code: 'wassel_not_payer' });
+  });
+
+  it('accepts only an approved Wassel setup whose Riyadh start and end window includes now', async () => {
+    const f = fixture();
+    f.setLink('ACTIVE');
+    f.setBilling('APPROVED', RESOURCE, { startDateTime: '2026-11-16 15:00:01' });
+    await expect(f.service.recheck()).resolves.toMatchObject({ wassel_payer: false, billing_status: 'none' });
+    await expect(f.service.requirePayer()).rejects.toMatchObject({ code: 'wassel_not_payer' });
+
+    f.setBilling('APPROVED', RESOURCE, { endTimeType: null, endDateTime: '2026-11-16 15:00:00' });
+    await expect(f.service.requirePayer()).rejects.toMatchObject({ code: 'wassel_not_payer' });
+    f.setBilling('APPROVED', RESOURCE, { endTimeType: null, endDateTime: '2026-11-16 15:00:01' });
+    await expect(f.service.requirePayer()).resolves.toMatchObject({ wassel_payer: true, billing_status: 'approved' });
+
+    f.setBilling('APPROVED', RESOURCE, { startDateTime: null });
+    await expect(f.service.requirePayer()).rejects.toMatchObject({ code: 'wassel_not_payer' });
+  });
+
+  it('selects only configured setups, preferring a current approved one over pending setups', () => {
+    const legacy = { billingSetup: { id: '1100', status: 'APPROVED', paymentsAccount: `customers/${CLIENT}/paymentsAccounts/9999-9999-9999-9999` } };
+    const pending = { billingSetup: { id: '8899', status: 'PENDING', paymentsAccount: RESOURCE } };
+    const approved = { billingSetup: { id: '9900', status: 'APPROVED', paymentsAccount: RESOURCE, ...CURRENT_SCHEDULE } };
+    expect(selectBillingSetup({ results: [legacy] }, CLIENT, env)).toBeUndefined();
+    expect(selectBillingSetup({ results: [legacy, pending] }, CLIENT, env)).toEqual(pending.billingSetup);
+    expect(selectBillingSetup({ results: [legacy, pending, approved] }, CLIENT, env)).toEqual(approved.billingSetup);
+  });
+
+  it('reports disabled without reading a customer, database or transport', async () => {
+    const f = fixture();
+    const service = googleBillingService(f.db, 'actor', { enabled: () => false, env, transport: f.transport });
+    await expect(service.view()).resolves.toEqual({ enabled: false });
+    await expect(service.current()).resolves.toBeNull();
+    expect(chosenGoogleCustomer).not.toHaveBeenCalled();
+    expect(f.from).not.toHaveBeenCalled();
+    expect(f.rpc).not.toHaveBeenCalled();
+    expect(f.transport).not.toHaveBeenCalled();
+  });
+});

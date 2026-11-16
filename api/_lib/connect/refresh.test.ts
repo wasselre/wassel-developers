@@ -34,10 +34,10 @@ const noSleep = async () => undefined;
 type Rows = Record<string, Record<string, unknown>>;
 
 /**
- * A fake service client: registry rows behind `.from().select().eq().single()`, and the refresh RPCs of
- * 20261112301600 modelled after their SQL (scripts/connect-google-x-database.test.mjs checks the SQL itself).
+ * A fake service client: connection and chosen-customer rows behind `.single()` / `.maybeSingle()`, and the refresh
+ * RPCs of 20261112301600 modelled after their SQL (scripts/connect-google-x-database.test.mjs checks the SQL itself).
  */
-function registry(rows: Rows, stored: Record<string, string>, options: { failStores?: number; busyTimes?: number } = {}) {
+function registry(rows: Rows, stored: Record<string, string>, options: { failStores?: number; busyTimes?: number; tables?: Record<string, Rows> } = {}) {
   let failStores = options.failStores ?? 0;
   let busyTimes = options.busyTimes ?? 0;
   const lease: Record<string, string | null> = {};
@@ -81,14 +81,19 @@ function registry(rows: Rows, stored: Record<string, string>, options: { failSto
     }
     throw new Error(`Unexpected RPC ${name}`);
   });
-  function from() {
+  function from(table = 'app_social_connections') {
     const filters: [string, unknown][] = [];
+    const find = () => Object.values(options.tables?.[table] ?? rows).filter(row => filters.every(([column, value]) => row[column] === value));
     const query = {
       select: () => query,
       eq: (column: string, value: unknown) => { filters.push([column, value]); return query; },
       single: async () => {
-        const found = Object.values(rows).filter(row => filters.every(([column, value]) => row[column] === value));
+        const found = find();
         return found.length === 1 ? { data: { ...found[0] }, error: null } : { data: null, error: { message: 'not found' } };
+      },
+      maybeSingle: async () => {
+        const found = find();
+        return { data: found.length === 1 ? { ...found[0] } : null, error: null };
       },
     };
     return query;
@@ -194,7 +199,10 @@ describe('stored OAuth refresh (B13 round 1)', () => {
   });
 
   it("renews a Google customer's token on its login row, once per grant", async () => {
-    const reg = registry(googleRows(PAST), { 'login-row': bundle('g-access-1', 'g-refresh-1') });
+    const reg = registry(googleRows(PAST), { 'login-row': bundle('g-access-1', 'g-refresh-1') }, { tables: {
+      app_google_ads_campaign_account: { choice: { id: true, connection_id: 'customer-row' } },
+      app_google_ads_customer_details: { details: { connection_id: 'customer-row', descriptive_name: 'Synthetic client', manager: false, currency: 'SAR', readable: true } },
+    } });
     const fetchFake = vi.fn(async () => Response.json({ access_token: 'g-access-2', expires_in: 3600, scope: 'https://www.googleapis.com/auth/adwords openid' }));
     await expect(freshConnectionToken(reg.client, 'customer-row', { fetch: fetchFake, env, capability })).resolves.toBe('g-access-2');
     expect(fetchFake).toHaveBeenCalledOnce();
@@ -233,7 +241,10 @@ describe('adapters take the fresh-token step (B13 finding 1)', () => {
   });
 
   it('a Google customer under a login with a past expiry shows Connected and the adapter gets the renewed login token', async () => {
-    const reg = registry(googleRows(PAST), { 'login-row': bundle('g-access-1', 'g-refresh-1') });
+    const reg = registry(googleRows(PAST), { 'login-row': bundle('g-access-1', 'g-refresh-1') }, { tables: {
+      app_google_ads_campaign_account: { choice: { id: true, connection_id: 'customer-row' } },
+      app_google_ads_customer_details: { details: { connection_id: 'customer-row', descriptive_name: 'Synthetic client', manager: false, currency: 'SAR', readable: true } },
+    } });
     expect(connectionStatus(Object.values(reg.rows).map(asConnection))).toBe('connected');
     await switchedOn('google_ads', async () => {
       const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ access_token: 'g-access-2', expires_in: 3600 }));
@@ -249,7 +260,10 @@ describe('adapters take the fresh-token step (B13 finding 1)', () => {
   });
 
   it('says a temporary failure will be retried, not that the account needs reconnecting (N3)', async () => {
-    const google = registry(googleRows(PAST), { 'login-row': bundle('g-access-1', 'g-refresh-1') });
+    const google = registry(googleRows(PAST), { 'login-row': bundle('g-access-1', 'g-refresh-1') }, { tables: {
+      app_google_ads_campaign_account: { choice: { id: true, connection_id: 'customer-row' } },
+      app_google_ads_customer_details: { details: { connection_id: 'customer-row', descriptive_name: 'Synthetic client', manager: false, currency: 'SAR', readable: true } },
+    } });
     await switchedOn('google_ads', async () => {
       vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ error: 'server_error' }, { status: 503 }));
       await expect(registryGoogleAccount('1234567890', { db: google.client } as never)).rejects.toThrow('Google could not be reached; this will be retried.');

@@ -14,26 +14,40 @@ function campaign(): AdsCampaign {
   } };
 }
 
-function fixture() {
+function fixture(overrides: { mode?: 'wassel_managed' | 'client_owned'; chosenId?: string; chosenCurrency?: string } = {}) {
   const requests: GoogleTransportRequest[] = [];
   const store = memoryAdObjectStore();
   const beforeActivate = vi.fn(async () => null);
   let unclear = false;
+  let refused = false;
+  let liveStatus: string | undefined;
   const transport = vi.fn(async (request: GoogleTransportRequest) => {
     requests.push(request);
     if (request.url.endsWith('/googleAds:mutate')) {
       if (unclear) return { status: 500, body: null };
       return { status: 200, body: { mutateOperationResponses: [] } };
     }
-    if (request.url.endsWith('/campaigns:mutate')) return { status: 200, body: { results: [] } };
-    if (String(request.body.query).includes('campaign.name')) return { status: 200, body: { results: [{ campaign: { id: '42', name: 'Synthetic Search campaign', status: 'PAUSED', resourceName: 'customers/1234567890/campaigns/42' } }] } };
+    if (request.url.endsWith('/campaigns:mutate')) {
+      if (refused) return { status: 400, body: { error: { message: 'documented fake refusal' } } };
+      return unclear ? { status: 500, body: null } : { status: 200, body: { results: [] } };
+    }
+    if (String(request.body?.query).includes('campaign.name')) return { status: 200, body: { results: [{ campaign: { id: '42', name: 'Synthetic Search campaign', status: 'PAUSED', resourceName: 'customers/1234567890/campaigns/42' } }] } };
+    if (String(request.body?.query).startsWith('SELECT campaign.id, campaign.status FROM campaign WHERE campaign.id = ')) {
+      return { status: 200, body: { results: liveStatus ? [{ campaign: { id: '42', status: liveStatus } }] : [] } };
+    }
     return { status: 200, body: { results: [
       { campaign: { id: '42' }, segments: { date: '2026-11-10' }, metrics: { costMicros: '14680000', impressions: '1079', clicks: '42' } },
       { campaign: { id: 42 }, segments: { date: '2026-11-11' }, metrics: { costMicros: 1000000, impressions: 10, clicks: 2 } },
     ] } };
   });
-  const adapter = createGoogleAdsAdapter({ enabled: () => true, transport, store, beforeActivate, permit: async () => true, resolveAccount: async externalId => ({ externalId, managerId: '9988776655', token: 'synthetic-token', mode: 'wassel_managed' }), now: () => Date.parse('2026-11-12T12:00:00Z') });
-  return { adapter, requests, store, beforeActivate, campaign: campaign(), ctx: { db: {} as SupabaseClient }, setUnclear: () => { unclear = true; } };
+  const adapter = createGoogleAdsAdapter({
+    enabled: () => true, transport, store, beforeActivate, permit: async () => true,
+    resolveAccount: async externalId => ({ externalId, managerId: '9988776655', token: 'synthetic-token', mode: overrides.mode ?? 'wassel_managed' }),
+    chosenAccount: async () => ({ connectionId: 'chosen-row', customerId: overrides.chosenId ?? '1234567890', displayName: 'Chosen client', currency: overrides.chosenCurrency ?? 'SAR', connected: true, manager: false, readable: true, mode: 'client_owned' }),
+    now: () => Date.parse('2026-11-12T12:00:00Z'),
+  });
+  return { adapter, requests, store, beforeActivate, campaign: campaign(), ctx: { db: {} as SupabaseClient },
+    setUnclear: () => { unclear = true; }, setRefused: () => { refused = true; }, setLiveStatus: (status: string | undefined) => { liveStatus = status; } };
 }
 
 describe('Google Ads v26', () => {
@@ -79,6 +93,63 @@ describe('Google Ads v26', () => {
     const before = f.requests.length;
     await expect(f.adapter.activate('42', f.ctx)).rejects.toThrow('wallet unavailable');
     expect(f.requests).toHaveLength(before);
+  });
+
+  it('supports an explicit login customer and GET without changing the legacy manager fallback', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{"paymentsAccounts":[]}', { status: 200 }));
+    try {
+      await googleAdsTransport({ url: 'https://googleads.googleapis.com/v26/customers/1234567890/paymentsAccounts', method: 'GET', token: 'synthetic-token', managerId: '9988776655', loginCustomerId: '1112223334' });
+      const init = fetch.mock.calls[0]?.[1];
+      expect(init?.method).toBe('GET');
+      expect(init?.headers).toMatchObject({ Authorization: 'Bearer synthetic-token', 'login-customer-id': '1112223334' });
+      expect(init?.headers).not.toHaveProperty('Content-Type');
+      expect(init?.body).toBeUndefined();
+    } finally { fetch.mockRestore(); }
+  });
+
+  it('accepts only the chosen connected SAR customer for client-owned creation', async () => {
+    const valid = fixture({ mode: 'client_owned' });
+    await expect(valid.adapter.createPaused(valid.campaign, valid.ctx)).resolves.toMatchObject({ state: 'confirmed' });
+    const wrongCustomer = fixture({ mode: 'client_owned', chosenId: '9999999999' });
+    await expect(wrongCustomer.adapter.createPaused(wrongCustomer.campaign, wrongCustomer.ctx)).rejects.toThrow(/chosen campaign customer/);
+    expect(wrongCustomer.requests).toHaveLength(0);
+    const wrongCurrency = fixture({ mode: 'client_owned', chosenCurrency: 'USD' });
+    await expect(wrongCurrency.adapter.createPaused(wrongCurrency.campaign, wrongCurrency.ctx)).rejects.toThrow('currency_not_sar');
+    expect(wrongCurrency.requests).toHaveLength(0);
+  });
+
+  it('never sends a second ENABLED after an unclear outcome', async () => {
+    const f = fixture();
+    await f.adapter.createPaused(f.campaign, f.ctx);
+    f.setUnclear();
+    await expect(f.adapter.changeStatus('42', f.ctx, 'ENABLED')).resolves.toMatchObject({ state: 'unknown' });
+    expect([...f.store.rows.values()][0]?.status).toBe('enable_unclear');
+    const before = f.requests.length;
+    await expect(f.adapter.changeStatus('42', f.ctx, 'ENABLED')).resolves.toMatchObject({ state: 'unknown' });
+    expect(f.requests).toHaveLength(before);
+  });
+
+  it('returns failed and restores PAUSED after a definite enable refusal', async () => {
+    const f = fixture();
+    await f.adapter.createPaused(f.campaign, f.ctx);
+    f.setRefused();
+    await expect(f.adapter.changeStatus('42', f.ctx, 'ENABLED')).resolves.toMatchObject({ state: 'failed' });
+    expect([...f.store.rows.values()][0]?.status).toBe('PAUSED');
+  });
+
+  it('reads ENABLED or PAUSED back into the durable object and leaves an unclear answer alone', async () => {
+    const f = fixture();
+    await f.adapter.createPaused(f.campaign, f.ctx);
+    f.setLiveStatus('ENABLED');
+    await expect(f.adapter.readStatus('42', f.ctx)).resolves.toEqual({ state: 'confirmed', status: 'ENABLED' });
+    expect(f.requests.at(-1)?.body).toEqual({ query: 'SELECT campaign.id, campaign.status FROM campaign WHERE campaign.id = 42' });
+    expect([...f.store.rows.values()][0]?.status).toBe('ENABLED');
+    f.setLiveStatus('PAUSED');
+    await expect(f.adapter.readStatus('42', f.ctx)).resolves.toEqual({ state: 'confirmed', status: 'PAUSED' });
+    expect([...f.store.rows.values()][0]?.status).toBe('PAUSED');
+    f.setLiveStatus(undefined);
+    await expect(f.adapter.readStatus('42', f.ctx)).resolves.toMatchObject({ state: 'unknown' });
+    expect([...f.store.rows.values()][0]?.status).toBe('PAUSED');
   });
 
   it('stays off by default and never sends a developer token', async () => {

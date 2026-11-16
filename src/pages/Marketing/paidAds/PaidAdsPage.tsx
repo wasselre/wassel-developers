@@ -15,9 +15,11 @@ import { ErrorNotice, PlusButton, Status, StudioEmpty, useStudio } from "../Stud
 import { Field, Modal, NewCampaign } from "../StudioForms";
 import { formats } from "../StudioMetaNumbers";
 import { CostPerReservation } from "./CostPerReservation";
+import GoogleCampaigns from "./GoogleCampaigns";
 import { marketingErrorText } from "@/lib/marketingOS/errors";
 import { useCampaignSpendCheck } from "../compliance/CampaignSpendCheck";
 import { CONNECTIONS_HOLDER } from "../social/SocialPage";
+import { serviceOn } from "@/lib/services";
 
 type Tab = "campaigns" | "adsets" | "ads" | "leads" | "results";
 const PERIODS = [7, 30, 90];
@@ -59,6 +61,7 @@ export function PaidAdsPage({ api = paidAdsApi }: { api?: PaidAdsApi }) {
   const canBudget = useHas("marketing", "campaigns.budget");
   const canCost = useHas("marketing", "campaigns.cost_report");
   const canSpend = useHas("marketing", "ads.spend_view");
+  const canGoogleView = useHas("marketing", "campaigns.view") && serviceOn('/api/google-ads');
   const [tab, setTab] = useState<Tab>("campaigns");
   const [days, setDays] = useState(30);
   const [ads, setAds] = useState<PaidAds | null>(null);
@@ -223,6 +226,7 @@ export function PaidAdsPage({ api = paidAdsApi }: { api?: PaidAdsApi }) {
           </div>
         </section>
       )}
+      {canGoogleView && <GoogleCampaigns />}
       {creating && <NewCampaign onClose={() => setCreating(false)} />}
       {pending && <ChangeDialog pending={pending} ads={ads} api={api} f={f} onClose={() => setPending(null)} onDone={async (out) => { setPending(null); await settled(out); }} />}
     </>

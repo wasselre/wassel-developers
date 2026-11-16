@@ -1,0 +1,149 @@
+import { supabase } from '@/lib/supabase';
+import type { AdFeeRoute } from '@/lib/isolation/adsFeeNotice';
+
+export interface GoogleCustomer {
+  id: string;
+  customer_id_dashed: string;
+  display_name: string;
+  currency: string | null;
+  connected: boolean;
+}
+
+export interface GoogleFeeNotice {
+  route: AdFeeRoute;
+  version: string;
+  fee_pct: number;
+  terms_url: string;
+  accepted: boolean;
+  accepted_at: string | null;
+  accepted_by_name: string | null;
+}
+
+export interface GoogleBillingState {
+  customer_id: string;
+  manager_id: string;
+  manager_link_id: string | null;
+  link_status: 'none' | 'pending' | 'active' | 'refused' | 'inactive' | 'failed';
+  billing_setup_id: string | null;
+  billing_status: 'none' | 'pending' | 'approved_held' | 'approved' | 'cancelled' | 'failed';
+  payments_account: string | null;
+  detail: string | null;
+  checked_at: string | null;
+  updated_by: string | null;
+  updated_at: string | null;
+  wassel_payer: boolean;
+}
+
+export interface GoogleCampaign {
+  external_id: string;
+  campaign_id: string;
+  name: string;
+  status: string;
+  lifetime_budget: number;
+  ends_at: string;
+  hold: { amount_held: number; amount_settled: number; status: string } | null;
+  google_cost: number;
+  impressions: number;
+  clicks: number;
+}
+
+export interface GoogleCampaignsView {
+  customer: GoogleCustomer | null;
+  fee_notice: GoogleFeeNotice;
+  fee_notice_enabled: boolean;
+  billing: GoogleBillingState | null;
+  campaigns: GoogleCampaign[];
+}
+
+export interface GoogleBillingView {
+  enabled: boolean;
+  manager_id?: string;
+  manager_id_dashed?: string;
+  customer?: GoogleCustomer | null;
+  billing?: GoogleBillingState | null;
+}
+
+export interface CreateGoogleCampaignInput {
+  campaign_id: string;
+  lifetime_budget: number;
+  start_date_time: string;
+  end_date_time: string;
+  keywords: { text: string; match_type: 'EXACT' | 'PHRASE' | 'BROAD' }[];
+  headlines: string[];
+  descriptions: string[];
+  final_url: string;
+}
+
+export interface GoogleActionResult {
+  state?: 'confirmed' | 'unknown' | 'failed';
+  external_id?: string;
+  detail?: string;
+  [key: string]: unknown;
+}
+
+export class GoogleRequestError extends Error {
+  constructor(readonly status: number, readonly code: string, readonly neededSar?: number) {
+    super(code);
+    this.name = 'GoogleRequestError';
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  if (!supabase) throw new GoogleRequestError(503, 'backend_unavailable');
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) throw new GoogleRequestError(401, 'sign_in_required');
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      ...init,
+      headers: { Authorization: `Bearer ${session.access_token}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
+      signal: AbortSignal.timeout(65_000),
+    });
+  } catch {
+    throw new GoogleRequestError(0, 'network');
+  }
+  const result = await response.json().catch(() => ({})) as Record<string, unknown>;
+  if (!response.ok) {
+    const code = typeof result.code === 'string' ? result.code
+      : typeof result.error === 'string' && /^[A-Za-z0-9_]+$/.test(result.error) ? result.error
+        : response.status === 403 ? 'permission_required' : response.status === 401 ? 'sign_in_required' : 'request_failed';
+    throw new GoogleRequestError(response.status, code, typeof result.needed_sar === 'number' ? result.needed_sar : undefined);
+  }
+  return result as T;
+}
+
+function post<T>(body: Record<string, unknown>): Promise<T> {
+  return request<T>('/api/google-ads', { method: 'POST', body: JSON.stringify(body) });
+}
+
+export interface GoogleAdsApi {
+  campaigns(): Promise<GoogleCampaignsView>;
+  billing(): Promise<GoogleBillingView>;
+  create(input: CreateGoogleCampaignInput): Promise<GoogleActionResult>;
+  activate(externalId: string): Promise<GoogleActionResult>;
+  pause(externalId: string): Promise<GoogleActionResult>;
+  recheck(externalId: string): Promise<GoogleActionResult>;
+  sync(externalId: string): Promise<GoogleActionResult>;
+  billingLink(): Promise<{ billing: GoogleBillingState }>;
+  billingSetup(): Promise<{ billing: GoogleBillingState }>;
+  billingRecheck(): Promise<{ billing: GoogleBillingState }>;
+  feeNotice(route: AdFeeRoute): Promise<GoogleFeeNotice>;
+  acceptFeeNotice(route: AdFeeRoute, version: string, feePct: number): Promise<GoogleFeeNotice>;
+}
+
+export const googleAdsApi: GoogleAdsApi = {
+  campaigns: () => request<GoogleCampaignsView>('/api/google-ads?view=campaigns'),
+  billing: () => request<GoogleBillingView>('/api/google-ads?view=billing'),
+  create: input => post({ action: 'create_paused', ...input }),
+  activate: externalId => post({ action: 'activate', external_id: externalId }),
+  pause: externalId => post({ action: 'pause', external_id: externalId }),
+  recheck: externalId => post({ action: 'recheck', external_id: externalId }),
+  sync: externalId => post({ action: 'sync', external_id: externalId }),
+  billingLink: () => post({ action: 'billing_link' }),
+  billingSetup: () => post({ action: 'billing_setup' }),
+  billingRecheck: () => post({ action: 'billing_recheck' }),
+  feeNotice: route => request<GoogleFeeNotice>(`/api/ads-fee-notice?route=${encodeURIComponent(route)}`),
+  acceptFeeNotice: (route, version, feePct) => request<GoogleFeeNotice>('/api/ads-fee-notice', {
+    method: 'POST', body: JSON.stringify({ route, version, fee_pct: feePct }),
+  }),
+};

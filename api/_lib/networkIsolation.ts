@@ -26,6 +26,7 @@ import { permitsMetaIdentity } from './platformData/metaIdentity.js';
 import { permitsMetaBillingRead } from '../../src/lib/isolation/metaBilling.js';
 import { permitsAdPlatform } from '../../src/lib/isolation/adPlatforms.js';
 import { permitsGoogleTokenRevoke } from './connect/providerRevoke.js';
+import { permitsGoogleAdsWasselBilling } from '../../src/lib/isolation/googleAdsWasselPays.js';
 
 export { permitsMaqsam, permitsTelephony } from './telephony/egress.js';
 
@@ -73,7 +74,8 @@ async function permitsReviewedNetwork(url: URL, method: string): Promise<boolean
     || permitsMetaIdentity(url, method)
     || permitsMetaBillingRead(url, method)
     || permitsConnectTokenExchange(url, method) || permitsConnectAccountDiscovery(url, method) || permitsGoogleTokenRevoke(url, method)
-    || permitsMarketingLandingPage(url, method) || permitsMetaDiscovery(url, method)) return true;
+    || permitsMarketingLandingPage(url, method) || permitsMetaDiscovery(url, method)
+    || permitsGoogleAdsWasselBilling(url, method)) return true;
   return (await permitsMaqsam(url, method)) || (await permitsTelephony(url, method)) || (await permitsAnyWhatsAppLine(url, method))
     || (await permitsMetaOrganic(url, method)) || (await permitsMetaPostResults(url, method)) || (await permitsAdPlatform(url, method));
 }

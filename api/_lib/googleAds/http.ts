@@ -1,0 +1,181 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { AuthError, verifySupabaseJWT } from '../auth.js';
+import { callerSupabase, requirePermission, type Need } from '../workspaceAccess.js';
+import { getServiceSupabase } from '../supabaseServer.js';
+import { googleCampaignsEnabled } from '../../../src/lib/isolation/googleAdsWasselPays.js';
+import { AdsBillingError } from '../ads/billing.js';
+import { PreflightBlocked } from '../marketingCompliance/assertPreflight.js';
+import { httpsUrl } from '../ads/adapters/direct.js';
+import { activateGoogleCampaign, createPausedGoogleCampaign, GoogleCampaignError, googleCampaignsView, pauseGoogleCampaign, recheckGoogleCampaign } from './campaigns.js';
+import { googleBillingService, GoogleBillingError } from './billingLink.js';
+import { GoogleCustomerError } from './account.js';
+import { ManagerTokenError } from './managerToken.js';
+import { GoogleSpendSyncError, syncGoogleCampaign } from './spendSync.js';
+import { FeeNoticeError } from '../feeNotice/http.js';
+import { requireModule } from '../modules.js';
+import { moduleRefusalMessage } from '../connect/modules.js';
+
+const VIEW: Need[] = [['marketing', 'campaigns.view']];
+const PUSH: Need[] = [['marketing', 'campaigns.push']];
+const ACTIVATE: Need[] = [['marketing', 'campaigns.activate']];
+const BILLING: Need[] = [['marketing', 'ads.wassel_billing_setup']];
+const NEEDS: Record<string, Need[]> = {
+  create_paused: PUSH, pause: PUSH, recheck: PUSH, activate: ACTIVATE, sync: VIEW,
+  billing_link: BILLING, billing_setup: BILLING, billing_recheck: BILLING,
+};
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const ID = /^\d{1,20}$/;
+const NO_STORE = { 'Cache-Control': 'no-store' };
+
+export function googleRouteActions(db: SupabaseClient, caller: SupabaseClient, actorId: string) {
+  const billing = googleBillingService(db, actorId);
+  return {
+    campaigns: () => googleCampaignsView(db, actorId),
+    billingView: () => billing.view(),
+    create: (body: Parameters<typeof createPausedGoogleCampaign>[3]) => createPausedGoogleCampaign(db, caller, actorId, body),
+    activate: (id: string) => activateGoogleCampaign(db, actorId, id),
+    pause: (id: string) => pauseGoogleCampaign(db, actorId, id),
+    recheck: (id: string) => recheckGoogleCampaign(db, actorId, id),
+    sync: (id: string) => syncGoogleCampaign(db, actorId, id),
+    billingLink: () => billing.link(),
+    billingSetup: () => billing.setup(),
+    billingRecheck: () => billing.recheck(),
+  };
+}
+
+const defaults = {
+  enabled: googleCampaignsEnabled,
+  verify: verifySupabaseJWT,
+  authorize: (req: Request, needs: Need[]) => requirePermission(req, needs),
+  module: () => requireModule('paid_ads'),
+  database: getServiceSupabase,
+  caller: callerSupabase,
+  actions: googleRouteActions,
+};
+
+function invalid(code = 'invalid_request'): never {
+  throw new GoogleCampaignError(400, code);
+}
+
+function exact(body: Record<string, unknown>, keys: string[]): void {
+  if (Object.keys(body).length !== keys.length || Object.keys(body).some(key => !keys.includes(key))) invalid();
+}
+
+function wallTime(value: unknown): string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)) invalid();
+  const [day, time] = value.split(' ');
+  const timestamp = Date.parse(`${day}T00:00:00Z`);
+  if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString().slice(0, 10) !== day
+    || Number(time!.slice(0, 2)) > 23 || Number(time!.slice(3, 5)) > 59 || Number(time!.slice(6, 8)) > 59) invalid();
+  return value;
+}
+
+function texts(value: unknown, minimum: number, maximum: number, length: number): string[] {
+  if (!Array.isArray(value) || value.length < minimum || value.length > maximum
+    || value.some(item => typeof item !== 'string' || !item.trim() || item.length > length)) invalid();
+  const result = value.map(item => (item as string).trim());
+  if (new Set(result).size !== result.length) invalid();
+  return result;
+}
+
+function createInput(body: Record<string, unknown>): Parameters<typeof createPausedGoogleCampaign>[3] {
+  exact(body, ['action', 'campaign_id', 'lifetime_budget', 'start_date_time', 'end_date_time', 'keywords', 'headlines', 'descriptions', 'final_url']);
+  if (typeof body.campaign_id !== 'string' || !UUID.test(body.campaign_id)) invalid();
+  if (typeof body.lifetime_budget !== 'number' || !Number.isFinite(body.lifetime_budget) || body.lifetime_budget <= 0
+    || Math.abs(Math.round(body.lifetime_budget * 100) - body.lifetime_budget * 100) > 0.000001) invalid();
+  const start = wallTime(body.start_date_time);
+  const end = wallTime(body.end_date_time);
+  if (start >= end) invalid();
+  if (!Array.isArray(body.keywords) || body.keywords.length < 1 || body.keywords.length > 20) invalid();
+  const keywords = body.keywords.map(value => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) invalid();
+    const keyword = value as Record<string, unknown>;
+    exact(keyword, ['text', 'match_type']);
+    if (typeof keyword.text !== 'string' || !keyword.text.trim() || keyword.text.length > 80 || !['EXACT', 'PHRASE', 'BROAD'].includes(String(keyword.match_type))) invalid();
+    return { text: keyword.text.trim(), match_type: keyword.match_type as 'EXACT' | 'PHRASE' | 'BROAD' };
+  });
+  let finalUrl: string;
+  try { finalUrl = httpsUrl(body.final_url, 'Landing page'); } catch { invalid(); }
+  return {
+    campaign_id: body.campaign_id, lifetime_budget: body.lifetime_budget, start_date_time: start, end_date_time: end,
+    keywords, headlines: texts(body.headlines, 3, 15, 30), descriptions: texts(body.descriptions, 2, 4, 90), final_url: finalUrl!,
+  };
+}
+
+async function body(req: Request): Promise<Record<string, unknown>> {
+  if (!req.headers.get('content-type')?.toLowerCase().startsWith('application/json')) invalid();
+  const raw = await req.text();
+  if (new TextEncoder().encode(raw).length > 8192) throw new GoogleCampaignError(413, 'body_too_large');
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch { invalid('invalid_json'); }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) invalid();
+  return parsed as Record<string, unknown>;
+}
+
+export async function googleAdsHttp(req: Request, dependencies: Partial<typeof defaults> = {}): Promise<Response> {
+  const deps = { ...defaults, ...dependencies };
+  const reply = (value: unknown, status = 200) => Response.json(value, { status, headers: NO_STORE });
+  if (!deps.enabled()) return reply({ error: 'google_campaigns_disabled', code: 'google_campaigns_disabled' }, 503);
+  if (!['GET', 'POST'].includes(req.method)) return reply({ error: 'method_not_allowed', code: 'method_not_allowed' }, 405);
+  try {
+    const url = new URL(req.url);
+    const parsed = req.method === 'POST' ? await body(req) : null;
+    const action = parsed?.action;
+    if (req.method === 'GET') {
+      if ([...url.searchParams.keys()].some(key => key !== 'view') || url.searchParams.getAll('view').length !== 1
+        || !['campaigns', 'billing'].includes(url.searchParams.get('view') ?? '')) invalid();
+    } else if (url.search || typeof action !== 'string' || !NEEDS[action]) invalid();
+    const user = await deps.verify(req);
+    await deps.authorize(req, req.method === 'POST' ? NEEDS[action as string]! : url.searchParams.get('view') === 'billing' ? BILLING : VIEW);
+    const gate = await deps.module();
+    if (!gate.ok) return reply({ error: moduleRefusalMessage(gate), code: gate.code }, gate.status);
+    const actions = deps.actions(deps.database(), deps.caller(req), user.userId);
+    if (req.method === 'GET') return reply(url.searchParams.get('view') === 'billing' ? await actions.billingView() : await actions.campaigns());
+    if (['billing_link', 'billing_setup', 'billing_recheck'].includes(action as string)) {
+      exact(parsed!, ['action']);
+      return reply({ billing: action === 'billing_link' ? await actions.billingLink() : action === 'billing_setup' ? await actions.billingSetup() : await actions.billingRecheck() });
+    }
+    if (action === 'create_paused') return reply(await actions.create(createInput(parsed!)));
+    exact(parsed!, ['action', 'external_id']);
+    if (typeof parsed!.external_id !== 'string' || !ID.test(parsed!.external_id)) invalid();
+    if (action === 'activate') return reply(await actions.activate(parsed!.external_id));
+    if (action === 'pause') return reply(await actions.pause(parsed!.external_id));
+    if (action === 'recheck') return reply(await actions.recheck(parsed!.external_id));
+    return reply(await actions.sync(parsed!.external_id));
+  } catch (error) {
+    if (error instanceof GoogleCampaignError) return reply({ error: error.code, code: error.code, ...error.extra }, error.status);
+    if (error instanceof GoogleCustomerError) return reply({ error: error.code, code: error.code }, 409);
+    if (error instanceof GoogleBillingError || error instanceof ManagerTokenError || error instanceof GoogleSpendSyncError || error instanceof FeeNoticeError) {
+      return reply({ error: error.code, code: error.code }, error.status);
+    }
+    if (error instanceof AdsBillingError) return reply({ error: error.code, code: error.code, ...(error.neededSar !== undefined ? { needed_sar: error.neededSar } : {}) }, error.status);
+    if (error instanceof AuthError) return reply({ error: error.message }, error.status);
+    if (error instanceof PreflightBlocked) return reply({ error: error.message, code: 'preflight_blocked', issues: error.issues }, error.status);
+    return reply({ error: 'google_unavailable', code: 'google_unavailable' }, 503);
+  }
+}
+
+export async function nodeHandler(req: IncomingMessage & { body?: unknown }, res: ServerResponse): Promise<void> {
+  const headers = new Headers();
+  for (const [key, value] of Object.entries(req.headers)) if (value) headers.set(key, Array.isArray(value) ? value.join(',') : value);
+  let raw: string | undefined;
+  if (req.method === 'POST') {
+    if (req.body !== undefined) raw = typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
+    else {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      for await (const chunk of req) {
+        size += chunk.length;
+        if (size > 8192) { res.statusCode = 413; res.end(); return; }
+        chunks.push(chunk);
+      }
+      raw = Buffer.concat(chunks).toString('utf8');
+    }
+    if (Buffer.byteLength(raw ?? '') > 8192) { res.statusCode = 413; res.end(); return; }
+  }
+  const response = await googleAdsHttp(new Request(new URL(req.url ?? '/api/google-ads', 'https://app.invalid'), { method: req.method, headers, body: raw }));
+  res.statusCode = response.status;
+  response.headers.forEach((value, key) => res.setHeader(key, value));
+  res.end(await response.text());
+}

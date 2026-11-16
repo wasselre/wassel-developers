@@ -746,7 +746,7 @@
       "requires": [],
       "alwaysOn": false,
       "pages": ["marketing_spend"],
-      "apiPrefixes": ["/api/meta"],
+      "apiPrefixes": ["/api/meta", "/api/google-ads", "/api/ads-fee-notice"],
       "permissionPrefixes": [
         { "kind": "any", "prefix": "ad_links." },
         { "kind": "marketing", "prefix": "ads." }
@@ -755,7 +755,9 @@
         "config/ad-platforms.json",
         "config/ads-billing.json",
         "config/marketing-compliance.json",
-        "config/meta-ads.json"
+        "config/meta-ads.json",
+        "config/google-ads-wassel-pays.json",
+        "config/ads-fee-notice.json"
       ],
       "workerLanes": ["metaAdLoop", "refreshCycleLoop"],
       "cronJobs": []

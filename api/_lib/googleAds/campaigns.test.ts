@@ -1,0 +1,292 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { registryGoogleAccount, type GoogleAdsAdapter, type GoogleTransportRequest } from '../ads/adapters/google.js';
+import { activateGoogleCampaign, createPausedGoogleCampaign, GoogleCampaignError, outsideSpendQuery, recheckGoogleCampaign } from './campaigns.js';
+import { GoogleBillingError } from './billingLink.js';
+
+vi.mock('../ads/adapters/google.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('../ads/adapters/google.js')>();
+  return { ...actual, registryGoogleAccount: vi.fn() };
+});
+
+const CUSTOMER = '1234567890';
+const CAMPAIGN_REF = '00000000-0000-4000-8000-000000000001';
+const object = {
+  external_id: '42', parent: CUSTOMER, campaign_ref: CAMPAIGN_REF, status: 'PAUSED', lifetime_budget: 100,
+  currency: 'SAR', ends_at: '2099-01-01T00:00:00.000Z', request_key: 'google_ads:synthetic:search_atomic',
+};
+
+function database({ connected = true, currency = 'SAR', settled = 0, status = 'PAUSED', openedAt = '2026-11-10T00:00:00Z' }: {
+  connected?: boolean; currency?: string; settled?: number; status?: string; openedAt?: string;
+} = {}) {
+  const insightUpsert = vi.fn(async () => ({ error: null }));
+  const from = vi.fn((table: string) => {
+    const filters: Record<string, unknown> = {};
+    const builder: Record<string, unknown> = {};
+    const result = (single: boolean) => {
+      if (table === 'app_google_ads_campaign_account') return { data: single ? { connection_id: 'customer-row' } : [], error: null };
+      if (table === 'app_social_connections') {
+        if (filters.account_kind === 'login') return { data: single ? { health: connected ? 'connected' : 'revoked' } : [], error: null };
+        return { data: single ? {
+          id: 'customer-row', external_id: CUSTOMER, display_name: 'Synthetic client', health: connected ? 'connected' : 'revoked',
+          parent_external_id: 'google-login', mode: 'client_owned',
+        } : [], error: null };
+      }
+      if (table === 'app_google_ads_customer_details') return { data: single ? {
+        descriptive_name: 'Synthetic client', manager: false, currency, readable: true,
+      } : [], error: null };
+      if (table === 'app_ad_platform_objects') return { data: single ? { ...object, status } : [{ external_id: '42' }], error: null };
+      if (table === 'app_ad_holds') return { data: single ? {
+        id: 'hold-1', external_campaign_id: '42', opened_at: openedAt, status: 'open', amount_settled: settled,
+      } : [], error: null };
+      if (table === 'mos_campaigns') return { data: single ? { id: CAMPAIGN_REF, name: 'Synthetic local campaign', archived_at: null } : [], error: null };
+      throw new Error(`Unexpected table ${table}`);
+    };
+    builder.select = vi.fn(() => builder);
+    builder.eq = vi.fn((key: string, value: unknown) => { filters[key] = value; return builder; });
+    builder.is = vi.fn(() => builder);
+    builder.not = vi.fn(() => builder);
+    builder.in = vi.fn(() => builder);
+    builder.order = vi.fn(() => builder);
+    builder.limit = vi.fn(async () => result(false));
+    builder.maybeSingle = vi.fn(async () => result(true));
+    builder.single = vi.fn(async () => result(true));
+    builder.upsert = insightUpsert;
+    builder.then = (resolve: (value: unknown) => unknown) => resolve(result(false));
+    return builder;
+  });
+  return { db: { from } as unknown as SupabaseClient, from, insightUpsert };
+}
+
+function fixture(state: Parameters<typeof database>[0] = {}) {
+  const events: string[] = [];
+  const d = database(state);
+  const changeStatus = vi.fn(async (): Promise<{ state: 'confirmed' | 'failed' | 'unknown'; status?: 'ENABLED' | 'PAUSED'; detail?: string }> => {
+    events.push('enable');
+    return { state: 'confirmed', status: 'ENABLED' };
+  });
+  const readStatus = vi.fn(async (): Promise<{ state: 'confirmed' | 'failed' | 'unknown'; status?: 'ENABLED' | 'PAUSED'; detail?: string }> => ({ state: 'confirmed', status: 'ENABLED' }));
+  const readSpend = vi.fn(async (): Promise<Awaited<ReturnType<GoogleAdsAdapter['readSpend']>>> => []);
+  const createPaused = vi.fn(async () => ({ state: 'confirmed' as const, externalCampaignId: '42' }));
+  const pause = vi.fn(async () => ({ state: 'confirmed' as const }));
+  const adapter = { changeStatus, createPaused, readStatus, readSpend, pause } as unknown as GoogleAdsAdapter;
+  const requirePayer = vi.fn(async () => { events.push('payer'); });
+  const beforeActivate = vi.fn(async () => { events.push('hold'); return { ok: true as const, holdId: 'hold-1', amountHeld: 130, required: true, mode: 'wallet' }; });
+  const cancelHold = vi.fn(async () => { events.push('cancel'); return { ok: true }; });
+  const settle = vi.fn(async () => []);
+  const close = vi.fn(async () => []);
+  const readFee = vi.fn(async () => {
+    events.push('fee');
+    return { route: 'google_ads' as const, version: '2026-11-16', fee_pct: 30, terms_url: 'https://wassel.re/terms', accepted: true, accepted_at: null, accepted_by_name: null };
+  });
+  const transport = vi.fn(async (_request: GoogleTransportRequest) => {
+    events.push('outside');
+    return { status: 200, body: { results: [{ campaign: { id: '42' }, metrics: { costMicros: '0' } }] } };
+  });
+  const options = {
+    enabled: () => true, adapter, feeEnabled: () => true, readFee, payerEnabled: () => true, requirePayer,
+    beforeActivate, cancelHold, settle, close, transport, permit: async () => true, now: () => Date.parse('2026-11-16T21:30:00Z'),
+  };
+  return { ...d, events, adapter, changeStatus, createPaused, readStatus, readSpend, requirePayer, beforeActivate, cancelHold, settle, close, readFee, transport, options };
+}
+
+beforeEach(() => {
+  vi.mocked(registryGoogleAccount).mockReset();
+  vi.mocked(registryGoogleAccount).mockResolvedValue({ externalId: CUSTOMER, token: 'synthetic-client-token', mode: 'client_owned' });
+});
+
+describe('Google campaign activation safety order', () => {
+  it('checks fee, live payer and outside spend, then holds before the only ENABLED call', async () => {
+    const f = fixture();
+    await expect(activateGoogleCampaign(f.db, 'actor', '42', f.options)).resolves.toMatchObject({ state: 'confirmed', hold: { id: 'hold-1', amount_held: 130 } });
+    expect(f.events).toEqual(['fee', 'payer', 'outside', 'hold', 'enable']);
+    expect(f.transport.mock.calls[0]?.[0].body).toEqual({ query: outsideSpendQuery(f.options.now()) });
+    expect(outsideSpendQuery(f.options.now())).toBe("SELECT campaign.id, metrics.cost_micros FROM campaign WHERE segments.date BETWEEN '2026-10-19' AND '2026-11-17'");
+    expect(f.beforeActivate).toHaveBeenCalledWith(f.db, expect.objectContaining({ lifetimeBudgetSar: 100, payer: 'wassel', connectionMode: 'client_owned' }));
+    expect(f.cancelHold).not.toHaveBeenCalled();
+  });
+
+  it('refuses an unaccepted fee before payer, wallet, outside-spend or Google work', async () => {
+    const f = fixture();
+    f.options.readFee = vi.fn(async () => ({ ...await f.readFee(), accepted: false }));
+    await expect(activateGoogleCampaign(f.db, 'actor', '42', f.options)).rejects.toMatchObject({ status: 409, code: 'fee_notice_required' });
+    expect(f.requirePayer).not.toHaveBeenCalled();
+    expect(f.transport).not.toHaveBeenCalled();
+    expect(f.beforeActivate).not.toHaveBeenCalled();
+    expect(f.changeStatus).not.toHaveBeenCalled();
+  });
+
+  it('refuses activation when the fee notice is switched off, without reading, holding or calling Google', async () => {
+    const f = fixture();
+    f.options.feeEnabled = () => false;
+    await expect(activateGoogleCampaign(f.db, 'actor', '42', f.options)).rejects.toMatchObject({ status: 409, code: 'fee_notice_required' });
+    expect(f.readFee).not.toHaveBeenCalled();
+    expect(f.requirePayer).not.toHaveBeenCalled();
+    expect(f.transport).not.toHaveBeenCalled();
+    expect(f.beforeActivate).not.toHaveBeenCalled();
+    expect(f.changeStatus).not.toHaveBeenCalled();
+    expect(f.cancelHold).not.toHaveBeenCalled();
+  });
+
+  it('refuses a disabled or unconfirmed Wassel payer before outside-spend, hold or enable', async () => {
+    const off = fixture();
+    off.options.payerEnabled = () => false;
+    await expect(activateGoogleCampaign(off.db, 'actor', '42', off.options)).rejects.toMatchObject({ status: 409, code: 'wassel_not_payer' });
+    expect(off.requirePayer).not.toHaveBeenCalled();
+    expect(off.transport).not.toHaveBeenCalled();
+    expect(off.beforeActivate).not.toHaveBeenCalled();
+
+    const f = fixture();
+    f.options.requirePayer = vi.fn(async () => { throw new GoogleBillingError(409, 'wassel_not_payer'); });
+    await expect(activateGoogleCampaign(f.db, 'actor', '42', f.options)).rejects.toMatchObject({ status: 409, code: 'wassel_not_payer' });
+    expect(f.transport).not.toHaveBeenCalled();
+    expect(f.beforeActivate).not.toHaveBeenCalled();
+    expect(f.changeStatus).not.toHaveBeenCalled();
+  });
+
+  it('refuses cost on any campaign Wassel does not own before opening a hold', async () => {
+    const f = fixture();
+    f.transport.mockResolvedValueOnce({ status: 200, body: { results: [{ campaign: { id: '99' }, metrics: { costMicros: '1' } }] } });
+    await expect(activateGoogleCampaign(f.db, 'actor', '42', f.options)).rejects.toMatchObject({ status: 409, code: 'outside_spend', extra: { campaigns: ['99'] } });
+    expect(f.beforeActivate).not.toHaveBeenCalled();
+    expect(f.changeStatus).not.toHaveBeenCalled();
+  });
+
+  it('cancels the hold after a definite enable refusal', async () => {
+    const failed = fixture();
+    failed.changeStatus.mockImplementationOnce(async () => { failed.events.push('enable'); return { state: 'failed', detail: 'refused' }; });
+    await expect(activateGoogleCampaign(failed.db, 'actor', '42', failed.options)).rejects.toMatchObject({ status: 502, code: 'enable_refused', extra: { hold_released: true } });
+    expect(failed.cancelHold).toHaveBeenCalledWith(failed.db, 'google_ads', CAMPAIGN_REF);
+    expect(failed.events).toEqual(['fee', 'payer', 'outside', 'hold', 'enable', 'cancel']);
+  });
+
+  it('keeps the hold after an unclear enable and sends no second enable', async () => {
+    const unclear = fixture();
+    unclear.changeStatus.mockImplementationOnce(async () => { unclear.events.push('enable'); return { state: 'unknown', detail: 'unclear' }; });
+    await expect(activateGoogleCampaign(unclear.db, 'actor', '42', unclear.options)).rejects.toMatchObject({ status: 409, code: 'enable_unconfirmed', extra: { hold_kept: true } });
+    expect(unclear.cancelHold).not.toHaveBeenCalled();
+    expect(unclear.changeStatus).toHaveBeenCalledOnce();
+    expect(unclear.events).toEqual(['fee', 'payer', 'outside', 'hold', 'enable']);
+  });
+
+  it('cancels the hold when an error is thrown before the adapter can confirm a sent mutate', async () => {
+    const thrown = fixture();
+    thrown.changeStatus.mockRejectedValueOnce(new Error('synthetic pre-send failure'));
+    await expect(activateGoogleCampaign(thrown.db, 'actor', '42', thrown.options)).rejects.toThrow('synthetic pre-send failure');
+    expect(thrown.cancelHold).toHaveBeenCalledWith(thrown.db, 'google_ads', CAMPAIGN_REF);
+  });
+
+  it('does not enable or cancel a hold that failed to open', async () => {
+    const f = fixture();
+    f.options.beforeActivate = vi.fn(async () => { throw new GoogleCampaignError(402, 'wallet_insufficient'); });
+    await expect(activateGoogleCampaign(f.db, 'actor', '42', f.options)).rejects.toMatchObject({ status: 402, code: 'wallet_insufficient' });
+    expect(f.changeStatus).not.toHaveBeenCalled();
+    expect(f.cancelHold).not.toHaveBeenCalled();
+  });
+
+  it('does no database or Google work while the campaign switch is off', async () => {
+    const f = fixture();
+    f.options.enabled = () => false;
+    await expect(activateGoogleCampaign(f.db, 'actor', '42', f.options)).rejects.toMatchObject({ status: 503, code: 'google_campaigns_disabled' });
+    expect(f.from).not.toHaveBeenCalled();
+    expect(f.transport).not.toHaveBeenCalled();
+  });
+});
+
+describe('Google campaign enable recheck', () => {
+  it('confirms ENABLED without touching the hold', async () => {
+    const f = fixture();
+    await expect(recheckGoogleCampaign(f.db, 'actor', '42', f.options)).resolves.toMatchObject({ state: 'confirmed', status: 'ENABLED', hold_released: false });
+    expect(f.readStatus).toHaveBeenCalledWith('42', expect.objectContaining({ actorId: 'actor' }));
+    expect(f.cancelHold).not.toHaveBeenCalled();
+    expect(f.from).not.toHaveBeenCalledWith('app_ad_holds');
+  });
+
+  it('keeps a previously ENABLED campaign hold on PAUSED without trusting the unsettled ledger', async () => {
+    const f = fixture({ status: 'ENABLED', settled: 0 });
+    f.readStatus.mockResolvedValueOnce({ state: 'confirmed', status: 'PAUSED' });
+    await expect(recheckGoogleCampaign(f.db, 'actor', '42', f.options)).resolves.toMatchObject({
+      state: 'confirmed', status: 'PAUSED', hold_released: false, hold_kept: false,
+    });
+    expect(f.readSpend).not.toHaveBeenCalled();
+    expect(f.settle).not.toHaveBeenCalled();
+    expect(f.cancelHold).not.toHaveBeenCalled();
+  });
+
+  it('cancels an enable_unclear hold only after a fresh zero-spend read from its opening Riyadh day', async () => {
+    const f = fixture({ status: 'enable_unclear', openedAt: '2026-01-01T00:00:00Z' });
+    f.readStatus.mockResolvedValueOnce({ state: 'confirmed', status: 'PAUSED' });
+    f.readSpend.mockResolvedValueOnce([{ day: '2026-01-01', spend: 0, impressions: 0, clicks: 0, currency: 'SAR' }]);
+    await expect(recheckGoogleCampaign(f.db, 'actor', '42', f.options)).resolves.toMatchObject({
+      state: 'confirmed', status: 'PAUSED', hold_released: true, hold_kept: false,
+    });
+    expect(f.readSpend).toHaveBeenCalledWith('42', { from: '2026-01-01', to: '2026-11-17' }, expect.objectContaining({ actorId: 'actor' }));
+    expect(f.insightUpsert).toHaveBeenCalledWith([
+      { platform: 'google_ads', external_id: '42', day: '2026-01-01', spend: 0, impressions: 0, clicks: 0, currency: 'SAR' },
+    ], { onConflict: 'platform,external_id,day' });
+    expect(f.settle).not.toHaveBeenCalled();
+    expect(f.close).not.toHaveBeenCalled();
+    expect(f.cancelHold).toHaveBeenCalledWith(f.db, 'google_ads', CAMPAIGN_REF);
+  });
+
+  it('keeps and settles an enable_unclear hold when the fresh PAUSED read finds spend', async () => {
+    const f = fixture({ status: 'enable_unclear' });
+    f.readStatus.mockResolvedValueOnce({ state: 'confirmed', status: 'PAUSED' });
+    f.readSpend.mockResolvedValueOnce([{ day: '2026-11-10', spend: 2.5, impressions: 10, clicks: 2, currency: 'SAR' }]);
+    await expect(recheckGoogleCampaign(f.db, 'actor', '42', f.options)).resolves.toMatchObject({
+      state: 'confirmed', status: 'PAUSED', hold_released: false, hold_kept: true,
+    });
+    expect(f.insightUpsert).toHaveBeenCalledOnce();
+    expect(f.settle).toHaveBeenCalledWith(f.db, 'hold-1', [
+      { day: '2026-11-10', spend: 2.5, impressions: 10, clicks: 2, externalCampaignId: '42' },
+    ], { pause: expect.any(Function) });
+    expect(f.close).toHaveBeenCalledWith(f.db, f.options.now());
+    expect(f.cancelHold).not.toHaveBeenCalled();
+  });
+
+  it('keeps the hold when the fresh spend read is unclear', async () => {
+    const f = fixture({ status: 'enabling' });
+    f.readStatus.mockResolvedValueOnce({ state: 'confirmed', status: 'PAUSED' });
+    f.readSpend.mockRejectedValueOnce(new Error('synthetic unclear spend read'));
+    await expect(recheckGoogleCampaign(f.db, 'actor', '42', f.options)).rejects.toThrow('synthetic unclear spend read');
+    expect(f.insightUpsert).not.toHaveBeenCalled();
+    expect(f.settle).not.toHaveBeenCalled();
+    expect(f.cancelHold).not.toHaveBeenCalled();
+  });
+
+  it('leaves state and hold alone when the status readback is unclear', async () => {
+    const f = fixture();
+    f.readStatus.mockResolvedValueOnce({ state: 'unknown', detail: 'not found yet' });
+    await expect(recheckGoogleCampaign(f.db, 'actor', '42', f.options)).resolves.toMatchObject({ state: 'unknown', detail: 'not found yet' });
+    expect(f.cancelHold).not.toHaveBeenCalled();
+    expect(f.from).not.toHaveBeenCalledWith('app_ad_holds');
+  });
+});
+
+describe('Google campaign creation customer binding', () => {
+  const input = {
+    campaign_id: CAMPAIGN_REF, lifetime_budget: 100.25, start_date_time: '2026-11-20 09:00:00', end_date_time: '2026-11-30 18:00:00',
+    keywords: [{ text: 'synthetic homes', match_type: 'EXACT' as const }], headlines: ['One', 'Two', 'Three'],
+    descriptions: ['First description', 'Second description'], final_url: 'https://example.com/homes',
+  };
+
+  it('selects the customer, SAR currency and Riyadh time zone on the server', async () => {
+    const f = fixture();
+    await expect(createPausedGoogleCampaign(f.db, f.db, 'actor', input, f.options)).resolves.toMatchObject({ state: 'confirmed' });
+    expect(f.createPaused).toHaveBeenCalledWith(expect.objectContaining({
+      campaignRef: CAMPAIGN_REF,
+      settings: expect.objectContaining({ customer_id: CUSTOMER, currency: 'SAR', time_zone: 'Asia/Riyadh', budget_mode: 'CUSTOM_PERIOD' }),
+    }), expect.objectContaining({ actorId: 'actor' }));
+  });
+
+  it('refuses an unconnected or non-SAR chosen customer before adapter or transport work', async () => {
+    const unconnected = database({ connected: false });
+    const f = fixture();
+    await expect(createPausedGoogleCampaign(unconnected.db, unconnected.db, 'actor', input, f.options)).rejects.toMatchObject({ code: 'customer_not_connected' });
+    expect(f.createPaused).not.toHaveBeenCalled();
+    const nonSar = database({ currency: 'USD' });
+    await expect(createPausedGoogleCampaign(nonSar.db, nonSar.db, 'actor', input, f.options)).rejects.toMatchObject({ code: 'currency_not_sar' });
+    expect(f.createPaused).not.toHaveBeenCalled();
+    expect(f.transport).not.toHaveBeenCalled();
+  });
+});

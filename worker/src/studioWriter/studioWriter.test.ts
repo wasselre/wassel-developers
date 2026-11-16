@@ -60,7 +60,7 @@ describe('the writer names no company', () => {
   const sources = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
     const file = join(dir, name);
     if (statSync(file).isDirectory()) return sources(file);
-    return /\.tsx?$/.test(name) && !name.endsWith('.test.ts') ? [file] : [];
+    return /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) ? [file] : [];
   });
   it.each(['worker/src/studioWriter', 'src/lib/studioWriter', 'api/_lib/studio', 'src/pages/Marketing/studio', 'src/pages/Marketing/paidAds', 'src/pages/Marketing/social'])('in %s', (dir) => {
     // The product's own name is the application id. scripts/product/check-neutral.mjs covers every other company.
@@ -77,6 +77,23 @@ describe('the writer names no company', () => {
       'src/pages/Marketing/social/LinkedInComments.test.tsx': [
         'تقيّد قواعد لينكدإن بيانات ملفات الأعضاء، لذا يعرض وصل نص التعليق ووقته ونوع كاتبه فقط ولا يحفظ شيئاً. لمعرفة الكاتب أو للرد، افتح المنشور على لينكدإن.',
         "LinkedIn's rules for apps limit member profile data, so Wassel shows only each comment's text, time and author type, and saves nothing. To see who commented or to reply, open the post on LinkedIn.",
+      ],
+      'src/pages/Marketing/paidAds/FeeNotice.tsx': [
+        '"Reading Wassel\'s fee…"', '"Wassel\'s fee for ads Wassel pays for"',
+        "`Google charges Wassel for your ads. Wassel charges your wallet the actual Google cost plus Wassel's service fee of ${fee}%.`",
+        "`Before a campaign turns on, Wassel holds its full budget plus ${fee}% from your wallet.`",
+        "`Each day Wassel charges only what Google actually spent plus ${fee}%; when the campaign ends, everything not spent is returned to your wallet.`",
+        '"Your monthly statement shows Google’s cost and Wassel\'s fee as separate lines."',
+        "'الشروط الكاملة: wassel.re/terms'", "'Full terms: wassel.re/terms'",
+      ],
+      'src/pages/Marketing/paidAds/GoogleCampaigns.tsx': [
+        '"Turning on needs Wassel\'s fee notice, which is not switched on yet."', '"Wassel can\'t pay Google yet."',
+        '"Wassel isn\'t the payer yet — finish the link and billing setup in Connections."',
+        "'Wassel pays Google: the manager link is active and billing is approved.'",
+        "'Wassel pays Google: an active manager link is still needed. '",
+        "'Wassel pays Google: approval on Wassel’s selected payments account is still needed. '",
+        "'Wassel checks the fee, live payer and outside spend, then holds your wallet amount before turning on the campaign.'",
+        "'Wassel fee: '", "'Choose a Wassel campaign.'", "'Wassel campaign'", 'wassel_payer',
       ],
     };
     for (const file of sources(join(root, dir))) {

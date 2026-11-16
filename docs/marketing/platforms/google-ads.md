@@ -172,12 +172,11 @@ revoked between marking it and that sign-in. A callback error clears the mark th
 so a later unrelated sign-in cannot revive it accidentally. After the 30-day deletion, a Google sign-in that still
 opens the account lists it again as new; it is not used for campaigns until chosen.
 
-**Note for B14:** the Google Ads adapter still takes the customer from the campaign's `settings.customer_id`
-(`ad_account_id`); B14 must enforce `app_google_ads_campaign_account` so a client-owned campaign runs only on the
-chosen customer. A choice whose customer is not connected counts as no choice; the choices function reports it
-as chosen only while the customer is connected. B14/B18 must require a connected customer when they read
-`app_google_ads_campaign_account`. The stored pointer remains available to the `campaigns_active` guard, so a switch
-is still refused while Google campaigns hold wallet money.
+**Note for B14:** the Google Ads adapter takes the customer from the campaign's `settings.customer_id`
+(`ad_account_id`); the route and adapter now enforce that a client-owned customer is the chosen, connected,
+readable, non-manager campaign customer, with SAR taken from that customer and required for campaign creation.
+A choice whose customer is not connected counts as no choice. The stored pointer remains available to the
+`campaigns_active` guard, so a switch is still refused while Google campaigns hold wallet money.
 
 ### Renewal (B13 round 1)
 
@@ -637,3 +636,260 @@ review and no production approval. Wassel can create campaigns, budgets, ad grou
 this still needs a Google Cloud project with an OAuth client and a separate Google Account to own the test manager.
 And test accounts **never serve and return empty impressions, clicks and cost**, so reporting and spend cannot be
 exercised. There is no mode that works without creating any account or project.
+
+
+---
+
+## 12. Ads writes (B14, B18) — read 2026-11-16
+
+These are the only additional Google facts used by the Wassel-pays implementation. They come from the official
+material listed below, not from a live account. Request and response names are the v26 protobuf fields under the
+lowerCamelCase REST JSON mapping in §3. No developer token is sent (§2). `{MANAGER}` is the configured ten-digit
+manager id, `{CLIENT}` is the chosen connected client customer, and `{MANAGER_LINK_ID}` and `{ID}` are numeric ids
+returned by Google. They are placeholders, not account values.
+
+Sources:
+
+- https://developers.google.com/google-ads/api/docs/account-management/linking-manager-accounts
+- https://developers.google.com/google-ads/api/docs/billing/billing-setups
+- https://developers.google.com/google-ads/api/docs/billing/account-budgets
+- https://developers.google.com/google-ads/api/reference/rpc/v26/BillingSetupService/MutateBillingSetup
+- https://developers.google.com/google-ads/api/reference/rpc/v26/PaymentsAccountService/ListPaymentsAccounts
+- https://developers.google.com/google-ads/api/reference/rpc/v26/CustomerClientLinkService/MutateCustomerClientLink
+- https://developers.google.com/google-ads/api/reference/rpc/v26/CustomerManagerLinkService/MutateCustomerManagerLink
+- HTTP bindings and resource fields: https://github.com/googleapis/googleapis/tree/master/google/ads/googleads/v26/services
+  (`billing_setup_service.proto`, `payments_account_service.proto`, `customer_client_link_service.proto`,
+  `customer_manager_link_service.proto`) and
+  https://github.com/googleapis/googleapis/tree/master/google/ads/googleads/v26/resources
+
+### Manager access-token exchange
+
+Use the refresh contract in §2 with the manager user's credentials, never the client customer's token:
+
+- Method/path: `POST https://oauth2.googleapis.com/token`; no query string.
+- Header: `Content-Type: application/x-www-form-urlencoded`.
+- Form body: `grant_type=refresh_token`, `refresh_token=APP_GOOGLE_ADS_MANAGER_REFRESH_TOKEN`,
+  `client_id=APP_GOOGLE_ADS_CLIENT_ID`, `client_secret=APP_GOOGLE_ADS_CLIENT_SECRET`.
+- Response: `access_token` and numeric `expires_in` seconds from the documented refresh response; an optional new
+  `refresh_token` is not required. Wassel caches the access token until five minutes before expiry and applies a
+  15-second timeout. Tokens, secrets and provider error details are not returned or logged.
+
+### Manager invites the client: MutateCustomerClientLink
+
+The linking guide says: "Account linking must be initiated by the manager account and accepted by the client
+account."
+
+- Method/path: `POST https://googleads.googleapis.com/v26/customers/{MANAGER}/customerClientLinks:mutate`.
+- Headers: `Authorization: Bearer <manager access token>`, `login-customer-id: {MANAGER}`,
+  `Content-Type: application/json`; no query string.
+- Body, using the documented `operation.create` field:
+
+```json
+{
+  "operation": {
+    "create": {
+      "clientCustomer": "customers/{CLIENT}",
+      "status": "PENDING"
+    }
+  }
+}
+```
+
+- Response field read: `result.resourceName`, with resource form
+  `customers/{MANAGER}/customerClientLinks/{CLIENT}~{MANAGER_LINK_ID}`. Wassel accepts the suffix only when it is
+  digits and the manager/client path ids match; it persists `pending` until readback.
+- **NOT IN DOCS:** a REST JSON response example for this method. The field above comes from the RPC response proto,
+  not a captured REST example.
+- **NOT IN DOCS:** exact error strings for an already-existing link. Wassel therefore handles **any** non-2xx invite
+  by reading the link with the GAQL below before failing or retrying; it does not match error prose or blindly send
+  another invite.
+
+### Client accepts: MutateCustomerManagerLink
+
+- Method/path: `POST https://googleads.googleapis.com/v26/customers/{CLIENT}/customerManagerLinks:mutate`.
+- Headers: `Authorization: Bearer <client access token>` obtained through the existing renewable connection,
+  `login-customer-id: {CLIENT}`, `Content-Type: application/json`; no query string.
+- Body, using the documented `operations[]`, `updateMask`, and `update.resourceName` fields:
+
+```json
+{
+  "operations": [
+    {
+      "updateMask": "status",
+      "update": {
+        "resourceName": "customers/{CLIENT}/customerManagerLinks/{MANAGER}~{MANAGER_LINK_ID}",
+        "status": "ACTIVE"
+      }
+    }
+  ]
+}
+```
+
+- Response field read: `results[].resourceName`. The returned resource must match the update resource, and Wassel
+  still records `active` only after the manager-link GAQL readback. `REFUSED` and `INACTIVE` are the other statuses
+  used by the documented update operation. `:moveManagerLink` is not used or permitted.
+- **NOT IN DOCS:** a REST JSON response example for this method. The field above comes from the RPC response proto,
+  not a captured REST example.
+
+### List usable payments accounts: ListPaymentsAccounts
+
+`ListPaymentsAccounts` returns "all payments accounts associated with all managers between the login customer ID
+and specified serving customer."
+
+- Method/path: `GET https://googleads.googleapis.com/v26/customers/{CLIENT}/paymentsAccounts`; no query string or
+  request body.
+- Headers: `Authorization: Bearer <manager access token>`, `login-customer-id: {MANAGER}`. The GET has no JSON body
+  and therefore needs no JSON Content-Type header.
+- Response field read: `paymentsAccounts[]`, whose documented fields include `resourceName`, `paymentsAccountId`
+  (16 digits), `name`, `currencyCode`, `paymentsProfileId` (12 digits), `secondaryPaymentsProfileId`, and
+  `payingManagerCustomer`. Resource form:
+  `customers/{CLIENT}/paymentsAccounts/{payments_account_id}`.
+- Wassel selects exactly one entry whose dashed `paymentsAccountId` equals the configured value, whose
+  `payingManagerCustomer` is `customers/{MANAGER}`, whose `currencyCode` is `SAR`, and whose resource is exactly the
+  corresponding client resource. A missing or ambiguous match refuses with `payments_account_missing`.
+- **NOT IN DOCS:** a REST JSON response example for this method. The fields above come from the resource and RPC
+  response protos, not a captured REST example.
+
+### Create a setup on that existing account: MutateBillingSetup
+
+BillingSetup documentation distinguishes `paymentsAccount`, for an existing payments account, from
+`paymentsAccountInfo`, which creates a **new** payments account. Wassel never sends the latter.
+
+- Method/path: `POST https://googleads.googleapis.com/v26/customers/{CLIENT}/billingSetups:mutate`.
+- Headers: `Authorization: Bearer <manager access token>`, `login-customer-id: {MANAGER}`,
+  `Content-Type: application/json`; no query string.
+- Body, using the documented `operation.create`, `paymentsAccount`, and `startTimeType` fields:
+
+```json
+{
+  "operation": {
+    "create": {
+      "paymentsAccount": "customers/{CLIENT}/paymentsAccounts/{payments_account_id}",
+      "startTimeType": "NOW"
+    }
+  }
+}
+```
+
+- Response field read: `result.resourceName` in the form `customers/{CLIENT}/billingSetups/{ID}`. Wassel records the
+  numeric setup id and `pending`, then reads the actual status; a mutate response does not by itself prove payer
+  approval.
+- Documented statuses are `PENDING`, `APPROVED_HELD` (monthly invoicing only), `APPROVED`, and `CANCELLED`. The
+  BillingSetup resource also exposes output-only `id` and `status`; `startDateTime` is future-only, `startTimeType`
+  allows only `NOW`, and `NOW` is the only acceptable start if the customer has no approved setup.
+- **NOT IN DOCS:** a REST JSON response example for this method. The field above comes from the RPC response proto,
+  not a captured REST example.
+- **NOT IN DOCS:** whether a client that already has its own approved billing setup can switch to a manager payments
+  account with `NOW`. This must be established with Google before relying on that transition. Wassel rechecks rather
+  than assuming approval.
+
+### Billing readback and campaign-spend GAQL
+
+All these calls use `POST https://googleads.googleapis.com/v26/customers/{CUSTOMER}/googleAds:search`, a body
+`{"query":"..."}`, and `Content-Type: application/json`. They have no query string. The response follows the
+search result mapping in §7: `results[]` contains the selected resource and metric fields in lowerCamelCase. Search
+pagination, when requested, uses the existing `pageToken` request field and `nextPageToken` response field. Invalid,
+missing, or unreadable results fail closed.
+
+1. **Manager-link readback.** Path customer `{MANAGER}`; headers `Authorization: Bearer <manager access token>` and
+   `login-customer-id: {MANAGER}`:
+
+```sql
+SELECT customer_client_link.client_customer, customer_client_link.manager_link_id, customer_client_link.status
+FROM customer_client_link
+WHERE customer_client_link.client_customer = 'customers/{CLIENT}'
+```
+
+   Read `results[].customerClientLink.clientCustomer`, `.managerLinkId`, and `.status`. Map `PENDING`, `ACTIVE`,
+   `REFUSED`, `INACTIVE` to lower-case storage values; any other value becomes `failed` with its raw enum retained
+   only in the server-side detail, not shown as a provider credential or token.
+
+2. **Billing-setup readback.** Path customer `{CLIENT}`; headers `Authorization: Bearer <manager access token>` and
+   `login-customer-id: {MANAGER}`:
+
+```sql
+SELECT billing_setup.id, billing_setup.status, billing_setup.payments_account,
+       billing_setup.start_date_time, billing_setup.end_date_time, billing_setup.end_time_type
+FROM billing_setup
+```
+
+   Read `results[].billingSetup.id`, `.status`, `.paymentsAccount`, `.startDateTime`, `.endDateTime`, and
+   `.endTimeType`. Only setups whose payments resource exactly equals the selected Wassel resource are considered;
+   there is no fallback to the client's own or another payments account. If only another resource is present, the
+   stored billing state is `none` with detail "The account is billed to another payments account." Wassel is payer
+   only when the manager link is active, that exact setup is `APPROVED`, its start wall time has arrived, and it has
+   `endTimeType = FOREVER` or an end wall time later than now. Compare `yyyy-MM-dd HH:mm:ss` strings in Asia/Riyadh;
+   the account time zone is assumed to be Asia/Riyadh because the chosen-customer record has no time-zone field.
+   Missing or invalid schedule fields fail closed. This readback happens on demand and again immediately before
+   every turn-on.
+
+3. **Campaign-status recheck after an unclear enable.** Path customer `{CLIENT}`; use the client connection's access
+   token and existing registry-bound campaign search permit, with the same headers as the outside-spend read below:
+
+```sql
+SELECT campaign.id, campaign.status
+FROM campaign
+WHERE campaign.id = {CAMPAIGN_ID}
+```
+
+   Exactly one matching `ENABLED` or `PAUSED` result updates the durable status. Any other answer leaves it unchanged.
+   `ENABLED` keeps the wallet hold. `PAUSED` releases an open hold only when the durable state before this readback
+   was `enabling` or `enable_unclear`, no spend was previously settled, and a fresh daily-spend read using (5) from
+   the hold's opening Riyadh day through today (without the ordinary sync's 90-day cap) returns zero cost on every
+   row. The daily rows are upserted whether their cost is zero or positive. Any positive cost keeps the hold, runs
+   the normal `recordDailySpend` settlement with over-budget pause and `closeDueHolds`, and reports `hold_kept: true`.
+   A previously `ENABLED` campaign's hold is never released merely because its unsettled ledger says zero. An
+   unclear status or spend read keeps the hold. A definite enable refusal instead restores durable `PAUSED` and
+   cancels the new hold; an unclear enable keeps `enable_unclear`, answers `enable_unconfirmed` with
+   `hold_kept: true`, and never sends a second ENABLED mutate. The screen exposes this read as **Check at Google**
+   for `enabling`/`enable_unclear`.
+
+4. **Outside-spend guard before turn-on.** Path customer `{CLIENT}`; use the client connection's access token and
+   the existing registry-bound campaign search permit. Headers are `Authorization: Bearer <client access token>`,
+   `Content-Type: application/json`, and `login-customer-id` only when the existing registry account supplies one
+   (§§2, 7). The query is built from the documented fields and `BETWEEN` syntax in §7:
+
+```sql
+SELECT campaign.id, metrics.cost_micros
+FROM campaign
+WHERE segments.date BETWEEN 'YYYY-MM-DD' AND 'YYYY-MM-DD'
+```
+
+   The first date is today minus 29 days in Asia/Riyadh and the second is today in Asia/Riyadh. This explicit range
+   includes today; `DURING LAST_30_DAYS` excludes today and is not used. Read `results[].campaign.id` and
+   `.metrics.costMicros`, following every result page. A positive cost on any campaign id absent from Wassel's
+   durable campaign-object registry refuses turn-on with `outside_spend`, before a wallet hold or enable mutate.
+
+5. **Daily Wassel-campaign settlement.** Same client path, token, headers and registry-bound permit as (4). The
+   documented query shape is in §7; Wassel substitutes the actual Riyadh-day bounds:
+
+```sql
+SELECT campaign.id, segments.date, metrics.cost_micros, metrics.impressions, metrics.clicks
+FROM campaign
+WHERE segments.date BETWEEN 'YYYY-MM-DD' AND 'YYYY-MM-DD'
+```
+
+   Read `campaign.id`, `segments.date`, `metrics.costMicros`, `metrics.impressions`, and `metrics.clicks`. Convert
+   cost micros from the SAR customer to SAR, write the existing daily-insight rows, settle through the existing
+   wallet RPCs, and close due holds. The sync range starts at the hold's opening Riyadh day, ends today, and is
+   limited to 90 days.
+
+Campaign creation, paused/ENABLED status changes and their durable checkpoints retain the exact documented v26
+`campaigns:mutate`, `campaignBudgets:mutate`, ad-group, criterion and ad operations in §§5–6. The lifetime budget is
+represented by `CUSTOM_PERIOD` and `totalAmountMicros`, and the request customer is resolved only from the chosen
+connected campaign account. The ad group and ad remain enabled inside a paused campaign, as §6 documents; that is
+not an enabled serving campaign.
+
+### Account-budget boundary
+
+The account-budget source says account budgets "must point to one of the account's billing setups" and "only one
+active account budget is allowed per customer."
+
+- **Not built:** `AccountBudgetProposal` or any account-level budget proposal call.
+- **NOT IN DOCS:** whether an account budget applies to this manager-payments arrangement without monthly invoicing.
+- Consequence: each Wassel campaign has its own total-budget cap, but Wassel does **not** claim a hard account-wide
+  cap. The outside-spend GAQL above is the pre-turn-on guard; it is not a scheduler or a substitute for an account
+  budget.
+
+BillingSetup is excluded by Explorer access (§2); Basic access suitable for billing is an owner prerequisite. No
+request or response in this section was observed against a live Google account.

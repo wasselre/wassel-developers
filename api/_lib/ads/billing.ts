@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { AuthError } from '../auth.js';
 import { assertPreflight, type PreflightSubject } from '../marketingCompliance/assertPreflight.js';
 import { adsHoldsEnabled, adsSettlementEnabled } from '../../../src/lib/isolation/adsBilling.js';
+import { googleCampaignsEnabled } from '../../../src/lib/isolation/googleAdsWasselPays.js';
 import { readManagedMetaRegistry } from '../meta/managed.js';
 import type { AdsAdapterPlatform, AdsMutationResult } from './adapters/types.js';
 
@@ -28,6 +29,7 @@ export interface ActivationBillingInput {
   externalCampaignId?: string;
   endsAt?: string;
   connectionMode?: ConnectionMode;
+  payer?: 'wassel' | 'client';
 }
 
 export interface BudgetIncreaseInput extends ActivationBillingInput {
@@ -131,19 +133,20 @@ async function existingHold(client: BillingClient, platform: AdsAdapterPlatform,
   return data as Record<string, unknown> | null;
 }
 
-/** Platforms whose daily spend Wassel imports and settles. A hold is never opened where it could not be settled. */
-const SETTLED_PLATFORMS: ReadonlySet<AdsAdapterPlatform> = new Set(['meta']);
+/** A hold is never opened where this deployment cannot settle the platform's daily spend. */
+function settledPlatform(platform: AdsAdapterPlatform): boolean {
+  return platform === 'meta' || (platform === 'google_ads' && googleCampaignsEnabled());
+}
 
 /**
- * Decides whether Wassel holds money for this campaign. A client-owned account pays the platform itself,
- * so Wassel holds nothing (no double charge). A Wassel-managed account needs holds switched on and a
- * platform whose spend Wassel settles.
+ * A client-owned account normally pays the platform itself. `payer: 'wassel'` is the reviewed Google exception:
+ * Wassel's live approved payments account pays, so its budget is held even though the customer is client-owned.
  */
 async function holdNeeded(client: BillingClient, input: ActivationBillingInput): Promise<boolean> {
   const mode = input.connectionMode ?? await metaConnectionMode(client);
-  if (mode === 'client_owned') return false;
+  if (input.payer !== 'wassel' && mode === 'client_owned') return false;
   if (!adsHoldsEnabled()) throw new AdsBillingError(503, 'managed_holds_disabled', 'تفعيل الإعلانات المدفوعة من وصل غير مفعّل بعد');
-  if (!SETTLED_PLATFORMS.has(input.platform)) {
+  if (!settledPlatform(input.platform)) {
     throw new AdsBillingError(503, 'platform_billing_unavailable', 'الإعلانات المدفوعة من وصل على هذه المنصة غير متاحة بعد. لم تُفعّل الحملة.');
   }
   return true;

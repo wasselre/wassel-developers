@@ -1,0 +1,72 @@
+import { GoogleRequestError } from './client';
+
+type Pair = [string, string];
+
+const REFUSALS: Record<string, Pair> = {
+  google_campaigns_disabled: ['حملات Google غير مفعّلة لهذه الشركة بعد.', 'Google campaigns are not switched on for this company yet.'],
+  google_billing_disabled: ['ربط الدفع من وصل غير مفعّل لهذه الشركة بعد.', 'Wassel-paid billing is not switched on for this company yet.'],
+  fee_notice_disabled: ['إشعار رسوم الإعلانات غير مفعّل الآن.', 'The advertising fee notice is not available now.'],
+  fee_notice_unavailable: ['تعذر قراءة الرسوم الحالية. لم يتغير شيء؛ أعد المحاولة.', 'The current fee could not be read. Nothing changed; try again.'],
+  fee_changed: ['تغيّرت الرسوم منذ فتح الإشعار. راجع الرقم الجديد ثم وافق عليه.', 'The fee changed while the notice was open. Review the new number before accepting it.'],
+  fee_notice_required: ['اقرأ إشعار رسوم وصل الحالي ووافق عليه قبل تشغيل الحملة. لم يُحجز مبلغ ولم تُرسل الحملة إلى Google.', 'Read and accept Wassel’s current fee notice before turning on the campaign. No money was held and nothing was sent to Google.'],
+  customer_not_connected: ['اختر حساب Google Ads متصلاً وقابلاً للقراءة من الحسابات المتصلة. لا يمكن أن يكون حساب مدير.', 'Choose a connected, readable Google Ads client account in Connections. A manager account cannot be used.'],
+  currency_not_sar: ['حساب Google Ads المختار ليس بالريال السعودي. اختر حساباً عملته SAR.', 'The chosen Google Ads account is not in Saudi riyals. Choose an account whose currency is SAR.'],
+  outside_spend: ['هناك إنفاق على حملات أخرى في حساب Google خلال آخر 30 يوماً أو اليوم. أوقفها قبل تشغيل حملة تدفع لها وصل.', 'The Google account has spend on other campaigns in the last 30 days or today. Stop that spend before turning on a Wassel-paid campaign.'],
+  outside_spend_unavailable: ['تعذر التحقق من إنفاق الحساب الآخر. لم يُحجز مبلغ ولم تُشغّل الحملة؛ أعد المحاولة.', 'Other account spend could not be checked. No money was held and the campaign was not turned on; try again.'],
+  wassel_not_payer: ['لم تتأكد Google من أن وصل هي الجهة الدافعة. أكمل ربط الدفع من الحسابات المتصلة ثم تحقق مرة أخرى.', 'Google has not confirmed Wassel as the payer. Complete billing setup in Connections, then check again.'],
+  payments_account_missing: ['حساب الدفع المطلوب غير متاح للمدير بالريال السعودي. تواصل مع وصل؛ لم يتغير شيء.', 'The required SAR payments account is not available to the manager. Contact Wassel; nothing changed.'],
+  manager_not_configured: ['إعدادات مدير Google الخاصة بوصل غير مكتملة. تواصل مع وصل.', 'Wassel’s Google manager settings are incomplete. Contact Wassel.'],
+  manager_token_unavailable: ['تعذر التحقق من وصول مدير Google. أعد المحاولة، وتواصل مع وصل إذا تكرر ذلك.', 'Google manager access could not be verified. Try again, and contact Wassel if this continues.'],
+  manager_link_required: ['اربط حساب Google Ads بمدير وصل أولاً، ثم اجعل وصل الجهة الدافعة.', 'Link the Google Ads account to Wassel’s manager first, then make Wassel the payer.'],
+  manager_link_not_pending: ['ربط المدير ليس في حالة تسمح بالقبول. اضغط «تحقق مرة أخرى» أو تواصل مع وصل.', 'The manager link is not in a state that can be accepted. Check again or contact Wassel.'],
+  manager_link_unconfirmed: ['لم تتأكد Google من ربط المدير. اضغط «تحقق مرة أخرى» قبل إعادة المحاولة.', 'Google did not confirm the manager link. Check again before retrying.'],
+  billing_setup_unconfirmed: ['لم تتأكد Google من إعداد الدفع. اضغط «تحقق مرة أخرى» قبل إعادة المحاولة.', 'Google did not confirm billing setup. Check again before retrying.'],
+  billing_link_unavailable: ['تعذر حفظ حالة ربط الدفع. أعد المحاولة قبل تشغيل أي حملة.', 'The billing-link state could not be saved. Try again before turning on any campaign.'],
+  google_response_invalid: ['وصل رد غير مفهوم من Google. لم تُرسل طلباً مكرراً؛ تحقق مرة أخرى.', 'Google returned an unreadable response. No duplicate request was sent; check again.'],
+  google_request_refused: ['رفضت Google الطلب. راجع صلاحيات الحساب والدفع ثم أعد المحاولة.', 'Google refused the request. Review account and billing access, then try again.'],
+  google_unavailable: ['تعذر الوصول إلى Google الآن. أعد المحاولة بعد قليل.', 'Google could not be reached now. Try again shortly.'],
+  egress_refused: ['منعت إعدادات الأمان هذا الطلب. تواصل مع وصل؛ لم يتغير شيء.', 'Security settings refused this request. Contact Wassel; nothing changed.'],
+  campaign_unavailable: ['تعذر قراءة حملات Google الآن. أعد المحاولة.', 'Google campaigns could not be read now. Try again.'],
+  campaign_not_found: ['لم تعد حملة Google هذه موجودة في القائمة. حدّث الصفحة.', 'This Google campaign is no longer in the list. Refresh the page.'],
+  campaign_not_readable: ['لا يمكنك استخدام حملة وصل هذه. اختر حملة تملك صلاحية قراءتها.', 'You cannot use this Wassel campaign. Choose one you can read.'],
+  campaign_state_unclear: ['نتيجة تشغيل سابقة غير مؤكدة. تحقق من الحالة في Google؛ لن ترسل وصل أمر تشغيل مكرراً.', 'An earlier enable has an unclear outcome. Check its state in Google; Wassel will not send a duplicate enable.'],
+  enable_refused: ['رفضت Google تشغيل الحملة، وألغت وصل الحجز. راجع صلاحيات الحساب والدفع قبل المحاولة مرة أخرى.', 'Google refused to turn on the campaign, and Wassel released the hold. Review account and billing access before trying again.'],
+  enable_unconfirmed: ['لم تتأكد نتيجة التشغيل، والحجز ما زال قائماً. تحقق في Google؛ لم تُرسل وصل أمر تشغيل ثانياً.', 'The enable outcome is unclear, and the wallet hold is still in place. Check at Google; Wassel did not send a second enable.'],
+  pause_unconfirmed: ['لم تتأكد نتيجة الإيقاف. تحقق من الحالة في Google قبل أي تشغيل آخر.', 'The pause outcome is unclear. Check the campaign in Google before turning anything else on.'],
+  hold_required: ['لم يُفتح حجز الميزانية المطلوب، فلم تُشغّل الحملة.', 'The required budget hold was not opened, so the campaign was not turned on.'],
+  hold_closed: ['انتهت هذه الحملة وسُوّي إنفاقها. أنشئ حملة جديدة بدلاً من إعادة تشغيلها.', 'This campaign has ended and its spend was settled. Create a new campaign instead of turning it back on.'],
+  hold_not_found: ['لا يوجد حجز مفتوح لهذه الحملة لتحديث أرقامها.', 'This campaign has no open hold to update.'],
+  hold_unavailable: ['تعذر قراءة حجز الحملة. أعد المحاولة.', 'The campaign hold could not be read. Try again.'],
+  managed_holds_disabled: ['حجوز ميزانية الإعلانات التي تدفعها وصل غير مفعّلة بعد، فلم تُشغّل الحملة.', 'Wallet holds for Wassel-paid ads are not switched on, so the campaign was not turned on.'],
+  platform_billing_unavailable: ['تسوية إنفاق Google غير متاحة بعد، فلم تُشغّل الحملة.', 'Google spend settlement is not available yet, so the campaign was not turned on.'],
+  wallet_insufficient: ['رصيد المحفظة لا يكفي لحجز الميزانية مع رسوم وصل. اشحن المحفظة ثم أعد المحاولة.', 'The wallet does not have enough for the budget plus Wassel’s fee. Top it up, then try again.'],
+  wallet_unavailable: ['تعذر الوصول إلى محفظة الإعلانات. لم تُشغّل الحملة؛ أعد المحاولة.', 'The advertising wallet could not be reached. The campaign was not turned on; try again.'],
+  connection_mode_unavailable: ['تعذر التحقق من الجهة التي تدفع للمنصة، فلم تُشغّل الحملة.', 'The platform payer could not be verified, so the campaign was not turned on.'],
+  campaign_binding_required: ['تجاوز الإنفاق الميزانية ولا يمكن إيقاف الحملة قبل ربط معرّفها. تواصل مع وصل.', 'Spend exceeded budget, but the campaign cannot be paused until its id is linked. Contact Wassel.'],
+  invalid_lifetime_budget: ['أدخل ميزانية كاملة موجبة بالريال السعودي وبحد أقصى منزلتين عشريتين.', 'Enter a positive lifetime budget in SAR with at most two decimal places.'],
+  campaign_end_required: ['حدد تاريخ انتهاء للحملة قبل تشغيلها.', 'Set a campaign end date before turning it on.'],
+  invalid_daily_spend: ['أرقام الإنفاق اليومية غير صالحة. لم تُسجّل تسوية جديدة.', 'The daily spend figures are invalid. No new settlement was recorded.'],
+  insights_unavailable: ['تعذر حفظ أرقام Google اليومية. أعد التحديث.', 'Google’s daily figures could not be saved. Update again.'],
+  preflight_blocked: ['لم تجتز الحملة فحص الإعلان. راجع النص والرابط قبل تشغيلها.', 'The campaign did not pass the advertising check. Review its copy and landing page before turning it on.'],
+  invalid_request: ['بعض الحقول غير مكتملة أو غير صالحة. راجعها ثم أعد المحاولة.', 'Some fields are incomplete or invalid. Review them and try again.'],
+  invalid_json: ['تعذر قراءة الطلب. أعد تحميل الصفحة ثم حاول مرة أخرى.', 'The request could not be read. Reload the page and try again.'],
+  body_too_large: ['الطلب أكبر من الحد المسموح. اختصر النصوص ثم أعد المحاولة.', 'The request is too large. Shorten the text and try again.'],
+  invalid_route: ['نوع إشعار الرسوم هذا غير متاح.', 'This fee-notice route is not available.'],
+  method_not_allowed: ['هذا الإجراء غير متاح. حدّث الصفحة ثم أعد المحاولة.', 'This action is not available. Refresh the page and try again.'],
+  sign_in_required: ['سجّل الدخول مرة أخرى للمتابعة.', 'Sign in again to continue.'],
+  permission_required: ['لا تملك الصلاحية لهذا الإجراء. اطلبها من مسؤول مساحة العمل.', 'You do not have permission for this action. Ask your workspace administrator.'],
+  backend_unavailable: ['تعذر الوصول إلى مساحة العمل. أعد المحاولة بعد قليل.', 'The workspace could not be reached. Try again shortly.'],
+  network: ['تعذر الوصول إلى الخادم. تحقق من الاتصال ثم أعد المحاولة.', 'The server could not be reached. Check the connection and try again.'],
+  MODULE_NOT_IN_PLAN: ['الإعلانات المدفوعة ليست ضمن باقة شركتك. تواصل مع وصل لإضافتها.', 'Paid ads are not part of your company’s plan. Contact Wassel to add them.'],
+  module_not_in_plan: ['الإعلانات المدفوعة ليست ضمن باقة شركتك. تواصل مع وصل لإضافتها.', 'Paid ads are not part of your company’s plan. Contact Wassel to add them.'],
+  MODULE_STATE_UNAVAILABLE: ['تعذر التحقق من باقة الإعلانات المدفوعة. لم يتغير شيء؛ أعد المحاولة.', 'The paid-ads plan could not be checked. Nothing changed; try again.'],
+};
+
+const GENERIC: Pair = ['لم يكتمل الإجراء. لم تُرسل وصل طلباً مكرراً؛ أعد المحاولة أو تواصل مع الدعم.', 'The action was not completed. Wassel did not send a duplicate request; try again or contact support.'];
+
+export function googleAdsErrorText(error: unknown, ar: boolean): string {
+  const pair = error instanceof GoogleRequestError && error.status === 403 ? REFUSALS.permission_required!
+    : error instanceof GoogleRequestError && error.status === 401 ? REFUSALS.sign_in_required!
+      : error instanceof GoogleRequestError ? REFUSALS[error.code] : undefined;
+  return ar ? (pair ?? GENERIC)[0] : (pair ?? GENERIC)[1];
+}

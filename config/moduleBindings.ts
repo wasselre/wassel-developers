@@ -1162,7 +1162,9 @@ export const modulesConfig = {
         "marketing_spend"
       ],
       "apiPrefixes": [
-        "/api/meta"
+        "/api/meta",
+        "/api/google-ads",
+        "/api/ads-fee-notice"
       ],
       "permissionPrefixes": [
         {
@@ -1178,7 +1180,9 @@ export const modulesConfig = {
         "config/ad-platforms.json",
         "config/ads-billing.json",
         "config/marketing-compliance.json",
-        "config/meta-ads.json"
+        "config/meta-ads.json",
+        "config/google-ads-wassel-pays.json",
+        "config/ads-fee-notice.json"
       ],
       "workerLanes": [
         "metaAdLoop",

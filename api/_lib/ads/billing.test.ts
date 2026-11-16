@@ -2,11 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { assertPreflight } from '../marketingCompliance/assertPreflight.js';
 import { beforeActivate, beforeBudgetIncrease, cancelHold, closeDueHolds, closeHold, recordDailySpend, settleMetaDailyRows, type ActivationBillingInput, type BillingClient } from './billing';
 import { adsHoldsEnabled, adsSettlementEnabled } from '../../../src/lib/isolation/adsBilling.js';
+import { googleCampaignsEnabled } from '../../../src/lib/isolation/googleAdsWasselPays.js';
 
 vi.mock('../marketingCompliance/assertPreflight.js', () => ({ assertPreflight: vi.fn() }));
 vi.mock('../../../src/lib/isolation/adsBilling.js', async importOriginal => {
   const actual = await importOriginal<typeof import('../../../src/lib/isolation/adsBilling.js')>();
   return { ...actual, adsHoldsEnabled: vi.fn(actual.adsHoldsEnabled), adsSettlementEnabled: vi.fn(actual.adsSettlementEnabled) };
+});
+vi.mock('../../../src/lib/isolation/googleAdsWasselPays.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('../../../src/lib/isolation/googleAdsWasselPays.js')>();
+  return { ...actual, googleCampaignsEnabled: vi.fn(actual.googleCampaignsEnabled) };
 });
 
 const input: ActivationBillingInput = {
@@ -38,6 +43,7 @@ beforeEach(() => {
   vi.mocked(assertPreflight).mockClear();
   vi.mocked(adsHoldsEnabled).mockReturnValue(false);
   vi.mocked(adsSettlementEnabled).mockReturnValue(false);
+  vi.mocked(googleCampaignsEnabled).mockReturnValue(false);
   vi.mocked(assertPreflight).mockResolvedValue({ blocked: [], warnings: [] });
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -62,6 +68,30 @@ describe('activation billing', () => {
     await expect(beforeActivate(f.client, { ...input, connectionMode: 'wassel_managed' })).rejects.toMatchObject({
       status: 503, code: 'managed_holds_disabled', message: 'تفعيل الإعلانات المدفوعة من وصل غير مفعّل بعد',
     });
+    expect(f.rpc).not.toHaveBeenCalled();
+  });
+
+  it('requires holds for Wassel-paid Google even though the customer is client-owned', async () => {
+    const f = fake();
+    const google = { ...input, platform: 'google_ads' as const, payer: 'wassel' as const };
+    await expect(beforeActivate(f.client, google)).rejects.toMatchObject({ code: 'managed_holds_disabled' });
+    expect(f.rpc).not.toHaveBeenCalled();
+
+    vi.mocked(adsHoldsEnabled).mockReturnValue(true);
+    await expect(beforeActivate(f.client, google)).rejects.toMatchObject({ code: 'platform_billing_unavailable' });
+    expect(f.rpc).not.toHaveBeenCalled();
+
+    vi.mocked(googleCampaignsEnabled).mockReturnValue(true);
+    const held = fake({ responses: { app_ad_hold_open: { ok: true, hold_id: 'google-hold', amount_held: 130, mode: 'wallet' } } });
+    await expect(beforeActivate(held.client, google)).resolves.toMatchObject({ holdId: 'google-hold', amountHeld: 130 });
+    expect(held.rpc).toHaveBeenCalledWith('app_ad_hold_open', {
+      p_platform: 'google_ads', p_campaign_ref: 'campaign-1', p_lifetime_budget: 100, p_ends_at: input.endsAt,
+    });
+  });
+
+  it('keeps a client-paid client-owned Google account on the existing no-hold behavior', async () => {
+    const f = fake();
+    await expect(beforeActivate(f.client, { ...input, platform: 'google_ads', payer: 'client' })).resolves.toBeNull();
     expect(f.rpc).not.toHaveBeenCalled();
   });
 

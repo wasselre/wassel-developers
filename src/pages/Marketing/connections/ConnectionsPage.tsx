@@ -17,6 +17,7 @@ import MetaAdAccountPicker, { type PickerSummary } from './MetaAdAccountPicker';
 import { useModules } from '@/lib/modules/useModules';
 import { HEALTH_DETAIL_GOOGLE_READD, HEALTH_DETAIL_GOOGLE_READD_NOT_LISTED, healthDetailText } from '@/lib/socialConnections/healthDetails';
 import GoogleAdsAccountChoice from './GoogleAdsAccountChoice';
+import GoogleAdsBillingLink from './GoogleAdsBillingLink';
 import EraseConnectionData, { EraseConnectionNotice, eraseGoneText } from '@/components/platformData/EraseConnectionData';
 import { accountDisplayName, accountKindLabel, CONNECTION_CARDS, accountCount, cardAccounts, cardStatus, orderedConnectionCards, platformLabel, splitRevoked, type ConnectionCardDefinition } from './model';
 
@@ -447,8 +448,11 @@ export default function ConnectionsPage() {
     {rows && showAdAccountPicker && metaCard && <MetaAdAccountPicker key={`meta-${pickerKey}`} ar={ar} canManage={canManage}
       onReconnect={() => void connect(metaCard)} reconnecting={busy === 'connect:meta'}
       onChanged={() => void load()} onSummary={onPickerSummary} />}
-    {rows && showGoogleAccountChoice && googleCard && <GoogleAdsAccountChoice key={`google-${pickerKey}`} ar={ar} canManage={canManage}
-      onReconnect={() => void connect(googleCard)} onChanged={() => void load()} />}
+    {rows && showGoogleAccountChoice && googleCard && <>
+      <GoogleAdsAccountChoice key={`google-${pickerKey}`} ar={ar} canManage={canManage}
+        onReconnect={() => void connect(googleCard)} onChanged={() => void load()} />
+      {serviceOn('/api/google-ads') && <GoogleAdsBillingLink ar={ar} />}
+    </>}
     <ConfirmModal
       open={Boolean(disconnecting)}
       title={text('فصل هذا الحساب؟', 'Disconnect this account?')}

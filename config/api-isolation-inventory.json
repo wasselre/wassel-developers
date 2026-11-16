@@ -64,6 +64,8 @@
     "api/billing/confirm.ts",
     "api/billing/moyasar-webhook.ts",
     "api/billing/subscriptions.ts",
-    "api/fleet/monitor.ts"
+    "api/fleet/monitor.ts",
+    "api/ads-fee-notice.ts",
+    "api/google-ads.ts"
   ]
 }

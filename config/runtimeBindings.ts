@@ -362,3 +362,14 @@ export const studioBrochures = {
     "https://api.anthropic.com"
   ]
 };
+
+export const googleAdsWasselPays = {
+  "campaignsEnabled": false,
+  "wasselBillingEnabled": false
+};
+
+export const adsFeeNotice = {
+  "enabled": false,
+  "version": "2026-11-16",
+  "termsUrl": "https://wassel.re/terms"
+};

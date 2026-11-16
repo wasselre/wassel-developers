@@ -1,0 +1,165 @@
+/**
+ * Reads a set of uploaded files into review rows, in the browser. Code reads every page it can
+ * (pdf.js text, drawings, Excel); only pages code cannot read go to the AI, one at a time, and
+ * one-home plans get a room count by kind. Progress is reported after every page, so a long
+ * file fills the table as it goes. A refusal from the company's switch, plan or AI budget stops
+ * the AI steps for the rest of the run; the pages code read are still proposed.
+ */
+import { fuse, type SourcePage } from './core/fuse';
+import { readPdf, type PageResult, type VisionCounts, type VisionUnit } from './core/pipeline';
+import { pageJpeg, readerStep, ReaderStepError } from './api';
+import { proposalsToRows, type ReadContext } from './apply';
+import { loadSheets, sheetPreview, sheetRows, type SheetMapping } from './sheet';
+import { UNREAD_EXTENSIONS, type ReaderFileState, type ReaderRow } from './rows';
+import type { WashroomCounts } from './rules';
+
+interface PageReadAnswer {
+  document_type: string;
+  summary: string;
+  fields: { field_name: string; printed_label: string; value: string; confidence: string }[];
+  units: (VisionUnit & { price_includes_tax: boolean | null })[];
+}
+interface RoomCountAnswer {
+  is_floor_plan: boolean; bedrooms: number; full_bathrooms: number; ensuite_bathrooms: number; guest_toilets: number; maid_bathrooms: number;
+  kitchens: number; living_rooms: number; maid_rooms: number; balconies: number; notes: string;
+}
+
+export interface RunProgress { files: ReaderFileState[]; rows: ReaderRow[]; stopped: string | null }
+export interface RunResult extends RunProgress {
+  /** Page pictures for the evidence close-ups, by `file name:page`. */
+  pictures: Map<string, Blob>;
+  /** What the AI read off licences and other papers, by file name. */
+  documents: { fileName: string; page: number; type: string; fields: PageReadAnswer['fields'] }[];
+}
+
+const KIND_OF_DOCUMENT: Record<string, PageResult['kind']> = { price_list: 'price_list', brochure: 'brochure', floor_plan: 'floor_plan', availability: 'price_list', other: 'unknown' };
+const IMAGE = /\.(jpe?g|png|webp)$/i;
+const SHEET = /\.(xlsx|xls|csv)$/i;
+const PDF = /\.pdf$/i;
+const MM_PER_POINT = 25.4 / 72;
+
+const extOf = (name: string): string => (name.match(/\.[^.]+$/)?.[0] ?? '').toLowerCase();
+
+/** One home's plan: a unit layout, or a floor plan of one level that names at most one unit. */
+const oneHome = (p: PageResult): boolean => p.kind === 'unit_layout' || (p.kind === 'floor_plan' && p.floor?.level !== 'all' && (p.units?.length ?? 0) <= 1 && (p.visionUnits?.length ?? 0) <= 1);
+
+export async function readFiles(input: {
+  projectId: string;
+  files: File[];
+  ar: boolean;
+  signal?: AbortSignal;
+  onProgress?: (progress: RunProgress) => void;
+}): Promise<RunResult> {
+  const { projectId, ar, signal } = input;
+  const states: ReaderFileState[] = input.files.map((f) => ({ name: f.name, kind: UNREAD_EXTENSIONS.includes(extOf(f.name)) ? 'unread' : SHEET.test(f.name) ? 'sheet' : IMAGE.test(f.name) ? 'image' : PDF.test(f.name) ? 'pdf' : 'unread',
+    pages: 0, done: 0, aiPages: 0, failed: [], status: 'waiting' }));
+  const pictures = new Map<string, Blob>();
+  const documents: RunResult['documents'] = [];
+  const sources: SourcePage[] = [];
+  const sheetRowsAll: ReaderRow[] = [];
+  const ctx: ReadContext = { files: [], washrooms: new Map(), taxIncluded: new Set() };
+  let stopped: string | null = null;
+  let rows: ReaderRow[] = [];
+
+  const rebuild = (): void => {
+    rows = [...proposalsToRows(fuse(sources), ctx), ...sheetRowsAll];
+    input.onProgress?.({ files: states.map((s) => ({ ...s, failed: [...s.failed] })), rows, stopped });
+  };
+
+  /** One AI step; a refusal that stops the run is remembered, any other failure only skips the page. */
+  const ai = async <T>(state: ReaderFileState, page: number | null, body: Record<string, unknown>): Promise<T | null> => {
+    if (stopped) return null;
+    try {
+      return await readerStep<T>({ projectId, ...body }, ar, signal);
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      const message = err instanceof Error ? err.message : String(err);
+      if (err instanceof ReaderStepError && err.stopsRun) stopped = message;
+      else state.failed.push({ page, message });
+      return null;
+    }
+  };
+
+  const readPicture = async (state: ReaderFileState, fileId: string, page: PageResult, png: Blob): Promise<void> => {
+    const jpeg = await pageJpeg(png);
+    if (page.needsVision) {
+      const read = await ai<PageReadAnswer>(state, page.pageNumber, { action: 'read_page', image: jpeg.base64, mediaType: 'image/jpeg' });
+      if (read) {
+        state.aiPages += 1;
+        page.visionUnits = read.units;
+        page.kind = KIND_OF_DOCUMENT[read.document_type] ?? 'legal';
+        page.needsVision = false;
+        for (const u of read.units) if (u.price_includes_tax) ctx.taxIncluded.add(`${fileId}:${page.pageNumber}:${u.printed_row}`);
+        if (read.fields.length) documents.push({ fileName: state.name, page: page.pageNumber, type: read.document_type, fields: read.fields });
+      }
+    } else if (oneHome(page) && !page.unit?.model && page.inventory.routes.includes('text') && page.inventory.imageCover >= 0.2) {
+      // A plan page with text and a large picture whose text gave no model name (owner's test, 16 Nov): the AI names it.
+      const read = await ai<PageReadAnswer>(state, page.pageNumber, { action: 'read_page', image: jpeg.base64, mediaType: 'image/jpeg' });
+      if (read) { state.aiPages += 1; page.visionUnits = read.units.slice(0, 1); }
+    }
+    if (oneHome(page)) {
+      const count = await ai<RoomCountAnswer>(state, page.pageNumber, { action: 'count_rooms', image: jpeg.base64, mediaType: 'image/jpeg' });
+      if (count?.is_floor_plan) {
+        const washrooms: WashroomCounts = { full: count.full_bathrooms, ensuite: count.ensuite_bathrooms, guest: count.guest_toilets, maid: count.maid_bathrooms };
+        ctx.washrooms.set(`${fileId}:${page.pageNumber}`, washrooms);
+        const counts: VisionCounts = { bedrooms: count.bedrooms, bathrooms: washrooms.full + washrooms.guest, kitchens: count.kitchens, living_rooms: count.living_rooms,
+          maid_rooms: count.maid_rooms, balconies: count.balconies, notes: count.notes };
+        page.visionCounts = counts;
+      }
+    }
+  };
+
+  for (const [index, file] of input.files.entries()) {
+    const state = states[index]!;
+    if (state.kind === 'unread') { state.status = 'not_read'; rebuild(); continue; }
+    const fileId = `f${String(index).padStart(3, '0')}`;
+    ctx.files.push({ fileId, fileName: file.name });
+    state.status = 'reading';
+    rebuild();
+    try {
+      if (state.kind === 'sheet') {
+        const sheets = await loadSheets(file);
+        state.pages = 1;
+        const mapping = await ai<SheetMapping>(state, null, { action: 'map_sheet', preview: sheetPreview(file.name, sheets) });
+        if (mapping) sheetRowsAll.push(...sheetRows(file.name, sheets, mapping));
+        state.done = 1;
+      } else if (state.kind === 'image') {
+        const bitmap = await createImageBitmap(file);
+        const page = { pageNumber: 1, kind: 'unknown', needsVision: true, visionReason: 'unknown_page', scale: null, layout: null, floor: null, site: null,
+          inventory: { pageNumber: 1, widthMm: bitmap.width * MM_PER_POINT, heightMm: bitmap.height * MM_PER_POINT, chars: 0, arabicChars: 0, segments: 0, imageCover: 1, layerCount: 0, routes: ['vision'] } } as unknown as PageResult;
+        bitmap.close();
+        state.pages = 1;
+        pictures.set(`${file.name}:1`, file);
+        await readPicture(state, fileId, page, file);
+        sources.push({ fileId, page, fileName: file.name, pageCount: 1 });
+        state.done = 1;
+      } else {
+        const images = new Map<number, Blob>();
+        const result = await readPdf(new Uint8Array(await file.arrayBuffer()), {
+          onImage: (n, png) => { images.set(n, png); pictures.set(`${file.name}:${n}`, png); },
+          onPage: (done, total) => { state.pages = total; state.done = Math.floor(done / 2); rebuild(); },
+        });
+        // Code has read every page; now the AI steps, page by page, with the table filling as they finish.
+        state.pages = result.pages.length;
+        for (const page of result.pages) {
+          if (signal?.aborted) throw new DOMException('stopped', 'AbortError');
+          const png = images.get(page.pageNumber);
+          if (png) await readPicture(state, fileId, page, png);
+          sources.push({ fileId, page, fileName: file.name, pageCount: result.inventory.pageCount });
+          state.done += 1;
+          rebuild();
+        }
+        state.done = state.pages;
+      }
+      state.status = 'read';
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      state.status = 'failed';
+      state.failed.push({ page: null, message: ar ? 'تعذرت قراءة هذا الملف. قد يكون تالفًا أو محميًا بكلمة مرور.' : 'This file could not be read. It may be damaged or password-protected.' });
+      console.error('[reader] file failed', file.name, err);
+    }
+    rebuild();
+  }
+  rebuild();
+  return { files: states, rows, stopped, pictures, documents };
+}

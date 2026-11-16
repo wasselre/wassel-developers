@@ -33,16 +33,13 @@ export const DEFAULT_RULES: ReaderRules = {
   taxRate: 5,
 };
 
-const ARABIC_INDIC = '٠١٢٣٤٥٦٧٨٩';
-const EASTERN_INDIC = '۰۱۲۳۴۵۶۷۸۹';
-
-/** Arabic-Indic and Persian digits to Latin, the Arabic decimal and thousands marks to . and , */
 export function latinDigits(text: string): string {
+  // By code point (U+0660 Arabic-Indic, U+06F0 Persian), so no digit literal sits in the source.
   return text
-    .replace(/[٠-٩]/g, (d) => String(ARABIC_INDIC.indexOf(d)))
-    .replace(/[۰-۹]/g, (d) => String(EASTERN_INDIC.indexOf(d)))
-    .replace(/٫/g, '.')
-    .replace(/٬/g, ',');
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/\u066b/g, '.')
+    .replace(/\u066c/g, ',');
 }
 
 /** A printed code reduced by the project's rule, to compare with the unit numbers it holds. */

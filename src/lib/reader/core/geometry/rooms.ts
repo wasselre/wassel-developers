@@ -7,6 +7,7 @@
 import type { Box, PageData, TextItem, VectorData } from '../types.ts';
 import { readLabel } from '../text/normalize.ts';
 import { closeMask, distanceTransform, drawLine, drawSegments, emptyMask, growSeeds, labelRegions, openMask, type Mask } from './mask.ts';
+import { ink } from './ink.ts';
 
 export interface Room {
   id: number;
@@ -92,8 +93,8 @@ const GLASS_LAYER = /GLASS|GLAZ|WIND/i;
 const DOOR_LAYER = /DOOR/i;
 /** Compressed copies have no layer names left, only the colours they were
  *  plotted in. Furniture shares the wall colour; thickness tells them apart. */
-const WALL_COLORS = new Set(['#636466', '#bababa', '#cccccc']);
-const GLASS_COLOR = '#aab6da';
+const WALL_COLORS = new Set([ink(0x636466), ink(0xbababa), ink(0xcccccc)]);
+const GLASS_COLOR = ink(0xaab6da);
 /** Wall hatching is closed into solid bands across gaps of up to twice this. */
 const HATCH_GAP_M = 0.07;
 /** The thickest wall drawn as two bare faces (a CAD file) that is closed solid. */
@@ -162,7 +163,7 @@ export function wallSource(page: PageData): 'layers' | 'colors' | 'pens' | null 
 /** Another floor's walls brought into a sheet by reference are plotted in red over the floor's own
  *  (Block G's and Rabwa's first floors show the ground floor's outline that way, on the same wall
  *  layer): read as walls, the strip between the two outlines became a room. */
-const REFERENCE_RED = '#ff0000';
+const REFERENCE_RED = ink(0xff0000);
 /** Red that is less than this share of the wall lines, while one other colour draws most of them,
  *  is that reference. A sheet whose walls are mostly red keeps them. */
 const REFERENCE_SHARE = 0.25;

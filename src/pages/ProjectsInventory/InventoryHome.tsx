@@ -104,7 +104,7 @@ export default function InventoryHome() {
   const detailId = params.get("detail");
   const detail = views.find((v) => v.id === detailId);
   const requestedTab = params.get("tab");
-  const projectTab: ProjectTab = requestedTab === "files" || requestedTab === "units" ? requestedTab : "overview";
+  const projectTab: ProjectTab = requestedTab === "files" || requestedTab === "units" || requestedTab === "reader" ? requestedTab : "overview";
   const projectUnits = (id: string) => units.filter((u) => linkedId(u.data.project_id) === id);
 
   // Each section names the PAGE_GRANTS page that opens it (scripts/product/check-access.mjs reads this list).

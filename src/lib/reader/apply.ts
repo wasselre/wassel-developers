@@ -1,0 +1,199 @@
+/**
+ * From what the reader read to the review table: the fuser's proposals become rows, and the
+ * project's rules are applied (floors in the app's spellings, codes matched or numbered,
+ * bathrooms by the project's kinds, both prices). Applying again after a rule changes keeps
+ * every value the person typed.
+ */
+import type { Evidence } from './core/types';
+import type { Proposal } from './core/fuse';
+import { openFlags, REVIEW_NOTES, QUIET_NOTES, type UnitData } from './core/shared/model';
+import { bathroomsFrom, bothPrices, floorToken, matchUnit, numberUnits, type ExistingUnit, type ReaderRules, type WashroomCounts } from './rules';
+import { ROW_FIELDS, type ReaderRow, type RowField, type RowSource, type RowStatus, type RowValues } from './rows';
+
+/** The app's unit kinds; shops and offices are read but are not among them yet. */
+export const APP_UNIT_TYPES = ['شقة', 'دور', 'فيلا', 'تاون هاوس', 'دبلكس', 'بنتهاوس'] as const;
+
+/** The floor in the app's own spellings: «ارضي», a plain number, «الروف»; anything else is kept and flagged. */
+export function appFloor(floor: string | null): { value: string | null; known: boolean } {
+  if (!floor) return { value: null, known: true };
+  const token = floorToken(floor);
+  if (token === 'G') return { value: 'ارضي', known: true };
+  if (token === 'R') return { value: 'الروف', known: true };
+  if (/^\d+$/.test(token)) return { value: String(Number(token)), known: Number(token) >= 1 && Number(token) <= 23 };
+  return { value: floor, known: false };
+}
+
+export interface FileRef { fileId: string; fileName: string }
+export interface ReadContext {
+  files: FileRef[];
+  /** Washroom kinds the AI counted, by `fileId:page`. */
+  washrooms: Map<string, WashroomCounts>;
+  /** AI-read rows whose price says it includes tax, by `fileId:page:printed row`. */
+  taxIncluded: Set<string>;
+}
+
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : typeof v === 'number' ? String(v) : null);
+
+function sourceOf(e: Evidence | undefined, files: Map<string, string>): RowSource | undefined {
+  if (!e) return undefined;
+  const w = e.pageWidth ?? 0;
+  const h = e.pageHeight ?? 0;
+  const box = e.box && w > 0 && h > 0 ? { x0: e.box.x0 / w, y0: e.box.y0 / h, x1: e.box.x1 / w, y1: e.box.y1 / h } : null;
+  const route = e.route === 'vision' ? 'ai' : e.route === 'vector' || e.measured ? 'drawing' : 'text';
+  return { fileName: files.get(e.fileId ?? '') ?? '', page: e.page, box, approximate: route === 'ai', printed: e.printed, route };
+}
+
+const FIELD_OF: Partial<Record<RowField, (keyof UnitData)[]>> = {
+  code: ['developer_unit_code', 'unit_number'], building: ['building_number'], floor: ['floor'], model: ['unit_model'], kind: ['unit_type'],
+  bedrooms: ['bedrooms'], bathrooms: ['bathrooms'], area: ['unit_area'], priceBeforeTax: ['total_price'], status: ['unit_status'],
+};
+
+/** The fuser's proposals as review rows, before the project's rules. */
+export function proposalsToRows(proposals: readonly Proposal[], ctx: ReadContext): ReaderRow[] {
+  const names = new Map(ctx.files.map((f) => [f.fileId, f.fileName]));
+  return proposals.map((p) => {
+    const d = p.data;
+    const sources: ReaderRow['sources'] = {};
+    for (const field of ROW_FIELDS) {
+      const keys = FIELD_OF[field] ?? [];
+      const ev = keys.map((k) => p.evidence[k as string]?.[0]).find(Boolean);
+      const s = sourceOf(ev, names);
+      if (s) sources[field] = s;
+    }
+    // The row as a whole: its code's spot, else its area's, else anything read.
+    sources.row = sources.code ?? sources.area ?? sources.priceBeforeTax ?? Object.values(sources)[0];
+    const planRef = typeof d.unit_plan_ref === 'string' ? d.unit_plan_ref : null;
+    const pageKey = planRef ?? (sources.row ? `${[...names].find(([, n]) => n === sources.row!.fileName)?.[0] ?? ''}:${sources.row.page}` : '');
+    const washrooms = ctx.washrooms.get(pageKey) ?? null;
+    const priceSource = p.evidence.total_price?.[0];
+    const taxed = !!priceSource && priceSource.route === 'vision' && ctx.taxIncluded.has(`${priceSource.fileId}:${priceSource.page}:${priceSource.printed}`);
+    const price = num(d.total_price);
+    const status = d.unit_status === 'available' || d.unit_status === 'reserved' || d.unit_status === 'sold' ? d.unit_status : null;
+    const values: RowValues = {
+      code: str(d.developer_unit_code) ?? str(d.unit_number),
+      building: str(d.building_number),
+      floor: str(d.floor),
+      model: str(d.unit_model),
+      kind: str(d.unit_type),
+      bedrooms: num(d.bedrooms),
+      bathrooms: num(d.bathrooms),
+      area: num(d.unit_area),
+      priceBeforeTax: taxed ? null : price,
+      priceWithTax: taxed ? price : null,
+      status: status as RowStatus,
+    };
+    const measured = Object.entries(p.evidence).filter(([, ev]) => ev.some((e) => e.measured)).map(([k]) => k);
+    const calculated: RowField[] = measured.includes('unit_area') ? ['area'] : [];
+    const notes = p.conflicts.filter((c) => REVIEW_NOTES.has(c) && !QUIET_NOTES.has(c));
+    const flags = openFlags(p.conflicts, d);
+    return { key: p.naturalKey, values, calculated, sources, washrooms, notes, flags, unitId: null, ambiguousMatch: false, changes: {}, include: true, edits: {} };
+  });
+}
+
+export interface ExistingUnitFull extends ExistingUnit {
+  data: Record<string, unknown>;
+}
+
+/** A unit's stored values in the review table's terms, to show what a row would change. */
+export function storedValues(data: Record<string, unknown>): RowValues {
+  return {
+    code: str(data.developer_unit_code) ?? str(data.unit_number),
+    building: str(data.building_number),
+    floor: str(data.floor),
+    model: str(data.unit_model),
+    kind: str(data.unit_type),
+    bedrooms: num(data.bedrooms),
+    bathrooms: num(data.bathrooms),
+    area: num(data.unit_area),
+    priceBeforeTax: num(data.total_price),
+    priceWithTax: num(data.price_with_tax),
+    status: (data.unit_status === 'available' || data.unit_status === 'reserved' || data.unit_status === 'sold' ? data.unit_status : null) as RowStatus,
+  };
+}
+
+/** Flags a person must settle before a row can be saved. */
+export function blockingFlags(row: ReaderRow): string[] {
+  const out = [...row.flags];
+  const v = { ...row.values, ...row.edits };
+  if (row.ambiguousMatch) out.push('code_matches_two_units');
+  if (!row.unitId) {
+    // The owner's rule from Studio: never a new unit without area, price, bedrooms and kind.
+    if (v.area === null) out.push('missing_area');
+    if (v.priceBeforeTax === null && v.priceWithTax === null) out.push('missing_price');
+    if (v.bedrooms === null) out.push('missing_bedrooms');
+    if (!v.kind) out.push('missing_kind');
+  }
+  if (v.kind && !(APP_UNIT_TYPES as readonly string[]).includes(v.kind)) out.push('kind_not_in_list');
+  return [...new Set(out)];
+}
+
+/** Applies the project's rules to every row; values the person typed stay. */
+export function applyRules(rows: readonly ReaderRow[], rules: ReaderRules, existing: readonly ExistingUnitFull[]): ReaderRow[] {
+  const takenCodes = new Set<string>(existing.map((u) => u.code).filter((c): c is string => !!c));
+  for (const r of rows) if (r.values.code) takenCodes.add(r.values.code);
+  const needCode = rows.filter((r) => !r.values.code && !r.edits.code);
+  const generated = numberUnits(needCode.map((r) => ({ building: r.edits.building ?? r.values.building, floor: r.edits.floor ?? r.values.floor, model: r.edits.model ?? r.values.model })), rules, takenCodes);
+  const generatedByKey = new Map(needCode.map((r, i) => [r.key, generated[i]!]));
+  return rows.map((row) => {
+    const values: RowValues = { ...row.values };
+    const calculated = new Set<RowField>(row.calculated.filter((f) => f !== 'priceBeforeTax' && f !== 'priceWithTax' && f !== 'code'));
+    const flags = row.flags.filter((f) => f !== 'floor_not_in_list');
+    const floor = appFloor(values.floor);
+    values.floor = floor.value;
+    if (!floor.known) flags.push('floor_not_in_list');
+    if (!values.code && generatedByKey.has(row.key)) {
+      values.code = generatedByKey.get(row.key)!;
+      calculated.add('code');
+    }
+    if (row.washrooms && !(row.sources.bathrooms?.route === 'text' || row.sources.bathrooms?.route === 'sheet' || row.sources.row?.route === 'sheet')) {
+      values.bathrooms = bathroomsFrom(row.washrooms, rules.bathroomKinds);
+    }
+    const prices = bothPrices(values.priceBeforeTax, values.priceWithTax, rules.taxRate);
+    values.priceBeforeTax = prices.beforeTax;
+    values.priceWithTax = prices.withTax;
+    if (prices.calculated === 'before') calculated.add('priceBeforeTax');
+    if (prices.calculated === 'with') calculated.add('priceWithTax');
+    const merged = { ...values, ...row.edits };
+    const match = merged.code && !calculated.has('code') ? matchUnit(merged.code, merged.building, existing, rules) : { unit: null, ambiguous: false };
+    const unit = match.unit ? existing.find((u) => u.id === match.unit!.id) ?? null : null;
+    const changes: ReaderRow['changes'] = {};
+    if (unit) {
+      const before = storedValues(unit.data);
+      for (const field of ROW_FIELDS) {
+        if (field === 'code') continue;
+        const to = merged[field];
+        if (to !== null && to !== undefined && to !== before[field]) changes[field] = { from: before[field], to };
+      }
+    }
+    return { ...row, values, calculated: [...calculated], flags, unitId: unit?.id ?? null, ambiguousMatch: match.ambiguous, changes };
+  });
+}
+
+/** The unit data a confirmed row saves, merged over the unit it updates (if any). */
+export function unitDataOf(row: ReaderRow, projectId: string, base: Record<string, unknown> = {}): Record<string, unknown> {
+  const v = { ...row.values, ...row.edits };
+  const data: Record<string, unknown> = { ...base, project_id: projectId };
+  const set = (key: string, value: unknown): void => { if (value !== null && value !== undefined && value !== '') data[key] = value; };
+  if (v.code && !row.unitId) {
+    if (/^\d+$/.test(v.code)) data.unit_number = Number(v.code);
+    else data.developer_unit_code = v.code;
+  }
+  set('building_number', v.building);
+  set('floor', v.floor);
+  set('unit_model', v.model);
+  set('unit_type', v.kind);
+  set('bedrooms', v.bedrooms);
+  set('bathrooms', v.bathrooms);
+  set('unit_area', v.area);
+  set('total_price', v.priceBeforeTax);
+  set('price_with_tax', v.priceWithTax);
+  // A status is saved only when the file stated it; a new unit's otherwise stays for a person to set.
+  set('unit_status', v.status);
+  if (row.washrooms) {
+    data.full_bathrooms = row.washrooms.full;
+    data.guest_toilets = row.washrooms.guest;
+    data.maid_bathrooms = row.washrooms.maid;
+  }
+  return data;
+}

@@ -15,6 +15,8 @@ import { buildUnitsTablePdf, unitsPdfFilename } from '@/lib/projects/unitsPdf';
 import { downloadPdf, type ChatPdfContext } from '@/lib/projects/sendPdfToChat';
 import SendUnitsPdfModal from '@/pages/Chats/components/SendUnitsPdfModal';
 import UnitDrawer from './UnitDrawer';
+import RecordFormModal from '@/pages/Records/components/RecordFormModal';
+import { useHas } from '@/lib/access/useAccess';
 import UnitCompareModal from './UnitCompareModal';
 import UnitFilterPrefsPrompt from './UnitFilterPrefsPrompt';
 import { useApplyViewScope } from '@/hooks/usePermission';
@@ -113,6 +115,9 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
   // so a status change that no longer matches the active filter doesn't yank
   // the drawer shut) keeps the drawer live.
   const [drawerUnitId, setDrawerUnitId] = useState<string | null>(initialUnitId ?? null);
+  // Editing a unit from its drawer (P0 audit: the workspace had no way to edit one); projects.edit opens it.
+  const canEditUnits = useHas('inventory', 'projects.edit');
+  const [editUnitId, setEditUnitId] = useState<string | null>(null);
   const [compareOpen, setCompareOpen] = useState(false);
   // "Save to client options" (only when a client is in context). Which unit is
   // mid-save, and this client's already-saved unit options → status, so a saved
@@ -638,8 +643,12 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
                   ? 'saved'
                   : 'idle'
         }
+        onEdit={canEditUnits && drawerUnit && unitsModel?.id ? () => { setEditUnitId(drawerUnit.id); setDrawerUnitId(null); } : undefined}
         onClose={() => setDrawerUnitId(null)}
       />
+      {editUnitId && unitsModel?.id && (
+        <RecordFormModal modelId={unitsModel?.id} recordId={editUnitId} onClose={() => { setDrawerUnitId(editUnitId); setEditUnitId(null); }} />
+      )}
       <UnitCompareModal open={compareOpen} onClose={() => setCompareOpen(false)} units={selectedUnits} projectName={projectName} isAr={isAr} />
 
       {/* Send/Download the units table PDF (chat context). Mounted only while

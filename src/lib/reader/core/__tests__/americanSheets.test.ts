@@ -7,6 +7,7 @@ import { readUnitSheet, textLines } from '../extract/unitSheet.ts';
 import { classifyPage, inventoryOf } from '../classify.ts';
 import type { TextItem } from '../types.ts';
 import { box, pageOf, text, vectorOf } from './helpers.ts';
+import { ink } from '../geometry/ink.ts';
 
 type Segment = [number, number, number, number, string, string, number?];
 const METERS_PER_FOOT = 0.3048;
@@ -23,9 +24,9 @@ function revitDimension(label: string, metres: number, x0: number, y: number, k:
   const length = metres * k;
   const x1 = x0 + length;
   const lines: Segment[] = [
-    [x0 - 7, y, x1 + 7, y, '', '#000000', 0.5],
-    [x0, y - 4, x0, y + 4, '', '#000000', 0.5],
-    [x1, y - 4, x1, y + 4, '', '#000000', 0.5],
+    [x0 - 7, y, x1 + 7, y, '', ink(0x000000), 0.5],
+    [x0, y - 4, x0, y + 4, '', ink(0x000000), 0.5],
+    [x1, y - 4, x1, y + 4, '', ink(0x000000), 0.5],
     ...extra,
   ];
   return { lines, label: at(label, (x0 + x1) / 2 - 16, y - 17, 32, 10, 10) };
@@ -64,7 +65,7 @@ describe('a scale from black Revit dimension lines', () => {
     revitDimension(`8' - 4"`, feet(8, 4), 100, 220, k),
     revitDimension(`20' - 0"`, feet(20), 100, 280, k),
     // The neighbour's extension line stands a wall's width inside this one's end.
-    revitDimension(`6' - 2 1/2"`, feet(6, 2.5), 100, 340, k, [[100 + feet(6, 2.5) * k - 5, 336, 100 + feet(6, 2.5) * k - 5, 344, '', '#000000', 0.5]]),
+    revitDimension(`6' - 2 1/2"`, feet(6, 2.5), 100, 340, k, [[100 + feet(6, 2.5) * k - 5, 336, 100 + feet(6, 2.5) * k - 5, 344, '', ink(0x000000), 0.5]]),
   ];
   const page = pageOf({ text: dims.map((d) => d.label), vector: vectorOf(dims.flatMap((d) => d.lines)) });
 
@@ -80,7 +81,7 @@ describe('a scale from black Revit dimension lines', () => {
   it('pairs a label with the black line under it, never with the white mask behind it', () => {
     const masked = pageOf({
       text: dims.map((d) => d.label),
-      vector: vectorOf([...dims.flatMap((d) => d.lines), ...dims.map((d): Segment => [d.label.box.x0, d.label.box.y1 + 2, d.label.box.x1, d.label.box.y1 + 2, '', '#ffffff', 0.5])]),
+      vector: vectorOf([...dims.flatMap((d) => d.lines), ...dims.map((d): Segment => [d.label.box.x0, d.label.box.y1 + 2, d.label.box.x1, d.label.box.y1 + 2, '', ink(0xffffff), 0.5])]),
     });
     expect(detectScale(masked)!.metersPerPoint * k).toBeCloseTo(1, 3);
   });
@@ -107,7 +108,7 @@ describe('a scale from black Revit dimension lines', () => {
     // Six notes, four of them "8' - 6"", each above a 30 pt fixture edge with ticks at its ends.
     const notes = [`8' - 6"`, `8' - 6"`, `8' - 6"`, `8' - 6"`, `5' - 0"`, `10' - 0"`].map((label, i) => {
       const y = 100 + i * 60;
-      const lines: Segment[] = [[100, y, 130, y, '', '#000000', 0.5], [100, y - 4, 100, y + 4, '', '#000000', 0.5], [130, y - 4, 130, y + 4, '', '#000000', 0.5]];
+      const lines: Segment[] = [[100, y, 130, y, '', ink(0x000000), 0.5], [100, y - 4, 100, y + 4, '', ink(0x000000), 0.5], [130, y - 4, 130, y + 4, '', ink(0x000000), 0.5]];
       return { lines, label: at(label, 99, y - 17, 32, 10, 10) };
     });
     expect(detectScale(pageOf({ text: notes.map((n) => n.label), vector: vectorOf(notes.flatMap((n) => n.lines)) }))).toBeNull();
@@ -142,9 +143,9 @@ describe('walls told apart by pen weight', () => {
   const heavy = 1.2;
   const fine = 0.25;
   const rect = (x0: number, y0: number, x1: number, y1: number, pen: number): Segment[] => [
-    [x0, y0, x1, y0, '', '#000000', pen], [x1, y0, x1, y1, '', '#000000', pen], [x1, y1, x0, y1, '', '#000000', pen], [x0, y1, x0, y0, '', '#000000', pen],
+    [x0, y0, x1, y0, '', ink(0x000000), pen], [x1, y0, x1, y1, '', ink(0x000000), pen], [x1, y1, x0, y1, '', ink(0x000000), pen], [x0, y1, x0, y0, '', ink(0x000000), pen],
   ];
-  const hatch: Segment[] = Array.from({ length: 30 }, (_, i): Segment => [120, 120 + i * 4, 280, 120 + i * 4, '', '#000000', fine]);
+  const hatch: Segment[] = Array.from({ length: 30 }, (_, i): Segment => [120, 120 + i * 4, 280, 120 + i * 4, '', ink(0x000000), fine]);
   const segments: Segment[] = [...rect(100, 100, 300, 250, heavy), ...rect(108, 108, 292, 242, heavy), ...hatch, ...rect(150, 150, 190, 180, fine), ...rect(450, 300, 550, 380, heavy)];
   const page = pageOf({ width: 600, height: 400, text: [at('LIVING', 185, 170, 30, 10)], vector: vectorOf(segments) });
   const metersPerPoint = 0.02;
@@ -174,8 +175,8 @@ describe("another floor's outline drawn in red on the wall layer", () => {
     [x0, y0, x1, y0, 'A-WALL', color], [x1, y0, x1, y1, 'A-WALL', color], [x1, y1, x0, y1, 'A-WALL', color], [x0, y1, x0, y0, 'A-WALL', color],
   ];
   // Two rooms, each wall drawn as two faces; the outline is drawn the same way, 6 pt thick.
-  const walls = [...rect(100, 100, 300, 250, '#636466'), ...rect(108, 108, 292, 242, '#636466'), ...rect(300, 100, 500, 250, '#636466'), ...rect(308, 108, 492, 242, '#636466')];
-  const red = '#ff0000';
+  const walls = [...rect(100, 100, 300, 250, ink(0x636466)), ...rect(108, 108, 292, 242, ink(0x636466)), ...rect(300, 100, 500, 250, ink(0x636466)), ...rect(308, 108, 492, 242, ink(0x636466))];
+  const red = ink(0xff0000);
   const outline: Segment[] = [
     [20, 100, 100, 100, 'A-WALL', red], [26, 106, 100, 106, 'A-WALL', red], [20, 250, 100, 250, 'A-WALL', red], [26, 244, 100, 244, 'A-WALL', red],
     [20, 100, 20, 250, 'A-WALL', red], [26, 106, 26, 244, 'A-WALL', red],

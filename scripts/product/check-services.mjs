@@ -171,7 +171,6 @@ export const BEHIND = {
   '/api/hatif/upload-audio': 'only inside an Automated Call action, which cannot be added',
   '/api/market-intelligence': 'market listings are archived',
   '/api/market-listing/translate': 'market listings are archived',
-  '/api/project-ai': 'callProjectAi has no caller',
   '/api/rega-lookup': 'market listings are archived',
   '/api/send-document': 'only on a generated document, and none can be generated',
   '/api/share-links/revoke': 'only on a share link, and none can be created',

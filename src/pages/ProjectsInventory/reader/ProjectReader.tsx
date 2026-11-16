@@ -1,0 +1,275 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Button } from '@/components/ui/standard/Button';
+import { StatusChip } from '@/components/ui/standard/Chips';
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
+import { DataList, type DataColumn } from '@/components/ui/standard/DataList';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { FileAdder } from '@/components/ui/standard/FileAdder';
+import { Num } from '@/components/ui/standard/Num';
+import { formatDate } from '@/components/ui/standard/dates';
+import { number } from '@/components/ui/standard/format';
+import type { StandardLanguage } from '@/components/ui/standard/language';
+import { useAppStore } from '@/stores/appStore';
+import { applyRules, blockingFlags, type ExistingUnitFull } from '@/lib/reader/apply';
+import { saveReading, savableRows, undoRun } from '@/lib/reader/confirm';
+import { discardDraft, listRuns, projectRules, readDraft, readerAccess, saveDraft, saveProjectRules, setReaderEnabled, type ReaderAccess, type ReaderRun } from '@/lib/reader/data';
+import { DEFAULT_RULES, type ReaderRules } from '@/lib/reader/rules';
+import type { ReaderFileState, ReaderRow, RowValues } from '@/lib/reader/rows';
+import { readFiles } from '@/lib/reader/run';
+import { ReaderSettings } from './ReaderSettings';
+import { RowEditor } from './RowEditor';
+import { readerText } from './readerText';
+import './reader.css';
+
+const ACCEPT = '.pdf,.xlsx,.xls,.csv,.jpg,.jpeg,.png,.webp,.dwg,.dxf,.ifc';
+
+type TableRow = { id: string; row: ReaderRow; state: 'new' | 'update' | 'same' | 'decide' | 'skipped' } & Record<string, unknown>;
+
+/**
+ * The project reader (Projects & Inventory V1): upload a price list, plans, a brochure or a picture;
+ * the units read fill one review table as pages finish; open a row to correct it and see where it
+ * was read; save what is ready through the app's own unit save, and undo a saved reading.
+ */
+export function ProjectReader({ projectId, language }: { projectId: string; language: StandardLanguage }) {
+  const t = readerText(language);
+  const ar = language === 'ar';
+  const records = useAppStore((s) => s.records);
+  const models = useAppStore((s) => s.models);
+  const [access, setAccess] = useState<ReaderAccess | null>(null);
+  const [rules, setRules] = useState<ReaderRules>(DEFAULT_RULES);
+  const [files, setFiles] = useState<ReaderFileState[]>([]);
+  const [read, setRead] = useState<ReaderRow[]>([]);
+  const [pictures, setPictures] = useState<Map<string, Blob>>(new Map());
+  const [running, setRunning] = useState(false);
+  const [stopped, setStopped] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
+  const [saving, setSaving] = useState<{ done: number; total: number } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
+  const [runs, setRuns] = useState<ReaderRun[]>([]);
+  const abort = useRef<AbortController | null>(null);
+
+  const modelId = useMemo(() => models.find((m) => m.name === 'units')?.id ?? null, [models]);
+  const existing: ExistingUnitFull[] = useMemo(() => (modelId ? records[modelId] ?? [] : [])
+    .filter((r) => r.data.project_id === projectId)
+    .map((r) => ({ id: r.id, code: r.data.developer_unit_code != null ? String(r.data.developer_unit_code) : r.data.unit_number != null ? String(r.data.unit_number) : null,
+      building: r.data.building_number != null ? String(r.data.building_number) : null, data: r.data })), [records, modelId, projectId]);
+  const rows = useMemo(() => applyRules(read, rules, existing), [read, rules, existing]);
+
+  const fail = useCallback((err: unknown) => {
+    setFailure((f) => ({ message: err instanceof Error ? err.message : String(err), attempt: (f?.attempt ?? 0) + 1 }));
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      try {
+        const [a, r, draft, history] = await Promise.all([readerAccess(), projectRules(projectId), readDraft(projectId), listRuns(projectId).catch(() => [])]);
+        if (!live) return;
+        setAccess(a);
+        setRules(r);
+        setRuns(history);
+        if (draft && Array.isArray(draft.rows) && draft.rows.length) {
+          setRead(draft.rows);
+          setFiles(draft.files ?? []);
+          setNotice(t.draftRestored);
+        }
+      } catch (err) {
+        if (live) fail(err);
+      }
+    })();
+    return () => { live = false; abort.current?.abort(); };
+  }, [projectId, fail, t.draftRestored]);
+
+  // A reading in progress is kept on the server, so a long file's work survives leaving the page.
+  const lastSaved = useRef(0);
+  const keepDraft = useCallback((nextFiles: ReaderFileState[], nextRows: ReaderRow[], force = false) => {
+    const now = Date.now();
+    if (!force && now - lastSaved.current < 4000) return;
+    lastSaved.current = now;
+    void saveDraft(projectId, nextFiles, nextRows).catch((err) => console.error('[reader] draft not kept', err));
+  }, [projectId]);
+
+  const start = async (added: File[]): Promise<void> => {
+    setFailure(null);
+    setStopped(null);
+    setNotice(null);
+    setRunning(true);
+    const controller = new AbortController();
+    abort.current = controller;
+    const before = read;
+    try {
+      const result = await readFiles({
+        projectId, files: added, ar, signal: controller.signal,
+        onProgress: (p) => {
+          setFiles(p.files);
+          setRead([...before, ...p.rows]);
+          if (p.stopped) setStopped(p.stopped);
+          keepDraft(p.files, [...before, ...p.rows]);
+        },
+      });
+      setPictures((old) => new Map([...old, ...result.pictures]));
+      setFiles(result.files);
+      setRead([...before, ...result.rows]);
+      if (result.stopped) setStopped(result.stopped);
+      keepDraft(result.files, [...before, ...result.rows], true);
+    } catch (err) {
+      if (!controller.signal.aborted) fail(err);
+      else setStopped(t.stopped);
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const updateRow = (key: string, edits: Partial<RowValues>, include: boolean): void => {
+    const next = read.map((r) => (r.key === key ? { ...r, edits, include } : r));
+    setRead(next);
+    keepDraft(files, next, true);
+  };
+
+  const ready = savableRows(rows);
+  const save = async (): Promise<void> => {
+    setFailure(null);
+    setSaving({ done: 0, total: ready.length });
+    try {
+      const outcome = await saveReading({ projectId, rows, files: files.map((f) => ({ name: f.name })), onProgress: (done, total) => setSaving({ done, total }) });
+      if (outcome.failedAt !== null) fail(new Error(t.saveFailed(outcome.failedAt, outcome.reason ?? '')));
+      else setNotice(t.saved(outcome.added, outcome.updated));
+      const savedKeys = new Set(ready.slice(0, outcome.added + outcome.updated).map((r) => r.key));
+      const left = read.filter((r) => !savedKeys.has(r.key));
+      setRead(left);
+      if (left.length) keepDraft(files, left, true);
+      else await discardDraft(projectId);
+      setRuns(await listRuns(projectId));
+    } catch (err) {
+      fail(err);
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  const undo = async (run: ReaderRun): Promise<void> => {
+    try {
+      const result = await undoRun(run);
+      if (!result.done) fail(new Error(t.undoBlocked(result.changedSince.length)));
+      else setNotice(t.undone);
+      setRuns(await listRuns(projectId));
+    } catch (err) {
+      fail(err);
+    }
+  };
+
+  const saveSettings = async (next: ReaderRules, enabled: boolean): Promise<void> => {
+    await saveProjectRules(projectId, next);
+    if (access && enabled !== access.is_enabled) await setReaderEnabled(enabled);
+    setRules(next);
+    setAccess(await readerAccess());
+    setNotice(t.settingsSaved);
+  };
+
+  const table: TableRow[] = rows.map((row) => {
+    const v = { ...row.values, ...row.edits };
+    const state = !row.include ? 'skipped' : blockingFlags(row).length ? 'decide' : !row.unitId ? 'new' : Object.keys(row.changes).length ? 'update' : 'same';
+    return { id: row.key, row, state, ...v };
+  });
+  const tone = { new: 'success', update: 'sand', same: 'quiet', decide: 'danger', skipped: 'quiet' } as const;
+  const columns: DataColumn<TableRow>[] = [
+    { key: 'code', label: t.columns.code, kind: 'text', primary: true, phone: 'title',
+      render: (r) => <>{r.code ?? '—'}{r.row.calculated.includes('code') && !('code' in r.row.edits) && <span className="reader__calc">{t.calculated}</span>}</> },
+    { key: 'state', label: t.columns.state, kind: 'status', phone: 'chip', value: (r) => ({ label: t.rowState[r.state], tone: tone[r.state] }) },
+    { key: 'building', label: t.columns.building, kind: 'text', phone: 'fact' },
+    { key: 'floor', label: t.columns.floor, kind: 'text', phone: 'fact' },
+    { key: 'kind', label: t.columns.kind, kind: 'text', phone: 'fact' },
+    { key: 'area', label: t.columns.area, kind: 'number', phone: 'number' },
+    { key: 'bedrooms', label: t.columns.bedrooms, kind: 'number', phone: false },
+    { key: 'bathrooms', label: t.columns.bathrooms, kind: 'number', phone: false },
+    { key: 'priceBeforeTax', label: t.columns.priceBeforeTax, kind: 'money', phone: 'number' },
+    { key: 'priceWithTax', label: t.columns.priceWithTax, kind: 'money', phone: false,
+      render: (r) => (r.priceWithTax == null ? '—' : <><Num>{number(Number(r.priceWithTax))}</Num>{r.row.calculated.includes('priceWithTax') && <span className="reader__calc">{t.calculated}</span>}</>) },
+    { key: 'status', label: t.columns.status, kind: 'text', phone: false, value: (r) => (r.status ? t.status[r.status as string] : '—') },
+  ];
+  const opened = rows.find((r) => r.key === open) ?? null;
+  const enabled = access?.is_enabled ?? false;
+
+  return (
+    <div className="reader">
+      {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} />}
+      {notice && <p className="reader__note" role="status">{notice}</p>}
+      <section className="reader__panel" aria-labelledby="reader-title">
+        <div className="reader__row reader__row--between">
+          <h3 id="reader-title">{t.tab}</h3>
+          <Button tone="quiet" onClick={() => setSettingsOpen(true)} aria-haspopup="dialog">{t.settings}</Button>
+        </div>
+        <p className="reader__lead">{t.intro}</p>
+        {access && !enabled && <p className="reader__note">{t.off} {access.can_manage ? t.offManager : t.offAsk}</p>}
+        <FileAdder onAdd={(f) => { void start(f); }} accept={ACCEPT} multiple hint={t.accepts} label={t.addFiles}
+          disabledReason={running ? t.reading(files.reduce((s, f) => s + f.done, 0), files.reduce((s, f) => s + f.pages, 0)) : saving ? t.saving(saving.done, saving.total) : undefined} />
+        {files.length > 0 && (
+          <ul className="reader__files">
+            {files.map((f, i) => (
+              <li key={`${f.name}-${i}`} className="reader__file">
+                <span className="reader__file-name" dir="auto">{f.name}</span>
+                <StatusChip tone={f.status === 'failed' ? 'danger' : f.status === 'read' ? 'success' : 'quiet'}>{t.fileStatus[f.status]}</StatusChip>
+                {f.pages > 1 && <span className="reader__note"><Num>{`${f.done} / ${f.pages}`}</Num></span>}
+                {f.aiPages > 0 && <span className="reader__note">{t.aiPages(f.aiPages)}</span>}
+                {f.status === 'reading' && f.pages > 0 && (
+                  <span className="reader__progress" aria-hidden="true"><span style={{ width: `${Math.round((f.done / f.pages) * 100)}%` }} /></span>
+                )}
+                {f.failed.map((x, j) => <p key={j} className="reader__problem">{x.page ? `${t.page(x.page)}: ` : ''}{x.message}</p>)}
+              </li>
+            ))}
+          </ul>
+        )}
+        {running && <div className="reader__row"><Button tone="secondary" onClick={() => abort.current?.abort()}>{t.stop}</Button></div>}
+        {stopped && <p className="reader__problem" role="alert">{stopped}</p>}
+      </section>
+
+      <section className="reader__panel" aria-labelledby="reader-review-title">
+        <h3 id="reader-review-title">{t.review}</h3>
+        {rows.length > 0 && <p className="reader__lead">{t.reviewHint}</p>}
+        <DataList<TableRow>
+          rows={table}
+          columns={columns}
+          onOpen={(r) => setOpen(r.id)}
+          empty={{ text: t.empty }}
+          quietRow={(r) => r.state === 'skipped' || r.state === 'same'}
+        />
+        {rows.length > 0 && (
+          <div className="reader__row">
+            <Button tone="main" disabled={!ready.length || running || !!saving} onClick={() => { void save(); }}>
+              {saving ? t.saving(saving.done, saving.total) : ready.length ? t.save(ready.length) : t.saveNone}
+            </Button>
+            <Button tone="quiet" disabled={running || !!saving} onClick={() => setDiscardOpen(true)} aria-haspopup="dialog">{t.discard}</Button>
+          </div>
+        )}
+      </section>
+
+      <section className="reader__panel" aria-labelledby="reader-runs-title">
+        <h3 id="reader-runs-title">{t.history}</h3>
+        {runs.length === 0 ? <p className="reader__note">{t.noRuns}</p> : (
+          <ul className="reader__runs">
+            {runs.map((run) => {
+              const addedCount = run.changes.filter((c) => c.action === 'insert').length;
+              return (
+                <li key={run.id} className="reader__run">
+                  <span>
+                    <Num>{formatDate(run.created_at.slice(0, 10), new Date(), language)}</Num> · {run.files.map((f) => f.name).join('، ')} · {t.runLine(addedCount, run.changes.length - addedCount)}
+                  </span>
+                  {run.undone_at ? <StatusChip tone="quiet">{t.undone}</StatusChip> : <Button tone="quiet" onClick={() => { void undo(run); }}>{t.undo}</Button>}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      <RowEditor row={opened} pictures={pictures} t={t} onClose={() => setOpen(null)} onSave={updateRow} />
+      <ReaderSettings open={settingsOpen} onClose={() => setSettingsOpen(false)} t={t} rules={rules} enabled={enabled} canManage={!!access?.can_manage} onSave={saveSettings} />
+      <ConfirmAction open={discardOpen} onClose={() => setDiscardOpen(false)} title={t.discard} consequence={t.discardConfirm} actionLabel={t.discard}
+        onConfirm={async () => { setRead([]); setFiles([]); setPictures(new Map()); await discardDraft(projectId); setDiscardOpen(false); }} />
+    </div>
+  );
+}
+

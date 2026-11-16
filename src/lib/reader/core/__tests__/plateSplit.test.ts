@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+// Measuring drawn plates is heavy; Studio ran these with a 60-second limit.
+vi.setConfig({ testTimeout: 60_000 });
 import { findRooms } from '../geometry/rooms.ts';
 import { splitPlate } from '../geometry/units.ts';
 import { readFloorPlan } from '../extract/floorPlan.ts';

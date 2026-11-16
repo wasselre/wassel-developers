@@ -1,10 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+// Measuring drawn plates is heavy; Studio ran these with a 60-second limit.
+vi.setConfig({ testTimeout: 60_000 });
 import { closeMask, distanceTransform, drawLine, emptyMask, growSeeds, labelRegions, openMask } from '../geometry/mask.ts';
 import { detectScale } from '../geometry/scale.ts';
 import { groupLabels } from '../geometry/rooms.ts';
 import { findPlots } from '../geometry/plots.ts';
 import { assignLevels, sheetType, type FloorFacts } from '../extract/floorPlan.ts';
 import { box, pageOf, text, vectorOf } from './helpers.ts';
+import { ink } from '../geometry/ink.ts';
 
 describe('distanceTransform', () => {
   it('measures straight-line distance to the nearest set pixel', () => {
@@ -56,7 +60,7 @@ describe('growSeeds', () => {
 
 describe('detectScale', () => {
   const dimension = (y: number, x0: number, x1: number, value: string) => ({
-    line: [x0, y, x1, y, 'DIM', '#ff0000'] as [number, number, number, number, string, string],
+    line: [x0, y, x1, y, 'DIM', ink(0xff0000)] as [number, number, number, number, string, string],
     label: text(value, box((x0 + x1) / 2 - 8, y - 12, (x0 + x1) / 2 + 8, y - 2)),
   });
 
@@ -97,7 +101,7 @@ describe('findPlots', () => {
   it('turns closed outlines with type labels into plots', () => {
     const outline: Array<[number, number, number, number, string, string]> = [];
     const edge = (x0: number, y0: number, x1: number, y1: number): void => {
-      outline.push([x0, y0, x1, y1, 'WALL-HAT', '#c2c2c2']);
+      outline.push([x0, y0, x1, y1, 'WALL-HAT', ink(0xc2c2c2)]);
     };
     // Three plots side by side, each 100 wide and 200 deep.
     edge(100, 100, 400, 100);

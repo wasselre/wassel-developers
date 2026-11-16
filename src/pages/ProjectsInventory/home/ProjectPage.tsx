@@ -14,11 +14,15 @@ import { FilesTab } from '@/pages/Projects/components/ProjectExtraTabs';
 import UnitsInventory from '@/pages/Projects/components/UnitsInventory';
 import PaymentPlansTabPane from '@/pages/Records/components/PaymentPlansTabPane';
 import type { AppModel, AppRecord } from '@/types';
+import { useHas } from '@/lib/access/useAccess';
+import { BuildingsPanel } from '../reader/BuildingsPanel';
+import { ProjectReader } from '../reader/ProjectReader';
+import { readerText } from '../reader/readerText';
 import { inventoryText } from './inventoryText';
 import type { InventoryNav } from './types';
 
-export type ProjectTab = 'overview' | 'units' | 'files';
-const PROJECT_TABS: ProjectTab[] = ['overview', 'units', 'files'];
+export type ProjectTab = 'overview' | 'units' | 'files' | 'reader';
+const PROJECT_TABS: ProjectTab[] = ['overview', 'units', 'files', 'reader'];
 
 /** The project's picture, or a building drawn on sand when it has none (no gradient, B1.8). */
 export function ProjectImage({ view }: { view: ProjectView }) {
@@ -65,6 +69,8 @@ export function ProjectPage({ project, model, units, tab, onTab, onBack, backTo 
 }) {
   const t = inventoryText(language);
   const isAr = language === 'ar';
+  // The reader tab is for people who may read files into units (inventory.reader); the database enforces it too.
+  const canRead = useHas('inventory', 'inventory.reader');
   // C2: the page's heading takes focus when a project opens.
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, [project.id]);
@@ -119,6 +125,7 @@ export function ProjectPage({ project, model, units, tab, onTab, onBack, backTo 
         </ul>
         <div className="inventory-legacy"><PaymentPlansTabPane projectId={project.id} /></div>
       </section>
+      <BuildingsPanel projectId={project.id} language={language} />
     </div>
   );
 
@@ -136,14 +143,16 @@ export function ProjectPage({ project, model, units, tab, onTab, onBack, backTo 
         label={t.projectSections}
         selectedKey={tab}
         onChange={(key) => onTab(key as ProjectTab)}
-        items={PROJECT_TABS.map((key) => ({
+        items={PROJECT_TABS.filter((key) => key !== 'reader' || canRead).map((key) => ({
           key,
-          label: t.projectTabs[key],
+          label: key === 'reader' ? readerText(language).tab : t.projectTabs[key],
           content: key !== tab ? null
             : key === 'overview' ? overview
               : key === 'units'
                 ? <div className="inventory-legacy"><UnitsInventory key={project.id} projectId={project.id} projectName={project.name} project={project} isAr={isAr} /></div>
-                : <div className="inventory-legacy"><FilesTab record={project.raw} isAr={isAr} /></div>,
+                : key === 'reader'
+                  ? <ProjectReader key={project.id} projectId={project.id} language={language} />
+                  : <div className="inventory-legacy"><FilesTab record={project.raw} isAr={isAr} /></div>,
         }))}
       />
     </section>

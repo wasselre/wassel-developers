@@ -1,42 +1,10 @@
-// Client helper for the Projects AI actions. The DETERMINISTIC half (audit
-// scoring, issue detection) lives here so the database/code decides; the AI half
-// (callProjectAi → /api/project-ai) only NARRATES the supplied facts. Fact
-// builders emit compact, already-resolved objects so the model never sees raw
-// records and cannot invent values.
+// The Projects data-quality audit: deterministic scoring and issue detection, so the code decides,
+// plus compact fact builders. The old narrating call to /api/project-ai had no caller and was removed
+// (Projects & Inventory V1, P1 dead code).
 
-import { supabase } from '@/lib/supabase';
 import { formatPriceRange, type ProjectView } from './projectView';
 import type { UnitView } from './unitView';
 import { FINDER_GROUP_KEYS, type FinderResponse } from '@/lib/matching/projectFinder';
-
-export type ProjectAiAction = 'clean' | 'brief' | 'whatsapp' | 'compare_units' | 'audit' | 'match_explain';
-
-async function authHeader(): Promise<Record<string, string>> {
-  if (!supabase) return {};
-  const { data } = await supabase.auth.getSession();
-  const token = data.session?.access_token;
-  return token ? { Authorization: `Bearer ${token}` } : {};
-}
-
-export async function callProjectAi(
-  action: ProjectAiAction,
-  facts: unknown,
-  language: 'ar' | 'en',
-  signal?: AbortSignal,
-): Promise<string> {
-  const res = await fetch('/api/project-ai', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
-    body: JSON.stringify({ action, facts, language }),
-    signal,
-  });
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(body?.error ?? `POST /api/project-ai failed (${res.status})`);
-  }
-  const json = (await res.json()) as { result?: string };
-  return json.result ?? '';
-}
 
 // ── deterministic data-quality audit ────────────────────────────────────────
 

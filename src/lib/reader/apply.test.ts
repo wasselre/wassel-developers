@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest';
+import { appFloor, applyRules, blockingFlags, unitDataOf, type ExistingUnitFull } from './apply';
+import { DEFAULT_RULES } from './rules';
+import type { ReaderRow } from './rows';
+
+const row = (over: Partial<ReaderRow['values']> = {}, extra: Partial<ReaderRow> = {}): ReaderRow => ({
+  key: 'k',
+  values: { code: null, building: null, floor: null, model: null, kind: 'شقة', bedrooms: 3, bathrooms: null, area: 120, priceBeforeTax: 1000000, priceWithTax: null, status: null, ...over },
+  calculated: [], sources: {}, washrooms: null, notes: [], flags: [], unitId: null, ambiguousMatch: false, changes: {}, include: true, edits: {}, ...extra,
+});
+
+describe('floors in the app spellings', () => {
+  it('maps ground, roof and numbers, and flags the rest', () => {
+    expect(appFloor('الأرضي')).toEqual({ value: 'ارضي', known: true });
+    expect(appFloor('الملحق')).toEqual({ value: 'الروف', known: true });
+    expect(appFloor('الأول')).toEqual({ value: '1', known: true });
+    expect(appFloor('L28')).toEqual({ value: '28', known: false });
+    expect(appFloor('ميزانين')).toEqual({ value: 'ميزانين', known: false });
+  });
+});
+
+describe('applying the project rules', () => {
+  const existing: ExistingUnitFull[] = [{ id: 'u201', code: '201', building: null, data: { unit_number: 201, unit_area: 98, total_price: 900000, bedrooms: 2 } }];
+
+  it('matches a printed code to an existing unit and lists what would change', () => {
+    const [r] = applyRules([row({ code: 'R.0201', area: 98, priceBeforeTax: 950000, bedrooms: 2 })], { ...DEFAULT_RULES, codeMatch: 'ignore_letters_zeros' }, existing);
+    expect(r!.unitId).toBe('u201');
+    expect(r!.changes.priceBeforeTax).toEqual({ from: 900000, to: 950000 });
+    expect(r!.changes.area).toBeUndefined();
+    expect(r!.values.priceWithTax).toBe(997500);
+    expect(r!.calculated).toContain('priceWithTax');
+  });
+
+  it('numbers units with no code and never matches a numbered code', () => {
+    const [r] = applyRules([row({ building: 'B1', floor: 'الأرضي' })], DEFAULT_RULES, existing);
+    expect(r!.values.code).toBe('B1-G01');
+    expect(r!.calculated).toContain('code');
+    expect(r!.unitId).toBeNull();
+  });
+
+  it('counts bathrooms by the project kinds unless a list printed them', () => {
+    const counted = row({}, { washrooms: { full: 2, guest: 1, maid: 1 } });
+    expect(applyRules([counted], DEFAULT_RULES, [])[0]!.values.bathrooms).toBe(3);
+    expect(applyRules([counted], { ...DEFAULT_RULES, bathroomKinds: ['full', 'guest', 'maid'] }, [])[0]!.values.bathrooms).toBe(4);
+    const listed = row({ bathrooms: 5 }, { washrooms: { full: 2, guest: 1, maid: 1 }, sources: { bathrooms: { fileName: 'l.xlsx', page: 3, box: null, approximate: false, printed: '', route: 'sheet' } } });
+    expect(applyRules([listed], DEFAULT_RULES, [])[0]!.values.bathrooms).toBe(5);
+  });
+
+  it('keeps what the person typed when the rules are applied again', () => {
+    const typed = row({ code: null }, { edits: { code: 'A-7', priceBeforeTax: 1200000 } });
+    const [r] = applyRules([typed], DEFAULT_RULES, []);
+    expect(unitDataOf(r!, 'p1')).toMatchObject({ developer_unit_code: 'A-7', total_price: 1200000, project_id: 'p1' });
+  });
+
+  it('blocks a new unit without the four essentials and a kind the app does not list', () => {
+    expect(blockingFlags(row({ area: null, priceBeforeTax: null, kind: 'محل' }))).toEqual(['missing_area', 'missing_price', 'kind_not_in_list']);
+    expect(blockingFlags(row())).toEqual([]);
+  });
+
+  it('saves a plain number as the unit number and keeps the washroom kinds', () => {
+    const data = unitDataOf(row({ code: '12', floor: '1', status: 'sold' }, { washrooms: { full: 2, guest: 1, maid: 0 } }), 'p1');
+    expect(data).toMatchObject({ unit_number: 12, floor: '1', unit_status: 'sold', full_bathrooms: 2, guest_toilets: 1, maid_bathrooms: 0, total_price: 1000000 });
+  });
+});

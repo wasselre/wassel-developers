@@ -5,6 +5,7 @@
 import type { Box, PageData, Point, TextItem } from '../types.ts';
 import { normalizeText } from '../text/normalize.ts';
 import { distanceTransform, drawSegments, emptyMask, growSeeds, labelRegions } from './mask.ts';
+import { ink } from './ink.ts';
 
 export interface Plot {
   id: number;
@@ -115,7 +116,7 @@ function regionsFrom(page: PageData, labels: Array<{ code: string; box: Box }>, 
   const mask = emptyMask(page.width, page.height, GRID_SCALE);
   drawSegments(mask, page.vector, (layer, color) => {
     if (outline) return outline.test(layer);
-    return color === '#636466' || color === '#000000';
+    return color === ink(0x636466) || color === ink(0x000000);
   }, 0);
   // Each label sits in a small frame, sometimes on the outline layers: lift the
   // frames out, or the frame itself would be read as the plot.

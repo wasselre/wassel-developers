@@ -8,6 +8,7 @@
     "api/connect/ad-accounts.ts",
     "api/connect/google-ads-account.ts",
     "api/client-summary.ts",
+    "api/projects-reader.ts",
     "api/client-summary-worker.ts",
     "api/files/delete.ts",
     "api/files/delete-folder.ts",

@@ -35,6 +35,8 @@ interface UnitDrawerProps {
   saveOptionMessage?: string;
   /** Task inspection keeps only client-option saving, status, plan and facts. */
   taskView?: boolean;
+  /** Set when the person may edit units (Projects & Inventory projects.edit): the drawer offers «تعديل الوحدة». */
+  onEdit?: () => void;
   onClose: () => void;
 }
 
@@ -51,7 +53,7 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, onSaveToClient, saveOptionState, saveOptionMessage, taskView = false, onClose }: UnitDrawerProps) {
+export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, onSaveToClient, saveOptionState, saveOptionMessage, taskView = false, onEdit, onClose }: UnitDrawerProps) {
   const addToast = useAppStore((s) => s.addToast);
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
@@ -144,12 +146,20 @@ export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, 
             {unit.developerCode && (
               <div className="text-xs text-charcoal/40">{isAr ? 'رمز المطور' : 'Dev. code'}: {unit.developerCode}</div>
             )}
+            {unit.code && (unit.unitNumber != null || unit.developerCode) && (
+              <div className="text-xs text-charcoal/40">{isAr ? 'الكود الداخلي' : 'Internal code'}: {unit.code}</div>
+            )}
             <div className="text-sm text-charcoal/50">{projectName ?? ''}</div>
             <div className="mt-1 flex gap-1.5">
               {unit.type && <Badge label={lab(unit.type)} color={unit.type.color ?? '#B8734F'} />}
             </div>
           </div>
-          <button onClick={onClose} className="text-charcoal/40 hover:text-charcoal p-1" aria-label="close"><X size={20} /></button>
+          <div className="flex items-center gap-1">
+            {onEdit && !taskView && (
+              <Button variant="secondary" className="text-sm py-1.5!" onClick={onEdit}>{isAr ? 'تعديل الوحدة' : 'Edit unit'}</Button>
+            )}
+            <button onClick={onClose} className="text-charcoal/40 hover:text-charcoal p-1" aria-label="close"><X size={20} /></button>
+          </div>
         </div>
 
         <div className="p-4 space-y-5 flex-1">

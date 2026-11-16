@@ -47,7 +47,7 @@ ALTER TABLE public.file_enrichment_settings
 ALTER TABLE public.file_metadata_provenance ADD COLUMN IF NOT EXISTS guessed boolean NOT NULL DEFAULT false;
 ALTER TABLE public.file_metadata_provenance ADD COLUMN IF NOT EXISTS confidence numeric;
 
-INSERT INTO public.file_enrichment_settings(id) VALUES (true) ON CONFLICT (id) DO NOTHING;
+-- The settings row itself is seeded by 20261006071240_file_ai_autolink.sql.
 
 CREATE OR REPLACE FUNCTION app_private.file_ai_settings_problems(p jsonb) RETURNS text[]
 LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$

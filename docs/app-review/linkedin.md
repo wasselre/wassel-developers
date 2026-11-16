@@ -42,7 +42,7 @@ To post, the member needs `ADMINISTRATOR`, `DIRECT_SPONSORED_CONTENT_POSTER` or 
 | --- | --- |
 | Connect | Built, switched off. Fakes only. **Scope fix done (B17):** the exact five scopes above; no advertising scopes. |
 | Own posting route (`api/_lib/social/adapters/linkedin.ts`, version 202610) | Built, off: `platforms.linkedin.organicEnabled`, env `APP_LINKEDIN_ENABLED`. bundle.social is not selected for LinkedIn. The publishing screen lists LinkedIn with its route (B1). |
-| Comment display | **Built (B16), switched off.** Requires `config/ad-platforms.json` `platforms.linkedin.organicEnabled: true` and env `APP_LINKEDIN_ENABLED=true`. Marketing permission `performance.comments` is checked by the browser and server. Its additive migration is `20261116300200_linkedin_comments.sql`, not applied by this branch. Fakes and documented fixtures only; no live verification. |
+| Comment display | **Built (B16), switched off.** Requires `config/ad-platforms.json` `platforms.linkedin.organicEnabled: true` and env `APP_LINKEDIN_ENABLED=true`. Marketing permission `performance.comments` is checked by the browser and server. Its additive migration `20261116300200_linkedin_comments.sql` is applied on TEST (release `connector-2026-11-16T22:39:04.511Z-2ea6270dc27a`). The button on `/m/social/results` is «عرض التعليقات» / "Show comments". Fakes and documented fixtures only; no live verification. |
 | Ads | Disabled placeholder (B14). |
 
 ### Which commenter fields are shown (L-R3)

@@ -61,7 +61,7 @@ Test assets for every Meta recording: a Facebook test user; a Wassel test Page w
 
 ### M-R1. Connect Meta and choose accounts
 
-For: `public_profile`, `pages_show_list`, `pages_read_engagement`, `business_management`, `instagram_basic`. Screen: `/m/connections`.
+For: `public_profile`, `pages_show_list`, `pages_read_engagement`, `business_management`, `instagram_basic`. Screen: `/m/connections`. Record it from `https://test.app.wassel.re`: the connect state returns to the address the flow started from.
 1. The Meta card shows not connected. Click «ربط الحساب» / "Connect".
 2. Facebook Login for Business: choose the business portfolio, ad account, Page and Instagram account; grant all.
 3. Back in Wassel: the green notice, then «اذهب إلى الاختيار» / "Go to the choice".
@@ -166,7 +166,7 @@ The Google user must be a test user on the consent screen while the app is in Te
 
 ### G-R1. Connect Google Ads and choose the account
 
-For: OAuth verification of `adwords`. Screen: `/m/connections`.
+For: OAuth verification of `adwords`. Screen: `/m/connections`. Record it from `https://test.app.wassel.re`: the connect state returns to the address the flow started from.
 1. English UI. The Google Ads card: Connect.
 2. **Pause on the address bar** showing Google's consent URL with `client_id`.
 3. The consent screen with the app name "Wassel Marketing" and the Google Ads scope.
@@ -201,7 +201,7 @@ Record in the **Developer Portal sandbox** with a Wassel-owned **private** TikTo
 
 ### T-R1. Connect TikTok
 
-For: app review (`user.info.basic`). Screen: `/m/connections`.
+For: app review (`user.info.basic`). Screen: `/m/connections`. Record it from `https://test.app.wassel.re`: the connect state returns to the address the flow started from.
 1. The TikTok card: «ربط الحساب» / "Connect".
 2. TikTok's authorisation page lists both scopes; approve.
 3. The card «متصل» / "Connected" with the profile row and the account name.
@@ -287,14 +287,14 @@ For: Standard tier screencast. Screen: `/m/publishing`.
 
 ### L-R3. Comments and member data
 
-For: Standard tier screencast. Screen: `/m/social/results` → the post's «التعليقات» / "Comments".
+For: Standard tier screencast. Screen: `/m/social/results` → the post's «عرض التعليقات» / "Show comments".
 1. Open the comments on the LinkedIn post published in L-R2. Show a member's comment, its text and time, and which commenter fields are shown.
 2. Show the author kind: "LinkedIn member", the connected Page's saved display name or "Your Page", or "A LinkedIn Page". No member name, photo, headline, profile link or URN is shown. No Profile API call is made and comments are not stored.
 3. If present, show the image note without rendering the image, and the reply count without opening or fetching replies. Open the post on LinkedIn through the existing post link.
 
 - **Owner needed:** none.
 - **Blocked by:** B16 is built but switched off; L-R2's published post is still needed. The recording role must hold Marketing `performance.comments` as well as its existing Marketing permissions.
-- Technical: wd-test `APP_LINKEDIN_CLIENT_ID`, `APP_LINKEDIN_CLIENT_SECRET`, `APP_LINKEDIN_ENABLED=true`; `config/social-connect.json` `platforms.linkedin.enabled: true`; `config/ad-platforms.json` `platforms.linkedin.organicEnabled: true`. Apply `20261116300200_linkedin_comments.sql` through the reviewed migration release before recording; this branch does not apply it.
+- Technical: wd-test `APP_LINKEDIN_CLIENT_ID`, `APP_LINKEDIN_CLIENT_SECRET`, `APP_LINKEDIN_ENABLED=true`; `config/social-connect.json` `platforms.linkedin.enabled: true`; `config/ad-platforms.json` `platforms.linkedin.organicEnabled: true`. Migration `20261116300200_linkedin_comments.sql` is applied on TEST (release `connector-2026-11-16T22:39:04.511Z-2ea6270dc27a`).
 
 ## Snapchat (allowlist; no review)
 
@@ -336,7 +336,7 @@ For: Wassel's records. Screen: `/m/publishing`.
 5. Activate post results on TEST and record **M-R4** for Instagram and Facebook; submit Meta once M-R1 to M-R7 are done.
 6. **M-R8** last for Meta: it disconnects and erases the test connection.
 7. **X-R1**, then **X-R2** once the owner buys credits.
-8. After the owner signs in: **S-R1, S-R2** (then the allowlist email); **L-R1, L-R2** with the reviewed LinkedIn switches and publishing cron on; **L-R3** after L-R2, with `performance.comments` on the recording role and its migration applied; submit LinkedIn once. B17 and B16 are built but their live switches stay off until that reviewed activation.
+8. After the owner signs in: **S-R1, S-R2** (then the allowlist email); **L-R1, L-R2** with the reviewed LinkedIn switches and publishing cron on; **L-R3** after L-R2, with `performance.comments` on the recording role (its migration is applied on TEST); submit LinkedIn once. B17 and B16 are built but their live switches stay off until that reviewed activation.
 9. **T-R3** after the TikTok audit; **S-R3** after the Snap allowlist.
 
 After each session, switch back off whatever the owner does not want left on.

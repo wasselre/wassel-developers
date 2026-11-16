@@ -81,7 +81,8 @@ describe('broadcast cost review and scheduling', () => {
     const out = JSON.stringify(view.toJSON());
     expect(text(view.root)).toContain('2 × SAR 0.25 = SAR 0.50');
     expect(out).toContain('SAR');
-    expect(out).toContain('Your card pays Meta for these messages directly. Wassel charges nothing for this broadcast.');
+    expect(out).toContain('Your card pays Meta for these messages directly. Wassel holds and charges nothing for this broadcast.');
+    expect(out).toContain('https://business.facebook.com/billing_hub/payment_settings/?asset_id=1444133197851144');
     expect(out).not.toMatch(/Route 3|wallet hold|sets this amount aside/);
     await click(view, 'Confirm schedule');
     expect(f.scheduleBroadcast).toHaveBeenCalledWith(draft.id, null, 2);
@@ -149,7 +150,7 @@ describe('review round 1 corrections', () => {
     await click(view, 'مراجعة التكلفة');
     const words = text(view.root);
     expect(words).toContain('0.25 ريال = 0.50 ريال');
-    expect(words).toContain('تدفع بطاقتك تكلفة الرسائل لميتا مباشرة، ولا تخصم وصل شيئاً عن هذه الرسالة الجماعية.');
+    expect(words).toContain('تدفع بطاقتك تكلفة الرسائل لميتا مباشرة، ولا تحجز وصل ولا تخصم شيئاً عن هذه الرسالة الجماعية.');
     expect(words).not.toMatch(/المسار 3|في هذا النشر|[٠-٩]/);
   });
 

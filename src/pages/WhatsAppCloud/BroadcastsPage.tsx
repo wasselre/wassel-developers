@@ -1,7 +1,7 @@
 // Sales → Broadcasts: an approved template to conversations the sender can open.
 // Meta is paid by the customer's card by default; wallet-paid Meta billing is a separate opt-in.
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Ban, FolderOpen, Megaphone, Plus, Save, Send, Users } from 'lucide-react';
+import { Ban, ExternalLink, FolderOpen, Megaphone, Plus, Save, Send, Users } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useHas } from '@/lib/access/useAccess';
 import { cloudCapability } from '@/lib/whatsappCloud/client';
@@ -14,6 +14,7 @@ import DateTimePicker from '@/pages/Records/components/DateTimePicker';
 import { LineButton, LineField, LineNotice, LinePanel, lineColors, lineInputClass, lineInputStyle } from '@/pages/Settings/components/WhatsAppLineControls';
 import { count } from './format';
 import { riyalText } from '@/lib/whatsappLineOrders/format';
+import BroadcastSpendCard, { metaWhatsAppBillingUrl } from './BroadcastSpendCard';
 
 const STATUS: Record<CloudBroadcast['status'], [string, string]> = {
   draft: ['Draft', 'مسودة'], scheduled: ['Scheduled', 'مجدولة'], sending: ['Sending', 'قيد الإرسال'], done: ['Sent', 'أُرسلت'], cancelled: ['Cancelled', 'أُلغيت'],
@@ -38,6 +39,7 @@ export default function BroadcastsPage() {
   const ar = useAppStore((state) => state.language === 'ar');
   const t = (en: string, arText: string) => ar ? arText : en;
   const canSend = useHas('sales', 'broadcasts.send');
+  const canSeeUse = useHas('technical', 'whatsapp.usage.view');
   const capability = cloudCapability();
   const [broadcasts, setBroadcasts] = useState<CloudBroadcast[]>([]);
   const [tags, setTags] = useState<CloudTag[]>([]);
@@ -168,7 +170,8 @@ export default function BroadcastsPage() {
               : <p className="text-xl font-bold"><bdi dir="ltr">{count(review.estimate.count, false)} × {money(review.estimate.price_sar ?? 0, ar, 4)} = {money(review.estimate.total_sar, ar)}</bdi></p>}
             <p className="text-base leading-7">{capability.walletMetaBillingEnabled
               ? t('Wassel pays Meta for these messages from your wallet. Scheduling sets this amount aside in the wallet, and is refused if the wallet cannot cover it. The final charge follows what Meta reports.', 'تدفع وصل تكلفة هذه الرسائل لميتا من محفظتك. تحجز الجدولة هذا المبلغ في المحفظة، وتُرفض إن لم يكفِ الرصيد. يُحسب المبلغ النهائي وفق ما تبلغ به ميتا.')
-              : t('Your card pays Meta for these messages directly. Wassel charges nothing for this broadcast.', 'تدفع بطاقتك تكلفة الرسائل لميتا مباشرة، ولا تخصم وصل شيئاً عن هذه الرسالة الجماعية.')}</p>
+              : t('Your card pays Meta for these messages directly. Wassel holds and charges nothing for this broadcast.', 'تدفع بطاقتك تكلفة الرسائل لميتا مباشرة، ولا تحجز وصل ولا تخصم شيئاً عن هذه الرسالة الجماعية.')}</p>
+            {!capability.walletMetaBillingEnabled && metaWhatsAppBillingUrl(lineWaba) && <p className="text-base"><a href={metaWhatsAppBillingUrl(lineWaba) ?? undefined} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 font-bold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2" style={{ color: lineColors.earth }}><ExternalLink size={20} aria-hidden="true" />{t('Check the card at Meta before sending', 'تحقق من البطاقة لدى ميتا قبل الإرسال')}<span className="sr-only">{t('(opens Meta in a new tab)', '(تفتح ميتا في نافذة جديدة)')}</span></a></p>}
             <div className="flex flex-wrap gap-2"><LineButton tone="primary" disabled={busy || (capability.walletMetaBillingEnabled && review.estimate.total_sar === null)} onClick={confirmSchedule}>{t('Confirm schedule', 'تأكيد الجدولة')}</LineButton><LineButton disabled={busy} onClick={() => setReview(null)}>{t('Keep editing', 'متابعة التعديل')}</LineButton></div>
           </div>}
         </div>}
@@ -193,6 +196,7 @@ export default function BroadcastsPage() {
           </li>
         ))}</ul>}
       </LinePanel>
+      {!capability.walletMetaBillingEnabled && <BroadcastSpendCard ar={ar} lines={lines} canSeeUse={canSeeUse} />}
     </section>
   );
 }

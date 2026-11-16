@@ -109,7 +109,7 @@ export default function WhatsAppSetupPanel({ services = liveServices }: { servic
       <p className="text-sm mt-2">{ar ? 'تطبيق الشركة مسجل على الهاتف السحابي. اربط النظام من قسم الأجهزة المرتبطة في تطبيق واتساب للأعمال.' : 'The business app is registered on the cloud phone. Pair the CRM through Linked devices in WhatsApp Business.'}</p>
       <div className="flex gap-2 flex-wrap mt-4 text-sm"><span className="rounded-full bg-white px-3 py-1">{ar ? 'حالة الاتصال الفعلية أدناه' : 'Live connection status below'}</span><span className="rounded-full bg-white px-3 py-1">{whatsappStructure.inboundEnabled && whatsappStructure.sendingEnabled ? (ar ? 'الإرسال والاستقبال مفعّلان' : 'Sending and receiving active') : (ar ? 'الإرسال والاستقبال غير مفعّلين' : 'Sending and receiving inactive')}</span></div>
     </div>
-    <WhatsAppReadiness isAr={ar} />
+    <WhatsAppReadiness isAr={ar} lines={ready ? [...drafts, ...official] : error ? 'error' : null} />
     {error && <p role="alert" className="rounded-xl p-3 bg-red-50 text-red-800 text-sm">{error}</p>}
     {notice && <p role="status" className="rounded-xl p-3 bg-green-50 text-green-800 text-sm">{notice}</p>}
     {drafts.map((draft, index) => <div key={index} className="card p-5 md:p-6 space-y-4">
@@ -152,7 +152,7 @@ function LineOwnersView({ services, ar }: { services: SetupServices; ar: boolean
   }, [services, ar]);
   const setOwner = (session: string, owner: string | null) => setLines((rows) => (rows ?? []).map((row) => row.session_name === session ? { ...row, owner_user_id: owner } : row));
   return <section className="max-w-5xl space-y-5" dir={ar ? 'rtl' : 'ltr'} aria-label="WhatsApp line owners">
-    <WhatsAppReadiness isAr={ar} />
+    <WhatsAppReadiness isAr={ar} lines={error ? 'error' : lines} />
     <p role="status" className="card p-4 text-sm">{ar
       ? 'يمكنك هنا تحديد صاحب كل خط مبيعات. فتح الخطوط وربطها وإيقافها يحتاج صلاحية «إدارة الاتصالات».'
       : 'Here you can choose who owns each sales line. Opening, pairing and pausing lines needs the “Manage connections” permission.'}</p>

@@ -1,0 +1,314 @@
+#!/usr/bin/env node
+/*
+ * Rendered check for the WhatsApp assistant's settings (Settings → WhatsApp → «مساعد واتساب», Sales V1 S4) on
+ * sample data. Starts its own Vite on a free port bound to 127.0.0.1, opens design-standard-assistant-preview.html at
+ * 360×844, 390×844 and 1366×900 in Arabic and English, and checks: one main button (the save), tap sizes (44 on a
+ * phone, 40 on a computer), no sideways scroll, contrast, no cut-off text, no browser dropdown or date box, no
+ * Arabic-Indic digits, no request to another origin, /api or /rest; the six steps in order with the explanation and
+ * the read-only AI step; the try panel beside the cards on a computer and under them on a phone; the try panel naming
+ * the rule that fires (opt-out, a word added on screen and not saved, broker, hand-over, greeting once a day,
+ * refused topic, the AI); the built-in opt-out words cannot be removed; the save sends the edited rules, and says why
+ * it is disabled; a role with view only or without the rules permission; a failed save keeps the draft; the
+ * emergency stop; no projects. Exits 1 on failure.
+ */
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { chromium } from 'playwright-core';
+import { openSteadyPage, settle } from '../check-design-rendered.mjs';
+
+const root = fileURLToPath(new URL('../../..', import.meta.url));
+const PREVIEW = '/design-standard-assistant-preview.html';
+const SOURCE = '/src/dev/screens/assistant/assistantPreview.tsx';
+const isPhone = (width) => width < 768;
+
+function browserExecutable() {
+  const configured = process.env.DESIGN_BROWSER_EXE || process.env.REVIEW_BROWSER_EXE;
+  if (configured) return configured;
+  return [
+    chromium.executablePath(),
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/microsoft-edge',
+    '/usr/bin/google-chrome',
+  ].find((candidate) => candidate && existsSync(candidate)) || null;
+}
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.unref();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (!address || typeof address === 'string') { server.close(); reject(new Error('Could not allocate a port')); return; }
+      server.close((error) => (error ? reject(error) : resolve(address.port)));
+    });
+  });
+}
+
+async function servesPreview(url) {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(1500) });
+    return response.ok && (await response.text()).includes(SOURCE);
+  } catch {
+    return false;
+  }
+}
+
+async function startServer() {
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
+    { cwd: root, stdio: 'ignore', env: { ...process.env, FORCE_COLOR: '0' } });
+  let spawnError = null;
+  child.once('error', (error) => { spawnError = error; });
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    if (spawnError) { child.kill('SIGTERM'); throw spawnError; }
+    if (child.exitCode !== null) throw new Error(`Vite exited with code ${child.exitCode}`);
+    if (await servesPreview(`${origin}${PREVIEW}`)) return { child, origin };
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  child.kill('SIGTERM');
+  throw new Error('Vite did not serve the assistant preview within 30 seconds');
+}
+
+async function open(page, origin, width, query = '') {
+  await page.setViewportSize({ width, height: isPhone(width) ? 844 : 900 });
+  await page.goto(`${origin}${PREVIEW}${query}`, { waitUntil: 'networkidle' });
+  await page.evaluate(() => document.fonts.ready);
+}
+
+const dialog = (page) => page.locator('[role="dialog"]:visible');
+const visibleMain = (page) => page.locator('button[data-tone="main"]:visible');
+
+/** One main button (inside the open sheet when there is one), tap sizes, no sideways scroll, contrast, cut-off text, browser boxes. */
+async function checkBasics(page, label, width, expectedMain) {
+  await settle(page, label);
+  const sheetOpen = await dialog(page).count();
+  const mainCount = sheetOpen ? await dialog(page).locator('button[data-tone="main"]:visible').count() : await visibleMain(page).count();
+  if (mainCount !== expectedMain) throw new Error(`${label}: one-main-button found ${mainCount}, expected ${expectedMain}`);
+  const phone = isPhone(width);
+  const controls = await page.locator('button, a[href], label.standard-file-input').evaluateAll((elements) => elements.flatMap((element) => {
+    const style = getComputedStyle(element);
+    const rect = element.getBoundingClientRect();
+    if (style.display === 'none' || style.visibility === 'hidden' || rect.width === 0 || rect.height === 0) return [];
+    
+    return [{ label: element.getAttribute('aria-label') || element.textContent?.trim().slice(0, 40) || element.tagName, width: rect.width, height: rect.height }];
+  }));
+  const small = controls.filter((c) => c.width < (phone ? 44 : 0) || c.height < (phone ? 44 : 40));
+  if (small.length) throw new Error(`${label}: tap-size ${small.slice(0, 6).map((c) => `${c.label} ${Math.round(c.width)}x${Math.round(c.height)}`).join(', ')}`);
+  const overflow = await page.evaluate(() => ({ page: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), viewport: window.innerWidth }));
+  if (overflow.page > overflow.viewport) throw new Error(`${label}: no-sideways-scroll ${overflow.page} > ${overflow.viewport}`);
+  const contrast = await page.evaluate(() => {
+    const parse = (value) => {
+      const n = value.match(/[\d.]+/g)?.map(Number) || [];
+      return { r: n[0] || 0, g: n[1] || 0, b: n[2] || 0, a: n.length > 3 ? n[3] : 1 };
+    };
+    const over = (f, b) => ({ r: f.r * f.a + b.r * (1 - f.a), g: f.g * f.a + b.g * (1 - f.a), b: f.b * f.a + b.b * (1 - f.a), a: 1 });
+    const lum = ({ r, g, b }) => {
+      const c = (v) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; };
+      return 0.2126 * c(r) + 0.7152 * c(g) + 0.0722 * c(b);
+    };
+    const visible = (element) => {
+      for (let e = element; e; e = e.parentElement) {
+        const s = getComputedStyle(e);
+        if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) return false;
+      }
+      return true;
+    };
+    const backgroundFor = (element) => {
+      const layers = [];
+      for (let e = element; e; e = e.parentElement) layers.push(parse(getComputedStyle(e).backgroundColor));
+      let background = { r: 255, g: 255, b: 255, a: 1 };
+      for (const layer of layers.reverse()) if (layer.a > 0) background = over(layer, background);
+      return background;
+    };
+    const failures = [];
+    let checked = 0;
+    // With a sheet open only the sheet is read: the page behind it is dimmed on purpose.
+    const scope = document.querySelector('[role="dialog"]') ?? document.body;
+    const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.nodeValue?.trim();
+      const element = node.parentElement;
+      if (!text || !element || !visible(element) || element.closest('script, style, noscript, [data-legacy]')) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const rect = range.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      const style = getComputedStyle(element);
+      let opacity = 1;
+      for (let e = element; e; e = e.parentElement) opacity *= Number(getComputedStyle(e).opacity);
+      const background = backgroundFor(element);
+      const fg = parse(style.color);
+      fg.a *= opacity;
+      const a = lum(over(fg, background));
+      const b = lum(background);
+      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      const size = parseFloat(style.fontSize);
+      const weight = Number(style.fontWeight) || 400;
+      const required = size >= 24 || (size >= 18.66 && weight >= 700) ? 3 : 4.5;
+      checked += 1;
+      if (size < 13) failures.push({ text: text.slice(0, 40), size });
+      if (ratio + 0.001 < required) failures.push({ text: text.slice(0, 40), ratio: ratio.toFixed(2), required });
+    }
+    return { checked, failures };
+  });
+  if (contrast.failures.length) throw new Error(`${label}: contrast or size ${JSON.stringify(contrast.failures.slice(0, 5))}`);
+  // C6: each chip and button is measured against its own box.
+  const cut = await page.locator('.standard-button, .standard-status-chip, .standard-filter-chip, .standard-choice-buttons__choice')
+    .evaluateAll((elements) => elements.filter((element) => {
+      if (element.closest('[data-legacy]')) return false;
+      const rect = element.getBoundingClientRect();
+      return rect.width > 0 && element.scrollWidth > element.clientWidth + 1;
+    }).map((element) => element.textContent.trim().slice(0, 40)));
+  if (cut.length) throw new Error(`${label}: cut-off text ${[...new Set(cut)].slice(0, 5).join(' | ')}`);
+  const boxes = await page.locator('select, input[type="date"], input[type="datetime-local"], input[type="time"]')
+    .evaluateAll((elements) => elements.filter((element) => !element.closest('[data-legacy]')).length);
+  if (boxes) throw new Error(`${label}: a browser dropdown or date box is on the screen`);
+  const digits = await page.evaluate(() => {
+    const clone = document.body.cloneNode(true);
+    clone.querySelectorAll('[data-legacy]').forEach((element) => element.remove());
+    return /[٠-٩۰-۹]/.test(clone.textContent ?? '');
+  });
+  if (digits) throw new Error(`${label}: Arabic-Indic digits on screen`);
+  return `one-main-button (${expectedMain}), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked})`;
+}
+
+
+const main_ = (page) => page.locator('button[data-tone="main"]:visible');
+async function tryText(page, text, wroteToday = false) {
+  const box = page.getByRole('textbox', { name: /رسالة كعميل|Message as a customer/ });
+  await box.fill(text);
+  const tick = page.getByRole('checkbox', { name: /كتب المساعد في هذه المحادثة اليوم|already wrote in this chat today/ });
+  if ((await tick.isChecked()) !== wroteToday) await tick.setChecked(wroteToday);
+  return page.locator('.wa-try__result[data-rule]').getAttribute('data-rule');
+}
+const saves = (page) => page.evaluate(() => window.__assistantPreviewSaves);
+
+async function checkScreen(page, origin, width, lang) {
+  const label = `assistant-${width}-${lang}`;
+  await open(page, origin, width, lang === 'en' ? '?lang=en' : '');
+  await page.locator('#wa-how').waitFor({ state: 'visible' });
+  console.log(`ok ${label}: ${await checkBasics(page, label, width, 1)}`);
+  const ids = await page.locator('.wa-assistant__cards > .wa-card').evaluateAll((cards) => cards.map((c) => c.id));
+  const order = ['wa-how', 'wa-when', 'wa-knows', 'wa-rules', 'wa-talks', 'wa-handover', 'wa-followups'];
+  if (ids.slice(0, order.length).join() !== order.join()) throw new Error(`${label}: the steps are out of order: ${ids.join(', ')}`);
+  const text = await page.locator('#wa-how').textContent();
+  if (!/Claude Opus 5\.5/.test(text) || !(lang === 'ar' ? /آخر 40 رسالة/ : /last 40 messages/).test(text)) throw new Error(`${label}: the AI step does not show the model and 40 messages`);
+  if (await page.locator('#wa-how input, #wa-how button').count()) throw new Error(`${label}: the AI step can be edited`);
+  const aside = await page.locator('.wa-assistant__aside').boundingBox();
+  const cards = await page.locator('.wa-assistant__cards').boundingBox();
+  if (isPhone(width)) { if (aside.y < cards.y + cards.height - 1) throw new Error(`${label}: the try panel is not under the cards on a phone`); }
+  else if (aside.y > cards.y + 200 || (lang === 'ar' ? aside.x > cards.x : aside.x < cards.x)) throw new Error(`${label}: the try panel is not beside the cards on a computer`);
+  const reason = await page.locator('.wa-save').textContent();
+  if (!(lang === 'ar' ? /لم يتغير شيء بعد/ : /Nothing has changed yet/).test(reason)) throw new Error(`${label}: the disabled save does not say why`);
+}
+
+async function checkTry(page, origin, width) {
+  const label = `assistant-try-${width}`;
+  await open(page, origin, width);
+  const cases = [['stop', 'opt_out'], ['لا ترسلون لي شي', 'opt_out'], ['انا وسيط عقاري', 'broker'], ['معك مكتب تسويق', 'broker'], ['ابي اكلم موظف', 'handover'],
+    ['السلام عليكم', 'greeting'], ['كم السعر؟', 'model'], ['هل البنك بيوافق على تمويلي؟', 'handover'], ['تفسير العقد قانونيا', 'refused']];
+  for (const [text, rule] of cases) { const got = await tryText(page, text); if (got !== rule) throw new Error(`${label}: «${text}» fired ${got}, expected ${rule}`); }
+  if (await tryText(page, 'السلام عليكم', true) !== 'greeting_again') throw new Error(`${label}: a greeting later the same day is answered again`);
+  await tryText(page, 'السلام عليكم');
+  // A word added on screen applies to the try at once, before any save.
+  const rules = page.locator('#wa-rules');
+  await rules.getByRole('textbox', { name: /توقف الرسائل أينما وردت/ }).fill('لا تزعجوني');
+  await rules.getByRole('button', { name: 'إضافة' }).first().click();
+  if (await tryText(page, 'تكفى لا تزعجوني') !== 'opt_out') throw new Error(`${label}: an added opt-out word does not fire before saving`);
+  if (await rules.getByRole('button', { name: /إزالة (stop|لا ترسل)/ }).count()) throw new Error(`${label}: a built-in opt-out word can be removed`);
+  console.log(`ok ${label}: ${await checkBasics(page, label, width, 1)}`);
+  await main_(page).click();
+  await page.waitForFunction(() => window.__assistantPreviewSaves.length > 0);
+  const [saved] = await saves(page);
+  if (!saved.changes.rules || !saved.rules.opt_out_phrases.includes('لا تزعجوني')) throw new Error(`${label}: the save did not send the added word`);
+  console.log(`ok ${label}: the rule fires as typed, the added word is saved`);
+}
+
+async function checkAccess(page, origin, width) {
+  await open(page, origin, width, '?access=view');
+  const label = `assistant-view-${width}`;
+  if (await page.locator('.wa-save').count()) throw new Error(`${label}: a role that only sees can save`);
+  if (await page.locator('#wa-when [role="radio"]:not([disabled])').count()) throw new Error(`${label}: a role that only sees can change the mode`);
+  if (!(await page.locator('#wa-when').textContent()).includes('دورك يتيح الاطلاع')) throw new Error(`${label}: no reason why nothing can be changed`);
+  console.log(`ok ${label}: ${await checkBasics(page, label, width, 0)}`);
+  await open(page, origin, width, '?access=manage');
+  const rules = page.locator('#wa-rules');
+  if (!(await rules.textContent()).includes('يحتاج صلاحية خاصة به')) throw new Error('assistant-manage: the rules do not say they need their own permission');
+  if (await rules.getByRole('button', { name: 'إضافة' }).first().isEnabled()) throw new Error('assistant-manage: rules can be edited without assistant.rules');
+  if (await page.getByRole('button', { name: 'إيقاف المساعد الآن' }).isEnabled()) throw new Error('assistant-manage: the emergency stop works without assistant.stop');
+  console.log(`ok assistant-manage-${width}: the rules and the stop wait for their own permissions`);
+}
+
+async function checkFailure(page, origin, width) {
+  const label = `assistant-fail-${width}`;
+  await open(page, origin, width, '?save=fail');
+  await page.locator('#wa-talks').getByRole('textbox', { name: 'الاسم بالعربية' }).fill('نور');
+  await main_(page).click();
+  await page.getByRole('alert').filter({ hasText: 'لم يُحفظ' }).first().waitFor({ state: 'visible' });
+  if (await page.locator('#wa-talks').getByRole('textbox', { name: 'الاسم بالعربية' }).inputValue() !== 'نور') throw new Error(`${label}: the draft was lost`);
+  console.log(`ok ${label}: the failure says so and keeps the draft`);
+}
+
+async function checkStop(page, origin, width) {
+  await open(page, origin, width);
+  await page.getByRole('button', { name: 'إيقاف المساعد الآن' }).click();
+  await page.getByRole('button', { name: 'إعادة تشغيل المساعد' }).waitFor({ state: 'visible' });
+  if (!(await page.locator('.wa-assistant__top').textContent()).includes('الإيقاف الطارئ مفعّل')) throw new Error('assistant-stop: the top does not say the assistant is stopped');
+  console.log(`ok assistant-stop-${width}: ${await checkBasics(page, `assistant-stop-${width}`, width, 1)}`);
+  await open(page, origin, width, '?projects=none&feed=1');
+  await page.locator('#wa-knows .standard-state').waitFor({ state: 'visible' });
+  console.log(`ok assistant-empty-${width}: ${await checkBasics(page, `assistant-empty-${width}`, width, 1)}`);
+}
+
+async function main() {
+  const executablePath = browserExecutable();
+  if (!executablePath) {
+    const message = 'SKIPPED assistant rendered checks: no installed Chromium or Edge browser found';
+    if (process.env.CI) throw new Error(message);
+    console.log(message);
+    return;
+  }
+  let child = null;
+  let browser = null;
+  try {
+    const server = await startServer();
+    child = server.child;
+    browser = await chromium.launch({ executablePath, headless: true });
+    const { page } = await openSteadyPage(browser);
+    const outside = [];
+    page.on('request', (request) => {
+      const target = new URL(request.url());
+      if (!['http:', 'https:'].includes(target.protocol)) return;
+      if (target.origin !== server.origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
+    });
+    for (const width of [360, 390, 1366]) {
+      for (const lang of ['ar', 'en']) await checkScreen(page, server.origin, width, lang);
+      await checkTry(page, server.origin, width);
+      await checkAccess(page, server.origin, width);
+      await checkFailure(page, server.origin, width);
+      await checkStop(page, server.origin, width);
+    }
+    if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
+    console.log('ok assistant preview: no request to another origin, /api or /rest');
+    console.log('Assistant rendered checks passed.');
+  } finally {
+    if (browser) await browser.close();
+    if (child) child.kill('SIGTERM');
+  }
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  main().catch((error) => {
+    console.error(`FAIL assistant rendered checks: ${error.stack || error.message}`);
+    process.exitCode = 1;
+  });
+}

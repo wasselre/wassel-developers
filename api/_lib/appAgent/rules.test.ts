@@ -16,7 +16,7 @@ import {
 } from '../../../src/lib/whatsappAgent/rules.js';
 import { whatsappAgent as config } from '../../../config/runtimeBindings.js';
 
-const company = { ...EMPTY_COMPANY_PROFILE, display_name_ar: 'شركة الاختبار', display_name_en: 'Test Developer' };
+const company = { ...EMPTY_COMPANY_PROFILE, display_name_ar: 'شركة الاختبار', display_name_en: 'Sample Developer' };
 const settings = (patch: Partial<AssistantSettings> = {}): AssistantSettings => ({ ...DEFAULTS, ...patch });
 const rules = (edit: (r: AssistantRules) => void = () => {}): AssistantRules => { const r = readAssistantRules({}); edit(r); return r; };
 const NOW = '2026-10-06T16:00:00+03:00';

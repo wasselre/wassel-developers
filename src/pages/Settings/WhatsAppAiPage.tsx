@@ -98,4 +98,3 @@ export default function WhatsAppAiPage() {
     onResolve={(id, note) => act(() => call('app_wa_agent_resolve', { p_id: id, p_note: note }))}
     onControl={(session, chat, action) => act(() => call('app_wa_agent_control', { p_session: session, p_chat: chat, p_action: action }))} />;
 }
-

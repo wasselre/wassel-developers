@@ -24,7 +24,7 @@ const as = async <T>(user: string, run: () => Promise<T>): Promise<T> => {
 };
 const call = (name: string, ...args: unknown[]) => scalar(`select public.${name}(${args.map((_, i) => `$${i + 1}`).join(',')})`, args.map(json));
 const SALES = () => scalar<string>(`select id from app_workspaces where kind='sales'`);
-const version = () => scalar<number>('select version from app_wa_agent_rules where id');
+const version = () => scalar<number>('select version from app_wa_agent_rule_settings where id');
 type Settings = { rules: Record<string, unknown>; followup_wording: Record<string, string>; can_rules: boolean; can_stop: boolean; policy: { runtime_enabled: boolean } };
 
 beforeAll(async () => {
@@ -52,7 +52,7 @@ describe('today\'s behaviour until someone edits', () => {
     expect(read.opt_out_exact).toEqual([...DEFAULT_OPT_OUT_EXACT]);
     expect(read.wait_seconds).toBe(DEFAULT_WAIT_SECONDS);
     expect(read.visit_timezone).toBe(DEFAULT_VISIT_TIMEZONE);
-    expect(await scalar('select rules from app_wa_agent_rules')).toEqual({});
+    expect(await scalar('select rules from app_wa_agent_rule_settings')).toEqual({});
   });
   it('lists the same choices as the code', async () => {
     const o = await scalar<Record<string, unknown>>('select app_private.wa_agent_rule_options()');
@@ -115,7 +115,7 @@ describe('the save', () => {
     const v = await version();
     await expect(as(PEOPLE.manager, () => call('app_wa_agent_rules_save', { opt_out_phrases: ['unsubscribe'] }, null, v))).rejects.toThrow(/app_wa_agent_rules_opt_out_kept/);
     await expect(as(PEOPLE.manager, () => call('app_wa_agent_rules_save', { opt_out_exact: [] }, null, v))).rejects.toThrow(/app_wa_agent_rules_opt_out_kept/);
-    await expect(q(`update app_wa_agent_rules set opt_out_phrases='{}'`)).rejects.toThrow(/app_wa_agent_rules_opt_out_kept/);
+    await expect(q(`update app_wa_agent_rule_settings set opt_out_phrases='{}'`)).rejects.toThrow(/app_wa_agent_rules_opt_out_kept/);
   });
   it('refuses a line with a link or a number, an unknown key, a long wait and an unknown zone', async () => {
     const v = await version();
@@ -147,7 +147,7 @@ describe('the save', () => {
 
 describe('what the runtime reads', () => {
   it('waits the company\'s time before a turn', async () => {
-    await q('update app_wa_agent_rules set wait_seconds=20');
+    await q('update app_wa_agent_rule_settings set wait_seconds=20');
     const model = (name: string) => scalar<string>('select id from models where name=$1', [name]);
     const client = uuid(500);
     await q('insert into records(id,model_id,data) values($1,$2,$3)', [client, await model('clients'), JSON.stringify({ client_name: 'Client', phone_number: '+966501111111' })]);
@@ -159,7 +159,7 @@ describe('what the runtime reads', () => {
     const seconds = await scalar<number>(`select extract(epoch from run_after-created_at)::int from app_wa_agent_jobs where chat_wid='966501111111@c.us'`);
     expect(seconds).toBeGreaterThanOrEqual(19);
     expect(seconds).toBeLessThanOrEqual(21);
-    await q('update app_wa_agent_rules set wait_seconds=8');
+    await q('update app_wa_agent_rule_settings set wait_seconds=8');
   });
   it('gives a turn and a try the rules', async () => {
     expect(await scalar<string>(`select pg_get_functiondef('app_private.wa_agent_turn_policy(uuid,uuid)'::regprocedure)`)).toContain("'rules',app_private.wa_agent_rules_read()");

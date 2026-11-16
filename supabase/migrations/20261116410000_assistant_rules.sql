@@ -4,7 +4,7 @@
 -- behaviour: the row's defaults are today's values, and the runtime (src/lib/whatsappAgent/rules.ts)
 -- reads a missing or empty value as the default.
 --
--- * app_wa_agent_rules, one row: the opt-out words (built-in words can never be removed, so the
+-- * app_wa_agent_rule_settings, one row: the opt-out words (built-in words can never be removed, so the
 --   list is never empty: constraint app_wa_agent_rules_opt_out_kept), the waiting time before a
 --   reply, the visit time zone, and a checked jsonb for the bare greeting, broker detection, the
 --   words each hand-over signal and refused topic adds, and the fixed lines.
@@ -46,7 +46,7 @@ SELECT rp.role_id, k.key, 'all'
 ON CONFLICT DO NOTHING;
 
 -- ---------------------------------------------------------------- the rules
-CREATE TABLE IF NOT EXISTS public.app_wa_agent_rules (
+CREATE TABLE IF NOT EXISTS public.app_wa_agent_rule_settings (
   id boolean PRIMARY KEY DEFAULT true CHECK (id),
   opt_out_phrases text[] NOT NULL DEFAULT ARRAY['لا تتواصل','لا ترسل','لا تراسل','وقف الرسائل','ايقاف الرسائل','إيقاف الرسائل','الغاء الاشتراك','إلغاء الاشتراك','unsubscribe','stop messaging']::text[],
   opt_out_exact text[] NOT NULL DEFAULT ARRAY['stop','إيقاف','ايقاف']::text[],
@@ -63,10 +63,10 @@ CREATE TABLE IF NOT EXISTS public.app_wa_agent_rules (
     AND opt_out_exact @> ARRAY['stop','إيقاف','ايقاف']::text[]
     AND cardinality(opt_out_phrases) <= 60 AND cardinality(opt_out_exact) <= 60)
 );
-INSERT INTO public.app_wa_agent_rules(id) VALUES (true) ON CONFLICT (id) DO NOTHING;
-ALTER TABLE public.app_wa_agent_rules ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.app_wa_agent_rules FROM PUBLIC, anon, authenticated;
-GRANT ALL ON public.app_wa_agent_rules TO service_role;
+INSERT INTO public.app_wa_agent_rule_settings(id) VALUES (true) ON CONFLICT (id) DO NOTHING;
+ALTER TABLE public.app_wa_agent_rule_settings ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.app_wa_agent_rule_settings FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.app_wa_agent_rule_settings TO service_role;
 
 -- The same lists as src/lib/whatsappAgent/rules.ts; api/_lib/appAgent/assistantDatabase.test.ts fails when they differ.
 CREATE OR REPLACE FUNCTION app_private.wa_agent_rule_options() RETURNS jsonb LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
@@ -81,7 +81,7 @@ $$;
 CREATE OR REPLACE FUNCTION app_private.wa_agent_rules_read() RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
  SELECT coalesce((SELECT jsonb_build_object('opt_out_phrases', to_jsonb(opt_out_phrases), 'opt_out_exact', to_jsonb(opt_out_exact), 'rules', rules,
    'wait_seconds', wait_seconds, 'visit_timezone', visit_timezone, 'version', version, 'updated_at', updated_at)
-   FROM public.app_wa_agent_rules WHERE id), '{}'::jsonb)
+   FROM public.app_wa_agent_rule_settings WHERE id), '{}'::jsonb)
 $$;
 
 -- A customer-facing line: as the opening lines, no link, no number, only the company and assistant placeholders.
@@ -204,16 +204,16 @@ END $$;
 -- The save: assistant.rules, the version the page read, every change audited.
 CREATE OR REPLACE FUNCTION app_private.wa_agent_rules_save(p_rules jsonb, p_followups jsonb, p_version integer) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private AS $$
-DECLARE cur public.app_wa_agent_rules; actor uuid := app_private.app_user_id(); ws uuid := app_private.workspace_of_kind('sales'); before jsonb; changed jsonb;
+DECLARE cur public.app_wa_agent_rule_settings; actor uuid := app_private.app_user_id(); ws uuid := app_private.workspace_of_kind('sales'); before jsonb; changed jsonb;
 BEGIN
  IF NOT app_private.has('sales', 'assistant.rules') THEN RAISE EXCEPTION 'Permission required: change the WhatsApp assistant''s rules' USING ERRCODE = '42501'; END IF;
- INSERT INTO public.app_wa_agent_rules(id) VALUES (true) ON CONFLICT (id) DO NOTHING;
- SELECT * INTO cur FROM public.app_wa_agent_rules WHERE id FOR UPDATE;
+ INSERT INTO public.app_wa_agent_rule_settings(id) VALUES (true) ON CONFLICT (id) DO NOTHING;
+ SELECT * INTO cur FROM public.app_wa_agent_rule_settings WHERE id FOR UPDATE;
  IF cur.version <> p_version THEN RAISE EXCEPTION 'version_mismatch' USING ERRCODE = 'WS409'; END IF;
  PERFORM app_private.wa_agent_rules_check(coalesce(p_rules, '{}'::jsonb));
  before := app_private.wa_agent_rules_read();
  -- A part the page did not send keeps its value. The constraint refuses removing a built-in opt-out word.
- UPDATE public.app_wa_agent_rules SET
+ UPDATE public.app_wa_agent_rule_settings SET
    opt_out_phrases = CASE WHEN p_rules ? 'opt_out_phrases' THEN ARRAY(SELECT DISTINCT btrim(x) FROM jsonb_array_elements_text(p_rules->'opt_out_phrases') x) ELSE opt_out_phrases END,
    opt_out_exact = CASE WHEN p_rules ? 'opt_out_exact' THEN ARRAY(SELECT DISTINCT btrim(x) FROM jsonb_array_elements_text(p_rules->'opt_out_exact') x) ELSE opt_out_exact END,
    rules = CASE WHEN p_rules ? 'rules' THEN rules || (p_rules->'rules') ELSE rules END,
@@ -262,7 +262,7 @@ END $$;
 
 -- The company's waiting time before a reply: 8 seconds unless changed.
 CREATE OR REPLACE FUNCTION app_private.wa_agent_wait() RETURNS interval LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
- SELECT make_interval(secs => coalesce((SELECT wait_seconds FROM public.app_wa_agent_rules WHERE id), 8))
+ SELECT make_interval(secs => coalesce((SELECT wait_seconds FROM public.app_wa_agent_rule_settings WHERE id), 8))
 $$;
 
 SELECT pg_temp.fn_patch('app_private.wa_agent_settings()',

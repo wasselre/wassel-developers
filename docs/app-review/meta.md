@@ -16,6 +16,8 @@ Spec: `docs/marketing/platforms/meta.md`. Deletion design: `docs/marketing/provi
 | JavaScript SDK for the payment pop-up (B23) | "Login with the JavaScript SDK" and the allowed domain must be on in the app before the pop-up works (status, 15 Nov; spec §9.6). Claude turns them on after the owner's go. |
 | Live mode | After App Review. Meta says to keep the app in Development until review is done ([submission guide](https://developers.facebook.com/docs/resp-plat-initiatives/individual-processes/app-review/submission-guide), read 2026-11-16). |
 
+Before activating Meta post results, add `read_insights` to Facebook Login for Business configuration `1761920818632709` and to the app's permissions. Clients then see one additional consent line. While the capability is off, missing `read_insights` or `instagram_manage_insights` is optional and does not degrade connection health; with it on, both insights scopes are required.
+
 ## 2. What Meta asks for at submission
 
 From the [submission guide](https://developers.facebook.com/docs/resp-plat-initiatives/individual-processes/app-review/submission-guide) (read 2026-11-16):
@@ -45,8 +47,8 @@ Each line is the text to paste in that permission's description box. Every one i
 | `instagram_basic` | "Wassel reads the linked Instagram professional account's ID and username, so the manager can choose it as the account Wassel posts to and the identity their ads appear under." | M-R1 |
 | `instagram_content_publish` | "A manager schedules an approved photo, carousel or Reel in Wassel; at the chosen time Wassel publishes it to the client's own Instagram professional account and shows the live link." | M-R2 |
 | `pages_manage_posts` | "A manager schedules an approved post in Wassel; at the chosen time Wassel publishes it to the client's own Facebook Page and shows the live link." | M-R3 |
-| `instagram_manage_insights` | "After Wassel publishes an approved Instagram photo, carousel, Reel or Story through the client's connected account, a marketing manager presses Update from Meta to see that media's own views, reach and interactions in Wassel, with the read time and an honest delayed-data or error state." | M-R4 |
-| `read_insights` | "For a post Wassel published to the client's Facebook Page, a marketing manager presses Update from Meta to read that post's media views, unique viewers, reactions and clicks. Wassel uses the Page token from someone who can analyse the Page and shows the numbers only in that client's workspace." | M-R4 |
+| `instagram_manage_insights` | "After Wassel publishes an approved Instagram photo, carousel, Reel or Story through the client's connected account, a marketing manager presses Update numbers to see that media's own views, reach and interactions in Wassel, with the read time and an honest delayed-data or error state." | M-R4 |
+| `read_insights` | "For a post Wassel published to the client's Facebook Page, a marketing manager presses Update numbers to read that post's media views, unique viewers, reactions and clicks. Wassel uses the Page token from someone who can analyse the Page and shows the numbers only in that client's workspace." | M-R4 |
 | `pages_manage_ads` | "Wassel creates ads that run under the client's chosen Page and Instagram account, including ads that open a WhatsApp chat, from creative the client approved. Every ad is created paused." | M-R5 |
 | `ads_management` | "Wassel creates the campaign, ad sets and ads in the client's own ad account, all paused. A person with permission turns a campaign on, pauses it, renames it or changes its lifetime budget. Wassel never turns an ad on by itself." | M-R5, M-R6 |
 | `ads_read` | "Wassel reads spend, impressions, clicks and results for the client's campaigns and shows them on the campaign list, and reads the ad account's spend, spending limit and payment state for the client's account overview." | M-R7 |
@@ -75,7 +77,7 @@ Common to all twelve (`public_profile` and the eleven in `META_REQUIRED_SCOPES`)
 | --- | --- | --- | --- |
 | `public_profile` | The connecting person's Facebook user ID (`GET /me?fields=id`). | To show who connected, and to match Meta deletion requests to stored rows. | Stored with the connection row; used only for "connected by" and deletion. |
 | `pages_show_list` | IDs and names of Pages the person manages, and each Page's token (`me/accounts`). | So the client chooses one Page. | Listed on `/m/connections`; the chosen Page's token is kept in Vault. |
-| `pages_read_engagement` | The chosen Page's linked Instagram account ID, and aggregate insights for Wassel's own Page posts. | To pair the Page with its Instagram account and read Page post results. | The account is shown in the picker; metrics are appended to that post's result history. No Page followers or comments are read. |
+| `pages_read_engagement` | The chosen Page's identity and linked Instagram account ID. | To read and pair the Page with its Instagram account. | The Page and linked account are shown in the picker. No Page followers, comments or aggregate Page-post insights are read with this permission; `read_insights` supplies those post metrics. |
 | `business_management` | Business portfolio ID and name; ad account ID, name, status, currency and whether a payment method exists (`id,account_id,name,account_status,currency,funding_source`). | So the client chooses its ad account, and Wassel can warn when ads cannot run. | Shown in the picker; the chosen account is stored as client-owned. |
 | `instagram_basic` | The Instagram professional account's ID and username. | To show and choose the posting account. | Shown on `/m/connections` and the publishing screen. |
 | `instagram_content_publish` | The created media ID, permalink and status of Wassel's own posts. | To publish the approved post and confirm it went out. | Stored on the publication row; the link is shown to the client. |
@@ -112,8 +114,8 @@ One upload per permission, as Meta asks. Record each scenario once (M-R1 to M-R8
 | `instagram_basic` | M-R1 | The Instagram account name in the picker and on the publishing screen. |
 | `instagram_content_publish` | M-R2 | Schedule → «منشور» / "Published" → the live post on Instagram. |
 | `pages_manage_posts` | M-R3 | Schedule → published → the live post on the Page. |
-| `instagram_manage_insights` | M-R4 | Update from Meta on an Instagram post, the metrics, source and as-of time. |
-| `read_insights` | M-R4 | Update from Meta on a Facebook Page post, including views, unique viewers, reactions and clicks. |
+| `instagram_manage_insights` | M-R4 | Update numbers on an Instagram post, the metrics, source and as-of time. |
+| `read_insights` | M-R4 | Update numbers on a Facebook Page post, including views, unique viewers, reactions and clicks. |
 | `pages_manage_ads` | M-R5 | The paused ad in Ads Manager, under the client's Page. |
 | `ads_management` | M-R5, M-R6 | Paused creation, then turn on, pause and budget change. |
 | `ads_read` | M-R7 | "Update numbers" and the account overview on `/m/spend`. |
@@ -122,7 +124,7 @@ M-R8 (disconnect, erase, deletion callback) is not tied to a permission. Keep it
 
 ## 7. Gaps to close before submitting
 
-1. **Insights still need live evidence.** B10 implements the insights edge for both `instagram_manage_insights` and `read_insights`, with the separate `metaPostResultsEnabled` and `APP_META_POST_RESULTS_ENABLED` gates off by default. Synthetic tests are not live API proof. Activate on TEST, confirm both scopes on the connection, record M-R4 for Instagram and Facebook, and check that each permission has a successful API call in the last 30 days before submitting.
+1. **Insights still need live evidence.** B10 implements the insights edge for both `instagram_manage_insights` and `read_insights`, with the separate `metaPostResultsEnabled` and `APP_META_POST_RESULTS_ENABLED` gates off by default. Synthetic tests are not live API proof. Before activating on TEST, add `read_insights` to Facebook Login for Business configuration `1761920818632709` and to the app's permissions; clients then see one additional consent line. Then activate on TEST, confirm both insights scopes on the connection, record M-R4 for Instagram and Facebook, and check that each permission has a successful API call in the last 30 days before submitting.
 2. **Closed in code by migration `20261112302100` (built; applies with the next migration release).** The migration adds the daily `app-connection-purge` job and its PGlite coverage, so eligible client-owned rows are deleted within 30 days of disconnect instead of remaining until manual erase or a Meta deletion request; if a campaign on that account still holds wallet money, deletion happens the night after the hold closes. The migration has not been applied to a company yet; the retention answer becomes live when the next migration release applies it and the job is confirmed.
 3. **Access Verification: needed or not?** Meta's Access Verification page says it is "no longer required", while the Tech Providers page still describes it as the way a business is approved as a Tech Provider ([access verification](https://developers.facebook.com/docs/development/release/access-verification), [Tech Providers](https://developers.facebook.com/docs/development/release/tech-providers/); `platform-applications.md` §4.1 item 4 and question M5). The owner reports Tech Provider status on 16 Nov; Claude checks in the App Dashboard whether an Access Verification step is still shown as open before submitting. NOT VERIFIED.
 4. **TEST has no approved organic post and no synced Meta campaign** (status, 13 Nov). M-R2, M-R3, M-R5 and M-R6 need sample data on a reviewer sample project first.

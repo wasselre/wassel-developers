@@ -27,7 +27,7 @@ export async function instagramRequest<T>(payload?:Record<string,unknown>,query=
   if (!session?.data.session) throw new Error('Sign in to manage publishing.');
   const response=await fetch(`/api/instagram${query}`,{method:payload?'POST':'GET',headers:{Authorization:`Bearer ${session.data.session.access_token}`,...(payload?{'Content-Type':'application/json'}:{})},body:payload?JSON.stringify(payload):undefined});
   const result=await response.json();
-  if (!response.ok) throw Object.assign(new Error(result.error ?? 'Publishing could not be reached.'),{reason:typeof result.reason==='string'?result.reason:undefined});
+  if (!response.ok) throw Object.assign(new Error(result.error ?? 'Publishing could not be reached.'),{reason:typeof result.reason==='string'?result.reason:undefined,status:response.status});
   return result as T;
 }
 export async function loadInstagram():Promise<InstagramConnection> {

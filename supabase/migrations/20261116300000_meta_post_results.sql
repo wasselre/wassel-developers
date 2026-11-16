@@ -4,19 +4,6 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
-INSERT INTO public.app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) VALUES
-  ('performance.refresh_platform', 'marketing', false, false, 'Update post results from the platforms', 'تحديث نتائج المنشورات من المنصات', 33)
-ON CONFLICT (key) DO NOTHING;
-
--- The people who could already see results can refresh them; this adds no new screen.
-INSERT INTO public.app_workspace_role_permissions(role_id, permission_key, scope)
-SELECT DISTINCT rp.role_id, 'performance.refresh_platform', 'all'
-  FROM public.app_workspace_role_permissions rp
-  JOIN public.app_workspace_roles r ON r.id = rp.role_id
-  JOIN public.app_workspaces w ON w.id = r.workspace_id AND w.kind = 'marketing'
- WHERE rp.permission_key = 'performance.view'
-ON CONFLICT (role_id, permission_key) DO NOTHING;
-
 ALTER TABLE public.mos_metric_snapshots ADD COLUMN reach integer;
 ALTER TABLE public.mos_metric_snapshots ADD COLUMN shares integer;
 ALTER TABLE public.mos_metric_snapshots ADD COLUMN clicks integer;
@@ -74,6 +61,9 @@ BEGIN
        AND j.provider_id ~ '^[0-9]+(_[0-9]+)?$'
        AND ((p.platform = 'facebook' AND j.provider_id ~ '^[0-9]+_[0-9]+$')
          OR (p.platform = 'instagram' AND j.provider_id ~ '^[0-9]+$'))
+       AND ((p.platform = 'facebook' AND p.placement !~* 'story')
+         OR (p.platform = 'instagram' AND (p.placement ~* '^(instagram_)?story$'
+           OR p.placement ~* '^(instagram_)?(feed|reels?|carousel)$')))
      ORDER BY p.published_at DESC, p.id
      LIMIT p_limit;
 END $$;
@@ -183,9 +173,15 @@ BEGIN
           'kind', r.error_kind, 'code', r.error_code, 'message', r.error_message) END,
         'meta_in_house', EXISTS (
           SELECT 1 FROM public.app_instagram_jobs j
+          JOIN public.app_social_connections sc
+            ON sc.id::text = j.snapshot #>> '{destination,connection_id}'
+           AND sc.platform = p.platform
+           AND sc.account_kind = CASE p.platform WHEN 'instagram' THEN 'ig_account' ELSE 'page' END
+           AND sc.external_id = j.snapshot #>> '{destination,external_id}'
            WHERE j.publication_id = p.id AND j.status = 'posted' AND j.provider_status = 'POSTED'
+             AND p.platform IN ('instagram', 'facebook')
              AND j.snapshot ->> 'platform' = p.platform
-             AND j.snapshot #>> '{destination,bundle_account_id}' = 'inhouse:' || (j.snapshot #>> '{destination,connection_id}')
+             AND j.snapshot #>> '{destination,bundle_account_id}' = 'inhouse:' || sc.id::text
              AND j.provider_id ~ '^[0-9]+(_[0-9]+)?$'
         )) ORDER BY p.published_at DESC)
       FROM public.mos_publications p

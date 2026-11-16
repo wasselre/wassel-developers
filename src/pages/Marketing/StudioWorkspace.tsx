@@ -129,7 +129,8 @@ export function Money({ value }: { value: number | null | undefined }) {
 }
 /**
  * A date as the standard writes it (B6.1, B6.3, B6.4): the Riyadh calendar day in Latin digits,
- * "الأحد 8 نوفمبر", with " · 4:30 م" when `time` is asked for. A plain day (YYYY-MM-DD) stays that day.
+ * "الأحد 8 نوفمبر", with " · 4:30 م" when `time` is asked for. Today and yesterday use «اليوم» and
+ * «أمس» with that time. A plain day (YYYY-MM-DD) stays that day.
  */
 export function dateText(
   value: string | null | undefined,
@@ -143,7 +144,14 @@ export function dateText(
     if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return formatDate(value, now, language);
     const at = new Date(value);
     if (Number.isNaN(at.getTime())) return "—";
-    return time ? formatFull(at, now, language) : formatDate(toDateValue(at), now, language);
+    if (!time) return formatDate(toDateValue(at), now, language);
+    const full = formatFull(at, now, language);
+    const day = toDateValue(at);
+    const today = toDateValue(now);
+    const yesterday = toDateValue(new Date(now.getTime() - 24 * 60 * 60 * 1000));
+    if (day !== today && day !== yesterday) return full;
+    const label = day === today ? ar ? "اليوم" : "Today" : ar ? "أمس" : "Yesterday";
+    return `${label} ${full.split(" · ").slice(1).join(" · ")}`;
   } catch {
     return "—";
   }

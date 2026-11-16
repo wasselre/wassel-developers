@@ -218,4 +218,14 @@ describe('persisted candidate validation', () => {
     expect(parseMetaResultCandidate(row({ ...candidate, placement: 'unknown' }))).toBeNull();
     expect(parseMetaResultCandidate(row({ ...facebook, externalId: '999' }))).toBeNull();
   });
+
+  it('matches supported placements case-insensitively and excludes every Story on Facebook', () => {
+    for (const placement of ['INSTAGRAM_STORY', 'story', 'FEED', 'INSTAGRAM_REEL', 'REELS', 'CaRoUsEl']) {
+      expect(parseMetaResultCandidate(row({ ...candidate, placement }))).not.toBeNull();
+    }
+    expect(parseMetaResultCandidate(row({ ...facebook, placement: 'video' }))).not.toBeNull();
+    for (const placement of ['story', 'FACEBOOK_STORY', 'instagram_story']) {
+      expect(parseMetaResultCandidate(row({ ...facebook, placement }))).toBeNull();
+    }
+  });
 });

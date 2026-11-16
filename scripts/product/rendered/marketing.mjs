@@ -10,8 +10,9 @@
  *   - Social › Accounts shows all six platforms in order, each with its route chip, without naming the partner
  *     service, and offers Connections where that is the fix;
  *   - the schedule pop-up's disabled «جدولة النشر التلقائي» has its reason written under it and tied to it (P1.5, W7);
- *   - Social › Post results refreshes synthetic Meta numbers and shows their source and Riyadh as-of time in Latin digits;
- *     the workspace preview opens that same real screen with only the results and platform-refresh permissions.
+ *   - Social › Post results refreshes synthetic automatic-publishing and Meta numbers through one action and shows
+ *     their combined note, source and Riyadh as-of time in Latin digits; the workspace preview opens that same real
+ *     screen with only performance.view.
  * Requests to any other origin are refused, so nothing leaves the machine. Exits 1 on failure.
  */
 import { spawn } from 'node:child_process';
@@ -221,7 +222,7 @@ async function checkScheduleReason(page, origin, width, lang) {
 async function checkPostResults(page, origin, width, lang) {
   const label = `marketing-post-results-${width}-${lang}`;
   await open(page, origin, width, lang, '', '/m/social/results');
-  const refresh = page.getByRole('button', { name: lang === 'ar' ? 'تحديث من ميتا' : 'Update from Meta', exact: true });
+  const refresh = page.getByRole('button', { name: lang === 'ar' ? 'تحديث الأرقام' : 'Update numbers', exact: true });
   await refresh.waitFor({ state: 'visible' });
   const table = page.locator('table');
   await table.waitFor({ state: 'visible' });
@@ -231,11 +232,15 @@ async function checkPostResults(page, origin, width, lang) {
   }
   if (/[٠-٩۰-۹]/.test(text)) throw new Error(`${label}: Arabic-Indic digits in the post results`);
   await refresh.click();
-  await page.getByText(lang === 'ar' ? 'فُحص 1 منشوراً في ميتا: حُدّث 1، بلا أرقام 0، وتعذّر 0.' : 'Checked 1 Meta posts: 1 updated, 0 with no data, 0 failed.', { exact: true }).waitFor({ state: 'visible' });
+  const summary = lang === 'ar' ? 'حُدّثت أرقام 1 من منشور واحد (ميتا 1، النشر التلقائي 0)' : 'Updated 1 of 1 post (Meta 1, automatic publishing 0).';
+  const scope = lang === 'ar' ? 'قرأنا أحدث 1 من المنشورات التي نشرها وصل على فيسبوك وإنستغرام في آخر 30 يوماً (حتى 50)' : 'Read the newest 1 of the posts Wassel published to Facebook/Instagram in the last 30 days (up to 50)';
+  const note = page.locator('.app-notice').filter({ hasText: summary });
+  await note.waitFor({ state: 'visible' });
+  if (!(await note.textContent()).includes(scope)) throw new Error(`${label}: the combined note omits the Meta read scope`);
   await settle(page, label);
   const scroll = await noSidewaysScroll(page, label);
   await nothingClipped(page, label);
-  console.log(`ok ${label}: real results UI, Meta refresh, source and Riyadh as-of time, Latin digits, no-sideways-scroll (${scroll})`);
+  console.log(`ok ${label}: real results UI, one combined refresh, source and Riyadh as-of time, Latin digits, no-sideways-scroll (${scroll})`);
 }
 
 async function checkWorkspacePostResults(page, origin, lang) {
@@ -244,12 +249,12 @@ async function checkWorkspacePostResults(page, origin, lang) {
   await page.goto(`${origin}/marketing-workspace-preview.html#/m/social/results`, { waitUntil: 'networkidle' });
   if (lang === 'en') await page.getByRole('button', { name: 'English', exact: true }).click();
   await page.getByLabel('Role', { exact: true }).selectOption('postResultsOnly');
-  await page.getByRole('button', { name: lang === 'ar' ? 'تحديث من ميتا' : 'Update from Meta', exact: true }).waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: lang === 'ar' ? 'تحديث الأرقام' : 'Update numbers', exact: true }).waitFor({ state: 'visible' });
   await page.locator('table').waitFor({ state: 'visible' });
   await settle(page, label);
   await noSidewaysScroll(page, label);
   await nothingClipped(page, label);
-  console.log(`ok ${label}: the results-only role opens the real results UI with its platform refresh permission`);
+  console.log(`ok ${label}: the results-only role opens the real results UI with performance.view`);
 }
 
 async function main() {

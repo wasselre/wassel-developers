@@ -154,7 +154,7 @@ const PUBLISH: Need[] = [['marketing', 'publishing.publish']];
 const ACTION_NEEDS: Record<string, Need[]> = {
   schedule: SCHEDULE, cancel: SCHEDULE, recheck: SCHEDULE, publish: PUBLISH, resolve: PUBLISH,
   results: [['marketing', 'performance.view']], meta_results_status: [['marketing', 'performance.view']],
-  meta_results: [['marketing', 'performance.refresh_platform']],
+  meta_results: [['marketing', 'performance.view']],
 };
 
 /**

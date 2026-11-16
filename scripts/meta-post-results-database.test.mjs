@@ -81,16 +81,9 @@ beforeEach(async () => {
 afterAll(async () => { await db?.close(); });
 
 describe('Meta post results migration', () => {
-  it('adds the bilingual permission to exactly the roles that could view results', async () => {
-    expect(await scalar(`select count(*)::int from app_permission_catalog
-      where key='performance.refresh_platform' and workspace_kind='marketing' and not scoped and not external
-        and label_en='Update post results from the platforms' and label_ar='تحديث نتائج المنشورات من المنصات'`)).toBe(1);
-    expect(await scalar(`select count(*)::int from app_workspace_role_permissions rp
-      join app_workspace_roles r on r.id=rp.role_id
-      join app_workspaces w on w.id=r.workspace_id and w.kind='marketing'
-      where rp.permission_key='performance.view' and not exists(
-        select 1 from app_workspace_role_permissions added
-        where added.role_id=rp.role_id and added.permission_key='performance.refresh_platform')`)).toBe(0);
+  it('uses the existing results permission and never adds a separate platform-refresh grant', async () => {
+    expect(await scalar("select count(*)::int from app_permission_catalog where key='performance.refresh_platform'")).toBe(0);
+    expect(await scalar("select count(*)::int from app_workspace_role_permissions where permission_key='performance.refresh_platform'")).toBe(0);
   });
 
   it('returns only the bound in-house candidate and appends a complete Meta snapshot', async () => {
@@ -146,5 +139,110 @@ describe('Meta post results migration', () => {
     });
     expect(result.posts[0].read_at).toBeTruthy();
     await reset();
+  });
+
+  it('requires the exact supported platform and connection binding for candidates and meta_in_house', async () => {
+    const originalConnection = (await q('select platform,account_kind,external_id from app_social_connections where id=$1', [connection]))[0];
+    const originalSnapshot = (await q('select snapshot from app_instagram_jobs where publication_id=$1', [publication]))[0].snapshot;
+    const restore = async () => {
+      await q('update mos_publications set platform=$2 where id=$1', [publication, 'instagram']);
+      await q('update app_social_connections set platform=$2,account_kind=$3,external_id=$4 where id=$1',
+        [connection, originalConnection.platform, originalConnection.account_kind, originalConnection.external_id]);
+      await q('update app_instagram_jobs set snapshot=$2 where publication_id=$1', [publication, JSON.stringify(originalSnapshot)]);
+    };
+    const expectBinding = async (expected) => {
+      expect(await service(() => q('select publication_id from app_meta_result_candidates(50)'))).toHaveLength(expected ? 1 : 0);
+      await db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${U.manager}',false);`);
+      try {
+        const result = await scalar('select public.app_social_results(null,null)');
+        expect(result.posts.find((item) => item.publication_id === publication).meta_in_house).toBe(expected);
+      } finally { await reset(); }
+    };
+    const cases = [
+      async () => {
+        await q("update mos_publications set platform='tiktok' where id=$1", [publication]);
+        await q("update app_social_connections set platform='tiktok',account_kind='page' where id=$1", [connection]);
+        await q("update app_instagram_jobs set snapshot=jsonb_set(snapshot,'{platform}','\"tiktok\"'::jsonb) where publication_id=$1", [publication]);
+      },
+      () => q("update app_social_connections set platform='facebook' where id=$1", [connection]),
+      () => q("update app_social_connections set account_kind='page' where id=$1", [connection]),
+      () => q("update app_social_connections set external_id='999999999999999' where id=$1", [connection]),
+      () => q("update app_instagram_jobs set snapshot=jsonb_set(snapshot,'{destination,connection_id}',$2::jsonb) where publication_id=$1",
+        [publication, JSON.stringify(uuid(5999))]),
+    ];
+    try {
+      await expectBinding(true);
+      for (const change of cases) {
+        await change();
+        await expectBinding(false);
+        await restore();
+      }
+      await expectBinding(true);
+    } finally { await restore(); }
+  });
+
+  it('filters every supported placement family before applying the candidate limit', async () => {
+    const extraContent = uuid(5100);
+    const extraPublication = uuid(5101);
+    const extraExecution = uuid(5102);
+    const facebookConnection = uuid(5103);
+    const facebookExternal = '134895793791914';
+    const extraProvider = '17841405822304999';
+    const placements = [
+      ['instagram_live', 'instagram'], ['ig_story', 'instagram'], ['instagram_stories', 'instagram'],
+      ['instagram_video', 'instagram'], ['reels_long', 'instagram'], ['story', 'instagram'],
+      ['feed', 'instagram'], ['reel', 'instagram'], ['carousel', 'instagram'], ['video', 'facebook'],
+    ];
+    const inhouseSnapshot = (platform, connectionId, externalId) => JSON.stringify({
+      platform,
+      destination: { connection_id: connectionId, external_id: externalId, bundle_account_id: `inhouse:${connectionId}` },
+    });
+    const firstCandidate = async () => (await service(() => q('select publication_id from app_meta_result_candidates(1)'))).map((row) => row.publication_id);
+    try {
+      for (const [key, platform] of placements) {
+        await q(`insert into app_placements(key,platform,name_en,name_ar,width,height,aspect,formats)
+          values($1,$2,$1,$1,1080,1080,'1:1',ARRAY['image'])`, [key, platform]);
+      }
+      await q(`insert into mos_content(id,title,content_type_id,purpose,data)
+        values($1,'Synthetic placement post',$2,'organic','{}')`, [extraContent, await typeId('post')]);
+      await q(`insert into mos_publications(id,content_id,platform,placement,status,published_at)
+        values($1,$2,'instagram','instagram_live','published',now())`, [extraPublication, extraContent]);
+      await q(`insert into app_marketing_execution(id,kind,subject_id,content_id,publication_id,destination,snapshot)
+        values($1,'organic',$2,$2,$3,'instagram:synthetic-placement','{}')`, [extraExecution, extraContent, extraPublication]);
+      await q(`insert into app_instagram_jobs(execution_id,content_id,publication_id,snapshot,status,provider_id,provider_status)
+        values($1,$2,$3,$4,'posted',$5,'POSTED')`,
+      [extraExecution, extraContent, extraPublication, inhouseSnapshot('instagram', connection, provider), extraProvider]);
+      await q(`insert into app_social_connections(id,platform,account_kind,external_id,display_name)
+        values($1,'facebook','page',$2,'Synthetic Facebook')`, [facebookConnection, facebookExternal]);
+
+      expect(await firstCandidate()).toEqual([publication]);
+      for (const placement of ['story', 'instagram_story', 'feed', 'instagram_feed', 'reel', 'instagram_reels', 'carousel']) {
+        await q('update mos_publications set placement=$2 where id=$1', [extraPublication, placement]);
+        expect(await firstCandidate()).toEqual([extraPublication]);
+      }
+      for (const placement of ['ig_story', 'instagram_stories', 'instagram_live', 'instagram_video', 'reels_long', null]) {
+        await q('update mos_publications set placement=$2 where id=$1', [extraPublication, placement]);
+        expect(await firstCandidate()).toEqual([publication]);
+      }
+
+      await q("update mos_publications set platform='facebook',placement='facebook_feed' where id=$1", [extraPublication]);
+      await q('update app_instagram_jobs set provider_id=$2,snapshot=$3 where publication_id=$1',
+        [extraPublication, `${facebookExternal}_123`, inhouseSnapshot('facebook', facebookConnection, facebookExternal)]);
+      for (const placement of ['facebook_feed', 'facebook_reels', 'video']) {
+        await q('update mos_publications set placement=$2 where id=$1', [extraPublication, placement]);
+        expect(await firstCandidate()).toEqual([extraPublication]);
+      }
+      for (const placement of ['story', 'facebook_story', 'instagram_story']) {
+        await q('update mos_publications set placement=$2 where id=$1', [extraPublication, placement]);
+        expect(await firstCandidate()).toEqual([publication]);
+      }
+    } finally {
+      await q('delete from app_instagram_jobs where publication_id=$1', [extraPublication]);
+      await q('delete from app_marketing_execution where publication_id=$1', [extraPublication]);
+      await q('delete from mos_publications where id=$1', [extraPublication]);
+      await q('delete from mos_content where id=$1', [extraContent]);
+      await q('delete from app_social_connections where id=$1', [facebookConnection]);
+      for (const [key] of placements) await q('delete from app_placements where key=$1', [key]);
+    }
   });
 });

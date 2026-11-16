@@ -45,8 +45,8 @@ const grant = (keys: string[]): MyAccess => ({
 } as unknown as MyAccess);
 const ROLES: Record<string, MyAccess> = {
   owner: { user_id: uuid(3), is_owner: true, workspaces: [] } as unknown as MyAccess,
-  manager: grant(['campaigns.view', 'campaigns.manage', 'campaigns.push', 'performance.view', 'performance.refresh_platform', 'content.view', 'content.plan', 'publishing.schedule', 'studio.view', 'studio.make', 'studio.approve', 'assets.library']),
-  writer: grant(['content.view', 'performance.view', 'performance.refresh_platform', 'studio.view', 'studio.make']),
+  manager: grant(['campaigns.view', 'campaigns.manage', 'campaigns.push', 'performance.view', 'content.view', 'content.plan', 'publishing.schedule', 'studio.view', 'studio.make', 'studio.approve', 'assets.library']),
+  writer: grant(['content.view', 'performance.view', 'studio.view', 'studio.make']),
   designer: grant(['content.view', 'assets.library', 'studio.view']),
 };
 
@@ -122,7 +122,7 @@ const channels = async (): Promise<ChannelsView> => ({
 });
 const results: SocialResultsApi = {
   load: async () => ({ posts: [{ publication_id: uuid(50), content_id: uuid(10), title: 'منشور مزايا المشروع', platform: 'instagram', placement: 'instagram_feed', published_at: now, external_url: 'https://example.com/p/1', views: 12400, engagement: 830, likes: 610, comments: 44, saves: 21, reach: 10200, shares: 35, clicks: null, source: 'meta', measured_at: now, read_state: 'ok', read_error: null, read_at: now, meta_in_house: true }] }),
-  refresh: async () => ({ checked: 1, updated: 1 }),
+  refresh: async () => ({ checked: 1, updated: 0 }),
   capability: async () => ({ enabled: true }),
   refreshMeta: async () => ({ outcome: 'ok', checked: 1, updated: 1, noData: 0, errors: 0, stopped: false }),
 };

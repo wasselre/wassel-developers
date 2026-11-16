@@ -160,6 +160,26 @@ describe('GET /api/connect/callback', () => {
     expect(mocks.discover).toHaveBeenCalledWith('meta', 'access-token', expect.objectContaining({ grantedScopes: ['pages_show_list', 'instagram_basic'] }));
   });
 
+  it.each(['read_insights', 'instagram_manage_insights'] as const)('keeps %s optional in callback health only while Meta post results are off', async scope => {
+    const { socialAdapters } = await import('../../../config/runtimeBindings.js');
+    const { META_REQUIRED_SCOPES } = await import('./discovery/meta.js');
+    socialAdapters.metaPostResultsEnabled = true;
+    try {
+      for (const enabled of [false, true]) {
+        vi.stubEnv('APP_META_POST_RESULTS_ENABLED', String(enabled));
+        mocks.setHealth.mockClear();
+        const granted = META_REQUIRED_SCOPES.filter(item => item !== scope).join(',');
+        await connectCallbackHandler(await request('meta', 'meta', origin, `&code=documented-code&granted_scopes=${encodeURIComponent(granted)}`));
+        expect(mocks.setHealth).toHaveBeenCalledWith(
+          expect.anything(), 'connection-id', enabled ? 'needs_reconnect' : 'connected',
+          `${enabled ? 'Missing scopes' : 'Optional scopes missing'}: ${scope}`,
+        );
+      }
+    } finally {
+      socialAdapters.metaPostResultsEnabled = false;
+    }
+  });
+
   it('stores TikTok\'s discovered open_id and display_name, and reads the profile only once', async () => {
     mocks.exchange.mockResolvedValue({ token: 'access-token', expiresAt: '2027-01-01T00:00:00.000Z', scopes: ['video.publish'], externalId: 'token-open-id' });
     mocks.discover.mockResolvedValue([{ kind: 'profile', externalId: 'discovered-open-id', displayName: 'Documented TikTok', scopes: ['video.publish'], parent: null }]);

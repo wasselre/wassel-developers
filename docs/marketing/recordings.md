@@ -71,7 +71,7 @@ For: `public_profile`, `pages_show_list`, `pages_read_engagement`, `business_man
 
 - **Owner needed:** Facebook test-user sign-in.
 - **Blocked by:** nothing.
-- Technical: wd-test `APP_META_CLIENT_ID`, `APP_META_CLIENT_SECRET` (owner, `set-secret.sh`), `APP_META_CONFIG_ID`; `config/social-connect.json` `platforms.meta.enabled: true`; `metaAdAccountPickerEnabled: true`.
+- Technical: wd-test `APP_META_CLIENT_ID`, `APP_META_CLIENT_SECRET` (owner, `set-secret.sh`), `APP_META_CONFIG_ID`; `config/social-connect.json` `platforms.meta.enabled: true`; `metaAdAccountPickerEnabled: true`. Before activating post results, add `read_insights` to Facebook Login for Business configuration `1761920818632709` and to the app's permissions; clients then see one additional consent line.
 
 ### M-R2. Post to Instagram
 
@@ -99,14 +99,14 @@ For: `pages_manage_posts`. Screen: `/m/publishing`.
 ### M-R4. Post results from Meta
 
 For: `instagram_manage_insights` and `read_insights`. Screen: `/m/social/results`.
-1. Open an Instagram media post published through Wassel's own Meta connection, then press «تحديث من ميتا» / "Update from Meta".
+1. Open an Instagram media post published through Wassel's own Meta connection, then press «تحديث الأرقام» / "Update numbers".
 2. Show its views, reach and interactions, with Meta as the source and the Riyadh "numbers as of" time. Repeat for a Facebook Page post to show `read_insights` in use.
 3. Show that a missing number remains a dash, and that an empty answer says Meta may take up to 48 hours rather than inventing zeroes.
-4. If Meta refuses a post or asks the app to slow down, show its plain-language state beside that post. Earlier bundle numbers and their source/time remain visible.
+4. If Meta refuses a post or asks the app to slow down, show its plain-language state beside that post. Earlier automatic-publishing numbers and their source/time remain visible.
 
 - **Owner needed:** none.
-- **Blocked by:** activation on TEST and live observation, not by B10 code. M-R2/M-R3 supply the published posts. The implementation and synthetic tests do not prove a live Meta response; record this screen before submitting.
-- Technical: wd-test `APP_META_CLIENT_ID`, `APP_META_CLIENT_SECRET`, `APP_META_CONFIG_ID`; `config/social-connect.json` `platforms.meta.enabled: true`; `metaAdAccountPickerEnabled: true`; `config/social-adapters.json` `metaPostResultsEnabled: true`; env `APP_META_POST_RESULTS_ENABLED=true`; Meta connection grants both insights scopes.
+- **Blocked by:** activation on TEST and live observation, not by B10 code. Before activation, add `read_insights` to Facebook Login for Business configuration `1761920818632709` and to the app's permissions; clients then see one additional consent line. Technical: `config/social-adapters.json` `metaPostResultsEnabled: true`; env `APP_META_POST_RESULTS_ENABLED=true`; the Meta connection must grant both `read_insights` and `instagram_manage_insights`. M-R2/M-R3 supply the published posts. The implementation and synthetic tests do not prove a live Meta response; record this screen before submitting.
+- Technical: wd-test `APP_META_CLIENT_ID`, `APP_META_CLIENT_SECRET`, `APP_META_CONFIG_ID`; `config/social-connect.json` `platforms.meta.enabled: true`; `metaAdAccountPickerEnabled: true`.
 
 ### M-R5. Create a paused campaign
 

@@ -8,7 +8,9 @@ import {
   type SocialConnectCapability,
 } from '../../../../src/lib/isolation/socialConnect.js';
 import type { Health } from '../../../../src/lib/socialConnections/types.js';
+import { metaPostResultsEnabled } from '../../social/metaPostResults.js';
 
+export const META_RESULTS_SCOPES = ['read_insights', 'instagram_manage_insights'] as const;
 export const META_REQUIRED_SCOPES = [
   'pages_show_list', 'pages_read_engagement', 'read_insights', 'pages_manage_posts', 'pages_manage_ads',
   'instagram_basic', 'instagram_content_publish', 'instagram_manage_insights',
@@ -50,13 +52,21 @@ export class MetaDiscoveryError extends Error {
   }
 }
 
-export function missingMetaScopes(granted: readonly string[]): string[] {
+export function missingMetaScopes(granted: readonly string[], env: Record<string, string | undefined> = process.env): string[] {
   const scopes = new Set(granted);
-  return META_REQUIRED_SCOPES.filter(scope => !scopes.has(scope));
+  const resultsEnabled = metaPostResultsEnabled(env);
+  return META_REQUIRED_SCOPES.filter(scope => !scopes.has(scope)
+    && (resultsEnabled || !(META_RESULTS_SCOPES as readonly string[]).includes(scope)));
 }
 
-export function missingMetaScopeDetail(missing: readonly string[]): string {
-  return `Missing scopes: ${missing.join(', ')}`;
+export function optionalMissingMetaScopes(granted: readonly string[], env: Record<string, string | undefined> = process.env): string[] {
+  if (metaPostResultsEnabled(env)) return [];
+  const scopes = new Set(granted);
+  return META_RESULTS_SCOPES.filter(scope => !scopes.has(scope));
+}
+
+export function missingMetaScopeDetail(missing: readonly string[], optional = false): string {
+  return `${optional ? 'Optional scopes missing' : 'Missing scopes'}: ${missing.join(', ')}`;
 }
 
 /** Fields read from each ad account (meta.md §3.1). */
@@ -147,16 +157,20 @@ async function graphGet(
   return body;
 }
 
-function healthFor(missing: readonly string[], tasks: readonly string[]): { health: Health; details: string[] } {
+function healthFor(missing: readonly string[], tasks: readonly string[], optional: readonly string[]): { health: Health; details: string[] } {
   const details: string[] = [];
   if (missing.length) details.push(missingMetaScopeDetail(missing));
-  if (!tasks.includes('CREATE_CONTENT')) details.push('Missing Page task: CREATE_CONTENT');
-  return { health: details.length ? 'needs_reconnect' : 'connected', details };
+  const missingTask = !tasks.includes('CREATE_CONTENT');
+  if (missingTask) details.push('Missing Page task: CREATE_CONTENT');
+  if (optional.length) details.push(missingMetaScopeDetail(optional, true));
+  return { health: missing.length || missingTask ? 'needs_reconnect' : 'connected', details };
 }
 
 export async function discoverMetaAccounts(token: string, options: MetaDiscoveryOptions = {}): Promise<MetaDiscoveredAccount[]> {
   const granted = [...new Set(options.grantedScopes ?? META_REQUIRED_SCOPES)];
-  const missing = missingMetaScopes(granted);
+  const env = options.env ?? process.env;
+  const missing = missingMetaScopes(granted, env);
+  const optional = optionalMissingMetaScopes(granted, env);
   if (missing.includes('pages_show_list')) return [];
   const body = record(await graphGet(token, 'me/accounts', null, options));
   if (!Array.isArray(body.data)) throw new MetaDiscoveryError('Meta returned an invalid Page list. Reconnect and try again.');
@@ -168,7 +182,7 @@ export async function discoverMetaAccounts(token: string, options: MetaDiscovery
     if (!pageId || !pageToken) continue;
     const pageName = typeof page.name === 'string' && page.name.trim() ? page.name.trim() : `Facebook Page ${pageId}`;
     const tasks = Array.isArray(page.tasks) ? page.tasks.filter((task): task is string => typeof task === 'string') : [];
-    const state = healthFor(missing, tasks);
+    const state = healthFor(missing, tasks, optional);
     let instagramId: string | null = null;
     let instagramCheckFailed = false;
     try {

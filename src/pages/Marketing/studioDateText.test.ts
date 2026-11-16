@@ -17,6 +17,12 @@ describe('Marketing dates follow the standard (B6.1, B6.3, B6.4)', () => {
     expect(dateText('2026-11-07T22:30:00Z', true, true, NOW)).toMatch(/^الأحد 8 نوفمبر · 1:30 ص$/);
   });
 
+  it('uses today and yesterday with the Riyadh 12-hour time', () => {
+    expect(dateText('2026-11-15T09:00:00Z', true, true, NOW)).toBe('اليوم 12:00 م');
+    expect(dateText('2026-11-14T18:12:00Z', true, true, NOW)).toBe('أمس 9:12 م');
+    expect(dateText('2026-11-14T18:12:00Z', false, true, NOW)).toBe('Yesterday 9:12 pm');
+  });
+
   it('writes another year after the month', () => {
     expect(dateText('2027-01-03', true, false, NOW)).toBe('الأحد 3 يناير 2027');
   });

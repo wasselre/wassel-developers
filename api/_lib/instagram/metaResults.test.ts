@@ -56,12 +56,12 @@ describe('Meta results endpoint', () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
-  it('refuses a person without the new platform refresh permission before doing any work', async () => {
+  it('uses the same results-viewing permission as automatic-publishing refresh', async () => {
     m.allowed = false;
     m.enabled = true;
     const response = await instagramHttp(request('meta_results'));
     expect(response.status).toBe(403);
-    expect(m.needs.at(-1)).toEqual([['marketing', 'performance.refresh_platform']]);
+    expect(m.needs.at(-1)).toEqual([['marketing', 'performance.view']]);
     expect(m.refresh).not.toHaveBeenCalled();
     expect(m.service).not.toHaveBeenCalled();
   });

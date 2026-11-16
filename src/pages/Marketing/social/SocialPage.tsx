@@ -156,12 +156,35 @@ const liveResults: SocialResultsApi = {
 
 export function metaReadErrorText(error: MetaReadError | null, ar: boolean): string {
   const text = (a: string, e: string) => ar ? a : e;
-  const code = error?.code ? text(` (رمز ميتا ${error.code})`, ` (Meta code ${error.code})`) : "";
-  if (error?.kind === "expired") return text("انتهى ربط حساب ميتا، أعد الربط من الحسابات المتصلة", "The Meta account connection has expired. Reconnect it in Connected accounts.");
-  if (error?.kind === "permission") return text("ميتا لا تسمح بقراءة نتائج هذا المنشور: صلاحية الإحصاءات غير ممنوحة", "Meta does not allow this post's results to be read: the insights permission has not been granted.") + code;
-  if (error?.kind === "rate_limit") return text("ميتا طلبت التمهّل، أعد المحاولة بعد قليل", "Meta asked us to slow down. Try again shortly.") + code;
-  if (error?.kind === "story_viewers") return text("عدد المشاهدين أقل من أن تعرض ميتا أرقامه", "There are too few viewers for Meta to show this Story's numbers.") + code;
-  return text("تعذّرت قراءة الأرقام من ميتا", "The numbers could not be read from Meta.") + code;
+  if (error?.kind === "expired") return text("انتهى ربط حساب ميتا. أعد ربطه.", "The Meta account connection has expired. Reconnect it.");
+  if (error?.kind === "permission") return text("ميتا لا تسمح بقراءة نتائج هذا المنشور: صلاحية الإحصاءات غير ممنوحة", "Meta does not allow this post's results to be read: the insights permission has not been granted.");
+  if (error?.kind === "rate_limit") return text("ميتا طلبت التمهّل، أعد المحاولة بعد قليل", "Meta asked us to slow down. Try again shortly.");
+  if (error?.kind === "story_viewers") return text("عدد المشاهدين أقل من أن تعرض ميتا أرقامه", "There are too few viewers for Meta to show this Story's numbers.");
+  return text("تعذّرت قراءة الأرقام من ميتا", "The numbers could not be read from Meta.");
+}
+
+export function resultPostCount(count: number, ar: boolean): string {
+  if (!ar) return `${count} ${count === 1 ? "post" : "posts"}`;
+  if (count === 1) return "منشور واحد";
+  if (count === 2) return "منشورين";
+  if (count >= 3 && count <= 10) return `${count} منشورات`;
+  return `${count} منشوراً`;
+}
+
+export function combinedRefreshNote(automatic: { checked: number; updated: number } | null, meta: MetaRefreshResult | null, ar: boolean): string {
+  if (meta?.outcome !== "ok") return automatic ? ar ? `فُحص ${automatic.checked} وحُدّث ${automatic.updated}.` : `Checked ${automatic.checked}, updated ${automatic.updated}.` : "";
+  const checked = Math.max(meta.checked, automatic?.checked ?? 0);
+  const updated = meta.updated + (automatic?.updated ?? 0);
+  const sources = ar
+    ? [`ميتا ${meta.updated}`, ...(automatic ? [`النشر التلقائي ${automatic.updated}`] : [])].join("، ")
+    : [`Meta ${meta.updated}`, ...(automatic ? [`automatic publishing ${automatic.updated}`] : [])].join(", ");
+  const summary = ar
+    ? `حُدّثت أرقام ${updated} من ${resultPostCount(checked, true)} (${sources})`
+    : `Updated ${updated} of ${resultPostCount(checked, false)} (${sources}).`;
+  const scope = ar
+    ? `قرأنا أحدث ${checked} من المنشورات التي نشرها وصل على فيسبوك وإنستغرام في آخر 30 يوماً (حتى 50)`
+    : `Read the newest ${checked} of the posts Wassel published to Facebook/Instagram in the last 30 days (up to 50)`;
+  return `${summary} ${scope}`;
 }
 
 function noMetaDataYet(post: ResultPost): boolean {
@@ -170,61 +193,68 @@ function noMetaDataYet(post: ResultPost): boolean {
   return !post.measured_at && !post.read_state && Date.now() - Date.parse(post.published_at) <= 48 * 60 * 60 * 1000;
 }
 
-function resultTime(value: string): string {
-  return new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Riyadh", dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+function errorStatus(error: unknown): number | null {
+  return error !== null && typeof error === "object" && "status" in error && typeof error.status === "number" ? error.status : null;
 }
 
 /** Published posts with their newest numbers. A missing number stays a dash, never a zero. */
 export function SocialResults({ api = liveResults }: { api?: SocialResultsApi }) {
   const s = useStudio();
-  const canRefreshMeta = useHas("marketing", "performance.refresh_platform");
+  const canOpenConnections = useCanAccessPage("marketing_connections");
   const [posts, setPosts] = useState<ResultPost[] | null>(null);
   const [metaEnabled, setMetaEnabled] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [retryAction, setRetryAction] = useState<"load" | "refresh" | null>(null);
   const [note, setNote] = useState("");
-  const [bundleBusy, setBundleBusy] = useState(false);
-  const [metaBusy, setMetaBusy] = useState(false);
-  const busy = bundleBusy || metaBusy;
+  const [busy, setBusy] = useState(false);
   const load = useCallback(async (keepError = false) => {
     try {
       const [result, capability] = await Promise.all([api.load(), api.capability().catch(() => ({ enabled: false }))]);
       setPosts(result.posts); setMetaEnabled(capability.enabled);
-      if (!keepError) setError(null);
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-  }, [api]);
+      if (!keepError) { setError(null); setRetryAction(null); }
+    } catch {
+      setError(s.text("تعذّر تحميل النتائج. أعد المحاولة.", "The results could not be loaded. Try again."));
+      setRetryAction("load");
+    }
+  }, [api, s.ar]);
   useEffect(() => { void load(); }, [load]);
   async function refresh() {
-    setBundleBusy(true); setNote(""); setError(null);
+    setBusy(true); setNote(""); setError(null); setRetryAction(null);
+    const metaRequested = metaEnabled;
     try {
-      const r = await api.refresh();
-      setNote(s.text(`فُحص ${r.checked} وحُدّث ${r.updated}.`, `Checked ${r.checked}, updated ${r.updated}.`));
-      await load();
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-    finally { setBundleBusy(false); }
-  }
-  async function refreshMeta() {
-    setMetaBusy(true); setNote(""); setError(null);
-    try {
-      const r = await api.refreshMeta();
-      if (r.outcome === "disabled") { setMetaEnabled(false); return; }
-      setNote(s.text(
-        `فُحص ${r.checked} منشوراً في ميتا: حُدّث ${r.updated}، بلا أرقام ${r.noData}، وتعذّر ${r.errors}.`,
-        `Checked ${r.checked} Meta posts: ${r.updated} updated, ${r.noData} with no data, ${r.errors} failed.`,
-      ));
-      if (r.stopped) setError(metaReadErrorText(r.error ?? { kind: "rate_limit", code: null, message: "" }, s.ar));
-      else if (r.errors) setError(s.text("تعذّرت قراءة بعض النتائج من ميتا؛ السبب موضح بجانب كل منشور.", "Some Meta results could not be read. The reason is shown beside each post."));
+      const [automaticOutcome, metaOutcome] = await Promise.allSettled([
+        Promise.resolve().then(() => api.refresh()),
+        Promise.resolve().then(() => metaRequested ? api.refreshMeta() : null),
+      ] as const);
+      const automatic = automaticOutcome.status === "fulfilled" ? automaticOutcome.value : null;
+      const meta = metaOutcome.status === "fulfilled" ? metaOutcome.value : null;
+      const metaRan = meta?.outcome === "ok";
+      const skipAutomatic = metaRan && automaticOutcome.status === "rejected" && errorStatus(automaticOutcome.reason) === 409;
+      const failed = (automaticOutcome.status === "rejected" && !skipAutomatic) || (metaRequested && metaOutcome.status === "rejected");
+      if (meta?.outcome === "disabled") setMetaEnabled(false);
+      if (automatic || metaRan) setNote(combinedRefreshNote(automatic, meta, s.ar));
+      if (failed) {
+        setError(s.text("تعذّر تحديث الأرقام. أعد المحاولة.", "The numbers could not be updated. Try again."));
+        setRetryAction("refresh");
+      } else if (metaRan && meta.stopped) {
+        setError(metaReadErrorText(meta.error ?? { kind: "rate_limit", code: null, message: "" }, s.ar));
+        setRetryAction("refresh");
+      } else if (metaRan && meta.errors) {
+        setError(s.text("تعذّرت قراءة بعض النتائج من ميتا؛ السبب موضح بجانب كل منشور.", "Some Meta results could not be read. The reason is shown beside each post."));
+        setRetryAction("refresh");
+      }
       await load(true);
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-    finally { setMetaBusy(false); }
+    } catch {
+      setError(s.text("تعذّر تحديث الأرقام. أعد المحاولة.", "The numbers could not be updated. Try again."));
+      setRetryAction("refresh");
+    } finally { setBusy(false); }
   }
   const n = (v: number | null) => (v == null ? "—" : new Intl.NumberFormat("en-US").format(v));
-  const hasReach = posts?.some(p => p.reach !== null) ?? false;
-  const hasShares = posts?.some(p => p.shares !== null) ?? false;
-  const hasClicks = posts?.some(p => p.clicks !== null) ?? false;
   const head = [s.text("المنشور", "Post"), s.text("المنصة", "Platform"), s.text("نُشر", "Published"), s.text("المشاهدات", "Views"), s.text("التفاعل", "Engagement"), s.text("الإعجابات", "Likes")];
   const labels = {
     comments: s.text("التعليقات", "Comments"), saves: s.text("الحفظ", "Saves"),
     reach: s.text("الوصول", "Reach"), shares: s.text("المشاركات", "Shares"), clicks: s.text("النقرات", "Clicks"),
+    facebookLikes: s.text("الإعجابات والتفاعلات", "Likes / reactions"),
   };
   return (
     <>
@@ -235,58 +265,67 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
         </div>
         <div className="app-actions">
           <button className="app-btn" disabled={busy} onClick={() => void refresh()}>
-            <RefreshCw size={15} className={bundleBusy ? "app-spin" : ""} />
+            <RefreshCw size={15} className={busy ? "app-spin" : ""} />
             {s.text("تحديث الأرقام", "Update numbers")}
           </button>
-          {metaEnabled && canRefreshMeta && <button className="app-btn" disabled={busy} onClick={() => void refreshMeta()}>
-            <RefreshCw size={15} className={metaBusy ? "app-spin" : ""} />
-            {s.text("تحديث من ميتا", "Update from Meta")}
-          </button>}
         </div>
       </div>
       <SocialNav />
       <ErrorNotice error={error} />
-      {metaBusy && <div className="app-notice" role="status">{s.text("جارٍ قراءة الأرقام من ميتا…", "Reading numbers from Meta…")}</div>}
+      {error && retryAction && <button className="app-btn" disabled={busy} onClick={() => void (retryAction === "load" ? load() : refresh())}>
+        {s.text("إعادة المحاولة", "Try again")}
+      </button>}
       {note && <div className="app-notice" role="status">{note}</div>}
       {posts?.length ? (
-        <div className="app-table-wrap pa-table-wrap">
-          <table className="app-table pa-table">
-            <thead><tr>
-              {head.map(h => <th key={h}>{h}</th>)}
-              <th>{labels.comments}</th><th>{labels.saves}</th>
-              {hasReach && <th>{labels.reach}</th>}{hasShares && <th>{labels.shares}</th>}{hasClicks && <th>{labels.clicks}</th>}
-            </tr></thead>
-            <tbody>
-              {posts.map((p) => (
-                <tr key={p.publication_id}>
-                  <td className="app-title-cell" data-label={head[0]}>
-                    {p.external_url
-                      ? <a href={p.external_url} target="_blank" rel="noopener noreferrer">{p.title} <ExternalLink size={12} /></a>
-                      : <strong>{p.title}</strong>}
-                    {p.measured_at && <div className="app-muted">
-                      {s.text("الأرقام حتى", "Numbers as of")} <time dateTime={p.measured_at} dir="ltr">{resultTime(p.measured_at)}</time>
-                      {" · "}{p.source === "meta" ? s.text("ميتا", "Meta") : p.source === "api" ? "bundle" : s.text("يدوي", "Manual")}
-                    </div>}
-                    {!p.measured_at && p.read_at && <div className="app-muted">
-                      {s.text("آخر قراءة من ميتا", "Last Meta read")} <time dateTime={p.read_at} dir="ltr">{resultTime(p.read_at)}</time>
-                    </div>}
-                    {p.read_state === "error" && <div className="app-notice danger" role="alert">{metaReadErrorText(p.read_error, s.ar)}</div>}
-                    {p.read_state !== "error" && noMetaDataYet(p) && <div className="app-muted" role="status">{s.text("لا أرقام بعد؛ قد تتأخر ميتا حتى 48 ساعة", "No numbers yet; Meta can take up to 48 hours.")}</div>}
-                  </td>
-                  <td data-label={head[1]}>{platformName(p.platform, s.ar)}</td>
-                  <td data-label={head[2]}>{dateText(p.published_at, s.ar)}</td>
-                  <td data-label={head[3]}>{n(p.views)}</td>
-                  <td data-label={head[4]}>{n(p.engagement)}</td>
-                  <td data-label={head[5]}>{n(p.likes)}</td>
-                  <td data-label={labels.comments}>{n(p.comments)}</td>
-                  <td data-label={labels.saves}>{n(p.saves)}</td>
-                  {hasReach && <td data-label={labels.reach}>{n(p.reach)}</td>}
-                  {hasShares && <td data-label={labels.shares}>{n(p.shares)}</td>}
-                  {hasClicks && <td data-label={labels.clicks}>{n(p.clicks)}</td>}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div>
+          {metaEnabled && posts.some(p => p.platform === "facebook") && <p className="app-muted">{s.text(
+            "في منشورات صفحة فيسبوك، يبقى «التفاعل» «—» لأن ميتا لا توفر رقماً واحداً للتفاعل. تعرض خانة «الإعجابات والتفاعلات» التفاعلات المتاحة.",
+            "For Facebook Page posts, Engagement is “—” because Meta provides no single engagement number. Likes / reactions shows the available reactions.",
+          )}</p>}
+          <div className="app-table-wrap pa-table-wrap">
+            <table className="app-table pa-table">
+              <thead><tr>
+                {head.map(h => <th key={h}>{h}</th>)}
+                {metaEnabled && <><th>{labels.comments}</th><th>{labels.saves}</th><th>{labels.reach}</th><th>{labels.shares}</th><th>{labels.clicks}</th></>}
+              </tr></thead>
+              <tbody>
+                {posts.map((p) => {
+                  const storyViewers = p.read_error?.kind === "story_viewers";
+                  const connectionNeeded = p.read_error?.kind === "expired" || p.read_error?.kind === "permission";
+                  return <tr key={p.publication_id}>
+                    <td className="app-title-cell" data-label={head[0]}>
+                      {p.external_url
+                        ? <a href={p.external_url} target="_blank" rel="noopener noreferrer">{p.title} <ExternalLink size={12} /></a>
+                        : <strong>{p.title}</strong>}
+                      {metaEnabled && p.measured_at && <div className="app-muted">
+                        {s.text("الأرقام حتى", "Numbers as of")} <time dateTime={p.measured_at}>{dateText(p.measured_at, s.ar, true)}</time>
+                        {" · "}{p.source === "meta" ? s.text("ميتا", "Meta") : p.source === "api" ? s.text("النشر التلقائي", "Automatic publishing") : s.text("يدوي", "Manual")}
+                      </div>}
+                      {metaEnabled && !p.measured_at && p.read_at && <div className="app-muted">
+                        {s.text("آخر قراءة من ميتا", "Last Meta read")} <time dateTime={p.read_at}>{dateText(p.read_at, s.ar, true)}</time>
+                      </div>}
+                      {metaEnabled && p.read_state === "error" && <div
+                        className={storyViewers ? "app-muted" : "app-notice danger"}
+                        title={p.read_error?.code ? s.text(`رمز ميتا ${p.read_error.code}`, `Meta code ${p.read_error.code}`) : undefined}
+                      >
+                        {metaReadErrorText(p.read_error, s.ar)}{connectionNeeded && " "}
+                        {connectionNeeded && (canOpenConnections
+                          ? <Link to={s.href("/m/connections")}>{s.text("الحسابات المتصلة", "Connections")}</Link>
+                          : <span>{CONNECTIONS_HOLDER[s.ar ? 0 : 1]}</span>)}
+                      </div>}
+                      {metaEnabled && p.read_state !== "error" && noMetaDataYet(p) && <div className="app-muted">{s.text("لا أرقام بعد؛ قد تتأخر ميتا حتى 48 ساعة", "No numbers yet; Meta can take up to 48 hours.")}</div>}
+                    </td>
+                    <td data-label={head[1]}>{platformName(p.platform, s.ar)}</td>
+                    <td data-label={head[2]}>{dateText(p.published_at, s.ar)}</td>
+                    <td data-label={head[3]}>{n(p.views)}</td>
+                    <td data-label={head[4]}>{n(p.engagement)}</td>
+                    <td data-label={p.platform === "facebook" ? labels.facebookLikes : head[5]}>{n(p.likes)}</td>
+                    {metaEnabled && <><td data-label={labels.comments}>{n(p.comments)}</td><td data-label={labels.saves}>{n(p.saves)}</td><td data-label={labels.reach}>{n(p.reach)}</td><td data-label={labels.shares}>{n(p.shares)}</td><td data-label={labels.clicks}>{n(p.clicks)}</td></>}
+                  </tr>;
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       ) : posts ? (
         <StudioEmpty icon="calendar" title={s.text("لا منشورات منشورة في هذه الفترة", "No published posts in this period")} description={s.text("تظهر هنا نتائج كل منشور بعد نشره.", "Each post's results appear here after it is published.")} />

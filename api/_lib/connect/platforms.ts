@@ -23,6 +23,7 @@ export {
   MetaDiscoveryError,
   missingMetaScopeDetail,
   missingMetaScopes,
+  optionalMissingMetaScopes,
   requestPartnerAccess,
   type MetaAdAccountChoice,
   type MetaBusinessDiscovery,

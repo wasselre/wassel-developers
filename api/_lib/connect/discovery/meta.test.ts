@@ -81,6 +81,25 @@ describe('Meta account discovery', () => {
     expect(missingMetaScopes(granted)).not.toContain('pages_show_list');
   });
 
+  it.each(['read_insights', 'instagram_manage_insights'] as const)('requires %s for health only while Meta post results are enabled', async scope => {
+    const { socialAdapters } = await import('../../../../config/runtimeBindings.js');
+    socialAdapters.metaPostResultsEnabled = true;
+    try {
+      for (const enabled of [false, true]) {
+        const env = { APP_CONNECT_ENABLED: 'true', APP_META_POST_RESULTS_ENABLED: String(enabled) };
+        const granted = META_REQUIRED_SCOPES.filter(item => item !== scope);
+        const accounts = await discoverMetaAccounts('user-token', { fetch: fakeDiscovery(), grantedScopes: [...granted], env });
+        expect(missingMetaScopes(granted, env).includes(scope)).toBe(enabled);
+        for (const account of accounts) {
+          expect(account.health).toBe(enabled ? 'needs_reconnect' : 'connected');
+          expect(account.healthDetail).toContain(`${enabled ? 'Missing scopes' : 'Optional scopes missing'}: ${scope}`);
+        }
+      }
+    } finally {
+      socialAdapters.metaPostResultsEnabled = false;
+    }
+  });
+
   it('does not request discovery when the Page-list scope was refused', async () => {
     const fetcher = fakeDiscovery();
     await expect(discoverMetaAccounts('user-token', { fetch: fetcher, grantedScopes: [] })).resolves.toEqual([]);

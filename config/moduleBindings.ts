@@ -904,7 +904,9 @@ export const modulesConfig = {
       "sale": "base",
       "requires": [],
       "alwaysOn": false,
-      "pages": [],
+      "pages": [
+        "settings_file_ai"
+      ],
       "apiPrefixes": [
         "/api/projects-reader"
       ],

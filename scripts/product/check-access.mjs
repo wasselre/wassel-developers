@@ -301,7 +301,7 @@ export function checkRepository(root) {
   const catalog = parseCatalog(migrations);
   const grants = parsePageGrants(read('src/lib/access/pages.ts'));
   const slotPageProblems = [];
-  const grantFiles = [...WORKSPACE_SLOTS.map((slot) => slot.grants), 'src/lib/setup/pageGrants.ts', 'src/lib/fileAi/pageGrants.ts'];
+  const grantFiles = [...WORKSPACE_SLOTS.map((slot) => slot.grants), 'src/lib/setup/pageGrants.ts'];
   for (const file of grantFiles) {
     for (const [id, grant] of parsePageGrants(read(file))) {
       if (grants.has(id)) slotPageProblems.push(`${file}: page ${id} is already in PAGE_GRANTS`);

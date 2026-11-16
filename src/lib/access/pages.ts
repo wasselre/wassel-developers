@@ -149,6 +149,8 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   ...LEGAL_PAGE_GRANTS,
   ...HR_PAGE_GRANTS,
   ...SETUP_PAGE_GRANTS,
+  // Settings → File AI (Sales V1 S5): its own keys, seeded to the roles that review file AI (migration 20261116500000).
+  settings_file_ai: { kind: 'technical', key: 'files.ai_settings_view', or: [['technical', 'files.ai_settings_manage']] },
 };
 
 /** Every app page decided by workspace permissions. */

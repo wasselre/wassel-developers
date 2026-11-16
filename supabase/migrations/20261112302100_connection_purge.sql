@@ -5,12 +5,9 @@
 -- backed by the matching expression index on this small registry. Only revoked client-owned members of a
 -- set go through the shared Vault-and-rows erase helper; live and Wassel-managed relatives stay untouched.
 --
--- A purged Google customer whose login remains live leaves only platform/parent/external-id/revocation-time
--- suppression data, so later sign-ins do not resurrect it, unless it still carries the re-add mark. Re-add
--- by registry UUID keeps the clock and clears suppression as before. Because a purged customer has no UUID
--- row, app_google_ads_customer_readd_by_external_id also clears its suppression by customer id without
--- recreating a row; the next Google sign-in can then add it. This separate service-role function preserves
--- the existing RPC signature and avoids overloaded RPCs. Each run removes orphan suppressions.
+-- After a Google customer is purged while its login remains live, a later sign-in that still lists the
+-- customer inserts it afresh as connected. The new row has no campaign-account choice, so campaigns cannot
+-- use it until one is chosen. Re-add and unmark do not revive a row or restart its existing retention clock.
 --
 -- Holds are narrowed to the account being deleted. Meta links a hold by external_campaign_id, or by
 -- campaign_ref through app_ad_platform_objects.external_id, to app_meta_objects.meta_id/ad_account_id.
@@ -19,6 +16,7 @@
 -- Every waiting set/platform is logged as held with the set's connection count, at most once per UTC day;
 -- the dedupe code is md5(root uuid + platform + UTC date), truncated to the required 20 hex characters.
 -- Completed runs write one row per platform with that platform's deleted count; empty runs write none.
+-- The return value maps each logged platform to its confirmation code.
 --
 -- Connection identities and connect metadata (app_google_ads_customer_details,
 -- app_meta_ad_account_choices, app_meta_login_assets) cascade; app_meta_campaign_identity and
@@ -30,18 +28,6 @@ SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE public.app_social_connections ADD COLUMN revoked_at timestamptz;
 UPDATE public.app_social_connections SET revoked_at = updated_at WHERE health = 'revoked' AND revoked_at IS NULL;
-
-CREATE TABLE public.app_social_connection_suppressions (
-  platform text NOT NULL,
-  parent_external_id text NOT NULL,
-  external_id text NOT NULL,
-  revoked_at timestamptz NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (platform, parent_external_id, external_id)
-);
-ALTER TABLE public.app_social_connection_suppressions ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.app_social_connection_suppressions FROM PUBLIC, anon, authenticated;
-GRANT ALL ON public.app_social_connection_suppressions TO service_role;
 
 ALTER TABLE public.app_platform_data_deletions DROP CONSTRAINT IF EXISTS app_platform_data_deletions_source_check;
 ALTER TABLE public.app_platform_data_deletions ADD CONSTRAINT app_platform_data_deletions_source_check
@@ -178,51 +164,7 @@ END $$;
 REVOKE ALL ON FUNCTION public.app_social_connection_disconnect(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.app_social_connection_disconnect(uuid) TO service_role;
 
--- Latest 20261112302000 body, plus suppression removal; re-add and unmark keep the disconnect clock.
-CREATE OR REPLACE FUNCTION public.app_google_ads_customer_readd(p_connection uuid) RETURNS void
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-DECLARE
-  v_row public.app_social_connections%ROWTYPE;
-BEGIN
-  SELECT * INTO v_row FROM public.app_social_connections c WHERE c.id = p_connection FOR UPDATE;
-  IF NOT FOUND OR v_row.platform <> 'google_ads' OR v_row.account_kind <> 'customer' OR v_row.mode <> 'client_owned' THEN
-    RAISE EXCEPTION 'choice_not_found' USING ERRCODE = '22023';
-  END IF;
-  IF v_row.health <> 'revoked' THEN RETURN; END IF;
-  DELETE FROM public.app_social_connection_suppressions
-   WHERE platform = 'google_ads' AND parent_external_id = v_row.parent_external_id AND external_id = v_row.external_id;
-  UPDATE public.app_social_connections
-     SET health = 'revoked', health_detail = 'Comes back at the next Google sign-in.', updated_at = now()
-   WHERE id = p_connection;
-END $$;
-REVOKE ALL ON FUNCTION public.app_google_ads_customer_readd(uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.app_google_ads_customer_readd(uuid) TO service_role;
-
--- A purged row has no UUID. Clearing its suppression is enough: the next listed login recreates it connected.
-CREATE FUNCTION public.app_google_ads_customer_readd_by_external_id(p_customer text) RETURNS void
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-DECLARE
-  v_row public.app_social_connections%ROWTYPE;
-BEGIN
-  IF p_customer IS NULL OR p_customer !~ '^[0-9]{1,20}$' THEN
-    RAISE EXCEPTION 'choice_not_found' USING ERRCODE = '22023';
-  END IF;
-  SELECT * INTO v_row FROM public.app_social_connections c
-   WHERE c.platform = 'google_ads' AND c.account_kind = 'customer' AND c.external_id = p_customer
-     AND c.mode = 'client_owned'
-   FOR UPDATE;
-  IF FOUND THEN
-    PERFORM public.app_google_ads_customer_readd(v_row.id);
-    RETURN;
-  END IF;
-  DELETE FROM public.app_social_connection_suppressions
-   WHERE platform = 'google_ads' AND external_id = p_customer;
-  IF NOT FOUND THEN RAISE EXCEPTION 'choice_not_found' USING ERRCODE = '22023'; END IF;
-END $$;
-REVOKE ALL ON FUNCTION public.app_google_ads_customer_readd_by_external_id(text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.app_google_ads_customer_readd_by_external_id(text) TO service_role;
-
--- Latest 20261112302000 body, plus suppression, a stable team-revocation clock, and clearing it on revival.
+-- Latest 20261112302000 body, plus a stable team-revocation clock and clearing it on revival.
 CREATE OR REPLACE FUNCTION public.app_google_ads_login_customers_replace(p_login uuid, p_customers jsonb)
 RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
@@ -252,10 +194,6 @@ BEGIN
     SELECT * INTO v_existing FROM public.app_social_connections c
      WHERE c.platform = 'google_ads' AND c.account_kind = 'customer' AND c.external_id = v_customer FOR UPDATE;
     IF v_existing.id IS NOT NULL AND v_existing.mode = 'wassel_managed' THEN CONTINUE; END IF;
-    IF EXISTS (
-      SELECT 1 FROM public.app_social_connection_suppressions s
-       WHERE s.platform = 'google_ads' AND s.parent_external_id = v_login.external_id AND s.external_id = v_customer
-    ) THEN CONTINUE; END IF;
     v_keep_revoked := v_existing.id IS NOT NULL AND v_existing.health = 'revoked'
       AND v_existing.health_detail IS DISTINCT FROM 'Disconnected with its Google sign-in.'
       AND v_existing.health_detail IS DISTINCT FROM 'Comes back at the next Google sign-in.';
@@ -324,7 +262,9 @@ DECLARE
   v_sets_purged integer := 0;
   v_sets_skipped integer := 0;
   v_code text;
+  v_confirmation text;
   v_completed jsonb := '{}'::jsonb;
+  v_codes jsonb := '{}'::jsonb;
 BEGIN
   IF p_after IS NULL OR p_after < interval '1 day' THEN
     RAISE EXCEPTION 'Retention must be at least one day' USING ERRCODE = 'WS422';
@@ -432,28 +372,21 @@ BEGIN
 
     IF cardinality(v_wait_platforms) > 0 THEN
       FOREACH v_code IN ARRAY v_wait_platforms LOOP
+        v_confirmation := substr(md5(v_root_id::text || ':' || v_code || ':' || ((now() AT TIME ZONE 'UTC')::date)::text), 1, 20);
         INSERT INTO public.app_platform_data_deletions(
           confirmation_code, platform, source, status, held, connections_deleted,
           unlinked_remaining, requested_at, completed_at, requested_by)
         VALUES (
-          substr(md5(v_root_id::text || ':' || v_code || ':' || ((now() AT TIME ZONE 'UTC')::date)::text), 1, 20),
-          v_code, 'retention_purge', 'held', true, cardinality(v_delete_ids), 0, now(), NULL, NULL)
+          v_confirmation, v_code, 'retention_purge', 'held', true,
+          cardinality(v_delete_ids), 0, now(), NULL, NULL)
         ON CONFLICT (confirmation_code) DO NOTHING;
+        v_codes := jsonb_set(v_codes, ARRAY[v_code], to_jsonb(v_confirmation));
       END LOOP;
       v_code := NULL;
+      v_confirmation := NULL;
       v_sets_skipped := v_sets_skipped + 1;
       CONTINUE;
     END IF;
-
-    INSERT INTO public.app_social_connection_suppressions(platform, parent_external_id, external_id, revoked_at)
-    SELECT 'google_ads', p.external_id, c.external_id, COALESCE(c.revoked_at, c.updated_at)
-      FROM public.app_social_connections c
-      JOIN public.app_social_connections p
-        ON p.platform = 'google_ads' AND p.account_kind = 'login'
-       AND p.external_id = c.parent_external_id AND p.health <> 'revoked'
-     WHERE c.id = ANY(v_delete_ids) AND c.platform = 'google_ads' AND c.account_kind = 'customer'
-       AND c.health_detail IS DISTINCT FROM 'Comes back at the next Google sign-in.'
-    ON CONFLICT (platform, parent_external_id, external_id) DO NOTHING;
 
     FOR v_log IN
       SELECT c.platform, count(*) AS total FROM public.app_social_connections c
@@ -468,24 +401,20 @@ BEGIN
     IF v_deleted > 0 THEN v_sets_purged := v_sets_purged + 1; END IF;
   END LOOP;
 
-  DELETE FROM public.app_social_connection_suppressions s
-   WHERE NOT EXISTS (
-     SELECT 1 FROM public.app_social_connections p
-      WHERE p.platform = 'google_ads' AND p.account_kind = 'login' AND p.external_id = s.parent_external_id);
-
   FOR v_log IN SELECT key AS platform, value::integer AS total FROM jsonb_each_text(v_completed) LOOP
     v_code := substr(replace(gen_random_uuid()::text, '-', ''), 1, 20);
     INSERT INTO public.app_platform_data_deletions(
       confirmation_code, platform, source, status, held, connections_deleted,
       unlinked_remaining, requested_at, completed_at, requested_by)
     VALUES (v_code, v_log.platform, 'retention_purge', 'completed', true, v_log.total, 0, now(), now(), NULL);
+    v_codes := jsonb_set(v_codes, ARRAY[v_log.platform], to_jsonb(v_code));
   END LOOP;
 
   RETURN jsonb_build_object(
     'connections_deleted', v_count,
     'sets_purged', v_sets_purged,
     'sets_skipped', v_sets_skipped,
-    'confirmation_code', v_code);
+    'confirmation_codes', v_codes);
 END
 $fn$;
 REVOKE ALL ON FUNCTION app_private.social_connections_purge_revoked(interval) FROM PUBLIC, anon, authenticated;

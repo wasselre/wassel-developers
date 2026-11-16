@@ -36,7 +36,7 @@ interface PurgeSummary {
   connections_deleted: number;
   sets_purged: number;
   sets_skipped: number;
-  confirmation_code: string | null;
+  confirmation_codes: Record<string, string>;
 }
 
 let tokenCounter = 0;
@@ -107,7 +107,6 @@ beforeEach(async () => {
     DELETE FROM app_meta_campaign_identity;
     DELETE FROM app_meta_login_assets;
     DELETE FROM app_meta_ad_account_choices;
-    DELETE FROM app_social_connection_suppressions;
     DELETE FROM app_social_connections;
     DELETE FROM vault.secrets;
     DELETE FROM app_platform_data_deletions;
@@ -135,7 +134,8 @@ describe('revoked connection retention purge', () => {
 
     const first = await purge();
     expect(first).toMatchObject({ connections_deleted: 2, sets_purged: 1, sets_skipped: 0 });
-    expect(first.confirmation_code).toMatch(/^[0-9a-f]{20}$/);
+    expect(first.confirmation_codes.facebook).toMatch(/^[0-9a-f]{20}$/);
+    expect(first.confirmation_codes.instagram).toMatch(/^[0-9a-f]{20}$/);
     expect(await exists(parent)).toBe(false);
     expect(await exists(child)).toBe(false);
     expect(await exists(recent)).toBe(true);
@@ -150,9 +150,11 @@ describe('revoked connection retention purge', () => {
       { platform: 'instagram', connections_deleted: 1, source: 'retention_purge', status: 'completed', held: true, requested_by: null },
     ]);
     expect((await logs()).every(row => row.completed_at !== null)).toBe(true);
-    expect((await logs()).map(row => row.confirmation_code)).toContain(first.confirmation_code);
+    expect(first.confirmation_codes).toEqual(Object.fromEntries(
+      (await logs()).map(row => [String(row.platform), String(row.confirmation_code)]),
+    ));
 
-    expect(await purge()).toEqual({ connections_deleted: 0, sets_purged: 0, sets_skipped: 0, confirmation_code: null });
+    expect(await purge()).toEqual({ connections_deleted: 0, sets_purged: 0, sets_skipped: 0, confirmation_codes: {} });
     expect(await logCount()).toBe(2);
     expect(await exists(recent)).toBe(true);
   });
@@ -225,26 +227,29 @@ describe('revoked connection retention purge', () => {
     expect(await scalar('select revoked_at from app_social_connections where id = $1', [account])).toBeNull();
   });
 
-  it('keeps a team-revoked Google customer clock stable, suppresses it after purge, and allows external-id re-add', async () => {
-    const login = await connect('google_ads', 'login', 'google-suppression-login');
+  it('keeps a team-revoked Google customer clock stable and recreates it as new and unchosen after purge', async () => {
+    const login = await connect('google_ads', 'login', 'google-recreation-login');
     expect(await replaceCustomers(login, ['1234567890'])).toBe(1);
     const customer = (await customerByExternal('1234567890'))!;
+    await q('insert into app_google_ads_campaign_account(id, connection_id) values (true, $1)', [customer.id]);
     await revoke(customer.id, 31);
     const before = await customerByExternal('1234567890');
 
     expect(await replaceCustomers(login, ['1234567890'])).toBe(1);
     const after = await customerByExternal('1234567890');
-    expect(after).toMatchObject({ health: 'revoked', revoked_at: before!.revoked_at, updated_at: before!.updated_at });
-    expect(await purge()).toMatchObject({ connections_deleted: 1, sets_purged: 1 });
+    expect(after).toMatchObject({ id: customer.id, health: 'revoked', revoked_at: before!.revoked_at, updated_at: before!.updated_at });
+    const purged = await purge();
+    expect(purged).toMatchObject({ connections_deleted: 1, sets_purged: 1 });
+    expect(purged.confirmation_codes.google_ads).toMatch(/^[0-9a-f]{20}$/);
     expect(await customerByExternal('1234567890')).toBeUndefined();
-    expect(await scalar("select count(*)::int from app_social_connection_suppressions where parent_external_id = 'google-suppression-login' and external_id = '1234567890'")).toBe(1);
+    expect(await scalar('select connection_id from app_google_ads_campaign_account where id = true')).toBeNull();
 
-    expect(await replaceCustomers(login, ['1234567890'])).toBe(0);
-    expect(await customerByExternal('1234567890')).toBeUndefined();
-    await service(() => q('select public.app_google_ads_customer_readd_by_external_id($1)', ['1234567890']));
-    expect(await scalar("select count(*)::int from app_social_connection_suppressions where external_id = '1234567890'")).toBe(0);
     expect(await replaceCustomers(login, ['1234567890'])).toBe(1);
-    expect(await customerByExternal('1234567890')).toMatchObject({ health: 'connected', revoked_at: null });
+    const recreated = (await customerByExternal('1234567890'))!;
+    expect(recreated).toMatchObject({ health: 'connected', revoked_at: null, parent_external_id: 'google-recreation-login' });
+    expect(recreated.id).not.toBe(customer.id);
+    expect(await scalar('select connection_id from app_google_ads_campaign_account where id = true')).toBeNull();
+    expect(await scalar('select count(*)::int from app_google_ads_campaign_account where connection_id = $1', [recreated.id])).toBe(0);
   });
 
   it('keeps the revocation clock on re-add and clears it only when sign-in revives the customer', async () => {
@@ -282,7 +287,7 @@ describe('revoked connection retention purge', () => {
     expect(await exists(customer.id)).toBe(false);
   });
 
-  it('purges a marked customer without suppression so the next sign-in brings it back', async () => {
+  it('purges a marked customer so the next sign-in brings it back connected', async () => {
     const login = await connect('google_ads', 'login', 'google-marked-purge-login');
     expect(await replaceCustomers(login, ['5555555555'])).toBe(1);
     const customer = (await customerByExternal('5555555555'))!;
@@ -291,31 +296,19 @@ describe('revoked connection retention purge', () => {
 
     expect(await purge()).toMatchObject({ connections_deleted: 1, sets_purged: 1 });
     expect(await customerByExternal('5555555555')).toBeUndefined();
-    expect(await scalar("select count(*)::int from app_social_connection_suppressions where external_id = '5555555555'")).toBe(0);
     expect(await replaceCustomers(login, ['5555555555'])).toBe(1);
     expect(await customerByExternal('5555555555')).toMatchObject({ health: 'connected', revoked_at: null });
   });
 
-  it('uses updated_at for purge and suppression when a revoked customer has no revoked_at', async () => {
+  it('uses updated_at for purge when a revoked customer has no revoked_at', async () => {
     const login = await connect('google_ads', 'login', 'legacy-null-revoked-at-login');
     expect(await replaceCustomers(login, ['6666666666'])).toBe(1);
     const customer = (await customerByExternal('6666666666'))!;
     await revoke(customer.id, 31);
-    const before = await customerByExternal('6666666666');
     await q('update app_social_connections set revoked_at = NULL where id = $1', [customer.id]);
 
     expect(await purge()).toMatchObject({ connections_deleted: 1, sets_purged: 1 });
     expect(await exists(customer.id)).toBe(false);
-    expect(await scalar("select revoked_at from app_social_connection_suppressions where external_id = '6666666666'"))
-      .toEqual(before!.updated_at);
-  });
-
-  it('cleans a suppression whose parent login no longer exists even when no connection is purged', async () => {
-    await q(`insert into app_social_connection_suppressions(platform, parent_external_id, external_id, revoked_at)
-      values ('google_ads', 'absent-login', '9999999999', now() - interval '31 days')`);
-    expect(await purge()).toEqual({ connections_deleted: 0, sets_purged: 0, sets_skipped: 0, confirmation_code: null });
-    expect(await scalar('select count(*)::int from app_social_connection_suppressions')).toBe(0);
-    expect(await logCount()).toBe(0);
   });
 
   it('logs a linked Meta hold once per set per day, then deletes after it closes and keeps financial records', async () => {
@@ -332,17 +325,23 @@ describe('revoked connection retention purge', () => {
     await q(`insert into app_ad_insights_daily(platform, external_id, day, spend, impressions, clicks, currency)
       values ('meta', '120200000009999', '2026-11-01', 40, 1000, 40, 'SAR')`);
 
-    expect(await purge()).toMatchObject({ connections_deleted: 0, sets_skipped: 1 });
+    const held = await purge();
+    expect(held).toMatchObject({ connections_deleted: 0, sets_skipped: 1 });
     expect(await exists(account)).toBe(true);
     expect(await logs()).toHaveLength(1);
     const heldCode = (await logs())[0]!.confirmation_code;
+    expect(held.confirmation_codes).toEqual({ meta: heldCode });
     expect((await logs())[0]).toMatchObject({ platform: 'meta', status: 'held', connections_deleted: 1, completed_at: null });
-    expect(await purge()).toMatchObject({ connections_deleted: 0, sets_skipped: 1 });
+    const repeated = await purge();
+    expect(repeated).toMatchObject({ connections_deleted: 0, sets_skipped: 1 });
+    expect(repeated.confirmation_codes).toEqual({ meta: heldCode });
     expect(await logs()).toHaveLength(1);
     expect((await logs())[0]!.confirmation_code).toBe(heldCode);
 
     await q("update app_ad_holds set status = 'closed' where id = $1", [hold]);
-    expect(await purge()).toMatchObject({ connections_deleted: 1, sets_purged: 1, sets_skipped: 0 });
+    const completed = await purge();
+    expect(completed).toMatchObject({ connections_deleted: 1, sets_purged: 1, sets_skipped: 0 });
+    expect(completed.confirmation_codes.meta).toMatch(/^[0-9a-f]{20}$/);
     expect(await exists(account)).toBe(false);
     expect(await scalar('select count(*)::int from app_ad_holds where id = $1', [hold])).toBe(1);
     expect(Number(await scalar('select platform_spend from app_ad_spend_daily where hold_id = $1', [hold]))).toBe(40);
@@ -375,10 +374,12 @@ describe('revoked connection retention purge', () => {
     expect(await scalar('select health from app_social_connections where id = $1', [customer.id])).toBe('revoked');
     await q("insert into app_ad_holds(platform, campaign_ref, lifetime_budget, status) values ('google_ads', 'google-purge', 100, 'open')");
 
-    expect(await purge()).toMatchObject({ connections_deleted: 0, sets_skipped: 1 });
+    const held = await purge();
+    expect(held).toMatchObject({ connections_deleted: 0, sets_skipped: 1 });
     expect(await exists(login)).toBe(true);
     expect(await exists(customer.id)).toBe(true);
     expect(await logs()).toMatchObject([{ platform: 'google_ads', status: 'held', connections_deleted: 2 }]);
+    expect(held.confirmation_codes.google_ads).toBe((await logs())[0]!.confirmation_code);
 
     await q("update app_ad_holds set status = 'closed' where campaign_ref = 'google-purge'");
     expect(await purge()).toMatchObject({ connections_deleted: 2, sets_purged: 1 });
@@ -397,14 +398,13 @@ describe('revoked connection retention purge', () => {
 
   it('rejects short retention and browser callers, and writes nothing when there is no work', async () => {
     await expect(purge('23 hours')).rejects.toThrow(/at least one day/);
-    expect(await purge()).toEqual({ connections_deleted: 0, sets_purged: 0, sets_skipped: 0, confirmation_code: null });
+    expect(await purge()).toEqual({ connections_deleted: 0, sets_purged: 0, sets_skipped: 0, confirmation_codes: {} });
     expect(await logCount()).toBe(0);
 
     for (const role of ['anon', 'authenticated']) {
       await db.exec(`SET ROLE ${role}`);
       try {
         await expect(q('select app_private.social_connections_purge_revoked()')).rejects.toThrow(/permission denied/);
-        await expect(q('select * from app_social_connection_suppressions')).rejects.toThrow(/permission denied/);
       } finally {
         await db.exec('RESET ROLE');
       }

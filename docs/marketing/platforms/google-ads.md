@@ -148,8 +148,8 @@ because search is read-only and every mutation goes through the registry-checked
 The customer is stored with display name `"<descriptive name> (123-456-7890)"`, or the dashed id when it has
 no name. A customer whose search fails (for example a cancelled account) is still listed by its dashed id,
 marked unreadable ("Google did not share this account's details. Reconnect, or contact Wassel if this
-continues."), and cannot be chosen. A customer the team disconnected stays disconnected when a later sign-in
-lists it again; customers disconnected together with their Google sign-in come back with the next sign-in.
+continues."), and cannot be chosen. A team-disconnected customer stays disconnected for the 30 days its record
+exists; customers disconnected together with their Google sign-in come back with the next sign-in.
 A temporary renewal failure is reported as "Google could not be reached; this will be retried." and never as a
 reconnect.
 
@@ -169,7 +169,8 @@ back" when the person can manage connections, `/api/connect/google-ads-account` 
 is on. The action only marks it to come back, then opens the normal Google sign-in. Any Google sign-in that lists
 the customer revives it; one that does not leaves it revoked and says that login cannot open it. The customer stays
 revoked between marking it and that sign-in. A callback error clears the mark through the service-only unmark action,
-so a later unrelated sign-in cannot revive it accidentally.
+so a later unrelated sign-in cannot revive it accidentally. After the 30-day deletion, a Google sign-in that still
+opens the account lists it again as new; it is not used for campaigns until chosen.
 
 **Note for B14:** the Google Ads adapter still takes the customer from the campaign's `settings.customer_id`
 (`ad_account_id`); B14 must enforce `app_google_ads_campaign_account` so a client-owned campaign runs only on the

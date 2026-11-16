@@ -227,7 +227,7 @@ function ConnectionCard({
       : text('سنفعّل الربط عندما يكتمل', 'Wassel will switch this on when it is ready')}</p>}
     {revoked.length > 0 && <details className="mt-4 text-sm text-charcoal" open={revoked.some(account => account.health_detail === HEALTH_DETAIL_GOOGLE_READD || account.health_detail === HEALTH_DETAIL_GOOGLE_READD_NOT_LISTED)}>
       <summary className="min-h-11 cursor-pointer py-2 font-bold text-chocolate">{text('فُصلت سابقاً', 'Disconnected earlier')} <bdi>({revoked.length})</bdi></summary>
-      <p className="py-1 leading-6">{text('يبقى الحساب المفصول هنا ', 'A disconnected account stays here for ')}<bdi>30</bdi>{text(' يوماً ثم يُحذف سجله.', ' days, then its record is deleted.')}</p>
+      {revoked.some(account => account.mode === 'client_owned') && <p className="py-1 leading-6">{text('يُحذف سجل الحساب المفصول من هنا خلال ', "A disconnected account's record is removed from here within ")}<bdi>30</bdi>{text(' يوماً.', ' days.')}</p>}
       {controls && paidAdsOn && serviceOn('/api/connect/google-ads-account') && revoked.some(account => account.platform === 'google_ads' && account.account_kind === 'customer' && account.mode === 'client_owned' && account.health_detail !== HEALTH_DETAIL_GOOGLE_READD) && <p className="mt-2 text-sm leading-6 text-chocolate">
         {text('سننقلك إلى Google لتسجيل الدخول، ويعود الحساب إذا كان تسجيل الدخول يفتحه.', 'You will sign in with Google; the account comes back if that login can open it.')}
       </p>}
@@ -456,7 +456,7 @@ export default function ConnectionsPage() {
         {disconnecting?.platform === 'google_ads' && disconnecting.account_kind === 'login' && disconnecting.mode === 'client_owned' && <span className="mt-3 block">
           {text('يبقى وصل ظاهراً في حسابك على Google حتى تزيله من هناك.', 'Wassel stays listed in your Google Account until you remove it there.')}
         </span>}
-        <span className="mt-3 block">{text('ويُحذف سجل الحساب من وصل نهائياً بعد ', 'Its record is permanently removed from Wassel ')}<bdi>30</bdi>{text(' يوماً من الفصل.', ' days after you disconnect.')}</span>
+        {disconnecting?.mode === 'client_owned' && <span className="mt-3 block">{text('يُحذف سجل الحساب من وصل نهائياً خلال ', 'Its record is permanently removed from Wassel within ')}<bdi>30</bdi>{text(' يوماً من الفصل.', ' days of disconnecting.')}</span>}
         {disconnectBlockers.length > 0 && <span className="mt-3 block rounded-xl bg-[#F6DED8] p-3 text-[#8E2F22]" role="alert">
           {text('هذه الحملات ستبقى تعمل وتصرف في Meta، ولن يديرها شيء في وصل بعد الفصل. أوقفها أولاً:', 'These campaigns will keep running and spending in Meta, with nothing in Wassel managing them after you disconnect. Pause them first:')}
           <span className="mt-1 block">{disconnectBlockers.map(campaign => campaign.name).join('، ')}</span>

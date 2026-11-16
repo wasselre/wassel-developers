@@ -13,7 +13,6 @@ export const config = {
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const GOOGLE_CUSTOMER = /^[0-9]{1,20}$/;
 const NO_STORE = { 'Cache-Control': 'no-store' };
 const STATUS: Record<GoogleAdsChoiceErrorCode, number> = {
   choice_not_found: 404,
@@ -28,7 +27,6 @@ const STATUS: Record<GoogleAdsChoiceErrorCode, number> = {
  * B13: lists the Google Ads customers found at the client's Google logins (GET), records the one Wassel runs
  * campaigns on (POST {id}), or marks one revoked customer to come back at the next login (POST {id, action:'readd'}).
  * A failed callback clears that mark with POST {id, action:'unmark'}.
- * Re-add also accepts the external customer id to clear a purged customer's suppression before that next login.
  * No Google call is made here: the customers were read at login (api/connect/callback.ts). Behind Connect and the
  * Google Ads platform switch, Marketing permissions and the `paid_ads` module.
  */
@@ -55,9 +53,7 @@ export async function googleAdsAccountHandler(req: Request): Promise<Response> {
     }
     const body = await req.json().catch(() => null) as { id?: unknown; action?: unknown } | null;
     if (body?.action !== undefined && body.action !== 'readd' && body.action !== 'unmark') return jsonError(400, 'Unsupported Google Ads account action.');
-    if (typeof body?.id !== 'string' || (!UUID.test(body.id) && !(body.action === 'readd' && GOOGLE_CUSTOMER.test(body.id)))) {
-      return jsonError(400, 'Choose one of the listed accounts.');
-    }
+    if (typeof body?.id !== 'string' || !UUID.test(body.id)) return jsonError(400, 'Choose one of the listed accounts.');
     try {
       if (body.action === 'readd') {
         await readdGoogleAdsAccount(service, body.id);

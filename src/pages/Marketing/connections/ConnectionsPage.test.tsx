@@ -95,16 +95,29 @@ describe('Connections page', () => {
     await act(async () => { f.renderer.unmount(); });
   });
 
-  it('explains the 30-day record retention before disconnect and under disconnected accounts', async () => {
+  it('explains the 30-day record retention before disconnect and under disconnected client accounts', async () => {
     state.canManage = true;
-    state.rows = [{ ...row('live', 'tiktok', 'connected'), mode: 'client_owned' }, row('old', 'tiktok', 'revoked')];
+    state.rows = [{ ...row('live', 'tiktok', 'connected'), mode: 'client_owned' }, { ...row('old', 'tiktok', 'revoked'), mode: 'client_owned' }];
     const f = await render();
     const tiktok = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-tiktok');
     const disconnect = tiktok.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('فصل الحساب'))[0]!;
     await act(async () => { disconnect.props.onClick(); });
     const text = textOf(f.renderer.root as unknown as Node);
-    expect(text).toContain('ويُحذف سجل الحساب من وصل نهائياً بعد 30 يوماً من الفصل.');
-    expect(text).toContain('يبقى الحساب المفصول هنا 30 يوماً ثم يُحذف سجله.');
+    expect(text).toContain('يُحذف سجل الحساب من وصل نهائياً خلال 30 يوماً من الفصل.');
+    expect(text).toContain('يُحذف سجل الحساب المفصول من هنا خلال 30 يوماً.');
+    await act(async () => { f.renderer.unmount(); });
+  });
+
+  it('shows neither 30-day retention line for Wassel-managed accounts', async () => {
+    state.canManage = true;
+    state.rows = [row('live', 'tiktok', 'connected'), row('old', 'tiktok', 'revoked')];
+    const f = await render();
+    const tiktok = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-tiktok');
+    const disconnect = tiktok.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('فصل الحساب'))[0]!;
+    await act(async () => { disconnect.props.onClick(); });
+    const text = textOf(f.renderer.root as unknown as Node);
+    expect(text).not.toContain('يُحذف سجل الحساب من وصل نهائياً خلال 30 يوماً من الفصل.');
+    expect(text).not.toContain('يُحذف سجل الحساب المفصول من هنا خلال 30 يوماً.');
     await act(async () => { f.renderer.unmount(); });
   });
 

@@ -100,10 +100,6 @@ describe('/api/connect/google-ads-account (B13)', () => {
     expect(mocks.rpc).toHaveBeenCalledWith('app_google_ads_customer_readd', { p_connection: id });
 
     mocks.rpc.mockClear();
-    expect((await googleAdsAccountHandler(post({ id: '1234567890', action: 'readd' }))).status).toBe(200);
-    expect(mocks.rpc).toHaveBeenCalledWith('app_google_ads_customer_readd_by_external_id', { p_customer: '1234567890' });
-
-    mocks.rpc.mockClear();
     expect((await googleAdsAccountHandler(post({ id, action: 'replace' }))).status).toBe(400);
     expect(mocks.rpc).not.toHaveBeenCalled();
 

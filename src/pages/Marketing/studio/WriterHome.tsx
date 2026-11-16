@@ -70,7 +70,7 @@ export function WriterHome() {
       )}
       {cards.data && !list.length && (
         <StudioEmpty title={s.text("لا بطاقات هنا", "No cards here")} description={s.text("البطاقة منشور واحد: مشروع وهدف وملف كتابة.", "A card is one post: a project, a goal and a writing profile.")}
-          action={on.length ? <button type="button" className="app-btn" onClick={() => setOn([])}>{s.text("مسح التصفية", "Clear the filter")}</button>
+          action={on.length ? undefined /* «مسح التصفية» sits beside the count above */
             : canMake ? <PlusButton onClick={() => setCreating(true)}>{s.text("بطاقة جديدة", "New card")}</PlusButton> : undefined} />
       )}
       <div className="app-grid cards">

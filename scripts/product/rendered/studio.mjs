@@ -11,7 +11,8 @@
  *   - the strip itself: one row, nothing cut, 44 px on a phone (3 + «المزيد», P6.1); on a computer 16 px bold, 40 px,
  *     the open section a sand fill with a 12 px corner and no underline, so only a page's own tabs are underlined;
  *   - the writer and the designer: their one sub-view switch (البطاقات | ملفات الكتابة; التصاميم | ملفات التصميم)
- *     with the open view marked: underlined on a computer, the raised white segment on a phone, 44 px tall there;
+ *     with the open view marked: underlined on a computer; on a phone the strip's own segmented style (a white
+ *     track, the open segment sand with an earth ring, the others flat), 44 px tall there;
  *     a design profile's own tabs are marked the same way on a phone;
  *   - record and learning pages: the way back is 44 px on a phone (40 on a computer), 14–16 px, a 20 px icon;
  *   - the status rows are standard filter chips (P8.2, P11.3) with each status's count that toggle at once, with the
@@ -192,7 +193,7 @@ function readNavigation(page) {
         openRadius: open ? px(getComputedStyle(open).borderTopLeftRadius) : 0,
         size: open ? { font: px(getComputedStyle(open).fontSize), weight: Number(getComputedStyle(open).fontWeight), height: open.getBoundingClientRect().height } : null,
       },
-      views: viewLinks.map((a) => ({ current: a.getAttribute('aria-current') === 'page', underlined: underlined(a), background: getComputedStyle(a).backgroundColor })),
+      views: viewLinks.map((a) => ({ current: a.getAttribute('aria-current') === 'page', underlined: underlined(a), background: getComputedStyle(a).backgroundColor, ring: getComputedStyle(a).boxShadow })),
       back: back && shown(back) ? {
         height: back.getBoundingClientRect().height,
         font: px(getComputedStyle(back).fontSize),
@@ -205,6 +206,9 @@ function readNavigation(page) {
     };
   });
 }
+
+/** "Open" on a phone, as the strip draws it: sand with an earth inset ring. */
+const openSegment = (v) => v.background === SAND && /rgb\(107, 66, 38\).*inset|inset.*rgb\(107, 66, 38\)/.test(v.ring || '');
 
 async function checkPage(page, origin, width, lang, spec) {
   const label = `studio${spec.hash.replace(/\/m\/studio/, '').replace(/\//g, '-').replace(/-0{8}-[\d-]+$/, '-one') || '-writer'}-${width}-${lang}`;
@@ -246,9 +250,9 @@ async function checkPage(page, origin, width, lang, spec) {
     const open = nav.views.find((v) => v.current);
     const others = nav.views.filter((v) => !v.current);
     if (phone) {
-      // The open segment is the raised white one; the others sit flat on the sand track.
-      if (!open || open.background !== 'rgb(255, 255, 255)' || others.some((v) => v.background !== 'rgba(0, 0, 0, 0)')) {
-        problems.push(`the open phone segment is not the raised one: ${JSON.stringify(nav.views)}`);
+      // As the strip marks its open section: sand with an earth ring; the others flat on a white track (ST-UI-9).
+      if (!open || !openSegment(open) || others.some((v) => v.background !== 'rgba(0, 0, 0, 0)')) {
+        problems.push(`the open phone segment is not marked as the strip marks it: ${JSON.stringify(nav.views)}`);
       }
     } else if (!open?.underlined) problems.push('the open sub-view has no underline');
   } else if (nav.rows.length && !spec.recordTabs) {
@@ -257,9 +261,12 @@ async function checkPage(page, origin, width, lang, spec) {
   }
   if (spec.recordTabs && phone) {
     const segments = await page.locator('.standard-tabs--phone .standard-tabs__list [role="tab"]').evaluateAll((tabs) => tabs.map((t) => ({
-      selected: t.getAttribute('aria-selected') === 'true', background: getComputedStyle(t).backgroundColor })));
-    if (!segments.some((t) => t.selected && t.background === 'rgb(255, 255, 255)') || segments.some((t) => !t.selected && t.background !== 'rgba(0, 0, 0, 0)')) {
-      problems.push(`the open phone tab is not the raised one: ${JSON.stringify(segments)}`);
+      selected: t.getAttribute('aria-selected') === 'true', background: getComputedStyle(t).backgroundColor, ring: getComputedStyle(t).boxShadow })));
+    const track = await page.locator('.standard-tabs--phone .standard-tabs__list').first().evaluate((e) => getComputedStyle(e).backgroundColor);
+    const more = await page.locator('.standard-tabs--phone .standard-tabs__more').first().evaluate((e) => ({ background: getComputedStyle(e).backgroundColor, ring: getComputedStyle(e).boxShadow })).catch(() => null);
+    if (!segments.some((t) => t.selected && openSegment(t)) || segments.some((t) => !t.selected && t.background !== 'rgba(0, 0, 0, 0)')
+      || track !== 'rgb(255, 255, 255)' || (more && openSegment(more))) {
+      problems.push(`the phone tabs do not mark "open" as the strip does: ${JSON.stringify({ segments, track, more })}`);
     }
   }
   if (problems.length) throw new Error(`${label}: ${problems.join('; ')}`);
@@ -299,6 +306,14 @@ async function checkWriterFilters(page, origin, width, lang) {
   if (style.background !== 'rgb(48, 40, 32)' || style.color !== 'rgb(248, 245, 233)') throw new Error(`${label}: an on chip is ${JSON.stringify(style)}, not shade with cream text`);
   await clear.click();
   if ((await read()).some((c) => c.pressed !== 'false') || (await page.locator('.app-grid.cards > a').count()) !== 2) throw new Error(`${label}: «مسح التصفية» did not show every card again`);
+  // A status with no cards: «0 من 2», and one «مسح التصفية» on the screen, not a second in the empty state (ST-RV-2).
+  await chips.nth(1).click();
+  const none = (await count.textContent()).trim();
+  const expectedNone = lang === 'ar' ? '0 من 2' : '0 of 2 cards';
+  if (none !== expectedNone) throw new Error(`${label}: with no card matching the count reads «${none}», not «${expectedNone}»`);
+  const clears = await page.getByRole('button', { name: lang === 'ar' ? 'مسح التصفية' : 'Clear the filter', exact: true }).count();
+  if (clears !== 1) throw new Error(`${label}: ${clears} «مسح التصفية» buttons with no card matching`);
+  await clear.click();
   console.log(`ok ${label}: ${before.length} standard filter chips with counts, «${after[0].text}» filters to 1 card («${all}» → «${filtered}»)`);
 }
 

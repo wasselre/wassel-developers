@@ -13,32 +13,13 @@
   text-decoration: none;
 }
 
-/* The open view is marked as Tabs.css marks a selected tab: the raised white segment on a phone, the underline on a
-   computer. */
-.studio-views.standard-tabs--phone .standard-tabs__tab[aria-current='page'] {
-  border-color: var(--standard-border-30);
-  background: var(--standard-white);
-  color: var(--standard-shade);
-}
-
-.studio-views.standard-tabs--computer .standard-tabs__tab[aria-current='page'] {
-  color: var(--standard-shade);
-}
-
-.studio-views.standard-tabs--computer .standard-tabs__tab[aria-current='page']::after {
-  border-color: var(--standard-earth);
-}
-
+/* The open view is marked by Tabs.css (aria-current as a selected tab): sand with an earth ring on a phone, the
+   underline on a computer. */
 .studio-views.standard-tabs--phone .standard-tabs__tab {
   flex: 1 1 0;
   min-width: 0;
   white-space: normal;
   text-align: center;
-}
-
-.studio-views .standard-tabs__tab:focus-visible {
-  outline: 2px solid var(--standard-copper);
-  outline-offset: 2px;
 }
 
 .studio-filters {

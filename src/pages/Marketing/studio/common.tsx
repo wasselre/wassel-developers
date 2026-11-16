@@ -85,7 +85,9 @@ export function StudioFilters<K extends string>({ label, filters, on, onChange, 
   label: string; filters: StudioFilter<K>[]; on: K[]; onChange: (on: K[]) => void; shown: number; total: number; noun: CountNoun;
 }) {
   const s = useStudio();
-  const count = shown === total ? countText(total, noun, s.ar) : s.text(`${countText(shown, noun, true)} من ${total}`, `${shown} of ${countText(total, noun, false)}`);
+  // «0 من 2» when nothing matches, never «لا بطاقات من 2».
+  const part = shown === 0 ? "0" : countText(shown, noun, true);
+  const count = shown === total ? countText(total, noun, s.ar) : s.text(`${part} من ${total}`, `${shown} of ${countText(total, noun, false)}`);
   return (
     <div className="studio-filters" role="group" aria-label={label} dir={s.ar ? "rtl" : "ltr"}>
       {filters.map((f) => (

@@ -107,16 +107,22 @@
   color: var(--standard-shade);
 }
 
+/*
+ * Phone: the same segmented control as the workspace section bar (shell.css), so "open" means one thing on a screen:
+ * a white track with a light border, the open segment sand with an earth ring, the others flat on the track, and
+ * «المزيد» a white bordered button beside the track, never marked like the open segment (P6.1, B1.3, P4.5).
+ * A link-drawn segment (aria-current, Studio's views) is marked as a selected tab.
+ */
 .standard-tabs--phone .standard-tabs__list {
   flex-wrap: nowrap;
   padding: var(--standard-space-4);
+  border: 1px solid var(--standard-border-20);
   border-radius: var(--standard-radius-12);
-  background: var(--standard-sand);
+  background: var(--standard-white);
 }
 
-/* Phone: a sand track; the open segment is the raised white one, the others sit flat on the track (P6.1, B1.3). */
 .standard-tabs--phone .standard-tabs__tab {
-  border: 1px solid transparent;
+  border-radius: var(--standard-space-8);
   background: transparent;
   color: var(--standard-earth);
   min-width: auto;
@@ -127,6 +133,9 @@
 
 .standard-tabs--phone .standard-tabs__more {
   flex: 0 0 auto;
+  min-height: calc(var(--standard-tap-phone) + 2 * var(--standard-space-4) + 2px);
+  border: 1px solid var(--standard-border-20);
+  background: var(--standard-white);
   white-space: nowrap;
 }
 
@@ -151,17 +160,18 @@
   content: '';
 }
 
-.standard-tabs--computer .standard-tabs__tab[aria-selected='true'] {
+.standard-tabs--computer .standard-tabs__tab:is([aria-selected='true'], [aria-current='page']) {
   background: transparent;
+  color: var(--standard-shade);
 }
 
-.standard-tabs--computer .standard-tabs__tab[aria-selected='true']::after {
+.standard-tabs--computer .standard-tabs__tab:is([aria-selected='true'], [aria-current='page'])::after {
   border-color: var(--standard-earth);
 }
 
-.standard-tabs--phone .standard-tabs__tab[aria-selected='true'] {
-  border-color: var(--standard-border-30);
-  background: var(--standard-white);
+.standard-tabs--phone .standard-tabs__tab:is([aria-selected='true'], [aria-current='page']) {
+  background: var(--standard-sand);
+  box-shadow: inset 0 0 0 1.5px var(--standard-earth);
   color: var(--standard-shade);
 }
 

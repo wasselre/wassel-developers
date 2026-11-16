@@ -79,6 +79,36 @@ export function writeFailureMessage(error: unknown, queued: boolean, ar: boolean
     : 'The server refused to save this change. Reload the page and try again; if it happens again, tell your administrator.';
 }
 
+/**
+ * What to tell the person when ending, reopening or labelling a conversation was refused (app_chat_set_status).
+ * Names the missing permission and where it is given, instead of the database's text.
+ */
+export function chatStatusRefusalMessage(error: unknown, patch: { status?: string; labels?: string[] }, ar: boolean): string {
+  const e = (error ?? {}) as WriteError;
+  const text = (e.message ?? '').toString();
+  const code = (e.code ?? '').toString();
+  if (code === '42501' && text.includes('conversations.close')) {
+    return ar
+      ? 'لم يُحفظ: لا تملك صلاحية «إنهاء محادثة واتساب أو إعادة فتحها». يمنحها مدير النظام من الإعدادات ← مساحات العمل ← المبيعات ← الأدوار.'
+      : 'Not saved: you do not have the «End or reopen a WhatsApp conversation» permission. Your administrator grants it in Settings → Workspaces → Sales → Roles.';
+  }
+  if (code === '42501' && text.includes('conversations.tag')) {
+    return ar
+      ? 'لم تُحفظ الوسوم: لا تملك صلاحية «وضع الوسوم على محادثات واتساب». يمنحها مدير النظام من الإعدادات ← مساحات العمل ← المبيعات ← الأدوار.'
+      : 'Labels not saved: you do not have the «Tag WhatsApp conversations» permission. Your administrator grants it in Settings → Workspaces → Sales → Roles.';
+  }
+  if (code === '42501' && /not available to you/i.test(text)) {
+    return ar
+      ? 'لم يُحفظ: هذه المحادثة لم تعد ضمن المحادثات التي تراها. أعد تحميل الصفحة.'
+      : 'Not saved: this conversation is no longer among the ones you can see. Reload the page.';
+  }
+  if (patch.status) {
+    const fallback = writeFailureMessage(error, false, ar);
+    return ar ? `لم تتغير حالة المحادثة. ${fallback}` : `The conversation's status did not change. ${fallback}`;
+  }
+  return writeFailureMessage(error, false, ar);
+}
+
 /** What to tell the person when part of the app could not be loaded. */
 export function loadFailureMessage(ar: boolean): string {
   return ar

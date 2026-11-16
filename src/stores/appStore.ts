@@ -31,7 +31,7 @@ import { applyFieldFallbacks } from '@/lib/fieldFallbackResolver';
 import { computeAllFormulas } from '@/lib/formulaEngine';
 import { runMigrations, healSystemModelGroups, healClientsSchema, healDecksSchema, healMapsConfigForModels, healDisplayedChildModels, refreshSystemModels, pruneRemovedSystemModels } from '@/lib/schemaMigrations';
 import { applyFieldRename } from '@/lib/fieldRename';
-import { listDevices as listHaberchatDevices, sendMessage as sendHaberchatMessage, patchChat as patchHaberchatChat } from '@/lib/haberchat/client';
+import { listDevices as listHaberchatDevices, sendMessage as sendHaberchatMessage } from '@/lib/haberchat/client';
 import { isSendLaneBusy, waitForSendLane } from '@/lib/chat/sendLane';
 import { mergeChatIntoRecord, resolveClientLink, phoneFieldSlugs, isLiveClient, deviceIdString, resolveSendDeviceId } from '@/lib/haberchat/normalize';
 import { mergeMessageSources, identityKey } from '@/lib/chat/messageIdentity';
@@ -109,7 +109,7 @@ import type {
   SaveResult,
 } from '@/types';
 import { activityLogger } from '@/lib/activityLogger';
-import { classifyWriteFailure, droppedWritesMessage, loadFailureMessage, ownWrites, sameRowIndex, withoutWritesOf, writeFailureMessage } from './pendingWrites';
+import { chatStatusRefusalMessage, classifyWriteFailure, droppedWritesMessage, loadFailureMessage, ownWrites, sameRowIndex, withoutWritesOf, writeFailureMessage } from './pendingWrites';
 import { clearAllStandardDrafts } from '@/components/ui/standard/drafts';
 import { openChatLine } from '@/lib/chat/openLine';
 import {
@@ -6941,16 +6941,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!rec) throw new Error('conversation not found in records');
 
     const data = rec.data as Record<string, unknown>;
-    const deviceId = deviceIdString(data.device_id) ??
-      state.waDevices.find((d) => d.is_default && d.is_active)?.device_id ??
-      state.waDevices.find((d) => d.is_active)?.device_id ??
-      state.waDevicesLive[0]?.id ??
-      '';
-    if (!deviceId) throw new Error('no WhatsApp device configured for this chat');
 
-    // Optimistic local patch. Remember the previous values so we can
-    // revert on failure — users typically react faster than the network,
-    // and a silent revert is worse than a loud error + undo.
+    // Status and labels are the app's own (api/_lib/waha.ts patchChat: the gateway has no chat status, and its
+    // label call is best-effort), so the database function is the whole save. Optimistic local patch first; a
+    // refusal puts the screen back and says why in plain words. No gateway call, so a line that is not a
+    // gateway session (an official line, a line being set up) never undoes a saved change.
     const prevStatus = (data.status as string | undefined) ?? 'active';
     const prevLabels = Array.isArray(data.labels) ? (data.labels as string[]) : [];
     const nextData: Record<string, unknown> = { ...data };
@@ -6981,43 +6976,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         nextList[curIdx] = { ...curRec, data: { ...(curRec.data as Record<string, unknown>), status: prevStatus, labels: prevLabels } };
         return { records: { ...s.records, [chatsModel.id]: nextList } };
       });
-      const message = writeFailureMessage(saved.error, false, get().language === 'ar');
+      const message = chatStatusRefusalMessage(saved.error, patch, get().language === 'ar');
       get().addToast(message, 'error');
       throw new Error(message);
-    }
-
-    try {
-      await patchHaberchatChat(deviceId, chatWid, patch);
-    } catch (err) {
-      // Revert local state.
-      set((s) => {
-        const curList = s.records[chatsModel.id] ?? [];
-        const curIdx = curList.findIndex(
-          (r) => ((r.data as Record<string, unknown>).wid as string | undefined) === chatWid,
-        );
-        if (curIdx === -1) return s;
-        const curRec = curList[curIdx];
-        if (!curRec) return s;
-        const revertData = {
-          ...(curRec.data as Record<string, unknown>),
-          status: prevStatus,
-          labels: prevLabels,
-        };
-        const nextList = [...curList];
-        nextList[curIdx] = { ...curRec, data: revertData };
-        return { records: { ...s.records, [chatsModel.id]: nextList } };
-      });
-      // The optimistic row was already written above — put the database back
-      // too, or it keeps the status the gateway refused while the screen shows
-      // the old one (until the next reload shows the wrong one).
-      void saveChatThroughRpc(chatsModel.id, 'app_chat_set_status', {
-        p_chat_id: rec.id,
-        p_status: patch.status ? prevStatus : null,
-        p_labels: patch.labels ? prevLabels : null,
-      }, rec.id);
-      const msg = err instanceof Error ? err.message : String(err);
-      get().addToast(msg, 'error');
-      throw err;
     }
   },
 

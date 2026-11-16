@@ -273,7 +273,7 @@
 
 .board__panel {
   position: sticky;
-  top: var(--standard-space-16);
+  top: calc(var(--shell-bar-h, 0px) + var(--standard-space-16));
   display: flex;
   max-height: calc(100vh - 32px);
   min-width: 0;

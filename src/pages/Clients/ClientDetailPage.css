@@ -52,7 +52,8 @@
 
 .client-page__side {
   position: sticky;
-  top: var(--standard-space-16);
+  /* Below the app's sticky top bar (--shell-bar-h, Header.tsx), not under it. */
+  top: calc(var(--shell-bar-h, 0px) + var(--standard-space-16));
 }
 
 .client-page .standard-page-top {

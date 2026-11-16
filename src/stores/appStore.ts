@@ -693,6 +693,17 @@ export function recordHasPendingWrite(id: string): boolean {
   return dirtyRecordIds().has(id);
 }
 
+/** How many of the signed-in person's changes wait in this device's queue (they are lost if they sign out now). */
+export function ownQueuedWriteCount(): number {
+  return ownWrites(loadPendingQueue(), currentAuthUid()).length;
+}
+
+/** Try the signed-in person's queued changes again now; resolves to how many still wait. */
+export async function saveQueuedWritesNow(): Promise<number> {
+  try { await replayPendingWrites(); } catch (err) { console.error('[pendingQueue] replay failed:', err); }
+  return ownQueuedWriteCount();
+}
+
 /** The signed-in person's auth uid, or null. */
 function currentAuthUid(): string | null {
   try { return useAppStore.getState().authUid ?? null; } catch { return null; }

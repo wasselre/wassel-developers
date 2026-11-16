@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { useAppStore } from '@/stores/appStore';
+import { ownQueuedWriteCount, saveQueuedWritesNow, useAppStore } from '@/stores/appStore';
 import { isAuthAvailable } from '@/lib/auth';
 import WhatsAppOwnerBell from '@/components/WhatsAppOwnerBell';
 import WhatsAppLineNotices from '@/components/WhatsAppLineNotices';
@@ -17,6 +17,8 @@ import { HR_HEADER } from '@/lib/hr/navigation';
 import { Languages, Menu, User, LogOut, Loader2, Eye, X } from 'lucide-react';
 import { backIcon } from '@/components/ui/standard/icons';
 import { Overlay } from '@/components/ui/standard/Overlay';
+import { arabicCount, CHANGES } from '@/lib/arabicCount';
+import { useShellBarHeight } from './shellBarHeight';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
@@ -51,6 +53,7 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
   const setPreviewProfile = useAppStore((s) => s.setPreviewProfile);
   const authEmail = useAppStore((s) => s.authEmail);
   const signOutAndClear = useAppStore((s) => s.signOutAndClear);
+  const addToast = useAppStore((s) => s.addToast);
   const location = useLocation();
   const params = useParams();
   const navigate = useNavigate();
@@ -87,13 +90,44 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
     });
   };
 
+  // BW-S7-4: signing out forgets this person's changes still waiting on the device, so it asks first.
+  const shellBarRef = useShellBarHeight();
+  const [unsavedOnSignOut, setUnsavedOnSignOut] = useState(0);
+  const [savingQueued, setSavingQueued] = useState(false);
   const handleSignOut = async (): Promise<void> => {
+    const waiting = ownQueuedWriteCount();
+    if (waiting > 0) { setAccountOpen(false); setUnsavedOnSignOut(waiting); return; }
+    await signOutNow();
+  };
+  const waitForQueued = async (): Promise<void> => {
+    setSavingQueued(true);
+    const left = await saveQueuedWritesNow();
+    setSavingQueued(false);
+    setUnsavedOnSignOut(left);
+    if (left === 0) addToast(isAr ? 'حُفظت كل التغييرات. يمكنك تسجيل الخروج الآن.' : 'Every change is saved. You can sign out now.', 'success');
+  };
+  const signOutNow = async (): Promise<void> => {
+    setUnsavedOnSignOut(0);
     setSigningOut(true);
     await signOutAndClear();
     // The RequireAuth gate will redirect to /login as soon as authEmail
     // becomes null, so no explicit navigate() is required here.
     setSigningOut(false);
   };
+
+  const unsavedQuestion = (
+    <Overlay
+      open={unsavedOnSignOut > 0}
+      onClose={() => setUnsavedOnSignOut(0)}
+      title={isAr ? `لديك ${arabicCount(unsavedOnSignOut, CHANGES)} لم ${unsavedOnSignOut === 1 ? 'يُحفظ' : 'تُحفظ'} بعد` : `You have ${unsavedOnSignOut} unsaved ${unsavedOnSignOut === 1 ? 'change' : 'changes'}`}
+      primary={{ label: isAr ? 'انتظر حتى تُحفظ' : 'Wait until they are saved', busy: savingQueued, onClick: () => { void waitForQueued(); } }}
+      secondary={{ label: isAr ? 'خروج وحذفها' : 'Sign out and discard them', onClick: () => { void signOutNow(); } }}
+    >
+      <p className="standard-field__hint">{isAr
+        ? 'هذه التغييرات محفوظة على هذا الجهاز فقط وتنتظر الاتصال بالخادم. إن خرجت الآن تُحذف ولن تصل.'
+        : 'These changes are only on this device, waiting for the server. If you sign out now they are deleted and never arrive.'}</p>
+    </Overlay>
+  );
 
   const getPageTitle = (): string => {
     const path = location.pathname;
@@ -343,7 +377,7 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
     // F3: 56 px, back on a record page or the menu elsewhere, and two icons:
     // clients waiting and the account sheet (account, preview, language, sign out).
     return (
-      <header className={`shell-bar shell-bar--phone safe-top sticky top-0 z-30 bg-cream-light/80 backdrop-blur-md ${hideOnPhone ? 'hidden' : ''}`} dir={isAr ? 'rtl' : 'ltr'}>
+      <header ref={hideOnPhone ? undefined : shellBarRef} className={`shell-bar shell-bar--phone safe-top sticky top-0 z-30 bg-cream-light/80 backdrop-blur-md ${hideOnPhone ? 'hidden' : ''}`} dir={isAr ? 'rtl' : 'ltr'}>
         <div className="shell-bar__row">
           <div className="shell-bar__start">
             {place?.record ? backLink(false) : (
@@ -405,6 +439,7 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
         </Overlay>
         <CallingHealthBanner />
         {previewBanner}
+        {unsavedQuestion}
       </header>
     );
   }
@@ -413,7 +448,7 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
     // `safe-top` keeps the header's contents clear of the notch when the app
     // runs standalone from the Home Screen; the translucent background still
     // extends up behind the status bar. Inert in a normal browser tab.
-    <header className="shell-bar shell-bar--computer safe-top sticky top-0 z-30 bg-cream-light/80 backdrop-blur-md" dir={isAr ? 'rtl' : 'ltr'}>
+    <header ref={shellBarRef} className="shell-bar shell-bar--computer safe-top sticky top-0 z-30 bg-cream-light/80 backdrop-blur-md" dir={isAr ? 'rtl' : 'ltr'}>
       <div className="shell-bar__row">
         <div className="shell-bar__start">
           {place && backElsewhere && backLink(true)}
@@ -481,6 +516,7 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
       <CallingHealthBanner />
 
       {previewBanner}
+      {unsavedQuestion}
     </header>
   );
 }

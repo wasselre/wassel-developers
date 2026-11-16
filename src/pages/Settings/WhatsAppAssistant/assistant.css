@@ -144,7 +144,7 @@
 }
 @media (min-width: 1100px) {
   .wa-assistant__layout { grid-template-columns: minmax(0, 1fr) 360px; align-items: start; }
-  .wa-assistant__aside { position: sticky; inset-block-start: var(--standard-space-16); }
+  .wa-assistant__aside { position: sticky; inset-block-start: calc(var(--shell-bar-h, 0px) + var(--standard-space-16)); }
 }
 .wa-list__item > [data-wide] { flex-basis: 100%; min-width: 0; }
 .wa-list__item a { display: inline-flex; min-height: var(--standard-tap-phone); align-items: center; color: var(--standard-earth); font-weight: var(--standard-weight-bold); }

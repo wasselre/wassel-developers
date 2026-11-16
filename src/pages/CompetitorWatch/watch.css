@@ -33,7 +33,7 @@
 .cw-root .cw-soon{font-size:10px; letter-spacing:.04em; text-transform:uppercase; background:var(--cw-bg2); color:var(--cw-ink3); border-radius:5px; padding:1px 6px}
 
 .cw-root .cw-lib{display:flex; gap:18px; align-items:flex-start}
-.cw-root .cw-shelves{flex:0 0 214px; position:sticky; top:12px; display:flex; flex-direction:column; gap:3px}
+.cw-root .cw-shelves{flex:0 0 214px; position:sticky; top:calc(var(--shell-bar-h, 0px) + 12px); display:flex; flex-direction:column; gap:3px}
 .cw-root .cw-cap{font-size:10.5px; letter-spacing:.07em; text-transform:uppercase; color:var(--cw-ink3); padding:2px 10px 8px}
 .cw-root .cw-shelf{display:flex; align-items:center; gap:10px; width:100%; text-align:start; background:transparent; border:0; border-radius:9px; padding:9px 11px; color:var(--cw-ink2); font-size:13.5px; cursor:pointer}
 .cw-root .cw-shelf .cw-sw{width:9px; height:9px; border-radius:3px; flex:0 0 9px}

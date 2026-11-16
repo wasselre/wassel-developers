@@ -70,7 +70,7 @@
    phone's bottom menu on a phone, with its real height reserved at the end of the list (wave 2 lesson 7). */
 .coll-std__notice {
   position: sticky;
-  top: var(--standard-space-8);
+  top: calc(var(--shell-bar-h, 0px) + var(--standard-space-8));
   z-index: 20;
   display: flex;
   align-items: flex-start;

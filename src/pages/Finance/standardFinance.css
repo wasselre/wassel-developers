@@ -134,7 +134,7 @@
 .fin-std__notice p { margin: 0; overflow-wrap: anywhere; }
 /* FIN-UI-7: the line after an action stays where the person is: pinned at the top on a computer, at the bottom on a
    phone (Payments has no bottom bar there). */
-.fin-std__notice { position: sticky; top: var(--standard-space-8); z-index: 20; box-shadow: var(--standard-shadow); }
+.fin-std__notice { position: sticky; top: calc(var(--shell-bar-h, 0px) + var(--standard-space-8)); z-index: 20; box-shadow: var(--standard-shadow); }
 @media (max-width: 767px) {
   .fin-std__notice { position: fixed; top: auto; bottom: var(--standard-space-16); inset-inline: var(--standard-space-16); z-index: 40; }
 }

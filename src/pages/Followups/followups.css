@@ -973,7 +973,7 @@
 
 .fu-finder__notice {
   position: sticky;
-  top: 0;
+  top: var(--shell-bar-h, 0px);
   z-index: 5;
 }
 

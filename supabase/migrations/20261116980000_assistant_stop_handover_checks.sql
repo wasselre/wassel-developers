@@ -21,7 +21,7 @@ BEGIN
  END IF;
  def := replace(def, 'FUNCTION app_private.wa_agent_block(', 'FUNCTION app_private.wa_agent_block_unstopped(');
  def := replace(def, $s$IF p IS NULL OR NOT coalesce(live,false) THEN RETURN 'emergency_stop'; END IF;$s$,
-   $s$IF p IS NULL THEN RETURN 'emergency_stop'; END IF; -- copied without the emergency stop (20261116900100)$s$);
+   $s$IF p IS NULL THEN RETURN 'emergency_stop'; END IF; -- copied without the emergency stop (20261116980000)$s$);
  EXECUTE def;
 END $copy$;
 

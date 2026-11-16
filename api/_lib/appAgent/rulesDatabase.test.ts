@@ -304,7 +304,7 @@ describe('the stop hands over only where the assistant would have answered (BW-2
     const block = await scalar<string>(`select pg_get_functiondef('app_private.wa_agent_block(text,text,timestamptz,boolean,boolean)'::regprocedure)`);
     const copy = await scalar<string>(`select pg_get_functiondef('app_private.wa_agent_block_unstopped(text,text,timestamptz,boolean,boolean)'::regprocedure)`);
     const expected = block.replace('app_private.wa_agent_block(', 'app_private.wa_agent_block_unstopped(')
-      .replace("IF p IS NULL OR NOT coalesce(live,false) THEN RETURN 'emergency_stop'; END IF;", "IF p IS NULL THEN RETURN 'emergency_stop'; END IF; -- copied without the emergency stop (20261116900100)");
+      .replace("IF p IS NULL OR NOT coalesce(live,false) THEN RETURN 'emergency_stop'; END IF;", "IF p IS NULL THEN RETURN 'emergency_stop'; END IF; -- copied without the emergency stop (20261116980000)");
     expect(copy).toBe(expected);
   });
 });

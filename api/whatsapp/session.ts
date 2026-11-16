@@ -40,9 +40,6 @@ async function handler(req: Request): Promise<Response> {
     if (accessError) return jsonError(503, 'Permission check is unavailable');
     if (allowed !== true) return jsonError(403, 'WAHA session management requires the connections permission');
 
-    const hmac = process.env.WAHA_WEBHOOK_SECRET;
-    if (!hmac) return jsonError(500, 'WAHA_WEBHOOK_SECRET not configured');
-
     try {
       assertPairingEnabled();
       const tenant = whatsappTenant();
@@ -93,6 +90,15 @@ async function handler(req: Request): Promise<Response> {
           return jsonOk(data);
         }
         if (action === 'create') {
+          // Only a new session needs the webhook signing secret: the tenant, status, QR and the other
+          // actions work without it (a company on an official line has none).
+          const hmac = process.env.WAHA_WEBHOOK_SECRET;
+          if (!hmac) {
+            return Response.json({
+              error: 'Pairing a new line is not set up for this company yet (the gateway webhook secret is missing). Ask Wassel support to finish the line setup.',
+              code: 'PAIRING_NOT_CONFIGURED',
+            }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+          }
           await createSession(session, webhookUrl(), hmac);
         } else if (action === 'start') {
           await startSession(session);

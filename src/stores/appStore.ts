@@ -109,6 +109,7 @@ import type {
   SaveResult,
 } from '@/types';
 import { activityLogger } from '@/lib/activityLogger';
+import { classifyWriteFailure, droppedWritesMessage, loadFailureMessage, ownWrites, sameRowIndex, withoutWritesOf, writeFailureMessage } from './pendingWrites';
 import { clearAllStandardDrafts } from '@/components/ui/standard/drafts';
 import { openChatLine } from '@/lib/chat/openLine';
 import {
@@ -438,7 +439,8 @@ const writeKey = (table: string, id: string): string => `${table}:${id}`;
 // Error reporter.  Defaults to console-only for any call that happens
 // before the store is created; `initialize()` replaces this with a
 // toast-backed reporter on first run.
-let reportSupabaseError: (table: string, op: 'upsert' | 'delete' | 'load' | 'rpc', msg: string) => void =
+type SupabaseErrorInfo = { error?: unknown; queued?: boolean; status?: number | null };
+let reportSupabaseError: (table: string, op: 'upsert' | 'delete' | 'load' | 'rpc', msg: string, info?: SupabaseErrorInfo) => void =
   (table, op, msg) => {
     console.error(`[supabase] ${op} failed on ${table}: ${msg}`);
   };
@@ -578,7 +580,9 @@ const MAX_REPLAY_ATTEMPTS = 5;
 // make a stale queued entry replay incorrectly. On load, entries with a
 // different version are dropped with a loud warning rather than silently
 // failing on replay.
-const PENDING_QUEUE_SCHEMA_VERSION = 1;
+// v2 (2026-11-16): every entry carries its author's auth uid (`uid`); a v1 entry has no author, so it
+// is dropped rather than replayed under whoever is signed in now.
+const PENDING_QUEUE_SCHEMA_VERSION = 2;
 
 interface PendingWrite {
   id: string;
@@ -592,8 +596,13 @@ interface PendingWrite {
   //   .from('records'), which the records-block-frozen-writes trigger
   //   would otherwise reject. modelId is required on record_delete so
   //   replay can look up whether the model is frozen without scanning.
-  op: 'upsert' | 'delete' | 'record_upsert' | 'record_delete';
+  // 'insert' — an append-only row (activity_log): replayed as a plain insert, a duplicate counts as done.
+  // 'rpc' — a database function call (`table` is `rpc:<name>`, `rowId` the row it writes, `args` its arguments).
+  op: 'upsert' | 'delete' | 'record_upsert' | 'record_delete' | 'insert' | 'rpc';
   table: string;
+  /** Auth uid of the person who made this write: only they replay it (src/stores/pendingWrites.ts). */
+  uid?: string | null;
+  args?: Record<string, unknown>;
   // Audit M1 expanded: was `Record<string, unknown>`, which forced ~40
   // `as unknown as Record<string, unknown>` casts at every supabaseUpsert
   // call site (because typed AppModel/Workflow/etc. don't have an index
@@ -670,8 +679,8 @@ function dirtyRecordIds(): Set<string> {
   for (const key of pendingWrites.keys()) {
     if (key.startsWith(prefix)) ids.add(key.slice(prefix.length));
   }
-  for (const w of loadPendingQueue()) {
-    if (w.table !== 'records') continue;
+  for (const w of ownWrites(loadPendingQueue(), currentAuthUid())) {
+    if (w.table !== 'records' && w.table !== 'rpc:app_chat_mark_read' && w.table !== 'rpc:app_chat_set_status') continue;
     const id = (w.row as { id?: string } | undefined)?.id ?? w.rowId;
     if (id) ids.add(id);
   }
@@ -684,30 +693,30 @@ export function recordHasPendingWrite(id: string): boolean {
   return dirtyRecordIds().has(id);
 }
 
-function enqueuePendingWrite(entry: Omit<PendingWrite, 'id' | 'enqueuedAt' | 'attempts'>): void {
+/** The signed-in person's auth uid, or null. */
+function currentAuthUid(): string | null {
+  try { return useAppStore.getState().authUid ?? null; } catch { return null; }
+}
+
+function enqueuePendingWrite(entry: Omit<PendingWrite, 'id' | 'enqueuedAt' | 'attempts' | 'uid'>): void {
+  const uid = currentAuthUid();
+  if (!uid) {
+    // Nobody to replay it for: a write queued without its author would replay under whoever signs in next.
+    console.warn(`[pendingQueue] not queued (nobody signed in): ${entry.op} on ${entry.table}`);
+    return;
+  }
   const queue = loadPendingQueue();
-  // Dedupe: if a write for this row is already queued, replace it (last
-  // write wins). Keeps the queue from ballooning when the user edits the
-  // same record repeatedly while offline.
-  const rowId = ((entry.row as { id?: string } | undefined)?.id) ?? entry.rowId;
-  if (typeof rowId === 'string') {
-    const idx = queue.findIndex(
-      (w) =>
-        w.table === entry.table &&
-        (((w.row as { id?: string } | undefined)?.id) === rowId || w.rowId === rowId),
-    );
-    if (idx >= 0) {
-      queue[idx] = {
-        ...queue[idx]!,
-        ...entry,
-        enqueuedAt: new Date().toISOString(),
-      };
-      savePendingQueue(queue);
-      return;
-    }
+  // Dedupe: if this person already queued a write for this row, replace it (last write wins). Keeps the
+  // queue from ballooning when the same record is edited repeatedly while offline.
+  const idx = sameRowIndex(queue, { ...entry, uid });
+  if (idx >= 0) {
+    queue[idx] = { ...queue[idx]!, ...entry, uid, enqueuedAt: new Date().toISOString() };
+    savePendingQueue(queue);
+    return;
   }
   queue.push({
     ...entry,
+    uid,
     v: PENDING_QUEUE_SCHEMA_VERSION,
     id:
       typeof crypto !== 'undefined' && crypto.randomUUID
@@ -717,6 +726,35 @@ function enqueuePendingWrite(entry: Omit<PendingWrite, 'id' | 'enqueuedAt' | 'at
     attempts: 0,
   });
   savePendingQueue(queue);
+}
+
+/** Forget this person's queued writes (they signed out, or someone else signed in on this device). */
+function clearPendingWritesOf(uid: string | null | undefined): void {
+  if (!uid) return;
+  const queue = loadPendingQueue();
+  const rest = withoutWritesOf(queue, uid);
+  if (rest.length !== queue.length) {
+    console.warn(`[pendingQueue] cleared ${queue.length - rest.length} unsaved write(s) of the person who left this device`);
+    savePendingQueue(rest);
+  }
+}
+
+/**
+ * A write that did not land: queued when trying again can succeed (network, 5xx, 408, 429), otherwise
+ * the person is told in plain words. Returns whether it was queued.
+ */
+function handleWriteFailure(
+  table: string,
+  op: 'upsert' | 'delete' | 'rpc',
+  error: unknown,
+  queue: Omit<PendingWrite, 'id' | 'enqueuedAt' | 'attempts' | 'uid'> | null,
+  status?: number | null,
+): boolean {
+  const kind = classifyWriteFailure(error, status);
+  const queued = kind === 'transient' && queue !== null && !!currentAuthUid();
+  if (queued) enqueuePendingWrite(queue);
+  reportSupabaseError(table, op, error instanceof Error ? error.message : (error as { message?: string } | null)?.message ?? String(error), { error, queued, status });
+  return queued;
 }
 
 /**
@@ -734,29 +772,43 @@ async function replayPendingWrites(): Promise<{
   dropped: number;
 }> {
   if (!supabase) return { replayed: 0, stillQueued: 0, dropped: 0 };
-  if (!canWriteToSupabase()) {
+  const uid = currentAuthUid();
+  if (!canWriteToSupabase() || !uid) {
     // Not signed in — leave the queue intact for a later session.
     const stillQueued = loadPendingQueue().length;
     return { replayed: 0, stillQueued, dropped: 0 };
   }
-  const queue = loadPendingQueue();
+  const all = loadPendingQueue();
+  // Only the signed-in person's own writes; another person's wait for them.
+  const queue = ownWrites(all, uid);
   if (queue.length === 0) return { replayed: 0, stillQueued: 0, dropped: 0 };
 
-  const remaining: PendingWrite[] = [];
+  const remaining: PendingWrite[] = withoutWritesOf(all, uid);
+  let lastError: unknown = null;
   let replayed = 0;
   let dropped = 0;
 
   for (const w of queue) {
     let ok = false;
+    lastError = null;
+    const failed = (error: { message?: string }, what: string) => { lastError = error; console.error(`[pendingQueue] replay ${what} failed:`, error.message); };
     try {
       if (w.op === 'upsert' && w.row) {
         const { error } = await supabase.from(w.table).upsert(w.row);
         if (!error) ok = true;
-        else console.error(`[pendingQueue] replay upsert ${w.table} failed:`, error.message);
+        else failed(error, `upsert ${w.table}`);
+      } else if (w.op === 'insert' && w.row) {
+        const { error } = await supabase.from(w.table).insert(w.row);
+        if (!error || error.code === '23505') ok = true;
+        else failed(error, `insert ${w.table}`);
+      } else if (w.op === 'rpc' && w.args) {
+        const { error } = await supabase.rpc(w.table.replace(/^rpc:/, ''), w.args);
+        if (!error) ok = true;
+        else failed(error, w.table);
       } else if (w.op === 'delete' && w.rowId) {
         const { error } = await supabase.from(w.table).delete().eq('id', w.rowId);
         if (!error) ok = true;
-        else console.error(`[pendingQueue] replay delete ${w.table} failed:`, error.message);
+        else failed(error, `delete ${w.table}`);
       } else if (w.op === 'record_upsert' && w.row) {
         // Records-table write — branch on the (now-current) is_hardcoded
         // flag for the row's model. The model may have been frozen between
@@ -775,7 +827,7 @@ async function replayPendingWrites(): Promise<{
             p_expected_version: (w.row as { version?: number | null }).version ?? null,
           });
           if (!error) ok = true;
-          else console.error(`[pendingQueue] replay record_save (frozen) failed:`, error.message);
+          else failed(error, 'record_save (frozen)');
         } else {
           // A NEW record is queued with `version: null` (serializeRecord), and
           // sending that null explicitly overrides the column's NOT NULL default
@@ -785,7 +837,7 @@ async function replayPendingWrites(): Promise<{
           const row = version == null ? rest : w.row;
           const { error } = await supabase.from('records').upsert(row);
           if (!error) ok = true;
-          else console.error(`[pendingQueue] replay record_upsert failed:`, error.message);
+          else failed(error, 'record_upsert');
         }
       } else if (w.op === 'record_delete' && w.rowId && w.modelId) {
         if (isModelHardcoded(w.modelId)) {
@@ -794,11 +846,11 @@ async function replayPendingWrites(): Promise<{
             p_id: w.rowId,
           });
           if (!error) ok = true;
-          else console.error(`[pendingQueue] replay record_delete (frozen) failed:`, error.message);
+          else failed(error, 'record_delete (frozen)');
         } else {
           const { error } = await supabase.from('records').delete().eq('id', w.rowId);
           if (!error) ok = true;
-          else console.error(`[pendingQueue] replay record_delete failed:`, error.message);
+          else failed(error, 'record_delete');
         }
       }
     } catch (err) {
@@ -809,11 +861,13 @@ async function replayPendingWrites(): Promise<{
       replayed++;
     } else {
       const next = { ...w, attempts: w.attempts + 1 };
-      if (next.attempts >= MAX_REPLAY_ATTEMPTS) {
+      // A refusal fails the same way every time: drop it now and say so, rather than retrying it.
+      const refused = lastError !== null && classifyWriteFailure(lastError) === 'refused';
+      if (refused || next.attempts >= MAX_REPLAY_ATTEMPTS) {
         dropped++;
         const idShort = ((next.row as { id?: string } | undefined)?.id)?.slice(0, 8) ?? next.rowId?.slice(0, 8) ?? '?';
         console.error(
-          `[pendingQueue] DROPPING ${next.op} on ${next.table}#${idShort} after ${MAX_REPLAY_ATTEMPTS} attempts.`,
+          `[pendingQueue] DROPPING ${next.op} on ${next.table}#${idShort} ${refused ? '(refused by the server)' : `after ${MAX_REPLAY_ATTEMPTS} attempts`}.`,
           next,
         );
       } else {
@@ -829,12 +883,8 @@ async function replayPendingWrites(): Promise<{
   }
   if (dropped > 0) {
     try {
-      useAppStore
-        .getState()
-        .addToast(
-          `تم إسقاط ${dropped} تعديل غير متزامن بعد محاولات متكررة. راجع وحدة التحكم.`,
-          'error',
-        );
+      const st = useAppStore.getState();
+      st.addToast(droppedWritesMessage(dropped, st.language === 'ar'), 'error');
     } catch {
       // Store not ready; the console.error above carries the detail.
     }
@@ -899,12 +949,11 @@ async function supabaseUpsert(
       // deadlock hid for 18 days. Surfacing zero-rows as a loud error
       // forces the same class of bug to fail loudly next time, in line
       // with CLAUDE.md → "Silent Failures".
-      const { data, error } = await supabase!.from(table).upsert(rowReadable).select();
+      const { data, error, status } = await supabase!.from(table).upsert(rowReadable).select();
       if (error) {
-        reportSupabaseError(table, 'upsert', error.message ?? String(error));
-        // Queue for retry on next initialize so the local edit isn't lost
-        // when Supabase load runs and overwrites appLocalStorage.
-        enqueuePendingWrite({ op: 'upsert', table, row, parent });
+        // Queued for retry on the next initialize only when a retry can succeed, so the local edit isn't
+        // lost when Supabase load runs and overwrites appLocalStorage; a refusal is told, not queued.
+        handleWriteFailure(table, 'upsert', error, { op: 'upsert', table, row, parent }, status);
       } else if (id && (!data || data.length === 0)) {
         // RLS silently filtered the upsert. Don't enqueue — a retry
         // won't help if the policy is what's denying. Surface so the
@@ -914,6 +963,7 @@ async function supabaseUpsert(
           table,
           'upsert',
           `RLS silently filtered the upsert on ${table}/${id} (0 rows returned). The write did not land. Check the table's RLS policies — this is the class of bug that hid the auth_uid deadlock from 2026-05-06 to 2026-05-24.`,
+          { error: { code: 'RLS' }, queued: false },
         );
       } else if (id) {
         // Echo dedup: tell the RealtimeOrchestrator this row id was
@@ -924,8 +974,7 @@ async function supabaseUpsert(
         markRecentlyWritten(table, id, updatedAt);
       }
     } catch (err) {
-      reportSupabaseError(table, 'upsert', err instanceof Error ? err.message : String(err));
-      enqueuePendingWrite({ op: 'upsert', table, row, parent });
+      handleWriteFailure(table, 'upsert', err, { op: 'upsert', table, row, parent });
     }
   })();
   if (key) pendingWrites.set(key, op);
@@ -934,6 +983,37 @@ async function supabaseUpsert(
   } finally {
     if (key && pendingWrites.get(key) === op) pendingWrites.delete(key);
   }
+}
+
+/** The latest activity entry's write, so sign-out can let it land before the session ends. */
+let lastActivityWrite: Promise<void> = Promise.resolve();
+
+/**
+ * One activity_log entry: a plain insert, append-only, never read back (most people may write their own
+ * entries but not read the log, so an upsert with a returned row would look like a silent refusal). The
+ * database stamps the signed-in person as the actor when the entry has none. A refusal only loses an
+ * audit line, so it is logged, not shown; a network failure is queued.
+ */
+function insertActivityLog(entry: ActivityLogEntry): Promise<void> {
+  const write = (async () => {
+    if (!supabase) return;
+    if (configFromDevice) await serverConfigReady();
+    if (!canWriteToSupabase()) {
+      enqueuePendingWrite({ op: 'insert', table: 'activity_log', row: entry });
+      return;
+    }
+    try {
+      const { error, status } = await supabase.from('activity_log').insert(entry);
+      if (!error || error.code === '23505') return;
+      if (classifyWriteFailure(error, status) === 'transient') enqueuePendingWrite({ op: 'insert', table: 'activity_log', row: entry });
+      else console.warn('[activity_log] entry refused by the database:', error.code, error.message);
+    } catch (err) {
+      enqueuePendingWrite({ op: 'insert', table: 'activity_log', row: entry });
+      console.warn('[activity_log] entry not written yet:', err);
+    }
+  })();
+  lastActivityWrite = write;
+  return write;
 }
 
 async function supabaseDelete(table: string, id: string): Promise<void> {
@@ -956,18 +1036,16 @@ async function supabaseDelete(table: string, id: string): Promise<void> {
     try { await prior; } catch { /* ignore */ }
   }
   try {
-    const { error } = await supabase.from(table).delete().eq('id', id);
+    const { error, status } = await supabase.from(table).delete().eq('id', id);
     if (error) {
-      reportSupabaseError(table, 'delete', error.message ?? String(error));
-      enqueuePendingWrite({ op: 'delete', table, rowId: id });
+      handleWriteFailure(table, 'delete', error, { op: 'delete', table, rowId: id }, status);
     } else {
       // Deletes have no updated_at to compare; rely on soft-TTL fallback
       // in wasEchoOf for the DELETE event.
       markRecentlyWritten(table, id, null);
     }
   } catch (err) {
-    reportSupabaseError(table, 'delete', err instanceof Error ? err.message : String(err));
-    enqueuePendingWrite({ op: 'delete', table, rowId: id });
+    handleWriteFailure(table, 'delete', err, { op: 'delete', table, rowId: id });
   }
 }
 
@@ -1147,6 +1225,17 @@ export function rowsAfterUnsavedWrite(list: AppRecord[], written: AppRecord, pre
   return previous ? list.map((r, i) => (i === idx ? previous : r)) : list.filter((_, i) => i !== idx);
 }
 
+/** A record save that failed with an error the database did not mark as a refusal: queued when a retry
+ *  can succeed, otherwise a terminal hard_stop carrying a plain message (never the database's text). */
+function recordWriteFailed(record: AppRecord, error: unknown, msg: string): SaveResult {
+  if (handleWriteFailure('records', 'upsert', error, { op: 'record_upsert', table: 'records', row: serializeRecord(record) })) {
+    return { status: 'queued', reason: msg };
+  }
+  let ar = false;
+  try { ar = useAppStore.getState().language === 'ar'; } catch { /* store not ready */ }
+  return { status: 'conflict', kind: 'hard_stop', message: writeFailureMessage(error, false, ar) };
+}
+
 async function supabaseRecordUpsert(
   record: AppRecord,
   opts: { expectedVersion?: number | null } = {},
@@ -1226,13 +1315,7 @@ async function supabaseRecordUpsert(
           outcome = { status: 'conflict', kind: 'hard_stop', message: msg };
         } else if (error) {
           const msg = error.message ?? String(error);
-          reportSupabaseError('records', 'upsert', msg);
-          enqueuePendingWrite({
-            op: 'record_upsert',
-            table: 'records',
-            row: serializeRecord(record),
-          });
-          outcome = { status: 'queued', reason: msg };
+          outcome = recordWriteFailed(record, error, msg);
         } else {
           // Frozen-model writes don't echo through `records` realtime
           // (the row lives in the dedicated table), but a future
@@ -1369,7 +1452,7 @@ async function supabaseRecordUpsert(
                 );
               } catch { /* store not ready — the per-conflict reports below still log */ }
             } else {
-              reportSupabaseError('records', 'upsert', msg);
+              reportSupabaseError('records', 'upsert', msg, { error: { code: 'WS409' } });
             }
             outcome = { status: 'conflict', kind: 'version_mismatch', message: msg };
           } else if (isServerRefusal(error)) {
@@ -1378,13 +1461,7 @@ async function supabaseRecordUpsert(
             outcome = { status: 'conflict', kind: 'hard_stop', message: msg };
           } else {
             const msg = error.message ?? String(error);
-            reportSupabaseError('records', 'upsert', msg);
-            enqueuePendingWrite({
-              op: 'record_upsert',
-              table: 'records',
-              row: serializeRecord(record),
-            });
-            outcome = { status: 'queued', reason: msg };
+            outcome = recordWriteFailed(record, error, msg);
           }
         } else {
           // Audit H1: records writes go through record_save which doesn't
@@ -1400,13 +1477,7 @@ async function supabaseRecordUpsert(
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      reportSupabaseError('records', 'upsert', msg);
-      enqueuePendingWrite({
-        op: 'record_upsert',
-        table: 'records',
-        row: serializeRecord(record),
-      });
-      outcome = { status: 'queued', reason: msg };
+      outcome = recordWriteFailed(record, err, msg);
     }
   })();
   pendingWrites.set(key, op);
@@ -1441,38 +1512,20 @@ async function supabaseRecordDelete(modelId: string, recordId: string): Promise<
         p_id: recordId,
       });
       if (error) {
-        reportSupabaseError('records', 'delete', error.message ?? String(error));
-        enqueuePendingWrite({
-          op: 'record_delete',
-          table: 'records',
-          rowId: recordId,
-          modelId,
-        });
+        handleWriteFailure('records', 'delete', error, { op: 'record_delete', table: 'records', rowId: recordId, modelId });
       } else {
         markRecentlyWritten('records', recordId, null);
       }
     } else {
       const { error } = await supabase.from('records').delete().eq('id', recordId);
       if (error) {
-        reportSupabaseError('records', 'delete', error.message ?? String(error));
-        enqueuePendingWrite({
-          op: 'record_delete',
-          table: 'records',
-          rowId: recordId,
-          modelId,
-        });
+        handleWriteFailure('records', 'delete', error, { op: 'record_delete', table: 'records', rowId: recordId, modelId });
       } else {
         markRecentlyWritten('records', recordId, null);
       }
     }
   } catch (err) {
-    reportSupabaseError('records', 'delete', err instanceof Error ? err.message : String(err));
-    enqueuePendingWrite({
-      op: 'record_delete',
-      table: 'records',
-      rowId: recordId,
-      modelId,
-    });
+    handleWriteFailure('records', 'delete', err, { op: 'record_delete', table: 'records', rowId: recordId, modelId });
   }
 }
 
@@ -2007,11 +2060,67 @@ function relinkChatsAgainstClients(): void {
     return { records };
   });
 
+  // Through the database's own check (both visible to this person, the numbers match), so people
+  // without write access to conversations still get the link a new client brings.
   for (const rec of patched) {
-    void supabaseUpsert('records', rec, {
-      table: 'models',
-      id: rec.model_id,
-    });
+    const clientId = String((rec.data as Record<string, unknown>).client_link ?? '');
+    void saveChatThroughRpc(chatsModel.id, 'app_chat_link_client', { p_chat_id: rec.id, p_client_id: clientId }, rec.id, { quiet: true })
+      .then((r) => { if (r.refused) console.warn('[chats] link to the new client refused:', r.error); });
+  }
+}
+
+/**
+ * A chat change through its database function (app_chat_mark_read / app_chat_set_status /
+ * app_chat_link_client). On success the row the server returns replaces the one in memory (its data,
+ * version and updated_at, so the device cache and the echo check agree). A network failure is queued
+ * for this person; a refusal is reported in plain words unless `quiet`, and returned to the caller.
+ */
+async function saveChatThroughRpc(
+  modelId: string,
+  fn: 'app_chat_mark_read' | 'app_chat_set_status' | 'app_chat_link_client',
+  args: Record<string, unknown>,
+  chatId: string,
+  opts: { quiet?: boolean } = {},
+): Promise<{ refused: boolean; error?: unknown }> {
+  if (!supabase) return { refused: false };
+  await serverConfigReady();
+  const queue = { op: 'rpc' as const, table: `rpc:${fn}`, rowId: chatId, args };
+  if (!canWriteToSupabase()) {
+    enqueuePendingWrite(queue);
+    return { refused: false };
+  }
+  try {
+    const { data, error, status } = await supabase.rpc(fn, args);
+    if (error) {
+      if (classifyWriteFailure(error, status) === 'transient') {
+        handleWriteFailure('records', 'rpc', error, queue, status);
+        return { refused: false };
+      }
+      if (!opts.quiet) reportSupabaseError('records', 'rpc', `${fn}: ${error.message}`, { error, queued: false, status });
+      else console.warn(`[chats] ${fn} refused:`, error.code, error.message);
+      return { refused: true, error };
+    }
+    const row = data as { id?: string; data?: Record<string, unknown>; version?: number; updated_at?: string } | boolean | null;
+    if (row && typeof row === 'object' && row.id && row.data) {
+      const serverRow = row as { id: string; data: Record<string, unknown>; version?: number; updated_at?: string };
+      markRecentlyWritten('records', serverRow.id, serverRow.updated_at ?? null);
+      useAppStore.setState((s) => {
+        const list = s.records[modelId] ?? [];
+        const idx = list.findIndex((r) => r.id === serverRow.id);
+        const cur = list[idx];
+        if (!cur) return s;
+        const nextList = [...list];
+        nextList[idx] = { ...cur, data: serverRow.data, version: serverRow.version ?? cur.version, updated_at: serverRow.updated_at ?? cur.updated_at };
+        saveLocalRecordsForModel(modelId, nextList);
+        return { records: { ...s.records, [modelId]: nextList } };
+      });
+    } else {
+      markRecentlyWritten('records', chatId, null);
+    }
+    return { refused: false };
+  } catch (err) {
+    handleWriteFailure('records', 'rpc', err, queue);
+    return { refused: false };
   }
 }
 
@@ -2256,11 +2365,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     // this lazily (here, not at module scope) because `useAppStore` isn't
     // defined until the `create()` call below finishes — pulling from it
     // at module load time would be `undefined`.
-    reportSupabaseError = (table, op, msg) => {
+    // The database's own text stays in the console; the person is told what failed and what to do.
+    reportSupabaseError = (table, op, msg, info) => {
       console.error(`[supabase] ${op} failed on ${table}: ${msg}`);
       try {
+        const ar = useAppStore.getState().language === 'ar';
         useAppStore.getState().addToast(
-          `Server sync failed (${table}): ${msg}`,
+          op === 'load' ? loadFailureMessage(ar) : writeFailureMessage(info?.error ?? { message: msg }, info?.queued ?? false, ar, info?.status),
           'error',
         );
       } catch {
@@ -4436,7 +4547,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       const reads = [record.model_id, ...(m ? fallbackReadModelIds(m) : [])];
       if (modelIdsLanding(reads) && !(await whenModelIdsLanded(reads))) {
         const msg = 'The data this save depends on is still loading — try again in a moment.';
-        reportSupabaseError('records', 'upsert', msg);
+        reportSupabaseError('records', 'upsert', msg, { error: { code: 'LOADING' } });
         return { status: 'conflict', kind: 'hard_stop', message: msg };
       }
     }
@@ -4464,7 +4575,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         enrichedData = assigned.data;
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        reportSupabaseError('records', 'rpc', `auto_id_assign: ${msg}`);
+        reportSupabaseError('records', 'rpc', `auto_id_assign: ${msg}`, { error: err, queued: true });
         enqueuePendingWrite({
           op: 'record_upsert',
           table: 'records',
@@ -5210,7 +5321,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       const MAX_ENTRIES = 200;
       const next = [entry, ...s.activityLog].slice(0, MAX_ENTRIES);
       saveLocal('wassell_activity_log', next);
-      supabaseUpsert('activity_log', entry);
+      void insertActivityLog(entry);
       return { activityLog: next };
     });
   },
@@ -5926,6 +6037,10 @@ export const useAppStore = create<AppState>((set, get) => ({
         if (uid !== get().authUid) set({ authUid: uid });
         return;
       }
+      // Another person, or nobody: the previous person's unsaved writes on this device are never
+      // replayed under the next one, and are cleared now (src/stores/pendingWrites.ts).
+      const prevUid = get().authUid;
+      if (prevUid && prevUid !== uid) clearPendingWritesOf(prevUid);
       set({ authEmail: email, authUid: uid });
       // Another person, or nobody: the previous person's workspace access
       // must not decide this one's screens or device copies.
@@ -5964,9 +6079,8 @@ export const useAppStore = create<AppState>((set, get) => ({
         void recordCacheSignOut();
         void configCacheSignOut();
         clearAllStandardDrafts();
-        // Activity log — capture who was signed out before we clear state.
-        const prevUserId = get().currentUserId;
-        activityLogger.signOut(prev, prevUserId);
+        // No sign-out entry here: the session is already gone, so it could not be written. An explicit
+        // sign-out (signOutAndClear) writes it while the session still exists.
         set({
           currentUserId: null,
           authUid: null,
@@ -5983,12 +6097,16 @@ export const useAppStore = create<AppState>((set, get) => ({
    * call even when auth isn't configured (no-op in that case).
    */
   signOutAndClear: async () => {
-    // Capture identity BEFORE we clear it so the activity log records who
-    // signed out. The onAuthChange callback in bindAuth also fires its own
-    // sign_out log; both go through the dedupe-by-id path on the server,
-    // so the worst case is one row instead of two.
+    // The sign-out entry is written while the session still exists (afterwards row security has no
+    // one to attribute it to), and this person's unsaved writes are cleared from the device.
     const prevEmail = get().authEmail;
     const prevUserId = get().currentUserId;
+    const prevUid = get().authUid;
+    if (prevEmail) {
+      activityLogger.signOut(prevEmail, prevUserId);
+      await Promise.race([lastActivityWrite, new Promise<void>((resolve) => setTimeout(resolve, 2000))]);
+    }
+    clearPendingWritesOf(prevUid);
     // Stop syncing and delete every device copy of this account (records and
     // config) before the session ends: a shared device must not keep them.
     initializeGeneration += 1;
@@ -6003,9 +6121,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ authEmail: null, authUid: null, currentUserId: null, previewProfileId: null, configFromDevice: false });
     saveLocal('wassell_current_user_id', '');
     saveLocal('wassell_preview_profile_id', '');
-    if (prevEmail) {
-      activityLogger.signOut(prevEmail, prevUserId);
-    }
   },
 
   // ── Chats module: WhatsApp numbers ────────────────────────────────
@@ -6801,11 +6916,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       return { records: { ...s.records, [chatsModel.id]: nextList } };
     });
     if (updatedRec && modelId && updatedList) {
-      // Same persistence pattern as loadChatsFromHaberchat: local mirror
-      // synchronously, Supabase in the background (surfaces + queues on
-      // failure via supabaseUpsert).
+      // Local mirror synchronously; the database works out the same change on its own copy of the row
+      // (app_chat_mark_read), so a message the webhook counted meanwhile is never written over, and
+      // people who may only read conversations can still mark them read.
       saveLocalRecordsForModel(modelId, updatedList);
-      void supabaseUpsert('records', updatedRec);
+      const chatId = (updatedRec as AppRecord).id;
+      void saveChatThroughRpc(modelId, 'app_chat_mark_read', { p_chat_id: chatId, p_devices: devices && devices.length > 0 ? devices : null }, chatId);
     }
   },
 
@@ -6852,11 +6968,23 @@ export const useAppStore = create<AppState>((set, get) => ({
       nextList[curIdx] = { ...curRec, data: nextData, updated_at: new Date().toISOString() };
       return { records: { ...s.records, [chatsModel.id]: nextList } };
     });
-    void supabaseUpsert(
-      'records',
-      { ...rec, data: nextData },
-      { table: 'models', id: rec.model_id },
-    );
+    const statusArgs = { p_chat_id: rec.id, p_status: patch.status ?? null, p_labels: patch.labels ?? null };
+    const saved = await saveChatThroughRpc(chatsModel.id, 'app_chat_set_status', statusArgs, rec.id, { quiet: true });
+    if (saved.refused) {
+      // The database said no (permission or rule): put the screen back and say why in plain words.
+      set((s) => {
+        const curList = s.records[chatsModel.id] ?? [];
+        const curIdx = curList.findIndex((r) => r.id === rec.id);
+        const curRec = curList[curIdx];
+        if (!curRec) return s;
+        const nextList = [...curList];
+        nextList[curIdx] = { ...curRec, data: { ...(curRec.data as Record<string, unknown>), status: prevStatus, labels: prevLabels } };
+        return { records: { ...s.records, [chatsModel.id]: nextList } };
+      });
+      const message = writeFailureMessage(saved.error, false, get().language === 'ar');
+      get().addToast(message, 'error');
+      throw new Error(message);
+    }
 
     try {
       await patchHaberchatChat(deviceId, chatWid, patch);
@@ -6882,11 +7010,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       // The optimistic row was already written above — put the database back
       // too, or it keeps the status the gateway refused while the screen shows
       // the old one (until the next reload shows the wrong one).
-      void supabaseUpsert(
-        'records',
-        { ...rec, data: { ...nextData, status: prevStatus, labels: prevLabels } },
-        { table: 'models', id: rec.model_id },
-      );
+      void saveChatThroughRpc(chatsModel.id, 'app_chat_set_status', {
+        p_chat_id: rec.id,
+        p_status: patch.status ? prevStatus : null,
+        p_labels: patch.labels ? prevLabels : null,
+      }, rec.id);
       const msg = err instanceof Error ? err.message : String(err);
       get().addToast(msg, 'error');
       throw err;

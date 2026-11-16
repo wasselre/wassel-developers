@@ -5,7 +5,7 @@ import { useAccessStore, useHas } from '@/lib/access/useAccess';
 import type { WorkspaceMember } from '@/lib/access/types';
 import { Phone, ShieldCheck, Save, Plus, MessageCircle } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
-import { loadWhatsAppDrafts, saveWhatsAppDraft, setWhatsAppPairing } from '@/lib/whatsappSetup/client';
+import { loadWhatsAppDrafts, saveWhatsAppDraft, setWhatsAppPairing, WhatsAppSetupLoadError } from '@/lib/whatsappSetup/client';
 import { activateWahaLine } from '@/lib/waha/client';
 import { emptySalesDraft, normalizeWhatsAppPhone, validOwnSession, whatsappStructure, type WhatsAppDraft } from '@/lib/whatsappSetup/config';
 import WahaConnectionCard from './WahaConnectionCard';
@@ -18,22 +18,39 @@ export type SetupServices = {
   activate: (session: string) => Promise<WhatsAppDraft>;
 };
 const liveServices: SetupServices = { load: loadWhatsAppDrafts, save: saveWhatsAppDraft, setPairing: setWhatsAppPairing, activate: activateWahaLine };
+
+/** Why the setup could not be read, in words that say what to do: "not set up" is the company's state, "not allowed" this person's. */
+export function setupLoadMessage(err: unknown, ar: boolean): string {
+  const problem = err instanceof WhatsAppSetupLoadError ? err.problem : 'unavailable';
+  if (problem === 'not_allowed') return ar
+    ? 'حسابك لا يملك صلاحية إدارة خطوط واتساب، فلا يمكنك تعديل هذه الإعدادات. اطلب من مدير النظام صلاحية «إدارة الاتصالات» إن كنت تحتاجها.'
+    : 'Your account cannot manage WhatsApp lines, so these settings cannot be changed here. Ask your administrator for the “Manage connections” permission if you need it.';
+  if (problem === 'not_set_up') return ar
+    ? 'ربط خطوط واتساب لم يُجهَّز لهذه الشركة بعد. تواصل مع دعم وصل لإكمال التجهيز، ثم عُد إلى هنا.'
+    : 'WhatsApp line pairing is not set up for this company yet. Contact Wassel support to finish the setup, then come back here.';
+  return ar
+    ? 'تعذّر قراءة إعدادات خطوط واتساب الآن. أعد تحميل الصفحة، وإن تكرر ذلك فأبلغ دعم وصل.'
+    : 'The WhatsApp line settings could not be read right now. Reload the page; if it happens again, tell Wassel support.';
+}
+
 export default function WhatsAppSetupPanel({ services = liveServices }: { services?: SetupServices }) {
   const ar = useAppStore(s => s.language === 'ar');
   const canConnect = useHas('technical', 'connections.manage');
+  const accessKnown = useAccessStore((s) => s.status === 'ready' || s.status === 'error');
   const canAssignOwner = useHas('sales', 'lines.assign');
   const [drafts, setDrafts] = useState<WhatsAppDraft[]>([]);
   const [ready, setReady] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { let alive = true; setNotice(null); setError(null); setReady(false); void services.load().then(all => {
+  // The line setup is read only for those who may manage it; everyone else sees the read-only view below.
+  useEffect(() => { if (!canConnect) return; let alive = true; setNotice(null); setError(null); setReady(false); void services.load().then(all => {
     // Official lines are Meta's and have their own tab; pairing one here would be meaningless.
     const rows = all.filter(row => row.provider !== 'meta_cloud');
     if (alive) { setDrafts(rows.length ? rows : [emptySalesDraft()]); setReady(true); }
-  }).catch(() => { if (alive) { setDrafts([emptySalesDraft()]); setError(ar ? 'تجهيز قاعدة بيانات واتساب لم يُثبّت بعد، أو أن حسابك لا يملك صلاحية الإدارة. لا يمكن حفظ الإعدادات حالياً.' : 'WhatsApp database setup is not installed yet, or this account cannot manage it. Settings cannot be saved yet.'); } });
+  }).catch((err: unknown) => { if (alive) { setDrafts([emptySalesDraft()]); setError(setupLoadMessage(err, ar)); } });
     return () => { alive = false; };
-  }, [services, ar]);
+  }, [services, ar, canConnect]);
   const change = (index: number, patch: Partial<WhatsAppDraft>) => { setNotice(null); setDrafts(rows => rows.map((row, i) => i === index ? { ...row, ...patch } : row)); };
   const save = async (index: number) => {
     const draft = drafts[index]; if (!draft) return; setNotice(null); setError(null);
@@ -60,6 +77,14 @@ export default function WhatsAppSetupPanel({ services = liveServices }: { servic
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
     finally { setSaving(null); }
   };
+  if (!canConnect) {
+    return <section className="max-w-5xl space-y-5" dir={ar ? 'rtl' : 'ltr'} aria-label="WhatsApp connection setup">
+      <WhatsAppReadiness isAr={ar} />
+      <p role="status" className="card p-4 text-sm">{accessKnown
+        ? setupLoadMessage(new WhatsAppSetupLoadError('not_allowed', ''), ar)
+        : (ar ? 'جارٍ التحقق من صلاحياتك…' : 'Checking your permissions…')}</p>
+    </section>;
+  }
   return <section className="max-w-5xl space-y-5" dir={ar ? 'rtl' : 'ltr'} aria-label="WhatsApp connection setup">
     <div className="rounded-2xl p-5 md:p-7 border border-sand" style={{background:'#f2ecfa'}}>
       <div className="flex items-center gap-3"><MessageCircle className="text-purple-800" size={28}/><h2 className="text-xl font-bold">{ar ? 'اتصال واتساب للشركة' : 'Company WhatsApp connection'}</h2></div>

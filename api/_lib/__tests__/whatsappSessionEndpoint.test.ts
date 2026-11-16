@@ -97,6 +97,20 @@ describe('Cloud phone linking from Settings', () => {
     expect(await response.json()).toEqual({ tenant: 'mine', session_prefix: 'app_mine_' });
     expect(f.registered).not.toHaveBeenCalled();
   });
+  it('answers the tenant without the webhook secret (a company on an official line has none)', async()=>{
+    vi.stubEnv('APP_WHATSAPP_TENANT', 'mine');
+    delete process.env.WAHA_WEBHOOK_SECRET;
+    const response = await handler(new Request('https://fixture.invalid/api/whatsapp/session?mode=tenant'));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ tenant: 'mine', session_prefix: 'app_mine_' });
+  });
+  it('refuses to create a session without the webhook secret, with a code, before contacting the gateway', async()=>{
+    delete process.env.WAHA_WEBHOOK_SECRET;
+    const response = await handler(req('create'));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: 'PAIRING_NOT_CONFIGURED' });
+    expect(f.create).not.toHaveBeenCalled();
+  });
   it('refuses to create another tenant\'s session before contacting the gateway', async()=>{
     vi.stubEnv('APP_WHATSAPP_TENANT', 'mine');
     const response = await handler(req('create', { session: 'app_other_x' }));

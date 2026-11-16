@@ -54,3 +54,22 @@ describe('tenant supplied by the session endpoint', () => {
     expect(f.rpc).not.toHaveBeenCalled();
   });
 });
+
+describe('why the setup could not be read', () => {
+  it('a refused tenant read is "not allowed"', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'no' }, { status: 403 })));
+    await expect(loadWhatsAppDrafts()).rejects.toMatchObject({ problem: 'not_allowed' });
+  });
+  it('a refused setup read is "not allowed"; a missing function is "not set up"', async () => {
+    f.rpc.mockResolvedValueOnce({ data: null, error: { code: '42501', message: 'x' } });
+    await expect(loadWhatsAppDrafts()).rejects.toMatchObject({ problem: 'not_allowed' });
+    f.rpc.mockResolvedValueOnce({ data: null, error: { code: 'PGRST202', message: 'x' } });
+    await expect(loadWhatsAppDrafts()).rejects.toMatchObject({ problem: 'not_set_up' });
+    f.rpc.mockResolvedValueOnce({ data: null, error: { code: 'XX000', message: 'x' } });
+    await expect(loadWhatsAppDrafts()).rejects.toMatchObject({ problem: 'unavailable' });
+  });
+  it('a server failure on the tenant is "unavailable"', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'boom' }, { status: 500 })));
+    await expect(loadWhatsAppDrafts()).rejects.toMatchObject({ problem: 'unavailable' });
+  });
+});

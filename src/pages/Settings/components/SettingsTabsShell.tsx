@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type { LucideIcon } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
+import { useAccessStore } from '@/lib/access/useAccess';
 import BackToSettings from './BackToSettings';
 import { SettingsEmbedded } from './settingsEmbed';
 import { Tabs } from '@/components/ui/standard/Tabs';
@@ -37,7 +38,17 @@ export default function SettingsTabsShell({
   const isAr = useAppStore((s) => s.language === 'ar');
   const [params, setParams] = useSearchParams();
   const tabs = allTabs.filter((t) => t.allowed !== false);
-  const active = tabs.find((t) => t.id === params.get('tab')) ?? tabs[0];
+  const requested = params.get('tab');
+  const active = tabs.find((t) => t.id === requested) ?? tabs[0];
+  // Once access is known, a `?tab=` this person may not open (or that does not exist) is replaced by
+  // the tab actually shown, so the address never names a tab that is not on the screen.
+  const accessKnown = useAccessStore((s) => s.status === 'ready');
+  useEffect(() => {
+    if (!accessKnown || !active || requested === null || requested === active.id) return;
+    const next = new URLSearchParams(params);
+    next.set('tab', active.id);
+    setParams(next, { replace: true });
+  }, [accessKnown, active?.id, requested, params, setParams]);
   // Workspace access may still be on its way: an owner reaches this before it lands.
   if (!active) return null;
 

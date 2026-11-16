@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/standard/Button';
-import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { Choices } from './Choices';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import type { StandardLanguage } from '@/components/ui/standard/language';
@@ -14,12 +14,12 @@ const TEXT = {
   ar: {
     title: 'مخطط لكل نموذج', hint: 'اختر ملف المخطط لكل نموذج مرة واحدة؛ تعرضه كل وحدة من النموذج ليس لها مخطط خاص بها.',
     empty: 'لا نماذج في وحدات هذا المشروع بعد.', none: 'بلا مخطط', choose: 'اختيار المخطط', clear: 'إزالة', save: 'حفظ', cancel: 'إلغاء',
-    chosen: 'مخطط محدد', noFiles: 'لا صور أو ملفات PDF بين ملفات المشروع. ارفع المخطط في تبويب الملفات أولًا.', units: (n: number) => `${n} وحدة`,
+    chosen: 'مخطط محدد', pickFirst: 'اختر ملفًا من ملفات المشروع أولًا', loading: 'جارٍ تحميل ملفات المشروع…', noFiles: 'لا صور أو ملفات PDF بين ملفات المشروع. ارفع المخطط في تبويب الملفات أولًا.', units: (n: number) => `${n} وحدة`,
   },
   en: {
     title: 'A plan for each model', hint: 'Choose the plan file for each model once; every unit of that model without its own plan shows it.',
     empty: 'This project’s units have no models yet.', none: 'No plan', choose: 'Choose plan', clear: 'Remove', save: 'Save', cancel: 'Cancel',
-    chosen: 'Plan chosen', noFiles: 'The project has no pictures or PDFs among its files. Upload the plan in the Files tab first.', units: (n: number) => `${n} units`,
+    chosen: 'Plan chosen', pickFirst: 'Choose one of the project’s files first', loading: 'Loading the project’s files…', noFiles: 'The project has no pictures or PDFs among its files. Upload the plan in the Files tab first.', units: (n: number) => `${n} units`,
   },
 };
 
@@ -74,11 +74,11 @@ export function TypePlansPanel({ projectId, projectModelId, units, language }: {
         </ul>
       )}
       <Overlay open={!!choosing} onClose={() => setChoosing(null)} title={choosing?.model ?? t.title}
-        primary={{ label: t.save, onClick: () => save(choosing?.file || null), busy, disabledReason: choosing && !choosing.file ? t.choose : undefined }}
+        primary={{ label: t.save, onClick: () => save(choosing?.file || null), busy, disabledReason: choosing && !choosing.file ? t.pickFirst : undefined }}
         secondary={{ label: t.cancel, onClick: () => setChoosing(null), initialFocus: true }}>
-        {choosing && (files === null ? null : files.length === 0 ? <p className="reader__note">{t.noFiles}</p> : (
+        {choosing && (files === null ? <p className="reader__note" role="status">{t.loading}</p> : files.length === 0 ? <p className="reader__note">{t.noFiles}</p> : (
           <div className="reader__settings">
-            <ChoiceButtons label={t.choose} options={files.map((f) => ({ value: f.file.id, label: f.file.title || f.file.original_name }))}
+            <Choices label={t.choose} options={files.map((f) => ({ value: f.file.id, label: f.file.title || f.file.original_name }))}
               value={choosing.file} onChange={(v) => setChoosing({ ...choosing, file: v })} />
             {plans.some((p) => p.unit_model === choosing.model) && <div className="reader__row"><Button tone="quiet" onClick={() => { void save(null); }}>{t.clear}</Button></div>}
           </div>

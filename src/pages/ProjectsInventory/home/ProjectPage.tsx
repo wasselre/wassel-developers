@@ -73,6 +73,8 @@ export function ProjectPage({ project, model, units, tab, onTab, onBack, backTo 
   const isAr = language === 'ar';
   // The reader tab is for people who may read files into units (inventory.reader); the database enforces it too.
   const canRead = useHas('inventory', 'inventory.reader');
+  // Without the reader, its link opens the overview, never an empty tab (UI review r1, UI-11).
+  const shownTab: ProjectTab = tab === 'reader' && !canRead ? 'overview' : tab;
   // C2: the page's heading takes focus when a project opens.
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, [project.id]);
@@ -139,18 +141,18 @@ export function ProjectPage({ project, model, units, tab, onTab, onBack, backTo 
         <Button tone="quiet" icon={<Back />} onClick={onBack}>{backTo === 'overview' ? t.backOverview : t.back}</Button>
         <div className="inventory-project-head__tools">
           {tools}
-          {onEdit && <Button tone={editIsMain ? 'main' : 'secondary'} onClick={onEdit}>{t.edit}</Button>}
+          {onEdit && <Button tone={editIsMain && shownTab !== 'reader' ? 'main' : 'secondary'} onClick={onEdit}>{t.edit}</Button>}
         </div>
       </div>
       <h2 id="inventory-project-title" ref={heading} tabIndex={-1} className="inventory-project-title">{project.name}</h2>
       <Tabs
         label={t.projectSections}
-        selectedKey={tab}
+        selectedKey={shownTab}
         onChange={(key) => onTab(key as ProjectTab)}
         items={PROJECT_TABS.filter((key) => key !== 'reader' || canRead).map((key) => ({
           key,
           label: key === 'reader' ? readerText(language).tab : t.projectTabs[key],
-          content: key !== tab ? null
+          content: key !== shownTab ? null
             : key === 'overview' ? overview
               : key === 'units'
                 ? <div className="inventory-legacy"><UnitsInventory key={project.id} projectId={project.id} projectName={project.name} project={project} isAr={isAr} /></div>

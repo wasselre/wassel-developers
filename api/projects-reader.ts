@@ -15,7 +15,9 @@ import type { z } from 'zod';
 import { withAuth, jsonError, jsonOk } from './_lib/auth.js';
 import { callerSupabase, requirePermission } from './_lib/workspaceAccess.js';
 import { isAiBudgetRefusal, trackedAnthropic } from './_lib/aiUsage.js';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { isolatedHandler } from './_lib/isolation.js';
+import { PayloadTooLargeError, readNodeBodyLimited, sendPayloadTooLarge } from './_lib/httpBody.js';
 import { projectReaderCapability } from '../src/lib/isolation/projectReader.js';
 import { COUNT_SYSTEM, PageReadSchema, READ_SYSTEM, RoomCountSchema, SHEET_SYSTEM, SheetMapSchema } from './_lib/projectReader/prompts.js';
 
@@ -23,6 +25,7 @@ export const config = { runtime: 'nodejs', maxDuration: 180, regions: ['bom1'] }
 
 /** Vercel refuses request bodies over 4.5 MB; the browser sends pages as JPEG well under this. */
 const MAX_IMAGE_BASE64 = 4_000_000;
+const BODY_LIMIT = 4_300_000;
 const MAX_PREVIEW_CHARS = 60_000;
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
@@ -108,4 +111,29 @@ async function handler(req: Request): Promise<Response> {
   });
 }
 
-export default isolatedHandler(handler);
+/**
+ * Vercel's Node runtime calls a route with Node's request and response (Web Request/Response is the edge
+ * runtime's). The handler above is written against Web Request/Response, so this adapter carries the call
+ * across, as /api/marketing-studio does (api/_lib/studio/http.ts). The shared nodeRoute caps bodies at 2 MB;
+ * a page picture may be larger, so this one allows 4.3 MB, under Vercel's 4.5 MB.
+ */
+async function nodeHandler(req: IncomingMessage & { body?: unknown }, res: ServerResponse): Promise<void> {
+  const headers = new Headers();
+  for (const [key, value] of Object.entries(req.headers)) if (value) headers.set(key, Array.isArray(value) ? value.join(',') : value);
+  let body: string | undefined;
+  if (req.method === 'POST') {
+    try {
+      body = req.body !== undefined ? (typeof req.body === 'string' ? req.body : JSON.stringify(req.body)) : (await readNodeBodyLimited(req, BODY_LIMIT)).toString('utf8');
+    } catch (e) {
+      if (e instanceof PayloadTooLargeError) return sendPayloadTooLarge(res, e.limitBytes);
+      throw e;
+    }
+    if (Buffer.byteLength(body) > BODY_LIMIT) return sendPayloadTooLarge(res, BODY_LIMIT);
+  }
+  const response = await handler(new Request(new URL(req.url ?? '/api/projects-reader', 'https://app.invalid'), { method: req.method, headers, body }));
+  res.statusCode = response.status;
+  response.headers.forEach((value, key) => res.setHeader(key, value));
+  res.end(await response.text());
+}
+
+export default isolatedHandler(nodeHandler);

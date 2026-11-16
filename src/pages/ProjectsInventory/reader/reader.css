@@ -206,3 +206,16 @@
   flex-direction: column;
   gap: var(--standard-space-16);
 }
+
+.reader__choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-8);
+  min-width: 0;
+}
+.reader__group-label {
+  margin: 0;
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+  color: var(--standard-earth);
+}

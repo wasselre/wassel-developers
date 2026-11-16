@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { TextField } from '@/components/ui/standard/Field';
-import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { Choices } from './Choices';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { Num } from '@/components/ui/standard/Num';
 import { latinDigits } from '@/components/ui/standard/format';
@@ -53,10 +53,10 @@ export function ReaderSettings({ open, onClose, t, rules, enabled, canManage, on
         {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} />}
         <fieldset disabled={!canManage} style={{ border: 0, margin: 0, padding: 0, display: 'contents' }}>
           <div>
-            <ChoiceButtons label={t.readerOn} options={[{ value: 'on', label: t.on }, { value: 'off', label: t.offWord }]} value={on ? 'on' : 'off'} onChange={(v) => setOn(v === 'on')} />
+            <Choices label={t.readerOn} options={[{ value: 'on', label: t.on }, { value: 'off', label: t.offWord }]} value={on ? 'on' : 'off'} onChange={(v) => setOn(v === 'on')} />
             <p className="reader__field-note">{t.readerOnHint}</p>
           </div>
-          <ChoiceButtons
+          <Choices
             label={t.codeMatch}
             options={(['exact', 'ignore_letters_zeros', 'last_number', 'pattern'] as CodeMatch[]).map((v) => ({ value: v, label: t.codeMatchOptions[v]! }))}
             value={draft.codeMatch}
@@ -69,7 +69,7 @@ export function ReaderSettings({ open, onClose, t, rules, enabled, canManage, on
           <TextField id="reader-numbering" label={t.numbering} hint={t.numberingHint} value={draft.numberingTemplate} dir="ltr"
             onChange={(v) => setDraft({ ...draft, numberingTemplate: v || '{seq:02}' })}
             support={<span className="reader__note">{t.preview}: <Num>{example}</Num></span>} />
-          <ChoiceButtons
+          <Choices
             label={t.numberingReset}
             options={(['project', 'building', 'floor'] as NumberingReset[]).map((v) => ({ value: v, label: t.resetOptions[v]! }))}
             value={draft.numberingReset}
@@ -77,7 +77,7 @@ export function ReaderSettings({ open, onClose, t, rules, enabled, canManage, on
           />
           <TextField id="reader-numbering-start" label={t.numberingStart} value={String(draft.numberingStart)} inputMode="numeric" dir="ltr"
             onChange={(v) => { const n = Number(latinDigits(v)); if (Number.isFinite(n) && n >= 0) setDraft({ ...draft, numberingStart: Math.floor(n) }); }} />
-          <ChoiceButtons
+          <Choices
             multiple
             label={t.bathrooms}
             options={(['full', 'guest', 'maid'] as BathroomKind[]).map((v) => ({ value: v, label: t.bathroomOptions[v]! }))}

@@ -90,10 +90,11 @@ export function BuildingsPanel({ projectId, language }: { projectId: string; lan
         </ul>
       )}
       <Overlay open={!!editing} onClose={() => setEditing(null)} title={editing?.id ? editing.name : t.new}
-        primary={{ label: t.save, onClick: save, busy }} secondary={{ label: t.cancel, onClick: () => setEditing(null), initialFocus: true }}>
+        primary={{ label: t.save, onClick: save, busy, disabledReason: editing && !editing.name.trim() ? t.nameRequired : undefined }} secondary={{ label: t.cancel, onClick: () => setEditing(null), initialFocus: true }}>
         {editing && (
           <div className="reader__settings">
             <TextField id="building-name" label={t.name} value={editing.name} onChange={(v) => { setProblem(undefined); setEditing({ ...editing, name: v }); }} required error={problem} dir="auto" maxLength={60} />
+            {problem && <p className="reader__field-problem" role="alert">{problem}</p>}
             <TextField id="building-phase" label={t.phase} value={editing.phase} onChange={(v) => setEditing({ ...editing, phase: v })} dir="auto" maxLength={60} />
             <TextField id="building-floors" label={t.floors} value={editing.floors} onChange={(v) => setEditing({ ...editing, floors: v.replace(/[^\d\u0660-\u0669]/g, '') })} inputMode="numeric" dir="ltr" />
             <DatePicker label={t.handover} value={editing.handover} onChange={(v) => setEditing({ ...editing, handover: v })} />

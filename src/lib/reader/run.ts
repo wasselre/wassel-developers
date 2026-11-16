@@ -123,6 +123,8 @@ export async function readFiles(input: {
         const mapping = await ai<SheetMapping>(state, null, { action: 'map_sheet', preview: sheetPreview(file.name, sheets) });
         if (mapping) sheetRowsAll.push(...sheetRows(file.name, sheets, mapping));
         state.done = 1;
+        // Without the column mapping nothing of the sheet can be read: the file failed, with the step's reason.
+        if (!mapping) { state.status = 'failed'; rebuild(); continue; }
       } else if (state.kind === 'image') {
         const bitmap = await createImageBitmap(file);
         const page = { pageNumber: 1, kind: 'unknown', needsVision: true, visionReason: 'unknown_page', scale: null, layout: null, floor: null, site: null,

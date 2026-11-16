@@ -71,9 +71,10 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
         setAccess(a);
         setRules(r);
         setRuns(history);
-        if (draft && Array.isArray(draft.rows) && draft.rows.length) {
+        if (draft && Array.isArray(draft.rows) && (draft.rows.length || (draft.files ?? []).length)) {
           setRead(draft.rows);
-          setFiles(draft.files ?? []);
+          // A reading interrupted by leaving the page comes back as stopped, never as still reading (release review r1, RV-3).
+          setFiles((draft.files ?? []).map((f) => (f.status === 'reading' || f.status === 'waiting' ? { ...f, status: 'stopped' } : f)));
           setNotice(t.draftRestored);
         }
       } catch (err) {
@@ -117,7 +118,11 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
       keepDraft(result.files, [...before, ...result.rows], true);
     } catch (err) {
       if (!controller.signal.aborted) fail(err);
-      else setStopped(t.stopped);
+      else {
+        setStopped(t.stopped);
+        // The files still reading when stopped say so (UI review r1, UI-5).
+        setFiles((list) => list.map((f) => (f.status === 'reading' || f.status === 'waiting' ? { ...f, status: 'stopped' } : f)));
+      }
     } finally {
       setRunning(false);
     }
@@ -205,7 +210,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
         <p className="reader__lead">{t.intro}</p>
         {access && !enabled && <p className="reader__note">{t.off} {access.can_manage ? t.offManager : t.offAsk}</p>}
         <FileAdder onAdd={(f) => { void start(f); }} accept={ACCEPT} multiple hint={t.accepts} label={t.addFiles}
-          disabledReason={running ? t.reading(files.reduce((s, f) => s + f.done, 0), files.reduce((s, f) => s + f.pages, 0)) : saving ? t.saving(saving.done, saving.total) : undefined} />
+          disabledReason={running ? (files.some((f) => f.status === 'reading' && f.kind === 'pdf' && f.pages > 0) ? t.reading(files.reduce((s, f) => s + f.done, 0), files.reduce((s, f) => s + f.pages, 0)) : t.readingFile) : saving ? t.saving(saving.done, saving.total) : undefined} />
         {files.length > 0 && (
           <ul className="reader__files">
             {files.map((f, i) => (

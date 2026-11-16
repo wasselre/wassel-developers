@@ -18,17 +18,23 @@ async function authHeaders(): Promise<Record<string, string>> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
+const STEP_LIMIT_MS = 185_000;
+
 export async function readerStep<T>(body: Record<string, unknown>, ar: boolean, signal?: AbortSignal): Promise<T> {
   let res: Response;
+  // A step that has not answered in 3 minutes fails, so a file is never left reading for ever (UI review r1, UI-1).
+  const limit = AbortSignal.timeout(STEP_LIMIT_MS);
+  const both = signal ? AbortSignal.any([signal, limit]) : limit;
   try {
     res = await fetch('/api/projects-reader', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
       body: JSON.stringify({ ...body, language: ar ? 'ar' : 'en' }),
-      signal,
+      signal: both,
     });
   } catch (err) {
     if (signal?.aborted) throw err;
+    if (limit.aborted) throw new ReaderStepError(ar ? 'لم تُقرأ هذه الصفحة خلال 3 دقائق. حاول مرة أخرى لاحقًا.' : 'This page was not read within 3 minutes. Try again later.', false);
     throw new ReaderStepError(ar ? 'انقطع الاتصال أثناء القراءة. تحقق من الشبكة وحاول مرة أخرى.' : 'The connection dropped while reading. Check the network and try again.', false);
   }
   const json = (await res.json().catch(() => ({}))) as { result?: T; error?: string };

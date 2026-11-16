@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { TextField } from '@/components/ui/standard/Field';
-import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { Choices } from './Choices';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { Num } from '@/components/ui/standard/Num';
 import { latinDigits } from '@/components/ui/standard/format';
@@ -95,15 +95,15 @@ export function RowEditor({ row, pictures, t, onClose, onSave }: {
             </div>
           ))}
         </div>
-        <ChoiceButtons label={t.fields.kind!} options={APP_UNIT_TYPES.map((k) => ({ value: k, label: k }))} value={draft.kind ?? ''} onChange={(v) => setDraft({ ...draft, kind: v })} />
+        <Choices label={t.fields.kind!} options={APP_UNIT_TYPES.map((k) => ({ value: k, label: k }))} value={draft.kind ?? ''} onChange={(v) => setDraft({ ...draft, kind: v })} />
         {fieldProblem('kind') && <p className="reader__field-problem">{fieldProblem('kind')}</p>}
-        <ChoiceButtons
+        <Choices
           label={t.fields.status!}
           options={[{ value: '', label: t.noStatus }, ...(['available', 'reserved', 'sold'] as const).map((s) => ({ value: s, label: t.status[s]! }))]}
           value={draft.status ?? ''}
           onChange={(v) => setDraft({ ...draft, status: v })}
         />
-        <ChoiceButtons
+        <Choices
           label={t.include}
           options={[{ value: 'yes', label: t.include }, { value: 'no', label: t.exclude }]}
           value={include ? 'yes' : 'no'}

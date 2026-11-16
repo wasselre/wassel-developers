@@ -2,24 +2,23 @@ import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/standard/Button';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { TextField } from '@/components/ui/standard/Field';
-import { Num } from '@/components/ui/standard/Num';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { latinDigits } from '@/components/ui/standard/format';
 import type { StandardLanguage } from '@/components/ui/standard/language';
 import { useHas } from '@/lib/access/useAccess';
-import { structLabel, type PlanRow } from '@/lib/projects/paymentPlans';
+import type { PlanRow } from '@/lib/projects/paymentPlans';
 import { saveProjectPlans, useProjectPlans } from '@/lib/projects/projectPlans';
 import './reader.css';
 
 const TEXT = {
   ar: {
-    title: 'خطط الدفع للمشروع', hint: 'تُحدَّد مرة واحدة للمشروع، وتعرضها كل وحدة ليس لها خطة خاصة بسعرها. خطة الوحدة الخاصة تبقى هي المعتمدة.',
+    title: 'خطط الدفع للمشروع', hint: 'تُحدَّد مرة واحدة للمشروع، وتعرضها كل وحدة ليس لها خطة خاصة بسعرها، وتظهر في خطط السداد أعلاه. خطة الوحدة الخاصة تبقى هي المعتمدة.',
     empty: 'لا خطط للمشروع بعد.', edit: 'تعديل الخطط', add: 'إضافة خطة', remove: 'حذف الخطة', save: 'حفظ الخطط', cancel: 'إلغاء',
     name: 'اسم الخطة (اختياري)', down: 'المقدم %', during: 'أثناء الإنشاء %', on: 'عند التسليم %', after: 'بعد التسليم %', schedule: 'تفاصيل الدفعات (اختياري)',
     sum: (n: number) => `المجموع ${n}٪ ويجب أن يكون 100٪`, plan: (n: number) => `الخطة ${n}`,
   },
   en: {
-    title: 'Project payment plans', hint: 'Set once for the project; every unit without a plan of its own offers them at its own price. A unit’s own plan still wins.',
+    title: 'Project payment plans', hint: 'Set once for the project; every unit without a plan of its own offers them at its own price, and they show in the payment plans above. A unit’s own plan still wins.',
     empty: 'No project plans yet.', edit: 'Edit plans', add: 'Add plan', remove: 'Remove plan', save: 'Save plans', cancel: 'Cancel',
     name: 'Plan name (optional)', down: 'Down payment %', during: 'During construction %', on: 'On handover %', after: 'After handover %', schedule: 'Payment schedule (optional)',
     sum: (n: number) => `Shares add up to ${n}%; they must add up to 100%`, plan: (n: number) => `Plan ${n}`,
@@ -34,7 +33,6 @@ const total = (d: Draft): number => n(d.down) + n(d.before_handover) + n(d.on_ha
 /** Payment plans set once on the project (P1); editing needs projects.edit, and the database checks it again. */
 export function ProjectPlansPanel({ projectId, language }: { projectId: string; language: StandardLanguage }) {
   const t = TEXT[language];
-  const isAr = language === 'ar';
   const canEdit = useHas('inventory', 'projects.edit');
   const plans = useProjectPlans(projectId);
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
@@ -58,18 +56,10 @@ export function ProjectPlansPanel({ projectId, language }: { projectId: string; 
     <section className="inventory-panel" aria-labelledby="project-plans-title">
       <div className="reader__row reader__row--between">
         <h3 id="project-plans-title">{t.title}</h3>
-        {canEdit && <Button tone="secondary" aria-haspopup="dialog" onClick={() => setDrafts(plans.length ? plans.map(toDraft) : [toDraft({ down: 10, before_handover: 70, on_handover: 20, after_handover: 0 })])}>{t.edit}</Button>}
+        {canEdit && <Button tone="secondary" aria-haspopup="dialog" onClick={() => setDrafts(plans.length ? plans.map(toDraft) : [toDraft({ down: 10, before_handover: 70, on_handover: 20, after_handover: 0 })])}>{plans.length ? t.edit : t.add}</Button>}
       </div>
       <p className="reader__note">{t.hint}</p>
-      {plans.length === 0 ? <p className="reader__note">{t.empty}</p> : (
-        <ul className="reader__runs">
-          {plans.map((p, i) => (
-            <li key={i} className="reader__run">
-              <span>{p.plan && <strong dir="auto">{p.plan} · </strong>}<Num>{structLabel(p, isAr)}</Num></span>
-            </li>
-          ))}
-        </ul>
-      )}
+      {plans.length === 0 && <p className="reader__note">{t.empty}</p>}
       <Overlay open={!!drafts} onClose={() => setDrafts(null)} title={t.title} size="wide"
         primary={{ label: t.save, onClick: save, busy, disabledReason: bad >= 0 && drafts ? t.sum(total(drafts[bad]!)) : undefined }}
         secondary={{ label: t.cancel, onClick: () => setDrafts(null), initialFocus: true }}>

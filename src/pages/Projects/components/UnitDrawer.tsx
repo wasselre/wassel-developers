@@ -169,7 +169,7 @@ export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, 
           </div>
           <div className="flex items-center gap-1">
             {onEdit && !taskView && (
-              <Button variant="secondary" className="text-sm py-1.5!" onClick={onEdit}>{isAr ? 'تعديل الوحدة' : 'Edit unit'}</Button>
+              <Button variant="secondary" className="text-sm min-h-11" onClick={onEdit}>{isAr ? 'تعديل الوحدة' : 'Edit unit'}</Button>
             )}
             <button onClick={onClose} className="text-charcoal/40 hover:text-charcoal p-1" aria-label="close"><X size={20} /></button>
           </div>

@@ -7,8 +7,10 @@
 --    30 days owed) is a different rule and stays as it is.
 -- 2. The gentle period starts when a line first went live (the order's first `live` event), not when the order
 --    row last changed. A line connected without an order starts it at the first time the line was seen WORKING
---    (new column app_whatsapp_line_state.first_working_at, kept by a trigger; existing lines are back-filled from
---    their first recorded message, else their last WORKING time, so they are not put back into a gentle period).
+--    (new column app_whatsapp_line_state.first_working_at, set by a trigger only for a line never seen WORKING
+--    before). A line that was already working before this release has no such time: its first recorded message
+--    stands in, and with no message it has no gentle period, so no existing line is put back into one. No
+--    existing row is rewritten.
 -- 3. Wrong two-step PINs are counted on the order (`wrong_pins`) so the client sees which attempt it was.
 SET LOCAL lock_timeout = '5s';
 
@@ -20,29 +22,28 @@ ALTER TABLE public.app_whatsapp_line_state ADD COLUMN IF NOT EXISTS first_workin
 CREATE OR REPLACE FUNCTION app_private.wa_line_state_first_working() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
-  IF NEW.first_working_at IS NULL AND NEW.status = 'WORKING' THEN NEW.first_working_at := coalesce(NEW.status_at, now()); END IF;
-  IF TG_OP = 'UPDATE' AND OLD.first_working_at IS NOT NULL THEN NEW.first_working_at := OLD.first_working_at; END IF;
+  IF TG_OP = 'UPDATE' AND OLD.first_working_at IS NOT NULL THEN NEW.first_working_at := OLD.first_working_at; RETURN NEW; END IF;
+  -- Only a line never seen WORKING before gets one (an older line has last_good_at already).
+  IF NEW.first_working_at IS NULL AND NEW.status = 'WORKING'
+     AND (TG_OP = 'INSERT' OR OLD.last_good_at IS NULL) THEN
+    NEW.first_working_at := coalesce(NEW.status_at, now());
+  END IF;
   RETURN NEW;
 END $$;
 DROP TRIGGER IF EXISTS app_whatsapp_line_state_first_working ON public.app_whatsapp_line_state;
 CREATE TRIGGER app_whatsapp_line_state_first_working BEFORE INSERT OR UPDATE ON public.app_whatsapp_line_state
   FOR EACH ROW EXECUTE FUNCTION app_private.wa_line_state_first_working();
 
-UPDATE public.app_whatsapp_line_state s
-   SET first_working_at = coalesce(
-     (SELECT min(m.date) FROM public.chat_messages m WHERE m.device_id = s.session_name),
-     s.last_good_at)
- WHERE s.first_working_at IS NULL AND (s.last_good_at IS NOT NULL
-   OR EXISTS (SELECT 1 FROM public.chat_messages m WHERE m.device_id = s.session_name));
-
--- When a line's gentle period started: its order's first `live` event, else its first WORKING time.
+-- When a line's gentle period started: its order's first `live` event, else its first WORKING time, else (a line
+-- working before this release) its first recorded message; NULL means no gentle period.
 CREATE OR REPLACE FUNCTION app_private.wa_line_live_since(p_session text) RETURNS timestamptz
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
   SELECT coalesce(
     (SELECT min(e.created_at) FROM public.app_whatsapp_line_order_events e
        JOIN public.app_whatsapp_line_orders o ON o.id = e.order_id
       WHERE o.connection_session = p_session AND e.state = 'live'),
-    (SELECT s.first_working_at FROM public.app_whatsapp_line_state s WHERE s.session_name = p_session));
+    (SELECT s.first_working_at FROM public.app_whatsapp_line_state s WHERE s.session_name = p_session),
+    (SELECT min(m.date) FROM public.chat_messages m WHERE m.device_id = p_session));
 $$;
 
 -- 20261116800000's body, with the gentle period from wa_line_live_since.

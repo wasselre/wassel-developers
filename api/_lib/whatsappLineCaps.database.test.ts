@@ -112,6 +112,11 @@ describe('Wassel-line limits from HQ', () => {
     const at = '2026-11-10T08:00:00Z';
     await q(`insert into public.app_whatsapp_line_state(session_name,status,status_at,source) values($1,'WORKING',$2,'webhook')`, [OTHER, at]);
     await q(`update public.app_whatsapp_line_state set status='STOPPED', status_at=now() where session_name=$1`, [OTHER]);
+    // A line already working before (last_good_at set) is not given a first WORKING time on its next report.
+    await q(`insert into public.app_whatsapp_line_state(session_name,status,status_at,source,last_good_at) values($1,'STOPPED',now(),'webhook',now()) on conflict (session_name) do nothing`, [LINE]);
+    await q(`update public.app_whatsapp_line_state set status='WORKING', status_at=now() where session_name=$1`, [LINE]);
+    expect(await scalar('select first_working_at from public.app_whatsapp_line_state where session_name=$1', [LINE])).toBeNull();
+    expect(new Date(await scalar<string>('select app_private.wa_line_live_since($1)', [LINE])).toISOString()).toBe(new Date(await scalar<string>('select min(date) from chat_messages where device_id=$1', [LINE])).toISOString());
     expect(new Date(await scalar<string>('select first_working_at from public.app_whatsapp_line_state where session_name=$1', [OTHER])).toISOString()).toBe('2026-11-10T08:00:00.000Z');
     expect(new Date(await scalar<string>('select app_private.wa_line_live_since($1)', [OTHER])).toISOString()).toBe('2026-11-10T08:00:00.000Z');
     const order = await scalar<string>("select id from public.app_whatsapp_line_orders where phone_e164='+966551239999'");

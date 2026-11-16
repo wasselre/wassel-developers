@@ -41,7 +41,7 @@ beforeAll(async () => {
     CREATE TABLE IF NOT EXISTS public.app_project_sends(id uuid PRIMARY KEY, session_name text, created_at timestamptz, reference text, sent_by uuid);
     CREATE TABLE IF NOT EXISTS public.app_project_messages(id uuid PRIMARY KEY);`);
   await db.exec(readFileSync('supabase/migrations/20261116800000_whatsapp_line_caps.sql', 'utf8'));
-  await db.exec(readFileSync('supabase/migrations/20261116800100_whatsapp_line_caps_round1.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/20261116950000_whatsapp_line_caps_round1.sql', 'utf8'));
   await q(`insert into public.app_whatsapp_connections(session_name,expected_phone,paired_phone,purpose,label_ar,label_en,pairing_enabled,inbound_enabled,provider) values
     ('${LINE}','+966551234567','+966551234567','sales','','',true,true,'waha'),
     ('${OTHER}','+966551234568',null,'sales','','',true,false,'waha')`);

@@ -49,6 +49,9 @@ interface ClientContextCardProps {
 }
 
 
+/** How long a first summary may wait before the card says the service is not running. */
+const STALL_MS = 3 * 60_000;
+
 export default function ClientContextCard({ clientId, client, currentFollowupId, phones, summaryApi = followupPreviewApis.summary ?? defaultSummaryApi }: ClientContextCardProps) {
   const isAr = useAppStore((s) => s.language === 'ar');
   const models = useAppStore((s) => s.models);
@@ -104,6 +107,16 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
 
   // A refusal belongs to one client; the next client asks again.
   useEffect(() => { setRefused(false); }, [clientId]);
+  // BW-S7-11: a first summary still not started after a few minutes means the summary service is not running for
+  // this company (its switch or key is off on the server). Say so instead of «يُحضَّر…» forever.
+  const [stalled, setStalled] = useState(false);
+  const firstPending = !!saved?.pending && !saved?.summary && !saved?.waiting_for && !saved?.not_in_plan;
+  useEffect(() => {
+    setStalled(false);
+    if (!firstPending) return;
+    const timer = window.setTimeout(() => setStalled(true), STALL_MS);
+    return () => window.clearTimeout(timer);
+  }, [firstPending, clientId]);
 
   useEffect(() => {
     const generation = ++generationRef.current;
@@ -222,6 +235,13 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
       ) : waiting ? (
         <p role="status" className="fu-text">
           {waitingMessage}
+          {fallback ? <span className="fu-meta"> · {fallback}</span> : null}
+        </p>
+      ) : updating && stalled ? (
+        <p className="fu-text" role="status">
+          {isAr
+            ? 'لم يبدأ تجهيز الملخص: خدمة التلخيص الآلي لا تعمل الآن في شركتك. يظهر الملخص هنا تلقائياً حين تعمل، ويعرف مدير النظام سبب توقفها.'
+            : 'The summary has not started: the automatic summary service is not running for your company right now. It shows here by itself once it runs; your administrator knows why it is off.'}
           {fallback ? <span className="fu-meta"> · {fallback}</span> : null}
         </p>
       ) : updating ? (

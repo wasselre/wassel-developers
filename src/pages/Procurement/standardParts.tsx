@@ -1,6 +1,6 @@
 /**
- * The Procurement pieces on the design standard (SPEC L1/L2/L4/L5), shared by the screens that moved onto it
- * (RequestsPage, OrdersPage). parts.tsx stays as it is for the workspace's other pages. Amounts and states still
+ * The Procurement pieces on the design standard (SPEC L1/L2/L4/L5/L6/L7), shared by every section of the workspace.
+ * The old pieces (parts.tsx: Heading, Pill, Section, Note, Empty, Loading, Refusal) are gone. Amounts and states still
  * come from the database as they are; nothing here adds them up.
  */
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -22,7 +22,19 @@ import { ProcApiContext, type Amount, type HistoryEntry, type ProcApi, type Proc
 import { FILE_KIND, HISTORY_ACTION, personName, procError, word } from '@/lib/procurement/labels';
 import './procurementStandard.css';
 
-export { riyadhToday, asciiNumber, text } from './parts';
+/** Today in Riyadh as YYYY-MM-DD, whatever the device's zone. */
+export function riyadhToday(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+}
+
+export function text(v: unknown): string {
+  return v === null || v === undefined ? '' : String(v);
+}
+
+/** A number typed in Arabic or Persian digits, as the database reads it. */
+export function asciiNumber(v: string): string {
+  return v.replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (d) => String((d.charCodeAt(0) & 0x0f) % 10)).replace('\u066B', '.').replace(/,/g, '');
+}
 
 /** The person's language, its direction and the two-language picker of words. */
 export function useProcWords() {

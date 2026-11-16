@@ -1,7 +1,7 @@
 /**
  * The Procurement workspace (docs/procurement.md): the shared section bar (WorkspaceFrame), each section opened by its
- * own page in PAGE_GRANTS (procurement_*), the database deciding the rest. One h1 per section (B2.4): a section on
- * the standard draws its own (PageTop), the frame draws the others'; the shell's breadcrumb names the open section (F2).
+ * own page in PAGE_GRANTS (procurement_*), the database deciding the rest. Every section draws its own standard page
+ * title (PageTop), so the frame draws none (B2.4); the shell's breadcrumb names the open section (F2).
  */
 import { lazy, Suspense } from 'react';
 import { Navigate, useParams } from 'react-router-dom';
@@ -22,9 +22,6 @@ const OrdersPage = lazy(() => import('./OrdersPage'));
 const SuppliersPage = lazy(() => import('./SuppliersPage'));
 const ApprovalsPage = lazy(() => import('./ApprovalsPage'));
 const SettingsPage = lazy(() => import('./SettingsPage'));
-
-/** Sections that draw their own standard page title (PageTop); the shared bar draws the others' (B2.4). */
-const OWN_TITLE = new Set(['today', 'requests', 'packages', 'orders', 'suppliers', 'approvals', 'settings']);
 
 export default function ProcurementWorkspace() {
   const { section } = useParams();
@@ -47,7 +44,7 @@ export default function ProcurementWorkspace() {
       label={t('أقسام المشتريات', 'Procurement sections')}
       tabs={visible.map((s) => ({ key: s.id, label: t(s.label_ar, s.label_en), href: `/procurement/${s.id}`, icon: s.icon }))}
       active={active}
-      title={active && OWN_TITLE.has(active) ? 'own' : 'shown'}
+      title="own"
     >
     <div className="min-w-0">
       <Suspense fallback={null}>

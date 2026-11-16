@@ -240,6 +240,10 @@ export async function closeHold(client: BillingClient, holdId: string): Promise<
   return call<Record<string, unknown>>(client, 'app_ad_hold_close', { p_hold: holdId });
 }
 
+export async function requestEarlyClose(client: BillingClient, holdId: string): Promise<Record<string, unknown>> {
+  return call<Record<string, unknown>>(client, 'app_ad_hold_request_early_close', { p_hold: holdId });
+}
+
 /** Releases a hold with no recorded spend (the platform refused the turn-on). Refused by the database once any spend exists. */
 export async function cancelHold(client: BillingClient, platform: AdsAdapterPlatform, campaignRef: string): Promise<Record<string, unknown> | null> {
   const hold = await existingHold(client, platform, campaignRef);
@@ -248,24 +252,62 @@ export async function cancelHold(client: BillingClient, platform: AdsAdapterPlat
 }
 
 const CLOSE_AFTER_MS = 3 * 24 * 60 * 60 * 1000;
+const EARLY_CLOSE_AFTER_MS = 24 * 60 * 60 * 1000;
+
+interface DueHold {
+  id: string;
+  platform: AdsAdapterPlatform;
+  campaign_ref: string;
+  external_campaign_id: string | null;
+  opened_at: string;
+  status: string;
+}
+
+export interface CloseDueDependencies {
+  syncGoogleHold?: (client: BillingClient, hold: DueHold & { external_campaign_id: string }, now: number) => Promise<unknown>;
+}
+
+async function markGoogleEnded(client: BillingClient, hold: DueHold): Promise<void> {
+  if (!hold.external_campaign_id) throw new AdsBillingError(503, 'campaign_unavailable', 'تعذر تحديد الحملة المنتهية لحفظ حالتها.');
+  const { data, error } = await client.from('app_ad_platform_objects').update({ status: 'ENDED' })
+    .eq('platform', 'google_ads').eq('kind', 'campaign').eq('campaign_ref', hold.campaign_ref)
+    .eq('external_id', hold.external_campaign_id).select('request_key').maybeSingle();
+  if (error || !data) throw new AdsBillingError(503, 'campaign_unavailable', 'أُغلق الحجز، لكن تعذر حفظ انتهاء الحملة. أعد المزامنة.');
+}
 
 /**
- * Final settlement: every open hold whose campaign ended at least 3 days ago is settled on its cumulative
- * spend and the rest of the hold returns to the wallet. One failure never stops the others.
+ * Final settlement releases normal holds three days after their end and Google early-close holds after 24 hours.
+ * Google cost is synchronized again immediately before closing; one failure never stops the other holds.
  */
-export async function closeDueHolds(client: BillingClient, now = Date.now(), enabled = adsSettlementEnabled()): Promise<Array<{ holdId: string; ok: boolean; reason?: string }>> {
+export async function closeDueHolds(client: BillingClient, now = Date.now(), enabled = adsSettlementEnabled(), dependencies: CloseDueDependencies = {}): Promise<Array<{ holdId: string; ok: boolean; reason?: string }>> {
   if (!enabled) return [];
   const cutoff = new Date(now - CLOSE_AFTER_MS).toISOString();
-  const { data, error } = await client.from('app_ad_holds').select('id').eq('status', 'open').lte('ends_at', cutoff).limit(200);
+  const earlyCutoff = new Date(now - EARLY_CLOSE_AFTER_MS).toISOString();
+  const { data, error } = await client.from('app_ad_holds')
+    .select('id,platform,campaign_ref,external_campaign_id,opened_at,status').eq('status', 'open')
+    .or(`ends_at.lte.${cutoff},early_close_requested_at.lte.${earlyCutoff}`).limit(200);
   if (error) throw new AdsBillingError(503, 'hold_unavailable', 'تعذر قراءة الحملات المنتهية لتسويتها. ستُعاد المحاولة.');
   const results: Array<{ holdId: string; ok: boolean; reason?: string }> = [];
   for (const row of data ?? []) {
-    const holdId = String((row as { id: unknown }).id);
+    const hold = row as DueHold;
+    const holdId = String(hold.id);
     try {
+      if (hold.platform === 'google_ads') {
+        if (!hold.external_campaign_id) throw new AdsBillingError(503, 'campaign_binding_required', 'تعذر تحديد حملة Google قبل التسوية النهائية.');
+        const googleHold = { ...hold, external_campaign_id: hold.external_campaign_id };
+        const sync = dependencies.syncGoogleHold ?? (async (syncClient: BillingClient, syncHoldRow: DueHold & { external_campaign_id: string }, at: number) => {
+          const { syncHold } = await import('../googleAds/spendSync.js');
+          return syncHold(syncClient as SupabaseClient, 'server', syncHoldRow, {
+            now: () => at, fromHoldStart: true, close: async () => [],
+          });
+        });
+        await sync(client, googleHold, now);
+      }
       const closed = await closeHold(client, holdId);
+      if (closed.ok === true && hold.platform === 'google_ads') await markGoogleEnded(client, hold);
       results.push({ holdId, ok: closed.ok === true, ...(closed.reason ? { reason: String(closed.reason) } : {}) });
     } catch (e) {
-      results.push({ holdId, ok: false, reason: e instanceof AdsBillingError ? e.code : 'close_failed' });
+      results.push({ holdId, ok: false, reason: e instanceof AdsBillingError ? e.code : e instanceof Error && 'code' in e ? String(e.code) : 'close_failed' });
     }
   }
   return results;

@@ -62,6 +62,7 @@
 .pa-filters { display: flex; gap: 8px; flex-wrap: wrap; }
 .pa-filters select { min-height: 36px; max-width: 220px; }
 .pa-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.pa-actions .app-muted { white-space: normal; min-width: 0; flex-basis: 100%; overflow-wrap: anywhere; }
 .pa-issue { color: #a34d57; font-size: 12px; }
 .pa-local { margin-top: 18px; display: grid; gap: 8px; }
 .pa-table td { vertical-align: middle; }

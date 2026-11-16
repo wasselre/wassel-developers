@@ -6,6 +6,7 @@ import { nonNegativeInteger, record, type AdPlatformPermit } from '../ads/adapte
 import { registryGoogleAccount, googleAdsTransport, type GoogleAccount, type GoogleTransport } from '../ads/adapters/google.js';
 import type { AdsAdapterContext } from '../ads/adapters/types.js';
 import { activeGoogleManagerLink, managerGoogleAccount } from './managerAccess.js';
+import { pauseGoogleCampaignsWithManager, type ManagerPauseResult } from './managerPause.js';
 
 export class GoogleOutsideSpendError extends Error {
   constructor(readonly status: number, readonly code: string, readonly extra: Record<string, unknown> = {}) {
@@ -20,6 +21,7 @@ export interface OutsideSpendOptions {
   resolveAccount?: (externalId: string, ctx: AdsAdapterContext) => Promise<GoogleAccount>;
   resolveManagerAccount?: (externalId: string, ctx: AdsAdapterContext) => Promise<GoogleAccount>;
   activeLink?: (customerId: string) => Promise<unknown>;
+  managerPause?: typeof pauseGoogleCampaignsWithManager;
   now?: () => number;
 }
 
@@ -130,13 +132,7 @@ export async function assertNoOtherCampaignsRunning(db: SupabaseClient, actorId:
   if (names.size) throw new GoogleOutsideSpendError(409, 'other_campaigns_running', { campaigns: [...names] });
 }
 
-export async function checkGoogleOutsideSpend(db: SupabaseClient, actorId: string, customerId: string, behavior: 'refuse' | 'pause', options: OutsideSpendOptions = {}): Promise<OutsideSpendEvent[]> {
-  if (!/^\d{1,20}$/.test(customerId)) throw new GoogleOutsideSpendError(409, 'customer_not_connected');
-  const start = await billingStart(db, customerId);
-  const window = outsideSpendWindow((options.now ?? Date.now)(), start);
-  if (window.from > window.to) return [];
-  const [own, account] = await Promise.all([ownCampaignIds(db, customerId), accountForRead(customerId, { db, actorId }, options)]);
-  const rows = await search(db, account, customerId, outsideSpendQuery(window.from, window.to), options);
+function outsideCostEvents(rows: Record<string, unknown>[], own: Set<string>, customerId: string, window: { from: string; to: string }): OutsideSpendEvent[] {
   const campaigns = new Map<string, { name: string; cost: number; latest: string }>();
   for (const row of rows) {
     const campaign = record(row.campaign);
@@ -155,34 +151,77 @@ export async function checkGoogleOutsideSpend(db: SupabaseClient, actorId: strin
     if (day > current.latest) current.latest = day;
     campaigns.set(id, current);
   }
-  if (!campaigns.size) return [];
-  const events: OutsideSpendEvent[] = [...campaigns].map(([id, value]) => ({
+  return [...campaigns].map(([id, value]) => ({
     customer_id: customerId, campaign_id: id, campaign_name: value.name, cost_micros: String(value.cost),
     window_from: window.from, window_to: window.to, clears_on: addDays(value.latest, 30), paused: false,
-    detail: behavior === 'refuse' ? 'Past spend cannot be undone.' : 'Manager pause was not attempted.',
+    detail: 'Past spend cannot be undone.',
   }));
+}
+
+async function pauseAndLog(db: SupabaseClient, actorId: string, customerId: string, events: OutsideSpendEvent[], options: OutsideSpendOptions): Promise<OutsideSpendEvent[]> {
+  if (!events.length) return events;
+  let outcomes: ManagerPauseResult[];
+  try {
+    outcomes = await (options.managerPause ?? pauseGoogleCampaignsWithManager)(db, actorId, customerId, events.map(event => event.campaign_id), options);
+  } catch {
+    outcomes = events.map(event => ({ externalId: event.campaign_id, state: 'unknown', detail: 'Manager pause was not confirmed.' }));
+  }
+  for (const event of events) {
+    const outcome = outcomes.find(result => result.externalId === event.campaign_id);
+    event.paused = outcome?.state === 'confirmed';
+    event.detail = event.paused
+      ? 'Paused through the active Wassel manager link. Past spend cannot be undone.'
+      : 'Manager pause was not confirmed. Past spend cannot be undone.';
+    const { error } = await db.from('app_google_ads_outside_spend_events').upsert({
+      customer_id: event.customer_id, campaign_id: event.campaign_id, campaign_name: event.campaign_name,
+      cost_micros: event.cost_micros, window_from: event.window_from, window_to: event.window_to, clears_on: event.clears_on,
+      paused: event.paused, detail: event.detail,
+    }, { onConflict: 'customer_id,campaign_id,window_to' });
+    if (error) throw new GoogleOutsideSpendError(503, 'outside_spend_log_unavailable');
+  }
+  return events;
+}
+
+export async function checkGoogleOutsideSpend(db: SupabaseClient, actorId: string, customerId: string, behavior: 'refuse' | 'pause', options: OutsideSpendOptions = {}): Promise<OutsideSpendEvent[]> {
+  if (!/^\d{1,20}$/.test(customerId)) throw new GoogleOutsideSpendError(409, 'customer_not_connected');
+  const start = await billingStart(db, customerId);
+  const window = outsideSpendWindow((options.now ?? Date.now)(), start);
+  if (window.from > window.to) return [];
+  const [own, account] = await Promise.all([ownCampaignIds(db, customerId), accountForRead(customerId, { db, actorId }, options)]);
+  const rows = await search(db, account, customerId, outsideSpendQuery(window.from, window.to), options);
+  const events = outsideCostEvents(rows, own, customerId, window);
+  if (!events.length) return [];
   if (behavior === 'refuse') {
     throw new GoogleOutsideSpendError(409, 'outside_spend', {
       campaigns: events.map(event => ({ name: event.campaign_name, cost_micros: event.cost_micros, clears_on: event.clears_on })),
       window_from: window.from, window_to: window.to,
     });
   }
-  let manager: GoogleAccount | null = null;
-  for (const event of events) {
-    try {
-      manager ??= await (options.resolveManagerAccount ?? managerGoogleAccount)(customerId, { db, actorId });
-      await send(db, manager, `/customers/${customerId}/campaigns:mutate`, {
-        operations: [{ update: { resourceName: `customers/${customerId}/campaigns/${event.campaign_id}`, status: 'PAUSED' }, updateMask: 'status' }],
-      }, options);
-      event.paused = true;
-      event.detail = 'Paused through the active Wassel manager link. Past spend cannot be undone.';
-    } catch { event.detail = 'Manager pause was not confirmed. Past spend cannot be undone.'; }
-    const { error } = await db.from('app_google_ads_outside_spend_events').insert({
-      customer_id: event.customer_id, campaign_id: event.campaign_id, campaign_name: event.campaign_name,
-      cost_micros: event.cost_micros, window_from: event.window_from, window_to: event.window_to, clears_on: event.clears_on,
-      paused: event.paused, detail: event.detail,
+  return pauseAndLog(db, actorId, customerId, events, options);
+}
+
+export async function pauseEnabledOutsideCampaigns(db: SupabaseClient, actorId: string, customerId: string, options: OutsideSpendOptions = {}): Promise<OutsideSpendEvent[]> {
+  if (!/^\d{1,20}$/.test(customerId)) throw new GoogleOutsideSpendError(409, 'customer_not_connected');
+  const start = await billingStart(db, customerId);
+  const now = (options.now ?? Date.now)();
+  const window = outsideSpendWindow(now, start);
+  const logWindow = window.from > window.to ? outsideSpendWindow(now, null) : window;
+  const [own, account] = await Promise.all([ownCampaignIds(db, customerId), accountForRead(customerId, { db, actorId }, options)]);
+  const runningRows = await search(db, account, customerId, runningCampaignsQuery, options);
+  const spendRows = window.from <= window.to ? await search(db, account, customerId, outsideSpendQuery(window.from, window.to), options) : [];
+  const costs = new Map(outsideCostEvents(spendRows, own, customerId, logWindow).map(event => [event.campaign_id, event]));
+  const events: OutsideSpendEvent[] = [];
+  for (const row of runningRows) {
+    const campaign = record(row.campaign);
+    if (campaign.status !== 'ENABLED' || own.has(String(campaign.id ?? ''))) continue;
+    const id = String(campaign.id ?? '');
+    if (!/^\d+$/.test(id) || typeof campaign.name !== 'string') throw new GoogleOutsideSpendError(503, 'outside_spend_unavailable');
+    const cost = costs.get(id);
+    events.push(cost ?? {
+      customer_id: customerId, campaign_id: id, campaign_name: campaign.name, cost_micros: '0',
+      window_from: logWindow.from, window_to: logWindow.to, clears_on: logWindow.to, paused: false,
+      detail: 'Past spend cannot be undone.',
     });
-    if (error) throw new GoogleOutsideSpendError(503, 'outside_spend_log_unavailable');
   }
-  return events;
+  return pauseAndLog(db, actorId, customerId, events, options);
 }

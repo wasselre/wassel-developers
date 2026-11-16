@@ -1,3 +1,4 @@
+import { formatDate } from '@/components/ui/standard/dates';
 import { GoogleRequestError } from './client';
 
 type Pair = [string, string];
@@ -17,7 +18,8 @@ const REFUSALS: Record<string, Pair> = {
   other_campaigns_running: ['تعمل حملات أخرى في حساب Google هذا. أوقفها قبل جعل وصل الجهة الدافعة.', 'Other campaigns are running in this Google account. Pause them before making Wassel the payer.'],
   billing_stop_requested: ['طلب إيقاف دفع وصل مسجل. لن تعمل أي حملة جديدة حتى تنهي إعداد الدفع النشط في إعدادات الفوترة في Google Ads أو عبر دعم Google.', 'A request to stop Wassel paying is recorded. No new campaign can turn on until you end the active billing setup in Google Ads billing settings or through Google support.'],
   billing_stop_unconfirmed: ['لم تتأكد Google من إزالة إعداد الدفع. تحقق من الحالة قبل إعادة المحاولة.', 'Google did not confirm removal of the billing setup. Check its state before retrying.'],
-  early_close_failed: ['توقفت الحملة لكن لم يكتمل إرجاع المبلغ غير المستخدم. الحملة في حالة إنهاء والحجز باقٍ؛ أعد المحاولة.', 'The campaign paused, but returning the unused money did not finish. It is ending and its hold remains; try again.'],
+  early_close_failed: ['توقفت الحملة لكن لم يكتمل تسجيل إنهائها أو تسويتها الحالية. الحملة في حالة إنهاء والحجز باقٍ؛ أعد المحاولة، ويُعاد غير المستخدم بعد 24 ساعة من تسجيل الطلب.', 'The campaign paused, but its ending or current settlement was not completed. It is ending and its hold remains; try again. Unused money returns 24 hours after the request is recorded.'],
+  early_close_not_due: ['لم تمر 24 ساعة على طلب إنهاء الحملة. الحجز باقٍ لتسوية أي إنفاق تبلغه Google قبل الإغلاق.', '24 hours have not passed since the campaign ending was requested. The hold remains to settle spend Google reports before closing.'],
   close_too_early: ['لم يحن وقت الإغلاق الاعتيادي للحجز. استخدم إنهاء الحملة بعد تأكيد إيقافها وتسوية إنفاقها.', 'The hold is not due for its scheduled close. End the campaign after confirming its pause and settling its spend.'],
   wassel_not_payer: ['لم تتأكد Google من أن وصل هي الجهة الدافعة. أكمل ربط الدفع من الحسابات المتصلة ثم تحقق مرة أخرى.', 'Google has not confirmed Wassel as the payer. Complete billing setup in Connections, then check again.'],
   payments_account_missing: ['حساب الدفع المطلوب غير متاح للمدير بالريال السعودي. تواصل مع وصل؛ لم يتغير شيء.', 'The required SAR payments account is not available to the manager. Contact Wassel; nothing changed.'],
@@ -73,13 +75,20 @@ const GENERIC: Pair = ['لم يكتمل الإجراء. لم تُرسل وصل �
 export function googleAdsErrorText(error: unknown, ar: boolean): string {
   if (error instanceof GoogleRequestError && ['outside_spend', 'other_campaigns_running'].includes(error.code) && error.campaigns.length) {
     const names = error.campaigns.map(campaign => campaign.name).join(ar ? '، ' : ', ');
-    const clearDates = [...new Set(error.campaigns.map(campaign => campaign.clears_on).filter(Boolean))].join(', ');
+    const clearDates = [...new Set(error.campaigns.map(campaign => campaign.clears_on).filter((value): value is string => Boolean(value)))]
+      .map(value => formatDate(value, new Date(), ar ? 'ar' : 'en')).join(ar ? '، ' : ', ');
     if (error.code === 'other_campaigns_running') return ar
       ? `تعمل حملات أخرى في حساب Google هذا: ${names}. أوقفها قبل جعل وصل الجهة الدافعة.`
       : `Other campaigns are running in this Google account: ${names}. Pause them before making Wassel the payer.`;
     return ar
       ? `يوجد إنفاق سابق على حملات خارج وصل: ${names}. لا يمكن التراجع عن الإنفاق السابق.${clearDates ? ` يزول هذا المنع في ${clearDates} عندما يخرج الإنفاق من نافذة 30 يوماً.` : ''}`
       : `There is past spend on campaigns outside Wassel: ${names}. Past spend cannot be undone.${clearDates ? ` This block clears on ${clearDates}, when that spend leaves the 30-day window.` : ''}`;
+  }
+  if (error instanceof GoogleRequestError && error.code === 'pause_unconfirmed' && error.campaigns.length) {
+    const campaigns = error.campaigns.map(campaign => campaign.external_id ? `${campaign.name} (${campaign.external_id})` : campaign.name).join(ar ? '، ' : ', ');
+    return ar
+      ? `لم يتأكد إيقاف: ${campaigns}. بقي إيقاف الدفع مسجلاً؛ تحقق من هذه الحملات في Google قبل أي تشغيل آخر.`
+      : `Pause was not confirmed for: ${campaigns}. The payment stop remains recorded; check these campaigns in Google before turning anything else on.`;
   }
   if (error instanceof GoogleRequestError && error.code === 'enable_refused' && error.holdKept) return ar
     ? 'رفضت Google تشغيل الحملة، لكن لم تتأكد وصل من إلغاء الحجز. الحجز باقٍ؛ راجع المحفظة قبل إعادة المحاولة.'

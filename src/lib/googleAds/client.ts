@@ -97,6 +97,8 @@ export interface GoogleActionResult {
 
 export interface GoogleErrorCampaign {
   name: string;
+  external_id?: string;
+  source?: 'wassel' | 'outside';
   cost_micros?: string;
   clears_on?: string;
 }
@@ -114,7 +116,13 @@ export class GoogleRequestError extends Error {
         if (typeof value === 'string') return [{ name: value }];
         if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
         const row = value as Record<string, unknown>;
-        return typeof row.name === 'string' ? [{ name: row.name, ...(typeof row.cost_micros === 'string' ? { cost_micros: row.cost_micros } : {}), ...(typeof row.clears_on === 'string' ? { clears_on: row.clears_on } : {}) }] : [];
+        return typeof row.name === 'string' ? [{
+          name: row.name,
+          ...(typeof row.external_id === 'string' ? { external_id: row.external_id } : {}),
+          ...(row.source === 'wassel' || row.source === 'outside' ? { source: row.source } : {}),
+          ...(typeof row.cost_micros === 'string' ? { cost_micros: row.cost_micros } : {}),
+          ...(typeof row.clears_on === 'string' ? { clears_on: row.clears_on } : {}),
+        }] : [];
       })
       : [];
     this.holdReleased = details.hold_released === true;

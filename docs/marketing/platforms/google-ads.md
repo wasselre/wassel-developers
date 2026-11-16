@@ -785,9 +785,12 @@ BillingSetup documentation distinguishes `paymentsAccount`, for an existing paym
 
 ### Stop Wassel paying: BillingSetup removal and its boundary
 
-Before changing billing, Wassel pauses all of its registered campaigns on the client and then reads the BillingSetup
-again. It does not rely on the status saved before those pauses. For a `PENDING` setup, or an `APPROVED` setup whose
-`startDateTime` is still in the future, the documented remove operation is used:
+Before changing billing, Wassel skips ENDED, REMOVED and confirmed-paused `ending` campaigns, pauses every other
+registered Wassel campaign and every ENABLED outside campaign through the manager helper, and audits the outside
+outcomes. One unconfirmed pause does not stop the other attempts. Wassel records sticky `stop_requested`, reports the
+unconfirmed campaign ids/names, and does not read or mutate BillingSetup in that case. After all pauses are confirmed,
+it reads the BillingSetup again rather than relying on the status saved before those pauses. For a `PENDING` setup, or
+an `APPROVED` setup whose `startDateTime` is still in the future, the documented remove operation is used:
 
 - Method/path: `POST https://googleads.googleapis.com/v26/customers/{CLIENT}/billingSetups:mutate`.
 - Headers: `Authorization: Bearer <manager access token>`, `login-customer-id: {MANAGER}`,
@@ -958,13 +961,20 @@ represented by `CUSTOM_PERIOD` and `totalAmountMicros`, and the request customer
 connected campaign account. The ad group and ad remain enabled inside a paused campaign, as §6 documents; that is
 not an enabled serving campaign. Pause, status and spend reads may fall back to the manager token and
 `login-customer-id: {MANAGER}` through the stored active manager link when the client token or choice is gone.
-Create and ENABLE never use that fallback: they still require the chosen, connected client customer.
+Create and ENABLE never use that fallback: they still require the chosen, connected client customer. Every
+manager-token `campaigns:mutate` goes through one helper that builds only
+`{operations:[{update:{resourceName:"customers/{CLIENT}/campaigns/{ID}",status:"PAUSED"},updateMask:"status"}]}`.
+The manager permit receives and validates that exact body, including its customer resource, and refuses ENABLED,
+name/budget changes and additional root, operation or update fields.
 
-Ending a campaign early first marks the durable object with internal status `ending`, then requires confirmed pause,
-the outside-spend check and daily settlement, sets the hold's explicit early-close marker, and calls the existing
-`closeHold` RPC. Only a successful close permits durable `ENDED`; a pause, sync or close failure keeps the hold.
-`ending` and `ENDED` are local Wassel states, not Google CampaignStatus values, and provider PAUSED or ENABLED
-readbacks cannot reopen them. Activation refuses both states.
+Ending a campaign early requires a confirmed pause, then sets the hold's idempotent `early_close_requested_at` marker,
+performs the outside-spend check and current daily settlement, and records durable internal status `ending`. It does
+not close the hold in that action. An unclear pause performs no marker or sync; later failures keep the hold. Due-hold
+closing selects the marked hold after 24 hours, syncs Google's latest cost with recursive closing disabled, then calls
+`app_ad_hold_close`; only that successful close records durable `ENDED`. Before 24 hours the closing RPC returns
+`early_close_not_due` and changes nothing, so spend reported after pause and before close is still settled. Normal
+end-plus-three-day closing is unchanged. `ending` and `ENDED` are local Wassel states, not Google CampaignStatus
+values, and provider PAUSED or ENABLED readbacks cannot reopen them. Activation refuses both states.
 
 ### Account-budget boundary
 

@@ -74,19 +74,25 @@ export default function GoogleAdsBillingLink({ ar, api = googleAdsApi }: {
     <p className="mt-2 text-base text-charcoal">{text('تدفع وصل لـ Google: ', 'Wassel pays Google: ')}<strong>{pair(BILLING_STATES[billingStatus])}</strong></p>
     <details className="mt-3 text-sm text-chocolate"><summary>{text('تفاصيل المدير', 'Manager details')}</summary><p>{text('مدير وصل: ', 'Wassel manager: ')}<bdi>{view.manager_id_dashed ?? '—'}</bdi></p></details>
     <div className="mt-3 text-sm text-chocolate">
-      <p>{linkStatus === 'none' ? text('الخطوة التالية: اربط الحساب بمدير وصل، ثم تحقق من الحالة.', 'Next step: link the account to Wassel’s manager, then check its state.')
-        : linkStatus === 'pending' ? text('الخطوة التالية: اقبل دعوة المدير ثم اضغط «تحقق مرة أخرى». لا يصبح الربط نشطاً إلا بعد قراءة Google للحالة.', 'Next step: accept the manager invitation, then choose “Check again”. The link becomes active only after Google reads it back.')
-          : linkStatus === 'refused' ? text('رفضت Google ربط المدير. راجع الدعوة والوصول في Google Ads؛ لا ترسل وصل دعوة أخرى تلقائياً.', 'Google refused the manager link. Review the invitation and access in Google Ads; Wassel does not automatically invite again.')
-            : linkStatus === 'inactive' ? text('ربط المدير غير نشط. راجع حالته في Google Ads أو تواصل مع الدعم.', 'The manager link is inactive. Review it in Google Ads or contact support.')
-              : linkStatus === 'failed' ? text('حالة الربط تحتاج مراجعة في Google Ads. اضغط «تحقق مرة أخرى» أو تواصل مع الدعم.', 'The link state needs review in Google Ads. Check again or contact support.')
-                : text('الربط نشط. أكمل إعداد الدفع وتحقق منه قبل تشغيل أي حملة.', 'The link is active. Complete and recheck billing before turning on any campaign.')}</p>
-      {linkStatus === 'active' && billingStatus === 'pending' && <p>{text('إعداد الدفع بانتظار موافقة Google. اضغط «تحقق مرة أخرى» لاحقاً؛ لا يمكن تشغيل الحملات قبل الاعتماد.', 'The billing setup is waiting for Google approval. Check again later; campaigns cannot turn on before approval.')}</p>}
-      {billingStatus === 'approved_held' && <p>{text('الموافقة معلّقة ولا تجعل وصل الجهة الدافعة بعد. راجع إعدادات الفوترة في Google Ads.', 'Approval is held and does not make Wassel the payer yet. Review Google Ads billing settings.')}</p>}
-      {billingStatus === 'stop_requested' && <p>{text('الخطوة التالية: أنهِ إعداد الدفع النشط من إعدادات الفوترة في Google Ads أو عبر دعم Google. لا تتيح وصل تشغيل أي حملة بعد طلب الإيقاف.', 'Next step: end the active billing setup in Google Ads billing settings or through Google support. Wassel blocks every turn-on after a stop request.')}</p>}
-      {payerMismatch && <p>{text('حساب Google مسدد عبر حساب دفع آخر، وليس حساب وصل المختار. راجع إعدادات الفوترة في Google Ads قبل التشغيل.', 'This Google account is billed to another payments account, not Wassel’s selected account. Review Google Ads billing settings before turn-on.')}</p>}
-      {inactiveApproved && <p>{text('إعداد وصل معتمد لكنه ليس ساري المفعول الآن. راجع تاريخ البداية أو الانتهاء في Google Ads.', 'Wassel’s setup is approved but not currently effective. Review its start or end date in Google Ads.')}</p>}
+      {billingStatus === 'stop_requested'
+        ? <p>{text('الخطوة التالية: أنهِ إعداد الدفع النشط من إعدادات الفوترة في Google Ads أو عبر دعم Google. لا تتيح وصل تشغيل أي حملة بعد طلب الإيقاف.', 'Next step: end the active billing setup in Google Ads billing settings or through Google support. Wassel blocks every turn-on after a stop request.')}</p>
+        : state?.wassel_payer === true
+          ? <p>{text('وصل هي الجهة الدافعة؛ يمكن تشغيل الحملات', 'Wassel is the payer; campaigns can be turned on')}</p>
+          : <>
+            <p>{linkStatus === 'none' ? text('الخطوة التالية: اربط الحساب بمدير وصل، ثم تحقق من الحالة.', 'Next step: link the account to Wassel’s manager, then check its state.')
+              : linkStatus === 'pending' ? text('الخطوة التالية: اقبل دعوة المدير ثم اضغط «تحقق مرة أخرى». لا يصبح الربط نشطاً إلا بعد قراءة Google للحالة.', 'Next step: accept the manager invitation, then choose “Check again”. The link becomes active only after Google reads it back.')
+                : linkStatus === 'refused' ? text('رفضت Google ربط المدير. راجع الدعوة والوصول في Google Ads؛ لا ترسل وصل دعوة أخرى تلقائياً.', 'Google refused the manager link. Review the invitation and access in Google Ads; Wassel does not automatically invite again.')
+                  : linkStatus === 'inactive' ? text('ربط المدير غير نشط. راجع حالته في Google Ads أو تواصل مع الدعم.', 'The manager link is inactive. Review it in Google Ads or contact support.')
+                    : linkStatus === 'failed' ? text('حالة الربط تحتاج مراجعة في Google Ads. اضغط «تحقق مرة أخرى» أو تواصل مع الدعم.', 'The link state needs review in Google Ads. Check again or contact support.')
+                      : ['none', 'failed', 'cancelled'].includes(billingStatus) ? text('الخطوة التالية: أكمل إعداد الدفع ثم تحقق منه قبل تشغيل أي حملة.', 'Next step: complete billing setup and check it before turning on any campaign.')
+                        : text('تحقق من حالة إعداد الدفع قبل تشغيل أي حملة.', 'Check the billing setup state before turning on any campaign.')}</p>
+            {linkStatus === 'active' && billingStatus === 'pending' && <p>{text('إعداد الدفع بانتظار موافقة Google. اضغط «تحقق مرة أخرى» لاحقاً؛ لا يمكن تشغيل الحملات قبل الاعتماد.', 'The billing setup is waiting for Google approval. Check again later; campaigns cannot turn on before approval.')}</p>}
+            {billingStatus === 'approved_held' && <p>{text('الموافقة معلّقة ولا تجعل وصل الجهة الدافعة بعد. راجع إعدادات الفوترة في Google Ads.', 'Approval is held and does not make Wassel the payer yet. Review Google Ads billing settings.')}</p>}
+            {payerMismatch && <p>{text('حساب Google مسدد عبر حساب دفع آخر، وليس حساب وصل المختار. راجع إعدادات الفوترة في Google Ads قبل التشغيل.', 'This Google account is billed to another payments account, not Wassel’s selected account. Review Google Ads billing settings before turn-on.')}</p>}
+            {inactiveApproved && <p>{text('إعداد وصل معتمد لكنه ليس ساري المفعول الآن. راجع تاريخ البداية أو الانتهاء في Google Ads.', 'Wassel’s setup is approved but not currently effective. Review its start or end date in Google Ads.')}</p>}
+          </>}
     </div>
-    {!customerReady && <p className="mt-3 text-sm text-chocolate">{text('اختر حساب Google Ads متصلاً أعلاه قبل إعداد الدفع.', 'Choose a connected Google Ads account above before billing setup.')}</p>}
+    {!customerReady && billingStatus !== 'stop_requested' && <p className="mt-3 text-sm text-chocolate">{text('اختر حساب Google Ads متصلاً أعلاه قبل إعداد الدفع.', 'Choose a connected Google Ads account above before billing setup.')}</p>}
     {state?.detail && !payerMismatch && !inactiveApproved && billingStatus !== 'stop_requested' && <p className="mt-3 text-sm text-chocolate">{text('تحتاج Google مراجعة لهذه الحالة قبل التشغيل.', 'Google needs this state reviewed before a campaign can turn on.')}</p>}
     {error ? <p className="mt-3 rounded-xl bg-[#F6DED8] p-3 text-base text-[#8E2F22]" role="alert">{googleAdsErrorText(error, ar)}</p> : null}
     <div className="google-billing-actions mt-4 flex flex-wrap gap-2">
@@ -108,7 +114,7 @@ export default function GoogleAdsBillingLink({ ar, api = googleAdsApi }: {
       confirmLabel={text('اجعل وصل الجهة الدافعة', 'Make Wassel the payer')} cancelLabel={text('إلغاء', 'Cancel')}
       onClose={() => setConfirm(null)} onConfirm={() => { setConfirm(null); void run('billing_setup'); }} />
     <ConfirmModal open={confirm === 'stop'} busy={busy === 'billing_stop'} title={text('تأكيد إيقاف دفع وصل', 'Confirm stopping Wassel payment')}
-      message={text('ستوقف وصل كل حملاتها على هذا الحساب أولاً. ستزيل إعداد الدفع فقط إذا كان قيد الانتظار أو معتمداً ببداية مستقبلية. الإعداد النشط يحتاج إنهاءه في Google، وتبقى حماية منع التشغيل مسجلة. الإنفاق السابق لا يمكن التراجع عنه.', 'Wassel will pause all its campaigns on this account first. It removes billing setup only when pending or approved with a future start. An active setup must be ended in Google; the turn-on block remains recorded. Past spend cannot be undone.')}
+      message={text('توقف وصل حملاتها وأي حملات خارجها الآن. إذا كان الدفع نشطاً بالفعل، أنهِ إعداد الدفع من إعدادات الفوترة في Google Ads. يبقى الإنفاق الذي حدث بالفعل.', 'Wassel pauses its campaigns and any outside campaigns now. If billing is already active, end it in Google Ads billing settings. Spend that already happened stays.')}
       confirmLabel={text('إيقاف دفع وصل', 'Stop Wassel paying')} cancelLabel={text('إلغاء', 'Cancel')}
       onClose={() => setConfirm(null)} onConfirm={() => { setConfirm(null); void run('billing_stop'); }} />
   </section>;

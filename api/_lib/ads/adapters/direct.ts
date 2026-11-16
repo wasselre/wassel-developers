@@ -24,7 +24,7 @@ export interface DirectTransportResponse {
 
 export type DirectTransport = (request: DirectTransportRequest) => Promise<DirectTransportResponse>;
 export type AdAccountResolver = (externalId: string, ctx: AdsAdapterContext) => Promise<DirectAdAccount>;
-export type AdPlatformPermit = (url: URL, method: string, accountExternalId: string) => Promise<boolean>;
+export type AdPlatformPermit = (url: URL, method: string, accountExternalId: string, body?: Record<string, unknown>) => Promise<boolean>;
 
 export async function defaultDirectTransport(request: DirectTransportRequest): Promise<DirectTransportResponse> {
   const url = new URL(request.url);

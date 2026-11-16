@@ -176,6 +176,8 @@ CREATE TABLE IF NOT EXISTS public.app_google_ads_outside_spend_events (
 );
 CREATE INDEX IF NOT EXISTS app_google_ads_outside_spend_events_created
   ON public.app_google_ads_outside_spend_events(created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS app_google_ads_outside_spend_events_window
+  ON public.app_google_ads_outside_spend_events(customer_id, campaign_id, window_to);
 ALTER TABLE public.app_google_ads_outside_spend_events ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.app_google_ads_outside_spend_events FROM PUBLIC, anon, authenticated;
 GRANT ALL ON public.app_google_ads_outside_spend_events TO service_role;
@@ -209,6 +211,22 @@ BEGIN
   END IF;
   ALTER TABLE public.app_ad_holds ADD COLUMN IF NOT EXISTS early_close_requested_at timestamptz;
   EXECUTE $create$
+CREATE OR REPLACE FUNCTION public.app_ad_hold_request_early_close(p_hold uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $fn$
+DECLARE
+  h public.app_ad_holds;
+BEGIN
+  SELECT * INTO h FROM public.app_ad_holds WHERE id = p_hold FOR UPDATE;
+  IF h.id IS NULL THEN RAISE EXCEPTION 'Ad hold not found' USING ERRCODE = '22023'; END IF;
+  IF h.status <> 'open' THEN RETURN jsonb_build_object('ok', false, 'reason', 'hold_closed'); END IF;
+  UPDATE public.app_ad_holds SET early_close_requested_at = COALESCE(early_close_requested_at, now())
+   WHERE id = h.id AND status = 'open' RETURNING early_close_requested_at INTO h.early_close_requested_at;
+  RETURN jsonb_build_object('ok', true, 'hold_id', h.id, 'early_close_requested_at', h.early_close_requested_at);
+END $fn$;
+  $create$;
+  EXECUTE 'REVOKE ALL ON FUNCTION public.app_ad_hold_request_early_close(uuid) FROM PUBLIC, anon, authenticated';
+  EXECUTE 'GRANT EXECUTE ON FUNCTION public.app_ad_hold_request_early_close(uuid) TO service_role';
+  EXECUTE $create$
 CREATE OR REPLACE FUNCTION public.app_ad_hold_close(p_hold uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $fn$
 DECLARE
@@ -229,7 +247,11 @@ BEGIN
   SELECT COALESCE(sum(s.platform_spend), 0), COALESCE(sum(round(s.platform_spend * h.margin_factor, 2)), 0)
     INTO v_platform_spend, v_cumulative FROM public.app_ad_spend_daily s WHERE s.hold_id = h.id;
   v_cumulative := GREATEST(v_cumulative, h.amount_settled);
-  IF h.early_close_requested_at IS NULL AND (v_platform_spend > 0 OR h.amount_settled > 0)
+  IF h.platform = 'google_ads' AND (h.ends_at IS NULL OR now() < h.ends_at + interval '3 days')
+    AND (h.early_close_requested_at IS NULL OR h.early_close_requested_at + interval '24 hours' > now()) THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'early_close_not_due');
+  END IF;
+  IF (h.platform <> 'google_ads' OR h.early_close_requested_at IS NULL) AND (v_platform_spend > 0 OR h.amount_settled > 0)
     AND (h.ends_at IS NULL OR now() < h.ends_at + interval '3 days') THEN
     RETURN jsonb_build_object('ok', false, 'reason', CASE WHEN h.ends_at IS NULL THEN 'campaign_end_required' ELSE 'close_too_early' END,
       'close_after', h.ends_at + interval '3 days');

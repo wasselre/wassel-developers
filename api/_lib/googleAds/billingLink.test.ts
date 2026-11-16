@@ -6,7 +6,8 @@ import {
   parseManagerLinkId, selectBillingSetup, selectPaymentsAccount, type BillingLinkRow,
 } from './billingLink.js';
 import { chosenGoogleCustomer } from './account.js';
-import { GoogleOutsideSpendError } from './outsideSpend.js';
+import { GoogleOutsideSpendError, type OutsideSpendEvent } from './outsideSpend.js';
+import type { ManagerPauseResult } from './managerPause.js';
 
 vi.mock('../ads/adapters/google.js', async importOriginal => {
   const actual = await importOriginal<typeof import('../ads/adapters/google.js')>();
@@ -29,7 +30,7 @@ const chosen = {
   manager: false, readable: true, mode: 'client_owned' as const,
 };
 
-function fixture() {
+function fixture(campaignObjects: { external_id: string; status?: string }[] = [{ external_id: '42' }]) {
   let row: BillingLinkRow | null = null;
   let linkResults: Record<string, unknown>[] = [];
   let billingResults: Record<string, unknown>[] = [];
@@ -42,7 +43,7 @@ function fixture() {
       builder.select = vi.fn(() => builder);
       builder.eq = vi.fn(() => builder);
       builder.not = vi.fn(() => builder);
-      builder.then = (resolve: (value: unknown) => unknown) => resolve({ data: [{ external_id: '42' }], error: null });
+      builder.then = (resolve: (value: unknown) => unknown) => resolve({ data: campaignObjects, error: null });
       return builder;
     }
     throw new Error(`Unexpected table ${table}`);
@@ -78,10 +79,11 @@ function fixture() {
   });
   const permit = vi.fn(async () => true);
   const runningCheck = vi.fn(async () => {});
-  const pauseCampaigns = vi.fn(async () => {});
-  const service = googleBillingService(db, 'actor', { enabled: () => true, env, transport, token: async () => 'synthetic-manager-token', permit, runningCheck, pauseCampaigns, now: () => NOW });
+  const pauseCampaigns = vi.fn(async (_customerId: string, _externalIds: string[]): Promise<ManagerPauseResult[] | void> => {});
+  const pauseOutsideCampaigns = vi.fn(async (_customerId: string): Promise<OutsideSpendEvent[]> => []);
+  const service = googleBillingService(db, 'actor', { enabled: () => true, env, transport, token: async () => 'synthetic-manager-token', permit, runningCheck, pauseCampaigns, pauseOutsideCampaigns, now: () => NOW });
   return {
-    db, from, rpc, upsert, transport, permit, runningCheck, pauseCampaigns, service,
+    db, from, rpc, upsert, transport, permit, runningCheck, pauseCampaigns, pauseOutsideCampaigns, service,
     setLink: (status: string) => { linkResults = [{ customerClientLink: { clientCustomer: `customers/${CLIENT}`, managerLinkId: '7788', status } }]; },
     setBilling: (status: string, paymentsAccount = RESOURCE, schedule: Record<string, unknown> = {}) => {
       billingResults = [{ billingSetup: { id: '8899', status, paymentsAccount, ...CURRENT_SCHEDULE, ...schedule } }];
@@ -221,10 +223,12 @@ describe('Google manager and payments contracts', () => {
     f.setBilling('PENDING');
     await expect(f.service.stop()).resolves.toMatchObject({ billing_status: 'cancelled' });
     expect(f.pauseCampaigns).toHaveBeenCalledWith(CLIENT, ['42']);
+    expect(f.pauseOutsideCampaigns).toHaveBeenCalledWith(CLIENT);
     const removeIndex = f.transport.mock.calls.findIndex(call => call[0].url.endsWith('/billingSetups:mutate'));
     const remove = f.transport.mock.calls[removeIndex]?.[0];
     expect(remove).toMatchObject({
-      loginCustomerId: MANAGER,
+      url: `https://googleads.googleapis.com/v26/customers/${CLIENT}/billingSetups:mutate`, method: 'POST',
+      token: 'synthetic-manager-token', loginCustomerId: MANAGER,
       body: { operation: { remove: `customers/${CLIENT}/billingSetups/8899` } },
     });
     expect(f.pauseCampaigns.mock.invocationCallOrder[0]).toBeLessThan(f.transport.mock.invocationCallOrder[removeIndex]!);
@@ -239,12 +243,56 @@ describe('Google manager and payments contracts', () => {
     expect(remove?.body).toEqual({ operation: { remove: `customers/${CLIENT}/billingSetups/8899` } });
   });
 
-  it('does not send a billing mutation after an unconfirmed campaign pause', async () => {
+  it('keeps stop_requested, attempts outside campaigns and reports every unconfirmed pause without touching billing again', async () => {
+    const f = fixture([{ external_id: '41', status: 'ENABLED' }, { external_id: '42', status: 'PAUSED' }]);
+    f.setLink('ACTIVE');
+    f.setBilling('PENDING');
+    f.pauseCampaigns.mockResolvedValueOnce([
+      { externalId: '41', state: 'unknown', detail: 'documented fake unclear pause' },
+      { externalId: '42', state: 'confirmed' },
+    ]);
+    f.pauseOutsideCampaigns.mockResolvedValueOnce([{
+      customer_id: CLIENT, campaign_id: '99', campaign_name: 'Direct campaign', cost_micros: '0',
+      window_from: '2026-10-18', window_to: '2026-11-16', clears_on: '2026-11-16', paused: false,
+      detail: 'Manager pause was not confirmed.',
+    }]);
+    await expect(f.service.stop()).rejects.toMatchObject({
+      status: 409, code: 'pause_unconfirmed', extra: {
+        hold_kept: true,
+        campaigns: [
+          { external_id: '41', name: '41', source: 'wassel' },
+          { external_id: '99', name: 'Direct campaign', source: 'outside' },
+        ],
+      },
+    });
+    expect(f.pauseCampaigns).toHaveBeenCalledWith(CLIENT, ['41', '42']);
+    expect(f.pauseOutsideCampaigns).toHaveBeenCalledWith(CLIENT);
+    expect(f.upsert).toHaveBeenLastCalledWith(expect.objectContaining({ billing_status: 'stop_requested' }), { onConflict: 'customer_id' });
+    expect(f.transport.mock.calls.filter(call => call[0].body?.query === billingSetupQuery)).toHaveLength(1);
+    expect(f.transport.mock.calls.some(call => call[0].url.endsWith('/billingSetups:mutate'))).toBe(false);
+  });
+
+  it('skips ended, removed and ending campaigns but still pauses outside campaigns', async () => {
+    const f = fixture([
+      { external_id: '40', status: 'ENDED' }, { external_id: '41', status: 'REMOVED' }, { external_id: '42', status: 'ending' },
+    ]);
+    f.setLink('ACTIVE');
+    f.setBilling('PENDING');
+    await expect(f.service.stop()).resolves.toMatchObject({ billing_status: 'cancelled' });
+    expect(f.pauseCampaigns).not.toHaveBeenCalled();
+    expect(f.pauseOutsideCampaigns).toHaveBeenCalledWith(CLIENT);
+  });
+
+  it('reports unconfirmed pause ids even when the outside campaign read also fails', async () => {
     const f = fixture();
     f.setLink('ACTIVE');
     f.setBilling('PENDING');
-    f.pauseCampaigns.mockRejectedValueOnce(new Error('documented fake pause failure'));
-    await expect(f.service.stop()).rejects.toThrow('documented fake pause failure');
+    f.pauseCampaigns.mockResolvedValueOnce([{ externalId: '42', state: 'unknown' }]);
+    f.pauseOutsideCampaigns.mockRejectedValueOnce(new Error('documented fake outside read failure'));
+    await expect(f.service.stop()).rejects.toMatchObject({
+      code: 'pause_unconfirmed', extra: { campaigns: [{ external_id: '42', name: '42', source: 'wassel' }] },
+    });
+    expect(f.upsert).toHaveBeenLastCalledWith(expect.objectContaining({ billing_status: 'stop_requested' }), { onConflict: 'customer_id' });
     expect(f.transport.mock.calls.some(call => call[0].url.endsWith('/billingSetups:mutate'))).toBe(false);
   });
 

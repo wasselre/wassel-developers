@@ -103,18 +103,29 @@ enabling the billing switch is a separately reviewed capability change.
    read from the hold's opening Riyadh day through today returns zero cost. Recheck upserts those rows either way.
    Positive spend keeps the hold and runs normal settlement. A previously ENABLED campaign never releases its hold
    merely because settlement has not run. An unclear read or failed cancellation keeps the hold.
-9. **End early and return unused money.** `end_campaign` requires confirmation and `campaigns.push`. It records the
-   local `ending` state, requires a confirmed pause, performs the outside-spend check and full spend sync, marks the
-   hold with `early_close_requested_at`, calls the existing `closeHold` RPC, and only then records durable `ENDED`.
-   An unclear pause stops the sequence and keeps the hold; sync, marker or close failures also keep it. `ending` and
+9. **End early and return unused money.** `end_campaign` requires confirmation and `campaigns.push`. After a confirmed
+   pause it sets the service-role-only, idempotent `early_close_requested_at` marker, performs the outside-spend check
+   and full spend sync, and records durable `ending`. It does not close the hold in this action. An unclear pause stops
+   before the marker or sync; a later failure keeps the hold and best-effort durable `ending` state. `ending` and
    `ENDED` cannot be activated, and PAUSED/ENABLED provider readbacks cannot reopen them. They are Wassel workflow
    states, not claimed Google status values.
+
+   `closeDueHolds` selects a marked open hold after 24 hours, syncs Google's latest reported cost with recursive closing
+   disabled, then calls `app_ad_hold_close`; cost reported after the pause but before that close is therefore settled.
+   Before 24 hours the RPC returns `early_close_not_due` without changing the hold. A successful Google close records
+   durable `ENDED`. Holds closing normally after their end plus three days behave as before, including Meta.
 10. **Stop Wassel paying.** The operator action needs `ads.wassel_billing_setup` and confirmation. It remains
-    available for the selected readable client-owned customer after client-token revocation. It first pauses all
-    registered Wassel campaigns using the manager fallback, then re-reads the raw BillingSetup. A PENDING setup or an
-    APPROVED setup whose start is in the future is removed with the documented
-    `{operation:{remove:"customers/{CLIENT}/billingSetups/{ID}"}}` body, and the returned resource must match.
-    Billing mutations still require a connected chosen customer.
+    available for the selected readable client-owned customer after client-token revocation. It skips ENDED, REMOVED
+    and confirmed-paused `ending` Wassel campaigns, pauses every other registered Wassel campaign through the dedicated
+    manager helper, and also finds, pauses and audits every ENABLED outside campaign. One unconfirmed pause does not
+    prevent the other attempts. Wassel saves sticky `stop_requested` and reports the unconfirmed campaign ids/names;
+    it does not read or mutate BillingSetup after that failure.
+
+    After all pauses are confirmed, Wassel re-reads the raw BillingSetup. A PENDING setup or an APPROVED setup whose
+    start is in the future is removed with the documented
+    `{operation:{remove:"customers/{CLIENT}/billingSetups/{ID}"}}` body, manager token and explicit
+    `login-customer-id: {MANAGER}`; the returned resource must match. Billing mutations still require a connected
+    chosen customer.
 
     For an active APPROVED setup, **NOT IN DOCS: an API operation that terminates it**. Wassel sends no invented
     termination call, records sticky `stop_requested`, blocks all subsequent turn-on/setup attempts, and tells the
@@ -175,7 +186,7 @@ The UI translates these into plain Arabic and English; unknown codes get a non-r
   `enable_unconfirmed`, `pause_unconfirmed`, `early_close_failed`, `preflight_blocked`.
 - Holds/settlement: `hold_required`, `hold_closed`, `hold_not_found`, `hold_unavailable`, `wallet_insufficient`,
   `wallet_unavailable`, `campaign_binding_required`, `invalid_lifetime_budget`, `campaign_end_required`,
-  `close_too_early`, `invalid_daily_spend`, `insights_unavailable`.
+  `close_too_early`, `early_close_not_due`, `invalid_daily_spend`, `insights_unavailable`.
 - Request/access/module: `invalid_request`, `invalid_json`, `body_too_large`, `invalid_route`,
   `method_not_allowed`, `sign_in_required`, `permission_required`, `backend_unavailable`, `network`,
   `MODULE_NOT_IN_PLAN` / `module_not_in_plan`, `MODULE_STATE_UNAVAILABLE`. Batch sync records `sync_failed` for an
@@ -196,6 +207,7 @@ The UI translates these into plain Arabic and English; unknown codes get a non-r
   hosts/methods/ids, additional path segments and `:moveManagerLink` are refused.
 - There is deliberately no cron or schedule: the person presses **Update numbers**. A future scheduler needs its own
   reviewed capability. No external service, migration, scheduler or deployment is activated by this code.
+- **Owner decision required before the billing switch goes on:** who pays outside spend that already happened.
 - Owner inputs before any live trial: satisfy the hard release precondition; obtain Google's account-budget answer;
   approve final fee wording/VAT treatment; supply the manager and existing SAR payments account, manager user's OAuth
   credentials/access, connected chosen client customer, funded/test wallet configuration and reviewed terms; apply

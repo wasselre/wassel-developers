@@ -114,15 +114,30 @@ describe('B20 fee notice and B18 billing-link persistence', () => {
     });
   });
 
-  it('requires an explicit early-close marker before releasing a spent hold before its end', async () => {
+  it('deduplicates outside-spend events by customer, campaign and window end', async () => {
+    const values = ['1234567890', '3003', 'Repeated outside campaign', '2026-10-19', '2026-11-17', '2026-12-17'];
+    await db.query(`insert into app_google_ads_outside_spend_events(
+        customer_id,campaign_id,campaign_name,cost_micros,window_from,window_to,clears_on,paused,detail)
+      values ($1,$2,$3,1000000,$4,$5,$6,false,'First synthetic observation')`, values);
+    await db.query(`insert into app_google_ads_outside_spend_events(
+        customer_id,campaign_id,campaign_name,cost_micros,window_from,window_to,clears_on,paused,detail)
+      values ($1,$2,$3,2000000,$4,$5,$6,true,'Latest synthetic observation')
+      on conflict (customer_id,campaign_id,window_to) do update
+      set cost_micros=excluded.cost_micros,paused=excluded.paused,detail=excluded.detail`, values);
+    const rows = await q(`select * from app_google_ads_outside_spend_events where campaign_id='3003'`);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ cost_micros: '2000000', paused: true, detail: 'Latest synthetic observation' });
+  });
+
+  it('waits 24 hours after an idempotent early-close request and settles late Google spend before release', async () => {
     await db.exec(`
       CREATE FUNCTION public.app_wallet_hold_settle(p_ref text,p_settled_total_sar numeric,p_final boolean,p_meta jsonb)
       RETURNS jsonb LANGUAGE plpgsql AS $$ BEGIN
-        RETURN jsonb_build_object('ok',true,'settled_sar',p_settled_total_sar,'released_sar',117,'mode','shadow');
+        RETURN jsonb_build_object('ok',true,'settled_sar',p_settled_total_sar,'released_sar',130-p_settled_total_sar,'mode','shadow');
       END $$;
       CREATE FUNCTION public.app_wallet_hold_release(p_ref text,p_reason text)
       RETURNS jsonb LANGUAGE plpgsql AS $$ BEGIN
-        RETURN jsonb_build_object('ok',true,'released_sar',117,'mode','shadow');
+        RETURN jsonb_build_object('ok',true,'released_sar',130,'mode','shadow');
       END $$;
     `);
     const [hold] = await q(`insert into public.app_ad_holds(
@@ -130,10 +145,32 @@ describe('B20 fee notice and B18 billing-link persistence', () => {
       values ('google_ads','early-close',100,'2099-01-01T00:00:00Z',130,13,'synthetic-hold','shadow','open') returning *`);
     await db.query(`insert into public.app_ad_spend_daily(hold_id,day,platform_spend,fee,amount_settled,impressions,clicks,settled_at)
       values ($1,'2026-11-17',10,3,13,100,10,now())`, [hold.id]);
-    expect(await service(() => call('app_ad_hold_close', hold.id))).toMatchObject({ ok: false, reason: 'close_too_early' });
+    await as(U.manager, async () => {
+      await expect(call('app_ad_hold_request_early_close', hold.id)).rejects.toThrow(/permission denied/);
+    });
+    expect(await service(() => call('app_ad_hold_close', hold.id))).toMatchObject({ ok: false, reason: 'early_close_not_due' });
+    const marked = await service(() => call('app_ad_hold_request_early_close', hold.id));
+    expect(marked).toMatchObject({ ok: true, hold_id: hold.id });
+    expect(await service(() => call('app_ad_hold_request_early_close', hold.id))).toMatchObject({
+      ok: true, early_close_requested_at: marked.early_close_requested_at,
+    });
+    await db.query(`insert into public.app_ad_spend_daily(hold_id,day,platform_spend,fee,amount_settled,impressions,clicks,settled_at)
+      values ($1,'2026-11-18',5,1.5,6.5,50,5,now())`, [hold.id]);
+    expect(await service(() => call('app_ad_hold_close', hold.id))).toMatchObject({ ok: false, reason: 'early_close_not_due' });
     expect(await scalar(`select status from public.app_ad_holds where id=$1`, [hold.id])).toBe('open');
-    await db.query(`update public.app_ad_holds set early_close_requested_at=now() where id=$1`, [hold.id]);
-    expect(await service(() => call('app_ad_hold_close', hold.id))).toMatchObject({ ok: true, total_settled: 13, released_sar: 117 });
+    expect(Number(await scalar(`select amount_settled from public.app_ad_holds where id=$1`, [hold.id]))).toBe(13);
+    await db.query(`update public.app_ad_holds set early_close_requested_at=now()-interval '24 hours' where id=$1`, [hold.id]);
+    expect(await service(() => call('app_ad_hold_close', hold.id))).toMatchObject({ ok: true, total_settled: 19.5, released_sar: 110.5 });
     expect(await scalar(`select status from public.app_ad_holds where id=$1`, [hold.id])).toBe('closed');
+    expect(Number(await scalar(`select amount_settled from public.app_ad_holds where id=$1`, [hold.id]))).toBe(19.5);
+    expect(await service(() => call('app_ad_hold_request_early_close', hold.id))).toMatchObject({ ok: false, reason: 'hold_closed' });
+
+    const [meta] = await q(`insert into public.app_ad_holds(
+        platform,campaign_ref,lifetime_budget,ends_at,amount_held,amount_settled,wallet_hold_ref,wallet_mode,status,early_close_requested_at)
+      values ('meta','meta-early-marker',100,'2099-01-01T00:00:00Z',130,13,'synthetic-meta-hold','shadow','open',now()-interval '25 hours') returning *`);
+    await db.query(`insert into public.app_ad_spend_daily(hold_id,day,platform_spend,fee,amount_settled,impressions,clicks,settled_at)
+      values ($1,'2026-11-17',10,3,13,100,10,now())`, [meta.id]);
+    expect(await service(() => call('app_ad_hold_close', meta.id))).toMatchObject({ ok: false, reason: 'close_too_early' });
+    expect(await scalar(`select status from public.app_ad_holds where id=$1`, [meta.id])).toBe('open');
   });
 });

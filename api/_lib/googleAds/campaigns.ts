@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createGoogleAdsAdapter, googleAdsTransport, type GoogleAdsAdapter, type GoogleTransport } from '../ads/adapters/google.js';
 import { record, type AdPlatformPermit } from '../ads/adapters/direct.js';
-import { beforeActivate, cancelHold, closeHold, type BillingHold } from '../ads/billing.js';
+import { beforeActivate, cancelHold, requestEarlyClose, type BillingHold } from '../ads/billing.js';
 import { googleCampaignsEnabled, googleWasselBillingEnabled } from '../../../src/lib/isolation/googleAdsWasselPays.js';
 import { adsFeeNoticeEnabled } from '../../../src/lib/isolation/adsFeeNotice.js';
 import { readFeeNotice, type FeeNoticeState } from '../feeNotice/http.js';
@@ -39,7 +39,7 @@ export interface CampaignOptions extends OutsideSpendOptions {
   requirePayer?: () => Promise<unknown>;
   beforeActivate?: typeof beforeActivate;
   cancelHold?: typeof cancelHold;
-  closeHold?: typeof closeHold;
+  requestEarlyClose?: typeof requestEarlyClose;
   settle?: SyncOptions['settle'];
   close?: SyncOptions['close'];
   transport?: GoogleTransport;
@@ -58,7 +58,7 @@ function runtime(options: CampaignOptions) {
     payerEnabled: options.payerEnabled ?? googleWasselBillingEnabled,
     before: options.beforeActivate ?? beforeActivate,
     cancel: options.cancelHold ?? cancelHold,
-    earlyClose: options.closeHold ?? closeHold,
+    requestEarlyClose: options.requestEarlyClose ?? requestEarlyClose,
     outside: options.outsideCheck ?? checkGoogleOutsideSpend,
     transport: options.transport ?? googleAdsTransport,
     now: options.now ?? Date.now,
@@ -175,37 +175,29 @@ export async function endGoogleCampaign(db: SupabaseClient, actorId: string, ext
   const object = await campaignObject(db, externalId);
   if (object.status === 'ENDED') return { state: 'confirmed', status: 'ENDED', external_id: externalId, already_ended: true };
   if (!['PAUSED', 'ENABLED', 'ending'].includes(String(object.status))) throw new GoogleCampaignError(409, 'campaign_state_unclear', { hold_kept: true });
-  if (object.status !== 'ending') await setCampaignStatus(db, String(object.request_key), 'ending');
-  let paused;
-  try { paused = await deps.adapter.pause(externalId, { db, actorId, level: 'campaign' }); }
-  catch (error) {
-    try { await setCampaignStatus(db, String(object.request_key), 'ending'); } catch { /* The original pause failure remains authoritative. */ }
+  const paused = await deps.adapter.pause(externalId, { db, actorId, level: 'campaign' });
+  if (paused.state !== 'confirmed') throw new GoogleCampaignError(409, 'pause_unconfirmed', { hold_kept: true });
+  try {
+    const { data: hold, error } = await db.from('app_ad_holds').select('id,external_campaign_id,opened_at,status')
+      .eq('platform', 'google_ads').eq('campaign_ref', String(object.campaign_ref)).eq('external_campaign_id', externalId).maybeSingle();
+    if (error) throw new GoogleCampaignError(503, 'hold_unavailable', { hold_kept: true });
+    if (!hold) {
+      await setCampaignStatus(db, String(object.request_key), 'ENDED');
+      return { state: 'confirmed', status: 'ENDED', external_id: externalId, hold_closed: false };
+    }
+    if (hold.status === 'open') {
+      const marked = await deps.requestEarlyClose(db, String(hold.id));
+      if (marked.ok !== true) throw new GoogleCampaignError(503, 'early_close_failed', { hold_kept: true });
+      await syncHold(db, actorId, hold, { ...options, fromHoldStart: true, checkOutside: true, close: async () => [] });
+      await setCampaignStatus(db, String(object.request_key), 'ending');
+      return { state: 'confirmed', status: 'ending', external_id: externalId, hold_closed: false };
+    }
+    await setCampaignStatus(db, String(object.request_key), 'ENDED');
+    return { state: 'confirmed', status: 'ENDED', external_id: externalId, hold_closed: true, released_sar: 0 };
+  } catch (error) {
+    try { await setCampaignStatus(db, String(object.request_key), 'ending'); } catch { /* The original failure remains authoritative. */ }
     throw error;
   }
-  if (paused.state !== 'confirmed') {
-    await setCampaignStatus(db, String(object.request_key), 'ending');
-    throw new GoogleCampaignError(409, 'pause_unconfirmed', { hold_kept: true });
-  }
-  await setCampaignStatus(db, String(object.request_key), 'ending');
-  const { data: hold, error } = await db.from('app_ad_holds').select('id,external_campaign_id,opened_at,status')
-    .eq('platform', 'google_ads').eq('campaign_ref', String(object.campaign_ref)).eq('external_campaign_id', externalId).maybeSingle();
-  if (error) throw new GoogleCampaignError(503, 'hold_unavailable', { hold_kept: true });
-  if (!hold) {
-    await setCampaignStatus(db, String(object.request_key), 'ENDED');
-    return { state: 'confirmed', status: 'ENDED', external_id: externalId, hold_closed: false };
-  }
-  if (hold.status === 'open') {
-    await syncHold(db, actorId, hold, { ...options, fromHoldStart: true, checkOutside: true });
-    const { data: marked, error: markError } = await db.from('app_ad_holds')
-      .update({ early_close_requested_at: new Date(deps.now()).toISOString() }).eq('id', String(hold.id)).select('id').maybeSingle();
-    if (markError || !marked) throw new GoogleCampaignError(503, 'early_close_failed', { hold_kept: true });
-    const closed = await deps.earlyClose(db, String(hold.id));
-    if (closed.ok !== true) throw new GoogleCampaignError(409, String(closed.reason ?? 'early_close_failed'), { hold_kept: true });
-    await setCampaignStatus(db, String(object.request_key), 'ENDED');
-    return { state: 'confirmed', status: 'ENDED', external_id: externalId, hold_closed: true, released_sar: Number(closed.released_sar ?? 0) };
-  }
-  await setCampaignStatus(db, String(object.request_key), 'ENDED');
-  return { state: 'confirmed', status: 'ENDED', external_id: externalId, hold_closed: true, released_sar: 0 };
 }
 
 export async function recheckGoogleCampaign(db: SupabaseClient, actorId: string, externalId: string, options: CampaignOptions = {}) {

@@ -84,7 +84,7 @@ function fixture(state: Parameters<typeof database>[0] = {}) {
   const requirePayer = vi.fn(async () => { events.push('payer'); });
   const beforeActivate = vi.fn(async () => { events.push('hold'); return { ok: true as const, holdId: 'hold-1', amountHeld: 130, required: true, mode: 'wallet' }; });
   const cancelHold = vi.fn(async () => { events.push('cancel'); return { ok: true }; });
-  const closeHold = vi.fn(async () => { events.push('early-close'); return { ok: true, released_sar: 50 }; });
+  const requestEarlyClose = vi.fn(async () => { events.push('early-marker'); return { ok: true, early_close_requested_at: '2026-11-16T21:30:00.000Z' }; });
   const settle = vi.fn(async () => []);
   const close = vi.fn(async () => []);
   const readFee = vi.fn(async () => {
@@ -97,9 +97,9 @@ function fixture(state: Parameters<typeof database>[0] = {}) {
   });
   const options = {
     enabled: () => true, adapter, feeEnabled: () => true, readFee, payerEnabled: () => true, requirePayer,
-    beforeActivate, cancelHold, closeHold, settle, close, transport, permit: async () => true, now: () => Date.parse('2026-11-16T21:30:00Z'),
+    beforeActivate, cancelHold, requestEarlyClose, settle, close, transport, permit: async () => true, now: () => Date.parse('2026-11-16T21:30:00Z'),
   };
-  return { ...d, events, adapter, changeStatus, createPaused, readStatus, readSpend, pause, requirePayer, beforeActivate, cancelHold, closeHold, settle, close, readFee, transport, options };
+  return { ...d, events, adapter, changeStatus, createPaused, readStatus, readSpend, pause, requirePayer, beforeActivate, cancelHold, requestEarlyClose, settle, close, readFee, transport, options };
 }
 
 beforeEach(() => {
@@ -313,41 +313,43 @@ describe('Google campaign recheck and early ending', () => {
     await expect(recheckGoogleCampaign(f.db, 'actor', '42', f.options)).resolves.toMatchObject({ hold_released: false, hold_kept: true });
   });
 
-  it('pauses, syncs real spend, marks and closes the hold early, then leaves a durable ENDED state', async () => {
+  it('pauses, marks early close and syncs real spend, then leaves durable ending without closing', async () => {
     const f = fixture({ status: 'ENABLED' });
     f.pause.mockImplementationOnce(async () => { f.events.push('pause'); return { state: 'confirmed' }; });
     f.readSpend.mockResolvedValueOnce([{ day: '2026-11-16', spend: 1.25, impressions: 10, clicks: 2, currency: 'SAR' }]);
     f.settle.mockImplementationOnce(async () => { f.events.push('settle'); return []; });
     await expect(endGoogleCampaign(f.db, 'actor', '42', f.options)).resolves.toMatchObject({
-      state: 'confirmed', status: 'ENDED', hold_closed: true, released_sar: 50,
+      state: 'confirmed', status: 'ending', hold_closed: false,
     });
-    expect(f.events.indexOf('pause')).toBeLessThan(f.events.indexOf('settle'));
-    expect(f.events.indexOf('settle')).toBeLessThan(f.events.indexOf('early-close'));
-    expect(f.closeHold).toHaveBeenCalledWith(f.db, 'hold-1');
-    expect(f.updates).toContainEqual({ table: 'app_ad_holds', patch: { early_close_requested_at: '2026-11-16T21:30:00.000Z' } });
-    expect(f.updates.at(-1)).toEqual({ table: 'app_ad_platform_objects', patch: { status: 'ENDED' } });
+    expect(f.events).toEqual(['pause', 'early-marker', 'outside', 'settle']);
+    expect(f.requestEarlyClose).toHaveBeenCalledWith(f.db, 'hold-1');
+    expect(f.close).not.toHaveBeenCalled();
+    expect(f.rpc).not.toHaveBeenCalledWith('app_ad_hold_close', expect.anything());
+    expect(f.updates.at(-1)).toEqual({ table: 'app_ad_platform_objects', patch: { status: 'ending' } });
     expect(f.beforeActivate).not.toHaveBeenCalled();
     expect(f.changeStatus).not.toHaveBeenCalled();
   });
 
-  it('stops before sync or early close when pause is unclear and keeps the hold', async () => {
+  it('stops before the marker or sync when pause is unclear and leaves campaign state unchanged', async () => {
     const f = fixture({ status: 'ENABLED' });
     const pause = vi.fn(async () => ({ state: 'unknown' as const, detail: 'documented fake unclear pause' }));
     f.options.adapter = { ...f.adapter, pause } as GoogleAdsAdapter;
     await expect(endGoogleCampaign(f.db, 'actor', '42', f.options)).rejects.toMatchObject({
       status: 409, code: 'pause_unconfirmed', extra: { hold_kept: true },
     });
+    expect(f.requestEarlyClose).not.toHaveBeenCalled();
     expect(f.readSpend).not.toHaveBeenCalled();
     expect(f.settle).not.toHaveBeenCalled();
-    expect(f.closeHold).not.toHaveBeenCalled();
-    expect(f.updates.at(-1)).toEqual({ table: 'app_ad_platform_objects', patch: { status: 'ending' } });
+    expect(f.close).not.toHaveBeenCalled();
+    expect(f.updates).toEqual([]);
   });
 
-  it('keeps an ending campaign and its hold when settlement fails', async () => {
+  it('keeps an ending campaign and its hold when settlement fails after the marker', async () => {
     const f = fixture();
     f.readSpend.mockRejectedValueOnce(new Error('documented fake spend failure'));
     await expect(endGoogleCampaign(f.db, 'actor', '42', f.options)).rejects.toThrow('documented fake spend failure');
-    expect(f.closeHold).not.toHaveBeenCalled();
+    expect(f.requestEarlyClose).toHaveBeenCalledWith(f.db, 'hold-1');
+    expect(f.close).not.toHaveBeenCalled();
     expect(f.updates.at(-1)).toEqual({ table: 'app_ad_platform_objects', patch: { status: 'ending' } });
   });
 

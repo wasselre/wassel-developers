@@ -47,9 +47,9 @@ function fixture() {
   } satisfies Pick<GoogleAdsApi, 'billing' | 'billingLink' | 'billingSetup' | 'billingStop' | 'billingRecheck'>;
   return { api };
 }
-async function render(api: ReturnType<typeof fixture>['api']) {
+async function render(api: ReturnType<typeof fixture>['api'], ar = true) {
   let renderer!: ReactTestRenderer;
-  await act(async () => { renderer = create(<GoogleAdsBillingLink ar api={api} />); });
+  await act(async () => { renderer = create(<GoogleAdsBillingLink ar={ar} api={api} />); });
   return renderer;
 }
 
@@ -133,18 +133,59 @@ describe('Google Wassel billing link panel', () => {
     expect(all(renderer)).not.toContain('another payments account');
   });
 
-  it('confirms stopping even after the selected customer is disconnected', async () => {
+  it('shows the payer-ready next step only when Wassel really is the payer', async () => {
+    const f = fixture();
+    const ready = view();
+    ready.billing!.billing_status = 'approved';
+    ready.billing!.wassel_payer = true;
+    f.api.billing.mockResolvedValue(ready);
+    const renderer = await render(f.api);
+    expect(all(renderer)).toContain('وصل هي الجهة الدافعة؛ يمكن تشغيل الحملات');
+    expect(all(renderer)).not.toContain('أكمل إعداد الدفع');
+  });
+
+  it('limits complete-billing guidance to none, failed or cancelled states', async () => {
+    for (const status of ['none', 'failed', 'cancelled', 'pending', 'approved_held'] as const) {
+      const f = fixture();
+      const next = view();
+      next.billing!.billing_status = status;
+      f.api.billing.mockResolvedValue(next);
+      const renderer = await render(f.api);
+      if (['none', 'failed', 'cancelled'].includes(status)) expect(all(renderer)).toContain('أكمل إعداد الدفع');
+      else expect(all(renderer)).not.toContain('أكمل إعداد الدفع');
+    }
+  });
+
+  it('shows only the stop next step after a stop request, without mismatch or generic guidance', async () => {
     const f = fixture();
     const stopped = view();
-    stopped.customer!.connected = false;
-    stopped.billing!.billing_status = 'approved';
+    stopped.billing!.billing_status = 'stop_requested';
+    stopped.billing!.detail = 'The account is billed to another payments account.';
     f.api.billing.mockResolvedValue(stopped);
     const renderer = await render(f.api);
-    expect(renderer.root.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('تحقق مرة أخرى'))).toEqual([]);
-    await act(async () => { button(renderer, 'إيقاف دفع وصل').props.onClick(); });
-    expect(f.api.billingStop).not.toHaveBeenCalled();
-    expect(all(renderer)).toContain('ستوقف وصل كل حملاتها على هذا الحساب أولاً');
-    await act(async () => { dialogButton(renderer, 'إيقاف دفع وصل').props.onClick(); });
-    expect(f.api.billingStop).toHaveBeenCalledOnce();
+    expect(all(renderer)).toContain('الخطوة التالية: أنهِ إعداد الدفع النشط من إعدادات الفوترة في Google Ads أو عبر دعم Google. لا تتيح وصل تشغيل أي حملة بعد طلب الإيقاف.');
+    expect(all(renderer)).not.toContain('أكمل إعداد الدفع');
+    expect(all(renderer)).not.toContain('تحقق من حالة إعداد الدفع');
+    expect(all(renderer)).not.toContain('حساب Google مسدد عبر حساب دفع آخر');
+  });
+
+  it('confirms stopping in exactly three plain sentences in Arabic and English', async () => {
+    for (const ar of [true, false]) {
+      const f = fixture();
+      const stopped = view();
+      stopped.customer!.connected = false;
+      stopped.billing!.billing_status = 'approved';
+      f.api.billing.mockResolvedValue(stopped);
+      const renderer = await render(f.api, ar);
+      expect(renderer.root.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes(ar ? 'تحقق مرة أخرى' : 'Check again'))).toEqual([]);
+      await act(async () => { button(renderer, ar ? 'إيقاف دفع وصل' : 'Stop Wassel paying').props.onClick(); });
+      expect(f.api.billingStop).not.toHaveBeenCalled();
+      const message = renderer.root.find(node => node.props.role === 'dialog').findByType('p');
+      expect(textOf(message as unknown as Node)).toBe(ar
+        ? 'توقف وصل حملاتها وأي حملات خارجها الآن. إذا كان الدفع نشطاً بالفعل، أنهِ إعداد الدفع من إعدادات الفوترة في Google Ads. يبقى الإنفاق الذي حدث بالفعل.'
+        : 'Wassel pauses its campaigns and any outside campaigns now. If billing is already active, end it in Google Ads billing settings. Spend that already happened stays.');
+      await act(async () => { dialogButton(renderer, ar ? 'إيقاف دفع وصل' : 'Stop Wassel paying').props.onClick(); });
+      expect(f.api.billingStop).toHaveBeenCalledOnce();
+    }
   });
 });

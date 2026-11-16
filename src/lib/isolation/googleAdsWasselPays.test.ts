@@ -112,16 +112,31 @@ describe('Google Wassel-pays exact egress permits', () => {
     expect(chosen).not.toHaveBeenCalled();
   });
 
-  it('allows manager fallback only for the active linked customer search and campaign pause paths', async () => {
+  it('allows manager fallback search without a body and only an exact PAUSED campaign mutation', async () => {
     const active = vi.fn(async () => true);
-    for (const path of ['/v26/customers/123456789012/googleAds:search', '/v26/customers/123456789012/campaigns:mutate']) {
-      await expect(permitsGoogleAdsManagerFallback(url(path), 'POST', '123456789012', active, env, config)).resolves.toBe(true);
+    const customer = '123456789012';
+    const pause = { operations: [{ update: { resourceName: `customers/${customer}/campaigns/42`, status: 'PAUSED' }, updateMask: 'status' }] };
+    await expect(permitsGoogleAdsManagerFallback(url(`/v26/customers/${customer}/googleAds:search`), 'POST', customer, active, env, config)).resolves.toBe(true);
+    await expect(permitsGoogleAdsManagerFallback(url(`/v26/customers/${customer}/campaigns:mutate`), 'POST', customer, active, env, config, pause)).resolves.toBe(true);
+    await expect(permitsGoogleAdsManagerFallback(url(`/v26/customers/${customer}/campaigns:mutate`), 'POST', customer, active, env, config)).resolves.toBe(false);
+
+    const invalid = [
+      { operations: [{ update: { resourceName: `customers/${customer}/campaigns/42`, status: 'ENABLED' }, updateMask: 'status' }] },
+      { operations: [{ update: { resourceName: `customers/${customer}/campaigns/42`, status: 'PAUSED', name: 'Renamed' }, updateMask: 'status' }] },
+      { operations: [{ update: { resourceName: `customers/${customer}/campaigns/42`, status: 'PAUSED', campaignBudget: 'customers/123456789012/campaignBudgets/7' }, updateMask: 'status' }] },
+      { operations: [{ update: { resourceName: 'customers/999999999999/campaigns/42', status: 'PAUSED' }, updateMask: 'status' }] },
+      { operations: [{ update: { resourceName: `customers/${customer}/campaigns/42`, status: 'PAUSED' }, updateMask: 'status', create: {} }] },
+      { operations: pause.operations, validateOnly: true },
+      { operations: [{ update: { resourceName: `customers/${customer}/campaigns/42`, status: 'PAUSED' }, updateMask: 'status,name' }] },
+    ];
+    for (const body of invalid) {
+      await expect(permitsGoogleAdsManagerFallback(url(`/v26/customers/${customer}/campaigns:mutate`), 'POST', customer, active, env, config, body)).resolves.toBe(false);
     }
-    await expect(permitsGoogleAdsManagerFallback(url('/v26/customers/999999999999/googleAds:search'), 'POST', '123456789012', active, env, config)).resolves.toBe(false);
-    await expect(permitsGoogleAdsManagerFallback(url('/v26/customers/123456789012/billingSetups:mutate'), 'POST', '123456789012', active, env, config)).resolves.toBe(false);
-    await expect(permitsGoogleAdsManagerFallback(url('/v26/customers/123456789012/googleAds:search?x=1'), 'POST', '123456789012', active, env, config)).resolves.toBe(false);
-    await expect(permitsGoogleAdsManagerFallback(url('/v26/customers/123456789012/googleAds:search'), 'GET', '123456789012', active, env, config)).resolves.toBe(false);
-    await expect(permitsGoogleAdsManagerFallback(url('/v26/customers/123456789012/googleAds:search'), 'POST', '123456789012', async () => false, env, config)).resolves.toBe(false);
-    await expect(permitsGoogleAdsManagerFallback(url('/v26/customers/123456789012/googleAds:search'), 'POST', '123456789012', active, env, googleAdsWasselPaysCapability)).resolves.toBe(false);
+    await expect(permitsGoogleAdsManagerFallback(url('/v26/customers/999999999999/googleAds:search'), 'POST', customer, active, env, config)).resolves.toBe(false);
+    await expect(permitsGoogleAdsManagerFallback(url(`/v26/customers/${customer}/billingSetups:mutate`), 'POST', customer, active, env, config)).resolves.toBe(false);
+    await expect(permitsGoogleAdsManagerFallback(url(`/v26/customers/${customer}/googleAds:search?x=1`), 'POST', customer, active, env, config)).resolves.toBe(false);
+    await expect(permitsGoogleAdsManagerFallback(url(`/v26/customers/${customer}/googleAds:search`), 'GET', customer, active, env, config)).resolves.toBe(false);
+    await expect(permitsGoogleAdsManagerFallback(url(`/v26/customers/${customer}/googleAds:search`), 'POST', customer, async () => false, env, config)).resolves.toBe(false);
+    await expect(permitsGoogleAdsManagerFallback(url(`/v26/customers/${customer}/campaigns:mutate`), 'POST', customer, active, env, googleAdsWasselPaysCapability, pause)).resolves.toBe(false);
   });
 });

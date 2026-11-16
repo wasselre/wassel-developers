@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GoogleRequestError, type GoogleAdsApi, type GoogleCampaignsView, type GoogleFeeNotice } from '@/lib/googleAds/client';
 import type { WalletSummary } from '@/pages/Settings/Plan/planApi';
+import { formatDate } from '@/components/ui/standard/dates';
 
 const flags = vi.hoisted(() => ({ enabled: true, ar: true, can: true }));
 vi.mock('@/lib/services', () => ({ serviceOn: (path: string) => path === '/api/google-ads' ? flags.enabled : true }));
@@ -54,7 +55,7 @@ function fixture() {
     campaigns: vi.fn(async () => view()), billing: vi.fn(async () => ({ enabled: false })),
     create: vi.fn(async () => ({ state: 'confirmed' as const, externalCampaignId: '42' })),
     activate: vi.fn(async () => ({ state: 'confirmed' as const })), pause: vi.fn(async () => ({ state: 'confirmed' as const })),
-    end: vi.fn(async () => ({ state: 'confirmed' as const, status: 'ENDED' })),
+    end: vi.fn(async () => ({ state: 'confirmed' as const, status: 'ending' })),
     recheck: vi.fn(async () => ({ state: 'confirmed' as const, status: 'ENABLED' })), sync: vi.fn(async () => ({ rows: [] })),
     billingLink: vi.fn(), billingSetup: vi.fn(), billingStop: vi.fn(), billingRecheck: vi.fn(), feeNotice: vi.fn(async () => fee), acceptFeeNotice: vi.fn(async () => fee),
   };
@@ -139,7 +140,7 @@ describe('Google campaign screen', () => {
     expect(all(renderer)).toContain('حملة البحث');
   });
 
-  it('shows outside-spend names, pause outcome, clear date and irreversible-spend wording', async () => {
+  it('shows outside-spend names, automatic pause and a formatted clear date inside bdi elements', async () => {
     const f = fixture();
     const data = view();
     data.outside_spend_events = [{
@@ -148,9 +149,27 @@ describe('Google campaign screen', () => {
     }];
     f.api.campaigns = vi.fn(async () => data);
     const renderer = await render(f.api);
-    expect(all(renderer)).toContain('حملة مباشرة');
-    expect(all(renderer)).toContain('لا يمكن التراجع عنه');
-    expect(all(renderer)).toContain('2026-12-01');
+    const clearDate = formatDate('2026-12-01', new Date(), 'ar');
+    expect(all(renderer)).toContain('لا يمكن التراجع عن الإنفاق السابق');
+    expect(all(renderer)).toContain('أُوقفت تلقائياً');
+    expect(all(renderer)).toContain(clearDate);
+    expect(all(renderer)).not.toContain('2026-12-01');
+    expect(renderer.root.findAll(node => node.type === 'bdi' && textOf(node as unknown as Node) === 'حملة مباشرة')).toHaveLength(1);
+    expect(renderer.root.findAll(node => node.type === 'bdi' && textOf(node as unknown as Node) === clearDate)).toHaveLength(1);
+  });
+
+  it('describes a zero-cost outside campaign as recorded, not as an existing spend block', async () => {
+    flags.ar = false;
+    const f = fixture();
+    const data = view();
+    data.outside_spend_events = [{
+      customer_id: '1234567890', campaign_name: 'Direct campaign', cost_micros: '0', window_from: '2026-11-01', window_to: '2026-11-17',
+      clears_on: '2026-11-17', paused: true, detail: null, created_at: '2026-11-17T00:00:00Z',
+    }];
+    f.api.campaigns = vi.fn(async () => data);
+    const renderer = await render(f.api);
+    expect(all(renderer)).toContain(`recorded on ${formatDate('2026-11-17', new Date(), 'en')}`);
+    expect(all(renderer)).not.toContain('block clears on');
   });
 
   it('disables new campaign with a Connections reason when no connected SAR customer exists', async () => {
@@ -220,7 +239,22 @@ describe('Google campaign screen', () => {
     expect(all(renderer)).not.toContain('enable_unconfirmed');
   });
 
-  it('explains paused holds and confirms early ending before calling the end action', async () => {
+  it('shows the payer-ready next step and a short stop reason without manager jargon', async () => {
+    const f = fixture();
+    const renderer = await render(f.api);
+    expect(all(renderer)).toContain('وصل هي الجهة الدافعة؛ يمكن تشغيل الحملات');
+    expect(all(renderer)).not.toContain('مدير وصل');
+
+    const stopped = fixture();
+    const data = view();
+    data.billing!.billing_status = 'stop_requested';
+    data.billing!.wassel_payer = false;
+    stopped.api.campaigns = vi.fn(async () => data);
+    const stoppedRenderer = await render(stopped.api);
+    expect(all(stoppedRenderer)).toContain('الدفع موقوف — راجع إعداد الدفع');
+  });
+
+  it('confirms delayed early ending with a bdi campaign name and does not claim immediate release', async () => {
     const f = fixture();
     const data = view();
     data.campaigns[0]!.status = 'ENABLED';
@@ -230,9 +264,24 @@ describe('Google campaign screen', () => {
     expect(all(renderer)).toContain('يعود المبلغ غير المستخدم بعد التسوية أو تاريخ الانتهاء');
     await act(async () => { button(renderer, 'إنهاء الحملة وإرجاع المبلغ غير المستخدم').props.onClick(); });
     expect(f.api.end).not.toHaveBeenCalled();
-    expect(all(renderer)).toContain('لا يمكن تشغيلها بعد إنهائها');
-    await act(async () => { button(renderer, 'أوقف وسوِّ وأرجع غير المستخدم').props.onClick(); });
+    expect(all(renderer)).toContain('يُعاد المبلغ غير المستخدم خلال 24 ساعة');
+    const dialog = renderer.root.find(node => node.props.role === 'dialog');
+    expect(dialog.findAll(node => node.type === 'bdi' && textOf(node as unknown as Node) === 'حملة البحث')).toHaveLength(1);
+    await act(async () => { button(renderer, 'أوقف وابدأ الإنهاء').props.onClick(); });
     expect(f.api.end).toHaveBeenCalledWith('42');
+    expect(all(renderer)).toContain('تنتهي الحملة — يُعاد المبلغ غير المستخدم خلال 24 ساعة.');
+    expect(all(renderer)).not.toContain('انتهت الحملة وسُوّي إنفاقها.');
+  });
+
+  it('shows the exact ending status and offers Try again instead of Turn on', async () => {
+    const f = fixture();
+    const data = view();
+    data.campaigns[0]!.status = 'ending';
+    f.api.campaigns = vi.fn(async () => data);
+    const renderer = await render(f.api);
+    expect(all(renderer)).toContain('تنتهي — يُعاد المبلغ غير المستخدم خلال 24 ساعة');
+    expect(textOf(button(renderer, 'إعادة المحاولة') as unknown as Node)).toBe('إعادة المحاولة');
+    expect(renderer.root.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('تشغيل'))).toEqual([]);
   });
 
   it('uses noValidate, bilingual match labels and field-level errors, then sends a paused Search input', async () => {

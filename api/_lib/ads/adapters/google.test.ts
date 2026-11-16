@@ -166,7 +166,7 @@ describe('Google Ads v26', () => {
     await f.adapter.createPaused(f.campaign, f.ctx);
     f.setClientUnavailable();
     await expect(f.adapter.pause('42', f.ctx)).resolves.toMatchObject({ state: 'confirmed', status: 'PAUSED' });
-    expect(f.requests.at(-1)).toMatchObject({ token: 'synthetic-manager-token', managerId: '9988776655' });
+    expect(f.requests.at(-1)).toMatchObject({ token: 'synthetic-manager-token', loginCustomerId: '9988776655' });
     f.setLiveStatus('ENABLED');
     await expect(f.adapter.readStatus('42', f.ctx)).resolves.toEqual({ state: 'confirmed', status: 'ENABLED' });
     expect(f.requests.at(-1)).toMatchObject({ token: 'synthetic-manager-token', managerId: '9988776655' });

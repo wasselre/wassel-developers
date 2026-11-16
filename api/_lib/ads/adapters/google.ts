@@ -10,6 +10,7 @@ import { checkedRange, httpsUrl, nonNegativeInteger, optionalText, record, requi
 import { supabaseAdObjectStore, type AdObjectStore, type AdPlatformObject } from './objects.js';
 import { chosenGoogleCustomer, requireChosenGoogleCustomer, type ChosenGoogleCustomer } from '../../googleAds/account.js';
 import { activeGoogleManagerLink, managerGoogleAccount } from '../../googleAds/managerAccess.js';
+import { pauseGoogleCampaignsWithManager, type ManagerPauseResult } from '../../googleAds/managerPause.js';
 
 export interface GoogleAccount extends DirectAdAccount {
   managerId?: string;
@@ -48,6 +49,7 @@ export interface GoogleAdsAdapterOptions {
   resolveAccount?: (externalId: string, ctx: AdsAdapterContext) => Promise<GoogleAccount>;
   resolveManagerAccount?: (externalId: string, ctx: AdsAdapterContext) => Promise<GoogleAccount>;
   permit?: AdPlatformPermit;
+  managerPause?: typeof pauseGoogleCampaignsWithManager;
   store?: AdObjectStore;
   beforeActivate?: (input: ActivationBillingInput) => Promise<BillingHold | null>;
   chosenAccount?: (ctx: AdsAdapterContext) => Promise<ChosenGoogleCustomer | null>;
@@ -272,9 +274,17 @@ export function createGoogleAdsAdapter(options: GoogleAdsAdapterOptions = {}): G
     const account = status === 'PAUSED' ? await resolveForReadOrPause(object.parent!, ctx) : await resolve(object.parent!, ctx);
     if (status === 'ENABLED') await objects(ctx).update(object.request_key, { status: 'enabling' });
     try {
-      await call(account, ctx, `/customers/${account.externalId}/campaigns:mutate`, {
-        operations: [{ update: { resourceName: `customers/${account.externalId}/campaigns/${id}`, status }, updateMask: 'status' }],
-      });
+      if (status === 'PAUSED' && account.managerFallback) {
+        const [paused]: ManagerPauseResult[] = await (options.managerPause ?? pauseGoogleCampaignsWithManager)(
+          ctx.db, ctx.actorId ?? 'server', account.externalId, [id],
+          { transport, resolveManagerAccount: async () => account, ...(options.permit ? { permit: options.permit } : {}) },
+        );
+        if (paused?.state !== 'confirmed') throw new GoogleProviderError(paused?.state !== 'failed', paused?.detail ?? 'Google did not confirm the manager pause.');
+      } else {
+        await call(account, ctx, `/customers/${account.externalId}/campaigns:mutate`, {
+          operations: [{ update: { resourceName: `customers/${account.externalId}/campaigns/${id}`, status }, updateMask: 'status' }],
+        });
+      }
     } catch (error) {
       const failed = error instanceof GoogleProviderError && !error.unclear;
       const detail = error instanceof Error ? error.message : 'Google campaign status could not be confirmed.';

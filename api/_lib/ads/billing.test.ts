@@ -22,21 +22,25 @@ const managed: ActivationBillingInput = { ...input, connectionMode: 'wassel_mana
 const subjectRow = { id: 'hold-1', platform: 'meta', external_campaign_id: '1234567' };
 
 function fake({ hold = null as Record<string, unknown> | null, list = [] as Record<string, unknown>[], responses = {} as Record<string, Record<string, unknown> | Record<string, unknown>[]> } = {}) {
+  const updates: { table: string; value: Record<string, unknown> }[] = [];
+  const ors: string[] = [];
   const rpc = vi.fn(async (name: string) => {
     const value = responses[name];
     return { data: Array.isArray(value) ? value.shift() : value, error: null };
   });
   const from = vi.fn((table: string) => {
-    if (table !== 'app_ad_holds') throw new Error(`Unexpected table ${table}`);
+    if (!['app_ad_holds', 'app_ad_platform_objects'].includes(table)) throw new Error(`Unexpected table ${table}`);
     const builder = {
       select: vi.fn(() => builder), eq: vi.fn(() => builder), in: vi.fn(() => builder), lte: vi.fn(() => builder),
+      or: vi.fn((value: string) => { ors.push(value); return builder; }),
+      update: vi.fn((value: Record<string, unknown>) => { updates.push({ table, value }); return builder; }),
       limit: vi.fn(async () => ({ data: list, error: null })),
-      maybeSingle: vi.fn(async () => ({ data: hold, error: null })),
+      maybeSingle: vi.fn(async () => ({ data: table === 'app_ad_platform_objects' ? { request_key: 'google-request' } : hold, error: null })),
       then: (resolve: (value: unknown) => unknown) => resolve({ data: list, error: null }),
     };
     return builder;
   });
-  return { client: { from, rpc } as unknown as BillingClient, from, rpc };
+  return { client: { from, rpc } as unknown as BillingClient, from, rpc, updates, ors };
 }
 
 beforeEach(() => {
@@ -232,6 +236,47 @@ describe('daily settlement', () => {
       { holdId: 'hold-1', ok: false, reason: 'wallet_unavailable' }, { holdId: 'hold-2', ok: true },
     ]);
     await expect(closeDueHolds(f.client, now, false)).resolves.toEqual([]);
+  });
+
+  it('selects due early-close holds, syncs Google before closing and marks only Google ENDED', async () => {
+    const google = { id: 'google-hold', platform: 'google_ads', campaign_ref: 'campaign-google', external_campaign_id: '42', opened_at: '2026-11-01T00:00:00Z', status: 'open' };
+    const meta = { id: 'meta-hold', platform: 'meta', campaign_ref: 'campaign-meta', external_campaign_id: '43', opened_at: '2026-11-01T00:00:00Z', status: 'open' };
+    const f = fake({ list: [google, meta], responses: { app_ad_hold_close: [{ ok: true, released_sar: 50 }, { ok: true, released_sar: 60 }] } });
+    const syncGoogleHold = vi.fn(async () => []);
+    const now = Date.parse('2026-11-20T00:00:00Z');
+    await expect(closeDueHolds(f.client, now, true, { syncGoogleHold })).resolves.toEqual([
+      { holdId: 'google-hold', ok: true }, { holdId: 'meta-hold', ok: true },
+    ]);
+    expect(f.ors).toEqual(['ends_at.lte.2026-11-17T00:00:00.000Z,early_close_requested_at.lte.2026-11-19T00:00:00.000Z']);
+    expect(syncGoogleHold).toHaveBeenCalledOnce();
+    expect(syncGoogleHold).toHaveBeenCalledWith(f.client, google, now);
+    expect(syncGoogleHold.mock.invocationCallOrder[0]).toBeLessThan(f.rpc.mock.invocationCallOrder[0]!);
+    expect(f.rpc).toHaveBeenNthCalledWith(1, 'app_ad_hold_close', { p_hold: 'google-hold' });
+    expect(f.rpc).toHaveBeenNthCalledWith(2, 'app_ad_hold_close', { p_hold: 'meta-hold' });
+    expect(f.updates).toEqual([{ table: 'app_ad_platform_objects', value: { status: 'ENDED' } }]);
+  });
+
+  it('keeps a Google hold open when its pre-close sync fails and still closes a Meta hold', async () => {
+    const google = { id: 'google-hold', platform: 'google_ads', campaign_ref: 'campaign-google', external_campaign_id: '42', opened_at: '2026-11-01T00:00:00Z', status: 'open' };
+    const meta = { id: 'meta-hold', platform: 'meta', campaign_ref: 'campaign-meta', external_campaign_id: '43', opened_at: '2026-11-01T00:00:00Z', status: 'open' };
+    const f = fake({ list: [google, meta], responses: { app_ad_hold_close: { ok: true, released_sar: 60 } } });
+    await expect(closeDueHolds(f.client, Date.parse('2026-11-20T00:00:00Z'), true, {
+      syncGoogleHold: async () => { throw new Error('documented fake Google sync failure'); },
+    })).resolves.toEqual([{ holdId: 'google-hold', ok: false, reason: 'close_failed' }, { holdId: 'meta-hold', ok: true }]);
+    expect(f.rpc).toHaveBeenCalledOnce();
+    expect(f.rpc).toHaveBeenCalledWith('app_ad_hold_close', { p_hold: 'meta-hold' });
+    expect(f.updates).toEqual([]);
+  });
+
+  it('keeps an unbound Google hold open without syncing or closing it', async () => {
+    const google = { id: 'google-hold', platform: 'google_ads', campaign_ref: 'campaign-google', external_campaign_id: null, opened_at: '2026-11-01T00:00:00Z', status: 'open' };
+    const f = fake({ list: [google] });
+    const syncGoogleHold = vi.fn(async () => []);
+    await expect(closeDueHolds(f.client, Date.parse('2026-11-20T00:00:00Z'), true, { syncGoogleHold })).resolves.toEqual([
+      { holdId: 'google-hold', ok: false, reason: 'campaign_binding_required' },
+    ]);
+    expect(syncGoogleHold).not.toHaveBeenCalled();
+    expect(f.rpc).not.toHaveBeenCalled();
   });
 
   it('keeps importing other campaigns when one hold cannot settle', async () => {

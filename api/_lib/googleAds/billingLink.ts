@@ -5,12 +5,13 @@ import {
 } from '../../../src/lib/isolation/googleAdsWasselPays.js';
 import { permitsAdPlatform } from '../../../src/lib/isolation/adPlatforms.js';
 import { createSocialConnectionRequest, permitsSocialAccount } from '../socialConnections/index.js';
-import { createGoogleAdsAdapter, registryGoogleAccount, googleAdsTransport, type GoogleTransport } from '../ads/adapters/google.js';
+import { registryGoogleAccount, googleAdsTransport, type GoogleTransport } from '../ads/adapters/google.js';
 import { record } from '../ads/adapters/direct.js';
 import { managerAccessToken } from './managerToken.js';
 import { chosenGoogleCustomer, requireChosenGoogleCustomer, type ChosenGoogleCustomer } from './account.js';
 import { activeGoogleManagerLink } from './managerAccess.js';
-import { assertNoOtherCampaignsRunning } from './outsideSpend.js';
+import { assertNoOtherCampaignsRunning, pauseEnabledOutsideCampaigns, type OutsideSpendEvent } from './outsideSpend.js';
+import { pauseGoogleCampaignsWithManager, type ManagerPauseResult } from './managerPause.js';
 
 export const managerLinkQuery = (client: string) => `SELECT customer_client_link.client_customer, customer_client_link.manager_link_id, customer_client_link.status FROM customer_client_link WHERE customer_client_link.client_customer = 'customers/${client}'`;
 export const billingSetupQuery = 'SELECT billing_setup.id, billing_setup.status, billing_setup.payments_account, billing_setup.start_date_time, billing_setup.end_date_time, billing_setup.end_time_type FROM billing_setup';
@@ -142,7 +143,8 @@ interface BillingOptions {
   env?: NodeJS.ProcessEnv;
   now?: () => number;
   runningCheck?: typeof assertNoOtherCampaignsRunning;
-  pauseCampaigns?: (customerId: string, externalIds: string[]) => Promise<void>;
+  pauseCampaigns?: (customerId: string, externalIds: string[]) => Promise<ManagerPauseResult[] | void>;
+  pauseOutsideCampaigns?: (customerId: string) => Promise<OutsideSpendEvent[]>;
 }
 
 export function googleBillingService(db: SupabaseClient, actorId: string, options: BillingOptions = {}) {
@@ -316,19 +318,50 @@ export function googleBillingService(db: SupabaseClient, actorId: string, option
     const config = await configuration(true);
     const { manager, chosen } = config;
     await recheck(true);
-    const { data: objects, error } = await db.from('app_ad_platform_objects').select('external_id')
-      .eq('platform', 'google_ads').eq('kind', 'campaign').eq('parent', chosen.customerId).not('external_id', 'is', null);
-    if (error) throw new GoogleBillingError(503, 'campaign_unavailable');
-    const ids = (objects ?? []).map(row => String(row.external_id));
-    const pauseCampaigns = options.pauseCampaigns ?? (async (customerId: string, externalIds: string[]) => {
-      const adapter = createGoogleAdsAdapter({ enabled });
-      for (const externalId of externalIds) {
-        const result = await adapter.pause(externalId, ctx);
-        if (result.state !== 'confirmed') throw new GoogleBillingError(409, 'pause_unconfirmed', { hold_kept: true });
+    const unconfirmed: { external_id: string; name: string; source: 'wassel' | 'outside' }[] = [];
+    let campaignError: unknown = null;
+    let ids: string[] = [];
+    try {
+      const { data: objects, error } = await db.from('app_ad_platform_objects').select('external_id,status')
+        .eq('platform', 'google_ads').eq('kind', 'campaign').eq('parent', chosen.customerId).not('external_id', 'is', null);
+      if (error) throw new GoogleBillingError(503, 'campaign_unavailable');
+      ids = (objects ?? []).map(row => String(row.external_id))
+        .filter((id, index) => /^\d+$/.test(id) && !['ENDED', 'REMOVED', 'ending'].includes(String(objects![index]!.status)));
+      if (ids.length) {
+        const pauseCampaigns = options.pauseCampaigns ?? ((customerId: string, externalIds: string[]) =>
+          pauseGoogleCampaignsWithManager(db, actorId, customerId, externalIds, {
+            transport, ...(options.permit ? { permit: options.permit } : {}),
+          }));
+        try {
+          const outcomes = await pauseCampaigns(chosen.customerId, ids);
+          for (const externalId of ids) {
+            if (outcomes && outcomes.find(result => result.externalId === externalId)?.state !== 'confirmed') {
+              unconfirmed.push({ external_id: externalId, name: externalId, source: 'wassel' });
+            }
+          }
+        } catch {
+          unconfirmed.push(...ids.map(externalId => ({ external_id: externalId, name: externalId, source: 'wassel' as const })));
+        }
       }
-      void customerId;
-    });
-    await pauseCampaigns(chosen.customerId, ids);
+    } catch (error) {
+      campaignError = error;
+    }
+    try {
+      const pauseOutside = options.pauseOutsideCampaigns ?? ((customerId: string) => pauseEnabledOutsideCampaigns(db, actorId, customerId, {
+        transport, ...(options.permit ? { permit: options.permit } : {}), now,
+      }));
+      const events = await pauseOutside(chosen.customerId);
+      for (const event of events) {
+        if (!event.paused) unconfirmed.push({ external_id: event.campaign_id, name: event.campaign_name, source: 'outside' });
+      }
+    } catch (error) {
+      campaignError ??= error;
+    }
+    if (campaignError || unconfirmed.length) {
+      await save(chosen.customerId, manager, { billing_status: 'stop_requested', detail: STOP_DETAIL });
+      if (unconfirmed.length) throw new GoogleBillingError(409, 'pause_unconfirmed', { hold_kept: true, campaigns: unconfirmed });
+      throw campaignError;
+    }
     const billingBody = await send(config, { path: `/v26/customers/${chosen.customerId}/googleAds:search`, method: 'POST', loginCustomerId: manager,
       body: { query: billingSetupQuery } });
     const setup = selectBillingSetup(billingBody, chosen.customerId, env, riyadhWallTime(now()));
@@ -339,8 +372,9 @@ export function googleBillingService(db: SupabaseClient, actorId: string, option
     const removable = status === 'pending' || futureApproved;
     if (removable && setupId) {
       const resourceName = `customers/${chosen.customerId}/billingSetups/${setupId}`;
+      // Wassel's manager owns this setup: manager token and login-customer-id = manager, never the client's token.
       const body = await send(config, { path: `/v26/customers/${chosen.customerId}/billingSetups:mutate`, method: 'POST', loginCustomerId: manager,
-        body: { operation: { remove: resourceName } } });
+        clientToken: false, body: { operation: { remove: resourceName } } });
       if (record(record(body).result).resourceName !== resourceName) throw new GoogleBillingError(502, 'billing_stop_unconfirmed');
       return save(chosen.customerId, manager, { billing_status: 'cancelled', detail: 'The removable Wassel billing setup was removed. Past spend cannot be undone.' });
     }

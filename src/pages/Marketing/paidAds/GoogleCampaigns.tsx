@@ -14,6 +14,7 @@ import { ErrorNotice, Status, StudioEmpty, useStudio } from '../StudioWorkspace'
 import { Field, Modal } from '../StudioForms';
 import { formats } from '../StudioMetaNumbers';
 import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
+import { formatDate } from '@/components/ui/standard/dates';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import FeeNotice from './FeeNotice';
@@ -38,7 +39,7 @@ function wallTime(value: string): string | null {
 }
 
 function campaignStatus(row: GoogleCampaign, ar: boolean): { label: string; tone: string; ended: boolean } {
-  if (row.status === 'ending') return { label: ar ? 'جارٍ الإنهاء' : 'Ending', tone: 'attention', ended: true };
+  if (row.status === 'ending') return { label: ar ? 'تنتهي — يُعاد المبلغ غير المستخدم خلال 24 ساعة' : 'Ending — unused money returns within 24 hours', tone: 'attention', ended: true };
   const ended = row.status === 'ENDED' || row.hold?.status === 'closed' || Date.parse(row.ends_at) <= Date.now();
   if (ended) return { label: ar ? 'منتهية' : 'Ended', tone: 'neutral', ended: true };
   if (row.status === 'ENABLED') return { label: ar ? 'تعمل' : 'On', tone: 'good', ended: false };
@@ -105,7 +106,9 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
       }
       setNotice(action === 'activate' ? s.text('أكدت Google تشغيل الحملة.', 'Google confirmed that the campaign is on.')
         : action === 'pause' ? s.text('أكدت Google إيقاف الحملة. يعود المبلغ غير المستخدم بعد التسوية أو تاريخ الانتهاء.', 'Google confirmed the campaign is paused. Unused money returns after settlement or the end date.')
-          : action === 'end' ? s.text('توقفت الحملة وأُغلق حجزها، وأُعيد المبلغ غير المستخدم إلى المحفظة.', 'The campaign ended, its hold closed, and unused money returned to the wallet.')
+          : action === 'end' ? result.status === 'ENDED'
+            ? s.text('انتهت الحملة وسُوّي إنفاقها.', 'The campaign has ended and its spend was settled.')
+            : s.text('تنتهي الحملة — يُعاد المبلغ غير المستخدم خلال 24 ساعة.', 'The campaign is ending — unused money returns within 24 hours.')
             : s.text('حُدّثت تكلفة Google والتسوية.', 'Google cost and settlement were updated.'));
       await load();
     } catch (cause) { setError(cause); }
@@ -123,7 +126,7 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
     ? s.text('لا يمكن التشغيل قبل تفعيل إشعار رسوم وصل.', "Turning on needs Wassel's fee notice, which is not switched on yet.")
     : !feeAccepted ? s.text('وافق على إشعار الرسوم أعلاه', 'Accept the fee notice above')
       : billing === null ? s.text('لا يمكن لوصل الدفع لـ Google بعد.', "Wassel can't pay Google yet.")
-        : billing.billing_status === 'stop_requested' ? s.text('إيقاف دفع وصل مطلوب؛ أنهِ إعداد الدفع النشط في Google أولاً.', 'Wassel payment stop is requested; end the active billing setup in Google first.')
+        : billing.billing_status === 'stop_requested' ? s.text('الدفع موقوف — راجع إعداد الدفع', 'Payment stopped — check the billing setup')
           : billing.wassel_payer !== true
             ? s.text('وصل ليست الجهة الدافعة بعد — أكمل الربط وإعداد الدفع من الحسابات المتصلة.', "Wassel isn't the payer yet — finish the link and billing setup in Connections.")
             : '';
@@ -159,17 +162,20 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
       {billing && <div className="app-notice">
         <AlertCircle size={17} />
         <span>{billing.billing_status === 'stop_requested'
-          ? s.text('طلب إيقاف دفع وصل مسجل. أنهِ إعداد الدفع النشط من إعدادات الفوترة في Google Ads أو عبر دعم Google؛ التشغيل متوقف.', 'A stop request is recorded. End the active billing setup in Google Ads billing settings or through Google support; turn-on is blocked.')
+          ? s.text('الخطوة التالية: أنهِ إعداد الدفع النشط من إعدادات الفوترة في Google Ads أو عبر دعم Google. لا تتيح وصل تشغيل أي حملة بعد طلب الإيقاف.', 'Next step: end the active billing setup in Google Ads billing settings or through Google support. Wassel blocks every turn-on after a stop request.')
           : billing.wassel_payer
-            ? s.text('تدفع وصل لـ Google: الربط نشط وإعداد الدفع معتمد.', 'Wassel pays Google: the manager link is active and billing is approved.')
-            : billing.link_status !== 'active' ? s.text('تدفع وصل لـ Google: ينقص الربط النشط بمدير وصل. ', 'Wassel pays Google: an active manager link is still needed. ')
-              : s.text('تدفع وصل لـ Google: ينقص اعتماد إعداد الدفع على حساب وصل المختار. ', 'Wassel pays Google: approval on Wassel’s selected payments account is still needed. ')}
-          <Link to={s.href('/m/connections')}>{s.text('إعداد الدفع', 'Billing setup')}</Link></span>
+            ? s.text('وصل هي الجهة الدافعة؛ يمكن تشغيل الحملات', 'Wassel is the payer; campaigns can be turned on')
+            : billing.link_status !== 'active' ? s.text('الخطوة التالية: اربط الحساب بوصل من إعداد الدفع.', 'Next step: link the account to Wassel from billing setup.')
+              : s.text('الخطوة التالية: أكمل إعداد الدفع ثم تحقق منه قبل تشغيل أي حملة.', 'Next step: complete billing setup and check it before turning on any campaign.')}
+          {billing.wassel_payer !== true && <>{' '}<Link to={s.href('/m/connections')}>{s.text('إعداد الدفع', 'Billing setup')}</Link></>}</span>
       </div>}
       {(data.outside_spend_events ?? []).length > 0 && <div className="app-notice" role="status">
-        <AlertCircle size={17} /><span>{s.text('وُجد إنفاق سابق على حملات خارج وصل؛ لا يمكن التراجع عنه. ', 'Past spend was found on campaigns outside Wassel; it cannot be undone. ')}
+        <AlertCircle size={17} /><span>{s.text('وُجدت حملات خارج وصل أو إنفاق سابق عليها؛ لا يمكن التراجع عن الإنفاق السابق. ', 'Outside campaigns or past spend were found; past spend cannot be undone. ')}
           {(data.outside_spend_events ?? []).map(event => <span key={`${event.created_at}:${event.campaign_name}`} style={{ display: 'block' }}>
-            {s.text(`${event.campaign_name}: ${event.paused ? 'أُوقفت عبر مدير وصل' : 'لم يتأكد إيقافها'}؛ يزول المنع في ${event.clears_on}.`, `${event.campaign_name}: ${event.paused ? 'paused through Wassel’s manager' : 'pause was not confirmed'}; the block clears on ${event.clears_on}.`)}
+            <bdi>{event.campaign_name}</bdi>{': '}{event.paused ? s.text('أُوقفت تلقائياً', 'Paused automatically') : s.text('لم يتأكد إيقافها', 'Pause was not confirmed')}
+            {event.cost_micros === '0' ? s.text('؛ سُجّلت في ', '; recorded on ') : s.text('؛ يزول المنع في ', '; the block clears on ')}
+            <bdi>{formatDate(event.clears_on, new Date(), s.ar ? 'ar' : 'en')}</bdi>
+            {event.cost_micros !== '0' && s.text(' عندما يخرج الإنفاق من نافذة 30 يوماً.', ' when that spend leaves the 30-day window.')}
           </span>)}</span>
       </div>}
 
@@ -200,7 +206,7 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
                   <RefreshCw size={14} className={busy === `recheck:${row.external_id}` ? 'app-spin' : ''} />{s.text('تحقق في Google', 'Check at Google')}
                 </button>}
                 {row.status === 'ENABLED' && canPush && <button className="app-btn" disabled={Boolean(busy)} onClick={() => void run('pause', row.external_id)}>{s.text('إيقاف', 'Pause')}</button>}
-                {['PAUSED', 'ENABLED', 'ending'].includes(row.status) && canPush && <button className="app-btn" disabled={Boolean(busy)} onClick={() => setEnding(row)}>{s.text('إنهاء الحملة وإرجاع المبلغ غير المستخدم', 'End campaign and return unused money')}</button>}
+                {['PAUSED', 'ENABLED', 'ending'].includes(row.status) && canPush && <button className="app-btn" disabled={Boolean(busy)} onClick={() => setEnding(row)}>{row.status === 'ending' ? s.text('إعادة المحاولة', 'Try again') : s.text('إنهاء الحملة وإرجاع المبلغ غير المستخدم', 'End campaign and return unused money')}</button>}
                 {row.hold?.status === 'open' && <button className="app-btn" disabled={Boolean(busy)} onClick={() => void run('sync', row.external_id)}>
                   <RefreshCw size={14} className={busy === `sync:${row.external_id}` ? 'app-spin' : ''} />{s.text('تحديث الأرقام', 'Update numbers')}
                 </button>}
@@ -234,9 +240,10 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
     </Modal>}
     {ending && <Modal title={s.text('إنهاء حملة Google', 'End Google campaign')} onClose={() => setEnding(null)} footer={<>
       <button className="app-btn" onClick={() => setEnding(null)}>{s.text('إلغاء', 'Cancel')}</button>
-      <button className="app-btn primary" disabled={Boolean(busy)} onClick={() => { const row = ending; setEnding(null); void run('end', row.external_id); }}>{s.text('أوقف وسوِّ وأرجع غير المستخدم', 'Pause, settle and return unused money')}</button>
+      <button className="app-btn primary" disabled={Boolean(busy)} onClick={() => { const row = ending; setEnding(null); void run('end', row.external_id); }}>{s.text('أوقف وابدأ الإنهاء', 'Pause and start ending')}</button>
     </>}>
-      <p>{s.text(`ستوقف وصل «${ending.name}» أولاً. إذا لم يتأكد الإيقاف تبقى الحملة والحجز دون تغيير. بعد تأكيد الإيقاف تسوّي الإنفاق الفعلي وتغلق الحملة وترجع المبلغ غير المستخدم؛ لا يمكن تشغيلها بعد إنهائها.`, `Wassel will pause “${ending.name}” first. If pause is not confirmed, the campaign and hold stay unchanged. After a confirmed pause, Wassel settles real spend, ends the campaign and returns unused money; it cannot be turned on again.`)}</p>
+      <p><strong><bdi>{ending.name}</bdi></strong></p>
+      <p>{s.text('ستوقف وصل الحملة أولاً، ولن يتغير الحجز إذا لم يتأكد الإيقاف. بعد تأكيد الإيقاف تسجّل وصل طلب الإنهاء وتسوّي ما تبلغه Google الآن. يُعاد المبلغ غير المستخدم خلال 24 ساعة وتُسوّى أي تكلفة تبلغها Google قبل الإغلاق؛ لا يمكن تشغيل الحملة بعد إنهائها.', 'Wassel pauses the campaign first, and the hold stays unchanged if pause is not confirmed. After a confirmed pause, Wassel records the ending request and settles the spend Google reports now. Unused money returns within 24 hours, with any cost Google reports before closing settled first; the campaign cannot be turned on after ending.')}</p>
     </Modal>}
   </section>;
 }

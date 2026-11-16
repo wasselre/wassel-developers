@@ -76,6 +76,24 @@ export async function permitsGoogleAdsWasselBillingCustomer(
   return pathCustomer === customerId && await permitChosenCustomer(customerId);
 }
 
+function pauseOnlyBody(body: unknown, customerId: string): boolean {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
+  const root = body as Record<string, unknown>;
+  if (Object.keys(root).length !== 1 || !Array.isArray(root.operations) || !root.operations.length) return false;
+  return root.operations.every(operation => {
+    if (!operation || typeof operation !== 'object' || Array.isArray(operation)) return false;
+    const candidate = operation as Record<string, unknown>;
+    if (Object.keys(candidate).length !== 2 || Object.keys(candidate).sort().join(',') !== 'update,updateMask' || candidate.updateMask !== 'status') return false;
+    const update = candidate.update;
+    if (!update || typeof update !== 'object' || Array.isArray(update)) return false;
+    const value = update as Record<string, unknown>;
+    return Object.keys(value).length === 2 && Object.keys(value).sort().join(',') === 'resourceName,status'
+      && value.status === 'PAUSED' && typeof value.resourceName === 'string'
+      && /^customers\/\d{1,20}\/campaigns\/\d+$/.test(value.resourceName)
+      && value.resourceName === `customers/${customerId}/campaigns/${value.resourceName.split('/')[3]}`;
+  });
+}
+
 export async function permitsGoogleAdsManagerFallback(
   url: URL,
   method: string,
@@ -83,10 +101,13 @@ export async function permitsGoogleAdsManagerFallback(
   permitActiveLink: (customerId: string) => Promise<boolean>,
   env: Environment = egressEnv(),
   config: GoogleAdsWasselPaysCapability = googleAdsWasselPaysCapability,
+  body?: unknown,
 ): Promise<boolean> {
   if (!googleWasselBillingEnabled(env, config) || method !== 'POST' || url.origin !== 'https://googleads.googleapis.com'
     || url.protocol !== 'https:' || url.username || url.password || url.hash || url.search) return false;
-  if (url.pathname !== `/v26/customers/${customerId}/googleAds:search`
-    && url.pathname !== `/v26/customers/${customerId}/campaigns:mutate`) return false;
+  const search = url.pathname === `/v26/customers/${customerId}/googleAds:search`;
+  const mutation = url.pathname === `/v26/customers/${customerId}/campaigns:mutate`;
+  if (!search && !mutation) return false;
+  if (mutation && !pauseOnlyBody(body, customerId)) return false;
   return /^\d{1,20}$/.test(customerId) && await permitActiveLink(customerId);
 }

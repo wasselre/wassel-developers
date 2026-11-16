@@ -1,8 +1,8 @@
 import { Link } from 'react-router-dom';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, Wallet } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useHas } from '@/lib/access/useAccess';
-import { loadDownLines, type DownLine } from '@/lib/whatsappLine/client';
+import { loadBillingWaitLines, loadDownLines, type BillingWaitLine, type DownLine } from '@/lib/whatsappLine/client';
 import { hasNewContactRestriction, lineDownAction, lineDownEffect, lineDownTitle, lineName, lineRestrictionText } from '@/lib/whatsappLine/labels';
 import { usePolled } from '@/lib/whatsappLine/usePolled';
 
@@ -34,7 +34,31 @@ export function LineDownAlert({ lines, isAr, canFix, className = '' }: { lines: 
   );
 }
 
+/**
+ * One row per Wassel line whose grace days ran out while the wallet is owed. Not an outage: replies and people's
+ * own messages keep going; only the assistant's new messages wait until the wallet is topped up.
+ */
+export function LineBillingWaitNotice({ lines, isAr, className = '' }: { lines: BillingWaitLine[]; isAr: boolean; className?: string }) {
+  if (lines.length === 0) return null;
+  return (
+    <div role="status" dir={isAr ? 'rtl' : 'ltr'} className={`shrink-0 space-y-2 border border-[rgba(107,66,38,0.30)] bg-[#E8D9C0] px-4 py-3 text-base text-[#302820] ${className}`}>
+      {lines.map((line) => (
+        <div key={line.session_name} className="flex items-start gap-3">
+          <Wallet size={20} aria-hidden="true" className="mt-0.5 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <div className="font-bold">{isAr ? line.label_ar : line.label_en}</div>
+            <div className="mt-1 leading-6">{isAr
+              ? 'رسائل المساعد الجديدة على هذا الخط تنتظر حتى شحن المحفظة؛ الردود ورسائلكم أنتم مستمرة.'
+              : 'The assistant’s new messages on this line wait until the wallet is topped up; replies and your own messages continue.'}</div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 const NONE: DownLine[] = [];
+const NO_WAIT: BillingWaitLine[] = [];
 
 /**
  * Shows a real outage after its grace period, or a WORKING line whose new chats are limited.
@@ -46,5 +70,9 @@ export default function WhatsAppLineBanner({ className }: { className?: string }
   const canSeeConnections = useHas('technical', 'connections.view');
   const canFix = useHas('technical', 'connections.manage');
   const [lines] = usePolled(loadDownLines, NONE, canSee || canSeeConnections, 'line status');
-  return <LineDownAlert lines={lines.filter((l) => l.is_outage || hasNewContactRestriction(l))} isAr={isAr} canFix={canFix} className={className} />;
+  const [waiting] = usePolled(loadBillingWaitLines, NO_WAIT, canSee || canSeeConnections, 'line billing');
+  return <>
+    <LineDownAlert lines={lines.filter((l) => l.is_outage || hasNewContactRestriction(l))} isAr={isAr} canFix={canFix} className={className} />
+    <LineBillingWaitNotice lines={waiting} isAr={isAr} className={className} />
+  </>;
 }

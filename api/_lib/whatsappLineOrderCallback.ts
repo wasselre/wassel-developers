@@ -101,6 +101,12 @@ export async function handleWhatsAppLineOrderCallback(req: Request): Promise<Res
     const status = error.code === 'WS404' ? 404 : error.code === 'WS422' ? 422 : error.code === 'WS409' ? 409 : 500;
     return jsonError(status, error.message);
   }
+  // A retry a Wassel person asked for after three wrong codes or two wrong PINs starts the count again.
+  if ((input.state === 'waiting_for_code' || input.state === 'pin_needed') && (detail as { reset_attempts?: unknown }).reset_attempts === true) {
+    const { data: reset, error: resetError } = await service.rpc('app_whatsapp_line_order_reset_attempts', { p_order: orderId });
+    if (resetError) console.error('[whatsapp-line-order] the attempt count could not be reset', orderId);
+    else return jsonOk({ ok: true, order: reset });
+  }
   // A wrong two-step PIN: remember which attempt it was, so the client's screen can say so.
   const pinAttempt = (detail as { pin_attempt?: unknown }).pin_attempt;
   if (input.state === 'pin_needed' && typeof pinAttempt === 'number' && Number.isInteger(pinAttempt) && pinAttempt >= 1 && pinAttempt <= 10) {

@@ -51,12 +51,14 @@ async function stepOrHelp(context, step, input) {
 export async function automateRetry(context, step) {
   const { order, advanceOrder } = context;
   if (step === 'enter_number') return automateNumber(context);
+  // After three wrong codes or two wrong PINs the counts start again, here and in the company's order.
+  const reset = context.retryReason === 'three_wrong_codes' || context.retryReason === 'wrong_pins';
   if (step === 'type_code' || step === 'resend_code') {
-    await advanceOrder(order, 'waiting_for_code', {});
+    await advanceOrder(order, 'waiting_for_code', reset ? { reset_attempts: true } : {});
     return { status: 'waiting_for_code' };
   }
   if (step === 'type_pin') {
-    await advanceOrder(order, 'pin_needed', {});
+    await advanceOrder(order, 'pin_needed', reset ? { reset_attempts: true } : {});
     return { status: 'pin_needed' };
   }
   if (step === 'set_profile' || step === 'link_device') return automateAfterRegistration(context);

@@ -388,7 +388,8 @@ export async function runRetries({ db, automation, advanceOrder, limit = 5 }) {
       results.push({ order: order.id, ...(await startLineAutomation({ db, order, automation, advanceOrder, duoplus: automation.duoplus, power: automation.power })) });
       continue;
     }
-    results.push({ order: order.id, ...(await withDevice({ db, order, automation, advanceOrder }, step ?? 'retry', (context) => automateRetry(context, step))) });
+    const retryReason = order.automation?.retry?.reason ?? null;
+    results.push({ order: order.id, ...(await withDevice({ db, order, automation, advanceOrder }, step ?? 'retry', (context) => automateRetry({ ...context, retryReason }, step))) });
   }
   return results;
 }

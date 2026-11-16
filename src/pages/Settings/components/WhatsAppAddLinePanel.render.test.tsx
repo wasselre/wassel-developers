@@ -400,4 +400,10 @@ describe('review round 1 (Sales V1 S3)', () => {
     expect(out).toContain('will phone you during working hours');
     expect(out).toContain('they ask for it on that call');
   });
+
+  it('says which region «Show all steps» opens and whether it is open', () => {
+    const out = html(order('waiting_for_code'));
+    expect(out).toMatch(/aria-expanded="false" aria-controls="line-order-steps"/);
+    expect(out).toContain('id="line-order-steps" hidden=""');
+  });
 });

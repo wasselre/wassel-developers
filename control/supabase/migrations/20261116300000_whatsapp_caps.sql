@@ -356,6 +356,10 @@ DECLARE v_order public.wa_line_service_orders;
 BEGIN
   PERFORM control_private.wa_caps_guard('whatsapp.ops.lines');
   IF char_length(btrim(coalesce(p_note, ''))) < 3 THEN RAISE EXCEPTION 'reason_required' USING ERRCODE = '22023'; END IF;
+  -- Done only once the order has moved on from needs_help (the person has worked the checklist).
+  IF EXISTS (SELECT 1 FROM public.wa_line_service_orders WHERE id = p_id AND state = 'needs_help') THEN
+    RAISE EXCEPTION 'still_needs_help' USING ERRCODE = '22023';
+  END IF;
   UPDATE public.wa_line_service_orders
      SET automation = automation || jsonb_build_object('done_at', now(), 'done_by', coalesce(auth.uid()::text, 'service_role'), 'done_note', btrim(p_note)),
          updated_at = now()
@@ -377,7 +381,8 @@ BEGIN
   IF v_order.state IN ('live', 'cancelled', 'number_banned') THEN RAISE EXCEPTION 'order_closed' USING ERRCODE = '22023'; END IF;
   IF NOT (v_order.automation ? 'help') THEN RAISE EXCEPTION 'nothing_to_retry' USING ERRCODE = '22023'; END IF;
   UPDATE public.wa_line_service_orders
-     SET automation = automation || jsonb_build_object('retry', jsonb_build_object('step', automation #>> '{help,step}', 'at', now(),
+     SET automation = (automation - 'wrong_codes' - 'wrong_pins') || jsonb_build_object('retry', jsonb_build_object(
+           'step', automation #>> '{help,step}', 'reason', automation #>> '{help,reason}', 'at', now(),
            'by', coalesce(auth.uid()::text, 'service_role'))),
          updated_at = now()
    WHERE id = p_id;

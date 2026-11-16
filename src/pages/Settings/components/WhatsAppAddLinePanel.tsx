@@ -109,6 +109,7 @@ export default function WhatsAppAddLinePanel({ api = lineOrderApi, initialData, 
   const [attempt, setAttempt] = useState(0);
   const [newOpen, setNewOpen] = useState(false);
   const [allSteps, setAllSteps] = useState(false);
+  const [lastSent, setLastSent] = useState<'code' | 'pin' | null>(null);
   const actionLock = useRef(false);
   const nextRef = useRef<HTMLDivElement | null>(null);
 
@@ -170,6 +171,7 @@ export default function WhatsAppAddLinePanel({ api = lineOrderApi, initialData, 
     if (kind === 'code') setCode(''); else setPin('');
     try {
       const sent = kind === 'code' ? (await api.sendCode(selected.id, value)).order : (await api.sendPin(selected.id, value)).order;
+      setLastSent(kind);
       saveOrder({ ...sent, state: sent.state === 'waiting_for_code' || sent.state === 'pin_needed' ? 'code_checking' : sent.state });
       // The next sentence says what happens now; move focus to it so a screen reader announces it.
       globalThis.setTimeout?.(() => nextRef.current?.focus(), 0);
@@ -202,13 +204,14 @@ export default function WhatsAppAddLinePanel({ api = lineOrderApi, initialData, 
     {orders.length > 0 && <LinePanel title={ar ? 'طلبات الخطوط' : 'Your line orders'} hint={ar ? 'تتحدث الحالة كل خمس ثوانٍ أثناء فتح هذه الصفحة.' : 'The status refreshes every five seconds while this page is open.'}>
       <div className="space-y-5">{orders.length > 1 && <div className="flex flex-wrap gap-2">{orders.map((order) => <button key={order.id} type="button" aria-pressed={selected?.id === order.id} onClick={() => { setSelectedId(order.id); setConfirmCancel(false); }} className="max-w-full min-h-11 rounded-xl border px-3 py-2 text-start text-sm" style={{ borderColor: selected?.id === order.id ? lineColors.copper : lineColors.border, background: selected?.id === order.id ? lineColors.sand : lineColors.white }}><bdi dir="ltr" className="block break-all">{phoneText(order.phone_e164)}</bdi><span className="block mt-1">{stateText(order.state, ar)}</span></button>)}</div>}
         {selected && <OrderHeader order={selected} ar={ar} />}
-        {selected && <div ref={nextRef} tabIndex={-1} className="outline-none"><OrderNext order={selected} ar={ar} assisted={assisted} /></div>}
+        {selected && <div ref={nextRef} tabIndex={-1} className="outline-none"><OrderNext order={selected} ar={ar} assisted={assisted} sentPin={lastSent === 'pin'} /></div>}
         {awaitingSecret && selected?.state === 'waiting_for_code' && <SecretForm kind="code" ar={ar} value={code} busy={busy === 'code'} disabled={Boolean(busy)} onChange={setCode} onSubmit={submitSecret} />}
         {awaitingSecret && selected?.state === 'pin_needed' && <SecretForm kind="pin" ar={ar} value={pin} busy={busy === 'pin'} disabled={Boolean(busy)} onChange={setPin} onSubmit={submitSecret}
-          extra={api.pinForgotten && <LineButton tone="quiet" disabled={Boolean(busy)} onClick={() => void forgotPin()}><HelpCircle size={20} aria-hidden="true" />{busy === 'pin_forgotten' ? (ar ? 'جارٍ الإرسال…' : 'Sending…') : (ar ? 'لا أتذكر الرمز السري' : 'I do not remember the PIN')}</LineButton>} />}
+          extra={api.pinForgotten && <div className="space-y-1"><LineButton tone="quiet" disabled={Boolean(busy)} onClick={() => void forgotPin()}><HelpCircle size={20} aria-hidden="true" />{busy === 'pin_forgotten' ? (ar ? 'جارٍ الإرسال…' : 'Sending…') : (ar ? 'لا أتذكر الرمز السري' : 'I do not remember the PIN')}</LineButton>
+            <p className="text-sm leading-6" style={{ color: lineColors.earth }}>{ar ? 'يتولى أحد أعضاء وصل الإعداد ويتصل بك هاتفياً.' : 'A Wassel person takes over the setup and phones you.'}</p></div>} />}
         {selected && !NO_GRID.includes(selected.state) && <div className="space-y-3">
-          <LineButton tone="quiet" onClick={() => setAllSteps((v) => !v)}>{allSteps ? <ChevronUp size={20} aria-hidden="true" /> : <ChevronDown size={20} aria-hidden="true" />}{allSteps ? (ar ? 'إخفاء الخطوات' : 'Hide the steps') : (ar ? 'عرض كل الخطوات' : 'Show all steps')}</LineButton>
-          {allSteps && <OrderSteps order={selected} ar={ar} />}</div>}
+          <LineButton tone="quiet" onClick={() => setAllSteps((v) => !v)} expanded={allSteps} controls="line-order-steps">{allSteps ? <ChevronUp size={20} aria-hidden="true" /> : <ChevronDown size={20} aria-hidden="true" />}{allSteps ? (ar ? 'إخفاء الخطوات' : 'Hide the steps') : (ar ? 'عرض كل الخطوات' : 'Show all steps')}</LineButton>
+          <div id="line-order-steps" hidden={!allSteps}>{allSteps && <OrderSteps order={selected} ar={ar} />}</div></div>}
         {selected && canCancel && !TERMINAL.includes(selected.state) && !confirmCancel && <LineButton onClick={() => setConfirmCancel(true)} disabled={Boolean(busy)}><X size={20} aria-hidden="true" />{live ? (ar ? 'إيقاف هذا الخط' : 'Stop this line') : (ar ? 'إلغاء الطلب' : 'Cancel order')}</LineButton>}
         {selected && confirmCancel && <div className="space-y-3"><LineNotice tone="error" role="alert">{live
           ? (ar ? 'يتوقف الخط عن الإرسال والاستقبال، وتنتهي رسومه الشهرية في نهاية الفترة الحالية. يبقى سجل الطلب محفوظاً.' : 'Messages stop on this line, and its monthly fee ends at the end of the current period. The order record stays available.')
@@ -270,8 +273,10 @@ function OrderHeader({ order, ar }: { order: WhatsAppLineOrder; ar: boolean }) {
       : <span className="text-base font-bold">{ar ? `الخطوة الحالية: ${stateText(order.state, ar)}` : `Now: ${stateText(order.state, ar)}`}</span>}</div>;
 }
 
-function OrderNext({ order, ar, assisted }: { order: WhatsAppLineOrder; ar: boolean; assisted: boolean }) {
-  const next = nextText(order, ar, assisted);
+function OrderNext({ order, ar, assisted, sentPin = false }: { order: WhatsAppLineOrder; ar: boolean; assisted: boolean; sentPin?: boolean }) {
+  const next = order.state === 'code_checking' && sentPin && !assisted
+    ? (ar ? 'يُدخل الهاتف السحابي الرمز السري في واتساب الآن. يستغرق ذلك دقيقة تقريباً.' : 'The cloud phone is entering the PIN in WhatsApp now. This takes about a minute.')
+    : nextText(order, ar, assisted);
   const wrongCode = order.state === 'waiting_for_code' && !assisted && (order.attempts > 0 || order.failure_reason === 'wrong_code');
   const wrongPin = order.state === 'pin_needed' && !assisted && (order.wrong_pins ?? 0) > 0;
   const problem = order.state === 'number_banned' || order.state === 'wrong_code' || order.state === 'code_expired' || wrongCode || wrongPin;

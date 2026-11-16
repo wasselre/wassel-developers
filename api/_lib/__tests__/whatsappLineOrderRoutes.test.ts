@@ -446,3 +446,17 @@ describe('review round 1: a forgotten PIN and wrong PINs', () => {
     expect((await response.json()).order.wrong_pins).toBe(1);
   });
 });
+
+describe('recheck 1: a retry starts the attempt counts again', () => {
+  beforeEach(() => { vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_KEY', key); });
+  it('resets the counts when the signed callback asks for it', async () => {
+    f.serviceRpc.mockImplementation(async (name: string) => name === 'app_whatsapp_line_order_reset_attempts'
+      ? { data: { ...order('waiting_for_code'), attempts: 0 }, error: null } : { data: order('waiting_for_code'), error: null });
+    const response = await callbackHandler(callback({ event_id: 'retry-1', order_id: id, state: 'waiting_for_code', detail: { reset_attempts: true } }));
+    expect(response.status).toBe(200);
+    expect(f.serviceRpc).toHaveBeenCalledWith('app_whatsapp_line_order_reset_attempts', { p_order: id });
+    f.serviceRpc.mockClear();
+    await callbackHandler(callback({ event_id: 'retry-2', order_id: id, state: 'waiting_for_code', detail: {} }));
+    expect(f.serviceRpc).not.toHaveBeenCalledWith('app_whatsapp_line_order_reset_attempts', expect.anything());
+  });
+});

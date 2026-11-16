@@ -43,6 +43,14 @@ export async function loadDownLines(): Promise<DownLine[]> {
   return (await rpc<DownLine[] | null>('app_whatsapp_lines_down')) ?? [];
 }
 
+/** A Wassel line whose grace days ran out while the wallet is owed: the assistant's new messages wait. */
+export interface BillingWaitLine { session_name: string; label_ar: string; label_en: string }
+
+export async function loadBillingWaitLines(): Promise<BillingWaitLine[]> {
+  if (!supabase) return [];
+  return (await rpc<BillingWaitLine[] | null>('app_whatsapp_lines_billing_wait')) ?? [];
+}
+
 export async function loadLineNotices(): Promise<LineNotice[]> {
   if (!supabase) return [];
   return (await rpc<LineNotice[] | null>('app_whatsapp_line_notices')) ?? [];

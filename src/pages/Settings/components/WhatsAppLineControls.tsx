@@ -16,15 +16,17 @@ export function LinePanel({ title, hint, children }: { title: string; hint?: str
   </section>;
 }
 
-export function LineButton({ children, onClick, disabled = false, tone = 'secondary', type = 'button', label }: {
+export function LineButton({ children, onClick, disabled = false, tone = 'secondary', type = 'button', label, expanded, controls }: {
   children: ReactNode; onClick?: () => void; disabled?: boolean; tone?: 'primary' | 'secondary' | 'danger' | 'quiet'; type?: 'button' | 'submit'; label?: string;
+  /** For a button that shows or hides a region: aria-expanded and aria-controls. */
+  expanded?: boolean; controls?: string;
 }) {
   const style: CSSProperties = tone === 'primary'
     ? { background: lineColors.earth, color: lineColors.cream, borderColor: lineColors.earth }
     : tone === 'danger'
       ? { background: lineColors.danger, color: lineColors.white, borderColor: lineColors.danger }
       : { background: tone === 'quiet' ? 'transparent' : lineColors.white, color: lineColors.earth, borderColor: tone === 'quiet' ? 'transparent' : lineColors.border };
-  return <button type={type} aria-label={label} onClick={onClick} disabled={disabled}
+  return <button type={type} aria-label={label} aria-expanded={expanded} aria-controls={controls} onClick={onClick} disabled={disabled}
     className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl border px-4 py-2 text-base font-bold focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
     style={style}>{children}</button>;
 }

@@ -133,3 +133,16 @@ describe('a send refused while WhatsApp restricts new contacts', () => {
     expect(restrictionSendError(new Error('other'), false)).toBeNull();
   });
 });
+
+describe('billing wait notice (Sales V1 S3)', () => {
+  it('says the assistant waits for the wallet while replies and people’s own messages continue', async () => {
+    const { LineBillingWaitNotice } = await import('./WhatsAppLineBanner');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const lines = [{ session_name: 'app_line_1', label_ar: 'خط المبيعات', label_en: 'Sales line' }];
+    const ar = renderToStaticMarkup(<LineBillingWaitNotice lines={lines} isAr />);
+    expect(ar).toContain('رسائل المساعد الجديدة على هذا الخط تنتظر حتى شحن المحفظة؛ الردود ورسائلكم أنتم مستمرة.');
+    expect(ar).toContain('role="status"');
+    expect(renderToStaticMarkup(<LineBillingWaitNotice lines={lines} isAr={false} />)).toContain('Sales line');
+    expect(renderToStaticMarkup(<LineBillingWaitNotice lines={[]} isAr />)).toBe('');
+  });
+});

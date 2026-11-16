@@ -253,9 +253,27 @@ test('HQ takes a stopped order, retries it from its step, or marks it done; the 
 
   assert.match(await refusal(as(OWNER, 'aal2', 'SELECT public.hq_wa_line_done($1, $2)', [row.id, ' '])), /reason_required/);
   await db.query(`UPDATE public.wa_line_service_orders SET state = 'needs_help', queue = 'assisted' WHERE id = $1`, [row.id]);
+  assert.match(await refusal(as(OWNER, 'aal2', 'SELECT public.hq_wa_line_done($1, $2)', [row.id, 'Too early'])), /still_needs_help/);
+  await db.query(`UPDATE public.wa_line_service_orders SET state = 'registered' WHERE id = $1`, [row.id]);
   await as(OWNER, 'aal2', 'SELECT public.hq_wa_line_done($1, $2)', [row.id, 'Called the client and finished it']);
   list = (await as(OWNER, 'aal2', 'SELECT public.hq_wa_lines_needing_help() AS v'))[0].v;
   assert.equal(list.some((entry) => entry.id === row.id), false);
   const audit = (await db.query(`SELECT action FROM public.fleet_audit WHERE action LIKE 'wa_line_%' ORDER BY id`)).rows.map((r) => r.action);
   assert.deepEqual(audit, ['wa_line_take', 'wa_line_retry', 'wa_line_done']);
+});
+
+test('a retry after two wrong PINs starts both counts again', async () => {
+  const orderId = '66666666-6666-4666-8666-666666666666';
+  const body = JSON.stringify({ order_id: orderId, kind: 'wassel', phone_e164: '+966550000006' });
+  await receive({ action: 'create', orderId, rawBody: body, headers: signedHeaders(key, body, now), company, resolveSecret: async () => key, db, now });
+  await db.query(`UPDATE public.wa_line_service_orders SET state = 'needs_help', queue = 'assisted',
+    automation = jsonb_build_object('wrong_pins', 2, 'help', jsonb_build_object('step', 'type_pin', 'reason', 'wrong_pins', 'screen', 'pin_entry', 'at', now()))
+    WHERE company_order_id = $1`, [orderId]);
+  const id = (await db.query('SELECT id FROM public.wa_line_service_orders WHERE company_order_id = $1', [orderId])).rows[0].id;
+  await as(OWNER, 'aal2', 'SELECT public.hq_wa_line_retry($1)', [id]);
+  assert.equal((await db.query('SELECT automation ? $2 AS has FROM public.wa_line_service_orders WHERE id = $1', [id, 'wrong_pins'])).rows[0].has, false);
+  const calls = [];
+  await runRetries({ db: tx, automation: { deviceFor: async () => createFakeDevice(setupScript(), { start: 'pin_screen_after_code' }) },
+    advanceOrder: async (_o, state, detail) => { calls.push([state, detail]); return { ok: true }; } });
+  assert.deepEqual(calls, [['pin_needed', { reset_attempts: true }]]);
 });

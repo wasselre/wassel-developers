@@ -42,6 +42,7 @@ beforeAll(async () => {
     CREATE TABLE IF NOT EXISTS public.app_project_messages(id uuid PRIMARY KEY);`);
   await db.exec(readFileSync('supabase/migrations/20261116800000_whatsapp_line_caps.sql', 'utf8'));
   await db.exec(readFileSync('supabase/migrations/20261116950000_whatsapp_line_caps_round1.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/20261116960000_whatsapp_line_caps_recheck1.sql', 'utf8'));
   await q(`insert into public.app_whatsapp_connections(session_name,expected_phone,paired_phone,purpose,label_ar,label_en,pairing_enabled,inbound_enabled,provider) values
     ('${LINE}','+966551234567','+966551234567','sales','','',true,true,'waha'),
     ('${OTHER}','+966551234568',null,'sales','','',true,false,'waha')`);
@@ -148,5 +149,34 @@ describe('Wassel-line limits from HQ', () => {
     expect(await paused()).toBe(true);
     await q(`update public.app_subscriptions set state='active'`);
     expect(await paused()).toBe(false);
+  });
+
+  it('lists a line whose grace days ran out for the banner, behind the line-status permissions', async () => {
+    await q(`update public.app_whatsapp_connections set label_ar='خط المبيعات', label_en='Sales line' where session_name=$1`, [OTHER]);
+    const waiting = () => as(PEOPLE.owner, () => q<{ session_name: string; label_en: string }>('select * from public.app_whatsapp_lines_billing_wait()'));
+    await q(`update public.app_subscriptions set state='owed'`);
+    expect((await waiting()).map((row) => row.session_name)).toEqual([OTHER]);
+    await apply(9, { client: limits({ grace_days: 30 }), numbers: [] });
+    expect(await waiting()).toEqual([]);
+    expect(await scalar('select app_private.wa_agent_billing_paused($1,$2,now())', [OTHER, '966500000003@c.us'])).toBe(false);
+    await expect(as(PEOPLE.other, () => q('select * from public.app_whatsapp_lines_billing_wait()'))).rejects.toThrow(/Permission required|WS403/);
+  });
+
+  it('starts the wrong-code and wrong-PIN counts again on a retry, service-only', async () => {
+    const order = await scalar<string>("select id from public.app_whatsapp_line_orders where phone_e164='+966551239999'");
+    await q(`update public.app_whatsapp_line_orders set state='waiting_for_code', attempts=3, wrong_pins=2 where id=$1`, [order]);
+    const row = await service(() => scalar<{ attempts: number; wrong_pins: number }>('select public.app_whatsapp_line_order_reset_attempts($1)', [order]));
+    expect([row.attempts, row.wrong_pins]).toEqual([0, 0]);
+    await expect(as(PEOPLE.owner, () => scalar('select public.app_whatsapp_line_order_reset_attempts($1)', [order]))).rejects.toThrow(/permission denied/);
+    await q(`update public.app_whatsapp_line_orders set state='live' where id=$1`, [order]);
+    await expect(service(() => scalar('select public.app_whatsapp_line_order_reset_attempts($1)', [order]))).rejects.toThrow(/not waiting/);
+  });
+
+  it('rewords the wallet\u2019s 7-day notice for a Wassel line, and only where the wallet renewal exists', () => {
+    const file = readFileSync('supabase/migrations/20261116960000_whatsapp_line_caps_recheck1.sql', 'utf8');
+    expect(file).toContain("IF to_regprocedure('app_private.wallet_subscription_renew_on(date)') IS NOT NULL THEN");
+    expect(file).toContain('رسائل المساعد الجديدة عليه حتى شحن المحفظة؛ الردود ورسائلكم أنتم مستمرة');
+    expect(file).toContain("IF s.item = 'whatsapp_line_unofficial' THEN");
+    expect(file).toContain('is still active while its payment is owed');
   });
 });

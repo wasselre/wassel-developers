@@ -9,6 +9,7 @@ export const GRAPH_ORIGIN = 'https://graph.facebook.com';
 export const MEDIA_ORIGIN = 'https://lookaside.fbsbx.com';
 export const META_SDK_URL = 'https://connect.facebook.net/en_US/sdk.js';
 export const CLOUD_SIGNUP_CONTROL_PATH = '/v1/cloud-signup/exchange';
+export const CLOUD_SIGNUP_HEALTH_PATH = '/v1/cloud-signup/health';
 
 export type CloudBinding = {
   application: string;
@@ -143,22 +144,39 @@ export function permitsWhatsAppCloud(url: URL, method: string, binding: CloudBin
   return (binding.inboundEnabled === true || binding.sendingEnabled === true) && /^\?fields=[a-z_,]{1,300}$/.test(url.search);
 }
 
-/** The control plane exchanges the code; it, not the company deployment, holds Meta's app secret. */
+/**
+ * The control plane exchanges the code; it, not the company deployment, holds Meta's app secret.
+ * The value is an HTTPS base: an origin, or an origin with a path prefix such as `/functions` for
+ * wd-control's Edge Function (`<base>/v1/cloud-signup/exchange` then reaches the `cloud-signup`
+ * function). No credentials, query, fragment or trailing slash.
+ */
 export function cloudSignupControlOrigin(value = typeof process !== 'undefined' ? process.env.APP_WHATSAPP_CONTROL_URL : undefined): string | null {
   if (!value?.trim()) return null;
   try {
-    const url = new URL(value);
-    return url.protocol === 'https:' && !url.username && !url.password && url.pathname === '/' && !url.search && !url.hash ? url.origin : null;
+    const url = new URL(value.trim());
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return null;
+    if (url.pathname === '/') return url.origin;
+    return /^(\/[a-z0-9-]{1,40}){1,3}$/.test(url.pathname) ? `${url.origin}${url.pathname}` : null;
   } catch {
     return null;
   }
 }
 
+function exactlyControl(url: URL, path: string): boolean {
+  const base = cloudSignupControlOrigin();
+  return base !== null && !url.username && !url.password && !url.search && !url.hash && `${url.origin}${url.pathname}` === `${base}${path}`;
+}
+
 export function permitsWhatsAppCloudSignup(url: URL, method: string, binding: CloudBinding = whatsappCloudCapability): boolean {
-  const origin = cloudSignupControlOrigin();
-  return binding.signupEnabled === true && method === 'POST' && origin !== null
-    && url.origin === origin && url.pathname === CLOUD_SIGNUP_CONTROL_PATH
-    && !url.username && !url.password && !url.search && !url.hash;
+  return binding.signupEnabled === true && method === 'POST' && exactlyControl(url, CLOUD_SIGNUP_CONTROL_PATH);
+}
+
+/**
+ * The readiness check's one signed GET to the exchange service's health address. It carries no
+ * customer data and works while sign-up is off, so the owner can check before switching it on.
+ */
+export function permitsWhatsAppCloudSignupHealth(url: URL, method: string, binding: CloudBinding = whatsappCloudCapability): boolean {
+  return approved(binding) && method === 'GET' && exactlyControl(url, CLOUD_SIGNUP_HEALTH_PATH);
 }
 
 /** A click's short-lived permission for the exact SDK script, never a blanket Facebook permit. */

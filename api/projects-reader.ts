@@ -69,8 +69,8 @@ async function handler(req: Request): Promise<Response> {
     const { data: on, error: switchError } = await callerSupabase(req).rpc('app_reader_enabled');
     if (switchError) return jsonError(503, plain(ar, 'تعذر التحقق من إعداد القارئ. حاول مرة أخرى.', 'The reader setting could not be checked. Try again.'));
     if (on !== true) {
-      return jsonError(409, plain(ar, 'قراءة الملفات بالذكاء الاصطناعي متوقفة في هذه الشركة. يشغّلها المسؤول من إعدادات المشاريع والمخزون.',
-        'AI file reading is off for this company. An admin turns it on in Projects & Inventory settings.'));
+      return jsonError(409, plain(ar, 'قراءة الملفات بالذكاء الاصطناعي متوقفة في هذه الشركة. يشغّلها المسؤول من «إعدادات القراءة» في تبويب قراءة الملفات.',
+        'AI file reading is off for this company. An admin turns it on in Reader settings on the file reading tab.'));
     }
     const apiKey = process.env[projectReaderCapability.credentialEnvironmentVariable];
     if (!apiKey) return jsonError(503, plain(ar, 'قراءة الملفات بالذكاء الاصطناعي غير مهيأة على هذا الخادم بعد. لم يُحفظ شيء، وصفحات PDF النصية تُقرأ بدونها. أبلغ مسؤول النظام.', 'AI file reading is not set up on this server yet. Nothing was saved, and text PDF pages are still read without it. Tell your system administrator.'));

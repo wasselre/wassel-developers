@@ -119,7 +119,7 @@ const EN: typeof AR = {
   empty: 'No units yet. Upload a file to start.',
   columns: { code: 'Code', building: 'Building', floor: 'Floor', kind: 'Kind', area: 'Area m²', bedrooms: 'Bedrooms', bathrooms: 'Bathrooms', priceBeforeTax: 'Price before tax', priceWithTax: 'Price incl. tax', status: 'Status', state: 'Review' },
   fields: { code: 'Unit code', building: 'Building', floor: 'Floor', model: 'Model', kind: 'Unit kind', bedrooms: 'Bedrooms', bathrooms: 'Bathrooms', area: 'Area (m²)', priceBeforeTax: 'Price before tax', priceWithTax: 'Price including tax', status: 'Status' },
-  rowState: { new: 'New', update: 'Will update', same: 'No change', decide: 'Needs a decision', skipped: 'Left out' },
+  rowState: { new: 'New', update: 'Will update', same: 'No change', decide: 'To decide', skipped: 'Left out' },
   status: { available: 'Available', reserved: 'Reserved', sold: 'Sold' },
   noStatus: 'The file does not say',
   calculated: 'Calculated',

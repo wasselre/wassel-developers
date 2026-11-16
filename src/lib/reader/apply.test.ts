@@ -91,3 +91,13 @@ describe('applying the project rules', () => {
     expect(blockingFlags(again[2]!)).toContain('possible_duplicate');
   });
 });
+
+describe('floor words as the reader and the app spell them (RV-7)', () => {
+  it('knows every floor the stone-malqa list gives', () => {
+    expect(appFloor('ارضي')).toEqual({ value: 'ارضي', known: true });
+    expect(appFloor('اول')).toEqual({ value: '1', known: true });
+    expect(appFloor('ثاني')).toEqual({ value: '2', known: true });
+    expect(appFloor('الروف')).toEqual({ value: 'الروف', known: true });
+    expect(appFloor('أرضي')).toEqual({ value: 'ارضي', known: true });
+  });
+});

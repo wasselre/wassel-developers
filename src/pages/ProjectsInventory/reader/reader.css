@@ -95,6 +95,7 @@
 }
 .reader__calc {
   margin-inline-start: var(--standard-space-4);
+  white-space: nowrap;
   font-size: var(--standard-text-13);
   color: var(--standard-shade);
 }

@@ -89,6 +89,9 @@ const FLOOR_TOKENS: Record<string, string> = {
   'الأرضي': 'G', 'الارضي': 'G', ground: 'G', 'الميزانين': 'M', 'ميزانين': 'M', 'الملحق': 'R', 'ملحق': 'R', roof: 'R', 'السطح': 'R', 'قبو': 'B', 'القبو': 'B', basement: 'B',
   'الأول': '1', 'الاول': '1', first: '1', 'الثاني': '2', second: '2', 'الثالث': '3', third: '3', 'الرابع': '4', fourth: '4', 'الخامس': '5', fifth: '5',
   'السادس': '6', sixth: '6', 'السابع': '7', seventh: '7', 'الثامن': '8', eighth: '8', 'التاسع': '9', ninth: '9', 'العاشر': '10', tenth: '10',
+  // The bare words the reader core and the app itself use: «ارضي», «اول», «ثاني», «الروف» (release review RV-7).
+  'ارضي': 'G', 'أرضي': 'G', 'اول': '1', 'أول': '1', 'ثاني': '2', 'ثالث': '3', 'رابع': '4', 'خامس': '5', 'سادس': '6', 'سابع': '7', 'ثامن': '8', 'تاسع': '9', 'عاشر': '10',
+  'الروف': 'R', 'روف': 'R', 'سطح': 'R',
 };
 export function floorToken(floor: string | null): string {
   if (!floor) return '';

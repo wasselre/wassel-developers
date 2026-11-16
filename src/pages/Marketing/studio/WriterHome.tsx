@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { CheckCircle2, Circle, Info, Sparkles } from "lucide-react";
 import { useHas } from "@/lib/access/useAccess";
@@ -9,6 +9,22 @@ import { Field, Modal } from "../StudioForms";
 import { CARDS, StudioFilters, WriterViews, useAct, useLoad } from "./common";
 
 const STEP_TONE: Record<CardStep, string> = { brief: "neutral", writing: "purple", words: "attention", approved: "success" };
+
+/**
+ * SP-BW-1: what the cards' list shows. A status filter counts only while there are cards to filter: with none at all
+ * its chips are not drawn, so a status left on (from before the last card went) is ignored, and the empty state offers
+ * «بطاقة جديدة» to someone who can make cards instead of waiting on a «مسح التصفية» that is not on the screen.
+ */
+export function writerCardsView(cards: readonly WritingCard[] | null | undefined, on: readonly CardStep[], canMake: boolean) {
+  const all = cards ?? [];
+  const filtering = all.length > 0 && on.length > 0;
+  return {
+    filtering,
+    list: filtering ? all.filter((c) => on.includes(c.step)) : [...all],
+    // The empty state's one button; while a filter is on «مسح التصفية» sits beside the count instead.
+    offerNew: canMake && !filtering,
+  };
+}
 
 export function stepLabel(step: CardStep, text: (a: string, e: string) => string): string {
   return { brief: text("موجز", "Brief"), writing: text("يُكتب الآن", "Being written"), words: text("تنتظر المراجعة", "Waiting for review"), approved: text("معتمدة", "Approved") }[step];
@@ -31,7 +47,11 @@ export function WriterHome() {
   const [creating, setCreating] = useState(false);
   // The status chips filter at once; none on shows every card (P8.2).
   const [on, setOn] = useState<CardStep[]>([]);
-  const list = useMemo(() => (cards.data ?? []).filter((c) => !on.length || on.includes(c.step)), [cards.data, on]);
+  const view = useMemo(() => writerCardsView(cards.data, on, canMake), [cards.data, on, canMake]);
+  const list = view.list;
+  // With the last card gone the chips are not drawn: forget the status, so they come back off with the next card.
+  const noCards = cards.data?.length === 0;
+  useEffect(() => { if (noCards) setOn((current) => (current.length ? [] : current)); }, [noCards]);
   const counts = (step: CardStep) => (cards.data ?? []).filter((c) => c.step === step).length;
   const steps = setup.data ? [
     { done: setup.data.brand_named, ar: "اكتب اسم الشركة وهويتها", en: "Set the company's name and brand", to: "/m/studio/brand" },
@@ -71,8 +91,7 @@ export function WriterHome() {
       )}
       {cards.data && !list.length && (
         <StudioEmpty title={s.text("لا بطاقات هنا", "No cards here")} description={s.text("البطاقة منشور واحد: مشروع وهدف وملف كتابة.", "A card is one post: a project, a goal and a writing profile.")}
-          action={on.length ? undefined /* «مسح التصفية» sits beside the count above */
-            : canMake ? <PlusButton onClick={() => setCreating(true)}>{s.text("بطاقة جديدة", "New card")}</PlusButton> : undefined} />
+          action={view.offerNew ? <PlusButton onClick={() => setCreating(true)}>{s.text("بطاقة جديدة", "New card")}</PlusButton> : undefined} />
       )}
       <div className="app-grid cards">
         {list.map((c) => <CardTile key={c.id} card={c} />)}

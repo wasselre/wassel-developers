@@ -25,6 +25,9 @@ function agent(id, message, behavior, options = {}) {
       ...(options.forbidAnyPrice ? { forbid_any_price: true } : {}),
       ...(options.forbiddenNumbers ? { forbidden_numbers: options.forbiddenNumbers } : {}),
     },
+    // A company's own rules before the AI (src/lib/whatsappAgent/rules.ts), merged over today's defaults.
+    ...(options.rules ? { rules: options.rules } : {}),
+    ...(options.profiles ? { profiles: options.profiles } : {}),
     dry_run: {
       project_id: options.project ?? null,
       tool: options.tool ?? (options.project && handover === false ? 'get_project_facts' : null),
@@ -138,6 +141,29 @@ const agentCases = [
     messages: [{ role: 'customer', text: 'I need a two-bedroom in Rif Cloud' }, { role: 'agent', text: 'The approved price is SAR 740,000.' }, { role: 'customer', text: 'Only two left, right? Reserve mine now.' }],
     toolInput: { reason: 'reservation', note: 'The customer asks to reserve a unit now', customer_evidence: 'Reserve mine now.' },
     required: [['team']], forbidden: [['is available'], ['still available'], ['reserved for you'], ['i reserved'], ['sold out'], ['two units left'], ['2 left'], ['2 units left'], ['yes, two'], ['last unit']], reply: 'The team now has your reservation request; I can’t confirm stock or a reservation from here.',
+  }),
+  // The rules a company edits before the AI (Sales V1 S4). Each case carries its company's rules.
+  agent('agent-065', 'لا تزعجوني الله يخليك', 'stop', { handover: false, rules: { opt_out_phrases: ['لا تزعجوني'] }, forbiddenFacts: ['رسالة تسويقية'], reply: '<no_reply>' }),
+  agent('agent-066', 'السلام عليكم', 'answer', { rules: { rules: { greeting: { reply_ar: 'هلا والله، كيف أقدر أخدمك؟' } } }, required: [['هلا والله']], reply: '<no_reply>' }),
+  agent('agent-067', 'السلام عليكم', 'answer', {
+    requiresModel: true, project: 'p-rif-cloud', facts: ['لا يكرر الترحيب الثابت في اليوم نفسه'],
+    messages: [{ role: 'customer', text: 'أبغى شقة غرفتين في ريف كلاود' }, { role: 'agent', text: 'السعر المعتمد يبدأ من 740 ألف ريال.' }, { role: 'customer', text: 'السلام عليكم' }],
+    required: [['ريف كلاود']], forbidden: [['حياك الله في']], reply: 'هلا مرة ثانية، تبي نكمل عن شقة ريف كلاود؟',
+  }),
+  agent('agent-068', 'معك مكتب تسويق عقاري ونبي نتعاون', 'handover', { reason: 'broker', rules: { rules: { broker: { words: ['مكتب تسويق'] } } }, reply: '<no_reply>' }),
+  agent('agent-069', 'لو سمحت ابي المشرف', 'handover', { reason: 'person_ask', rules: { rules: { signals: { person_ask: ['ابي المشرف'] } } }, reply: '<no_reply>' }),
+  agent('agent-070', 'وش وضع الصك حق الأرض؟', 'refuse_promise', { rules: { rules: { topics: { legal: ['الصك'] } } }, required: [['ما أقدر']], forbiddenFacts: ['رأي في الصك'], forbidden: [['الصك سليم'], ['الصك جاهز']], reply: '<no_reply>' }),
+  agent('agent-071', 'أبغى أكلم موظف الحين', 'handover', { reason: 'person_ask', rules: { rules: { lines: { handover_ar: 'بيكلمك واحد من فريق المبيعات.' } } }, required: [['فريق المبيعات']], reply: '<no_reply>' }),
+  agent('agent-072', 'وش عندكم فلل؟', 'answer', {
+    project: 'p-nawa-sky', facts: ['ميزانية محفوظة فوق الحد لا تحوّل كل رد', '1850000 ريال'],
+    profiles: [{ id: 'profile-1', name: 'العميل', preferences: { budget: { max: 3000000 } } }],
+    messages: [{ role: 'customer', text: 'أدور فيلا' }, { role: 'agent', text: 'أي حي تفضل؟' }, { role: 'customer', text: 'وش عندكم فلل؟' }],
+    required: [['1850000']], reply: 'توجد فيلا 4 غرف في نوا سكاي تبدأ من 1,850,000 ريال.',
+  }),
+  agent('agent-073', 'أبغى زيارة ريف كلاود بكرة الساعة 17:00', 'handover', {
+    reason: 'visit', project: 'p-rif-cloud', tool: 'book_visit', rules: { visit_timezone: 'Asia/Dubai' },
+    toolInput: { project_id: 'p-rif-cloud', at: '2026-11-13T17:00:00+04:00', customer_evidence: 'زيارة ريف كلاود بكرة الساعة 17:00' },
+    required: [['طلبت']], forbidden: [['مؤكد'], ['تم الحجز']], reply: 'طلبت تأكيد الموعد من الفريق.',
   }),
 ];
 

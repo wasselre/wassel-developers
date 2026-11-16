@@ -343,10 +343,12 @@ export function agentContext(caseRow, catalog, runtime) {
     language: runtime.languageOf(latest),
     messages,
     settings,
+    // The case's company rules over today's defaults; none means today's behaviour.
+    rules: runtime.readAssistantRules(caseRow.rules ?? {}),
     inside_team_hours: true,
     resumed_at: null,
     calls: [],
-    profiles: [],
+    profiles: caseRow.profiles ?? [],
     main_project: null,
     original_attribution: {},
     commitments: [],

@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { AI_EVALS_DIR, SET_NAMES, canonicalModel, estimateRunCost, money, percent, readJson, riyadhDate } from './core.mjs';
 
-export const EXPECTED_CASES = { agent: 64, summary: 30, files: 100 };
+export const EXPECTED_CASES = { agent: 73, summary: 30, files: 100 };
 export const CURRENT_MODELS = { agent: 'claude-opus-5-5', summary: 'kimi-k3', files: 'claude-haiku-4-5' };
 export const JOB_LABELS = {
   agent: 'WhatsApp buyer agent',

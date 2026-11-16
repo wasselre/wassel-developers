@@ -6,9 +6,9 @@
     "modelCallsPerCase": 2,
     "meanModelInputTokens": 3133,
     "expectedOutputTokensPerCall": 17,
-    "meanJudgeInputTokens": 197,
-    "measuredModelCalls": 92,
-    "measuredCases": 64,
+    "meanJudgeInputTokens": 196,
+    "measuredModelCalls": 99,
+    "measuredCases": 73,
     "maxProductionOutputTokens": 4000,
     "outputTokenFloorPerCall": 300
   },

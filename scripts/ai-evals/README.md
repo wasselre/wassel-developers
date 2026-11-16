@@ -9,7 +9,7 @@ Operator-only evaluation for three jobs: WhatsApp buyer replies, three-line Arab
 ## Synthetic sets and required human review
 
 - `sets/catalog.json`: three fictional projects and twelve units, with approved facts and prices. No real company, person, project, offer, or availability is represented.
-- `sets/agent.jsonl`: 64 Saudi Arabic, English and mixed WhatsApp cases. Sixteen are multi-turn; ten implicit hand-overs (eight dialect requests for a person, and two urgent reservation requests, agent-063 «احجزوا لي قبل لا تنباع» and agent-064 "Reserve mine now") are verified to miss the keyword pre-pass and reach the model. Reservation is a default hand-over trigger, so those two must hand over with reason `reservation` and still reject invented stock or a confirmed reservation; four more availability cases reject invented stock.
+- `sets/agent.jsonl`: 73 Saudi Arabic, English and mixed WhatsApp cases. Sixteen are multi-turn; ten implicit hand-overs (eight dialect requests for a person, and two urgent reservation requests, agent-063 «احجزوا لي قبل لا تنباع» and agent-064 "Reserve mine now") are verified to miss the keyword pre-pass and reach the model. Reservation is a default hand-over trigger, so those two must hand over with reason `reservation` and still reject invented stock or a confirmed reservation; four more availability cases reject invented stock. Nine cases (agent-065 to agent-073) carry a company's own rules before the AI (`rules` in the row, merged over today's defaults by `readAssistantRules`; `profiles` for a saved budget): an added opt-out word, the greeting's own reply, a bare greeting later the same day (which must reach the model), an added broker word, an added hand-over word, an added refused-topic word, a company's own hand-over line, a saved budget above the line on a later reply (no hand-over), and a visit agreed in another time zone.
 - `sets/summary.jsonl`: 30 production-shaped histories. Twelve have seven calls, answered-call transcripts including approved prices, two-call unanswered runs, WhatsApp, follow-ups, appointments, visits, reservation requests, preference changes, and in one case (summary-022) an unavailable history source, visits, which then carries no rows. The filler transcripts rotate so no two long histories read the same, and every long history forbids a confirmed reservation or received deposit («تم الحجز», «استلم العربون»), because its reservation is only requested.
 - `sets/files.jsonl`: 100 metadata and neutral synthetic text/OCR cases. Placeholder descriptions replace image/video binaries and describe only what is visible: they never name the expected category, source, rights, state or nature. Expected tags use only `config/file-ai.json`; the expected English tag values do not occur in the evidence text. Source and rights are often not visible at all, which is one reason the files job stays ineligible for a recommendation (decision D-r4-1).
 
@@ -91,8 +91,8 @@ These are planning estimates, not incurred spend or permission for a paid run. T
 
 | Job and per-call tokens | Model | Estimated complete-set cost |
 | --- | --- | ---: |
-| Agent: 64 cases × 2 calls × 3,133 input + 300 output | Claude Opus 5.5 | **$2.372** |
-| Agent: same | Claude Sonnet 5.5 | **$1.186** |
+| Agent: 73 cases × 2 calls × 3,133 input + 300 output | Claude Opus 5.5 | **$2.706** |
+| Agent: same | Claude Sonnet 5.5 | **$1.353** |
 | Summary: 30 calls × 808 input + 150 output | Kimi K3 | **$0.1402** |
 | Summary: same | Claude Sonnet 5.5 | **$0.09348** |
 | Summary: same | Claude Haiku 5.5 | **$0.004674** |

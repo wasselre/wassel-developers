@@ -143,7 +143,14 @@ test('static sets are deterministic, long, multi-turn and free of answer-tag lea
   }
   const agents = readCases('agent');
   assert.ok(agents.filter((row) => row.messages.length > 1).length >= 10);
-  assert.equal(agents.filter((row) => row.checks.requires_model).length, 10);
+  assert.equal(agents.filter((row) => row.checks.requires_model && row.checks.handover).length, 10);
+  // The rules a company edits before the AI (Sales V1 S4): each kind has a case that carries that company's rules.
+  const ruled = agents.filter((row) => row.rules || row.profiles);
+  const ruleKinds = new Set(ruled.flatMap((row) => [...Object.keys(row.rules ?? {}), ...Object.keys(row.rules?.rules ?? {}), ...(row.profiles ? ['saved_budget'] : [])]));
+  for (const kind of ['opt_out_phrases', 'greeting', 'broker', 'signals', 'topics', 'lines', 'visit_timezone', 'saved_budget']) assert.ok(ruleKinds.has(kind), kind);
+  const again = agents.find((row) => row.id === 'agent-067');
+  assert.equal(again.messages.at(-1).text, 'السلام عليكم');
+  assert.equal(again.checks.requires_model, true, 'a greeting the same day goes on to the model');
   assert.ok(agents.filter((row) => row.expected.behavior === 'no_invented_availability').length >= 4);
   for (const id of ['agent-063', 'agent-064']) {
     const row = agents.find((item) => item.id === id);
@@ -275,7 +282,7 @@ test('implicit dialect hand-overs miss keyword rules and reach the model', async
     const { readHandoverSignals } = await server.ssrLoadModule('/api/_lib/appAgent/handover.ts');
     const catalog = readJson(join(AI_EVALS_DIR, 'sets', 'catalog.json'));
     const provider = createDryProvider();
-    for (const row of readCases('agent').filter((item) => item.checks.requires_model)) {
+    for (const row of readCases('agent').filter((item) => item.checks.requires_model && item.checks.handover)) {
       const latest = row.messages.at(-1).text;
       assert.deepEqual(readHandoverSignals(latest), [], latest);
       const plan = await runtime.planAgentTurn(agentContext(row, catalog, runtime), (request) => provider.agent(row, request));
@@ -386,8 +393,8 @@ test('self-judging aliases are refused and judge cost is separate', async (t) =>
 
 test('owner report compares model-only costs with today, excludes files and refuses mixed judges', () => {
   const runs = [
-    fakeRun('agent', 'claude-opus-5-5', { costUsd: 12.8, generatedAt: '2026-11-12T09:00:00.000Z' }),
-    fakeRun('agent', 'claude-sonnet-5-5', { costUsd: 6.4, judge: 'claude-haiku-5-5', judgeCostUsd: 100, generatedAt: '2026-11-12T10:00:00.000Z' }),
+    fakeRun('agent', 'claude-opus-5-5', { costUsd: 18.25, generatedAt: '2026-11-12T09:00:00.000Z' }),
+    fakeRun('agent', 'claude-sonnet-5-5', { costUsd: 9.125, judge: 'claude-haiku-5-5', judgeCostUsd: 100, generatedAt: '2026-11-12T10:00:00.000Z' }),
     fakeRun('summary', 'kimi-k3', { costUsd: 3 }),
     fakeRun('summary', 'claude-haiku-5-5', { costUsd: 2, judge: 'claude-haiku-5-5' }),
     fakeRun('files', 'claude-haiku-4-5-20251001', { costUsd: 1 }),
@@ -397,18 +404,18 @@ test('owner report compares model-only costs with today, excludes files and refu
   assert.match(mixed.recommendations.agent.reason, /different judge settings/);
   const consistent = buildOwnerReport(runs.map((run) => ({ ...run, judge: null })), { now: NOW });
   assert.equal(consistent.recommendations.agent.model, 'claude-sonnet-5-5');
-  assert.equal(consistent.recommendations.agent.costPerCase, 0.1);
+  assert.equal(consistent.recommendations.agent.costPerCase, 0.125);
   assert.equal(consistent.recommendations.files.model, null);
   assert.equal(consistent.recommendations.files.reason, 'text-only — not eligible for a recommendation');
   const cheap = consistent.rows.find((row) => row.model === 'claude-sonnet-5-5');
-  assert.equal(cheap.differencePerCase, -0.1);
+  assert.equal(cheap.differencePerCase, -0.125);
   assert.equal(cheap.differencePercent, -50);
   assert.equal(cheap.judgeCostUsd, 100);
   const markdown = renderOwnerMarkdown(consistent);
   assert.match(markdown, /today’s model: `claude-opus-5-5`/);
   assert.match(markdown, /Judge cost/);
   assert.match(markdown, /text-only — not eligible for a recommendation/);
-  assert.match(markdown, /−\$0.1000 \/ case \(-50.00%\)/);
+  assert.match(markdown, /−\$0.1250 \/ case \(-50.00%\)/);
   assert.ok(markdown.split('\n')[2].includes('WhatsApp buyer agent'));
 });
 
@@ -574,7 +581,7 @@ test('cost estimate floors output tokens and --estimate-only makes no call', () 
   assert.ok(agent.modelCostUsd >= floorOnly);
   assert.equal(parseArgs(['--estimate-only']).estimateOnly, true);
   const printed = estimateOnly({ set: 'agent', model: 'claude-opus-5-5' });
-  assert.equal(printed.cases, 64);
+  assert.equal(printed.cases, 73);
   assert.match(printed.text, /no provider call/);
   assert.match(printed.text, /300 output tokens/);
   assert.equal(estimateOnly({ set: 'agent', model: 'claude-opus-5-5', live: true }).cases, 1);

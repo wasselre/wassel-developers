@@ -20,6 +20,7 @@ export async function loadRuntime(server) {
     server.ssrLoadModule('/src/lib/clientSummary/timelineFacts.ts'),
     server.ssrLoadModule('/worker/src/fileAi/enrichmentRequest.ts'),
   ]);
+  const rules = await server.ssrLoadModule('/src/lib/whatsappAgent/rules.ts');
   return {
     planAgentTurn: brain.planAgentTurn,
     languageOf: brain.languageOf,
@@ -27,6 +28,7 @@ export async function loadRuntime(server) {
     groundedNumbers: guard.groundedNumbers,
     spokenAmounts: guard.spokenAmounts,
     DEFAULT_ASSISTANT_SETTINGS: settings.DEFAULT_ASSISTANT_SETTINGS,
+    readAssistantRules: rules.readAssistantRules,
     SYSTEM_PROMPT: summary.SYSTEM_PROMPT,
     summaryUserContent: summary.summaryUserContent,
     trackedAnthropic: usage.trackedAnthropic,

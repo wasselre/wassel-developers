@@ -1,13 +1,13 @@
 {
   "application": "wassel-developers",
-  "connectEnabled": false,
-  "metaAdAccountPickerEnabled": false,
+  "connectEnabled": true,
+  "metaAdAccountPickerEnabled": true,
   "relayOrigin": "https://connect.wassel.re",
   "platforms": {
-    "meta": { "enabled": false },
-    "tiktok": { "enabled": false },
+    "meta": { "enabled": true },
+    "tiktok": { "enabled": true },
     "snapchat": { "enabled": false },
-    "google_ads": { "enabled": false },
+    "google_ads": { "enabled": true },
     "linkedin": { "enabled": false },
     "x": { "enabled": false }
   }

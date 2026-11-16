@@ -1,8 +1,13 @@
-import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { socialConnectCapability } from '../../../src/lib/isolation/socialConnect';
 import { connectCodeChallenge, deriveConnectCodeVerifier, verifyConnectState } from './state';
 import { __setModuleReaderForTests } from '../modules.js';
 import type { ModuleRow } from '../../../src/lib/modules/state.js';
+
+let originalCapability: typeof socialConnectCapability;
+beforeAll(() => {
+  originalCapability = structuredClone(socialConnectCapability);
+});
 
 const mocks = vi.hoisted(() => ({ requirePermission: vi.fn() }));
 vi.mock('../workspaceAccess.js', () => ({ requirePermission: mocks.requirePermission }));
@@ -46,8 +51,7 @@ describe('POST /api/connect/start', () => {
   afterEach(() => {
     __setModuleReaderForTests(null);
     vi.unstubAllEnvs();
-    socialConnectCapability.connectEnabled = false;
-    for (const platform of Object.values(socialConnectCapability.platforms)) platform.enabled = false;
+    Object.assign(socialConnectCapability, structuredClone(originalCapability));
   });
 
   it('refuses a caller without marketing.connections_manage', async () => {

@@ -246,6 +246,7 @@ describe('Meta connection mode from the registry (B7, BW-4)', () => {
 
   it('holds nothing for the client\'s own chosen account', async () => {
     const { socialConnectCapability } = await import('../../../src/lib/isolation/socialConnect.js');
+    const originalCapability = structuredClone(socialConnectCapability);
     socialConnectCapability.connectEnabled = true;
     socialConnectCapability.platforms.meta.enabled = true;
     socialConnectCapability.metaAdAccountPickerEnabled = true;
@@ -265,9 +266,7 @@ describe('Meta connection mode from the registry (B7, BW-4)', () => {
       const unchosen = registry([row('business', '555', 'client_owned')]);
       await expect(beforeActivate(unchosen, noMode)).rejects.toMatchObject({ code: 'connection_mode_unavailable' });
     } finally {
-      socialConnectCapability.connectEnabled = false;
-      socialConnectCapability.platforms.meta.enabled = false;
-      socialConnectCapability.metaAdAccountPickerEnabled = false;
+      Object.assign(socialConnectCapability, structuredClone(originalCapability));
     }
   });
 });

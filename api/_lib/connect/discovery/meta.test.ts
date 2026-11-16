@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { metaAds } from '../../../../config/runtimeBindings';
 import { socialConnectCapability } from '../../../../src/lib/isolation/socialConnect';
 import {
@@ -9,6 +9,11 @@ import {
   permitsMetaDiscovery,
   requestPartnerAccess,
 } from './meta';
+
+let originalCapability: typeof socialConnectCapability;
+beforeAll(() => {
+  originalCapability = structuredClone(socialConnectCapability);
+});
 
 const pageId = '134895793791914';
 const instagramId = '17841405822304914';
@@ -39,8 +44,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
-  socialConnectCapability.connectEnabled = false;
-  for (const platform of Object.values(socialConnectCapability.platforms)) platform.enabled = false;
+  Object.assign(socialConnectCapability, structuredClone(originalCapability));
 });
 
 describe('Meta account discovery', () => {

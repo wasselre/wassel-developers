@@ -8,7 +8,7 @@ export interface SocialConnectCapability {
   connectEnabled: boolean;
   /**
    * B7: Meta Connect also lists the client's business portfolios and ad accounts, the client chooses the one
-   * Wassel runs campaigns on, and that account is registered as `client_owned`. Off by default.
+   * Wassel runs campaigns on, and that account is registered as `client_owned`. It also needs Connect and Meta.
    */
   metaAdAccountPickerEnabled?: boolean;
   relayOrigin: string;

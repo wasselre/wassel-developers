@@ -1,8 +1,13 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearMetaRegistryBinding } from '../../../src/lib/isolation/deployment.js';
 import { checkMetaConnection } from './connection.js';
 import { resolveMetaConnectionConfig, type MetaRegistryClient } from './managed.js';
 import { socialConnectCapability } from '../../../src/lib/isolation/socialConnect.js';
+
+let originalCapability: typeof socialConnectCapability;
+beforeAll(() => {
+  originalCapability = structuredClone(socialConnectCapability);
+});
 
 const TOKEN = 'MANAGED-TOKEN-SENTINEL';
 const business = {
@@ -121,10 +126,13 @@ describe('client-owned Meta ad account chosen through the picker (B7)', () => {
     return { client: { from, rpc } as unknown as MetaRegistryClient, rpc };
   }
 
-  afterEach(() => {
+  beforeEach(() => {
     socialConnectCapability.metaAdAccountPickerEnabled = false;
     socialConnectCapability.connectEnabled = false;
     socialConnectCapability.platforms.meta.enabled = false;
+  });
+  afterEach(() => {
+    Object.assign(socialConnectCapability, structuredClone(originalCapability));
   });
   const pickerOn = () => {
     socialConnectCapability.connectEnabled = true;

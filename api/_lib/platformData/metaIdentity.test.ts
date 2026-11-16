@@ -29,8 +29,9 @@ describe('permitsMetaIdentity', () => {
   it('is off when Meta Connect is off', () => {
     expect(permitsMetaIdentity(meUrl(), 'GET', { ...on, env: { ...on.env, APP_CONNECT_ENABLED: 'false' } })).toBe(false);
     expect(permitsMetaIdentity(meUrl(), 'GET', { ...on, connect: { ...on.connect, platforms: { ...on.connect.platforms, meta: { enabled: false } } } })).toBe(false);
-    // The product defaults: everything off.
-    expect(permitsMetaIdentity(meUrl(), 'GET', { env: on.env })).toBe(false);
+    // Shipped since 2026-11-16: Meta Connect on for the TEST recordings.
+    expect(permitsMetaIdentity(meUrl(), 'GET', { env: on.env })).toBe(true);
+    expect(permitsMetaIdentity(meUrl(), 'GET', { env: on.env, connect: { ...on.connect, connectEnabled: false } })).toBe(false);
   });
 });
 

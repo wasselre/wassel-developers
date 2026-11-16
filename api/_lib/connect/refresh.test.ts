@@ -211,12 +211,12 @@ describe('adapters take the fresh-token step (B13 finding 1)', () => {
   } as unknown as Connection);
 
   async function switchedOn<T>(platform: 'x' | 'google_ads', run: () => Promise<T>): Promise<T> {
+    const originalCapability = structuredClone(socialConnectCapability);
     for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
     socialConnectCapability.connectEnabled = true;
     socialConnectCapability.platforms[platform].enabled = true;
     try { return await run(); } finally {
-      socialConnectCapability.connectEnabled = false;
-      socialConnectCapability.platforms[platform].enabled = false;
+      Object.assign(socialConnectCapability, structuredClone(originalCapability));
       vi.unstubAllEnvs();
       vi.restoreAllMocks();
     }

@@ -1,6 +1,17 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { socialConnectCapability } from '../../../../src/lib/isolation/socialConnect.js';
 import { insightsDatabase } from '../../../meta-insights.js';
+
+let originalCapability: typeof socialConnectCapability;
+beforeAll(() => {
+  originalCapability = structuredClone(socialConnectCapability);
+});
+
+beforeEach(() => {
+  socialConnectCapability.connectEnabled = false;
+  socialConnectCapability.platforms.meta.enabled = false;
+  socialConnectCapability.metaAdAccountPickerEnabled = false;
+});
 
 const objects = [{ meta_id: '1000001', level: 'campaign' }, { meta_id: '1000002', level: 'adset' }];
 
@@ -10,9 +21,7 @@ function service() {
 }
 
 afterEach(() => {
-  socialConnectCapability.connectEnabled = false;
-  socialConnectCapability.platforms.meta.enabled = false;
-  socialConnectCapability.metaAdAccountPickerEnabled = false;
+  Object.assign(socialConnectCapability, structuredClone(originalCapability));
 });
 
 describe('insights import records the ad account of stored objects (B7, BW-12)', () => {

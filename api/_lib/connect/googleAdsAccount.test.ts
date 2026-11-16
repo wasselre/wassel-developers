@@ -1,7 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { socialConnectCapability } from '../../../src/lib/isolation/socialConnect';
 import { __setModuleReaderForTests } from '../modules.js';
 import type { ModuleRow } from '../../../src/lib/modules/state.js';
+
+let originalCapability: typeof socialConnectCapability;
+beforeAll(() => {
+  originalCapability = structuredClone(socialConnectCapability);
+});
 
 const mocks = vi.hoisted(() => ({ requirePermission: vi.fn(), rpc: vi.fn() }));
 vi.mock('../workspaceAccess.js', () => ({ requirePermission: mocks.requirePermission }));
@@ -42,11 +47,10 @@ describe('/api/connect/google-ads-account (B13)', () => {
   afterEach(() => {
     __setModuleReaderForTests(null);
     vi.unstubAllEnvs();
-    socialConnectCapability.connectEnabled = false;
-    socialConnectCapability.platforms.google_ads.enabled = false;
+    Object.assign(socialConnectCapability, structuredClone(originalCapability));
   });
 
-  it('is off unless Connect, Google Ads and the runtime flag are on (off by default)', async () => {
+  it('is off unless Connect, Google Ads and the runtime flag are on', async () => {
     socialConnectCapability.platforms.google_ads.enabled = false;
     expect((await googleAdsAccountHandler(new Request(url))).status).toBe(503);
     socialConnectCapability.platforms.google_ads.enabled = true;

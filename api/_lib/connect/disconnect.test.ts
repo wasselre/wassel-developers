@@ -1,5 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { socialConnectCapability } from '../../../src/lib/isolation/socialConnect';
+
+let originalCapability: typeof socialConnectCapability;
+beforeAll(() => {
+  originalCapability = structuredClone(socialConnectCapability);
+});
 
 const mocks = vi.hoisted(() => ({ requirePermission: vi.fn(), disconnect: vi.fn() }));
 vi.mock('../workspaceAccess.js', () => ({ requirePermission: mocks.requirePermission }));
@@ -39,7 +44,7 @@ describe('POST /api/connect/disconnect', () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
-    socialConnectCapability.connectEnabled = false;
+    Object.assign(socialConnectCapability, structuredClone(originalCapability));
   });
 
   it('requires the connection-management permission before disconnecting', async () => {

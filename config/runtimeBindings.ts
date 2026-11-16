@@ -214,21 +214,21 @@ export const builders = {
 
 export const socialConnect = {
   "application": "wassel-developers",
-  "connectEnabled": false,
-  "metaAdAccountPickerEnabled": false,
+  "connectEnabled": true,
+  "metaAdAccountPickerEnabled": true,
   "relayOrigin": "https://connect.wassel.re",
   "platforms": {
     "meta": {
-      "enabled": false
+      "enabled": true
     },
     "tiktok": {
-      "enabled": false
+      "enabled": true
     },
     "snapchat": {
       "enabled": false
     },
     "google_ads": {
-      "enabled": false
+      "enabled": true
     },
     "linkedin": {
       "enabled": false

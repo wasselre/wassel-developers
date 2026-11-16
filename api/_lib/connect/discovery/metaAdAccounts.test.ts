@@ -1,6 +1,6 @@
 // B7 contract tests. Response shapes are the documented examples in docs/marketing/platforms/meta.md §3.1
 // (read 2026-11-13): built to the published spec, not observed live.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { metaAds } from '../../../../config/runtimeBindings';
 import { socialConnectCapability } from '../../../../src/lib/isolation/socialConnect';
 import {
@@ -10,6 +10,11 @@ import {
   MetaDiscoveryError,
   permitsMetaDiscovery,
 } from './meta';
+
+let originalCapability: typeof socialConnectCapability;
+beforeAll(() => {
+  originalCapability = structuredClone(socialConnectCapability);
+});
 
 const V = metaAds.graphVersion;
 const graph = (path: string) => new URL(`https://graph.facebook.com/${V}/${path}`);
@@ -46,9 +51,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
-  socialConnectCapability.connectEnabled = false;
-  socialConnectCapability.metaAdAccountPickerEnabled = false;
-  for (const platform of Object.values(socialConnectCapability.platforms)) platform.enabled = false;
+  Object.assign(socialConnectCapability, structuredClone(originalCapability));
 });
 
 describe('Meta business portfolios and ad accounts (B7)', () => {

@@ -1,7 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { socialConnectCapability } from '../../../src/lib/isolation/socialConnect';
 import { __setModuleReaderForTests } from '../modules.js';
 import type { ModuleRow } from '../../../src/lib/modules/state.js';
+
+let originalCapability: typeof socialConnectCapability;
+beforeAll(() => {
+  originalCapability = structuredClone(socialConnectCapability);
+});
 
 const mocks = vi.hoisted(() => ({ requirePermission: vi.fn(), rpc: vi.fn() }));
 vi.mock('../workspaceAccess.js', () => ({ requirePermission: mocks.requirePermission }));
@@ -56,9 +61,7 @@ describe('/api/connect/ad-accounts (B7)', () => {
   afterEach(() => {
     __setModuleReaderForTests(null);
     vi.unstubAllEnvs();
-    socialConnectCapability.connectEnabled = false;
-    socialConnectCapability.metaAdAccountPickerEnabled = false;
-    socialConnectCapability.platforms.meta.enabled = false;
+    Object.assign(socialConnectCapability, structuredClone(originalCapability));
   });
 
   it('is off unless Connect, Meta, the picker switch and the runtime flag are all on', async () => {

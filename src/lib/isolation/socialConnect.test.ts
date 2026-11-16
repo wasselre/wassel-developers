@@ -5,6 +5,7 @@ import {
   metaAdAccountPickerEnabled,
   permitsConnectAccountDiscovery,
   permitsConnectTokenExchange,
+  socialConnectCapability,
   socialConnectPathEnabled,
   socialConnectPlatformEnabled,
   type SocialConnectCapability,
@@ -26,6 +27,27 @@ const capability = (connectEnabled: boolean, platformEnabled = true): SocialConn
 const metaTokenUrl = 'https://graph.facebook.com/v26.0/oauth/access_token?client_id=id&redirect_uri=https%3A%2F%2Fconnect.wassel.re%2Fcallback%2Fmeta&client_secret=secret&code=code';
 
 describe('social Connect capability', () => {
+  it('shipped switches (TEST recordings, 2026-11-16)', () => {
+    expect(socialConnectCapability.connectEnabled).toBe(true);
+    expect(socialConnectCapability.metaAdAccountPickerEnabled).toBe(true);
+    for (const platform of ['meta', 'google_ads', 'tiktok'] as const) {
+      expect(socialConnectCapability.platforms[platform].enabled).toBe(true);
+    }
+    for (const platform of ['snapchat', 'linkedin', 'x'] as const) {
+      expect(socialConnectCapability.platforms[platform].enabled).toBe(false);
+    }
+    for (const path of [
+      '/api/connect/start',
+      '/api/connect/callback',
+      '/api/connect/disconnect',
+      '/api/connect/ad-accounts',
+      '/api/connect/google-ads-account',
+    ]) {
+      expect(socialConnectPathEnabled(path)).toBe(true);
+    }
+    expect(socialConnectPathEnabled('/api/connect/erase')).toBe(false);
+  });
+
   it('opens only the reviewed Connect paths while the capability is on', () => {
     expect(socialConnectPathEnabled('/api/connect/start', capability(true))).toBe(true);
     expect(socialConnectPathEnabled('/api/connect/callback', capability(true))).toBe(true);
@@ -36,14 +58,14 @@ describe('social Connect capability', () => {
     expect(socialConnectPathEnabled('/api/connect/disconnect', capability(false))).toBe(false);
   });
 
-  it('opens the Meta ad-account picker only with Connect, Meta and its own switch on (off by default)', () => {
+  it('opens the Meta ad-account picker only with Connect, Meta and its own switch on', () => {
     const path = '/api/connect/ad-accounts';
     expect(socialConnectPathEnabled(path, capability(true))).toBe(false);
     expect(metaAdAccountPickerEnabled(capability(true))).toBe(false);
     expect(socialConnectPathEnabled(path, { ...capability(true), metaAdAccountPickerEnabled: true })).toBe(true);
     expect(socialConnectPathEnabled(path, { ...capability(true, false), metaAdAccountPickerEnabled: true })).toBe(false);
     expect(socialConnectPathEnabled(path, { ...capability(false), metaAdAccountPickerEnabled: true })).toBe(false);
-    expect(metaAdAccountPickerEnabled()).toBe(false);
+    expect(metaAdAccountPickerEnabled({ ...capability(true), metaAdAccountPickerEnabled: false })).toBe(false);
   });
 
   it('requires both the global and platform switches', () => {

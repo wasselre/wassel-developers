@@ -1,0 +1,93 @@
+# TEST Connect switch-on for platform-review recordings
+
+## What this turns on
+
+This change turns on the Connect service: start, callback, disconnect, `/api/connect/ad-accounts`, and `/api/connect/google-ads-account`.
+
+- **Meta:** account Connect and the B7 ad-account, Page, and Instagram picker.
+- **Google Ads:** account Connect and the campaign-account choice.
+- **TikTok:** account Connect and sign-in only. The scope list is unchanged in `api/_lib/connect/platforms.ts`: `video.publish,user.info.basic`. No posting route is on.
+
+This reaches TEST only through `main`. There is no fleet rollout.
+
+The picker has one side effect. With it on, Meta campaign routes read the chosen client account through `campaignMetaConfig`. Every Meta write still needs its own environment flags. This change does not set those flags.
+
+## Why
+
+This supports platform-review recordings M-R1, G-R1, and T-R1. See [`docs/marketing/recordings.md`](recordings.md) and [`docs/app-review/README.md`](../app-review/README.md). These links resolve only once branch `claude/app-review-guides-7e9de60f` is merged.
+
+## What stays off and why
+
+- **Posting, organic routes, and automatic publishing:** `config/bundle-social.json`, `config/social-adapters.json`, and every ad-platform `organicEnabled` stay off. `vercel.json` has no cron. Publishing needs its own reviewed change and publishing cron.
+- **Ads writes and turn-on:** `config/meta-ads.json` keeps `writesEnabled: false`, and every ad-platform `adsEnabled` stays false. This change does not set `APP_META_DRAFTS_ENABLED`, `APP_META_WORKFLOW_ENABLED`, `APP_META_MANAGE_ENABLED`, or `APP_META_SPENDING_ENABLED`.
+- **Wallet holds and settlement:** `config/ads-billing.json` stays off.
+- **B23 overview, payment dialog, and client fee:** every switch in `src/lib/isolation/metaBilling.ts` stays off. The owner decided on 16 November that there is no client fee.
+- **Platform data deletion and erase:** `src/lib/isolation/platformDataDeletion.ts` stays off. Record M-R8 last. This capability needs its own separate switch.
+- **X, LinkedIn, and Snapchat Connect:** they are not in this recording batch. LinkedIn and Snapchat also need owner sign-in and secrets.
+- **All crons:** `vercel.json` keeps `crons: []`.
+
+## Runtime environment the coordinator sets by hand
+
+| Vercel project | Variable | Value | Status |
+| --- | --- | --- | --- |
+| wd-test | `APP_CONNECT_ENABLED` | `true` | To set (flag) |
+| wd-test | `APP_CONNECT_STATE_SECRET` | Secret | Already set by owner |
+| wd-test | `APP_META_CLIENT_ID` | Meta app ID `2643950019445026` (public ID) | Already set by owner; verify present |
+| wd-test | `APP_META_CLIENT_SECRET` | Secret | Already set by owner |
+| wd-test | `APP_META_CONFIG_ID` | `1761920818632709` (configuration "Wassel client connect"; public ID) | Verify present; set if missing. Start answers `not_configured` without it |
+| wd-test | `APP_GOOGLE_ADS_CLIENT_ID` | OAuth client ID (public) | Already set by owner |
+| wd-test | `APP_GOOGLE_ADS_CLIENT_SECRET` | Secret | Already set by owner |
+| wd-test | `APP_TIKTOK_CLIENT_ID` | TikTok client key | Already set by owner; NOT VERIFIED whether the TikTok sandbox has its own client key that must replace it for T-R1 |
+| wd-test | `APP_TIKTOK_CLIENT_SECRET` | Secret | Already set by owner; same sandbox caveat |
+| wd-test | `APP_ORIGIN` | `https://wd-test-wassel1.vercel.app` | Already part of the deployment binding; do not change |
+| wassel-connect | `APP_CONNECT_ENABLED` | `true` | To set (flag); unset today, so the relay answers 503 |
+| wassel-connect | `APP_CONNECT_STATE_SECRET` | Secret, same value as wd-test | Already set by owner |
+| wassel-connect | `CONNECT_ALLOWED_ORIGINS` | `https://wd-test-wassel1.vercel.app` | To set; a `vercel.app` origin is refused without it |
+| wassel-connect | `META_APP_SECRET` | Secret | Already set by owner; used only by data deletion, which stays off |
+
+### Leave unset
+
+On **wd-test**, leave these unset:
+
+- `APP_PLATFORM_DATA_DELETION_ENABLED`
+- `APP_META_BILLING_ENABLED`
+- `VITE_META_PAYMENT_DIALOG_ENABLED`
+- `APP_GOOGLE_ADS_ENABLED`
+- `APP_TIKTOK_ENABLED`
+- `APP_X_ENABLED`
+- `APP_LINKEDIN_ENABLED`
+- `APP_SNAPCHAT_ENABLED`
+- `APP_INSTAGRAM_ENABLED`
+- `APP_META_ORGANIC_ENABLED`
+- `APP_ADS_HOLDS_ENABLED`
+- `APP_META_SPENDING_ENABLED`
+
+On **wassel-connect**, leave these unset:
+
+- `META_DATA_DELETION_ENABLED`
+- `DATA_DELETION_COMPANY_ORIGINS`
+
+Redeploy after changing environment variables. Vercel reads them at deploy time.
+
+Only the owner moves secrets, with `~/Coding/Tools/set-secret.sh <project> <NAME>`. As far as the status file says, no secret is missing for this scope.
+
+The variable names above were checked against `api/_lib/connect/platforms.ts`, `api/connect/*.ts`, and `infra/connect-relay/api/*.ts`. No name differs.
+
+## Provider-side prerequisites (not code)
+
+- **Meta:** `https://connect.wassel.re/callback/meta` is registered as a redirect. Done 15 November.
+- **Google:** `https://connect.wassel.re/callback/google_ads` is registered on the OAuth client. Done 16 November. The app is in Testing, so only listed test users can sign in. G-R1 is blocked by brand verification, per `docs/marketing/recordings.md`.
+- **TikTok:** the Login Kit redirect `https://connect.wassel.re/callback/tiktok` was entered on 15 November, but the app could not be saved until a sandbox demo video is uploaded (status file). NOT VERIFIED that it is saved; check before T-R1.
+- **Database:** migrations `20261112301500` (picker) and `20261112301600` (Google/X tokens) are already applied to TEST.
+
+## Rollback
+
+The fastest rollback is to unset `APP_CONNECT_ENABLED` on wd-test and wassel-connect, then redeploy both. Every Connect route answers 503 again.
+
+The full rollback is `git revert <this commit>` on `main`. TEST follows `main`.
+
+Connected accounts stay as rows. Disconnect them in `/m/connections` first if the platform accounts should be released.
+
+## Customers
+
+No other company gets this until `scripts/fleet/rollout.mjs` moves `release`. That command must not run for this change.

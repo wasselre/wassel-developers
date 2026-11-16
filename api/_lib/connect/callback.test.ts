@@ -1,8 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { socialConnectCapability } from '../../../src/lib/isolation/socialConnect';
 import { createConnectState } from './state';
 import { __setModuleReaderForTests } from '../modules.js';
 import type { ModuleRow } from '../../../src/lib/modules/state.js';
+
+let originalCapability: typeof socialConnectCapability;
+beforeAll(() => {
+  originalCapability = structuredClone(socialConnectCapability);
+});
 
 const mocks = vi.hoisted(() => ({ rpc: vi.fn(), upsert: vi.fn(), exchange: vi.fn(), discover: vi.fn(), setHealth: vi.fn(), portfolios: vi.fn(), linkIdentity: vi.fn() }));
 vi.mock('../platformData/metaIdentity.js', () => ({ linkMetaIdentity: mocks.linkIdentity }));
@@ -34,6 +39,7 @@ describe('GET /api/connect/callback', () => {
     vi.stubEnv('APP_CONNECT_STATE_SECRET', secret);
     vi.stubEnv('APP_ORIGIN', origin);
     socialConnectCapability.connectEnabled = true;
+    socialConnectCapability.metaAdAccountPickerEnabled = false;
     for (const platform of Object.values(socialConnectCapability.platforms)) platform.enabled = true;
     mocks.rpc.mockResolvedValue({ data: true, error: null });
     mocks.upsert.mockResolvedValue('connection-id');
@@ -45,9 +51,7 @@ describe('GET /api/connect/callback', () => {
   afterEach(() => {
     __setModuleReaderForTests(null);
     vi.unstubAllEnvs();
-    socialConnectCapability.connectEnabled = false;
-    socialConnectCapability.metaAdAccountPickerEnabled = false;
-    for (const platform of Object.values(socialConnectCapability.platforms)) platform.enabled = false;
+    Object.assign(socialConnectCapability, structuredClone(originalCapability));
   });
 
   it('reads no portfolios or ad accounts while the picker switch is off', async () => {

@@ -140,6 +140,11 @@ fleet registry; up to 200). When `wd-control` exists, a small lookup there can r
     "Copy code"), then reload the list.
 - **Mounted on `/m/connections` (16 Nov 2026, `ConnectionsPage.tsx`)** as planned below. `accountsUnder` is every row whose
   `parent_external_id` is the account's `external_id`, on any platform, matching `app_private.social_connections_with_children`:
+  - shown with `marketing.connections_manage` alone (not the connect switch), so a platform that was switched off can still be erased;
+  - not shown when the account or any account under it is Wassel-managed (the server always refuses those);
+  - the success notice names the account, takes focus and scrolls into view; the Meta picker and Google account choice reload;
+  - a row's buttons wait (with the reason) only while that row or its card's connect is in progress.
+  Where the steps below differ (separate `goneNotice` state, the `controls &&` guard), the points above apply.
   1. In `ConnectionsPage`, add state `erasedCode` and `goneNotice`; render `EraseConnectionNotice` above the cards when
      `erasedCode` is set, and the `goneNotice` text in the existing `notice` banner.
   2. In `ConnectionCard`'s live account `<li>`, right after «فصل الحساب», inside the same `controls &&` guard:

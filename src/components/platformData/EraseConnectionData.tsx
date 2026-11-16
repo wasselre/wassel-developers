@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Copy } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
@@ -126,9 +126,16 @@ export default function EraseConnectionData({ connection, accountsUnder = [], ar
 }
 
 /** The lasting message after an erase: what happened and the confirmation code, which can be copied. */
-export function EraseConnectionNotice({ code, ar, onClose }: { code: string; ar: boolean; onClose: () => void }) {
+export function EraseConnectionNotice({ code, name, ar, onClose }: { code: string; /** The erased account, as it was named. */ name?: string; ar: boolean; onClose: () => void }) {
   const text = (arabic: string, english: string) => ar ? arabic : english;
   const [copied, setCopied] = useState(false);
+  // The dialog and its row are gone after the reload: move focus here so the code is found and read (UI-1).
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    setCopied(false);
+    box.current?.focus();
+    box.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [code]);
   async function copy() {
     try {
       await navigator.clipboard.writeText(code);
@@ -137,8 +144,10 @@ export function EraseConnectionNotice({ code, ar, onClose }: { code: string; ar:
       setCopied(false);
     }
   }
-  return <div className="rounded-xl bg-[#E2ECDF] p-4 text-base text-[#2F5634]" role="status">
-    <p>{text('حُذفت كل البيانات المحفوظة لهذا الحساب من مساحة الشركة. احتفظ برمز التأكيد:', 'All stored data for this account was deleted from the company workspace. Keep the confirmation code:')}</p>
+  return <div ref={box} tabIndex={-1} className="rounded-xl bg-[#E2ECDF] p-4 text-base text-[#2F5634] outline-none focus-visible:ring-2 focus-visible:ring-[#2F5634]" role="status">
+    <p>{name
+      ? <>{text('حُذفت كل البيانات المحفوظة للحساب «', 'All stored data for “')}<bdi>{name}</bdi>{text('» من مساحة الشركة. احتفظ برمز التأكيد:', '” was deleted from the company workspace. Keep the confirmation code:')}</>
+      : text('حُذفت كل البيانات المحفوظة لهذا الحساب من مساحة الشركة. احتفظ برمز التأكيد:', 'All stored data for this account was deleted from the company workspace. Keep the confirmation code:')}</p>
     <p className="mt-2 font-bold"><bdi dir="ltr" className="font-mono">{groupedCode(code)}</bdi></p>
     <div className="mt-3 flex flex-wrap gap-2">
       <Button type="button" tone="secondary" onClick={() => void copy()}>

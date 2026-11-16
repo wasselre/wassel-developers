@@ -240,7 +240,7 @@ describe('Connections page', () => {
     erase.props = [];
     const page = { ...row('page', 'meta', 'connected'), account_kind: 'page', mode: 'client_owned' } as Connection;
     const instagram = { ...row('ig', 'instagram', 'connected'), account_kind: 'ig_account', mode: 'client_owned', parent_external_id: 'page', display_name: 'IG account' } as Connection;
-    state.rows = [page, instagram, row('old', 'tiktok', 'revoked')];
+    state.rows = [page, instagram, { ...row('old', 'tiktok', 'revoked'), mode: 'client_owned' }];
     const f = await render();
     const text = f.json();
     expect(text).toContain('ERASE:page');
@@ -263,17 +263,38 @@ describe('Connections page', () => {
   it('after an erase shows the lasting confirmation code and reloads; an account already gone says so', async () => {
     state.canManage = true;
     erase.props = [];
-    state.rows = [row('live', 'tiktok', 'connected')];
+    state.rows = [{ ...row('live', 'tiktok', 'connected'), mode: 'client_owned', display_name: 'Shop TikTok' }];
     const { listConnections } = await import('./client');
     const f = await render();
     const calls = vi.mocked(listConnections).mock.calls.length;
     await act(async () => { erase.props.at(-1)!.onErased('ABCD1234EFGH5678IJKL'); });
     expect(f.json()).toContain('ABCD 1234 EFGH 5678 IJKL');
+    expect(f.json()).toContain('Shop TikTok');
     expect(vi.mocked(listConnections).mock.calls.length).toBeGreaterThan(calls);
     await act(async () => { erase.props.at(-1)!.onGone(); });
     const text = f.json();
     expect(text).not.toContain('ABCD 1234');
     expect(text).toContain('لم تعد بيانات هذا الحساب محفوظة');
+    await act(async () => { f.renderer.unmount(); });
+  });
+
+  it('never offers Delete stored data on a set that includes a Wassel-managed account (UI-3, BW-3)', async () => {
+    state.canManage = true;
+    const page = { ...row('page', 'meta', 'connected'), account_kind: 'page', mode: 'client_owned' } as Connection;
+    const managedChild = { ...row('ig', 'instagram', 'connected'), account_kind: 'ig_account', parent_external_id: 'page' } as Connection;
+    state.rows = [page, managedChild, row('managed', 'tiktok', 'connected')];
+    const f = await render();
+    expect(f.json()).not.toContain('ERASE:');
+    await act(async () => { f.renderer.unmount(); });
+  });
+
+  it('still offers Delete stored data when the platform is switched off (BW-1)', async () => {
+    state.canManage = true;
+    state.rows = [{ ...row('li', 'linkedin', 'connected'), account_kind: 'organization', mode: 'client_owned' }];
+    const f = await render();
+    const text = f.json();
+    expect(text).toContain('ERASE:li');
+    expect(text).not.toContain('فصل الحساب');
     await act(async () => { f.renderer.unmount(); });
   });
 });

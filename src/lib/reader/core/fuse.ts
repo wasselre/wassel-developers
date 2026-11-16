@@ -1080,7 +1080,10 @@ function mergeVisionRows(sources: readonly SourcePage[], units: Map<string, Prop
       // do so is the owner's decision. A one-unit plan follows the same file-ownership rule as text.
       let naturalKey = code ? unitKey(building, code) : `sheet-${fileId}-p${page.pageNumber}`;
       if (inTwoFiles) naturalKey = `x${fileId.slice(0, 8)}-${naturalKey}`;
-      const evidence: Evidence = { fileId, page: page.pageNumber, printed: row.printed_row, route: 'vision' };
+      // The AI gives each row's box as shares of the page (Wassel for Developers' reader); evidence keeps points.
+      const size = pageSize(page);
+      const shareBox = row.box && size.pageWidth > 0 ? { x0: row.box.x0 * size.pageWidth, y0: row.box.y0 * size.pageHeight, x1: row.box.x1 * size.pageWidth, y1: row.box.y1 * size.pageHeight } : null;
+      const evidence: Evidence = { fileId, page: page.pageNumber, printed: row.printed_row, route: 'vision', ...size, ...(shareBox ? { box: shareBox } : {}) };
       const counted = onePlan ? countedRooms({ bedrooms: row.bedrooms ?? 0, toilets: row.bathrooms ?? 0 }, page.visionCounts, 'stated') : null;
       const incoming: UnitData = {
         building_number: building,

@@ -903,7 +903,9 @@ export const modulesConfig = {
       "requires": [],
       "alwaysOn": false,
       "pages": [],
-      "apiPrefixes": [],
+      "apiPrefixes": [
+        "/api/projects-reader"
+      ],
       "permissionPrefixes": [],
       "configs": [
         "config/file-ai.json"

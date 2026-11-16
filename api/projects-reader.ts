@@ -1,0 +1,111 @@
+/**
+ * POST /api/projects-reader — the project reader's AI step (Projects & Inventory V1).
+ *
+ * The browser reads every page code can read itself and sends here only what it cannot:
+ *   { action: 'read_page',   projectId, image, mediaType }  a page picture to read
+ *   { action: 'count_rooms', projectId, image, mediaType }  a one-home plan to count, by room kind
+ *   { action: 'map_sheet',   projectId, preview }           a spreadsheet's first rows to map
+ * Every call needs Projects & Inventory `inventory.reader`, the company's reader switch
+ * (`app_reader_settings.is_enabled`, off by default) and the AI budget for `document_reader`.
+ * The answer is data for the review table; nothing is saved to units here.
+ */
+import Anthropic from '@anthropic-ai/sdk';
+import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
+import type { z } from 'zod';
+import { withAuth, jsonError, jsonOk } from './_lib/auth.js';
+import { callerSupabase, requirePermission } from './_lib/workspaceAccess.js';
+import { isAiBudgetRefusal, trackedAnthropic } from './_lib/aiUsage.js';
+import { isolatedHandler } from './_lib/isolation.js';
+import { projectReaderCapability } from '../src/lib/isolation/projectReader.js';
+import { COUNT_SYSTEM, PageReadSchema, READ_SYSTEM, RoomCountSchema, SHEET_SYSTEM, SheetMapSchema } from './_lib/projectReader/prompts.js';
+
+export const config = { runtime: 'nodejs', maxDuration: 180, regions: ['bom1'] };
+
+/** Vercel refuses request bodies over 4.5 MB; the browser sends pages as JPEG well under this. */
+const MAX_IMAGE_BASE64 = 4_000_000;
+const MAX_PREVIEW_CHARS = 60_000;
+const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+type Action = 'read_page' | 'count_rooms' | 'map_sheet';
+interface Body { action?: Action; projectId?: string; image?: string; mediaType?: string; preview?: string; language?: 'ar' | 'en' }
+
+function plain(ar: boolean, arText: string, enText: string): string {
+  return ar ? arText : enText;
+}
+
+async function ask<T>(client: Anthropic, model: string, system: string, schema: z.ZodType<T>, content: Anthropic.ContentBlockParam[], maxTokens: number): Promise<T> {
+  const res = await client.messages.create({
+    model,
+    max_tokens: maxTokens,
+    system,
+    output_config: { effort: 'high', format: zodOutputFormat(schema as never) },
+    messages: [{ role: 'user', content }],
+  } as Anthropic.MessageCreateParamsNonStreaming);
+  if (res.stop_reason === 'refusal') throw new Error('refused');
+  if (res.stop_reason === 'max_tokens') throw new Error('cut_off');
+  const text = res.content.find((b): b is Anthropic.TextBlock => b.type === 'text')?.text ?? '';
+  return schema.parse(JSON.parse(text));
+}
+
+async function handler(req: Request): Promise<Response> {
+  if (req.method !== 'POST') return jsonError(405, `Method ${req.method} not allowed`);
+  return withAuth(req, async (user) => {
+    await requirePermission(req, [['inventory', 'inventory.reader']]);
+    let body: Body;
+    try {
+      body = (await req.json()) as Body;
+    } catch {
+      return jsonError(400, 'invalid JSON body');
+    }
+    const ar = body.language !== 'en';
+    const action = body.action;
+    if (action !== 'read_page' && action !== 'count_rooms' && action !== 'map_sheet') return jsonError(400, 'unknown action');
+    if (!body.projectId || !/^[0-9a-f-]{36}$/i.test(body.projectId)) return jsonError(400, 'projectId is required');
+
+    // The company's own switch, read under the caller's access: off until an admin turns it on.
+    const { data: on, error: switchError } = await callerSupabase(req).rpc('app_reader_enabled');
+    if (switchError) return jsonError(503, plain(ar, 'تعذر التحقق من إعداد القارئ. حاول مرة أخرى.', 'The reader setting could not be checked. Try again.'));
+    if (on !== true) {
+      return jsonError(409, plain(ar, 'قراءة الملفات بالذكاء الاصطناعي متوقفة في هذه الشركة. يشغّلها المسؤول من إعدادات المشاريع والمخزون.',
+        'AI file reading is off for this company. An admin turns it on in Projects & Inventory settings.'));
+    }
+    const apiKey = process.env[projectReaderCapability.credentialEnvironmentVariable];
+    if (!apiKey) return jsonError(503, plain(ar, 'قراءة الملفات غير مهيأة على هذا الخادم بعد.', 'File reading is not set up on this server yet.'));
+
+    let content: Anthropic.ContentBlockParam[];
+    if (action === 'map_sheet') {
+      if (typeof body.preview !== 'string' || !body.preview || body.preview.length > MAX_PREVIEW_CHARS) return jsonError(400, 'preview is required and must be under 60,000 characters');
+      content = [{ type: 'text', text: body.preview }];
+    } else {
+      if (typeof body.image !== 'string' || !body.image || body.image.length > MAX_IMAGE_BASE64) return jsonError(400, 'image is required and must be under 3 MB');
+      const mediaType = IMAGE_TYPES.has(body.mediaType ?? '') ? body.mediaType as 'image/jpeg' : 'image/jpeg';
+      content = [
+        { type: 'image', source: { type: 'base64', media_type: mediaType, data: body.image } },
+        { type: 'text', text: action === 'read_page' ? 'Read this page.' : 'Count the rooms of this unit by kind.' },
+      ];
+    }
+    const model = action === 'map_sheet' ? projectReaderCapability.sheetModel : projectReaderCapability.readModel;
+    const client = trackedAnthropic(new Anthropic({ apiKey, maxRetries: 1, timeout: 170_000 }), {
+      area: 'internal', callSite: 'api/projects-reader', operation: action, feature: 'document_reader',
+      entityKind: 'project', entityId: body.projectId, userId: user.userId,
+    });
+    try {
+      if (action === 'read_page') return jsonOk({ result: await ask(client, model, READ_SYSTEM, PageReadSchema, content, 16_000) });
+      if (action === 'count_rooms') return jsonOk({ result: await ask(client, model, COUNT_SYSTEM, RoomCountSchema, content, 4_000) });
+      return jsonOk({ result: await ask(client, model, SHEET_SYSTEM, SheetMapSchema, content, 8_000) });
+    } catch (err) {
+      if (isAiBudgetRefusal(err)) {
+        if (err.reason === 'feature_not_offered') return jsonError(409, plain(ar, 'قراءة المستندات ليست ضمن باقتك. تواصل مع وصل.', 'Document reading is not in your plan. Ask Wassel.'));
+        return jsonError(409, plain(ar, 'قراءة الملفات متوقفة مؤقتًا لأن حد الذكاء الاصطناعي لهذا الشهر وصل. يرفعه المسؤول من إعدادات استخدام الذكاء الاصطناعي.',
+          'File reading is paused: this month\'s AI limit is reached. An admin can raise it in Settings > AI use.'));
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      if (message === 'refused') return jsonError(422, plain(ar, 'لم يقرأ النموذج هذه الصفحة. أدخل قيمها يدويًا.', 'The model declined this page. Enter its values by hand.'));
+      if (message === 'cut_off') return jsonError(422, plain(ar, 'الصفحة أطول من أن تُقرأ في مرة واحدة. قسّم الملف وحاول مرة أخرى.', 'This page is too long to read at once. Split the file and try again.'));
+      console.error('[projects-reader]', action, message);
+      return jsonError(502, plain(ar, 'تعذرت قراءة الصفحة. حاول مرة أخرى.', 'The page could not be read. Try again.'));
+    }
+  });
+}
+
+export default isolatedHandler(handler);

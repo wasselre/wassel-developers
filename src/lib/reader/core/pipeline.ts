@@ -64,6 +64,10 @@ export interface VisionUnit {
   price_sar: number | null;
   status: 'available' | 'reserved' | 'sold' | 'unknown';
   printed_row: string;
+  /** Where the AI saw the row, as shares of the page (0 to 1); absent from Studio's own reads. */
+  box?: { x0: number; y0: number; x1: number; y1: number } | null;
+  /** True when the row's price column says it includes tax. */
+  price_includes_tax?: boolean | null;
 }
 
 export interface FileResult {

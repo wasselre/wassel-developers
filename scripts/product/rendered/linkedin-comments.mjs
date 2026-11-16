@@ -136,6 +136,9 @@ async function measure(page, lang, state) {
       retry: [...panel.querySelectorAll('button')].some(element => /أعد المحاولة|Try again/.test(element.textContent)),
       connections: Boolean(panel.querySelector('a[href="/m/connections"]')),
       count: [...document.querySelectorAll('.linkedin-comments__count bdi')].map(element => element.textContent),
+      countHeight: document.querySelector('.linkedin-comments__count')?.getBoundingClientRect().height ?? 0,
+      countLine: parseFloat(getComputedStyle(document.querySelector('.linkedin-comments__count') ?? document.body).lineHeight) || 24,
+      panelButtons: [...panel.querySelectorAll('.app-btn')].map(element => element.getBoundingClientRect().height),
     };
   });
   if (metrics.viewport !== 390 || metrics.document > 390 || metrics.body > 390) throw new Error(`${label}: sideways scroll document/body ${metrics.document}/${metrics.body}, viewport ${metrics.viewport}`);
@@ -147,9 +150,11 @@ async function measure(page, lang, state) {
   if (metrics.text.includes('SERVER ENGLISH DETAIL') || /[٠-٩]/.test(metrics.text)) throw new Error(`${label}: raw server text or non-Latin digits rendered`);
   if (metrics.retry !== (state === 'error')) throw new Error(`${label}: retry visibility is wrong for ${state}`);
   if (metrics.connections !== (state === 'reconnect')) throw new Error(`${label}: Connections link is wrong for ${state}`);
+  if (metrics.panelButtons.some(height => height < 44)) throw new Error(`${label}: panel button under 44px (${metrics.panelButtons.join(',')})`);
   if (state === 'list') {
     if (metrics.textFont !== '16px' || metrics.textWrap !== 'anywhere' || metrics.metaWrap !== 'nowrap' || metrics.divider !== '1px') throw new Error(`${label}: comment typography or dividers are wrong`);
     if (metrics.count.join(',') !== '2,68') throw new Error(`${label}: count numbers ${metrics.count.join(',')}`);
+    if (metrics.countHeight > metrics.countLine * 3 + 24) throw new Error(`${label}: count line breaks apart (${metrics.countHeight}px)`);
   }
   console.log(`ok ${label}: document/body ${metrics.document}/${metrics.body}, viewport ${metrics.viewport}; panel and contents inside the viewport; typography and controls verified`);
 }

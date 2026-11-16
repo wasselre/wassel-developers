@@ -56,3 +56,5 @@
   }
   .pa-table td.linkedin-comments-cell::before { display: none; }
 }
+.linkedin-comments__count { display: block; }
+@media (max-width: 767px) { .linkedin-comments .app-btn { min-height: 44px; } }

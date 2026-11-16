@@ -119,7 +119,7 @@ describe('LinkedIn comments panel', () => {
     ['not_allowed', 'اطلبها من مسؤول مساحة التسويق.', 'Ask a Marketing workspace administrator to grant it.', false],
     ['not_linkedin', 'اختر منشور لينكدإن من صفحة النتائج.', 'Choose a LinkedIn post on the Results page.', false],
     ['not_published', 'افتحها بعد اكتمال النشر.', 'Open them after publishing finishes.', false],
-    ['no_post_reference', 'اقرأ التعليقات على لينكدإن.', 'Read its comments on LinkedIn.', false],
+    ['no_post_reference', 'لا يتوفر مرجع صالح لهذا المنشور على لينكدإن.', 'A readable LinkedIn reference is unavailable for this post.', false],
     ['not_in_house', 'لم يُرسل عبر مسار لينكدإن المباشر', 'was not sent through the direct LinkedIn connection', false],
     ['reconnect', 'أعد ربط صفحة لينكدإن', 'Reconnect the LinkedIn Page', false],
     ['unclear', 'أعد المحاولة', 'Could not load comments from LinkedIn. Try again.', true],

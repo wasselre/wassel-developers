@@ -13,8 +13,8 @@ const ERROR_TEXT: Record<string, [string, string]> = {
   not_allowed: ["ليست لديك صلاحية قراءة تعليقات المنشورات. اطلبها من مسؤول مساحة التسويق.", "You do not have permission to read post comments. Ask a Marketing workspace administrator to grant it."],
   not_linkedin: ["هذا ليس منشور لينكدإن منشوراً عبر التطبيق. اختر منشور لينكدإن من صفحة النتائج.", "This is not a LinkedIn post published by the app. Choose a LinkedIn post on the Results page."],
   not_published: ["يمكن قراءة التعليقات بعد اكتمال نشر المنشور على لينكدإن. افتحها بعد اكتمال النشر.", "Comments can be read after the post finishes publishing on LinkedIn. Open them after publishing finishes."],
-  no_post_reference: ["لا يتوفر مرجع صالح لهذا المنشور على لينكدإن. اقرأ التعليقات على لينكدإن.", "A readable LinkedIn reference is unavailable for this post. Read its comments on LinkedIn."],
-  not_in_house: ["لا يمكن قراءة تعليقات هذا المنشور هنا لأنه لم يُرسل عبر مسار لينكدإن المباشر. اقرأها على لينكدإن.", "This post was not sent through the direct LinkedIn connection, so its comments cannot be read here. Read them on LinkedIn."],
+  no_post_reference: ["لا يتوفر مرجع صالح لهذا المنشور على لينكدإن.", "A readable LinkedIn reference is unavailable for this post."],
+  not_in_house: ["لا يمكن قراءة تعليقات هذا المنشور هنا لأنه لم يُرسل عبر مسار لينكدإن المباشر.", "This post was not sent through the direct LinkedIn connection, so its comments cannot be read here."],
   reconnect: ["أعد ربط صفحة لينكدإن بصلاحية قراءة التعليقات، ثم افتح التعليقات مجدداً.", "Reconnect the LinkedIn Page with permission to read comments, then open the comments again."],
   unclear: ["تعذر تحميل التعليقات من لينكدإن. أعد المحاولة.", "Could not load comments from LinkedIn. Try again."],
   bad_request: ["تعذر تحديد المنشور. أغلق التعليقات وافتحها من صفحة النتائج مجدداً.", "The post could not be identified. Close the comments and open them again from Results."],
@@ -113,7 +113,7 @@ export function LinkedInComments({
         <>
           {view.total !== null && view.total > view.comments.length && (
             <p className="app-notice linkedin-comments__count" role="status">
-              {s.text("يعرض", "Showing")} <bdi>{latinNumber.format(view.comments.length)}</bdi> {s.text("من", "of")} <bdi>{latinNumber.format(view.total)}</bdi> {s.ar ? arabicCommentNoun(view.total) : "comments"}. {s.text("افتح المنشور على لينكدإن لرؤيتها كلها.", "Open the post on LinkedIn to see all of them.")}
+              <span>{s.text("يعرض", "Showing")} <bdi>{latinNumber.format(view.comments.length)}</bdi> {s.text("من", "of")} <bdi>{latinNumber.format(view.total)}</bdi> {s.ar ? arabicCommentNoun(view.total) : "comments"}. {s.text("افتح المنشور على لينكدإن لرؤيتها كلها.", "Open the post on LinkedIn to see all of them.")}</span>
             </p>
           )}
           <ul className="linkedin-comments__list">

@@ -15,6 +15,7 @@ import MetaAdAccountPicker, { type PickerSummary } from './MetaAdAccountPicker';
 import { useModules } from '@/lib/modules/useModules';
 import { healthDetailText } from '@/lib/socialConnections/healthDetails';
 import GoogleAdsAccountChoice from './GoogleAdsAccountChoice';
+import EraseConnectionData, { EraseConnectionNotice, eraseGoneText } from '@/components/platformData/EraseConnectionData';
 import { accountKindLabel, CONNECTION_CARDS, accountCount, cardAccounts, cardStatus, platformLabel, splitRevoked, type ConnectionCardDefinition } from './model';
 
 const REDIRECT_MESSAGES: Record<string, [string, string]> = {
@@ -51,6 +52,8 @@ function ConnectionCard({
   onDisconnect,
   reconnectAnyway = false,
   connectedBy,
+  onErased,
+  onGone,
 }: {
   card: ConnectionCardDefinition;
   rows: Connection[];
@@ -65,6 +68,10 @@ function ConnectionCard({
   reconnectAnyway?: boolean;
   /** The team member who connected a row, from the team list already loaded (N1); null when unknown. */
   connectedBy?: (connection: Connection) => string | null;
+  /** B12: every stored row for an account is gone; show the confirmation code and reload. */
+  onErased: (code: string) => void;
+  /** B12: the account was already gone; say so and reload. */
+  onGone: () => void;
 }) {
   const text = (arabic: string, english: string) => ar ? arabic : english;
   const { live: accounts, revoked } = splitRevoked(cardAccounts(card, rows));
@@ -74,6 +81,10 @@ function ConnectionCard({
   // A Google login can open many customers: the first five show, the rest one tap away (UI optional).
   const [showAll, setShowAll] = useState(false);
   const shown = showAll || accounts.length <= ACCOUNTS_SHOWN ? accounts : accounts.slice(0, ACCOUNTS_SHOWN);
+  // Erase deletes the account and every row whose parent is it, on any platform (app_private.social_connections_with_children).
+  const erase = (account: Connection) => <EraseConnectionData connection={account}
+    accountsUnder={rows.filter(other => other.id !== account.id && other.parent_external_id === account.external_id)}
+    ar={ar} disabled={Boolean(busy)} onErased={onErased} onGone={onGone} />;
   const label = enabled ? statusLabel(status, ar) : text('بانتظار موافقة المنصة', 'Waiting for platform approval');
   return <article className="rounded-2xl border border-[rgba(107,66,38,0.14)] bg-white p-5" aria-labelledby={`connection-${card.key}`}>
     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -98,6 +109,7 @@ function ConnectionCard({
         {controls && <Button type="button" variant="ghost" className="mt-2 min-h-11 px-3" disabled={Boolean(busy)} onClick={() => onDisconnect(account)}>
           {text('فصل الحساب', 'Disconnect')}
         </Button>}
+        {controls && erase(account)}
       </li>)}
     </ul> : null}
     {accounts.length > ACCOUNTS_SHOWN && !showAll && <Button type="button" variant="ghost" className="mt-2 min-h-11 px-3" onClick={() => setShowAll(true)}>
@@ -112,6 +124,7 @@ function ConnectionCard({
         {revoked.map(account => <li key={account.id} className="rounded-xl border border-[rgba(107,66,38,0.14)] p-3">
           <p><bdi>{account.display_name}</bdi></p>
           <p className="mt-1">{accountKindLabel(account, ar)}</p>
+          {controls && erase(account)}
         </li>)}
       </ul>
     </details>}
@@ -143,6 +156,7 @@ export default function ConnectionsPage() {
   const [notice, setNotice] = useState('');
   const [actionError, setActionError] = useState('');
   const [disconnecting, setDisconnecting] = useState<Connection | null>(null);
+  const [erasedCode, setErasedCode] = useState<string | null>(null);
   const [pickerSummary, setPickerSummary] = useState<PickerSummary | null>(null);
   const [pickerKey, setPickerKey] = useState(0);
   const [disconnectBlockers, setDisconnectBlockers] = useState<MetaSwitchBlocker[]>([]);
@@ -263,6 +277,7 @@ export default function ConnectionsPage() {
     {!canManage && <p className="rounded-xl border border-[rgba(107,66,38,0.14)] bg-white p-4 text-base text-charcoal">{text('ربط الحسابات وفصلها متاح لمن يملك صلاحية «إدارة الحسابات المتصلة» في التسويق. اطلبها من مسؤول مساحة العمل.', 'Connecting and disconnecting accounts is open to people with the Marketing “manage connected accounts” permission. Ask your workspace administrator.')}</p>}
     {redirectError && <p className="rounded-xl bg-[#F6DED8] p-4 text-base text-[#8E2F22]" role="alert">{text(...(REDIRECT_MESSAGES[redirectError] ?? ['لم يكتمل الربط. ابدأ طلباً جديداً وراجع صلاحيات المنصة.', 'The connection was not completed. Start a new request and review platform permissions.']))}</p>}
     {notice && <p className="rounded-xl bg-[#E2ECDF] p-4 text-base text-[#2F5634]" role="status">{notice}</p>}
+    {erasedCode && <EraseConnectionNotice code={erasedCode} ar={ar} onClose={() => setErasedCode(null)} />}
     {actionError && <p className="rounded-xl bg-[#F6DED8] p-4 text-base text-[#8E2F22]" role="alert">{actionError}</p>}
     {legacyUsed && <section className="rounded-2xl border border-[rgba(107,66,38,0.14)] bg-white p-4" aria-label={text('حساب الشركة الخاص', 'Company-owned account')}>
       <h2 className="font-bold text-chocolate">{text('حساب الشركة الخاص', 'Company-owned account')}</h2>
@@ -278,7 +293,9 @@ export default function ConnectionsPage() {
     </section>}
     {rows && !loading && <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
       {CONNECTION_CARDS.map(card => <ConnectionCard key={card.key} card={card} rows={rows} ar={ar} canManage={canManage} primary={card.key === primaryKey} busy={busy} onConnect={card => void connect(card)} onDisconnect={setDisconnecting}
-        reconnectAnyway={card.key === 'meta' && showAdAccountPicker && Boolean(pickerSummary?.needsReconnect)} connectedBy={connectedBy} />)}
+        reconnectAnyway={card.key === 'meta' && showAdAccountPicker && Boolean(pickerSummary?.needsReconnect)} connectedBy={connectedBy}
+        onErased={code => { setNotice(''); setActionError(''); setErasedCode(code); setPickerKey(key => key + 1); void load(); }}
+        onGone={() => { setErasedCode(null); setActionError(''); setNotice(eraseGoneText(ar)); setPickerKey(key => key + 1); void load(); }} />)}
     </div>}
     {rows && showAdAccountPicker && metaCard && <MetaAdAccountPicker key={pickerKey} ar={ar} canManage={canManage}
       onReconnect={() => void connect(metaCard)} reconnecting={busy === 'connect:meta'}

@@ -4,6 +4,12 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Connection } from '@/lib/socialConnections';
 
 const state = vi.hoisted(() => ({ canManage: true, rows: [] as Connection[], picker: false, google: false }));
+type EraseProps = { connection: { id: string }; accountsUnder: { display_name: string }[]; onErased: (code: string) => void; onGone: () => void };
+const erase = vi.hoisted(() => ({ props: [] as EraseProps[] }));
+vi.mock('@/components/platformData/EraseConnectionData', async importOriginal => ({
+  ...await importOriginal<typeof import('@/components/platformData/EraseConnectionData')>(),
+  default: (props: EraseProps) => { erase.props.push(props); return `ERASE:${props.connection.id}`; },
+}));
 vi.mock('./client', () => ({ listConnections: vi.fn(async () => state.rows), startConnection: vi.fn(), disconnectConnection: vi.fn(),
   listMetaAdAccounts: vi.fn(async () => ({ accounts: [], identities: [], managedPresent: false, blockers: [{ name: 'Launch campaign', state: 'active' }] })) }));
 vi.mock('@/lib/access/useAccess', () => ({ useHas: (_kind: string, key: string) => key === 'marketing.connections_manage' ? state.canManage : true }));
@@ -226,6 +232,48 @@ describe('Connections page', () => {
     const text = textOf(google as unknown as Node);
     expect(text).toContain('ربطه: سارة');
     expect(text.match(/ربطه:/g)).toHaveLength(1);
+    await act(async () => { f.renderer.unmount(); });
+  });
+
+  it('offers Delete stored data on each live and earlier-disconnected account, naming the accounts under it (B12)', async () => {
+    state.canManage = true;
+    erase.props = [];
+    const page = { ...row('page', 'meta', 'connected'), account_kind: 'page', mode: 'client_owned' } as Connection;
+    const instagram = { ...row('ig', 'instagram', 'connected'), account_kind: 'ig_account', mode: 'client_owned', parent_external_id: 'page', display_name: 'IG account' } as Connection;
+    state.rows = [page, instagram, row('old', 'tiktok', 'revoked')];
+    const f = await render();
+    const text = f.json();
+    expect(text).toContain('ERASE:page');
+    expect(text).toContain('ERASE:old');
+    const forPage = erase.props.filter(props => props.connection.id === 'page').at(-1)!;
+    expect(forPage.accountsUnder.map(account => account.display_name)).toEqual(['IG account']);
+    await act(async () => { f.renderer.unmount(); });
+  });
+
+  it('hides Delete stored data from people who cannot manage connections', async () => {
+    state.canManage = false;
+    erase.props = [];
+    state.rows = [row('live', 'tiktok', 'connected')];
+    const f = await render();
+    expect(f.json()).not.toContain('ERASE:');
+    await act(async () => { f.renderer.unmount(); });
+    state.canManage = true;
+  });
+
+  it('after an erase shows the lasting confirmation code and reloads; an account already gone says so', async () => {
+    state.canManage = true;
+    erase.props = [];
+    state.rows = [row('live', 'tiktok', 'connected')];
+    const { listConnections } = await import('./client');
+    const f = await render();
+    const calls = vi.mocked(listConnections).mock.calls.length;
+    await act(async () => { erase.props.at(-1)!.onErased('ABCD1234EFGH5678IJKL'); });
+    expect(f.json()).toContain('ABCD 1234 EFGH 5678 IJKL');
+    expect(vi.mocked(listConnections).mock.calls.length).toBeGreaterThan(calls);
+    await act(async () => { erase.props.at(-1)!.onGone(); });
+    const text = f.json();
+    expect(text).not.toContain('ABCD 1234');
+    expect(text).toContain('لم تعد بيانات هذا الحساب محفوظة');
     await act(async () => { f.renderer.unmount(); });
   });
 });

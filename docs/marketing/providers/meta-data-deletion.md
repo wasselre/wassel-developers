@@ -138,7 +138,8 @@ fleet registry; up to 200). When `wd-control` exists, a small lookup there can r
   - 404 calls `onGone` (show `eraseGoneText`, reload the list);
   - success calls `onErased(code)`: show `EraseConnectionNotice` (lasting `role="status"`, the code in groups of four,
     "Copy code"), then reload the list.
-- **Mount plan on `/m/connections` (not done here; the page is being changed by B7, `claude/meta-ad-account-picker-1b893619`):**
+- **Mounted on `/m/connections` (16 Nov 2026, `ConnectionsPage.tsx`)** as planned below. `accountsUnder` is every row whose
+  `parent_external_id` is the account's `external_id`, on any platform, matching `app_private.social_connections_with_children`:
   1. In `ConnectionsPage`, add state `erasedCode` and `goneNotice`; render `EraseConnectionNotice` above the cards when
      `erasedCode` is set, and the `goneNotice` text in the existing `notice` banner.
   2. In `ConnectionCard`'s live account `<li>`, right after «فصل الحساب», inside the same `controls &&` guard:

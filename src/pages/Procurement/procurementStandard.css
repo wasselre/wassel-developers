@@ -380,6 +380,48 @@
   margin: 0;
 }
 
+/* An error under a picker (P7.4), a line not priced, a withdrawn adjustment. */
+.proc-std-error,
+.proc-std-danger {
+  margin: 0;
+  color: var(--standard-danger);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+}
+
+.proc-std-danger {
+  font-size: inherit;
+}
+
+.proc-std-withdrawn {
+  color: var(--standard-earth);
+  text-decoration: line-through;
+}
+
+/* The comparison table's supplier heads and its «المقارَن» row. */
+.proc-std-table__supplier {
+  display: block;
+  color: var(--standard-shade);
+  font-size: var(--standard-text-16);
+}
+
+.proc-std-table__note {
+  display: block;
+  color: var(--standard-earth);
+}
+
+.proc-std-table thead th {
+  vertical-align: bottom;
+}
+
+.proc-std-table__compared > * {
+  background: var(--standard-cream);
+}
+
+.proc-std-table td .proc-std-actions {
+  min-width: 200px;
+}
+
 /* ---- Inside the workspace wrapper -------------------------------------------------------------------------------
    The workspace sits in the older look's wrapper for its spacing (.app-sales, as HR, Finance, Legal and Property
    management do). Its heading rules (`.app-sales h2` 26 px earth, `.app-sales[dir=ltr] h2` Arial) must not reach the

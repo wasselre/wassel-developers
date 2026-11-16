@@ -35,8 +35,8 @@ const SECTIONS = [
   { id: 'approvals', ar: 'الاعتمادات', en: 'Approvals', title: { ar: 'الاعتمادات', en: 'Approvals' } },
   { id: 'settings', ar: 'الإعدادات', en: 'Settings', title: { ar: 'إعدادات المشتريات', en: 'Procurement settings' } },
 ];
-/** The sections whose screens are on the design standard, so their whole screen is checked as well as the frame. */
-const STANDARD = new Set(['today', 'requests', 'orders', 'approvals', 'settings']);
+/** Every section's screen is on the design standard, so the whole screen is checked as well as the frame. */
+const STANDARD = new Set(SECTIONS.map((s) => s.id));
 
 function browserExecutable() {
   const configured = process.env.DESIGN_BROWSER_EXE || process.env.REVIEW_BROWSER_EXE;
@@ -375,6 +375,49 @@ async function checkSettings(page, origin, width) {
   console.log(`ok ${label}: saved on its button; switching off waits for its reason, saying so`);
 }
 
+/** Packages: a package opens as its record with the comparison; a recommendation is sent from its sheet. */
+async function checkPackages(page, origin, width) {
+  const label = `packages-${width}-record`;
+  await open(page, origin, width, '?frame=packages');
+  await page.getByRole('button', { name: /RFQ-2026-0001/ }).first().click();
+  await page.waitForFunction(() => [...document.querySelectorAll('h1')].some((h) => h.getBoundingClientRect().width > 0 && h.textContent.includes('حديد الدور الثالث')), null, { timeout: 15000 })
+    .catch(() => { throw new Error(`${label}: the package did not open as its record`); });
+  if (!isPhone(width) && !(await page.locator('.proc-std-table-scroll table').count())) throw new Error(`${label}: no comparison table on a computer`);
+  if (isPhone(width) && (await page.locator('main table, .proc-preview__main table').count())) throw new Error(`${label}: a table on a phone (P10.1)`);
+  console.log(`ok ${label}: ${await checkFrame(page, label, width, 'ar', { id: 'packages', title: null })}, ${await checkBasics(page, label, width, -1)}`);
+  await page.getByRole('button', { name: 'التوصية بالترسية' }).first().click();
+  const sheet = page.getByRole('dialog');
+  await sheet.waitFor({ state: 'visible' });
+  await settle(page, label);
+  await sheet.getByRole('button', { name: 'إرسال التوصية' }).click();
+  await waitCall(page, 'package recommend', label);
+  console.log(`ok packages-${width}-recommend: the recommendation is sent from its sheet`);
+  await open(page, origin, width, '?frame=packages&proc-packages-x-open=k1');
+  await page.getByRole('button', { name: 'عرض مورد' }).first().click();
+  await page.waitForFunction(() => [...document.querySelectorAll('h1')].some((h) => h.getBoundingClientRect().width > 0 && h.textContent.includes('تسجيل عرض مورد')), null, { timeout: 15000 })
+    .catch(() => { throw new Error(`packages-${width}-quote: the quote form did not open as its page`); });
+  await page.getByRole('button', { name: 'حفظ العرض' }).filter({ visible: true }).first().click();
+  await page.getByText('اختر المورد الذي أرسل العرض.').waitFor({ state: 'visible' });
+  console.log(`ok packages-${width}-quote: ${await checkBasics(page, `packages-${width}-quote`, width, 1)}; the supplier is asked for`);
+}
+
+/** Suppliers: one opens as its record and its trade details save on their button; the add form is a page. */
+async function checkSuppliers(page, origin, width) {
+  const label = `suppliers-${width}-record`;
+  await open(page, origin, width, '?frame=suppliers');
+  await page.getByRole('button', { name: /شركة الحديد التجريبية/ }).first().click();
+  await page.waitForFunction(() => [...document.querySelectorAll('h1')].some((h) => h.getBoundingClientRect().width > 0 && h.textContent.includes('شركة الحديد التجريبية')), null, { timeout: 15000 })
+    .catch(() => { throw new Error(`${label}: the supplier did not open as its record`); });
+  console.log(`ok ${label}: ${await checkBasics(page, label, width, 1)}`);
+  await page.getByRole('button', { name: 'حفظ البيانات التجارية' }).filter({ visible: true }).first().click();
+  await waitCall(page, 'saveTrade', label);
+  await open(page, origin, width, '?frame=suppliers&proc-suppliers-x-form=new');
+  await page.getByLabel('الاسم بالعربية').fill('مورد تجريبي جديد');
+  await page.getByRole('button', { name: 'إضافة المورد' }).filter({ visible: true }).first().click();
+  await waitCall(page, 'saveParty', `suppliers-${width}-add`);
+  console.log(`ok suppliers-${width}-trade-and-add: trade details saved; a supplier added from its form page`);
+}
+
 async function main() {
   const executablePath = browserExecutable();
   if (!executablePath) {
@@ -404,7 +447,9 @@ async function main() {
       await checkTabs(page, server.origin, width);
       await checkApprovals(page, server.origin, width);
       await checkSettings(page, server.origin, width);
-      for (const id of ['approvals', 'settings']) await checkStates(page, server.origin, width, SECTIONS.find((s) => s.id === id), { empty: id !== 'settings' });
+      await checkPackages(page, server.origin, width);
+      await checkSuppliers(page, server.origin, width);
+      for (const id of ['packages', 'suppliers', 'approvals', 'settings']) await checkStates(page, server.origin, width, SECTIONS.find((s) => s.id === id), { empty: id !== 'settings' });
     }
     if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
     console.log('ok procurement frame preview: no request to another origin, /api or /rest');

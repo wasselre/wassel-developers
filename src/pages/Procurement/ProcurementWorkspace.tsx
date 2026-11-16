@@ -24,7 +24,7 @@ const ApprovalsPage = lazy(() => import('./ApprovalsPage'));
 const SettingsPage = lazy(() => import('./SettingsPage'));
 
 /** Sections that draw their own standard page title (PageTop); the shared bar draws the others' (B2.4). */
-const OWN_TITLE = new Set(['today', 'requests', 'orders', 'approvals', 'settings']);
+const OWN_TITLE = new Set(['today', 'requests', 'packages', 'orders', 'suppliers', 'approvals', 'settings']);
 
 export default function ProcurementWorkspace() {
   const { section } = useParams();

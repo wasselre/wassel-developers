@@ -55,6 +55,8 @@ Settings → WhatsApp → **Tags** (`tags.manage`); tagging in the inbox (`conve
 
 Settings → WhatsApp → **Broadcasts** (moved from the Sales workspace in Sales V1 S0.3; `broadcasts.view`, `broadcasts.send`): one approved template to conversations holding any of the chosen tags and none of the excluded ones, optionally only customers who wrote within some days. There is no "everyone". Scheduling runs as the sender, so the audience is frozen as they see it, minus opt-outs. The timer claims recipients in batches, sends, keeps Meta's message id, and receipts move each recipient forward. Stop words record an opt-out and confirm it; a start word undoes it.
 
+Below the list, **Meta spend this month** (`BroadcastSpendCard.tsx`): the official lines' paid messages (`billable_count`) and their split by type from `app_whatsapp_usage_month` (Technical `whatsapp.usage.view`, the same read as the usage card; a person without it is told so and nothing is read), the words "Meta charges your card directly … Wassel holds no amount and charges nothing for broadcasts", and **Card and invoices at Meta**, one link per WhatsApp account to `https://business.facebook.com/billing_hub/payment_settings/?asset_id=<WABA id>` in a new tab (`noopener`). The amount in money is on Meta's invoice; Wassel does not invent a rate. The cost review links to the same page ("Check the card at Meta before sending"). Both are hidden while `walletMetaBillingEnabled` is on. The `billing_hub` path and its `asset_id` come from vendor help pages, as for ad accounts (`docs/marketing/platforms/meta.md` 9.5): **not confirmed** in Meta's developer docs; check it on the test account. Meta documents no pop-up for a WhatsApp account's payment method, so this is a link, not `FB.ui`.
+
 Before scheduling, the screen saves the draft and asks `/api/whatsapp/cloud-broadcast` for an estimate. The database counts recipients and reads `whatsapp_official_marketing` from the wallet price list if that function exists: the result is `count × price_sar = total_sar`, or **Estimate unavailable**. No price is invented. **Review cost** does not schedule; **Confirm schedule** is a separate action.
 
 With the default route 3, an unavailable estimate does not stop scheduling: the customer's card pays Meta, and no Wassel wallet hold is opened. With `walletMetaBillingEnabled` deliberately on, scheduling requires a readable estimate and calls `app_wallet_hold_open('whatsapp_official_marketing', total, 'wa_bcast:<broadcast id>')`. A refused hold (`ok=false`) refuses the broadcast. Failed scheduling releases its hold. Final settlement uses actual completed pricing records and waits for both terminal recipient states and wallet completion, regardless of their arrival order. Failed and skipped recipients need no pricing event. This route-1 path is opt-in only. If the hold closes before every message is priced (it expired or was released), `20261112701000_whatsapp_broadcast_settle_late.sql` counts the wallet's `hold_closed`, `already` and `below_previous_sar` answers as settled, records a message priced after that as plain usage (`app_whatsapp_cloud_usage_unhold`, then `app_meter_record` under `<Meta message id>:late` with no hold), and never lets settlement fail a recipient status update. A deferred settlement is recorded on the broadcast (`wallet_settle_error`, `wallet_settle_attempted_at`) and retried by `app_whatsapp_cloud_settle_deferred` after every later wallet entry. The hold total counts each message once, because Meta prices sent, delivered and read separately and the wallet answers each with the same charge. Built to the published wallet contract, exercised on PGlite, not observed with a live wallet.
@@ -75,7 +77,16 @@ A Click-to-WhatsApp message keeps its ad in `meta.ad` and creates the lead as on
 
 Only a finished result with a code, WABA id, phone number id and business id is exchanged. A WABA-only finish is not treated as a connected number. The 30-second deadline starts after code issuance, not while the person is still choosing in the popup. The code goes at once to `POST /api/whatsapp/cloud-signup`; it is not stored in browser storage or rendered. The route checks `whatsapp.official.connect` again and calls the same preparation RPC with the caller's scoped client.
 
-The server sends only `{code, waba_id, phone_number_id}` to `APP_WHATSAPP_CONTROL_URL + '/v1/cloud-signup/exchange'`, signed using `APP_WHATSAPP_LINE_SERVICE_KEY`: `x-wassel-signature` is HMAC-SHA256 over `<x-wassel-timestamp>.<raw body>`. `permitsWhatsAppCloudSignup` permits that one HTTPS origin, path and POST only while sign-up is enabled. **The control plane is not built in this repository.** It returns the business token once. A returned token is never included in the browser response or logs.
+The server sends only `{code, waba_id, phone_number_id}` to `APP_WHATSAPP_CONTROL_URL + '/v1/cloud-signup/exchange'`, with `x-wassel-company` set to this deployment's `APP_ORIGIN` and signed using `APP_WHATSAPP_LINE_SERVICE_KEY`: `x-wassel-signature` is HMAC-SHA256 over `<x-wassel-timestamp>.<raw body>`. `permitsWhatsAppCloudSignup` permits that one HTTPS address, path and POST only while sign-up is enabled. A returned token is never included in the browser response or logs.
+
+**The exchange service (Sales V1 S2, 2026-11-16).** wd-control's Edge Function `cloud-signup` (`control/supabase/functions/cloud-signup/`: `exchange.mjs` holds all logic, `index.ts` only wires Deno, the registry and Vault). It holds the Wassel Messaging app secret; company deployments never need it for sign-up.
+- It finds the company by its registered `fleet_companies.origin` from `x-wassel-company`, reads that company's signing key from wd-control's Vault as `line_service/<slug>` (`control_private.secret_get`, service role), and checks the signature in a five-minute window. Unknown, inactive or keyless companies and bad signatures all answer 401 with no detail, before Meta is called.
+- It takes exactly `{code, waba_id, phone_number_id}` (at most 4 KB), then makes Meta's documented exchange: `GET https://graph.facebook.com/v27.0/oauth/access_token?client_id=<META_APP_ID>&client_secret=<META_APP_SECRET>&code=<code>` (provider spec section 2), no redirects, 10 seconds.
+- It answers `{access_token, token_type, waba_id, phone_number_id}` once, `Cache-Control: no-store`, server to server. The company stores the token at once in **its own Vault** (`app_whatsapp_cloud_token_store`), so the browser only ever sees the line's ids. wd-control stores nothing: no code, no token and no company credential (it never holds a company's service key, so it cannot write a company's Vault itself; the token passes through it once). Its log line carries the company slug, the two Meta ids and Meta's error code only.
+- Meta's refusal answers 502 with Meta's numeric error code; no answer in time 504; missing `META_APP_ID`/`META_APP_SECRET` 503; switch `CLOUD_SIGNUP_EXCHANGE_ENABLED` not `true` 503.
+- `GET …/v1/cloud-signup/health`, signed over an empty body, answers a verified company with `{exchange_enabled, meta_app_id, meta_app_secret}` as true/false and `company_key: 'verified'`. A verified answer proves both sides hold the same key without showing it.
+- Supabase serves it at `https://<wd-control ref>.supabase.co/functions/v1/cloud-signup/…`, so a company's `APP_WHATSAPP_CONTROL_URL` is `https://<wd-control ref>.supabase.co/functions` (a base address with a short path prefix is accepted; the guard compares the whole URL). Deploy it with `--no-verify-jwt`: companies hold no wd-control session; the HMAC is the authentication.
+- Tests: `node --test control/supabase/functions/cloud-signup/exchange.node.mjs` (the service against fakes of Meta's documented answers) and `api/_lib/whatsappCloud/signupControl.test.ts` (the company's real signer against the real handler). **Built to Meta's published spec, not observed live; not deployed.** Not done: checking the returned token against the WABA (Meta's `debug_token` is not in the provider spec), and a one-use record of codes (Meta's code is single use; the five-minute signature window limits replay).
 
 After the exchange, onboarding subscribes the WABA as above, then registers an ordinary number with `messaging_product: 'whatsapp'` and a server-generated six-digit PIN. `FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING` skips registration. Token and PIN each get a line-specific Vault name, set on `app_whatsapp_cloud_lines`; secret-name columns are not browser-selectable. Documented registration failures, including `133016` and its 72-hour pause, leave the line inactive with an Arabic/English `signup_error`. The final number check and activation reuse `activateCloudLine`, not a second activation path.
 
@@ -144,7 +155,7 @@ Settings → WhatsApp opens for holders of its existing grant (`settings_whatsap
 | --- | --- |
 | `VITE_WA_CLOUD_APP_ID` | Public Meta app id used by the opt-in sign-up SDK |
 | `VITE_WA_CLOUD_CONFIG_ID` | Public Embedded Signup configuration id |
-| `APP_WHATSAPP_CONTROL_URL` | HTTPS control-plane origin; only `/v1/cloud-signup/exchange` is permitted |
+| `APP_WHATSAPP_CONTROL_URL` | HTTPS base of the exchange service (origin, or origin plus a short path such as `/functions`); only `<base>/v1/cloud-signup/exchange` (POST, sign-up on) and `<base>/v1/cloud-signup/health` (GET, readiness) are permitted |
 | `APP_WHATSAPP_LINE_SERVICE_KEY` | Existing line-service signing key, reused for the signed control-plane exchange |
 | `APP_WA_CLOUD_APP_SECRET` | The Wassel Messaging app secret, for checking webhook signatures |
 | `APP_WA_CLOUD_VERIFY_TOKEN` | The random value this deployment answers Meta's subscription check with |
@@ -153,9 +164,9 @@ Settings → WhatsApp opens for holders of its existing grant (`settings_whatsap
 
 ## Migrations and remaining follow-ups
 
-W5 adds exactly `20261112700600_whatsapp_cloud_signup.sql` and `20261112700700_whatsapp_cloud_bsuid_threads.sql`. They are additive and replayable, and their new RPCs call an optional `whatsapp_official` module gate through a helper that treats an absent module hook as enabled. They were exercised on a synthetic database with Vault and wallet stubs, **not applied to a company**.
+W5 adds exactly `20261112700600_whatsapp_cloud_signup.sql` and `20261112700700_whatsapp_cloud_bsuid_threads.sql`. They are additive and replayable, and their new RPCs call an optional `whatsapp_official` module gate through a helper that treats an absent module hook as enabled. They were exercised on a synthetic database with Vault and wallet stubs. **Applied to the test company** on 2026-11-12 (release `connector-2026-11-12T02:16:08.711Z-924688ca1dc0`; ledger hashes match the files, checked 2026-11-16). They stay inert while `signupEnabled` is false.
 
-Still to do: live Meta onboarding/App Review validation, implementing and validating the separate control plane, real Vault integration, real wallet/price-list validation, and assigning a conversation from the flow builder. Graph `v27.0` is retained because it is the current version in `docs/whatsapp/providers/meta-whatsapp.md`; the existing live official connection must be retested after deployment. The official webhook queues filed messages for the assistant, but the assistant's own switches still decide whether it answers.
+Still to do: live Meta onboarding/App Review validation, deploying and validating the exchange service on wd-control, real Vault integration, real wallet/price-list validation, and assigning a conversation from the flow builder. Graph `v27.0` is retained because it is the current version in `docs/whatsapp/providers/meta-whatsapp.md`; the existing live official connection must be retested after deployment. The official webhook queues filed messages for the assistant, but the assistant's own switches still decide whether it answers.
 
 ## Release to the test company (existing manual connection, 2026-11-03)
 
@@ -166,3 +177,39 @@ Still to do: live Meta onboarding/App Review validation, implementing and valida
 5. Add the test number in Settings → WhatsApp → Official lines, open it, and check it with Meta.
 
 These old release notes do not claim that W5 is released. Enabling Embedded Signup or wallet-paid Meta billing is a new reviewed capability change, not a side effect of deploying these files.
+
+## Readiness check
+
+Settings → WhatsApp → Official lines shows **Ready for official sign-up?** (`OfficialReadinessCard.tsx`) to holders of Technical `whatsapp.official.connect`, the people who press Connect with Facebook. It reads `GET /api/whatsapp/cloud-line?view=readiness` (`api/_lib/whatsappCloud/readiness.ts`; the same permission is checked there). It changes nothing and names settings without showing a value:
+
+| Item | Ready when |
+| --- | --- |
+| The three secrets | `APP_WA_CLOUD_APP_SECRET`, `APP_WA_CLOUD_VERIFY_TOKEN`, `APP_WHATSAPP_LINE_SERVICE_KEY` are set on this deployment |
+| Public ids and address | `VITE_WA_CLOUD_APP_ID` and `VITE_WA_CLOUD_CONFIG_ID` are numeric, `APP_WHATSAPP_CONTROL_URL` is a valid HTTPS base, `APP_ORIGIN` is set |
+| Exchange service | one signed GET to its health address answers, accepts this company's key, has `META_APP_ID` and `META_APP_SECRET`, and its exchange switch is on (reachable with the switch off shows **Waiting**) |
+| Meta's webhook check | the webhook's own subscription answer echoes a fresh challenge with the verify token, receiving is on, and the callback address fits Meta's 200 characters |
+| Database changes | `app_health()` lists both sign-up files (needs Technical `health.view`); without it, the first file is confirmed by its columns and the second shows as not confirmed |
+| Sign-up switch | `signupEnabled` and `officialSignupEnabled` are both on (the last step; **Waiting** until then) |
+
+"Ready to switch on" means every item but the switch is ready. The health GET is a new outbound request: `permitsWhatsAppCloudSignupHealth` allows only GET `<APP_WHATSAPP_CONTROL_URL>/v1/cloud-signup/health`, carries no customer data, and works while sign-up is off. Local preview: `whatsapp-official-s2-preview.html` (`?state=waiting|ready|failed`, `?screen=broadcasts`, `?use=off`, `?lang=en`); rendered check `node scripts/product/rendered/whatsapp-official-s2.mjs`.
+
+## Approval day (owner runbook)
+
+Do these in order once Meta approves App Review for `whatsapp_business_messaging` and `whatsapp_business_management`. Nobody types a secret into chat or code.
+
+**The three secrets.** Make each in a password manager; enter each where listed.
+
+| Secret | Where it goes |
+| --- | --- |
+| 1. Wassel Messaging **app secret** (Meta App Dashboard → App settings → Basic) | wd-control Edge Function secret `META_APP_SECRET`; and the company's Vercel `APP_WA_CLOUD_APP_SECRET` (the test company already has it since 2026-11-03) |
+| 2. **Exchange signing key** (a new random value, 32+ bytes) | the company's Vercel `APP_WHATSAPP_LINE_SERVICE_KEY`; and wd-control's Vault as `line_service/<company slug>` (`select vault.create_secret('<value>', 'line_service/<slug>', '')` in wd-control's SQL editor, as the owner). The line service reads the same name, so one value serves both |
+| 3. **Webhook verify token** (a random value) | the company's Vercel `APP_WA_CLOUD_VERIFY_TOKEN` (the test company already has it) |
+
+Steps:
+1. **Enter the secrets** above. Also set wd-control function secrets `META_APP_ID=1763285098117044` and `CLOUD_SIGNUP_EXCHANGE_ENABLED=true`, and the company's Vercel `APP_WHATSAPP_CONTROL_URL=https://<wd-control ref>.supabase.co/functions`, `VITE_WA_CLOUD_APP_ID`, `VITE_WA_CLOUD_CONFIG_ID` (Meta App Dashboard → WhatsApp → Embedded Signup → configuration id). Check that the company's row in wd-control `fleet_companies` has its exact `origin` (for test: the deployment's `APP_ORIGIN`). Redeploy the company so new variables are read.
+2. **Deploy the exchange service** to wd-control (a separate owner go; it writes to wd-control): `supabase functions deploy cloud-signup --project-ref <wd-control ref> --no-verify-jwt` from `control/supabase/functions` (`index.ts` and `exchange.mjs`).
+3. **Run the readiness check**: Settings → WhatsApp → Official lines → **Ready for official sign-up?** Every item but the switch must say **Ready**. Fix what it names, then **Check again**.
+4. **Switch sign-up on**: a reviewed code change sets `signupEnabled: true` in `src/lib/isolation/whatsappCloud.ts` and `officialSignupEnabled: true` in `config/whatsapp-line-service.json`, shipped to the test company. Leave `coexistenceEnabled` and `walletMetaBillingEnabled` off. The readiness card then shows the switch **Ready**.
+5. **Connect one real new number** (never `sales`, `wassel_ops` or a number on a gateway): Settings → WhatsApp → Official lines → Connect with Facebook, finish Meta's pop-up, and wait for the line to turn active. Send and receive one message, and check that Meta's billing page asks the client's own card. Record the result in this file.
+
+Before approval day, separately: one live test of today's manual connection with a real phone (step 4 and 5 of "Release to the test company" below) needs a real number and Meta access; it is an owner step, not done by the build.

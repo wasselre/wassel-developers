@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { CheckCircle2, Circle, Info, Plus, Sparkles } from "lucide-react";
+import { CheckCircle2, Circle, Info, Sparkles } from "lucide-react";
 import { useHas } from "@/lib/access/useAccess";
 import { useWriterApi, useWriterLive, writerAttentionText, type WritingCard } from "@/lib/studioWriter/client";
 import { POST_GOALS, type CardStep } from "@/lib/studioWriter/core";
@@ -45,10 +45,8 @@ export function WriterHome() {
           <h2>{s.text("الكاتب", "The writer")}</h2>
           <p>{s.text("اختر الهدف والملف، ويكتب الملف كلمات التصميم والكابشن من معلومات المشروع.", "Pick the goal and a profile, and the profile writes the design's words and the caption from the project's facts.")}</p>
         </div>
-        {/* With no cards the empty state holds the one main «بطاقة جديدة»; this one is quiet then (P1.2). */}
-        {canMake && (cards.data && !cards.data.length
-          ? <button type="button" className="app-btn" onClick={() => setCreating(true)}><Plus size={17} aria-hidden="true" />{s.text("بطاقة جديدة", "New card")}</button>
-          : <PlusButton onClick={() => setCreating(true)}>{s.text("بطاقة جديدة", "New card")}</PlusButton>)}
+        {/* With no cards «بطاقة جديدة» is the empty state's one button, so the header leaves it out (P1.2). */}
+        {canMake && !(cards.data && !cards.data.length) && <PlusButton onClick={() => setCreating(true)}>{s.text("بطاقة جديدة", "New card")}</PlusButton>}
       </div>
       <WriterViews />
       <ErrorNotice error={setup.error ?? cards.error} />

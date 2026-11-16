@@ -26,4 +26,13 @@ describe('client summary capability', () => {
     expect(permitsClientSummaryAi(url('https://api.moonshot.ai/v1/chat/completions?x=1'), 'POST', true, on)).toBe(false);
     expect(permitsClientSummaryAi(url('https://u:p@api.moonshot.ai/v1/chat/completions'), 'POST', true, on)).toBe(false);
   });
+
+  it('stays on Kimi by default; the Haiku 5.5 option allows only Anthropic messages instead (S5)', () => {
+    expect(on.provider).toBe('moonshot');
+    const haiku = { ...on, provider: 'anthropic' as const };
+    expect(permitsClientSummaryAi(url('https://api.anthropic.com/v1/messages'), 'POST', true, haiku)).toBe(true);
+    expect(permitsClientSummaryAi(url('https://api.moonshot.ai/v1/chat/completions'), 'POST', true, haiku)).toBe(false);
+    expect(permitsClientSummaryAi(url('https://api.anthropic.com/v1/messages/batches'), 'POST', true, haiku)).toBe(false);
+    expect(permitsClientSummaryAi(url('https://api.anthropic.com/v1/messages'), 'POST', false, haiku)).toBe(false);
+  });
 });

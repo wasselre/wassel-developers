@@ -94,7 +94,9 @@ export const modulesConfig = {
           "prefix": "users."
         }
       ],
-      "configs": [],
+      "configs": [
+        "config/translation.json"
+      ],
       "workerLanes": [
         "aiWorker",
         "balanceProbeLoop",

@@ -12,7 +12,7 @@ import {
   Hammer, Zap, Languages, Megaphone, DatabaseBackup,
   Building2, Users, ChevronRight,
   Settings, ScrollText, ListOrdered, MessageCircle,
-  Globe, FileText, MapPin, Activity, Film, Wallet, Compass, HeartPulse, PhoneCall,
+  Globe, FileText, MapPin, Activity, Film, Wallet, Compass, HeartPulse, PhoneCall, ScanText,
 } from 'lucide-react';
 
 // Settings sections (architecture cleanup D40 System Administration area).
@@ -138,8 +138,8 @@ const CARDS: SettingsCard[] = [
   {
     titleAr: 'واتساب',
     titleEn: 'WhatsApp',
-    descAr: 'الأرقام المتصلة، والرقم الافتراضي، ومتى يرد المساعد الذكي',
-    descEn: 'Connected numbers, the default number, and when the AI agent replies',
+    descAr: 'الأرقام والقوالب والوسوم والرسائل الجماعية والمسارات الآلية والمساعد الذكي',
+    descEn: 'Numbers, templates, tags, broadcasts, flows and the AI assistant',
     icon: MessageCircle,
     color: '#25D366',
     bg: '#25D36614',
@@ -182,6 +182,17 @@ const CARDS: SettingsCard[] = [
     bg: '#0F766E14',
     route: '/settings/ai-usage',
     page: 'settings_ai_usage',
+    section: 'system_admin',
+  },
+  {
+    titleAr: 'قراءة الملفات بالذكاء الاصطناعي',
+    titleEn: 'File AI',
+    descAr: 'ما يقرؤه الذكاء الاصطناعي من الملفات المرفوعة، والحقول التي يملؤها، والربط بالسجلات، والاستهلاك',
+    descEn: 'What AI reads from uploaded files, the fields it fills, links to records, and its use',
+    icon: ScanText,
+    ...EARTH_CARD_COLORS,
+    route: '/settings/file-ai',
+    page: 'settings_file_ai',
     section: 'system_admin',
   },
   {

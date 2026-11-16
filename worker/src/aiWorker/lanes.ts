@@ -15,6 +15,7 @@ import { readFileSync } from 'node:fs';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fileAiAllows, validateFileAiEnvironment } from '../fileAi/capability.js';
 import { runFileAiOne, sweepFileAi } from '../fileAi/lane.js';
+import { fileAiProfile } from '../fileAi/profile.js';
 import { designerAllows, validateDesignerEnvironment } from '../studioDesigner/capability.js';
 import { runOne as runDesignerOne, sweep as sweepDesigner } from '../studioDesigner/runner.js';
 import { validateWriterEnvironment, writerAllows } from '../studioWriter/capability.js';
@@ -64,7 +65,8 @@ export const LANES: readonly AiLane[] = [
     key: 'fileAi', feature: 'file_tagging', config: 'file-ai.json', providerKeys: [ANTHROPIC, ['FAL_KEY']],
     validate: (env, profile, isolation) => { validateFileAiEnvironment(env, profile as Record<string, any>, isolation as Record<string, any>); },
     allows: fileAiAllows,
-    start: ({ sb, workerId }) => ({ runOne: () => runFileAiOne(sb, workerId), sweep: () => sweepFileAi(sb) }),
+    // The models, limits and pipeline of config/file-ai.json, checked before the first job (S5).
+    start: ({ sb, workerId }) => { fileAiProfile(); return { runOne: () => runFileAiOne(sb, workerId), sweep: () => sweepFileAi(sb) }; },
   },
   {
     // Voice notes and recordings without a provider transcript (plan AI-22).

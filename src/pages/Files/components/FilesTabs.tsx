@@ -1,8 +1,8 @@
 import { NavLink, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { FolderHeart, Folders, LibraryBig, Sparkles } from 'lucide-react';
+import { FolderHeart, Folders, LibraryBig } from 'lucide-react';
 import { filesLibraryEnabled } from '@/lib/files/libraryUrl';
-import { useCanAccessPage, useIsAdmin } from '@/hooks/usePermission';
+import { useIsAdmin } from '@/hooks/usePermission';
 
 /**
  * The tab switcher at the top of /files. Its shape depends on the B5 flag:
@@ -16,15 +16,14 @@ import { useCanAccessPage, useIsAdmin } from '@/hooks/usePermission';
  * things live. The 468 files that ARE in a folder, and the three permission
  * grants that cascade through one, keep working untouched.
  *
- * Since the library was rebuilt around workspaces (docs/library.md), AI review shows only to
- * those who may open it, and the two folder tabs only to system owners: in this product folder
- * sharing and per-file grants were never open to anyone else.
+ * Since the library was rebuilt around workspaces (docs/library.md), the two folder tabs show only
+ * to system owners: in this product folder sharing and per-file grants were never open to anyone
+ * else. The AI review tab is gone (Sales V1 S5): File AI applies its results and people edit them.
  */
 export default function FilesTabs() {
   const { t } = useTranslation();
   const location = useLocation();
   const libraryOn = filesLibraryEnabled(location.search);
-  const canReview = useCanAccessPage('files_ai_review');
   const owner = useIsAdmin();
 
   const cls = ({ isActive }: { isActive: boolean }) =>
@@ -40,13 +39,6 @@ export default function FilesTabs() {
         {libraryOn ? <LibraryBig size={16} aria-hidden /> : <Folders size={16} aria-hidden />}
         <span>{libraryOn ? t('files.tabs.library') : t('files.tabs.my_files')}</span>
       </NavLink>
-
-      {libraryOn && canReview && (
-        <NavLink to="/files/ai-review" className={cls}>
-          <Sparkles size={16} aria-hidden />
-          <span>{t('files.tabs.ai_review')}</span>
-        </NavLink>
-      )}
 
       {libraryOn && owner && (
         <NavLink to="/files/folders" className={cls}>

@@ -51,7 +51,7 @@
         { "kind": "technical", "prefix": "translations." },
         { "kind": "technical", "prefix": "users." }
       ],
-      "configs": [],
+      "configs": ["config/translation.json"],
       "workerLanes": [
         "aiWorker",
         "balanceProbeLoop",

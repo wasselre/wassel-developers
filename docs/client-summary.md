@@ -46,5 +46,6 @@ The on-demand route `/api/client-summary` (facts sent by the caller, Kimi K3 wit
 - Capability: `src/lib/isolation/clientSummary.ts`. Both routes are allowed by `apiPathEnabled`; the server may make only that one POST, and only while `APP_CLIENT_SUMMARY_ENABLED=true`.
 - The model gets only the facts, must not invent anything, and quotes short or unclear notes as written.
 - Timing (2026-10-18): about 5–10 s per summary (full or update), without thinking.
+- **Claude Haiku 5.5 option (Sales V1 S5, off):** `clientSummaryCapability.provider` `'anthropic'` sends the same prompts to `claude-haiku-5-5` (effort low; medium for a full summary) through the metered `trackedAnthropic` client, feature `client_summary`, key `APP_ANTHROPIC_API_KEY`; the egress gate then allows only `POST https://api.anthropic.com/v1/messages`. A reply cut off at `max_tokens` is an error, never a half summary. It stays on Kimi until `node scripts/ai-compare/client-summary.mjs --live --yes-spend` (owner's approval; dry run by default) shows it as good and no dearer; the switch is a one-word code change.
 
-Checks: `src/lib/isolation/clientSummary.test.ts`, `src/lib/clientSummary/timelineFacts.test.ts`; the queue cycle was checked on production in a rolled-back transaction (11 checks).
+Checks: `src/lib/isolation/clientSummary.test.ts`, `api/_lib/__tests__/clientSummaryHaiku.test.ts`, `src/lib/clientSummary/timelineFacts.test.ts`; the queue cycle was checked on production in a rolled-back transaction (11 checks).

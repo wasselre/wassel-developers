@@ -4,7 +4,10 @@
   "application": "wassel-developers",
   "credentials": {
     "policy": "owner-authorized-provider-reuse",
-    "sharedProviderKeys": ["ANTHROPIC_API_KEY", "FAL_KEY"],
+    "sharedProviderKeys": [
+      "ANTHROPIC_API_KEY",
+      "FAL_KEY"
+    ],
     "databaseAndStorage": "independent-app",
     "localEnvironmentFile": ".env.file-ai.local"
   },
@@ -17,10 +20,19 @@
     "provider": "anthropic",
     "model": "claude-haiku-4-5-20251001",
     "maxOutputTokens": 800,
+    "retryOutputTokens": 2400,
     "outputLanguage": "ar",
     "tool": "propose_metadata",
-    "readableKinds": ["image", "pdf", "video", "audio"],
-    "fallbackOnlyKinds": ["document"],
+    "pipeline": "classic",
+    "pipelineNote": "classic reads images and PDFs whole, as before S5; pages is the S5 reading pipeline (scripts/file-ai/compare-pipelines.mjs decides the switch). Word and PowerPoint are always read by pages.",
+    "readableKinds": [
+      "image",
+      "pdf",
+      "document",
+      "video",
+      "audio"
+    ],
+    "fallbackOnlyKinds": [],
     "limits": {
       "pdfBytes": 20971520,
       "mediaBytes": 419430400,
@@ -28,14 +40,48 @@
       "imageLongEdgePx": 1600,
       "transcriptPromptCharacters": 6000
     },
+    "pages": {
+      "fillModel": "claude-haiku-5-5",
+      "fillEffort": "low",
+      "renderDpi": 72,
+      "pageLongEdgePx": 1024,
+      "batchPages": 20,
+      "ocr": {
+        "engine": "tesseract",
+        "languages": "ara+eng",
+        "belowTextCharacters": 40
+      },
+      "vision": {
+        "model": "claude-haiku-5-5",
+        "effort": "low",
+        "pagesPerCall": 6,
+        "maxOutputTokens": 3000
+      },
+      "triggers": {
+        "minTextCharacters": 200,
+        "numericTokenShare": 0.45,
+        "minImageEdgePx": 200
+      },
+      "attachToFillUpTo": 1,
+      "pageTextCharacters": 2500,
+      "digestCharacters": 60000,
+      "notesMaxOutputTokens": 2000
+    },
     "imageV2": {
       "enabled": false,
       "proposedRole": {
         "provider": "anthropic",
         "model": "claude-haiku-4-5-20251001",
-        "params": { "max_tokens": 1200 }
+        "params": {
+          "max_tokens": 1200
+        }
       },
-      "fields": ["has_text", "headline_space", "ocr_text", "scene_subjects"],
+      "fields": [
+        "has_text",
+        "headline_space",
+        "ocr_text",
+        "scene_subjects"
+      ],
       "ocrCharacterLimit": 500,
       "note": "Optional code path. This role is a proposal."
     }
@@ -58,22 +104,80 @@
     "staleJobMinutes": 30,
     "workerConcurrency": 1,
     "automaticJobRetry": false,
-    "requireEnableCheckAtClaim": true
+    "requireEnableCheckAtClaim": true,
+    "maxDepthNote": "No longer turns a file away (S5): every allowed upload is queued; the settings page shows the queue."
   },
   "metadata": {
     "autoApplyAsSuggestions": true,
     "autoLinkEnabled": true,
     "allowNewSubjects": false,
     "humanReviewRequiredForUsageRights": true,
-    "structuredFields": ["primary_category", "asset_nature", "acquisition_source", "usage_rights", "production_state"],
+    "structuredFields": [
+      "primary_category",
+      "asset_nature",
+      "acquisition_source",
+      "usage_rights",
+      "production_state"
+    ],
     "proposedVocabularyValues": {
-      "primary_category": ["raw_photo", "design", "unit_plan", "brochure", "hero_image", "raw_video", "ready_video", "voiceover", "music", "ai_content"],
-      "asset_nature": ["real", "graphic_design", "cgi_render", "ai_generated", "ai_edited", "screenshot"],
-      "acquisition_source": ["internal", "developer", "competitor", "client", "public", "unknown"],
-      "usage_rights": ["approved", "needs_review", "do_not_use"],
-      "production_state": ["raw", "edited", "final"]
+      "primary_category": [
+        "raw_photo",
+        "design",
+        "unit_plan",
+        "brochure",
+        "hero_image",
+        "raw_video",
+        "ready_video",
+        "voiceover",
+        "music",
+        "ai_content"
+      ],
+      "asset_nature": [
+        "real",
+        "graphic_design",
+        "cgi_render",
+        "ai_generated",
+        "ai_edited",
+        "screenshot"
+      ],
+      "acquisition_source": [
+        "internal",
+        "developer",
+        "competitor",
+        "client",
+        "public",
+        "unknown"
+      ],
+      "usage_rights": [
+        "approved",
+        "needs_review",
+        "do_not_use"
+      ],
+      "production_state": [
+        "raw",
+        "edited",
+        "final"
+      ]
     },
-    "proposedSceneSubjects": ["exterior", "interior", "plan", "aerial", "lifestyle", "people", "amenity", "pool", "kitchen", "bedroom", "majlis", "facade", "garden", "street", "render", "logo", "text_card"],
+    "proposedSceneSubjects": [
+      "exterior",
+      "interior",
+      "plan",
+      "aerial",
+      "lifestyle",
+      "people",
+      "amenity",
+      "pool",
+      "kitchen",
+      "bedroom",
+      "majlis",
+      "facade",
+      "garden",
+      "street",
+      "render",
+      "logo",
+      "text_card"
+    ],
     "vocabularyNote": "Fresh proposed values from source code menus; reconcile with each company's tables, labels and kind constraints before seeding. Retain existing generic classifications."
   },
   "prerequisites": [

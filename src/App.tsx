@@ -113,7 +113,7 @@ const GeoReviewPage = lazy(() => import('@/pages/GeoReview/GeoReviewPage'));
 const FinancingPage = lazy(() => import('@/pages/Financing/FinancingPage'));
 const FilesPage = lazy(() => import('@/pages/Files/FilesPage'));
 const FilesRoot = lazy(() => import('@/pages/Files/FilesRoot'));
-const FilesAiReviewPage = lazy(() => import('@/pages/Files/FilesAiReviewPage'));
+const FileAiSettingsPage = lazy(() => import('@/pages/Settings/FileAi/FileAiSettingsPage'));
 const FilesLibraryPage = lazy(() => import('@/pages/Files/FilesLibraryPage'));
 const CompanyFilesPage = lazy(() => import('@/pages/Settings/CompanyFilesPage'));
 const DocumentEditorPage = lazy(() => import('@/pages/Documents/DocumentEditorPage'));
@@ -435,7 +435,8 @@ export default function App() {
           {/* AI review queue — a literal segment, so it must precede
               /files/:folderId. Its own page, always available (the Library
               flag is on for everyone). */}
-          <Route path="/files/ai-review" element={<RequirePageAccess pageId="files_ai_review"><FilesAiReviewPage /></RequirePageAccess>} />
+          {/* The AI review page is gone (S5): an old link opens File AI's settings or the library. */}
+          <Route path="/files/ai-review" element={<Navigate to="/files" replace />} />
           {/* Legacy folders root. Also a literal segment, so it must precede
               /files/:folderId — otherwise "folders" is read as a folder id. */}
           <Route path="/files/folders" element={<RequirePageAccess pageId="files_library"><FilesPage /></RequirePageAccess>} />
@@ -549,6 +550,7 @@ export default function App() {
           <Route path="/settings/roles/:roleId" element={<RequireConfigAccess pageId="settings_team"><RolesPage /></RequireConfigAccess>} />
           <Route path="/settings/audit-log" element={<RequireConfigAccess pageId="settings_audit_log"><AuditLogPage /></RequireConfigAccess>} />
           <Route path="/settings/ai-usage" element={<RequireConfigAccess pageId="settings_ai_usage"><AiUsagePage /></RequireConfigAccess>} />
+          <Route path="/settings/file-ai" element={<RequireConfigAccess pageId="settings_file_ai"><FileAiSettingsPage /></RequireConfigAccess>} />
           <Route path="/settings/ai-usage/invoice/:id" element={<RequireConfigAccess pageId="settings_ai_invoice"><AiInvoicePage /></RequireConfigAccess>} />
           <Route path="/settings/plan" element={<RequireConfigAccess pageId="settings_plan"><PlanUsagePage /></RequireConfigAccess>} />
           <Route path="/settings/plan/statement/:month" element={<RequireConfigAccess pageId="settings_plan_statements"><StatementPage /></RequireConfigAccess>} />

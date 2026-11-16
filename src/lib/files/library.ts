@@ -23,7 +23,6 @@ import { useAppStore } from '@/stores/appStore';
 import { recordTitle } from '@/lib/documents/links';
 import type { AspectFamily } from '@/types/files';
 import type {
-  AiReviewRow,
   AppRecord,
   BusinessFileRow,
   BusinessFilesSearchResult,
@@ -438,29 +437,12 @@ export async function fetchFileProvenance(fileId: string): Promise<Record<string
   return out;
 }
 
-/** Accept every AI suggestion on a file — values stay, provenance → approved. */
-export async function approveAiSuggestions(fileId: string): Promise<void> {
-  const db = requireSupabase('approve suggestions');
-  const { error } = await db.rpc('file_suggestions_approve', { p_file_id: fileId });
-  if (error) throw surfaceLibraryError('approve suggestions', error);
-}
-
-/** Dismiss AI suggestions — removes the AI-applied description / nature / subjects
- *  (additive tags are left) and clears the ai_suggested provenance. */
-export async function dismissAiSuggestions(fileId: string): Promise<void> {
-  const db = requireSupabase('dismiss suggestions');
-  const { error } = await db.rpc('file_suggestions_dismiss', { p_file_id: fileId });
-  if (error) throw surfaceLibraryError('dismiss suggestions', error);
-}
-
-/** The AI review queue — every file the caller can EDIT that still carries
- *  unreviewed AI suggestions, newest first, with what the AI proposed. Throws on
- *  failure (never renders as an empty queue). */
-export async function fetchAiReviewQueue(limit = 200, offset = 0): Promise<AiReviewRow[]> {
-  const db = requireSupabase('load AI review queue');
-  const { data, error } = await db.rpc('file_ai_review_queue', { p_limit: limit, p_offset: offset });
-  if (error) throw surfaceLibraryError('load AI review queue', error);
-  return (data ?? []) as AiReviewRow[];
+/** Each field's provenance with whether the AI guessed it (column from 20261116500000; absent before). */
+export async function fetchFileProvenanceDetail(fileId: string): Promise<Array<{ field_path: string; state: string; guessed: boolean }>> {
+  const db = requireSupabase('load provenance');
+  const { data, error } = await db.from('file_metadata_provenance').select('*').eq('file_id', fileId);
+  if (error) throw surfaceLibraryError('load provenance', error);
+  return ((data ?? []) as Array<{ field_path: string; state: string; guessed?: boolean }>).map((r) => ({ field_path: r.field_path, state: r.state, guessed: r.guessed === true }));
 }
 
 /** Live enrichment status + AI results for a set of files — powers the
@@ -484,8 +466,12 @@ export interface EnrichmentPeek {
   acquisition_source: string | null;
   usage_rights: string | null;
   production_state: string | null;
-  /** A short AI-suggested title, STAGED (never overwrites files.title). */
+  /** The title the AI wrote (it fills only a blank title). */
   ai_title: string | null;
+  /** Fields whose value code chose because the AI gave none from the list (S5): marked as a guess. */
+  guessed?: string[];
+  /** Place in the read queue while queued (S5). */
+  queue_position?: number | null;
   tags: string[];
   ai_subjects: string[];
   has_link_suggestions: boolean;
@@ -498,15 +484,6 @@ export async function peekEnrichment(fileIds: string[]): Promise<EnrichmentPeek[
   const { data, error } = await db.rpc('file_enrichment_peek', { p_file_ids: fileIds });
   if (error) throw surfaceLibraryError('peek enrichment', error);
   return (data ?? []) as EnrichmentPeek[];
-}
-
-/** Honest total of pending-review files (so the tab badge + "showing first N of
- *  M" are truthful rather than a silent cap). */
-export async function fetchAiReviewCount(): Promise<number> {
-  const db = requireSupabase('count AI review queue');
-  const { data, error } = await db.rpc('file_ai_review_count');
-  if (error) throw surfaceLibraryError('count AI review queue', error);
-  return typeof data === 'number' ? data : 0;
 }
 
 /** ADD a set of subjects to many files at once (upload / bulk). Additive and

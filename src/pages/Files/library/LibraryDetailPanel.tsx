@@ -24,14 +24,14 @@ import VideoTranscriptSection from '@/components/files/VideoTranscriptSection';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  AlertCircle, Check, Download, ExternalLink, Loader2, Lock, Maximize2, Save, Sparkles, Trash2, X,
+  AlertCircle, Download, ExternalLink, Loader2, Lock, Maximize2, Save, Sparkles, Trash2, X,
 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import Button from '@/components/ui/Button';
 import { formatBytes, kindAccent, kindIcon } from '@/lib/files/format';
 import { signDownloadUrl } from '@/lib/files/client';
 import {
-  approveAiSuggestions, createDocumentType, dismissAiSuggestions, errorText, fetchFileProvenance,
+  createDocumentType, errorText, fetchFileProvenanceDetail,
   fetchFileRights, fetchFileSubjects, listFileVocabularies, updateFileMetadata,
   type FileMetadataPatch, type FileRights,
 } from '@/lib/files/library';
@@ -175,41 +175,20 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
     vocab.filter((v) => v.dimension === dim
       && (v.applies_to_kinds.length === 0 || v.applies_to_kinds.includes(file.kind)));
 
-  // Which fields are still AI-SUGGESTED (awaiting the human's accept/dismiss).
+  // Which fields the AI filled (and which of them it guessed). There is no AI review any more
+  // (Sales V1 S5): the values are applied, and editing a field makes it the person's.
   const [aiFields, setAiFields] = useState<Set<string>>(new Set());
-  const [reviewBusy, setReviewBusy] = useState(false);
+  const [aiGuessed, setAiGuessed] = useState<Set<string>>(new Set());
   const loadProvenance = useCallback(async () => {
     try {
-      const prov = await fetchFileProvenance(file.id);
-      setAiFields(new Set(Object.entries(prov).filter(([, s]) => s === 'ai_suggested').map(([k]) => k)));
+      const prov = await fetchFileProvenanceDetail(file.id);
+      setAiFields(new Set(prov.filter((p) => p.state === 'ai_suggested').map((p) => p.field_path)));
+      setAiGuessed(new Set(prov.filter((p) => p.state === 'ai_suggested' && p.guessed).map((p) => p.field_path)));
     } catch {
-      setAiFields(new Set());
+      setAiFields(new Set()); setAiGuessed(new Set());
     }
   }, [file.id]);
   useEffect(() => { void loadProvenance(); }, [loadProvenance]);
-
-  const acceptAi = useCallback(async () => {
-    setReviewBusy(true);
-    try {
-      await approveAiSuggestions(file.id);
-      setAiFields(new Set());                         // values stay, badges clear
-    } catch { /* toasted */ } finally { setReviewBusy(false); }
-  }, [file.id]);
-
-  const dismissAi = useCallback(async () => {
-    setReviewBusy(true);
-    try {
-      await dismissAiSuggestions(file.id);
-      // Reflect the removals locally: description + nature cleared, AI subjects gone.
-      const cleared = { ...file } as BusinessFileRow;
-      if (aiFields.has('ai_description')) cleared.ai_description = null;
-      if (aiFields.has('asset_nature')) { cleared.asset_nature = null; setDraft((d) => ({ ...d, asset_nature: '' })); }
-      if (aiFields.has('primary_category')) { cleared.primary_category = null; setDraft((d) => ({ ...d, primary_category: '' })); }
-      onSaved(cleared);
-      await fetchFileSubjects(file.id).then((list) => { setSubjects(list); setSubjectsInit(list); }).catch(() => {});
-      setAiFields(new Set());
-    } catch { /* toasted */ } finally { setReviewBusy(false); }
-  }, [file, aiFields, onSaved]);
 
   // Re-sync the draft from whatever the row now says. This fires on a NEW file
   // AND after a save (the page patches the row in place, so the object changes
@@ -585,37 +564,15 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
           </summary>
           <div className="mt-3 space-y-3">
 
-          {/* AI review banner — shown while any field is still an AI suggestion.
-              Accept keeps the values (marks approved); Dismiss removes the AI
-              description/nature/subjects. Editing a field elsewhere already makes
-              it human-owned. */}
-          {aiFields.size > 0 && canEdit && (
-            <div className="rounded-xl border border-copper/30 bg-copper/5 p-2.5 space-y-2">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-copper">
-                <Sparkles size={13} aria-hidden />
-                {t('files.library.meta.ai_review', { count: aiFields.size })}
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={reviewBusy}
-                  onClick={() => void acceptAi()}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-copper text-white text-xs font-bold hover:bg-terracotta disabled:opacity-50"
-                >
-                  {reviewBusy ? <Loader2 size={12} className="animate-spin" aria-hidden /> : <Check size={12} aria-hidden />}
-                  {t('files.library.meta.ai_accept')}
-                </button>
-                <button
-                  type="button"
-                  disabled={reviewBusy}
-                  onClick={() => void dismissAi()}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-sand/40 text-charcoal/70 text-xs font-bold hover:bg-cream disabled:opacity-50"
-                >
-                  <X size={12} aria-hidden />
-                  {t('files.library.meta.ai_dismiss')}
-                </button>
-              </div>
-            </div>
+          {/* What the AI filled: applied directly (no review); any field stays editable. */}
+          {aiFields.size > 0 && (
+            <p className="flex items-start gap-1.5 text-xs text-charcoal/60">
+              <Sparkles size={13} className="text-copper shrink-0 mt-0.5" aria-hidden />
+              <span>
+                {t('files.library.meta.ai_filled', { count: aiFields.size })}
+                {aiGuessed.has('primary_category') ? ` ${t('files.library.meta.ai_guessed_category')}` : ''}
+              </span>
+            </p>
           )}
 
           <div className="grid grid-cols-2 gap-3">

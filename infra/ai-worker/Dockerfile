@@ -14,8 +14,11 @@ RUN npm run build && npm prune --omit=dev
 FROM node:22-bookworm-slim
 # ffmpeg reads audio and video for file AI; Chromium draws the designer's posts. Arabic and Latin text
 # comes from the designer's embedded fonts; the Noto fonts (Arabic and Latin) only back them up.
+# poppler-utils (pdfinfo, pdftotext, pdftoppm) and tesseract with Arabic and English are file AI's pages
+# pipeline (worker/src/fileAi/reader): local tools, no network.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ffmpeg chromium fonts-noto-core fonts-noto-color-emoji ca-certificates \
+     poppler-utils tesseract-ocr tesseract-ocr-ara tesseract-ocr-eng \
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /app/worker
 COPY --from=build /app/worker/dist ./dist

@@ -380,92 +380,6 @@ async function checkActivity(page, origin, width, lang) {
 }
 
 
-const R = {
-  ar: { approveAll: 'قبول المعروض', approve: 'قبول', focus: 'وضع التركيز', yes: 'نعم', refused: 'رفض الخادم', offline: 'تعذّر الاتصال بالخادم', needs: 'تحتاج صلاحية' },
-  en: { approveAll: 'Approve shown', approve: 'Approve', focus: 'Focus mode', yes: 'Yes', refused: 'The server refused', offline: 'Could not reach the server', needs: 'You need' },
-};
-const REVIEW = { linked: '00000000-0000-4000-8000-000000001101', suggested: '00000000-0000-4000-8000-000000001102' };
-
-/** The Files «AI review» page: one main (approve all), a row approve, focus mode's Yes attaches and approves, refusals. */
-async function checkAiReview(page, origin, width, lang) {
-  const r = R[lang];
-  const label = `clienttabs-${width}-${lang}-ai-review`;
-  const q = lang === 'en' ? '&lang=en' : '';
-  const go = async (query) => {
-    await page.setViewportSize({ width, height: isPhone(width) ? 844 : 900 });
-    await page.goto(`${origin}${PREVIEW}?screen=ai-review${query}${q}`, { waitUntil: 'networkidle' });
-    await page.evaluate(() => document.fonts.ready);
-  };
-  await go('');
-  await page.locator(`[data-review-file="${REVIEW.linked}"]`).waitFor({ state: 'visible' });
-  const scoped = async (name) => {
-    await settle(page, name);
-    const inDialog = await page.locator('[role="dialog"]:visible').count() > 0;
-    const main = await page.locator(inDialog ? '[role="dialog"] button[data-tone="main"]:visible' : 'button[data-tone="main"]:visible').count();
-    if (main !== 1) throw new Error(`${name}: one-main-button found ${main}`);
-    const small = await page.locator('[data-files-screen] button, [data-files-screen] a[href], [role="dialog"] button').evaluateAll((elements, phone) => elements
-      .filter((e) => !e.closest('[data-foreign-part]'))
-      .map((e) => ({ t: e.getAttribute('aria-label') || e.textContent.trim().slice(0, 30), r: e.getBoundingClientRect() }))
-      .filter(({ r }) => r.width > 0 && (r.height < (phone ? 44 : 40) || (phone && r.width < 44)))
-      .map(({ t, r }) => `${t} ${Math.round(r.width)}x${Math.round(r.height)}`), isPhone(width));
-    if (small.length) throw new Error(`${name}: tap-size ${small.slice(0, 4).join(', ')}`);
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-    if (overflow > 0) throw new Error(`${name}: sideways scroll ${overflow}px`);
-    const tiny = await page.locator('[data-files-screen] *').evaluateAll((elements) => elements.filter((e) => e.childNodes.length && [...e.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim()) && parseFloat(getComputedStyle(e).fontSize) < 13).length);
-    if (tiny) throw new Error(`${name}: ${tiny} text elements under 13 px`);
-  };
-  await scoped(label);
-  if (!(await page.locator('button[data-tone="main"]:visible').textContent()).includes(r.approveAll)) throw new Error(`${label}: the main button is not «${r.approveAll}»`);
-  await page.locator(`[data-review-file="${REVIEW.linked}"]`).getByRole('button', { name: r.approve, exact: true }).click();
-  await page.locator(`[data-review-file="${REVIEW.linked}"]`).waitFor({ state: 'detached' });
-  if (!(await page.evaluate(() => window.clientTabsPreview.review.approved)).includes(REVIEW.linked)) throw new Error(`${label}: approve did not reach the server`);
-  await page.getByRole('button', { name: r.focus }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.locator(`[data-focus-file="${REVIEW.suggested}"]`).waitFor({ state: 'visible' });
-  await scoped(`${label}-focus`);
-  await page.getByRole('button', { name: new RegExp(`^${r.yes}`) }).click();
-  await page.waitForFunction((fileId) => window.clientTabsPreview.review.approved.includes(fileId), REVIEW.suggested);
-  if (!(await page.evaluate(() => window.clientTabsPreview.review.attached)).includes(REVIEW.suggested)) throw new Error(`${label}: «${r.yes}» did not attach the suggested project`);
-  await page.keyboard.press('Escape');
-  await dialog.waitFor({ state: 'detached' });
-
-  // BW-CT-3: the file preview opens above focus mode (focus mode steps aside) and focus mode comes back after.
-  await go('');
-  await page.getByRole('button', { name: r.focus }).click();
-  await page.getByRole('dialog').locator('[data-focus-file]').waitFor({ state: 'visible' });
-  await page.getByRole('dialog').locator('.files-std__thumb').click();
-  await page.locator('[data-focus-file]').waitFor({ state: 'detached' });
-  const previewOnTop = await page.evaluate(() => {
-    const hit = document.elementFromPoint(window.innerWidth / 2, 30);
-    return !hit?.closest('.standard-overlay, .standard-overlay__surface') && !!hit?.closest('.fixed');
-  });
-  if (!previewOnTop) throw new Error(`${label}: the file preview is not on top of focus mode`);
-  await page.keyboard.press('Escape');
-  await page.getByRole('dialog').locator('[data-focus-file]').waitFor({ state: 'visible' });
-  await page.keyboard.press('Escape');
-
-  // BW-CT-4: a refused approve is said on the file's own card, in plain words.
-  await go('&save=fail');
-  const linkedCard = page.locator(`[data-review-file="${REVIEW.linked}"]`);
-  await linkedCard.getByRole('button', { name: r.approve, exact: true }).click();
-  await linkedCard.locator('.standard-failure-banner').waitFor({ state: 'visible' });
-  if (!(await linkedCard.locator('.standard-failure-banner').textContent()).includes(r.refused)) throw new Error(`${label}: a refused approve is not said in plain words on its card`);
-
-  await go('&review=refused');
-  await page.locator('.standard-failure-banner').waitFor({ state: 'visible' });
-  const refused = await page.locator('.standard-failure-banner').textContent();
-  if (!refused.includes(r.refused) || refused.includes(r.offline)) throw new Error(`${label}: a refused read is not worded as a refusal: ${refused}`);
-  await go('&review=offline');
-  await page.locator('.standard-failure-banner').waitFor({ state: 'visible' });
-  if (!(await page.locator('.standard-failure-banner').textContent()).includes(r.offline)) throw new Error(`${label}: a network failure does not say so`);
-
-  // Without files.ai_review the decisions stay visible, disabled, with the reason under them (W7, AI-21).
-  await go('&access=view');
-  await page.locator(`[data-review-file="${REVIEW.linked}"]`).waitFor({ state: 'visible' });
-  if (!await page.locator(`[data-review-file="${REVIEW.linked}"]`).getByRole('button', { name: r.approve, exact: true }).isDisabled()) throw new Error(`${label}: approve is live without files.ai_review`);
-  if (!(await page.locator('[data-files-screen]').textContent()).includes(r.needs)) throw new Error(`${label}: the missing permission is not said`);
-  return 'one main, tap sizes, no sideways scroll, no text under 13 px';
-}
 
 async function main() {
   const executablePath = browserExecutable();
@@ -495,7 +409,6 @@ async function main() {
           console.log(`ok clienttabs-${width}-${lang}-options: ${await checkOptions(page, server.origin, width, lang)}; filters as chips, Arabic digits, status said in place, eliminate with reason, remove asks first, refusal worded, view only`);
           console.log(`ok clienttabs-${width}-${lang}-portals: ${await checkPortals(page, server.origin, width, lang)}; history, edit sends the ref, refused and offline worded apart`);
           console.log(`ok clienttabs-${width}-${lang}-activity: ${await checkActivity(page, server.origin, width, lang)}; channels, assistant history, row opens its record and back returns`);
-          console.log(`ok clienttabs-${width}-${lang}-ai-review: ${await checkAiReview(page, server.origin, width, lang)}; approve, focus mode attaches and approves, refused and offline worded apart, files.ai_review reason`);
         } finally {
           await context.close();
         }

@@ -11,8 +11,6 @@ import { installAccessPreviewRpc } from '@/lib/access/client';
 import { useAccessStore } from '@/lib/access/useAccess';
 import { setPreviewService } from '@/lib/services';
 import ClientDetailPage from '@/pages/Clients/ClientDetailPage';
-import FilesAiReviewPage from '@/pages/Files/FilesAiReviewPage';
-import { buildAiReviewApi } from './aiReviewSample';
 import { useAppStore } from '@/stores/appStore';
 import type { AppRecord } from '@/types';
 import type { ClientPageStatus } from '../clientpage/fixture';
@@ -32,8 +30,6 @@ if (!import.meta.env.DEV) throw new Error('The client tabs preview is developmen
  *   ?save=fail                  every save is refused, to show the refusal wording
  *   ?portals=refused|offline    the portal registrations read is refused by the server, or the network fails
  *   ?status=loading|empty|failed|no-access   the client page's own states
- *   ?screen=ai-review           the Files «AI review» page (FilesAiReviewPage) on sample files;
- *                               with ?review=refused|offline its queue read fails; ?access=view has no files.ai_review
  *   ?lang=en                    English
  * Nothing here reaches Supabase or any network: the two /api reads this page makes are answered here, in memory, and
  * every other request outside this page's own files is refused.
@@ -124,16 +120,8 @@ useAppStore.setState({
   openChatComposer: () => undefined,
 } as never);
 
-const review = buildAiReviewApi({
-  fail: params.get('review') === 'refused' ? 'refused' : params.get('review') === 'offline' ? 'offline' : 'none',
-  refuseDecisions: params.get('save') === 'fail',
-  projectModelId: fixture.models.find((m) => m.name === 'all_projects')!.id,
-  projectId: '00000000-0000-4000-8000-000000000101',
-});
-
 (window as typeof window & { clientTabsPreview?: unknown }).clientTabsPreview = {
   asked,
-  review: review.asked,
   option: (optionId: string) => {
     const state = useAppStore.getState();
     const optionsModel = state.models.find((m) => m.name === 'client_property_options');
@@ -175,8 +163,7 @@ function Preview() {
         <main className="client-preview__main">
           <Routes>
             <Route path="/model/clients/:recordId" element={<ClientDetailPage />} />
-            <Route path="/files/ai-review" element={<FilesAiReviewPage api={review.api} />} />
-            <Route path="/" element={<Navigate to={params.get('screen') === 'ai-review' ? `/files/ai-review${window.location.search}` : `/model/clients/${startClient}?${query.toString()}`} replace />} />
+            <Route path="/" element={<Navigate to={`/model/clients/${startClient}?${query.toString()}`} replace />} />
             <Route path="*" element={<Destination />} />
           </Routes>
         </main>

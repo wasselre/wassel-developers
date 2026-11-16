@@ -4,11 +4,15 @@
  * summary capability allows (src/lib/isolation/clientSummary.ts). Used by
  * /api/client-summary (on demand) and /api/client-summary-worker (saved
  * summaries: a full summary with thinking, an update without).
+ *
+ * Sales V1 S5: a Claude Haiku 5.5 option (capability.provider 'anthropic'), off by default; the
+ * comparison script scripts/ai-compare/client-summary.mjs runs both on the same facts.
  */
-import { trackOpenAiCompat } from './aiUsage.js';
+import Anthropic from '@anthropic-ai/sdk';
+import { trackOpenAiCompat, trackedAnthropic } from './aiUsage.js';
 import { clientSummaryCapability as capability } from '../../src/lib/isolation/clientSummary.js';
 
-export const SUMMARY_MODEL = capability.model;
+export const SUMMARY_MODEL = capability.provider === 'anthropic' ? capability.anthropic.model : capability.model;
 
 // The short format (owner, 2026-10-18): the first summaries ran to ~850
 // characters — task logs with clock times, project prices and areas copied
@@ -53,16 +57,54 @@ export function summaryUserContent(language: 'ar' | 'en', payload: unknown, mode
 
 export interface KimiCall { system: string; user: string; thinking: boolean; callSite: string; operation?: string; timeoutMs?: number; userId?: string | null }
 
+/**
+ * One summary from the configured provider. Named for its first provider (Kimi); callers and tests
+ * keep the name while capability.provider chooses Kimi K3 or Claude Haiku 5.5.
+ */
+export async function kimiSummary(call: KimiCall): Promise<string> {
+  return capability.provider === 'anthropic' ? haikuSummary(call) : kimiK3Summary(call);
+}
+
+function anthropicApiKey(): string | undefined {
+  // The same shared key the WhatsApp assistant reads (docs/ai-billing.md, D14).
+  return process.env.APP_ANTHROPIC_API_KEY?.trim() || process.env.APP_WHATSAPP_ANTHROPIC_KEY?.trim() || undefined;
+}
+
+/**
+ * One Claude Haiku 5.5 summary through the metered client. Haiku 5.5 thinks by default; effort low
+ * keeps it short, and "thinking" (a full summary) raises it to medium. Text is read by block type,
+ * and a reply cut off at max_tokens is an error, never a half summary.
+ */
+export async function haikuSummary({ system, user, thinking, callSite, operation, timeoutMs = 120_000, userId = null }: KimiCall,
+  client?: Pick<Anthropic, 'messages'>): Promise<string> {
+  const apiKey = anthropicApiKey();
+  if (!client && !apiKey) throw new Error('APP_ANTHROPIC_API_KEY is not configured');
+  const api = client ?? trackedAnthropic(new Anthropic({ apiKey, timeout: timeoutMs, maxRetries: 1 }),
+    { area: 'sales', callSite, operation, feature: 'client_summary', userId });
+  const res = await api.messages.create({
+    model: capability.anthropic.model,
+    max_tokens: thinking ? 6_000 : 3_000,
+    output_config: { effort: thinking ? 'medium' : capability.anthropic.effort },
+    system,
+    messages: [{ role: 'user', content: user }],
+  } as Anthropic.MessageCreateParamsNonStreaming);
+  if (res.stop_reason === 'max_tokens') throw new Error('summary cut off at max_tokens');
+  if (res.stop_reason === 'refusal') throw new Error('the model declined to summarize');
+  const out = res.content.filter((b): b is Anthropic.TextBlock => b.type === 'text').map((b) => b.text).join('').trim();
+  if (!out) throw new Error('empty response from model');
+  return out;
+}
+
 /** One Kimi K3 completion; thinking on writes better, off answers in seconds. */
-export async function kimiSummary({ system, user, thinking, callSite, operation, timeoutMs = 120_000, userId = null }: KimiCall): Promise<string> {
+export async function kimiK3Summary({ system, user, thinking, callSite, operation, timeoutMs = 120_000, userId = null }: KimiCall): Promise<string> {
   const apiKey = process.env[capability.credentialEnvironmentVariable];
   if (!apiKey) throw new Error(`${capability.credentialEnvironmentVariable} is not configured`);
-  const body = await trackOpenAiCompat({ area: 'sales', callSite, operation, feature: 'client_summary', provider: 'moonshot', model: SUMMARY_MODEL, userId }, async () => {
+  const body = await trackOpenAiCompat({ area: 'sales', callSite, operation, feature: 'client_summary', provider: 'moonshot', model: capability.model, userId }, async () => {
     const res = await fetch(capability.apiOrigin + capability.chatPath, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({
-        model: SUMMARY_MODEL,
+        model: capability.model,
         max_tokens: thinking ? 4_000 : 1_500,
         ...(thinking ? {} : { thinking: { type: 'disabled' } }),
         messages: [{ role: 'system', content: system }, { role: 'user', content: user }],

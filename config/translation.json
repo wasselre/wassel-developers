@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "purpose": "Which model translates record values (worker/src/lib/translateProvider.ts). Sales V1 S5 added the Claude Haiku 5.5 option; it stays off until scripts/ai-compare/translation.mjs shows it as good and no dearer, and the owner switches it.",
+  "primary": "deepseek",
+  "options": ["deepseek", "haiku55"],
+  "deepseek": { "model": "deepseek-chat", "fallback": "claude-haiku-4-5-20251001" },
+  "haiku55": { "model": "claude-haiku-5-5", "effort": "low", "maxOutputTokens": 8000 }
+}

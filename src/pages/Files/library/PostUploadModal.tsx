@@ -36,7 +36,6 @@ import { linkableModels, recordTitle } from '@/lib/documents/links';
 import type { AppModel, AppRecord, FileDocumentTypeRow, FileRow, FileVocabDimension, FileVocabRow } from '@/types';
 import ClassificationSelect from './ClassificationSelect';
 import FilePreviewModal from '../components/FilePreviewModal';
-import { useCanAccessPage } from '@/hooks/usePermission';
 import { bannerKind, enrichmentProgress, notInPlanLine, pollingFinished } from '@/lib/files/enrichmentProgress';
 import { useHas } from '@/lib/access/useAccess';
 
@@ -128,9 +127,8 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
   const [ai, setAi] = useState<Record<string, EnrichmentPeek>>({});
   /** Polls answered so far: a file still without a row after a few counts as finished. */
   const [polls, setPolls] = useState(0);
-  const canOpenReview = useCanAccessPage('files_ai_review');
   const enrichable = useMemo(
-    () => files.filter((f) => ['image', 'pdf', 'video', 'audio'].includes(f.kind)).map((f) => f.id),
+    () => files.filter((f) => ['image', 'pdf', 'document', 'video', 'audio'].includes(f.kind)).map((f) => f.id),
     [files],
   );
   useEffect(() => {
@@ -220,7 +218,8 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
 
   const progress = enrichmentProgress(enrichable, ai, polls);
   const aiDone = progress.done;
-  const banner = bannerKind(progress, enrichable.length, canOpenReview);
+  // No AI review any more (S5): results are applied, and every field stays editable.
+  const banner = bannerKind(progress, enrichable.length, false);
   const typeLabel = (slug: string) => {
     const row = types.find((x) => x.value === slug);
     return row ? (isAr ? row.label_ar : row.label_en) : slug;
@@ -543,8 +542,13 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
                     <Loader2 size={10} className="animate-spin text-copper" aria-hidden />
                     {t('files.post_upload.ai_reading')}
                   </div>
+                ) : peek && peek.status === 'failed' ? (
+                  <p className="ps-11 text-[11px] text-charcoal/45">{t('files.post_upload.ai_failed')}</p>
                 ) : peek && peek.status === 'completed' && (peek.ai_description || (peek.ai_subjects?.length ?? 0) > 0 || (peek.tags?.length ?? 0) > 0) ? (
                   <div className="ps-11 space-y-1">
+                    {(peek.guessed ?? []).includes('primary_category') && (
+                      <p className="text-[11px] text-charcoal/45">{t('files.post_upload.ai_guessed')}</p>
+                    )}
                     {peek.ai_description && (
                       <p className="text-[11px] text-charcoal/65 leading-snug flex gap-1" dir="auto">
                         <Sparkles size={10} className="text-copper shrink-0 mt-0.5" aria-hidden />

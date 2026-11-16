@@ -19,6 +19,30 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { recordAiUsage, openAiCompatTokens, openAiCompatModel, trackedAnthropic } from './aiUsage.js';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+
+/**
+ * config/translation.json (Sales V1 S5): 'deepseek' (DeepSeek, Haiku 4.5 as fallback; unchanged) or
+ * 'haiku55' (Claude Haiku 5.5 alone, through the metered client). The default stays 'deepseek'.
+ */
+export type TranslatePrimary = 'deepseek' | 'haiku55';
+export interface TranslationConfig { primary: TranslatePrimary; haiku55: { model: string; effort: 'low' | 'medium' | 'high'; maxOutputTokens: number } }
+let translationConfig: TranslationConfig | null = null;
+export function readTranslationConfig(): TranslationConfig {
+  if (!translationConfig) {
+    let raw: Record<string, any>;
+    try { raw = JSON.parse(readFileSync(new URL('../../../config/translation.json', import.meta.url), 'utf8')) as Record<string, any>; }
+    catch (e) {
+      // An image built without the file translates as before S5.
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+      raw = { primary: 'deepseek' };
+    }
+    if (raw.primary !== 'deepseek' && raw.primary !== 'haiku55') throw new Error('config/translation.json: primary must be deepseek or haiku55');
+    translationConfig = { primary: raw.primary, haiku55: { model: String(raw.haiku55?.model ?? 'claude-haiku-5-5'),
+      effort: raw.haiku55?.effort ?? 'low', maxOutputTokens: Number(raw.haiku55?.maxOutputTokens ?? 8000) } };
+  }
+  return translationConfig;
+}
 
 export type TargetLang = 'ar' | 'en';
 export type SourceLang = 'ar' | 'en' | 'mixed' | 'und';
@@ -156,6 +180,8 @@ Rules:
 interface ProviderOpts {
   deepseekKey: string | null;
   anthropicKey: string;
+  /** Defaults to config/translation.json. */
+  primary?: TranslatePrimary;
 }
 
 async function deepseekCall(key: string, payload: unknown[]): Promise<Map<number, string>> {
@@ -236,6 +262,33 @@ async function haikuCall(key: string, payload: unknown[]): Promise<Map<number, s
   return parseResults(text.text);
 }
 
+/**
+ * Claude Haiku 5.5 as the translator (the S5 option). It thinks by default: effort low keeps that
+ * small, the output budget leaves room for it, text is read by block type, and a reply cut off at
+ * max_tokens throws rather than return half a batch.
+ */
+export async function haiku55Call(key: string, payload: unknown[], cfg = readTranslationConfig().haiku55,
+  client?: Pick<Anthropic, 'messages'>): Promise<Map<number, string>> {
+  const api = client ?? trackedAnthropic(new Anthropic({ apiKey: key }), {
+    area: 'translation',
+    callSite: 'worker/translateProvider',
+    operation: 'batch',
+    feature: 'translation',
+    meta: { items_in: payload.length, option: 'haiku55' },
+  });
+  const response = await api.messages.create({
+    model: cfg.model,
+    max_tokens: cfg.maxOutputTokens,
+    output_config: { effort: cfg.effort },
+    system: SYSTEM_PROMPT,
+    messages: [{ role: 'user', content: `Items:\n${JSON.stringify(payload)}` }],
+  } as Anthropic.MessageCreateParamsNonStreaming);
+  if (response.stop_reason === 'max_tokens') throw new Error('haiku 5.5 reply truncated (max_tokens)');
+  const text = response.content.filter((b): b is Anthropic.TextBlock => b.type === 'text').map((b) => b.text).join('');
+  if (!text.trim()) throw new Error('haiku 5.5 returned no text');
+  return parseResults(text);
+}
+
 function parseResults(raw: string): Map<number, string> {
   const start = raw.indexOf('{');
   const end = raw.lastIndexOf('}');
@@ -281,7 +334,15 @@ export async function translateItems(
     }));
     let map: Map<number, string> | null = null;
     let provider: 'deepseek' | 'anthropic' = 'deepseek';
-    try {
+    if ((opts.primary ?? readTranslationConfig().primary) === 'haiku55') {
+      provider = 'anthropic';
+      try {
+        map = await haiku55Call(opts.anthropicKey, payload);
+      } catch (err) {
+        for (const it of batch) results.set(it.id, { error: `provider failed: ${(err as Error).message}`, provider });
+        continue;
+      }
+    } else try {
       if (!opts.deepseekKey) throw new Error('DEEPSEEK_API_KEY not set');
       map = await deepseekCall(opts.deepseekKey, payload);
     } catch (err) {

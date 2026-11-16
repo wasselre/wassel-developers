@@ -14,6 +14,8 @@
  *     the last visible slot when it comes later in the order; «المزيد» opens the rest and a pick opens that section
  *     and takes that slot;
  *   - at 320, 350 and 360 px a long Sales section opened from «المزيد» sits beside «عملي», never alone (ST-BW-6);
+ *   - at 320 px Finance's «Exports & reconcile» open keeps every name on two lines at most and the bar at 44 px
+ *     (SP-UI-1);
  *   - at 320 and 350 px as well, whatever DESIGN_PHONE_WIDTH is, every workspace bar stays inside the screen with
  *     nothing cut and 44×44 taps, and the page never scrolls sideways (DS-SHELL-350);
  *   - every control in the bar and the section bar is at least 44×44 on a phone and 40 px tall on a computer; text
@@ -866,6 +868,41 @@ async function checkLateSection(browser, width, lang) {
   return `${label} (${checked.join(', ')})`;
 }
 
+/**
+ * SP-UI-1: a tight name takes two lines at most and the bar keeps one height. At 320 px in English Finance's
+ * «Exports & reconcile» once wrapped onto three lines and the bar grew to 53 px.
+ */
+async function checkTwoLines(browser, { screen, name }, width, lang) {
+  const label = `two lines ${screen} ${width} ${lang} ${name}`;
+  const opened = await openPage(browser, width, 844, `screen=${screen}${lang === 'en' ? '&lang=en' : ''}`);
+  const { page } = opened;
+  await barSettled(page);
+  const inBar = (await page.locator('.shell-tabs__tab').allTextContents()).map((text) => text.trim());
+  if (inBar.includes(name)) await page.locator('.shell-tabs__tab', { hasText: name }).click();
+  else {
+    await page.locator('.shell-tabs__more').click();
+    const sheet = page.getByRole('dialog');
+    await sheet.waitFor({ state: 'visible', timeout: TIMEOUT });
+    await sheet.locator('.shell-tabs__sheet-item', { hasText: name }).click();
+    await sheet.waitFor({ state: 'detached', timeout: TIMEOUT });
+  }
+  await page.waitForFunction((open) => document.querySelector('.shell-tabs__tab[aria-current="page"]')?.textContent?.trim() === open, name, { timeout: TIMEOUT });
+  await barSettled(page);
+  const facts = await page.evaluate(() => ({
+    tabs: [...document.querySelectorAll('.shell-tabs__tab')].map((tab) => {
+      const span = tab.querySelector('span');
+      const line = parseFloat(getComputedStyle(span).lineHeight) || 1;
+      return { text: tab.textContent?.trim(), lines: Math.round(span.getBoundingClientRect().height / line), height: Math.round(tab.getBoundingClientRect().height) };
+    }),
+    more: Math.round(document.querySelector('.shell-tabs__more')?.getBoundingClientRect().height ?? 0),
+  }));
+  const tall = facts.tabs.filter((tab) => tab.lines > 2 || tab.height > 44);
+  // «المزيد» is the track's height: 44 px tabs plus the track's padding and border.
+  if (tall.length || facts.more > 54) throw new Error(`${label}: ${JSON.stringify(facts)}, expected names on two lines at most and the bar at 44 px`);
+  await close(opened, label);
+  return label;
+}
+
 let server = null;
 let browser = null;
 const passed = [];
@@ -894,6 +931,8 @@ try {
   for (const width of [...new Set([320, 350, 360])]) {
     for (const lang of LANGS) passed.push(await checkLateSection(browser, width, lang));
   }
+  passed.push(await checkTwoLines(browser, { screen: 'finance', name: 'Exports & reconcile' }, 320, 'en'));
+  passed.push(await checkTwoLines(browser, { screen: 'finance', name: 'التصدير والمطابقة' }, 320, 'ar'));
   passed.push(await checkNoMenuRow(browser));
   for (const size of [[1366, 768], [1280, 800], [PHONE_WIDTH, 844]]) {
     for (const lang of LANGS) passed.push(await checkFullHeight(browser, size, lang));

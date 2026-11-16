@@ -84,6 +84,17 @@ export function phoneFit({ widths, gap, chrome, room, more, open = -1, tightFail
   return { slots: 1, tight: !fits(row(1) + more) };
 }
 
+/**
+ * SP-UI-1: a tight name takes two lines at most. A name on a third line (or a row grown past two lines) does not fit
+ * either, even when the row's width is within a pixel, so the bar steps down as it does for a row that is too wide.
+ */
+function pastTwoLines(list: HTMLElement): boolean {
+  return [...list.querySelectorAll<HTMLElement>('.shell-tabs__tab span')].some((span) => {
+    const line = parseFloat(getComputedStyle(span).lineHeight) || 0;
+    return line > 0 && span.getBoundingClientRect().height > line * 2 + 1;
+  });
+}
+
 /** The phone tabs shown in `slots`: the first ones in order, the open one in the last slot when it would be hidden. */
 export function phoneShown<T>(tabs: readonly T[], slots: number, open: number): T[] {
   if (open < slots || open >= tabs.length) return tabs.slice(0, slots);
@@ -167,7 +178,8 @@ export function WorkspaceSectionBar({ label, tabs, active, tools }: {
   useLayoutEffect(() => {
     const list = listRef.current;
     if (!narrow || measuring || !layout?.tight || layout.squeeze || !list) return;
-    if (list.scrollWidth <= list.clientWidth + 1) return;
+    // Three lines count only where the bar can step down (more than three sections); three or fewer keep their row.
+    if (list.scrollWidth <= list.clientWidth + 1 && !(tabs.length > PHONE_SLOTS && !layout.tightFailed && pastTwoLines(list))) return;
     // ST-BW-6: tight tabs beside «المزيد» that do not fit step down one at a time: three tight, two tight, two tight
     // with «المزيد» as its icon alone (its name stays its accessible name), then the open section alone; only then
     // the ellipsis. The bar measures each step as drawn, so no width is guessed.

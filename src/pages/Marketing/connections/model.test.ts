@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Connection } from '@/lib/socialConnections';
-import { accountCount, cardAccounts, cardStatus, CONNECTION_CARDS, platformLabel, splitRevoked } from './model';
+import { accountCount, accountDisplayName, cardAccounts, cardStatus, CONNECTION_CARDS, orderedConnectionCards, platformLabel, splitRevoked } from './model';
 
 function row(platform: Connection['platform'], account_kind: Connection['account_kind'], health: Connection['health'] = 'connected'): Connection {
   return {
@@ -13,6 +13,12 @@ function row(platform: Connection['platform'], account_kind: Connection['account
 describe('Connections screen model', () => {
   it('keeps the six cards in the required order', () => {
     expect(CONNECTION_CARDS.map(card => card.key)).toEqual(['meta', 'tiktok', 'snapchat', 'google_ads', 'linkedin', 'x']);
+  });
+
+  it('puts enabled cards first and keeps each group stable', () => {
+    const enabled = new Set(['meta', 'tiktok', 'google_ads', 'x']);
+    expect(orderedConnectionCards(key => enabled.has(key)).map(card => card.key))
+      .toEqual(['meta', 'tiktok', 'google_ads', 'x', 'snapchat', 'linkedin']);
   });
 
   it('combines Meta business, Facebook Page, and Instagram accounts in the Meta card', () => {
@@ -37,6 +43,16 @@ describe('Connections screen model', () => {
       .toEqual(['لا حسابات', 'حساب واحد', 'حسابان', '3 حسابات', '10 حسابات', '11 حساباً', '103 حسابات']);
     expect(accountCount(1, false)).toBe('1 account');
     expect(accountCount(4, false)).toBe('4 accounts');
+  });
+
+  it('translates only the known stored Google and TikTok fallback names', () => {
+    const google = { ...row('google_ads', 'login'), display_name: 'Google login' };
+    const tiktok = { ...row('tiktok', 'profile'), display_name: 'TikTok profile' };
+    expect(accountDisplayName(google, true)).toBe('حساب Google');
+    expect(accountDisplayName(google, false)).toBe('Google login');
+    expect(accountDisplayName(tiktok, true)).toBe('حساب TikTok');
+    expect(accountDisplayName(tiktok, false)).toBe('TikTok profile');
+    expect(accountDisplayName({ ...tiktok, display_name: 'متجر الرياض' }, true)).toBe('متجر الرياض');
   });
 
   it('names every platform key and never shows a raw key', () => {

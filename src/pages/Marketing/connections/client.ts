@@ -20,7 +20,10 @@ async function connectRequest(path: string, body: Record<string, string>): Promi
     signal: AbortSignal.timeout(25_000),
   });
   const result = await response.json().catch(() => ({})) as Record<string, unknown>;
-  if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : 'connection_request_failed');
+  if (!response.ok) {
+    const code = typeof result.code === 'string' ? result.code : typeof result.error === 'string' ? result.error : 'connection_request_failed';
+    throw new Error(code.toLowerCase());
+  }
   return result;
 }
 

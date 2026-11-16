@@ -1,7 +1,7 @@
 # TikTok (Login Kit, Content Posting API, API for Business) — implementation spec
 
 Status: reference spec for the code writer. Every item was read from TikTok's official documentation
-on **2026-11-11**. Each section lists its source URLs. **"NOT IN DOCS"** means the pages read did not
+on **2026-11-11**, except section 1.4 (User identity), read on **2026-11-16**. Each section lists its source URLs. **"NOT IN DOCS"** means the pages read did not
 say it. **"PAGE NOT READABLE"** means the page did not load. Do not guess either kind. Where two
 official statements disagree, both are recorded as a **CONFLICT**.
 
@@ -95,11 +95,25 @@ Error body (documented):
 - **Refresh tokens rotate.** Each refresh returns a new `refresh_token` and the old one stops working. Reusing a replaced token makes later refreshes fail, and the user must re-authorize.
 - Revoke: `POST https://open.tiktokapis.com/v2/oauth/revoke/`, form body `client_key`, `client_secret`, `token`. Success returns `{}`.
 
-### 1.4 Lifetimes and storage
+### 1.4 User identity (read 2026-11-16)
+
+Sources:
+- https://developers.tiktok.com/doc/tiktok-api-v2-get-user-info
+- https://developers.tiktok.com/bulletin/user-info-scope-migration
+
+Read the signed-in account once with `GET https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name,avatar_url` and `Authorization: Bearer {access_token}`. The exact fields are `open_id`, `display_name`, and `avatar_url`. The `user.info.basic` scope covers these fields after the 2024-02-29 scope migration: it can read only `open_id`, `union_id`, `avatar_url`, `avatar_url_100`, `avatar_large_url`, and `display_name`.
+
+Success has an `error` object whose `code` is `"ok"`; this is not a failure:
+```json
+{"data":{"user":{"open_id":"…","display_name":"…","avatar_url":"…"}},"error":{"code":"ok","message":"","log_id":"…"}}
+```
+Connect accepts only `error.code === "ok"`, validates `open_id`, and stores `display_name`. It does not store or log `avatar_url`.
+
+### 1.5 Lifetimes and storage
 - Access token: 2 hours (`expires_in`). Refresh token: 180 days (`refresh_expires_in`). Both are remaining seconds; schedule from them, not from hard-coded values.
 - Call token endpoints from the server only. Store per user: `access_token`, `refresh_token`, `open_id`, `scope` and both expiry times.
 
-### 1.5 OAuth error codes
+### 1.6 OAuth error codes
 Keys: `error`, `error_description`, `log_id`. Values: `access_denied`, `invalid_client`, `invalid_grant`, `invalid_request`, `invalid_scope`, `unauthorized_client`, `unsupported_grant_type`, `unsupported_response_type`, `server_error`, `temporarily_unavailable`.
 
 ---

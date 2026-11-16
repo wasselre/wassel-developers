@@ -40,9 +40,13 @@ export function socialConnectPathEnabled(path: string, config: SocialConnectCapa
   return config.connectEnabled === true && API_PATHS.includes(path);
 }
 
-/** The ad-account picker needs Connect, the Meta platform and its own switch. */
-export function metaAdAccountPickerEnabled(config: SocialConnectCapability = socialConnectCapability): boolean {
-  return config.connectEnabled === true && config.platforms.meta?.enabled === true && config.metaAdAccountPickerEnabled === true;
+/** The picker needs its config switches; on the server it also needs Connect's environment flag. */
+export function metaAdAccountPickerEnabled(
+  config: SocialConnectCapability = socialConnectCapability,
+  env: NodeJS.ProcessEnv | undefined = typeof process !== 'undefined' ? process.env : undefined,
+): boolean {
+  const configured = config.connectEnabled === true && config.platforms.meta?.enabled === true && config.metaAdAccountPickerEnabled === true;
+  return configured && (env === undefined || env.APP_CONNECT_ENABLED === 'true');
 }
 
 export function socialConnectPlatformEnabled(platform: ConnectPlatform, config: SocialConnectCapability = socialConnectCapability): boolean {
@@ -82,12 +86,14 @@ const DISCOVERY_ENDPOINTS = {
   google_ads: { origin: 'https://googleads.googleapis.com', path: '/v26/customers:listAccessibleCustomers' },
   x: { origin: 'https://api.x.com', path: '/2/users/me' },
 } as const;
+const TIKTOK_PROFILE_FIELDS = 'open_id,display_name,avatar_url';
 /** Each listed customer's own name, manager flag and currency: POST googleAds:search with one GAQL query (google-ads.md). */
 const GOOGLE_CUSTOMER_SEARCH = /^\/v26\/customers\/\d{1,20}\/googleAds:search$/;
 
 /**
  * Connect discovery only: GET X `/2/users/me`, GET Google `customers:listAccessibleCustomers`, and POST Google
- * `customers/{id}/googleAds:search` (the customer's own details), each while its platform is switched on.
+ * `customers/{id}/googleAds:search` (the customer's own details), each with no query. TikTok permits one GET
+ * `/v2/user/info/` with exactly `fields=open_id,display_name,avatar_url`. Each requires its platform switch.
  */
 export function permitsConnectAccountDiscovery(
   url: URL,
@@ -95,7 +101,11 @@ export function permitsConnectAccountDiscovery(
   enabled = typeof process !== 'undefined' && process.env?.APP_CONNECT_ENABLED === 'true',
   config: SocialConnectCapability = socialConnectCapability,
 ): boolean {
-  if (!enabled || !config.connectEnabled || url.search || url.username || url.password || url.hash) return false;
+  if (!enabled || !config.connectEnabled || url.username || url.password || url.hash) return false;
+  if (socialConnectPlatformEnabled('tiktok', config)
+    && method === 'GET' && url.origin === 'https://open.tiktokapis.com' && url.pathname === '/v2/user/info/'
+    && [...url.searchParams.keys()].length === 1 && url.searchParams.get('fields') === TIKTOK_PROFILE_FIELDS) return true;
+  if (url.search) return false;
   for (const platform of ['google_ads', 'x'] as const) {
     if (!socialConnectPlatformEnabled(platform, config)) continue;
     const endpoint = DISCOVERY_ENDPOINTS[platform];

@@ -17,22 +17,32 @@ import { useModules } from '@/lib/modules/useModules';
 import { healthDetailText } from '@/lib/socialConnections/healthDetails';
 import GoogleAdsAccountChoice from './GoogleAdsAccountChoice';
 import EraseConnectionData, { EraseConnectionNotice, eraseGoneText } from '@/components/platformData/EraseConnectionData';
-import { accountKindLabel, CONNECTION_CARDS, accountCount, cardAccounts, cardStatus, platformLabel, splitRevoked, type ConnectionCardDefinition } from './model';
+import { accountDisplayName, accountKindLabel, CONNECTION_CARDS, accountCount, cardAccounts, cardStatus, orderedConnectionCards, platformLabel, splitRevoked, type ConnectionCardDefinition } from './model';
 
 const REDIRECT_MESSAGES: Record<string, [string, string]> = {
   access_denied: ['لم يكتمل الربط لأن الوصول رُفض. يمكنك المحاولة مرة أخرى.', 'The connection was not completed because access was declined. You can try again.'],
   invalid_state: ['انتهت صلاحية طلب الربط. ابدأ طلباً جديداً.', 'The connection request expired. Start a new request.'],
   replayed_nonce: ['طلب الربط استُخدم من قبل. ابدأ طلباً جديداً.', 'The connection request was already used. Start a new request.'],
   token_exchange_failed: ['تعذر تأكيد الربط مع المنصة. أعد المحاولة.', 'The platform could not confirm the connection. Try again.'],
+  not_configured: ['إعدادات ربط الحسابات غير مكتملة. تواصل مع وصل؛ لم يتغير أي حساب.', 'The connection settings are incomplete. Contact Wassel; no account changed.'],
+  connect_disabled: ['ربط الحسابات غير متاح الآن. تواصل مع وصل؛ لم يتغير أي حساب.', 'Account Connect is not available now. Contact Wassel; no account changed.'],
+  platform_disabled: ['ربط هذه المنصة غير متاح بعد. لم يتغير أي حساب.', 'Connecting this platform is not available yet. No account changed.'],
+  invalid_platform: ['نوع الحساب غير مدعوم. حدّث الصفحة قبل إعادة المحاولة.', 'This account type is not supported. Refresh the page before trying again.'],
   spec_gap: ['ربط هذه المنصة غير متاح بعد. سنفعّله عندما يكتمل.', 'Connecting this platform is not available yet. It will be switched on once it is ready.'],
   module_not_in_plan: ['هذا النوع من الحسابات ليس ضمن باقة شركتك. تواصل مع وصل لإضافته.', 'This account type is not part of your company’s plan. Contact Wassel to add it.'],
   module_state_unavailable: ['تعذر التحقق من باقة شركتك الآن. أعد المحاولة بعد قليل.', 'We could not check your company’s plan right now. Try again shortly.'],
+  backend_unavailable: ['تعذر الوصول إلى مساحة العمل. أعد المحاولة بعد قليل؛ لم يتغير أي حساب.', 'The workspace could not be reached. Try again shortly; no account changed.'],
+  sign_in_required: ['سجّل الدخول مرة أخرى قبل ربط الحساب.', 'Sign in again before connecting the account.'],
+  connection_request_failed: ['تعذر بدء الربط. لم يتغير أي حساب؛ أعد المحاولة.', 'The connection could not start. No account changed; try again.'],
   connection_store_failed: ['تعذر حفظ الحسابات المكتشفة. أعد الربط وتحقق من الصلاحيات.', 'The discovered accounts could not be saved. Reconnect and review permissions.'],
   no_accessible_customers: ['لا يفتح تسجيل الدخول هذا في Google أي حساب Google Ads، فلم يُحفظ شيء. سجّل الدخول بحساب Google يملك الوصول إلى حساب شركتك، أو اطلب من مسؤوله إضافتك.', 'This Google login has no Google Ads account it can open. Nothing was saved. Sign in with a Google login that has access to your company’s account, or ask its administrator to add you.'],
   account_discovery_failed: ['تعذر قراءة الحسابات من المنصة، فلم يُحفظ شيء. أعد الربط بعد قليل.', 'The accounts could not be read from the platform. Nothing was saved; connect again shortly.'],
   x_profile_failed: ['تعذر قراءة ملفك في X، فلم يُحفظ شيء. أعد الربط.', 'We could not read your X profile. Nothing was saved; connect again.'],
+  tiktok_profile_failed: ['تعذر قراءة ملفك في TikTok، فلم يُحفظ شيء. أعد الربط.', 'We could not read your TikTok profile. Nothing was saved; connect again.'],
   managed_business: ['لم يُحفظ الربط: محفظة الأعمال هذه تديرها وصل لشركتك. تواصل مع وصل.', 'The connection was not saved: Wassel manages this business portfolio for your company. Contact Wassel.'],
 };
+
+const START_ERROR_FALLBACK: [string, string] = ['تعذر بدء الربط. لم يتغير أي حساب؛ أعد المحاولة.', 'The connection could not start. No account changed; try again.'];
 
 const ACCOUNTS_SHOWN = 5;
 
@@ -95,14 +105,14 @@ function ConnectionCard({
     const under = rows.filter(other => other.id !== account.id && other.parent_external_id === account.external_id);
     if (!canManage || account.mode !== 'client_owned' || under.some(other => other.mode !== 'client_owned')) return null;
     return <EraseConnectionData connection={account} accountsUnder={under} ar={ar} disabled={rowBusy(account)}
-      onErased={code => onErased(code, account.display_name)} onGone={onGone} />;
+      onErased={code => onErased(code, accountDisplayName(account, ar))} onGone={onGone} />;
   };
-  const label = enabled ? statusLabel(status, ar) : text('بانتظار موافقة المنصة', 'Waiting for platform approval');
+  const label = enabled ? statusLabel(status, ar) : text('غير متاح بعد', 'Not available yet');
   return <article className="rounded-2xl border border-[rgba(107,66,38,0.14)] bg-white p-5" aria-labelledby={`connection-${card.key}`}>
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h2 id={`connection-${card.key}`} className="text-xl font-bold text-chocolate">{text(card.labelAr, card.labelEn)}</h2>
-        <p className="mt-1 text-sm text-charcoal"><bdi>{accountCount(accounts.length, ar)}</bdi></p>
+        {accounts.length > 0 && <p className="mt-1 text-sm text-charcoal"><bdi>{accountCount(accounts.length, ar)}</bdi></p>}
       </div>
       <span className={`rounded-full px-3 py-1 text-sm font-bold ${enabled && status === 'connected' ? 'bg-[#E2ECDF] text-[#2F5634]' : enabled && status === 'needs_reconnect' ? 'bg-[#F6DED8] text-[#8E2F22]' : 'bg-sand text-charcoal'}`}>{label}</span>
     </div>
@@ -110,7 +120,7 @@ function ConnectionCard({
       {shown.map(account => <li key={account.id} className="rounded-xl bg-cream p-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
-            <p className="font-bold text-charcoal"><bdi>{account.display_name}</bdi></p>
+            <p className="font-bold text-charcoal"><bdi>{accountDisplayName(account, ar)}</bdi></p>
             <p className="mt-1 text-sm text-charcoal">{accountKindLabel(account, ar)}</p>
           </div>
           <span className="text-sm font-bold text-charcoal">{statusLabel(connectionStatus([account]), ar)}</span>
@@ -131,12 +141,12 @@ function ConnectionCard({
     </Button>}
     {accounts.length ? null : <p className="mt-5 rounded-xl bg-cream p-4 text-base text-charcoal">{enabled
       ? text('لا توجد حسابات مرتبطة بعد.', 'No accounts connected yet.')
-      : text('يظهر الربط هنا بعد موافقة المنصة وتفعيلها.', 'Connection becomes available after platform approval and activation.')}</p>}
+      : text('سنفعّل الربط عندما يكتمل', 'Wassel will switch this on when it is ready')}</p>}
     {revoked.length > 0 && <details className="mt-4 text-sm text-charcoal">
       <summary className="min-h-11 cursor-pointer py-2 font-bold text-chocolate">{text('فُصلت سابقاً', 'Disconnected earlier')} <bdi>({revoked.length})</bdi></summary>
       <ul className="mt-2 space-y-2" aria-label={text('حسابات فُصلت سابقاً', 'Accounts disconnected earlier')}>
         {revoked.map(account => <li key={account.id} className="rounded-xl border border-[rgba(107,66,38,0.14)] p-3">
-          <p><bdi>{account.display_name}</bdi></p>
+          <p><bdi>{accountDisplayName(account, ar)}</bdi></p>
           <p className="mt-1">{accountKindLabel(account, ar)}</p>
           {erase(account) && <div className="mt-2">{erase(account)}</div>}
         </li>)}
@@ -224,8 +234,9 @@ export default function ConnectionsPage() {
     setNotice('');
     try {
       window.location.assign(await startConnection(card.key));
-    } catch {
-      setActionError(text('تعذر بدء الربط. لم يتغير أي حساب؛ أعد المحاولة.', 'The connection could not start. No account changed; try again.'));
+    } catch (error) {
+      const code = error instanceof Error ? error.message.toLowerCase() : '';
+      setActionError(text(...(REDIRECT_MESSAGES[code] ?? START_ERROR_FALLBACK)));
       setBusy(null);
     }
   }
@@ -300,22 +311,22 @@ export default function ConnectionsPage() {
     </section>}
     {legacyError && <p className="text-sm text-chocolate" role="status">{text('تعذر فحص وضع حساب الشركة الخاص؛ حالة الحسابات المسجلة ظاهرة أدناه.', 'The company-owned account fallback could not be checked; registered account status is shown below.')}</p>}
     {loading && <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3" role="status" aria-label={text('جارٍ تحميل الحسابات المتصلة', 'Loading connected accounts')}>
-      {CONNECTION_CARDS.map(card => <div key={card.key} className="h-48 animate-pulse rounded-2xl bg-[#E8D9C0]" aria-hidden="true" />)}
+      {orderedConnectionCards(socialConnectPlatformEnabled).map(card => <div key={card.key} className="h-48 animate-pulse rounded-2xl bg-[#E8D9C0]" aria-hidden="true" />)}
     </div>}
     {error && !loading && <section className="rounded-2xl bg-[#F6DED8] p-5 text-[#8E2F22]" role="alert">
       <p>{text('تعذر تحميل الحسابات. لم تتغير بياناتك؛ أعد المحاولة.', 'Accounts could not be loaded. Your data is unchanged; try again.')}</p>
       <Button type="button" variant="secondary" className="mt-3 min-h-11" onClick={() => void load()}>{text('إعادة المحاولة', 'Try again')}</Button>
     </section>}
     {rows && !loading && <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-      {CONNECTION_CARDS.map(card => <ConnectionCard key={card.key} card={card} rows={rows} ar={ar} canManage={canManage} primary={card.key === primaryKey} busy={busy} onConnect={card => void connect(card)} onDisconnect={setDisconnecting}
+      {orderedConnectionCards(socialConnectPlatformEnabled).map(card => <ConnectionCard key={card.key} card={card} rows={rows} ar={ar} canManage={canManage} primary={card.key === primaryKey} busy={busy} onConnect={card => void connect(card)} onDisconnect={setDisconnecting}
         reconnectAnyway={card.key === 'meta' && showAdAccountPicker && Boolean(pickerSummary?.needsReconnect)} connectedBy={connectedBy}
         onErased={(code, name) => { setNotice(''); setActionError(''); setErased({ code, name }); setPickerKey(key => key + 1); void load(); }}
         onGone={() => { setErased(null); setActionError(''); setNotice(eraseGoneText(ar)); setPickerKey(key => key + 1); void load(); }} />)}
     </div>}
-    {rows && showAdAccountPicker && metaCard && <MetaAdAccountPicker key={pickerKey} ar={ar} canManage={canManage}
+    {rows && showAdAccountPicker && metaCard && <MetaAdAccountPicker key={`meta-${pickerKey}`} ar={ar} canManage={canManage}
       onReconnect={() => void connect(metaCard)} reconnecting={busy === 'connect:meta'}
       onChanged={() => void load()} onSummary={onPickerSummary} />}
-    {rows && showGoogleAccountChoice && googleCard && <GoogleAdsAccountChoice key={pickerKey} ar={ar} canManage={canManage}
+    {rows && showGoogleAccountChoice && googleCard && <GoogleAdsAccountChoice key={`google-${pickerKey}`} ar={ar} canManage={canManage}
       onReconnect={() => void connect(googleCard)} onChanged={() => void load()} />}
     <ConfirmModal
       open={Boolean(disconnecting)}

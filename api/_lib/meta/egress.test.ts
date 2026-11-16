@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearMetaRegistryBinding } from '../../../src/lib/isolation/deployment.js';
 import { guardedFetch } from '../../../src/lib/isolation/network.js';
 import { guardMetaAdAccountEgress, metaAdAccountPathId, permitsMetaAdAccount } from './egress.js';
@@ -29,6 +29,10 @@ afterEach(() => {
 });
 
 describe('Meta ad-account egress', () => {
+  beforeEach(() => {
+    vi.stubEnv('APP_CONNECT_ENABLED', 'true');
+  });
+
   it('parses only versioned act_ paths', () => {
     expect(metaAdAccountPathId(url('123'))).toBe('123');
     expect(metaAdAccountPathId(new URL('https://graph.facebook.com/v25.0/act_/campaigns'))).toBeNull();

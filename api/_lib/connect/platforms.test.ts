@@ -4,6 +4,7 @@ import {
   buildPlatformAuthorizeUrl,
   buildPlatformTokenRequest,
   CONNECT_PLATFORM_DEFINITIONS,
+  discoverAccounts,
   exchangePlatformCode,
 } from './platforms';
 import type { ConnectStatePayload } from './state';
@@ -102,6 +103,53 @@ describe('Connect platform contracts', () => {
     });
     expect(result.externalId).toBe('documented-open-id');
     expect(result.scopes).toEqual(['video.publish', 'user.info.basic']);
+  });
+
+  it('reads exactly one TikTok profile and accepts only its documented ok error object', async () => {
+    const fetchFake = vi.fn(async () => jsonResponse({
+      data: { user: { open_id: 'documented-open_id-1', display_name: '  Documented TikTok  ', avatar_url: 'https://cdn.example/avatar' } },
+      error: { code: 'ok', message: '', log_id: 'documented-log-id' },
+    }));
+    const accounts = await discoverAccounts('tiktok', 'tiktok-access-token', {
+      fetch: fetchFake, env, capability, grantedScopes: ['video.publish', 'user.info.basic'],
+    });
+    expect(fetchFake).toHaveBeenCalledOnce();
+    const [requestUrl, init] = fetchFake.mock.calls[0] as unknown as [URL, RequestInit];
+    expect(requestUrl.toString()).toBe('https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name,avatar_url');
+    expect(init.method).toBe('GET');
+    expect(init.headers).toEqual({ Authorization: 'Bearer tiktok-access-token' });
+    expect(accounts).toEqual([{
+      kind: 'profile', externalId: 'documented-open_id-1', displayName: 'Documented TikTok',
+      scopes: ['video.publish', 'user.info.basic'], parent: null,
+    }]);
+    expect(JSON.stringify(accounts)).not.toContain('avatar');
+  });
+
+  it('trims and caps TikTok display names, with a bilingual-UI fallback for an empty name', async () => {
+    const longName = `  ${'ن'.repeat(240)}  `;
+    const named = await discoverAccounts('tiktok', 'token', {
+      fetch: vi.fn(async () => jsonResponse({ data: { user: { open_id: 'valid-open-id', display_name: longName } }, error: { code: 'ok' } })),
+      env, capability,
+    });
+    expect(named[0]!.displayName).toBe('ن'.repeat(200));
+    const unnamed = await discoverAccounts('tiktok', 'token', {
+      fetch: vi.fn(async () => jsonResponse({ data: { user: { open_id: 'valid-open-id', display_name: '   ' } }, error: { code: 'ok' } })),
+      env, capability,
+    });
+    expect(unnamed[0]!.displayName).toBe('TikTok profile');
+  });
+
+  it.each([
+    ['a non-ok code', { data: { user: { open_id: 'valid-open-id' } }, error: { code: 'access_token_invalid' } }, 200],
+    ['a non-2xx status', { data: { user: { open_id: 'valid-open-id' } }, error: { code: 'ok' } }, 401],
+    ['a missing open_id', { data: { user: { display_name: 'No id' } }, error: { code: 'ok' } }, 200],
+    ['an invalid open_id', { data: { user: { open_id: 'invalid open id!' } }, error: { code: 'ok' } }, 200],
+    ['a missing error code', { data: { user: { open_id: 'valid-open-id' } } }, 200],
+  ])('fails TikTok discovery with tiktok_profile_failed for %s', async (_name, body, status) => {
+    const fetchFake = vi.fn(async () => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
+    await expect(discoverAccounts('tiktok', 'token', { fetch: fetchFake, env, capability }))
+      .rejects.toMatchObject({ name: 'ConnectDiscoveryError', code: 'tiktok_profile_failed' });
+    expect(fetchFake).toHaveBeenCalledOnce();
   });
 
   it('uses the documented Snapchat and LinkedIn response fields', async () => {

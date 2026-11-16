@@ -396,9 +396,10 @@ export interface GoogleCustomerDetails {
 
 /**
  * account_discovery_failed: the platform's account request failed. no_accessible_customers: Google answered
- * with an empty list (the login opens no Google Ads account). x_profile_failed: the X profile could not be read.
+ * with an empty list (the login opens no Google Ads account). The profile codes name the platform whose
+ * identity could not be read.
  */
-export type ConnectDiscoveryCode = 'account_discovery_failed' | 'no_accessible_customers' | 'x_profile_failed';
+export type ConnectDiscoveryCode = 'account_discovery_failed' | 'no_accessible_customers' | 'x_profile_failed' | 'tiktok_profile_failed';
 
 export class ConnectDiscoveryError extends Error {
   constructor(readonly code: ConnectDiscoveryCode = 'account_discovery_failed') {
@@ -424,6 +425,7 @@ type DiscoveryPermit = (url: URL, method: string) => boolean;
 
 async function discoveryFetch(
   url: URL, init: RequestInit, permit: DiscoveryPermit, fetcher: typeof fetch, code: ConnectDiscoveryCode,
+  allowErrorObject = false,
 ): Promise<{ response: Response; body: Record<string, unknown> }> {
   if (!permit(url, init.method ?? 'GET')) throw new ConnectDiscoveryError(code);
   let response: Response;
@@ -433,7 +435,7 @@ async function discoveryFetch(
     throw new ConnectDiscoveryError(code);
   }
   const body = record(await response.json().catch(() => null));
-  if (!response.ok || (body.error !== undefined && body.error !== null)) throw new ConnectDiscoveryError(code);
+  if (!response.ok || (!allowErrorObject && body.error !== undefined && body.error !== null)) throw new ConnectDiscoveryError(code);
   return { response, body };
 }
 
@@ -462,7 +464,7 @@ export async function discoverAccounts(
   options: MetaDiscoveryOptions = {},
 ): Promise<DiscoveredAccount[]> {
   if (platform === 'meta') return discoverMetaAccounts(token, options);
-  if (platform !== 'x' && platform !== 'google_ads') return [];
+  if (platform !== 'x' && platform !== 'google_ads' && platform !== 'tiktok') return [];
   const env = options.env ?? process.env;
   const definition = CONNECT_PLATFORM_DEFINITIONS[platform];
   const permit: DiscoveryPermit = options.permit ?? ((candidate: URL, method: string) => permitsConnectAccountDiscovery(
@@ -473,6 +475,18 @@ export async function discoverAccounts(
   ));
   const fetcher = options.fetch ?? fetch;
   const scopes = [...new Set(options.grantedScopes ?? definition.scopes)];
+  if (platform === 'tiktok') {
+    const { body } = await discoveryFetch(new URL('https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name,avatar_url'), {
+      method: 'GET', headers: { Authorization: `Bearer ${token}` },
+    }, permit, fetcher, 'tiktok_profile_failed', true);
+    if (record(body.error).code !== 'ok') throw new ConnectDiscoveryError('tiktok_profile_failed');
+    const user = record(record(body.data).user);
+    if (typeof user.open_id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(user.open_id)) {
+      throw new ConnectDiscoveryError('tiktok_profile_failed');
+    }
+    const displayName = typeof user.display_name === 'string' ? user.display_name.trim().slice(0, 200) : '';
+    return [{ kind: 'profile', externalId: user.open_id, displayName: displayName || definition.displayName, scopes, parent: null }];
+  }
   if (platform === 'x') {
     const { body } = await discoveryFetch(new URL('https://api.x.com/2/users/me'), {
       method: 'GET', headers: { Authorization: `Bearer ${token}` },

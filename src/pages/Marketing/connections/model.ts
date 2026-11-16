@@ -17,6 +17,12 @@ export const CONNECTION_CARDS: readonly ConnectionCardDefinition[] = [
   { key: 'x', platforms: ['x'], labelAr: 'إكس', labelEn: 'X' },
 ];
 
+export function orderedConnectionCards(enabled: (platform: ConnectPlatform) => boolean): ConnectionCardDefinition[] {
+  return CONNECTION_CARDS.map((card, index) => ({ card, index, enabled: enabled(card.key) }))
+    .sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.index - b.index)
+    .map(({ card }) => card);
+}
+
 export function cardAccounts(card: ConnectionCardDefinition, rows: Connection[]): Connection[] {
   return rows.filter(row => card.platforms.includes(row.platform));
 }
@@ -47,6 +53,17 @@ export function accountKindLabel(account: Pick<Connection, 'platform' | 'account
   if (account.platform === 'x' && account.account_kind === 'profile') return ar ? 'الحساب' : 'Profile';
   const label = ACCOUNT_KIND_LABELS[account.account_kind];
   return ar ? label[0] : label[1];
+}
+
+const FALLBACK_ACCOUNT_NAMES: Record<string, readonly [stored: string, arabic: string, english: string]> = {
+  'google_ads:login': ['Google login', 'حساب Google', 'Google login'],
+  'tiktok:profile': ['TikTok profile', 'حساب TikTok', 'TikTok profile'],
+};
+
+export function accountDisplayName(account: Pick<Connection, 'platform' | 'account_kind' | 'display_name'>, ar: boolean): string {
+  const fallback = FALLBACK_ACCOUNT_NAMES[`${account.platform}:${account.account_kind}`];
+  if (!fallback || account.display_name !== fallback[0]) return account.display_name;
+  return fallback[ar ? 1 : 2];
 }
 
 /** One name per platform key, for every Marketing screen that shows a stored platform. */

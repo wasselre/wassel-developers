@@ -250,6 +250,7 @@ describe('Meta connection mode from the registry (B7, BW-4)', () => {
     socialConnectCapability.connectEnabled = true;
     socialConnectCapability.platforms.meta.enabled = true;
     socialConnectCapability.metaAdAccountPickerEnabled = true;
+    vi.stubEnv('APP_CONNECT_ENABLED', 'true');
     try {
       const client = registry([
         row('business', '555', 'client_owned'), row('ad_account', 'act_101', 'client_owned', '555'),

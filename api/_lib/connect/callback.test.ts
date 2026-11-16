@@ -160,11 +160,17 @@ describe('GET /api/connect/callback', () => {
     expect(mocks.discover).toHaveBeenCalledWith('meta', 'access-token', expect.objectContaining({ grantedScopes: ['pages_show_list', 'instagram_basic'] }));
   });
 
-  it('uses the platform identity when the token response supplies one', async () => {
-    mocks.exchange.mockResolvedValue({ token: 'access-token', expiresAt: '2027-01-01T00:00:00.000Z', scopes: ['video.publish'], externalId: 'documented-open-id' });
+  it('stores TikTok\'s discovered open_id and display_name, and reads the profile only once', async () => {
+    mocks.exchange.mockResolvedValue({ token: 'access-token', expiresAt: '2027-01-01T00:00:00.000Z', scopes: ['video.publish'], externalId: 'token-open-id' });
+    mocks.discover.mockResolvedValue([{ kind: 'profile', externalId: 'discovered-open-id', displayName: 'Documented TikTok', scopes: ['video.publish'], parent: null }]);
     const response = await connectCallbackHandler(await request('tiktok'));
     expect(new URL(response.headers.get('Location')!).searchParams.get('connected')).toBe('tiktok');
-    expect(mocks.upsert).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ platform: 'tiktok', kind: 'profile', externalId: 'documented-open-id' }));
+    expect(mocks.discover).toHaveBeenCalledOnce();
+    expect(mocks.discover).toHaveBeenCalledWith('tiktok', 'access-token', expect.objectContaining({ env: process.env }));
+    expect(mocks.upsert).toHaveBeenCalledOnce();
+    expect(mocks.upsert).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      platform: 'tiktok', kind: 'profile', externalId: 'discovered-open-id', displayName: 'Documented TikTok',
+    }));
   });
 
   it('stores the discovered X identity and refresh token, never a local-user placeholder', async () => {
@@ -210,6 +216,7 @@ describe('GET /api/connect/callback', () => {
     ['no_accessible_customers', 'google_ads'],
     ['account_discovery_failed', 'google_ads'],
     ['x_profile_failed', 'x'],
+    ['tiktok_profile_failed', 'tiktok'],
   ] as const)('redirects with %s and stores nothing when %s discovery fails', async (code, platform) => {
     const { ConnectDiscoveryError } = await import('./platforms.js');
     mocks.exchange.mockResolvedValue({ token: 'access-token', refreshToken: 'refresh-token', expiresAt: null, scopes: ['scope'], externalId: '110169484474386276334' });
@@ -254,6 +261,9 @@ describe('GET /api/connect/callback', () => {
     ]);
     await connectCallbackHandler(await request());
     mocks.exchange.mockResolvedValue({ token: 'access-token', expiresAt: null, scopes: ['video.publish'], externalId: 'documented-open-id' });
+    mocks.discover.mockResolvedValueOnce([
+      { kind: 'profile', externalId: 'documented-open-id', displayName: 'Documented TikTok', scopes: ['video.publish'], parent: null },
+    ]);
     await connectCallbackHandler(await request('tiktok'));
     expect(mocks.upsert).toHaveBeenCalledTimes(3);
     for (const [, input] of mocks.upsert.mock.calls) expect(input).toMatchObject({ mode: 'client_owned' });

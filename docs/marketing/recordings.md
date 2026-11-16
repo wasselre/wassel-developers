@@ -53,12 +53,11 @@ Every recording Wassel needs, per platform. Written 16 November 2026 (B22) from 
 Technical:
 - Relay project `wassel-connect`: `APP_CONNECT_ENABLED=true`, `CONNECT_ALLOWED_ORIGINS=https://wd-test-wassel1.vercel.app` (Claude in Vercel, owner's go).
 - wd-test: `APP_CONNECT_ENABLED=true` (`APP_CONNECT_STATE_SECRET` is already set).
-- One reviewed capability change on `main` (Kimi writes, Claude reviews), reaching TEST only, no rollout: `config/social-connect.json` `connectEnabled: true` and `platforms.<name>.enabled: true` for each platform recorded; `metaAdAccountPickerEnabled: true`; `config/bundle-social.json` `automaticPublishingEnabled: true`; `/api/cron/instagram` every 5 minutes in `vercel.json`.
-- wd-test env `APP_INSTAGRAM_ENABLED=true`.
+- One reviewed capability change on `main` (Kimi writes, Claude reviews), reaching TEST only, no rollout: `config/social-connect.json` `connectEnabled: true`. Each recording's own Technical line names its other switches and environment.
 
 ## Meta (App Review, Tech Provider app "Wassel Marketing")
 
-Test assets for every Meta recording: a Facebook test user; a Wassel test Page with a linked Instagram professional account; a Wassel test ad account in a Wassel portfolio. Technical for all: wd-test `APP_META_CLIENT_ID`, `APP_META_CLIENT_SECRET` (owner, `set-secret.sh`), `APP_META_CONFIG_ID`; `metaAdAccountPickerEnabled: true`.
+Test assets for every Meta recording: a Facebook test user; a Wassel test Page with a linked Instagram professional account; a Wassel test ad account in a Wassel portfolio.
 
 ### M-R1. Connect Meta and choose accounts
 
@@ -72,7 +71,7 @@ For: `public_profile`, `pages_show_list`, `pages_read_engagement`, `business_man
 
 - **Owner needed:** Facebook test-user sign-in.
 - **Blocked by:** nothing.
-- Technical: Connect on for `meta`; picker on.
+- Technical: wd-test `APP_META_CLIENT_ID`, `APP_META_CLIENT_SECRET` (owner, `set-secret.sh`), `APP_META_CONFIG_ID`; `config/social-connect.json` `platforms.meta.enabled: true`; `metaAdAccountPickerEnabled: true`.
 
 ### M-R2. Post to Instagram
 
@@ -85,7 +84,7 @@ For: `instagram_content_publish`. Screen: `/m/publishing`.
 
 - **Owner needed:** none.
 - **Blocked by:** publishing cron (shared preparation); M-R1.
-- Technical: `config/social-adapters.json` `metaOrganicEnabled: true`; env `APP_META_ORGANIC_ENABLED=true`.
+- Technical: wd-test `APP_META_CLIENT_ID`, `APP_META_CLIENT_SECRET`, `APP_META_CONFIG_ID`, `APP_META_ORGANIC_ENABLED=true`, `APP_INSTAGRAM_ENABLED=true`; `config/social-connect.json` `platforms.meta.enabled: true`; `metaAdAccountPickerEnabled: true`; `config/social-adapters.json` `metaOrganicEnabled: true`; `config/bundle-social.json` `automaticPublishingEnabled: true`; `/api/cron/instagram` every 5 minutes in `vercel.json`.
 
 ### M-R3. Post to the Facebook Page
 
@@ -95,7 +94,7 @@ For: `pages_manage_posts`. Screen: `/m/publishing`.
 
 - **Owner needed:** none.
 - **Blocked by:** as M-R2.
-- Technical: as M-R2.
+- Technical: wd-test `APP_META_CLIENT_ID`, `APP_META_CLIENT_SECRET`, `APP_META_CONFIG_ID`, `APP_META_ORGANIC_ENABLED=true`, `APP_INSTAGRAM_ENABLED=true`; `config/social-connect.json` `platforms.meta.enabled: true`; `metaAdAccountPickerEnabled: true`; `config/social-adapters.json` `metaOrganicEnabled: true`; `config/bundle-social.json` `automaticPublishingEnabled: true`; `/api/cron/instagram` every 5 minutes in `vercel.json`.
 
 ### M-R4. Post results from Meta
 
@@ -104,6 +103,7 @@ For: `instagram_manage_insights`. Screen: `/m/social/results`.
 
 - **Owner needed:** none.
 - **Blocked by:** B10. No insights call exists in the code. Build B10, or drop the permission before submitting ([meta.md](../app-review/meta.md) section 7).
+- Technical: wd-test `APP_META_CLIENT_ID`, `APP_META_CLIENT_SECRET`, `APP_META_CONFIG_ID`; `config/social-connect.json` `platforms.meta.enabled: true`; `metaAdAccountPickerEnabled: true`.
 
 ### M-R5. Create a paused campaign
 
@@ -116,7 +116,7 @@ For: `ads_management`, `pages_manage_ads`, `business_management`. Screens: `/m/c
 
 - **Owner needed:** Ads Manager sign-in, if Chrome asks.
 - **Blocked by:** M-R1; approved ad creative.
-- Technical: env `APP_META_DRAFTS_ENABLED`, `APP_META_WORKFLOW_ENABLED`.
+- Technical: wd-test `APP_META_CLIENT_ID`, `APP_META_CLIENT_SECRET`, `APP_META_CONFIG_ID`, `META_APP_ID`, `META_APP_SECRET`; `config/social-connect.json` `platforms.meta.enabled: true`; `metaAdAccountPickerEnabled: true`; env `APP_META_DRAFTS_ENABLED`, `APP_META_WORKFLOW_ENABLED`.
 
 ### M-R6. Turn on, pause and budget
 
@@ -131,7 +131,7 @@ Without the owner's yes and an amount, record up to the dialog and cancel.
 
 - **Owner needed:** a card on Wassel's test ad account in Meta; yes and an amount for any spend.
 - **Blocked by:** M-R5.
-- Technical: env `APP_META_MANAGE_ENABLED`; `APP_META_SPENDING_ENABLED` only for an approved spend test.
+- Technical: wd-test `APP_META_CLIENT_ID`, `APP_META_CLIENT_SECRET`, `APP_META_CONFIG_ID`, `META_APP_ID`, `META_APP_SECRET`; `config/social-connect.json` `platforms.meta.enabled: true`; `metaAdAccountPickerEnabled: true`; env `APP_META_MANAGE_ENABLED`; `APP_META_SPENDING_ENABLED` only for an approved spend test.
 
 ### M-R7. Numbers and the account overview
 
@@ -143,7 +143,7 @@ For: `ads_read`. Screens: `/m/campaigns`, `/m/spend`.
 
 - **Owner needed:** none.
 - **Blocked by:** M-R5. NOT VERIFIED that "Update numbers" reads the client-owned account chosen in M-R1; check first.
-- Technical: env `APP_META_INSIGHTS_ENABLED`; `src/lib/isolation/metaBilling.ts` `overviewEnabled`, `paymentDialogEnabled`, with `APP_META_BILLING_ENABLED`, `VITE_META_APP_ID`, `VITE_META_PAYMENT_DIALOG_ENABLED`, `VITE_META_PAYMENT_DIALOG_ORIGIN`; `metaClientFeeEnabled` stays **off**; the JavaScript SDK setting on in the Meta app (Claude, after the owner's go).
+- Technical: wd-test `APP_META_CLIENT_ID`, `APP_META_CLIENT_SECRET`, `APP_META_CONFIG_ID`, `META_APP_ID`, `META_APP_SECRET`; `config/social-connect.json` `platforms.meta.enabled: true`; `metaAdAccountPickerEnabled: true`; env `APP_META_INSIGHTS_ENABLED`; `src/lib/isolation/metaBilling.ts` `overviewEnabled`, `paymentDialogEnabled`, with `APP_META_BILLING_ENABLED`, `VITE_META_APP_ID`, `VITE_META_PAYMENT_DIALOG_ENABLED`, `VITE_META_PAYMENT_DIALOG_ORIGIN`; `metaClientFeeEnabled` stays **off**; the JavaScript SDK setting on in the Meta app (Claude, after the owner's go).
 
 ### M-R8. Disconnect, erase and Meta's deletion request
 
@@ -155,11 +155,11 @@ For: data deletion; Data Use Checkup. Screens: `/m/connections`, wassel.re, `con
 
 - **Owner needed:** Facebook test-user sign-in.
 - **Blocked by:** record after M-R1 to M-R7, because this deletes the test connection.
-- Technical: `src/lib/isolation/platformDataDeletion.ts` `enabled: true`; env `APP_PLATFORM_DATA_DELETION_ENABLED=true`; relay `META_DATA_DELETION_ENABLED=true`, `DATA_DELETION_COMPANY_ORIGINS=https://wd-test-wassel1.vercel.app`.
+- Technical: wd-test `APP_META_CLIENT_ID`, `APP_META_CLIENT_SECRET`, `APP_META_CONFIG_ID`; `config/social-connect.json` `platforms.meta.enabled: true`; `metaAdAccountPickerEnabled: true`; `src/lib/isolation/platformDataDeletion.ts` `enabled: true`; env `APP_PLATFORM_DATA_DELETION_ENABLED=true`; relay `META_DATA_DELETION_ENABLED=true`, `META_APP_SECRET`, `DATA_DELETION_COMPANY_ORIGINS=https://wd-test-wassel1.vercel.app`.
 
 ## Google Ads (sensitive-scope verification; Standard access later)
 
-The Google user must be a test user on the consent screen while the app is in Testing. Technical for all: `platforms.google_ads.enabled: true`; `config/ad-platforms.json` `platforms.google_ads.adsEnabled: true`; env `APP_GOOGLE_ADS_ENABLED=true`.
+The Google user must be a test user on the consent screen while the app is in Testing.
 
 ### G-R1. Connect Google Ads and choose the account
 
@@ -172,6 +172,7 @@ For: OAuth verification of `adwords`. Screen: `/m/connections`.
 
 - **Owner needed:** Google sign-in.
 - **Blocked by:** brand verification published; a Google Ads test account the Google user can reach.
+- Technical: wd-test `APP_GOOGLE_ADS_CLIENT_ID`, `APP_GOOGLE_ADS_CLIENT_SECRET` (owner, `set-secret.sh`); `config/social-connect.json` `platforms.google_ads.enabled: true`.
 
 ### G-R2. Create a paused Search campaign
 
@@ -180,6 +181,7 @@ For: OAuth verification; Standard access. Screen: `/m/campaigns`.
 
 - **Owner needed:** none (yes and an amount for any turn-on).
 - **Blocked by:** B14.
+- Technical: wd-test `APP_GOOGLE_ADS_CLIENT_ID`, `APP_GOOGLE_ADS_CLIENT_SECRET`, `APP_GOOGLE_ADS_ENABLED=true`; `config/social-connect.json` `platforms.google_ads.enabled: true`; `config/ad-platforms.json` `platforms.google_ads.adsEnabled: true`.
 
 ### G-R3. Monthly Google Ads statement
 
@@ -188,10 +190,11 @@ For: OAuth verification (scope use); third-party policy. Screen: `/m/spend`.
 
 - **Owner needed:** none.
 - **Blocked by:** B15 for real numbers. Until then the section shows its empty-month text.
+- Technical: wd-test `APP_GOOGLE_ADS_CLIENT_ID`, `APP_GOOGLE_ADS_CLIENT_SECRET`, `APP_GOOGLE_ADS_ENABLED=true`; `config/social-connect.json` `platforms.google_ads.enabled: true`; `config/ad-platforms.json` `platforms.google_ads.adsEnabled: true`.
 
 ## TikTok (app review; Content Posting audit)
 
-Record in the **Developer Portal sandbox** with a Wassel-owned **private** TikTok test account. Technical for all: `platforms.tiktok.enabled: true`; `config/ad-platforms.json` `platforms.tiktok.organicEnabled: true`; env `APP_TIKTOK_ENABLED=true`; `tiktokAuditPassed` stays `false`.
+Record in the **Developer Portal sandbox** with a Wassel-owned **private** TikTok test account.
 
 ### T-R1. Connect TikTok
 
@@ -202,6 +205,7 @@ For: app review (`user.info.basic`). Screen: `/m/connections`.
 
 - **Owner needed:** sign-in to the sandbox test account.
 - **Blocked by:** nothing. NOT VERIFIED whether the sandbox has its own client key that must replace `APP_TIKTOK_CLIENT_ID` on wd-test.
+- Technical: wd-test `APP_TIKTOK_CLIENT_ID`, `APP_TIKTOK_CLIENT_SECRET` (owner, `set-secret.sh`); `config/social-connect.json` `platforms.tiktok.enabled: true`.
 
 ### T-R2. Post a video with TikTok's posting rules
 
@@ -219,6 +223,7 @@ For: app review (`video.publish`); audit. Screen: `/m/publishing`.
 
 - **Owner needed:** none (TikTok sign-in if the web view asks).
 - **Blocked by:** publishing cron; T-R1; approved video.
+- Technical: wd-test `APP_TIKTOK_CLIENT_ID`, `APP_TIKTOK_CLIENT_SECRET`, `APP_TIKTOK_ENABLED=true`; `config/social-connect.json` `platforms.tiktok.enabled: true`; `config/ad-platforms.json` `platforms.tiktok.organicEnabled: true`; `tiktokAuditPassed` stays `false`; `config/bundle-social.json` `automaticPublishingEnabled: true`; `/api/cron/instagram` every 5 minutes in `vercel.json`.
 
 ### T-R3. Post after the audit
 
@@ -227,11 +232,9 @@ For: audit follow-up; Wassel's records. Screen: `/m/publishing`.
 
 - **Owner needed:** none.
 - **Blocked by:** TikTok's audit.
-- Technical: `tiktokAuditPassed: true` (reviewed change).
+- Technical: wd-test `APP_TIKTOK_CLIENT_ID`, `APP_TIKTOK_CLIENT_SECRET`, `APP_TIKTOK_ENABLED=true`; `config/social-connect.json` `platforms.tiktok.enabled: true`; `config/ad-platforms.json` `platforms.tiktok.organicEnabled: true`; `tiktokAuditPassed: true` (reviewed change); `config/bundle-social.json` `automaticPublishingEnabled: true`; `/api/cron/instagram` every 5 minutes in `vercel.json`.
 
 ## X (no review; Wassel's records)
-
-Technical for all: `platforms.x.enabled: true`; `config/ad-platforms.json` `platforms.x.organicEnabled: true`; env `APP_X_ENABLED=true`.
 
 ### X-R1. Connect X
 
@@ -241,6 +244,7 @@ For: Wassel's records; first live check of the B13 exchange. Screen: `/m/connect
 
 - **Owner needed:** X sign-in.
 - **Blocked by:** nothing.
+- Technical: wd-test `APP_X_CLIENT_ID`, `APP_X_CLIENT_SECRET` (owner, `set-secret.sh`); `config/social-connect.json` `platforms.x.enabled: true`.
 
 ### X-R2. One real post
 
@@ -251,11 +255,11 @@ For: Wassel's records; the Ads API form. Screen: `/m/publishing`.
 
 - **Owner needed:** buy credits with an amount you name, and set a spending limit.
 - **Blocked by:** credits.
-- Technical: price list services `x_post` and `x_post_link` priced on TEST.
+- Technical: wd-test `APP_X_CLIENT_ID`, `APP_X_CLIENT_SECRET`, `APP_X_ENABLED=true`; `config/social-connect.json` `platforms.x.enabled: true`; `config/ad-platforms.json` `platforms.x.organicEnabled: true`; `config/bundle-social.json` `automaticPublishingEnabled: true`; `/api/cron/instagram` every 5 minutes in `vercel.json`; price list services `x_post` and `x_post_link` priced on TEST.
 
 ## LinkedIn (Community Management Standard tier: one submission only)
 
-LinkedIn has no organic sandbox: posts are real, on Wassel's own Page. Technical for all: `platforms.linkedin.enabled: true`; `config/ad-platforms.json` `platforms.linkedin.organicEnabled: true`; env `APP_LINKEDIN_ENABLED=true`.
+LinkedIn has no organic sandbox: posts are real, on Wassel's own Page.
 
 ### L-R1. Full OAuth flow
 
@@ -266,6 +270,7 @@ For: Standard tier screencast. Screen: `/m/connections`.
 
 - **Owner needed:** LinkedIn sign-in; the client secret through `set-secret.sh`.
 - **Blocked by:** owner sign-in and the apps; **B17**: replace `r_organization_admin` with `rw_organization_admin`, and remove `rw_ads` and `r_ads_reporting` until B14 (`api/_lib/connect/platforms.ts:74`).
+- Technical: wd-test `APP_LINKEDIN_CLIENT_ID`, `APP_LINKEDIN_CLIENT_SECRET` (owner, `set-secret.sh`); `config/social-connect.json` `platforms.linkedin.enabled: true`.
 
 ### L-R2. Post to the Page
 
@@ -275,6 +280,7 @@ For: Standard tier screencast. Screen: `/m/publishing`.
 
 - **Owner needed:** none.
 - **Blocked by:** L-R1; publishing cron.
+- Technical: wd-test `APP_LINKEDIN_CLIENT_ID`, `APP_LINKEDIN_CLIENT_SECRET`, `APP_LINKEDIN_ENABLED=true`; `config/social-connect.json` `platforms.linkedin.enabled: true`; `config/ad-platforms.json` `platforms.linkedin.organicEnabled: true`; `config/bundle-social.json` `automaticPublishingEnabled: true`; `/api/cron/instagram` every 5 minutes in `vercel.json`.
 
 ### L-R3. Comments and member data
 
@@ -283,10 +289,9 @@ For: Standard tier screencast. Screen: post detail.
 
 - **Owner needed:** none.
 - **Blocked by:** B16. Or state in the form that no comments are shown (NOT VERIFIED that LinkedIn accepts that).
+- Technical: wd-test `APP_LINKEDIN_CLIENT_ID`, `APP_LINKEDIN_CLIENT_SECRET`, `APP_LINKEDIN_ENABLED=true`; `config/social-connect.json` `platforms.linkedin.enabled: true`; `config/ad-platforms.json` `platforms.linkedin.organicEnabled: true`.
 
 ## Snapchat (allowlist; no review)
-
-Technical for all: `platforms.snapchat.enabled: true`; `config/ad-platforms.json` `platforms.snapchat.organicEnabled: true`; env `APP_SNAPCHAT_ENABLED=true`; `snapchatAllowlisted: true` only after Snap confirms.
 
 ### S-R1. Connect Snapchat
 
@@ -296,6 +301,7 @@ For: the allowlist email to the Snap contact. Screen: `/m/connections`.
 
 - **Owner needed:** Snapchat sign-in; accept terms; the client secret through `set-secret.sh`.
 - **Blocked by:** owner sign-in; Business Manager app; test Public Profile.
+- Technical: wd-test `APP_SNAPCHAT_CLIENT_ID`, `APP_SNAPCHAT_CLIENT_SECRET` (owner, `set-secret.sh`); `config/social-connect.json` `platforms.snapchat.enabled: true`.
 
 ### S-R2. Before the allowlist
 
@@ -304,6 +310,7 @@ For: the Snap contact. Screen: `/m/publishing`.
 
 - **Owner needed:** none.
 - **Blocked by:** S-R1.
+- Technical: wd-test `APP_SNAPCHAT_CLIENT_ID`, `APP_SNAPCHAT_CLIENT_SECRET`; `config/social-connect.json` `platforms.snapchat.enabled: true`; `snapchatAllowlisted` stays `false`.
 
 ### S-R3. Post after the allowlist
 
@@ -313,7 +320,7 @@ For: Wassel's records. Screen: `/m/publishing`.
 
 - **Owner needed:** send Claude's drafted allowlist email.
 - **Blocked by:** Snap's allowlist.
-- Technical: `snapchatAllowlisted: true` (reviewed change).
+- Technical: wd-test `APP_SNAPCHAT_CLIENT_ID`, `APP_SNAPCHAT_CLIENT_SECRET`, `APP_SNAPCHAT_ENABLED=true`; `config/social-connect.json` `platforms.snapchat.enabled: true`; `config/ad-platforms.json` `platforms.snapchat.organicEnabled: true`; `snapchatAllowlisted: true` (reviewed change); `config/bundle-social.json` `automaticPublishingEnabled: true`; `/api/cron/instagram` every 5 minutes in `vercel.json`.
 
 ## Order to record
 

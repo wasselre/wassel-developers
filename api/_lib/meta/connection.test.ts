@@ -135,6 +135,7 @@ describe('client-owned Meta ad account chosen through the picker (B7)', () => {
     Object.assign(socialConnectCapability, structuredClone(originalCapability));
   });
   const pickerOn = () => {
+    vi.stubEnv('APP_CONNECT_ENABLED', 'true');
     socialConnectCapability.connectEnabled = true;
     socialConnectCapability.platforms.meta.enabled = true;
     socialConnectCapability.metaAdAccountPickerEnabled = true;

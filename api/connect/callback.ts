@@ -146,23 +146,23 @@ export async function connectCallbackHandler(req: Request): Promise<Response> {
         portfolios = null;
       }
     }
-    // X and Google: the identity (and Google's customers) are read before any registry write, so a failed or
-    // empty discovery stores nothing.
+    // X, TikTok and Google: the identity (and Google's customers) are read before any registry write, so a failed
+    // or empty discovery stores nothing.
     let identity: DiscoveredAccount[] = [];
-    if (platform === 'x' || platform === 'google_ads') {
+    if (platform === 'x' || platform === 'tiktok' || platform === 'google_ads') {
       identity = await discoverAccounts(platform, exchanged.token, { grantedScopes, expiresAt: exchanged.expiresAt, env: process.env });
-      if (!identity.length) throw new ConnectDiscoveryError(platform === 'x' ? 'x_profile_failed' : 'no_accessible_customers');
+      if (!identity.length) throw new ConnectDiscoveryError(platform === 'x' ? 'x_profile_failed' : platform === 'tiktok' ? 'tiktok_profile_failed' : 'no_accessible_customers');
     }
-    // The row that holds the login's token: the Meta business, the X profile, or one Google login per Google
-    // user (its OpenID `sub`); Google's customers are tokenless children of that login (20261112301600).
-    const xProfile = platform === 'x' ? identity[0] : undefined;
+    // The row that holds the login's token: the Meta business, the X or TikTok profile, or one Google login per
+    // Google user (its OpenID `sub`); Google's customers are tokenless children of that login (20261112301600).
+    const loginProfile = platform === 'x' || platform === 'tiktok' ? identity[0] : undefined;
     let businessId: string;
     try {
       businessId = await upsertConnection(service, {
         platform,
-        kind: xProfile?.kind ?? definition.kind,
-        externalId: xProfile?.externalId ?? exchanged.externalId ?? portfolios?.clientBusinessId ?? state.uid,
-        displayName: xProfile?.displayName ?? definition.displayName,
+        kind: loginProfile?.kind ?? definition.kind,
+        externalId: loginProfile?.externalId ?? exchanged.externalId ?? portfolios?.clientBusinessId ?? state.uid,
+        displayName: loginProfile?.displayName ?? definition.displayName,
         scopes: exchanged.scopes,
         token: exchanged.token,
         refreshToken: exchanged.refreshToken,
@@ -192,7 +192,7 @@ export async function connectCallbackHandler(req: Request): Promise<Response> {
     let pagesRead = true;
     try {
       // Meta's Pages and Instagram accounts; every other platform finds nothing more here.
-      discovered = platform === 'x' ? [] : await discoverAccounts(platform, exchanged.token, {
+      discovered = platform === 'x' || platform === 'tiktok' ? [] : await discoverAccounts(platform, exchanged.token, {
         grantedScopes,
         expiresAt: exchanged.expiresAt,
       });

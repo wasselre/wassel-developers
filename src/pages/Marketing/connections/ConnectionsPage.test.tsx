@@ -14,12 +14,12 @@ vi.mock('./client', () => ({ listConnections: vi.fn(async () => state.rows), sta
   listMetaAdAccounts: vi.fn(async () => ({ accounts: [], identities: [], managedPresent: false, blockers: [{ name: 'Launch campaign', state: 'active' }] })) }));
 vi.mock('@/lib/access/useAccess', () => ({ useHas: (_kind: string, key: string) => key === 'marketing.connections_manage' ? state.canManage : true }));
 vi.mock('@/lib/services', () => ({ serviceOn: (path: string) => path === '/api/connect/start' || (state.erase && path === '/api/connect/erase') || (state.picker && path === '/api/connect/ad-accounts') || (state.google && path === '/api/connect/google-ads-account') }));
-vi.mock('./GoogleAdsAccountChoice', () => ({ default: () => 'GOOGLE-ADS-ACCOUNT-CHOICE' }));
+vi.mock('./GoogleAdsAccountChoice', () => ({ default: () => <section aria-label="Google Ads account choice">GOOGLE-ADS-ACCOUNT-CHOICE</section> }));
 vi.mock('./MetaAdAccountPicker', async () => {
   const { useEffect } = await import('react');
   return { default: ({ onSummary }: { onSummary?: (summary: { needsChoice: boolean; needsReconnect: boolean }) => void }) => {
     useEffect(() => { onSummary?.({ needsChoice: true, needsReconnect: true }); }, [onSummary]);
-    return 'META-AD-ACCOUNT-PICKER';
+    return <section aria-label="Meta ad account picker">META-AD-ACCOUNT-PICKER</section>;
   } };
 });
 vi.mock('@/lib/isolation/socialConnect', () => ({ socialConnectPlatformEnabled: (key: string) => key === 'meta' || key === 'tiktok' || key === 'google_ads' || key === 'x' }));
@@ -63,6 +63,23 @@ describe('Connections page', () => {
     await act(async () => { f.renderer.unmount(); });
   });
 
+  it('puts available platforms first and labels unavailable platforms without an approval promise (UI-2, UI-3)', async () => {
+    state.canManage = true;
+    state.rows = [];
+    const f = await render();
+    const cards = f.renderer.root.findAll(node => node.type === 'article' && typeof node.props['aria-labelledby'] === 'string');
+    expect(cards.map(card => card.props['aria-labelledby'])).toEqual([
+      'connection-meta', 'connection-tiktok', 'connection-google_ads', 'connection-x', 'connection-snapchat', 'connection-linkedin',
+    ]);
+    const snapchat = cards.find(card => card.props['aria-labelledby'] === 'connection-snapchat')!;
+    const text = textOf(snapchat as unknown as Node);
+    expect(text).toContain('غير متاح بعد');
+    expect(text).toContain('سنفعّل الربط عندما يكتمل');
+    expect(text).not.toContain('بانتظار موافقة المنصة');
+    expect(text).not.toContain('لا حسابات');
+    await act(async () => { f.renderer.unmount(); });
+  });
+
   it('offers only one main Connect button and reads the platform answer once', async () => {
     state.canManage = true;
     state.rows = [];
@@ -94,6 +111,34 @@ describe('Connections page', () => {
     const unknown = await render('/m/connections?error=module_state_unavailable');
     expect(unknown.json()).toContain('تعذر التحقق من باقة شركتك الآن');
     await act(async () => { unknown.renderer.unmount(); });
+  });
+
+  it.each([
+    ['not_configured', 'إعدادات ربط الحسابات غير مكتملة'],
+    ['module_not_in_plan', 'ليس ضمن باقة شركتك'],
+    ['unexpected_server_code', 'تعذر بدء الربط. لم يتغير أي حساب'],
+  ])('explains Connect start failure %s in plain words (UI-4)', async (code, words) => {
+    state.canManage = true;
+    state.rows = [];
+    const { startConnection } = await import('./client');
+    const start = vi.mocked(startConnection);
+    start.mockRejectedValueOnce(new Error(code));
+    const assign = vi.fn();
+    vi.stubGlobal('window', { location: { assign } });
+    const f = await render();
+    try {
+      const meta = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-meta');
+      const button = meta.findAll(node => node.type === 'button' && textOf(node as unknown as Node).trim() === 'ربط الحساب')[0]!;
+      await act(async () => { button.props.onClick(); });
+      expect(start).toHaveBeenCalledWith('meta');
+      expect(assign).not.toHaveBeenCalled();
+      expect(f.json()).toContain(words);
+      expect(f.json()).not.toContain(code);
+    } finally {
+      await act(async () => { f.renderer.unmount(); });
+      vi.unstubAllGlobals();
+      start.mockReset();
+    }
   });
 
   it('shows the Meta ad-account picker only with its service on and a stored client Meta login', async () => {
@@ -150,6 +195,7 @@ describe('Connections page', () => {
     ['no_accessible_customers', 'لا يفتح تسجيل الدخول هذا في Google أي حساب Google Ads، فلم يُحفظ شيء'],
     ['account_discovery_failed', 'تعذر قراءة الحسابات من المنصة، فلم يُحفظ شيء'],
     ['x_profile_failed', 'تعذر قراءة ملفك في X، فلم يُحفظ شيء'],
+    ['tiktok_profile_failed', 'تعذر قراءة ملفك في TikTok، فلم يُحفظ شيء'],
   ])('says plainly what happened for %s, without the code', async (code, words) => {
     state.canManage = true;
     state.rows = [];
@@ -203,6 +249,28 @@ describe('Connections page', () => {
     f = await render();
     expect(f.json()).not.toContain('GOOGLE-ADS-ACCOUNT-CHOICE');
     await act(async () => { f.renderer.unmount(); });
+    state.google = false;
+  });
+
+  it('renders exactly one Meta picker and one Google choice with both logins stored, including after a re-render (UI-1)', async () => {
+    state.canManage = true;
+    state.picker = true;
+    state.google = true;
+    state.rows = [
+      { ...row('meta-login', 'meta', 'connected'), account_kind: 'business', mode: 'client_owned' },
+      { ...row('google-login', 'google_ads', 'connected'), account_kind: 'login', mode: 'client_owned' },
+    ];
+    const f = await render();
+    const count = (label: string) => f.renderer.root.findAll(node => node.type === 'section' && node.props['aria-label'] === label);
+    expect(count('Meta ad account picker')).toHaveLength(1);
+    expect(count('Google Ads account choice')).toHaveLength(1);
+    await act(async () => {
+      f.renderer.update(<MemoryRouter initialEntries={['/m/connections']}><ConnectionsPage /><Spy /></MemoryRouter>);
+    });
+    expect(count('Meta ad account picker')).toHaveLength(1);
+    expect(count('Google Ads account choice')).toHaveLength(1);
+    await act(async () => { f.renderer.unmount(); });
+    state.picker = false;
     state.google = false;
   });
 

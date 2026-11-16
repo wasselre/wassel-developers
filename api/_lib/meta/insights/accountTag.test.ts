@@ -8,6 +8,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  vi.stubEnv('APP_CONNECT_ENABLED', 'true');
   socialConnectCapability.connectEnabled = false;
   socialConnectCapability.platforms.meta.enabled = false;
   socialConnectCapability.metaAdAccountPickerEnabled = false;
@@ -21,6 +22,7 @@ function service() {
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   Object.assign(socialConnectCapability, structuredClone(originalCapability));
 });
 

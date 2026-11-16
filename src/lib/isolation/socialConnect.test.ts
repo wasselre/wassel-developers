@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   connectRedirectUri,
   GOOGLE_ADS_ACCOUNT_PATH,
@@ -27,7 +27,13 @@ const capability = (connectEnabled: boolean, platformEnabled = true): SocialConn
 const metaTokenUrl = 'https://graph.facebook.com/v26.0/oauth/access_token?client_id=id&redirect_uri=https%3A%2F%2Fconnect.wassel.re%2Fcallback%2Fmeta&client_secret=secret&code=code';
 
 describe('social Connect capability', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
   it('shipped switches (TEST recordings, 2026-11-16)', () => {
+    vi.stubEnv('APP_CONNECT_ENABLED', 'true');
     expect(socialConnectCapability.connectEnabled).toBe(true);
     expect(socialConnectCapability.metaAdAccountPickerEnabled).toBe(true);
     for (const platform of ['meta', 'google_ads', 'tiktok'] as const) {
@@ -59,6 +65,7 @@ describe('social Connect capability', () => {
   });
 
   it('opens the Meta ad-account picker only with Connect, Meta and its own switch on', () => {
+    vi.stubEnv('APP_CONNECT_ENABLED', 'true');
     const path = '/api/connect/ad-accounts';
     expect(socialConnectPathEnabled(path, capability(true))).toBe(false);
     expect(metaAdAccountPickerEnabled(capability(true))).toBe(false);
@@ -66,6 +73,16 @@ describe('social Connect capability', () => {
     expect(socialConnectPathEnabled(path, { ...capability(true, false), metaAdAccountPickerEnabled: true })).toBe(false);
     expect(socialConnectPathEnabled(path, { ...capability(false), metaAdAccountPickerEnabled: true })).toBe(false);
     expect(metaAdAccountPickerEnabled({ ...capability(true), metaAdAccountPickerEnabled: false })).toBe(false);
+  });
+
+  it('requires the server Connect env for picker routing, but remains config-only without a server process', () => {
+    const on = { ...capability(true), metaAdAccountPickerEnabled: true };
+    expect(metaAdAccountPickerEnabled(on, {})).toBe(false);
+    expect(metaAdAccountPickerEnabled(on, { APP_CONNECT_ENABLED: 'false' })).toBe(false);
+    expect(metaAdAccountPickerEnabled(on, { APP_CONNECT_ENABLED: 'true' })).toBe(true);
+    vi.stubGlobal('process', undefined);
+    expect(metaAdAccountPickerEnabled(on)).toBe(true);
+    expect(metaAdAccountPickerEnabled({ ...on, metaAdAccountPickerEnabled: false })).toBe(false);
   });
 
   it('requires both the global and platform switches', () => {
@@ -139,6 +156,28 @@ describe('social Connect capability', () => {
       'https://u:p@api.x.com/2/users/me',
       'https://example.test/2/users/me',
     ]) expect(permitsConnectAccountDiscovery(new URL(url), 'GET', true, on)).toBe(false);
+  });
+
+  it('permits exactly TikTok\'s identity GET and its one fields query while TikTok is on', () => {
+    const url = 'https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name,avatar_url';
+    const on = capability(true);
+    expect(permitsConnectAccountDiscovery(new URL(url), 'GET', true, on)).toBe(true);
+    for (const candidate of [
+      'https://open.tiktokapis.com/v2/user/info?fields=open_id,display_name,avatar_url',
+      'https://open.tiktokapis.com/v2/video/query/?fields=open_id,display_name,avatar_url',
+      'https://open.tiktokapis.com/v2/user/info/?fields=open_id,avatar_url,display_name',
+      'https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name,avatar_url&extra=1',
+      'https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name,avatar_url&fields=open_id',
+      'https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name',
+      'https://open.tiktokapis.com/v2/user/info/',
+      'https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name,avatar_url#fragment',
+      'https://u:p@open.tiktokapis.com/v2/user/info/?fields=open_id,display_name,avatar_url',
+      'https://example.test/v2/user/info/?fields=open_id,display_name,avatar_url',
+    ]) expect(permitsConnectAccountDiscovery(new URL(candidate), 'GET', true, on)).toBe(false);
+    expect(permitsConnectAccountDiscovery(new URL(url), 'POST', true, on)).toBe(false);
+    expect(permitsConnectAccountDiscovery(new URL(url), 'GET', false, on)).toBe(false);
+    expect(permitsConnectAccountDiscovery(new URL(url), 'GET', true, capability(false))).toBe(false);
+    expect(permitsConnectAccountDiscovery(new URL(url), 'GET', true, capability(true, false))).toBe(false);
   });
 
   it('permits the Google customer-details search as a POST on one numeric customer only', () => {

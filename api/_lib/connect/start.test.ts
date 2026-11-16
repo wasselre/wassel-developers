@@ -99,6 +99,16 @@ describe('POST /api/connect/start', () => {
     }
   });
 
+  it('returns a not_configured code while preserving the plain server error', async () => {
+    socialConnectCapability.connectEnabled = true;
+    socialConnectCapability.platforms.meta.enabled = true;
+    mocks.requirePermission.mockResolvedValue(undefined);
+    vi.stubEnv('APP_META_CONFIG_ID', '');
+    const response = await connectStartHandler(request());
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: 'Social account Connect is not configured.', code: 'not_configured' });
+  });
+
   it('refuses everything while the global, env or per-platform switch is off', async () => {
     socialConnectCapability.connectEnabled = false;
     expect((await connectStartHandler(request())).status).toBe(503);

@@ -3,6 +3,7 @@ import { useParams, useLocation, Navigate } from 'react-router-dom';
 import { BarChart3, UserCheck, ListChecks, Settings2, MessageCircle, Users, Percent, Wallet, FolderOpen } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useCanAccessPage, usePermission } from '@/hooks/usePermission';
+import { useCan } from '@/lib/access/useAccess';
 import { useAccessStore, useHas } from '@/lib/access/useAccess';
 import MyClientsPage from './MyClientsPage';
 import AppMyWork from './AppMyWork';
@@ -121,6 +122,12 @@ export default function SalesWorkspace() {
     const canPerformance = useCanAccessPage('sw_board_performance');
     const canAlarms = useCanAccessPage('sw_board_alarms');
     const canOverview = canDeals || canAttention || canPerformance || canAlarms;
+    // BW-S7-12: someone who sees only their own numbers on the board is not a manager: the tab says «أدائي», or
+    // «الصفقات» when deals are all it holds. The permissions are unchanged; only the tab's name follows them.
+    const boardScopes = [useCan('sales', 'board.attention.view'), useCan('sales', 'board.performance.view'), useCan('sales', 'board.alarms.view')];
+    const managesBoard = boardScopes.some((scope) => scope === 'team' || scope === 'all');
+    const ownBoard = boardScopes.some((scope) => scope === 'own');
+    const overviewName = managesBoard ? null : ownBoard ? { ar: 'أدائي', en: 'My performance' } : canDeals ? { ar: 'الصفقات', en: 'Deals' } : null;
     const canWhatsAppPage = useCanAccessPage('sw_whatsapp');
     const chatsModelId = useAppStore(s => s.models.find(model => model.name === 'chats')?.id ?? '');
     const canViewChats = usePermission(chatsModelId, 'view');
@@ -144,7 +151,8 @@ export default function SalesWorkspace() {
     const fullAccess: Record<string, boolean> = { ...access, settings: canSettings };
     // The simple view shows My Work, Sales kit and WhatsApp; access is unchanged.
     if (fieldRep) for (const key of Object.keys(access)) if (!FIELD_SECTIONS.includes(key)) access[key] = false;
-    const visible = useMemo(() => sections.filter(s => s.key === 'settings' ? canSettings && !fieldRep : access[s.key]), [canWork, canClients, canKit, canDeals, canBrokers, canCommissions, canCollections, canWhatsApp, canOverview, canSettings, fieldRep]);
+    const visible = useMemo(() => sections.filter(s => s.key === 'settings' ? canSettings && !fieldRep : access[s.key])
+        .map(s => (s.key === 'overview' && overviewName ? { ...s, ...overviewName } : s)), [canWork, canClients, canKit, canDeals, canBrokers, canCommissions, canCollections, canWhatsApp, canOverview, canSettings, fieldRep, overviewName?.ar]);
     // /sales-workspace/whatsapp/:recordId is an open conversation in the WhatsApp section.
     const requested = params.section ?? (params.recordId ? 'whatsapp' : undefined);
     // The dashboards moved to the home page (owner, 2026-10-20); old links open it.

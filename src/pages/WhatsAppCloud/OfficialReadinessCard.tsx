@@ -132,4 +132,3 @@ function SettingName({ name, t }: { name: string; t: T }) {
     </button>
   </li>;
 }
-

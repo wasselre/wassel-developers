@@ -388,3 +388,33 @@ describe('tenant-aware order callbacks', () => {
     });
   });
 });
+
+describe('Wassel-line limits pushed from Wassel HQ', () => {
+  beforeEach(() => { vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_KEY', key); });
+  const limits = { new_contact_daily_cap: 12, gentle_period_days: 14, gentle_new_contact_daily_cap: 5, project_sends_per_hour: 10, included_proxy_gb: 5, grace_days: 7 };
+  const push = { event_id: 'caps:alpha:4', action: 'line_caps', version: 4, caps: { client: limits, numbers: [{ phone_e164: '+966551234567', caps: limits }] } };
+
+  it('stores signed limits through the service-only apply function', async () => {
+    f.serviceRpc.mockResolvedValue({ data: { applied: true, version: 4, numbers: 1 }, error: null });
+    const response = await callbackHandler(callback(push));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, applied: true, version: 4 });
+    expect(f.serviceRpc).toHaveBeenCalledWith('app_whatsapp_line_caps_apply', { p_version: 4, p_caps: push.caps });
+    expect(f.scopedRpc).not.toHaveBeenCalled();
+  });
+
+  it('refuses unsigned or malformed limits before the database', async () => {
+    expect((await callbackHandler(callback(push, undefined, '0'.repeat(64)))).status).toBe(401);
+    expect((await callbackHandler(callback({ ...push, version: 0 }))).status).toBe(400);
+    expect((await callbackHandler(callback({ ...push, version: '4' }))).status).toBe(400);
+    expect((await callbackHandler(callback({ ...push, caps: [] }))).status).toBe(400);
+    expect(f.serviceRpc).not.toHaveBeenCalled();
+  });
+
+  it('answers 422 for limits the database refuses, without echoing them', async () => {
+    f.serviceRpc.mockResolvedValue({ data: null, error: { code: 'WS422', message: 'invalid_caps' } });
+    const response = await callbackHandler(callback(push));
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ error: 'Invalid line limits.' });
+  });
+});

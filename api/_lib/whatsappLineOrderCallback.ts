@@ -37,6 +37,26 @@ export async function validLineServiceSignature(
   }
 }
 
+/**
+ * Wassel-line limits pushed by the line service from Wassel HQ (docs/whatsapp/line-orders.md, "Limits from
+ * Wassel HQ"). Signed like every callback; the database keeps only a newer version, so a retry changes nothing.
+ * No person calls this, so it checks no workspace permission: the signature is the access check.
+ */
+async function applyLineCaps(eventId: string, input: Record<string, unknown>): Promise<Response> {
+  const version = input.version;
+  const caps = input.caps;
+  if (!eventId || eventId.length > 200 || typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1
+    || !caps || typeof caps !== 'object' || Array.isArray(caps)) {
+    return jsonError(400, 'Invalid line limits.');
+  }
+  const service = makeServiceClient('api:whatsapp-line-caps');
+  if (!service) return jsonError(500, 'Server database settings are missing.');
+  const { data, error } = await service.rpc('app_whatsapp_line_caps_apply', { p_version: version, p_caps: caps });
+  if (error) return jsonError(error.code === 'WS422' ? 422 : error.code === 'WS404' ? 404 : 500, error.code === 'WS422' ? 'Invalid line limits.' : 'The line limits could not be stored.');
+  const result = (data ?? {}) as { applied?: boolean; version?: number };
+  return jsonOk({ ok: true, applied: result.applied === true, version: result.version ?? version });
+}
+
 export async function handleWhatsAppLineOrderCallback(req: Request): Promise<Response> {
   if (req.method !== 'POST') return jsonError(405, 'POST required.');
   if (Number(req.headers.get('content-length') ?? 0) > MAX_CALLBACK_BODY) return jsonError(413, 'Request too large.');
@@ -64,6 +84,7 @@ export async function handleWhatsAppLineOrderCallback(req: Request): Promise<Res
       return jsonError(500, 'The gateway pairing code could not be requested.');
     }
   }
+  if (input.action === 'line_caps') return applyLineCaps(eventId, input);
   if (!eventId || eventId.length > 200 || !UUID.test(orderId) || !isWhatsAppLineOrderState(input.state)) return jsonError(400, 'Invalid callback event.');
   if (!detail || typeof detail !== 'object' || Array.isArray(detail)) return jsonError(400, 'detail must be an object.');
   const service = makeServiceClient('api:whatsapp-line-order-callback');

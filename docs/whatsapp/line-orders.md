@@ -2,6 +2,8 @@
 
 This is the line-order path in Settings → WhatsApp → **Add a line**. It covers new line orders; the existing connection and activation screens still own pairing and activating a registered line. Migrations `20261112700000_whatsapp_line_orders.sql` and `20261112700100_whatsapp_usage.sql` add the company-database tables and functions.
 
+**Automatic setup (Sales V1 S3).** When the line service runs an order on automation (`code_entry: app`), the client types WhatsApp's SMS code (and the two-step PIN, if asked) in this screen and the line service types it on the cloud phone; a Wassel person steps in only when the automation stops, and the order then shows `needs_help` with the step it stopped at. See "Automatic setup" below. Without automation the first version stays **person-assisted**:
+
 The first version is **person-assisted**. Code switches allow the order API and its signed callback, but each company's `app_whatsapp_line_service_settings.ordering_enabled` starts as `false`. Wassel enables ordering only after provisioning that company. If the line service has no server URL or key, an order is still created and moves straight to `needs_help`; a Wassel person finishes the setup and contacts the customer.
 
 ## The two lines
@@ -66,6 +68,21 @@ Codes and PINs are exactly six digits, are checked against the order's current s
 
 WebCrypto verifies the signature in constant time. Missing, malformed, stale or incorrect authentication gets 401 before JSON processing or database work. Valid replays get 200 with the unchanged current row. The callback is listed as a signed webhook in `scripts/product/check-access.mjs`; it has no workspace-permission check because no person calls it.
 
+## Automatic setup (Sales V1 S3)
+
+The line service (`control/whatsapp/lineService/`) taps the phone with no person in the loop, through DuoPlus's device-control API (`docs/whatsapp/providers/duoplus.md`, "AI-controlled cloud phone"): reserve a stock phone and power it on within the configured price ceiling, open WhatsApp Business, enter the number, then — once the client types the SMS code here — type the code, the PIN if asked, the business profile, open Linked devices and type the gateway's pairing code. The company moves the order to `live` itself when the gateway reports WORKING.
+
+- **What the client sees:** in `waiting_for_code` the code box says the cloud phone enters the code for them; `code_checking` says the phone is entering it. `wrong_code` and `code_expired` show no code box (the line service moves straight back to `waiting_for_code`, resending the SMS for an expired code); the third wrong code goes to a person.
+- **When automation stops** (a screen it does not know, WhatsApp asking for an update or to wait, no stock phone, no power allowed, a lost answer from the phone), the line service sets its own queue to `assisted`, keeps the step and screen on its order (`wa_line_service_orders.automation.help`) and sends `needs_help` with `reason: automation:<step>:<why>` and `code_entry: person`. The client's screen names the step in plain words ("The automatic setup stopped while entering your number in WhatsApp") and says a Wassel person will contact them; it never shows the raw reason. Wassel HQ lists these orders (`hq_wa_lines_needing_help`, `whatsapp.ops.view`).
+- **Codes and PINs** still pass once: the company forwards them to `POST /v1/line-orders/<uuid>/(code|pin)`, the line service answers at once and types them in the background, and stores only their arrival time.
+- **Built to the published DuoPlus spec, not observed live.** Every WhatsApp Business screen label and resource id is marked "ASSUMED — confirm with DuoPlus" in `lineService/screens.mjs`; the tests replay synthetic scripts (`lineService/fixtures/scripts.mjs`), not recordings. Recordings from a real DuoPlus phone need a DuoPlus account (owner step).
+
+## Limits from Wassel HQ
+
+Wassel HQ sets each Wassel-line limit once for every client, with an override per client and per number (`hq_wa_caps`, `hq_wa_caps_set` on `wd-control`, permissions `whatsapp.caps.view` / `whatsapp.caps.manage`): daily new contacts, the gentle period and its cap, project sends per hour, included proxy GB and grace days. The effective value is the number's, else the client's, else the global one.
+
+The line service pushes a client's effective limits to that client's app through the signed callback above: `{event_id, action: 'line_caps', version, caps: {client, numbers: [{phone_e164, caps}]}}`. `app_whatsapp_line_caps_apply` (service role only, migration `20261116800000_whatsapp_line_caps.sql`) keeps only a newer version: the company values go to `app_whatsapp_line_service_settings` (with the new `project_sends_per_hour`), and each number that has its own values gets a row of `app_whatsapp_line_caps`. `app_private.wa_line_caps(session)` answers a line's limits (its number's row, else the company's); the new-contact gate (`wa_agent_new_contact_cap`) and the project-send limit (`app_project_send_prepare`, 30 an hour until HQ says otherwise) read it. The order list returns each ordered number's own limits as `line_caps`, and the screen shows "Limits for this line" under the selected order. No person calls the push, so it has no workspace permission: the signature is its access check, as for every line-service callback; reading the limits follows the order list's permissions.
+
 ## Wallet boundary
 
 Only the SQL adapter in `app_private` calls the wallet, and `api/_lib/whatsappBilling.ts` is the only TypeScript module containing the WhatsApp item and meter keys. The adapter detects the contract-v1 functions with `to_regprocedure` and calls them dynamically:
@@ -86,7 +103,7 @@ Sending pauses only when the wallet marks the line's subscription `paused` (afte
 
 The service role calls `app_whatsapp_usage_record` for each provider reading. Its upsert adds counts, proxy GB and any supplied cost to the existing day; a null cost leaves the previous cost unchanged. `app_whatsapp_usage_month(p_month)` returns per-line and whole-month aggregates for the calendar month containing the supplied date, behind `whatsapp.usage.view`.
 
-The company service-settings row also carries the owner-approved defaults for new-contact caps, the gentle period, included proxy GB and grace days. They are configuration for the line service; this task does not add a sending pause or a new worker.
+The company service-settings row also carries the owner-approved defaults for new-contact caps, the gentle period, included proxy GB and grace days. Wassel HQ now sets them (see "Limits from Wassel HQ"); until the first push these defaults apply.
 
 ## Onboarding
 
@@ -107,6 +124,9 @@ The optional first-run item is `whatsapp_line`, in the Technical workspace at so
 - `npx vitest run api/_lib/whatsappLineOrderDatabase.test.ts` applies both real migrations to disposable PGlite and checks permissions, transitions, replay, wallet absence/shadow/refusal, subscription activation/end, risk acceptance, phone uniqueness, editions and usage.
 - `npx vitest run api/_lib/__tests__/whatsappLineOrderRoutes.test.ts` checks route permissions, callback authentication and replay, assisted setup, and code/PIN redaction with all I/O mocked.
 - `npx vitest run src/lib/isolation/whatsappLineService.test.ts` checks the route and exact egress allowlists.
-- `npx vitest run src/pages/Settings/components/WhatsAppAddLinePanel.render.test.tsx` covers every state in both languages, a 360px layout, risk and price wording, permissions, five-second polling, and no storage write for a code or PIN.
+- `npx vitest run src/pages/Settings/components/WhatsAppAddLinePanel.render.test.tsx` covers every state in both languages, a 360px layout, risk and price wording, permissions, five-second polling, no storage write for a code or PIN, the automatic-setup wording, the stopped step and the line's limits.
+- `npx vitest run api/_lib/whatsappLineCaps.database.test.ts` applies the limits migration to PGlite: versions, number-then-company limits, the new-contact gate, the order list and the project-send limit.
+- `node --test control/whatsapp/` covers the DuoPlus device-control client, the scripted-phone automation, hand-overs, and the HQ limits on the real control chain.
+- `node scripts/product/rendered/whatsapp-line-order.mjs` opens `whatsapp-line-order-preview.html` at 360, 390 and 1366 px in Arabic and English.
 
 Live provider provisioning, Meta approval and the wallet migration's final price-list shape are external prerequisites; these tests use synthetic stubs and make no network calls.

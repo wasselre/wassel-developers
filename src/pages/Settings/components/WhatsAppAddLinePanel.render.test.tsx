@@ -301,3 +301,49 @@ describe('review round 1 corrections', () => {
     expect(out).toContain('includes the cloud phone and 5 GB of data a month');
   });
 });
+
+describe('automatic setup (Sales V1 S3)', () => {
+  it('asks the client for the SMS code and says the cloud phone enters it', () => {
+    const out = html(order('waiting_for_code'));
+    expect(out).toContain('Type it below and the cloud phone enters it in WhatsApp for you.');
+    expect(out).not.toContain('A Wassel person will call you');
+    f.language = 'ar';
+    expect(html(order('waiting_for_code'))).toContain('وسيُدخله الهاتف السحابي في واتساب نيابةً عنك');
+  });
+
+  it('shows no code box while WhatsApp is between codes, and says what happens next', () => {
+    for (const state of ['wrong_code', 'code_expired', 'code_checking'] as const) {
+      expect(html(order(state, 1))).not.toContain('aria-label="WhatsApp code"');
+    }
+    expect(html(order('wrong_code', 1))).toContain('type the code again when the code box appears');
+    expect(html(order('code_expired'))).toContain('The cloud phone is asking WhatsApp for a new one');
+    expect(html(order('code_checking'))).toContain('The cloud phone is entering the code in WhatsApp now.');
+  });
+
+  it('names the step where the automation stopped when a Wassel person takes over', () => {
+    const helped = { ...order('needs_help'), code_entry: 'person' as const, failure_reason: 'automation:enter_number:unexpected_screen' };
+    const out = html(helped, data(helped));
+    expect(out).toContain('The automatic setup stopped while entering your number in WhatsApp. A Wassel person is finishing it');
+    expect(out).not.toContain('unexpected_screen');
+    f.language = 'ar';
+    expect(html(helped, data(helped))).toContain('توقّف الإعداد التلقائي أثناء إدخال رقمك في واتساب');
+    const plain = { ...order('needs_help'), failure_reason: 'needs_help' };
+    expect(html(plain, data(plain))).not.toContain('stopped while');
+  });
+
+  it('shows the line’s own limits from Wassel HQ, else the company’s', () => {
+    const live = order('waiting_for_code');
+    const company = html(live, { ...data(live), settings: { ...data(live).settings, project_sends_per_hour: 30 } });
+    expect(company).toContain('Limits for this line');
+    expect(company).toMatch(/New chats a day<\/dt><dd[^>]*>20</);
+    expect(company).toContain('5 new chats a day');
+    expect(company).toMatch(/Projects sent an hour<\/dt><dd[^>]*>30</);
+    const own = { ...data(live), line_caps: { '+966555000111': { new_contact_daily_cap: 8, gentle_period_days: 7, gentle_new_contact_daily_cap: 3, project_sends_per_hour: 10, included_proxy_gb: 5, grace_days: 7 } } };
+    const out = html(live, own);
+    expect(out).toMatch(/New chats a day<\/dt><dd[^>]*>8</);
+    expect(out).toContain('First 7 days after going live');
+    expect(html(order('cancelled'))).not.toContain('Limits for this line');
+    f.language = 'ar';
+    expect(html(live, own)).toContain('حدود هذا الخط');
+  });
+});

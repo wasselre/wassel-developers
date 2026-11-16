@@ -242,4 +242,3 @@ function PreviewShell() {
 }
 
 createRoot(document.getElementById('root')!).render(<React.StrictMode><MemoryRouter initialEntries={['/settings/calling']}><PreviewShell /></MemoryRouter></React.StrictMode>);
-

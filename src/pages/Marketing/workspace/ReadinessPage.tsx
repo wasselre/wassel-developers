@@ -5,13 +5,14 @@ import { useStudio, dateText } from '../StudioWorkspace';
 import { platformName } from '../social/SocialPage';
 import { explain, type Readiness } from './api';
 import { useCanOpen, useWorkspace } from './context';
+import { number as latinNumber } from '@/components/ui/standard/format';
 
 /**
  * What can work for this company today, per platform and per action, never a row of logos.
  * Meta's switches come from the company's connection when the person may read it; otherwise the
  * page says that it cannot tell, rather than guessing either way.
  */
-const num = (ar: boolean, v: number) => new Intl.NumberFormat(ar ? 'ar-SA' : 'en-SA').format(v);
+const num = (_ar: boolean, v: number) => latinNumber(v);
 
 export type Cell = 'ready' | 'off' | 'unknown' | 'manual' | 'notify' | 'not_connected' | 'unsupported';
 export const CELL: Record<Cell, [string, string, string]> = {
@@ -44,7 +45,7 @@ export function capabilityRows(r: Readiness, publishingOn: boolean, meta: MetaCo
       cells: { read: r.meta?.imported_at ? 'ready' : 'off', prepare: 'ready', create: metaCell(meta?.workflow), publish: metaCell(meta ? meta.management && meta.spending : undefined),
         pause: metaCell(meta?.management), budget: metaCell(meta ? meta.management && meta.spending : undefined),
         targeting: r.ad_settings?.saved_audience ? 'ready' : 'off', rules: 'notify', lead_forms: 'manual' } },
-    { provider: 'instagram', ar: 'إنستغرام', en: 'Instagram', note: ['منشورات وكاروسيل وفيديو وستوري. الأرقام لأحدث ٢٥ منشورًا.', 'Posts, carousels, videos and stories. Numbers for the newest 25 posts.'], cells: social('instagram') },
+    { provider: 'instagram', ar: 'إنستغرام', en: 'Instagram', note: ['منشورات وكاروسيل وفيديو وستوري. الأرقام لأحدث 25 منشورًا.', 'Posts, carousels, videos and stories. Numbers for the newest 25 posts.'], cells: social('instagram') },
     { provider: 'tiktok', ar: 'تيك توك', en: 'TikTok', note: ['فيديو واحد أو صور. لا إعلانات مدفوعة من التطبيق.', 'One video or photos. No paid ads from the app.'], cells: social('tiktok') },
     { provider: 'snapchat', ar: 'سناب شات', en: 'Snapchat', note: ['ملف واحد للستوري. لا إعلانات مدفوعة من التطبيق.', 'One file for a story. No paid ads from the app.'], cells: social('snapchat') },
   ];

@@ -25,7 +25,8 @@ export type Funnel = Record<FunnelStep, number>;
 export const RESULT_STEPS: FunnelStep[] = ["2_contacted", "3_reached", "5_booked", "6_visited", "7_reserved"];
 
 export function formats(ar: boolean, currency: string | null) {
-  const locale = ar ? "ar-SA" : "en-US";
+  // Latin digits in Arabic too (B6.1).
+  const locale = ar ? "ar-SA-u-nu-latn" : "en-US";
   const nf = (d: number) => new Intl.NumberFormat(locale, { maximumFractionDigits: d, minimumFractionDigits: 0 });
   let money: Intl.NumberFormat;
   try { money = new Intl.NumberFormat(locale, { style: "currency", currency: currency || "SAR", maximumFractionDigits: 2, minimumFractionDigits: 2 }); }
@@ -267,7 +268,7 @@ export function AdDetails({ row, ar, f, appItems }: {
       <Group title={t("المحادثات كما تعدّها Meta", "Messaging, as Meta counts it")} items={[
         [t("محادثات بدأت", "Conversations started"), f.n(p?.conversations)], [t("تكلفة المحادثة", "Cost per conversation"), f.money(rt.cost_per_conversation)],
         [t("أول رد", "First replies"), f.n(p?.first_replies)], [t("ردّ مرتين", "Replied twice (depth 2)"), f.n(p?.depth2)],
-        [t("ردّ ٣ مرات", "Replied 3 times (depth 3)"), f.n(p?.depth3)], [t("نسبة من ردّ", "Share who replied"), f.pct(rt.reply_rate)],
+        [t("ردّ 3 مرات", "Replied 3 times (depth 3)"), f.n(p?.depth3)], [t("نسبة من ردّ", "Share who replied"), f.pct(rt.reply_rate)],
       ]} />
       <Group title={t("التفاعل", "Engagement")} items={[
         [t("تفاعل مع المنشور", "Post engagement"), f.n(p?.post_engagement)], [t("تفاعلات", "Reactions"), f.n(p?.reactions)],

@@ -205,7 +205,7 @@ export function AdLeadsPanel({ campaignId, projectId, since, ar, api = adAttribu
               ["CTR", f.pct(rt.ctr)],
               ["CPC", f.money(rt.cpc)],
               ["CPM", f.money(rt.cpm)],
-              [s.text("ردّ مرتين / ٣ مرات", "Replied 2× / 3×"), `${f.n(period?.depth2)} / ${f.n(period?.depth3)}`],
+              [s.text("ردّ مرتين / 3 مرات", "Replied 2× / 3×"), `${f.n(period?.depth2)} / ${f.n(period?.depth3)}`],
               ...RESULT_STEPS.slice(0, 2).map((k) => [stepLabel(k, s.ar), f.n(total?.[k])] as [string, string]),
             ] as [string, string][]).map(([label, value], i) => <div className="app-kpi" key={i}><label>{label}</label><strong>{value}</strong></div>)}
           </div>
@@ -323,10 +323,10 @@ export function RecentArrivals({ rows, ar }: { rows: AdLeadRow[]; ar: boolean })
   );
 }
 
-/** «قبل ٥ دقائق» / "5 minutes ago". */
+/** «قبل 5 دقائق» / "5 minutes ago". */
 export function ago(iso: string, ar: boolean): string {
   const min = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
-  const nf = new Intl.NumberFormat(ar ? "ar-SA" : "en-US");
+  const nf = new Intl.NumberFormat(ar ? "ar-SA-u-nu-latn" : "en-US");
   if (min < 1) return ar ? "الآن" : "just now";
   if (min < 60) return ar ? `قبل ${nf.format(min)} دقيقة` : `${min} min ago`;
   const h = Math.round(min / 60);

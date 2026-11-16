@@ -7,10 +7,12 @@ import { useWriterApi } from "@/lib/studioWriter/client";
 import type { FormatKey } from "@/lib/studioDesigner/core";
 import { ErrorNotice, Status, StudioEmpty, dateText, useStudio } from "../../StudioWorkspace";
 import { Field } from "../../StudioForms";
+import { ChoiceButtons } from "@/components/ui/standard/ChoiceButtons";
 import { DESIGNS, DesignerViews, StudioFilters, useAct, useLoad } from "../common";
 import { DESIGN_STEP, FORMAT_LABEL } from "./common";
 
 type Section = "work" | "approved";
+const SIZES: FormatKey[] = ["4x5", "9x16", "16x19"];
 const SECTION_OF: Record<DesignStep, Section> = { brief: "work", drawing: "work", review: "work", approved: "approved" };
 
 /**
@@ -97,14 +99,11 @@ export function DesignerHome() {
               </select>
             </Field>
             <Field full label={s.text("المقاسات", "The sizes")}>
-              <div className="dz-choices">
-                {(["4x5", "9x16", "16x19"] as FormatKey[]).map((f) => (
-                  <button key={f} type="button" className={formats.includes(f) ? "on" : ""}
-                    onClick={() => setFormats((cur) => (cur.includes(f) ? (cur.length > 1 ? cur.filter((x) => x !== f) : cur) : [...cur, f]))}>
-                    {s.ar ? FORMAT_LABEL[f]!.ar : FORMAT_LABEL[f]!.en}
-                  </button>
-                ))}
-              </div>
+              {/* The standard choice buttons: a chosen size is sand with an earth ring, never earth (B1.3, P1.2).
+                  At least one size stays chosen. */}
+              <ChoiceButtons multiple label={s.text("المقاسات", "The sizes")} value={formats}
+                options={SIZES.map((f) => ({ value: f, label: s.ar ? FORMAT_LABEL[f]!.ar : FORMAT_LABEL[f]!.en }))}
+                onChange={(next) => { if (next.length) setFormats(SIZES.filter((f) => next.includes(f))); }} />
             </Field>
           </div>
           <button className="app-btn primary" disabled={busy || !cardId || !profileId}

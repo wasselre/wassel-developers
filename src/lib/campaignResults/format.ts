@@ -71,7 +71,8 @@ const number = (v: number | string | null | undefined): number | null => {
 export function moneyText(v: number | string | null | undefined, currency: string | null, isAr: boolean): string | null {
   const n = number(v);
   if (n === null) return null;
-  const amount = new Intl.NumberFormat(isAr ? 'ar-SA' : 'en-US', { maximumFractionDigits: 2 }).format(n);
+  // Latin digits in both languages (B6.1).
+  const amount = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(n);
   const unit = currency === 'SAR' || !currency ? (isAr ? 'ريال' : 'SAR') : currency;
   return `${amount} ${unit}`;
 }

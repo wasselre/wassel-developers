@@ -65,6 +65,9 @@ export function DesignLearnPage() {
       await examples.reload();
     }, s.text("أُضيفت التصاميم.", "Designs added."));
   };
+  // One main button per state (P1.2): uploading until there are three designs, then the reading, then drafting the profiles.
+  const enough = (examples.data?.length ?? 0) >= 3;
+  const typesReady = r?.status === "types_ready";
   return (
     <>
       <Link className="app-back" to="/m/studio/designer/profiles">
@@ -85,7 +88,7 @@ export function DesignLearnPage() {
         </div>
         {canMake && (
           <div className="app-meta-row">
-            <label className={`app-btn primary ${busy ? "disabled" : ""}`}>
+            <label className={`app-btn ${enough ? "" : "primary"} ${busy ? "disabled" : ""}`}>
               <Upload size={15} />{s.text("ارفع صور تصاميم", "Upload design images")}
               <input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden disabled={busy} onChange={(e) => { upload(e.target.files); e.target.value = ""; }} />
             </label>
@@ -103,7 +106,7 @@ export function DesignLearnPage() {
           ))}
         </div>
         {canMake && (
-          <button className="app-btn primary" disabled={busy || reading || off || (examples.data?.length ?? 0) < 3} title={off ? offText : undefined}
+          <button className={`app-btn ${enough && !typesReady ? "primary" : ""}`} disabled={busy || reading || off || !enough} title={off ? offText : undefined}
             onClick={() => void (async () => {
               // One reading call per design, and one to find the types.
               const n = (examples.data?.length ?? 0) + 1;

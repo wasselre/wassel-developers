@@ -12,8 +12,9 @@ import { useCanOpen, useWorkspace } from './context';
 import { counted, WORDS } from './facts';
 import { tabDestination, visibleTabs } from './nav';
 import { resultsByProject, type ProjectResult } from './results';
+import { number as latinNumber } from '@/components/ui/standard/format';
 
-const n = (ar: boolean, v: number) => new Intl.NumberFormat(ar ? 'ar-SA' : 'en-SA').format(v);
+const n = (_ar: boolean, v: number) => latinNumber(v);
 
 interface Waiting { key: string; icon: ReactNode; tone: string; label: string; to: string; count: number; mine: boolean; who?: string }
 
@@ -115,7 +116,7 @@ export function HomePage() {
     { key: 'posts', icon: <Send size={18} />, tone: 'warning', count: attentionPosts.length, to: s.href('/m/publishing'), mine: canSchedule,
       label: text('منشورات تحتاج انتباهًا', 'Posts that need attention'), who: text('يتابعها من يملك صلاحية الجدولة', 'Someone who can schedule posts follows them up') },
     { key: 'notices', icon: <BellRing size={18} />, tone: 'info', count: notices.length, to: noticeRules.size === 1 ? s.href(`/m/rules/${notices[0]!.rule_id}`) : s.href('/m/rules'), mine: true,
-      label: text('تنبيهات القواعد التي وصلتك في آخر ٧ أيام', 'Rule notices sent to you in the last 7 days') },
+      label: text('تنبيهات القواعد التي وصلتك في آخر 7 أيام', 'Rule notices sent to you in the last 7 days') },
   ].filter((x) => x.count > 0);
   const forMe = waiting.filter((x) => x.mine);
   const others = waiting.filter((x) => !x.mine);
@@ -207,8 +208,8 @@ function Journey({ id, name, summary, canFacts, result }: { id: string; name: st
     ? <Link key={key} className="mw-step" to={to}><span className="mw-step-label">{label}</span><span className="mw-step-body">{body}</span></Link>
     : <div key={key} className="mw-step plain"><span className="mw-step-label">{label}</span><span className="mw-step-body">{body}</span></div>;
   const resultsBody = result === undefined ? text('العملاء والزيارات والحجوزات', 'Clients, visits, reservations')
-    : result === null ? text('لا نتائج حملات في آخر ٩٠ يومًا', 'No campaign results in the last 90 days')
-      : text(`${n(true, result.arrivals ?? 0)} وصلوا · حجوزات موقّعة: ${n(true, result.signed)} · ٩٠ يومًا`, `${result.arrivals ?? 0} arrived · ${result.signed} signed · 90 days`);
+    : result === null ? text('لا نتائج حملات في آخر 90 يومًا', 'No campaign results in the last 90 days')
+      : text(`${n(true, result.arrivals ?? 0)} وصلوا · حجوزات موقّعة: ${n(true, result.signed)} · 90 يومًا`, `${result.arrivals ?? 0} arrived · ${result.signed} signed · 90 days`);
   return (
     <article className="mw-journey">
       <header>{canOpen(`/m/projects/${id}`) ? <Link to={`/m/projects/${id}`} className="mw-journey-name">{name}</Link> : <span className="mw-journey-name">{name}</span>}</header>

@@ -112,7 +112,7 @@ describe('facts as a developer reads them', () => {
     expect(factValue('price', { min: 900000, max: 900000 }, false)).toBe('900,000 SAR');
     expect(factValue('area', { min: 120, max: 210 }, false)).toBe('120 – 210 m²');
     expect(factValue('down_payment_percent', 10, false)).toBe('10%');
-    expect(factValue('down_payment_percent', '10', true)).toBe('١٠٪');
+    expect(factValue('down_payment_percent', '10', true)).toBe('10%');
     expect(factValue('price', null, false)).toBe('—');
     expect(factValue('sold_out', true, true)).toBe('نعم');
     expect(factValue('unit_types', ['شقة', 'فيلا'], true)).toBe('شقة، فيلا');
@@ -124,9 +124,9 @@ describe('facts as a developer reads them', () => {
   });
   it('writes a rule condition in words', () => {
     expect(conditionText({ metric: 'cost_per_conversation', op: '>', value: 40 }, 7, false)).toBe('Cost per conversation above SAR 40 over the last 7 days');
-    expect(conditionText({ metric: 'cost_per_conversation', op: '>', value: 40 }, 14, true)).toBe('تكلفة المحادثة أكثر من ٤٠ ر.س خلال آخر ١٤ يومًا');
-    expect(conditionText({ metric: 'conversations', op: '<', value: 3 }, 7, true)).toBe('المحادثات أقل من ٣ خلال آخر ٧ أيام');
-    expect(conditionText({ metric: 'ctr', op: '<', value: 1 }, 2, true)).toBe('نسبة النقر ٪ أقل من ١٪ خلال آخر يومين');
+    expect(conditionText({ metric: 'cost_per_conversation', op: '>', value: 40 }, 14, true)).toBe('تكلفة المحادثة أكثر من 40 ر.س خلال آخر 14 يومًا');
+    expect(conditionText({ metric: 'conversations', op: '<', value: 3 }, 7, true)).toBe('المحادثات أقل من 3 خلال آخر 7 أيام');
+    expect(conditionText({ metric: 'ctr', op: '<', value: 1 }, 2, true)).toBe('نسبة النقر % أقل من 1% خلال آخر يومين');
   });
   it('explains a refusal in the screen’s language', () => {
     expect(explain(new Error('MARKETING:FACTS_CHANGED Launch post'), false)).toContain('facts changed');
@@ -141,8 +141,8 @@ describe('facts as a developer reads them', () => {
     expect(needsReload(new Error('permission_required: x'))).toBe(false);
   });
   it('counts the way Arabic says them, and reads facts in a fixed order', () => {
-    expect([1, 2, 7, 10, 11, 14, 100].map((v) => counted(true, v, WORDS.unit))).toEqual(['وحدة واحدة', 'وحدتان', '٧ وحدات', '١٠ وحدات', '١١ وحدة', '١٤ وحدة', '١٠٠ وحدة']);
-    expect(counted(true, 14, WORDS.day)).toBe('١٤ يومًا');
+    expect([1, 2, 7, 10, 11, 14, 100].map((v) => counted(true, v, WORDS.unit))).toEqual(['وحدة واحدة', 'وحدتان', '7 وحدات', '10 وحدات', '11 وحدة', '14 وحدة', '100 وحدة']);
+    expect(counted(true, 14, WORDS.day)).toBe('14 يومًا');
     expect([counted(false, 1, WORDS.campaign), counted(false, 3, WORDS.campaign)]).toEqual(['1 campaign', '3 campaigns']);
     expect(orderFacts(['price', 'zzz_new', 'project_name', 'area', 'price'])).toEqual(['project_name', 'price', 'area', 'zzz_new']);
   });

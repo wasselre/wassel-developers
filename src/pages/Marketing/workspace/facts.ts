@@ -1,5 +1,6 @@
 import { formatDate } from '@/components/ui/standard/dates';
 import type { FactChange, Freshness, FreshnessState, RuleCondition, RuleMetric } from './api';
+import { number as latinNumber } from '@/components/ui/standard/format';
 
 /** Riyadh's calendar day of an instant, as YYYY-MM-DD. */
 export function riyadhDay(iso: string | null | undefined): string | null {
@@ -27,12 +28,12 @@ export function monthWeeks(year: number, month: number): string[][] {
   return weeks;
 }
 
-const number = (ar: boolean, value: number) => new Intl.NumberFormat(ar ? 'ar-SA' : 'en-SA', { maximumFractionDigits: 2 }).format(value);
+const number = (_ar: boolean, value: number) => latinNumber(value, 2);
 
 /**
  * A count with its noun, as Arabic says it: one and two have their own words, 3 to 10 take the
  * plural, 11 to 99 the singular in the accusative, 100 and more the singular. English: one or many.
- *   counted(true, 7, ARABIC.unit) → "٧ وحدات"; counted(true, 14, ARABIC.day) → "١٤ يومًا".
+ *   counted(true, 7, ARABIC.unit) → "7 وحدات"; counted(true, 14, ARABIC.day) → "14 يومًا".
  */
 export interface Counted { one: string; two: string; few: string; many: string; hundred?: string; en: [string, string] }
 export function counted(ar: boolean, n: number, w: Counted): string {
@@ -98,7 +99,7 @@ export function factValue(key: string, value: unknown, ar: boolean): string {
     return JSON.stringify(value);
   }
   if (Array.isArray(value)) return value.map((v) => (typeof v === 'string' ? v : JSON.stringify(v))).join(ar ? '، ' : ', ');
-  const percent = ar ? '٪' : '%';
+  const percent = '%';
   if (typeof value === 'number') return PERCENT_KEYS.has(key) ? `${number(ar, value)}${percent}` : `${number(ar, value)}${unit}`;
   if (PERCENT_KEYS.has(key) && /^[0-9.]+$/.test(String(value))) return `${number(ar, Number(value))}${percent}`;
   return String(value);
@@ -121,7 +122,7 @@ export const blocksRelease = (f: Freshness | undefined) => f?.state === 'stale' 
 
 export const METRIC_LABELS: Record<RuleMetric, [string, string]> = {
   spend: ['الإنفاق', 'Spend'], impressions: ['مرات الظهور', 'Impressions'], link_clicks: ['النقرات على الرابط', 'Link clicks'],
-  ctr: ['نسبة النقر ٪', 'Click-through %'], conversations: ['المحادثات', 'Conversations'],
+  ctr: ['نسبة النقر %', 'Click-through %'], conversations: ['المحادثات', 'Conversations'],
   cost_per_conversation: ['تكلفة المحادثة', 'Cost per conversation'], leads: ['من وصلوا من الإعلان', 'People who came from the ad'],
   cost_per_lead: ['تكلفة من وصل من الإعلان', 'Cost per person who came'],
 };
@@ -131,10 +132,10 @@ export const MONEY_METRICS = new Set<RuleMetric>(['spend', 'cost_per_conversatio
 /** A rule metric's value as it reads: riyals for money, a percent for click-through, a count otherwise. */
 export function metricValue(metric: string, value: number, ar: boolean): string {
   if (MONEY_METRICS.has(metric as RuleMetric)) {
-    const amount = new Intl.NumberFormat(ar ? 'ar-SA' : 'en-SA', { minimumFractionDigits: Number.isInteger(value) ? 0 : 2, maximumFractionDigits: 2 }).format(value);
+    const amount = new Intl.NumberFormat('en-US', { minimumFractionDigits: Number.isInteger(value) ? 0 : 2, maximumFractionDigits: 2 }).format(value);
     return ar ? `${amount} ر.س` : `SAR ${amount}`;
   }
-  if (metric === 'ctr') return `${number(ar, value)}${ar ? '٪' : '%'}`;
+  if (metric === 'ctr') return `${number(ar, value)}%`;
   return number(ar, value);
 }
 

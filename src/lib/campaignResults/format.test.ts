@@ -20,6 +20,7 @@ describe('saying the report\'s numbers', () => {
 
   it('writes money in the account\'s currency', () => {
     expect(moneyText(1234.5, 'USD', false)).toBe('1,234.5 USD');
+    expect(moneyText(1234.5, 'SAR', true)).toBe('1,234.5 ريال');
     expect(moneyText(null, 'SAR', false)).toBeNull();
     expect(moneyText('x', 'SAR', false)).toBeNull();
   });

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
 import { FilterChip } from "@/components/ui/standard/Chips";
 import { Num } from "@/components/ui/standard/Num";
+import { number } from "@/components/ui/standard/format";
 import { useNarrowScreen } from "@/components/ui/standard/responsive";
 import { writerErrorText } from "@/lib/studioWriter/client";
 import { useAppStore } from "@/stores/appStore";
@@ -135,4 +136,4 @@ export function useAct() {
   return { busy, run };
 }
 
-export const usd = (v: number | null | undefined, ar: boolean) => (v == null ? "—" : ar ? `${(Math.round(v * 100) / 100).toLocaleString("ar-SA")} دولار` : `$${(Math.round(v * 100) / 100).toFixed(2)}`);
+export const usd = (v: number | null | undefined, ar: boolean) => (v == null ? "—" : ar ? `${number(Math.round(v * 100) / 100)} دولار` : `$${(Math.round(v * 100) / 100).toFixed(2)}`);

@@ -20,9 +20,9 @@ export const DESIGN_STEP: Record<DesignStep, { ar: string; en: string; tone: str
 };
 
 export const FORMAT_LABEL: Record<string, { ar: string; en: string }> = {
-  "4x5": { ar: "منشور ٤:٥", en: "Post 4:5" },
-  "9x16": { ar: "عمودي ٩:١٦", en: "Vertical 9:16" },
-  "16x19": { ar: "إعلان ١٦:١٩", en: "Ad 16:19" },
+  "4x5": { ar: "منشور 4:5", en: "Post 4:5" },
+  "9x16": { ar: "عمودي 9:16", en: "Vertical 9:16" },
+  "16x19": { ar: "إعلان 16:19", en: "Ad 16:19" },
 };
 
 /** One drawn picture with what the checks said about it. */

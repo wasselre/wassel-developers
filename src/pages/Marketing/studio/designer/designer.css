@@ -1,7 +1,7 @@
 /* The Studio designer: tiles of drawn pictures, the settings editor and its lists. */
 .dz-nav { margin-top: -6px; }
 .dz-nav a { padding: 6px 12px; min-height: 36px; border-radius: 999px; font-size: 12.5px; font-weight: 700; color: var(--app-earth); background: #fff; border: 1px solid var(--app-line); display: inline-flex; align-items: center; text-decoration: none; }
-.dz-nav a.on { background: var(--app-earth); border-color: var(--app-earth); color: #fff; }
+.dz-nav a.on { background: var(--app-sand); border-color: var(--app-earth); box-shadow: inset 0 0 0 1px var(--app-earth); color: var(--app-earth); }
 
 .dz-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; margin: 12px 0 16px; align-items: start; }
 .dz-tile { margin: 0; display: grid; gap: 6px; background: #fff; border: 1px solid var(--app-line); border-radius: 12px; padding: 8px; min-width: 0; }
@@ -39,7 +39,8 @@
 .dz-row { display: grid; gap: 6px; padding: 8px 0; border-top: 1px solid var(--app-line); font-size: 13px; }
 .dz-choices { display: flex; flex-wrap: wrap; gap: 6px; }
 .dz-choices button { padding: 5px 10px; min-height: 32px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--app-earth); background: #fff; border: 1px solid var(--app-line); }
-.dz-choices button.on { background: var(--app-earth); border-color: var(--app-earth); color: #fff; }
+/* Chosen: sand with an earth ring, as the standard choice buttons; earth fills only the main button (B1.3, P1.2). */
+.dz-choices button.on { background: var(--app-sand); border-color: var(--app-earth); box-shadow: inset 0 0 0 1px var(--app-earth); color: var(--app-earth); }
 .dz-choices button:disabled { opacity: .55; }
 .dz-range { display: flex; gap: 10px; align-items: center; }
 .dz-range input { flex: 1; min-width: 0; }

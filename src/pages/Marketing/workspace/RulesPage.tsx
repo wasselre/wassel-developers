@@ -7,8 +7,9 @@ import { explain, needsReload, RULE_METRICS, type Person, type Rule, type RuleCo
 import { useWorkspace } from './context';
 import { METRIC_LABELS, conditionText, counted, metricValue, WORDS } from './facts';
 import { createRequestOwner, type RequestTicket } from './requestIdentity';
+import { number as latinNumber } from '@/components/ui/standard/format';
 
-const n = (ar: boolean, v: number) => new Intl.NumberFormat(ar ? 'ar-SA' : 'en-SA', { maximumFractionDigits: 2 }).format(v);
+const n = (_ar: boolean, v: number) => latinNumber(v, 2);
 const LEVELS: [RuleLevel, string, string][] = [['campaign', 'الحملات', 'Campaigns'], ['adset', 'المجموعات الإعلانية', 'Ad sets'], ['ad', 'الإعلانات', 'Ads']];
 const SKIP: Record<string, [string, string]> = {
   data_not_imported: ['لم يُفحص: أرقام ميتا لم تُستورد بعد. استورد أرقام ميتا («تحديث الآن» في الحملات) ثم افحص مرة أخرى.', 'Not checked: Meta’s numbers have never been imported. Import Meta’s numbers (Refresh now on Campaigns), then check again.'],
@@ -107,7 +108,7 @@ export function RulesPage() {
         <button type="button" className="app-btn" disabled={busy !== null || reading} onClick={() => void load()}>{text('أعد المحاولة', 'Try again')}</button>
       </div>}
       {reading && <p className="app-muted" role="status">{text('جارٍ تحميل القواعد…', 'Loading rules…')}</p>}
-      {rules && rules.length === 0 && <div className="app-empty"><h3>{text('لا قواعد بعد', 'No rules yet')}</h3><p>{text('مثال: نبّهني إذا تجاوزت تكلفة المحادثة ٥٠ ريالًا خلال أسبوع لحملة أنفقت ٢٠٠ ريال على الأقل.', 'Example: tell me when a campaign that spent at least SAR 200 pays more than SAR 50 per conversation over a week.')}</p></div>}
+      {rules && rules.length === 0 && <div className="app-empty"><h3>{text('لا قواعد بعد', 'No rules yet')}</h3><p>{text('مثال: نبّهني إذا تجاوزت تكلفة المحادثة 50 ريالًا خلال أسبوع لحملة أنفقت 200 ريال على الأقل.', 'Example: tell me when a campaign that spent at least SAR 200 pays more than SAR 50 per conversation over a week.')}</p></div>}
       {rules && rules.length > 0 && (
         <ul className="mw-rules">
           {rules.map((r) => {

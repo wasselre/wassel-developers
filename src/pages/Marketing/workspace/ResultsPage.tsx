@@ -11,9 +11,11 @@ import { explain } from './api';
 import { useCanOpen, useWorkspace } from './context';
 import { resultsByProject, type ProjectResult } from './results';
 import { createRequestOwner } from './requestIdentity';
+import { number as latinNumber } from '@/components/ui/standard/format';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 
 const PERIODS = [30, 90, 180];
-const n = (ar: boolean, v: number) => new Intl.NumberFormat(ar ? 'ar-SA' : 'en-SA').format(v);
+const n = (_ar: boolean, v: number) => latinNumber(v);
 
 /** /m/results: per project, what the campaigns brought, read from the cost per reservation report. */
 export function ResultsPage() {
@@ -68,8 +70,10 @@ export function ResultsPage() {
           'كل رقم هنا من سجلات المبيعات: من وصل من الحملة، ومن زار، ومن وقّع حجزًا، ومن ألغى، ومن اشترى. الإنفاق من أرقام ميتا المستوردة؛ ما لم يُستورد يبقى غير معروف ولا يصبح صفرًا.',
           'Every number here comes from Sales records: who arrived from a campaign, who visited, who signed a reservation, who cancelled and who bought. Spend is Meta’s imported numbers; what was never imported stays unknown and never becomes zero.')}</p>
       </div>
-      <div className="mw-periods" role="group" aria-label={text('الفترة', 'Period')}>
-        {PERIODS.map((d) => <button key={d} className={`app-btn ${d === days ? 'primary' : ''}`} aria-pressed={d === days} onClick={() => setDays(d)}>{text(`آخر ${n(true, d)} يومًا`, `Last ${d} days`)}</button>)}
+      {/* The standard choice buttons: the open period is sand with an earth ring, never the main button's earth (B1.3, P1.2). */}
+      <div className="mw-periods">
+        <ChoiceButtons label={text('الفترة', 'Period')} value={String(days)} onChange={(v) => setDays(Number(v))}
+          options={PERIODS.map((d) => ({ value: String(d), label: text(`آخر ${n(true, d)} يومًا`, `Last ${d} days`) }))} />
       </div>
       {!canReport ? (
         <p className="app-notice">{text('رؤية تكلفة الحجز تحتاج صلاحية تقرير التكلفة. نتائج المنشورات متاحة في السوشال.', 'Seeing cost per reservation needs the cost report permission. Post results are under Social.')} <Link to="/m/social/results">{text('نتائج المنشورات', 'Post results')}</Link></p>

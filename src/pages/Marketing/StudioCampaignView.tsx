@@ -182,7 +182,7 @@ export function CampaignLive({ campaignId, projectId, ar, apis = campaignApis, c
 }
 
 const PERIOD: Record<CampaignPeriod, [string, string]> = {
-  all: ["Since start", "منذ البداية"], today: ["Today", "اليوم"], yesterday: ["Yesterday", "أمس"], "7d": ["Last 7 days", "آخر ٧ أيام"], "30d": ["Last 30 days", "آخر ٣٠ يوماً"],
+  all: ["Since start", "منذ البداية"], today: ["Today", "اليوم"], yesterday: ["Yesterday", "أمس"], "7d": ["Last 7 days", "آخر 7 أيام"], "30d": ["Last 30 days", "آخر 30 يومًا"],
 };
 const periodLabel = (p: CampaignPeriod, ar: boolean) => PERIOD[p][ar ? 1 : 0];
 
@@ -257,7 +257,7 @@ function Results({ d, view, period, ar, f }: { d: Numbers; view: ReturnType<type
     [t("الوصول", "Reach"), f.n(reach), period === "all" ? null : t("يُحسب منذ البداية فقط", "Only since the start")],
     [t("نقرات الرابط", "Link clicks"), f.n(p?.link_clicks), t(`${f.money(rt.cost_per_link_click)} للنقرة`, `${f.money(rt.cost_per_link_click)} each`)],
     [t("نسبة النقر CTR", "CTR (link)"), f.pct(rt.link_ctr), null],
-    ["CPM", f.money(rt.cpm), t("لكل ١٠٠٠ ظهور", "per 1,000 impressions")],
+    ["CPM", f.money(rt.cpm), t("لكل 1,000 ظهور", "per 1,000 impressions")],
   ];
   const appCards: [string, string, string | null][] = [
     [t("راسلوا من الإعلانات", "Messaged from the ads"), f.n(app?.messaged), costLine(spend, app?.messaged, ar, f)],

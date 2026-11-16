@@ -7,6 +7,7 @@ import {
 } from "@/lib/studioDesigner/client";
 import { cleanDesignSettings, PICTURE_LIGHTS, PICTURE_SUBJECTS, type DesignSettings } from "@/lib/studioDesigner/core";
 import { Tabs } from "@/components/ui/standard/Tabs";
+import { number } from "@/components/ui/standard/format";
 import { ErrorNotice, Status, StudioEmpty, dateText, useStudio } from "../../StudioWorkspace";
 import { DesignerViews, PROFILES, StudioFilters, useAct, useLoad } from "../common";
 import { DrawnTile, PROFILE_STATUS } from "./common";
@@ -342,11 +343,11 @@ function SettingsEditor({ v, canEdit, busy, onSave }: { v: DesignProfileVersion;
   const ro = !canEdit || busy;
   const put = (path: string, val: unknown) => setS((cur) => cleanDesignSettings(setAt(cur, path, val)));
   const label = (o: L) => (st.ar ? o.ar : o.en);
-  const n = (x: number) => (st.ar ? x.toLocaleString("ar-SA") : String(x));
+  const n = (x: number) => number(x);
   const control = (f: FieldDef): ReactNode => {
     const val = getAt(s, f.path);
     if (f.kind === "choice") {
-      return <div className="dz-choices">{f.options.map((o) => <button key={o.v} type="button" disabled={ro} className={val === o.v ? "on" : ""} onClick={() => put(f.path, o.v)}>{label(o)}</button>)}</div>;
+      return <div className="dz-choices">{f.options.map((o) => <button key={o.v} type="button" disabled={ro} className={val === o.v ? "on" : ""} aria-pressed={val === o.v} onClick={() => put(f.path, o.v)}>{label(o)}</button>)}</div>;
     }
     if (f.kind === "multi") {
       const list = Array.isArray(val) ? (val as string[]) : [];
@@ -355,7 +356,7 @@ function SettingsEditor({ v, canEdit, busy, onSave }: { v: DesignProfileVersion;
           {f.options.map((o) => {
             const at = list.indexOf(o.v);
             return (
-              <button key={o.v} type="button" disabled={ro} className={at >= 0 ? "on" : ""} onClick={() => put(f.path, at >= 0 ? list.filter((x) => x !== o.v) : [...list, o.v])}>
+              <button key={o.v} type="button" disabled={ro} className={at >= 0 ? "on" : ""} aria-pressed={at >= 0} onClick={() => put(f.path, at >= 0 ? list.filter((x) => x !== o.v) : [...list, o.v])}>
                 {at >= 0 && f.path === "details.pick" ? `${n(at + 1)}. ` : ""}{label(o)}
               </button>
             );
@@ -364,14 +365,14 @@ function SettingsEditor({ v, canEdit, busy, onSave }: { v: DesignProfileVersion;
       );
     }
     if (f.kind === "bool") {
-      return <div className="dz-choices">{[true, false].map((b) => <button key={String(b)} type="button" disabled={ro} className={val === b ? "on" : ""} onClick={() => put(f.path, b)}>{b ? st.text("نعم", "Yes") : st.text("لا", "No")}</button>)}</div>;
+      return <div className="dz-choices">{[true, false].map((b) => <button key={String(b)} type="button" disabled={ro} className={val === b ? "on" : ""} aria-pressed={val === b} onClick={() => put(f.path, b)}>{b ? st.text("نعم", "Yes") : st.text("لا", "No")}</button>)}</div>;
     }
     if (f.kind === "pct" || f.kind === "px") {
       const x = typeof val === "number" ? val : f.min;
       return (
         <div className="dz-range">
           <input type="range" min={f.min} max={f.max} step={f.kind === "pct" ? 0.01 : 1} value={x} disabled={ro} onChange={(e) => put(f.path, Number(e.target.value))} aria-label={label(f)} />
-          <b>{f.kind === "pct" ? `${n(Math.round(x * 100))}${st.ar ? "٪" : "%"}` : n(x)}</b>
+          <b>{f.kind === "pct" ? `${n(Math.round(x * 100))}%` : n(x)}</b>
         </div>
       );
     }
@@ -379,15 +380,15 @@ function SettingsEditor({ v, canEdit, busy, onSave }: { v: DesignProfileVersion;
     return (
       <>
         <div className="dz-choices">
-          <button type="button" disabled={ro} className={!z ? "on" : ""} onClick={() => put(f.path, null)}>{st.text("كما يقع", "As it falls")}</button>
-          <button type="button" disabled={ro} className={z ? "on" : ""} onClick={() => put(f.path, z ?? [0.45, 0.85])}>{st.text("حدّد مكانه", "Set its place")}</button>
+          <button type="button" disabled={ro} className={!z ? "on" : ""} aria-pressed={!z} onClick={() => put(f.path, null)}>{st.text("كما يقع", "As it falls")}</button>
+          <button type="button" disabled={ro} className={z ? "on" : ""} aria-pressed={Boolean(z)} onClick={() => put(f.path, z ?? [0.45, 0.85])}>{st.text("حدّد مكانه", "Set its place")}</button>
         </div>
         {z && (["top", "base"] as const).map((k, i) => (
           <div key={k} className="dz-range">
             <span>{k === "top" ? st.text("أعلاه", "Top") : st.text("قاعدته", "Base")}</span>
             <input type="range" min={0.06} max={0.97} step={0.01} value={z[i]} disabled={ro} aria-label={k}
               onChange={(e) => { const next = [...z] as [number, number]; next[i] = Number(e.target.value); put(f.path, next); }} />
-            <b>{n(Math.round(z[i]! * 100))}{st.ar ? "٪" : "%"}</b>
+            <b>{n(Math.round(z[i]! * 100))}%</b>
           </div>
         ))}
       </>

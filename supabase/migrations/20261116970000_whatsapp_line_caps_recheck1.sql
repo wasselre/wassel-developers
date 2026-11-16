@@ -133,7 +133,7 @@ BEGIN
         'مضى ١٤ يوماً على استحقاق الباقة الأساسية. تم إيقاف الخدمات المدفوعة الجديدة حتى سداد المبلغ المستحق. تبقى السجلات والرسائل الحالية متاحة.');
     ELSIF s.item NOT LIKE 'base_%' AND grace_days >= 7 THEN
       IF s.item = 'whatsapp_line_unofficial' THEN
-        -- A Wassel line: after its grace days (set in Wassel HQ) the assistant's new messages wait (20261116960000).
+        -- A Wassel line: after its grace days (set in Wassel HQ) the assistant's new messages wait (20261116970000).
         PERFORM app_private.wallet_notice('grace_step', 'grace:' || s.id || ':' || mon,
           'A WhatsApp line is waiting for payment', 'خط واتساب ينتظر السداد',
           i.label_en || ': once this line''s grace days end, the assistant''s new messages on it wait until the wallet is topped up; replies and your own messages continue.',

@@ -42,7 +42,7 @@ beforeAll(async () => {
     CREATE TABLE IF NOT EXISTS public.app_project_messages(id uuid PRIMARY KEY);`);
   await db.exec(readFileSync('supabase/migrations/20261116800000_whatsapp_line_caps.sql', 'utf8'));
   await db.exec(readFileSync('supabase/migrations/20261116950000_whatsapp_line_caps_round1.sql', 'utf8'));
-  await db.exec(readFileSync('supabase/migrations/20261116960000_whatsapp_line_caps_recheck1.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/20261116970000_whatsapp_line_caps_recheck1.sql', 'utf8'));
   await q(`insert into public.app_whatsapp_connections(session_name,expected_phone,paired_phone,purpose,label_ar,label_en,pairing_enabled,inbound_enabled,provider) values
     ('${LINE}','+966551234567','+966551234567','sales','','',true,true,'waha'),
     ('${OTHER}','+966551234568',null,'sales','','',true,false,'waha')`);
@@ -173,7 +173,7 @@ describe('Wassel-line limits from HQ', () => {
   });
 
   it('rewords the wallet\u2019s 7-day notice for a Wassel line, and only where the wallet renewal exists', () => {
-    const file = readFileSync('supabase/migrations/20261116960000_whatsapp_line_caps_recheck1.sql', 'utf8');
+    const file = readFileSync('supabase/migrations/20261116970000_whatsapp_line_caps_recheck1.sql', 'utf8');
     expect(file).toContain("IF to_regprocedure('app_private.wallet_subscription_renew_on(date)') IS NOT NULL THEN");
     expect(file).toContain('رسائل المساعد الجديدة عليه حتى شحن المحفظة؛ الردود ورسائلكم أنتم مستمرة');
     expect(file).toContain("IF s.item = 'whatsapp_line_unofficial' THEN");

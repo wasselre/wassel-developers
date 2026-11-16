@@ -93,7 +93,7 @@ Defaults the orchestrator chose for the owner (reversible):
 
 The client sees which wrong code it was («لم يقبل واتساب الرمز الأخير (المحاولة n من 3)…»), which wrong PIN it was (`wrong_pins`, from the callback's `pin_attempt`), and can say «لا أتذكر الرمز السري» (`pin_forgotten`, `whatsapp.lines.order`: the same access as typing the PIN), which sends `{forgotten: true}` to `/v1/line-orders/<uuid>/pin` and hands the order to a person at once; the second wrong PIN does the same. The screen lists what will happen before ordering, puts the code box right under the order, shows only the current step (all steps on request), and folds the new-line form while a line is being set up. A person who takes over phones the client during working hours (Sunday to Thursday, 8 am to 6 pm Riyadh) and asks for any code on that call.
 
-### Recheck 1 (migration `20261116960000_whatsapp_line_caps_recheck1.sql`)
+### Recheck 1 (migration `20261116970000_whatsapp_line_caps_recheck1.sql`)
 
 - On the day a Wassel line's grace days run out while the wallet is owed, the line banner (Chats and the Sales workspace) shows «رسائل المساعد الجديدة على هذا الخط تنتظر حتى شحن المحفظة؛ الردود ورسائلكم أنتم مستمرة.» It reads `app_whatsapp_lines_billing_wait()` (the down-line banner's permissions), and one rule, `app_private.wa_line_billing_wait`, decides both this notice and the assistant's wait.
 - The wallet's 7-day notice for a Wassel line no longer says it "is still active"; it says what happens when the line's grace days end. The rest of the wallet renewal is unchanged.

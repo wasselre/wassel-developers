@@ -318,7 +318,7 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
                         : <strong>{p.title}</strong>}
                       {showComments && (
                         <button type="button" className="app-btn linkedin-comments-button" aria-expanded={commentsOpen === p.publication_id} aria-controls={panelId} onClick={() => setCommentsOpen(open => open === p.publication_id ? null : p.publication_id)}>
-                          <MessageSquare size={16} aria-hidden="true" /> {s.text("التعليقات", "Comments")}
+                          <MessageSquare size={16} aria-hidden="true" /> {s.text("عرض التعليقات", "Show comments")}
                         </button>
                       )}
                       {metaEnabled && p.measured_at && <div className="app-muted">

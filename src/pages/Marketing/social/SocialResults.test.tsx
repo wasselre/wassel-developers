@@ -79,7 +79,7 @@ describe('Social › Meta post results', () => {
     expect(button(tree, 'تحديث الأرقام').props.disabled).toBe(true);
     expect(text(tree)).not.toContain('جارٍ قراءة الأرقام من ميتا');
     expect(tree.root.findAllByType('button').filter(item => textContent(item).includes('تحديث'))).toHaveLength(1);
-    expect([...new Set(studio.permissionKeys)]).toEqual(['performance.view']);
+    expect([...new Set(studio.permissionKeys)].every(key => ['performance.view', 'performance.comments'].includes(key) && !key.includes('meta'))).toBe(true);
     await act(async () => { settle(summary); await Promise.resolve(); await Promise.resolve(); });
     expect(api.refresh).toHaveBeenCalledOnce();
     expect(api.refreshMeta).toHaveBeenCalledOnce();

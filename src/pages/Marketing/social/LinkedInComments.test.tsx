@@ -70,8 +70,11 @@ const api: SocialResultsApi = {
   load: async () => ({ posts: [{
     publication_id: publicationId, content_id: '00000000-0000-4000-8000-000000000018', title: 'Synthetic post', platform: 'linkedin', placement: 'feed',
     published_at: '2026-11-16T09:00:00Z', external_url: null, views: null, engagement: null, likes: null, comments: null, saves: null, measured_at: null,
+    reach: null, shares: null, clicks: null, source: null, read_state: null, read_error: null, read_at: null, meta_in_house: false,
   }] }),
   refresh: async () => ({ checked: 0, updated: 0 }),
+  capability: async () => ({ enabled: true }),
+  refreshMeta: async () => ({ outcome: 'ok', checked: 0, updated: 0, noData: 0, errors: 0, stopped: false }),
 };
 
 async function renderResults() {
@@ -249,7 +252,7 @@ describe('Social results LinkedIn comments gate', () => {
     const deniedRow = JSON.stringify(denied.toJSON());
     expect(deniedRow).toBe(offRow);
     for (const tree of [off, denied]) {
-      expect(retryButtons(tree, 'Comments')).toHaveLength(0);
+      expect(retryButtons(tree, 'Show comments')).toHaveLength(0);
       expect(tree.root.findAll(node => node.props['aria-controls']?.startsWith('linkedin-comments-'))).toHaveLength(0);
     }
   });
@@ -257,7 +260,7 @@ describe('Social results LinkedIn comments gate', () => {
   it('opens the accessible live panel only when permission and route are on', async () => {
     language(false, true);
     const tree = await renderResults();
-    const button = retryButtons(tree, 'Comments')[0]!;
+    const button = retryButtons(tree, 'Show comments')[0]!;
     expect(button.props.className).toContain('linkedin-comments-button');
     expect(button.props['aria-expanded']).toBe(false);
     expect(button.props['aria-controls']).toBe(`linkedin-comments-${publicationId}`);
@@ -265,7 +268,7 @@ describe('Social results LinkedIn comments gate', () => {
     await act(async () => { button.props.onClick(); });
     expect(state.load).toHaveBeenCalledWith(publicationId);
     expect(tree.root.findByProps({ id: `linkedin-comments-${publicationId}` })).toBeTruthy();
-    expect(tree.root.findByProps({ className: 'linkedin-comments-cell' }).props.colSpan).toBe(6);
+    expect(tree.root.findByProps({ className: 'linkedin-comments-cell' }).props.colSpan).toBe(11);
     expect(button.props['aria-expanded']).toBe(true);
     expect(JSON.stringify(tree.toJSON())).toContain('No comments on this post yet.');
   });

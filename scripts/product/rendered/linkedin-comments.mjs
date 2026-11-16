@@ -88,7 +88,7 @@ async function startServer() {
 async function measure(page, lang, state) {
   const label = `linkedin-comments-390-${lang}-${state}`;
   await page.goto(`${page.serverOrigin}${preview}?lang=${lang}&state=${state}`, { waitUntil: 'domcontentloaded' });
-  const button = page.locator('.linkedin-comments-button');
+  const button = page.getByRole('button', { name: lang === 'ar' ? 'عرض التعليقات' : 'Show comments', exact: true });
   await button.waitFor({ state: 'visible' });
   await button.click();
   const panel = page.locator('.linkedin-comments');

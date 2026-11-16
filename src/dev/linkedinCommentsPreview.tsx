@@ -83,8 +83,11 @@ const results: SocialResultsApi = {
   load: async () => ({ posts: [{
     publication_id: publicationId, content_id: '00000000-0000-4000-8000-000000000018', title: 'Synthetic post', platform: 'linkedin', placement: 'feed',
     published_at: '2026-11-16T09:00:00Z', external_url: null, views: null, engagement: null, likes: null, comments: null, saves: null, measured_at: null,
+    reach: null, shares: null, clicks: null, source: null, read_state: null, read_error: null, read_at: null, meta_in_house: false,
   }] }),
   refresh: async () => ({ checked: 0, updated: 0 }),
+  capability: async () => ({ enabled: false }),
+  refreshMeta: async () => ({ outcome: 'ok', checked: 0, updated: 0, noData: 0, errors: 0, stopped: false }),
 };
 
 createRoot(document.getElementById('root')!).render(

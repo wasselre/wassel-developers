@@ -63,18 +63,24 @@ const PHONE_SLOTS = 3;
  * list's gap and its padding plus border, `room` the width the bar may use, `more` the «المزيد» button with its gap.
  * `open` is the open section's index: when it falls behind «المزيد» it takes the last visible slot (`phoneShown`), so
  * the row is measured with its width there (ST-UI-10, P4.5).
+ * When two do not fit at their natural width, two are tried in the tight style (14 px, 6 px padding, names on two
+ * lines) before one, so the workspace's first section stays beside a long open one (ST-BW-6); `tightFailed` says
+ * the bar drew those two tight and they still did not fit, and only then is one slot left.
  */
-export function phoneFit({ widths, gap, chrome, room, more, open = -1 }: { widths: number[]; gap: number; chrome: number; room: number; more: number; open?: number }) {
+export function phoneFit({ widths, gap, chrome, room, more, open = -1, tightFailed = false }: {
+  widths: number[]; gap: number; chrome: number; room: number; more: number; open?: number; tightFailed?: boolean;
+}) {
   const shownWidths = (count: number) => (open >= count ? [...widths.slice(0, count - 1), widths[open]!] : widths.slice(0, count));
   const row = (count: number) => shownWidths(count).reduce((sum, value) => sum + value, 0) + gap * Math.max(0, count - 1) + chrome;
   const fits = (width: number) => width <= room + 0.5;
   // Three or fewer always show together, tighter when they must; never with «المزيد».
   if (widths.length <= PHONE_SLOTS) return { slots: widths.length, tight: !fits(row(widths.length)) };
   // More than three: at most three beside «المزيد» (P6.1), as many of the first ones as fit once its width is taken.
-  for (let count = PHONE_SLOTS; count >= 1; count -= 1) {
+  for (let count = PHONE_SLOTS; count >= 2; count -= 1) {
     if (fits(row(count) + more)) return { slots: count, tight: false };
   }
-  return { slots: 1, tight: true };
+  if (!tightFailed) return { slots: 2, tight: true };
+  return { slots: 1, tight: !fits(row(1) + more) };
 }
 
 /** The phone tabs shown in `slots`: the first ones in order, the open one in the last slot when it would be hidden. */
@@ -104,9 +110,10 @@ export function WorkspaceSectionBar({ label, tabs, active, tools }: {
   const narrow = useNarrowScreen();
   const navigate = useNavigate();
   const [moreOpen, setMoreOpen] = useState(false);
-  const [layout, setLayout] = useState<{ key: string; slots: number; tight: boolean; squeeze?: boolean } | null>(null);
+  const [layout, setLayout] = useState<{ key: string; slots: number; tight: boolean; squeeze?: boolean; tightFailed?: boolean; moreIcon?: boolean } | null>(null);
   const navRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const natural = useRef<{ widths: number[]; gap: number; chrome: number; room: number; more: number } | null>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
 
   // The shell's breadcrumb and the phone back control name sections from here.
@@ -150,6 +157,8 @@ export function WorkspaceSectionBar({ label, tabs, active, tools }: {
     const more = moreRef.current ? moreRef.current.getBoundingClientRect().width + navGap : 0;
     const { slots, tight } = phoneFit({ widths, gap, chrome, room: nav.clientWidth, more, open: openIndex });
     setLayout({ key: fitFor, slots, tight });
+    // Kept for the second pass below: the widths at 16 px, to fall back to one slot without measuring again.
+    natural.current = { widths, gap, chrome, room: nav.clientWidth, more };
   });
   // DS-SHELL-350: a tight row keeps each tab at least as wide as its longest word, so names take a second line before
   // anything is cut. Only when even those words do not fit together (a much wider font than Tajawal) does the row
@@ -157,12 +166,21 @@ export function WorkspaceSectionBar({ label, tabs, active, tools }: {
   useLayoutEffect(() => {
     const list = listRef.current;
     if (!narrow || measuring || !layout?.tight || layout.squeeze || !list) return;
-    if (list.scrollWidth > list.clientWidth + 1) setLayout({ ...layout, squeeze: true });
+    if (list.scrollWidth <= list.clientWidth + 1) return;
+    // ST-BW-6: two tight tabs beside «المزيد» that still do not fit first draw «المزيد» as its icon alone (its name
+    // stays its accessible name), then leave the open section alone; only then the ellipsis.
+    if (tabs.length > PHONE_SLOTS && layout.slots === 2 && !layout.tightFailed && natural.current) {
+      if (!layout.moreIcon) setLayout({ ...layout, moreIcon: true });
+      else setLayout({ ...layout, ...phoneFit({ ...natural.current, open: openIndex, tightFailed: true }), tightFailed: true, moreIcon: false });
+      return;
+    }
+    setLayout({ ...layout, squeeze: true });
   });
 
   const slots = !narrow ? tabs.length : measuring ? tabs.length : layout!.slots;
   const tight = narrow && !measuring && layout!.tight;
   const squeeze = tight && Boolean(layout!.squeeze);
+  const moreIcon = tight && Boolean(layout!.moreIcon);
   const needsMore = narrow && (measuring ? tabs.length > PHONE_SLOTS : slots < tabs.length);
   // The open section is never behind «المزيد»: it takes the last visible slot, as the standard Tabs do (P4.5).
   const shown = narrow && !measuring ? phoneShown(tabs, slots, openIndex) : tabs.slice(0, slots);
@@ -176,7 +194,7 @@ export function WorkspaceSectionBar({ label, tabs, active, tools }: {
 
   return (
     <div
-      className={`shell-tabs ${narrow ? 'shell-tabs--phone' : 'shell-tabs--computer'}${measuring ? ' shell-tabs--measuring' : ''}${tight ? ' shell-tabs--tight' : ''}${squeeze ? ' shell-tabs--squeeze' : ''}`}
+      className={`shell-tabs ${narrow ? 'shell-tabs--phone' : 'shell-tabs--computer'}${measuring ? ' shell-tabs--measuring' : ''}${tight ? ' shell-tabs--tight' : ''}${squeeze ? ' shell-tabs--squeeze' : ''}${moreIcon ? ' shell-tabs--more-icon' : ''}`}
       dir={standardDirection(language)}
     >
       <nav ref={navRef} className="shell-tabs__nav" aria-label={label}>

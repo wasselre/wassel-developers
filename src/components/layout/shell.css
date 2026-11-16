@@ -185,6 +185,23 @@
 
 /* Even the longest words do not fit side by side (a much wider font than Tajawal): the floor goes, so a tab ends in an
    ellipsis inside the bar instead of running past it (WorkspaceFrame.tsx measures this). */
+/* ST-BW-6: beside two tight tabs, «المزيد» is drawn as tight as they are, so a long open section keeps the first one. */
+.shell-tabs--tight .shell-tabs__more {
+  padding: 0 6px;
+  gap: var(--standard-space-4);
+  font-size: var(--standard-text-14);
+}
+
+/* Still too wide: «المزيد» is its icon alone at 44 px; the button keeps its name for screen readers (aria-label). */
+.shell-tabs--more-icon .shell-tabs__more {
+  min-width: var(--standard-tap-phone);
+  padding: 0;
+}
+
+.shell-tabs--more-icon .shell-tabs__more span {
+  display: none;
+}
+
 .shell-tabs--squeeze .shell-tabs__slot,
 .shell-tabs--squeeze .shell-tabs__tab {
   min-width: 0;

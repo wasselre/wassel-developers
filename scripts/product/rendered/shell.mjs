@@ -13,6 +13,7 @@
  *     the open one always shown and marked, a sand fill on a computer too (never an underline), and on a phone in
  *     the last visible slot when it comes later in the order; «المزيد» opens the rest and a pick opens that section
  *     and takes that slot;
+ *   - at 320, 350 and 360 px a long Sales section opened from «المزيد» sits beside «عملي», never alone (ST-BW-6);
  *   - at 320 and 350 px as well, whatever DESIGN_PHONE_WIDTH is, every workspace bar stays inside the screen with
  *     nothing cut and 44×44 taps, and the page never scrolls sideways (DS-SHELL-350);
  *   - every control in the bar and the section bar is at least 44×44 on a phone and 40 px tall on a computer; text
@@ -823,6 +824,48 @@ async function checkNarrowBar(browser, { screen }, width, lang) {
   return label;
 }
 
+/**
+ * ST-BW-6: on the narrowest phones a long Sales section opened from «المزيد» (الوسطاء، التحصيل، حقيبة المبيعات) sits
+ * in the bar's last slot with the workspace's first section, «عملي», still beside it: two tight slots before the
+ * open one alone.
+ */
+const LATE_SALES = { ar: ['حقيبة المبيعات', 'الوسطاء', 'التحصيل'], en: ['Sales kit', 'Brokers', 'Collections'] };
+
+async function checkLateSection(browser, width, lang) {
+  const label = `late section sales ${width} ${lang}`;
+  const opened = await openPage(browser, width, 844, `screen=sales${lang === 'en' ? '&lang=en' : ''}`);
+  const { page } = opened;
+  const first = lang === 'ar' ? 'عملي' : 'My Work';
+  const checked = [];
+  for (const name of LATE_SALES[lang]) {
+    await barSettled(page);
+    const inBar = (await page.locator('.shell-tabs__tab').allTextContents()).map((text) => text.trim());
+    if (inBar.includes(name)) {
+      await page.locator('.shell-tabs__tab', { hasText: name }).click();
+    } else {
+      await page.locator('.shell-tabs__more').click();
+      const sheet = page.getByRole('dialog');
+      await sheet.waitFor({ state: 'visible', timeout: TIMEOUT });
+      await sheet.locator('.shell-tabs__sheet-item', { hasText: name }).click();
+      await sheet.waitFor({ state: 'detached', timeout: TIMEOUT });
+    }
+    await page.waitForFunction((open) => document.querySelector('.shell-tabs__tab[aria-current="page"]')?.textContent?.trim() === open, name, { timeout: TIMEOUT });
+    await barSettled(page);
+    const row = await page.evaluate(() => [...document.querySelectorAll('.shell-tabs__tab')].map((tab) => {
+      const box = tab.getBoundingClientRect();
+      return { text: tab.textContent?.trim(), on: box.width > 0 && box.left >= -1 && box.right <= window.innerWidth + 1, current: tab.getAttribute('aria-current') === 'page' };
+    }));
+    const firstTab = row.find((tab) => tab.text === first);
+    const openTab = row.find((tab) => tab.current);
+    if (!firstTab?.on || !openTab?.on) throw new Error(`${label}: with «${name}» open the row is ${JSON.stringify(row)}, expected «${first}» on screen beside it`);
+    checked.push(name);
+  }
+  await nothingCut(page, '.shell-tabs', label);
+  await tapSizes(page, '.shell-tabs', true, label);
+  await close(opened, label);
+  return `${label} (${checked.join(', ')})`;
+}
+
 let server = null;
 let browser = null;
 const passed = [];
@@ -847,6 +890,9 @@ try {
     for (const width of NARROW_WIDTHS) {
       for (const lang of LANGS) passed.push(await checkNarrowBar(browser, item, width, lang));
     }
+  }
+  for (const width of [...new Set([320, 350, 360])]) {
+    for (const lang of LANGS) passed.push(await checkLateSection(browser, width, lang));
   }
   passed.push(await checkNoMenuRow(browser));
   for (const size of [[1366, 768], [1280, 800], [PHONE_WIDTH, 844]]) {

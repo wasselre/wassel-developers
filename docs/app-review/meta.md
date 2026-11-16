@@ -13,7 +13,7 @@ Spec: `docs/marketing/platforms/meta.md`. Deletion design: `docs/marketing/provi
 | Data deletion callback | `https://connect.wassel.re/data-deletion/meta` registered. Relay answers 503 until `META_DATA_DELETION_ENABLED=true` and `DATA_DELETION_COMPANY_ORIGINS` are set. |
 | Permissions requested | The ten in `META_REQUIRED_SCOPES` (`api/_lib/connect/discovery/meta.ts`). `leads_retrieval` is left out until instant-form leads are built (B11). |
 | App Review | **Not submitted.** Waits for recordings M-R1 to M-R8. |
-| JavaScript SDK for the payment pop-up (B23) | Owner must turn on "Login with the JavaScript SDK" and list the allowed domain in the app before the pop-up works (status, 15 Nov; spec §9.6). Claude turns on the JS SDK setting after the owner's go. |
+| JavaScript SDK for the payment pop-up (B23) | "Login with the JavaScript SDK" and the allowed domain must be on in the app before the pop-up works (status, 15 Nov; spec §9.6). Claude turns them on after the owner's go. |
 | Live mode | After App Review. Meta says to keep the app in Development until review is done ([submission guide](https://developers.facebook.com/docs/resp-plat-initiatives/individual-processes/app-review/submission-guide), read 2026-11-16). |
 
 ## 2. What Meta asks for at submission

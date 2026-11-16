@@ -1,4 +1,4 @@
-// Local PGlite checks for migration 20261116300000 (Sales V1 S1, access and saving). Synthetic data.
+// Local PGlite checks for migration 20261116960000 (Sales V1 S1, access and saving). Synthetic data.
 //  1. scripts/verify-invoker-function-grants.sql finds every function the database runs as the signed-in
 //     person (index expression, row security policy, view, default, check) that authenticated may not
 //     execute; after the migration only the allowlisted ones below remain, each with its reason. The same
@@ -24,7 +24,7 @@ export const INVOKER_FUNCTION_ALLOWLIST = {
 };
 
 const CHECK_SQL = readFileSync('scripts/verify-invoker-function-grants.sql', 'utf8');
-const MIGRATION = readFileSync('supabase/migrations/20261116300000_sales_s1_access_fixes.sql', 'utf8');
+const MIGRATION = readFileSync('supabase/migrations/20261116960000_sales_s1_access_fixes.sql', 'utf8');
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const U = { a: uuid(1), b: uuid(2), owner: uuid(3) };
 const ROLE = uuid(50);

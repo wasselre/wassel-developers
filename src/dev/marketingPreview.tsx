@@ -21,6 +21,15 @@ import { CardPage } from '../pages/Marketing/studio/CardPage';
 import { ProfilePage, ProfilesPage } from '../pages/Marketing/studio/ProfilesPage';
 import { LearnPage } from '../pages/Marketing/studio/LearnPage';
 import { BrandPage } from '../pages/Marketing/studio/BrandPage';
+import { DesignerHome } from '../pages/Marketing/studio/designer/DesignerHome';
+import { DesignProfilePage, DesignProfilesPage } from '../pages/Marketing/studio/designer/DesignProfilesPage';
+import { DesignLearnPage } from '../pages/Marketing/studio/designer/DesignLearnPage';
+import { BrochuresPage } from '../pages/Marketing/studio/brochures/BrochuresPage';
+import MarketingShell from '../pages/Marketing/workspace/MarketingShell';
+import type { WorkspaceApi } from '../pages/Marketing/workspace/api';
+import type { CostReportApi } from '@/lib/campaignResults/client';
+import type { MetaConnectionStatus } from '@/lib/metaConnection/types';
+import { DesignerApiProvider, type DesignProfileRow, type DesignRow, type DesignerApi } from '@/lib/studioDesigner/client';
 
 // A DEV-only exercise of the real marketing pages. Synthetic data; no requests.
 if (!import.meta.env.DEV) throw Error('This fixture is development-only.');
@@ -156,7 +165,8 @@ const types: FoundType[] = [
   { id: uuid(71), run_id: uuid(91), key: 'news', name_ar: 'أخبار الشركة', name_en: 'Company news', definition_ar: 'عن الشركة نفسها.', definition_en: 'About the company itself.', how_to_tell: '', typical_structure: '', use_tag: 'company_news', post_ids: [], posts: 4, posts_with_words: 4, median_likes: 12, selected: false, merged_into: null, sort: 1 },
 ];
 let brand: BrandSettings = { ...EMPTY_BRAND, name_ar: 'شركة تجريبية', name_en: 'Test Developer', website: 'https://example.com', colors: [{ name: 'Primary', hex: '#1f4e79' }], house_rules: [{ ar: 'نقول «بيت» لا «وحدة».', en: 'We say home, not unit.' }] };
-const setup = { enabled: true, default_profile_id: profiles[0]!.id, writer_model: 'claude-opus-5-5', reader_model: 'claude-sonnet-5-5', brand_named: true, projects_with_facts: 0, approved_profiles: 2 };
+// ?writer=off: the writer is not switched on for the company, so its notice shows.
+const setup = { enabled: new URLSearchParams(window.location.search).get('writer') !== 'off', default_profile_id: profiles[0]!.id, writer_model: 'claude-opus-5-5', reader_model: 'claude-sonnet-5-5', brand_named: true, projects_with_facts: 0, approved_profiles: 2 };
 const later = (work: () => void) => setTimeout(() => { work(); changed(); }, 1500);
 const cardBy = (id: unknown) => cards.find((c) => c.id === id)!;
 
@@ -209,6 +219,34 @@ const writer: WriterApi = {
   }) as WriterApi['act'],
 };
 
+/* ── the designer: rows only, nothing is drawn ─────────────────────────── */
+const designProfiles: DesignProfileRow[] = [
+  { id: uuid(100), profile_no: 1, type_id: null, name_ar: 'صورة وعنوان', name_en: 'Picture and headline', status: 'approved', error: null, current_version: 1, approved_version: 1, sample_project_id: PROJECT, updated_at: now },
+  { id: uuid(101), profile_no: 2, type_id: null, name_ar: 'سعر كبير', name_en: 'Big price', status: 'draft', error: null, current_version: 1, approved_version: null, sample_project_id: PROJECT, updated_at: now },
+];
+const designs: DesignRow[] = [
+  { id: uuid(110), card_id: uuid(80), project_id: PROJECT, profile_id: uuid(100), profile_version: 1, purpose: 'paid', formats: ['4x5'], step: 'review', words: { headline: 'بيتك يبدأ هنا', sub: '', benefits: [], caption: '' }, renders: [], attention: null, content_id: null, approved_at: null, created_at: now, updated_at: now },
+  { id: uuid(111), card_id: uuid(80), project_id: PROJECT2, profile_id: uuid(100), profile_version: 1, purpose: 'organic', formats: ['9x16'], step: 'approved', words: { headline: 'موقع هادئ', sub: '', benefits: [], caption: '' }, renders: [], attention: null, content_id: null, approved_at: now, created_at: now, updated_at: now },
+];
+const designer: DesignerApi = {
+  setup: async () => ({ enabled: true, picture_edits_enabled: false, brand_named: true, logo_set: true, colors: 1, examples: 0, approved_words: 1, approved_profiles: 1 }),
+  examples: async () => [],
+  latestRun: async () => null,
+  types: async () => [],
+  profiles: async () => structuredClone(designProfiles),
+  profile: async (id) => { const profile = designProfiles.find((p) => p.id === id); return profile ? { profile: structuredClone(profile), versions: [] } : null; },
+  currentVersions: async () => [],
+  designs: async () => structuredClone(designs),
+  design: async (id) => structuredClone(designs.find((d) => d.id === id) ?? null),
+  act: (async () => ({})) as DesignerApi['act'],
+  urls: async () => ({}),
+  subscribe: (_tables, f) => { listeners.add(f); return () => listeners.delete(f); },
+};
+// The workspace frame's own reads; the Studio pages read none of them.
+const workspaceApi: WorkspaceApi = { view: (async () => ({})) as WorkspaceApi['view'], act: (async () => ({})) as WorkspaceApi['act'] };
+const costReport = {} as CostReportApi;
+const metaConnection = async () => ({}) as MetaConnectionStatus;
+
 /* ── the page ──────────────────────────────────────────────────────────── */
 function Preview() {
   const language = useAppStore((s) => s.language);
@@ -223,6 +261,7 @@ function Preview() {
         <select aria-label="Role" value={role} onChange={(e) => setRole(e.target.value)}>{Object.keys(ROLES).map((r) => <option key={r}>{r}</option>)}</select>
       </div>
       <WriterApiProvider value={writer}>
+        <DesignerApiProvider value={designer}>
         <HashRouter>
           <Routes>
             <Route element={<StudioWorkspace api={shell} />}>
@@ -234,17 +273,26 @@ function Preview() {
               <Route path="/m/publishing" element={<OrganicPublishing />} />
               <Route path="/m/connections" element={<p>Connections</p>} />
               <Route path="/m/content" element={<ContentTasks />} />
+              <Route path="/m/settings" element={<MarketingStudioSettings adsApi={paidApi} />} />
+            </Route>
+            {/* The Studio inside the real workspace frame, with its section strip (scripts/product/rendered/studio.mjs). */}
+            <Route element={<MarketingShell shell={shell} api={workspaceApi} costReport={costReport} metaConnection={metaConnection} />}>
               <Route path="/m/studio" element={<WriterHome />} />
               <Route path="/m/studio/cards/:cardId" element={<CardPage />} />
               <Route path="/m/studio/profiles" element={<ProfilesPage />} />
               <Route path="/m/studio/profiles/:profileId" element={<ProfilePage />} />
               <Route path="/m/studio/learn" element={<LearnPage />} />
               <Route path="/m/studio/brand" element={<BrandPage />} />
-              <Route path="/m/settings" element={<MarketingStudioSettings adsApi={paidApi} />} />
+              <Route path="/m/studio/designer" element={<DesignerHome />} />
+              <Route path="/m/studio/designer/profiles" element={<DesignProfilesPage />} />
+              <Route path="/m/studio/designer/profiles/:profileId" element={<DesignProfilePage />} />
+              <Route path="/m/studio/designer/learn" element={<DesignLearnPage />} />
+              <Route path="/m/studio/brochures" element={<BrochuresPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/m" replace />} />
           </Routes>
         </HashRouter>
+        </DesignerApiProvider>
       </WriterApiProvider>
     </>
   );

@@ -272,4 +272,3 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
     </div>
   );
 }
-

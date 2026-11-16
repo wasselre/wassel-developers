@@ -117,6 +117,15 @@ try {
   assert.equal(await as(editor, () => one('select public.app_reader_run_mark_undone($1)', [run])), false);
   check('a confirmed reading is recorded and undone once');
 
+  // Payment plans set once on the project: shares must add up to 100, editing needs projects.edit.
+  const plans = JSON.stringify([{ plan: ' Flexi ', down: 10, before_handover: 70, on_handover: 20, after_handover: 0, schedule: 'كل 6 أشهر', extra: 1 }]);
+  await assert.rejects(as(viewer, () => select('select public.app_project_payment_plans_save($1,$2::jsonb)', [ids.project, plans])), { code: 'WS403' });
+  await assert.rejects(as(editor, () => select(`select public.app_project_payment_plans_save($1,'[{"down":10,"on_handover":20}]'::jsonb)`, [ids.project])), { code: '22023' });
+  const savedPlans = await as(editor, () => one('select public.app_project_payment_plans_save($1,$2::jsonb)', [ids.project, plans]));
+  assert.deepEqual(savedPlans, [{ plan: 'Flexi', down: 10, before_handover: 70, on_handover: 20, after_handover: 0, schedule: 'كل 6 أشهر' }]);
+  assert.deepEqual(await as(viewer, () => one('select public.app_project_payment_plans_get($1)', [ids.project])), savedPlans);
+  check('payment plans are set once on the project, checked to add up to 100');
+
   // Unit fields: added once each, in their sections.
   const fields = (await select("select f->>'name' as name from public.models m, jsonb_array_elements(m.schema->'sections') s, jsonb_array_elements(s->'fields') f where m.name = 'units'")).map((r) => r.name);
   for (const name of ['price_with_tax', 'full_bathrooms', 'guest_toilets', 'maid_bathrooms']) assert.equal(fields.filter((f) => f === name).length, 1, name);

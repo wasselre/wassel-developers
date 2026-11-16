@@ -16,6 +16,7 @@ import PaymentPlansTabPane from '@/pages/Records/components/PaymentPlansTabPane'
 import type { AppModel, AppRecord } from '@/types';
 import { useHas } from '@/lib/access/useAccess';
 import { BuildingsPanel } from '../reader/BuildingsPanel';
+import { ProjectPlansPanel } from '../reader/ProjectPlansPanel';
 import { ProjectReader } from '../reader/ProjectReader';
 import { readerText } from '../reader/readerText';
 import { inventoryText } from './inventoryText';
@@ -126,6 +127,7 @@ export function ProjectPage({ project, model, units, tab, onTab, onBack, backTo 
         <div className="inventory-legacy"><PaymentPlansTabPane projectId={project.id} /></div>
       </section>
       <BuildingsPanel projectId={project.id} language={language} />
+      <ProjectPlansPanel projectId={project.id} language={language} />
     </div>
   );
 

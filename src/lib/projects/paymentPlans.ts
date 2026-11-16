@@ -151,13 +151,15 @@ const byEntryFirst = (a: PaymentPlanRow, b: PaymentPlanRow) =>
  * those units. Answers "what payment plans does this project offer, and what do
  * they cost".
  */
-export function resolveProjectPaymentPlans(units: AppRecord[], isAr: boolean): PaymentPlanRow[] {
+export function resolveProjectPaymentPlans(units: AppRecord[], isAr: boolean, projectPlans: PlanRow[] = []): PaymentPlanRow[] {
   const map = new Map<
     string,
     { sample: PlanRow; name: string; schedule: string; units: Set<string>; aeds: number[]; sars: number[] }
   >();
   for (const u of units) {
-    for (const p of planRowsOf(u)) {
+    // A unit with no plans of its own offers the project's (set once on the project, P1), priced by its total.
+    const own = planRowsOf(u);
+    for (const p of own.length ? own : projectPlans) {
       const key = structKey(p);
       const price = num(p.price);
       // No plan-specific price → the unit's own total price (SAR).
@@ -170,6 +172,11 @@ export function resolveProjectPaymentPlans(units: AppRecord[], isAr: boolean): P
       if (priceSar > 0) g.sars.push(priceSar);
       map.set(key, g);
     }
+  }
+  // The project's plans show even before any unit offers them.
+  for (const p of projectPlans) {
+    const key = structKey(p);
+    if (!map.has(key)) map.set(key, { sample: p, name: planNameOf(p), schedule: scheduleOf(p), units: new Set<string>(), aeds: [], sars: [] });
   }
   return [...map.values()]
     .map((g) => finish(g.sample, g.name, g.schedule, g.units.size, 'units', g.aeds, g.sars, isAr))

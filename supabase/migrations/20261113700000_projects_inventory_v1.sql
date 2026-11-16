@@ -317,6 +317,58 @@ GRANT EXECUTE ON FUNCTION public.app_reader_enabled(), public.app_reader_setting
   public.app_reader_draft_get(uuid), public.app_reader_draft_save(uuid, jsonb, jsonb), public.app_reader_draft_discard(uuid),
   public.app_reader_run_record(uuid, jsonb, jsonb), public.app_reader_runs_list(uuid), public.app_reader_run_mark_undone(uuid) TO authenticated;
 
+-- ---------------------------------------------------------------- payment plans set once on the project
+-- The plans a project offers, as %-splits with an optional name and schedule. A unit with no plans of its
+-- own offers these, priced by its own total price; a unit's own plans still win (owner plan, P1).
+CREATE TABLE public.app_project_payment_plans (
+  project_id uuid PRIMARY KEY REFERENCES public.records(id) ON DELETE CASCADE,
+  plans jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(plans) = 'array' AND jsonb_array_length(plans) <= 20),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  updated_by uuid
+);
+ALTER TABLE public.app_project_payment_plans ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.app_project_payment_plans FROM PUBLIC, anon, authenticated;
+
+CREATE FUNCTION public.app_project_payment_plans_get(p_project uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+AS $$
+  SELECT CASE WHEN app_private.has('inventory', 'projects.view')
+    THEN coalesce((SELECT plans FROM public.app_project_payment_plans WHERE project_id = p_project), '[]'::jsonb) END
+$$;
+
+CREATE FUNCTION public.app_project_payment_plans_save(p_project uuid, p_plans jsonb) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE v_plan jsonb; v_out jsonb := '[]'::jsonb; v_sum numeric;
+BEGIN
+  IF NOT app_private.has('inventory', 'projects.edit') THEN
+    RAISE EXCEPTION 'permission_required: projects.edit' USING ERRCODE = 'WS403';
+  END IF;
+  IF jsonb_typeof(p_plans) IS DISTINCT FROM 'array' OR jsonb_array_length(p_plans) > 20 THEN
+    RAISE EXCEPTION 'plans must be a list of at most 20' USING ERRCODE = '22023';
+  END IF;
+  FOR v_plan IN SELECT value FROM jsonb_array_elements(p_plans) LOOP
+    IF jsonb_typeof(v_plan) <> 'object' THEN RAISE EXCEPTION 'each plan must be an object' USING ERRCODE = '22023'; END IF;
+    v_out := v_out || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object(
+        'plan', nullif(left(btrim(coalesce(v_plan->>'plan', '')), 60), ''),
+        'down', coalesce((v_plan->>'down')::numeric, 0),
+        'before_handover', coalesce((v_plan->>'before_handover')::numeric, 0),
+        'on_handover', coalesce((v_plan->>'on_handover')::numeric, 0),
+        'after_handover', coalesce((v_plan->>'after_handover')::numeric, 0),
+        'schedule', nullif(left(btrim(coalesce(v_plan->>'schedule', '')), 1000), ''))));
+    v_sum := coalesce((v_plan->>'down')::numeric, 0) + coalesce((v_plan->>'before_handover')::numeric, 0)
+      + coalesce((v_plan->>'on_handover')::numeric, 0) + coalesce((v_plan->>'after_handover')::numeric, 0);
+    IF v_sum <> 100 THEN RAISE EXCEPTION 'plan shares must add up to 100' USING ERRCODE = '22023'; END IF;
+  END LOOP;
+  INSERT INTO public.app_project_payment_plans(project_id, plans, updated_at, updated_by)
+  VALUES (p_project, v_out, now(), app_private.app_user_id())
+  ON CONFLICT (project_id) DO UPDATE SET plans = EXCLUDED.plans, updated_at = now(), updated_by = EXCLUDED.updated_by;
+  RETURN v_out;
+END
+$$;
+REVOKE ALL ON FUNCTION public.app_project_payment_plans_get(uuid), public.app_project_payment_plans_save(uuid, jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.app_project_payment_plans_get(uuid), public.app_project_payment_plans_save(uuid, jsonb) TO authenticated;
+
 -- ---------------------------------------------------------------- unit fields the reader fills
 -- total_price stays the list price before tax; price_with_tax beside it (owner: "Both"). Bathrooms by
 -- kind, so each project chooses which kinds its bathroom number counts.

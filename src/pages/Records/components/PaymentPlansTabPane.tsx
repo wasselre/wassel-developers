@@ -6,6 +6,7 @@ import type { AppRecord, AppModel } from '@/types';
 import { getEntityFieldText } from '@/lib/recordTranslation/store';
 import { resolveProjectView, modelByName } from '@/lib/projects/projectView';
 import { unitsForProject } from '@/lib/projects/unitView';
+import { useProjectPlans } from '@/lib/projects/projectPlans';
 import { resolveProjectDelivery } from '@/lib/projectMessage/delivery';
 import {
   resolveProjectPaymentPlans, resolveUnitPaymentPlans, composePaymentPlansMessage,
@@ -80,12 +81,15 @@ export default function PaymentPlansTabPane({
     return (records[ap.id] ?? []).find((r) => r.id === projModeId) ?? null;
   }, [projModeId, models, records]);
 
+  /** Payment plans set once on the project: units without their own offer these. */
+  const projectPlans = useProjectPlans(projModeId);
+
   /** Rows in a chosen language — the UI uses the app language, the PDF/message
    *  use whichever the rep picked in the dialog. */
   const rowsFor = useCallback(
     (wantAr: boolean) =>
-      isProject ? resolveProjectPaymentPlans(unitsOfProject, wantAr) : resolveUnitPaymentPlans(record, wantAr),
-    [isProject, unitsOfProject, record],
+      isProject ? resolveProjectPaymentPlans(unitsOfProject, wantAr, projectPlans) : resolveUnitPaymentPlans(record, wantAr),
+    [isProject, unitsOfProject, record, projectPlans],
   );
 
   const rows = useMemo(() => rowsFor(isAr), [rowsFor, isAr]);

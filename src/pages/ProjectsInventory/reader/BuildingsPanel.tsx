@@ -95,7 +95,7 @@ export function BuildingsPanel({ projectId, language }: { projectId: string; lan
           <div className="reader__settings">
             <TextField id="building-name" label={t.name} value={editing.name} onChange={(v) => { setProblem(undefined); setEditing({ ...editing, name: v }); }} required error={problem} dir="auto" maxLength={60} />
             <TextField id="building-phase" label={t.phase} value={editing.phase} onChange={(v) => setEditing({ ...editing, phase: v })} dir="auto" maxLength={60} />
-            <TextField id="building-floors" label={t.floors} value={editing.floors} onChange={(v) => setEditing({ ...editing, floors: v.replace(/[^\d٠-٩]/g, '') })} inputMode="numeric" dir="ltr" />
+            <TextField id="building-floors" label={t.floors} value={editing.floors} onChange={(v) => setEditing({ ...editing, floors: v.replace(/[^\d\u0660-\u0669]/g, '') })} inputMode="numeric" dir="ltr" />
             <DatePicker label={t.handover} value={editing.handover} onChange={(v) => setEditing({ ...editing, handover: v })} />
           </div>
         )}

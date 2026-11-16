@@ -14,7 +14,7 @@ import DateTimePicker from '@/pages/Records/components/DateTimePicker';
 import { LineButton, LineField, LineNotice, LinePanel, lineColors, lineInputClass, lineInputStyle } from '@/pages/Settings/components/WhatsAppLineControls';
 import { count } from './format';
 import { riyalText } from '@/lib/whatsappLineOrders/format';
-import BroadcastSpendCard, { metaWhatsAppBillingUrl } from './BroadcastSpendCard';
+import BroadcastSpendCard, { META_PRICING_URL, metaWhatsAppBillingUrl } from './BroadcastSpendCard';
 
 const STATUS: Record<CloudBroadcast['status'], [string, string]> = {
   draft: ['Draft', 'مسودة'], scheduled: ['Scheduled', 'مجدولة'], sending: ['Sending', 'قيد الإرسال'], done: ['Sent', 'أُرسلت'], cancelled: ['Cancelled', 'أُلغيت'],
@@ -39,7 +39,6 @@ export default function BroadcastsPage() {
   const ar = useAppStore((state) => state.language === 'ar');
   const t = (en: string, arText: string) => ar ? arText : en;
   const canSend = useHas('sales', 'broadcasts.send');
-  const canSeeUse = useHas('technical', 'whatsapp.usage.view');
   const capability = cloudCapability();
   const [broadcasts, setBroadcasts] = useState<CloudBroadcast[]>([]);
   const [tags, setTags] = useState<CloudTag[]>([]);
@@ -120,8 +119,8 @@ export default function BroadcastsPage() {
     <section className="max-w-6xl min-w-0" dir={ar ? 'rtl' : 'ltr'} aria-label={t('WhatsApp broadcasts', 'الرسائل الجماعية عبر واتساب')}>
       <LinePanel
         title={t('Broadcasts', 'الرسائل الجماعية')}
-        hint={t('Each customer gets the approved template separately. Customers who asked to stop are never included. Review the estimated Meta cost before scheduling.',
-          'يصل القالب المعتمد لكل عميل على حدة. من طلب الإيقاف لا يُضاف أبداً. راجع التكلفة التقديرية لدى ميتا قبل الجدولة.')}
+        hint={t('Each customer gets the approved template separately. Customers who asked to stop are never included. Review the recipients and the cost before scheduling.',
+          'يصل القالب المعتمد لكل عميل على حدة. من طلب الإيقاف لا يُضاف أبداً. راجع المستلمين والتكلفة قبل الجدولة.')}
       >
         {canSend && !draft && <div className="mb-4"><LineButton tone="primary" disabled={lines.length === 0} onClick={() => edit({ name: '', session_name: lines[0]?.session_name ?? '', template_name: '', template_language: 'ar', params: [], audience: { include_tags: [], exclude_tags: [], wrote_within_days: null } })}><Plus size={20} aria-hidden="true" />{t('New broadcast', 'رسالة جماعية جديدة')}</LineButton></div>}
         {!capability.broadcastsEnabled && <div className="mb-3"><LineNotice>{t('Broadcasts are not switched on for your company yet. Drafts remain available; sending waits until they are.', 'الرسائل الجماعية ليست مفعّلة لشركتك بعد. تبقى المسودات متاحة، وينتظر الإرسال تفعيلها.')}</LineNotice></div>}
@@ -165,12 +164,21 @@ export default function BroadcastsPage() {
           {review && <div className="space-y-3 rounded-2xl border p-4" style={{ borderColor: lineColors.copper, background: lineColors.cream }} aria-live="polite">
             <h4 className="text-lg font-bold">{t('Cost review before scheduling', 'مراجعة التكلفة قبل الجدولة')}</h4>
             <p className="text-base">{t(`Recipients: ${count(review.estimate.count, false)}`, `المستلمون: ${count(review.estimate.count, true)}`)}</p>
-            {review.estimate.total_sar === null
-              ? <LineNotice>{t('Estimate unavailable: the Meta marketing price is not readable. You can still schedule with card billing; no amount will be charged by Wassel here.', 'التقدير غير متاح: تعذر قراءة سعر التسويق لدى ميتا. يمكنك الجدولة بالدفع بالبطاقة؛ لن تخصم وصل مبلغاً هنا.')}</LineNotice>
-              : <p className="text-xl font-bold"><bdi dir="ltr">{count(review.estimate.count, false)} × {money(review.estimate.price_sar ?? 0, ar, 4)} = {money(review.estimate.total_sar, ar)}</bdi></p>}
+            {capability.walletMetaBillingEnabled
+              ? review.estimate.total_sar === null
+                ? <LineNotice>{t('Estimate unavailable: the wallet price for marketing messages is not readable, so this broadcast cannot be scheduled from the wallet.', 'التقدير غير متاح: تعذّر قراءة سعر المحفظة للرسائل التسويقية، فلا يمكن جدولة هذه الرسالة الجماعية من المحفظة.')}</LineNotice>
+                : <p className="text-xl font-bold"><bdi dir="ltr">{count(review.estimate.count, false)} × {money(review.estimate.price_sar ?? 0, ar, 4)} = {money(review.estimate.total_sar, ar)}</bdi></p>
+              : review.estimate.total_sar === null
+                ? <p className="text-base leading-7">{t("Meta's rate for marketing messages is not recorded in Wassel, so no amount is estimated here. Meta's own price list has the rate for your country.", 'سعر ميتا للرسائل التسويقية غير مسجّل في وصل، فلا يُقدَّر مبلغ هنا. السعر لبلدك في قائمة أسعار ميتا.')}{' '}
+                  <a href={META_PRICING_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 font-bold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2" style={{ color: lineColors.earth }}><ExternalLink size={20} aria-hidden="true" />{t("Meta's prices", 'أسعار ميتا')}<span className="sr-only">{t('(opens Meta in a new tab)', '(تفتح ميتا في نافذة جديدة)')}</span></a></p>
+                : <div className="space-y-1">
+                  <p className="text-base font-bold">{t("About, at Meta's list rate", 'تقريباً، بسعر ميتا المعلن')}</p>
+                  <p className="text-xl font-bold"><bdi dir="ltr">{count(review.estimate.count, false)} × {money(review.estimate.price_sar ?? 0, ar, 4)} ≈ {money(review.estimate.total_sar, ar)}</bdi></p>
+                  <p className="text-base leading-7">{t("The final amount is on Meta's invoice, in Meta's currency.", 'المبلغ النهائي في فاتورة ميتا وبعملتها.')}</p>
+                </div>}
             <p className="text-base leading-7">{capability.walletMetaBillingEnabled
               ? t('Wassel pays Meta for these messages from your wallet. Scheduling sets this amount aside in the wallet, and is refused if the wallet cannot cover it. The final charge follows what Meta reports.', 'تدفع وصل تكلفة هذه الرسائل لميتا من محفظتك. تحجز الجدولة هذا المبلغ في المحفظة، وتُرفض إن لم يكفِ الرصيد. يُحسب المبلغ النهائي وفق ما تبلغ به ميتا.')
-              : t('Your card pays Meta for these messages directly. Wassel holds and charges nothing for this broadcast.', 'تدفع بطاقتك تكلفة الرسائل لميتا مباشرة، ولا تحجز وصل ولا تخصم شيئاً عن هذه الرسالة الجماعية.')}</p>
+              : t('Your card pays Meta for these messages directly. Wassel holds and charges nothing for this broadcast. Without a working card on Meta, Meta does not deliver marketing messages.', 'تدفع بطاقتك تكلفة الرسائل لميتا مباشرة، ولا تحجز وصل ولا تخصم شيئاً عن هذه الرسالة الجماعية. دون بطاقة صالحة لدى ميتا لا تُسلِّم ميتا الرسائل التسويقية.')}</p>
             {!capability.walletMetaBillingEnabled && metaWhatsAppBillingUrl(lineWaba) && <p className="text-base"><a href={metaWhatsAppBillingUrl(lineWaba) ?? undefined} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 font-bold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2" style={{ color: lineColors.earth }}><ExternalLink size={20} aria-hidden="true" />{t('Check the card at Meta before sending', 'تحقق من البطاقة لدى ميتا قبل الإرسال')}<span className="sr-only">{t('(opens Meta in a new tab)', '(تفتح ميتا في نافذة جديدة)')}</span></a></p>}
             <div className="flex flex-wrap gap-2"><LineButton tone="primary" disabled={busy || (capability.walletMetaBillingEnabled && review.estimate.total_sar === null)} onClick={confirmSchedule}>{t('Confirm schedule', 'تأكيد الجدولة')}</LineButton><LineButton disabled={busy} onClick={() => setReview(null)}>{t('Keep editing', 'متابعة التعديل')}</LineButton></div>
           </div>}
@@ -196,7 +204,7 @@ export default function BroadcastsPage() {
           </li>
         ))}</ul>}
       </LinePanel>
-      {!capability.walletMetaBillingEnabled && <BroadcastSpendCard ar={ar} lines={lines} canSeeUse={canSeeUse} />}
+      {!capability.walletMetaBillingEnabled && <BroadcastSpendCard ar={ar} lines={lines} />}
     </section>
   );
 }

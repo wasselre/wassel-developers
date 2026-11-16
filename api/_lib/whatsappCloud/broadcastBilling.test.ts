@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { whatsappCloudCapability } from '../../../src/lib/isolation/whatsappCloud';
-import { scheduleCloudBroadcast } from './broadcastBilling';
+import { estimateCloudBroadcast, scheduleCloudBroadcast } from './broadcastBilling';
 
 function backend(overrides: Record<string, unknown> = {}) {
   const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
@@ -54,5 +54,23 @@ describe('broadcast wallet boundary', () => {
     await expect(scheduleCloudBroadcast(input, db, db, { ...whatsappCloudCapability, walletMetaBillingEnabled: true }))
       .rejects.toMatchObject({ body: { code: 'ESTIMATE_UNAVAILABLE' } });
     expect(db.calls.some((call) => call.name === 'app_wallet_hold_open')).toBe(false);
+  });
+});
+
+describe('broadcast estimate basis (S2 BW-S2-1)', () => {
+  it("route 3 shows Meta's list rate, never Wassel's resale price", async () => {
+    const db = backend({ estimate: { meta_price_usd: 0.05, meta_price_sar: 0.1875, meta_total_sar: 0.56 } });
+    await expect(estimateCloudBroadcast(input.id, db)).resolves.toEqual({ count: 3, basis: 'meta_list', price_sar: 0.1875, total_sar: 0.56, price_usd: 0.05, currency: 'SAR' });
+  });
+
+  it('route 3 without a recorded list rate gives the count only (also against a database before the change)', async () => {
+    const db = backend();
+    await expect(estimateCloudBroadcast(input.id, db)).resolves.toEqual({ count: 3, basis: 'meta_list', price_sar: null, total_sar: null, price_usd: null, currency: 'SAR' });
+  });
+
+  it('route 1 keeps the wallet price the hold uses', async () => {
+    const db = backend({ estimate: { meta_price_sar: 0.1875, meta_total_sar: 0.56 } });
+    await expect(estimateCloudBroadcast(input.id, db, { ...whatsappCloudCapability, walletMetaBillingEnabled: true }))
+      .resolves.toMatchObject({ basis: 'wallet', price_sar: 0.2, total_sar: 0.6 });
   });
 });

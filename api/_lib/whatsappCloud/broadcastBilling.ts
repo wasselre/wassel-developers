@@ -2,10 +2,17 @@ import { whatsappCloudCapability, type CloudBinding } from '../../../src/lib/iso
 import { WHATSAPP_OFFICIAL_METERS, waWalletHoldOpen, waWalletHoldRelease, walletAccepted, type WalletClient } from '../whatsappBilling.js';
 import { HaberchatError } from '../whatsappTypes.js';
 
+/**
+ * `basis` says what the price is. Route 3 (the default, the client's card pays Meta): `meta_list`, Meta's list
+ * rate as recorded in the price list, with no Wassel margin; null when none is recorded. Route 1 (wallet-paid
+ * Meta, opt-in): `wallet`, Wassel's wallet price, which the hold uses.
+ */
 export interface BroadcastEstimate {
   count: number;
+  basis: 'meta_list' | 'wallet';
   price_sar: number | null;
   total_sar: number | null;
+  price_usd: number | null;
   currency: 'SAR';
 }
 
@@ -14,17 +21,24 @@ function object(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-export async function estimateCloudBroadcast(id: string, database: WalletClient): Promise<BroadcastEstimate> {
+const amount = (value: unknown): number | null => {
+  if (value === null || value === undefined) return null;
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < 0) throw new Error('Broadcast estimate is unavailable.');
+  return number;
+};
+
+export async function estimateCloudBroadcast(id: string, database: WalletClient, binding: CloudBinding = whatsappCloudCapability): Promise<BroadcastEstimate> {
   const { data, error } = await database.rpc('app_whatsapp_broadcast_estimate', { p_id: id });
   if (error) throw new Error(`Broadcast estimate failed: ${error.message}`);
   const result = object(data);
   const count = Number(result.count);
-  const price = result.price_sar === null ? null : Number(result.price_sar);
-  const total = result.total_sar === null ? null : Number(result.total_sar);
-  if (!Number.isInteger(count) || count < 0 || (price !== null && (!Number.isFinite(price) || price < 0)) || (total !== null && (!Number.isFinite(total) || total < 0))) {
-    throw new Error('Broadcast estimate is unavailable.');
+  if (!Number.isInteger(count) || count < 0) throw new Error('Broadcast estimate is unavailable.');
+  if (binding.walletMetaBillingEnabled) {
+    return { count, basis: 'wallet', price_sar: amount(result.price_sar), total_sar: amount(result.total_sar), price_usd: null, currency: 'SAR' };
   }
-  return { count, price_sar: price, total_sar: total, currency: 'SAR' };
+  // Route 3 never shows Wassel's resale price: only Meta's list rate, or nothing.
+  return { count, basis: 'meta_list', price_sar: amount(result.meta_price_sar), total_sar: amount(result.meta_total_sar), price_usd: amount(result.meta_price_usd), currency: 'SAR' };
 }
 
 export async function scheduleCloudBroadcast(
@@ -36,7 +50,7 @@ export async function scheduleCloudBroadcast(
   const ref = `wa_bcast:${input.id}`;
   let held = false;
   if (binding.walletMetaBillingEnabled) {
-    const estimate = await estimateCloudBroadcast(input.id, caller);
+    const estimate = await estimateCloudBroadcast(input.id, caller, binding);
     if (estimate.total_sar === null) throw new HaberchatError(409, 'The broadcast cost estimate is unavailable.', { code: 'ESTIMATE_UNAVAILABLE' });
     const result = await waWalletHoldOpen(service, WHATSAPP_OFFICIAL_METERS.marketing, estimate.total_sar, ref);
     if (!walletAccepted(result)) throw new HaberchatError(402, 'The wallet refused this broadcast hold. Nothing was scheduled.', { code: 'WALLET_HOLD_REFUSED' });

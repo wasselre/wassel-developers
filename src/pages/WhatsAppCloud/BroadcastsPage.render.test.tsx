@@ -79,7 +79,8 @@ describe('broadcast cost review and scheduling', () => {
     expect(f.estimateBroadcast).toHaveBeenCalledWith(draft.id);
     expect(f.scheduleBroadcast).not.toHaveBeenCalled();
     const out = JSON.stringify(view.toJSON());
-    expect(text(view.root)).toContain('2 × SAR 0.25 = SAR 0.50');
+    expect(text(view.root)).toContain('2 × SAR 0.25 ≈ SAR 0.50');
+    expect(text(view.root)).toContain("About, at Meta's list rate");
     expect(out).toContain('SAR');
     expect(out).toContain('Your card pays Meta for these messages directly. Wassel holds and charges nothing for this broadcast.');
     expect(out).toContain('https://business.facebook.com/billing_hub/payment_settings/?asset_id=1444133197851144');
@@ -93,7 +94,7 @@ describe('broadcast cost review and scheduling', () => {
     const view = await mount();
     await open(view);
     await click(view, 'Review cost');
-    expect(JSON.stringify(view.toJSON())).toContain('Estimate unavailable');
+    expect(JSON.stringify(view.toJSON())).toContain('is not recorded in Wassel');
     expect(button(view, 'Confirm schedule').props.disabled).toBe(false);
     await click(view, 'Confirm schedule');
     expect(f.scheduleBroadcast).toHaveBeenCalledTimes(1);
@@ -149,7 +150,7 @@ describe('review round 1 corrections', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(400); });
     await click(view, 'مراجعة التكلفة');
     const words = text(view.root);
-    expect(words).toContain('0.25 ريال = 0.50 ريال');
+    expect(words).toContain('0.25 ريال ≈ 0.50 ريال');
     expect(words).toContain('تدفع بطاقتك تكلفة الرسائل لميتا مباشرة، ولا تحجز وصل ولا تخصم شيئاً عن هذه الرسالة الجماعية.');
     expect(words).not.toMatch(/المسار 3|في هذا النشر|[٠-٩]/);
   });

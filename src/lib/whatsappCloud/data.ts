@@ -241,6 +241,9 @@ export function audienceCount(audience: Audience): Promise<{ count: number; opte
 
 export interface CloudBroadcastEstimate {
   count: number;
+  /** meta_list: Meta's list rate, no Wassel margin (route 3). wallet: Wassel's wallet price (route 1). */
+  basis?: 'meta_list' | 'wallet';
+  price_usd?: number | null;
   price_sar: number | null;
   total_sar: number | null;
   currency: 'SAR';

@@ -1349,9 +1349,14 @@ async function checkState(page, state, width, height, url) {
 const screensPath = '/design-standard-screens-preview.html';
 const CLIENT_STATUSES = { loading: 0, empty: 1, failed: 0, 'no-access': 0 };
 // DESIGN_PHONE_WIDTH tries a narrower phone (e.g. 360) for the clients list; DESIGN_CPU_THROTTLE slows it (openSteadyPage).
-const CLIENTS_PHONE_WIDTH = Number(process.env.DESIGN_PHONE_WIDTH || 390);
-if (!Number.isInteger(CLIENTS_PHONE_WIDTH) || CLIENTS_PHONE_WIDTH < 320 || CLIENTS_PHONE_WIDTH > 480) {
-  throw new Error(`DESIGN_PHONE_WIDTH must be a phone width from 320 to 480, not ${JSON.stringify(process.env.DESIGN_PHONE_WIDTH)}`);
+// Read when the clients check runs, not when this file loads: other rendered scripts import it and read the same
+// variable with their own limits (FF-RV-1).
+function clientsPhoneWidth() {
+  const width = Number(process.env.DESIGN_PHONE_WIDTH || 390);
+  if (!Number.isInteger(width) || width < 320 || width > 480) {
+    throw new Error(`DESIGN_PHONE_WIDTH must be a phone width from 320 to 480 for the clients list, not ${JSON.stringify(process.env.DESIGN_PHONE_WIDTH)}`);
+  }
+  return width;
 }
 /**
  * fix-filter (owner, 2026-11-16: "the how it matches field" was confusing): the «المزيد من التصفية» sheet has no
@@ -1375,8 +1380,21 @@ async function checkSimpleSheet(sheet, label, lang, phone) {
     label: trigger.querySelector('.standard-picker-trigger__label')?.textContent ?? '',
     value: trigger.querySelector('.standard-picker-trigger__value')?.textContent ?? '',
   })));
+  // FF-UI-1: each field says its name once — its heading — and never again on screen (a picker's own label is hidden).
+  const repeated = await sheet.locator('section').evaluateAll((sections) => sections.flatMap((section) => {
+    const title = section.querySelector(':scope > h3')?.textContent?.trim();
+    if (!title) return [];
+    const shown = [...section.querySelectorAll('*')].filter((element) => {
+      if (element.textContent?.trim() !== title || [...element.children].some((child) => child.textContent?.trim() === title)) return false;
+      const rect = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      return rect.width > 2 && rect.height > 2 && style.visibility !== 'hidden' && style.display !== 'none';
+    });
+    return shown.length > 1 ? [`${title} ×${shown.length}`] : [];
+  }));
+  if (repeated.length) throw new Error(`${label}: a field's name shows more than once: ${repeated.join(', ')}`);
   const choose = lang === 'ar' ? /^اختر/ : /^Choose/i;
-  const twice = pickers.filter((picker) => choose.test(picker.label.trim()) || choose.test(picker.value.trim()));
+  const twice = pickers.filter((picker) => choose.test(picker.value.trim()));
   if (twice.length) throw new Error(`${label}: a picker says "choose" twice: ${twice.map((picker) => `${picker.label} / ${picker.value}`).join('; ')}`);
   if (!pickers.length) throw new Error(`${label}: the sheet has no search picker to check (the status field has more than 7 values)`);
   const any = lang === 'ar' ? 'الكل' : 'Any';
@@ -1406,6 +1424,24 @@ async function checkClientsLegacy(page, origin, width, height, lang) {
   const status = encodeURIComponent(`any:${encodeURIComponent('جديد')}`);
   const exclude = encodeURIComponent(`none:${encodeURIComponent('فيلا')}`);
   const results = async () => Number((await page.locator('.standard-list-controls__count').textContent()).match(/\d+/)?.[0]);
+  const more = ar ? 'المزيد من التصفية' : 'More filters';
+  const statusName = ar ? 'الحالة' : 'Status';
+
+  // FF-UI-2: under an older condition a picker offers to replace it, never «الكل» / "Any".
+  await openClients(page, origin, width, height, `?role=agent${ar ? '' : '&lang=en'}&clients-x-status=not_empty%3A`);
+  await page.locator('.standard-data-list').waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: more, exact: true }).click();
+  const olderSheet = page.getByRole('dialog', { name: more, exact: true });
+  await olderSheet.waitFor({ state: 'visible' });
+  const statusField = olderSheet.getByRole('region', { name: statusName, exact: true });
+  const anyValue = ar ? 'أي قيمة مسجلة' : 'Any value set';
+  if (!await statusField.getByText(anyValue, { exact: true }).isVisible()) throw new Error(`${label}: the sheet does not name «${anyValue}» under ${statusName}`);
+  const statusBox = (await statusField.locator('[data-picker-trigger] .standard-picker-trigger__value').textContent()).trim();
+  const replace = ar ? 'استبدال بقيمة' : 'Replace with a value';
+  if (statusBox !== replace) throw new Error(`${label}: under an older condition the ${statusName} box says «${statusBox}», not «${replace}»`);
+  await page.keyboard.press('Escape');
+  await olderSheet.waitFor({ state: 'detached' });
+
   await openClients(page, origin, width, height, `?role=agent${ar ? '' : '&lang=en'}&clients-x-stage=${stage}&clients-x-status=${status}`);
   await page.locator('.standard-data-list').waitFor({ state: 'visible' });
   const allConditions = await results();
@@ -1423,7 +1459,6 @@ async function checkClientsLegacy(page, origin, width, height, lang) {
     const remove = ar ? `إزالة تصفية ${chip}` : `Remove ${chip} filter`;
     if (!await active.getByRole('button', { name: remove, exact: true }).isVisible()) throw new Error(`${label}: «${chip}» has no ✕`);
   }
-  const more = ar ? 'المزيد من التصفية' : 'More filters';
   await page.getByRole('button', { name: more, exact: true }).click();
   const sheet = page.getByRole('dialog', { name: more, exact: true });
   await sheet.waitFor({ state: 'visible' });
@@ -1446,7 +1481,7 @@ async function checkClientsLegacy(page, origin, width, height, lang) {
   await sheet.getByRole('button', { name: show }).click();
   await sheet.waitFor({ state: 'detached' });
   if (await active.getByText(notVilla, { exact: true }).count()) throw new Error(`${label}: «${notVilla}» is still on the list`);
-  console.log(`ok ${label}: an older "not villa" and "any one condition" apply (${anyOne} vs ${allConditions}), show as chips with ✕ on the list and in the sheet, and clear from the URL; no matching method, ${pickers} picker(s) say "choose" once${phone ? ', sheet controls 44 px' : ''}`);
+  console.log(`ok ${label}: an older "not villa" and "any one condition" apply (${anyOne} vs ${allConditions}), show as chips with ✕ on the list and in the sheet, and clear from the URL; «استبدال بقيمة» under an older condition; each field named once; no matching method, ${pickers} picker(s) say "choose" once${phone ? ', sheet controls 44 px' : ''}`);
 }
 
 async function openClients(page, origin, width, height, query) {
@@ -1540,6 +1575,22 @@ async function checkClientsReady(page, origin, width, height, role) {
 
   const { controls, overflow, contrast } = await checkBasics(page, label, width, 1);
 
+  // FF-BW-1: «بدون المغلقين» right after «بدون إجراء» leaves out closed clients, is kept in the URL, and turns off again.
+  const quickNames = await page.locator('.standard-list-controls__quick .standard-filter-chip').allTextContents();
+  if (quickNames.indexOf('بدون المغلقين') !== quickNames.indexOf('بدون إجراء') + 1) throw new Error(`${label}: «بدون المغلقين» is not right after «بدون إجراء»: ${quickNames.join(', ')}`);
+  const resultCount = async () => Number((await page.locator('.standard-list-controls__count').textContent()).match(/\d+/)?.[0]);
+  const quietRows = phone ? '.standard-data-list__card--quiet' : '.standard-data-list__row--quiet';
+  const before = await resultCount();
+  if (!await page.locator(quietRows).count()) throw new Error(`${label}: the sample list has no closed client to hide`);
+  const hideClosed = page.getByRole('button', { name: 'بدون المغلقين', exact: true });
+  await hideClosed.click();
+  await page.waitForFunction(() => (new URLSearchParams(window.location.search).get('clients-f') ?? '').split(',').includes('open'), null, { timeout: 5000 })
+    .catch(() => { throw new Error(`${label}: «بدون المغلقين» is not kept in the URL: ${page.url()}`); });
+  const openOnly = await resultCount();
+  if (!(openOnly > 0 && openOnly < before) || await page.locator(quietRows).count()) throw new Error(`${label}: «بدون المغلقين» left ${openOnly} of ${before} with ${await page.locator(quietRows).count()} closed rows`);
+  await hideClosed.click();
+  if (await resultCount() !== before) throw new Error(`${label}: turning «بدون المغلقين» off did not bring the closed clients back`);
+
   // F5: choose a view, a search and (for the manager) a rep in the sheet; open a client; back keeps them.
   await page.getByRole('button', { name: /^المتأخرون/ }).click();
   await page.getByRole('searchbox', { name: 'بحث بالاسم أو رقم الجوال', exact: true }).fill('عميل');
@@ -1554,8 +1605,14 @@ async function checkClientsReady(page, origin, width, height, role) {
     const titles = await sheet.locator('h3').allTextContents();
     if (titles.slice(0, 3).join('|') !== 'المشاريع|المرحلة|الإجراء التالي') throw new Error(`${label}: the sheet starts with ${titles.slice(0, 3).join(', ')}`);
     await sheet.getByRole('radio', { name: 'مستشار تجريبي 1', exact: true }).click();
-    // P8.4: with a filter on, the sheet offers «مسح الكل» too.
-    await sheet.getByRole('button', { name: 'مسح الكل', exact: true }).waitFor({ state: 'visible' });
+    // P8.4: with a filter on, the sheet offers «مسح الكل» too. FF-UI-3: it clears the sheet's own filters only — the
+    // view and the search stay. Then the rep is chosen again for the back test below.
+    await sheet.getByRole('button', { name: 'مسح الكل', exact: true }).click();
+    await page.waitForFunction(() => {
+      const params = new URLSearchParams(window.location.search);
+      return !params.has('clients-x-person') && params.get('clients-view') === 'late' && params.get('clients-q') === 'عميل';
+    }, null, { timeout: 5000 }).catch(() => { throw new Error(`${label}: the sheet's «مسح الكل» did not keep the view and search: ${page.url()}`); });
+    await sheet.getByRole('radio', { name: 'مستشار تجريبي 1', exact: true }).click();
     // UI-5: the sheet closes through a button that carries the live count.
     await sheet.getByRole('button', { name: /^عرض النتائج \(\d+\)$/ }).click();
     await sheet.waitFor({ state: 'detached' });
@@ -1578,7 +1635,7 @@ async function checkClientsReady(page, origin, width, height, role) {
   if (person && !await page.getByText('مسؤول المبيعات: مستشار تجريبي 1', { exact: true }).count()) throw new Error(`${label}: back lost the rep filter`);
   const rows = await page.locator(phone ? '.standard-data-list__card' : '.standard-data-list__table tbody tr').evaluateAll((elements) => elements.map((element) => element.className));
   if (!rows.length || rows.some((className) => !className.includes('late'))) throw new Error(`${label}: after back the list is not the late view`);
-  console.log(`ok ${label}: L1 order and count, ${phone ? 'cards and the bottom main button' : 'table, identifying column first and the title-row main button'}, late first with red edge and reason, phone as 050 000 1234, ${role === 'manager' ? 'manager chip and rep filter' : 'no manager controls'}, back keeps view, search${person ? ' and rep' : ''} (F5), one-main-button (1), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked} text nodes)`);
+  console.log(`ok ${label}: L1 order and count, ${phone ? 'cards and the bottom main button' : 'table, identifying column first and the title-row main button'}, late first with red edge and reason, phone as 050 000 1234, ${role === 'manager' ? 'manager chip, rep filter and the sheet\'s «مسح الكل» keeping view and search' : 'no manager controls'}, «بدون المغلقين» (${openOnly} of ${before}), back keeps view, search${person ? ' and rep' : ''} (F5), one-main-button (1), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked} text nodes)`);
 }
 
 /** UI-7: at 1366 the table fits its box (no sideways scroll), no cell overlaps another and no header is cut off. */
@@ -1624,7 +1681,7 @@ export async function checkClientsScreen(page, url) {
   };
   page.on('request', watch);
   try {
-    for (const [width, height] of [[CLIENTS_PHONE_WIDTH, 844], [1366, 900]]) {
+    for (const [width, height] of [[clientsPhoneWidth(), 844], [1366, 900]]) {
       for (const role of ['agent', 'manager']) await checkClientsReady(page, origin, width, height, role);
       for (const status of Object.keys(CLIENT_STATUSES)) await checkClientsStatus(page, origin, width, height, status);
       for (const lang of ['ar', 'en']) await checkClientsLegacy(page, origin, width, height, lang);

@@ -8,6 +8,48 @@ This folder says what each platform needs before it lets Wassel's clients connec
 
 **Labels.** "Spec" means the platform spec in `docs/marketing/platforms/`. **NOT VERIFIED** means no official page read for this file settles the point; the text says what to check.
 
+## Owner's to-do
+
+Everything not in this table is Claude's work.
+
+| Platform | What you do | When | What it unblocks |
+| --- | --- | --- | --- |
+| All | Start and stop the Mac screen recording (Shift-Cmd-5) for each recording session. Claude's Chrome tools make GIFs, not video files. | Each recording session | Every recording in [recordings.md](../marketing/recordings.md) |
+| All | Say "go" before Claude switches anything on in Vercel for TEST, and say whether to switch it off after. | Before each recording session | The switches each recording needs |
+| All | Say yes before Claude creates the TEST recording person and reviewer person; set their passwords in the password manager. | Before the first recording | All recordings; reviewer logins for Meta, TikTok, LinkedIn, Google Standard |
+| All | Say yes before Claude submits any review or form. | At each submission | The review itself |
+| Meta | Sign in as the Facebook test user when Claude stops at that screen. | M-R1, M-R8 | Connect and deletion recordings |
+| Meta | Add a card to Wassel's test ad account in Meta; say yes with an amount for any spend test. | Before M-R6 | Turn-on recording |
+| Meta | Answer Data Handling Questions 4 to 6 (legal entity, national security requests, public-authority policies). | Before submitting | Meta App Review |
+| Meta | Confirm two wordings in [meta.md](meta.md) section 4: Wassel staff see client data only for support, and Meta data is not used for AI training. | Before submitting | Meta App Review |
+| Meta | Decide: change privacy policy section 4 (the 30-day promise), or have a 30-day purge built ([meta.md](meta.md) section 7). | Before submitting | A truthful data-use answer |
+| Meta | Accept the Platform Onboarding Terms when Claude asks. | At submission | Meta App Review |
+| Google | Sign in to Hostinger for the Search Console DNS record, and to Google for G-R1. | Before brand verification; G-R1 | Brand verification, Basic access, OAuth verification |
+| Google | Pay for a paid billing tier, only if Google refuses Basic on the current billing. | If asked | Basic access |
+| Google | Send Claude's drafted replies to Google's Trust & Safety emails from r.abanumay@wassel.re. | During verification | OAuth verification |
+| TikTok | Sign in to each sandbox test TikTok account. | Before T-R1 | T-R1, T-R2, saving the app |
+| TikTok | Say yes to submit; accept terms when asked. | After T-R1, T-R2 | App review, then the audit |
+| X | Buy prepaid credits with an amount you name, and set a spending limit. | Before X-R2 | The one real test post |
+| X | Sign in to X when Claude stops at that screen. | X-R1 | Connect recording |
+| LinkedIn | Sign in to LinkedIn. | Now | Everything on LinkedIn |
+| LinkedIn | Verify each app as super admin of Wassel's LinkedIn Page, if Claude cannot click it. | After the apps are made | Development tier |
+| LinkedIn | Copy the client secret and run `~/Coding/Tools/set-secret.sh <project> APP_LINKEDIN_CLIENT_SECRET`. | After the main app is made | L-R1 |
+| Snapchat | Sign in to Snapchat Business; accept the Snap Developer and Business Tools terms when asked. | Now | Everything on Snapchat |
+| Snapchat | Copy the client secret (shown once) and run `set-secret.sh` for `APP_SNAPCHAT_CLIENT_SECRET`. | When the app is made | S-R1 |
+| Snapchat | Send Claude's drafted allowlist email to a Snap contact. | After S-R1, S-R2 | S-R3 |
+
+## Words used here
+
+| Word | Meaning |
+| --- | --- |
+| B-number (B7, B13…) | A build item in `Coding/Docs/build-plans/v1/marketing.md`. "Blocked by B14" means that item must be built first. |
+| Scope / permission | One kind of access a platform grants an app, for example "post to a Page". Meta says permission; Google, TikTok and others say scope. |
+| Sandbox | A platform's practice area with test accounts, where nothing is public. |
+| Allowlist | A platform's list of apps allowed to use an API; Snap adds Wassel by email. |
+| Relay | `connect.wassel.re`, Wassel's one return address for every platform sign-in. |
+| Tech Provider | Meta's status for a business that serves other businesses' accounts; Wassel has it. |
+| TEST | Wassel's own test company, `wd-test-wassel1.vercel.app`. |
+
 ## What changed since 12 November
 
 | Then | Now |
@@ -25,7 +67,7 @@ This folder says what each platform needs before it lets Wassel's clients connec
 | Platform | App / project | State | Next blocker |
 | --- | --- | --- | --- |
 | Meta | App "Wassel Marketing", App ID 2643950019445026, business portfolio وصل العقارية (**verified**). **Tech Provider** (owner, 16 Nov). | Basic Settings, Facebook Login for Business redirect and data-deletion callback, ten permissions, configuration "Wassel client connect" (ID 1761920818632709) done 15 Nov. | Recordings, then App Review, then Live. Icon still to drag in. |
-| Google Ads | Cloud project "Wassel Marketing" (`wassel-marketing`), org wassel.re. Google Ads API enabled. | **Explorer access granted 16 Nov.** Auth Platform External, **Testing**. OAuth web client "Wassel connect relay". Client id and secret set on wd-test. | Brand verification (for Basic), then OAuth app verification of the `adwords` scope before anyone outside the test users can sign in. |
+| Google Ads | Cloud project "Wassel Marketing" (`wassel-marketing`), org wassel.re. Google Ads API enabled. | **Explorer access granted 16 Nov.** Auth Platform External, **Testing**. OAuth web client "Wassel connect relay". Client id and secret set on wd-test. | Brand verification (for Basic), then **sensitive-scope** verification of `adwords` before anyone outside the test users can sign in. The console's Data Access page lists `adwords` as sensitive and `openid` as non-sensitive (checked 16 Nov), so no security assessment is needed. |
 | TikTok | App "Wassel Marketing", org wasseltech. wassel.re verified by DNS TXT. | Login Kit and Content Posting API (Direct Post) added, review text written. | **Cannot be saved until a sandbox demo video is uploaded** (T-R1, T-R2). A duplicate org exists; the owner may delete it. |
 | X | Developer account wasselre, Web App, read and write. | Callback, website, terms and privacy set; owner regenerated the secret and set it. | Prepaid credits (owner's yes and an amount) before any real post. |
 | LinkedIn | — | **Owner not signed in yet.** | Owner signs in; then the apps (see [linkedin.md](linkedin.md)). |
@@ -68,7 +110,21 @@ To check before submitting:
 - **No real spend without the owner's yes and an amount.** Otherwise campaigns stay paused.
 - **No credential in any file or chat**, these guides included. A reviewer login is given only through the platform's own form.
 
-## Posting routes (B1)
+**Reviewer login.** Meta, TikTok, LinkedIn and Google (Standard access) reviewers need a login to TEST: a separate TEST person with the Marketing roles (see the technical section). Meta reviewers also use their own Facebook test users to sign in to Meta, so Meta gets the TEST login and written instructions ([meta.md](meta.md) section 3). Claude creates the person on TEST once the owner says yes; the owner sets its password in the password manager.
+
+## Order
+
+1. **Meta** first (most built; portfolio verified; Tech Provider).
+2. **TikTok** in parallel (the app cannot be saved without its sandbox video).
+3. **Google** OAuth verification (brand verification, then sensitive-scope verification of `adwords`).
+4. **X** (no review; one real post once credits exist).
+5. **LinkedIn** and **Snapchat** after the owner signs in; LinkedIn allows one submission only.
+
+## For Claude/Kimi (technical)
+
+Switch names, environment variables and roles. The per-recording switches are in [recordings.md](../marketing/recordings.md).
+
+### Posting routes (B1)
 
 Each platform's posts go one of two ways, chosen per platform by `api/_lib/instagram/route.ts`:
 
@@ -88,7 +144,7 @@ Platform reviews need **Wassel's own route**: the reviewer must see Wassel's app
 
 Publishing itself also needs `config/bundle-social.json` `automaticPublishingEnabled: true`, env `APP_INSTAGRAM_ENABLED=true`, and the `/api/cron/instagram` job every 5 minutes in `vercel.json` (`crons` is empty today, and `scripts/audit-isolation.mjs` requires it empty while publishing is off). That is a reviewed capability change, not only a switch (status file, B1 "Activation needs").
 
-## Switching on for a recording (TEST only)
+### Switching on for a recording (TEST only)
 
 Config switches are repository files. A change reaches TEST through `main` and reaches customers only through `scripts/fleet/rollout.mjs`, which must **not** run for these changes. Each switch change is a reviewed capability change and updates the capabilities table in `AGENTS.md`. Environment variables are set only on the TEST Vercel project (wd-test) or the relay project (`wassel-connect`). Plain on/off flags: Claude sets them in Vercel with the owner's go for that session. Secrets: the owner, with `set-secret.sh`.
 
@@ -103,7 +159,7 @@ Config switches are repository files. A change reaches TEST through `main` and r
 
 Turning a switch on does not mean a platform approved anything. After each session, decide with the owner whether to switch back off.
 
-## The recording person on TEST
+### The recording person on TEST
 
 Use a person with Marketing roles, **not** a system owner (a system owner passes every check and would hide a missing permission):
 - `marketing.connections_manage`: connect, disconnect and choose accounts (`/m/connections`);
@@ -112,15 +168,6 @@ Use a person with Marketing roles, **not** a system owner (a system owner passes
 - `campaigns.view`, `campaigns.manage`, `campaigns.push`, `campaigns.activate`, `campaigns.budget`: campaigns (`/m/campaigns`);
 - `ads.spend_view`: `/m/spend`, the Meta account overview and the payment pop-up.
 
-Platforms that ask for a reviewer login (TikTok, LinkedIn, Google Standard) get a separate TEST person with the same roles. Claude creates it on TEST once the owner says yes; the owner sets its password in the password manager, and it is given only through the platform's form. Meta reviewers use their own test accounts, so Meta gets written instructions instead.
-
-## Order
-
-1. **Meta** first (most built; portfolio verified; Tech Provider).
-2. **TikTok** in parallel (the app cannot be saved without its sandbox video).
-3. **Google** OAuth verification (brand verification, then the `adwords` scope).
-4. **X** (no review; one real post once credits exist).
-5. **LinkedIn** and **Snapchat** after the owner signs in; LinkedIn allows one submission only.
 
 ## Files
 

@@ -31,6 +31,9 @@ From the [content sharing guidelines](https://developers.tiktok.com/doc/content-
 - let the person choose privacy from the account's own options, with "no default value";
 - offer Comment, Duet and Stitch, none ticked, greyed out when the creator has turned them off;
 - have a commercial-content switch, off by default, with "Your brand" and "Branded content"; publishing stays blocked until one is ticked; branded content cannot be private;
+
+Wassel's panel (`TikTokPostingScreen.tsx`) shows these as «من يمكنه المشاهدة» / "Who can watch", «التعليقات» / "Comments", «الإفصاح عن محتوى تجاري» / "Disclose commercial content", «علامتك — محتوى ترويجي» / "Your brand — Promotional content", «محتوى بمقابل — شراكة مدفوعة» / "Branded content — Paid partnership", and «المحتوى بمقابل لا يمكن أن يكون خاصًا.» / "Branded content cannot be private."
+
 - show the declaration "By posting, you agree to TikTok's" Music Usage Confirmation, plus the Branded Content Policy when branded content is ticked.
 
 **Until the audit passes**, every post is `SELF_ONLY`, at most 5 users may post in 24 hours, and the posting account must be private. Passing the audit lifts the private-only rule ([content sharing guidelines](https://developers.tiktok.com/doc/content-sharing-guidelines)).
@@ -68,6 +71,8 @@ These are the two scopes the connect flow requests (`api/_lib/connect/platforms.
 | Own posting route (`api/_lib/social/adapters/tiktok.ts`) | Built, off. bundle.social stays selected. |
 | Posting panel (`src/pages/Marketing/social/TikTokPostingScreen.tsx`) | Mounted in the schedule dialog when TikTok's route is Wassel's own (B1). Its choices are saved with the post. |
 | Ads (API for Business) | Library only; no route or screen (B14). The ads sandbox ends on 2026-12-01 (spec §3.11). |
+
+The switch `tiktokSandboxEnabled` (`config/ad-platforms.json`) covers only the **ads** sandbox (`sandbox-ads.tiktok.com`), not posting. The posting demo uses the Developer Portal sandbox, which no Wassel switch controls.
 
 ## 7. Gaps
 

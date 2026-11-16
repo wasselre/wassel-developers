@@ -1,128 +1,330 @@
 # Recordings list for platform reviews
 
-One entry per recording per platform. Written 16 November 2026 (B22) from the guides in [docs/app-review/](../app-review/README.md), the status file and the code on `origin/main` (`e37ae1a9`). Switch names, routes and button labels are the ones in the code today.
+Every recording Wassel needs, per platform. Written 16 November 2026 (B22) from the guides in [docs/app-review/](../app-review/README.md), the status file and the code on `origin/main` (`e37ae1a9`). Switch names, routes and button labels are the ones in the code today. Words like B14, scope and sandbox are explained in the [README glossary](../app-review/README.md#words-used-here).
+
+## Index
+
+| ID | Purpose | Owner needed | Blocked by |
+| --- | --- | --- | --- |
+| [M-R1](#m-r1-connect-meta-and-choose-accounts) | Meta: connect and choose accounts | Facebook test-user sign-in | — |
+| [M-R2](#m-r2-post-to-instagram) | Meta: post to Instagram | — | Publishing cron |
+| [M-R3](#m-r3-post-to-the-facebook-page) | Meta: post to the Facebook Page | — | Publishing cron |
+| [M-R4](#m-r4-post-results-from-meta) | Meta: post results from Meta | — | B10 (or drop the permission) |
+| [M-R5](#m-r5-create-a-paused-campaign) | Meta: create a paused campaign | Ads Manager sign-in if asked | — |
+| [M-R6](#m-r6-turn-on-pause-and-budget) | Meta: turn on, pause, budget | Card on the test ad account; yes and an amount for spend | — |
+| [M-R7](#m-r7-numbers-and-the-account-overview) | Meta: numbers and account overview | — | — |
+| [M-R8](#m-r8-disconnect-erase-and-metas-deletion-request) | Meta: disconnect, erase, deletion request | Facebook test-user sign-in | Record last |
+| [G-R1](#g-r1-connect-google-ads-and-choose-the-account) | Google: connect and choose the account | Google sign-in | Brand verification |
+| [G-R2](#g-r2-create-a-paused-search-campaign) | Google: paused Search campaign | — | B14 |
+| [G-R3](#g-r3-monthly-google-ads-statement) | Google: monthly statement | — | B15 (for real numbers) |
+| [T-R1](#t-r1-connect-tiktok) | TikTok: connect | Sandbox test-account sign-in | — |
+| [T-R2](#t-r2-post-a-video-with-tiktoks-posting-rules) | TikTok: post a video | — | Publishing cron |
+| [T-R3](#t-r3-post-after-the-audit) | TikTok: post after the audit | — | TikTok audit |
+| [X-R1](#x-r1-connect-x) | X: connect | X sign-in | — |
+| [X-R2](#x-r2-one-real-post) | X: one real post | Buy credits with an amount | Credits |
+| [L-R1](#l-r1-full-oauth-flow) | LinkedIn: full sign-in | LinkedIn sign-in; secret | Owner sign-in; B17 |
+| [L-R2](#l-r2-post-to-the-page) | LinkedIn: post to the Page | — | L-R1 |
+| [L-R3](#l-r3-comments-and-member-data) | LinkedIn: comments | — | B16 |
+| [S-R1](#s-r1-connect-snapchat) | Snapchat: connect | Snapchat sign-in; terms; secret | Owner sign-in |
+| [S-R2](#s-r2-before-the-allowlist) | Snapchat: before the allowlist | — | S-R1 |
+| [S-R3](#s-r3-post-after-the-allowlist) | Snapchat: Story or Spotlight | Send the allowlist email | Snap allowlist |
 
 ## Rules for every recording
 
-- **TEST company only:** `https://wd-test-wassel1.vercel.app`. No customer company in view: check the company switcher, page titles and sample data before pressing record.
-- **Wassel's own test accounts only** on each platform. No real spend without the owner's yes and an amount.
-- Sign in to TEST as the recording person with Marketing roles, **not** a system owner ([README](../app-review/README.md#the-recording-person-on-test)).
-- **English UI** for Meta and Google (Meta asks for English where possible; Google needs the consent screen in English). Arabic is fine for TikTok, X, LinkedIn and Snapchat, with English captions where a step is not obvious.
+- **TEST company only:** `https://wd-test-wassel1.vercel.app`. No customer company in view: check the company switcher, page titles and sample data first.
+- **Wassel's own test accounts only.** No real spend without the owner's yes and an amount.
+- Sign in to TEST as the recording person with Marketing roles, **not** a system owner.
+- **English UI** for Meta and Google. Arabic is fine for the others, with English captions where a step is not obvious.
 - Meta: 1080p or better, screen width 1440 or less, app window only, no audio ([submission guide](https://developers.facebook.com/docs/resp-plat-initiatives/individual-processes/app-review/submission-guide), read 2026-11-16). TikTok: each video under 50 MB ([app review guidelines](https://developers.tiktok.com/doc/app-review-guidelines), read 2026-11-16). Google: unlisted YouTube, client ID visible in the address bar ([sensitive scope verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification), read 2026-11-16).
-- No secret, token, password or ID number on screen. Pause or cut if one appears.
+- No secret, token, password or ID number on screen. Cut it if one appears.
 
 ## Who records
 
-**Claude in the owner's Chrome** drives every step and uploads the file, unless the row says otherwise. Two things need the owner:
-- **Sign-in:** a platform login (Facebook test user, Google, TikTok test account, X, LinkedIn, Snapchat) that is not already signed in in Chrome needs the owner to type the password or code. Claude stops at that screen, the owner signs in, and recording continues.
-- **The video file:** whether Claude's Chrome tools can produce a 1080p video file (rather than a GIF) is NOT VERIFIED. If they cannot, the owner starts and stops the macOS screen recording (QuickTime, or Shift-Cmd-5) and Claude drives the steps in between.
+**Claude drives every step in the owner's Chrome** and uploads the files. The owner is needed for two things:
+- **Sign-in:** when a platform login is not already signed in, Claude stops at that screen and the owner types the password or code.
+- **The video file:** Claude's Chrome tools record GIFs, not video files. So **the owner starts and stops the Mac screen recording (Shift-Cmd-5) for each session**, and Claude drives the steps in between.
 
-## Shared preparation (once, before any row)
+## Shared preparation (once, before any recording)
 
-| Step | Who |
-| --- | --- |
-| Relay: `APP_CONNECT_ENABLED=true` and `CONNECT_ALLOWED_ORIGINS=https://wd-test-wassel1.vercel.app` on Vercel project `wassel-connect` | Claude in Vercel, owner's go |
-| wd-test: `APP_CONNECT_ENABLED=true` (`APP_CONNECT_STATE_SECRET` is already set) | Claude in Vercel, owner's go |
-| `config/social-connect.json` `connectEnabled: true` and the platform's `platforms.<name>.enabled: true` | Reviewed capability change on `main` (Kimi writes, Claude reviews); reaches TEST only, no rollout |
-| Publishing: `config/bundle-social.json` `automaticPublishingEnabled: true`, env `APP_INSTAGRAM_ENABLED=true`, `/api/cron/instagram` every 5 minutes in `vercel.json` | Same reviewed change; env by Claude with the owner's go |
-| Sample data: a reviewer sample project with one **approved organic photo post**, one **approved organic video**, and one **approved ad creative** | Claude on TEST (the groundwork session's fake data); nothing real |
-| Recording person on TEST with the Marketing roles; a separate reviewer person for forms that ask for a login | Claude creates on TEST after the owner's yes; owner sets passwords |
+1. The owner says "go" for a recording session and is ready to start the Mac screen recording.
+2. Claude creates the TEST recording person (and the reviewer person) after the owner's yes; the owner sets the passwords.
+3. Claude adds sample data on a reviewer sample project on TEST: one approved organic photo post, one approved organic video, one approved ad creative. All fake.
 
-## Meta (App Review for the Tech Provider app "Wassel Marketing")
+Technical:
+- Relay project `wassel-connect`: `APP_CONNECT_ENABLED=true`, `CONNECT_ALLOWED_ORIGINS=https://wd-test-wassel1.vercel.app` (Claude in Vercel, owner's go).
+- wd-test: `APP_CONNECT_ENABLED=true` (`APP_CONNECT_STATE_SECRET` is already set).
+- One reviewed capability change on `main` (Kimi writes, Claude reviews), reaching TEST only, no rollout: `config/social-connect.json` `connectEnabled: true` and `platforms.<name>.enabled: true` for each platform recorded; `metaAdAccountPickerEnabled: true`; `config/bundle-social.json` `automaticPublishingEnabled: true`; `/api/cron/instagram` every 5 minutes in `vercel.json`.
+- wd-test env `APP_INSTAGRAM_ENABLED=true`.
 
-Extra switches for all Meta rows: env `APP_META_CLIENT_ID`, `APP_META_CLIENT_SECRET`, `APP_META_CONFIG_ID` on wd-test (secret by the owner); `config/social-connect.json` `metaAdAccountPickerEnabled: true`. Test assets: a Facebook test user, a Wassel test Page with a linked Instagram professional account, and a Wassel test ad account in a Wassel portfolio.
+## Meta (App Review, Tech Provider app "Wassel Marketing")
 
-| ID | What the reviewer must see | Screen | Switches and env on TEST first | Must exist first | Who | For |
-| --- | --- | --- | --- | --- | --- | --- |
-| M-R1 | 1. `/m/connections`, Meta card not connected. 2. «ربط الحساب» / "Connect". 3. Facebook Login for Business: choose the business portfolio, ad account, Page and Instagram account; grant all. 4. Back in Wassel: the green notice, then «اذهب إلى الاختيار» / "Go to the choice". 5. Under «حملاتك في Meta» / "Your Meta campaigns": search, pick the ad account, «استخدم هذا الحساب لحملاتك» / "Use this account for campaigns". 6. Pick the Page and Instagram account, «استخدم هذه الصفحة وهذا الحساب» / "Use this Page and account". 7. The card shows the portfolio, Page and Instagram rows, "Connected by", no token. | `/m/connections` | Shared Connect, Meta platform on, picker on | Test portfolio, ad account, Page + Instagram | Claude; owner signs in to the Facebook test user | `public_profile`, `pages_show_list`, `pages_read_engagement`, `business_management`, `instagram_basic` |
-| M-R2 | 1. `/m/publishing`, «جدولة منشور» / "Schedule publication". 2. Choose the approved photo (or carousel, Reel); channel Instagram shows "Posts through Wassel's own connection". 3. Time a few minutes ahead; «جدولة النشر التلقائي» / "Schedule automatic publishing". 4. It turns «منشور» / "Published"; «فتح المنشور المباشر» / "Open live post". 5. The same post on the test Instagram account. | `/m/publishing` | M-R1's, plus `config/social-adapters.json` `metaOrganicEnabled: true`, env `APP_META_ORGANIC_ENABLED=true`, publishing switches and cron | M-R1 done; approved photo post | Claude | `instagram_content_publish` |
-| M-R3 | Same as M-R2 with channel Facebook; the live post on the test Page. | `/m/publishing` | Same as M-R2 | M-R1 done; approved post | Claude | `pages_manage_posts` |
-| M-R4 | Post results with views and engagement read from Meta. **BLOCKED:** no insights call exists (B10 not built). Build it, or drop `instagram_manage_insights` before submitting. | `/m/social/results` | Same as M-R2 | B10 built | Claude | `instagram_manage_insights` |
-| M-R5 | 1. `/m/campaigns`, «حملة جديدة» / "New campaign" on the sample project, lifetime budget and end date. 2. On the campaign page choose a destination (website, instant form, WhatsApp). 3. «فحص الملفات وتجهيز الإعلانات» / "Check files and prepare ads". 4. «إنشاء جميع الإعلانات متوقفة» / "Create all ads as paused". 5. The notice that all stay paused. 6. Meta Ads Manager: the same campaign, ad sets and ads, paused, in the account chosen in M-R1, under the chosen Page. | `/m/campaigns`, `/m/campaigns/:id` | M-R1's, plus env `APP_META_DRAFTS_ENABLED`, `APP_META_WORKFLOW_ENABLED` | M-R1 done; approved ad creative | Claude; owner signs in to Ads Manager if asked | `ads_management`, `pages_manage_ads`, `business_management` |
-| M-R6 | 1. On the paused campaign's row, «تشغيل» / "Turn on". 2. The dialog: goes live at Meta, lifetime budget, «تشغيل وبدء الإنفاق» / "Turn on and start spending". 3. "Meta confirmed the change." 4. «إيقاف» / "Pause" at once. 5. Change the lifetime budget. Without the owner's yes and an amount, record up to the dialog and cancel. | `/m/campaigns` | M-R5's, plus `APP_META_MANAGE_ENABLED`; `APP_META_SPENDING_ENABLED` only for an approved spend test | M-R5 done; a payment method on the test ad account (owner) | Claude; owner adds the card in Meta | `ads_management` |
-| M-R7 | 1. `/m/campaigns`, «تحديث الأرقام» / "Update numbers": spend and results. 2. «الإنفاق ورسوم وصل» / "Spend and Wassel fees" opens `/m/spend`. 3. The Meta account overview: currency, amount spent, spending limit, payment state. 4. «إضافة وسيلة دفع في ميتا» / "Add a payment method in Meta" opens Meta's own pop-up; close it; «قراءة الحالة من ميتا مجدداً» / "Check again with Meta". | `/m/campaigns`, `/m/spend` | M-R5's, plus `APP_META_INSIGHTS_ENABLED`; `metaBilling.ts` `overviewEnabled`, `paymentDialogEnabled` with `APP_META_BILLING_ENABLED`, `VITE_META_APP_ID`, `VITE_META_PAYMENT_DIALOG_ENABLED`, `VITE_META_PAYMENT_DIALOG_ORIGIN`; `metaClientFeeEnabled` stays **off**. JavaScript SDK login and allowed domain on in the Meta app | M-R5 done; NOT VERIFIED that "Update numbers" reads the chosen client-owned account | Claude | `ads_read` |
-| M-R8 | 1. `/m/connections`, «فصل الحساب» / "Disconnect" and its warning; «إبقاء الحساب» / "Keep account". 2. «حذف البيانات المحفوظة» / "Delete stored data": the list of what is deleted, type the account name, «حذف البيانات» / "Delete data", the notice with the code. 3. https://wassel.re/data-deletion. 4. Remove the app in the Facebook test user's settings; open the status link Meta's callback returns. | `/m/connections`, wassel.re, `connect.wassel.re/data-deletion/status` | `platformDataDeletion.ts` `enabled: true`, env `APP_PLATFORM_DATA_DELETION_ENABLED=true`; relay `META_DATA_DELETION_ENABLED=true`, `DATA_DELETION_COMPANY_ORIGINS=https://wd-test-wassel1.vercel.app` | M-R1 to M-R7 recorded first (this deletes the connection) | Claude; owner signs in to the Facebook test user | Data deletion; Data Use Checkup |
+Test assets for every Meta recording: a Facebook test user; a Wassel test Page with a linked Instagram professional account; a Wassel test ad account in a Wassel portfolio. Technical for all: wd-test `APP_META_CLIENT_ID`, `APP_META_CLIENT_SECRET` (owner, `set-secret.sh`), `APP_META_CONFIG_ID`; `metaAdAccountPickerEnabled: true`.
 
-## Google Ads (OAuth app verification; Standard access later)
+### M-R1. Connect Meta and choose accounts
 
-Extra switches for all Google rows: `platforms.google_ads.enabled: true` in `config/social-connect.json`; `config/ad-platforms.json` `platforms.google_ads.adsEnabled: true`, env `APP_GOOGLE_ADS_ENABLED=true`. The Google account used must be a test user on the consent screen while the app is in Testing.
+For: `public_profile`, `pages_show_list`, `pages_read_engagement`, `business_management`, `instagram_basic`. Screen: `/m/connections`.
+1. The Meta card shows not connected. Click «ربط الحساب» / "Connect".
+2. Facebook Login for Business: choose the business portfolio, ad account, Page and Instagram account; grant all.
+3. Back in Wassel: the green notice, then «اذهب إلى الاختيار» / "Go to the choice".
+4. Under «حملاتك في Meta» / "Your Meta campaigns", search and pick the ad account: «استخدم هذا الحساب لحملاتك» / "Use this account for campaigns".
+5. Pick the Page and Instagram account: «استخدم هذه الصفحة وهذا الحساب» / "Use this Page and account".
+6. The card shows the portfolio, Page and Instagram rows and "Connected by". No token appears.
 
-| ID | What the reviewer must see | Screen | Switches and env on TEST first | Must exist first | Who | For |
-| --- | --- | --- | --- | --- | --- | --- |
-| G-R1 | 1. `/m/connections` in English, Google Ads card, Connect. 2. **Pause on the address bar showing Google's consent URL with `client_id`.** 3. The consent screen with the app name "Wassel Marketing" and the Google Ads scope. 4. Allow. 5. Back in Wassel: the Google login row; under «حملاتك في Google» / "Your Google campaigns" the accounts, manager accounts marked; «استخدم هذا الحساب لحملاتك» / "Use this account for campaigns". | `/m/connections` | Above | Brand verification published; a Google Ads test account the Google user can reach | Claude; owner signs in to Google | OAuth verification (`adwords`) |
-| G-R2 | Create a paused Search campaign from Wassel; show it `PAUSED` in the Google Ads account; turn it on only with the owner's yes. **BLOCKED:** no route or screen yet (B14). | `/m/campaigns` | Above | B14 built | Claude | OAuth verification; Standard access |
-| G-R3 | `/m/spend`, «كشف Google Ads الشهري» / "Monthly Google Ads statement": customer ID, actual Google cost, clicks, impressions, currency. Nothing imports Google cost yet (B15), so it shows the empty-month text. | `/m/spend` | Above | B15 built for real numbers | Claude | OAuth verification (scope use); third-party policy |
+- **Owner needed:** Facebook test-user sign-in.
+- **Blocked by:** nothing.
+- Technical: Connect on for `meta`; picker on.
+
+### M-R2. Post to Instagram
+
+For: `instagram_content_publish`. Screen: `/m/publishing`.
+1. «جدولة منشور» / "Schedule publication".
+2. Choose the approved photo (or carousel, Reel). The Instagram channel says it posts through Wassel's own connection.
+3. Pick a time a few minutes ahead; «جدولة النشر التلقائي» / "Schedule automatic publishing".
+4. It turns «منشور» / "Published"; «فتح المنشور المباشر» / "Open live post".
+5. The same post on the test Instagram account.
+
+- **Owner needed:** none.
+- **Blocked by:** publishing cron (shared preparation); M-R1.
+- Technical: `config/social-adapters.json` `metaOrganicEnabled: true`; env `APP_META_ORGANIC_ENABLED=true`.
+
+### M-R3. Post to the Facebook Page
+
+For: `pages_manage_posts`. Screen: `/m/publishing`.
+1. As M-R2, with the Facebook channel.
+2. The live post on the test Page.
+
+- **Owner needed:** none.
+- **Blocked by:** as M-R2.
+- Technical: as M-R2.
+
+### M-R4. Post results from Meta
+
+For: `instagram_manage_insights`. Screen: `/m/social/results`.
+1. The published post's views and engagement, read from Meta.
+
+- **Owner needed:** none.
+- **Blocked by:** B10. No insights call exists in the code. Build B10, or drop the permission before submitting ([meta.md](../app-review/meta.md) section 7).
+
+### M-R5. Create a paused campaign
+
+For: `ads_management`, `pages_manage_ads`, `business_management`. Screens: `/m/campaigns`, `/m/campaigns/:id`.
+1. «حملة جديدة» / "New campaign" on the sample project, with a lifetime budget and an end date.
+2. On the campaign page, choose the destination **website or WhatsApp**. Not the instant form: `leads_retrieval` is not requested.
+3. «فحص الملفات وتجهيز الإعلانات» / "Check files and prepare ads".
+4. «إنشاء جميع الإعلانات متوقفة» / "Create all ads as paused". The notice says all stay paused.
+5. In Meta Ads Manager: the same campaign, ad sets and ads, paused, in the account chosen in M-R1, under the chosen Page.
+
+- **Owner needed:** Ads Manager sign-in, if Chrome asks.
+- **Blocked by:** M-R1; approved ad creative.
+- Technical: env `APP_META_DRAFTS_ENABLED`, `APP_META_WORKFLOW_ENABLED`.
+
+### M-R6. Turn on, pause and budget
+
+For: `ads_management`. Screen: `/m/campaigns`.
+1. On the paused campaign's row, «تشغيل» / "Turn on".
+2. The dialog «تشغيل في ميتا» / "Turn on at Meta": goes live at Meta, lifetime budget; «تشغيل وبدء الإنفاق» / "Turn on and start spending".
+3. "Meta confirmed the change."
+4. «إيقاف» / "Pause" at once.
+5. «تغيير الميزانية الكاملة» / "Change the lifetime budget".
+
+Without the owner's yes and an amount, record up to the dialog and cancel.
+
+- **Owner needed:** a card on Wassel's test ad account in Meta; yes and an amount for any spend.
+- **Blocked by:** M-R5.
+- Technical: env `APP_META_MANAGE_ENABLED`; `APP_META_SPENDING_ENABLED` only for an approved spend test.
+
+### M-R7. Numbers and the account overview
+
+For: `ads_read`. Screens: `/m/campaigns`, `/m/spend`.
+1. «تحديث الأرقام» / "Update numbers": spend and results.
+2. «الإنفاق ورسوم وصل» / "Spend and Wassel fees" opens `/m/spend`. Caption: "Wassel charges no fee on Meta spend; Meta bills the client."
+3. The Meta account overview: currency, amount spent, spending limit, payment state.
+4. «إضافة وسيلة دفع في ميتا» / "Add a payment method in Meta" opens Meta's own pop-up. Close it, then «قراءة الحالة من ميتا مجدداً» / "Check again with Meta".
+
+- **Owner needed:** none.
+- **Blocked by:** M-R5. NOT VERIFIED that "Update numbers" reads the client-owned account chosen in M-R1; check first.
+- Technical: env `APP_META_INSIGHTS_ENABLED`; `src/lib/isolation/metaBilling.ts` `overviewEnabled`, `paymentDialogEnabled`, with `APP_META_BILLING_ENABLED`, `VITE_META_APP_ID`, `VITE_META_PAYMENT_DIALOG_ENABLED`, `VITE_META_PAYMENT_DIALOG_ORIGIN`; `metaClientFeeEnabled` stays **off**; the JavaScript SDK setting on in the Meta app (Claude, after the owner's go).
+
+### M-R8. Disconnect, erase and Meta's deletion request
+
+For: data deletion; Data Use Checkup. Screens: `/m/connections`, wassel.re, `connect.wassel.re/data-deletion/status`.
+1. «فصل الحساب» / "Disconnect". The warning opens; show it, then «إبقاء الحساب» / "Keep account" (or «فصل الحساب» / "Disconnect account" to go through with it).
+2. «حذف البيانات المحفوظة» / "Delete stored data": the list of what is deleted; type the account name; «حذف البيانات» / "Delete data"; the notice with the code.
+3. Open https://wassel.re/data-deletion.
+4. Remove the app in the Facebook test user's settings; open the status link Meta's callback returns.
+
+- **Owner needed:** Facebook test-user sign-in.
+- **Blocked by:** record after M-R1 to M-R7, because this deletes the test connection.
+- Technical: `src/lib/isolation/platformDataDeletion.ts` `enabled: true`; env `APP_PLATFORM_DATA_DELETION_ENABLED=true`; relay `META_DATA_DELETION_ENABLED=true`, `DATA_DELETION_COMPANY_ORIGINS=https://wd-test-wassel1.vercel.app`.
+
+## Google Ads (sensitive-scope verification; Standard access later)
+
+The Google user must be a test user on the consent screen while the app is in Testing. Technical for all: `platforms.google_ads.enabled: true`; `config/ad-platforms.json` `platforms.google_ads.adsEnabled: true`; env `APP_GOOGLE_ADS_ENABLED=true`.
+
+### G-R1. Connect Google Ads and choose the account
+
+For: OAuth verification of `adwords`. Screen: `/m/connections`.
+1. English UI. The Google Ads card: Connect.
+2. **Pause on the address bar** showing Google's consent URL with `client_id`.
+3. The consent screen with the app name "Wassel Marketing" and the Google Ads scope.
+4. Allow. Back in Wassel: the Google login row.
+5. Under «حملاتك في Google» / "Your Google campaigns", the accounts, with manager accounts marked; «استخدم هذا الحساب لحملاتك» / "Use this account for campaigns".
+
+- **Owner needed:** Google sign-in.
+- **Blocked by:** brand verification published; a Google Ads test account the Google user can reach.
+
+### G-R2. Create a paused Search campaign
+
+For: OAuth verification; Standard access. Screen: `/m/campaigns`.
+1. Create a Search campaign from Wassel; show it `PAUSED` in the Google Ads account.
+
+- **Owner needed:** none (yes and an amount for any turn-on).
+- **Blocked by:** B14.
+
+### G-R3. Monthly Google Ads statement
+
+For: OAuth verification (scope use); third-party policy. Screen: `/m/spend`.
+1. «كشف Google Ads الشهري» / "Monthly Google Ads statement": customer ID, actual Google cost, clicks, impressions, currency.
+
+- **Owner needed:** none.
+- **Blocked by:** B15 for real numbers. Until then the section shows its empty-month text.
 
 ## TikTok (app review; Content Posting audit)
 
-Extra switches: `platforms.tiktok.enabled: true` (connect); `config/ad-platforms.json` `platforms.tiktok.organicEnabled: true`, env `APP_TIKTOK_ENABLED=true`; `tiktokAuditPassed` stays `false` until the audit passes. Record in the **developer sandbox** with a Wassel-owned **private** TikTok test account.
+Record in the **Developer Portal sandbox** with a Wassel-owned **private** TikTok test account. Technical for all: `platforms.tiktok.enabled: true`; `config/ad-platforms.json` `platforms.tiktok.organicEnabled: true`; env `APP_TIKTOK_ENABLED=true`; `tiktokAuditPassed` stays `false`.
 
-| ID | What the reviewer must see | Screen | Switches and env on TEST first | Must exist first | Who | For |
-| --- | --- | --- | --- | --- | --- | --- |
-| T-R1 | 1. `/m/connections`, TikTok card, «ربط الحساب» / "Connect". 2. TikTok's authorisation page listing both scopes; approve. 3. The card «متصل» / "Connected" with the profile row and the account name. | `/m/connections` | Connect for TikTok | Sandbox with the test account; NOT VERIFIED whether the sandbox client key must replace `APP_TIKTOK_CLIENT_ID` | Claude; owner signs in to the TikTok test account | App review (`user.info.basic`) |
-| T-R2 | 1. `/m/publishing`, «جدولة منشور», the approved video, channel TikTok on Wassel's own route. 2. The TikTok panel: creator nickname; maximum length and processing note; «من يمكنه المشاهدة» / "Who can watch" with no default (forced "Only me" before the audit, with the notice); Comments, Duet, Stitch unticked and greyed when off; «محتوى تجاري» / "Commercial content" off, then "Your brand" / "Branded content", publish blocked until one is ticked; branded content cannot be private; the Music Usage Confirmation (and Branded Content Policy) line. 3. Schedule; it publishes. 4. The post on the private test account in TikTok. | `/m/publishing` | T-R1's, plus own posting route and publishing switches | T-R1 done; approved video | Claude; owner opens TikTok on the test account if the web view needs a sign-in | App review (`video.publish`); audit |
-| T-R3 | Same as T-R2 after the audit: "Who can watch" shows the account's public options, still no default. | `/m/publishing` | `tiktokAuditPassed: true` (reviewed change) | Audit passed | Claude | Audit follow-up; Wassel's records |
+### T-R1. Connect TikTok
+
+For: app review (`user.info.basic`). Screen: `/m/connections`.
+1. The TikTok card: «ربط الحساب» / "Connect".
+2. TikTok's authorisation page lists both scopes; approve.
+3. The card «متصل» / "Connected" with the profile row and the account name.
+
+- **Owner needed:** sign-in to the sandbox test account.
+- **Blocked by:** nothing. NOT VERIFIED whether the sandbox has its own client key that must replace `APP_TIKTOK_CLIENT_ID` on wd-test.
+
+### T-R2. Post a video with TikTok's posting rules
+
+For: app review (`video.publish`); audit. Screen: `/m/publishing`.
+1. «جدولة منشور», the approved video, channel TikTok on Wassel's own route.
+2. The TikTok panel shows:
+   - the creator's nickname; the maximum length and the processing note;
+   - «من يمكنه المشاهدة» / "Who can watch" with no default (before the audit: forced "Only me", with the notice);
+   - «التعليقات» / "Comments", Duet and Stitch unticked, greyed when the account turns them off;
+   - «الإفصاح عن محتوى تجاري» / "Disclose commercial content", off; switch it on to show «علامتك — محتوى ترويجي» / "Your brand — Promotional content" and «محتوى بمقابل — شراكة مدفوعة» / "Branded content — Paid partnership"; publishing is blocked until one is ticked;
+   - «المحتوى بمقابل لا يمكن أن يكون خاصًا.» / "Branded content cannot be private.";
+   - the Music Usage Confirmation line (and the Branded Content Policy line when branded content is ticked).
+3. Schedule; it publishes.
+4. The post on the private test account in TikTok.
+
+- **Owner needed:** none (TikTok sign-in if the web view asks).
+- **Blocked by:** publishing cron; T-R1; approved video.
+
+### T-R3. Post after the audit
+
+For: audit follow-up; Wassel's records. Screen: `/m/publishing`.
+1. As T-R2. "Who can watch" now shows the account's public options, still with no default.
+
+- **Owner needed:** none.
+- **Blocked by:** TikTok's audit.
+- Technical: `tiktokAuditPassed: true` (reviewed change).
 
 ## X (no review; Wassel's records)
 
-Extra switches: `platforms.x.enabled: true` (connect); `config/ad-platforms.json` `platforms.x.organicEnabled: true`, env `APP_X_ENABLED=true`.
+Technical for all: `platforms.x.enabled: true`; `config/ad-platforms.json` `platforms.x.organicEnabled: true`; env `APP_X_ENABLED=true`.
 
-| ID | What the reviewer must see | Screen | Switches and env on TEST first | Must exist first | Who | For |
-| --- | --- | --- | --- | --- | --- | --- |
-| X-R1 | `/m/connections`, X card, Connect; X's consent page; back in Wassel the card «متصل» / "Connected" with the profile row. | `/m/connections` | Connect for X | Wassel's test X account | Claude; owner signs in to X | Wassel's records; first live check of the B13 exchange |
-| X-R2 | Schedule the approved photo post to X; the wallet records the cost first; the post turns published; the live post on the test X account. | `/m/publishing` | X-R1's, plus own posting route and publishing switches; `x_post` and `x_post_link` priced on TEST | Credits bought (owner, with an amount) | Claude; **owner buys credits** | Wassel's records; Ads API form |
+### X-R1. Connect X
+
+For: Wassel's records; first live check of the B13 exchange. Screen: `/m/connections`.
+1. The X card: Connect; X's consent page.
+2. Back in Wassel: «متصل» / "Connected" with the profile row.
+
+- **Owner needed:** X sign-in.
+- **Blocked by:** nothing.
+
+### X-R2. One real post
+
+For: Wassel's records; the Ads API form. Screen: `/m/publishing`.
+1. Schedule the approved photo post to X.
+2. The wallet records the cost first; the post turns published.
+3. The live post on the test X account.
+
+- **Owner needed:** buy credits with an amount you name, and set a spending limit.
+- **Blocked by:** credits.
+- Technical: price list services `x_post` and `x_post_link` priced on TEST.
 
 ## LinkedIn (Community Management Standard tier: one submission only)
 
-Extra switches: `platforms.linkedin.enabled: true` (connect); `config/ad-platforms.json` `platforms.linkedin.organicEnabled: true`, env `APP_LINKEDIN_ENABLED=true`. LinkedIn has no organic sandbox: posts are real, on Wassel's own Page.
+LinkedIn has no organic sandbox: posts are real, on Wassel's own Page. Technical for all: `platforms.linkedin.enabled: true`; `config/ad-platforms.json` `platforms.linkedin.organicEnabled: true`; env `APP_LINKEDIN_ENABLED=true`.
 
-| ID | What the reviewer must see | Screen | Switches and env on TEST first | Must exist first | Who | For |
-| --- | --- | --- | --- | --- | --- | --- |
-| L-R1 | The full OAuth flow: `/m/connections`, LinkedIn card, Connect; LinkedIn's consent with every scope; back in Wassel, «متصل» / "Connected" with the Page row. | `/m/connections` | Connect for LinkedIn | Owner signed in; apps made; scope fix B17 | Claude; owner signs in to LinkedIn | Standard tier screencast |
-| L-R2 | Schedule the approved photo post to the LinkedIn Page; it publishes; open it on LinkedIn. | `/m/publishing` | L-R1's, plus own posting route and publishing switches | L-R1 done | Claude | Standard tier screencast |
-| L-R3 | A member's comment on that post shown in Wassel, and which commenter fields are shown. **BLOCKED:** comment display not built (B16). Or state in the form that no comments are shown (NOT VERIFIED that LinkedIn accepts it). | post detail | — | B16 built | Claude | Standard tier screencast |
+### L-R1. Full OAuth flow
+
+For: Standard tier screencast. Screen: `/m/connections`.
+1. The LinkedIn card: Connect.
+2. LinkedIn's consent with every scope.
+3. Back in Wassel: «متصل» / "Connected" with the Page row.
+
+- **Owner needed:** LinkedIn sign-in; the client secret through `set-secret.sh`.
+- **Blocked by:** owner sign-in and the apps; **B17**: replace `r_organization_admin` with `rw_organization_admin`, and remove `rw_ads` and `r_ads_reporting` until B14 (`api/_lib/connect/platforms.ts:74`).
+
+### L-R2. Post to the Page
+
+For: Standard tier screencast. Screen: `/m/publishing`.
+1. Schedule the approved photo post to the LinkedIn Page; it publishes.
+2. Open it on LinkedIn.
+
+- **Owner needed:** none.
+- **Blocked by:** L-R1; publishing cron.
+
+### L-R3. Comments and member data
+
+For: Standard tier screencast. Screen: post detail.
+1. A member's comment on that post, shown in Wassel, and which commenter fields are shown.
+
+- **Owner needed:** none.
+- **Blocked by:** B16. Or state in the form that no comments are shown (NOT VERIFIED that LinkedIn accepts that).
 
 ## Snapchat (allowlist; no review)
 
-Extra switches: `platforms.snapchat.enabled: true` (connect); `config/ad-platforms.json` `platforms.snapchat.organicEnabled: true`, env `APP_SNAPCHAT_ENABLED=true`; `snapchatAllowlisted: true` only after Snap confirms.
+Technical for all: `platforms.snapchat.enabled: true`; `config/ad-platforms.json` `platforms.snapchat.organicEnabled: true`; env `APP_SNAPCHAT_ENABLED=true`; `snapchatAllowlisted: true` only after Snap confirms.
 
-| ID | What the reviewer must see | Screen | Switches and env on TEST first | Must exist first | Who | For |
-| --- | --- | --- | --- | --- | --- | --- |
-| S-R1 | `/m/connections`, Snapchat card, Connect; Snap's consent; the card «متصل» / "Connected" with the profile row. | `/m/connections` | Connect for Snapchat | Owner signed in; Business Manager app; test Public Profile | Claude; owner signs in to Snapchat | Snap contact (allowlist email) |
-| S-R2 | Before the allowlist: on `/m/publishing`, Snapchat is listed without Wassel's own route, with its reason. Exact wording NOT VERIFIED; record what the screen shows. | `/m/publishing` | S-R1's | S-R1 done | Claude | Snap contact |
-| S-R3 | After the allowlist: schedule an approved vertical video as a Story or Spotlight; it publishes; show it on the test Public Profile. Story overlays must be Latin text only. | `/m/publishing` | `snapchatAllowlisted: true`, own posting route and publishing switches | Allowlist confirmed | Claude | Wassel's records |
+### S-R1. Connect Snapchat
+
+For: the allowlist email to the Snap contact. Screen: `/m/connections`.
+1. The Snapchat card: Connect; Snap's consent.
+2. «متصل» / "Connected" with the profile row.
+
+- **Owner needed:** Snapchat sign-in; accept terms; the client secret through `set-secret.sh`.
+- **Blocked by:** owner sign-in; Business Manager app; test Public Profile.
+
+### S-R2. Before the allowlist
+
+For: the Snap contact. Screen: `/m/publishing`.
+1. Snapchat is listed without Wassel's own route, with its reason. Exact wording NOT VERIFIED; record what the screen shows.
+
+- **Owner needed:** none.
+- **Blocked by:** S-R1.
+
+### S-R3. Post after the allowlist
+
+For: Wassel's records. Screen: `/m/publishing`.
+1. Schedule an approved vertical video as a Story or Spotlight; it publishes.
+2. Show it on the test Public Profile. Story overlays must be Latin text only.
+
+- **Owner needed:** send Claude's drafted allowlist email.
+- **Blocked by:** Snap's allowlist.
+- Technical: `snapchatAllowlisted: true` (reviewed change).
 
 ## Order to record
 
-1. **Shared preparation** (above), then one switch change on `main` turning on Connect, the Meta picker, publishing (with the cron) and the platforms being recorded, for TEST only.
-2. **T-R1, T-R2** first: the TikTok app cannot even be saved without its sandbox video.
-3. **M-R1** (it also makes the API calls Meta needs logged before review opens), then **M-R5, M-R6, M-R7**, then **M-R2, M-R3**.
-4. **G-R1** once brand verification is published (and G-R3 as it stands); **G-R2** after B14.
+1. **Shared preparation.**
+2. **T-R1, T-R2** first: the TikTok app cannot be saved without its sandbox video.
+3. **M-R1** (it also logs the API calls Meta needs before review opens), then **M-R5, M-R6, M-R7**, then **M-R2, M-R3**.
+4. **G-R1** once brand verification is published, and G-R3 as it stands; **G-R2** after B14.
 5. Decide **M-R4** (build B10 or drop the permission); submit Meta once M-R1 to M-R7 are done.
 6. **M-R8** last for Meta: it disconnects and erases the test connection.
 7. **X-R1**, then **X-R2** once the owner buys credits.
-8. After the owner signs in: **S-R1, S-R2** (send the allowlist email), then **L-R1, L-R2** once B17 is fixed; **L-R3** after B16; submit LinkedIn once.
+8. After the owner signs in: **S-R1, S-R2** (then the allowlist email); **L-R1, L-R2** once B17 is fixed; **L-R3** after B16; submit LinkedIn once.
 9. **T-R3** after the TikTok audit; **S-R3** after the Snap allowlist.
 
 After each session, switch back off whatever the owner does not want left on.
-
-## Summary: who records each
-
-| ID | Recorded by | Owner needed for |
-| --- | --- | --- |
-| M-R1 | Claude | Facebook test user sign-in |
-| M-R2, M-R3, M-R4, M-R5, M-R7 | Claude | — (Ads Manager sign-in if asked) |
-| M-R6 | Claude | Card on the test ad account; yes and an amount for any spend |
-| M-R8 | Claude | Facebook test user sign-in |
-| G-R1 | Claude | Google sign-in |
-| G-R2, G-R3 | Claude | — |
-| T-R1 | Claude | TikTok test account sign-in |
-| T-R2, T-R3 | Claude | — |
-| X-R1 | Claude | X sign-in |
-| X-R2 | Claude | Buying credits, with an amount |
-| L-R1 | Claude | LinkedIn sign-in |
-| L-R2, L-R3 | Claude | — |
-| S-R1 | Claude | Snapchat sign-in |
-| S-R2, S-R3 | Claude | — |
-
-Every row also needs the owner to start and stop the screen recording if Claude's tools cannot make the video file (see "Who records").

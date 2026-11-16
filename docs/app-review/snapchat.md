@@ -34,7 +34,7 @@ Snap has no app review or screencast for its Marketing API ([authentication](htt
 - It publishes nothing on its own route until the allowlist switch is on.
 - It puts no Arabic text in Story overlays (Snap accepts Latin, Greek and Cyrillic letters only, spec) and invents no Arabic locale for Spotlight.
 - It does not read Story or Spotlight status or organic metrics.
-- It creates ads only in SAR, paused, with lifetime budgets.
+- The ads library (no screen reaches it yet) would create ads only in SAR, paused, with lifetime budgets.
 
 ## 4. Gaps
 

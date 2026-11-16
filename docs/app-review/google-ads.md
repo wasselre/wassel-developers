@@ -27,21 +27,13 @@ From [Manage App Audience](https://support.google.com/cloud/answer/15549945) (re
 - Test users' authorisations, **and their refresh tokens, expire after seven days**. So a connection made in Testing stops working a week later. Recordings in Testing are fine; real clients are not.
 - After "Publish app" (In production), any Google user can authorise, but sensitive or restricted scopes still need verification, and until then users may see an unverified-app warning.
 
-## 3. Is `adwords` sensitive or restricted?
+## 3. `adwords` is a sensitive scope (settled 16 November)
 
-**CONFLICT, check the console.**
-- Google Ads' own page says: "The OAuth 2.0 scope for the Google Ads API is classified as a restricted scope", and to "complete the OAuth app verification process before productionizing your application" ([secure credentials](https://developers.google.com/google-ads/api/docs/productionize/secure-credentials), read 2026-11-16).
-- The Ads API forum has called it sensitive since October 2020 ([forum post](https://groups.google.com/g/adwords-api/c/BLQ8E4hZdsU), cited in `platform-applications.md` §7.1).
-- Google's scope list describes it as "See, edit, create, and delete your Google Ads accounts and data" and shows no class ([OAuth 2.0 scopes](https://developers.google.com/identity/protocols/oauth2/scopes), read 2026-11-16).
+**The console decides it.** On 16 Nov, Google Auth Platform → Data Access for `wassel-marketing` listed `openid` as non-sensitive and `https://www.googleapis.com/auth/adwords` as **sensitive**, not restricted. So Wassel needs **sensitive-scope verification**: brand verification, then a justification and a demo video. No security assessment (CASA) is needed. Review "can take up to 10 days" ([sensitive scope verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification), read 2026-11-16).
 
-**What to check:** in the Cloud console, Google Auth Platform → Data Access, add `https://www.googleapis.com/auth/adwords`. The console shows it under "Your sensitive scopes" or "Your restricted scopes". That label decides the path:
+For the record, Google's pages disagree: Google Ads' own page says the scope "is classified as a restricted scope" ([secure credentials](https://developers.google.com/google-ads/api/docs/productionize/secure-credentials), read 2026-11-16), and the Ads API forum has called it sensitive since October 2020 ([forum post](https://groups.google.com/g/adwords-api/c/BLQ8E4hZdsU)). The console is what Google's verification follows. If Google later reclassifies it as restricted, a yearly security assessment by a Google-approved assessor would be added ([restricted scope verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification), read 2026-11-16).
 
-| If the console says | Needed | Time |
-| --- | --- | --- |
-| Sensitive | Brand verification, then data access verification with a justification and a demo video | "can take up to 10 days" ([sensitive scope verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification), read 2026-11-16) |
-| Restricted | The same, plus a **security assessment** by a Google-approved assessor (CASA) if restricted data is stored or sent through a server, which Wassel does; re-assessed at least every 12 months | "can potentially take several weeks" ([restricted scope verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification), read 2026-11-16). The assessment cost is not on the page; NOT VERIFIED. |
-
-`openid` is also requested (it gives the Google user id that keys one login row per Google user). It is a basic identity scope and needs no review ([Manage App Audience](https://support.google.com/cloud/answer/15549945)).
+`openid` is requested too (it gives the Google user id that keys one login row per Google user). It needs no review.
 
 ## 4. Steps, in order
 
@@ -56,7 +48,9 @@ From [Manage App Audience](https://support.google.com/cloud/answer/15549945) (re
 
 ## 5. Verification answers (drafts)
 
-**Scope justification for `https://www.googleapis.com/auth/adwords`:**
+**Submit only after B14 (paused Search campaign from a screen) and B15 (cost import) are built**, so the video shows every use named below. Google asks apps not to request data "for future features" ([brand verification](https://support.google.com/cloud/answer/13464321)).
+
+**Scope justification for `https://www.googleapis.com/auth/adwords` (full, after B14 and B15):**
 > Wassel is web software for real-estate developers in Saudi Arabia. A developer's marketing manager signs in with Google inside Wassel to connect the developer's own Google Ads account. Wassel uses this scope to (1) list the Google Ads accounts the signed-in user can access, with each account's name, currency and whether it is a manager account, so the manager chooses the account their campaigns run on; (2) create Search campaigns in that account, always paused, which a person then turns on; and (3) read each campaign's cost, clicks and impressions to show the developer a monthly statement. The Google Ads API offers only this one OAuth scope; there is no narrower or read-only Google Ads scope, so a narrower scope would stop account selection and campaign creation. Wassel requests no other Google API scope except openid, used only to tell one Google login from another.
 
 Google asks for "the narrowest scopes" and an explanation of why a narrower one would not work ([sensitive scope verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification)). That `adwords` is the only Google Ads scope is inferred from Google's multi-user guide, which names only this scope ([multi-user authentication](https://developers.google.com/google-ads/api/docs/oauth/multi-user-authentication), search result read 2026-11-16); NOT VERIFIED as an explicit statement.
@@ -72,7 +66,10 @@ Google asks for "the narrowest scopes" and an explanation of why a narrower one 
 4. Grant. Back in Wassel: the Google login row, then the account list; choose «استخدم هذا الحساب لحملاتك» / "Use this account for campaigns".
 5. Each use of the scope: the paused Search campaign appearing in the Google Ads account (G-R2, once B14 is built), and the monthly statement on `/m/spend` (G-R3).
 
-A video showing only steps 1 to 4 does not show campaign creation. Whether Google accepts the account choice alone as the scope's use, until B14 exists, is NOT VERIFIED. Plan to submit once G-R2 can be recorded, or submit with G-R1 and G-R3 and describe campaigns as coming next; Google warns against requesting data "for future features", so the first is safer.
+**Shorter variant, only if the owner decides to submit before B14 and B15:**
+> Wassel is web software for real-estate developers in Saudi Arabia. A developer's marketing manager signs in with Google inside Wassel to connect the developer's own Google Ads account. Wassel uses this scope to list the Google Ads accounts the signed-in user can access, with each account's name, currency and whether it is a manager account, so the manager chooses the account Wassel will run their campaigns on. The Google Ads API offers only this one OAuth scope; there is no narrower or read-only Google Ads scope. Wassel requests no other Google API scope except openid, used only to tell one Google login from another.
+
+With this variant the video ends at step 4. Whether Google accepts account choice alone as the scope's use is NOT VERIFIED, and Google may ask for a new review when campaigns are added (also NOT VERIFIED). The full version is safer.
 
 ## 6. Google's third-party policy (when Wassel charges a fee)
 
@@ -88,7 +85,6 @@ Only where Wassel pays Google and charges a fee (B18, B20). Clients who link the
 
 ## 8. Gaps
 
-- Classification of `adwords` (section 3).
 - B14 (paused Search campaign from a screen) and B15 (cost import) are not built, so G-R2 and a filled G-R3 cannot be recorded yet.
 - Follow-ups before switching Google on (status, B13): reconnect one revoked customer from the screen; revoke at Google on disconnect.
 - Whether wassel.re is already a Search Console property is NOT VERIFIED.

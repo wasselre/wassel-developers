@@ -13,7 +13,7 @@ Spec: `docs/marketing/platforms/meta.md`. Deletion design: `docs/marketing/provi
 | Data deletion callback | `https://connect.wassel.re/data-deletion/meta` registered. Relay answers 503 until `META_DATA_DELETION_ENABLED=true` and `DATA_DELETION_COMPANY_ORIGINS` are set. |
 | Permissions requested | The ten in `META_REQUIRED_SCOPES` (`api/_lib/connect/discovery/meta.ts`). `leads_retrieval` is left out until instant-form leads are built (B11). |
 | App Review | **Not submitted.** Waits for recordings M-R1 to M-R8. |
-| JavaScript SDK for the payment pop-up (B23) | Owner must turn on "Login with the JavaScript SDK" and list the allowed domain in the app before the pop-up works (status, 15 Nov; spec §9.6). Claude can do this in the app settings with the owner's go. |
+| JavaScript SDK for the payment pop-up (B23) | Owner must turn on "Login with the JavaScript SDK" and list the allowed domain in the app before the pop-up works (status, 15 Nov; spec §9.6). Claude turns on the JS SDK setting after the owner's go. |
 | Live mode | After App Review. Meta says to keep the app in Development until review is done ([submission guide](https://developers.facebook.com/docs/resp-plat-initiatives/individual-processes/app-review/submission-guide), read 2026-11-16). |
 
 ## 2. What Meta asks for at submission
@@ -59,10 +59,10 @@ The reviewer login is a TEST person (README). Whether Meta reviewers can complet
 
 Meta's form asks how each permission's data is used; the Data Use Checkup repeats it yearly ([data handling questions](https://developers.facebook.com/docs/development/release/data-handling-questions), read 2026-11-16). These answers match the live [privacy policy](https://wassel.re/privacy) (sections 4 and 9) and the code.
 
-Common to all ten:
+Common to all eleven (`public_profile` and the ten in `META_REQUIRED_SCOPES`):
 - **Where it is stored:** only in the client company's own Supabase project (Mumbai, `ap-south-1`). Companies never share a database (AGENTS.md rule 3). Access tokens are in that project's Vault, never sent to the browser.
 - **Who sees it:** people at the client company whose Marketing role allows it. Wassel staff see it only when the client asks for support. NOT VERIFIED: the owner confirms this support-access wording.
-- **Retention:** access tokens are deleted at once on disconnect; other connected-account data within 30 days of disconnection (privacy policy, section 4). Spend and billing records are kept as accounting records.
+- **Retention:** «فصل الحساب» / "Disconnect" deletes the access token at once and keeps a revoked account row for history (shown under «فُصلت سابقاً» / "Disconnected earlier"). The rows and the data stored with them go only with the in-app erase or a Meta data-deletion request (below). There is no automatic purge after disconnect. Spend and billing records are kept as accounting records.
 - **Deletion, three ways:**
   1. **In-app erase (B12):** on `/m/connections`, «حذف البيانات المحفوظة» / "Delete stored data" deletes the token and the account record at once, with the accounts under it. It needs `marketing.connections_erase`.
   2. **Meta's callback:** when a person removes the app, Meta posts to `https://connect.wassel.re/data-deletion/meta`; the relay finds every company holding that person's data, deletes it, and returns a status link.
@@ -119,11 +119,13 @@ M-R8 (disconnect, erase, deletion callback) is not tied to a permission. Keep it
 ## 7. Gaps to close before submitting
 
 1. **`instagram_manage_insights` has no use in the code.** The Meta adapter's `metrics()` reads only `id,permalink,media_type,media_product_type,timestamp,caption`; nothing calls an insights edge, and B10 (results from Meta) is not built. Meta rejects permissions the app does not use (spec §2). Either build B10 and record M-R4, or remove it from `META_REQUIRED_SCOPES` and the app's use case before submitting. That is a code change for Kimi, reviewed as usual.
-2. **TEST has no approved organic post and no synced Meta campaign** (status, 13 Nov). M-R2, M-R3, M-R5 and M-R6 need sample data on a reviewer sample project first.
-3. **Publishing needs the cron** (`/api/cron/instagram`) and the publishing switches (README, "Posting routes").
-4. **`ads_read` with a client-owned account.** The insights import checks the deployment's own Meta ad account (`metaInsightsPathEnabled` needs `binding.adAccountId`). Whether "Update numbers" reads the account chosen in the picker is NOT VERIFIED; check before recording M-R7.
-5. **The payment pop-up** needs the JavaScript SDK setting in the Meta app. Whether `FB.ui({ method: 'ads_payment' })` works for Saudi accounts in SAR is NOT VERIFIED (spec §9; plan question M10).
-6. **Icon** not uploaded.
+2. **Privacy policy promises a 30-day deletion the code does not do.** [Privacy policy](https://wassel.re/privacy) section 4 says connected-account data is deleted within 30 days of disconnection. The code drops the token at once and keeps the revoked row until an erase or a Meta deletion request. Owner's call: change the page to match the code, or have a 30-day purge built (Kimi writes it, Claude reviews). Until then, do not paste a 30-day answer into Meta's form.
+3. **Access Verification: needed or not?** Meta's Access Verification page says it is "no longer required", while the Tech Providers page still describes it as the way a business is approved as a Tech Provider ([access verification](https://developers.facebook.com/docs/development/release/access-verification), [Tech Providers](https://developers.facebook.com/docs/development/release/tech-providers/); `platform-applications.md` §4.1 item 4 and question M5). The owner reports Tech Provider status on 16 Nov; Claude checks in the App Dashboard whether an Access Verification step is still shown as open before submitting. NOT VERIFIED.
+4. **TEST has no approved organic post and no synced Meta campaign** (status, 13 Nov). M-R2, M-R3, M-R5 and M-R6 need sample data on a reviewer sample project first.
+5. **Publishing needs the cron** (`/api/cron/instagram`) and the publishing switches (README, "Posting routes").
+6. **`ads_read` with a client-owned account.** The insights import checks the deployment's own Meta ad account (`metaInsightsPathEnabled` needs `binding.adAccountId`). Whether "Update numbers" reads the account chosen in the picker is NOT VERIFIED; check before recording M-R7.
+7. **The payment pop-up** needs the JavaScript SDK setting in the Meta app. Whether `FB.ui({ method: 'ads_payment' })` works for Saudi accounts in SAR is NOT VERIFIED (spec §9; plan question M10).
+8. **Icon** not uploaded.
 
 ## 8. What the app does not do (for reviewers' questions)
 

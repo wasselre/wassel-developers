@@ -77,7 +77,9 @@ export function SalesWhatsAppFrame({ children, isAr, visible = sections }: { chi
     </div>;
 }
 /** Sections that draw their own standard page title (PageTop); the bar draws the others' (B2.4). */
-const OWN_TITLE = new Set(['work-queue', 'clients', 'overview']);
+// Brokers, commissions and collections draw their own PageTop, so the frame does not repeat it (S1 audit B4); the kit
+// and settings keep the frame's title and leave out their own.
+const OWN_TITLE = new Set(['work-queue', 'clients', 'overview', 'brokers', 'commissions', 'collections']);
 /**
  * The section the simple view leaves out although the person may open it in the full view, or null (UI-SI-11).
  */

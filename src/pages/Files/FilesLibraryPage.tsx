@@ -29,6 +29,7 @@
  * is the same class of bug as the empty-vs-error trap — a wrong result that
  * looks like a right one.
  */
+import { useFrameDrawsTitle } from '@/components/layout/WorkspaceFrame';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -147,6 +148,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<LibraryErrorReason | null>(null);
   const [elapsedMs, setElapsedMs] = useState<number | null>(null);
+  const frameDrawsTitle = useFrameDrawsTitle();
   /** Monotonic request id — a stale response is dropped, never rendered. */
   const seqRef = useRef(0);
   const [reloadKey, setReloadKey] = useState(0);
@@ -499,7 +501,8 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
       {/* Header */}
       <div className="flex items-start justify-between flex-wrap gap-4 mb-5">
         <div>
-          <h1 className="text-2xl font-bold text-charcoal mb-3">{shelf ? (isAr ? shelf.titleAr : shelf.titleEn) : t('files.title')}</h1>
+          {/* Inside a workspace frame that already draws the shelf's title, it is not repeated (S1 audit B4). */}
+          {!frameDrawsTitle && <h1 className="text-2xl font-bold text-charcoal mb-3">{shelf ? (isAr ? shelf.titleAr : shelf.titleEn) : t('files.title')}</h1>}
           {shelf ? (shelf.hintAr || shelf.hintEn) && <p className="text-sm text-charcoal/60">{isAr ? shelf.hintAr : shelf.hintEn}</p> : <FilesTabs />}
         </div>
         {/* The Library shipped with no upload affordance at all: with the flag
@@ -550,7 +553,8 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
               </>
             )}
             {loading && <Loader2 size={13} className="animate-spin text-copper" aria-hidden />}
-            {!loading && elapsedMs !== null && (
+            {/* A load time in milliseconds means nothing to a sales team (S1 audit B3, SPEC W5): not on a shelf. */}
+            {!loading && !shelf && elapsedMs !== null && (
               <span className="text-[11px] text-charcoal/30 tabular-nums">
                 {t('files.library.elapsed', { ms: elapsedMs })}
               </span>

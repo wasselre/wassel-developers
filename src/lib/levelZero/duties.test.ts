@@ -46,11 +46,11 @@ describe('the My Work duty line', () => {
   it('lists the customer-facing duties held now and until when', () => {
     const line = myDutyLine({ ...base, duties: ['whatsapp_replies', 'inbound_calls', 'new_lead_calls', 'missed_call_callbacks', 'own_followups'], on_duty: true, until: at('2027-01-03T22:00') }, false);
     expect(line.onDuty).toBe(true);
-    expect(line.text).toBe('On duty now: WhatsApp · Inbound calls · New leads · Missed calls · and your follow-ups until 22:00');
+    expect(line.text).toBe('On duty now: WhatsApp · Inbound calls · New leads · Missed calls · and your follow-ups until 10:00 PM');
   });
   it('says "not on duty — own follow-ups only" and when the next duty starts', () => {
     const line = myDutyLine({ ...base, duties: ['own_followups'], next_at: at('2027-01-03T16:00') }, false);
-    expect(line).toEqual({ onDuty: false, text: 'Not on duty — own follow-ups only', next: 'Next duty: 16:00' });
+    expect(line).toEqual({ onDuty: false, text: 'Not on duty — own follow-ups only', next: 'Next duty: 4:00 PM' });
     const ar = myDutyLine({ ...base, next_at: at('2027-01-04T08:00') }, true);
     expect(ar.text).toBe('لست في المناوبة الآن — متابعات عملائك فقط');
     expect(ar.next).toMatch(/^المناوبة التالية: /);

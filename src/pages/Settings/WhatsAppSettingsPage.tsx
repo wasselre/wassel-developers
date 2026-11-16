@@ -51,7 +51,7 @@ export default function WhatsAppSettingsPage() {
       icon={MessageCircle}
       color="#6B4226"
       tabs={[
-        { id: 'numbers', page: 'settings_whatsapp', allowed: canConnect || canAssignLines, ar: 'الاتصال والأرقام', en: 'Connection & numbers', icon: Phone, render: () => <WhatsAppSetupPanel /> },
+        { id: 'numbers', page: 'settings_whatsapp', allowed: canConnect || canAssignLines, ar: 'الأرقام', en: 'Numbers', icon: Phone, render: () => <WhatsAppSetupPanel /> },
         { id: 'add-line', page: 'settings_whatsapp_add_line', allowed: canOfficial || (serviceOn('/api/whatsapp/line-order') && (canOrderLines || canCancelLines || canViewUsage)), ar: 'إضافة خط', en: 'Add a line', icon: CirclePlus, render: () => <WhatsAppAddLinePanel officialSignup={<OfficialSignupButton />} /> },
         { id: 'official', page: 'settings_whatsapp', allowed: canConnect || canOfficial, ar: 'الخطوط الرسمية', en: 'Official lines', icon: BadgeCheck, render: () => <OfficialLinesPanel /> },
         { id: 'templates', page: 'settings_whatsapp', allowed: canTemplates, ar: 'قوالب الرسائل', en: 'Templates', icon: FileText, render: () => <TemplatesPanel /> },

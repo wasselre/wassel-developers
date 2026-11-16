@@ -115,11 +115,15 @@ export async function loadMyDuty(): Promise<MyDuty> {
   return data as MyDuty;
 }
 
+// A 12-hour clock with Latin digits, «4:00 م» / "4:00 PM", as everywhere in the app (SPEC B6.3; S1 audit B7).
 const clock = (iso: string, tz: string, isAr: boolean, withDay: boolean, now?: string) => {
   const sameDay = now ? local(iso, tz).date === local(now, tz).date : true;
-  return new Intl.DateTimeFormat(isAr ? 'ar-SA' : 'en-GB', {
-    timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23', ...(withDay && !sameDay ? { weekday: 'short' } : {}),
-  }).format(new Date(iso));
+  const parts = new Intl.DateTimeFormat(isAr ? 'ar-SA-u-nu-latn' : 'en-US', {
+    timeZone: tz, hour: 'numeric', minute: '2-digit', hour12: true, ...(withDay && !sameDay ? { weekday: 'short' } : {}),
+  }).formatToParts(new Date(iso));
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? '';
+  const time = `${Number(part('hour'))}:${part('minute')} ${part('dayPeriod')}`;
+  return withDay && !sameDay ? `${part('weekday')} ${time}` : time;
 };
 
 /**

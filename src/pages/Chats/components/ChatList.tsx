@@ -23,6 +23,7 @@ import { Num } from '@/components/ui/standard/Num';
 import { icons } from '@/components/ui/standard/icons';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
 import { listTime } from './chatFormat';
+import { arabicCount, MESSAGES } from '@/lib/arabicCount';
 import './chats.css';
 
 /**
@@ -83,9 +84,9 @@ const TEXT = {
     contact: 'جهة اتصال',
     officer: 'مسؤول مشروع',
     advertiser: 'معلن · ',
-    resolved: 'محلول',
+    resolved: 'مغلقة',
     archived: 'مؤرشف',
-    unread: (n: number) => `${n} رسائل غير مقروءة`,
+    unread: (n: number) => `${arabicCount(n, MESSAGES)} غير مقروءة`,
     found: (n: number) => (n === 0 ? 'لا توجد محادثات تطابق البحث' : n === 1 ? 'محادثة واحدة تطابق البحث' : `${n} محادثات تطابق البحث`),
   },
   en: {
@@ -114,7 +115,7 @@ const TEXT = {
     contact: 'Contact',
     officer: 'Project officer',
     advertiser: 'Advertiser · ',
-    resolved: 'Resolved',
+    resolved: 'Closed',
     archived: 'Archived',
     unread: (n: number) => `${n} unread messages`,
     found: (n: number) => (n === 0 ? 'No chats match' : n === 1 ? '1 chat matches' : `${n} chats match`),

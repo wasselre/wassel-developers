@@ -555,9 +555,24 @@ export default function ChatDetail({ recordId, line = null }: {
   // A per-number chat clears only its own numbers' unread. Joined into a key so
   // a fresh array per render does not re-fire the effect.
   const openLineDevices = openLine?.devices.join(',') ?? '';
+  // BW-S7-5 (default, for the owner to confirm): opening a chat clears its unread only for the chat's owner (or when
+  // it has none), or once this person replies in it; a manager looking at someone else's chat leaves it unread.
+  const chatOwners = [data?.client_owner, data?.owner]
+    .map((v) => (Array.isArray(v) ? v[0] : v))
+    .filter((v): v is string => typeof v === 'string' && v.length > 0);
+  const ownsChat = chatOwners.length === 0 || (!!currentUserId && chatOwners.includes(currentUserId));
+  const newestPendingOut = useAppStore((s) => {
+    if (!chatWid) return false;
+    const msgs = s.chatMessages[chatWid];
+    const last = msgs && msgs.length > 0 ? msgs[msgs.length - 1] : undefined;
+    return !!last && last.flow === 'out' && !!last.pending;
+  });
+  const repliedHere = useRef(false);
+  useEffect(() => { repliedHere.current = false; }, [chatWid]);
+  if (newestPendingOut) repliedHere.current = true;
   useEffect(() => {
-    if (chatWid) markChatAsRead(chatWid, openLineDevices ? openLineDevices.split(',') : undefined);
-  }, [chatWid, newestMessageId, markChatAsRead, openLineDevices]);
+    if (chatWid && (ownsChat || repliedHere.current)) markChatAsRead(chatWid, openLineDevices ? openLineDevices.split(',') : undefined);
+  }, [chatWid, newestMessageId, markChatAsRead, openLineDevices, ownsChat, newestPendingOut]);
 
   // C2: the conversation's title takes focus when it opens — unless the person is already somewhere else (a box),
   // so focus is never taken from typing (wave 2 lesson 1). The row that opened it counts as "nowhere else".
@@ -1276,7 +1291,7 @@ function DoneButton({
       title={
         closed
           ? (isAr ? 'إعادة فتح المحادثة' : 'Reopen this conversation')
-          : (isAr ? 'إغلاق المحادثة — تظهر ضمن «مغلقة»' : 'Close this conversation — moves to “Closed”')
+          : (isAr ? 'إنهاء المحادثة — تظهر ضمن «مغلقة»' : 'End this conversation — moves to “Closed”')
       }
     >
       {closed ? (isAr ? 'إعادة فتح' : 'Reopen') : (isAr ? 'إنهاء المحادثة' : 'Done')}
@@ -1291,7 +1306,7 @@ function statusTone(status: string): StatusTone {
 function statusLabel(status: string, isAr: boolean): string {
   const map: Record<string, { ar: string; en: string }> = {
     active: { ar: 'نشط', en: 'Active' },
-    resolved: { ar: 'تم الحل', en: 'Resolved' },
+    resolved: { ar: 'مغلقة', en: 'Closed' },
     archived: { ar: 'مؤرشف', en: 'Archived' },
   };
   const entry = map[status];

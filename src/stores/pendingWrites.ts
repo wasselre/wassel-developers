@@ -13,6 +13,8 @@
  * - The person is told in plain words what did not save and what to do, never the database's text.
  */
 
+import { arabicCount, CHANGES } from '@/lib/arabicCount';
+
 export interface WriteError {
   code?: string | null;
   status?: number | null;
@@ -119,8 +121,8 @@ export function loadFailureMessage(ar: boolean): string {
 /** The queued writes replay dropped because the server refused them or they kept failing. */
 export function droppedWritesMessage(count: number, ar: boolean): string {
   return ar
-    ? `لم تُحفظ ${count} من التغييرات التي انتظرت على هذا الجهاز، لأن الخادم رفضها أو تكرر فشلها. أعد إدخالها، وإن رُفضت مرة أخرى فأبلغ مدير النظام.`
-    : `${count} change(s) waiting on this device could not be saved: the server refused them or they kept failing. Enter them again; if they are refused again, tell your administrator.`;
+    ? `${arabicCount(count, CHANGES)} على هذا الجهاز لم ${count === 1 ? 'يُحفظ' : 'تُحفظ'}، لأن الخادم رفضها أو تكرر فشلها. أعد إدخالها، وإن رُفضت مرة أخرى فأبلغ مدير النظام.`
+    : `${count} ${count === 1 ? 'change' : 'changes'} waiting on this device could not be saved: the server refused them or they kept failing. Enter them again; if they are refused again, tell your administrator.`;
 }
 
 export interface QueuedWrite {

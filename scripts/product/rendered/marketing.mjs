@@ -1,7 +1,12 @@
 #!/usr/bin/env node
 /*
- * Rendered check for the Marketing screens the design review flagged, on sample data only (marketing-preview.html).
+ * Rendered check for the Marketing screens the design review flagged, on sample data only (marketing-preview.html; the
+ * workspace's top bar on marketing-workspace-preview.html, every /m page inside the real MarketingShell).
  * Starts its own Vite on a free port bound to 127.0.0.1 and checks, in Arabic and English:
+ *   - the workspace's top bar (الرئيسية … النتائج) at 320, 350, 360, 390 (and DESIGN_PHONE_WIDTH) and 1366 px with
+ *     Home, Ads and Results open: on a phone the standard track (the items that fit + «المزيد» opening a sheet), the
+ *     open item on screen and marked, nothing cut, 44×44 taps, no row that scrolls; on a computer all six, 40 px,
+ *     the open one not the strip's sand fill (MW-TABS; P6.1, P6.3, A4, B3.2);
  *   - Paid ads (/m/campaigns) at 390×844, 350×844 (40 px of slack for wider fonts) and 1366×900: the page never
  *     scrolls sideways and nothing is drawn past the screen, with Meta's numbers and with the notices; every header
  *     action and every tab sits inside its own row (A4, F7); the three notices and the tab track are earth on sand,
@@ -28,6 +33,8 @@ const SOURCE = '/src/dev/marketingPreview.tsx';
 const SAND = 'rgb(232, 217, 192)';
 const EARTH = 'rgb(107, 66, 38)';
 const PLATFORMS = ['instagram', 'facebook', 'tiktok', 'snapchat', 'linkedin', 'x'];
+const PHONE_WIDTH = Number(process.env.DESIGN_PHONE_WIDTH || 390);
+const TOP_WIDTHS = [...new Set([320, 350, 360, 390, PHONE_WIDTH, 1366])].sort((a, b) => a - b);
 
 function browserExecutable() {
   const configured = process.env.DESIGN_BROWSER_EXE || process.env.REVIEW_BROWSER_EXE;
@@ -257,6 +264,117 @@ async function checkWorkspacePostResults(page, origin, lang) {
   console.log(`ok ${label}: the results-only role opens the real results UI with performance.view`);
 }
 
+/**
+ * MW-TABS: the workspace's top bar (الرئيسية … النتائج, above the section strip). On a phone it is the standard
+ * segmented track: the items that fit plus «المزيد» opening the rest in a sheet, the open item always on screen and
+ * marked, nothing cut, 44×44 taps and no row that scrolls (P6.1, P6.3, A4, B3.2). A pick from the sheet opens that
+ * item and puts it in the track. On a computer all six show, 40 px tall, and the open one is not the sand fill of
+ * the strip's open section, so the two rows never look the same.
+ */
+const TOP = {
+  ar: { label: 'أقسام التسويق', items: ['الرئيسية', 'المشاريع', 'الاستوديو', 'السوشال', 'الإعلانات', 'النتائج'] },
+  en: { label: 'Marketing sections', items: ['Home', 'Projects', 'Studio', 'Social', 'Ads', 'Results'] },
+};
+const TOP_PAGES = [{ hash: '/m', open: 0 }, { hash: '/m/campaigns', open: 4 }, { hash: '/m/results', open: 5 }];
+// The workspace preview mounts every /m page inside the real MarketingShell (marketing-preview.html only the Studio).
+const WORKSPACE_PREVIEW = '/marketing-workspace-preview.html';
+
+async function openWorkspace(page, origin, width, lang, hash) {
+  await page.setViewportSize({ width, height: width >= 768 ? 900 : 844 });
+  // A fresh document at every width: a goto that only changes the hash keeps the page drawn for the last width.
+  await page.goto('about:blank');
+  await page.goto(`${origin}${WORKSPACE_PREVIEW}#${hash}`, { waitUntil: 'networkidle' });
+  if (lang === 'en') await page.getByRole('button', { name: 'English', exact: true }).click();
+  await page.evaluate(() => document.fonts.ready);
+}
+
+function readTopBar(page, name) {
+  return page.evaluate((name) => {
+    const nav = [...document.querySelectorAll('.mw-bar nav')].find((n) => n.getAttribute('aria-label') === name);
+    if (!nav) return null;
+    const vw = window.innerWidth;
+    const shown = (e) => { const b = e.getBoundingClientRect(); const s = getComputedStyle(e); return b.width > 0 && b.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
+    const items = [...nav.querySelectorAll('a, button')].filter(shown).map((e) => {
+      const b = e.getBoundingClientRect();
+      const text = [...e.querySelectorAll('span')].find((s) => s.textContent.trim()) ?? e;
+      return {
+        text: e.textContent.trim(), more: e.tagName === 'BUTTON',
+        current: e.getAttribute('aria-current') === 'page' || e.classList.contains('active'),
+        width: b.width, height: b.height, left: b.left, right: b.right,
+        cut: e.scrollWidth > e.clientWidth + 1 || text.scrollWidth > text.clientWidth + 1 || b.left < -1 || b.right > vw + 1,
+        background: getComputedStyle(e).backgroundColor,
+      };
+    });
+    // A row that scrolls inside itself: the bar or anything in it wider than its own box while it clips or scrolls.
+    const scrolls = [nav, ...nav.querySelectorAll('*')].filter((e) => getComputedStyle(e).overflowX !== 'visible' && e.scrollWidth > e.clientWidth + 1)
+      .map((e) => `${e.tagName.toLowerCase()}.${String(e.className).split(' ')[0]} ${e.scrollWidth}/${e.clientWidth}`);
+    const strip = document.querySelector('.mw-links .shell-tabs__tab--current');
+    return {
+      items, scrolls,
+      stripOpen: strip ? getComputedStyle(strip).backgroundColor : null,
+      page: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), viewport: vw,
+    };
+  }, name);
+}
+
+async function checkTopBar(page, origin, width, lang, spec) {
+  const label = `marketing-top-bar-${spec.hash.replace(/\//g, '-').replace(/^-/, '')}-${width}-${lang}`;
+  const phone = width < 768;
+  const words = TOP[lang];
+  const want = words.items[spec.open];
+  await openWorkspace(page, origin, width, lang, spec.hash);
+  await page.locator('.mw-bar nav').first().waitFor({ state: 'visible' });
+  // A phone bar measures itself before it settles at this width.
+  await page.waitForFunction(() => !document.querySelector('.mw-bar .shell-tabs--measuring'), undefined, { timeout: 15000 });
+  await settle(page, label);
+  const bar = await readTopBar(page, words.label);
+  if (!bar) throw new Error(`${label}: no top bar named «${words.label}»`);
+  const problems = [];
+  const tabs = bar.items.filter((i) => !i.more);
+  const more = bar.items.find((i) => i.more);
+  const openItem = tabs.find((i) => i.current);
+  if (openItem?.text !== want) problems.push(`the open item is «${openItem?.text ?? 'nothing'}», not «${want}» on screen`);
+  const cut = bar.items.filter((i) => i.cut);
+  if (cut.length) problems.push(`cut or past the screen: ${cut.map((i) => `«${i.text}» ${Math.round(i.left)}..${Math.round(i.right)}`).join(', ')}`);
+  if (bar.scrolls.length) problems.push(`the row scrolls inside itself: ${bar.scrolls.join(', ')}`);
+  const small = bar.items.filter((i) => i.height + 0.5 < (phone ? 44 : 40) || (phone && i.width + 0.5 < 44));
+  if (small.length) problems.push(`taps under ${phone ? '44×44' : '40 px'}: ${small.map((i) => `«${i.text}» ${Math.round(i.width)}x${Math.round(i.height)}`).join(', ')}`);
+  if (bar.page > bar.viewport) problems.push(`the page scrolls sideways ${bar.page} > ${bar.viewport}`);
+  let sheetItems = [];
+  if (phone) {
+    // P6.1: at most three beside «المزيد»; whatever is not in the track is in the sheet, each item once.
+    if (tabs.length > 3) problems.push(`${tabs.length} items in the phone track, more than 3`);
+    if (tabs.length < words.items.length && !more) problems.push(`only ${tabs.length} of ${words.items.length} items and no «المزيد»`);
+    if (more && !problems.length) {
+      await page.locator('.mw-bar .shell-tabs__more').click();
+      const sheet = page.getByRole('dialog');
+      await sheet.waitFor({ state: 'visible' });
+      sheetItems = (await sheet.locator('a').allTextContents()).map((t) => t.trim());
+      const all = [...tabs.map((i) => i.text), ...sheetItems];
+      if ([...all].sort().join('|') !== [...words.items].sort().join('|')) problems.push(`track + sheet hold «${all.join(' | ')}», not each of the six once`);
+      // A pick from the sheet opens that item and the track then shows it, marked.
+      const pick = sheetItems[sheetItems.length - 1];
+      if (pick) {
+        await sheet.locator('a', { hasText: pick }).click();
+        await sheet.waitFor({ state: 'detached' });
+        // The pick has opened once the track marks it, measured (a throttled page draws the new address later).
+        await page.waitForFunction((open) => !document.querySelector('.mw-bar .shell-tabs--measuring')
+          && document.querySelector('.mw-bar .shell-tabs__tab[aria-current="page"]')?.textContent?.trim() === open, pick, { timeout: 15000 }).catch(() => undefined);
+        const after = await readTopBar(page, words.label);
+        const now = after?.items.find((i) => i.current && !i.more);
+        if (now?.text !== pick || now.cut) problems.push(`after picking «${pick}» from «المزيد» the track marks «${now?.text ?? 'nothing'}»`);
+        if (after?.scrolls.length || after?.items.some((i) => i.cut)) problems.push(`after picking «${pick}» the track is cut or scrolls`);
+      }
+    }
+  } else {
+    if (tabs.length !== words.items.length) problems.push(`${tabs.length} items on a computer, not all ${words.items.length}`);
+    // The strip below marks its open section with a sand fill; the top bar's open item must not look the same.
+    if (bar.stripOpen && openItem && openItem.background === bar.stripOpen) problems.push(`the open item is ${openItem.background}, the same fill as the strip's open section`);
+  }
+  if (problems.length) throw new Error(`${label}: ${problems.join('; ')}`);
+  console.log(`ok ${label}: «${want}» open; ${phone ? `${tabs.length} in the track + «المزيد» (${sheetItems.length} in the sheet)` : `all ${tabs.length} shown, open ${openItem?.background} vs strip ${bar.stripOpen ?? 'none'}`}; nothing cut, no row scroll, no-sideways-scroll (${bar.page}/${bar.viewport})`);
+}
+
 async function main() {
   const executablePath = browserExecutable();
   if (!executablePath) {
@@ -274,6 +392,16 @@ async function main() {
     const { page } = await openSteadyPage(browser);
     // The preview's pages read some services they cannot reach here; nothing leaves the machine.
     await page.route((url) => url.origin !== server.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/rest/'), (route) => route.abort());
+    // Every top-bar case is checked before failing, so one run lists all of them.
+    const failures = [];
+    for (const lang of ['ar', 'en']) {
+      for (const width of TOP_WIDTHS) {
+        for (const spec of TOP_PAGES) {
+          try { await checkTopBar(page, server.origin, width, lang, spec); } catch (error) { failures.push(error.message); console.log(`FAIL ${error.message}`); }
+        }
+      }
+    }
+    if (failures.length) throw new Error(`${failures.length} top-bar checks failed:\n  ${failures.join('\n  ')}`);
     for (const lang of ['ar', 'en']) {
       for (const width of [390, 350, 1366]) await checkPaidAds(page, server.origin, width, lang);
       for (const width of [390, 1366]) {

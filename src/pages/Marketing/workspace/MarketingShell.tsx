@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { RefreshCw, Settings2 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useAccessStore, useHas } from '@/lib/access/useAccess';
@@ -11,6 +11,7 @@ import type { MetaConnectionStatus } from '@/lib/metaConnection/types';
 import { loadMarketing, marketingAction, type WorkspaceData } from '@/lib/marketingOS/app';
 import { loadInstagram, type InstagramConnection } from '@/lib/marketingOS/instagram';
 import { WorkspaceSectionBar } from '@/components/layout/WorkspaceFrame';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { Studio, ErrorNotice, type StudioShellApi } from '../StudioWorkspace';
 import { settingsVisible } from '../sections';
 import { liveWorkspaceApi, type Freshness, type WorkspaceApi } from './api';
@@ -23,7 +24,8 @@ import './workspace.css';
 const liveShell: StudioShellApi = { instagram: loadInstagram, marketing: loadMarketing, action: marketingAction, currency: async () => (await paidAdsApi.settings()).currency };
 
 /**
- * The marketing workspace's frame: six tabs in the order a developer works, the open tab's sections in
+ * The marketing workspace's frame: six sections in the order a developer works (MW-TABS: the phone's segmented track,
+ * the computer's row of six), the open tab's sections in
  * the shared workspace section bar, one project filter, and the data every page shares. The pages
  * inside read the same Studio context as before, so nothing they do changes.
  */
@@ -34,6 +36,7 @@ export default function MarketingShell({ shell = liveShell, api = liveWorkspaceA
   const userId = useAppStore((s) => s.currentUserId);
   const location = useLocation();
   const navigate = useNavigate();
+  const narrow = useNarrowScreen();
   const [data, setData] = useState<WorkspaceData | null>(null);
   const [instagram, setInstagram] = useState<InstagramConnection>({ ready: false, connected: false, handle: '' });
   const [currency, setCurrency] = useState(DEFAULT_AD_SETTINGS.currency);
@@ -105,15 +108,30 @@ export default function MarketingShell({ shell = liveShell, api = liveWorkspaceA
   return (
     <div className="app-marketing mw" dir={ar ? 'rtl' : 'ltr'}>
       <div className="mw-bar">
-        <nav className="app-tabs mw-tabs tab-row" aria-label={text('أقسام التسويق', 'Marketing sections')}>
-          {tabs.map((tabItem) => {
-            const { key, ar: a, en, Icon } = tabItem;
-            return <NavLink key={key} to={href(tabDestination(tabItem, me))} end={key === 'home'} className={() => `app-tab ${tab?.key === key ? 'active' : ''}`}>
-              <Icon size={17} aria-hidden />
-              {text(a, en)}
-            </NavLink>;
-          })}
-        </nav>
+        {/* MW-TABS: the workspace's six sections. On a phone the shared section bar's segmented track (the items that fit,
+            at most three, plus «المزيد» opening the rest in a sheet, the open one always in the track: P6.1, P6.3, A4);
+            on a computer the row of all six with icons, wrapping, its open item an earth fill so it never reads as the
+            sand-filled section strip under it. */}
+        {narrow ? (
+          <div className="mw-tabs-phone">
+            <WorkspaceSectionBar label={text('أقسام التسويق', 'Marketing sections')} active={tab?.key}
+              tabs={tabs.map((tabItem) => ({ key: tabItem.key, label: text(tabItem.ar, tabItem.en), href: href(tabDestination(tabItem, me)), icon: tabItem.Icon }))} />
+          </div>
+        ) : (
+          <nav className="app-tabs mw-tabs tab-row" aria-label={text('أقسام التسويق', 'Marketing sections')}>
+            {tabs.map((tabItem) => {
+              const { key, ar: a, en, Icon } = tabItem;
+              const current = tab?.key === key;
+              // The open item follows the address's tab (tabOfPath), not the link's own address: Studio opens at
+              // /m/content and stays open on /m/studio.
+              return <Link key={key} to={href(tabDestination(tabItem, me))} aria-current={current ? 'page' : undefined}
+                className={`app-tab${current ? ' active' : ''}`}>
+                <Icon size={17} aria-hidden />
+                {text(a, en)}
+              </Link>;
+            })}
+          </nav>
+        )}
         <div className="mw-bar-actions">
           {data && data.projects.length > 0 && !rulesRoute && (
             <label className="mw-project">

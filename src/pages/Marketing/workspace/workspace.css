@@ -10,6 +10,9 @@
 
 .mw-bar { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .mw-tabs { flex: 1 1 520px; }
+/* On a phone the top bar is the shared section bar (WorkspaceFrame.tsx) on a line of its own above the actions. */
+.mw-tabs-phone { flex: 1 1 100%; min-width: 0; }
+.mw-tabs-phone .shell-tabs { margin-bottom: 0; }
 .mw-tabs .app-tab { flex: 0 1 auto; padding: 10px 14px; gap: 8px; white-space: nowrap; }
 .mw-bar-actions { display: flex; gap: 8px; align-items: center; }
 .mw-project { display: flex; gap: 6px; align-items: center; font-weight: 600; color: var(--app-earth); }
@@ -171,15 +174,9 @@ a.mw-step:hover { background: #f3ece2; }
   .mw-steps { grid-template-columns: 1fr; }
   .mw-waiting-item { grid-template-columns: auto 1fr; }
   .mw-waiting-item .app-btn { grid-column: 1 / -1; justify-self: start; }
-  .mw-tabs .app-tab { padding: 8px 9px; gap: 5px; font-size: 13px; }
   .mw-cal-day { min-height: 56px; padding: 3px; }
   .mw-cal-day .mw-entry-meta, .mw-cal-day .mw-note span, .mw-cal-day .mw-note .mw-icon-btn { display: none; }
   .mw-cal-day .mw-entry { padding: 2px 3px; }
   .mw-agenda { display: flex; }
   .mw-project select { min-width: 0; max-width: 160px; }
-}
-@media (max-width: 400px) {
-  /* Six tabs fit a phone: the words stay, the icons go. */
-  .mw-tabs .app-tab svg { display: none; }
-  .mw-tabs .app-tab { padding: 8px 6px; gap: 4px; }
 }

@@ -134,7 +134,7 @@ export const studioWriter = {
       ],
       "model": "claude-haiku-5-5",
       "effort": "low",
-      "approval": "Needs the owner's approval of a small paid test on real examples before it is switched on (ai-rethink.md R8, RT-04). While off, the model in the company's settings is used."
+      "approval": "Off until the owner approves its test (R8): docs/ai-billing.md, \"Turning on a Studio model switch\"."
     }
   },
   "queue": {
@@ -177,7 +177,7 @@ export const studioDesigner = {
       ],
       "model": "claude-haiku-5-5",
       "effort": "low",
-      "approval": "Needs the owner's approval of a small paid test on real examples before it is switched on (ai-rethink.md R8, RT-04). While off, the model in the company's settings is used."
+      "approval": "Also moves the brochures' picture reads (one shared store). Off until the owner approves its test (R8): docs/ai-billing.md, \"Turning on a Studio model switch\"."
     },
     "buildingCheckOnHaiku": {
       "enabled": false,
@@ -186,7 +186,7 @@ export const studioDesigner = {
       ],
       "model": "claude-haiku-5-5",
       "effort": "low",
-      "approval": "Needs the owner's approval of a small paid test on real examples before it is switched on (ai-rethink.md R8, RT-04). While off, the model in the company's settings is used."
+      "approval": "Off until the owner approves its test (R8): docs/ai-billing.md, \"Turning on a Studio model switch\"."
     }
   },
   "queue": {
@@ -334,15 +334,6 @@ export const studioBrochures = {
     "writer": "claude-opus-5-5"
   },
   "modelSwitches": {
-    "pictureReadOnHaiku": {
-      "enabled": false,
-      "operations": [
-        "picture_read"
-      ],
-      "model": "claude-haiku-5-5",
-      "effort": "low",
-      "approval": "Needs the owner's approval of a small paid test on real examples before it is switched on (ai-rethink.md R8, RT-04). While off, the model in the company's settings is used."
-    },
     "pageReadOnHaiku": {
       "enabled": false,
       "operations": [
@@ -350,7 +341,7 @@ export const studioBrochures = {
       ],
       "model": "claude-haiku-5-5",
       "effort": "low",
-      "approval": "Needs the owner's approval of a small paid test on real examples before it is switched on (ai-rethink.md R8, RT-04). While off, the model in the company's settings is used."
+      "approval": "Off until the owner approves its test (R8): docs/ai-billing.md, \"Turning on a Studio model switch\"."
     },
     "writeOnOpusMedium": {
       "enabled": false,
@@ -359,7 +350,7 @@ export const studioBrochures = {
       ],
       "model": "claude-opus-5-5",
       "effort": "medium",
-      "approval": "Needs the owner's approval of a small paid test on real examples before it is switched on (ai-rethink.md R8, RT-04). While off, the model in the company's settings is used."
+      "approval": "Off until the owner approves its test (R8): docs/ai-billing.md, \"Turning on a Studio model switch\"."
     }
   },
   "queue": {

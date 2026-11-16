@@ -117,7 +117,19 @@ export interface StudioCall { model: string; effort: Effort; switchName: string 
  * The model and effort one call uses. An enabled switch that names the operation wins; otherwise the
  * settings model and the given effort (or the operation's listed effort), unchanged.
  */
-export function studioCall(lane: StudioLane, operation: string, settingsModel: string, effort?: Effort, switches = studioModelSwitches(lane)): StudioCall {
+/**
+ * Operations whose switch lives in another lane's file. The designer and the brochures share one store of
+ * picture reads (mos_design_picture_reads) and reuse each other's stored reads, so one switch,
+ * studio-designer.json `pictureReadOnHaiku`, moves both lanes' picture reads together.
+ */
+export const SHARED_SWITCH_LANE: Readonly<Partial<Record<StudioLane, Readonly<Record<string, StudioLane>>>>> = Object.freeze({
+  brochures: Object.freeze({ picture_read: 'designer' }),
+});
+
+/** The lane whose switches decide this operation. */
+export const switchLaneFor = (lane: StudioLane, operation: string): StudioLane => SHARED_SWITCH_LANE[lane]?.[operation] ?? lane;
+
+export function studioCall(lane: StudioLane, operation: string, settingsModel: string, effort?: Effort, switches = studioModelSwitches(switchLaneFor(lane, operation))): StudioCall {
   for (const [name, s] of Object.entries(switches)) {
     if (s.enabled && s.operations.includes(operation)) return { model: s.model, effort: s.effort, switchName: name };
   }
@@ -140,6 +152,9 @@ export const IMAGE_TOKENS = 1_600;
 export interface HoldInput { system: string; user: string; images?: number; maxTokens: number }
 
 /**
+ * Holds use each model's base price band: Haiku 5.5 prompts above 100K tokens cost five times more and
+ * would be under-held, but no Studio call comes near that.
+ *
  * The upper cost of one call at its model's price: the prompt (priced as a cache write, the dearer
  * input rate) plus every token `max_tokens` allows. Null for a model without a price row, so the
  * database holds the feature's fixed amount rather than a guess.

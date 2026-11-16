@@ -65,12 +65,12 @@ describe('the Studio model switches are prepared, all off', () => {
     expect(names).toEqual({
       writer: ['factCheckOnHaiku'],
       designer: ['buildingCheckOnHaiku', 'pictureReadOnHaiku'],
-      brochures: ['pageReadOnHaiku', 'pictureReadOnHaiku', 'writeOnOpusMedium'],
+      brochures: ['pageReadOnHaiku', 'writeOnOpusMedium'],
     });
     for (const lane of LANES) {
       for (const [name, s] of Object.entries(file(lane).modelSwitches)) {
         expect(s.enabled, `${lane}.${name}`).toBe(false);
-        expect(s.approval, `${lane}.${name}`).toMatch(/owner's approval of a small paid test/);
+        expect(s.approval, `${lane}.${name}`).toMatch(/owner approves its test \(R8\): docs\/ai-billing\.md, "Turning on a Studio model switch"/);
         expect(priceFor(s.model), `${lane}.${name} has a price, so its hold can be sized`).not.toBeNull();
         for (const op of s.operations) expect(STUDIO_EFFORT[lane][op], `${lane}.${name} moves a known operation`).toBeDefined();
       }
@@ -82,7 +82,6 @@ describe('the Studio model switches are prepared, all off', () => {
     expect(w.factCheckOnHaiku).toMatchObject({ operations: ['fact_check'], model: 'claude-haiku-5-5', effort: 'low' });
     expect(d.pictureReadOnHaiku).toMatchObject({ operations: ['picture_read'], model: 'claude-haiku-5-5', effort: 'low' });
     expect(d.buildingCheckOnHaiku).toMatchObject({ operations: ['building_check'], model: 'claude-haiku-5-5', effort: 'low' });
-    expect(b.pictureReadOnHaiku).toMatchObject({ operations: ['picture_read'], model: 'claude-haiku-5-5', effort: 'low' });
     expect(b.pageReadOnHaiku).toMatchObject({ operations: ['page_read'], model: 'claude-haiku-5-5', effort: 'low' });
     expect(b.writeOnOpusMedium).toMatchObject({ operations: ['write'], model: 'claude-opus-5-5', effort: 'medium' });
   });
@@ -249,13 +248,16 @@ describe('a switch turned on (in this test only) moves its operation to the mapp
     expect(roles.map((r) => [r.model, r.params?.effort])).toEqual([['claude-haiku-5-5', 'low']]);
   });
 
-  it('the brochures: page and picture reads to Haiku 5.5, the write to Opus 5.5 at medium', async () => {
+  it('the brochures: page reads to Haiku 5.5, the write to Opus 5.5 at medium; picture reads follow the designer\'s shared switch', async () => {
     captureHolds();
     const { roles, ai } = fakeAi({});
     const c = { ai, spend: newSpend() };
     const base = { system: 's', user: 'u', schema, maxTokens: 100 };
     const sw = file('brochures').modelSwitches;
     setStudioModelSwitches('brochures', Object.fromEntries(Object.entries(sw).map(([k, v]) => [k, { ...v, enabled: true }])));
+    await brochureAsk(c, { ...base, model: 'claude-sonnet-5-5', operation: 'picture_read', effort: 'low' });
+    expect(roles.pop()!.model, 'the brochures\' own switches do not move picture reads').toBe('claude-sonnet-5-5');
+    on('designer', 'pictureReadOnHaiku');
     const page = await brochureAsk(c, { ...base, model: 'claude-sonnet-5-5', operation: 'page_read', effort: 'low' });
     await brochureAsk(c, { ...base, model: 'claude-sonnet-5-5', operation: 'picture_read', effort: 'low' });
     const write = await brochureAsk(c, { ...base, model: 'claude-opus-5-5', operation: 'write', effort: 'high' });

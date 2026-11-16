@@ -150,20 +150,45 @@ For deduplication, fleet-ops must set `FLEET_ALERT_STATE_FILE` and persist that 
 
 The writer, the designer and the brochures (`worker/src/studioWriter`, `worker/src/studioDesigner`, `worker/src/brochures`) choose their model and effort in one place, `worker/src/ai/studioModels.ts` (ai-rethink.md RT-02, RT-04, RT-05). Nothing there calls a model.
 
-- **Effort on every call (RT-02).** Each lane's `ask` requires `effort`. Reading and checking run at `low` (writer `profile_describe`, `fact_check`; designer `picture_read`, `building_check`, `design_read`; brochures `page_read`, `digest`, `picture_read`), writing at `medium` (writer `write`, `profile_arabic`; brochures `fix_numbers`). The profile-learning calls and the brochure write keep the `high` they had until an evaluation shows otherwise.
-- **Holds sized to the model (RT-05).** Each call passes `estimateUsd` to `app_ai_reserve`: the prompt (2 characters a token, 1,600 tokens a picture, at the cache-write rate) plus `max_tokens` at the price of the model actually used (`holdEstimateUsd`). A model without a price row in `worker/src/ai/pricing.ts` sends none, so the database holds the feature's fixed amount. Haiku 5.5 now has its row there ($0.10 / $0.50 up to 100K-token prompts).
-- **Model switches (RT-04), all off.** Each lane's capability file has `modelSwitches`. While a switch is off, the call uses the model the company's settings name, as before; on, it moves only the operations it lists. The Vercel writer reads the same entries from `config/runtimeBindings.ts` (`node scripts/generate-runtime-bindings.mjs`).
+- **Effort on every call (RT-02).** Each lane's `ask` requires `effort`. Reading and checking run at `low`, writing at `medium`. The profile-learning calls and the brochure write keep the `high` they had until an evaluation shows otherwise.
+- **Holds sized to the model (RT-05).** Each call passes `estimateUsd` to `app_ai_reserve`: the prompt (2 characters a token, 1,600 tokens a picture, at the cache-write rate) plus `max_tokens` at the price of the model actually used (`holdEstimateUsd`). A model without a price row in `worker/src/ai/pricing.ts` sends none, so the database holds the feature's fixed amount. Haiku 5.5 now has its row there ($0.10 / $0.50 up to 100K-token prompts; holds use that base band, so a prompt above 100K tokens would be under-held, and no Studio call comes near it).
+- **Model switches (RT-04), all off.** Each lane's capability file has `modelSwitches`. While a switch is off, the call uses the model the company's settings name, as before; on, it moves only the operations it lists. The Vercel writer reads the same entries from `config/runtimeBindings.ts`.
+
+### Live now, without a switch
+
+These are live on every deployment that runs this release; they are RT-02 and RT-05, which ai-rethink.md lists with no test needed, not R8 model switches.
+
+- **Ten calls no longer run at the API's default effort (`high`)**: writer `profile_describe` and `fact_check` (low), `profile_arabic` (medium); designer `picture_read`, `building_check` and `design_read` (low); brochures `page_read`, `digest` and `picture_read` (low), `fix_numbers` (medium). They stay on the same models.
+- **Holds are no longer the feature's fixed $0.15.** The biggest calls now hold more, at provider cost before the exchange rate and margin: profile and design grouping and the brochure page types (Opus, 32K `max_tokens`) about $0.65 and up (about SAR 2.5 and up with the margin); the brochure write and the writer's profile build (Opus, 16K) about $0.32 and up; the brochure writing types (24K) about $0.48 and up; the writer's write (Opus, 8K) about $0.16 and up. A company with a low wallet or little room under its ceiling now waits at those steps, where it used to start them. The cheap reads hold much less: a Sonnet picture read about $0.013, a building check about $0.009.
+- Opus and Sonnet holds are upper bounds (every `max_tokens` token is held) and settle lower at the real cost, so while big steps run, the tight-ceiling alerts may come sooner than the month's real spend would suggest.
+
+### The switches
 
 | File | Switch | Moves | To |
 | --- | --- | --- | --- |
 | `config/studio-writer.json` | `factCheckOnHaiku` | `fact_check` | `claude-haiku-5-5`, low |
-| `config/studio-designer.json` | `pictureReadOnHaiku` | `picture_read` | `claude-haiku-5-5`, low |
+| `config/studio-designer.json` | `pictureReadOnHaiku` | `picture_read` in the designer **and the brochures** | `claude-haiku-5-5`, low |
 | `config/studio-designer.json` | `buildingCheckOnHaiku` | `building_check` | `claude-haiku-5-5`, low |
-| `config/studio-brochures.json` | `pictureReadOnHaiku` | `picture_read` | `claude-haiku-5-5`, low |
 | `config/studio-brochures.json` | `pageReadOnHaiku` | `page_read` | `claude-haiku-5-5`, low |
 | `config/studio-brochures.json` | `writeOnOpusMedium` | `write` | `claude-opus-5-5`, medium (from high) |
 
-**Each switch needs an owner-approved test before it is turned on** (ai-rethink.md R8): a small paid test on the company's real examples (for example 30 pictures for the designer's reads, 3 brochures for the write), approved by the owner. No test or script here calls a model API. Checks: `worker/src/ai/studioModels.test.ts` (effort on every call path, holds per model, switches off leave the current models, a switch turned on in the test only moves its operation to the mapped model).
+The designer and the brochures keep one store of picture reads (`mos_design_picture_reads`) and reuse each other's stored reads, so one switch moves both lanes' picture reads (`SHARED_SWITCH_LANE` in `studioModels.ts`).
+
+### Turning on a Studio model switch
+
+**Each switch needs an owner-approved test before it is turned on** (ai-rethink.md R8). A switch is a deployment setting: it applies to every company on that deployment. So each test runs on the **TEST deployment** only, with the owner's approval of its cost cap (provider cost, a ceiling; the five together are about USD 5 to 8). The test runs the step once with the switch off and once on, over the same sample, and compares the two.
+
+| Switch | Sample | Passes when | Cost cap | Judged by |
+| --- | --- | --- | --- | --- |
+| `pictureReadOnHaiku` | 30 project pictures with **no stored read** (a stored read is reused and no model is called; clear the test project's rows in `mos_design_picture_reads` between the two runs) | Haiku matches Sonnet on `kind`, `light` and `is_finished_ad` for at least 90% of pictures, and `quality` is within 1 on every one | SAR 5 | Wassel operator, owner approves |
+| `buildingCheckOnHaiku` | the same 30 pictures | `top`, `base`, `left`, `right` within ±0.05 of Sonnet's on every picture, and no missing answer | SAR 3 | Wassel operator, owner approves |
+| `factCheckOnHaiku` | seeded copy with known wrong numbers and unsupported promises (about 20 cards) | Haiku catches every problem Sonnet catches | SAR 5 | Wassel operator, owner approves |
+| `pageReadOnHaiku` | 2 brochures from the library, read afresh | the same page `role` on every page | SAR 8 | Wassel operator, owner approves |
+| `writeOnOpusMedium` | 3 brochures, each written at medium and at high | the company's marketer, shown both blind, cannot prefer high, and the numbers check finds no more problems at medium | SAR 10 | the company's marketer, owner approves |
+
+To turn a switch on after its test passes: set its `enabled` to `true` in the lane's `config/studio-*.json`, run `node scripts/generate-runtime-bindings.mjs`, then redeploy the AI worker and the Vercel project through the release process. To turn it off, the same with `false`.
+
+No test or script in this repository calls a model API. Checks: `worker/src/ai/studioModels.test.ts` (effort on every call path, holds per model, switches off leave the current models, a switch turned on in the test only moves its operations to the mapped model, the brochures' picture reads following the designer's switch).
 
 ## Not done, and why
 

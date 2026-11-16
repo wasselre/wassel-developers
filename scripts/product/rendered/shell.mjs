@@ -42,7 +42,7 @@ const TIMEOUT = 15000;
 
 /** Each place in the preview: whether its page draws its own title (framed) and how many sections its bar has. */
 const SCREENS = [
-  { screen: 'sales', framed: true, tabs: 11, active: 'clients' },
+  { screen: 'sales', framed: true, tabs: 9, active: 'clients' },
   { screen: 'simple', framed: true, tabs: 3, active: 'work-queue' },
   { screen: 'hr', framed: true, tabs: 9, active: 'today' },
   { screen: 'property', framed: true, tabs: 12, active: 'properties' },

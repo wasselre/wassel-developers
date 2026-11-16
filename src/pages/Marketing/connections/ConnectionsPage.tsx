@@ -173,7 +173,7 @@ function ConnectionCard({
           <p className="mt-1">{accountKindLabel(account, ar)}</p>
           {account.health_detail && <p className="mt-2 leading-6"><bdi>{healthDetailText(account.health_detail, ar)}</bdi></p>}
           {controls && serviceOn('/api/connect/google-ads-account') && account.platform === 'google_ads' && account.account_kind === 'customer' && account.mode === 'client_owned' && <div className="mt-3">
-            <StandardButton type="button" tone="secondary" busy={readding === account.id} disabled={Boolean(busy || readding)} onClick={() => void readd(account)}>
+            <StandardButton type="button" tone="secondary" busy={readding === account.id} disabledReason={busy || readding ? text('انتظر حتى ينتهي الإجراء الجاري.', 'Wait for the current action to finish.') : undefined} onClick={() => void readd(account)}>
               {text('إعادة إضافة الحساب', 'Add this account back')}
             </StandardButton>
             <p className="mt-2 text-sm leading-6 text-chocolate">{text('سننقلك إلى Google لتسجيل الدخول، ويعود الحساب إذا كان تسجيل الدخول يفتحه.', 'You will sign in with Google; the account comes back if that login can open it.')}</p>

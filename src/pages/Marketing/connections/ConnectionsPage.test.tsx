@@ -419,6 +419,26 @@ describe('Connections page', () => {
     state.google = false;
   });
 
+  it('gives the unavailable Add-back button a reason during another row action', async () => {
+    state.canManage = true;
+    state.google = true;
+    state.rows = ['first', 'second'].map(id => ({ ...row(id, 'google_ads', 'revoked'), account_kind: 'customer', mode: 'client_owned' }));
+    const { readdGoogleAdsAccount } = await import('./client');
+    vi.mocked(readdGoogleAdsAccount).mockReset().mockReturnValue(new Promise<void>(() => {}));
+    const f = await render();
+    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+    const addBacks = google.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('إعادة إضافة الحساب'));
+    expect(addBacks).toHaveLength(2);
+    await act(async () => { addBacks[0]!.props.onClick(); await Promise.resolve(); });
+    const unavailable = addBacks[1]!;
+    expect(unavailable.props.disabled).toBe(true);
+    expect(unavailable.props['aria-disabled']).toBe(true);
+    const reason = google.find(node => node.props.id === unavailable.props['aria-describedby']);
+    expect(textOf(reason as unknown as Node)).toBe('انتظر حتى ينتهي الإجراء الجاري.');
+    await act(async () => { f.renderer.unmount(); });
+    state.google = false;
+  });
+
   it('shows a plain failure when marking a customer for re-add cannot reach the server', async () => {
     state.canManage = true;
     state.google = true;

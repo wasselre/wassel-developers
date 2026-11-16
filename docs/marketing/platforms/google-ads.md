@@ -187,11 +187,17 @@ Google documents `POST https://oauth2.googleapis.com/revoke` with `Content-Type:
 application/x-www-form-urlencoded` and the token in the form-body `token` parameter (source:
 https://developers.google.com/identity/protocols/oauth2/web-server#tokenrevoke, read 2026-11-16). HTTP 200 means
 revoked and 400 reports an error; revoking an access token with an associated refresh token revokes that refresh
-token too, and revocation can take time to take full effect. For a client-owned Google login only, Wassel reads the
-stored refresh token (or access token when no refresh token exists), completes the local disconnect first, then makes
-this request best effort with a five-second timeout. The token is never put in the URL. Disconnecting one customer
-does not revoke the shared login grant, and a provider failure or timeout never blocks or reverses the local
-disconnect; the response reports `providerRevoked: false`.
+token too, and revocation can take time to take full effect. The revoke flow is built for a client-owned Google
+login: Wassel reads the stored refresh token (or access token when none exists), completes the local disconnect
+first, then makes this request best effort with a five-second timeout. The token is never put in the URL.
+Disconnecting one customer does not revoke the shared login grant, and a provider failure or timeout never blocks
+or reverses the local disconnect; while enabled, the response reports `providerRevoked: true|false`.
+
+Provider revocation is **off** under `GOOGLE_REVOKE_ON_DISCONNECT_ENABLED` in
+`api/_lib/connect/providerRevoke.ts`. Every company uses the shared "Wassel Marketing" Google OAuth client, so
+revoking a grant when one company disconnects would also remove other companies' grants for the same Google user. It is
+safe to enable only with a separate OAuth client per company, or when revocation is limited to a Google user for
+whom no other company holds a grant. Until then, the person can remove access in their Google Account.
 
 ---
 

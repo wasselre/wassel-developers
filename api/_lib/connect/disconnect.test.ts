@@ -28,8 +28,9 @@ vi.mock('../auth.js', async importOriginal => {
 });
 
 import { AuthError } from '../auth.js';
-import { connectDisconnectHandler } from '../../connect/disconnect.js';
+import { connectDisconnectHandler as baseConnectDisconnectHandler } from '../../connect/disconnect.js';
 
+const connectDisconnectHandler = (req: Request) => baseConnectDisconnectHandler(req, { googleRevokeOnDisconnect: true });
 const id = '00000000-0000-4000-8000-000000000011';
 const request = (body: unknown = { id }) => new Request('https://example.app.wassel.re/api/connect/disconnect', {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -83,6 +84,19 @@ describe('POST /api/connect/disconnect', () => {
     vi.stubEnv('APP_CONNECT_ENABLED', 'false');
     expect((await connectDisconnectHandler(request())).status).toBe(503);
     expect(mocks.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('keeps the legacy disconnect response without reading or revoking a Google login while provider revoke is off', async () => {
+    socialConnectCapability.platforms.google_ads.enabled = true;
+    registryRow = { platform: 'google_ads', account_kind: 'login', mode: 'client_owned' };
+    mocks.connectionOAuthToken.mockResolvedValue({ token: 'access-token', refreshToken: 'refresh-token' });
+    const response = await baseConnectDisconnectHandler(request());
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ disconnected: true });
+    expect(mocks.disconnect).toHaveBeenCalledWith(service, id);
+    expect(mocks.from).not.toHaveBeenCalled();
+    expect(mocks.connectionOAuthToken).not.toHaveBeenCalled();
+    expect(mocks.fetch).not.toHaveBeenCalled();
   });
 
   it('reads a Google login token, disconnects locally, then revokes the refresh token at Google', async () => {

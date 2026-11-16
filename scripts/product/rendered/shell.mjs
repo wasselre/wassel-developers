@@ -15,7 +15,7 @@
  *     and takes that slot;
  *   - at 320, 350 and 360 px a long Sales section opened from «المزيد» sits beside «عملي», never alone (ST-BW-6);
  *   - at 320 px Finance's «Exports & reconcile» open keeps every name on two lines at most and the bar at 44 px
- *     (SP-UI-1);
+ *     (SP-UI-1), with «اليوم» still on screen beside it (SP-BW-2);
  *   - at 320 and 350 px as well, whatever DESIGN_PHONE_WIDTH is, every workspace bar stays inside the screen with
  *     nothing cut and 44×44 taps, and the page never scrolls sideways (DS-SHELL-350);
  *   - every control in the bar and the section bar is at least 44×44 on a phone and 40 px tall on a computer; text
@@ -899,6 +899,15 @@ async function checkTwoLines(browser, { screen, name }, width, lang) {
   const tall = facts.tabs.filter((tab) => tab.lines > 2 || tab.height > 44);
   // «المزيد» is the track's height: 44 px tabs plus the track's padding and border.
   if (tall.length || facts.more > 54) throw new Error(`${label}: ${JSON.stringify(facts)}, expected names on two lines at most and the bar at 44 px`);
+  // SP-BW-2: the workspace's first section stays on screen beside the open one (ST-BW-6), not the open one alone.
+  const first = { ar: 'اليوم', en: 'Today' }[lang];
+  const row = await page.evaluate(() => [...document.querySelectorAll('.shell-tabs__tab')].map((tab) => {
+    const box = tab.getBoundingClientRect();
+    return { text: tab.textContent?.trim(), on: box.width > 0 && box.left >= -1 && box.right <= window.innerWidth + 1, current: tab.getAttribute('aria-current') === 'page' };
+  }));
+  if (!row.find((tab) => tab.text === first)?.on || !row.find((tab) => tab.current)?.on) {
+    throw new Error(`${label}: with «${name}» open the row is ${JSON.stringify(row)}, expected «${first}» on screen beside it`);
+  }
   await close(opened, label);
   return label;
 }

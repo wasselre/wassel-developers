@@ -29,21 +29,31 @@ export interface AcquisitionTouch {
   content_title: string | null;
 }
 
+/** A client's acquisition timeline, or that it could not be read (so the screen says so instead of going blank). */
+export type AcquisitionResult = { ok: true; touches: AcquisitionTouch[] } | { ok: false };
+
 /**
- * Fetch a client's acquisition timeline. The RPC is SECURITY DEFINER and gates
- * on the caller being allowed to VIEW the client (not on a marketing role), so a
- * sales rep with no Marketing-OS capability still sees where their lead came
- * from. Returns [] on any failure or when Supabase is offline — the panel just
- * self-hides, it never blocks the form.
+ * Fetch a client's acquisition timeline. The RPC is SECURITY DEFINER and gates on the caller being allowed to
+ * VIEW the client through the clients record type's grant (migration 20261116990000), not on a marketing role,
+ * so a sales rep with no Marketing capability still sees where their lead came from.
  */
-export async function fetchClientAcquisition(clientRecordId: string): Promise<AcquisitionTouch[]> {
-  if (!supabase) return [];
-  const { data, error } = await supabase.rpc('mos_client_acquisition', {
-    p_client_record_id: clientRecordId,
-  });
-  if (error) {
-    console.error('[acquisition] mos_client_acquisition failed:', error.message);
-    return [];
+export async function loadClientAcquisition(clientRecordId: string): Promise<AcquisitionResult> {
+  if (!supabase) return { ok: false };
+  try {
+    const { data, error } = await supabase.rpc('mos_client_acquisition', { p_client_record_id: clientRecordId });
+    if (error) {
+      console.error('[acquisition] mos_client_acquisition failed:', error.code, error.message);
+      return { ok: false };
+    }
+    return { ok: true, touches: Array.isArray(data) ? (data as AcquisitionTouch[]) : [] };
+  } catch (err) {
+    console.error('[acquisition] mos_client_acquisition failed:', err);
+    return { ok: false };
   }
-  return Array.isArray(data) ? (data as AcquisitionTouch[]) : [];
+}
+
+/** The timeline, [] when it could not be read. */
+export async function fetchClientAcquisition(clientRecordId: string): Promise<AcquisitionTouch[]> {
+  const result = await loadClientAcquisition(clientRecordId);
+  return result.ok ? result.touches : [];
 }

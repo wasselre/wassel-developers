@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Megaphone, Sparkles, Users, ArrowRightLeft, Radio, Building2, ExternalLink } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
-import { fetchClientAcquisition, type AcquisitionTouch } from '@/lib/acquisition/client';
+import { loadClientAcquisition, type AcquisitionTouch } from '@/lib/acquisition/client';
 
 interface Props {
   modelId: string;
@@ -35,24 +35,47 @@ export default function ClientAcquisitionPanel({ modelId, recordId, variant = 'f
   const isClients = model?.name === 'clients';
 
   const [touches, setTouches] = useState<AcquisitionTouch[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!isClients || !recordId) return;
     let cancelled = false;
     setTouches(null);
-    fetchClientAcquisition(recordId).then((rows) => {
-      if (!cancelled) setTouches(rows);
+    setFailed(false);
+    loadClientAcquisition(recordId).then((result) => {
+      if (cancelled) return;
+      if (result.ok) setTouches(result.touches);
+      else setFailed(true);
     });
     return () => {
       cancelled = true;
     };
-  }, [isClients, recordId]);
+  }, [isClients, recordId, attempt]);
 
-  // Never render on other models; while loading render nothing (no flash); and
-  // when the client has no acquisition history, stay hidden entirely.
   if (!isClients) return null;
-  if (touches === null) return null;
-  if (touches.length === 0) return null;
+  const cockpit = variant === 'cockpit';
+  // A failed read is said, never shown as a blank section (BW-S7-2).
+  if (failed) {
+    return (
+      <div className={cockpit ? 'card p-5' : 'mt-6 bg-white rounded-2xl border border-sand/30 p-5'} dir={isAr ? 'rtl' : 'ltr'} role="alert">
+        <p className="text-base font-bold text-brand-shade">{tr('تعذّر تحميل مصدر العميل', 'Could not load where this client came from')}</p>
+        <p className="mt-1 text-sm text-brand-earth">{tr('لم يتغير شيء في بيانات العميل. أعد المحاولة، وإن تكرر ذلك فأبلغ مدير النظام.', 'Nothing about the client changed. Try again; if it keeps happening, tell your administrator.')}</p>
+        <button type="button" className="mt-3 min-h-[44px] rounded-xl border border-brand-earth/30 bg-white px-4 text-base font-bold text-brand-earth" onClick={() => setAttempt((n) => n + 1)}>
+          {tr('إعادة المحاولة', 'Try again')}
+        </button>
+      </div>
+    );
+  }
+  // Inside the «مصدر العميل» section the section is opened on purpose: say what is happening there.
+  if (touches === null) {
+    return cockpit ? <p role="status" className="card p-5 text-base text-brand-earth">{tr('جارٍ تحميل مصدر العميل…', 'Loading where this client came from…')}</p> : null;
+  }
+  if (touches.length === 0) {
+    return cockpit
+      ? <p className="card p-5 text-base text-brand-earth">{tr('لا يُعرف مصدر هذا العميل: لم يصل من إعلان أو حملة مسجّلة. يظهر المصدر هنا حين يصل عميل من إعلان أو منشور.', 'Where this client came from is not known: they did not come from a recorded ad or campaign. The source shows here when a client comes from an ad or post.')}</p>
+      : null;
+  }
 
   const fmtDate = (iso: string) => {
     const d = new Date(iso);

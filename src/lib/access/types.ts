@@ -292,7 +292,8 @@ export interface SalesRouting {
   members: SalesRoutingMember[];
   /** Lead form / campaign / ad → project: how a lead's project interest is resolved. */
   mappings: SalesInterestSignal[];
-  policy: { unknown_project: 'any_available' | 'manager_queue'; cancelled_tasks_count: boolean };
+  /** creator_keeps_client: a client someone enters by hand stays theirs (migration 20261116990000; absent before it = on). */
+  policy: { unknown_project: 'any_available' | 'manager_queue'; cancelled_tasks_count: boolean; creator_keeps_client?: boolean };
   projects: { id: string; name: string }[];
 }
 export type SalesRoutingAction = 'member_routing_save' | 'interest_save';

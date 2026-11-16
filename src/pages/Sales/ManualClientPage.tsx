@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
 import { useAppStore } from '@/stores/appStore';
@@ -19,6 +19,7 @@ import { useDraft } from '@/components/ui/standard/useDraft';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { ShellPageRegistration, useShellCarriesNavigation } from '@/components/layout/shellTrail';
 import { UnsavedLinkGuard } from '@/pages/Records/unsavedLinkGuard';
+import { salesRpc } from '@/lib/appSales/client';
 
 /**
  * «عميل جديد»: the few boxes the first step needs (L4.1) — name, phone, the main project and how to start. Routing
@@ -54,6 +55,13 @@ const TEXT = {
     unsavedMessage: 'لم يُنشأ العميل بعد. هل تريد إنشاءه قبل الخروج؟',
     saveAndExit: 'إنشاء العميل والخروج',
     discardAndExit: 'تجاهل والخروج',
+    ownerIs: 'سيكون المسؤول:',
+    ownerMe: 'أنا',
+    ownerLater: 'يُحدَّد حين تُوزَّع أول مهمة',
+    ownerCreator: 'العميل الذي تضيفه يبقى لك (إعدادات المبيعات ← التوزيع).',
+    ownerRouted: 'يوزّع النظام العميل حسب المشروع والطاقة.',
+    makeMe: 'اجعلني المسؤول',
+    keepRouting: 'اترك التوزيع يختار',
   },
   en: {
     title: 'New client',
@@ -83,6 +91,13 @@ const TEXT = {
     unsavedMessage: 'The client is not created yet. Create it before leaving?',
     saveAndExit: 'Create client & exit',
     discardAndExit: 'Discard & exit',
+    ownerIs: 'Owner will be:',
+    ownerMe: 'Me',
+    ownerLater: 'Set when the first task is routed',
+    ownerCreator: 'A client you add stays yours (Sales settings → routing).',
+    ownerRouted: 'Routing picks the owner from the project and capacity.',
+    makeMe: 'Make me the owner',
+    keepRouting: 'Let routing choose',
   },
 } as const;
 
@@ -111,6 +126,21 @@ function typedDigits(phone: string) {
 function callTimeHasPassed(when: string, now = Date.now()) {
   const at = Date.parse(`${when}+03:00`);
   return Number.isNaN(at) || at <= now;
+}
+
+interface OwnerPreview { rule: 'creator' | 'routing' | 'later'; user_id: string | null; is_me: boolean; me_can_own: boolean; name_ar: string | null; name_en: string | null }
+
+/** Who will own the client being added (app_sales_new_client_owner, migration 20261116990000); null while unknown. */
+function useOwnerPreview(project: string, action: string): OwnerPreview | null {
+  const [preview, setPreview] = useState<OwnerPreview | null>(null);
+  useEffect(() => {
+    let live = true;
+    salesRpc<OwnerPreview>('app_sales_new_client_owner', { p_project: project || null, p_action: action })
+      .then((p) => { if (live) setPreview(p && typeof p === 'object' && 'rule' in p ? p : null); })
+      .catch(() => { if (live) setPreview(null); });
+    return () => { live = false; };
+  }, [project, action]);
+  return preview;
 }
 
 export default function ManualClientPage() {
@@ -153,6 +183,11 @@ export default function ManualClientPage() {
   const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
   const [whenError, setWhenError] = useState<string>();
   const values = saved?.values ?? draft;
+  const currentUserId = useAppStore((s) => s.currentUserId);
+  const owner = useOwnerPreview(values.project, values.action);
+  // «أنا»: routing would give the client to someone else and this person may own clients (BW-S7-3).
+  const [ownMe, setOwnMe] = useState(false);
+  const canTakeIt = !!owner && owner.rule !== 'creator' && !owner.is_me && owner.me_can_own && !!currentUserId;
   const update = <K extends keyof ManualClientDraft>(key: K, value: ManualClientDraft[K]) => {
     setDraft((current) => ({ ...current, [key]: value }));
   };
@@ -175,6 +210,7 @@ export default function ManualClientPage() {
         client_name: typed.name.trim(),
         phone_number: normalizePhone(typed.phone) ?? typed.phone,
         creation_source: 'manual',
+        ...(ownMe && canTakeIt ? { client_owner: currentUserId } : {}),
         main_project_id: typed.project || null,
         initial_action: typed.action,
         // Only a scheduled call has its own time; any other first action is due now.
@@ -344,6 +380,23 @@ export default function ManualClientPage() {
               />
               <p className="standard-field__hint">{t.help}</p>
             </div>
+            {owner && (
+              <div className="standard-field flex flex-col gap-2" role="status" aria-live="polite">
+                <p className="text-base text-brand-shade">
+                  <b>{t.ownerIs}</b>{' '}
+                  {ownMe && canTakeIt ? t.ownerMe
+                    : owner.is_me ? t.ownerMe
+                      : owner.user_id ? (isAr ? owner.name_ar : owner.name_en) ?? t.ownerLater
+                        : t.ownerLater}
+                </p>
+                <p className="standard-field__hint">{owner.rule === 'creator' ? t.ownerCreator : t.ownerRouted}</p>
+                {canTakeIt && !saved && (
+                  <div>
+                    <Button tone="secondary" onClick={() => setOwnMe((v) => !v)}>{ownMe ? t.keepRouting : t.makeMe}</Button>
+                  </div>
+                )}
+              </div>
+            )}
             {values.action === 'scheduled_call' && (
               <div className="flex flex-col gap-1">
                 <DateTimePicker

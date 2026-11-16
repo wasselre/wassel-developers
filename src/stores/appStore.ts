@@ -33,7 +33,7 @@ import { runMigrations, healSystemModelGroups, healClientsSchema, healDecksSchem
 import { applyFieldRename } from '@/lib/fieldRename';
 import { listDevices as listHaberchatDevices, sendMessage as sendHaberchatMessage } from '@/lib/haberchat/client';
 import { isSendLaneBusy, waitForSendLane } from '@/lib/chat/sendLane';
-import { mergeChatIntoRecord, resolveClientLink, phoneFieldSlugs, isLiveClient, deviceIdString, resolveSendDeviceId } from '@/lib/haberchat/normalize';
+import { mergeChatIntoRecord, resolveClientLink, phoneFieldSlugs, isLiveClient, resolveSendDeviceId } from '@/lib/haberchat/normalize';
 import { mergeMessageSources, identityKey } from '@/lib/chat/messageIdentity';
 import { normalizePhone } from '@/lib/phone';
 import { lineDownSendError, restrictionSendError } from '@/lib/whatsappLine/labels';

@@ -90,9 +90,11 @@ export function SalesInterestPanel({ config }: { config: WorkspaceConfig }) {
   const [rows, setRows] = useState<SalesInterestSignal[]>([]);
   const [unknown, setUnknown] = useState<SalesRouting['policy']['unknown_project']>('any_available');
   const [cancelled, setCancelled] = useState(true);
+  const [creatorKeeps, setCreatorKeeps] = useState(true);
   useEffect(() => {
     if (!routing) return;
     setRows(routing.mappings); setUnknown(routing.policy.unknown_project); setCancelled(routing.policy.cancelled_tasks_count);
+    setCreatorKeeps(routing.policy.creator_keeps_client !== false);
   }, [routing]);
   const patch = (i: number, p: Partial<SalesInterestSignal>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
   const incomplete = rows.some((r) => !r.value.trim() || !r.project_id);
@@ -100,7 +102,7 @@ export function SalesInterestPanel({ config }: { config: WorkspaceConfig }) {
     <Panel title={isAr ? 'اهتمام العميل بالمشروع والتوزيع' : 'Project interest and routing'}
       hint={isAr ? 'الاهتمام الذي يسجله العميل صراحة هو المعتمد. إشارات الحملة والنموذج تحدد المشروع، وتعارضها يظهر للمراجعة. تبقى بيانات الحملة الأصلية محفوظة.'
         : 'Interest the client states explicitly wins. Campaign and form signals set the project; conflicting signals are flagged for review. Original attribution stays in history.'}
-      actions={canManage ? <Button disabled={busy || !routing || incomplete} onClick={() => void save('interest_save', { mappings: rows.map((r) => ({ ...r, value: r.value.trim() })), unknown_project: unknown, cancelled_tasks_count: cancelled })}><Save size={15} />{isAr ? 'حفظ' : 'Save'}</Button> : undefined}>
+      actions={canManage ? <Button disabled={busy || !routing || incomplete} onClick={() => void save('interest_save', { mappings: rows.map((r) => ({ ...r, value: r.value.trim() })), unknown_project: unknown, cancelled_tasks_count: cancelled, creator_keeps_client: creatorKeeps })}><Save size={15} />{isAr ? 'حفظ' : 'Save'}</Button> : undefined}>
       <Messages error={error} notice={notice} />
       {!routing ? <p role="status" className="text-sm text-charcoal/50">{isAr ? 'جارٍ التحميل…' : 'Loading…'}</p> : <div className="grid gap-4">
         <div className="grid gap-2">
@@ -131,6 +133,13 @@ export function SalesInterestPanel({ config }: { config: WorkspaceConfig }) {
           <label className="flex items-start gap-2 text-sm self-end pb-2">
             <input type="checkbox" className="mt-0.5" checked={cancelled} disabled={!canManage} onChange={(e) => setCancelled(e.target.checked)} />
             <span>{isAr ? 'المهام الملغاة تُحتسب من الطاقة اليومية' : 'Cancelled tasks count towards the day’s capacity'}</span>
+          </label>
+          <label className="flex items-start gap-2 text-sm sm:col-span-2">
+            <input type="checkbox" className="mt-0.5" checked={creatorKeeps} disabled={!canManage} onChange={(e) => setCreatorKeeps(e.target.checked)} />
+            <span><b className="text-charcoal">{isAr ? 'العميل الذي يضيفه الموظف يبقى له' : 'A client an employee adds stays theirs'}</b>
+              <span className="block text-sm text-brand-earth">{isAr
+                ? 'عند التشغيل يصبح من يضيف العميل بيده مسؤولاً عنه. عند الإيقاف يُوزَّع العميل كالعملاء القادمين من الإعلانات. لا يغيّر العملاء الحاليين.'
+                : 'When on, whoever adds a client by hand becomes its owner. When off, the client is routed like clients from ads. Existing clients do not change.'}</span></span>
           </label>
         </div>
       </div>}

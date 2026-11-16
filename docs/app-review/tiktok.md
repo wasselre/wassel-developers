@@ -1,85 +1,77 @@
-# TikTok app review and Content Posting audit
+# TikTok: app review and the Content Posting audit
 
-Spec: `docs/marketing/platforms/tiktok.md` (read 2026-11-11). Plan: Phase 0 item 0.3, tasks T1–T2. Test company only (see [README](README.md)).
+Spec: `docs/marketing/platforms/tiktok.md` (read 2026-11-11). Recordings: T-R1 to T-R3 in [recordings.md](../marketing/recordings.md). Rules for TEST and who does what: [README](README.md). Rewritten 16 November 2026.
 
-TikTok has **two separate developer programs with separate apps and credentials** (spec §0): TikTok for Developers for login and posting, and TikTok API for Business for ads.
+TikTok has two developer programmes with separate apps (spec §0): **TikTok for Developers** (sign-in and posting) and **TikTok API for Business** (ads). This guide covers posting first; ads come later.
 
-## 1. What the owner creates and submits
+## 1. Where it stands (status file, 15 Nov)
 
-### A. Organic posting (TikTok for Developers, `developers.tiktok.com`)
-- [ ] A TikTok for Developers account and **app**. Its `client_key` and `client_secret` go in `APP_TIKTOK_CLIENT_ID` and `APP_TIKTOK_CLIENT_SECRET`.
-- [ ] **Redirect URI:** `https://connect.wassel.re/callback/tiktok`. It must be static HTTPS with no query and no fragment, at most 10 per app.
-- [ ] Products: **Login Kit** and **Content Posting API** with **Direct Post** enabled.
-- [ ] Scopes, with use-case wording (draft):
-  - `user.info.basic`: "Wassel shows the connected TikTok account's name on the posting screen so the person knows which account will post."
-  - `video.publish`: "A marketing manager publishes an approved property video to the developer's own TikTok account from Wassel, choosing who can see it and declaring commercial content, as TikTok's posting rules require."
-- [ ] **Website** with visible Privacy Policy and Terms links. The demo domain must match the website URL (spec §2.11). The Wassel pages do not exist yet (README).
-- [ ] **Media domain verification** only for `PULL_FROM_URL`. The app uses `FILE_UPLOAD`, so it is not needed.
-- [ ] **A developer sandbox** with up to 10 Wassel-owned **private** test TikTok accounts. First-time submissions must record the demo video in a sandbox (spec §2.11).
-- [ ] **App review:** a demo video of the full flow showing every scope and the UX in spec §2.9. Time: "several days to two weeks" (plan, NOT VERIFIED).
-- [ ] **Content Posting API audit**, so posts can be public. Until it passes, every post is private to its poster, at most 5 users may post per 24 hours, and the posting account must be private. The audit form and process are **NOT VERIFIED — check the platform's form** (not in the pages read). Time: 2–6 weeks (plan, NOT VERIFIED).
+| Item | State |
+| --- | --- |
+| Developer organisation | wasseltech (7708367451368522772). A duplicate organisation (7708367742704829461) exists; the owner may delete it. |
+| App | "Wassel Marketing": icon, description, Business category, legal links, web URL. |
+| Domain | wassel.re verified by DNS TXT. |
+| Products | Login Kit (redirect `https://connect.wassel.re/callback/tiktok`) and Content Posting API with **Direct Post**. |
+| Review explanation | Written. |
+| Saving the app | **Blocked: TikTok needs a sandbox demo video before the app can be saved.** The tab was kept open on 15 Nov. |
+| Credentials on wd-test | `APP_TIKTOK_CLIENT_ID`, `APP_TIKTOK_CLIENT_SECRET` set by the owner (status, 15 Nov). |
+| API for Business (ads) | Not started. |
 
-### B. Ads (TikTok API for Business, `business-api.tiktok.com`)
-- [ ] A TikTok for Business account, developer registration and a **developer app that TikTok approves**. Approval criteria: **NOT VERIFIED — check the platform's form**.
-- [ ] An advertiser redirect URL, and the portal-generated **advertiser authorization URL**.
-- [ ] A **verified Business Center** with Wassel's user as **Admin**. Creating ad accounts by API is open in Saudi Arabia (spec §3.3). Choose Agency or Direct; Agency needs `qualification_info` with the company website.
-- [ ] A real ad account with a payment method or Business Center credit before any delivery test. Campaigns are created with `operation_status: DISABLE`.
-- [ ] For Spark Ads on accounts created after 2026-01-15: link the TikTok account to the Business Center.
-- [ ] Note: **the ads sandbox ends on 2026-12-01** (spec §3.11). After that, testing uses a paused test ad account in production.
-- [ ] Watch the deprecation notice: from 2027-01-01, Legacy Manual campaign creation ends for Sales, App Promotion and Lead Generation objectives (spec §0).
+## 2. What TikTok asks for
 
-## 2. Recording scripts
+From the [app review guidelines](https://developers.tiktok.com/doc/app-review-guidelines) (read 2026-11-16):
+- Demo videos of "the complete end-to-end flow", where every selected product and scope is "clearly demonstrated", with the user interface and interactions. Remove products or scopes you do not show.
+- Up to 5 videos, "up to 50 MB each".
+- An app not approved before must "use a sandbox environment on the Developer Portal" for the demo.
+- On the web, the domain in the video must match the website URL given. Record on `wd-test-wassel1.vercel.app` and give that address as the demo URL, or note it in the review text. Whether TikTok accepts a `vercel.app` demo domain when the website is `wassel.re` is **NOT VERIFIED**; if it does not, the demo needs a `wassel.re` address for TEST.
+- The page gives no review time.
 
-Before recording, on the test company only:
-- Config: `config/social-connect.json` `connectEnabled: true`, `platforms.tiktok.enabled: true`; `config/ad-platforms.json` `tiktok.organicEnabled: true`, with `tiktokAuditPassed: false` until the audit passes; `config/social-adapters.json` `"tiktok": "tiktok"`.
-- Environment names: `APP_ORIGIN`, `APP_CONNECT_ENABLED`, `APP_CONNECT_STATE_SECRET`, `APP_TIKTOK_CLIENT_ID`, `APP_TIKTOK_CLIENT_SECRET`, `APP_TIKTOK_ENABLED`.
-- Use a Wassel-owned **private** TikTok test account in the developer sandbox.
+From the [content sharing guidelines](https://developers.tiktok.com/doc/content-sharing-guidelines) (read 2026-11-16), the posting screen must:
+- show the creator's nickname, from creator info read when the screen opens, and stop if TikTok says the creator cannot post now; check the video length against `max_video_post_duration_sec`;
+- let the person choose privacy from the account's own options, with "no default value";
+- offer Comment, Duet and Stitch, none ticked, greyed out when the creator has turned them off;
+- have a commercial-content switch, off by default, with "Your brand" and "Branded content"; publishing stays blocked until one is ticked; branded content cannot be private;
+- show the declaration "By posting, you agree to TikTok's" Music Usage Confirmation, plus the Branded Content Policy when branded content is ticked.
 
-**R1. Connect (user.info.basic)**
-1. Open `https://wd-test-wassel1.vercel.app/m/connections`.
-2. On the TikTok card «تيك توك», click «ربط الحساب» / "Connect".
-3. Sign in to TikTok with the test account and approve both scopes.
-4. **The reviewer must see:** back on `/m/connections`, the TikTok card «متصل» / "Connected", showing the profile row («الملف التجاري» / "Business profile").
+**Until the audit passes**, every post is `SELF_ONLY`, at most 5 users may post in 24 hours, and the posting account must be private. Passing the audit lifts the private-only rule ([content sharing guidelines](https://developers.tiktok.com/doc/content-sharing-guidelines)).
 
-**R2. Post a video with TikTok's posting rules (video.publish), the audit demo**
-**This recording cannot be made today** (see section 4). When the posting screen is in the schedule flow, record:
-1. Open `/m/publishing`, click «جدولة منشور» / "Schedule publication", and choose an approved video with the channel «تيك توك».
-2. The TikTok posting panel «نشر فيديو تيك توك» / "TikTok video posting" opens. **The reviewer must see:**
-   - the account's nickname («الحساب:» / "Account:");
-   - the maximum video length, and that processing takes several minutes;
-   - before the audit, the notice «المنشورات خاصة حتى توافق TikTok على التدقيق» / "Posts stay private until TikTok approves the audit", with «أنا فقط» / "Only me" forced;
-   - after the audit, "Who can watch" with the account's own options and **no default**;
-   - Comments, Duet and Stitch unticked, and greyed out when the account disables them;
-   - the switch «الإفصاح عن محتوى تجاري» / "Disclose commercial content", off by default, with "Your brand — Promotional content" and "Branded content — Paid partnership"; and that publishing stays blocked until one is chosen;
-   - "Branded content cannot be private";
-   - the music-rights confirmation, and the Branded Content Policy confirmation when branded content is ticked.
-3. Schedule the post, wait for it to publish, and open it in the TikTok app on the private test account.
+## 3. Scopes and use-case text
 
-**R3. Ads (TikTok API for Business)**
-**Cannot be recorded today.** No screen or route reaches the TikTok ads adapter. Later: connect the advertiser, create a campaign → ad group → ad from the TikTok settings form with `operation_status: DISABLE`, and show it paused in TikTok Ads Manager.
+| Scope | Use-case text (draft) | Recording |
+| --- | --- | --- |
+| `user.info.basic` | "Wassel shows the connected TikTok account's name on the connections and posting screens, so the client's marketing manager knows which account will post." | T-R1 |
+| `video.publish` | "A marketing manager posts an approved property video to the developer's own TikTok account from Wassel. The posting screen shows TikTok's creator info, privacy options with no default, interaction settings and the commercial-content disclosure, as TikTok's posting rules require." | T-R2 |
 
-## 3. What the app does NOT do
-- It never posts publicly before the audit passes. Privacy is forced to "Only me", the account must be private, at most 5 posting users per 24 hours, and branded content is refused.
-- After the audit, it never picks a privacy option for the person; they must choose one of the account's own options.
-- It does not add a watermark. It uploads one chunk only, up to 64 MiB.
-- It does not delete posts, read organic metrics, or use multi-chunk upload. These are refused where the reviewed contract is incomplete.
-- It does not use Custom Identity or Spark `AUTH_CODE` posts, and it does not update a campaign's budget.
+These are the two scopes the connect flow requests (`api/_lib/connect/platforms.ts`). Do not add `video.list` or `user.info.stats` until a results screen uses them (`platform-applications.md` §5.2).
+
+## 4. Steps
+
+1. **Sandbox** in the Developer Portal with up to 10 Wassel-owned **private** test TikTok accounts. Claude sets it up; the owner signs in to each test TikTok account. Whether the sandbox has its own client key that must replace `APP_TIKTOK_CLIENT_ID` on wd-test during recording is **NOT VERIFIED**; check the sandbox page.
+2. Switch on for TEST (README): Connect for `tiktok`; `config/ad-platforms.json` `platforms.tiktok.organicEnabled: true`, env `APP_TIKTOK_ENABLED=true`; publishing switches and cron. Keep `tiktokAuditPassed: false`.
+3. Record T-R1 and T-R2 (one video each, under 50 MB).
+4. Upload the videos, save the app, submit for review (owner says yes; owner accepts terms if asked).
+5. After approval: **Content Posting API audit** at `developers.tiktok.com/application/content-posting-api` (`platform-applications.md` §5.1). The form's questions are NOT VERIFIED. Then set `tiktokAuditPassed: true` (a reviewed change) and record T-R3.
+
+## 5. What the app does not do
+
+- It never posts publicly before the audit passes: privacy is forced to "Only me" and branded content is refused.
+- After the audit it never picks a privacy option for the person.
+- It adds no watermark and uploads one chunk only (up to 64 MiB).
+- It does not delete posts or read organic metrics.
 - It never treats an HTTP 200 with a non-zero TikTok `code` as success.
 
-## 4. Status today in this code
-| Piece | Status |
-| --- | --- |
-| Connect (Login Kit) | Built, switched off. Fakes only; never run against TikTok. |
-| Direct organic adapter (`api/_lib/social/adapters/tiktok.ts`) | Built, off. bundle.social is still the selected TikTok adapter. |
-| Creator info (`tiktok_creator_info` on `/api/instagram`) | Built, off. |
-| Posting screen (`src/pages/Marketing/social/TikTokPostingScreen.tsx`) | Built and tested, but **not mounted on any screen**. The schedule request cannot carry its settings yet (see the comment in `SocialPage.tsx`). |
-| Ads adapter (`api/_lib/ads/adapters/tiktok.ts`) | **Library only, no route or screen.** Fakes only. |
-| Ad-account creation in the Business Center | Dry-run plan only (`scripts/fleet/ads-accounts.mjs`). |
+## 6. Status in code (origin/main)
 
-## Gaps to settle before submitting
-- Mount the posting screen in the schedule flow and let the schedule request carry its settings. Without it there is no demo video for app review or the audit.
-- Publishing goes through the bundle.social-gated publish route (see the Meta gaps). A direct TikTok post is NOT VERIFIED.
-- Whether Direct Post works in the developer sandbox is not in TikTok's documentation (spec §2.11).
-- The audit form and the API for Business app approval criteria are not documented in the pages read.
-- The mapping of "Your brand" to `brand_organic_toggle` and "Branded content" to `brand_content_toggle` is inferred (spec §2.9); confirm it.
-- Wassel privacy policy and terms pages do not exist.
+| Piece | State |
+| --- | --- |
+| Connect (Login Kit) | Built, switched off; fakes only. |
+| Own posting route (`api/_lib/social/adapters/tiktok.ts`) | Built, off. bundle.social stays selected. |
+| Posting panel (`src/pages/Marketing/social/TikTokPostingScreen.tsx`) | Mounted in the schedule dialog when TikTok's route is Wassel's own (B1). Its choices are saved with the post. |
+| Ads (API for Business) | Library only; no route or screen (B14). The ads sandbox ends on 2026-12-01 (spec §3.11). |
+
+## 7. Gaps
+
+- The demo domain question (section 2).
+- Whether Direct Post works in the sandbox is not in TikTok's documentation (spec §2.11).
+- The mapping of "Your brand" to `brand_organic_toggle` and "Branded content" to `brand_content_toggle` is inferred (spec §2.9).
+- TEST needs an approved organic video in a reviewer sample project (status, B1).

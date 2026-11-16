@@ -1,126 +1,142 @@
-# Meta app review (Facebook, Instagram, Marketing API)
+# Meta: Tech Provider App Review (Facebook Login for Business, Pages, Instagram, Marketing API)
 
-Spec: `docs/marketing/platforms/meta.md` (read from Meta's documentation on 2026-11-11). Plan: Phase 0 item 0.1, tasks M1–M5. Everything below happens on the test company only (see [README](README.md)).
+Spec: `docs/marketing/platforms/meta.md`. Deletion design: `docs/marketing/providers/meta-data-deletion.md`. Recordings: M-R1 to M-R8 in [recordings.md](../marketing/recordings.md). Rules for TEST, switches and who does what: [README](README.md). Rewritten 16 November 2026.
 
-## 1. What the owner creates and submits
+## 1. Where it stands
 
-### Accounts and app
-- [ ] **Business verification** of Wassel's business portfolio. Documents (plan 0.1): commercial registration, VAT certificate, an address document, and a website on `wassel.re` showing the same legal name. Advanced Access to any permission requires it.
-- [ ] **One Meta app, Business type**, owned by that verified portfolio. Add the products **Facebook Login for Business**, **Instagram** (the Facebook Login variant) and **Marketing API**.
-- [ ] A **Facebook Login for Business configuration**. It produces the `config_id` that goes in `APP_META_CONFIG_ID`. It lists the permissions below. The spec recommends a system-user-token configuration for server work; the user must then log in through a business portfolio, from the web.
-- [ ] **Redirect URI:** `https://connect.wassel.re/callback/meta`.
-- [ ] **App settings pages:** privacy policy URL, terms URL, **data-deletion** URL or callback, app icon, category. **None of these Wassel pages exist yet** (see the README). The exact fields are **NOT VERIFIED — check the platform's form**.
-- [ ] A **system user** in Wassel's portfolio with the app installed and assets assigned (spec §7.4, step 6).
-- [ ] A real **ad account with a payment method** for any delivery test. Spending needs the owner's yes and an amount.
-- [ ] For organic Instagram: a **Wassel test Instagram Business or Creator account linked to a Wassel test Facebook Page**.
-- [ ] A **reviewer login** on the test company (owner creates it), with sample data.
-- [ ] After review: switch the app to **Live** mode.
-
-### Permissions and use-case wording to paste
-The list is the one the Connect flow requests today (`META_REQUIRED_SCOPES` in `api/_lib/connect/discovery/meta.ts`, the same as plan 0.1). Meta asks for one recording **per permission** (plan 0.1). The wording is a draft for the owner to adapt.
-
-| Permission | Use-case wording (draft) | Recording |
-| --- | --- | --- |
-| `pages_show_list` | "A real-estate developer's marketing manager signs in with Facebook Login for Business in Wassel, and Wassel lists the Facebook Pages they manage so they can choose which Page to connect." | R1 |
-| `pages_read_engagement` | "Wassel reads the connected Page's basic details and the Page's linked Instagram account so the manager sees which accounts are connected." | R1, R2 |
-| `pages_manage_posts` | "After a post is approved inside Wassel, the manager schedules it, and Wassel publishes it to the connected Facebook Page at the chosen Riyadh time and shows the live link." | R3 (see gap) |
-| `instagram_basic` | "Wassel reads the linked Instagram professional account's name so the manager can choose it as a publishing destination." | R1, R2 |
-| `instagram_content_publish` | "Wassel publishes approved photo, carousel and Reel posts to the connected Instagram professional account at the scheduled time." | R3 |
-| `instagram_manage_insights` | "Wassel shows each published post's views and engagement on the Post results screen." | R4 (see gap) |
-| `pages_manage_ads` | "Wassel creates paused ads that promote the connected Page, including Click-to-WhatsApp ads, from creative approved in Wassel." | R5 |
-| `ads_management` | "Wassel creates the campaign, ad sets and ads in the developer's ad account, always paused; a person with permission turns them on after a pre-publication check, and can pause, rename or change the lifetime budget." | R5, R6 |
-| `ads_read` | "Wassel reads spend, impressions, clicks and results for its campaigns every 15 minutes and shows them with the spend statement." | R7 |
-| `business_management` | "Wassel's business portfolio manages the ad accounts and Pages its client developers connect, and assigns them to the system user that runs their campaigns." | R1, R5 |
-| `leads_retrieval` | "Wassel reads which published lead forms exist on the Page so an ad can use one as its destination." | R5 (see gap) |
-
-Extra permissions the spec lists as needed by the endpoints: `publish_video` (video Page posts; the spec records a **CONFLICT** about it), `pages_manage_metadata` (Page tokens; also needed by the partner-access request), and `pages_manage_engagement` / `pages_read_user_engagement`. They are **not** in the Connect request today. Whether to request them is **NOT VERIFIED — check the platform's form**. Meta rejects permissions the app does not use (spec §2), so request only what the recordings show.
-
-### Other Meta items
-- [ ] **Marketing API Full Access** (formerly Standard): at least 500 calls in 15 days with under 15% errors, then an upgrade request (spec §2). It comes after the paused campaigns are in use.
-- [ ] **Two-tier business manager** (a child business account per client, plan M2): ask a Meta representative for access, open a parent-owned shareable credit line, and get `business_management` through App Review. Before that, only 2 child businesses can be created (spec §7.1). Who may use it is NOT VERIFIED (plan A2).
-- [ ] **Credit line or monthly invoicing** (plan 0.2), applied for in Business Settings after months of spend. NOT VERIFIED.
-- [ ] **HOUSING special ad category decision** (spec §6.3). Saudi campaigns to Saudi audiences may opt in or out. This is an owner policy decision.
-
-## 2. Recording scripts
-
-Before recording, on the test company only:
-- Config: `config/social-connect.json` `connectEnabled: true` and `platforms.meta.enabled: true`; `config/social-adapters.json` `metaOrganicEnabled: true`, `"instagram": "meta"`, `"facebook": "meta"`; `config/ads-billing.json` `holdsEnabled: true` for R6. `config/meta-ads.json` is already on; keep `writesEnabled: false`.
-- Environment names: `APP_ORIGIN`, `APP_CONNECT_ENABLED`, `APP_CONNECT_STATE_SECRET`, `APP_META_CLIENT_ID`, `APP_META_CLIENT_SECRET`, `APP_META_CONFIG_ID`, `APP_META_ORGANIC_ENABLED`, `APP_META_DRAFTS_ENABLED`, `APP_META_WORKFLOW_ENABLED`, `APP_META_MANAGE_ENABLED`, `APP_META_INSIGHTS_ENABLED`, `APP_ADS_HOLDS_ENABLED`. Add `APP_META_SPENDING_ENABLED` only for an owner-approved spend test. The legacy server binding names are `META_APP_ID`, `META_APP_SECRET`, `META_SYSTEM_USER_TOKEN`, `META_AD_ACCOUNT_ID`, `META_PAGE_ID`, `META_INSTAGRAM_ID` and `META_GRAPH_VERSION`.
-- The relay at `connect.wassel.re` is live and lists the test company address in `CONNECT_ALLOWED_ORIGINS`.
-- Sign in as a test person holding the Marketing permissions in the README, **not** a system owner. The browser shows the test company address throughout.
-
-**R1. Connect (pages_show_list, pages_read_engagement, instagram_basic, business_management)**
-1. Open `https://wd-test-wassel1.vercel.app/m/connections` (Ads → Connections).
-2. Show the Meta card: «غير متصل» / "Not connected".
-3. Click «ربط الحساب» / "Connect". Show the browser go to Facebook Login for Business.
-4. Sign in with the Wassel test Facebook user. Choose the Wassel test business portfolio, the test Page and the linked test Instagram account. Grant every permission.
-5. Back on `/m/connections`, show the green notice that Meta is connected and its accounts were discovered.
-6. **The reviewer must see:** the Meta card «متصل» / "Connected", the business row, the Page ("Facebook Page") and the Instagram account ("Instagram account"), each with its status. Point out that no token is shown.
-
-**R2. Account list and reconnect**
-1. On `/m/connections`, click «تحديث الحالة» / "Refresh status".
-2. Optional: remove one permission in Facebook settings, then refresh. **The reviewer sees** «يحتاج إعادة ربط» / "Needs reconnect" with the missing grant named, and the «إعادة الربط» / "Reconnect" button.
-3. Click «فصل الحساب» / "Disconnect" on a row and show the confirmation text (the token is deleted from the company workspace; the platform account is not deleted). Click «إبقاء الحساب» / "Keep account" unless you mean to reconnect.
-
-**R3. Publish a post (instagram_content_publish, pages_manage_posts)**
-1. Prepare an approved post on a test project.
-2. Open `/m/publishing` (Social → Publishing) and click «جدولة منشور» / "Schedule publication".
-3. Choose the approved creative, the channel «إنستغرام» / Instagram, the placement and a Riyadh time a few minutes ahead.
-4. Show the pre-publication check reach «جاهز» / "Ready".
-5. Click «جدولة النشر التلقائي» / "Schedule automatic publishing".
-6. Wait for the post to turn «منشور» / "Published". Open the details and click «فتح المنشور المباشر» / "Open live post".
-7. **The reviewer must see:** the post on the Wassel test Instagram account with the same caption.
-8. Facebook Page post: **cannot be recorded today**. The publishing screen offers only Instagram, TikTok and Snapchat as channels (`PUBLISHED_PLATFORMS` in `src/pages/Marketing/StudioPublishing.tsx`).
-
-**R4. Insights (instagram_manage_insights)**
-1. Open `/m/social/results` (Social → Post results).
-2. **The reviewer must see:** the published post's views and engagement. Whether these numbers come from Meta's insights with this permission, rather than from bundle.social, is NOT VERIFIED (see gaps).
-
-**R5. Create a paused campaign (ads_management, pages_manage_ads, business_management, leads_retrieval)**
-1. Open `/m/campaigns` (Ads → Campaigns) and click «حملة جديدة» / "New campaign". Fill it in on a test project with a lifetime budget and an end date.
-2. Open the campaign page. In the Instagram ad sets section, choose the destination: «موقع إلكتروني» / Website, «نموذج فوري» / Instant form (click «جلب النماذج المنشورة» / "Load published forms"), or «واتساب» / WhatsApp.
-3. Select the approved content, tick the housing and rights confirmation, and click «فحص الملفات وتجهيز الإعلانات» / "Check files and prepare ads".
-4. Click «إنشاء جميع الإعلانات متوقفة» / "Create all ads as paused".
-5. **The reviewer must see:** the notice that every ad set, creative and ad was created and verified and stays paused. Then open Meta Ads Manager and show the same campaign, ad sets and ads there, all paused.
-
-**R6. Turn on with the pre-flight check (ads_management)**
-Only with the owner's yes and an amount (suggested SAR 40 for one day). Otherwise record up to the dialog and click «إلغاء» / "Cancel".
-1. On `/m/campaigns`, on the paused campaign's row, click «تشغيل» / "Turn on".
-2. **The reviewer must see** in the dialog: the warning that it goes live at Meta and spending can start at once, the lifetime budget, the wallet hold notice, and the pre-publication check reaching «جاهز» / "Ready" (the copy and landing page). There is no licence field and no Wassel review: each client answers for its own licences (owner, 13 November 2026).
-3. Click «تشغيل وبدء الإنفاق» / "Turn on and start spending". Show «أكدت ميتا التغيير.» / "Meta confirmed the change."
-4. Show «إيقاف» / "Pause" straight after, unless the test day was approved.
-
-**R7. Results and the spend statement (ads_read)**
-1. On `/m/campaigns`, click «تحديث الأرقام» / "Update numbers". Show spend, conversations and leads.
-2. Click «الإنفاق ورسوم وصل» / "Spend and Wassel fees" to open `/m/spend`.
-3. **The reviewer must see:** per campaign, platform spend, Wassel's fee as its own line, the total, clicks and impressions. The statement adds no tax.
-
-## 3. What the app does NOT do (limits reviewers ask about)
-- It never shows or sends a token to the browser; tokens stay in the company's vault.
-- It creates campaigns, ad sets and ads paused. It never turns an ad on by itself. Generic Graph writes are off (`writesEnabled: false`); only pause, resume, rename and lifetime budget, one object at a time.
-- It turns on and raises lifetime budgets only, never daily budgets.
-- It does not check REGA licences or approve ads; each client is responsible for its own licences under Wassel's terms. It does refuse banned promotional phrases and a non-public landing-page link.
-- Its rules watch spend and results and tell people; they never change anything at Meta.
-- It does not read Page followers' personal data, Messenger conversations or comments.
-- It does not create child business accounts or ad accounts today. That step is a dry-run plan only (`scripts/fleet/ads-accounts.mjs`).
-- The partner-access request to a client Page (`requestPartnerAccess`) is prepared but never sent.
-
-## 4. Status today in this code
-| Piece | Status |
+| Item | State |
 | --- | --- |
-| Connect with Meta, Page and Instagram discovery, disconnect (`/m/connections`) | Built, switched off. Never run against Meta. |
-| Paused campaign and full paused workflow | Built and switched on in config. Live-tested on an earlier company's ad account in October (plan §1). It runs on the company's own Meta binding, or on registry rows when a managed account exists. |
-| Pause, resume, rename, lifetime budget | Built. Turning on and budgets also need `APP_META_SPENDING_ENABLED`. |
-| Insights import every 15 minutes | Built, off until switched on per company. |
-| Direct Meta organic publishing (Instagram, Facebook) | Built behind `metaOrganicEnabled` and `APP_META_ORGANIC_ENABLED`, off. Instagram is still on bundle.social; Facebook is not selected. |
-| Wallet hold before turning on | Built, off. |
-| Pre-flight check (copy and landing page; no licence check or Wassel review since 13 November 2026) | Built. |
-| Spend statement (`/m/spend`) | Built, read-only. |
-| Child business account per client (M2) | Library and dry-run plan only. |
+| Business portfolio وصل العقارية | **Verified** (plan v1, 13 Nov). |
+| Tech Provider | **Yes** (owner, 16 Nov). A Tech Provider is a business with "a legitimate need to access business data owned by other businesses"; without that status, a user with no role on the app cannot grant `ads_management`, `business_management`, `pages_*` or `instagram_*` permissions ([Tech Providers](https://developers.facebook.com/docs/development/release/tech-providers/), read 2026-11-16). |
+| App "Wassel Marketing" | App ID 2643950019445026, Business type, owned by the portfolio. Basic Settings filled (privacy, terms and data-deletion links, domain wassel.re, Business category). **Icon not yet uploaded**: `Coding/Docs/build-plans/v1/assets/wassel-app-icon-1024.png`. |
+| Facebook Login for Business | Redirect `https://connect.wassel.re/callback/meta`. Configuration "Wassel client connect", ID 1761920818632709, system-user token that does not expire (judgment call recorded 15 Nov: scheduled posts need lasting access; disconnect revokes). Its id goes in `APP_META_CONFIG_ID`. |
+| Data deletion callback | `https://connect.wassel.re/data-deletion/meta` registered. Relay answers 503 until `META_DATA_DELETION_ENABLED=true` and `DATA_DELETION_COMPANY_ORIGINS` are set. |
+| Permissions requested | The ten in `META_REQUIRED_SCOPES` (`api/_lib/connect/discovery/meta.ts`). `leads_retrieval` is left out until instant-form leads are built (B11). |
+| App Review | **Not submitted.** Waits for recordings M-R1 to M-R8. |
+| JavaScript SDK for the payment pop-up (B23) | Owner must turn on "Login with the JavaScript SDK" and list the allowed domain in the app before the pop-up works (status, 15 Nov; spec §9.6). Claude can do this in the app settings with the owner's go. |
+| Live mode | After App Review. Meta says to keep the app in Development until review is done ([submission guide](https://developers.facebook.com/docs/resp-plat-initiatives/individual-processes/app-review/submission-guide), read 2026-11-16). |
 
-## Gaps to settle before submitting
-- **Publishing still depends on bundle.social.** The publish route (`api/_lib/instagram/http.ts`) refuses unless the bundle.social runtime is set up, and it takes destinations from the bundle.social team. A direct Meta post from `/m/publishing` is therefore NOT VERIFIED to work, even with the Meta switches on.
-- **No Facebook channel on the publishing screen**, so `pages_manage_posts` has no recording.
-- **`instagram_manage_insights` and `leads_retrieval`.** The app lists lead forms but never retrieves lead data, and post results may come from bundle.social. Decide whether to drop these two permissions, or build the use first.
-- **The Connect token is not yet the one that creates campaigns** unless managed registry rows exist. Make sure the R5 recording uses the connected account.
-- **Wassel privacy policy, terms and data-deletion pages** do not exist.
+## 2. What Meta asks for at submission
+
+From the [submission guide](https://developers.facebook.com/docs/resp-plat-initiatives/individual-processes/app-review/submission-guide) (read 2026-11-16):
+- **A usage description and a screen recording for each permission.** "Do not copy and paste" descriptions between permissions. A permission without a recording is rejected.
+- **At least one successful API call per permission within 30 days** before the "Request advanced access" button opens; the call can take up to 2 days to show. So every recording session is also the API-call evidence.
+- Recordings: 1080p or better, screen width 1440 or less, app window only, mouse rather than keyboard, larger cursor, **English UI when possible**, captions where needed, **no audio** ("our reviewers will not listen to it").
+- Reviewer instructions in App Verification. Reviewers use their own test accounts; do not give a personal login.
+- 1024 × 1024 icon, privacy policy URL, app purpose, category and primary contact email (r.abanumay@wassel.re).
+- **Data Handling Questions** if prompted (section 5).
+- Accept the Platform Onboarding Terms (the owner accepts when Claude asks).
+- Decision "within a week".
+
+Also from the spec (§2, read 2026-11-11 from [permissions](https://developers.facebook.com/docs/permissions) and [access levels](https://developers.facebook.com/docs/graph-api/overview/access-levels)): Facebook Login for Business needs **Advanced Access to `public_profile`** before going Live. Request it in the same submission.
+
+Record in English (Wassel's language switch). Arabic screens may follow in a second cut with captions, but the English cut is the one to upload.
+
+## 3. Permissions: use-case text and the recording for each
+
+Each line is the text to paste in that permission's description box. Every one is different, as Meta asks.
+
+| Permission | Use-case text (draft) | Recording |
+| --- | --- | --- |
+| `public_profile` | "When a client's marketing manager signs in with Facebook Login for Business, Wassel records the connecting person's Facebook user ID, so it can name who connected the account and delete their data when Meta sends a deletion request." | M-R1 |
+| `pages_show_list` | "After signing in, the manager sees the Facebook Pages their business manages and chooses the one Page Wassel posts to and runs ads under. Without the list they cannot choose a Page." | M-R1 |
+| `pages_read_engagement` | "Wassel reads the chosen Page's name and its linked Instagram professional account, so the manager can confirm which Page and Instagram account are connected. Wassel does not read Page followers or comments." | M-R1 |
+| `business_management` | "Wassel lists the business portfolios the manager allowed and the ad accounts in them, with each account's status, currency and whether a payment method exists, so the manager picks the ad account their campaigns run on. The account stays the client's." | M-R1, M-R5 |
+| `instagram_basic` | "Wassel reads the linked Instagram professional account's ID and username, so the manager can choose it as the account Wassel posts to and the identity their ads appear under." | M-R1 |
+| `instagram_content_publish` | "A manager schedules an approved photo, carousel or Reel in Wassel; at the chosen time Wassel publishes it to the client's own Instagram professional account and shows the live link." | M-R2 |
+| `pages_manage_posts` | "A manager schedules an approved post in Wassel; at the chosen time Wassel publishes it to the client's own Facebook Page and shows the live link." | M-R3 |
+| `instagram_manage_insights` | **Blocked: no use in code yet** (section 7). Drop or build before submitting. | M-R4 |
+| `pages_manage_ads` | "Wassel creates ads that run under the client's chosen Page and Instagram account, including ads that open a WhatsApp chat, from creative the client approved. Every ad is created paused." | M-R5 |
+| `ads_management` | "Wassel creates the campaign, ad sets and ads in the client's own ad account, all paused. A person with permission turns a campaign on, pauses it, renames it or changes its lifetime budget. Wassel never turns an ad on by itself." | M-R5, M-R6 |
+| `ads_read` | "Wassel reads spend, impressions, clicks and results for the client's campaigns and shows them on the campaign list, and reads the ad account's spend, spending limit and payment state for the client's account overview." | M-R7 |
+
+**Reviewer instructions (draft for App Verification):**
+> Wassel is web software for real-estate developers in Saudi Arabia. Open https://wd-test-wassel1.vercel.app and sign in with the reviewer login given in this form. Switch the language to English (top bar). Go to Ads → Connections (/m/connections) and click Connect on the Meta card; sign in with your test Facebook user and choose a business portfolio, ad account, Page and Instagram account. Back in Wassel, choose the ad account and the Page under "Your Meta campaigns". Social → Publishing (/m/publishing) schedules a post; Ads → Campaigns (/m/campaigns) creates paused campaigns; Ads → Spend (/m/spend) shows the account overview. Nothing is turned on or spent without a person's click.
+
+The reviewer login is a TEST person (README). Whether Meta reviewers can complete Facebook Login for Business with their own test users against a Wassel test portfolio is NOT VERIFIED; the submission guide only says reviewers use their own test accounts.
+
+## 4. Data-use answers per permission
+
+Meta's form asks how each permission's data is used; the Data Use Checkup repeats it yearly ([data handling questions](https://developers.facebook.com/docs/development/release/data-handling-questions), read 2026-11-16). These answers match the live [privacy policy](https://wassel.re/privacy) (sections 4 and 9) and the code.
+
+Common to all ten:
+- **Where it is stored:** only in the client company's own Supabase project (Mumbai, `ap-south-1`). Companies never share a database (AGENTS.md rule 3). Access tokens are in that project's Vault, never sent to the browser.
+- **Who sees it:** people at the client company whose Marketing role allows it. Wassel staff see it only when the client asks for support. NOT VERIFIED: the owner confirms this support-access wording.
+- **Retention:** access tokens are deleted at once on disconnect; other connected-account data within 30 days of disconnection (privacy policy, section 4). Spend and billing records are kept as accounting records.
+- **Deletion, three ways:**
+  1. **In-app erase (B12):** on `/m/connections`, «حذف البيانات المحفوظة» / "Delete stored data" deletes the token and the account record at once, with the accounts under it. It needs `marketing.connections_erase`.
+  2. **Meta's callback:** when a person removes the app, Meta posts to `https://connect.wassel.re/data-deletion/meta`; the relay finds every company holding that person's data, deletes it, and returns a status link.
+  3. **By email:** https://wassel.re/data-deletion, info@wassel.re.
+- **Not done with any of it:** no selling, no sharing with other clients, no ad targeting outside the client's own campaigns, no AI model training. NOT VERIFIED: the owner confirms "no AI training" (the privacy policy says it for Google data only).
+
+| Permission | What data | Why | How it is used |
+| --- | --- | --- | --- |
+| `public_profile` | The connecting person's Facebook user ID (`GET /me?fields=id`). | To show who connected, and to match Meta deletion requests to stored rows. | Stored with the connection row; used only for "connected by" and deletion. |
+| `pages_show_list` | IDs and names of Pages the person manages, and each Page's token (`me/accounts`). | So the client chooses one Page. | Listed on `/m/connections`; the chosen Page's token is kept in Vault. |
+| `pages_read_engagement` | The chosen Page's linked Instagram account ID (`?fields=instagram_business_account`). | To pair the Page with its Instagram account. | Shown in the picker; no posts, followers or comments are read. |
+| `business_management` | Business portfolio ID and name; ad account ID, name, status, currency and whether a payment method exists (`id,account_id,name,account_status,currency,funding_source`). | So the client chooses its ad account, and Wassel can warn when ads cannot run. | Shown in the picker; the chosen account is stored as client-owned. |
+| `instagram_basic` | The Instagram professional account's ID and username. | To show and choose the posting account. | Shown on `/m/connections` and the publishing screen. |
+| `instagram_content_publish` | The created media ID, permalink and status of Wassel's own posts. | To publish the approved post and confirm it went out. | Stored on the publication row; the link is shown to the client. |
+| `pages_manage_posts` | The created post ID and permalink of Wassel's own Page posts. | Same, for the Facebook Page. | Same. |
+| `instagram_manage_insights` | Not used today (section 7). | — | — |
+| `pages_manage_ads` | IDs of ads and creatives Wassel creates under the Page. | To create ads under the client's Page identity. | Stored per campaign so Wassel can pause or report on them. |
+| `ads_management` | IDs, names, status and budgets of the campaigns, ad sets and ads Wassel creates; the ad account's spending limit. | To create paused campaigns and change status or lifetime budget on a person's click. | Stored per campaign; shown on `/m/campaigns`. |
+| `ads_read` | Spend, impressions, clicks, results per campaign; the account's currency, amount spent, spending limit, balance due, status and payment-method type (B23 overview). | To show results and the account overview. | Shown on `/m/campaigns` and `/m/spend`. No Wassel fee is charged on Meta spend (owner, 16 Nov). |
+
+## 5. Data Handling Questions (draft answers)
+
+The questions, from Meta's [question preview](https://developers.facebook.com/docs/resp-plat-initiatives/individual-processes/data-handling-questions/questions-preview) (read 2026-11-16):
+
+| # | Question | Draft answer |
+| --- | --- | --- |
+| 1 | Do data processors or service providers have access to Platform Data? | Yes. |
+| 2 | Their service categories | IT solutions and services (cloud storage and processing): Supabase (database), Vercel (hosting and the connect relay). |
+| 3 | Countries where they process it | India (Supabase `ap-south-1`, Vercel `bom1`, AGENTS.md). The relay project `wassel-connect`'s region is NOT VERIFIED; check it in Vercel. |
+| 4 | Responsible entity and its country | The legal entity on the privacy policy, Saudi Arabia. **Owner confirms** the exact legal name matches the portfolio. |
+| 5 | National security requests in the past 12 months | Owner answers (a legal statement). Expected "No"; NOT VERIFIED. |
+| 6 | Policies for requests from public authorities | Owner chooses. Meta's options: legality review, a process to challenge unlawful requests, data minimisation, documenting requests. None is written in Wassel's policy today; NOT VERIFIED. |
+
+## 6. Screencast plan per permission
+
+One upload per permission, as Meta asks. Record each scenario once (M-R1 to M-R8 in [recordings.md](../marketing/recordings.md)), then cut a copy for each permission that starts at the sign-in and shows that permission's use. Whether one file may be uploaded under several permissions is NOT VERIFIED; cutting per permission avoids the question.
+
+| Upload for | Cut from | Must show |
+| --- | --- | --- |
+| `public_profile` | M-R1 | The Facebook Login for Business dialog, then "Connected by" on the card. |
+| `pages_show_list` | M-R1 | The Page list in the dialog and the Page list in Wassel's picker. |
+| `pages_read_engagement` | M-R1 | The chosen Page with its linked Instagram account in the picker. |
+| `business_management` | M-R1 | The portfolio and ad account lists, then «استخدم هذا الحساب لحملاتك» / "Use this account for campaigns". |
+| `instagram_basic` | M-R1 | The Instagram account name in the picker and on the publishing screen. |
+| `instagram_content_publish` | M-R2 | Schedule → «منشور» / "Published" → the live post on Instagram. |
+| `pages_manage_posts` | M-R3 | Schedule → published → the live post on the Page. |
+| `instagram_manage_insights` | M-R4 | Blocked (section 7). |
+| `pages_manage_ads` | M-R5 | The paused ad in Ads Manager, under the client's Page. |
+| `ads_management` | M-R5, M-R6 | Paused creation, then turn on, pause and budget change. |
+| `ads_read` | M-R7 | "Update numbers" and the account overview on `/m/spend`. |
+
+M-R8 (disconnect, erase, deletion callback) is not tied to a permission. Keep it for the Data Use Checkup and any question about deletion.
+
+## 7. Gaps to close before submitting
+
+1. **`instagram_manage_insights` has no use in the code.** The Meta adapter's `metrics()` reads only `id,permalink,media_type,media_product_type,timestamp,caption`; nothing calls an insights edge, and B10 (results from Meta) is not built. Meta rejects permissions the app does not use (spec §2). Either build B10 and record M-R4, or remove it from `META_REQUIRED_SCOPES` and the app's use case before submitting. That is a code change for Kimi, reviewed as usual.
+2. **TEST has no approved organic post and no synced Meta campaign** (status, 13 Nov). M-R2, M-R3, M-R5 and M-R6 need sample data on a reviewer sample project first.
+3. **Publishing needs the cron** (`/api/cron/instagram`) and the publishing switches (README, "Posting routes").
+4. **`ads_read` with a client-owned account.** The insights import checks the deployment's own Meta ad account (`metaInsightsPathEnabled` needs `binding.adAccountId`). Whether "Update numbers" reads the account chosen in the picker is NOT VERIFIED; check before recording M-R7.
+5. **The payment pop-up** needs the JavaScript SDK setting in the Meta app. Whether `FB.ui({ method: 'ads_payment' })` works for Saudi accounts in SAR is NOT VERIFIED (spec §9; plan question M10).
+6. **Icon** not uploaded.
+
+## 8. What the app does not do (for reviewers' questions)
+
+- It never shows or sends a token to the browser.
+- It creates campaigns, ad sets and ads paused and never turns one on by itself. Generic Graph writes are off (`writesEnabled: false`); only pause, resume, rename and lifetime budget, one object at a time.
+- It does not pay Meta and charges no fee on Meta spend; Meta bills the client's own payment method.
+- It does not check licences or approve ads; each client answers for its own (terms, section 5).
+- It does not read Page followers, Messenger conversations, comments or lead data.
+- It does not create business portfolios or ad accounts.
+
+## 9. After approval
+
+- Switch the app to **Live**.
+- **Marketing API Full Access**: at least 500 Marketing API calls in 15 days with under 15% errors, then App Review (spec §2).
+- Second submission: `leads_retrieval` and `pages_manage_metadata` once instant-form leads (B11) are built.
+- Data Use Checkup once a year ([data use checkup](https://developers.facebook.com/docs/development/maintaining-data-access/data-use-checkup), cited in `platform-applications.md` §4.1).

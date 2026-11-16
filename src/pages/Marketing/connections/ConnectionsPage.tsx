@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Link2, RefreshCw } from 'lucide-react';
 import Button from '@/components/ui/Button';
@@ -12,10 +12,10 @@ import type { MetaConnectionStatus } from '@/lib/metaConnection/types';
 import { serviceOn } from '@/lib/services';
 import { connectionStatus, type Connection } from '@/lib/socialConnections';
 import { useAppStore } from '@/stores/appStore';
-import { disconnectConnection, listConnections, listMetaAdAccounts, PickerRequestError, readdGoogleAdsAccount, startConnection, type MetaSwitchBlocker } from './client';
+import { disconnectConnection, listConnections, listMetaAdAccounts, PickerRequestError, readdGoogleAdsAccount, startConnection, unmarkGoogleAdsAccount, type MetaSwitchBlocker } from './client';
 import MetaAdAccountPicker, { type PickerSummary } from './MetaAdAccountPicker';
 import { useModules } from '@/lib/modules/useModules';
-import { healthDetailText } from '@/lib/socialConnections/healthDetails';
+import { HEALTH_DETAIL_GOOGLE_READD, HEALTH_DETAIL_GOOGLE_READD_NOT_LISTED, healthDetailText } from '@/lib/socialConnections/healthDetails';
 import GoogleAdsAccountChoice from './GoogleAdsAccountChoice';
 import EraseConnectionData, { EraseConnectionNotice, eraseGoneText } from '@/components/platformData/EraseConnectionData';
 import { accountDisplayName, accountKindLabel, CONNECTION_CARDS, accountCount, cardAccounts, cardStatus, orderedConnectionCards, platformLabel, splitRevoked, type ConnectionCardDefinition } from './model';
@@ -44,6 +44,57 @@ const REDIRECT_MESSAGES: Record<string, [string, string]> = {
 };
 
 const START_ERROR_FALLBACK: [string, string] = ['تعذر بدء الربط. لم يتغير أي حساب؛ أعد المحاولة.', 'The connection could not start. No account changed; try again.'];
+export const GOOGLE_READD_SESSION_KEY = 'wassel.google_ads.readd';
+interface GoogleReaddMark { id: string; displayName: string }
+
+function readGoogleReaddMark(): GoogleReaddMark | null {
+  try {
+    const stored = window.sessionStorage.getItem(GOOGLE_READD_SESSION_KEY);
+    if (!stored) return null;
+    const mark = JSON.parse(stored) as Partial<GoogleReaddMark> | null;
+    return typeof mark?.id === 'string' && typeof mark.displayName === 'string'
+      ? { id: mark.id, displayName: mark.displayName } : null;
+  } catch {
+    return null;
+  }
+}
+
+function storeGoogleReaddMark(mark: GoogleReaddMark): void {
+  try {
+    window.sessionStorage.setItem(GOOGLE_READD_SESSION_KEY, JSON.stringify(mark));
+  } catch {
+    return;
+  }
+}
+
+function clearGoogleReaddMark(): void {
+  try {
+    window.sessionStorage.removeItem(GOOGLE_READD_SESSION_KEY);
+  } catch {
+    return;
+  }
+}
+
+export function GoogleAdsCustomerName({ name }: { name: string }) {
+  const match = /^(.*?)(\d{3}-\d{3}-\d{4}|\d+)(\)?)$/.exec(name);
+  if (!match) return <bdi>{name}</bdi>;
+  return <bdi>{match[1]}<bdi dir="ltr">{match[2]}</bdi>{match[3]}</bdi>;
+}
+
+function ConnectionName({ account, ar }: { account: Connection; ar: boolean }) {
+  return account.platform === 'google_ads' && account.account_kind === 'customer'
+    ? <GoogleAdsCustomerName name={accountDisplayName(account, ar)} />
+    : <bdi>{accountDisplayName(account, ar)}</bdi>;
+}
+
+function readdFailureText(ar: boolean, status: number, code: string): string {
+  const text = (arabic: string, english: string) => ar ? arabic : english;
+  if (code === 'MODULE_NOT_IN_PLAN') return text('الإعلانات المدفوعة ليست ضمن باقة شركتك. تواصل مع وصل لإضافتها.', 'Paid ads are not part of your company’s plan. Contact Wassel to add them.');
+  if (status === 403) return text('لا تملك صلاحية هنا. يمنحك الوصول مدير مساحة العمل من إعدادات الأدوار.', 'You do not have access here. The workspace manager gives access in the roles settings.');
+  if (status === 404 || status === 409) return text('لم يعد ممكناً إعادة هذا الحساب. حدّث الصفحة.', 'This account can no longer be added back. Refresh the page.');
+  if (status === 503) return text('الخدمة غير متاحة الآن. لم يتغير شيء؛ أعد المحاولة بعد قليل.', 'The service is unavailable right now. Nothing changed; try again shortly.');
+  return text('لم يُضف الحساب: تعذر الوصول إلى الخادم. لم يتغير شيء؛ أعد المحاولة.', 'The account was not added back: the server could not be reached. Nothing changed; try again.');
+}
 
 const ACCOUNTS_SHOWN = 5;
 
@@ -60,8 +111,11 @@ function ConnectionCard({
   canManage,
   primary,
   busy,
+  paidAdsOn,
   onConnect,
   onDisconnect,
+  onRefreshRows,
+  onReaddStart,
   reconnectAnyway = false,
   connectedBy,
   onErased,
@@ -74,8 +128,11 @@ function ConnectionCard({
   /** Only one Connect button on the page is the main one. */
   primary: boolean;
   busy: string | null;
+  paidAdsOn: boolean;
   onConnect: (card: ConnectionCardDefinition) => void;
   onDisconnect: (connection: Connection) => void;
+  onRefreshRows: () => Promise<void>;
+  onReaddStart: () => void;
   /** B7: the Meta login is stored but its ad accounts are missing or need reconnecting, so offer Reconnect anyway. */
   reconnectAnyway?: boolean;
   /** The team member who connected a row, from the team list already loaded (N1); null when unknown. */
@@ -94,30 +151,33 @@ function ConnectionCard({
   const [showAll, setShowAll] = useState(false);
   const shown = showAll || accounts.length <= ACCOUNTS_SHOWN ? accounts : accounts.slice(0, ACCOUNTS_SHOWN);
   const [readding, setReadding] = useState<string | null>(null);
-  const [readdFailure, setReaddFailure] = useState<{ id: string; status: number; code: string; attempt: number } | null>(null);
+  const [readdFailure, setReaddFailure] = useState<{ id: string; message: string; attempt: number } | null>(null);
+  const readdButtonRef = useRef<HTMLButtonElement>(null);
   // A connect, re-add or disconnect in progress on this card or this row holds that row's buttons (UI-4).
   const rowBusy = (account: Connection) => busy === `connect:${card.key}` || busy === `disconnect:${account.id}` || readding === account.id;
   async function readd(account: Connection) {
     setReadding(account.id);
     setReaddFailure(null);
+    onReaddStart();
+    let marked = false;
     try {
       await readdGoogleAdsAccount(account.id);
-      onConnect(card);
+      marked = true;
+      const url = await startConnection('google_ads');
+      storeGoogleReaddMark({ id: account.id, displayName: account.display_name });
+      window.location.assign(url);
     } catch (error) {
       const refused = error instanceof PickerRequestError ? error : new PickerRequestError(0, 'network');
+      const message = marked
+        ? text('لم نتمكن من فتح Google. الحساب جاهز للعودة عند تسجيل الدخول التالي؛ أعد المحاولة.', "We couldn't open Google. The account is ready to come back at your next sign-in; try again.")
+        : readdFailureText(ar, refused.status, refused.code);
       setReaddFailure(previous => ({
-        id: account.id, status: refused.status, code: refused.code,
-        attempt: (previous?.id === account.id ? previous.attempt : 0) + 1,
+        id: account.id, message, attempt: (previous?.id === account.id ? previous.attempt : 0) + 1,
       }));
-    } finally {
       setReadding(null);
+      if (marked) await onRefreshRows().catch(() => undefined);
     }
   }
-  const readdFailureMessage = (failure: { status: number; code: string }) => failure.code === 'MODULE_NOT_IN_PLAN'
-    ? text('الإعلانات المدفوعة ليست ضمن باقة شركتك. تواصل مع وصل لإضافتها.', 'Paid ads are not part of your company’s plan. Contact Wassel to add them.')
-    : failure.status === 403
-      ? text('لا تملك صلاحية هنا. يمنحك الوصول مدير مساحة العمل من إعدادات الأدوار.', 'You do not have access here. The workspace manager gives access in the roles settings.')
-      : text('لم يُضف الحساب: تعذر الوصول إلى الخادم. لم يتغير شيء؛ أعد المحاولة.', 'The account was not added back: the server could not be reached. Nothing changed; try again.');
   // Erase deletes the account and every row whose parent is it, on any platform (app_private.social_connections_with_children).
   // Offered with the manage permission alone, so data of a platform that was switched off can still be deleted (BW-1);
   // never on a set that includes a Wassel-managed account, which the server always refuses (UI-3, BW-3).
@@ -143,7 +203,7 @@ function ConnectionCard({
       {shown.map(account => <li key={account.id} className="rounded-xl bg-cream p-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
-            <p className="font-bold text-charcoal"><bdi>{accountDisplayName(account, ar)}</bdi></p>
+            <p className="font-bold text-charcoal"><ConnectionName account={account} ar={ar} /></p>
             <p className="mt-1 text-sm text-charcoal">{accountKindLabel(account, ar)}</p>
           </div>
           <span className="text-sm font-bold text-charcoal">{statusLabel(connectionStatus([account]), ar)}</span>
@@ -165,19 +225,25 @@ function ConnectionCard({
     {accounts.length ? null : <p className="mt-5 rounded-xl bg-cream p-4 text-base text-charcoal">{enabled
       ? text('لا توجد حسابات مرتبطة بعد.', 'No accounts connected yet.')
       : text('سنفعّل الربط عندما يكتمل', 'Wassel will switch this on when it is ready')}</p>}
-    {revoked.length > 0 && <details className="mt-4 text-sm text-charcoal">
+    {revoked.length > 0 && <details className="mt-4 text-sm text-charcoal" open={revoked.some(account => account.health_detail === HEALTH_DETAIL_GOOGLE_READD || account.health_detail === HEALTH_DETAIL_GOOGLE_READD_NOT_LISTED)}>
       <summary className="min-h-11 cursor-pointer py-2 font-bold text-chocolate">{text('فُصلت سابقاً', 'Disconnected earlier')} <bdi>({revoked.length})</bdi></summary>
+      {controls && paidAdsOn && serviceOn('/api/connect/google-ads-account') && revoked.some(account => account.platform === 'google_ads' && account.account_kind === 'customer' && account.mode === 'client_owned' && account.health_detail !== HEALTH_DETAIL_GOOGLE_READD) && <p className="mt-2 text-sm leading-6 text-chocolate">
+        {text('سننقلك إلى Google لتسجيل الدخول، ويعود الحساب إذا كان تسجيل الدخول يفتحه.', 'You will sign in with Google; the account comes back if that login can open it.')}
+      </p>}
+      {controls && paidAdsOn && Boolean(busy || readding) && revoked.some(account => account.platform === 'google_ads' && account.account_kind === 'customer' && account.mode === 'client_owned') && <p id={`readd-wait-${card.key}`} className="mt-2 text-sm leading-6 text-chocolate">
+        {text('انتظر حتى ينتهي الإجراء الجاري.', 'Wait for the current action to finish.')}
+      </p>}
       <ul className="mt-2 space-y-2" aria-label={text('حسابات فُصلت سابقاً', 'Accounts disconnected earlier')}>
         {revoked.map(account => <li key={account.id} className="rounded-xl border border-[rgba(107,66,38,0.14)] p-3">
-          <p><bdi>{accountDisplayName(account, ar)}</bdi></p>
+          <p><ConnectionName account={account} ar={ar} /></p>
           <p className="mt-1">{accountKindLabel(account, ar)}</p>
           {account.health_detail && <p className="mt-2 leading-6"><bdi>{healthDetailText(account.health_detail, ar)}</bdi></p>}
-          {controls && serviceOn('/api/connect/google-ads-account') && account.platform === 'google_ads' && account.account_kind === 'customer' && account.mode === 'client_owned' && <div className="mt-3">
-            <StandardButton type="button" tone="secondary" busy={readding === account.id} disabledReason={busy || readding ? text('انتظر حتى ينتهي الإجراء الجاري.', 'Wait for the current action to finish.') : undefined} onClick={() => void readd(account)}>
-              {text('إعادة إضافة الحساب', 'Add this account back')}
+          {controls && paidAdsOn && serviceOn('/api/connect/google-ads-account') && account.platform === 'google_ads' && account.account_kind === 'customer' && account.mode === 'client_owned' && <div className="mt-3">
+            <StandardButton ref={readding === account.id || readdFailure?.id === account.id ? readdButtonRef : undefined} type="button" tone="quiet" busy={readding === account.id}
+              disabled={readding !== account.id && Boolean(busy || readding)} aria-describedby={readding !== account.id && Boolean(busy || readding) ? `readd-wait-${card.key}` : undefined} onClick={() => void readd(account)}>
+              {account.health_detail === HEALTH_DETAIL_GOOGLE_READD ? text('تسجيل الدخول إلى Google', 'Sign in with Google') : text('إعادة إضافة الحساب', 'Add this account back')}
             </StandardButton>
-            <p className="mt-2 text-sm leading-6 text-chocolate">{text('سننقلك إلى Google لتسجيل الدخول، ويعود الحساب إذا كان تسجيل الدخول يفتحه.', 'You will sign in with Google; the account comes back if that login can open it.')}</p>
-            {readdFailure?.id === account.id && <div className="mt-2"><FailureBanner message={readdFailureMessage(readdFailure)} attempt={readdFailure.attempt} onClose={() => setReaddFailure(null)} /></div>}
+            {readdFailure?.id === account.id && <div className="mt-2"><FailureBanner message={readdFailure.message} attempt={readdFailure.attempt} returnFocusRef={readdButtonRef} onClose={() => setReaddFailure(null)} /></div>}
           </div>}
           {erase(account) && <div className="mt-2">{erase(account)}</div>}
         </li>)}
@@ -219,6 +285,7 @@ export default function ConnectionsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   // The platform's answer is read once, then taken off the address so a reload does not repeat it.
   const [redirect] = useState(() => ({ connected: searchParams.get('connected'), error: searchParams.get('error') }));
+  const [readdMark] = useState<GoogleReaddMark | null>(() => readGoogleReaddMark());
   useEffect(() => {
     if (!searchParams.has('connected') && !searchParams.has('error')) return;
     const next = new URLSearchParams(searchParams);
@@ -245,8 +312,19 @@ export default function ConnectionsPage() {
       setLoading(false);
     }
   }, [canCheckLegacy]);
+  const refreshRows = useCallback(async () => {
+    setRows(await listConnections());
+  }, []);
 
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    if (!readdMark || redirect.error || redirect.connected !== 'google_ads' || !rows) return;
+    clearGoogleReaddMark();
+  }, [readdMark, redirect.connected, redirect.error, rows]);
+  useEffect(() => {
+    if (!readdMark || !redirect.error) return;
+    void unmarkGoogleAdsAccount(readdMark.id).catch(() => undefined).finally(clearGoogleReaddMark);
+  }, [readdMark, redirect.error]);
 
   // BW-11: disconnecting a Meta login or ad account leaves its campaigns running in Meta; name them first.
   const disconnectingMeta = Boolean(disconnecting && disconnecting.platform === 'meta'
@@ -316,6 +394,9 @@ export default function ConnectionsPage() {
     setMetaBanner(pickerSummary.needsChoice ? 'choose' : 'done');
   }, [metaBanner, redirect.connected, pickerSummary]);
   const waitingForMetaBanner = redirect.connected === 'meta' && showAdAccountPicker && !metaBanner;
+  const readdResult = readdMark && connected === 'google_ads' && !redirectError ? rows?.find(account => account.id === readdMark.id) : undefined;
+  const readdResultKind = readdResult?.health === 'connected' ? 'connected'
+    : readdResult?.health === 'revoked' && readdResult.health_detail === HEALTH_DETAIL_GOOGLE_READD_NOT_LISTED ? 'not_listed' : null;
 
   return <div className="mx-auto max-w-7xl space-y-6 p-4 md:p-6" dir={ar ? 'rtl' : 'ltr'}>
     <div className="flex flex-wrap items-start justify-between gap-4">
@@ -328,7 +409,13 @@ export default function ConnectionsPage() {
         <RefreshCw size={18} aria-hidden="true" />{text('تحديث الحالة', 'Refresh status')}
       </Button>
     </div>
-    {connected && !waitingForMetaBanner && (connected === 'meta' && showAdAccountPicker && metaBanner === 'choose'
+    {readdMark && readdResultKind === 'connected' && <p className="rounded-xl bg-[#E2ECDF] p-4 text-base text-[#2F5634]" role="status">
+      {text('عاد الحساب ', '')}<bdi>{readdMark.displayName}</bdi>{text('.', ' is back.')}
+    </p>}
+    {readdMark && readdResultKind === 'not_listed' && <p className="rounded-xl bg-[#F6DED8] p-4 text-base text-[#8E2F22]" role="alert">
+      {text('لم يعد الحساب ', '')}<bdi>{readdMark.displayName}</bdi>{text(': تسجيل الدخول هذا في Google لا يفتحه. سجّل الدخول بحساب يملك الوصول.', ' did not come back: this Google login cannot open it. Sign in with a login that can.')}
+    </p>}
+    {connected && !readdResultKind && !waitingForMetaBanner && (connected === 'meta' && showAdAccountPicker && metaBanner === 'choose'
       ? <p className="rounded-xl bg-[#E2ECDF] p-4 text-base text-[#2F5634]" role="status">{text('اكتمل ربط Meta. اختر الآن حساب الإعلانات وصفحة فيسبوك وحساب إنستغرام لحملاتك. ', 'Meta is connected. Now choose the ad account, Facebook Page and Instagram account for your campaigns. ')}<a href="#meta-ad-account-picker" className="font-bold underline">{text('اذهب إلى الاختيار', 'Go to the choice')}</a></p>
       : <p className="rounded-xl bg-[#E2ECDF] p-4 text-base text-[#2F5634]" role="status">{text(`اكتمل ربط ${platformLabel(connected, true)} ورُصدت الحسابات المتاحة. راجع حالة كل حساب أدناه.`, `${platformLabel(connected, false)} is connected and its available accounts were discovered. Review each account below.`)}</p>)}
     {!canManage && <p className="rounded-xl border border-[rgba(107,66,38,0.14)] bg-white p-4 text-base text-charcoal">{text('ربط الحسابات وفصلها متاح لمن يملك صلاحية «إدارة الحسابات المتصلة» في التسويق. اطلبها من مسؤول مساحة العمل.', 'Connecting and disconnecting accounts is open to people with the Marketing “manage connected accounts” permission. Ask your workspace administrator.')}</p>}
@@ -349,7 +436,8 @@ export default function ConnectionsPage() {
       <Button type="button" variant="secondary" className="mt-3 min-h-11" onClick={() => void load()}>{text('إعادة المحاولة', 'Try again')}</Button>
     </section>}
     {rows && !loading && <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-      {orderedConnectionCards(socialConnectPlatformEnabled).map(card => <ConnectionCard key={card.key} card={card} rows={rows} ar={ar} canManage={canManage} primary={card.key === primaryKey} busy={busy} onConnect={card => void connect(card)} onDisconnect={setDisconnecting}
+      {orderedConnectionCards(socialConnectPlatformEnabled).map(card => <ConnectionCard key={card.key} card={card} rows={rows} ar={ar} canManage={canManage} primary={card.key === primaryKey} busy={busy} paidAdsOn={moduleOn('paid_ads')}
+        onConnect={card => void connect(card)} onDisconnect={setDisconnecting} onRefreshRows={refreshRows} onReaddStart={() => { setActionError(''); setNotice(''); }}
         reconnectAnyway={card.key === 'meta' && showAdAccountPicker && Boolean(pickerSummary?.needsReconnect)} connectedBy={connectedBy}
         onErased={(code, name) => { setNotice(''); setActionError(''); setErased({ code, name }); setPickerKey(key => key + 1); void load(); }}
         onGone={() => { setErased(null); setActionError(''); setNotice(eraseGoneText(ar)); setPickerKey(key => key + 1); void load(); }} />)}
@@ -364,6 +452,9 @@ export default function ConnectionsPage() {
       title={text('فصل هذا الحساب؟', 'Disconnect this account?')}
       message={<>
         <span>{text('سيُحذف رمز الوصول من مساحة الشركة ويتوقف استخدام الحساب في النشر والإعلانات. لن يُحذف الحساب لدى المنصة.', 'The access token will be deleted from the company workspace and this account will stop being used for publishing and ads. The platform account itself will not be deleted.')}</span>
+        {disconnecting?.platform === 'google_ads' && disconnecting.account_kind === 'login' && disconnecting.mode === 'client_owned' && <span className="mt-3 block">
+          {text('يبقى وصل ظاهراً في حسابك على Google حتى تزيله من هناك.', 'Wassel stays listed in your Google Account until you remove it there.')}
+        </span>}
         {disconnectBlockers.length > 0 && <span className="mt-3 block rounded-xl bg-[#F6DED8] p-3 text-[#8E2F22]" role="alert">
           {text('هذه الحملات ستبقى تعمل وتصرف في Meta، ولن يديرها شيء في وصل بعد الفصل. أوقفها أولاً:', 'These campaigns will keep running and spending in Meta, with nothing in Wassel managing them after you disconnect. Pause them first:')}
           <span className="mt-1 block">{disconnectBlockers.map(campaign => campaign.name).join('، ')}</span>

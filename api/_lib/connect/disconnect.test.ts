@@ -28,9 +28,9 @@ vi.mock('../auth.js', async importOriginal => {
 });
 
 import { AuthError } from '../auth.js';
-import { connectDisconnectHandler as baseConnectDisconnectHandler } from '../../connect/disconnect.js';
+import { connectDisconnectHandler, disconnectWith } from '../../connect/disconnect.js';
 
-const connectDisconnectHandler = (req: Request) => baseConnectDisconnectHandler(req, { googleRevokeOnDisconnect: true });
+const connectDisconnectHandlerWithRevoke = (req: Request) => disconnectWith(req, { googleRevokeOnDisconnect: true });
 const id = '00000000-0000-4000-8000-000000000011';
 const request = (body: unknown = { id }) => new Request('https://example.app.wassel.re/api/connect/disconnect', {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -63,26 +63,26 @@ describe('POST /api/connect/disconnect', () => {
 
   it('requires the connection-management permission before disconnecting', async () => {
     mocks.requirePermission.mockRejectedValue(new AuthError(403, 'Workspace permission required.'));
-    expect((await connectDisconnectHandler(request())).status).toBe(403);
+    expect((await connectDisconnectHandlerWithRevoke(request())).status).toBe(403);
     expect(mocks.requirePermission).toHaveBeenCalledWith(expect.any(Request), [['marketing', 'marketing.connections_manage']]);
     expect(mocks.disconnect).not.toHaveBeenCalled();
   });
 
   it('disconnects only a validated registry id through the service registry', async () => {
-    const response = await connectDisconnectHandler(request());
+    const response = await connectDisconnectHandlerWithRevoke(request());
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ disconnected: true, providerRevoked: false });
     expect(mocks.disconnect).toHaveBeenCalledWith(service, id);
-    await expect(connectDisconnectHandler(request({ id: 'page-id' }))).resolves.toMatchObject({ status: 400 });
+    await expect(connectDisconnectHandlerWithRevoke(request({ id: 'page-id' }))).resolves.toMatchObject({ status: 400 });
     expect(mocks.disconnect).toHaveBeenCalledTimes(1);
   });
 
   it('stays off when either runtime or config switch is off', async () => {
     socialConnectCapability.connectEnabled = false;
-    expect((await connectDisconnectHandler(request())).status).toBe(503);
+    expect((await connectDisconnectHandlerWithRevoke(request())).status).toBe(503);
     socialConnectCapability.connectEnabled = true;
     vi.stubEnv('APP_CONNECT_ENABLED', 'false');
-    expect((await connectDisconnectHandler(request())).status).toBe(503);
+    expect((await connectDisconnectHandlerWithRevoke(request())).status).toBe(503);
     expect(mocks.disconnect).not.toHaveBeenCalled();
   });
 
@@ -90,7 +90,7 @@ describe('POST /api/connect/disconnect', () => {
     socialConnectCapability.platforms.google_ads.enabled = true;
     registryRow = { platform: 'google_ads', account_kind: 'login', mode: 'client_owned' };
     mocks.connectionOAuthToken.mockResolvedValue({ token: 'access-token', refreshToken: 'refresh-token' });
-    const response = await baseConnectDisconnectHandler(request());
+    const response = await connectDisconnectHandler(request());
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ disconnected: true });
     expect(mocks.disconnect).toHaveBeenCalledWith(service, id);
@@ -107,7 +107,7 @@ describe('POST /api/connect/disconnect', () => {
     mocks.disconnect.mockImplementation(async () => { events.push('disconnect'); });
     mocks.fetch.mockImplementation(async () => { events.push('revoke'); return new Response(null, { status: 200 }); });
 
-    const response = await connectDisconnectHandler(request());
+    const response = await connectDisconnectHandlerWithRevoke(request());
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ disconnected: true, providerRevoked: true });
     expect(events).toEqual(['token', 'disconnect', 'revoke']);
@@ -126,7 +126,7 @@ describe('POST /api/connect/disconnect', () => {
     socialConnectCapability.platforms.google_ads.enabled = true;
     registryRow = { platform: 'google_ads', account_kind: 'login', mode: 'client_owned' };
     mocks.connectionOAuthToken.mockResolvedValue({ token: 'access-token', refreshToken: null });
-    const response = await connectDisconnectHandler(request());
+    const response = await connectDisconnectHandlerWithRevoke(request());
     expect(await response.json()).toEqual({ disconnected: true, providerRevoked: true });
     expect(new URLSearchParams(String(mocks.fetch.mock.calls[0]![1]?.body)).get('token')).toBe('access-token');
   });
@@ -139,7 +139,7 @@ describe('POST /api/connect/disconnect', () => {
     registryRow = { platform: 'google_ads', account_kind: 'login', mode: 'client_owned' };
     mocks.connectionOAuthToken.mockResolvedValue({ token: 'access-token', refreshToken: 'refresh-token' });
     mocks.fetch.mockRejectedValue(error);
-    const response = await connectDisconnectHandler(request());
+    const response = await connectDisconnectHandlerWithRevoke(request());
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ disconnected: true, providerRevoked: false });
     expect(mocks.disconnect).toHaveBeenCalledWith(service, id);
@@ -149,7 +149,7 @@ describe('POST /api/connect/disconnect', () => {
   it('never revokes the shared login grant when disconnecting one Google customer', async () => {
     socialConnectCapability.platforms.google_ads.enabled = true;
     registryRow = { platform: 'google_ads', account_kind: 'customer', mode: 'client_owned' };
-    const response = await connectDisconnectHandler(request());
+    const response = await connectDisconnectHandlerWithRevoke(request());
     expect(await response.json()).toEqual({ disconnected: true, providerRevoked: false });
     expect(mocks.disconnect).toHaveBeenCalledWith(service, id);
     expect(mocks.connectionOAuthToken).not.toHaveBeenCalled();
@@ -159,7 +159,7 @@ describe('POST /api/connect/disconnect', () => {
   it('does not read or revoke a Google token while the platform switch is off', async () => {
     registryRow = { platform: 'google_ads', account_kind: 'login', mode: 'client_owned' };
     mocks.connectionOAuthToken.mockResolvedValue({ token: 'access-token', refreshToken: 'refresh-token' });
-    const response = await connectDisconnectHandler(request());
+    const response = await connectDisconnectHandlerWithRevoke(request());
     expect(await response.json()).toEqual({ disconnected: true, providerRevoked: false });
     expect(mocks.disconnect).toHaveBeenCalledWith(service, id);
     expect(mocks.from).not.toHaveBeenCalled();
@@ -172,7 +172,7 @@ describe('POST /api/connect/disconnect', () => {
     registryRow = { platform: 'google_ads', account_kind: 'login', mode: 'client_owned' };
     mocks.connectionOAuthToken.mockResolvedValue({ token: 'access-token', refreshToken: 'refresh-token' });
     mocks.disconnect.mockRejectedValue(new Error('database unavailable'));
-    const response = await connectDisconnectHandler(request());
+    const response = await connectDisconnectHandlerWithRevoke(request());
     expect(response.status).toBe(503);
     expect(mocks.fetch).not.toHaveBeenCalled();
   });

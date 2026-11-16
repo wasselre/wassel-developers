@@ -1,7 +1,8 @@
 -- B13 follow-up: a team member can mark one revoked client-owned Google Ads customer to come back at the next
 -- Google sign-in. A login that lists it revives it; a login that does not leaves it revoked with a plain reason.
--- Adds one service-role function and replaces app_google_ads_login_customers_replace from
--- 20261112301600_connect_google_x_tokens.sql without changing its other behaviour. No company data.
+-- Adds service-role mark/unmark functions, clears stale campaign choices, and replaces the customer replacement
+-- and choices-list functions from 20261112301600_connect_google_x_tokens.sql without changing their other behaviour.
+-- No company data.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -87,7 +88,7 @@ BEGIN
      SET health_detail = 'This Google login does not open this account. Sign in with a Google login that can.',
          updated_at = now()
    WHERE c.platform = 'google_ads' AND c.account_kind = 'customer' AND c.mode = 'client_owned'
-     AND c.parent_external_id = v_login.external_id AND c.health = 'revoked'
+     AND c.health = 'revoked'
      AND c.health_detail = 'Comes back at the next Google sign-in.' AND NOT (c.external_id = ANY(v_seen));
   UPDATE public.app_social_connections c
      SET health = 'needs_reconnect',
@@ -99,6 +100,52 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.app_google_ads_login_customers_replace(uuid, jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.app_google_ads_login_customers_replace(uuid, jsonb) TO service_role;
+
+-- A callback that failed before discovering customers must not leave the customer marked for a later sign-in.
+CREATE OR REPLACE FUNCTION public.app_google_ads_customer_unmark(p_connection uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  UPDATE public.app_social_connections
+     SET health_detail = NULL
+   WHERE id = p_connection AND platform = 'google_ads' AND account_kind = 'customer' AND mode = 'client_owned'
+     AND health = 'revoked' AND health_detail = 'Comes back at the next Google sign-in.';
+END $$;
+REVOKE ALL ON FUNCTION public.app_google_ads_customer_unmark(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.app_google_ads_customer_unmark(uuid) TO service_role;
+
+-- A campaign can use its chosen customer only while that customer is connected.
+CREATE OR REPLACE FUNCTION public.app_google_ads_customer_choice_health_clear() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF NEW.platform = 'google_ads' AND NEW.account_kind = 'customer'
+     AND OLD.health = 'connected' AND NEW.health <> 'connected' THEN
+    UPDATE public.app_google_ads_campaign_account SET connection_id = NULL WHERE connection_id = NEW.id;
+  END IF;
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION public.app_google_ads_customer_choice_health_clear() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS app_google_ads_customer_choice_health_clear ON public.app_social_connections;
+CREATE TRIGGER app_google_ads_customer_choice_health_clear
+AFTER UPDATE OF health ON public.app_social_connections
+FOR EACH ROW EXECUTE FUNCTION public.app_google_ads_customer_choice_health_clear();
+
+-- Same as 20261112301600, except a choice counts only while its customer is connected.
+CREATE OR REPLACE FUNCTION public.app_google_ads_customer_choices_list() RETURNS TABLE(
+  id uuid, customer_id text, display_name text, manager boolean, currency text, readable boolean,
+  health text, login_health text, chosen boolean)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT c.id, c.external_id, c.display_name, COALESCE(d.manager, false), d.currency, COALESCE(d.readable, false),
+         c.health, l.health,
+         EXISTS (SELECT 1 FROM public.app_google_ads_campaign_account a WHERE a.connection_id = c.id AND c.health = 'connected')
+    FROM public.app_social_connections c
+    LEFT JOIN public.app_google_ads_customer_details d ON d.connection_id = c.id
+    LEFT JOIN public.app_social_connections l
+      ON l.platform = 'google_ads' AND l.account_kind = 'login' AND l.external_id = c.parent_external_id
+   WHERE c.platform = 'google_ads' AND c.account_kind = 'customer' AND c.mode = 'client_owned' AND c.health <> 'revoked'
+   ORDER BY COALESCE(d.manager, false), c.display_name, c.id
+$$;
+REVOKE ALL ON FUNCTION public.app_google_ads_customer_choices_list() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.app_google_ads_customer_choices_list() TO service_role;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;

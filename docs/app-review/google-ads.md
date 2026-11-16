@@ -86,5 +86,5 @@ Only where Wassel pays Google and charges a fee (B18, B20). Clients who link the
 ## 8. Gaps
 
 - B14 (paused Search campaign from a screen) and B15 (cost import) are not built, so G-R2 and a filled G-R3 cannot be recorded yet.
-- Follow-ups before switching Google on (status, B13): reconnect one revoked customer from the screen; revoke at Google on disconnect.
+- Re-adding one revoked customer from the screen is built (B13): the person marks it, completes Google sign-in, and sees the named result. Revoking at Google on disconnect is also built but remains off because every company shares one OAuth client; revoking one company's grant could remove other companies' grants for the same Google user. Until per-company OAuth clients exist, the person removes Wassel's access in their Google Account.
 - Whether wassel.re is already a Search Console property is NOT VERIFIED.

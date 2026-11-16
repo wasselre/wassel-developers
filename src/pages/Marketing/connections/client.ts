@@ -172,3 +172,7 @@ export async function chooseGoogleAdsAccount(id: string): Promise<void> {
 export async function readdGoogleAdsAccount(id: string): Promise<void> {
   await googleAccountFetch({ method: 'POST', body: JSON.stringify({ id, action: 'readd' }) });
 }
+
+export async function unmarkGoogleAdsAccount(id: string): Promise<void> {
+  await googleAccountFetch({ method: 'POST', body: JSON.stringify({ id, action: 'unmark' }) });
+}

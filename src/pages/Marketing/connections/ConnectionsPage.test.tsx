@@ -1,9 +1,9 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Connection } from '@/lib/socialConnections';
 
-const state = vi.hoisted(() => ({ canManage: true, rows: [] as Connection[], picker: false, google: false, erase: true }));
+const state = vi.hoisted(() => ({ canManage: true, rows: [] as Connection[], picker: false, google: false, erase: true, paidAds: true, language: 'ar' as 'ar' | 'en' }));
 type EraseProps = { connection: { id: string }; accountsUnder: { display_name: string }[]; onErased: (code: string) => void; onGone: () => void };
 const erase = vi.hoisted(() => ({ props: [] as EraseProps[] }));
 vi.mock('@/components/platformData/EraseConnectionData', async importOriginal => ({
@@ -12,11 +12,12 @@ vi.mock('@/components/platformData/EraseConnectionData', async importOriginal =>
 }));
 vi.mock('./client', async importOriginal => ({
   ...await importOriginal<typeof import('./client')>(),
-  listConnections: vi.fn(async () => state.rows), startConnection: vi.fn(), disconnectConnection: vi.fn(), readdGoogleAdsAccount: vi.fn(),
+  listConnections: vi.fn(async () => state.rows), startConnection: vi.fn(), disconnectConnection: vi.fn(), readdGoogleAdsAccount: vi.fn(), unmarkGoogleAdsAccount: vi.fn(),
   listMetaAdAccounts: vi.fn(async () => ({ accounts: [], identities: [], managedPresent: false, blockers: [{ name: 'Launch campaign', state: 'active' }] })),
 }));
 vi.mock('@/lib/access/useAccess', () => ({ useHas: (_kind: string, key: string) => key === 'marketing.connections_manage' ? state.canManage : true }));
 vi.mock('@/lib/services', () => ({ serviceOn: (path: string) => path === '/api/connect/start' || (state.erase && path === '/api/connect/erase') || (state.picker && path === '/api/connect/ad-accounts') || (state.google && path === '/api/connect/google-ads-account') }));
+vi.mock('@/lib/modules/useModules', () => ({ useModules: () => ({ modules: [], on: (key: string) => key !== 'paid_ads' || state.paidAds, loading: false, error: false }) }));
 vi.mock('./GoogleAdsAccountChoice', () => ({ default: () => <section aria-label="Google Ads account choice">GOOGLE-ADS-ACCOUNT-CHOICE</section> }));
 vi.mock('./MetaAdAccountPicker', async () => {
   const { useEffect } = await import('react');
@@ -27,9 +28,9 @@ vi.mock('./MetaAdAccountPicker', async () => {
 });
 vi.mock('@/lib/isolation/socialConnect', () => ({ socialConnectPlatformEnabled: (key: string) => key === 'meta' || key === 'tiktok' || key === 'google_ads' || key === 'x' }));
 vi.mock('@/lib/metaConnection/client', () => ({ loadMetaConnection: vi.fn() }));
-vi.mock('@/stores/appStore', () => ({ useAppStore: <T,>(select: (value: { language: string; users: unknown[] }) => T) => select({ language: 'ar', users: [{ id: 'user-1', auth_uid: '00000000-0000-4000-8000-000000000010', name_ar: 'سارة', name_en: 'Sara' }] }) }));
+vi.mock('@/stores/appStore', () => ({ useAppStore: <T,>(select: (value: { language: string; users: unknown[] }) => T) => select({ language: state.language, users: [{ id: 'user-1', auth_uid: '00000000-0000-4000-8000-000000000010', name_ar: 'سارة', name_en: 'Sara' }] }) }));
 vi.mock('@/components/ui/ConfirmModal', () => ({ default: ({ open, message }: { open: boolean; message: unknown }) => open ? message : null }));
-import ConnectionsPage from './ConnectionsPage';
+import ConnectionsPage, { GOOGLE_READD_SESSION_KEY } from './ConnectionsPage';
 
 function row(id: string, platform: Connection['platform'], health: Connection['health']): Connection {
   return {
@@ -51,6 +52,17 @@ async function render(path = '/m/connections') {
 }
 
 describe('Connections page', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    state.canManage = true;
+    state.rows = [];
+    state.picker = false;
+    state.google = false;
+    state.erase = true;
+    state.paidAds = true;
+    state.language = 'ar';
+  });
+
   it('keeps revoked accounts out of the list and count, in a quiet group without Disconnect', async () => {
     state.canManage = true;
     state.rows = [row('live', 'tiktok', 'connected'), row('old', 'tiktok', 'revoked')];
@@ -419,22 +431,26 @@ describe('Connections page', () => {
     state.google = false;
   });
 
-  it('gives the unavailable Add-back button a reason during another row action', async () => {
+  it('gives all waiting Add-back buttons one shared reason and none on the busy button', async () => {
     state.canManage = true;
     state.google = true;
-    state.rows = ['first', 'second'].map(id => ({ ...row(id, 'google_ads', 'revoked'), account_kind: 'customer', mode: 'client_owned' }));
+    state.rows = ['first', 'second', 'third'].map(id => ({ ...row(id, 'google_ads', 'revoked'), account_kind: 'customer', mode: 'client_owned' }));
     const { readdGoogleAdsAccount } = await import('./client');
     vi.mocked(readdGoogleAdsAccount).mockReset().mockReturnValue(new Promise<void>(() => {}));
     const f = await render();
     const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
     const addBacks = google.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('إعادة إضافة الحساب'));
-    expect(addBacks).toHaveLength(2);
+    expect(addBacks).toHaveLength(3);
     await act(async () => { addBacks[0]!.props.onClick(); await Promise.resolve(); });
-    const unavailable = addBacks[1]!;
-    expect(unavailable.props.disabled).toBe(true);
-    expect(unavailable.props['aria-disabled']).toBe(true);
-    const reason = google.find(node => node.props.id === unavailable.props['aria-describedby']);
-    expect(textOf(reason as unknown as Node)).toBe('انتظر حتى ينتهي الإجراء الجاري.');
+    for (const unavailable of addBacks.slice(1)) {
+      expect(unavailable.props.disabled).toBe(true);
+      expect(unavailable.props['aria-disabled']).toBe(true);
+      expect(unavailable.props['aria-describedby']).toBe('readd-wait-google_ads');
+    }
+    expect(addBacks[0]!.props['aria-describedby']).toBeUndefined();
+    const reasons = google.findAll(node => node.type === 'p' && textOf(node as unknown as Node) === 'انتظر حتى ينتهي الإجراء الجاري.');
+    expect(reasons).toHaveLength(1);
+    expect(reasons[0]!.props.id).toBe('readd-wait-google_ads');
     await act(async () => { f.renderer.unmount(); });
     state.google = false;
   });
@@ -507,6 +523,211 @@ describe('Connections page', () => {
     const f = await render();
     expect(f.json()).toContain(arabic);
     expect(f.json()).not.toContain(detail);
+    await act(async () => { f.renderer.unmount(); });
+  });
+
+  it.each([
+    ['network', 0, 'network', 'لم يُضف الحساب: تعذر الوصول إلى الخادم. لم يتغير شيء؛ أعد المحاولة.', 'The account was not added back: the server could not be reached. Nothing changed; try again.'],
+    ['missing', 404, 'choice_not_found', 'لم يعد ممكناً إعادة هذا الحساب. حدّث الصفحة.', 'This account can no longer be added back. Refresh the page.'],
+    ['conflict', 409, 'not_connected', 'لم يعد ممكناً إعادة هذا الحساب. حدّث الصفحة.', 'This account can no longer be added back. Refresh the page.'],
+    ['unavailable', 503, 'unavailable', 'الخدمة غير متاحة الآن. لم يتغير شيء؛ أعد المحاولة بعد قليل.', 'The service is unavailable right now. Nothing changed; try again shortly.'],
+    ['permission', 403, 'access_denied', 'لا تملك صلاحية هنا. يمنحك الوصول مدير مساحة العمل من إعدادات الأدوار.', 'You do not have access here. The workspace manager gives access in the roles settings.'],
+    ['module', 403, 'MODULE_NOT_IN_PLAN', 'الإعلانات المدفوعة ليست ضمن باقة شركتك. تواصل مع وصل لإضافتها.', 'Paid ads are not part of your company’s plan. Contact Wassel to add them.'],
+  ])('uses the $status re-add failure wording in Arabic and English', async (_name, status, code, arabic, english) => {
+    const { PickerRequestError, readdGoogleAdsAccount, startConnection } = await import('./client');
+    for (const language of ['ar', 'en'] as const) {
+      state.language = language;
+      state.google = true;
+      state.rows = [{ ...row('wording', 'google_ads', 'revoked'), account_kind: 'customer', mode: 'client_owned' }];
+      vi.mocked(readdGoogleAdsAccount).mockReset().mockRejectedValue(new PickerRequestError(status, code));
+      vi.mocked(startConnection).mockReset();
+      const f = await render();
+      const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+      const button = google.find(node => node.type === 'button' && textOf(node as unknown as Node).includes(language === 'ar' ? 'إعادة إضافة الحساب' : 'Add this account back'));
+      await act(async () => { button.props.onClick(); await Promise.resolve(); });
+      expect(f.json()).toContain(language === 'ar' ? arabic : english);
+      expect(vi.mocked(startConnection)).not.toHaveBeenCalled();
+      await act(async () => { f.renderer.unmount(); });
+    }
+  });
+
+  it('keeps a start failure on its row, refreshes rows, and returns focus through the banner', async () => {
+    state.google = true;
+    const original = { ...row('start-failure', 'google_ads', 'revoked'), account_kind: 'customer', mode: 'client_owned' } as Connection;
+    state.rows = [original];
+    const { listConnections, readdGoogleAdsAccount, startConnection } = await import('./client');
+    vi.mocked(readdGoogleAdsAccount).mockReset().mockResolvedValue(undefined);
+    vi.mocked(startConnection).mockReset().mockRejectedValue(new Error('offline'));
+    vi.stubGlobal('window', { location: { assign: vi.fn() } });
+    const f = await render();
+    const before = vi.mocked(listConnections).mock.calls.length;
+    vi.mocked(listConnections).mockImplementationOnce(async () => [{ ...original, health_detail: 'Comes back at the next Google sign-in.' }]);
+    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+    const button = google.find(node => node.type === 'button' && textOf(node as unknown as Node).includes('إعادة إضافة الحساب'));
+    await act(async () => { button.props.onClick(); await Promise.resolve(); await Promise.resolve(); });
+    const message = 'لم نتمكن من فتح Google. الحساب جاهز للعودة عند تسجيل الدخول التالي؛ أعد المحاولة.';
+    expect(f.json()).toContain(message);
+    expect(f.json()).not.toContain('تعذر بدء الربط. لم يتغير أي حساب');
+    expect(vi.mocked(listConnections).mock.calls.length).toBe(before + 1);
+    expect(f.renderer.root.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('تسجيل الدخول إلى Google'))).toHaveLength(1);
+    const banner = google.find(node => node.props.message === message && node.props.returnFocusRef);
+    expect(banner.props.returnFocusRef).toHaveProperty('current');
+    const refreshedButton = google.find(node => node.type === 'button' && textOf(node as unknown as Node).includes('تسجيل الدخول إلى Google'));
+    expect(refreshedButton.props['aria-busy']).not.toBe(true);
+    expect(refreshedButton.props['aria-describedby']).toBeUndefined();
+    await act(async () => { f.renderer.unmount(); });
+  });
+
+  it('stores the marked account immediately before navigation and keeps only that button busy', async () => {
+    state.google = true;
+    state.rows = [{ ...row('stored', 'google_ads', 'revoked'), account_kind: 'customer', mode: 'client_owned', display_name: 'Name (123-456-7890)' }];
+    const { readdGoogleAdsAccount, startConnection } = await import('./client');
+    vi.mocked(readdGoogleAdsAccount).mockReset().mockResolvedValue(undefined);
+    vi.mocked(startConnection).mockReset().mockResolvedValue('https://accounts.google.com/o/oauth2/v2/auth?state=fake');
+    const events: string[] = [];
+    const sessionStorage = {
+      getItem: vi.fn(() => null),
+      setItem: vi.fn(() => { events.push('store'); }),
+      removeItem: vi.fn(),
+    };
+    const assign = vi.fn(() => { events.push('navigate'); });
+    vi.stubGlobal('window', { sessionStorage, location: { assign } });
+    const f = await render();
+    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+    const button = google.find(node => node.type === 'button' && textOf(node as unknown as Node).includes('إعادة إضافة الحساب'));
+    await act(async () => { button.props.onClick(); await Promise.resolve(); await Promise.resolve(); });
+    expect(sessionStorage.setItem).toHaveBeenCalledWith(GOOGLE_READD_SESSION_KEY, JSON.stringify({ id: 'stored', displayName: 'Name (123-456-7890)' }));
+    expect(assign).toHaveBeenCalledWith('https://accounts.google.com/o/oauth2/v2/auth?state=fake');
+    expect(events).toEqual(['store', 'navigate']);
+    expect(button.props['aria-busy']).toBe(true);
+    expect(button.props['aria-disabled']).toBe(true);
+    expect(button.props.disabled).toBe(false);
+    expect(button.props['aria-describedby']).toBeUndefined();
+    await act(async () => { f.renderer.unmount(); });
+  });
+
+  it('continues to Google when session storage is blocked', async () => {
+    state.google = true;
+    state.rows = [{ ...row('blocked-storage', 'google_ads', 'revoked'), account_kind: 'customer', mode: 'client_owned' }];
+    const { readdGoogleAdsAccount, startConnection } = await import('./client');
+    vi.mocked(readdGoogleAdsAccount).mockReset().mockResolvedValue(undefined);
+    vi.mocked(startConnection).mockReset().mockResolvedValue('https://accounts.google.com/o/oauth2/v2/auth?state=fake');
+    const assign = vi.fn();
+    vi.stubGlobal('window', { get sessionStorage(): never { throw new Error('blocked'); }, location: { assign } });
+    const f = await render();
+    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+    const button = google.find(node => node.type === 'button' && textOf(node as unknown as Node).includes('إعادة إضافة الحساب'));
+    await act(async () => { button.props.onClick(); await Promise.resolve(); await Promise.resolve(); });
+    expect(assign).toHaveBeenCalledOnce();
+    expect(f.json()).not.toContain('standard-failure-banner');
+    await act(async () => { f.renderer.unmount(); });
+  });
+
+  it.each([
+    ['connected', null],
+    ['revoked', 'This Google login does not open this account. Sign in with a Google login that can.'],
+  ] as const)('names the marked account in the $0 callback result instead of generic success', async (health, healthDetail) => {
+    const { unmarkGoogleAdsAccount } = await import('./client');
+    vi.mocked(unmarkGoogleAdsAccount).mockReset().mockResolvedValue(undefined);
+    for (const language of ['ar', 'en'] as const) {
+      state.language = language;
+      state.rows = [{ ...row('callback-account', 'google_ads', health), account_kind: 'customer', mode: 'client_owned', health_detail: healthDetail }];
+      const displayName = 'Launch (123-456-7890)';
+      const sessionStorage = {
+        getItem: vi.fn(() => JSON.stringify({ id: 'callback-account', displayName })),
+        setItem: vi.fn(), removeItem: vi.fn(),
+      };
+      vi.stubGlobal('window', { sessionStorage, location: { assign: vi.fn() } });
+      const f = await render('/m/connections?connected=google_ads');
+      const expected = health === 'connected'
+        ? language === 'ar' ? `عاد الحساب ${displayName}.` : `${displayName} is back.`
+        : language === 'ar'
+          ? `لم يعد الحساب ${displayName}: تسجيل الدخول هذا في Google لا يفتحه. سجّل الدخول بحساب يملك الوصول.`
+          : `${displayName} did not come back: this Google login cannot open it. Sign in with a login that can.`;
+      const banners = f.renderer.root.findAll(node => node.type === 'p' && node.props.role === (health === 'connected' ? 'status' : 'alert'));
+      expect(banners.map(node => textOf(node as unknown as Node))).toContain(expected);
+      expect(f.json()).not.toContain(language === 'ar' ? 'اكتمل ربط Google Ads' : 'Google Ads is connected');
+      expect(sessionStorage.removeItem).toHaveBeenCalledWith(GOOGLE_READD_SESSION_KEY);
+      expect(unmarkGoogleAdsAccount).not.toHaveBeenCalled();
+      if (health === 'revoked') {
+        const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+        expect(google.findByType('details').props.open).toBe(true);
+      }
+      await act(async () => { f.renderer.unmount(); });
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each(['access_denied', 'token_exchange_failed'])('unmarks and clears stored state after %s even when unmark fails', async code => {
+    state.rows = [{ ...row('failed-callback', 'google_ads', 'revoked'), account_kind: 'customer', mode: 'client_owned', health_detail: 'Comes back at the next Google sign-in.' }];
+    const { unmarkGoogleAdsAccount } = await import('./client');
+    vi.mocked(unmarkGoogleAdsAccount).mockReset().mockRejectedValue(new Error('offline'));
+    const sessionStorage = {
+      getItem: vi.fn(() => JSON.stringify({ id: 'failed-callback', displayName: 'Failed account' })),
+      setItem: vi.fn(), removeItem: vi.fn(),
+    };
+    vi.stubGlobal('window', { sessionStorage, location: { assign: vi.fn() } });
+    const f = await render(`/m/connections?error=${code}`);
+    await act(async () => { await Promise.resolve(); });
+    expect(unmarkGoogleAdsAccount).toHaveBeenCalledWith('failed-callback');
+    expect(sessionStorage.removeItem).toHaveBeenCalledWith(GOOGLE_READD_SESSION_KEY);
+    expect(f.json()).toContain(code === 'access_denied' ? 'لم يكتمل الربط لأن الوصول رُفض' : 'تعذر تأكيد الربط مع المنصة');
+    await act(async () => { f.renderer.unmount(); });
+  });
+
+  it('opens marked rows with a quiet Sign-in-with-Google button and no repeated helper', async () => {
+    state.google = true;
+    state.rows = [{ ...row('marked', 'google_ads', 'revoked'), account_kind: 'customer', mode: 'client_owned', health_detail: 'Comes back at the next Google sign-in.' }];
+    const f = await render();
+    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+    expect(google.findByType('details').props.open).toBe(true);
+    const button = google.find(node => node.type === 'button' && textOf(node as unknown as Node).includes('تسجيل الدخول إلى Google'));
+    expect(button.props['data-tone']).toBe('quiet');
+    expect(textOf(google as unknown as Node)).not.toContain('سننقلك إلى Google لتسجيل الدخول، ويعود الحساب إذا كان تسجيل الدخول يفتحه.');
+    await act(async () => { f.renderer.unmount(); });
+  });
+
+  it('requires the paid_ads module for re-add', async () => {
+    state.google = true;
+    state.paidAds = false;
+    state.rows = [{ ...row('module-off', 'google_ads', 'revoked'), account_kind: 'customer', mode: 'client_owned' }];
+    const f = await render();
+    expect(f.renderer.root.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('إعادة إضافة الحساب'))).toHaveLength(0);
+    expect(f.json()).not.toContain('سننقلك إلى Google لتسجيل الدخول');
+    await act(async () => { f.renderer.unmount(); });
+  });
+
+  it('shows the re-add helper once for the revoked list and quiet buttons', async () => {
+    state.google = true;
+    state.rows = ['one', 'two'].map(id => ({ ...row(id, 'google_ads', 'revoked'), account_kind: 'customer', mode: 'client_owned' }));
+    const f = await render();
+    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+    const helper = 'سننقلك إلى Google لتسجيل الدخول، ويعود الحساب إذا كان تسجيل الدخول يفتحه.';
+    expect(textOf(google as unknown as Node).split(helper)).toHaveLength(2);
+    const buttons = google.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('إعادة إضافة الحساب'));
+    expect(buttons.map(button => button.props['data-tone'])).toEqual(['quiet', 'quiet']);
+    await act(async () => { f.renderer.unmount(); });
+  });
+
+  it('gives dashed and digit-only Google customer numbers their own left-to-right isolation', async () => {
+    state.rows = [
+      { ...row('dashed', 'google_ads', 'connected'), account_kind: 'customer', mode: 'client_owned', display_name: 'Name (123-456-7890)' },
+      { ...row('digits', 'google_ads', 'revoked'), account_kind: 'customer', mode: 'client_owned', display_name: '1234567890' },
+    ];
+    const f = await render();
+    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+    const numbers = google.findAll(node => node.type === 'bdi' && node.props.dir === 'ltr').map(node => textOf(node as unknown as Node));
+    expect(numbers).toEqual(expect.arrayContaining(['123-456-7890', '1234567890']));
+    await act(async () => { f.renderer.unmount(); });
+  });
+
+  it('explains where Google access remains when disconnecting a client Google login', async () => {
+    state.rows = [{ ...row('google-login', 'google_ads', 'connected'), account_kind: 'login', mode: 'client_owned' }];
+    const f = await render();
+    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+    const disconnect = google.find(node => node.type === 'button' && textOf(node as unknown as Node).includes('فصل الحساب'));
+    await act(async () => { disconnect.props.onClick(); });
+    expect(f.json()).toContain('يبقى وصل ظاهراً في حسابك على Google حتى تزيله من هناك.');
     await act(async () => { f.renderer.unmount(); });
   });
 });

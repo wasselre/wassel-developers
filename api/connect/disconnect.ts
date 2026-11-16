@@ -11,7 +11,7 @@ export const config = {
   regions: ['bom1'],
 };
 
-export async function connectDisconnectHandler(
+export async function disconnectWith(
   req: Request,
   { googleRevokeOnDisconnect = GOOGLE_REVOKE_ON_DISCONNECT_ENABLED }: { googleRevokeOnDisconnect?: boolean } = {},
 ): Promise<Response> {
@@ -40,6 +40,10 @@ export async function connectDisconnectHandler(
       : false;
     return Response.json(googleRevokeOnDisconnect ? { disconnected: true, providerRevoked } : { disconnected: true }, { headers: { 'Cache-Control': 'no-store' } });
   });
+}
+
+export async function connectDisconnectHandler(req: Request): Promise<Response> {
+  return disconnectWith(req, { googleRevokeOnDisconnect: GOOGLE_REVOKE_ON_DISCONNECT_ENABLED });
 }
 
 export default isolatedHandler(connectDisconnectHandler);

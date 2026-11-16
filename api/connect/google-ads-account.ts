@@ -4,7 +4,7 @@ import { requirePermission } from '../_lib/workspaceAccess.js';
 import { getServiceSupabase } from '../_lib/supabaseServer.js';
 import { requireModule } from '../_lib/modules.js';
 import { moduleRefusalMessage } from '../_lib/connect/modules.js';
-import { chooseGoogleAdsAccount, GoogleAdsChoiceError, listGoogleAdsAccountChoices, readdGoogleAdsAccount, type GoogleAdsChoiceErrorCode } from '../_lib/connect/googleAdsAccount.js';
+import { chooseGoogleAdsAccount, GoogleAdsChoiceError, listGoogleAdsAccountChoices, readdGoogleAdsAccount, unmarkGoogleAdsAccount, type GoogleAdsChoiceErrorCode } from '../_lib/connect/googleAdsAccount.js';
 import { GOOGLE_ADS_ACCOUNT_PATH, socialConnectPathEnabled } from '../../src/lib/isolation/socialConnect.js';
 
 export const config = {
@@ -26,6 +26,7 @@ const STATUS: Record<GoogleAdsChoiceErrorCode, number> = {
 /**
  * B13: lists the Google Ads customers found at the client's Google logins (GET), records the one Wassel runs
  * campaigns on (POST {id}), or marks one revoked customer to come back at the next login (POST {id, action:'readd'}).
+ * A failed callback clears that mark with POST {id, action:'unmark'}.
  * No Google call is made here: the customers were read at login (api/connect/callback.ts). Behind Connect and the
  * Google Ads platform switch, Marketing permissions and the `paid_ads` module.
  */
@@ -51,12 +52,16 @@ export async function googleAdsAccountHandler(req: Request): Promise<Response> {
       }
     }
     const body = await req.json().catch(() => null) as { id?: unknown; action?: unknown } | null;
-    if (body?.action !== undefined && body.action !== 'readd') return jsonError(400, 'Unsupported Google Ads account action.');
+    if (body?.action !== undefined && body.action !== 'readd' && body.action !== 'unmark') return jsonError(400, 'Unsupported Google Ads account action.');
     if (typeof body?.id !== 'string' || !UUID.test(body.id)) return jsonError(400, 'Choose one of the listed accounts.');
     try {
       if (body.action === 'readd') {
         await readdGoogleAdsAccount(service, body.id);
         return Response.json({ readd: true }, { headers: NO_STORE });
+      }
+      if (body.action === 'unmark') {
+        await unmarkGoogleAdsAccount(service, body.id);
+        return Response.json({ unmark: true }, { headers: NO_STORE });
       }
       await chooseGoogleAdsAccount(service, body.id, user.userId);
       return Response.json({ chosen: true }, { headers: NO_STORE });

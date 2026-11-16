@@ -108,4 +108,27 @@ describe('/api/connect/google-ads-account (B13)', () => {
     expect(missing.status).toBe(404);
     expect(await missing.json()).toEqual({ error: 'choice_not_found' });
   });
+
+  it('unmarks after a failed callback through the same permission and module gates', async () => {
+    const response = await googleAdsAccountHandler(post({ id, action: 'unmark' }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ unmark: true });
+    expect(mocks.requirePermission).toHaveBeenCalledWith(expect.any(Request), [['marketing', 'marketing.connections_manage']]);
+    expect(mocks.rpc).toHaveBeenCalledWith('app_google_ads_customer_unmark', { p_connection: id });
+
+    mocks.rpc.mockResolvedValue({ data: null, error: { message: 'database unavailable' } });
+    const unavailable = await googleAdsAccountHandler(post({ id, action: 'unmark' }));
+    expect(unavailable.status).toBe(503);
+    expect(await unavailable.json()).toEqual({ error: 'unavailable' });
+
+    mocks.requirePermission.mockRejectedValue(new AuthError(403, 'Workspace permission required.'));
+    mocks.rpc.mockClear();
+    expect((await googleAdsAccountHandler(post({ id, action: 'unmark' }))).status).toBe(403);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+
+    mocks.requirePermission.mockResolvedValue(undefined);
+    __setModuleReaderForTests(async () => [{ key: 'paid_ads', kind: 'service', workspace_kind: null, name_en: 'Paid ads', name_ar: 'Paid ads', always_on: false, entitled: false, source: 'edition', paid_until: null, on: false }]);
+    expect((await googleAdsAccountHandler(post({ id, action: 'unmark' }))).status).toBe(403);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
 });

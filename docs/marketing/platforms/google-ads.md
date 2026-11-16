@@ -165,14 +165,16 @@ as "the account Wassel runs Google campaigns on" (`/api/connect/google-ads-accou
 refused while Google campaigns hold wallet money. B14/B18 read this choice.
 
 **Adding one customer back:** a revoked client-owned customer under "Disconnected earlier" has "Add this account
-back" when the person can manage connections and `/api/connect/google-ads-account` is served. The action only marks
-it to come back, then opens the normal Google sign-in. A sign-in that lists the customer revives it; one that does
-not leaves it revoked and says that login cannot open it. The customer stays revoked between marking it and that
-sign-in.
+back" when the person can manage connections, `/api/connect/google-ads-account` is served and the `paid_ads` module
+is on. The action only marks it to come back, then opens the normal Google sign-in. Any Google sign-in that lists
+the customer revives it; one that does not leaves it revoked and says that login cannot open it. The customer stays
+revoked between marking it and that sign-in. A callback error clears the mark through the service-only unmark action,
+so a later unrelated sign-in cannot revive it accidentally.
 
 **Note for B14:** the Google Ads adapter still takes the customer from the campaign's `settings.customer_id`
 (`ad_account_id`); B14 must enforce `app_google_ads_campaign_account` so a client-owned campaign runs only on the
-chosen customer.
+chosen customer. A choice pointing at a customer that is no longer connected counts as no choice: the health trigger
+clears it, and the choices function never reports a non-connected customer as chosen.
 
 ### Renewal (B13 round 1)
 

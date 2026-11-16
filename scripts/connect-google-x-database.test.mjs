@@ -68,6 +68,7 @@ describe('Google and X Connect tokens (B13)', () => {
       await expect(call('app_google_ads_login_customers_replace', crypto.randomUUID(), '[]')).rejects.toThrow(/permission denied/);
       await expect(call('app_google_ads_customer_choose', crypto.randomUUID(), U.manager)).rejects.toThrow(/permission denied/);
       await expect(call('app_google_ads_customer_readd', crypto.randomUUID())).rejects.toThrow(/permission denied/);
+      await expect(call('app_google_ads_customer_unmark', crypto.randomUUID())).rejects.toThrow(/permission denied/);
     });
   });
 
@@ -242,5 +243,69 @@ describe('Google and X Connect tokens (B13)', () => {
     await expect(service(() => call('app_google_ads_customer_readd', fourth))).rejects.toThrow(/choice_not_found/);
     const managed = await upsert('google_ads', 'customer', '9000000003', 'managed-token', null, 'managed-login', 'wassel_managed');
     await expect(service(() => call('app_google_ads_customer_readd', managed))).rejects.toThrow(/choice_not_found/);
+  });
+
+  it('lets any Google login resolve a marked customer, including revival under a different login', async () => {
+    const loginA = await upsert('google_ads', 'login', '400000000000000000006', bundle('g6', 'r6'), future);
+    const loginB = await upsert('google_ads', 'login', '400000000000000000007', bundle('g7', 'r7'), future);
+    await service(() => call('app_google_ads_login_customers_replace', loginA, JSON.stringify([customer('9200000001')])));
+    const dropped = await byExternal('customer', '9200000001');
+    await service(() => call('app_social_connection_disconnect', dropped.id));
+    await service(() => call('app_google_ads_customer_readd', dropped.id));
+
+    await service(() => call('app_google_ads_login_customers_replace', loginB, '[]'));
+    expect(await row(dropped.id)).toMatchObject({
+      health: 'revoked', parent_external_id: '400000000000000000006',
+      health_detail: 'This Google login does not open this account. Sign in with a Google login that can.',
+    });
+
+    await service(() => call('app_google_ads_customer_readd', dropped.id));
+    await service(() => call('app_google_ads_login_customers_replace', loginB, JSON.stringify([customer('9200000001')])));
+    expect(await row(dropped.id)).toMatchObject({ health: 'connected', health_detail: null, parent_external_id: '400000000000000000007' });
+  });
+
+  it('unmarks only an exact re-add mark on a revoked client-owned customer', async () => {
+    const fifth = await upsert('google_ads', 'login', '400000000000000000005', bundle('g5', 'r5'), future);
+    await service(() => call('app_google_ads_login_customers_replace', fifth, JSON.stringify([customer('9100000001'), customer('9100000002')])));
+    const dropped = await byExternal('customer', '9100000001');
+    const connected = await byExternal('customer', '9100000002');
+    await service(() => call('app_social_connection_disconnect', dropped.id));
+    await service(() => call('app_google_ads_customer_readd', dropped.id));
+    const marked = await row(dropped.id);
+
+    await service(() => call('app_google_ads_customer_unmark', dropped.id));
+    expect(await row(dropped.id)).toMatchObject({ health: 'revoked', health_detail: null, updated_at: marked.updated_at });
+    await service(() => call('app_google_ads_customer_unmark', connected.id));
+    expect(await row(connected.id)).toMatchObject({ health: 'connected', health_detail: null, updated_at: connected.updated_at });
+    await service(() => call('app_google_ads_customer_unmark', crypto.randomUUID()));
+
+    await service(() => call('app_google_ads_customer_readd', dropped.id));
+    await service(() => call('app_google_ads_login_customers_replace', fifth, JSON.stringify([customer('9100000002')])));
+    const notListed = 'This Google login does not open this account. Sign in with a Google login that can.';
+    expect(await row(dropped.id)).toMatchObject({ health: 'revoked', health_detail: notListed });
+    await service(() => call('app_google_ads_customer_unmark', dropped.id));
+    expect(await row(dropped.id)).toMatchObject({ health: 'revoked', health_detail: notListed });
+  });
+
+  it('clears a chosen customer leaving connected and never reports a non-connected choice as chosen', async () => {
+    const sixth = await upsert('google_ads', 'login', '400000000000000000008', bundle('g8', 'r8'), future);
+    await service(() => call('app_google_ads_login_customers_replace', sixth, JSON.stringify([customer('9300000001')])));
+    const chosen = await byExternal('customer', '9300000001');
+    await service(() => call('app_google_ads_customer_choose', chosen.id, U.manager));
+    expect((await service(() => q('select chosen from app_google_ads_customer_choices_list() where id=$1', [chosen.id])))[0].chosen).toBe(true);
+
+    await service(() => call('app_social_connection_disconnect', chosen.id));
+    expect((await q('select connection_id from app_google_ads_campaign_account where id=true'))[0].connection_id).toBeNull();
+    await service(() => call('app_google_ads_customer_readd', chosen.id));
+    await service(() => call('app_google_ads_login_customers_replace', sixth, JSON.stringify([customer('9300000001')])));
+    await service(() => call('app_google_ads_customer_choose', chosen.id, U.manager));
+
+    await db.query(`update app_social_connections set health='needs_reconnect', health_detail='Renewal required' where id=$1`, [chosen.id]);
+    expect((await q('select connection_id from app_google_ads_campaign_account where id=true'))[0].connection_id).toBeNull();
+    expect((await service(() => q('select health, chosen from app_google_ads_customer_choices_list() where id=$1', [chosen.id])))[0]).toMatchObject({ health: 'needs_reconnect', chosen: false });
+
+    await service(() => db.query('update app_google_ads_campaign_account set connection_id=$1 where id=true', [chosen.id]));
+    expect((await service(() => q('select chosen from app_google_ads_customer_choices_list() where id=$1', [chosen.id])))[0].chosen).toBe(false);
+    await service(() => db.query('update app_google_ads_campaign_account set connection_id=null where id=true'));
   });
 });

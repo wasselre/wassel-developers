@@ -25,7 +25,7 @@ export function BulkSet({ field, count, t, onClose, onSave }: {
       open={!!field}
       onClose={onClose}
       title={label}
-      primary={{ label: t.apply, onClick: () => onSave(field, value.trim() || null), disabledReason: value.trim() ? undefined : t.setForSelected }}
+      primary={{ label: t.apply, onClick: () => onSave(field, value.trim() || null), disabledReason: value.trim() ? undefined : field === 'kind' ? t.chooseKind : t.typeBuilding }}
       secondary={{ label: t.cancel, onClick: onClose, initialFocus: true }}
     >
       <div className="reader">

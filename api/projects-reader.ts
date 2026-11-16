@@ -73,7 +73,7 @@ async function handler(req: Request): Promise<Response> {
         'AI file reading is off for this company. An admin turns it on in Projects & Inventory settings.'));
     }
     const apiKey = process.env[projectReaderCapability.credentialEnvironmentVariable];
-    if (!apiKey) return jsonError(503, plain(ar, 'قراءة الملفات غير مهيأة على هذا الخادم بعد.', 'File reading is not set up on this server yet.'));
+    if (!apiKey) return jsonError(503, plain(ar, 'قراءة الملفات بالذكاء الاصطناعي غير مهيأة على هذا الخادم بعد. لم يُحفظ شيء، وصفحات PDF النصية تُقرأ بدونها. أبلغ مسؤول النظام.', 'AI file reading is not set up on this server yet. Nothing was saved, and text PDF pages are still read without it. Tell your system administrator.'));
 
     let content: Anthropic.ContentBlockParam[];
     if (action === 'map_sheet') {

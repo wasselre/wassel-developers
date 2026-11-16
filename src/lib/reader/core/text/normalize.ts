@@ -15,6 +15,9 @@ export function normalizeText(value: string): string {
     .normalize('NFKC')
     .replace(/[‎‏‪-‮⁦-⁩؜ـ]/g, '')
     .replace(/[٠-٩۰-۹٫٬]/g, (c) => ARABIC_DIGITS[c] ?? c)
+    // A lam-alef ligature some page-layout tools export with its letters swapped: "األرضي" for "الأرضي",
+    // "األول" for "الأول". An alef never follows a word's opening alef, so the swap is safe (release review RV-5).
+    .replace(/(^|[^\u0600-\u06ff])ا([اأإآ])ل/g, '$1ال$2')
     .replace(/[ \t]+/g, ' ')
     .trim();
 }

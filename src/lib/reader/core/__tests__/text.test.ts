@@ -77,3 +77,14 @@ describe('foldArabic', () => {
     expect(foldArabic('مساحة البناء اإلجمالية')).toBe('مساحه البناء الاجماليه');
   });
 });
+
+describe('swapped lam-alef ligatures', () => {
+  it('restores the ground and first floors as some price lists export them', async () => {
+    const { normalizeText } = await import('../text/normalize.ts');
+    const { floorOption } = await import('../shared/model.ts');
+    expect(normalizeText('األرضي')).toBe('الأرضي');
+    expect(normalizeText('الدور األول')).toBe('الدور الأول');
+    expect(floorOption(normalizeText('األرضي'))).toBe('ارضي');
+    expect(floorOption(normalizeText('األول'))).toBe('اول');
+  });
+});

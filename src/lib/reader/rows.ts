@@ -61,7 +61,7 @@ export interface ReaderFileState {
   done: number;
   aiPages: number;
   failed: { page: number | null; message: string }[];
-  status: 'waiting' | 'reading' | 'read' | 'failed' | 'not_read' | 'stopped';
+  status: 'waiting' | 'reading' | 'read' | 'partial' | 'failed' | 'not_read' | 'stopped';
 }
 
 /** Kinds of file the reader does not read; they are kept as project files instead. */

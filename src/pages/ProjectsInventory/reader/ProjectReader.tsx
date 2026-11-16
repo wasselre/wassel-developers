@@ -7,7 +7,7 @@ import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { FileAdder } from '@/components/ui/standard/FileAdder';
 import { Num } from '@/components/ui/standard/Num';
 import { formatDate } from '@/components/ui/standard/dates';
-import { number } from '@/components/ui/standard/format';
+import { money } from '@/components/ui/standard/format';
 import type { StandardLanguage } from '@/components/ui/standard/language';
 import { useAppStore } from '@/stores/appStore';
 import { applyRules, blockingFlags, type ExistingUnitFull } from '@/lib/reader/apply';
@@ -204,7 +204,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
     { key: 'bathrooms', label: t.columns.bathrooms, kind: 'number', phone: false },
     { key: 'priceBeforeTax', label: t.columns.priceBeforeTax, kind: 'money', phone: 'number' },
     { key: 'priceWithTax', label: t.columns.priceWithTax, kind: 'money', phone: false,
-      render: (r) => (r.priceWithTax == null ? '—' : <><Num>{number(Number(r.priceWithTax))}</Num>{r.row.calculated.includes('priceWithTax') && <span className="reader__calc">{t.calculated}</span>}</>) },
+      render: (r) => (r.priceWithTax == null ? '—' : <><Num>{money(Number(r.priceWithTax), language)}</Num>{r.row.calculated.includes('priceWithTax') && <span className="reader__calc">{t.calculated}</span>}</>) },
     { key: 'status', label: t.columns.status, kind: 'text', phone: false, value: (r) => (r.status ? t.status[r.status as string] : '—') },
   ];
   const opened = rows.find((r) => r.key === open) ?? null;
@@ -228,7 +228,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
             {files.map((f, i) => (
               <li key={`${f.name}-${i}`} className="reader__file">
                 <span className="reader__file-name" dir="auto">{f.name}</span>
-                <StatusChip tone={f.status === 'failed' ? 'danger' : f.status === 'read' ? 'success' : 'quiet'}>{t.fileStatus[f.status]}</StatusChip>
+                <StatusChip tone={f.status === 'failed' ? 'danger' : f.status === 'read' ? 'success' : f.status === 'partial' ? 'sand' : 'quiet'}>{t.fileStatus[f.status]}</StatusChip>
                 {f.pages > 1 && <span className="reader__note"><Num>{`${f.done} / ${f.pages}`}</Num></span>}
                 {f.aiPages > 0 && <span className="reader__note">{t.aiPages(f.aiPages)}</span>}
                 {f.status === 'reading' && f.pages > 0 && (
@@ -260,7 +260,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
           empty={{ text: t.empty }}
           quietRow={(r) => r.state === 'skipped' || r.state === 'same'}
         />
-        {rows.length > 0 && (
+        {(rows.length > 0 || files.length > 0) && (
           <div className="reader__row">
             <Button tone="main" disabled={!ready.length || running || !!saving} onClick={() => { void save(); }}>
               {saving ? t.saving(saving.done, saving.total) : ready.length ? t.save(ready.length) : t.saveNone}
@@ -296,7 +296,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
       <BulkSet field={bulk} count={selected.length} t={t} onClose={() => setBulk(null)}
         onSave={(field, value) => { setForSelected(field, value); setBulk(null); }} />
       <ConfirmAction open={discardOpen} onClose={() => setDiscardOpen(false)} title={t.discard} consequence={t.discardConfirm} actionLabel={t.discard}
-        onConfirm={async () => { setRead([]); setFiles([]); setPictures(new Map()); await discardDraft(projectId); setDiscardOpen(false); }} />
+        onConfirm={async () => { setNotice(null); setRead([]); setFiles([]); setPictures(new Map()); await discardDraft(projectId); setDiscardOpen(false); }} />
     </div>
   );
 }

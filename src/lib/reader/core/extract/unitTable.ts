@@ -203,7 +203,8 @@ function floorOfCell(text: string | null): string | null {
   const word = /^(GROUND|FIRST|SECOND|THIRD|G|GF|LG|UG|MEZZ(?:ANINE)?|ROOF|PENTHOUSE)$/.exec(line.folded.trim())?.[1];
   const words: Record<string, string> = { GROUND: 'ارضي', G: 'ارضي', GF: 'ارضي', FIRST: 'اول', SECOND: 'ثاني', THIRD: 'ثالث', ROOF: 'الروف', PENTHOUSE: 'الروف', MEZZ: 'ميزانين', MEZZANINE: 'ميزانين' };
   if (word && words[word]) return words[word]!;
-  return floorOption(text.trim()) === text.trim() ? null : floorOption(text.trim());
+  // A floor the app does not know is kept as printed, so the row is flagged rather than left without one (release review RV-5).
+  return floorOption(text.trim());
 }
 
 function bedroomsOfCell(text: string | null, typeText: string | null): number | null {

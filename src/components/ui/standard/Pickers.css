@@ -68,6 +68,7 @@
 
 /* Named by a heading above the box (labelledBy): the label is kept for screen readers only. */
 .standard-picker-trigger__label--hidden {
+  position: absolute;
   overflow: hidden;
   width: 1px;
   height: 1px;

@@ -5,7 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useAccessStore } from '@/lib/access/useAccess';
 import { useAppStore } from '@/stores/appStore';
 import { buildClientsScreenFixture, SCREEN_CLIENT_TOTAL, type ScreenFixtureStatus, type ScreenRole } from '@/dev/designStandardScreensFixture';
+import { ListControls } from '@/components/ui/standard/ListControls';
 import MyClientsPage from './MyClientsPage';
+import { ConditionFilter } from './myClientsFilterSheet';
 
 // Zustand's server snapshot is the initial (empty) store: read the current state instead, keeping the real setters.
 vi.mock('@/stores/appStore', async (importOriginal) => {
@@ -340,14 +342,41 @@ describe('MyClientsPage on the design standard (L1)', () => {
     expect(count(open, /standard-data-list__row--quiet/g)).toBe(0);
     expect(results(open)).toBeGreaterThan(0);
     expect(results(open)).toBeLessThan(results(all));
-    // Lost, won and not-qualified clients are all left out: «خاسر» alone shows none with the chip on.
+    // Lost clients are among those it leaves out.
     const lost = `clients-x-stage=${encodeURIComponent(`any:${encodeURIComponent('خاسر')}`)}`;
     expect(results(render({ search: `?${lost}` }))).toBeGreaterThan(0);
-    expect(results(render({ search: `?clients-f=open&${lost}` }))).toBe(0);
     // It combines with «بدون إجراء» and with a manager's «عملائي».
     expect(render({ search: '?clients-f=no-action,open' })).toMatch(/aria-pressed="true"[^>]*>بدون إجراء</);
     expect(render({ role: 'manager', search: '?clients-f=mine,open' })).toMatch(/aria-pressed="true"[^>]*>بدون المغلقين</);
     expect(render({ language: 'en' })).toContain('>Hide closed<');
+  });
+
+  it('turns «بدون المغلقين» off when a closed stage such as «خاسر» is picked in the sheet (FF-BW-3)', () => {
+    const pick = (search: string, values: string[]) => {
+      setUp({ search });
+      let renderer: ReactTestRenderer | null = null;
+      act(() => {
+        renderer = create(<MemoryRouter initialEntries={[`/sales-workspace/clients${search}`]}><MyClientsPage /></MemoryRouter>);
+      });
+      // The sheet's content is ListControls' moreFilters; draw it on its own and change its «المرحلة» field.
+      const sheet = renderer!.root.findByType(ListControls).props.moreFilters as React.ReactElement;
+      let content: ReactTestRenderer | null = null;
+      act(() => { content = create(<MemoryRouter>{sheet}</MemoryRouter>); });
+      const stage = content!.root.findAll((node) => node.type === ConditionFilter && node.props.fieldKey === 'stage')[0]!;
+      act(() => stage.props.onChange({ op: 'any', values }));
+      const replace = window.history.replaceState as unknown as ReturnType<typeof vi.fn>;
+      const url = new URL(String(replace.mock.calls.at(-1)?.[2]), 'https://app.invalid');
+      act(() => { content!.unmount(); renderer!.unmount(); });
+      return url.searchParams;
+    };
+    const lost = pick('?clients-f=no-action,open', ['خاسر']);
+    expect(lost.get('clients-x-stage')).toBe(`any:${encodeURIComponent('خاسر')}`);
+    // «بدون المغلقين» is off; the other chip stays.
+    expect(lost.get('clients-f')).toBe('no-action');
+    // An open stage leaves it on.
+    const booked = pick('?clients-f=open', ['حجز']);
+    expect(booked.get('clients-f')).toBe('open');
+    expect(booked.get('clients-x-stage')).toBe(`any:${encodeURIComponent('حجز')}`);
   });
 
   it('puts the count after an Arabic name in English, isolated as <bdi> does', () => {

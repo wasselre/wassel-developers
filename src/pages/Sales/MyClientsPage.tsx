@@ -749,6 +749,11 @@ export default function MyClientsPage() {
       MAIN_FIELDS.filter((k) => conditionIsActive(fields[k])).length + (prefs ? 1 : 0);
     if (filters.match === 'or' && combined(filters.fields, prefsBefore) <= 1 && combined(mainFields, prefsAfter) >= 2) list.setExtra('match', '');
     if (filters.preferences.match === 'or' && prefsBefore <= 1 && prefsAfter >= 2) list.setExtra('prefMatch', '');
+    // FF-BW-3: picking a closed stage («خاسر», «مغلق ناجح», …) asks for closed clients, so «بدون المغلقين» turns off
+    // rather than leave an empty list (as a chosen rep and «عملائي», BW-3).
+    if (key === 'stage' && next.op === 'any' && next.values.some((value) => CLOSED_STAGES.has(value.trim())) && list.filters.includes('open')) {
+      list.setFilters(list.filters.filter((filter) => filter !== 'open'));
+    }
   };
   // BW-3: a chosen rep and «عملائي» never apply together; choosing one clears the other.
   const setPerson = (value: string) => {

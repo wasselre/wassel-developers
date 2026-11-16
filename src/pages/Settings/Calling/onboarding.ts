@@ -2,7 +2,7 @@
 // Pure: the screen (HatifOnboarding.tsx) and its tests read this; the server state comes from
 // app_telephony_onboarding_status through /api/telephony/connection?flow=onboarding.
 
-export type OnboardingStep = 'details' | 'mobile_code' | 'email_code' | 'plan' | 'number' | 'payment' | 'contract' | 'webhook' | 'cancelled';
+export type OnboardingStep = 'details' | 'mobile_code' | 'email_code' | 'plan' | 'number' | 'payment' | 'contract' | 'webhook' | 'cancelled' | 'manual' | 'finished';
 
 export interface OnboardingView {
   id: string;
@@ -39,6 +39,8 @@ export interface OnboardingView {
   quote_total: number | null;
   payment_url: string | null;
   quote_expires_at: string | null;
+  earlier_quotes?: EarlierQuote[];
+  registration_expires_at?: string | null;
   paid: boolean;
   activation_url: string | null;
   number_status: number | null;
@@ -51,7 +53,9 @@ export interface OnboardingView {
   updated_at: string;
 }
 
-export interface OnboardingState { onboarding: OnboardingView | null; other_connection: boolean }
+export interface EarlierQuote { plan_name_ar: string; plan_name_en: string; phone_number: string | null; quote_total: number | null; payment_url: string | null; quote_expires_at: string | null }
+export interface OnboardingPrefill { company_name_ar?: string; company_name_en?: string; cr_number?: string; owner_name?: string; email?: string }
+export interface OnboardingState { onboarding: OnboardingView | null; other_connection: boolean; prefill?: OnboardingPrefill; partner_ready?: boolean }
 export interface HatifPlanOption { id: string; nameAr: string; nameEn: string; price: number; setupFee: number; billingCycleType: string; includedNumberChoices: string[] }
 export interface HatifNumberOption { id: string; number: string; type: string; region: string }
 
@@ -78,7 +82,7 @@ const WAITING_FOR_HATIF = new Set(['not_configured', 'no_agreement', 'access_not
 function currentKey(view: OnboardingView | null): StepKey {
   if (!view) return 'details';
   if (view.step === 'email_code' && view.email_verified && !view.key_saved) return 'key';
-  if (view.step === 'cancelled') return 'details';
+  if (view.step === 'cancelled' || view.step === 'manual' || view.step === 'finished') return 'details';
   return view.step;
 }
 
@@ -176,4 +180,15 @@ export function numberText(value: string | null, formatMobile: (value: string) =
   if (!value) return '';
   if (/^\+9661\d{8}$/.test(value)) { const local = `0${value.slice(4)}`; return `${local.slice(0, 3)} ${local.slice(3, 6)} ${local.slice(6)}`; }
   return formatMobile(value);
+}
+
+/** True once a time Hatif gave has passed (the registration or a payment link). */
+export function hasExpired(at: string | null | undefined, now = Date.now()): boolean {
+  const value = at ? Date.parse(at) : NaN;
+  return Number.isFinite(value) && value <= now;
+}
+
+/** What a person gives support when a step needs help: no personal data, just where and what. */
+export function supportReference(view: Pick<OnboardingView, 'id' | 'last_error'>): string {
+  return `HATIF-${view.id.slice(0, 8).toUpperCase()}-${(view.last_error ?? 'none').toUpperCase()}`;
 }

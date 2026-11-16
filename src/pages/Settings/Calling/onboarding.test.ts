@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { currentStep, failureText, numberText, stepStates, type OnboardingView } from './onboarding';
+import { currentStep, failureText, hasExpired, numberText, stepStates, supportReference, type OnboardingView } from './onboarding';
 
 const base = { step: 'details', mobile_verified: false, email_verified: false, key_saved: false, needs_help: false, last_error: null } as unknown as OnboardingView;
 const view = (patch: Partial<OnboardingView>) => ({ ...base, ...patch }) as OnboardingView;
@@ -35,5 +35,12 @@ describe('Hatif onboarding steps', () => {
     expect(numberText('+966110000001', v => v)).toBe('011 000 0001');
     expect(numberText('+966500000001', () => '050 000 0001')).toBe('050 000 0001');
     expect(numberText(null, v => v)).toBe('');
+  });
+
+  it('works out expiry from Hatif\'s own times and gives support a reference without personal data', () => {
+    expect(hasExpired('2000-01-01T00:00:00Z')).toBe(true);
+    expect(hasExpired(new Date(Date.now() + 60_000).toISOString())).toBe(false);
+    expect(hasExpired(null)).toBe(false);
+    expect(supportReference({ id: '1a2b3c4d-0000-4000-8000-000000000000', last_error: 'unavailable' })).toBe('HATIF-1A2B3C4D-UNAVAILABLE');
   });
 });

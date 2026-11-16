@@ -50,6 +50,33 @@ const call = async (deps: OnboardingDependencies, body: Record<string, unknown>)
 beforeEach(() => vi.restoreAllMocks());
 
 describe('Hatif onboarding endpoint', () => {
+  it('counts a payment on an earlier link, restarts an expired registration and lets the person continue by hand', async () => {
+    const partner = createFakeHatifPartner();
+    const { deps, applied, handles } = setup(partner);
+    await call(deps, { action: 'register', ...details, mobile: '+966500000001', terms_accepted: true });
+    Object.assign(handles, { mobile: '+966500000001' });
+    const firstRegistration = handles.registration_id;
+    expect((await call(deps, { action: 'restart' })).status).toBe(200);
+    expect(handles.registration_id).not.toBe(firstRegistration);
+    expect(applied.at(-1)!.payload).toMatchObject({ terms_accepted: true, mobile: '+966500000001' });
+    await call(deps, { action: 'verify_mobile_code', code: FAKE_CODE });
+    await call(deps, { action: 'verify_email_code', code: FAKE_CODE });
+    const plans = (await call(deps, { action: 'plans' })).body.plans as Array<{ id: string }>;
+    await call(deps, { action: 'choose_plan', plan_id: plans[0]!.id });
+    const number = ((await call(deps, { action: 'numbers', number_type: 'MobileNumber' })).body.numbers as Array<{ id: string }>)[0]!;
+    await call(deps, { action: 'choose_number', phone_number_id: number.id, number_type: 'MobileNumber' });
+    const first = String(applied.filter(a => a.action === 'quote_created').at(-1)!.payload.quote_id);
+    await call(deps, { action: 'choose_plan', plan_id: plans[1]!.id });
+    await call(deps, { action: 'create_payment_link' });
+    Object.assign(handles, { earlier_quote_ids: [first] });
+    partner.pay(first);
+    await call(deps, { action: 'check_payment' });
+    expect(applied.filter(a => a.action === 'quote_status').at(-1)!.payload).toMatchObject({ quote_id: first, paid: true });
+    expect((await call(deps, { action: 'abandon' })).status).toBe(200);
+    expect(applied.at(-1)!.action).toBe('abandon');
+  });
+
+
   it('answers as a switched-off capability while the onboarding switch is off', async () => {
     const { deps, serviceRpc } = setup();
     const response = await onboardingRoute(post({ action: 'status' }), deps);
@@ -67,16 +94,25 @@ describe('Hatif onboarding endpoint', () => {
     expect(serviceRpc).not.toHaveBeenCalled();
   });
 
-  it('checks the one permission each action needs', async () => {
+  it('needs calls.connection_manage first, then the one step permission each action needs', async () => {
     const { deps } = setup();
-    const seen: Record<string, unknown> = {};
-    deps.requirePermission = vi.fn(async (_req, needs) => { seen[String(needs.map(n => n[1]))] = true; throw new AuthError(403, 'Workspace permission required.'); });
-    for (const action of ['register', 'verify_mobile_code', 'choose_plan', 'create_payment_link', 'choose_number', 'contract_link', 'check_contract']) {
-      expect((await call(deps, { action })).status).toBe(403);
-    }
-    expect(Object.keys(seen).sort()).toEqual(['calls.connection_manage.hatif_contract', 'calls.connection_manage.hatif_number', 'calls.connection_manage.hatif_plan', 'calls.connection_manage.hatif_register']);
-    await call(deps, { action: 'status' });
-    expect(Object.keys(seen)).toContain('calls.connection_manage.hatif_register,calls.connection_manage.hatif_plan,calls.connection_manage.hatif_number,calls.connection_manage.hatif_contract,calls.connection_manage');
+    const seen: string[][] = [];
+    deps.requirePermission = vi.fn(async (_req, needs) => { seen.push(needs.map(n => n[1])); });
+    const keysFor = async (action: string) => { seen.length = 0; await call(deps, { action }); return seen.map(n => n.join(',')); };
+    const any = 'calls.connection_manage.hatif_register,calls.connection_manage.hatif_plan,calls.connection_manage.hatif_number,calls.connection_manage.hatif_contract';
+    expect(await keysFor('status')).toEqual(['calls.connection_manage', any]);
+    expect(await keysFor('check_payment')).toEqual(['calls.connection_manage', any]);
+    expect((await keysFor('choose_plan'))).toEqual(['calls.connection_manage', 'calls.connection_manage.hatif_plan']);
+    expect((await keysFor('choose_number'))).toEqual(['calls.connection_manage', 'calls.connection_manage.hatif_number']);
+    expect((await keysFor('contract_link'))).toEqual(['calls.connection_manage', 'calls.connection_manage.hatif_contract']);
+    expect((await keysFor('abandon'))).toEqual(['calls.connection_manage', 'calls.connection_manage.hatif_register']);
+  });
+
+  it('refuses a step permission without the parent calls.connection_manage, before any database work', async () => {
+    const { deps, serviceRpc } = setup();
+    deps.requirePermission = vi.fn(async (_req, needs) => { if (needs.some(n => n[1] === 'calls.connection_manage')) throw new AuthError(403, 'Workspace permission required.'); });
+    expect((await call(deps, { action: 'choose_plan', plan_id: '00000000-0000-4000-9000-000000000011' })).status).toBe(403);
+    expect(serviceRpc).not.toHaveBeenCalled();
   });
 
   it('says "waiting for Hatif" while there is no partner key', async () => {
@@ -115,7 +151,7 @@ describe('Hatif onboarding endpoint', () => {
     const numbers = await call(deps, { action: 'numbers', number_type: 'FixedNumber', region: 'Riyadh' });
     const number = (numbers.body.numbers as Array<{ id: string }>)[0]!;
     expect((await call(deps, { action: 'choose_number', phone_number_id: number.id, number_type: 'FixedNumber', region: 'Riyadh' })).status).toBe(200);
-    expect((await call(deps, { action: 'create_payment_link' })).status).toBe(200);
+    // Choosing the number makes the payment link at once (BW-9).
     const quote = applied.find(a => a.action === 'quote_created')!.payload;
     expect(String(quote.payment_url)).toMatch(/^https:/);
     expect((await call(deps, { action: 'check_payment' })).body.state).toBeTruthy();
@@ -123,7 +159,8 @@ describe('Hatif onboarding endpoint', () => {
     partner.pay();
     await call(deps, { action: 'check_payment' });
     expect(applied.filter(a => a.action === 'quote_status').at(-1)!.payload.paid).toBe(true);
-    await call(deps, { action: 'contract_link' });
+    // The contract link follows the payment by itself (BW-9).
+    expect(applied.at(-1)!.action).toBe('activation_link');
     partner.signContract();
     await call(deps, { action: 'check_contract' });
     expect(applied.at(-1)).toMatchObject({ action: 'contract_status', payload: { number_status: 6 } });

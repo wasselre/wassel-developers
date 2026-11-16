@@ -9,7 +9,7 @@ const migration = suffix => {
   assert.ok(name, `migration ${suffix}`);
   return readFileSync('supabase/migrations/' + name, 'utf8');
 };
-const CALLING = ['_telephony_connections.sql','_maqsam_per_company.sql','_hatif_calls.sql','_calling_settings_health.sql','_calling_wallet.sql','_calling_fix_round_1.sql','_calling_live_periods.sql','_calling_retry_parking.sql','_calling_hatif_onboarding.sql'];
+const CALLING = ['_telephony_connections.sql','_maqsam_per_company.sql','_hatif_calls.sql','_calling_settings_health.sql','_calling_wallet.sql','_calling_fix_round_1.sql','_calling_live_periods.sql','_calling_retry_parking.sql','_calling_hatif_onboarding.sql','_calling_hatif_onboarding_round1.sql'];
 async function load(db, suffix) {
   const sql = migration(suffix);
   try { await db.exec(sql); }
@@ -103,7 +103,7 @@ try {
   pass('four bilingual Technical permissions are seeded only to roles holding calls.connection_manage');
 
   await refused(() => status(PEOPLE.agent), /Permission required/);
-  assert.deepEqual(await status(PEOPLE.other), { onboarding: null, other_connection: false });
+  assert.deepEqual({ ...(await status(PEOPLE.other)), prefill: undefined }, { onboarding: null, other_connection: false, prefill: undefined });
   await as(PEOPLE.other);
   await refused(() => db.query('SELECT * FROM public.app_telephony_onboarding'), /permission denied/);
   await refused(() => db.query(`SELECT public.app_telephony_onboarding_apply($1,'cancel','{}')`, [PEOPLE.other]), /permission denied/);
@@ -159,7 +159,7 @@ try {
   await refused(() => apply('quote_created', { quote_id: QUOTE, status: 'Pending', amount: 299000, vat_amount: 44850, total_amount: 343850, payment_url: 'http://pay.example.invalid/q' }), /check constraint|violates/);
   view = await apply('quote_created', { quote_id: QUOTE, status: 'Pending', amount: 299000, vat_amount: 44850, total_amount: 343850, payment_url: 'https://pay.example.invalid/q', expires_at: '2026-11-23T10:00:00Z' });
   assert.equal(view.onboarding.payment_url, 'https://pay.example.invalid/q');
-  await refused(() => apply('quote_status', { quote_id: PLAN, status: 'Paid', paid: true }), /not the current payment link/);
+  await refused(() => apply('quote_status', { quote_id: PLAN, status: 'Paid', paid: true }), /not a payment link of this onboarding/);
   view = await apply('quote_status', { quote_id: QUOTE, status: 'Pending', paid: false });
   assert.equal(view.onboarding.step, 'payment');
   view = await apply('plan_chosen', { plan_id: PLAN, plan_name_ar: 'المؤسس', plan_name_en: 'Builder', plan_price: 299000, plan_setup_fee: 0, billing_cycle: 'Monthly' });
@@ -185,7 +185,63 @@ try {
   await refused(() => apply('cancel'), /cannot be cancelled/);
   pass('each step checks its own permission; contract 5 → 6 hands over to the webhook step; 2 marks the number active');
 
-  await db.query(`UPDATE public.app_telephony_onboarding SET step='cancelled'`);
+  // BW-3: a step permission without the parent calls.connection_manage opens nothing.
+  await db.query(`DELETE FROM public.app_workspace_role_permissions WHERE role_id=$1 AND permission_key='calls.connection_manage'`, [role]);
+  await refused(() => apply('contract_status', { number_status: 2 }), /calls\.connection_manage and/);
+  await refused(() => status(PEOPLE.other), /Permission required/);
+  await db.query(`INSERT INTO public.app_workspace_role_permissions VALUES($1,'calls.connection_manage','all')`, [role]);
+  pass('every action and the status read need calls.connection_manage as well as the step permission');
+
+  // BW-6: a removed connection finishes the card and allows a new onboarding.
+  const finishedConnection = view.onboarding.connection_id;
+  await db.query(`UPDATE public.app_telephony_connections SET status='archived' WHERE id=$1`, [finishedConnection]);
+  view = await status(PEOPLE.other);
+  assert.deepEqual([view.onboarding, view.other_connection], [null, false]);
+  assert.equal((await one(`SELECT step FROM public.app_telephony_onboarding WHERE connection_id=$1`, [finishedConnection])).step, 'finished');
+  await refused(() => apply('registered', { ...DETAILS, cr_number: '12345', mobile: '+966500000002', terms_accepted: true, registration_id: REG }), /10-digit/);
+  view = await apply('registered', { ...DETAILS, mobile: '+966500000002', terms_accepted: true, registration_id: REG });
+  assert.equal(view.onboarding.step, 'mobile_code');
+  pass('removing the connection finishes the card; a new onboarding may start; the CR number is 10 digits');
+
+  // BW-1: before the account exists, cancel; after the key is saved, continue by hand and keep the key.
+  await refused(() => apply('abandon'), /cancel instead/);
+  await apply('cancel');
+  assert.equal((await status(PEOPLE.other)).onboarding, null);
+  await apply('registered', { ...DETAILS, mobile: '+966500000003', terms_accepted: true, registration_id: REG });
+  await apply('mobile_verified'); await apply('email_code_sent', { requires_email_verification: false });
+  view = await apply('completed', { workspace_id: WS, client_id: 'synthetic-client-0099', client_secret: SECRET });
+  const kept = view.onboarding.connection_id;
+  view = await apply('abandon');
+  assert.equal(view.onboarding, null);
+  assert.equal((await one(`SELECT status, credentials_saved FROM public.app_telephony_connections WHERE id=$1`, [kept])).credentials_saved, true);
+  assert.equal((await one(`SELECT secret FROM vault.secrets WHERE name=$1`, [`telephony/${kept}/client_secret`])).secret, SECRET);
+  pass('cancel before the account exists; "continue by hand" afterwards keeps the draft connection and its Vault key');
+
+  // BW-2: an earlier unpaid link stays payable; paying it wins and restores its plan and number.
+  await db.query(`UPDATE public.app_telephony_connections SET status='archived' WHERE id=$1`, [kept]);
+  await apply('registered', { ...DETAILS, mobile: '+966500000004', terms_accepted: true, registration_id: REG });
+  await apply('mobile_verified'); await apply('email_code_sent', { requires_email_verification: false });
+  await apply('completed', { workspace_id: WS, client_id: 'synthetic-client-0100', client_secret: SECRET });
+  await apply('plan_chosen', { plan_id: PLAN, plan_name_ar: 'المؤسس', plan_name_en: 'Builder', plan_price: 299000, plan_setup_fee: 0, billing_cycle: 'Monthly' });
+  await apply('number_chosen', { phone_number_id: NUMBER, phone_number: '+966112345678', number_type: 'FixedNumber', number_region: 'Riyadh' });
+  await apply('quote_created', { quote_id: QUOTE, status: 'Pending', amount: 299000, vat_amount: 44850, total_amount: 343850, payment_url: 'https://pay.example.invalid/first', expires_at: '2026-11-23T10:00:00Z' });
+  const SECOND_PLAN = '7fa85f64-5717-4562-b3fc-2c963f66afb0', SECOND_QUOTE = '9fa85f64-5717-4562-b3fc-2c963f66afb1';
+  view = await apply('plan_chosen', { plan_id: SECOND_PLAN, plan_name_ar: 'النمو', plan_name_en: 'Growth', plan_price: 599000, plan_setup_fee: 0, billing_cycle: 'Monthly' });
+  assert.equal(view.onboarding.earlier_quotes.length, 1);
+  assert.equal(view.onboarding.earlier_quotes[0].payment_url, 'https://pay.example.invalid/first');
+  await apply('quote_created', { quote_id: SECOND_QUOTE, status: 'Pending', amount: 599000, vat_amount: 89850, total_amount: 688850, payment_url: 'https://pay.example.invalid/second', expires_at: '2026-11-23T10:00:00Z' });
+  await refused(() => apply('quote_status', { quote_id: '9fa85f64-5717-4562-b3fc-2c963f66afff', status: 'Paid', paid: true }), /not a payment link/);
+  view = await apply('quote_status', { quote_id: QUOTE, status: 'Paid', paid: true });
+  assert.deepEqual([view.onboarding.step, view.onboarding.plan_name_en, view.onboarding.quote_total, view.onboarding.payment_url], ['contract', 'Builder', 343850, 'https://pay.example.invalid/first']);
+  pass('changing the plan keeps the earlier unpaid link; a payment on it wins with its own plan, number and amount');
+
+  view = await status(PEOPLE.other);
+  assert.equal(view.prefill.email, 'other@example.test');
+  pass('the status read carries a prefill for the details form');
+
+  await db.query(`UPDATE public.app_telephony_onboarding SET step='cancelled' WHERE step NOT IN ('finished','manual')`);
+  await db.query(`UPDATE public.app_telephony_connections SET status='archived' WHERE status<>'archived'`);
+  await db.query(`UPDATE public.app_telephony_connections SET status='draft' WHERE id=$1`, [kept]);
   view = await status(PEOPLE.other);
   assert.equal(view.other_connection, true);
   await refused(() => apply('registered', { ...DETAILS, mobile: '+966500000009', terms_accepted: true, registration_id: REG }), /already exists/);

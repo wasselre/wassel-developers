@@ -17,6 +17,8 @@ const id = (n: number) => `00000000-0000-4000-9000-${String(n).padStart(12, '0')
 export interface FakeHatifPartner extends HatifPartnerApi {
   /** Simulates the customer paying on Hatif's page. */
   pay(quoteId?: string): void;
+  /** Lets an unpaid quote run out. */
+  expire(quoteId?: string): void;
   /** Simulates the customer signing the contract (5 → 6), then Hatif's review finishing (6 → 2). */
   signContract(): void;
   finishReview(): void;
@@ -128,6 +130,7 @@ export function createFakeHatifPartner(options: FakeHatifPartnerOptions = {}): F
     async activationLink(key) {
       gate('activationLink'); ownKey(key);
       const paid = [...quotes.values()].some(q => q.status === 'Paid');
+      if (paid && numberStatus === null) numberStatus = 5;
       if (!paid) throw new HatifPartnerError('trial_no_contract', 409, 'Voxa:TrialWorkspaceHasNoActivationLink');
       numberStatus ??= 5;
       return 'https://activate.example.invalid/ar/activate/sample';
@@ -138,6 +141,9 @@ export function createFakeHatifPartner(options: FakeHatifPartnerOptions = {}): F
     },
     pay(quoteId) {
       for (const quote of quotes.values()) if (!quoteId || quote.id === quoteId) quote.status = 'Paid';
+    },
+    expire(quoteId) {
+      for (const quote of quotes.values()) if ((!quoteId || quote.id === quoteId) && quote.status !== 'Paid') quote.expiresAt = new Date(now() - 60_000).toISOString();
     },
     signContract() { numberStatus = 6; },
     finishReview() { numberStatus = 2; },

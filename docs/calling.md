@@ -157,7 +157,7 @@ The guarded daily job sums active recording bytes and records **bytes/GiB divide
 - the quote `status` words that mean paid (`paid`, `completed`, `succeeded`, `success`, any case);
 - how a customer "grants the partner access" (we show "waiting for Hatif" on `Voxa:Partners:AccessNotGranted`);
 - that error bodies carry the `Voxa:…` code as text;
-- the address of Hatif's terms of service (the screen links `https://hatif.io`).
+- the address of Hatif's terms of service (the screen links `https://hatif.io`). Further open questions: `docs/calling/providers/hatif.md` §9.6.
 
 **Flow.** Settings → Calling offers «افتح حساب هاتف» to a company with no phone connection. The steps, all resumable after a reload because the state is the company's own `app_telephony_onboarding` row:
 
@@ -176,6 +176,17 @@ The guarded daily job sums active recording bytes and records **bytes/GiB divide
 **Server and database.** `POST /api/telephony/connection?flow=onboarding` (`onboardingRoute` in `api/_lib/telephony/onboarding.ts`) checks the onboarding switch, then requires the `calling` module, then the one permission each action needs (`requirePermission`), then calls the adapter, then records the result through `app_telephony_onboarding_apply(p_actor, …)`, which checks the actor's own permission for that action again and enforces the step order. Browsers read only `app_telephony_onboarding_status()`; the table, the writer and `app_telephony_onboarding_handles()` are service-only. One open onboarding per company; a company that already has an open phone connection cannot start one.
 
 **Egress stays closed.** The partner paths are in no live allowlist: `permitsTelephony` covers only the workspace paths, and the reviewed `permitsHatifPartner` (`api/_lib/telephony/hatifPartner.ts`) is deliberately not wired into `api/_lib/networkIsolation.ts`. Even wired, it refuses unless the config switch and `HATIF_PARTNER_ENABLED=true` are both on.
+
+**Review round 1 (migration `20261116200100_calling_hatif_onboarding_round1.sql`).**
+- Every action needs `calls.connection_manage` **and** its step permission, at the endpoint and in SQL; refreshing payment or contract status needs the parent and any one step permission.
+- A way out at every step: before the account exists «التوقف والبدء من جديد» (cancel); afterwards «التوقف هنا والمتابعة يدوياً» (`abandon`, with a confirmation) ends the card, keeps the draft connection and its Vault key, and hands over to the manual wizard. An expired registration restarts from the saved details («إعادة إرسال رمز الجوال»).
+- Changing the plan or number after a payment link exists keeps that earlier unpaid link (up to 10, `earlier_quotes`); the screen warns first and offers «الإبقاء على الباقة الحالية» / «الإبقاء على الرقم الحالي». A payment on any kept link wins and sets its own plan, number and amount.
+- Choosing the number makes the payment link at once; a detected payment fetches the contract link at once; the buttons remain only as retries. The link's expiry is shown («ينتهي الرابط …») and worked out on screen.
+- The card finishes by itself when its connection goes live or is removed (trigger `telephony_onboarding_connection_done`), and a new onboarding may start after a removal. After the contract it shrinks to one line and keeps reading the number status until it is active.
+- The details form starts from the company profile (legal or display name, a 10-digit CR number) and the signed-in person; the CR number must be 10 digits. "Waiting for Hatif" shows before anything is sent (`partner_ready` in the status answer). "Needs help" offers a support reference (`HATIF-<id>-<error>`, no personal data). A wrong or too-frequent code is shown at the code box and the typed code is kept.
+- Not done: notifying plan-permission holders when a register-only person finishes their part.
+
+**Questions for Hatif and owner decisions** are listed in `docs/calling/providers/hatif.md` §9.6–9.7 (existing customers, quote voiding and double payment, registration expiry, terms on the owner's behalf, owner sign-in, the full number status list, refunds and invoices, sandbox, limits and 403 codes; discount, revenue share, consent).
 
 **Activation checklist (owner and Hatif):** the partner agreement in force; a partner key in server env; Hatif's answers to every ASSUMED line above; `industryCode`; wire `permitsHatifPartner` into `networkIsolation.ts`; switch `partnerOnboarding.enabled` and `telephony.enabled` on in a reviewed capability change; a first live registration with an owner-approved mobile and email and no payment.
 
@@ -200,7 +211,7 @@ In Hatif waiting, **Simulate the first test call** signs the full synthetic Call
 
 ### Onboarding preview
 
-Open <http://localhost:5212/calling-onboarding-preview.html> (any free port). It renders the real Calling page with the onboarding against the fake Hatif partner (codes are always `1234`); nothing leaves the browser. `?state=` accepts `none`, `details`, `mobile_code`, `email_refused`, `email_code`, `no_agreement`, `plan`, `number`, `payment_new`, `payment`, `payment_expired`, `contract_new`, `contract`, `review`, `active`, `needs_help`, `waiting` and `other_connection`; `?role=register_only` shows the later steps shut with their reason; `?lang=en`. The toolbar simulates payment, signing and the end of Hatif's review. `node scripts/product/rendered/calling-onboarding.mjs` walks the whole flow at 360, 390 and 1366 px in Arabic and English.
+Open <http://localhost:5212/calling-onboarding-preview.html> (any free port). It renders the real Calling page with the onboarding against the fake Hatif partner (codes are always `1234`); nothing leaves the browser. `?state=` accepts `none`, `details`, `mobile_code`, `registration_expired`, `email_refused`, `email_code`, `no_agreement`, `plan`, `number`, `payment_new`, `payment`, `payment_expired`, `payment_earlier`, `contract_new`, `contract`, `review`, `active`, `needs_help`, `waiting` and `other_connection`; `?role=register_only` shows the later steps shut with their reason; `?lang=en`. The toolbar simulates payment, signing and the end of Hatif's review. `node scripts/product/rendered/calling-onboarding.mjs` walks the whole flow at 360, 390 and 1366 px in Arabic and English.
 
 ## Verification and remaining live work
 

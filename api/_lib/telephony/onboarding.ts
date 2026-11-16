@@ -39,17 +39,20 @@ const REGISTER: Need = ['technical', 'calls.connection_manage.hatif_register'];
 const PLAN: Need = ['technical', 'calls.connection_manage.hatif_plan'];
 const NUMBER: Need = ['technical', 'calls.connection_manage.hatif_number'];
 const CONTRACT: Need = ['technical', 'calls.connection_manage.hatif_contract'];
+/** Every action needs the parent permission AND its step permission (review BW-3); reads take any step permission. */
+const PARENT: Need = ['technical', 'calls.connection_manage'];
+const ANY_STEP: readonly Need[] = [REGISTER, PLAN, NUMBER, CONTRACT];
 const ACTIONS: Record<string, readonly Need[]> = {
-  status: [REGISTER, PLAN, NUMBER, CONTRACT, ['technical', 'calls.connection_manage']],
-  register: [REGISTER], update_details: [REGISTER], resend_mobile_code: [REGISTER], verify_mobile_code: [REGISTER],
-  send_email_code: [REGISTER], verify_email_code: [REGISTER], complete: [REGISTER], cancel: [REGISTER],
-  plans: [PLAN], choose_plan: [PLAN], create_payment_link: [PLAN], check_payment: [PLAN],
+  status: ANY_STEP, check_payment: ANY_STEP, check_contract: ANY_STEP,
+  register: [REGISTER], restart: [REGISTER], update_details: [REGISTER], resend_mobile_code: [REGISTER], verify_mobile_code: [REGISTER],
+  send_email_code: [REGISTER], verify_email_code: [REGISTER], complete: [REGISTER], cancel: [REGISTER], abandon: [REGISTER],
+  plans: [PLAN], choose_plan: [PLAN], create_payment_link: [PLAN],
   numbers: [NUMBER], choose_number: [NUMBER],
-  contract_link: [CONTRACT], check_contract: [CONTRACT],
+  contract_link: [CONTRACT],
 };
 /** The SQL action each browser action is recorded under when Hatif refuses it. */
 const RECORDED_AS: Record<string, string> = {
-  register: 'registered', update_details: 'details_updated', resend_mobile_code: 'mobile_code_sent', verify_mobile_code: 'mobile_verified',
+  register: 'registered', restart: 'registered', update_details: 'details_updated', resend_mobile_code: 'mobile_code_sent', verify_mobile_code: 'mobile_verified',
   send_email_code: 'email_code_sent', verify_email_code: 'email_verified', complete: 'completed', plans: 'plan_chosen', choose_plan: 'plan_chosen',
   create_payment_link: 'quote_created', check_payment: 'quote_status', numbers: 'number_chosen', choose_number: 'number_chosen',
   contract_link: 'activation_link', check_contract: 'contract_status',
@@ -62,7 +65,7 @@ class InputError extends Error {}
 type Handles = {
   step: string; registration_id: string | null; connection_id: string | null; quote_id: string | null; plan_id: string | null;
   phone_number_id: string | null; mobile: string | null; company_name_ar: string; company_name_en: string; cr_number: string | null;
-  business_size: number | null; owner_name: string; email: string;
+  business_size: number | null; owner_name: string; email: string; earlier_quote_ids?: string[]; paid?: boolean; activation_url?: string | null;
 } | null;
 
 async function rpc<T>(db: RpcClient, name: string, args: Record<string, unknown>): Promise<T> {
@@ -120,9 +123,14 @@ export async function onboardingAction(req: Request, deps: OnboardingDependencie
   let service: RpcClient | null = null;
   let actor: string | null = null;
   try {
+    await deps.requirePermission(req, [PARENT]);
     await deps.requirePermission(req, needs);
     const caller = deps.caller(req);
-    if (action === 'status') return respond({ state: await rpc(caller, 'app_telephony_onboarding_status', {}) });
+    if (action === 'status') {
+      // partner_ready tells the screen up front that Hatif's side is not set up yet ("waiting for Hatif").
+      const state = await rpc<Record<string, unknown>>(caller, 'app_telephony_onboarding_status', {});
+      return respond({ state: { ...state, partner_ready: deps.partner() !== null } });
+    }
     service = deps.service();
     if (!service) return jsonError(503, 'Phone onboarding service is unavailable.');
     actor = await rpc<string | null>(caller, 'app_telephony_actor_id', {});
@@ -132,6 +140,8 @@ export async function onboardingAction(req: Request, deps: OnboardingDependencie
     const handles = await rpc<Handles>(db, 'app_telephony_onboarding_handles', {});
 
     if (action === 'cancel') return respond({ state: await apply('cancel') });
+    // The account exists: leave the card and continue by hand; the draft connection and its key stay (BW-1).
+    if (action === 'abandon') return respond({ state: await apply('abandon') });
 
     const partner = deps.partner();
     if (!partner) throw new HatifPartnerError('not_configured');
@@ -159,6 +169,13 @@ export async function onboardingAction(req: Request, deps: OnboardingDependencie
         if (body.terms_accepted !== true) throw new InputError('terms');
         const started = await partner.createRegistration({ ...d, mobileNumber: mobile, agreedToTermsOfService: true });
         return respond({ state: await apply('registered', { ...detailsPayload(d), mobile, terms_accepted: true, registration_id: started.registrationId, expires_at: started.expiresAt }) });
+      }
+      case 'restart': {
+        // An expired registration starts again from the saved details; the owner already accepted Hatif's terms.
+        if (!handles?.mobile || !['details', 'mobile_code', 'email_code'].includes(handles.step)) throw new AuthError(409, 'That step is not open right now. Reload the page.');
+        const d = storedDetails(handles);
+        const started = await partner.createRegistration({ ...d, mobileNumber: handles.mobile, agreedToTermsOfService: true });
+        return respond({ state: await apply('registered', { ...detailsPayload(d), mobile: handles.mobile, terms_accepted: true, registration_id: started.registrationId, expires_at: started.expiresAt }) });
       }
       case 'update_details': {
         const d = details(body);
@@ -217,7 +234,20 @@ export async function onboardingAction(req: Request, deps: OnboardingDependencie
         if (!type || !id || (type === 'FixedNumber' && !region)) throw new InputError('number');
         const number = (await partner.availableNumbers(await workspaceKey(), type, type === 'FixedNumber' ? region : null)).find(n => n.id === id);
         if (!number) throw new HatifPartnerError('number_unavailable');
-        return respond({ state: await apply('number_chosen', { phone_number_id: number.id, phone_number: number.number, number_type: type, number_region: type === 'FixedNumber' ? region : null }) });
+        const chosen = await apply('number_chosen', { phone_number_id: number.id, phone_number: number.number, number_type: type, number_region: type === 'FixedNumber' ? region : null });
+        // The payment link is made at once with the number in it (BW-9). If that fails (Hatif, or no plan permission),
+        // the number stays chosen and the payment step offers «إنشاء رابط الدفع» to try again.
+        if (!handles?.plan_id) return respond({ state: chosen });
+        try {
+          const quote = await partner.createQuote(await workspaceKey(), { planId: handles.plan_id, phoneNumberId: number.id, expirationDays: telephony.partnerOnboarding.quoteExpirationDays });
+          return respond({ state: await apply('quote_created', {
+            quote_id: quote.id, status: quote.status, amount: quote.amount, vat_amount: quote.vatAmount, total_amount: quote.totalAmount, payment_url: quote.paymentUrl, expires_at: quote.expiresAt,
+          }) });
+        } catch (error) {
+          const code: HatifPartnerFailure = error instanceof HatifPartnerError ? error.code : 'unavailable';
+          console.error(JSON.stringify({ event: 'telephony_onboarding_failed', action: 'create_payment_link', code }));
+          return respond({ state: chosen, link_failed: code });
+        }
       }
       case 'create_payment_link': {
         if (!handles?.plan_id) throw new AuthError(409, 'That step is not open right now. Reload the page.');
@@ -227,10 +257,21 @@ export async function onboardingAction(req: Request, deps: OnboardingDependencie
         }) });
       }
       case 'check_payment': {
-        if (!handles?.quote_id) throw new AuthError(409, 'That step is not open right now. Reload the page.');
-        const quote = await partner.quote(await workspaceKey(), handles.quote_id);
-        const state = await apply('quote_status', { quote_id: quote.id, status: quote.status, paid: quotePaid(quote) });
-        return respond({ state, expired: quoteExpired(quote) });
+        if (!handles?.quote_id && !handles?.earlier_quote_ids?.length) throw new AuthError(409, 'That step is not open right now. Reload the page.');
+        const key = await workspaceKey();
+        // The current link and every earlier unpaid one: a payment on any of them counts (BW-2).
+        let state: unknown = null, expired = false;
+        for (const id of [handles!.quote_id, ...(handles!.earlier_quote_ids ?? [])].filter((x): x is string => !!x)) {
+          const quote = await partner.quote(key, id);
+          if (id === handles!.quote_id) expired = quoteExpired(quote);
+          if (quotePaid(quote) || id === handles!.quote_id) state = await apply('quote_status', { quote_id: quote.id, status: quote.status, paid: quotePaid(quote) });
+          if (quotePaid(quote)) {
+            // The contract link follows at once (BW-9); if Hatif is not ready yet the contract step offers a retry.
+            try { state = await apply('activation_link', { url: await partner.activationLink(key) }); } catch { /* the contract button retries */ }
+            return respond({ state, expired: false });
+          }
+        }
+        return respond({ state, expired });
       }
       case 'contract_link': {
         const url = await partner.activationLink(await workspaceKey());

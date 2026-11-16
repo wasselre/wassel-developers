@@ -363,3 +363,23 @@ Wassel never sees or takes card details: the customer pays on Hatif's own `payme
 
 - The post-call webhook URL and each channel's signing key (§3.6): no API yet. After the contract, the existing Settings → Calling wizard guides the person through it.
 - Users and agents: no API.
+
+### 9.6 Questions for Hatif before activation (S6 review round 1)
+
+None of these is answered by the published reference. Until each is answered, the code keeps the ASSUMED behaviour above.
+
+1. **Existing Hatif customers.** `verify-mobile` returns `hasExistingUser`. Does `complete` then attach a new workspace to that person's account, or the existing workspace, and can a partner register on behalf of an existing customer at all? Meanwhile an existing customer connects through the manual wizard ("I already have Hatif").
+2. **Quotes.** Can a partner void or cancel an unpaid quote? Is a `phoneNumberId` reserved by one quote released when another quote is made? What happens if the customer pays two quotes (double payment, refund)? Wassel keeps earlier unpaid links and counts a payment on any of them.
+3. **Registration expiry.** What `expiresAt` on a registration means: do codes stop, does the registration vanish (404), and does `POST /registrations` with the same mobile restart it? Wassel restarts from the saved details.
+4. **Terms of service.** May a partner set `agreedToTermsOfService` for the owner, on the owner's tick in Wassel? The real terms URL and version, and what proof of acceptance Hatif wants kept.
+5. **Owner sign-in.** How the owner first signs in to the Hatif dashboard after a partner registration (WhatsApp code, "forgot password"), and whether Wassel should say so on screen.
+6. **Number status.** The full `phoneNumberStatus` list, including rejection, and from when a channel id exists for a number bought through a quote.
+7. **Refunds and invoices.** Refund if the contract is never signed or the number is rejected; who issues the tax invoice; whether Hatif needs the customer's VAT number.
+8. **Sandbox.** A test mode or sandbox partner key, so the flow can be proven without real spend.
+9. **Limits and tokens.** Rate limits per partner and per workspace, partner token lifetime, and the exact `403` codes on every partner call (for the plain-words mapping).
+
+### 9.7 Owner decisions (not for Hatif)
+
+- The discount rate to offer (`discountPercentage`, up to `maxDiscountRate`); Wassel sends none today.
+- The revenue share Wassel accepts.
+- Consent: Wassel sends the owner's name, email and mobile (and the company's CR number) to Hatif. Decide the wording the client agrees to and where it is recorded.

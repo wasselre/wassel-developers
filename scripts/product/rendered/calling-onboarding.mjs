@@ -26,15 +26,17 @@ const SOURCE = '/src/dev/callingOnboardingPreview.tsx';
 const T = {
   ar: { english: null, offer: 'افتح حساب هاتف', companyAr: 'اسم الشركة بالعربية', owner: 'اسم صاحب الحساب', email: 'بريد صاحب الحساب', mobile: 'جوال صاحب الحساب',
     size: '10 إلى 50', sendMobile: 'إرسال رمز الجوال', termsError: 'لا يفتح هاتف الحساب قبل الموافقة على شروطه.', code: 'الرمز', confirmMobile: 'تأكيد رمز الجوال',
-    wrongCode: 'الرمز غير صحيح', confirmEmail: 'تأكيد رمز البريد وإنشاء الحساب', step2: 'الخطوة 2 من 9', choosePlan: 'اختيار هذه الباقة', showNumbers: 'عرض الأرقام المتاحة',
-    chooseNumber: 'اختيار هذا الرقم', makeLink: 'إنشاء رابط الدفع', pay: 'ادفع في صفحة هاتف', simulatePay: 'محاكاة الدفع', contractLink: 'تجهيز رابط العقد',
+    wrongCode: 'الرمز غير صحيح', confirmEmail: 'تأكيد الرمز وإنشاء الحساب', step2: 'الخطوة 2 من 9', choosePlan: 'اختيار هذه الباقة',
+    chooseNumber: 'اختيار هذا الرقم', makeNewLink: 'إنشاء رابط دفع جديد', earlier: 'روابط دفع سابقة ما زالت صالحة', restart: 'إعادة إرسال رمز الجوال',
+    leave: 'التوقف هنا والمتابعة يدوياً', confirmLeave: 'المتابعة يدوياً', wizardCheck: 'فحص', stopStart: 'التوقف والبدء من جديد', changeNumber: 'تغيير الرقم', pay: 'ادفع في صفحة هاتف', simulatePay: 'محاكاة الدفع', contractLink: 'تجهيز رابط العقد',
     sign: 'وقّع العقد في صفحة هاتف', simulateSign: 'محاكاة توقيع العقد', signed: 'وُقِّع العقد', reload: 'إعادة التحميل', needsHelp: 'يحتاج مساعدة', waiting: 'بانتظار هاتف',
     refused: 'رفض هاتف أحد البيانات', permission: 'تحتاج صلاحية «اختيار باقة هاتف وفتح رابط الدفع»', registerOnly: 'صلاحية التسجيل فقط' },
   en: { english: 'English', offer: 'Open a Hatif account', companyAr: 'Company name in Arabic', owner: 'Account owner’s name', email: 'Account owner’s email', mobile: 'Account owner’s mobile',
     size: '10 to 50', sendMobile: 'Send the mobile code', termsError: 'Hatif opens the account only after its terms are accepted.', code: 'Code', confirmMobile: 'Confirm the mobile code',
-    wrongCode: 'That code is wrong', confirmEmail: 'Confirm the email code and create the account', step2: 'Step 2 of 9', choosePlan: 'Choose this plan', showNumbers: 'Show available numbers',
-    chooseNumber: 'Choose this number', makeLink: 'Make the payment link', pay: 'Pay on Hatif’s page', simulatePay: 'Simulate payment', contractLink: 'Get the contract link',
-    sign: 'Sign the contract on Hatif’s page', simulateSign: 'Simulate signing', signed: 'The contract is signed', reload: 'Reload', needsHelp: 'Needs help', waiting: 'Waiting for Hatif',
+    wrongCode: 'That code is wrong', confirmEmail: 'Confirm and create the account', step2: 'Step 2 of 9', choosePlan: 'Choose this plan',
+    chooseNumber: 'Choose this number', makeNewLink: 'Make a new payment link', earlier: 'Earlier payment links are still payable', restart: 'Send the mobile code again',
+    leave: 'Stop here and continue by hand', confirmLeave: 'Continue by hand', wizardCheck: 'Check', stopStart: 'Stop and start again', changeNumber: 'Change the number', pay: 'Pay on Hatif’s page', simulatePay: 'Simulate payment', contractLink: 'Get the contract link',
+    sign: 'Sign the contract on Hatif’s page', simulateSign: 'Simulate signing', signed: 'contract signed', reload: 'Reload', needsHelp: 'Needs help', waiting: 'Waiting for Hatif',
     refused: 'Hatif refused a detail', permission: 'You need the “Choose the Hatif plan and open its payment link” permission', registerOnly: 'Register permission only' },
 };
 
@@ -152,53 +154,79 @@ async function walk(page, origin, width, lang) {
   await card.getByLabel(t.code).fill('9999');
   await card.getByRole('button', { name: t.confirmMobile, exact: true }).click();
   await card.getByText(t.wrongCode).first().waitFor();
+  // A wrong code is said at the code box, keeps what was typed, and offers no banner retry (UI-S6-03).
+  if (await card.getByLabel(t.code).inputValue() !== '9999') throw new Error(`${label('wrong-code')}: the typed code was cleared`);
+  if (await card.locator('.standard-failure-banner, [class*="failure-banner"]').count()) throw new Error(`${label('wrong-code')}: a banner offers to resend the wrong code`);
   await inspect(page, label('wrong-code'), width);
   await card.getByLabel(t.code).fill('1234');
   await card.getByRole('button', { name: t.confirmMobile, exact: true }).click();
   await card.getByRole('button', { name: t.confirmEmail, exact: true }).waitFor();
+  await inspect(page, label('email-code'), width);
   await card.getByLabel(t.code).fill('1234');
   await card.getByRole('button', { name: t.confirmEmail, exact: true }).click();
   await card.getByRole('button', { name: t.choosePlan, exact: true }).waitFor();
   await inspect(page, label('plan'), width);
   await card.getByRole('button', { name: t.choosePlan, exact: true }).click();
-  await card.getByRole('button', { name: t.showNumbers, exact: true }).waitFor();
-  await card.getByRole('button', { name: t.showNumbers, exact: true }).click();
+  await card.getByRole('button', { name: t.chooseNumber, exact: true }).waitFor();
   await card.locator('.hatif-onboarding__choice').first().click();
   await inspect(page, label('number'), width);
+  // Choosing the number makes the payment link at once (BW-9).
   await card.getByRole('button', { name: t.chooseNumber, exact: true }).click();
-  await card.getByRole('button', { name: t.makeLink, exact: true }).click();
   const pay = card.getByRole('link', { name: t.pay });
   await pay.waitFor();
   const attrs = await pay.evaluate((a) => ({ href: a.href, target: a.target, rel: a.rel }));
   if (!attrs.href.startsWith('https://') || attrs.target !== '_blank' || !/noopener/.test(attrs.rel)) throw new Error(`${label('payment')}: payment link ${JSON.stringify(attrs)}`);
   await inspect(page, label('payment'), width);
   await page.getByRole('button', { name: t.simulatePay, exact: true }).click();
-  await card.getByRole('button', { name: t.contractLink, exact: true }).waitFor({ timeout: 8000 });
-  await inspect(page, label('contract'), width);
-  await card.getByRole('button', { name: t.contractLink, exact: true }).click();
-  await card.getByRole('link', { name: t.sign }).waitFor();
+  // The contract link follows the payment by itself (BW-9).
+  await card.getByRole('link', { name: t.sign }).waitFor({ timeout: 8000 });
   await inspect(page, label('contract-link'), width);
   await page.getByRole('button', { name: t.simulateSign, exact: true }).click();
   await card.getByText(t.signed).first().waitFor({ timeout: 8000 });
   await inspect(page, label('webhook'), width);
+  // The hand-over is one short card; the manual wizard's own «Check» follows (UI-S6-04).
+  if (await card.locator('.hatif-onboarding__steps, .hatif-onboarding__progress').count()) throw new Error(`${label('webhook')}: the step counter is still shown beside the wizard`);
+  await page.getByRole('button', { name: t.wizardCheck, exact: true }).waitFor();
   console.log(`ok ${label('flow')}: offer → details → codes → key → plan → number → payment → contract → webhook, resumed after remount`);
 }
 
 async function states(page, origin, width, lang) {
   const t = T[lang];
   const card = page.locator('section.hatif-onboarding').first();
-  for (const [state, text] of [['needs_help', t.needsHelp], ['waiting', t.waiting], ['no_agreement', t.waiting], ['email_refused', t.refused]]) {
+  for (const [state, text] of [['needs_help', t.needsHelp], ['no_agreement', t.waiting], ['email_refused', t.refused], ['registration_expired', t.restart],
+    ['payment_expired', t.makeNewLink], ['payment_earlier', t.earlier]]) {
     await open(page, origin, width, lang, `state=${state}`);
     await card.locator('.hatif-onboarding__panel').getByText(text).first().waitFor();
     await inspect(page, `onboarding-${width}-${lang}-${state}`, width);
   }
+  // Waiting for Hatif is said before anything is sent, and the send button says why it is shut.
+  await open(page, origin, width, lang, 'state=waiting');
+  await card.getByRole('button', { name: t.offer, exact: true }).click();
+  await card.locator('.hatif-onboarding__panel').getByText(t.waiting).first().waitFor();
+  if (!(await card.getByRole('button', { name: t.sendMobile, exact: true }).isDisabled())) throw new Error(`onboarding-${width}-${lang}-waiting: sending is offered while Hatif is not set up`);
+  await inspect(page, `onboarding-${width}-${lang}-waiting`, width);
+  // Leaving after the account exists keeps the key and hands over to the manual wizard (BW-1).
+  await open(page, origin, width, lang, 'state=plan');
+  await card.getByRole('button', { name: t.leave, exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: t.confirmLeave, exact: true }).click();
+  await page.getByRole('button', { name: t.wizardCheck, exact: true }).waitFor();
+  if (await page.locator('section.hatif-onboarding').count()) throw new Error(`onboarding-${width}-${lang}-leave: the card stayed after continuing by hand`);
+  // Before the account exists the way out is to stop and start again.
+  await open(page, origin, width, lang, 'state=mobile_code');
+  await card.getByRole('button', { name: t.stopStart, exact: true }).click();
+  await card.getByRole('button', { name: t.offer, exact: true }).waitFor();
+  // A person with only the register step reads and pays, but cannot change the number (UI-S6-05).
+  await open(page, origin, width, lang, 'state=payment&role=register_only');
+  await card.getByRole('link', { name: t.pay }).waitFor();
+  if (!(await card.getByRole('button', { name: t.changeNumber, exact: true }).isDisabled())) throw new Error(`onboarding-${width}-${lang}-register-only: changing the number is open`);
+  await inspect(page, `onboarding-${width}-${lang}-register-only-payment`, width);
   await open(page, origin, width, lang, 'state=plan&role=register_only');
   const reason = card.getByText(t.permission).first();
   await reason.waitFor();
   const button = card.getByRole('button', { name: t.choosePlan, exact: true });
   if (!(await button.isDisabled())) throw new Error(`onboarding-${width}-${lang}-permission: the plan button is not disabled`);
   await inspect(page, `onboarding-${width}-${lang}-permission`, width);
-  console.log(`ok onboarding-${width}-${lang}-states: needs help, waiting for Hatif, refused detail and a disabled step with its reason`);
+  console.log(`ok onboarding-${width}-${lang}-states: needs help, waiting for Hatif, refused detail, expired registration and link, earlier link, leave by hand, stop and start again, register-only payment, a disabled step with its reason`);
 }
 
 async function main() {

@@ -111,3 +111,8 @@
 .hatif-onboarding__notice--success { background: var(--standard-success-surface); color: var(--standard-success); }
 .hatif-onboarding__notice--waiting { background: var(--standard-cream); color: var(--standard-shade); border: 1px solid var(--standard-border-20); }
 .hatif-onboarding__notice--waiting svg { color: var(--standard-copper); }
+
+/* Review round 1 */
+.hatif-onboarding__nowrap { white-space: nowrap; }
+.hatif-onboarding__help { display: grid; gap: var(--standard-space-8); justify-items: start; }
+.hatif-onboarding--done { gap: var(--standard-space-8); }

@@ -153,7 +153,9 @@ export async function readFiles(input: {
         }
         state.done = state.pages;
       }
-      state.status = 'read';
+      // A file whose AI steps failed and that gave no unit is not "read" (business review r1, BW-2).
+      const rowsFromFile = fuse(sources.filter((src) => src.fileId === fileId)).length;
+      state.status = state.failed.length && rowsFromFile === 0 && state.kind !== 'sheet' ? 'failed' : 'read';
     } catch (err) {
       if (signal?.aborted) throw err;
       state.status = 'failed';

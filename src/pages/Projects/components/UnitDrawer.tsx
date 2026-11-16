@@ -129,6 +129,12 @@ export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, 
   if (!unit) return null;
 
   const lab = (o: { label_ar: string; label_en: string } | null) => (o ? (isAr ? o.label_ar : o.label_en) : DASH);
+  // What the AI reader worked out rather than read is marked, never passing as printed (business review r1, BW-6).
+  const calc = (flag: string): string => (unit.raw.data[flag] === true ? (isAr ? ' · محسوب' : ' · calculated') : '');
+  const washrooms = ([['full_bathrooms', 'كاملة', 'full'], ['guest_toilets', 'ضيوف', 'guest'], ['maid_bathrooms', 'خادمة', 'maid']] as const)
+    .filter(([k]) => typeof unit.raw.data[k] === 'number' && (unit.raw.data[k] as number) > 0)
+    .map(([k, ar, en]) => `${unit.raw.data[k] as number} ${isAr ? ar : en}`)
+    .join(isAr ? '، ' : ', ');
 
   // «إرسال الموقع» — the unit's own map link (location_url / coordinates on
   // the unit record), falling back to its parent project's link when the unit
@@ -160,7 +166,7 @@ export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, 
               <div className="text-xs text-charcoal/40">{isAr ? 'رمز المطور' : 'Dev. code'}: {unit.developerCode}</div>
             )}
             {unit.code && (unit.unitNumber != null || unit.developerCode) && (
-              <div className="text-xs text-charcoal/40">{isAr ? 'الكود الداخلي' : 'Internal code'}: {unit.code}</div>
+              <div className="text-xs text-charcoal/40">{isAr ? 'الكود الداخلي' : 'Internal code'}: {unit.code}{calc('code_generated')}</div>
             )}
             <div className="text-sm text-charcoal/50">{projectName ?? ''}</div>
             <div className="mt-1 flex gap-1.5">
@@ -242,7 +248,8 @@ export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, 
           {/* Price */}
           <section>
             <h3 className="text-xs font-bold uppercase tracking-wide text-copper mb-1">{isAr ? 'السعر' : 'Price'}</h3>
-            <Row label={isAr ? 'السعر الإجمالي' : 'Total price'} value={unit.totalPrice !== null ? SAR(unit.totalPrice, isAr) : DASH} />
+            <Row label={isAr ? 'السعر الإجمالي' : 'Total price'} value={unit.totalPrice !== null ? `${SAR(unit.totalPrice, isAr)}${calc('total_price_calculated')}` : DASH} />
+            {typeof unit.raw.data.price_with_tax === 'number' && <Row label={isAr ? 'السعر شامل الضريبة' : 'Price with tax'} value={`${SAR(unit.raw.data.price_with_tax, isAr)}${calc('price_with_tax_calculated')}`} />}
             <Row label={isAr ? 'سعر المتر' : 'Price / m²'} value={unit.pricePerM2 !== null ? SAR(unit.pricePerM2, isAr) : DASH} />
           </section>
 
@@ -303,6 +310,7 @@ export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, 
             <h3 className="text-xs font-bold uppercase tracking-wide text-copper mb-1">{isAr ? 'التصميم' : 'Layout'}</h3>
             <Row label={isAr ? 'غرف النوم' : 'Bedrooms'} value={unit.bedrooms ?? DASH} />
             <Row label={isAr ? 'دورات المياه' : 'Bathrooms'} value={unit.bathrooms ?? DASH} />
+            {washrooms && <Row label={isAr ? 'تفصيل دورات المياه' : 'Bathroom breakdown'} value={washrooms} />}
             <Row label={isAr ? 'الطابق' : 'Floor'} value={lab(unit.floor)} />
             <Row label={isAr ? 'المصعد' : 'Elevator'} value={lab(unit.elevator)} />
           </section>

@@ -61,4 +61,24 @@ describe('applying the project rules', () => {
     const data = unitDataOf(row({ code: '12', floor: '1', status: 'sold' }, { washrooms: { full: 2, guest: 1, maid: 0 } }), 'p1');
     expect(data).toMatchObject({ unit_number: 12, floor: '1', unit_status: 'sold', full_bathrooms: 2, guest_toilets: 1, maid_bathrooms: 0, total_price: 1000000 });
   });
+
+  it('never lets a file change a held unit status unless the person sets it (BW-4)', () => {
+    const held: ExistingUnitFull[] = [{ id: 'u5', code: '5', building: null, data: { unit_number: 5, unit_area: 120, total_price: 1000000, bedrooms: 3, unit_status: 'under_offer' } }];
+    const [r] = applyRules([row({ code: '5', status: 'available' })], DEFAULT_RULES, held);
+    expect(r!.changes.status).toEqual({ from: 'under_offer', to: 'available' });
+    expect(blockingFlags(r!)).toContain('status_change_on_held_unit');
+    expect(blockingFlags({ ...r!, edits: { status: 'available' } })).not.toContain('status_change_on_held_unit');
+  });
+
+  it('matches a codeless row to the one unit with the same building, floor and model (BW-5)', () => {
+    const units: ExistingUnitFull[] = [{ id: 'u9', code: 'B1-G01', building: 'B1', data: { developer_unit_code: 'B1-G01', building_number: 'B1', floor: 'ارضي', unit_model: 'A', unit_area: 120, total_price: 1000000, bedrooms: 3 } }];
+    const [r] = applyRules([row({ building: 'B1', floor: 'الأرضي', model: 'A' })], DEFAULT_RULES, units);
+    expect(r!.unitId).toBe('u9');
+    expect(r!.calculated).not.toContain('code');
+  });
+
+  it('marks numbered codes and calculated prices on the saved unit (BW-5, BW-6)', () => {
+    const [r] = applyRules([row({ building: 'B2', floor: '1' })], DEFAULT_RULES, []);
+    expect(unitDataOf(r!, 'p1')).toMatchObject({ code_generated: true, price_with_tax_calculated: true });
+  });
 });

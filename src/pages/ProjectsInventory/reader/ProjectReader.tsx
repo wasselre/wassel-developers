@@ -18,6 +18,7 @@ import type { ReaderFileState, ReaderRow, RowValues } from '@/lib/reader/rows';
 import { readFiles } from '@/lib/reader/run';
 import { ReaderSettings } from './ReaderSettings';
 import { RowEditor } from './RowEditor';
+import { BulkSet } from './BulkSet';
 import { readerText } from './readerText';
 import './reader.css';
 
@@ -45,6 +46,9 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
   const [open, setOpen] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [bulk, setBulk] = useState<'kind' | 'building' | null>(null);
+  const [undoing, setUndoing] = useState<ReaderRun | null>(null);
   const [saving, setSaving] = useState<{ done: number; total: number } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
@@ -130,6 +134,14 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
 
   const updateRow = (key: string, edits: Partial<RowValues>, include: boolean): void => {
     const next = read.map((r) => (r.key === key ? { ...r, edits, include } : r));
+    setRead(next);
+    keepDraft(files, next, true);
+  };
+
+  // One value for many rows at once, so a 468-row list is not set row by row (business review r1, BW-3).
+  const setForSelected = (field: 'kind' | 'building', value: string | null): void => {
+    const keys = new Set(selected);
+    const next = read.map((r) => (keys.has(r.key) ? { ...r, edits: value === (r.values[field] ?? null) ? omit(r.edits, field) : { ...r.edits, [field]: value } } : r));
     setRead(next);
     keepDraft(files, next, true);
   };
@@ -234,10 +246,17 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
       <section className="reader__panel" aria-labelledby="reader-review-title">
         <h3 id="reader-review-title">{t.review}</h3>
         {rows.length > 0 && <p className="reader__lead">{t.reviewHint}</p>}
+        {rows.length > 0 && <p className="reader__note">{t.draftNote}</p>}
         <DataList<TableRow>
           rows={table}
           columns={columns}
           onOpen={(r) => setOpen(r.id)}
+          selectedKeys={selected}
+          onSelectionChange={setSelected}
+          selectionActions={running || saving ? [] : [
+            { key: 'kind', label: t.setKind, tone: 'secondary', onClick: () => setBulk('kind') },
+            { key: 'building', label: t.setBuilding, tone: 'secondary', onClick: () => setBulk('building') },
+          ]}
           empty={{ text: t.empty }}
           quietRow={(r) => r.state === 'skipped' || r.state === 'same'}
         />
@@ -262,7 +281,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
                   <span>
                     <Num>{formatDate(run.created_at.slice(0, 10), new Date(), language)}</Num> · {run.files.map((f) => f.name).join('، ')} · {t.runLine(addedCount, run.changes.length - addedCount)}
                   </span>
-                  {run.undone_at ? <StatusChip tone="quiet">{t.undone}</StatusChip> : <Button tone="quiet" onClick={() => { void undo(run); }}>{t.undo}</Button>}
+                  {run.undone_at ? <StatusChip tone="quiet">{t.undone}</StatusChip> : <Button tone="quiet" onClick={() => setUndoing(run)} aria-haspopup="dialog">{t.undo}</Button>}
                 </li>
               );
             })}
@@ -272,8 +291,18 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
 
       <RowEditor row={opened} pictures={pictures} t={t} onClose={() => setOpen(null)} onSave={updateRow} />
       <ReaderSettings open={settingsOpen} onClose={() => setSettingsOpen(false)} t={t} rules={rules} enabled={enabled} canManage={!!access?.can_manage} onSave={saveSettings} />
+      <ConfirmAction open={!!undoing} onClose={() => setUndoing(null)} title={t.undoConfirm} consequence={t.undoConsequence} actionLabel={t.undoConfirm}
+        onConfirm={async () => { if (undoing) await undo(undoing); setUndoing(null); }} />
+      <BulkSet field={bulk} count={selected.length} t={t} onClose={() => setBulk(null)}
+        onSave={(field, value) => { setForSelected(field, value); setBulk(null); }} />
       <ConfirmAction open={discardOpen} onClose={() => setDiscardOpen(false)} title={t.discard} consequence={t.discardConfirm} actionLabel={t.discard}
         onConfirm={async () => { setRead([]); setFiles([]); setPictures(new Map()); await discardDraft(projectId); setDiscardOpen(false); }} />
     </div>
   );
+}
+
+function omit<T extends object>(o: T, key: keyof T): T {
+  const copy = { ...o };
+  delete copy[key];
+  return copy;
 }

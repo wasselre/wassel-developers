@@ -84,11 +84,13 @@ export function sheetRows(fileName: string, sheets: Record<string, Grid>, m: She
     const withTax = cellNumber(cell(m.columns.price_with_tax));
     const bedrooms = cellNumber(cell(m.columns.bedrooms));
     // A row with no code, or one that names a total, or that has no area, rooms or price, is not a unit.
-    if (!code || TOTAL_WORDS.test(code) || (area === null && beforeTax === null && withTax === null && bedrooms === null)) return;
+    // A totals row, or a row with no area, rooms or price, is not a unit. A unit row with no code is kept,
+    // and the project's numbering rule gives it one (business review r1, BW-8).
+    if (TOTAL_WORDS.test(code) || (area === null && beforeTax === null && withTax === null && bedrooms === null)) return;
     const printedStatus = cell(m.columns.status);
     const meaning = printedStatus ? status.get(printedStatus) ?? 'unknown' : null;
     const values: RowValues = {
-      code,
+      code: code || null,
       building: cell(m.columns.building) || null,
       floor: cell(m.columns.floor) || null,
       model: cell(m.columns.unit_model) || null,

@@ -369,6 +369,52 @@ $$;
 REVOKE ALL ON FUNCTION public.app_project_payment_plans_get(uuid), public.app_project_payment_plans_save(uuid, jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.app_project_payment_plans_get(uuid), public.app_project_payment_plans_save(uuid, jsonb) TO authenticated;
 
+-- ---------------------------------------------------------------- floor plans per unit type
+-- One plan file for every unit of a model (owner plan, P1): a file already among the project's managed
+-- files is chosen for a model; a unit of that model with no plan of its own shows it.
+CREATE TABLE public.app_project_type_plans (
+  project_id uuid NOT NULL REFERENCES public.records(id) ON DELETE CASCADE,
+  unit_model text NOT NULL CHECK (length(btrim(unit_model)) BETWEEN 1 AND 80),
+  file_id uuid NOT NULL REFERENCES public.files(id) ON DELETE CASCADE,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  updated_by uuid,
+  PRIMARY KEY (project_id, unit_model)
+);
+ALTER TABLE public.app_project_type_plans ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.app_project_type_plans FROM PUBLIC, anon, authenticated;
+
+CREATE FUNCTION public.app_project_type_plans_list(p_project uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+AS $$
+  SELECT CASE WHEN app_private.has('inventory', 'projects.view') THEN coalesce((
+    SELECT jsonb_agg(jsonb_build_object('unit_model', t.unit_model, 'file_id', t.file_id) ORDER BY t.unit_model)
+      FROM public.app_project_type_plans t WHERE t.project_id = p_project), '[]'::jsonb) END
+$$;
+
+CREATE FUNCTION public.app_project_type_plan_set(p_project uuid, p_model text, p_file uuid) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+AS $$
+BEGIN
+  IF NOT app_private.has('inventory', 'project_files.manage') THEN
+    RAISE EXCEPTION 'permission_required: project_files.manage' USING ERRCODE = 'WS403';
+  END IF;
+  IF p_file IS NULL THEN
+    DELETE FROM public.app_project_type_plans WHERE project_id = p_project AND unit_model = btrim(p_model);
+    RETURN FOUND;
+  END IF;
+  -- Only a file already among the project's managed files: the plan never widens who can see a file.
+  IF to_regclass('public.file_links') IS NULL OR NOT EXISTS (SELECT 1 FROM public.file_links l WHERE l.file_id = p_file AND l.record_id = p_project) THEN
+    RAISE EXCEPTION 'the file is not one of the project''s files' USING ERRCODE = '22023';
+  END IF;
+  INSERT INTO public.app_project_type_plans(project_id, unit_model, file_id, updated_at, updated_by)
+  VALUES (p_project, btrim(p_model), p_file, now(), app_private.app_user_id())
+  ON CONFLICT (project_id, unit_model) DO UPDATE SET file_id = EXCLUDED.file_id, updated_at = now(), updated_by = EXCLUDED.updated_by;
+  RETURN true;
+END
+$$;
+REVOKE ALL ON FUNCTION public.app_project_type_plans_list(uuid), public.app_project_type_plan_set(uuid, text, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.app_project_type_plans_list(uuid), public.app_project_type_plan_set(uuid, text, uuid) TO authenticated;
+
 -- ---------------------------------------------------------------- unit fields the reader fills
 -- total_price stays the list price before tax; price_with_tax beside it (owner: "Both"). Bathrooms by
 -- kind, so each project chooses which kinds its bathroom number counts.

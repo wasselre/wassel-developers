@@ -32,14 +32,18 @@ try {
     CREATE ROLE service_role;
     -- The real models table has updated_at; the inventory fixture leaves it out.
     ALTER TABLE public.models ADD COLUMN IF NOT EXISTS updated_at timestamptz;
+    -- The real file_links table; the inventory fixture has files only.
+    CREATE TABLE IF NOT EXISTS public.file_links(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), file_id uuid, model_id uuid, record_id uuid, role text);
   `);
   await db.exec(migration('20261008120000_workspaces_access.sql'));
 
+  // project_files.manage comes from a later migration than workspaces_access; the catalogue row is all the check needs.
+  await select("insert into public.app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) values ('project_files.manage','inventory',false,false,'Manage project files','إدارة ملفات المشاريع',90) on conflict do nothing");
   // Roles exist before the release, as on a live company: the release must seed them.
   const [workspace] = await select("select id from public.app_workspaces where kind = 'inventory'");
   const people = {
     editor: ['00000000-0000-4000-9000-000000000011', ['projects.view', 'projects.edit']],
-    admin: ['00000000-0000-4000-9000-000000000012', ['projects.view', 'inventory.import']],
+    admin: ['00000000-0000-4000-9000-000000000012', ['projects.view', 'inventory.import', 'project_files.manage']],
     viewer: ['00000000-0000-4000-9000-000000000013', ['projects.view']],
   };
   for (const [name, [user, grants]] of Object.entries(people)) {
@@ -125,6 +129,19 @@ try {
   assert.deepEqual(savedPlans, [{ plan: 'Flexi', down: 10, before_handover: 70, on_handover: 20, after_handover: 0, schedule: 'كل 6 أشهر' }]);
   assert.deepEqual(await as(viewer, () => one('select public.app_project_payment_plans_get($1)', [ids.project])), savedPlans);
   check('payment plans are set once on the project, checked to add up to 100');
+
+  // Floor plans per type: only a file already among the project's files, set by whoever manages them.
+  const planFile = '00000000-0000-4000-9000-0000000000f1';
+  const otherFile = '00000000-0000-4000-9000-0000000000f2';
+  await select('insert into public.files(id, mime_type) values ($1, $2), ($3, $2)', [planFile, 'image/png', otherFile]);
+  await select('insert into public.file_links(file_id, model_id, record_id, role) values ($1, $2, $3, $4)', [planFile, ids.projects, ids.project, 'floor_plan']);
+  await assert.rejects(as(editor, () => select("select public.app_project_type_plan_set($1,'A',$2)", [ids.project, planFile])), { code: 'WS403' });
+  await assert.rejects(as(admin, () => select("select public.app_project_type_plan_set($1,'A',$2)", [ids.project, otherFile])), { code: '22023' });
+  assert.equal(await as(admin, () => one("select public.app_project_type_plan_set($1,' A ',$2)", [ids.project, planFile])), true);
+  assert.deepEqual(await as(viewer, () => one('select public.app_project_type_plans_list($1)', [ids.project])), [{ unit_model: 'A', file_id: planFile }]);
+  assert.equal(await as(admin, () => one("select public.app_project_type_plan_set($1,'A',null)", [ids.project])), true);
+  assert.deepEqual(await as(viewer, () => one('select public.app_project_type_plans_list($1)', [ids.project])), []);
+  check('a floor plan per unit type is one of the project\'s own files, set by whoever manages them');
 
   // Unit fields: added once each, in their sections.
   const fields = (await select("select f->>'name' as name from public.models m, jsonb_array_elements(m.schema->'sections') s, jsonb_array_elements(s->'fields') f where m.name = 'units'")).map((r) => r.name);

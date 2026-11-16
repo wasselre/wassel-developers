@@ -17,6 +17,7 @@ import type { AppModel, AppRecord } from '@/types';
 import { useHas } from '@/lib/access/useAccess';
 import { BuildingsPanel } from '../reader/BuildingsPanel';
 import { ProjectPlansPanel } from '../reader/ProjectPlansPanel';
+import { TypePlansPanel } from '../reader/TypePlansPanel';
 import { ProjectReader } from '../reader/ProjectReader';
 import { readerText } from '../reader/readerText';
 import { inventoryText } from './inventoryText';
@@ -128,6 +129,7 @@ export function ProjectPage({ project, model, units, tab, onTab, onBack, backTo 
       </section>
       <BuildingsPanel projectId={project.id} language={language} />
       <ProjectPlansPanel projectId={project.id} language={language} />
+      <TypePlansPanel projectId={project.id} projectModelId={project.raw.model_id} units={units} language={language} />
     </div>
   );
 

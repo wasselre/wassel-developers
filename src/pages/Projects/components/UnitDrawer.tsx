@@ -3,6 +3,7 @@ import { X, ExternalLink, FileText, Loader2, Check, Download, ListPlus } from 'l
 import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
 import { useAppStore } from '@/stores/appStore';
+import { listTypePlans } from '@/lib/reader/data';
 import CommercialPanel from '@/pages/ProjectsInventory/CommercialPanel';
 import { signViewUrls } from '@/lib/files/client';
 import { isFileIdValue } from '@/pages/Records/components/useFileRowMap';
@@ -82,7 +83,19 @@ export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, 
   // Resolve the plan image: it's a files.id UUID (private wassel-files bucket) →
   // batch-sign a view URL; legacy http values are used directly.
   const [planUrl, setPlanUrl] = useState<string | null>(null);
-  const planValue = unit?.planImage ?? null;
+  // A unit with no plan of its own shows its model's plan, chosen once on the project (P1).
+  const [typePlan, setTypePlan] = useState<string | null>(null);
+  const unitModelRaw = typeof unit?.raw.data.unit_model === 'string' ? unit.raw.data.unit_model.trim() : '';
+  useEffect(() => {
+    let alive = true;
+    setTypePlan(null);
+    if (!unit || unit.planImage || !unit.projectId || !unitModelRaw) return;
+    listTypePlans(unit.projectId)
+      .then((plans) => { if (alive) setTypePlan(plans.find((p) => p.unit_model === unitModelRaw)?.file_id ?? null); })
+      .catch((e) => { console.error('[UnitDrawer] type plans not loaded', e); });
+    return () => { alive = false; };
+  }, [unit?.id, unit?.planImage, unit?.projectId, unitModelRaw]);
+  const planValue = unit?.planImage ?? typePlan;
   useEffect(() => {
     let alive = true;
     setPlanUrl(null);

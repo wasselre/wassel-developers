@@ -54,3 +54,8 @@ export const listBuildings = (projectId: string): Promise<Building[]> => rpc<Bui
 export const saveBuilding = (projectId: string, b: { id: string | null; name: string; phase: string | null; floors: number | null; handover_date: string | null }): Promise<string> =>
   rpc<string>('app_project_building_save', { p_project: projectId, p_id: b.id, p_name: b.name, p_phase: b.phase, p_floors: b.floors, p_handover: b.handover_date });
 export const deleteBuilding = (id: string): Promise<boolean> => rpc<boolean>('app_project_building_delete', { p_id: id });
+
+export interface TypePlan { unit_model: string; file_id: string }
+export const listTypePlans = (projectId: string): Promise<TypePlan[]> => rpc<TypePlan[] | null>('app_project_type_plans_list', { p_project: projectId }).then((r) => r ?? []);
+export const setTypePlan = (projectId: string, model: string, fileId: string | null): Promise<boolean> =>
+  rpc<boolean>('app_project_type_plan_set', { p_project: projectId, p_model: model, p_file: fileId });

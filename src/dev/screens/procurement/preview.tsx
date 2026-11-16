@@ -4,9 +4,12 @@ import { standardDirection, useStandardLanguage } from '@/components/ui/standard
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { installAccessPreviewRpc } from '@/lib/access/client';
 import { useAccessStore } from '@/lib/access/useAccess';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ProcApiContext } from '@/lib/procurement/api';
 import OrdersPage from '@/pages/Procurement/OrdersPage';
+import ProcurementWorkspace from '@/pages/Procurement/ProcurementWorkspace';
 import RequestsPage from '@/pages/Procurement/RequestsPage';
+import { PROCUREMENT_SECTIONS } from '@/pages/Procurement/sections';
 import { useAppStore } from '@/stores/appStore';
 import { buildProcFixture, type ProcRole, type ProcStatus } from './fixture';
 import '@/index.css';
@@ -18,6 +21,9 @@ if (!import.meta.env.DEV) throw new Error('The Procurement design preview is dev
 /*
  * The real Procurement requests page (RequestsPage) and orders page (OrdersPage) on labelled sample data.
  *   ?screen=requests|orders                   which screen (requests by default)
+ *   ?frame=today|requests|packages|orders|suppliers|approvals|settings
+ *                                             the real workspace (ProcurementWorkspace) on that section: the shared
+ *                                             section bar (WorkspaceFrame) in the workspace wrapper, as in the app
  *   ?status=loading|failed|empty              the other states (S1–S3); no access is the route guard's (S4)
  *   ?role=manager|buyer|approver|requester|inspector
  *   ?fail=1                                   every action is refused, to show the failure banners
@@ -32,6 +38,7 @@ const status: ProcStatus = statuses.find((value) => value === params.get('status
 const roles: ProcRole[] = ['manager', 'buyer', 'approver', 'requester', 'inspector'];
 const role: ProcRole = roles.find((value) => value === params.get('role')) ?? 'manager';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
+const frame = PROCUREMENT_SECTIONS.find((section) => section.id === params.get('frame'))?.id ?? null;
 
 const blocked = () => Promise.reject(new Error('The Procurement preview makes no network requests.'));
 const originalFetch = window.fetch.bind(window);
@@ -56,7 +63,9 @@ installAccessPreviewRpc(async (name) => {
 });
 useAccessStore.setState({ me: fixture.access, status: 'ready', error: '' });
 useAppStore.setState({ initialized: true, currentUserId: fixture.me.id, authUid: fixture.me.id, language,
-  users: [{ id: fixture.me.id, name_ar: fixture.me.name, name_en: fixture.me.name_en, profile_id: 'qa', is_active: true }] } as never);
+  users: [{ id: fixture.me.id, name_ar: fixture.me.name, name_en: fixture.me.name_en, profile_id: 'qa', is_active: true }],
+  // The workspace's sections open by the role's workspace keys (PAGE_GRANTS), read through this profile.
+  profiles: [{ id: 'qa', name: 'qa', is_admin: false, page_access: {} }] } as never);
 (window as unknown as { __procPreview: unknown }).__procPreview = { calls: fixture.calls };
 
 function Preview() {
@@ -67,13 +76,17 @@ function Preview() {
     document.documentElement.lang = lang;
   }, [lang]);
   return (
-    <div className={`proc-preview proc-preview--${narrow ? 'phone' : 'computer'}`} dir={standardDirection(lang)} lang={lang} data-screen={screen} data-status={status}>
+    <div className={`proc-preview proc-preview--${narrow ? 'phone' : 'computer'}`} dir={standardDirection(lang)} lang={lang} data-screen={frame ?? screen} data-status={status}>
       <p className="proc-preview__note">
         {lang === 'ar' ? `معاينة محلية · بيانات تجريبية · الدور: ${role} · لا اتصال بالشبكة` : `Local preview · sample data · role: ${role} · no network`}
       </p>
       <main className="proc-preview__main">
         <ProcApiContext.Provider value={fixture.api}>
-          {screen === 'orders' ? <OrdersPage /> : <RequestsPage />}
+          {frame
+            ? <MemoryRouter initialEntries={[`/procurement/${frame}`]}>
+                <Routes><Route path="/procurement/:section" element={<ProcurementWorkspace />} /></Routes>
+              </MemoryRouter>
+            : screen === 'orders' ? <OrdersPage /> : <RequestsPage />}
         </ProcApiContext.Provider>
       </main>
     </div>

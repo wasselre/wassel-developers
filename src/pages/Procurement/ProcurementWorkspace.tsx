@@ -1,15 +1,17 @@
 /**
- * The Procurement workspace (docs/procurement.md): one section bar, each section opened by its
- * own page in PAGE_GRANTS (procurement_*), the database deciding the rest.
+ * The Procurement workspace (docs/procurement.md): the shared section bar (WorkspaceFrame), each section opened by its
+ * own page in PAGE_GRANTS (procurement_*), the database deciding the rest. One h1 per section (B2.4): a section on
+ * the standard draws its own (PageTop), the frame draws the others'; the shell's breadcrumb names the open section (F2).
  */
-import { lazy, Suspense, useEffect, useRef } from 'react';
-import { Navigate, useNavigate, useParams } from 'react-router-dom';
+import { lazy, Suspense } from 'react';
+import { Navigate, useParams } from 'react-router-dom';
 import { useCanAccessPage } from '@/hooks/usePermission';
 import { useAccessStore } from '@/lib/access/useAccess';
-import { useIsAr } from './parts';
-import { PROCUREMENT_SECTIONS, type ProcurementSection } from './sections';
-// The workspace look (headings, buttons, colours) is the Sales workspace's, loaded here so a
-// person who opens Procurement first gets it too.
+import { WorkspaceFrame } from '@/components/layout/WorkspaceFrame';
+import { useProcWords } from './standardParts';
+import { PROCUREMENT_SECTIONS } from './sections';
+// The workspace wrapper (its spacing on a computer and a phone) is the Sales look's, as HR's, Finance's, Legal's and
+// Property management's are, so Procurement sits in the same place under the same bar.
 import '../Sales/sales.css';
 import '../Sales/salesNav.css';
 
@@ -21,24 +23,12 @@ const SuppliersPage = lazy(() => import('./SuppliersPage'));
 const ApprovalsPage = lazy(() => import('./ApprovalsPage'));
 const SettingsPage = lazy(() => import('./SettingsPage'));
 
-function SectionBar({ sections, active, onPick, isAr }: { sections: ProcurementSection[]; active: string | undefined; onPick: (k: string) => void; isAr: boolean }) {
-  const navRef = useRef<HTMLElement>(null);
-  useEffect(() => {
-    navRef.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [active]);
-  return <div className="app-section-bar shrink-0" dir={isAr ? 'rtl' : 'ltr'}>
-    <nav ref={navRef} aria-label={isAr ? 'أقسام المشتريات' : 'Procurement sections'}>
-      {sections.map((s) => <button type="button" key={s.id} aria-current={active === s.id ? 'page' : undefined} className={active === s.id ? 'active' : ''} onClick={() => onPick(s.id)}>
-        <s.icon size={17} aria-hidden="true" /><span>{isAr ? s.label_ar : s.label_en}</span>
-      </button>)}
-    </nav>
-  </div>;
-}
+/** Sections that draw their own standard page title (PageTop); the shared bar draws the others' (B2.4). */
+const OWN_TITLE = new Set(['today', 'requests', 'orders']);
 
 export default function ProcurementWorkspace() {
   const { section } = useParams();
-  const navigate = useNavigate();
-  const isAr = useIsAr();
+  const { t, dir } = useProcWords();
   const access: Record<string, boolean> = {
     today: useCanAccessPage('procurement_today'), requests: useCanAccessPage('procurement_requests'),
     packages: useCanAccessPage('procurement_packages'), orders: useCanAccessPage('procurement_orders'),
@@ -52,11 +42,14 @@ export default function ProcurementWorkspace() {
   const active = section && access[section] ? section : visible[0]?.id;
   if (!waiting && active && section !== active) return <Navigate to={`/procurement/${active}`} replace />;
 
-  return <div className="app-sales app-sales-workspace" dir={isAr ? 'rtl' : 'ltr'}>
-    <div className="app-sales-head shrink-0"><div className="app-sales-brand"><img src="/brand/wassel-symbol-earth.svg" alt="" /><div>
-      <p className="app-eyebrow">{isAr ? 'وصل' : 'WASSEL'}</p><h1>{isAr ? 'المشتريات' : 'Procurement'}</h1></div></div></div>
-    <SectionBar sections={visible} active={active} isAr={isAr} onPick={(k) => navigate(`/procurement/${k}`)} />
-    <div className="mt-3">
+  return <div className="app-sales app-sales-workspace proc-workspace" dir={dir}>
+    <WorkspaceFrame
+      label={t('أقسام المشتريات', 'Procurement sections')}
+      tabs={visible.map((s) => ({ key: s.id, label: t(s.label_ar, s.label_en), href: `/procurement/${s.id}`, icon: s.icon }))}
+      active={active}
+      title={active && OWN_TITLE.has(active) ? 'own' : 'shown'}
+    >
+    <div className="min-w-0">
       <Suspense fallback={null}>
         {active === 'today' && <TodayPage />}
         {active === 'requests' && <RequestsPage />}
@@ -66,7 +59,8 @@ export default function ProcurementWorkspace() {
         {active === 'approvals' && <ApprovalsPage />}
         {active === 'settings' && <SettingsPage />}
       </Suspense>
-      {!active && !waiting && <p>{isAr ? 'لا توجد أقسام متاحة لهذا الحساب في المشتريات.' : 'No Procurement sections are available for this account.'}</p>}
+      {!active && !waiting && <p className="proc-std-quiet">{t('لا توجد أقسام متاحة لهذا الحساب في المشتريات.', 'No Procurement sections are available for this account.')}</p>}
     </div>
+    </WorkspaceFrame>
   </div>;
 }

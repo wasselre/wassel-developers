@@ -1,10 +1,11 @@
 /**
- * Sample data for the Procurement requests and orders screens on the design standard: labelled, synthetic, and
+ * Sample data for the Procurement screens on the design standard (every section of the workspace): labelled, synthetic, and
  * served by a stand-in ProcApi with no network at all. Each action is kept in `calls` for the rendered check, and
  * the few that change what the screen shows (submit, approve, take a repair, issue, save a delivery) change it.
  */
 import type { GrantScope, MyAccess } from '@/lib/access/types';
-import type { Amount, DeliveryOrder, OrderLine, ProcApi, ProcOrder, ProcRequest, Receipt, Row, Supplier } from '@/lib/procurement/api';
+import type { Party } from '@/lib/parties/api';
+import type { Amount, Award, ComparedQuote, DeliveryOrder, OrderLine, ProcApi, ProcOrder, ProcPackage, ProcRequest, ProcSettings, Receipt, Row, Supplier } from '@/lib/procurement/api';
 
 export type ProcStatus = 'ready' | 'loading' | 'failed' | 'empty';
 export type ProcRole = 'manager' | 'buyer' | 'approver' | 'requester' | 'inspector';
@@ -111,6 +112,81 @@ export function buildProcFixture({ status = 'ready', role = 'manager', fail = fa
   });
   const receipts: Record<string, Receipt> = { rc1: receipt('rc1', 'GRN-2026-0001', 'final'), rc2: receipt('rc2', 'GRN-2026-0002', 'draft') };
 
+
+  // ---- Today, packages, approvals, suppliers and settings (the workspace's other sections)
+  const empty = status === 'empty';
+  const today = () => ({
+    scope: 'all' as const, workspaces: { procurement: true, finance: !empty, legal: true },
+    my_requests: empty ? {} : { draft: 1, submitted: 2 },
+    to_approve: { requests: empty ? 0 : 1, awards: empty ? 0 : 1, variations: 0 },
+    incoming_repairs: empty ? 0 : 1, repair_updates_waiting: 0, ready_to_package: empty ? 0 : 2,
+    orders_waiting: empty ? [] : [{ id: 'o2', number: 'PO-2026-0002', version: 2, supplier: SAMPLE_SUPPLIER, blockers: ['awaiting_finance', 'awaiting_legal'] as ProcOrder['gates']['blockers'] },
+      { id: 'o3', number: 'PO-2026-0003', version: 2, supplier: SB, blockers: ['awaiting_file'] as ProcOrder['gates']['blockers'] }],
+    deliveries_open: empty ? 0 : 1, held_lines: empty ? 0 : 1, draft_receipts: empty ? 0 : 1,
+  });
+  const quote = (id: string, sup: Supplier, version: number, b: string, v: string, tot: string, extra: Partial<ComparedQuote> = {}): ComparedQuote => ({
+    quote_id: id, supplier: sup, version_no: version, scope_version: 2, on_current_scope: true, vat_basis: 'exclusive', lead_time_days: 7,
+    valid_until: day(14, now), received_on: day(-2, now), reference: `Q-${id}`, exclusions: null, original_file_id: `f-${id}`, amount: amount(b, v, tot),
+    adjustments_total: '0.00', compared_before_vat: b, missing_lines: 0, lowest: false, adjustments: [],
+    lines: { 'r1-l1': { unit_price_quoted: '95', unit_price: '95.00', amount: '1140.00', note: null }, 'r1-l2': { unit_price_quoted: '2', unit_price: '2.00', amount: '80.00', note: null } },
+    ...extra,
+  });
+  const quotes: ComparedQuote[] = [
+    quote('q1', SAMPLE_SUPPLIER, 2, '1220.00', '183.00', '1403.00', { lowest: true }),
+    quote('q2', SB, 1, '1180.00', '177.00', '1357.00', { missing_lines: 1, vat_basis: 'inclusive', exclusions: 'النقل إلى الموقع على المشتري',
+      adjustments_total: '60.00', compared_before_vat: '1240.00',
+      adjustments: [{ id: 'adj1', request_line_id: null, amount: '60.00', reason: 'النقل غير مشمول في العرض', by: me, at: new Date(now - DAY).toISOString(), withdrawn_at: null, withdraw_reason: null }],
+      lines: { 'r1-l1': { unit_price_quoted: '98.33', unit_price: '98.33', amount: '1180.00', note: null }, 'r1-l2': { unit_price_quoted: null, unit_price: null, amount: null, note: null } } }),
+  ];
+  const award = (st: Award['status']): Award => ({
+    id: 'a1', package_id: 'k1', scope_version: 2, quote_id: 'q1', quote_version: 2, supplier: SAMPLE_SUPPLIER, status: st, reason: 'أقل عرض كامل',
+    single_source: false, single_source_reason: null, recommended_by: colleague, recommended_at: new Date(now - DAY).toISOString(),
+    decided_by: st === 'approved' ? me : null, decided_at: null, decision_note: null, void_reason: null, current: true,
+  });
+  const pkg = (id: string, number: string, title: string, st: ProcPackage['status'], extra: Partial<ProcPackage> = {}): ProcPackage => ({
+    id, number, title, project, cost_code: 'CC-100', scope_version: 2, status: st, version: 3, cancel_reason: null,
+    requests: [{ id: 'r1', number: 'PR-2026-0001', title: 'حديد تسليح للدور الثالث', origin: 'site', requested_by: colleague }],
+    quotes_count: 2, award: award('recommended'), order: null, created_by: me, created_at: new Date(now - 6 * DAY).toISOString(),
+    scopes: [{ version: 1, file_id: null, note: 'النطاق الأول', reason: null, request_ids: ['r1'], by: me, at: new Date(now - 6 * DAY).toISOString() },
+      { version: 2, file_id: 'f-scope', note: 'أضيفت أسلاك الربط', reason: 'نقص في الطلب', request_ids: ['r1'], by: me, at: new Date(now - 4 * DAY).toISOString() }],
+    comparison: { lines: [{ request_line_id: 'r1-l1', request_id: 'r1', request_number: 'PR-2026-0001', line_no: 1, description: 'حديد تسليح 12 مم', qty: '12', unit: 'طن' },
+      { request_line_id: 'r1-l2', request_id: 'r1', request_number: 'PR-2026-0001', line_no: 2, description: 'أسلاك ربط', qty: '40', unit: 'لفة' }], quotes },
+    quote_history: [{ id: 'q0', supplier: SAMPLE_SUPPLIER, version_no: 1, scope_version: 1, status: 'superseded', received_on: day(-5, now), amount: amount('1250.00', '187.50', '1437.50'), withdraw_reason: null, recorded_by: me, recorded_at: new Date(now - 5 * DAY).toISOString() }],
+    awards: [award('recommended'), { ...award('void'), id: 'a0', quote_version: 1, scope_version: 1, void_reason: 'scope_changed', current: false }],
+    files: [{ id: 'kf1', file_id: 'f-scope', kind: 'scope', name: 'scope-v2.pdf', mime_type: 'application/pdf', added_by: me, added_at: new Date(now - 4 * DAY).toISOString() }],
+    can: { edit: role === 'manager' || role === 'buyer', quote: role === 'manager' || role === 'buyer', recommend: role === 'manager' || role === 'buyer', withdraw_award: role === 'manager' || role === 'buyer',
+      decide_award: false, draft_order: false, cancel: role === 'manager' || role === 'buyer', history: true },
+    ...extra,
+  });
+  const packages: ProcPackage[] = empty ? [] : [
+    pkg('k1', 'RFQ-2026-0001', 'حديد الدور الثالث', 'open'),
+    pkg('k2', 'RFQ-2026-0002', 'أعمال الدهان الخارجي للواجهة الشمالية والجنوبية، بعنوان طويل يلتف على الجوال', 'ordered',
+      { award: { ...award('approved'), supplier: SB }, order: { id: 'o1', number: 'PO-2026-0001', status: 'issued', version: 3 }, quotes_count: 1 }),
+  ];
+  const approvalsData = () => ({
+    requests: empty ? [] : [requests.find((r) => r.id === 'r2')!],
+    awards: empty ? [] : [{ ...award('recommended'), package: packages[0]!, comparison: packages[0]!.comparison, mine: false },
+      { ...award('recommended'), id: 'a2', package: { ...packages[0]!, id: 'k3', number: 'RFQ-2026-0003', title: 'أبواب الشقق' }, comparison: packages[0]!.comparison, mine: true, current: false }],
+    variations: empty ? [] : [{ id: 'v1', order: orders[0]!, base_version: 3, delta_before_vat: '225.00', delta_vat: '33.75', reason: 'سقف الدور الثالث يحتاج حديداً أكثر', proposed_by: colleague, mine: false,
+      changes: [{ description: 'حديد تسليح 12 مم', from_qty: '12', qty: '14', from_unit_price: '95.00', unit_price: '95.00' }, { new: { description: 'كراسي حديد', qty: '100', unit_price: '0.75' } }] }],
+    can: { requests: approver, awards: approver, on: true },
+  });
+  const settingsData: ProcSettings = {
+    legal_exemption_limit: '50000.00', single_source_reason_required: true, order_prefix: 'PO', request_prefix: 'PR', package_prefix: 'RFQ', receipt_prefix: 'GRN',
+    default_vat_rate: '15', enabled: true, switch: { reason: 'تشغيل أول', changed_at: new Date(now - 30 * DAY).toISOString(), changed_by: me },
+    standard_terms: { id: 't3', version: '3', sha256: 'a'.repeat(64), approved_at: day(-30, now) },
+    history: [{ at: new Date(now - 2 * DAY).toISOString(), by: me, action: 'settings_changed', details: { legal_exemption_limit: { from: null, to: '50000.00' }, single_source_reason_required: { from: false, to: true } }, reason: null }],
+  };
+  const party = (id: string, ar: string, en: string, trade: Row, extra: Partial<Party> = {}): Party => ({
+    id, kind: 'company', name_ar: ar, name_en: en, cr_number: '1010000001', vat_number: '300000000000003', email: null, phone: '0500001234', city: 'الرياض', address: null,
+    trade, has_verified_bank: false, status: 'active', version: 2, ...extra,
+  } as unknown as Party);
+  const parties: Party[] = empty ? [] : [
+    party('s1', 'شركة الحديد التجريبية', 'Sample Steel Co', { status: 'approved', categories: ['حديد', 'خرسانة'], lead_time_days: 7, payment_terms_days: 30, contact_name: 'مسؤول تجريبي', contact_phone: '0500001234' }, { has_verified_bank: true } as Partial<Party>),
+    party('s2', 'مؤسسة المعادن التجريبية للتجارة والمقاولات العامة', 'Sample Metals Trading & General Contracting Est', { status: 'provisional', categories: ['معادن'] }),
+    party('s3', 'مصنع الدهانات التجريبي', 'Sample Paints Factory', { status: 'suspended', status_reason: 'تأخر في التوريد مرتين' }, { cr_number: null }),
+  ];
+
   const pending = new Promise<never>(() => undefined);
   const load = async <T,>(value: () => T): Promise<T> => {
     await new Promise((resolve) => setTimeout(resolve, 60));
@@ -127,10 +203,9 @@ export function buildProcFixture({ status = 'ready', role = 'manager', fail = fa
   const find = <T extends { id: string }>(list: T[], id: string) => list.find((x) => x.id === id) ?? list[0]!;
 
   const api: ProcApi = {
-    today: () => load(() => ({ scope: 'all', workspaces: { procurement: true, finance: true, legal: true }, my_requests: {}, to_approve: { requests: 1, awards: 0, variations: 0 },
-      incoming_repairs: 1, repair_updates_waiting: 0, ready_to_package: 0, orders_waiting: [], deliveries_open: 1, held_lines: 1, draft_receipts: 1 })),
-    settings: () => load(() => { throw new Error('not in this preview'); }),
-    saveSettings: () => act('saveSettings', null, () => null as never),
+    today: () => load(today),
+    settings: () => load(() => settingsData),
+    saveSettings: (payload) => act('saveSettings', payload, () => { Object.assign(settingsData, payload); return settingsData; }),
     projects: () => load(() => PROJECTS),
     requests: (filters) => {
       calls.push({ name: 'requests', payload: filters });
@@ -163,10 +238,14 @@ export function buildProcFixture({ status = 'ready', role = 'manager', fail = fa
       if (action === 'save' && r) return r as unknown as Row;
       return { refused: false };
     }),
-    packages: () => load(() => { throw new Error('not in this preview'); }),
-    package: () => load(() => { throw new Error('not in this preview'); }),
-    packageAction: () => act('packageAction', null, () => null as never),
-    approvals: () => load(() => { throw new Error('not in this preview'); }),
+    packages: (filters) => {
+      calls.push({ name: 'packages', payload: filters });
+      return load(() => ({ packages: packages.filter((k) => filters.closed || k.status === 'open' || k.status === 'ordered'), ready_requests: empty ? [] : [requests.find((r) => r.id === 'r3')!],
+        can: { create: role === 'manager' || role === 'buyer', on: true } }));
+    },
+    package: (id) => load(() => find(packages, id)),
+    packageAction: (action, payload) => act(`package ${action}`, payload, () => find(packages, String(payload.id ?? payload.package_id ?? 'k1'))),
+    approvals: () => load(approvalsData),
     orders: (filters) => {
       calls.push({ name: 'orders', payload: filters });
       return load(() => ({ orders: orders.filter((o) => filters.closed || o.status !== 'cancelled'), can: { issue: true, on: true } }));
@@ -200,10 +279,14 @@ export function buildProcFixture({ status = 'ready', role = 'manager', fail = fa
     }),
     fileAction: (action, payload) => act(`file ${action}`, payload, () => []),
     history: (entity, id) => load(() => [{ id: 1, at: new Date(now - 2 * 3_600_000).toISOString(), by: me, entity, entity_id: id, action: 'created', details: {}, reason: null }]),
-    saveTrade: () => act('saveTrade', null, () => ({})),
-    parties: () => load(() => { throw new Error('not in this preview'); }),
-    party: () => load(() => { throw new Error('not in this preview'); }),
-    saveParty: () => act('saveParty', null, () => null as never),
+    saveTrade: (partyId, version, trade) => act('saveTrade', { partyId, version, trade }, () => ({})),
+    parties: (search) => {
+      calls.push({ name: 'parties', payload: search });
+      return load(() => ({ parties: parties.filter((p) => !search || `${p.name_ar} ${p.name_en} ${p.cr_number ?? ''}`.includes(search)),
+        can: { create: role === 'manager' || role === 'buyer', trade: role === 'manager' || role === 'buyer', bank: false } }));
+    },
+    party: (id) => load(() => find(parties, id) as never),
+    saveParty: (id, version, fields) => act('saveParty', { id, version, fields }, () => ({ ...(parties[0] as object), repeated: false, similar: [] }) as never),
     handoff: (id) => load(() => ({ id, can: { record_evidence: role === 'manager', answer: false } } as never)),
     recordEvidence: (id, date, note, fileId) => act('recordEvidence', { id, date, note, fileId }, () => null as never),
     upload: async (file) => { calls.push({ name: 'upload', payload: file.name }); return `qa-file-${file.name}`; },

@@ -12,6 +12,7 @@ import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { FINANCE_HEADER } from '@/lib/finance/navigation';
 import { HR_HEADER } from '@/lib/hr/navigation';
 import { LEGAL_HEADER } from '@/lib/legal/navigation';
+import { PROCUREMENT_HEADER } from '@/lib/procurement/navigation';
 
 export type ShellLanguage = 'ar' | 'en';
 
@@ -30,6 +31,7 @@ export const FRAMED_WORKSPACES: Named[] = [
   { route: HR_HEADER.route, ar: HR_HEADER.ar, en: HR_HEADER.en },
   { route: LEGAL_HEADER.route, ar: LEGAL_HEADER.ar, en: LEGAL_HEADER.en },
   { route: FINANCE_HEADER.route, ar: FINANCE_HEADER.ar, en: FINANCE_HEADER.en },
+  { route: PROCUREMENT_HEADER.route, ar: PROCUREMENT_HEADER.ar, en: PROCUREMENT_HEADER.en },
 ];
 
 /** Projects & Inventory draws its own title and workspace frame (InventoryHome); the shell names it (UI-SI-15). */

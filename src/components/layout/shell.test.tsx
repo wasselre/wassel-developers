@@ -92,7 +92,13 @@ describe('shellTrail', () => {
   it('names Projects & Inventory instead of Home (UI-SI-15) and leaves other routes their bar title', () => {
     expect(shellPlace('/projects-inventory', 'en')?.trail).toEqual([{ label: 'Projects & Inventory' }]);
     expect(shellPlace('/settings', 'ar')).toBeNull();
-    expect(shellPlace('/procurement/requests', 'ar')).toBeNull();
+  });
+
+  it('puts Procurement on the frame: its breadcrumb names the workspace and the open section', () => {
+    expect(shellPlace('/procurement', 'ar')).toEqual({ trail: [{ label: 'المشتريات' }], framed: true, name: 'المشتريات', record: false });
+    expect(shellPlace('/procurement/requests', 'en', { '/procurement/requests': 'Requests' })?.trail)
+      .toEqual([{ label: 'Procurement', href: '/procurement' }, { label: 'Requests' }]);
+    expect(placeName('/procurement', 'ar')).toBe('المشتريات');
   });
 
   it('puts the follow-up and the records pages on the frame, named for the page and the job (DB-UI-2, DB-BW-3)', () => {

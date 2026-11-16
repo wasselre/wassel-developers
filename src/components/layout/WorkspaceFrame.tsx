@@ -1,6 +1,6 @@
 /**
- * The one section bar of every workspace on the standard frame (Sales, HR, Property management, Legal, Finance), and
- * the title of a section that does not draw its own (SPEC P6, F2, B2.4, B3.2, A1).
+ * The one section bar of every workspace on the standard frame (Sales, HR, Property management, Legal, Finance,
+ * Procurement), and the title of a section that does not draw its own (SPEC P6, F2, B2.4, B3.2, A1).
  *
  * - Computer: underline tabs, every one visible, wrapping to a second line; never a sideways scroll (P6.2, P6.3).
  * - Phone: a segmented control of at most three sections plus «المزيد», which opens the rest in a sheet (P6.1).
@@ -243,7 +243,7 @@ export function WorkspaceFrame({ label, tabs, active, tools, title = 'shown', ch
 }) {
   const narrow = useNarrowScreen();
   const open = tabs.find((tab) => tab.key === active);
-  // `shell-frame` scopes the standard title size to the workspaces on this frame (SH-1), not to Procurement's.
+  // `shell-frame` scopes the standard title size to the workspaces on this frame (SH-1).
   return (
     <div className="shell-frame">
       <WorkspaceSectionBar label={label} tabs={tabs} active={active} tools={tools} />

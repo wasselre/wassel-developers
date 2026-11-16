@@ -364,3 +364,99 @@
 .proc-std-table tbody tr:last-child > * {
   border-bottom: 0;
 }
+
+/* ---- Inside the workspace wrapper -------------------------------------------------------------------------------
+   The workspace sits in the older look's wrapper for its spacing (.app-sales, as HR, Finance, Legal and Property
+   management do). Its heading rules (`.app-sales h2` 26 px earth, `.app-sales[dir=ltr] h2` Arial) must not reach the
+   standard's own headings here, so these are one step more specific (B2.1, B2.2). The page title's Tajawal is held
+   for Procurement's own wrapper only (.proc-workspace), so no other workspace changes with this file. */
+.proc-workspace.app-sales[dir] .standard-page-top h1 {
+  font-family: var(--standard-font-family);
+}
+
+.app-sales[dir] .proc-std h2.proc-std-card__title {
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+  font-size: var(--standard-text-20);
+  line-height: var(--standard-line-interface);
+}
+
+.app-sales[dir] .proc-std h3 {
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+  font-size: var(--standard-text-18);
+  line-height: var(--standard-line-interface);
+}
+
+.app-sales[dir] .proc-std .proc-std-gate h3 {
+  font-size: var(--standard-text-16);
+}
+
+/* ---- «اليوم»: counters as rows, each a link into its section (L6.2) -------------------------------------------- */
+.proc-std-tiles {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--standard-space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 768px) {
+  .proc-std-tiles--grid {
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  }
+}
+
+.proc-std-tile {
+  display: flex;
+  min-height: var(--standard-tap-phone);
+  align-items: center;
+  gap: var(--standard-space-12);
+  padding: var(--standard-space-12) var(--standard-space-16);
+  border: 1px solid var(--standard-border-20);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
+  color: var(--standard-shade);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+  text-decoration: none;
+}
+
+.proc-std-tile--waiting {
+  border-inline-start: 4px solid var(--standard-earth);
+}
+
+.proc-std-tile--order {
+  border-color: var(--standard-divider-10);
+  border-radius: var(--standard-radius-12);
+}
+
+.proc-std-tile:hover {
+  border-color: var(--standard-border-30);
+}
+
+.proc-std-tile:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
+.proc-std-tile__label {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 12rem;
+  flex-direction: column;
+  gap: var(--standard-space-4);
+  overflow-wrap: anywhere;
+}
+
+.proc-std-tile__go {
+  display: inline-flex;
+  flex: none;
+  color: var(--standard-earth);
+}
+
+.proc-std-tile__go svg {
+  width: 20px;
+  height: 20px;
+}

@@ -1218,8 +1218,10 @@ async function checkBasics(page, state, width, expectedMain) {
     const label = element.getAttribute('aria-label') || element.textContent?.trim() || element.tagName;
     return [{ label, width: rect.width, height: rect.height }];
   }));
-  const tapFailures = controls.filter((control) => control.width < (width === 390 ? 44 : 0)
-    || control.height < (width === 390 ? 44 : 40));
+  // A phone is any width under 768 (390 by default; DESIGN_PHONE_WIDTH tries 360 on the clients list).
+  const phoneWidth = width < 768;
+  const tapFailures = controls.filter((control) => control.width < (phoneWidth ? 44 : 0)
+    || control.height < (phoneWidth ? 44 : 40));
   if (tapFailures.length) {
     throw new Error(`${state}: tap-size ${tapFailures.map((control) => `${control.label} ${control.width}x${control.height}`).join(', ')}`);
   }
@@ -1346,6 +1348,106 @@ async function checkState(page, state, width, height, url) {
 // ---- Phase 2 screens: the real Sales clients list (MyClientsPage) on sample data -------------------------------
 const screensPath = '/design-standard-screens-preview.html';
 const CLIENT_STATUSES = { loading: 0, empty: 1, failed: 0, 'no-access': 0 };
+// DESIGN_PHONE_WIDTH tries a narrower phone (e.g. 360) for the clients list; DESIGN_CPU_THROTTLE slows it (openSteadyPage).
+const CLIENTS_PHONE_WIDTH = Number(process.env.DESIGN_PHONE_WIDTH || 390);
+if (!Number.isInteger(CLIENTS_PHONE_WIDTH) || CLIENTS_PHONE_WIDTH < 320 || CLIENTS_PHONE_WIDTH > 480) {
+  throw new Error(`DESIGN_PHONE_WIDTH must be a phone width from 320 to 480, not ${JSON.stringify(process.env.DESIGN_PHONE_WIDTH)}`);
+}
+/**
+ * fix-filter (owner, 2026-11-16: "the how it matches field" was confusing): the «المزيد من التصفية» sheet has no
+ * per-field matching method, no operator list and no AND / OR control, in either language.
+ */
+const OLD_SHEET_WORDS = [
+  'طريقة المطابقة', 'How it matches', 'العلاقة بين التفضيلات', 'Match preferences', 'إظهار العملاء المطابقين', 'Show clients matching',
+  'يشمل أياً', 'Includes any', 'يشمل الكل', 'Includes all', 'لا يشمل', 'Excludes', 'بدون قيمة', 'Has no value', 'له قيمة', 'Has a value',
+];
+
+/** The sheet: none of the old matching controls, every picker says "choose" once, and phone controls are 44 px. */
+async function checkSimpleSheet(sheet, label, lang, phone) {
+  const text = await sheet.textContent();
+  const old = OLD_SHEET_WORDS.filter((word) => text.includes(word));
+  if (old.length) throw new Error(`${label}: the sheet still shows the matching controls: ${old.join(', ')}`);
+  if (/\((أو|و|ليس)\)/.test(text)) throw new Error(`${label}: the sheet still shows bracketed logic words`);
+  const named = await sheet.getByRole('button', { name: /طريقة المطابقة|How it matches/ }).count()
+    + await sheet.getByRole('radio', { name: /^(يشمل أياً|لا يشمل|Includes any|Excludes)$/ }).count();
+  if (named) throw new Error(`${label}: the sheet has a matching-method control`);
+  const pickers = await sheet.locator('[data-picker-trigger]').evaluateAll((triggers) => triggers.map((trigger) => ({
+    label: trigger.querySelector('.standard-picker-trigger__label')?.textContent ?? '',
+    value: trigger.querySelector('.standard-picker-trigger__value')?.textContent ?? '',
+  })));
+  const choose = lang === 'ar' ? /^اختر/ : /^Choose/i;
+  const twice = pickers.filter((picker) => choose.test(picker.label.trim()) || choose.test(picker.value.trim()));
+  if (twice.length) throw new Error(`${label}: a picker says "choose" twice: ${twice.map((picker) => `${picker.label} / ${picker.value}`).join('; ')}`);
+  if (!pickers.length) throw new Error(`${label}: the sheet has no search picker to check (the status field has more than 7 values)`);
+  const any = lang === 'ar' ? 'الكل' : 'Any';
+  if (!pickers.some((picker) => picker.value.trim() === any)) throw new Error(`${label}: no empty picker reads «${any}»: ${pickers.map((picker) => picker.value).join(', ')}`);
+  if (phone) {
+    const small = await sheet.locator('button').evaluateAll((buttons) => buttons.flatMap((button) => {
+      const rect = button.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return [];
+      return rect.width < 44 || rect.height < 44 ? [`${button.getAttribute('aria-label') || button.textContent.trim()} ${Math.round(rect.width)}x${Math.round(rect.height)}`] : [];
+    }));
+    if (small.length) throw new Error(`${label}: sheet controls under 44 px: ${small.slice(0, 6).join(', ')}`);
+  }
+  return pickers.length;
+}
+
+/**
+ * fix-filter: an older saved view or link that excludes a value and says "any one condition is enough" still applies,
+ * and both show as plain removable chips — on the list and in the sheet. Removing them in the sheet clears the URL.
+ */
+async function checkClientsLegacy(page, origin, width, height, lang) {
+  const phone = width < 768;
+  const ar = lang === 'ar';
+  const label = `clients-${width}-${lang}-older-link`;
+  const unitType = ar ? 'نوع الوحدة المفضل' : 'Preferred unit type';
+  const villa = ar ? 'فيلا' : 'Villa';
+  const stage = encodeURIComponent(`any:${encodeURIComponent('حجز')}`);
+  const status = encodeURIComponent(`any:${encodeURIComponent('جديد')}`);
+  const exclude = encodeURIComponent(`none:${encodeURIComponent('فيلا')}`);
+  const results = async () => Number((await page.locator('.standard-list-controls__count').textContent()).match(/\d+/)?.[0]);
+  await openClients(page, origin, width, height, `?role=agent${ar ? '' : '&lang=en'}&clients-x-stage=${stage}&clients-x-status=${status}`);
+  await page.locator('.standard-data-list').waitFor({ state: 'visible' });
+  const allConditions = await results();
+  await openClients(page, origin, width, height, `?role=agent${ar ? '' : '&lang=en'}&clients-x-stage=${stage}&clients-x-status=${status}&clients-x-unitType=${exclude}&clients-x-match=or`);
+  await page.locator('.standard-data-list').waitFor({ state: 'visible' });
+  const anyOne = await results();
+  // Nobody in the sample prefers a villa, so "not villa" OR the stage OR the status is everyone.
+  if (!(anyOne > allConditions)) throw new Error(`${label}: the older "any one condition" was not applied (${anyOne} results, ${allConditions} with all)`);
+
+  const notVilla = ar ? `${unitType}: ليس ${villa}` : `${unitType}: not ${villa}`;
+  const anyNote = ar ? 'يكفي أن يطابق العميل شرطاً واحداً' : 'Matching any one condition is enough';
+  const active = page.locator('.standard-list-controls__active');
+  for (const chip of [notVilla, anyNote]) {
+    if (!await active.getByText(chip, { exact: true }).isVisible()) throw new Error(`${label}: the list does not show «${chip}» as an active filter`);
+    const remove = ar ? `إزالة تصفية ${chip}` : `Remove ${chip} filter`;
+    if (!await active.getByRole('button', { name: remove, exact: true }).isVisible()) throw new Error(`${label}: «${chip}» has no ✕`);
+  }
+  const more = ar ? 'المزيد من التصفية' : 'More filters';
+  await page.getByRole('button', { name: more, exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: more, exact: true });
+  await sheet.waitFor({ state: 'visible' });
+  const pickers = await checkSimpleSheet(sheet, label, lang, phone);
+  const sheetChip = ar ? `ليس ${villa}` : `Not ${villa}`;
+  const field = sheet.getByRole('region', { name: unitType, exact: true });
+  if (!await field.getByText(sheetChip, { exact: true }).isVisible()) throw new Error(`${label}: the sheet does not name «${sheetChip}» under ${unitType}`);
+  if (await field.locator('[aria-pressed="true"]').count()) throw new Error(`${label}: the sheet shows the excluded value as chosen`);
+  if (!await sheet.getByText(anyNote, { exact: true }).isVisible()) throw new Error(`${label}: the sheet does not say «${anyNote}»`);
+  if (!await sheet.getByRole('button', { name: ar ? 'مسح الكل' : 'Clear all', exact: true }).isVisible()) throw new Error(`${label}: the sheet has no «مسح الكل»`);
+  await field.getByRole('button', { name: ar ? `إزالة ${sheetChip}` : `Remove ${sheetChip}`, exact: true }).click();
+  await sheet.getByRole('button', { name: ar ? `إزالة ${anyNote}` : `Remove ${anyNote}`, exact: true }).click();
+  await page.waitForFunction(() => {
+    const params = new URLSearchParams(window.location.search);
+    return !params.has('clients-x-unitType') && !params.has('clients-x-match');
+  }, null, { timeout: 5000 }).catch(() => { throw new Error(`${label}: removing the older conditions did not clear them from the URL: ${page.url()}`); });
+  const show = ar ? /^عرض النتائج \(\d+\)$/ : /^Show results \(\d+\)$/;
+  const closing = (await sheet.getByRole('button', { name: show }).textContent()).match(/\d+/)?.[0];
+  if (Number(closing) !== allConditions) throw new Error(`${label}: after removing them the sheet shows ${closing} results, not ${allConditions}`);
+  await sheet.getByRole('button', { name: show }).click();
+  await sheet.waitFor({ state: 'detached' });
+  if (await active.getByText(notVilla, { exact: true }).count()) throw new Error(`${label}: «${notVilla}» is still on the list`);
+  console.log(`ok ${label}: an older "not villa" and "any one condition" apply (${anyOne} vs ${allConditions}), show as chips with ✕ on the list and in the sheet, and clear from the URL; no matching method, ${pickers} picker(s) say "choose" once${phone ? ', sheet controls 44 px' : ''}`);
+}
 
 async function openClients(page, origin, width, height, query) {
   await page.setViewportSize({ width, height });
@@ -1375,7 +1477,7 @@ async function checkClientsStatus(page, origin, width, height, status) {
 }
 
 async function checkClientsReady(page, origin, width, height, role) {
-  const phone = width === 390;
+  const phone = width < 768;
   const label = `clients-${width}-${role}`;
   await openClients(page, origin, width, height, `?role=${role}`);
   await page.locator('.standard-data-list').waitFor({ state: 'visible' });
@@ -1447,12 +1549,13 @@ async function checkClientsReady(page, origin, width, height, role) {
     const sheet = page.getByRole('dialog', { name: 'المزيد من التصفية', exact: true });
     await sheet.waitFor({ state: 'visible' });
     // K3: values first, matching «يشمل أياً» by default, the method behind one control per field, no logic words.
-    const sheetText = await sheet.textContent();
-    if (/\((أو|و|ليس)\)/.test(sheetText)) throw new Error(`${label}: the sheet still shows bracketed logic words`);
-    if (await sheet.getByRole('radio', { name: 'يشمل أياً', exact: true }).count()) throw new Error(`${label}: the matching methods show before they are asked for`);
+    // fix-filter: values only — no matching method under any field and no AND / OR control.
+    await checkSimpleSheet(sheet, label, 'ar', phone);
     const titles = await sheet.locator('h3').allTextContents();
     if (titles.slice(0, 3).join('|') !== 'المشاريع|المرحلة|الإجراء التالي') throw new Error(`${label}: the sheet starts with ${titles.slice(0, 3).join(', ')}`);
     await sheet.getByRole('radio', { name: 'مستشار تجريبي 1', exact: true }).click();
+    // P8.4: with a filter on, the sheet offers «مسح الكل» too.
+    await sheet.getByRole('button', { name: 'مسح الكل', exact: true }).waitFor({ state: 'visible' });
     // UI-5: the sheet closes through a button that carries the live count.
     await sheet.getByRole('button', { name: /^عرض النتائج \(\d+\)$/ }).click();
     await sheet.waitFor({ state: 'detached' });
@@ -1521,9 +1624,10 @@ export async function checkClientsScreen(page, url) {
   };
   page.on('request', watch);
   try {
-    for (const [width, height] of [[390, 844], [1366, 900]]) {
+    for (const [width, height] of [[CLIENTS_PHONE_WIDTH, 844], [1366, 900]]) {
       for (const role of ['agent', 'manager']) await checkClientsReady(page, origin, width, height, role);
       for (const status of Object.keys(CLIENT_STATUSES)) await checkClientsStatus(page, origin, width, height, status);
+      for (const lang of ['ar', 'en']) await checkClientsLegacy(page, origin, width, height, lang);
     }
     for (const role of ['agent', 'manager']) for (const lang of ['ar', 'en']) await checkClientsTableFit(page, origin, role, lang);
   } finally {

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Calculator, X } from 'lucide-react';
+import { Calculator } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useCanAccessPage, usePermission } from '@/hooks/usePermission';
 import { useAccessStore } from '@/lib/access/useAccess';
@@ -18,7 +18,7 @@ import { isRetiredClient } from '@/lib/clients/retirement';
 import { withReturnTo } from '@/lib/navigation/returnOrigin';
 import { normalizePhone, telUrl } from '@/lib/phone';
 import { useClientListClock } from '@/pages/Clients/lib/useClientListClock';
-import { Button, IconButton } from '@/components/ui/standard/Button';
+import { Button } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { DataList, type DataColumn, type DataRow, type DataRowAction, type DataStatus } from '@/components/ui/standard/DataList';
@@ -43,6 +43,7 @@ import {
   buildSalesClientFacts,
   conditionIsActive,
   factsFor,
+  fieldValues,
   nextActionKey,
   opsFor,
   salesClientMatches,
@@ -55,6 +56,7 @@ import {
   type PreferenceFieldKey,
   type SalesClientFilters,
 } from './lib/salesClientFilters';
+import { ConditionFilter, NOT_SET, NOT_SET_FIELDS, SHEET_TEXT, SheetNote, conditionWords } from './myClientsFilterSheet';
 import ClientBoard from './components/ClientBoard';
 import { buildBoard, type BoardGrouping } from './lib/clientBoard';
 
@@ -132,15 +134,6 @@ const FIELD_LABELS: Record<FieldKey, { ar: string; en: string }> = {
   district: { ar: 'الحي المفضل', en: 'Preferred district' },
 };
 
-/** K3: how a field matches, in plain words (no bracketed logic words). «يشمل أياً» is the default. */
-const OP_LABELS: Record<FilterOp, { ar: string; en: string }> = {
-  any: { ar: 'يشمل أياً', en: 'Includes any' },
-  all: { ar: 'يشمل الكل', en: 'Includes all' },
-  none: { ar: 'لا يشمل', en: 'Excludes' },
-  empty: { ar: 'بدون قيمة', en: 'Has no value' },
-  not_empty: { ar: 'له قيمة', en: 'Has a value' },
-};
-
 /** Stored stages after the sales are over; such clients are drawn quieter, as the old card did. */
 const CLOSED_STAGES = new Set(['مغلق ناجح', 'خاسر', 'غير مؤهل', 'closed']);
 
@@ -185,22 +178,13 @@ const TEXT = {
     person: 'مسؤول المبيعات',
     personPick: 'اختر مسؤول المبيعات',
     anyone: 'الكل',
-    match: 'إظهار العملاء المطابقين لـ',
-    matchAll: 'كل الشروط',
-    matchAny: 'أي شرط',
     preferences: 'تفضيلات العميل',
-    prefMatch: 'العلاقة بين التفضيلات:',
-    how: 'طريقة المطابقة',
     actions: 'إجراءات',
     call: 'اتصال',
     callNumber: (phone: string) => `اتصال ${phone}`,
     whatsapp: 'واتساب',
     record: 'تسجيل النتيجة',
     financing: 'التمويل',
-    noValues: 'لا توجد قيم مسجلة بعد.',
-    findValue: 'ابحث في القيم…',
-    choose: (label: string) => `اختر ${label}`,
-    remove: (label: string) => `إزالة ${label}`,
     columns: { name: 'العميل', stage: 'المرحلة', next: 'الخطوة التالية', budget: 'الميزانية', latest: 'آخر إجراء', status: 'الحالة', owner: 'المستشار' },
     unnamed: 'عميل بدون اسم',
     noRep: 'بدون مسؤول',
@@ -234,22 +218,13 @@ const TEXT = {
     person: 'Sales rep',
     personPick: 'Choose the sales rep',
     anyone: 'Everyone',
-    match: 'Show clients matching',
-    matchAll: 'All conditions',
-    matchAny: 'Any condition',
     preferences: 'Client preferences',
-    prefMatch: 'Match preferences:',
-    how: 'How it matches',
     actions: 'Actions',
     call: 'Call',
     callNumber: (phone: string) => `Call ${phone}`,
     whatsapp: 'WhatsApp',
     record: 'Record the result',
     financing: 'Financing',
-    noValues: 'No values recorded yet.',
-    findValue: 'Find a value…',
-    choose: (label: string) => `Choose ${label.toLowerCase()}`,
-    remove: (label: string) => `Remove ${label}`,
     columns: { name: 'Client', stage: 'Stage', next: 'Next step', budget: 'Budget', latest: 'Latest', status: 'Status', owner: 'Sales rep' },
     unnamed: 'Unnamed client',
     noRep: 'No rep',
@@ -298,16 +273,6 @@ function filtersFrom(search: string, extras: Record<string, string>): SalesClien
       fields: Object.fromEntries(PREFERENCE_FIELDS.map((key) => [key, decodeCondition(extras[key], key)])) as Record<PreferenceFieldKey, FieldCondition>,
     },
   };
-}
-
-/** "A, B" / "Excludes A" / "Has no value" — the chip's one-line summary of a condition (names, never ids: BW-4). */
-function summarize(c: FieldCondition, nameOf: (value: string) => string, isAr: boolean): string {
-  const op = isAr ? OP_LABELS[c.op].ar : OP_LABELS[c.op].en;
-  if (c.op === 'empty' || c.op === 'not_empty') return op;
-  const names = c.values.map(nameOf);
-  const shown = names.length > 2 ? `${names.slice(0, 2).join(isAr ? '، ' : ', ')} +${names.length - 2}` : names.join(isAr ? '، ' : ', ');
-  // «يشمل أياً» is the default: the chip then names the values alone.
-  return c.op === 'any' ? shown : `${op} ${shown}`;
 }
 
 /** An option's name without the count the sheet shows after it. */
@@ -452,94 +417,6 @@ function inView(sc: SalesClient, view: ViewKey, week: [number, number]): boolean
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
   return <h3 className="text-base font-bold text-brand-shade">{children}</h3>;
-}
-
-/**
- * One field (K3 / BW-2): its values first, as buttons (up to 7) or a search picker (P4.2), matching «يشمل أياً» by
- * default; how it matches sits behind one small «طريقة المطابقة» control. A field with no values is not drawn.
- */
-function ConditionFilter({ fieldKey, condition, options, nameOf, onChange, language }: {
-  fieldKey: FieldKey;
-  condition: FieldCondition;
-  options: FilterOption[];
-  nameOf: (value: string) => string;
-  onChange: (next: FieldCondition) => void;
-  language: StandardLanguage;
-}) {
-  const isAr = language === 'ar';
-  const t = TEXT[language];
-  const label = isAr ? FIELD_LABELS[fieldKey].ar : FIELD_LABELS[fieldKey].en;
-  const needsValues = condition.op !== 'empty' && condition.op !== 'not_empty';
-  const [howOpen, setHowOpen] = useState(condition.op !== 'any');
-  const howId = `sales-clients-how-${fieldKey}`;
-  if (options.length === 0 && !conditionIsActive(condition)) return null;
-  const opLabel = (op: FilterOp) => (isAr ? OP_LABELS[op].ar : OP_LABELS[op].en);
-  return (
-    <section className="flex flex-col gap-3" aria-label={label}>
-      <SectionTitle>{label}</SectionTitle>
-      {needsValues && (options.length <= 7 ? (
-        <ChoiceButtons
-          multiple
-          label={label}
-          options={options.map((o) => ({ value: o.value, label: o.label }))}
-          value={condition.values}
-          onChange={(values) => onChange({ ...condition, values })}
-        />
-      ) : (
-        <>
-          <SearchPicker
-            label={t.choose(label)}
-            options={options.filter((o) => !condition.values.includes(o.value)).map((o) => ({ value: o.value, label: o.label }))}
-            value=""
-            onChange={(value) => onChange({ ...condition, values: [...condition.values.filter((v) => v !== value), value] })}
-            recentKey={`sales-clients-filter-${fieldKey}`}
-            searchPlaceholder={t.findValue}
-          />
-          {condition.values.length > 0 && (
-            <ul className="flex flex-wrap items-center gap-2" aria-label={label}>
-              {condition.values.map((value) => (
-                <li key={value} className="inline-flex items-center gap-1">
-                  <StatusChip tone="sand">{nameOf(value)}</StatusChip>
-                  <IconButton
-                    label={t.remove(nameOf(value))}
-                    icon={<X />}
-                    onClick={() => onChange({ ...condition, values: condition.values.filter((v) => v !== value) })}
-                  />
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
-      ))}
-      <div className="flex flex-col items-start gap-2">
-        <Button tone="quiet" aria-expanded={howOpen} aria-controls={howOpen ? howId : undefined} onClick={() => setHowOpen((open) => !open)}>
-          {`${t.how}: ${opLabel(condition.op)}`}
-        </Button>
-        {howOpen && (
-          <div id={howId}>
-            <ChoiceButtons
-              label={`${label}: ${t.how}`}
-              options={opsFor(fieldKey).map((op) => ({ value: op, label: opLabel(op) }))}
-              value={condition.op}
-              onChange={(op) => onChange({ op: op as FilterOp, values: op === 'empty' || op === 'not_empty' ? [] : condition.values })}
-            />
-          </div>
-        )}
-      </div>
-    </section>
-  );
-}
-
-function MatchChoice({ label, value, onChange, language }: { label: string; value: FilterMatch; onChange: (m: FilterMatch) => void; language: StandardLanguage }) {
-  const t = TEXT[language];
-  return (
-    <ChoiceButtons
-      label={label}
-      options={[{ value: 'and', label: t.matchAll }, { value: 'or', label: t.matchAny }]}
-      value={value}
-      onChange={(m) => onChange(m === 'or' ? 'or' : 'and')}
-    />
-  );
 }
 
 // --- The page --------------------------------------------------------------------------
@@ -798,7 +675,7 @@ export default function MyClientsPage() {
       ...[...nextKeys].filter((k) => !known.has(k)).map((k) => ({ value: k, label: nextActionTypeLabel(k, isAr) ?? k })),
     ];
 
-    return {
+    const fields: Record<FieldKey, FilterOption[]> = {
       stage: toOpts('client_stage'),
       status: toOpts('client_status'),
       nextAction: nextActions,
@@ -814,7 +691,19 @@ export default function MyClientsPage() {
       city: uniq(sales.map((sc) => sc.view.preferredCity)),
       district: uniq(sales.flatMap((sc) => splitDistricts(sc.view.preferredDistrict))),
     };
-  }, [clientsModel, sales, facts, filters.fields.projects, filters.fields.units.values, isAr, names]);
+    // «غير محدد» is one more value where it is offered, last, with how many clients have none — only beside real
+    // values and only while some client has none (or it is already chosen).
+    for (const key of NOT_SET_FIELDS) {
+      if (!fields[key].length) continue;
+      const condition = (MAIN_FIELDS as FieldKey[]).includes(key) ? filters.fields[key as MainFieldKey] : filters.preferences.fields[key as PreferenceFieldKey];
+      const none = sales.filter((sc) => fieldValues(sc, factsFor(facts, sc.view.id), key).length === 0).length;
+      if (none > 0 || condition.op === 'empty') {
+        const label = SHEET_TEXT[language].notSet;
+        fields[key] = [...fields[key], { value: NOT_SET, label: key === 'projects' || key === 'units' || key === 'tags' ? `${label} (${none})` : label }];
+      }
+    }
+    return fields;
+  }, [clientsModel, sales, facts, filters.fields, filters.preferences.fields, isAr, names, language]);
 
   const valueName = (key: FieldKey) => (value: string) => {
     if (key === 'projects') return names.projectName(value);
@@ -866,12 +755,21 @@ export default function MyClientsPage() {
       const condition = (MAIN_FIELDS as FieldKey[]).includes(key)
         ? filters.fields[key as MainFieldKey]
         : filters.preferences.fields[key as PreferenceFieldKey];
-      return { key, label: `${fieldLabel(key)}: ${summarize(condition, valueName(key), isAr)}`, onRemove: () => list.setExtra(key, '') };
+      return { key, label: `${fieldLabel(key)}: ${conditionWords(condition, valueName(key), language)}`, onRemove: () => list.setExtra(key, '') };
     }),
   ];
+  // The sheet has no AND / OR control: every field must match. A saved view or link that says "any one is enough"
+  // still applies, and says so plainly here and in the sheet, with a ✕ that goes back to "all".
+  const matchNotes: ActiveFilter[] = [
+    ...(filters.match === 'or' && activeMain.length + (activePrefs.length ? 1 : 0) > 0
+      ? [{ key: 'match', label: SHEET_TEXT[language].anyCondition, onRemove: () => list.setExtra('match', '') }] : []),
+    ...(filters.preferences.match === 'or' && activePrefs.length > 0
+      ? [{ key: 'prefMatch', label: SHEET_TEXT[language].anyPreference, onRemove: () => list.setExtra('prefMatch', '') }] : []),
+  ];
+  extraFilters.push(...matchNotes);
 
   const conditionFilter = (key: FieldKey, condition: FieldCondition) => (
-    <ConditionFilter key={key} fieldKey={key} condition={condition} options={options[key]} nameOf={valueName(key)} onChange={(next) => setCondition(key, next)} language={language} />
+    <ConditionFilter key={key} fieldKey={key} label={fieldLabel(key)} condition={condition} options={options[key]} nameOf={valueName(key)} onChange={(next) => setCondition(key, next)} language={language} />
   );
   const visiblePrefs = PREFERENCE_FIELDS.filter((key) => options[key].length > 0 || conditionIsActive(filters.preferences.fields[key]));
   const personSection = isManager && personOptions.length > 0 && (
@@ -885,8 +783,10 @@ export default function MyClientsPage() {
           onChange={setPerson}
         />
       ) : (
+        // The box is labelled with the field's name and reads «الكل» until a rep is chosen: it says "choose" once.
         <SearchPicker
-          label={t.personPick}
+          label={t.person}
+          placeholder={SHEET_TEXT[language].any}
           options={personOptions}
           value={person}
           valueLabel={person ? userName(person) : undefined}
@@ -897,24 +797,25 @@ export default function MyClientsPage() {
     </section>
   );
 
-  // K3 order: projects, stage, next action, the sales rep (managers), then the rest.
+  // K3 order: projects, stage, next action, the sales rep (managers), then the rest. Above them «مسح الكل» while
+  // anything is on, and any "any one is enough" a saved view brought.
+  const anythingOn = activeChips.length + extraFilters.length > 0;
   const moreFilters = (
     <div className="flex flex-col gap-6" dir={standardDirection(language)}>
+      {(anythingOn || matchNotes.length > 0) && (
+        <div className="flex flex-wrap items-center justify-between gap-2" data-sheet-top="">
+          <div className="flex flex-col items-start gap-2">
+            {matchNotes.map((note) => <SheetNote key={note.key} text={note.label} onRemove={note.onRemove} language={language} />)}
+          </div>
+          {anythingOn && <Button tone="quiet" onClick={list.clear}>{SHEET_TEXT[language].clearAll}</Button>}
+        </div>
+      )}
       {SHEET_FIELDS.slice(0, 3).map((key) => conditionFilter(key, filters.fields[key]))}
       {personSection}
       {SHEET_FIELDS.slice(3).map((key) => conditionFilter(key, filters.fields[key]))}
-      {activeMain.length + (activePrefs.length ? 1 : 0) > 1 && (
-        <section className="flex flex-col gap-3" aria-label={t.match}>
-          <SectionTitle>{t.match}</SectionTitle>
-          <MatchChoice label={t.match} value={filters.match} onChange={(m) => list.setExtra('match', m === 'or' ? 'or' : '')} language={language} />
-        </section>
-      )}
       {visiblePrefs.length > 0 && (
         <section className="flex flex-col gap-4" aria-label={t.preferences}>
           <SectionTitle>{t.preferences}</SectionTitle>
-          {activePrefs.length > 1 && (
-            <MatchChoice label={t.prefMatch} value={filters.preferences.match} onChange={(m) => list.setExtra('prefMatch', m === 'or' ? 'or' : '')} language={language} />
-          )}
           {visiblePrefs.map((key) => conditionFilter(key, filters.preferences.fields[key]))}
         </section>
       )}

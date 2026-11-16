@@ -270,10 +270,59 @@ describe('MyClientsPage on the design standard (L1)', () => {
     for (const name of ['مشروع تجريبي أ', 'مشروع تجريبي ب', 'مشروع تجريبي ج']) expect(html).toMatch(new RegExp(`class="standard-filter-chip" aria-pressed="false"[^>]*>${name}<`));
     const project = '00000000-0000-4000-8000-000000000101';
     const excluded = render({ search: `?clients-x-projects=none:${project}` });
-    expect(excluded).toContain('المشاريع: لا يشمل مشروع تجريبي أ');
-    expect(excluded).not.toContain(`>المشاريع: لا يشمل ${project}`);
+    expect(excluded).toContain('المشاريع: ليس مشروع تجريبي أ');
+    expect(excluded).not.toContain(project);
     const chosen = render({ search: `?clients-x-projects=any:${project}` });
     expect(chosen).toMatch(/class="standard-filter-chip" aria-pressed="true"[^>]*>مشروع تجريبي أ</);
+  });
+
+  it('still applies what an older saved view or link holds, and names it plainly with a ✕ (fix-filter)', () => {
+    const [a, b] = ['00000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-000000000102'];
+    const results = (html: string) => Number(html.match(/النتائج: <bdi[^>]*>(\d+)<\/bdi>/)?.[1]);
+    const all = results(render());
+    const cases: [string, string][] = [
+      [`none:${b}`, 'المشاريع: ليس مشروع تجريبي ب'],
+      [`all:${a},${b}`, 'المشاريع: كل من مشروع تجريبي أ، مشروع تجريبي ب'],
+      ['empty:', 'المشاريع: غير محدد'],
+      ['not_empty:', 'المشاريع: أي قيمة مسجلة'],
+    ];
+    const counts = cases.map(([value, chip]) => {
+      const html = render({ search: `?clients-x-projects=${encodeURIComponent(value)}` });
+      expect(html).toContain(`<span>${chip}</span>`);
+      expect(html).toContain(`aria-label="إزالة تصفية ${chip}"`);
+      return results(html);
+    });
+    // Each one narrows the list, and "not set" and "any value set" split it exactly.
+    for (const n of counts) expect(n).toBeLessThan(all);
+    expect(counts[2]! + counts[3]!).toBe(all);
+    expect(counts[2]!).toBeGreaterThan(0);
+
+    const english = render({ language: 'en', search: `?clients-x-projects=none:${a}` });
+    expect(english).toContain('<span>Projects: not مشروع تجريبي أ</span>');
+    // An operator the field never had, or a broken value, is ignored rather than guessed at.
+    expect(results(render({ search: '?clients-x-stage=all:%D8%AD%D8%AC%D8%B2' }))).toBe(all);
+  });
+
+  it('applies an older link\'s "any one condition is enough" and says so, with a ✕ back to all', () => {
+    const results = (html: string) => Number(html.match(/النتائج: <bdi[^>]*>(\d+)<\/bdi>/)?.[1]);
+    const both = `?clients-x-stage=${encodeURIComponent(`any:${encodeURIComponent('حجز')}`)}&clients-x-status=${encodeURIComponent(`any:${encodeURIComponent('جديد')}`)}`;
+    const and = render({ search: both });
+    const or = render({ search: `${both}&clients-x-match=or` });
+    const note = 'يكفي أن يطابق العميل شرطاً واحداً';
+    expect(and).not.toContain(note);
+    expect(or).toContain(`<span>${note}</span>`);
+    expect(or).toContain(`aria-label="إزالة تصفية ${note}"`);
+    expect(results(or)).toBeGreaterThan(results(and));
+    // With no condition to combine, the old setting changes nothing and is not shown.
+    expect(render({ search: '?clients-x-match=or' })).not.toContain(note);
+
+    // Client preferences kept their own "any one" too: no client has a villa preference, every one has no city.
+    const prefs = `?clients-x-unitType=${encodeURIComponent(`any:${encodeURIComponent('فيلا')}`)}&clients-x-city=empty:`;
+    expect(results(render({ search: prefs }))).toBe(0);
+    const anyPref = render({ search: `${prefs}&clients-x-prefMatch=or` });
+    expect(anyPref).toContain('<span>تفضيلات العميل: يكفي تفضيل واحد</span>');
+    expect(results(anyPref)).toBe(results(render()));
+    expect(render({ language: 'en', search: `${both}&clients-x-match=or` })).toContain('<span>Matching any one condition is enough</span>');
   });
 
   it('dials the same normalised number the card shows, as the rest of the app does (RV-3)', () => {

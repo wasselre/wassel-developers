@@ -179,8 +179,10 @@ export function lineKind(device: Pick<WhatsAppNumber, 'provider'> | null | undef
 
 /**
  * The kind of the line a chat's messages are on, the same way for the list and the open chat. A session that is not a
- * known number (the retired `wassel_main`, old Haberchat ids) was always the gateway, so it is a Wassel line once the
- * numbers are loaded; null only while they are loading.
+ * known number (the retired `wassel_main`, old Haberchat ids) was the gateway, so it is a Wassel line once the numbers
+ * are loaded, but only where that can be true: `wassel_main`, or a company with an active Wassel line. A company with
+ * only an official line gets no chip for an unknown session (post-deploy review RV-1), so neither «خط وصل» nor the
+ * disabled template row appears on a chat that is not on a Wassel line. Null while the numbers are loading.
  */
 export function chatLineKindOf(
   deviceId: string | null | undefined,
@@ -189,7 +191,9 @@ export function chatLineKindOf(
 ): LineKind | null {
   const device = deviceId ? (waDevices ?? []).find((d) => d.device_id === deviceId) : undefined;
   if (device) return lineKind(device);
-  return loaded ? 'wassel' : null;
+  if (!loaded) return null;
+  if (deviceId === 'wassel_main') return 'wassel';
+  return (waDevices ?? []).some((d) => d.is_active && lineKind(d) === 'wassel') ? 'wassel' : null;
 }
 
 /** Whether the company has both kinds of active line, so list rows need to tell them apart. */

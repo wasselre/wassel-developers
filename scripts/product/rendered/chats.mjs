@@ -318,12 +318,10 @@ async function checkInbox(page, origin, width, lang) {
   if (phone) await page.getByRole('button', { name: 'إجراءات العميل والمشاريع' }).click();
   else await page.getByRole('button', { name: 'حالة المحادثة' }).click();
   await page.getByRole('dialog').getByRole('radio', { name: 'نشط' }).click();
-  // A phone leaves the default «نشط» out of the header once the line's kind is there (one status line, Sales V1 S0.2):
-  // the archived chip goes and the line's chip stays.
-  if (phone) {
-    await page.locator('.chats-head .standard-status-chip', { hasText: 'مؤرشف' }).waitFor({ state: 'detached' });
-    await page.locator('.chats-head .chats-head__line').waitFor({ state: 'visible' });
-  } else await page.locator('.chats-head .standard-status-chip', { hasText: 'نشط' }).waitFor({ state: 'visible' });
+  // The header leaves the default «نشط» out once the line's kind is there, on a phone and a computer (Sales V1 S0.2,
+  // post-deploy UI-S0-2): the archived chip goes and the line's chip stays.
+  await page.locator('.chats-head .standard-status-chip', { hasText: 'مؤرشف' }).waitFor({ state: 'detached' });
+  await page.locator('.chats-head .chats-head__line').waitFor({ state: 'visible' });
 
   // C1: the system back returns to the list (phone: the list shows again); C2: focus goes back to the row.
   await page.goBack();

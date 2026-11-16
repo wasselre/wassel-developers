@@ -51,6 +51,13 @@ describe('chatLineKindOf and hasBothLineKinds (Sales V1 S0.2 review)', () => {
     expect(chatLineKindOf('wassel_main', [], false)).toBeNull();
     expect(chatLineKindOf(null, [wassel], true)).toBe('wassel');
   });
+  it('gives an unknown session no kind where the company has no active Wassel line (post-deploy RV-1)', () => {
+    expect(chatLineKindOf('sample_history', [official], true)).toBeNull();
+    expect(chatLineKindOf(null, [official], true)).toBeNull();
+    expect(chatLineKindOf('sample_history', [official, { ...wassel, is_active: false }], true)).toBeNull();
+    expect(chatLineKindOf('wassel_main', [official], true)).toBe('wassel');
+    expect(chatLineKindOf('sample_history', [official, wassel], true)).toBe('wassel');
+  });
   it('rows tell kinds apart only when both are active', () => {
     expect(hasBothLineKinds([official, wassel])).toBe(true);
     expect(hasBothLineKinds([wassel])).toBe(false);

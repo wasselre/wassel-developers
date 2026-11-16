@@ -216,13 +216,14 @@ export default function ChatDetail({ recordId, line = null }: {
   );
 
   const data = record?.data as Record<string, unknown> | undefined;
-  // Which kind of line this chat is on, shown next to the name (owner, 2026-11-15): the reply line once known, else
-  // the line the list opened, else the record's own; the same rule as the list (chatLineKindOf).
-  const chatLineKind = chatLineKindOf(
-    identity.status === 'ready' ? identity.deviceId : openLine?.group ?? deviceIdString(data?.device_id),
-    waDevices,
-    waDevicesLoaded,
-  );
+  // Which kind of line this chat is on, shown next to the name (owner, 2026-11-15): the reply line once known (the same
+  // rule as the list, chatLineKindOf). Before that, only a line the company actually has: a guess would say «خط وصل»
+  // on a chat whose number the app has not identified (post-deploy review BW-P1).
+  const pendingLineId = openLine?.group ?? deviceIdString(data?.device_id);
+  const pendingLine = pendingLineId ? waDevices.find((d) => d.device_id === pendingLineId) : undefined;
+  const chatLineKind = identity.status === 'ready'
+    ? chatLineKindOf(identity.deviceId, waDevices, waDevicesLoaded)
+    : pendingLine ? lineKind(pendingLine) : null;
   const companyHasOfficialLine = waDevices.some((d) => d.is_active && lineKind(d) === 'official');
   const chatWid = (data?.wid as string | undefined) ?? null;
   // Everything sent while this per-number chat is open leaves from its number
@@ -675,7 +676,8 @@ export default function ChatDetail({ recordId, line = null }: {
                 {lineKindLabel(chatLineKind, isAr)}
               </StatusChip>
             )}
-            {!narrow && <StatusChip tone={statusTone(status)}>{statusLabel(status, isAr)}</StatusChip>}
+            {/* With the line's kind there, the default «active» is left out on a computer too, so Arabic keeps one row (UI-S0-2). */}
+            {!narrow && (status !== 'active' || !chatLineKind) && <StatusChip tone={statusTone(status)}>{statusLabel(status, isAr)}</StatusChip>}
           </div>
           {(phone || narrow) && (
             <p className="chats-head__meta">

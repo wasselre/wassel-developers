@@ -105,4 +105,22 @@ describe('EraseConnectionData', () => {
     expect(writeText).toHaveBeenCalledWith('0123456789abcdef0123');
     expect(textOf(renderer.toJSON() as unknown as Node)).toContain('Code copied');
   });
+
+  it('takes focus after the closing dialog has returned focus to its opener (UI-1)', async () => {
+    vi.useFakeTimers();
+    const focus = vi.fn();
+    const scrollIntoView = vi.fn();
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(<EraseConnectionNotice code="0123456789abcdef0123" name="Shop page" ar={false} onClose={vi.fn()} />,
+        { createNodeMock: element => element.type === 'div' ? { focus, scrollIntoView } : null });
+    });
+    expect(focus).not.toHaveBeenCalled();
+    await act(async () => { vi.runAllTimers(); });
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+    expect(JSON.stringify(renderer.toJSON())).toContain('Shop page');
+    await act(async () => { renderer.unmount(); });
+    vi.useRealTimers();
+  });
 });

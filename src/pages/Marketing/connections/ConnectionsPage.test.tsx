@@ -3,7 +3,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import type { Connection } from '@/lib/socialConnections';
 
-const state = vi.hoisted(() => ({ canManage: true, rows: [] as Connection[], picker: false, google: false }));
+const state = vi.hoisted(() => ({ canManage: true, rows: [] as Connection[], picker: false, google: false, erase: true }));
 type EraseProps = { connection: { id: string }; accountsUnder: { display_name: string }[]; onErased: (code: string) => void; onGone: () => void };
 const erase = vi.hoisted(() => ({ props: [] as EraseProps[] }));
 vi.mock('@/components/platformData/EraseConnectionData', async importOriginal => ({
@@ -13,7 +13,7 @@ vi.mock('@/components/platformData/EraseConnectionData', async importOriginal =>
 vi.mock('./client', () => ({ listConnections: vi.fn(async () => state.rows), startConnection: vi.fn(), disconnectConnection: vi.fn(),
   listMetaAdAccounts: vi.fn(async () => ({ accounts: [], identities: [], managedPresent: false, blockers: [{ name: 'Launch campaign', state: 'active' }] })) }));
 vi.mock('@/lib/access/useAccess', () => ({ useHas: (_kind: string, key: string) => key === 'marketing.connections_manage' ? state.canManage : true }));
-vi.mock('@/lib/services', () => ({ serviceOn: (path: string) => path === '/api/connect/start' || (state.picker && path === '/api/connect/ad-accounts') || (state.google && path === '/api/connect/google-ads-account') }));
+vi.mock('@/lib/services', () => ({ serviceOn: (path: string) => path === '/api/connect/start' || (state.erase && path === '/api/connect/erase') || (state.picker && path === '/api/connect/ad-accounts') || (state.google && path === '/api/connect/google-ads-account') }));
 vi.mock('./GoogleAdsAccountChoice', () => ({ default: () => 'GOOGLE-ADS-ACCOUNT-CHOICE' }));
 vi.mock('./MetaAdAccountPicker', async () => {
   const { useEffect } = await import('react');
@@ -295,6 +295,19 @@ describe('Connections page', () => {
     const text = f.json();
     expect(text).toContain('ERASE:li');
     expect(text).not.toContain('فصل الحساب');
+    await act(async () => { f.renderer.unmount(); });
+  });
+
+  it('lays out no erase row at all while erasing is switched off', async () => {
+    state.canManage = true;
+    state.erase = false;
+    state.rows = [{ ...row('li', 'linkedin', 'connected'), account_kind: 'organization', mode: 'client_owned' }];
+    const f = await render();
+    const linkedin = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-linkedin');
+    const item = linkedin.findByType('li');
+    expect(item.findAll(node => node.type === 'div' && String(node.props.className ?? '').startsWith('mt-2 flex'))).toHaveLength(0);
+    expect(f.json()).not.toContain('ERASE:');
+    state.erase = true;
     await act(async () => { f.renderer.unmount(); });
   });
 });

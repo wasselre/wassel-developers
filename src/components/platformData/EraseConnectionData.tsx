@@ -110,7 +110,7 @@ export default function EraseConnectionData({ connection, accountsUnder = [], ar
   }
 
   return <>
-    <Button type="button" tone="quiet" className="mt-2" disabledReason={disabled ? (disabledReason ?? text('انتظر حتى ينتهي الإجراء الجاري.', 'Wait for the current action to finish.')) : undefined} onClick={() => setOpen(true)}>
+    <Button type="button" tone="quiet" disabledReason={disabled ? (disabledReason ?? text('انتظر حتى ينتهي الإجراء الجاري.', 'Wait for the current action to finish.')) : undefined} onClick={() => setOpen(true)}>
       {text('حذف البيانات المحفوظة', 'Delete stored data')}
     </Button>
     <ConfirmAction
@@ -130,11 +130,15 @@ export function EraseConnectionNotice({ code, name, ar, onClose }: { code: strin
   const text = (arabic: string, english: string) => ar ? arabic : english;
   const [copied, setCopied] = useState(false);
   // The dialog and its row are gone after the reload: move focus here so the code is found and read (UI-1).
+  // After a tick, because the closing dialog first returns focus to its opener in a timeout of its own (Overlay).
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     setCopied(false);
-    box.current?.focus();
-    box.current?.scrollIntoView?.({ block: 'nearest' });
+    const timer = setTimeout(() => {
+      box.current?.focus();
+      box.current?.scrollIntoView?.({ block: 'nearest' });
+    }, 0);
+    return () => clearTimeout(timer);
   }, [code]);
   async function copy() {
     try {

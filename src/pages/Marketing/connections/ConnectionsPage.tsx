@@ -88,7 +88,10 @@ function ConnectionCard({
   // Erase deletes the account and every row whose parent is it, on any platform (app_private.social_connections_with_children).
   // Offered with the manage permission alone, so data of a platform that was switched off can still be deleted (BW-1);
   // never on a set that includes a Wassel-managed account, which the server always refuses (UI-3, BW-3).
+  // The same checks the control makes, so its row is not laid out when it would render nothing.
+  const eraseOn = useHas('marketing', 'marketing.connections_erase') && serviceOn('/api/connect/erase');
   const erase = (account: Connection) => {
+    if (!eraseOn) return null;
     const under = rows.filter(other => other.id !== account.id && other.parent_external_id === account.external_id);
     if (!canManage || account.mode !== 'client_owned' || under.some(other => other.mode !== 'client_owned')) return null;
     return <EraseConnectionData connection={account} accountsUnder={under} ar={ar} disabled={rowBusy(account)}
@@ -135,7 +138,7 @@ function ConnectionCard({
         {revoked.map(account => <li key={account.id} className="rounded-xl border border-[rgba(107,66,38,0.14)] p-3">
           <p><bdi>{account.display_name}</bdi></p>
           <p className="mt-1">{accountKindLabel(account, ar)}</p>
-          {erase(account)}
+          {erase(account) && <div className="mt-2">{erase(account)}</div>}
         </li>)}
       </ul>
     </details>}

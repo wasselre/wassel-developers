@@ -41,6 +41,8 @@ export interface SearchPickerProps {
    * find one record. It opens once; closing it leaves the picker closed until the person opens it again.
    */
   autoOpen?: boolean;
+  /** The id of a visible heading that names this field: the box then shows only its value (PickerTrigger). */
+  labelledBy?: string;
 }
 
 interface OptionRow {
@@ -70,6 +72,7 @@ export function SearchPicker({
   onSearch,
   onCreate,
   autoOpen = false,
+  labelledBy,
 }: SearchPickerProps) {
   const language = useStandardLanguage();
   // Keyed on the signed-in auth user, as drafts are: nothing is kept for a signed-out device or shown to another person.
@@ -344,6 +347,7 @@ export function SearchPicker({
         }}
         icon={<ChevronDown />}
         disabled={disabled}
+        labelledBy={labelledBy}
       />
       <PickerPanel
         open={open}

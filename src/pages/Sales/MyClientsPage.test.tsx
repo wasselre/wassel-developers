@@ -325,6 +325,76 @@ describe('MyClientsPage on the design standard (L1)', () => {
     expect(render({ language: 'en', search: `${both}&clients-x-match=or` })).toContain('<span>Matching any one condition is enough</span>');
   });
 
+  it('hides clients whose sale is over with one quick chip, «بدون المغلقين», kept in the URL (FF-BW-1)', () => {
+    const results = (html: string) => Number(html.match(/النتائج: <bdi[^>]*>(\d+)<\/bdi>/)?.[1]);
+    const all = render();
+    expect(all).toMatch(/class="standard-filter-chip" aria-pressed="false"[^>]*>بدون المغلقين</);
+    // The chip sits right after «بدون إجراء».
+    expect(all.indexOf('>بدون المغلقين<')).toBeGreaterThan(all.indexOf('>بدون إجراء<'));
+    expect(all.indexOf('>بدون المغلقين<') - all.indexOf('>بدون إجراء<')).toBeLessThan(400);
+    const closedRows = count(all, /<tr class="standard-data-list__row--quiet">/g);
+    expect(closedRows).toBeGreaterThan(0);
+
+    const open = render({ search: '?clients-f=open' });
+    expect(open).toMatch(/class="standard-filter-chip" aria-pressed="true"[^>]*>بدون المغلقين</);
+    expect(count(open, /standard-data-list__row--quiet/g)).toBe(0);
+    expect(results(open)).toBeGreaterThan(0);
+    expect(results(open)).toBeLessThan(results(all));
+    // Lost, won and not-qualified clients are all left out: «خاسر» alone shows none with the chip on.
+    const lost = `clients-x-stage=${encodeURIComponent(`any:${encodeURIComponent('خاسر')}`)}`;
+    expect(results(render({ search: `?${lost}` }))).toBeGreaterThan(0);
+    expect(results(render({ search: `?clients-f=open&${lost}` }))).toBe(0);
+    // It combines with «بدون إجراء» and with a manager's «عملائي».
+    expect(render({ search: '?clients-f=no-action,open' })).toMatch(/aria-pressed="true"[^>]*>بدون إجراء</);
+    expect(render({ role: 'manager', search: '?clients-f=mine,open' })).toMatch(/aria-pressed="true"[^>]*>بدون المغلقين</);
+    expect(render({ language: 'en' })).toContain('>Hide closed<');
+  });
+
+  it('puts the count after an Arabic name in English, isolated as <bdi> does', () => {
+    setUp({ language: 'en', search: '?clients-x-tags=any:%D8%B9%D9%85%D9%8A%D9%84%20%D9%85%D9%85%D9%8A%D8%B2' });
+    const html = renderToStaticMarkup(<MemoryRouter initialEntries={['/sales-workspace/clients']}><MyClientsPage /></MemoryRouter>);
+    // The active chip names the tag without the isolating marks or its count.
+    expect(html).toContain('<span>Tags: عميل مميز</span>');
+  });
+
+  it('turns an older link\'s unused "any one condition" back to all when a second condition is picked (FF-BW-2)', () => {
+    const stage = `clients-x-stage=${encodeURIComponent(`any:${encodeURIComponent('حجز')}`)}`;
+    const search = `?${stage}&clients-x-match=or`;
+    setUp({ search });
+    let renderer: ReactTestRenderer | null = null;
+    act(() => {
+      renderer = create(<MemoryRouter initialEntries={[`/sales-workspace/clients${search}`]}><MyClientsPage /></MemoryRouter>);
+    });
+    const replace = window.history.replaceState as unknown as ReturnType<typeof vi.fn>;
+    const lastUrl = () => new URL(String(replace.mock.calls.at(-1)?.[2] ?? search), 'https://app.invalid');
+    // One condition: "any one" changes nothing, so nothing is said about it.
+    const text = () => JSON.stringify(renderer!.toJSON());
+    expect(text()).not.toContain('يكفي أن يطابق العميل شرطاً واحداً');
+    const chip = renderer!.root.findAll((node) => node.type === 'button' && node.props['aria-pressed'] === false
+      && node.findAll((inner) => inner.children?.includes?.('مشروع تجريبي أ')).length > 0)[0]!;
+    act(() => chip.props.onClick());
+    expect(lastUrl().searchParams.get('clients-x-match')).toBeNull();
+    expect(lastUrl().searchParams.get('clients-x-projects')).toBe('any:00000000-0000-4000-8000-000000000101');
+    expect(text()).not.toContain('يكفي أن يطابق العميل شرطاً واحداً');
+    act(() => renderer!.unmount());
+
+    // An "any one" that already combines two conditions keeps working when a third is picked.
+    const both = `?${stage}&clients-x-status=${encodeURIComponent(`any:${encodeURIComponent('جديد')}`)}&clients-x-match=or`;
+    setUp({ search: both });
+    act(() => {
+      renderer = create(<MemoryRouter initialEntries={[`/sales-workspace/clients${both}`]}><MyClientsPage /></MemoryRouter>);
+    });
+    expect(text()).toContain('يكفي أن يطابق العميل شرطاً واحداً');
+    const chip2 = renderer!.root.findAll((node) => node.type === 'button' && node.props['aria-pressed'] === false
+      && node.findAll((inner) => inner.children?.includes?.('مشروع تجريبي أ')).length > 0)[0]!;
+    act(() => chip2.props.onClick());
+    const replace2 = window.history.replaceState as unknown as ReturnType<typeof vi.fn>;
+    const url2 = new URL(String(replace2.mock.calls.at(-1)?.[2]), 'https://app.invalid');
+    expect(url2.searchParams.get('clients-x-match')).toBe('or');
+    expect(url2.searchParams.get('clients-x-projects')).toBe('any:00000000-0000-4000-8000-000000000101');
+    act(() => renderer!.unmount());
+  });
+
   it('dials the same normalised number the card shows, as the rest of the app does (RV-3)', () => {
     const callLinks = (stored: string) => {
       setUp({ phone: true });

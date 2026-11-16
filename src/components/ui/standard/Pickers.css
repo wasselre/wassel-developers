@@ -62,6 +62,19 @@
   line-height: var(--standard-line-interface);
 }
 
+.standard-picker-trigger--named {
+  padding-block: var(--standard-space-16);
+}
+
+/* Named by a heading above the box (labelledBy): the label is kept for screen readers only. */
+.standard-picker-trigger__label--hidden {
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .standard-picker-trigger__value {
   display: block;
   overflow-wrap: anywhere;

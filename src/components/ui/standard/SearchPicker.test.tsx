@@ -57,6 +57,20 @@ describe('SearchPicker', () => {
     expect(named).not.toContain(id);
   });
 
+  it('with labelledBy, takes its name from the heading and its value and shows no label of its own', () => {
+    const named = renderToStaticMarkup(<><h3 id="field-title">الحالة</h3><SearchPicker label="الحالة" labelledBy="field-title" placeholder="الكل" options={options} value="" onChange={() => undefined} /></>);
+    const valueId = named.match(/<span id="([^"]+)" class="standard-picker-trigger__value/)?.[1];
+    expect(valueId).toBeTruthy();
+    expect(named).toContain(`aria-labelledby="field-title ${valueId}"`);
+    expect(named).toContain('standard-picker-trigger--named');
+    expect(named).toContain('standard-picker-trigger__label standard-picker-trigger__label--hidden">الحالة<');
+    // Without it nothing changes: the label is drawn and the button is named by its content.
+    const plain = renderToStaticMarkup(<SearchPicker label="الحالة" options={options} value="" onChange={() => undefined} />);
+    expect(plain).not.toContain('aria-labelledby');
+    expect(plain).not.toContain('--hidden');
+    expect(plain).not.toContain('--named');
+  });
+
   it('caps visible rows at 50 with a count and puts combobox semantics on the input', async () => {
     await act(async () => { renderer = create(<SearchPicker label="المشروع" options={options} value="" onChange={() => undefined} recentKey="limit" />); });
     await act(async () => { renderer!.root.findByType(PickerTrigger).props.onClick(); });

@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { X } from 'lucide-react';
 import type { FilterOption } from '@/pages/Clients/components/ClientsFilterBar';
 import { IconButton } from '@/components/ui/standard/Button';
@@ -29,9 +30,11 @@ export const SHEET_TEXT = {
     notSet: 'غير محدد',
     any: 'الكل',
     addAnother: 'أضف قيمة أخرى',
+    replace: 'استبدال بقيمة',
     findValue: 'ابحث في القيم…',
     remove: (label: string) => `إزالة ${label}`,
     clearAll: 'مسح الكل',
+    hideClosed: 'بدون المغلقين',
     /** A saved view's "any one condition is enough", said once. */
     anyCondition: 'يكفي أن يطابق العميل شرطاً واحداً',
     anyPreference: 'تفضيلات العميل: يكفي تفضيل واحد',
@@ -40,9 +43,11 @@ export const SHEET_TEXT = {
     notSet: 'Not set',
     any: 'Any',
     addAnother: 'Add another value',
+    replace: 'Replace with a value',
     findValue: 'Find a value…',
     remove: (label: string) => `Remove ${label}`,
     clearAll: 'Clear all',
+    hideClosed: 'Hide closed',
     anyCondition: 'Matching any one condition is enough',
     anyPreference: 'Client preferences: any one is enough',
   },
@@ -116,9 +121,17 @@ export function SheetNote({ text, onRemove, language }: { text: string; onRemove
   );
 }
 
+/** What an empty picker box says: «الكل», «أضف قيمة أخرى» once values are chosen, «استبدال بقيمة» over an older condition. */
+export function pickerPlaceholder(plain: boolean, chosenCount: number, language: StandardLanguage): string {
+  const t = SHEET_TEXT[language];
+  if (!plain) return t.replace;
+  return chosenCount ? t.addAnother : t.any;
+}
+
 /**
- * One field (K3 / BW-2): a heading, then its values as buttons (up to 7, P4.1) or a search picker (P4.2) whose box is
- * labelled with the field's name and reads «الكل» until something is chosen. A field with no values is not drawn.
+ * One field (K3 / BW-2): a heading, then its values as buttons (up to 7, P4.1) or a search picker (P4.2). The heading
+ * names the picker (FF-UI-1), so its box shows only «الكل» (or what to do next): the field's name is said once.
+ * A field with no values is not drawn.
  */
 export function ConditionFilter({ fieldKey, label, condition, options, nameOf, onChange, language }: {
   fieldKey: FieldKey;
@@ -131,6 +144,7 @@ export function ConditionFilter({ fieldKey, label, condition, options, nameOf, o
   language: StandardLanguage;
 }) {
   const t = SHEET_TEXT[language];
+  const headingId = useId();
   if (options.length === 0 && !conditionIsActive(condition)) return null;
   const plain = isPlainCondition(condition, fieldKey);
   const chosen = chosenValues(condition, fieldKey);
@@ -138,7 +152,7 @@ export function ConditionFilter({ fieldKey, label, condition, options, nameOf, o
   const choose = (after: string[]) => onChange(conditionFromChoice(chosen, after));
   return (
     <section className="flex flex-col gap-3" aria-label={label}>
-      <h3 className="text-base font-bold text-brand-shade">{label}</h3>
+      <h3 id={headingId} className="text-base font-bold text-brand-shade">{label}</h3>
       {!plain && (
         <SheetNote text={sentence(conditionWords(condition, nameOf, language))} onRemove={() => onChange(EMPTY_CONDITION)} language={language} />
       )}
@@ -154,7 +168,8 @@ export function ConditionFilter({ fieldKey, label, condition, options, nameOf, o
         <>
           <SearchPicker
             label={label}
-            placeholder={chosen.length ? t.addAnother : t.any}
+            labelledBy={headingId}
+            placeholder={pickerPlaceholder(plain, chosen.length, language)}
             options={options.filter((o) => !chosen.includes(o.value)).map((o) => ({ value: o.value, label: o.label }))}
             value=""
             onChange={(value) => choose([...chosen.filter((v) => v !== value), value])}

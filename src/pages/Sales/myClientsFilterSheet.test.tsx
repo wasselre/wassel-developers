@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { EMPTY_CONDITION, type FieldCondition, type FieldKey } from './lib/salesClientFilters';
-import { ConditionFilter, NOT_SET, chosenValues, conditionFromChoice, conditionWords, isPlainCondition } from './myClientsFilterSheet';
+import { ConditionFilter, NOT_SET, chosenValues, conditionFromChoice, conditionWords, isPlainCondition, pickerPlaceholder } from './myClientsFilterSheet';
 
 vi.mock('@/components/ui/standard/language', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/ui/standard/language')>();
@@ -66,9 +66,15 @@ describe('the «المزيد من التصفية» sheet, simple by default (fix
     expect(draw('city', 'المدينة المفضلة', EMPTY_CONDITION, [])).toBe('');
   });
 
-  it('labels a picker with the field name and says «الكل» until a value is chosen: "choose" is said once', () => {
+  it('names a picker once: the heading names its box, which shows only «الكل» until a value is chosen (FF-UI-1)', () => {
     const empty = draw('status', 'الحالة', EMPTY_CONDITION, STATUSES);
-    expect(empty).toContain('standard-picker-trigger__label">الحالة<');
+    // The field's name is drawn once, as the heading; the box's own label is for screen readers only.
+    expect(empty.match(/>الحالة</g)?.length).toBe(2);
+    expect(empty).toContain('standard-picker-trigger__label standard-picker-trigger__label--hidden">الحالة<');
+    const heading = empty.match(/<h3 id="([^"]+)"[^>]*>الحالة<\/h3>/)?.[1];
+    expect(heading).toBeTruthy();
+    const valueId = empty.match(/<span id="([^"]+)" class="standard-picker-trigger__value/)?.[1];
+    expect(empty).toContain(`aria-labelledby="${heading} ${valueId}"`);
     expect(empty).toMatch(/standard-picker-trigger__value--empty"><bdi>الكل<\/bdi>/);
     expect(empty).not.toContain('اختر');
     const chosen = draw('status', 'الحالة', { op: 'any', values: ['s0', 's1'] }, STATUSES);
@@ -76,9 +82,19 @@ describe('the «المزيد من التصفية» sheet, simple by default (fix
     expect(chosen).toContain('<span>حالة 1</span>');
     expect(chosen).toContain('aria-label="إزالة حالة 2"');
     const english = draw('status', 'Status', EMPTY_CONDITION, STATUSES, 'en');
-    expect(english).toContain('standard-picker-trigger__label">Status<');
     expect(english).toContain('<bdi>Any</bdi>');
     expect(english).not.toMatch(/Choose/);
+  });
+
+  it('offers to replace an older condition instead of claiming «الكل» under it (FF-UI-2)', () => {
+    const older = draw('status', 'الحالة', { op: 'not_empty', values: [] }, STATUSES);
+    expect(older).toContain('<span>أي قيمة مسجلة</span>');
+    expect(older).toContain('<bdi>استبدال بقيمة</bdi>');
+    expect(older).not.toContain('<bdi>الكل</bdi>');
+    expect(draw('status', 'Status', { op: 'none', values: ['s0'] }, STATUSES, 'en')).toContain('<bdi>Replace with a value</bdi>');
+    expect(pickerPlaceholder(true, 0, 'ar')).toBe('الكل');
+    expect(pickerPlaceholder(true, 2, 'en')).toBe('Add another value');
+    expect(pickerPlaceholder(false, 0, 'ar')).toBe('استبدال بقيمة');
   });
 
   it('keeps «غير محدد» and real values apart, and replaces an older condition when values are chosen', () => {

@@ -29,6 +29,11 @@ export interface PickerTriggerProps {
   onKeyDown?: KeyboardEventHandler<HTMLButtonElement>;
   onClear?: () => void;
   clearLabel?: string;
+  /**
+   * The id of a visible heading that already names this field. The box then shows only its value, so the name is not
+   * said twice; the heading and the value name the button (aria-labelledby), and the label stays for screen readers.
+   */
+  labelledBy?: string;
 }
 
 export function PickerTrigger({
@@ -44,14 +49,16 @@ export function PickerTrigger({
   onKeyDown,
   onClear,
   clearLabel,
+  labelledBy,
 }: PickerTriggerProps) {
   const language = useStandardLanguage();
+  const valueId = useId();
   const clearable = Boolean(onClear && value);
   return (
     <div className="standard-picker-trigger-shell" dir={standardDirection(language)}>
       <button
         type="button"
-        className={`standard-picker-trigger${open ? ' standard-picker-trigger--open' : ''}`}
+        className={`standard-picker-trigger${open ? ' standard-picker-trigger--open' : ''}${labelledBy ? ' standard-picker-trigger--named' : ''}`}
         data-picker-trigger
         style={{ paddingInlineEnd: clearable ? '76px' : undefined }}
         onClick={onClick}
@@ -59,11 +66,12 @@ export function PickerTrigger({
         aria-haspopup={role === 'combobox' ? 'listbox' : 'dialog'}
         aria-expanded={open}
         aria-controls={ariaControls}
+        aria-labelledby={labelledBy ? `${labelledBy} ${valueId}` : undefined}
         role={role}
         disabled={disabled}
       >
-        <span className="standard-picker-trigger__label">{label}</span>
-        <span className={`standard-picker-trigger__value${value ? '' : ' standard-picker-trigger__value--empty'}`}>
+        <span className={`standard-picker-trigger__label${labelledBy ? ' standard-picker-trigger__label--hidden' : ''}`}>{label}</span>
+        <span id={valueId} className={`standard-picker-trigger__value${value ? '' : ' standard-picker-trigger__value--empty'}`}>
           <bdi>{value || placeholder || (language === 'ar' ? 'اختر' : 'Choose')}</bdi>
         </span>
         <span className="standard-picker-trigger__icon" aria-hidden="true">{icon}</span>

@@ -137,6 +137,11 @@ const FIELD_LABELS: Record<FieldKey, { ar: string; en: string }> = {
 /** Stored stages after the sales are over; such clients are drawn quieter, as the old card did. */
 const CLOSED_STAGES = new Set(['مغلق ناجح', 'خاسر', 'غير مؤهل', 'closed']);
 
+/** A client whose sale is over (won, lost, not qualified): drawn quieter, and left out by «بدون المغلقين». */
+function isClosedClient(view: ClientView): boolean {
+  return view.lifecycleHealth === 'closed' || CLOSED_STAGES.has((view.stage ?? '').trim());
+}
+
 /** K3 / BW-2: the sheet's fields in the order they are used day to day. */
 const SHEET_FIELDS: MainFieldKey[] = ['projects', 'stage', 'nextAction', 'status', 'units', 'tags'];
 /** With this many projects or fewer, each project is a quick chip too. */
@@ -275,9 +280,17 @@ function filtersFrom(search: string, extras: Record<string, string>): SalesClien
   };
 }
 
+/**
+ * A name with the count after it. The name is isolated (FSI … PDI, as <bdi> does) so an Arabic name in the English
+ * sheet keeps its count on the right: "مشروع تجريبي ب (6)", never "(6) مشروع تجريبي ب".
+ */
+function counted(name: string, n: number): string {
+  return `\u2068${name}\u2069 (${n})`;
+}
+
 /** An option's name without the count the sheet shows after it. */
 function optionName(options: FilterOption[], value: string): string | null {
-  return options.find((o) => o.value === value)?.label.replace(/ \(\d+\)$/, '') ?? null;
+  return options.find((o) => o.value === value)?.label.replace(/ \(\d+\)$/, '').replace(/[\u2068\u2069]/g, '') ?? null;
 }
 
 // --- Rows ------------------------------------------------------------------------------
@@ -370,7 +383,7 @@ function toRow(sc: SalesClient, now: number, language: StandardLanguage): Client
     owner: v.ownerName ?? t.noRep,
     // L1.3: the reason a late client is first, with how late in words (P11.2).
     late: sc.followup.late ? [nextType ?? t.lateFollowup, lateness].filter(Boolean).join(' · ') : undefined,
-    closed: v.lifecycleHealth === 'closed' || CLOSED_STAGES.has((v.stage ?? '').trim()),
+    closed: isClosedClient(v),
   };
 }
 
@@ -415,8 +428,8 @@ function inView(sc: SalesClient, view: ViewKey, week: [number, number]): boolean
 
 // --- The «المزيد من التصفية» sheet ------------------------------------------------------
 
-function SectionTitle({ children }: { children: React.ReactNode }) {
-  return <h3 className="text-base font-bold text-brand-shade">{children}</h3>;
+function SectionTitle({ children, id }: { children: React.ReactNode; id?: string }) {
+  return <h3 id={id} className="text-base font-bold text-brand-shade">{children}</h3>;
 }
 
 // --- The page --------------------------------------------------------------------------
@@ -467,13 +480,15 @@ export default function MyClientsPage() {
   // Keyed by the extras' values, not the object useListState rebuilds on every change.
   const filters = useMemo(() => filtersFrom(list.search, list.extras), [list.search, extrasKey]);
   const view: ViewKey = (VIEW_KEYS as string[]).includes(list.view) ? (list.view as ViewKey) : 'all';
-  const quickKeys = isManager ? ['no-action', 'mine'] : ['no-action'];
+  const quickKeys = isManager ? ['no-action', 'open', 'mine'] : ['no-action', 'open'];
   const activeQuick = list.filters.filter((key) => quickKeys.includes(key));
   // Scope (D14): reps always see their own book; managers see everyone's
   // unless «عملائي» narrows it to theirs, or a rep is chosen (never both: BW-3).
   const mineOnly = !isManager || activeQuick.includes('mine');
   const person = isManager && !activeQuick.includes('mine') ? (list.extras.person ?? '') : '';
   const noAction = activeQuick.includes('no-action');
+  // FF-BW-1: «بدون المغلقين» leaves out clients whose sale is over, the one job the old "excludes" stage filter did.
+  const hideClosed = activeQuick.includes('open');
   const teamScope = isManager && !activeQuick.includes('mine');
   // BW-7: back from a client's follow-up returns to this list as it is, filters included.
   const returnTo = `${location.pathname}${list.query}`;
@@ -535,6 +550,7 @@ export default function MyClientsPage() {
   const visible = useMemo(() => {
     const matched = sales.filter((sc) => inView(sc, view, week)
       && (!noAction || nextActionKey(sc) === null)
+      && (!hideClosed || !isClosedClient(sc.view))
       && salesClientMatches(sc, factsFor(facts, sc.view.id), filters));
     // Overdue first, then by soonest scheduled follow-up, then name.
     return matched.sort((a, b) => {
@@ -544,7 +560,7 @@ export default function MyClientsPage() {
       if (an !== bn) return an - bn;
       return (a.view.name ?? '').localeCompare(b.view.name ?? '', isAr ? 'ar' : 'en');
     });
-  }, [sales, facts, filters, isAr, view, week, noAction]);
+  }, [sales, facts, filters, isAr, view, week, noAction, hideClosed]);
 
   const rows = useMemo(() => visible.map((sc) => toRow(sc, now, language)), [visible, now, language]);
   const showOwner = isManager && !mineOnly;
@@ -643,7 +659,7 @@ export default function MyClientsPage() {
     const uniq = (vals: (string | null)[]): FilterOption[] =>
       [...new Set(vals.filter((v): v is string => !!v))].map((v) => ({ value: v, label: v })).sort(byLabel);
     const withCounts = (counts: Map<string, number>, name: (id: string) => string): FilterOption[] =>
-      [...counts.entries()].map(([value, n]) => ({ value, label: `${name(value)} (${n})` })).sort(byLabel);
+      [...counts.entries()].map(([value, n]) => ({ value, label: counted(name(value), n) })).sort(byLabel);
 
     // With projects chosen (any / all of), list only their units — plus any
     // unit already selected, so a selection never disappears from the list.
@@ -685,7 +701,7 @@ export default function MyClientsPage() {
       tags: [
         ...toOpts('tags'),
         ...[...tagCounts.keys()].filter((t) => !fieldBySlug(clientsModel, 'tags')?.options?.some((o) => o.value === t)).map((t) => ({ value: t, label: t })),
-      ].map((o) => ({ ...o, label: `${o.label} (${tagCounts.get(o.value) ?? 0})` })),
+      ].map((o) => ({ ...o, label: counted(o.label, tagCounts.get(o.value) ?? 0) })),
       unitType: toOpts('preferred_unit_type'),
       readiness: toOpts('preferred_readiness'),
       city: uniq(sales.map((sc) => sc.view.preferredCity)),
@@ -698,8 +714,7 @@ export default function MyClientsPage() {
       const condition = (MAIN_FIELDS as FieldKey[]).includes(key) ? filters.fields[key as MainFieldKey] : filters.preferences.fields[key as PreferenceFieldKey];
       const none = sales.filter((sc) => fieldValues(sc, factsFor(facts, sc.view.id), key).length === 0).length;
       if (none > 0 || condition.op === 'empty') {
-        const label = SHEET_TEXT[language].notSet;
-        fields[key] = [...fields[key], { value: NOT_SET, label: key === 'projects' || key === 'units' || key === 'tags' ? `${label} (${none})` : label }];
+        fields[key] = [...fields[key], { value: NOT_SET, label: counted(SHEET_TEXT[language].notSet, none) }];
       }
     }
     return fields;
@@ -718,7 +733,23 @@ export default function MyClientsPage() {
   const personOptions = owners.map((id) => ({ value: id, label: userName(id) }))
     .sort((a, b) => a.label.localeCompare(b.label, isAr ? 'ar' : 'en'));
 
-  const setCondition = (key: FieldKey, next: FieldCondition) => list.setExtra(key, encodeCondition(next));
+  /**
+   * FF-BW-2: a field changed in the sheet (or by a project chip). An older link's "any one condition is enough" that
+   * combined nothing yet must not quietly turn this pick into "either": when the change makes it combine two or more,
+   * it goes back to "all". An "any one" that already combined two or more keeps working.
+   */
+  const setCondition = (key: FieldKey, next: FieldCondition) => {
+    list.setExtra(key, encodeCondition(next));
+    const isPref = (PREFERENCE_FIELDS as FieldKey[]).includes(key);
+    const prefFields = { ...filters.preferences.fields, ...(isPref ? { [key]: next } : {}) };
+    const mainFields = { ...filters.fields, ...(isPref ? {} : { [key]: next }) };
+    const prefsBefore = PREFERENCE_FIELDS.filter((k) => conditionIsActive(filters.preferences.fields[k])).length;
+    const prefsAfter = PREFERENCE_FIELDS.filter((k) => conditionIsActive(prefFields[k])).length;
+    const combined = (fields: Record<MainFieldKey, FieldCondition>, prefs: number) =>
+      MAIN_FIELDS.filter((k) => conditionIsActive(fields[k])).length + (prefs ? 1 : 0);
+    if (filters.match === 'or' && combined(filters.fields, prefsBefore) <= 1 && combined(mainFields, prefsAfter) >= 2) list.setExtra('match', '');
+    if (filters.preferences.match === 'or' && prefsBefore <= 1 && prefsAfter >= 2) list.setExtra('prefMatch', '');
+  };
   // BW-3: a chosen rep and «عملائي» never apply together; choosing one clears the other.
   const setPerson = (value: string) => {
     list.setExtra('person', value);
@@ -731,6 +762,7 @@ export default function MyClientsPage() {
   const chipProjects = projectChips && projectCondition.op === 'any' ? projectCondition.values : [];
   const quickFilters = [
     { key: 'no-action', label: t.noAction },
+    { key: 'open', label: SHEET_TEXT[language].hideClosed },
     ...(isManager ? [{ key: 'mine', label: t.mine }] : []),
     ...(projectChips ? names.companyProjects.map((p) => ({ key: `${PROJECT_CHIP}${p.id}`, label: p.name })) : []),
   ];
@@ -759,11 +791,12 @@ export default function MyClientsPage() {
     }),
   ];
   // The sheet has no AND / OR control: every field must match. A saved view or link that says "any one is enough"
-  // still applies, and says so plainly here and in the sheet, with a ✕ that goes back to "all".
+  // still applies, and says so plainly here and in the sheet, with a ✕ that goes back to "all" — only while it
+  // combines two or more conditions, the only time it changes the list (FF-BW-2).
   const matchNotes: ActiveFilter[] = [
-    ...(filters.match === 'or' && activeMain.length + (activePrefs.length ? 1 : 0) > 0
+    ...(filters.match === 'or' && activeMain.length + (activePrefs.length ? 1 : 0) > 1
       ? [{ key: 'match', label: SHEET_TEXT[language].anyCondition, onRemove: () => list.setExtra('match', '') }] : []),
-    ...(filters.preferences.match === 'or' && activePrefs.length > 0
+    ...(filters.preferences.match === 'or' && activePrefs.length > 1
       ? [{ key: 'prefMatch', label: SHEET_TEXT[language].anyPreference, onRemove: () => list.setExtra('prefMatch', '') }] : []),
   ];
   extraFilters.push(...matchNotes);
@@ -772,9 +805,10 @@ export default function MyClientsPage() {
     <ConditionFilter key={key} fieldKey={key} label={fieldLabel(key)} condition={condition} options={options[key]} nameOf={valueName(key)} onChange={(next) => setCondition(key, next)} language={language} />
   );
   const visiblePrefs = PREFERENCE_FIELDS.filter((key) => options[key].length > 0 || conditionIsActive(filters.preferences.fields[key]));
+  const personHeading = 'sales-clients-filter-person-title';
   const personSection = isManager && personOptions.length > 0 && (
     <section key="person" className="flex flex-col gap-3" aria-label={t.person}>
-      <SectionTitle>{t.person}</SectionTitle>
+      <SectionTitle id={personHeading}>{t.person}</SectionTitle>
       {personOptions.length <= 6 ? (
         <ChoiceButtons
           label={t.personPick}
@@ -783,9 +817,10 @@ export default function MyClientsPage() {
           onChange={setPerson}
         />
       ) : (
-        // The box is labelled with the field's name and reads «الكل» until a rep is chosen: it says "choose" once.
+        // Named by the heading above it, the box reads only «الكل» until a rep is chosen (FF-UI-1).
         <SearchPicker
           label={t.person}
+          labelledBy={personHeading}
           placeholder={SHEET_TEXT[language].any}
           options={personOptions}
           value={person}
@@ -799,15 +834,18 @@ export default function MyClientsPage() {
 
   // K3 order: projects, stage, next action, the sales rep (managers), then the rest. Above them «مسح الكل» while
   // anything is on, and any "any one is enough" a saved view brought.
-  const anythingOn = activeChips.length + extraFilters.length > 0;
+  // FF-UI-3: the sheet's «مسح الكل» clears what the sheet holds — its fields, the rep and the matching notes — and
+  // keeps the search, the view and the quick chips. The list's own «مسح الكل» still clears everything.
+  const sheetOn = extraFilters.length + chipProjects.length > 0;
+  const clearSheet = () => EXTRA_NAMES.forEach((name) => list.setExtra(name, ''));
   const moreFilters = (
     <div className="flex flex-col gap-6" dir={standardDirection(language)}>
-      {(anythingOn || matchNotes.length > 0) && (
+      {sheetOn && (
         <div className="flex flex-wrap items-center justify-between gap-2" data-sheet-top="">
           <div className="flex flex-col items-start gap-2">
             {matchNotes.map((note) => <SheetNote key={note.key} text={note.label} onRemove={note.onRemove} language={language} />)}
           </div>
-          {anythingOn && <Button tone="quiet" onClick={list.clear}>{SHEET_TEXT[language].clearAll}</Button>}
+          <Button tone="quiet" onClick={clearSheet}>{SHEET_TEXT[language].clearAll}</Button>
         </div>
       )}
       {SHEET_FIELDS.slice(0, 3).map((key) => conditionFilter(key, filters.fields[key]))}

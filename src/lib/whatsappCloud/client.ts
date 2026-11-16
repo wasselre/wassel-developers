@@ -6,6 +6,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { whatsappCloudCapability, type CloudBinding } from '@/lib/isolation/whatsappCloud';
 import type { WhatsAppDraft } from '@/lib/whatsappSetup/config';
+import type { Readiness } from './readiness';
 
 // A local preview (src/dev/) has no database and every switch off, so it hands in an
 // in-memory stand-in and the switches it shows. Development only; the app never sets it.
@@ -116,6 +117,11 @@ export async function cloudFetch<T>(path: string, init: { method?: 'GET' | 'POST
     throw new CloudRequestError(response.status, message, typeof error?.code === 'string' ? error.code : null);
   }
   return body as T;
+}
+
+/** Whether every official sign-up prerequisite is in place (names and states only). */
+export function loadOfficialReadiness(): Promise<Readiness> {
+  return cloudFetch<Readiness>('/api/whatsapp/cloud-line?view=readiness', { method: 'GET' });
 }
 
 /** Asks Meta about the line's number and, when it is the registered one, activates the line. */

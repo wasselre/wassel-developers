@@ -9,6 +9,7 @@ import { checkCloudLine, cloudCapability, loadCloudLines, saveCloudLine, type Cl
 import { LineButton, LineField, LineNotice, LinePanel, lineColors, lineInputClass, lineInputStyle } from '@/pages/Settings/components/WhatsAppLineControls';
 import { messagingLimitLabel, nameStatusLabel, qualityLabel } from './format';
 import OfficialSignupButton from './OfficialSignupButton';
+import OfficialReadinessCard from './OfficialReadinessCard';
 
 function emptyLine(existing: CloudLineDraft[]): CloudLineDraft {
   const taken = new Set(existing.map((line) => line.session_name));
@@ -27,6 +28,7 @@ function dateLabel(value: string, ar: boolean): string {
 export default function OfficialLinesPanel() {
   const ar = useAppStore((state) => state.language === 'ar');
   const canConnect = useHas('technical', 'connections.manage');
+  const canCheckSignup = useHas('technical', 'whatsapp.official.connect');
   const capability = cloudCapability();
   const live = capability.inboundEnabled || capability.sendingEnabled;
   const [lines, setLines] = useState<CloudLineDraft[]>([]);
@@ -97,5 +99,6 @@ export default function OfficialLinesPanel() {
         {canConnect && lines.some((line) => line.version === 0) && <p className="text-base" style={{ color: lineColors.earth }}>{t('Save the current line before adding another.', 'احفظ الخط الحالي قبل إضافة خط آخر.')}</p>}
       </div>
     </LinePanel>
+    {canCheckSignup && <OfficialReadinessCard ar={ar} />}
   </section>;
 }

@@ -93,7 +93,7 @@ export function WorkspaceSectionBar({ label, tabs, active, tools }: {
   const narrow = useNarrowScreen();
   const navigate = useNavigate();
   const [moreOpen, setMoreOpen] = useState(false);
-  const [layout, setLayout] = useState<{ key: string; slots: number; tight: boolean } | null>(null);
+  const [layout, setLayout] = useState<{ key: string; slots: number; tight: boolean; squeeze?: boolean } | null>(null);
   const navRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
@@ -108,7 +108,8 @@ export function WorkspaceSectionBar({ label, tabs, active, tools }: {
   // Phone fit (P6.1, SHELL-R1-01). The row is measured whenever the width, the language, the tabs or the loaded fonts
   // change: every tab at its natural width, with «المزيد» beside them when there are more than three sections.
   //  - Three sections or fewer always show together and never get «المزيد»; when they do not fit at 16 px they are
-  //    drawn tighter (14 px, 6 px padding, an ellipsis as the last resort), as the simple view's switch always was.
+  //    drawn tighter (14 px, 6 px padding, a name on two lines where still too wide, an ellipsis only for a single
+  //    word wider than its tab), as the simple view's switch always was.
   //  - More than three: as many of the first three as fit beside «المزيد» (P6.1), whose width is taken off the row
   //    first. The order never changes; when the open section is in the
   //    sheet, «المزيد» is marked as the current place.
@@ -138,9 +139,18 @@ export function WorkspaceSectionBar({ label, tabs, active, tools }: {
     const { slots, tight } = phoneFit({ widths, gap, chrome, room: nav.clientWidth, more });
     setLayout({ key: fitFor, slots, tight });
   });
+  // DS-SHELL-350: a tight row keeps each tab at least as wide as its longest word, so names take a second line before
+  // anything is cut. Only when even those words do not fit together (a much wider font than Tajawal) does the row
+  // drop that floor and let the ellipsis be the last resort, rather than push a tab past the bar.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!narrow || measuring || !layout?.tight || layout.squeeze || !list) return;
+    if (list.scrollWidth > list.clientWidth + 1) setLayout({ ...layout, squeeze: true });
+  });
 
   const slots = !narrow ? tabs.length : measuring ? tabs.length : layout!.slots;
   const tight = narrow && !measuring && layout!.tight;
+  const squeeze = tight && Boolean(layout!.squeeze);
   const needsMore = narrow && (measuring ? tabs.length > PHONE_SLOTS : slots < tabs.length);
   const shown = tabs.slice(0, slots);
   const rest = narrow && !measuring ? tabs.slice(slots) : [];
@@ -153,7 +163,7 @@ export function WorkspaceSectionBar({ label, tabs, active, tools }: {
 
   return (
     <div
-      className={`shell-tabs ${narrow ? 'shell-tabs--phone' : 'shell-tabs--computer'}${measuring ? ' shell-tabs--measuring' : ''}${tight ? ' shell-tabs--tight' : ''}`}
+      className={`shell-tabs ${narrow ? 'shell-tabs--phone' : 'shell-tabs--computer'}${measuring ? ' shell-tabs--measuring' : ''}${tight ? ' shell-tabs--tight' : ''}${squeeze ? ' shell-tabs--squeeze' : ''}`}
       dir={standardDirection(language)}
     >
       <nav ref={navRef} className="shell-tabs__nav" aria-label={label}>

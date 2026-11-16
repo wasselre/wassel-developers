@@ -164,23 +164,37 @@
   flex: 0 0 auto;
 }
 
-/* Three sections or fewer that do not fit at 16 px: the simple view's narrow switch (14 px, 6 px padding), with an
-   ellipsis only as the last resort (SHELL-R1-01). */
+/* Three sections or fewer that do not fit at 16 px: the simple view's narrow switch (14 px, 6 px padding). Where even
+   that is too wide (English «My Work · Sales kit · WhatsApp» beside Tools on a 320 px phone), a name takes a second
+   line between its words, inside the 44 px tap, so nothing is cut (DS-SHELL-350, P6.3, A4); an ellipsis is left only
+   for a single word wider than its whole tab (SHELL-R1-01). */
+/* Each tab shrinks no further than its longest word, so the names that can take two lines give way first. */
 .shell-tabs--tight .shell-tabs__slot {
   flex: 1 1 auto;
-  min-width: 0;
+  min-width: min-content;
 }
 
 .shell-tabs--tight .shell-tabs__tab {
   flex: 1 1 auto;
-  min-width: 0;
+  min-width: min-content;
   padding: 0 6px;
   font-size: var(--standard-text-14);
+  white-space: normal;
 }
 
 .shell-tabs--tight .shell-tabs__tab span {
   overflow: hidden;
+  line-height: 1.25;
+  text-align: center;
   text-overflow: ellipsis;
+  overflow-wrap: normal;
+}
+
+/* Even the longest words do not fit side by side (a much wider font than Tajawal): the floor goes, so a tab ends in an
+   ellipsis inside the bar instead of running past it (WorkspaceFrame.tsx measures this). */
+.shell-tabs--squeeze .shell-tabs__slot,
+.shell-tabs--squeeze .shell-tabs__tab {
+  min-width: 0;
 }
 
 /* The open section is in the «المزيد» sheet: the button carries the mark (the order of the tabs never changes). */

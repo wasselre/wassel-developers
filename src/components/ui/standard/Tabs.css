@@ -114,7 +114,11 @@
   background: var(--standard-sand);
 }
 
+/* Phone: a sand track; the open segment is the raised white one, the others sit flat on the track (P6.1, B1.3). */
 .standard-tabs--phone .standard-tabs__tab {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--standard-earth);
   min-width: auto;
   flex: 1 0 auto;
   padding-inline: var(--standard-space-12);
@@ -153,4 +157,14 @@
 
 .standard-tabs--computer .standard-tabs__tab[aria-selected='true']::after {
   border-color: var(--standard-earth);
+}
+
+.standard-tabs--phone .standard-tabs__tab[aria-selected='true'] {
+  border-color: var(--standard-border-30);
+  background: var(--standard-white);
+  color: var(--standard-shade);
+}
+
+.standard-tabs--phone .standard-tabs__tab:disabled {
+  background: transparent;
 }

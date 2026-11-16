@@ -479,13 +479,28 @@
 .app-table tbody tr:hover {
   background: #fdfbff;
 }
+/* A record page's way back: a full tap target (B3.2), 16 px text (B2.2), a 20 px icon (B5.1), earth (B1.2). */
 .app-back {
+  box-sizing: border-box;
   display: inline-flex;
-  gap: 7px;
+  gap: 8px;
   align-items: center;
-  font-size: 12px;
-  color: #9680af;
-  margin-bottom: 15px;
+  min-height: 44px;
+  padding-inline-end: 8px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--standard-earth, #6b4226);
+  margin-bottom: 12px;
+}
+.app-back svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+@media (min-width: 768px) {
+  .app-back {
+    min-height: 40px;
+  }
 }
 .app-detail-grid {
   display: grid;

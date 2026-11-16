@@ -9,7 +9,7 @@ import {
 } from "@/lib/studioWriter/core";
 import { ErrorNotice, Status, StudioEmpty, useStudio } from "../StudioWorkspace";
 import { Field } from "../StudioForms";
-import { StudioFilters, WriterViews, useAct, useLoad } from "./common";
+import { PROFILES, StudioFilters, WriterViews, useAct, useLoad } from "./common";
 
 const STATUS: Record<ProfileStatus, { ar: string; en: string; tone: string }> = {
   building: { ar: "يُبنى الآن", en: "Being drafted", tone: "purple" },
@@ -36,8 +36,11 @@ export function ProfilesPage() {
   useWriterLive(["mos_writing_profiles", "mos_writing_profile_versions"], () => { void profiles.reload(); void versions.reload(); });
   const list = profiles.data ?? [];
   const inSection = (k: Section) => list.filter((p) => SECTION_OF[p.status] === k);
-  const [asked, setAsked] = useState<Section | null>(null);
-  const section: Section = asked ?? (inSection("waiting").length ? "waiting" : "approved");
+  // Chips toggle as on the cards; until someone presses one, «تنتظر موافقتك» is on while anything waits.
+  // None on shows every profile but the archived ones.
+  const [asked, setAsked] = useState<Section[] | null>(null);
+  const on: Section[] = asked ?? (inSection("waiting").length ? ["waiting"] : []);
+  const shown = list.filter((p) => (on.length ? on.includes(SECTION_OF[p.status]) : SECTION_OF[p.status] !== "archived"));
   const labels: Record<Section, string> = { waiting: s.text("تنتظر موافقتك", "Waiting for you"), approved: s.text("معتمدة", "Approved"), archived: s.text("مؤرشفة", "Archived") };
   return (
     <>
@@ -50,14 +53,12 @@ export function ProfilesPage() {
       </div>
       <WriterViews />
       <ErrorNotice error={profiles.error} />
-      {/* One status at a time, the one needing a decision first. */}
-      <StudioFilters label={s.text("حالة الملفات", "The profiles' status")} on={[section]}
+      <StudioFilters label={s.text("حالة الملفات", "The profiles' status")} on={on} onChange={setAsked} noun={PROFILES}
         filters={(["waiting", "approved", "archived"] as Section[]).map((k) => ({ key: k, label: labels[k], count: inSection(k).length }))}
-        onPress={(k) => setAsked(k)}
-        shown={s.text(`${inSection(section).length} من ${(profiles.data ?? []).length} ملف`, `${inSection(section).length} of ${(profiles.data ?? []).length} profiles`)} />
-      {profiles.data && !inSection(section).length && <StudioEmpty title={s.text("لا ملفات هنا", "No profiles here")} description={s.text("تعلّم ملفاً من منشورات الشركة، أو عدّل أحد الملفات الجاهزة.", "Learn a profile from the company's posts, or edit one of the starter profiles.")} />}
+        shown={shown.length} total={list.length} />
+      {profiles.data && !shown.length && <StudioEmpty title={s.text("لا ملفات هنا", "No profiles here")} description={s.text("تعلّم ملفاً من منشورات الشركة، أو عدّل أحد الملفات الجاهزة.", "Learn a profile from the company's posts, or edit one of the starter profiles.")} />}
       <div className="app-grid cards">
-        {inSection(section).map((p) => <ProfileTile key={p.id} p={p} version={(versions.data ?? []).find((v) => v.profile_id === p.id && v.version === p.current_version)} />)}
+        {shown.map((p) => <ProfileTile key={p.id} p={p} version={(versions.data ?? []).find((v) => v.profile_id === p.id && v.version === p.current_version)} />)}
       </div>
     </>
   );

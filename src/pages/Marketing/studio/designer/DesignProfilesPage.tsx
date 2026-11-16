@@ -8,7 +8,7 @@ import {
 import { cleanDesignSettings, PICTURE_LIGHTS, PICTURE_SUBJECTS, type DesignSettings } from "@/lib/studioDesigner/core";
 import { Tabs } from "@/components/ui/standard/Tabs";
 import { ErrorNotice, Status, StudioEmpty, dateText, useStudio } from "../../StudioWorkspace";
-import { DesignerViews, StudioFilters, useAct, useLoad } from "../common";
+import { DesignerViews, PROFILES, StudioFilters, useAct, useLoad } from "../common";
 import { DrawnTile, PROFILE_STATUS } from "./common";
 
 type Section = "waiting" | "approved" | "archived";
@@ -24,8 +24,11 @@ export function DesignProfilesPage() {
   useDesignerLive(["mos_design_profiles", "mos_design_profile_versions"], () => { void profiles.reload(); void versions.reload(); });
   const list = profiles.data ?? [];
   const inSection = (k: Section) => list.filter((p) => SECTION_OF[p.status] === k);
-  const [asked, setAsked] = useState<Section | null>(null);
-  const section: Section = asked ?? (inSection("waiting").length ? "waiting" : "approved");
+  // Chips toggle as on the writer's cards; until someone presses one, «تنتظر موافقتك» is on while anything waits.
+  // None on shows every profile but the archived ones.
+  const [asked, setAsked] = useState<Section[] | null>(null);
+  const on: Section[] = asked ?? (inSection("waiting").length ? ["waiting"] : []);
+  const shown = list.filter((p) => (on.length ? on.includes(SECTION_OF[p.status]) : SECTION_OF[p.status] !== "archived"));
   const covers = useSignedUrls(useMemo(() => (versions.data ?? []).flatMap((v) => (v.samples[0] ? [v.samples[0].path] : [])), [versions.data]));
   const labels: Record<Section, string> = { waiting: s.text("تنتظر موافقتك", "Waiting for you"), approved: s.text("معتمدة", "Approved"), archived: s.text("مؤرشفة", "Archived") };
   return (
@@ -39,13 +42,12 @@ export function DesignProfilesPage() {
       </div>
       <DesignerViews />
       <ErrorNotice error={profiles.error ?? versions.error ?? covers.error} />
-      <StudioFilters label={s.text("حالة الملفات", "The profiles' status")} on={[section]}
+      <StudioFilters label={s.text("حالة الملفات", "The profiles' status")} on={on} onChange={setAsked} noun={PROFILES}
         filters={(["waiting", "approved", "archived"] as Section[]).map((k) => ({ key: k, label: labels[k], count: inSection(k).length }))}
-        onPress={(k) => setAsked(k)}
-        shown={s.text(`${inSection(section).length} من ${list.length} ملف`, `${inSection(section).length} of ${list.length} profiles`)} />
-      {profiles.data && !inSection(section).length && <StudioEmpty title={s.text("لا ملفات هنا", "No profiles here")} description={s.text("ارفع تصاميم الشركة السابقة واطلب القراءة، ثم اختر الأنواع التي تصبح ملفات.", "Upload the company's past designs and ask for a reading, then pick the types that become profiles.")} />}
+        shown={shown.length} total={list.length} />
+      {profiles.data && !shown.length && <StudioEmpty title={s.text("لا ملفات هنا", "No profiles here")} description={s.text("ارفع تصاميم الشركة السابقة واطلب القراءة، ثم اختر الأنواع التي تصبح ملفات.", "Upload the company's past designs and ask for a reading, then pick the types that become profiles.")} />}
       <div className="app-grid cards">
-        {inSection(section).map((p) => {
+        {shown.map((p) => {
           const v = (versions.data ?? []).find((x) => x.profile_id === p.id);
           const cover = v?.samples[0];
           return (

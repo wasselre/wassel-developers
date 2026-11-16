@@ -7,7 +7,7 @@ import { useWriterApi } from "@/lib/studioWriter/client";
 import type { FormatKey } from "@/lib/studioDesigner/core";
 import { ErrorNotice, Status, StudioEmpty, dateText, useStudio } from "../../StudioWorkspace";
 import { Field } from "../../StudioForms";
-import { DesignerViews, StudioFilters, useAct, useLoad } from "../common";
+import { DESIGNS, DesignerViews, StudioFilters, useAct, useLoad } from "../common";
 import { DESIGN_STEP, FORMAT_LABEL } from "./common";
 
 type Section = "work" | "approved";
@@ -30,7 +30,8 @@ export function DesignerHome() {
   const cards = useLoad(() => writer.cards());
   useDesignerLive(["mos_designs", "mos_design_profiles"], () => { void designs.reload(); void profiles.reload(); });
   const { busy, run } = useAct();
-  const [asked, setAsked] = useState<Section | null>(null);
+  // Chips toggle as on the writer's cards; none on shows every design.
+  const [on, setOn] = useState<Section[]>([]);
   const [cardId, setCardId] = useState("");
   const [profileId, setProfileId] = useState("");
   const [formats, setFormats] = useState<FormatKey[]>(["4x5", "9x16"]);
@@ -38,7 +39,7 @@ export function DesignerHome() {
   const approvedProfiles = useMemo(() => (profiles.data ?? []).filter((p) => p.status === "approved"), [profiles.data]);
   const list = designs.data ?? [];
   const inSection = (k: Section) => list.filter((d) => SECTION_OF[d.step] === k);
-  const section: Section = asked ?? (inSection("work").length ? "work" : "approved");
+  const shown = list.filter((x) => !on.length || on.includes(SECTION_OF[x.step]));
   const d = setup.data;
   const checks: [boolean, string, string | null][] = d ? [
     [d.brand_named, s.text("اسم الشركة في الهوية", "The company's name in Brand"), "/m/studio/brand"],
@@ -115,13 +116,12 @@ export function DesignerHome() {
           </button>
         </section>
       )}
-      <StudioFilters label={s.text("حالة التصاميم", "The designs' status")} on={[section]}
+      <StudioFilters label={s.text("حالة التصاميم", "The designs' status")} on={on} onChange={setOn} noun={DESIGNS}
         filters={(["work", "approved"] as Section[]).map((k) => ({ key: k, label: k === "work" ? s.text("قيد العمل", "In progress") : s.text("معتمدة", "Approved"), count: inSection(k).length }))}
-        onPress={(k) => setAsked(k)}
-        shown={s.text(`${inSection(section).length} من ${(designs.data ?? []).length} تصميم`, `${inSection(section).length} of ${(designs.data ?? []).length} designs`)} />
-      {designs.data && !inSection(section).length && <StudioEmpty title={s.text("لا تصاميم هنا", "No designs here")} description={s.text("اختر كلمات معتمدة وملف تصميم معتمدًا لتبدأ.", "Choose approved words and an approved design profile to start.")} />}
+        shown={shown.length} total={list.length} />
+      {designs.data && !shown.length && <StudioEmpty title={s.text("لا تصاميم هنا", "No designs here")} description={s.text("اختر كلمات معتمدة وملف تصميم معتمدًا لتبدأ.", "Choose approved words and an approved design profile to start.")} />}
       <div className="app-grid cards">
-        {inSection(section).map((x) => (
+        {shown.map((x) => (
           <Link key={x.id} className="app-card clickable" to={`/m/studio/designer/designs/${x.id}`}>
             <div className="app-card-top">
               <span className="app-ref">{s.projectName(x.project_id)}</span>

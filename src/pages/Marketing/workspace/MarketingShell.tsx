@@ -10,6 +10,7 @@ import { loadMetaConnection } from '@/lib/metaConnection/client';
 import type { MetaConnectionStatus } from '@/lib/metaConnection/types';
 import { loadMarketing, marketingAction, type WorkspaceData } from '@/lib/marketingOS/app';
 import { loadInstagram, type InstagramConnection } from '@/lib/marketingOS/instagram';
+import { WorkspaceSectionBar } from '@/components/layout/WorkspaceFrame';
 import { Studio, ErrorNotice, type StudioShellApi } from '../StudioWorkspace';
 import { settingsVisible } from '../sections';
 import { liveWorkspaceApi, type Freshness, type WorkspaceApi } from './api';
@@ -22,8 +23,8 @@ import './workspace.css';
 const liveShell: StudioShellApi = { instagram: loadInstagram, marketing: loadMarketing, action: marketingAction, currency: async () => (await paidAdsApi.settings()).currency };
 
 /**
- * The marketing workspace's frame: six tabs in the order a developer works, a short row of
- * links under the open tab, one project filter, and the data every page shares. The pages
+ * The marketing workspace's frame: six tabs in the order a developer works, the open tab's sections in
+ * the shared workspace section bar, one project filter, and the data every page shares. The pages
  * inside read the same Studio context as before, so nothing they do changes.
  */
 export default function MarketingShell({ shell = liveShell, api = liveWorkspaceApi, costReport = supabaseCostReportApi, metaConnection = loadMetaConnection }: {
@@ -137,12 +138,13 @@ export default function MarketingShell({ shell = liveShell, api = liveWorkspaceA
           )}
         </div>
       </div>
+      {/* The open tab's sections: the shared workspace section bar (3 + «المزيد» on a phone, P6.1); on a computer the
+          open section is a sand fill (workspace.css), so a page's own underline tabs read as secondary (P6.4). */}
       {links.length > 1 && (
-        <nav className="mw-links tab-row" aria-label={tab ? text(tab.ar, tab.en) : undefined}>
-          {links.map((l) => (
-            <NavLink key={l.to} to={href(l.to)} end className={() => `mw-link ${link?.to === l.to ? 'active' : ''}`}>{text(l.ar, l.en)}</NavLink>
-          ))}
-        </nav>
+        <div className="mw-links">
+          <WorkspaceSectionBar label={tab ? text(tab.ar, tab.en) : text('الأقسام', 'Sections')} active={link?.to}
+            tabs={links.map((l) => ({ key: l.to, label: text(l.ar, l.en), href: href(l.to) }))} />
+        </div>
       )}
       <ErrorNotice error={error ? text('تعذّر تحميل مساحة التسويق. اضغط تحديث للمحاولة مرة أخرى.', 'The marketing workspace did not load. Press Refresh to try again.') : null} />
       {!data && !error ? (

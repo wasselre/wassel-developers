@@ -1,7 +1,8 @@
 /*
  * A Studio page's own controls under the workspace's section strip (SPEC P6, P8, P11.3):
  * - .studio-views: the page's one sub-view switch, the standard tabs drawn as links (Tabs.css), the open view marked
- *   by aria-current. A tight label takes a second line on a narrow phone instead of the row scrolling (P6.3).
+ *   by aria-current. A tight label takes a second line on a narrow phone instead of the row scrolling (P6.3). On a
+ *   computer it is the only underlined row: the workspace strip above marks its open section with a sand fill.
  * - .studio-filters: the standard filter chips with their counts, and the result count (P8.2).
  */
 .studio-views {
@@ -12,13 +13,16 @@
   text-decoration: none;
 }
 
-.studio-views .standard-tabs__tab[aria-current='page'] {
-  background: var(--standard-sand);
+/* The open view is marked as Tabs.css marks a selected tab: the raised white segment on a phone, the underline on a
+   computer. */
+.studio-views.standard-tabs--phone .standard-tabs__tab[aria-current='page'] {
+  border-color: var(--standard-border-30);
+  background: var(--standard-white);
   color: var(--standard-shade);
 }
 
 .studio-views.standard-tabs--computer .standard-tabs__tab[aria-current='page'] {
-  background: transparent;
+  color: var(--standard-shade);
 }
 
 .studio-views.standard-tabs--computer .standard-tabs__tab[aria-current='page']::after {
@@ -55,6 +59,30 @@
   min-width: 20px;
   text-align: center;
   font-size: var(--standard-text-14);
+}
+
+.studio-filters__clear {
+  min-height: var(--standard-tap-phone);
+  padding: 0 var(--standard-space-8);
+  border: 0;
+  background: transparent;
+  color: var(--standard-earth);
+  font-family: var(--standard-font-family);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.studio-filters__clear:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
+@media (min-width: 768px) {
+  .studio-filters__clear {
+    min-height: var(--standard-tap-computer);
+  }
 }
 
 .studio-filters__count {

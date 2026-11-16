@@ -6,7 +6,7 @@ import { useWriterApi, useWriterLive, writerAttentionText, type WritingCard } fr
 import { POST_GOALS, type CardStep } from "@/lib/studioWriter/core";
 import { ErrorNotice, PlusButton, Status, StudioEmpty, dateText, useStudio } from "../StudioWorkspace";
 import { Field, Modal } from "../StudioForms";
-import { StudioFilters, WriterViews, useAct, useLoad } from "./common";
+import { CARDS, StudioFilters, WriterViews, useAct, useLoad } from "./common";
 
 const STEP_TONE: Record<CardStep, string> = { brief: "neutral", writing: "purple", words: "attention", approved: "success" };
 
@@ -64,10 +64,9 @@ export function WriterHome() {
         </section>
       )}
       {cards.data && cards.data.length > 0 && (
-        <StudioFilters label={s.text("حالة البطاقات", "The cards' status")} on={on}
+        <StudioFilters label={s.text("حالة البطاقات", "The cards' status")} on={on} onChange={setOn} noun={CARDS}
           filters={(["words", "writing", "brief", "approved"] as CardStep[]).map((k) => ({ key: k, label: stepLabel(k, s.text), count: counts(k) }))}
-          onPress={(k, pressed) => setOn((cur) => (pressed ? [...cur, k] : cur.filter((x) => x !== k)))}
-          shown={on.length ? s.text(`${list.length} من ${cards.data.length} بطاقة`, `${list.length} of ${cards.data.length} cards`) : s.text(`${cards.data.length} بطاقة`, `${cards.data.length} cards`)} />
+          shown={list.length} total={cards.data.length} />
       )}
       {cards.data && !list.length && (
         <StudioEmpty title={s.text("لا بطاقات هنا", "No cards here")} description={s.text("البطاقة منشور واحد: مشروع وهدف وملف كتابة.", "A card is one post: a project, a goal and a writing profile.")}

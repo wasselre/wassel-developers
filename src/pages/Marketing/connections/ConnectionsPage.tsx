@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Link2, RefreshCw } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import { Button as StandardButton } from '@/components/ui/standard/Button';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import ConfirmModal from '@/components/ui/ConfirmModal';
 import { useHas } from '@/lib/access/useAccess';
 import { socialConnectPlatformEnabled } from '@/lib/isolation/socialConnect';
@@ -11,7 +12,7 @@ import type { MetaConnectionStatus } from '@/lib/metaConnection/types';
 import { serviceOn } from '@/lib/services';
 import { connectionStatus, type Connection } from '@/lib/socialConnections';
 import { useAppStore } from '@/stores/appStore';
-import { disconnectConnection, listConnections, listMetaAdAccounts, startConnection, type MetaSwitchBlocker } from './client';
+import { disconnectConnection, listConnections, listMetaAdAccounts, PickerRequestError, readdGoogleAdsAccount, startConnection, type MetaSwitchBlocker } from './client';
 import MetaAdAccountPicker, { type PickerSummary } from './MetaAdAccountPicker';
 import { useModules } from '@/lib/modules/useModules';
 import { healthDetailText } from '@/lib/socialConnections/healthDetails';
@@ -92,9 +93,31 @@ function ConnectionCard({
   // A Google login can open many customers: the first five show, the rest one tap away (UI optional).
   const [showAll, setShowAll] = useState(false);
   const shown = showAll || accounts.length <= ACCOUNTS_SHOWN ? accounts : accounts.slice(0, ACCOUNTS_SHOWN);
-  // A connect or disconnect in progress on this card or this row holds that row's buttons, with the reason there only (UI-4).
-  // Other rows stay usable: the disconnect dialog is modal while it runs, and a connect leaves the page.
-  const rowBusy = (account: Connection) => busy === `connect:${card.key}` || busy === `disconnect:${account.id}`;
+  const [readding, setReadding] = useState<string | null>(null);
+  const [readdFailure, setReaddFailure] = useState<{ id: string; status: number; code: string; attempt: number } | null>(null);
+  // A connect, re-add or disconnect in progress on this card or this row holds that row's buttons (UI-4).
+  const rowBusy = (account: Connection) => busy === `connect:${card.key}` || busy === `disconnect:${account.id}` || readding === account.id;
+  async function readd(account: Connection) {
+    setReadding(account.id);
+    setReaddFailure(null);
+    try {
+      await readdGoogleAdsAccount(account.id);
+      onConnect(card);
+    } catch (error) {
+      const refused = error instanceof PickerRequestError ? error : new PickerRequestError(0, 'network');
+      setReaddFailure(previous => ({
+        id: account.id, status: refused.status, code: refused.code,
+        attempt: (previous?.id === account.id ? previous.attempt : 0) + 1,
+      }));
+    } finally {
+      setReadding(null);
+    }
+  }
+  const readdFailureMessage = (failure: { status: number; code: string }) => failure.code === 'MODULE_NOT_IN_PLAN'
+    ? text('الإعلانات المدفوعة ليست ضمن باقة شركتك. تواصل مع وصل لإضافتها.', 'Paid ads are not part of your company’s plan. Contact Wassel to add them.')
+    : failure.status === 403
+      ? text('لا تملك صلاحية هنا. يمنحك الوصول مدير مساحة العمل من إعدادات الأدوار.', 'You do not have access here. The workspace manager gives access in the roles settings.')
+      : text('لم يُضف الحساب: تعذر الوصول إلى الخادم. لم يتغير شيء؛ أعد المحاولة.', 'The account was not added back: the server could not be reached. Nothing changed; try again.');
   // Erase deletes the account and every row whose parent is it, on any platform (app_private.social_connections_with_children).
   // Offered with the manage permission alone, so data of a platform that was switched off can still be deleted (BW-1);
   // never on a set that includes a Wassel-managed account, which the server always refuses (UI-3, BW-3).
@@ -148,11 +171,19 @@ function ConnectionCard({
         {revoked.map(account => <li key={account.id} className="rounded-xl border border-[rgba(107,66,38,0.14)] p-3">
           <p><bdi>{accountDisplayName(account, ar)}</bdi></p>
           <p className="mt-1">{accountKindLabel(account, ar)}</p>
+          {account.health_detail && <p className="mt-2 leading-6"><bdi>{healthDetailText(account.health_detail, ar)}</bdi></p>}
+          {controls && serviceOn('/api/connect/google-ads-account') && account.platform === 'google_ads' && account.account_kind === 'customer' && account.mode === 'client_owned' && <div className="mt-3">
+            <StandardButton type="button" tone="secondary" busy={readding === account.id} disabled={Boolean(busy || readding)} onClick={() => void readd(account)}>
+              {text('إعادة إضافة الحساب', 'Add this account back')}
+            </StandardButton>
+            <p className="mt-2 text-sm leading-6 text-chocolate">{text('سننقلك إلى Google لتسجيل الدخول، ويعود الحساب إذا كان تسجيل الدخول يفتحه.', 'You will sign in with Google; the account comes back if that login can open it.')}</p>
+            {readdFailure?.id === account.id && <div className="mt-2"><FailureBanner message={readdFailureMessage(readdFailure)} attempt={readdFailure.attempt} onClose={() => setReaddFailure(null)} /></div>}
+          </div>}
           {erase(account) && <div className="mt-2">{erase(account)}</div>}
         </li>)}
       </ul>
     </details>}
-    {controls && (status !== 'connected' || reconnectAnyway) && <Button type="button" variant={primary ? 'primary' : 'secondary'} className="mt-5 min-h-11" disabled={Boolean(busy)} onClick={() => onConnect(card)}>
+    {controls && (status !== 'connected' || reconnectAnyway) && <Button type="button" variant={primary ? 'primary' : 'secondary'} className="mt-5 min-h-11" disabled={Boolean(busy || readding)} onClick={() => onConnect(card)}>
       <Link2 size={18} aria-hidden="true" />
       {busy === `connect:${card.key}` ? text('جارٍ تجهيز الربط…', 'Preparing connection…') : status === 'needs_reconnect' || reconnectAnyway ? text('إعادة الربط', 'Reconnect') : text('ربط الحساب', 'Connect')}
     </Button>}

@@ -91,4 +91,21 @@ describe('/api/connect/google-ads-account (B13)', () => {
     expect((await googleAdsAccountHandler(new Request(url))).status).toBe(403);
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
+
+  it('marks one customer for re-add, validates the action, and maps a missing choice', async () => {
+    const response = await googleAdsAccountHandler(post({ id, action: 'readd' }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ readd: true });
+    expect(mocks.requirePermission).toHaveBeenCalledWith(expect.any(Request), [['marketing', 'marketing.connections_manage']]);
+    expect(mocks.rpc).toHaveBeenCalledWith('app_google_ads_customer_readd', { p_connection: id });
+
+    mocks.rpc.mockClear();
+    expect((await googleAdsAccountHandler(post({ id, action: 'replace' }))).status).toBe(400);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+
+    mocks.rpc.mockResolvedValue({ data: null, error: { message: 'choice_not_found' } });
+    const missing = await googleAdsAccountHandler(post({ id, action: 'readd' }));
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual({ error: 'choice_not_found' });
+  });
 });

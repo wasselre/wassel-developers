@@ -163,6 +163,13 @@ Google login to the client account directly (or a later round adds `customer_cli
 as "the account Wassel runs Google campaigns on" (`/api/connect/google-ads-account`, Marketing
 `marketing.connections_manage`, `paid_ads` module; stored in `app_google_ads_campaign_account`). A switch is
 refused while Google campaigns hold wallet money. B14/B18 read this choice.
+
+**Adding one customer back:** a revoked client-owned customer under "Disconnected earlier" has "Add this account
+back" when the person can manage connections and `/api/connect/google-ads-account` is served. The action only marks
+it to come back, then opens the normal Google sign-in. A sign-in that lists the customer revives it; one that does
+not leaves it revoked and says that login cannot open it. The customer stays revoked between marking it and that
+sign-in.
+
 **Note for B14:** the Google Ads adapter still takes the customer from the campaign's `settings.customer_id`
 (`ad_account_id`); B14 must enforce `app_google_ads_campaign_account` so a client-owned campaign runs only on the
 chosen customer.
@@ -174,9 +181,17 @@ less than five minutes left, it is renewed with the stored refresh token through
 under a 30-second lease so only one worker renews at a time (`app_social_connection_refresh_begin`), and
 stored by swapping only the Vault secret and expiry (`app_social_connection_replace_token`; a failed store is
 retried once). Each token request times out after 15 seconds, inside the lease. Only `invalid_grant` marks the login `needs_reconnect` with "Consent was revoked or has
-expired. Reconnect to keep using this account." Revoking the token at Google on disconnect is not built in
-this round (`https://oauth2.googleapis.com/revoke` exists; the person can also remove access in their Google
-Account).
+expired. Reconnect to keep using this account."
+
+Google documents `POST https://oauth2.googleapis.com/revoke` with `Content-Type:
+application/x-www-form-urlencoded` and the token in the form-body `token` parameter (source:
+https://developers.google.com/identity/protocols/oauth2/web-server#tokenrevoke, read 2026-11-16). HTTP 200 means
+revoked and 400 reports an error; revoking an access token with an associated refresh token revokes that refresh
+token too, and revocation can take time to take full effect. For a client-owned Google login only, Wassel reads the
+stored refresh token (or access token when no refresh token exists), completes the local disconnect first, then makes
+this request best effort with a five-second timeout. The token is never put in the URL. Disconnecting one customer
+does not revoke the shared login grant, and a provider failure or timeout never blocks or reverses the local
+disconnect; the response reports `providerRevoked: false`.
 
 ---
 

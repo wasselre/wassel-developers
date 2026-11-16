@@ -3,6 +3,7 @@ import { jsonError, withAuth } from '../_lib/auth.js';
 import { requirePermission } from '../_lib/workspaceAccess.js';
 import { getServiceSupabase } from '../_lib/supabaseServer.js';
 import { disconnect } from '../_lib/socialConnections/index.js';
+import { googleTokenBeforeDisconnect, revokeGoogleToken } from '../_lib/connect/providerRevoke.js';
 import { socialConnectPathEnabled } from '../../src/lib/isolation/socialConnect.js';
 
 export const config = {
@@ -21,12 +22,16 @@ export async function connectDisconnectHandler(req: Request): Promise<Response> 
     if (typeof body?.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.id)) {
       return jsonError(400, 'A registered connection is required.');
     }
+    let providerToken: string | null = null;
     try {
-      await disconnect(getServiceSupabase(), body.id);
-      return Response.json({ disconnected: true }, { headers: { 'Cache-Control': 'no-store' } });
+      const service = getServiceSupabase();
+      providerToken = await googleTokenBeforeDisconnect(service, body.id);
+      await disconnect(service, body.id);
     } catch {
       return jsonError(503, 'The connection could not be disconnected. Try again.');
     }
+    const providerRevoked = providerToken ? await revokeGoogleToken(providerToken) : false;
+    return Response.json({ disconnected: true, providerRevoked }, { headers: { 'Cache-Control': 'no-store' } });
   });
 }
 

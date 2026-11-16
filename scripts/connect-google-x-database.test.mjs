@@ -47,6 +47,7 @@ beforeAll(async () => {
   await db.exec(read('_platform_data_deletion.sql'));
   await db.exec(read('_meta_ad_account_picker.sql'));
   await db.exec(read('_connect_google_x_tokens.sql'));
+  await db.exec(read('_google_ads_customer_readd.sql'));
 }, 120_000);
 
 afterAll(async () => { await db?.close(); });
@@ -66,6 +67,7 @@ describe('Google and X Connect tokens (B13)', () => {
       await expect(call('app_social_connection_refresh_release', crypto.randomUUID(), crypto.randomUUID(), null, null)).rejects.toThrow(/permission denied/);
       await expect(call('app_google_ads_login_customers_replace', crypto.randomUUID(), '[]')).rejects.toThrow(/permission denied/);
       await expect(call('app_google_ads_customer_choose', crypto.randomUUID(), U.manager)).rejects.toThrow(/permission denied/);
+      await expect(call('app_google_ads_customer_readd', crypto.randomUUID())).rejects.toThrow(/permission denied/);
     });
   });
 
@@ -210,5 +212,35 @@ describe('Google and X Connect tokens (B13)', () => {
     await service(() => call('app_google_ads_login_customers_replace', third, JSON.stringify([customer('8888888888'), customer('8888888889')])));
     expect(await byExternal('customer', '8888888889')).toMatchObject({ health: 'connected', health_detail: null });
     expect(await byExternal('customer', '8888888888')).toMatchObject({ health: 'revoked' });
+  });
+
+  it('re-adds one customer only through a Google login that lists it', async () => {
+    const fourth = await upsert('google_ads', 'login', '400000000000000000004', bundle('g4', 'r4'), future);
+    await service(() => call('app_google_ads_login_customers_replace', fourth, JSON.stringify([customer('9000000001'), customer('9000000002')])));
+    const dropped = await byExternal('customer', '9000000001');
+    const other = await byExternal('customer', '9000000002');
+    await service(() => call('app_social_connection_disconnect', dropped.id));
+
+    await service(() => call('app_google_ads_login_customers_replace', fourth, JSON.stringify([customer('9000000001'), customer('9000000002')])));
+    expect(await row(dropped.id)).toMatchObject({ health: 'revoked', health_detail: null });
+
+    await service(() => call('app_google_ads_customer_readd', dropped.id));
+    expect(await row(dropped.id)).toMatchObject({ health: 'revoked', health_detail: 'Comes back at the next Google sign-in.' });
+    await service(() => call('app_google_ads_login_customers_replace', fourth, JSON.stringify([customer('9000000001'), customer('9000000002')])));
+    expect(await row(dropped.id)).toMatchObject({ health: 'connected', health_detail: null });
+
+    await service(() => call('app_social_connection_disconnect', dropped.id));
+    await service(() => call('app_google_ads_customer_readd', dropped.id));
+    await service(() => call('app_google_ads_login_customers_replace', fourth, JSON.stringify([customer('9000000002')])));
+    expect(await row(dropped.id)).toMatchObject({
+      health: 'revoked', health_detail: 'This Google login does not open this account. Sign in with a Google login that can.',
+    });
+
+    const connected = await row(other.id);
+    await service(() => call('app_google_ads_customer_readd', other.id));
+    expect(await row(other.id)).toMatchObject({ health: 'connected', health_detail: null, updated_at: connected.updated_at });
+    await expect(service(() => call('app_google_ads_customer_readd', fourth))).rejects.toThrow(/choice_not_found/);
+    const managed = await upsert('google_ads', 'customer', '9000000003', 'managed-token', null, 'managed-login', 'wassel_managed');
+    await expect(service(() => call('app_google_ads_customer_readd', managed))).rejects.toThrow(/choice_not_found/);
   });
 });

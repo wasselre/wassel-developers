@@ -10,8 +10,11 @@ vi.mock('@/components/platformData/EraseConnectionData', async importOriginal =>
   ...await importOriginal<typeof import('@/components/platformData/EraseConnectionData')>(),
   default: (props: EraseProps) => { erase.props.push(props); return `ERASE:${props.connection.id}`; },
 }));
-vi.mock('./client', () => ({ listConnections: vi.fn(async () => state.rows), startConnection: vi.fn(), disconnectConnection: vi.fn(),
-  listMetaAdAccounts: vi.fn(async () => ({ accounts: [], identities: [], managedPresent: false, blockers: [{ name: 'Launch campaign', state: 'active' }] })) }));
+vi.mock('./client', async importOriginal => ({
+  ...await importOriginal<typeof import('./client')>(),
+  listConnections: vi.fn(async () => state.rows), startConnection: vi.fn(), disconnectConnection: vi.fn(), readdGoogleAdsAccount: vi.fn(),
+  listMetaAdAccounts: vi.fn(async () => ({ accounts: [], identities: [], managedPresent: false, blockers: [{ name: 'Launch campaign', state: 'active' }] })),
+}));
 vi.mock('@/lib/access/useAccess', () => ({ useHas: (_kind: string, key: string) => key === 'marketing.connections_manage' ? state.canManage : true }));
 vi.mock('@/lib/services', () => ({ serviceOn: (path: string) => path === '/api/connect/start' || (state.erase && path === '/api/connect/erase') || (state.picker && path === '/api/connect/ad-accounts') || (state.google && path === '/api/connect/google-ads-account') }));
 vi.mock('./GoogleAdsAccountChoice', () => ({ default: () => <section aria-label="Google Ads account choice">GOOGLE-ADS-ACCOUNT-CHOICE</section> }));
@@ -376,6 +379,114 @@ describe('Connections page', () => {
     expect(item.findAll(node => node.type === 'div' && String(node.props.className ?? '').startsWith('mt-2 flex'))).toHaveLength(0);
     expect(f.json()).not.toContain('ERASE:');
     state.erase = true;
+    await act(async () => { f.renderer.unmount(); });
+  });
+
+  it('marks one revoked Google customer for re-add, shows it busy, then starts Google sign-in', async () => {
+    state.canManage = true;
+    state.google = true;
+    state.erase = true;
+    state.rows = [{ ...row('readd', 'google_ads', 'revoked'), account_kind: 'customer', mode: 'client_owned', parent_external_id: 'google-login' }];
+    const { readdGoogleAdsAccount, startConnection } = await import('./client');
+    const readd = vi.mocked(readdGoogleAdsAccount);
+    const start = vi.mocked(startConnection);
+    readd.mockReset();
+    start.mockReset();
+    const events: string[] = [];
+    let finishMarking!: () => void;
+    const marking = new Promise<void>(resolve => { finishMarking = resolve; });
+    readd.mockImplementation(async id => { events.push(`readd:${id}`); await marking; });
+    start.mockImplementation(async platform => { events.push(`connect:${platform}`); return new Promise<string>(() => {}); });
+    vi.stubGlobal('window', { location: { assign: vi.fn() } });
+    const f = await render();
+    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+    const addBack = google.find(node => node.type === 'button' && textOf(node as unknown as Node).includes('إعادة إضافة الحساب'));
+    expect(textOf(google as unknown as Node)).toContain('سننقلك إلى Google لتسجيل الدخول، ويعود الحساب إذا كان تسجيل الدخول يفتحه.');
+    expect(f.json()).toContain('ERASE:readd');
+
+    await act(async () => { addBack.props.onClick(); await Promise.resolve(); });
+    expect(events).toEqual(['readd:readd']);
+    expect(start).not.toHaveBeenCalled();
+    expect(addBack.props['aria-busy']).toBe(true);
+    finishMarking();
+    for (let attempt = 0; attempt < 5 && start.mock.calls.length === 0; attempt += 1) {
+      await act(async () => { await Promise.resolve(); });
+    }
+    expect(events).toEqual(['readd:readd', 'connect:google_ads']);
+    expect(start).toHaveBeenCalledWith('google_ads');
+    await act(async () => { f.renderer.unmount(); });
+    vi.unstubAllGlobals();
+    state.google = false;
+  });
+
+  it('shows a plain failure when marking a customer for re-add cannot reach the server', async () => {
+    state.canManage = true;
+    state.google = true;
+    state.rows = [{ ...row('readd-failure', 'google_ads', 'revoked'), account_kind: 'customer', mode: 'client_owned' }];
+    const { readdGoogleAdsAccount, startConnection } = await import('./client');
+    vi.mocked(readdGoogleAdsAccount).mockReset().mockRejectedValue(new Error('network unavailable'));
+    vi.mocked(startConnection).mockReset();
+    const f = await render();
+    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+    const addBack = google.find(node => node.type === 'button' && textOf(node as unknown as Node).includes('إعادة إضافة الحساب'));
+    await act(async () => { addBack.props.onClick(); await Promise.resolve(); });
+    expect(f.json()).toContain('لم يُضف الحساب: تعذر الوصول إلى الخادم. لم يتغير شيء؛ أعد المحاولة.');
+    expect(startConnection).not.toHaveBeenCalled();
+    expect(addBack.props['aria-busy']).not.toBe(true);
+    await act(async () => { f.renderer.unmount(); });
+    state.google = false;
+  });
+
+  it.each([
+    { code: 'access_denied', status: 403, words: 'لا تملك صلاحية هنا. يمنحك الوصول مدير مساحة العمل من إعدادات الأدوار.' },
+    { code: 'MODULE_NOT_IN_PLAN', status: 403, words: 'الإعلانات المدفوعة ليست ضمن باقة شركتك. تواصل مع وصل لإضافتها.' },
+  ])('shows the existing $code wording when re-add is refused', async ({ code, status, words }) => {
+    state.canManage = true;
+    state.google = true;
+    state.rows = [{ ...row(`readd-${code}`, 'google_ads', 'revoked'), account_kind: 'customer', mode: 'client_owned' }];
+    const { PickerRequestError, readdGoogleAdsAccount, startConnection } = await import('./client');
+    vi.mocked(readdGoogleAdsAccount).mockReset().mockRejectedValue(new PickerRequestError(status, code));
+    vi.mocked(startConnection).mockReset();
+    const f = await render();
+    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+    const addBack = google.find(node => node.type === 'button' && textOf(node as unknown as Node).includes('إعادة إضافة الحساب'));
+    await act(async () => { addBack.props.onClick(); await Promise.resolve(); });
+    expect(f.json()).toContain(words);
+    expect(startConnection).not.toHaveBeenCalled();
+    await act(async () => { f.renderer.unmount(); });
+    state.google = false;
+  });
+
+  it('offers re-add only for an eligible Google customer with manage access and its service', async () => {
+    const customer: Connection = { ...row('eligible', 'google_ads', 'revoked'), account_kind: 'customer', mode: 'client_owned' };
+    const scenarios = [
+      { manage: false, google: true, account: customer },
+      { manage: true, google: false, account: customer },
+      { manage: true, google: true, account: row('other-platform', 'tiktok', 'revoked') },
+      { manage: true, google: true, account: { ...customer, id: 'managed', mode: 'wassel_managed' } as Connection },
+    ];
+    for (const scenario of scenarios) {
+      state.canManage = scenario.manage;
+      state.google = scenario.google;
+      state.rows = [scenario.account];
+      const f = await render();
+      expect(f.renderer.root.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('إعادة إضافة الحساب'))).toHaveLength(0);
+      await act(async () => { f.renderer.unmount(); });
+    }
+    state.canManage = true;
+    state.google = false;
+  });
+
+  it.each([
+    ['Comes back at the next Google sign-in.', 'يعود عند تسجيل الدخول التالي إلى Google.'],
+    ['This Google login does not open this account. Sign in with a Google login that can.', 'تسجيل الدخول هذا إلى Google لا يفتح هذا الحساب. سجّل الدخول بحساب Google يفتحه.'],
+  ])('renders the Arabic health detail for %s', async (detail, arabic) => {
+    state.canManage = true;
+    state.google = false;
+    state.rows = [{ ...row('health-detail', 'google_ads', 'revoked'), account_kind: 'customer', mode: 'client_owned', health_detail: detail }];
+    const f = await render();
+    expect(f.json()).toContain(arabic);
+    expect(f.json()).not.toContain(detail);
     await act(async () => { f.renderer.unmount(); });
   });
 });

@@ -46,3 +46,10 @@ export async function chooseGoogleAdsAccount(client: SupabaseClient, id: string,
   const code = CODES.find(candidate => error.message?.includes(candidate));
   throw new GoogleAdsChoiceError(code ?? 'unavailable');
 }
+
+export async function readdGoogleAdsAccount(client: SupabaseClient, id: string): Promise<void> {
+  const { error } = await client.rpc('app_google_ads_customer_readd', { p_connection: id });
+  if (!error) return;
+  const code = CODES.find(candidate => error.message?.includes(candidate));
+  throw new GoogleAdsChoiceError(code ?? 'unavailable');
+}

@@ -116,7 +116,7 @@ export function monthLabel(key: string, isAr: boolean): string {
   const month = Number(m);
   if (!Number.isFinite(year) || !Number.isFinite(month)) return key;
   const d = new Date(Date.UTC(year, month - 1, 1));
-  return d.toLocaleDateString(isAr ? 'ar-SA' : 'en-GB', {
+  return d.toLocaleDateString(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB', {
     month: 'long', year: 'numeric', timeZone: 'UTC',
   });
 }
@@ -126,7 +126,7 @@ export function shortDate(iso: string | null, isAr: boolean): string {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString(isAr ? 'ar-SA' : 'en-GB', {
+  return d.toLocaleDateString(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB', {
     day: '2-digit', month: 'short', year: 'numeric',
   });
 }

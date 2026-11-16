@@ -18,6 +18,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { AiMark } from './AiMark';
 import {
   AlertTriangle, Link2, Loader2, Pencil, RotateCcw, Search, Sparkles, X,
 } from 'lucide-react';
@@ -54,7 +55,8 @@ function derivedTitle(f: FileRow): string {
 interface Override { subjects: string[]; tags: string }
 
 export default function PostUploadModal({ files, types, onDismiss, onApplied }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const isAiAr = (i18n?.language ?? 'ar').startsWith('ar');
   const isAr = useAppStore((s) => s.language === 'ar');
   const canManageAi = useHas('technical', 'ai.manage');
   const models = useAppStore((s) => s.models);
@@ -536,34 +538,39 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
                   </button>
                 </div>
 
-                {/* AI result / progress for this file */}
+                {/* AI result / progress for this file: readable, in words (UI-S7-5). */}
                 {analyzing ? (
-                  <div className="flex items-center gap-1.5 ps-11 text-[11px] text-charcoal/45">
-                    <Loader2 size={10} className="animate-spin text-copper" aria-hidden />
+                  <div className="flex items-center gap-1.5 ps-11 text-sm text-brand-earth" role="status">
+                    <Loader2 size={14} className="animate-spin text-copper" aria-hidden="true" />
                     {t('files.post_upload.ai_reading')}
                   </div>
                 ) : peek && peek.status === 'failed' ? (
-                  <p className="ps-11 text-[11px] text-charcoal/45">{t('files.post_upload.ai_failed')}</p>
+                  <p className="ps-11 text-sm text-brand-earth">{t('files.post_upload.ai_failed')}</p>
                 ) : peek && peek.status === 'completed' && (peek.ai_description || (peek.ai_subjects?.length ?? 0) > 0 || (peek.tags?.length ?? 0) > 0) ? (
                   <div className="ps-11 space-y-1">
+                    <p className="flex flex-wrap items-center gap-2 text-sm text-brand-earth">
+                      <AiMark isAr={isAiAr} />
+                      <span>{[
+                        peek.ai_description ? t('files.library.meta.description') : '',
+                        (peek.ai_subjects?.length ?? 0) > 0 ? t('files.library.meta.subjects') : '',
+                        (peek.tags?.length ?? 0) > 0 ? t('files.library.meta.tags') : '',
+                      ].filter(Boolean).join(isAiAr ? '، ' : ', ')}</span>
+                    </p>
                     {(peek.guessed ?? []).includes('primary_category') && (
-                      <p className="text-[11px] text-charcoal/45">{t('files.post_upload.ai_guessed')}</p>
+                      <p className="flex flex-wrap items-center gap-2 text-sm text-brand-earth"><AiMark isAr={isAiAr} guessed />{t('files.post_upload.ai_guessed')}</p>
                     )}
                     {peek.ai_description && (
-                      <p className="text-[11px] text-charcoal/65 leading-snug flex gap-1" dir="auto">
-                        <Sparkles size={10} className="text-copper shrink-0 mt-0.5" aria-hidden />
-                        <span>{peek.ai_description}</span>
-                      </p>
+                      <p className="text-sm text-brand-shade leading-snug" dir="auto">{peek.ai_description}</p>
                     )}
                     {((peek.ai_subjects?.length ?? 0) > 0 || (peek.tags?.length ?? 0) > 0) && (
                       <div className="flex flex-wrap gap-1">
                         {peek.ai_subjects.map((s) => (
-                          <span key={`s-${s}`} className="px-1.5 py-0.5 rounded-sm bg-copper/10 text-copper text-[10px] font-bold" dir="auto">
+                          <span key={`s-${s}`} className="px-2 py-0.5 rounded-full bg-brand-sand text-brand-shade text-sm font-bold" dir="auto">
                             {typeLabel(s)}
                           </span>
                         ))}
                         {(peek.tags ?? []).slice(0, 6).map((tg) => (
-                          <span key={`t-${tg}`} className="px-1.5 py-0.5 rounded-sm bg-cream text-charcoal/55 text-[10px]" dir="auto">#{tg}</span>
+                          <span key={`t-${tg}`} className="px-2 py-0.5 rounded-full bg-cream text-brand-earth text-sm" dir="auto">#{tg}</span>
                         ))}
                       </div>
                     )}

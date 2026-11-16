@@ -218,7 +218,7 @@ export default function ShareLinkModal({ file, open, onClose }: Props) {
                       )}
                       {link.expires_at && (
                         <span>
-                          {expired ? `⛔ ${t('files.share.expired')}` : new Date(link.expires_at).toLocaleString(isAr ? 'ar-SA' : undefined)}
+                          {expired ? `⛔ ${t('files.share.expired')}` : new Date(link.expires_at).toLocaleString(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : undefined)}
                         </span>
                       )}
                       {!link.allow_download && (

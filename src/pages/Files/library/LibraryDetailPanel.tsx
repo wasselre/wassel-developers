@@ -23,6 +23,7 @@
 import VideoTranscriptSection from '@/components/files/VideoTranscriptSection';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { AiMark } from './AiMark';
 import {
   AlertCircle, Download, ExternalLink, Loader2, Lock, Maximize2, Save, Sparkles, Trash2, X,
 } from 'lucide-react';
@@ -108,7 +109,8 @@ function draftFrom(file: BusinessFileRow): Draft {
 }
 
 export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOpenPreview, onDelete, thumbUrl }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const isAiAr = (i18n?.language ?? 'ar').startsWith('ar');
   const isAr = useAppStore((s) => s.language === 'ar');
   const users = useAppStore((s) => s.users);
   const addToast = useAppStore((s) => s.addToast);
@@ -189,6 +191,12 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
     }
   }, [file.id]);
   useEffect(() => { void loadProvenance(); }, [loadProvenance]);
+  // The filled fields by name (UI-S7-5), from the field labels this panel already shows.
+  const aiFieldNames = [...aiFields].map((f) => {
+    const key = `files.library.meta.${f.replace(/^metadata\./, '')}`;
+    const label = t(key, { defaultValue: '' });
+    return label && label !== key ? label : '';
+  }).filter(Boolean);
 
   // Re-sync the draft from whatever the row now says. This fires on a NEW file
   // AND after a save (the page patches the row in place, so the object changes
@@ -292,11 +300,12 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
   }, [draft, file.id, file.owner_user_id, rights, subjects, onSaved, addToast, t]);
 
   const field = 'w-full px-3 py-2 rounded-lg bg-white border border-sand/40 text-sm text-charcoal focus:outline-hidden focus:ring-2 focus:ring-copper/30 disabled:bg-cream/70 disabled:text-charcoal/60';
-  const labelCls = 'block mb-1 text-[11px] font-bold uppercase tracking-wide text-charcoal/45';
+  const labelCls = 'block mb-1 text-sm font-bold text-brand-earth';
 
   return (
     <aside
-      className="w-full lg:w-104 shrink-0 card p-5 space-y-5 max-h-[calc(100vh-7rem)] overflow-auto"
+      // Beside the grid from 1440 wide; below that it opens over the page as a sheet, so the grid keeps its width (UI-S7-9).
+      className="w-104 shrink-0 card p-5 space-y-5 max-h-[calc(100vh-7rem)] overflow-auto max-[1439px]:fixed max-[1439px]:inset-y-0 max-[1439px]:end-0 max-[1439px]:z-50 max-[1439px]:w-[min(26rem,100%)] max-[1439px]:max-h-none max-[1439px]:rounded-none max-[1439px]:shadow-[0_8px_24px_rgba(48,40,32,0.12)]"
       aria-label={t('files.library.details')}
     >
       <div className="flex items-start justify-between gap-2">
@@ -468,7 +477,7 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
           <label className={`${labelCls} flex items-center gap-1`} htmlFor="md-primary-category">
             {t('files.library.meta.primary_category')}
             <span className="text-red-500" aria-hidden>*</span>
-            {aiFields.has('primary_category') && <Sparkles size={9} className="text-copper" aria-hidden />}
+            {aiFields.has('primary_category') && <AiMark isAr={isAiAr} guessed={aiGuessed.has('primary_category')} />}
           </label>
           <select id="md-primary-category" className={field} disabled={!canEdit}
                   value={draft.primary_category}
@@ -566,10 +575,12 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
 
           {/* What the AI filled: applied directly (no review); any field stays editable. */}
           {aiFields.size > 0 && (
-            <p className="flex items-start gap-1.5 text-xs text-charcoal/60">
-              <Sparkles size={13} className="text-copper shrink-0 mt-0.5" aria-hidden />
+            <p className="flex items-start gap-1.5 text-sm text-brand-earth">
+              <Sparkles size={14} className="text-copper shrink-0 mt-0.5" aria-hidden="true" />
               <span>
-                {t('files.library.meta.ai_filled', { count: aiFields.size })}
+                {aiFieldNames.length
+                  ? t('files.library.meta.ai_filled_list', { fields: aiFieldNames.join(isAiAr ? '، ' : ', ') })
+                  : t('files.library.meta.ai_filled', { count: aiFields.size })}
                 {aiGuessed.has('primary_category') ? ` ${t('files.library.meta.ai_guessed_category')}` : ''}
               </span>
             </p>
@@ -587,7 +598,7 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
                 <div key={dim}>
                   <label className={`${labelCls} flex items-center gap-1`} htmlFor={`md-${dim}`}>
                     {t(key)}
-                    {aiFields.has(dim) && <Sparkles size={9} className="text-copper" aria-hidden />}
+                    {aiFields.has(dim) && <AiMark isAr={isAiAr} guessed={aiGuessed.has(dim)} />}
                   </label>
                   <select id={`md-${dim}`} className={field} disabled={!canEdit}
                           value={cur}
@@ -618,7 +629,7 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
             <div>
               <label className={`${labelCls} flex items-center gap-1`}>
                 {t('files.library.meta.ai_description')}
-                {aiFields.has('ai_description') && <Sparkles size={9} className="text-copper" aria-hidden />}
+                {aiFields.has('ai_description') && <AiMark isAr={isAiAr} />}
               </label>
               <p className="text-xs text-charcoal/70 leading-relaxed bg-cream/40 rounded-lg p-2" dir="auto">
                 {file.ai_description}

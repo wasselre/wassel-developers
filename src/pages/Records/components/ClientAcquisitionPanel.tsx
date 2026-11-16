@@ -80,7 +80,7 @@ export default function ClientAcquisitionPanel({ modelId, recordId, variant = 'f
   const fmtDate = (iso: string) => {
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return iso;
-    return d.toLocaleDateString(isAr ? 'ar-SA' : 'en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+    return d.toLocaleDateString(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-US', { year: 'numeric', month: 'short', day: 'numeric' });
   };
 
   const wrapperCls =

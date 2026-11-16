@@ -81,7 +81,8 @@ interface FilesLibraryPageProps {
 }
 
 export default function FilesLibraryPage({ basePath = '/files', defaultView = null, shelf }: FilesLibraryPageProps = {}) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const isLibraryAr = (i18n?.language ?? 'ar').startsWith('ar');
   const navigate = useNavigate();
   const location = useLocation();
   const isAr = useAppStore((s) => s.language === 'ar');
@@ -687,6 +688,11 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
               )}
             </div>
 
+            {selected && (
+              // Below 1440 the panel is a sheet over the page: a dimmed page behind it closes it (UI-S7-9).
+              <button type="button" aria-label={t('files.library.close_details', { defaultValue: isLibraryAr ? 'إغلاق التفاصيل' : 'Close the details' })}
+                className="hidden max-[1439px]:block fixed inset-0 z-40 bg-[rgba(48,40,32,0.35)] cursor-default" onClick={() => setSelected(null)} />
+            )}
             {selected && (
               <LibraryDetailPanel
                 file={selected}

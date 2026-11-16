@@ -1,4 +1,4 @@
-/** Payment plans set once on the project (Projects & Inventory V1, migration 20261113700000). */
+/** Payment plans set once on the project (Projects & Inventory V1, migration 20261116700000). */
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import type { PlanRow } from './paymentPlans';

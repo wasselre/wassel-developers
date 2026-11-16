@@ -1,4 +1,4 @@
-// Local PGlite checks for Projects & Inventory V1 (20261113700000_projects_inventory_v1.sql):
+// Local PGlite checks for Projects & Inventory V1 (20261116700000_projects_inventory_v1.sql):
 // permissions and their seeding, the company's reader switch, per-project rules, buildings and
 // their backfill, drafts kept per person, confirm runs, and the new unit fields. Synthetic data
 // only; no environment files, remote database or provider calls.
@@ -55,7 +55,7 @@ try {
   }
   const [editor, admin, viewer] = [people.editor[0], people.admin[0], people.viewer[0]];
 
-  await db.exec(migration('20261113700000_projects_inventory_v1.sql'));
+  await db.exec(migration('20261116700000_projects_inventory_v1.sql'));
 
   // Permissions: in the catalogue, and given to the roles that had the access before.
   assert.equal(Number(await one("select count(*) from public.app_permission_catalog where key in ('inventory.reader','inventory.reader_settings')")), 2);

@@ -1,4 +1,4 @@
-/** The reader's stored state, through its database functions (migration 20261113700000). */
+/** The reader's stored state, through its database functions (migration 20261116700000). */
 import { supabase } from '@/lib/supabase';
 import { DEFAULT_RULES, type ReaderRules } from './rules';
 import type { ReaderFileState, ReaderRow } from './rows';

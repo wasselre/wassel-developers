@@ -43,3 +43,17 @@ describe('WhatsApp use this month', () => {
     await act(async () => { view.unmount(); });
   });
 });
+
+const wasselMonth = (gb: number) => ({ month: '2026-11-01', lines: [{ line: 'app_line_1', phone: '+966555000111', kind: 'wassel' as const, proxy_gb: gb, meta_marketing: null, meta_utility: null, meta_authentication: null, meta_service: null }] });
+
+describe('WhatsApp usage card: included data per line', () => {
+  it('uses the number’s own included data and warns at 80% and 100%, with no charge and no slowing', () => {
+    const own = (phone: string | null | undefined) => (phone === '+966555000111' ? 10 : undefined);
+    expect(renderToStaticMarkup(<WhatsAppUsageCard ar={false} includedGb={5} includedFor={own} initial={wasselMonth(4)} />)).toContain('4.0 of 10 GB included for this line');
+    expect(renderToStaticMarkup(<WhatsAppUsageCard ar={false} includedGb={5} includedFor={own} initial={wasselMonth(4)} />)).not.toContain('Going over');
+    const near = renderToStaticMarkup(<WhatsAppUsageCard ar={false} includedGb={5} includedFor={own} initial={wasselMonth(8.5)} />);
+    expect(near).toContain('This line has used 85% of its included data this month. Going over costs nothing extra and does not slow it.');
+    const over = renderToStaticMarkup(<WhatsAppUsageCard ar includedGb={5} initial={wasselMonth(6)} />);
+    expect(over).toContain('استخدم هذا الخط كل البيانات المشمولة هذا الشهر (120٪). لا رسوم إضافية ولا إبطاء.');
+  });
+});

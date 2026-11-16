@@ -9,6 +9,8 @@ export interface LineOrderApi {
   cancel: (orderId: string) => Promise<LineOrderResponse>;
   sendCode: (orderId: string, code: string) => Promise<LineOrderResponse>;
   sendPin: (orderId: string, pin: string) => Promise<LineOrderResponse>;
+  /** The client does not remember the two-step PIN: a Wassel person takes over. */
+  pinForgotten?: (orderId: string) => Promise<LineOrderResponse>;
 }
 
 export class LineOrderRequestError extends Error {
@@ -40,4 +42,5 @@ export const lineOrderApi: LineOrderApi = {
   cancel: (orderId) => request<LineOrderResponse>('cancel', { order_id: orderId }),
   sendCode: (orderId, code) => request<LineOrderResponse>('send_code', { order_id: orderId, code }),
   sendPin: (orderId, pin) => request<LineOrderResponse>('send_pin', { order_id: orderId, pin }),
+  pinForgotten: (orderId) => request<LineOrderResponse>('pin_forgotten', { order_id: orderId }),
 };

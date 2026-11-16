@@ -26,8 +26,12 @@ const loadUsage: LoadUsage = async (month) => {
 
 const count = (value: number | null) => new Intl.NumberFormat('en-US').format(Number(value ?? 0));
 
-/** This month's WhatsApp use, read only, for holders of whatsapp.usage.view. */
-export default function WhatsAppUsageCard({ ar, includedGb, load = loadUsage, initial }: { ar: boolean; includedGb: number; load?: LoadUsage; initial?: UsageMonth }) {
+/**
+ * This month's WhatsApp use, read only, for holders of whatsapp.usage.view. Each Wassel line shows its own
+ * included data (its number's limit from Wassel HQ, else the company's) and a warning at 80% and 100%. Going over
+ * costs nothing extra and does not slow the line.
+ */
+export default function WhatsAppUsageCard({ ar, includedGb, includedFor, load = loadUsage, initial }: { ar: boolean; includedGb: number; includedFor?: (phone: string | null | undefined) => number | undefined; load?: LoadUsage; initial?: UsageMonth }) {
   const [usage, setUsage] = useState<UsageMonth | null>(initial ?? null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -54,9 +58,22 @@ export default function WhatsAppUsageCard({ ar, includedGb, load = loadUsage, in
         ? <p className="mt-1 leading-7">{ar
           ? <>تسويقية <bdi>{count(line.meta_marketing)}</bdi> · خدمية <bdi>{count(line.meta_utility)}</bdi> · تحقق <bdi>{count(line.meta_authentication)}</bdi> · ردود <bdi>{count(line.meta_service)}</bdi></>
           : <>Marketing {count(line.meta_marketing)} · Utility {count(line.meta_utility)} · Authentication {count(line.meta_authentication)} · Replies {count(line.meta_service)}</>}</p>
-        : <p className="mt-1 leading-7">{ar
-          ? <>بيانات الهاتف السحابي <bdi>{Number(line.proxy_gb ?? 0).toFixed(1)}</bdi> من <bdi>{includedGb}</bdi> جيجابايت مشمولة</>
-          : <>Cloud-phone data {Number(line.proxy_gb ?? 0).toFixed(1)} of {includedGb} GB included</>}</p>}
+        : <DataUse ar={ar} used={Number(line.proxy_gb ?? 0)} included={includedFor?.(line.phone) ?? includedGb} />}
     </li>)}</ul>}
   </LinePanel>;
+}
+
+function DataUse({ ar, used, included }: { ar: boolean; used: number; included: number }) {
+  const share = included > 0 ? used / included : used > 0 ? 1 : 0;
+  const over = share >= 1;
+  const near = !over && share >= 0.8;
+  const percent = Math.min(999, Math.round(share * 100));
+  return <>
+    <p className="mt-1 leading-7">{ar
+      ? <>بيانات الهاتف السحابي <bdi>{used.toFixed(1)}</bdi> من <bdi>{included}</bdi> جيجابايت مشمولة لهذا الخط</>
+      : <>Cloud-phone data {used.toFixed(1)} of {included} GB included for this line</>}</p>
+    {(near || over) && <div className="mt-2"><LineNotice tone={over ? 'error' : 'neutral'} role="status">{over
+      ? (ar ? `استخدم هذا الخط كل البيانات المشمولة هذا الشهر (${percent}٪). لا رسوم إضافية ولا إبطاء.` : `This line has used all of its included data this month (${percent}%). There is no extra charge and no slowing.`)
+      : (ar ? `استخدم هذا الخط ${percent}٪ من البيانات المشمولة هذا الشهر. لا رسوم إضافية ولا إبطاء عند تجاوزها.` : `This line has used ${percent}% of its included data this month. Going over costs nothing extra and does not slow it.`)}</LineNotice></div>}
+  </>;
 }

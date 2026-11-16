@@ -177,6 +177,22 @@ async function sendSecret(req: Request, input: Record<string, unknown>, kind: 'c
   }
 }
 
+/** The client does not remember the two-step PIN: the line service hands the order to a Wassel person at once. */
+async function pinForgotten(req: Request, input: Record<string, unknown>): Promise<Response> {
+  const orderId = typeof input.order_id === 'string' ? input.order_id : '';
+  if (!UUID.test(orderId)) return failure(400, 'order_id is invalid.', 'invalid_order');
+  const order = await visibleOrder(req, orderId);
+  if (!order) return failure(404, 'Line order not found.', 'not_found');
+  if (order.state !== 'pin_needed') return failure(409, 'This order is not waiting for a PIN.', 'order_conflict');
+  if (!lineServiceConfigured() || order.code_entry !== 'app') return failure(409, 'A Wassel person will call you for the PIN.', 'assisted_setup');
+  try {
+    await forward(order.id, 'pin', { forgotten: true });
+    return jsonOk({ ok: true, order });
+  } catch {
+    return jsonError(502, 'The request could not be sent. Try again.');
+  }
+}
+
 export async function handleWhatsAppLineOrder(req: Request): Promise<Response> {
   if (req.method !== 'POST') return jsonError(405, 'POST required.');
   return withAuth(req, async () => {
@@ -186,7 +202,7 @@ export async function handleWhatsAppLineOrder(req: Request): Promise<Response> {
     const action = input.action;
     const needs = action === 'create' ? ORDER
       : action === 'cancel' ? CANCEL
-        : action === 'send_code' || action === 'send_pin' ? ORDER
+        : action === 'send_code' || action === 'send_pin' || action === 'pin_forgotten' ? ORDER
           : action === 'get' || action === 'list' ? READ : null;
     if (!needs) return jsonError(400, 'Unknown line-order action.');
     await requirePermission(req, needs);
@@ -195,6 +211,7 @@ export async function handleWhatsAppLineOrder(req: Request): Promise<Response> {
     if (action === 'cancel') return cancelOrder(req, input);
     if (action === 'send_code') return sendSecret(req, input, 'code');
     if (action === 'send_pin') return sendSecret(req, input, 'pin');
+    if (action === 'pin_forgotten') return pinForgotten(req, input);
     if (action === 'get') {
       const orderId = typeof input.order_id === 'string' ? input.order_id : '';
       if (!UUID.test(orderId)) return failure(400, 'order_id is invalid.', 'invalid_order');

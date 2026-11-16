@@ -101,5 +101,12 @@ export async function handleWhatsAppLineOrderCallback(req: Request): Promise<Res
     const status = error.code === 'WS404' ? 404 : error.code === 'WS422' ? 422 : error.code === 'WS409' ? 409 : 500;
     return jsonError(status, error.message);
   }
+  // A wrong two-step PIN: remember which attempt it was, so the client's screen can say so.
+  const pinAttempt = (detail as { pin_attempt?: unknown }).pin_attempt;
+  if (input.state === 'pin_needed' && typeof pinAttempt === 'number' && Number.isInteger(pinAttempt) && pinAttempt >= 1 && pinAttempt <= 10) {
+    const { data: pins, error: pinError } = await service.rpc('app_whatsapp_line_order_pin_attempt', { p_order: orderId, p_attempt: pinAttempt });
+    if (pinError) console.error('[whatsapp-line-order] the wrong-PIN count could not be recorded', orderId);
+    else if (data && typeof data === 'object') return jsonOk({ ok: true, order: { ...(data as Record<string, unknown>), wrong_pins: pins } });
+  }
   return jsonOk({ ok: true, order: data });
 }

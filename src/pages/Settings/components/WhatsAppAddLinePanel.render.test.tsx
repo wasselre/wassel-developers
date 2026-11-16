@@ -8,7 +8,7 @@ const f = vi.hoisted(() => ({
   language: 'en',
   serviceOn: true,
   permissions: { 'whatsapp.lines.order': true, 'whatsapp.lines.cancel': true, 'whatsapp.usage.view': true } as Record<string, boolean>,
-  api: { list: vi.fn(), get: vi.fn(), create: vi.fn(), cancel: vi.fn(), sendCode: vi.fn(), sendPin: vi.fn() },
+  api: { list: vi.fn(), get: vi.fn(), create: vi.fn(), cancel: vi.fn(), sendCode: vi.fn(), sendPin: vi.fn(), pinForgotten: vi.fn() },
 }));
 
 vi.mock('@/stores/appStore', () => ({ useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: f.language }) }));
@@ -145,8 +145,8 @@ describe('Add a WhatsApp line, in both languages', () => {
 
   it('shows the exact assisted-setup message and permission-controlled cancellation', () => {
     const help = html(order('needs_help'));
-    expect(help).toContain('We will contact you to finish the setup.');
-    expect(help.match(/A Wassel person is finishing your setup/g)).toHaveLength(2);
+    expect(help).toContain('A Wassel person will phone you during working hours (Sunday to Thursday, 8 am to 6 pm Riyadh time) to finish the setup.');
+    expect(help.match(/A Wassel person is finishing your setup/g)).toHaveLength(1);
     expect(help).not.toContain('<ol');
     f.permissions['whatsapp.lines.cancel'] = false;
     expect(html(order('ordered'))).not.toContain('Cancel order');
@@ -160,7 +160,7 @@ describe('Add a WhatsApp line, in both languages', () => {
     const out = renderToStaticMarkup(<div style={{ width: '360px' }}><WhatsAppAddLinePanel api={api} initialData={data(order('waiting_for_code'))} /></div>);
     expect(out).toContain('width:360px');
     expect(out).toContain('grid grid-cols-1 lg:grid-cols-2');
-    expect(out).toContain('grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3');
+    expect(out).toContain('Show all steps');
     expect(out).toContain('max-w-5xl min-w-0');
     expect(out).toContain('break-words');
   });
@@ -232,10 +232,10 @@ const textOf = (node: Node): string => node.children.map((child) => typeof child
 describe('review round 1 corrections', () => {
   it('in assisted setup, says a Wassel person will call for the code and shows no code box', () => {
     const out = html(order('waiting_for_code'), data(order('waiting_for_code'), true, false));
-    expect(out).toContain('A Wassel person will call you for the code. Never share it with anyone else.');
+    expect(out).toContain('A Wassel person will phone you during working hours (Sunday to Thursday, 8 am to 6 pm Riyadh time) and ask for the code that arrives by SMS. Never share it with anyone else.');
     expect(out).not.toContain('aria-label="WhatsApp code"');
     f.language = 'ar';
-    expect(html(order('waiting_for_code'), data(order('waiting_for_code'), true, false))).toContain('سيتصل بك أحد أعضاء وصل لأخذ الرمز');
+    expect(html(order('waiting_for_code'), data(order('waiting_for_code'), true, false))).toContain('سيتصل بك أحد أعضاء وصل هاتفياً');
   });
 
   it('words stopping a live line as stopping it, with the fee ending at period end', async () => {
@@ -279,7 +279,7 @@ describe('review round 1 corrections', () => {
   it('shows no code box for an order a Wassel person is setting up, even when the line service is connected', () => {
     const personOrder = { ...order('waiting_for_code'), code_entry: 'person' as const };
     const out = html(personOrder, data(personOrder, true, true));
-    expect(out).toContain('A Wassel person will call you for the code.');
+    expect(out).toContain('and ask for the code that arrives by SMS.');
     expect(out).not.toContain('aria-label="WhatsApp code"');
   });
 
@@ -305,7 +305,7 @@ describe('review round 1 corrections', () => {
 describe('automatic setup (Sales V1 S3)', () => {
   it('asks the client for the SMS code and says the cloud phone enters it', () => {
     const out = html(order('waiting_for_code'));
-    expect(out).toContain('Type it below and the cloud phone enters it in WhatsApp for you.');
+    expect(out).toContain('Type it here and the cloud phone enters it in WhatsApp for you.');
     expect(out).not.toContain('A Wassel person will call you');
     f.language = 'ar';
     expect(html(order('waiting_for_code'))).toContain('وسيُدخله الهاتف السحابي في واتساب نيابةً عنك');
@@ -335,15 +335,69 @@ describe('automatic setup (Sales V1 S3)', () => {
     const live = order('waiting_for_code');
     const company = html(live, { ...data(live), settings: { ...data(live).settings, project_sends_per_hour: 30 } });
     expect(company).toContain('Limits for this line');
-    expect(company).toMatch(/New chats a day<\/dt><dd[^>]*>20</);
-    expect(company).toContain('5 new chats a day');
-    expect(company).toMatch(/Projects sent an hour<\/dt><dd[^>]*>30</);
+    expect(company).toMatch(/New chats the assistant starts a day:<\/dt><dd[^>]*><bdi>20</);
+    expect(company).toMatch(/in the gentle period \(first 14 days\):<\/dt><dd[^>]*><bdi>5</);
+    expect(company).toMatch(/Projects sent an hour:<\/dt><dd[^>]*><bdi>30</);
+    expect(company).toContain('replies and your own messages never stop');
     const own = { ...data(live), line_caps: { '+966555000111': { new_contact_daily_cap: 8, gentle_period_days: 7, gentle_new_contact_daily_cap: 3, project_sends_per_hour: 10, included_proxy_gb: 5, grace_days: 7 } } };
     const out = html(live, own);
-    expect(out).toMatch(/New chats a day<\/dt><dd[^>]*>8</);
-    expect(out).toContain('First 7 days after going live');
+    expect(out).toMatch(/New chats the assistant starts a day:<\/dt><dd[^>]*><bdi>8</);
+    expect(out).toContain('(first 7 days)');
+    expect(out).not.toMatch(/<dd[^>]*dir="ltr"/);
     expect(html(order('cancelled'))).not.toContain('Limits for this line');
     f.language = 'ar';
     expect(html(live, own)).toContain('حدود هذا الخط');
+  });
+});
+
+describe('review round 1 (Sales V1 S3)', () => {
+  it('tells the client a code was wrong and which attempt it was, without hiding the code box', () => {
+    const wrong = { ...order('waiting_for_code', 1), failure_reason: 'wrong_code' };
+    const out = html(wrong, data(wrong));
+    expect(out).toContain('WhatsApp did not accept the last code (attempt 1 of 3). Check the SMS and type it again. After the third attempt a Wassel person takes over.');
+    expect(out).toContain('aria-label="WhatsApp code"');
+    f.language = 'ar';
+    expect(html(wrong, data(wrong))).toContain('لم يقبل واتساب الرمز الأخير (المحاولة 1 من 3). تحقق من الرسالة واكتبه مرة أخرى. بعد المحاولة الثالثة يتولى موظف من وصل.');
+  });
+
+  it('tells the client a PIN was wrong and offers a person when they do not remember it', async () => {
+    const pinOrder = { ...order('pin_needed'), wrong_pins: 1 };
+    f.api.pinForgotten.mockImplementation(async () => ({ order: pinOrder }));
+    f.api.list.mockImplementation(async () => data(pinOrder));
+    const out = html(pinOrder, data(pinOrder));
+    expect(out).toContain('WhatsApp did not accept the PIN (attempt 1 of 2)');
+    expect(out).toContain('I do not remember the PIN');
+    const renderer = await mount(pinOrder);
+    const words = (node: { children: unknown[] }): string => node.children.map((child) => typeof child === 'string' ? child : words(child as { children: unknown[] })).join('');
+    const button = renderer.root.findAllByType('button').find((node) => words(node).includes('I do not remember the PIN'))!;
+    await act(async () => { button.props.onClick(); await Promise.resolve(); });
+    expect(f.api.pinForgotten).toHaveBeenCalledWith(id);
+    expect(JSON.stringify(renderer.toJSON())).toContain('entering the PIN');
+  });
+
+  it('puts the code box right under the order and folds the new-line form while a line is being set up', () => {
+    const out = html(order('waiting_for_code'));
+    expect(out.indexOf('aria-label="WhatsApp code"')).toBeLessThan(out.indexOf('Official line'));
+    expect(out).toContain('Order another line');
+    expect(out).not.toContain('aria-label="Phone number with country code"');
+    expect(out).toContain('Now: Waiting for the 6-digit WhatsApp code');
+    expect(out).not.toContain('<ol class="grid');
+  });
+
+  it('says what happens before ordering', () => {
+    const out = html(null);
+    expect(out).toContain('What happens next');
+    expect(out).toContain('is signed out');
+    expect(out).toContain('arrives by SMS within minutes');
+    expect(out).toContain('two-step PIN');
+    expect(out).toContain('business name goes on this number’s WhatsApp profile');
+    expect(out.indexOf('What happens next')).toBeLessThan(out.indexOf('Order a Wassel line'));
+  });
+
+  it('says a person will ask for the code by phone when setup has passed to a person', () => {
+    const helped = { ...order('needs_help'), code_entry: 'person' as const, failure_reason: 'automation:type_code:three_wrong_codes' };
+    const out = html(helped, data(helped));
+    expect(out).toContain('will phone you during working hours');
+    expect(out).toContain('they ask for it on that call');
   });
 });

@@ -418,3 +418,31 @@ describe('Wassel-line limits pushed from Wassel HQ', () => {
     expect(await response.json()).toEqual({ error: 'Invalid line limits.' });
   });
 });
+
+describe('review round 1: a forgotten PIN and wrong PINs', () => {
+  beforeEach(() => {
+    vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_URL', 'https://line-service.example.test');
+    vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_KEY', key);
+  });
+
+  it('sends a forgotten PIN to the line service as a hand-over, with the order permission', async () => {
+    f.scopedRpc.mockImplementation(async (name: string) => name === 'app_whatsapp_line_orders_list'
+      ? { data: listData(order('pin_needed')), error: null } : { data: null, error: { message: 'unexpected RPC' } });
+    const response = await orderHandler(request({ action: 'pin_forgotten', order_id: id }));
+    expect(response.status).toBe(200);
+    expect(f.requirePermission).toHaveBeenCalledWith(expect.anything(), [['technical', 'whatsapp.lines.order']]);
+    const call = f.fetch.mock.calls.find(([url]) => String(url).endsWith(`/v1/line-orders/${id}/pin`));
+    expect(JSON.parse(String(call![1].body))).toEqual({ forgotten: true });
+    f.scopedRpc.mockImplementation(async () => ({ data: listData(order('waiting_for_code')), error: null }));
+    expect((await orderHandler(request({ action: 'pin_forgotten', order_id: id }))).status).toBe(409);
+  });
+
+  it('records which wrong PIN it was from the signed callback', async () => {
+    f.serviceRpc.mockImplementation(async (name: string) => name === 'app_whatsapp_line_order_pin_attempt'
+      ? { data: 1, error: null } : { data: order('pin_needed'), error: null });
+    const response = await callbackHandler(callback({ event_id: 'pin-1', order_id: id, state: 'pin_needed', detail: { reason: 'wrong_pin', pin_attempt: 1 } }));
+    expect(response.status).toBe(200);
+    expect(f.serviceRpc).toHaveBeenCalledWith('app_whatsapp_line_order_pin_attempt', { p_order: id, p_attempt: 1 });
+    expect((await response.json()).order.wrong_pins).toBe(1);
+  });
+});

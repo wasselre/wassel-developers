@@ -41,6 +41,7 @@ beforeAll(async () => {
     CREATE TABLE IF NOT EXISTS public.app_project_sends(id uuid PRIMARY KEY, session_name text, created_at timestamptz, reference text, sent_by uuid);
     CREATE TABLE IF NOT EXISTS public.app_project_messages(id uuid PRIMARY KEY);`);
   await db.exec(readFileSync('supabase/migrations/20261116800000_whatsapp_line_caps.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/20261116800100_whatsapp_line_caps_round1.sql', 'utf8'));
   await q(`insert into public.app_whatsapp_connections(session_name,expected_phone,paired_phone,purpose,label_ar,label_en,pairing_enabled,inbound_enabled,provider) values
     ('${LINE}','+966551234567','+966551234567','sales','','',true,true,'waha'),
     ('${OTHER}','+966551234568',null,'sales','','',true,false,'waha')`);
@@ -105,5 +106,42 @@ describe('Wassel-line limits from HQ', () => {
     expect(list.line_caps).toEqual({ '+966551239999': expect.objectContaining({ new_contact_daily_cap: 2 }) });
     const body = await scalar<string>("select prosrc from pg_proc where proname = 'app_project_send_prepare'");
     expect(body).toContain("app_private.wa_line_caps(line.session_name) ->> 'project_sends_per_hour'");
+  });
+
+  it('starts the gentle period at the first live event, else at the line\u2019s first WORKING time', async () => {
+    const at = '2026-11-10T08:00:00Z';
+    await q(`insert into public.app_whatsapp_line_state(session_name,status,status_at,source) values($1,'WORKING',$2,'webhook')`, [OTHER, at]);
+    await q(`update public.app_whatsapp_line_state set status='STOPPED', status_at=now() where session_name=$1`, [OTHER]);
+    expect(new Date(await scalar<string>('select first_working_at from public.app_whatsapp_line_state where session_name=$1', [OTHER])).toISOString()).toBe('2026-11-10T08:00:00.000Z');
+    expect(new Date(await scalar<string>('select app_private.wa_line_live_since($1)', [OTHER])).toISOString()).toBe('2026-11-10T08:00:00.000Z');
+    const order = await scalar<string>("select id from public.app_whatsapp_line_orders where phone_e164='+966551239999'");
+    await q(`update public.app_whatsapp_line_orders set connection_session=$1 where id=$2`, [OTHER, order]);
+    await q(`insert into public.app_whatsapp_line_order_events(order_id,event_id,state,created_at) values($1,'live-1','live','2026-11-12T09:00:00Z')`, [order]);
+    expect(new Date(await scalar<string>('select app_private.wa_line_live_since($1)', [OTHER])).toISOString()).toBe('2026-11-12T09:00:00.000Z');
+  });
+
+  it('records which wrong PIN this was, never lowering it, service-only', async () => {
+    const order = await scalar<string>("select id from public.app_whatsapp_line_orders where phone_e164='+966551239999'");
+    expect(await service(() => scalar('select public.app_whatsapp_line_order_pin_attempt($1,$2)', [order, 1]))).toBe(1);
+    expect(await service(() => scalar('select public.app_whatsapp_line_order_pin_attempt($1,$2)', [order, 1]))).toBe(1);
+    await expect(service(() => scalar('select public.app_whatsapp_line_order_pin_attempt($1,$2)', [order, 0]))).rejects.toThrow(/invalid_attempt/);
+    await expect(as(PEOPLE.owner, () => scalar('select public.app_whatsapp_line_order_pin_attempt($1,$2)', [order, 2]))).rejects.toThrow(/permission denied/);
+  });
+
+  it('makes the assistant wait once the wallet has been owed longer than the line\u2019s grace days', async () => {
+    await db.exec(`CREATE TABLE IF NOT EXISTS public.app_subscriptions(ref text, state text, shadow boolean NOT NULL DEFAULT false);
+      CREATE TABLE IF NOT EXISTS public.app_wallet(id boolean PRIMARY KEY DEFAULT true, grace_since timestamptz);
+      CREATE OR REPLACE FUNCTION public.app_wallet_status() RETURNS jsonb LANGUAGE sql AS $$ SELECT '{}'::jsonb $$;`);
+    const order = await scalar<string>("select id from public.app_whatsapp_line_orders where phone_e164='+966551239999'");
+    await q(`update public.app_whatsapp_line_orders set state='live' where id=$1`, [order]);
+    await q(`insert into public.app_subscriptions(ref,state) values($1,'owed')`, [`wa_line:${order}`]);
+    await q(`insert into public.app_wallet(id,grace_since) values(true, now() - interval '3 days') on conflict (id) do update set grace_since = excluded.grace_since`);
+    const paused = () => scalar('select app_private.wa_agent_billing_paused($1,$2,now())', [OTHER, '966500000003@c.us']);
+    await apply(7, { client: limits({ grace_days: 7 }), numbers: [] });
+    expect(await paused()).toBe(false);
+    await apply(8, { client: limits({ grace_days: 2 }), numbers: [] });
+    expect(await paused()).toBe(true);
+    await q(`update public.app_subscriptions set state='active'`);
+    expect(await paused()).toBe(false);
   });
 });

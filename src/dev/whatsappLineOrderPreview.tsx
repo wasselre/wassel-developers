@@ -1,5 +1,5 @@
 // Sales V1 S3 local preview: Settings → WhatsApp → Add a line, with the automatic Wassel-line setup, on sample
-// data with no database and no network. ?lang=en, ?state=new|waiting|checking|pin|wrong|expired|help|live.
+// data with no database and no network. ?lang=en, ?state=new|waiting|wrongcode|checking|pin|wrongpin|wrong|expired|help|live.
 // A code or PIN typed here goes nowhere: the stand-in API only moves the sample order to its next state.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
@@ -19,8 +19,10 @@ const params = new URLSearchParams(location.search);
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
 const state = params.get('state') ?? 'waiting';
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const STATES: Record<string, { state: WhatsAppLineOrderState; attempts?: number; reason?: string; entry?: 'app' | 'person' }> = {
+const STATES: Record<string, { state: WhatsAppLineOrderState; attempts?: number; pins?: number; reason?: string; entry?: 'app' | 'person' }> = {
   waiting: { state: 'waiting_for_code' },
+  wrongcode: { state: 'waiting_for_code', attempts: 1, reason: 'wrong_code' },
+  wrongpin: { state: 'pin_needed', pins: 1 },
   checking: { state: 'code_checking' },
   pin: { state: 'pin_needed' },
   wrong: { state: 'wrong_code', attempts: 1, reason: 'wrong_code' },
@@ -32,7 +34,7 @@ const pick = STATES[state];
 const order: WhatsAppLineOrder | null = pick ? {
   id: id(301), kind: 'wassel', state: pick.state, phone_e164: '+966555000111', connection_session: null,
   code_entry: pick.entry ?? 'app', wallet_subscription_ref: null, requested_by: id(1),
-  risk_notice_accepted_at: '2026-11-16T07:00:00Z', attempts: pick.attempts ?? 0, failure_reason: pick.reason ?? null,
+  risk_notice_accepted_at: '2026-11-16T07:00:00Z', attempts: pick.attempts ?? 0, wrong_pins: pick.pins ?? 0, failure_reason: pick.reason ?? null,
   last_event_id: null, created_at: '2026-11-16T07:00:00Z', updated_at: '2026-11-16T07:05:00Z',
 } : null;
 let list: WhatsAppLineOrderList = {
@@ -62,6 +64,7 @@ const api: LineOrderApi = {
   cancel: async () => move('cancelled'),
   sendCode: async () => move('code_checking'),
   sendPin: async () => move('code_checking'),
+  pinForgotten: async () => ({ order: { ...move('needs_help').order, code_entry: 'person', failure_reason: 'automation:type_pin:pin_forgotten' } }),
 };
 const STATIC_ORDER: WhatsAppLineOrder = {
   id: id(302), kind: 'wassel', state: 'ordered', phone_e164: '+966555000222', connection_session: null, code_entry: 'app',

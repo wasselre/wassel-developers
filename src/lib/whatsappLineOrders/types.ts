@@ -17,6 +17,8 @@ export interface WhatsAppLineOrder {
   requested_by: string | null;
   risk_notice_accepted_at: string | null;
   attempts: number;
+  /** Wrong two-step PINs so far (20261116800100); the second goes to a Wassel person. */
+  wrong_pins?: number;
   failure_reason: string | null;
   last_event_id: string | null;
   /** Who types the WhatsApp code: a Wassel person on a call, or the client in the app. */

@@ -157,6 +157,17 @@ async function checkLineOrder(page, origin, width, lang) {
     results.push(await checkBasics(page, `${label}-${state}`, width));
   }
 
+  await open(page, origin, width, `lang=${lang}&state=wrongcode`);
+  await page.getByLabel(codeLabel, { exact: true }).waitFor({ state: 'visible' });
+  await must(page, `${label}-wrongcode`, [ar ? 'لم يقبل واتساب الرمز الأخير (المحاولة 1 من 3)' : 'WhatsApp did not accept the last code (attempt 1 of 3)']);
+  results.push(await checkBasics(page, `${label}-wrongcode`, width));
+
+  await open(page, origin, width, `lang=${lang}&state=wrongpin`);
+  await page.getByText(ar ? 'لم يقبل واتساب الرمز السري (المحاولة 1 من 2)' : 'WhatsApp did not accept the PIN (attempt 1 of 2)', { exact: false }).waitFor({ state: 'visible' });
+  results.push(await checkBasics(page, `${label}-wrongpin`, width));
+  await page.getByRole('button', { name: ar ? 'لا أتذكر الرمز السري' : 'I do not remember the PIN' }).click();
+  await page.getByText(ar ? 'توقّف الإعداد التلقائي أثناء إدخال رمز PIN' : 'The automatic setup stopped while entering the PIN', { exact: false }).waitFor({ state: 'visible' });
+
   await open(page, origin, width, `lang=${lang}&state=pin`);
   await page.getByLabel(ar ? 'رمز PIN لواتساب' : 'WhatsApp PIN', { exact: true }).waitFor({ state: 'visible' });
   results.push(await checkBasics(page, `${label}-pin`, width));
@@ -176,6 +187,7 @@ async function checkLineOrder(page, origin, width, lang) {
   results.push(await checkBasics(page, `${label}-live`, width));
 
   await open(page, origin, width, `lang=${lang}&state=new`);
+  await page.getByText(ar ? 'ماذا سيحدث' : 'What happens next', { exact: true }).waitFor({ state: 'visible' });
   await page.getByLabel(ar ? 'رقم الهاتف مع رمز الدولة' : 'Phone number with country code', { exact: true }).waitFor({ state: 'visible' });
   results.push(await checkBasics(page, `${label}-new`, width));
   return results[0];

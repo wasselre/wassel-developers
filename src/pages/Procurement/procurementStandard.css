@@ -380,6 +380,22 @@
   margin: 0;
 }
 
+/* A note's line that leads somewhere (PR-UI-5): earth, underlined, a 44 px row on a phone (B3.2). */
+.proc-std-link {
+  display: inline-flex;
+  min-height: var(--standard-tap-phone);
+  align-items: center;
+  color: var(--standard-earth);
+  font-weight: var(--standard-weight-bold);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.proc-std-link:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
 /* An error under a picker (P7.4), a line not priced, a withdrawn adjustment. */
 .proc-std-error,
 .proc-std-danger {
@@ -425,12 +441,8 @@
 /* ---- Inside the workspace wrapper -------------------------------------------------------------------------------
    The workspace sits in the older look's wrapper for its spacing (.app-sales, as HR, Finance, Legal and Property
    management do). Its heading rules (`.app-sales h2` 26 px earth, `.app-sales[dir=ltr] h2` Arial) must not reach the
-   standard's own headings here, so these are one step more specific (B2.1, B2.2). The page title's Tajawal is held
-   for Procurement's own wrapper only (.proc-workspace), so no other workspace changes with this file. */
-.proc-workspace.app-sales[dir] .standard-page-top h1 {
-  font-family: var(--standard-font-family);
-}
-
+   standard's own headings here, so these are one step more specific (B2.1, B2.2). The page title's Tajawal is the
+   shared frame's rule (shell.css), for every framed workspace. */
 .app-sales[dir] .proc-std h2.proc-std-card__title {
   color: var(--standard-shade);
   font-family: var(--standard-font-family);

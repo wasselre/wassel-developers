@@ -514,6 +514,13 @@
   font-size: var(--standard-text-24);
 }
 
+/* B2.1: English titles are Tajawal too. The older look's `.app-sales[dir=ltr] h1, h2` (sales.css) sets Arial; inside a
+   framed workspace's wrapper the standard's page title (and its h2 when it has one) keep the standard's font. */
+.app-sales-workspace[dir] .standard-page-top h1,
+.app-sales-workspace[dir] .standard-page-top h2 {
+  font-family: var(--standard-font-family);
+}
+
 /* DB-UI-1: under the frame's title a section's own heading keeps only its line of description, in shade at 14 px
    (A1, B2.2), right under the title. */
 .shell-frame .app-work-heading p.app-work-heading__text {

@@ -42,12 +42,14 @@ const TIMEOUT = 15000;
 
 /** Each place in the preview: whether its page draws its own title (framed) and how many sections its bar has. */
 const SCREENS = [
+  // Sales lost «المسارات الآلية» and «الرسائل الجماعية» from its bar on main (6ec1f3c3): 9 sections.
   { screen: 'sales', framed: true, tabs: 9, active: 'clients' },
   { screen: 'simple', framed: true, tabs: 3, active: 'work-queue' },
   { screen: 'hr', framed: true, tabs: 9, active: 'today' },
   { screen: 'property', framed: true, tabs: 12, active: 'properties' },
   { screen: 'legal', framed: true, tabs: 8, active: 'requests' },
   { screen: 'finance', framed: true, tabs: 7, active: 'bills' },
+  { screen: 'procurement', framed: true, tabs: 7, active: 'approvals' },
   { screen: 'property-today', framed: true, tabs: 12, active: 'today', today: true },
   { screen: 'client', framed: true, record: true, oneBack: true },
   // DF-RV-1: opened off its trail (from a follow-up), the client page still has exactly one back on a computer.
@@ -334,7 +336,7 @@ async function checkScreen(browser, { screen, framed, record, tabs, active, back
       const row = document.querySelector('.shell-bar__row');
       const crumb = document.querySelector('.shell-bar__breadcrumb');
       return {
-        h1: h1s.map((h) => ({ text: h.textContent?.trim(), size: parseFloat(getComputedStyle(h).fontSize), inBar: Boolean(h.closest('.shell-bar')) })),
+        h1: h1s.map((h) => ({ text: h.textContent?.trim(), size: parseFloat(getComputedStyle(h).fontSize), font: getComputedStyle(h).fontFamily, inBar: Boolean(h.closest('.shell-bar')) })),
         rowHeight: row?.getBoundingClientRect().height ?? 0,
         crumbSize: crumb ? parseFloat(getComputedStyle(crumb.querySelector('ol')).fontSize) : null,
         barText: bar?.querySelector('.shell-bar__row')?.textContent ?? '',
@@ -356,6 +358,9 @@ async function checkScreen(browser, { screen, framed, record, tabs, active, back
       if (facts.h1[0].inBar) throw new Error(`${label}: the bar draws the page title on a page on the standard`);
       const size = phone ? 24 : 28;
       if (Math.abs(facts.h1[0].size - size) > 0.5) throw new Error(`${label}: page title ${facts.h1[0].size}px, expected ${size}px`);
+      // B2.1: Tajawal in English too; the older look's `.app-sales[dir=ltr] h1` Arial must not reach a framed workspace's title.
+      // DESIGN_FALLBACK_FONT=1 replaces every font on purpose, so the font is not asserted then.
+      if (tabs && !FALLBACK_FONT && !/Tajawal/.test(facts.h1[0].font)) throw new Error(`${label}: page title in ${facts.h1[0].font}, not Tajawal (B2.1)`);
       if (!phone && facts.crumbSize !== 14) throw new Error(`${label}: breadcrumb ${facts.crumbSize}px, expected 14px (F2)`);
     } else if (!facts.h1[0].inBar) {
       throw new Error(`${label}: an older page lost its bar title`);

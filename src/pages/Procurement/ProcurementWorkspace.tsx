@@ -39,7 +39,7 @@ export default function ProcurementWorkspace() {
   const active = section && access[section] ? section : visible[0]?.id;
   if (!waiting && active && section !== active) return <Navigate to={`/procurement/${active}`} replace />;
 
-  return <div className="app-sales app-sales-workspace proc-workspace" dir={dir}>
+  return <div className="app-sales app-sales-workspace" dir={dir}>
     <WorkspaceFrame
       label={t('أقسام المشتريات', 'Procurement sections')}
       tabs={visible.map((s) => ({ key: s.id, label: t(s.label_ar, s.label_en), href: `/procurement/${s.id}`, icon: s.icon }))}

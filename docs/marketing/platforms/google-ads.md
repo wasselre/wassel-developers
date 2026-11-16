@@ -173,8 +173,10 @@ so a later unrelated sign-in cannot revive it accidentally.
 
 **Note for B14:** the Google Ads adapter still takes the customer from the campaign's `settings.customer_id`
 (`ad_account_id`); B14 must enforce `app_google_ads_campaign_account` so a client-owned campaign runs only on the
-chosen customer. A choice pointing at a customer that is no longer connected counts as no choice: the health trigger
-clears it, and the choices function never reports a non-connected customer as chosen.
+chosen customer. A choice whose customer is not connected counts as no choice; the choices function reports it
+as chosen only while the customer is connected. B14/B18 must require a connected customer when they read
+`app_google_ads_campaign_account`. The stored pointer remains available to the `campaigns_active` guard, so a switch
+is still refused while Google campaigns hold wallet money.
 
 ### Renewal (B13 round 1)
 

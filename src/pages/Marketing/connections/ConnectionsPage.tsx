@@ -410,10 +410,10 @@ export default function ConnectionsPage() {
       </Button>
     </div>
     {readdMark && readdResultKind === 'connected' && <p className="rounded-xl bg-[#E2ECDF] p-4 text-base text-[#2F5634]" role="status">
-      {text('عاد الحساب ', '')}<bdi>{readdMark.displayName}</bdi>{text('.', ' is back.')}
+      {text('عاد الحساب ', '')}<GoogleAdsCustomerName name={readdMark.displayName} />{text('.', ' is back.')}
     </p>}
     {readdMark && readdResultKind === 'not_listed' && <p className="rounded-xl bg-[#F6DED8] p-4 text-base text-[#8E2F22]" role="alert">
-      {text('لم يعد الحساب ', '')}<bdi>{readdMark.displayName}</bdi>{text(': تسجيل الدخول هذا في Google لا يفتحه. سجّل الدخول بحساب يملك الوصول.', ' did not come back: this Google login cannot open it. Sign in with a login that can.')}
+      {text('لم يعد الحساب ', '')}<GoogleAdsCustomerName name={readdMark.displayName} />{text(': تسجيل الدخول هذا في Google لا يفتحه. سجّل الدخول بحساب يملك الوصول.', ' did not come back: this Google login cannot open it. Sign in with a login that can.')}
     </p>}
     {connected && !readdResultKind && !waitingForMetaBanner && (connected === 'meta' && showAdAccountPicker && metaBanner === 'choose'
       ? <p className="rounded-xl bg-[#E2ECDF] p-4 text-base text-[#2F5634]" role="status">{text('اكتمل ربط Meta. اختر الآن حساب الإعلانات وصفحة فيسبوك وحساب إنستغرام لحملاتك. ', 'Meta is connected. Now choose the ad account, Facebook Page and Instagram account for your campaigns. ')}<a href="#meta-ad-account-picker" className="font-bold underline">{text('اذهب إلى الاختيار', 'Go to the choice')}</a></p>

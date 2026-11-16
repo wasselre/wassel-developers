@@ -287,25 +287,22 @@ describe('Google and X Connect tokens (B13)', () => {
     expect(await row(dropped.id)).toMatchObject({ health: 'revoked', health_detail: notListed });
   });
 
-  it('clears a chosen customer leaving connected and never reports a non-connected choice as chosen', async () => {
+  it('keeps a stale choice for hold protection and reports it chosen again after reconnect', async () => {
     const sixth = await upsert('google_ads', 'login', '400000000000000000008', bundle('g8', 'r8'), future);
-    await service(() => call('app_google_ads_login_customers_replace', sixth, JSON.stringify([customer('9300000001')])));
-    const chosen = await byExternal('customer', '9300000001');
-    await service(() => call('app_google_ads_customer_choose', chosen.id, U.manager));
-    expect((await service(() => q('select chosen from app_google_ads_customer_choices_list() where id=$1', [chosen.id])))[0].chosen).toBe(true);
+    await service(() => call('app_google_ads_login_customers_replace', sixth, JSON.stringify([customer('9300000001'), customer('9300000002')])));
+    const chosenA = await byExternal('customer', '9300000001');
+    const customerB = await byExternal('customer', '9300000002');
+    await service(() => call('app_google_ads_customer_choose', chosenA.id, U.manager));
+    await db.query(`insert into app_ad_holds(platform, campaign_ref, status) values ('google_ads','readd-hold','open')`);
 
-    await service(() => call('app_social_connection_disconnect', chosen.id));
-    expect((await q('select connection_id from app_google_ads_campaign_account where id=true'))[0].connection_id).toBeNull();
-    await service(() => call('app_google_ads_customer_readd', chosen.id));
-    await service(() => call('app_google_ads_login_customers_replace', sixth, JSON.stringify([customer('9300000001')])));
-    await service(() => call('app_google_ads_customer_choose', chosen.id, U.manager));
+    await db.query(`update app_social_connections set health='needs_reconnect', health_detail='Renewal required' where id=$1`, [chosenA.id]);
+    expect((await q('select connection_id from app_google_ads_campaign_account where id=true'))[0].connection_id).toBe(chosenA.id);
+    expect((await service(() => q('select health, chosen from app_google_ads_customer_choices_list() where id=$1', [chosenA.id])))[0]).toMatchObject({ health: 'needs_reconnect', chosen: false });
+    await expect(service(() => call('app_google_ads_customer_choose', customerB.id, U.manager))).rejects.toThrow(/campaigns_active/);
 
-    await db.query(`update app_social_connections set health='needs_reconnect', health_detail='Renewal required' where id=$1`, [chosen.id]);
-    expect((await q('select connection_id from app_google_ads_campaign_account where id=true'))[0].connection_id).toBeNull();
-    expect((await service(() => q('select health, chosen from app_google_ads_customer_choices_list() where id=$1', [chosen.id])))[0]).toMatchObject({ health: 'needs_reconnect', chosen: false });
-
-    await service(() => db.query('update app_google_ads_campaign_account set connection_id=$1 where id=true', [chosen.id]));
-    expect((await service(() => q('select chosen from app_google_ads_customer_choices_list() where id=$1', [chosen.id])))[0].chosen).toBe(false);
+    await service(() => call('app_google_ads_login_customers_replace', sixth, JSON.stringify([customer('9300000001'), customer('9300000002')])));
+    expect((await service(() => q('select health, chosen from app_google_ads_customer_choices_list() where id=$1', [chosenA.id])))[0]).toMatchObject({ health: 'connected', chosen: true });
+    await db.query(`update app_ad_holds set status='settled' where campaign_ref='readd-hold'`);
     await service(() => db.query('update app_google_ads_campaign_account set connection_id=null where id=true'));
   });
 });

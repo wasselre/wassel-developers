@@ -1,7 +1,7 @@
 -- B13 follow-up: a team member can mark one revoked client-owned Google Ads customer to come back at the next
 -- Google sign-in. A login that lists it revives it; a login that does not leaves it revoked with a plain reason.
--- Adds service-role mark/unmark functions, clears stale campaign choices, and replaces the customer replacement
--- and choices-list functions from 20261112301600_connect_google_x_tokens.sql without changing their other behaviour.
+-- Adds service-role mark/unmark functions and replaces the customer replacement and choices-list functions
+-- from 20261112301600_connect_google_x_tokens.sql without changing their other behaviour.
 -- No company data.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -112,22 +112,6 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.app_google_ads_customer_unmark(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.app_google_ads_customer_unmark(uuid) TO service_role;
-
--- A campaign can use its chosen customer only while that customer is connected.
-CREATE OR REPLACE FUNCTION public.app_google_ads_customer_choice_health_clear() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-BEGIN
-  IF NEW.platform = 'google_ads' AND NEW.account_kind = 'customer'
-     AND OLD.health = 'connected' AND NEW.health <> 'connected' THEN
-    UPDATE public.app_google_ads_campaign_account SET connection_id = NULL WHERE connection_id = NEW.id;
-  END IF;
-  RETURN NEW;
-END $$;
-REVOKE ALL ON FUNCTION public.app_google_ads_customer_choice_health_clear() FROM PUBLIC, anon, authenticated;
-DROP TRIGGER IF EXISTS app_google_ads_customer_choice_health_clear ON public.app_social_connections;
-CREATE TRIGGER app_google_ads_customer_choice_health_clear
-AFTER UPDATE OF health ON public.app_social_connections
-FOR EACH ROW EXECUTE FUNCTION public.app_google_ads_customer_choice_health_clear();
 
 -- Same as 20261112301600, except a choice counts only while its customer is connected.
 CREATE OR REPLACE FUNCTION public.app_google_ads_customer_choices_list() RETURNS TABLE(

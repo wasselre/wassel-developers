@@ -645,7 +645,11 @@ describe('Connections page', () => {
           ? `لم يعد الحساب ${displayName}: تسجيل الدخول هذا في Google لا يفتحه. سجّل الدخول بحساب يملك الوصول.`
           : `${displayName} did not come back: this Google login cannot open it. Sign in with a login that can.`;
       const banners = f.renderer.root.findAll(node => node.type === 'p' && node.props.role === (health === 'connected' ? 'status' : 'alert'));
-      expect(banners.map(node => textOf(node as unknown as Node))).toContain(expected);
+      const banner = banners.find(node => textOf(node as unknown as Node) === expected);
+      expect(banner).toBeDefined();
+      const numbers = banner!.findAll(node => node.type === 'bdi' && node.props.dir === 'ltr');
+      expect(numbers).toHaveLength(1);
+      expect(textOf(numbers[0] as unknown as Node)).toBe('123-456-7890');
       expect(f.json()).not.toContain(language === 'ar' ? 'اكتمل ربط Google Ads' : 'Google Ads is connected');
       expect(sessionStorage.removeItem).toHaveBeenCalledWith(GOOGLE_READD_SESSION_KEY);
       expect(unmarkGoogleAdsAccount).not.toHaveBeenCalled();

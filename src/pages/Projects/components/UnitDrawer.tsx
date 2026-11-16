@@ -163,10 +163,10 @@ export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, 
           <div>
             <div className="text-lg font-bold text-charcoal">{unit.unitNumber ?? unit.code ?? `#${unit.id.slice(0, 8)}`}</div>
             {unit.developerCode && (
-              <div className="text-xs text-charcoal/40">{isAr ? 'رمز المطور' : 'Dev. code'}: {unit.developerCode}</div>
+              <div className="text-xs text-charcoal/40">{isAr ? 'رمز المطور' : 'Dev. code'}: {unit.developerCode}{calc('code_generated')}</div>
             )}
             {unit.code && (unit.unitNumber != null || unit.developerCode) && (
-              <div className="text-xs text-charcoal/40">{isAr ? 'الكود الداخلي' : 'Internal code'}: {unit.code}{calc('code_generated')}</div>
+              <div className="text-xs text-charcoal/40">{isAr ? 'الكود الداخلي' : 'Internal code'}: {unit.code}</div>
             )}
             <div className="text-sm text-charcoal/50">{projectName ?? ''}</div>
             <div className="mt-1 flex gap-1.5">

@@ -81,4 +81,13 @@ describe('applying the project rules', () => {
     const [r] = applyRules([row({ building: 'B2', floor: '1' })], DEFAULT_RULES, []);
     expect(unitDataOf(r!, 'p1')).toMatchObject({ code_generated: true, price_with_tax_calculated: true });
   });
+
+  it('reads a codeless price list again as updates, and flags rows beyond the existing units (BW-5 recheck)', () => {
+    const first = applyRules([row({ building: 'A', floor: '1' }, { key: 'a' }), row({ building: 'A', floor: '1' }, { key: 'b' })], DEFAULT_RULES, []);
+    const saved: ExistingUnitFull[] = first.map((r, i) => ({ id: `u${i}`, code: r.values.code, building: 'A', data: { ...unitDataOf(r, 'p1'), developer_unit_code: r.values.code } }));
+    const again = applyRules([row({ building: 'A', floor: '1' }, { key: 'a' }), row({ building: 'A', floor: '1' }, { key: 'b' }), row({ building: 'A', floor: '1' }, { key: 'c' })], DEFAULT_RULES, saved);
+    expect(again.slice(0, 2).map((r) => r.unitId).sort()).toEqual(['u0', 'u1']);
+    expect(again[2]!.unitId).toBeNull();
+    expect(blockingFlags(again[2]!)).toContain('possible_duplicate');
+  });
 });

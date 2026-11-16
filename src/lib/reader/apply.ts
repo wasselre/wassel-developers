@@ -139,17 +139,30 @@ export function blockingFlags(row: ReaderRow): string[] {
 export function applyRules(rows: readonly ReaderRow[], rules: ReaderRules, existing: readonly ExistingUnitFull[]): ReaderRow[] {
   const takenCodes = new Set<string>(existing.map((u) => u.code).filter((c): c is string => !!c));
   for (const r of rows) if (r.values.code) takenCodes.add(r.values.code);
-  // A row with no code is the existing unit with the same building, floor and model when exactly one
-  // matches, so reading the same plans again updates rather than duplicates (business review r1, BW-5).
-  const sameKey = (a: string | null, b: unknown): boolean => (a ?? '').trim().toUpperCase() === String(b ?? '').trim().toUpperCase();
+  // A row with no code is matched to the existing units with the same building, floor, model, area and
+  // bedrooms, paired in file order against their codes, so reading the same price list again updates
+  // rather than duplicates. A row left over once those units are used could be a duplicate, and the
+  // person decides (business review r1 and recheck 1, BW-5).
+  const norm = (x: unknown): string => String(x ?? '').trim().toUpperCase();
+  const factsKey = (building: unknown, floor: unknown, model: unknown, area: unknown, beds: unknown): string =>
+    [norm(building), norm(floor), norm(model), area == null ? '' : String(Number(area)), beds == null ? '' : String(Number(beds))].join('|');
+  const pool = new Map<string, string[]>();
+  for (const u of [...existing].sort((a, b) => String(a.code ?? '').localeCompare(String(b.code ?? ''), 'en', { numeric: true }))) {
+    if (!u.code) continue;
+    const key = factsKey(u.data.building_number, u.data.floor, u.data.unit_model, u.data.unit_area, u.data.bedrooms);
+    pool.set(key, [...(pool.get(key) ?? []), u.code]);
+  }
   const matchedCode = new Map<string, string>();
+  const maybeDuplicate = new Set<string>();
   for (const r of rows) {
     if (r.values.code || r.edits.code) continue;
     const v = { ...r.values, ...r.edits };
-    if (!v.building && !v.model) continue;
-    const floor = appFloor(v.floor).value;
-    const hits = existing.filter((u) => u.code && sameKey(v.building, u.data.building_number) && sameKey(floor, u.data.floor) && sameKey(v.model, u.data.unit_model));
-    if (hits.length === 1) matchedCode.set(r.key, hits[0]!.code!);
+    if (!v.building && !v.floor) continue;
+    const key = factsKey(v.building, appFloor(v.floor).value, v.model, v.area, v.bedrooms);
+    const left = pool.get(key);
+    if (!left) continue;
+    if (left.length) matchedCode.set(r.key, left.shift()!);
+    else maybeDuplicate.add(r.key);
   }
   const needCode = rows.filter((r) => !r.values.code && !r.edits.code && !matchedCode.has(r.key));
   const generated = numberUnits(needCode.map((r) => ({ building: r.edits.building ?? r.values.building, floor: r.edits.floor ?? r.values.floor, model: r.edits.model ?? r.values.model })), rules, takenCodes);
@@ -161,6 +174,10 @@ export function applyRules(rows: readonly ReaderRow[], rules: ReaderRules, exist
     const floor = appFloor(values.floor);
     values.floor = floor.value;
     if (!floor.known) flags.push('floor_not_in_list');
+    const keptFlags = flags.filter((f) => f !== 'possible_duplicate');
+    flags.length = 0;
+    flags.push(...keptFlags);
+    if (maybeDuplicate.has(row.key) && !('code' in row.edits)) flags.push('possible_duplicate');
     if (!values.code && matchedCode.has(row.key)) values.code = matchedCode.get(row.key)!;
     else if (!values.code && generatedByKey.has(row.key)) {
       values.code = generatedByKey.get(row.key)!;

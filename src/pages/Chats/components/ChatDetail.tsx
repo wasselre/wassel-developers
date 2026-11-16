@@ -1,6 +1,7 @@
 import { appLocalStorage } from '../../../lib/isolation/storage';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useHas } from '@/lib/access/useAccess';
 import { useChatsBasePath } from '../chatsBasePath';
 import { Sparkles, X, User, UserPlus, UserCheck, Megaphone, Contact, MoreVertical, MoreHorizontal, LayoutGrid, ChevronUp, ChevronDown, CheckCheck, RotateCcw } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
@@ -170,6 +171,9 @@ export default function ChatDetail({ recordId, line = null }: {
   const records = useAppStore((s) => s.records);
   const markChatAsRead = useAppStore((s) => s.markChatAsRead);
   const patchChat = useAppStore((s) => s.patchChat);
+  // Ending, reopening and archiving a conversation have their own permission (S1 access fixes, `conversations.close`,
+  // seeded to everyone who may send); without it the status choices are not offered.
+  const canClose = useHas('sales', 'conversations.close');
   const currentUserId = useAppStore((s) => s.currentUserId);
   const initialized = useAppStore((s) => s.initialized);
 
@@ -710,8 +714,8 @@ export default function ChatDetail({ recordId, line = null }: {
             ) : (
               <IconButton label={t.hideTop} icon={<ChevronUp />} onClick={toggleHeaderCollapsed} aria-pressed={false} />
             )}
-            <IconButton label={t.more} icon={<MoreVertical />} onClick={() => setSheet('status')} aria-haspopup="dialog" disabled={!chatWid} />
-            <DoneButton chatWid={chatWid} closed={closed} isAr={isAr} onChange={requestStatusChange} />
+            {canClose && <IconButton label={t.more} icon={<MoreVertical />} onClick={() => setSheet('status')} aria-haspopup="dialog" disabled={!chatWid} />}
+            {canClose && <DoneButton chatWid={chatWid} closed={closed} isAr={isAr} onChange={requestStatusChange} />}
           </div>
         )}
 
@@ -805,7 +809,7 @@ export default function ChatDetail({ recordId, line = null }: {
         title={sheet === 'status' ? t.status : t.actions}
       >
         <div className="chats-form">
-          {chatWid && (
+          {chatWid && canClose && (
             <div className="chats-form__group">
               <span className="chats-form__label">{t.status}</span>
               <ChoiceButtons

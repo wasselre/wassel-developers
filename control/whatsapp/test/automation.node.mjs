@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runStep } from '../lineService/runner.mjs';
-import { automateNumber, automateSecret, helpReason, MAX_WRONG_CODES } from '../lineService/automate.mjs';
+import { automateNumber, automateRetry, automateSecret, helpReason, MAX_WRONG_CODES } from '../lineService/automate.mjs';
 import { createFakeDevice } from '../lineService/fakeDevice.mjs';
 import { bannedScript, setupScript, SYNTHETIC_LABEL, unexpectedScript, updateScript } from '../lineService/fixtures/scripts.mjs';
 import { classify, splitE164 } from '../lineService/screens.mjs';
@@ -67,10 +67,31 @@ test('a PIN request, a wrong PIN and the right PIN', async () => {
   const device = createFakeDevice(setupScript(), { start: 'code_entry' });
   const { ctx, calls } = context(device);
   assert.deepEqual(await automateSecret(ctx, 'code', '222222'), { status: 'pin_needed' });
-  assert.deepEqual(await automateSecret(ctx, 'pin', '111111'), { status: 'pin_needed', wrongPin: true });
-  assert.equal(calls.at(-1).detail.reason, 'wrong_pin');
-  assert.deepEqual(await automateSecret(ctx, 'pin', '654321'), { status: 'checking_number' });
+  assert.deepEqual(await automateSecret(ctx, 'pin', '111111'), { status: 'pin_needed', wrongPin: true, wrongPins: 1 });
+  assert.deepEqual(calls.at(-1).detail, { reason: 'wrong_pin', pin_attempt: 1 });
+  assert.deepEqual(await automateSecret({ ...ctx, wrongPins: 1 }, 'pin', '654321'), { status: 'checking_number' });
   assert.equal(JSON.stringify(calls).includes('654321'), false);
+});
+
+test('a second wrong PIN goes to a person before WhatsApp locks the number', async () => {
+  const device = createFakeDevice(setupScript(), { start: 'pin_screen_after_code' });
+  let saved = 0;
+  const { ctx, calls, helps } = context(device, { wrongPins: 1, saveWrongPins: async (_o, count) => { saved = count; } });
+  const result = await automateSecret(ctx, 'pin', '111111');
+  assert.equal(result.status, 'needs_help');
+  assert.equal(saved, 2);
+  assert.deepEqual(calls.map((call) => [call.state, call.detail.reason]), [['needs_help', 'automation:type_pin:wrong_pins']]);
+  assert.equal(helps[0].queue, 'assisted');
+});
+
+test('a retry resumes from the stopped step: the code asks the client again, later steps continue on the phone', async () => {
+  const codeCtx = context(createFakeDevice(setupScript(), { start: 'code_entry' }));
+  assert.deepEqual(await automateRetry(codeCtx.ctx, 'type_code'), { status: 'waiting_for_code' });
+  const linkCtx = context(createFakeDevice(setupScript(), { start: 'home' }));
+  assert.deepEqual(await automateRetry(linkCtx.ctx, 'link_device'), { status: 'checking_number' });
+  assert.deepEqual(linkCtx.calls.map((call) => call.state), ['registered', 'linking', 'checking_number']);
+  const unknown = context(createFakeDevice(setupScript()));
+  assert.equal((await automateRetry(unknown.ctx, 'mystery')).status, 'needs_help');
 });
 
 test('a wrong code asks for another; the third goes to a person', async () => {

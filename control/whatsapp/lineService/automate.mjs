@@ -12,6 +12,8 @@
 import { runStep } from './runner.mjs';
 
 export const MAX_WRONG_CODES = 3;
+/** WhatsApp locks a number after repeated wrong two-step PINs, so the second wrong PIN goes to a person. */
+export const MAX_WRONG_PINS = 2;
 
 /** The reason the company stores and the client's screen reads: `automation:<step>:<why>`. */
 export function helpReason(step, reason) {
@@ -40,6 +42,25 @@ async function stepOrHelp(context, step, input) {
   const result = await runStep(context.device, step, input, context.runOptions);
   if (result.status === 'needs_help') return { help: await handOver({ ...context, step, result }) };
   return { result };
+}
+
+/**
+ * Pick an order up again after a Wassel person asked HQ to retry it automatically from where it stopped.
+ * Steps before the code start over; the code and PIN steps ask the client again; later steps continue.
+ */
+export async function automateRetry(context, step) {
+  const { order, advanceOrder } = context;
+  if (step === 'enter_number') return automateNumber(context);
+  if (step === 'type_code' || step === 'resend_code') {
+    await advanceOrder(order, 'waiting_for_code', {});
+    return { status: 'waiting_for_code' };
+  }
+  if (step === 'type_pin') {
+    await advanceOrder(order, 'pin_needed', {});
+    return { status: 'pin_needed' };
+  }
+  if (step === 'set_profile' || step === 'link_device') return automateAfterRegistration(context);
+  return handOver({ ...context, step: step ?? 'retry', result: { reason: 'retry_not_possible' } });
 }
 
 /** From a ready phone to WhatsApp waiting for the client's SMS code. */
@@ -89,9 +110,13 @@ export async function automateSecret(context, action, secret) {
     case 'pin_needed':
       await advanceOrder(order, 'pin_needed', {});
       return { status: 'pin_needed' };
-    case 'wrong_pin':
-      await advanceOrder(order, 'pin_needed', { reason: 'wrong_pin' });
-      return { status: 'pin_needed', wrongPin: true };
+    case 'wrong_pin': {
+      const count = (context.wrongPins ?? 0) + 1;
+      if (typeof context.saveWrongPins === 'function') await context.saveWrongPins(order, count);
+      if (count >= MAX_WRONG_PINS) return handOver({ ...context, step, result: { reason: 'wrong_pins', screen: 'pin_entry' } });
+      await advanceOrder(order, 'pin_needed', { reason: 'wrong_pin', pin_attempt: count });
+      return { status: 'pin_needed', wrongPin: true, wrongPins: count };
+    }
     case 'wrong_code': {
       const count = wrongCodes + 1;
       if (typeof context.saveWrongCodes === 'function') await context.saveWrongCodes(order, count);

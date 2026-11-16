@@ -42,6 +42,7 @@ before(async () => {
     '20261112000510_whatsapp_phones.sql',
     '20261112000520_whatsapp_line_service.sql',
     '20261112000530_whatsapp_ops.sql',
+    '20261116300000_whatsapp_caps.sql',
   ]) {
     await db.exec(readFileSync(new URL(`../../supabase/migrations/${name}`, import.meta.url), 'utf8'));
   }
@@ -62,7 +63,7 @@ beforeEach(async () => {
   `);
 });
 
-test('all four migrations keep tables RLS-only with no anon/authenticated policies', async () => {
+test('the WhatsApp migrations keep tables RLS-only with no anon/authenticated policies', async () => {
   const tables = await q(`SELECT tablename, rowsecurity FROM pg_tables WHERE schemaname = 'public' AND tablename LIKE 'wa_%' ORDER BY tablename`);
   assert.equal(tables.length >= 7, true);
   assert.equal(tables.every(table => table.rowsecurity), true);
@@ -70,7 +71,7 @@ test('all four migrations keep tables RLS-only with no anon/authenticated polici
   assert.equal(policies.length, 0);
   await as('', () => assert.rejects(q('SELECT * FROM public.wa_phones'), /permission denied/));
   const permissions = await q('SELECT key, label_ar FROM public.fleet_permission_catalog ORDER BY key');
-  assert.deepEqual(permissions.map(row => row.key), ['whatsapp.ops.lines', 'whatsapp.ops.stock', 'whatsapp.ops.view']);
+  assert.deepEqual(permissions.map(row => row.key), ['whatsapp.caps.manage', 'whatsapp.caps.view', 'whatsapp.ops.lines', 'whatsapp.ops.stock', 'whatsapp.ops.view']);
 });
 
 test('two concurrent PGlite reservations never hand one phone to two orders', async () => {

@@ -3,8 +3,9 @@
 -- client's, else the global one. The line service pushes each client's effective limits to that client's own
 -- app through the existing signed line-service callback; wd-control never holds a client's service key.
 --
--- It also records, on each line-service order, what the phone automation did (wrong codes so far, and the
--- step and screen where it handed the order to a Wassel person), and lists those orders for HQ.
+-- It also records, on each line-service order, what the phone automation did (wrong codes and PINs so far, and
+-- the step and screen where it handed the order to a Wassel person) and who ordered it, and lets HQ list those
+-- orders, take one, mark it done, or retry it automatically from the stopped step.
 --
 -- This file belongs only to the control chain. It needs 20261112000000_control_core.sql (fleet_companies,
 -- fleet_permission_catalog, fleet_audit, control_private.can), 20261112000300 (control_settings) and the
@@ -19,7 +20,9 @@ INSERT INTO public.fleet_permission_catalog(key, label_en, label_ar) VALUES
 ON CONFLICT (key) DO NOTHING;
 
 ALTER TABLE public.wa_line_service_orders
-  ADD COLUMN IF NOT EXISTS automation jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(automation) = 'object');
+  ADD COLUMN IF NOT EXISTS automation jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(automation) = 'object'),
+  -- The company's name for the person who ordered the line (from its signed create request), for the operator's call.
+  ADD COLUMN IF NOT EXISTS requester_name text CHECK (requester_name IS NULL OR char_length(requester_name) <= 120);
 
 CREATE TABLE public.wa_caps_global (
   id boolean PRIMARY KEY DEFAULT true CHECK (id),
@@ -311,33 +314,106 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'scope', p_scope, 'effective', v_effective, 'version', v_version);
 END $$;
 
--- HQ: Wassel-line orders a person must finish, with the step and screen where the automation stopped.
+-- HQ: Wassel-line orders a person must finish, oldest first, with the step and screen where the automation
+-- stopped, who ordered it, who has taken it, and its checklist. An order a person marked done leaves the list.
 CREATE FUNCTION public.hq_wa_lines_needing_help() RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
 BEGIN
   PERFORM control_private.wa_caps_guard('whatsapp.ops.view');
   RETURN coalesce((SELECT jsonb_agg(jsonb_build_object(
       'id', o.id, 'slug', o.company, 'nameAr', c.name_ar, 'nameEn', c.name_en, 'phone', o.phone_e164,
-      'state', o.state, 'queue', o.queue, 'reason', o.failure_reason,
+      'requesterName', o.requester_name, 'state', o.state, 'queue', o.queue, 'reason', o.failure_reason,
       'helpStep', o.automation #>> '{help,step}', 'helpReason', o.automation #>> '{help,reason}',
       'helpScreen', o.automation #>> '{help,screen}', 'helpAt', o.automation #>> '{help,at}',
       'unknownOutcome', coalesce((o.automation #>> '{help,unknown_outcome}')::boolean, false),
-      'assignedTo', o.assigned_to, 'createdAt', o.created_at, 'updatedAt', o.updated_at)
-      ORDER BY o.updated_at)
+      'assignedTo', o.assigned_to,
+      'assignedEmail', (SELECT f.email FROM public.fleet_operators f WHERE f.user_id::text = o.assigned_to),
+      'retryRequested', o.automation ? 'retry',
+      'checklist', o.checklist, 'createdAt', o.created_at, 'updatedAt', o.updated_at)
+      ORDER BY coalesce((o.automation #>> '{help,at}')::timestamptz, o.updated_at), o.id)
     FROM public.wa_line_service_orders o JOIN public.fleet_companies c ON c.slug = o.company
-    WHERE o.state = 'needs_help' OR (o.queue = 'assisted' AND o.state NOT IN ('live', 'cancelled', 'number_banned'))), '[]'::jsonb);
+    WHERE (o.state = 'needs_help' OR (o.queue = 'assisted' AND o.state NOT IN ('live', 'cancelled', 'number_banned')))
+      AND NOT (o.automation ? 'done_at')), '[]'::jsonb);
+END $$;
+
+-- HQ: take an order (the operator who will call the client), mark it done, or retry it automatically.
+CREATE FUNCTION public.hq_wa_line_take(p_id uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
+DECLARE v_order public.wa_line_service_orders;
+BEGIN
+  PERFORM control_private.wa_caps_guard('whatsapp.ops.lines');
+  UPDATE public.wa_line_service_orders SET assigned_to = auth.uid()::text, updated_at = now()
+   WHERE id = p_id AND state NOT IN ('live', 'cancelled', 'number_banned') RETURNING * INTO v_order;
+  IF NOT FOUND THEN RAISE EXCEPTION 'order_not_found' USING ERRCODE = 'P0002'; END IF;
+  INSERT INTO public.fleet_audit(actor, action, slug, detail)
+  VALUES (coalesce(auth.uid()::text, 'service_role'), 'wa_line_take', v_order.company, jsonb_build_object('order', p_id, 'phone', v_order.phone_e164));
+  RETURN jsonb_build_object('ok', true, 'assignedTo', v_order.assigned_to);
+END $$;
+
+CREATE FUNCTION public.hq_wa_line_done(p_id uuid, p_note text) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
+DECLARE v_order public.wa_line_service_orders;
+BEGIN
+  PERFORM control_private.wa_caps_guard('whatsapp.ops.lines');
+  IF char_length(btrim(coalesce(p_note, ''))) < 3 THEN RAISE EXCEPTION 'reason_required' USING ERRCODE = '22023'; END IF;
+  UPDATE public.wa_line_service_orders
+     SET automation = automation || jsonb_build_object('done_at', now(), 'done_by', coalesce(auth.uid()::text, 'service_role'), 'done_note', btrim(p_note)),
+         updated_at = now()
+   WHERE id = p_id RETURNING * INTO v_order;
+  IF NOT FOUND THEN RAISE EXCEPTION 'order_not_found' USING ERRCODE = 'P0002'; END IF;
+  INSERT INTO public.fleet_audit(actor, action, slug, detail)
+  VALUES (coalesce(auth.uid()::text, 'service_role'), 'wa_line_done', v_order.company, jsonb_build_object('order', p_id, 'note', btrim(p_note), 'state', v_order.state));
+  RETURN jsonb_build_object('ok', true);
+END $$;
+
+-- The line service resumes the order from its stopped step on its next pass (control_private.wa_line_retry_take).
+CREATE FUNCTION public.hq_wa_line_retry(p_id uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
+DECLARE v_order public.wa_line_service_orders;
+BEGIN
+  PERFORM control_private.wa_caps_guard('whatsapp.ops.lines');
+  SELECT * INTO v_order FROM public.wa_line_service_orders WHERE id = p_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'order_not_found' USING ERRCODE = 'P0002'; END IF;
+  IF v_order.state IN ('live', 'cancelled', 'number_banned') THEN RAISE EXCEPTION 'order_closed' USING ERRCODE = '22023'; END IF;
+  IF NOT (v_order.automation ? 'help') THEN RAISE EXCEPTION 'nothing_to_retry' USING ERRCODE = '22023'; END IF;
+  UPDATE public.wa_line_service_orders
+     SET automation = automation || jsonb_build_object('retry', jsonb_build_object('step', automation #>> '{help,step}', 'at', now(),
+           'by', coalesce(auth.uid()::text, 'service_role'))),
+         updated_at = now()
+   WHERE id = p_id;
+  INSERT INTO public.fleet_audit(actor, action, slug, detail)
+  VALUES (coalesce(auth.uid()::text, 'service_role'), 'wa_line_retry', v_order.company,
+    jsonb_build_object('order', p_id, 'step', v_order.automation #>> '{help,step}'));
+  RETURN jsonb_build_object('ok', true, 'step', v_order.automation #>> '{help,step}');
+END $$;
+
+-- Service only: take up to p_limit retry requests once each, back on the automation queue, help cleared.
+CREATE FUNCTION control_private.wa_line_retry_take(p_limit integer DEFAULT 5) RETURNS SETOF public.wa_line_service_orders
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  RETURN QUERY
+  UPDATE public.wa_line_service_orders o
+     SET queue = 'automation', automation = (o.automation - 'help') || jsonb_build_object('retry', o.automation -> 'retry', 'retried_at', now()),
+         updated_at = now()
+   WHERE o.id IN (SELECT r.id FROM public.wa_line_service_orders r
+                   WHERE r.automation ? 'retry' AND NOT (r.automation ? 'retried_at') AND r.state NOT IN ('live', 'cancelled', 'number_banned')
+                   ORDER BY r.updated_at LIMIT greatest(1, least(coalesce(p_limit, 5), 50)) FOR UPDATE SKIP LOCKED)
+  RETURNING o.*;
 END $$;
 
 REVOKE ALL ON FUNCTION control_private.wa_caps_names(), control_private.wa_caps_guard(text),
   control_private.wa_caps_effective(text, text), control_private.wa_caps_for_company(text),
   control_private.wa_caps_queue(text), control_private.wa_caps_outbox_due(integer),
-  control_private.wa_caps_outbox_attempt(text, bigint, boolean, text) FROM PUBLIC, anon, authenticated;
+  control_private.wa_caps_outbox_attempt(text, bigint, boolean, text), control_private.wa_line_retry_take(integer)
+  FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION control_private.wa_caps_effective(text, text), control_private.wa_caps_for_company(text),
   control_private.wa_caps_queue(text), control_private.wa_caps_outbox_due(integer),
-  control_private.wa_caps_outbox_attempt(text, bigint, boolean, text) TO service_role;
+  control_private.wa_caps_outbox_attempt(text, bigint, boolean, text), control_private.wa_line_retry_take(integer) TO service_role;
 REVOKE ALL ON FUNCTION public.hq_wa_caps(), public.hq_wa_caps_set(text, text, text, jsonb, text),
-  public.hq_wa_lines_needing_help() FROM PUBLIC, anon;
+  public.hq_wa_lines_needing_help(), public.hq_wa_line_take(uuid), public.hq_wa_line_done(uuid, text),
+  public.hq_wa_line_retry(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.hq_wa_caps(), public.hq_wa_caps_set(text, text, text, jsonb, text),
-  public.hq_wa_lines_needing_help() TO authenticated;
+  public.hq_wa_lines_needing_help(), public.hq_wa_line_take(uuid), public.hq_wa_line_done(uuid, text),
+  public.hq_wa_line_retry(uuid) TO authenticated;
 
 COMMIT;

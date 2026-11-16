@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
 import { deliverCaps, capsCallbackBody } from '../lineService/caps.mjs';
-import { receive, startLineAutomation } from '../lineService/index.mjs';
+import { receive, runRetries, startLineAutomation } from '../lineService/index.mjs';
 import { createFakeDevice } from '../lineService/fakeDevice.mjs';
 import { setupScript, unexpectedScript } from '../lineService/fixtures/scripts.mjs';
 import { signedHeaders, verifyWasselSignature } from '../lib/security.mjs';
@@ -60,7 +60,7 @@ before(async () => {
       ('beta', 'fakebetabbbbbbbbbbbb2', 'https://beta.example.test', 'Beta', 'شركة بيتا التجريبية');
     INSERT INTO public.fleet_operators(user_id, email) VALUES ('${OWNER}', 'owner@example.test'), ('${VIEWER}', 'viewer@example.test');
     INSERT INTO public.fleet_operator_permissions(user_id, key) VALUES
-      ('${OWNER}', 'whatsapp.caps.view'), ('${OWNER}', 'whatsapp.caps.manage'), ('${OWNER}', 'whatsapp.ops.view'),
+      ('${OWNER}', 'whatsapp.caps.view'), ('${OWNER}', 'whatsapp.caps.manage'), ('${OWNER}', 'whatsapp.ops.view'), ('${OWNER}', 'whatsapp.ops.lines'),
       ('${VIEWER}', 'whatsapp.caps.view');
   `);
 });
@@ -218,4 +218,44 @@ test('no stock phone, or no phone power allowed, hands the order over instead of
   const result = await startLineAutomation({ db: tx, order: control, automation, advanceOrder, duoplus: { powerOn: async () => { throw new Error('A positive ceiling must be configured'); } } });
   assert.equal(result.help.step, 'power_on');
   assert.deepEqual(states, [['needs_help', 'automation:reserve_phone:no_stock_phone'], ['needs_help', 'automation:power_on:power_on_not_allowed']]);
+});
+
+test('HQ takes a stopped order, retries it from its step, or marks it done; the client can hand over a forgotten PIN', async () => {
+  const orderId = '55555555-5555-4555-8555-555555555555';
+  const body = JSON.stringify({ order_id: orderId, kind: 'wassel', phone_e164: '+966550000005', requester_display_name: 'مستخدم تجريبي' });
+  await receive({ action: 'create', orderId, rawBody: body, headers: signedHeaders(key, body, now), company, resolveSecret: async () => key, db, now });
+  await db.query(`UPDATE public.wa_line_service_orders SET state = 'pin_needed' WHERE company_order_id = $1`, [orderId]);
+  const states = [];
+  const advanceOrder = async (order, state, detail) => { states.push([state, detail.reason, order.queue]); await db.query('UPDATE public.wa_line_service_orders SET state = $2 WHERE id = $1', [order.id, state]); return { ok: true }; };
+  const forgot = JSON.stringify({ forgotten: true });
+  const answer = await receive({ action: 'pin', orderId, rawBody: forgot, headers: signedHeaders(key, forgot, now), company, resolveSecret: async () => key, db, advanceOrder, now });
+  assert.equal(answer.handedOver, true);
+  assert.deepEqual(states, [['needs_help', 'automation:type_pin:pin_forgotten', 'assisted']]);
+
+  let list = (await as(OWNER, 'aal2', 'SELECT public.hq_wa_lines_needing_help() AS v'))[0].v;
+  const row = list.find((entry) => entry.phone === '+966550000005');
+  assert.equal(row.requesterName, 'مستخدم تجريبي');
+  assert.equal(row.helpStep, 'type_pin');
+  assert.equal(Array.isArray(row.checklist), true);
+  assert.deepEqual(list.map((entry) => entry.helpAt), [...list.map((entry) => entry.helpAt)].sort());
+
+  assert.match(await refusal(as(VIEWER, 'aal2', 'SELECT public.hq_wa_line_take($1)', [row.id])), /permission_required/);
+  await as(OWNER, 'aal2', 'SELECT public.hq_wa_line_take($1)', [row.id]);
+  list = (await as(OWNER, 'aal2', 'SELECT public.hq_wa_lines_needing_help() AS v'))[0].v;
+  assert.equal(list.find((entry) => entry.id === row.id).assignedEmail, 'owner@example.test');
+
+  await as(OWNER, 'aal2', 'SELECT public.hq_wa_line_retry($1)', [row.id]);
+  states.length = 0;
+  const retried = await runRetries({ db: tx, automation: { deviceFor: async () => createFakeDevice(setupScript(), { start: 'pin_screen_after_code' }) }, advanceOrder });
+  assert.deepEqual(retried.map((entry) => entry.status), ['pin_needed']);
+  assert.deepEqual(states, [['pin_needed', undefined, 'automation']]);
+  assert.deepEqual(await runRetries({ db: tx, automation: { deviceFor: async () => null }, advanceOrder }), []);
+
+  assert.match(await refusal(as(OWNER, 'aal2', 'SELECT public.hq_wa_line_done($1, $2)', [row.id, ' '])), /reason_required/);
+  await db.query(`UPDATE public.wa_line_service_orders SET state = 'needs_help', queue = 'assisted' WHERE id = $1`, [row.id]);
+  await as(OWNER, 'aal2', 'SELECT public.hq_wa_line_done($1, $2)', [row.id, 'Called the client and finished it']);
+  list = (await as(OWNER, 'aal2', 'SELECT public.hq_wa_lines_needing_help() AS v'))[0].v;
+  assert.equal(list.some((entry) => entry.id === row.id), false);
+  const audit = (await db.query(`SELECT action FROM public.fleet_audit WHERE action LIKE 'wa_line_%' ORDER BY id`)).rows.map((r) => r.action);
+  assert.deepEqual(audit, ['wa_line_take', 'wa_line_retry', 'wa_line_done']);
 });

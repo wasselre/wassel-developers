@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { assistedChecklist, ORDER_STATES, targetStateForStep } from './checklist.mjs';
 import { assertObject, companyCallbackUrl, redact, signedJsonRequest, verifyWasselSignature } from '../lib/security.mjs';
-import { automateNumber, automateSecret, handOver } from './automate.mjs';
+import { automateNumber, automateRetry, automateSecret, handOver } from './automate.mjs';
 import { reservePhone } from '../stock.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -90,12 +90,13 @@ export async function receive({
     }
     const checklist = assistedChecklist();
     const automation = company.automation_enabled === true || company.automation === true;
+    const requester = typeof input.requester_display_name === 'string' ? input.requester_display_name.trim().slice(0, 120) || null : null;
     await db.query(
       `INSERT INTO public.wa_line_service_orders(
-         company, company_order_id, kind, phone_e164, queue, checklist, callback_origin, callback_key_secret_name
-       ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8)
+         company, company_order_id, kind, phone_e164, queue, checklist, callback_origin, callback_key_secret_name, requester_name
+       ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9)
        ON CONFLICT (company, company_order_id) DO NOTHING`,
-      [companySlug(company), orderId, input.kind, input.phone_e164, automation ? 'automation' : 'assisted', JSON.stringify(checklist), company.callback_origin ?? null, keyReference(company)],
+      [companySlug(company), orderId, input.kind, input.phone_e164, automation ? 'automation' : 'assisted', JSON.stringify(checklist), company.callback_origin ?? null, keyReference(company), requester],
     );
     const order = await loadOrder(db, company, orderId);
     if (order.kind !== input.kind || order.phone_e164 !== input.phone_e164) throw new Error('The order id is already used for another request');
@@ -121,9 +122,17 @@ export async function receive({
     return { ok: true, state: 'cancelled', releaseRequired: !!order.phone };
   }
 
+  const expected = action === 'code' ? 'waiting_for_code' : 'pin_needed';
+  // The client does not remember the two-step PIN: a Wassel person takes over at once.
+  if (action === 'pin' && input.forgotten === true) {
+    if (order.state !== expected) throw new Error('This order is not waiting for a pin');
+    if (typeof advanceOrder !== 'function') throw new Error('Handing over needs company callback wiring');
+    const base = automationContext({ db, order, automation: automation ?? {}, advanceOrder, device: null });
+    const help = await handOver({ ...base, step: 'type_pin', result: { reason: 'pin_forgotten', screen: 'pin_entry' } });
+    return { ok: true, handedOver: true, help: help.help };
+  }
   const value = input[action];
   if (typeof value !== 'string' || !/^\d{6}$/.test(value)) throw new Error(`A six-digit ${action} is required`);
-  const expected = action === 'code' ? 'waiting_for_code' : 'pin_needed';
   if (order.state !== expected) throw new Error(`This order is not waiting for a ${action}`);
   // Automatic orders type the code on the phone in the background (the company waits 15 seconds at most);
   // assisted orders keep the injected phone step.
@@ -193,6 +202,18 @@ export function saveWrongCodesIn(db) {
   };
 }
 
+export function saveWrongPinsIn(db) {
+  return async (order, count) => {
+    if (!db?.query) return;
+    await db.query(
+      `UPDATE public.wa_line_service_orders
+          SET automation = coalesce(automation, '{}'::jsonb) || jsonb_build_object('wrong_pins', $2::integer), updated_at = now()
+        WHERE id = $1`,
+      [order.id, count],
+    );
+  };
+}
+
 function automationContext({ db, order, automation, advanceOrder, device }) {
   return {
     order,
@@ -203,6 +224,8 @@ function automationContext({ db, order, automation, advanceOrder, device }) {
     saveHelp: automation.saveHelp ?? saveHelpIn(db),
     saveWrongCodes: automation.saveWrongCodes ?? saveWrongCodesIn(db),
     wrongCodes: Number(order.automation?.wrong_codes ?? 0) || 0,
+    saveWrongPins: automation.saveWrongPins ?? saveWrongPinsIn(db),
+    wrongPins: Number(order.automation?.wrong_pins ?? 0) || 0,
     runOptions: automation.runOptions,
   };
 }
@@ -349,4 +372,23 @@ export async function requestGatewayPairingCode(order, options = {}) {
   const result = await response.json();
   if (typeof result?.code !== 'string' || !result.code || result.code.length > 100) throw new Error('The company returned an invalid gateway pairing code');
   return { ok: true, eventId, code: result.code };
+}
+
+/**
+ * Orders a Wassel person asked HQ to retry automatically (hq_wa_line_retry). Each is taken once
+ * (control_private.wa_line_retry_take), moved back to the automation queue, and resumed from its stopped step.
+ */
+export async function runRetries({ db, automation, advanceOrder, limit = 5 }) {
+  if (!db?.query || !automation || typeof automation.deviceFor !== 'function') return [];
+  const rows = (await db.query('SELECT * FROM control_private.wa_line_retry_take($1)', [limit])).rows;
+  const results = [];
+  for (const order of rows) {
+    const step = order.automation?.retry?.step ?? order.automation?.help?.step ?? null;
+    if (step === 'reserve_phone' || step === 'power_on') {
+      results.push({ order: order.id, ...(await startLineAutomation({ db, order, automation, advanceOrder, duoplus: automation.duoplus, power: automation.power })) });
+      continue;
+    }
+    results.push({ order: order.id, ...(await withDevice({ db, order, automation, advanceOrder }, step ?? 'retry', (context) => automateRetry(context, step))) });
+  }
+  return results;
 }

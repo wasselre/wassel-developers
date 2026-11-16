@@ -50,6 +50,44 @@ const call = async (deps: OnboardingDependencies, body: Record<string, unknown>)
 beforeEach(() => vi.restoreAllMocks());
 
 describe('Hatif onboarding endpoint', () => {
+  it('skips the chained payment link without the plan permission, and the chained contract link without the contract permission', async () => {
+    const partner = createFakeHatifPartner();
+    const quote = vi.spyOn(partner, 'createQuote');
+    const activation = vi.spyOn(partner, 'activationLink');
+    const { deps, applied, handles } = setup(partner);
+    await call(deps, { action: 'register', ...details, mobile: '+966500000001', terms_accepted: true });
+    await call(deps, { action: 'verify_mobile_code', code: FAKE_CODE });
+    await call(deps, { action: 'verify_email_code', code: FAKE_CODE });
+    const plans = (await call(deps, { action: 'plans' })).body.plans as Array<{ id: string }>;
+    await call(deps, { action: 'choose_plan', plan_id: plans[0]!.id });
+    const number = ((await call(deps, { action: 'numbers', number_type: 'MobileNumber' })).body.numbers as Array<{ id: string }>)[0]!;
+    const without = (key: string) => vi.fn(async (_req: Request, needs: readonly (readonly [string, string])[]) => {
+      if (needs.length === 1 && needs[0]![1] === key) throw new AuthError(403, 'Workspace permission required.');
+    });
+    deps.requirePermission = without('calls.connection_manage.hatif_plan');
+    expect((await call(deps, { action: 'choose_number', phone_number_id: number.id, number_type: 'MobileNumber' })).status).toBe(200);
+    expect(quote).not.toHaveBeenCalled();
+    expect(applied.at(-1)!.action).toBe('number_chosen');
+    deps.requirePermission = vi.fn(async () => {});
+    await call(deps, { action: 'create_payment_link' });
+    partner.pay();
+    deps.requirePermission = without('calls.connection_manage.hatif_contract');
+    expect((await call(deps, { action: 'check_payment' })).status).toBe(200);
+    expect(activation).not.toHaveBeenCalled();
+    expect(applied.at(-1)).toMatchObject({ action: 'quote_status', payload: { paid: true } });
+    expect(handles.quote_id).toBeTruthy();
+  });
+
+  it('refuses a CR number that is not exactly 10 digits before calling Hatif', async () => {
+    const partner = createFakeHatifPartner();
+    const spy = vi.spyOn(partner, 'createRegistration');
+    const { deps } = setup(partner);
+    const result = await call(deps, { action: 'register', ...details, cr_number: '12345', mobile: '+966500000001', terms_accepted: true });
+    expect(result).toMatchObject({ status: 400, body: { code: 'invalid_input', field: 'cr_number' } });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+
   it('counts a payment on an earlier link, restarts an expired registration and lets the person continue by hand', async () => {
     const partner = createFakeHatifPartner();
     const { deps, applied, handles } = setup(partner);

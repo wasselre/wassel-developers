@@ -87,7 +87,7 @@ function details(body: Record<string, unknown>): RegistrationDetails {
   if (!companyNameAr && !companyNameEn) throw new InputError('company_name');
   if (!name) throw new InputError('owner_name');
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new InputError('email');
-  if (crNumber && !/^[0-9]{1,32}$/.test(crNumber)) throw new InputError('cr_number');
+  if (crNumber && !/^[0-9]{10}$/.test(crNumber)) throw new InputError('cr_number');
   if (![1, 2, 3, 4, 5].includes(size)) throw new InputError('business_size');
   return { companyNameAr, companyNameEn, crNumber, businessSize: size as BusinessSize, name, email };
 }
@@ -136,6 +136,8 @@ export async function onboardingAction(req: Request, deps: OnboardingDependencie
     actor = await rpc<string | null>(caller, 'app_telephony_actor_id', {});
     if (!actor || !UUID.test(actor)) throw new AuthError(403, 'Workspace permission required.');
     const db = service, who = actor;
+    /** A chained step only runs for someone who holds its own permission; otherwise the screen offers its button (RV-S6-R1-01). */
+    const holds = (need: Need) => deps.requirePermission(req, [need]).then(() => true, () => false);
     const apply = (name: string, payload: Record<string, unknown> = {}) => rpc<unknown>(db, 'app_telephony_onboarding_apply', { p_actor: who, p_action: name, p_payload: payload });
     const handles = await rpc<Handles>(db, 'app_telephony_onboarding_handles', {});
 
@@ -237,7 +239,7 @@ export async function onboardingAction(req: Request, deps: OnboardingDependencie
         const chosen = await apply('number_chosen', { phone_number_id: number.id, phone_number: number.number, number_type: type, number_region: type === 'FixedNumber' ? region : null });
         // The payment link is made at once with the number in it (BW-9). If that fails (Hatif, or no plan permission),
         // the number stays chosen and the payment step offers «إنشاء رابط الدفع» to try again.
-        if (!handles?.plan_id) return respond({ state: chosen });
+        if (!handles?.plan_id || !(await holds(PLAN))) return respond({ state: chosen });
         try {
           const quote = await partner.createQuote(await workspaceKey(), { planId: handles.plan_id, phoneNumberId: number.id, expirationDays: telephony.partnerOnboarding.quoteExpirationDays });
           return respond({ state: await apply('quote_created', {
@@ -267,7 +269,9 @@ export async function onboardingAction(req: Request, deps: OnboardingDependencie
           if (quotePaid(quote) || id === handles!.quote_id) state = await apply('quote_status', { quote_id: quote.id, status: quote.status, paid: quotePaid(quote) });
           if (quotePaid(quote)) {
             // The contract link follows at once (BW-9); if Hatif is not ready yet the contract step offers a retry.
-            try { state = await apply('activation_link', { url: await partner.activationLink(key) }); } catch { /* the contract button retries */ }
+            if (await holds(CONTRACT)) {
+              try { state = await apply('activation_link', { url: await partner.activationLink(key) }); } catch { /* the contract button retries */ }
+            }
             return respond({ state, expired: false });
           }
         }

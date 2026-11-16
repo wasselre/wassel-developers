@@ -235,6 +235,13 @@ try {
   assert.deepEqual([view.onboarding.step, view.onboarding.plan_name_en, view.onboarding.quote_total, view.onboarding.payment_url], ['contract', 'Builder', 343850, 'https://pay.example.invalid/first']);
   pass('changing the plan keeps the earlier unpaid link; a payment on it wins with its own plan, number and amount');
 
+  // The trigger's other path: the connection going live also finishes the card.
+  const liveConnection = view.onboarding?.connection_id ?? (await one(`SELECT connection_id FROM public.app_telephony_onboarding WHERE step='contract'`)).connection_id;
+  await db.query(`UPDATE public.app_telephony_connections SET status='live' WHERE id=$1`, [liveConnection]);
+  assert.equal((await one(`SELECT step FROM public.app_telephony_onboarding WHERE connection_id=$1`, [liveConnection])).step, 'finished');
+  assert.equal((await status(PEOPLE.other)).onboarding, null);
+  pass('the connection going live finishes the card');
+
   view = await status(PEOPLE.other);
   assert.equal(view.prefill.email, 'other@example.test');
   pass('the status read carries a prefill for the details form');

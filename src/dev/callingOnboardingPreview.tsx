@@ -42,7 +42,7 @@ function blank(): OnboardingView {
   };
 }
 
-/** The endpoint and SQL transitions in memory, on the fake partner (api/telephony/onboarding.ts, migration 20261116200000). */
+/** The endpoint and SQL transitions in memory, on the fake partner (api/_lib/telephony/onboarding.ts behind /api/telephony/connection?flow=onboarding; migrations 20261116200000 and 20261116200100). */
 function createServer() {
   let partner: FakeHatifPartner = createFakeHatifPartner();
   let row: OnboardingView | null = null;

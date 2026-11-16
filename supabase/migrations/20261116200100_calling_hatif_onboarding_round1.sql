@@ -38,6 +38,8 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
     WHEN p_action = 'activation_link' THEN 'calls.connection_manage.hatif_contract'
     WHEN p_action IN ('quote_status','contract_status','status') THEN 'any'
   END $$;
+-- A plain lookup, but nothing outside these functions needs it (release-verifier O4).
+REVOKE ALL ON FUNCTION app_private.telephony_onboarding_key(text) FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION app_private.telephony_onboarding_allowed(p_actor uuid, p_key text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$

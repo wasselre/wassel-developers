@@ -5,6 +5,7 @@ import { requirePermission, type Need } from '../_lib/workspaceAccess.js';
 import { requireModule, type ModuleGateResult } from '../_lib/modules.js';
 import { telephonyCallerClient, type RpcClient } from '../_lib/telephony/database.js';
 import { ONBOARDING_FLOW, onboardingRoute } from '../_lib/telephony/onboarding.js';
+import { telephonyOnboardingEnabled } from '../../src/lib/isolation/telephony.js';
 import { hatifProvider, maqsamAgents, parseTelephonyCredentials, telephonyProviderFailure, TelephonyProviderError, type TelephonyAgent, type TelephonyCredentials } from '../_lib/telephony/providers.js';
 
 export const config = { runtime: 'edge', regions: ['bom1'] };
@@ -132,7 +133,11 @@ export async function connectionAction(req: Request, deps: ConnectionDependencie
 
 async function handler(req: Request): Promise<Response> {
   // Automatic Hatif onboarding (S6) shares this entry point; it has its own switch, checked in onboardingRoute.
-  if (new URL(req.url).searchParams.get('flow') === ONBOARDING_FLOW) return withAuth(req, () => onboardingRoute(req));
+  if (new URL(req.url).searchParams.get('flow') === ONBOARDING_FLOW) {
+    // Switched off answers 503 before sign-in is even read, whatever the calling switch says (release-verifier O1).
+    if (!telephonyOnboardingEnabled()) return Response.json({ error: 'Automatic Hatif onboarding is switched off.', code: 'CAPABILITY_DISABLED' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+    return withAuth(req, () => onboardingRoute(req));
+  }
   return withAuth(req, () => connectionAction(req));
 }
 

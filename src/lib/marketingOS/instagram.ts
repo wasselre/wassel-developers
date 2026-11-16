@@ -36,6 +36,9 @@ export async function loadInstagram():Promise<InstagramConnection> {
 }
 export const loadChannels=()=>instagramRequest<ChannelsView>(undefined,'?view=channels');
 export const loadTikTokCreatorInfo=(connectionId:string)=>instagramRequest<TikTokCreatorOptions>({action:'tiktok_creator_info',connection_id:connectionId});
+export interface LinkedInComment {id:string;text:string;createdAt:string|null;from:'member'|'own_page'|'other_page';hasImage:boolean;replies:number}
+export interface LinkedInCommentsView {comments:LinkedInComment[];total:number|null;ownPageName:string|null;external_url:string|null}
+export const loadLinkedInComments=(publicationId:string)=>instagramRequest<LinkedInCommentsView>({action:'linkedin_comments',publication_id:publicationId});
 /** Reads bundle.social's latest numbers for the newest published posts. */
 export const refreshSocialResults=()=>instagramRequest<{checked:number;updated:number}>({action:'results'});
 export type MetaReadErrorKind='expired'|'permission'|'rate_limit'|'story_viewers'|'unavailable';

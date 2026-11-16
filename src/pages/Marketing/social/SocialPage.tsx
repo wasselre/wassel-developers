@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { Link, NavLink } from "react-router-dom";
 import { CheckCircle2, ExternalLink, RefreshCw } from "lucide-react";
 import { useHas } from "@/lib/access/useAccess";
@@ -8,6 +8,7 @@ import { useCanAccessPage } from "@/hooks/usePermission";
 import { accountsIntro, routeBadge, routeReasonText, routeText, routesFor } from "@/lib/marketingOS/publishRoutes";
 import { ErrorNotice, Status, StudioEmpty, dateText, useStudio } from "../StudioWorkspace";
 import { useOptionalWorkspace } from "../workspace/context";
+import { LinkedInComments } from "./LinkedInComments";
 import "./publishRoutes.css";
 
 const PLATFORM: Record<SocialPlatform, { name: [string, string]; supports: [string, string] }> = {
@@ -208,6 +209,9 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
   const [publishingAccountsNeeded, setPublishingAccountsNeeded] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [commentsOpen, setCommentsOpen] = useState<string | null>(null);
+  const canReadComments = useHas("marketing", "performance.comments");
+  const canOpenComments = canReadComments && routesFor(s.instagram.routes, Boolean(s.instagram.error)).some(route => route.platform === "linkedin" && route.inHouseOn);
   const load = useCallback(async (keepError = false) => {
     try {
       const [result, capability] = await Promise.all([api.load(), api.capability().catch(() => ({ enabled: false }))]);
@@ -305,11 +309,18 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
                 {posts.map((p) => {
                   const storyViewers = p.read_error?.kind === "story_viewers";
                   const connectionNeeded = p.read_error?.kind === "expired" || p.read_error?.kind === "permission";
-                  return <tr key={p.publication_id}>
+                  const panelId = `linkedin-comments-${p.publication_id}`;
+                  const showComments = p.platform === "linkedin" && canOpenComments;
+                  return <Fragment key={p.publication_id}><tr>
                     <td className="app-title-cell" data-label={head[0]}>
                       {p.external_url
                         ? <a href={p.external_url} target="_blank" rel="noopener noreferrer">{p.title} <ExternalLink size={12} /></a>
                         : <strong>{p.title}</strong>}
+                      {showComments && (
+                        <button type="button" className="app-btn" aria-expanded={commentsOpen === p.publication_id} aria-controls={panelId} onClick={() => setCommentsOpen(open => open === p.publication_id ? null : p.publication_id)}>
+                          {s.text("التعليقات", "Comments")}
+                        </button>
+                      )}
                       {metaEnabled && p.measured_at && <div className="app-muted">
                         {s.text("الأرقام حتى", "Numbers as of")} <time dateTime={p.measured_at}>{dateText(p.measured_at, s.ar, true)}</time>
                         {" · "}{p.source === "meta" ? s.text("ميتا", "Meta") : p.source === "api" ? s.text("النشر التلقائي", "Automatic publishing") : s.text("يدوي", "Manual")}
@@ -334,7 +345,11 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
                     <td data-label={head[4]}>{n(p.engagement)}</td>
                     <td data-label={metaEnabled && p.platform === "facebook" ? labels.facebookLikes : likes}>{n(p.likes)}</td>
                     {metaEnabled && <><td data-label={labels.comments}>{n(p.comments)}</td><td data-label={labels.saves}>{n(p.saves)}</td><td data-label={labels.reach}>{n(p.reach)}</td><td data-label={labels.shares}>{n(p.shares)}</td><td data-label={labels.clicks}>{n(p.clicks)}</td></>}
-                  </tr>;
+                  </tr>
+                  {showComments && commentsOpen === p.publication_id && (
+                    <tr><td colSpan={head.length + (metaEnabled ? 5 : 0)}><LinkedInComments publicationId={p.publication_id} panelId={panelId} /></td></tr>
+                  )}
+                  </Fragment>;
                 })}
               </tbody>
             </table>

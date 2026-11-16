@@ -13,6 +13,7 @@ import { hasAnyPermission, type Need } from '../workspaceAccess.js';
 import { assertPreflight } from '../marketingCompliance/assertPreflight.js';
 import { adPlatformEnabled } from '../../../src/lib/isolation/adPlatforms.js';
 import { tiktokAdapter } from '../social/adapters/tiktok.js';
+import { linkedinAdapter } from '../social/adapters/linkedin.js';
 import { PERMALINK_HOSTS } from '../social/adapters/bundle.js';
 import { bridgeConfigured, bridgeSelected, isInHouseDestination, PUBLISH_PLATFORMS, registryConnections, resolveRoutes, type PlatformRoute, type PublishPlatform, type RouteOptions, type RouteReason } from './route.js';
 import { metaPostResultsEnabled, refreshMetaPostResults } from '../social/metaPostResults.js';
@@ -154,7 +155,7 @@ const PUBLISH: Need[] = [['marketing', 'publishing.publish']];
 const ACTION_NEEDS: Record<string, Need[]> = {
   schedule: SCHEDULE, cancel: SCHEDULE, recheck: SCHEDULE, publish: PUBLISH, resolve: PUBLISH,
   results: [['marketing', 'performance.view']], meta_results_status: [['marketing', 'performance.view']],
-  meta_results: [['marketing', 'performance.view']],
+  meta_results: [['marketing', 'performance.view']], linkedin_comments: [['marketing', 'performance.comments']],
 };
 
 /**
@@ -194,13 +195,16 @@ export async function instagramHttp(req: Request, cron = false): Promise<Respons
       if (!cronAuthorized(req.headers.get('authorization'))) return reply({error:'Unauthorized'},401);
       if (req.method!=='GET') return reply({error:'Method not allowed'},405);
     } else {
+      if (!['GET','POST'].includes(req.method)) return reply({error:'Method not allowed'},405);
+      if (req.method==='POST') payload=await req.json() as Record<string,unknown>;
+      if (payload.action==='linkedin_comments' && !adPlatformEnabled('linkedin','organic')) {
+        return reply({error:'LinkedIn comments are not enabled for this company.'},503);
+      }
       userId=(await verifySupabaseJWT(req))?.userId ?? null;
       const url=process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
       const anon=process.env.SUPABASE_ANON_KEY ?? process.env.VITE_SUPABASE_ANON_KEY;
       if (!url || !anon) throw new Error('Database settings are missing.');
       userDb=createClient(assertProjectUrl(url),anon,{auth:{persistSession:false},global:{headers:{Authorization:req.headers.get('authorization')!}}});
-      if (!['GET','POST'].includes(req.method)) return reply({error:'Method not allowed'},405);
-      if (req.method==='POST') payload=await req.json() as Record<string,unknown>;
       const allowed=await hasAnyPermission(userDb,req.method==='GET'?STATUS_NEEDS:ACTION_NEEDS[String(payload.action)]??SCHEDULE);
       if (!allowed) return reply({error:'Workspace permission required'},403);
     }
@@ -221,6 +225,27 @@ export async function instagramHttp(req: Request, cron = false): Promise<Respons
       const db=makeServiceClient('api:app-meta-post-results');
       if (!db) throw new Error('Server database settings are missing.');
       return reply(await refreshMetaPostResults(db));
+    }
+    if (!cron && payload.action==='linkedin_comments') {
+      if (typeof payload.publication_id!=='string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(payload.publication_id)) {
+        return reply({error:'Choose a published LinkedIn post.'},400);
+      }
+      const db=makeServiceClient('api:app-linkedin-comments');
+      if (!db) throw new Error('Server database settings are missing.');
+      const found=await db.from('mos_publications').select('id,platform,status,external_id,external_url').eq('id',payload.publication_id).single();
+      const publication=found.data as {id:string;platform:string;status:string;external_id:string|null;external_url:string|null}|null;
+      if (found.error || !publication || publication.platform!=='linkedin') return reply({error:'This is not a LinkedIn post published by Wassel.'},404);
+      if (publication.status!=='published') return reply({error:'Comments can be read after Wassel publishes the LinkedIn post.'},409);
+      if (typeof publication.external_id!=='string' || !/^urn:li:(?:share|ugcPost):[A-Za-z0-9_-]+$/.test(publication.external_id)) {
+        return reply({error:'This LinkedIn post has no readable post reference.'},409);
+      }
+      const queued=await db.from('app_instagram_jobs').select('provider_id,snapshot').eq('publication_id',publication.id).neq('status','cancelled').maybeSingle();
+      const job=queued.data as {provider_id:string|null;snapshot:{platform?:unknown;destination?:{connection_id?:string;bundle_account_id?:string;external_id?:string|null;handle?:string|null}}|null}|null;
+      if (queued.error || !job || job.snapshot?.platform!=='linkedin' || !isInHouseDestination(job.snapshot.destination) || job.provider_id!==publication.external_id) {
+        return reply({error:'Comments are available only for LinkedIn posts sent through Wassel\'s own connection.'},409);
+      }
+      const view=await linkedinAdapter.comments(publication.external_id,{db,referenceKey:`linkedin-comments:${publication.id}`,destination:job.snapshot.destination});
+      return reply({...view,external_url:publication.external_url});
     }
     if (!cron && payload.action==='results') {
       if (!binding.connectionChecksEnabled || !connectionConfigured()) return reply({error:'Connect this company\'s publishing team first.'},409);

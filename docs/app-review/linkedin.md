@@ -1,6 +1,6 @@
 # LinkedIn: Community Management API and Advertising API
 
-Spec: `docs/marketing/platforms/linkedin.md` (read 2026-11-11). Recordings: L-R1 to L-R3 in [recordings.md](../marketing/recordings.md). Rules for TEST and who does what: [README](README.md). Rewritten 16 November 2026.
+Spec: `docs/marketing/platforms/linkedin.md` (scopes and comments read 2026-11-16). Recordings: L-R1 to L-R3 in [recordings.md](../marketing/recordings.md). Rules for TEST and who does what: [README](README.md). Rewritten 16 November 2026.
 
 **State: not started. The owner has not signed in to LinkedIn yet** (status file, plan v1 15 Nov).
 
@@ -27,22 +27,33 @@ Spec: `docs/marketing/platforms/linkedin.md` (read 2026-11-11). Recordings: L-R1
 | --- | --- |
 | `r_basicprofile` | "Wassel shows which LinkedIn member connected the developer's Page." |
 | `rw_organization_admin` | "Wassel lists the company Pages the member administers, so they choose the developer's Page." |
-| `w_organization_social` | "Wassel publishes approved posts, with images, to the developer's LinkedIn Page at the scheduled time." |
 | `r_organization_social` | "Wassel reads the Page's own posts to confirm a post went out and show its link." |
+| `r_organization_social_feed` | "Wassel reads the comments on the Page's own posts that Wassel published, and shows their text and time to the developer's marketing team, without member names or photos, and stores none of them." |
+| `w_organization_social` | "Wassel publishes approved posts, with images, to the developer's LinkedIn Page at the scheduled time." |
 | `rw_ads`, `r_ads_reporting` | Advertising API, later (B14). Not requested until then (B17). |
 
-**Code gap (B17), fix before L-R1:** the connect flow requests `r_basicprofile`, `r_organization_admin`, `r_organization_social`, `w_organization_social`, `rw_ads` and `r_ads_reporting` (`api/_lib/connect/platforms.ts:74`). Community Management grants `rw_organization_admin`, not `r_organization_admin` ([increasing access](https://learn.microsoft.com/en-us/linkedin/marketing/increasing-access), cited in `platform-applications.md` §8.2), and `rw_ads` and `r_ads_reporting` belong to the Advertising API, which is not built (B14). B17: replace `r_organization_admin` with `rw_organization_admin`, and remove `rw_ads` and `r_ads_reporting` until B14. Kimi writes it, Claude reviews.
+**Fixed (B17):** the connect flow now requests exactly `r_basicprofile`, `rw_organization_admin`, `r_organization_social`, `r_organization_social_feed`, `w_organization_social`, in that order (`api/_lib/connect/platforms.ts`). Community Management grants `rw_organization_admin`, not `r_organization_admin`; the comment-reading scope replaces the former advertising permissions for this feature. `rw_ads` and `r_ads_reporting` wait for B14. `w_organization_social_feed` is not requested because replies are not built, and the separate OpenID Connect product's `openid` and `profile` scopes are not requested.
 
 To post, the member needs `ADMINISTRATOR`, `DIRECT_SPONSORED_CONTENT_POSTER` or `CONTENT_ADMIN` on the Page (spec).
 
-## 4. Status in code (origin/main)
+## 4. Status in code
 
 | Piece | State |
 | --- | --- |
-| Connect | Built, switched off. Fakes only. Scope fix pending (B17: `rw_organization_admin`; drop `rw_ads`, `r_ads_reporting`). |
+| Connect | Built, switched off. Fakes only. **Scope fix done (B17):** the exact five scopes above; no advertising scopes. |
 | Own posting route (`api/_lib/social/adapters/linkedin.ts`, version 202610) | Built, off: `platforms.linkedin.organicEnabled`, env `APP_LINKEDIN_ENABLED`. bundle.social is not selected for LinkedIn. The publishing screen lists LinkedIn with its route (B1). |
-| Comment display | **Not built (B16).** Needed for L-R3, or the form states that no member comments are shown. Whether LinkedIn accepts that is NOT VERIFIED (question L2). |
+| Comment display | **Built (B16), switched off.** Requires `config/ad-platforms.json` `platforms.linkedin.organicEnabled: true` and env `APP_LINKEDIN_ENABLED=true`. Marketing permission `performance.comments` is checked by the browser and server. Its additive migration is `20261116300200_linkedin_comments.sql`, not applied by this branch. Fakes and documented fixtures only; no live verification. |
 | Ads | Disabled placeholder (B14). |
+
+### Which commenter fields are shown (L-R3)
+
+The Comments API returns a commenter URN, not a member name. Wassel makes no Profile API call and shows only:
+
+- comment text and creation time;
+- author kind: "LinkedIn member", "Your Page" (the connected Page's saved display name when available), or "A LinkedIn Page";
+- whether the comment has an image, without rendering it, and a first-level reply count without fetching replies.
+
+Wassel shows no member name, photo, headline, profile link or URN. It stores no comment text, author identifier or other comment data in a table, cache or log. Every open fetches first-level comments live, one page only. The existing publication link opens the post on LinkedIn. Replying and writing comments are not built.
 
 ## 5. What the app does not do
 

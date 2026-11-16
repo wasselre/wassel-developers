@@ -163,6 +163,30 @@ describe('Google, LinkedIn and X reviewed routes', () => {
     await expect(permitsAdPlatform(analytics, 'GET', { ...ads, accountExternalId: undefined })).resolves.toBe(false);
   });
 
+  it('admits only one exact first-page LinkedIn comments read', async () => {
+    const gate = options('linkedin', 'organic');
+    const path = '/rest/socialActions/urn%3Ali%3AugcPost%3A7096759617162018816/comments';
+    await expect(permitsAdPlatform(new URL(`https://api.linkedin.com${path}?start=0&count=50`), 'GET', gate)).resolves.toBe(true);
+    const disabled = options('linkedin', 'organic', configuration('linkedin', 'ads'));
+    await expect(permitsAdPlatform(new URL(`https://api.linkedin.com${path}?start=0&count=50`), 'GET', disabled)).resolves.toBe(false);
+    expect(disabled.permitAccount).not.toHaveBeenCalled();
+    for (const [target, method] of [
+      [`https://api.linkedin.com${path}?start=0&count=50`, 'POST'],
+      ['https://api.linkedin.com/rest/socialActions/urn%3Ali%3Ashare%3A42/likes?start=0&count=50', 'GET'],
+      [`https://api.linkedin.com${path}?start=0&count=50&ids=unexpected`, 'GET'],
+      [`https://api.linkedin.com${path}?start=0`, 'GET'],
+      [`https://api.linkedin.com${path}?count=50`, 'GET'],
+      ['https://example.com/rest/socialActions/urn%3Ali%3Ashare%3A42/comments?start=0&count=50', 'GET'],
+      ['https://api.linkedin.com/rest/socialActions/urn%3Ali%3Acomment%3A42/comments?start=0&count=50', 'GET'],
+      [`https://api.linkedin.com${path}?start=0&count=50&count=50`, 'GET'],
+      [`https://api.linkedin.com${path}?start=0&count=0`, 'GET'],
+      [`https://api.linkedin.com${path}?start=0&count=101`, 'GET'],
+    ] as const) {
+      await expect(permitsAdPlatform(new URL(target), method, gate)).resolves.toBe(false);
+    }
+    expect(gate.permitAccount).toHaveBeenCalledOnce();
+  });
+
   it('allows only the two X organic creates and keeps ads approval closed', async () => {
     const gate = options('x', 'organic');
     for (const path of ['/2/tweets', '/2/media/upload']) await expect(permitsAdPlatform(new URL(`https://api.x.com${path}`), 'POST', gate)).resolves.toBe(true);

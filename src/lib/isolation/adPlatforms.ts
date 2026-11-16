@@ -157,7 +157,17 @@ function linkedinOrganicRoute(url: URL, method: string): string | null | false {
     return singleQueryKeys(url, ['viewContext']) && url.searchParams.get('viewContext') === 'AUTHOR' ? null : false;
   }
   const image = encodedUrnPath(url.pathname, 'images');
-  return image && method === 'GET' && url.search === '' ? null : false;
+  if (image) return method === 'GET' && url.search === '' ? null : false;
+  const comments = url.pathname.match(/^\/rest\/socialActions\/([^/]+)\/comments$/);
+  if (!comments || method !== 'GET' || !singleQueryKeys(url, ['start', 'count'])) return false;
+  try {
+    if (!/^urn:li:(?:share|ugcPost):[A-Za-z0-9_-]+$/.test(decodeURIComponent(comments[1]!))) return false;
+  } catch {
+    return false;
+  }
+  const count = url.searchParams.get('count');
+  return url.searchParams.get('start') === '0' && count !== null && /^\d{1,3}$/.test(count)
+    && Number(count) >= 1 && Number(count) <= 100 ? null : false;
 }
 
 function linkedinAdsRoute(url: URL, method: string): string | null | false {

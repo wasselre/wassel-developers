@@ -29,6 +29,25 @@ export interface LinkedInOrganicOptions {
   now?: () => number;
 }
 
+export interface LinkedInComment {
+  id: string;
+  text: string;
+  createdAt: string | null;
+  from: 'member' | 'own_page' | 'other_page';
+  hasImage: boolean;
+  replies: number;
+}
+
+export interface LinkedInCommentsResult {
+  comments: LinkedInComment[];
+  total: number | null;
+  ownPageName: string | null;
+}
+
+export interface LinkedInOrganicAdapter extends SocialAdapter {
+  comments(postUrn: string, ctx: SocialAdapterContext): Promise<LinkedInCommentsResult>;
+}
+
 class LinkedInProviderError extends Error {
   constructor(readonly unclear: boolean, message: string) {
     super(message);
@@ -97,7 +116,7 @@ function imageState(ctx: SocialAdapterContext): { urn: string; status: string } 
   return { urn: imageUrn(ctx.providerId.slice(IMAGE_PREFIX.length)), status: ctx.providerStatus ?? '' };
 }
 
-export function createLinkedInOrganicAdapter(options: LinkedInOrganicOptions = {}): SocialAdapter {
+export function createLinkedInOrganicAdapter(options: LinkedInOrganicOptions = {}): LinkedInOrganicAdapter {
   const transport = options.transport ?? defaultTransport;
   const resolve = options.resolveAccount ?? registryOrganicAccount('linkedin');
   const enabled = options.enabled ?? (() => adPlatformEnabled('linkedin', 'organic'));
@@ -110,18 +129,40 @@ export function createLinkedInOrganicAdapter(options: LinkedInOrganicOptions = {
     if (!enabled()) throw new AdapterNotEnabled('linkedin', operation);
   }
 
-  async function call(account: { externalId: string; token: string }, ctx: SocialAdapterContext, request: Omit<LinkedInTransportRequest, 'token'>): Promise<LinkedInTransportResponse> {
+  async function call(
+    account: { externalId: string; token: string },
+    ctx: SocialAdapterContext,
+    request: Omit<LinkedInTransportRequest, 'token'>,
+    behavior: { allow404?: boolean; comments?: boolean } = {},
+  ): Promise<LinkedInTransportResponse> {
     const url = new URL(request.url);
     const permit = options.permit ?? ((candidate: URL, method: string, externalId: string) => permitsAdPlatform(candidate, method, {
       operation: 'organic', accountExternalId: externalId,
       permitAccount: (platform, id) => permitsSocialAccount(platform, id, createSocialConnectionRequest(ctx.db!)),
     }));
-    if (!await permit(url, request.method, account.externalId)) throw new LinkedInProviderError(false, 'LinkedIn egress was refused for this registered organization and reviewed path.');
+    if (!await permit(url, request.method, account.externalId)) {
+      throw new LinkedInProviderError(false, behavior.comments
+        ? 'This Page connection cannot read LinkedIn comments. Reconnect the Page with comment-reading access.'
+        : 'LinkedIn egress was refused for this registered organization and reviewed path.');
+    }
     let response: LinkedInTransportResponse;
     try { response = await transport({ ...request, token: account.token }); }
-    catch { throw new LinkedInProviderError(true, 'LinkedIn did not give a clear answer. The same object will not be created again.'); }
-    if (response.status >= 500 || response.status === 429) throw new LinkedInProviderError(true, 'LinkedIn did not confirm the outcome. No second create will be sent.');
-    if (response.status < 200 || response.status >= 300) throw new LinkedInProviderError(false, 'LinkedIn refused this request. Review the organization access and approved content.');
+    catch {
+      throw new LinkedInProviderError(true, behavior.comments
+        ? 'LinkedIn did not answer clearly. Try loading the comments again.'
+        : 'LinkedIn did not give a clear answer. The same object will not be created again.');
+    }
+    if (behavior.allow404 && response.status === 404) return response;
+    if (response.status >= 500 || response.status === 429) {
+      throw new LinkedInProviderError(true, behavior.comments
+        ? 'LinkedIn did not answer clearly. Try loading the comments again.'
+        : 'LinkedIn did not confirm the outcome. No second create will be sent.');
+    }
+    if (response.status < 200 || response.status >= 300) {
+      throw new LinkedInProviderError(false, behavior.comments
+        ? 'LinkedIn would not let Wassel read these comments. Reconnect the Page with comment-reading access, then try again.'
+        : 'LinkedIn refused this request. Review the organization access and approved content.');
+    }
     return response;
   }
 
@@ -274,6 +315,52 @@ export function createLinkedInOrganicAdapter(options: LinkedInOrganicOptions = {
       const account = await resolve(ctx);
       const response = await call(account, ctx, { method: 'GET', url: `${API}/rest/posts/${encodeURIComponent(urn)}?viewContext=AUTHOR` });
       return record(response.body);
+    },
+    async comments(externalId, ctx): Promise<LinkedInCommentsResult> {
+      assertEnabled('comments');
+      const urn = postUrn(externalId);
+      const account = await resolve(ctx);
+      const response = await call(account, ctx, {
+        method: 'GET', url: `${API}/rest/socialActions/${encodeURIComponent(urn)}/comments?start=0&count=50`,
+      }, { allow404: true, comments: true });
+      const handle = typeof ctx.destination?.handle === 'string' ? ctx.destination.handle.trim() : '';
+      const ownPageName = handle && !handle.includes('urn:li:') ? handle.slice(0, 200) : null;
+      if (response.status === 404) return { comments: [], total: 0, ownPageName };
+      const body = record(response.body);
+      const total = record(body.paging).total;
+      if (!Array.isArray(body.elements)
+        || (total !== undefined && (typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0))) {
+        throw new LinkedInProviderError(true, 'LinkedIn did not give a clear comments response. Try again.');
+      }
+      const comments = body.elements.map((value): LinkedInComment => {
+        const item = record(value);
+        const actor = item.actor;
+        if (typeof item.id !== 'string' || !/^\d+$/.test(item.id)
+          || typeof actor !== 'string' || !/^urn:li:(?:person|organization|organizationBrand):[A-Za-z0-9_-]+$/.test(actor)
+          || typeof record(item.message).text !== 'string') {
+          throw new LinkedInProviderError(true, 'LinkedIn did not give a clear comments response. Try again.');
+        }
+        const milliseconds = record(item.created).time;
+        let createdAt: string | null = null;
+        if (typeof milliseconds === 'number' && Number.isFinite(milliseconds)) {
+          try { createdAt = new Date(milliseconds).toISOString(); } catch { createdAt = null; }
+        }
+        const replies = record(item.commentsSummary).aggregatedTotalComments;
+        return {
+          id: item.id,
+          text: record(item.message).text as string,
+          createdAt,
+          from: actor.startsWith('urn:li:person:') ? 'member'
+            : actor === `urn:li:organization:${account.externalId}` ? 'own_page' : 'other_page',
+          hasImage: Array.isArray(item.content) && item.content.length > 0,
+          replies: typeof replies === 'number' && Number.isSafeInteger(replies) && replies > 0 ? replies : 0,
+        };
+      });
+      return {
+        comments,
+        total: typeof total === 'number' && Number.isSafeInteger(total) && total >= 0 ? total : null,
+        ownPageName,
+      };
     },
   };
 }

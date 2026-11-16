@@ -63,6 +63,15 @@ describe('Connect platform contracts', () => {
     expect(x.searchParams.get('scope')).toBe('tweet.read tweet.write users.read media.write offline.access');
   });
 
+  it('requests only the five Community Management scopes for LinkedIn', async () => {
+    const url = new URL(await buildPlatformAuthorizeUrl('linkedin', 'signed-state', undefined, env, capability));
+    const scopes = 'r_basicprofile rw_organization_admin r_organization_social r_organization_social_feed w_organization_social';
+    expect(url.searchParams.get('scope')).toBe(scopes);
+    for (const refused of ['r_organization_admin', 'rw_ads', 'r_ads_reporting', 'w_organization_social_feed', 'openid']) {
+      expect(scopes.split(' ')).not.toContain(refused);
+    }
+  });
+
   it('builds Meta token exchange exactly as the documented GET', async () => {
     const request = await buildPlatformTokenRequest('meta', 'documented-code', state, env, capability);
     expect(request.init.method).toBe('GET');
@@ -189,7 +198,7 @@ describe('Connect platform modules', () => {
     expect(connectModulesFor('tiktok')).toEqual(['social_publishing']);
     expect(connectModulesFor('x')).toEqual(['social_publishing']);
     expect(connectModulesFor('meta')).toEqual(['social_publishing', 'paid_ads']);
-    expect(connectModulesFor('linkedin')).toEqual(['social_publishing', 'paid_ads']);
+    expect(connectModulesFor('linkedin')).toEqual(['social_publishing']);
     expect(connectModulesFor('snapchat')).toEqual(['social_publishing', 'paid_ads']);
   });
 });

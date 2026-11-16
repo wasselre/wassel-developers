@@ -71,7 +71,7 @@ export const CONNECT_PLATFORM_DEFINITIONS: Record<ConnectPlatform, ConnectPlatfo
   linkedin: {
     authorizeEndpoint: 'https://www.linkedin.com/oauth/v2/authorization',
     tokenEndpoint: 'https://www.linkedin.com/oauth/v2/accessToken',
-    scopes: ['r_basicprofile', 'r_organization_admin', 'r_organization_social', 'w_organization_social', 'rw_ads', 'r_ads_reporting'],
+    scopes: ['r_basicprofile', 'rw_organization_admin', 'r_organization_social', 'r_organization_social_feed', 'w_organization_social'],
     kind: 'profile',
     displayName: 'LinkedIn profile',
   },
@@ -558,7 +558,9 @@ export const CONNECT_SCOPE_MODULES: Readonly<Record<string, ConnectModule | 'sha
   // LinkedIn (linkedin.md)
   r_basicprofile: 'shared',
   r_organization_admin: 'shared',
+  rw_organization_admin: 'shared',
   r_organization_social: 'social_publishing',
+  r_organization_social_feed: 'social_publishing',
   w_organization_social: 'social_publishing',
   rw_ads: 'paid_ads',
   r_ads_reporting: 'paid_ads',

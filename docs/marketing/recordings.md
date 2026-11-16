@@ -22,9 +22,9 @@ Every recording Wassel needs, per platform. Written 16 November 2026 (B22) from 
 | [T-R3](#t-r3-post-after-the-audit) | TikTok: post after the audit | — | TikTok audit |
 | [X-R1](#x-r1-connect-x) | X: connect | X sign-in | — |
 | [X-R2](#x-r2-one-real-post) | X: one real post | Buy credits with an amount | Credits |
-| [L-R1](#l-r1-full-oauth-flow) | LinkedIn: full sign-in | LinkedIn sign-in; secret | Owner sign-in; B17 |
+| [L-R1](#l-r1-full-oauth-flow) | LinkedIn: full sign-in | LinkedIn sign-in; secret | Owner sign-in |
 | [L-R2](#l-r2-post-to-the-page) | LinkedIn: post to the Page | — | L-R1 |
-| [L-R3](#l-r3-comments-and-member-data) | LinkedIn: comments | — | B16 |
+| [L-R3](#l-r3-comments-and-member-data) | LinkedIn: comments | — | L-R2; LinkedIn switch off by default |
 | [S-R1](#s-r1-connect-snapchat) | Snapchat: connect | Snapchat sign-in; terms; secret | Owner sign-in |
 | [S-R2](#s-r2-before-the-allowlist) | Snapchat: before the allowlist | — | S-R1 |
 | [S-R3](#s-r3-post-after-the-allowlist) | Snapchat: Story or Spotlight | Send the allowlist email | Snap allowlist |
@@ -272,7 +272,7 @@ For: Standard tier screencast. Screen: `/m/connections`.
 3. Back in Wassel: «متصل» / "Connected" with the Page row.
 
 - **Owner needed:** LinkedIn sign-in; the client secret through `set-secret.sh`.
-- **Blocked by:** owner sign-in and the apps; **B17**: replace `r_organization_admin` with `rw_organization_admin`, and remove `rw_ads` and `r_ads_reporting` until B14 (`api/_lib/connect/platforms.ts:74`).
+- **Blocked by:** owner sign-in and the apps. B17 is done: Connect requests the five Community Management scopes, without advertising scopes.
 - Technical: wd-test `APP_LINKEDIN_CLIENT_ID`, `APP_LINKEDIN_CLIENT_SECRET` (owner, `set-secret.sh`); `config/social-connect.json` `platforms.linkedin.enabled: true`.
 
 ### L-R2. Post to the Page
@@ -287,12 +287,14 @@ For: Standard tier screencast. Screen: `/m/publishing`.
 
 ### L-R3. Comments and member data
 
-For: Standard tier screencast. Screen: post detail.
-1. A member's comment on that post, shown in Wassel, and which commenter fields are shown.
+For: Standard tier screencast. Screen: `/m/social/results` → the post's «التعليقات» / "Comments".
+1. Open the comments on the LinkedIn post published in L-R2. Show a member's comment, its text and time, and which commenter fields are shown.
+2. Show the author kind: "LinkedIn member", the connected Page's saved display name or "Your Page", or "A LinkedIn Page". No member name, photo, headline, profile link or URN is shown. No Profile API call is made and comments are not stored.
+3. If present, show the image note without rendering the image, and the reply count without opening or fetching replies. Open the post on LinkedIn through the existing post link.
 
 - **Owner needed:** none.
-- **Blocked by:** B16. Or state in the form that no comments are shown (NOT VERIFIED that LinkedIn accepts that).
-- Technical: wd-test `APP_LINKEDIN_CLIENT_ID`, `APP_LINKEDIN_CLIENT_SECRET`, `APP_LINKEDIN_ENABLED=true`; `config/social-connect.json` `platforms.linkedin.enabled: true`; `config/ad-platforms.json` `platforms.linkedin.organicEnabled: true`.
+- **Blocked by:** B16 is built but switched off; L-R2's published post is still needed. The recording role must hold Marketing `performance.comments` as well as its existing Marketing permissions.
+- Technical: wd-test `APP_LINKEDIN_CLIENT_ID`, `APP_LINKEDIN_CLIENT_SECRET`, `APP_LINKEDIN_ENABLED=true`; `config/social-connect.json` `platforms.linkedin.enabled: true`; `config/ad-platforms.json` `platforms.linkedin.organicEnabled: true`. Apply `20261116300200_linkedin_comments.sql` through the reviewed migration release before recording; this branch does not apply it.
 
 ## Snapchat (allowlist; no review)
 
@@ -334,7 +336,7 @@ For: Wassel's records. Screen: `/m/publishing`.
 5. Activate post results on TEST and record **M-R4** for Instagram and Facebook; submit Meta once M-R1 to M-R7 are done.
 6. **M-R8** last for Meta: it disconnects and erases the test connection.
 7. **X-R1**, then **X-R2** once the owner buys credits.
-8. After the owner signs in: **S-R1, S-R2** (then the allowlist email); **L-R1, L-R2** once B17 is fixed; **L-R3** after B16; submit LinkedIn once.
+8. After the owner signs in: **S-R1, S-R2** (then the allowlist email); **L-R1, L-R2** with the reviewed LinkedIn switches and publishing cron on; **L-R3** after L-R2, with `performance.comments` on the recording role and its migration applied; submit LinkedIn once. B17 and B16 are built but their live switches stay off until that reviewed activation.
 9. **T-R3** after the TikTok audit; **S-R3** after the Snap allowlist.
 
 After each session, switch back off whatever the owner does not want left on.

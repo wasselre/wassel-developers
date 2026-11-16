@@ -150,14 +150,16 @@ Sample response from the docs:
 
 ## 3. Scopes and access tiers
 
-Source: https://learn.microsoft.com/en-us/linkedin/marketing/increasing-access (read 2026-11-11; page `updated_at` 2026-10-19)
+Source: https://learn.microsoft.com/en-us/linkedin/marketing/increasing-access (read 2026-11-16; `ms.date` 2026-10-14; page `updated_at` 2026-10-19)
 
 All of these are member (3-legged) permissions.
 
 | Scope | Description (from docs) | Product(s) |
 |---|---|---|
+| `r_basicprofile` | Use your basic profile including your name, photo, headline, and public profile URL | Community Management API |
 | `w_organization_social` | Post, comment, and like posts on your organization's behalf | Advertising API, Community Management API |
-| `r_organization_social` | Retrieve your organization posts, including comments, likes, and other engagement data | Advertising API, Community Management API |
+| `r_organization_social` | Retrieve your organization posts, including any comments, likes, and other engagement data with `AUTHOR` injection | Advertising API, Community Management API |
+| `r_organization_social_feed` | Read social actions for organizations that you are an administrator of to focus on Community Management partners | Community Management API |
 | `rw_ads` | Manage and read an authenticated member's ad accounts. Restricted to roles `ACCOUNT_BILLING_ADMIN`, `ACCOUNT_MANAGER`, `CAMPAIGN_MANAGER`, `CREATIVE_MANAGER` | Advertising API |
 | `r_ads` | Retrieve your advertising accounts | Advertising API, Lead Sync, Conversions |
 | `r_ads_reporting` | Retrieve reporting for your advertising accounts | Advertising API |
@@ -176,6 +178,16 @@ The **Community Management API product** grants: `r_1st_connections_size`, `r_ba
 `r_organization_followers`, `r_organization_social`, `r_organization_social_feed`,
 `rw_organization_admin`, `w_member_social`, `w_member_social_feed`, `w_organization_social`,
 `w_organization_social_feed`, `r_member_profileAnalytics`, `r_member_postAnalytics`.
+It does not grant `r_organization_admin` (Advertising API, Lead Sync), `rw_ads` or `r_ads_reporting`
+(Advertising API only).
+
+Wassel therefore requests exactly these five scopes, in this order: `r_basicprofile`,
+`rw_organization_admin`, `r_organization_social`, `r_organization_social_feed`,
+`w_organization_social`. The basic profile identifies the connecting member; the organization-administration
+scope lists Pages the member administers; the two read scopes confirm the Page's own posts and read their
+comments; and the write scope publishes approved Page posts. Advertising scopes wait for B14.
+`w_organization_social_feed` is not requested because replying to comments is not built. `openid` and
+`profile` belong to the separate "Sign In with LinkedIn using OpenID Connect" product and are not added.
 
 ### Tiers (table copied from docs)
 
@@ -312,6 +324,108 @@ Response (docs sample):
 - Upload step: "Using the uploadUrl returned from the previous step, upload the image." The page sends you to the Vector Asset API's "Upload the Image" section for the exact HTTP method and headers. That linked section was read on 2026-11-12 at https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/vector-asset-api?view=li-lms-2026-10: use `PUT` on the exact provider-issued `uploadUrl`, with `Authorization: Bearer ACCESS_TOKEN`; its image example returns `201` with an empty body. The same page confirms that the Images API replaces the Assets API for image uploads. Do not add the video-upload rule that omits OAuth: image upload explicitly requires it.
 - After upload, poll `GET https://api.linkedin.com/rest/images/{urn}` until `status` is `AVAILABLE`. Possible values are `PROCESSING`, `PROCESSING_FAILED`, `AVAILABLE` and `WAITING_UPLOAD`.
 - 403 body: `{"message": "Accessing this image resource is forbidden. Please check your permissions for this resource", "status": 403}`.
+
+---
+
+## Comments (socialActions/comments)
+
+Sources, both read 2026-11-16 with `ms.date` 2026-04-28:
+
+- https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/comments-api (`updated_at` 2026-04-30)
+- https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/network-update-social-actions
+
+Reading comments uses `r_organization_social_feed` ("Retrieve organizations' posts, comments, and reactions";
+Page role `ADMINISTRATOR` or `DIRECT_SPONSORED_CONTENT_POSTER`). Writing a comment needs
+`w_organization_social_feed` and a POST. Wassel does neither: this feature is read-only and does not request
+the write-feed scope.
+
+Request, with the same versioned headers as the adapter's other LinkedIn API calls:
+
+```
+GET https://api.linkedin.com/rest/socialActions/{url-encoded shareUrn|ugcPostUrn}/comments?start=0&count=50
+Authorization: Bearer {INSERT_TOKEN}
+Linkedin-Version: 202610
+X-Restli-Protocol-Version: 2.0.0
+```
+
+The docs' own URL sample is
+`https://api.linkedin.com/rest/socialActions/urn%3Ali%3AugcPost%3A7096759617162018816/comments`.
+They recommend a count below 200. Wassel requests one page only, `start=0&count=50`; if `paging.total` exceeds
+the returned count, the screen says it is showing only the newest returned page. With no paging total it adds
+no such note.
+
+Documented response from the network-update-social-actions page, used verbatim as a contract fixture:
+
+```json
+{
+  "paging": { "start": 0, "count": 10, "links": [], "total": 1 },
+  "elements": [
+    {
+      "actor": "urn:li:organization:79988552",
+      "commentsSummary": {
+        "selectedComments": ["urn:li:comment:(urn:li:ugcPost:7096760097833439232,7102979086045638657)"],
+        "totalFirstLevelComments": 1,
+        "commentsState": "OPEN",
+        "aggregatedTotalComments": 1
+      },
+      "agent": "urn:li:person:_74NULPy7d",
+      "commentUrn": "urn:li:comment:(urn:li:ugcPost:7096760097833439232,7102976128625123328)",
+      "created": { "actor": "urn:li:organization:79988552", "impersonator": "urn:li:person:_74NULPy7d", "time": 1693481475980 },
+      "id": "7102976128625123328",
+      "lastModified": { "actor": "urn:li:organization:79988552", "impersonator": "urn:li:person:_74NULPy7d", "time": 1693481475980 },
+      "message": { "attributes": [], "text": "Test comment" },
+      "object": "urn:li:ugcPost:7096760097833439232"
+    }
+  ]
+}
+```
+
+Second documented sample, from comments-api: a member comment with image content. The docs sample has a
+trailing-comma slip; this is the same sample as valid JSON, also used as a contract fixture:
+
+```json
+{
+  "elements": [
+    {
+      "actor": "urn:li:person:A8xe03Qt10",
+      "commentUrn": "urn:li:comment:(urn:li:activity:6631349431612559360,6636062862760562688)",
+      "created": { "actor": "urn:li:person:A8xe03Qt10", "time": 1582160678569 },
+      "id": "6636062862760562688",
+      "lastModified": { "actor": "urn:li:person:A8xe03Qt10", "time": 1582160678569 },
+      "likesSummary": {
+        "aggregatedTotalLikes": 1,
+        "selectedLikes": ["urn:li:like:(urn:li:person:A8xe03Qt10,urn:li:comment:(urn:li:activity:6631349431612559360,6636062862760562688))"],
+        "likedByCurrentUser": true,
+        "totalLikes": 1
+      },
+      "message": { "attributes": [], "text": "Comment with comment-image media" },
+      "content": [
+        { "type": "IMAGE", "entity": { "image": "urn:li:image:C552CAQGu16obsGZENQ" } }
+      ],
+      "object": "urn:li:activity:6631349431612559360"
+    }
+  ]
+}
+```
+
+The docs warn: "If no comments or likes are available for a share, a request to fetch comments or shares
+returns 404 - Not Found." Only this comments GET treats 404 as an empty comment list; other adapter calls
+retain their normal error handling.
+
+Actor types are `urn:li:person` for a member's own comment and `urn:li:organization` or
+`urn:li:organizationBrand` for a comment on behalf of an organization. The API returns only the commenter's
+URN, never a name. LinkedIn's Profile API page
+(https://learn.microsoft.com/en-us/linkedin/shared/integrations/people/profile-api, read 2026-11-16;
+`updated_at` 2026-04-30) says use is "restricted to those developers approved by LinkedIn" and
+"You may never store data returned from the Profile API for members other than the authenticated member."
+
+Wassel therefore shows each comment's text, creation time and author kind only: "LinkedIn member"; the
+connected Page's own already-saved display name when the organization id matches (or "Your Page" without a
+name); or "A LinkedIn Page". It shows no member name, photo, headline, profile URL or URN and makes no
+Profile API lookup. It does not render comment images, only a note to open the post on LinkedIn. It shows
+first-level comments and `commentsSummary.aggregatedTotalComments` as a reply count; it never fetches nested
+replies. The existing publication `external_url` opens the post on LinkedIn. Comments are fetched live every
+time the panel opens and are stored nowhere: no table, cache, or log of comment text or URNs.
 
 ---
 

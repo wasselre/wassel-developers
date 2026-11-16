@@ -1,0 +1,133 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const m = vi.hoisted(() => ({
+  can: true,
+  publication: null as Record<string, unknown> | null,
+  job: null as Record<string, unknown> | null,
+  verify: vi.fn(),
+  hasAnyPermission: vi.fn(),
+  createClient: vi.fn(),
+  makeServiceClient: vi.fn(),
+  comments: vi.fn(),
+}));
+
+vi.mock('../../../config/runtimeBindings.js', async importOriginal => {
+  const real = await importOriginal<typeof import('../../../config/runtimeBindings.js')>();
+  return {
+    ...real,
+    adPlatforms: {
+      ...real.adPlatforms,
+      platforms: { ...real.adPlatforms.platforms, linkedin: { ...real.adPlatforms.platforms.linkedin, organicEnabled: true } },
+    },
+  };
+});
+vi.mock('../auth.js', () => ({ verifySupabaseJWT: m.verify }));
+vi.mock('../workspaceAccess.js', () => ({ hasAnyPermission: m.hasAnyPermission }));
+vi.mock('@supabase/supabase-js', async importOriginal => ({
+  ...await importOriginal<typeof import('@supabase/supabase-js')>(),
+  createClient: m.createClient,
+}));
+vi.mock('../serviceClient.js', () => ({ makeServiceClient: m.makeServiceClient }));
+vi.mock('../social/adapters/linkedin.js', () => ({ linkedinAdapter: { comments: m.comments } }));
+
+import { instagramHttp } from './http';
+
+const publicationId = '00000000-0000-4000-8000-000000000016';
+const urn = 'urn:li:share:7096759617162018816';
+const destination = {
+  platform: 'linkedin', handle: 'Synthetic Page', bundle_account_id: 'inhouse:00000000-0000-4000-8000-000000000017',
+  external_id: '79988552', connection_id: '00000000-0000-4000-8000-000000000017',
+};
+const request = (id: string = publicationId) => new Request('https://app.invalid/api/instagram', {
+  method: 'POST',
+  headers: { authorization: 'Bearer synthetic', 'content-type': 'application/json' },
+  body: JSON.stringify({ action: 'linkedin_comments', publication_id: id }),
+});
+
+beforeEach(() => {
+  m.can = true;
+  m.publication = { id: publicationId, platform: 'linkedin', status: 'published', external_id: urn, external_url: 'https://www.linkedin.com/posts/synthetic' };
+  m.job = { provider_id: urn, snapshot: { platform: 'linkedin', destination } };
+  m.verify.mockReset().mockResolvedValue({ userId: '00000000-0000-4000-8000-000000000077', email: 'synthetic@example.com' });
+  m.hasAnyPermission.mockReset().mockImplementation(async () => m.can);
+  m.createClient.mockReset().mockReturnValue({});
+  const db = {
+    from: (table: string) => {
+      const query = {
+        select: () => query,
+        eq: () => query,
+        neq: () => query,
+        single: async () => table === 'mos_publications'
+          ? { data: m.publication, error: m.publication ? null : new Error('Not found') }
+          : { data: null, error: new Error('Unexpected table') },
+        maybeSingle: async () => table === 'app_instagram_jobs'
+          ? { data: m.job, error: null }
+          : { data: null, error: new Error('Unexpected table') },
+      };
+      return query;
+    },
+  };
+  m.makeServiceClient.mockReset().mockReturnValue(db);
+  m.comments.mockReset().mockResolvedValue({
+    comments: [{ id: '7102976128625123328', text: 'Test comment', createdAt: '2023-08-31T11:31:15.980Z', from: 'member', hasImage: false, replies: 0 }],
+    total: 1,
+    ownPageName: 'Synthetic Page',
+  });
+  vi.stubEnv('APP_LINKEDIN_ENABLED', 'true');
+  vi.stubEnv('APP_PROJECT_REF', 'fakeabcdefghijklmno1');
+  vi.stubEnv('VITE_APP_PROJECT_REF', 'fakeabcdefghijklmno1');
+  vi.stubEnv('SUPABASE_URL', 'https://fakeabcdefghijklmno1.supabase.co');
+  vi.stubEnv('SUPABASE_ANON_KEY', 'synthetic-anon');
+});
+afterEach(() => { vi.unstubAllEnvs(); });
+
+describe('LinkedIn comments action', () => {
+  it('answers before authentication, database or adapter work while the switch is off', async () => {
+    vi.stubEnv('APP_LINKEDIN_ENABLED', 'false');
+    const response = await instagramHttp(request());
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: 'LinkedIn comments are not enabled for this company.' });
+    expect(m.verify).not.toHaveBeenCalled();
+    expect(m.createClient).not.toHaveBeenCalled();
+    expect(m.makeServiceClient).not.toHaveBeenCalled();
+    expect(m.comments).not.toHaveBeenCalled();
+  });
+
+  it('requires the new Marketing permission and does not touch the publication or LinkedIn', async () => {
+    m.can = false;
+    const response = await instagramHttp(request());
+    expect(response.status).toBe(403);
+    expect(m.hasAnyPermission).toHaveBeenCalledWith(expect.anything(), [['marketing', 'performance.comments']]);
+    expect(m.makeServiceClient).not.toHaveBeenCalled();
+    expect(m.comments).not.toHaveBeenCalled();
+  });
+
+  it('refuses a non-LinkedIn publication before the adapter', async () => {
+    m.publication = { ...m.publication, platform: 'instagram' };
+    const response = await instagramHttp(request());
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: 'This is not a LinkedIn post published by Wassel.' });
+    expect(m.comments).not.toHaveBeenCalled();
+  });
+
+  it('returns the live mapped comments with the existing post link and queued destination', async () => {
+    const response = await instagramHttp(request());
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      comments: [{ id: '7102976128625123328', text: 'Test comment', createdAt: '2023-08-31T11:31:15.980Z', from: 'member', hasImage: false, replies: 0 }],
+      total: 1,
+      ownPageName: 'Synthetic Page',
+      external_url: 'https://www.linkedin.com/posts/synthetic',
+    });
+    expect(m.comments).toHaveBeenCalledWith(urn, {
+      db: expect.anything(), referenceKey: `linkedin-comments:${publicationId}`, destination,
+    });
+  });
+
+  it('refuses a publication that was not sent through Wassel\'s own LinkedIn route', async () => {
+    m.job = { provider_id: urn, snapshot: { platform: 'linkedin', destination: { ...destination, bundle_account_id: 'external-account' } } };
+    const response = await instagramHttp(request());
+    expect(response.status).toBe(409);
+    expect(m.comments).not.toHaveBeenCalled();
+  });
+});

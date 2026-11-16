@@ -62,3 +62,135 @@ describe('LinkedIn organization organic adapter', () => {
     await expect(linkedinAdapter.publish(post, { referenceKey: post.referenceKey })).rejects.toBeInstanceOf(AdapterNotEnabled);
   });
 });
+
+
+const organizationCommentDocument = {
+  paging: { start: 0, count: 10, links: [], total: 1 },
+  elements: [{
+    actor: 'urn:li:organization:79988552',
+    commentsSummary: {
+      selectedComments: ['urn:li:comment:(urn:li:ugcPost:7096760097833439232,7102979086045638657)'],
+      totalFirstLevelComments: 1,
+      commentsState: 'OPEN',
+      aggregatedTotalComments: 1,
+    },
+    agent: 'urn:li:person:_74NULPy7d',
+    commentUrn: 'urn:li:comment:(urn:li:ugcPost:7096760097833439232,7102976128625123328)',
+    created: { actor: 'urn:li:organization:79988552', impersonator: 'urn:li:person:_74NULPy7d', time: 1693481475980 },
+    id: '7102976128625123328',
+    lastModified: { actor: 'urn:li:organization:79988552', impersonator: 'urn:li:person:_74NULPy7d', time: 1693481475980 },
+    message: { attributes: [], text: 'Test comment' },
+    object: 'urn:li:ugcPost:7096760097833439232',
+  }],
+};
+
+const memberCommentDocument = {
+  elements: [{
+    actor: 'urn:li:person:A8xe03Qt10',
+    commentUrn: 'urn:li:comment:(urn:li:activity:6631349431612559360,6636062862760562688)',
+    created: { actor: 'urn:li:person:A8xe03Qt10', time: 1582160678569 },
+    id: '6636062862760562688',
+    lastModified: { actor: 'urn:li:person:A8xe03Qt10', time: 1582160678569 },
+    likesSummary: {
+      aggregatedTotalLikes: 1,
+      selectedLikes: ['urn:li:like:(urn:li:person:A8xe03Qt10,urn:li:comment:(urn:li:activity:6631349431612559360,6636062862760562688))'],
+      likedByCurrentUser: true,
+      totalLikes: 1,
+    },
+    message: { attributes: [], text: 'Comment with comment-image media' },
+    content: [{ type: 'IMAGE', entity: { image: 'urn:li:image:C552CAQGu16obsGZENQ' } }],
+    object: 'urn:li:activity:6631349431612559360',
+  }],
+};
+
+describe('LinkedIn first-level post comments', () => {
+  const urn = 'urn:li:ugcPost:7096759617162018816';
+  function commentFixture(response = { status: 200, body: organizationCommentDocument }) {
+    const transport = vi.fn(async (_request: LinkedInTransportRequest) => response);
+    const resolveAccount = vi.fn(async () => ({ externalId: '79988552', token: 'synthetic-token' }));
+    const permit = vi.fn(async () => true);
+    const adapter = createLinkedInOrganicAdapter({ enabled: () => true, transport, resolveAccount, permit });
+    const ctx: SocialAdapterContext = {
+      referenceKey: 'comments-synthetic',
+      destination: { connection_id: '00000000-0000-4000-8000-000000000016', handle: 'Synthetic Page' },
+    };
+    return { adapter, transport, resolveAccount, permit, ctx };
+  }
+
+  it('requests the exact documented URL and maps the organization sample without provider URNs', async () => {
+    const f = commentFixture();
+    await expect(f.adapter.comments(urn, f.ctx)).resolves.toEqual({
+      comments: [{
+        id: '7102976128625123328', text: 'Test comment', createdAt: '2023-08-31T11:31:15.980Z',
+        from: 'own_page', hasImage: false, replies: 1,
+      }],
+      total: 1,
+      ownPageName: 'Synthetic Page',
+    });
+    expect(f.transport).toHaveBeenCalledOnce();
+    expect(f.transport.mock.calls[0]![0]).toMatchObject({
+      method: 'GET',
+      url: 'https://api.linkedin.com/rest/socialActions/urn%3Ali%3AugcPost%3A7096759617162018816/comments?start=0&count=50',
+    });
+    expect(JSON.stringify(await f.adapter.comments(urn, f.ctx))).not.toContain('urn:li:');
+  });
+
+  it('maps the documented member and image sample without exposing profile data', async () => {
+    const f = commentFixture({ status: 200, body: memberCommentDocument });
+    const result = await f.adapter.comments(urn, f.ctx);
+    expect(result).toEqual({
+      comments: [{
+        id: '6636062862760562688', text: 'Comment with comment-image media', createdAt: '2020-02-20T01:04:38.569Z',
+        from: 'member', hasImage: true, replies: 0,
+      }],
+      total: null,
+      ownPageName: 'Synthetic Page',
+    });
+    expect(JSON.stringify(result)).not.toContain('urn:li:person');
+    expect(JSON.stringify(result)).not.toContain('likes');
+  });
+
+  it('labels another organization or brand as another Page', async () => {
+    for (const actor of ['urn:li:organization:12345', 'urn:li:organizationBrand:12345']) {
+      const body = structuredClone(organizationCommentDocument);
+      body.elements[0]!.actor = actor;
+      const f = commentFixture({ status: 200, body });
+      await expect(f.adapter.comments(urn, f.ctx)).resolves.toMatchObject({ comments: [{ from: 'other_page' }] });
+    }
+  });
+
+  it('treats only this read\'s 404 as no comments yet', async () => {
+    const f = commentFixture({ status: 404, body: null });
+    await expect(f.adapter.comments(urn, f.ctx)).resolves.toEqual({ comments: [], total: 0, ownPageName: 'Synthetic Page' });
+    await expect(f.adapter.status(urn, f.ctx)).rejects.toThrow(/refused/);
+    expect(f.transport).toHaveBeenCalledTimes(2);
+  });
+
+  it('uses plain reconnect and unclear-answer errors', async () => {
+    const refused = commentFixture({ status: 403, body: { message: 'provider detail must not leak' } });
+    await expect(refused.adapter.comments(urn, refused.ctx)).rejects.toThrow('LinkedIn would not let Wassel read these comments. Reconnect the Page with comment-reading access, then try again.');
+    const unclear = commentFixture({ status: 500, body: null });
+    await expect(unclear.adapter.comments(urn, unclear.ctx)).rejects.toThrow('LinkedIn did not answer clearly. Try loading the comments again.');
+  });
+
+  it('does nothing while switched off and refuses an invalid URN before resolving an account', async () => {
+    const transport = vi.fn(async (_request: LinkedInTransportRequest) => ({ status: 200, body: memberCommentDocument }));
+    const resolveAccount = vi.fn(async () => ({ externalId: '79988552', token: 'synthetic-token' }));
+    const adapter = createLinkedInOrganicAdapter({ enabled: () => false, transport, resolveAccount, permit: async () => true });
+    await expect(adapter.comments(urn, { referenceKey: 'comments-off' })).rejects.toBeInstanceOf(AdapterNotEnabled);
+    expect(transport).not.toHaveBeenCalled();
+    expect(resolveAccount).not.toHaveBeenCalled();
+    const f = commentFixture();
+    await expect(f.adapter.comments('urn:li:comment:123', f.ctx)).rejects.toThrow(/valid post/);
+    expect(f.transport).not.toHaveBeenCalled();
+    expect(f.resolveAccount).not.toHaveBeenCalled();
+    await expect(linkedinAdapter.comments(urn, { referenceKey: 'comments-default-off' })).rejects.toBeInstanceOf(AdapterNotEnabled);
+  });
+
+  it('never calls the transport when the reviewed permit refuses the read', async () => {
+    const f = commentFixture();
+    f.permit.mockResolvedValueOnce(false);
+    await expect(f.adapter.comments(urn, f.ctx)).rejects.toThrow(/Reconnect the Page/);
+    expect(f.transport).not.toHaveBeenCalled();
+  });
+});

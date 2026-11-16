@@ -419,23 +419,32 @@
   align-items: stretch;
 }
 
-/* PhoneField: country picker beside the number box. */
+/* PhoneField: country picker beside the number box, about 1 : 2, when both fit. The number box never gets narrower
+   than a whole Saudi number («+966 050 000 1234»: about 180 px with its code and padding, 13 rem leaves room for wider
+   fonts); where the two do not fit side by side (a phone, a narrow column) the number takes its own full line under
+   the country instead of being cut (FORM-UI-360, A4). */
 .standard-phone-field {
-  display: grid;
-  grid-template-columns: minmax(150px, 1fr) minmax(0, 2fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--standard-space-8);
-  align-items: start;
+  align-items: flex-start;
   min-width: 0;
 }
 
 .standard-phone-field__country {
+  flex: 1 1 150px;
+  min-width: 0;
+}
+
+.standard-phone-field__number {
+  flex: 2 1 13rem;
   min-width: 0;
 }
 
 /* English country names are longer («Saudi Arabia»): a wider box, and a long name wraps between words instead of
    being cut off (forms UI-4, A4). */
-.standard-phone-field[dir="ltr"] {
-  grid-template-columns: minmax(184px, 1fr) minmax(0, 2fr);
+.standard-phone-field[dir="ltr"] .standard-phone-field__country {
+  flex-basis: 184px;
 }
 
 .standard-phone-field__country .standard-picker-trigger__value {

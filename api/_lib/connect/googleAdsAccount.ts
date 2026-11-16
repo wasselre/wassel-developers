@@ -48,7 +48,10 @@ export async function chooseGoogleAdsAccount(client: SupabaseClient, id: string,
 }
 
 export async function readdGoogleAdsAccount(client: SupabaseClient, id: string): Promise<void> {
-  const { error } = await client.rpc('app_google_ads_customer_readd', { p_connection: id });
+  const registryId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
+  const { error } = registryId
+    ? await client.rpc('app_google_ads_customer_readd', { p_connection: id })
+    : await client.rpc('app_google_ads_customer_readd_by_external_id', { p_customer: id });
   if (!error) return;
   const code = CODES.find(candidate => error.message?.includes(candidate));
   throw new GoogleAdsChoiceError(code ?? 'unavailable');

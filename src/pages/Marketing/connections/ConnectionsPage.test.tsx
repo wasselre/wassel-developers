@@ -95,6 +95,19 @@ describe('Connections page', () => {
     await act(async () => { f.renderer.unmount(); });
   });
 
+  it('explains the 30-day record retention before disconnect and under disconnected accounts', async () => {
+    state.canManage = true;
+    state.rows = [{ ...row('live', 'tiktok', 'connected'), mode: 'client_owned' }, row('old', 'tiktok', 'revoked')];
+    const f = await render();
+    const tiktok = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-tiktok');
+    const disconnect = tiktok.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('فصل الحساب'))[0]!;
+    await act(async () => { disconnect.props.onClick(); });
+    const text = textOf(f.renderer.root as unknown as Node);
+    expect(text).toContain('ويُحذف سجل الحساب من وصل نهائياً بعد 30 يوماً من الفصل.');
+    expect(text).toContain('يبقى الحساب المفصول هنا 30 يوماً ثم يُحذف سجله.');
+    await act(async () => { f.renderer.unmount(); });
+  });
+
   it('offers only one main Connect button and reads the platform answer once', async () => {
     state.canManage = true;
     state.rows = [];

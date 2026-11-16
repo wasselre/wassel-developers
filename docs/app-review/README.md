@@ -22,7 +22,7 @@ Everything not in this table is Claude's work.
 | Meta | Add a card to Wassel's test ad account in Meta; say yes with an amount for any spend test. | Before M-R6 | Turn-on recording |
 | Meta | Answer Data Handling Questions 4 to 6 (legal entity, national security requests, public-authority policies). | Before submitting | Meta App Review |
 | Meta | Confirm two wordings in [meta.md](meta.md) section 4: Wassel staff see client data only for support, and Meta data is not used for AI training. | Before submitting | Meta App Review |
-| Meta | Apply the built 30-day purge migration `20261112301800` with the next migration release, then confirm the daily job before using the retention answer ([meta.md](meta.md) section 7). | Next migration release, before submitting | A truthful data-use answer |
+| Meta | Apply the built purge migration `20261112302100` with the next migration release, then confirm the nightly job before answering that records are deleted within 30 days of disconnect; if a campaign on that account still holds wallet money, the night after it closes ([meta.md](meta.md) section 7). | Next migration release, before submitting | A truthful data-use answer |
 | Meta | Accept the Platform Onboarding Terms when Claude asks. | At submission | Meta App Review |
 | Google | Sign in to Hostinger for the Search Console DNS record, and to Google for G-R1. | Before brand verification; G-R1 | Brand verification, Basic access, OAuth verification |
 | Google | Pay for a paid billing tier, only if Google refuses Basic on the current billing. | If asked | Basic access |

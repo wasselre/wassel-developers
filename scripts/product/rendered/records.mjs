@@ -8,7 +8,8 @@
  * to another origin, /api or /rest, and the key flows (search kept by the browser's Back with focus on the row, the
  * record's title takes focus, every field type on its piece, a save returns to the list, a refused save is shown in
  * view and keeps the typing, a missing required field, a refused inline save, deleting says it cannot be undone, the
- * view editor, the files panel, the marketing tab, the listing message, view-only access, the states). Exits 1 on
+ * view editor, the files panel, the marketing tab, the listing message, view-only access, the states, a client's
+ * whole mobile number in its phone box, FORM-UI-360). Exits 1 on
  * failure. RECORDS_PHONE_WIDTH (or DESIGN_PHONE_WIDTH) tries a narrower phone (e.g. 360); DESIGN_CPU_THROTTLE=6 slows
  * the CPU as a slow CI machine would.
  */
@@ -890,6 +891,53 @@ async function checkLinkedHold(page, origin, width, lang) {
  * description, the hold pop-up, a one-record bulk result and the record page's held «حذف» all lead with the counts
  * per type instead («ترتبط به: المتابعات (1)، المكالمات (1).», "Linked to it: Follow-ups (1), Phone Calls (1).").
  */
+/**
+ * FORM-UI-360: a client's record form (the generic form `?generic=1` opens) shows the whole mobile number at every
+ * width: «+966 050 000 0003», left to right inside Arabic, nothing cut, the country picker beside it on a computer
+ * and above it where the two do not fit side by side.
+ */
+async function checkPhoneValue(page, origin, width, lang) {
+  const label = `records-phone-value-${width}-${lang}`;
+  await open(page, origin, width, `?list=clients&start=unlinked${lang === 'en' ? '&lang=en' : ''}`);
+  const input = page.locator('[data-field-type="phone"] .standard-phone-field__number input').first();
+  try { await input.waitFor({ state: 'visible' }); } catch { throw new Error(`${label}: the client's form has no standard phone box`); }
+  const facts = await input.evaluate((el) => {
+    const field = el.closest('.standard-phone-field');
+    const box = el.closest('.standard-field__box').getBoundingClientRect();
+    const code = field.querySelector('.standard-phone-field__code');
+    const codeRect = code?.getBoundingClientRect();
+    const input = el.getBoundingClientRect();
+    const country = field.querySelector('.standard-phone-field__country').getBoundingClientRect();
+    return {
+      value: el.value,
+      code: code?.textContent?.trim() ?? '',
+      cut: el.scrollWidth - el.clientWidth,
+      codeCut: code ? code.scrollWidth - code.clientWidth : 0,
+      inputDir: getComputedStyle(el).direction,
+      groupDir: el.closest('.standard-field__group')?.getAttribute('dir') ?? null,
+      codeBeforeDigits: Boolean(codeRect) && codeRect.right <= input.left + 1,
+      box: { left: box.left, right: box.right, width: box.width, top: box.top },
+      country: { top: country.top, bottom: country.bottom },
+      viewport: window.innerWidth,
+      page: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
+    };
+  });
+  if (facts.code !== '+966') throw new Error(`${label}: the country code reads «${facts.code}», expected «+966»`);
+  if (!/^0\d{2} \d{3} \d{4}$/.test(facts.value)) throw new Error(`${label}: the number reads «${facts.value}», expected a whole Saudi mobile («050 000 0003»)`);
+  if (facts.cut > 1) throw new Error(`${label}: the number «${facts.code} ${facts.value}» is cut by ${facts.cut}px in a ${Math.round(facts.box.width)}px box (FORM-UI-360)`);
+  if (facts.codeCut > 1) throw new Error(`${label}: the country code is cut by ${facts.codeCut}px`);
+  if (facts.inputDir !== 'ltr' || facts.groupDir !== 'ltr' || !facts.codeBeforeDigits) {
+    throw new Error(`${label}: the number is not one left-to-right group (input ${facts.inputDir}, group ${facts.groupDir}, code before digits ${facts.codeBeforeDigits})`);
+  }
+  if (facts.box.left < -1 || facts.box.right > facts.viewport + 1) throw new Error(`${label}: the number box runs past the screen (${Math.round(facts.box.left)}..${Math.round(facts.box.right)} of ${facts.viewport})`);
+  if (facts.page > facts.viewport) throw new Error(`${label}: no-sideways-scroll ${facts.page} > ${facts.viewport}`);
+  // A computer keeps the country beside the number; a phone puts the number on its own line under it.
+  const beside = Math.abs(facts.box.top - facts.country.top) < 2;
+  if (!isPhone(width) && !beside) throw new Error(`${label}: the country picker is not beside the number on a computer`);
+  if (!beside && facts.box.top < facts.country.bottom - 1) throw new Error(`${label}: the number box overlaps the country picker`);
+  return `«${facts.code} ${facts.value}» whole in a ${Math.round(facts.box.width)}px box, ${beside ? 'beside' : 'under'} the country`;
+}
+
 async function checkSelfNamedHold(page, origin, width, lang) {
   const label = `records-self-named-hold-${width}-${lang}`;
   const en = lang === 'en';
@@ -1107,6 +1155,7 @@ async function main() {
       await checkNoDeletePermission(page, server.origin, width);
       for (const lang of ['ar', 'en']) await checkLinkedHold(page, server.origin, width, lang);
       for (const lang of ['ar', 'en']) await checkSelfNamedHold(page, server.origin, width, lang);
+      for (const lang of ['ar', 'en']) console.log(`ok records-phone-value-${width}-${lang}: ${await checkPhoneValue(page, server.origin, width, lang)}`);
       for (const lang of ['ar', 'en']) await checkUnitsTabDelete(page, server.origin, width, lang);
       for (const status of Object.keys(STATES)) await checkStatus(page, server.origin, width, status);
     }

@@ -11,6 +11,8 @@
  *     sign out and language are not in it but in the account sheet, which works;
  *   - the section bar never scrolls sideways: every tab shows on a computer, at most three plus «المزيد» on a phone,
  *     the open one always shown and marked; «المزيد» opens the rest and a pick opens that section;
+ *   - at 320 and 350 px as well, whatever DESIGN_PHONE_WIDTH is, every workspace bar stays inside the screen with
+ *     nothing cut and 44×44 taps, and the page never scrolls sideways (DS-SHELL-350);
  *   - every control in the bar and the section bar is at least 44×44 on a phone and 40 px tall on a computer; text
  *     contrast is at least 4.5:1 (3:1 at 24 px); nothing in them is cut off; the page never scrolls sideways;
  *   - the Sales simple view says when it leaves a section out and offers the full view (UI-SI-11);
@@ -753,6 +755,36 @@ async function checkSimpleViewNotice(browser, [width, height], lang) {
   return label;
 }
 
+/**
+ * DS-SHELL-350: the narrowest phones, whatever DESIGN_PHONE_WIDTH is. On every workspace bar at 320 and 350 px the page
+ * never scrolls sideways, nothing in the top bar or the section bar is drawn past either edge of the screen or cut,
+ * and every tap there stays 44×44 (P6.3, A4, B3.2).
+ */
+const NARROW_WIDTHS = [320, 350].filter((width) => width !== PHONE_WIDTH);
+
+async function checkNarrowBar(browser, { screen }, width, lang) {
+  const label = `narrow bar ${screen} ${width} ${lang}`;
+  const opened = await openPage(browser, width, 844, `screen=${screen}${lang === 'en' ? '&lang=en' : ''}`);
+  const { page } = opened;
+  const facts = await page.evaluate(() => {
+    const strip = document.querySelector('.shell-tabs')?.getBoundingClientRect();
+    return {
+      page: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
+      viewport: window.innerWidth,
+      strip: strip ? { left: strip.left, right: strip.right } : null,
+    };
+  });
+  if (!facts.strip) throw new Error(`${label}: no section bar`);
+  if (facts.page > facts.viewport) throw new Error(`${label}: no-sideways-scroll ${facts.page} > ${facts.viewport}`);
+  if (facts.strip.left < -1 || facts.strip.right > facts.viewport + 1) {
+    throw new Error(`${label}: the section bar runs past the screen (${Math.round(facts.strip.left)}..${Math.round(facts.strip.right)} of ${facts.viewport})`);
+  }
+  await nothingCut(page, '.shell-bar, .shell-tabs', label);
+  await tapSizes(page, '.shell-tabs', true, label);
+  await close(opened, label);
+  return label;
+}
+
 let server = null;
 let browser = null;
 const passed = [];
@@ -773,12 +805,17 @@ try {
     for (const size of SIZES) passed.push(await checkSimpleViewNotice(browser, size, lang));
     for (const size of SIZES) passed.push(await checkRecordGuard(browser, size, lang));
   }
+  for (const item of SCREENS.filter((screen) => screen.tabs)) {
+    for (const width of NARROW_WIDTHS) {
+      for (const lang of LANGS) passed.push(await checkNarrowBar(browser, item, width, lang));
+    }
+  }
   passed.push(await checkNoMenuRow(browser));
   for (const size of [[1366, 768], [1280, 800], [PHONE_WIDTH, 844]]) {
     for (const lang of LANGS) passed.push(await checkFullHeight(browser, size, lang));
   }
   if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
-  console.log(`Shell rendered check passed (${passed.length} checks at ${PHONE_WIDTH} and 1366, ar and en).`);
+  console.log(`Shell rendered check passed (${passed.length} checks at ${PHONE_WIDTH} and 1366, the section bars also at ${NARROW_WIDTHS.join(' and ') || 'no narrower width'}, ar and en).`);
 } catch (error) {
   console.error(`FAIL shell rendered check: ${error instanceof Error ? error.message : error}`);
   if (process.env.DESIGN_DEBUG) console.error(error);

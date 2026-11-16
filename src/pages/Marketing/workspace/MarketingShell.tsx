@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { RefreshCw, Settings2 } from 'lucide-react';
+import { ChevronDown, LayoutGrid, RefreshCw, Settings2 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useAccessStore, useHas } from '@/lib/access/useAccess';
 import { DEFAULT_AD_SETTINGS } from '@/lib/metaConnection/adSettings';
@@ -11,12 +11,14 @@ import type { MetaConnectionStatus } from '@/lib/metaConnection/types';
 import { loadMarketing, marketingAction, type WorkspaceData } from '@/lib/marketingOS/app';
 import { loadInstagram, type InstagramConnection } from '@/lib/marketingOS/instagram';
 import { WorkspaceSectionBar } from '@/components/layout/WorkspaceFrame';
+import { Overlay } from '@/components/ui/standard/Overlay';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import type { MyAccess } from '@/lib/access/types';
 import { Studio, ErrorNotice, type StudioShellApi } from '../StudioWorkspace';
 import { settingsVisible } from '../sections';
 import { liveWorkspaceApi, type Freshness, type WorkspaceApi } from './api';
 import { Workspace } from './context';
-import { linkOfPath, tabDestination, tabOfPath, visibleLinks, visibleTabs, WORKSPACE_TABS } from './nav';
+import { linkOfPath, tabDestination, tabOfPath, visibleLinks, visibleTabs, WORKSPACE_TABS, type WorkspaceLink, type WorkspaceTab } from './nav';
 import '../studio.css';
 import '../sectionPages.css';
 import './workspace.css';
@@ -108,15 +110,12 @@ export default function MarketingShell({ shell = liveShell, api = liveWorkspaceA
   return (
     <div className="app-marketing mw" dir={ar ? 'rtl' : 'ltr'}>
       <div className="mw-bar">
-        {/* MW-TABS: the workspace's six sections. On a phone the shared section bar's segmented track (the items that fit,
-            at most three, plus «المزيد» opening the rest in a sheet, the open one always in the track: P6.1, P6.3, A4);
-            on a computer the row of all six with icons, wrapping, its open item an earth fill so it never reads as the
-            sand-filled section strip under it. */}
+        {/* MW-TABS: the workspace's six sections. On a phone one section picker (the open section and ▾) that opens them
+            in a sheet, so the section strip under it is the only segmented row on the screen (MB-UI-2, MB-BW-1, P6.4).
+            On a computer all six in a white track, the open one sand with an earth ring; the strip under it is a bare
+            row with plain sand, and neither is an earth fill, which is the main button's alone (MB-UI-1, P1.2, B1.3). */}
         {narrow ? (
-          <div className="mw-tabs-phone">
-            <WorkspaceSectionBar label={text('أقسام التسويق', 'Marketing sections')} active={tab?.key}
-              tabs={tabs.map((tabItem) => ({ key: tabItem.key, label: text(tabItem.ar, tabItem.en), href: href(tabDestination(tabItem, me)), icon: tabItem.Icon }))} />
-          </div>
+          <SectionPicker tabs={tabs} open={tab} openLink={link} me={me} accessReady={accessReady} text={text} href={href} />
         ) : (
           <nav className="app-tabs mw-tabs tab-row" aria-label={text('أقسام التسويق', 'Marketing sections')}>
             {tabs.map((tabItem) => {
@@ -126,7 +125,7 @@ export default function MarketingShell({ shell = liveShell, api = liveWorkspaceA
               // /m/content and stays open on /m/studio.
               return <Link key={key} to={href(tabDestination(tabItem, me))} aria-current={current ? 'page' : undefined}
                 className={`app-tab${current ? ' active' : ''}`}>
-                <Icon size={17} aria-hidden />
+                <Icon size={20} aria-hidden />
                 {text(a, en)}
               </Link>;
             })}
@@ -182,6 +181,64 @@ export default function MarketingShell({ shell = liveShell, api = liveWorkspaceA
           </CostReportApiContext.Provider>
         </Studio.Provider>
       )}
+    </div>
+  );
+}
+
+const LIBRARY = '/m/library';
+
+/**
+ * The phone's section picker (MB-UI-2, MB-BW-1): one 44 px button with the open section's icon, its name and ▾, named
+ * «القسم: الاستوديو» for screen readers. It opens the standard sheet (Escape closes it and focus returns to the button)
+ * listing the six sections with their icons and the open one marked, and «مواد تسويقية» under الاستوديو, so the
+ * library is two taps from anywhere (MB-BW-2).
+ */
+function SectionPicker({ tabs, open, openLink, me, accessReady, text, href }: {
+  tabs: WorkspaceTab[];
+  open: WorkspaceTab | undefined;
+  openLink: WorkspaceLink | undefined;
+  me: MyAccess | null;
+  accessReady: boolean;
+  text: (a: string, e: string) => string;
+  href: (path: string) => string;
+}) {
+  const [sheet, setSheet] = useState(false);
+  const name = open ? text(open.ar, open.en) : text('الأقسام', 'Sections');
+  const Icon = open?.Icon ?? LayoutGrid;
+  const onLibrary = openLink?.to === LIBRARY;
+  return (
+    <div className="mw-picker-row">
+      <button type="button" className="mw-picker" aria-haspopup="dialog" aria-expanded={sheet}
+        aria-label={text(`القسم: ${name}`, `Section: ${name}`)} onClick={() => setSheet(true)}>
+        <Icon size={20} className="mw-picker__icon" aria-hidden="true" />
+        <span>{name}</span>
+        <ChevronDown size={20} className="mw-picker__chevron" aria-hidden="true" />
+      </button>
+      <Overlay open={sheet} onClose={() => setSheet(false)} title={text('أقسام التسويق', 'Marketing sections')} phonePresentation="sheet">
+        <ul className="shell-tabs__sheet mw-picker__sheet" aria-label={text('أقسام التسويق', 'Marketing sections')}>
+          {tabs.map((item) => {
+            const current = open?.key === item.key && !onLibrary;
+            const library = item.key === 'studio'
+              ? (accessReady ? visibleLinks(item, me) : item.links).find((l) => l.to === LIBRARY)
+              : undefined;
+            return (
+              <li key={item.key}>
+                <Link className={`shell-tabs__sheet-item${current ? ' shell-tabs__sheet-item--current' : ''}`}
+                  to={href(tabDestination(item, me))} aria-current={current ? 'page' : undefined} onClick={() => setSheet(false)}>
+                  <item.Icon size={20} className="shell-tabs__icon" aria-hidden="true" />
+                  <span>{text(item.ar, item.en)}</span>
+                </Link>
+                {library && (
+                  <Link className={`shell-tabs__sheet-item mw-picker__sub${onLibrary ? ' shell-tabs__sheet-item--current' : ''}`}
+                    to={href(library.to)} aria-current={onLibrary ? 'page' : undefined} onClick={() => setSheet(false)}>
+                    <span>{text(library.ar, library.en)}</span>
+                  </Link>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </Overlay>
     </div>
   );
 }

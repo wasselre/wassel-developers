@@ -10,10 +10,42 @@
 
 .mw-bar { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .mw-tabs { flex: 1 1 520px; }
-/* On a phone the top bar is the shared section bar (WorkspaceFrame.tsx) on a line of its own above the actions. */
-.mw-tabs-phone { flex: 1 1 100%; min-width: 0; }
-.mw-tabs-phone .shell-tabs { margin-bottom: 0; }
-.mw-tabs .app-tab { flex: 0 1 auto; padding: 10px 14px; gap: 8px; white-space: nowrap; }
+/*
+ * MB-UI-1: the computer's top bar is the workspace level: a white track with icons, items 16/700 and 40 px, the open one
+ * sand with a 1.5 px earth ring, as the phone's segmented tabs mark theirs. The section strip under it is a bare row
+ * with plain sand (WorkspaceFrame), so the two levels differ, and neither is an earth fill, which belongs to the main
+ * button alone (P1.2, B1.2, B1.3, B3.2, B5.1).
+ */
+.mw .mw-tabs { padding: 4px; gap: 4px; border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-12); box-shadow: none; }
+.mw .mw-tabs .app-tab {
+  flex: 0 1 auto; min-height: var(--standard-tap-computer); padding: 0 var(--standard-space-12); gap: var(--standard-space-8);
+  border-radius: var(--standard-space-8); white-space: nowrap; font-family: var(--standard-font-family);
+  font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); line-height: var(--standard-line-interface);
+  color: var(--standard-earth); background: transparent;
+}
+.mw .mw-tabs .app-tab svg { flex: 0 0 auto; width: 20px; height: 20px; color: var(--standard-copper); }
+.mw .mw-tabs .app-tab:not(.active):hover { background: transparent; color: var(--standard-shade); }
+.mw .mw-tabs .app-tab.active { background: var(--standard-sand); box-shadow: inset 0 0 0 1.5px var(--standard-earth); color: var(--standard-shade); }
+.mw .mw-tabs .app-tab:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
+/*
+ * MB-UI-2: on a phone the six sections are one picker (the open one and ▾) on its own line, not a tab row, so the section
+ * strip under it is the screen's only segmented row (P6.4). It opens the standard sheet; «مواد تسويقية» sits under
+ * الاستوديو there, indented (MB-BW-2).
+ */
+.mw-picker-row { flex: 1 1 100%; min-width: 0; display: flex; }
+.mw-picker {
+  display: inline-flex; align-items: center; gap: var(--standard-space-8); max-width: 100%; min-height: var(--standard-tap-phone);
+  min-width: var(--standard-tap-phone); padding: 0 var(--standard-space-12); border: 0; border-radius: var(--standard-radius-12);
+  background: transparent; color: var(--standard-shade); font-family: var(--standard-font-family);
+  font-size: 18px; font-weight: 800; line-height: var(--standard-line-interface); cursor: pointer;
+}
+.mw-picker span { min-width: 0; overflow-wrap: anywhere; text-align: start; }
+.mw-picker__icon { flex: 0 0 auto; color: var(--standard-copper); }
+.mw-picker__chevron { flex: 0 0 auto; color: var(--standard-earth); }
+.mw-picker:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
+.mw-picker__sheet li { display: flex; flex-direction: column; gap: var(--standard-space-8); }
+.mw-picker__sheet .shell-tabs__sheet-item--current { background: var(--standard-sand); box-shadow: inset 0 0 0 1.5px var(--standard-earth); color: var(--standard-shade); }
+.mw-picker__sheet .mw-picker__sub { width: auto; margin-inline-start: var(--standard-space-32); font-weight: var(--standard-weight-bold); }
 .mw-bar-actions { display: flex; gap: 8px; align-items: center; }
 .mw-project { display: flex; gap: 6px; align-items: center; font-weight: 600; color: var(--app-earth); }
 .mw-project select { min-width: 160px; padding: 8px 10px; border: 1px solid var(--app-line); border-radius: 10px; background: #fff; }

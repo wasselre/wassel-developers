@@ -4,9 +4,10 @@
  * workspace's top bar on marketing-workspace-preview.html, every /m page inside the real MarketingShell).
  * Starts its own Vite on a free port bound to 127.0.0.1 and checks, in Arabic and English:
  *   - the workspace's top bar (الرئيسية … النتائج) at 320, 350, 360, 390 (and DESIGN_PHONE_WIDTH) and 1366 px with
- *     Home, Ads and Results open: on a phone the standard track (the items that fit + «المزيد» opening a sheet), the
- *     open item on screen and marked, nothing cut, 44×44 taps, no row that scrolls; on a computer all six, 40 px,
- *     the open one not the strip's sand fill (MW-TABS; P6.1, P6.3, A4, B3.2);
+ *     Home, Ads, Results and Studio (/m/studio, /m/content) open: on a phone one section picker («الاستوديو ▾») whose
+ *     sheet holds the six sections and «مواد تسويقية», the strip the only segmented track and its «المزيد» the only
+ *     one; on a computer all six in a white track, 16/700 and 40 px, the open one sand with an earth ring and no
+ *     earth fill but the main button (MW-TABS, MB-UI-1, MB-UI-2, MB-BW-1, MB-BW-2; P1.2, P6.3, P6.4, A4, B3.2);
  *   - Paid ads (/m/campaigns) at 390×844, 350×844 (40 px of slack for wider fonts) and 1366×900: the page never
  *     scrolls sideways and nothing is drawn past the screen, with Meta's numbers and with the notices; every header
  *     action and every tab sits inside its own row (A4, F7); the three notices and the tab track are earth on sand,
@@ -265,19 +266,28 @@ async function checkWorkspacePostResults(page, origin, lang) {
 }
 
 /**
- * MW-TABS: the workspace's top bar (الرئيسية … النتائج, above the section strip). On a phone it is the standard
- * segmented track: the items that fit plus «المزيد» opening the rest in a sheet, the open item always on screen and
- * marked, nothing cut, 44×44 taps and no row that scrolls (P6.1, P6.3, A4, B3.2). A pick from the sheet opens that
- * item and puts it in the track. On a computer all six show, 40 px tall, and the open one is not the sand fill of
- * the strip's open section, so the two rows never look the same.
+ * MW-TABS: the workspace's six sections (الرئيسية … النتائج) above the section strip.
+ *  - Phone (MB-UI-2, MB-BW-1, MB-BW-2): one section picker, a 44 px button with the open section's name and ▾, named
+ *    «القسم: …», never a tab row: the page has exactly one segmented track (the section strip, where the open section
+ *    has one) and one «المزيد» at most, the strip's. The picker opens the standard sheet with the six sections and
+ *    «مواد تسويقية», the open one marked; Escape closes it and focus returns to the picker; a pick opens that section.
+ *  - Computer (MB-UI-1): all six in a white track, 16/700 and 40 px, the open one sand with a 1.5 px earth ring, never an
+ *    earth fill; on the whole screen nothing but the main button is filled earth (P1.2, B1.3).
+ *  - Everywhere: nothing cut, no row that scrolls, the page never scrolls sideways (P6.3, A4, F7).
  */
 const TOP = {
-  ar: { label: 'أقسام التسويق', items: ['الرئيسية', 'المشاريع', 'الاستوديو', 'السوشال', 'الإعلانات', 'النتائج'] },
-  en: { label: 'Marketing sections', items: ['Home', 'Projects', 'Studio', 'Social', 'Ads', 'Results'] },
+  ar: { label: 'أقسام التسويق', items: ['الرئيسية', 'المشاريع', 'الاستوديو', 'السوشال', 'الإعلانات', 'النتائج'], library: 'مواد تسويقية', name: (n) => `القسم: ${n}`, more: 'المزيد' },
+  en: { label: 'Marketing sections', items: ['Home', 'Projects', 'Studio', 'Social', 'Ads', 'Results'], library: 'Marketing material', name: (n) => `Section: ${n}`, more: 'More' },
 };
-const TOP_PAGES = [{ hash: '/m', open: 0 }, { hash: '/m/campaigns', open: 4 }, { hash: '/m/results', open: 5 }];
+const TOP_PAGES = [
+  { hash: '/m', open: 0 }, { hash: '/m/campaigns', open: 4 }, { hash: '/m/results', open: 5 },
+  { hash: '/m/studio', open: 2 }, { hash: '/m/content', open: 2 },
+];
 // The workspace preview mounts every /m page inside the real MarketingShell (marketing-preview.html only the Studio).
 const WORKSPACE_PREVIEW = '/marketing-workspace-preview.html';
+const EARTH_FILL = 'rgb(107, 66, 38)';
+// The main button's classes in this workspace (the standard Button and the older Studio button).
+const MAIN_BUTTON = '.standard-button--main, .app-btn.primary';
 
 async function openWorkspace(page, origin, width, lang, hash) {
   await page.setViewportSize({ width, height: width >= 768 ? 900 : 844 });
@@ -288,33 +298,36 @@ async function openWorkspace(page, origin, width, lang, hash) {
   await page.evaluate(() => document.fonts.ready);
 }
 
-function readTopBar(page, name) {
-  return page.evaluate((name) => {
-    const nav = [...document.querySelectorAll('.mw-bar nav')].find((n) => n.getAttribute('aria-label') === name);
-    if (!nav) return null;
+/** The page's tab-like rows and «المزيد» buttons, the picker, the computer bar, and every earth fill on the screen. */
+function readTop(page, words) {
+  return page.evaluate(({ label, more, mainButton, earth }) => {
     const vw = window.innerWidth;
     const shown = (e) => { const b = e.getBoundingClientRect(); const s = getComputedStyle(e); return b.width > 0 && b.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
-    const items = [...nav.querySelectorAll('a, button')].filter(shown).map((e) => {
-      const b = e.getBoundingClientRect();
-      const text = [...e.querySelectorAll('span')].find((s) => s.textContent.trim()) ?? e;
-      return {
-        text: e.textContent.trim(), more: e.tagName === 'BUTTON',
-        current: e.getAttribute('aria-current') === 'page' || e.classList.contains('active'),
-        width: b.width, height: b.height, left: b.left, right: b.right,
-        cut: e.scrollWidth > e.clientWidth + 1 || text.scrollWidth > text.clientWidth + 1 || b.left < -1 || b.right > vw + 1,
-        background: getComputedStyle(e).backgroundColor,
-      };
-    });
-    // A row that scrolls inside itself: the bar or anything in it wider than its own box while it clips or scrolls.
-    const scrolls = [nav, ...nav.querySelectorAll('*')].filter((e) => getComputedStyle(e).overflowX !== 'visible' && e.scrollWidth > e.clientWidth + 1)
-      .map((e) => `${e.tagName.toLowerCase()}.${String(e.className).split(' ')[0]} ${e.scrollWidth}/${e.clientWidth}`);
-    const strip = document.querySelector('.mw-links .shell-tabs__tab--current');
+    const box = (e) => { const b = e.getBoundingClientRect(); return { width: b.width, height: b.height, left: b.left, right: b.right }; };
+    const cut = (e) => { const b = e.getBoundingClientRect(); return e.scrollWidth > e.clientWidth + 1 || b.left < -1 || b.right > vw + 1; };
+    const root = document.querySelector('.mw');
+    // A segmented track in the workspace's navigation (the top bar and the strip): the shared section bar's list, or
+    // any nav or tablist row in the top bar. A page's own one sub-view switch under the strip is not navigation.
+    const tracks = [...root.querySelectorAll('.mw-bar .shell-tabs__list, .mw-links .shell-tabs__list, .mw-bar nav, .mw-bar [role="tablist"]')].filter(shown)
+      .map((e) => ({ where: e.closest('.mw-links') ? 'strip' : e.closest('.mw-bar') ? 'top' : 'page', text: e.textContent.trim().replace(/\s+/g, ' ').slice(0, 60) }));
+    const mores = [...root.querySelectorAll('button, a')].filter(shown).filter((e) => e.textContent.trim() === more)
+      .map((e) => (e.closest('.mw-links') ? 'strip' : e.closest('.mw-bar') ? 'top' : 'page'));
+    const picker = [...root.querySelectorAll('.mw-bar button[aria-haspopup="dialog"]')].find(shown);
+    const nav = [...root.querySelectorAll('.mw-bar nav')].find((n) => n.getAttribute('aria-label') === label && shown(n));
+    const items = nav ? [...nav.querySelectorAll('a')].filter(shown).map((e) => {
+      const s = getComputedStyle(e);
+      return { text: e.textContent.trim(), current: e.getAttribute('aria-current') === 'page', ...box(e), cut: cut(e), background: s.backgroundColor, ring: s.boxShadow, font: parseFloat(s.fontSize), weight: Number(s.fontWeight) };
+    }) : [];
+    const scrolls = nav ? [nav, ...nav.querySelectorAll('*')].filter((e) => getComputedStyle(e).overflowX !== 'visible' && e.scrollWidth > e.clientWidth + 1).map((e) => `${e.tagName.toLowerCase()} ${e.scrollWidth}/${e.clientWidth}`) : [];
+    const earthFills = [...document.querySelectorAll('#root *')].filter((e) => shown(e) && !e.closest('[data-testid="preview-bar"]')
+      && getComputedStyle(e).backgroundColor === earth && !e.matches(mainButton) && !e.closest(mainButton))
+      .map((e) => `${e.tagName.toLowerCase()}.${String(e.className).split(' ').filter(Boolean).join('.')} «${e.textContent.trim().slice(0, 24)}»`);
     return {
-      items, scrolls,
-      stripOpen: strip ? getComputedStyle(strip).backgroundColor : null,
+      tracks, mores, nav: Boolean(nav), items, scrolls, earthFills,
+      picker: picker ? { name: picker.getAttribute('aria-label'), text: picker.textContent.trim(), ...box(picker), cut: cut(picker), chevron: picker.querySelectorAll('svg').length } : null,
       page: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), viewport: vw,
     };
-  }, name);
+  }, { label: words.label, more: words.more, mainButton: MAIN_BUTTON, earth: EARTH_FILL });
 }
 
 async function checkTopBar(page, origin, width, lang, spec) {
@@ -323,56 +336,78 @@ async function checkTopBar(page, origin, width, lang, spec) {
   const words = TOP[lang];
   const want = words.items[spec.open];
   await openWorkspace(page, origin, width, lang, spec.hash);
-  await page.locator('.mw-bar nav').first().waitFor({ state: 'visible' });
-  // A phone bar measures itself before it settles at this width.
-  await page.waitForFunction(() => !document.querySelector('.mw-bar .shell-tabs--measuring'), undefined, { timeout: 15000 });
+  await page.locator('.mw-bar').first().waitFor({ state: 'visible' });
+  // The strip measures itself before it settles at this width.
+  await page.waitForFunction(() => !document.querySelector('.mw .shell-tabs--measuring'), undefined, { timeout: 15000 });
   await settle(page, label);
-  const bar = await readTopBar(page, words.label);
-  if (!bar) throw new Error(`${label}: no top bar named «${words.label}»`);
+  const top = await readTop(page, words);
   const problems = [];
-  const tabs = bar.items.filter((i) => !i.more);
-  const more = bar.items.find((i) => i.more);
-  const openItem = tabs.find((i) => i.current);
-  if (openItem?.text !== want) problems.push(`the open item is «${openItem?.text ?? 'nothing'}», not «${want}» on screen`);
-  const cut = bar.items.filter((i) => i.cut);
-  if (cut.length) problems.push(`cut or past the screen: ${cut.map((i) => `«${i.text}» ${Math.round(i.left)}..${Math.round(i.right)}`).join(', ')}`);
-  if (bar.scrolls.length) problems.push(`the row scrolls inside itself: ${bar.scrolls.join(', ')}`);
-  const small = bar.items.filter((i) => i.height + 0.5 < (phone ? 44 : 40) || (phone && i.width + 0.5 < 44));
-  if (small.length) problems.push(`taps under ${phone ? '44×44' : '40 px'}: ${small.map((i) => `«${i.text}» ${Math.round(i.width)}x${Math.round(i.height)}`).join(', ')}`);
-  if (bar.page > bar.viewport) problems.push(`the page scrolls sideways ${bar.page} > ${bar.viewport}`);
-  let sheetItems = [];
+  if (top.page > top.viewport) problems.push(`the page scrolls sideways ${top.page} > ${top.viewport}`);
+  let sheetNames = [];
   if (phone) {
-    // P6.1: at most three beside «المزيد»; whatever is not in the track is in the sheet, each item once.
-    if (tabs.length > 3) problems.push(`${tabs.length} items in the phone track, more than 3`);
-    if (tabs.length < words.items.length && !more) problems.push(`only ${tabs.length} of ${words.items.length} items and no «المزيد»`);
-    if (more && !problems.length) {
-      await page.locator('.mw-bar .shell-tabs__more').click();
+    // One segmented track at most, the strip's; one «المزيد» at most, the strip's (MB-BW-1).
+    const notStrip = top.tracks.filter((t) => t.where !== 'strip');
+    if (notStrip.length || top.tracks.length > 1) problems.push(`${top.tracks.length} segmented tracks (${top.tracks.map((t) => `${t.where} «${t.text}»`).join(' | ')}), expected the strip's alone`);
+    if (top.mores.length > 1 || top.mores.some((w) => w !== 'strip')) problems.push(`«${words.more}» ${top.mores.length}× (${top.mores.join(', ')}), expected the strip's alone`);
+    const p = top.picker;
+    if (!p) problems.push('no section picker in the top bar');
+    else {
+      if (p.name !== words.name(want)) problems.push(`the picker is named «${p.name}», not «${words.name(want)}»`);
+      if (!p.text.includes(want)) problems.push(`the picker shows «${p.text}», not «${want}»`);
+      if (p.chevron < 2) problems.push('the picker has no icon and ▾');
+      if (p.height + 0.5 < 44 || p.width + 0.5 < 44) problems.push(`the picker is ${Math.round(p.width)}x${Math.round(p.height)}, under 44×44`);
+      if (p.cut) problems.push('the picker is cut');
+    }
+    if (p && !problems.length) {
+      const button = page.locator('.mw-bar button[aria-haspopup="dialog"]');
+      await button.click();
       const sheet = page.getByRole('dialog');
       await sheet.waitFor({ state: 'visible' });
-      sheetItems = (await sheet.locator('a').allTextContents()).map((t) => t.trim());
-      const all = [...tabs.map((i) => i.text), ...sheetItems];
-      if ([...all].sort().join('|') !== [...words.items].sort().join('|')) problems.push(`track + sheet hold «${all.join(' | ')}», not each of the six once`);
-      // A pick from the sheet opens that item and the track then shows it, marked.
-      const pick = sheetItems[sheetItems.length - 1];
-      if (pick) {
-        await sheet.locator('a', { hasText: pick }).click();
-        await sheet.waitFor({ state: 'detached' });
-        // The pick has opened once the track marks it, measured (a throttled page draws the new address later).
-        await page.waitForFunction((open) => !document.querySelector('.mw-bar .shell-tabs--measuring')
-          && document.querySelector('.mw-bar .shell-tabs__tab[aria-current="page"]')?.textContent?.trim() === open, pick, { timeout: 15000 }).catch(() => undefined);
-        const after = await readTopBar(page, words.label);
-        const now = after?.items.find((i) => i.current && !i.more);
-        if (now?.text !== pick || now.cut) problems.push(`after picking «${pick}» from «المزيد» the track marks «${now?.text ?? 'nothing'}»`);
-        if (after?.scrolls.length || after?.items.some((i) => i.cut)) problems.push(`after picking «${pick}» the track is cut or scrolls`);
-      }
+      const links = await sheet.locator('a').evaluateAll((as) => as.map((a) => ({ text: a.textContent.trim(), current: a.getAttribute('aria-current') === 'page', height: a.getBoundingClientRect().height, background: getComputedStyle(a).backgroundColor })));
+      sheetNames = links.map((l) => l.text);
+      const expected = [...words.items, words.library];
+      if ([...sheetNames].sort().join('|') !== [...expected].sort().join('|')) problems.push(`the sheet holds «${sheetNames.join(' | ')}», not the six sections and «${words.library}»`);
+      const studioAt = sheetNames.indexOf(words.items[2]);
+      if (sheetNames.indexOf(words.library) !== studioAt + 1) problems.push(`«${words.library}» is not under «${words.items[2]}»`);
+      const marked = links.filter((l) => l.current).map((l) => l.text);
+      if (marked.join() !== want) problems.push(`the sheet marks «${marked.join(', ') || 'nothing'}», not «${want}»`);
+      // Marked to the eye as well: the open one sand, the others not (B1.3).
+      const drawn = links.filter((l) => l.background === SAND).map((l) => l.text);
+      if (drawn.join() !== want) problems.push(`the sheet draws «${drawn.join(', ') || 'nothing'}» in sand, not «${want}»`);
+      if (links.some((l) => l.height + 0.5 < 44)) problems.push('a sheet item is under 44 px');
+      // Escape closes it and focus returns to the picker.
+      await page.keyboard.press('Escape');
+      await sheet.waitFor({ state: 'detached' });
+      const focused = await page.waitForFunction(() => document.activeElement?.matches('.mw-bar button[aria-haspopup="dialog"]'), undefined, { timeout: 5000 }).then(() => true, () => false);
+      if (!focused) problems.push('focus did not return to the picker after Escape');
+      // A pick opens that section, and the picker then names it.
+      const pick = words.items.find((n) => n !== want && n !== words.items[0]);
+      await button.click();
+      await sheet.waitFor({ state: 'visible' });
+      await sheet.locator('a', { hasText: pick }).first().click();
+      await sheet.waitFor({ state: 'detached' });
+      const named = await page.waitForFunction((name) => document.querySelector('.mw-bar button[aria-haspopup="dialog"]')?.getAttribute('aria-label') === name,
+        words.name(pick), { timeout: 15000 }).then(() => true, () => false);
+      if (!named) problems.push(`after picking «${pick}» the picker does not name it`);
     }
   } else {
-    if (tabs.length !== words.items.length) problems.push(`${tabs.length} items on a computer, not all ${words.items.length}`);
-    // The strip below marks its open section with a sand fill; the top bar's open item must not look the same.
-    if (bar.stripOpen && openItem && openItem.background === bar.stripOpen) problems.push(`the open item is ${openItem.background}, the same fill as the strip's open section`);
+    const openItem = top.items.find((i) => i.current);
+    if (!top.nav) problems.push('no top bar on a computer');
+    if (top.items.length !== words.items.length) problems.push(`${top.items.length} items on a computer, not all ${words.items.length}`);
+    if (openItem?.text !== want) problems.push(`the open item is «${openItem?.text ?? 'nothing'}», not «${want}»`);
+    if (openItem && (openItem.background !== SAND || !/rgb\(107, 66, 38\).*inset|inset.*rgb\(107, 66, 38\)/.test(openItem.ring))) {
+      problems.push(`the open item is ${openItem.background} with «${openItem.ring}», not sand with an earth ring`);
+    }
+    const off = top.items.filter((i) => i.font < 16 || i.weight < 700 || i.height + 0.5 < 40 || i.cut);
+    if (off.length) problems.push(`items not 16/700 at 40 px or cut: ${off.map((i) => `«${i.text}» ${i.font}/${i.weight} ${Math.round(i.height)}`).join(', ')}`);
+    if (top.scrolls.length) problems.push(`the row scrolls inside itself: ${top.scrolls.join(', ')}`);
+    // The main button is the only earth fill on the screen (P1.2, B1.2).
+    if (top.earthFills.length) problems.push(`earth fills besides the main button: ${top.earthFills.slice(0, 4).join(' | ')}`);
   }
   if (problems.length) throw new Error(`${label}: ${problems.join('; ')}`);
-  console.log(`ok ${label}: «${want}» open; ${phone ? `${tabs.length} in the track + «المزيد» (${sheetItems.length} in the sheet)` : `all ${tabs.length} shown, open ${openItem?.background} vs strip ${bar.stripOpen ?? 'none'}`}; nothing cut, no row scroll, no-sideways-scroll (${bar.page}/${bar.viewport})`);
+  console.log(`ok ${label}: «${want}» open; ${phone
+    ? `one picker «${top.picker.text}», ${top.tracks.length} segmented track (the strip's), «${words.more}» ${top.mores.length}×, sheet of ${sheetNames.length} with «${words.library}» under the Studio`
+    : `all ${top.items.length} in a white track, the open one sand with an earth ring, no earth fill but the main button`}; no-sideways-scroll (${top.page}/${top.viewport})`);
 }
 
 async function main() {

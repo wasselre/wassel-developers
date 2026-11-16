@@ -97,10 +97,19 @@ describe('a company\'s own rules', () => {
     expect(firstPreRule({ text: 'ابي شقتين', settings: settings(), rules: untick, handsOver: (t) => DEFAULTS.handover.triggers.includes(t), greetedToday: false }).kind).toBe('model');
   });
   it('refuses a topic by its added words, with its own refusal line', async () => {
-    const r = rules((x) => { x.topics.legal.push('صك'); x.lines.refusal_ar = 'هذا خارج ما أقدر أساعد فيه.'; });
+    const r = rules((x) => { x.topics.legal.push('الصك'); x.lines.refusal_ar = 'هذا خارج ما أقدر أساعد فيه.'; });
     const plan = await planAgentTurn(ctx('وش وضع الصك؟', { rules: r }), script([text('<no_reply>')]));
     expect(plan.opening).toBe('هذا خارج ما أقدر أساعد فيه.');
     expect(firstPreRule({ text: 'وش وضع الصك؟', settings: settings({ refused_topics: [] }), rules: r, handsOver: () => false, greetedToday: false }).kind).toBe('model');
+  });
+  it('matches a company\'s own words as whole words only, and refuses short ones', () => {
+    const r = rules((x) => { x.opt_out_phrases.push('وقف'); x.signals.person_ask.push('المشرف'); });
+    expect(isOptOutBy(r, 'عندكم موقف سيارات؟')).toBe(false);
+    expect(isOptOutBy(r, 'وقف لو سمحت')).toBe(true);
+    expect(firstPreRule({ text: 'وين المشرفين؟', settings: settings(), rules: r, handsOver: () => true, greetedToday: false }).kind).toBe('model');
+    expect(firstPreRule({ text: 'ابي المشرف', settings: settings(), rules: r, handsOver: () => true, greetedToday: false })).toEqual({ kind: 'handover', trigger: 'person_ask', word: 'المشرف' });
+    expect(rulesProblem(rules((x) => { x.broker.words.push('سم'); }))).toEqual({ kind: 'short_word', word: 'سم' });
+    expect(rulesProblem(rules((x) => { x.broker.words.push('سم ع'); }))).toBeNull();
   });
   it('uses the visit time zone for visit times and the prompt', () => {
     const dubai = rules((x) => { x.visit_timezone = 'Asia/Dubai'; });

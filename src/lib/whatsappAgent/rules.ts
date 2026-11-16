@@ -182,18 +182,39 @@ export function rulesPayload(rules: AssistantRules): Record<string, unknown> {
 }
 
 // ---------------------------------------------------------------- matching
+/** The built-in opt-out phrases match anywhere, as they always have («لا ترسلون» stops too). */
 const containsAny = (folded: string, words: readonly string[]): boolean => words.some((w) => {
   const f = foldForTopics(w);
   return f.length > 0 && folded.includes(f);
 });
-
-export function isOptOutBy(rules: AssistantRules, raw: string): boolean {
-  const folded = foldForTopics(raw);
-  if (!folded) return false;
-  if (containsAny(folded, withRequired(rules.opt_out_phrases, DEFAULT_OPT_OUT_PHRASES))) return true;
-  const whole = folded.replace(/[!.]$/, '').trim();
-  return withRequired(rules.opt_out_exact, DEFAULT_OPT_OUT_EXACT).some((w) => foldForTopics(w) === whole);
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** A company's own word matches as a whole word only: «وقف» never matches «موقف». */
+export function wholeWordIn(folded: string, word: string): boolean {
+  const f = foldForTopics(word);
+  return f.length > 0 && new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(f)}(?![\\p{L}\\p{N}])`, 'u').test(folded);
 }
+const addedMatch = (folded: string, words: readonly string[]): string | null => words.find((w) => wholeWordIn(folded, w)) ?? null;
+/**
+ * An added word that matches anywhere needs at least three letters, or two words: a short one would
+ * match too much, and an opt-out is permanent on every line. The database refuses the same.
+ */
+export function phraseOk(word: string): boolean {
+  const f = foldForTopics(word);
+  return f.replace(/\s/g, '').length >= 3 || /\S\s+\S/.test(f);
+}
+
+/** Why a message opts out: a built-in phrase (null word) or the company's own word. */
+export function optOutMatch(rules: AssistantRules, raw: string): { word: string | null } | null {
+  const folded = foldForTopics(raw);
+  if (!folded) return null;
+  if (containsAny(folded, DEFAULT_OPT_OUT_PHRASES)) return { word: null };
+  const own = addedMatch(folded, rules.opt_out_phrases.filter((w) => !(DEFAULT_OPT_OUT_PHRASES as readonly string[]).includes(w)));
+  if (own) return { word: own };
+  const whole = folded.replace(/[!.]$/, '').trim();
+  const exact = withRequired(rules.opt_out_exact, DEFAULT_OPT_OUT_EXACT).find((w) => foldForTopics(w) === whole);
+  return exact ? { word: (DEFAULT_OPT_OUT_EXACT as readonly string[]).includes(exact) ? null : exact } : null;
+}
+export const isOptOutBy = (rules: AssistantRules, raw: string): boolean => optOutMatch(rules, raw) !== null;
 
 /** The whole message is one of the greeting words, give or take trailing punctuation. */
 export function isBareGreetingBy(rules: AssistantRules, raw: string): boolean {
@@ -202,25 +223,37 @@ export function isBareGreetingBy(rules: AssistantRules, raw: string): boolean {
   return whole.length > 0 && rules.greeting.words.some((w) => foldForTopics(w.replace(/[! .،]+$/u, '')) === whole);
 }
 
-export function looksLikeBrokerBy(rules: AssistantRules, raw: string): boolean {
-  if (!rules.broker.enabled) return false;
+export function brokerMatch(rules: AssistantRules, raw: string): { word: string | null } | null {
+  if (!rules.broker.enabled) return null;
   const folded = foldForTopics(raw);
-  return BUILT_IN_BROKER.test(folded) || containsAny(folded, rules.broker.words);
+  if (BUILT_IN_BROKER.test(folded)) return { word: null };
+  const own = addedMatch(folded, rules.broker.words);
+  return own ? { word: own } : null;
 }
+export const looksLikeBrokerBy = (rules: AssistantRules, raw: string): boolean => brokerMatch(rules, raw) !== null;
 
-/** The reasons the customer's words signal, in the order the settings act on them. */
-export function handoverSignalsBy(rules: AssistantRules, raw: string): SignalTrigger[] {
+/** The reasons the customer's words signal, in the order the settings act on them, with the company's word that matched. */
+export function handoverMatches(rules: AssistantRules, raw: string): Array<{ trigger: SignalTrigger; word: string | null }> {
   const folded = foldForTopics(raw);
-  return BUILT_IN_SIGNALS.filter(([key, re]) => re.test(folded) || containsAny(folded, rules.signals[key] ?? [])).map(([key]) => key);
+  return BUILT_IN_SIGNALS.flatMap(([key, re]): Array<{ trigger: SignalTrigger; word: string | null }> => {
+    if (re.test(folded)) return [{ trigger: key, word: null }];
+    const own = addedMatch(folded, rules.signals[key] ?? []);
+    return own ? [{ trigger: key, word: own }] : [];
+  });
 }
+export const handoverSignalsBy = (rules: AssistantRules, raw: string): SignalTrigger[] => handoverMatches(rules, raw).map((m) => m.trigger);
 
-/** The ticked topics a customer's message touches, by the built-in words or the company's own. */
-export function refusedTopicsBy(rules: AssistantRules, raw: string, ticked: readonly RefusedTopic[]): RefusedTopic[] {
+/** The ticked topics a customer's message touches, by the built-in words or the company's own (whole words). */
+export function refusedMatches(rules: AssistantRules, raw: string, ticked: readonly RefusedTopic[]): Array<{ topic: RefusedTopic; word: string | null }> {
   const folded = foldForTopics(raw);
-  return REFUSED_TOPICS
-    .filter((t) => ticked.includes(t.key) && ((t.ask as readonly RegExp[]).some((re) => re.test(folded)) || containsAny(folded, rules.topics[t.key] ?? [])))
-    .map((t) => t.key);
+  return REFUSED_TOPICS.flatMap((t): Array<{ topic: RefusedTopic; word: string | null }> => {
+    if (!ticked.includes(t.key)) return [];
+    if ((t.ask as readonly RegExp[]).some((re) => re.test(folded))) return [{ topic: t.key as RefusedTopic, word: null }];
+    const own = addedMatch(folded, rules.topics[t.key] ?? []);
+    return own ? [{ topic: t.key as RefusedTopic, word: own }] : [];
+  });
 }
+export const refusedTopicsBy = (rules: AssistantRules, raw: string, ticked: readonly RefusedTopic[]): RefusedTopic[] => refusedMatches(rules, raw, ticked).map((m) => m.topic);
 
 // ---------------------------------------------------------------- the fixed lines
 const DEFAULT_LINES: Record<FixedLineKey, string> = {
@@ -261,15 +294,16 @@ export function greetedToday(messages: ReadonlyArray<{ role: string; at: string 
 
 // ---------------------------------------------------------------- the order before the AI
 export type PreRule =
-  | { kind: 'opt_out' }
+  /** `word` is the company's own word that matched; null for a built-in one. */
+  | { kind: 'opt_out'; word: string | null }
   | { kind: 'media' }
-  | { kind: 'broker'; policy: Exclude<BrokerPolicy, 'answer'> }
-  | { kind: 'handover'; trigger: SignalTrigger }
+  | { kind: 'broker'; policy: Exclude<BrokerPolicy, 'answer'>; word: string | null }
+  | { kind: 'handover'; trigger: SignalTrigger; word: string | null }
   | { kind: 'greeting' }
   /** A bare greeting after the assistant already wrote today: it goes on to the AI instead of repeating the greeting. */
   | { kind: 'greeting_again' }
   /** A refused topic: the fixed refusal line goes first and the AI answers the rest. */
-  | { kind: 'refused'; topics: RefusedTopic[] }
+  | { kind: 'refused'; topics: RefusedTopic[]; words: string[] }
   | { kind: 'model' };
 
 /**
@@ -285,13 +319,15 @@ export function firstPreRule(input: {
   greetedToday: boolean;
 }): PreRule {
   const raw = input.text.trim();
-  if (isOptOutBy(input.rules, raw)) return { kind: 'opt_out' };
+  const optOut = optOutMatch(input.rules, raw);
+  if (optOut) return { kind: 'opt_out', word: optOut.word };
   if (!raw || raw === '[MEDIA_UNTRANSCRIBED]') return { kind: 'media' };
-  if (input.settings.broker_policy !== 'answer' && looksLikeBrokerBy(input.rules, raw)) return { kind: 'broker', policy: input.settings.broker_policy };
-  for (const trigger of handoverSignalsBy(input.rules, raw)) if (input.handsOver(trigger)) return { kind: 'handover', trigger };
+  const broker = input.settings.broker_policy !== 'answer' ? brokerMatch(input.rules, raw) : null;
+  if (broker && input.settings.broker_policy !== 'answer') return { kind: 'broker', policy: input.settings.broker_policy, word: broker.word };
+  for (const m of handoverMatches(input.rules, raw)) if (input.handsOver(m.trigger)) return { kind: 'handover', trigger: m.trigger, word: m.word };
   if (isBareGreetingBy(input.rules, raw)) return input.greetedToday ? { kind: 'greeting_again' } : { kind: 'greeting' };
-  const topics = refusedTopicsBy(input.rules, raw, input.settings.refused_topics);
-  return topics.length ? { kind: 'refused', topics } : { kind: 'model' };
+  const refused = refusedMatches(input.rules, raw, input.settings.refused_topics);
+  return refused.length ? { kind: 'refused', topics: refused.map((m) => m.topic), words: refused.flatMap((m) => (m.word ? [m.word] : [])) } : { kind: 'model' };
 }
 
 /** The bare greeting's reply: the rule's own wording, else the conversation's opening line. */
@@ -303,13 +339,16 @@ export function greetingReply(rules: AssistantRules, settings: AssistantSettings
 // ---------------------------------------------------------------- what stops a save
 export type RulesProblem =
   | { kind: 'line'; key: FixedLineKey | 'greeting_reply_ar' | 'greeting_reply_en'; problem: NonNullable<ReturnType<typeof openingLineProblem>> }
-  | { kind: 'words_too_many' } | { kind: 'opt_out_removed' } | { kind: 'wait' } | { kind: 'timezone' };
+  | { kind: 'words_too_many' } | { kind: 'opt_out_removed' } | { kind: 'wait' } | { kind: 'timezone' } | { kind: 'short_word'; word: string };
 
 export function rulesProblem(rules: AssistantRules): RulesProblem | null {
   for (const word of [...DEFAULT_OPT_OUT_PHRASES]) if (!rules.opt_out_phrases.some((w) => foldForTopics(w) === foldForTopics(word))) return { kind: 'opt_out_removed' };
   for (const word of [...DEFAULT_OPT_OUT_EXACT]) if (!rules.opt_out_exact.some((w) => foldForTopics(w) === foldForTopics(word))) return { kind: 'opt_out_removed' };
   const lists = [rules.opt_out_phrases, rules.opt_out_exact, rules.greeting.words, rules.broker.words, ...Object.values(rules.signals), ...Object.values(rules.topics)];
   if (lists.some((l) => l.length > MAX_RULE_WORDS + DEFAULT_OPT_OUT_PHRASES.length)) return { kind: 'words_too_many' };
+  const anywhere = [...rules.opt_out_phrases, ...rules.broker.words, ...Object.values(rules.signals).flat(), ...Object.values(rules.topics).flat()];
+  const short = anywhere.find((w) => !phraseOk(w));
+  if (short) return { kind: 'short_word', word: short };
   for (const key of FIXED_LINE_KEYS) {
     const problem = openingLineProblem(rules.lines[key]);
     if (problem) return { kind: 'line', key, problem };

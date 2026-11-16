@@ -176,3 +176,53 @@ describe('what the runtime reads', () => {
     expect(after.policy.runtime_enabled).toBe(true);
   });
 });
+
+describe('review round 1 (migration 20261116410100)', () => {
+  const save = async (p: unknown, f: unknown = null) => { const v = await version(); return as(PEOPLE.manager, () => call('app_wa_agent_rules_save', p, f, v)); };
+  it('refuses an added word under three letters that would match anywhere, and keeps whole phrases', async () => {
+    const v = await version();
+    await expect(as(PEOPLE.manager, () => call('app_wa_agent_rules_save', { opt_out_phrases: [...DEFAULT_OPT_OUT_PHRASES, 'قف'] }, null, v))).rejects.toThrow(/three letters/);
+    await expect(as(PEOPLE.manager, () => call('app_wa_agent_rules_save', { rules: { signals: { person_ask: ['ok'] } } }, null, v))).rejects.toThrow(/three letters/);
+    await save({ rules: { topics: { legal: ['ع ع'] } } });
+  });
+  it('saves {{ company }} as {{company}}', async () => {
+    const after = await save({ rules: { lines: { handover_ar: 'فريق {{ company }} بيكلمك.' } } }) as Settings;
+    expect(readAssistantRules(after.rules).lines.handover_ar).toBe('فريق {{company}} بيكلمك.');
+  });
+  it('saves the settings and the rules in one call, or neither', async () => {
+    const pv = await scalar<number>('select version from app_wa_agent_policy');
+    const rv = await version();
+    await expect(as(PEOPLE.manager, () => call('app_wa_agent_save_all', { tone: 'brief' }, [], pv, { wait_seconds: 99 }, null, rv))).rejects.toThrow(/3 to 30/);
+    expect(await scalar('select config->>\'tone\' from app_wa_agent_policy')).not.toBe('brief');
+    const after = await as(PEOPLE.manager, () => call('app_wa_agent_save_all', { tone: 'brief' }, [], pv, { wait_seconds: 9 }, null, rv)) as Settings & { policy: { tone: string } };
+    expect(after.policy.tone).toBe('brief');
+    expect(readAssistantRules(after.rules).wait_seconds).toBe(9);
+  });
+  it('hands a customer who writes while stopped to their owner, once, and counts them', async () => {
+    const model = (name: string) => scalar<string>('select id from models where name=$1', [name]);
+    const client = uuid(600);
+    await q('insert into records(id,model_id,data) values($1,$2,$3)', [client, await model('clients'), JSON.stringify({ client_name: 'Stop client', phone_number: '+966502222222' })]);
+    const chatRecord = uuid(601);
+    await q('insert into records(id,model_id,data) values($1,$2,$3)', [chatRecord, await model('chats'), JSON.stringify({ client_link: client, wid: '966502222222@c.us' })]);
+    await as(PEOPLE.manager, () => call('app_wa_agent_emergency', true));
+    for (const id of ['m-stop-1', 'm-stop-2']) {
+      await q(`insert into chat_messages(id,device_id,chat_wid,conversation_record_id,flow,kind,body) values($1,'app_sales','966502222222@c.us',$2,'in','text','hello?')`, [id, chatRecord]);
+      await db.exec('SET ROLE service_role');
+      try { expect(await call('app_wa_agent_enqueue', 'app_sales', id)).toMatchObject({ queued: false, blocked_by: 'emergency_stop' }); } finally { await db.exec('RESET ROLE'); }
+    }
+    expect(await scalar(`select status from app_wa_agent_conversations where chat_wid='966502222222@c.us'`)).toBe('human');
+    expect(await scalar('select stop_handovers from app_wa_agent_policy')).toBe(1);
+    const read = await as(PEOPLE.manager, () => call('app_wa_agent_settings')) as { policy: { stop_handovers: number; stopped_at: string | null } };
+    expect(read.policy).toMatchObject({ stop_handovers: 1 });
+    expect(read.policy.stopped_at).toBeTruthy();
+  });
+  it('asks what to do with follow-ups that fell due while stopped, and drops them when told', async () => {
+    const client = uuid(600);
+    await q(`insert into app_customer_outbox(workspace_id,client_id,kind,channel,company_number,customer_phone,template,status,scheduled_for,payload,dedupe_key)
+      values($1,$2,'sequence_step','whatsapp','+966500000000','+966502222222','assistant_check_in','held_capability_off',now()-interval '1 hour','{"sequence":"assistant_follow_up"}','late-1')`, [await SALES(), client]);
+    await expect(as(PEOPLE.manager, () => call('app_wa_agent_emergency', false))).rejects.toThrow(/late_followups/);
+    const after = await as(PEOPLE.manager, () => call('app_wa_agent_emergency', false, 'drop')) as Settings & { dropped_followups: number };
+    expect(after.dropped_followups).toBe(1);
+    expect(after.policy.runtime_enabled).toBe(true);
+  });
+});

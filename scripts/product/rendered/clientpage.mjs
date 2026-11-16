@@ -187,6 +187,17 @@ async function checkReady(page, origin, width, height, lang) {
   const dir = await page.locator('.client-page').getAttribute('dir');
   if (dir !== (lang === 'en' ? 'ltr' : 'rtl')) throw new Error(`${label}: page direction is ${dir}`);
   const basics = await checkBasics(page, label, width, 1);
+  // UI-S7-1: the side column stops below the app's sticky top bar (--shell-bar-h), not under it.
+  if (!phone && await page.locator('.client-page__side').count()) {
+    const top = await page.evaluate(() => {
+      document.documentElement.style.setProperty('--shell-bar-h', '64px');
+      const side = document.querySelector('.client-page__side');
+      const value = side ? getComputedStyle(side).top : '';
+      document.documentElement.style.removeProperty('--shell-bar-h');
+      return value;
+    });
+    if (top !== '80px') throw new Error(`${label}: the side column sticks at ${top}, not below a 64 px top bar (80px)`);
+  }
 
   // L2.1-L2.3: identity and stage, then the next step first in the overview, then «تبحث عن», then what was sent or done.
   if (!await page.locator('.standard-stage-bar').isVisible()) throw new Error(`${label}: the stage bar is missing`);

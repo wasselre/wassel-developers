@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { TextField } from '@/components/ui/standard/Field';
 import { Choices } from './Choices';
+import { CodeBuilder } from './CodeBuilder';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
-import { Num } from '@/components/ui/standard/Num';
 import { latinDigits } from '@/components/ui/standard/format';
 import { numberUnits, type BathroomKind, type CodeMatch, type NumberingReset, type ReaderRules } from '@/lib/reader/rules';
 import type { ReaderText } from './readerText';
@@ -29,6 +29,9 @@ export function ReaderSettings({ open, onClose, t, rules, enabled, canManage, on
   useEffect(() => { if (open) { setDraft(rules); setOn(enabled); setFailure(null); } }, [open, rules, enabled]);
   const example = numberUnits([{ building: 'B1', floor: 'الأرضي', model: 'A' }, { building: 'B1', floor: 'الأول', model: 'A' }], draft).join(' · ');
   const tax = String(draft.taxRate);
+  // A code needs the running number, or every unit without one would get the same code; a match pattern needs the unit number.
+  const numberingProblem = draft.numberingTemplate.includes('{seq') ? undefined : t.numberingSeqMissing;
+  const patternProblem = draft.codeMatch === 'pattern' && !(draft.codePattern ?? '').includes('{number}') ? t.patternNumberMissing : undefined;
   const save = async (): Promise<void> => {
     setBusy(true);
     try {
@@ -45,7 +48,7 @@ export function ReaderSettings({ open, onClose, t, rules, enabled, canManage, on
       open={open}
       onClose={onClose}
       title={t.settings}
-      primary={canManage ? { label: t.saveSettings, onClick: save, busy } : undefined}
+      primary={canManage ? { label: t.saveSettings, onClick: save, busy, disabledReason: numberingProblem ?? patternProblem } : undefined}
       secondary={{ label: t.cancel, onClick: onClose, initialFocus: true }}
     >
       <div className="reader__settings">
@@ -63,15 +66,14 @@ export function ReaderSettings({ open, onClose, t, rules, enabled, canManage, on
             onChange={(v) => setDraft({ ...draft, codeMatch: v as CodeMatch })}
           />
           {draft.codeMatch === 'pattern' && (
-            <TextField id="reader-code-pattern" label={t.codePattern} hint={t.codePatternHint} value={draft.codePattern ?? ''} dir="ltr"
-              onChange={(v) => setDraft({ ...draft, codePattern: v || null })} />
+            <CodeBuilder label={t.codePattern} template={draft.codePattern ?? ''} offered={['building', 'floor', 'number', 'text']} t={t}
+              onChange={(v) => setDraft({ ...draft, codePattern: v || null })} problem={patternProblem} />
           )}
-          <TextField id="reader-numbering" label={t.numbering} hint={t.numberingHint} value={draft.numberingTemplate} dir="ltr"
-            onChange={(v) => setDraft({ ...draft, numberingTemplate: v || '{seq:02}' })}
-            support={<span className="reader__note">{t.preview}: <Num>{example}</Num></span>} />
+          <CodeBuilder label={t.numbering} template={draft.numberingTemplate} offered={['building', 'floor', 'model', 'seq', 'text']} t={t}
+            onChange={(v) => setDraft({ ...draft, numberingTemplate: v })} example={numberingProblem ? undefined : example} problem={numberingProblem} />
           <Choices
             label={t.numberingReset}
-            options={(['project', 'building', 'floor'] as NumberingReset[]).map((v) => ({ value: v, label: t.resetOptions[v]! }))}
+            options={(['project', 'building', 'floor', 'model'] as NumberingReset[]).map((v) => ({ value: v, label: t.resetOptions[v]! }))}
             value={draft.numberingReset}
             onChange={(v) => setDraft({ ...draft, numberingReset: v as NumberingReset })}
           />
@@ -84,6 +86,7 @@ export function ReaderSettings({ open, onClose, t, rules, enabled, canManage, on
             value={draft.bathroomKinds}
             onChange={(v) => setDraft({ ...draft, bathroomKinds: v as BathroomKind[] })}
           />
+          <p className="reader__field-note">{t.bathroomsHint}</p>
           <TextField id="reader-tax" label={t.taxRate} hint={t.taxHint} value={tax} inputMode="decimal" dir="ltr"
             onChange={(v) => { const n = Number(latinDigits(v)); if (Number.isFinite(n) && n >= 0 && n <= 50) setDraft({ ...draft, taxRate: n }); }} />
         </fieldset>

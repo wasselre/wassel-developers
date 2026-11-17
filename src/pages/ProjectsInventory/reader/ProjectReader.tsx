@@ -19,6 +19,9 @@ import { readFiles } from '@/lib/reader/run';
 import { ReaderSettings } from './ReaderSettings';
 import { RowEditor } from './RowEditor';
 import { BulkSet } from './BulkSet';
+import { ImportMapping } from './ImportMapping';
+import { guessMapping, type Grid, type SheetMapping } from '@/lib/reader/sheet';
+import { takeFiles, type ReaderMode } from '@/lib/reader/handoff';
 import { readerText } from './readerText';
 import './reader.css';
 
@@ -49,6 +52,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
   const [selected, setSelected] = useState<string[]>([]);
   const [bulk, setBulk] = useState<'kind' | 'building' | null>(null);
   const [undoing, setUndoing] = useState<ReaderRun | null>(null);
+  const [mapRequest, setMapRequest] = useState<{ fileName: string; sheets: Record<string, Grid>; guess: SheetMapping; resolve: (m: SheetMapping | null) => void } | null>(null);
   const [saving, setSaving] = useState<{ done: number; total: number } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
@@ -97,7 +101,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
     void saveDraft(projectId, nextFiles, nextRows).catch((err) => console.error('[reader] draft not kept', err));
   }, [projectId]);
 
-  const start = async (added: File[]): Promise<void> => {
+  const start = async (added: File[], mode: ReaderMode = 'ai'): Promise<void> => {
     setFailure(null);
     setStopped(null);
     setNotice(null);
@@ -105,21 +109,26 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
     const controller = new AbortController();
     abort.current = controller;
     const before = read;
+    // Files added later join the list; the ones read before stay (owner, 17 Nov).
+    const beforeFiles = files;
     try {
       const result = await readFiles({
         projectId, files: added, ar, signal: controller.signal,
+        importMapping: mode === 'import'
+          ? (fileName, sheets) => new Promise<SheetMapping | null>((resolve) => setMapRequest({ fileName, sheets, guess: guessMapping(sheets), resolve }))
+          : undefined,
         onProgress: (p) => {
-          setFiles(p.files);
+          setFiles([...beforeFiles, ...p.files]);
           setRead([...before, ...p.rows]);
           if (p.stopped) setStopped(p.stopped);
-          keepDraft(p.files, [...before, ...p.rows]);
+          keepDraft([...beforeFiles, ...p.files], [...before, ...p.rows]);
         },
       });
       setPictures((old) => new Map([...old, ...result.pictures]));
-      setFiles(result.files);
+      setFiles([...beforeFiles, ...result.files]);
       setRead([...before, ...result.rows]);
       if (result.stopped) setStopped(result.stopped);
-      keepDraft(result.files, [...before, ...result.rows], true);
+      keepDraft([...beforeFiles, ...result.files], [...before, ...result.rows], true);
     } catch (err) {
       if (!controller.signal.aborted) fail(err);
       else {
@@ -131,6 +140,17 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
       setRunning(false);
     }
   };
+
+  // Files chosen while adding the project start reading as soon as the tab knows the reader's access.
+  const handed = useRef(false);
+  useEffect(() => {
+    if (!access || handed.current) return;
+    handed.current = true;
+    const h = takeFiles(projectId);
+    if (h?.files.length) void start(h.files, h.mode);
+    // start reads the latest state through its own setters; running it once per opening is the intent.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [access, projectId]);
 
   const updateRow = (key: string, edits: Partial<RowValues>, include: boolean): void => {
     const next = read.map((r) => (r.key === key ? { ...r, edits, include } : r));
@@ -223,6 +243,8 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
         {access && !enabled && <p className="reader__note">{t.off} {access.can_manage ? t.offManager : t.offAsk}</p>}
         <FileAdder onAdd={(f) => { void start(f); }} accept={ACCEPT} multiple hint={t.accepts} label={t.addFiles}
           disabledReason={running ? (files.some((f) => f.status === 'reading' && f.kind === 'pdf' && f.pages > 0) ? t.reading(files.reduce((s, f) => s + f.done, 0), files.reduce((s, f) => s + f.pages, 0)) : t.readingFile) : saving ? t.saving(saving.done, saving.total) : undefined} />
+        <FileAdder onAdd={(f) => { void start(f, 'import'); }} accept=".xlsx,.xls,.csv" multiple={false} hint={t.importAccepts} label={t.importFiles}
+          disabledReason={running ? t.readingFile : saving ? t.saving(saving.done, saving.total) : undefined} />
         {files.length > 0 && (
           <ul className="reader__files">
             {files.map((f, i) => (
@@ -289,6 +311,10 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
         )}
       </section>
 
+      {mapRequest && (
+        <ImportMapping key={mapRequest.fileName} request={mapRequest} t={t}
+          onDone={(m) => { const req = mapRequest; setMapRequest(null); req.resolve(m); }} />
+      )}
       <RowEditor row={opened} pictures={pictures} t={t} onClose={() => setOpen(null)} onSave={updateRow} />
       <ReaderSettings open={settingsOpen} onClose={() => setSettingsOpen(false)} t={t} rules={rules} enabled={enabled} canManage={!!access?.can_manage} onSave={saveSettings} />
       <ConfirmAction open={!!undoing} onClose={() => setUndoing(null)} title={t.undoConfirm} consequence={t.undoConsequence} actionLabel={t.undoConfirm}

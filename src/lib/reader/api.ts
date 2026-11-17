@@ -40,7 +40,9 @@ export async function readerStep<T>(body: Record<string, unknown>, ar: boolean, 
   const json = (await res.json().catch(() => ({}))) as { result?: T; error?: string };
   if (!res.ok || json.result === undefined) {
     const fallback = ar ? 'تعذرت قراءة هذه الصفحة.' : 'This page could not be read.';
-    throw new ReaderStepError(json.error || fallback, res.status === 409 || res.status === 403);
+    // A refusal (409, 403) or a server not set up for reading (503) holds for every page: the run stops with one
+    // message instead of repeating it under each page (owner, 17 Nov).
+    throw new ReaderStepError(json.error || fallback, res.status === 409 || res.status === 403 || res.status === 503);
   }
   return json.result;
 }

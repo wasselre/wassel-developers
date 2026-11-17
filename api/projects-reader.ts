@@ -5,6 +5,7 @@
  *   { action: 'read_page',   projectId, image, mediaType }  a page picture to read
  *   { action: 'count_rooms', projectId, image, mediaType }  a one-home plan to count, by room kind
  *   { action: 'map_sheet',   projectId, preview }           a spreadsheet's first rows to map
+ *   { action: 'read_project', images, text, choices }        a new project's own facts from its files (no project yet)
  * Every call needs Projects & Inventory `inventory.reader`, the company's reader switch
  * (`app_reader_settings.is_enabled`, off by default) and the AI budget for `document_reader`.
  * The answer is data for the review table; nothing is saved to units here.
@@ -19,7 +20,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { isolatedHandler } from './_lib/isolation.js';
 import { PayloadTooLargeError, readNodeBodyLimited, sendPayloadTooLarge } from './_lib/httpBody.js';
 import { projectReaderCapability } from '../src/lib/isolation/projectReader.js';
-import { COUNT_SYSTEM, PageReadSchema, READ_SYSTEM, RoomCountSchema, SHEET_SYSTEM, SheetMapSchema } from './_lib/projectReader/prompts.js';
+import { COUNT_SYSTEM, PageReadSchema, PROJECT_SYSTEM, ProjectReadSchema, READ_SYSTEM, RoomCountSchema, SHEET_SYSTEM, SheetMapSchema } from './_lib/projectReader/prompts.js';
 
 export const config = { runtime: 'nodejs', maxDuration: 180, regions: ['bom1'] };
 
@@ -27,10 +28,13 @@ export const config = { runtime: 'nodejs', maxDuration: 180, regions: ['bom1'] }
 const MAX_IMAGE_BASE64 = 4_000_000;
 const BODY_LIMIT = 4_300_000;
 const MAX_PREVIEW_CHARS = 60_000;
+/** A new project's facts: its first pages, three pictures that fit together under the body limit. */
+const MAX_PROJECT_IMAGES = 3;
+const MAX_PROJECT_IMAGE_BASE64 = 1_300_000;
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
-type Action = 'read_page' | 'count_rooms' | 'map_sheet';
-interface Body { action?: Action; projectId?: string; image?: string; mediaType?: string; preview?: string; language?: 'ar' | 'en' }
+type Action = 'read_page' | 'count_rooms' | 'map_sheet' | 'read_project';
+interface Body { action?: Action; projectId?: string; image?: string; mediaType?: string; preview?: string; images?: unknown; text?: string; choices?: unknown; language?: 'ar' | 'en' }
 
 function plain(ar: boolean, arText: string, enText: string): string {
   return ar ? arText : enText;
@@ -62,8 +66,9 @@ async function handler(req: Request): Promise<Response> {
     }
     const ar = body.language !== 'en';
     const action = body.action;
-    if (action !== 'read_page' && action !== 'count_rooms' && action !== 'map_sheet') return jsonError(400, 'unknown action');
-    if (!body.projectId || !/^[0-9a-f-]{36}$/i.test(body.projectId)) return jsonError(400, 'projectId is required');
+    if (action !== 'read_page' && action !== 'count_rooms' && action !== 'map_sheet' && action !== 'read_project') return jsonError(400, 'unknown action');
+    // A new project's facts are read before the project exists; every other step belongs to a project.
+    if (action !== 'read_project' && (!body.projectId || !/^[0-9a-f-]{36}$/i.test(body.projectId))) return jsonError(400, 'projectId is required');
 
     // The company's own switch, read under the caller's access: off until an admin turns it on.
     const { data: on, error: switchError } = await callerSupabase(req).rpc('app_reader_enabled');
@@ -76,7 +81,23 @@ async function handler(req: Request): Promise<Response> {
     if (!apiKey) return jsonError(503, plain(ar, 'قراءة الملفات بالذكاء الاصطناعي غير مهيأة على هذا الخادم بعد. لم يُحفظ شيء، وصفحات PDF النصية تُقرأ بدونها. أبلغ مسؤول النظام.', 'AI file reading is not set up on this server yet. Nothing was saved, and text PDF pages are still read without it. Tell your system administrator.'));
 
     let content: Anthropic.ContentBlockParam[];
-    if (action === 'map_sheet') {
+    if (action === 'read_project') {
+      const images = Array.isArray(body.images) ? body.images : [];
+      if (images.length > MAX_PROJECT_IMAGES || images.some((i) => typeof i !== 'string' || !i || i.length > MAX_PROJECT_IMAGE_BASE64)) {
+        return jsonError(400, 'images must be at most 3 pictures under 1.3 MB each');
+      }
+      const text = typeof body.text === 'string' ? body.text : '';
+      if (text.length > MAX_PREVIEW_CHARS) return jsonError(400, 'text must be under 60,000 characters');
+      if (!images.length && !text.trim()) return jsonError(400, 'images or text is required');
+      const choices = body.choices && typeof body.choices === 'object' ? body.choices as Record<string, unknown> : {};
+      const lists = Object.entries(choices)
+        .filter(([k, v]) => /^[a-z_]{1,40}$/.test(k) && Array.isArray(v))
+        .map(([k, v]) => `${k}: ${(v as unknown[]).filter((x): x is string => typeof x === 'string').slice(0, 60).map((x) => x.slice(0, 60)).join(' | ')}`);
+      content = [
+        ...images.map((data) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/jpeg' as const, data: data as string } })),
+        { type: 'text', text: `Option lists:\n${lists.join('\n') || '(none)'}\n\nText of the files:\n${text || '(none)'}\n\nRecord the project's facts.` },
+      ];
+    } else if (action === 'map_sheet') {
       if (typeof body.preview !== 'string' || !body.preview || body.preview.length > MAX_PREVIEW_CHARS) return jsonError(400, 'preview is required and must be under 60,000 characters');
       content = [{ type: 'text', text: body.preview }];
     } else {
@@ -88,12 +109,14 @@ async function handler(req: Request): Promise<Response> {
       ];
     }
     const model = action === 'map_sheet' ? projectReaderCapability.sheetModel : projectReaderCapability.readModel;
+    const entityId = action === 'read_project' ? null : body.projectId;
     const client = trackedAnthropic(new Anthropic({ apiKey, maxRetries: 1, timeout: 170_000 }), {
       area: 'internal', callSite: 'api/projects-reader', operation: action, feature: 'document_reader',
-      entityKind: 'project', entityId: body.projectId, userId: user.userId,
+      entityKind: 'project', entityId, userId: user.userId,
     });
     try {
       if (action === 'read_page') return jsonOk({ result: await ask(client, model, READ_SYSTEM, PageReadSchema, content, 16_000) });
+      if (action === 'read_project') return jsonOk({ result: await ask(client, model, PROJECT_SYSTEM, ProjectReadSchema, content, 8_000) });
       if (action === 'count_rooms') return jsonOk({ result: await ask(client, model, COUNT_SYSTEM, RoomCountSchema, content, 4_000) });
       return jsonOk({ result: await ask(client, model, SHEET_SYSTEM, SheetMapSchema, content, 8_000) });
     } catch (err) {

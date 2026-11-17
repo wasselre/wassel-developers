@@ -17,6 +17,8 @@ import { refreshInventory, useInventoryState } from "@/lib/inventory/client";
 import { getEntityFieldText } from "@/lib/recordTranslation/store";
 import UnitsInventory from "@/pages/Projects/components/UnitsInventory";
 import RecordFormModal from "@/pages/Records/components/RecordFormModal";
+import { AddProjectFlow, type UnitsHow } from "./home/AddProjectFlow";
+import { handFiles } from "@/lib/reader/handoff";
 import ProjectMaterial from "./ProjectMaterial";
 import PartnerInventory from "./PartnerInventory";
 import { InventoryOverview } from "./home/InventoryOverview";
@@ -171,7 +173,16 @@ export default function InventoryHome() {
           : !backend.ready ? "loading"
             : "empty";
 
-  const openNewProject = () => setEditRecord(null);
+  const [adding, setAdding] = useState(false);
+  // "Add project" asks first how the project and its units are filled (owner, 17 Nov).
+  const openNewProject = () => setAdding(true);
+  const afterNewProject = (id: string, how: UnitsHow, files: File[]) => {
+    setAdding(false);
+    void refreshInventory();
+    if (how !== "manual" && files.length) handFiles(id, files, how === "import" ? "import" : "ai");
+    navigate(`/projects-inventory/projects?detail=${id}&tab=${how === "manual" ? "units" : "reader"}`, { state: { inventoryOpened: true, openedFrom: "projects" } });
+    if (how === "manual") setNewUnit(id);
+  };
   // L1.2: the list's one main button sits in the title row on a computer and at the bottom on a phone.
   // BW-INV-1: a project's units tab adds a unit to that project.
   const projectAddsUnit = active === "projects" && Boolean(detail) && projectTab === "units" && canCreateUnits;
@@ -368,6 +379,10 @@ export default function InventoryHome() {
             <div className="standard-frame__phone-action">{mainAction}</div>
           </div>
         </>
+      )}
+      {adding && pm && (
+        <AddProjectFlow projectModel={pm} canCreateUnits={canCreateUnits} language={isAr ? "ar" : "en"}
+          onClose={() => setAdding(false)} onSaved={afterNewProject} />
       )}
       {editRecord !== undefined && pm && (
         <RecordFormModal

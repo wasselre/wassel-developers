@@ -59,3 +59,11 @@ describe('prices', () => {
     expect(bothPrices(null, 1050000, 5)).toEqual({ beforeTax: 1000000, withTax: 1050000, calculated: 'before' });
   });
 });
+
+describe('numbering per model (owner, 17 Nov)', () => {
+  it('counts each model on its own', () => {
+    const codes = numberUnits([{ building: 'B', floor: '1', model: 'A' }, { building: 'B', floor: '1', model: 'C' }, { building: 'B', floor: '2', model: 'A' }],
+      { numberingTemplate: '{model}-{seq:02}', numberingReset: 'model', numberingStart: 1 });
+    expect(codes).toEqual(['A-01', 'C-01', 'A-02']);
+  });
+});

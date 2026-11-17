@@ -120,3 +120,70 @@ export function sheetRows(fileName: string, sheets: Record<string, Grid>, m: She
   });
   return out;
 }
+
+type MappedColumn = keyof SheetMapping['columns'];
+/** Header words for each column, Arabic and English, as price lists print them. */
+const HEADER_WORDS: Record<MappedColumn, RegExp> = {
+  unit_code: /رقم\s*الوحد|رمز\s*الوحد|كود|الرقم|^رقم$|unit\s*(no|number|code|#)|^unit$|^code$|^no\.?$/i,
+  building: /مبنى|المبنى|عمار|العماره|العمارة|برج|بلوك|building|block|tower|bldg/i,
+  floor: /دور|الدور|طابق|الطابق|floor|level|storey/i,
+  unit_model: /نموذج|النموذج|موديل|طراز|model|type\s*code|^type$/i,
+  unit_kind: /نوع\s*الوحد|النوع|فئة|category|kind|unit\s*type|property\s*type/i,
+  bedrooms: /غرف|نوم|bed|br\b|rooms/i,
+  bathrooms: /دورات|حمام|bath|wc|toilet/i,
+  area: /مساح|area|size|sq\s*m|sqm|m2|م2|sq\s*ft|sqft/i,
+  price_before_tax: /قبل\s*الضريب|بدون\s*ضريب|السعر$|^السعر|price(?!.*(vat|tax))|الإجمالي|الاجمالي|total\s*price/i,
+  price_with_tax: /شامل|مع\s*الضريب|بالضريب|incl|with\s*(vat|tax)|including/i,
+  status: /حال|الحالة|status|availability|متاح/i,
+};
+const STATUS_GUESS: [RegExp, SheetMapping['status_values'][number]['meaning']][] = [
+  [/متاح|متوفر|available|free|open/i, 'available'],
+  [/محجوز|حجز|reserved|hold|booked|on\s*hold/i, 'reserved'],
+  [/مباع|بيع|sold/i, 'sold'],
+];
+
+/**
+ * A first guess at the column mapping from the header row's words, for importing a spreadsheet without
+ * the AI: the person checks every column before anything is read.
+ */
+export function guessMapping(sheets: Record<string, Grid>): SheetMapping {
+  const names = Object.keys(sheets);
+  let best = { sheet: names[0] ?? '', header: 0, hits: -1 };
+  for (const name of names) {
+    (sheets[name] ?? []).slice(0, 15).forEach((row, i) => {
+      const hits = row.filter((c) => Object.values(HEADER_WORDS).some((re) => re.test(String(c ?? '').trim()))).length;
+      if (hits > best.hits) best = { sheet: name, header: i, hits };
+    });
+  }
+  return mappingFor(sheets, best.sheet, best.header);
+}
+
+/** The guessed mapping for one sheet and header row. */
+export function mappingFor(sheets: Record<string, Grid>, sheet: string, headerRow: number): SheetMapping {
+  const header = (sheets[sheet]?.[headerRow] ?? []).map((c) => String(c ?? '').trim());
+  const columns = Object.fromEntries((Object.keys(HEADER_WORDS) as MappedColumn[]).map((k) => [k, null])) as SheetMapping['columns'];
+  const taken = new Set<number>();
+  // Price with tax first, so a "price including tax" column is not taken as the price before tax.
+  const order: MappedColumn[] = ['price_with_tax', 'unit_code', 'building', 'floor', 'unit_model', 'unit_kind', 'bedrooms', 'bathrooms', 'area', 'price_before_tax', 'status'];
+  for (const key of order) {
+    const at = header.findIndex((h, j) => h && !taken.has(j) && HEADER_WORDS[key].test(h));
+    if (at >= 0) { columns[key] = at; taken.add(at); }
+  }
+  const areaHeader = columns.area === null ? '' : header[columns.area] ?? '';
+  return {
+    sheet,
+    header_row: headerRow,
+    columns,
+    area_unit: /ft|قدم/i.test(areaHeader) ? 'sqft' : 'm2',
+    carry_down: [columns.building, columns.floor].filter((c): c is number => c !== null),
+    status_values: statusValues(sheets, sheet, headerRow, columns.status),
+    notes: '',
+  };
+}
+
+/** The distinct printed statuses of a column with a guessed meaning each. */
+export function statusValues(sheets: Record<string, Grid>, sheet: string, headerRow: number, column: number | null): SheetMapping['status_values'] {
+  if (column === null) return [];
+  const printed = [...new Set((sheets[sheet] ?? []).slice(headerRow + 1).map((r) => String(r[column] ?? '').trim()).filter(Boolean))].slice(0, 20);
+  return printed.map((p) => ({ printed: p, meaning: STATUS_GUESS.find(([re]) => re.test(p))?.[1] ?? 'unknown' }));
+}

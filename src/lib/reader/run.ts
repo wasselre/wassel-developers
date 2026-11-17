@@ -9,7 +9,7 @@ import { fuse, type SourcePage } from './core/fuse';
 import { readPdf, type PageResult, type VisionCounts, type VisionUnit } from './core/pipeline';
 import { pageJpeg, readerStep, ReaderStepError } from './api';
 import { proposalsToRows, type ReadContext } from './apply';
-import { loadSheets, sheetPreview, sheetRows, type SheetMapping } from './sheet';
+import { loadSheets, sheetPreview, sheetRows, type Grid, type SheetMapping } from './sheet';
 import { UNREAD_EXTENSIONS, type ReaderFileState, type ReaderRow } from './rows';
 import type { WashroomCounts } from './rules';
 
@@ -49,7 +49,13 @@ export async function readFiles(input: {
   ar: boolean;
   signal?: AbortSignal;
   onProgress?: (progress: RunProgress) => void;
+  /**
+   * Import without the AI: spreadsheets are mapped by the person through this step, PDF text pages are
+   * read by code, and a page or picture that needs the AI is left with a plain note. Null skips the file.
+   */
+  importMapping?: (fileName: string, sheets: Record<string, Grid>) => Promise<SheetMapping | null>;
 }): Promise<RunResult> {
+  const noAi = !!input.importMapping;
   const { projectId, ar, signal } = input;
   const states: ReaderFileState[] = input.files.map((f) => ({ name: f.name, kind: UNREAD_EXTENSIONS.includes(extOf(f.name)) ? 'unread' : SHEET.test(f.name) ? 'sheet' : IMAGE.test(f.name) ? 'image' : PDF.test(f.name) ? 'pdf' : 'unread',
     pages: 0, done: 0, aiPages: 0, failed: [], status: 'waiting' }));
@@ -69,6 +75,10 @@ export async function readFiles(input: {
   /** One AI step; a refusal that stops the run is remembered, any other failure only skips the page. */
   const ai = async <T>(state: ReaderFileState, page: number | null, body: Record<string, unknown>): Promise<T | null> => {
     if (stopped) return null;
+    if (noAi) {
+      if (body.action === 'read_page') state.failed.push({ page, message: ar ? 'تحتاج هذه الصفحة القراءة بالذكاء الاصطناعي، والاستيراد لا يستخدمه.' : 'This page needs AI reading, which import does not use.' });
+      return null;
+    }
     try {
       return await readerStep<T>({ projectId, ...body }, ar, signal);
     } catch (err) {
@@ -120,7 +130,10 @@ export async function readFiles(input: {
       if (state.kind === 'sheet') {
         const sheets = await loadSheets(file);
         state.pages = 1;
-        const mapping = await ai<SheetMapping>(state, null, { action: 'map_sheet', preview: sheetPreview(file.name, sheets) });
+        const mapping = input.importMapping
+          ? await input.importMapping(file.name, sheets)
+          : await ai<SheetMapping>(state, null, { action: 'map_sheet', preview: sheetPreview(file.name, sheets) });
+        if (!mapping && input.importMapping) { state.done = 1; state.status = 'stopped'; rebuild(); continue; }
         if (mapping) sheetRowsAll.push(...sheetRows(file.name, sheets, mapping));
         state.done = 1;
         // Without the column mapping nothing of the sheet can be read: the file failed, with the step's reason.

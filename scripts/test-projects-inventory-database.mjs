@@ -56,6 +56,7 @@ try {
   const [editor, admin, viewer] = [people.editor[0], people.admin[0], people.viewer[0]];
 
   await db.exec(migration('20261116700000_projects_inventory_v1.sql'));
+  await db.exec(migration('20261117700000_reader_numbering_per_model.sql'));
 
   // Permissions: in the catalogue, and given to the roles that had the access before.
   assert.equal(Number(await one("select count(*) from public.app_permission_catalog where key in ('inventory.reader','inventory.reader_settings')")), 2);
@@ -83,6 +84,9 @@ try {
   await assert.rejects(as(editor, () => select("select public.app_project_reader_rules_save($1, '{}'::jsonb)", [ids.project])), { code: 'WS403' });
   await assert.rejects(as(admin, () => select(`select public.app_project_reader_rules_save($1, '{"codeMatch":"guess"}'::jsonb)`, [ids.project])), { code: '22023' });
   await assert.rejects(as(admin, () => select(`select public.app_project_reader_rules_save($1, '{"taxRate":80}'::jsonb)`, [ids.project])), { code: '22023' });
+  // Numbering can restart for each model (owner, 17 Nov); an unknown reset is still refused.
+  assert.equal(JSON.parse(JSON.stringify(await as(admin, () => one(`select public.app_project_reader_rules_save($1, '{"numberingReset":"model"}'::jsonb)->>'numberingReset'`, [ids.project])))), 'model');
+  await assert.rejects(as(admin, () => select(`select public.app_project_reader_rules_save($1, '{"numberingReset":"phase"}'::jsonb)`, [ids.project])), { code: '22023' });
   await assert.rejects(as(admin, () => select(`select public.app_project_reader_rules_save($1, '{"bathroomKinds":["full","spa"]}'::jsonb)`, [ids.project])), { code: '22023' });
   const saved = await as(admin, () => one(`select public.app_project_reader_rules_save($1, '{"codeMatch":"last_number","bathroomKinds":["full","guest","maid"],"taxRate":5,"other":1}'::jsonb)`, [ids.project]));
   assert.deepEqual(saved, { codeMatch: 'last_number', bathroomKinds: ['full', 'guest', 'maid'], taxRate: 5 });

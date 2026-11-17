@@ -7,7 +7,7 @@
  */
 
 export type CodeMatch = 'exact' | 'ignore_letters_zeros' | 'last_number' | 'pattern';
-export type NumberingReset = 'project' | 'building' | 'floor';
+export type NumberingReset = 'project' | 'building' | 'floor' | 'model';
 export type BathroomKind = 'full' | 'guest' | 'maid';
 
 export interface ReaderRules {
@@ -113,7 +113,9 @@ export function numberUnits(units: readonly NumberingInput[], rules: Pick<Reader
   const counters = new Map<string, number>();
   const used = new Set([...taken].map((c) => c.toUpperCase()));
   return units.map((u) => {
-    const group = rules.numberingReset === 'project' ? '' : rules.numberingReset === 'building' ? (u.building ?? '') : `${u.building ?? ''}|${u.floor ?? ''}`;
+    // 'model' counts each model on its own across the project (owner, 17 Nov: "the count should also allow per نموذج").
+    const group = rules.numberingReset === 'project' ? '' : rules.numberingReset === 'building' ? (u.building ?? '')
+      : rules.numberingReset === 'model' ? `model|${(u.model ?? '').trim().toUpperCase()}` : `${u.building ?? ''}|${u.floor ?? ''}`;
     let seq = counters.get(group) ?? rules.numberingStart;
     let code = '';
     for (let guard = 0; guard < 10_000; guard++) {

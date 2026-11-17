@@ -18,8 +18,10 @@ The migration chain carries no geography (product rule 5). A company's places co
 The owner asked, in chat, to copy the Wassel CRM's geography: its reference geography of Wassel's own CRM (the system this product was forked
 from) is copied once, read-only, into this repository and loaded into every company. It is an explicit
 exception to "never copy rows between companies" (AGENTS.md rule 3) and covers **only** public reference
-geography: `regions`, `cities`, `districts` (with `boundary_geojson` and centroids), `city_metro_groups`
-(without its free-text note), `geo_zone_overrides`, `geo_elements`, and the `countries` rows of `records` (that model only, geography keys only). No clients,
+geography: `regions`, `cities`, `districts` (with centroids), `city_metro_groups` (without its free-text
+note), `district_boundaries`, `district_aliases`, `geo_boundaries`, `geo_zone_overrides`, `geo_elements`,
+and the `countries` rows of `records` (that model only, geography keys only). Geometry is copied as GeoJSON
+with 6 decimals (about 11 cm). No clients,
 projects, users, files or other business rows. People (`created_by_user_id`), timestamps, versions,
 `custom_data`, and `geo_elements.raw` / `notes` are not copied.
 
@@ -38,8 +40,23 @@ table (rows and keys sorted, byte-identical on a rerun) and `manifest.json` (row
 file and of its content), and stops if any kept value names the source system. The files are committed
 under `data/geography/` (a few MB compressed; the largest existing file in the repository is 3.5 MB).
 
-Licence: the districts came to the source CRM from Saudi Post (SPL) National Address data; the owner
-accepted copying them as Wassel's own reference data. No public licence is claimed for this bundle.
+### Where the data comes from, and its licences (owner: read this)
+
+- **District boundaries and district names marked "SPL National Address"** (3,732 of the 4,836 district
+  boundaries in the source): Saudi Post's National Address data as published in the GitHub repository
+  `homaily/Saudi-Arabia-Regions-Cities-and-Districts`. That repository is licensed **GPL-2.0** (GNU General
+  Public License v2.0, checked 17 Nov 2026). GPL-2.0 is a licence for software; applied to data it is
+  unclear what it requires, and it does not settle Saudi Post's own rights in the National Address data.
+  Wassel copies it on the owner's decision; no other licence is claimed for it. If a customer or Saudi
+  Post asks, this is the data to review or replace (an official SPL licence, or OpenStreetMap shapes).
+- **Boundaries marked "OpenStreetMap via Overpass API (ODbL)"** (1,103 district boundaries in the source,
+  and any other row with an OpenStreetMap source): © OpenStreetMap contributors, Open Database License 1.0
+  (https://www.openstreetmap.org/copyright). Commercial use is allowed. ODbL requires the attribution
+  «© OpenStreetMap contributors» wherever the data is shown, and a database derived from it that is offered
+  to the public must be offered under ODbL too. The app shows the attribution on every map that draws
+  outlines (`src/components/map/MapDataAttribution.tsx`: the district picker, the shared map view, booking
+  zones; the map elements page names it under the map).
+- Everything else (names, codes, zones, map elements) is Wassel's own reference data from its CRM.
 
 ## Loading a company: `scripts/fleet/geography.mjs`
 
@@ -53,25 +70,30 @@ node scripts/fleet/geography.mjs --slug acme --allow-company acme --apply
   is refused as a target whatever the flags (checked by the SHA-256 of its ref; the ref itself is not
   written in this repository).
 - Every file must match `manifest.json` (SHA-256 and row count) before anything is sent.
-- Order: countries, regions, cities, metro groups, districts, district boundaries, zone overrides, map elements; each
-  statement stays under ~700 KB (the Management API limit is 900 KB).
-- Upsert by the rows' own ids (the source's ids, so the field defaults above resolve); district boundaries
-  by `spl_district_id`, zone overrides by their key. A row is inserted when missing and updated only when
+- Order: countries, regions, cities, metro groups, districts, then what points at districts (district
+  boundaries, district aliases), outlines (`geo_boundaries`), zone overrides and map elements. Each statement
+  stays under ~700 KB (the Management API limit is 900 KB); a single larger row (a detailed outline) is sent
+  in parts to `fleet.geography_stage` and upserted from there, which then empties.
+- Upsert by the rows' own ids (the source's ids, so the field defaults above resolve, and
+  `district_boundaries.district_record_id`, `district_aliases.district_record_id` and
+  `geo_boundaries.record_id` point at the same rows they do in the source); zone overrides and metro groups by
+  their keys. The dry run counts links that point at rows the bundle does not have. A row is inserted when missing and updated only when
   a value differs, so a rerun writes nothing; `updated_at` and `version` move only for real changes, through
-  the tables' triggers (device record cache). `geo_elements` has no version: its `updated_at` is set on a
-  real change.
-- `district_boundaries` is built in the database from `districts.boundary_geojson` (a GeoJSON geometry or
-  Feature); a boundary that is not valid GeoJSON is skipped and counted in a notice.
+  the tables' triggers (device record cache). `geo_elements` and `geo_boundaries` have no version: their
+  `updated_at` is set on a real change.
 - New companies: the `geography` step of `new-company.mjs` (after `edition`) loads the bundle; it is
   skipped while `data/geography/manifest.json` is not in the repository.
 
 Checked on TEST in transactions that rolled themselves back (17 Nov, nothing kept): a fixture of 1
 country, 1 region, 1 city, 3 districts (Polygon, Feature/MultiPolygon, invalid), 1 zone override and 1
 map element loaded as 1/1/1/3 rows with 2 boundaries (the invalid one skipped); a second run changed no
-`version` or `updated_at`; a changed district was put back and only its `version` moved.
+`version` or `updated_at`; a changed district was put back and only its `version` moved. A second fixture
+(a district with a boundary and an alias, two outlines, one of them sent through the staging table) loaded
+1/1/2 rows, left the staging table empty and gave the same result on a rerun.
 
-Payload note: districts load in full at login (not deferred, `src/lib/lazyModels.ts`), and
-`boundary_geojson` is part of the row, as in the source CRM. Measure the login read after the TEST load.
+Payload note: districts load in full at login (not deferred, `src/lib/lazyModels.ts`); the source keeps no
+shapes in `boundary_geojson`, so the login read carries names and centroids only. Outlines are read when a
+map needs them. Measure the login read after the TEST load.
 
 ## Who reads it: Projects & Inventory `geo.view` («عرض المدن والأحياء»)
 
@@ -81,7 +103,8 @@ Owner decision (17 Nov): geography has its own permission. Migration `2026111795
   Projects & Inventory role that held `projects.view` or `geo.manage` (External viewer, every member's
   default role there, Inventory Editor and Inventory Manager on TEST), so no one loses access on release;
 - reads of `regions`, `cities`, `districts`, `district_boundaries`, `geo_elements`, `geo_zone_overrides`
-  and `city_metro_groups` need it (`app_geography_read`; the old `projects.view` read is dropped). The
+  and `city_metro_groups` need it (`app_geography_read`; the old `projects.view` read is dropped), and since
+  `20261117970000_geography_view_boundaries.sql` also `geo_boundaries` and `district_aliases`. The
   last four were readable only by owners before;
 - `app_model_grants` opens `countries`, `regions`, `cities` and `districts` with it, so the countries
   records, `record_search` and the browser follow the same key;

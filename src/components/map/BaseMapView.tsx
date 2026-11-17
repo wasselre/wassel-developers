@@ -7,6 +7,7 @@ import { DEFAULT_MAP_CENTER, GEO_MAP_STYLE, buildClusterIcon, cachedPillIcon } f
 import { useGeoBoundaryLayer } from '@/components/map/useGeoBoundaryLayer';
 import { useClientAreaLayer } from '@/components/map/useClientAreaLayer';
 import MapLayersOverlay from '@/components/map/MapLayersOverlay';
+import MapDataAttribution from '@/components/map/MapDataAttribution';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import type { LocationItem } from '@/lib/geo/locationItems';
 
@@ -342,6 +343,7 @@ export default function BaseMapView({
         />
 
         <MapLayersOverlay map={map} isAr={isAr} />
+        <MapDataAttribution />
 
         {/* Full view / exit — on the end side so the layers panel (top start) never
             hides it. Toggles the browser Fullscreen API. */}

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { batches, geographyStep, isSourceRef, main, plan, readBundle, summarize, TABLES, upsertSql } from './geography.mjs';
+import { batches, geographyStep, isSourceRef, LOAD_ORDER, main, plan, readBundle, summarize, TABLES, upsertSql } from './geography.mjs';
 
 const registry = {
   companies: {
@@ -26,6 +26,10 @@ export const FIXTURE = {
       centroid_lat: 24.66, centroid_lng: 46.73, country_code: 'SA', is_active: true },
   ],
   city_metro_groups: [{ parent_city_id: id(3), member_city_id: id(3) }],
+  district_boundaries: [{ id: id(7), district_record_id: id(4), spl_district_id: '10', city_id: '3', region_id: '1', geometry_type: 'Polygon',
+    boundary_source: 'SPL National Address', is_active: true, geom: JSON.parse(square) }],
+  district_aliases: [{ id: id(8), district_record_id: id(4), spl_district_id: '10', alias_ar: 'حي العليا', alias_type: 'spelling', is_active: true }],
+  geo_boundaries: [{ id: id(9), tier: 'city', external_id: '3', record_id: id(3), country_code: 'SA', name_ar: 'الرياض', geom: JSON.parse(square) }],
   geo_zone_overrides: [{ city_id: '3', zone: 'north', district_id: id(4), source: 'curated' }],
   geo_elements: [{ id: id(6), element_type: 'road', geom_kind: 'line', name_ar: 'طريق الملك فهد', city_id: '3', validation_status: 'valid', is_active: true,
     review_status: 'approved', is_searchable: true, is_verified: true, is_approximate: false, country_code: 'SA',
@@ -62,7 +66,7 @@ describe('geography load command', () => {
     expect(code).toBe(0);
     expect(calls).toHaveLength(0);
     const text = lines.join('\n');
-    expect(text).toMatch(/countries 1, regions 1, cities 1, districts 2, city_metro_groups 1, geo_zone_overrides 1, geo_elements 1, boundaries 1/);
+    expect(text).toMatch(/countries 1, regions 1, cities 1, city_metro_groups 1, districts 2, district_boundaries 1, district_aliases 1, geo_boundaries 1, geo_zone_overrides 1, geo_elements 1/);
     expect(text).toMatch(/Dry run: nothing written/);
   });
 
@@ -71,9 +75,10 @@ describe('geography load command', () => {
     const { code, calls, lines } = await run(['--slug', 'test', '--dir', dir, '--apply']);
     expect(code).toBe(0);
     expect(new Set(calls.map((c) => c.ref))).toEqual(new Set(['faketestproject00001']));
-    const order = calls.map((c) => c.query.match(/public\.(records|regions|city_metro_groups|cities|districts|district_boundaries|geo_zone_overrides|geo_elements)/)?.[1]);
-    expect(order).toEqual(['records', 'regions', 'cities', 'city_metro_groups', 'districts', 'districts', 'geo_zone_overrides', 'geo_elements', 'records']);
-    expect(calls[5].query).toMatch(/INSERT INTO public\.district_boundaries/);
+    const order = calls.slice(0, -1).map((c) => c.query.match(/INSERT INTO public\.([a-z_]+)/)?.[1]);
+    expect(order).toEqual(['records', 'regions', 'cities', 'city_metro_groups', 'districts', 'district_boundaries', 'district_aliases',
+      'geo_boundaries', 'geo_zone_overrides', 'geo_elements']);
+    expect(LOAD_ORDER.indexOf('districts')).toBeLessThan(LOAD_ORDER.indexOf('district_boundaries'));
     expect(calls.at(-1).query).toMatch(/^SELECT/);
     expect(lines.at(-1)).toMatch(/^Now in test: countries 1/);
   });
@@ -119,6 +124,13 @@ describe('geography load command', () => {
     }
     expect(upsertSql('countries', FIXTURE.countries)).toMatch(/WHERE t\.model_id = EXCLUDED\.model_id AND NOT t\.data @> EXCLUDED\.data/);
     expect(upsertSql('geo_elements', FIXTURE.geo_elements)).toMatch(/IS DISTINCT FROM/);
+    for (const table of ['district_boundaries', 'geo_boundaries']) {
+      const sql = upsertSql(table, FIXTURE[table]);
+      expect(sql).toMatch(/ST_GeomFromGeoJSON\(x ->> 'geom'\)/);
+      expect(sql).toMatch(/ON CONFLICT \(id\) DO UPDATE/);
+      expect(sql).toMatch(/ST_AsBinary\(t\.geom\)\)\s+IS DISTINCT FROM/);
+    }
+    expect(upsertSql('district_aliases', FIXTURE.district_aliases)).not.toMatch(/custom_data/);
     expect(upsertSql('geo_zone_overrides', FIXTURE.geo_zone_overrides)).toMatch(/ON CONFLICT \(city_id, zone, district_id\)/);
     expect(upsertSql('city_metro_groups', FIXTURE.city_metro_groups)).toMatch(/ON CONFLICT \(parent_city_id, member_city_id\) DO NOTHING/);
     // Country records keep only geography keys.
@@ -133,12 +145,22 @@ describe('geography load command', () => {
     expect(parts.length).toBeGreaterThan(1);
     expect(parts.reduce((n, p) => n + p.rows, 0)).toBe(300);
     for (const p of parts) expect(Buffer.byteLength(p.sql)).toBeLessThan(60_000);
-    expect(() => batches('districts', [{ ...FIXTURE.districts[0], boundary_geojson: 'x'.repeat(70_000) }], 60_000)).toThrow(/over the request limit/);
+    // One outline larger than a request goes in parts through the staging table.
+    const huge = { ...FIXTURE.geo_boundaries[0], geom: { type: 'LineString', coordinates: Array.from({ length: 9000 }, (_, i) => [46 + i / 1e4, 24.123456]) } };
+    const staged = batches('geo_boundaries', [FIXTURE.geo_boundaries[0], huge], 60_000);
+    expect(staged.map((p) => p.sql.match(/^(INSERT INTO [a-z_.]+|CREATE SCHEMA)/)?.[1])).toEqual([
+      'INSERT INTO public.geo_boundaries', 'CREATE SCHEMA',
+      ...Array(Math.ceil(JSON.stringify([huge]).length / 500_000)).fill('INSERT INTO fleet.geography_stage'), 'INSERT INTO public.geo_boundaries']);
+    for (const p of staged) expect(Buffer.byteLength(p.sql)).toBeLessThan(600_000);
+    expect(staged.at(-1).sql).toMatch(/string_agg\(body, '' ORDER BY part\)/);
+    expect(staged.at(-1).sql).toMatch(/DELETE FROM fleet\.geography_stage/);
   });
 
   it('counts links to rows the bundle does not have', () => {
     const tables = { ...FIXTURE, cities: [{ ...FIXTURE.cities[0], region_lookup: id(99) }] };
-    expect(summarize({ tables }).orphans).toMatchObject({ cities_without_region: 1, districts_without_city: 0 });
+    expect(summarize({ tables }).orphans).toMatchObject({ cities_without_region: 1, districts_without_city: 0, boundaries_without_district: 0 });
+    const loose = { ...FIXTURE, district_aliases: [{ ...FIXTURE.district_aliases[0], district_record_id: id(77) }] };
+    expect(summarize({ tables: loose }).orphans.aliases_without_district).toBe(1);
     expect(() => summarize({ tables: { ...FIXTURE, regions: [FIXTURE.regions[0], FIXTURE.regions[0]] } })).toThrow(/duplicate ids/);
   });
 

@@ -12,6 +12,7 @@ import {
   type GeoPolarity, type LocationItem,
 } from '@/lib/geo/locationItems';
 import { toEnglishDisplay } from '@/lib/geo/localizedName';
+import MapDataAttribution from '@/components/map/MapDataAttribution';
 
 const isDistrictItem = (i: LocationItem): i is DistrictLocationItem => i.kind === 'district';
 const isDrawnItem = (i: LocationItem): i is DrawnAreaLocationItem => i.kind === 'drawn_area';
@@ -1468,6 +1469,7 @@ export default function DistrictMapPicker({ cityId, items, onApply, onClose, isA
                   clickableIcons: false,
                 }}
               />
+              <MapDataAttribution />
               {/* Hovered district name — content set imperatively (see setHoverName). */}
               <div
                 ref={hoverElRef}

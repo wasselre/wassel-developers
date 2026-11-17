@@ -354,6 +354,7 @@ export default function GeoElementsMap({ filters, isAr, selected, onSelect }: Pr
       />
       <p className="px-3 py-1.5 text-[11px] text-charcoal/40 border-t border-sand/20">
         {isAr ? 'مرّر فوق عنصر لاسمه، واضغط لفتح تفاصيله. النقاط مجمّعة؛ الهندسة مبسّطة للعرض فقط.' : 'Hover a feature for its name, click to open details. Points are clustered; geometry is simplified for display.'} · {language}
+        {' · '}<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" dir="ltr" className="hover:underline">© OpenStreetMap contributors</a>
       </p>
     </div>
   );

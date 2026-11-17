@@ -10,6 +10,7 @@ import { DEFAULT_MAP_CENTER, buildPillIcon } from '@/lib/locationUtils';
 import { GRADER_MAP_STYLE } from '@/pages/GeoGrade/components/GeoPrefMap';
 import { geojsonToPaths, type GeoJsonGeometry } from '@/lib/geo/geojsonPaths';
 import { ZONES, zoneLabel, type Zone } from '@/lib/market/zones';
+import MapDataAttribution from '@/components/map/MapDataAttribution';
 
 /**
  * Settings → City Zones (admin).
@@ -494,6 +495,7 @@ export default function GeoZonesPage() {
           ) : (
             <div className="flex h-full items-center justify-center"><Loader2 className="animate-spin text-copper" size={22} /></div>
           )}
+          {isMapsKeyConfigured() && isLoaded && <MapDataAttribution />}
           {(shapesLoading || stateLoading) && (
             <div className="absolute inset-e-2 top-2 rounded-full bg-white/90 px-2 py-1 text-[11px] text-charcoal/60">
               <Loader2 className="inline animate-spin" size={12} /> {isAr ? 'تحميل…' : 'loading…'}

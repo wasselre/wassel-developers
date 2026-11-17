@@ -19,8 +19,14 @@ export function lineSaveMessage(err: unknown, ar: boolean): string {
   return writeFailureMessage(err, false, ar);
 }
 
-/** The salesperson this sales line belongs to (Sales managers). Project sends from their tasks go out on it. */
-export function LineOwnerPicker({ draft, ar, onSaved }: { draft: WhatsAppDraft; ar: boolean; onSaved: (owner: string | null) => void }) {
+/** What an owner save hands back: the line's owner and its new version, so the card's next save is not refused as stale. */
+export type SavedLineOwner = Pick<WhatsAppDraft, 'owner_user_id' | 'version'>;
+
+/** The salesperson this sales line belongs to (Sales managers). Project sends from their tasks go out on it.
+ *  `disabled` while another step of the line runs; `onBusyChange` tells the card while the owner is being saved, so its line steps wait. */
+export function LineOwnerPicker({ draft, ar, onSaved, disabled = false, onBusyChange }: {
+  draft: WhatsAppDraft; ar: boolean; onSaved: (saved: SavedLineOwner) => void; disabled?: boolean; onBusyChange?: (busy: boolean) => void;
+}) {
   const me = useAccessStore((s) => s.me);
   const [members, setMembers] = useState<WorkspaceMember[]>([]);
   const [busy, setBusy] = useState(false);
@@ -29,11 +35,18 @@ export function LineOwnerPicker({ draft, ar, onSaved }: { draft: WhatsAppDraft; 
   useEffect(() => { if (salesId) void loadWorkspaceConfig(salesId).then((c) => setMembers(c.members.filter((m) => m.status === 'active'))).catch(() => setMembers([])); }, [salesId]);
   const save = async (owner: string | null) => {
     if (!supabase) return;
-    setBusy(true); setMsg(null);
-    const { error } = await supabase.rpc('app_whatsapp_line_owner_save', { p_session: draft.session_name, p_user: owner });
-    setBusy(false);
-    if (error) { console.error('[whatsapp] line owner not saved:', error.code, error.message); setMsg({ ok: false, text: lineSaveMessage(error, ar) }); return; }
-    onSaved(owner); setMsg({ ok: true, text: ar ? 'تم حفظ صاحب الخط.' : 'Line owner saved.' });
+    setBusy(true); onBusyChange?.(true); setMsg(null);
+    try {
+      const { data, error } = await supabase.rpc('app_whatsapp_line_owner_save', { p_session: draft.session_name, p_user: owner });
+      if (error) { console.error('[whatsapp] line owner not saved:', error.code, error.message); setMsg({ ok: false, text: lineSaveMessage(error, ar) }); return; }
+      // The RPC returns the updated row; its version moved, and the next save of this line must carry it.
+      const row = (data ?? null) as unknown as Partial<WhatsAppDraft> | null;
+      onSaved({ owner_user_id: row && row.owner_user_id !== undefined ? row.owner_user_id : owner, version: typeof row?.version === 'number' ? row.version : draft.version });
+      setMsg({ ok: true, text: ar ? 'تم حفظ صاحب الخط.' : 'Line owner saved.' });
+    } catch (err) {
+      console.error('[whatsapp] line owner not saved:', err);
+      setMsg({ ok: false, text: lineSaveMessage(err, ar) });
+    } finally { setBusy(false); onBusyChange?.(false); }
   };
   const NONE = '__none__';
   const options = [
@@ -47,7 +60,7 @@ export function LineOwnerPicker({ draft, ar, onSaved }: { draft: WhatsAppDraft; 
       value={draft.owner_user_id ?? NONE}
       onChange={(value) => { if (value !== (draft.owner_user_id ?? NONE)) void save(value === NONE ? null : value); }}
       searchPlaceholder={ar ? 'اسم الموظف' : 'Name'}
-      disabled={busy || !members.length}
+      disabled={busy || disabled || !members.length}
       noRecent
     />
     <p className="text-sm text-brand-earth">{ar ? 'يرسل صاحب الخط المشاريع من مهامه عبر هذا الرقم، وتُقاس رسائله وتُسند إليه.' : 'The owner sends projects from their tasks on this number; its messages are measured and assigned to them.'}</p>

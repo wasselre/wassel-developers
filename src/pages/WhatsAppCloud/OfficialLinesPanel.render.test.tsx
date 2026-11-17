@@ -4,10 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CloudLineDraft } from '@/lib/whatsappCloud/client';
 
 const f = vi.hoisted(() => ({
-  language: 'en', manage: true, lines: [] as CloudLineDraft[], load: vi.fn(), save: vi.fn(), check: vi.fn(), pairing: vi.fn(),
+  language: 'en', manage: true, assign: false, lines: [] as CloudLineDraft[], load: vi.fn(), save: vi.fn(), check: vi.fn(), pairing: vi.fn(),
 }));
-vi.mock('@/stores/appStore', () => ({ useAppStore: Object.assign((selector: (state: { language: string }) => unknown) => selector({ language: f.language }), { getState: () => ({ loadWhatsAppNumbers: vi.fn() }) }) }));
-vi.mock('@/lib/access/useAccess', () => ({ useHas: (_kind: string, key: string) => key === 'connections.manage' ? f.manage : key === 'whatsapp.official.connect' }));
+vi.mock('@/stores/appStore', () => ({ useAppStore: Object.assign((selector: (state: { language: string }) => unknown) => selector({ language: f.language }), { getState: () => ({ loadWhatsAppNumbers: vi.fn(async () => undefined) }) }) }));
+vi.mock('@/lib/access/useAccess', () => ({ useHas: (_kind: string, key: string) => key === 'connections.manage' ? f.manage : key === 'lines.assign' ? f.assign : key === 'whatsapp.official.connect' }));
 vi.mock('@/lib/whatsappCloud/client', () => ({
   cloudCapability: () => ({ inboundEnabled: true, sendingEnabled: true, signupEnabled: false }),
   loadCloudLines: f.load, saveCloudLine: f.save, checkCloudLine: f.check,
@@ -16,8 +16,11 @@ vi.mock('@/lib/whatsappSetup/client', () => ({ setWhatsAppPairing: f.pairing }))
 vi.mock('@/lib/whatsappSetup/config', () => ({ normalizeWhatsAppPhone: (value: string) => value, validOwnSession: () => true }));
 vi.mock('./OfficialSignupButton', () => ({ default: () => <div data-testid="official-signup-slot">Official sign-up control</div> }));
 vi.mock('./OfficialReadinessCard', () => ({ default: () => <div data-testid="official-readiness-slot">Readiness</div> }));
+// The owner picker saves through its own RPC (tested with the gateway lines); here it is the card's side of its callbacks.
+vi.mock('@/pages/Settings/components/WhatsAppLineOwner', () => ({ LineOwnerPicker: () => <div data-testid="owner-picker-slot" /> }));
 
 import OfficialLinesPanel from './OfficialLinesPanel';
+import { LineOwnerPicker } from '@/pages/Settings/components/WhatsAppLineOwner';
 
 const line: CloudLineDraft = {
   session_name: 'app_official_aaaaaaaaaaaa', expected_phone: '+15551945085', purpose: 'sales', label_ar: 'الخط الرسمي', label_en: 'Official line',
@@ -32,9 +35,11 @@ const mount = async () => {
 };
 const text = (node: import('react-test-renderer').ReactTestInstance): string => node.children.map((child) => typeof child === 'string' ? child : text(child)).join('');
 const buttons = (view: ReactTestRenderer) => view.root.findAllByType('button').map((node) => node.props['aria-label'] ?? text(node));
+const button = (view: ReactTestRenderer, label: string) => view.root.find((node) => node.type === 'button' && text(node).includes(label));
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 beforeEach(() => {
-  f.language = 'en'; f.manage = true; f.lines = [{ ...line }];
+  f.language = 'en'; f.manage = true; f.assign = false; f.lines = [{ ...line }];
   f.load.mockReset().mockImplementation(async () => f.lines);
   f.save.mockReset(); f.check.mockReset(); f.pairing.mockReset();
 });
@@ -76,5 +81,39 @@ describe('official line settings', () => {
     const radio = view.root.findAll((node) => node.type === 'button' && node.props.role === 'radio')[0]!;
     expect(radio.props.className).toContain('min-h-11');
     expect(JSON.stringify(view.toJSON())).not.toMatch(/[٠-٩]/);
+  });
+
+  it('offers an owner only on a line saved as Sales, never on an unsaved choice (RV-R1-02)', async () => {
+    f.assign = true;
+    f.lines = [{ ...line, pairing_enabled: false, purpose: 'operations', cloud: null }];
+    f.save.mockImplementation(async (draft: CloudLineDraft) => ({ ...draft, version: 2 }));
+    const view = await mount();
+    expect(view.root.findAllByType(LineOwnerPicker)).toHaveLength(0);
+    const sales = view.root.find((node) => node.type === 'button' && node.props.role === 'radio' && text(node) === 'Sales and customers');
+    act(() => { sales.props.onClick(); });
+    expect(view.root.findAllByType(LineOwnerPicker)).toHaveLength(0);
+    await act(async () => { button(view, 'Save the line').props.onClick(); await settle(); });
+    expect(f.save).toHaveBeenCalledWith(expect.objectContaining({ purpose: 'sales', version: 1 }));
+    expect(view.root.findAllByType(LineOwnerPicker)).toHaveLength(1);
+  });
+
+  it('carries the owner save\'s new version into the next save and opening, and holds line steps while it runs (RV-R1-01)', async () => {
+    f.assign = true;
+    f.lines = [{ ...line, pairing_enabled: false, owner_user_id: null, cloud: null }];
+    f.save.mockImplementation(async (draft: CloudLineDraft) => draft);
+    f.pairing.mockImplementation(async (draft: CloudLineDraft) => ({ ...draft, pairing_enabled: true }));
+    const view = await mount();
+    const picker = () => view.root.findByType(LineOwnerPicker);
+    act(() => { picker().props.onBusyChange(true); });
+    expect(button(view, 'Save the line').props.disabled).toBe(true);
+    expect(button(view, 'Open the line').props.disabled).toBe(true);
+    const label = view.root.find((node) => node.type === 'input' && node.props['aria-label'] === 'English label');
+    act(() => { label.props.onChange({ target: { value: 'Official east' } }); });
+    act(() => { picker().props.onSaved({ owner_user_id: 'user_b', version: 2 }); picker().props.onBusyChange(false); });
+    expect(button(view, 'Save the line').props.disabled).toBe(false);
+    await act(async () => { button(view, 'Save the line').props.onClick(); await settle(); });
+    expect(f.save).toHaveBeenCalledWith(expect.objectContaining({ version: 2, owner_user_id: 'user_b', label_en: 'Official east' }));
+    await act(async () => { button(view, 'Open the line').props.onClick(); await settle(); });
+    expect(f.pairing).toHaveBeenCalledWith(expect.objectContaining({ version: 2, owner_user_id: 'user_b' }), true);
   });
 });

@@ -4,13 +4,18 @@ import { BadgeCheck, Plus, RefreshCw, Save, ShieldAlert } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useHas } from '@/lib/access/useAccess';
 import { setWhatsAppPairing } from '@/lib/whatsappSetup/client';
-import { normalizeWhatsAppPhone, validOwnSession } from '@/lib/whatsappSetup/config';
+import { normalizeWhatsAppPhone, validOwnSession, type WhatsAppDraft } from '@/lib/whatsappSetup/config';
 import { checkCloudLine, cloudCapability, loadCloudLines, saveCloudLine, type CloudLineDraft } from '@/lib/whatsappCloud/client';
 import { LineButton, LineField, LineNotice, LinePanel, lineColors, lineInputClass, lineInputStyle } from '@/pages/Settings/components/WhatsAppLineControls';
 import { messagingLimitLabel, nameStatusLabel, qualityLabel } from './format';
 import OfficialSignupButton from './OfficialSignupButton';
 import { LineOwnerPicker } from '@/pages/Settings/components/WhatsAppLineOwner';
 import OfficialReadinessCard from './OfficialReadinessCard';
+
+/** Each saved line's stored purpose: an owner is offered only on a line saved as Sales, whatever its card shows now. */
+function savedPurposes(rows: CloudLineDraft[]): Record<string, WhatsAppDraft['purpose']> {
+  return Object.fromEntries(rows.filter((row) => row.version > 0).map((row) => [row.session_name, row.purpose]));
+}
 
 function emptyLine(existing: CloudLineDraft[]): CloudLineDraft {
   const taken = new Set(existing.map((line) => line.session_name));
@@ -40,12 +45,17 @@ export default function OfficialLinesPanel({ signup = true }: { signup?: boolean
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // What each saved line is stored as, apart from the purpose its card may show unsaved.
+  const [savedPurpose, setSavedPurpose] = useState<Record<string, WhatsAppDraft['purpose']>>({});
+  // A line whose owner is being saved: its steps wait, so they carry the version that save returns.
+  const [ownerSaving, setOwnerSaving] = useState<string | null>(null);
+  const blocked = !!busy || !!ownerSaving;
   const t = (en: string, arText: string) => ar ? arText : en;
   const load = async () => {
-    try { setLines(await loadCloudLines()); setReady(true); setError(null); }
+    try { const rows = await loadCloudLines(); setLines(rows); setSavedPurpose(savedPurposes(rows)); setReady(true); setError(null); }
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
   };
-  useEffect(() => { let alive = true; void loadCloudLines().then((rows) => { if (alive) { setLines(rows); setReady(true); } }).catch((cause: unknown) => { if (alive) setError(cause instanceof Error ? cause.message : String(cause)); }); return () => { alive = false; }; }, []);
+  useEffect(() => { let alive = true; void loadCloudLines().then((rows) => { if (alive) { setLines(rows); setSavedPurpose(savedPurposes(rows)); setReady(true); } }).catch((cause: unknown) => { if (alive) setError(cause instanceof Error ? cause.message : String(cause)); }); return () => { alive = false; }; }, []);
   const change = (index: number, patch: Partial<CloudLineDraft>) => setLines((rows) => rows.map((row, i) => i === index ? { ...row, ...patch } : row));
   const run = async (index: number, step: () => Promise<CloudLineDraft>, done: string) => {
     const line = lines[index]; if (!line) return;
@@ -53,6 +63,7 @@ export default function OfficialLinesPanel({ signup = true }: { signup?: boolean
     try {
       const saved = await step();
       setLines((rows) => rows.map((row, i) => i === index ? { ...row, ...saved } : row)); setNotice(done);
+      setSavedPurpose((purposes) => ({ ...purposes, [saved.session_name || line.session_name]: saved.purpose }));
       void useAppStore.getState().loadWhatsAppNumbers().catch((cause: unknown) => console.error('[whatsapp-cloud] device list refresh failed:', cause));
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
     finally { setBusy(null); }
@@ -90,13 +101,13 @@ export default function OfficialLinesPanel({ signup = true }: { signup?: boolean
               <LineField label={t('WhatsApp account id', 'معرّف حساب واتساب')}><input dir="ltr" aria-label={t('WhatsApp account id', 'معرّف حساب واتساب')} inputMode="numeric" className={lineInputClass} style={lineInputStyle} value={line.waba_id} disabled={locked} onChange={(event) => change(index, { waba_id: event.target.value.replace(/\D/g, '') })} /></LineField>
               <fieldset className="md:col-span-2"><legend className="mb-2 text-base font-bold" style={{ color: lineColors.earth }}>{t('Used for', 'الاستخدام')}</legend><div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t('Used for', 'الاستخدام')}>{(['sales', 'operations'] as const).map((purpose) => <button key={purpose} type="button" role="radio" aria-checked={line.purpose === purpose} disabled={locked} onClick={() => change(index, { purpose })} className="min-h-11 rounded-xl border px-4 py-2 text-base font-bold" style={{ background: line.purpose === purpose ? lineColors.sand : lineColors.white, color: lineColors.earth, borderColor: line.purpose === purpose ? lineColors.copper : lineColors.border }}>{purpose === 'sales' ? t('Sales and customers', 'المبيعات والعملاء') : t('Internal operations', 'التواصل التشغيلي الداخلي')}</button>)}</div></fieldset>
             </div>}
-            {canAssignOwner && line.purpose === 'sales' && line.version > 0 && <LineOwnerPicker draft={line} ar={ar} onSaved={(owner) => change(index, { owner_user_id: owner })} />}
+            {canAssignOwner && line.purpose === 'sales' && line.version > 0 && savedPurpose[line.session_name] === 'sales' && <LineOwnerPicker draft={line} ar={ar} disabled={!!busy} onBusyChange={(saving) => setOwnerSaving(saving ? line.session_name : null)} onSaved={(saved) => change(index, saved)} />}
             {line.cloud?.checked_at && <dl className="mt-3 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 md:grid-cols-4"><div><dt className="font-bold">{t('Name review', 'مراجعة الاسم')}</dt><dd>{nameStatusLabel(line.cloud.name_status, ar)}</dd></div><div><dt className="font-bold">{t('Quality', 'الجودة')}</dt><dd>{qualityLabel(line.cloud.quality_rating, ar)}</dd></div><div><dt className="font-bold">{t('Daily limit', 'الحد اليومي')}</dt><dd>{messagingLimitLabel(line.cloud.messaging_limit, ar)}</dd></div><div><dt className="font-bold">{t('Checked', 'آخر تحقق')}</dt><dd><bdi>{dateLabel(line.cloud.checked_at, ar)}</bdi></dd></div></dl>}
             {canConnect && <div className="mt-4 flex flex-wrap gap-2">
-              {!locked && <LineButton disabled={!!busy} onClick={() => save(index)}><Save size={20} aria-hidden="true" />{t('Save the line', 'حفظ الخط')}</LineButton>}
-              {!locked && line.version > 0 && <LineButton disabled={!!busy} onClick={() => void run(index, async () => ({ ...line, ...(await setWhatsAppPairing(line, true)) }), t('The line is open. Check it with Meta to activate it.', 'فُتح الخط. تحقق منه مع ميتا لتفعيله.'))}>{t('Open the line', 'فتح الخط')}</LineButton>}
-              {locked && <LineButton disabled={!!busy || !live} onClick={() => void run(index, () => checkCloudLine(line.session_name), t('Meta confirmed the number. The line is active.', 'أكدت ميتا الرقم، والخط مفعّل.'))}><RefreshCw size={20} aria-hidden="true" />{line.inbound_enabled ? t('Check again with Meta', 'إعادة التحقق مع ميتا') : t('Check with Meta and activate', 'التحقق مع ميتا والتفعيل')}</LineButton>}
-              {locked && <LineButton disabled={!!busy} onClick={() => void run(index, async () => ({ ...line, ...(await setWhatsAppPairing(line, false)) }), t('The line is paused and out of messages. It can be edited now.', 'أوقف الخط وخرج من الرسائل. يمكن تعديله الآن.'))}>{t('Pause the line', 'إيقاف الخط')}</LineButton>}
+              {!locked && <LineButton disabled={blocked} onClick={() => save(index)}><Save size={20} aria-hidden="true" />{t('Save the line', 'حفظ الخط')}</LineButton>}
+              {!locked && line.version > 0 && <LineButton disabled={blocked} onClick={() => void run(index, async () => ({ ...line, ...(await setWhatsAppPairing(line, true)) }), t('The line is open. Check it with Meta to activate it.', 'فُتح الخط. تحقق منه مع ميتا لتفعيله.'))}>{t('Open the line', 'فتح الخط')}</LineButton>}
+              {locked && <LineButton disabled={blocked || !live} onClick={() => void run(index, () => checkCloudLine(line.session_name), t('Meta confirmed the number. The line is active.', 'أكدت ميتا الرقم، والخط مفعّل.'))}><RefreshCw size={20} aria-hidden="true" />{line.inbound_enabled ? t('Check again with Meta', 'إعادة التحقق مع ميتا') : t('Check with Meta and activate', 'التحقق مع ميتا والتفعيل')}</LineButton>}
+              {locked && <LineButton disabled={blocked} onClick={() => void run(index, async () => ({ ...line, ...(await setWhatsAppPairing(line, false)) }), t('The line is paused and out of messages. It can be edited now.', 'أوقف الخط وخرج من الرسائل. يمكن تعديله الآن.'))}>{t('Pause the line', 'إيقاف الخط')}</LineButton>}
             </div>}
           </div>;
         })}</div>

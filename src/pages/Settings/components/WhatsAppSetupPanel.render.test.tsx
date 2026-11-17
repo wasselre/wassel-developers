@@ -1,13 +1,13 @@
-import { act, create } from 'react-test-renderer';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
-const f = vi.hoisted(() => ({ canConnect: false, canAssign: false, status: 'ready' as string }));
+const f = vi.hoisted(() => ({ canConnect: false, canAssign: false, status: 'ready' as string, rpc: vi.fn() }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: Object.assign((selector: (state: { language: string }) => unknown) => selector({ language: 'en' }), { getState: () => ({ loadWhatsAppNumbers: async () => undefined }) }) }));
 vi.mock('@/lib/access/useAccess', () => ({
   useHas: (_kind: string, key: string) => (key === 'connections.manage' && f.canConnect) || (key === 'lines.assign' && f.canAssign),
   useAccessStore: (selector: (state: { status: string; me: null }) => unknown) => selector({ status: f.status, me: null }),
 }));
-vi.mock('@/lib/supabase', () => ({ supabase: null }));
+vi.mock('@/lib/supabase', () => ({ supabase: { rpc: (...args: unknown[]) => f.rpc(...args) } }));
 vi.mock('@/lib/access/client', () => ({ loadWorkspaceConfig: vi.fn() }));
 vi.mock('@/lib/waha/client', () => ({ activateWahaLine: vi.fn() }));
 vi.mock('./WahaConnectionCard', () => ({ default: () => null }));
@@ -17,6 +17,8 @@ vi.mock('@/pages/Chats/components/WhatsAppReadiness', () => ({ default: () => nu
 
 import WhatsAppSetupPanel, { setupLoadMessage, type SetupServices } from './WhatsAppSetupPanel';
 import { WhatsAppSetupLoadError } from '@/lib/whatsappSetup/client';
+import { SearchPicker } from '@/components/ui/standard/SearchPicker';
+import type { WhatsAppDraft } from '@/lib/whatsappSetup/config';
 
 const line = (patch: object = {}) => ({ session_name: 'app_mine_sales', expected_phone: '+966500000009', purpose: 'sales', label_ar: 'المبيعات', label_en: 'Sales',
   pairing_enabled: true, version: 2, provider: 'waha', owner_user_id: null, ...patch });
@@ -27,7 +29,7 @@ const text = async (s: SetupServices) => {
   return JSON.stringify(r!.toJSON());
 };
 
-beforeEach(() => { f.canConnect = false; f.canAssign = false; f.status = 'ready'; });
+beforeEach(() => { f.canConnect = false; f.canAssign = false; f.status = 'ready'; f.rpc.mockReset(); });
 
 describe('WhatsApp line setup', () => {
   it('never asks for the setup without connections.manage, and says why it is read-only', async () => {
@@ -95,5 +97,69 @@ describe('line owners (S7 BW-S7-6, UI-S7-4)', () => {
     expect(lineSaveMessage(new Error('This member already has a WhatsApp line'), false)).toContain('already has another WhatsApp line');
     expect(lineSaveMessage(Object.assign(new Error('duplicate key value violates unique constraint'), { code: '23505' }), true)).not.toMatch(/duplicate|constraint/);
     expect(lineSaveMessage({ code: '42501', message: 'Sales manager required' }, true)).toContain('عرض خطوط واتساب وتحديد مسؤول كل خط');
+  });
+});
+
+describe('owner saves on a gateway line (RV-R1-01, RV-R1-02)', () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const nodeText = (node: import('react-test-renderer').ReactTestInstance): string => node.children.map((child) => typeof child === 'string' ? child : nodeText(child)).join('');
+  const mount = async (s: SetupServices) => {
+    let r!: ReactTestRenderer;
+    await act(async () => { r = create(<WhatsAppSetupPanel services={s} />); await settle(); });
+    return r;
+  };
+  const button = (r: ReactTestRenderer, label: string) => r.root.find((node) => node.type === 'button' && nodeText(node).includes(label));
+  const manager = (patch: object) => {
+    f.canConnect = true; f.canAssign = true;
+    const s = services();
+    s.load = vi.fn(async () => [line({ pairing_enabled: false, ...patch })] as never);
+    s.save = vi.fn(async (d: WhatsAppDraft) => d);
+    s.setPairing = vi.fn(async (d: WhatsAppDraft, enabled: boolean) => ({ ...d, pairing_enabled: enabled }));
+    return s;
+  };
+
+  it('the owner RPC\'s returned version is what the next save and opening carry', async () => {
+    const s = manager({});
+    f.rpc.mockResolvedValue({ data: { ...line({ pairing_enabled: false }), owner_user_id: 'user_b', version: 3 }, error: null });
+    const r = await mount(s);
+    await act(async () => { r.root.findByType(SearchPicker).props.onChange('user_b'); await settle(); });
+    expect(f.rpc).toHaveBeenCalledWith('app_whatsapp_line_owner_save', { p_session: 'app_mine_sales', p_user: 'user_b' });
+    expect(r.root.findByType(SearchPicker).props.value).toBe('user_b');
+    await act(async () => { button(r, 'Save line draft').props.onClick(); await settle(); });
+    expect(s.save).toHaveBeenCalledWith(expect.objectContaining({ owner_user_id: 'user_b', version: 3 }));
+    await act(async () => { button(r, 'Open line for pairing').props.onClick(); await settle(); });
+    expect(s.setPairing).toHaveBeenCalledWith(expect.objectContaining({ owner_user_id: 'user_b', version: 3 }), true);
+  });
+
+  it('holds the line\'s steps while the owner saves, and a refused owner leaves the line and its edits as they were', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const s = manager({});
+    let finish!: (value: unknown) => void;
+    f.rpc.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    const r = await mount(s);
+    await act(async () => { r.root.findByType(SearchPicker).props.onChange('user_b'); await settle(); });
+    expect(button(r, 'Save line draft').props.disabled).toBe(true);
+    expect(button(r, 'Open line for pairing').props.disabled).toBe(true);
+    const label = r.root.find((node) => node.type === 'input' && node.props['aria-label'] === 'English label');
+    act(() => { label.props.onChange({ target: { value: 'Sales east' } }); });
+    await act(async () => { finish({ data: null, error: { code: 'P0001', message: 'This member already has a WhatsApp line' } }); await settle(); });
+    expect(button(r, 'Save line draft').props.disabled).toBe(false);
+    expect(JSON.stringify(r.toJSON())).toContain('already has another WhatsApp line');
+    expect(r.root.findByType(SearchPicker).props.value).toBe('__none__');
+    await act(async () => { button(r, 'Save line draft').props.onClick(); await settle(); });
+    expect(s.save).toHaveBeenCalledWith(expect.objectContaining({ owner_user_id: null, version: 2, label_en: 'Sales east' }));
+    quiet.mockRestore();
+  });
+
+  it('offers the owner only once the line is saved as Sales', async () => {
+    const s = manager({ purpose: 'operations' });
+    const r = await mount(s);
+    expect(r.root.findAllByType(SearchPicker)).toHaveLength(0);
+    const purpose = r.root.find((node) => node.type === 'select' && node.props['aria-label'] === 'Line purpose');
+    act(() => { purpose.props.onChange({ target: { value: 'sales' } }); });
+    expect(r.root.findAllByType(SearchPicker)).toHaveLength(0);
+    await act(async () => { button(r, 'Save line draft').props.onClick(); await settle(); });
+    expect(s.save).toHaveBeenCalledWith(expect.objectContaining({ purpose: 'sales' }));
+    expect(r.root.findAllByType(SearchPicker)).toHaveLength(1);
   });
 });

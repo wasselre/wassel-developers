@@ -547,6 +547,7 @@ async function main() {
     for (const lang of ['ar', 'en']) {
       for (const width of [...new Set([PHONE_WIDTH, 1366])]) {
         try { await checkResultsPeriods(page, server.origin, width, lang); } catch (error) { failures.push(error.message); console.log(`FAIL ${error.message}`); }
+        try { await checkPaidAdsOneMain(page, server.origin, width, lang); } catch (error) { failures.push(error.message); console.log(`FAIL ${error.message}`); }
         for (const hash of SWEEP_PAGES) {
           try { await checkWorkspaceSweep(page, server.origin, width, lang, hash); } catch (error) { failures.push(error.message); console.log(`FAIL ${error.message}`); }
         }
@@ -555,7 +556,6 @@ async function main() {
     if (failures.length) throw new Error(`${failures.length} top-bar, Results or sweep checks failed:\n  ${failures.join('\n  ')}`);
     for (const lang of ['ar', 'en']) {
       for (const width of [390, 350, 1366]) await checkPaidAds(page, server.origin, width, lang);
-      for (const width of [...new Set([PHONE_WIDTH, 1366])]) await checkPaidAdsOneMain(page, server.origin, width, lang);
       for (const width of [390, 1366]) {
         await checkContentDates(page, server.origin, width, lang);
         await checkSocialAccounts(page, server.origin, width, lang);

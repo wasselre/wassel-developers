@@ -8,6 +8,7 @@ import {
 import { chosenAccountPermit, chosenLinkedinAccount, clientToken, requireChosenLinkedinAccount, type ChosenLinkedinAccount } from './account.js';
 import { accountUrn, LINKEDIN_API, linkedinSend, linkedinTransport, record, type LinkedinPermit, type LinkedinTransport } from './transport.js';
 import { checkLinkedinOutsideSpend, type LinkedinOutsideOptions } from './outsideSpend.js';
+import { requestEarlyClose } from '../ads/billing.js';
 
 export type BillingAdminStatus = 'unknown' | 'not_wassel' | 'wassel' | 'unreadable' | 'stop_requested';
 
@@ -26,6 +27,8 @@ export interface BillingAdminState {
   checked_at: string | null;
   wassel_since: string | null;
   stop_requested_at: string | null;
+  last_read: BillingAdminStatus | null;
+  removed_confirmed_at: string | null;
 }
 
 export interface BillingAdminOptions extends LinkedinOutsideOptions {
@@ -37,6 +40,7 @@ export interface BillingAdminOptions extends LinkedinOutsideOptions {
   chosen?: () => Promise<ChosenLinkedinAccount | null>;
   token?: (chosen: ChosenLinkedinAccount) => Promise<string>;
   pauseCampaign?: (externalId: string) => Promise<{ state: string }>;
+  requestEarlyClose?: typeof requestEarlyClose;
 }
 
 function state(value: unknown): BillingAdminState | null {
@@ -50,6 +54,8 @@ function state(value: unknown): BillingAdminState | null {
     checked_at: typeof row.checked_at === 'string' ? row.checked_at : null,
     wassel_since: typeof row.wassel_since === 'string' ? row.wassel_since : null,
     stop_requested_at: typeof row.stop_requested_at === 'string' ? row.stop_requested_at : null,
+    last_read: typeof row.last_read === 'string' ? row.last_read as BillingAdminStatus : null,
+    removed_confirmed_at: typeof row.removed_confirmed_at === 'string' ? row.removed_confirmed_at : null,
   };
 }
 
@@ -87,9 +93,22 @@ export function linkedinBillingService(db: SupabaseClient, actorId: string, opti
     return saved;
   }
 
+  /**
+   * The row "Stop Wassel paying" acts on: the chosen account's, or, once the client's LinkedIn sign-in is gone
+   * (the purge deletes the choice), the latest account Wassel was read back on and has not stopped.
+   */
+  async function stopTarget(account: ChosenLinkedinAccount | null): Promise<BillingAdminState | null> {
+    if (account) return current(account.adAccountId);
+    const { data, error } = await db.from('app_linkedin_ads_billing_admin').select('*')
+      .not('wassel_since', 'is', null).is('stop_requested_at', null).order('updated_at', { ascending: false }).limit(1);
+    if (error) throw new LinkedinBillingError(503, 'billing_admin_unavailable');
+    return state((data ?? [])[0]);
+  }
+
   async function view() {
     if (!guide()) return { enabled: false as const };
     const account = await chosen();
+    const row = await stopTarget(account);
     return {
       enabled: true as const,
       billing_enabled: billing(),
@@ -97,12 +116,14 @@ export function linkedinBillingService(db: SupabaseClient, actorId: string, opti
         ad_account_id: account.adAccountId, name: account.name, currency: account.currency, status: account.status,
         connected: account.connected, ads_scopes: account.adsScopes,
       } : null,
-      billing_admin: account ? await current(account.adAccountId) : null,
+      billing_admin: row,
+      // Shown whenever Wassel was billing admin and has not stopped, whatever the latest read or switch says.
+      can_stop: Boolean(row?.wassel_since && !row.stop_requested_at),
       wassel_member_name: process.env.APP_LINKEDIN_ADS_BILLING_ADMIN_NAME?.trim() || null,
     };
   }
 
-  /** "Check again": reads the account's users and serving state with the client's own token. */
+  /** "Check again": reads the account's users and serving state with the client's own token (also after a stop). */
   async function check(): Promise<BillingAdminState> {
     if (!guide()) throw new LinkedinBillingError(503, 'billing_admin_guide_disabled');
     const wasselPerson = person();
@@ -138,34 +159,58 @@ export function linkedinBillingService(db: SupabaseClient, actorId: string, opti
   }
 
   /**
-   * Stop Wassel paying: pause every registered Wassel campaign and every outside campaign with spend, then record
-   * a sticky stop. Removing Wassel as billing admin happens in Campaign Manager (no documented API).
+   * Stop Wassel paying, keyed on the billing-admin row so it works after the client disconnects: pause every
+   * registered Wassel campaign (the adapter falls back to Wassel's status-only pause), pause outside campaigns
+   * with spend, request early close on every open hold so unused money comes back after the 24-hour late-cost
+   * window, then record a sticky stop. Removing Wassel as billing admin happens in Campaign Manager.
    */
   async function stop() {
     if (!guide()) throw new LinkedinBillingError(503, 'billing_admin_guide_disabled');
-    const account = await chosen();
-    if (!account) throw new LinkedinBillingError(409, 'account_not_connected');
-    const { data, error } = await db.from('app_ad_platform_objects').select('external_id,status')
-      .eq('platform', 'linkedin').eq('kind', 'campaign').eq('parent', account.adAccountId).not('external_id', 'is', null);
+    const row = await stopTarget(await chosen());
+    if (!row?.wassel_since) throw new LinkedinBillingError(409, 'account_not_connected');
+    if (row.stop_requested_at) return row;
+    const accountId = row.ad_account_id;
+    const { data, error } = await db.from('app_ad_platform_objects').select('external_id,status,campaign_ref,request_key')
+      .eq('platform', 'linkedin').eq('kind', 'campaign').eq('parent', accountId).not('external_id', 'is', null);
     if (error) throw new LinkedinBillingError(503, 'campaign_unavailable');
+    const rows = (data ?? []).filter(item => !['ENDED', 'refused', 'uncertain', 'creating', 'superseded'].includes(String(item.status)));
+    const refs = [...new Set(rows.map(item => String(item.campaign_ref)))];
+    const names = refs.length ? await db.from('mos_campaigns').select('id,name').in('id', refs) : { data: [], error: null };
+    const nameOf = (item: Record<string, unknown>) => (names.data ?? []).find(named => named.id === item.campaign_ref)?.name as string | undefined
+      ?? `LinkedIn ${String(item.external_id)}`;
     const pause = options.pauseCampaign ?? (async (externalId: string) => {
       const { linkedinAdsAdapter } = await import('../ads/adapters/linkedin.js');
       return linkedinAdsAdapter.pause(externalId, { db, actorId, level: 'campaign' });
     });
-    const unconfirmed: string[] = [];
-    for (const row of data ?? []) {
-      if (['ENDED', 'refused', 'uncertain', 'creating'].includes(String(row.status))) continue;
-      try { if ((await pause(String(row.external_id))).state !== 'confirmed') unconfirmed.push(String(row.external_id)); }
-      catch { unconfirmed.push(String(row.external_id)); }
+    const early = options.requestEarlyClose ?? requestEarlyClose;
+    const unconfirmed: { name: string; external_id?: string }[] = [];
+    for (const item of rows) {
+      const externalId = String(item.external_id);
+      let paused = false;
+      try { paused = (await pause(externalId)).state === 'confirmed'; } catch { paused = false; }
+      if (!paused) { unconfirmed.push({ name: nameOf(item), external_id: externalId }); continue; }
+      // Unused money returns once LinkedIn's late costs are settled (app_ad_hold_close, 24 hours).
+      const { data: hold } = await db.from('app_ad_holds').select('id,status')
+        .eq('platform', 'linkedin').eq('external_campaign_id', externalId).maybeSingle();
+      if (hold?.status === 'open') {
+        try {
+          if ((await early(db, String(hold.id))).ok === true) {
+            await db.from('app_ad_platform_objects').update({ status: 'ending' }).eq('request_key', String(item.request_key));
+          } else unconfirmed.push({ name: nameOf(item), external_id: externalId });
+        } catch { unconfirmed.push({ name: nameOf(item), external_id: externalId }); }
+      }
     }
     let outside: { campaign_name: string; paused: boolean }[] = [];
-    try { outside = await checkLinkedinOutsideSpend(db, account.adAccountId, 'pause', options); }
-    catch { unconfirmed.push('outside'); }
-    const saved = await save(account.adAccountId, 'stop_requested', (await current(account.adAccountId))?.serving_statuses ?? [],
+    let outsideFailed = false;
+    try { outside = await checkLinkedinOutsideSpend(db, accountId, 'pause', options); }
+    catch { outsideFailed = true; }
+    const saved = await save(accountId, 'stop_requested', row.serving_statuses,
       'Wassel stopped paying. Remove Wassel as billing admin in Campaign Manager.');
-    const notPaused = outside.filter(event => !event.paused).map(event => event.campaign_name);
-    if (unconfirmed.length || notPaused.length) {
-      throw new LinkedinBillingError(409, 'pause_unconfirmed', { campaigns: [...unconfirmed.filter(id => id !== 'outside').map(id => ({ name: id, external_id: id })), ...notPaused.map(name => ({ name }))] });
+    const notPaused = outside.filter(event => !event.paused).map(event => ({ name: event.campaign_name }));
+    if (unconfirmed.length || notPaused.length || outsideFailed) {
+      throw new LinkedinBillingError(409, unconfirmed.length || notPaused.length ? 'pause_unconfirmed' : 'outside_spend_unavailable', {
+        campaigns: [...unconfirmed, ...notPaused],
+      });
     }
     return saved;
   }

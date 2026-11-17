@@ -20,11 +20,14 @@ export interface LinkedinBillingAdminState {
   checked_at: string | null;
   wassel_since: string | null;
   stop_requested_at: string | null;
+  last_read?: LinkedinBillingAdminStatus | null;
+  removed_confirmed_at?: string | null;
 }
 
 export interface LinkedinBillingAdminView {
   enabled: boolean;
   billing_enabled?: boolean;
+  can_stop?: boolean;
   account?: LinkedinAccountSummary | null;
   billing_admin?: LinkedinBillingAdminState | null;
   wassel_member_name?: string | null;
@@ -45,6 +48,8 @@ export interface LinkedinAccountChoice {
 export interface LinkedinAccountsView {
   /** false when the billing-admin guide is switched off: no data is sent. */
   enabled?: boolean;
+  /** Whether the billing-admin steps (B24) are switched on. */
+  guide?: boolean;
   login: boolean;
   ads_scopes: boolean;
   accounts: LinkedinAccountChoice[];
@@ -110,6 +115,8 @@ export class LinkedinRequestError extends Error {
   readonly campaigns: LinkedinErrorCampaign[];
   readonly holdReleased: boolean;
   readonly holdKept: boolean;
+  /** The Wassel campaign's name, for already_created. */
+  readonly campaignName: string | null;
 
   constructor(readonly status: number, readonly code: string, readonly neededSar?: number, details: Record<string, unknown> = {}) {
     super(code);
@@ -125,6 +132,7 @@ export class LinkedinRequestError extends Error {
     }) : [];
     this.holdReleased = details.hold_released === true;
     this.holdKept = details.hold_kept === true;
+    this.campaignName = typeof details.name === 'string' ? details.name : null;
   }
 }
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
-import ConfirmModal from '@/components/ui/ConfirmModal';
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
 import { useHas } from '@/lib/access/useAccess';
 import { serviceOn } from '@/lib/services';
 import { googleAdsApi, type GoogleAdsApi, type GoogleBillingView } from '@/lib/googleAds/client';
@@ -109,13 +109,13 @@ export default function GoogleAdsBillingLink({ ar, api = googleAdsApi }: {
         {text('إيقاف دفع وصل', 'Stop Wassel paying')}
       </Button>}
     </div>
-    <ConfirmModal open={confirm === 'setup'} danger={false} busy={busy === 'billing_setup'} title={text('تأكيد جعل وصل الجهة الدافعة', 'Confirm Wassel as payer')}
-      message={text('ستدفع وصل لكل ما في حساب Google Ads هذا. لا تنشئ أو تشغّل حملات مباشرة في Google؛ الحملات خارج وصل غير مسموحة.', "Wassel will pay for everything in this Google Ads account. Don't create or run campaigns directly in Google; campaigns outside Wassel are not allowed.")}
-      confirmLabel={text('اجعل وصل الجهة الدافعة', 'Make Wassel the payer')} cancelLabel={text('إلغاء', 'Cancel')}
-      onClose={() => setConfirm(null)} onConfirm={() => { setConfirm(null); void run('billing_setup'); }} />
-    <ConfirmModal open={confirm === 'stop'} busy={busy === 'billing_stop'} title={text('تأكيد إيقاف دفع وصل', 'Confirm stopping Wassel payment')}
-      message={text('توقف وصل حملاتها وأي حملات خارجها الآن. إذا كان الدفع نشطاً بالفعل، أنهِ إعداد الدفع من إعدادات الفوترة في Google Ads. يبقى الإنفاق الذي حدث بالفعل.', 'Wassel pauses its campaigns and any outside campaigns now. If billing is already active, end it in Google Ads billing settings. Spend that already happened stays.')}
-      confirmLabel={text('إيقاف دفع وصل', 'Stop Wassel paying')} cancelLabel={text('إلغاء', 'Cancel')}
-      onClose={() => setConfirm(null)} onConfirm={() => { setConfirm(null); void run('billing_stop'); }} />
+    <ConfirmAction open={confirm === 'setup'} title={text('تأكيد جعل وصل الجهة الدافعة', 'Confirm Wassel as payer')}
+      consequence={text('ستدفع وصل لكل ما في حساب Google Ads هذا. لا تنشئ أو تشغّل حملات مباشرة في Google؛ الحملات خارج وصل غير مسموحة.', "Wassel will pay for everything in this Google Ads account. Don't create or run campaigns directly in Google; campaigns outside Wassel are not allowed.")}
+      actionLabel={text('اجعل وصل الجهة الدافعة', 'Make Wassel the payer')}
+      onClose={() => setConfirm(null)} onConfirm={() => run('billing_setup')} />
+    <ConfirmAction open={confirm === 'stop'} title={text('تأكيد إيقاف دفع وصل', 'Confirm stopping Wassel payment')}
+      consequence={text('توقف وصل حملاتها وأي حملات خارجها الآن. إذا كان الدفع نشطاً بالفعل، أنهِ إعداد الدفع من إعدادات الفوترة في Google Ads. يبقى الإنفاق الذي حدث بالفعل.', 'Wassel pauses its campaigns and any outside campaigns now. If billing is already active, end it in Google Ads billing settings. Spend that already happened stays.')}
+      actionLabel={text('إيقاف دفع وصل', 'Stop Wassel paying')}
+      onClose={() => setConfirm(null)} onConfirm={() => run('billing_stop')} />
   </section>;
 }

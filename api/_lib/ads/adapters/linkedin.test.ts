@@ -49,7 +49,7 @@ function harness(responses: Array<Partial<LinkedinResponse> | Error>) {
 }
 
 describe('LinkedIn create bodies use only documented fields', () => {
-  const input: LinkedinCreateSettings = { accountId: ACCOUNT, budget: 1500, start: 1, end: 2, endsAt: '', locale: { country: 'AE', language: 'ar' }, locations: ['urn:li:geo:103644278'], postUrn: 'urn:li:share:1' };
+  const input: LinkedinCreateSettings = { accountId: ACCOUNT, attempt: 0, budget: 1500, start: 1, end: 2, endsAt: '', locale: { country: 'AE', language: 'ar' }, locations: ['urn:li:geo:103644278'], postUrn: 'urn:li:share:1' };
 
   it('campaign group: the create sample keys, ACTIVE, with the lifetime cap', () => {
     const element = (campaignGroupBody('حملة', input).elements as Record<string, unknown>[])[0]!;

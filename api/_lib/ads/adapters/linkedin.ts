@@ -67,6 +67,8 @@ function amount(value: number): string {
 
 export interface LinkedinCreateSettings {
   accountId: string;
+  /** Checkpoint generation: 0 for the first create of a Wassel campaign, then 1, 2… after a refusal or an end. */
+  attempt: number;
   budget: number;
   start: number;
   end: number;
@@ -92,7 +94,9 @@ function createSettings(settings: Record<string, unknown>): LinkedinCreateSettin
   }
   const postUrn = typeof settings.post_urn === 'string' ? settings.post_urn : '';
   if (!/^urn:li:(?:share|ugcPost):\d{1,30}$/.test(postUrn)) throw new Error('A LinkedIn Page post is required.');
-  return { accountId, budget, start, end, endsAt: new Date(end).toISOString(), locale, locations: [...new Set(locations as string[])], postUrn };
+  const attempt = settings.attempt === undefined ? 0 : Number(settings.attempt);
+  if (!Number.isSafeInteger(attempt) || attempt < 0 || attempt > 999) throw new Error('The LinkedIn create attempt is invalid.');
+  return { accountId, attempt, budget, start, end, endsAt: new Date(end).toISOString(), locale, locations: [...new Set(locations as string[])], postUrn };
 }
 
 /** Campaign group: the documented create sample's fields, ACTIVE so DRAFT campaigns may sit in it; it caps total spend. */
@@ -145,6 +149,12 @@ function batchCreatedId(body: unknown, pattern: RegExp): string {
     throw new LinkedinProviderError(true, 'LinkedIn did not return the created id. Reconcile before any retry.');
   }
   return first.id.match(pattern)![1]!;
+}
+
+/** Durable request keys of one create attempt; attempt 0 keeps the first release's keys. */
+export function linkedinRequestKeys(reference: string, attempt: number) {
+  const prefix = attempt > 0 ? `linkedin:${reference}:a${attempt}` : `linkedin:${reference}`;
+  return { group: `${prefix}:campaign_group`, campaign: `${prefix}:campaign`, creative: `${prefix}:creative` };
 }
 
 type StepResult = { id: string } | { state: 'unknown' | 'failed'; detail: string };
@@ -316,7 +326,8 @@ export function createLinkedinAdsAdapter(options: LinkedinAdsAdapterOptions = {}
       const account = await resolve(input.accountId, ctx);
       const permit = permitFor(account, ctx);
       const base = { parent: input.accountId, ref: reference, budget: input.budget };
-      const group = await step(ctx, `linkedin:${reference}:campaign_group`, 'ad_group', base, async () => {
+      const key = linkedinRequestKeys(reference, input.attempt);
+      const group = await step(ctx, key.group, 'ad_group', base, async () => {
         const response = await linkedinSend(transport, permit, {
           method: 'POST', url: `${LINKEDIN_API}/adAccounts/${input.accountId}/adCampaignGroups`, token: account.token,
           restliMethod: 'BATCH_CREATE', body: campaignGroupBody(name, input),
@@ -324,7 +335,7 @@ export function createLinkedinAdsAdapter(options: LinkedinAdsAdapterOptions = {}
         return batchCreatedId(response.body, /^(\d{1,20})$/);
       });
       if (!('id' in group)) return { state: group.state, detail: group.detail };
-      const created = await step(ctx, `linkedin:${reference}:campaign`, 'campaign', { ...base, endsAt: input.endsAt }, async () => {
+      const created = await step(ctx, key.campaign, 'campaign', { ...base, endsAt: input.endsAt }, async () => {
         const response = await linkedinSend(transport, permit, {
           method: 'POST', url: `${LINKEDIN_API}/adAccounts/${input.accountId}/adCampaigns`, token: account.token,
           body: campaignBody(name, group.id, input),
@@ -334,9 +345,9 @@ export function createLinkedinAdsAdapter(options: LinkedinAdsAdapterOptions = {}
         return id;
       });
       if (!('id' in created)) return { state: created.state, detail: created.detail };
-      const campaignRow = await objects(ctx).find('linkedin', `linkedin:${reference}:campaign`);
+      const campaignRow = await objects(ctx).find('linkedin', key.campaign);
       if (campaignRow?.status === 'PAUSED' && campaignRow.creative_external_id) return { state: 'confirmed', externalCampaignId: created.id };
-      const creative = await step(ctx, `linkedin:${reference}:creative`, 'ad', base, async () => {
+      const creative = await step(ctx, key.creative, 'ad', base, async () => {
         const response = await linkedinSend(transport, permit, {
           method: 'POST', url: `${LINKEDIN_API}/adAccounts/${input.accountId}/creatives`, token: account.token,
           restliMethod: 'BATCH_CREATE', body: creativeBody(created.id, input.postUrn),
@@ -345,7 +356,7 @@ export function createLinkedinAdsAdapter(options: LinkedinAdsAdapterOptions = {}
       });
       if (!('id' in creative)) return { state: creative.state, externalCampaignId: created.id, detail: creative.detail };
       try {
-        await objects(ctx).update(`linkedin:${reference}:campaign`, { status: 'PAUSED', creative_external_id: creative.id });
+        await objects(ctx).update(key.campaign, { status: 'PAUSED', creative_external_id: creative.id });
       } catch {
         return { state: 'unknown', externalCampaignId: created.id, detail: 'LinkedIn created the campaign, but it could not be checkpointed.' };
       }

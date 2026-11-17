@@ -10,10 +10,10 @@ vi.mock('@/components/ui/standard/Button', () => ({
   Button: ({ children, busy, disabled, onClick }: { children: ReactNode; busy?: boolean; disabled?: boolean; onClick?: () => void }) =>
     <button disabled={disabled || busy} onClick={onClick}>{children}</button>,
 }));
-vi.mock('@/components/ui/ConfirmModal', () => ({
-  default: ({ open, message, confirmLabel, onConfirm, onClose }: {
-    open: boolean; message: string; confirmLabel: string; onConfirm: () => void; onClose: () => void;
-  }) => open ? <div role="dialog"><p>{message}</p><button onClick={onConfirm}>{confirmLabel}</button><button onClick={onClose}>Cancel</button></div> : null,
+vi.mock('@/components/ui/standard/ConfirmAction', () => ({
+  ConfirmAction: ({ open, consequence, actionLabel, onConfirm, onClose }: {
+    open: boolean; consequence: string; actionLabel: string; onConfirm: () => Promise<void> | void; onClose: () => void;
+  }) => open ? <div role="dialog"><p>{consequence}</p><button onClick={async () => { await onConfirm(); onClose(); }}>{actionLabel}</button><button onClick={onClose}>Cancel</button></div> : null,
 }));
 
 import GoogleAdsBillingLink from './GoogleAdsBillingLink';

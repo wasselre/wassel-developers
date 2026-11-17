@@ -390,9 +390,10 @@ export default function ConnectionsPage() {
   const googleLoginStored = Boolean(rows?.some(row => row.platform === 'google_ads' && row.account_kind === 'login' && row.mode === 'client_owned' && row.health !== 'revoked'));
   const showGoogleAccountChoice = googleLoginStored && serviceOn('/api/connect/google-ads-account') && moduleOn('paid_ads');
   const googleCard = CONNECTION_CARDS.find(card => card.key === 'google_ads');
-  // B24: once a client's LinkedIn sign-in is stored, it chooses the ad account and makes Wassel its billing admin.
-  const linkedinLoginStored = Boolean(rows?.some(row => row.platform === 'linkedin' && row.account_kind === 'profile' && row.mode === 'client_owned' && row.health !== 'revoked'));
-  const showLinkedinAds = linkedinLoginStored && serviceOn('/api/linkedin-ads') && moduleOn('paid_ads');
+  // B24: the client chooses the LinkedIn ad account and makes Wassel its billing admin; the card hides itself when
+  // there is neither a sign-in nor a billing-admin record.
+  // Shown even without a stored sign-in: "Stop Wassel paying" must stay reachable after a disconnect (W-M2).
+  const showLinkedinAds = serviceOn('/api/linkedin-ads') && moduleOn('paid_ads');
   const linkedinCard = CONNECTION_CARDS.find(card => card.key === 'linkedin');
   const onPickerSummary = useCallback((summary: PickerSummary) => setPickerSummary(summary), []);
   // The post-connect line is decided once, so a screen reader announces it once (UI optional).
@@ -459,7 +460,7 @@ export default function ConnectionsPage() {
       {serviceOn('/api/google-ads') && <GoogleAdsBillingLink ar={ar} />}
     </>}
     {rows && showLinkedinAds && linkedinCard && <LinkedInAdsBillingAdmin key={`linkedin-${pickerKey}`} ar={ar} canManage={canManage}
-      onReconnect={() => void connect(linkedinCard)} />}
+      onReconnect={() => void connect(linkedinCard)} reconnecting={busy === 'connect:linkedin'} />}
     <ConfirmModal
       open={Boolean(disconnecting)}
       title={text('فصل هذا الحساب؟', 'Disconnect this account?')}

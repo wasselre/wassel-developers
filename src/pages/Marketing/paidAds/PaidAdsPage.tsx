@@ -234,7 +234,7 @@ export function PaidAdsPage({ api = paidAdsApi }: { api?: PaidAdsApi }) {
       {canGoogleView && <GoogleCampaigns />}
       {canTikTokView && <TikTokCampaigns />}
       {canSnapchatView && <SnapchatCampaigns />}
-      {canLinkedinView && <LinkedInCampaigns />}
+      {canLinkedinView && <LinkedInCampaigns onNewLocalCampaign={canManage ? () => setCreating(true) : undefined} />}
       {creating && <NewCampaign onClose={() => setCreating(false)} />}
       {pending && <ChangeDialog pending={pending} ads={ads} api={api} f={f} onClose={() => setPending(null)} onDone={async (out) => { setPending(null); await settled(out); }} />}
     </>

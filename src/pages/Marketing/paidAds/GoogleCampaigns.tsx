@@ -10,7 +10,7 @@ import {
 } from '@/lib/googleAds/client';
 import { googleAdsErrorText } from '@/lib/googleAds/errors';
 import { planApi, type PlanApi, type WalletSummary } from '@/pages/Settings/Plan/planApi';
-import { ErrorNotice, Status, StudioEmpty, useStudio } from '../StudioWorkspace';
+import { ErrorNotice, StudioEmpty, useStudio } from '../StudioWorkspace';
 import { Field, Modal } from '../StudioForms';
 import { formats } from '../StudioMetaNumbers';
 import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
@@ -18,10 +18,11 @@ import { formatDate } from '@/components/ui/standard/dates';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import FeeNotice from './FeeNotice';
+import { exactHoldAmount } from '@/lib/ads/holdAmount';
+import { CampaignStatusChip, type CampaignState } from './CampaignStatusChip';
 
-export function exactGoogleHoldAmount(budget: number, feePct: number): string {
-  return (Math.round((budget * (1 + feePct / 100) + Number.EPSILON) * 100) / 100).toFixed(2);
-}
+/** Kept for existing callers; the platform-neutral helper is src/lib/ads/holdAmount.ts. */
+export const exactGoogleHoldAmount = exactHoldAmount;
 
 function textLines(value: string): string[] {
   return value.split('\n').map(line => line.trim()).filter(Boolean);
@@ -38,13 +39,13 @@ function wallTime(value: string): string | null {
   return normalized;
 }
 
-function campaignStatus(row: GoogleCampaign, ar: boolean): { label: string; tone: string; ended: boolean } {
-  if (row.status === 'ending') return { label: ar ? 'تنتهي' : 'Ending', tone: 'attention', ended: true };
+function campaignStatus(row: GoogleCampaign, ar: boolean): { label: string; state: CampaignState; ended: boolean } {
+  if (row.status === 'ending') return { label: ar ? 'تنتهي' : 'Ending', state: 'ending', ended: true };
   const ended = row.status === 'ENDED' || row.hold?.status === 'closed' || Date.parse(row.ends_at) <= Date.now();
-  if (ended) return { label: ar ? 'منتهية' : 'Ended', tone: 'neutral', ended: true };
-  if (row.status === 'ENABLED') return { label: ar ? 'تعمل' : 'On', tone: 'good', ended: false };
-  if (row.status === 'PAUSED') return { label: ar ? 'متوقفة' : 'Paused', tone: 'neutral', ended: false };
-  return { label: ar ? 'تحتاج تحققاً' : 'Needs checking', tone: 'attention', ended: false };
+  if (ended) return { label: ar ? 'منتهية' : 'Ended', state: 'ended', ended: true };
+  if (row.status === 'ENABLED') return { label: ar ? 'تعمل' : 'On', state: 'on', ended: false };
+  if (row.status === 'PAUSED') return { label: ar ? 'متوقفة' : 'Paused', state: 'paused', ended: false };
+  return { label: ar ? 'تحتاج تحققاً' : 'Needs checking', state: 'checking', ended: false };
 }
 
 export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }: { api?: GoogleAdsApi; wallet?: Pick<PlanApi, 'summary'> }) {
@@ -191,7 +192,7 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
             const status = campaignStatus(row, s.ar);
             return <tr key={row.external_id}>
               <td className="app-title-cell" data-label={s.text('الاسم', 'Name')}><Link to={s.href(`/m/campaigns/${row.campaign_id}`)}>{row.name}</Link></td>
-              <td data-label={s.text('الحالة', 'Status')}><Status tone={status.tone}>{status.label}</Status>
+              <td data-label={s.text('الحالة', 'Status')}><CampaignStatusChip state={status.state}>{status.label}</CampaignStatusChip>
                 {row.status === 'ending' && <span className="app-muted pa-status-note">{s.text('يُعاد المبلغ غير المستخدم بعد 24 ساعة، بعد تسوية تكاليف Google المتأخرة.', 'Unused money returns after 24 hours, once late Google costs are settled.')}</span>}</td>
               <td data-label={s.text('الميزانية الكاملة', 'Lifetime budget')}><bdi>{f.money(row.lifetime_budget)}</bdi></td>
               <td data-label={s.text('المحجوز', 'Held')}><bdi>{f.money(row.hold?.amount_held)}</bdi></td>

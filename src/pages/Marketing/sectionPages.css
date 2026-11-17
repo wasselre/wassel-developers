@@ -68,6 +68,19 @@
 .pa-location-results, .pa-location-chosen { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; padding: 0; list-style: none; }
 .pa-location-chosen li { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 999px; background: var(--sand); }
 .pa-location-results .app-btn, .pa-location-chosen .app-btn { min-height: 44px; }
+/* LinkedIn campaigns (B14): errors read as errors, hints as hints (B1.6), 44px taps on phones. */
+.linkedin-campaign-form .app-field small { font-size: 14px; color: var(--chocolate); }
+.linkedin-campaign-form .app-field small[role="alert"] { font-size: 14px; font-weight: 700; color: #8E2F22; }
+.linkedin-campaign-form .app-field [aria-invalid="true"] { border-color: #8E2F22; }
+.linkedin-campaigns .li-reason, .linkedin-campaign-form .li-reason { display: block; font-size: 14px; color: var(--chocolate); margin-top: 4px; }
+.linkedin-campaigns .li-action-with-reason { display: grid; justify-items: start; gap: 4px; }
+.linkedin-campaigns .app-muted, .linkedin-campaign-form .app-muted, .linkedin-campaigns small { font-size: 13px; }
+.li-policy-link { display: inline-block; padding: 10px 0; }
+.li-remove { min-width: 44px; justify-content: center; }
+@media (max-width: 767px), (pointer: coarse) {
+  .li-tap { min-height: 44px; min-width: 44px; }
+  .linkedin-campaign-form input, .linkedin-campaign-form textarea, .linkedin-campaign-form select { min-height: 44px; }
+}
 .pa-status-note { display: block; margin-top: 4px; font-size: 12px; white-space: normal; min-width: 0; }
 .pa-issue { color: #a34d57; font-size: 12px; }
 .pa-local { margin-top: 18px; display: grid; gap: 8px; }

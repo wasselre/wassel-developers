@@ -37,7 +37,7 @@ export function linkedinRouteActions(db: SupabaseClient, caller: SupabaseClient,
   const billing = linkedinBillingService(db, actorId);
   return {
     campaigns: () => linkedinCampaignsView(db, actorId),
-    accounts: async () => ({ enabled: true, ...await listLinkedinAccounts(db) }),
+    accounts: async () => ({ enabled: true, guide: linkedinBillingAdminGuideEnabled(), ...await listLinkedinAccounts(db) }),
     billingView: () => billing.view(),
     locations: (query: string) => searchLinkedinLocations(db, query),
     choose: (adAccountId: string) => chooseLinkedinAccount(db, actorId, adAccountId),
@@ -133,7 +133,8 @@ export async function linkedinAdsHttp(req: Request, dependencies: Partial<typeof
         if (query.length !== 1 || query[0]!.trim().length < 2 || query[0]!.length > 60 || /[\u0000-\u001f]/.test(query[0]!)) invalid();
       }
     } else if (url.search || typeof action !== 'string' || !NEEDS[action]) invalid();
-    const guideAction = req.method === 'GET' ? ['accounts', 'billing_admin'].includes(view) : ['choose_account', 'billing_admin_check', 'billing_stop'].includes(action as string);
+    // Choosing the ad account belongs to campaigns (on with campaignsEnabled); the billing-admin steps need the guide.
+    const guideAction = req.method === 'GET' ? view === 'billing_admin' : ['billing_admin_check', 'billing_stop'].includes(action as string);
     // With the guide off, the screen's reads learn only that it is off (no data, no sign-in needed); writes are refused.
     if (guideAction && !deps.guide()) {
       return req.method === 'GET' ? reply({ enabled: false }) : reply({ error: 'billing_admin_guide_disabled', code: 'billing_admin_guide_disabled' }, 503);

@@ -158,6 +158,7 @@ export function pauseOnlyBody(body: unknown): boolean {
 /**
  * Wassel's billing-admin token: campaign status reads, analytics, the billing-admin read and the status-only
  * pause, on an ad account whose billing admin Wassel has verified. Never creates or turns anything on.
+ * Analytics by campaign name no account in the URL, so the campaign must be Wassel's own, under that account.
  */
 export async function permitsLinkedinWasselFallback(
   url: URL,
@@ -167,6 +168,7 @@ export async function permitsLinkedinWasselFallback(
   body?: unknown,
   env: Environment = egressEnv(),
   config: LinkedinAdsWasselPaysCapability = linkedinAdsWasselPaysCapability,
+  owned: (campaignId: string, accountId: string) => Promise<boolean> = async () => false,
 ): Promise<boolean> {
   if (!linkedinWasselBillingEnabled(env, config) || !/^\d{1,20}$/.test(accountId)) return false;
   const route = linkedinAdsRoute(url, method);
@@ -174,5 +176,8 @@ export async function permitsLinkedinWasselFallback(
   const allowed = route.kind === 'campaign_read' || route.kind === 'analytics_campaign' || route.kind === 'analytics_account'
     || route.kind === 'account_users' || (route.kind === 'campaign_update' && pauseOnlyBody(body));
   if (!allowed || (route.account !== null && route.account !== accountId)) return false;
-  try { return await verified(accountId); } catch { return false; }
+  try {
+    if (route.kind === 'analytics_campaign' && !await owned(route.campaign!, accountId)) return false;
+    return await verified(accountId);
+  } catch { return false; }
 }

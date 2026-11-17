@@ -96,8 +96,15 @@ describe('LinkedIn Wassel-pays persistence', () => {
     const first = (await record('wassel'))[0].wassel_since;
     expect(first).not.toBeNull();
     expect((await record('unreadable'))[0]).toMatchObject({ status: 'unreadable', wassel_since: first });
-    expect((await record('stop_requested'))[0].stop_requested_at).not.toBeNull();
-    expect((await record('wassel'))[0].status).toBe('stop_requested');
+    const stopped = (await record('stop_requested'))[0];
+    expect(stopped).toMatchObject({ status: 'stop_requested', last_read: 'unreadable', removed_confirmed_at: null });
+    expect(stopped.stop_requested_at).not.toBeNull();
+    expect((await record('wassel'))[0]).toMatchObject({ status: 'stop_requested', last_read: 'wassel', removed_confirmed_at: null });
+    const removed = (await record('not_wassel'))[0];
+    expect(removed).toMatchObject({ status: 'stop_requested', last_read: 'not_wassel' });
+    expect(removed.removed_confirmed_at).not.toBeNull();
+    expect((await record('unreadable'))[0].removed_confirmed_at).toEqual(removed.removed_confirmed_at);
+    expect((await record('wassel'))[0]).toMatchObject({ status: 'stop_requested', removed_confirmed_at: null });
     await expect(record('maybe')).rejects.toThrow(/invalid_billing_admin_state/);
     await as(U.manager, async () => {
       await expect(q(`select * from app_linkedin_ads_billing_admin`)).rejects.toThrow(/permission denied/);

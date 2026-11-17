@@ -39,6 +39,14 @@ export async function wasselLinkedinAccount(db: SupabaseClient, accountId: strin
   return { externalId: accountId, token, mode: 'client_owned', wassel: true };
 }
 
+/** The campaign is Wassel's own, registered under this ad account. */
+export async function campaignInAccount(db: SupabaseClient, campaignId: string, accountId: string): Promise<boolean> {
+  const { data, error } = await db.from('app_ad_platform_objects').select('parent')
+    .eq('platform', 'linkedin').eq('kind', 'campaign').eq('external_id', campaignId).maybeSingle();
+  return !error && record(data).parent === accountId;
+}
+
 export function wasselPermit(db: SupabaseClient): LinkedinPermit {
-  return (url, method, accountId, body) => permitsLinkedinWasselFallback(url, method, accountId, id => wasselVerified(db, id), body);
+  return (url, method, accountId, body) => permitsLinkedinWasselFallback(url, method, accountId, id => wasselVerified(db, id), body,
+    undefined, undefined, (campaignId, id) => campaignInAccount(db, campaignId, id));
 }

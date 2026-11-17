@@ -81,6 +81,44 @@ async function setCampaignStatus(db: SupabaseClient, requestKey: string, status:
   if (error || !data) throw new LinkedinCampaignError(503, 'campaign_unavailable', { hold_kept: true });
 }
 
+const LIVE = ['PAUSED', 'ENABLED', 'enabling', 'enable_unclear', 'ending'];
+
+/**
+ * Which create attempt a new request for this Wassel campaign belongs to. One live LinkedIn campaign per Wassel
+ * campaign: a live one answers already_created. An unclear step keeps its attempt (nothing is resent). A definite
+ * refusal, or a campaign that has ended, starts a fresh attempt with new checkpoint keys.
+ */
+export async function nextLinkedinAttempt(db: SupabaseClient, campaignRef: string, now: number): Promise<{ attempt: number; superseded: string[] }> {
+  const { data, error } = await db.from('app_ad_platform_objects').select('request_key,kind,status,external_id,ends_at')
+    .eq('platform', 'linkedin').eq('campaign_ref', campaignRef);
+  if (error) throw new LinkedinCampaignError(503, 'campaign_unavailable');
+  const escaped = campaignRef.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`^linkedin:${escaped}(?::a(\\d+))?:(campaign_group|campaign|creative)$`);
+  const attempts = new Map<number, Record<string, Record<string, unknown>>>();
+  for (const row of data ?? []) {
+    const match = String(row.request_key ?? '').match(pattern);
+    if (!match) continue;
+    const attempt = Number(match[1] ?? 0);
+    attempts.set(attempt, { ...(attempts.get(attempt) ?? {}), [match[2]!]: row as Record<string, unknown> });
+  }
+  if (!attempts.size) return { attempt: 0, superseded: [] };
+  const latest = Math.max(...attempts.keys());
+  const steps = attempts.get(latest)!;
+  const all = Object.values(steps);
+  if (all.some(row => row.status === 'uncertain' || row.status === 'creating')) return { attempt: latest, superseded: [] };
+  const campaign = steps.campaign;
+  if (all.some(row => row.status === 'refused')) {
+    return { attempt: latest + 1, superseded: campaign?.request_key ? [String(campaign.request_key)] : [] };
+  }
+  const ended = campaign && (campaign.status === 'ENDED' || campaign.status === 'superseded'
+    || (campaign.status === 'PAUSED' && typeof campaign.ends_at === 'string' && Date.parse(campaign.ends_at) <= now));
+  if (ended) return { attempt: latest + 1, superseded: [] };
+  if (campaign && LIVE.includes(String(campaign.status)) && steps.creative?.external_id) {
+    throw new LinkedinCampaignError(409, 'already_created');
+  }
+  return { attempt: latest, superseded: [] };
+}
+
 export async function createPausedLinkedinCampaign(db: SupabaseClient, caller: SupabaseClient, actorId: string, input: CreateLinkedinCampaignInput, options: LinkedinCampaignOptions = {}) {
   const deps = runtime(options);
   if (!deps.enabled()) throw new LinkedinCampaignError(503, 'linkedin_campaigns_disabled');
@@ -89,12 +127,24 @@ export async function createPausedLinkedinCampaign(db: SupabaseClient, caller: S
   const local = record(readable.data);
   if (!UUID.test(input.campaign_id) || typeof local.name !== 'string') throw new LinkedinCampaignError(403, 'campaign_not_readable');
   const chosen = requireChosenLinkedinAccount(await chosenLinkedinAccount(db));
+  let next;
+  try { next = await nextLinkedinAttempt(db, input.campaign_id, deps.now()); }
+  catch (error) {
+    if (error instanceof LinkedinCampaignError && error.code === 'already_created') throw new LinkedinCampaignError(409, 'already_created', { name: local.name });
+    throw error;
+  }
+  // A refused attempt may have left a DRAFT campaign at LinkedIn; it never serves and leaves the list.
+  for (const key of next.superseded) {
+    const { error } = await db.from('app_ad_platform_objects').update({ status: 'superseded' }).eq('request_key', key);
+    if (error) throw new LinkedinCampaignError(503, 'campaign_unavailable');
+  }
   return deps.adapter.createPaused({
     campaignRef: input.campaign_id,
     name: local.name,
     settings: {
       ad_account_id: chosen.adAccountId, currency: chosen.currency, lifetime_budget: input.lifetime_budget,
       start_ms: input.start_ms, end_ms: input.end_ms, locale: input.locale, location_urns: input.location_urns, post_urn: input.post_urn,
+      attempt: next.attempt,
     },
   }, { db, actorId, level: 'campaign' });
 }
@@ -229,7 +279,7 @@ export async function linkedinCampaignsView(db: SupabaseClient, actorId: string,
     .select('external_id,parent,campaign_ref,status,lifetime_budget,ends_at,created_at')
     .eq('platform', 'linkedin').eq('kind', 'campaign').order('created_at', { ascending: false }).limit(200);
   if (objects.error) throw new LinkedinCampaignError(503, 'campaign_unavailable');
-  const rows = (objects.data ?? []).filter(row => typeof row.external_id === 'string');
+  const rows = (objects.data ?? []).filter(row => typeof row.external_id === 'string' && !['superseded', 'refused'].includes(String(row.status)));
   const refs = rows.map(row => row.campaign_ref);
   const externalIds = rows.map(row => row.external_id as string);
   const [names, holds, insights, outside] = await Promise.all([

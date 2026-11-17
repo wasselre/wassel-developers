@@ -18,10 +18,11 @@ const REFUSALS: Record<string, Pair> = {
   test_account: ['هذا حساب اختبار في لينكدإن ولا يعرض إعلانات. اختر حساباً حقيقياً.', 'This is a LinkedIn test account and never shows ads. Choose a real account.'],
   account_not_listed: ['لم يعد هذا الحساب ظاهراً في لينكدإن لعضوك. حدّث القائمة.', 'LinkedIn no longer lists this account for your member. Refresh the list.'],
   campaigns_active: ['لا يمكن تغيير الحساب بينما تحجز حملات لينكدإن مبالغ من المحفظة. أنهِ الحملات أولاً.', 'The account cannot change while LinkedIn campaigns hold wallet money. End those campaigns first.'],
-  wassel_not_billing_admin: ['لم يتأكد لينكدإن من أن وصل مسؤولة الفوترة في هذا الحساب. أكمل الخطوات في الحسابات المتصلة ثم تحقق مرة أخرى.', 'LinkedIn has not confirmed Wassel as billing admin on this account. Finish the steps in Connections, then check again.'],
-  billing_hold: ['الحساب موقوف للفوترة في لينكدإن حتى تُدخل وصل بيانات الدفع. تواصل مع وصل؛ لم يُحجز مبلغ.', 'LinkedIn has put the account on billing hold until Wassel enters payment details. Contact Wassel; no money was held.'],
+  wassel_not_billing_admin: ['وصل ليست مسؤولة الفوترة بعد. أكمل الخطوات في الحسابات المتصلة ثم اضغط «تحقق مرة أخرى».', 'Wassel isn’t billing admin yet. Finish the steps in Connections, then choose “Check again”.'],
+  billing_hold: ['أوقف لينكدإن الحساب للفوترة حتى تُدخل وصل بيانات الدفع، وهذه خطوة وصل لا خطوتك. إذا بقي ذلك أكثر من يوم عمل فتواصل مع وصل، ثم اضغط «تحقق مرة أخرى». لم يُحجز مبلغ.', 'LinkedIn holds the account for billing until Wassel enters its payment details; that is Wassel’s step, not yours. If it stays for more than a working day, contact Wassel, then choose “Check again”. No money was held.'],
+  already_created: ['لهذه الحملة حملة لينكدإن قائمة بالفعل. شغّلها أو أنهِها من القائمة؛ بعد انتهائها يمكن إنشاء أخرى.', 'This campaign already has a LinkedIn campaign. Turn it on or end it from the list; once it has ended you can create another.'],
   billing_stop_requested: ['طلب إيقاف دفع وصل مسجل. لن تعمل أي حملة جديدة. أزل وصل من مسؤولية الفوترة في Campaign Manager.', 'A request to stop Wassel paying is recorded. No new campaign can turn on. Remove Wassel as billing admin in Campaign Manager.'],
-  outside_spend: ['هناك إنفاق على حملات أخرى في حساب لينكدإن خلال آخر 30 يوماً. أوقفها قبل تشغيل حملة تدفع لها وصل.', 'The LinkedIn account has spend on other campaigns in the last 30 days. Stop that spend before turning on a Wassel-paid campaign.'],
+  outside_spend: ['هناك إنفاق سابق على حملات خارج وصل في حساب لينكدإن. لا يمكن تشغيل حملات جديدة حتى يمر 30 يوماً على آخر إنفاق منها.', 'The LinkedIn account has past spend on campaigns outside Wassel. New campaigns cannot turn on until 30 days after that spend.'],
   post_required: ['أدخل رابط منشور صفحة لينكدإن أو معرّفه.', 'Enter a LinkedIn Page post link or ID.'],
   linkedin_unavailable: ['تعذر الوصول إلى لينكدإن الآن. أعد المحاولة بعد قليل.', 'LinkedIn could not be reached now. Try again shortly.'],
   linkedin_request_refused: ['رفض لينكدإن الطلب. راجع الحساب والمنشور والميزانية ثم أعد المحاولة.', 'LinkedIn refused the request. Review the account, post and budget, then try again.'],
@@ -40,13 +41,16 @@ const REFUSALS: Record<string, Pair> = {
 };
 
 export function linkedinAdsErrorText(error: unknown, ar: boolean): string {
+  if (error instanceof LinkedinRequestError && error.code === 'already_created' && error.campaignName) return ar
+    ? `للحملة «${error.campaignName}» حملة لينكدإن قائمة بالفعل. شغّلها أو أنهِها من القائمة؛ بعد انتهائها يمكن إنشاء أخرى.`
+    : `“${error.campaignName}” already has a LinkedIn campaign. Turn it on or end it from the list; once it has ended you can create another.`;
   if (error instanceof LinkedinRequestError && error.code === 'outside_spend' && error.campaigns.length) {
     const names = error.campaigns.map(campaign => campaign.name).join(ar ? '، ' : ', ');
     const dates = [...new Set(error.campaigns.map(campaign => campaign.clears_on).filter((value): value is string => Boolean(value)))]
       .map(value => formatDate(value, new Date(), ar ? 'ar' : 'en')).join(ar ? '، ' : ', ');
     return ar
-      ? `يوجد إنفاق سابق على حملات خارج وصل في لينكدإن: ${names}. لا يمكن التراجع عن الإنفاق السابق.${dates ? ` يزول هذا المنع في ${dates} عندما يخرج الإنفاق من نافذة 30 يوماً.` : ''}`
-      : `There is past spend on LinkedIn campaigns outside Wassel: ${names}. Past spend cannot be undone.${dates ? ` This block clears on ${dates}, when that spend leaves the 30-day window.` : ''}`;
+      ? `يوجد إنفاق سابق على حملات خارج وصل في لينكدإن: ${names}. لا يمكن التراجع عن الإنفاق السابق.${dates ? ` لا يمكن تشغيل حملات جديدة حتى ${dates}.` : ''}`
+      : `There is past spend on LinkedIn campaigns outside Wassel: ${names}. Past spend cannot be undone.${dates ? ` New campaigns cannot turn on until ${dates}.` : ''}`;
   }
   if (error instanceof LinkedinRequestError && error.code === 'pause_unconfirmed' && error.campaigns.length) {
     const names = error.campaigns.map(campaign => campaign.name).join(ar ? '، ' : ', ');

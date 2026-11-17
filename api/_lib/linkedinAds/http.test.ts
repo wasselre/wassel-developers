@@ -31,21 +31,22 @@ describe('/api/linkedin-ads', () => {
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ code: 'linkedin_campaigns_disabled' });
     expect(d.value.verify).not.toHaveBeenCalled();
-    expect(d.value.database).not.toHaveBeenCalled();
   });
 
-  it('guide off: the screen reads say only that it is off; its writes answer 503; nothing is signed in or read', async () => {
+  it('guide off: the account choice still works with campaigns on; the billing-admin read says only that it is off; its writes answer 503', async () => {
     const d = deps({ guide: () => false });
-    for (const view of ['billing_admin', 'accounts']) {
+    const accounts = await linkedinAdsHttp(new Request('https://app.invalid/api/linkedin-ads?view=accounts'), { ...d.value, verify: vi.fn(async () => ({ userId: 'u' })) } as never);
+    expect(accounts.status).toBe(200);
+    expect(await accounts.json()).toEqual({ accounts: [] });
+    for (const view of ['billing_admin']) {
       const response = await linkedinAdsHttp(new Request(`https://app.invalid/api/linkedin-ads?view=${view}`), d.value as never);
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({ enabled: false });
     }
-    for (const request of [post({ action: 'billing_admin_check' }), post({ action: 'choose_account', ad_account_id: '1' }), post({ action: 'billing_stop' })]) {
+    for (const request of [post({ action: 'billing_admin_check' }), post({ action: 'billing_stop' })]) {
       expect((await linkedinAdsHttp(request, d.value as never)).status).toBe(503);
     }
     expect(d.value.verify).not.toHaveBeenCalled();
-    expect(d.value.database).not.toHaveBeenCalled();
   });
 
   it('checks the action’s own permission', async () => {

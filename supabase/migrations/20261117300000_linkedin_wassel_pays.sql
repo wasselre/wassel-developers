@@ -122,13 +122,18 @@ CREATE TABLE IF NOT EXISTS public.app_linkedin_ads_billing_admin (
   stop_requested_at timestamptz,
   -- First time Wassel was read back as billing admin: the outside-spend window starts no earlier.
   wassel_since timestamptz,
+  -- After a stop: what the latest check read, and when it first read that Wassel was no longer billing admin.
+  last_read text CHECK (last_read IS NULL OR last_read IN ('unknown','not_wassel','wassel','unreadable')),
+  removed_confirmed_at timestamptz,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE public.app_linkedin_ads_billing_admin ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.app_linkedin_ads_billing_admin FROM PUBLIC, anon, authenticated;
 GRANT ALL ON public.app_linkedin_ads_billing_admin TO service_role;
 
--- A stop request is sticky: a later check cannot clear it (only a reviewed operator change can).
+-- A stop request is sticky: a later check cannot clear it (only a reviewed operator change can). After a stop,
+-- a check is recorded in last_read; a read without Wassel as billing admin confirms the removal, a later read
+-- with Wassel again clears that confirmation. The stop itself never changes last_read.
 CREATE OR REPLACE FUNCTION public.app_linkedin_ads_billing_admin_record(
   p_ad_account text, p_status text, p_serving text[], p_detail text, p_by uuid
 ) RETURNS public.app_linkedin_ads_billing_admin
@@ -141,13 +146,20 @@ BEGIN
     RAISE EXCEPTION 'invalid_billing_admin_state' USING ERRCODE = '22023';
   END IF;
   INSERT INTO public.app_linkedin_ads_billing_admin AS b(ad_account_id, status, serving_statuses, detail, checked_at, checked_by,
-    stop_requested_at, wassel_since, updated_at)
+    stop_requested_at, wassel_since, last_read, updated_at)
   VALUES (p_ad_account, p_status, COALESCE(p_serving, '{}'), p_detail, now(), p_by,
-    CASE WHEN p_status = 'stop_requested' THEN now() END, CASE WHEN p_status = 'wassel' THEN now() END, now())
+    CASE WHEN p_status = 'stop_requested' THEN now() END, CASE WHEN p_status = 'wassel' THEN now() END,
+    CASE WHEN p_status <> 'stop_requested' THEN p_status END, now())
   ON CONFLICT (ad_account_id) DO UPDATE SET
     status = CASE WHEN b.status = 'stop_requested' THEN 'stop_requested' ELSE EXCLUDED.status END,
-    serving_statuses = EXCLUDED.serving_statuses,
+    serving_statuses = CASE WHEN EXCLUDED.status = 'stop_requested' THEN b.serving_statuses ELSE EXCLUDED.serving_statuses END,
     detail = EXCLUDED.detail,
+    last_read = COALESCE(EXCLUDED.last_read, b.last_read),
+    removed_confirmed_at = CASE
+      WHEN b.status <> 'stop_requested' AND EXCLUDED.status <> 'stop_requested' THEN NULL
+      WHEN EXCLUDED.last_read = 'not_wassel' THEN COALESCE(b.removed_confirmed_at, now())
+      WHEN EXCLUDED.last_read = 'wassel' THEN NULL
+      ELSE b.removed_confirmed_at END,
     checked_at = now(), checked_by = EXCLUDED.checked_by,
     stop_requested_at = COALESCE(b.stop_requested_at, EXCLUDED.stop_requested_at),
     wassel_since = COALESCE(b.wassel_since, EXCLUDED.wassel_since),
@@ -264,7 +276,6 @@ EXCEPTION WHEN undefined_function THEN
   RETURN jsonb_build_object('ok', false, 'reason', 'wallet_unavailable');
 END $fn$;
   $create$;
-  EXECUTE 'REVOKE ALL ON FUNCTION public.app_ad_hold_close(uuid) FROM PUBLIC, anon, authenticated';
   EXECUTE 'REVOKE ALL ON FUNCTION public.app_ad_hold_close(uuid) FROM PUBLIC, anon, authenticated';
   EXECUTE 'GRANT EXECUTE ON FUNCTION public.app_ad_hold_close(uuid) TO service_role';
 END

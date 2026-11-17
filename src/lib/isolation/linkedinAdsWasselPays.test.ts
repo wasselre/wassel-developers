@@ -114,6 +114,12 @@ describe('Wassel billing-admin token', () => {
     await expect(run(`${API}/adAccounts/42/creatives/urn%3Ali%3AsponsoredCreative%3A1`, 'POST', '42', {})).resolves.toBe(false);
     await expect(run(`${API}/adAccounts/43/adCampaigns/7`, 'POST', '42', { patch: { $set: { status: 'PAUSED' } } })).resolves.toBe(false);
     await expect(run(`${API}/adAccounts/43/adCampaigns/7`, 'POST', '43', { patch: { $set: { status: 'PAUSED' } } })).resolves.toBe(false);
+    const analytics = `${API}/adAnalytics?${ANALYTICS}&campaigns=List(urn%3Ali%3AsponsoredCampaign%3A7)&${FIELDS}`;
+    await expect(withLinkedinAdsPlatform(() => permitsLinkedinWasselFallback(new URL(analytics), 'GET', '42', verified, undefined, ENV, ON))).resolves.toBe(false);
+    await expect(withLinkedinAdsPlatform(() => permitsLinkedinWasselFallback(new URL(analytics), 'GET', '42', verified, undefined, ENV, ON,
+      async (campaign, account) => campaign === '7' && account === '43'))).resolves.toBe(false);
+    await expect(withLinkedinAdsPlatform(() => permitsLinkedinWasselFallback(new URL(analytics), 'GET', '42', verified, undefined, ENV, ON,
+      async (campaign, account) => campaign === '7' && account === '42'))).resolves.toBe(true);
     await expect(withLinkedinAdsPlatform(() => permitsLinkedinWasselFallback(new URL(`${API}/adAccounts/42/adCampaigns/7`), 'GET', '42', verified, undefined, ENV,
       { ...ON, wasselBillingEnabled: false }))).resolves.toBe(false);
   });

@@ -1,41 +1,54 @@
-// Control app routing and offline-by-default operator authentication.
+// Control app entry: offline-by-default operator sign-in, then Wassel HQ (which includes the fleet view).
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { LoaderCircle } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { fakeFleetSource } from './data/fake';
 import type { FleetSource } from './data/fleet';
+import { createFakeHqSource } from './data/fakeHq';
+import type { HqSource } from './data/hq';
 import { ControlI18nProvider, useControlI18n, type Language, type MessageKey } from './i18n';
-import FleetPage from './pages/FleetPage';
+import { toLatinDigits } from './hqI18n';
+import HqRoot from './pages/hq/HqRoot';
+import type { HqRoute } from './pages/hq/routes';
+import type { SecondFactorApi } from './pages/hq/SecondFactorPage';
 
 type ControlClient = SupabaseClient;
 type ClientFactory = (url: string, anonymousKey: string) => ControlClient;
 
 type AppProps = {
   source?: FleetSource;
+  hqSource?: HqSource;
   initialLanguage?: Language;
+  initialRoute?: HqRoute;
   clientFactory?: ClientFactory;
 };
+
+// One synthetic HQ per page load, so changes made in fake mode stay until the page is reloaded.
+let sharedFakeHq: HqSource | null = null;
+const fakeHq = () => (sharedFakeHq ??= createFakeHqSource());
 
 const defaultClientFactory: ClientFactory = (url, anonymousKey) => createClient(url, anonymousKey, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
 });
 
-export default function App({ source, initialLanguage = 'ar', clientFactory = defaultClientFactory }: AppProps) {
+export default function App({ source, hqSource, initialLanguage = 'ar', initialRoute, clientFactory = defaultClientFactory }: AppProps) {
   return (
     <ControlI18nProvider initialLanguage={initialLanguage}>
-      <ControlGate injectedSource={source} clientFactory={clientFactory} />
+      <ControlGate injectedSource={source} injectedHq={hqSource} initialRoute={initialRoute} clientFactory={clientFactory} />
     </ControlI18nProvider>
   );
 }
 
-function ControlGate({ injectedSource, clientFactory }: { injectedSource?: FleetSource; clientFactory: ClientFactory }) {
+function ControlGate({ injectedSource, injectedHq, initialRoute, clientFactory }: {
+  injectedSource?: FleetSource; injectedHq?: HqSource; initialRoute?: HqRoute; clientFactory: ClientFactory;
+}) {
   const controlUrl = import.meta.env.VITE_CONTROL_SUPABASE_URL?.trim();
   const anonymousKey = import.meta.env.VITE_CONTROL_SUPABASE_ANON_KEY?.trim();
   const forceFake = import.meta.env.VITE_CONTROL_FAKE === '1';
-  const realMode = !injectedSource && !forceFake && Boolean(controlUrl && anonymousKey);
+  const realMode = !injectedSource && !injectedHq && !forceFake && Boolean(controlUrl && anonymousKey);
 
   if (!realMode) {
-    return <FleetRoutes source={injectedSource ?? fakeFleetSource} fakeMode />;
+    return <HqRoot fleetSource={injectedSource ?? fakeFleetSource} hqSource={injectedHq ?? fakeHq()} fakeMode initialRoute={initialRoute} />;
   }
   return <RealGate url={controlUrl!} anonymousKey={anonymousKey!} clientFactory={clientFactory} />;
 }
@@ -68,6 +81,7 @@ function RealGate({ url, anonymousKey, clientFactory }: { url: string; anonymous
   }, [url, anonymousKey, clientFactory]);
 
   const source = useMemo<FleetSource | null>(() => client, [client]);
+  const secondFactor = useMemo<SecondFactorApi | undefined>(() => client ? secondFactorApi(client) : undefined, [client]);
 
   if (checking) {
     return <main className="flex min-h-screen items-center justify-center px-4 py-6"><p role="status" className="text-base text-brand-earth">{t('checkingSignIn')}</p></main>;
@@ -94,9 +108,11 @@ function RealGate({ url, anonymousKey, clientFactory }: { url: string; anonymous
   }
 
   return (
-    <FleetRoutes
-      source={source}
+    <HqRoot
+      fleetSource={source}
+      hqSource={client}
       fakeMode={false}
+      secondFactor={secondFactor}
       onSignOut={async () => {
         const { error } = await client.auth.signOut();
         if (!error) setSignedIn(false);
@@ -105,12 +121,33 @@ function RealGate({ url, anonymousKey, clientFactory }: { url: string; anonymous
   );
 }
 
-function FleetRoutes({ source, fakeMode, onSignOut }: { source: FleetSource; fakeMode: boolean; onSignOut?: () => void | Promise<void> }) {
-  const routes = [
-    { path: '/', element: <FleetPage source={source} fakeMode={fakeMode} onSignOut={onSignOut} /> },
-  ];
-  const pathname = typeof window === 'undefined' ? '/' : window.location.pathname;
-  return (routes.find((route) => route.path === pathname) ?? routes[0]!).element;
+/** Supabase's authenticator-app calls behind the HQ second-factor screen. */
+function secondFactorApi(client: ControlClient): SecondFactorApi {
+  return {
+    async factors() {
+      const { data, error } = await client.auth.mfa.listFactors();
+      if (error) throw error;
+      return (data?.totp ?? []).filter((factor) => factor.status === 'verified').map((factor) => ({ id: factor.id }));
+    },
+    async enroll() {
+      // A set-up started earlier and never confirmed leaves an unverified factor behind; remove it first.
+      const listed = await client.auth.mfa.listFactors();
+      if (listed.error) throw listed.error;
+      for (const factor of listed.data?.all ?? []) {
+        if (factor.factor_type === 'totp' && factor.status === 'unverified') {
+          const { error: removeError } = await client.auth.mfa.unenroll({ factorId: factor.id });
+          if (removeError) throw removeError;
+        }
+      }
+      const { data, error } = await client.auth.mfa.enroll({ factorType: 'totp', friendlyName: `Wassel HQ ${new Date().toISOString().slice(0, 10)}` });
+      if (error || !data) throw error ?? new Error('enroll failed');
+      return { id: data.id, secret: data.totp.secret, qr: data.totp.qr_code ?? null };
+    },
+    async verify(factorId, code) {
+      const { error } = await client.auth.mfa.challengeAndVerify({ factorId, code });
+      if (error) throw error;
+    },
+  };
 }
 
 function SignInPage({ onSendCode, onVerifyCode, connectionFailed }: {
@@ -180,7 +217,7 @@ function SignInPage({ onSendCode, onVerifyCode, connectionFailed }: {
             <form className="mt-6" onSubmit={submitCode}>
               <div className="min-h-14 rounded-xl border border-brand-earth/30 bg-white px-4 py-2 focus-within:outline-2 focus-within:outline-brand-earth">
                 <label htmlFor="control-code" className="block text-sm font-bold text-brand-earth">{t('codeLabel')}</label>
-                <input id="control-code" type="text" required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} dir="ltr" className="w-full bg-transparent text-base text-brand-shade outline-none" value={token} onChange={(event) => setToken(event.target.value)} />
+                <input id="control-code" type="text" required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,10}" maxLength={10} dir="ltr" className="w-full bg-transparent text-base text-brand-shade outline-none" value={token} onChange={(event) => setToken(toLatinDigits(event.target.value).replace(/\D/g, ""))} />
               </div>
               <button type="submit" disabled={busy} className="mt-6 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand-earth px-5 py-2 text-base font-bold text-brand-cream focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-earth disabled:cursor-not-allowed sm:min-h-10">
                 {busy && <LoaderCircle aria-hidden="true" className="animate-spin" size={20} strokeWidth={2} />}

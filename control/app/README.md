@@ -18,9 +18,23 @@ Run the view and design-rule checks with:
 npx vitest run control/test/fleet-view.test.tsx
 ```
 
+## Wassel HQ (مقر وصل)
+
+The app opens on Wassel HQ: clients, support tickets, website meeting requests, prices, the change log and the fleet view, routed by the address hash (`#/clients`, `#/clients/<slug>`, `#/tickets/<id>`, `#/requests`, `#/request/<id>`, `#/prices`, `#/audit`, `#/fleet`). Request links retain their originating status tab. The new-request badge refreshes every two minutes and on window focus or visibility, and appears in the browser title. In offline mode the app uses the in-memory synthetic HQ in `src/data/fakeHq.ts`; changes there last until the page reloads.
+
+In real mode the app reads `hq_me` after sign-in. A signed-in account that is not an operator is turned away. When `control_settings.hq_require_aal2` is on (the default) and the session has no second factor, the authenticator-app step appears before any HQ page; every `hq_*` database function refuses without it anyway. Buttons are hidden for permissions the operator lacks, but the database makes every decision.
+
+Switches set here are HQ's intention only: `scripts/fleet/hq-sync.mjs push` sends them to the company and `record` stores the company's read-back. Prices start empty; the owner sets them here. Wallet top-ups stay with `scripts/billing.mjs` (see `docs/billing/bank-transfer-topups.md`).
+
+Run the HQ screen checks with:
+
+```sh
+npx vitest run control/test/hq-view.test.tsx
+```
+
 ## Layout convention
 
-- One page per file: `src/pages/<Name>Page.tsx`.
+- One page per file: `src/pages/<Name>Page.tsx`; HQ pages live in `src/pages/hq/`.
 - Data calls by area: `src/data/<area>.ts`; `fleet.ts` exports `loadFleet(source)` and accepts an injected RPC source.
 - Shared synthetic data: `src/data/fake.ts`.
 - Routes: the simple `routes` list in `src/App.tsx`; adding a page is one route entry.

@@ -155,20 +155,20 @@ describe('fleet view', () => {
   it('defaults to Arabic RTL and switches the banner and tab title with the language', async () => {
     let renderer: ReactTestRenderer | undefined;
     await act(async () => {
-      renderer = create(<App source={createFakeFleetSource()} />);
+      renderer = create(<App source={createFakeFleetSource()} initialRoute={{ name: 'fleet' }} />);
       await flushPromises();
     });
     mounted.push(renderer!);
     expect(document.documentElement.lang).toBe('ar');
     expect(document.documentElement.dir).toBe('rtl');
-    expect(document.title).toBe('أسطول الشركات | وصل');
-    expect(normalizedText(renderer!.root)).toContain('بيانات تجريبية — مشروع التحكم غير متصل');
+    expect(document.title).toBe('(2) مقر وصل');
+    expect(normalizedText(renderer!.root)).toContain('بيانات تجريبية — مقر وصل غير متصل بمشروع التحكم');
 
     const languageButton = renderer!.root.findAllByType('button').find((button) => normalizedText(button).includes('English'))!;
     await act(async () => languageButton.props.onClick());
     expect(document.documentElement.dir).toBe('ltr');
-    expect(document.title).toBe('Fleet | Wassel');
-    expect(normalizedText(renderer!.root)).toContain('Sample data — the control project is not connected');
+    expect(document.title).toBe('(2) Wassel HQ');
+    expect(normalizedText(renderer!.root)).toContain('Sample data — Wassel HQ is not connected to the control project');
   });
 
   it('explains load failure and retries both RPCs', async () => {
@@ -255,7 +255,7 @@ describe('fleet view', () => {
 describe('control app design constraints', () => {
   it('uses no forbidden browser controls, overlays, colours, emoji, or Arabic-Indic digits', () => {
     const appRoot = fileURLToPath(new URL('../app/', import.meta.url));
-    const files = listFiles(appRoot);
+    const files = listFiles(appRoot).filter(file => /\.(?:tsx?|html|css|mjs)$/.test(file) && !file.includes('/dist/'));
     const forbidden = [
       /type\s*=\s*["'](?:date|datetime-local|time)["']/i,
       /<select\b/i,

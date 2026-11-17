@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReaderFileState, ReaderRow } from './rows';
-import { combineReading, resumePlan } from './resume';
+import { combineReading, keepDecisions, resumePlan } from './resume';
 import { applyRules } from './apply';
 import { DEFAULT_RULES } from './rules';
 
@@ -133,5 +133,35 @@ describe('combineReading: the whole review when the drawings are read again (rev
     const [again] = combineReading([], [drawings[1]!], new Set([D]), true);
     const [checked] = applyRules([again!], DEFAULT_RULES, [{ id: 'unit-a103', code: 'A103', building: '1', data: { developer_unit_code: 'A103', building_number: '1', project_id: 'p' } }], { importStatus: true });
     expect(checked!.unitId).toBe('unit-a103');
+  });
+});
+
+describe('a correction made while a reading runs (release recheck 1)', () => {
+  const src = (fileName: string, page: number) => ({ fileName, page, box: null, approximate: false, printed: '', route: 'ai' as const });
+  const row = (key: string, values: Record<string, unknown>, fileName: string, over: Partial<ReaderRow> = {}) =>
+    ({ key, values, calculated: [], sources: { row: src(fileName, 1) }, washrooms: null, notes: [], flags: [], unitId: null, ambiguousMatch: false, changes: {}, include: true, edits: {}, ...over }) as unknown as ReaderRow;
+  const D = 'plan.png';
+
+  it('survives every later progress callback and the final result, as start() applies them', () => {
+    // The review when the reading began: A101 corrected to building 7, A102 left out.
+    let review: ReaderRow[] = [row('b1-uA101', { code: 'A101', building: '1', price: 950000 }, 'brochure.png', { edits: { building: '7' } }),
+      row('b1-uA102', { code: 'A102', building: '1' }, 'brochure.png', { include: false })];
+    const held = review;
+    const again = new Set([D]);
+    const progress = (fresh: ReaderRow[]): void => { review = keepDecisions(combineReading(held, fresh, again, true), review); };
+    const p1 = [row('b1-uA101', { code: 'A101', building: '1', bedrooms: 3 }, D)];
+    progress(p1);
+    // The person opens A101 while the reading runs: building 9, a note on the model, and A102 put back in.
+    review = review.map((r) => (r.key === 'b1-uA101' ? { ...r, edits: { building: '9', model: 'B2-corner' } } : r.key === 'b1-uA102' ? { ...r, include: true } : r));
+    const p2 = [...p1, row('b1-uA103', { code: 'A103', building: '1', bedrooms: 2 }, D)];
+    progress(p2);
+    progress([...p2, row('b1-uA104', { code: 'A104', building: '1' }, D)]); // the final result
+    const a101 = review.find((r) => r.key === 'b1-uA101')!;
+    expect(a101.edits).toEqual({ building: '9', model: 'B2-corner' });
+    expect(a101.values).toMatchObject({ price: 950000, bedrooms: 3 });
+    expect(review.find((r) => r.key === 'b1-uA102')!.include).toBe(true);
+    expect(review.map((r) => r.key)).toEqual(['b1-uA101', 'b1-uA102', 'b1-uA103', 'b1-uA104']);
+    // Without the decisions laid back on, the stale snapshot would bring building 7 back (the defect).
+    expect(combineReading(held, p2, again, true).find((r) => r.key === 'b1-uA101')!.edits).toEqual({ building: '7' });
   });
 });

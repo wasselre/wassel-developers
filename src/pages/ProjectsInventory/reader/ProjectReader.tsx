@@ -24,7 +24,7 @@ import { ImportMapping } from './ImportMapping';
 import { guessMapping, type Grid, type SheetMapping } from '@/lib/reader/sheet';
 import { takeFiles, type ReaderMode } from '@/lib/reader/handoff';
 import { forgetFile, forgetProjectFiles, keepFile, keptFile } from '@/lib/reader/localStore';
-import { combineReading, resumePlan, rowFiles } from '@/lib/reader/resume';
+import { combineReading, keepDecisions, resumePlan, rowFiles } from '@/lib/reader/resume';
 import { readerText } from './readerText';
 import './reader.css';
 
@@ -66,6 +66,9 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
   const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
   const [runs, setRuns] = useState<ReaderRun[]>([]);
   const abort = useRef<AbortController | null>(null);
+  /** The review as it stands now, for a reading's callbacks and handlers that outlive the render they came from. */
+  const readRef = useRef<ReaderRow[]>([]);
+  const commitRead = (next: ReaderRow[]): void => { readRef.current = next; setRead(next); };
 
   const modelId = useMemo(() => models.find((m) => m.name === 'units')?.id ?? null, [models]);
   const existing: ExistingUnitFull[] = useMemo(() => (modelId ? records[modelId] ?? [] : [])
@@ -90,6 +93,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
         setRules(r);
         setRuns(history);
         if (draft && Array.isArray(draft.rows) && (draft.rows.length || (draft.files ?? []).length)) {
+          readRef.current = draft.rows;
           setRead(draft.rows);
           // A reading interrupted by leaving the page comes back as stopped, never as still reading (release review r1, RV-3).
           const restored = (draft.files ?? []).map((f) => (f.status === 'reading' || f.status === 'waiting' ? { ...f, status: 'stopped' as const } : f));
@@ -107,11 +111,13 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
 
   // A reading in progress is kept on the server, so a long file's work survives leaving the page.
   const lastSaved = useRef(0);
+  /** Draft writes go one after another, so an older review never lands after a newer one. */
+  const draftQueue = useRef<Promise<unknown>>(Promise.resolve());
   const keepDraft = useCallback((nextFiles: ReaderFileState[], nextRows: ReaderRow[], force = false) => {
     const now = Date.now();
     if (!force && now - lastSaved.current < 4000) return;
     lastSaved.current = now;
-    void saveDraft(projectId, nextFiles, nextRows).catch((err) => console.error('[reader] draft not kept', err));
+    draftQueue.current = draftQueue.current.then(() => saveDraft(projectId, nextFiles, nextRows)).catch((err) => console.error('[reader] draft not kept', err));
   }, [projectId]);
 
   /** `resume` continues files already in the review: nothing they gave before is dropped. */
@@ -127,7 +133,8 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
     // its earlier entry and rows, so it is listed once (business review J2-6, UI review UI-N7).
     const again = new Set(added.map((f) => f.name));
     // The new reading is folded into the whole review, so a unit other files gave is never listed twice (review Q-1).
-    const held = read;
+    // Merged from the review as it stood when the reading began; the person's later corrections are laid back on top.
+    const held = readRef.current;
     setMissing((m) => new Set([...m].filter((n) => !again.has(n))));
     const beforeFiles = files.filter((f) => !again.has(f.name));
     try {
@@ -138,16 +145,16 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
           : undefined,
         onProgress: (p) => {
           setFiles([...beforeFiles, ...p.files]);
-          const nextRows = combineReading(held, p.rows, again, resume);
-          setRead(nextRows);
+          const nextRows = keepDecisions(combineReading(held, p.rows, again, resume), readRef.current);
+          commitRead(nextRows);
           if (p.stopped) setStopped(p.stopped);
           keepDraft([...beforeFiles, ...p.files], nextRows);
         },
       });
       setPictures((old) => new Map([...old, ...result.pictures]));
       setFiles([...beforeFiles, ...result.files]);
-      const finalRows = combineReading(held, result.rows, again, resume);
-      setRead(finalRows);
+      const finalRows = keepDecisions(combineReading(held, result.rows, again, resume), readRef.current);
+      commitRead(finalRows);
       if (result.stopped) setStopped(result.stopped);
       keepDraft([...beforeFiles, ...result.files], finalRows, true);
     } catch (err) {
@@ -213,16 +220,16 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
   }, [running]);
 
   const updateRow = (key: string, edits: Partial<RowValues>, include: boolean): void => {
-    const next = read.map((r) => (r.key === key ? { ...r, edits, include } : r));
-    setRead(next);
+    const next = readRef.current.map((r) => (r.key === key ? { ...r, edits, include } : r));
+    commitRead(next);
     keepDraft(files, next, true);
   };
 
   // One value for many rows at once, so a 468-row list is not set row by row (business review r1, BW-3).
   const setForSelected = (field: 'kind' | 'building', value: string | null): void => {
     const keys = new Set(selected);
-    const next = read.map((r) => (keys.has(r.key) ? { ...r, edits: value === (r.values[field] ?? null) ? omit(r.edits, field) : { ...r.edits, [field]: value } } : r));
-    setRead(next);
+    const next = readRef.current.map((r) => (keys.has(r.key) ? { ...r, edits: value === (r.values[field] ?? null) ? omit(r.edits, field) : { ...r.edits, [field]: value } } : r));
+    commitRead(next);
     keepDraft(files, next, true);
   };
 
@@ -236,14 +243,14 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
       else setNotice(t.saved(outcome.added, outcome.updated));
       const savedRows = ready.slice(0, outcome.added + outcome.updated);
       const savedKeys = new Set(savedRows.map((r) => r.key));
-      const left = read.filter((r) => !savedKeys.has(r.key));
+      const left = readRef.current.filter((r) => !savedKeys.has(r.key));
       // The file card then says how many units were saved, not that the file had none (Codex smoke, 17 Nov).
       const filesAfter = files.map((f) => {
         const n = savedRows.filter((r) => rowFiles(r).includes(f.name)).length;
         return n ? { ...f, saved: (f.saved ?? 0) + n } : f;
       });
       setFiles(filesAfter);
-      setRead(left);
+      commitRead(left);
       if (left.length) keepDraft(filesAfter, left, true);
       else await discardDraft(projectId);
       setRuns(await listRuns(projectId));
@@ -406,7 +413,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
         <ImportMapping key={mapRequest.fileName} request={mapRequest} t={t}
           onDone={(m) => { const req = mapRequest; setMapRequest(null); req.resolve(m); }} />
       )}
-      <RowEditor row={opened} pictures={pictures} t={t} onClose={() => setOpen(null)} onSave={updateRow} />
+      <RowEditor key={opened?.key ?? 'closed'} row={opened} pictures={pictures} t={t} onClose={() => setOpen(null)} onSave={updateRow} />
       <ReaderSettings open={settingsOpen} onClose={() => setSettingsOpen(false)} t={t} rules={rules} enabled={enabled} canManage={!!access?.can_manage} onSave={saveSettings} />
       <ConfirmAction open={!!undoing} onClose={() => setUndoing(null)} title={t.undoConfirm} consequence={t.undoConsequence} actionLabel={t.undoConfirm}
         onConfirm={async () => { if (undoing) await undo(undoing); setUndoing(null); }} />
@@ -418,10 +425,10 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
           if (!removing) return;
           const next = files.filter((x) => x !== removing);
           const rowsLeft = read.filter((r) => r.sources.row?.fileName !== removing.name);
-          setFiles(next); setRead(rowsLeft); keepDraft(next, rowsLeft, true); void forgetFile(projectId, removing.name); setRemoving(null);
+          setFiles(next); commitRead(rowsLeft); keepDraft(next, rowsLeft, true); void forgetFile(projectId, removing.name); setRemoving(null);
         }} />
       <ConfirmAction open={discardOpen} onClose={() => setDiscardOpen(false)} title={t.discard} consequence={t.discardConfirm} actionLabel={t.discard}
-        onConfirm={async () => { setNotice(null); setRead([]); setFiles([]); setPictures(new Map()); await discardDraft(projectId); void forgetProjectFiles(projectId); setDiscardOpen(false); }} />
+        onConfirm={async () => { setNotice(null); commitRead([]); setFiles([]); setPictures(new Map()); await discardDraft(projectId); void forgetProjectFiles(projectId); setDiscardOpen(false); }} />
     </div>
   );
 }

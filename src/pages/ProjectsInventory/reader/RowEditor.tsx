@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { TextField } from '@/components/ui/standard/Field';
 import { Choices } from './Choices';
@@ -33,14 +33,11 @@ export function RowEditor({ row, pictures, t, onClose, onSave }: {
   onClose: () => void;
   onSave: (key: string, edits: Partial<RowValues>, include: boolean) => void;
 }) {
-  const [draft, setDraft] = useState<Record<string, string>>({});
-  const [include, setInclude] = useState(true);
-  useEffect(() => {
-    if (!row) return;
-    const v = { ...row.values, ...row.edits };
-    setDraft(Object.fromEntries(Object.entries(v).map(([k, val]) => [k, asText(val)])));
-    setInclude(row.include);
-  }, [row]);
+  // Filled once when a row opens (the screen keys this editor by row): a reading's progress gives the open row a
+  // new object every page, and must not wipe what the person is typing (release review, recheck 1).
+  const [draft, setDraft] = useState<Record<string, string>>(() =>
+    (row ? Object.fromEntries(Object.entries({ ...row.values, ...row.edits }).map(([k, val]) => [k, asText(val)])) : {}));
+  const [include, setInclude] = useState(row?.include ?? true);
   if (!row) return null;
   const source = row.sources.row;
   const picture = source && source.page ? pictures.get(`${source.fileName}:${source.page}`) ?? null : null;

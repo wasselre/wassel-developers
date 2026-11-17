@@ -75,6 +75,19 @@ function mergeUnit(held: ReaderRow, fresh: ReaderRow, reread: ReadonlySet<string
 }
 
 /**
+ * The person's decisions (corrections and include choice) from the review as it stands now, laid over rows
+ * merged from an earlier snapshot of it; a reading's progress never undoes a correction made while it ran
+ * (release review, recheck 1).
+ */
+export function keepDecisions(rows: ReaderRow[], latest: readonly ReaderRow[]): ReaderRow[] {
+  const decided = new Map(latest.map((r) => [r.key, r]));
+  return rows.map((row) => {
+    const now = decided.get(row.key);
+    return now && (now.edits !== row.edits || now.include !== row.include) ? { ...row, edits: now.edits, include: now.include } : row;
+  });
+}
+
+/**
  * The review after reading `reread` files again (owner, 17 Nov: a brochure plus drawings). `held` is the whole
  * review as it stands, from every file; `fresh` is the new reading. A fresh unit that the review already holds
  * under any of its names (from any file, the person's corrected building or code included) is merged into that

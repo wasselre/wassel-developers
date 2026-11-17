@@ -20,6 +20,8 @@ Every recording Wassel needs, per platform. Written 16 November 2026 (B22) from 
 | [T-R1](#t-r1-connect-tiktok) | TikTok: connect | Sandbox test-account sign-in | — |
 | [T-R2](#t-r2-post-a-video-with-tiktoks-posting-rules) | TikTok: post a video | — | Publishing cron |
 | [T-R3](#t-r3-post-after-the-audit) | TikTok: post after the audit | — | TikTok audit |
+| [T-R4](#t-r4-connect-the-tiktok-ad-account) | TikTok: connect the ad account (API for Business) | TikTok for Business sign-in and emailed code; app id and secret | Approved API for Business app |
+| [T-R5](#t-r5-create-a-paused-tiktok-campaign) | TikTok: paused campaign, ad group and ad; read the report | — | T-R4; a SAR ad account with a linked TikTok account and a video |
 | [X-R1](#x-r1-connect-x) | X: connect | X sign-in | — |
 | [X-R2](#x-r2-one-real-post) | X: one real post | Buy credits with an amount | Credits |
 | [L-R1](#l-r1-full-oauth-flow) | LinkedIn: full sign-in | LinkedIn sign-in; secret | Owner sign-in |
@@ -28,6 +30,7 @@ Every recording Wassel needs, per platform. Written 16 November 2026 (B22) from 
 | [S-R1](#s-r1-connect-snapchat) | Snapchat: connect | Snapchat sign-in; terms; secret | Owner sign-in |
 | [S-R2](#s-r2-before-the-allowlist) | Snapchat: before the allowlist | — | S-R1 |
 | [S-R3](#s-r3-post-after-the-allowlist) | Snapchat: Story or Spotlight | Send the allowlist email | Snap allowlist |
+| [S-R4](#s-r4-paused-campaign-on-a-test-ad-account) | Snapchat: paused campaign → ad squad → ad on a `test: true` account | Create the test ad account | S-R1 |
 
 ## Rules for every recording
 
@@ -237,6 +240,30 @@ For: audit follow-up; Wassel's records. Screen: `/m/publishing`.
 - **Blocked by:** TikTok's audit.
 - Technical: wd-test `APP_TIKTOK_CLIENT_ID`, `APP_TIKTOK_CLIENT_SECRET`, `APP_TIKTOK_ENABLED=true`; `config/social-connect.json` `platforms.tiktok.enabled: true`; `config/ad-platforms.json` `platforms.tiktok.organicEnabled: true`; `tiktokAuditPassed: true` (reviewed change); `config/bundle-social.json` `automaticPublishingEnabled: true`; `/api/cron/instagram` every 5 minutes in `vercel.json`.
 
+### T-R4. Connect the TikTok ad account
+
+For: TikTok API for Business (advertiser authorization); Wassel's records. Screen: `/m/campaigns` → «حملاتك على تيك توك» / "Your TikTok campaigns". Record it from `https://test.app.wassel.re`. Built 2026-11-17 (B14), switched off, tested with documented-example fakes only.
+1. «ربط حساب إعلانات تيك توك» / "Connect a TikTok ad account".
+2. TikTok's page lists the app's permissions; agree to the Platform Service Agreement; confirm the emailed code.
+3. Back on `/m/campaigns`: «رُبط حساب إعلانات تيك توك واحد.» (or the count), and the account line with its name, id, currency and «متصل» / "Connected". The same account also shows on `/m/connections` under TikTok as «حساب إعلاني» / "Ad account".
+
+- **Owner needed:** TikTok for Business sign-in and the emailed code; the app id and secret through `set-secret.sh`.
+- **Blocked by:** an approved API for Business developer app with `https://connect.wassel.re/callback/tiktok_ads` as an advertiser redirect URL, and the authorization URL generated after adding it.
+- Technical: relay redeployed with `tiktok_ads` (`infra/connect-relay`); wd-test `APP_TIKTOK_ADS_APP_ID`, `APP_TIKTOK_ADS_SECRET`, `APP_TIKTOK_ADS_AUTH_URL` (owner), `APP_TIKTOK_ENABLED=true`, `APP_TIKTOK_ADS_AUTH_ENABLED=true`; `config/ad-platforms.json` `platforms.tiktok.adsEnabled: true`; `config/tiktok-snapchat-ads.json` `tiktok.advertiserAuthEnabled: true`; migration `20261117300100` applied to TEST.
+
+### T-R5. Create a paused TikTok campaign
+
+For: TikTok API for Business; Wassel's records. Screen: `/m/campaigns`.
+1. «حملة تيك توك جديدة» / "New TikTok campaign": a Wassel campaign, the SAR ad account, budget (SAR 50 or more), region, times, the linked TikTok account id, the video id, ad text, call to action, landing page. «أنشئها متوقفة» / "Create paused".
+2. «أُنشئت حملة تيك توك متوقفة. لم يبدأ أي إنفاق.»; the row reads «متوقفة» / "Paused".
+3. Show the campaign, ad group and ad as off in TikTok Ads Manager.
+4. «تشغيل» / "Turn on" is disabled; read the reason above the table (TikTok's payment answer).
+5. «تحديث الأرقام» / "Update numbers": TikTok's report for 30 days (zero while paused).
+
+- **Owner needed:** none (Ads Manager sign-in if asked).
+- **Blocked by:** T-R4; a SAR ad account (after 1 December 2026 a paused test account in production, §3.11 of the spec) with a TikTok account linked for Spark Ads and a video in its library. Turning on waits for TikTok's payment answer (T1); it is not built.
+- Technical: as T-R4, plus `APP_TIKTOK_ADS_CAMPAIGNS_ENABLED=true` and `config/tiktok-snapchat-ads.json` `tiktok.campaignsEnabled: true`.
+
 ## X (no review; Wassel's records)
 
 ### X-R1. Connect X
@@ -327,6 +354,18 @@ For: Wassel's records. Screen: `/m/publishing`.
 - **Blocked by:** Snap's allowlist.
 - Technical: wd-test `APP_SNAPCHAT_CLIENT_ID`, `APP_SNAPCHAT_CLIENT_SECRET`, `APP_SNAPCHAT_ENABLED=true`; `config/social-connect.json` `platforms.snapchat.enabled: true`; `config/ad-platforms.json` `platforms.snapchat.organicEnabled: true`; `snapchatAllowlisted: true` (reviewed change); `config/bundle-social.json` `automaticPublishingEnabled: true`; `/api/cron/instagram` every 5 minutes in `vercel.json`.
 
+### S-R4. Paused campaign on a test ad account
+
+For: the Snap contact; Wassel's records. Screen: `/m/campaigns` → «حملاتك على سناب شات» / "Your Snapchat campaigns". Built 2026-11-17 (B14), switched off, tested with documented-example fakes only.
+1. «إضافة حساب إعلانات» / "Add an ad account": the accounts the Snapchat login reaches; «إضافة» / "Add" on the test account. Its line reads «حساب تجريبي لا يعرض إعلانات أبداً» / "Test account: never serves ads".
+2. «حملة سناب شات جديدة» / "New Snapchat campaign": a Wassel campaign, the test account (amounts in its currency), budget (20 or more), maximum bid, times, the media id, the Public Profile id, headline, call to action, landing page. «أنشئها متوقفة» / "Create paused".
+3. The row reads «متوقفة» / "Paused"; show campaign, ad squad and ad `PAUSED` in Ads Manager.
+4. «تشغيل» / "Turn on" is disabled with the reason (Snap's payment answer and allowlist).
+
+- **Owner needed:** create the test ad account in Snap (`"test": true` and `"regulations": {"restricted_delivery_signals": true}`, docs/marketing/platforms/snapchat.md §5.3) and upload one vertical video to its media.
+- **Blocked by:** S-R1. A live SAR account waits for Snap's answer on SAR (S3); turning on waits for S2 and is not built.
+- Technical: as S-R1, plus `APP_SNAPCHAT_ENABLED=true`, `APP_SNAPCHAT_ADS_CAMPAIGNS_ENABLED=true`; `config/ad-platforms.json` `platforms.snapchat.adsEnabled: true`; `config/tiktok-snapchat-ads.json` `snapchat.campaignsEnabled: true`; migration `20261117300100` applied to TEST.
+
 ## Order to record
 
 1. **Shared preparation.**
@@ -338,5 +377,6 @@ For: Wassel's records. Screen: `/m/publishing`.
 7. **X-R1**, then **X-R2** once the owner buys credits.
 8. After the owner signs in: **S-R1, S-R2** (then the allowlist email); **L-R1, L-R2** with the reviewed LinkedIn switches and publishing cron on; **L-R3** after L-R2, with `performance.comments` on the recording role (its migration is applied on TEST); submit LinkedIn once. B17 and B16 are built but their live switches stay off until that reviewed activation.
 9. **T-R3** after the TikTok audit; **S-R3** after the Snap allowlist.
+10. **T-R4, T-R5** once the API for Business app is approved (TikTok's ads sandbox ends 1 December 2026); **S-R4** after S-R1 and the test ad account.
 
 After each session, switch back off whatever the owner does not want left on.

@@ -238,11 +238,20 @@ export function buildPlatformRefreshRequest(
   env: Environment = process.env,
   capability: SocialConnectCapability = socialConnectCapability,
 ): TokenRequest {
-  if (platform !== 'x' && platform !== 'google_ads') throw new ConnectPlatformError('token_exchange_failed');
+  if (platform !== 'x' && platform !== 'google_ads' && platform !== 'snapchat') throw new ConnectPlatformError('token_exchange_failed');
   if (!refreshToken.trim()) throw new ConnectPlatformError('token_exchange_failed');
   const { clientId, clientSecret } = credentials(platform, env);
   const definition = CONNECT_PLATFORM_DEFINITIONS[platform];
   connectRedirectUri(platform, capability);
+  if (platform === 'snapchat') {
+    // snapchat.md §1.3: Snap's access token lasts 3600 s; the documented refresh is these four form fields.
+    return formRequest(definition.tokenEndpoint, {
+      grant_type: 'refresh_token',
+      client_id: clientId,
+      client_secret: clientSecret,
+      refresh_token: refreshToken,
+    });
+  }
   if (platform === 'x') {
     return formRequest(definition.tokenEndpoint, {
       grant_type: 'refresh_token',

@@ -27,6 +27,19 @@ describe('Connect relay', () => {
 
   afterEach(() => vi.unstubAllEnvs());
 
+  it('forwards only TikTok advertiser auth_code, never code, for tiktok_ads (tiktok.md §3.2)', async () => {
+    const req = request(undefined, 'tiktok_ads', `&code=portal-code&auth_code=${code}&id=1701890905779201`);
+    const response = await connectRelayHandler(req);
+    expect(response.status).toBe(302);
+    const destination = new URL(response.headers.get('Location')!);
+    expect(destination.pathname).toBe('/api/connect/callback');
+    expect(destination.searchParams.get('platform')).toBe('tiktok_ads');
+    expect(destination.searchParams.get('auth_code')).toBe(code);
+    expect(destination.searchParams.has('code')).toBe(false);
+    expect(destination.searchParams.has('id')).toBe(false);
+    expect((await connectRelayHandler(request(undefined, 'tiktok_ads', '&code=only-code'))).status).toBe(400);
+  });
+
   it('redirects a valid company state to its own callback', async () => {
     const req = request();
     const response = await connectRelayHandler(req);

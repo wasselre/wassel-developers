@@ -753,7 +753,7 @@
       "requires": [],
       "alwaysOn": false,
       "pages": ["marketing_spend"],
-      "apiPrefixes": ["/api/meta", "/api/google-ads", "/api/ads-fee-notice"],
+      "apiPrefixes": ["/api/meta", "/api/google-ads", "/api/ads-fee-notice", "/api/tiktok-ads", "/api/snapchat-ads"],
       "permissionPrefixes": [
         { "kind": "any", "prefix": "ad_links." },
         { "kind": "marketing", "prefix": "ads." }
@@ -764,7 +764,8 @@
         "config/marketing-compliance.json",
         "config/meta-ads.json",
         "config/google-ads-wassel-pays.json",
-        "config/ads-fee-notice.json"
+        "config/ads-fee-notice.json",
+        "config/tiktok-snapchat-ads.json"
       ],
       "workerLanes": ["metaAdLoop", "refreshCycleLoop"],
       "cronJobs": []

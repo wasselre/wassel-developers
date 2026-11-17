@@ -374,3 +374,14 @@ export const adsFeeNotice = {
   "version": "2026-11-17",
   "termsUrl": "https://wassel.re/terms"
 };
+
+export const tiktokSnapchatAds = {
+  "_comment": "B14 TikTok and Snapchat ad routes (docs/marketing/platforms/tiktok.md and snapchat.md, 'Ads writes'). Each switch also needs config/ad-platforms.json adsEnabled for its platform and the env flags in src/lib/isolation/tiktokSnapchatAds.ts. Campaigns are only ever created paused: there is no turn-on route until TikTok and Snap answer how a technology provider pays (platform-applications.md T1, S2).",
+  "tiktok": {
+    "advertiserAuthEnabled": false,
+    "campaignsEnabled": false
+  },
+  "snapchat": {
+    "campaignsEnabled": false
+  }
+};

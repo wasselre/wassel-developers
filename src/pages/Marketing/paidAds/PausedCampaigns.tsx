@@ -1,0 +1,95 @@
+import { Link } from 'react-router-dom';
+import { RefreshCw } from 'lucide-react';
+import type { AdAccount, DraftCampaign, DraftState } from '@/lib/adRoutes/client';
+import type { AdRoutePlatform } from '@/lib/adRoutes/errors';
+import { Status, StudioEmpty, useStudio } from '../StudioWorkspace';
+import { formats } from '../StudioMetaNumbers';
+
+/** Shared by "Your TikTok campaigns" and "Your Snapchat campaigns" (B14): paused drafts, no turn-on. */
+const NAMES: Record<AdRoutePlatform, [string, string]> = { tiktok: ['تيك توك', 'TikTok'], snapchat: ['سناب شات', 'Snapchat'] };
+
+export function turnOnReason(platform: AdRoutePlatform, ar: boolean): string {
+  if (platform === 'tiktok') return ar
+    ? 'التشغيل غير متاح بعد: ينتظر رد تيك توك على طريقة دفع الإعلانات عبر وصل. تبقى الحملة متوقفة ولا يُصرف منها شيء.'
+    : "Turning on is not available yet: it waits for TikTok's answer on how ads are paid through Wassel. The campaign stays paused and spends nothing.";
+  return ar
+    ? 'التشغيل غير متاح بعد: ينتظر رد سناب شات على طريقة الدفع وموافقتها على وصل. تبقى الحملة متوقفة ولا يُصرف منها شيء.'
+    : "Turning on is not available yet: it waits for Snap's answer on payment and its approval of Wassel. The campaign stays paused and spends nothing.";
+}
+
+export function draftStatus(state: DraftState, ar: boolean): { label: string; tone: string } {
+  if (state === 'paused') return { label: ar ? 'متوقفة' : 'Paused', tone: 'neutral' };
+  if (state === 'refused') return { label: ar ? 'رُفض جزء منها' : 'Partly refused', tone: 'danger' };
+  if (state === 'incomplete') return { label: ar ? 'غير مكتملة' : 'Incomplete', tone: 'attention' };
+  return { label: ar ? 'تحتاج تحققاً' : 'Needs checking', tone: 'attention' };
+}
+
+function stateNote(platform: AdRoutePlatform, state: DraftState, ar: boolean): string | null {
+  const [arName, enName] = NAMES[platform];
+  if (state === 'refused') return ar
+    ? `رفضت ${arName} جزءاً من الحملة. لن ترسله وصل مرة أخرى؛ راجعه في مدير إعلانات ${arName}.`
+    : `${enName} refused part of this campaign. Wassel will not send it again; review it in ${enName}'s ads manager.`;
+  if (state === 'needs_checking' || state === 'incomplete') return ar
+    ? `لم تتأكد ${arName} من إنشاء كل الأجزاء متوقفة. تحقق منها في مدير إعلانات ${arName}؛ لن ترسل وصل طلباً مكرراً.`
+    : `${enName} did not confirm every part was created paused. Check it in ${enName}'s ads manager; Wassel will not send a duplicate.`;
+  return null;
+}
+
+export function AccountLines({ accounts, platform }: { accounts: AdAccount[]; platform: AdRoutePlatform }) {
+  const s = useStudio();
+  if (!accounts.length) return null;
+  return <ul className="app-list" aria-label={s.text(`حسابات إعلانات ${NAMES[platform][0]}`, `${NAMES[platform][1]} ad accounts`)}>
+    {accounts.map(account => <li key={account.id}>
+      <strong><bdi>{account.name}</bdi></strong>{' · '}<bdi dir="ltr">{account.id}</bdi>
+      {account.currency && <>{' · '}<bdi dir="ltr">{account.currency}</bdi></>}{' '}
+      <Status tone={account.connected ? 'good' : 'attention'}>{account.connected ? s.text('متصل', 'Connected') : s.text('يحتاج إعادة ربط', 'Needs reconnecting')}</Status>
+      {account.test_account && <>{' '}<Status tone="neutral">{s.text('حساب تجريبي لا يعرض إعلانات أبداً', 'Test account: never serves ads')}</Status></>}
+    </li>)}
+  </ul>;
+}
+
+export function PausedCampaignsTable({ platform, campaigns, accounts, busy, canSync, onSync }: {
+  platform: AdRoutePlatform;
+  campaigns: DraftCampaign[];
+  accounts: AdAccount[];
+  busy: string;
+  canSync: boolean;
+  onSync: (externalId: string) => void;
+}) {
+  const s = useStudio();
+  const [arName, enName] = NAMES[platform];
+  const reasonId = `${platform}-turn-on-reason`;
+  if (!campaigns.length) return <StudioEmpty icon="campaign" title={s.text(`لا توجد حملات ${arName} بعد`, `No ${enName} campaigns yet`)}
+    description={s.text('أنشئ حملة متوقفة. لا يبدأ أي إنفاق عند الإنشاء.', 'Create a paused campaign. Creation starts no spending.')} />;
+  const clicksLabel = platform === 'snapchat' ? s.text('السحبات', 'Swipes') : s.text('النقرات', 'Clicks');
+  const headers = [
+    s.text('الاسم', 'Name'), s.text('حساب الإعلانات', 'Ad account'), s.text('الحالة', 'Status'), s.text('الميزانية الكاملة', 'Lifetime budget'),
+    s.text(`إنفاق ${arName} (30 يوماً)`, `${enName} spend (30 days)`), clicksLabel, s.text('مرات الظهور', 'Impressions'), s.text('الإجراء', 'Action'),
+  ];
+  return <div className="app-table-wrap pa-table-wrap">
+    <table className="app-table pa-table">
+      <thead><tr>{headers.map(label => <th key={label}>{label}</th>)}</tr></thead>
+      <tbody>{campaigns.map(row => {
+        const f = formats(s.ar, row.currency);
+        const status = draftStatus(row.state, s.ar);
+        const note = stateNote(platform, row.state, s.ar);
+        const account = accounts.find(item => item.id === row.account_id);
+        return <tr key={row.campaign_id}>
+          <td className="app-title-cell" data-label={headers[0]}><Link to={s.href(`/m/campaigns/${row.campaign_id}`)}><bdi>{row.name}</bdi></Link></td>
+          <td data-label={headers[1]}><bdi>{account?.name ?? row.account_id ?? '—'}</bdi></td>
+          <td data-label={headers[2]}><Status tone={status.tone}>{status.label}</Status>{note && <span className="app-muted pa-status-note">{note}</span>}</td>
+          <td data-label={headers[3]}><bdi>{f.money(row.lifetime_budget)}</bdi></td>
+          <td data-label={headers[4]}><bdi>{row.days_read ? f.money(row.spend) : '—'}</bdi></td>
+          <td data-label={headers[5]}>{row.days_read ? f.n(row.clicks) : '—'}</td>
+          <td data-label={headers[6]}>{row.days_read ? f.n(row.impressions) : '—'}</td>
+          <td data-label={headers[7]}><div className="pa-actions">
+            <button className="app-btn" disabled aria-describedby={reasonId}>{s.text('تشغيل', 'Turn on')}</button>
+            {row.external_id && canSync && <button className="app-btn" disabled={Boolean(busy)} onClick={() => onSync(row.external_id!)}>
+              <RefreshCw size={14} className={busy === `sync:${row.external_id}` ? 'app-spin' : ''} />{s.text('تحديث الأرقام', 'Update numbers')}
+            </button>}
+          </div></td>
+        </tr>;
+      })}</tbody>
+    </table>
+  </div>;
+}

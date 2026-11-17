@@ -48,7 +48,10 @@ export async function connectRelayHandler(req: Request): Promise<Response> {
     const state = await verifyRelayState(serialized, process.env.APP_CONNECT_STATE_SECRET, platform);
     if (!relayOriginAllowed(state.origin, process.env.CONNECT_ALLOWED_ORIGINS ?? '')) return plainPage(400);
 
-    const codes = requestUrl.searchParams.getAll('code');
+    // TikTok's advertiser redirect carries both `code` and `auth_code`; its docs say to exchange `auth_code`
+    // (docs/marketing/platforms/tiktok.md §3.2), so only that one is forwarded for tiktok_ads.
+    const codeName = platform === 'tiktok_ads' ? 'auth_code' : 'code';
+    const codes = requestUrl.searchParams.getAll(codeName);
     const errors = requestUrl.searchParams.getAll('error');
     if (codes.length > 1 || errors.length > 1 || (codes.length === 0 && errors.length === 0) || (codes.length === 1 && errors.length === 1)) return plainPage(400);
     const code = codes[0] ?? '';
@@ -59,7 +62,7 @@ export async function connectRelayHandler(req: Request): Promise<Response> {
     const destination = new URL('/api/connect/callback', state.origin);
     destination.searchParams.set('platform', platform);
     destination.searchParams.set('state', serialized);
-    if (code) destination.searchParams.set('code', code);
+    if (code) destination.searchParams.set(codeName, code);
     if (providerError) {
       destination.searchParams.set('error', providerError);
       for (const name of ['error_reason', 'error_description']) {

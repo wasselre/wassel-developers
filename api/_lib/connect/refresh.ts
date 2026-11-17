@@ -51,7 +51,7 @@ async function release(client: SupabaseClient, id: string, lease: string, health
 }
 
 /**
- * Returns an access token for the connection holding a stored X or Google grant, renewing it first when it has
+ * Returns an access token for the connection holding a stored X, Google or Snapchat grant, renewing it first when it has
  * less than five minutes left. Takes only the connection id; everything else is read on the server.
  *
  * Single-flight (X may rotate its refresh token): a 30-second lease from `app_social_connection_refresh_begin`
@@ -92,7 +92,7 @@ async function renew(client: SupabaseClient, id: string, started: Begin, options
   const lease = started.lease!;
   const platform = started.platform as ConnectPlatform;
   const stored = decodeOAuthToken(started.token ?? null);
-  if (!stored?.refreshToken || (platform !== 'x' && platform !== 'google_ads')) {
+  if (!stored?.refreshToken || (platform !== 'x' && platform !== 'google_ads' && platform !== 'snapchat')) {
     await release(client, id, lease, 'needs_reconnect', HEALTH_DETAIL_CONSENT_EXPIRED);
     throw new RefreshConnectionError('needs_reconnect');
   }

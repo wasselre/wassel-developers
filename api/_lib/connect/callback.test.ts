@@ -55,6 +55,17 @@ describe('GET /api/connect/callback', () => {
     Object.assign(socialConnectCapability, structuredClone(originalCapability));
   });
 
+  it('hands TikTok advertiser authorization (platform=tiktok_ads) to its own handler, which stores nothing while off (B14)', async () => {
+    const state = await createConnectState({ origin, platform: 'tiktok_ads', uid }, secret, undefined, nonce);
+    const response = await connectCallbackHandler(new Request(`${origin}/api/connect/callback?platform=tiktok_ads&state=${encodeURIComponent(state)}&auth_code=documented-auth-code`));
+    const location = new URL(response.headers.get('Location')!);
+    expect(location.pathname).toBe('/m/campaigns');
+    expect(location.searchParams.get('tiktok_ads_error')).toBe('tiktok_auth_disabled');
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(mocks.upsert).not.toHaveBeenCalled();
+    expect(mocks.exchange).not.toHaveBeenCalled();
+  });
+
   it('reads no portfolios or ad accounts while the picker switch is off', async () => {
     await connectCallbackHandler(await request());
     expect(mocks.portfolios).not.toHaveBeenCalled();

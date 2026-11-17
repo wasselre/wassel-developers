@@ -28,7 +28,7 @@ export async function tokenHolder(client: SupabaseClient, id: string): Promise<{
 }
 
 /**
- * B13: the one server-side step adapters take before using a stored X or Google token. It resolves the token
+ * B13: the one server-side step adapters take before using a stored X, Google or Snapchat (B14) token. It resolves the token
  * holder, and renews the grant when it has expired or has less than five minutes left (single-flight, see
  * refreshPlatformConnection). Other platforms return their stored token unchanged. Throws
  * RefreshConnectionError: `needs_reconnect` (the row says so now) or `unavailable` (temporary).
@@ -40,7 +40,7 @@ export async function freshConnectionToken(
 ): Promise<string> {
   const holder = await tokenHolder(client, id);
   if (!holder) throw new RefreshConnectionError('needs_reconnect');
-  if (holder.platform !== 'x' && holder.platform !== 'google_ads') {
+  if (holder.platform !== 'x' && holder.platform !== 'google_ads' && holder.platform !== 'snapchat') {
     const token = await connectionToken(client, holder.id);
     if (!token) throw new RefreshConnectionError('needs_reconnect');
     return token;

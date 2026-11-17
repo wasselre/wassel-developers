@@ -60,6 +60,22 @@ export function createSnapchatThrottle(
 
 const sharedThrottle = createSnapchatThrottle();
 
+/**
+ * snapchat.md §3.4: the documented ad-account currencies (SAR is not among them, question S3). A `test: true`
+ * account "can never serve live ads", so a paused draft may use its own documented currency; every money path
+ * (activate, budget changes) still needs SAR.
+ */
+export const SNAPCHAT_TEST_ACCOUNT_CURRENCIES = ['AUD', 'DKK', 'CAD', 'EUR', 'GBP', 'NOK', 'SEK', 'USD'] as const;
+
+function draftCurrency(settings: Record<string, unknown>): string {
+  if (settings.currency === 'SAR') return 'SAR';
+  if (settings.test_account === true && (SNAPCHAT_TEST_ACCOUNT_CURRENCIES as readonly unknown[]).includes(settings.currency)) {
+    return settings.currency as string;
+  }
+  // SPEC GAP: SAR is absent from Snap's documented ad-account currencies; docs/marketing/platforms/snapchat.md §3.4.
+  throw new Error('Snapchat ad creation requires a SAR ad account, or a test ad account in its documented currency. Do not substitute another currency.');
+}
+
 function requestKey(reference: string, kind: 'campaign' | 'ad_group' | 'ad'): string {
   return `snapchat:${reference}:${kind}`;
 }
@@ -318,10 +334,12 @@ export function createSnapchatAdsAdapter(options: SnapchatAdsAdapterOptions = {}
     }
   }
 
-  async function campaignObject(id: string, ctx: AdsAdapterContext): Promise<AdPlatformObject> {
+  /** Money paths need SAR; reading a test account's numbers accepts the currency it was created in. */
+  async function campaignObject(id: string, ctx: AdsAdapterContext, money = true): Promise<AdPlatformObject> {
     safeExternalId(id, 'Snapchat campaign id');
     const object = await objectStore(ctx).findExternal('snapchat', 'campaign', id);
-    if (!object?.parent || object.currency !== 'SAR' || object.lifetime_budget === null) throw new Error('The Snapchat campaign must be reconciled with its durable account, SAR currency and lifetime budget.');
+    const currencyOk = money ? object?.currency === 'SAR' : typeof object?.currency === 'string' && /^[A-Z]{3}$/.test(object.currency);
+    if (!object?.parent || !currencyOk || object.lifetime_budget === null) throw new Error('The Snapchat campaign must be reconciled with its durable account, SAR currency and lifetime budget.');
     return object;
   }
 
@@ -351,7 +369,8 @@ export function createSnapchatAdsAdapter(options: SnapchatAdsAdapterOptions = {}
 
   async function spend(id: string, range: { from: string; to: string }, ctx: AdsAdapterContext): Promise<AdsSpendRow[]> {
     checkedRange(range, 365);
-    const object = await campaignObject(id, ctx);
+    const object = await campaignObject(id, ctx, false);
+    const currency = object.currency!;
     const account = await resolve(object.parent!, ctx);
     const latest = Date.parse(`${range.to}T00:00:00Z`);
     const requestedFrom = Date.parse(`${range.from}T00:00:00Z`);
@@ -381,7 +400,7 @@ export function createSnapchatAdsAdapter(options: SnapchatAdsAdapterOptions = {}
           spend: microUnitsToSar(nonNegativeInteger(stats.spend, 'Snapchat spend micros')),
           impressions: nonNegativeInteger(stats.impressions, 'Snapchat impressions'),
           clicks: nonNegativeInteger(stats.swipes, 'Snapchat swipes'),
-          currency: 'SAR',
+          currency,
         });
       }
     }
@@ -394,12 +413,9 @@ export function createSnapchatAdsAdapter(options: SnapchatAdsAdapterOptions = {}
       assertEnabled('createPaused');
       const reference = referenceOf(campaign);
       const settings = campaign.settings ?? {};
-      if (settings.currency !== 'SAR') {
-        // SPEC GAP: SAR is absent from Snap's documented ad-account currencies; docs/marketing/platforms/snapchat.md §3.4.
-        throw new Error('Snapchat ad creation requires a SAR ad account. Do not substitute another currency.');
-      }
+      const currency = draftCurrency(settings);
       const { sar, micro } = budgetOf(settings);
-      if (sar < 20) throw new Error('Snapchat campaign lifetime caps must be at least SAR 20.');
+      if (sar < 20) throw new Error('Snapchat campaign lifetime caps must be at least 20.00 in the account currency (20,000,000 micro).');
       const name = requiredText(campaign.name, 'Snapchat campaign name', 375);
       const id = accountId(settings);
       const times = schedule(settings);
@@ -413,17 +429,17 @@ export function createSnapchatAdsAdapter(options: SnapchatAdsAdapterOptions = {}
       if (!profilePermitted) throw new Error('The Snapchat Public Profile is not registered.');
       const campaignStep = await createStep({
         platform: 'snapchat', kind: 'campaign', parent: id, campaignRef: reference, requestKey: requestKey(reference, 'campaign'),
-        currency: 'SAR', lifetimeBudget: sar,
+        currency, lifetimeBudget: sar,
       }, ctx, account, `/v1/adaccounts/${id}/campaigns`, 'campaigns', 'campaign', campaignBody(settings, id, name, micro, times));
       if (campaignStep.state !== 'confirmed' || !campaignStep.id) return { state: campaignStep.state, ...(campaignStep.id ? { externalCampaignId: campaignStep.id } : {}), ...(campaignStep.detail ? { detail: campaignStep.detail } : {}) };
       const squadStep = await createStep({
         platform: 'snapchat', kind: 'ad_group', parent: campaignStep.id, campaignRef: reference,
-        requestKey: requestKey(reference, 'ad_group'), currency: 'SAR', lifetimeBudget: sar,
+        requestKey: requestKey(reference, 'ad_group'), currency, lifetimeBudget: sar,
       }, ctx, account, `/v1/campaigns/${campaignStep.id}/adsquads`, 'adsquads', 'adsquad', squadBody(settings, campaignStep.id, name, micro, times));
       if (squadStep.state !== 'confirmed' || !squadStep.id) return { state: squadStep.state, externalCampaignId: campaignStep.id, ...(squadStep.detail ? { detail: squadStep.detail } : {}) };
       const adStep = await createAd({
         platform: 'snapchat', kind: 'ad', parent: squadStep.id, campaignRef: reference,
-        requestKey: requestKey(reference, 'ad'), currency: 'SAR', lifetimeBudget: sar,
+        requestKey: requestKey(reference, 'ad'), currency, lifetimeBudget: sar,
       }, ctx, account, squadStep.id, settings, name);
       return { state: adStep.state, externalCampaignId: campaignStep.id, ...(adStep.detail ? { detail: adStep.detail } : {}) };
     },
@@ -472,7 +488,7 @@ export function createSnapchatAdsAdapter(options: SnapchatAdsAdapterOptions = {}
       assertEnabled('readInsights');
       const to = new Date(now()).toISOString().slice(0, 10);
       const rows = await spend(id, { from: to, to }, ctx);
-      return { externalCampaignId: id, currency: 'SAR', rows: rows.map(row => ({ ...row })) };
+      return { externalCampaignId: id, currency: rows[0]?.currency ?? 'SAR', rows: rows.map(row => ({ ...row })) };
     },
   };
 }

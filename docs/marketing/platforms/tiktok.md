@@ -802,3 +802,67 @@ curl --location --request POST 'https://sandbox-ads.tiktok.com/open_api/v1.3/rep
 - The TikTok for Developers sandbox needs a developer app and TikTok accounts Wassel owns, and it does not give public posting.
 - The Business sandbox needs an approved Business developer app. It **ends by 2026-12-01**, does not cover BC ad-account creation or OAuth, and returns mock 2020 report data.
 - After 2026-12-01 the documented path is a test ad account in production. That still needs the app and a Business Center, kept paused.
+
+---
+
+## 5. Ads writes (B14, built 2026-11-17)
+
+What `/api/tiktok-ads` and the connect callback send, field by field. Everything is behind switches that ship off
+(`config/tiktok-snapchat-ads.json`, section 5.4). Built to the published docs; **not observed live**. Pages were
+read on **2026-11-17** as rendered text in the desktop app's browser pane (no sign-in, no API call), except where a
+row cites an earlier section of this spec.
+
+Sources read 2026-11-17:
+- https://business-api.tiktok.com/portal/docs/marketing-api-authorization/v1.3 (advertiser authorization)
+- https://business-api.tiktok.com/portal/docs/get-ad-account-details/v1.3 (`/advertiser/info/`)
+- https://business-api.tiktok.com/portal/docs/get-authorized-ad-accounts/v1.3 (read; **not used**: it puts the app `secret` in the query string)
+- https://business-api.tiktok.com/portal/docs/create-an-ad-group-reference/v1.3 (`location_ids`, schedule times)
+- https://business-api.tiktok.com/portal/docs/create-ads/v1.3 (`identity_*`, `video_id`, `ad_text`, `call_to_action`, `operation_status`)
+- https://business-api.tiktok.com/portal/docs/enumerations-appendix/v1.3 (Call-to-action values)
+- https://business-api.tiktok.com/portal/docs/location-ids/v1.3 (Saudi location ids)
+
+### 5.1 Advertiser account connection (T-R4)
+
+| # | Request | Fields Wassel uses | Source |
+|---|---|---|---|
+| A1 | The portal-generated **Advertiser authorization URL** (My Apps → app → Basic Information), stored in `APP_TIKTOK_ADS_AUTH_URL` | Used as given; Wassel sets only `state` (its signed, 10-minute, single-use Connect state with platform `tiktok_ads`). The URL must be `https` on a `tiktok.com` host. | authorization page (2026-11-17). Its query format is **NOT IN DOCS**: the page only says to copy the URL, and its redirect example returns `state`, `code`, `auth_code` and `id`. |
+| A1′ | Redirect | Register `https://connect.wassel.re/callback/tiktok_ads` as an advertiser redirect URL, then copy the newly generated authorization URL. The relay forwards **only `auth_code`** (never `code` or `id`) to `/api/connect/callback?platform=tiktok_ads`. | §3.2 CONFLICT note; authorization page (2026-11-17) says "This endpoint will receive the authorization code (auth_code)". `auth_code` lasts one hour and works once. |
+| A2 | `POST /open_api/v1.3/oauth2/access_token/` (JSON) | Body `app_id` (`APP_TIKTOK_ADS_APP_ID`), `secret` (`APP_TIKTOK_ADS_SECRET`), `auth_code`. Reads `code` (must be 0), `data.access_token`, `data.advertiser_ids[]`, `data.scope[]`. | §3.2 |
+| A3 | `GET /open_api/v1.3/advertiser/info/` | Query exactly `advertiser_ids` (JSON array of the authorized ids) and `fields=["advertiser_id","name","currency","timezone","status"]`. Reads `data.list[]` with those five fields. | Get ad account details (2026-11-17) |
+
+Each authorized advertiser is stored as the client's own `ad_account` row (`mode client_owned`) holding the
+long-term token, which "does not expire" (§3.2), and a row in `app_ad_platform_accounts` with the name, currency,
+time zone and status. A campaign can only be created on an advertiser whose currency is `SAR`.
+
+### 5.2 Paused campaign → ad group → ad (T-R5)
+
+The library adapter (`api/_lib/ads/adapters/tiktok.ts`) sends these; the route fixes every value not typed by the
+person. Each create waits for TikTok's answer before the next, and an unclear answer is never re-sent
+(durable `request_key` checkpoints in `app_ad_platform_objects`).
+
+| # | Request | Fields | Values Wassel sends | Source |
+|---|---|---|---|---|
+| W1 | `POST /campaign/create/` | `advertiser_id`, `objective_type`, `campaign_name`, `budget_mode`, `budget`, `operation_status`, `request_id` | `TRAFFIC`; the Wassel campaign's name (≤ 512); `BUDGET_MODE_TOTAL`; lifetime budget in SAR, two decimals, **≥ 50**; **`DISABLE`**; a 64-bit id derived from the request key | §3.4, §3.9 |
+| W2 | `POST /adgroup/create/` | `advertiser_id`, `campaign_id`, `adgroup_name`, `promotion_type`, `placement_type`, `placements`, `video_download_disabled`, `location_ids`, `gender`, `budget_mode`, `budget`, `schedule_type`, `schedule_start_time`, `schedule_end_time`, `optimization_goal`, `bid_type`, `billing_event`, `pacing`, `operation_status` | `WEBSITE`; `PLACEMENT_TYPE_NORMAL`; `["PLACEMENT_TIKTOK"]`; `false`; one of `102358` (Saudi Arabia), `108411` (Ar Riyad), `104514` (Mecca), `108241` (Eastern Province), `109224` (Medina), `108933` (Al Quassim), `108179` (Aseer); `GENDER_UNLIMITED`; `BUDGET_MODE_TOTAL` and the same budget; `SCHEDULE_START_END`; Riyadh times converted to UTC+0 `"YYYY-MM-DD HH:MM:SS"`; `CLICK`; `BID_TYPE_NO_BID`; `CPC`; `PACING_MODE_SMOOTH`; **`DISABLE`** | §3.5 example; Location IDs (2026-11-17); schedule rules (2026-11-17: start may be up to 12 h before now, before 2028-01-01) |
+| W3 | `POST /ad/create/` | `advertiser_id`, `adgroup_id`, `operation_status`, `creatives[]` with `ad_name`, `identity_type`, `identity_id`, `ad_format`, `video_id`, `ad_text`, `call_to_action`, `landing_page_url` | **`DISABLE`**; `ad_name` = campaign name + « — إعلان»; **`TT_USER`** only (Spark Ads; Custom Identity is refused for new accounts, §3.6); typed identity id; `SINGLE_VIDEO`; typed `video_id`; ad text **≤ 100 characters, no emoji**; `LEARN_MORE`, `CONTACT_US`, `BOOK_NOW` or `CALL_NOW`; an `https` URL | §3.6; Create manual ads (2026-11-17); Enumerations, Call-to-action (2026-11-17) |
+| W4 | `GET /report/integrated/get/` | `advertiser_id`, `report_type`, `data_level`, `dimensions`, `metrics`, `start_date`, `end_date`, `page`, `page_size` | `BASIC`; `AUCTION_CAMPAIGN`; `["campaign_id","stat_time_day"]`; `["spend","impressions","clicks"]`; the last 30 days (Riyadh); pages of 1000. Every metric is a string; `spend` is SAR major units. | §3.8 |
+
+- **`BC_AUTH_TT` is not offered:** Create manual ads (2026-11-17) says `identity_authorized_bc_id` is "Required when identity_type is BC_AUTH_TT", and Wassel does not send it.
+- **`operation_status` on `/ad/create/`:** the adapter sends it at the top level (as reviewed in §3.6). The 2026-11-17 read lists it with the request fields ("The status of the ad when created … DISABLE"), but whether it may also sit inside each creative is NOT CONFIRMED. The adapter reads the echoed `creatives[0].operation_status`, and anything but `DISABLE` shows «تحتاج تحققاً» / "Needs checking".
+- **No turn-on:** `/campaign/status/update/` with `ENABLE` (§3.7) stays in the library; no route calls it. The screen shows a disabled «تشغيل» / "Turn on" with the reason (TikTok's payment answer, platform-applications.md T1).
+- **Typed ids (SPEC GAP):** `/identity/get/`, `/file/video/ad/upload/` and `/file/video/ad/search/` were not read, so the person types the linked TikTok account id and a video id that is already in the ad account's library.
+
+### 5.3 Egress (exact)
+
+`permitsTikTokAdsSetup` (`src/lib/isolation/tiktokSnapchatAds.ts`) admits only A2 (while advertiser authorization
+is on) and A3 with exactly its two query keys (while either TikTok switch is on), on the production host. W1–W4
+pass the existing `permitsAdPlatform` paths and the registry account check, and the route's adapter permit also
+requires the campaigns switch.
+
+### 5.4 Switches (all off)
+
+- `config/tiktok-snapchat-ads.json` `tiktok.advertiserAuthEnabled`, `tiktok.campaignsEnabled`;
+- `config/ad-platforms.json` `platforms.tiktok.adsEnabled`;
+- env `APP_TIKTOK_ENABLED=true`, plus `APP_TIKTOK_ADS_AUTH_ENABLED=true` / `APP_TIKTOK_ADS_CAMPAIGNS_ENABLED=true`;
+- for the connection: `APP_TIKTOK_ADS_APP_ID`, `APP_TIKTOK_ADS_SECRET`, `APP_TIKTOK_ADS_AUTH_URL`, and Connect on (`APP_CONNECT_ENABLED`, `APP_CONNECT_STATE_SECRET`, the relay with `tiktok_ads`);
+- migration `20261117300100_tiktok_snapchat_ads.sql` (`app_ad_platform_accounts`).

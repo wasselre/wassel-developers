@@ -2,10 +2,20 @@ import { isConnectPlatform, type ConnectPlatform } from '../../../src/lib/isolat
 
 export const CONNECT_STATE_LIFETIME_SECONDS = 600;
 
+/**
+ * A Connect login's platform, or `tiktok_ads`: TikTok's advertiser authorization (API for Business), a separate
+ * TikTok app with its own relay callback (docs/marketing/platforms/tiktok.md "Ads writes" A1).
+ */
+export type ConnectStatePlatform = ConnectPlatform | 'tiktok_ads';
+
+function isStatePlatform(value: unknown): value is ConnectStatePlatform {
+  return value === 'tiktok_ads' || isConnectPlatform(value);
+}
+
 export interface ConnectStatePayload {
   v: 1;
   origin: string;
-  platform: ConnectPlatform;
+  platform: ConnectStatePlatform;
   nonce: string;
   exp: number;
   uid: string;
@@ -53,7 +63,7 @@ function validPayload(value: unknown): value is ConnectStatePayload {
   const payload = value as Record<string, unknown>;
   return payload.v === 1
     && typeof payload.origin === 'string' && payload.origin.length > 0 && payload.origin.length <= 2048
-    && isConnectPlatform(payload.platform)
+    && isStatePlatform(payload.platform)
     && typeof payload.nonce === 'string' && /^[A-Za-z0-9_-]{22}$/.test(payload.nonce)
     && typeof payload.exp === 'number' && Number.isSafeInteger(payload.exp) && payload.exp > 0
     && typeof payload.uid === 'string' && payload.uid.length > 0 && payload.uid.length <= 128;
@@ -71,7 +81,7 @@ export async function signConnectState(payload: ConnectStatePayload, secret: str
 }
 
 export async function createConnectState(
-  input: { origin: string; platform: ConnectPlatform; uid: string },
+  input: { origin: string; platform: ConnectStatePlatform; uid: string },
   secret: string,
   nowSeconds = Math.floor(Date.now() / 1000),
   nonce = newConnectNonce(),
@@ -89,7 +99,7 @@ export async function createConnectState(
 export async function verifyConnectState(
   serialized: string,
   secret: string,
-  expected: { origin?: string; platform?: ConnectPlatform } = {},
+  expected: { origin?: string; platform?: ConnectStatePlatform } = {},
   nowSeconds = Math.floor(Date.now() / 1000),
 ): Promise<ConnectStatePayload> {
   if (serialized.length > 4096 || serialized.split('.').length !== 2) throw new ConnectStateError('invalid_state');

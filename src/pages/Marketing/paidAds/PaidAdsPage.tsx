@@ -16,6 +16,8 @@ import { Field, Modal, NewCampaign } from "../StudioForms";
 import { formats } from "../StudioMetaNumbers";
 import { CostPerReservation } from "./CostPerReservation";
 import GoogleCampaigns from "./GoogleCampaigns";
+import TikTokCampaigns from "./TikTokCampaigns";
+import SnapchatCampaigns from "./SnapchatCampaigns";
 import { marketingErrorText } from "@/lib/marketingOS/errors";
 import { useCampaignSpendCheck } from "../compliance/CampaignSpendCheck";
 import { CONNECTIONS_HOLDER } from "../social/SocialPage";
@@ -61,6 +63,8 @@ export function PaidAdsPage({ api = paidAdsApi }: { api?: PaidAdsApi }) {
   const canCost = useHas("marketing", "campaigns.cost_report");
   const canSpend = useHas("marketing", "ads.spend_view");
   const canGoogleView = useHas("marketing", "campaigns.view") && serviceOn('/api/google-ads');
+  const canTikTokView = useHas("marketing", "campaigns.view") && serviceOn('/api/tiktok-ads');
+  const canSnapchatView = useHas("marketing", "campaigns.view") && serviceOn('/api/snapchat-ads');
   const [tab, setTab] = useState<Tab>("campaigns");
   const [days, setDays] = useState(30);
   const [ads, setAds] = useState<PaidAds | null>(null);
@@ -226,6 +230,8 @@ export function PaidAdsPage({ api = paidAdsApi }: { api?: PaidAdsApi }) {
         </section>
       )}
       {canGoogleView && <GoogleCampaigns />}
+      {canTikTokView && <TikTokCampaigns />}
+      {canSnapchatView && <SnapchatCampaigns />}
       {creating && <NewCampaign onClose={() => setCreating(false)} />}
       {pending && <ChangeDialog pending={pending} ads={ads} api={api} f={f} onClose={() => setPending(null)} onDone={async (out) => { setPending(null); await settled(out); }} />}
     </>

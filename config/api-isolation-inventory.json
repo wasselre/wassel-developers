@@ -66,6 +66,8 @@
     "api/billing/subscriptions.ts",
     "api/fleet/monitor.ts",
     "api/ads-fee-notice.ts",
-    "api/google-ads.ts"
+    "api/google-ads.ts",
+    "api/tiktok-ads.ts",
+    "api/snapchat-ads.ts"
   ]
 }

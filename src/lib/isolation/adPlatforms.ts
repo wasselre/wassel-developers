@@ -1,4 +1,5 @@
 import { adPlatforms as manifest } from '../../../config/runtimeBindings.js';
+import { permitsSnapchatAdsSetup, permitsTikTokAdsSetup } from './tiktokSnapchatAds.js';
 
 export const AD_PLATFORMS = ['tiktok', 'snapchat', 'google_ads', 'linkedin', 'x'] as const;
 export type AdPlatform = (typeof AD_PLATFORMS)[number];
@@ -231,6 +232,10 @@ export async function permitsAdPlatform(url: URL, method: string, options: AdPla
   if (!cleanUrl(url)) return false;
   const config = options.config ?? adPlatformCapability;
   const normalized = method.toUpperCase();
+  // B14 set-up reads and TikTok's advertiser token exchange, each behind its own route switch (tiktokSnapchatAds.ts).
+  const setupEnv = options.env ?? (typeof process !== 'undefined' ? process.env : {});
+  if (!options.accountExternalId && (options.operation ?? 'ads') === 'ads'
+    && (permitsTikTokAdsSetup(url, normalized, setupEnv) || permitsSnapchatAdsSetup(url, normalized, setupEnv))) return true;
   let platform: AdPlatform;
   let operation: AdPlatformOperation;
   let route: string | null | false;

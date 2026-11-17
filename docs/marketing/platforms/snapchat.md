@@ -687,3 +687,68 @@ Documented DAY-granularity response:
 - **No.** Snap documents **no sandbox environment** and no sandbox host.
 - Every safe option (a `test: true` ad account, PAUSED objects, `test=true` stats) runs against production `adsapi.snapchat.com`.
 - Each needs Wassel's own Business account, Organization, OAuth app and a funding source on the account. The Public Profile API additionally needs Snap's allowlist.
+
+---
+
+## 5. Ads writes (B14, built 2026-11-17)
+
+What `/api/snapchat-ads` sends, field by field. Everything is behind switches that ship off (section 5.5). Built to
+the published docs; **not observed live**. Pages were read on **2026-11-17** as rendered text in the desktop app's
+browser pane (no sign-in, no API call), except where a row cites an earlier section of this spec.
+
+Sources read 2026-11-17:
+- https://developers.snap.com/api/marketing-api/Ads-API/organizations (`with_ad_accounts=true` response)
+- https://developers.snap.com/api/marketing-api/Ads-API/ad-accounts (`test` attribute and the test-account example)
+- https://developers.snap.com/api/marketing-api/Ads-API/creatives (Creative type to Call To Actions mapping)
+
+### 5.1 The client's ad accounts (S-R4 set-up)
+
+The client's Snapchat login comes from Connect (S-R1, `snapchat-marketing-api` scope). Its access token lasts
+3600 s; it is now renewed through the documented refresh (§1.3: `grant_type=refresh_token`, `client_id`,
+`client_secret`, `refresh_token`, single-flight lease) before each call.
+
+| # | Request | Fields Wassel uses | Source |
+|---|---|---|---|
+| S1 | `GET /v1/me/organizations?with_ad_accounts=true` | `organizations[].organization.name` and its `ad_accounts[]`: `id`, `name`, `currency`, `timezone`, `status`, `roles` | Organizations page (2026-11-17), §3.3 |
+| S2 | `GET /v1/adaccounts/{ad_account_id}` (no query) | `adaccounts[0].adaccount`: `id`, `name`, `currency`, `timezone`, `status`, **`test`** | §3.4; Ad Accounts page (2026-11-17): "test — Indicates Ad Account is a test ad account, test ad accounts can never serve live ads", and the test-account example's response carries `"test": true`. The GET-by-id response envelope is not printed on that page; Wassel reads the documented plural envelope (§3.1) and refuses anything else. |
+
+An added account is a row in `app_ad_platform_accounts` whose token holder is the client's Snapchat login. The
+registry permit (`app_social_connection_permits`, migration `20261117300100`) admits that ad account only while
+the login is connected with a current token.
+
+### 5.2 Paused campaign → ad squad → creative → ad (S-R4)
+
+The library adapter (`api/_lib/ads/adapters/snapchat.ts`) sends these; the route fixes every value not typed by the
+person. Each step is checkpointed and an unclear answer is never re-sent.
+
+| # | Request | Fields | Values Wassel sends | Source |
+|---|---|---|---|---|
+| W1 | `POST /v1/adaccounts/{id}/campaigns` | `name`, `ad_account_id`, `status`, `start_time`, `end_time`, `lifetime_spend_cap_micro`, `buy_model`, `creation_state`, `objective_v2_properties.objective_v2_type`, `regulations.restricted_delivery_signals` | Wassel campaign name (≤ 375); **`PAUSED`**; Riyadh times as ISO 8601 UTC; lifetime budget × 1,000,000 (**≥ 20,000,000**); `AUCTION`; `PUBLISHED`; `AWARENESS_AND_ENGAGEMENT`; `true` | §3.1, §3.5 |
+| W2 | `POST /v1/campaigns/{id}/adsquads` | `name`, `status`, `campaign_id`, `type`, `targeting.regulated_content`, `targeting.demographics[].min_age`, `targeting.geos[].country_code`, `placement_v2.config`, `billing_event`, `bid_micro`, `bid_strategy`, `delivery_constraint`, `lifetime_budget_micro`, `start_time`, `end_time`, `optimization_goal`, `pacing_type`, `brand_safety_config.inventory_option` | **`PAUSED`**; `SNAP_ADS`; `false`; `"18"`; `"sa"`; `AUTOMATIC`; `IMPRESSION`; typed bid × 1,000,000 (0.01–500, i.e. 10,000–500,000,000 micro); `LOWEST_COST_WITH_MAX_BID`; `LIFETIME_BUDGET`; the campaign's lifetime budget; the campaign's times; `IMPRESSIONS`; `STANDARD`; `LIMITED_INVENTORY` | §3.6 example |
+| W3 | `POST /v1/adaccounts/{id}/creatives` | `ad_account_id`, `top_snap_media_id`, `name`, `type`, `shareable`, `call_to_action`, `headline`, `profile_properties.profile_id`, `web_view_properties.url` | typed media id; campaign name + « — إعلان»; `WEB_VIEW`; `true`; `VIEW`, `MORE`, `BOOK_NOW` or `REQUEST_QUOTE`; headline **≤ 34**; typed Public Profile id; an `https` URL | §3.7; Creatives page (2026-11-17), WEB_VIEW row of the Creative type to Call To Actions mapping |
+| W4 | `POST /v1/adsquads/{id}/ads` | `ad_squad_id`, `creative_id`, `name`, `type`, `status` | `REMOTE_WEBPAGE` (matches `WEB_VIEW`); **`PAUSED`** | §3.8 |
+| W5 | `GET /v1/campaigns/{id}/stats` | `granularity`, `start_time`, `end_time`, `fields`, `limit`, `omit_empty` | `DAY`; the last 30 days (re-reading at least 3 days, as metrics finalise 48 h after the day); `impressions,swipes,spend`; `200`; `false`. `spend` is micro-currency; `swipes` is shown as Snapchat's clicks. | §3.9 |
+
+- **No turn-on:** the library's `PUT /v1/adaccounts/{id}/campaigns` with `ACTIVE` stays unused by any route. The screen shows a disabled «تشغيل» / "Turn on" with the reason (Snap's payment answer and allowlist, platform-applications.md S2).
+- **Typed ids (SPEC GAP):** the media upload (§3.7) is not wired to Wassel's library, and the Public Profile **Sharing Policies** endpoint was not read. The person types the media id of a video already uploaded to the ad account and the Public Profile id; Snap checks both.
+
+### 5.3 The `test: true` path (S-R4, for review)
+
+- Snap documents no sandbox; a `test: true` ad account "can never serve live ads" and exists so writes can be exercised (§3.4, §4).
+- Snap's account currencies are AUD, DKK, CAD, EUR, GBP, NOK, SEK and USD: **SAR is not listed** (CONFLICT §3.4, question S3). So a live account must be `SAR`, and a **test** account may draft in its own documented currency. Amounts and numbers are then shown in that currency. Activation and budget changes (money paths in the library) still refuse anything but SAR.
+- W1 always sends `regulations.restricted_delivery_signals: true`, which "needs the same flag on the ad account first" (§3.5). So create the test account with both `"test": true` and `"regulations": {"restricted_delivery_signals": true}` (the flag is permanent once true).
+- `stats?test=true` (fake numbers) is not used.
+
+### 5.4 Egress (exact)
+
+`permitsSnapchatAdsSetup` (`src/lib/isolation/tiktokSnapchatAds.ts`) admits only S1 (exactly `with_ad_accounts=true`)
+and S2 (no query), only while the Snapchat campaigns switch is on. W1–W5 pass the existing `permitsAdPlatform`
+paths and the registry account check; the route's adapter permit also requires the campaigns switch.
+
+### 5.5 Switches (all off)
+
+- `config/tiktok-snapchat-ads.json` `snapchat.campaignsEnabled`;
+- `config/ad-platforms.json` `platforms.snapchat.adsEnabled`;
+- env `APP_SNAPCHAT_ENABLED=true` and `APP_SNAPCHAT_ADS_CAMPAIGNS_ENABLED=true`;
+- the Snapchat Connect login: `config/social-connect.json` `platforms.snapchat.enabled`, `APP_SNAPCHAT_CLIENT_ID`, `APP_SNAPCHAT_CLIENT_SECRET`;
+- migration `20261117300100_tiktok_snapchat_ads.sql`.

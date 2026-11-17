@@ -32,6 +32,18 @@ describe('Snapchat ads details', () => {
     expect(stats?.query).toMatchObject({ start_time: '2026-11-10T00:00:00.000Z', end_time: '2026-11-13T00:00:00.000Z', fields: 'impressions,swipes,spend' });
     expect(f.throttle).toHaveBeenCalled();
   });
+  it('lets a test: true account draft in its documented currency, but keeps every money path on SAR (B14, S-R4)', async () => {
+    const f = syntheticSnapchatAds();
+    await expect(f.adapter.createPaused({ ...f.campaign, settings: { ...f.campaign.settings, currency: 'USD' } }, f.ctx)).rejects.toThrow(/SAR ad account, or a test ad account/);
+    await expect(f.adapter.createPaused({ ...f.campaign, settings: { ...f.campaign.settings, currency: 'AED', test_account: true } }, f.ctx)).rejects.toThrow(/test ad account/);
+    expect(f.requests).toHaveLength(0);
+    await f.adapter.createPaused({ ...f.campaign, settings: { ...f.campaign.settings, currency: 'USD', test_account: true } }, f.ctx);
+    expect([...f.store.rows.values()].every(row => row.currency === 'USD')).toBe(true);
+    await expect(f.adapter.readSpend(snapchatCampaignId, { from: '2026-11-10', to: '2026-11-10' }, f.ctx)).resolves.toEqual([expect.objectContaining({ currency: 'USD' })]);
+    await expect(f.adapter.activate(snapchatCampaignId, f.ctx)).rejects.toThrow(/SAR currency/);
+    await expect(f.adapter.setLifetimeBudget(snapchatCampaignId, 200, f.ctx)).rejects.toThrow(/SAR currency/);
+    expect(f.beforeActivate).not.toHaveBeenCalled();
+  });
   it('checkpoints the creative and never sends a second creative or ad after an unclear ad answer', async () => {
     const f = syntheticSnapchatAds();
     f.useUnclearAdResponse();

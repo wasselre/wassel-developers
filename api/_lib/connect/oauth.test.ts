@@ -210,6 +210,22 @@ describe('Google Ads and X OAuth contracts', () => {
     expect(result.expiresAt).toBe(new Date(now + 3600 * 1000).toISOString());
   });
 
+  it('refreshes Snapchat with the documented form fields and reads the documented refresh response (B14)', async () => {
+    const fetchFake = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => jsonResponse({
+      access_token: '0.MGQCxyz123', token_type: 'Bearer', expires_in: 3600,
+      refresh_token: '32eb12f037712a6b60404d6d9c170ee9ae4d5b9936c73dd03c23fffff1213cb3', scope: 'snapchat-marketing-api',
+    }));
+    const snapEnv = { ...env, APP_SNAPCHAT_CLIENT_ID: 'snap-id', APP_SNAPCHAT_CLIENT_SECRET: 'snap-secret' };
+    const result = await refreshPlatformToken('snapchat', 'stored-snap-refresh-token', { fetch: fetchFake, env: snapEnv, capability, now });
+    const [url, init] = fetchFake.mock.calls[0]!;
+    expect(String(url)).toBe('https://accounts.snapchat.com/login/oauth2/access_token');
+    await expectForm({ init: init! }, {
+      grant_type: 'refresh_token', client_id: 'snap-id', client_secret: 'snap-secret', refresh_token: 'stored-snap-refresh-token',
+    });
+    expect(result).toMatchObject({ token: '0.MGQCxyz123', refreshToken: '32eb12f037712a6b60404d6d9c170ee9ae4d5b9936c73dd03c23fffff1213cb3', scopes: ['snapchat-marketing-api'] });
+    expect(result.expiresAt).toBe(new Date(now + 3600 * 1000).toISOString());
+  });
+
   it('reads the documented X user identity response with only a Bearer GET', async () => {
     const fetchFake = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => jsonResponse({
       data: { id: '2244994945', name: 'Documented name', username: 'DocumentedUser' },

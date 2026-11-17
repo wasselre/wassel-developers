@@ -11,11 +11,11 @@ import { explain } from './api';
 import { useCanOpen, useWorkspace } from './context';
 import { resultsByProject, type ProjectResult } from './results';
 import { createRequestOwner } from './requestIdentity';
-import { number as latinNumber } from '@/components/ui/standard/format';
+import { displayNumber } from '../lib/displayNumber';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 
 const PERIODS = [30, 90, 180];
-const n = (_ar: boolean, v: number) => latinNumber(v);
+const n = (_ar: boolean, v: unknown) => displayNumber(v);
 
 /** /m/results: per project, what the campaigns brought, read from the cost per reservation report. */
 export function ResultsPage() {

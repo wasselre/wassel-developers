@@ -10,9 +10,9 @@ import { useCanOpen, useWorkspace } from './context';
 import { FRESHNESS, blocksRelease, counted, factLabel, factValue, orderFacts, WORDS } from './facts';
 import { ConfirmedLine, FreshnessNote } from './FreshnessBanner';
 import { createRequestOwner, type RequestTicket } from './requestIdentity';
-import { number as latinNumber } from '@/components/ui/standard/format';
+import { displayNumber } from '../lib/displayNumber';
 
-const n = (_ar: boolean, v: number | string | undefined) => (v === undefined || v === null || v === '' ? '—' : latinNumber(Number(v)));
+const n = (_ar: boolean, v: unknown) => displayNumber(v);
 const REQUIRED_FACTS = ['project_name', 'price', 'area', 'unit_types', 'handover_date', 'location'];
 
 /** /m/projects: every project with the state of its facts and its work. */

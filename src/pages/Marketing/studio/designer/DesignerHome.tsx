@@ -37,6 +37,8 @@ export function DesignerHome() {
   const [cardId, setCardId] = useState("");
   const [profileId, setProfileId] = useState("");
   const [formats, setFormats] = useState<FormatKey[]>(["4x5", "9x16"]);
+  // Unchoosing the last size keeps it and says why (W7).
+  const [lastSizeKept, setLastSizeKept] = useState(false);
   const approvedCards = useMemo(() => (cards.data ?? []).filter((c) => c.step === "approved" && c.draft), [cards.data]);
   const approvedProfiles = useMemo(() => (profiles.data ?? []).filter((p) => p.status === "approved"), [profiles.data]);
   const list = designs.data ?? [];
@@ -103,7 +105,8 @@ export function DesignerHome() {
                   At least one size stays chosen. */}
               <ChoiceButtons multiple label={s.text("المقاسات", "The sizes")} value={formats}
                 options={SIZES.map((f) => ({ value: f, label: s.ar ? FORMAT_LABEL[f]!.ar : FORMAT_LABEL[f]!.en }))}
-                onChange={(next) => { if (next.length) setFormats(SIZES.filter((f) => next.includes(f))); }} />
+                onChange={(next) => { setLastSizeKept(!next.length); if (next.length) setFormats(SIZES.filter((f) => next.includes(f))); }} />
+              {lastSizeKept && <small role="status">{s.text("اختر مقاسًا واحدًا على الأقل.", "Choose at least one size.")}</small>}
             </Field>
           </div>
           <button className="app-btn primary" disabled={busy || !cardId || !profileId}

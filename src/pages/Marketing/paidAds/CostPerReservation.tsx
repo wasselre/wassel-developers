@@ -9,6 +9,7 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, Info, Loader2, PencilLine } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { riyadhDay } from '@/lib/deals/deals';
 import { commerceError } from '@/lib/commerce/errors';
 import { coverageDay } from '@/lib/paidAds/coverage';
@@ -62,9 +63,9 @@ export function CostPerReservation({ days, campaignIds, projectLabel }: { days: 
   return <section className="space-y-3" aria-label={projectLabel
     ? t(`تكلفة الحجز الموقّع لحملات ${projectLabel}`, `Cost per signed reservation for ${projectLabel} campaigns`)
     : t('تكلفة الحجز الموقّع لكل حملة', 'Cost per signed reservation by campaign')}>
-    <div className="app-switch" role="radiogroup" aria-label={t('طريقة النسبة', 'How reservations are credited')}>
-      {(['last', 'first'] as const).map((m) => <button key={m} type="button" role="radio" aria-checked={model === m} className={model === m ? 'active' : ''} onClick={() => setModel(m)}>{MODEL_LABEL[m][isAr ? 0 : 1]}</button>)}
-    </div>
+    {/* The same standard choice buttons as the period above it: the chosen way is sand with an earth border (P4.1, B1.3). */}
+    <ChoiceButtons label={t('طريقة النسبة', 'How reservations are credited')} value={model} onChange={(v) => setModel(v as AttributionModel)}
+      options={(['last', 'first'] as const).map((m) => ({ value: m, label: MODEL_LABEL[m][isAr ? 0 : 1] }))} />
     <p className="app-muted flex items-start gap-1.5"><Info size={14} className="mt-0.5 shrink-0" />{MODEL_DEFINITION[model][isAr ? 0 : 1]} {SIGNED_DEFINITION[isAr ? 0 : 1]}</p>
     {error && <div className="app-notice" role="alert">
       <p>{error}</p>

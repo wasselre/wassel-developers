@@ -5,14 +5,14 @@ import { useStudio, dateText } from '../StudioWorkspace';
 import { platformName } from '../social/SocialPage';
 import { explain, type Readiness } from './api';
 import { useCanOpen, useWorkspace } from './context';
-import { number as latinNumber } from '@/components/ui/standard/format';
+import { displayNumber } from '../lib/displayNumber';
 
 /**
  * What can work for this company today, per platform and per action, never a row of logos.
  * Meta's switches come from the company's connection when the person may read it; otherwise the
  * page says that it cannot tell, rather than guessing either way.
  */
-const num = (_ar: boolean, v: number) => latinNumber(v);
+const num = (_ar: boolean, v: unknown) => displayNumber(v);
 
 export type Cell = 'ready' | 'off' | 'unknown' | 'manual' | 'notify' | 'not_connected' | 'unsupported';
 export const CELL: Record<Cell, [string, string, string]> = {

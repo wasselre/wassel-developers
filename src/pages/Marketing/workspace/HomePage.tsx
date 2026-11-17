@@ -12,9 +12,9 @@ import { useCanOpen, useWorkspace } from './context';
 import { counted, WORDS } from './facts';
 import { tabDestination, visibleTabs } from './nav';
 import { resultsByProject, type ProjectResult } from './results';
-import { number as latinNumber } from '@/components/ui/standard/format';
+import { displayNumber } from '../lib/displayNumber';
 
-const n = (_ar: boolean, v: number) => latinNumber(v);
+const n = (_ar: boolean, v: unknown) => displayNumber(v);
 
 interface Waiting { key: string; icon: ReactNode; tone: string; label: string; to: string; count: number; mine: boolean; who?: string }
 

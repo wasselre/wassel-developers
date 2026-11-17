@@ -28,7 +28,7 @@ import {
   type WorkspaceData,
 } from "@/lib/marketingOS/app";
 import { formatDate, formatFull, toDateValue } from "@/components/ui/standard/dates";
-import { number } from "@/components/ui/standard/format";
+import { displayNumber } from "./lib/displayNumber";
 import "./studio.css";
 import "./sectionPages.css";
 import { loadInstagram, type InstagramConnection } from '@/lib/marketingOS/instagram';
@@ -121,7 +121,7 @@ export function Money({ value }: { value: number | null | undefined }) {
     <>
       {value == null
         ? "—"
-        : number(value, 0)}{" "}
+        : displayNumber(value, 0)}{" "}
       {value == null ? "" : currencyLabel(currency, ar)}
     </>
   );

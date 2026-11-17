@@ -1,6 +1,6 @@
 import { formatDate } from '@/components/ui/standard/dates';
 import type { FactChange, Freshness, FreshnessState, RuleCondition, RuleMetric } from './api';
-import { number as latinNumber } from '@/components/ui/standard/format';
+import { displayNumber } from '../lib/displayNumber';
 
 /** Riyadh's calendar day of an instant, as YYYY-MM-DD. */
 export function riyadhDay(iso: string | null | undefined): string | null {
@@ -28,7 +28,7 @@ export function monthWeeks(year: number, month: number): string[][] {
   return weeks;
 }
 
-const number = (_ar: boolean, value: number) => latinNumber(value, 2);
+const number = (_ar: boolean, value: unknown) => displayNumber(value, 2);
 
 /**
  * A count with its noun, as Arabic says it: one and two have their own words, 3 to 10 take the

@@ -7,7 +7,8 @@ import {
 } from "@/lib/studioDesigner/client";
 import { cleanDesignSettings, PICTURE_LIGHTS, PICTURE_SUBJECTS, type DesignSettings } from "@/lib/studioDesigner/core";
 import { Tabs } from "@/components/ui/standard/Tabs";
-import { number } from "@/components/ui/standard/format";
+import { displayNumber } from "../../lib/displayNumber";
+import { ChoiceButtons } from "@/components/ui/standard/ChoiceButtons";
 import { ErrorNotice, Status, StudioEmpty, dateText, useStudio } from "../../StudioWorkspace";
 import { DesignerViews, PROFILES, StudioFilters, useAct, useLoad } from "../common";
 import { DrawnTile, PROFILE_STATUS } from "./common";
@@ -343,29 +344,40 @@ function SettingsEditor({ v, canEdit, busy, onSave }: { v: DesignProfileVersion;
   const ro = !canEdit || busy;
   const put = (path: string, val: unknown) => setS((cur) => cleanDesignSettings(setAt(cur, path, val)));
   const label = (o: L) => (st.ar ? o.ar : o.en);
-  const n = (x: number) => number(x);
+  const n = (x: number) => displayNumber(x);
   const control = (f: FieldDef): ReactNode => {
     const val = getAt(s, f.path);
     if (f.kind === "choice") {
-      return <div className="dz-choices">{f.options.map((o) => <button key={o.v} type="button" disabled={ro} className={val === o.v ? "on" : ""} aria-pressed={val === o.v} onClick={() => put(f.path, o.v)}>{label(o)}</button>)}</div>;
+      return <ChoiceButtons label={label(f)} value={String(val ?? "")} onChange={(v) => put(f.path, v)}
+        options={f.options.map((o) => ({ value: o.v, label: label(o), disabled: ro }))} />;
     }
     if (f.kind === "multi") {
       const list = Array.isArray(val) ? (val as string[]) : [];
-      return (
-        <div className="dz-choices">
-          {f.options.map((o) => {
-            const at = list.indexOf(o.v);
-            return (
-              <button key={o.v} type="button" disabled={ro} className={at >= 0 ? "on" : ""} aria-pressed={at >= 0} onClick={() => put(f.path, at >= 0 ? list.filter((x) => x !== o.v) : [...list, o.v])}>
-                {at >= 0 && f.path === "details.pick" ? `${n(at + 1)}. ` : ""}{label(o)}
-              </button>
-            );
-          })}
-        </div>
-      );
+      // The pick order is the click order, numbered on the chosen ones (details.pick). ChoiceButtons takes up to 7
+      // options; a longer list (the facts) keeps chips of the same size and look.
+      if (f.options.length > 7) {
+        return (
+          <div className="dz-choices" role="group" aria-label={label(f)}>
+            {f.options.map((o) => {
+              const at = list.indexOf(o.v);
+              return (
+                <button key={o.v} type="button" disabled={ro} className={at >= 0 ? "on" : ""} aria-pressed={at >= 0} onClick={() => put(f.path, at >= 0 ? list.filter((x) => x !== o.v) : [...list, o.v])}>
+                  {at >= 0 && f.path === "details.pick" ? `${n(at + 1)}. ` : ""}{label(o)}
+                </button>
+              );
+            })}
+          </div>
+        );
+      }
+      return <ChoiceButtons multiple label={label(f)} value={list} onChange={(next) => put(f.path, next)}
+        options={f.options.map((o) => {
+          const at = list.indexOf(o.v);
+          return { value: o.v, label: `${at >= 0 && f.path === "details.pick" ? `${n(at + 1)}. ` : ""}${label(o)}`, disabled: ro };
+        })} />;
     }
     if (f.kind === "bool") {
-      return <div className="dz-choices">{[true, false].map((b) => <button key={String(b)} type="button" disabled={ro} className={val === b ? "on" : ""} aria-pressed={val === b} onClick={() => put(f.path, b)}>{b ? st.text("نعم", "Yes") : st.text("لا", "No")}</button>)}</div>;
+      return <ChoiceButtons label={label(f)} value={val === true ? "yes" : val === false ? "no" : ""} onChange={(v) => put(f.path, v === "yes")}
+        options={[{ value: "yes", label: st.text("نعم", "Yes"), disabled: ro }, { value: "no", label: st.text("لا", "No"), disabled: ro }]} />;
     }
     if (f.kind === "pct" || f.kind === "px") {
       const x = typeof val === "number" ? val : f.min;
@@ -379,10 +391,8 @@ function SettingsEditor({ v, canEdit, busy, onSave }: { v: DesignProfileVersion;
     const z = Array.isArray(val) ? (val as [number, number]) : null;
     return (
       <>
-        <div className="dz-choices">
-          <button type="button" disabled={ro} className={!z ? "on" : ""} aria-pressed={!z} onClick={() => put(f.path, null)}>{st.text("كما يقع", "As it falls")}</button>
-          <button type="button" disabled={ro} className={z ? "on" : ""} aria-pressed={Boolean(z)} onClick={() => put(f.path, z ?? [0.45, 0.85])}>{st.text("حدّد مكانه", "Set its place")}</button>
-        </div>
+        <ChoiceButtons label={label(f)} value={z ? "set" : "falls"} onChange={(v) => put(f.path, v === "set" ? (z ?? [0.45, 0.85]) : null)}
+          options={[{ value: "falls", label: st.text("كما يقع", "As it falls"), disabled: ro }, { value: "set", label: st.text("حدّد مكانه", "Set its place"), disabled: ro }]} />
         {z && (["top", "base"] as const).map((k, i) => (
           <div key={k} className="dz-range">
             <span>{k === "top" ? st.text("أعلاه", "Top") : st.text("قاعدته", "Base")}</span>

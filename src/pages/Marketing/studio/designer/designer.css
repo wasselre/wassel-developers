@@ -37,10 +37,12 @@
 .dz-group h4 { margin: 0 0 4px; font-size: 14px; color: var(--app-earth); }
 .dz-group p { margin: 0 0 8px; font-size: 12.5px; }
 .dz-row { display: grid; gap: 6px; padding: 8px 0; border-top: 1px solid var(--app-line); font-size: 13px; }
-.dz-choices { display: flex; flex-wrap: wrap; gap: 6px; }
-.dz-choices button { padding: 5px 10px; min-height: 32px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--app-earth); background: #fff; border: 1px solid var(--app-line); }
-/* Chosen: sand with an earth ring, as the standard choice buttons; earth fills only the main button (B1.3, P1.2). */
-.dz-choices button.on { background: var(--app-sand); border-color: var(--app-earth); box-shadow: inset 0 0 0 1px var(--app-earth); color: var(--app-earth); }
+.dz-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+/* The same size and look as the standard choice buttons: 44 px on a phone, 40 on a computer, 16 px bold text (B3.2, B2.2). */
+.dz-choices button { box-sizing: border-box; padding: 8px 16px; min-height: 44px; border-radius: 999px; font-size: 16px; font-weight: 700; color: var(--app-ink); background: #fff; border: 1px solid var(--app-line); }
+/* Chosen: sand with an earth border, as the standard choice buttons; earth fills only the main button (B1.3, P1.2). */
+.dz-choices button.on { background: var(--app-sand); border: 2px solid var(--app-earth); }
+@media (min-width: 768px) { .dz-choices button { min-height: 40px; } }
 .dz-choices button:disabled { opacity: .55; }
 .dz-range { display: flex; gap: 10px; align-items: center; }
 .dz-range input { flex: 1; min-width: 0; }

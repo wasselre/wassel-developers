@@ -7,9 +7,9 @@ import { explain, needsReload, RULE_METRICS, type Person, type Rule, type RuleCo
 import { useWorkspace } from './context';
 import { METRIC_LABELS, conditionText, counted, metricValue, WORDS } from './facts';
 import { createRequestOwner, type RequestTicket } from './requestIdentity';
-import { number as latinNumber } from '@/components/ui/standard/format';
+import { displayNumber } from '../lib/displayNumber';
 
-const n = (_ar: boolean, v: number) => latinNumber(v, 2);
+const n = (_ar: boolean, v: unknown) => displayNumber(v, 2);
 const LEVELS: [RuleLevel, string, string][] = [['campaign', 'الحملات', 'Campaigns'], ['adset', 'المجموعات الإعلانية', 'Ad sets'], ['ad', 'الإعلانات', 'Ads']];
 const SKIP: Record<string, [string, string]> = {
   data_not_imported: ['لم يُفحص: أرقام ميتا لم تُستورد بعد. استورد أرقام ميتا («تحديث الآن» في الحملات) ثم افحص مرة أخرى.', 'Not checked: Meta’s numbers have never been imported. Import Meta’s numbers (Refresh now on Campaigns), then check again.'],

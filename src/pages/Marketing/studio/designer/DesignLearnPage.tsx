@@ -105,8 +105,11 @@ export function DesignLearnPage() {
             </div>
           ))}
         </div>
+        {canMake && examples.data && !enough && (
+          <p className="app-sidebar-note" id="dz-learn-need">{s.text(`ارفع 3 تصاميم على الأقل لتبدأ القراءة (لديك ${examples.data.length}).`, `Upload at least 3 designs to start the reading (you have ${examples.data.length}).`)}</p>
+        )}
         {canMake && (
-          <button className={`app-btn ${enough && !typesReady ? "primary" : ""}`} disabled={busy || reading || off || !enough} title={off ? offText : undefined}
+          <button className={`app-btn ${enough && !typesReady ? "primary" : ""}`} aria-describedby={examples.data && !enough ? "dz-learn-need" : undefined} disabled={busy || reading || off || !enough} title={off ? offText : undefined}
             onClick={() => void (async () => {
               // One reading call per design, and one to find the types.
               const n = (examples.data?.length ?? 0) + 1;

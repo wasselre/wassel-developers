@@ -9,7 +9,7 @@ import { checkCloudLine, cloudCapability, loadCloudLines, saveCloudLine, type Cl
 import { LineButton, LineField, LineNotice, LinePanel, lineColors, lineInputClass, lineInputStyle } from '@/pages/Settings/components/WhatsAppLineControls';
 import { messagingLimitLabel, nameStatusLabel, qualityLabel } from './format';
 import OfficialSignupButton from './OfficialSignupButton';
-import { LineOwnerPicker } from '@/pages/Settings/components/WhatsAppSetupPanel';
+import { LineOwnerPicker } from '@/pages/Settings/components/WhatsAppLineOwner';
 import OfficialReadinessCard from './OfficialReadinessCard';
 
 function emptyLine(existing: CloudLineDraft[]): CloudLineDraft {

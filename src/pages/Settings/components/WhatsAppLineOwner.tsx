@@ -1,0 +1,56 @@
+/** A WhatsApp line's owner (Sales `lines.assign`), shared by the Wassel lines and the official lines' cards. */
+import { useEffect, useState } from 'react';
+import { supabase } from '@/lib/supabase';
+import { loadWorkspaceConfig } from '@/lib/access/client';
+import { useAccessStore } from '@/lib/access/useAccess';
+import type { WorkspaceMember } from '@/lib/access/types';
+import type { WhatsAppDraft } from '@/lib/whatsappSetup/config';
+import { SearchPicker } from '@/components/ui/standard/SearchPicker';
+import { writeFailureMessage } from '@/stores/pendingWrites';
+
+/** A refused line save in plain words: the known rules by name, anything else through the app's save wording. */
+export function lineSaveMessage(err: unknown, ar: boolean): string {
+  const text = String((err as { message?: unknown } | null)?.message ?? err ?? '');
+  if (text === 'Enter a valid phone number with its country code.') return ar ? 'أدخل رقماً صحيحاً مع رمز الدولة، أو اتركه فارغاً لإضافته لاحقاً.' : 'Enter a valid phone number with its country code, or leave it empty to add later.';
+  if (text.includes('already has a WhatsApp line')) return ar ? 'لم يُحفظ: لهذا الموظف خط واتساب آخر. أزله من خطه الآخر أولاً ثم اختره هنا.' : 'Not saved: this person already has another WhatsApp line. Remove them from it first, then choose them here.';
+  if (text.includes('active Sales member')) return ar ? 'لم يُحفظ: صاحب الخط يجب أن يكون عضواً نشطاً في مساحة المبيعات.' : 'Not saved: the line owner must be an active member of the Sales workspace.';
+  if (text.includes('Only a sales line')) return ar ? 'لم يُحفظ: خطوط المبيعات وحدها لها صاحب.' : 'Not saved: only a sales line has an owner.';
+  if (text.includes('Sales manager required')) return ar ? 'لم يُحفظ: تحديد صاحب الخط يحتاج صلاحية «عرض خطوط واتساب وتحديد مسؤول كل خط» من الإعدادات ← مساحات العمل ← المبيعات ← الأدوار.' : 'Not saved: choosing a line owner needs the «See WhatsApp lines and choose who owns each» permission (Settings → Workspaces → Sales → Roles).';
+  return writeFailureMessage(err, false, ar);
+}
+
+/** The salesperson this sales line belongs to (Sales managers). Project sends from their tasks go out on it. */
+export function LineOwnerPicker({ draft, ar, onSaved }: { draft: WhatsAppDraft; ar: boolean; onSaved: (owner: string | null) => void }) {
+  const me = useAccessStore((s) => s.me);
+  const [members, setMembers] = useState<WorkspaceMember[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const salesId = me?.workspaces.find((w) => w.kind === 'sales')?.id ?? null;
+  useEffect(() => { if (salesId) void loadWorkspaceConfig(salesId).then((c) => setMembers(c.members.filter((m) => m.status === 'active'))).catch(() => setMembers([])); }, [salesId]);
+  const save = async (owner: string | null) => {
+    if (!supabase) return;
+    setBusy(true); setMsg(null);
+    const { error } = await supabase.rpc('app_whatsapp_line_owner_save', { p_session: draft.session_name, p_user: owner });
+    setBusy(false);
+    if (error) { console.error('[whatsapp] line owner not saved:', error.code, error.message); setMsg({ ok: false, text: lineSaveMessage(error, ar) }); return; }
+    onSaved(owner); setMsg({ ok: true, text: ar ? 'تم حفظ صاحب الخط.' : 'Line owner saved.' });
+  };
+  const NONE = '__none__';
+  const options = [
+    { value: NONE, label: ar ? 'بلا صاحب' : 'No owner' },
+    ...members.map((m) => ({ value: m.user_id, label: (ar ? m.name_ar || m.name_en : m.name_en || m.name_ar) || '' })),
+  ];
+  return <div className="grid gap-1.5 max-w-md">
+    <SearchPicker
+      label={ar ? 'صاحب الخط (موظف المبيعات)' : 'Line owner (salesperson)'}
+      options={options}
+      value={draft.owner_user_id ?? NONE}
+      onChange={(value) => { if (value !== (draft.owner_user_id ?? NONE)) void save(value === NONE ? null : value); }}
+      searchPlaceholder={ar ? 'اسم الموظف' : 'Name'}
+      disabled={busy || !members.length}
+      noRecent
+    />
+    <p className="text-sm text-brand-earth">{ar ? 'يرسل صاحب الخط المشاريع من مهامه عبر هذا الرقم، وتُقاس رسائله وتُسند إليه.' : 'The owner sends projects from their tasks on this number; its messages are measured and assigned to them.'}</p>
+    {msg && <p role={msg.ok ? 'status' : 'alert'} className={`text-sm ${msg.ok ? 'text-green-800' : 'text-red-700'}`}>{msg.text}</p>}
+  </div>;
+}

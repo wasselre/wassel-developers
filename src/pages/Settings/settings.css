@@ -50,7 +50,7 @@
 .settings-std__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .settings-std__name { font-size: var(--standard-text-18); font-weight: var(--standard-weight-bold); color: var(--standard-shade); }
 .settings-std__desc { font-size: var(--standard-text-16); color: var(--standard-earth); }
-.settings-std__chevron { width: 20px; height: 20px; flex-shrink: 0; color: var(--standard-copper); }
+.settings-std__chevron { width: 20px; height: 20px; flex-shrink: 0; stroke: var(--standard-copper); }
 [dir="rtl"] .settings-std__chevron { transform: scaleX(-1); }
 .settings-std__more {
   display: inline-flex; align-items: center; gap: var(--standard-space-8); min-height: var(--standard-tap-phone);

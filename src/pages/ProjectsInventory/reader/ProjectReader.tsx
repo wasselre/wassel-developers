@@ -10,6 +10,7 @@ import { formatDate } from '@/components/ui/standard/dates';
 import { money } from '@/components/ui/standard/format';
 import type { StandardLanguage } from '@/components/ui/standard/language';
 import { useAppStore } from '@/stores/appStore';
+import { useHas } from '@/lib/access/useAccess';
 import { applyRules, blockingFlags, type ExistingUnitFull } from '@/lib/reader/apply';
 import { saveReading, savableRows, undoRun } from '@/lib/reader/confirm';
 import { discardDraft, listRuns, projectRules, readDraft, readerAccess, saveDraft, saveProjectRules, setReaderEnabled, type ReaderAccess, type ReaderRun } from '@/lib/reader/data';
@@ -68,7 +69,9 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
     .filter((r) => r.data.project_id === projectId)
     .map((r) => ({ id: r.id, code: r.data.developer_unit_code != null ? String(r.data.developer_unit_code) : r.data.unit_number != null ? String(r.data.unit_number) : null,
       building: r.data.building_number != null ? String(r.data.building_number) : null, data: r.data })), [records, modelId, projectId]);
-  const rows = useMemo(() => applyRules(read, rules, existing), [read, rules, existing]);
+  // People who may import inventory add sold or reserved units with that status (owner, 17 Nov).
+  const canImportStatus = useHas('inventory', 'inventory.import');
+  const rows = useMemo(() => applyRules(read, rules, existing, { importStatus: canImportStatus }), [read, rules, existing, canImportStatus]);
 
   const fail = useCallback((err: unknown) => {
     setFailure((f) => ({ message: err instanceof Error ? err.message : String(err), attempt: (f?.attempt ?? 0) + 1 }));

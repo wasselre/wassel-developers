@@ -125,15 +125,14 @@ export function blockingFlags(row: ReaderRow): string[] {
     if (!v.kind) out.push('missing_kind');
   }
   if (v.kind && !(APP_UNIT_TYPES as readonly string[]).includes(v.kind)) out.push('kind_not_in_list');
-  // A unit's sales status changes only through the app's reservations and sales (inventory_guard): a new unit
-  // is always created available. A new row the file calls sold or reserved waits for a person's decision, so
-  // sold stock is never offered for sale by mistake and a save never stops half way (business review J2-1).
-  if (!row.unitId && (v.status === 'sold' || v.status === 'reserved') && !('status' in row.edits)) out.push('sold_or_reserved_in_file');
+  // A new row the file calls sold or reserved is added with that status by someone who may import inventory
+  // (owner, 17 Nov). Without that permission it waits for a decision, so sold stock is never offered for sale
+  // by mistake (business review J2-1); applyRules adds the flag then.
   return [...new Set(out)];
 }
 
 /** Applies the project's rules to every row; values the person typed stay. */
-export function applyRules(rows: readonly ReaderRow[], rules: ReaderRules, existing: readonly ExistingUnitFull[]): ReaderRow[] {
+export function applyRules(rows: readonly ReaderRow[], rules: ReaderRules, existing: readonly ExistingUnitFull[], opts: { importStatus?: boolean } = {}): ReaderRow[] {
   const takenCodes = new Set<string>(existing.map((u) => u.code).filter((c): c is string => !!c));
   for (const r of rows) if (r.values.code) takenCodes.add(r.values.code);
   // A row with no code is matched to the existing units with the same building, floor, model, area and
@@ -167,7 +166,7 @@ export function applyRules(rows: readonly ReaderRow[], rules: ReaderRules, exist
   return rows.map((row) => {
     const values: RowValues = { ...row.values };
     const calculated = new Set<RowField>(row.calculated.filter((f) => f !== 'priceBeforeTax' && f !== 'priceWithTax' && f !== 'code'));
-    const flags = row.flags.filter((f) => f !== 'floor_not_in_list');
+    const flags = row.flags.filter((f) => f !== 'floor_not_in_list' && f !== 'sold_or_reserved_in_file');
     const floor = appFloor(values.floor);
     values.floor = floor.value;
     if (!floor.known) flags.push('floor_not_in_list');
@@ -200,6 +199,8 @@ export function applyRules(rows: readonly ReaderRow[], rules: ReaderRules, exist
         if (to !== null && to !== undefined && to !== before[field]) changes[field] = { from: before[field], to };
       }
     }
+    const status = 'status' in row.edits ? row.edits.status : values.status;
+    if (!unit && !opts.importStatus && (status === 'sold' || status === 'reserved')) flags.push('sold_or_reserved_in_file');
     return { ...row, values, calculated: [...calculated], flags, unitId: unit?.id ?? null, ambiguousMatch: match.ambiguous, changes };
   });
 }

@@ -71,7 +71,12 @@ describe('applying the project rules', () => {
     expect(unitDataOf(r!, 'p1', held[0]!.data).unit_status).toBe('under_offer');
     const [sold] = applyRules([row({ code: '9', status: 'sold' })], DEFAULT_RULES, []);
     expect(blockingFlags(sold!)).toContain('sold_or_reserved_in_file');
-    expect(blockingFlags({ ...sold!, edits: { status: 'available' } })).not.toContain('sold_or_reserved_in_file');
+    const [chosen] = applyRules([row({ code: '9', status: 'sold' }, { edits: { status: 'available' } })], DEFAULT_RULES, []);
+    expect(blockingFlags(chosen!)).not.toContain('sold_or_reserved_in_file');
+    // Someone who may import inventory adds it with its status (owner, 17 Nov).
+    const [allowed] = applyRules([row({ code: '9', status: 'sold' })], DEFAULT_RULES, [], { importStatus: true });
+    expect(blockingFlags(allowed!)).toEqual([]);
+    expect(unitDataOf(allowed!, 'p1').unit_status).toBeUndefined();
   });
 
   it('matches a codeless row to the one unit with the same building, floor and model (BW-5)', () => {

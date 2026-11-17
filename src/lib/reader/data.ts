@@ -44,6 +44,10 @@ export const saveDraft = (projectId: string, files: ReaderFileState[], rows: Rea
   rpc<string>('app_reader_draft_save', { p_project: projectId, p_files: files, p_rows: rows });
 export const discardDraft = (projectId: string): Promise<boolean> => rpc<boolean>('app_reader_draft_discard', { p_project: projectId });
 
+/** Gives a unit just added by this reading the sold or reserved status its file printed (owner, 17 Nov). */
+export const importStatus = (unitId: string, status: 'sold' | 'reserved'): Promise<{ status: string; version: number }> =>
+  rpc<{ status: string; version: number }>('app_reader_import_status', { p_unit: unitId, p_status: status });
+
 export const recordRun = (projectId: string, files: { name: string }[], changes: RunChange[]): Promise<string> =>
   rpc<string>('app_reader_run_record', { p_project: projectId, p_files: files, p_changes: changes });
 export const listRuns = (projectId: string): Promise<ReaderRun[]> => rpc<ReaderRun[] | null>('app_reader_runs_list', { p_project: projectId }).then((r) => r ?? []);

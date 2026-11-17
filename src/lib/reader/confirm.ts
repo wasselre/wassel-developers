@@ -7,7 +7,7 @@
 import { useAppStore } from '@/stores/appStore';
 import type { AppRecord } from '@/types';
 import { blockingFlags, unitDataOf } from './apply';
-import { markRunUndone, recordRun, type ReaderRun, type RunChange } from './data';
+import { importStatus, markRunUndone, recordRun, type ReaderRun, type RunChange } from './data';
 import type { ReaderRow } from './rows';
 
 export function unitsModelId(): string | null {
@@ -43,10 +43,27 @@ export async function saveReading(input: { projectId: string; rows: readonly Rea
       reason = 'message' in result && typeof result.message === 'string' ? result.message : result.status;
       break;
     }
-    const after = (useAppStore.getState().records[modelId] ?? []).find((r) => r.id === record.id);
+    let after = (useAppStore.getState().records[modelId] ?? []).find((r) => r.id === record.id);
+    let afterVersion = after?.version ?? null;
+    // A new unit the file calls sold or reserved takes that status at once. If it cannot, the unit is removed
+    // again, so it is never left on sale (owner, 17 Nov: "added with their status").
+    const status = 'status' in row.edits ? row.edits.status : row.values.status;
+    if (!existing && (status === 'sold' || status === 'reserved')) {
+      try {
+        const set = await importStatus(record.id, status);
+        afterVersion = set.version;
+        await useAppStore.getState().refreshRecordById(record.id);
+        after = (useAppStore.getState().records[modelId] ?? []).find((r) => r.id === record.id);
+      } catch (err) {
+        useAppStore.getState().deleteRecord(modelId, record.id);
+        failedAt = i + 1;
+        reason = err instanceof Error ? err.message : String(err);
+        break;
+      }
+    }
     changes.push(existing
-      ? { unit_id: record.id, action: 'update', before: existing.data, after_version: after?.version ?? null }
-      : { unit_id: record.id, action: 'insert', after_version: after?.version ?? null });
+      ? { unit_id: record.id, action: 'update', before: existing.data, after_version: afterVersion }
+      : { unit_id: record.id, action: 'insert', after_version: afterVersion });
     if (existing) updated += 1; else added += 1;
     input.onProgress?.(i + 1, rows.length);
   }

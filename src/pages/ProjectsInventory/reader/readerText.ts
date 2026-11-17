@@ -63,7 +63,7 @@ const AR = {
     sheet_may_show_two_homes: 'الصفحة قد تعرض بيتين', measured_area_disagrees: 'المساحة المقيسة تخالف المطبوعة', unit_continues_on_another_floor: 'الوحدة تمتد لدور آخر',
     room_count_disagrees: 'عدد الغرف يخالف المذكور', sheet_has_stair: 'في الصفحة درج داخلي',
     possible_duplicate: 'قد تكون مكررة: في المشروع وحدات بنفس المبنى والدور والمساحة والغرف استُخدمت كلها؛ اكتب رمزها أو استبعد الصف',
-    sold_or_reserved_in_file: 'الملف يذكر أنها مباعة أو محجوزة، والوحدة الجديدة تُضاف «متاحة» فقط. استبعد الصف، أو اختر «متاحة» إن كانت متاحة فعلًا.',
+    sold_or_reserved_in_file: 'الملف يذكر أنها مباعة أو محجوزة. إضافتها بحالتها تحتاج صلاحية «استيراد المخزون»؛ اطلبها من المسؤول، أو استبعد الصف، أو اختر «متاحة» إن كانت متاحة فعلًا.',
   } as Record<string, string>,
   flagOther: 'تحتاج مراجعة',
   // Settings
@@ -205,7 +205,7 @@ const EN: typeof AR = {
     sheet_may_show_two_homes: 'The page may show two homes', measured_area_disagrees: 'Measured area disagrees with the printed one', unit_continues_on_another_floor: 'The unit continues on another floor',
     room_count_disagrees: 'Room count disagrees with the one stated', sheet_has_stair: 'The page has an inner stair',
     possible_duplicate: 'Possibly a duplicate: the project units with the same building, floor, area and rooms are all used; type its code or leave the row out',
-    sold_or_reserved_in_file: 'The file says sold or reserved, and a new unit can only be added as Available. Leave the row out, or choose Available if it really is.',
+    sold_or_reserved_in_file: 'The file says sold or reserved. Adding it with that status needs the “Import inventory” permission; ask an admin, leave the row out, or choose Available if it really is.',
   },
   flagOther: 'Needs a check',
   readerOn: 'AI file reading (whole company)',

@@ -48,6 +48,9 @@
 .linkedin-comments__detail { max-width: 100%; font-size: 14px; line-height: 1.6; white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 700px) {
   .linkedin-comments-button { min-height: 44px; border: 1px solid var(--app-line); }
+  /* The results table ends with a number, not an action, so its last cell keeps its label on phone cards. */
+  .pa-table.social-results-table td:last-child:not(.linkedin-comments-cell) { display: flex; }
+  .pa-table.social-results-table td:last-child:not(.linkedin-comments-cell)::before { display: block; }
   .pa-table tr.linkedin-comments-row { display: block; width: 100%; min-width: 0; max-width: 100%; padding: 0; }
   .pa-table td.linkedin-comments-cell,
   .pa-table td:last-child.linkedin-comments-cell {

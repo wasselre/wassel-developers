@@ -48,7 +48,7 @@ export function SocialNav() {
 /** What a person does when the company's social link is not usable. */
 function nextStep(view: ChannelsView, s: ReturnType<typeof useStudio>): string {
   // Customers read this: what to do, in their words. The support team sets up and links the accounts.
-  if (view.team === "not_configured") return s.text("الربط بحسابات التواصل لم يُجهَّز لشركتك بعد. يجهّزه فريق الدعم لك. التخطيط والمراجعة يعملان من الآن.", "Posting to social accounts is not set up for your company yet. The support team sets it up for you. Planning and review work already.");
+  if (view.team === "not_configured") return s.text("النشر على حسابات التواصل لم يُجهَّز لشركتك بعد. يجهّزه فريق الدعم لك. التخطيط والمراجعة يعملان من الآن.", "Posting to social accounts is not set up for your company yet. The support team sets it up for you. Planning and review work already.");
   if (view.team === "mismatch") return s.text("إعداد الربط لا يطابق شركتك، فلن يُنشر شيء. تواصل مع فريق الدعم.", "The social setup does not match your company, so nothing is posted. Contact the support team.");
   if (view.team === "unreachable") return s.text("خدمة الربط لا تستجيب الآن. أعد المحاولة بعد قليل.", "The social link service is not responding. Try again shortly.");
   return s.text("حسابك على هذه المنصة غير مربوط بعد. يربطه فريق الدعم مع شركتك، ثم اضغط «تحديث الحالة».", "Your account on this platform is not linked yet. The support team links it with your company; then press Refresh status.");
@@ -102,7 +102,7 @@ export function SocialAccounts({ load = loadChannels }: { load?: () => Promise<C
       <SocialNav />
       <ErrorNotice error={error} />
       {/* One notice for the whole page when nothing can be posted yet; the cards then keep their badge only. */}
-      {pageNotice && <div className="app-notice" role="status">{pageNotice}</div>}
+      {pageNotice && <div className="app-notice" role="status">{pageNotice}{view?.team === "not_configured" && canOpenConnections && <>{" "}<Link to={s.href("/m/connections")}>{s.text("الحسابات المتصلة", "Connected accounts")}</Link></>}</div>}
       {!view && !error && <div className="app-loading" role="status">{s.text("جارٍ فحص الحسابات…", "Checking the accounts…")}</div>}
       <div className="app-grid cards" role="list" aria-label={s.text("المنصات", "Platforms")}>
         {routes.map((r) => {
@@ -284,10 +284,9 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
       </div>
       <SocialNav />
       {publishingAccountsNeeded ? <div className="app-notice danger" role="alert">
-        <span>{s.text("اربط حسابات النشر أولاً من الحسابات المتصلة.", "Connect your publishing accounts first in Connected accounts.")} </span>
         {canOpenConnections
-          ? <Link to={s.href("/m/connections")}>{s.text("الحسابات المتصلة", "Connected accounts")}</Link>
-          : <span>{CONNECTIONS_HOLDER[s.ar ? 0 : 1]}</span>}
+          ? <span>{s.text("اربط حسابات النشر أولاً من ", "Connect your publishing accounts first in ")}<Link to={s.href("/m/connections")}>{s.text("الحسابات المتصلة", "Connected accounts")}</Link>.</span>
+          : <><span>{s.text("اربط حسابات النشر أولاً من الحسابات المتصلة.", "Connect your publishing accounts first in Connected accounts.")} </span><span>{CONNECTIONS_HOLDER[s.ar ? 0 : 1]}</span></>}
       </div> : <ErrorNotice error={error} />}
       {error && retryAction && <button className="app-btn" disabled={busy} onClick={() => void (retryAction === "load" ? load() : refresh())}>
         {s.text("إعادة المحاولة", "Try again")}
@@ -300,7 +299,7 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
             "For Facebook Page posts, Engagement is “—” because Meta provides no single engagement number. Likes / reactions shows the available reactions.",
           )}</p>}
           <div className="app-table-wrap pa-table-wrap">
-            <table className="app-table pa-table">
+            <table className="app-table pa-table social-results-table">
               <thead><tr>
                 {head.map(h => <th key={h}>{h}</th>)}
                 {metaEnabled && <><th>{labels.comments}</th><th>{labels.saves}</th><th>{labels.reach}</th><th>{labels.shares}</th><th>{labels.clicks}</th></>}

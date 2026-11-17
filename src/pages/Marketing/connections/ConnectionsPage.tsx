@@ -224,7 +224,7 @@ function ConnectionCard({
     </Button>}
     {accounts.length ? null : <p className="mt-5 rounded-xl bg-cream p-4 text-base text-charcoal">{enabled
       ? text('لا توجد حسابات مرتبطة بعد.', 'No accounts connected yet.')
-      : text('سنفعّل الربط عندما يكتمل', 'Wassel will switch this on when it is ready')}</p>}
+      : text('ستفعّله وصل عندما يصبح جاهزاً.', 'Wassel will switch this on when it is ready.')}</p>}
     {revoked.length > 0 && <details className="mt-4 text-sm text-charcoal" open={revoked.some(account => account.health_detail === HEALTH_DETAIL_GOOGLE_READD || account.health_detail === HEALTH_DETAIL_GOOGLE_READD_NOT_LISTED)}>
       <summary className="min-h-11 cursor-pointer py-2 font-bold text-chocolate">{text('فُصلت سابقاً', 'Disconnected earlier')} <bdi>({revoked.length})</bdi></summary>
       {revoked.some(account => account.mode === 'client_owned') && <p className="py-1 leading-6">{text('يُحذف سجل الحساب المفصول من هنا خلال ', "A disconnected account's record is removed from here within ")}<bdi>30</bdi>{text(' يوماً.', ' days.')}</p>}
@@ -250,7 +250,8 @@ function ConnectionCard({
         </li>)}
       </ul>
     </details>}
-    {controls && (status !== 'connected' || reconnectAnyway) && <Button type="button" variant={primary ? 'primary' : 'secondary'} className="mt-5 min-h-11" disabled={Boolean(busy || readding)} onClick={() => onConnect(card)}>
+    {controls && (status !== 'connected' || reconnectAnyway) && <Button type="button" variant={primary ? 'primary' : 'secondary'} className="mt-5 min-h-11" disabled={Boolean(busy || readding)} onClick={() => onConnect(card)}
+      aria-label={busy === `connect:${card.key}` ? undefined : status === 'needs_reconnect' || reconnectAnyway ? text(`إعادة ربط حساب ${card.labelAr}`, `Reconnect ${card.labelEn} account`) : text(`ربط حساب ${card.labelAr}`, `Connect ${card.labelEn} account`)}>
       <Link2 size={18} aria-hidden="true" />
       {busy === `connect:${card.key}` ? text('جارٍ تجهيز الربط…', 'Preparing connection…') : status === 'needs_reconnect' || reconnectAnyway ? text('إعادة الربط', 'Reconnect') : text('ربط الحساب', 'Connect')}
     </Button>}

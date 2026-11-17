@@ -93,6 +93,9 @@ describe('Social › Accounts lists every platform the app posts to (B1)', () =>
   it('says once what to do when the company\'s social link is not set up', async () => {
     const tree = await render(true, undefined, async () => ({ activated: false, team: 'not_configured', channels: [] }));
     const notes = tree.root.findAll((n) => n.type === 'div' && n.props.role === 'status');
-    expect(notes.map((n) => JSON.stringify(n.children))).toEqual([expect.stringContaining('يجهّزه فريق الدعم لك')]);
+    const textOf = (n: unknown): string => typeof n === 'string' ? n : (n as { children?: unknown[] }).children?.map(textOf).join('') ?? '';
+    expect(notes).toHaveLength(1);
+    expect(textOf(notes[0])).toContain('النشر على حسابات التواصل لم يُجهَّز لشركتك بعد');
+    expect(textOf(notes[0])).toContain('يجهّزه فريق الدعم لك');
   });
 });

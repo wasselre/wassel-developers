@@ -3,6 +3,9 @@ import { Link } from "react-router-dom";
 import { AlertCircle, RefreshCw, Settings2 } from "lucide-react";
 import { useHas } from "@/lib/access/useAccess";
 import { useAppStore } from "@/stores/appStore";
+import { useCanAccessPage } from "@/hooks/usePermission";
+import { socialConnectPlatformEnabled } from "@/lib/isolation/socialConnect";
+import { serviceOn } from "@/lib/services";
 import { accountDay, deliveryLabel, deliveryTone, metaInsightsApi, refreshLabel } from "@/lib/metaInsights/client";
 import { costPerLead, belongsTo, isRunning, paidAdsApi, type ChangeOutcome, type PaidAds, type PaidAdsApi, type PaidObject } from "@/lib/paidAds/client";
 import { coverageNotice, metaNumbers, metaTotalText } from "@/lib/paidAds/coverage";
@@ -14,11 +17,32 @@ import { formats } from "../StudioMetaNumbers";
 import { CostPerReservation } from "./CostPerReservation";
 import { marketingErrorText } from "@/lib/marketingOS/errors";
 import { useCampaignSpendCheck } from "../compliance/CampaignSpendCheck";
+import { CONNECTIONS_HOLDER } from "../social/SocialPage";
 
 type Tab = "campaigns" | "adsets" | "ads" | "leads" | "results";
 const PERIODS = [7, 30, 90];
 
 interface Pending { object: PaidObject; action: ManagedAction }
+
+const REASONS: Record<string, [string, string]> = {
+  not_configured: ["لم تُضف بيانات ميتا الخاصة بالشركة إلى إعدادات هذا النظام بعد.", "This company's Meta details have not been added to this deployment yet."],
+  binding_mismatch: ["بيانات ميتا لا تطابق حسابات هذه الشركة.", "The Meta details do not match this company's accounts."],
+  verification_failed: ["تعذر التحقق من الصلاحيات لدى ميتا. راجع الربط من الإعدادات.", "Meta access could not be verified. Check the connection in Settings."],
+  instagram_missing: ["حساب إنستغرام يحتاج ربطاً بحساب الإعلانات.", "The Instagram account needs connecting to the ad account."],
+  account_unavailable: ["حساب الإعلانات غير متاح للتشغيل لدى ميتا.", "The ad account is not available at Meta."],
+};
+
+/**
+ * Why Meta cannot run here, and where to fix it. Before the company's Meta details exist the fix is on
+ * the Connected accounts page; with Connect on, the person connects Meta there and chooses the ad account.
+ */
+export function paidAdsReason(reason: string | null | undefined, connectOn: boolean): { text: [string, string]; href: string } | null {
+  const text = reason ? REASONS[reason] : undefined;
+  if (!text) return null;
+  if (reason !== "not_configured") return { text, href: "/m/settings?tab=connections" };
+  return { text: connectOn ? ["اربط حساب Meta واختر حساب الإعلانات.", "Connect your Meta account and choose an ad account."] : text, href: "/m/connections" };
+}
+
 
 /**
  * Paid ads: what runs at Meta, with its budget and results, and the people each ad
@@ -103,14 +127,8 @@ export function PaidAdsPage({ api = paidAdsApi }: { api?: PaidAdsApi }) {
     ...(canCost ? [["results", s.text("تكلفة الحجز", "Cost per reservation"), null] as [Tab, string, number | null]] : []),
   ];
   const management = connection?.management ?? false, spending = connection?.spending ?? false;
-  const reasons: Record<string, [string, string]> = {
-    not_configured: ["لم تُضف بيانات ميتا الخاصة بالشركة إلى إعدادات هذا النظام بعد.", "This company's Meta details have not been added to this deployment yet."],
-    binding_mismatch: ["بيانات ميتا لا تطابق حسابات هذه الشركة.", "The Meta details do not match this company's accounts."],
-    verification_failed: ["تعذر التحقق من الصلاحيات لدى ميتا. راجع الربط من الإعدادات.", "Meta access could not be verified. Check the connection in Settings."],
-    instagram_missing: ["حساب إنستغرام يحتاج ربطاً بحساب الإعلانات.", "The Instagram account needs connecting to the ad account."],
-    account_unavailable: ["حساب الإعلانات غير متاح للتشغيل لدى ميتا.", "The ad account is not available at Meta."],
-  };
-  const reason = connection?.reason ? reasons[connection.reason] : null;
+  const canOpenConnections = useCanAccessPage("marketing_connections");
+  const reason = paidAdsReason(connection?.reason, serviceOn("/api/connect/start") && socialConnectPlatformEnabled("meta"));
 
   return (
     <>
@@ -133,7 +151,9 @@ export function PaidAdsPage({ api = paidAdsApi }: { api?: PaidAdsApi }) {
       {reason && (
         <div className="app-notice">
           <AlertCircle size={17} />
-          <span>{s.text(...reason)} <Link to={s.href("/m/settings?tab=connections")}>{s.text("إعدادات الربط", "Connection settings")}</Link></span>
+          <span>{s.text(...reason.text)} {reason.href === "/m/connections" && !canOpenConnections
+            ? <span>{CONNECTIONS_HOLDER[s.ar ? 0 : 1]}</span>
+            : <Link to={s.href(reason.href)}>{s.text("إعدادات الربط", "Connection settings")}</Link>}</span>
         </div>
       )}
       {connection && !spending && (canActivate || canBudget) && (

@@ -89,7 +89,7 @@ describe('Connections page', () => {
     const snapchat = cards.find(card => card.props['aria-labelledby'] === 'connection-snapchat')!;
     const text = textOf(snapchat as unknown as Node);
     expect(text).toContain('غير متاح بعد');
-    expect(text).toContain('سنفعّل الربط عندما يكتمل');
+    expect(text).toContain('ستفعّله وصل عندما يصبح جاهزاً.');
     expect(text).not.toContain('بانتظار موافقة المنصة');
     expect(text).not.toContain('لا حسابات');
     await act(async () => { f.renderer.unmount(); });
@@ -129,6 +129,8 @@ describe('Connections page', () => {
     expect(connects.length).toBe(4);
     expect(connects.filter(node => !String(node.props.className).includes('bg-white'))).toHaveLength(1);
     expect(f.json()).toContain('اكتمل ربط تيك توك');
+    // Screen readers hear which platform each Connect button is for.
+    expect(connects.map(node => node.props['aria-label'])).toEqual(expect.arrayContaining(['ربط حساب ميتا', 'ربط حساب تيك توك']));
     expect(search).toBe('');
     await act(async () => { f.renderer.unmount(); });
   });

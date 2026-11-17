@@ -93,10 +93,18 @@ const FLOOR_TOKENS: Record<string, string> = {
   'ارضي': 'G', 'أرضي': 'G', 'اول': '1', 'أول': '1', 'ثاني': '2', 'ثالث': '3', 'رابع': '4', 'خامس': '5', 'سادس': '6', 'سابع': '7', 'ثامن': '8', 'تاسع': '9', 'عاشر': '10',
   'الروف': 'R', 'روف': 'R', 'سطح': 'R',
 };
+// Floors 11 to 23 in words, with and without «ال» (release review RV-8): «الحادي عشر», «ثاني عشر», «العشرون», «الثالث والعشرون».
+const ORDINAL_UNITS = ['حادي', 'ثاني', 'ثالث', 'رابع', 'خامس', 'سادس', 'سابع', 'ثامن', 'تاسع'];
+ORDINAL_UNITS.forEach((u, i) => {
+  for (const form of [`${u} عشر`, `ال${u} عشر`]) FLOOR_TOKENS[form] = String(11 + i);
+  if (i < 3) for (const form of [`${u} وعشرون`, `ال${u} والعشرون`, `ال${u} والعشرين`]) FLOOR_TOKENS[form] = String(21 + i);
+});
+for (const form of ['عشرون', 'العشرون', 'العشرين']) FLOOR_TOKENS[form] = '20';
 export function floorToken(floor: string | null): string {
   if (!floor) return '';
   const f = latinDigits(floor).trim();
-  const known = FLOOR_TOKENS[f.toLowerCase()] ?? FLOOR_TOKENS[f.replace(/^الدور\s+/, '')];
+  const spaced = f.replace(/\s+/g, ' ');
+  const known = FLOOR_TOKENS[spaced.toLowerCase()] ?? FLOOR_TOKENS[spaced.replace(/^(?:ال)?(?:دور|طابق)\s+/, '')];
   if (known) return known;
   const digits = f.match(/\d+/);
   return digits ? String(Number(digits[0])) : f;

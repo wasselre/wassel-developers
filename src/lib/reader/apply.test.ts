@@ -101,3 +101,12 @@ describe('floor words as the reader and the app spell them (RV-7)', () => {
     expect(appFloor('أرضي')).toEqual({ value: 'ارضي', known: true });
   });
 });
+
+describe('floors 11 to 23 in words (RV-8)', () => {
+  it('reads them as numbers', () => {
+    expect(appFloor('الحادي عشر')).toEqual({ value: '11', known: true });
+    expect(appFloor('الدور الثامن عشر')).toEqual({ value: '18', known: true });
+    expect(appFloor('العشرون')).toEqual({ value: '20', known: true });
+    expect(appFloor('الثالث والعشرون')).toEqual({ value: '23', known: true });
+  });
+});

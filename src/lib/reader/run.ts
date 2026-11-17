@@ -65,6 +65,8 @@ export async function readFiles(input: {
   const sheetRowsAll: ReaderRow[] = [];
   const ctx: ReadContext = { files: [], washrooms: new Map(), taxIncluded: new Set() };
   let stopped: string | null = null;
+  /** Files with a page the AI did not read because the run stopped (release review RV-9). */
+  const leftUnread = new Set<ReaderFileState>();
   let rows: ReaderRow[] = [];
 
   const rebuild = (): void => {
@@ -74,7 +76,12 @@ export async function readFiles(input: {
 
   /** One AI step; a refusal that stops the run is remembered, any other failure only skips the page. */
   const ai = async <T>(state: ReaderFileState, page: number | null, body: Record<string, unknown>): Promise<T | null> => {
-    if (stopped) return null;
+    if (stopped) {
+      // A page left unread because the run stopped makes its file partly read (release review RV-9).
+      // The run's one message says why; the file is only marked, never given the message again per page.
+      if (body.action === 'read_page' || body.action === 'map_sheet') leftUnread.add(state);
+      return null;
+    }
     if (noAi) {
       if (body.action === 'read_page') state.failed.push({ page, message: ar ? 'تحتاج هذه الصفحة القراءة بالذكاء الاصطناعي، والاستيراد لا يستخدمه.' : 'This page needs AI reading, which import does not use.' });
       return null;
@@ -84,7 +91,7 @@ export async function readFiles(input: {
     } catch (err) {
       if (signal?.aborted) throw err;
       const message = err instanceof Error ? err.message : String(err);
-      if (err instanceof ReaderStepError && err.stopsRun) stopped = message;
+      if (err instanceof ReaderStepError && err.stopsRun) { stopped = message; leftUnread.add(state); }
       else state.failed.push({ page, message });
       return null;
     }
@@ -168,7 +175,7 @@ export async function readFiles(input: {
       }
       // A file whose AI steps failed and that gave no unit is not "read" (business review r1, BW-2).
       const rowsFromFile = fuse(sources.filter((src) => src.fileId === fileId)).length;
-      state.status = state.failed.length ? (rowsFromFile === 0 && state.kind !== 'sheet' ? 'failed' : 'partial') : 'read';
+      state.status = state.failed.length || leftUnread.has(state) ? (rowsFromFile === 0 && state.kind !== 'sheet' ? 'failed' : 'partial') : 'read';
     } catch (err) {
       if (signal?.aborted) throw err;
       state.status = 'failed';

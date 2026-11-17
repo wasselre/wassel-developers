@@ -282,7 +282,7 @@ function ObjectTable({ rows, level, ads, f, canPush, canActivate, canBudget, onA
                 ) : (
                   <div className="pa-actions">
                     {isRunning(o) && canPush && <button className="app-btn" onClick={() => onAct(o, "pause")}>{s.text("إيقاف", "Pause")}</button>}
-                    {!isRunning(o) && canActivate && <button className="app-btn primary" onClick={() => onAct(o, "resume")}>{s.text("تشغيل", "Turn on")}</button>}
+                    {!isRunning(o) && canActivate && <button className="app-btn" onClick={() => onAct(o, "resume")}>{s.text("تشغيل", "Turn on")}</button>}
                     {canPush && <button className="app-btn" onClick={() => onAct(o, "rename")}>{s.text("تعديل الاسم", "Rename")}</button>}
                     {o.lifetime_budget != null && canBudget && <button className="app-btn" onClick={() => onAct(o, "budget")}>{s.text("الميزانية الكاملة", "Lifetime budget")}</button>}
                   </div>

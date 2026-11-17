@@ -20,8 +20,8 @@
  *     one main button, never a chosen period or chip; the open period is the standard choice button, sand with an earth
  *     border, «آخر 90 يومًا» in Latin digits, and so is «طريقة النسبة» under the details, 44 px on a phone; no
  *     Arabic-Indic digit anywhere on the page (B1.2, B1.3, B6.1, P1.2, B3.2);
- *   - Paid ads with its campaign rows has one earth fill, «حملة جديدة» (MC-UI-1; BLOCKED until PaidAdsPage.tsx's
- *     holder drops `primary` from the row action, strict with DESIGN_STRICT_PAID_ADS=1);
+ *   - Paid ads with its campaign rows has one earth fill, the section header's main button «حملة جديدة», and no row
+ *     action is earth: a row's «تشغيل» is secondary (MC-UI-1, MC-RV-2);
  *   - Social › Post results refreshes synthetic automatic-publishing and Meta numbers through one action and shows
  *     their combined note, source and Riyadh as-of time in Latin digits; the workspace preview opens that same real
  *     screen with only performance.view.
@@ -480,10 +480,9 @@ async function checkResultsPeriods(page, origin, width, lang) {
 }
 
 /**
- * MC-UI-1: Paid ads (/m/campaigns, with Meta's campaigns and their row actions) has exactly one earth fill, the page's
- * main button «حملة جديدة»; a row's «تشغيل» is a secondary button (P1.2). The fix belongs to PaidAdsPage.tsx, which
- * claude/wassel-pays-ads-0f487250 holds; until it lands, a failure made only of row actions is printed as BLOCKED
- * unless DESIGN_STRICT_PAID_ADS=1, so this branch's other checks stay meaningful.
+ * MC-UI-1, MC-RV-2: Paid ads (/m/campaigns, with Meta's campaigns and their row actions) has exactly one earth fill,
+ * and it is the page's main button: a primary-styled button or link in the section header, outside every row, whose
+ * text is exactly «حملة جديدة» / "New campaign". A row's «تشغيل» is a secondary button (P1.2).
  */
 async function checkPaidAdsOneMain(page, origin, width, lang) {
   const label = `marketing-campaigns-one-main-${width}-${lang}`;
@@ -492,19 +491,39 @@ async function checkPaidAdsOneMain(page, origin, width, lang) {
   await page.locator('.pa-actions').first().waitFor({ state: 'visible' });
   await settle(page, label);
   // Only the page itself: the preview's old frame around it (its tab row) is not the real MarketingShell.
-  const read = await page.evaluate(({ earth }) => {
+  const fills = await page.evaluate(({ earth }) => {
     const shown = (e) => { const b = e.getBoundingClientRect(); const st = getComputedStyle(e); return b.width > 0 && b.height > 0 && st.visibility !== 'hidden' && st.display !== 'none'; };
     const head = document.querySelector('.app-section-head');
     const scope = head?.parentElement ?? document.body;
     return [...scope.querySelectorAll('*')].filter((e) => shown(e) && !e.closest('.app-tab') && getComputedStyle(e).backgroundColor === earth)
       .filter((e, i, all) => !all.some((o) => o !== e && o.contains(e)))
-      .map((e) => ({ row: Boolean(e.closest('.pa-actions')), name: `${e.tagName.toLowerCase()}.${String(e.className).split(' ').filter(Boolean).join('.')} «${e.textContent.trim().slice(0, 24)}»` }));
+      .map((e) => {
+        const control = e.closest('button, a');
+        return {
+          tag: (control ?? e).tagName.toLowerCase(),
+          className: String((control ?? e).className),
+          text: (control ?? e).textContent.trim(),
+          control: Boolean(control),
+          inRow: Boolean(e.closest('.pa-actions')),
+          inHead: Boolean(e.closest('.app-section-head')),
+        };
+      });
   }, { earth: EARTH });
-  if (read.length === 1) { console.log(`ok ${label}: one earth fill, ${read[0].name}`); return; }
-  const message = `${label}: ${read.length} earth fills, expected the main button alone: ${read.map((r) => r.name).slice(0, 5).join(' | ')}`;
-  const onlyRows = read.filter((r) => !r.row).length <= 1;
-  if (onlyRows && process.env.DESIGN_STRICT_PAID_ADS !== '1') { console.log(`BLOCKED MC-UI-1 (PaidAdsPage.tsx is claimed by claude/wassel-pays-ads-0f487250) ${message}`); return; }
-  throw new Error(message);
+  const want = lang === 'ar' ? 'حملة جديدة' : 'New campaign';
+  const name = (f) => `${f.tag}.${f.className.split(' ').filter(Boolean).join('.')} «${f.text.slice(0, 24)}»${f.inRow ? ' (row action)' : ''}`;
+  const problems = [];
+  if (fills.length !== 1) problems.push(`${fills.length} earth fills, expected the main button alone: ${fills.map(name).slice(0, 5).join(' | ')}`);
+  const rows = fills.filter((f) => f.inRow);
+  if (rows.length) problems.push(`row actions are earth: ${rows.map(name).slice(0, 5).join(' | ')}`);
+  const main = fills.filter((f) => !f.inRow);
+  if (main.length === 1) {
+    const [f] = main;
+    if (f.text !== want) problems.push(`the earth fill reads «${f.text}», not «${want}»`);
+    if (!f.inHead) problems.push(`${name(f)} is not in the section header`);
+    if (!f.control || !/primary/.test(f.className)) problems.push(`${name(f)} is not a primary-styled button or link`);
+  } else if (!main.length) problems.push(`no earth «${want}» outside the rows`);
+  if (problems.length) throw new Error(`${label}: ${problems.join('; ')}`);
+  console.log(`ok ${label}: one earth fill, ${name(main[0])} in the section header`);
 }
 
 async function checkWorkspaceSweep(page, origin, width, lang, hash) {

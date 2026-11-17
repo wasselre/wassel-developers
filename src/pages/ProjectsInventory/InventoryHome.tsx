@@ -80,6 +80,8 @@ export default function InventoryHome() {
   const [returnFocus, setReturnFocus] = useState<string | null>(null);
   const [refreshFailures, setRefreshFailures] = useState(0);
   const [bannerClosed, setBannerClosed] = useState<string | null>(null);
+  // Every hook runs before the early redirect below (hook order; Sales V1 report, 17 Nov).
+  const [adding, setAdding] = useState(false);
   const isPartnerSection = section === "partners";
 
   useEffect(() => {
@@ -173,7 +175,6 @@ export default function InventoryHome() {
           : !backend.ready ? "loading"
             : "empty";
 
-  const [adding, setAdding] = useState(false);
   // "Add project" asks first how the project and its units are filled (owner, 17 Nov).
   const openNewProject = () => setAdding(true);
   const afterNewProject = (id: string, how: UnitsHow, files: File[]) => {

@@ -5,12 +5,15 @@ import MaqsamSettings from '@/components/MaqsamSettings';
 import { Button, Field, Panel, inputClass, nameOf, useIsAr, type SectionProps } from './ui';
 import { SalesInterestPanel } from './SalesRoutingPanels';
 import { auditActionLabel } from './auditActions';
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
 
 export default function GeneralSection({ config, save, busy }: SectionProps) {
   const isAr = useIsAr();
   const canManage = scopeRank(config.my_permissions['workspace.settings.manage']) > 0;
   const [form, setForm] = useState({ name_en: '', name_ar: '', default_role_id: '' });
   const [owner, setOwner] = useState('');
+  // Giving or taking away every permission asks first and says what changes (P3.2, L7.3).
+  const [asking, setAsking] = useState<{ kind: 'add' | 'remove'; id: string } | null>(null);
   useEffect(() => setForm({ name_en: config.workspace.name_en, name_ar: config.workspace.name_ar, default_role_id: config.workspace.default_role_id ?? '' }), [config.workspace]);
   const person = (id: string | null) => {
     const p = config.directory.find((d) => d.id === id) ?? config.members.find((m) => m.user_id === id);
@@ -44,18 +47,31 @@ export default function GeneralSection({ config, save, busy }: SectionProps) {
               <option value="">{isAr ? 'اختر شخصاً…' : 'Choose a person…'}</option>
               {config.directory.filter((p) => !config.owners.includes(p.id)).map((p) => <option key={p.id} value={p.id}>{nameOf(isAr, p)}</option>)}
             </select>
-            <Button disabled={busy || !owner} onClick={() => { if (window.confirm(isAr ? 'منح هذا الشخص كل الصلاحيات في النظام؟' : 'Give this person every permission in the system?')) void save('owner_add', { user_id: owner }).then((ok) => ok && setOwner('')); }}><Crown size={15} />{isAr ? 'إضافة' : 'Add'}</Button>
+            <Button disabled={busy || !owner} onClick={() => setAsking({ kind: 'add', id: owner })}><Crown size={15} />{isAr ? 'إضافة' : 'Add'}</Button>
           </div>}>
           <ul className="grid gap-2">
             {config.owners.map((id) => (
               <li key={id} className="flex items-center justify-between text-sm">
                 <span className="flex items-center gap-2"><Crown size={14} className="text-copper" />{person(id)}</span>
-                <Button tone="danger" disabled={busy || config.owners.length < 2} label={isAr ? 'إزالة' : 'Remove'} onClick={() => { if (window.confirm(isAr ? 'إزالة هذا المالك؟' : 'Remove this owner?')) void save('owner_remove', { user_id: id }); }}><Trash2 size={15} /></Button>
+                <Button tone="danger" disabled={busy || config.owners.length < 2} label={isAr ? 'إزالة' : 'Remove'} onClick={() => setAsking({ kind: 'remove', id })}><Trash2 size={15} /></Button>
               </li>
             ))}
           </ul>
         </Panel>
       )}
+
+      {asking && <ConfirmAction open onClose={() => setAsking(null)}
+        title={asking.kind === 'add' ? (isAr ? `جعل ${person(asking.id)} مالكاً للنظام؟` : `Make ${person(asking.id)} a system owner?`) : (isAr ? `إزالة ${person(asking.id)} من مالكي النظام؟` : `Remove ${person(asking.id)} from the system owners?`)}
+        consequence={asking.kind === 'add'
+          ? (isAr ? 'سيملك كل الصلاحيات في كل مساحات العمل، ويستطيع دعوة الأشخاص وإنشاء المساحات.' : 'They will hold every permission in every workspace, and can invite people and create workspaces.')
+          : (isAr ? 'سيفقد كل الصلاحيات التي لا تمنحها له أدواره في المساحات.' : 'They lose every permission their workspace roles do not give them.')}
+        actionLabel={asking.kind === 'add' ? (isAr ? 'جعله مالكاً' : 'Make owner') : (isAr ? 'إزالة المالك' : 'Remove owner')}
+        onConfirm={async () => {
+          const ok = await save(asking.kind === 'add' ? 'owner_add' : 'owner_remove', { user_id: asking.id });
+          if (!ok) throw new Error(isAr ? 'لم يتم التغيير. حاول مرة أخرى.' : 'Nothing changed. Try again.');
+          if (asking.kind === 'add') setOwner('');
+          setAsking(null);
+        }} />}
 
       <Panel title={isAr ? 'آخر التغييرات' : 'Recent changes'} hint={isAr ? 'كل تغيير على الأدوار والأعضاء والإعدادات يُسجل.' : 'Every change to roles, members and settings is logged.'}>
         {!config.audit.length ? <p className="text-sm text-charcoal/40">{isAr ? 'لا توجد تغييرات بعد.' : 'No changes yet.'}</p> : (

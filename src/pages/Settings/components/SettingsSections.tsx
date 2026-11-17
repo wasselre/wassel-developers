@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
@@ -28,14 +28,15 @@ export default function SettingsSections({ label, sections, focus }: { label: st
   const narrow = useNarrowScreen();
   const [params, setParams] = useSearchParams();
   const shown = sections.filter((s) => s.allowed !== false);
-  const scrolled = useRef<string | null>(null);
   useEffect(() => {
-    if (!focus || scrolled.current === focus) return;
+    if (!focus) return;
     const el = document.getElementById(`settings-section-${focus}`);
-    if (!el) return;
-    scrolled.current = focus;
-    if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'start' });
-  }, [focus, shown.length]);
+    if (!el || typeof el.scrollIntoView !== 'function') return;
+    el.scrollIntoView({ block: 'start' });
+    // Sections above may still be loading and grow; land on it again once they have drawn.
+    const again = window.setTimeout(() => el.scrollIntoView({ block: 'start' }), 600);
+    return () => window.clearTimeout(again);
+  }, [focus]);
   if (!shown.length) return null;
   const side = !narrow && shown.length > 1;
   const body = (
@@ -58,7 +59,6 @@ export default function SettingsSections({ label, sections, focus }: { label: st
               <a href={`#settings-section-${s.id}`} aria-current={focus === s.id ? 'true' : undefined}
                 onClick={(event) => {
                   event.preventDefault();
-                  scrolled.current = s.id;
                   document.getElementById(`settings-section-${s.id}`)?.scrollIntoView?.({ block: 'start' });
                   const next = new URLSearchParams(params);
                   next.set('section', s.id);

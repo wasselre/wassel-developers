@@ -5,13 +5,18 @@
  * caller's permissions and refuses grants beyond what the caller holds.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Megaphone, Handshake, Building2, Cpu, LayoutGrid, RefreshCw, KeyRound, Globe, ShoppingCart, Landmark, Scale, Users } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Megaphone, Handshake, Building2, Cpu, LayoutGrid, KeyRound, Globe, ShoppingCart, Landmark, Scale, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { loadWorkspaceConfig, saveWorkspace } from '@/lib/access/client';
 import { useAccessStore } from '@/lib/access/useAccess';
 import type { SaveAction, WorkspaceConfig, WorkspaceKind } from '@/lib/access/types';
-import { Button, nameOf, useIsAr } from './ui';
+import { nameOf, useIsAr } from './ui';
+import { Tabs } from '@/components/ui/standard/Tabs';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { FailedState, LoadingShapes } from '@/components/ui/standard/States';
+import SettingsSections, { type SettingsSection } from '../components/SettingsSections';
+import '../settings.css';
 import MembersSection from './MembersSection';
 import RolesSection from './RolesSection';
 import TeamsSection from './TeamsSection';
@@ -24,23 +29,6 @@ import ProjectMessagesSection from './ProjectMessagesSection';
 import ReservationFormSection from './ReservationFormSection';
 import { BrokerRulesPanel, CollectionRulesPanel } from '@/pages/Sales/Brokers/RulesPanels';
 import ManagerBoardSection from './ManagerBoardSection';
-import WhatsAppLineAlertsPanel from '@/pages/Settings/components/WhatsAppLineAlertsPanel';
-
-/** The assistant has one home, Settings → WhatsApp → مساعد واتساب (BW-S7-13): this section points there. */
-function AssistantHome() {
-  const isAr = useIsAr();
-  return (
-    <section className="card p-5 space-y-3" dir={isAr ? 'rtl' : 'ltr'}>
-      <h2 className="text-xl font-bold text-brand-shade">{isAr ? 'مساعد واتساب' : 'WhatsApp assistant'}</h2>
-      <p className="text-base text-brand-earth">{isAr
-        ? 'إعدادات المساعد في مكان واحد: الإعدادات ← واتساب ← مساعد واتساب.'
-        : 'The assistant\'s settings are in one place: Settings → WhatsApp → WhatsApp assistant.'}</p>
-      <Link to="/settings/whatsapp?tab=ai" className="inline-flex min-h-[44px] items-center rounded-xl border border-brand-earth/30 bg-white px-4 text-base font-bold text-brand-earth">
-        {isAr ? 'فتح إعدادات المساعد' : 'Open the assistant settings'}
-      </Link>
-    </section>
-  );
-}
 
 /** Icons a kind may name in app_workspace_kinds; anything else shows the plain grid. */
 const KIND_ICONS: Record<string, LucideIcon> = {
@@ -49,35 +37,46 @@ const KIND_ICONS: Record<string, LucideIcon> = {
 };
 const SECTIONS = [
   { id: 'members', en: 'Members', ar: 'الأعضاء' },
-  { id: 'roles', en: 'Roles', ar: 'الأدوار' },
   { id: 'teams', en: 'Teams', ar: 'الفرق' },
+  { id: 'roles', en: 'Roles', ar: 'الأدوار' },
   { id: 'workflow', en: 'Task types & workflows', ar: 'أنواع المهام والمسارات' },
   { id: 'capacity', en: 'Capacity', ar: 'الطاقة اليومية' },
   { id: 'coverage', en: 'Coverage', ar: 'التغطية والدوام' },
-  { id: 'assistant', en: 'WhatsApp assistant', ar: 'مساعد واتساب' },
-  { id: 'test_numbers', en: 'Test numbers', ar: 'أرقام الاختبار' },
   { id: 'project_messages', en: 'Project messages', ar: 'رسائل المشاريع' },
   { id: 'reservation_form', en: 'Reservation form', ar: 'نموذج الحجز' },
+  { id: 'manager_board', en: 'Manager board', ar: 'لوحة المدير' },
   { id: 'brokers', en: 'Brokers & commission', ar: 'الوسطاء والعمولات' },
   { id: 'collections', en: 'Collections', ar: 'التحصيل' },
-  { id: 'manager_board', en: 'Manager board', ar: 'لوحة المدير' },
-  { id: 'line_alerts', en: 'WhatsApp line alerts', ar: 'تنبيهات خطوط واتساب' },
-  { id: 'general', en: 'General', ar: 'عام' },
+  { id: 'test_numbers', en: 'Test numbers', ar: 'أرقام الاختبار' },
+  { id: 'general', en: 'Workspace', ar: 'المساحة' },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]['id'];
+
+/**
+ * Fifteen tabs became at most five groups of sections (owner, 17 Nov 2026: fewer, simpler settings). The WhatsApp
+ * assistant and the WhatsApp line alerts have one home each, Settings → WhatsApp; here they are links under «عام».
+ */
+const GROUPS: Array<{ id: string; ar: string; en: string; sections: SectionId[] }> = [
+  { id: 'people', ar: 'الأعضاء والفرق', en: 'Members and teams', sections: ['members', 'teams'] },
+  { id: 'roles', ar: 'الأدوار والصلاحيات', en: 'Roles and permissions', sections: ['roles'] },
+  { id: 'work', ar: 'المهام والدوام', en: 'Tasks and hours', sections: ['workflow', 'capacity', 'coverage'] },
+  { id: 'selling', ar: 'البيع', en: 'Selling', sections: ['project_messages', 'reservation_form', 'manager_board', 'brokers', 'collections', 'test_numbers'] },
+  { id: 'general', ar: 'عام', en: 'General', sections: ['general'] },
+];
 /** Workspaces whose work is staffed by shifts (Level Zero). */
 const COVERAGE_KINDS: WorkspaceKind[] = ['sales'];
 /** Workspaces whose task types something runs: Sales' tasks and Marketing's production steps. Elsewhere those tabs would do nothing. */
 const TASK_KINDS: WorkspaceKind[] = ['sales', 'marketing'];
-/** Sections opened by a feature's own permission rather than by workspace administration. */
-const SECTION_KEYS: Partial<Record<SectionId, string>> = { brokers: 'brokers.settings', collections: 'collections.settings', manager_board: 'board.settings.manage', assistant: 'assistant.view', line_alerts: 'connections.alerts.manage' };
+/** Sections and links opened by a feature's own permission rather than by workspace administration. */
+const SECTION_KEYS: Partial<Record<SectionId | 'assistant' | 'line_alerts', string>> = { brokers: 'brokers.settings', collections: 'collections.settings', manager_board: 'board.settings.manage', assistant: 'assistant.view', line_alerts: 'connections.alerts.manage' };
+const SALES_ONLY: SectionId[] = ['coverage', 'test_numbers', 'project_messages', 'reservation_form', 'brokers', 'collections', 'manager_board'];
 
 /** `only` shows a single workspace without the picker (the Sales tab's settings). */
 export default function WorkspacesSettings({ initialKind, only }: { initialKind?: WorkspaceKind; only?: WorkspaceKind } = {}) {
   const isAr = useIsAr();
   const { me, status, error: loadError, load } = useAccessStore();
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
-  const [section, setSection] = useState<SectionId>('members');
+  const [params, setParams] = useSearchParams();
   const [config, setConfig] = useState<WorkspaceConfig | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -109,59 +108,105 @@ export default function WorkspacesSettings({ initialKind, only }: { initialKind?
     } finally { setBusy(false); }
   }, [workspaceId, isAr, load]);
 
-  if (status === 'error') return <p role="alert" className="text-sm text-red-600">{loadError}</p>;
-  if (!me) return <p role="status" className="text-sm text-charcoal/50">{isAr ? 'جارٍ التحميل…' : 'Loading…'}</p>;
-  if (!configurable.length) return <p className="text-sm text-charcoal/60">{isAr ? 'لا تملك صلاحية إعداد أي مساحة عمل.' : 'You cannot configure any workspace.'}</p>;
+  if (status === 'error') return <FailedState message={loadError || (isAr ? 'تعذّر تحميل الصلاحيات.' : 'Access could not be loaded.')} onRetry={() => load(true)} />;
+  if (!me) return <LoadingShapes variant="form" label={isAr ? 'جارٍ التحميل' : 'Loading'} />;
+  if (!configurable.length) return <p className="settings-std__empty">{isAr ? 'لا تملك صلاحية إعداد أي مساحة عمل. يمنحها مالك النظام من «الفريق والصلاحيات».' : 'You cannot configure any workspace. A system owner grants it from Team and access.'}</p>;
+
+  const allowed = (id: SectionId | 'assistant' | 'line_alerts', c: WorkspaceConfig) => {
+    const key = SECTION_KEYS[id];
+    return !key || c.is_owner || (c.my_permissions[key] ?? 'none') !== 'none';
+  };
+  const shows = (id: SectionId, c: WorkspaceConfig) => {
+    const kind = c.workspace.kind;
+    if (SALES_ONLY.includes(id) && !COVERAGE_KINDS.includes(kind)) return false;
+    if ((id === 'workflow' || id === 'capacity') && !TASK_KINDS.includes(kind)) return false;
+    return allowed(id, c);
+  };
+  const renderSection = (id: SectionId, p: { config: WorkspaceConfig; save: typeof save; busy: boolean }) => {
+    switch (id) {
+      case 'members': return <MembersSection {...p} />;
+      case 'teams': return <TeamsSection {...p} />;
+      case 'roles': return <RolesSection {...p} />;
+      case 'workflow': return <WorkflowSection {...p} />;
+      case 'capacity': return <CapacitySection {...p} />;
+      case 'coverage': return <CoverageSection {...p} />;
+      case 'project_messages': return <ProjectMessagesSection {...p} />;
+      case 'reservation_form': return <ReservationFormSection {...p} />;
+      case 'manager_board': return <ManagerBoardSection isAr={isAr} />;
+      case 'brokers': return <BrokerRulesPanel />;
+      case 'collections': return <CollectionRulesPanel />;
+      case 'test_numbers': return <TestNumbersSection {...p} />;
+      case 'general': return <>
+        <GeneralSection {...p} />
+        <ElsewhereLinks assistant={COVERAGE_KINDS.includes(p.config.workspace.kind) && allowed('assistant', p.config)}
+          lineAlerts={p.config.workspace.kind === 'technical' && allowed('line_alerts', p.config)} />
+      </>;
+    }
+  };
 
   const props = config ? { config, save, busy } : null;
+  const groups = props ? GROUPS
+    .map((g) => ({ ...g, sections: g.sections.filter((id) => shows(id, props.config)) }))
+    .filter((g) => g.sections.length > 0) : [];
+  const activeGroup = groups.find((g) => g.id === params.get('group')) ?? groups[0];
+  const selectGroup = (id: string) => {
+    const next = new URLSearchParams(params);
+    next.set('group', id);
+    next.delete('section');
+    setParams(next, { replace: true });
+  };
+  const groupContent = (g: (typeof groups)[number]) => props && (
+    <SettingsSections label={isAr ? g.ar : g.en} focus={g.id === activeGroup?.id ? params.get('section') : null}
+      sections={g.sections.map((id): SettingsSection => {
+        const meta = SECTIONS.find((x) => x.id === id)!;
+        return { id, page: 'settings_team', ar: meta.ar, en: meta.en, render: () => renderSection(id, props) };
+      })} />
+  );
+  const workspaceName = config ? nameOf(isAr, config.workspace) : '';
   return (
-    <div>
-      {!only && <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+    <div className="settings-std">
+      {!only && <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" role="group" aria-label={isAr ? 'مساحة العمل' : 'Workspace'}>
         {configurable.map((w) => {
           const Icon = KIND_ICONS[me.kinds?.find((k) => k.kind === w.kind)?.icon ?? ''] ?? LayoutGrid;
           const on = w.id === workspaceId;
           return (
-            <button key={w.id} type="button" onClick={() => setWorkspaceId(w.id)} aria-pressed={on}
-              className={`flex items-center gap-3 p-4 rounded-2xl border text-start transition ${on ? 'border-copper bg-copper/10 ring-2 ring-copper/20' : 'border-sand/60 bg-white hover:border-copper/40'}`}>
-              <Icon size={22} className={on ? 'text-copper' : 'text-charcoal/50'} />
-              <span className="font-bold text-sm text-charcoal">{nameOf(isAr, w)}</span>
+            <button key={w.id} type="button" onClick={() => { setWorkspaceId(w.id); const next = new URLSearchParams(params); next.delete('group'); next.delete('section'); setParams(next, { replace: true }); }} aria-pressed={on}
+              className={`flex items-center gap-3 min-h-[56px] px-4 rounded-2xl border text-start transition ${on ? 'border-[#B8734F] bg-[#E8D9C0] ring-2 ring-[#B8734F]/30' : 'border-[rgba(107,66,38,0.20)] bg-white hover:border-[rgba(107,66,38,0.30)]'}`}>
+              <Icon size={20} aria-hidden="true" className="text-[#B8734F] shrink-0" />
+              <span className="font-bold text-base text-[#302820] min-w-0">{nameOf(isAr, w)}</span>
             </button>
           );
         })}
       </div>}
 
-      <div role="tablist" className="tab-row gap-1 border-b border-sand/50 mb-5">
-        {SECTIONS.filter((s) => !['coverage', 'test_numbers', 'project_messages', 'reservation_form', 'brokers', 'collections', 'manager_board', 'assistant'].includes(s.id) || COVERAGE_KINDS.includes(config?.workspace.kind ?? 'marketing'))
-          .filter((s) => (s.id !== 'workflow' && s.id !== 'capacity') || TASK_KINDS.includes(config?.workspace.kind ?? 'marketing'))
-          .filter((s) => s.id !== 'line_alerts' || config?.workspace.kind === 'technical')
-          .filter((s) => !SECTION_KEYS[s.id] || config?.is_owner || (config?.my_permissions[SECTION_KEYS[s.id]!] ?? 'none') !== 'none').map((s) => (
-          <button key={s.id} role="tab" type="button" aria-selected={section === s.id} onClick={() => setSection(s.id)}
-            className={`px-3.5 py-2 text-sm whitespace-nowrap border-b-2 -mb-px ${section === s.id ? 'border-copper text-copper font-bold' : 'border-transparent text-charcoal/60'}`}>
-            {isAr ? s.ar : s.en}
-          </button>
-        ))}
-      </div>
-
-      {error && <p role="alert" className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 mb-4">{error}</p>}
-      {notice && !error && <p role="status" className="text-sm text-copper mb-4">{notice}</p>}
+      {error && props && <FailureBanner message={isAr ? `لم يُحفظ التغيير: ${error}. ما كتبته ما زال هنا.` : `The change was not saved: ${error}. What you typed is still here.`} attempt={1} onClose={() => setError('')} />}
+      {notice && !error && <p role="status" className="text-base font-bold text-[#2F5634]">{notice}</p>}
       {!props ? (
-        <div className="flex items-center gap-3 text-sm text-charcoal/50">{isAr ? 'جارٍ تحميل الإعدادات…' : 'Loading settings…'}
-          {error && workspaceId && <Button tone="secondary" onClick={() => void refresh(workspaceId)}><RefreshCw size={15} />{isAr ? 'إعادة المحاولة' : 'Retry'}</Button>}</div>
-      ) : section === 'members' ? <MembersSection {...props} />
-        : section === 'roles' ? <RolesSection {...props} />
-        : section === 'teams' ? <TeamsSection {...props} />
-        : section === 'workflow' && TASK_KINDS.includes(props.config.workspace.kind) ? <WorkflowSection {...props} />
-        : section === 'capacity' && TASK_KINDS.includes(props.config.workspace.kind) ? <CapacitySection {...props} />
-        : section === 'coverage' && COVERAGE_KINDS.includes(props.config.workspace.kind) ? <CoverageSection {...props} />
-        : section === 'assistant' && COVERAGE_KINDS.includes(props.config.workspace.kind) ? <AssistantHome />
-        : section === 'test_numbers' && COVERAGE_KINDS.includes(props.config.workspace.kind) ? <TestNumbersSection {...props} />
-        : section === 'project_messages' && COVERAGE_KINDS.includes(props.config.workspace.kind) ? <ProjectMessagesSection {...props} />
-        : section === 'reservation_form' && COVERAGE_KINDS.includes(props.config.workspace.kind) ? <ReservationFormSection {...props} />
-        : section === 'brokers' && COVERAGE_KINDS.includes(props.config.workspace.kind) ? <BrokerRulesPanel />
-        : section === 'collections' && COVERAGE_KINDS.includes(props.config.workspace.kind) ? <CollectionRulesPanel />
-        : section === 'manager_board' && COVERAGE_KINDS.includes(props.config.workspace.kind) ? <ManagerBoardSection isAr={isAr} />
-        : section === 'line_alerts' && props.config.workspace.kind === 'technical' ? <WhatsAppLineAlertsPanel />
-        : <GeneralSection {...props} />}
+        error && workspaceId
+          ? <FailedState message={isAr ? 'تعذّر تحميل إعدادات المساحة.' : 'The workspace settings could not be loaded.'} onRetry={() => refresh(workspaceId)} />
+          : <LoadingShapes variant="form" label={isAr ? 'جارٍ تحميل الإعدادات' : 'Loading settings'} />
+      ) : groups.length === 1 || !activeGroup ? (
+        activeGroup ? groupContent(activeGroup) : null
+      ) : (
+        <Tabs label={isAr ? `إعدادات ${workspaceName}` : `${workspaceName} settings`} selectedKey={activeGroup.id} onChange={selectGroup}
+          items={groups.map((g) => ({ key: g.id, label: isAr ? g.ar : g.en, content: groupContent(g) }))} />
+      )}
     </div>
+  );
+}
+
+/** Settings that live elsewhere, linked from «عام» so each has one home. */
+function ElsewhereLinks({ assistant, lineAlerts }: { assistant: boolean; lineAlerts: boolean }) {
+  const isAr = useIsAr();
+  if (!assistant && !lineAlerts) return null;
+  return (
+    <section className="settings-std__empty" aria-label={isAr ? 'في صفحة واتساب' : 'On the WhatsApp page'}>
+      <h3 className="settings-std__section-title">{isAr ? 'في صفحة واتساب' : 'On the WhatsApp page'}</h3>
+      <p className="settings-std__desc" style={{ margin: '4px 0 12px' }}>{isAr ? 'هذه الإعدادات لها مكان واحد: الإعدادات ← واتساب.' : 'These settings have one place: Settings → WhatsApp.'}</p>
+      <div className="settings-std__links">
+        {assistant && <Link className="settings-std__link" to="/settings/whatsapp?tab=ai">{isAr ? 'فتح إعدادات مساعد واتساب' : 'Open the WhatsApp assistant settings'}</Link>}
+        {lineAlerts && <Link className="settings-std__link" to="/settings/whatsapp?tab=lines&section=alerts">{isAr ? 'فتح تنبيهات خطوط واتساب' : 'Open the WhatsApp line alerts'}</Link>}
+      </div>
+    </section>
   );
 }

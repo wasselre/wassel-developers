@@ -6,6 +6,8 @@
  *   ?wa=all|sales|alerts      who is looking at WhatsApp: everything; templates, tags, broadcasts and the assistant;
  *                             line alerts only
  *   ?tab=…&section=…          the address inside the WhatsApp page (old ids such as ?tab=add-line are rewritten)
+ *   ?screen=team              Team and access → Workspaces: Sales, Marketing and Technical, each answered in memory
+ *                             (sections that read other services show their own failure; the groups are what is checked)
  * The screens sit in the app's frame classes. WhatsApp's panels are stand-ins; the tab list, sections, permissions
  * and old-link rewriting are the page's own (whatsappTabs, WHATSAPP_TAB_ALIASES). Nothing reaches any network.
  * The current address is kept in window.__settingsLocation for the rendered check.
@@ -19,6 +21,9 @@ import { useAccessStore } from '@/lib/access/useAccess';
 import type { Profile, User } from '@/types';
 import SettingsPage from '@/pages/Settings/SettingsPage';
 import SettingsTabsShell from '@/pages/Settings/components/SettingsTabsShell';
+import WorkspacesSettings from '@/pages/Settings/Workspaces/WorkspacesSettings';
+import { installAccessPreviewRpc } from '@/lib/access/client';
+import type { MyAccess, WorkspaceConfig, WorkspaceKind } from '@/lib/access/types';
 import { WHATSAPP_TAB_ALIASES, WHATSAPP_TITLE, whatsappTabs, type WhatsAppAccess, type WhatsAppPanel } from '@/pages/Settings/WhatsAppSettingsPage';
 import '@/index.css';
 import '@/lib/i18n';
@@ -51,7 +56,23 @@ const user = { id: 'u1', name_ar: 'مالك الشركة · نموذج', name_en
 useAppStore.setState({ language, initialized: true, currentUserId: user.id, users: [user], profiles: [profile] } as never);
 // A non-owner's pages come from the account profile's page_access here (workspace access left unloaded), which
 // canAccessPage reads the same way it reads the workspace-built profile.
-useAccessStore.setState({ me: access === 'owner' ? { user_id: 'u1', is_owner: true, kinds: [], model_grants: [], workspaces: [] } : null,
+const WORKSPACES: Array<{ id: string; kind: WorkspaceKind; name_ar: string; name_en: string }> = [
+  { id: 'w-sales', kind: 'sales', name_ar: 'المبيعات', name_en: 'Sales' },
+  { id: 'w-marketing', kind: 'marketing', name_ar: 'التسويق', name_en: 'Marketing' },
+  { id: 'w-technical', kind: 'technical', name_ar: 'التقنية', name_en: 'Technical' },
+];
+const owner: MyAccess = { user_id: 'u1', is_owner: true, kinds: [], model_grants: [],
+  workspaces: WORKSPACES.map((w) => ({ ...w, member: true, can_configure: true, permissions: {} })) };
+installAccessPreviewRpc((name, args) => {
+  const w = WORKSPACES.find((x) => x.id === args.p_workspace);
+  if (name === 'app_access_workspace' && w) {
+    const config: WorkspaceConfig = { workspace: { ...w, default_role_id: null }, my_permissions: {}, is_owner: true, catalog: [], roles: [], members: [],
+      teams: [], task_types: [], workflows: [], capacity: [], owners: ['u1'], directory: [], audit: [] };
+    return config;
+  }
+  throw new Error(ar ? 'غير متاح في المعاينة' : 'Not available in the preview');
+});
+useAccessStore.setState({ me: access === 'owner' ? owner : null,
   status: 'ready', error: '', load: async () => {} } as never);
 
 const wa = params.get('wa') ?? 'all';
@@ -96,7 +117,7 @@ function Where() {
 const screen = params.get('screen') ?? 'home';
 const inner = new URLSearchParams();
 for (const key of ['tab', 'section']) { const v = params.get(key); if (v) inner.set(key, v); }
-const start = screen === 'whatsapp' ? `/settings/whatsapp${inner.size ? `?${inner}` : ''}` : '/settings';
+const start = screen === 'whatsapp' ? `/settings/whatsapp${inner.size ? `?${inner}` : ''}` : screen === 'team' ? '/settings/team' : '/settings';
 
 function Preview() {
   return (
@@ -111,6 +132,7 @@ function Preview() {
                 <SettingsTabsShell titleAr={WHATSAPP_TITLE.ar} titleEn={WHATSAPP_TITLE.en} descAr={WHATSAPP_TITLE.descAr} descEn={WHATSAPP_TITLE.descEn}
                   aliases={WHATSAPP_TAB_ALIASES} tabs={whatsappTabs(can, (id) => <StandIn id={id} />)} />
               } />
+              <Route path="/settings/team" element={<WorkspacesSettings />} />
               <Route path="*" element={<p>{ar ? 'صفحة أخرى' : 'Another page'}</p>} />
             </Routes>
           </main>

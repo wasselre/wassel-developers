@@ -171,6 +171,34 @@ async function flows(page, origin, width, lang) {
     throw new Error(`${label}: a person with line alerts only should see that one section and no tab row`);
   }
   done.push('sections follow their keys');
+
+  // Team and access → Workspaces: groups instead of fifteen tabs; one home for line alerts and the assistant.
+  await open(page, origin, width, lang, 'screen=team');
+  await page.locator('.standard-tabs').waitFor();
+  if (await page.locator('.settings-std button[aria-pressed]').count() !== 3) throw new Error(`${label}: the workspace picker does not list three workspaces`);
+  const groupsFor = async () => ({ shown: await page.locator('.standard-tabs__list [role="tab"]').count(), more: await page.locator('.standard-tabs__more').count() });
+  const sales = await groupsFor();
+  if (phone ? sales.shown > 3 || !sales.more : sales.shown !== 5 || sales.more) throw new Error(`${label}: Sales groups ${JSON.stringify(sales)}`);
+  const overflow = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth);
+  if (overflow > 0) throw new Error(`${label}: workspace settings scroll sideways by ${overflow}`);
+  await page.locator('.settings-std button[aria-pressed]').nth(2).click();
+  await page.waitForFunction(() => document.querySelector('.settings-std button[aria-pressed="true"]')?.textContent?.match(/التقنية|Technical/));
+  await page.locator('.standard-tabs').waitFor();
+  const technical = await groupsFor();
+  if (phone ? technical.shown > 3 : technical.shown !== 3 || technical.more) throw new Error(`${label}: Technical groups ${JSON.stringify(technical)}`);
+  const general = lang === 'ar' ? 'عام' : 'General';
+  if (!(await page.locator('.standard-tabs__list [role="tab"]', { hasText: general }).count())) await page.locator('.standard-tabs__more').click();
+  await page.getByRole('tab', { name: general, exact: true }).click();
+  const link = page.locator('a[href="/settings/whatsapp?tab=lines&section=alerts"]');
+  await link.waitFor();
+  if (await page.getByText(lang === 'ar' ? 'من يُبلَّغ عند انقطاع خط واتساب' : 'Who is told when a WhatsApp line drops').count()) throw new Error(`${label}: line alerts drawn twice`);
+  // The sections' own forms are older screens with their own follow-ups; this checks the frame around them.
+  const frame = await page.locator('.settings-std button[aria-pressed], .standard-tabs__list [role="tab"], .standard-tabs__more, .settings-std__link, .settings-std__side a')
+    .evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().width > 0).map((e) => ({ t: e.textContent.trim().slice(0, 30), w: e.getBoundingClientRect().width, h: e.getBoundingClientRect().height })));
+  const small = frame.filter((c) => c.h < (phone ? 44 : 40) || (phone && c.w < 44));
+  if (small.length) throw new Error(`${label}: workspace frame tap-size ${JSON.stringify(small.slice(0, 4))}`);
+  done.push(`team frame tap-size (${frame.length})`);
+  done.push('workspace groups, one home for line alerts');
   return done.join('; ');
 }
 
@@ -180,7 +208,7 @@ async function open(page, origin, width, lang, query = '') {
   if (lang === 'en') q.set('lang', 'en');
   await page.goto(`${origin}${PREVIEW}${q.size ? `?${q}` : ''}`, { waitUntil: 'networkidle' });
   await page.evaluate(() => document.fonts.ready);
-  await page.locator('h1').first().waitFor();
+  await page.locator('.settings-std').first().waitFor();
 }
 
 const executablePath = browserExecutable();

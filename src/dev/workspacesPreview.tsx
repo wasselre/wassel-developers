@@ -6,6 +6,7 @@
  */
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
 import { PGlite } from '@electric-sql/pglite';
 import { useAppStore } from '@/stores/appStore';
 import { installAccessPreviewRpc } from '@/lib/access/client';
@@ -180,7 +181,7 @@ function Preview() {
         <span>LOCAL PREVIEW · SYNTHETIC DATA · IN-BROWSER DATABASE</span>
         <button onClick={() => useAppStore.setState((s) => ({ language: s.language === 'ar' ? 'en' : 'ar' }))}>العربية / English</button>
       </div>
-      <div className="p-4 sm:p-8 bg-cream min-h-screen"><div className="max-w-6xl mx-auto"><WorkspacesSettings /></div></div>
+      <div className="p-4 sm:p-8 bg-cream min-h-screen"><div className="max-w-6xl mx-auto"><MemoryRouter><WorkspacesSettings /></MemoryRouter></div></div>
     </>
   );
 }

@@ -41,7 +41,7 @@ export function Button({ children, onClick, disabled, tone = 'primary', type = '
   };
   return (
     <button type={type} id={id} aria-label={label} onClick={onClick} disabled={disabled}
-      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold transition disabled:opacity-50 ${tones[tone]}`}>
+      className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[44px] min-w-[44px] md:min-h-[40px] md:min-w-0 rounded-xl text-sm font-semibold transition disabled:opacity-50 ${tones[tone]}`}>
       {children}
     </button>
   );

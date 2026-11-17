@@ -1,16 +1,16 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import type { ReactNode } from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { AdRouteRequestError, type TikTokAdsApi, type TikTokAdsView } from '@/lib/adRoutes/client';
+import { AdRouteRequestError, type TikTokAdsApi, type TikTokAdsView, type TikTokCreativeChoices } from '@/lib/adRoutes/client';
 
-const flags = vi.hoisted(() => ({ enabled: true, ar: true, can: true }));
+const flags = vi.hoisted(() => ({ enabled: true, ar: true, can: true, campaigns: true }));
 vi.mock('@/lib/services', () => ({ serviceOn: (path: string) => path === '/api/tiktok-ads' ? flags.enabled : true }));
 vi.mock('@/lib/access/useAccess', () => ({ useHas: () => flags.can }));
 vi.mock('../StudioWorkspace', () => ({
   useStudio: () => ({
     ar: flags.ar, text: (arabic: string, english: string) => flags.ar ? arabic : english, project: '', href: (path: string) => path,
-    data: { campaigns: [{ id: '00000000-0000-4000-8000-000000000001', name: 'حملة وصل التجريبية', project_id: null }] },
+    data: { campaigns: flags.campaigns ? [{ id: '00000000-0000-4000-8000-000000000001', name: 'حملة وصل التجريبية', project_id: null }] : [] },
   }),
   ErrorNotice: ({ error }: { error: string | null }) => error ? <div role="alert">{error}</div> : null,
   Status: ({ children }: { children: ReactNode }) => <span>{children}</span>,
@@ -42,9 +42,13 @@ const view = (patch: Partial<TikTokAdsView> = {}): TikTokAdsView => ({
   turn_on: { available: false, reason: 'payment_answer_pending' },
   ...patch,
 });
-function api(data = view()): TikTokAdsApi {
+const oneEach: TikTokCreativeChoices = {
+  identities: [{ id: 'identity_synthetic', display_name: 'Riyadh Homes', username: 'riyadhhomes' }],
+  videos: [{ id: 'video_synthetic', name: 'project-tour.mp4', duration: 31 }],
+};
+function api(data = view(), choices: TikTokCreativeChoices = oneEach): TikTokAdsApi {
   return {
-    view: vi.fn(async () => data), connectStart: vi.fn(async () => ({ url: 'https://business-api.tiktok.com/portal/auth?state=s' })),
+    view: vi.fn(async () => data), creative: vi.fn(async () => choices), connectStart: vi.fn(async () => ({ url: 'https://business-api.tiktok.com/portal/auth?state=s' })),
     create: vi.fn(async () => ({ state: 'confirmed' as const, external_id: '1800000000000001' })), sync: vi.fn(async () => ({ days: 1 })),
   };
 }
@@ -52,9 +56,11 @@ type Node = { children: Array<Node | string> | null };
 const textOf = (node: Node | string | null): string => node === null ? '' : typeof node === 'string' ? node : (node.children ?? []).map(textOf).join('');
 const all = (renderer: ReactTestRenderer) => textOf(renderer.toJSON() as unknown as Node);
 const button = (renderer: ReactTestRenderer, label: string) => renderer.root.find(node => node.type === 'button' && textOf(node as unknown as Node).includes(label));
+const where = { search: '' };
+function Where() { where.search = useLocation().search; return null; }
 async function render(client: TikTokAdsApi, path = '/m/campaigns', open: (url: string) => void = () => undefined) {
   let renderer!: ReactTestRenderer;
-  await act(async () => { renderer = create(<MemoryRouter initialEntries={[path]}><TikTokCampaigns api={client} open={open} /></MemoryRouter>); });
+  await act(async () => { renderer = create(<MemoryRouter initialEntries={[path]}><TikTokCampaigns api={client} open={open} /><Where /></MemoryRouter>); });
   return renderer;
 }
 const input = (renderer: ReactTestRenderer, label: string) => renderer.root.find(node => (node.type === 'input' || node.type === 'textarea') && node.props['aria-label'] === label);
@@ -62,7 +68,7 @@ async function type(renderer: ReactTestRenderer, label: string, value: string) {
   await act(async () => { input(renderer, label).props.onChange({ target: { value } }); });
 }
 
-beforeEach(() => { flags.enabled = true; flags.ar = true; flags.can = true; });
+beforeEach(() => { flags.enabled = true; flags.ar = true; flags.can = true; flags.campaigns = true; });
 
 describe('Your TikTok campaigns', () => {
   it('shows nothing and calls nothing while the route is off', async () => {
@@ -130,8 +136,10 @@ describe('Your TikTok campaigns', () => {
     await type(renderer, 'الميزانية الكاملة (ر.س)', '150');
     await type(renderer, 'البداية (بتوقيت الرياض)', '2099-11-20T09:00');
     await type(renderer, 'النهاية (بتوقيت الرياض)', '2099-11-30T18:00');
-    await type(renderer, 'معرّف حساب تيك توك المرتبط', 'identity_synthetic');
-    await type(renderer, 'معرّف الفيديو', 'video_synthetic');
+    // One linked account and one video: both chosen for the person, nothing typed.
+    expect(client.creative).toHaveBeenCalledWith('123456789');
+    expect(input(renderer, 'حساب تيك توك الذي يظهر الإعلان باسمه').props.value).toBe('identity_synthetic');
+    expect(input(renderer, 'الفيديو').props.value).toBe('video_synthetic');
     await type(renderer, 'نص الإعلان', 'شقق جاهزة في الرياض');
     await type(renderer, 'رابط صفحة الهبوط (HTTPS)', 'https://example.com/p');
     await act(async () => { renderer.root.findByProps({ id: 'tiktok-campaign-form' }).props.onSubmit({ preventDefault() {} }); });
@@ -143,14 +151,68 @@ describe('Your TikTok campaigns', () => {
     expect(all(renderer)).toContain('أُنشئت حملة تيك توك متوقفة. لم يبدأ أي إنفاق.');
   });
 
-  it('refuses a budget under SAR 50 in the form and sends nothing', async () => {
+  it('refuses a budget that is not a positive amount and sends nothing; TikTok decides its own minimum', async () => {
     const client = api();
     const renderer = await render(client);
     await act(async () => { button(renderer, 'حملة تيك توك جديدة').props.onClick(); });
-    await type(renderer, 'الميزانية الكاملة (ر.س)', '49');
+    await type(renderer, 'الميزانية الكاملة (ر.س)', '0');
     await act(async () => { renderer.root.findByProps({ id: 'tiktok-campaign-form' }).props.onSubmit({ preventDefault() {} }); });
-    expect(all(renderer)).toContain('أدخل 50 ر.س أو أكثر');
+    expect(all(renderer)).toContain('أدخل ميزانية موجبة');
+    expect(all(renderer)).not.toContain('50 ر.س أو أكثر');
     expect(client.create).not.toHaveBeenCalled();
+  });
+
+  it('says to link a TikTok account or upload a video first, with reload, instead of a typed field', async () => {
+    const client = api(view(), { identities: [], videos: [] });
+    const renderer = await render(client);
+    await act(async () => { button(renderer, 'حملة تيك توك جديدة').props.onClick(); });
+    const text = all(renderer);
+    expect(text).toContain('لا يوجد حساب تيك توك مرتبط بحساب الإعلانات هذا');
+    expect(text).toContain('ارفع فيديو في TikTok Ads Manager أولاً');
+    expect(renderer.root.findAll(node => node.type === 'input' && /معرّف/.test(String(node.props['aria-label'])))).toHaveLength(0);
+    await act(async () => { renderer.root.findAll(node => node.type === 'button' && textOf(node as unknown as Node) === 'إعادة التحميل')[0]!.props.onClick(); });
+    expect(client.creative).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets the person choose when TikTok lists several accounts or videos', async () => {
+    const client = api(view(), { identities: [...oneEach.identities, { id: 'identity_two', display_name: 'Second', username: null }], videos: [...oneEach.videos, { id: 'video_two', name: 'b.mp4', duration: null }] });
+    const renderer = await render(client);
+    await act(async () => { button(renderer, 'حملة تيك توك جديدة').props.onClick(); });
+    expect(input(renderer, 'حساب تيك توك الذي يظهر الإعلان باسمه').props.value).toBe('');
+    expect(input(renderer, 'الفيديو').props.value).toBe('');
+  });
+
+  it('says why Create paused is off when there is no Wassel campaign', async () => {
+    flags.campaigns = false;
+    const renderer = await render(api());
+    await act(async () => { button(renderer, 'حملة تيك توك جديدة').props.onClick(); });
+    expect(button(renderer, 'أنشئها متوقفة').props.disabled).toBe(true);
+    expect(all(renderer)).toContain('لا توجد حملة في وصل بعد. أنشئ حملة أولاً');
+  });
+
+  it('shows ad accounts by name and currency, never their raw id, and tells twins apart', async () => {
+    const twin = { ...view().advertisers[0]!, id: '987653456' };
+    const renderer = await render(api(view({ advertisers: [view().advertisers[0]!, twin] })));
+    const text = all(renderer);
+    expect(text).not.toContain('123456789 ');
+    expect(text).toContain('حساب العميل · SAR · …6789');
+    expect(text).toContain('حساب العميل · SAR · …3456');
+    const single = all(await render(api()));
+    expect(single).toContain('حساب العميل · SAR');
+    expect(single).not.toContain('123456789');
+  });
+
+  it('puts a quiet reason under each disabled Turn on', async () => {
+    const renderer = await render(api());
+    expect(all(renderer)).toContain('ينتظر رد تيك توك');
+    flags.ar = false;
+    expect(all(await render(api()))).toContain('Waiting for TikTok');
+  });
+
+  it('takes the authorization result out of the address after saying it', async () => {
+    const renderer = await render(api(), '/m/campaigns?tiktok_ads=connected&tiktok_ads_count=1&tab=x');
+    expect(all(renderer)).toContain('رُبط حساب إعلانات تيك توك واحد.');
+    expect(where.search).toBe('?tab=x');
   });
 
   it('shows the refusal in words and offers retry', async () => {

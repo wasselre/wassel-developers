@@ -27,8 +27,8 @@ import { autoChooseAfterLogin, finishMetaLogin, followMetaLoginIdentity, saveMet
 import { HEALTH_DETAIL_AD_ACCOUNTS_UNREADABLE } from '../../src/lib/socialConnections/healthDetails.js';
 import { requireConnectModules } from '../_lib/connect/modules.js';
 import { linkMetaIdentity } from '../_lib/platformData/metaIdentity.js';
-import { tiktokAdvertiserCallback } from '../_lib/tiktokAds/connect.js';
-import { TIKTOK_ADS_CONNECT_PLATFORM } from '../../src/lib/isolation/tiktokSnapchatAds.js';
+import { tiktokAdvertiserCallback, tiktokCallbackRedirect } from '../_lib/tiktokAds/connect.js';
+import { TIKTOK_ADS_CONNECT_PLATFORM, tiktokAdvertiserAuthEnabled } from '../../src/lib/isolation/tiktokSnapchatAds.js';
 
 export const config = {
   runtime: 'edge',
@@ -85,6 +85,8 @@ export async function connectCallbackHandler(req: Request): Promise<Response> {
   const platformValue = requestUrl.searchParams.get('platform');
   // B14: TikTok's advertiser authorization (API for Business) returns through the same relay with `auth_code`.
   if (platformValue === TIKTOK_ADS_CONNECT_PLATFORM && requestUrl.searchParams.getAll('platform').length === 1) {
+    // Checked before any database client exists: with the switch off the callback touches nothing.
+    if (!tiktokAdvertiserAuthEnabled()) return tiktokCallbackRedirect(origin, { error: 'tiktok_auth_disabled' });
     return tiktokAdvertiserCallback(req, { service: getServiceSupabase(), origin, secret });
   }
   if (!isConnectPlatform(platformValue) || requestUrl.searchParams.getAll('platform').length !== 1) {

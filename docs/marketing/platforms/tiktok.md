@@ -820,6 +820,8 @@ Sources read 2026-11-17:
 - https://business-api.tiktok.com/portal/docs/create-ads/v1.3 (`identity_*`, `video_id`, `ad_text`, `call_to_action`, `operation_status`)
 - https://business-api.tiktok.com/portal/docs/enumerations-appendix/v1.3 (Call-to-action values)
 - https://business-api.tiktok.com/portal/docs/location-ids/v1.3 (Saudi location ids)
+- https://business-api.tiktok.com/portal/docs/get-the-identity-list/v1.3 (`/identity/get/`)
+- https://business-api.tiktok.com/portal/docs/search-for-videos/v1.3 (`/file/video/ad/search/`)
 
 ### 5.1 Advertiser account connection (T-R4)
 
@@ -829,6 +831,8 @@ Sources read 2026-11-17:
 | A1′ | Redirect | Register `https://connect.wassel.re/callback/tiktok_ads` as an advertiser redirect URL, then copy the newly generated authorization URL. The relay forwards **only `auth_code`** (never `code` or `id`) to `/api/connect/callback?platform=tiktok_ads`. | §3.2 CONFLICT note; authorization page (2026-11-17) says "This endpoint will receive the authorization code (auth_code)". `auth_code` lasts one hour and works once. |
 | A2 | `POST /open_api/v1.3/oauth2/access_token/` (JSON) | Body `app_id` (`APP_TIKTOK_ADS_APP_ID`), `secret` (`APP_TIKTOK_ADS_SECRET`), `auth_code`. Reads `code` (must be 0), `data.access_token`, `data.advertiser_ids[]`, `data.scope[]`. | §3.2 |
 | A3 | `GET /open_api/v1.3/advertiser/info/` | Query exactly `advertiser_ids` (JSON array of the authorized ids) and `fields=["advertiser_id","name","currency","timezone","status"]`. Reads `data.list[]` with those five fields. | Get ad account details (2026-11-17) |
+| A4 | `GET /open_api/v1.3/identity/get/` (the "TikTok account" picker) | Query exactly `advertiser_id`, `identity_type=TT_USER`, `page=1`, `page_size=100` (range 1–100). Reads `data.identity_list[]`: `identity_id`, `identity_type`, `display_name`, `username`, `available_status`, `is_gpppa`. Offered only when `available_status` is `AVAILABLE` and `is_gpppa` is not true ("the TikTok account cannot be used to create Spark Ads"). | Get the identity list (2026-11-17) |
+| A5 | `GET /open_api/v1.3/file/video/ad/search/` (the "Video" picker) | Query exactly `advertiser_id`, `page=1`, `page_size=100` (range 1–100). Reads `data.list[]`: `video_id` ("can be used to create ads"), `file_name`, `duration`, `displayable`; a video with `displayable: false` is not offered. | Search for videos (2026-11-17) |
 
 Each authorized advertiser is stored as the client's own `ad_account` row (`mode client_owned`) holding the
 long-term token, which "does not expire" (§3.2), and a row in `app_ad_platform_accounts` with the name, currency,
@@ -842,20 +846,21 @@ person. Each create waits for TikTok's answer before the next, and an unclear an
 
 | # | Request | Fields | Values Wassel sends | Source |
 |---|---|---|---|---|
-| W1 | `POST /campaign/create/` | `advertiser_id`, `objective_type`, `campaign_name`, `budget_mode`, `budget`, `operation_status`, `request_id` | `TRAFFIC`; the Wassel campaign's name (≤ 512); `BUDGET_MODE_TOTAL`; lifetime budget in SAR, two decimals, **≥ 50**; **`DISABLE`**; a 64-bit id derived from the request key | §3.4, §3.9 |
+| W1 | `POST /campaign/create/` | `advertiser_id`, `objective_type`, `campaign_name`, `budget_mode`, `budget`, `operation_status`, `request_id` | `TRAFFIC`; the Wassel campaign's name (≤ 512); `BUDGET_MODE_TOTAL`; lifetime budget in SAR, two decimals, above zero (the §3.9 minimums of SAR 50 and SAR 20 are **daily**; a lifetime minimum is NOT IN DOCS, so TikTok's own refusal decides); **`DISABLE`**; a 64-bit id derived from the request key | §3.4, §3.9 |
 | W2 | `POST /adgroup/create/` | `advertiser_id`, `campaign_id`, `adgroup_name`, `promotion_type`, `placement_type`, `placements`, `video_download_disabled`, `location_ids`, `gender`, `budget_mode`, `budget`, `schedule_type`, `schedule_start_time`, `schedule_end_time`, `optimization_goal`, `bid_type`, `billing_event`, `pacing`, `operation_status` | `WEBSITE`; `PLACEMENT_TYPE_NORMAL`; `["PLACEMENT_TIKTOK"]`; `false`; one of `102358` (Saudi Arabia), `108411` (Ar Riyad), `104514` (Mecca), `108241` (Eastern Province), `109224` (Medina), `108933` (Al Quassim), `108179` (Aseer); `GENDER_UNLIMITED`; `BUDGET_MODE_TOTAL` and the same budget; `SCHEDULE_START_END`; Riyadh times converted to UTC+0 `"YYYY-MM-DD HH:MM:SS"`; `CLICK`; `BID_TYPE_NO_BID`; `CPC`; `PACING_MODE_SMOOTH`; **`DISABLE`** | §3.5 example; Location IDs (2026-11-17); schedule rules (2026-11-17: start may be up to 12 h before now, before 2028-01-01) |
-| W3 | `POST /ad/create/` | `advertiser_id`, `adgroup_id`, `operation_status`, `creatives[]` with `ad_name`, `identity_type`, `identity_id`, `ad_format`, `video_id`, `ad_text`, `call_to_action`, `landing_page_url` | **`DISABLE`**; `ad_name` = campaign name + « — إعلان»; **`TT_USER`** only (Spark Ads; Custom Identity is refused for new accounts, §3.6); typed identity id; `SINGLE_VIDEO`; typed `video_id`; ad text **≤ 100 characters, no emoji**; `LEARN_MORE`, `CONTACT_US`, `BOOK_NOW` or `CALL_NOW`; an `https` URL | §3.6; Create manual ads (2026-11-17); Enumerations, Call-to-action (2026-11-17) |
+| W3 | `POST /ad/create/` | `advertiser_id`, `adgroup_id`, `operation_status`, `creatives[]` with `ad_name`, `identity_type`, `identity_id`, `ad_format`, `video_id`, `ad_text`, `call_to_action`, `landing_page_url` | **`DISABLE`**; `ad_name` = campaign name + « — إعلان»; **`TT_USER`** only (Spark Ads; Custom Identity is refused for new accounts, §3.6); an identity from A4; `SINGLE_VIDEO`; a `video_id` from A5; ad text **≤ 100 characters, no emoji**; `LEARN_MORE`, `CONTACT_US`, `BOOK_NOW` or `CALL_NOW`; an `https` URL | §3.6; Create manual ads (2026-11-17); Enumerations, Call-to-action (2026-11-17) |
 | W4 | `GET /report/integrated/get/` | `advertiser_id`, `report_type`, `data_level`, `dimensions`, `metrics`, `start_date`, `end_date`, `page`, `page_size` | `BASIC`; `AUCTION_CAMPAIGN`; `["campaign_id","stat_time_day"]`; `["spend","impressions","clicks"]`; the last 30 days (Riyadh); pages of 1000. Every metric is a string; `spend` is SAR major units. | §3.8 |
 
 - **`BC_AUTH_TT` is not offered:** Create manual ads (2026-11-17) says `identity_authorized_bc_id` is "Required when identity_type is BC_AUTH_TT", and Wassel does not send it.
 - **`operation_status` on `/ad/create/`:** the adapter sends it at the top level (as reviewed in §3.6). The 2026-11-17 read lists it with the request fields ("The status of the ad when created … DISABLE"), but whether it may also sit inside each creative is NOT CONFIRMED. The adapter reads the echoed `creatives[0].operation_status`, and anything but `DISABLE` shows «تحتاج تحققاً» / "Needs checking".
 - **No turn-on:** `/campaign/status/update/` with `ENABLE` (§3.7) stays in the library; no route calls it. The screen shows a disabled «تشغيل» / "Turn on" with the reason (TikTok's payment answer, platform-applications.md T1).
-- **Typed ids (SPEC GAP):** `/identity/get/`, `/file/video/ad/upload/` and `/file/video/ad/search/` were not read, so the person types the linked TikTok account id and a video id that is already in the ad account's library.
+- **Picked, never typed:** the identity and the video come from A4 and A5; one choice is chosen for the person. Before W1 the route reads both lists again and refuses (`creative_not_found`, nothing sent) an id TikTok no longer lists. With none listed, the form says to link a TikTok account for Spark Ads, or upload a video, in TikTok Ads Manager first. Uploading from Wassel (`/file/video/ad/upload/`) is not built.
 
 ### 5.3 Egress (exact)
 
 `permitsTikTokAdsSetup` (`src/lib/isolation/tiktokSnapchatAds.ts`) admits only A2 (while advertiser authorization
-is on) and A3 with exactly its two query keys (while either TikTok switch is on), on the production host. W1–W4
+is on), A3 with exactly its two query keys (while either TikTok switch is on), and A4–A5 with exactly the query keys
+above (while the campaigns switch is on), on the production host. W1–W4
 pass the existing `permitsAdPlatform` paths and the registry account check, and the route's adapter permit also
 requires the campaigns switch.
 

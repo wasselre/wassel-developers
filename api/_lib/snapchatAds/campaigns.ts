@@ -9,7 +9,7 @@ import { permitsAdPlatform } from '../../../src/lib/isolation/adPlatforms.js';
 import { snapchatCampaignsEnabled } from '../../../src/lib/isolation/tiktokSnapchatAds.js';
 import { AdRouteError, EXTERNAL_ID, readableCampaign, riyadhDay } from '../adRoutes/http.js';
 import { addedAccounts, draftCampaigns, storeDailyNumbers, TURN_ON_UNAVAILABLE } from '../adRoutes/view.js';
-import { snapchatAccountResolver, snapchatLogin, type SnapchatFetchOptions } from './accounts.js';
+import { snapchatAccountResolver, snapchatCreativeChoices, snapchatLogin, type SnapchatFetchOptions } from './accounts.js';
 
 /** WEB_VIEW calls to action from Snap's creative-type mapping (read 2026-11-17) that suit a property page. */
 export const SNAPCHAT_CALLS_TO_ACTION = ['VIEW', 'MORE', 'BOOK_NOW', 'REQUEST_QUOTE'] as const;
@@ -46,7 +46,7 @@ function adapterFor(db: SupabaseClient, options: SnapchatCampaignOptions): AdsAd
   }));
   return options.adapter ?? createSnapchatAdsAdapter({
     enabled, permit, resolveAccount: snapchatAccountResolver(db, options),
-    // SPEC GAP: the Public Profiles an ad account may use (Sharing Policies) were not read; Snap checks the typed id.
+    // The route has already matched the profile against the organization's listed Public Profiles (snapchat.md S4).
     permitProfile: async profileId => EXTERNAL_ID.test(profileId),
     ...(options.transport ? { transport: options.transport } : {}),
   });
@@ -71,6 +71,11 @@ export async function createPausedSnapchatCampaign(
   const account = (await addedAccounts(db, 'snapchat')).find(row => row.id === input.ad_account_id);
   if (!account || !account.connected) throw new AdRouteError(409, 'account_not_connected');
   if (account.currency !== 'SAR' && !account.test_account) throw new AdRouteError(409, 'currency_not_sar');
+  // The video and Public Profile must be ones Snap lists for this account now; nothing typed by hand is sent.
+  const choices = await snapchatCreativeChoices(db, input.ad_account_id, options);
+  if (!choices.media.some(item => item.id === input.top_snap_media_id) || !choices.profiles.some(item => item.id === input.profile_id)) {
+    throw new AdRouteError(409, 'creative_not_found');
+  }
   let result;
   try {
     result = await adapterFor(db, options).createPaused({

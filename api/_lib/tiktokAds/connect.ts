@@ -68,7 +68,7 @@ export interface TikTokFetchOptions {
   permit?: (url: URL, method: string) => boolean;
 }
 
-async function tiktokJson(url: URL, init: RequestInit, options: TikTokFetchOptions, failure: string): Promise<Record<string, unknown>> {
+export async function tiktokJson(url: URL, init: RequestInit, options: TikTokFetchOptions, failure: string): Promise<Record<string, unknown>> {
   const env = options.env ?? process.env;
   const permit = options.permit ?? ((candidate: URL, method: string) => permitsTikTokAdsSetup(candidate, method, env));
   if (!permit(url, init.method ?? 'GET')) throw new TikTokAdsError(503, 'egress_refused');
@@ -127,7 +127,7 @@ export interface TikTokCallbackDependencies extends TikTokFetchOptions {
   moduleGate?: (key: string) => Promise<ModuleGateResult>;
 }
 
-function back(origin: string, result: { connected?: number; error?: string }): Response {
+export function tiktokCallbackRedirect(origin: string, result: { connected?: number; error?: string }): Response {
   const url = new URL('/m/campaigns', origin);
   if (result.connected !== undefined) url.searchParams.set('tiktok_ads', 'connected');
   if (result.connected !== undefined) url.searchParams.set('tiktok_ads_count', String(result.connected));
@@ -143,32 +143,32 @@ function back(origin: string, result: { connected?: number; error?: string }): R
 export async function tiktokAdvertiserCallback(req: Request, deps: TikTokCallbackDependencies): Promise<Response> {
   const env = deps.env ?? process.env;
   const { origin, service } = deps;
-  if (!tiktokAdvertiserAuthEnabled(env)) return back(origin, { error: 'tiktok_auth_disabled' });
+  if (!tiktokAdvertiserAuthEnabled(env)) return tiktokCallbackRedirect(origin, { error: 'tiktok_auth_disabled' });
   const gate = await (deps.moduleGate ?? requireModule)('paid_ads');
-  if (!gate.ok) return back(origin, { error: gate.status === 403 ? 'module_not_in_plan' : 'module_state_unavailable' });
+  if (!gate.ok) return tiktokCallbackRedirect(origin, { error: gate.status === 403 ? 'module_not_in_plan' : 'module_state_unavailable' });
   const url = new URL(req.url);
   const serialized = url.searchParams.get('state') ?? '';
-  if (!serialized || url.searchParams.getAll('state').length !== 1) return back(origin, { error: 'invalid_state' });
+  if (!serialized || url.searchParams.getAll('state').length !== 1) return tiktokCallbackRedirect(origin, { error: 'invalid_state' });
   let state: ConnectStatePayload;
   try {
     state = await verifyConnectState(serialized, deps.secret, { origin, platform: TIKTOK_ADS_CONNECT_PLATFORM });
   } catch (error) {
-    return back(origin, { error: error instanceof ConnectStateError ? error.code : 'invalid_state' });
+    return tiktokCallbackRedirect(origin, { error: error instanceof ConnectStateError ? error.code : 'invalid_state' });
   }
   const { data: nonceUsed, error: nonceError } = await service.rpc('app_connect_nonce_use', {
     p_nonce: state.nonce, p_expires_at: new Date(state.exp * 1000).toISOString(),
   });
-  if (nonceError) return back(origin, { error: 'nonce_check_failed' });
-  if (nonceUsed !== true) return back(origin, { error: 'replayed_nonce' });
-  if (url.searchParams.get('error')) return back(origin, { error: 'access_denied' });
+  if (nonceError) return tiktokCallbackRedirect(origin, { error: 'nonce_check_failed' });
+  if (nonceUsed !== true) return tiktokCallbackRedirect(origin, { error: 'replayed_nonce' });
+  if (url.searchParams.get('error')) return tiktokCallbackRedirect(origin, { error: 'access_denied' });
   const authCode = url.searchParams.get('auth_code') ?? '';
-  if (!authCode || authCode.length > 8192 || url.searchParams.getAll('auth_code').length !== 1) return back(origin, { error: 'missing_code' });
+  if (!authCode || authCode.length > 8192 || url.searchParams.getAll('auth_code').length !== 1) return tiktokCallbackRedirect(origin, { error: 'missing_code' });
 
   try {
     const exchanged = await exchangeTikTokAuthCode(authCode, deps);
-    if (!exchanged.advertiserIds.length) return back(origin, { error: 'no_advertisers' });
+    if (!exchanged.advertiserIds.length) return tiktokCallbackRedirect(origin, { error: 'no_advertisers' });
     const advertisers = await readTikTokAdvertisers(exchanged.token, exchanged.advertiserIds, deps);
-    if (!advertisers.length) return back(origin, { error: 'no_advertisers' });
+    if (!advertisers.length) return tiktokCallbackRedirect(origin, { error: 'no_advertisers' });
     for (const advertiser of advertisers) {
       const connectionId = await upsertConnection(service, {
         platform: 'tiktok', kind: 'ad_account', externalId: advertiser.advertiserId, displayName: advertiser.name,
@@ -180,9 +180,9 @@ export async function tiktokAdvertiserCallback(req: Request, deps: TikTokCallbac
       }, { onConflict: 'platform,external_id' });
       if (error) throw new TikTokAdsError(503, 'connection_store_failed');
     }
-    return back(origin, { connected: advertisers.length });
+    return tiktokCallbackRedirect(origin, { connected: advertisers.length });
   } catch (error) {
-    if (error instanceof Error && error.message.includes('managed_row_protected')) return back(origin, { error: 'managed_business' });
-    return back(origin, { error: error instanceof TikTokAdsError ? error.code : 'connection_store_failed' });
+    if (error instanceof Error && error.message.includes('managed_row_protected')) return tiktokCallbackRedirect(origin, { error: 'managed_business' });
+    return tiktokCallbackRedirect(origin, { error: error instanceof TikTokAdsError ? error.code : 'connection_store_failed' });
   }
 }

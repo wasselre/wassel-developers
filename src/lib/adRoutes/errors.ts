@@ -19,6 +19,7 @@ function refusals(platform: AdRoutePlatform): Record<string, Pair> {
     ad_account_not_found: ['لم يعد حساب الإعلانات هذا ضمن حساباتك في سناب شات. حدّث القائمة.', 'This ad account is no longer among your Snapchat accounts. Refresh the list.'],
     account_not_connected: [`حساب إعلانات ${ar} هذا غير متصل. أعد ربطه ثم حاول مرة أخرى.`, `This ${en} ad account is not connected. Reconnect it, then try again.`],
     currency_not_sar: [`حساب إعلانات ${ar} هذا ليس بالريال السعودي. اختر حساباً عملته SAR.`, `This ${en} ad account is not in Saudi riyals. Choose an account whose currency is SAR.`],
+    creative_not_found: [`لم يعد الحساب أو الفيديو المختار ضمن ما تعرضه ${ar}. أعد تحميل الاختيارات ثم اختر مرة أخرى؛ لم يُرسل شيء.`, `The chosen account or video is no longer among what ${en} lists. Reload the choices and choose again; nothing was sent.`],
     tiktok_not_sent: ['لم تُرسل الحملة إلى تيك توك: بعض بياناتها لا تقبلها المنصة. راجع الحقول ثم أعد المحاولة.', 'Nothing was sent to TikTok: some details are not accepted. Review the fields and try again.'],
     snapchat_not_sent: ['لم تُرسل الحملة إلى سناب شات: بعض بياناتها لا تقبلها المنصة. راجع الحقول ثم أعد المحاولة.', 'Nothing was sent to Snapchat: some details are not accepted. Review the fields and try again.'],
     report_unavailable: [`تعذر قراءة أرقام ${ar} الآن. لم يتغير شيء؛ أعد المحاولة.`, `${en}'s numbers could not be read now. Nothing changed; try again.`],

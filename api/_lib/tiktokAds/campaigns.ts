@@ -3,18 +3,18 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createTikTokAdsAdapter } from '../ads/adapters/tiktok.js';
 import { AdapterNotEnabled, type AdsAdapter } from '../ads/adapters/types.js';
-import type { AdPlatformPermit, DirectTransport } from '../ads/adapters/direct.js';
+import { registryAdAccount, type AdPlatformPermit, type DirectTransport } from '../ads/adapters/direct.js';
 import { createSocialConnectionRequest, permitsSocialAccount } from '../socialConnections/index.js';
 import { permitsAdPlatform } from '../../../src/lib/isolation/adPlatforms.js';
 import { tiktokAdvertiserAuthEnabled, tiktokCampaignsEnabled } from '../../../src/lib/isolation/tiktokSnapchatAds.js';
 import { AdRouteError, readableCampaign, riyadhDay } from '../adRoutes/http.js';
 import { addedAccounts, draftCampaigns, storeDailyNumbers, TURN_ON_UNAVAILABLE } from '../adRoutes/view.js';
+import { TIKTOK_ADS_API, tiktokJson, TikTokAdsError, type TikTokFetchOptions } from './connect.js';
 
 /** Location ids from TikTok's "Location IDs" appendix (read 2026-11-17): Saudi Arabia and its largest regions. */
 export const TIKTOK_LOCATIONS = ['102358', '108411', '104514', '108241', '109224', '108933', '108179'] as const;
 /** Call-to-action values from TikTok's enumeration appendix (read 2026-11-17) that suit a property landing page. */
 export const TIKTOK_CALLS_TO_ACTION = ['LEARN_MORE', 'CONTACT_US', 'BOOK_NOW', 'CALL_NOW'] as const;
-export const TIKTOK_MINIMUM_BUDGET = 50;
 
 export interface CreateTikTokCampaignInput {
   campaign_id: string;
@@ -31,6 +31,10 @@ export interface CreateTikTokCampaignInput {
 }
 
 export interface TikTokCampaignOptions {
+  fetch?: typeof fetch;
+  env?: TikTokFetchOptions['env'];
+  setupPermit?: TikTokFetchOptions['permit'];
+  token?: (db: SupabaseClient, advertiserId: string) => Promise<string>;
   enabled?: () => boolean;
   adapter?: AdsAdapter;
   transport?: DirectTransport;
@@ -56,6 +60,58 @@ async function sarAdvertiser(db: SupabaseClient, advertiserId: string) {
   return account;
 }
 
+export interface TikTokIdentityChoice { id: string; display_name: string; username: string | null }
+export interface TikTokVideoChoice { id: string; name: string; duration: number | null }
+
+function text(value: unknown, maximum: number): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim().slice(0, maximum) : null;
+}
+const ID = /^[A-Za-z0-9_-]{1,100}$/;
+
+/**
+ * The linked TikTok accounts (Spark identities, TT_USER) and the ad account's videos the form offers
+ * (tiktok.md §5.2 A4–A5): GET /identity/get/ and GET /file/video/ad/search/, first 100 of each.
+ */
+export async function tiktokCreativeChoices(db: SupabaseClient, advertiserId: string, options: TikTokCampaignOptions = {}) {
+  if (!(options.enabled ?? (() => tiktokCampaignsEnabled()))()) throw new AdRouteError(503, 'tiktok_campaigns_disabled');
+  const account = (await addedAccounts(db, 'tiktok')).find(row => row.id === advertiserId);
+  if (!account || !account.connected) throw new AdRouteError(409, 'account_not_connected');
+  let token: string;
+  try {
+    token = await (options.token ?? (async (client, id) => (await registryAdAccount('tiktok', id, { db: client })).token))(db, advertiserId);
+  } catch {
+    throw new AdRouteError(409, 'account_not_connected');
+  }
+  const read = async (path: string, query: Record<string, string>) => {
+    const url = new URL(`${TIKTOK_ADS_API}${path}`);
+    for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
+    try {
+      return await tiktokJson(url, { method: 'GET', headers: { 'Access-Token': token } }, { fetch: options.fetch, env: options.env, permit: options.setupPermit }, 'tiktok_unavailable');
+    } catch (error) {
+      throw new AdRouteError(error instanceof TikTokAdsError && error.code === 'egress_refused' ? 503 : 502, error instanceof TikTokAdsError ? error.code : 'tiktok_unavailable');
+    }
+  };
+  const [identityData, videoData] = await Promise.all([
+    read('/identity/get/', { advertiser_id: advertiserId, identity_type: 'TT_USER', page: '1', page_size: '100' }),
+    read('/file/video/ad/search/', { advertiser_id: advertiserId, page: '1', page_size: '100' }),
+  ]);
+  const identities: TikTokIdentityChoice[] = (Array.isArray(identityData.identity_list) ? identityData.identity_list : []).flatMap(value => {
+    const item = value as Record<string, unknown>;
+    const id = typeof item.identity_id === 'string' && ID.test(item.identity_id) ? item.identity_id : null;
+    // Get the identity list (read 2026-11-17): only AVAILABLE accounts, and never a GPPPA account (no Spark Ads).
+    if (!id || item.identity_type !== 'TT_USER' || (item.available_status !== undefined && item.available_status !== 'AVAILABLE') || item.is_gpppa === true) return [];
+    return [{ id, display_name: text(item.display_name, 200) ?? text(item.username, 200) ?? id, username: text(item.username, 200) }];
+  });
+  const videos: TikTokVideoChoice[] = (Array.isArray(videoData.list) ? videoData.list : []).flatMap(value => {
+    const item = value as Record<string, unknown>;
+    const id = typeof item.video_id === 'string' && ID.test(item.video_id) ? item.video_id : null;
+    if (!id || item.displayable === false) return [];
+    const duration = typeof item.duration === 'number' && Number.isFinite(item.duration) ? Math.round(item.duration) : null;
+    return [{ id, name: text(item.file_name, 200) ?? id, duration }];
+  });
+  return { identities, videos };
+}
+
 export async function tiktokAdsView(db: SupabaseClient, options: TikTokCampaignOptions = {}) {
   const now = (options.now ?? Date.now)();
   return {
@@ -73,6 +129,11 @@ export async function createPausedTikTokCampaign(
   if (!(options.enabled ?? (() => tiktokCampaignsEnabled()))()) throw new AdRouteError(503, 'tiktok_campaigns_disabled');
   const name = await readableCampaign(caller, input.campaign_id);
   await sarAdvertiser(db, input.advertiser_id);
+  // The identity and video must be ones TikTok lists for this advertiser now; nothing typed by hand is sent.
+  const choices = await tiktokCreativeChoices(db, input.advertiser_id, options);
+  if (!choices.identities.some(item => item.id === input.identity_id) || !choices.videos.some(item => item.id === input.video_id)) {
+    throw new AdRouteError(409, 'creative_not_found');
+  }
   let result;
   try {
     result = await adapterFor(db, options).createPaused({

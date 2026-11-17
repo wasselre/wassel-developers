@@ -106,19 +106,18 @@ describe('the writer names no company', () => {
         "\"Turning on is not available yet: it waits for Snap's answer on payment and its approval of Wassel. The campaign stays paused and spends nothing.\"",
         "`${enName} refused part of this campaign. Wassel will not send it again; review it in ${enName}'s ads manager.`",
         "`${enName} did not confirm every part was created paused. Check it in ${enName}'s ads manager; Wassel will not send a duplicate.`",
+        "'There is no campaign in Wassel yet. Create one first with \"New campaign\" on this page.'",
       ],
       'src/pages/Marketing/paidAds/TikTokCampaigns.tsx': [
         "'Choose a Wassel campaign.'",
         "'TikTok did not confirm every part. Wassel will not send a duplicate; see its status in the table.'",
         "'Wassel campaign'",
-        "\"A video already in the ad account's library. Uploading from Wassel is not available yet.\"",
       ],
       'src/pages/Marketing/paidAds/SnapchatCampaigns.tsx': [
         "'Choose a Wassel campaign.'",
         "'Snapchat did not confirm every part. Wassel will not send a duplicate; see its status in the table.'",
         "'Wassel campaign'",
         "'The bid limit Wassel sends to Snapchat, from 0.01 to 500.'",
-        "\"A video uploaded to the ad account's media. Uploading from Wassel is not available yet.\"",
       ],
     };
     for (const file of sources(join(root, dir))) {

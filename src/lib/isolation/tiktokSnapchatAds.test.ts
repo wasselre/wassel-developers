@@ -65,6 +65,23 @@ describe('B14 set-up egress shapes (switches on)', () => {
     expect(tiktok('https://business-api.tiktok.com/open_api/v1.3/oauth2/advertiser/get/?app_id=1&secret=2')).toBe(false);
   });
 
+  it('allows the creative pickers only with exactly their documented query keys', () => {
+    expect(tiktok('https://business-api.tiktok.com/open_api/v1.3/identity/get/?advertiser_id=1&identity_type=TT_USER&page=1&page_size=100')).toBe(true);
+    expect(tiktok('https://business-api.tiktok.com/open_api/v1.3/identity/get/?advertiser_id=1&identity_type=CUSTOMIZED_USER&page=1&page_size=100')).toBe(false);
+    expect(tiktok('https://business-api.tiktok.com/open_api/v1.3/identity/get/?advertiser_id=1&page=1&page_size=100')).toBe(false);
+    expect(tiktok('https://business-api.tiktok.com/open_api/v1.3/file/video/ad/search/?advertiser_id=1&page=1&page_size=100')).toBe(true);
+    expect(tiktok('https://business-api.tiktok.com/open_api/v1.3/file/video/ad/search/?advertiser_id=1&page=1&page_size=100&filtering=%7B%7D')).toBe(false);
+    expect(tiktok('https://business-api.tiktok.com/open_api/v1.3/file/video/ad/upload/', 'POST')).toBe(false);
+    const authOnly = { ...on, tiktok: { advertiserAuthEnabled: true, campaignsEnabled: false } };
+    expect(permitsTikTokAdsSetup(new URL('https://business-api.tiktok.com/open_api/v1.3/file/video/ad/search/?advertiser_id=1&page=1&page_size=100'), 'GET', env, authOnly, ads)).toBe(false);
+    expect(snap('https://adsapi.snapchat.com/v1/adaccounts/acct_1/media?type=VIDEO')).toBe(true);
+    expect(snap('https://adsapi.snapchat.com/v1/adaccounts/acct_1/media')).toBe(false);
+    expect(snap('https://adsapi.snapchat.com/v1/adaccounts/acct_1/media?type=IMAGE')).toBe(false);
+    expect(snap('https://businessapi.snapchat.com/v1/organizations/org_1/public_profiles?limit=50')).toBe(true);
+    expect(snap('https://businessapi.snapchat.com/v1/organizations/org_1/public_profiles?limit=50&cursor=x')).toBe(false);
+    expect(snap('https://businessapi.snapchat.com/v1/public_profiles/p1/stories')).toBe(false);
+  });
+
   it('closes the token exchange when only campaigns are on, but keeps the advertiser read', () => {
     const campaignsOnly = { ...on, tiktok: { advertiserAuthEnabled: false, campaignsEnabled: true } };
     expect(permitsTikTokAdsSetup(new URL('https://business-api.tiktok.com/open_api/v1.3/oauth2/access_token/'), 'POST', env, campaignsOnly, ads)).toBe(false);

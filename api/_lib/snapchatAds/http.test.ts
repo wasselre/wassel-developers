@@ -12,7 +12,7 @@ const createBody = {
 
 function fixture() {
   const functions = {
-    view: vi.fn(async () => ({ campaigns: [] })), available: vi.fn(async () => ({ accounts: [] })),
+    view: vi.fn(async () => ({ campaigns: [] })), creative: vi.fn(async () => ({ media: [], profiles: [], profiles_readable: true })), available: vi.fn(async () => ({ accounts: [] })),
     addAccount: vi.fn(async () => ({ id: 'a' })), create: vi.fn(async () => ({ state: 'confirmed', external_id: '1' })), sync: vi.fn(async () => ({ days: 0 })),
   };
   const authorize = vi.fn(async () => {});
@@ -36,6 +36,7 @@ describe('Snapchat ads HTTP', () => {
       [post({ action: 'sync', external_id: 'camp_1' }), [['marketing', 'campaigns.view']]],
       [new Request('https://app.invalid/api/snapchat-ads?view=available'), [['marketing', 'marketing.connections_manage']]],
       [new Request('https://app.invalid/api/snapchat-ads?view=campaigns'), [['marketing', 'campaigns.view']]],
+      [new Request('https://app.invalid/api/snapchat-ads?view=creative&ad_account_id=acct_1'), [['marketing', 'campaigns.push']]],
     ];
     for (const [request, needs] of cases) {
       const f = fixture();

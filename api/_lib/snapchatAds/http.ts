@@ -8,7 +8,7 @@ import { snapchatCampaignsEnabled } from '../../../src/lib/isolation/tiktokSnapc
 import {
   AdRouteError, amount, exact, externalId, httpsLink, invalid, jsonBody, nodeHandler as toNode, NO_STORE, schedule, text, UUID,
 } from '../adRoutes/http.js';
-import { addSnapchatAdAccount, availableSnapchatAccounts } from './accounts.js';
+import { addSnapchatAdAccount, availableSnapchatAccounts, snapchatCreativeChoices } from './accounts.js';
 import {
   createPausedSnapchatCampaign, SNAPCHAT_CALLS_TO_ACTION, SNAPCHAT_MINIMUM_BUDGET, snapchatAdsView, syncSnapchatCampaign,
   type CreateSnapchatCampaignInput,
@@ -19,13 +19,14 @@ const PUSH: Need[] = [['marketing', 'campaigns.push']];
 const CONNECT: Need[] = [['marketing', 'marketing.connections_manage']];
 /** No turn-on action exists: it waits for Snap's payment answer and allowlist (S2). */
 const NEEDS: Record<string, Need[]> = { add_account: CONNECT, create_paused: PUSH, sync: VIEW };
-const VIEWS: Record<string, Need[]> = { campaigns: VIEW, available: CONNECT };
+const VIEWS: Record<string, Need[]> = { campaigns: VIEW, available: CONNECT, creative: PUSH };
 
 export function snapchatRouteActions(db: SupabaseClient, caller: SupabaseClient, actorId: string) {
   return {
     view: () => snapchatAdsView(db),
     available: async () => ({ accounts: (await availableSnapchatAccounts(db)).accounts }),
     addAccount: (id: string) => addSnapchatAdAccount(db, actorId, id),
+    creative: (id: string) => snapchatCreativeChoices(db, id),
     create: (input: CreateSnapchatCampaignInput) => createPausedSnapchatCampaign(db, caller, actorId, input),
     sync: (id: string) => syncSnapchatCampaign(db, id),
   };
@@ -70,14 +71,18 @@ export async function snapchatAdsHttp(req: Request, dependencies: Partial<typeof
     const action = parsed?.action;
     const view = url.searchParams.get('view') ?? '';
     if (req.method === 'GET') {
-      if ([...url.searchParams.keys()].some(key => key !== 'view') || url.searchParams.getAll('view').length !== 1 || !VIEWS[view]) invalid();
+      const keys = view === 'creative' ? ['view', 'ad_account_id'] : ['view'];
+      if (![...url.searchParams.keys()].every(key => keys.includes(key)) || keys.some(key => url.searchParams.getAll(key).length !== 1) || !VIEWS[view]) invalid();
     } else if (url.search || typeof action !== 'string' || !NEEDS[action]) invalid();
     const user = await deps.verify(req);
     await deps.authorize(req, req.method === 'POST' ? NEEDS[action as string]! : VIEWS[view]!);
     const gate = await deps.module();
     if (!gate.ok) return reply({ error: moduleRefusalMessage(gate), code: gate.code }, gate.status);
     const actions = deps.actions(deps.database(), deps.caller(req), user.userId);
-    if (req.method === 'GET') return reply(view === 'available' ? await actions.available() : await actions.view());
+    if (req.method === 'GET') {
+      if (view === 'creative') return reply(await actions.creative(externalId(url.searchParams.get('ad_account_id'))));
+      return reply(view === 'available' ? await actions.available() : await actions.view());
+    }
     if (action === 'create_paused') return reply(await actions.create(createInput(parsed!, deps.now())));
     if (action === 'add_account') {
       exact(parsed!, ['action', 'ad_account_id']);

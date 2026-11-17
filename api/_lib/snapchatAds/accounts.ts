@@ -7,6 +7,7 @@ import { permitsSnapchatAdsSetup } from '../../../src/lib/isolation/tiktokSnapch
 import { AdRouteError, EXTERNAL_ID } from '../adRoutes/http.js';
 
 export const SNAPCHAT_ADS_API = 'https://adsapi.snapchat.com/v1';
+export const SNAPCHAT_BUSINESS_API = 'https://businessapi.snapchat.com/v1';
 
 export interface SnapchatAvailableAccount {
   id: string;
@@ -15,6 +16,7 @@ export interface SnapchatAvailableAccount {
   timezone: string | null;
   status: string | null;
   organization_name: string | null;
+  organization_id: string | null;
   roles: string[];
   added: boolean;
 }
@@ -90,6 +92,7 @@ export async function availableSnapchatAccounts(db: SupabaseClient, options: Sna
         id, name: text(account.name, 200) ?? id,
         currency: typeof account.currency === 'string' && /^[A-Z]{3}$/.test(account.currency) ? account.currency : null,
         timezone: text(account.timezone, 64), status: text(account.status, 64), organization_name: text(organization.name, 200),
+        organization_id: typeof organization.id === 'string' && EXTERNAL_ID.test(organization.id) ? organization.id : null,
         roles: Array.isArray(account.roles) ? account.roles.filter((role): role is string => typeof role === 'string').slice(0, 10) : [],
         added: addedIds.has(id),
       });
@@ -117,11 +120,55 @@ export async function addSnapchatAdAccount(db: SupabaseClient, actorId: string, 
     platform: 'snapchat', external_id: adAccountId, connection_id: loginId, name: text(account.name, 200) ?? listed.name,
     currency: typeof account.currency === 'string' && /^[A-Z]{3}$/.test(account.currency) ? account.currency : listed.currency,
     timezone: text(account.timezone, 64) ?? listed.timezone, status: text(account.status, 64) ?? listed.status,
-    test_account: account.test === true, organization_name: listed.organization_name, added_by: actorId,
+    test_account: account.test === true, organization_name: listed.organization_name, organization_id: listed.organization_id, added_by: actorId,
   };
   const { error } = await db.from('app_ad_platform_accounts').upsert(row, { onConflict: 'platform,external_id' });
   if (error) throw new AdRouteError(503, 'accounts_unavailable');
   return { id: adAccountId, name: row.name, currency: row.currency, test_account: row.test_account };
+}
+
+export interface SnapchatMediaChoice { id: string; name: string }
+export interface SnapchatProfileChoice { id: string; display_name: string }
+
+/**
+ * The videos and Public Profiles the form offers (snapchat.md §5.1 S3–S4): GET /v1/adaccounts/{id}/media?type=VIDEO
+ * (READY videos only) and GET businessapi /v1/organizations/{organization_id}/public_profiles?limit=50. A refused
+ * profile list (the Public Profile API may need Snap's approval first) is reported, never guessed.
+ */
+export async function snapchatCreativeChoices(db: SupabaseClient, adAccountId: string, options: SnapchatFetchOptions = {}) {
+  const { data, error } = await db.from('app_ad_platform_accounts').select('external_id,connection_id,organization_id')
+    .eq('platform', 'snapchat').eq('external_id', adAccountId).maybeSingle();
+  if (error) throw new AdRouteError(503, 'accounts_unavailable');
+  if (!data) throw new AdRouteError(409, 'account_not_connected');
+  const token = await loginToken(db, data.connection_id as string, options);
+  const mediaUrl = new URL(`${SNAPCHAT_ADS_API}/adaccounts/${adAccountId}/media`);
+  mediaUrl.searchParams.set('type', 'VIDEO');
+  const mediaBody = await snapGet(mediaUrl, token, options);
+  const media: SnapchatMediaChoice[] = (Array.isArray(mediaBody.media) ? mediaBody.media : []).flatMap(entry => {
+    const item = record(record(entry).media);
+    const id = typeof item.id === 'string' && EXTERNAL_ID.test(item.id) ? item.id : null;
+    if (!id || item.type !== 'VIDEO' || item.media_status !== 'READY') return [];
+    return [{ id, name: text(item.name, 200) ?? text(item.file_name, 200) ?? id }];
+  });
+  let profiles: SnapchatProfileChoice[] = [];
+  let profilesReadable = false;
+  const organizationId = typeof data.organization_id === 'string' ? data.organization_id : null;
+  if (organizationId) {
+    const profileUrl = new URL(`${SNAPCHAT_BUSINESS_API}/organizations/${organizationId}/public_profiles`);
+    profileUrl.searchParams.set('limit', '50');
+    try {
+      const body = await snapGet(profileUrl, token, options);
+      profiles = (Array.isArray(body.public_profiles) ? body.public_profiles : []).flatMap(entry => {
+        const item = record(record(entry).public_profile);
+        const id = typeof item.id === 'string' && EXTERNAL_ID.test(item.id) ? item.id : null;
+        return id ? [{ id, display_name: text(item.display_name, 200) ?? id }] : [];
+      });
+      profilesReadable = true;
+    } catch (cause) {
+      if (cause instanceof AdRouteError && cause.code === 'egress_refused') throw cause;
+    }
+  }
+  return { media, profiles, profiles_readable: profilesReadable };
 }
 
 /** The adapter's account: an added ad account, with its login's current token (renewed when near expiry). */

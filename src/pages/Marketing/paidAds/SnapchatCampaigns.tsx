@@ -6,6 +6,7 @@ import { serviceOn } from '@/lib/services';
 import type { WorkspaceData } from '@/lib/marketingOS/app';
 import {
   AdRouteRequestError, snapchatAdsApi, type AdAccount, type SnapchatAdsApi, type SnapchatAdsView, type SnapchatAvailableAccount,
+  type SnapchatCreativeChoices,
 } from '@/lib/adRoutes/client';
 import { adRouteErrorText } from '@/lib/adRoutes/errors';
 import { ErrorNotice, useStudio } from '../StudioWorkspace';
@@ -13,7 +14,7 @@ import { Field, Modal } from '../StudioForms';
 import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
-import { AccountLines, PausedCampaignsTable, turnOnReason } from './PausedCampaigns';
+import { AccountLines, accountLabel, NoCampaignsReason, PausedCampaignsTable, turnOnReason } from './PausedCampaigns';
 import { httpsOk, riyadhWallTime } from './TikTokCampaigns';
 
 /** WEB_VIEW calls to action from Snap's creative-type mapping (read 2026-11-17); the server accepts these only. */
@@ -23,7 +24,6 @@ const CALLS: { value: string; ar: string; en: string }[] = [
   { value: 'BOOK_NOW', ar: 'احجز الآن', en: 'Book now' },
   { value: 'REQUEST_QUOTE', ar: 'اطلب عرض سعر', en: 'Request a quote' },
 ];
-const ID = /^[A-Za-z0-9_-]{1,100}$/;
 const usable = (account: AdAccount) => account.connected && (account.currency === 'SAR' || account.test_account);
 
 export default function SnapchatCampaigns({ api = snapchatAdsApi }: { api?: SnapchatAdsApi }) {
@@ -127,7 +127,7 @@ function AddAccount({ api, onClose, onAdded }: { api: Pick<SnapchatAdsApi, 'avai
     {!accounts && !error && <div className="app-loading" role="status">{s.text('جارٍ قراءة الحسابات من سناب شات…', 'Reading accounts from Snapchat…')}</div>}
     {accounts && accounts.length === 0 && <p className="app-muted">{s.text('لا يصل حساب سناب شات المتصل إلى أي حساب إعلانات.', 'The connected Snapchat login reaches no ad account.')}</p>}
     {accounts && accounts.length > 0 && <ul className="app-list">{accounts.map(account => <li key={account.id}>
-      <strong><bdi>{account.name}</bdi></strong>{account.organization_name && <>{' · '}<bdi>{account.organization_name}</bdi></>}
+      <strong><bdi>{accountLabel(account, accounts)}</bdi></strong>{account.organization_name && <>{' · '}<bdi>{account.organization_name}</bdi></>}
       {' · '}<bdi dir="ltr">{account.currency ?? '—'}</bdi>{' '}
       {account.added ? <span className="app-muted">{s.text('مضاف', 'Added')}</span>
         : <button className="app-btn" disabled={Boolean(busy)} onClick={() => void add(account)}>{busy === account.id ? s.text('جارٍ الإضافة…', 'Adding…') : s.text('إضافة', 'Add')}</button>}
@@ -140,7 +140,7 @@ type Key = 'campaign' | 'account' | 'budget' | 'start' | 'end' | 'bid' | 'media'
 function SnapchatCampaignForm({ campaigns, accounts, api, onClose, onCreated }: {
   campaigns: WorkspaceData['campaigns'];
   accounts: AdAccount[];
-  api: Pick<SnapchatAdsApi, 'create'>;
+  api: Pick<SnapchatAdsApi, 'create' | 'creative'>;
   onClose: () => void;
   onCreated: (message: string) => Promise<void>;
 }) {
@@ -160,6 +160,25 @@ function SnapchatCampaignForm({ campaigns, accounts, api, onClose, onCreated }: 
   const [error, setError] = useState<unknown>(null);
   const [errors, setErrors] = useState<Partial<Record<Key, string>>>({});
   const account = accounts.find(item => item.id === accountId);
+  const [choices, setChoices] = useState<SnapchatCreativeChoices | null>(null);
+  const [choicesError, setChoicesError] = useState<unknown>(null);
+  const [reload, setReload] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setChoices(null);
+    setChoicesError(null);
+    setMedia('');
+    setProfile('');
+    if (!accountId) return;
+    api.creative(accountId).then(result => {
+      if (!live) return;
+      setChoices(result);
+      // One choice is chosen for the person.
+      if (result.media.length === 1) setMedia(result.media[0]!.id);
+      if (result.profiles.length === 1) setProfile(result.profiles[0]!.id);
+    }).catch(cause => { if (live) setChoicesError(cause); });
+    return () => { live = false; };
+  }, [api, accountId, reload]);
   const currency = account?.currency ?? 'SAR';
   const unit = s.ar && currency === 'SAR' ? 'ر.س' : currency;
 
@@ -175,9 +194,9 @@ function SnapchatCampaignForm({ campaigns, accounts, api, onClose, onCreated }: 
     if (!startTime) next.start = s.text('أدخل وقت بداية صحيحاً.', 'Enter a valid start time.');
     if (!endTime) next.end = s.text('أدخل وقت نهاية صحيحاً.', 'Enter a valid end time.');
     else if (startTime && startTime >= endTime) next.end = s.text('يجب أن تكون النهاية بعد البداية.', 'The end must follow the start.');
-    if (!ID.test(media.trim())) next.media = s.text('أدخل معرّف الفيديو المرفوع إلى حساب الإعلانات.', 'Enter the id of the video uploaded to the ad account.');
+    if (!choices?.media.some(item => item.id === media)) next.media = s.text('اختر فيديو من وسائط حساب الإعلانات.', "Choose a video from the ad account's media.");
     if (!headline.trim() || headline.trim().length > 34) next.headline = s.text('أدخل عنواناً حتى 34 حرفاً.', 'Enter a headline of up to 34 characters.');
-    if (!ID.test(profile.trim())) next.profile = s.text('أدخل معرّف الملف العام في سناب شات.', 'Enter the Snapchat Public Profile id.');
+    if (!choices?.profiles.some(item => item.id === profile)) next.profile = s.text('اختر الملف العام الذي يظهر الإعلان باسمه.', 'Choose the Public Profile the ad shows as.');
     if (!httpsOk(url)) next.url = s.text('أدخل رابط HTTPS عاماً لصفحة الهبوط.', 'Enter a public HTTPS landing-page URL.');
     setErrors(next);
     if (Object.keys(next).length || !startTime || !endTime) return;
@@ -185,7 +204,7 @@ function SnapchatCampaignForm({ campaigns, accounts, api, onClose, onCreated }: 
     try {
       const result = await api.create({
         campaign_id: campaignId, ad_account_id: accountId, lifetime_budget: amount, start_date_time: startTime, end_date_time: endTime,
-        bid: bidAmount, top_snap_media_id: media.trim(), headline: headline.trim(), profile_id: profile.trim(), call_to_action: call, url,
+        bid: bidAmount, top_snap_media_id: media, headline: headline.trim(), profile_id: profile, call_to_action: call, url,
       });
       await onCreated(result.state === 'confirmed'
         ? s.text('أُنشئت حملة سناب شات متوقفة. لم يبدأ أي إنفاق.', 'The Snapchat campaign was created paused. No spending has started.')
@@ -198,6 +217,7 @@ function SnapchatCampaignForm({ campaigns, accounts, api, onClose, onCreated }: 
 
   return <Modal wide title={s.text('حملة سناب شات جديدة', 'New Snapchat campaign')} onClose={onClose} footer={<>
     <button className="app-btn" onClick={onClose}>{s.text('إلغاء', 'Cancel')}</button>
+    {!campaigns.length && <NoCampaignsReason />}
     <button type="submit" form="snapchat-campaign-form" className="app-btn primary" disabled={busy || !campaigns.length}>{busy ? s.text('جارٍ الإنشاء…', 'Creating…') : s.text('أنشئها متوقفة', 'Create paused')}</button>
   </>}>
     <p className="app-notice">{s.text('تُنشأ الحملة ومجموعة الإعلانات والإعلان متوقفة، لجمهور في السعودية من عمر 18 فأكثر. لا يبدأ أي إنفاق، والتشغيل غير متاح بعد.', 'The campaign, ad squad and ad are created paused, for people in Saudi Arabia aged 18 and over. No spending starts, and turning on is not available yet.')}</p>
@@ -209,7 +229,7 @@ function SnapchatCampaignForm({ campaigns, accounts, api, onClose, onCreated }: 
           options={campaigns.map(campaign => ({ value: campaign.id, label: campaign.name }))} onChange={setCampaignId}
           placeholder={s.text('اختر حملة', 'Choose a campaign')} />{errors.campaign && <small role="alert">{errors.campaign}</small>}</div>
         <div className="app-field full"><SearchPicker label={s.text('حساب إعلانات سناب شات', 'Snapchat ad account')} value={accountId}
-          options={accounts.map(item => ({ value: item.id, label: `${item.name} (${item.currency ?? '—'})` }))} onChange={setAccountId}
+          options={accounts.map(item => ({ value: item.id, label: accountLabel(item, accounts) }))} onChange={setAccountId}
           placeholder={s.text('اختر حساباً', 'Choose an account')} />{errors.account && <small role="alert">{errors.account}</small>}</div>
         <Field label={s.text(`الميزانية الكاملة (${unit})`, `Lifetime budget (${unit})`)} hint={s.text('الحد الأدنى 20.', 'Minimum 20.')} error={errors.budget}>
           <input required aria-label={s.text('الميزانية الكاملة', 'Lifetime budget')} type="number" min="20" step="0.01" inputMode="decimal" value={budget} onChange={event => setBudget(event.target.value)} /></Field>
@@ -217,10 +237,8 @@ function SnapchatCampaignForm({ campaigns, accounts, api, onClose, onCreated }: 
           <input required aria-label={s.text('أعلى مزايدة', 'Maximum bid')} type="number" min="0.01" max="500" step="0.01" inputMode="decimal" value={bid} onChange={event => setBid(event.target.value)} /></Field>
         <div className="app-field"><DateTimePicker label={s.text('البداية (بتوقيت الرياض)', 'Start (Riyadh time)')} value={start} onChange={setStart} from="00:00" to="23:45" step={15} />{errors.start && <small role="alert">{errors.start}</small>}</div>
         <div className="app-field"><DateTimePicker label={s.text('النهاية (بتوقيت الرياض)', 'End (Riyadh time)')} value={end} onChange={setEnd} from="00:00" to="23:45" step={15} />{errors.end && <small role="alert">{errors.end}</small>}</div>
-        <Field label={s.text('معرّف الفيديو', 'Video id')} hint={s.text('فيديو مرفوع إلى وسائط حساب الإعلانات. الرفع من وصل غير متاح بعد.', "A video uploaded to the ad account's media. Uploading from Wassel is not available yet.")} error={errors.media}>
-          <input required dir="ltr" aria-label={s.text('معرّف الفيديو', 'Video id')} value={media} onChange={event => setMedia(event.target.value)} /></Field>
-        <Field label={s.text('معرّف الملف العام', 'Public Profile id')} hint={s.text('الملف العام الذي يظهر الإعلان باسمه.', 'The Public Profile the ad shows as.')} error={errors.profile}>
-          <input required dir="ltr" aria-label={s.text('معرّف الملف العام', 'Public Profile id')} value={profile} onChange={event => setProfile(event.target.value)} /></Field>
+        <SnapPickers accountChosen={Boolean(accountId)} choices={choices} error={choicesError} onReload={() => setReload(value => value + 1)}
+          media={media} setMedia={setMedia} profile={profile} setProfile={setProfile} errors={errors} />
         <Field full label={s.text('العنوان', 'Headline')} hint={`${headline.trim().length}/34`} error={errors.headline}>
           <input required aria-label={s.text('العنوان', 'Headline')} value={headline} onChange={event => setHeadline(event.target.value)} /></Field>
         <Field full label={s.text('زر الإجراء', 'Call to action')}><ChoiceButtons label={s.text('زر الإجراء', 'Call to action')} value={call}
@@ -230,4 +248,36 @@ function SnapchatCampaignForm({ campaigns, accounts, api, onClose, onCreated }: 
       </div>
     </form>
   </Modal>;
+}
+
+function SnapPickers({ accountChosen, choices, error, onReload, media, setMedia, profile, setProfile, errors }: {
+  accountChosen: boolean;
+  choices: SnapchatCreativeChoices | null;
+  error: unknown;
+  onReload: () => void;
+  media: string;
+  setMedia: (value: string) => void;
+  profile: string;
+  setProfile: (value: string) => void;
+  errors: Partial<Record<Key, string>>;
+}) {
+  const s = useStudio();
+  const reload = <button type="button" className="app-btn" onClick={onReload}>{s.text('إعادة التحميل', 'Reload')}</button>;
+  if (!accountChosen) return <p className="app-field full app-muted">{s.text('اختر حساب الإعلانات لعرض فيديوهاته وملفاته العامة.', 'Choose the ad account to see its videos and Public Profiles.')}</p>;
+  if (error) return <div className="app-field full"><ErrorNotice error={adRouteErrorText(error, s.ar, 'snapchat')} />{reload}</div>;
+  if (!choices) return <div className="app-field full app-loading" role="status">{s.text('جارٍ قراءة الفيديوهات والملفات العامة من سناب شات…', 'Reading videos and Public Profiles from Snapchat…')}</div>;
+  return <>
+    <div className="app-field full">{choices.media.length
+      ? <SearchPicker label={s.text('الفيديو', 'Video')} value={media} options={choices.media.map(item => ({ value: item.id, label: item.name }))}
+        onChange={setMedia} placeholder={s.text('اختر فيديو', 'Choose a video')} />
+      : <p className="app-notice">{s.text('لا يوجد فيديو جاهز في وسائط حساب الإعلانات. ارفع فيديو عمودياً في Snap Ads Manager أولاً، ثم أعد التحميل. ', "The ad account's media has no ready video. Upload a vertical video in Snap Ads Manager first, then reload. ")}{reload}</p>}
+      {errors.media && <small role="alert">{errors.media}</small>}</div>
+    <div className="app-field full">{choices.profiles.length
+      ? <SearchPicker label={s.text('الملف العام الذي يظهر الإعلان باسمه', 'Public Profile the ad shows as')} value={profile}
+        options={choices.profiles.map(item => ({ value: item.id, label: item.display_name }))} onChange={setProfile} placeholder={s.text('اختر ملفاً', 'Choose a profile')} />
+      : <p className="app-notice">{choices.profiles_readable
+        ? s.text('لا يوجد ملف عام في مؤسسة حساب الإعلانات. أنشئ ملفاً عاماً في Snap Business Manager أولاً، ثم أعد التحميل. ', "The ad account's organization has no Public Profile. Create one in Snap Business Manager first, then reload. ")
+        : s.text('لم تسمح سناب شات بقراءة الملفات العامة بعد (قد تحتاج موافقتها أولاً). لا يمكن إنشاء الإعلان دون ملف عام. ', 'Snapchat has not allowed reading Public Profiles yet (its approval may be needed first). The ad cannot be created without one. ')}{reload}</p>}
+      {errors.profile && <small role="alert">{errors.profile}</small>}</div>
+  </>;
 }

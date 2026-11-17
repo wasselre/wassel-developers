@@ -2,15 +2,15 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SnapchatAdsApi, SnapchatAdsView } from '@/lib/adRoutes/client';
+import type { SnapchatAdsApi, SnapchatAdsView, SnapchatCreativeChoices } from '@/lib/adRoutes/client';
 
-const flags = vi.hoisted(() => ({ enabled: true, ar: true, can: true }));
+const flags = vi.hoisted(() => ({ enabled: true, ar: true, can: true, campaigns: true }));
 vi.mock('@/lib/services', () => ({ serviceOn: (path: string) => path === '/api/snapchat-ads' ? flags.enabled : true }));
 vi.mock('@/lib/access/useAccess', () => ({ useHas: () => flags.can }));
 vi.mock('../StudioWorkspace', () => ({
   useStudio: () => ({
     ar: flags.ar, text: (arabic: string, english: string) => flags.ar ? arabic : english, project: '', href: (path: string) => path,
-    data: { campaigns: [{ id: '00000000-0000-4000-8000-000000000001', name: 'حملة وصل التجريبية', project_id: null }] },
+    data: { campaigns: flags.campaigns ? [{ id: '00000000-0000-4000-8000-000000000001', name: 'حملة وصل التجريبية', project_id: null }] : [] },
   }),
   ErrorNotice: ({ error }: { error: string | null }) => error ? <div role="alert">{error}</div> : null,
   Status: ({ children }: { children: ReactNode }) => <span>{children}</span>,
@@ -43,9 +43,14 @@ const view = (patch: Partial<SnapchatAdsView> = {}): SnapchatAdsView => ({
   turn_on: { available: false, reason: 'payment_answer_pending' },
   ...patch,
 });
-function api(data = view()): SnapchatAdsApi {
+const oneEach: SnapchatCreativeChoices = {
+  media: [{ id: 'a7bee653-1865-41cf-8cee-8ab85a205837', name: 'Media A - Video' }],
+  profiles: [{ id: 'c0ea278b-0449-4369-88d6-636e5d925f70', display_name: 'ARBIZ Test' }],
+  profiles_readable: true,
+};
+function api(data = view(), choices: SnapchatCreativeChoices = oneEach): SnapchatAdsApi {
   return {
-    view: vi.fn(async () => data),
+    view: vi.fn(async () => data), creative: vi.fn(async () => choices),
     available: vi.fn(async () => ({ accounts: [
       { id: 'acct_live', name: 'Live account', currency: 'SAR', timezone: 'Asia/Riyadh', status: 'ACTIVE', organization_name: 'Client Org', roles: ['admin'], added: false },
       { id: ACCOUNT, name: 'Pied piper Test Account', currency: 'USD', timezone: null, status: 'ACTIVE', organization_name: 'Hooli Inc', roles: ['admin'], added: true },
@@ -69,7 +74,7 @@ async function type(renderer: ReactTestRenderer, label: string, value: string) {
   await act(async () => { input(renderer, label).props.onChange({ target: { value } }); });
 }
 
-beforeEach(() => { flags.enabled = true; flags.ar = true; flags.can = true; });
+beforeEach(() => { flags.enabled = true; flags.ar = true; flags.can = true; flags.campaigns = true; });
 
 describe('Your Snapchat campaigns', () => {
   it('shows nothing and calls nothing while the route is off', async () => {
@@ -123,8 +128,8 @@ describe('Your Snapchat campaigns', () => {
     await type(renderer, 'أعلى مزايدة', '0.5');
     await type(renderer, 'البداية (بتوقيت الرياض)', '2099-11-20T09:00');
     await type(renderer, 'النهاية (بتوقيت الرياض)', '2099-11-30T18:00');
-    await type(renderer, 'معرّف الفيديو', 'a7bee653-1865-41cf-8cee-8ab85a205837');
-    await type(renderer, 'معرّف الملف العام', 'c0ea278b-0449-4369-88d6-636e5d925f70');
+    expect(input(renderer, 'الفيديو').props.value).toBe('a7bee653-1865-41cf-8cee-8ab85a205837');
+    expect(input(renderer, 'الملف العام الذي يظهر الإعلان باسمه').props.value).toBe('c0ea278b-0449-4369-88d6-636e5d925f70');
     await type(renderer, 'العنوان', 'Homes in Riyadh');
     await type(renderer, 'رابط صفحة الهبوط (HTTPS)', 'https://example.com/p');
     await act(async () => { renderer.root.findByProps({ id: 'snapchat-campaign-form' }).props.onSubmit({ preventDefault() {} }); });
@@ -135,5 +140,32 @@ describe('Your Snapchat campaigns', () => {
       call_to_action: 'VIEW', url: 'https://example.com/p',
     });
     expect(all(renderer)).toContain('أُنشئت حملة سناب شات متوقفة. لم يبدأ أي إنفاق.');
+  });
+
+  it('tags test-account drafts in the table and puts the waiting line under Turn on', async () => {
+    const renderer = await render(api());
+    const row = renderer.root.find(node => node.type === 'tr' && textOf(node as unknown as Node).includes('حملة المشروع'));
+    expect(textOf(row as unknown as Node)).toContain('حساب تجريبي');
+    expect(textOf(row as unknown as Node)).toContain('ينتظر رد سناب شات');
+    expect(all(renderer)).not.toContain(ACCOUNT);
+  });
+
+  it('says what to do when Snap lists no ready video or no Public Profile, with reload', async () => {
+    const renderer = await render(api(view(), { media: [], profiles: [], profiles_readable: false }));
+    await act(async () => { button(renderer, 'حملة سناب شات جديدة').props.onClick(); });
+    const text = all(renderer);
+    expect(text).toContain('ارفع فيديو عمودياً في Snap Ads Manager أولاً');
+    expect(text).toContain('لم تسمح سناب شات بقراءة الملفات العامة بعد');
+    const empty = await render(api(view(), { media: oneEach.media, profiles: [], profiles_readable: true }));
+    await act(async () => { button(empty, 'حملة سناب شات جديدة').props.onClick(); });
+    expect(all(empty)).toContain('أنشئ ملفاً عاماً في Snap Business Manager أولاً');
+  });
+
+  it('says why Create paused is off when there is no Wassel campaign', async () => {
+    flags.campaigns = false;
+    const renderer = await render(api());
+    await act(async () => { button(renderer, 'حملة سناب شات جديدة').props.onClick(); });
+    expect(button(renderer, 'أنشئها متوقفة').props.disabled).toBe(true);
+    expect(all(renderer)).toContain('لا توجد حملة في وصل بعد.');
   });
 });

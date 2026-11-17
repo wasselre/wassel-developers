@@ -11,7 +11,7 @@ import {
 } from '../adRoutes/http.js';
 import { startTikTokAdvertiserAuth, TikTokAdsError } from './connect.js';
 import {
-  createPausedTikTokCampaign, syncTikTokCampaign, TIKTOK_CALLS_TO_ACTION, TIKTOK_LOCATIONS, TIKTOK_MINIMUM_BUDGET,
+  createPausedTikTokCampaign, syncTikTokCampaign, TIKTOK_CALLS_TO_ACTION, TIKTOK_LOCATIONS, tiktokCreativeChoices,
   tiktokAdsView, type CreateTikTokCampaignInput,
 } from './campaigns.js';
 
@@ -24,6 +24,7 @@ const NEEDS: Record<string, Need[]> = { connect_start: CONNECT, create_paused: P
 export function tiktokRouteActions(db: SupabaseClient, caller: SupabaseClient, actorId: string) {
   return {
     view: () => tiktokAdsView(db),
+    creative: (advertiserId: string) => tiktokCreativeChoices(db, advertiserId),
     connectStart: () => startTikTokAdvertiserAuth(actorId, process.env, deploymentOrigin()),
     create: (input: CreateTikTokCampaignInput) => createPausedTikTokCampaign(db, caller, actorId, input),
     sync: (id: string) => syncTikTokCampaign(db, id),
@@ -52,7 +53,8 @@ export function createInput(body: Record<string, unknown>, now: number): CreateT
   if (/\p{Extended_Pictographic}/u.test(adText)) invalid();
   return {
     campaign_id: body.campaign_id, advertiser_id: externalId(body.advertiser_id),
-    lifetime_budget: amount(body.lifetime_budget, TIKTOK_MINIMUM_BUDGET), start: times.start, end: times.end,
+    // tiktok.md §3.9: no documented lifetime minimum, so TikTok's own refusal decides anything above zero.
+    lifetime_budget: amount(body.lifetime_budget, 0.01), start: times.start, end: times.end,
     location_id: body.location_id as CreateTikTokCampaignInput['location_id'],
     identity_id: externalId(body.identity_id), video_id: externalId(body.video_id), ad_text: adText,
     call_to_action: body.call_to_action as CreateTikTokCampaignInput['call_to_action'], landing_page_url: httpsLink(body.landing_page_url),
@@ -68,16 +70,18 @@ export async function tiktokAdsHttp(req: Request, dependencies: Partial<typeof d
     const url = new URL(req.url);
     const parsed = req.method === 'POST' ? await jsonBody(req) : null;
     const action = parsed?.action;
+    const view = url.searchParams.get('view');
     if (req.method === 'GET') {
-      if ([...url.searchParams.keys()].some(key => key !== 'view') || url.searchParams.getAll('view').length !== 1
-        || url.searchParams.get('view') !== 'campaigns') invalid();
+      const keys = view === 'creative' ? ['view', 'advertiser_id'] : ['view'];
+      if (![...url.searchParams.keys()].every(key => keys.includes(key)) || keys.some(key => url.searchParams.getAll(key).length !== 1)
+        || !['campaigns', 'creative'].includes(view ?? '')) invalid();
     } else if (url.search || typeof action !== 'string' || !NEEDS[action]) invalid();
     const user = await deps.verify(req);
-    await deps.authorize(req, req.method === 'POST' ? NEEDS[action as string]! : VIEW);
+    await deps.authorize(req, req.method === 'POST' ? NEEDS[action as string]! : view === 'creative' ? PUSH : VIEW);
     const gate = await deps.module();
     if (!gate.ok) return reply({ error: moduleRefusalMessage(gate), code: gate.code }, gate.status);
     const actions = deps.actions(deps.database(), deps.caller(req), user.userId);
-    if (req.method === 'GET') return reply(await actions.view());
+    if (req.method === 'GET') return reply(view === 'creative' ? await actions.creative(externalId(url.searchParams.get('advertiser_id'))) : await actions.view());
     if (action === 'connect_start') {
       exact(parsed!, ['action']);
       return reply({ url: await actions.connectStart() });

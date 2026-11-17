@@ -11,7 +11,7 @@ const createBody = {
 
 function fixture() {
   const functions = {
-    view: vi.fn(async () => ({ campaigns: [] })), connectStart: vi.fn(async () => 'https://business-api.tiktok.com/portal/auth?state=s'),
+    view: vi.fn(async () => ({ campaigns: [] })), creative: vi.fn(async () => ({ identities: [], videos: [] })), connectStart: vi.fn(async () => 'https://business-api.tiktok.com/portal/auth?state=s'),
     create: vi.fn(async () => ({ state: 'confirmed', external_id: '1' })), sync: vi.fn(async () => ({ days: 1 })),
   };
   const authorize = vi.fn(async () => {});
@@ -57,7 +57,7 @@ describe('TikTok ads HTTP', () => {
     await tiktokAdsHttp(post(createBody), f.deps);
     expect(f.functions.create).toHaveBeenCalledWith(expect.objectContaining({ start: '2026-11-20T06:00:00.000Z', end: '2026-11-30T15:00:00.000Z', location_id: '108411' }));
     const bad: Record<string, unknown>[] = [
-      { ...createBody, lifetime_budget: 49.99 }, { ...createBody, lifetime_budget: 50.001 }, { ...createBody, location_id: '999' },
+      { ...createBody, lifetime_budget: 0 }, { ...createBody, lifetime_budget: 50.001 }, { ...createBody, location_id: '999' },
       { ...createBody, call_to_action: 'SHOP_NOW' }, { ...createBody, ad_text: 'x'.repeat(101) }, { ...createBody, ad_text: 'شقق 🏠' },
       { ...createBody, landing_page_url: 'http://example.com' }, { ...createBody, end_date_time: '2026-11-10 09:00:00' },
       { ...createBody, identity_type: 'CUSTOMIZED_USER' }, { ...createBody, operation_status: 'ENABLE' },
@@ -76,9 +76,15 @@ describe('TikTok ads HTTP', () => {
     expect((await tiktokAdsHttp(post({ action: 'connect_start', redirect: 'x' }), fixture().deps)).status).toBe(400);
   });
 
-  it('serves only the campaigns view', async () => {
+  it('serves the campaigns view and, for campaigns.push, the creative choices of one advertiser', async () => {
     const f = fixture();
     expect((await tiktokAdsHttp(new Request('https://app.invalid/api/tiktok-ads?view=campaigns'), f.deps)).status).toBe(200);
+    const g = fixture();
+    expect((await tiktokAdsHttp(new Request('https://app.invalid/api/tiktok-ads?view=creative&advertiser_id=123456789'), g.deps)).status).toBe(200);
+    expect(g.authorize).toHaveBeenCalledWith(expect.any(Request), [['marketing', 'campaigns.push']]);
+    expect(g.functions.creative).toHaveBeenCalledWith('123456789');
+    expect((await tiktokAdsHttp(new Request('https://app.invalid/api/tiktok-ads?view=creative'), fixture().deps)).status).toBe(400);
+    expect((await tiktokAdsHttp(new Request('https://app.invalid/api/tiktok-ads?view=campaigns&advertiser_id=1'), fixture().deps)).status).toBe(400);
     expect((await tiktokAdsHttp(new Request('https://app.invalid/api/tiktok-ads?view=billing'), fixture().deps)).status).toBe(400);
   });
 });

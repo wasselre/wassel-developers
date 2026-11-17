@@ -81,9 +81,10 @@ function exactQuery(url: URL, keys: readonly string[]): boolean {
 }
 
 /**
- * The account set-up reads and the token exchange these routes add, exactly (tiktok.md "Ads writes" A1–A2):
- * POST `/open_api/v1.3/oauth2/access_token/` (advertiser authorization on) and GET `/open_api/v1.3/advertiser/info/`
- * with only `advertiser_ids` and `fields` (either TikTok switch on). Production host only: the sandbox lists neither.
+ * The account set-up reads and the token exchange these routes add, exactly (tiktok.md "Ads writes" A2–A5):
+ * POST `/open_api/v1.3/oauth2/access_token/` (advertiser authorization on), GET `/open_api/v1.3/advertiser/info/`
+ * with only `advertiser_ids` and `fields` (either TikTok switch on), and the creative pickers GET `/identity/get/`
+ * (TT_USER) and GET `/file/video/ad/search/` (campaigns on). Production host only.
  */
 export function permitsTikTokAdsSetup(
   url: URL,
@@ -100,12 +101,22 @@ export function permitsTikTokAdsSetup(
   if (verb === 'GET' && url.pathname === '/open_api/v1.3/advertiser/info/') {
     return exactQuery(url, ['advertiser_ids', 'fields']) && (tiktokAdvertiserAuthEnabled(env, config, ads) || tiktokCampaignsEnabled(env, config, ads));
   }
+  // A3–A4 (tiktok.md §5.2): the creative pickers, while the campaigns switch is on.
+  if (verb === 'GET' && url.pathname === '/open_api/v1.3/identity/get/') {
+    return exactQuery(url, ['advertiser_id', 'identity_type', 'page', 'page_size']) && url.searchParams.get('identity_type') === 'TT_USER'
+      && tiktokCampaignsEnabled(env, config, ads);
+  }
+  if (verb === 'GET' && url.pathname === '/open_api/v1.3/file/video/ad/search/') {
+    return exactQuery(url, ['advertiser_id', 'page', 'page_size']) && tiktokCampaignsEnabled(env, config, ads);
+  }
   return false;
 }
 
 /**
- * Snapchat ad-account reads (snapchat.md "Ads writes" S1–S2): GET `/v1/me/organizations?with_ad_accounts=true`
- * and GET `/v1/adaccounts/{id}` with no query, only while the Snapchat campaigns switch is on.
+ * Snapchat set-up reads (snapchat.md "Ads writes" S1–S4): GET `/v1/me/organizations?with_ad_accounts=true`,
+ * GET `/v1/adaccounts/{id}` with no query, GET `/v1/adaccounts/{id}/media?type=VIDEO`, and GET
+ * `businessapi.snapchat.com/v1/organizations/{id}/public_profiles?limit=50`, only while the Snapchat campaigns
+ * switch is on.
  */
 export function permitsSnapchatAdsSetup(
   url: URL,
@@ -114,8 +125,15 @@ export function permitsSnapchatAdsSetup(
   config: TikTokSnapchatAdsCapability = tiktokSnapchatAdsCapability,
   ads: PlatformAds = manifestAds(),
 ): boolean {
-  if (!clean(url) || url.origin !== 'https://adsapi.snapchat.com' || method.toUpperCase() !== 'GET') return false;
-  if (!snapchatCampaignsEnabled(env, config, ads)) return false;
+  if (!clean(url) || method.toUpperCase() !== 'GET' || !snapchatCampaignsEnabled(env, config, ads)) return false;
+  // S4 (snapchat.md §5.1): the Public Profiles of the ad account's organization, one page of 50.
+  if (url.origin === 'https://businessapi.snapchat.com') {
+    return /^\/v1\/organizations\/[A-Za-z0-9_-]{1,100}\/public_profiles$/.test(url.pathname)
+      && exactQuery(url, ['limit']) && url.searchParams.get('limit') === '50';
+  }
+  if (url.origin !== 'https://adsapi.snapchat.com') return false;
   if (url.pathname === '/v1/me/organizations') return exactQuery(url, ['with_ad_accounts']) && url.searchParams.get('with_ad_accounts') === 'true';
+  // S3: the ad account's videos.
+  if (/^\/v1\/adaccounts\/[A-Za-z0-9_-]{1,100}\/media$/.test(url.pathname)) return exactQuery(url, ['type']) && url.searchParams.get('type') === 'VIDEO';
   return /^\/v1\/adaccounts\/[A-Za-z0-9_-]{1,100}$/.test(url.pathname) && !url.search;
 }

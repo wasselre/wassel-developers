@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { DirectTransport, DirectTransportRequest } from '../ads/adapters/direct.js';
 import { fakeDb } from '../adRoutes/fakes.js';
-import { createPausedTikTokCampaign, syncTikTokCampaign, tiktokAdsView, type CreateTikTokCampaignInput } from './campaigns.js';
+import { createPausedTikTokCampaign, syncTikTokCampaign, tiktokAdsView, tiktokCreativeChoices, type CreateTikTokCampaignInput } from './campaigns.js';
 
 const CAMPAIGN = '00000000-0000-4000-8000-000000000001';
 const input: CreateTikTokCampaignInput = {
@@ -17,6 +17,20 @@ function world(currency = 'SAR') {
     mos_campaigns: [{ id: CAMPAIGN, name: 'حملة المشروع', archived_at: null }],
   }, { app_social_connection_permits: () => true, app_social_connection_token: () => 'long_term_token' });
 }
+
+const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+// "Get the identity list" and "Search for videos" (read 2026-11-17): the documented responses, with a second,
+// unavailable identity and a non-displayable video that must not be offered.
+const identities = { code: 0, message: 'OK', request_id: 'r', data: { page_info: { total_number: 2, page_size: 20, total_page: 1, page: 1 }, identity_list: [
+  { identity_type: 'TT_USER', identity_id: 'identity_synthetic', display_name: 'Riyadh Homes', username: 'riyadhhomes', available_status: 'AVAILABLE', is_gpppa: false },
+  { identity_type: 'TT_USER', identity_id: 'identity_private', display_name: 'Private', username: 'private', available_status: 'IS_PRIVATE_ACCOUNT', is_gpppa: false },
+] } };
+const videos = { message: 'OK', code: 0, data: { page_info: { total_number: 2, page: 1, page_size: 20, total_page: 1 }, list: [
+  { video_id: 'v10033g50000synthetic', file_name: 'project-tour.mp4', duration: 31.2, displayable: true, format: 'mp4' },
+  { video_id: 'v_hidden', file_name: 'hidden.mp4', duration: 10, displayable: false },
+] } };
+const creativeFetch = vi.fn(async (url: URL) => json(String(url).includes('/identity/get/') ? identities : videos));
+const reads = { fetch: creativeFetch as unknown as typeof fetch, setupPermit: () => true, token: async () => 'long_term_token' };
 
 /** Answers with the documented v1.3 response shapes (tiktok.md §3.4–3.8), echoing operation_status DISABLE. */
 function documented() {
@@ -49,7 +63,7 @@ describe('TikTok paused campaigns (tiktok.md Ads writes W1–W4)', () => {
   it('creates campaign → ad group → ad, each with operation_status DISABLE, on the client’s own advertiser', async () => {
     const { db, tables } = world();
     const { transport, requests } = documented();
-    const result = await createPausedTikTokCampaign(db, db, 'user-1', input, { enabled: () => true, transport, permit: async () => true });
+    const result = await createPausedTikTokCampaign(db, db, 'user-1', input, { enabled: () => true, transport, permit: async () => true, ...reads });
     expect(result).toEqual({ state: 'confirmed', external_id: '1800000000000001' });
     expect(requests.map(request => `${request.method} ${new URL(request.url).pathname}`)).toEqual([
       'POST /open_api/v1.3/campaign/create/', 'POST /open_api/v1.3/adgroup/create/', 'POST /open_api/v1.3/ad/create/',
@@ -77,23 +91,48 @@ describe('TikTok paused campaigns (tiktok.md Ads writes W1–W4)', () => {
   it('a second create of the same Wassel campaign sends nothing new', async () => {
     const { db } = world();
     const { transport, requests } = documented();
-    await createPausedTikTokCampaign(db, db, 'user-1', input, { enabled: () => true, transport, permit: async () => true });
-    await createPausedTikTokCampaign(db, db, 'user-1', input, { enabled: () => true, transport, permit: async () => true });
+    await createPausedTikTokCampaign(db, db, 'user-1', input, { enabled: () => true, transport, permit: async () => true, ...reads });
+    await createPausedTikTokCampaign(db, db, 'user-1', input, { enabled: () => true, transport, permit: async () => true, ...reads });
     expect(requests).toHaveLength(3);
+  });
+
+  it('offers only available TikTok accounts and displayable videos, read with exactly the documented queries', async () => {
+    const { db } = world();
+    creativeFetch.mockClear();
+    const choices = await tiktokCreativeChoices(db, '123456789', { enabled: () => true, ...reads });
+    expect(choices).toEqual({
+      identities: [{ id: 'identity_synthetic', display_name: 'Riyadh Homes', username: 'riyadhhomes' }],
+      videos: [{ id: 'v10033g50000synthetic', name: 'project-tour.mp4', duration: 31 }],
+    });
+    const urls = creativeFetch.mock.calls.map(call => new URL(String((call as unknown as [URL])[0])));
+    expect(urls.map(url => `${url.pathname}?${[...url.searchParams.keys()].join('&')}`).sort()).toEqual([
+      '/open_api/v1.3/file/video/ad/search/?advertiser_id&page&page_size', '/open_api/v1.3/identity/get/?advertiser_id&identity_type&page&page_size',
+    ]);
+    await expect(tiktokCreativeChoices(db, '123456789', reads)).rejects.toMatchObject({ code: 'tiktok_campaigns_disabled' });
+  });
+
+  it('refuses an identity or video TikTok does not list, before any create', async () => {
+    const { db } = world();
+    const { transport } = documented();
+    for (const patch of [{ identity_id: 'identity_private' }, { video_id: 'v_hidden' }]) {
+      await expect(createPausedTikTokCampaign(db, db, 'user-1', { ...input, ...patch }, { enabled: () => true, transport, permit: async () => true, ...reads }))
+        .rejects.toMatchObject({ code: 'creative_not_found' });
+    }
+    expect(transport).not.toHaveBeenCalled();
   });
 
   it('refuses an advertiser that is not in Saudi riyals before any request', async () => {
     const { db } = world('USD');
     const { transport } = documented();
-    await expect(createPausedTikTokCampaign(db, db, 'user-1', input, { enabled: () => true, transport, permit: async () => true })).rejects.toMatchObject({ code: 'currency_not_sar' });
+    await expect(createPausedTikTokCampaign(db, db, 'user-1', input, { enabled: () => true, transport, permit: async () => true, ...reads })).rejects.toMatchObject({ code: 'currency_not_sar' });
     expect(transport).not.toHaveBeenCalled();
   });
 
   it('reads the documented report and stores the days as TikTok gave them', async () => {
     const { db, tables } = world();
     const { transport, requests } = documented();
-    await createPausedTikTokCampaign(db, db, 'user-1', input, { enabled: () => true, transport, permit: async () => true });
-    const synced = await syncTikTokCampaign(db, '1800000000000001', { enabled: () => true, transport, permit: async () => true, now: () => Date.parse('2026-11-22T09:00:00Z') });
+    await createPausedTikTokCampaign(db, db, 'user-1', input, { enabled: () => true, transport, permit: async () => true, ...reads });
+    const synced = await syncTikTokCampaign(db, '1800000000000001', { enabled: () => true, transport, permit: async () => true, now: () => Date.parse('2026-11-22T09:00:00Z'), ...reads });
     expect(synced).toEqual({ days: 1 });
     const report = requests.at(-1)!;
     expect(report.method).toBe('GET');

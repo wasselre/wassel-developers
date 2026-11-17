@@ -23,7 +23,7 @@ describe('TikTok ads details', () => {
     expect(group?.body).toMatchObject({ budget: 100, operation_status: 'DISABLE' });
     expect(ad?.body).toMatchObject({ operation_status: 'DISABLE' });
     expect((ad?.body?.creatives as Array<Record<string, unknown>>)[0]).toMatchObject({ identity_type: 'TT_USER', identity_id: 'linked_synthetic' });
-    await expect(createTikTokAdsAdapter({ enabled: () => true }).createPaused(syntheticTikTokCampaign({ budget: 49.99 }), f.ctx)).rejects.toThrow(/50/);
+    await expect(createTikTokAdsAdapter({ enabled: () => true }).createPaused(syntheticTikTokCampaign({ budget: 49.999 }), f.ctx)).rejects.toThrow(/two decimal/);
     await expect(createTikTokAdsAdapter({ enabled: () => true }).createPaused(syntheticTikTokCampaign({ identity_type: 'AUTH_CODE' }), f.ctx)).rejects.toThrow(/Spark/);
   });
   it('bills before activation, pauses with operation_status, and reads string metrics', async () => {

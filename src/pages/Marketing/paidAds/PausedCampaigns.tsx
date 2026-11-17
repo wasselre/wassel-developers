@@ -17,6 +17,20 @@ export function turnOnReason(platform: AdRoutePlatform, ar: boolean): string {
     : "Turning on is not available yet: it waits for Snap's answer on payment and its approval of Wassel. The campaign stays paused and spends nothing.";
 }
 
+/** One quiet line under each disabled «تشغيل» / "Turn on" button. */
+export function turnOnShort(platform: AdRoutePlatform, ar: boolean): string {
+  return platform === 'tiktok' ? (ar ? 'ينتظر رد تيك توك' : 'Waiting for TikTok') : (ar ? 'ينتظر رد سناب شات' : 'Waiting for Snapchat');
+}
+
+/**
+ * An ad account as people read it: its name and currency, never the platform's raw id. When two accounts share a
+ * name, the last four characters of the id tell them apart («…3456»).
+ */
+export function accountLabel(account: Pick<AdAccount, 'id' | 'name' | 'currency'>, all: Pick<AdAccount, 'id' | 'name'>[]): string {
+  const twin = all.some(other => other.id !== account.id && other.name === account.name);
+  return [account.name, account.currency, twin ? `…${account.id.slice(-4)}` : null].filter(Boolean).join(' · ');
+}
+
 export function draftStatus(state: DraftState, ar: boolean): { label: string; tone: string } {
   if (state === 'paused') return { label: ar ? 'متوقفة' : 'Paused', tone: 'neutral' };
   if (state === 'refused') return { label: ar ? 'رُفض جزء منها' : 'Partly refused', tone: 'danger' };
@@ -35,13 +49,18 @@ function stateNote(platform: AdRoutePlatform, state: DraftState, ar: boolean): s
   return null;
 }
 
+/** Why «أنشئها متوقفة» / "Create paused" is off when the app has no campaign to attach the ad to. */
+export function NoCampaignsReason() {
+  const s = useStudio();
+  return <span className="app-muted" role="note">{s.text('لا توجد حملة في وصل بعد. أنشئ حملة أولاً من «حملة جديدة» في هذه الصفحة.', 'There is no campaign in Wassel yet. Create one first with "New campaign" on this page.')}</span>;
+}
+
 export function AccountLines({ accounts, platform }: { accounts: AdAccount[]; platform: AdRoutePlatform }) {
   const s = useStudio();
   if (!accounts.length) return null;
   return <ul className="app-list" aria-label={s.text(`حسابات إعلانات ${NAMES[platform][0]}`, `${NAMES[platform][1]} ad accounts`)}>
     {accounts.map(account => <li key={account.id}>
-      <strong><bdi>{account.name}</bdi></strong>{' · '}<bdi dir="ltr">{account.id}</bdi>
-      {account.currency && <>{' · '}<bdi dir="ltr">{account.currency}</bdi></>}{' '}
+      <strong><bdi>{accountLabel(account, accounts)}</bdi></strong>{' '}
       <Status tone={account.connected ? 'good' : 'attention'}>{account.connected ? s.text('متصل', 'Connected') : s.text('يحتاج إعادة ربط', 'Needs reconnecting')}</Status>
       {account.test_account && <>{' '}<Status tone="neutral">{s.text('حساب تجريبي لا يعرض إعلانات أبداً', 'Test account: never serves ads')}</Status></>}
     </li>)}
@@ -76,7 +95,8 @@ export function PausedCampaignsTable({ platform, campaigns, accounts, busy, canS
         const account = accounts.find(item => item.id === row.account_id);
         return <tr key={row.campaign_id}>
           <td className="app-title-cell" data-label={headers[0]}><Link to={s.href(`/m/campaigns/${row.campaign_id}`)}><bdi>{row.name}</bdi></Link></td>
-          <td data-label={headers[1]}><bdi>{account?.name ?? row.account_id ?? '—'}</bdi></td>
+          <td data-label={headers[1]}><bdi>{account ? accountLabel(account, accounts) : '—'}</bdi>
+            {account?.test_account && <>{' '}<Status tone="neutral">{s.text('حساب تجريبي', 'Test account')}</Status></>}</td>
           <td data-label={headers[2]}><Status tone={status.tone}>{status.label}</Status>{note && <span className="app-muted pa-status-note">{note}</span>}</td>
           <td data-label={headers[3]}><bdi>{f.money(row.lifetime_budget)}</bdi></td>
           <td data-label={headers[4]}><bdi>{row.days_read ? f.money(row.spend) : '—'}</bdi></td>
@@ -84,6 +104,7 @@ export function PausedCampaignsTable({ platform, campaigns, accounts, busy, canS
           <td data-label={headers[6]}>{row.days_read ? f.n(row.impressions) : '—'}</td>
           <td data-label={headers[7]}><div className="pa-actions">
             <button className="app-btn" disabled aria-describedby={reasonId}>{s.text('تشغيل', 'Turn on')}</button>
+            <span className="app-muted">{turnOnShort(platform, s.ar)}</span>
             {row.external_id && canSync && <button className="app-btn" disabled={Boolean(busy)} onClick={() => onSync(row.external_id!)}>
               <RefreshCw size={14} className={busy === `sync:${row.external_id}` ? 'app-spin' : ''} />{s.text('تحديث الأرقام', 'Update numbers')}
             </button>}

@@ -4,14 +4,14 @@ import { AlertCircle } from 'lucide-react';
 import { useHas } from '@/lib/access/useAccess';
 import { serviceOn } from '@/lib/services';
 import type { WorkspaceData } from '@/lib/marketingOS/app';
-import { AdRouteRequestError, tiktokAdsApi, type AdAccount, type TikTokAdsApi, type TikTokAdsView } from '@/lib/adRoutes/client';
+import { AdRouteRequestError, tiktokAdsApi, type AdAccount, type TikTokAdsApi, type TikTokAdsView, type TikTokCreativeChoices } from '@/lib/adRoutes/client';
 import { adRouteErrorText, tiktokCallbackErrorText } from '@/lib/adRoutes/errors';
 import { ErrorNotice, useStudio } from '../StudioWorkspace';
 import { Field, Modal } from '../StudioForms';
 import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
-import { AccountLines, PausedCampaignsTable, turnOnReason } from './PausedCampaigns';
+import { AccountLines, accountLabel, NoCampaignsReason, PausedCampaignsTable, turnOnReason } from './PausedCampaigns';
 
 /** TikTok's Location IDs appendix (read 2026-11-17); the server accepts these ids only. */
 const LOCATIONS: { value: string; ar: string; en: string }[] = [
@@ -29,7 +29,6 @@ const CALLS: { value: string; ar: string; en: string }[] = [
   { value: 'BOOK_NOW', ar: 'احجز الآن', en: 'Book now' },
   { value: 'CALL_NOW', ar: 'اتصل الآن', en: 'Call now' },
 ];
-const ID = /^[A-Za-z0-9_-]{1,100}$/;
 
 export function riyadhWallTime(value: string): string | null {
   const normalized = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value) ? `${value.replace('T', ' ')}:00`
@@ -56,8 +55,16 @@ export default function TikTokCampaigns({ api = tiktokAdsApi, open = openPage }:
   const enabled = serviceOn('/api/tiktok-ads');
   const canPush = useHas('marketing', 'campaigns.push');
   const canConnect = useHas('marketing', 'marketing.connections_manage');
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const [returned] = useState(() => ({ connected: params.get('tiktok_ads') === 'connected', count: Number(params.get('tiktok_ads_count') ?? 0), error: params.get('tiktok_ads_error') }));
+  // The return from TikTok's authorization is said once, then taken out of the address.
+  useEffect(() => {
+    const keys = ['tiktok_ads', 'tiktok_ads_count', 'tiktok_ads_error'];
+    if (!keys.some(key => params.has(key))) return;
+    const next = new URLSearchParams(params);
+    keys.forEach(key => next.delete(key));
+    setParams(next, { replace: true });
+  }, [params, setParams]);
   const [data, setData] = useState<TikTokAdsView | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState('');
@@ -142,10 +149,12 @@ export default function TikTokCampaigns({ api = tiktokAdsApi, open = openPage }:
 
 type Key = 'campaign' | 'account' | 'budget' | 'start' | 'end' | 'identity' | 'video' | 'text' | 'url';
 
+const duration = (seconds: number | null) => seconds === null ? '' : ` · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+
 function TikTokCampaignForm({ campaigns, accounts, api, onClose, onCreated }: {
   campaigns: WorkspaceData['campaigns'];
   accounts: AdAccount[];
-  api: Pick<TikTokAdsApi, 'create'>;
+  api: Pick<TikTokAdsApi, 'create' | 'creative'>;
   onClose: () => void;
   onCreated: (message: string) => Promise<void>;
 }) {
@@ -164,6 +173,25 @@ function TikTokCampaignForm({ campaigns, accounts, api, onClose, onCreated }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [errors, setErrors] = useState<Partial<Record<Key, string>>>({});
+  const [choices, setChoices] = useState<TikTokCreativeChoices | null>(null);
+  const [choicesError, setChoicesError] = useState<unknown>(null);
+  const [reload, setReload] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setChoices(null);
+    setChoicesError(null);
+    setIdentity('');
+    setVideo('');
+    if (!accountId) return;
+    api.creative(accountId).then(result => {
+      if (!live) return;
+      setChoices(result);
+      // One choice is chosen for the person.
+      if (result.identities.length === 1) setIdentity(result.identities[0]!.id);
+      if (result.videos.length === 1) setVideo(result.videos[0]!.id);
+    }).catch(cause => { if (live) setChoicesError(cause); });
+    return () => { live = false; };
+  }, [api, accountId, reload]);
 
   async function submit() {
     setError(null);
@@ -172,12 +200,12 @@ function TikTokCampaignForm({ campaigns, accounts, api, onClose, onCreated }: {
     const next: Partial<Record<Key, string>> = {};
     if (!campaigns.some(campaign => campaign.id === campaignId)) next.campaign = s.text('اختر حملة وصل.', 'Choose a Wassel campaign.');
     if (!accounts.some(account => account.id === accountId)) next.account = s.text('اختر حساب إعلانات تيك توك.', 'Choose a TikTok ad account.');
-    if (!/^\d+(?:\.\d{1,2})?$/.test(budget) || amount < 50) next.budget = s.text('أدخل 50 ر.س أو أكثر، بحد أقصى منزلتين عشريتين.', 'Enter SAR 50 or more, with at most two decimal places.');
+    if (!/^\d+(?:\.\d{1,2})?$/.test(budget) || !(amount > 0)) next.budget = s.text('أدخل ميزانية موجبة بحد أقصى منزلتين عشريتين.', 'Enter a positive budget with at most two decimal places.');
     if (!startTime) next.start = s.text('أدخل وقت بداية صحيحاً.', 'Enter a valid start time.');
     if (!endTime) next.end = s.text('أدخل وقت نهاية صحيحاً.', 'Enter a valid end time.');
     else if (startTime && startTime >= endTime) next.end = s.text('يجب أن تكون النهاية بعد البداية.', 'The end must follow the start.');
-    if (!ID.test(identity.trim())) next.identity = s.text('أدخل معرّف حساب تيك توك المرتبط (حروف لاتينية وأرقام).', 'Enter the linked TikTok account id (Latin letters and digits).');
-    if (!ID.test(video.trim())) next.video = s.text('أدخل معرّف الفيديو من مكتبة حساب الإعلانات.', "Enter the video id from the ad account's library.");
+    if (!choices?.identities.some(item => item.id === identity)) next.identity = s.text('اختر حساب تيك توك الذي يظهر الإعلان باسمه.', 'Choose the TikTok account the ad shows as.');
+    if (!choices?.videos.some(item => item.id === video)) next.video = s.text('اختر فيديو من مكتبة حساب الإعلانات.', "Choose a video from the ad account's library.");
     if (!adText.trim() || adText.trim().length > 100 || /\p{Extended_Pictographic}/u.test(adText)) next.text = s.text('أدخل نص إعلان حتى 100 حرف دون رموز تعبيرية.', 'Enter ad text of up to 100 characters with no emoji.');
     if (!httpsOk(url)) next.url = s.text('أدخل رابط HTTPS عاماً لصفحة الهبوط.', 'Enter a public HTTPS landing-page URL.');
     setErrors(next);
@@ -186,7 +214,7 @@ function TikTokCampaignForm({ campaigns, accounts, api, onClose, onCreated }: {
     try {
       const result = await api.create({
         campaign_id: campaignId, advertiser_id: accountId, lifetime_budget: amount, start_date_time: startTime, end_date_time: endTime,
-        location_id: location, identity_id: identity.trim(), video_id: video.trim(), ad_text: adText.trim(), call_to_action: call, landing_page_url: url,
+        location_id: location, identity_id: identity, video_id: video, ad_text: adText.trim(), call_to_action: call, landing_page_url: url,
       });
       await onCreated(result.state === 'confirmed'
         ? s.text('أُنشئت حملة تيك توك متوقفة. لم يبدأ أي إنفاق.', 'The TikTok campaign was created paused. No spending has started.')
@@ -199,6 +227,7 @@ function TikTokCampaignForm({ campaigns, accounts, api, onClose, onCreated }: {
 
   return <Modal wide title={s.text('حملة تيك توك جديدة', 'New TikTok campaign')} onClose={onClose} footer={<>
     <button className="app-btn" onClick={onClose}>{s.text('إلغاء', 'Cancel')}</button>
+    {!campaigns.length && <NoCampaignsReason />}
     <button type="submit" form="tiktok-campaign-form" className="app-btn primary" disabled={busy || !campaigns.length}>{busy ? s.text('جارٍ الإنشاء…', 'Creating…') : s.text('أنشئها متوقفة', 'Create paused')}</button>
   </>}>
     <p className="app-notice">{s.text('تُنشأ الحملة والمجموعة والإعلان متوقفة بهدف زيارات الموقع. لا يبدأ أي إنفاق، والتشغيل غير متاح بعد.', 'The campaign, ad group and ad are created paused, aimed at website visits. No spending starts, and turning on is not available yet.')}</p>
@@ -209,18 +238,16 @@ function TikTokCampaignForm({ campaigns, accounts, api, onClose, onCreated }: {
           options={campaigns.map(campaign => ({ value: campaign.id, label: campaign.name }))} onChange={setCampaignId}
           placeholder={s.text('اختر حملة', 'Choose a campaign')} />{errors.campaign && <small role="alert">{errors.campaign}</small>}</div>
         <div className="app-field full"><SearchPicker label={s.text('حساب إعلانات تيك توك', 'TikTok ad account')} value={accountId}
-          options={accounts.map(account => ({ value: account.id, label: `${account.name} (${account.id})` }))} onChange={setAccountId}
+          options={accounts.map(account => ({ value: account.id, label: accountLabel(account, accounts) }))} onChange={setAccountId}
           placeholder={s.text('اختر حساباً', 'Choose an account')} />{errors.account && <small role="alert">{errors.account}</small>}</div>
-        <Field label={s.text('الميزانية الكاملة (ر.س)', 'Lifetime budget (SAR)')} hint={s.text('الحد الأدنى 50 ر.س.', 'Minimum SAR 50.')} error={errors.budget}>
-          <input required aria-label={s.text('الميزانية الكاملة (ر.س)', 'Lifetime budget (SAR)')} type="number" min="50" step="0.01" inputMode="decimal" value={budget} onChange={event => setBudget(event.target.value)} /></Field>
+        <Field label={s.text('الميزانية الكاملة (ر.س)', 'Lifetime budget (SAR)')} hint={s.text('ترفض تيك توك الميزانية إن كانت أقل من حدها.', 'TikTok refuses a budget below its own minimum.')} error={errors.budget}>
+          <input required aria-label={s.text('الميزانية الكاملة (ر.س)', 'Lifetime budget (SAR)')} type="number" min="0.01" step="0.01" inputMode="decimal" value={budget} onChange={event => setBudget(event.target.value)} /></Field>
         <Field label={s.text('المنطقة', 'Region')}><ChoiceButtons label={s.text('المنطقة', 'Region')} value={location}
           options={LOCATIONS.map(item => ({ value: item.value, label: s.ar ? item.ar : item.en }))} onChange={setLocation} /></Field>
         <div className="app-field"><DateTimePicker label={s.text('البداية (بتوقيت الرياض)', 'Start (Riyadh time)')} value={start} onChange={setStart} from="00:00" to="23:45" step={15} />{errors.start && <small role="alert">{errors.start}</small>}</div>
         <div className="app-field"><DateTimePicker label={s.text('النهاية (بتوقيت الرياض)', 'End (Riyadh time)')} value={end} onChange={setEnd} from="00:00" to="23:45" step={15} />{errors.end && <small role="alert">{errors.end}</small>}</div>
-        <Field label={s.text('معرّف حساب تيك توك المرتبط', 'Linked TikTok account id')} hint={s.text('الحساب الذي يظهر الإعلان باسمه (إعلانات Spark). لا تقبل حسابات الإعلانات الجديدة الهوية المخصصة.', 'The account the ad shows as (Spark Ads). Custom identities are not allowed on new ad accounts.')} error={errors.identity}>
-          <input required dir="ltr" aria-label={s.text('معرّف حساب تيك توك المرتبط', 'Linked TikTok account id')} value={identity} onChange={event => setIdentity(event.target.value)} /></Field>
-        <Field label={s.text('معرّف الفيديو', 'Video id')} hint={s.text('فيديو موجود في مكتبة حساب الإعلانات. رفع الفيديو من وصل غير متاح بعد.', "A video already in the ad account's library. Uploading from Wassel is not available yet.")} error={errors.video}>
-          <input required dir="ltr" aria-label={s.text('معرّف الفيديو', 'Video id')} value={video} onChange={event => setVideo(event.target.value)} /></Field>
+        <CreativePickers accountChosen={Boolean(accountId)} choices={choices} error={choicesError} onReload={() => setReload(value => value + 1)}
+          identity={identity} setIdentity={setIdentity} video={video} setVideo={setVideo} errors={errors} />
         <Field full label={s.text('نص الإعلان', 'Ad text')} hint={`${adText.trim().length}/100`} error={errors.text}>
           <textarea required aria-label={s.text('نص الإعلان', 'Ad text')} rows={3} value={adText} onChange={event => setAdText(event.target.value)} /></Field>
         <Field full label={s.text('زر الإجراء', 'Call to action')}><ChoiceButtons label={s.text('زر الإجراء', 'Call to action')} value={call}
@@ -230,4 +257,36 @@ function TikTokCampaignForm({ campaigns, accounts, api, onClose, onCreated }: {
       </div>
     </form>
   </Modal>;
+}
+
+function CreativePickers({ accountChosen, choices, error, onReload, identity, setIdentity, video, setVideo, errors }: {
+  accountChosen: boolean;
+  choices: TikTokCreativeChoices | null;
+  error: unknown;
+  onReload: () => void;
+  identity: string;
+  setIdentity: (value: string) => void;
+  video: string;
+  setVideo: (value: string) => void;
+  errors: Partial<Record<Key, string>>;
+}) {
+  const s = useStudio();
+  const reload = <button type="button" className="app-btn" onClick={onReload}>{s.text('إعادة التحميل', 'Reload')}</button>;
+  if (!accountChosen) return <p className="app-field full app-muted">{s.text('اختر حساب الإعلانات لعرض حسابات تيك توك والفيديوهات.', 'Choose the ad account to see its TikTok accounts and videos.')}</p>;
+  if (error) return <div className="app-field full"><ErrorNotice error={adRouteErrorText(error, s.ar, 'tiktok')} />{reload}</div>;
+  if (!choices) return <div className="app-field full app-loading" role="status">{s.text('جارٍ قراءة حسابات تيك توك والفيديوهات…', 'Reading TikTok accounts and videos…')}</div>;
+  return <>
+    <div className="app-field full">{choices.identities.length
+      ? <SearchPicker label={s.text('حساب تيك توك الذي يظهر الإعلان باسمه', 'TikTok account the ad shows as')} value={identity}
+        options={choices.identities.map(item => ({ value: item.id, label: item.username ? `${item.display_name} (@${item.username})` : item.display_name }))}
+        onChange={setIdentity} placeholder={s.text('اختر حساباً', 'Choose an account')} />
+      : <p className="app-notice">{s.text('لا يوجد حساب تيك توك مرتبط بحساب الإعلانات هذا. اربط حساب تيك توك لإعلانات Spark في TikTok Ads Manager أولاً، ثم أعد التحميل. ', 'No TikTok account is linked to this ad account. Link one for Spark Ads in TikTok Ads Manager first, then reload. ')}{reload}</p>}
+      {errors.identity && <small role="alert">{errors.identity}</small>}</div>
+    <div className="app-field full">{choices.videos.length
+      ? <SearchPicker label={s.text('الفيديو', 'Video')} value={video}
+        options={choices.videos.map(item => ({ value: item.id, label: `${item.name}${duration(item.duration)}` }))}
+        onChange={setVideo} placeholder={s.text('اختر فيديو', 'Choose a video')} />
+      : <p className="app-notice">{s.text('لا توجد فيديوهات في مكتبة حساب الإعلانات. ارفع فيديو في TikTok Ads Manager أولاً، ثم أعد التحميل. ', "The ad account's library has no videos. Upload one in TikTok Ads Manager first, then reload. ")}{reload}</p>}
+      {errors.video && <small role="alert">{errors.video}</small>}</div>
+  </>;
 }

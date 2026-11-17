@@ -12,6 +12,10 @@
 --    does not expire, tiktok.md §3.2), for Snapchat the client's Snapchat login, whose hourly token is renewed
 --    there (snapchat.md §1.3). Deleting or erasing that connection deletes the account row with it.
 -- 2. The registry permit follows a Snapchat ad account to its connected login, as it does for Google customers.
+--
+-- No turn-on exists for TikTok or Snapchat, so no wallet hold can be open for them. When a turn-on is added, the
+-- erase hold in app_social_connection_erase (20261112301600) must also cover the Snapchat `profile` login that
+-- holds a Snapchat ad account's token, not only rows of kind ad_account, customer or login.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -26,6 +30,7 @@ CREATE TABLE public.app_ad_platform_accounts (
   status text CHECK (status IS NULL OR char_length(status) <= 64),
   test_account boolean NOT NULL DEFAULT false,
   organization_name text CHECK (organization_name IS NULL OR char_length(organization_name) <= 200),
+  organization_id text CHECK (organization_id IS NULL OR organization_id ~ '^[A-Za-z0-9_-]{1,100}$'),
   added_by uuid,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),

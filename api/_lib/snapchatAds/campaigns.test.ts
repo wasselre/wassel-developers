@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { DirectTransport, DirectTransportRequest } from '../ads/adapters/direct.js';
 import { fakeDb } from '../adRoutes/fakes.js';
-import { addSnapchatAdAccount, availableSnapchatAccounts } from './accounts.js';
+import { addSnapchatAdAccount, availableSnapchatAccounts, snapchatCreativeChoices } from './accounts.js';
 import { createPausedSnapchatCampaign, snapchatAdsView, syncSnapchatCampaign, type CreateSnapchatCampaignInput } from './campaigns.js';
 
 const CAMPAIGN = '00000000-0000-4000-8000-000000000001';
@@ -28,10 +28,23 @@ const input: CreateSnapchatCampaignInput = {
 function world(added = false) {
   return fakeDb({
     app_social_connections: [{ id: 'login-1', platform: 'snapchat', account_kind: 'profile', external_id: 'user-1', health: 'connected', mode: 'client_owned', scopes: ['snapchat-marketing-api', 'snapchat-profile-api'], updated_at: '2026-11-17T08:00:00Z' }],
-    app_ad_platform_accounts: added ? [{ platform: 'snapchat', external_id: ACCOUNT, connection_id: 'login-1', name: 'Pied piper Test Account', currency: 'USD', timezone: 'America/Los_Angeles', status: 'ACTIVE', test_account: true, created_at: '2026-11-17T09:00:00Z' }] : [],
+    app_ad_platform_accounts: added ? [{ platform: 'snapchat', external_id: ACCOUNT, connection_id: 'login-1', name: 'Pied piper Test Account', currency: 'USD', timezone: 'America/Los_Angeles', status: 'ACTIVE', test_account: true, organization_id: '40d6719b-da09-410b-9185-0cc9c0dfed1d', created_at: '2026-11-17T09:00:00Z' }] : [],
     mos_campaigns: [{ id: CAMPAIGN, name: 'حملة المشروع', archived_at: null }],
   }, { app_social_connection_permits: () => true });
 }
+
+// Media page, "Fetch all Media in an Ad Account" (read 2026-11-17): one READY video, one still uploading, one image.
+const mediaList = { request_status: 'success', request_id: 'r', media: [
+  { sub_request_status: 'success', media: { id: '7f65f9ff-63d8-41e7-991a-06b95a1ffbde', name: 'Media 2', type: 'VIDEO', media_status: 'PENDING_UPLOAD' } },
+  { sub_request_status: 'success', media: { id: 'a7bee653-1865-41cf-8cee-8ab85a205837', name: 'Media A - Video', type: 'VIDEO', media_status: 'READY', file_name: 'sample.mov' } },
+  { sub_request_status: 'success', media: { id: 'ab32d7e5-1f80-4e1a-a76b-3c543d2b28e4', name: 'App Icon', type: 'IMAGE', media_status: 'READY' } },
+] };
+// Public Profile API "Get Profiles by Organization ID" (read 2026-11-17).
+const profileList = { request_id: 'r', request_status: 'SUCCESS', public_profiles: [
+  { sub_request_status: 'SUCCESS', public_profile: { id: 'c0ea278b-0449-4369-88d6-636e5d925f70', organization_id: '40d6719b-da09-410b-9185-0cc9c0dfed1d', display_name: 'ARBIZ Test' } },
+] };
+const creativeFetch = vi.fn(async (url: URL) => json(String(url).includes('/public_profiles') ? profileList : mediaList));
+const reads = { fetch: creativeFetch as unknown as typeof fetch, permit: () => true, token: async () => 'snap_token' };
 
 /** The documented create, PAUSED echo and stats shapes (snapchat.md §3.5–3.9). */
 function documented() {
@@ -64,7 +77,7 @@ describe('Snapchat ad accounts (snapchat.md Ads writes S1–S2)', () => {
     ]);
     const added = await addSnapchatAdAccount(db, 'user-1', ACCOUNT, options);
     expect(added).toEqual({ id: ACCOUNT, name: 'Pied piper Test Account', currency: 'USD', test_account: true });
-    expect(tables.app_ad_platform_accounts![0]).toMatchObject({ platform: 'snapchat', connection_id: 'login-1', test_account: true });
+    expect(tables.app_ad_platform_accounts![0]).toMatchObject({ platform: 'snapchat', connection_id: 'login-1', test_account: true, organization_id: '40d6719b-da09-410b-9185-0cc9c0dfed1d' });
     const urls = fetchFake.mock.calls.map(call => String((call as unknown as [URL])[0]));
     expect(urls).toContain('https://adsapi.snapchat.com/v1/me/organizations?with_ad_accounts=true');
     expect(urls).toContain(`https://adsapi.snapchat.com/v1/adaccounts/${ACCOUNT}`);
@@ -93,7 +106,7 @@ describe('Snapchat paused campaigns (snapchat.md Ads writes W1–W5)', () => {
     const { db, tables } = world(true);
     const { transport, requests } = documented();
     const result = await createPausedSnapchatCampaign(db, db, 'user-1', input, {
-      enabled: () => true, transport, adPermit: async () => true, token: async () => 'snap_token',
+      enabled: () => true, transport, adPermit: async () => true, ...reads,
     });
     expect(result).toEqual({ state: 'confirmed', external_id: '7c074b60-3ae7-4975-bc1d-5785cc0be2c8' });
     expect(requests.map(request => `${request.method} ${new URL(request.url).pathname}`)).toEqual([
@@ -115,11 +128,37 @@ describe('Snapchat paused campaigns (snapchat.md Ads writes W1–W5)', () => {
     expect(view.campaigns[0]).toMatchObject({ state: 'paused', currency: 'USD' });
   });
 
+  it('offers only READY videos and the organization’s Public Profiles, read with the documented queries', async () => {
+    const { db } = world(true);
+    creativeFetch.mockClear();
+    expect(await snapchatCreativeChoices(db, ACCOUNT, reads)).toEqual({
+      media: [{ id: 'a7bee653-1865-41cf-8cee-8ab85a205837', name: 'Media A - Video' }],
+      profiles: [{ id: 'c0ea278b-0449-4369-88d6-636e5d925f70', display_name: 'ARBIZ Test' }],
+      profiles_readable: true,
+    });
+    expect(creativeFetch.mock.calls.map(call => String((call as unknown as [URL])[0])).sort()).toEqual([
+      `https://adsapi.snapchat.com/v1/adaccounts/${ACCOUNT}/media?type=VIDEO`,
+      'https://businessapi.snapchat.com/v1/organizations/40d6719b-da09-410b-9185-0cc9c0dfed1d/public_profiles?limit=50',
+    ]);
+    const refused = vi.fn(async (url: URL) => String(url).includes('/public_profiles') ? json({ request_status: 'ERROR', error_code: 'AUTHORIZATION_PERMISSION_DENIED' }) : json(mediaList));
+    expect(await snapchatCreativeChoices(db, ACCOUNT, { ...reads, fetch: refused as unknown as typeof fetch })).toMatchObject({ profiles: [], profiles_readable: false });
+  });
+
+  it('refuses media or a profile Snap does not list, before any create', async () => {
+    const { db } = world(true);
+    const { transport } = documented();
+    for (const patch of [{ top_snap_media_id: '7f65f9ff-63d8-41e7-991a-06b95a1ffbde' }, { profile_id: 'not_listed_profile' }]) {
+      await expect(createPausedSnapchatCampaign(db, db, 'user-1', { ...input, ...patch }, { enabled: () => true, transport, adPermit: async () => true, ...reads }))
+        .rejects.toMatchObject({ code: 'creative_not_found' });
+    }
+    expect(transport).not.toHaveBeenCalled();
+  });
+
   it('refuses a live (non-test) account outside SAR before any request', async () => {
     const { db, tables } = world(true);
     tables.app_ad_platform_accounts![0]!.test_account = false;
     const { transport } = documented();
-    await expect(createPausedSnapchatCampaign(db, db, 'user-1', input, { enabled: () => true, transport, adPermit: async () => true, token: async () => 'snap_token' }))
+    await expect(createPausedSnapchatCampaign(db, db, 'user-1', input, { enabled: () => true, transport, adPermit: async () => true, ...reads }))
       .rejects.toMatchObject({ code: 'currency_not_sar' });
     expect(transport).not.toHaveBeenCalled();
   });
@@ -127,7 +166,7 @@ describe('Snapchat paused campaigns (snapchat.md Ads writes W1–W5)', () => {
   it('reads daily stats: spend from micro-currency, swipes as clicks', async () => {
     const { db, tables } = world(true);
     const { transport, requests } = documented();
-    const options = { enabled: () => true, transport, adPermit: async () => true, token: async () => 'snap_token', now: () => Date.parse('2026-11-22T09:00:00Z') };
+    const options = { enabled: () => true, transport, adPermit: async () => true, ...reads, now: () => Date.parse('2026-11-22T09:00:00Z') };
     await createPausedSnapchatCampaign(db, db, 'user-1', input, options);
     expect(await syncSnapchatCampaign(db, '7c074b60-3ae7-4975-bc1d-5785cc0be2c8', options)).toEqual({ days: 1 });
     expect(requests.at(-1)!.query).toMatchObject({ granularity: 'DAY', fields: 'impressions,swipes,spend' });

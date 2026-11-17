@@ -82,8 +82,8 @@ function checkedBudget(settings: Record<string, unknown>): number {
   if (settings.budget_mode !== 'BUDGET_MODE_TOTAL') throw new Error('TikTok campaigns use lifetime budgets only (BUDGET_MODE_TOTAL).');
   const budget = sarNumber(settings.budget ?? settings.lifetime_budget);
   if (Math.abs(Math.round(budget * 100) - budget * 100) > 0.00001) throw new Error('TikTok SAR budgets allow at most two decimal places.');
-  if (budget < 50) throw new Error('TikTok campaign budgets must be at least SAR 50.');
-  if (budget < 20) throw new Error('TikTok ad-group budgets must be at least SAR 20.');
+  // tiktok.md §3.9: the documented minimums (SAR 50 campaign, SAR 20 ad group) are for daily budgets; the lifetime
+  // minimum is NOT IN DOCS, so a too-small lifetime budget is left to TikTok's own refusal.
   if (budget >= 10_000_000) throw new Error('TikTok budgets must be below SAR 10,000,000.');
   return budget;
 }

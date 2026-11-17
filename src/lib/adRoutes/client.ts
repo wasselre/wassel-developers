@@ -89,6 +89,17 @@ export interface CreateSnapchatCampaignInput {
   url: string;
 }
 
+export interface TikTokCreativeChoices {
+  identities: { id: string; display_name: string; username: string | null }[];
+  videos: { id: string; name: string; duration: number | null }[];
+}
+
+export interface SnapchatCreativeChoices {
+  media: { id: string; name: string }[];
+  profiles: { id: string; display_name: string }[];
+  profiles_readable: boolean;
+}
+
 export interface CreateResult {
   state: 'confirmed' | 'pending' | 'unknown' | 'failed';
   external_id: string | null;
@@ -129,6 +140,7 @@ const post = <T>(path: string, body: Record<string, unknown>) => request<T>(path
 export interface TikTokAdsApi {
   view(): Promise<TikTokAdsView>;
   connectStart(): Promise<{ url: string }>;
+  creative(advertiserId: string): Promise<TikTokCreativeChoices>;
   create(input: CreateTikTokCampaignInput): Promise<CreateResult>;
   sync(externalId: string): Promise<{ days: number }>;
 }
@@ -136,6 +148,7 @@ export interface TikTokAdsApi {
 export const tiktokAdsApi: TikTokAdsApi = {
   view: () => request<TikTokAdsView>('/api/tiktok-ads?view=campaigns'),
   connectStart: () => post('/api/tiktok-ads', { action: 'connect_start' }),
+  creative: advertiserId => request(`/api/tiktok-ads?view=creative&advertiser_id=${encodeURIComponent(advertiserId)}`),
   create: input => post('/api/tiktok-ads', { action: 'create_paused', ...input }),
   sync: externalId => post('/api/tiktok-ads', { action: 'sync', external_id: externalId }),
 };
@@ -143,6 +156,7 @@ export const tiktokAdsApi: TikTokAdsApi = {
 export interface SnapchatAdsApi {
   view(): Promise<SnapchatAdsView>;
   available(): Promise<{ accounts: SnapchatAvailableAccount[] }>;
+  creative(adAccountId: string): Promise<SnapchatCreativeChoices>;
   addAccount(id: string): Promise<{ id: string; name: string; currency: string | null; test_account: boolean }>;
   create(input: CreateSnapchatCampaignInput): Promise<CreateResult>;
   sync(externalId: string): Promise<{ days: number }>;
@@ -151,6 +165,7 @@ export interface SnapchatAdsApi {
 export const snapchatAdsApi: SnapchatAdsApi = {
   view: () => request<SnapchatAdsView>('/api/snapchat-ads?view=campaigns'),
   available: () => request('/api/snapchat-ads?view=available'),
+  creative: adAccountId => request(`/api/snapchat-ads?view=creative&ad_account_id=${encodeURIComponent(adAccountId)}`),
   addAccount: id => post('/api/snapchat-ads', { action: 'add_account', ad_account_id: id }),
   create: input => post('/api/snapchat-ads', { action: 'create_paused', ...input }),
   sync: externalId => post('/api/snapchat-ads', { action: 'sync', external_id: externalId }),

@@ -20,7 +20,8 @@ export interface SheetMapping {
 
 const SQFT = 10.7639;
 /** A code or label that names a total, not a unit. */
-const TOTAL_WORDS = /^(?:الإجمالي|الاجمالي|المجموع|إجمالي|اجمالي|total|totals|sum|grand total)\b/i;
+// `\b` never matches after an Arabic letter in JavaScript, so the word ends at a space or the cell's end (business review J2-3).
+const TOTAL_WORDS = /^(?:الإجمالي|الاجمالي|المجموع|إجمالي|اجمالي|total|totals|sum|grand total)(?=\s|$|[:：])/i;
 
 export async function loadSheets(file: File): Promise<Record<string, Grid>> {
   const XLSX = await import('xlsx');
@@ -86,7 +87,8 @@ export function sheetRows(fileName: string, sheets: Record<string, Grid>, m: She
     // A row with no code, or one that names a total, or that has no area, rooms or price, is not a unit.
     // A totals row, or a row with no area, rooms or price, is not a unit. A unit row with no code is kept,
     // and the project's numbering rule gives it one (business review r1, BW-8).
-    if (TOTAL_WORDS.test(code) || (area === null && beforeTax === null && withTax === null && bedrooms === null)) return;
+    const firstText = row.map((c) => String(c ?? '').trim()).find((c) => c && !/^[\d.,\s]+$/.test(c)) ?? '';
+    if (TOTAL_WORDS.test(code) || TOTAL_WORDS.test(firstText) || (area === null && beforeTax === null && withTax === null && bedrooms === null)) return;
     const printedStatus = cell(m.columns.status);
     const meaning = printedStatus ? status.get(printedStatus) ?? 'unknown' : null;
     const values: RowValues = {
@@ -124,7 +126,7 @@ export function sheetRows(fileName: string, sheets: Record<string, Grid>, m: She
 type MappedColumn = keyof SheetMapping['columns'];
 /** Header words for each column, Arabic and English, as price lists print them. */
 const HEADER_WORDS: Record<MappedColumn, RegExp> = {
-  unit_code: /رقم\s*الوحد|رمز\s*الوحد|كود|الرقم|^رقم$|unit\s*(no|number|code|#)|^unit$|^code$|^no\.?$/i,
+  unit_code: /رقم\s*(?:الوحد|الشق|الفيل|الدور\s*السكني|المحل)|رمز\s*الوحد|كود|الرقم|^رقم$|^الشقة$|^الوحدة$|unit\s*(no|number|code|#)|apt\.?\s*(no|#)?|apartment\s*(no|number)|villa\s*(no|number)|^unit$|^code$|^no\.?$/i,
   building: /مبنى|المبنى|عمار|العماره|العمارة|برج|بلوك|building|block|tower|bldg/i,
   floor: /دور|الدور|طابق|الطابق|floor|level|storey/i,
   unit_model: /نموذج|النموذج|موديل|طراز|model|type\s*code|^type$/i,

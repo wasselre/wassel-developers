@@ -108,9 +108,11 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
     setRunning(true);
     const controller = new AbortController();
     abort.current = controller;
-    const before = read;
-    // Files added later join the list; the ones read before stay (owner, 17 Nov).
-    const beforeFiles = files;
+    // Files added later join the list; the ones read before stay (owner, 17 Nov). A file added again replaces
+    // its earlier entry and rows, so it is listed once (business review J2-6, UI review UI-N7).
+    const again = new Set(added.map((f) => f.name));
+    const before = read.filter((r) => !again.has(r.sources.row?.fileName ?? ''));
+    const beforeFiles = files.filter((f) => !again.has(f.name));
     try {
       const result = await readFiles({
         projectId, files: added, ar, signal: controller.signal,
@@ -208,7 +210,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
 
   const table: TableRow[] = rows.map((row) => {
     const v = { ...row.values, ...row.edits };
-    const state = !row.include ? 'skipped' : blockingFlags(row).length ? 'decide' : !row.unitId ? 'new' : Object.keys(row.changes).length ? 'update' : 'same';
+    const state = !row.include ? 'skipped' : blockingFlags(row).length ? 'decide' : !row.unitId ? 'new' : Object.keys(row.changes).some((k) => k !== 'status') ? 'update' : 'same';
     return { id: row.key, row, state, ...v };
   });
   const tone = { new: 'success', update: 'sand', same: 'quiet', decide: 'danger', skipped: 'quiet' } as const;
@@ -222,7 +224,8 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
     { key: 'area', label: t.columns.area, kind: 'number', phone: 'number' },
     { key: 'bedrooms', label: t.columns.bedrooms, kind: 'number', phone: false },
     { key: 'bathrooms', label: t.columns.bathrooms, kind: 'number', phone: false },
-    { key: 'priceBeforeTax', label: t.columns.priceBeforeTax, kind: 'money', phone: 'number' },
+    { key: 'priceBeforeTax', label: t.columns.priceBeforeTax, kind: 'money', phone: 'number',
+      render: (r) => (r.priceBeforeTax == null ? '—' : <><Num>{money(Number(r.priceBeforeTax), language)}</Num>{r.row.calculated.includes('priceBeforeTax') && <span className="reader__calc">{t.calculated}</span>}</>) },
     { key: 'priceWithTax', label: t.columns.priceWithTax, kind: 'money', phone: false,
       render: (r) => (r.priceWithTax == null ? '—' : <><Num>{money(Number(r.priceWithTax), language)}</Num>{r.row.calculated.includes('priceWithTax') && <span className="reader__calc">{t.calculated}</span>}</>) },
     { key: 'status', label: t.columns.status, kind: 'text', phone: false, value: (r) => (r.status ? t.status[r.status as string] : '—') },
@@ -241,8 +244,10 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
         </div>
         <p className="reader__lead">{t.intro}</p>
         {access && !enabled && <p className="reader__note">{t.off} {access.can_manage ? t.offManager : t.offAsk}</p>}
-        <FileAdder onAdd={(f) => { void start(f); }} accept={ACCEPT} multiple hint={t.accepts} label={t.addFiles}
+        <h4 className="reader__group-label" id="reader-ai-title">{t.aiBoxTitle}</h4>
+        <FileAdder onAdd={(f) => { void start(f); }} accept={ACCEPT} multiple hint={t.accepts} label={t.aiBoxTitle}
           disabledReason={running ? (files.some((f) => f.status === 'reading' && f.kind === 'pdf' && f.pages > 0) ? t.reading(files.reduce((s, f) => s + f.done, 0), files.reduce((s, f) => s + f.pages, 0)) : t.readingFile) : saving ? t.saving(saving.done, saving.total) : undefined} />
+        <h4 className="reader__group-label" id="reader-import-title">{t.importFiles}</h4>
         <FileAdder onAdd={(f) => { void start(f, 'import'); }} accept=".xlsx,.xls,.csv" multiple={false} hint={t.importAccepts} label={t.importFiles}
           disabledReason={running ? t.readingFile : saving ? t.saving(saving.done, saving.total) : undefined} />
         {files.length > 0 && (
@@ -257,6 +262,13 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
                   <span className="reader__progress" aria-hidden="true"><span style={{ width: `${Math.round((f.done / f.pages) * 100)}%` }} /></span>
                 )}
                 {f.failed.map((x, j) => <p key={j} className="reader__problem">{x.page ? `${t.page(x.page)}: ` : ''}{x.message}</p>)}
+                {f.status === 'stopped' && !running && <p className="reader__note">{t.stoppedAddAgain}</p>}
+                {!running && !saving && (
+                  <Button tone="quiet" aria-label={t.removeFile(f.name)}
+                    onClick={() => { const next = files.filter((x) => x !== f); const rowsLeft = read.filter((r) => r.sources.row?.fileName !== f.name); setFiles(next); setRead(rowsLeft); keepDraft(next, rowsLeft, true); }}>
+                    {t.remove}
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
@@ -269,6 +281,13 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
         <h3 id="reader-review-title">{t.review}</h3>
         {rows.length > 0 && <p className="reader__lead">{t.reviewHint}</p>}
         {rows.length > 0 && <p className="reader__note">{t.draftNote}</p>}
+        {table.length > 1 && (
+          <div className="reader__row">
+            {selected.length < table.length
+              ? <Button tone="quiet" onClick={() => setSelected(table.map((r) => r.id))}>{t.selectAll(table.length)}</Button>
+              : <Button tone="quiet" onClick={() => setSelected([])}>{t.selectNone}</Button>}
+          </div>
+        )}
         <DataList<TableRow>
           rows={table}
           columns={columns}

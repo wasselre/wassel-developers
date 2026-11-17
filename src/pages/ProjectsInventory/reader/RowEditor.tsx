@@ -76,7 +76,7 @@ export function RowEditor({ row, pictures, t, onClose, onSave }: {
             {Object.entries(row.changes).map(([field, change]) => (
               <div key={field}>
                 <dt>{t.fields[field]}</dt>
-                <dd><Num>{asText(change?.from) || '—'}</Num> ← <Num>{asText(change?.to)}</Num></dd>
+                <dd><Num>{asText(change?.from) || '—'}</Num> ← <Num>{asText(change?.to)}</Num>{field === 'status' && <span className="reader__calc">{t.statusNotApplied}</span>}</dd>
               </div>
             ))}
           </dl>

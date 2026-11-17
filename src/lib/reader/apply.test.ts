@@ -59,15 +59,19 @@ describe('applying the project rules', () => {
 
   it('saves a plain number as the unit number and keeps the washroom kinds', () => {
     const data = unitDataOf(row({ code: '12', floor: '1', status: 'sold' }, { washrooms: { full: 2, guest: 1, maid: 0 } }), 'p1');
-    expect(data).toMatchObject({ unit_number: 12, floor: '1', unit_status: 'sold', full_bathrooms: 2, guest_toilets: 1, maid_bathrooms: 0, total_price: 1000000 });
+    expect(data.unit_status).toBeUndefined();
+    expect(data).toMatchObject({ unit_number: 12, floor: '1', developer_status: 'sold', full_bathrooms: 2, guest_toilets: 1, maid_bathrooms: 0, total_price: 1000000 });
   });
 
-  it('never lets a file change a held unit status unless the person sets it (BW-4)', () => {
+  it('never writes a status, and holds a new row the file calls sold or reserved (business review J2-1)', () => {
     const held: ExistingUnitFull[] = [{ id: 'u5', code: '5', building: null, data: { unit_number: 5, unit_area: 120, total_price: 1000000, bedrooms: 3, unit_status: 'under_offer' } }];
     const [r] = applyRules([row({ code: '5', status: 'available' })], DEFAULT_RULES, held);
     expect(r!.changes.status).toEqual({ from: 'under_offer', to: 'available' });
-    expect(blockingFlags(r!)).toContain('status_change_on_held_unit');
-    expect(blockingFlags({ ...r!, edits: { status: 'available' } })).not.toContain('status_change_on_held_unit');
+    expect(blockingFlags(r!)).toEqual([]);
+    expect(unitDataOf(r!, 'p1', held[0]!.data).unit_status).toBe('under_offer');
+    const [sold] = applyRules([row({ code: '9', status: 'sold' })], DEFAULT_RULES, []);
+    expect(blockingFlags(sold!)).toContain('sold_or_reserved_in_file');
+    expect(blockingFlags({ ...sold!, edits: { status: 'available' } })).not.toContain('sold_or_reserved_in_file');
   });
 
   it('matches a codeless row to the one unit with the same building, floor and model (BW-5)', () => {

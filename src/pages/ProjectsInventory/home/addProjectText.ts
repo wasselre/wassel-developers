@@ -38,6 +38,9 @@ const ar = {
   toForm: 'متابعة إلى استمارة المشروع',
   readFailed: 'تعذرت قراءة بيانات المشروع',
   manualInstead: 'أعبّئها يدويًا',
+  manualHint: 'يمكنك تعبئة بيانات المشروع يدويًا.',
+  loading: 'جارٍ التحقق من خيارات القراءة…',
+  remove: 'إزالة',
 };
 export type AddProjectText = typeof ar;
 const en: AddProjectText = {
@@ -79,5 +82,8 @@ const en: AddProjectText = {
   toForm: 'Continue to the project form',
   readFailed: 'The project info could not be read',
   manualInstead: 'Fill it in manually',
+  manualHint: 'You can fill in the project info by hand.',
+  loading: 'Checking the reading options…',
+  remove: 'Remove',
 };
 export const addProjectText = (language: 'ar' | 'en'): AddProjectText => (language === 'ar' ? ar : en);

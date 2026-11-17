@@ -112,9 +112,6 @@ export function storedValues(data: Record<string, unknown>): RowValues {
   };
 }
 
-/** Unit statuses that mean a customer is involved; the app's own options. */
-const HELD_STATUSES = ['reserved', 'sold', 'under_offer', 'requested_reservation', 'blocked'];
-
 /** Flags a person must settle before a row can be saved. */
 export function blockingFlags(row: ReaderRow): string[] {
   const out = [...row.flags];
@@ -128,10 +125,10 @@ export function blockingFlags(row: ReaderRow): string[] {
     if (!v.kind) out.push('missing_kind');
   }
   if (v.kind && !(APP_UNIT_TYPES as readonly string[]).includes(v.kind)) out.push('kind_not_in_list');
-  // A file never changes a unit that is held for a customer (reserved, sold, under offer, requested, blocked)
-  // unless the person sets the status on the row themselves (business review r1, BW-4).
-  const from = row.changes.status?.from;
-  if (row.unitId && row.changes.status && typeof from === 'string' && HELD_STATUSES.includes(from) && !('status' in row.edits)) out.push('status_change_on_held_unit');
+  // A unit's sales status changes only through the app's reservations and sales (inventory_guard): a new unit
+  // is always created available. A new row the file calls sold or reserved waits for a person's decision, so
+  // sold stock is never offered for sale by mistake and a save never stops half way (business review J2-1).
+  if (!row.unitId && (v.status === 'sold' || v.status === 'reserved') && !('status' in row.edits)) out.push('sold_or_reserved_in_file');
   return [...new Set(out)];
 }
 
@@ -225,8 +222,9 @@ export function unitDataOf(row: ReaderRow, projectId: string, base: Record<strin
   set('unit_area', v.area);
   set('total_price', v.priceBeforeTax);
   set('price_with_tax', v.priceWithTax);
-  // A status is saved only when the file stated it; a new unit's otherwise stays for a person to set.
-  set('unit_status', v.status);
+  // The status is never written by a save: an existing unit's changes only through reservations and sales,
+  // and a new unit is created available (inventory_guard). What the file said is kept beside it.
+  if (v.status) data.developer_status = v.status;
   // What the reader worked out stays marked on the unit, never passing as printed (business review r1, BW-5, BW-6).
   if (row.calculated.includes('code') && !('code' in row.edits)) data.code_generated = true;
   if (row.calculated.includes('priceWithTax') && !('priceWithTax' in row.edits)) data.price_with_tax_calculated = true;

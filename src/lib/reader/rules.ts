@@ -132,8 +132,12 @@ export function numberUnits(units: readonly NumberingInput[], rules: Pick<Reader
         .replace(/\{building\}/g, u.building ?? '')
         .replace(/\{floor\}/g, floorToken(u.floor))
         .replace(/\{model\}/g, u.model ?? '')
-        .replace(/--+/g, '-')
-        .replace(/^-|-$/g, '');
+        .replace(/--+/g, '-');
+      // A separator is dropped at an end only when an empty piece left it there (UI review r1, UI-N5).
+      const startsWithText = !rules.numberingTemplate.startsWith('{');
+      const endsWithText = !rules.numberingTemplate.endsWith('}');
+      if (!startsWithText) code = code.replace(/^-/, '');
+      if (!endsWithText) code = code.replace(/-$/, '');
       seq++;
       if (!used.has(code.toUpperCase())) break;
     }

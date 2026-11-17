@@ -16,7 +16,7 @@ export function unitsModelId(): string | null {
 
 /** Rows that will be saved: included, free of open decisions, and adding or changing something. */
 export function savableRows(rows: readonly ReaderRow[]): ReaderRow[] {
-  return rows.filter((r) => r.include && blockingFlags(r).length === 0 && (!r.unitId || Object.keys(r.changes).length > 0));
+  return rows.filter((r) => r.include && blockingFlags(r).length === 0 && (!r.unitId || Object.keys(r.changes).some((k) => k !== 'status')));
 }
 
 export interface SaveOutcome { added: number; updated: number; failedAt: number | null; reason: string | null; runId: string | null }

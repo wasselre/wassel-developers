@@ -37,6 +37,7 @@ export function AddProjectFlow({ projectModel, canCreateUnits, language, onClose
   const records = useAppStore((s) => s.records);
   const canRead = useHas('inventory', 'inventory.reader');
   const [access, setAccess] = useState<ReaderAccess | null>(null);
+  const [accessKnown, setAccessKnown] = useState(false);
   const [step, setStep] = useState<Step>('choose');
   const [projectHow, setProjectHow] = useState<ProjectHow>('manual');
   const [unitsHow, setUnitsHow] = useState<UnitsHow>(canCreateUnits ? 'manual' : 'import');
@@ -48,7 +49,7 @@ export function AddProjectFlow({ projectModel, canCreateUnits, language, onClose
 
   useEffect(() => {
     let live = true;
-    readerAccess().then((a) => { if (live) setAccess(a); }).catch(() => { if (live) setAccess(null); });
+    readerAccess().then((a) => { if (live) setAccess(a); }).catch(() => { if (live) setAccess(null); }).finally(() => { if (live) setAccessKnown(true); });
     return () => { live = false; abort.current?.abort(); };
   }, []);
 
@@ -75,7 +76,8 @@ export function AddProjectFlow({ projectModel, canCreateUnits, language, onClose
       setStep('found');
     } catch (err) {
       if (controller.signal.aborted) { setStep('files'); return; }
-      setFailure((f) => ({ message: `${t.readFailed}: ${err instanceof Error ? err.message : String(err)}`, attempt: (f?.attempt ?? 0) + 1 }));
+      const why = (err instanceof Error ? err.message : String(err)).split(/(?<=[.؟!])\s/)[0];
+      setFailure((f) => ({ message: `${t.readFailed}. ${why} ${t.manualHint}`, attempt: (f?.attempt ?? 0) + 1 }));
       setStep('files');
     }
   };
@@ -99,19 +101,23 @@ export function AddProjectFlow({ projectModel, canCreateUnits, language, onClose
   if (step === 'choose') {
     return (
       <Overlay open onClose={onClose} title={t.title}
-        primary={{ label: t.next, onClick: () => setStep(needsFiles ? 'files' : 'form') }}
+        primary={{ label: t.next, onClick: () => setStep(needsFiles ? 'files' : 'form'), disabledReason: accessKnown ? undefined : t.loading }}
         secondary={{ label: t.cancel, onClick: onClose, initialFocus: true }}>
         <div className="reader">
-          <Choices label={t.projectHow} value={projectHow} onChange={(v) => setProjectHow(v as ProjectHow)}
-            options={[{ value: 'manual', label: t.projectManual }, { value: 'ai', label: t.projectAi, disabled: !aiOn }]} />
-          <Choices label={t.unitsHow} value={unitsHow} onChange={(v) => setUnitsHow(v as UnitsHow)}
-            options={[
-              { value: 'manual', label: t.unitsManual, disabled: !canCreateUnits },
-              { value: 'import', label: t.unitsImport, disabled: !canRead },
-              { value: 'ai', label: t.unitsAi, disabled: !aiOn },
-            ]} />
-          <p className="reader__note">{t.unitsLater}</p>
-          {notes.map((n) => <p key={n} className="reader__note">{n}</p>)}
+          {!accessKnown ? <p className="reader__note" role="status">{t.loading}</p> : (
+            <>
+              <Choices label={t.projectHow} value={projectHow} onChange={(v) => setProjectHow(v as ProjectHow)}
+                options={[{ value: 'manual', label: t.projectManual }, ...(aiOn ? [{ value: 'ai', label: t.projectAi }] : [])]} />
+              <Choices label={t.unitsHow} value={unitsHow} onChange={(v) => setUnitsHow(v as UnitsHow)}
+                options={[
+                  ...(canCreateUnits ? [{ value: 'manual', label: t.unitsManual }] : []),
+                  ...(canRead ? [{ value: 'import', label: t.unitsImport }] : []),
+                  ...(aiOn ? [{ value: 'ai', label: t.unitsAi }] : []),
+                ]} />
+              <p className="reader__note">{t.unitsLater}</p>
+              {notes.map((n) => <p key={n} className="reader__note">{n}</p>)}
+            </>
+          )}
         </div>
       </Overlay>
     );
@@ -142,7 +148,7 @@ export function AddProjectFlow({ projectModel, canCreateUnits, language, onClose
               {files.map((f) => (
                 <li key={`${f.name}-${f.size}`} className="reader__file">
                   <span className="reader__file-name" dir="auto">{f.name}</span>
-                  {!reading && <Button tone="quiet" onClick={() => setFiles((old) => old.filter((o) => o !== f))}>{t.removeFile(f.name)}</Button>}
+                  {!reading && <Button tone="quiet" aria-label={t.removeFile(f.name)} onClick={() => setFiles((old) => old.filter((o) => o !== f))}>{t.remove}</Button>}
                 </li>
               ))}
             </ul>

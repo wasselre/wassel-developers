@@ -77,6 +77,7 @@ export function ReaderSettings({ open, onClose, t, rules, enabled, canManage, on
             value={draft.numberingReset}
             onChange={(v) => setDraft({ ...draft, numberingReset: v as NumberingReset })}
           />
+          {draft.numberingReset === 'model' && !draft.numberingTemplate.includes('{model}') && <p className="reader__field-problem">{t.perModelNoModel}</p>}
           <TextField id="reader-numbering-start" label={t.numberingStart} value={String(draft.numberingStart)} inputMode="numeric" dir="ltr"
             onChange={(v) => { const n = Number(latinDigits(v)); if (Number.isFinite(n) && n >= 0) setDraft({ ...draft, numberingStart: Math.floor(n) }); }} />
           <Choices

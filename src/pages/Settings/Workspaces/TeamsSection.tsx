@@ -9,6 +9,15 @@ export default function TeamsSection({ config, save, busy }: SectionProps) {
   const [draft, setDraft] = useState({ name_en: '', name_ar: '', leader_user_id: '' });
   const members = config.members.filter((m) => m.status === 'active');
 
+  // BW-2: Brokers has no teams of its own; a Brokers role's «الفريق» is the person's Sales team.
+  if (config.workspace.kind === 'brokers') {
+    return (
+      <Panel title={isAr ? 'الفرق' : 'Teams'}>
+        <p className="text-sm text-charcoal/70">{isAr ? 'لا فرق للوسطاء. «الفريق» في أدوار الوسطاء يعني فريق الشخص في المبيعات، وتُدار الفرق من إعدادات المبيعات.' : 'Brokers has no teams. “Team” in a Brokers role means the person’s Sales team; teams are set in the Sales settings.'}</p>
+      </Panel>
+    );
+  }
+
   return (
     <Panel title={isAr ? 'الفرق' : 'Teams'}
       hint={isAr ? 'اختيارية. تجعل خيار رؤية «الفريق» يعمل: يرى الشخص عمل أعضاء فريقه، ويرى القائد فريقه.' : 'Optional. Makes the "Team" visibility work: people see their team members\' work, and a leader sees their team.'}>

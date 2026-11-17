@@ -4,6 +4,7 @@ import { scopeRank } from '@/lib/access/types';
 import { Button, Empty, Panel, inputClass, nameOf, useIsAr, type SectionProps } from './ui';
 import { MemberSchedulePanel } from './SchedulePanels';
 import { MemberRoutingPanel } from './SalesRoutingPanels';
+import { FollowedByLine, FollowsLine, useRoleLinks } from './roleLinks';
 
 export default function MembersSection({ config, save, busy }: SectionProps) {
   const isAr = useIsAr();
@@ -16,6 +17,7 @@ export default function MembersSection({ config, save, busy }: SectionProps) {
   const removed = config.members.filter((m) => m.status === 'removed');
   const defaultRole = config.roles.find((r) => r.id === config.workspace.default_role_id);
   const candidates = config.directory.filter((p) => !active.some((m) => m.user_id === p.id));
+  const links = useRoleLinks(config.workspace.id);
 
   const update = (userId: string, patch: { role_ids?: string[]; team_id?: string | null; status?: string }) => {
     const m = config.members.find((x) => x.user_id === userId);
@@ -45,6 +47,12 @@ export default function MembersSection({ config, save, busy }: SectionProps) {
             <Button disabled={!adding || busy} onClick={() => void update(adding, { role_ids: [], status: 'active' }).then((ok) => ok && setAdding(''))}><UserPlus size={15} />{isAr ? 'إضافة' : 'Add'}</Button>
           </div>
         ) : undefined}>
+        {config.roles.map((r) => (
+          <div key={r.id}>
+            <FollowedByLine isAr={isAr} roleName={nameOf(isAr, r)} links={links.followed_by.filter((l) => l.role_id === r.id)} />
+            <FollowsLine isAr={isAr} link={links.follows.find((l) => l.role_id === r.id)} />
+          </div>
+        ))}
         {!active.length ? <Empty>{isAr ? 'لا يوجد أعضاء بأدوار بعد.' : 'No members with roles yet.'}</Empty> : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">

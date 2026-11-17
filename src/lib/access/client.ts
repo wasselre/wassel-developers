@@ -58,6 +58,11 @@ export async function accessRpc<T>(name: string, args: Record<string, unknown> =
 export const loadMyAccess = () => accessRpc<MyAccess>('app_access_me');
 export const loadWorkspaceConfig = (workspaceId: string) =>
   accessRpc<WorkspaceConfig>('app_access_workspace', { p_workspace: workspaceId });
+/** A role that follows another workspace's role (migration 20261117900000): its members are that role's members. */
+export interface RoleLink { role_id: string; kind: string; workspace_en: string; workspace_ar: string; name_en: string; name_ar: string; follower_id?: string; source_id?: string }
+export interface RoleLinks { followed_by: RoleLink[]; follows: RoleLink[] }
+export const loadRoleLinks = (workspaceId: string) =>
+  accessRpc<RoleLinks>('app_access_role_links', { p_workspace: workspaceId });
 export const saveWorkspace = (workspaceId: string, action: SaveAction, payload: Record<string, unknown>) =>
   accessRpc<WorkspaceConfig>('app_access_save', { p_workspace: workspaceId, p_action: action, p_payload: payload });
 

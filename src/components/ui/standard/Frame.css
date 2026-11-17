@@ -289,6 +289,14 @@
   flex-direction: column;
 }
 
+/* UI-BW-2: the menu drawer (z 50, index.css) and its backdrop (z 45) open over the page, so the page's bottom bar
+   neither shows above them nor takes a tap while the drawer is open. */
+@media (max-width: 767px) {
+  body:has(.sidebar.is-open) .standard-frame__bottom {
+    visibility: hidden;
+  }
+}
+
 .standard-frame__phone-action {
   box-sizing: border-box;
   height: 72px;

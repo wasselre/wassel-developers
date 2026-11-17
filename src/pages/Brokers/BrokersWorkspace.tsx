@@ -6,7 +6,7 @@
  * instalments, stays in Sales with the deal.
  */
 import { lazy, Suspense } from 'react';
-import { Navigate, useParams } from 'react-router-dom';
+import { Navigate, useLocation, useParams } from 'react-router-dom';
 import { useCanAccessPage } from '@/hooks/usePermission';
 import { useAccessStore } from '@/lib/access/useAccess';
 import { useAppStore } from '@/stores/appStore';
@@ -22,9 +22,12 @@ const CommissionsPage = lazy(() => import('@/pages/Sales/Brokers/CommissionsPage
 
 /** Sections that draw their own standard page title (PageTop); the bar draws the others' (B2.4). */
 const OWN_TITLE = new Set(['commissions']);
+/** Rules draws its own section heading «قواعد الوسطاء والعمولات»; the frame's title stays for screen readers only. */
+const HIDDEN_TITLE = new Set(['rules']);
 
 export default function BrokersWorkspace() {
   const { section } = useParams();
+  const { state } = useLocation();
   const isAr = useAppStore((s) => s.language) === 'ar';
   const access: Record<string, boolean> = {
     directory: useCanAccessPage('brokers_directory'),
@@ -39,17 +42,22 @@ export default function BrokersWorkspace() {
   const visible = BROKERS_SECTIONS.filter((s) => access[s.id]);
   const waiting = !me && (status === 'idle' || status === 'loading');
   const active = section && access[section] ? section : visible[0]?.id;
-  if (!waiting && active && section !== active) return <Navigate to={`${BROKERS_BASE}/${active}`} replace />;
+  // UI-BW-3: a link to a section this person may not open says so above the first one they may.
+  const refused = !waiting && section && !access[section] ? BROKERS_SECTIONS.find((s) => s.id === section) : undefined;
+  if (!waiting && active && section !== active) return <Navigate to={`${BROKERS_BASE}/${active}`} replace state={refused ? { refused: refused.id } : undefined} />;
   const open = BROKERS_SECTIONS.find((s) => s.id === active);
+  const refusedId = (state as { refused?: string } | null)?.refused;
+  const notice = refusedId && refusedId !== active ? BROKERS_SECTIONS.find((s) => s.id === refusedId) : undefined;
 
   return <div className="app-sales app-sales-workspace" dir={isAr ? 'rtl' : 'ltr'}>
     <WorkspaceFrame
       label={isAr ? 'أقسام الوسطاء' : 'Brokers sections'}
       tabs={visible.map((s) => ({ key: s.id, label: isAr ? s.label_ar : s.label_en, href: `${BROKERS_BASE}/${s.id}`, icon: s.icon }))}
       active={active}
-      title={active && OWN_TITLE.has(active) ? 'own' : 'shown'}
+      title={active && OWN_TITLE.has(active) ? 'own' : active && HIDDEN_TITLE.has(active) ? 'hidden' : 'shown'}
     >
       <div className="min-w-0">
+        {notice && <div className="shell-view-notice" role="status"><p>{isAr ? `لا تملك صلاحية «${notice.label_ar}».` : `You do not have access to “${notice.label_en}”.`}</p></div>}
         <Suspense fallback={null}>
           {open?.view && <BrokersPage key={open.id} only={open.view} />}
           {active === 'commissions' && <CommissionsPage />}

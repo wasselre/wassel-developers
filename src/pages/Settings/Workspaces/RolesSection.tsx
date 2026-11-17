@@ -7,6 +7,7 @@ import { keyRetired } from '@/lib/access/retired';
 import { filterRoleCatalog } from '@/lib/modules/state';
 import { useModules } from '@/lib/modules/useModules';
 import { Button, Field, Panel, ScopePicker, inputClass, nameOf, useIsAr, type SectionProps } from './ui';
+import { FollowedByLine, FollowsLine, useRoleLinks } from './roleLinks';
 import { RoleSchedulePanel } from './SchedulePanels';
 
 interface Draft { id: string | null; name_en: string; name_ar: string; description: string; permissions: Record<string, GrantScope> }
@@ -19,6 +20,7 @@ export default function RolesSection({ config, save, busy }: SectionProps) {
   const [draft, setDraft] = useState<Draft>(blank);
   const mine = config.my_permissions;
   const canManage = scopeRank(mine['workspace.roles.manage']) > 0;
+  const links = useRoleLinks(config.workspace.id);
 
   useEffect(() => {
     const role = config.roles.find((r) => r.id === selected);
@@ -117,7 +119,13 @@ export default function RolesSection({ config, save, busy }: SectionProps) {
             </div>
           </div>
         ))}
-        {!config.teams.length && Object.values(draft.permissions).includes('team') && (
+        {draft.id && <FollowsLine isAr={isAr} link={links.follows.find((l) => l.role_id === draft.id)} />}
+        {draft.id && <FollowedByLine isAr={isAr} roleName={isAr ? draft.name_ar : draft.name_en} links={links.followed_by.filter((l) => l.role_id === draft.id)} />}
+        {/* BW-2: a Brokers role's «الفريق» is the person's Sales team (the broker checks read Sales teams). */}
+        {config.workspace.kind === 'brokers' && Object.values(draft.permissions).includes('team') && (
+          <p className="text-xs text-charcoal/70">{isAr ? '«الفريق» هنا يعني فريقه في المبيعات.' : '“Team” here means the person’s Sales team.'}</p>
+        )}
+        {config.workspace.kind !== 'brokers' && !config.teams.length && Object.values(draft.permissions).includes('team') && (
           <p className="text-xs text-terracotta">{isAr ? 'رؤية «الفريق» تعمل بعد إنشاء الفرق في تبويب الفرق.' : '"Team" visibility takes effect once teams exist (Teams tab).'}</p>
         )}
       </Panel>

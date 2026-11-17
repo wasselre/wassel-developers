@@ -376,4 +376,71 @@ await test('replaying the file changes nothing', async () => {
   assert.equal(await scalar(`select count(*)::int from app_workspaces where kind='brokers'`), 1);
 });
 
+
+// ---------------------------------------------------------------- 20261117900000: the twins follow Sales
+await load('_brokers_follow_sales.sql');
+const memberOf = async (ws, user) => (await q(`select m.status, coalesce(array_agg(r.key order by r.key) filter (where r.key is not null), '{}') roles
+  from app_workspace_members m left join app_workspace_member_roles mr on mr.member_id = m.id left join app_workspace_roles r on r.id = mr.role_id
+  where m.workspace_id = $1 and m.user_id = $2 group by m.status`, [ws, user]))[0] ?? null;
+
+await test('each twin follows its Sales role; the default role and hand-made Brokers roles follow nothing', async () => {
+  const links = await q(`select b.key, b.name_en, s.workspace_id = $2 as from_sales from app_workspace_roles b left join app_workspace_roles s on s.id = b.follows_role_id
+    where b.workspace_id = $1 order by b.sort, b.name_en`, [BROKERS, SALES]);
+  const byName = Object.fromEntries(links.map((l) => [l.name_en, l.from_sales]));
+  assert.equal(byName.Manager, true); assert.equal(byName.Agent, true); assert.equal(byName['Customer service'], true);
+  assert.equal(byName['Team lead'], true, 'a role a person made in Sales, by its names');
+  assert.equal(byName.Payer, true);
+  assert.equal(byName['Commission reader'], null, 'made in Brokers by hand');
+  const def = await scalar(`select follows_role_id from app_workspace_roles where id = (select default_role_id from app_workspaces where id = $1)`, [BROKERS]);
+  assert.equal(def, null);
+  assert.equal(await scalar(`select count(*)::int from app_workspace_role_permissions rp join app_workspace_roles r on r.id = rp.role_id
+    where r.workspace_id = $1 and rp.permission_key = 'workspace.teams.manage'`, [BROKERS]), 0, 'BW-2: no teams key in Brokers');
+  assert.equal(await scalar(`select description from app_workspace_roles where workspace_id = $1 and key = 'agent'`, [BROKERS]), 'يسجّل عملاءه لدى الوسطاء');
+});
+
+await test('a salesperson given the Sales agent role gets the Brokers agent role, and loses it with it', async () => {
+  const agentSales = await role('agent');
+  assert.equal(await memberOf(BROKERS, U.writer), null, 'not in Brokers before');
+  await as(U.owner);
+  await accessIn(SALES, 'member_save', { user_id: U.writer, role_ids: [agentSales] });
+  await reset();
+  assert.deepEqual(await memberOf(BROKERS, U.writer), { status: 'active', roles: ['agent'] });
+  assert.equal(await asUser(U.writer, () => scalar(`select app_private.can('sales', 'brokers.registrations.view')`)), 'own');
+  assert.equal(await asUser(U.writer, () => scalar(`select app_private.can('brokers', 'brokerage.directory.view')`)), 'all');
+  // Taken away in Sales: taken away in Brokers.
+  await as(U.owner);
+  await accessIn(SALES, 'member_save', { user_id: U.writer, role_ids: [] });
+  await reset();
+  assert.deepEqual((await memberOf(BROKERS, U.writer)).roles, []);
+  assert.equal(await asUser(U.writer, () => scalar(`select app_private.can('sales', 'brokers.registrations.view')`)), 'none');
+  // Removed from Sales: not active in Brokers either; restored: active again.
+  await as(U.owner);
+  await accessIn(SALES, 'member_save', { user_id: U.writer, role_ids: [agentSales] });
+  await accessIn(SALES, 'member_remove', { user_id: U.writer });
+  await reset();
+  assert.equal((await memberOf(BROKERS, U.writer)).status, 'removed');
+  assert.deepEqual((await memberOf(BROKERS, U.writer)).roles, []);
+  await as(U.owner);
+  await accessIn(SALES, 'member_save', { user_id: U.writer, role_ids: [agentSales], status: 'active' });
+  await reset();
+  assert.deepEqual(await memberOf(BROKERS, U.writer), { status: 'active', roles: ['agent'] });
+  const audit = await q(`select action from app_access_audit where workspace_id = $1 and action like 'role_follow_%' and payload->>'user_id' = $2 order by id`, [BROKERS, U.writer]);
+  assert.deepEqual([...new Set(audit.map((a) => a.action))].sort(), ['role_follow_add', 'role_follow_remove', 'role_follow_status']);
+});
+
+await test('the settings screens can read which roles follow which, for a workspace the caller configures', async () => {
+  const links = await asUser(U.owner, () => scalar('select public.app_access_role_links($1)', [SALES]));
+  assert.ok(links.followed_by.some((l) => l.kind === 'brokers' && l.name_en === 'Agent'));
+  const back = await asUser(U.owner, () => scalar('select public.app_access_role_links($1)', [BROKERS]));
+  assert.ok(back.follows.some((l) => l.kind === 'sales' && l.name_en === 'Agent'));
+  await assert.rejects(asUser(U.yusuf, () => scalar('select public.app_access_role_links($1)', [SALES])), /settings access required/);
+});
+
+await test('replaying the follow file changes nothing and keeps following', async () => {
+  const before = await q(`select id, follows_role_id from app_workspace_roles where workspace_id = $1 order by id`, [BROKERS]);
+  await load('_brokers_follow_sales.sql');
+  assert.deepEqual(await q(`select id, follows_role_id from app_workspace_roles where workspace_id = $1 order by id`, [BROKERS]), before);
+  assert.equal(await scalar(`select count(*)::int from pg_trigger where tgname in ('app_role_follow_roles', 'app_role_follow_members')`), 2);
+});
+
 console.log(`\n${passed} brokers workspace checks passed`);

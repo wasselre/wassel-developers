@@ -79,16 +79,20 @@ Deno.serve(async (request) => {
         return reply(200, { ok: true, receipt: finish.data.receipt });
     }
     catch (error: any) {
-        // A timeout may follow a committed finish. Confirm persistence before touching objects.
+        // A timeout may follow an active or committed finish. The recovery RPC takes
+        // finish's row lock, returns its receipt or invalidates the lease definitively.
+        // Never delete files based on an independent, potentially stale read.
         if (id && lease) {
-            const persisted = await db.from('hq_applications').select('number').eq('id', id).maybeSingle();
-            if (persisted.data)
-                return reply(200, { ok: true, receipt: persisted.data.number });
-            if (!persisted.error) {
-                if (uploaded.length)
+            try {
+                const recovery = await db.rpc('hq_job_intake_abort', { p_id: id, p_lease: lease });
+                if (!recovery.error && recovery.data?.receipt) {
+                    return reply(200, { ok: true, receipt: recovery.data.receipt });
+                }
+                if (!recovery.error && recovery.data?.safe_to_clean === true && uploaded.length) {
                     await db.storage.from('hq-applications').remove(uploaded);
-                await db.rpc('hq_job_intake_abort', { p_id: id, p_lease: lease });
+                }
             }
+            catch { /* Preserve objects when recovery itself is uncertain. */ }
         }
         if (error instanceof InputError)
             return reply(400, { error: error.code, field: error.field });

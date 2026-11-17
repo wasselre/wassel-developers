@@ -8,7 +8,7 @@ CREATE TABLE public.hq_jobs (
 );
 CREATE TABLE public.hq_job_uploads (
  id uuid PRIMARY KEY, job_id uuid NOT NULL REFERENCES public.hq_jobs, client_hash text NOT NULL, fingerprint text NOT NULL,
- lease_id uuid NOT NULL, expires_at timestamptz NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+ lease_id uuid NOT NULL, expires_at timestamptz NOT NULL, rejected boolean NOT NULL DEFAULT false, attempt_count integer NOT NULL DEFAULT 1, last_attempt_at timestamptz NOT NULL DEFAULT now(), created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX hq_job_uploads_client_time ON public.hq_job_uploads(client_hash, created_at);
 CREATE TABLE public.hq_applications (
@@ -120,18 +120,23 @@ BEGIN
  PERFORM pg_advisory_xact_lock(hashtextextended(p_id::text,1));
  SELECT * INTO u FROM public.hq_job_uploads WHERE id=p_id FOR UPDATE;
  IF FOUND THEN
-  IF u.fingerprint<>p_fingerprint THEN RAISE EXCEPTION 'retry_conflict'; END IF;
   SELECT * INTO a FROM public.hq_applications WHERE id=p_id;
-  IF FOUND THEN RETURN jsonb_build_object('receipt',a.number); END IF;
-  IF u.expires_at>now() THEN RAISE EXCEPTION 'submission_busy'; END IF;
+  IF FOUND THEN
+   IF u.fingerprint<>p_fingerprint THEN RAISE EXCEPTION 'retry_conflict'; END IF;
+   RETURN jsonb_build_object('receipt',a.number);
+  END IF;
+  IF NOT u.rejected AND u.expires_at>now() AND u.fingerprint<>p_fingerprint THEN RAISE EXCEPTION 'retry_conflict'; END IF;
+  IF NOT u.rejected AND u.expires_at>now() THEN RAISE EXCEPTION 'submission_busy'; END IF;
  END IF;
  SELECT * INTO j FROM public.hq_jobs WHERE slug=p_slug FOR SHARE;
  IF NOT FOUND OR j.status<>'published' THEN RAISE EXCEPTION 'job_closed'; END IF;
  IF j.version IS DISTINCT FROM p_version THEN RAISE EXCEPTION 'form_changed'; END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended(p_client_hash,2));
- IF (SELECT count(*) FROM public.hq_job_uploads WHERE client_hash=p_client_hash AND created_at>now()-interval '1 hour')>=10 THEN RAISE EXCEPTION 'rate_limited'; END IF;
+ IF (SELECT coalesce(sum(attempt_count),0) FROM public.hq_job_uploads WHERE client_hash=p_client_hash AND last_attempt_at>now()-interval '1 hour')>=10 THEN RAISE EXCEPTION 'rate_limited'; END IF;
  INSERT INTO public.hq_job_uploads(id,job_id,client_hash,fingerprint,lease_id,expires_at) VALUES(p_id,j.id,p_client_hash,p_fingerprint,lid,now()+interval '5 minutes')
- ON CONFLICT(id) DO UPDATE SET lease_id=excluded.lease_id,expires_at=excluded.expires_at;
+ ON CONFLICT(id) DO UPDATE SET lease_id=excluded.lease_id,expires_at=excluded.expires_at,
+  fingerprint=excluded.fingerprint,job_id=excluded.job_id,client_hash=excluded.client_hash,rejected=false,
+  attempt_count=CASE WHEN hq_job_uploads.last_attempt_at<now()-interval '1 hour' THEN 1 ELSE hq_job_uploads.attempt_count+1 END,last_attempt_at=now();
  RETURN jsonb_build_object('lease_id',lid,'job',to_jsonb(j));
 END $$;
 CREATE FUNCTION public.hq_job_intake_finish(p_id uuid,p_lease uuid,p_application jsonb,p_files jsonb) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
@@ -150,9 +155,18 @@ BEGIN
  VALUES(p_id,j.id,p_application->>'name',p_application->>'email',p_application->>'phone',p_application->>'lang',p_application->'answers',p_files,to_jsonb(j)) RETURNING number INTO n;
  RETURN jsonb_build_object('receipt',n);
 END $$;
-CREATE FUNCTION public.hq_job_intake_abort(p_id uuid,p_lease uuid) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
- UPDATE public.hq_job_uploads SET expires_at=now()-interval '1 second' WHERE id=p_id AND lease_id=p_lease AND NOT EXISTS(SELECT 1 FROM public.hq_applications WHERE id=p_id)
-$$;
+-- Recovery MUST acquire the same row lock as finish before deciding whether cleanup is safe.
+-- Separate volatile statements see a finish that committed while recovery waited for its lock.
+CREATE FUNCTION public.hq_job_intake_abort(p_id uuid,p_lease uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE u public.hq_job_uploads; n bigint;
+BEGIN
+ SELECT * INTO u FROM public.hq_job_uploads WHERE id=p_id AND lease_id=p_lease FOR UPDATE;
+ IF NOT FOUND THEN RETURN jsonb_build_object('safe_to_clean',false); END IF;
+ SELECT number INTO n FROM public.hq_applications WHERE id=p_id;
+ IF FOUND THEN RETURN jsonb_build_object('receipt',n,'safe_to_clean',false); END IF;
+ UPDATE public.hq_job_uploads SET expires_at=now()-interval '1 second',rejected=true WHERE id=p_id AND lease_id=p_lease;
+ RETURN jsonb_build_object('safe_to_clean',true);
+END $$;
 CREATE FUNCTION public.hq_application_file_access(p_path text) RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
 BEGIN
  PERFORM control_private.hq_guard('hq.applications.view');

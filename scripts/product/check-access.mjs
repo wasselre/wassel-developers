@@ -46,6 +46,7 @@ export const TAB_SOURCES = [
   { file: 'src/pages/Settings/settingsHome.ts', list: 'CARDS' },
   { file: 'src/pages/Settings/TeamAccessPage.tsx', list: 'tabs' },
   { file: 'src/pages/Settings/WhatsAppSettingsPage.tsx', list: 'tabs' },
+  { file: 'src/pages/Brokers/sections.ts', list: 'BROKERS_SECTIONS' },
 ];
 
 /**

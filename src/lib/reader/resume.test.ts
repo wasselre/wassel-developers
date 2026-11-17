@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReaderFileState, ReaderRow } from './rows';
-import { mergeReading, resumePlan } from './resume';
+import { combineReading, resumePlan } from './resume';
+import { applyRules } from './apply';
+import { DEFAULT_RULES } from './rules';
 
 const kept = new Map<string, unknown>();
 vi.mock('./localStore', () => ({
@@ -70,53 +72,66 @@ describe('resumePlan', () => {
   it('asks the person for legacy partial drafts and refusals with no time, never retrying them by itself', () => {
     expect(resumePlan([file({})], now)).toEqual({ now: [], later: [], manual: ['a.pdf'] });
     expect(resumePlan([file({ pending: 3, retryAt: null })], now).manual).toEqual(['a.pdf']);
-    expect(resumePlan([file({ status: 'read' }), file({ status: 'partial', saved: 3 })], now)).toEqual({ now: [], later: [], manual: [] });
+    expect(resumePlan([file({ status: 'read' })], now)).toEqual({ now: [], later: [], manual: [] });
+    // Units saved from a partly read file do not take its Continue away (release review, manual-saved).
+    expect(resumePlan([file({ status: 'partial', saved: 1 })], now).manual).toEqual(['a.pdf']);
   });
 });
 
-describe('mergeReading: the owner\'s brochure plus drawings', () => {
+describe('combineReading: the whole review when the drawings are read again (review Q-1)', () => {
   const src = (fileName: string, page: number, printed: string) => ({ fileName, page, box: null, approximate: false, printed, route: 'ai' as const });
   const row = (key: string, values: Record<string, unknown>, sources: Record<string, ReturnType<typeof src>>, over: Partial<ReaderRow> = {}) =>
     ({ key, values, calculated: [], sources, washrooms: null, notes: [], flags: [], unitId: null, ambiguousMatch: false, changes: {}, include: true, edits: {}, ...over }) as unknown as ReaderRow;
   const B = 'brochure.pdf';
   const D = 'drawings.pdf';
-  // Held review after the hourly limit: the brochure was read completely, the drawings up to page 23.
-  const held = [
+  // The review exactly as the screen holds it after the hourly limit: every row, from both files.
+  const review = () => [
     row('b1-uA101', { code: 'A101', building: '1', price: 950000, area: 180, model: 'B2' },
-      { row: src(B, 2, 'A101 … 950,000'), price: src(B, 2, '950,000'), area: src(B, 2, '180 م²'), model: src(D, 3, 'Type B2') },
-      { edits: { building: '7' } }),
-    row('b1-uA102', { code: 'A102', building: '1', price: 990000, model: 'B3' },
-      { row: src(B, 2, 'A102 … 990,000'), price: src(B, 2, '990,000'), model: src(D, 4, 'Type B3') }, { include: false }),
+      { row: src(B, 2, 'A101 … 950,000'), price: src(B, 2, '950,000'), area: src(B, 2, '180 م²'), model: src(D, 3, 'Type B2') }, { edits: { building: '7' } }),
+    row('b1-uA102', { code: 'A102', building: '1', price: 990000, model: 'B3' }, { row: src(B, 2, 'A102'), price: src(B, 2, '990,000'), model: src(D, 4, 'Type B3') }, { include: false }),
+    // Read from the brochure only: the drawings' page for it was still pending.
+    row('b1-uA103', { code: 'A103', building: '1', price: 975000, area: 185, status: 'reserved' }, { row: src(B, 2, 'A103'), price: src(B, 2, '975,000'), status: src(B, 2, 'محجوزة') }),
     row('b1-uA105', { code: 'A105', building: '1', model: 'C1' }, { row: src(D, 20, 'A105'), model: src(D, 20, 'Type C1') }),
+    row('m-loose', { model: 'S1' }, { row: src(D, 21, 'Studio S1') }),
   ];
-  // Re-reading the drawings alone: room counts now done, a measured area, no prices, and page 24 onwards.
-  const drawingsAgain = [
-    row('b1-uA101', { code: 'A101', building: '1', area: 175, model: 'B2', bedrooms: 4 },
-      { row: src(D, 3, 'A101'), area: src(D, 3, 'measured'), model: src(D, 3, 'Type B2'), bedrooms: src(D, 3, '4 bedrooms') }),
-    row('b1-uA130', { code: 'A130', building: '1', model: 'D1', bedrooms: 2 }, { row: src(D, 31, 'A130'), model: src(D, 31, 'Type D1') }),
+  const drawings = [
+    row('b1-uA101', { code: 'A101', building: '1', area: 175, model: 'B2', bedrooms: 4 }, { row: src(D, 3, 'A101'), area: src(D, 3, 'measured'), bedrooms: src(D, 3, '4 bedrooms') }),
+    row('b1-uA103', { code: 'A103', building: '1', model: 'B3', bedrooms: 3, bathrooms: 3, status: 'unknown' }, { row: src(D, 24, 'A103'), model: src(D, 24, 'Type B3'), bedrooms: src(D, 24, '3') }),
+    row('b1-uA130', { code: 'A130', building: '1', model: 'D1' }, { row: src(D, 31, 'A130') }),
   ];
 
-  it('keeps the brochure\'s values and evidence, the person\'s edits and choices, and every held row on resume', () => {
-    const out = mergeReading(held, drawingsAgain, new Set([D]), true);
+  it('a brochure-only unit gets the drawings facts in one row, keeping the brochure price, area, status and evidence', () => {
+    const out = combineReading(review(), drawings, new Set([D]), true);
+    expect(out.filter((r) => r.values.code === 'A103')).toHaveLength(1);
+    const a103 = out.find((r) => r.values.code === 'A103')!;
+    expect(a103.values).toMatchObject({ price: 975000, area: 185, status: 'reserved', model: 'B3', bedrooms: 3, bathrooms: 3 });
+    expect(a103.sources).toMatchObject({ price: { fileName: B }, bedrooms: { fileName: D, page: 24 } });
     const a101 = out.find((r) => r.key === 'b1-uA101')!;
-    expect(a101.values).toMatchObject({ price: 950000, area: 180, model: 'B2', bedrooms: 4 });
-    expect(a101.sources.price).toMatchObject({ fileName: B, page: 2 });
-    expect(a101.sources.area).toMatchObject({ fileName: B, printed: '180 م²' });
-    expect(a101.sources.bedrooms).toMatchObject({ fileName: D, page: 3 });
-    expect(a101.edits).toEqual({ building: '7' });
-    const a102 = out.find((r) => r.key === 'b1-uA102')!;
-    expect(a102).toMatchObject({ include: false, values: { price: 990000, model: 'B3' } });
-    expect(out.map((r) => r.key).sort()).toEqual(['b1-uA101', 'b1-uA102', 'b1-uA105', 'b1-uA130']);
+    expect(a101).toMatchObject({ values: { price: 950000, area: 180, bedrooms: 4 }, edits: { building: '7' }, sources: { area: { fileName: B } } });
+    expect(out.find((r) => r.key === 'b1-uA102')!.include).toBe(false);
+    expect(out.map((r) => r.key)).toEqual(['b1-uA101', 'b1-uA102', 'b1-uA103', 'b1-uA105', 'm-loose', 'b1-uA130']);
   });
 
-  it('when the person adds the drawings again, only rows that came from the drawings alone are replaced', () => {
-    const out = mergeReading(held, drawingsAgain, new Set([D]), false);
-    expect(out.map((r) => r.key).sort()).toEqual(['b1-uA101', 'b1-uA102', 'b1-uA130']);
-    expect(out.find((r) => r.key === 'b1-uA101')!).toMatchObject({ values: { price: 950000, bedrooms: 4 }, edits: { building: '7' } });
+  it('reading the same pages twice changes nothing more', () => {
+    const once = combineReading(review(), drawings, new Set([D]), true);
+    expect(combineReading(once, drawings, new Set([D]), true)).toEqual(once);
   });
 
-  it('matches a re-read unit by building and code when its key changed', () => {
-    const out = mergeReading(held, [row('p3-0', { code: 'A101', building: '1', bedrooms: 4 }, { row: src(D, 3, 'A101') })], new Set([D]), true);
-    expect(out[0]).toMatchObject({ key: 'b1-uA101', values: { price: 950000, bedrooms: 4 }, edits: { building: '7' } });
+  it('finds a unit by the building or code the person corrected', () => {
+    const held = [row('p9-0', { code: 'X1', building: '1' }, { row: src(B, 2, 'X1') }, { edits: { code: 'A140', building: '2' } })];
+    const out = combineReading(held, [row('b2-uA140', { code: 'A140', building: '2', bedrooms: 2 }, { row: src(D, 40, 'A140') })], new Set([D]), true);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ key: 'p9-0', values: { bedrooms: 2 }, edits: { code: 'A140' } });
+  });
+
+  it('a file added again replaces only rows that came from it alone; a resume keeps them', () => {
+    expect(combineReading(review(), drawings, new Set([D]), false).map((r) => r.key)).toEqual(['b1-uA101', 'b1-uA102', 'b1-uA103', 'b1-uA130']);
+    expect(combineReading(review(), [], new Set([D]), true)).toHaveLength(5);
+  });
+
+  it('a unit saved before the reading continues is matched to the saved unit, not added again', () => {
+    const [again] = combineReading([], [drawings[1]!], new Set([D]), true);
+    const [checked] = applyRules([again!], DEFAULT_RULES, [{ id: 'unit-a103', code: 'A103', building: '1', data: { developer_unit_code: 'A103', building_number: '1', project_id: 'p' } }], { importStatus: true });
+    expect(checked!.unitId).toBe('unit-a103');
   });
 });

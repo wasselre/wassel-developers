@@ -1,6 +1,7 @@
 /** Synthetic stand-in for src/lib/reader/data.ts in the reader fixture: the draft and saved readings live in localStorage. */
 import { DEFAULT_RULES, type ReaderRules } from '@/lib/reader/rules';
 import type { ReaderFileState, ReaderRow } from '@/lib/reader/rows';
+import { setFixtureStatus } from './fixtureUnits';
 
 export interface ReaderAccess { is_enabled: boolean; can_use: boolean; can_manage: boolean }
 export interface RunChange { unit_id: string; action: 'insert' | 'update'; before?: Record<string, unknown>; after_version?: number | null }
@@ -19,14 +20,20 @@ export const saveProjectRules = async (_p: string, rules: ReaderRules): Promise<
 export const readDraft = async (p: string): Promise<ReaderDraft | null> => get<ReaderDraft | null>(`draft:${p}`, null);
 export const saveDraft = async (p: string, files: ReaderFileState[], rows: ReaderRow[]): Promise<string> => { put(`draft:${p}`, { files, rows, updated_at: new Date().toISOString() }); return p; };
 export const discardDraft = async (p: string): Promise<boolean> => { put(`draft:${p}`, null); return true; };
-export const importStatus = async (_u: string, status: 'sold' | 'reserved'): Promise<{ status: string; version: number }> => ({ status, version: 2 });
+export const importStatus = async (unitId: string, status: 'sold' | 'reserved'): Promise<{ status: string; version: number }> => ({ status, version: setFixtureStatus(unitId, status) });
 export const recordRun = async (p: string, files: { name: string }[], changes: RunChange[]): Promise<string> => {
   const id = `run-${Date.now()}`;
   put(`runs:${p}`, [{ id, created_at: new Date().toISOString(), created_by: null, files, changes, undone_at: null }, ...get<ReaderRun[]>(`runs:${p}`, [])]);
   return id;
 };
 export const listRuns = async (p: string): Promise<ReaderRun[]> => get<ReaderRun[]>(`runs:${p}`, []);
-export const markRunUndone = async (id: string): Promise<boolean> => { void id; return true; };
+export const markRunUndone = async (id: string): Promise<boolean> => {
+  for (const key of Object.keys(localStorage).filter((k) => k.startsWith('wd-reader-fixture:runs:'))) {
+    const runs = JSON.parse(localStorage.getItem(key) ?? '[]') as ReaderRun[];
+    localStorage.setItem(key, JSON.stringify(runs.map((r) => (r.id === id ? { ...r, undone_at: new Date().toISOString() } : r))));
+  }
+  return true;
+};
 export const listBuildings = async (): Promise<Building[]> => [];
 export const saveBuilding = async (): Promise<string> => 'b1';
 export const deleteBuilding = async (): Promise<boolean> => true;

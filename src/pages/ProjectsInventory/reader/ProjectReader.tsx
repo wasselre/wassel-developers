@@ -24,7 +24,7 @@ import { ImportMapping } from './ImportMapping';
 import { guessMapping, type Grid, type SheetMapping } from '@/lib/reader/sheet';
 import { takeFiles, type ReaderMode } from '@/lib/reader/handoff';
 import { forgetFile, forgetProjectFiles, keepFile, keptFile } from '@/lib/reader/localStore';
-import { mergeReading, resumePlan, rowFiles } from '@/lib/reader/resume';
+import { combineReading, resumePlan, rowFiles } from '@/lib/reader/resume';
 import { readerText } from './readerText';
 import './reader.css';
 
@@ -126,10 +126,8 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
     // Files added later join the list; the ones read before stay (owner, 17 Nov). A file added again replaces
     // its earlier entry and rows, so it is listed once (business review J2-6, UI review UI-N7).
     const again = new Set(added.map((f) => f.name));
-    // A row read from a file read again is replaced by its new reading, keeping the person's corrections (owner, 17 Nov).
-    const fromAgain = (r: ReaderRow): boolean => rowFiles(r).some((n) => again.has(n));
-    const previous = read.filter(fromAgain);
-    const before = read.filter((r) => !fromAgain(r));
+    // The new reading is folded into the whole review, so a unit other files gave is never listed twice (review Q-1).
+    const held = read;
     setMissing((m) => new Set([...m].filter((n) => !again.has(n))));
     const beforeFiles = files.filter((f) => !again.has(f.name));
     try {
@@ -140,7 +138,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
           : undefined,
         onProgress: (p) => {
           setFiles([...beforeFiles, ...p.files]);
-          const nextRows = [...before, ...mergeReading(previous, p.rows, again, resume)];
+          const nextRows = combineReading(held, p.rows, again, resume);
           setRead(nextRows);
           if (p.stopped) setStopped(p.stopped);
           keepDraft([...beforeFiles, ...p.files], nextRows);
@@ -148,7 +146,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
       });
       setPictures((old) => new Map([...old, ...result.pictures]));
       setFiles([...beforeFiles, ...result.files]);
-      const finalRows = [...before, ...mergeReading(previous, result.rows, again, resume)];
+      const finalRows = combineReading(held, result.rows, again, resume);
       setRead(finalRows);
       if (result.stopped) setStopped(result.stopped);
       keepDraft([...beforeFiles, ...result.files], finalRows, true);
@@ -339,7 +337,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
                   <Button tone="secondary" onClick={() => setResumeNames([f.name])}>{t.continueReading}</Button>
                 )}
                 {!!f.saved && <p className="reader__note">{t.savedFromFile(f.saved)}</p>}
-                {!f.saved && (f.status === 'read' || f.status === 'partial') && f.kind !== 'unread' && !rows.some((r) => r.sources.row?.fileName === f.name || Object.values(r.sources).some((s) => s?.fileName === f.name)) && <p className="reader__note">{t.noUnitsInFile}</p>}
+                {!f.saved && f.status === 'read' && !f.pending && !missing.has(f.name) && f.kind !== 'unread' && !rows.some((r) => r.sources.row?.fileName === f.name || Object.values(r.sources).some((s) => s?.fileName === f.name)) && <p className="reader__note">{t.noUnitsInFile}</p>}
                 {!running && !saving && (
                   <Button tone="quiet" aria-label={t.removeFile(f.name)} aria-haspopup="dialog" onClick={() => setRemoving(f)}>
                     {t.remove}

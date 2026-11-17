@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ReceiptText } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -8,7 +8,7 @@ import GoogleTransparency from './GoogleTransparency';
 import MetaAccountOverview from './MetaAccountOverview';
 import ClientOwnedSpend from './ClientOwnedSpend';
 import { platformLabel } from '../connections/model';
-import { adFeeLabel, readCurrentAdsFeePct, spendFeeDisplay } from './fee';
+import { adFeeBase, feePctText, readCurrentAdsFeePct, spendFeeDisplay } from './fee';
 
 export interface SpendStatementRow {
   campaign_ref: string;
@@ -74,9 +74,11 @@ export default function SpendPage({ readFee = readCurrentAdsFeePct }: { readFee?
   const [rows, setRows] = useState<SpendStatementRow[] | null>(null);
   const [error, setError] = useState('');
   const [showLoading, setShowLoading] = useState(false);
-  // The fee setting now (0 while the fee switch is off), read once with the first statement.
+  // The fee setting now (0 while the fee switch is off). Read beside the statement, never blocking it; an
+  // unread fee (null: refused, failed or timed out) is read again with the next load or "Try again".
   const [currentFee, setCurrentFee] = useState<number | null | undefined>(undefined);
-  const feeRead = useRef<Promise<number | null> | null>(null);
+  const feeValue = useRef<number | null | undefined>(undefined);
+  const feeReading = useRef(false);
   const generation = useRef(0);
   const loadingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -86,9 +88,13 @@ export default function SpendPage({ readFee = readCurrentAdsFeePct }: { readFee?
     setShowLoading(false);
     if (loadingTimer.current) clearTimeout(loadingTimer.current);
     loadingTimer.current = setTimeout(() => setShowLoading(true), 300);
+    if (!feeReading.current && (feeValue.current === undefined || feeValue.current === null)) {
+      feeReading.current = true;
+      void readFee().catch(() => null).then(value => { feeValue.current = value; setCurrentFee(value); })
+        .finally(() => { feeReading.current = false; });
+    }
     try {
-      feeRead.current ??= readFee().then(fee => { setCurrentFee(fee); return fee; });
-      const [result] = await Promise.all([readSpendStatement(from, to), feeRead.current]);
+      const result = await readSpendStatement(from, to);
       if (generation.current === ticket) {
         setRows(result);
         setLoaded({ from, to });
@@ -123,13 +129,18 @@ export default function SpendPage({ readFee = readCurrentAdsFeePct }: { readFee?
   const invalidRange = !validRange(range);
   // No fee for now (owner, 16 Nov): the fee appears only while one is on, or where a row was charged one.
   const fee = spendFeeDisplay(currentFee, rows ?? []);
-  const feeLabel = adFeeLabel(fee.pct, ar);
-  const columns = [
-    text('الحملة', 'Campaign'), text('إنفاق المنصة', 'Platform spend'), ...(fee.show ? [feeLabel] : []),
-    text('الإجمالي', 'Total'), text('النقرات', 'Clicks'), text('مرات الظهور', 'Impressions'),
+  // The percentage is isolated so it reads «30%» inside the Arabic label.
+  const feeLabel: ReactNode = fee.pct === null ? adFeeBase(ar) : <>{adFeeBase(ar)} (<bdi>{feePctText(fee.pct)}%</bdi>)</>;
+  // With no fee, platform spend is the total: one money figure, never the same amount twice.
+  const spendLabel = fee.show ? text('إنفاق المنصة', 'Platform spend') : text('إجمالي الإنفاق', 'Total spend');
+  const columns: Array<[string, ReactNode]> = [
+    ['campaign', text('الحملة', 'Campaign')], ['platform_spend', spendLabel],
+    ...(fee.show ? [['fee', feeLabel], ['total', text('الإجمالي', 'Total')]] as Array<[string, ReactNode]> : []),
+    ['clicks', text('النقرات', 'Clicks')], ['impressions', text('مرات الظهور', 'Impressions')],
   ];
-  const tiles = ([['platform_spend', text('إنفاق المنصة', 'Platform spend')], ['fee', feeLabel], ['total', text('الإجمالي', 'Total')]] as const)
-    .filter(([key]) => key !== 'fee' || fee.show);
+  const tiles: Array<['platform_spend' | 'fee' | 'total', ReactNode]> = fee.show
+    ? [['platform_spend', spendLabel], ['fee', feeLabel], ['total', text('الإجمالي', 'Total')]]
+    : [['platform_spend', spendLabel]];
 
   return <div className="mx-auto max-w-7xl space-y-6 p-4 md:p-6" dir={ar ? 'rtl' : 'ltr'}>
     <div className="flex flex-wrap items-start justify-between gap-4">
@@ -138,7 +149,7 @@ export default function SpendPage({ readFee = readCurrentAdsFeePct }: { readFee?
         <h1 className="mt-2 text-2xl md:text-3xl font-extrabold text-[#302820]">{fee.show ? text('إنفاق الإعلانات ورسوم وصل', 'Ad spend and Wassel fees') : text('إنفاق الإعلانات', 'Ad spend')}</h1>
         <p className="mt-2 text-base leading-7 text-[#6B4226]">{fee.show
           ? text('إنفاق المنصة منفصل دائماً عن رسوم الخدمة. لا تُضاف ضريبة هنا؛ تُحصّل عند شحن المحفظة.', 'Platform spend is always separate from the service fee. No tax is added here; it is collected when the wallet is topped up.')
-          : text('لا تُضاف ضريبة هنا؛ تُحصّل عند شحن المحفظة.', 'No tax is added here; it is collected when the wallet is topped up.')}</p>
+          : text('ما صرفته المنصات على حملاتك. لا تُضاف ضريبة هنا؛ تُحصّل عند شحن المحفظة.', 'What the platforms spent on your campaigns. No tax is added here; it is collected when the wallet is topped up.')}</p>
       </div>
       <Link className="app-btn" to="/m/campaigns">{text('العودة إلى الحملات', 'Back to campaigns')}</Link>
     </div>
@@ -169,7 +180,7 @@ export default function SpendPage({ readFee = readCurrentAdsFeePct }: { readFee?
     </section>}
     {showLoading && <LoadingRows label={text('جارٍ تحميل الإنفاق', 'Loading ad spend')} />}
     {rows && !showLoading && !error && <>
-      <dl className={`grid gap-4 ${fee.show ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
+      <dl className={`grid gap-4 ${fee.show ? 'sm:grid-cols-3' : 'grid-cols-1'}`}>
         {tiles.map(([key, label]) => <div key={key} className="rounded-2xl border border-[rgba(107,66,38,0.14)] bg-white p-4">
           <dt className="text-base text-[#6B4226]">{label}</dt><dd className="mt-2 text-xl font-extrabold text-[#302820]"><Money value={total(key)} ar={ar} /></dd>
         </div>)}
@@ -183,13 +194,13 @@ export default function SpendPage({ readFee = readCurrentAdsFeePct }: { readFee?
         <Link className="app-btn mt-4 inline-flex" to="/m/campaigns">{text('فتح الحملات', 'Open campaigns')}</Link>
       </section> : <section aria-label={text('الإنفاق حسب الحملة', 'Spend by campaign')}>
         <div className="hidden overflow-x-auto rounded-2xl border border-[rgba(107,66,38,0.14)] bg-white md:block">
-          <table className="w-full min-w-[960px] border-collapse text-start">
-            <thead><tr className="bg-[#E8D9C0]">{columns.map((label, index) => <th key={label} className={`p-4 text-start text-base text-[#302820] ${index === 0 ? 'sticky start-0 bg-[#E8D9C0]' : ''}`} scope="col">{label}</th>)}</tr></thead>
+          <table className={`w-full ${fee.show ? 'min-w-[960px]' : 'min-w-[720px]'} border-collapse text-start`}>
+            <thead><tr className="bg-[#E8D9C0]">{columns.map(([key, label], index) => <th key={key} className={`p-4 text-start text-base text-[#302820] ${index === 0 ? 'sticky start-0 bg-[#E8D9C0]' : ''}`} scope="col">{label}</th>)}</tr></thead>
             <tbody>{rows.map(row => <tr key={`${row.platform}:${row.campaign_ref}`} className="border-t border-[rgba(107,66,38,0.10)]">
               <th className="sticky start-0 bg-white p-4 text-start text-base text-[#302820]" scope="row"><bdi>{row.campaign_ref}</bdi><span className="mt-1 block text-sm font-normal text-[#6B4226]">{platformLabel(row.platform, ar)}</span></th>
               <td className="p-4 text-base text-[#302820]"><Money value={row.platform_spend} ar={ar} /></td>
               {fee.show && <td className="p-4 text-base text-[#302820]"><Money value={row.fee} ar={ar} /></td>}
-              <td className="p-4 text-base font-bold text-[#302820]"><Money value={row.total} ar={ar} /></td>
+              {fee.show && <td className="p-4 text-base font-bold text-[#302820]"><Money value={row.total} ar={ar} /></td>}
               <td className="p-4 text-base text-[#302820]"><bdi>{spendNumber(row.clicks, ar)}</bdi></td>
               <td className="p-4 text-base text-[#302820]"><bdi>{spendNumber(row.impressions, ar)}</bdi></td>
             </tr>)}</tbody>
@@ -199,15 +210,15 @@ export default function SpendPage({ readFee = readCurrentAdsFeePct }: { readFee?
           <h2 className="text-xl font-bold text-[#302820]"><bdi>{row.campaign_ref}</bdi></h2>
           <p className="mt-1 text-base text-[#6B4226]">{platformLabel(row.platform, ar)}</p>
           <dl className="mt-4 space-y-3 text-base">
-            <div><dt className="text-[#6B4226]">{text('إنفاق المنصة', 'Platform spend')}</dt><dd className="font-bold text-[#302820]"><Money value={row.platform_spend} ar={ar} /></dd></div>
+            <div><dt className="text-[#6B4226]">{spendLabel}</dt><dd className={fee.show ? 'font-bold text-[#302820]' : 'text-xl font-extrabold text-[#302820]'}><Money value={row.platform_spend} ar={ar} /></dd></div>
             {fee.show && <div><dt className="text-[#6B4226]">{feeLabel}</dt><dd className="font-bold text-[#302820]"><Money value={row.fee} ar={ar} /></dd></div>}
-            <div className="border-t border-[rgba(107,66,38,0.10)] pt-3"><dt className="text-[#6B4226]">{text('الإجمالي', 'Total')}</dt><dd className="text-xl font-extrabold text-[#302820]"><Money value={row.total} ar={ar} /></dd></div>
+            {fee.show && <div className="border-t border-[rgba(107,66,38,0.10)] pt-3"><dt className="text-[#6B4226]">{text('الإجمالي', 'Total')}</dt><dd className="text-xl font-extrabold text-[#302820]"><Money value={row.total} ar={ar} /></dd></div>}
             <div className="flex gap-8"><div><dt className="text-[#6B4226]">{text('النقرات', 'Clicks')}</dt><dd><bdi>{spendNumber(row.clicks, ar)}</bdi></dd></div><div><dt className="text-[#6B4226]">{text('مرات الظهور', 'Impressions')}</dt><dd><bdi>{spendNumber(row.impressions, ar)}</bdi></dd></div></div>
           </dl>
         </article>)}</div>
       </section>}
     </>}
     <ClientOwnedSpend range={loaded} ar={ar} />
-    <GoogleTransparency feePct={currentFee} />
+    <GoogleTransparency />
   </div>;
 }

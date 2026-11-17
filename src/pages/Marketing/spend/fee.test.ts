@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { adFeeLabel, feeOnAmount, feePctText, readCurrentAdsFeePct, spendFeeDisplay } from './fee';
+import { adFeeLabel, feePctText, readCurrentAdsFeePct, spendFeeDisplay } from './fee';
 
 describe('Wassel’s ad fee on the spend screens', () => {
   it('reads no fee while the fee switch is off, without calling the server', async () => {
@@ -12,6 +12,15 @@ describe('Wassel’s ad fee on the spend screens', () => {
     await expect(readCurrentAdsFeePct({ on: () => true, read: async () => ({ fee_pct: 12.5 }) })).resolves.toBe(12.5);
     await expect(readCurrentAdsFeePct({ on: () => true, read: async () => { throw new Error('denied'); } })).resolves.toBeNull();
     await expect(readCurrentAdsFeePct({ on: () => true, read: async () => ({ fee_pct: Number.NaN }) })).resolves.toBeNull();
+  });
+
+  it('gives up on a slow read and reports the fee as unread', async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = readCurrentAdsFeePct({ on: () => true, read: () => new Promise(() => {}) });
+      await vi.advanceTimersByTimeAsync(5_000);
+      await expect(pending).resolves.toBeNull();
+    } finally { vi.useRealTimers(); }
   });
 
   it('this deployment’s fee switch is off, so the default reads no fee', async () => {
@@ -34,11 +43,15 @@ describe('Wassel’s ad fee on the spend screens', () => {
     expect(spendFeeDisplay(20, [{ platform_spend: 100, fee: 30 }])).toEqual({ show: true, pct: null });
   });
 
+  it('does not name the rate over spend that carried no fee', () => {
+    expect(spendFeeDisplay(30, [{ platform_spend: 100, fee: 30 }, { platform_spend: 50, fee: 0 }])).toEqual({ show: true, pct: null });
+    expect(spendFeeDisplay(30, [{ platform_spend: 100, fee: 30 }, { platform_spend: 5, fee: 0 }])).toEqual({ show: true, pct: 30 });
+  });
+
   it('writes the label and percentage with Latin digits', () => {
     expect(adFeeLabel(12.5, true)).toBe('رسوم خدمة الإعلانات من وصل (12.5%)');
     expect(adFeeLabel(30, false)).toBe('Wassel advertising service fee (30%)');
     expect(adFeeLabel(null, false)).toBe('Wassel advertising service fee');
     expect(feePctText(7.25)).toBe('7.25');
-    expect(feeOnAmount(100.11, 30)).toBe(30.03);
   });
 });

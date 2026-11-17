@@ -59,7 +59,18 @@ describe('ads fee notice HTTP', () => {
       route: 'google_ads', version: VERSION, fee_pct: 30, terms_url: 'https://wassel.re/terms',
       accepted: false, accepted_at: null, accepted_by_name: null,
     });
-    expect(f.authorize).toHaveBeenCalledWith(expect.any(Request), [['marketing', 'campaigns.view'], ['marketing', 'ads.fee_notice_accept']]);
+    expect(f.authorize).toHaveBeenCalledWith(expect.any(Request), [['marketing', 'campaigns.view'], ['marketing', 'ads.fee_notice_accept'], ['marketing', 'ads.spend_view']]);
+  });
+
+  it('lets a spend-only role read the fee but not accept it', async () => {
+    const f = fixture();
+    // The role holds only ads.spend_view: a check passes only when that key is among the accepted ones.
+    const authorize = vi.fn(async (_req: Request, needs: [string, string][]) => {
+      if (!needs.some(([, key]) => key === 'ads.spend_view')) throw new AuthError(403, 'Workspace permission required.');
+    });
+    expect((await feeNoticeHttp(get(), { ...f.dependencies, authorize })).status).toBe(200);
+    expect((await feeNoticeHttp(post(), { ...f.dependencies, authorize })).status).toBe(403);
+    expect(f.rpc).not.toHaveBeenCalledWith('app_ads_fee_notice_accept', expect.anything());
   });
 
   it('accepts only the current version and fee as the verified user', async () => {

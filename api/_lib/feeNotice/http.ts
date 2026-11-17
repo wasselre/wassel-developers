@@ -7,7 +7,8 @@ import { requireModule } from '../modules.js';
 import { linkedinCampaignsEnabled } from '../../../src/lib/isolation/linkedinAdsWasselPays.js';
 import { moduleRefusalMessage } from '../connect/modules.js';
 
-const VIEW: Need[] = [['marketing', 'campaigns.view'], ['marketing', 'ads.fee_notice_accept']];
+// Reading the fee is also open to spend-only roles, so /m/spend can name it; accepting is not (ACCEPT).
+const VIEW: Need[] = [['marketing', 'campaigns.view'], ['marketing', 'ads.fee_notice_accept'], ['marketing', 'ads.spend_view']];
 const ACCEPT: Need[] = [['marketing', 'ads.fee_notice_accept']];
 const NO_STORE = { 'Cache-Control': 'no-store' };
 

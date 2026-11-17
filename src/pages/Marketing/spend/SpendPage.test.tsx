@@ -15,7 +15,8 @@ import SpendPage, { daysRange, Money, readSpendStatement, spendMoney, validRange
 import { supabase } from '@/lib/supabase';
 
 const nodeText = (value: unknown): string => typeof value === 'string' || typeof value === 'number' ? String(value)
-  : Array.isArray(value) ? value.map(nodeText).join('') : '';
+  : Array.isArray(value) ? value.map(nodeText).join('')
+  : value && typeof value === 'object' && 'props' in value ? nodeText((value as { props: { children?: unknown } }).props.children) : '';
 
 describe('ad spend statement', () => {
   it('writes money with Latin digits and no VAT', () => {
@@ -74,24 +75,38 @@ describe('ad spend statement', () => {
 
   describe('Wassel’s fee follows the fee setting (owner, 16 Nov: no fee for now)', () => {
     const row = (fee: number, spend = 100) => ({ campaign_ref: `C-${spend}-${fee}`, platform: 'google_ads', external_campaign_id: null, platform_spend: spend, fee, total: spend + fee, impressions: 100, clicks: 5 });
-    async function render(fee: number | null, rows: ReturnType<typeof row>[]) {
+    async function mount(readFee: () => Promise<number | null>, rows: ReturnType<typeof row>[]) {
       if (!supabase) throw new Error('The test Supabase client must exist.');
       const rpc = vi.mocked(supabase.rpc);
       rpc.mockReset();
       rpc.mockResolvedValue({ data: rows, error: null } as never);
       let renderer!: ReactTestRenderer;
-      await act(async () => { renderer = create(<MemoryRouter><SpendPage readFee={async () => fee} /></MemoryRouter>); });
-      const json = JSON.stringify(renderer.toJSON());
-      const headers = renderer.root.findAllByType('th').filter(node => node.props.scope === 'col').map(node => nodeText(node.props.children));
-      const title = nodeText(renderer.root.findByType('h1').props.children);
+      await act(async () => { renderer = create(<MemoryRouter><SpendPage readFee={readFee} /></MemoryRouter>); });
+      const read = () => ({
+        json: JSON.stringify(renderer.toJSON()),
+        headers: renderer.root.findAllByType('th').filter(node => node.props.scope === 'col').map(node => nodeText(node.props.children)),
+        tiles: renderer.root.findAllByType('dt').map(node => nodeText(node.props.children)),
+        title: nodeText(renderer.root.findByType('h1').props.children),
+        bdis: renderer.root.findAllByType('bdi').map(node => nodeText(node.props.children)),
+      });
+      return { renderer, read };
+    }
+    async function render(fee: number | null, rows: ReturnType<typeof row>[]) {
+      const { renderer, read } = await mount(async () => fee, rows);
+      const view = read();
       await act(async () => { renderer.unmount(); });
-      return { json, headers, title };
+      return view;
     }
 
-    it('with the fee off shows no fee column, tile or label and a title without fees', async () => {
-      const { json, headers, title } = await render(0, [row(0)]);
+    it('with the fee off shows one total-spend figure: no fee, no separate total, a title without fees', async () => {
+      const { json, headers, tiles, title } = await render(0, [row(0)]);
       expect(title).toBe('إنفاق الإعلانات');
-      expect(headers).toEqual(['الحملة', 'إنفاق المنصة', 'الإجمالي', 'النقرات', 'مرات الظهور']);
+      expect(headers).toEqual(['الحملة', 'إجمالي الإنفاق', 'النقرات', 'مرات الظهور']);
+      // One summary tile; the phone card has one money line too (its dt list: total spend, clicks, impressions).
+      expect(tiles.filter(label => label === 'إجمالي الإنفاق')).toHaveLength(2);
+      expect(tiles).not.toContain('الإجمالي');
+      expect(tiles).not.toContain('إنفاق المنصة');
+      expect(json).toContain('ما صرفته المنصات على حملاتك.');
       expect(json).not.toContain('رسوم');
       expect(json).not.toContain('30%');
     });
@@ -102,10 +117,13 @@ describe('ad spend statement', () => {
       expect(json).not.toContain('رسوم');
     });
 
-    it('with the fee on names the real percentage in Latin digits', async () => {
-      const { headers, title, json } = await render(12.5, [row(12.5)]);
+    it('with the fee on names the real percentage, isolated so it reads correctly in Arabic', async () => {
+      const { headers, title, json, bdis, tiles } = await render(12.5, [row(12.5)]);
       expect(title).toBe('إنفاق الإعلانات ورسوم وصل');
-      expect(headers).toContain('رسوم خدمة الإعلانات من وصل (12.5%)');
+      expect(headers).toEqual(['الحملة', 'إنفاق المنصة', 'رسوم خدمة الإعلانات من وصل (12.5%)', 'الإجمالي', 'النقرات', 'مرات الظهور']);
+      expect(tiles).toContain('رسوم خدمة الإعلانات من وصل (12.5%)');
+      // Header, tile and phone line each carry the percentage in its own <bdi>.
+      expect(bdis.filter(text => text === '12.5%')).toHaveLength(3);
       expect(json).not.toContain('30%');
       expect(json).not.toMatch(/[٠-٩]/);
     });
@@ -118,10 +136,28 @@ describe('ad spend statement', () => {
       expect(json).toContain('30.00');
     });
 
-    it('does not name the current rate over rows charged at another one', async () => {
-      const { headers } = await render(10, [row(30)]);
-      expect(headers).toContain('رسوم خدمة الإعلانات من وصل');
-      expect(headers.some(label => label.includes('%'))).toBe(false);
+    it('does not name a rate over rows charged at another one, or over spend that carried none', async () => {
+      expect((await render(10, [row(30)])).headers.some(label => label.includes('%'))).toBe(false);
+      expect((await render(30, [row(30), row(0, 50)])).headers.some(label => label.includes('%'))).toBe(false);
+    });
+
+    it('shows the statement without waiting for the fee, and reads an unread fee again on the next load', async () => {
+      let answer!: (value: number | null) => void;
+      const readFee = vi.fn(() => new Promise<number | null>(resolve => { answer = resolve; }));
+      const { renderer, read } = await mount(readFee, [row(0)]);
+      expect(read().json).toContain('C-100-0');
+      expect(read().title).toBe('إنفاق الإعلانات');
+      await act(async () => { answer(null); });
+      const chip = renderer.root.findAllByType('button').find(node => nodeText(node.props.children).includes('آخر 7 يوماً'))!;
+      await act(async () => { chip.props.onClick(); });
+      expect(readFee).toHaveBeenCalledTimes(2);
+      await act(async () => { answer(15); });
+      // The fee is now on, so its column appears (unnamed: this row's spend carried no fee).
+      expect(read().headers).toContain('رسوم خدمة الإعلانات من وصل');
+      // A fee that was read is not read again.
+      await act(async () => { chip.props.onClick(); });
+      expect(readFee).toHaveBeenCalledTimes(2);
+      await act(async () => { renderer.unmount(); });
     });
   });
 });

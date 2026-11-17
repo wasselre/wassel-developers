@@ -6,6 +6,17 @@ to its manager, uses an existing Wassel payments account, and holds the client's
 The implementation follows the published Google v26 contracts in
 [platforms/google-ads.md](platforms/google-ads.md); no live Google or deployment verification has been performed.
 
+## Fee precondition (every Wassel-pays platform: Google, LinkedIn, TikTok, Snapchat)
+
+The owner's decision is **no Wassel fee for now** (16 Nov). The fee the hold paths charge is not yet zero: each hold
+takes `app_private.ads_margin_factor()` when it opens, which reads the price list's active `ads_spend` margin
+(`app_price_list.margin_pct`, still **30%**) and falls back to **1.30** when no price row exists. The fee switch
+(`config/ads-fee-notice.json` `enabled`) only gates the notice and what the spend screens show; it does not change
+what a hold charges. **Before any hold path goes live** (`config/ads-billing.json` `holdsEnabled` /
+`settlementEnabled`, or any platform's `wasselBillingEnabled`), the owner decides one of: set the `ads_spend` margin
+to 0 (and the fallback with it), or make every hold path refuse while the fee switch is off. Neither is done; this
+change does not alter the price list or any SQL.
+
 ## Hard release precondition
 
 **`wasselBillingEnabled` must not go on until all three of these are true:**
@@ -361,3 +372,11 @@ number, so it was applied out of order there.
 `billing_hold`, `billing_stop_requested`, `outside_spend`, `outside_spend_unavailable`,
 `outside_spend_log_unavailable`, `post_required`, `linkedin_unavailable`, plus the shared hold, wallet, request,
 permission and module codes listed for Google. The screens translate every code into plain Arabic and English.
+
+## Follow-ups (spend screens)
+
+- `/m/spend` names Wassel's fee only while the fee switch is on and the fee is above 0 (read through
+  `/api/ads-fee-notice`, which spend-only roles may read), or where a row was actually charged one. The monthly
+  Google statement shows actual Google cost only.
+- `api/_lib/ads/googleTransparency.ts` still computes a `wasselFee` field at a fixed 30%. No screen reads it any
+  more; remove it (and its test expectations) in that file's owning session.

@@ -9,19 +9,31 @@ import { googleAdsApi } from '@/lib/googleAds/client';
 
 export const FEE_NOTICE_PATH = '/api/ads-fee-notice';
 
-/** The current fee percentage: 0 while the fee switch is off, null when it is on but cannot be read. Never throws. */
+export const FEE_READ_TIMEOUT_MS = 5_000;
+
+/**
+ * The current fee percentage: 0 while the fee switch is off, null when it is on but cannot be read in time
+ * (FEE_READ_TIMEOUT_MS). Never throws.
+ */
 export async function readCurrentAdsFeePct(deps: {
   on?: () => boolean;
   read?: () => Promise<{ fee_pct: number }>;
+  timeoutMs?: number;
 } = {}): Promise<number | null> {
   const on = deps.on ?? (() => serviceOn(FEE_NOTICE_PATH));
   const read = deps.read ?? (() => googleAdsApi.feeNotice('google_ads'));
   if (!on()) return 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const pct = Number((await read()).fee_pct);
+    const late = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), deps.timeoutMs ?? FEE_READ_TIMEOUT_MS); });
+    const notice = await Promise.race([read(), late]);
+    if (!notice) return null;
+    const pct = Number(notice.fee_pct);
     return Number.isFinite(pct) && pct >= 0 ? pct : null;
   } catch {
     return null;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 
@@ -30,7 +42,7 @@ export function feePctText(pct: number): string {
   return new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(pct);
 }
 
-export const feeOn = (pct: number | null | undefined): pct is number => typeof pct === 'number' && pct > 0;
+const feeOn = (pct: number | null | undefined): pct is number => typeof pct === 'number' && pct > 0;
 
 export interface FeeDisplay {
   /** Whether the fee column, tile and line appear at all. */
@@ -41,26 +53,23 @@ export interface FeeDisplay {
 
 /**
  * What the statement says about the fee. Shown while a fee is on, or whenever a row carries a charged fee.
- * The percentage is named only when the fee is on and every charged row matches it (rows under 10 of the
- * currency are too small to tell a rate from cent rounding); a historic fee at another rate is shown
- * without a percentage rather than under a wrong one.
+ * The percentage is named only when the fee is on and every row matches it, a row with no fee included (rows
+ * under 10 of the currency are too small to tell a rate from cent rounding); a historic fee at another rate,
+ * or spend that carried none, is shown without a percentage rather than under a wrong one.
  */
 export function spendFeeDisplay(current: number | null | undefined, rows: ReadonlyArray<{ platform_spend: number | string; fee: number | string }>): FeeDisplay {
   const charged = rows.filter(row => Number(row.fee) > 0);
   if (!feeOn(current)) return { show: charged.length > 0, pct: null };
-  const matches = charged.every(row => {
+  const matches = rows.every(row => {
     const spend = Number(row.platform_spend);
     return !(spend >= 10) || Math.abs((Number(row.fee) / spend) * 100 - current) <= 0.5;
   });
   return { show: true, pct: matches ? current : null };
 }
 
-export function adFeeLabel(pct: number | null, ar: boolean): string {
-  const base = ar ? 'رسوم خدمة الإعلانات من وصل' : 'Wassel advertising service fee';
-  return pct === null ? base : `${base} (${feePctText(pct)}%)`;
-}
+export const adFeeBase = (ar: boolean) => ar ? 'رسوم خدمة الإعلانات من وصل' : 'Wassel advertising service fee';
 
-/** Wassel's fee on an amount at a percentage, to the cent. */
-export function feeOnAmount(amount: number, pct: number): number {
-  return Math.round(amount * pct) / 100;
+/** The label as plain text (accessible names, keys, tests). On screen the percentage sits in a <bdi>. */
+export function adFeeLabel(pct: number | null, ar: boolean): string {
+  return pct === null ? adFeeBase(ar) : `${adFeeBase(ar)} (${feePctText(pct)}%)`;
 }

@@ -116,7 +116,7 @@ export function CodeBuilder({ label, template, offered, onChange, example, probl
           ))}
         </div>
       )}
-      {example && <p className="reader__note" role="status">{t.preview}: <Num>{example}</Num></p>}
+      {example && <p className="reader__note" role="status">{t.preview}: {example.split(' · ').map((code, i) => <span key={i}>{i > 0 && ' · '}<bdi dir="ltr"><Num>{code}</Num></bdi></span>)}</p>}
       {problem && <p className="reader__field-problem">{problem}</p>}
     </div>
   );

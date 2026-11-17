@@ -122,8 +122,22 @@ async function handler(req: Request): Promise<Response> {
     } catch (err) {
       if (isAiBudgetRefusal(err)) {
         if (err.reason === 'feature_not_offered') return jsonError(409, plain(ar, 'قراءة المستندات ليست ضمن باقتك. تواصل مع وصل.', 'Document reading is not in your plan. Ask Wassel.'));
-        return jsonError(409, plain(ar, 'قراءة الملفات متوقفة مؤقتًا لأن حد الذكاء الاصطناعي لهذا الشهر وصل. يرفعه المسؤول من إعدادات استخدام الذكاء الاصطناعي.',
+        // Each refusal says what actually stopped it (owner's TEST, 17 Nov: a rejected key showed as "monthly limit").
+        const at = err.retryAt ? new Date(err.retryAt) : null;
+        const time = at && !Number.isNaN(at.getTime()) ? at.toLocaleTimeString(ar ? 'ar-SA-u-nu-latn' : 'en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Riyadh' }) : null;
+        if (err.reason === 'budget_reached') return jsonError(409, plain(ar, 'قراءة الملفات متوقفة لأن حد الذكاء الاصطناعي لهذا الشهر وصل. يرفعه المسؤول من إعدادات استخدام الذكاء الاصطناعي.',
           'File reading is paused: this month\'s AI limit is reached. An admin can raise it in Settings > AI use.'));
+        if (err.reason === 'hourly_cap') return jsonError(409, plain(ar, `وصلت قراءة الملفات حدها لهذه الساعة. حاول مرة أخرى${time ? ` بعد ${time}` : ' بعد قليل'}.`,
+          `File reading reached its limit for this hour. Try again${time ? ` after ${time}` : ' shortly'}.`));
+        if (err.reason === 'feature_paused') return jsonError(409, plain(ar, `قراءة الملفات متوقفة مؤقتًا بعد أن رفض مزوّد الذكاء الاصطناعي الطلبات (مثل مفتاح غير صحيح)${time ? `، وتُعاد المحاولة بعد ${time}` : ''}. أبلغ مسؤول النظام.`,
+          `File reading is paused after the AI provider refused calls (for example a wrong key)${time ? `; it tries again after ${time}` : ''}. Tell your system administrator.`));
+        return jsonError(503, plain(ar, 'تعذر التحقق من رصيد الذكاء الاصطناعي الآن. حاول مرة أخرى بعد قليل.', 'The AI balance could not be checked just now. Try again shortly.'));
+      }
+      // The provider refused the key itself: every page would fail the same way, so the run stops with one message.
+      if ((err as { status?: number })?.status === 401 || (err as { status?: number })?.status === 403) {
+        console.error('[projects-reader]', action, 'provider refused the key');
+        return jsonError(503, plain(ar, 'رفض مزوّد الذكاء الاصطناعي مفتاح هذا الخادم. لم يُحفظ شيء. أبلغ مسؤول النظام ليصحح المفتاح.',
+          'The AI provider refused this server\'s key. Nothing was saved. Tell your system administrator to correct the key.'));
       }
       const message = err instanceof Error ? err.message : String(err);
       if (message === 'refused') return jsonError(422, plain(ar, 'لم يقرأ النموذج هذه الصفحة. أدخل قيمها يدويًا.', 'The model declined this page. Enter its values by hand.'));

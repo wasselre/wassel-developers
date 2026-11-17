@@ -52,6 +52,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
   const [selected, setSelected] = useState<string[]>([]);
   const [bulk, setBulk] = useState<'kind' | 'building' | null>(null);
   const [undoing, setUndoing] = useState<ReaderRun | null>(null);
+  const [removing, setRemoving] = useState<ReaderFileState | null>(null);
   const [mapRequest, setMapRequest] = useState<{ fileName: string; sheets: Record<string, Grid>; guess: SheetMapping; resolve: (m: SheetMapping | null) => void } | null>(null);
   const [saving, setSaving] = useState<{ done: number; total: number } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -264,8 +265,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
                 {f.failed.map((x, j) => <p key={j} className="reader__problem">{x.page ? `${t.page(x.page)}: ` : ''}{x.message}</p>)}
                 {f.status === 'stopped' && !running && <p className="reader__note">{t.stoppedAddAgain}</p>}
                 {!running && !saving && (
-                  <Button tone="quiet" aria-label={t.removeFile(f.name)}
-                    onClick={() => { const next = files.filter((x) => x !== f); const rowsLeft = read.filter((r) => r.sources.row?.fileName !== f.name); setFiles(next); setRead(rowsLeft); keepDraft(next, rowsLeft, true); }}>
+                  <Button tone="quiet" aria-label={t.removeFile(f.name)} aria-haspopup="dialog" onClick={() => setRemoving(f)}>
                     {t.remove}
                   </Button>
                 )}
@@ -281,11 +281,9 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
         <h3 id="reader-review-title">{t.review}</h3>
         {rows.length > 0 && <p className="reader__lead">{t.reviewHint}</p>}
         {rows.length > 0 && <p className="reader__note">{t.draftNote}</p>}
-        {table.length > 1 && (
+        {table.length > 1 && selected.length < table.length && (
           <div className="reader__row">
-            {selected.length < table.length
-              ? <Button tone="quiet" onClick={() => setSelected(table.map((r) => r.id))}>{t.selectAll(table.length)}</Button>
-              : <Button tone="quiet" onClick={() => setSelected([])}>{t.selectNone}</Button>}
+            <Button tone="quiet" onClick={() => setSelected(table.map((r) => r.id))}>{t.selectAll(table.length)}</Button>
           </div>
         )}
         <DataList<TableRow>
@@ -340,6 +338,14 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
         onConfirm={async () => { if (undoing) await undo(undoing); setUndoing(null); }} />
       <BulkSet field={bulk} count={selected.length} t={t} onClose={() => setBulk(null)}
         onSave={(field, value) => { setForSelected(field, value); setBulk(null); }} />
+      <ConfirmAction open={!!removing} onClose={() => setRemoving(null)} title={removing ? t.removeFile(removing.name) : ''}
+        consequence={t.removeConsequence(read.filter((r) => r.sources.row?.fileName === removing?.name).length)} actionLabel={t.removeFileAction}
+        onConfirm={() => {
+          if (!removing) return;
+          const next = files.filter((x) => x !== removing);
+          const rowsLeft = read.filter((r) => r.sources.row?.fileName !== removing.name);
+          setFiles(next); setRead(rowsLeft); keepDraft(next, rowsLeft, true); setRemoving(null);
+        }} />
       <ConfirmAction open={discardOpen} onClose={() => setDiscardOpen(false)} title={t.discard} consequence={t.discardConfirm} actionLabel={t.discard}
         onConfirm={async () => { setNotice(null); setRead([]); setFiles([]); setPictures(new Map()); await discardDraft(projectId); setDiscardOpen(false); }} />
     </div>

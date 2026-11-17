@@ -378,5 +378,5 @@ permission and module codes listed for Google. The screens translate every code 
 - `/m/spend` names Wassel's fee only while the fee switch is on and the fee is above 0 (read through
   `/api/ads-fee-notice`, which spend-only roles may read), or where a row was actually charged one. The monthly
   Google statement shows actual Google cost only.
-- `api/_lib/ads/googleTransparency.ts` still computes a `wasselFee` field at a fixed 30%. No screen reads it any
-  more; remove it (and its test expectations) in that file's owning session.
+- Google transparency aggregation returns actual platform cost and delivery totals. Charged Wassel fees are
+  reported from the spend statement, with no hypothetical fee calculated from Google spend.

@@ -131,14 +131,19 @@ export default function PreferencesTab({ client, clientsModel, isAr, canEdit }: 
       <div className="client-tab__fields">
         {fields.map((field) => {
           const labelId = `${idBase}-${field.id}`;
+          // The editable field draws its own title once (owner, 2026-11-17: titles appeared twice); the read-only
+          // view still needs one.
           return (
-            <div key={field.id} role="group" aria-labelledby={labelId} className={FULL_WIDTH_TYPES.has(field.type) ? 'client-tab__wide' : undefined}>
-              <p id={labelId} className="client-tab__field-label">
-                {isAr ? field.label_ar : field.label_en}
-                <AiFieldBadge mark={aiMarks[field.name]} isAr={isAr} />
-              </p>
+            <div key={field.id} role="group" aria-label={isAr ? field.label_ar : field.label_en} className={FULL_WIDTH_TYPES.has(field.type) ? 'client-tab__wide' : undefined}>
+              {!canEdit && (
+                <p id={labelId} className="client-tab__field-label">
+                  {isAr ? field.label_ar : field.label_en}
+                  <AiFieldBadge mark={aiMarks[field.name]} isAr={isAr} />
+                </p>
+              )}
               {canEdit ? (
                 <div data-foreign-part className="client-tab__foreign"><DynamicField
+                  labelAside={<AiFieldBadge mark={aiMarks[field.name]} isAr={isAr} />}
                   hideMatchingConstraints
                   field={field}
                   value={draft[field.name]}

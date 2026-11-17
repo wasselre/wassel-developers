@@ -214,6 +214,13 @@ async function checkProfile(page, origin, width, lang) {
   await checkBasics(page, `${label}-preferences`, width, 1);
   if (!(await page.locator('button[data-tone="main"]:visible').textContent()).includes(t.savePrefs)) throw new Error(`${label}: with the editor open the one main button is not «${t.savePrefs}»`);
   if (!(await page.locator('[data-client-tab="profile"]').textContent()).includes(t.changeFirst)) throw new Error(`${label}: the disabled save has no reason (W7)`);
+  // Each preference's title appears once (owner, 2026-11-17: the editor drew every title twice).
+  const repeated = await page.evaluate(() => {
+    const titles = [...document.querySelectorAll('[data-client-tab="profile"] .client-tab__fields .records-label, [data-client-tab="profile"] .client-tab__fields .client-tab__field-label')]
+      .map((el) => el.textContent?.trim() ?? '').filter(Boolean);
+    return titles.find((text, i) => titles.indexOf(text) !== i) ?? null;
+  });
+  if (repeated) throw new Error(`${label}: the preference title «${repeated}» appears twice`);
   return basics;
 }
 

@@ -69,6 +69,11 @@ interface DynamicFieldProps {
    */
   compact?: boolean;
   /**
+   * Shown beside the field's title (e.g. an «عبّأه الذكاء الاصطناعي» mark). The field draws its title once, itself,
+   * so a page using this must not draw its own title too (owner, 2026-11-17: titles were repeated).
+   */
+  labelAside?: ReactNode;
+  /**
    * Used by the Drive-backed field types (image / multi_image / file / multi_file
    * / attachment) to tag any new file uploaded through the field with the owning
    * record. Without these, uploads still work but the file lands in the user's
@@ -104,7 +109,7 @@ function isAudioUrl(url: string): boolean {
 }
 
 export default function DynamicField({
-  field, value, onChange, recordData, compact, modelId, recordId, onPatch, hideMatchingConstraints = false, allowCreateOption,
+  field, value, onChange, recordData, compact, labelAside, modelId, recordId, onPatch, hideMatchingConstraints = false, allowCreateOption,
 }: DynamicFieldProps) {
   const { t } = useTranslation();
   // Narrow selectors — DynamicField renders once per form field; a whole-store
@@ -945,8 +950,10 @@ export default function DynamicField({
         <span id={labelId} className="records-label">
           {label}
           {required && <span className="records-label__required" aria-hidden="true"> *</span>}
+          {labelAside}
         </span>
       )}
+      {ownLabel && labelAside ? <div className="records-label-aside">{labelAside}</div> : null}
       {renderInput()}
       {constraintControl}
     </div>

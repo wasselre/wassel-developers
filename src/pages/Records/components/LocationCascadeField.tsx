@@ -1,5 +1,8 @@
 import { useMemo, useRef, useState, useEffect } from 'react';
+import { Link, useInRouterContext } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
+import { useHas } from '@/lib/access/useAccess';
+import { useModelIdsPending } from '@/lib/bootReadiness';
 import { resolveLookupDisplayValue } from '@/lib/mirrorResolver';
 import { Search, ChevronLeft, MapPin, Check, X } from 'lucide-react';
 import type { LocationLevel, ModelField } from '@/types';
@@ -25,8 +28,29 @@ const LEVEL_LABELS: Record<string, { ar: string; en: string }> = {
   city: { ar: 'المدينة', en: 'City' },
   district: { ar: 'الحي', en: 'District' },
 };
+const LEVEL_PLURALS: Record<string, { ar: string; en: string }> = {
+  country: { ar: 'دول', en: 'countries' },
+  region: { ar: 'مناطق', en: 'regions' },
+  city: { ar: 'مدن', en: 'cities' },
+  district: { ar: 'أحياء', en: 'districts' },
+};
 
 const isStr = (v: unknown): v is string => typeof v === 'string' && v !== '';
+
+/**
+ * Why a level's list is empty, so the picker says what is true:
+ *   loading  — the level's rows are still landing;
+ *   no-data  — the company holds no rows of this level at all (a new company starts empty);
+ *   no-children — rows exist, none under the chosen parent;
+ *   no-match — the search matches nothing.
+ */
+export type LevelEmptyKind = 'loading' | 'no-data' | 'no-children' | 'no-match';
+export function levelEmptyKind(args: { pending: boolean; totalRows: number; underParent: number; query: string }): LevelEmptyKind {
+  if (args.pending && args.totalRows === 0) return 'loading';
+  if (args.totalRows === 0) return 'no-data';
+  if (args.underParent === 0 && !args.query.trim()) return 'no-children';
+  return 'no-match';
+}
 
 /**
  * ONE guided location field. It renders as a single box; clicking it opens a single
@@ -60,6 +84,11 @@ export default function LocationCascadeField({ field, value, onChange, maxLevelK
   })();
 
   const wrapRef = useRef<HTMLDivElement>(null);
+  // Rows of the active level under the chosen parent, before the search (set with `candidates`).
+  const underParentRef = useRef(0);
+  const canManageGeography = useHas('inventory', 'geo.manage');
+  const inRouter = useInRouterContext();
+  const levelsPending = useModelIdsPending(levels.map((lv) => lv.model_id));
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState(0);
   const [query, setQuery] = useState('');
@@ -126,6 +155,13 @@ export default function LocationCascadeField({ field, value, onChange, maxLevelK
   const recById = (modelId: string, id: string) =>
     (records[modelId] ?? []).find((r) => r.id === id) ?? null;
 
+  // The configured default applies only when its place exists in this company's geography:
+  // a company that has not loaded (or has removed) it would otherwise show «محذوف».
+  const defaultExists = (lv: LocationLevel): boolean => {
+    const id = def[lv.key];
+    return isStr(id) && recById(lv.model_id, id) !== null;
+  };
+
   // Nearest DEEPER level (> idx) that carries a real selection, or -1.
   const nearestRealDeeper = (idx: number): number => {
     for (let j = idx + 1; j < levels.length; j++) {
@@ -179,7 +215,7 @@ export default function LocationCascadeField({ field, value, onChange, maxLevelK
     if (real.length) return real;
     const derived = derivedId(idx);
     if (derived) return [derived];
-    if (idx < firstRealIdx && idx < navLastIdx && isStr(def[lv.key])) return [def[lv.key] as string];
+    if (idx < firstRealIdx && idx < navLastIdx && defaultExists(lv)) return [def[lv.key] as string];
     return [];
   };
 
@@ -199,6 +235,7 @@ export default function LocationCascadeField({ field, value, onChange, maxLevelK
       }
       // No parent link (e.g. region under a single country) → show all candidates.
     }
+    underParentRef.current = recs.length;
     const q = query.trim().toLowerCase();
     const scored = recs
       .map((r) => ({ r, name: nameOf(step, r.id) }))
@@ -282,7 +319,7 @@ export default function LocationCascadeField({ field, value, onChange, maxLevelK
     const derived = derivedId(idx);
     if (derived) {
       pathParts.push({ idx, text: nameOf(idx, derived), isReal: true });
-    } else if (idx < navLastIdx && isStr(def[lv.key])) {
+    } else if (idx < navLastIdx && defaultExists(lv)) {
       pathParts.push({ idx, text: nameOf(idx, def[lv.key] as string), isReal: false });
     }
   });
@@ -363,7 +400,23 @@ export default function LocationCascadeField({ field, value, onChange, maxLevelK
           {/* Candidate list */}
           <div className="max-h-56 overflow-y-auto py-1">
             {candidates.length === 0 ? (
-              <div className="px-3 py-3 text-sm text-charcoal/30 text-center">{isAr ? 'لا توجد نتائج' : 'No results'}</div>
+              <LevelEmpty
+                kind={levelEmptyKind({
+                  pending: levelsPending,
+                  totalRows: (records[levels[step]?.model_id ?? ''] ?? []).length,
+                  underParent: underParentRef.current,
+                  query,
+                })}
+                isAr={isAr}
+                levelLabel={levelLabel(step)}
+                levelPlural={(() => { const p = LEVEL_PLURALS[levels[step]?.key ?? '']; return p ? (isAr ? p.ar : p.en) : levelLabel(step); })()}
+                parentText={step > 0 && effIds(step - 1).length ? nameOf(step - 1, effIds(step - 1)[0]!) : ''}
+                manageHref={canManageGeography ? (() => {
+                  const m = models.find((mm) => mm.id === levels[step]?.model_id);
+                  return m ? `/model/${m.name}` : null;
+                })() : null}
+                inRouter={inRouter}
+              />
             ) : (
               candidates.map(({ r, name }) => {
                 const selected = idsOf(levels[step]!.key).includes(r.id);
@@ -405,6 +458,42 @@ export default function LocationCascadeField({ field, value, onChange, maxLevelK
         >
           <X size={14} />
         </button>
+      )}
+    </div>
+  );
+}
+
+export function LevelEmpty({ kind, isAr, levelLabel, levelPlural, parentText, manageHref, inRouter }: {
+  kind: LevelEmptyKind;
+  isAr: boolean;
+  levelLabel: string;
+  levelPlural: string;
+  parentText: string;
+  /** Where people who manage geography add places; null for everyone else. */
+  manageHref: string | null;
+  inRouter: boolean;
+}) {
+  const text = kind === 'loading'
+    ? (isAr ? 'جارٍ التحميل…' : 'Loading…')
+    : kind === 'no-data'
+      ? (isAr ? 'لا توجد بيانات جغرافية بعد' : 'No geography data yet')
+      : kind === 'no-children'
+        ? (isAr ? `لا توجد ${levelPlural} مسجلة في ${parentText || 'هذا الاختيار'} بعد` : `No ${levelPlural} in ${parentText || 'this choice'} yet`)
+        : (isAr ? 'لا توجد نتائج' : 'No results');
+  const hint = kind === 'no-data' || kind === 'no-children'
+    ? manageHref
+      ? null
+      : (isAr ? 'يضيفها من يملك صلاحية إدارة المدن والأحياء.' : 'People who manage cities and districts add them.')
+    : null;
+  const linkLabel = isAr ? `أضف «${levelLabel}» من صفحتها` : `Add ${levelLabel.toLowerCase()} on its page`;
+  return (
+    <div className="px-3 py-3 text-sm text-center flex flex-col items-center gap-1.5" role="status">
+      <span className={kind === 'no-match' || kind === 'loading' ? 'text-charcoal/60' : 'text-charcoal/80 font-semibold'}>{text}</span>
+      {hint && <span className="text-xs text-charcoal/60">{hint}</span>}
+      {manageHref && (kind === 'no-data' || kind === 'no-children') && (
+        inRouter
+          ? <Link to={manageHref} className="text-xs font-bold text-copper hover:underline min-h-11 inline-flex items-center px-2">{linkLabel}</Link>
+          : <a href={manageHref} className="text-xs font-bold text-copper hover:underline min-h-11 inline-flex items-center px-2">{linkLabel}</a>
       )}
     </div>
   );

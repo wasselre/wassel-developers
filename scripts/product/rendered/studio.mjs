@@ -418,7 +418,7 @@ const DESIGNER_PAGES = [
   { hash: '/m/studio/designer', sizes: true },
   { hash: '/m/studio/designer/profiles' },
   { hash: `/m/studio/designer/profiles/${uuid(100)}` },
-  { hash: '/m/studio/designer/learn' },
+  { hash: '/m/studio/designer/learn', learn: true },
 ];
 const SIZE_WORDS = { ar: ['منشور 4:5', 'عمودي 9:16', 'إعلان 16:19'], en: ['Post 4:5', 'Vertical 9:16', 'Ad 16:19'] };
 
@@ -462,8 +462,22 @@ async function checkDesignerChoices(page, origin, width, lang, spec) {
     look(after);
     const chosenAfter = after.filter((x) => x.pressed).map((x) => x.text);
     if (chosenAfter.join('|') !== SIZE_WORDS[lang][2]) problems.push(`after the clicks «${chosenAfter.join(' | ')}» are chosen, not «${SIZE_WORDS[lang][2]}» alone`);
+    // Unchoosing the last size says why it stays (W7).
+    const keptNote = lang === 'ar' ? 'اختر مقاسًا واحدًا على الأقل.' : 'Choose at least one size.';
+    if (!(await page.getByText(keptNote, { exact: true }).isVisible())) problems.push(`no «${keptNote}» after unchoosing the last size`);
     problems.push(...fillAndDigitProblems(await readFillsAndDigits(page)).map((p) => `after choosing: ${p}`));
     said = `; sizes «${before.map((x) => `${x.text}${x.pressed ? '*' : ''}`).join(' | ')}» sand with an earth border when chosen, the last one stays chosen`;
+  }
+  if (spec.learn) {
+    // MC-BW-2: below three designs the disabled reading button says why, tied to it.
+    const read = page.getByRole('button', { name: lang === 'ar' ? 'اقرأ وابحث عن الأنواع' : 'Read and find the types', exact: true });
+    const need = lang === 'ar' ? /^ارفع 3 تصاميم على الأقل لتبدأ القراءة \(لديك \d+\)\.$/ : /^Upload at least 3 designs to start the reading \(you have \d+\)\.$/;
+    if (await read.count() && await read.isDisabled()) {
+      const id = await read.getAttribute('aria-describedby');
+      const line = id ? (await page.locator(`#${id}`).textContent())?.trim() ?? '' : '';
+      if (!need.test(line)) problems.push(`the disabled reading button gives no reason (describedby ${id}: «${line}»)`);
+      else said += `; reason «${line}»`;
+    }
   }
   if (problems.length) throw new Error(`${label}: ${[...new Set(problems)].join('; ')}`);
   console.log(`ok ${label}: earth only on the main button, Latin digits${said}`);

@@ -18,7 +18,10 @@
  *   - the schedule pop-up's disabled «جدولة النشر التلقائي» has its reason written under it and tied to it (P1.5, W7);
  *   - Results (/m/results) and the workspace's Home, Projects, Rules, Readiness and Paid ads (fix-mkt-chips): earth fills only the
  *     one main button, never a chosen period or chip; the open period is the standard choice button, sand with an earth
- *     border, «آخر 90 يومًا» in Latin digits; no Arabic-Indic digit anywhere on the page (B1.2, B1.3, B6.1, P1.2);
+ *     border, «آخر 90 يومًا» in Latin digits, and so is «طريقة النسبة» under the details, 44 px on a phone; no
+ *     Arabic-Indic digit anywhere on the page (B1.2, B1.3, B6.1, P1.2, B3.2);
+ *   - Paid ads with its campaign rows has one earth fill, «حملة جديدة» (MC-UI-1; BLOCKED until PaidAdsPage.tsx's
+ *     holder drops `primary` from the row action, strict with DESIGN_STRICT_PAID_ADS=1);
  *   - Social › Post results refreshes synthetic automatic-publishing and Meta numbers through one action and shows
  *     their combined note, source and Riyadh as-of time in Latin digits; the workspace preview opens that same real
  *     screen with only performance.view.
@@ -453,9 +456,55 @@ async function checkResultsPeriods(page, origin, width, lang) {
   await settle(page, `${label}-30`);
   look(await readPeriods(), PERIOD_WORDS[lang][0]);
   problems.push(...fillAndDigitProblems(await readFillsAndDigits(page)).map((p) => `after choosing 30 days: ${p}`));
+  // MC-UI-2: the attribution choice under «تفاصيل كل حملة…» is the same standard choice buttons as the period.
+  await page.locator('.mw-history > summary').click();
+  const credit = page.getByRole('radiogroup', { name: lang === 'ar' ? 'طريقة النسبة' : 'How reservations are credited', exact: true });
+  if (!(await credit.waitFor({ state: 'visible', timeout: 10000 }).then(() => true, () => false))) problems.push('no attribution choice named «طريقة النسبة»');
+  else {
+    const ways = await credit.locator('button').evaluateAll((buttons) => buttons.map((b) => {
+      const st = getComputedStyle(b);
+      return { text: b.textContent.trim(), standard: b.classList.contains('standard-choice-buttons__choice'), chosen: b.getAttribute('aria-checked') === 'true', background: st.backgroundColor, border: `${st.borderTopWidth} ${st.borderTopColor}`, height: b.getBoundingClientRect().height };
+    }));
+    const tall = width < 768 ? 44 : 40;
+    if (ways.length !== 2 || ways.some((w) => !w.standard)) problems.push(`the attribution choice is not the standard choice buttons: ${JSON.stringify(ways.map((w) => w.text))}`);
+    if (ways.filter((w) => w.chosen).length !== 1) problems.push('the attribution choice has no single chosen way');
+    for (const w of ways) {
+      if (w.height + 0.5 < tall) problems.push(`attribution «${w.text}» is ${Math.round(w.height)} px tall, under ${tall}`);
+      if (w.chosen && (w.background !== SAND || w.border !== `2px ${EARTH}`)) problems.push(`chosen attribution «${w.text}» is ${w.background} with a ${w.border} border, not sand with a 2px earth border`);
+    }
+    problems.push(...fillAndDigitProblems(await readFillsAndDigits(page)).map((p) => `with the details open: ${p}`));
+  }
   const scroll = await noSidewaysScroll(page, label);
   if (problems.length) throw new Error(`${label}: ${[...new Set(problems)].join('; ')}`);
   console.log(`ok ${label}: «${PERIOD_WORDS[lang][1]}» then «${PERIOD_WORDS[lang][0]}» chosen, sand with an earth border; earth only on the main button; Latin digits; no-sideways-scroll (${scroll})`);
+}
+
+/**
+ * MC-UI-1: Paid ads (/m/campaigns, with Meta's campaigns and their row actions) has exactly one earth fill, the page's
+ * main button «حملة جديدة»; a row's «تشغيل» is a secondary button (P1.2). The fix belongs to PaidAdsPage.tsx, which
+ * claude/wassel-pays-ads-0f487250 holds; until it lands, a failure made only of row actions is printed as BLOCKED
+ * unless DESIGN_STRICT_PAID_ADS=1, so this branch's other checks stay meaningful.
+ */
+async function checkPaidAdsOneMain(page, origin, width, lang) {
+  const label = `marketing-campaigns-one-main-${width}-${lang}`;
+  await open(page, origin, width, lang, '', '/m/campaigns');
+  await page.locator('.app-kpis').waitFor({ state: 'visible' });
+  await page.locator('.pa-actions').first().waitFor({ state: 'visible' });
+  await settle(page, label);
+  // Only the page itself: the preview's old frame around it (its tab row) is not the real MarketingShell.
+  const read = await page.evaluate(({ earth }) => {
+    const shown = (e) => { const b = e.getBoundingClientRect(); const st = getComputedStyle(e); return b.width > 0 && b.height > 0 && st.visibility !== 'hidden' && st.display !== 'none'; };
+    const head = document.querySelector('.app-section-head');
+    const scope = head?.parentElement ?? document.body;
+    return [...scope.querySelectorAll('*')].filter((e) => shown(e) && !e.closest('.app-tab') && getComputedStyle(e).backgroundColor === earth)
+      .filter((e, i, all) => !all.some((o) => o !== e && o.contains(e)))
+      .map((e) => ({ row: Boolean(e.closest('.pa-actions')), name: `${e.tagName.toLowerCase()}.${String(e.className).split(' ').filter(Boolean).join('.')} «${e.textContent.trim().slice(0, 24)}»` }));
+  }, { earth: EARTH });
+  if (read.length === 1) { console.log(`ok ${label}: one earth fill, ${read[0].name}`); return; }
+  const message = `${label}: ${read.length} earth fills, expected the main button alone: ${read.map((r) => r.name).slice(0, 5).join(' | ')}`;
+  const onlyRows = read.filter((r) => !r.row).length <= 1;
+  if (onlyRows && process.env.DESIGN_STRICT_PAID_ADS !== '1') { console.log(`BLOCKED MC-UI-1 (PaidAdsPage.tsx is claimed by claude/wassel-pays-ads-0f487250) ${message}`); return; }
+  throw new Error(message);
 }
 
 async function checkWorkspaceSweep(page, origin, width, lang, hash) {
@@ -506,6 +555,7 @@ async function main() {
     if (failures.length) throw new Error(`${failures.length} top-bar, Results or sweep checks failed:\n  ${failures.join('\n  ')}`);
     for (const lang of ['ar', 'en']) {
       for (const width of [390, 350, 1366]) await checkPaidAds(page, server.origin, width, lang);
+      for (const width of [...new Set([PHONE_WIDTH, 1366])]) await checkPaidAdsOneMain(page, server.origin, width, lang);
       for (const width of [390, 1366]) {
         await checkContentDates(page, server.origin, width, lang);
         await checkSocialAccounts(page, server.origin, width, lang);

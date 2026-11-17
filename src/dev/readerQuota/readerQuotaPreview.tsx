@@ -37,10 +37,10 @@ const SEED = `wd-reader-fixture:seed:${scenario}`;
 async function picture(name: string, label: string): Promise<File> {
   const canvas = Object.assign(document.createElement('canvas'), { width: 900, height: 640 });
   const g = canvas.getContext('2d')!;
-  g.fillStyle = '#fff'; g.fillRect(0, 0, 900, 640);
-  g.strokeStyle = '#334'; g.lineWidth = 6; g.strokeRect(40, 40, 820, 560);
+  g.fillStyle = 'white'; g.fillRect(0, 0, 900, 640);
+  g.strokeStyle = 'black'; g.lineWidth = 6; g.strokeRect(40, 40, 820, 560);
   g.lineWidth = 3; g.strokeRect(40, 40, 400, 300); g.strokeRect(440, 40, 420, 300); g.strokeRect(40, 340, 260, 260);
-  g.fillStyle = '#334'; g.font = '28px sans-serif'; g.fillText(`SYNTHETIC ${label}`, 320, 470);
+  g.fillStyle = 'black'; g.font = '28px sans-serif'; g.fillText(`SYNTHETIC ${label}`, 320, 470);
   const blob = await new Promise<Blob>((r) => canvas.toBlob((b) => r(b!), 'image/png'));
   return new File([blob], name, { type: 'image/png', lastModified: 1_763_000_000_000 });
 }
@@ -80,7 +80,7 @@ function Toolbar({ projectId }: { projectId: string }) {
     location.reload();
   };
   return (
-    <div dir="ltr" style={{ font: '13px system-ui', padding: 8, background: '#fff7e0', borderBottom: '1px solid #e0c060', display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+    <div dir="ltr" style={{ font: '13px system-ui', padding: 8, borderBottom: '1px dashed', display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
       <b>Synthetic fixture</b> · {SCENARIOS[scenario]} ·
       {(Object.keys(SCENARIOS) as Scenario[]).map((s) => <a key={s} href={link(s, lang)} style={{ fontWeight: s === scenario ? 700 : 400 }}>{s}</a>)}
       · <a href={link(scenario, lang === 'ar' ? 'en' : 'ar')}>{lang === 'ar' ? 'English' : 'العربية'}</a>

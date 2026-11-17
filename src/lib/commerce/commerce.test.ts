@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { workspacePageGrant } from '@/lib/access/pages';
+import { scopeFor } from '@/lib/access/useAccess';
 import type { GrantScope, MyAccess } from '@/lib/access/types';
 import { DEFAULT_SALES_PROCESS, getOutcomeConfig } from '@/lib/salesProcess/config';
 import { OUTCOME_CATALOG } from '@/lib/salesProcess/outcomes';
@@ -10,21 +11,36 @@ import { eventLabel } from '@/lib/deals/deals';
 import { commerceError } from './errors';
 import { daysText, dayText, instalmentsText, percent, sar } from './format';
 
-const access = (permissions: Record<string, GrantScope>): MyAccess => ({
+const access = (permissions: Record<string, GrantScope>, brokers: Record<string, GrantScope> = {}): MyAccess => ({
   user_id: 'u', is_owner: false,
-  workspaces: [{ id: 's', kind: 'sales', name_en: '', name_ar: '', member: true, can_configure: false, permissions }],
+  workspaces: [
+    { id: 's', kind: 'sales', name_en: '', name_ar: '', member: true, can_configure: false, permissions },
+    { id: 'b', kind: 'brokers', name_en: '', name_ar: '', member: true, can_configure: false, permissions: brokers },
+  ],
 });
 
 describe('page access', () => {
   it('opens each tab with its own permission, whatever the scope', () => {
-    expect(workspacePageGrant(access({ 'brokers.view': 'all' }), 'sw_brokers')).toBe(true);
-    expect(workspacePageGrant(access({ 'brokers.registrations.view': 'own' }), 'sw_broker_registrations')).toBe(true);
-    expect(workspacePageGrant(access({ 'commissions.view': 'team' }), 'sw_commissions')).toBe(true);
+    expect(workspacePageGrant(access({}, { 'brokerage.directory.view': 'all' }), 'brokers_directory')).toBe(true);
+    expect(workspacePageGrant(access({}, { 'brokerage.registrations.view': 'own' }), 'brokers_registrations')).toBe(true);
+    expect(workspacePageGrant(access({}, { 'brokerage.registrations.review': 'all' }), 'brokers_requests')).toBe(true);
+    expect(workspacePageGrant(access({}, { 'brokerage.portal.view': 'all' }), 'brokers_portal')).toBe(true);
+    expect(workspacePageGrant(access({}, { 'brokerage.commissions.view': 'team' }), 'brokers_commissions')).toBe(true);
+    expect(workspacePageGrant(access({}, { 'brokerage.settings': 'all' }), 'brokers_rules')).toBe(true);
     expect(workspacePageGrant(access({ 'collections.view': 'own' }), 'sw_collections')).toBe(true);
   });
-  it('does not open a tab on another permission', () => {
-    const me = access({ 'clients.view': 'all', 'reservations.manage': 'all', 'workspace.settings.manage': 'all' });
-    for (const page of ['sw_brokers', 'sw_broker_registrations', 'sw_commissions', 'sw_collections']) expect(workspacePageGrant(me, page), page).toBe(false);
+  it('opens the Brokers workspace for any of its sections, and nothing on another permission', () => {
+    for (const key of ['brokerage.directory.view', 'brokerage.registrations.view', 'brokerage.registrations.review', 'brokerage.portal.view', 'brokerage.commissions.view', 'brokerage.settings']) {
+      expect(workspacePageGrant(access({}, { [key]: 'own' }), 'brokers_workspace'), key).toBe(true);
+    }
+    const me = access({ 'clients.view': 'all', 'reservations.manage': 'all', 'workspace.settings.manage': 'all', 'collections.view': 'all' }, { 'workspace.roles.manage': 'all' });
+    for (const page of ['brokers_workspace', 'brokers_directory', 'brokers_registrations', 'brokers_commissions', 'brokers_rules']) expect(workspacePageGrant(me, page), page).toBe(false);
+    expect(workspacePageGrant(access({ 'clients.view': 'all' }), 'sw_collections')).toBe(false);
+  });
+  it('answers an old Sales broker key from its Brokers key, and the other way round, as the database does', () => {
+    expect(scopeFor(access({}, { 'brokerage.commissions.view': 'team' }), 'sales', 'commissions.view')).toBe('team');
+    expect(scopeFor(access({ 'brokers.view': 'all' }), 'brokers', 'brokerage.directory.view')).toBe('all');
+    expect(scopeFor(access({}, { 'brokerage.directory.view': 'all' }), 'sales', 'collections.view')).toBe('none');
   });
 });
 

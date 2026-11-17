@@ -27,15 +27,17 @@ Links are stored as SHA-256 hashes (`app_broker_portal_links.token_hash`). The l
 
 Everything a broker does is recorded in `app_broker_portal_events`, which cannot be changed: opening the portal, opening a project or the library, downloading a file, making a message or a unit page, a refused send, a registration request, and trying a link that no longer opens. Repeats of an open within 30 minutes are recorded once. **Nothing reads this log to grant anything**: a view, a click, a download, a copied message or a request never creates a registration or a commission.
 
-## Who decides (Sales → «الوسطاء»)
+## Who decides (the Brokers workspace «الوسطاء»)
 
-| Key | Opens | Seeded to |
-| --- | --- | --- |
-| `brokers.portal.view` | The «البوابة» part: each broker's links, mandates and what they did | Roles holding `brokers.manage` (the Sales Manager) |
-| `brokers.portal.manage` | Issuing and withdrawing portal links | Same |
-| `brokers.mandates.manage` | Choosing the projects a broker may market, the dates and whether prices show | Same |
-| `brokers.files.manage` | Approving and removing files for brokers, per project | Same |
-| `brokers.registrations.review` | The «الطلبات» part: approving or rejecting registration requests and conflicts | Roles holding `brokers.settings` (the Sales Manager) |
+Since 2026-11-17 these are Brokers keys (migration `20261117800000_brokers_workspace.sql`, [brokers-and-collections.md](brokers-and-collections.md#the-brokers-workspace-owner-2026-11-17)); the old Sales keys in the second column are answered from them.
+
+| Key | Was (Sales) | Opens | Seeded to (before the move, in Sales) |
+| --- | --- | --- | --- |
+| `brokerage.portal.view` | `brokers.portal.view` | Brokers → «البوابة والتفويض»: each broker's links, mandates and what they did | Roles holding `brokers.manage` (the Sales Manager) |
+| `brokerage.portal.manage` | `brokers.portal.manage` | Issuing and withdrawing portal links | Same |
+| `brokerage.mandates.manage` | `brokers.mandates.manage` | Choosing the projects a broker may market, the dates and whether prices show | Same |
+| `brokerage.files.manage` | `brokers.files.manage` | Approving and removing files for brokers, per project | Same |
+| `brokerage.registrations.review` | `brokers.registrations.review` | Brokers → «الطلبات»: approving or rejecting registration requests and conflicts | Roles holding `brokers.settings` (the Sales Manager) |
 
 Changing a mandate's terms makes a new mandate and keeps the old one as "replaced by new terms". Withdrawing a mandate or a link needs a reason. Every grant, withdrawal and file approval is written to `app_access_audit`.
 

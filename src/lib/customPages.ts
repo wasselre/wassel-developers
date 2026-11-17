@@ -7,6 +7,7 @@ import { PROCUREMENT_CUSTOM_PAGES, type ProcurementPageId } from '@/lib/procurem
 import { FINANCE_CUSTOM_PAGES, type FinancePageId } from '@/lib/finance/navigation';
 import { LEGAL_CUSTOM_PAGES, type LegalPageId } from '@/lib/legal/navigation';
 import { HR_CUSTOM_PAGES, type HrPageId } from '@/lib/hr/navigation';
+import { BROKERS_CUSTOM_PAGES, type BrokersPageId } from '@/lib/brokers/navigation';
 
 /**
  * Registry of custom (non-model) app pages whose sidebar visibility + route
@@ -41,9 +42,6 @@ export type CustomPageId =
   | 'sw_overview'
   | 'sw_clients'
   | 'sw_deals'
-  | 'sw_brokers'
-  | 'sw_broker_registrations'
-  | 'sw_commissions'
   | 'sw_collections'
   | 'sw_work_queue'
   | 'sw_whatsapp'
@@ -90,7 +88,8 @@ export type CustomPageId =
   | ProcurementPageId
   | FinancePageId
   | LegalPageId
-  | HrPageId;
+  | HrPageId
+  | BrokersPageId;
 
 export interface CustomPageDef {
   id: CustomPageId;
@@ -143,6 +142,8 @@ export const CUSTOM_PAGES: CustomPageDef[] = [
     // per-section access is layered on top via the sw_* ids below.
     default_access: 'all',
   },
+  // The Brokers workspace sits under Sales in the menu (owner, 2026-11-17; src/lib/brokers/navigation.ts).
+  ...BROKERS_CUSTOM_PAGES,
   {
     id: 'sw_dashboard',
     // The dashboards live on the home page since 2026-10-20; this access still decides who sees them.
@@ -179,33 +180,6 @@ export const CUSTOM_PAGES: CustomPageDef[] = [
     label_en: 'Deals (Sales)',
     icon: Handshake,
     default_access: 'all',
-    hidden_from_sidebar: true,
-  },
-  {
-    id: 'sw_brokers',
-    route: '/sales-workspace/brokers',
-    label_ar: 'الوسطاء — المبيعات',
-    label_en: 'Brokers (Sales)',
-    icon: Handshake,
-    default_access: 'admin',
-    hidden_from_sidebar: true,
-  },
-  {
-    id: 'sw_broker_registrations',
-    route: '/sales-workspace/brokers',
-    label_ar: 'تسجيلات الوسطاء — المبيعات',
-    label_en: 'Broker registrations (Sales)',
-    icon: Handshake,
-    default_access: 'admin',
-    hidden_from_sidebar: true,
-  },
-  {
-    id: 'sw_commissions',
-    route: '/sales-workspace/commissions',
-    label_ar: 'العمولات — المبيعات',
-    label_en: 'Commissions (Sales)',
-    icon: Handshake,
-    default_access: 'admin',
     hidden_from_sidebar: true,
   },
   {

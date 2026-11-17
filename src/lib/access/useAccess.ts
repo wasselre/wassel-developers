@@ -4,6 +4,7 @@ import { loadMyAccess } from './client';
 import { loadModules } from '@/lib/modules/useModules';
 import type { GrantScope, MyAccess, Scope, WorkspaceKind } from './types';
 import { atLeast } from './types';
+import { movedTwin } from './movedKeys';
 
 interface AccessState {
   me: MyAccess | null;
@@ -39,7 +40,12 @@ export function scopeFor(me: MyAccess | null, kind: WorkspaceKind, key: string):
     }, 'none');
   }
   const ws = me.workspaces.find((w) => w.kind === kind);
-  return (ws?.permissions[key] as GrantScope | undefined) ?? 'none';
+  const own = (ws?.permissions[key] as GrantScope | undefined) ?? 'none';
+  // A permission that moved workspaces (movedKeys.ts) answers under either name, as the database does.
+  const twin = movedTwin(kind, key);
+  if (!twin) return own;
+  const other = (me.workspaces.find((w) => w.kind === twin[0])?.permissions[twin[1]] as GrantScope | undefined) ?? 'none';
+  return atLeast(other, own) ? other : own;
 }
 
 /** Visibility the person has for a permission: none / own / team / all. */

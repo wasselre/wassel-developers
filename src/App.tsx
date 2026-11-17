@@ -61,6 +61,9 @@ const ClientDetailPage = lazy(() => import('@/pages/Clients/ClientDetailPage'));
 const OurProjectsPortfolioPage = lazy(() => import('@/pages/Projects/OurProjectsPortfolioPage'));
 const ProjectsInventoryWorkspace = lazy(() => import('@/pages/ProjectsInventory/ProjectsInventoryWorkspace'));
 const SalesWorkspace = lazy(() => import('@/pages/Sales/SalesWorkspace'));
+// The Brokers workspace (owner, 2026-11-17): broker management left Sales for its own workspace.
+const BrokersWorkspace = lazy(() => import('@/pages/Brokers/BrokersWorkspace'));
+const BrokersFromSales = lazy(() => import('@/pages/Brokers/FromSales'));
 const PropertyWorkspace = lazy(() => import('@/pages/PropertyManagement/PropertyWorkspace'));
 const PropertyPortalPage = lazy(() => import('@/pages/PropertyManagement/PortalPage'));
 const MyClientsPage = lazy(() => import('@/pages/Sales/MyClientsPage'));
@@ -474,6 +477,12 @@ export default function App() {
           <Route path="/sales-workspace" element={<RequirePageAccess pageId="sales_workspace"><SalesWorkspace /></RequirePageAccess>} />
           <Route path="/sales-workspace/:section" element={<RequirePageAccess pageId="sales_workspace"><SalesWorkspace /></RequirePageAccess>} />
           <Route path="/sales-workspace/whatsapp/:recordId" element={<RequirePageAccess pageId="sales_workspace"><SalesWorkspace /></RequirePageAccess>} />
+          {/* The Brokers workspace (docs/sales/brokers-and-collections.md); /brokers/:token stays the outside broker's
+              portal. The old Sales broker and commission links open their Brokers sections. */}
+          <Route path="/brokers-workspace" element={<RequirePageAccess pageId="brokers_workspace"><BrokersWorkspace /></RequirePageAccess>} />
+          <Route path="/brokers-workspace/:section" element={<RequirePageAccess pageId="brokers_workspace"><BrokersWorkspace /></RequirePageAccess>} />
+          <Route path="/sales-workspace/brokers" element={<RequirePageAccess pageId="brokers_workspace"><BrokersFromSales section="brokers" /></RequirePageAccess>} />
+          <Route path="/sales-workspace/commissions" element={<RequirePageAccess pageId="brokers_workspace"><BrokersFromSales section="commissions" /></RequirePageAccess>} />
           {/* Procurement, Finance, Legal and HR: each workspace's routes live in its own file. */}
           {procurementRoutes}
           {financeRoutes}

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useParams, useLocation, Navigate } from 'react-router-dom';
-import { BarChart3, UserCheck, ListChecks, Settings2, MessageCircle, Users, Percent, Wallet, FolderOpen } from 'lucide-react';
+import { BarChart3, UserCheck, ListChecks, Settings2, MessageCircle, Wallet, FolderOpen } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useCanAccessPage, usePermission } from '@/hooks/usePermission';
 import { useCan } from '@/lib/access/useAccess';
@@ -16,11 +16,10 @@ import { useSalesView } from '@/lib/access/fieldRep';
 import MaqsamWorkspacePanel from '@/components/MaqsamWorkspacePanel';
 import WhatsAppLineBanner from '@/components/chat/WhatsAppLineBanner';
 import { ChatsBasePathContext, SALES_CHATS_BASE } from '@/pages/Chats/chatsBasePath';
+import { brokersPathFor } from '@/pages/Brokers/sections';
 import './sales.css';
 const ChatsSplitPage = lazy(() => import('@/pages/Chats/ChatsSplitPage'));
 const ManagerBoard = lazy(() => import('./board/ManagerBoard'));
-const BrokersPage = lazy(() => import('./Brokers/BrokersPage'));
-const CommissionsPage = lazy(() => import('./Brokers/CommissionsPage'));
 const CollectionsPage = lazy(() => import('./Collections/CollectionsPage'));
 const SalesKit = lazy(() => import('./SalesKit'));
 export const sections: readonly SalesSection[] = [
@@ -28,9 +27,8 @@ export const sections: readonly SalesSection[] = [
     { key: 'clients', page: 'sw_clients', icon: UserCheck, ar: 'العملاء', en: 'Clients' },
     // The sales kit: what may go to clients, by project (docs/library.md).
     { key: 'kit', page: 'sales_kit', icon: FolderOpen, ar: 'حقيبة المبيعات', en: 'Sales kit' },
-    // Brokers, commissions and collections (owner, 2026-11-01; docs/sales/brokers-and-collections.md).
-    { key: 'brokers', page: 'sw_brokers', icon: Users, ar: 'الوسطاء', en: 'Brokers' },
-    { key: 'commissions', page: 'sw_commissions', icon: Percent, ar: 'العمولات', en: 'Commissions' },
+    // Collections: the buyer's instalments, with the deal (docs/sales/brokers-and-collections.md). Brokers and
+    // commissions moved to their own workspace (owner, 2026-11-17; /brokers-workspace).
     { key: 'collections', page: 'sw_collections', icon: Wallet, ar: 'التحصيل', en: 'Collections' },
     { key: 'whatsapp', page: 'sw_whatsapp', icon: MessageCircle, ar: 'واتساب', en: 'WhatsApp' },
     // The manager board: what needs attention, measures, deals and alarms (docs/sales/manager-board.md).
@@ -78,9 +76,9 @@ export function SalesWhatsAppFrame({ children, isAr, visible = sections }: { chi
     </div>;
 }
 /** Sections that draw their own standard page title (PageTop); the bar draws the others' (B2.4). */
-// Brokers, commissions and collections draw their own PageTop, so the frame does not repeat it (S1 audit B4); the kit
-// and settings keep the frame's title and leave out their own.
-const OWN_TITLE = new Set(['work-queue', 'clients', 'overview', 'brokers', 'commissions', 'collections']);
+// Collections draws its own PageTop, so the frame does not repeat it (S1 audit B4); the kit and settings keep the
+// frame's title and leave out their own.
+const OWN_TITLE = new Set(['work-queue', 'clients', 'overview', 'collections']);
 /**
  * The section the simple view leaves out although the person may open it in the full view, or null (UI-SI-11).
  */
@@ -110,11 +108,6 @@ export default function SalesWorkspace() {
     const canKit = useCanAccessPage('sales_kit');
     // The board opens for anyone who holds one of its zones.
     const canDeals = useCanAccessPage('sw_deals');
-    const canBrokerDirectory = useCanAccessPage('sw_brokers');
-    const canBrokerRegistrations = useCanAccessPage('sw_broker_registrations');
-    const canBrokerRules = useHas('sales', 'brokers.settings');
-    const canBrokers = canBrokerDirectory || canBrokerRegistrations || canBrokerRules;
-    const canCommissions = useCanAccessPage('sw_commissions');
     const canCollectionList = useCanAccessPage('sw_collections');
     const canCollectionRules = useHas('sales', 'collections.settings');
     const canCollections = canCollectionList || canCollectionRules;
@@ -146,17 +139,19 @@ export default function SalesWorkspace() {
     // The simple view: a field rep, or Sales staff on a phone, unless this device chose otherwise.
     const salesView = useSalesView();
     const fieldRep = salesView.simple;
-    const access: Record<string, boolean> = { 'work-queue': canWork, clients: canClients, kit: canKit, brokers: canBrokers, commissions: canCommissions, collections: canCollections, whatsapp: canWhatsApp, overview: canOverview, settings: canSettings || settingsPending };
+    const access: Record<string, boolean> = { 'work-queue': canWork, clients: canClients, kit: canKit, collections: canCollections, whatsapp: canWhatsApp, overview: canOverview, settings: canSettings || settingsPending };
     // What the person may open in the full view, before the simple view hides anything.
     const fullAccess: Record<string, boolean> = { ...access, settings: canSettings };
     // The simple view shows My Work, Sales kit and WhatsApp; access is unchanged.
     if (fieldRep) for (const key of Object.keys(access)) if (!FIELD_SECTIONS.includes(key)) access[key] = false;
     const visible = useMemo(() => sections.filter(s => s.key === 'settings' ? canSettings && !fieldRep : access[s.key])
-        .map(s => (s.key === 'overview' && overviewName ? { ...s, ...overviewName } : s)), [canWork, canClients, canKit, canDeals, canBrokers, canCommissions, canCollections, canWhatsApp, canOverview, canSettings, fieldRep, overviewName?.ar]);
+        .map(s => (s.key === 'overview' && overviewName ? { ...s, ...overviewName } : s)), [canWork, canClients, canKit, canDeals, canCollections, canWhatsApp, canOverview, canSettings, fieldRep, overviewName?.ar]);
     // /sales-workspace/whatsapp/:recordId is an open conversation in the WhatsApp section.
     const requested = params.section ?? (params.recordId ? 'whatsapp' : undefined);
     // The dashboards moved to the home page (owner, 2026-10-20); old links open it.
     if (requested === 'dashboard') return <Navigate to="/" replace/>;
+    // Brokers and commissions moved to the Brokers workspace (owner, 2026-11-17); old links open them there.
+    if (requested === 'brokers' || requested === 'commissions') return <Navigate to={brokersPathFor(requested, search)} replace/>;
     // Flows and broadcasts moved to Settings → WhatsApp (Sales V1 S0.3); old links open them there.
     if (requested === 'flows' || requested === 'broadcasts') return <Navigate to={`/settings/whatsapp?tab=${requested}`} replace/>;
     // The deals board is now the board's deals view; links to a deal keep working.
@@ -181,7 +176,7 @@ export default function SalesWorkspace() {
  <SalesFrame sections={visible} active={active} isAr={isAr} title={active && OWN_TITLE.has(active) ? 'own' : 'shown'}>
  <WhatsAppLineBanner className="rounded-xl my-3"/>
  {active && active !== 'whatsapp' && <MaqsamWorkspacePanel/>}
- {active === 'work-queue' && <AppMyWork simple={fieldRep} />}{active === 'clients' && <MyClientsPage />}{active === 'kit' && <Suspense fallback={null}><SalesKit /></Suspense>}{active === 'brokers' && <Suspense fallback={null}><BrokersPage /></Suspense>}{active === 'commissions' && <Suspense fallback={null}><CommissionsPage /></Suspense>}{active === 'collections' && <Suspense fallback={null}><CollectionsPage /></Suspense>}{active === 'overview' && <Suspense fallback={null}><ManagerBoard /></Suspense>}{active === 'settings' && <SalesSettingsPage />}
+ {active === 'work-queue' && <AppMyWork simple={fieldRep} />}{active === 'clients' && <MyClientsPage />}{active === 'kit' && <Suspense fallback={null}><SalesKit /></Suspense>}{active === 'collections' && <Suspense fallback={null}><CollectionsPage /></Suspense>}{active === 'overview' && <Suspense fallback={null}><ManagerBoard /></Suspense>}{active === 'settings' && <SalesSettingsPage />}
  {!active && <p>{isAr ? 'لا توجد أقسام متاحة لهذا الحساب.' : 'No sales sections available for this account.'}</p>}
  </SalesFrame>
  </div>;

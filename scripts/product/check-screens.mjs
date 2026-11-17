@@ -23,6 +23,7 @@ const EXTENSIONS = ['.tsx', '.ts', '.jsx', '.js', '.mjs'];
 /** Folders whose files must all be reachable. Grows one workspace at a time. */
 export const WATCHED = [
   'src/pages/Sales',
+  'src/pages/Brokers',
   'src/pages/Chats',
   'src/pages/Clients',
   'src/pages/Followups',

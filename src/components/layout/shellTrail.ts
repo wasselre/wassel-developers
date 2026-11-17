@@ -11,6 +11,7 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { FINANCE_HEADER } from '@/lib/finance/navigation';
 import { HR_HEADER } from '@/lib/hr/navigation';
+import { BROKERS_HEADER } from '@/lib/brokers/navigation';
 import { LEGAL_HEADER } from '@/lib/legal/navigation';
 import { PROCUREMENT_HEADER } from '@/lib/procurement/navigation';
 
@@ -27,6 +28,7 @@ interface Named { route: string; ar: string; en: string }
 /** The workspaces on the standard frame; each section bar is the shared WorkspaceFrame. */
 export const FRAMED_WORKSPACES: Named[] = [
   { route: '/sales-workspace', ar: 'المبيعات', en: 'Sales' },
+  { route: BROKERS_HEADER.route, ar: BROKERS_HEADER.ar, en: BROKERS_HEADER.en },
   { route: '/property-management', ar: 'إدارة الأملاك', en: 'Property management' },
   { route: HR_HEADER.route, ar: HR_HEADER.ar, en: HR_HEADER.en },
   { route: LEGAL_HEADER.route, ar: LEGAL_HEADER.ar, en: LEGAL_HEADER.en },

@@ -2,26 +2,42 @@
 
 Owner decision, 2026-11-01: both go in the first build, inside the Sales workspace, on top of the existing reservations and deals. Migrations `20261102200000_brokers_commissions.sql`, `20261102200100_instalments_collections.sql`, `20261102200200_collection_reminders.sql`.
 
+## The Brokers workspace (owner, 2026-11-17)
+
+"Brokers management should be in its own workspace." Since migration `20261117800000_brokers_workspace.sql` broker management is the **«الوسطاء» Brokers** workspace (kind `brokers`, one row of `app_workspace_kinds`, at `/brokers-workspace`, one row under Sales in the menu) with its own roles. Its sections, each opened by its own key: «الدليل» Directory, «التسجيلات» Registrations, «الطلبات» Requests, «البوابة والتفويض» Portal & mandates (links, mandated projects, approved files; [broker-portal.md](broker-portal.md)), «العمولات» Commissions and «القواعد» Rules. `/brokers/<token>` stays the outside broker's public portal. The old Sales links (`/sales-workspace/brokers`, `?brokers-section=…`, `/sales-workspace/commissions`) open the same place there.
+
+**Collections stays in Sales.** It is the buyer's instalments on a reservation: its schedule lives in the deal panel, its owner is the client's owner, and its reminders go to the Sales follow-up queue. Nothing in it belongs to a broker; only commissions do, and they moved.
+
+**Access did not change.** Sixteen new keys under `brokers` (`brokerage.*`, table below) replace the Sales keys `brokers.*` and `commissions.*`, with the same labels and scoped flags, in the same module (`sales_developer`, since a commission comes from a confirmed reservation). Every Sales role that held an old key got a twin role in Brokers (same key, names and order) with the matching new keys at the same scope and the workspace-administration keys that Sales role held; its members joined the twin; a person invited to or removed from Sales is not active in Brokers either; and when the Sales default role held an old key, its twin is the Brokers default. The move is recorded in `app_access_audit` (`workspace_split`). The old keys left the catalogue and the Sales roles. Every database check that still asks for an old key under `sales` (`app_private.can`, `has`, `sees`, `commerce_require`, `sales_client_scope`, `sales_scope_client_ids`, `public.app_user_holds`) is answered from the new key in Brokers through `app_private.permission_moves`, and the browser's `scopeFor` does the same (`src/lib/access/movedKeys.ts`). A role's **team** scope on these keys still means the person's **Sales** team, since those checks look at Sales teams. The broker and commission rules stay stored on the Sales workspace row (`settings->'brokers'`), where the functions read them; Brokers → Rules edits them.
+
+Checks: `node scripts/test-brokers-workspace-database.mjs` (PGlite: every person's answer for every old key before and after the file, the twins, the payload, refusals, a replay).
+
+
 Every table here is closed to browsers (row security on, no grants). Reads and writes go through the RPCs below, which check the permission, refuse with `WS403`, `WS404`, `WS409` or `WS422`, and write to `app_commerce_log`, which cannot be changed. A refusal starts with a stable code (`payment_over: …`); `src/lib/commerce/errors.ts` words it in Arabic and English.
 
 ## Permissions
 
 Each is in `app_permission_catalog`, with both labels, and is changed per role in the workspace's Roles settings. Scoped ones let the role pick own, team or all, and apply the same client scope as Sales (`sales_client_scope`, `sales_scope_client_ids`). An action works only on rows inside the matching view scope.
 
-| Key | Scoped | Opens | Seeded to |
+| Key (Brokers) | Was (Sales) | Scoped | Opens | Seeded to (before 2026-11-17, in Sales) |
+| --- | --- | --- | --- | --- |
+| `brokerage.directory.view` | `brokers.view` | | The broker directory (page `brokers_directory`) | Manager, Agent, Customer service |
+| `brokerage.directory.manage` | `brokers.manage` | | Adding and editing brokers | Manager |
+| `brokerage.registrations.view` | `brokers.registrations.view` | Yes | Registrations (page `brokers_registrations`) | Manager all, Agent own, Customer service all |
+| `brokerage.registrations.manage` | `brokers.registrations.manage` | | Registering a client, ending a registration | Manager, Agent |
+| `brokerage.settings` | `brokers.settings` | | Broker and commission rules (page `brokers_rules`) | Manager |
+| `brokerage.commissions.view` | `commissions.view` | Yes | Commissions (page `brokers_commissions`) | Manager all |
+| `brokerage.commissions.approve` | `commissions.approve` | | Approving | Manager |
+| `brokerage.commissions.pay` | `commissions.pay` | | Marking paid | Manager |
+| `brokerage.commissions.cancel` | `commissions.cancel` | | Cancelling an unpaid commission by hand | Manager |
+| `brokerage.commissions.review` | `commissions.review` | | Reviewing a commission's basis, which approving waits for (2026-11-02) | Roles holding `commissions.approve` |
+| `brokerage.commissions.recovery` | `commissions.recovery` | | Deciding on a paid commission whose deal was cancelled (2026-11-02) | Roles holding `commissions.approve` |
+| `brokerage.registrations.review` | `brokers.registrations.review` | | Approving or rejecting registration requests and conflicts (page `brokers_requests`; 2026-11-02, [broker-portal.md](broker-portal.md)) | Roles holding `brokers.settings` |
+
+The Brokers workspace opens (page `brokers_workspace`) for anyone holding one of its sections' keys. Collections keys stay in Sales:
+
+| Key (Sales) | Scoped | Opens | Seeded to |
 | --- | --- | --- | --- |
-| `brokers.view` | | The broker directory (page `sw_brokers`) | Manager, Agent, Customer service |
-| `brokers.manage` | | Adding and editing brokers | Manager |
-| `brokers.registrations.view` | Yes | Registrations (page `sw_broker_registrations`) | Manager all, Agent own, Customer service all |
-| `brokers.registrations.manage` | | Registering a client, ending a registration | Manager, Agent |
-| `brokers.settings` | | Broker and commission rules | Manager |
-| `commissions.view` | Yes | Commissions (page `sw_commissions`) | Manager all |
-| `commissions.approve` | | Approving | Manager |
-| `commissions.pay` | | Marking paid | Manager |
-| `commissions.cancel` | | Cancelling an unpaid commission by hand | Manager |
-| `commissions.review` | | Reviewing a commission's basis, which approving waits for (2026-11-02) | Roles holding `commissions.approve` |
-| `commissions.recovery` | | Deciding on a paid commission whose deal was cancelled (2026-11-02) | Roles holding `commissions.approve` |
-| `brokers.registrations.review` | | Approving or rejecting registration requests and conflicts (2026-11-02, [broker-portal.md](broker-portal.md)) | Roles holding `brokers.settings` |
 | `collections.view` | Yes | Collections and the schedule in the deal panel (page `sw_collections`) | Manager all, Agent own |
 | `collections.schedule` | | Generating or entering a schedule | Manager |
 | `collections.record` | | Recording a payment | Manager |
@@ -135,8 +151,8 @@ The type is added to the live catalogue in place, with a version row. It is deli
 
 ## Screens
 
-- **«الوسطاء» Brokers** (`src/pages/Sales/Brokers/BrokersPage.tsx`): directory, registrations, rules.
-- **«العمولات» Commissions** (`CommissionsPage.tsx`): status cards with totals, filters by project and broker, the actions each person holds.
+- **The Brokers workspace** (`src/pages/Brokers/BrokersWorkspace.tsx`, sections in `src/pages/Brokers/sections.ts`): each section shows one part of `src/pages/Sales/Brokers/BrokersPage.tsx` (`only`: directory, registrations, requests, portal, rules) or the Commissions page.
+- **«العمولات» Commissions** (`src/pages/Sales/Brokers/CommissionsPage.tsx`, Brokers → Commissions): status cards with totals, filters by project and broker, the actions each person holds.
 - **«التحصيل» Collections** (`src/pages/Sales/Collections/CollectionsPage.tsx`): totals, the views, filters by project and owner, recording a payment, a link to the deal.
 - **Deal panel** (`DealSchedule.tsx`): the schedule, payments, waivers, and generating or editing it.
 

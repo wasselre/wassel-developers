@@ -46,11 +46,11 @@ export default function CommissionsPage() {
   const { lang, isAr, t } = useWords();
   const narrow = useNarrowScreen();
   const api = useContext(BrokersApiContext);
-  const canApprove = useHas('sales', 'commissions.approve');
-  const canPay = useHas('sales', 'commissions.pay');
-  const canCancel = useHas('sales', 'commissions.cancel');
-  const canReview = useHas('sales', 'commissions.review');
-  const canRecover = useHas('sales', 'commissions.recovery');
+  const canApprove = useHas('brokers', 'brokerage.commissions.approve');
+  const canPay = useHas('brokers', 'brokerage.commissions.pay');
+  const canCancel = useHas('brokers', 'brokerage.commissions.cancel');
+  const canReview = useHas('brokers', 'brokerage.commissions.review');
+  const canRecover = useHas('brokers', 'brokerage.commissions.recovery');
   const list = useListState('commissions', { extras: ['status', 'project', 'broker'], pageSize: 50 });
   const filters = { status: (list.extras.status ?? '') as '' | CommissionStatus | 'recovery', project: list.extras.project ?? '', broker: list.extras.broker ?? '' };
   const { data, failure, loading, reload } = useLoad(() => api.commissions(filters), [api, filters.status, filters.project, filters.broker]);

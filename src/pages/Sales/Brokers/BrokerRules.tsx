@@ -16,7 +16,7 @@ export function BrokerRulesStandard() {
   const { isAr, t } = useWords();
   const narrow = useNarrowScreen();
   const api = useContext(BrokersApiContext);
-  const canEdit = useHas('sales', 'brokers.settings');
+  const canEdit = useHas('brokers', 'brokerage.settings');
   const form = useStandardForm();
   const { data, failure: loadFailure, reload } = useLoad(() => api.rules(), [api]);
   const [days, setDays] = useState('');

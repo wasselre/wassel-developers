@@ -14,6 +14,7 @@ import { PROCUREMENT_HEADER } from '@/lib/procurement/navigation';
 import { FINANCE_HEADER } from '@/lib/finance/navigation';
 import { LEGAL_HEADER } from '@/lib/legal/navigation';
 import { HR_HEADER } from '@/lib/hr/navigation';
+import { BROKERS_HEADER } from '@/lib/brokers/navigation';
 import { Languages, Menu, User, LogOut, Loader2, Eye, X } from 'lucide-react';
 import { backIcon } from '@/components/ui/standard/icons';
 import { Overlay } from '@/components/ui/standard/Overlay';
@@ -26,7 +27,7 @@ import { PROJECTS_INVENTORY, clientPageKind, placeName, shellPlace, useOpenShell
 import '@/components/ui/standard/tokens.css';
 import './shell.css';
 
-const WORKSPACE_HEADERS = [PROCUREMENT_HEADER, FINANCE_HEADER, LEGAL_HEADER, HR_HEADER];
+const WORKSPACE_HEADERS = [PROCUREMENT_HEADER, FINANCE_HEADER, LEGAL_HEADER, HR_HEADER, BROKERS_HEADER];
 
 interface HeaderProps {
   onMenuClick?: () => void;

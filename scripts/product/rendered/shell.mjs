@@ -47,8 +47,11 @@ const TIMEOUT = 15000;
 
 /** Each place in the preview: whether its page draws its own title (framed) and how many sections its bar has. */
 const SCREENS = [
-  // Sales lost «المسارات الآلية» and «الرسائل الجماعية» from its bar on main (6ec1f3c3): 9 sections.
-  { screen: 'sales', framed: true, tabs: 9, active: 'clients' },
+  // Sales lost «المسارات الآلية» and «الرسائل الجماعية» from its bar on main (6ec1f3c3), then «الوسطاء» and «العمولات»
+  // to the Brokers workspace (owner, 2026-11-17): 7 sections.
+  { screen: 'sales', framed: true, tabs: 7, active: 'clients' },
+  // The Brokers workspace: its six sections on the shared bar.
+  { screen: 'brokers', framed: true, tabs: 6, active: 'directory' },
   { screen: 'simple', framed: true, tabs: 3, active: 'work-queue' },
   { screen: 'hr', framed: true, tabs: 9, active: 'today' },
   { screen: 'property', framed: true, tabs: 12, active: 'properties' },
@@ -511,7 +514,7 @@ async function checkScreen(browser, { screen, framed, record, tabs, active, back
       if (bar.scroll > 1) throw new Error(`${label}: the section bar scrolls sideways by ${bar.scroll}px (P6.2/P6.3)`);
       if (bar.outside.length) throw new Error(`${label}: tabs outside the bar: ${bar.outside.join(', ')}`);
       if (bar.ellipsis.length) throw new Error(`${label}: tab names cut: ${bar.ellipsis.join(', ')}`);
-      const href = `/${screen === 'sales' || screen === 'simple' ? 'sales-workspace' : screen === 'property' || screen === 'property-today' ? 'property-management' : screen}/${active}`;
+      const href = `/${screen === 'sales' || screen === 'simple' ? 'sales-workspace' : screen === 'brokers' ? 'brokers-workspace' : screen === 'property' || screen === 'property-today' ? 'property-management' : screen}/${active}`;
       // The open section is marked once, on its own tab, which is always on screen: on a phone it takes the last
       // visible slot rather than hide behind «المزيد» (ST-UI-10, P4.5).
       const marked = bar.current.length === 1 && bar.current[0] === href && !bar.moreCurrent && bar.open?.visible;
@@ -827,11 +830,12 @@ async function checkNarrowBar(browser, { screen }, width, lang) {
 }
 
 /**
- * ST-BW-6: on the narrowest phones a long Sales section opened from «المزيد» (الوسطاء، التحصيل، حقيبة المبيعات) sits
+ * ST-BW-6: on the narrowest phones a long Sales section opened from «المزيد» (حقيبة المبيعات، التحصيل، إعدادات المبيعات) sits
  * in the bar's last slot with the workspace's first section, «عملي», still beside it: two tight slots before the
  * open one alone.
  */
-const LATE_SALES = { ar: ['حقيبة المبيعات', 'الوسطاء', 'التحصيل'], en: ['Sales kit', 'Brokers', 'Collections'] };
+// «الوسطاء» moved to its own workspace (2026-11-17); «إعدادات المبيعات» is now the longest late name.
+const LATE_SALES = { ar: ['حقيبة المبيعات', 'التحصيل', 'إعدادات المبيعات'], en: ['Sales kit', 'Collections', 'Sales Settings'] };
 
 async function checkLateSection(browser, width, lang) {
   const label = `late section sales ${width} ${lang}`;

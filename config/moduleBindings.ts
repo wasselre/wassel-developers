@@ -335,10 +335,14 @@ export const modulesConfig = {
       "requires": [],
       "alwaysOn": false,
       "pages": [
-        "sw_broker_registrations",
-        "sw_brokers",
+        "brokers_commissions",
+        "brokers_directory",
+        "brokers_portal",
+        "brokers_registrations",
+        "brokers_requests",
+        "brokers_rules",
+        "brokers_workspace",
         "sw_collections",
-        "sw_commissions",
         "sw_deals"
       ],
       "apiPrefixes": [
@@ -346,6 +350,10 @@ export const modulesConfig = {
         "/api/reservation-link"
       ],
       "permissionPrefixes": [
+        {
+          "kind": "brokers",
+          "prefix": "brokerage."
+        },
         {
           "kind": "sales",
           "prefix": "brokers."
@@ -379,8 +387,10 @@ export const modulesConfig = {
       "workerLanes": [],
       "cronJobs": [],
       "files": [
+        "src/lib/brokers/",
         "src/lib/commerce/",
         "src/lib/deals/",
+        "src/pages/Brokers/",
         "src/pages/Sales/Brokers/",
         "src/pages/Sales/Collections/",
         "src/pages/Sales/Deals/"

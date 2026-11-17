@@ -27,7 +27,7 @@ export function BrokerRulesPanel() {
   const isAr = useIsAr();
   const t = (ar: string, en: string) => (isAr ? ar : en);
   const api = useContext(BrokersApiContext);
-  const canEdit = useHas('sales', 'brokers.settings');
+  const canEdit = useHas('brokers', 'brokerage.settings');
   const { rules, setRules, error, setError, notice, setNotice } = useRules<BrokerRules>(api.rules, isAr);
   const [busy, setBusy] = useState(false);
   const save = async () => {

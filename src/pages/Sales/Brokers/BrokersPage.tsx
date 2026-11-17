@@ -49,7 +49,8 @@ import {
   useLoad, useWords, type Failure,
 } from './brokersStandard';
 
-type View = 'directory' | 'registrations' | 'requests' | 'portal' | 'rules';
+export type BrokersView = 'directory' | 'registrations' | 'requests' | 'portal' | 'rules';
+type View = BrokersView;
 const STATUS_TONE: Record<BrokerStatus, StatusTone> = { active: 'success', suspended: 'sand', inactive: 'quiet' };
 const STATE_TONE: Record<RegistrationState, StatusTone> = { active: 'success', expired: 'sand', ended: 'quiet' };
 /** One read of the registrations returns at most this many (supabaseBrokersApi p_limit). */
@@ -57,14 +58,19 @@ export const REGISTRATIONS_PAGE = 200;
 /** The client search returns at most this many (app_broker_client_search LIMIT 20). */
 export const CLIENT_SEARCH_LIMIT = 20;
 
-export default function BrokersPage() {
+/**
+ * `only`: one part alone, as a section of the Brokers workspace (src/pages/Brokers/BrokersWorkspace.tsx), whose bar
+ * names it and opens it by its own key; the page's title and its own tabs are then left out. Without it (the design
+ * previews) the page shows every part the person holds, as tabs under its title.
+ */
+export default function BrokersPage({ only }: { only?: BrokersView } = {}) {
   const { lang, t } = useWords();
   const narrow = useNarrowScreen();
-  const canDirectory = useHas('sales', 'brokers.view');
-  const canRegistrations = useHas('sales', 'brokers.registrations.view');
-  const canRules = useHas('sales', 'brokers.settings');
-  const canReview = useHas('sales', 'brokers.registrations.review');
-  const canPortal = useHas('sales', 'brokers.portal.view');
+  const canDirectory = useHas('brokers', 'brokerage.directory.view');
+  const canRegistrations = useHas('brokers', 'brokerage.registrations.view');
+  const canRules = useHas('brokers', 'brokerage.settings');
+  const canReview = useHas('brokers', 'brokerage.registrations.review');
+  const canPortal = useHas('brokers', 'brokerage.portal.view');
   const views = useMemo(() => [
     canDirectory && { key: 'directory' as const, label: t('الدليل', 'Directory') },
     canRegistrations && { key: 'registrations' as const, label: t('التسجيلات', 'Registrations') },
@@ -85,6 +91,13 @@ export default function BrokersPage() {
     return <BrokerRulesStandard />;
   };
 
+  if (only) {
+    return (
+      <div className={`brokers-screen${narrow ? ' brokers-screen--phone' : ''}`} dir={standardDirection(lang)}>
+        {content(only)}
+      </div>
+    );
+  }
   return (
     <div className={`brokers-screen${narrow ? ' brokers-screen--phone' : ''}`} dir={standardDirection(lang)} role="region" aria-label={t('الوسطاء', 'Brokers')}>
       <PageTop
@@ -107,7 +120,7 @@ function Directory() {
   const { isAr, t } = useWords();
   const narrow = useNarrowScreen();
   const api = useContext(BrokersApiContext);
-  const canManage = useHas('sales', 'brokers.manage');
+  const canManage = useHas('brokers', 'brokerage.directory.manage');
   const { data, failure, loading, reload } = useLoad(() => api.directory(), [api]);
   const list = useListState('brokers', { view: 'all', pageSize: 50 });
   const [editing, setEditing] = useState<Broker | 'new' | null>(null);
@@ -236,7 +249,7 @@ function Registrations() {
   const { lang, isAr, t } = useWords();
   const narrow = useNarrowScreen();
   const api = useContext(BrokersApiContext);
-  const canManage = useHas('sales', 'brokers.registrations.manage');
+  const canManage = useHas('brokers', 'brokerage.registrations.manage');
   // Every loaded registration is drawn: the server's own «عرض المزيد» below loads the next 200 (R5).
   const list = useListState('registrations', { view: 'all', extras: ['broker', 'project'], pageSize: 1000 });
   const filters = { broker: list.extras.broker ?? '', project: list.extras.project ?? '', state: ((REGISTRATION_STATES as string[]).includes(list.view) ? list.view : '') as '' | RegistrationState };

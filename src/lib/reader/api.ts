@@ -4,10 +4,16 @@ import { supabase } from '@/lib/supabase';
 export class ReaderStepError extends Error {
   /** 409: the company's switch, plan or AI budget says no, so the rest of the file waits for a person. */
   readonly stopsRun: boolean;
-  constructor(message: string, stopsRun: boolean) {
+  /** Why the AI budget refused (`hourly_cap`, `budget_reached`, …), when the server said. */
+  readonly reason: string | null;
+  /** When the refusal lifts (ISO), when the server knows; only then does the reading continue by itself. */
+  readonly retryAt: string | null;
+  constructor(message: string, stopsRun: boolean, reason: string | null = null, retryAt: string | null = null) {
     super(message);
     this.name = 'ReaderStepError';
     this.stopsRun = stopsRun;
+    this.reason = reason;
+    this.retryAt = retryAt;
   }
 }
 
@@ -37,12 +43,13 @@ export async function readerStep<T>(body: Record<string, unknown>, ar: boolean, 
     if (limit.aborted) throw new ReaderStepError(ar ? 'لم تُقرأ هذه الصفحة خلال 3 دقائق. حاول مرة أخرى لاحقًا.' : 'This page was not read within 3 minutes. Try again later.', false);
     throw new ReaderStepError(ar ? 'انقطع الاتصال أثناء القراءة. تحقق من الشبكة وحاول مرة أخرى.' : 'The connection dropped while reading. Check the network and try again.', false);
   }
-  const json = (await res.json().catch(() => ({}))) as { result?: T; error?: string };
+  const json = (await res.json().catch(() => ({}))) as { result?: T; error?: string; reason?: string; retryAt?: string | null };
   if (!res.ok || json.result === undefined) {
     const fallback = ar ? 'تعذرت قراءة هذه الصفحة.' : 'This page could not be read.';
     // A refusal (409, 403) or a server not set up for reading (503) holds for every page: the run stops with one
     // message instead of repeating it under each page (owner, 17 Nov).
-    throw new ReaderStepError(json.error || fallback, res.status === 409 || res.status === 403 || res.status === 503);
+    throw new ReaderStepError(json.error || fallback, res.status === 409 || res.status === 403 || res.status === 503,
+      typeof json.reason === 'string' ? json.reason : null, typeof json.retryAt === 'string' ? json.retryAt : null);
   }
   return json.result;
 }

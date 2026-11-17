@@ -62,6 +62,12 @@ export interface ReaderFileState {
   aiPages: number;
   failed: { page: number | null; message: string }[];
   status: 'waiting' | 'reading' | 'read' | 'partial' | 'failed' | 'not_read' | 'stopped';
+  /** Pages whose AI steps were not done because the run stopped; they are read when the file continues. */
+  pending?: number;
+  /** When the refusal that left pages pending lifts (ISO); the reading continues by itself then. */
+  retryAt?: string | null;
+  /** Units from this file already saved to the project, so the card does not say the file had none. */
+  saved?: number;
 }
 
 /** Kinds of file the reader does not read; they are kept as project files instead. */

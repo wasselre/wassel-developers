@@ -121,15 +121,17 @@ async function handler(req: Request): Promise<Response> {
       return jsonOk({ result: await ask(client, model, SHEET_SYSTEM, SheetMapSchema, content, 8_000) });
     } catch (err) {
       if (isAiBudgetRefusal(err)) {
-        if (err.reason === 'feature_not_offered') return jsonError(409, plain(ar, 'قراءة المستندات ليست ضمن باقتك. تواصل مع وصل.', 'Document reading is not in your plan. Ask Wassel.'));
+        // The reason and retry time travel with the message, so the browser resumes at the real time (owner, 17 Nov).
+        const refused = (message: string): Response => new Response(JSON.stringify({ error: message, reason: err.reason, retryAt: err.retryAt ?? null }), { status: 409, headers: { 'Content-Type': 'application/json' } });
+        if (err.reason === 'feature_not_offered') return refused( plain(ar, 'قراءة المستندات ليست ضمن باقتك. تواصل مع وصل.', 'Document reading is not in your plan. Ask Wassel.'));
         // Each refusal says what actually stopped it (owner's TEST, 17 Nov: a rejected key showed as "monthly limit").
         const at = err.retryAt ? new Date(err.retryAt) : null;
         const time = at && !Number.isNaN(at.getTime()) ? at.toLocaleTimeString(ar ? 'ar-SA-u-nu-latn' : 'en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Riyadh' }) : null;
-        if (err.reason === 'budget_reached') return jsonError(409, plain(ar, 'قراءة الملفات متوقفة لأن حد الذكاء الاصطناعي لهذا الشهر وصل. يرفعه المسؤول من إعدادات استخدام الذكاء الاصطناعي.',
+        if (err.reason === 'budget_reached') return refused( plain(ar, 'قراءة الملفات متوقفة لأن حد الذكاء الاصطناعي لهذا الشهر وصل. يرفعه المسؤول من إعدادات استخدام الذكاء الاصطناعي.',
           'File reading is paused: this month\'s AI limit is reached. An admin can raise it in Settings > AI use.'));
-        if (err.reason === 'hourly_cap') return jsonError(409, plain(ar, `وصلت قراءة الملفات حدها لهذه الساعة. حاول مرة أخرى${time ? ` بعد ${time}` : ' بعد قليل'}.`,
+        if (err.reason === 'hourly_cap') return refused( plain(ar, `وصلت قراءة الملفات حدها لهذه الساعة. حاول مرة أخرى${time ? ` بعد ${time}` : ' بعد قليل'}.`,
           `File reading reached its limit for this hour. Try again${time ? ` after ${time}` : ' shortly'}.`));
-        if (err.reason === 'feature_paused') return jsonError(409, plain(ar, `قراءة الملفات متوقفة مؤقتًا بعد أن رفض مزوّد الذكاء الاصطناعي الطلبات (مثل مفتاح غير صحيح)${time ? `، وتُعاد المحاولة بعد ${time}` : ''}. أبلغ مسؤول النظام.`,
+        if (err.reason === 'feature_paused') return refused( plain(ar, `قراءة الملفات متوقفة مؤقتًا بعد أن رفض مزوّد الذكاء الاصطناعي الطلبات (مثل مفتاح غير صحيح)${time ? `، وتُعاد المحاولة بعد ${time}` : ''}. أبلغ مسؤول النظام.`,
           `File reading is paused after the AI provider refused calls (for example a wrong key)${time ? `; it tries again after ${time}` : ''}. Tell your system administrator.`));
         return jsonError(503, plain(ar, 'تعذر التحقق من رصيد الذكاء الاصطناعي الآن. حاول مرة أخرى بعد قليل.', 'The AI balance could not be checked just now. Try again shortly.'));
       }

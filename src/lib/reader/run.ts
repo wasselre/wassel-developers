@@ -25,7 +25,7 @@ interface RoomCountAnswer {
   kitchens: number; living_rooms: number; maid_rooms: number; balconies: number; notes: string;
 }
 
-export interface RunProgress { files: ReaderFileState[]; rows: ReaderRow[]; stopped: string | null }
+export interface RunProgress { files: ReaderFileState[]; rows: ReaderRow[]; stopped: string | null; retryAt?: string | null }
 export interface RunResult extends RunProgress {
   /** Page pictures for the evidence close-ups, by `file name:page`. */
   pictures: Map<string, Blob>;
@@ -66,13 +66,16 @@ export async function readFiles(input: {
   const sheetRowsAll: ReaderRow[] = [];
   const ctx: ReadContext = { files: [], washrooms: new Map(), taxIncluded: new Set() };
   let stopped: string | null = null;
+  let retryAt: string | null = null;
+  /** AI steps skipped on the page being read because the run stopped; the page is then pending, not done. */
+  let skipped = 0;
   /** Files with a page the AI did not read because the run stopped (release review RV-9). */
   const leftUnread = new Set<ReaderFileState>();
   let rows: ReaderRow[] = [];
 
   const rebuild = (): void => {
     rows = [...proposalsToRows(fuse(sources), ctx), ...sheetRowsAll];
-    input.onProgress?.({ files: states.map((s) => ({ ...s, failed: [...s.failed] })), rows, stopped });
+    input.onProgress?.({ files: states.map((s) => ({ ...s, failed: [...s.failed] })), rows, stopped, retryAt });
   };
 
   /** One AI step; a refusal that stops the run is remembered, any other failure only skips the page. */
@@ -82,14 +85,16 @@ export async function readFiles(input: {
     // A page the AI already read on this device (before a refresh) is not sent or paid for again (owner, 17 Nov).
     const file = fileOf.get(state);
     const cacheKey = file && !noAi ? `${projectId}|${fileKey(file)}|${page ?? 0}|${String(body.action)}` : null;
-    if (cacheKey && !stopped) {
+    // A kept answer is used even after a refusal: it costs nothing and its page is then really done.
+    if (cacheKey) {
       const kept = await keptAnswer<T>(cacheKey);
       if (kept) return kept;
     }
     if (stopped) {
-      // A page left unread because the run stopped makes its file partly read (release review RV-9).
+      // A step left undone because the run stopped makes its page pending and its file partly read (release review RV-9).
       // The run's one message says why; the file is only marked, never given the message again per page.
-      if (body.action === 'read_page' || body.action === 'map_sheet') leftUnread.add(state);
+      leftUnread.add(state);
+      skipped += 1;
       return null;
     }
     if (noAi) {
@@ -103,7 +108,7 @@ export async function readFiles(input: {
     } catch (err) {
       if (signal?.aborted) throw err;
       const message = err instanceof Error ? err.message : String(err);
-      if (err instanceof ReaderStepError && err.stopsRun) { stopped = message; leftUnread.add(state); }
+      if (err instanceof ReaderStepError && err.stopsRun) { stopped = message; retryAt = err.retryAt; leftUnread.add(state); skipped += 1; }
       else state.failed.push({ page, message });
       return null;
     }
@@ -157,7 +162,7 @@ export async function readFiles(input: {
         if (mapping) sheetRowsAll.push(...sheetRows(file.name, sheets, mapping));
         state.done = 1;
         // Without the column mapping nothing of the sheet can be read: the file failed, with the step's reason.
-        if (!mapping) { state.status = 'failed'; rebuild(); continue; }
+        if (!mapping) { if (stopped) { state.done = 0; state.pending = 1; state.retryAt = retryAt; state.status = 'partial'; } else state.status = 'failed'; rebuild(); continue; }
       } else if (state.kind === 'image') {
         const bitmap = await createImageBitmap(file);
         const page = { pageNumber: 1, kind: 'unknown', needsVision: true, visionReason: 'unknown_page', scale: null, layout: null, floor: null, site: null,
@@ -165,9 +170,10 @@ export async function readFiles(input: {
         bitmap.close();
         state.pages = 1;
         pictures.set(`${file.name}:1`, file);
+        skipped = 0;
         await readPicture(state, fileId, page, file);
         sources.push({ fileId, page, fileName: file.name, pageCount: 1 });
-        state.done = 1;
+        if (skipped) state.pending = 1; else state.done = 1;
       } else {
         const images = new Map<number, Blob>();
         const result = await readPdf(new Uint8Array(await file.arrayBuffer()), {
@@ -175,20 +181,26 @@ export async function readFiles(input: {
           onPage: (done, total) => { state.pages = total; state.done = Math.floor(done / 2); rebuild(); },
         });
         // Code has read every page; now the AI steps, page by page, with the table filling as they finish.
+        // From here `done` counts pages whose every step finished; a page whose AI step the stop skipped is pending,
+        // so the card never says 55 / 55 for a file the hourly limit cut short (owner, 17 Nov).
         state.pages = result.pages.length;
+        state.done = 0;
+        state.pending = 0;
         for (const page of result.pages) {
           if (signal?.aborted) throw new DOMException('stopped', 'AbortError');
           const png = images.get(page.pageNumber);
+          skipped = 0;
           if (png) await readPicture(state, fileId, page, png);
           sources.push({ fileId, page, fileName: file.name, pageCount: result.inventory.pageCount });
-          state.done += 1;
+          if (skipped) state.pending += 1; else state.done += 1;
           rebuild();
         }
-        state.done = state.pages;
       }
       // A file whose AI steps failed and that gave no unit is not "read" (business review r1, BW-2).
       const rowsFromFile = fuse(sources.filter((src) => src.fileId === fileId)).length;
-      state.status = state.failed.length || leftUnread.has(state) ? (rowsFromFile === 0 && state.kind !== 'sheet' ? 'failed' : 'partial') : 'read';
+      // A file with pages pending waits to continue: partly read, never failed, whatever it has given so far.
+      state.status = state.pending ? 'partial' : state.failed.length || leftUnread.has(state) ? (rowsFromFile === 0 && state.kind !== 'sheet' ? 'failed' : 'partial') : 'read';
+      if (state.pending) state.retryAt = retryAt;
     } catch (err) {
       if (signal?.aborted) throw err;
       state.status = 'failed';
@@ -198,5 +210,5 @@ export async function readFiles(input: {
     rebuild();
   }
   rebuild();
-  return { files: states, rows, stopped, pictures, documents };
+  return { files: states, rows, stopped, retryAt, pictures, documents };
 }

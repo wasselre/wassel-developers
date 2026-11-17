@@ -24,6 +24,7 @@ import { ImportMapping } from './ImportMapping';
 import { guessMapping, type Grid, type SheetMapping } from '@/lib/reader/sheet';
 import { takeFiles, type ReaderMode } from '@/lib/reader/handoff';
 import { forgetFile, forgetProjectFiles, keepFile, keptFile } from '@/lib/reader/localStore';
+import { keepReview, resumePlan, rowFiles } from '@/lib/reader/resume';
 import { readerText } from './readerText';
 import './reader.css';
 
@@ -57,6 +58,8 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
   const [removing, setRemoving] = useState<ReaderFileState | null>(null);
   /** Files a refresh cut off, to read again from this browser's copy (owner, 17 Nov). */
   const [resumeNames, setResumeNames] = useState<string[]>([]);
+  /** Files to continue whose copy this browser does not have; they must be added again. */
+  const [missing, setMissing] = useState<Set<string>>(new Set());
   const [mapRequest, setMapRequest] = useState<{ fileName: string; sheets: Record<string, Grid>; guess: SheetMapping; resolve: (m: SheetMapping | null) => void } | null>(null);
   const [saving, setSaving] = useState<{ done: number; total: number } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -89,10 +92,11 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
         if (draft && Array.isArray(draft.rows) && (draft.rows.length || (draft.files ?? []).length)) {
           setRead(draft.rows);
           // A reading interrupted by leaving the page comes back as stopped, never as still reading (release review r1, RV-3).
-          setFiles((draft.files ?? []).map((f) => (f.status === 'reading' || f.status === 'waiting' ? { ...f, status: 'stopped' } : f)));
+          const restored = (draft.files ?? []).map((f) => (f.status === 'reading' || f.status === 'waiting' ? { ...f, status: 'stopped' as const } : f));
+          setFiles(restored);
           setNotice(t.draftRestored);
-          // A reading cut off by a refresh or a closed tab continues by itself (owner, 17 Nov).
-          setResumeNames((draft.files ?? []).filter((f) => f.status === 'reading' || f.status === 'waiting' || f.status === 'stopped').map((f) => f.name));
+          // A reading cut off by a refresh continues at once; one the hourly limit paused, once its time has come (owner, 17 Nov).
+          setResumeNames(resumePlan(restored, Date.now()).now);
         }
       } catch (err) {
         if (live) fail(err);
@@ -121,7 +125,11 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
     // Files added later join the list; the ones read before stay (owner, 17 Nov). A file added again replaces
     // its earlier entry and rows, so it is listed once (business review J2-6, UI review UI-N7).
     const again = new Set(added.map((f) => f.name));
-    const before = read.filter((r) => !again.has(r.sources.row?.fileName ?? ''));
+    // A row read from a file read again is replaced by its new reading, keeping the person's corrections (owner, 17 Nov).
+    const fromAgain = (r: ReaderRow): boolean => rowFiles(r).some((n) => again.has(n));
+    const previous = read.filter(fromAgain);
+    const before = read.filter((r) => !fromAgain(r));
+    setMissing((m) => new Set([...m].filter((n) => !again.has(n))));
     const beforeFiles = files.filter((f) => !again.has(f.name));
     try {
       const result = await readFiles({
@@ -131,16 +139,18 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
           : undefined,
         onProgress: (p) => {
           setFiles([...beforeFiles, ...p.files]);
-          setRead([...before, ...p.rows]);
+          const nextRows = [...before, ...keepReview(previous, p.rows)];
+          setRead(nextRows);
           if (p.stopped) setStopped(p.stopped);
-          keepDraft([...beforeFiles, ...p.files], [...before, ...p.rows]);
+          keepDraft([...beforeFiles, ...p.files], nextRows);
         },
       });
       setPictures((old) => new Map([...old, ...result.pictures]));
       setFiles([...beforeFiles, ...result.files]);
-      setRead([...before, ...result.rows]);
+      const finalRows = [...before, ...keepReview(previous, result.rows)];
+      setRead(finalRows);
       if (result.stopped) setStopped(result.stopped);
-      keepDraft([...beforeFiles, ...result.files], [...before, ...result.rows], true);
+      keepDraft([...beforeFiles, ...result.files], finalRows, true);
     } catch (err) {
       if (!controller.signal.aborted) fail(err);
       else {
@@ -166,11 +176,14 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
 
   // Runs after the render that restored the draft, so the reading continues from the restored table.
   useEffect(() => {
-    if (!resumeNames.length || running) return;
+    if (!resumeNames.length || running || saving) return;
     const names = resumeNames;
     setResumeNames([]);
     void (async () => {
-      const kept = (await Promise.all(names.map((n) => keptFile(projectId, n)))).filter((k): k is NonNullable<typeof k> => !!k);
+      const found = await Promise.all(names.map((n) => keptFile(projectId, n)));
+      const absent = names.filter((_, i) => !found[i]);
+      if (absent.length) setMissing((m) => new Set([...m, ...absent]));
+      const kept = found.filter((k): k is NonNullable<typeof k> => !!k);
       if (!kept.length) return;
       setNotice(t.resuming(kept.length));
       const ai = kept.filter((k) => k.mode === 'ai').map((k) => k.file);
@@ -180,7 +193,17 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
     })();
     // start reads the restored table through this render; running once per restore is the intent.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resumeNames]);
+  }, [resumeNames, running, saving]);
+
+  // A file the hourly limit paused continues by itself at the server's retry time, while the page is open.
+  useEffect(() => {
+    if (running) return;
+    const later = resumePlan(files, Date.now()).later.filter((l) => !missing.has(l.name));
+    if (!later.length) return;
+    const next = Math.min(...later.map((l) => l.at));
+    const timer = window.setTimeout(() => setResumeNames(later.filter((l) => l.at <= next + 1000).map((l) => l.name)), Math.max(0, next - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [files, running, missing]);
 
   // Leaving while a file is reading asks first; the reading would continue on return, but only from this browser.
   useEffect(() => {
@@ -212,10 +235,17 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
       const outcome = await saveReading({ projectId, rows, files: files.map((f) => ({ name: f.name })), onProgress: (done, total) => setSaving({ done, total }) });
       if (outcome.failedAt !== null) fail(new Error(t.saveFailed(outcome.failedAt, outcome.reason ?? '')));
       else setNotice(t.saved(outcome.added, outcome.updated));
-      const savedKeys = new Set(ready.slice(0, outcome.added + outcome.updated).map((r) => r.key));
+      const savedRows = ready.slice(0, outcome.added + outcome.updated);
+      const savedKeys = new Set(savedRows.map((r) => r.key));
       const left = read.filter((r) => !savedKeys.has(r.key));
+      // The file card then says how many units were saved, not that the file had none (Codex smoke, 17 Nov).
+      const filesAfter = files.map((f) => {
+        const n = savedRows.filter((r) => rowFiles(r).includes(f.name)).length;
+        return n ? { ...f, saved: (f.saved ?? 0) + n } : f;
+      });
+      setFiles(filesAfter);
       setRead(left);
-      if (left.length) keepDraft(files, left, true);
+      if (left.length) keepDraft(filesAfter, left, true);
       else await discardDraft(projectId);
       setRuns(await listRuns(projectId));
     } catch (err) {
@@ -299,8 +329,16 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
                   <span className="reader__progress" aria-hidden="true"><span style={{ width: `${Math.round((f.done / f.pages) * 100)}%` }} /></span>
                 )}
                 {f.failed.map((x, j) => <p key={j} className="reader__problem">{x.page ? `${t.page(x.page)}: ` : ''}{x.message}</p>)}
-                {f.status === 'stopped' && !running && <p className="reader__note">{t.stoppedAddAgain}</p>}
-                {(f.status === 'read' || f.status === 'partial') && f.kind !== 'unread' && !rows.some((r) => r.sources.row?.fileName === f.name || Object.values(r.sources).some((s) => s?.fileName === f.name)) && <p className="reader__note">{t.noUnitsInFile}</p>}
+                {!!f.pending && <p className="reader__note">{t.pendingPages(f.pending)}</p>}
+                {!!f.pending && f.retryAt && !running && !missing.has(f.name) && Date.parse(f.retryAt) > Date.now() && (
+                  <p className="reader__note">{t.resumesAt(new Date(f.retryAt).toLocaleTimeString(ar ? 'ar-SA-u-nu-latn' : 'en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Riyadh' }))}</p>
+                )}
+                {(missing.has(f.name) || (f.status === 'stopped' && !running)) && <p className="reader__note">{t.stoppedAddAgain}</p>}
+                {!running && !saving && !missing.has(f.name) && resumePlan([f], Date.now()).manual.length > 0 && (
+                  <Button tone="secondary" onClick={() => setResumeNames([f.name])}>{t.continueReading}</Button>
+                )}
+                {!!f.saved && <p className="reader__note">{t.savedFromFile(f.saved)}</p>}
+                {!f.saved && (f.status === 'read' || f.status === 'partial') && f.kind !== 'unread' && !rows.some((r) => r.sources.row?.fileName === f.name || Object.values(r.sources).some((s) => s?.fileName === f.name)) && <p className="reader__note">{t.noUnitsInFile}</p>}
                 {!running && !saving && (
                   <Button tone="quiet" aria-label={t.removeFile(f.name)} aria-haspopup="dialog" onClick={() => setRemoving(f)}>
                     {t.remove}

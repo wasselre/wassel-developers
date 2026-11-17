@@ -44,11 +44,14 @@ BEGIN
  FOR f IN SELECT value FROM jsonb_array_elements(p_fields) LOOP
   IF jsonb_typeof(f) IS DISTINCT FROM 'object' OR (f->>'id') IS NULL OR NOT (f->>'id' ~ '^[a-z][a-z0-9_]{0,39}$') OR f->>'id'=ANY(ids)
    OR coalesce(f->>'type','') NOT IN ('text','textarea','file') OR jsonb_typeof(f->'required') IS DISTINCT FROM 'boolean'
+   OR jsonb_typeof(f->'label_ar') IS DISTINCT FROM 'string' OR jsonb_typeof(f->'label_en') IS DISTINCT FROM 'string'
    OR coalesce(length(btrim(f->>'label_ar')),0) NOT BETWEEN 2 AND 160 OR coalesce(length(btrim(f->>'label_en')),0) NOT BETWEEN 2 AND 160 THEN RETURN false; END IF;
   ids=array_append(ids,f->>'id');
   IF f->>'type'='file' THEN
    n=n+1;
    IF n>3 OR jsonb_typeof(f->'extensions') IS DISTINCT FROM 'array' OR jsonb_array_length(f->'extensions') NOT BETWEEN 1 AND 9
+    OR jsonb_typeof(f->'max_bytes') IS DISTINCT FROM 'number'
+    OR (SELECT count(*) FROM jsonb_array_elements(f->'extensions')) <> (SELECT count(DISTINCT value) FROM jsonb_array_elements(f->'extensions'))
     OR coalesce(f->>'max_bytes','') !~ '^[0-9]{1,7}$' THEN RETURN false; END IF;
    IF (f->>'max_bytes')::integer NOT BETWEEN 1024 AND 3145728 THEN RETURN false; END IF;
    FOR e IN SELECT jsonb_array_elements_text(f->'extensions') LOOP
@@ -67,7 +70,9 @@ CREATE FUNCTION public.hq_job_save(p_job jsonb,p_version integer DEFAULT NULL) R
 DECLARE j public.hq_jobs; old public.hq_jobs; jid uuid;
 BEGIN
  PERFORM control_private.hq_guard('hq.jobs.manage');
- IF jsonb_typeof(p_job) IS DISTINCT FROM 'object' OR coalesce(p_job->>'slug','') !~ '^[a-z0-9]+(-[a-z0-9]+)*$' OR length(p_job->>'slug')>100
+ IF jsonb_typeof(p_job) IS DISTINCT FROM 'object'
+ OR EXISTS(SELECT 1 FROM unnest(ARRAY['slug','title_ar','title_en','body_ar','body_en']) k WHERE jsonb_typeof(p_job->k) IS DISTINCT FROM 'string')
+ OR coalesce(p_job->>'slug','') !~ '^[a-z0-9]+(-[a-z0-9]+)*$' OR length(p_job->>'slug')>100
  OR coalesce(length(btrim(p_job->>'title_ar')),0) NOT BETWEEN 2 AND 200 OR coalesce(length(btrim(p_job->>'title_en')),0) NOT BETWEEN 2 AND 200
  OR coalesce(length(btrim(p_job->>'body_ar')),0) NOT BETWEEN 20 AND 20000 OR coalesce(length(btrim(p_job->>'body_en')),0) NOT BETWEEN 20 AND 20000
  OR coalesce(p_job->>'status','') NOT IN ('draft','published','closed') OR NOT control_private.hq_job_fields_valid(p_job->'fields') THEN RAISE EXCEPTION 'invalid_job' USING ERRCODE='22023'; END IF;

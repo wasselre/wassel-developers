@@ -1,11 +1,17 @@
 import { useEffect, type ReactNode } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import type { LucideIcon } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, type LucideIcon } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useAccessStore } from '@/lib/access/useAccess';
-import BackToSettings from './BackToSettings';
+import { PageTop } from '@/components/ui/standard/PageTop';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { SettingsEmbedded } from './settingsEmbed';
+import SettingsSections, { type SettingsSection } from './SettingsSections';
 import { Tabs } from '@/components/ui/standard/Tabs';
+import '@/components/ui/standard/tokens.css';
+import '../settings.css';
+
+export type { SettingsSection } from './SettingsSections';
 
 export interface SettingsTab {
   id: string;
@@ -15,73 +21,102 @@ export interface SettingsTab {
   allowed?: boolean;
   ar: string;
   en: string;
-  icon: LucideIcon;
-  render: () => ReactNode;
+  icon?: LucideIcon;
+  /** The tab's content, or `sections`: several short settings shown together, each with its own permission. */
+  render?: () => ReactNode;
+  sections?: SettingsSection[];
 }
 
+/** An old `?tab=` id that now lives inside another tab, optionally as one of its sections. */
+export type SettingsTabAliases = Record<string, { tab: string; section?: string }>;
+
 /**
- * A settings page made of tabs. The active tab lives in `?tab=` so a tab can be
- * linked to, bookmarked, and returned to from a sub-page (a profile / role
- * editor sends the admin back to `?tab=access` / `?tab=jobs`).
+ * A settings page made of tabs (design standard P6: three plus «المزيد» on a phone, all visible and wrapping on a
+ * computer; F2: breadcrumb and title). The active tab lives in `?tab=` so a tab can be linked to, bookmarked and
+ * returned to from a sub-page; `?section=` scrolls to a section inside it. Old tab ids in `aliases` are rewritten to
+ * their new place, so links made before a page was regrouped keep working.
  */
 export default function SettingsTabsShell({
-  titleAr, titleEn, descAr, descEn, icon: Icon, color, tabs: allTabs,
+  titleAr, titleEn, descAr, descEn, tabs: allTabs, aliases = {},
 }: {
   titleAr: string;
   titleEn: string;
   descAr: string;
   descEn: string;
-  icon: LucideIcon;
-  color: string;
+  /** Kept for callers; the standard page top draws no icon. */
+  icon?: LucideIcon;
+  color?: string;
   tabs: SettingsTab[];
+  aliases?: SettingsTabAliases;
 }) {
   const isAr = useAppStore((s) => s.language === 'ar');
+  const narrow = useNarrowScreen();
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const tabs = allTabs.filter((t) => t.allowed !== false);
-  const requested = params.get('tab');
+  const tabs = allTabs.filter((t) => t.allowed !== false && (!t.sections || t.sections.some((s) => s.allowed !== false)));
+  const rawRequested = params.get('tab');
+  const alias = rawRequested ? aliases[rawRequested] : undefined;
+  const requested = alias ? alias.tab : rawRequested;
+  const focus = alias?.section ?? params.get('section');
   const active = tabs.find((t) => t.id === requested) ?? tabs[0];
+
+  // An old id is rewritten at once to its new place (tab and section).
+  useEffect(() => {
+    if (!alias) return;
+    const next = new URLSearchParams(params);
+    next.set('tab', alias.tab);
+    if (alias.section) next.set('section', alias.section); else next.delete('section');
+    setParams(next, { replace: true });
+  }, [alias?.tab, alias?.section, params, setParams]);
   // Once access is known, a `?tab=` this person may not open (or that does not exist) is replaced by
   // the tab actually shown, so the address never names a tab that is not on the screen.
   const accessKnown = useAccessStore((s) => s.status === 'ready');
   useEffect(() => {
-    if (!accessKnown || !active || requested === null || requested === active.id) return;
+    if (alias || !accessKnown || !active || rawRequested === null || rawRequested === active.id) return;
     const next = new URLSearchParams(params);
     next.set('tab', active.id);
+    next.delete('section');
     setParams(next, { replace: true });
-  }, [accessKnown, active?.id, requested, params, setParams]);
+  }, [alias, accessKnown, active?.id, rawRequested, params, setParams]);
   // Workspace access may still be on its way: an owner reaches this before it lands.
   if (!active) return null;
 
   const select = (id: string) => {
     const next = new URLSearchParams(params);
     next.set('tab', id);
+    next.delete('section');
     setParams(next, { replace: true });
   };
+  const title = isAr ? titleAr : titleEn;
+  const settingsLabel = isAr ? 'الإعدادات' : 'Settings';
+  const Back = isAr ? ArrowRight : ArrowLeft;
+  const content = (t: SettingsTab) => t.sections
+    ? <SettingsSections label={isAr ? t.ar : t.en} sections={t.sections} focus={t.id === active.id ? focus : null} />
+    : t.render?.();
 
   return (
-    <div className="max-w-6xl">
-      <BackToSettings />
-      <div className="flex items-center gap-3 mb-5">
-        <div className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0" style={{ backgroundColor: `${color}14` }}>
-          <Icon size={24} style={{ color }} />
-        </div>
-        <div className="min-w-0">
-          <h1 className="text-2xl font-bold text-chocolate">{isAr ? titleAr : titleEn}</h1>
-          <p className="text-sm text-charcoal/45">{isAr ? descAr : descEn}</p>
-        </div>
-      </div>
-
-      {/* The standard tabs (SPEC P6.1, P6.2): three plus «المزيد» on a phone, all visible and wrapping on a computer. */}
-      <Tabs
-        label={isAr ? titleAr : titleEn}
-        selectedKey={active.id}
-        onChange={select}
-        items={tabs.map((t) => ({
-          key: t.id,
-          label: isAr ? t.ar : t.en,
-          content: <SettingsEmbedded><div key={t.id}>{t.render()}</div></SettingsEmbedded>,
-        }))}
-      />
+    <div className={`settings-std${narrow ? ' settings-std--phone' : ''}`} style={{ maxWidth: '72rem' }}>
+      {narrow && (
+        <Link to="/settings" className="settings-std__more" style={{ alignSelf: 'flex-start', textDecoration: 'none' }}>
+          <Back aria-hidden="true" /><span>{settingsLabel}</span>
+        </Link>
+      )}
+      <PageTop title={title} subtitle={isAr ? descAr : descEn} phone={narrow} onNavigate={(href) => navigate(href)}
+        breadcrumb={[{ label: settingsLabel, href: '/settings' }, { label: title }]} />
+      {tabs.length === 1 ? (
+        <SettingsEmbedded><div key={active.id}>{content(active)}</div></SettingsEmbedded>
+      ) : (
+        <Tabs
+          label={title}
+          selectedKey={active.id}
+          onChange={select}
+          items={tabs.map((t) => ({
+            key: t.id,
+            label: isAr ? t.ar : t.en,
+            content: <SettingsEmbedded><div key={t.id}>{content(t)}</div></SettingsEmbedded>,
+          }))}
+        />
+      )}
     </div>
   );
 }

@@ -43,7 +43,7 @@ export const TAB_SOURCES = [
   { file: 'src/pages/Sales/SalesWorkspace.tsx', list: 'sections' },
   { file: 'src/pages/ProjectsInventory/InventoryHome.tsx', list: 'tabs' },
   { file: 'src/pages/Marketing/sections.ts', list: 'MARKETING_SECTIONS' },
-  { file: 'src/pages/Settings/SettingsPage.tsx', list: 'CARDS' },
+  { file: 'src/pages/Settings/settingsHome.ts', list: 'CARDS' },
   { file: 'src/pages/Settings/TeamAccessPage.tsx', list: 'tabs' },
   { file: 'src/pages/Settings/WhatsAppSettingsPage.tsx', list: 'tabs' },
 ];
@@ -189,7 +189,7 @@ export function routeProblems(routes, grants, lists = { PUBLIC_ROUTES, OPEN_ROUT
 
 /** The object literals directly inside `const <list> ... = [ ... ]` or `tabs={[ ... ]}`. */
 export function tabEntries(source, list) {
-  const start = new RegExp(`(?:const\\s+${list}\\b[^=]*=|\\b${list}=\\{)\\s*\\[`).exec(source);
+  const start = new RegExp(`(?:const\\s+${list}\\b[^=]*=|\\b${list}=\\{|\\b${list}:)\\s*\\[`).exec(source);
   if (!start) return null;
   const entries = [];
   let depth = 0; let from = -1; let quote = null;
@@ -212,7 +212,9 @@ export function tabProblems(sources, grants, read) {
   for (const { file, list } of sources) {
     const entries = tabEntries(read(file), list);
     if (!entries?.length) { problems.push(`${file}: tab list ${list} not found`); continue; }
-    for (const entry of entries) {
+    // A tab may hold sections (`sections: [...]`), each with its own page.
+    const all = entries.flatMap((entry) => [entry, ...(tabEntries(entry, 'sections') ?? [])]);
+    for (const entry of all) {
       const page = /\bpage:\s*["']([a-z_]+)["']/.exec(entry)?.[1];
       const name = /\b(?:key|id|to|route):\s*["']([^"']+)["']/.exec(entry)?.[1] ?? entry.slice(0, 40);
       if (!page) problems.push(`${file}: tab ${name} has no page`);

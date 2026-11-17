@@ -57,6 +57,17 @@ describe('tabs', () => {
       'x.tsx: tab other names page missing, which is not in PAGE_GRANTS',
     ]);
   });
+  it('checks the sections inside a tab too', () => {
+    const shell = `<Shell tabs={[{ id: 'lines', page: 'sw_clients', sections: [
+      { id: 'numbers', page: 'sw_clients', render: () => <A /> },
+      { id: 'alerts', render: () => <B /> },
+      { id: 'orders', page: 'missing' },
+    ] }]} />`;
+    expect(tabProblems([{ file: 'x.tsx', list: 'tabs' }], grants, () => shell)).toEqual([
+      'x.tsx: tab alerts has no page',
+      'x.tsx: tab orders names page missing, which is not in PAGE_GRANTS',
+    ]);
+  });
   it('fails when the list itself is gone', () => {
     expect(tabProblems([{ file: 'x.tsx', list: 'gone' }], grants, () => source)).toEqual(['x.tsx: tab list gone not found']);
   });

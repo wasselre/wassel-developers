@@ -1,12 +1,12 @@
 /**
- * «واتساب» — the WhatsApp admin hub (architecture cleanup D30, 2026-09-29):
- * the company lines, who is told when one drops, and the AI agent's reply
- * policy, as tabs of one page. Who can SEE which chats is an access question,
+ * «واتساب» — the WhatsApp admin hub (architecture cleanup D30, 2026-09-29; regrouped 17 Nov 2026):
+ * the company lines (with who is told when one drops), templates and tags, broadcasts, flows and the
+ * assistant, as five tabs of one page. Who can SEE which chats is an access question,
  * so it lives in Team & Access → Access levels.
  */
 import { lazy, Suspense } from 'react';
-import { MessageCircle, Phone, Bot, BellRing, BadgeCheck, FileText, Tags, CirclePlus, Workflow, Megaphone } from 'lucide-react';
-import SettingsTabsShell from './components/SettingsTabsShell';
+import type { ReactNode } from 'react';
+import SettingsTabsShell, { type SettingsTab, type SettingsTabAliases } from './components/SettingsTabsShell';
 import WhatsAppAiPage from './WhatsAppAiPage';
 import WhatsAppSetupPanel from './components/WhatsAppSetupPanel';
 import WhatsAppAddLinePanel from './components/WhatsAppAddLinePanel';
@@ -21,46 +21,96 @@ import OfficialSignupButton from '@/pages/WhatsAppCloud/OfficialSignupButton';
 const FlowsPage = lazy(() => import('@/pages/WhatsAppCloud/flows/FlowsPage'));
 const BroadcastsPage = lazy(() => import('@/pages/WhatsAppCloud/BroadcastsPage'));
 
+/**
+ * Nine tabs became five (owner, 17 Nov 2026: fewer, simpler settings): the four about the lines are sections of
+ * «الخطوط», templates and tags are sections of «القوالب والوسوم». Links made before keep working.
+ */
+export const WHATSAPP_TAB_ALIASES: SettingsTabAliases = {
+  numbers: { tab: 'lines', section: 'numbers' },
+  'add-line': { tab: 'lines', section: 'add-line' },
+  official: { tab: 'lines', section: 'official' },
+  alerts: { tab: 'lines', section: 'alerts' },
+  templates: { tab: 'messages', section: 'templates' },
+  tags: { tab: 'messages', section: 'tags' },
+};
+
+/** What this person may open on the page; each flag is its own permission key (see WhatsAppSettingsPage). */
+export interface WhatsAppAccess {
+  connect: boolean; assignLines: boolean; alerts: boolean; assistant: boolean; orderLines: boolean; cancelLines: boolean;
+  viewUsage: boolean; official: boolean; templates: boolean; tags: boolean; flows: boolean; broadcasts: boolean;
+  /** Whether /api/whatsapp/line-order is served. */
+  lineOrderService: boolean;
+}
+
+export type WhatsAppPanel = 'numbers' | 'add-line' | 'official' | 'alerts' | 'templates' | 'tags' | 'broadcasts' | 'flows' | 'ai';
+
+/** The page's tabs and sections; the preview passes stand-in panels to the same list. */
+export function whatsappTabs(can: WhatsAppAccess, panel: (id: WhatsAppPanel) => ReactNode): SettingsTab[] {
+  const tabs: SettingsTab[] = [
+    { id: 'lines', page: 'settings_whatsapp', ar: 'الخطوط', en: 'Lines', sections: [
+      { id: 'numbers', page: 'settings_whatsapp', allowed: can.connect || can.assignLines, ar: 'الأرقام', en: 'Numbers', render: () => panel('numbers') },
+      { id: 'add-line', page: 'settings_whatsapp_add_line', allowed: can.official || (can.lineOrderService && (can.orderLines || can.cancelLines || can.viewUsage)), ar: 'إضافة خط', en: 'Add a line', render: () => panel('add-line') },
+      { id: 'official', page: 'settings_whatsapp', allowed: can.connect || can.official, ar: 'الخطوط الرسمية', en: 'Official lines', render: () => panel('official') },
+      { id: 'alerts', page: 'settings_whatsapp', allowed: can.alerts, ar: 'تنبيهات الخطوط', en: 'Line alerts', render: () => panel('alerts') },
+    ] },
+    { id: 'messages', page: 'settings_whatsapp', ar: 'القوالب والوسوم', en: 'Templates and tags', sections: [
+      { id: 'templates', page: 'settings_whatsapp', allowed: can.templates, ar: 'قوالب الرسائل', en: 'Templates', render: () => panel('templates') },
+      { id: 'tags', page: 'settings_whatsapp', allowed: can.tags, ar: 'الوسوم', en: 'Tags', render: () => panel('tags') },
+    ] },
+    { id: 'broadcasts', page: 'settings_whatsapp', allowed: can.broadcasts, ar: 'الرسائل الجماعية', en: 'Broadcasts', render: () => panel('broadcasts') },
+    { id: 'flows', page: 'settings_whatsapp', allowed: can.flows, ar: 'المسارات الآلية', en: 'Flows', render: () => panel('flows') },
+    { id: 'ai', page: 'settings_whatsapp', allowed: can.assistant, ar: 'مساعد واتساب', en: 'WhatsApp assistant', render: () => panel('ai') },
+  ];
+  return tabs;
+}
+
+export const WHATSAPP_TITLE = {
+  ar: 'واتساب', en: 'WhatsApp',
+  descAr: 'خطوط الشركة وقوالبها ورسائلها الجماعية ومساراتها ومساعدها. من يرى المحادثات يُضبط في «الفريق والصلاحيات».',
+  descEn: 'The company lines, templates, broadcasts, flows and assistant. Who sees conversations is set in Team and access.',
+};
+
+function realPanel(id: WhatsAppPanel): ReactNode {
+  switch (id) {
+    case 'numbers': return <WhatsAppSetupPanel />;
+    case 'add-line': return <WhatsAppAddLinePanel officialSignup={<OfficialSignupButton />} />;
+    case 'official': return <OfficialLinesPanel />;
+    case 'alerts': return <WhatsAppLineAlertsPanel />;
+    case 'templates': return <TemplatesPanel />;
+    case 'tags': return <TagsPanel />;
+    case 'broadcasts': return <Suspense fallback={null}><BroadcastsPage /></Suspense>;
+    case 'flows': return <Suspense fallback={null}><FlowsPage /></Suspense>;
+    case 'ai': return <WhatsAppAiPage />;
+  }
+}
+
 export default function WhatsAppSettingsPage() {
+  // Every hook runs on every render (no short-circuit between them).
+  const flowsView = useHas('sales', 'automations.view');
+  const flowsManage = useHas('sales', 'automations.manage');
+  const broadcastsView = useHas('sales', 'broadcasts.view');
+  const broadcastsSend = useHas('sales', 'broadcasts.send');
   // Connections, line orders, line alerts and the assistant each have their own key.
-  const canConnect = useHas('technical', 'connections.manage');
-  const canAssignLines = useHas('sales', 'lines.assign');
-  const canAlerts = useHas('technical', 'connections.alerts.manage');
-  const canAssistant = useHas('sales', 'assistant.view');
-  const canOrderLines = useHas('technical', 'whatsapp.lines.order');
-  const canCancelLines = useHas('technical', 'whatsapp.lines.cancel');
-  const canViewUsage = useHas('technical', 'whatsapp.usage.view');
-  const canOfficial = useHas('technical', 'whatsapp.official.connect');
-  // Official lines on Meta's platform: their templates and the conversation tags (docs/whatsapp/official-platform.md).
-  const canTemplates = useHas('sales', 'templates.manage');
-  const canTags = useHas('sales', 'tags.manage');
-  // Flows and broadcasts moved here from the Sales workspace (Sales V1 S0.3, owner 2026-11-15): the workspace keeps the
-  // inbox, and managing WhatsApp lives in one place. Each keeps its own view and manage keys.
-  const canFlowsView = useHas('sales', 'automations.view');
-  const canFlowsManage = useHas('sales', 'automations.manage');
-  const canBroadcastsView = useHas('sales', 'broadcasts.view');
-  const canBroadcastsSend = useHas('sales', 'broadcasts.send');
-  const canFlows = canFlowsView || canFlowsManage;
-  const canBroadcasts = canBroadcastsView || canBroadcastsSend;
+  const can: WhatsAppAccess = {
+    connect: useHas('technical', 'connections.manage'),
+    assignLines: useHas('sales', 'lines.assign'),
+    alerts: useHas('technical', 'connections.alerts.manage'),
+    assistant: useHas('sales', 'assistant.view'),
+    orderLines: useHas('technical', 'whatsapp.lines.order'),
+    cancelLines: useHas('technical', 'whatsapp.lines.cancel'),
+    viewUsage: useHas('technical', 'whatsapp.usage.view'),
+    official: useHas('technical', 'whatsapp.official.connect'),
+    // Official lines on Meta's platform: their templates and the conversation tags (docs/whatsapp/official-platform.md).
+    templates: useHas('sales', 'templates.manage'),
+    tags: useHas('sales', 'tags.manage'),
+    // Flows and broadcasts moved here from the Sales workspace (Sales V1 S0.3, owner 2026-11-15). Each keeps its own
+    // view and manage keys.
+    flows: flowsView || flowsManage,
+    broadcasts: broadcastsView || broadcastsSend,
+    lineOrderService: serviceOn('/api/whatsapp/line-order'),
+  };
   return (
-    <SettingsTabsShell
-      titleAr="واتساب"
-      titleEn="WhatsApp"
-      descAr="خطوط الشركة وقوالبها ووسومها ورسائلها الجماعية ومساراتها. صلاحيات المحادثات تُضبط في «الفريق والصلاحيات»."
-      descEn="The company lines, templates, tags, broadcasts and flows. Conversation access is set in Team & Access."
-      icon={MessageCircle}
-      color="#6B4226"
-      tabs={[
-        { id: 'numbers', page: 'settings_whatsapp', allowed: canConnect || canAssignLines, ar: 'الأرقام', en: 'Numbers', icon: Phone, render: () => <WhatsAppSetupPanel /> },
-        { id: 'add-line', page: 'settings_whatsapp_add_line', allowed: canOfficial || (serviceOn('/api/whatsapp/line-order') && (canOrderLines || canCancelLines || canViewUsage)), ar: 'إضافة خط', en: 'Add a line', icon: CirclePlus, render: () => <WhatsAppAddLinePanel officialSignup={<OfficialSignupButton />} /> },
-        { id: 'official', page: 'settings_whatsapp', allowed: canConnect || canOfficial, ar: 'الخطوط الرسمية', en: 'Official lines', icon: BadgeCheck, render: () => <OfficialLinesPanel /> },
-        { id: 'templates', page: 'settings_whatsapp', allowed: canTemplates, ar: 'قوالب الرسائل', en: 'Templates', icon: FileText, render: () => <TemplatesPanel /> },
-        { id: 'tags', page: 'settings_whatsapp', allowed: canTags, ar: 'الوسوم', en: 'Tags', icon: Tags, render: () => <TagsPanel /> },
-        { id: 'broadcasts', page: 'settings_whatsapp', allowed: canBroadcasts, ar: 'الرسائل الجماعية', en: 'Broadcasts', icon: Megaphone, render: () => <Suspense fallback={null}><BroadcastsPage /></Suspense> },
-        { id: 'flows', page: 'settings_whatsapp', allowed: canFlows, ar: 'المسارات الآلية', en: 'Flows', icon: Workflow, render: () => <Suspense fallback={null}><FlowsPage /></Suspense> },
-        { id: 'alerts', page: 'settings_whatsapp', allowed: canAlerts, ar: 'تنبيهات الخطوط', en: 'Line alerts', icon: BellRing, render: () => <WhatsAppLineAlertsPanel /> },
-        { id: 'ai', page: 'settings_whatsapp', allowed: canAssistant, ar: 'مساعد واتساب', en: 'WhatsApp assistant', icon: Bot, render: () => <WhatsAppAiPage /> },
-      ]}
-    />
+    <SettingsTabsShell titleAr={WHATSAPP_TITLE.ar} titleEn={WHATSAPP_TITLE.en} descAr={WHATSAPP_TITLE.descAr} descEn={WHATSAPP_TITLE.descEn}
+      aliases={WHATSAPP_TAB_ALIASES} tabs={whatsappTabs(can, realPanel)} />
   );
 }

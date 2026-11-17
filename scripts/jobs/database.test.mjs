@@ -38,6 +38,19 @@ describe('recruiting durable workflow and permissions',()=>{
   expect((await db.query('SELECT public.hq_job_intake_abort($1,$2) r',[id,corrected.lease_id])).rows[0].r).toEqual({...done,safe_to_clean:false});
   expect((await call(owner,'SELECT public.hq_job_applications($1) r',[retryJob.id]))).toHaveLength(1);
  });
+ it('rejects a recovered lease even when finish has an older transaction clock',async()=>{
+  const id='00000000-0000-4000-8000-000000000094';
+  const begin=(await db.query('SELECT public.hq_job_intake_begin($1,$2,$3,$4,$5) r',[id,job.slug,'3'.repeat(64),'4'.repeat(64),job.version])).rows[0].r;
+  await db.exec('BEGIN');
+  try{
+   await new Promise(resolve=>setTimeout(resolve,1200));
+   await db.query("UPDATE public.hq_job_uploads SET rejected=true,expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",[id]);
+   const row=(await db.query('SELECT rejected,expires_at<clock_timestamp() wall_expired,expires_at<now() transaction_expired FROM public.hq_job_uploads WHERE id=$1',[id])).rows[0];
+   expect(row).toEqual({rejected:true,wall_expired:true,transaction_expired:false});
+   await expect(db.query('SELECT public.hq_job_intake_finish($1,$2,$3,$4)',[id,begin.lease_id,JSON.stringify({name:'Delayed Applicant',email:'delayed@example.invalid',phone:'+966500000003',lang:'en',answers:{},job_version:job.version}),'[]'])).rejects.toMatchObject({message:'lease_expired'});
+  }finally{await db.exec('ROLLBACK');}
+  expect((await db.query('SELECT count(*)::int n FROM public.hq_applications WHERE id=$1',[id])).rows[0].n).toBe(0);
+ });
  it('counts rejected retries in the per-client attempt limit',async()=>{
   const id='00000000-0000-4000-8000-000000000095',hash='1'.repeat(64);
   for(let i=0;i<10;i++){const begin=(await db.query('SELECT public.hq_job_intake_begin($1,$2,$3,$4,$5) r',[id,job.slug,hash,'2'.repeat(64),job.version])).rows[0].r;await db.query('SELECT public.hq_job_intake_abort($1,$2)',[id,begin.lease_id]);}

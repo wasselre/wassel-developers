@@ -13,7 +13,7 @@ import { useAppStore } from '@/stores/appStore';
 import { useHas } from '@/lib/access/useAccess';
 import { applyRules, blockingFlags, type ExistingUnitFull } from '@/lib/reader/apply';
 import { saveReading, savableRows, undoRun } from '@/lib/reader/confirm';
-import { discardDraft, listRuns, projectRules, readDraft, readerAccess, saveDraft, saveProjectRules, setReaderEnabled, type ReaderAccess, type ReaderRun } from '@/lib/reader/data';
+import { listRuns, projectRules, readDraft, readerAccess, saveProjectRules, setReaderEnabled, type ReaderAccess, type ReaderRun } from '@/lib/reader/data';
 import { DEFAULT_RULES, type ReaderRules } from '@/lib/reader/rules';
 import type { ReaderFileState, ReaderRow, RowValues } from '@/lib/reader/rows';
 import { readFiles } from '@/lib/reader/run';
@@ -25,6 +25,7 @@ import { guessMapping, type Grid, type SheetMapping } from '@/lib/reader/sheet';
 import { takeFiles, type ReaderMode } from '@/lib/reader/handoff';
 import { forgetFile, forgetProjectFiles, keepFile, keptFile } from '@/lib/reader/localStore';
 import { combineReading, keepDecisions, resumePlan, rowFiles } from '@/lib/reader/resume';
+import { draftWriter } from '@/lib/reader/draftQueue';
 import { readerText } from './readerText';
 import './reader.css';
 
@@ -111,14 +112,14 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
 
   // A reading in progress is kept on the server, so a long file's work survives leaving the page.
   const lastSaved = useRef(0);
-  /** Draft writes go one after another, so an older review never lands after a newer one. */
-  const draftQueue = useRef<Promise<unknown>>(Promise.resolve());
+  /** Every write and clear of the kept draft, in order; a clear makes earlier writes stale (release recheck 2). */
+  const drafts = useMemo(() => draftWriter(projectId), [projectId]);
   const keepDraft = useCallback((nextFiles: ReaderFileState[], nextRows: ReaderRow[], force = false) => {
     const now = Date.now();
     if (!force && now - lastSaved.current < 4000) return;
     lastSaved.current = now;
-    draftQueue.current = draftQueue.current.then(() => saveDraft(projectId, nextFiles, nextRows)).catch((err) => console.error('[reader] draft not kept', err));
-  }, [projectId]);
+    void drafts.save(nextFiles, nextRows);
+  }, [drafts]);
 
   /** `resume` continues files already in the review: nothing they gave before is dropped. */
   const start = async (added: File[], mode: ReaderMode = 'ai', resume = false): Promise<void> => {
@@ -252,7 +253,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
       setFiles(filesAfter);
       commitRead(left);
       if (left.length) keepDraft(filesAfter, left, true);
-      else await discardDraft(projectId);
+      else await drafts.clear();
       setRuns(await listRuns(projectId));
     } catch (err) {
       fail(err);
@@ -428,7 +429,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
           setFiles(next); commitRead(rowsLeft); keepDraft(next, rowsLeft, true); void forgetFile(projectId, removing.name); setRemoving(null);
         }} />
       <ConfirmAction open={discardOpen} onClose={() => setDiscardOpen(false)} title={t.discard} consequence={t.discardConfirm} actionLabel={t.discard}
-        onConfirm={async () => { setNotice(null); commitRead([]); setFiles([]); setPictures(new Map()); await discardDraft(projectId); void forgetProjectFiles(projectId); setDiscardOpen(false); }} />
+        onConfirm={async () => { setNotice(null); commitRead([]); setFiles([]); setPictures(new Map()); await drafts.clear(); void forgetProjectFiles(projectId); setDiscardOpen(false); }} />
     </div>
   );
 }

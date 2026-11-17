@@ -18,7 +18,11 @@ export const setReaderEnabled = async (): Promise<boolean> => true;
 export const projectRules = async (): Promise<ReaderRules> => DEFAULT_RULES;
 export const saveProjectRules = async (_p: string, rules: ReaderRules): Promise<Partial<ReaderRules>> => rules;
 export const readDraft = async (p: string): Promise<ReaderDraft | null> => get<ReaderDraft | null>(`draft:${p}`, null);
-export const saveDraft = async (p: string, files: ReaderFileState[], rows: ReaderRow[]): Promise<string> => { put(`draft:${p}`, { files, rows, updated_at: new Date().toISOString() }); return p; };
+/** `&draftDelay=<ms>` makes every draft save slow, as on a poor connection, to test ordering with Discard. */
+const draftDelay = Number(new URLSearchParams(location.search).get('draftDelay') ?? 0) || 0;
+export const saveDraft = async (p: string, files: ReaderFileState[], rows: ReaderRow[]): Promise<string> => {
+  if (draftDelay) await new Promise((r) => setTimeout(r, draftDelay));
+  put(`draft:${p}`, { files, rows, updated_at: new Date().toISOString() }); return p; };
 export const discardDraft = async (p: string): Promise<boolean> => { put(`draft:${p}`, null); return true; };
 export const importStatus = async (unitId: string, status: 'sold' | 'reserved'): Promise<{ status: string; version: number }> => ({ status, version: setFixtureStatus(unitId, status) });
 export const recordRun = async (p: string, files: { name: string }[], changes: RunChange[]): Promise<string> => {

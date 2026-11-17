@@ -10,6 +10,7 @@
     {"table": "app_wa_agent_tick_state", "reason": "single internal timer-state row for the WhatsApp agent tick (id true, both timestamps null): no company or business data"},
     {"table": "mos_brochure_settings", "reason": "single settings row for the brochure designer with its defaults (switch off, default model names): no company or business data"},
     {"table": "app_publish_requirements", "reason": "product defaults: per-platform placement limits (aspect ratios, lengths, sizes, REGA licence rule) shared by every company, no company data"},
+    {"table": "app_model_grants", "reason": "AGENTS.md access rule: a record type's view/edit keys are set in its migration (access catalogue, no business rows)"},
     {"table": "app_social_connections", "reason": "schema backfill only: copy existing updated_at into the new revoked_at column for rows already revoked, so the retention clock works before the first nightly purge; no company data is introduced"}
   ]
 }

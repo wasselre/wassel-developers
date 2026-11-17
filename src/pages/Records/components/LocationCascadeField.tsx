@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, useEffect } from 'react';
 import { Link, useInRouterContext } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
-import { useHas } from '@/lib/access/useAccess';
+import { useAccessStore, useHas } from '@/lib/access/useAccess';
 import { useModelIdsPending } from '@/lib/bootReadiness';
 import { resolveLookupDisplayValue } from '@/lib/mirrorResolver';
 import { Search, ChevronLeft, MapPin, Check, X } from 'lucide-react';
@@ -40,13 +40,16 @@ const isStr = (v: unknown): v is string => typeof v === 'string' && v !== '';
 /**
  * Why a level's list is empty, so the picker says what is true:
  *   loading  — the level's rows are still landing;
+ *   no-access — the person lacks Projects & Inventory `geo.view` («عرض المدن والأحياء»);
  *   no-data  — the company holds no rows of this level at all (a new company starts empty);
  *   no-children — rows exist, none under the chosen parent;
  *   no-match — the search matches nothing.
  */
-export type LevelEmptyKind = 'loading' | 'no-data' | 'no-children' | 'no-match';
-export function levelEmptyKind(args: { pending: boolean; totalRows: number; underParent: number; query: string }): LevelEmptyKind {
+export type LevelEmptyKind = 'loading' | 'no-access' | 'no-data' | 'no-children' | 'no-match';
+export function levelEmptyKind(args: { pending: boolean; totalRows: number; underParent: number; query: string; canView?: boolean }): LevelEmptyKind {
   if (args.pending && args.totalRows === 0) return 'loading';
+  // Rows the person may not read never arrive: without geo.view an empty list is not "no data".
+  if (args.canView === false && args.totalRows === 0) return 'no-access';
   if (args.totalRows === 0) return 'no-data';
   if (args.underParent === 0 && !args.query.trim()) return 'no-children';
   return 'no-match';
@@ -87,6 +90,8 @@ export default function LocationCascadeField({ field, value, onChange, maxLevelK
   // Rows of the active level under the chosen parent, before the search (set with `candidates`).
   const underParentRef = useRef(0);
   const canManageGeography = useHas('inventory', 'geo.manage');
+  const canViewGeography = useHas('inventory', 'geo.view');
+  const accessKnown = useAccessStore((s) => s.me !== null);
   const inRouter = useInRouterContext();
   const levelsPending = useModelIdsPending(levels.map((lv) => lv.model_id));
   const [open, setOpen] = useState(false);
@@ -406,6 +411,8 @@ export default function LocationCascadeField({ field, value, onChange, maxLevelK
                   totalRows: (records[levels[step]?.model_id ?? ''] ?? []).length,
                   underParent: underParentRef.current,
                   query,
+                  // Unknown until the person's access has loaded: never claim "no access" early.
+                  canView: accessKnown ? canViewGeography : undefined,
                 })}
                 isAr={isAr}
                 levelLabel={levelLabel(step)}
@@ -475,15 +482,19 @@ export function LevelEmpty({ kind, isAr, levelLabel, levelPlural, parentText, ma
 }) {
   const text = kind === 'loading'
     ? (isAr ? 'جارٍ التحميل…' : 'Loading…')
+    : kind === 'no-access'
+      ? (isAr ? 'لا تملك صلاحية «عرض المدن والأحياء»' : 'You do not have "View cities and districts"')
     : kind === 'no-data'
       ? (isAr ? 'لا توجد بيانات جغرافية بعد' : 'No geography data yet')
       : kind === 'no-children'
         ? (isAr ? `لا توجد ${levelPlural} مسجلة في ${parentText || 'هذا الاختيار'} بعد` : `No ${levelPlural} in ${parentText || 'this choice'} yet`)
         : (isAr ? 'لا توجد نتائج' : 'No results');
-  const hint = kind === 'no-data' || kind === 'no-children'
+  const hint = kind === 'no-access'
+    ? (isAr ? 'يمنحها مدير مساحة المشاريع والمخزون من إعدادات الأدوار.' : 'The Projects & Inventory manager gives it in the roles settings.')
+    : kind === 'no-data' || kind === 'no-children'
     ? manageHref
       ? null
-      : (isAr ? 'يضيفها من يملك صلاحية إدارة المدن والأحياء.' : 'People who manage cities and districts add them.')
+      : (isAr ? 'يضيفها من يملك صلاحية «المدن والأحياء والمناطق وعناصر الخريطة».' : 'People with "Cities, districts, zones and map elements" add them.')
     : null;
   const linkLabel = isAr ? `أضف «${levelLabel}» من صفحتها` : `Add ${levelLabel.toLowerCase()} on its page`;
   return (

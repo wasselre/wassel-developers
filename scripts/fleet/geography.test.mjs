@@ -25,6 +25,7 @@ export const FIXTURE = {
     { id: id(5), name_ar: 'الملز', name_en: 'Al Malaz', display_name: 'الملز', spl_district_id: '11', city_lookup: id(3), city_id: '3', region_id: '1',
       centroid_lat: 24.66, centroid_lng: 46.73, country_code: 'SA', is_active: true },
   ],
+  city_metro_groups: [{ parent_city_id: id(3), member_city_id: id(3) }],
   geo_zone_overrides: [{ city_id: '3', zone: 'north', district_id: id(4), source: 'curated' }],
   geo_elements: [{ id: id(6), element_type: 'road', geom_kind: 'line', name_ar: 'طريق الملك فهد', city_id: '3', validation_status: 'valid', is_active: true,
     review_status: 'approved', is_searchable: true, is_verified: true, is_approximate: false, country_code: 'SA',
@@ -61,7 +62,7 @@ describe('geography load command', () => {
     expect(code).toBe(0);
     expect(calls).toHaveLength(0);
     const text = lines.join('\n');
-    expect(text).toMatch(/countries 1, regions 1, cities 1, districts 2, geo_zone_overrides 1, geo_elements 1, boundaries 1/);
+    expect(text).toMatch(/countries 1, regions 1, cities 1, districts 2, city_metro_groups 1, geo_zone_overrides 1, geo_elements 1, boundaries 1/);
     expect(text).toMatch(/Dry run: nothing written/);
   });
 
@@ -70,9 +71,9 @@ describe('geography load command', () => {
     const { code, calls, lines } = await run(['--slug', 'test', '--dir', dir, '--apply']);
     expect(code).toBe(0);
     expect(new Set(calls.map((c) => c.ref))).toEqual(new Set(['faketestproject00001']));
-    const order = calls.map((c) => c.query.match(/public\.(records|regions|cities|districts|district_boundaries|geo_zone_overrides|geo_elements)/)?.[1]);
-    expect(order).toEqual(['records', 'regions', 'cities', 'districts', 'districts', 'geo_zone_overrides', 'geo_elements', 'records']);
-    expect(calls[4].query).toMatch(/INSERT INTO public\.district_boundaries/);
+    const order = calls.map((c) => c.query.match(/public\.(records|regions|city_metro_groups|cities|districts|district_boundaries|geo_zone_overrides|geo_elements)/)?.[1]);
+    expect(order).toEqual(['records', 'regions', 'cities', 'city_metro_groups', 'districts', 'districts', 'geo_zone_overrides', 'geo_elements', 'records']);
+    expect(calls[5].query).toMatch(/INSERT INTO public\.district_boundaries/);
     expect(calls.at(-1).query).toMatch(/^SELECT/);
     expect(lines.at(-1)).toMatch(/^Now in test: countries 1/);
   });
@@ -119,6 +120,7 @@ describe('geography load command', () => {
     expect(upsertSql('countries', FIXTURE.countries)).toMatch(/WHERE t\.model_id = EXCLUDED\.model_id AND NOT t\.data @> EXCLUDED\.data/);
     expect(upsertSql('geo_elements', FIXTURE.geo_elements)).toMatch(/IS DISTINCT FROM/);
     expect(upsertSql('geo_zone_overrides', FIXTURE.geo_zone_overrides)).toMatch(/ON CONFLICT \(city_id, zone, district_id\)/);
+    expect(upsertSql('city_metro_groups', FIXTURE.city_metro_groups)).toMatch(/ON CONFLICT \(parent_city_id, member_city_id\) DO NOTHING/);
     // Country records keep only geography keys.
     const odd = [{ id: FIXTURE.countries[0].id, data: { ...FIXTURE.countries[0].data, note: 'x' } }];
     expect(upsertSql('countries', odd)).not.toMatch(/"note"/);

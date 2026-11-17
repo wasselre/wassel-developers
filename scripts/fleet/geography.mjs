@@ -2,7 +2,7 @@
 /**
  * Loads the reference geography bundle (data/geography/, docs/geography.md) into one company:
  * countries (records of the `countries` model), regions, cities, districts, district_boundaries
- * (built from districts.boundary_geojson), geo_zone_overrides and geo_elements.
+ * (built from districts.boundary_geojson), city_metro_groups, geo_zone_overrides and geo_elements.
  *
  *   node scripts/fleet/geography.mjs --slug test                    dry run (default): checks the files, prints counts
  *   node scripts/fleet/geography.mjs --slug test --apply            load (SUPABASE_ACCESS_TOKEN; never printed)
@@ -38,6 +38,7 @@ export const TABLES = {
   districts: ['district_id', 'name_ar', 'name_en', 'municipality', 'center_lat', 'center_lng', 'boundary_geojson', 'region', 'precise_location', 'city',
     'spl_district_id', 'display_name', 'city_lookup', 'city_id', 'city_name_ar', 'city_name_en', 'region_lookup', 'region_id', 'region_name_ar',
     'region_name_en', 'centroid_lat', 'centroid_lng', 'source', 'source_updated_at', 'is_active', 'legacy_status', 'country_code'],
+  city_metro_groups: [],
   geo_zone_overrides: ['source'],
   geo_elements: ['element_type', 'geom_kind', 'name_ar', 'name_en', 'display_name', 'city_id', 'region_id', 'validation_status', 'source', 'is_active',
     'external_id', 'category', 'type', 'city', 'latitude', 'longitude', 'review_status', 'is_searchable', 'confidence_score', 'is_verified',
@@ -77,6 +78,7 @@ export function summarize({ tables }) {
     cities_without_region: tables.cities.filter((r) => r.region_lookup && !regions.has(r.region_lookup)).length,
     districts_without_city: tables.districts.filter((r) => r.city_lookup && !cities.has(r.city_lookup)).length,
     zone_overrides_without_district: tables.geo_zone_overrides.filter((r) => !districts.has(r.district_id)).length,
+    metro_groups_without_city: tables.city_metro_groups.filter((r) => !cities.has(r.parent_city_id) || !cities.has(r.member_city_id)).length,
   };
   for (const t of ['countries', 'regions', 'cities', 'districts', 'geo_elements']) {
     if (ids(t).size !== tables[t].length) throw new Error(`${t}: duplicate ids in the bundle.`);
@@ -106,6 +108,11 @@ ON CONFLICT (id) DO UPDATE SET data = t.data || EXCLUDED.data
 WHERE t.model_id = EXCLUDED.model_id AND NOT t.data @> EXCLUDED.data;`;
   }
   const cols = TABLES[table];
+  if (table === 'city_metro_groups') {
+    return `INSERT INTO public.city_metro_groups (parent_city_id, member_city_id)
+SELECT (x ->> 'parent_city_id')::uuid, (x ->> 'member_city_id')::uuid FROM jsonb_array_elements(${doc}::jsonb) x
+ON CONFLICT (parent_city_id, member_city_id) DO NOTHING;`;
+  }
   if (table === 'geo_zone_overrides') {
     return `INSERT INTO public.geo_zone_overrides AS t (city_id, zone, district_id, source)
 SELECT p.city_id, p.zone, p.district_id, p.source FROM jsonb_populate_recordset(NULL::public.geo_zone_overrides, ${doc}::jsonb) p
@@ -173,7 +180,7 @@ export function batches(table, rows, limit = MAX_STATEMENT_BYTES) {
 /** Every statement of a load, in order. */
 export function plan(bundle, limit = MAX_STATEMENT_BYTES) {
   const steps = [];
-  for (const table of ['countries', 'regions', 'cities', 'districts']) steps.push(...batches(table, bundle.tables[table], limit));
+  for (const table of ['countries', 'regions', 'cities', 'city_metro_groups', 'districts']) steps.push(...batches(table, bundle.tables[table], limit));
   const withBoundary = bundle.tables.districts.filter((r) => r.boundary_geojson && r.spl_district_id).map((r) => r.id);
   for (let i = 0; i < withBoundary.length; i += 5000) {
     steps.push({ table: 'district_boundaries', rows: Math.min(5000, withBoundary.length - i), sql: boundariesSql(withBoundary.slice(i, i + 5000)) });
@@ -186,7 +193,7 @@ export const COUNT_SQL = `SELECT
   (SELECT count(*) FROM public.records WHERE model_id = '${COUNTRIES_MODEL}') AS countries,
   (SELECT count(*) FROM public.regions) AS regions, (SELECT count(*) FROM public.cities) AS cities,
   (SELECT count(*) FROM public.districts) AS districts, (SELECT count(*) FROM public.district_boundaries) AS boundaries,
-  (SELECT count(*) FROM public.geo_zone_overrides) AS geo_zone_overrides, (SELECT count(*) FROM public.geo_elements) AS geo_elements;`;
+  (SELECT count(*) FROM public.city_metro_groups) AS city_metro_groups, (SELECT count(*) FROM public.geo_zone_overrides) AS geo_zone_overrides, (SELECT count(*) FROM public.geo_elements) AS geo_elements;`;
 
 async function registryFor(supplied) {
   if (supplied) return supplied;

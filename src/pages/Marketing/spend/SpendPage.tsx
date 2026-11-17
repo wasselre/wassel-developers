@@ -8,6 +8,7 @@ import GoogleTransparency from './GoogleTransparency';
 import MetaAccountOverview from './MetaAccountOverview';
 import ClientOwnedSpend from './ClientOwnedSpend';
 import { platformLabel } from '../connections/model';
+import { adFeeLabel, readCurrentAdsFeePct, spendFeeDisplay } from './fee';
 
 export interface SpendStatementRow {
   campaign_ref: string;
@@ -20,8 +21,6 @@ export interface SpendStatementRow {
   clicks: number | string;
 }
 
-export const WASSEL_AD_FEE_LABEL = 'رسوم خدمة الإعلانات من وصل (30%)';
-export const WASSEL_AD_FEE_LABEL_EN = 'Wassel advertising service fee (30%)';
 const DAY = 86_400_000;
 const accountDay = (time = Date.now()) => new Date(time + 3 * 3_600_000).toISOString().slice(0, 10);
 export const QUICK_DAYS = [7, 30, 90] as const;
@@ -66,7 +65,7 @@ function LoadingRows({ label }: { label: string }) {
   </div>;
 }
 
-export default function SpendPage() {
+export default function SpendPage({ readFee = readCurrentAdsFeePct }: { readFee?: () => Promise<number | null> } = {}) {
   const ar = useAppStore(state => state.language === 'ar');
   const text = (arabic: string, english: string) => ar ? arabic : english;
   const [range, setRange] = useState(initialRange);
@@ -75,6 +74,9 @@ export default function SpendPage() {
   const [rows, setRows] = useState<SpendStatementRow[] | null>(null);
   const [error, setError] = useState('');
   const [showLoading, setShowLoading] = useState(false);
+  // The fee setting now (0 while the fee switch is off), read once with the first statement.
+  const [currentFee, setCurrentFee] = useState<number | null | undefined>(undefined);
+  const feeRead = useRef<Promise<number | null> | null>(null);
   const generation = useRef(0);
   const loadingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -85,7 +87,8 @@ export default function SpendPage() {
     if (loadingTimer.current) clearTimeout(loadingTimer.current);
     loadingTimer.current = setTimeout(() => setShowLoading(true), 300);
     try {
-      const result = await readSpendStatement(from, to);
+      feeRead.current ??= readFee().then(fee => { setCurrentFee(fee); return fee; });
+      const [result] = await Promise.all([readSpendStatement(from, to), feeRead.current]);
       if (generation.current === ticket) {
         setRows(result);
         setLoaded({ from, to });
@@ -101,7 +104,7 @@ export default function SpendPage() {
       if (loadingTimer.current) clearTimeout(loadingTimer.current);
       if (generation.current === ticket) setShowLoading(false);
     }
-  }, [ar]);
+  }, [ar, readFee]);
 
   useEffect(() => {
     void load(range.from, range.to);
@@ -118,18 +121,24 @@ export default function SpendPage() {
   };
   const total = (key: 'platform_spend' | 'fee' | 'total' | 'impressions' | 'clicks') => (rows ?? []).reduce((sum, row) => sum + Number(row[key]), 0);
   const invalidRange = !validRange(range);
-  const feeLabel = text(WASSEL_AD_FEE_LABEL, WASSEL_AD_FEE_LABEL_EN);
+  // No fee for now (owner, 16 Nov): the fee appears only while one is on, or where a row was charged one.
+  const fee = spendFeeDisplay(currentFee, rows ?? []);
+  const feeLabel = adFeeLabel(fee.pct, ar);
   const columns = [
-    text('الحملة', 'Campaign'), text('إنفاق المنصة', 'Platform spend'), feeLabel,
+    text('الحملة', 'Campaign'), text('إنفاق المنصة', 'Platform spend'), ...(fee.show ? [feeLabel] : []),
     text('الإجمالي', 'Total'), text('النقرات', 'Clicks'), text('مرات الظهور', 'Impressions'),
   ];
+  const tiles = ([['platform_spend', text('إنفاق المنصة', 'Platform spend')], ['fee', feeLabel], ['total', text('الإجمالي', 'Total')]] as const)
+    .filter(([key]) => key !== 'fee' || fee.show);
 
   return <div className="mx-auto max-w-7xl space-y-6 p-4 md:p-6" dir={ar ? 'rtl' : 'ltr'}>
     <div className="flex flex-wrap items-start justify-between gap-4">
       <div>
         <nav aria-label={text('مسار الصفحة', 'Breadcrumb')} className="text-sm text-[#6B4226]"><Link to="/m/campaigns" className="underline">{text('الإعلانات', 'Ads')}</Link> / <span aria-current="page">{text('كشف الإنفاق', 'Spend statement')}</span></nav>
-        <h1 className="mt-2 text-2xl md:text-3xl font-extrabold text-[#302820]">{text('إنفاق الإعلانات ورسوم وصل', 'Ad spend and Wassel fees')}</h1>
-        <p className="mt-2 text-base leading-7 text-[#6B4226]">{text('إنفاق المنصة منفصل دائماً عن رسوم الخدمة. لا تُضاف ضريبة هنا؛ تُحصّل عند شحن المحفظة.', 'Platform spend is always separate from the service fee. No tax is added here; it is collected when the wallet is topped up.')}</p>
+        <h1 className="mt-2 text-2xl md:text-3xl font-extrabold text-[#302820]">{fee.show ? text('إنفاق الإعلانات ورسوم وصل', 'Ad spend and Wassel fees') : text('إنفاق الإعلانات', 'Ad spend')}</h1>
+        <p className="mt-2 text-base leading-7 text-[#6B4226]">{fee.show
+          ? text('إنفاق المنصة منفصل دائماً عن رسوم الخدمة. لا تُضاف ضريبة هنا؛ تُحصّل عند شحن المحفظة.', 'Platform spend is always separate from the service fee. No tax is added here; it is collected when the wallet is topped up.')
+          : text('لا تُضاف ضريبة هنا؛ تُحصّل عند شحن المحفظة.', 'No tax is added here; it is collected when the wallet is topped up.')}</p>
       </div>
       <Link className="app-btn" to="/m/campaigns">{text('العودة إلى الحملات', 'Back to campaigns')}</Link>
     </div>
@@ -160,15 +169,17 @@ export default function SpendPage() {
     </section>}
     {showLoading && <LoadingRows label={text('جارٍ تحميل الإنفاق', 'Loading ad spend')} />}
     {rows && !showLoading && !error && <>
-      <dl className="grid gap-4 sm:grid-cols-3">
-        {([['platform_spend', text('إنفاق المنصة', 'Platform spend')], ['fee', feeLabel], ['total', text('الإجمالي', 'Total')]] as const).map(([key, label]) => <div key={key} className="rounded-2xl border border-[rgba(107,66,38,0.14)] bg-white p-4">
+      <dl className={`grid gap-4 ${fee.show ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
+        {tiles.map(([key, label]) => <div key={key} className="rounded-2xl border border-[rgba(107,66,38,0.14)] bg-white p-4">
           <dt className="text-base text-[#6B4226]">{label}</dt><dd className="mt-2 text-xl font-extrabold text-[#302820]"><Money value={total(key)} ar={ar} /></dd>
         </div>)}
       </dl>
       {!rows.length ? <section className="rounded-2xl border border-[rgba(107,66,38,0.14)] bg-white p-8 text-center">
         <ReceiptText className="mx-auto text-[#B8734F]" size={32} aria-hidden="true" />
         <h2 className="mt-4 text-xl font-bold text-[#302820]">{text('لا يوجد إنفاق مسجل في هذه الفترة', 'No recorded spend in this period')}</h2>
-        <p className="mt-2 text-base text-[#6B4226]">{text('تظهر هنا أرقام المنصة ورسوم وصل بعد استيراد الإنفاق وتسويته.', 'Platform numbers and Wassel fees appear here after spend is imported and settled.')}</p>
+        <p className="mt-2 text-base text-[#6B4226]">{fee.show
+          ? text('تظهر هنا أرقام المنصة ورسوم وصل بعد استيراد الإنفاق وتسويته.', 'Platform numbers and Wassel fees appear here after spend is imported and settled.')
+          : text('تظهر هنا أرقام المنصة بعد استيراد الإنفاق وتسويته.', 'Platform numbers appear here after spend is imported and settled.')}</p>
         <Link className="app-btn mt-4 inline-flex" to="/m/campaigns">{text('فتح الحملات', 'Open campaigns')}</Link>
       </section> : <section aria-label={text('الإنفاق حسب الحملة', 'Spend by campaign')}>
         <div className="hidden overflow-x-auto rounded-2xl border border-[rgba(107,66,38,0.14)] bg-white md:block">
@@ -177,7 +188,7 @@ export default function SpendPage() {
             <tbody>{rows.map(row => <tr key={`${row.platform}:${row.campaign_ref}`} className="border-t border-[rgba(107,66,38,0.10)]">
               <th className="sticky start-0 bg-white p-4 text-start text-base text-[#302820]" scope="row"><bdi>{row.campaign_ref}</bdi><span className="mt-1 block text-sm font-normal text-[#6B4226]">{platformLabel(row.platform, ar)}</span></th>
               <td className="p-4 text-base text-[#302820]"><Money value={row.platform_spend} ar={ar} /></td>
-              <td className="p-4 text-base text-[#302820]"><Money value={row.fee} ar={ar} /></td>
+              {fee.show && <td className="p-4 text-base text-[#302820]"><Money value={row.fee} ar={ar} /></td>}
               <td className="p-4 text-base font-bold text-[#302820]"><Money value={row.total} ar={ar} /></td>
               <td className="p-4 text-base text-[#302820]"><bdi>{spendNumber(row.clicks, ar)}</bdi></td>
               <td className="p-4 text-base text-[#302820]"><bdi>{spendNumber(row.impressions, ar)}</bdi></td>
@@ -189,7 +200,7 @@ export default function SpendPage() {
           <p className="mt-1 text-base text-[#6B4226]">{platformLabel(row.platform, ar)}</p>
           <dl className="mt-4 space-y-3 text-base">
             <div><dt className="text-[#6B4226]">{text('إنفاق المنصة', 'Platform spend')}</dt><dd className="font-bold text-[#302820]"><Money value={row.platform_spend} ar={ar} /></dd></div>
-            <div><dt className="text-[#6B4226]">{feeLabel}</dt><dd className="font-bold text-[#302820]"><Money value={row.fee} ar={ar} /></dd></div>
+            {fee.show && <div><dt className="text-[#6B4226]">{feeLabel}</dt><dd className="font-bold text-[#302820]"><Money value={row.fee} ar={ar} /></dd></div>}
             <div className="border-t border-[rgba(107,66,38,0.10)] pt-3"><dt className="text-[#6B4226]">{text('الإجمالي', 'Total')}</dt><dd className="text-xl font-extrabold text-[#302820]"><Money value={row.total} ar={ar} /></dd></div>
             <div className="flex gap-8"><div><dt className="text-[#6B4226]">{text('النقرات', 'Clicks')}</dt><dd><bdi>{spendNumber(row.clicks, ar)}</bdi></dd></div><div><dt className="text-[#6B4226]">{text('مرات الظهور', 'Impressions')}</dt><dd><bdi>{spendNumber(row.impressions, ar)}</bdi></dd></div></div>
           </dl>
@@ -197,6 +208,6 @@ export default function SpendPage() {
       </section>}
     </>}
     <ClientOwnedSpend range={loaded} ar={ar} />
-    <GoogleTransparency />
+    <GoogleTransparency feePct={currentFee} />
   </div>;
 }

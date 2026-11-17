@@ -11,16 +11,14 @@ vi.mock('./ClientOwnedSpend', () => ({ default: () => null }));
 vi.mock('@/pages/Records/components/DateTimePicker', () => ({
   default: ({ value, onChange }: { value: string; onChange: (next: string) => void }) => <input data-picker aria-label="date" value={value} onChange={event => onChange(event.target.value)} />,
 }));
-import SpendPage, { daysRange, Money, readSpendStatement, spendMoney, validRange, WASSEL_AD_FEE_LABEL, WASSEL_AD_FEE_LABEL_EN } from './SpendPage';
+import SpendPage, { daysRange, Money, readSpendStatement, spendMoney, validRange } from './SpendPage';
 import { supabase } from '@/lib/supabase';
 
 const nodeText = (value: unknown): string => typeof value === 'string' || typeof value === 'number' ? String(value)
   : Array.isArray(value) ? value.map(nodeText).join('') : '';
 
 describe('ad spend statement', () => {
-  it('keeps platform spend and Wassel’s 30% fee distinct with Latin digits and no VAT', () => {
-    expect(WASSEL_AD_FEE_LABEL).toBe('رسوم خدمة الإعلانات من وصل (30%)');
-    expect(WASSEL_AD_FEE_LABEL_EN).toBe('Wassel advertising service fee (30%)');
+  it('writes money with Latin digits and no VAT', () => {
     expect(spendMoney(1234.5, true)).toBe('1,234.50 ريال');
     expect(spendMoney(1234.5, false)).toBe('1,234.50 SAR');
     expect(spendMoney(1234.5, true)).not.toMatch(/[٠-٩]/);
@@ -52,7 +50,7 @@ describe('ad spend statement', () => {
     rpc.mockReset();
     rpc.mockResolvedValue({ data: [{ campaign_ref: 'C-1', platform: 'tiktok', external_campaign_id: null, platform_spend: 10, fee: 3, total: 13, impressions: 100, clicks: 5 }], error: null } as never);
     let renderer!: ReactTestRenderer;
-    await act(async () => { renderer = create(<MemoryRouter><SpendPage /></MemoryRouter>); });
+    await act(async () => { renderer = create(<MemoryRouter><SpendPage readFee={async () => 0} /></MemoryRouter>); });
     expect(rpc).toHaveBeenCalledTimes(1);
     const chip = (days: number) => renderer.root.findAllByType('button').find(node => nodeText(node.props.children).includes(`آخر ${days} يوماً`))!;
     expect(chip(30).props['aria-pressed']).toBe(true);
@@ -72,5 +70,58 @@ describe('ad spend statement', () => {
     expect(rpc).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(renderer.toJSON())).toContain('اختر تاريخ بداية لا يتجاوز تاريخ النهاية.');
     await act(async () => { renderer.unmount(); });
+  });
+
+  describe('Wassel’s fee follows the fee setting (owner, 16 Nov: no fee for now)', () => {
+    const row = (fee: number, spend = 100) => ({ campaign_ref: `C-${spend}-${fee}`, platform: 'google_ads', external_campaign_id: null, platform_spend: spend, fee, total: spend + fee, impressions: 100, clicks: 5 });
+    async function render(fee: number | null, rows: ReturnType<typeof row>[]) {
+      if (!supabase) throw new Error('The test Supabase client must exist.');
+      const rpc = vi.mocked(supabase.rpc);
+      rpc.mockReset();
+      rpc.mockResolvedValue({ data: rows, error: null } as never);
+      let renderer!: ReactTestRenderer;
+      await act(async () => { renderer = create(<MemoryRouter><SpendPage readFee={async () => fee} /></MemoryRouter>); });
+      const json = JSON.stringify(renderer.toJSON());
+      const headers = renderer.root.findAllByType('th').filter(node => node.props.scope === 'col').map(node => nodeText(node.props.children));
+      const title = nodeText(renderer.root.findByType('h1').props.children);
+      await act(async () => { renderer.unmount(); });
+      return { json, headers, title };
+    }
+
+    it('with the fee off shows no fee column, tile or label and a title without fees', async () => {
+      const { json, headers, title } = await render(0, [row(0)]);
+      expect(title).toBe('إنفاق الإعلانات');
+      expect(headers).toEqual(['الحملة', 'إنفاق المنصة', 'الإجمالي', 'النقرات', 'مرات الظهور']);
+      expect(json).not.toContain('رسوم');
+      expect(json).not.toContain('30%');
+    });
+
+    it('with an unreadable fee setting and no charged rows shows no fee', async () => {
+      const { json, title } = await render(null, [row(0)]);
+      expect(title).toBe('إنفاق الإعلانات');
+      expect(json).not.toContain('رسوم');
+    });
+
+    it('with the fee on names the real percentage in Latin digits', async () => {
+      const { headers, title, json } = await render(12.5, [row(12.5)]);
+      expect(title).toBe('إنفاق الإعلانات ورسوم وصل');
+      expect(headers).toContain('رسوم خدمة الإعلانات من وصل (12.5%)');
+      expect(json).not.toContain('30%');
+      expect(json).not.toMatch(/[٠-٩]/);
+    });
+
+    it('keeps a historic charged fee visible even while the fee is off, without claiming a rate', async () => {
+      const { headers, title, json } = await render(0, [row(30), row(0, 50)]);
+      expect(title).toBe('إنفاق الإعلانات ورسوم وصل');
+      expect(headers).toContain('رسوم خدمة الإعلانات من وصل');
+      expect(headers.some(label => label.includes('%'))).toBe(false);
+      expect(json).toContain('30.00');
+    });
+
+    it('does not name the current rate over rows charged at another one', async () => {
+      const { headers } = await render(10, [row(30)]);
+      expect(headers).toContain('رسوم خدمة الإعلانات من وصل');
+      expect(headers.some(label => label.includes('%'))).toBe(false);
+    });
   });
 });

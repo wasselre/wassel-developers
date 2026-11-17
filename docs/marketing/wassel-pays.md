@@ -349,8 +349,9 @@ screens render nothing.
 Permissions: `campaigns.view`, `campaigns.push`, `campaigns.activate`, `ads.fee_notice_accept` (as Google),
 `marketing.connections_manage` (choose the ad account), and the new `ads.linkedin_billing_admin` (check and stop),
 seeded by migration `20261117300000_linkedin_wassel_pays.sql` to the roles that manage connections. The route also
-requires the `paid_ads` module. **The migration is not applied.** TEST's ledger is already past this number, so it
-will apply out of order there (warning only).
+requires the `paid_ads` module. **20261117300000 is applied to TEST through the 17 Nov release
+(connector-2026-11-17T15:00:45.212Z-b8d912fa1874); not applied to production.** TEST's ledger was already past this
+number, so it was applied out of order there.
 
 ## Refusal codes (LinkedIn-specific)
 

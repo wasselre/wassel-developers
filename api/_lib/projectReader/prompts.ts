@@ -91,34 +91,35 @@ export const SHEET_SYSTEM = `You map the columns of a real-estate developer's un
 Find the sheet and header row that list individual units and the column for each field. Map a column only when its header or contents clearly mean that field; otherwise null. A price column is price_with_tax only if its header says tax is included ("شامل الضريبة", "incl. VAT"); a plain price is price_before_tax. List carry_down columns whose blank cells repeat the value above. Map every distinct status word given for the status column to its meaning; a word you cannot place is "unknown". Title, blank and totals rows are not units.`;
 
 /** The project's own facts, for the "Add project" flow. Every value is what the files state, or null. */
+/** Text facts are an empty string when not printed: the API allows at most 16 nullable fields per schema (release review RV-12). */
 export const ProjectReadSchema = z.object({
-  project_name: z.string().nullable(),
-  developer_name: z.string().nullable(),
-  city: z.string().nullable(),
-  district: z.string().nullable(),
-  maps_url: z.string().nullable(),
-  project_status: z.string().nullable(),
-  construction_status: z.string().nullable(),
+  project_name: z.string(),
+  developer_name: z.string(),
+  city: z.string(),
+  district: z.string(),
+  maps_url: z.string(),
+  project_status: z.string(),
+  construction_status: z.string(),
   unit_types: z.array(z.string()),
   amenities: z.array(z.string()),
   unit_count: z.number().nullable(),
-  handover_date: z.string().nullable(),
-  payment_plan_summary: z.string().nullable(),
+  handover_date: z.string(),
+  payment_plan_summary: z.string(),
   down_payment_percent: z.number().nullable(),
   during_construction_percent: z.number().nullable(),
   on_handover_percent: z.number().nullable(),
   post_handover_months: z.number().nullable(),
-  offplan_license_number: z.string().nullable(),
-  ad_license_number: z.string().nullable(),
-  escrow_bank: z.string().nullable(),
-  project_consultant: z.string().nullable(),
+  offplan_license_number: z.string(),
+  ad_license_number: z.string(),
+  escrow_bank: z.string(),
+  project_consultant: z.string(),
   evidence: z.array(z.object({ field: z.string(), file: z.string(), page: z.number().nullable(), printed: z.string() })),
 });
 
 export const PROJECT_SYSTEM = `You read a Saudi real-estate project's files (a brochure, a price list, licences) and record the project's own facts, for a sales team adding the project to its system.
 
 Rules:
-- Record only what the files state. Never guess, never fill from general knowledge. A fact that is not printed is null (or an empty list).
+- Record only what the files state. Never guess, never fill from general knowledge. A text fact that is not printed is an empty string, a number that is not printed is null, and a list is empty.
 - project_name: the project's marketed name as printed, in the language it is printed in; if both Arabic and English are printed, give "Arabic / English".
 - developer_name: the developer (المطور), not the marketer, broker or consultant.
 - project_status, construction_status, unit_types and amenities: choose ONLY from the option lists given with the files, copying the option exactly. If none fits, use null or leave it out.

@@ -76,8 +76,9 @@ export function AddProjectFlow({ projectModel, canCreateUnits, language, onClose
       setStep('found');
     } catch (err) {
       if (controller.signal.aborted) { setStep('files'); return; }
-      const why = (err instanceof Error ? err.message : String(err)).split(/(?<=[.؟!])\s/)[0];
-      setFailure((f) => ({ message: `${t.readFailed}. ${why} ${t.manualHint}`, attempt: (f?.attempt ?? 0) + 1 }));
+      // The server's own sentence says what failed and whether to try again (UI review recheck 2).
+      const why = err instanceof Error ? err.message : String(err);
+      setFailure((f) => ({ message: `${why} ${t.manualHint}`, attempt: (f?.attempt ?? 0) + 1 }));
       setStep('files');
     }
   };

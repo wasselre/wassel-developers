@@ -143,6 +143,7 @@ async function handler(req: Request): Promise<Response> {
       if (message === 'refused') return jsonError(422, plain(ar, 'لم يقرأ النموذج هذه الصفحة. أدخل قيمها يدويًا.', 'The model declined this page. Enter its values by hand.'));
       if (message === 'cut_off') return jsonError(422, plain(ar, 'الصفحة أطول من أن تُقرأ في مرة واحدة. قسّم الملف وحاول مرة أخرى.', 'This page is too long to read at once. Split the file and try again.'));
       console.error('[projects-reader]', action, message);
+      if (action === 'read_project') return jsonError(502, plain(ar, 'تعذرت قراءة بيانات المشروع من الملفات. حاول مرة أخرى.', 'The project info could not be read from the files. Try again.'));
       return jsonError(502, plain(ar, 'تعذرت قراءة الصفحة. حاول مرة أخرى.', 'The page could not be read. Try again.'));
     }
   });

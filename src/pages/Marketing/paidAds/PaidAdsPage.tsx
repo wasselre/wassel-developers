@@ -19,7 +19,6 @@ import GoogleCampaigns from "./GoogleCampaigns";
 import { marketingErrorText } from "@/lib/marketingOS/errors";
 import { useCampaignSpendCheck } from "../compliance/CampaignSpendCheck";
 import { CONNECTIONS_HOLDER } from "../social/SocialPage";
-import { serviceOn } from "@/lib/services";
 
 type Tab = "campaigns" | "adsets" | "ads" | "leads" | "results";
 const PERIODS = [7, 30, 90];

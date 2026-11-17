@@ -24,6 +24,25 @@ describe('recruiting durable workflow and permissions',()=>{
   await expect(call(owner,'SELECT public.hq_job_save($1,$2) r',[JSON.stringify({...job,slug:'changed'}),job.version])).rejects.toMatchObject({message:'published_job_immutable'});
   await expect(call(owner,'SELECT public.hq_job_save($1,$2) r',[JSON.stringify({...job,fields:[{...fields[0],type:'file',extensions:['html'],max_bytes:1234}]}),job.version])).rejects.toMatchObject({message:'invalid_job'});
  });
+ it('allows corrected data only after locked recovery invalidates an uncommitted lease',async()=>{
+  const copy={...job,slug:'retry-only'};delete copy.id;delete copy.version;
+  const retryJob=await call(owner,'SELECT public.hq_job_save($1,null) r',[JSON.stringify(copy)]);
+  const id='00000000-0000-4000-8000-000000000096',hash='d'.repeat(64);
+  const begin=async(fingerprint)=>(await db.query('SELECT public.hq_job_intake_begin($1,$2,$3,$4,$5) r',[id,retryJob.slug,hash,fingerprint,retryJob.version])).rows[0].r;
+  const first=await begin('e'.repeat(64));
+  expect((await db.query('SELECT public.hq_job_intake_abort($1,$2) r',[id,first.lease_id])).rows[0].r).toEqual({safe_to_clean:true});
+  await expect(db.query('SELECT public.hq_job_intake_finish($1,$2,$3,$4)',[id,first.lease_id,'{}','[]'])).rejects.toMatchObject({message:'lease_expired'});
+  const corrected=await begin('f'.repeat(64));expect(corrected.lease_id).not.toBe(first.lease_id);
+  const app={name:'Corrected Applicant',email:'corrected@example.invalid',phone:'+966500000002',lang:'en',answers:{experience:'Corrected experience'},job_version:retryJob.version};
+  const done=(await db.query('SELECT public.hq_job_intake_finish($1,$2,$3,$4) r',[id,corrected.lease_id,JSON.stringify(app),'[]'])).rows[0].r;
+  expect((await db.query('SELECT public.hq_job_intake_abort($1,$2) r',[id,corrected.lease_id])).rows[0].r).toEqual({...done,safe_to_clean:false});
+  expect((await call(owner,'SELECT public.hq_job_applications($1) r',[retryJob.id]))).toHaveLength(1);
+ });
+ it('counts rejected retries in the per-client attempt limit',async()=>{
+  const id='00000000-0000-4000-8000-000000000095',hash='1'.repeat(64);
+  for(let i=0;i<10;i++){const begin=(await db.query('SELECT public.hq_job_intake_begin($1,$2,$3,$4,$5) r',[id,job.slug,hash,'2'.repeat(64),job.version])).rows[0].r;await db.query('SELECT public.hq_job_intake_abort($1,$2)',[id,begin.lease_id]);}
+  await expect(db.query('SELECT public.hq_job_intake_begin($1,$2,$3,$4,$5)',[id,job.slug,hash,'2'.repeat(64),job.version])).rejects.toMatchObject({message:'rate_limited'});
+ });
  it('persists once, retains snapshots, restricts files and rejects new submissions after close',async()=>{
   const id='00000000-0000-4000-8000-000000000099',hash='a'.repeat(64),fingerprint='b'.repeat(64);
   const begin=async(id,key=fingerprint)=> (await db.query('SELECT public.hq_job_intake_begin($1,$2,$3,$4,$5) r',[id,job.slug,hash,key,job.version])).rows[0].r;

@@ -6,12 +6,12 @@ import type { LinkedinAdsApi, LinkedinCampaignsView } from '@/lib/linkedinAds/cl
 import type { GoogleFeeNotice } from '@/lib/googleAds/client';
 import type { WalletSummary } from '@/pages/Settings/Plan/planApi';
 
-const flags = vi.hoisted(() => ({ enabled: true, ar: true, can: true }));
+const flags = vi.hoisted(() => ({ enabled: true, ar: true, can: true, project: '' }));
 vi.mock('@/lib/services', () => ({ serviceOn: (path: string) => path === '/api/linkedin-ads' ? flags.enabled : true }));
 vi.mock('@/lib/access/useAccess', () => ({ useHas: () => flags.can }));
 vi.mock('../StudioWorkspace', () => ({
   useStudio: () => ({
-    ar: flags.ar, text: (arabic: string, english: string) => flags.ar ? arabic : english, project: '', href: (path: string) => path,
+    ar: flags.ar, text: (arabic: string, english: string) => flags.ar ? arabic : english, project: flags.project, href: (path: string) => flags.project ? `${path}${path.includes('?') ? '&' : '?'}project=${flags.project}` : path,
     data: { campaigns: [{ id: '00000000-0000-4000-8000-000000000001', name: 'حملة وصل التجريبية', project_id: null }] },
   }),
   ErrorNotice: ({ error }: { error: string | null }) => error ? <div role="alert">{error}</div> : null,
@@ -80,7 +80,7 @@ async function render(api: LinkedinAdsApi, summary = wallet(), onNewLocalCampaig
   return renderer;
 }
 
-beforeEach(() => { flags.enabled = true; flags.ar = true; flags.can = true; feeRoutes.length = 0; });
+beforeEach(() => { flags.enabled = true; flags.ar = true; flags.can = true; flags.project = ''; feeRoutes.length = 0; });
 
 describe('LinkedIn campaign screen', () => {
   it('renders nothing and makes no request while the service is off', async () => {
@@ -213,5 +213,21 @@ describe('fix round 1', () => {
   it('names the Wassel campaign in already_created, and the outside-spend fallback says when it clears', () => {
     expect(linkedinAdsErrorText(new LinkedinRequestError(409, 'already_created', undefined, { name: 'Spring launch' }), false)).toContain('“Spring launch” already has a LinkedIn campaign');
     expect(linkedinAdsErrorText(new LinkedinRequestError(409, 'outside_spend'), false)).toContain('until 30 days after that spend');
+  });
+
+  it('links to the B24 card with the project filter before the hash (m8)', async () => {
+    flags.project = 'p1';
+    const renderer = await render(fixture(view({ account: null })));
+    const links = renderer.root.findAll(node => typeof node.props.to === 'string' && node.props.to.includes('/m/connections'));
+    expect(links.length).toBeGreaterThan(0);
+    expect(links[0]!.props.to).toBe('/m/connections?project=p1#linkedin-ads-billing-admin');
+  });
+
+  it('leaves Wassel campaigns that already ran on LinkedIn out of the picker (campaign_used)', async () => {
+    flags.ar = false;
+    const renderer = await render(fixture(view({ campaigns: [{ ...view().campaigns[0]!, status: 'ENDED', hold: { amount_held: 130, amount_settled: 20, status: 'closed' } }] })));
+    await act(async () => { button(renderer, 'New LinkedIn campaign').props.onClick(); });
+    expect(all(renderer)).toContain('No Wassel campaign is free');
+    expect(linkedinAdsErrorText(new LinkedinRequestError(409, 'campaign_used'), false)).toBe('This Wassel campaign has already run on LinkedIn. Create a new Wassel campaign for another LinkedIn run.');
   });
 });

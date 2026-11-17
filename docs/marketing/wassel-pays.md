@@ -280,12 +280,14 @@ capability change.
    **Check again** (`ads.linkedin_billing_admin`) reads `adAccountUsers?q=accounts` with the client's token and
    `servingStatuses`, and records `wassel`, `not_wassel` or `unreadable` (`app_linkedin_ads_billing_admin_record`).
    Wassel never writes `adAccountUsers`: no API for this step is documented.
-4. **Create paused.** One live LinkedIn campaign per Wassel campaign: the picker leaves out Wassel campaigns that
-   already have one that has not ended, and the server answers `already_created` (naming the campaign). The create
-   checkpoints are per attempt (`linkedin:{ref}:campaign`, then `linkedin:{ref}:a1:campaign`, …): an unclear answer
-   keeps its attempt and is never resent; a definite refusal, or a campaign that has ended, starts a fresh attempt.
-   A refused attempt may leave an empty campaign group or a DRAFT campaign at LinkedIn; neither can serve, and the
-   half-made campaign is marked `superseded` and leaves the list.
+4. **Create paused.** One LinkedIn run per Wassel campaign. Wallet holds are one per (platform, Wassel campaign), so
+   once a hold was ever opened for a Wassel campaign on LinkedIn (open, closed or cancelled) the server refuses a new
+   create with `campaign_used` before anything is sent ("create a new Wassel campaign for another LinkedIn run"); a
+   live LinkedIn campaign answers `already_created`. The picker leaves out both. The create checkpoints are per
+   attempt (`linkedin:{ref}:campaign`, then `linkedin:{ref}:a1:campaign`, …): an unclear answer keeps its attempt and
+   is never resent; a fresh attempt follows only a definite create refusal, or a campaign that ended without ever
+   being held. A refused attempt may leave an empty campaign group or a DRAFT campaign at LinkedIn; neither can
+   serve, and the half-made campaign is marked `superseded` and leaves the list.
    Inputs: `POST /api/linkedin-ads` `create_paused` (`campaigns.push`) takes the Wassel campaign, a
    two-decimal lifetime budget, start and end (Riyadh wall time, sent as epoch ms), language (Arabic or English),
    1–10 locations from the LinkedIn typeahead and a Page post link. It creates an ACTIVE campaign group whose total
@@ -300,7 +302,8 @@ capability change.
    billing-admin read that says Wassel, with no stop and no `BILLING_HOLD`; the chosen account matches; no outside
    spend; then the wallet hold of budget × (1 + fee) with `payer: 'wassel'`; then the creative's `intendedStatus`
    and the campaign's `status` go `ACTIVE`. A definite refusal restores `PAUSED` and cancels the hold
-   (`enable_refused`); an unclear answer keeps the hold and `enable_unclear` (`enable_unconfirmed`), and **Check at
+   (`enable_refused`). That Wassel campaign then cannot turn on again on LinkedIn (its one hold is used), and the
+   message says to create a new Wassel campaign (owner decision; Google behaves the same and says so too); an unclear answer keeps the hold and `enable_unclear` (`enable_unconfirmed`), and **Check at
    LinkedIn** (`recheck`) releases it only after three hours with zero reported cost, as for Google.
 7. **Outside spend.** Before turn-on, on **Update numbers** and on end-early, `adAnalytics` by account
    (`pivot=CAMPAIGN`, daily, UTC) finds cost on campaigns not in Wassel's registry over the last 30 UTC days,

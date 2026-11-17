@@ -49,11 +49,12 @@ function fixture() {
 }
 async function render(api: ReturnType<typeof fixture>['api'], ar = true) {
   let renderer!: ReactTestRenderer;
-  await act(async () => { renderer = create(<GoogleAdsBillingLink ar={ar} api={api} />); });
+  await act(async () => { renderer = create(<GoogleAdsBillingLink ar={ar} api={api} />, { createNodeMock: () => ({ focus: () => { focused.count += 1; } }) }); });
   return renderer;
 }
 
-beforeEach(() => { flags.enabled = true; flags.canSetup = true; });
+const focused = { count: 0 };
+beforeEach(() => { flags.enabled = true; flags.canSetup = true; focused.count = 0; });
 
 describe('Google Wassel billing link panel', () => {
   it('renders nothing without its service or permission and does no request', async () => {
@@ -187,5 +188,16 @@ describe('Google Wassel billing link panel', () => {
       await act(async () => { dialogButton(renderer, ar ? 'إيقاف دفع وصل' : 'Stop Wassel paying').props.onClick(); });
       expect(f.api.billingStop).toHaveBeenCalledOnce();
     }
+  });
+
+  it('announces and focuses the result after a confirmed stop (m10)', async () => {
+    const f = fixture();
+    const renderer = await render(f.api, false);
+    await act(async () => { button(renderer, 'Stop Wassel paying').props.onClick(); });
+    await act(async () => { dialogButton(renderer, 'Stop Wassel paying').props.onClick(); });
+    const status = renderer.root.find(node => node.type === 'p' && node.props.role === 'status');
+    expect(status.props.tabIndex).toBe(-1);
+    expect(textOf(status as unknown as Node)).toContain('The payment stop is recorded');
+    expect(focused.count).toBeGreaterThan(0);
   });
 });

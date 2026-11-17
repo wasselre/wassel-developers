@@ -20,7 +20,8 @@ const REFUSALS: Record<string, Pair> = {
   campaigns_active: ['لا يمكن تغيير الحساب بينما تحجز حملات لينكدإن مبالغ من المحفظة. أنهِ الحملات أولاً.', 'The account cannot change while LinkedIn campaigns hold wallet money. End those campaigns first.'],
   wassel_not_billing_admin: ['وصل ليست مسؤولة الفوترة بعد. أكمل الخطوات في الحسابات المتصلة ثم اضغط «تحقق مرة أخرى».', 'Wassel isn’t billing admin yet. Finish the steps in Connections, then choose “Check again”.'],
   billing_hold: ['أوقف لينكدإن الحساب للفوترة حتى تُدخل وصل بيانات الدفع، وهذه خطوة وصل لا خطوتك. إذا بقي ذلك أكثر من يوم عمل فتواصل مع وصل، ثم اضغط «تحقق مرة أخرى». لم يُحجز مبلغ.', 'LinkedIn holds the account for billing until Wassel enters its payment details; that is Wassel’s step, not yours. If it stays for more than a working day, contact Wassel, then choose “Check again”. No money was held.'],
-  already_created: ['لهذه الحملة حملة لينكدإن قائمة بالفعل. شغّلها أو أنهِها من القائمة؛ بعد انتهائها يمكن إنشاء أخرى.', 'This campaign already has a LinkedIn campaign. Turn it on or end it from the list; once it has ended you can create another.'],
+  already_created: ['لهذه الحملة حملة لينكدإن قائمة بالفعل. شغّلها أو أنهِها من القائمة.', 'This campaign already has a LinkedIn campaign. Turn it on or end it from the list.'],
+  campaign_used: ['تم تشغيل حملة وصل هذه على لينكدإن من قبل. أنشئ حملة وصل جديدة لتشغيل آخر على لينكدإن.', 'This Wassel campaign has already run on LinkedIn. Create a new Wassel campaign for another LinkedIn run.'],
   billing_stop_requested: ['طلب إيقاف دفع وصل مسجل. لن تعمل أي حملة جديدة. أزل وصل من مسؤولية الفوترة في Campaign Manager.', 'A request to stop Wassel paying is recorded. No new campaign can turn on. Remove Wassel as billing admin in Campaign Manager.'],
   outside_spend: ['هناك إنفاق سابق على حملات خارج وصل في حساب لينكدإن. لا يمكن تشغيل حملات جديدة حتى يمر 30 يوماً على آخر إنفاق منها.', 'The LinkedIn account has past spend on campaigns outside Wassel. New campaigns cannot turn on until 30 days after that spend.'],
   post_required: ['أدخل رابط منشور صفحة لينكدإن أو معرّفه.', 'Enter a LinkedIn Page post link or ID.'],
@@ -29,7 +30,7 @@ const REFUSALS: Record<string, Pair> = {
   campaign_unavailable: ['تعذر قراءة حملات لينكدإن الآن. أعد المحاولة.', 'LinkedIn campaigns could not be read now. Try again.'],
   campaign_not_found: ['لم تعد حملة لينكدإن هذه في القائمة. حدّث الصفحة.', 'This LinkedIn campaign is no longer in the list. Refresh the page.'],
   campaign_state_unclear: ['نتيجة تشغيل سابقة غير مؤكدة. تحقق من الحالة في لينكدإن؛ لن ترسل وصل أمراً مكرراً.', 'An earlier turn-on has an unclear outcome. Check its state at LinkedIn; Wassel will not send it again.'],
-  enable_refused: ['رفض لينكدإن تشغيل الحملة، وأُلغي الحجز.', 'LinkedIn refused to turn on the campaign, and the hold was released.'],
+  enable_refused: ['رفض لينكدإن تشغيل الحملة، وأُلغي الحجز. لا يمكن تشغيل حملة وصل هذه على لينكدإن مرة أخرى؛ أنشئ حملة وصل جديدة للمحاولة من جديد.', 'LinkedIn refused to turn on the campaign, and the hold was released. This Wassel campaign can’t turn on again on LinkedIn; create a new Wassel campaign to try again.'],
   enable_unconfirmed: ['لم يتأكد تشغيل الحملة في لينكدإن. الحجز باقٍ؛ اضغط «تحقق في لينكدإن».', 'LinkedIn did not confirm the turn-on. The hold remains; choose “Check at LinkedIn”.'],
   pause_unconfirmed: ['لم يتأكد إيقاف الحملة في لينكدإن. لم يتغير الحجز؛ أعد المحاولة.', 'LinkedIn did not confirm the pause. The hold did not change; try again.'],
   fee_notice_required: ['اقرأ إشعار رسوم وصل الحالي ووافق عليه قبل تشغيل الحملة. لم يُحجز مبلغ ولم يُرسل شيء إلى لينكدإن.', 'Read and accept Wassel’s current fee notice before turning on the campaign. No money was held and nothing was sent to LinkedIn.'],
@@ -42,8 +43,8 @@ const REFUSALS: Record<string, Pair> = {
 
 export function linkedinAdsErrorText(error: unknown, ar: boolean): string {
   if (error instanceof LinkedinRequestError && error.code === 'already_created' && error.campaignName) return ar
-    ? `للحملة «${error.campaignName}» حملة لينكدإن قائمة بالفعل. شغّلها أو أنهِها من القائمة؛ بعد انتهائها يمكن إنشاء أخرى.`
-    : `“${error.campaignName}” already has a LinkedIn campaign. Turn it on or end it from the list; once it has ended you can create another.`;
+    ? `للحملة «${error.campaignName}» حملة لينكدإن قائمة بالفعل. شغّلها أو أنهِها من القائمة.`
+    : `“${error.campaignName}” already has a LinkedIn campaign. Turn it on or end it from the list.`;
   if (error instanceof LinkedinRequestError && error.code === 'outside_spend' && error.campaigns.length) {
     const names = error.campaigns.map(campaign => campaign.name).join(ar ? '، ' : ', ');
     const dates = [...new Set(error.campaigns.map(campaign => campaign.clears_on).filter((value): value is string => Boolean(value)))]

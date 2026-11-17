@@ -163,7 +163,7 @@ export default function LinkedInAdsBillingAdmin({ ar, canManage, onReconnect, re
     </div>}
 
     {canBilling && view?.enabled && <div className="mt-5">
-      <h3 className="text-base font-bold text-charcoal">{text('2. اجعل وصل مسؤولة الفوترة', '2. Make Wassel billing admin')}</h3>
+      <h3 className="text-base font-bold text-charcoal">{hasAccountStep ? text('2. اجعل وصل مسؤولة الفوترة', '2. Make Wassel billing admin') : text('اجعل وصل مسؤولة الفوترة', 'Make Wassel billing admin')}</h3>
       {!chosen && !state
         ? <p className="mt-2 text-base text-chocolate">{text('اختر حساب الإعلانات أولاً.', 'Choose the ad account first.')}</p>
         : <>
@@ -178,7 +178,7 @@ export default function LinkedInAdsBillingAdmin({ ar, canManage, onReconnect, re
           {stopped && (state?.removed_confirmed_at
             ? <p className="mt-3 rounded-xl bg-[#E2ECDF] p-3 text-base text-[#2F5634]">{text('تم: لم تعد وصل مسؤولة الفوترة في هذا الحساب. أدخل وسيلة دفعك في Campaign Manager لتشغيل إعلاناتك بنفسك.', 'Done: Wassel is no longer billing admin on this account. Enter your own payment method in Campaign Manager to run ads yourself.')}</p>
             : <p className="mt-3 rounded-xl bg-cream p-3 text-base text-charcoal">{state?.last_read === 'wassel'
-              ? text('ما زالت وصل مسؤولة الفوترة: أزلها من «إدارة الوصول» في Campaign Manager، ثم اضغط «تحقق مرة أخرى».', 'Still billing admin: remove Wassel in Manage access in Campaign Manager, then choose “Check again”.')
+              ? text('ما زالت وصل مسؤولة الفوترة: أزلها من «إدارة الوصول» في Campaign Manager، ثم اضغط «تحقق مرة أخرى».', 'Wassel is still billing admin: remove Wassel in Manage access in Campaign Manager, then choose “Check again”.')
               : text('أوقفت وصل الدفع. أزل وصل من مسؤولية الفوترة في Campaign Manager، ثم اضغط «تحقق مرة أخرى» للتأكد. لا يمكن تشغيل حملة جديدة عبر وصل بعد الإيقاف.', 'Wassel has stopped paying. Remove Wassel as billing admin in Campaign Manager, then choose “Check again” to confirm. No new campaign can turn on through Wassel after a stop.')}</p>)}
           <div className="mt-4 flex flex-wrap gap-2">
             {chosen && <Button tone="secondary" icon={<RefreshCw size={16} aria-hidden="true" />} busy={busy === 'check'} disabled={Boolean(busy)}

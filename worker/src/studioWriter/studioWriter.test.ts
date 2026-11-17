@@ -96,7 +96,7 @@ describe('the writer names no company', () => {
         "\"Wassel can't pay LinkedIn yet.\"",
         "\"Wassel isn't billing admin yet — finish the steps in Connections.\"",
         "'LinkedIn holds the account until Wassel enters its payment details; that is Wassel’s step. If it stays for more than a working day, contact Wassel.'",
-        "'No Wassel campaign is free: each one already has a live LinkedIn campaign, or none exists yet. '",
+        "'No Wassel campaign is free: each one already has or had a LinkedIn run, or none exists yet. '",
         "'New Wassel campaign'",
         "'The account is on billing hold until Wassel enters payment details.'",
         "'Spend was found on LinkedIn campaigns outside Wassel; past spend cannot be undone. '",

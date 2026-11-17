@@ -38,7 +38,7 @@ const REFUSALS: Record<string, Pair> = {
   campaign_not_found: ['لم تعد حملة Google هذه موجودة في القائمة. حدّث الصفحة.', 'This Google campaign is no longer in the list. Refresh the page.'],
   campaign_not_readable: ['لا يمكنك استخدام حملة وصل هذه. اختر حملة تملك صلاحية قراءتها.', 'You cannot use this Wassel campaign. Choose one you can read.'],
   campaign_state_unclear: ['نتيجة تشغيل سابقة غير مؤكدة. تحقق من الحالة في Google؛ لن ترسل وصل أمر تشغيل مكرراً.', 'An earlier enable has an unclear outcome. Check its state in Google; Wassel will not send a duplicate enable.'],
-  enable_refused: ['رفضت Google تشغيل الحملة، وألغت وصل الحجز. راجع صلاحيات الحساب والدفع قبل المحاولة مرة أخرى.', 'Google refused to turn on the campaign, and Wassel released the hold. Review account and billing access before trying again.'],
+  enable_refused: ['رفضت Google تشغيل الحملة، وألغت وصل الحجز. لا يمكن تشغيل حملة وصل هذه على Google مرة أخرى؛ راجع صلاحيات الحساب والدفع ثم أنشئ حملة وصل جديدة.', 'Google refused to turn on the campaign, and Wassel released the hold. This Wassel campaign can’t turn on again on Google; review account and billing access, then create a new Wassel campaign.'],
   enable_unconfirmed: ['لم تتأكد نتيجة التشغيل، والحجز ما زال قائماً. تحقق في Google؛ لم تُرسل وصل أمر تشغيل ثانياً.', 'The enable outcome is unclear, and the wallet hold is still in place. Check at Google; Wassel did not send a second enable.'],
   pause_unconfirmed: ['لم تتأكد نتيجة الإيقاف. تحقق من الحالة في Google قبل أي تشغيل آخر.', 'The pause outcome is unclear. Check the campaign in Google before turning anything else on.'],
   hold_required: ['لم يُفتح حجز الميزانية المطلوب، فلم تُشغّل الحملة.', 'The required budget hold was not opened, so the campaign was not turned on.'],

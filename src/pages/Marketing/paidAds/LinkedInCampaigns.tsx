@@ -22,7 +22,7 @@ import { LoadingShapes } from '@/components/ui/standard/States';
 import FeeNotice from './FeeNotice';
 import { CampaignStatusChip, type CampaignState } from './CampaignStatusChip';
 
-const CONNECTIONS = '/m/connections#linkedin-ads-billing-admin';
+const CONNECTIONS_HASH = '#linkedin-ads-billing-admin';
 const LOCATION_LIMIT = 10;
 
 /** Riyadh has no daylight saving time: a Riyadh wall time is UTC+03:00. */
@@ -129,8 +129,9 @@ export default function LinkedInCampaigns({ api = linkedinAdsApi, wallet = planA
     finally { setBusy(''); }
   }
 
-  // One live LinkedIn campaign per local campaign: those with one are not offered again until it has ended.
-  const liveRefs = useMemo(() => new Set((data?.campaigns ?? []).filter(row => !campaignStatus(row, s.ar).ended).map(row => row.campaign_id)), [data, s.ar]);
+  // One LinkedIn run per local campaign: one with a live LinkedIn campaign, or one that ever held wallet money
+  // (its hold is one per campaign), is not offered again; the server refuses it too (campaign_used).
+  const liveRefs = useMemo(() => new Set((data?.campaigns ?? []).filter(row => !campaignStatus(row, s.ar).ended || row.hold !== null).map(row => row.campaign_id)), [data, s.ar]);
   const availableCampaigns = useMemo(() => s.data.campaigns.filter(campaign => (!s.project || campaign.project_id === s.project) && !liveRefs.has(campaign.id)),
     [s.data.campaigns, s.project, liveRefs]);
   if (!enabled) return null;
@@ -179,14 +180,14 @@ export default function LinkedInCampaigns({ api = linkedinAdsApi, wallet = planA
           : account?.currency && account.currency !== 'SAR'
             ? s.text('حساب لينكدإن المختار ليس بالريال السعودي. ', 'The chosen LinkedIn account is not in Saudi riyals. ')
             : s.text('اختر حساب إعلانات لينكدإن متصلاً من الحسابات المتصلة. ', 'Choose a connected LinkedIn ad account in Connections. ')}
-          <Link to={s.href(CONNECTIONS)}>{s.text('الحسابات المتصلة', 'Connections')}</Link></span>
+          <Link to={`${s.href('/m/connections')}${CONNECTIONS_HASH}`}>{s.text('الحسابات المتصلة', 'Connections')}</Link></span>
       </div> : <p>{s.text('حساب الإعلانات: ', 'Ad account: ')}<bdi>{account!.name}</bdi></p>}
 
       {!data.fee_notice_enabled
         ? <div className="app-notice"><AlertCircle size={17} /><span>{activationReason}</span></div>
         : !data.fee_notice.accepted && <FeeNotice route="linkedin" onAccepted={() => void load()} />}
       {accountReady && data.fee_notice_enabled && activationReason && data.fee_notice.accepted && <div className="app-notice">
-        <AlertCircle size={17} /><span>{activationReason}{' '}<Link to={s.href(CONNECTIONS)}>{s.text('الحسابات المتصلة', 'Connections')}</Link></span>
+        <AlertCircle size={17} /><span>{activationReason}{' '}<Link to={`${s.href('/m/connections')}${CONNECTIONS_HASH}`}>{s.text('الحسابات المتصلة', 'Connections')}</Link></span>
       </div>}
       {data.outside_spend_events.length > 0 && <div className="app-notice" role="status">
         <AlertCircle size={17} /><span>{s.text('وُجد إنفاق على حملات خارج وصل في لينكدإن؛ لا يمكن التراجع عن الإنفاق السابق. ', 'Spend was found on LinkedIn campaigns outside Wassel; past spend cannot be undone. ')}
@@ -311,7 +312,7 @@ function LinkedInCampaignForm({ campaigns, api, onClose, onCreated, onNewLocalCa
     setSearching(true);
     setSearchError(null);
     try { setFound((await api.locations(query.trim())).locations); }
-    catch (cause) { setSearchError(cause); }
+    catch (cause) { setFound(null); setSearchError(cause); }
     finally { setSearching(false); }
   }
 
@@ -351,7 +352,7 @@ function LinkedInCampaignForm({ campaigns, api, onClose, onCreated, onNewLocalCa
   </>}>
     <div className="linkedin-campaign-form">
       <p className="app-notice">{s.text('تُنشأ مجموعة الحملات والحملة والإعلان دون تشغيل. لا يبدأ أي إنفاق، والتشغيل خطوة منفصلة.', 'The campaign group, campaign and ad are created without turning on. No spending starts; turn-on is separate.')}</p>
-      {noCampaigns && <p id="linkedin-no-campaigns" className="li-reason">{s.text('لا توجد حملة وصل متاحة: كل حملة لها حملة لينكدإن قائمة، أو لم تُنشأ حملة بعد. ', 'No Wassel campaign is free: each one already has a live LinkedIn campaign, or none exists yet. ')}
+      {noCampaigns && <p id="linkedin-no-campaigns" className="li-reason">{s.text('لا توجد حملة وصل متاحة: كل حملة لها أو كان لها تشغيل على لينكدإن، أو لم تُنشأ حملة بعد. ', 'No Wassel campaign is free: each one already has or had a LinkedIn run, or none exists yet. ')}
         {onNewLocalCampaign && <button type="button" className="app-btn li-tap" onClick={() => { onClose(); onNewLocalCampaign(); }}>{s.text('حملة وصل جديدة', 'New Wassel campaign')}</button>}</p>}
       <ErrorNotice error={error ? linkedinAdsErrorText(error, s.ar) : null} />
       <form noValidate id="linkedin-campaign-form" ref={formRef} onSubmit={event => { event.preventDefault(); void submit(); }}>

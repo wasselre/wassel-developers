@@ -112,6 +112,16 @@ describe('LinkedIn turn-on', () => {
     expect(unclear.events).not.toContain('cancel');
   });
 
+  it('a campaign from a fresh attempt (after a definite create refusal, no hold yet) still turns on', async () => {
+    const f = fixture();
+    (f.db.from as unknown as ReturnType<typeof vi.fn>).mockClear();
+    Object.assign(object, { request_key: `linkedin:${REF}:a1:campaign` });
+    try {
+      await expect(activateLinkedinCampaign(f.db, 'u', '360035215', f.options as never)).resolves.toMatchObject({ state: 'confirmed' });
+      expect(f.events).toEqual(['fee', 'billing_admin', 'outside', 'hold:linkedin:wassel:1000', 'enable']);
+    } finally { Object.assign(object, { request_key: 'linkedin:ref:campaign' }); }
+  });
+
   it('switch off: nothing is read or called', async () => {
     const f = fixture();
     await expect(activateLinkedinCampaign(f.db, 'u', '360035215', { ...f.options, enabled: () => false } as never)).rejects.toBeInstanceOf(LinkedinCampaignError);

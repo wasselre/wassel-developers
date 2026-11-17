@@ -127,6 +127,12 @@ export async function createPausedLinkedinCampaign(db: SupabaseClient, caller: S
   const local = record(readable.data);
   if (!UUID.test(input.campaign_id) || typeof local.name !== 'string') throw new LinkedinCampaignError(403, 'campaign_not_readable');
   const chosen = requireChosenLinkedinAccount(await chosenLinkedinAccount(db));
+  // Wallet holds are one per (platform, Wassel campaign). Once a hold was ever opened for this Wassel campaign
+  // on LinkedIn (open, closed or cancelled), a new LinkedIn campaign could never turn on: refuse before LinkedIn.
+  const { data: holds, error: holdError } = await db.from('app_ad_holds').select('id')
+    .eq('platform', 'linkedin').eq('campaign_ref', input.campaign_id).limit(1);
+  if (holdError) throw new LinkedinCampaignError(503, 'hold_unavailable');
+  if ((holds ?? []).length) throw new LinkedinCampaignError(409, 'campaign_used', { name: local.name });
   let next;
   try { next = await nextLinkedinAttempt(db, input.campaign_id, deps.now()); }
   catch (error) {

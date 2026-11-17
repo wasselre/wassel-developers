@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
@@ -31,6 +31,9 @@ export default function GoogleAdsBillingLink({ ar, api = googleAdsApi }: {
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<'setup' | 'stop' | null>(null);
+  const [notice, setNotice] = useState('');
+  const noticeRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (notice) noticeRef.current?.focus(); }, [notice]);
 
   const load = useCallback(async () => {
     try {
@@ -48,12 +51,16 @@ export default function GoogleAdsBillingLink({ ar, api = googleAdsApi }: {
   async function run(action: 'billing_link' | 'billing_setup' | 'billing_stop' | 'billing_recheck') {
     setBusy(action);
     setError(null);
+    setNotice('');
     try {
       if (action === 'billing_link') await api.billingLink();
       else if (action === 'billing_setup') await api.billingSetup();
       else if (action === 'billing_stop') await api.billingStop();
       else await api.billingRecheck();
       await load();
+      // The result of a confirmed action is read out where it appears.
+      if (action === 'billing_setup') setNotice(text('أُرسل إعداد الدفع إلى Google. راجع الحالة أعلاه.', 'Billing setup was sent to Google. Review the state above.'));
+      if (action === 'billing_stop') setNotice(text('سُجّل إيقاف دفع وصل. راجع الخطوة التالية أعلاه.', 'The payment stop is recorded. Review the next step above.'));
     } catch (cause) { setError(cause); }
     finally { setBusy(null); }
   }
@@ -94,6 +101,7 @@ export default function GoogleAdsBillingLink({ ar, api = googleAdsApi }: {
     </div>
     {!customerReady && billingStatus !== 'stop_requested' && <p className="mt-3 text-sm text-chocolate">{text('اختر حساب Google Ads متصلاً أعلاه قبل إعداد الدفع.', 'Choose a connected Google Ads account above before billing setup.')}</p>}
     {state?.detail && !payerMismatch && !inactiveApproved && billingStatus !== 'stop_requested' && <p className="mt-3 text-sm text-chocolate">{text('تحتاج Google مراجعة لهذه الحالة قبل التشغيل.', 'Google needs this state reviewed before a campaign can turn on.')}</p>}
+    {notice && <p ref={noticeRef} tabIndex={-1} role="status" className="mt-3 rounded-xl bg-[#E2ECDF] p-3 text-base text-[#2F5634]">{notice}</p>}
     {error ? <p className="mt-3 rounded-xl bg-[#F6DED8] p-3 text-base text-[#8E2F22]" role="alert">{googleAdsErrorText(error, ar)}</p> : null}
     <div className="google-billing-actions mt-4 flex flex-wrap gap-2">
       {customerReady && !['active', 'refused', 'inactive'].includes(linkStatus) && <Button className="google-billing-button" tone="secondary" busy={busy === 'billing_link'} disabled={Boolean(busy)} onClick={() => void run('billing_link')}>

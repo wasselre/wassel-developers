@@ -136,7 +136,7 @@ describe('LinkedIn billing-admin guide (B24)', () => {
 
   it('after a stop keeps Check again and says whether Wassel was removed (W-M3)', async () => {
     const still = await render(fixture(view('stop_requested', { last_read: 'wassel', stop_requested_at: '2026-11-17T10:00:00Z' })), false);
-    expect(all(still)).toContain('Still billing admin: remove Wassel in Manage access');
+    expect(all(still)).toContain('Wassel is still billing admin: remove Wassel in Manage access');
     expect(has(still, 'Check again')).toBe(true);
     expect(has(still, 'Stop Wassel paying')).toBe(false);
     const done = await render(fixture(view('stop_requested', { last_read: 'not_wassel', removed_confirmed_at: '2026-11-17T11:00:00Z', stop_requested_at: '2026-11-17T10:00:00Z' })), false);

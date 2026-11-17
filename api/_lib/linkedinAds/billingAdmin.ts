@@ -195,7 +195,8 @@ export function linkedinBillingService(db: SupabaseClient, actorId: string, opti
       if (hold?.status === 'open') {
         try {
           if ((await early(db, String(hold.id))).ok === true) {
-            await db.from('app_ad_platform_objects').update({ status: 'ending' }).eq('request_key', String(item.request_key));
+            const { error: endingError } = await db.from('app_ad_platform_objects').update({ status: 'ending' }).eq('request_key', String(item.request_key));
+            if (endingError) unconfirmed.push({ name: nameOf(item), external_id: externalId });
           } else unconfirmed.push({ name: nameOf(item), external_id: externalId });
         } catch { unconfirmed.push({ name: nameOf(item), external_id: externalId }); }
       }

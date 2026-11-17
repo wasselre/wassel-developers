@@ -78,8 +78,11 @@
 .li-policy-link { display: inline-block; padding: 10px 0; }
 .li-remove { min-width: 44px; justify-content: center; }
 @media (max-width: 767px), (pointer: coarse) {
-  .li-tap { min-height: 44px; min-width: 44px; }
-  .linkedin-campaign-form input, .linkedin-campaign-form textarea, .linkedin-campaign-form select { min-height: 44px; }
+  .li-tap, .linkedin-campaigns .pa-actions .app-btn.li-tap { min-height: 44px; min-width: 44px; }
+  .app-marketing .linkedin-campaign-form input:not([type="checkbox"]), .app-marketing .linkedin-campaign-form textarea,
+  .app-marketing .linkedin-campaign-form select, .linkedin-campaign-form input, .linkedin-campaign-form textarea { min-height: 44px; }
+  /* The studio modal renders inside the section (not portaled): its close button too. */
+  .linkedin-campaigns .app-modal-header .app-btn, .linkedin-campaigns .app-modal-footer .app-btn { min-width: 44px; min-height: 44px; }
 }
 .pa-status-note { display: block; margin-top: 4px; font-size: 12px; white-space: normal; min-width: 0; }
 .pa-issue { color: #a34d57; font-size: 12px; }

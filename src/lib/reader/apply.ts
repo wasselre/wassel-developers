@@ -224,7 +224,8 @@ export function unitDataOf(row: ReaderRow, projectId: string, base: Record<strin
   set('price_with_tax', v.priceWithTax);
   // The status is never written by a save: an existing unit's changes only through reservations and sales,
   // and a new unit is created available (inventory_guard). What the file said is kept beside it.
-  if (v.status) data.developer_status = v.status;
+  // The file's own word, not a person's later choice (release review RV-11).
+  if (row.values.status) data.developer_status = row.values.status;
   // What the reader worked out stays marked on the unit, never passing as printed (business review r1, BW-5, BW-6).
   if (row.calculated.includes('code') && !('code' in row.edits)) data.code_generated = true;
   if (row.calculated.includes('priceWithTax') && !('priceWithTax' in row.edits)) data.price_with_tax_calculated = true;

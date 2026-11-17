@@ -221,6 +221,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
     { key: 'state', label: t.columns.state, kind: 'status', phone: 'chip', value: (r) => ({ label: t.rowState[r.state], tone: tone[r.state] }) },
     { key: 'building', label: t.columns.building, kind: 'text', phone: 'fact' },
     { key: 'floor', label: t.columns.floor, kind: 'text', phone: 'fact' },
+    { key: 'model', label: t.columns.model, kind: 'text', phone: false },
     { key: 'kind', label: t.columns.kind, kind: 'text', phone: 'fact' },
     { key: 'area', label: t.columns.area, kind: 'number', phone: 'number' },
     { key: 'bedrooms', label: t.columns.bedrooms, kind: 'number', phone: false },

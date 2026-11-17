@@ -37,35 +37,53 @@
          session restores. React.createRoot(...).render() replaces these
          children automatically, so there's nothing to remove. -->
     <div id="root">
-      <div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#F8F5E9">
+      <div id="app-boot-loader" style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#F8F5E9">
         <div style="width:40px;height:40px;border:3px solid rgba(107,66,38,.25);border-top-color:#6B4226;border-radius:50%;animation:app-boot-spin .8s linear infinite"></div>
       </div>
     </div>
     <style>@keyframes app-boot-spin{to{transform:rotate(360deg)}}</style>
-    <!-- Boot recovery (classic script, runs BEFORE the entry module is fetched).
-         vercel.json stamps `Cache-Control: immutable` on /assets/<hash>.js BY PATH,
-         so a transient 404/503 for the entry bundle (edge propagation right after
-         a deploy) is cached by the browser for a year. Every later load — and the
-         version poller's forced reload that caused the first one — then shows
-         this spinner forever (live incident 2026-09-13). The entry module's
-         fetch failure fires a capture-phase `error` on the <script>; re-fetch
-         the same URL with cache:'reload' (overwrites the cached error entry),
-         then reload ONCE. If that still fails, show a retry screen instead of an
-         endless spinner. main.tsx clears the guard once the app has mounted. -->
+    <!-- Run recovery before the entry module or its static imports can fail.
+         Refresh a cached failed asset, then reload once per entry build. If it
+         fails again, leave a readable retry screen. A newer entry filename gets
+         its own attempt, including in a tab that has recovered an earlier build. -->
     <script>
       (function () {
         var KEY = 'app_boot_recovered';
+        var recovering = false;
+        function assetUrl(value) {
+          try {
+            var url = new URL(value, location.href);
+            return url.origin === location.origin && /^\/assets\/.+\.js$/.test(url.pathname) ? url.href : null;
+          } catch (_) { return null; }
+        }
+        function entryUrl() {
+          var entry = document.querySelector('script[type="module"][src]');
+          return entry ? entry.src : location.pathname;
+        }
+        function message(reason) {
+          return String(reason && reason.message || reason || '');
+        }
+        function failedAsset(reason) {
+          var match = /https?:\/\/[^\s'"]+\/assets\/[^\s'"]+/.exec(message(reason));
+          return match ? assetUrl(match[0]) : null;
+        }
         function heal(src) {
-          return fetch(src, { cache: 'reload' }).then(function (r) { return r.ok; }, function () { return false; });
+          if (!src) return Promise.resolve();
+          var controller = new AbortController();
+          var timer = setTimeout(function () { controller.abort(); }, 5000);
+          return fetch(src, { cache: 'reload', signal: controller.signal })
+            .catch(function () {})
+            .finally(function () { clearTimeout(timer); });
         }
         function retryScreen(src) {
           var root = document.getElementById('root');
           if (!root) return;
           root.innerHTML =
             '<div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#F8F5E9;font-family:Tajawal,Arial,sans-serif;font-weight:500;color:#302820;text-align:center;padding:24px">' +
-            '<div><div style="font-size:20px;margin-bottom:8px">تعذّر تحميل التطبيق</div>' +
-            '<div style="font-size:14px;opacity:.8;margin-bottom:16px">The app could not be loaded. Check your connection and try again.</div>' +
-            '<button id="app-boot-retry" style="background:#6B4226;color:#F8F5E9;border:0;border-radius:8px;padding:10px 20px;font-family:inherit;font-size:16px;cursor:pointer">إعادة المحاولة · Retry</button></div></div>';
+            '<div role="alert"><h1 style="font-size:20px;margin:0 0 8px">تعذّر تحميل التطبيق</h1>' +
+            '<p style="font-size:16px;margin:0 0 8px">تحقق من اتصالك ثم أعد المحاولة.</p>' +
+            '<p lang="en" dir="ltr" style="font-size:16px;margin:0 0 16px">The app could not be loaded. Check your connection and try again.</p>' +
+            '<button id="app-boot-retry" style="min-height:44px;background:#6B4226;color:#F8F5E9;border:0;border-radius:8px;padding:10px 20px;font-family:inherit;font-size:16px;cursor:pointer">إعادة المحاولة · Retry</button></div></div>';
           var btn = document.getElementById('app-boot-retry');
           if (btn) btn.onclick = function () {
             btn.disabled = true;
@@ -73,14 +91,37 @@
             heal(src).then(function () { location.reload(); });
           };
         }
+        function recover(src) {
+          if (recovering) return;
+          recovering = true;
+          try {
+            var entry = entryUrl();
+            if (sessionStorage.getItem(KEY) === entry) { retryScreen(src); return; }
+            sessionStorage.setItem(KEY, entry);
+          } catch (_) {
+            // Without persistent storage an automatic reload cannot be bounded.
+            retryScreen(src);
+            return;
+          }
+          heal(src).then(function () { location.reload(); });
+        }
         window.addEventListener('error', function (e) {
           var el = e.target;
-          if (!el || el.tagName !== 'SCRIPT' || !el.src || el.src.indexOf('/assets/') === -1) return;
-          var already = false;
-          try { already = !!sessionStorage.getItem(KEY); sessionStorage.setItem(KEY, '1'); } catch (_) {}
-          if (already) { retryScreen(el.src); return; }
-          heal(el.src).then(function () { location.reload(); });
+          var src = el && el.tagName === 'SCRIPT' ? assetUrl(el.src) : null;
+          // Module evaluation can fail before main.tsx has installed any handlers.
+          if (!src && document.getElementById('app-boot-loader')) src = assetUrl(e.filename);
+          if (src) recover(src);
         }, true);
+        window.addEventListener('vite:preloadError', function (e) {
+          e.preventDefault();
+          recover(failedAsset(e.payload || e.detail));
+        });
+        window.addEventListener('unhandledrejection', function (e) {
+          if (/dynamically imported module|Importing a module script failed|ChunkLoadError/i.test(message(e.reason))) {
+            e.preventDefault();
+            recover(failedAsset(e.reason));
+          }
+        });
       })();
     </script>
     <script type="module" src="/src/main.tsx"></script>

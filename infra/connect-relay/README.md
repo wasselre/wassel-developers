@@ -12,11 +12,13 @@ Do not put platform client secrets on this relay. Token exchange happens only on
 
 ## Route
 
-Register this single callback with each provider, replacing `<platform>` with `meta`, `tiktok`, `snapchat`, `google_ads`, `linkedin`, or `x`:
+Register this callback with each provider, replacing `<platform>` with `meta`, `tiktok`, `tiktok_ads`, `snapchat`, `google_ads`, `linkedin`, or `x`:
 
 ```text
 https://connect.wassel.re/callback/<platform>
 ```
+
+TikTok Login Kit uses `tiktok`. The separate advertiser authorization uses `tiktok_ads` and forwards `auth_code` to the company callback. The company's advertiser sign-in switch must also be enabled before that flow can start.
 
 `vercel.json` rewrites that path to the one function in `api/index.ts`. A valid return redirects to `<company origin>/api/connect/callback`. Invalid, expired, forged, cross-platform and unknown-origin states receive a static Arabic/English error page. Provider `error`, `error_reason` and `error_description` parameters are forwarded without logging them.
 

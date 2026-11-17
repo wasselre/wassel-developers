@@ -15,17 +15,17 @@ beforeAll(async () => {
 afterAll(async () => { await db?.close(); });
 
 describe('Google transparency', () => {
-  it('reports account/month real Google cost separately from the 30% fee', () => {
+  it('reports actual Google cost by account and month without estimating a Wassel fee', () => {
     const rows = buildGoogleTransparency([
       { customer_id: '1234567890', month: '2026-11', google_spend: '100.10', impressions: 1000, clicks: 30, currency: 'SAR' },
       { customer_id: '1234567890', month: '2026-11', google_spend: '0.01', impressions: 10, clicks: 1, currency: 'SAR' },
       { customer_id: '1234567890', month: '2026-10', google_spend: '250', impressions: 500, clicks: 20, currency: 'SAR' },
     ]);
     expect(rows).toEqual([
-      { customerId: '1234567890', month: '2026-10', googleSpend: 250, wasselFee: 75, impressions: 500, clicks: 20, currency: 'SAR' },
-      { customerId: '1234567890', month: '2026-11', googleSpend: 100.11, wasselFee: 30.03, impressions: 1010, clicks: 31, currency: 'SAR' },
+      { customerId: '1234567890', month: '2026-10', googleSpend: 250, impressions: 500, clicks: 20, currency: 'SAR' },
+      { customerId: '1234567890', month: '2026-11', googleSpend: 100.11, impressions: 1010, clicks: 31, currency: 'SAR' },
     ]);
-    expect(rows[1]!.googleSpend).not.toBe(rows[1]!.googleSpend + rows[1]!.wasselFee);
+    expect(rows[1]).not.toHaveProperty('wasselFee');
   });
 
   it('enforces ads.spend_view in the database and maps campaigns to customer ids', async () => {

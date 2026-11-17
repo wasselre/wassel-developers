@@ -103,7 +103,7 @@ async function checkBasics(page, label, width) {
 const T = {
   ar: { groups: ['الشركة', 'الفريق والصلاحيات', 'واتساب والاتصال', 'الذكاء الاصطناعي والملفات', 'الموقع والتسويق', 'الباقة والفوترة', 'متقدم'],
     show: 'عرض', hide: 'إخفاء', more: 'المزيد', empty: 'لا', tabs: ['الخطوط', 'القوالب والوسوم', 'الرسائل الجماعية', 'المسارات الآلية', 'مساعد واتساب'], workflows: 'سير العمل' },
-  en: { groups: ['Company', 'Team and access', 'WhatsApp and calling', 'AI and files', 'Website and marketing', 'Plan and billing', 'Advanced'],
+  en: { groups: ['Company', 'Team & access', 'WhatsApp and calling', 'AI and files', 'Website and marketing', 'Plan and billing', 'Advanced'],
     show: 'Show', hide: 'Hide', more: 'More', empty: '', tabs: ['Lines', 'Templates and tags', 'Broadcasts', 'Flows', 'WhatsApp assistant'], workflows: 'Workflows' },
 };
 const OLD = { numbers: ['lines', 'numbers'], 'add-line': ['lines', 'add-line'], official: ['lines', 'official'], alerts: ['lines', 'alerts'],
@@ -123,14 +123,18 @@ async function flows(page, origin, width, lang) {
   const groups = await h2s(page);
   if (JSON.stringify(groups) !== JSON.stringify(t.groups)) throw new Error(`${label}: home groups ${JSON.stringify(groups)}`);
   if (await page.locator('.settings-std__side').count() !== (phone ? 0 : 1)) throw new Error(`${label}: the side list of groups is ${phone ? 'shown on a phone' : 'missing on a computer'}`);
-  if (await page.locator('#settings-advanced-rows').count()) throw new Error(`${label}: «متقدم» is open before it is asked for`);
-  if (await page.getByText(t.workflows, { exact: true }).count()) throw new Error(`${label}: an advanced row shows while «متقدم» is closed`);
-  await page.locator('#settings-advanced button[aria-expanded="false"]').click();
-  await page.locator('#settings-advanced-rows').waitFor();
-  if (!(await page.locator('#settings-advanced-rows a').count())) throw new Error(`${label}: «متقدم» opened with no rows`);
-  done.push(await checkBasics(page, `${label}-home-advanced`, width));
-  await page.locator('#settings-advanced button[aria-expanded="true"]').click();
-  if (await page.locator('#settings-advanced-rows').count()) throw new Error(`${label}: «متقدم» did not close`);
+  // «متقدم» stays closed behind «عرض N» when it holds more than two rows; with two or fewer it is simply open (UI-06).
+  if (await page.locator('#settings-advanced button[aria-expanded]').count()) {
+    if (await page.locator('#settings-advanced-rows').count()) throw new Error(`${label}: «متقدم» is open before it is asked for`);
+    await page.locator('#settings-advanced button[aria-expanded="false"]').click();
+    await page.locator('#settings-advanced-rows').waitFor();
+    if (await page.locator('#settings-advanced-rows a').count() <= 2) throw new Error(`${label}: «متقدم» hides two rows or fewer behind a toggle`);
+    done.push(await checkBasics(page, `${label}-home-advanced`, width));
+    await page.locator('#settings-advanced button[aria-expanded="true"]').click();
+    if (await page.locator('#settings-advanced-rows').count()) throw new Error(`${label}: «متقدم» did not close`);
+  } else if ((await page.locator('#settings-advanced-rows a').count()) > 2) {
+    throw new Error(`${label}: «متقدم» is open with more than two rows and no toggle`);
+  }
   const descs = await page.locator('.settings-std__row').evaluateAll((rows) => rows.filter((r) => !r.querySelector('.settings-std__desc')?.textContent?.trim()).length);
   if (descs) throw new Error(`${label}: ${descs} rows without their one line (L7.2)`);
   done.push('home: seven groups, advanced closed until opened');
@@ -172,31 +176,38 @@ async function flows(page, origin, width, lang) {
   }
   done.push('sections follow their keys');
 
-  // Team and access → Workspaces: groups instead of fifteen tabs; one home for line alerts and the assistant.
+  // Team & access → Workspaces: a list, and one page per workspace in the address with one tab row of short labels.
   await open(page, origin, width, lang, 'screen=team');
+  await page.locator('#settings-workspaces-title').waitFor();
+  const rows = page.locator('.settings-std__row');
+  if (await rows.count() !== 3) throw new Error(`${label}: the workspace list does not list three workspaces`);
+  await rows.first().click();
+  await page.waitForFunction(() => /workspace=sales/.test(window.__settingsLocation));
   await page.locator('.standard-tabs').waitFor();
-  if (await page.locator('.settings-std button[aria-pressed]').count() !== 3) throw new Error(`${label}: the workspace picker does not list three workspaces`);
+  if (await page.locator('.standard-tabs').count() !== 1) throw new Error(`${label}: a workspace page draws ${await page.locator('.standard-tabs').count()} tab rows`);
   const groupsFor = async () => ({ shown: await page.locator('.standard-tabs__list [role="tab"]').count(), more: await page.locator('.standard-tabs__more').count() });
   const sales = await groupsFor();
   if (phone ? sales.shown > 3 || !sales.more : sales.shown !== 5 || sales.more) throw new Error(`${label}: Sales groups ${JSON.stringify(sales)}`);
+  const cutTabs = await page.locator('.standard-tabs__tab').evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().width > 0 && (e.scrollWidth > e.clientWidth + 1 || /…/.test(e.textContent))).map((e) => e.textContent.trim()));
+  if (cutTabs.length) throw new Error(`${label}: group labels cut off ${cutTabs.join(' | ')}`);
+  if (phone && !(await page.getByRole('tab', { name: lang === 'ar' ? 'الأعضاء' : 'Members', exact: true }).count())) throw new Error(`${label}: phone group labels are not the short ones`);
   const overflow = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth);
   if (overflow > 0) throw new Error(`${label}: workspace settings scroll sideways by ${overflow}`);
-  await page.locator('.settings-std button[aria-pressed]').nth(2).click();
-  await page.waitForFunction(() => document.querySelector('.settings-std button[aria-pressed="true"]')?.textContent?.match(/التقنية|Technical/));
+  await open(page, origin, width, lang, 'screen=team&workspace=technical&group=general');
   await page.locator('.standard-tabs').waitFor();
   const technical = await groupsFor();
   if (phone ? technical.shown > 3 : technical.shown !== 3 || technical.more) throw new Error(`${label}: Technical groups ${JSON.stringify(technical)}`);
-  const general = lang === 'ar' ? 'عام' : 'General';
-  if (!(await page.locator('.standard-tabs__list [role="tab"]', { hasText: general }).count())) await page.locator('.standard-tabs__more').click();
-  await page.getByRole('tab', { name: general, exact: true }).click();
   const link = page.locator('a[href="/settings/whatsapp?tab=lines&section=alerts"]');
   await link.waitFor();
+  if (!(await where(page)).includes('group=general')) throw new Error(`${label}: the shared address lost its group`);
   if (await page.getByText(lang === 'ar' ? 'من يُبلَّغ عند انقطاع خط واتساب' : 'Who is told when a WhatsApp line drops').count()) throw new Error(`${label}: line alerts drawn twice`);
   // The sections' own forms are older screens with their own follow-ups; this checks the frame around them.
-  const frame = await page.locator('.settings-std button[aria-pressed], .standard-tabs__list [role="tab"], .standard-tabs__more, .settings-std__link, .settings-std__side a')
-    .evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().width > 0).map((e) => ({ t: e.textContent.trim().slice(0, 30), w: e.getBoundingClientRect().width, h: e.getBoundingClientRect().height })));
+  const frame = await page.locator('.standard-tabs__list [role="tab"], .standard-tabs__more, .settings-std__link, .settings-std__side a, .standard-page-top a, .settings-std > a')
+    .evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().width > 0 && !e.closest('.standard-page-top__breadcrumb')).map((e) => ({ t: e.textContent.trim().slice(0, 30), w: e.getBoundingClientRect().width, h: e.getBoundingClientRect().height })));
   const small = frame.filter((c) => c.h < (phone ? 44 : 40) || (phone && c.w < 44));
   if (small.length) throw new Error(`${label}: workspace frame tap-size ${JSON.stringify(small.slice(0, 4))}`);
+  const mains = await page.locator('button[data-tone="main"]:visible, .bg-copper:visible').count();
+  if (mains > 1) throw new Error(`${label}: «عام» shows ${mains} main buttons`);
   done.push(`team frame tap-size (${frame.length})`);
   done.push('workspace groups, one home for line alerts');
   return done.join('; ');

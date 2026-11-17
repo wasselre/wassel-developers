@@ -50,8 +50,8 @@ export default function CoverageSection({ config }: SectionProps) {
   return (
     <>
       <p className="text-sm text-charcoal/60 mb-4">{isAr
-        ? 'جدول المناوبات (نطاقات كل دور ومهامها في تبويب الأدوار، واستثناءات كل شخص في تبويب الأعضاء) يحدد من يتولى كل مهمة ومتى؛ قواعد الخدمة تحدد المهل والمعايير وكل قاعدة تشير إلى مهمة. لا ساعات ثابتة في البرنامج.'
-        : 'The duty roster (each role’s blocks and duties in Roles, each person’s overrides in Members) says who holds which duty when; the service rules set deadlines and standards, each pointing to a duty. No hours are fixed in the code.'}</p>
+        ? 'جدول المناوبات (نطاقات كل دور ومهامها في قسم الأدوار (الأدوار والصلاحيات)، واستثناءات كل شخص في قسم الأعضاء (الأعضاء والفرق)) يحدد من يتولى كل مهمة ومتى؛ قواعد الخدمة تحدد المهل والمعايير وكل قاعدة تشير إلى مهمة. لا ساعات ثابتة في البرنامج.'
+        : 'The duty roster (each role’s blocks and duties under Roles and permissions, each person’s overrides under Members and teams) says who holds which duty when; the service rules set deadlines and standards, each pointing to a duty. No hours are fixed in the code.'}</p>
       {error && <p role="alert" className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 mb-4">{error}</p>}
       {notice && !error && <p role="status" className="text-sm text-copper mb-4">{notice}</p>}
       {!cov ? <p role="status" className="text-sm text-charcoal/50">{isAr ? 'جارٍ التحميل…' : 'Loading…'}</p> : (

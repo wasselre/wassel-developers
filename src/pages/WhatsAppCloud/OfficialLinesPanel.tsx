@@ -9,6 +9,7 @@ import { checkCloudLine, cloudCapability, loadCloudLines, saveCloudLine, type Cl
 import { LineButton, LineField, LineNotice, LinePanel, lineColors, lineInputClass, lineInputStyle } from '@/pages/Settings/components/WhatsAppLineControls';
 import { messagingLimitLabel, nameStatusLabel, qualityLabel } from './format';
 import OfficialSignupButton from './OfficialSignupButton';
+import { LineOwnerPicker } from '@/pages/Settings/components/WhatsAppSetupPanel';
 import OfficialReadinessCard from './OfficialReadinessCard';
 
 function emptyLine(existing: CloudLineDraft[]): CloudLineDraft {
@@ -25,10 +26,13 @@ function dateLabel(value: string, ar: boolean): string {
     .formatToParts(date).map((part) => part.type === 'literal' && part.value.includes(',') ? ' · ' : part.value).join('');
 }
 
-export default function OfficialLinesPanel() {
+/** `signup` false leaves out the Facebook sign-up button where the page already offers it (Settings → WhatsApp → «إضافة خط»). */
+export default function OfficialLinesPanel({ signup = true }: { signup?: boolean } = {}) {
   const ar = useAppStore((state) => state.language === 'ar');
   const canConnect = useHas('technical', 'connections.manage');
   const canCheckSignup = useHas('technical', 'whatsapp.official.connect');
+  // Official sales lines belong to a salesperson like any other line (BW-S7-6); the owner is chosen on the line's own card.
+  const canAssignOwner = useHas('sales', 'lines.assign');
   const capability = cloudCapability();
   const live = capability.inboundEnabled || capability.sendingEnabled;
   const [lines, setLines] = useState<CloudLineDraft[]>([]);
@@ -65,7 +69,7 @@ export default function OfficialLinesPanel() {
   return <section className="max-w-5xl min-w-0 space-y-4" dir={ar ? 'rtl' : 'ltr'} aria-label={ar ? 'خطوط واتساب الرسمية' : 'Official WhatsApp lines'}>
     <LinePanel title={t("Official lines on Meta's platform", 'الخطوط الرسمية على منصة ميتا')} hint={capability.signupEnabled ? t('Connect a new number with Facebook. A number linked to the cloud phone today must never be added here: moving it unlinks it from the cloud phone.', 'اربط رقماً جديداً عبر فيسبوك. لا يضاف هنا أي رقم مربوط بالهاتف السحابي اليوم، فنقله يفصله عن الهاتف السحابي.') : t("Official sign-up with Facebook opens after Meta's approval. A number linked to the cloud phone today must never be added here.", 'يفتح التسجيل الرسمي عبر فيسبوك بعد موافقة ميتا. لا يضاف هنا أي رقم مربوط بالهاتف السحابي اليوم.')}>
       <div className="space-y-4">
-        <OfficialSignupButton onConnected={() => void load()} />
+        {signup && <OfficialSignupButton onConnected={() => void load()} />}
         {!live && <LineNotice><ShieldAlert size={20} aria-hidden="true" className="inline-block align-middle me-2" />{t('Official lines are not switched on for your company yet. Lines can be prepared; checking with Meta, sending and receiving wait until they are.', 'الخطوط الرسمية ليست مفعّلة لشركتك بعد. يمكن تجهيز الخطوط، ويبقى التحقق مع ميتا والإرسال والاستقبال بانتظار تفعيلها.')}</LineNotice>}
         {error && <div className="space-y-3"><LineNotice tone="error" role="alert">{error}</LineNotice><LineButton onClick={() => void load()}>{t('Try loading again', 'إعادة التحميل')}</LineButton></div>}
         {notice && <LineNotice tone="success">{notice}</LineNotice>}
@@ -86,6 +90,7 @@ export default function OfficialLinesPanel() {
               <LineField label={t('WhatsApp account id', 'معرّف حساب واتساب')}><input dir="ltr" aria-label={t('WhatsApp account id', 'معرّف حساب واتساب')} inputMode="numeric" className={lineInputClass} style={lineInputStyle} value={line.waba_id} disabled={locked} onChange={(event) => change(index, { waba_id: event.target.value.replace(/\D/g, '') })} /></LineField>
               <fieldset className="md:col-span-2"><legend className="mb-2 text-base font-bold" style={{ color: lineColors.earth }}>{t('Used for', 'الاستخدام')}</legend><div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t('Used for', 'الاستخدام')}>{(['sales', 'operations'] as const).map((purpose) => <button key={purpose} type="button" role="radio" aria-checked={line.purpose === purpose} disabled={locked} onClick={() => change(index, { purpose })} className="min-h-11 rounded-xl border px-4 py-2 text-base font-bold" style={{ background: line.purpose === purpose ? lineColors.sand : lineColors.white, color: lineColors.earth, borderColor: line.purpose === purpose ? lineColors.copper : lineColors.border }}>{purpose === 'sales' ? t('Sales and customers', 'المبيعات والعملاء') : t('Internal operations', 'التواصل التشغيلي الداخلي')}</button>)}</div></fieldset>
             </div>}
+            {canAssignOwner && line.purpose === 'sales' && line.version > 0 && <LineOwnerPicker draft={line} ar={ar} onSaved={(owner) => change(index, { owner_user_id: owner })} />}
             {line.cloud?.checked_at && <dl className="mt-3 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 md:grid-cols-4"><div><dt className="font-bold">{t('Name review', 'مراجعة الاسم')}</dt><dd>{nameStatusLabel(line.cloud.name_status, ar)}</dd></div><div><dt className="font-bold">{t('Quality', 'الجودة')}</dt><dd>{qualityLabel(line.cloud.quality_rating, ar)}</dd></div><div><dt className="font-bold">{t('Daily limit', 'الحد اليومي')}</dt><dd>{messagingLimitLabel(line.cloud.messaging_limit, ar)}</dd></div><div><dt className="font-bold">{t('Checked', 'آخر تحقق')}</dt><dd><bdi>{dateLabel(line.cloud.checked_at, ar)}</bdi></dd></div></dl>}
             {canConnect && <div className="mt-4 flex flex-wrap gap-2">
               {!locked && <LineButton disabled={!!busy} onClick={() => save(index)}><Save size={20} aria-hidden="true" />{t('Save the line', 'حفظ الخط')}</LineButton>}

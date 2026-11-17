@@ -122,7 +122,7 @@ export function RoleSchedulePanel({ workspaceId, roleId, config }: { workspaceId
   if (!role) return null;
   return (
     <Panel title={isAr ? 'الجدول الافتراضي والمهام' : 'Default schedule and duties'}
-      hint={isAr ? 'أيام وساعات هذا الدور كل أسبوع ومهام كل نطاق: من يحمل الدور يتولى هذه المهام في هذه الأوقات، ما لم يُغيَّر له ذلك في تبويب الأعضاء. لا يوجد احتياطي: كل من يحمل المهمة مسؤول عنها. الإجازات والغياب تُطبَّق تلقائياً.'
+      hint={isAr ? 'أيام وساعات هذا الدور كل أسبوع ومهام كل نطاق: من يحمل الدور يتولى هذه المهام في هذه الأوقات، ما لم يُغيَّر له ذلك في قسم الأعضاء (الأعضاء والفرق). لا يوجد احتياطي: كل من يحمل المهمة مسؤول عنها. الإجازات والغياب تُطبَّق تلقائياً.'
         : 'The days and hours this role works every week and the duties of each block: everyone holding the role holds these duties then, unless Members changes it for them. There are no backups: everyone holding a duty is responsible for it. Holidays and absences still apply.'}
       actions={can ? <Button disabled={busy || problems.length > 0} onClick={() => void save('role_schedule_save', {
         role_id: roleId, coverage, level: 'primary',

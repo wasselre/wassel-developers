@@ -3,16 +3,12 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight, ChevronUp } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
-import { useAccessStore } from '@/lib/access/useAccess';
-import { useCanAccessPage } from '@/hooks/usePermission';
-import { canAccessPage } from '@/lib/permissions';
-import { serviceOn } from '@/lib/services';
 import { getSetupStatus } from '@/lib/setup/client';
 import { PageTop } from '@/components/ui/standard/PageTop';
 import { EmptyState } from '@/components/ui/standard/States';
 import { Num } from '@/components/ui/standard/Num';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
-import { visibleGroups, type SettingsItem } from './settingsHome';
+import { useSettingsGroups } from './useSettingsGroups';
 import '@/components/ui/standard/tokens.css';
 import './settings.css';
 
@@ -34,24 +30,25 @@ function useOpenSetupItems(canView: boolean): number | null {
  */
 export default function SettingsPage() {
   const { t } = useTranslation();
-  const { language, currentUserId, users, profiles, previewProfileId } = useAppStore();
+  const language = useAppStore((st) => st.language);
   const isAr = language === 'ar';
   const narrow = useNarrowScreen();
-
-  // Re-render once workspace access arrives: it decides which rows show.
-  useAccessStore((s) => s.me);
-  const loadAccess = useAccessStore((s) => s.load);
-  useEffect(() => { void loadAccess(); }, [loadAccess]);
-  useCanAccessPage('settings_plan');
-  const canSetup = useCanAccessPage('setup');
+  const { groups, canSetup } = useSettingsGroups();
   const openSetup = useOpenSetupItems(canSetup);
-  const canOpen = (item: SettingsItem) => (!item.service || serviceOn(item.service))
-    && (item.page === 'setup' ? canSetup : canAccessPage(currentUserId, users, profiles, item.page, previewProfileId));
-  const groups = visibleGroups(canOpen);
-  // «متقدم» opens by itself when it is all this person has, or when a link names it.
-  const onlyAdvanced = groups.length === 1 && groups[0]!.id === 'advanced';
+  // «متقدم» opens by itself when it is all this person has, when it holds two rows or fewer, or when a link names it.
+  const advancedRows = groups.find((g) => g.id === 'advanced')?.items.length ?? 0;
+  const onlyAdvanced = (groups.length === 1 && groups[0]!.id === 'advanced') || (advancedRows > 0 && advancedRows <= 2);
   const [advancedOpen, setAdvancedOpen] = useState(() => typeof window !== 'undefined' && window.location.hash === '#settings-advanced');
   const showAdvanced = advancedOpen || onlyAdvanced;
+  // A link to #settings-advanced (or the side list) lands on the group once it has drawn (UI-04).
+  const [jump, setJump] = useState<string | null>(() => (typeof window !== 'undefined' && window.location.hash.startsWith('#settings-') ? window.location.hash.slice(1) : null));
+  useEffect(() => {
+    if (!jump || !groups.length) return;
+    const el = document.getElementById(jump);
+    if (!el || typeof el.scrollIntoView !== 'function') return;
+    el.scrollIntoView({ block: 'start' });
+    setJump(null);
+  }, [jump, groups.length, showAdvanced]);
 
   const title = isAr ? 'الإعدادات' : 'Settings';
   return (
@@ -67,7 +64,7 @@ export default function SettingsPage() {
             <nav className="settings-std__side" aria-label={title}>
               <ol>
                 {groups.map((g) => (
-                  <li key={g.id}><a href={`#settings-${g.id}`} onClick={() => { if (g.id === 'advanced') setAdvancedOpen(true); }}>{isAr ? g.ar : g.en}</a></li>
+                  <li key={g.id}><a href={`#settings-${g.id}`} onClick={(event) => { event.preventDefault(); if (g.id === 'advanced') setAdvancedOpen(true); setJump(`settings-${g.id}`); }}>{isAr ? g.ar : g.en}</a></li>
                 ))}
               </ol>
             </nav>

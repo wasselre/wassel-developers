@@ -25,7 +25,7 @@
 /* Home: one card per group, one row per item. */
 .settings-std__group {
   background: var(--standard-white); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16);
-  padding: var(--standard-space-8) 0; min-width: 0; scroll-margin-top: var(--standard-space-16);
+  padding: var(--standard-space-8) 0; min-width: 0; scroll-margin-top: calc(var(--shell-bar-h, 64px) + var(--standard-space-16));
 }
 .settings-std__group-head {
   display: flex; align-items: center; justify-content: space-between; gap: var(--standard-space-12);
@@ -64,11 +64,11 @@
 .settings-std--phone .settings-std__hint { padding: 0 var(--standard-space-16) var(--standard-space-12); }
 .settings-std__count {
   display: inline-flex; align-items: center; min-height: 28px; padding: 0 var(--standard-space-12); border-radius: var(--standard-radius-chip);
-  background: var(--standard-sand); color: var(--standard-shade); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); flex-shrink: 0;
+  background: var(--standard-sand); color: var(--standard-shade); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); flex-shrink: 0; gap: var(--standard-space-4);
 }
 
 /* Sections inside one tab. */
-.settings-std__section { min-width: 0; scroll-margin-top: var(--standard-space-16); display: flex; flex-direction: column; gap: var(--standard-space-16); }
+.settings-std__section { min-width: 0; scroll-margin-top: calc(var(--shell-bar-h, 64px) + var(--standard-space-16)); display: flex; flex-direction: column; gap: var(--standard-space-16); }
 .settings-std__body > .settings-std__section + .settings-std__section { padding-top: var(--standard-space-8); }
 .settings-std__section-title { margin: 0; font-size: var(--standard-text-20); font-weight: var(--standard-weight-extra-bold); color: var(--standard-shade); }
 .settings-std__empty {

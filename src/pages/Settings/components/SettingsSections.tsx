@@ -32,10 +32,20 @@ export default function SettingsSections({ label, sections, focus }: { label: st
     if (!focus) return;
     const el = document.getElementById(`settings-section-${focus}`);
     if (!el || typeof el.scrollIntoView !== 'function') return;
-    el.scrollIntoView({ block: 'start' });
-    // Sections above may still be loading and grow; land on it again once they have drawn.
-    const again = window.setTimeout(() => el.scrollIntoView({ block: 'start' }), 600);
-    return () => window.clearTimeout(again);
+    const land = () => el.scrollIntoView({ block: 'start' });
+    land();
+    // Sections above may still be loading and grow: land on it again while the layout settles, for at most 3 seconds,
+    // and stop as soon as the person scrolls or taps themselves (BW F1).
+    const body = el.parentElement;
+    const observer = typeof ResizeObserver !== 'undefined' && body ? new ResizeObserver(() => land()) : null;
+    if (observer && body) observer.observe(body);
+    const stop = () => { observer?.disconnect(); window.removeEventListener('wheel', stop); window.removeEventListener('touchstart', stop); window.removeEventListener('keydown', stop); window.removeEventListener('pointerdown', stop); };
+    window.addEventListener('wheel', stop, { passive: true });
+    window.addEventListener('touchstart', stop, { passive: true });
+    window.addEventListener('keydown', stop);
+    window.addEventListener('pointerdown', stop);
+    const done = window.setTimeout(stop, 3000);
+    return () => { window.clearTimeout(done); stop(); };
   }, [focus]);
   if (!shown.length) return null;
   const side = !narrow && shown.length > 1;

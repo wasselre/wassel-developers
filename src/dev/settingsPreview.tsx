@@ -6,7 +6,8 @@
  *   ?wa=all|sales|alerts      who is looking at WhatsApp: everything; templates, tags, broadcasts and the assistant;
  *                             line alerts only
  *   ?tab=…&section=…          the address inside the WhatsApp page (old ids such as ?tab=add-line are rewritten)
- *   ?screen=team              Team and access → Workspaces: Sales, Marketing and Technical, each answered in memory
+ *   ?screen=team[&workspace=sales&group=roles]   Team & access → Workspaces (the list, or one workspace's page)
+ *                            : Sales, Marketing and Technical, each answered in memory
  *                             (sections that read other services show their own failure; the groups are what is checked)
  * The screens sit in the app's frame classes. WhatsApp's panels are stand-ins; the tab list, sections, permissions
  * and old-link rewriting are the page's own (whatsappTabs, WHATSAPP_TAB_ALIASES). Nothing reaches any network.
@@ -21,7 +22,7 @@ import { useAccessStore } from '@/lib/access/useAccess';
 import type { Profile, User } from '@/types';
 import SettingsPage from '@/pages/Settings/SettingsPage';
 import SettingsTabsShell from '@/pages/Settings/components/SettingsTabsShell';
-import WorkspacesSettings from '@/pages/Settings/Workspaces/WorkspacesSettings';
+import TeamAccessPage from '@/pages/Settings/TeamAccessPage';
 import { installAccessPreviewRpc } from '@/lib/access/client';
 import type { MyAccess, WorkspaceConfig, WorkspaceKind } from '@/lib/access/types';
 import { WHATSAPP_TAB_ALIASES, WHATSAPP_TITLE, whatsappTabs, type WhatsAppAccess, type WhatsAppPanel } from '@/pages/Settings/WhatsAppSettingsPage';
@@ -116,8 +117,8 @@ function Where() {
 
 const screen = params.get('screen') ?? 'home';
 const inner = new URLSearchParams();
-for (const key of ['tab', 'section']) { const v = params.get(key); if (v) inner.set(key, v); }
-const start = screen === 'whatsapp' ? `/settings/whatsapp${inner.size ? `?${inner}` : ''}` : screen === 'team' ? '/settings/team' : '/settings';
+for (const key of ['tab', 'section', 'workspace', 'group']) { const v = params.get(key); if (v) inner.set(key, v); }
+const start = screen === 'whatsapp' ? `/settings/whatsapp${inner.size ? `?${inner}` : ''}` : screen === 'team' ? `/settings/team${inner.size ? `?${inner}` : ''}` : '/settings';
 
 function Preview() {
   return (
@@ -132,7 +133,7 @@ function Preview() {
                 <SettingsTabsShell titleAr={WHATSAPP_TITLE.ar} titleEn={WHATSAPP_TITLE.en} descAr={WHATSAPP_TITLE.descAr} descEn={WHATSAPP_TITLE.descEn}
                   aliases={WHATSAPP_TAB_ALIASES} tabs={whatsappTabs(can, (id) => <StandIn id={id} />)} />
               } />
-              <Route path="/settings/team" element={<WorkspacesSettings />} />
+              <Route path="/settings/team" element={<TeamAccessPage />} />
               <Route path="*" element={<p>{ar ? 'صفحة أخرى' : 'Another page'}</p>} />
             </Routes>
           </main>

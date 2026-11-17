@@ -54,6 +54,7 @@ import { isRetiredModel, isWorkspaceHiddenModel } from '@/lib/featureFlags';
 import type { ComponentType } from 'react';
 import type { LucideProps } from 'lucide-react';
 import { useAccessStore } from '@/lib/access/useAccess';
+import { useSettingsGroups } from '@/pages/Settings/useSettingsGroups';
 import { isPortalAccount } from '@/lib/propertyManagement/portalAccount';
 
 const ICON_MAP: Record<string, ComponentType<LucideProps>> = {
@@ -107,6 +108,8 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
   const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
+  // «الإعدادات» is offered only when at least one settings page is open to this person (UI-08).
+  const { groups: settingsGroups } = useSettingsGroups();
   // Narrow selectors: the Sidebar is ALWAYS mounted, so a whole-store
   // `useAppStore()` made it re-filter + re-sort the model tree on every store
   // write app-wide (a WhatsApp message, a record edit). Now it re-renders only
@@ -425,7 +428,7 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
               ))}
 
           {/* Settings */}
-          {!railCollapsed && (
+          {!railCollapsed && settingsGroups.length > 0 && (
             <div className="pt-5 pb-2 px-3">
               <span className="text-[0.6875rem] font-bold text-charcoal/30 uppercase tracking-widest">
                 {isAr ? 'النظام' : 'System'}
@@ -433,7 +436,7 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
             </div>
           )}
 
-          {(() => {
+          {settingsGroups.length > 0 && (() => {
             const p = location.pathname;
             const isSettingsActive = p.startsWith('/settings') || p.startsWith('/builder') || p.startsWith('/workflow');
             const settingsLabel = isAr ? 'الإعدادات' : 'Settings';

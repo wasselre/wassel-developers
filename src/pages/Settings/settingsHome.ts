@@ -24,7 +24,7 @@ export interface SettingsGroup {
 
 export const SETTINGS_GROUPS: SettingsGroup[] = [
   { id: 'company', ar: 'الشركة', en: 'Company' },
-  { id: 'team', ar: 'الفريق والصلاحيات', en: 'Team and access' },
+  { id: 'team', ar: 'الفريق والصلاحيات', en: 'Team & access' },
   { id: 'channels', ar: 'واتساب والاتصال', en: 'WhatsApp and calling' },
   { id: 'ai', ar: 'الذكاء الاصطناعي والملفات', en: 'AI and files' },
   { id: 'site', ar: 'الموقع والتسويق', en: 'Website and marketing' },
@@ -57,7 +57,7 @@ export const CARDS: SettingsItem[] = [
   { ar: 'دليل البدء', en: 'Get started', icon: ListChecks, route: '/setup', page: 'setup', group: 'company',
     descAr: 'ما بقي لتجهيز مساحات العمل', descEn: 'What is left to get the workspaces ready' },
 
-  { ar: 'الفريق والصلاحيات', en: 'Team and access', icon: Users, route: '/settings/team', page: 'settings_team', group: 'team',
+  { ar: 'الفريق والصلاحيات', en: 'Team & access', icon: Users, route: '/settings/team', page: 'settings_team', group: 'team',
     descAr: 'الأشخاص، وأعضاء كل مساحة عمل وأدوارهم وما يرونه', descEn: "People, and each workspace's members, roles and what they see" },
   { ar: 'سجل المراجعة', en: 'Audit log', icon: ScrollText, route: '/settings/audit-log', page: 'settings_audit_log', group: 'team',
     descAr: 'كل تغيير على الأشخاص والأدوار والإعدادات', descEn: 'Every change to people, roles and settings' },

@@ -6,7 +6,7 @@ import { useFrameDrawsTitle } from '@/components/layout/WorkspaceFrame';
 import '@/pages/Settings/settings.css';
 /**
  * Sales → Settings is the Sales workspace's own settings — the same screen as
- * Settings → Team and access → Workspaces → Sales — for Sales managers who are not system
+ * Settings → Team & access → Workspaces → Sales — for Sales managers who are not system
  * administrators. The legacy page (team list, daily limits, project interest,
  * timings) moved there on 2026-10-11 (migration 20261011090000).
  */
@@ -21,7 +21,7 @@ export default function SalesSettingsPage() {
       <p className="settings-std__desc" style={{ margin: '4px 0 12px' }}>{isAr ? 'إعدادات المساعد في مكان واحد: الإعدادات ← واتساب ← مساعد واتساب.' : 'The assistant\'s settings are in one place: Settings → WhatsApp → WhatsApp assistant.'}</p>
       <Link className="settings-std__link" to="/settings/whatsapp?tab=ai">{isAr ? 'فتح إعدادات المساعد' : 'Open the assistant settings'}</Link>
     </section></div>;
-    return <div className="app-settings"><div className="app-work-heading"><div>{!frameDrawsTitle && <><p className="app-eyebrow">{isAr ? 'مساحة المبيعات' : 'SALES WORKSPACE'}</p><h2>{isAr ? 'إعدادات المبيعات' : 'Sales settings'}</h2></>}<p>{isAr ? 'الأعضاء والأدوار والمهام والدوام والبيع، في خمس مجموعات — نفس إعدادات الإعدادات ← الفريق والصلاحيات ← مساحات العمل ← المبيعات.' : 'Members, roles, tasks and hours, and selling, in five groups — the same settings as Settings → Team and access → Workspaces → Sales.'}</p></div></div>
+    return <div className="app-settings"><div className="app-work-heading"><div>{!frameDrawsTitle && <><p className="app-eyebrow">{isAr ? 'مساحة المبيعات' : 'SALES WORKSPACE'}</p><h2>{isAr ? 'إعدادات المبيعات' : 'Sales settings'}</h2></>}<p>{isAr ? 'الأعضاء والأدوار والمهام والدوام والبيع، في خمس مجموعات — نفس إعدادات الإعدادات ← الفريق والصلاحيات ← مساحات العمل ← المبيعات.' : 'Members, roles, tasks and hours, and selling, in five groups — the same settings as Settings → Team & access → Workspaces → Sales.'}</p></div></div>
   <WorkspacesSettings only="sales" />
   </div>;
 }

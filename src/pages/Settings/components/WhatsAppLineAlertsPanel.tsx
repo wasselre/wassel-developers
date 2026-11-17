@@ -66,7 +66,7 @@ export default function WhatsAppLineAlertsPanel({ api = lineAlertsApi }: { api?:
         </Field>
         <p className="text-xs text-charcoal/50 mt-1">{t('A restart takes moments, so a short wait keeps it silent. Automated messages stop at once either way.', 'إعادة التشغيل تستغرق لحظات، والانتظار القصير يمنع تنبيهاً بلا داعٍ. الرسائل الآلية تتوقف فوراً في كل الأحوال.')}</p>
       </div>
-      <Button disabled={busy} onClick={() => void save()}><Save size={15} />{t('Save', 'حفظ')}</Button>
+      <Button tone="secondary" disabled={busy} onClick={() => void save()}><Save size={15} />{t('Save', 'حفظ')}</Button>
     </Panel>
   </div>;
 }

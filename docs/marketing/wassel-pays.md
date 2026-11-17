@@ -213,3 +213,122 @@ The UI translates these into plain Arabic and English; unknown codes get a non-r
   the migration through the reviewed release process; and obtain Google Ads API **Basic** access suitable for
   BillingSetup (Explorer excludes billing). Confirm the unresolved billing-switch behavior with Google before relying
   on it.
+
+---
+
+# Wassel pays for LinkedIn ads (B14 LinkedIn, B24)
+
+A switched-off capability for a client's own LinkedIn ad account. The client keeps the account; Wassel's member
+becomes its billing admin, so LinkedIn bills Wassel, and the client's wallet is held before any campaign turns on.
+It mirrors the Google flow above, step for step, and follows the LinkedIn contracts in
+[platforms/linkedin.md](platforms/linkedin.md) section 10 ("Ads writes"). Built with fakes only; **no live LinkedIn
+call, account or deployment has been verified.**
+
+## Hard release preconditions for `wasselBillingEnabled`
+
+**`config/linkedin-ads-wassel-pays.json` `wasselBillingEnabled` must not go on until all of these are true:**
+
+1. **Invoicing or an owner decision on card billing.** LinkedIn's monthly invoicing needs the ad accounts in
+   Wassel's Business Manager to have "spent at least $3,000 on LinkedIn Ads in two consecutive months during the
+   last year" (USD 3,000 a month for 2 consecutive months; [a421456](https://www.linkedin.com/help/lms/answer/a421456)),
+   or a Business Manager that already has invoicing; new applicants go through LinkedIn support or sales. Until
+   then LinkedIn charges the billing admin's card. The owner either has invoicing approved for Wassel's Business
+   Manager, or decides in writing that Wassel's card carries every client's spend until invoicing.
+2. **An outside-spend check on a schedule, or an account-level cap.** The turn-on refusal and the "Update numbers"
+   check below are manual. Before Wassel pays, either a reviewed scheduled job runs the outside-spend check and
+   pause for every Wassel-paid account, or an account-level total budget capped to the open holds is in place.
+   Neither is built: LinkedIn documents no account-level budget field among those read, and there is deliberately
+   no scheduler.
+3. **The day-30 purge keeps only the accounting link.** The chosen-account row is deleted with the LinkedIn sign-in
+   by the 30-day connection purge (cascade); holds, spend and campaign ids stay. The purge itself must also delete
+   identifying LinkedIn connection data on day 30 even while a hold is open (the same requirement as Google's
+   precondition 3).
+4. **LinkedIn has answered L3** (`Docs/build-plans/platform-applications.md` 8.7): whether Wassel's member may be
+   billing admin on ad accounts clients own, paying by card until invoicing; whether the role can be granted by API;
+   and whether invoicing is available for a Saudi billing region in SAR.
+5. **Owner inputs:** Wassel's billing-admin member (`APP_LINKEDIN_ADS_BILLING_ADMIN_PERSON`, `urn:li:person:…`, and
+   the display name clients search for, `APP_LINKEDIN_ADS_BILLING_ADMIN_NAME`); that member's 60-day access token with
+   `rw_ads` and `r_ads_reporting` (`APP_LINKEDIN_ADS_WASSEL_ACCESS_TOKEN`, renewed by hand: LinkedIn offers
+   programmatic refresh only to "a limited set of partners"); the payment method that member enters after each
+   billing-admin change; approval of the fee notice's LinkedIn wording and VAT treatment; LinkedIn Advertising API
+   access (Development tier covers 5 ad accounts; Standard beyond); who pays outside spend that already happened.
+
+These preconditions are not implemented by this release. Enabling the billing switch is a separately reviewed
+capability change.
+
+## Flow
+
+1. **Connect with the ads scopes.** While LinkedIn ads is on, the LinkedIn sign-in also asks for `rw_ads` and
+   `r_ads_reporting`. A Page connection made earlier has neither, and LinkedIn invalidates old tokens when the scope
+   set changes, so **existing Page connections must reconnect**; Connections says "Reconnect LinkedIn" until they do.
+2. **Choose the ad account (B24 step 1).** `/m/connections` lists the member's ad accounts live
+   (`adAccountUsers?q=authenticatedUser`, then each `adAccounts/{id}`). Only an `ACTIVE`, non-test, SAR account on
+   which the member's role can write (billing admin, account, campaign or creative manager) can be chosen
+   (`marketing.connections_manage`). `app_linkedin_ads_account_choose` stores it and refuses to move to another
+   account while a LinkedIn hold is open (`campaigns_active`).
+3. **Make Wassel billing admin (B24 step 2).** The screen walks the client through LinkedIn's own Campaign Manager:
+   Account settings → Manage access; add Wassel's member as Account manager (LinkedIn requires that first); change
+   its role to Billing admin. LinkedIn then puts the account on billing hold until Wassel enters payment details.
+   **Check again** (`ads.linkedin_billing_admin`) reads `adAccountUsers?q=accounts` with the client's token and
+   `servingStatuses`, and records `wassel`, `not_wassel` or `unreadable` (`app_linkedin_ads_billing_admin_record`).
+   Wassel never writes `adAccountUsers`: no API for this step is documented.
+4. **Create paused.** `POST /api/linkedin-ads` `create_paused` (`campaigns.push`) takes the Wassel campaign, a
+   two-decimal lifetime budget, start and end (Riyadh wall time, sent as epoch ms), language (Arabic or English),
+   1–10 locations from the LinkedIn typeahead and a Page post link. It creates an ACTIVE campaign group whose total
+   budget is the cap, a DRAFT campaign with the same total budget and lifetime pacing, and a DRAFT creative
+   sponsoring the post. Each step is checkpointed first (`app_ad_platform_objects`); an unclear answer is never
+   resent. The form shows LinkedIn's anti-discrimination notice with its link.
+5. **Accept the fee.** The same fee notice as Google, route `linkedin` (`/api/ads-fee-notice?route=linkedin`, served
+   for LinkedIn only while LinkedIn campaigns are on), naming LinkedIn and Wassel as billing admin.
+6. **Turn on** (`campaigns.activate`), in order: fee switch and current acceptance; `wasselBillingEnabled`; a fresh
+   billing-admin read that says Wassel, with no stop and no `BILLING_HOLD`; the chosen account matches; no outside
+   spend; then the wallet hold of budget × (1 + fee) with `payer: 'wassel'`; then the creative's `intendedStatus`
+   and the campaign's `status` go `ACTIVE`. A definite refusal restores `PAUSED` and cancels the hold
+   (`enable_refused`); an unclear answer keeps the hold and `enable_unclear` (`enable_unconfirmed`), and **Check at
+   LinkedIn** (`recheck`) releases it only after three hours with zero reported cost, as for Google.
+7. **Outside spend.** Before turn-on, on **Update numbers** and on end-early, `adAnalytics` by account
+   (`pivot=CAMPAIGN`, daily, UTC) finds cost on campaigns not in Wassel's registry over the last 30 UTC days,
+   starting no earlier than when Wassel was first read back as billing admin. Turn-on refuses with `outside_spend`;
+   sync pauses those campaigns with Wassel's token and writes `app_linkedin_ads_outside_spend_events` (name, cost,
+   window, clear date, pause outcome). An unreadable report fails closed.
+8. **Settle, pause, end.** Sync reads the campaign's daily `costInLocalCurrency`, upserts `app_ad_insights_daily`,
+   settles through `recordDailySpend` (over budget pauses the campaign) and `closeDueHolds`. **End and return unused
+   money** pauses, marks the early-close request, settles now, and leaves the hold for `app_ad_hold_close`, which
+   this release's migration lets LinkedIn use like Google: after 24 hours the cost is read again and the remainder
+   released; the campaign then reads `ENDED`.
+9. **Wassel-only pause helper.** When the client's token is gone, Wassel's own billing-admin token may read campaign
+   status and reports and send only `{"patch":{"$set":{"status":"PAUSED"}}}`, on an account where Wassel was read
+   back as billing admin (`permitsLinkedinWasselFallback`). It never creates or turns anything on.
+10. **Stop Wassel paying** (`ads.linkedin_billing_admin`, confirmed): pauses every Wassel campaign and every outside
+    campaign with spend, records a sticky `stop_requested` (no later check clears it), and tells the client to remove
+    Wassel as billing admin in Campaign Manager. Unconfirmed pauses are listed.
+
+## Switches and environment
+
+All default to off. An off route answers 503 before sign-in, any database read or any LinkedIn call, and the
+screens render nothing.
+
+| Setting | Effect |
+| --- | --- |
+| `config/linkedin-ads-wassel-pays.json` `campaignsEnabled` + `config/ad-platforms.json` `linkedin.adsEnabled` + `APP_LINKEDIN_ENABLED=true` + `APP_LINKEDIN_ADS_CAMPAIGNS_ENABLED=true` | `/api/linkedin-ads`, the ads scopes, "Your LinkedIn campaigns", create/pause/end/sync, the `linkedin` fee route. |
+| `billingAdminGuideEnabled` + a valid `APP_LINKEDIN_ADS_BILLING_ADMIN_PERSON` | The B24 screen, account choice and "Check again". |
+| `wasselBillingEnabled` + `APP_LINKEDIN_ADS_BILLING_ENABLED=true` | Turn-on with the hold, the Wassel-token pause, stop paying. **Off until the preconditions above hold.** |
+| `APP_LINKEDIN_ADS_WASSEL_ACCESS_TOKEN` | Wassel's billing-admin member token; secret, never logged or returned. |
+| `APP_LINKEDIN_ADS_BILLING_ADMIN_NAME` | Display name shown in the B24 steps. |
+| `config/ads-fee-notice.json` `enabled`; `config/ads-billing.json` + `APP_ADS_HOLDS_ENABLED` | As for Google. |
+| `config/social-connect.json` `linkedin.enabled`, `APP_CONNECT_ENABLED`, `APP_LINKEDIN_CLIENT_ID/SECRET` | The LinkedIn sign-in itself (unchanged). |
+
+Permissions: `campaigns.view`, `campaigns.push`, `campaigns.activate`, `ads.fee_notice_accept` (as Google),
+`marketing.connections_manage` (choose the ad account), and the new `ads.linkedin_billing_admin` (check and stop),
+seeded by migration `20261117300000_linkedin_wassel_pays.sql` to the roles that manage connections. The route also
+requires the `paid_ads` module. **The migration is not applied.** TEST's ledger is already past this number, so it
+will apply out of order there (warning only).
+
+## Refusal codes (LinkedIn-specific)
+
+`linkedin_campaigns_disabled`, `billing_admin_guide_disabled`, `billing_admin_not_configured`,
+`billing_admin_unavailable`, `account_not_connected`, `reconnect_for_ads`, `currency_not_sar`,
+`account_not_active`, `test_account`, `account_not_listed`, `campaigns_active`, `wassel_not_billing_admin`,
+`billing_hold`, `billing_stop_requested`, `outside_spend`, `outside_spend_unavailable`,
+`outside_spend_log_unavailable`, `post_required`, `linkedin_unavailable`, plus the shared hold, wallet, request,
+permission and module codes listed for Google. The screens translate every code into plain Arabic and English.

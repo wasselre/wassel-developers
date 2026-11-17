@@ -1176,7 +1176,8 @@ export const modulesConfig = {
         "/api/google-ads",
         "/api/ads-fee-notice",
         "/api/tiktok-ads",
-        "/api/snapchat-ads"
+        "/api/snapchat-ads",
+        "/api/linkedin-ads"
       ],
       "permissionPrefixes": [
         {
@@ -1195,7 +1196,8 @@ export const modulesConfig = {
         "config/meta-ads.json",
         "config/google-ads-wassel-pays.json",
         "config/ads-fee-notice.json",
-        "config/tiktok-snapchat-ads.json"
+        "config/tiktok-snapchat-ads.json",
+        "config/linkedin-ads-wassel-pays.json"
       ],
       "workerLanes": [
         "metaAdLoop",

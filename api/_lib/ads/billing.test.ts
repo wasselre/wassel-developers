@@ -268,6 +268,19 @@ describe('daily settlement', () => {
     expect(f.updates).toEqual([]);
   });
 
+  it('syncs a due LinkedIn early-close hold before closing it and marks the LinkedIn campaign ENDED', async () => {
+    const linkedin = { id: 'linkedin-hold', platform: 'linkedin', campaign_ref: 'campaign-linkedin', external_campaign_id: '360035215', opened_at: '2026-11-01T00:00:00Z', status: 'open' };
+    const f = fake({ list: [linkedin], responses: { app_ad_hold_close: { ok: true, released_sar: 40 } } });
+    const syncLinkedinHold = vi.fn(async () => []);
+    const syncGoogleHold = vi.fn(async () => []);
+    const now = Date.parse('2026-11-20T00:00:00Z');
+    await expect(closeDueHolds(f.client, now, true, { syncGoogleHold, syncLinkedinHold })).resolves.toEqual([{ holdId: 'linkedin-hold', ok: true }]);
+    expect(syncLinkedinHold).toHaveBeenCalledWith(f.client, linkedin, now);
+    expect(syncGoogleHold).not.toHaveBeenCalled();
+    expect(syncLinkedinHold.mock.invocationCallOrder[0]).toBeLessThan(f.rpc.mock.invocationCallOrder[0]!);
+    expect(f.updates).toEqual([{ table: 'app_ad_platform_objects', value: { status: 'ENDED' } }]);
+  });
+
   it('keeps an unbound Google hold open without syncing or closing it', async () => {
     const google = { id: 'google-hold', platform: 'google_ads', campaign_ref: 'campaign-google', external_campaign_id: null, opened_at: '2026-11-01T00:00:00Z', status: 'open' };
     const f = fake({ list: [google] });

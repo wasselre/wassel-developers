@@ -63,8 +63,11 @@
 .pa-filters select { min-height: 36px; max-width: 220px; }
 .pa-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .pa-actions .app-muted { white-space: normal; min-width: 0; flex-basis: 100%; overflow-wrap: anywhere; }
-.google-campaigns .pa-actions { min-width: 0; }
-.google-campaigns .pa-actions .app-btn { white-space: normal; max-width: 100%; }
+.google-campaigns .pa-actions, .linkedin-campaigns .pa-actions { min-width: 0; }
+.google-campaigns .pa-actions .app-btn, .linkedin-campaigns .pa-actions .app-btn { white-space: normal; max-width: 100%; }
+.pa-location-results, .pa-location-chosen { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; padding: 0; list-style: none; }
+.pa-location-chosen li { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 999px; background: var(--sand); }
+.pa-location-results .app-btn, .pa-location-chosen .app-btn { min-height: 44px; }
 .pa-status-note { display: block; margin-top: 4px; font-size: 12px; white-space: normal; min-width: 0; }
 .pa-issue { color: #a34d57; font-size: 12px; }
 .pa-local { margin-top: 18px; display: grid; gap: 8px; }

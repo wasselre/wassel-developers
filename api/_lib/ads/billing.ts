@@ -3,6 +3,7 @@ import { AuthError } from '../auth.js';
 import { assertPreflight, type PreflightSubject } from '../marketingCompliance/assertPreflight.js';
 import { adsHoldsEnabled, adsSettlementEnabled } from '../../../src/lib/isolation/adsBilling.js';
 import { googleCampaignsEnabled } from '../../../src/lib/isolation/googleAdsWasselPays.js';
+import { linkedinWasselBillingEnabled } from '../../../src/lib/isolation/linkedinAdsWasselPays.js';
 import { readManagedMetaRegistry } from '../meta/managed.js';
 import type { AdsAdapterPlatform, AdsMutationResult } from './adapters/types.js';
 
@@ -135,12 +136,14 @@ async function existingHold(client: BillingClient, platform: AdsAdapterPlatform,
 
 /** A hold is never opened where this deployment cannot settle the platform's daily spend. */
 function settledPlatform(platform: AdsAdapterPlatform): boolean {
-  return platform === 'meta' || (platform === 'google_ads' && googleCampaignsEnabled());
+  return platform === 'meta' || (platform === 'google_ads' && googleCampaignsEnabled())
+    || (platform === 'linkedin' && linkedinWasselBillingEnabled());
 }
 
 /**
- * A client-owned account normally pays the platform itself. `payer: 'wassel'` is the reviewed Google exception:
- * Wassel's live approved payments account pays, so its budget is held even though the customer is client-owned.
+ * A client-owned account normally pays the platform itself. `payer: 'wassel'` is the reviewed Google and LinkedIn
+ * exception: Wassel's live approved payments account (Google) or billing-admin member (LinkedIn) pays, so the budget
+ * is held even though the account is client-owned.
  */
 async function holdNeeded(client: BillingClient, input: ActivationBillingInput): Promise<boolean> {
   const mode = input.connectionMode ?? await metaConnectionMode(client);
@@ -265,19 +268,20 @@ interface DueHold {
 
 export interface CloseDueDependencies {
   syncGoogleHold?: (client: BillingClient, hold: DueHold & { external_campaign_id: string }, now: number) => Promise<unknown>;
+  syncLinkedinHold?: (client: BillingClient, hold: DueHold & { external_campaign_id: string }, now: number) => Promise<unknown>;
 }
 
 async function markGoogleEnded(client: BillingClient, hold: DueHold): Promise<void> {
   if (!hold.external_campaign_id) throw new AdsBillingError(503, 'campaign_unavailable', 'تعذر تحديد الحملة المنتهية لحفظ حالتها.');
   const { data, error } = await client.from('app_ad_platform_objects').update({ status: 'ENDED' })
-    .eq('platform', 'google_ads').eq('kind', 'campaign').eq('campaign_ref', hold.campaign_ref)
+    .eq('platform', hold.platform).eq('kind', 'campaign').eq('campaign_ref', hold.campaign_ref)
     .eq('external_id', hold.external_campaign_id).select('request_key').maybeSingle();
   if (error || !data) throw new AdsBillingError(503, 'campaign_unavailable', 'أُغلق الحجز، لكن تعذر حفظ انتهاء الحملة. أعد المزامنة.');
 }
 
 /**
- * Final settlement releases normal holds three days after their end and Google early-close holds after 24 hours.
- * Google cost is synchronized again immediately before closing; one failure never stops the other holds.
+ * Final settlement releases normal holds three days after their end and Google or LinkedIn early-close holds after
+ * 24 hours. Their cost is synchronized again immediately before closing; one failure never stops the other holds.
  */
 export async function closeDueHolds(client: BillingClient, now = Date.now(), enabled = adsSettlementEnabled(), dependencies: CloseDueDependencies = {}): Promise<Array<{ holdId: string; ok: boolean; reason?: string }>> {
   if (!enabled) return [];
@@ -303,8 +307,19 @@ export async function closeDueHolds(client: BillingClient, now = Date.now(), ena
         });
         await sync(client, googleHold, now);
       }
+      if (hold.platform === 'linkedin') {
+        if (!hold.external_campaign_id) throw new AdsBillingError(503, 'campaign_binding_required', 'تعذر تحديد حملة لينكدإن قبل التسوية النهائية.');
+        const linkedinHold = { ...hold, external_campaign_id: hold.external_campaign_id };
+        const sync = dependencies.syncLinkedinHold ?? (async (syncClient: BillingClient, syncHoldRow: DueHold & { external_campaign_id: string }, at: number) => {
+          const { syncLinkedinHold } = await import('../linkedinAds/spendSync.js');
+          return syncLinkedinHold(syncClient as SupabaseClient, 'server', syncHoldRow, {
+            now: () => at, fromHoldStart: true, close: async () => [],
+          });
+        });
+        await sync(client, linkedinHold, now);
+      }
       const closed = await closeHold(client, holdId);
-      if (closed.ok === true && hold.platform === 'google_ads') await markGoogleEnded(client, hold);
+      if (closed.ok === true && (hold.platform === 'google_ads' || hold.platform === 'linkedin')) await markGoogleEnded(client, hold);
       results.push({ holdId, ok: closed.ok === true, ...(closed.reason ? { reason: String(closed.reason) } : {}) });
     } catch (e) {
       results.push({ holdId, ok: false, reason: e instanceof AdsBillingError ? e.code : e instanceof Error && 'code' in e ? String(e.code) : 'close_failed' });

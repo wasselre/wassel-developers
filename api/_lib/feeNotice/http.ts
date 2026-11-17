@@ -4,6 +4,7 @@ import { requirePermission, type Need } from '../workspaceAccess.js';
 import { getServiceSupabase } from '../supabaseServer.js';
 import { adsFeeNoticeCapability, adsFeeNoticeEnabled, type AdFeeRoute } from '../../../src/lib/isolation/adsFeeNotice.js';
 import { requireModule } from '../modules.js';
+import { linkedinCampaignsEnabled } from '../../../src/lib/isolation/linkedinAdsWasselPays.js';
 import { moduleRefusalMessage } from '../connect/modules.js';
 
 const VIEW: Need[] = [['marketing', 'campaigns.view'], ['marketing', 'ads.fee_notice_accept']];
@@ -48,6 +49,7 @@ const defaults = {
   authorize: (req: Request, needs: Need[]) => requirePermission(req, needs),
   module: () => requireModule('paid_ads'),
   database: getServiceSupabase,
+  linkedin: () => linkedinCampaignsEnabled(),
 };
 
 export async function feeNoticeHttp(req: Request, dependencies: Partial<typeof defaults> = {}): Promise<Response> {
@@ -59,7 +61,8 @@ export async function feeNoticeHttp(req: Request, dependencies: Partial<typeof d
     const url = new URL(req.url);
     const body = req.method === 'POST' ? await parseBody(req) : null;
     const route = req.method === 'GET' ? url.searchParams.get('route') : body?.route;
-    if (route !== 'google_ads') throw new FeeNoticeError(400, 'invalid_route');
+    // LinkedIn's notice is offered only while LinkedIn campaigns are on (B14 LinkedIn).
+    if (route !== 'google_ads' && !(route === 'linkedin' && deps.linkedin())) throw new FeeNoticeError(400, 'invalid_route');
     if (req.method === 'GET' && ([...url.searchParams.keys()].some(key => key !== 'route') || url.searchParams.getAll('route').length !== 1)) {
       throw new FeeNoticeError(400, 'invalid_request');
     }

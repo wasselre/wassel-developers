@@ -11,6 +11,7 @@ import {
   type SocialConnectCapability,
 } from '../../../src/lib/isolation/socialConnect.js';
 import type { AccountKind, Health } from '../../../src/lib/socialConnections/types.js';
+import { LINKEDIN_ADS_SCOPES, linkedinCampaignsEnabled } from '../../../src/lib/isolation/linkedinAdsWasselPays.js';
 import { deriveConnectCodeVerifier, type ConnectStatePayload } from './state.js';
 import {
   discoverMetaAccounts,
@@ -71,7 +72,12 @@ export const CONNECT_PLATFORM_DEFINITIONS: Record<ConnectPlatform, ConnectPlatfo
   linkedin: {
     authorizeEndpoint: 'https://www.linkedin.com/oauth/v2/authorization',
     tokenEndpoint: 'https://www.linkedin.com/oauth/v2/accessToken',
-    scopes: ['r_basicprofile', 'rw_organization_admin', 'r_organization_social', 'r_organization_social_feed', 'w_organization_social'],
+    // B14: the Advertising scopes are asked for only while LinkedIn ads is on, so a Page-only company never sees
+    // them. LinkedIn invalidates earlier tokens when the scope set changes, so existing Page connections reconnect.
+    get scopes() {
+      const organic = ['r_basicprofile', 'rw_organization_admin', 'r_organization_social', 'r_organization_social_feed', 'w_organization_social'];
+      return linkedinCampaignsEnabled() ? [...organic, ...LINKEDIN_ADS_SCOPES] : organic;
+    },
     kind: 'profile',
     displayName: 'LinkedIn profile',
   },

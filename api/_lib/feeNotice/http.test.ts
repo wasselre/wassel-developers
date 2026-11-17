@@ -104,6 +104,16 @@ describe('ads fee notice HTTP', () => {
     expect(f.database).not.toHaveBeenCalled();
   });
 
+  it('offers the LinkedIn route only while LinkedIn campaigns are on', async () => {
+    const f = fixture();
+    const off = await feeNoticeHttp(new Request('https://app.invalid/api/ads-fee-notice?route=linkedin'), { ...f.dependencies, linkedin: () => false });
+    expect(off.status).toBe(400);
+    const on = await feeNoticeHttp(new Request('https://app.invalid/api/ads-fee-notice?route=linkedin'), { ...f.dependencies, linkedin: () => true });
+    expect(on.status).toBe(200);
+    expect(await on.json()).toMatchObject({ route: 'linkedin', fee_pct: 30 });
+    expect(f.rpc).toHaveBeenCalledWith('app_ads_fee_notice_state', { p_route: 'linkedin', p_version: VERSION });
+  });
+
   it('keeps the route list closed to unselected platforms and rejects extra keys', async () => {
     const f = fixture();
     const wrongRoute = await feeNoticeHttp(new Request('https://app.invalid/api/ads-fee-notice?route=linkedin'), f.dependencies);

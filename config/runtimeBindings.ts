@@ -385,3 +385,10 @@ export const tiktokSnapchatAds = {
     "campaignsEnabled": false
   }
 };
+
+export const linkedinAdsWasselPays = {
+  "_comment": "LinkedIn ads that Wassel pays for (B14 LinkedIn, B24). wasselBillingEnabled must not go on until the hard preconditions in docs/marketing/wassel-pays.md (LinkedIn) are met: Wassel's Business Manager has monthly invoicing (USD 3,000 a month for 2 consecutive months) or the owner accepts card billing, a scheduled outside-spend check or an account-level cap is running, the 30-day purge keeps only the accounting link for Wassel-paid accounts, LinkedIn has answered L3, and the owner has supplied the billing-admin member, its token and the reviewed fee wording.",
+  "campaignsEnabled": false,
+  "billingAdminGuideEnabled": false,
+  "wasselBillingEnabled": false
+};

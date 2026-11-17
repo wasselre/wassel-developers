@@ -53,6 +53,10 @@ export default function FeeNotice({ route, onAccepted, api = googleAdsApi }: {
   </>;
 
   const fee = formats(s.ar, 'SAR').d(notice.fee_pct);
+  // One notice for every route where the platform bills us; only the platform's name and payer role change.
+  const linkedin = route === 'linkedin';
+  const platformAr = linkedin ? 'لينكدإن' : 'Google';
+  const platformEn = linkedin ? 'LinkedIn' : 'Google';
   const date = notice.accepted_at?.slice(0, 10) ?? '—';
   const name = notice.accepted_by_name ?? s.text('عضو الفريق', 'A team member');
   let termsLabel = '';
@@ -60,14 +64,16 @@ export default function FeeNotice({ route, onAccepted, api = googleAdsApi }: {
   return <section className="pa-local google-fee-notice" aria-labelledby={`fee-notice-${route}`}>
     <h3 id={`fee-notice-${route}`}>{s.text('رسوم وصل على الإعلانات التي تدفعها وصل', "Wassel's fee for ads Wassel pays for")}</h3>
     <ul className="google-fee-terms">
-      <li>{s.text(`تحاسب Google وصل على إعلاناتك، وتخصم وصل من محفظتك تكلفة Google الفعلية مضافاً إليها رسوم خدمة وصل بنسبة ${fee}%.`, `Google charges Wassel for your ads. Wassel charges your wallet the actual Google cost plus Wassel's service fee of ${fee}%.`)}</li>
-      <li>{s.text('تصبح وصل الجهة الدافعة لحساب Google Ads كاملاً. الحملات خارج وصل غير مسموحة وتُوقف إذا وُجدت.', 'Wassel becomes the payer for the whole Google Ads account. Campaigns outside Wassel are not allowed and are paused if found.')}</li>
+      <li>{s.text(`${linkedin ? 'يحاسب' : 'تحاسب'} ${platformAr} وصل على إعلاناتك، وتخصم وصل من محفظتك تكلفة ${platformAr} الفعلية مضافاً إليها رسوم خدمة وصل بنسبة ${fee}%.`, `${platformEn} charges Wassel for your ads. Wassel charges your wallet the actual ${platformEn} cost plus Wassel's service fee of ${fee}%.`)}</li>
+      <li>{linkedin
+        ? s.text('تصبح وصل مسؤولة الفوترة والجهة الدافعة لحساب إعلانات لينكدإن كاملاً. الحملات خارج وصل غير مسموحة وتُوقف إذا وُجدت.', 'Wassel becomes billing admin and the payer for the whole LinkedIn ad account. Campaigns outside Wassel are not allowed and are paused if found.')
+        : s.text('تصبح وصل الجهة الدافعة لحساب Google Ads كاملاً. الحملات خارج وصل غير مسموحة وتُوقف إذا وُجدت.', 'Wassel becomes the payer for the whole Google Ads account. Campaigns outside Wassel are not allowed and are paused if found.')}</li>
       <li>{s.text(`قبل تشغيل الحملة تحجز وصل من محفظتك ميزانيتها كاملة مضافاً إليها ${fee}%.`, `Before a campaign turns on, Wassel holds its full budget plus ${fee}% from your wallet.`)}</li>
       <li>{s.text('تبقى ميزانية الحملة المتوقفة محجوزة حتى التسوية أو تاريخ انتهائها.', 'A paused campaign stays held until settlement or its end date.')}</li>
-      <li>{s.text(`تسوّي وصل الرسوم على التكلفة التي تبلغ عنها Google؛ كل يوم تخصم ما أُنفق فعلاً مضافاً إليه ${fee}% فقط.`, `Wassel settles on Google's reported cost: each day it charges only actual spend plus ${fee}%.`)}</li>
+      <li>{s.text(`تسوّي وصل الرسوم على التكلفة التي ${linkedin ? 'يبلغ' : 'تبلغ'} عنها ${platformAr}؛ كل يوم تخصم ما أُنفق فعلاً مضافاً إليه ${fee}% فقط.`, `Wassel settles on ${platformEn}'s reported cost: each day it charges only actual spend plus ${fee}%.`)}</li>
       <li>{s.text('عند انتهاء الحملة يعود كل ما لم يُنفق إلى محفظتك، ويعيد إنهاء الحملة مبكراً المبلغ غير المستخدم أيضاً.', 'When the campaign ends, everything not spent returns to your wallet. Ending a campaign early also returns the unused amount.')}</li>
       <li>{s.text('لا تشمل المبالغ ضريبة القيمة المضافة؛ تُضاف حسب شروط وصل', "Amounts exclude VAT, which is added per Wassel's terms.")}</li>
-      <li>{s.text('يعرض كشفك الشهري تكلفة Google ورسوم وصل في سطرين منفصلين.', "Your monthly statement shows Google’s cost and Wassel's fee as separate lines.")}</li>
+      <li>{s.text(`يعرض كشفك الشهري تكلفة ${platformAr} ورسوم وصل في سطرين منفصلين.`, `Your monthly statement shows ${platformEn}’s cost and Wassel's fee as separate lines.`)}</li>
     </ul>
     {termsLabel && <p><a href={notice.terms_url} target="_blank" rel="noopener noreferrer">{s.text(`الشروط الكاملة: ${termsLabel}`, `Full terms: ${termsLabel}`)}</a></p>}
     <ErrorNotice error={error ? googleAdsErrorText(error, s.ar) : null} />

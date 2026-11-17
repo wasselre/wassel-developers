@@ -36,6 +36,19 @@ async function render(client: ReturnType<typeof api>, onAccepted = vi.fn()) {
 beforeEach(() => { flags.enabled = true; flags.canAccept = true; flags.ar = true; });
 
 describe('reusable ads fee notice', () => {
+  it('names LinkedIn and Wassel as billing admin on the LinkedIn route, without Google', async () => {
+    const client = { feeNotice: vi.fn(async () => ({ ...notice(), route: 'linkedin' as const })), acceptFeeNotice: vi.fn(async () => ({ ...notice(true), route: 'linkedin' as const })) };
+    let renderer!: ReactTestRenderer;
+    await act(async () => { renderer = create(<FeeNotice route="linkedin" api={client} />); });
+    const text = all(renderer);
+    expect(client.feeNotice).toHaveBeenCalledWith('linkedin');
+    expect(text).toContain('يحاسب لينكدإن وصل على إعلاناتك');
+    expect(text).toContain('تصبح وصل مسؤولة الفوترة والجهة الدافعة لحساب إعلانات لينكدإن كاملاً');
+    expect(text).toContain('يبلغ عنها لينكدإن');
+    expect(text).not.toContain('Google');
+    expect(text).not.toMatch(/[٠-٩]/);
+  });
+
   it('renders nothing and makes no request while its service is off', async () => {
     flags.enabled = false;
     const client = api();

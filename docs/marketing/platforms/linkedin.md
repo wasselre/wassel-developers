@@ -185,7 +185,15 @@ Wassel therefore requests exactly these five scopes, in this order: `r_basicprof
 `rw_organization_admin`, `r_organization_social`, `r_organization_social_feed`,
 `w_organization_social`. The basic profile identifies the connecting member; the organization-administration
 scope lists Pages the member administers; the two read scopes confirm the Page's own posts and read their
-comments; and the write scope publishes approved Page posts. Advertising scopes wait for B14.
+comments; and the write scope publishes approved Page posts.
+
+Only while LinkedIn ads is on (`config/linkedin-ads-wassel-pays.json` `campaignsEnabled`, the LinkedIn
+`adsEnabled` platform switch, `APP_LINKEDIN_ENABLED=true` and `APP_LINKEDIN_ADS_CAMPAIGNS_ENABLED=true`), the same
+sign-in also asks for `rw_ads` and `r_ads_reporting` (B14), appended after the five above. "If you request a
+different scope than the previously granted scope, all the previous access tokens are invalidated" (section 2),
+so **a company that connected its Page before LinkedIn ads was switched on must reconnect LinkedIn** once; the
+Connections screen says so ("Reconnect LinkedIn") until the stored grant lists both ads scopes. `r_ads` is not
+requested: `rw_ads` already reads.
 `w_organization_social_feed` is not requested because replying to comments is not built. `openid` and
 `profile` belong to the separate "Sign In with LinkedIn using OpenID Connect" product and are not added.
 
@@ -826,6 +834,107 @@ Other endpoints use the older `{message, serviceErrorCode, status}` shape.
 10. Posts return the ID only in the `x-restli-id` header, with no body.
 
 ---
+
+## 10. Ads writes (B14 LinkedIn, B24)
+
+Read with WebFetch on 2026-11-17 (Marketing version picker default `li-lms-2026-10`; header `Linkedin-Version: 202610`,
+`X-Restli-Protocol-Version: 2.0.0` on every call). Built to these pages with fakes only, **not observed live**.
+
+| Page | URL | `updated_at` |
+| --- | --- | --- |
+| Ad Account Users | https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/create-and-manage-account-users | 2026-06-24 |
+| Ad Accounts | https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/create-and-manage-accounts?view=li-lms-2026-10 | 2026-11-16 |
+| Campaign Groups | https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/create-and-manage-campaign-groups?view=li-lms-2026-10 | 2026-09-16 |
+| Campaigns | https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/create-and-manage-campaigns?view=li-lms-2026-10 | 2026-11-16 |
+| Creatives | https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/create-and-manage-creatives?view=li-lms-2026-10 | 2026-10-14 |
+| Ads reporting | section 6.5 above | 2026-06-24 / 2026-11-04 |
+| Bing geo / targeting typeahead | https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/advertising-targeting/bing-geo-migration-guide | 2026-08-26 |
+| Locales | https://learn.microsoft.com/en-us/linkedin/shared/references/reference-tables/language-codes | 2022-04-06 |
+| Billing admin (help) | https://www.linkedin.com/help/lms/answer/a496075 | "1 year ago" |
+| Monthly invoicing (help) | https://www.linkedin.com/help/lms/answer/a421456 | "1 year ago" |
+
+### 10.1 The calls Wassel makes (and nothing else)
+
+`permitsLinkedinAdsWasselPays` (`src/lib/isolation/linkedinAdsWasselPays.ts`) admits exactly these, with exactly
+these query keys; the caller then binds the ad account in the path or query to the chosen account (client token)
+or to an account where Wassel was read back as billing admin (Wassel token).
+
+| # | Call | Doc sample | Used for |
+| --- | --- | --- | --- |
+| 1 | `GET /rest/adAccountUsers?q=authenticatedUser` | "Find Ad Accounts by Authenticated User" | The member's ad accounts and its `role` on each, for the choice. |
+| 2 | `GET /rest/adAccounts/{id}` | "Fetch Ad Account" | `name`, `currency`, `status`, `type`, `test`, `servingStatuses`. |
+| 3 | `GET /rest/adAccountUsers?q=accounts&accounts=urn:li:sponsoredAccount:{id}` | "Find Ad Account Users by Accounts" | B24 "Check again": who holds `ACCOUNT_BILLING_ADMIN`. |
+| 4 | `POST /rest/adAccounts/{id}/adCampaignGroups`, `X-RestLi-Method: BATCH_CREATE` | "Batch Create Campaign Groups" | One campaign group per Wassel campaign. |
+| 5 | `POST /rest/adAccounts/{id}/adCampaigns` | Campaign create sample | The campaign; id from `x-restli-id`. |
+| 6 | `POST /rest/adAccounts/{id}/creatives`, `X-RestLi-Method: BATCH_CREATE` | "Batch Create Ad Creatives" | One creative sponsoring an existing Page post. |
+| 7 | `POST /rest/adAccounts/{id}/creatives/{encoded urn}`, `PARTIAL_UPDATE` | "Update a Creative" | `intendedStatus: ACTIVE` at turn-on. |
+| 8 | `POST /rest/adAccounts/{id}/adCampaigns/{campaignId}`, `PARTIAL_UPDATE` | "Update a campaign" | `status: ACTIVE` (turn on) or `PAUSED`. |
+| 9 | `GET /rest/adAccounts/{id}/adCampaigns/{campaignId}` | "Get a campaign" | Status recheck; outside campaign's `name`. |
+| 10 | `GET /rest/adAnalytics?q=analytics&pivot=CAMPAIGN&timeGranularity=DAILY&dateRange=…&campaigns=List(…)&fields=dateRange,pivotValues,impressions,clicks,costInLocalCurrency` | 6.5 | Daily cost of one Wassel campaign. |
+| 11 | The same with `accounts=List(urn:li:sponsoredAccount:{id})` in place of `campaigns` | 6.5 sample | Outside-spend check across the account. |
+| 12 | `GET /rest/adTargetingEntities?q=typeahead&facet=urn:li:adTargetingFacet:locations&query=…&queryVersion=QUERY_USES_URNS&locale.language=en&locale.country=US` | Bing geo guide | Location search; LinkedIn asks partners for a search box, not a list. |
+
+Never sent: any `adAccountUsers` write (PUT/POST/DELETE), any `adAccounts` write, group updates, DELETE, search
+finders, `createInline`, `q=statistics`, `costInUsd`.
+
+### 10.2 Fields, each from the pages above
+
+**Campaign group (call 4)**, the create sample's own keys: `account`, `name` (≤ 200 UTF-8 bytes, cut on a
+character), `runSchedule.start`/`end` (epoch ms; `end` "required if totalBudget is set"), `status: "ACTIVE"`
+("Campaign groups can be created in ACTIVE or DRAFT state"), `totalBudget.amount` (two-decimal string) and
+`currencyCode: "SAR"` ("must match the ISO currency code of the account"). The group's total budget is the
+lifetime cap. It is ACTIVE so its DRAFT campaign may sit in it (the error list includes
+`ONLY_DRAFT_CAMPAIGNS_ALLOWED_IN_DRAFT_CAMPAIGN_GROUPS`); nothing in it serves while the campaign is DRAFT.
+Response: `{"elements":[{"location":…,"status":201,"id":"…"}]}`; any other shape is unclear.
+
+**Campaign (call 5)**: `account`, `campaignGroup`, `audienceExpansionEnabled: false`, `costType: "CPC"`,
+`creativeSelection: "OPTIMIZED"` (all as in the create sample); `locale` `{country:"AE",language:"ar"}` or
+`{country:"US",language:"en"}` (the supported-locale table lists `ar_AE` and `en_US`); `name`;
+`offsiteDeliveryEnabled: false` (required, no default); `optimizationTargetType: "MAX_CLICK"` (auto-bidding:
+"without an advertiser specifying bid"); `pacingStrategy: "LIFETIME"` with `totalBudget` and
+`runSchedule.start`/`end` ("Use a Total Budget with a Fixed Schedule … you spend no more than the full budget");
+`politicalIntent: "NOT_POLITICAL"` (required); `status: "DRAFT"` ("not eligible for serving");
+`targetingCriteria.include.and[0].or["urn:li:adTargetingFacet:locations"]` with 1–10 `urn:li:geo:{id}` from
+call 12; `type: "SPONSORED_UPDATES"`; `unitCost {amount:"0", currencyCode:"SAR"}` (required, "default=0"; the
+docs say "if `unitCost` is `0`, the campaign does not deliver" for manual, target-cost or cost-cap bidding, and
+say nothing of auto-bidding: **NOT IN DOCS**, to confirm on the test account). `objectiveType` is
+omitted: the page spells it both `WEBSITE_VISIT` and `WEBSITE_VISITS`, and it is optional (Sponsored Updates
+default to website visits). Response: `201 Created`, id in `x-restli-id` (plain id or campaign URN accepted; a
+201 without it is unclear).
+
+**Creative (call 6)**: `{"elements":[{"content":{"reference":"urn:li:share:{id}|urn:li:ugcPost:{id}"},"campaign":
+"urn:li:sponsoredCampaign:{id}","intendedStatus":"DRAFT"}]}`, as in the batch sample. Review "is started when the
+creative is activated", so it waits for turn-on. Response `elements[0].id` = `urn:li:sponsoredCreative:{id}`.
+The client pastes the post's `linkedin.com/feed/update/urn:li:share:…` link or its URN.
+
+**Turn on (calls 7, 8)**: creative `{"patch":{"$set":{"intendedStatus":"ACTIVE"}}}` (204), then campaign
+`{"patch":{"$set":{"status":"ACTIVE"}}}`. **Pause**: `{"patch":{"$set":{"status":"PAUSED"}}}`. A campaign still
+DRAFT at LinkedIn is read (call 9) and counts as paused; no pause is sent. "You can't pause an ad creative in
+review", so Wassel pauses the campaign, never the creative.
+
+**Reporting (calls 10, 11)**: `costInLocalCurrency` (BigDecimal string, the account currency), `impressions`,
+`clicks`, `dateRange.start` and `pivotValues[0]` = `urn:li:sponsoredCampaign:{id}`. `dateRange` is UTC and
+inclusive, so LinkedIn spend days are **UTC days**, not Riyadh days. A row outside the asked range, an unparsable
+cost or a repeated day is refused. "An empty response means either no activity or no read access."
+
+**Billing admin (call 3)**: each element's `account`, `role` and `user`. LinkedIn: "There should be ONLY ONE USER
+with the ACCOUNT_BILLING_ADMIN role in an account." Wassel counts as billing admin only when exactly one element
+holds that role and its `user` equals `APP_LINKEDIN_ADS_BILLING_ADMIN_PERSON`. `servingStatuses` from call 2
+shows `BILLING_HOLD` while the account waits for the new billing admin's payment details.
+
+### 10.3 What LinkedIn does not document (NOT IN DOCS)
+
+- An API for the client (or Wassel) to make Wassel's member billing admin. The Ad Account Users API documents
+  creating users with a role, but not assigning `ACCOUNT_BILLING_ADMIN`, and the help page does it only in
+  Campaign Manager. So B24 is a guided screen plus a read-back. Asked as L3.
+- Whether a Business Manager (rather than a member) can be the billing admin through the API; the help page on
+  billing admins does not cover Business Manager. Wassel's billing admin is therefore a member, `urn:li:person:…`.
+- The single (non-batch) campaign-group create response; the batch create is used because its response is
+  documented.
+- Minimum budgets or bids per currency, and whether a campaign may be created directly as PAUSED.
+- A refresh flow for Wassel's own member token: "Programmatic refresh tokens are available for a limited set of
+  partners." `APP_LINKEDIN_ADS_WASSEL_ACCESS_TOKEN` lasts 60 days and must be renewed by the owner.
+- Saudi Arabia's `urn:li:geo` id: not on any page read; it comes from the typeahead at campaign creation.
 
 ## What Wassel must create and submit to test live
 

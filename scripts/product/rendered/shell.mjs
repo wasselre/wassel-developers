@@ -830,12 +830,12 @@ async function checkNarrowBar(browser, { screen }, width, lang) {
 }
 
 /**
- * ST-BW-6: on the narrowest phones a long Sales section opened from «المزيد» (حقيبة المبيعات، التحصيل، إعدادات المبيعات) sits
+ * ST-BW-6: on the narrowest phones a long Sales section opened from «المزيد» (حقيبة المبيعات، التحصيل، واتساب) sits
  * in the bar's last slot with the workspace's first section, «عملي», still beside it: two tight slots before the
  * open one alone.
  */
-// «الوسطاء» moved to its own workspace (2026-11-17); «إعدادات المبيعات» is now the longest late name.
-const LATE_SALES = { ar: ['حقيبة المبيعات', 'التحصيل', 'إعدادات المبيعات'], en: ['Sales kit', 'Collections', 'Sales Settings'] };
+// «الوسطاء» moved to its own workspace (2026-11-17); «واتساب» took its place among the late names.
+const LATE_SALES = { ar: ['حقيبة المبيعات', 'التحصيل', 'واتساب'], en: ['Sales kit', 'Collections', 'WhatsApp'] };
 
 async function checkLateSection(browser, width, lang) {
   const label = `late section sales ${width} ${lang}`;

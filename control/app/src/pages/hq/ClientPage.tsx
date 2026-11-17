@@ -365,4 +365,3 @@ function NewTicketForm({ source, slug, language, onCancel, onOpened }: {
     </form>
   );
 }
-

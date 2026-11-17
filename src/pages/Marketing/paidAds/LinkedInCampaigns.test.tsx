@@ -228,6 +228,6 @@ describe('fix round 1', () => {
     const renderer = await render(fixture(view({ campaigns: [{ ...view().campaigns[0]!, status: 'ENDED', hold: { amount_held: 130, amount_settled: 20, status: 'closed' } }] })));
     await act(async () => { button(renderer, 'New LinkedIn campaign').props.onClick(); });
     expect(all(renderer)).toContain('No Wassel campaign is free');
-    expect(linkedinAdsErrorText(new LinkedinRequestError(409, 'campaign_used'), false)).toBe('This Wassel campaign has already run on LinkedIn. Create a new Wassel campaign for another LinkedIn run.');
+    expect(linkedinAdsErrorText(new LinkedinRequestError(409, 'campaign_used'), false)).toBe('This Wassel campaign was already used on LinkedIn. Create a new Wassel campaign for another LinkedIn run.');
   });
 });

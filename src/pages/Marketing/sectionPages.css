@@ -75,12 +75,14 @@
 .linkedin-campaigns .li-reason, .linkedin-campaign-form .li-reason { display: block; font-size: 14px; color: var(--chocolate); margin-top: 4px; }
 .linkedin-campaigns .li-action-with-reason { display: grid; justify-items: start; gap: 4px; }
 .linkedin-campaigns .app-muted, .linkedin-campaign-form .app-muted, .linkedin-campaigns small { font-size: 13px; }
-.li-policy-link { display: inline-block; padding: 10px 0; }
+.li-policy-link { display: inline-block; padding-block: 10px; }
 .li-remove { min-width: 44px; justify-content: center; }
 @media (max-width: 767px), (pointer: coarse) {
   .li-tap, .linkedin-campaigns .pa-actions .app-btn.li-tap { min-height: 44px; min-width: 44px; }
   .app-marketing .linkedin-campaign-form input:not([type="checkbox"]), .app-marketing .linkedin-campaign-form textarea,
   .app-marketing .linkedin-campaign-form select, .linkedin-campaign-form input, .linkedin-campaign-form textarea { min-height: 44px; }
+  /* The in-sentence policy link: a 44px tap without moving the text (as .app-notice a). */
+  .linkedin-campaign-form .li-policy-link { min-height: 44px; padding-block: 12px; margin-block: -12px; box-sizing: border-box; }
   /* The studio modal renders inside the section (not portaled): its close button too. */
   .linkedin-campaigns .app-modal-header .app-btn, .linkedin-campaigns .app-modal-footer .app-btn { min-width: 44px; min-height: 44px; }
 }

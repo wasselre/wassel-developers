@@ -127,18 +127,19 @@ export async function createPausedLinkedinCampaign(db: SupabaseClient, caller: S
   const local = record(readable.data);
   if (!UUID.test(input.campaign_id) || typeof local.name !== 'string') throw new LinkedinCampaignError(403, 'campaign_not_readable');
   const chosen = requireChosenLinkedinAccount(await chosenLinkedinAccount(db));
-  // Wallet holds are one per (platform, Wassel campaign). Once a hold was ever opened for this Wassel campaign
-  // on LinkedIn (open, closed or cancelled), a new LinkedIn campaign could never turn on: refuse before LinkedIn.
-  const { data: holds, error: holdError } = await db.from('app_ad_holds').select('id')
-    .eq('platform', 'linkedin').eq('campaign_ref', input.campaign_id).limit(1);
-  if (holdError) throw new LinkedinCampaignError(503, 'hold_unavailable');
-  if ((holds ?? []).length) throw new LinkedinCampaignError(409, 'campaign_used', { name: local.name });
+  // A live LinkedIn campaign answers already_created first (it can still be turned on or ended).
   let next;
   try { next = await nextLinkedinAttempt(db, input.campaign_id, deps.now()); }
   catch (error) {
     if (error instanceof LinkedinCampaignError && error.code === 'already_created') throw new LinkedinCampaignError(409, 'already_created', { name: local.name });
     throw error;
   }
+  // Wallet holds are one per (platform, Wassel campaign). Once a hold was ever opened for this Wassel campaign
+  // on LinkedIn (open, closed or cancelled), a new LinkedIn campaign could never turn on: refuse before LinkedIn.
+  const { data: holds, error: holdError } = await db.from('app_ad_holds').select('id')
+    .eq('platform', 'linkedin').eq('campaign_ref', input.campaign_id).limit(1);
+  if (holdError) throw new LinkedinCampaignError(503, 'hold_unavailable');
+  if ((holds ?? []).length) throw new LinkedinCampaignError(409, 'campaign_used', { name: local.name });
   // A refused attempt may have left a DRAFT campaign at LinkedIn; it never serves and leaves the list.
   for (const key of next.superseded) {
     const { error } = await db.from('app_ad_platform_objects').update({ status: 'superseded' }).eq('request_key', key);

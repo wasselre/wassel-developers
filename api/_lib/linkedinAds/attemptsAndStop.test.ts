@@ -116,6 +116,19 @@ describe('W-M1: one live LinkedIn campaign per Wassel campaign, retry after a re
     expect(adapter.createPaused).not.toHaveBeenCalled();
   });
 
+  it('a live LinkedIn campaign answers already_created even when it holds wallet money', async () => {
+    const f = fake({
+      ...account,
+      app_ad_holds: [{ id: 'hold-1', platform: 'linkedin', campaign_ref: REF, status: 'open' }],
+      app_ad_platform_objects: [row(keys.campaign, 'campaign', 'ENABLED', { external_id: '2' }), row(keys.creative, 'ad', 'ACTIVE', { external_id: '3' })],
+    });
+    const caller = fake({ mos_campaigns: [{ id: REF, name: 'Spring launch', archived_at: null }] }).db;
+    const adapter = { createPaused: vi.fn() } as unknown as LinkedinAdsAdapter;
+    await expect(createPausedLinkedinCampaign(f.db, caller, 'u', input, { enabled: () => true, adapter, now: () => NOW }))
+      .rejects.toMatchObject({ code: 'already_created', extra: { name: 'Spring launch' } });
+    expect(adapter.createPaused).not.toHaveBeenCalled();
+  });
+
   it('create passes the fresh attempt to the adapter after a refusal', async () => {
     const f = fake({
       app_ad_platform_objects: [row(keys.group, 'ad_group', 'refused')],

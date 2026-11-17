@@ -282,8 +282,9 @@ capability change.
    Wassel never writes `adAccountUsers`: no API for this step is documented.
 4. **Create paused.** One LinkedIn run per Wassel campaign. Wallet holds are one per (platform, Wassel campaign), so
    once a hold was ever opened for a Wassel campaign on LinkedIn (open, closed or cancelled) the server refuses a new
-   create with `campaign_used` before anything is sent ("create a new Wassel campaign for another LinkedIn run"); a
-   live LinkedIn campaign answers `already_created`. The picker leaves out both. The create checkpoints are per
+   create with `campaign_used` ("already used on LinkedIn; create a new Wassel campaign for another LinkedIn run")
+   before anything is sent. A live LinkedIn campaign answers `already_created` first, since it can still be turned
+   on or ended. The picker leaves out both. The create checkpoints are per
    attempt (`linkedin:{ref}:campaign`, then `linkedin:{ref}:a1:campaign`, …): an unclear answer keeps its attempt and
    is never resent; a fresh attempt follows only a definite create refusal, or a campaign that ended without ever
    being held. A refused attempt may leave an empty campaign group or a DRAFT campaign at LinkedIn; neither can

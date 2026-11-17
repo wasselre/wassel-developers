@@ -251,7 +251,7 @@ function ConnectionCard({
       </ul>
     </details>}
     {controls && (status !== 'connected' || reconnectAnyway) && <Button type="button" variant={primary ? 'primary' : 'secondary'} className="mt-5 min-h-11" disabled={Boolean(busy || readding)} onClick={() => onConnect(card)}
-      aria-label={busy === `connect:${card.key}` ? undefined : status === 'needs_reconnect' || reconnectAnyway ? text(`إعادة ربط حساب ${card.labelAr}`, `Reconnect ${card.labelEn} account`) : text(`ربط حساب ${card.labelAr}`, `Connect ${card.labelEn} account`)}>
+      aria-label={busy === `connect:${card.key}` ? undefined : status === 'needs_reconnect' || reconnectAnyway ? text(`إعادة الربط في ${card.labelAr}`, `Reconnect ${card.labelEn} account`) : text(`ربط الحساب في ${card.labelAr}`, `Connect ${card.labelEn} account`)}>
       <Link2 size={18} aria-hidden="true" />
       {busy === `connect:${card.key}` ? text('جارٍ تجهيز الربط…', 'Preparing connection…') : status === 'needs_reconnect' || reconnectAnyway ? text('إعادة الربط', 'Reconnect') : text('ربط الحساب', 'Connect')}
     </Button>}

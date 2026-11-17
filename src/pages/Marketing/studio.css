@@ -955,3 +955,6 @@
 .app-skeleton.line { height: 16px; border-radius: 8px; margin: 8px 0; }
 .app-skeleton.card { height: 120px; margin: 12px 0; }
 @keyframes app-skeleton-in { to { opacity: 1; } }
+
+/* Links inside notices read as links and are easy to tap (SPEC B1.2, B3.2). */
+.app-notice a { text-decoration: underline; text-underline-offset: 3px; font-weight: 700; display: inline-block; padding-block: 12px; margin-block: -12px; }

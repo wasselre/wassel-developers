@@ -5,7 +5,7 @@ describe('paidAdsReason', () => {
   it('sends a missing Meta setup to Connected accounts, worded for Connect when it is on', () => {
     const on = paidAdsReason('not_configured', true);
     expect(on?.href).toBe('/m/connections');
-    expect(on?.text).toEqual(['اربط حساب Meta واختر حساب الإعلانات.', 'Connect your Meta account and choose an ad account.']);
+    expect(on?.text).toEqual(['اربط حساب ميتا واختر حساب الإعلانات.', 'Connect your Meta account and choose an ad account.']);
     const off = paidAdsReason('not_configured', false);
     expect(off?.href).toBeNull();
     expect(off?.text[1]).toBe('Wassel sets up Meta for your company; nothing to do yet.');

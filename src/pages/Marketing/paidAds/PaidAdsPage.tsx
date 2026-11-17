@@ -40,7 +40,7 @@ export function paidAdsReason(reason: string | null | undefined, connectOn: bool
   const text = reason ? REASONS[reason] : undefined;
   if (!text) return null;
   if (reason !== "not_configured") return { text, href: "/m/settings?tab=connections" };
-  return connectOn ? { text: ["اربط حساب Meta واختر حساب الإعلانات.", "Connect your Meta account and choose an ad account."], href: "/m/connections" } : { text, href: null };
+  return connectOn ? { text: ["اربط حساب ميتا واختر حساب الإعلانات.", "Connect your Meta account and choose an ad account."], href: "/m/connections" } : { text, href: null };
 }
 
 

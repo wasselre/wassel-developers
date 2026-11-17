@@ -130,7 +130,7 @@ describe('Connections page', () => {
     expect(connects.filter(node => !String(node.props.className).includes('bg-white'))).toHaveLength(1);
     expect(f.json()).toContain('اكتمل ربط تيك توك');
     // Screen readers hear which platform each Connect button is for.
-    expect(connects.map(node => node.props['aria-label'])).toEqual(expect.arrayContaining(['ربط حساب ميتا', 'ربط حساب تيك توك']));
+    expect(connects.map(node => node.props['aria-label'])).toEqual(expect.arrayContaining(['ربط الحساب في ميتا', 'ربط الحساب في تيك توك']));
     expect(search).toBe('');
     await act(async () => { f.renderer.unmount(); });
   });

@@ -24,7 +24,7 @@ import { ImportMapping } from './ImportMapping';
 import { guessMapping, type Grid, type SheetMapping } from '@/lib/reader/sheet';
 import { takeFiles, type ReaderMode } from '@/lib/reader/handoff';
 import { forgetFile, forgetProjectFiles, keepFile, keptFile } from '@/lib/reader/localStore';
-import { keepReview, resumePlan, rowFiles } from '@/lib/reader/resume';
+import { mergeReading, resumePlan, rowFiles } from '@/lib/reader/resume';
 import { readerText } from './readerText';
 import './reader.css';
 
@@ -114,7 +114,8 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
     void saveDraft(projectId, nextFiles, nextRows).catch((err) => console.error('[reader] draft not kept', err));
   }, [projectId]);
 
-  const start = async (added: File[], mode: ReaderMode = 'ai'): Promise<void> => {
+  /** `resume` continues files already in the review: nothing they gave before is dropped. */
+  const start = async (added: File[], mode: ReaderMode = 'ai', resume = false): Promise<void> => {
     for (const f of added) void keepFile(projectId, f, mode);
     setFailure(null);
     setStopped(null);
@@ -139,7 +140,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
           : undefined,
         onProgress: (p) => {
           setFiles([...beforeFiles, ...p.files]);
-          const nextRows = [...before, ...keepReview(previous, p.rows)];
+          const nextRows = [...before, ...mergeReading(previous, p.rows, again, resume)];
           setRead(nextRows);
           if (p.stopped) setStopped(p.stopped);
           keepDraft([...beforeFiles, ...p.files], nextRows);
@@ -147,7 +148,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
       });
       setPictures((old) => new Map([...old, ...result.pictures]));
       setFiles([...beforeFiles, ...result.files]);
-      const finalRows = [...before, ...keepReview(previous, result.rows)];
+      const finalRows = [...before, ...mergeReading(previous, result.rows, again, resume)];
       setRead(finalRows);
       if (result.stopped) setStopped(result.stopped);
       keepDraft([...beforeFiles, ...result.files], finalRows, true);
@@ -188,8 +189,8 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
       setNotice(t.resuming(kept.length));
       const ai = kept.filter((k) => k.mode === 'ai').map((k) => k.file);
       const imported = kept.filter((k) => k.mode === 'import').map((k) => k.file);
-      if (ai.length) await start(ai, 'ai');
-      for (const f of imported) await start([f], 'import');
+      if (ai.length) await start(ai, 'ai', true);
+      for (const f of imported) await start([f], 'import', true);
     })();
     // start reads the restored table through this render; running once per restore is the intent.
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReaderFileState, ReaderRow } from './rows';
-import { keepReview, resumePlan } from './resume';
+import { mergeReading, resumePlan } from './resume';
 
 const kept = new Map<string, unknown>();
 vi.mock('./localStore', () => ({
@@ -74,10 +74,49 @@ describe('resumePlan', () => {
   });
 });
 
-describe('keepReview', () => {
-  it('keeps corrections and include choices for units read again', () => {
-    const row = (key: string, over: Partial<ReaderRow> = {}) => ({ key, edits: {}, include: true, ...over }) as ReaderRow;
-    const out = keepReview([row('A', { edits: { building: '7' }, include: false })], [row('A'), row('B')]);
-    expect(out.map((r) => [r.key, r.edits, r.include])).toEqual([['A', { building: '7' }, false], ['B', {}, true]]);
+describe('mergeReading: the owner\'s brochure plus drawings', () => {
+  const src = (fileName: string, page: number, printed: string) => ({ fileName, page, box: null, approximate: false, printed, route: 'ai' as const });
+  const row = (key: string, values: Record<string, unknown>, sources: Record<string, ReturnType<typeof src>>, over: Partial<ReaderRow> = {}) =>
+    ({ key, values, calculated: [], sources, washrooms: null, notes: [], flags: [], unitId: null, ambiguousMatch: false, changes: {}, include: true, edits: {}, ...over }) as unknown as ReaderRow;
+  const B = 'brochure.pdf';
+  const D = 'drawings.pdf';
+  // Held review after the hourly limit: the brochure was read completely, the drawings up to page 23.
+  const held = [
+    row('b1-uA101', { code: 'A101', building: '1', price: 950000, area: 180, model: 'B2' },
+      { row: src(B, 2, 'A101 … 950,000'), price: src(B, 2, '950,000'), area: src(B, 2, '180 م²'), model: src(D, 3, 'Type B2') },
+      { edits: { building: '7' } }),
+    row('b1-uA102', { code: 'A102', building: '1', price: 990000, model: 'B3' },
+      { row: src(B, 2, 'A102 … 990,000'), price: src(B, 2, '990,000'), model: src(D, 4, 'Type B3') }, { include: false }),
+    row('b1-uA105', { code: 'A105', building: '1', model: 'C1' }, { row: src(D, 20, 'A105'), model: src(D, 20, 'Type C1') }),
+  ];
+  // Re-reading the drawings alone: room counts now done, a measured area, no prices, and page 24 onwards.
+  const drawingsAgain = [
+    row('b1-uA101', { code: 'A101', building: '1', area: 175, model: 'B2', bedrooms: 4 },
+      { row: src(D, 3, 'A101'), area: src(D, 3, 'measured'), model: src(D, 3, 'Type B2'), bedrooms: src(D, 3, '4 bedrooms') }),
+    row('b1-uA130', { code: 'A130', building: '1', model: 'D1', bedrooms: 2 }, { row: src(D, 31, 'A130'), model: src(D, 31, 'Type D1') }),
+  ];
+
+  it('keeps the brochure\'s values and evidence, the person\'s edits and choices, and every held row on resume', () => {
+    const out = mergeReading(held, drawingsAgain, new Set([D]), true);
+    const a101 = out.find((r) => r.key === 'b1-uA101')!;
+    expect(a101.values).toMatchObject({ price: 950000, area: 180, model: 'B2', bedrooms: 4 });
+    expect(a101.sources.price).toMatchObject({ fileName: B, page: 2 });
+    expect(a101.sources.area).toMatchObject({ fileName: B, printed: '180 م²' });
+    expect(a101.sources.bedrooms).toMatchObject({ fileName: D, page: 3 });
+    expect(a101.edits).toEqual({ building: '7' });
+    const a102 = out.find((r) => r.key === 'b1-uA102')!;
+    expect(a102).toMatchObject({ include: false, values: { price: 990000, model: 'B3' } });
+    expect(out.map((r) => r.key).sort()).toEqual(['b1-uA101', 'b1-uA102', 'b1-uA105', 'b1-uA130']);
+  });
+
+  it('when the person adds the drawings again, only rows that came from the drawings alone are replaced', () => {
+    const out = mergeReading(held, drawingsAgain, new Set([D]), false);
+    expect(out.map((r) => r.key).sort()).toEqual(['b1-uA101', 'b1-uA102', 'b1-uA130']);
+    expect(out.find((r) => r.key === 'b1-uA101')!).toMatchObject({ values: { price: 950000, bedrooms: 4 }, edits: { building: '7' } });
+  });
+
+  it('matches a re-read unit by building and code when its key changed', () => {
+    const out = mergeReading(held, [row('p3-0', { code: 'A101', building: '1', bedrooms: 4 }, { row: src(D, 3, 'A101') })], new Set([D]), true);
+    expect(out[0]).toMatchObject({ key: 'b1-uA101', values: { price: 950000, bedrooms: 4 }, edits: { building: '7' } });
   });
 });

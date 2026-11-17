@@ -93,6 +93,28 @@ describe('early app recovery', () => {
     expect(app.location.reload).not.toHaveBeenCalled();
   });
 
+  it('leaves explicit external and non-app module failures unsuppressed', async () => {
+    const app = browser({ booting: false });
+    const preventDefault = vi.fn();
+    for (const url of ['https://outside.invalid/assets/widget.js', 'https://app.invalid/vendor/widget.js']) {
+      app.emit('unhandledrejection', { reason: new TypeError(`Failed to fetch dynamically imported module: ${url}`), preventDefault });
+      app.emit('vite:preloadError', { payload: new Error(`Failed to fetch dynamically imported module: ${url}`), preventDefault });
+    }
+    await flush();
+    expect(preventDefault).not.toHaveBeenCalled();
+    expect(app.fetch).not.toHaveBeenCalled();
+    expect(app.location.reload).not.toHaveBeenCalled();
+    expect(app.storage.has('app_boot_recovered')).toBe(false);
+  });
+
+  it('recovers Safari import failures without a module URL', async () => {
+    const app = browser({ booting: false });
+    app.emit('unhandledrejection', { reason: new TypeError('Importing a module script failed.') });
+    await flush();
+    expect(app.fetch).not.toHaveBeenCalled();
+    expect(app.location.reload).toHaveBeenCalledOnce();
+  });
+
   it('offers manual retry when storage is unavailable', async () => {
     const app = browser({ storageBlocked: true });
     app.emit('error', { filename: missing });

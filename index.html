@@ -63,10 +63,6 @@
         function message(reason) {
           return String(reason && reason.message || reason || '');
         }
-        function failedAsset(reason) {
-          var match = /https?:\/\/[^\s'"]+\/assets\/[^\s'"]+/.exec(message(reason));
-          return match ? assetUrl(match[0]) : null;
-        }
         function heal(src) {
           if (!src) return Promise.resolve();
           var controller = new AbortController();
@@ -105,6 +101,15 @@
           }
           heal(src).then(function () { location.reload(); });
         }
+        function recoverImport(event, reason) {
+          var match = /https?:\/\/[^\s'"<>]+/.exec(message(reason));
+          var src = match ? assetUrl(match[0].replace(/[),.;]+$/, '')) : null;
+          // URL-less Safari import failures can recover, but explicit third-party
+          // or non-app URLs belong to their own error handling.
+          if (match && !src) return;
+          event.preventDefault();
+          recover(src);
+        }
         window.addEventListener('error', function (e) {
           var el = e.target;
           var src = el && el.tagName === 'SCRIPT' ? assetUrl(el.src) : null;
@@ -113,13 +118,11 @@
           if (src) recover(src);
         }, true);
         window.addEventListener('vite:preloadError', function (e) {
-          e.preventDefault();
-          recover(failedAsset(e.payload || e.detail));
+          recoverImport(e, e.payload || e.detail);
         });
         window.addEventListener('unhandledrejection', function (e) {
           if (/dynamically imported module|Importing a module script failed|ChunkLoadError/i.test(message(e.reason))) {
-            e.preventDefault();
-            recover(failedAsset(e.reason));
+            recoverImport(e, e.reason);
           }
         });
       })();

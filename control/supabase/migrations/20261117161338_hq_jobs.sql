@@ -143,7 +143,7 @@ CREATE FUNCTION public.hq_job_intake_finish(p_id uuid,p_lease uuid,p_application
 DECLARE u public.hq_job_uploads; j public.hq_jobs; n bigint; f jsonb;
 BEGIN
  SELECT * INTO u FROM public.hq_job_uploads WHERE id=p_id AND lease_id=p_lease FOR UPDATE;
- IF NOT FOUND OR u.expires_at<now() THEN RAISE EXCEPTION 'lease_expired'; END IF;
+ IF NOT FOUND OR u.rejected OR u.expires_at<=clock_timestamp() THEN RAISE EXCEPTION 'lease_expired'; END IF;
  SELECT * INTO j FROM public.hq_jobs WHERE id=u.job_id FOR SHARE;
  IF j.status<>'published' THEN RAISE EXCEPTION 'job_closed'; END IF;
  IF j.version IS DISTINCT FROM (p_application->>'job_version')::integer THEN RAISE EXCEPTION 'form_changed'; END IF;
@@ -164,7 +164,7 @@ BEGIN
  IF NOT FOUND THEN RETURN jsonb_build_object('safe_to_clean',false); END IF;
  SELECT number INTO n FROM public.hq_applications WHERE id=p_id;
  IF FOUND THEN RETURN jsonb_build_object('receipt',n,'safe_to_clean',false); END IF;
- UPDATE public.hq_job_uploads SET expires_at=now()-interval '1 second',rejected=true WHERE id=p_id AND lease_id=p_lease;
+ UPDATE public.hq_job_uploads SET expires_at=clock_timestamp()-interval '1 second',rejected=true WHERE id=p_id AND lease_id=p_lease;
  RETURN jsonb_build_object('safe_to_clean',true);
 END $$;
 CREATE FUNCTION public.hq_application_file_access(p_path text) RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$

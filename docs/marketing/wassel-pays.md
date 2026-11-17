@@ -19,8 +19,7 @@ The implementation follows the published Google v26 contracts in
    accounts.
 
 Neither an `AccountBudgetProposal` nor a scheduler is built by this change. The turn-on and manual-sync guards below
-do not satisfy this precondition. The day-30 purge requirement is also not implemented by this documentation-only
-change. These requirements are also recorded in `config/google-ads-wassel-pays.json` and the switch table below;
+do not satisfy this precondition. The day-30 purge requirement is also not implemented by this release. These requirements are also recorded in `config/google-ads-wassel-pays.json` and the switch table below;
 enabling the billing switch is a separately reviewed capability change.
 
 ## Flow
@@ -167,7 +166,7 @@ buttons. Permissions are `campaigns.view` (campaign reads/sync/outside-spend aud
 after authentication and permission checks, and return its refusal before constructing the service database client
 or running an action. Migration `20261116300100_google_wassel_pays.sql` seeds the two new permissions from the
 closest existing roles, adds billing-start/stop and outside-spend audit state, and adds the explicit early-close
-marker. **The migration is not applied by this implementation.**
+marker. **20261116300100 is applied to TEST through the release of 17 Nov (connector-2026-11-17T10:54:22.251Z-7dd2f8e85c7c); not applied to production.**
 
 ## Refusal codes
 

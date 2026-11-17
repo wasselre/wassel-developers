@@ -35,6 +35,7 @@ function fixture(campaignObjects: { external_id: string; status?: string }[] = [
   let linkResults: Record<string, unknown>[] = [];
   let billingResults: Record<string, unknown>[] = [];
   let inviteRefused = false;
+  const objectUpdates: { patch: Record<string, unknown>; filters: Record<string, unknown> }[] = [];
   const upsert = vi.fn(async (value: BillingLinkRow) => { row = { ...value }; return { error: null }; });
   const from = vi.fn((table: string) => {
     if (table === 'app_google_ads_billing_links') return { upsert };
@@ -43,6 +44,8 @@ function fixture(campaignObjects: { external_id: string; status?: string }[] = [
       builder.select = vi.fn(() => builder);
       builder.eq = vi.fn(() => builder);
       builder.not = vi.fn(() => builder);
+      builder.in = vi.fn(() => builder);
+      builder.update = vi.fn((patch: Record<string, unknown>) => { objectUpdates.push({ patch, filters: builder }); return builder; });
       builder.then = (resolve: (value: unknown) => unknown) => resolve({ data: campaignObjects, error: null });
       return builder;
     }
@@ -83,7 +86,7 @@ function fixture(campaignObjects: { external_id: string; status?: string }[] = [
   const pauseOutsideCampaigns = vi.fn(async (_customerId: string): Promise<OutsideSpendEvent[]> => []);
   const service = googleBillingService(db, 'actor', { enabled: () => true, env, transport, token: async () => 'synthetic-manager-token', permit, runningCheck, pauseCampaigns, pauseOutsideCampaigns, now: () => NOW });
   return {
-    db, from, rpc, upsert, transport, permit, runningCheck, pauseCampaigns, pauseOutsideCampaigns, service,
+    db, from, rpc, upsert, transport, permit, runningCheck, pauseCampaigns, pauseOutsideCampaigns, service, objectUpdates,
     setLink: (status: string) => { linkResults = [{ customerClientLink: { clientCustomer: `customers/${CLIENT}`, managerLinkId: '7788', status } }]; },
     setBilling: (status: string, paymentsAccount = RESOURCE, schedule: Record<string, unknown> = {}) => {
       billingResults = [{ billingSetup: { id: '8899', status, paymentsAccount, ...CURRENT_SCHEDULE, ...schedule } }];
@@ -215,6 +218,19 @@ describe('Google manager and payments contracts', () => {
     expect(selectBillingSetup({ results: [legacy] }, CLIENT, env)).toBeUndefined();
     expect(selectBillingSetup({ results: [legacy, pending] }, CLIENT, env)).toEqual(pending.billingSetup);
     expect(selectBillingSetup({ results: [legacy, pending, approved] }, CLIENT, env)).toEqual(approved.billingSetup);
+  });
+
+  it('saves PAUSED for Wassel campaigns whose manager pause Google confirmed, and only those', async () => {
+    const f = fixture([{ external_id: '42', status: 'ENABLED' }, { external_id: '43', status: 'ENABLED' }]);
+    f.setLink('ACTIVE');
+    f.setBilling('PENDING');
+    f.pauseCampaigns.mockResolvedValueOnce([{ externalId: '42', state: 'confirmed' }, { externalId: '43', state: 'unknown' }]);
+    await expect(f.service.stop()).rejects.toMatchObject({ code: 'pause_unconfirmed' });
+    expect(f.objectUpdates).toHaveLength(1);
+    expect(f.objectUpdates[0]!.patch).toEqual({ status: 'PAUSED' });
+    const filters = f.objectUpdates[0]!.filters as { eq: ReturnType<typeof vi.fn>; in: ReturnType<typeof vi.fn> };
+    expect(filters.eq).toHaveBeenCalledWith('status', 'ENABLED');
+    expect(filters.in).toHaveBeenCalledWith('external_id', ['42']);
   });
 
   it('pauses all Wassel campaigns before removing a pending billing setup', async () => {

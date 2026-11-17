@@ -334,10 +334,19 @@ export function googleBillingService(db: SupabaseClient, actorId: string, option
           }));
         try {
           const outcomes = await pauseCampaigns(chosen.customerId, ids);
+          const confirmed: string[] = [];
           for (const externalId of ids) {
             if (outcomes && outcomes.find(result => result.externalId === externalId)?.state !== 'confirmed') {
               unconfirmed.push({ external_id: externalId, name: externalId, source: 'wassel' });
-            }
+            } else if (outcomes) confirmed.push(externalId);
+          }
+          // A confirmed manager pause is saved, so the screen and turn-on read PAUSED. Only rows saved as ENABLED
+          // move; an unconfirmed enable keeps its state so recheck's hold rules still apply.
+          if (confirmed.length) {
+            const { error: saveError } = await db.from('app_ad_platform_objects').update({ status: 'PAUSED' })
+              .eq('platform', 'google_ads').eq('kind', 'campaign').eq('parent', chosen.customerId)
+              .eq('status', 'ENABLED').in('external_id', confirmed);
+            if (saveError) throw new GoogleBillingError(503, 'campaign_unavailable');
           }
         } catch {
           unconfirmed.push(...ids.map(externalId => ({ external_id: externalId, name: externalId, source: 'wassel' as const })));

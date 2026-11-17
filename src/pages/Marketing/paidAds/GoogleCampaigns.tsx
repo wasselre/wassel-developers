@@ -39,7 +39,7 @@ function wallTime(value: string): string | null {
 }
 
 function campaignStatus(row: GoogleCampaign, ar: boolean): { label: string; tone: string; ended: boolean } {
-  if (row.status === 'ending') return { label: ar ? 'تنتهي — يُعاد المبلغ غير المستخدم خلال 24 ساعة' : 'Ending — unused money returns within 24 hours', tone: 'attention', ended: true };
+  if (row.status === 'ending') return { label: ar ? 'تنتهي' : 'Ending', tone: 'attention', ended: true };
   const ended = row.status === 'ENDED' || row.hold?.status === 'closed' || Date.parse(row.ends_at) <= Date.now();
   if (ended) return { label: ar ? 'منتهية' : 'Ended', tone: 'neutral', ended: true };
   if (row.status === 'ENABLED') return { label: ar ? 'تعمل' : 'On', tone: 'good', ended: false };
@@ -108,7 +108,7 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
         : action === 'pause' ? s.text('أكدت Google إيقاف الحملة. يعود المبلغ غير المستخدم بعد التسوية أو تاريخ الانتهاء.', 'Google confirmed the campaign is paused. Unused money returns after settlement or the end date.')
           : action === 'end' ? result.status === 'ENDED'
             ? s.text('انتهت الحملة وسُوّي إنفاقها.', 'The campaign has ended and its spend was settled.')
-            : s.text('تنتهي الحملة — يُعاد المبلغ غير المستخدم خلال 24 ساعة.', 'The campaign is ending — unused money returns within 24 hours.')
+            : s.text('تنتهي الحملة. يُعاد المبلغ غير المستخدم بعد 24 ساعة، بعد تسوية تكاليف Google المتأخرة.', 'The campaign is ending. Unused money returns after 24 hours, once late Google costs are settled.')
             : s.text('حُدّثت تكلفة Google والتسوية.', 'Google cost and settlement were updated.'));
       await load();
     } catch (cause) { setError(cause); }
@@ -191,7 +191,8 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
             const status = campaignStatus(row, s.ar);
             return <tr key={row.external_id}>
               <td className="app-title-cell" data-label={s.text('الاسم', 'Name')}><Link to={s.href(`/m/campaigns/${row.campaign_id}`)}>{row.name}</Link></td>
-              <td data-label={s.text('الحالة', 'Status')}><Status tone={status.tone}>{status.label}</Status></td>
+              <td data-label={s.text('الحالة', 'Status')}><Status tone={status.tone}>{status.label}</Status>
+                {row.status === 'ending' && <span className="app-muted pa-status-note">{s.text('يُعاد المبلغ غير المستخدم بعد 24 ساعة، بعد تسوية تكاليف Google المتأخرة.', 'Unused money returns after 24 hours, once late Google costs are settled.')}</span>}</td>
               <td data-label={s.text('الميزانية الكاملة', 'Lifetime budget')}><bdi>{f.money(row.lifetime_budget)}</bdi></td>
               <td data-label={s.text('المحجوز', 'Held')}><bdi>{f.money(row.hold?.amount_held)}</bdi></td>
               <td data-label={s.text('المشحون حتى الآن', 'Charged so far')}><bdi>{f.money(row.hold?.amount_settled)}</bdi></td>
@@ -206,7 +207,7 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
                   <RefreshCw size={14} className={busy === `recheck:${row.external_id}` ? 'app-spin' : ''} />{s.text('تحقق في Google', 'Check at Google')}
                 </button>}
                 {row.status === 'ENABLED' && canPush && <button className="app-btn" disabled={Boolean(busy)} onClick={() => void run('pause', row.external_id)}>{s.text('إيقاف', 'Pause')}</button>}
-                {['PAUSED', 'ENABLED', 'ending'].includes(row.status) && canPush && <button className="app-btn" disabled={Boolean(busy)} onClick={() => setEnding(row)}>{row.status === 'ending' ? s.text('إعادة المحاولة', 'Try again') : s.text('إنهاء الحملة وإرجاع المبلغ غير المستخدم', 'End campaign and return unused money')}</button>}
+                {['PAUSED', 'ENABLED', 'ending'].includes(row.status) && canPush && <button className="app-btn" disabled={Boolean(busy)} onClick={() => setEnding(row)}>{row.status === 'ending' ? s.text('إعادة المحاولة', 'Try again') : s.text('إنهاء وإرجاع المبلغ غير المستخدم', 'End and return unused money')}</button>}
                 {row.hold?.status === 'open' && <button className="app-btn" disabled={Boolean(busy)} onClick={() => void run('sync', row.external_id)}>
                   <RefreshCw size={14} className={busy === `sync:${row.external_id}` ? 'app-spin' : ''} />{s.text('تحديث الأرقام', 'Update numbers')}
                 </button>}
@@ -243,7 +244,7 @@ export default function GoogleCampaigns({ api = googleAdsApi, wallet = planApi }
       <button className="app-btn primary" disabled={Boolean(busy)} onClick={() => { const row = ending; setEnding(null); void run('end', row.external_id); }}>{s.text('أوقف وابدأ الإنهاء', 'Pause and start ending')}</button>
     </>}>
       <p><strong><bdi>{ending.name}</bdi></strong></p>
-      <p>{s.text('ستوقف وصل الحملة أولاً، ولن يتغير الحجز إذا لم يتأكد الإيقاف. بعد تأكيد الإيقاف تسجّل وصل طلب الإنهاء وتسوّي ما تبلغه Google الآن. يُعاد المبلغ غير المستخدم خلال 24 ساعة وتُسوّى أي تكلفة تبلغها Google قبل الإغلاق؛ لا يمكن تشغيل الحملة بعد إنهائها.', 'Wassel pauses the campaign first, and the hold stays unchanged if pause is not confirmed. After a confirmed pause, Wassel records the ending request and settles the spend Google reports now. Unused money returns within 24 hours, with any cost Google reports before closing settled first; the campaign cannot be turned on after ending.')}</p>
+      <p>{s.text('ستوقف وصل الحملة أولاً، ولن يتغير الحجز إذا لم يتأكد الإيقاف. بعد تأكيد الإيقاف تسجّل وصل طلب الإنهاء وتسوّي ما تبلغه Google الآن. يُعاد المبلغ غير المستخدم بعد 24 ساعة، بعد تسوية تكاليف Google المتأخرة. لا يمكن تشغيل الحملة بعد إنهائها.', 'Wassel pauses the campaign first, and the hold stays unchanged if pause is not confirmed. After a confirmed pause, Wassel records the ending request and settles the spend Google reports now. Unused money returns after 24 hours, once late Google costs are settled. The campaign cannot be turned on after ending.')}</p>
     </Modal>}
   </section>;
 }

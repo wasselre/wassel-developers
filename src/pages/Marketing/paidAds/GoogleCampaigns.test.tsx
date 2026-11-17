@@ -262,14 +262,14 @@ describe('Google campaign screen', () => {
     const renderer = await render(f.api);
     await act(async () => { button(renderer, 'إيقاف').props.onClick(); });
     expect(all(renderer)).toContain('يعود المبلغ غير المستخدم بعد التسوية أو تاريخ الانتهاء');
-    await act(async () => { button(renderer, 'إنهاء الحملة وإرجاع المبلغ غير المستخدم').props.onClick(); });
+    await act(async () => { button(renderer, 'إنهاء وإرجاع المبلغ غير المستخدم').props.onClick(); });
     expect(f.api.end).not.toHaveBeenCalled();
-    expect(all(renderer)).toContain('يُعاد المبلغ غير المستخدم خلال 24 ساعة');
+    expect(all(renderer)).toContain('يُعاد المبلغ غير المستخدم بعد 24 ساعة، بعد تسوية تكاليف Google المتأخرة.');
     const dialog = renderer.root.find(node => node.props.role === 'dialog');
     expect(dialog.findAll(node => node.type === 'bdi' && textOf(node as unknown as Node) === 'حملة البحث')).toHaveLength(1);
     await act(async () => { button(renderer, 'أوقف وابدأ الإنهاء').props.onClick(); });
     expect(f.api.end).toHaveBeenCalledWith('42');
-    expect(all(renderer)).toContain('تنتهي الحملة — يُعاد المبلغ غير المستخدم خلال 24 ساعة.');
+    expect(all(renderer)).toContain('تنتهي الحملة. يُعاد المبلغ غير المستخدم بعد 24 ساعة، بعد تسوية تكاليف Google المتأخرة.');
     expect(all(renderer)).not.toContain('انتهت الحملة وسُوّي إنفاقها.');
   });
 
@@ -279,7 +279,9 @@ describe('Google campaign screen', () => {
     data.campaigns[0]!.status = 'ending';
     f.api.campaigns = vi.fn(async () => data);
     const renderer = await render(f.api);
-    expect(all(renderer)).toContain('تنتهي — يُعاد المبلغ غير المستخدم خلال 24 ساعة');
+    expect(renderer.root.findAll(node => textOf(node as unknown as Node) === 'تنتهي').length).toBeGreaterThan(0);
+    expect(all(renderer)).toContain('يُعاد المبلغ غير المستخدم بعد 24 ساعة، بعد تسوية تكاليف Google المتأخرة.');
+    expect(all(renderer)).not.toContain('خلال 24 ساعة');
     expect(textOf(button(renderer, 'إعادة المحاولة') as unknown as Node)).toBe('إعادة المحاولة');
     expect(renderer.root.findAll(node => node.type === 'button' && textOf(node as unknown as Node).includes('تشغيل'))).toEqual([]);
   });

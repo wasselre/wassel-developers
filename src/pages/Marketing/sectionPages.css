@@ -63,6 +63,9 @@
 .pa-filters select { min-height: 36px; max-width: 220px; }
 .pa-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .pa-actions .app-muted { white-space: normal; min-width: 0; flex-basis: 100%; overflow-wrap: anywhere; }
+.google-campaigns .pa-actions { min-width: 0; }
+.google-campaigns .pa-actions .app-btn { white-space: normal; max-width: 100%; }
+.pa-status-note { display: block; margin-top: 4px; font-size: 12px; white-space: normal; min-width: 0; }
 .pa-issue { color: #a34d57; font-size: 12px; }
 .pa-local { margin-top: 18px; display: grid; gap: 8px; }
 .pa-table td { vertical-align: middle; }

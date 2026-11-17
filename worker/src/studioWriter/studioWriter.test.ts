@@ -96,7 +96,7 @@ describe('the writer names no company', () => {
         "'Next step: link the account to Wassel from billing setup.'",
         "'Wassel checks the fee, live payer and outside spend, then holds your wallet amount before turning on the campaign.'",
         "'Wassel fee: '",
-        "'Wassel pauses the campaign first, and the hold stays unchanged if pause is not confirmed. After a confirmed pause, Wassel records the ending request and settles the spend Google reports now. Unused money returns within 24 hours, with any cost Google reports before closing settled first; the campaign cannot be turned on after ending.'",
+        "'Wassel pauses the campaign first, and the hold stays unchanged if pause is not confirmed. After a confirmed pause, Wassel records the ending request and settles the spend Google reports now. Unused money returns after 24 hours, once late Google costs are settled. The campaign cannot be turned on after ending.'",
         "'Choose a Wassel campaign.'",
         "'Wassel campaign'",
         "wassel_payer",

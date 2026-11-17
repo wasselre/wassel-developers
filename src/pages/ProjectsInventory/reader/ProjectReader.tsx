@@ -22,6 +22,7 @@ import { BulkSet } from './BulkSet';
 import { ImportMapping } from './ImportMapping';
 import { guessMapping, type Grid, type SheetMapping } from '@/lib/reader/sheet';
 import { takeFiles, type ReaderMode } from '@/lib/reader/handoff';
+import { forgetFile, forgetProjectFiles, keepFile, keptFile } from '@/lib/reader/localStore';
 import { readerText } from './readerText';
 import './reader.css';
 
@@ -53,6 +54,8 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
   const [bulk, setBulk] = useState<'kind' | 'building' | null>(null);
   const [undoing, setUndoing] = useState<ReaderRun | null>(null);
   const [removing, setRemoving] = useState<ReaderFileState | null>(null);
+  /** Files a refresh cut off, to read again from this browser's copy (owner, 17 Nov). */
+  const [resumeNames, setResumeNames] = useState<string[]>([]);
   const [mapRequest, setMapRequest] = useState<{ fileName: string; sheets: Record<string, Grid>; guess: SheetMapping; resolve: (m: SheetMapping | null) => void } | null>(null);
   const [saving, setSaving] = useState<{ done: number; total: number } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -85,6 +88,8 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
           // A reading interrupted by leaving the page comes back as stopped, never as still reading (release review r1, RV-3).
           setFiles((draft.files ?? []).map((f) => (f.status === 'reading' || f.status === 'waiting' ? { ...f, status: 'stopped' } : f)));
           setNotice(t.draftRestored);
+          // A reading cut off by a refresh or a closed tab continues by itself (owner, 17 Nov).
+          setResumeNames((draft.files ?? []).filter((f) => f.status === 'reading' || f.status === 'waiting' || f.status === 'stopped').map((f) => f.name));
         }
       } catch (err) {
         if (live) fail(err);
@@ -103,6 +108,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
   }, [projectId]);
 
   const start = async (added: File[], mode: ReaderMode = 'ai'): Promise<void> => {
+    for (const f of added) void keepFile(projectId, f, mode);
     setFailure(null);
     setStopped(null);
     setNotice(null);
@@ -154,6 +160,32 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
     // start reads the latest state through its own setters; running it once per opening is the intent.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [access, projectId]);
+
+  // Runs after the render that restored the draft, so the reading continues from the restored table.
+  useEffect(() => {
+    if (!resumeNames.length || running) return;
+    const names = resumeNames;
+    setResumeNames([]);
+    void (async () => {
+      const kept = (await Promise.all(names.map((n) => keptFile(projectId, n)))).filter((k): k is NonNullable<typeof k> => !!k);
+      if (!kept.length) return;
+      setNotice(t.resuming(kept.length));
+      const ai = kept.filter((k) => k.mode === 'ai').map((k) => k.file);
+      const imported = kept.filter((k) => k.mode === 'import').map((k) => k.file);
+      if (ai.length) await start(ai, 'ai');
+      for (const f of imported) await start([f], 'import');
+    })();
+    // start reads the restored table through this render; running once per restore is the intent.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resumeNames]);
+
+  // Leaving while a file is reading asks first; the reading would continue on return, but only from this browser.
+  useEffect(() => {
+    if (!running) return;
+    const warn = (e: BeforeUnloadEvent): void => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [running]);
 
   const updateRow = (key: string, edits: Partial<RowValues>, include: boolean): void => {
     const next = read.map((r) => (r.key === key ? { ...r, edits, include } : r));
@@ -265,6 +297,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
                 )}
                 {f.failed.map((x, j) => <p key={j} className="reader__problem">{x.page ? `${t.page(x.page)}: ` : ''}{x.message}</p>)}
                 {f.status === 'stopped' && !running && <p className="reader__note">{t.stoppedAddAgain}</p>}
+                {(f.status === 'read' || f.status === 'partial') && f.kind !== 'unread' && !rows.some((r) => r.sources.row?.fileName === f.name || Object.values(r.sources).some((s) => s?.fileName === f.name)) && <p className="reader__note">{t.noUnitsInFile}</p>}
                 {!running && !saving && (
                   <Button tone="quiet" aria-label={t.removeFile(f.name)} aria-haspopup="dialog" onClick={() => setRemoving(f)}>
                     {t.remove}
@@ -345,10 +378,10 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
           if (!removing) return;
           const next = files.filter((x) => x !== removing);
           const rowsLeft = read.filter((r) => r.sources.row?.fileName !== removing.name);
-          setFiles(next); setRead(rowsLeft); keepDraft(next, rowsLeft, true); setRemoving(null);
+          setFiles(next); setRead(rowsLeft); keepDraft(next, rowsLeft, true); void forgetFile(projectId, removing.name); setRemoving(null);
         }} />
       <ConfirmAction open={discardOpen} onClose={() => setDiscardOpen(false)} title={t.discard} consequence={t.discardConfirm} actionLabel={t.discard}
-        onConfirm={async () => { setNotice(null); setRead([]); setFiles([]); setPictures(new Map()); await discardDraft(projectId); setDiscardOpen(false); }} />
+        onConfirm={async () => { setNotice(null); setRead([]); setFiles([]); setPictures(new Map()); await discardDraft(projectId); void forgetProjectFiles(projectId); setDiscardOpen(false); }} />
     </div>
   );
 }

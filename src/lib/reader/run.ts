@@ -10,6 +10,7 @@ import { readPdf, type PageResult, type VisionCounts, type VisionUnit } from './
 import { pageJpeg, readerStep, ReaderStepError } from './api';
 import { proposalsToRows, type ReadContext } from './apply';
 import { loadSheets, sheetPreview, sheetRows, type Grid, type SheetMapping } from './sheet';
+import { fileKey, keepAnswer, keptAnswer } from './localStore';
 import { UNREAD_EXTENSIONS, type ReaderFileState, type ReaderRow } from './rows';
 import type { WashroomCounts } from './rules';
 
@@ -75,7 +76,16 @@ export async function readFiles(input: {
   };
 
   /** One AI step; a refusal that stops the run is remembered, any other failure only skips the page. */
+  /** The file each state reads, for the kept-answers key. */
+  const fileOf = new Map<ReaderFileState, File>();
   const ai = async <T>(state: ReaderFileState, page: number | null, body: Record<string, unknown>): Promise<T | null> => {
+    // A page the AI already read on this device (before a refresh) is not sent or paid for again (owner, 17 Nov).
+    const file = fileOf.get(state);
+    const cacheKey = file && !noAi ? `${projectId}|${fileKey(file)}|${page ?? 0}|${String(body.action)}` : null;
+    if (cacheKey && !stopped) {
+      const kept = await keptAnswer<T>(cacheKey);
+      if (kept) return kept;
+    }
     if (stopped) {
       // A page left unread because the run stopped makes its file partly read (release review RV-9).
       // The run's one message says why; the file is only marked, never given the message again per page.
@@ -87,7 +97,9 @@ export async function readFiles(input: {
       return null;
     }
     try {
-      return await readerStep<T>({ projectId, ...body }, ar, signal);
+      const answer = await readerStep<T>({ projectId, ...body }, ar, signal);
+      if (cacheKey) void keepAnswer(cacheKey, answer);
+      return answer;
     } catch (err) {
       if (signal?.aborted) throw err;
       const message = err instanceof Error ? err.message : String(err);
@@ -130,6 +142,7 @@ export async function readFiles(input: {
     const state = states[index]!;
     if (state.kind === 'unread') { state.status = 'not_read'; rebuild(); continue; }
     const fileId = `f${String(index).padStart(3, '0')}`;
+    fileOf.set(state, file);
     ctx.files.push({ fileId, fileName: file.name });
     state.status = 'reading';
     rebuild();

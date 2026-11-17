@@ -6,7 +6,7 @@ import { FileAdder } from '@/components/ui/standard/FileAdder';
 import RecordFormModal from '@/pages/Records/components/RecordFormModal';
 import { useAppStore } from '@/stores/appStore';
 import { useHas } from '@/lib/access/useAccess';
-import { readerAccess, type ReaderAccess } from '@/lib/reader/data';
+import { readerAccess, setReaderEnabled, type ReaderAccess } from '@/lib/reader/data';
 import { projectPrefill, readProjectInfo, type ProjectFound } from '@/lib/reader/projectInfo';
 import type { AppModel } from '@/types';
 import { Choices } from '../reader/Choices';
@@ -63,7 +63,21 @@ export function AddProjectFlow({ projectModel, canCreateUnits, language, onClose
   const needsFiles = projectHow === 'ai' || unitsHow !== 'manual';
   const sheetsOnly = projectHow === 'manual' && unitsHow === 'import';
   const filesProblem = !files.length ? t.chooseFiles : unitsHow === 'import' && !files.some((f) => SHEET.test(f.name)) ? t.chooseSheet : undefined;
-  const notes = [!canRead ? t.noReader : canRead && access && !access.is_enabled ? t.aiOff : '', !canCreateUnits ? t.noUnitsCreate : ''].filter(Boolean);
+  // AI reading off: whoever manages it turns it on here, with no trip to settings (owner, 17 Nov).
+  const canTurnOn = canRead && !!access && !access.is_enabled && access.can_manage;
+  const notes = [!canRead ? t.noReader : canRead && access && !access.is_enabled ? (canTurnOn ? t.aiOffManager : t.aiOff) : '', !canCreateUnits ? t.noUnitsCreate : ''].filter(Boolean);
+  const [turningOn, setTurningOn] = useState(false);
+  const turnOn = async (): Promise<void> => {
+    setTurningOn(true);
+    try {
+      await setReaderEnabled(true);
+      setAccess(await readerAccess());
+    } catch (err) {
+      setFailure((f) => ({ message: err instanceof Error ? err.message : String(err), attempt: (f?.attempt ?? 0) + 1 }));
+    } finally {
+      setTurningOn(false);
+    }
+  };
 
   const read = async (): Promise<void> => {
     setFailure(null);
@@ -117,6 +131,12 @@ export function AddProjectFlow({ projectModel, canCreateUnits, language, onClose
                 ]} />
               <p className="reader__note">{t.unitsLater}</p>
               {notes.map((n) => <p key={n} className="reader__note">{n}</p>)}
+              {canTurnOn && (
+                <div className="reader__row">
+                  <Button tone="secondary" busy={turningOn} onClick={() => { void turnOn(); }}>{t.turnOnAi}</Button>
+                </div>
+              )}
+              {failure && step === 'choose' && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} />}
             </>
           )}
         </div>

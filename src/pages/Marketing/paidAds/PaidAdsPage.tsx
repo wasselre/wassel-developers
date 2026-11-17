@@ -25,7 +25,7 @@ const PERIODS = [7, 30, 90];
 interface Pending { object: PaidObject; action: ManagedAction }
 
 const REASONS: Record<string, [string, string]> = {
-  not_configured: ["لم تُضف بيانات ميتا الخاصة بالشركة إلى إعدادات هذا النظام بعد.", "This company's Meta details have not been added to this deployment yet."],
+  not_configured: ["تجهّز وصل ربط ميتا لشركتك؛ لا شيء مطلوب منك الآن.", "Wassel sets up Meta for your company; nothing to do yet."],
   binding_mismatch: ["بيانات ميتا لا تطابق حسابات هذه الشركة.", "The Meta details do not match this company's accounts."],
   verification_failed: ["تعذر التحقق من الصلاحيات لدى ميتا. راجع الربط من الإعدادات.", "Meta access could not be verified. Check the connection in Settings."],
   instagram_missing: ["حساب إنستغرام يحتاج ربطاً بحساب الإعلانات.", "The Instagram account needs connecting to the ad account."],
@@ -36,11 +36,11 @@ const REASONS: Record<string, [string, string]> = {
  * Why Meta cannot run here, and where to fix it. Before the company's Meta details exist the fix is on
  * the Connected accounts page; with Connect on, the person connects Meta there and chooses the ad account.
  */
-export function paidAdsReason(reason: string | null | undefined, connectOn: boolean): { text: [string, string]; href: string } | null {
+export function paidAdsReason(reason: string | null | undefined, connectOn: boolean): { text: [string, string]; href: string | null } | null {
   const text = reason ? REASONS[reason] : undefined;
   if (!text) return null;
   if (reason !== "not_configured") return { text, href: "/m/settings?tab=connections" };
-  return { text: connectOn ? ["اربط حساب Meta واختر حساب الإعلانات.", "Connect your Meta account and choose an ad account."] : text, href: "/m/connections" };
+  return connectOn ? { text: ["اربط حساب Meta واختر حساب الإعلانات.", "Connect your Meta account and choose an ad account."], href: "/m/connections" } : { text, href: null };
 }
 
 
@@ -151,9 +151,9 @@ export function PaidAdsPage({ api = paidAdsApi }: { api?: PaidAdsApi }) {
       {reason && (
         <div className="app-notice">
           <AlertCircle size={17} />
-          <span>{s.text(...reason.text)} {reason.href === "/m/connections" && !canOpenConnections
+          <span>{s.text(...reason.text)} {reason.href === null ? null : reason.href === "/m/connections" && !canOpenConnections
             ? <span>{CONNECTIONS_HOLDER[s.ar ? 0 : 1]}</span>
-            : <Link to={s.href(reason.href)}>{s.text("إعدادات الربط", "Connection settings")}</Link>}</span>
+            : <Link to={s.href(reason.href)}>{reason.href === "/m/connections" ? s.text("الحسابات المتصلة", "Connected accounts") : s.text("إعدادات الربط", "Connection settings")}</Link>}</span>
         </div>
       )}
       {connection && !spending && (canActivate || canBudget) && (

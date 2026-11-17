@@ -7,8 +7,14 @@ describe('paidAdsReason', () => {
     expect(on?.href).toBe('/m/connections');
     expect(on?.text).toEqual(['اربط حساب Meta واختر حساب الإعلانات.', 'Connect your Meta account and choose an ad account.']);
     const off = paidAdsReason('not_configured', false);
-    expect(off?.href).toBe('/m/connections');
-    expect(off?.text[1]).not.toBe('Connect your Meta account and choose an ad account.');
+    expect(off?.href).toBeNull();
+    expect(off?.text[1]).toBe('Wassel sets up Meta for your company; nothing to do yet.');
+  });
+
+  it('keeps the other reasons and their settings link unchanged', () => {
+    const r = paidAdsReason('verification_failed', true);
+    expect(r?.href).toBe('/m/settings?tab=connections');
+    expect(r?.text[1]).toBe('Meta access could not be verified. Check the connection in Settings.');
   });
 
   it('returns nothing for an unknown reason', () => {

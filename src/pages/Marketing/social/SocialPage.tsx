@@ -102,7 +102,7 @@ export function SocialAccounts({ load = loadChannels }: { load?: () => Promise<C
       <SocialNav />
       <ErrorNotice error={error} />
       {/* One notice for the whole page when nothing can be posted yet; the cards then keep their badge only. */}
-      {pageNotice && <div className="app-notice" role="status">{pageNotice}{view?.team === "not_configured" && canOpenConnections && <>{" "}<Link to={s.href("/m/connections")}>{s.text("الحسابات المتصلة", "Connected accounts")}</Link></>}</div>}
+      {pageNotice && <div className="app-notice" role="status">{pageNotice}</div>}
       {!view && !error && <div className="app-loading" role="status">{s.text("جارٍ فحص الحسابات…", "Checking the accounts…")}</div>}
       <div className="app-grid cards" role="list" aria-label={s.text("المنصات", "Platforms")}>
         {routes.map((r) => {

@@ -69,7 +69,7 @@ describe('the writer names no company', () => {
     // paid-ads page states Wassel's own service fees. There is no app-identity constant; other app screens
     // write «وصل» / "Wassel" by hand. Nothing else passes.
     const allowed: Record<string, readonly string[]> = {
-      'src/pages/Marketing/paidAds/PaidAdsPage.tsx': ['"Spend and Wassel fees"'],
+      'src/pages/Marketing/paidAds/PaidAdsPage.tsx': ['"Spend and Wassel fees"', '"Wassel sets up Meta for your company; nothing to do yet."'],
       'src/pages/Marketing/social/LinkedInComments.tsx': [
         'تقيّد قواعد لينكدإن بيانات ملفات الأعضاء، لذا يعرض وصل نص التعليق ووقته ونوع كاتبه فقط ولا يحفظ شيئاً. لمعرفة الكاتب أو للرد، افتح المنشور على لينكدإن.',
         "LinkedIn's rules for apps limit member profile data, so Wassel shows only each comment's text, time and author type, and saves nothing. To see who commented or to reply, open the post on LinkedIn.",

@@ -1,0 +1,66 @@
+{
+  "slug": "real-estate-tech-sales",
+  "title_ar": "تنفيذي مبيعات وتطوير أعمال لحلول تقنية للقطاع العقاري",
+  "title_en": "Sales and Business Development Executive — Real Estate Technology",
+  "status": "published",
+  "body_ar": "تبحث وصل عن شخص يجمع بين علاقات جيدة في القطاع العقاري السعودي وفهم أساسي للتقنية والبرمجيات. ستتولى بيع اشتراكات منصة وصل وحلولها لشركات التطوير العقاري، من خلال الوصول إلى أصحاب القرار، وفهم احتياجاتهم، وتقديم الحل المناسب لهم.\n\nوصل منصة تجمع إدارة علاقات العملاء والمبيعات والتسويق والمشاريع والمخزون العقاري في مكان واحد.\n\nمسؤولياتك:\n- الوصول إلى شركات التطوير العقاري وأصحاب القرار فيها من خلال علاقاتك والتواصل المباشر والترشيحات.\n- عقد اجتماعات لفهم احتياجات العملاء وتقديم عروض توضيحية للمنصة، بالتعاون مع الفريق التقني عند الحاجة.\n- إعداد العروض التجارية لاشتراكات المنصة وخدماتها، ومتابعة الفرص حتى التفاوض وتوقيع العقد.\n- حضور المعارض والفعاليات العقارية لبناء علاقات مع الشركات المهتمة بالحلول التقنية.\n- توثيق الفرص والمتابعات في نظام إدارة علاقات العملاء.\n- نقل احتياجات العملاء إلى الفريق التقني وتنسيق تسليم العميل لفريق التنفيذ بعد التوقيع.\n\nما نبحث عنه:\n- علاقات قائمة في القطاع العقاري السعودي تساعدك على الوصول إلى شركات التطوير العقاري، خصوصًا مسؤولي المبيعات والتسويق والإدارة.\n- فهم لطريقة عمل المطورين العقاريين واحتياجاتهم في تسويق المشاريع وبيع الوحدات وإدارة العملاء.\n- فهم أساسي للتقنية وقدرة على استخدام الأنظمة الرقمية، وتعلّم منصتنا، وتقديم عرض عملي لها، وشرح فائدتها بلغة بسيطة.\n- قدرة على فهم طلبات العميل وتوصيلها بوضوح إلى الفريق التقني.\n- مهارة في بناء العلاقات وإعداد العروض والتفاوض والمتابعة حتى إغلاق الصفقة.\n- خبرة في بيع البرمجيات أو الحلول التقنية للقطاع العقاري ميزة إضافية.\n\nأهداف أول شهرين:\n- الشهر الأول: تعلّم المنصة، وإعداد أول عرض تجاري، وعقد خمسة اجتماعات مؤهلة مع شركات تطوير عقاري لديها احتياج واضح، بحضور صاحب القرار أو شخص قادر على إشراكه.\n- الشهر الثاني: تحويل الفرص المناسبة إلى عروض رسمية والعمل على إغلاق صفقة مدفوعة مع عميل جديد.\n\nالراتب والعمولة: راتب أساسي شهري ٥٬٠٠٠ ريال سعودي، بالإضافة إلى عمولة على المبيعات.",
+  "body_en": "Wassel is looking for someone who combines strong relationships in Saudi Arabia’s real estate sector with a basic understanding of technology and software. You will sell Wassel platform subscriptions and solutions to real estate developer companies by reaching decision-makers, understanding their needs and presenting a suitable solution.\n\nWassel brings customer relationships, sales, marketing, projects and real estate inventory together in one platform.\n\nYour responsibilities:\n- Reach real estate developer companies and their decision-makers through your relationships, direct outreach and referrals.\n- Meet prospects to understand their needs and demonstrate the platform, working with the technical team when needed.\n- Prepare commercial offers for platform subscriptions and services, and follow opportunities through negotiation and contract signing.\n- Attend real estate exhibitions and events to build relationships with companies interested in technology solutions.\n- Record opportunities and follow-ups in the CRM.\n- Communicate customer needs to the technical team and coordinate the handover to implementation after signing.\n\nWhat we look for:\n- Existing Saudi real estate relationships that help you reach developer companies, especially sales, marketing and management teams.\n- An understanding of how developers market projects, sell units and manage customers.\n- Basic technical understanding: using digital systems, learning our platform, demonstrating it and explaining its benefits simply.\n- The ability to understand customer requirements and communicate them clearly to the technical team.\n- Skills in relationship-building, proposals, negotiation and follow-through to close a sale.\n- Software or technology sales experience in real estate is preferred.\n\nYour first two months:\n- Month 1: learn the platform, prepare your first commercial offer and hold five qualified meetings with developer companies that have a clear need, with a decision-maker or someone able to involve one.\n- Month 2: turn suitable opportunities into formal proposals and work towards closing a paid deal with a new customer.\n\nSalary and commission: SAR 5,000 monthly base salary, plus sales commission.",
+  "fields": [
+    {
+      "id": "experience",
+      "type": "textarea",
+      "label_ar": "خبرتك في المبيعات وتطوير الأعمال",
+      "label_en": "Your sales and business development experience",
+      "required": true
+    },
+    {
+      "id": "relationships",
+      "type": "textarea",
+      "label_ar": "علاقاتك مع شركات التطوير العقاري في السعودية (دون بيانات شخصية لأطراف أخرى)",
+      "label_en": "Your relationships with Saudi real estate developers (without other people’s personal details)",
+      "required": true
+    },
+    {
+      "id": "technical",
+      "type": "textarea",
+      "label_ar": "خبرتك في استخدام الأنظمة الرقمية وتقديم عروض البرمجيات",
+      "label_en": "Your experience using digital systems and demonstrating software",
+      "required": true
+    },
+    {
+      "id": "profile",
+      "type": "text",
+      "label_ar": "رابط ملفك المهني أو أعمالك (اختياري)",
+      "label_en": "Professional profile or portfolio link (optional)",
+      "required": false
+    },
+    {
+      "id": "cv",
+      "type": "file",
+      "label_ar": "السيرة الذاتية",
+      "label_en": "CV",
+      "required": true,
+      "extensions": [
+        "pdf",
+        "docx"
+      ],
+      "max_bytes": 3145728
+    },
+    {
+      "id": "supporting",
+      "type": "file",
+      "label_ar": "مرفق داعم أو تعريف صوتي (اختياري)",
+      "label_en": "Supporting document or audio introduction (optional)",
+      "required": false,
+      "extensions": [
+        "pdf",
+        "mp3",
+        "m4a",
+        "wav",
+        "ogg",
+        "webm"
+      ],
+      "max_bytes": 3145728
+    }
+  ]
+}

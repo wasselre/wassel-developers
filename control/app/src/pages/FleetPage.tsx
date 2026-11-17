@@ -9,6 +9,8 @@ type FleetPageProps = {
   source?: FleetSource;
   fakeMode?: boolean;
   onSignOut?: () => void | Promise<void>;
+  /** Inside Wassel HQ: the HQ frame supplies the menu, language, sign-out and sample-data banner. */
+  embedded?: boolean;
 };
 
 type LoadState = 'loading' | 'ready' | 'error' | 'denied';
@@ -37,7 +39,7 @@ export function fleetCompanyState(company: FleetCompany): CompanyState {
   return 'running';
 }
 
-export default function FleetPage({ source = fakeFleetSource, fakeMode = true, onSignOut }: FleetPageProps) {
+export default function FleetPage({ source = fakeFleetSource, fakeMode = true, onSignOut, embedded = false }: FleetPageProps) {
   const { language, setLanguage, t } = useControlI18n();
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<LoadState>('loading');
@@ -79,24 +81,25 @@ export default function FleetPage({ source = fakeFleetSource, fakeMode = true, o
   const urgentCount = data?.alerts.filter((alert) => alert.state === 'open' && alert.level === 'urgent').length ?? 0;
   const refresh = () => setAttempt((value) => value + 1);
 
+  const Frame = embedded ? 'section' : 'main';
   return (
-    <main className="mx-auto min-h-screen w-full max-w-[1440px] px-4 py-4 text-brand-shade sm:px-8 sm:py-6">
+    <Frame className={embedded ? 'text-brand-shade' : 'mx-auto min-h-screen w-full max-w-[1440px] px-4 py-4 text-brand-shade sm:px-8 sm:py-6'}>
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="text-sm leading-6 text-brand-earth">{t('operations')}</p>
+          {!embedded && <p className="text-sm leading-6 text-brand-earth">{t('operations')}</p>}
           <h1 className="mt-1 text-2xl font-bold leading-9 sm:text-[28px]">{t('fleetTitle')}</h1>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        {!embedded && <div className="flex flex-wrap items-center gap-2">
           <button type="button" className={quietButtonClass} onClick={() => setLanguage(language === 'ar' ? 'en' : 'ar')}>
             {t('switchLanguage')}
           </button>
           {!fakeMode && onSignOut && state !== 'denied' && (
             <button type="button" className={quietButtonClass} onClick={onSignOut}>{t('signOut')}</button>
           )}
-        </div>
+        </div>}
       </header>
 
-      {fakeMode && (
+      {fakeMode && !embedded && (
         <p role="status" className="mt-4 rounded-xl border border-brand-earth/20 bg-brand-sand px-4 py-3 text-base leading-6 text-brand-earth">
           {t('sampleBanner')}
         </p>
@@ -162,7 +165,7 @@ export default function FleetPage({ source = fakeFleetSource, fakeMode = true, o
           </>
         )}
       </div>
-    </main>
+    </Frame>
   );
 }
 
@@ -184,7 +187,7 @@ function FleetTable({ companies, language, showCosts }: { companies: FleetCompan
   const { t } = useControlI18n();
   return (
     <div className="overflow-x-auto rounded-2xl border border-brand-earth/20 bg-white max-[640px]:hidden">
-      <table className="w-full min-w-[1080px] border-collapse text-start">
+      <table className="w-full min-w-[860px] border-collapse text-start">
         <thead className="bg-brand-sand text-sm text-brand-earth">
           <tr>
             <HeaderCell className="sticky start-0 z-10 bg-brand-sand">{t('company')}</HeaderCell>

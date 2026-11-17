@@ -1,0 +1,1 @@
+[{"action":"navigate","url":"https://hq.wassel.re"},{"action":"wait","selector":"header"},{"action":"text","selector":"header"}]

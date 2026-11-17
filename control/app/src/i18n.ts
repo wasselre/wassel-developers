@@ -142,7 +142,6 @@ export function ControlI18nProvider({ children, initialLanguage = 'ar' }: { chil
     if (typeof document === 'undefined') return;
     document.documentElement.lang = language;
     document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr';
-    document.title = language === 'ar' ? 'أسطول الشركات | وصل' : 'Fleet | Wassel';
   }, [language]);
 
   const value = useMemo<LanguageContextValue>(() => ({

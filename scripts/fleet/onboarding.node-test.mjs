@@ -707,7 +707,7 @@ test('a missing AI-billing issuer is needs-attention with an owner action', asyn
 
 test('steps place AI keys before deployment and owner invitation last', () => {
   assert.deepEqual(orderedSteps().map((step) => step.key), [
-    'database', 'migrations', 'edition', 'keys-and-sign-in', 'email', 'profile', 'capture',
+    'database', 'migrations', 'edition', 'geography', 'keys-and-sign-in', 'email', 'profile', 'capture',
     'ai-billing', 'subscription', 'edge-functions', 'hosting', 'ai-keys', 'deployment', 'registry', 'owner-invite',
   ]);
   const withExtra = orderedSteps([...EXTRA_STEPS, { key: 'later', label: 'Later', after: 'capture', run: async () => '' }]);

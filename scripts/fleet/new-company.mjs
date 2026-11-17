@@ -20,6 +20,7 @@ import { deployHosting, deployProduction, TEAM } from './lib/hosting.mjs';
 import { branchFor } from './lib/testCompanies.mjs';
 import { partyProblems } from './lib/aiBilling.mjs';
 import { buildAuthEmailPatch, ensureSendingKey, resendClient } from './lib/email.mjs';
+import { geographyStep } from './geography.mjs';
 import {
   assertSafeCompanyNames, companyArguments, configureAuth, createStepRecorder, deployFunctions, ensureKeys, ensureOwner,
   FUNCTIONS, quote, readFleetRegistry, safeStepDetail, setVaultSecret, startFleetOnboarding, upsertFleetCompany, upsertFleetOnboarding,
@@ -28,7 +29,7 @@ import {
 
 const ORGANIZATION_SLUG = process.env.FLEET_SUPABASE_ORG ?? 'pumwemuzkbtkcnxcxbng';
 const REGION = 'ap-south-1';
-const SQL_FAILURE_STEPS = new Set(['migrations', 'edition', 'keys-and-sign-in', 'profile', 'capture', 'ai-billing', 'subscription']);
+const SQL_FAILURE_STEPS = new Set(['migrations', 'edition', 'geography', 'keys-and-sign-in', 'profile', 'capture', 'ai-billing', 'subscription']);
 
 const shellArgument = (value) => `'${String(value).replaceAll("'", "'\\''")}'`;
 const maskedEmail = (email) => {
@@ -353,6 +354,7 @@ export const STEPS = [
 // Extra entries have { key, label, run, after? }; run returns text or a skipped/needs-attention result.
 export const EXTRA_STEPS = [
   { key: 'edition', label: 'Edition', after: 'migrations', run: editionStep },
+  { key: 'geography', label: 'Reference geography', after: 'edition', run: geographyStep },
   { key: 'subscription', label: 'Subscription', after: 'ai-billing', run: subscriptionStep },
   { key: 'ai-keys', label: 'Shared AI keys', after: 'hosting', run: aiKeysStep },
 ];
@@ -411,6 +413,7 @@ function dryRunPlan(step, options) {
     database: `create or reuse project wd-${options.slug} in ${REGION}`,
     migrations: 'apply every migration in the company chain',
     edition: `apply the ${options.edition} edition and its defaults`,
+    geography: 'insert the reference geography (GCC countries, regions, cities, districts; GeoNames CC BY 4.0, docs/geography.md)',
     'keys-and-sign-in': `configure sign-in, redirects and the worker vault secret; ${process.env.SUPABASE_ACCESS_TOKEN ? 'SUPABASE_ACCESS_TOKEN is present' : 'missing SUPABASE_ACCESS_TOKEN prevents a real run'}`,
     email: `configure Resend SMTP; invite template ${Buffer.byteLength(emailPatch.mailer_templates_invite_content)} bytes, recovery template ${Buffer.byteLength(emailPatch.mailer_templates_recovery_content)} bytes; ${process.env.RESEND_API_KEY ? 'RESEND_API_KEY is present' : 'RESEND_API_KEY is missing: email and owner delivery need attention'}`,
     profile: 'write the Arabic and English company profile',

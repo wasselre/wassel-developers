@@ -23,7 +23,8 @@
  * shadow — so it reads like a real document page instead of text floating in
  * an open field. Used in both normal and fullscreen views. */
 .wassel-doc-canvas {
-  background: #E9E2D5; /* warm light gray — clearly NOT the page */
+  /* App chrome around the paper (not the document): the standard sand, clearly NOT the page. */
+  background: var(--standard-sand);
 }
 
 /* When a doc is fullscreen the overlay is z-60 (over the z-50 app sidebar).
@@ -47,9 +48,8 @@ html.doc-fullscreen .wassel-toasts {
    * Grows with content. */
   min-height: 1056px;
   margin-inline: auto;
-  box-shadow:
-    0 1px 2px rgba(74, 44, 42, 0.10),
-    0 12px 36px rgba(74, 44, 42, 0.12);
+  /* The paper's elevation is chrome; its white, width, height and margins are the document's own. */
+  box-shadow: var(--standard-shadow);
   /* Page margins (Google Docs ≈ 1in). Scales down on small screens so the
    * page never overflows its canvas. */
   padding: clamp(48px, 6vw, 84px) clamp(28px, 8vw, 96px);
@@ -189,7 +189,7 @@ html.doc-fullscreen .wassel-toasts {
 /* Placeholder — shown when the doc is empty. TipTap's Placeholder ext adds a
  * data-placeholder attr to the first empty paragraph. */
 .wassel-doc-surface .ProseMirror p.is-editor-empty:first-child::before {
-  color: rgba(74, 78, 84, 0.35);
+  color: var(--standard-quiet);
   content: attr(data-placeholder);
   float: inline-start;
   pointer-events: none;
@@ -287,10 +287,10 @@ html.doc-fullscreen .wassel-toasts {
   width: 280px;
   max-height: 320px;
   overflow-y: auto;
-  background: #fff;
-  border: 1px solid rgba(212, 184, 150, 0.5);       /* sand/50 */
+  background: var(--standard-white);
+  border: 1px solid var(--standard-sand);
   border-radius: 12px;
-  box-shadow: 0 12px 32px rgba(74, 44, 42, 0.16);
+  box-shadow: var(--standard-shadow);
   padding: 4px;
 }
 .doc-mention-menu.is-empty {
@@ -301,6 +301,8 @@ html.doc-fullscreen .wassel-toasts {
   width: 100%;
   align-items: baseline;
   gap: 8px;
+  /* The chooser is typed through (the caret stays in the document); each choice is still a full tap. */
+  min-height: var(--standard-tap-phone);
   padding: 7px 10px;
   border-radius: 8px;
   text-align: start;
@@ -311,18 +313,18 @@ html.doc-fullscreen .wassel-toasts {
 }
 .doc-mention-item:hover,
 .doc-mention-item.is-selected {
-  background: #F8F5E9;                               /* cream */
+  background: var(--standard-cream);
 }
 .doc-mention-item-label {
   font-weight: 700;
-  color: #302820;                                    /* charcoal */
+  color: var(--standard-shade);
   font-size: 0.9rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .doc-mention-item-sub {
-  color: rgba(74, 78, 84, 0.45);
+  color: var(--standard-earth);
   font-size: 0.75rem;
   margin-inline-start: auto;
   overflow: hidden;
@@ -367,7 +369,7 @@ html.doc-fullscreen .wassel-toasts {
   content: '';
   position: absolute;
   inset: 0;
-  background: rgba(184, 115, 79, 0.12);               /* copper/12 */
+  background: color-mix(in srgb, var(--standard-copper) 12%, transparent); /* editing selection, not content */
   pointer-events: none;
 }
 /* Column drag-resize handle. */
@@ -388,8 +390,8 @@ html.doc-fullscreen .wassel-toasts {
 .doc-outline {
   padding: 10px 8px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.6);
-  border: 1px solid rgba(212, 184, 150, 0.35);
+  background: var(--standard-white);
+  border: 1px solid var(--standard-sand);
 }
 
 /* ── Page break (editor visual) ───────────────────────────────────────────
@@ -397,7 +399,7 @@ html.doc-fullscreen .wassel-toasts {
  * labeled dashed divider. */
 .wassel-doc-surface .doc-page-break {
   position: relative;
-  border-top: 2px dashed rgba(192, 155, 95, 0.6);   /* gold */
+  border-top: 2px dashed var(--standard-sand);      /* editor-only marker: export prints break-after:page */
   margin: 1.6em 0;
 }
 .wassel-doc-surface .doc-page-break::after {
@@ -406,13 +408,13 @@ html.doc-fullscreen .wassel-toasts {
   top: -0.75em;
   inset-inline-start: 50%;
   transform: translateX(-50%);
-  background: #fff;
-  color: #B8734F;
+  background: var(--standard-white);
+  color: var(--standard-earth);
   padding: 0 8px;
   font-size: 12px;
 }
 .wassel-doc-surface .doc-page-break.ProseMirror-selectednode {
-  border-top-color: #B8734F;
+  border-top-color: var(--standard-copper);
 }
 
 /* ── Image layout (width % + align/wrap attrs from ImageExtension) ──────── */
@@ -443,7 +445,7 @@ html.doc-fullscreen .wassel-toasts {
   margin-inline-start: 16px;
 }
 .wassel-doc-surface .ProseMirror img.ProseMirror-selectednode {
-  outline: 3px solid rgba(184, 115, 79, 0.5);   /* copper selection ring */
+  outline: 3px solid var(--standard-copper);   /* selection ring (chrome) */
   outline-offset: 2px;
 }
 

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { TextField } from '@/components/ui/standard/Field';
 import { useTranslation } from 'react-i18next';
-import { Loader2, Settings2, X } from 'lucide-react';
 import type { PageSettings, PageSize, PageOrientationSetting, PageMargin } from '@/lib/documents/pageSettings';
 
 interface Props {
@@ -17,6 +19,7 @@ export default function PageSettingsModal({ open, value, onClose, onSave }: Prop
   const { t } = useTranslation();
   const [draft, setDraft] = useState<PageSettings>(value);
   const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
 
   // Re-seed the draft each open so a cancelled edit never sticks around.
   useEffect(() => {
@@ -32,34 +35,29 @@ export default function PageSettingsModal({ open, value, onClose, onSave }: Prop
     setBusy(true);
     try {
       await onSave(draft);
+      setFailure(null);
       onClose();
+    } catch (err) {
+      // A refused save keeps the dialog and every choice, with the reason and a retry.
+      setFailure((current) => ({ message: err instanceof Error ? err.message : String(err), attempt: (current?.attempt ?? 0) + 1 }));
     } finally {
       setBusy(false);
     }
   };
 
-  return createPortal(
-    <div
-      className="fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-center justify-center p-4 modal-overlay"
-      onClick={() => !busy && onClose()}
+  return (
+    <Overlay
+      open={open}
+      onClose={onClose}
+      closeBlocked={busy}
+      title={t('doc.page.title')}
+      primary={{ label: t('common.save'), onClick: () => void save(), busy }}
+      secondary={{ label: t('common.cancel'), onClick: onClose }}
     >
-      <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[85vh] overflow-y-auto">
-        <div className="flex items-center justify-between px-5 pt-4 pb-3 border-b border-sand/30 sticky top-0 bg-white rounded-t-2xl z-10">
-          <div className="flex items-center gap-2">
-            <Settings2 size={18} className="text-copper" />
-            <h3 className="font-bold text-charcoal">{t('doc.page.title')}</h3>
-          </div>
-          <button
-            onClick={onClose}
-            disabled={busy}
-            className="p-2 rounded-lg text-charcoal/50 hover:text-charcoal hover:bg-cream disabled:opacity-40"
-            aria-label={t('common.close')}
-          >
-            <X size={16} />
-          </button>
-        </div>
-
-        <div className="p-5 space-y-4">
+      {failure && (
+        <FailureBanner message={failure.message} attempt={failure.attempt} onRetry={save} onClose={() => setFailure(null)} />
+      )}
+        <div className="space-y-4">
           <Segmented<PageSize>
             label={t('doc.page.size')}
             value={draft.page_size}
@@ -90,30 +88,20 @@ export default function PageSettingsModal({ open, value, onClose, onSave }: Prop
             onChange={(v) => set('margin', v)}
           />
 
-          <div>
-            <div className="text-xs font-bold text-charcoal/40 uppercase tracking-widest mb-1.5">
-              {t('doc.page.header')}
-            </div>
-            <input
-              value={draft.header_text}
-              onChange={(e) => set('header_text', e.target.value)}
-              placeholder={t('doc.page.header_placeholder')}
-              dir="auto"
-              className="w-full px-3 py-2 rounded-lg border border-sand/40 text-sm focus:outline-hidden focus:ring-2 focus:ring-copper/30"
-            />
-          </div>
-          <div>
-            <div className="text-xs font-bold text-charcoal/40 uppercase tracking-widest mb-1.5">
-              {t('doc.page.footer')}
-            </div>
-            <input
-              value={draft.footer_text}
-              onChange={(e) => set('footer_text', e.target.value)}
-              placeholder={t('doc.page.footer_placeholder')}
-              dir="auto"
-              className="w-full px-3 py-2 rounded-lg border border-sand/40 text-sm focus:outline-hidden focus:ring-2 focus:ring-copper/30"
-            />
-          </div>
+          <TextField
+            label={t('doc.page.header')}
+            value={draft.header_text}
+            onChange={(v) => set('header_text', v)}
+            placeholder={t('doc.page.header_placeholder')}
+            dir="auto"
+          />
+          <TextField
+            label={t('doc.page.footer')}
+            value={draft.footer_text}
+            onChange={(v) => set('footer_text', v)}
+            placeholder={t('doc.page.footer_placeholder')}
+            dir="auto"
+          />
 
           <Toggle
             label={t('doc.page.page_numbers')}
@@ -129,26 +117,7 @@ export default function PageSettingsModal({ open, value, onClose, onSave }: Prop
           />
         </div>
 
-        <div className="flex justify-end gap-2 px-5 pb-5">
-          <button
-            onClick={onClose}
-            disabled={busy}
-            className="px-4 py-2 rounded-xl bg-white border border-sand/40 text-charcoal hover:bg-cream font-bold text-sm disabled:opacity-50"
-          >
-            {t('common.cancel')}
-          </button>
-          <button
-            onClick={() => void save()}
-            disabled={busy}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-copper text-white hover:bg-terracotta font-bold text-sm disabled:opacity-50"
-          >
-            {busy && <Loader2 size={14} className="animate-spin" />}
-            {t('common.save')}
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body,
+      </Overlay>
   );
 }
 
@@ -163,22 +132,11 @@ function Segmented<T extends string>({
   options: Array<{ id: T; label: string }>;
   onChange: (v: T) => void;
 }) {
+  // Three or fewer fixed choices stay visible as the standard choice buttons (SPEC P4.1), under a visible label.
   return (
-    <div>
-      <div className="text-xs font-bold text-charcoal/40 uppercase tracking-widest mb-1.5">{label}</div>
-      <div className="flex rounded-xl border border-sand/40 overflow-hidden">
-        {options.map((o) => (
-          <button
-            key={o.id}
-            onClick={() => onChange(o.id)}
-            className={`flex-1 px-3 py-2 text-sm font-bold transition-colors ${
-              value === o.id ? 'bg-copper text-white' : 'bg-white text-charcoal/60 hover:bg-cream'
-            }`}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
+    <div className="space-y-1.5">
+      <span className="block text-sm font-bold text-charcoal" aria-hidden="true">{label}</span>
+      <ChoiceButtons label={label} value={value} options={options.map((o) => ({ value: o.id, label: o.label }))} onChange={(v) => onChange(v as T)} />
     </div>
   );
 }
@@ -195,9 +153,15 @@ function Toggle({
   onChange: (v: boolean) => void;
 }) {
   return (
-    <button onClick={() => onChange(!checked)} className="w-full flex items-center gap-3 text-start">
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className="w-full min-h-(--standard-tap-phone) md:min-h-(--standard-tap-computer) flex items-center gap-3 text-start rounded-lg focus-visible:outline-2 focus-visible:outline-(--standard-copper)"
+    >
       <span
-        className={`w-10 h-5.5 h-6 rounded-full p-0.5 transition-colors shrink-0 ${checked ? 'bg-copper' : 'bg-sand/60'}`}
+        className={`w-10 h-6 rounded-full p-0.5 transition-colors shrink-0 ${checked ? 'bg-(--standard-copper)' : 'bg-(--standard-cream)'}`}
       >
         <span
           className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
@@ -207,7 +171,7 @@ function Toggle({
       </span>
       <span className="min-w-0">
         <span className="block text-sm font-bold text-charcoal">{label}</span>
-        <span className="block text-xs text-charcoal/45">{hint}</span>
+        <span className="block text-xs text-(--standard-earth)">{hint}</span>
       </span>
     </button>
   );

@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { createPortal } from 'react-dom';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { useTranslation } from 'react-i18next';
-import { FileCode, FileDown, FileText, FileType, Loader2, Printer, X } from 'lucide-react';
+import { FileCode, FileText, FileType, Loader2, Printer } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { JSONContent } from '@tiptap/core';
 import { useAppStore } from '@/stores/appStore';
@@ -42,6 +43,8 @@ export default function ExportModal({ open, title, settings, getJson, getHtml, o
   const isAr = useAppStore((s) => s.language === 'ar');
   const addToast = useAppStore((s) => s.addToast);
   const [busy, setBusy] = useState<Format | null>(null);
+  /** A failed export stays in the dialog with a retry of the same format (D7). */
+  const [failure, setFailure] = useState<{ format: Format; message: string; attempt: number } | null>(null);
 
   if (!open) return null;
 
@@ -52,10 +55,7 @@ export default function ExportModal({ open, title, settings, getJson, getHtml, o
       const base = safeFilename(title);
       if (format === 'pdf') {
         const ok = openPrintPdf(title, getHtml(), dir, settings);
-        if (!ok) {
-          addToast(t('doc.export.popup_blocked'), 'error');
-          return;
-        }
+        if (!ok) throw new Error(t('doc.export.popup_blocked'));
       } else if (format === 'html') {
         downloadText(`${base}.html`, buildHtmlShell(title, getHtml(), dir, settings), 'text/html');
       } else if (format === 'md') {
@@ -65,56 +65,54 @@ export default function ExportModal({ open, title, settings, getJson, getHtml, o
         downloadBlob(`${base}.docx`, blob);
       }
       addToast(t('doc.export.done'), 'success');
+      setFailure(null);
       onClose();
     } catch (err) {
-      addToast(err instanceof Error ? err.message : String(err), 'error');
+      const message = err instanceof Error ? err.message : String(err);
+      setFailure((current) => ({ format, message, attempt: (current?.attempt ?? 0) + 1 }));
     } finally {
       setBusy(null);
     }
   };
 
-  return createPortal(
-    <div
-      className="fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-center justify-center p-4 modal-overlay"
-      onClick={() => !busy && onClose()}
+  return (
+    <Overlay
+      open={open}
+      onClose={() => { setFailure(null); onClose(); }}
+      closeBlocked={!!busy}
+      title={t('doc.export.title')}
     >
-      <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-2xl shadow-2xl w-full max-w-sm">
-        <div className="flex items-center justify-between px-5 pt-4 pb-3 border-b border-sand/30">
-          <div className="flex items-center gap-2">
-            <FileDown size={18} className="text-copper" />
-            <h3 className="font-bold text-charcoal">{t('doc.export.title')}</h3>
-          </div>
+      {failure && (
+        <FailureBanner
+          message={failure.message}
+          attempt={failure.attempt}
+          onRetry={() => run(failure.format)}
+          onClose={() => setFailure(null)}
+        />
+      )}
+      {/* Each format is its own action: choosing one exports it at once (there is no separate confirm). */}
+      <div className="space-y-2" role="group" aria-label={t('doc.export.title')}>
+        {FORMATS.map(({ id, icon: Icon }) => (
           <button
-            onClick={onClose}
+            key={id}
+            type="button"
+            onClick={() => void run(id)}
             disabled={!!busy}
-            className="p-2 rounded-lg text-charcoal/50 hover:text-charcoal hover:bg-cream disabled:opacity-40"
-            aria-label={t('common.close')}
+            aria-busy={busy === id || undefined}
+            className="w-full min-h-(--standard-tap-phone) md:min-h-(--standard-tap-computer) flex items-center gap-3 px-3 py-2.5 rounded-xl border border-(--standard-cream) hover:bg-(--standard-cream) text-start transition-colors disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-(--standard-copper)"
           >
-            <X size={16} />
+            {busy === id ? (
+              <Loader2 size={18} className="animate-spin text-(--standard-earth) shrink-0" aria-hidden />
+            ) : (
+              <Icon size={18} className="text-(--standard-earth) shrink-0" aria-hidden />
+            )}
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-charcoal">{t(`doc.export.${id}`)}</div>
+              <div className="text-xs text-(--standard-earth)">{t(`doc.export.${id}_hint`)}</div>
+            </div>
           </button>
-        </div>
-        <div className="p-4 space-y-1.5">
-          {FORMATS.map(({ id, icon: Icon }) => (
-            <button
-              key={id}
-              onClick={() => void run(id)}
-              disabled={!!busy}
-              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border border-sand/40 hover:bg-cream hover:border-copper/30 text-start transition-colors disabled:opacity-50"
-            >
-              {busy === id ? (
-                <Loader2 size={18} className="animate-spin text-copper shrink-0" />
-              ) : (
-                <Icon size={18} className="text-copper shrink-0" />
-              )}
-              <div className="min-w-0">
-                <div className="text-sm font-bold text-charcoal">{t(`doc.export.${id}`)}</div>
-                <div className="text-xs text-charcoal/45">{t(`doc.export.${id}_hint`)}</div>
-              </div>
-            </button>
-          ))}
-        </div>
+        ))}
       </div>
-    </div>,
-    document.body,
+    </Overlay>
   );
 }

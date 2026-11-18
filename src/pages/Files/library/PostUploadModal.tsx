@@ -523,7 +523,7 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
                   {/* #4 preview */}
                   <button type="button" onClick={() => setPreview(f)}
                     aria-label={t('files.actions.preview')}
-                    className="shrink-0 w-9 h-9 rounded-md overflow-hidden border border-sand/30 flex items-center justify-center">
+                    className="shrink-0 min-w-(--standard-tap-phone) min-h-(--standard-tap-phone) md:min-w-(--standard-tap-computer) md:min-h-(--standard-tap-computer) p-1 rounded-md overflow-hidden flex items-center justify-center">
                     {thumb
                       ? <ThumbImg src={thumb} fallbackSrc={fullUrls[f.id]} className="w-full h-full object-cover" />
                       : <span className={`w-full h-full flex items-center justify-center ${accent.bg}`}><Icon size={15} className={accent.fg} aria-hidden /></span>}
@@ -536,7 +536,7 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
                   {/* #3 customize toggle */}
                   <button type="button" onClick={() => startCustomize(f)}
                     aria-label={t('files.post_upload.customize')} title={t('files.post_upload.customize')}
-                    className={`p-1.5 rounded-md shrink-0 transition-colors ${
+                    className={`min-w-(--standard-tap-phone) min-h-(--standard-tap-phone) md:min-w-(--standard-tap-computer) md:min-h-(--standard-tap-computer) inline-flex items-center justify-center rounded-md shrink-0 transition-colors ${
                       overridden ? 'bg-copper/10 text-copper' : 'text-charcoal/40 hover:text-copper hover:bg-copper/10'
                     }`}>
                     <Pencil size={13} aria-hidden />

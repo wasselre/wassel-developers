@@ -78,7 +78,7 @@ export default function ClassificationSelect({
         disabled={disabled}
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white border border-sand/40 text-sm text-charcoal text-start disabled:bg-cream/70 disabled:text-charcoal/60 focus:outline-hidden focus:ring-2 focus:ring-copper/30"
+        className="w-full min-h-(--standard-tap-phone) md:min-h-(--standard-tap-computer) flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white border border-sand/40 text-sm text-charcoal text-start disabled:bg-cream/70 disabled:text-charcoal/60 focus:outline-hidden focus:ring-2 focus:ring-copper/30"
       >
         <span className={`truncate ${selected.length === 0 ? 'text-charcoal/45' : ''}`} dir="auto">
           {selected.length === 0 ? emptyLabel : selected.map(labelFor).join('، ')}

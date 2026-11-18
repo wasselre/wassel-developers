@@ -31,8 +31,8 @@ export default function LibraryViewsRail({ activeView, onOpenSystem }: Props) {
   const currentUserId = useAppStore((s) => s.currentUserId);
 
   const itemClass = (active: boolean) =>
-    `w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-start transition-colors ${
-      active ? 'bg-copper/10 text-copper font-bold' : 'text-charcoal/70 hover:bg-cream'
+    `w-full min-h-(--standard-tap-phone) md:min-h-(--standard-tap-computer) flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-start transition-colors ${
+      active ? 'bg-(--standard-cream) text-charcoal font-bold' : 'text-charcoal/70 hover:bg-cream'
     }`;
 
   return (

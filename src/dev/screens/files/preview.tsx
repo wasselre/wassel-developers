@@ -4,14 +4,19 @@ import { BrowserRouter } from 'react-router-dom';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { useAppStore } from '@/stores/appStore';
+import { useAccessStore } from '@/lib/access/useAccess';
 import FilesPick from '@/pages/Files/FilesPick';
 import FilesPage from '@/pages/Files/FilesPage';
+import FilesLibraryPage from '@/pages/Files/FilesLibraryPage';
+import FilePickerModal from '@/pages/Files/library/FilePickerModal';
+import PostUploadModal from '@/pages/Files/library/PostUploadModal';
+import PermissionsPanel from '@/pages/Files/components/PermissionsPanel';
 import BulkMoveModal from '@/pages/Files/components/BulkMoveModal';
 import CreateFolderModal from '@/pages/Files/components/CreateFolderModal';
 import DuplicateUploadModal from '@/pages/Files/components/DuplicateUploadModal';
 import FilePreviewModal from '@/pages/Files/components/FilePreviewModal';
 import SaveViewModal from '@/pages/Files/library/SaveViewModal';
-import { answerSupabase, FILES, PREVIEW_USER_ID, type FilesFail } from './fixture';
+import { answerSupabase, FILES, OTHER_USER, PREVIEW_USER_ID, TYPES, type FilesFail } from './fixture';
 import '@/index.css';
 import i18n from '@/lib/i18n';
 import '@/components/ui/standard/tokens.css';
@@ -20,11 +25,12 @@ if (!import.meta.env.DEV) throw new Error('The Files design preview is developme
 
 /*
  * The real Files pickers and dialogs on synthetic TEST data, for review without signing in.
- *   ?view=picks|page|move|preview|duplicate|new-folder|save-view   which piece opens (picks by default); page is the
- *                                                           whole Files screen
+ *   ?view=picks|page|library|picker|post-upload|permissions|move|preview|duplicate|new-folder|save-view
+ *                                                           which piece opens (picks by default); page and library
+ *                                                           are whole screens
  *   ?kind=pdf|other                                           the file the preview opens (pdf by default)
  *   ?as=viewer                                                view-only: no rename, share, permissions or delete
- *   ?fail=move|create|preview|load                            the sample server refuses that action (load: the list)
+ *   ?fail=move|create|preview|load|grant                      the sample server refuses that action (load: the list)
  *   ?lang=en                                                  English
  * Every Supabase request is answered here by fixture.ts; every other request outside this dev server is refused.
  */
@@ -32,7 +38,7 @@ const params = new URLSearchParams(window.location.search);
 const view = params.get('view') ?? 'picks';
 const kind = params.get('kind') === 'other' ? 'other' : 'pdf';
 const viewer = params.get('as') === 'viewer';
-const failValues: FilesFail[] = ['move', 'create', 'preview', 'load'];
+const failValues: FilesFail[] = ['move', 'create', 'preview', 'load', 'grant'];
 const fail: FilesFail = failValues.find((value) => value === params.get('fail')) ?? '';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
 
@@ -56,7 +62,9 @@ window.WebSocket = class {
 
 // A viewer is signed in as someone else, so the sample files are not theirs to change.
 const userId = viewer ? 'user-test-viewer' : PREVIEW_USER_ID;
-useAppStore.setState({ initialized: true, currentUserId: userId, authUid: userId, language } as never);
+useAppStore.setState({ initialized: true, currentUserId: userId, authUid: userId, language, users: [{ ...OTHER_USER, active: true }], models: [], records: {} } as never);
+// Signed in with no workspace roles: access-gated extras stay hidden, as for a person without them.
+useAccessStore.setState({ me: { is_owner: false, workspaces: [] }, status: 'ready' } as never);
 // The app's own t() follows i18n, which normally reads the saved language: set it from ?lang for this page only.
 void i18n.changeLanguage(language);
 
@@ -96,6 +104,15 @@ function Dialog() {
         <SaveViewModal open={open} existing={[{ id: 'view-test', name: 'TEST عقود هذا الشهر' } as never]} busy={false}
           onCancel={close} onSave={(name) => { setResult(`saved:${name}`); setOpen(false); }} />
       )}
+      {view === 'picker' && (
+        <FilePickerModal open={open} onClose={close} onPick={(file) => setResult(`picked:${file.title}`)} />
+      )}
+      {view === 'post-upload' && open && (
+        <PostUploadModal files={[FILES.pdf, FILES.image]} types={TYPES as never} onDismiss={done('skipped')} onApplied={done('applied')} />
+      )}
+      {view === 'permissions' && (
+        <PermissionsPanel target={{ kind: 'file', row: FILES.pdf }} open={open} onClose={close} />
+      )}
       {view === 'preview' && (
         <FilePreviewModal file={FILES[kind]} open={open} canEdit={!viewer} canDelete={!viewer} onClose={close}
           onShare={() => setResult('share')} onPermissions={() => setResult('permissions')} onDelete={() => setResult('delete')} />
@@ -116,7 +133,10 @@ function Preview() {
       <p className="mb-4 text-sm text-charcoal/60">
         {lang === 'ar' ? 'معاينة محلية · بيانات TEST تجريبية · لا اتصال بالشبكة' : 'Local preview · TEST sample data · no network'}
       </p>
-      {view === 'picks' ? <Picks /> : view === 'page' ? <div data-preview="page"><FilesPage /></div> : <Dialog />}
+      {view === 'picks' ? <Picks />
+        : view === 'page' ? <div data-preview="page"><FilesPage /></div>
+        : view === 'library' ? <div data-preview="library"><FilesLibraryPage /></div>
+        : <Dialog />}
     </div>
   );
 }

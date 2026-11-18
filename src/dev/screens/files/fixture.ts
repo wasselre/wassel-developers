@@ -5,7 +5,7 @@
  */
 import type { FileRow, FolderRow } from '@/types';
 
-export type FilesFail = '' | 'move' | 'create' | 'preview' | 'load';
+export type FilesFail = '' | 'move' | 'create' | 'preview' | 'load' | 'grant';
 
 const NOW = '2026-11-18T09:00:00.000Z';
 export const PREVIEW_USER_ID = 'user-test-0001';
@@ -33,6 +33,23 @@ export const FILES: Record<'pdf' | 'other' | 'image', FileRow> = {
   other: file('file-test-zip', 'TEST أرشيف تجريبي.zip', 'archive' as FileRow['kind'], 'application/zip', 2_400_000, null),
   image: file('file-test-img', 'TEST صورة تجريبية.png', 'image', 'image/png', 48_000, null),
 };
+
+/** Document types offered after an upload (labels TEST). */
+export const TYPES = [
+  { value: 'contract', label_ar: 'TEST عقد', label_en: 'TEST contract', applies_to_kinds: [], default_confidentiality: 'internal', sort: 1, active: true },
+  { value: 'brochure', label_ar: 'TEST كتيّب', label_en: 'TEST brochure', applies_to_kinds: [], default_confidentiality: 'internal', sort: 2, active: true },
+  { value: 'other', label_ar: 'TEST أخرى', label_en: 'TEST other', applies_to_kinds: [], default_confidentiality: 'internal', sort: 3, active: true },
+];
+export const OTHER_USER = { id: 'user-test-0002', name_ar: 'TEST زميل', name_en: 'TEST colleague', email: 'colleague@example.test' };
+
+/** The Library's search answer: the sample files as business rows. */
+function libraryRows() {
+  return Object.values(FILES).map((f) => ({
+    ...f, title: String(f.original_name).replace(/\.[A-Za-z0-9]{1,8}$/, ''), document_type: 'other', origin: 'upload', status: 'active',
+    confidentiality: 'internal', tags: [], description: null, owner_user_id: PREVIEW_USER_ID, valid_from: null, valid_until: null,
+    archived_at: null, link_count: 0, content_etag: null,
+  }));
+}
 
 export const FOLDERS: FolderRow[] = [
   { id: 'folder-test-a', name: 'TEST عقود تجريبية', parent_folder_id: null, created_at: NOW, updated_at: NOW },
@@ -78,7 +95,20 @@ export function answerSupabase(url: URL, method: string, fail: FilesFail): Respo
   const id = (url.searchParams.get('id') ?? '').replace(/^eq\./, '');
   const known = Object.values(FILES).find((row) => row.id === id);
 
+  if (path === '/rest/v1/rpc/business_files_search') {
+    if (fail === 'load') return json(500, { message: 'TEST: the sample server is down', code: 'XX000' });
+    const rows = libraryRows();
+    return json(200, { rows, total: rows.length, facets: { document_type: { other: rows.length }, linked_model: {} } });
+  }
   if (path.startsWith('/rest/v1/rpc/')) return json(200, []);
+  if (path === '/rest/v1/file_document_types' && method === 'GET') return json(200, TYPES);
+  if (path === '/rest/v1/file_permissions' && method === 'GET') {
+    return json(200, [{ id: 'perm-test-1', file_id: FILES.pdf.id, user_id: OTHER_USER.id, role: 'viewer', granted_by_user_id: PREVIEW_USER_ID, created_at: NOW }]);
+  }
+  if (path === '/rest/v1/file_permissions' && method !== 'GET') {
+    if (fail === 'grant') return json(403, { message: 'TEST: changing access is refused here', code: '42501' });
+    return json(201, [{ id: 'perm-test-2', file_id: FILES.pdf.id, user_id: OTHER_USER.id, role: 'editor', created_at: NOW }]);
+  }
   if (path === '/rest/v1/folders' && method === 'GET') {
     if (fail === 'load') return json(500, { message: 'TEST: the sample server is down', code: 'XX000' });
     // Only top-level folders exist in the sample: children of any folder are empty.

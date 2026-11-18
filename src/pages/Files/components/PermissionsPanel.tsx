@@ -143,7 +143,7 @@ export default function PermissionsPanel({ target, open, onClose }: Props) {
               ]}
             />
           </div>
-          <Button onClick={onGrant} disabled={!selectedUserId || submitting}>
+          <Button className="min-h-(--standard-tap-phone)! md:min-h-(--standard-tap-computer)!" onClick={onGrant} disabled={!selectedUserId || submitting}>
             {submitting ? <Loader2 size={14} className="animate-spin" /> : <UserPlus size={14} />}
             {t('files.permissions.add_user')}
           </Button>
@@ -178,7 +178,7 @@ export default function PermissionsPanel({ target, open, onClose }: Props) {
                     </div>
                     <button
                       onClick={() => onRevoke(perm.user_id)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-(--standard-danger-surface) text-(--standard-danger) text-xs font-bold hover:bg-(--standard-danger-surface)"
+                      className="inline-flex items-center gap-1 px-3 min-h-(--standard-tap-phone) md:min-h-(--standard-tap-computer) rounded-lg bg-(--standard-danger-surface) text-(--standard-danger) text-xs font-bold hover:bg-(--standard-danger-surface)"
                     >
                       <Trash2 size={12} />
                       {t('common.remove')}

@@ -213,6 +213,59 @@ async function checkPage(page, lang, width, variant) {
   console.log(`ok ${label}: real Files page lists the sample folders and files, quick filter, keyboard menu`);
 }
 
+async function checkLibrary(page, lang, width, failed) {
+  const label = `files-library${failed ? '-failed' : ''}-${width}-${lang}`;
+  await open(page, `view=library&lang=${lang}${failed ? '&fail=load' : ''}`);
+  const screen = page.locator('[data-preview="library"]');
+  if (failed) {
+    // A failed search is never "no files": the reason shows above the grid with a retry.
+    const alert = screen.getByRole('alert');
+    await alert.waitFor({ state: 'visible', timeout: 15000 });
+    await alert.getByRole('button', { name: lang === 'ar' ? /إعادة/ : /Try again/ }).click();
+    await alert.waitFor({ state: 'visible' });
+    await common(page, label, '[data-preview="library"]');
+    console.log(`ok ${label}: failed Library search shown with a working retry, not as an empty library`);
+    return;
+  }
+  await screen.getByText('TEST ملف تجريبي', { exact: false }).first().waitFor({ state: 'visible', timeout: 15000 });
+  if (/\d+\s?ms\b/.test(await screen.innerText())) fail(label, 'a load time in milliseconds is on screen');
+  await common(page, label, '[data-preview="library"]');
+  console.log(`ok ${label}: real Library lists the sample files by title, no timer`);
+}
+
+async function checkPicker(page, lang, width) {
+  const label = `files-picker-${width}-${lang}`;
+  await open(page, `view=picker&lang=${lang}`);
+  const box = await dialog(page, label);
+  await box.getByText('TEST صورة تجريبية', { exact: false }).first().click();
+  await page.waitForFunction(() => document.querySelector('[data-preview-result]')?.textContent?.startsWith('picked:'), null, { timeout: 10000 });
+  await common(page, label);
+  console.log(`ok ${label}: picker lists Library files and returns the chosen one to its caller`);
+}
+
+async function checkPostUpload(page, lang, width) {
+  const label = `files-post-upload-${width}-${lang}`;
+  await open(page, `view=post-upload&lang=${lang}`);
+  const box = await dialog(page, label);
+  await common(page, label);
+  const save = page.getByRole('button', { name: lang === 'ar' ? /^حفظ/ : /^Save/ });
+  if (await save.count() !== 1) fail(label, `post-upload has no single Save action (${(page.pageErrors ?? []).join(' | ').slice(0, 900)})`);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.querySelector('[data-preview-result]')?.textContent === 'skipped', null, { timeout: 5000 });
+  console.log(`ok ${label}: post-upload dialog named, one Save, Escape skips without saving`);
+}
+
+async function checkPermissions(page, lang, width, refused) {
+  const label = `files-permissions${refused ? '-refused' : ''}-${width}-${lang}`;
+  await open(page, `view=permissions&lang=${lang}${refused ? '&fail=grant' : ''}`);
+  const box = await dialog(page, label);
+  await box.getByText(lang === 'ar' ? 'TEST زميل' : 'TEST colleague').first().waitFor({ state: 'visible', timeout: 10000 });
+  await common(page, label);
+  await page.keyboard.press('Escape');
+  await box.waitFor({ state: 'detached' });
+  console.log(`ok ${label}: permissions lists the existing grant by name and closes with Escape`);
+}
+
 async function checkPreview(page, lang, width, variant) {
   const label = `files-preview-${variant}-${width}-${lang}`;
   const query = { pdf: 'kind=pdf', other: 'kind=other', failed: 'kind=pdf&fail=preview', viewer: 'kind=pdf&as=viewer' }[variant];
@@ -274,18 +327,24 @@ async function main() {
       const { page } = await openSteadyPage(browser, { viewport: { width, height: 900 } });
       page.serverOrigin = server.origin;
       const errors = [];
-      page.on('pageerror', error => errors.push(error.message));
+      page.on('pageerror', error => errors.push(error.stack || error.message));
+      page.pageErrors = errors;
       await page.route(url => url.origin !== server.origin || url.pathname.startsWith('/api/'), route => route.abort());
       for (const lang of ['ar', 'en']) {
         await checkPicks(page, lang, width);
         await checkPage(page, lang, width, 'list');
         await checkPage(page, lang, width, 'failed');
+        await checkLibrary(page, lang, width, false);
+        await checkLibrary(page, lang, width, true);
+        await checkPicker(page, lang, width);
+        await checkPostUpload(page, lang, width);
+        await checkPermissions(page, lang, width, false);
         await checkMove(page, lang, width, false);
         await checkMove(page, lang, width, true);
         for (const variant of ['pdf', 'other', 'failed', 'viewer']) await checkPreview(page, lang, width, variant);
         await checkNewFolder(page, lang, width);
         await checkDuplicate(page, lang, width);
-        count += 11;
+        count += 16;
       }
       if (errors.length) throw new Error(`Browser errors at ${width}px: ${errors.join(' | ')}`);
     }

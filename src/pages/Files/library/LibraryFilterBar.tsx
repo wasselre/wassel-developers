@@ -101,7 +101,7 @@ function FacetMenu({
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-colors ${
+        className={`min-h-(--standard-tap-phone) md:min-h-(--standard-tap-computer) inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-colors ${
           selected.length
             ? 'bg-copper/10 border-copper/30 text-copper'
             : 'bg-white border-sand/40 text-charcoal/70 hover:bg-cream'
@@ -121,7 +121,7 @@ function FacetMenu({
                 key={value}
                 type="button"
                 onClick={() => onToggle(value)}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-charcoal hover:bg-cream text-start"
+                className="min-h-(--standard-tap-phone) md:min-h-(--standard-tap-computer) w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-charcoal hover:bg-cream text-start"
               >
                 <span
                   className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 ${
@@ -170,7 +170,7 @@ function OptionMenu({
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-colors ${
+        className={`min-h-(--standard-tap-phone) md:min-h-(--standard-tap-computer) inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-colors ${
           selected.length ? 'bg-copper/10 border-copper/30 text-copper' : 'bg-white border-sand/40 text-charcoal/70 hover:bg-cream'
         }`}
       >
@@ -184,7 +184,7 @@ function OptionMenu({
             const on = selected.includes(o.value);
             return (
               <button key={o.value} type="button" onClick={() => onToggle(o.value)}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-charcoal hover:bg-cream text-start">
+                className="min-h-(--standard-tap-phone) md:min-h-(--standard-tap-computer) w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-charcoal hover:bg-cream text-start">
                 <span className={`w-3.5 h-3.5 rounded-sm border flex items-center justify-center shrink-0 ${on ? 'bg-copper border-copper' : 'border-sand/60'}`}>
                   {on && <Check size={10} className="text-white" aria-hidden />}
                 </span>
@@ -266,7 +266,7 @@ export default function LibraryFilterBar({
               type="button"
               onClick={() => onSearchInput('')}
               aria-label={t('files.search.clear_aria')}
-              className="absolute top-1/2 -translate-y-1/2 inset-e-2 p-1 rounded-md text-charcoal/40 hover:text-charcoal hover:bg-cream"
+              className="absolute top-1/2 -translate-y-1/2 inset-e-0 min-w-(--standard-tap-phone) md:min-w-(--standard-tap-computer) min-h-(--standard-tap-phone) md:min-h-(--standard-tap-computer) inline-flex items-center justify-center rounded-md text-charcoal/40 hover:text-charcoal hover:bg-cream"
             >
               <X size={15} aria-hidden />
             </button>
@@ -298,7 +298,7 @@ export default function LibraryFilterBar({
               type="button"
               onClick={() => onLayout(l)}
               aria-pressed={layout === l}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+              className={`min-h-(--standard-tap-phone) md:min-h-(--standard-tap-computer) px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
                 layout === l ? 'bg-white text-copper shadow-xs' : 'text-charcoal/60 hover:text-charcoal'
               }`}
             >
@@ -386,7 +386,7 @@ export default function LibraryFilterBar({
           type="button"
           onClick={() => setShowMore((v) => !v)}
           aria-expanded={showMore}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-sand/40 text-xs font-bold text-charcoal/70 hover:bg-cream"
+          className="min-h-(--standard-tap-phone) md:min-h-(--standard-tap-computer) inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-sand/40 text-xs font-bold text-charcoal/70 hover:bg-cream"
         >
           <SlidersHorizontal size={13} aria-hidden />
           {t('files.library.more_filters')}
@@ -401,7 +401,7 @@ export default function LibraryFilterBar({
               type="button"
               onClick={() => toggleFlag(flag)}
               aria-pressed={Boolean(filters[flag])}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-colors ${
+              className={`min-h-(--standard-tap-phone) md:min-h-(--standard-tap-computer) inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-colors ${
                 filters[flag]
                   ? 'bg-copper/10 border-copper/30 text-copper'
                   : 'bg-white border-sand/40 text-charcoal/70 hover:bg-cream'
@@ -470,7 +470,7 @@ export default function LibraryFilterBar({
             type="button"
             onClick={() => toggleFlag('include_archived')}
             aria-pressed={Boolean(filters.include_archived)}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-colors ${
+            className={`min-h-(--standard-tap-phone) md:min-h-(--standard-tap-computer) inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-colors ${
               filters.include_archived
                 ? 'bg-copper/10 border-copper/30 text-copper'
                 : 'bg-white border-sand/40 text-charcoal/70 hover:bg-cream'

@@ -8,6 +8,7 @@ import { instagramBinding as binding } from '../../../src/lib/isolation/instagra
 import { instagramAccount } from '../../../src/lib/isolation/deployment.js';
 import { analyticsToSnapshot, latestAnalytics, type BundlePostAnalytics } from '../marketing/bundleSocial.js';
 import * as provider from './provider.js';
+import { bundleAccountAction, bundleManagementEnabled } from './bundleAccounts.js';
 import { CRON_DRAIN, drain, NO_STATUS_READ, service, type Job } from './runner.js';
 import { hasAnyPermission, type Need } from '../workspaceAccess.js';
 import { assertPreflight } from '../marketingCompliance/assertPreflight.js';
@@ -88,6 +89,7 @@ export async function publishRoutes(db: SupabaseClient | null, extra: Partial<Ro
 export interface ChannelState { platform: provider.SocialPlatform; state: 'connected' | 'not_connected'; handle: string | null }
 export interface TikTokProfileView { connectionId: string; externalId: string; displayName: string }
 export interface ChannelsView {
+  managementEnabled?: boolean;
   /** Publishing is switched on for this deployment. */
   activated: boolean;
   team: 'ok' | 'not_configured' | 'mismatch' | 'unreachable';
@@ -120,7 +122,7 @@ export async function channelsView(api: Pick<typeof provider, 'getTeam' | 'verif
     console.error(`[social] team read failed: ${e instanceof Error ? e.message : String(e)}`);
     return closed(e instanceof provider.ProviderError ? 'unreachable' : 'mismatch');
   }
-  return withTikTokProfile({ activated: runtimeReady(), team: 'ok', channels: BRIDGE_PLATFORMS().map((platform) => {
+  return withTikTokProfile({ activated: runtimeReady(), managementEnabled: bundleManagementEnabled(), team: 'ok', channels: BRIDGE_PLATFORMS().map((platform) => {
     const channel = api.channelOf(team, platform);
     return { platform, state: channel ? 'connected' : 'not_connected', handle: channel?.handle ?? null };
   }) }, registryDb);
@@ -133,7 +135,7 @@ export async function refreshResults(db: SupabaseClient, api: Pick<typeof provid
   const posts = (rows.data ?? []) as { id: string; platform: string; bundle_post_id: string }[];
   let updated = 0;
   for (const p of posts) {
-    if (!provider.isSocialPlatform(p.platform)) continue;
+    if (!provider.isSocialPlatform(p.platform) || (p.platform === 'x' && !bridgeSelected('x'))) continue;
     // Only bundle.social's own post ids (UUIDs); a post sent through Wassel's own connection has the platform's id.
     if (!/^[a-f0-9-]{36}$/.test(p.bundle_post_id)) continue;
     const type = provider.TYPE[p.platform];
@@ -150,13 +152,16 @@ export async function refreshResults(db: SupabaseClient, api: Pick<typeof provid
 }
 
 // Seeing the state follows content.view; each write has its own permission.
-const STATUS_NEEDS: Need[] = [['marketing', 'content.view'], ['marketing', 'publishing.schedule'], ['technical', 'connections.view']];
+const STATUS_NEEDS: Need[] = [['marketing', 'content.view'], ['marketing', 'publishing.schedule'], ['technical', 'connections.view'], ['marketing', 'marketing.connections_manage']];
 const SCHEDULE: Need[] = [['marketing', 'publishing.schedule']];
 const PUBLISH: Need[] = [['marketing', 'publishing.publish']];
+const BUNDLE_ACTIONS = ['bundle_account', 'bundle_return', 'bundle_connect', 'bundle_select', 'bundle_disconnect'];
+const bundleCommentsEnabled = () => bridgeConfigured() && bridgeSelected('linkedin') && process.env.APP_BUNDLE_LINKEDIN_COMMENTS === 'true';
+const BUNDLE_MANAGE: Need[] = [['marketing', 'marketing.connections_manage']];
 const ACTION_NEEDS: Record<string, Need[]> = {
   schedule: SCHEDULE, cancel: SCHEDULE, recheck: SCHEDULE, publish: PUBLISH, resolve: PUBLISH,
   results: [['marketing', 'performance.view']], meta_results_status: [['marketing', 'performance.view']],
-  meta_results: [['marketing', 'performance.view']], linkedin_comments: [['marketing', 'performance.comments']],
+  meta_results: [['marketing', 'performance.view']], linkedin_comments: [['marketing', 'performance.comments']], linkedin_comments_status: [['marketing', 'performance.comments']],
 };
 
 /**
@@ -198,7 +203,7 @@ export async function instagramHttp(req: Request, cron = false): Promise<Respons
     } else {
       if (!['GET','POST'].includes(req.method)) return reply({error:'Method not allowed'},405);
       if (req.method==='POST') payload=await req.json() as Record<string,unknown>;
-      if (payload.action==='linkedin_comments' && !adPlatformEnabled('linkedin','organic')) {
+      if (payload.action==='linkedin_comments' && !adPlatformEnabled('linkedin','organic') && !bundleCommentsEnabled()) {
         return reply({error:'LinkedIn comments are not enabled for this company.',reason:'not_enabled'},503);
       }
       userId=(await verifySupabaseJWT(req))?.userId ?? null;
@@ -206,8 +211,15 @@ export async function instagramHttp(req: Request, cron = false): Promise<Respons
       const anon=process.env.SUPABASE_ANON_KEY ?? process.env.VITE_SUPABASE_ANON_KEY;
       if (!url || !anon) throw new Error('Database settings are missing.');
       userDb=createClient(assertProjectUrl(url),anon,{auth:{persistSession:false},global:{headers:{Authorization:req.headers.get('authorization')!}}});
-      const allowed=await hasAnyPermission(userDb,req.method==='GET'?STATUS_NEEDS:ACTION_NEEDS[String(payload.action)]??SCHEDULE);
+      const bundleAction = BUNDLE_ACTIONS.includes(String(payload.action));
+      const allowed=await hasAnyPermission(userDb,req.method==='GET'?STATUS_NEEDS:bundleAction?BUNDLE_MANAGE:ACTION_NEEDS[String(payload.action)]??SCHEDULE);
       if (!allowed) return reply({error:'Workspace permission required',...(payload.action==='linkedin_comments'?{reason:'not_allowed'}:{})},403);
+      if (bundleAction) {
+        if (!userId) return reply({error:'Sign in to manage accounts.'},401);
+        const db = makeServiceClient('api:app-bundle-accounts');
+        if (!db) return reply({error:'Account setup is unavailable.',reason:'setup_unavailable'},503);
+        return bundleAccountAction(db, payload, userId);
+      }
     }
     if (!cron && req.method==='GET' && view==='channels') {
       const registryDb = adPlatformEnabled('tiktok', 'organic') ? makeServiceClient('api:app-social-channels') ?? undefined : undefined;
@@ -227,21 +239,37 @@ export async function instagramHttp(req: Request, cron = false): Promise<Respons
       if (!db) throw new Error('Server database settings are missing.');
       return reply(await refreshMetaPostResults(db));
     }
+    if (!cron && payload.action==='linkedin_comments_status') return reply({ enabled: bundleCommentsEnabled() });
     if (!cron && payload.action==='linkedin_comments') {
       if (typeof payload.publication_id!=='string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(payload.publication_id)) {
         return reply({error:'Choose a published LinkedIn post.',reason:'bad_request'},400);
       }
       const db=makeServiceClient('api:app-linkedin-comments');
       if (!db) throw new Error('Server database settings are missing.');
-      const found=await db.from('mos_publications').select('id,platform,status,external_id,external_url').eq('id',payload.publication_id).single();
-      const publication=found.data as {id:string;platform:string;status:string;external_id:string|null;external_url:string|null}|null;
+      const found=await db.from('mos_publications').select('id,platform,status,external_id,external_url,bundle_post_id').eq('id',payload.publication_id).single();
+      const publication=found.data as {id:string;platform:string;status:string;external_id:string|null;external_url:string|null;bundle_post_id?:string|null}|null;
       if (found.error || !publication || publication.platform!=='linkedin') return reply({error:'This is not a LinkedIn post published by Wassel.',reason:'not_linkedin'},404);
       if (publication.status!=='published') return reply({error:'Comments can be read after Wassel publishes the LinkedIn post.',reason:'not_published'},409);
+      const queued=await db.from('app_instagram_jobs').select('id,provider_id,snapshot').eq('publication_id',publication.id).neq('status','cancelled').maybeSingle();
+      const job=queued.data as {id?:string;provider_id:string|null;snapshot:{platform?:unknown;destination?:{connection_id?:string;bundle_account_id?:string;external_id?:string|null;handle?:string|null}}|null}|null;
+      const destination = job?.snapshot?.destination;
+      if (!queued.error && job?.id && job.snapshot?.platform === 'linkedin' && !isInHouseDestination(destination)
+        && destination?.bundle_account_id && destination.external_id && publication.bundle_post_id
+        && job.provider_id === publication.bundle_post_id) {
+        if (!bundleCommentsEnabled()) return reply({ error: 'LinkedIn comments are disabled.', reason: 'not_enabled' }, 503);
+        try {
+          const comments = await provider.linkedinComments(publication.bundle_post_id, `app-ig-${job.id}`, {
+            platform: 'linkedin', type: 'LINKEDIN', accountId: destination.bundle_account_id,
+            externalId: destination.external_id, handle: destination.handle ?? '',
+          }, payload.import === true);
+          return reply({ ...comments, external_url: publication.external_url });
+        } catch {
+          return reply({ error: 'LinkedIn comments are unavailable.', reason: 'unclear' }, 502);
+        }
+      }
       if (typeof publication.external_id!=='string' || !/^urn:li:(?:share|ugcPost):[A-Za-z0-9_-]+$/.test(publication.external_id)) {
         return reply({error:'This LinkedIn post has no readable post reference.',reason:'no_post_reference'},409);
       }
-      const queued=await db.from('app_instagram_jobs').select('provider_id,snapshot').eq('publication_id',publication.id).neq('status','cancelled').maybeSingle();
-      const job=queued.data as {provider_id:string|null;snapshot:{platform?:unknown;destination?:{connection_id?:string;bundle_account_id?:string;external_id?:string|null;handle?:string|null}}|null}|null;
       if (queued.error || !job || job.snapshot?.platform!=='linkedin' || !isInHouseDestination(job.snapshot.destination) || job.provider_id!==publication.external_id) {
         return reply({error:'Comments are available only for LinkedIn posts sent through Wassel\'s own connection.',reason:'not_in_house'},409);
       }

@@ -7,13 +7,16 @@ export const instagramBinding = {
   "platforms": [
     "instagram",
     "tiktok",
-    "snapchat"
+    "snapchat",
+    "facebook",
+    "linkedin",
+    "x"
   ],
   "connectionChecksEnabled": true,
   "automaticPublishingEnabled": false,
   "pending": [
-    "Explicit owner authorization for separate Instagram activation",
-    "Verify image rendition service, recheck provider binding, then enable the reviewed runtime flag and cron for activation"
+    "Verify the dedicated Bundle team, organization and account destinations on TEST",
+    "Verify image rendition, then activate reviewed publishing and cron for the intended deployment"
   ]
 };
 export const instagramCapability = {

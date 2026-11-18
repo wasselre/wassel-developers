@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ExternalLink } from "lucide-react";
 import { useCanAccessPage } from "@/hooks/usePermission";
-import { loadLinkedInComments, type LinkedInComment, type LinkedInCommentsView } from "@/lib/marketingOS/instagram";
+import { loadLinkedInComments, startLinkedInCommentImport, type LinkedInComment, type LinkedInCommentsView } from "@/lib/marketingOS/instagram";
 import { ErrorNotice, dateText, useStudio } from "../StudioWorkspace";
 
 const latinNumber = new Intl.NumberFormat("en-US");
@@ -81,6 +81,15 @@ export function LinkedInComments({
     return () => { active = false; };
   }, [attempt, load, publicationId, s.text]);
 
+  async function importComments() {
+    if (loading) return;
+    setLoading(true);
+    setFailure(null);
+    try { setView(await startLinkedInCommentImport(publicationId)); }
+    catch (error) { setFailure(errorReason(error)); }
+    finally { setLoading(false); }
+  }
+
   const errorCopy = failure ? ERROR_TEXT[failure] : undefined;
   const localizedError = failure ? s.text(...(errorCopy ?? GENERIC_ERROR)) : null;
   const canRetry = failure === "unclear" || (failure !== null && !errorCopy);
@@ -106,7 +115,16 @@ export function LinkedInComments({
           {canRetry && <button type="button" className="app-btn" onClick={() => { retryingRef.current = true; setAttempt(value => value + 1); }}>{s.text("أعد المحاولة", "Try again")}</button>}
         </div>
       )}
-      {!loading && !failure && view && !view.comments.length && (
+      {!loading && !failure && view?.imports && (
+        <div className="app-stack">
+          {view.imports === "pending" && <p role="status">{s.text("جارٍ جلب التعليقات من لينكدإن.", "Fetching comments from LinkedIn.")}</p>}
+          {view.imports === "failed" && <p role="alert">{s.text("لم يكتمل جلب التعليقات.", "The comment import did not finish.")}</p>}
+          <button type="button" className="app-btn" onClick={view.imports === "pending" ? () => setAttempt(value => value + 1) : () => void importComments()}>
+            {view.imports === "pending" ? s.text("تحقق من الحالة", "Check status") : s.text("جلب التعليقات من لينكدإن", "Fetch comments from LinkedIn")}
+          </button>
+        </div>
+      )}
+      {!loading && !failure && view && (!view.imports || view.imports === "ready") && !view.comments.length && (
         <div className="app-notice" role="status">{s.text("لا تعليقات على هذا المنشور بعد.", "No comments on this post yet.")}</div>
       )}
       {!loading && !failure && view && view.comments.length > 0 && (

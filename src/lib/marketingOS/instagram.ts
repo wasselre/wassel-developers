@@ -21,7 +21,7 @@ export interface ChannelState {platform:SocialPlatform;state:'connected'|'not_co
 export interface TikTokProfileView {connectionId:string;externalId:string;displayName:string}
 export interface TikTokCreatorOptions {creatorUsername:string;creatorNickname:string;privacyLevelOptions:Array<'PUBLIC_TO_EVERYONE'|'FOLLOWER_OF_CREATOR'|'MUTUAL_FOLLOW_FRIENDS'|'SELF_ONLY'>;commentDisabled:boolean;duetDisabled:boolean;stitchDisabled:boolean;maxVideoPostDurationSec:number}
 /** Each platform's account in this company's bundle.social team, and whether publishing is switched on. */
-export interface ChannelsView {activated:boolean;team:'ok'|'not_configured'|'mismatch'|'unreachable';channels:ChannelState[];tiktokProfile?:TikTokProfileView}
+export interface ChannelsView {activated:boolean;managementEnabled?:boolean;team:'ok'|'not_configured'|'mismatch'|'unreachable';channels:ChannelState[];tiktokProfile?:TikTokProfileView}
 export async function instagramRequest<T>(payload?:Record<string,unknown>,query=''):Promise<T> {
   const session=await supabase?.auth.getSession();
   if (!session?.data.session) throw new Error('Sign in to manage publishing.');
@@ -37,8 +37,10 @@ export async function loadInstagram():Promise<InstagramConnection> {
 export const loadChannels=()=>instagramRequest<ChannelsView>(undefined,'?view=channels');
 export const loadTikTokCreatorInfo=(connectionId:string)=>instagramRequest<TikTokCreatorOptions>({action:'tiktok_creator_info',connection_id:connectionId});
 export interface LinkedInComment {id:string;text:string;createdAt:string|null;from:'member'|'own_page'|'other_page'|'other';hasImage:boolean;replies:number}
-export interface LinkedInCommentsView {comments:LinkedInComment[];total:number|null;ownPageName:string|null;external_url:string|null}
+export interface LinkedInCommentsView {comments:LinkedInComment[];total:number|null;ownPageName:string|null;external_url:string|null;imports?:'none'|'pending'|'ready'|'failed'}
 export const loadLinkedInComments=(publicationId:string)=>instagramRequest<LinkedInCommentsView>({action:'linkedin_comments',publication_id:publicationId});
+export const startLinkedInCommentImport=(publicationId:string)=>instagramRequest<LinkedInCommentsView>({action:'linkedin_comments',publication_id:publicationId,import:true});
+export const bundleLinkedInCommentsStatus=()=>instagramRequest<{enabled:boolean}>({action:'linkedin_comments_status'});
 /** Reads bundle.social's latest numbers for the newest published posts. */
 export const refreshSocialResults=()=>instagramRequest<{checked:number;updated:number}>({action:'results'});
 export type MetaReadErrorKind='expired'|'permission'|'rate_limit'|'story_viewers'|'unavailable';

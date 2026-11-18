@@ -2,12 +2,13 @@ import { Fragment, useCallback, useEffect, useState } from "react";
 import { Link, NavLink } from "react-router-dom";
 import { CheckCircle2, ExternalLink, MessageSquare, RefreshCw } from "lucide-react";
 import { useHas } from "@/lib/access/useAccess";
-import { loadChannels, metaResultsStatus, refreshMetaResults, refreshSocialResults, type ChannelsView, type MetaReadError, type MetaRefreshResult, type SocialPlatform } from "@/lib/marketingOS/instagram";
+import { bundleLinkedInCommentsStatus, loadChannels, metaResultsStatus, refreshMetaResults, refreshSocialResults, type ChannelsView, type MetaReadError, type MetaRefreshResult, type SocialPlatform } from "@/lib/marketingOS/instagram";
 import { supabase } from "@/lib/supabase";
 import { useCanAccessPage } from "@/hooks/usePermission";
 import { accountsIntro, routeBadge, routeReasonText, routeText, routesFor } from "@/lib/marketingOS/publishRoutes";
 import { ErrorNotice, Status, StudioEmpty, dateText, useStudio } from "../StudioWorkspace";
 import { useOptionalWorkspace } from "../workspace/context";
+import { BundleAccountControls } from "./BundleAccountControls";
 import { LinkedInComments } from "./LinkedInComments";
 import "./publishRoutes.css";
 
@@ -65,6 +66,7 @@ export const CONNECTIONS_HOLDER: [string, string] = ["يربطها من يملك
  */
 export function SocialAccounts({ load = loadChannels }: { load?: () => Promise<ChannelsView> }) {
   const s = useStudio();
+  const canManage = useHas("marketing", "marketing.connections_manage");
   const [view, setView] = useState<ChannelsView | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -119,6 +121,7 @@ export function SocialAccounts({ load = loadChannels }: { load?: () => Promise<C
               {r.route
                 ? <p className="social-account__line"><CheckCircle2 size={16} aria-hidden="true" /><span>{routeText(r.platform, r.route, s.ar)}</span></p>
                 : !((pageNotice || !view) && r.reason === "publishing_off") && <p className="social-account__line"><span>{routeReasonText(r.platform, r.reason, s.ar)}</span></p>}
+              {view?.managementEnabled && canManage && channel && <BundleAccountControls platform={r.platform} refresh={() => refresh(true)} />}
               {!r.route && CONNECT_REASONS.has(r.reason ?? "") && (canOpenConnections
                 ? <Link className="app-btn" to={s.href("/m/connections")}>{s.text("فتح الحسابات المتصلة", "Open Connections")}</Link>
                 : <p className="social-account__line"><span>{CONNECTIONS_HOLDER[s.ar ? 0 : 1]}</span></p>)}
@@ -211,7 +214,14 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
   const [busy, setBusy] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState<string | null>(null);
   const canReadComments = useHas("marketing", "performance.comments");
-  const canOpenComments = canReadComments && routesFor(s.instagram.routes, Boolean(s.instagram.error)).some(route => route.platform === "linkedin" && route.inHouseOn);
+  const [bundleComments, setBundleComments] = useState(false);
+  useEffect(() => {
+    if (!canReadComments) return;
+    let current = true;
+    void bundleLinkedInCommentsStatus().then(status => { if (current) setBundleComments(status.enabled); }).catch(() => {});
+    return () => { current = false; };
+  }, [canReadComments]);
+  const canOpenComments = canReadComments && (bundleComments || routesFor(s.instagram.routes, Boolean(s.instagram.error)).some(route => route.platform === "linkedin" && route.inHouseOn));
   const load = useCallback(async (keepError = false) => {
     try {
       const [result, capability] = await Promise.all([api.load(), api.capability().catch(() => ({ enabled: false }))]);

@@ -82,7 +82,10 @@ export function inHouseBlocked(platform: PublishPlatform): string | null {
 
 /** bundle.social is chosen as the bridge for this platform (config/social-adapters.json: "bundle"). */
 export function bridgeSelected(platform: PublishPlatform): boolean {
-  return (adapterMap as Record<string, unknown>)[platform] === 'bundle' && provider.isSocialPlatform(platform);
+  if (!provider.isSocialPlatform(platform)) return false;
+  if (platform === 'x') return process.env.APP_BUNDLE_X_ENABLED === 'true';
+  if ((platform === 'facebook' || platform === 'linkedin') && process.env.APP_BUNDLE_EXTENDED_PLATFORMS === 'true') return true;
+  return (adapterMap as Record<string, unknown>)[platform] === 'bundle';
 }
 
 /** This company's own bundle.social team is set. Reading it publishes nothing. */

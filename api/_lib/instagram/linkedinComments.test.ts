@@ -9,6 +9,7 @@ const m = vi.hoisted(() => ({
   createClient: vi.fn(),
   makeServiceClient: vi.fn(),
   comments: vi.fn(),
+  bundleComments: vi.fn(),
 }));
 
 vi.mock('../../../config/runtimeBindings.js', async importOriginal => {
@@ -27,6 +28,10 @@ vi.mock('@supabase/supabase-js', async importOriginal => ({
   ...await importOriginal<typeof import('@supabase/supabase-js')>(),
   createClient: m.createClient,
 }));
+vi.mock('./provider.js', async importOriginal => ({
+  ...await importOriginal<typeof import('./provider.js')>(),
+  linkedinComments: m.bundleComments,
+}));
 vi.mock('../serviceClient.js', () => ({ makeServiceClient: m.makeServiceClient }));
 vi.mock('../social/adapters/linkedin.js', async importOriginal => ({
   ...await importOriginal<typeof import('../social/adapters/linkedin.js')>(),
@@ -43,10 +48,10 @@ const destination = {
   platform: 'linkedin', handle: 'Synthetic Page', bundle_account_id: 'inhouse:00000000-0000-4000-8000-000000000017',
   external_id: '79988552', connection_id: '00000000-0000-4000-8000-000000000017',
 };
-const request = (id: string = publicationId) => new Request('https://app.invalid/api/instagram', {
+const request = (id: string = publicationId, extra: Record<string, unknown> = {}) => new Request('https://app.invalid/api/instagram', {
   method: 'POST',
   headers: { authorization: 'Bearer synthetic', 'content-type': 'application/json' },
-  body: JSON.stringify({ action: 'linkedin_comments', publication_id: id }),
+  body: JSON.stringify({ action: 'linkedin_comments', publication_id: id, ...extra }),
 });
 
 beforeEach(() => {
@@ -73,6 +78,7 @@ beforeEach(() => {
     },
   };
   m.makeServiceClient.mockReset().mockReturnValue(db);
+  m.bundleComments.mockReset();
   m.comments.mockReset().mockResolvedValue({
     comments: [{ id: '7102976128625123328', text: 'Test comment', createdAt: '2023-08-31T11:31:15.980Z', from: 'member', hasImage: false, replies: 0 }],
     total: 1,
@@ -171,5 +177,37 @@ describe('LinkedIn comments action', () => {
     const response = await instagramHttp(request());
     expect(response.status).toBe(status);
     expect(await response.json()).toMatchObject({ reason });
+  });
+});
+
+describe('Bundle actions on the existing Instagram API', () => {
+  it('requires the Marketing connection-manager permission before account setup touches the service', async () => {
+    m.can = false;
+    const response = await instagramHttp(request(publicationId, { action: 'bundle_connect', platform: 'instagram' }));
+    expect(response.status).toBe(403);
+    expect(m.hasAnyPermission).toHaveBeenCalledWith(expect.anything(), [['marketing', 'marketing.connections_manage']]);
+    expect(m.makeServiceClient).not.toHaveBeenCalled();
+  });
+
+  it('uses the queued Bundle reference for comments and starts an import only when explicitly requested', async () => {
+    const providerId = '00000000-0000-4000-8000-000000000018';
+    vi.stubEnv('APP_LINKEDIN_ENABLED', 'false');
+    vi.stubEnv('APP_BUNDLE_EXTENDED_PLATFORMS', 'true');
+    vi.stubEnv('APP_BUNDLE_LINKEDIN_COMMENTS', 'true');
+    vi.stubEnv('BUNDLE_SOCIAL_API_KEY', 'synthetic');
+    vi.stubEnv('BUNDLE_SOCIAL_TEAM_ID', 'test-team');
+    vi.stubEnv('BUNDLE_SOCIAL_ORGANIZATION_ID', 'test-org');
+    m.publication = { ...m.publication, external_id: null, bundle_post_id: providerId };
+    const pinned = { bundle_account_id: 'social-id', external_id: 'linked-page', handle: 'Page' };
+    m.job = { id: publicationId, provider_id: providerId, snapshot: { platform: 'linkedin', destination: pinned } };
+    m.bundleComments.mockResolvedValue({ imports: 'none', comments: [] });
+
+    const response = await instagramHttp(request());
+    expect(response.status).toBe(200);
+    expect(m.bundleComments).toHaveBeenCalledWith(providerId, `app-ig-${publicationId}`,
+      { platform: 'linkedin', type: 'LINKEDIN', accountId: 'social-id', externalId: 'linked-page', handle: 'Page' }, false);
+    await instagramHttp(request(publicationId, { import: true }));
+    expect(m.bundleComments.mock.lastCall?.[3]).toBe(true);
+    expect(m.comments).not.toHaveBeenCalled();
   });
 });

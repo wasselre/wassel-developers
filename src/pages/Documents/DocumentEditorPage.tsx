@@ -27,6 +27,7 @@ import {
 import type { Editor, JSONContent } from '@tiptap/react';
 import { useAppStore } from '@/stores/appStore';
 import { serviceOn } from '@/lib/services';
+import { EmptyState, FailedState, LoadingShapes } from '@/components/ui/standard/States';
 import type { DocApprovalStatus, FileRow, WasselDocumentRow } from '@/types';
 import {
   loadDocument,
@@ -103,6 +104,9 @@ export default function DocumentEditorPage() {
   const [doc, setDoc] = useState<WasselDocumentRow | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [reloadKey, setReloadKey] = useState(0);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const [titleDraft, setTitleDraft] = useState('');
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -341,11 +345,13 @@ export default function DocumentEditorPage() {
     let cancelled = false;
     setLoading(true);
     setLoadError(null);
+    setNotFound(false);
     void loadDocument(fileId)
       .then((res) => {
         if (cancelled) return;
         if (!res) {
-          setLoadError(t('doc.editor.not_found'));
+          // Row security hides a document the person may not open: not there and not theirs read the same.
+          setNotFound(true);
           setLoading(false);
           return;
         }
@@ -361,12 +367,13 @@ export default function DocumentEditorPage() {
       .catch((err) => {
         if (cancelled) return;
         setLoadError(err instanceof Error ? err.message : String(err));
+        setLoadAttempt((n) => n + 1);
         setLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [fileId, t]);
+  }, [fileId, t, reloadKey]);
 
   // Real-time collaboration bootstrap: hydrate (or first-seed) the shared
   // Y.Doc, join the Realtime channel, and surface peer presence. The editor
@@ -692,28 +699,36 @@ export default function DocumentEditorPage() {
   // ─── Render ───────────────────────────────────────────────────────────
 
   if (loading) {
+    return <div className="p-6 max-w-4xl mx-auto"><LoadingShapes variant="record" label={t('doc.editor.status_idle')} /></div>;
+  }
+
+  if (loadError) {
     return (
-      <div className="min-h-[60vh] flex items-center justify-center">
-        <Loader2 size={28} className="animate-spin text-copper" />
+      <div className="p-6 max-w-xl mx-auto space-y-4">
+        <h1 className="text-xl font-bold text-charcoal">{t('doc.editor.load_failed')}</h1>
+        <FailedState
+          attempt={loadAttempt}
+          message={`${loadError} ${isAr ? 'لم يتغير شيء في المستند. أعد المحاولة.' : 'Nothing in the document changed. Try again.'}`}
+          onRetry={() => setReloadKey((n) => n + 1)}
+        />
       </div>
     );
   }
 
-  if (loadError || !file || !doc) {
+  if (notFound || !file || !doc) {
     return (
-      <div className="p-12 max-w-md mx-auto text-center">
-        <div className="font-bold text-charcoal mb-2">{t('doc.editor.load_failed')}</div>
-        <div className="text-charcoal/60 text-sm mb-6">{loadError ?? t('doc.editor.not_found')}</div>
-        <button
-          onClick={() => navigate('/files')}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-copper text-white hover:bg-terracotta font-bold text-sm"
-        >
-          <ArrowLeft size={16} />
-          {t('doc.editor.back_to_files')}
-        </button>
+      <div className="p-6 max-w-xl mx-auto space-y-4">
+        <h1 className="text-xl font-bold text-charcoal">{t('doc.editor.load_failed')}</h1>
+        <EmptyState
+          message={isAr
+            ? 'هذا المستند غير موجود، أو لم يُشارَك معك. اطلب من صاحبه أن يشاركه معك.'
+            : 'This document is not there, or it is not shared with you. Ask its owner to share it.'}
+          action={{ label: t('doc.editor.back_to_files'), icon: <ArrowLeft aria-hidden className={isAr ? 'rotate-180' : ''} />, onClick: () => navigate('/files') }}
+        />
       </div>
     );
   }
+
 
   return (
     <div
@@ -732,13 +747,14 @@ export default function DocumentEditorPage() {
       {/* Header — full-width top bar (Google-Docs style). Hidden entirely when
           the user chooses the header-less focus view (fullscreen only). */}
       {!headerHidden && (
-        <div className="bg-white border-b border-sand/30 sticky top-0 z-10">
-          <div className="px-4 sm:px-6 py-3 flex items-center gap-2">
+        <div className="bg-white border-b border-(--standard-cream) sticky top-0 z-10">
+          {/* On a phone the title takes its own line and the actions wrap below it, never off the screen. */}
+          <div className="px-4 sm:px-6 py-3 flex flex-wrap items-center gap-2">
             {/* Back is hidden in fullscreen — Exit fullscreen is the way out. */}
             {!isFullscreen && (
               <button
                 onClick={() => navigate(file.folder_id ? `/files/${file.folder_id}` : '/files')}
-                className="p-2 rounded-lg text-charcoal/60 hover:text-charcoal hover:bg-cream shrink-0"
+                className="min-w-(--standard-tap-phone) min-h-(--standard-tap-phone) md:min-w-(--standard-tap-computer) md:min-h-(--standard-tap-computer) inline-flex items-center justify-center p-2 rounded-lg text-(--standard-earth) hover:text-charcoal hover:bg-(--standard-cream) shrink-0"
                 title={t('doc.editor.back_to_files')}
                 aria-label={t('doc.editor.back_to_files')}
               >
@@ -756,7 +772,7 @@ export default function DocumentEditorPage() {
               disabled={!canEdit}
               dir="auto"
               placeholder={t('doc.editor.untitled')}
-              className="flex-1 min-w-0 px-2 py-1.5 rounded-md text-lg font-bold text-charcoal bg-transparent border border-transparent hover:border-sand/40 focus:border-copper focus:outline-hidden disabled:hover:border-transparent"
+              className="flex-1 min-w-[12rem] min-h-(--standard-tap-phone) md:min-h-(--standard-tap-computer) px-2 py-1.5 rounded-md text-lg font-bold text-charcoal bg-transparent border border-transparent hover:border-sand/40 focus:border-copper focus:outline-hidden disabled:hover:border-transparent"
             />
             <SaveStatusBadge status={canEdit ? saveStatus : 'idle'} canEdit={canEdit} />
 
@@ -794,7 +810,7 @@ export default function DocumentEditorPage() {
                 These reuse the exact Files-section modals so behavior is
                 identical to managing the file from the Files grid. */}
             {canEdit && (
-              <div className="flex items-center gap-0.5 shrink-0">
+              <div className="flex flex-wrap items-center gap-0.5">
                 {serviceOn('/api/share-links/create') && (
                   <HeaderIconBtn icon={Share2} label={t('files.actions.share')} onClick={() => setShareOpen(true)} />
                 )}
@@ -872,7 +888,7 @@ export default function DocumentEditorPage() {
               <button
                 onClick={() => void flushSave()}
                 disabled={saveStatus === 'saving'}
-                className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-copper text-white hover:bg-terracotta font-bold text-sm disabled:opacity-50 shrink-0"
+                className="hidden sm:inline-flex items-center gap-2 px-4 min-h-(--standard-tap-phone) md:min-h-(--standard-tap-computer) rounded-lg bg-(--standard-copper) text-white hover:brightness-95 font-bold text-sm disabled:opacity-50 shrink-0"
               >
                 {t('common.save')}
               </button>
@@ -1115,7 +1131,7 @@ function HeaderIconBtn({ icon: Icon, label, onClick }: HeaderIconBtnProps) {
       onClick={onClick}
       title={label}
       aria-label={label}
-      className="p-2 rounded-lg text-charcoal/60 hover:text-charcoal hover:bg-cream transition-colors shrink-0"
+      className="min-w-(--standard-tap-phone) min-h-(--standard-tap-phone) md:min-w-(--standard-tap-computer) md:min-h-(--standard-tap-computer) inline-flex items-center justify-center p-2 rounded-lg text-(--standard-earth) hover:text-charcoal hover:bg-(--standard-cream) transition-colors shrink-0"
     >
       <Icon size={18} />
     </button>
@@ -1136,7 +1152,7 @@ function SaveStatusBadge({ status, canEdit }: { status: SaveStatus; canEdit: boo
   );
   if (!canEdit) {
     return (
-      <span className="hidden sm:inline-flex items-center gap-1.5 text-xs text-charcoal/50">
+      <span className="inline-flex items-center gap-1.5 text-xs text-(--standard-earth)">
         {t('doc.editor.view_only')}
       </span>
     );
@@ -1144,9 +1160,10 @@ function SaveStatusBadge({ status, canEdit }: { status: SaveStatus; canEdit: boo
   const item = map[status];
   const Icon = item.icon;
   return (
-    <span className="hidden sm:inline-flex items-center gap-1.5 text-xs text-charcoal/60">
-      <Icon size={14} className={item.cls} />
-      <span>{item.label}</span>
+    // Shown on a phone too: a failed save must never be invisible. There the words stay for screen readers.
+    <span className="inline-flex items-center gap-1.5 text-xs text-(--standard-earth)" role="status" aria-live="polite">
+      <Icon size={14} className={item.cls} aria-hidden />
+      <span className="max-sm:sr-only">{item.label}</span>
     </span>
   );
 }

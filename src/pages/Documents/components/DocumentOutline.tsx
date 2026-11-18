@@ -72,7 +72,7 @@ export default function DocumentOutline({ editor }: Props) {
                 onClick={() => jump(item)}
                 dir="auto"
                 title={item.text}
-                className={`w-full text-start truncate rounded-md px-2 py-1 text-xs transition-colors hover:bg-cream hover:text-charcoal ${
+                className={`w-full min-h-(--standard-tap-phone) md:min-h-(--standard-tap-computer) text-start truncate rounded-md px-2 py-1 text-xs transition-colors hover:bg-(--standard-cream) hover:text-charcoal ${
                   item.level === 1
                     ? 'font-bold text-charcoal'
                     : item.level === 2

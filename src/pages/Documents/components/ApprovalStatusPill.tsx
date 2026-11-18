@@ -69,7 +69,7 @@ export default function ApprovalStatusPill({ status, canEdit, isOwner, busy, onC
         type="button"
         onClick={() => setOpen((v) => !v)}
         disabled={busy}
-        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold transition-colors ${STATUS_STYLE[status]} hover:brightness-95 disabled:opacity-60`}
+        className={`inline-flex items-center gap-1 px-3 min-h-(--standard-tap-phone) md:min-h-(--standard-tap-computer) rounded-full text-xs font-bold transition-colors ${STATUS_STYLE[status]} hover:brightness-95 disabled:opacity-60`}
         title={t('doc.approval.title')}
       >
         {busy ? <Loader2 size={12} className="animate-spin" /> : null}

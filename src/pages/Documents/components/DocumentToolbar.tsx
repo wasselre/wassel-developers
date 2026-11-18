@@ -483,7 +483,7 @@ function Btn({ icon: Icon, label, onClick, active, disabled }: BtnProps) {
       title={label}
       aria-label={label}
       aria-pressed={!!active}
-      className={`p-2 rounded-lg transition-colors ${
+      className={`min-w-(--standard-tap-phone) min-h-(--standard-tap-phone) md:min-w-(--standard-tap-computer) md:min-h-(--standard-tap-computer) inline-flex items-center justify-center p-2 rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-(--standard-copper) ${
         disabled
           ? 'text-charcoal/20 cursor-not-allowed'
           : active

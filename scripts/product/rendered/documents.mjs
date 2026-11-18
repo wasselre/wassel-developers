@@ -1,0 +1,289 @@
+#!/usr/bin/env node
+/**
+ * Rendered check of the real document editor page on one synthetic TEST document (design-standard-documents-preview.html):
+ * phone 390px and computer 1280px, Arabic RTL and English LTR. The owner renames the document (name and Library title
+ * stay one, DS4-DOC-TITLE-1), edits, autosaves and reopens it with its bold centred paragraph, heading and list kept;
+ * a refused save says so; a viewer (simulated) cannot type or rename; someone without access and a failed load each
+ * get an honest screen with a way on; the standard dialogs (page setup, versions, export, links) open with a name and
+ * close with Escape. No request leaves the page.
+ */
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { chromium } from 'playwright-core';
+import { openSteadyPage, settle } from '../check-design-rendered.mjs';
+
+const root = fileURLToPath(new URL('../../..', import.meta.url));
+const preview = '/design-standard-documents-preview.html';
+const source = '/src/dev/screens/documents/preview.tsx';
+const widths = [390, 1280];
+
+function browserExecutable() {
+  const configured = process.env.DESIGN_BROWSER_EXE || process.env.REVIEW_BROWSER_EXE;
+  if (configured) return configured;
+  return [
+    chromium.executablePath(),
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/microsoft-edge',
+    '/usr/bin/google-chrome',
+  ].find(candidate => candidate && existsSync(candidate)) || null;
+}
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.unref();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (!address || typeof address === 'string') { server.close(); reject(new Error('Could not allocate a port')); return; }
+      server.close(error => error ? reject(error) : resolve(address.port));
+    });
+  });
+}
+
+async function servesPreview(url) {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(1500) });
+    return response.ok && (await response.text()).includes(source);
+  } catch {
+    return false;
+  }
+}
+
+async function startServer() {
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const ref = 'fakeabcdefghijklmno1';
+  const child = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
+    cwd: root,
+    stdio: 'ignore',
+    env: {
+      ...process.env,
+      APP_PROJECT_REF: ref,
+      VITE_APP_PROJECT_REF: ref,
+      SUPABASE_URL: `https://${ref}.supabase.co`,
+      VITE_SUPABASE_URL: `https://${ref}.supabase.co`,
+      VITE_SUPABASE_ANON_KEY: 'synthetic-rendered-key',
+      APP_ORIGIN: 'http://localhost:5173',
+      APP_ENVIRONMENT: 'development',
+      FORCE_COLOR: '0',
+    },
+  });
+  let spawnError = null;
+  child.once('error', error => { spawnError = error; });
+  try {
+    const deadline = Date.now() + 30000;
+    while (Date.now() < deadline) {
+      if (spawnError) throw spawnError;
+      if (child.exitCode !== null) throw new Error(`Vite exited with code ${child.exitCode}`);
+      if (await servesPreview(`${origin}${preview}`)) return { child, origin };
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    throw new Error('Vite did not serve the Documents preview within 30 seconds');
+  } catch (error) {
+    child.kill('SIGTERM');
+    throw error;
+  }
+}
+
+
+const fail = (label, message) => { throw new Error(`${label}: ${message}`); };
+
+async function open(page, query) {
+  await page.goto(`${page.serverOrigin}${preview}?${query}`, { waitUntil: 'domcontentloaded' });
+  await page.locator('[data-preview="document"]').waitFor({ state: 'attached' });
+}
+
+const T = {
+  ar: { links: 'السجلات المرتبطة', page: 'إعدادات الصفحة', export: 'تصدير المستند', versions: 'سجل الإصدارات', saved: 'تم الحفظ', failed: 'فشل الحفظ', title: 'عنوان المستند', back: 'العودة إلى الملفات', retry: /إعادة/ },
+  en: { links: 'Linked records', page: 'Page setup', export: 'Export document', versions: 'Version history', saved: 'Saved', failed: 'Save failed', title: 'Document title', back: 'Back to files', retry: /Try again/ },
+};
+
+async function common(page, label) {
+  await page.evaluate(() => document.fonts.ready);
+  await settle(page, label);
+  const metrics = await page.evaluate(() => {
+    const token = getComputedStyle(document.documentElement).getPropertyValue(window.innerWidth <= 768 ? '--standard-tap-phone' : '--standard-tap-computer');
+    const minimum = (parseFloat(token) || 44) - 0.5;
+    const small = [...document.querySelectorAll('[data-preview="document"] button')].filter((element) => {
+      const box = element.getBoundingClientRect();
+      // Buttons inside the authored document (none today) would be content, not chrome.
+      return box.width > 0 && box.height > 0 && box.height < minimum && !element.closest('.ProseMirror');
+    }).map((element) => `${(element.getAttribute('aria-label') || element.textContent || '').trim().slice(0, 30)}=${Math.round(element.getBoundingClientRect().height)}`);
+    const wide = [...document.querySelectorAll('[data-preview="document"] *')].filter((element) => {
+      const box = element.getBoundingClientRect();
+      return box.width > 0 && (box.right > window.innerWidth + 1 || box.left < -1) && !element.closest('.ProseMirror');
+    }).slice(0, 4).map((element) => `${element.tagName.toLowerCase()}.${String(element.className).slice(0, 60)}`);
+    return { viewport: window.innerWidth, scroll: document.documentElement.scrollWidth, small, wide,
+      selects: document.querySelectorAll('select, input[type="date"], input[type="datetime-local"]').length,
+      unnamed: [...document.querySelectorAll('[data-preview="document"] button, [data-preview="document"] input:not([type="hidden"]):not([hidden])')]
+        .filter((element) => element.getBoundingClientRect().width > 0 && !(element.getAttribute('aria-label') || element.textContent?.trim() || element.labels?.length)).length };
+  });
+  if (metrics.scroll > metrics.viewport + 1) fail(label, `sideways scroll ${metrics.scroll}/${metrics.viewport}: ${metrics.wide.join(' | ')}`);
+  if (metrics.small.length) fail(label, `tap targets under the standard size: ${metrics.small.join(' | ')}`);
+  if (metrics.selects) fail(label, 'a browser dropdown or date field is on screen');
+  if (metrics.unnamed) fail(label, `${metrics.unnamed} controls have no accessible name`);
+}
+
+const store = (page) => page.evaluate(() => window.__docStore());
+const editor = (page) => page.locator('[data-preview="document"] .ProseMirror').first();
+
+async function formatKept(page, label) {
+  const kept = await page.evaluate(() => {
+    const root = document.querySelector('.ProseMirror');
+    const centred = [...root.querySelectorAll('p')].find((p) => p.textContent.includes('TEST فقرة عريضة في الوسط'));
+    return {
+      bold: Boolean(centred?.querySelector('strong')),
+      centred: centred ? getComputedStyle(centred).textAlign === 'center' : false,
+      heading: Boolean(root.querySelector('h1')?.textContent.includes('TEST عنوان المستند')),
+      list: Boolean(root.querySelector('ul li')?.textContent.includes('TEST بند أول')),
+      font: centred ? getComputedStyle(centred).fontFamily : '',
+    };
+  });
+  if (!kept.bold || !kept.centred || !kept.heading || !kept.list) fail(label, `authored formatting lost: ${JSON.stringify(kept)}`);
+  if (!/Tajawal/i.test(kept.font)) fail(label, `document font is not the brand font (${kept.font})`);
+}
+
+async function checkOwner(page, lang, width) {
+  const label = `documents-owner-${width}-${lang}`;
+  const text = T[lang];
+  await open(page, `fresh=1&lang=${lang}`);
+  await editor(page).waitFor({ state: 'visible', timeout: 20000 });
+  await formatKept(page, label);
+  // Rename: the name and the Library title stay one (DS4-DOC-TITLE-1).
+  const newName = `TEST مستند ${lang} ${width}`;
+  const title = page.getByRole('textbox', { name: text.title });
+  await title.fill(newName);
+  await title.press('Enter');
+  await page.waitForFunction((name) => { const s = window.__docStore(); return s.file.original_name === name; }, newName, { timeout: 10000 });
+  const renamed = await store(page);
+  if (renamed.file.title !== newName) fail(label, `renamed document still listed as "${renamed.file.title}" in the Library`);
+  // Edit and autosave.
+  await page.locator('.ProseMirror ul li').first().click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('TEST added');
+  await page.waitForFunction(() => JSON.stringify(window.__docStore().doc.content_json).includes('TEST added'), null, { timeout: 15000 });
+  // On a phone the save status is its icon with the words kept for screen readers.
+  await page.getByText(text.saved, { exact: true }).first().waitFor({ state: 'attached', timeout: 10000 });
+  await common(page, label);
+  // Standard dialogs open with a name and close with Escape, leaving the document as it was.
+  if (width >= 768) {
+    for (const name of [text.page, text.versions, text.export, text.links]) {
+      await page.getByRole('button', { name, exact: true }).first().click();
+      const box = page.getByRole('dialog').last();
+      await box.waitFor({ state: 'visible' });
+      if (!(await box.getAttribute('aria-labelledby')) && !(await box.getAttribute('aria-label'))) fail(label, `${name}: dialog has no accessible name`);
+      await page.keyboard.press('Escape');
+      await box.waitFor({ state: 'detached' });
+    }
+  }
+  // Reopen: what was saved comes back, formatting and name included.
+  await open(page, `lang=${lang}`);
+  await editor(page).waitFor({ state: 'visible', timeout: 20000 });
+  if (!(await editor(page).textContent()).includes('TEST added')) fail(label, 'reopened document lost the saved edit');
+  await formatKept(page, `${label}-reopened`);
+  if (await page.getByRole('textbox', { name: text.title }).inputValue() !== newName) fail(label, 'reopened document lost its name');
+  console.log(`ok ${label}: rename keeps name and Library title one, edit autosaves, reopens with bold/centred/heading/list in Tajawal`);
+}
+
+async function checkSaveRefused(page, lang, width) {
+  const label = `documents-save-refused-${width}-${lang}`;
+  await open(page, `fresh=1&fail=save&lang=${lang}`);
+  await editor(page).waitFor({ state: 'visible', timeout: 20000 });
+  await page.locator('.ProseMirror ul li').first().click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('TEST unsaved');
+  await page.getByText(T[lang].failed, { exact: true }).first().waitFor({ state: 'attached', timeout: 15000 });
+  if (JSON.stringify((await store(page)).doc.content_json).includes('TEST unsaved')) fail(label, 'a refused save was stored');
+  if (!(await editor(page).textContent()).includes('TEST unsaved')) fail(label, 'the unsaved edit was thrown away on screen');
+  console.log(`ok ${label}: refused save says so and keeps the edit on screen`);
+}
+
+async function checkViewer(page, lang, width) {
+  const label = `documents-viewer-${width}-${lang}`;
+  await open(page, `fresh=1&as=viewer&lang=${lang}`);
+  await editor(page).waitFor({ state: 'visible', timeout: 20000 });
+  if (await editor(page).getAttribute('contenteditable') !== 'false') fail(label, 'a viewer can type in the document');
+  if (!(await page.getByRole('textbox', { name: T[lang].title }).isDisabled())) fail(label, 'a viewer can rename the document');
+  await formatKept(page, label);
+  await common(page, label);
+  console.log(`ok ${label}: simulated view-only cannot type or rename, formatting shown as authored`);
+}
+
+async function checkNoAccess(page, lang, width) {
+  const label = `documents-no-access-${width}-${lang}`;
+  await open(page, `fresh=1&as=none&lang=${lang}`);
+  const back = page.getByRole('button', { name: T[lang].back });
+  await back.waitFor({ state: 'visible', timeout: 15000 });
+  if (await editor(page).count()) fail(label, 'the editor opened without access');
+  await common(page, label);
+  await back.click();
+  await page.locator('[data-preview-left]').waitFor({ state: 'visible' });
+  console.log(`ok ${label}: no access shows an honest screen with the way back, no editor`);
+}
+
+async function checkLoadFailed(page, lang, width) {
+  const label = `documents-load-failed-${width}-${lang}`;
+  await open(page, `fresh=1&fail=load&lang=${lang}`);
+  const alert = page.getByRole('alert');
+  await alert.waitFor({ state: 'visible', timeout: 15000 });
+  await alert.getByRole('button', { name: T[lang].retry }).click();
+  await alert.waitFor({ state: 'visible' });
+  if (await editor(page).count()) fail(label, 'the editor opened although loading failed');
+  await common(page, label);
+  console.log(`ok ${label}: failed load in place with a retry`);
+}
+
+async function main() {
+  const executablePath = browserExecutable();
+  if (!executablePath) {
+    const message = 'SKIPPED Documents rendered checks: no installed Chromium or Edge browser found';
+    if (process.env.CI) throw new Error(message);
+    console.log(message);
+    return;
+  }
+  let child = null;
+  let browser = null;
+  try {
+    const server = await startServer();
+    child = server.child;
+    browser = await chromium.launch({ executablePath, headless: true });
+    let count = 0;
+    for (const width of [390, 1280]) {
+      const { page } = await openSteadyPage(browser, { viewport: { width, height: 900 } });
+      page.serverOrigin = server.origin;
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      await page.route(url => url.origin !== server.origin || url.pathname.startsWith('/api/'), route => route.abort());
+      if (typeof page.routeWebSocket === 'function') await page.routeWebSocket(() => true, ws => ws.close());
+      for (const lang of ['ar', 'en']) {
+        await checkOwner(page, lang, width);
+        await checkSaveRefused(page, lang, width);
+        await checkViewer(page, lang, width);
+        await checkNoAccess(page, lang, width);
+        await checkLoadFailed(page, lang, width);
+        count += 5;
+      }
+      if (errors.length) throw new Error(`Browser errors at ${width}px: ${errors.join(' | ')}`);
+    }
+    console.log(`Documents rendered checks passed (${count} states at 390px and 1280px, Arabic and English; no request left the page).`);
+  } finally {
+    if (browser) await browser.close();
+    if (child) child.kill('SIGTERM');
+  }
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  main().catch(error => {
+    console.error(`FAIL Documents rendered checks: ${error.stack || error.message}`);
+    process.exitCode = 1;
+  });
+}

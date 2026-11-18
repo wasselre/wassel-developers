@@ -46,7 +46,12 @@ if (touches('src/components/ui/standard/', 'src/dev/screens/', 'scripts/product/
   'design-standard-clientpage-preview.html', 'design-standard-forms-preview.html',
   'src/pages/Sales/AppMyWork.tsx', 'src/pages/Sales/ManualClientPage.tsx', 'src/pages/Sales/board/', 'src/pages/Sales/components/',
   'src/pages/Sales/lib/clientBoard.ts', 'src/pages/Clients/ClientDetailPage.', 'src/pages/Clients/components/tabs/OverviewTab.tsx',
-  'src/pages/Followups/components/QuickVisitModal.tsx')) {
+  'src/pages/Followups/components/QuickVisitModal.tsx',
+  // ST-RV-1: Marketing and Studio screens and their preview (studio.mjs, marketing.mjs).
+  'src/pages/Marketing/', 'src/dev/marketingPreview', 'marketing-preview.html',
+  // Files and Documents screens, the document client and their previews (files.mjs, documents.mjs).
+  'src/pages/Files/', 'src/pages/Documents/', 'src/pages/DocumentTemplates/', 'src/lib/documents/',
+  'design-standard-files-preview.html', 'design-standard-documents-preview.html')) {
   tasks.push(['design screens', 'node scripts/product/check-design-screens.mjs']);
 }
 // The evaluation harness runs these production modules, so a change to them reruns it.

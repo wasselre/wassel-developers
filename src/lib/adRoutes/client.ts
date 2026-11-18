@@ -10,9 +10,10 @@ export interface AdAccount {
   test_account: boolean;
   organization_name: string | null;
   connected: boolean;
+  payer?: string | null;
 }
 
-export type DraftState = 'paused' | 'incomplete' | 'needs_checking' | 'refused';
+export type DraftState = 'paused' | 'active' | 'ending' | 'ended' | 'incomplete' | 'needs_checking' | 'refused';
 
 export interface DraftCampaign {
   campaign_id: string;
@@ -30,8 +31,8 @@ export interface DraftCampaign {
 }
 
 export interface TurnOn {
-  available: false;
-  reason: 'payment_answer_pending';
+  available: boolean;
+  reason: 'payment_answer_pending' | null;
 }
 
 export interface TikTokAdsView {
@@ -137,7 +138,18 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 const post = <T>(path: string, body: Record<string, unknown>) => request<T>(path, { method: 'POST', body: JSON.stringify(body) });
 
-export interface TikTokAdsApi {
+export type LifecycleAction = 'activate' | 'pause' | 'end' | 'recheck';
+export interface PlatformBillingView {
+  accounts: {account_id:string;payer:'wassel'|'client';verified_at:string;verification_ref:string;stopped_at:string|null;removal_confirmed_at:string|null}[];
+  protection: {account_id:string;last_success_at:string|null;last_attempt_at:string|null;last_error:string|null}[];
+}
+export interface LifecycleApi {
+  lifecycle(action:LifecycleAction,id:string):Promise<unknown>;
+  billing():Promise<PlatformBillingView>;
+  billingAction(action:'verify'|'stop'|'removed',input:{account_id:string;payer?:'wassel'|'client';reference?:string}):Promise<PlatformBillingView>;
+}
+
+export interface TikTokAdsApi extends LifecycleApi {
   view(): Promise<TikTokAdsView>;
   connectStart(): Promise<{ url: string }>;
   creative(advertiserId: string): Promise<TikTokCreativeChoices>;
@@ -146,6 +158,9 @@ export interface TikTokAdsApi {
 }
 
 export const tiktokAdsApi: TikTokAdsApi = {
+  lifecycle:(action,id) => post('/api/tiktok-ads',{action,external_id:id}),
+  billing:() => request('/api/tiktok-ads?view=billing'),
+  billingAction:(action,input) => post('/api/tiktok-ads',{action:`billing_${action}`,...input}),
   view: () => request<TikTokAdsView>('/api/tiktok-ads?view=campaigns'),
   connectStart: () => post('/api/tiktok-ads', { action: 'connect_start' }),
   creative: advertiserId => request(`/api/tiktok-ads?view=creative&advertiser_id=${encodeURIComponent(advertiserId)}`),
@@ -153,7 +168,7 @@ export const tiktokAdsApi: TikTokAdsApi = {
   sync: externalId => post('/api/tiktok-ads', { action: 'sync', external_id: externalId }),
 };
 
-export interface SnapchatAdsApi {
+export interface SnapchatAdsApi extends LifecycleApi {
   view(): Promise<SnapchatAdsView>;
   available(): Promise<{ accounts: SnapchatAvailableAccount[] }>;
   creative(adAccountId: string): Promise<SnapchatCreativeChoices>;
@@ -163,10 +178,31 @@ export interface SnapchatAdsApi {
 }
 
 export const snapchatAdsApi: SnapchatAdsApi = {
+  lifecycle:(action,id) => post('/api/snapchat-ads',{action,external_id:id}),
+  billing:() => request('/api/snapchat-ads?view=billing'),
+  billingAction:(action,input) => post('/api/snapchat-ads',{action:`billing_${action}`,...input}),
   view: () => request<SnapchatAdsView>('/api/snapchat-ads?view=campaigns'),
   available: () => request('/api/snapchat-ads?view=available'),
   creative: adAccountId => request(`/api/snapchat-ads?view=creative&ad_account_id=${encodeURIComponent(adAccountId)}`),
   addAccount: id => post('/api/snapchat-ads', { action: 'add_account', ad_account_id: id }),
   create: input => post('/api/snapchat-ads', { action: 'create_paused', ...input }),
   sync: externalId => post('/api/snapchat-ads', { action: 'sync', external_id: externalId }),
+};
+
+export interface XAdsView {auth_enabled:boolean;campaigns_enabled:boolean;accounts:AdAccount[];campaigns:DraftCampaign[];turn_on:TurnOn}
+export interface XCreativeChoices {funding:{id:string;name:string;currency:string}[];posts:{id:string;text:string}[];locations:{id:string;name:string}[]}
+export interface XAdsApi extends LifecycleApi {
+ view():Promise<XAdsView>;
+ connectStart():Promise<{url:string}>;
+ available():Promise<{accounts:{id:string;name:string;login_id:string;login_name:string}[]}>;
+ add(loginId:string,id:string):Promise<XAdsView>;
+ creative(id:string):Promise<XCreativeChoices>;
+ create(input:{campaign_id:string;ad_account_id:string;funding_instrument_id:string;tweet_id:string;location_id:string;lifetime_budget:number;daily_budget:number;start_date_time:string;end_date_time:string}):Promise<CreateResult>;
+ sync(id:string):Promise<{days:number}>;
+}
+export const xAdsApi:XAdsApi={
+ view:()=>request('/api/x-ads?view=campaigns'),connectStart:()=>post('/api/x-ads',{action:'connect_start'}),available:()=>request('/api/x-ads?view=available'),
+ add:(login_id,ad_account_id)=>post('/api/x-ads',{action:'add_account',login_id,ad_account_id}),creative:id=>request(`/api/x-ads?view=creative&ad_account_id=${encodeURIComponent(id)}`),
+ create:input=>post('/api/x-ads',{action:'create_paused',...input}),sync:external_id=>post('/api/x-ads',{action:'sync',external_id}),
+ lifecycle:(action,external_id)=>post('/api/x-ads',{action,external_id}),billing:()=>request('/api/x-ads?view=billing'),billingAction:(action,input)=>post('/api/x-ads',{action:`billing_${action}`,...input}),
 };

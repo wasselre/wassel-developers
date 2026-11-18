@@ -1,3 +1,4 @@
+import XCampaigns from "./XCampaigns";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { AlertCircle, RefreshCw, Settings2 } from "lucide-react";
@@ -63,6 +64,7 @@ export function PaidAdsPage({ api = paidAdsApi }: { api?: PaidAdsApi }) {
   const canBudget = useHas("marketing", "campaigns.budget");
   const canCost = useHas("marketing", "campaigns.cost_report");
   const canSpend = useHas("marketing", "ads.spend_view");
+  const canXView = useHas("marketing","campaigns.view") && serviceOn('/api/x-ads');
   const canGoogleView = useHas("marketing", "campaigns.view") && serviceOn('/api/google-ads');
   const canTikTokView = useHas("marketing", "campaigns.view") && serviceOn('/api/tiktok-ads');
   const canSnapchatView = useHas("marketing", "campaigns.view") && serviceOn('/api/snapchat-ads');
@@ -231,6 +233,7 @@ export function PaidAdsPage({ api = paidAdsApi }: { api?: PaidAdsApi }) {
           </div>
         </section>
       )}
+      {canXView && <XCampaigns />}
       {canGoogleView && <GoogleCampaigns />}
       {canTikTokView && <TikTokCampaigns />}
       {canSnapchatView && <SnapchatCampaigns />}

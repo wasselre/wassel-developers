@@ -55,8 +55,8 @@ export default function FeeNotice({ route, onAccepted, api = googleAdsApi }: {
   const fee = formats(s.ar, 'SAR').d(notice.fee_pct);
   // One notice for every route where the platform bills us; only the platform's name and payer role change.
   const linkedin = route === 'linkedin';
-  const platformAr = linkedin ? 'لينكدإن' : 'Google';
-  const platformEn = linkedin ? 'LinkedIn' : 'Google';
+  const platformAr = route === 'tiktok' ? 'تيك توك' : route === 'snapchat' ? 'سناب شات' : route === 'x' ? 'X' : linkedin ? 'لينكدإن' : 'Google';
+  const platformEn = route === 'tiktok' ? 'TikTok' : route === 'snapchat' ? 'Snapchat' : route === 'x' ? 'X' : linkedin ? 'LinkedIn' : 'Google';
   // No fee for now (owner): the notice then says only who pays, with no fee line.
   const noFee = notice.fee_pct === 0;
   const date = notice.accepted_at?.slice(0, 10) ?? '—';

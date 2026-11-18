@@ -1,3 +1,9 @@
+import { AdsBillingError } from '../ads/billing.js';
+import { AdsProtectionError } from '../ads/protection.js';
+import { FeeNoticeError } from '../feeNotice/http.js';
+import { platformBillingView, platformBillingAction } from '../adRoutes/billing.js';
+import { snapchatCampaignAction, snapchatLifecycleOptions } from './campaigns.js';
+import { syncLifecycleCampaign } from '../adRoutes/lifecycle.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { AuthError, verifySupabaseJWT } from '../auth.js';
 import { callerSupabase, requirePermission, type Need } from '../workspaceAccess.js';
@@ -10,7 +16,7 @@ import {
 } from '../adRoutes/http.js';
 import { addSnapchatAdAccount, availableSnapchatAccounts, snapchatCreativeChoices } from './accounts.js';
 import {
-  createPausedSnapchatCampaign, SNAPCHAT_CALLS_TO_ACTION, SNAPCHAT_MINIMUM_BUDGET, snapchatAdsView, syncSnapchatCampaign,
+  createPausedSnapchatCampaign, SNAPCHAT_CALLS_TO_ACTION, SNAPCHAT_MINIMUM_BUDGET, snapchatAdsView,
   type CreateSnapchatCampaignInput,
 } from './campaigns.js';
 
@@ -18,17 +24,29 @@ const VIEW: Need[] = [['marketing', 'campaigns.view']];
 const PUSH: Need[] = [['marketing', 'campaigns.push']];
 const CONNECT: Need[] = [['marketing', 'marketing.connections_manage']];
 /** No turn-on action exists: it waits for Snap's payment answer and allowlist (S2). */
-const NEEDS: Record<string, Need[]> = { add_account: CONNECT, create_paused: PUSH, sync: VIEW };
-const VIEWS: Record<string, Need[]> = { campaigns: VIEW, available: CONNECT, creative: PUSH };
+const NEEDS: Record<string, Need[]> = { activate: [['marketing','campaigns.activate']], pause: PUSH, end: PUSH, recheck: VIEW, billing_verify: [['marketing','ads.billing_manage']], billing_stop: [['marketing','ads.billing_manage']], billing_removed: [['marketing','ads.billing_manage']], add_account: CONNECT, create_paused: PUSH, sync: VIEW };
+const VIEWS: Record<string, Need[]> = { billing: [['marketing','ads.billing_manage']], campaigns: VIEW, available: CONNECT, creative: PUSH };
 
 export function snapchatRouteActions(db: SupabaseClient, caller: SupabaseClient, actorId: string) {
   return {
     view: () => snapchatAdsView(db),
+    billing: () => platformBillingView(db,'snapchat'),
+    billingAction: async (action: 'verify' | 'stop' | 'removed', input: { account_id: unknown; payer?: unknown; reference?: unknown }) => {
+      const result = await platformBillingAction(db,'snapchat',actorId,action,input);
+      if (action === 'stop') {
+        const adapter = snapchatLifecycleOptions(db).adapter;
+        if (!adapter.protectAccount) throw new AdRouteError(503,'spending_protection_unavailable');
+        try { await adapter.protectAccount(externalId(input.account_id),{db,actorId,level:'campaign'},true); }
+        catch { throw new AdRouteError(409,'pause_unconfirmed'); }
+      }
+      return result;
+    },
+    lifecycle: (action: 'activate' | 'pause' | 'end' | 'recheck', id: string) => snapchatCampaignAction(db,caller,actorId,id,action),
     available: async () => ({ accounts: (await availableSnapchatAccounts(db)).accounts }),
     addAccount: (id: string) => addSnapchatAdAccount(db, actorId, id),
     creative: (id: string) => snapchatCreativeChoices(db, id),
     create: (input: CreateSnapchatCampaignInput) => createPausedSnapchatCampaign(db, caller, actorId, input),
-    sync: (id: string) => syncSnapchatCampaign(db, id),
+    sync: (id: string) => syncLifecycleCampaign(db,'snapchat',id,actorId,snapchatLifecycleOptions(db)),
   };
 }
 
@@ -80,6 +98,7 @@ export async function snapchatAdsHttp(req: Request, dependencies: Partial<typeof
     if (!gate.ok) return reply({ error: moduleRefusalMessage(gate), code: gate.code }, gate.status);
     const actions = deps.actions(deps.database(), deps.caller(req), user.userId);
     if (req.method === 'GET') {
+      if (view === 'billing') return reply(await actions.billing());
       if (view === 'creative') return reply(await actions.creative(externalId(url.searchParams.get('ad_account_id'))));
       return reply(view === 'available' ? await actions.available() : await actions.view());
     }
@@ -88,10 +107,20 @@ export async function snapchatAdsHttp(req: Request, dependencies: Partial<typeof
       exact(parsed!, ['action', 'ad_account_id']);
       return reply(await actions.addAccount(externalId(parsed!.ad_account_id)));
     }
+    if (typeof action === 'string' && action.startsWith('billing_')) {
+      const kind = action.slice(8) as 'verify' | 'stop' | 'removed';
+      exact(parsed!, kind === 'verify' ? ['action','account_id','payer','reference'] : ['action','account_id']);
+      return reply(await actions.billingAction(kind,{account_id:parsed!.account_id,payer:parsed!.payer,reference:parsed!.reference}));
+    }
+    if (['activate','pause','end','recheck'].includes(String(action))) {
+      exact(parsed!,['action','external_id']);
+      return reply(await actions.lifecycle(action as 'activate' | 'pause' | 'end' | 'recheck',externalId(parsed!.external_id)));
+    }
     exact(parsed!, ['action', 'external_id']);
     return reply(await actions.sync(externalId(parsed!.external_id)));
   } catch (error) {
     if (error instanceof AdRouteError) return reply({ error: error.code, code: error.code }, error.status);
+    if (error instanceof AdsBillingError || error instanceof AdsProtectionError || error instanceof FeeNoticeError) return reply({error:error.code,code:error.code},error.status);
     if (error instanceof AuthError) return reply({ error: error.message }, error.status);
     return reply({ error: 'snapchat_unavailable', code: 'snapchat_unavailable' }, 503);
   }

@@ -29,6 +29,7 @@ export interface GoogleAdsAdapter extends AdsAdapter {
 export const googleCampaignStatusQuery = (id: string) => `SELECT campaign.id, campaign.status FROM campaign WHERE campaign.id = ${id}`;
 
 export interface GoogleTransportRequest {
+  signal?: AbortSignal;
   url: string;
   token: string;
   managerId?: string;
@@ -74,7 +75,7 @@ export async function googleAdsTransport(request: GoogleTransportRequest): Promi
     },
     ...(request.body !== undefined ? { body: JSON.stringify(request.body) } : {}),
     redirect: 'manual',
-    signal: AbortSignal.timeout(request.method === 'GET' ? 15_000 : 45_000),
+    signal: request.signal ? AbortSignal.any([request.signal, AbortSignal.timeout(request.method === 'GET' ? 15_000 : 45_000)]) : AbortSignal.timeout(request.method === 'GET' ? 15_000 : 45_000),
   });
   return { status: response.status, body: await response.json().catch(() => null) };
 }

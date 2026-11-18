@@ -1,3 +1,4 @@
+import { requireFreshProtection } from '../ads/protection.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createGoogleAdsAdapter, googleAdsTransport, type GoogleAdsAdapter, type GoogleTransport } from '../ads/adapters/google.js';
 import { record, type AdPlatformPermit } from '../ads/adapters/direct.js';
@@ -32,6 +33,7 @@ export interface CreateGoogleCampaignInput {
 
 export interface CampaignOptions extends OutsideSpendOptions {
   enabled?: () => boolean;
+  protection?: typeof requireFreshProtection;
   adapter?: GoogleAdsAdapter;
   feeEnabled?: () => boolean;
   readFee?: (db: SupabaseClient) => Promise<FeeNoticeState>;
@@ -137,6 +139,7 @@ export async function activateGoogleCampaign(db: SupabaseClient, actorId: string
   await requirePayer();
   await chosenForObject(db, object);
   await assertNoOutsideSpend(db, actorId, options);
+  await (options.protection ?? requireFreshProtection)(db, 'google_ads', String(object.parent));
   const held: BillingHold | null = await deps.before(db, {
     platform: 'google_ads', campaignRef: String(object.campaign_ref), lifetimeBudgetSar: Number(object.lifetime_budget),
     endsAt: String(object.ends_at), subject: { kind: 'campaign', subjectRef: String(object.campaign_ref), platform: 'google_ads' },
@@ -146,10 +149,9 @@ export async function activateGoogleCampaign(db: SupabaseClient, actorId: string
   let changed;
   try {
     changed = await deps.adapter.changeStatus(externalId, { db, actorId, level: 'campaign' }, 'ENABLED');
-  } catch (error) {
-    const cancelled = await deps.cancel(db, 'google_ads', String(object.campaign_ref));
-    if (cancelled?.ok !== true) throw new GoogleCampaignError(409, 'enable_unconfirmed', { hold_released: false, hold_kept: true });
-    throw error;
+  } catch {
+    // A thrown transport may have sent the write. Only an explicit provider refusal releases money.
+    throw new GoogleCampaignError(409, 'enable_unconfirmed', { hold_released: false, hold_kept: true });
   }
   if (changed.state === 'failed') {
     const cancelled = await deps.cancel(db, 'google_ads', String(object.campaign_ref));

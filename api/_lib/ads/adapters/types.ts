@@ -46,7 +46,14 @@ export interface AdsInsights {
   rows: Record<string, unknown>[];
 }
 
+export interface AdsDeliveryState {
+  complete: boolean;
+  status: 'active' | 'paused' | 'mixed';
+  components: { kind: string; externalId: string; status: string }[];
+}
 export interface AdsAdapter {
+  readDelivery?(id: string, ctx: AdsAdapterContext): Promise<AdsDeliveryState>;
+  protectAccount?(accountId: string, ctx: AdsAdapterContext, stopAll?: boolean): Promise<void>;
   platform: AdsAdapterPlatform;
   createPaused(campaign: AdsCampaign, ctx: AdsAdapterContext): Promise<AdsCreateResult>;
   activate(id: string, ctx: AdsAdapterContext): Promise<AdsMutationResult>;

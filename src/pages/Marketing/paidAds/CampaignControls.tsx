@@ -1,0 +1,41 @@
+import { useState } from 'react';
+import { useHas } from '@/lib/access/useAccess';
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
+import { tiktokAdsApi, snapchatAdsApi, xAdsApi, type AdAccount, type DraftCampaign, type LifecycleAction, type LifecycleApi } from '@/lib/adRoutes/client';
+import { adRouteErrorText, type AdRoutePlatform } from '@/lib/adRoutes/errors';
+import { ErrorNotice, useStudio } from '../StudioWorkspace';
+
+export function CampaignControls({ platform,row,account,available,disabled,onChanged,api }: {
+  platform:AdRoutePlatform; row:DraftCampaign; account?:AdAccount; available:boolean; disabled:boolean;
+  onChanged:()=>void; api?:LifecycleApi;
+}) {
+  const s=useStudio();
+  const canActivate=useHas('marketing','campaigns.activate'), canPush=useHas('marketing','campaigns.push');
+  const client=api ?? (platform==='tiktok' ? tiktokAdsApi : platform==='snapchat'?snapchatAdsApi:xAdsApi);
+  const [action,setAction]=useState<LifecycleAction|null>(null), [busy,setBusy]=useState(false), [error,setError]=useState<unknown>(null);
+  const label=(value:LifecycleAction) => value==='activate' ? s.text('تشغيل','Turn on') : value==='pause' ? s.text('إيقاف مؤقت','Pause') : value==='end' ? s.text('إنهاء الحملة','End campaign') : s.text('التحقق من الحالة','Recheck status');
+  async function run(value:LifecycleAction) {
+    if(!row.external_id) return;
+    setBusy(true);setError(null);
+    try { await client.lifecycle(value,row.external_id);setAction(null);onChanged(); }
+    catch(cause) { setError(cause);throw new Error(adRouteErrorText(cause,s.ar,platform)); }
+    finally {setBusy(false);}
+  }
+  const ready=available && account?.connected && account.currency==='SAR' && !account.test_account;
+  const terminal=row.state==='ended'||row.state==='ending';
+  return <>
+    {canActivate && !terminal && row.state!=='active' && <button className="app-btn" disabled={disabled||busy||!ready||row.state!=='paused'} aria-describedby={!available?`${platform}-turn-on-reason`:undefined} onClick={()=>setAction('activate')}>{label('activate')}</button>}
+    {canActivate && !terminal && !available && <span className="app-muted">{s.text(platform==='tiktok'?'ينتظر رد تيك توك':platform==='snapchat'?'ينتظر رد سناب شات':'ينتظر تفعيل X',platform==='tiktok'?'Waiting for TikTok':platform==='snapchat'?'Waiting for Snapchat':'Waiting for X')}</span>}
+    {canPush && row.external_id && !terminal && <>
+      {row.state==='active' && <button className="app-btn" disabled={disabled||busy} onClick={()=>setAction('pause')}>{label('pause')}</button>}
+      <button className="app-btn" disabled={disabled||busy} onClick={()=>setAction('end')}>{label('end')}</button>
+    </>}
+    {row.external_id && <button className="app-btn" disabled={disabled||busy} onClick={()=>{void run('recheck').catch(()=>undefined);}}>{label('recheck')}</button>}
+    <ErrorNotice error={error ? adRouteErrorText(error,s.ar,platform) : null}/>
+    {action && <ConfirmAction open onClose={()=>setAction(null)} title={label(action)} actionLabel={label(action)}
+      consequence={action==='activate' ? s.text(`سيبدأ الإعلان وفق موعده وميزانيته. إذا كانت وصل تدفع للمنصة، تُحجز الميزانية الكاملة في المحفظة. الحملة: ${row.name}`,`This ad can start spending under its schedule and budget. If Wassel pays the platform, the full budget is held in your wallet. Campaign: ${row.name}`)
+        : action==='end' ? s.text('يتوقف الإعلان وتبدأ التسوية. يبقى الرصيد محجوزاً حتى وصول أرقام المنصة النهائية؛ لا يمكن تشغيل الحملة المنتهية مجدداً.','The ad stops and settlement starts. Funds remain held until final platform costs arrive. An ended campaign cannot be restarted.')
+        : s.text('يتوقف عرض الإعلان، وتبقى ميزانيته محجوزة للتسوية أو إعادة التشغيل.','Ad delivery pauses. Its budget stays held for settlement or resuming.')}
+      onConfirm={()=>run(action)}/>}
+  </>;
+}

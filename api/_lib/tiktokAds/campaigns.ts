@@ -1,3 +1,6 @@
+import { lifecycleCampaign, type LifecycleAction } from '../adRoutes/lifecycle.js';
+import { defaultDirectTransport } from '../ads/adapters/direct.js';
+import { tiktokActivationEnabled } from '../../../src/lib/isolation/tiktokSnapchatAds.js';
 // B14 TikTok: paused campaign → ad group → ad on the client's own advertiser account, and its report.
 // docs/marketing/platforms/tiktok.md "Ads writes" W1–W4. No turn-on: it waits for TikTok's payment answer (T1).
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -8,7 +11,7 @@ import { createSocialConnectionRequest, permitsSocialAccount } from '../socialCo
 import { permitsAdPlatform } from '../../../src/lib/isolation/adPlatforms.js';
 import { tiktokAdvertiserAuthEnabled, tiktokCampaignsEnabled } from '../../../src/lib/isolation/tiktokSnapchatAds.js';
 import { AdRouteError, readableCampaign, riyadhDay } from '../adRoutes/http.js';
-import { addedAccounts, draftCampaigns, storeDailyNumbers, TURN_ON_UNAVAILABLE } from '../adRoutes/view.js';
+import { addedAccounts, draftCampaigns, storeDailyNumbers } from '../adRoutes/view.js';
 import { TIKTOK_ADS_API, tiktokJson, TikTokAdsError, type TikTokFetchOptions } from './connect.js';
 
 /** Location ids from TikTok's "Location IDs" appendix (read 2026-11-17): Saudi Arabia and its largest regions. */
@@ -43,13 +46,15 @@ export interface TikTokCampaignOptions {
 }
 
 function adapterFor(db: SupabaseClient, options: TikTokCampaignOptions): AdsAdapter {
+  const signal = AbortSignal.timeout(50000);
+  const transport = options.transport ?? ((request: Parameters<typeof defaultDirectTransport>[0]) => { signal.throwIfAborted(); return defaultDirectTransport({ ...request, signal }); });
   const enabled = options.enabled ?? (() => tiktokCampaignsEnabled());
   // The adapter's own egress gate, and the campaigns switch on top of it.
   const permit: AdPlatformPermit = options.permit ?? (async (url, method, accountExternalId) => enabled() && permitsAdPlatform(url, method, {
     operation: 'ads', accountExternalId,
     permitAccount: (platform, id) => permitsSocialAccount(platform, id, createSocialConnectionRequest(db)),
   }));
-  return options.adapter ?? createTikTokAdsAdapter({ enabled, permit, ...(options.transport ? { transport: options.transport } : {}) });
+  return options.adapter ?? createTikTokAdsAdapter({ enabled, permit, transport, beforeActivate: async () => null });
 }
 
 async function sarAdvertiser(db: SupabaseClient, advertiserId: string) {
@@ -119,7 +124,7 @@ export async function tiktokAdsView(db: SupabaseClient, options: TikTokCampaignO
     campaigns_enabled: (options.enabled ?? (() => tiktokCampaignsEnabled()))(),
     advertisers: await addedAccounts(db, 'tiktok'),
     campaigns: await draftCampaigns(db, 'tiktok', 'DISABLE', now),
-    turn_on: TURN_ON_UNAVAILABLE,
+    turn_on: { available: tiktokActivationEnabled(), reason: tiktokActivationEnabled() ? null : 'payment_answer_pending' },
   };
 }
 
@@ -173,4 +178,11 @@ export async function syncTikTokCampaign(db: SupabaseClient, externalId: string,
     throw new AdRouteError(502, 'report_unavailable');
   }
   return { days: await storeDailyNumbers(db, 'tiktok', externalId, rows) };
+}
+
+export function tiktokLifecycleOptions(db: SupabaseClient, options: TikTokCampaignOptions = {}) {
+  return { enabled: options.enabled ?? tiktokCampaignsEnabled, activation: tiktokActivationEnabled, adapter: adapterFor(db,options), now: options.now };
+}
+export function tiktokCampaignAction(db: SupabaseClient, caller: SupabaseClient, actorId: string, id: string, action: LifecycleAction, options: TikTokCampaignOptions = {}) {
+  return lifecycleCampaign(db,caller,'tiktok',id,actorId,action,tiktokLifecycleOptions(db,options));
 }

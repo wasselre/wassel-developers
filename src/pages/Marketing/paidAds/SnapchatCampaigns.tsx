@@ -1,3 +1,5 @@
+import { PlatformBilling } from './PlatformBilling';
+import FeeNotice from './FeeNotice';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertCircle } from 'lucide-react';
@@ -74,7 +76,7 @@ export default function SnapchatCampaigns({ api = snapchatAdsApi }: { api?: Snap
         {canPush && data?.campaigns_enabled && ready.length > 0 && <button className="app-btn" disabled={Boolean(busy)} onClick={() => setCreating(true)}>{s.text('حملة سناب شات جديدة', 'New Snapchat campaign')}</button>}
       </div>
     </div>
-    <div className="app-notice" id="snapchat-turn-on-reason"><AlertCircle size={17} /><span>{turnOnReason('snapchat', s.ar)}</span></div>
+    {!data?.turn_on.available && <div className="app-notice" id="snapchat-turn-on-reason"><AlertCircle size={17} /><span>{turnOnReason('snapchat', s.ar)}</span></div>}
     <ErrorNotice error={error ? adRouteErrorText(error, s.ar, 'snapchat') : null} />
     {Boolean(error) && !(error instanceof AdRouteRequestError && error.status === 403) && <button className="app-btn" onClick={() => void load()}>{s.text('إعادة المحاولة', 'Retry')}</button>}
     {notice && <div className="app-notice" role="status">{notice}</div>}
@@ -86,7 +88,9 @@ export default function SnapchatCampaigns({ api = snapchatAdsApi }: { api?: Snap
         ? s.text('لم يُضف حساب إعلانات سناب شات بعد. أضف حسابك لإنشاء الحملات عليه.', 'No Snapchat ad account has been added yet. Add yours to create campaigns on it.')
         : s.text('لم يُضف حساب إعلانات سناب شات بعد. يضيفه من يملك صلاحية إدارة الحسابات المتصلة.', 'No Snapchat ad account has been added yet. Someone who manages connected accounts can add one.')}</p>}
       {data.accounts.length > 0 && ready.length === 0 && <p className="app-muted">{s.text('إنشاء حملة يحتاج حساب إعلانات متصلاً بالريال السعودي، أو حساباً تجريبياً لا يعرض إعلانات.', 'Creating a campaign needs a connected ad account in Saudi riyals, or a test account that never serves ads.')}</p>}
-      <PausedCampaignsTable platform="snapchat" campaigns={data.campaigns} accounts={data.accounts} busy={busy}
+      <PlatformBilling platform="snapchat" accounts={data.accounts} api={api} onChanged={()=>void load()}/>
+      {data.accounts.some(account=>account.payer==='wassel')&&<FeeNotice route="snapchat"/>}
+      <PausedCampaignsTable available={data.turn_on.available} onChanged={()=>void load()} api={api} platform="snapchat" campaigns={data.campaigns} accounts={data.accounts} busy={busy}
         canSync={data.campaigns_enabled} onSync={id => void sync(id)} />
     </>}
     {adding && <AddAccount api={api} onClose={() => setAdding(false)} onAdded={async name => {

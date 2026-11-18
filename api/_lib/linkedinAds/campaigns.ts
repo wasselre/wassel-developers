@@ -1,3 +1,4 @@
+import { requireFreshProtection } from '../ads/protection.js';
 // B14 LinkedIn: create paused, turn on with the wallet hold, pause, end early, recheck and the campaign view.
 // Same order and safety rules as api/_lib/googleAds/campaigns.ts (docs/marketing/wassel-pays.md).
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -33,6 +34,7 @@ export interface CreateLinkedinCampaignInput {
 
 export interface LinkedinCampaignOptions extends LinkedinOutsideOptions {
   enabled?: () => boolean;
+  protection?: typeof requireFreshProtection;
   adapter?: LinkedinAdsAdapter;
   feeEnabled?: () => boolean;
   readFee?: (db: SupabaseClient) => Promise<FeeNoticeState>;
@@ -169,6 +171,7 @@ export async function activateLinkedinCampaign(db: SupabaseClient, actorId: stri
   const chosen = requireChosenLinkedinAccount(await chosenLinkedinAccount(db));
   if (chosen.adAccountId !== object.parent) throw new LinkedinCampaignError(409, 'account_not_connected');
   await deps.outside(db, chosen.adAccountId, 'refuse', options);
+  await (options.protection ?? requireFreshProtection)(db, 'linkedin', String(object.parent));
   const held: BillingHold | null = await deps.before(db, {
     platform: 'linkedin', campaignRef: String(object.campaign_ref), lifetimeBudgetSar: Number(object.lifetime_budget),
     endsAt: String(object.ends_at), subject: { kind: 'campaign', subjectRef: String(object.campaign_ref), platform: 'linkedin' },
@@ -178,10 +181,9 @@ export async function activateLinkedinCampaign(db: SupabaseClient, actorId: stri
   let changed;
   try {
     changed = await deps.adapter.changeStatus(externalId, { db, actorId, level: 'campaign' }, 'ENABLED');
-  } catch (error) {
-    const cancelled = await deps.cancel(db, 'linkedin', String(object.campaign_ref));
-    if (cancelled?.ok !== true) throw new LinkedinCampaignError(409, 'enable_unconfirmed', { hold_released: false, hold_kept: true });
-    throw error;
+  } catch {
+    // A thrown transport may have sent the write. Only an explicit provider refusal releases money.
+    throw new LinkedinCampaignError(409, 'enable_unconfirmed', { hold_released: false, hold_kept: true });
   }
   if (changed.state === 'failed') {
     const cancelled = await deps.cancel(db, 'linkedin', String(object.campaign_ref));

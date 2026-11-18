@@ -10,8 +10,8 @@ import { adPlatforms, tiktokSnapchatAds as manifest } from '../../../config/runt
  */
 export interface TikTokSnapchatAdsCapability {
   _comment?: string;
-  tiktok: { advertiserAuthEnabled: boolean; campaignsEnabled: boolean };
-  snapchat: { campaignsEnabled: boolean };
+  tiktok: { advertiserAuthEnabled: boolean; campaignsEnabled: boolean; activationEnabled?: boolean };
+  snapchat: { campaignsEnabled: boolean; activationEnabled?: boolean };
 }
 
 export const tiktokSnapchatAdsCapability: TikTokSnapchatAdsCapability = manifest;
@@ -136,4 +136,11 @@ export function permitsSnapchatAdsSetup(
   // S3: the ad account's videos.
   if (/^\/v1\/adaccounts\/[A-Za-z0-9_-]{1,100}\/media$/.test(url.pathname)) return exactQuery(url, ['type']) && url.searchParams.get('type') === 'VIDEO';
   return /^\/v1\/adaccounts\/[A-Za-z0-9_-]{1,100}$/.test(url.pathname) && !url.search;
+}
+
+export function tiktokActivationEnabled(env: Environment | undefined = serverEnv(), config: TikTokSnapchatAdsCapability = tiktokSnapchatAdsCapability, ads: PlatformAds = manifestAds()): boolean {
+  return tiktokCampaignsEnabled(env, config, ads) && switched(config.tiktok?.activationEnabled === true, 'tiktok', 'APP_TIKTOK_ADS_ACTIVATION_ENABLED', env, ads);
+}
+export function snapchatActivationEnabled(env: Environment | undefined = serverEnv(), config: TikTokSnapchatAdsCapability = tiktokSnapchatAdsCapability, ads: PlatformAds = manifestAds()): boolean {
+  return snapchatCampaignsEnabled(env, config, ads) && switched(config.snapchat?.activationEnabled === true, 'snapchat', 'APP_SNAPCHAT_ADS_ACTIVATION_ENABLED', env, ads);
 }

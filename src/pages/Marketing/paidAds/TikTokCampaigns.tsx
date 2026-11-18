@@ -1,3 +1,5 @@
+import { PlatformBilling } from './PlatformBilling';
+import FeeNotice from './FeeNotice';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AlertCircle } from 'lucide-react';
@@ -119,7 +121,7 @@ export default function TikTokCampaigns({ api = tiktokAdsApi, open = openPage }:
           {s.text('حملة تيك توك جديدة', 'New TikTok campaign')}</button>}
       </div>
     </div>
-    <div className="app-notice" id="tiktok-turn-on-reason"><AlertCircle size={17} /><span>{reason}</span></div>
+    {!data?.turn_on.available && <div className="app-notice" id="tiktok-turn-on-reason"><AlertCircle size={17} /><span>{reason}</span></div>}
     {returned.connected && <div className="app-notice" role="status">{returned.count === 1
       ? s.text('رُبط حساب إعلانات تيك توك واحد.', 'One TikTok ad account was connected.')
       : s.text(`رُبطت حسابات إعلانات تيك توك: ${returned.count}.`, `TikTok ad accounts connected: ${returned.count}.`)}</div>}
@@ -136,7 +138,9 @@ export default function TikTokCampaigns({ api = tiktokAdsApi, open = openPage }:
         : s.text('ربط حساب إعلانات تيك توك غير مفعّل لهذه الشركة بعد.', 'Connecting a TikTok ad account is not switched on for this company yet.')}</p>}
       {data.advertisers.length > 0 && sarAccounts.length === 0 && <p className="app-muted">{s.text('إنشاء حملة يحتاج حساب إعلانات تيك توك متصلاً بالريال السعودي.', 'Creating a campaign needs a connected TikTok ad account in Saudi riyals.')}</p>}
       {!data.campaigns_enabled && <p className="app-muted">{s.text('إنشاء حملات تيك توك غير مفعّل لهذه الشركة بعد.', 'Creating TikTok campaigns is not switched on for this company yet.')}</p>}
-      <PausedCampaignsTable platform="tiktok" campaigns={data.campaigns} accounts={data.advertisers} busy={busy}
+      <PlatformBilling platform="tiktok" accounts={data.advertisers} api={api} onChanged={()=>void load()}/>
+      {data.advertisers.some(account=>account.payer==='wassel')&&<FeeNotice route="tiktok"/>}
+      <PausedCampaignsTable available={data.turn_on.available} onChanged={()=>void load()} api={api} platform="tiktok" campaigns={data.campaigns} accounts={data.advertisers} busy={busy}
         canSync={data.campaigns_enabled} onSync={id => void sync(id)} />
     </>}
     {creating && <TikTokCampaignForm campaigns={availableCampaigns} accounts={sarAccounts} api={api} onClose={() => setCreating(false)} onCreated={async message => {

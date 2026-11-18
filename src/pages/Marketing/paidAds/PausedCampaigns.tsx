@@ -1,3 +1,5 @@
+import { CampaignControls } from './CampaignControls';
+import type { LifecycleApi } from '@/lib/adRoutes/client';
 import { Link } from 'react-router-dom';
 import { RefreshCw } from 'lucide-react';
 import type { AdAccount, DraftCampaign, DraftState } from '@/lib/adRoutes/client';
@@ -6,9 +8,10 @@ import { Status, StudioEmpty, useStudio } from '../StudioWorkspace';
 import { formats } from '../StudioMetaNumbers';
 
 /** Shared by "Your TikTok campaigns" and "Your Snapchat campaigns" (B14): paused drafts, no turn-on. */
-const NAMES: Record<AdRoutePlatform, [string, string]> = { tiktok: ['تيك توك', 'TikTok'], snapchat: ['سناب شات', 'Snapchat'] };
+const NAMES: Record<AdRoutePlatform, [string, string]> = { x:['X','X'],tiktok: ['تيك توك', 'TikTok'], snapchat: ['سناب شات', 'Snapchat'] };
 
 export function turnOnReason(platform: AdRoutePlatform, ar: boolean): string {
+  if (platform === 'x') return ar ? 'ينتظر التشغيل تفعيل X وترتيب الدفع. لا تبدأ الحملات المتوقفة أي إنفاق.' : 'Activation is waiting for X approval and billing setup. Paused campaigns start no spending.';
   if (platform === 'tiktok') return ar
     ? 'التشغيل غير متاح بعد: ينتظر رد تيك توك على طريقة دفع الإعلانات عبر وصل. تبقى الحملة متوقفة ولا يُصرف منها شيء.'
     : "Turning on is not available yet: it waits for TikTok's answer on how ads are paid through Wassel. The campaign stays paused and spends nothing.";
@@ -19,6 +22,7 @@ export function turnOnReason(platform: AdRoutePlatform, ar: boolean): string {
 
 /** One quiet line under each disabled «تشغيل» / "Turn on" button. */
 export function turnOnShort(platform: AdRoutePlatform, ar: boolean): string {
+  if(platform==='x')return ar?'ينتظر تفعيل X':'Waiting for X';
   return platform === 'tiktok' ? (ar ? 'ينتظر رد تيك توك' : 'Waiting for TikTok') : (ar ? 'ينتظر رد سناب شات' : 'Waiting for Snapchat');
 }
 
@@ -32,6 +36,9 @@ export function accountLabel(account: Pick<AdAccount, 'id' | 'name' | 'currency'
 }
 
 export function draftStatus(state: DraftState, ar: boolean): { label: string; tone: string } {
+  if (state === 'active') return {label: ar ? 'مفعلة' : 'On',tone:'good'};
+  if (state === 'ending') return {label: ar ? 'جارٍ إنهاؤها' : 'Ending',tone:'attention'};
+  if (state === 'ended') return {label: ar ? 'منتهية' : 'Ended',tone:'neutral'};
   if (state === 'paused') return { label: ar ? 'متوقفة' : 'Paused', tone: 'neutral' };
   if (state === 'refused') return { label: ar ? 'رُفض جزء منها' : 'Partly refused', tone: 'danger' };
   if (state === 'incomplete') return { label: ar ? 'غير مكتملة' : 'Incomplete', tone: 'attention' };
@@ -67,7 +74,10 @@ export function AccountLines({ accounts, platform }: { accounts: AdAccount[]; pl
   </ul>;
 }
 
-export function PausedCampaignsTable({ platform, campaigns, accounts, busy, canSync, onSync }: {
+export function PausedCampaignsTable({ platform, campaigns, accounts, busy, canSync, onSync, available=false, onChanged=()=>undefined, api }: {
+  available?:boolean;
+  onChanged?:()=>void;
+  api?:LifecycleApi;
   platform: AdRoutePlatform;
   campaigns: DraftCampaign[];
   accounts: AdAccount[];
@@ -77,7 +87,6 @@ export function PausedCampaignsTable({ platform, campaigns, accounts, busy, canS
 }) {
   const s = useStudio();
   const [arName, enName] = NAMES[platform];
-  const reasonId = `${platform}-turn-on-reason`;
   if (!campaigns.length) return <StudioEmpty icon="campaign" title={s.text(`لا توجد حملات ${arName} بعد`, `No ${enName} campaigns yet`)}
     description={s.text('أنشئ حملة متوقفة. لا يبدأ أي إنفاق عند الإنشاء.', 'Create a paused campaign. Creation starts no spending.')} />;
   const clicksLabel = platform === 'snapchat' ? s.text('السحبات', 'Swipes') : s.text('النقرات', 'Clicks');
@@ -103,8 +112,7 @@ export function PausedCampaignsTable({ platform, campaigns, accounts, busy, canS
           <td data-label={headers[5]}>{row.days_read ? f.n(row.clicks) : '—'}</td>
           <td data-label={headers[6]}>{row.days_read ? f.n(row.impressions) : '—'}</td>
           <td data-label={headers[7]}><div className="pa-actions">
-            <button className="app-btn" disabled aria-describedby={reasonId}>{s.text('تشغيل', 'Turn on')}</button>
-            <span className="app-muted">{turnOnShort(platform, s.ar)}</span>
+            <CampaignControls platform={platform} row={row} account={account} available={available} disabled={Boolean(busy)} onChanged={onChanged} api={api}/>
             {row.external_id && canSync && <button className="app-btn" disabled={Boolean(busy)} onClick={() => onSync(row.external_id!)}>
               <RefreshCw size={14} className={busy === `sync:${row.external_id}` ? 'app-spin' : ''} />{s.text('تحديث الأرقام', 'Update numbers')}
             </button>}

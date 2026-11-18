@@ -6,10 +6,10 @@ export const CONNECT_STATE_LIFETIME_SECONDS = 600;
  * A Connect login's platform, or `tiktok_ads`: TikTok's advertiser authorization (API for Business), a separate
  * TikTok app with its own relay callback (docs/marketing/platforms/tiktok.md "Ads writes" A1).
  */
-export type ConnectStatePlatform = ConnectPlatform | 'tiktok_ads';
+export type ConnectStatePlatform = ConnectPlatform | 'tiktok_ads' | 'x_ads';
 
 function isStatePlatform(value: unknown): value is ConnectStatePlatform {
-  return value === 'tiktok_ads' || isConnectPlatform(value);
+  return value === 'x_ads' || value === 'tiktok_ads' || isConnectPlatform(value);
 }
 
 export interface ConnectStatePayload {

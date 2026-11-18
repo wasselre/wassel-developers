@@ -1,6 +1,7 @@
 import { adsBilling as manifest } from '../../../config/runtimeBindings.js';
 
 export interface AdsBillingCapability {
+  monitorEnabled?: boolean;
   holdsEnabled: boolean;
   settlementEnabled: boolean;
 }
@@ -20,4 +21,12 @@ export function adsSettlementEnabled(
   config: AdsBillingCapability = adsBillingCapability,
 ): boolean {
   return adsHoldsEnabled(env, config) && config.settlementEnabled === true;
+}
+
+/** Monitoring warms up before any paid campaign can be activated. */
+export function adsMonitorEnabled(
+  env: Record<string, string | undefined> = serverEnv(),
+  config: AdsBillingCapability = adsBillingCapability,
+): boolean {
+  return config.monitorEnabled === true && env.APP_ADS_MONITOR_ENABLED === 'true';
 }

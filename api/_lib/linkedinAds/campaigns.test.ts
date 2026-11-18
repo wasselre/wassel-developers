@@ -50,6 +50,7 @@ function fixture(state: Parameters<typeof database>[0] = {}) {
     readSpend: vi.fn(async () => []),
   } as unknown as LinkedinAdsAdapter;
   const options = {
+    protection: async () => undefined,
     enabled: () => true,
     adapter,
     feeEnabled: () => true,

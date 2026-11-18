@@ -1,3 +1,5 @@
+import { tiktokActivationEnabled } from '../../../../src/lib/isolation/tiktokSnapchatAds.js';
+import { campaignChain, deliveryState } from './delivery.js';
 // Platform contract: docs/marketing/platforms/tiktok.md §§3.4–3.11. Built to the published spec, not observed live.
 import { createHash } from 'node:crypto';
 import { beforeActivate as billBeforeActivate, type ActivationBillingInput, type BillingHold } from '../billing.js';
@@ -14,6 +16,7 @@ import { supabaseAdObjectStore, type AdObjectAttempt, type AdObjectStore, type A
 
 export interface TikTokAdsAdapterOptions {
   enabled?: () => boolean;
+  activationEnabled?: () => boolean;
   sandbox?: () => boolean;
   transport?: DirectTransport;
   resolveAccount?: AdAccountResolver;
@@ -260,6 +263,66 @@ export function createTikTokAdsAdapter(options: TikTokAdsAdapterOptions = {}): A
     }
   }
 
+  async function readDelivery(id: string, ctx: AdsAdapterContext) {
+    const chain = await campaignChain('tiktok', id, ctx, objectStore(ctx));
+    const account = await resolve(chain[0]!.parent!, ctx);
+    const components = [];
+    for (const row of chain) {
+      const kind = row.kind === 'ad_group' ? 'adgroup' : row.kind;
+      const key = `${kind}_id`;
+      const response = await call(account, ctx, 'GET', `/${kind}/get/`, undefined, {
+        advertiser_id: account.externalId, filtering: JSON.stringify({ [`${kind}_ids`]: [row.external_id] }), page: '1', page_size: '100',
+      });
+      const list = record(response.data).list;
+      const current = Array.isArray(list) ? list.map(record).find(item => item[key] === row.external_id) : undefined;
+      if (!current || (row.kind === 'ad_group' && current.campaign_id !== id)
+        || (row.kind === 'ad' && current.adgroup_id !== row.parent)
+        || !['ENABLE','DISABLE'].includes(String(current.operation_status))) throw new Error('campaign_delivery_unavailable');
+      if(row.kind!=='campaign'||!['ending','ENDED'].includes(row.status))await objectStore(ctx).update(row.request_key, { status: String(current.operation_status) });
+      components.push({ kind: row.kind, externalId: row.external_id!, status: String(current.operation_status) });
+    }
+    return deliveryState(components, 'ENABLE', 'DISABLE');
+  }
+  async function enableChain(id: string, ctx: AdsAdapterContext) {
+    const chain = await campaignChain('tiktok', id, ctx, objectStore(ctx));
+    const account = await resolve(chain[0]!.parent!, ctx);
+    let changeId: string | undefined;
+    // Children are prepared while the parent is paused. The parent is enabled last.
+    try {
+      for (const row of [...chain.slice(1).reverse(), chain[0]!]) {
+        const kind = row.kind === 'ad_group' ? 'adgroup' : row.kind;
+        await objectStore(ctx).update(row.request_key, { status: 'enable_unclear' });
+        const response = await call(account, ctx, 'POST', `/${kind}/status/update/`, { advertiser_id: account.externalId, [`${kind}_ids`]: [row.external_id], operation_status: 'ENABLE' });
+        if (row.kind === 'campaign' && typeof response.request_id === 'string') changeId=response.request_id;
+      }
+      const observed = await readDelivery(id, ctx);
+      return { state: observed.status === 'active' ? 'confirmed' as const : 'unknown' as const, changeId };
+    } catch { return { state: 'unknown' as const, detail: 'Recheck the complete campaign before another action. The wallet hold is kept.' }; }
+  }
+  async function protectAccount(accountId: string, ctx: AdsAdapterContext, stopAll = false) {
+    const account = await resolve(accountId, ctx);
+    const own = await ctx.db.from('app_ad_platform_objects').select('external_id').eq('platform','tiktok').eq('kind','campaign').eq('parent',accountId);
+    if (own.error) throw new Error('account_read_failed');
+    const ownIds = new Set((own.data ?? []).map(row => row.external_id));
+    for (let page = 1; ; page++) {
+      const response = await call(account, ctx, 'GET', '/campaign/get/', undefined, { advertiser_id: accountId, page: String(page), page_size: '100' });
+      const data = record(response.data), list = data.list;
+      if (!Array.isArray(list) || !Number.isSafeInteger(Number(record(data.page_info).total_page))) throw new Error('outside_spend_unavailable');
+      for (const value of list) {
+        const item = record(value), externalId = String(item.campaign_id ?? '');
+        safeExternalId(externalId);
+        if (!['ENABLE','DISABLE','DELETE'].includes(String(item.operation_status))) throw new Error('outside_spend_unavailable');
+        if (item.operation_status !== 'ENABLE' || (!stopAll && ownIds.has(externalId))) continue;
+        await call(account, ctx, 'POST', '/campaign/status/update/', { advertiser_id: accountId, campaign_ids: [externalId], operation_status: 'DISABLE' });
+        const verify = await call(account, ctx, 'GET', '/campaign/get/', undefined, { advertiser_id: accountId, filtering: JSON.stringify({ campaign_ids: [externalId] }), page: '1', page_size: '100' });
+        const checked = record(verify.data).list;
+        if (!Array.isArray(checked) || !checked.some(row => record(row).campaign_id === externalId && record(row).operation_status === 'DISABLE')) throw new Error('outside_pause_unconfirmed');
+      }
+      if (page >= Number(record(data.page_info).total_page)) break;
+      if (page >= 10000) throw new Error('outside_spend_unavailable');
+    }
+  }
+
   async function spend(id: string, range: { from: string; to: string }, ctx: AdsAdapterContext): Promise<AdsSpendRow[]> {
     checkedRange(range, 30);
     const object = await campaignObject(id, ctx);
@@ -325,7 +388,7 @@ export function createTikTokAdsAdapter(options: TikTokAdsAdapterOptions = {}): A
       const campaignKey = requestKey(reference, 'campaign');
       const campaignStep = await createStep({
         platform: 'tiktok', kind: 'campaign', parent: advertiserId, campaignRef: reference, requestKey: campaignKey,
-        currency: 'SAR', lifetimeBudget: budget,
+        currency: 'SAR', lifetimeBudget: budget, endsAt: new Date(String(settings.schedule_end_time)).toISOString(),
       }, ctx, account, '/campaign/create/', {
         advertiser_id: advertiserId,
         objective_type: requiredText(settings.objective_type ?? campaign.objective, 'TikTok campaign objective', 80),
@@ -356,8 +419,12 @@ export function createTikTokAdsAdapter(options: TikTokAdsAdapterOptions = {}): A
         ...(adStep.detail ? { detail: adStep.detail } : {}),
       };
     },
+    readDelivery, protectAccount,
     async activate(id, ctx) {
       assertEnabled('activate');
+      if (!(options.activationEnabled ?? tiktokActivationEnabled)() || !options.beforeActivate) throw new AdapterNotEnabled('tiktok','activate');
+      const delivery = await readDelivery(id,ctx);
+      if (!delivery.complete || delivery.status !== 'paused') throw new Error('campaign_state_unclear');
       const object = await campaignObject(id, ctx);
       const account = await resolve(object.parent!, ctx);
       const billing = options.beforeActivate ?? (input => billBeforeActivate(ctx.db, input));
@@ -366,7 +433,7 @@ export function createTikTokAdsAdapter(options: TikTokAdsAdapterOptions = {}): A
         subject: { kind: 'campaign', subjectRef: object.campaign_ref, platform: 'tiktok' },
         externalCampaignId: id, connectionMode: account.mode,
       });
-      return statusChange(id, ctx, 'ENABLE');
+      return enableChain(id, ctx);
     },
     async pause(id, ctx) {
       assertEnabled('pause');

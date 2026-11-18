@@ -1,4 +1,5 @@
 {
   "holdsEnabled": false,
-  "settlementEnabled": false
+  "settlementEnabled": false,
+  "monitorEnabled": false
 }

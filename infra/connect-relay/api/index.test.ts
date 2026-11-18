@@ -27,6 +27,15 @@ describe('Connect relay', () => {
 
   afterEach(() => vi.unstubAllEnvs());
 
+  it('forwards OAuth1 verifier only to the signed company and rejects ambiguous callbacks',async()=>{
+    const response=await connectRelayHandler(request(undefined,'x_ads','&oauth_token=synthetic-token&oauth_verifier=synthetic-verifier'));
+    expect(response.status).toBe(302);const destination=new URL(response.headers.get('Location')!);
+    expect(destination.origin).toBe('https://example.app.wassel.re');expect(destination.searchParams.get('platform')).toBe('x_ads');
+    expect(destination.searchParams.get('oauth_verifier')).toBe('synthetic-verifier');expect(destination.searchParams.has('code')).toBe(false);
+    for(const suffix of ['&oauth_token=x','&oauth_token=x&oauth_verifier=y&denied=x','&oauth_token=x&oauth_verifier=y&oauth_verifier=z','&oauth_token=x&oauth_verifier=y&redirect=https://evil.example'])expect((await connectRelayHandler(request(undefined,'x_ads',suffix))).status).toBe(400);
+    expect((await connectRelayHandler(request(undefined,'x_ads','&denied=synthetic-token'))).status).toBe(302);
+  });
+
   it('forwards only TikTok advertiser auth_code, never code, for tiktok_ads (tiktok.md §3.2)', async () => {
     const req = request(undefined, 'tiktok_ads', `&code=portal-code&auth_code=${code}&id=1701890905779201`);
     const response = await connectRelayHandler(req);

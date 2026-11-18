@@ -3,6 +3,7 @@
 import { LINKEDIN_API_VERSION } from '../../../src/lib/isolation/linkedinAdsWasselPays.js';
 
 export interface LinkedinRequest {
+  signal?: AbortSignal;
   method: 'GET' | 'POST';
   url: string;
   token: string;
@@ -41,7 +42,7 @@ export async function linkedinTransport(request: LinkedinRequest): Promise<Linke
     headers,
     ...(request.body !== undefined ? { body: JSON.stringify(request.body) } : {}),
     redirect: 'manual',
-    signal: AbortSignal.timeout(request.method === 'GET' ? 15_000 : 45_000),
+    signal: request.signal ? AbortSignal.any([request.signal, AbortSignal.timeout(request.method === 'GET' ? 15_000 : 45_000)]) : AbortSignal.timeout(request.method === 'GET' ? 15_000 : 45_000),
   });
   const text = await response.text().catch(() => '');
   let body: unknown = null;

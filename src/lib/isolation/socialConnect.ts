@@ -1,3 +1,4 @@
+import { permitsXAdsAuthorization, permitsXAdsDiscovery } from './xAds.js';
 import { metaAds, socialConnect as manifest } from '../../../config/runtimeBindings.js';
 
 
@@ -68,6 +69,7 @@ export function permitsConnectTokenExchange(
   enabled = typeof process !== 'undefined' && process.env?.APP_CONNECT_ENABLED === 'true',
   config: SocialConnectCapability = socialConnectCapability,
 ): boolean {
+  if (permitsXAdsAuthorization(url,method)) return true;
   if (!enabled || !config.connectEnabled || url.username || url.password || url.hash) return false;
   for (const platform of CONNECT_PLATFORMS) {
     if (!socialConnectPlatformEnabled(platform, config)) continue;
@@ -101,6 +103,7 @@ export function permitsConnectAccountDiscovery(
   enabled = typeof process !== 'undefined' && process.env?.APP_CONNECT_ENABLED === 'true',
   config: SocialConnectCapability = socialConnectCapability,
 ): boolean {
+  if (permitsXAdsDiscovery(url,method)) return true;
   if (!enabled || !config.connectEnabled || url.username || url.password || url.hash) return false;
   if (socialConnectPlatformEnabled('tiktok', config)
     && method === 'GET' && url.origin === 'https://open.tiktokapis.com' && url.pathname === '/v2/user/info/'

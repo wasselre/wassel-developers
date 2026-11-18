@@ -1,5 +1,5 @@
 // tiktok_ads: TikTok's advertiser authorization (API for Business), whose redirect carries `auth_code`.
-export const RELAY_PLATFORMS = ['meta', 'tiktok', 'snapchat', 'google_ads', 'linkedin', 'x', 'tiktok_ads'] as const;
+export const RELAY_PLATFORMS = ['meta', 'tiktok', 'snapchat', 'google_ads', 'linkedin', 'x', 'tiktok_ads', 'x_ads'] as const;
 export type RelayPlatform = (typeof RELAY_PLATFORMS)[number];
 
 export interface RelayState {

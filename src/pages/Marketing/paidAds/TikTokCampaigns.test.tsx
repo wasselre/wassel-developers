@@ -48,6 +48,7 @@ const oneEach: TikTokCreativeChoices = {
 };
 function api(data = view(), choices: TikTokCreativeChoices = oneEach): TikTokAdsApi {
   return {
+    billing:vi.fn(async()=>({accounts:[],protection:[]})),billingAction:vi.fn(async()=>({accounts:[],protection:[]})),lifecycle:vi.fn(async()=>({state:'confirmed'})),
     view: vi.fn(async () => data), creative: vi.fn(async () => choices), connectStart: vi.fn(async () => ({ url: 'https://business-api.tiktok.com/portal/auth?state=s' })),
     create: vi.fn(async () => ({ state: 'confirmed' as const, external_id: '1800000000000001' })), sync: vi.fn(async () => ({ days: 1 })),
   };

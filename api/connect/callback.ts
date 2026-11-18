@@ -1,3 +1,5 @@
+import { xAdsEnabled } from '../../src/lib/isolation/xAds.js';
+import { xAdsCallback, xAdsCallbackRedirect } from '../_lib/xAds/connect.js';
 import { isolatedHandler } from '../_lib/isolation.js';
 import { jsonError } from '../_lib/auth.js';
 import { getServiceSupabase } from '../_lib/supabaseServer.js';
@@ -83,6 +85,10 @@ export async function connectCallbackHandler(req: Request): Promise<Response> {
 
   const requestUrl = new URL(req.url);
   const platformValue = requestUrl.searchParams.get('platform');
+  if (platformValue === 'x_ads' && requestUrl.searchParams.getAll('platform').length === 1) {
+    if (!xAdsEnabled('auth')) return xAdsCallbackRedirect(origin,'x_ads_disabled');
+    return xAdsCallback(req,getServiceSupabase(),origin);
+  }
   // B14: TikTok's advertiser authorization (API for Business) returns through the same relay with `auth_code`.
   if (platformValue === TIKTOK_ADS_CONNECT_PLATFORM && requestUrl.searchParams.getAll('platform').length === 1) {
     // Checked before any database client exists: with the switch off the callback touches nothing.

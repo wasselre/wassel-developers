@@ -1,3 +1,6 @@
+import { lifecycleCampaign, type LifecycleAction } from '../adRoutes/lifecycle.js';
+import { defaultDirectTransport } from '../ads/adapters/direct.js';
+import { snapchatActivationEnabled } from '../../../src/lib/isolation/tiktokSnapchatAds.js';
 // B14 Snapchat: paused campaign → ad squad → ad on the client's own ad account, and its stats.
 // docs/marketing/platforms/snapchat.md "Ads writes" W1–W5. No turn-on: it waits for Snap's answer (S2) and allowlist.
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -8,7 +11,7 @@ import { createSocialConnectionRequest, permitsSocialAccount } from '../socialCo
 import { permitsAdPlatform } from '../../../src/lib/isolation/adPlatforms.js';
 import { snapchatCampaignsEnabled } from '../../../src/lib/isolation/tiktokSnapchatAds.js';
 import { AdRouteError, EXTERNAL_ID, readableCampaign, riyadhDay } from '../adRoutes/http.js';
-import { addedAccounts, draftCampaigns, storeDailyNumbers, TURN_ON_UNAVAILABLE } from '../adRoutes/view.js';
+import { addedAccounts, draftCampaigns, storeDailyNumbers } from '../adRoutes/view.js';
 import { snapchatAccountResolver, snapchatCreativeChoices, snapchatLogin, type SnapchatFetchOptions } from './accounts.js';
 
 /** WEB_VIEW calls to action from Snap's creative-type mapping (read 2026-11-17) that suit a property page. */
@@ -39,6 +42,8 @@ export interface SnapchatCampaignOptions extends SnapchatFetchOptions {
 }
 
 function adapterFor(db: SupabaseClient, options: SnapchatCampaignOptions): AdsAdapter {
+  const signal = AbortSignal.timeout(50000);
+  const transport = options.transport ?? ((request: Parameters<typeof defaultDirectTransport>[0]) => { signal.throwIfAborted(); return defaultDirectTransport({ ...request, signal }); });
   const enabled = options.enabled ?? (() => snapchatCampaignsEnabled());
   const permit: AdPlatformPermit = options.adPermit ?? (async (url, method, accountExternalId) => enabled() && permitsAdPlatform(url, method, {
     operation: 'ads', accountExternalId,
@@ -48,7 +53,7 @@ function adapterFor(db: SupabaseClient, options: SnapchatCampaignOptions): AdsAd
     enabled, permit, resolveAccount: snapchatAccountResolver(db, options),
     // The route has already matched the profile against the organization's listed Public Profiles (snapchat.md S4).
     permitProfile: async profileId => EXTERNAL_ID.test(profileId),
-    ...(options.transport ? { transport: options.transport } : {}),
+    transport, beforeActivate: async () => null,
   });
 }
 
@@ -59,7 +64,7 @@ export async function snapchatAdsView(db: SupabaseClient, options: SnapchatCampa
     login_connected: (await snapchatLogin(db)) !== null,
     accounts: await addedAccounts(db, 'snapchat'),
     campaigns: await draftCampaigns(db, 'snapchat', 'PAUSED', now),
-    turn_on: TURN_ON_UNAVAILABLE,
+    turn_on: { available: snapchatActivationEnabled(), reason: snapchatActivationEnabled() ? null : 'payment_answer_pending' },
   };
 }
 
@@ -115,4 +120,11 @@ export async function syncSnapchatCampaign(db: SupabaseClient, externalId: strin
     throw new AdRouteError(502, 'report_unavailable');
   }
   return { days: await storeDailyNumbers(db, 'snapchat', externalId, rows) };
+}
+
+export function snapchatLifecycleOptions(db: SupabaseClient, options: SnapchatCampaignOptions = {}) {
+  return { enabled: options.enabled ?? snapchatCampaignsEnabled, activation: snapchatActivationEnabled, adapter: adapterFor(db,options), now: options.now };
+}
+export function snapchatCampaignAction(db: SupabaseClient, caller: SupabaseClient, actorId: string, id: string, action: LifecycleAction, options: SnapchatCampaignOptions = {}) {
+  return lifecycleCampaign(db,caller,'snapchat',id,actorId,action,snapchatLifecycleOptions(db,options));
 }

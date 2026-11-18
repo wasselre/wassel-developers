@@ -1,3 +1,5 @@
+import { xAdsEnabled } from '../../../src/lib/isolation/xAds.js';
+import { tiktokActivationEnabled, snapchatActivationEnabled } from '../../../src/lib/isolation/tiktokSnapchatAds.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { AuthError } from '../auth.js';
 import { assertPreflight, type PreflightSubject } from '../marketingCompliance/assertPreflight.js';
@@ -137,7 +139,8 @@ async function existingHold(client: BillingClient, platform: AdsAdapterPlatform,
 /** A hold is never opened where this deployment cannot settle the platform's daily spend. */
 function settledPlatform(platform: AdsAdapterPlatform): boolean {
   return platform === 'meta' || (platform === 'google_ads' && googleCampaignsEnabled())
-    || (platform === 'linkedin' && linkedinWasselBillingEnabled());
+    || (platform === 'linkedin' && linkedinWasselBillingEnabled())
+    || (platform === 'tiktok' && tiktokActivationEnabled()) || (platform === 'snapchat' && snapchatActivationEnabled()) || (platform === 'x' && xAdsEnabled('activation'));
 }
 
 /**
@@ -267,6 +270,8 @@ interface DueHold {
 }
 
 export interface CloseDueDependencies {
+  /** Restrict scheduled settlement to the account whose spending was just checked. */
+  holdIds?: string[];
   syncGoogleHold?: (client: BillingClient, hold: DueHold & { external_campaign_id: string }, now: number) => Promise<unknown>;
   syncLinkedinHold?: (client: BillingClient, hold: DueHold & { external_campaign_id: string }, now: number) => Promise<unknown>;
 }
@@ -287,9 +292,12 @@ export async function closeDueHolds(client: BillingClient, now = Date.now(), ena
   if (!enabled) return [];
   const cutoff = new Date(now - CLOSE_AFTER_MS).toISOString();
   const earlyCutoff = new Date(now - EARLY_CLOSE_AFTER_MS).toISOString();
-  const { data, error } = await client.from('app_ad_holds')
+  if (dependencies.holdIds?.length === 0) return [];
+  let query = client.from('app_ad_holds')
     .select('id,platform,campaign_ref,external_campaign_id,opened_at,status').eq('status', 'open')
-    .or(`ends_at.lte.${cutoff},early_close_requested_at.lte.${earlyCutoff}`).limit(200);
+    .or(`ends_at.lte.${cutoff},early_close_requested_at.lte.${earlyCutoff}`);
+  if (dependencies.holdIds) query = query.in('id', dependencies.holdIds);
+  const { data, error } = await query.limit(200);
   if (error) throw new AdsBillingError(503, 'hold_unavailable', 'تعذر قراءة الحملات المنتهية لتسويتها. ستُعاد المحاولة.');
   const results: Array<{ holdId: string; ok: boolean; reason?: string }> = [];
   for (const row of data ?? []) {

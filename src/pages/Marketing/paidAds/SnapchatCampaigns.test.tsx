@@ -50,6 +50,7 @@ const oneEach: SnapchatCreativeChoices = {
 };
 function api(data = view(), choices: SnapchatCreativeChoices = oneEach): SnapchatAdsApi {
   return {
+    billing:vi.fn(async()=>({accounts:[],protection:[]})),billingAction:vi.fn(async()=>({accounts:[],protection:[]})),lifecycle:vi.fn(async()=>({state:'confirmed'})),
     view: vi.fn(async () => data), creative: vi.fn(async () => choices),
     available: vi.fn(async () => ({ accounts: [
       { id: 'acct_live', name: 'Live account', currency: 'SAR', timezone: 'Asia/Riyadh', status: 'ACTIVE', organization_name: 'Client Org', roles: ['admin'], added: false },

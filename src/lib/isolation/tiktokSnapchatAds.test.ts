@@ -15,8 +15,8 @@ const env = {
 
 describe('B14 TikTok and Snapchat switches', () => {
   it('ship off: config, routes and every set-up permit are closed', () => {
-    expect(tiktokSnapchatAdsCapability.tiktok).toEqual({ advertiserAuthEnabled: false, campaignsEnabled: false });
-    expect(tiktokSnapchatAdsCapability.snapchat).toEqual({ campaignsEnabled: false });
+    expect(tiktokSnapchatAdsCapability.tiktok).toEqual({ advertiserAuthEnabled: false, campaignsEnabled: false, activationEnabled:false });
+    expect(tiktokSnapchatAdsCapability.snapchat).toEqual({ campaignsEnabled: false,activationEnabled:false });
     expect(tiktokAdvertiserAuthEnabled(env)).toBe(false);
     expect(tiktokCampaignsEnabled(env)).toBe(false);
     expect(snapchatCampaignsEnabled(env)).toBe(false);

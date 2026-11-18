@@ -241,7 +241,8 @@ export const socialConnect = {
 
 export const adsBilling = {
   "holdsEnabled": false,
-  "settlementEnabled": false
+  "settlementEnabled": false,
+  "monitorEnabled": false
 };
 
 export const marketingCompliance = {
@@ -376,13 +377,15 @@ export const adsFeeNotice = {
 };
 
 export const tiktokSnapchatAds = {
-  "_comment": "B14 TikTok and Snapchat ad routes (docs/marketing/platforms/tiktok.md and snapchat.md, 'Ads writes'). Each switch also needs config/ad-platforms.json adsEnabled for its platform and the env flags in src/lib/isolation/tiktokSnapchatAds.ts. Campaigns are only ever created paused: there is no turn-on route until TikTok and Snap answer how a technology provider pays (platform-applications.md T1, S2).",
+  "_comment": "Product defaults for paused campaign creation and separately reviewed activation. Each needs platform adsEnabled and matching server environment flags. Billing verification, terms, spending protection and any wallet hold are checked again on every activation.",
   "tiktok": {
     "advertiserAuthEnabled": false,
-    "campaignsEnabled": false
+    "campaignsEnabled": false,
+    "activationEnabled": false
   },
   "snapchat": {
-    "campaignsEnabled": false
+    "campaignsEnabled": false,
+    "activationEnabled": false
   }
 };
 
@@ -391,4 +394,10 @@ export const linkedinAdsWasselPays = {
   "campaignsEnabled": false,
   "billingAdminGuideEnabled": false,
   "wasselBillingEnabled": false
+};
+
+export const xAds = {
+  "authEnabled": false,
+  "campaignsEnabled": false,
+  "activationEnabled": false
 };

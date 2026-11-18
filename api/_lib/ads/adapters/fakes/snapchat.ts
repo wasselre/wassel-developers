@@ -35,6 +35,8 @@ export function syntheticSnapchatAds() {
   let unclear = false;
   let adUnclear = false;
   let campaign: Record<string, unknown> = {};
+  let squad:Record<string,unknown>={};
+  let ad:Record<string,unknown>={};
   const transport: DirectTransport = vi.fn(async request => {
     requests.push(request);
     if (unclear && request.url.endsWith('/campaigns') && request.method === 'POST') return { status: 500, body: null };
@@ -43,14 +45,19 @@ export function syntheticSnapchatAds() {
       return { status: 200, body: envelope('campaigns', 'campaign', campaign) };
     }
     if (request.method === 'POST' && request.url.endsWith(`/campaigns/${snapchatCampaignId}/adsquads`)) {
-      const squad = { ...(request.body?.adsquads as Array<Record<string, unknown>>)[0], id: 'ad-squad-synthetic' };
+      squad = { ...(request.body?.adsquads as Array<Record<string, unknown>>)[0], id: 'ad-squad-synthetic' };
       return { status: 200, body: envelope('adsquads', 'adsquad', squad) };
     }
     if (request.method === 'POST' && request.url.endsWith(`/adaccounts/${snapchatAdAccountId}/creatives`)) return { status: 200, body: envelope('creatives', 'creative', { id: 'creative-synthetic', type: 'WEB_VIEW' }) };
     if (request.method === 'POST' && request.url.endsWith('/adsquads/ad-squad-synthetic/ads')) {
       if (adUnclear) return { status: 500, body: null };
-      return { status: 200, body: envelope('ads', 'ad', { id: 'ad-synthetic', status: 'PAUSED', type: 'REMOTE_WEBPAGE' }) };
+      ad={...(request.body?.ads as Record<string,unknown>[])[0],id:'ad-synthetic'};
+      return { status: 200, body: envelope('ads', 'ad', ad) };
     }
+    if(request.method==='GET'&&request.url.endsWith('/adsquads/ad-squad-synthetic'))return {status:200,body:envelope('adsquads','adsquad',squad)};
+    if(request.method==='GET'&&request.url.endsWith('/ads/ad-synthetic'))return {status:200,body:envelope('ads','ad',ad)};
+    if(request.method==='PUT'&&request.url.endsWith(`/campaigns/${snapchatCampaignId}/adsquads`)){squad={...(request.body?.adsquads as Record<string,unknown>[])[0]};return {status:200,body:envelope('adsquads','adsquad',squad)};}
+    if(request.method==='PUT'&&request.url.endsWith('/adsquads/ad-squad-synthetic/ads')){ad={...(request.body?.ads as Record<string,unknown>[])[0]};return {status:200,body:envelope('ads','ad',ad)};}
     if (request.method === 'GET' && request.url.endsWith(`/campaigns/${snapchatCampaignId}`)) return { status: 200, body: envelope('campaigns', 'campaign', campaign) };
     if (request.method === 'PUT' && request.url.endsWith(`/adaccounts/${snapchatAdAccountId}/campaigns`)) {
       campaign = { ...(request.body?.campaigns as Array<Record<string, unknown>>)[0] };
@@ -60,7 +67,7 @@ export function syntheticSnapchatAds() {
     throw new Error(`Unexpected synthetic Snapchat request: ${request.method} ${request.url}`);
   });
   const adapter = createSnapchatAdsAdapter({
-    enabled: () => true, transport, store, throttle, beforeActivate, beforeBudgetIncrease,
+    enabled: () => true, activationEnabled:()=>true, transport, store, throttle, beforeActivate, beforeBudgetIncrease,
     permit: async () => true, permitProfile: async () => true,
     resolveAccount: async id => ({ externalId: id, token: 'synthetic-registry-token', mode: 'wassel_managed' }),
     now: () => Date.parse('2026-11-12T12:00:00Z'),

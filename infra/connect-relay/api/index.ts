@@ -48,6 +48,20 @@ export async function connectRelayHandler(req: Request): Promise<Response> {
     const state = await verifyRelayState(serialized, process.env.APP_CONNECT_STATE_SECRET, platform);
     if (!relayOriginAllowed(state.origin, process.env.CONNECT_ALLOWED_ORIGINS ?? '')) return plainPage(400);
 
+    if (platform === 'x_ads') {
+      const keys=[...requestUrl.searchParams.keys()];
+      if(keys.some(key=>!['state','oauth_token','oauth_verifier','denied'].includes(key)||requestUrl.searchParams.getAll(key).length!==1))return plainPage(400);
+      const denied=requestUrl.searchParams.get('denied');
+      const token=requestUrl.searchParams.get('oauth_token'),verifier=requestUrl.searchParams.get('oauth_verifier');
+      if(denied ? (!denied||!!token||!!verifier) : (!token||!verifier))return plainPage(400);
+      if([denied,token,verifier].some(value=>value&&value.length>2048))return plainPage(400);
+      const destination=new URL('/api/connect/callback',state.origin);
+      destination.searchParams.set('platform','x_ads');destination.searchParams.set('state',serialized);
+      if(denied)destination.searchParams.set('denied',denied);
+      else {destination.searchParams.set('oauth_token',token!);destination.searchParams.set('oauth_verifier',verifier!);}
+      return new Response(null,{status:302,headers:{Location:destination.href,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
+    }
+
     // TikTok's advertiser redirect carries both `code` and `auth_code`; its docs say to exchange `auth_code`
     // (docs/marketing/platforms/tiktok.md §3.2), so only that one is forwarded for tiktok_ads.
     const codeName = platform === 'tiktok_ads' ? 'auth_code' : 'code';

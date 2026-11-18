@@ -1,6 +1,6 @@
 import { adsFeeNotice as manifest } from '../../../config/runtimeBindings.js';
 
-export const AD_FEE_ROUTES = ['google_ads', 'linkedin'] as const;
+export const AD_FEE_ROUTES = ['google_ads', 'linkedin', 'tiktok', 'snapchat', 'x'] as const;
 export type AdFeeRoute = (typeof AD_FEE_ROUTES)[number];
 
 export interface AdsFeeNoticeCapability {

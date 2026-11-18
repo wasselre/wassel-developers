@@ -11,6 +11,7 @@ const createBody = {
 
 function fixture() {
   const functions = {
+    lifecycle:vi.fn(async()=>({state:'confirmed'})), billing:vi.fn(async()=>({accounts:[],protection:[]})),billingAction:vi.fn(async()=>({accounts:[],protection:[]})),
     view: vi.fn(async () => ({ campaigns: [] })), creative: vi.fn(async () => ({ identities: [], videos: [] })), connectStart: vi.fn(async () => 'https://business-api.tiktok.com/portal/auth?state=s'),
     create: vi.fn(async () => ({ state: 'confirmed', external_id: '1' })), sync: vi.fn(async () => ({ days: 1 })),
   };
@@ -33,7 +34,7 @@ describe('TikTok ads HTTP', () => {
     expect(f.database).not.toHaveBeenCalled();
   });
 
-  it('checks the permission each action needs; there is no turn-on action', async () => {
+  it('checks the permission each action needs; lifecycle permissions are explicit', async () => {
     const cases: [Record<string, unknown>, unknown][] = [
       [createBody, [['marketing', 'campaigns.push']]],
       [{ action: 'sync', external_id: '1800000000000001' }, [['marketing', 'campaigns.view']]],
@@ -44,7 +45,7 @@ describe('TikTok ads HTTP', () => {
       expect((await tiktokAdsHttp(post(body), f.deps)).status).toBe(200);
       expect(f.authorize).toHaveBeenCalledWith(expect.any(Request), needs);
     }
-    for (const action of ['activate', 'turn_on', 'enable', 'pause']) {
+    for (const action of ['turn_on', 'enable', 'set_budget']) {
       const f = fixture();
       const response = await tiktokAdsHttp(post({ action, external_id: '1' }), f.deps);
       expect(response.status).toBe(400);
@@ -85,6 +86,8 @@ describe('TikTok ads HTTP', () => {
     expect(g.functions.creative).toHaveBeenCalledWith('123456789');
     expect((await tiktokAdsHttp(new Request('https://app.invalid/api/tiktok-ads?view=creative'), fixture().deps)).status).toBe(400);
     expect((await tiktokAdsHttp(new Request('https://app.invalid/api/tiktok-ads?view=campaigns&advertiser_id=1'), fixture().deps)).status).toBe(400);
-    expect((await tiktokAdsHttp(new Request('https://app.invalid/api/tiktok-ads?view=billing'), fixture().deps)).status).toBe(400);
+    const billing=fixture();
+    expect((await tiktokAdsHttp(new Request('https://app.invalid/api/tiktok-ads?view=billing'), billing.deps)).status).toBe(200);
+    expect(billing.authorize).toHaveBeenCalledWith(expect.any(Request),[['marketing','ads.billing_manage']]);
   });
 });

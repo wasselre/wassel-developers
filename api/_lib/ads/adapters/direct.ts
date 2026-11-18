@@ -9,6 +9,7 @@ export interface DirectAdAccount {
 }
 
 export interface DirectTransportRequest {
+  signal?: AbortSignal;
   method: 'GET' | 'POST' | 'PUT';
   url: string;
   token: string;
@@ -37,7 +38,7 @@ export async function defaultDirectTransport(request: DirectTransportRequest): P
     },
     ...(request.body ? { body: JSON.stringify(request.body) } : {}),
     redirect: 'manual',
-    signal: AbortSignal.timeout(request.method === 'GET' ? 15_000 : 45_000),
+    signal: request.signal ? AbortSignal.any([request.signal, AbortSignal.timeout(request.method === 'GET' ? 15_000 : 45_000)]) : AbortSignal.timeout(request.method === 'GET' ? 15_000 : 45_000),
   });
   return { status: response.status, body: await response.json().catch(() => null) };
 }

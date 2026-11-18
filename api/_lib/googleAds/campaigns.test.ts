@@ -96,6 +96,7 @@ function fixture(state: Parameters<typeof database>[0] = {}) {
     return { status: 200, body: { results: [{ campaign: { id: '42', name: 'Synthetic local campaign' }, segments: { date: '2026-11-16' }, metrics: { costMicros: '0' } }] } };
   });
   const options = {
+    protection: async () => undefined,
     enabled: () => true, adapter, feeEnabled: () => true, readFee, payerEnabled: () => true, requirePayer,
     beforeActivate, cancelHold, requestEarlyClose, settle, close, transport, permit: async () => true, now: () => Date.parse('2026-11-16T21:30:00Z'),
   };
@@ -193,20 +194,27 @@ describe('Google campaign activation safety order', () => {
     expect(unclear.events).toEqual(['fee', 'payer', 'outside', 'hold', 'enable']);
   });
 
-  it('cancels the hold when an error is thrown before the adapter can confirm a sent mutate', async () => {
+  it('keeps the hold when an adapter throws without proving the provider refused', async () => {
     const thrown = fixture();
     thrown.changeStatus.mockRejectedValueOnce(new Error('synthetic pre-send failure'));
-    await expect(activateGoogleCampaign(thrown.db, 'actor', '42', thrown.options)).rejects.toThrow('synthetic pre-send failure');
-    expect(thrown.cancelHold).toHaveBeenCalledWith(thrown.db, 'google_ads', CAMPAIGN_REF);
+    await expect(activateGoogleCampaign(thrown.db, 'actor', '42', thrown.options)).rejects.toMatchObject({ code: 'enable_unconfirmed', extra: { hold_kept: true } });
+    expect(thrown.cancelHold).not.toHaveBeenCalled();
   });
 
-  it('reports hold_kept when cancellation after an adapter error also fails', async () => {
+  it('never tries to cancel money after a thrown provider write', async () => {
     const thrown = fixture();
     thrown.changeStatus.mockRejectedValueOnce(new Error('synthetic pre-send failure'));
     thrown.cancelHold.mockResolvedValueOnce({ ok: false });
     await expect(activateGoogleCampaign(thrown.db, 'actor', '42', thrown.options)).rejects.toMatchObject({
       status: 409, code: 'enable_unconfirmed', extra: { hold_released: false, hold_kept: true },
     });
+  });
+
+  it('refuses stale spending protection before opening a hold or enabling', async () => {
+    const f = fixture();
+    f.options.protection = async () => { throw new GoogleCampaignError(409, 'spending_protection_unavailable'); };
+    await expect(activateGoogleCampaign(f.db, 'actor', '42', f.options)).rejects.toMatchObject({ code: 'spending_protection_unavailable' });
+    expect(f.beforeActivate).not.toHaveBeenCalled(); expect(f.changeStatus).not.toHaveBeenCalled();
   });
 
   it('does not enable or cancel a hold that failed to open', async () => {

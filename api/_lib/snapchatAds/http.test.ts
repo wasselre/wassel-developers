@@ -12,6 +12,7 @@ const createBody = {
 
 function fixture() {
   const functions = {
+    lifecycle:vi.fn(async()=>({state:'confirmed'})), billing:vi.fn(async()=>({accounts:[],protection:[]})),billingAction:vi.fn(async()=>({accounts:[],protection:[]})),
     view: vi.fn(async () => ({ campaigns: [] })), creative: vi.fn(async () => ({ media: [], profiles: [], profiles_readable: true })), available: vi.fn(async () => ({ accounts: [] })),
     addAccount: vi.fn(async () => ({ id: 'a' })), create: vi.fn(async () => ({ state: 'confirmed', external_id: '1' })), sync: vi.fn(async () => ({ days: 0 })),
   };
@@ -29,7 +30,7 @@ describe('Snapchat ads HTTP', () => {
     expect(f.verify).not.toHaveBeenCalled();
   });
 
-  it('checks each action’s permission and has no turn-on', async () => {
+  it('checks each action’s permission and rejects unknown actions', async () => {
     const cases: [Request, unknown][] = [
       [post(createBody), [['marketing', 'campaigns.push']]],
       [post({ action: 'add_account', ad_account_id: 'acct_1' }), [['marketing', 'marketing.connections_manage']]],
@@ -43,7 +44,7 @@ describe('Snapchat ads HTTP', () => {
       expect((await snapchatAdsHttp(request, f.deps)).status).toBe(200);
       expect(f.authorize).toHaveBeenCalledWith(expect.any(Request), needs);
     }
-    for (const action of ['activate', 'turn_on', 'set_budget']) expect((await snapchatAdsHttp(post({ action, external_id: '1' }), fixture().deps)).status).toBe(400);
+    for (const action of ['turn_on', 'set_budget']) expect((await snapchatAdsHttp(post({ action, external_id: '1' }), fixture().deps)).status).toBe(400);
   });
 
   it('validates the documented limits before anything runs', async () => {

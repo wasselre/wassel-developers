@@ -1,3 +1,5 @@
+import { xAdsEnabled } from '../../../src/lib/isolation/xAds.js';
+import { tiktokCampaignsEnabled, snapchatCampaignsEnabled } from '../../../src/lib/isolation/tiktokSnapchatAds.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { AuthError, verifySupabaseJWT } from '../auth.js';
 import { requirePermission, type Need } from '../workspaceAccess.js';
@@ -51,6 +53,9 @@ const defaults = {
   module: () => requireModule('paid_ads'),
   database: getServiceSupabase,
   linkedin: () => linkedinCampaignsEnabled(),
+  tiktok: () => tiktokCampaignsEnabled(),
+  snapchat: () => snapchatCampaignsEnabled(),
+  x:()=>xAdsEnabled(),
 };
 
 export async function feeNoticeHttp(req: Request, dependencies: Partial<typeof defaults> = {}): Promise<Response> {
@@ -63,7 +68,7 @@ export async function feeNoticeHttp(req: Request, dependencies: Partial<typeof d
     const body = req.method === 'POST' ? await parseBody(req) : null;
     const route = req.method === 'GET' ? url.searchParams.get('route') : body?.route;
     // LinkedIn's notice is offered only while LinkedIn campaigns are on (B14 LinkedIn).
-    if (route !== 'google_ads' && !(route === 'linkedin' && deps.linkedin())) throw new FeeNoticeError(400, 'invalid_route');
+    if (route !== 'google_ads' && !(route === 'linkedin' && deps.linkedin()) && !(route === 'tiktok' && deps.tiktok()) && !(route === 'snapchat' && deps.snapchat()) && !(route === 'x' && deps.x())) throw new FeeNoticeError(400, 'invalid_route');
     if (req.method === 'GET' && ([...url.searchParams.keys()].some(key => key !== 'route') || url.searchParams.getAll('route').length !== 1)) {
       throw new FeeNoticeError(400, 'invalid_request');
     }

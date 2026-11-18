@@ -85,7 +85,12 @@ function tiktokAdsRoute(url: URL, method: string, config: AdPlatformCapability):
     '/open_api/v1.3/adgroup/create/',
     '/open_api/v1.3/ad/create/',
     '/open_api/v1.3/campaign/status/update/',
+    '/open_api/v1.3/adgroup/status/update/',
+    '/open_api/v1.3/ad/status/update/',
   ].includes(url.pathname)) return null;
+  if (method === 'GET' && /^\/open_api\/v1.3\/(campaign|adgroup|ad)\/get\/$/.test(url.pathname)) {
+    return singleQueryKeys(url, ['advertiser_id','filtering','page','page_size']) ? url.searchParams.get('advertiser_id') || false : false;
+  }
   if (method !== 'GET' || url.pathname !== '/open_api/v1.3/report/integrated/get/') return false;
   if (!singleQueryKeys(url, [
     'advertiser_id', 'report_type', 'data_level', 'dimensions', 'metrics', 'start_date', 'end_date',
@@ -112,10 +117,13 @@ function snapchatAdsRoute(url: URL, method: string): string | null | false {
   }
   if (method === 'PUT' && !url.search) {
     const account = url.pathname.match(/^\/v1\/adaccounts\/([A-Za-z0-9_-]+)\/campaigns$/);
-    return account ? account[1]! : false;
+    if (account) return account[1]!;
+    return /^\/v1\/(?:campaigns\/[A-Za-z0-9_-]+\/adsquads|adsquads\/[A-Za-z0-9_-]+\/ads)$/.test(url.pathname) ? null : false;
   }
   if (method === 'GET') {
-    if (/^\/v1\/campaigns\/[A-Za-z0-9_-]+$/.test(url.pathname)) return url.search === '' ? null : false;
+    const campaigns = url.pathname.match(/^\/v1\/adaccounts\/([A-Za-z0-9_-]+)\/campaigns$/);
+    if (campaigns) return singleQueryKeys(url,['limit','cursor']) ? campaigns[1]! : false;
+    if (/^\/v1\/(?:campaigns|adsquads|ads)\/[A-Za-z0-9_-]+$/.test(url.pathname)) return url.search === '' ? null : false;
     if (/^\/v1\/campaigns\/[A-Za-z0-9_-]+\/stats$/.test(url.pathname)) {
       return singleQueryKeys(url, ['granularity', 'start_time', 'end_time', 'fields', 'limit', 'omit_empty']) ? null : false;
     }
@@ -199,18 +207,23 @@ function xOrganicRoute(url: URL, method: string): null | false {
 
 function xAdsRoute(url: URL, method: string, config: AdPlatformCapability): string | null | false {
   if (url.origin !== 'https://ads-api.x.com' || !config.platforms.x.xAdsApproved) return false;
-  const create = url.pathname.match(/^\/12\/accounts\/([A-Za-z0-9_-]+)\/(campaigns|line_items)$/);
-  if (create && method === 'POST') {
-    const allowed = create[2] === 'campaigns'
-      ? ['funding_instrument_id', 'name', 'total_budget_amount_local_micro', 'entity_status', 'budget_optimization']
-      : ['campaign_id', 'objective', 'placements', 'product_type', 'bid_strategy', 'bid_amount_local_micro', 'entity_status', 'start_time', 'end_time'];
-    return singleQueryKeys(url, allowed) ? create[1]! : false;
+  const collection=url.pathname.match(/^\/12\/accounts\/([A-Za-z0-9_-]+)\/(campaigns|line_items|promoted_tweets|targeting_criteria)$/);
+  if(collection&&method==='POST'){
+    const keys:Record<string,string[]>={
+      campaigns:['funding_instrument_id','name','daily_budget_amount_local_micro','total_budget_amount_local_micro','entity_status','budget_optimization'],
+      line_items:['campaign_id','objective','placements','product_type','bid_strategy','bid_amount_local_micro','entity_status','start_time','end_time'],
+      promoted_tweets:['line_item_id','tweet_ids'],targeting_criteria:['line_item_id','targeting_type','targeting_value'],
+    };
+    return singleQueryKeys(url,keys[collection[2]!]!)?collection[1]!:false;
   }
-  const update = url.pathname.match(/^\/12\/accounts\/([A-Za-z0-9_-]+)\/campaigns\/([A-Za-z0-9_-]+)$/);
-  if (update && method === 'PUT') return singleQueryKeys(url, ['entity_status', 'total_budget_amount_local_micro']) ? update[1]! : false;
-  const stats = url.pathname.match(/^\/12\/stats\/accounts\/([A-Za-z0-9_-]+)$/);
-  if (stats && method === 'GET') {
-    return singleQueryKeys(url, ['entity', 'entity_ids', 'start_time', 'end_time', 'granularity', 'placement', 'metric_groups']) ? stats[1]! : false;
+  const update=url.pathname.match(/^\/12\/accounts\/([A-Za-z0-9_-]+)\/(campaigns|line_items)\/([A-Za-z0-9_-]+)$/);
+  if(update&&method==='PUT')return singleQueryKeys(url,['entity_status'])?update[1]!:false;
+  if(method==='GET'){
+    const account=url.pathname.match(/^\/12\/accounts\/([A-Za-z0-9_-]+)\/(campaigns|line_items|promoted_tweets|targeting_criteria|funding_instruments|promotable_users|tweets)(?:\/([A-Za-z0-9_-]+))?$/);
+    if(account)return singleQueryKeys(url,['count','cursor','tweet_type','timeline_type','user_id','trim_user'])?account[1]!:false;
+    if(url.pathname==='/12/targeting_criteria/locations')return singleQueryKeys(url,['location_type','q','count','cursor'])?null:false;
+    const stats=url.pathname.match(/^\/12\/stats\/accounts\/([A-Za-z0-9_-]+)$/);
+    if(stats)return singleQueryKeys(url,['entity','entity_ids','start_time','end_time','granularity','placement','metric_groups'])?stats[1]!:false;
   }
   return false;
 }

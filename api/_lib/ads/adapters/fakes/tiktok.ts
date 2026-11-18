@@ -29,6 +29,7 @@ export function syntheticTikTokAds() {
   const store = memoryAdObjectStore();
   let unclear = false;
   let providerCode = 0;
+  const statuses:Record<string,string>={campaign:'DISABLE',adgroup:'DISABLE',ad:'DISABLE'};
   const transport: DirectTransport = vi.fn(async request => {
     requests.push(request);
     if (unclear && request.url.endsWith('/campaign/create/')) return { status: 500, body: null };
@@ -36,13 +37,18 @@ export function syntheticTikTokAds() {
     if (request.url.endsWith('/campaign/create/')) return { status: 200, body: { code: 0, message: 'OK', request_id: 'request_synthetic', data: { campaign_id: tiktokCampaignId, operation_status: 'DISABLE' } } };
     if (request.url.endsWith('/adgroup/create/')) return { status: 200, body: { code: 0, message: 'OK', request_id: 'request_synthetic', data: { adgroup_id: 'adgroup_synthetic', operation_status: 'DISABLE' } } };
     if (request.url.endsWith('/ad/create/')) return { status: 200, body: { code: 0, message: 'OK', request_id: 'request_synthetic', data: { ad_ids: ['ad_synthetic'], creatives: [{ operation_status: 'DISABLE' }] } } };
-    if (request.url.endsWith('/campaign/status/update/')) return { status: 200, body: { code: 0, message: 'OK', request_id: 'status_request_synthetic', data: { campaign_ids: [tiktokCampaignId], status: request.body?.operation_status } } };
+    const kind=request.url.match(/\/(campaign|adgroup|ad)\/(?:get|status\/update)\/$/)?.[1];
+    if(kind&&request.method==='POST'){
+      statuses[kind]=String(request.body?.operation_status);
+      return {status:200,body:{code:0,request_id:'status_request_synthetic',data:{status:statuses[kind]}}};
+    }
+    if(kind&&request.method==='GET')return {status:200,body:{code:0,data:{list:[{[`${kind}_id`]:kind==='campaign'?tiktokCampaignId:`${kind}_synthetic`,operation_status:statuses[kind],campaign_id:tiktokCampaignId,adgroup_id:'adgroup_synthetic'}]}}};
     if (request.url.endsWith('/report/integrated/get/')) return { status: 200, body: { code: 0, message: 'OK', request_id: 'request_synthetic', data: { page_info: { page: 1, page_size: 1000, total_page: 1, total_number: 1 }, list: [{ dimensions: { campaign_id: tiktokCampaignId, stat_time_day: '2026-11-10 00:00:00' }, metrics: { spend: '14.68', impressions: '1079', clicks: '42' } }] } } };
     throw new Error(`Unexpected synthetic TikTok request: ${request.method} ${request.url}`);
   });
   const beforeActivate = vi.fn(async () => null);
   const adapter = createTikTokAdsAdapter({
-    enabled: () => true, transport, store, permit: async () => true, beforeActivate,
+    enabled: () => true, activationEnabled:()=>true, transport, store, permit: async () => true, beforeActivate,
     resolveAccount: async id => ({ externalId: id, token: 'synthetic-registry-token', mode: 'wassel_managed' }),
     now: () => Date.parse('2026-11-12T12:00:00Z'),
   });

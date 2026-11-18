@@ -1,13 +1,29 @@
 import { AdRouteRequestError } from './client';
 
 type Pair = [string, string];
-export type AdRoutePlatform = 'tiktok' | 'snapchat';
+export type AdRoutePlatform = 'tiktok' | 'snapchat' | 'x';
 
-const NAMES: Record<AdRoutePlatform, Pair> = { tiktok: ['تيك توك', 'TikTok'], snapchat: ['سناب شات', 'Snapchat'] };
+const NAMES: Record<AdRoutePlatform, Pair> = { x:['X','X'],tiktok: ['تيك توك', 'TikTok'], snapchat: ['سناب شات', 'Snapchat'] };
 
 function refusals(platform: AdRoutePlatform): Record<string, Pair> {
   const [ar, en] = NAMES[platform];
   return {
+    x_ads_disabled:['إعلانات X غير مفعلة لهذه الشركة بعد.','X Ads are not switched on for this company yet.'],
+    x_ads_not_configured:['لم يكتمل إعداد ربط إعلانات X. اطلب من مسؤول الربط متابعة الإعداد.','X Ads authorization is not configured. Ask the connection operator to finish setup.'],
+    x_ads_reconnect_required:['أعد ربط إعلانات X؛ ربط النشر لا يكفي للإعلانات.','Reconnect X Ads. A publishing connection cannot authorize paid ads.'],
+    x_ads_unavailable:['تعذر تأكيد رد X. تحقق من الحالة قبل إعادة أي إجراء.','X did not confirm the result. Recheck status before another action.'],
+    provider_rate_limited:['وصل الحساب إلى حد طلبات المنصة. أعد المحاولة لاحقاً.','This account reached the platform request limit. Retry later.'],
+    payment_answer_pending:['ينتظر التشغيل تأكيد الدفع لدى المنصة.','Activation is waiting for platform billing confirmation.'],
+    billing_verification_required:['يحتاج مسؤول الفوترة إلى تأكيد جهة الدفع لهذا الحساب أولاً.','The billing operator must verify the payer for this account first.'],
+    spending_protection_unavailable:['حماية الإنفاق غير جاهزة. اطلب من مسؤول الفوترة متابعة حالة الحساب.','Spending protection is not ready. Ask the billing operator to check the account.'],
+    operation_in_progress:['يوجد إجراء جارٍ لهذه الحملة. تحقق من حالتها قبل المحاولة مجدداً.','An operation is already in progress. Recheck the campaign before trying again.'],
+    enable_unconfirmed:['لم يتأكد التشغيل. يبقى الحجز محفوظاً؛ تحقق من الحالة قبل إعادة المحاولة.','Activation was not confirmed. The hold is kept. Recheck status before trying again.'],
+    pause_unconfirmed:['لم يتأكد الإيقاف. راجع حالة الحملة؛ لا يزال التزام الدفع قائماً.','Pausing was not confirmed. Check the campaign; payment liability remains.'],
+    settlement_pending:['لم تكتمل تسوية حجوز هذا الحساب بعد. انتظر أرقام المنصة ثم حدّثها.','This account still has unsettled holds. Wait for final platform costs, then update them.'],
+    billing_change_unavailable:['تعذر تغيير توثيق الدفع. تحقق من الحجوز وحالة الحساب ثم أعد المحاولة.','Billing verification could not be changed. Check holds and account state, then retry.'],
+    billing_unavailable:['تعذر قراءة حالة الدفع والحماية. أعد المحاولة.','Billing and protection status could not be read. Retry.'],
+    fee_notice_required:['تحتاج الموافقة على شروط الدفع في إشعار وصل أولاً.','Accept the payment terms in the Wassel notice first.'],
+    campaign_ended:['انتهت هذه الحملة. أنشئ حملة جديدة لتشغيل إعلان آخر.','This campaign has ended. Create a new campaign for another ad.'],
     tiktok_ads_disabled: ['إعلانات تيك توك غير مفعّلة لهذه الشركة بعد.', 'TikTok ads are not switched on for this company yet.'],
     tiktok_auth_disabled: ['ربط حساب إعلانات تيك توك غير مفعّل لهذه الشركة بعد.', 'Connecting a TikTok ad account is not switched on for this company yet.'],
     tiktok_auth_not_configured: ['إعدادات ربط تيك توك في وصل غير مكتملة. تواصل مع وصل؛ لم يتغير شيء.', "Wassel's TikTok connection settings are incomplete. Contact Wassel; nothing changed."],

@@ -1,3 +1,9 @@
+import { AdsBillingError } from '../ads/billing.js';
+import { AdsProtectionError } from '../ads/protection.js';
+import { FeeNoticeError } from '../feeNotice/http.js';
+import { platformBillingView, platformBillingAction } from '../adRoutes/billing.js';
+import { tiktokCampaignAction, tiktokLifecycleOptions } from './campaigns.js';
+import { syncLifecycleCampaign } from '../adRoutes/lifecycle.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { AuthError, verifySupabaseJWT } from '../auth.js';
 import { callerSupabase, requirePermission, type Need } from '../workspaceAccess.js';
@@ -11,7 +17,7 @@ import {
 } from '../adRoutes/http.js';
 import { startTikTokAdvertiserAuth, TikTokAdsError } from './connect.js';
 import {
-  createPausedTikTokCampaign, syncTikTokCampaign, TIKTOK_CALLS_TO_ACTION, TIKTOK_LOCATIONS, tiktokCreativeChoices,
+  createPausedTikTokCampaign, TIKTOK_CALLS_TO_ACTION, TIKTOK_LOCATIONS, tiktokCreativeChoices,
   tiktokAdsView, type CreateTikTokCampaignInput,
 } from './campaigns.js';
 
@@ -19,15 +25,27 @@ const VIEW: Need[] = [['marketing', 'campaigns.view']];
 const PUSH: Need[] = [['marketing', 'campaigns.push']];
 const CONNECT: Need[] = [['marketing', 'marketing.connections_manage']];
 /** No turn-on action exists: it waits for TikTok's answer on how a technology provider pays (T1). */
-const NEEDS: Record<string, Need[]> = { connect_start: CONNECT, create_paused: PUSH, sync: VIEW };
+const NEEDS: Record<string, Need[]> = { activate: [['marketing','campaigns.activate']], pause: PUSH, end: PUSH, recheck: VIEW, billing_verify: [['marketing','ads.billing_manage']], billing_stop: [['marketing','ads.billing_manage']], billing_removed: [['marketing','ads.billing_manage']], connect_start: CONNECT, create_paused: PUSH, sync: VIEW };
 
 export function tiktokRouteActions(db: SupabaseClient, caller: SupabaseClient, actorId: string) {
   return {
     view: () => tiktokAdsView(db),
+    billing: () => platformBillingView(db,'tiktok'),
+    billingAction: async (action: 'verify' | 'stop' | 'removed', input: { account_id: unknown; payer?: unknown; reference?: unknown }) => {
+      const result = await platformBillingAction(db,'tiktok',actorId,action,input);
+      if (action === 'stop') {
+        const adapter = tiktokLifecycleOptions(db).adapter;
+        if (!adapter.protectAccount) throw new AdRouteError(503,'spending_protection_unavailable');
+        try { await adapter.protectAccount(externalId(input.account_id),{db,actorId,level:'campaign'},true); }
+        catch { throw new AdRouteError(409,'pause_unconfirmed'); }
+      }
+      return result;
+    },
+    lifecycle: (action: 'activate' | 'pause' | 'end' | 'recheck', id: string) => tiktokCampaignAction(db,caller,actorId,id,action),
     creative: (advertiserId: string) => tiktokCreativeChoices(db, advertiserId),
     connectStart: () => startTikTokAdvertiserAuth(actorId, process.env, deploymentOrigin()),
     create: (input: CreateTikTokCampaignInput) => createPausedTikTokCampaign(db, caller, actorId, input),
-    sync: (id: string) => syncTikTokCampaign(db, id),
+    sync: (id: string) => syncLifecycleCampaign(db,'tiktok',id,actorId,tiktokLifecycleOptions(db)),
   };
 }
 
@@ -74,23 +92,33 @@ export async function tiktokAdsHttp(req: Request, dependencies: Partial<typeof d
     if (req.method === 'GET') {
       const keys = view === 'creative' ? ['view', 'advertiser_id'] : ['view'];
       if (![...url.searchParams.keys()].every(key => keys.includes(key)) || keys.some(key => url.searchParams.getAll(key).length !== 1)
-        || !['campaigns', 'creative'].includes(view ?? '')) invalid();
+        || !['campaigns', 'creative', 'billing'].includes(view ?? '')) invalid();
     } else if (url.search || typeof action !== 'string' || !NEEDS[action]) invalid();
     const user = await deps.verify(req);
-    await deps.authorize(req, req.method === 'POST' ? NEEDS[action as string]! : view === 'creative' ? PUSH : VIEW);
+    await deps.authorize(req, req.method === 'POST' ? NEEDS[action as string]! : view === 'billing' ? [['marketing','ads.billing_manage']] : view === 'creative' ? PUSH : VIEW);
     const gate = await deps.module();
     if (!gate.ok) return reply({ error: moduleRefusalMessage(gate), code: gate.code }, gate.status);
     const actions = deps.actions(deps.database(), deps.caller(req), user.userId);
-    if (req.method === 'GET') return reply(view === 'creative' ? await actions.creative(externalId(url.searchParams.get('advertiser_id'))) : await actions.view());
+    if (req.method === 'GET') return reply(view === 'billing' ? await actions.billing() : view === 'creative' ? await actions.creative(externalId(url.searchParams.get('advertiser_id'))) : await actions.view());
     if (action === 'connect_start') {
       exact(parsed!, ['action']);
       return reply({ url: await actions.connectStart() });
     }
     if (action === 'create_paused') return reply(await actions.create(createInput(parsed!, deps.now())));
+    if (typeof action === 'string' && action.startsWith('billing_')) {
+      const kind = action.slice(8) as 'verify' | 'stop' | 'removed';
+      exact(parsed!, kind === 'verify' ? ['action','account_id','payer','reference'] : ['action','account_id']);
+      return reply(await actions.billingAction(kind,{account_id:parsed!.account_id,payer:parsed!.payer,reference:parsed!.reference}));
+    }
+    if (['activate','pause','end','recheck'].includes(String(action))) {
+      exact(parsed!,['action','external_id']);
+      return reply(await actions.lifecycle(action as 'activate' | 'pause' | 'end' | 'recheck',externalId(parsed!.external_id)));
+    }
     exact(parsed!, ['action', 'external_id']);
     return reply(await actions.sync(externalId(parsed!.external_id)));
   } catch (error) {
     if (error instanceof AdRouteError || error instanceof TikTokAdsError) return reply({ error: error.code, code: error.code }, error.status);
+    if (error instanceof AdsBillingError || error instanceof AdsProtectionError || error instanceof FeeNoticeError) return reply({error:error.code,code:error.code},error.status);
     if (error instanceof AuthError) return reply({ error: error.message }, error.status);
     return reply({ error: 'tiktok_unavailable', code: 'tiktok_unavailable' }, 503);
   }

@@ -129,13 +129,14 @@ export async function bundleAccountAction(db: SupabaseClient, payload: Record<st
     }
     if (payload.action === 'bundle_connect') {
       if (account && !reconnectInPlace) throw new SetupError(409, 'disconnect_before_connect');
+      const instagramMethod = !reconnectInPlace && payload.instagramMethod === 'FACEBOOK' ? 'FACEBOOK' : 'INSTAGRAM';
       const redirectUrl = new URL('/m/social', deploymentOrigin()!);
       const state = oauthState(platform, userId);
       redirectUrl.searchParams.set('setup', platform);
       redirectUrl.searchParams.set('setup_state', state);
       const result = await provider.providerRequest<{ url: string }>('POST', '/social-account/connect', {
         ...binding, redirectUrl: redirectUrl.href, disableAutoLogin: true,
-        ...(platform === 'instagram' ? { instagramConnectionMethod: reconnectInPlace ? 'INSTAGRAM' : 'FACEBOOK', ...(reconnectInPlace ? { reconnect: true } : {}) } : {}),
+        ...(platform === 'instagram' ? { instagramConnectionMethod: instagramMethod, ...(reconnectInPlace ? { reconnect: true } : {}), ...(instagramMethod === 'INSTAGRAM' ? { forceBrowserOAuth: true } : {}) } : {}),
         ...(platform === 'snapchat' ? { snapchatConnectionMethod: 'BUSINESS' } : {}),
       });
       return reply({ url: bundleOAuthUrl(result.url, platform), state, returnOrigin: redirectUrl.origin });

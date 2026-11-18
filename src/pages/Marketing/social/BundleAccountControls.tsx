@@ -23,6 +23,7 @@ export function BundleAccountControls({ platform, refresh }: {
   const pendingReturn = useRef(returnState);
   const [expanded, setExpanded] = useState(Boolean(returnState));
   const [returnNotice, setReturnNotice] = useState(false);
+  const [instagramMethod, setInstagramMethod] = useState<"INSTAGRAM" | "FACEBOOK">("INSTAGRAM");
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const [confirming, setConfirming] = useState(false);
@@ -74,6 +75,7 @@ export function BundleAccountControls({ platform, refresh }: {
     try {
       const result = await instagramRequest<{ url?: string; state?: string; returnOrigin?: string }>({
         action, platform, accountId: account.accountId, selectedId: account.selectedId,
+        ...(action === "bundle_connect" && platform === "instagram" ? { instagramMethod } : {}),
         ...(action === "bundle_select" ? { channelId: target } : {}),
       });
       if (action === "bundle_connect") {
@@ -135,7 +137,16 @@ export function BundleAccountControls({ platform, refresh }: {
         disabled={busy || !target || target === account.selectedId} onClick={() => void act("bundle_select")}>
         {text("حفظ وجهة النشر", "Save destination")}
       </button>}
-      {!account.accountId && (platform === "instagram" || platform === "facebook") && <p className="app-muted">
+      {!account.accountId && platform === "instagram" && <fieldset disabled={busy}>
+        <legend>{text("طريقة ربط إنستغرام", "Instagram connection method")}</legend>
+        <label className="app-btn"><input type="radio" name="instagram-connection-method" checked={instagramMethod === "INSTAGRAM"} onChange={() => setInstagramMethod("INSTAGRAM")} />
+          {text("تسجيل الدخول إلى إنستغرام", "Sign in to Instagram")}
+        </label>
+        <label className="app-btn"><input type="radio" name="instagram-connection-method" checked={instagramMethod === "FACEBOOK"} onChange={() => setInstagramMethod("FACEBOOK")} />
+          {text("الربط عبر صفحة فيسبوك", "Connect through a Facebook Page")}
+        </label>
+      </fieldset>}
+      {!account.accountId && (platform === "facebook" || (platform === "instagram" && instagramMethod === "FACEBOOK")) && <p className="app-muted">
         {text("في شاشة الموافقة، اسمح بالوصول إلى الصفحات والحسابات التي تديرها، ثم اختر وجهة النشر هنا.", "On the consent screen, grant access to the Pages and accounts you manage, then choose the publishing destination here.")}
       </p>}
       {(!account.accountId || account.reconnectInPlace) && <button type="button" className="app-btn" disabled={busy || confirming} onClick={() => void act("bundle_connect")}>

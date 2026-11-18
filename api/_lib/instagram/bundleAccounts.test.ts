@@ -61,6 +61,19 @@ describe('Bundle account setup', () => {
     expect(provider.providerRequest).toHaveBeenCalledTimes(1);
   });
 
+  it('starts new Instagram connections with direct professional-account sign-in by default', async () => {
+    vi.stubEnv('BUNDLE_SOCIAL_INSTAGRAM_ACCOUNT_ID', '');
+    vi.mocked(provider.getTeam).mockResolvedValue({ id: teamId, organizationId, socialAccounts: [] });
+    vi.mocked(provider.providerRequest).mockImplementation(async method => method === 'GET'
+      ? null as never : { url: 'https://www.instagram.com/oauth/authorize' } as never);
+    const response = await bundleAccountAction(database(), {
+      action: 'bundle_connect', platform: 'instagram', accountId: null, selectedId: null,
+    });
+    expect(response.status).toBe(200);
+    expect(provider.providerRequest).toHaveBeenLastCalledWith('POST', '/social-account/connect',
+      expect.objectContaining({ instagramConnectionMethod: 'INSTAGRAM', forceBrowserOAuth: true }));
+  });
+
   it('asks Bundle to reauthorize an existing direct Instagram account in place', async () => {
     vi.stubEnv('BUNDLE_SOCIAL_INSTAGRAM_ACCOUNT_ID', '');
     const direct = { ...selected, type: 'INSTAGRAM', instagramConnectionMethod: 'INSTAGRAM' };

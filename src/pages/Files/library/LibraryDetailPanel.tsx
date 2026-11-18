@@ -337,6 +337,7 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
         )}
         <button
           type="button"
+          data-library-open-preview
           onClick={() => onOpenPreview(file.id)}
           className="absolute bottom-2 inset-e-2 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/95 border border-sand/40 text-xs font-bold text-charcoal hover:bg-white"
         >

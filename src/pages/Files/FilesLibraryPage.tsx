@@ -528,7 +528,11 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
           open={Boolean(previewRow)}
           canEdit={false}
           canDelete={previewRow ? canDeleteFile(previewRow.id, previewRow.uploaded_by_user_id) : false}
-          onClose={() => setPreviewRow(null)}
+          onClose={() => {
+            setPreviewRow(null);
+            // Back in Details, focus returns to the Preview button that opened it (the layer gives no focus back).
+            window.requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-library-open-preview]')?.focus());
+          }}
           onShare={() => {}}
           onPermissions={() => {}}
           onDelete={(f) => {

@@ -286,6 +286,33 @@ async function checkLibraryTouchSelection(page, lang, width) {
   console.log(`ok ${label}: touch selects through a visible 44px target; bulk bar and Clear fully on screen`);
 }
 
+async function checkDetailsPreviewHandoff(page, lang, width) {
+  const label = `files-library-details-preview-${width}-${lang}`;
+  await open(page, `view=library&lang=${lang}`);
+  const screen = page.locator('[data-preview="library"]');
+  const tile = screen.getByText('TEST ملف تجريبي', { exact: false }).first();
+  await tile.waitFor({ state: 'visible', timeout: 15000 });
+  await tile.click();
+  const details = lang === 'ar' ? 'التفاصيل' : 'Details';
+  const visibleDialogs = () => page.evaluate(() => [...document.querySelectorAll('[role="dialog"]')]
+    .filter((d) => d.getBoundingClientRect().width > 0 && getComputedStyle(d).visibility !== 'hidden' && !d.closest('[aria-hidden="true"]'))
+    .map((d) => d.querySelector('h2, [id]')?.textContent?.trim() ?? ''));
+  await page.getByRole('dialog', { name: details }).waitFor({ state: 'visible', timeout: 10000 });
+  await page.getByRole('dialog').getByRole('button', { name: lang === 'ar' ? 'معاينة' : 'Preview', exact: true }).first().click();
+  // The preview takes Details' place: exactly one active, named dialog, showing the file.
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-files-preview-root]')].some((el) => el.getBoundingClientRect().width > 0), null, { timeout: 15000 })
+    .catch(() => fail(label, 'the preview never appeared from Details'));
+  const during = await visibleDialogs();
+  if (during.length !== 1) fail(label, `expected one active dialog during the preview, saw ${during.length}`);
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog', { name: details }).waitFor({ state: 'visible', timeout: 10000 })
+    .catch(() => fail(label, 'closing the preview did not return to Details'));
+  if (await page.locator('[data-files-preview-root]').count()) fail(label, 'the preview is still drawn after closing it');
+  await page.waitForFunction(() => Boolean(document.activeElement?.closest('[role="dialog"]')), null, { timeout: 2000 })
+    .catch(async () => fail(label, `focus did not return into Details (on ${await page.evaluate(() => document.activeElement?.tagName + '.' + (document.activeElement?.getAttribute('data-library-open-preview') !== null))})`));
+  console.log(`ok ${label}: Details -> Preview takes its place (one dialog), Escape returns to Details with focus`);
+}
+
 async function checkPicker(page, lang, width) {
   const label = `files-picker-${width}-${lang}`;
   await open(page, `view=picker&lang=${lang}`);
@@ -438,6 +465,7 @@ async function main() {
         await checkPhoneActions(page, lang, width, 'page');
         await checkPhoneActions(page, lang, width, 'library');
         if (width < 768) await checkLibraryTouchSelection(page, lang, width);
+        await checkDetailsPreviewHandoff(page, lang, width);
         await checkPostUpload(page, lang, width, false);
         await checkPostUpload(page, lang, width, true);
         await checkPermissions(page, lang, width, false);
@@ -447,7 +475,7 @@ async function main() {
         for (const variant of ['pdf', 'other', 'failed', 'viewer']) await checkPreview(page, lang, width, variant);
         await checkNewFolder(page, lang, width);
         await checkDuplicate(page, lang, width);
-        count += width < 768 ? 21 : 20;
+        count += width < 768 ? 22 : 21;
       }
       if (errors.length) throw new Error(`Browser errors at ${width}px: ${errors.join(' | ')}`);
     }

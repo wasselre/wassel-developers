@@ -365,7 +365,6 @@
     "src/lib/dashboardUtils.ts": 1,
     "src/lib/documents/collab.ts": 4,
     "src/lib/documents/export.ts": 18,
-    "src/lib/files/format.ts": 12,
     "src/lib/files/reach.ts": 15,
     "src/lib/geo/mapLayers.ts": 9,
     "src/lib/inventory/commercial.ts": 6,

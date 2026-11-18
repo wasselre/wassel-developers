@@ -36,13 +36,15 @@ describe('Bundle account setup', () => {
   it('returns only the fields needed for choosing a destination', async () => {
     const response = await bundleAccountAction(database(), { ...state, action: 'bundle_account' });
     expect(await response.json()).toEqual({
-      accountId: selected.id, selectedId: 'page-one', targets: [{ id: 'page-two', label: 'Second page' }],
+      accountId: selected.id, selectedId: 'page-one', reconnectInPlace: false, targets: [{ id: 'page-two', label: 'Second page' }],
     });
   });
 
   it('uses the deployment return URL, account type, and team even when the browser supplies others', async () => {
+    vi.mocked(provider.getTeam).mockResolvedValue({ id: teamId, organizationId, socialAccounts: [] });
+    vi.mocked(provider.providerRequest).mockImplementation(async method => method === 'GET' ? null as never : { url: 'https://www.facebook.com/dialog/oauth' } as never);
     const response = await bundleAccountAction(database(), {
-      ...state, action: 'bundle_connect', teamId: 'outside-team', redirectUrl: 'https://outside.invalid',
+      ...state, accountId: null, selectedId: null, action: 'bundle_connect', teamId: 'outside-team', redirectUrl: 'https://outside.invalid',
     });
     expect(response.status).toBe(200);
     const { state: token } = await response.json();
@@ -51,6 +53,24 @@ describe('Bundle account setup', () => {
     });
     expect((await act(database(), { ...state, action: 'bundle_return', state: token }, 'different-user')).status).toBe(400);
     expect((await bundleAccountAction(database(), { ...state, action: 'bundle_return', state: token })).status).toBe(200);
+  });
+
+  it('preserves an existing account when the provider requires a separate disconnect', async () => {
+    const response = await bundleAccountAction(database(), { ...state, action: 'bundle_connect' });
+    expect(await response.json()).toMatchObject({ reason: 'disconnect_before_connect' });
+    expect(provider.providerRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks Bundle to reauthorize an existing direct Instagram account in place', async () => {
+    vi.stubEnv('BUNDLE_SOCIAL_INSTAGRAM_ACCOUNT_ID', '');
+    const direct = { ...selected, type: 'INSTAGRAM', instagramConnectionMethod: 'INSTAGRAM' };
+    vi.mocked(provider.getTeam).mockResolvedValue({ id: teamId, organizationId, socialAccounts: [direct] });
+    vi.mocked(provider.providerRequest).mockImplementation(async method => method === 'GET'
+      ? direct as never : { url: 'https://www.instagram.com/oauth/authorize' } as never);
+    const response = await bundleAccountAction(database(), { ...state, platform: 'instagram', action: 'bundle_connect' });
+    expect(response.status).toBe(200);
+    expect(provider.providerRequest).toHaveBeenLastCalledWith('POST', '/social-account/connect',
+      expect.objectContaining({ instagramConnectionMethod: 'INSTAGRAM', reconnect: true, teamId }));
   });
 
   it('blocks then permits a channel change according to membership and pending jobs', async () => {

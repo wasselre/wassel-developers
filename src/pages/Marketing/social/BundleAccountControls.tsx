@@ -6,6 +6,7 @@ import { useStudio } from "../StudioWorkspace";
 interface Account {
   accountId: string | null;
   selectedId: string | null;
+  reconnectInPlace?: boolean;
   targets: { id: string; label: string }[];
 }
 
@@ -103,6 +104,7 @@ export function BundleAccountControls({ platform, refresh }: {
     pending_posts: ["احسم حالة المنشورات المعلّقة قبل تغيير الربط.", "Resolve pending posts before changing this connection."],
     account_changed: ["تغيّر الحساب. حدّث حالة الربط وحاول مرة أخرى.", "The account changed. Reload its status and try again."],
     account_removal_pending: ["جارٍ فصل الحساب. تحقّق من حالته قبل ربطه مجدداً.", "The account is being disconnected. Check its status before reconnecting."],
+    disconnect_before_connect: ["افصل الحساب الحالي قبل ربطه مجدداً.", "Disconnect the current account before connecting it again."],
     locked_account: ["هذا الحساب محدد في إعدادات الشركة. تواصل مع الدعم لتغييره.", "This account is locked in company settings. Contact support to change it."],
   };
   const message = text(...(errors[error] ?? ["تعذّر إكمال الربط الآن. حدّث الحالة وحاول مرة أخرى.", "Account setup could not be completed. Reload its status and try again."]));
@@ -136,9 +138,12 @@ export function BundleAccountControls({ platform, refresh }: {
       {!account.accountId && (platform === "instagram" || platform === "facebook") && <p className="app-muted">
         {text("في شاشة الموافقة، اسمح بالوصول إلى الصفحات والحسابات التي تديرها، ثم اختر وجهة النشر هنا.", "On the consent screen, grant access to the Pages and accounts you manage, then choose the publishing destination here.")}
       </p>}
-      <button type="button" className="app-btn" disabled={busy || confirming} onClick={() => void act("bundle_connect")}>
+      {(!account.accountId || account.reconnectInPlace) && <button type="button" className="app-btn" disabled={busy || confirming} onClick={() => void act("bundle_connect")}>
         {account.accountId ? text("إعادة الربط", "Reconnect") : text("ربط الحساب", "Connect account")}
-      </button>
+      </button>}
+      {account.accountId && !account.reconnectInPlace && <p className="app-muted">
+        {text("لإعادة الربط، افصل الحساب الحالي ثم اربطه مجدداً.", "To reconnect, disconnect the current account, then connect it again.")}
+      </p>}
       {account.accountId && !confirming && <button type="button" className="app-btn" disabled={busy} onClick={() => setConfirming(true)}>
         {text("فصل الحساب", "Disconnect account")}
       </button>}

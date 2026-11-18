@@ -13,11 +13,12 @@ interface SocialAccount {
   externalId?: string | null;
   deletedAt?: string | null;
   deleteOn?: string | null;
+  instagramConnectionMethod?: 'FACEBOOK' | 'INSTAGRAM' | null;
   channels?: { id: string; name?: string | null; username?: string | null }[] | null;
 }
 
 const oauthHosts: Record<Platform, readonly string[]> = {
-  instagram: ['www.facebook.com'],
+  instagram: ['www.facebook.com', 'www.instagram.com', 'api.instagram.com'],
   facebook: ['www.facebook.com'],
   tiktok: ['www.tiktok.com'],
   snapchat: ['accounts.snapchat.com'],
@@ -106,9 +107,12 @@ export async function bundleAccountAction(db: SupabaseClient, payload: Record<st
       || (account && (current?.id !== account.id || (current.externalId ?? null) !== (account.externalId ?? null)))) {
       throw new SetupError(409, 'account_changed');
     }
+    const reconnectInPlace = platform === 'instagram' && account?.instagramConnectionMethod === 'INSTAGRAM'
+      && !instagramAccount.bundleAccountId;
     if (payload.action === 'bundle_account' || payload.action === 'bundle_return') return reply({
       accountId: account?.id ?? null,
       selectedId: account?.externalId ?? null,
+      ...(account ? { reconnectInPlace } : {}),
       targets: (account?.channels ?? []).map(channel => ({
         id: channel.id, label: channel.name || channel.username || channel.id,
       })),
@@ -124,13 +128,14 @@ export async function bundleAccountAction(db: SupabaseClient, payload: Record<st
       throw new SetupError(409, 'locked_account');
     }
     if (payload.action === 'bundle_connect') {
+      if (account && !reconnectInPlace) throw new SetupError(409, 'disconnect_before_connect');
       const redirectUrl = new URL('/m/social', deploymentOrigin()!);
       const state = oauthState(platform, userId);
       redirectUrl.searchParams.set('setup', platform);
       redirectUrl.searchParams.set('setup_state', state);
       const result = await provider.providerRequest<{ url: string }>('POST', '/social-account/connect', {
         ...binding, redirectUrl: redirectUrl.href, disableAutoLogin: true,
-        ...(platform === 'instagram' ? { instagramConnectionMethod: 'FACEBOOK' } : {}),
+        ...(platform === 'instagram' ? { instagramConnectionMethod: reconnectInPlace ? 'INSTAGRAM' : 'FACEBOOK', ...(reconnectInPlace ? { reconnect: true } : {}) } : {}),
         ...(platform === 'snapchat' ? { snapchatConnectionMethod: 'BUSINESS' } : {}),
       });
       return reply({ url: bundleOAuthUrl(result.url, platform), state, returnOrigin: redirectUrl.origin });

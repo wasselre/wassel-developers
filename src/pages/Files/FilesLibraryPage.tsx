@@ -33,10 +33,14 @@ import { useFrameDrawsTitle } from '@/components/layout/WorkspaceFrame';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, FolderSearch, Loader2, Upload } from 'lucide-react';
+import { Upload } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
-import Button from '@/components/ui/Button';
-import ConfirmModal from '@/components/ui/ConfirmModal';
+import { Button } from '@/components/ui/standard/Button';
+import { PageTop } from '@/components/ui/standard/PageTop';
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { EmptyState as StandardEmpty, LoadingShapes } from '@/components/ui/standard/States';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import type {
   BusinessFileFacets, BusinessFileRow, BusinessFileSort, FileDocumentTypeRow,
@@ -150,7 +154,9 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<LibraryErrorReason | null>(null);
-  const [elapsedMs, setElapsedMs] = useState<number | null>(null);
+  /** Failed searches so far, so a repeated failure is announced again (D7). */
+  const [errorAttempt, setErrorAttempt] = useState(0);
+  const narrow = useNarrowScreen();
   const frameDrawsTitle = useFrameDrawsTitle();
   /** Monotonic request id — a stale response is dropped, never rendered. */
   const seqRef = useRef(0);
@@ -160,14 +166,12 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
     const seq = ++seqRef.current;
     setLoading(true);
     setError(null);
-    const t0 = performance.now();
     try {
       const res = await searchBusinessFiles({ q, filters, sort, page, pageSize: LIBRARY_PAGE_SIZE });
       if (seq !== seqRef.current) return;      // a newer query already answered
       setRows(res.rows ?? []);
       setFacets(res.facets ?? null);
       setTotal(res.total ?? 0);
-      setElapsedMs(Math.round(performance.now() - t0));
     } catch (e) {
       if (seq !== seqRef.current) return;
       // THE point of this branch: the grid is NOT emptied. Whatever was on
@@ -176,6 +180,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
       // avoid repeating.
       console.error('[library] search failed:', e);
       setError(libraryErrorReason(e));
+      setErrorAttempt((n) => n + 1);
     } finally {
       if (seq === seqRef.current) setLoading(false);
     }
@@ -412,7 +417,6 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
     targets: Array<{ id: string; name: string; linkCount: number }>;
     skipped: number;
   } | null>(null);
-  const [deleteBusy, setDeleteBusy] = useState(false);
 
   const askDeleteRow = useCallback((r: BusinessFileRow) => {
     setPendingDelete({ targets: [{ id: r.id, name: r.title || r.original_name, linkCount: r.link_count }], skipped: 0 });
@@ -434,9 +438,8 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
   const doDelete = useCallback(async () => {
     const pending = pendingDelete;
     if (!pending) return;
-    setDeleteBusy(true);
     const removed: string[] = [];
-    try {
+    {
       // Sequential: each delete is its own permission-checked request, and a
       // failure on one must not stop the rest.
       for (const f of pending.targets) {
@@ -445,10 +448,9 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
           removed.push(f.id);
         } catch { /* deleteFile toasted; keep going */ }
       }
-    } finally {
-      setDeleteBusy(false);
-      setPendingDelete(null);
     }
+    // Nothing deleted: the confirmation stays open with its failure and a retry.
+    if (removed.length === 0) throw new Error(isAr ? 'لم يُحذف شيء. لم يتغير شيء. أعد المحاولة.' : 'Nothing was deleted. Nothing changed. Try again.');
     const total = pending.targets.length;
     if (total === 1) {
       if (removed.length === 1) addToast(t('toast.deleted'), 'success');
@@ -464,7 +466,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
     setSelected((cur) => (cur && gone.has(cur.id) ? null : cur));
     setPreviewRow((cur) => (cur && gone.has(cur.id) ? null : cur));
     setReloadKey((k) => k + 1);
-  }, [pendingDelete, addToast, t]);
+  }, [pendingDelete, addToast, t, isAr]);
 
   const deleteMessage = (() => {
     if (!pendingDelete) return '';
@@ -499,30 +501,32 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
   const activeCount = changedFilters + (q.trim() ? 1 : 0);
   const emptyKey = sysView?.key ?? 'all';
 
+  /* The Library shipped with no upload affordance at all: with the flag on, the only way to add a file was to
+     switch to the Legacy folders tab. Uploads here are FOLDERLESS by design (folderId null) — the Library organises
+     by metadata, and dropping a file into a hidden "current folder" would be the folder model creeping back in. */
+  const uploadAction = shelf?.readOnly ? undefined : (
+    <Button icon={<Upload aria-hidden />} onClick={() => window.dispatchEvent(new Event('files:open-picker'))}>
+      {t('files.upload.button')}
+    </Button>
+  );
+
   return (
     <div className="app-library p-6 max-w-(--breakpoint-2xl) mx-auto">
-      {/* Header */}
-      <div className="flex items-start justify-between flex-wrap gap-4 mb-5">
-        <div>
-          {/* Inside a workspace frame that already draws the shelf's title, it is not repeated (S1 audit B4). */}
-          {!frameDrawsTitle && <h1 className="text-2xl font-bold text-charcoal mb-3">{shelf ? (isAr ? shelf.titleAr : shelf.titleEn) : t('files.title')}</h1>}
-          {shelf ? (shelf.hintAr || shelf.hintEn) && <p className="text-sm text-charcoal/60">{isAr ? shelf.hintAr : shelf.hintEn}</p> : <FilesTabs />}
+      {/* Inside a workspace frame that already draws the shelf's title, it is not repeated (S1 audit B4). */}
+      {!frameDrawsTitle ? (
+        <PageTop
+          phone={narrow}
+          title={shelf ? (isAr ? shelf.titleAr : shelf.titleEn) : t('files.title')}
+          subtitle={shelf && (shelf.hintAr || shelf.hintEn) ? (isAr ? shelf.hintAr : shelf.hintEn) : undefined}
+          action={uploadAction}
+        />
+      ) : (
+        <div className="flex items-start justify-between flex-wrap gap-4 mb-4">
+          {shelf && (shelf.hintAr || shelf.hintEn) ? <p className="text-sm text-(--standard-earth)">{isAr ? shelf.hintAr : shelf.hintEn}</p> : <span />}
+          {uploadAction}
         </div>
-        {/* The Library shipped with no upload affordance at all: with the flag
-            on, the only way to add a file was to switch to the Legacy folders
-            tab. Uploads here are FOLDERLESS by design (folderId null) — the
-            Library organises by metadata, and dropping a file into a hidden
-            "current folder" would be the folder model creeping back in. */}
-        {!shelf?.readOnly && (
-          <Button
-            className="px-4! py-2.5!"
-            onClick={() => window.dispatchEvent(new Event('files:open-picker'))}
-          >
-            <Upload size={16} aria-hidden />
-            {t('files.upload.button')}
-          </Button>
-        )}
-      </div>
+      )}
+      {!shelf && <div className="mb-5"><FilesTabs /></div>}
 
       <div className="flex flex-col lg:flex-row gap-6 items-start">
         {/* Views rail (a shelf opens on its own view and has none) */}
@@ -555,13 +559,8 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
                 </span>
               </>
             )}
-            {loading && <Loader2 size={13} className="animate-spin text-copper" aria-hidden />}
-            {/* A load time in milliseconds means nothing to a sales team (S1 audit B3, SPEC W5): not on a shelf. */}
-            {!loading && !shelf && elapsedMs !== null && (
-              <span className="text-[11px] text-charcoal/30 tabular-nums">
-                {t('files.library.elapsed', { ms: elapsedMs })}
-              </span>
-            )}
+            {/* A load time in milliseconds means nothing to a sales team (S1 audit B3, SPEC W5), so none is shown;
+                a refresh in progress dims the grid below instead. */}
           </div>
 
           {/* A shelf that explains itself in its header does not repeat the view's hint. */}
@@ -607,60 +606,28 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
           {/* Error card. Rendered ABOVE whatever is already on screen, never
               instead of it — see the header comment. */}
           {error && (
-            <div className="p-4 rounded-xl bg-(--standard-danger)/5 border border-(--standard-danger)/25" role="alert">
-              <div className="flex items-start gap-2.5">
-                <AlertTriangle size={16} className="mt-0.5 shrink-0 text-(--standard-danger)" aria-hidden />
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-(--standard-danger)">{t('files.library.search_failed')}</p>
-                  <p className="mt-0.5 text-xs text-(--standard-danger)/80">{t(`files.library.search_failed_${error}`)}</p>
-                  <p className="mt-1 text-xs text-charcoal/50">{t('files.library.search_failed_hint')}</p>
-                </div>
-                <Button
-                  variant="secondary"
-                  className="px-3! py-1.5! text-xs shrink-0"
-                  onClick={() => setReloadKey((k) => k + 1)}
-                >
-                  {t('files.library.retry')}
-                </Button>
-              </div>
-            </div>
+            <FailureBanner
+              message={`${t('files.library.search_failed')} ${t(`files.library.search_failed_${error}`)} ${t('files.library.search_failed_hint')}`}
+              attempt={errorAttempt}
+              onRetry={() => setReloadKey((k) => k + 1)}
+              onClose={() => setError(null)}
+            />
           )}
 
           <div className="flex gap-6 items-start">
             <div className="flex-1 min-w-0">
               {loading && rows.length === 0 ? (
-                <div className="py-24 flex justify-center">
-                  <Loader2 size={28} className="animate-spin text-copper" aria-hidden />
-                </div>
+                <LoadingShapes variant="cards" label={isAr ? 'جارٍ تحميل الملفات' : 'Loading files'} />
               ) : !error && total === 0 ? (
-                <div className="py-20 flex flex-col items-center justify-center text-center">
-                  <div className="w-20 h-20 rounded-3xl bg-cream flex items-center justify-center mb-4">
-                    <FolderSearch size={30} className="text-copper/60" aria-hidden />
-                  </div>
-                  <p className="text-sm font-bold text-charcoal/70">
-                    {activeCount > 0 ? t('files.library.empty_title') : t(`files.library.empty.${emptyKey}.title`)}
-                  </p>
-                  <p className="mt-1 text-xs text-charcoal/45 max-w-sm">
-                    {activeCount > 0 ? t('files.library.empty_filtered') : t(`files.library.empty.${emptyKey}.body`)}
-                  </p>
-                  {activeCount > 0 ? (
-                    <Button
-                      variant="secondary"
-                      className="mt-4 px-4! py-2! text-xs"
-                      onClick={() => { setSearchInput(''); navigate({ pathname: basePath, search: '' }); }}
-                    >
-                      {t('files.library.clear_all')}
-                    </Button>
-                  ) : !shelf?.readOnly && (
-                    <Button
-                      className="mt-4 px-4! py-2! text-xs"
-                      onClick={() => window.dispatchEvent(new Event('files:open-picker'))}
-                    >
-                      <Upload size={13} aria-hidden />
-                      {t('files.upload.button')}
-                    </Button>
-                  )}
-                </div>
+                <StandardEmpty
+                  message={activeCount > 0
+                    ? `${t('files.library.empty_title')} ${t('files.library.empty_filtered')}`
+                    : `${t(`files.library.empty.${emptyKey}.title`)} ${t(`files.library.empty.${emptyKey}.body`)}`}
+                  action={activeCount > 0
+                    ? { label: t('files.library.clear_all'), onClick: () => { setSearchInput(''); navigate({ pathname: basePath, search: '' }); } }
+                    : shelf?.readOnly ? undefined
+                    : { label: t('files.upload.button'), icon: <Upload aria-hidden />, onClick: () => { window.dispatchEvent(new Event('files:open-picker')); } }}
+                />
               ) : (
                 <div className={loading ? 'opacity-60 transition-opacity' : undefined}>
                   <LibraryResults
@@ -760,14 +727,12 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
         onApplied={() => { setReloadKey((k) => k + 1); setSelectedIds(new Set()); }}
       />
 
-      <ConfirmModal
+      <ConfirmAction
         open={Boolean(pendingDelete)}
-        busy={deleteBusy}
         title={pendingDelete && pendingDelete.targets.length > 1 ? t('files.bulk.delete_title') : t('files.delete.file_title')}
-        message={deleteMessage}
-        confirmLabel={t('common.delete')}
-        cancelLabel={t('common.cancel')}
-        onConfirm={() => void doDelete()}
+        consequence={deleteMessage}
+        actionLabel={t('common.delete')}
+        onConfirm={doDelete}
         onClose={() => setPendingDelete(null)}
       />
 

@@ -93,12 +93,18 @@ describe('Files screens use the standard controls', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('opens no hand-made pop-up: dialogs use the standard Overlay (the drag hint is not a dialog)', () => {
-    const offenders = sources.filter((path) => {
-      const code = readFileSync(path, 'utf8');
-      return /createPortal\(|from '@\/components\/ui\/Modal'/.test(code)
-        && !/(PostUploadModal|FilePickerModal|TileMenu)\.tsx$/.test(path); // still open: two dialogs and the tile menu
-    });
+  it('opens no hand-made pop-up: dialogs and confirmations use the standard Overlay', () => {
+    const offenders = sources.filter((path) => /from '@\/components\/ui\/(Modal|ConfirmModal)'/.test(readFileSync(path, 'utf8')));
     expect(offenders).toEqual([]);
+  });
+
+  it('portals only a contextual menu that names itself as one (SPEC P3: a menu is not a dialog)', () => {
+    const portals = sources.filter((path) => /createPortal\(/.test(readFileSync(path, 'utf8')));
+    for (const path of portals) {
+      const code = readFileSync(path, 'utf8');
+      expect(code, path).toMatch(/role="menu"/);
+      expect(code, path).toMatch(/aria-expanded/);
+      expect(code, path).toMatch(/ArrowDown/);
+    }
   });
 });

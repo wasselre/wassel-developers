@@ -3,7 +3,13 @@ import { Overlay } from '@/components/ui/standard/Overlay';
 import { TextField } from '@/components/ui/standard/Field';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Archive, FilePlus, Loader2, Search, Upload, X } from 'lucide-react';
+import { Archive, FilePlus, Upload } from 'lucide-react';
+import { PageTop } from '@/components/ui/standard/PageTop';
+import { ListControls } from '@/components/ui/standard/ListControls';
+import { Button } from '@/components/ui/standard/Button';
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
+import { EmptyState as StandardEmpty, FailedState, LoadingShapes } from '@/components/ui/standard/States';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { useAppStore } from '@/stores/appStore';
 import type { FileRow, FilePermissionRole, FolderRow, PdfCompressResponse } from '@/types';
 import {
@@ -26,7 +32,6 @@ import {
 } from '@/lib/files/client';
 import { formatBytes } from '@/lib/files/format';
 import { equivalentViewSearch, filesLibraryEnabled } from '@/lib/files/libraryUrl';
-import ConfirmModal from '@/components/ui/ConfirmModal';
 import FilesTabs from './components/FilesTabs';
 import NewDocumentModal from './components/NewDocumentModal';
 import FilesBreadcrumb from './components/FilesBreadcrumb';
@@ -95,6 +100,9 @@ export default function FilesPage({ forceShared = false }: Props) {
   /** Cache of all folders we've ever seen — used by breadcrumb to walk parents. */
   const [folderCache, setFolderCache] = useState<FolderRow[]>([]);
   const [loading, setLoading] = useState(false);
+  /** Failed loads in a row; 0 while the last load worked. */
+  const [loadFailure, setLoadFailure] = useState(0);
+  const narrow = useNarrowScreen();
   /** fileId → signed thumbnail URL, batch-signed for all image files in one
    *  request whenever the file list changes (replaces per-tile signing). */
   const [thumbUrls, setThumbUrls] = useState<Record<string, string>>({});
@@ -115,6 +123,9 @@ export default function FilesPage({ forceShared = false }: Props) {
     contentMatchIds: new Set(),
   });
   const [searchLoading, setSearchLoading] = useState(false);
+  /** Failed searches in a row, and a counter that re-runs the search for a retry. */
+  const [searchFailure, setSearchFailure] = useState(0);
+  const [searchRetry, setSearchRetry] = useState(0);
 
   // Modal state
   const [previewFile, setPreviewFile] = useState<FileRow | null>(null);
@@ -144,8 +155,18 @@ export default function FilesPage({ forceShared = false }: Props) {
   // (selection, thumbnails, roles) keys off these displayed lists so search
   // reuses the exact same tiles + affordances.
   const searchActive = searchQuery.trim().length >= 2;
-  const displayFolders = searchActive ? searchResult.folders : folders;
-  const displayFiles = searchActive ? searchResult.files : files;
+  // Quick filters narrow what is on screen (the grid, the selection and the thumbnails all follow);
+  // none chosen shows everything. Folders are a filter of their own; the others are file kinds.
+  const [kindFilters, setKindFilters] = useState<string[]>([]);
+  const displayFolders = useMemo(() => {
+    const all = searchActive ? searchResult.folders : folders;
+    return kindFilters.length === 0 || kindFilters.includes('folders') ? all : [];
+  }, [searchActive, searchResult.folders, folders, kindFilters]);
+  const displayFiles = useMemo(() => {
+    const all = searchActive ? searchResult.files : files;
+    if (kindFilters.length === 0) return all;
+    return all.filter((f) => kindFilters.includes(f.kind));
+  }, [searchActive, searchResult.files, files, kindFilters]);
 
   // ─── Selection state ─────────────────────────────────────────────────
   const selection = useFilesSelection({ folders: displayFolders, files: displayFiles });
@@ -236,7 +257,7 @@ export default function FilesPage({ forceShared = false }: Props) {
   );
 
   // Load contents whenever the view or folder id changes.
-  const reload = useCallback(async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
       if (view === 'shared') {
@@ -255,10 +276,16 @@ export default function FilesPage({ forceShared = false }: Props) {
           if (cur) setFolderCache((cache) => mergeUniqueById(cache, [cur]));
         }
       }
+      setLoadFailure(0);
+    } catch (reason) {
+      // A failed load is never shown as an empty folder: the failure replaces the grid until a retry works.
+      setLoadFailure((n) => n + 1);
+      throw reason;
     } finally {
       setLoading(false);
     }
   }, [view, currentFolderId]);
+  const reload = useCallback(() => load().catch(() => undefined), [load]);
 
   useEffect(() => {
     void reload();
@@ -351,10 +378,11 @@ export default function FilesPage({ forceShared = false }: Props) {
     setSearchLoading(true);
     void searchDrive(q)
       .then((res) => {
-        if (!cancelled) setSearchResult(res);
+        if (!cancelled) { setSearchResult(res); setSearchFailure(0); }
       })
       .catch(() => {
-        /* surfaceError already toasted */
+        // Never "no results" for a search that did not run: the failure shows in place with a retry.
+        if (!cancelled) setSearchFailure((n) => n + 1);
       })
       .finally(() => {
         if (!cancelled) setSearchLoading(false);
@@ -362,7 +390,7 @@ export default function FilesPage({ forceShared = false }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [searchQuery]);
+  }, [searchQuery, searchRetry]);
 
   // ─── Permission helpers ───────────────────────────────────────────────
 
@@ -439,7 +467,6 @@ export default function FilesPage({ forceShared = false }: Props) {
     | { kind: 'bulk' }
     | null
   >(null);
-  const [confirmBusy, setConfirmBusy] = useState(false);
 
   const onDeleteFile = (f: FileRow) => setConfirmAction({ kind: 'file', file: f });
   const onDeleteFolder = (folder: FolderRow) => setConfirmAction({ kind: 'folder', folder });
@@ -450,8 +477,8 @@ export default function FilesPage({ forceShared = false }: Props) {
       addToast(t('toast.deleted'), 'success');
       setPreviewFile(null);
       await reload();
-    } catch {
-      // surfaceError already toasted
+    } catch (reason) {
+      throw reason; // shown in the confirmation, which stays open with a retry
     }
   };
   const doDeleteFolder = async (folder: FolderRow) => {
@@ -459,8 +486,8 @@ export default function FilesPage({ forceShared = false }: Props) {
       const { files: removedFiles } = await deleteFolder(folder.id);
       addToast(t('files.delete.folder_done', { count: removedFiles }), 'success');
       await reload();
-    } catch {
-      /* surfaced */
+    } catch (reason) {
+      throw reason; // shown in the confirmation, which stays open with a retry
     }
   };
   const onRenameStart = (folder: FolderRow) => {
@@ -728,61 +755,45 @@ export default function FilesPage({ forceShared = false }: Props) {
   // ─── Render ──────────────────────────────────────────────────────────
   return (
     <div className="p-6 max-w-(--breakpoint-2xl) mx-auto">
-      {/* Header */}
-      <div className="flex items-start justify-between flex-wrap gap-4 mb-6">
-        <div>
-          <h1 className="text-2xl font-bold text-charcoal mb-3">{t('files.title')}</h1>
-          <FilesTabs />
-        </div>
-        <div className="flex items-center gap-2">
-          {uploadEnabled && (
-            <>
-              <button
-                onClick={() => setNewDocOpen(true)}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-sand/40 text-charcoal hover:bg-cream font-bold text-sm transition-colors"
-              >
-                <FilePlus size={16} />
-                {t('files.new_doc.button')}
-              </button>
-              {/* B9: folder creation is frozen at the database, and uploading a folder creates
-                  folders, so that button is gone too (docs/library.md). Existing folders stay
-                  browsable. */}
-              <button
-                onClick={() => window.dispatchEvent(new Event('files:open-picker'))}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-copper text-white hover:bg-terracotta font-bold text-sm transition-colors shadow-xs shadow-copper/20"
-              >
-                <Upload size={16} />
-                {t('files.upload.button')}
-              </button>
-            </>
-          )}
-        </div>
-      </div>
+      <PageTop
+        phone={narrow}
+        title={t('files.title')}
+        action={uploadEnabled ? (
+          <div className="flex items-center gap-2 flex-wrap">
+            <Button tone="secondary" icon={<FilePlus aria-hidden />} onClick={() => setNewDocOpen(true)}>
+              {t('files.new_doc.button')}
+            </Button>
+            {/* B9: folder creation is frozen at the database, and uploading a folder creates
+                folders, so that button is gone too (docs/library.md). Existing folders stay
+                browsable. */}
+            <Button icon={<Upload aria-hidden />} onClick={() => window.dispatchEvent(new Event('files:open-picker'))}>
+              {t('files.upload.button')}
+            </Button>
+          </div>
+        ) : undefined}
+      />
+      <div className="mb-4"><FilesTabs /></div>
 
-      {/* Global search */}
-      <div className="mb-4">
-        <div className="relative max-w-lg">
-          <Search
-            size={16}
-            className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40 pointer-events-none"
-          />
-          <input aria-label={t('files.search.placeholder')}
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            placeholder={t('files.search.placeholder')}
-            dir="auto"
-            className="w-full ps-9 pe-9 py-2.5 rounded-xl bg-white border border-sand/40 text-sm text-charcoal placeholder-charcoal/40 focus:outline-hidden focus:ring-2 focus:ring-copper/30"
-          />
-          {searchInput && (
-            <button
-              onClick={() => setSearchInput('')}
-              aria-label={t('files.search.clear_aria')}
-              className="absolute top-1/2 -translate-y-1/2 inset-e-2 p-1 rounded-md text-charcoal/40 hover:text-charcoal hover:bg-cream"
-            >
-              <X size={15} />
-            </button>
-          )}
-        </div>
+      <div className="mb-4" data-files-controls>
+        <ListControls
+          views={[]}
+          activeView=""
+          onViewChange={() => undefined}
+          search={searchInput}
+          onSearchChange={setSearchInput}
+          searchLabel={t('files.search.placeholder')}
+          searchPlaceholder={t('files.search.placeholder')}
+          quickFilters={[
+            { key: 'folders', label: isAr ? 'مجلدات' : 'Folders' },
+            { key: 'image', label: isAr ? 'صور' : 'Images' },
+            { key: 'pdf', label: 'PDF' },
+            { key: 'video', label: isAr ? 'فيديو' : 'Videos' },
+          ]}
+          activeFilters={kindFilters}
+          onActiveFiltersChange={setKindFilters}
+          resultCount={displayFolders.length + displayFiles.length}
+          onClearFilters={() => { setSearchInput(''); setKindFilters([]); }}
+        />
       </div>
 
       {/* Breadcrumb (folder view only, hidden while searching) */}
@@ -803,13 +814,9 @@ export default function FilesPage({ forceShared = false }: Props) {
             <Archive size={14} className="text-copper shrink-0" aria-hidden />
             {t('files.legacy.banner', { name: currentFolderName })}
           </p>
-          <button
-            type="button"
-            onClick={() => navigate(`/files${equivalentViewSearch(currentFolderName)}`)}
-            className="px-3 py-1.5 rounded-lg bg-copper text-white text-xs font-bold hover:bg-terracotta whitespace-nowrap"
-          >
+          <Button tone="secondary" onClick={() => navigate(`/files${equivalentViewSearch(currentFolderName)}`)}>
             {t('files.legacy.open_view')}
-          </button>
+          </Button>
         </div>
       )}
 
@@ -828,13 +835,25 @@ export default function FilesPage({ forceShared = false }: Props) {
       />
 
       {/* Content */}
-      {(searchActive ? searchLoading : loading) ? (
-        <div className="py-20 flex justify-center">
-          <Loader2 size={28} className="animate-spin text-copper" />
-        </div>
+      {searchActive && searchFailure > 0 && !searchLoading ? (
+        <FailedState
+          attempt={searchFailure}
+          message={isAr ? 'تعذّر البحث في الملفات. لم يتغير شيء. أعد المحاولة.' : 'The search did not run. Nothing changed. Try again.'}
+          onRetry={() => setSearchRetry((n) => n + 1)}
+        />
+      ) : !searchActive && loadFailure > 0 ? (
+        <FailedState
+          attempt={loadFailure}
+          message={isAr
+            ? 'تعذّر تحميل الملفات. لم يتغير شيء في ملفاتك. أعد المحاولة.'
+            : 'The files could not be loaded. Nothing in your files changed. Try again.'}
+          onRetry={load}
+        />
+      ) : (searchActive ? searchLoading : loading) && displayFolders.length === 0 && displayFiles.length === 0 ? (
+        <LoadingShapes variant="cards" label={isAr ? 'جارٍ تحميل الملفات' : 'Loading files'} />
       ) : displayFolders.length === 0 && displayFiles.length === 0 ? (
-        searchActive ? (
-          <SearchEmpty query={searchQuery} />
+        searchActive || kindFilters.length > 0 ? (
+          null /* ListControls already says there are no results and offers to clear the filters. */
         ) : (
           <EmptyState view={view} onUpload={() => window.dispatchEvent(new Event('files:open-picker'))} uploadEnabled={uploadEnabled} />
         )
@@ -947,9 +966,8 @@ export default function FilesPage({ forceShared = false }: Props) {
       <UploadDropzone folderId={currentFolderId} enabled={uploadEnabled} onUploaded={onUploaded} />
 
       {/* Modals */}
-      <ConfirmModal
+      <ConfirmAction
         open={!!confirmAction}
-        busy={confirmBusy}
         title={
           confirmAction?.kind === 'folder'
             ? t('files.delete.folder_title')
@@ -957,29 +975,21 @@ export default function FilesPage({ forceShared = false }: Props) {
             ? t('files.bulk.delete_title')
             : t('files.delete.file_title')
         }
-        message={
+        consequence={
           confirmAction?.kind === 'folder'
             ? t('files.delete.folder_message', { name: confirmAction.folder.name })
             : confirmAction?.kind === 'bulk'
             ? t('files.bulk.delete_message', { count: deletableSelected.total })
             : t('files.delete.file_message', { name: confirmAction?.kind === 'file' ? confirmAction.file.original_name : '' })
         }
-        confirmLabel={t('files.actions.delete')}
-        cancelLabel={t('common.cancel')}
+        actionLabel={t('files.actions.delete')}
         onClose={() => setConfirmAction(null)}
-        onConfirm={() => {
+        onConfirm={async () => {
           if (!confirmAction) return;
-          setConfirmBusy(true);
-          const run =
-            confirmAction.kind === 'file'
-              ? doDeleteFile(confirmAction.file)
-              : confirmAction.kind === 'folder'
-              ? doDeleteFolder(confirmAction.folder)
-              : doBulkDelete();
-          void run.finally(() => {
-            setConfirmBusy(false);
-            setConfirmAction(null);
-          });
+          // A refused delete keeps this dialog open with its failure and a retry (the helpers rethrow).
+          if (confirmAction.kind === 'file') await doDeleteFile(confirmAction.file);
+          else if (confirmAction.kind === 'folder') await doDeleteFolder(confirmAction.folder);
+          else await doBulkDelete();
         }}
       />
       <NewDocumentModal
@@ -1078,34 +1088,10 @@ function EmptyState({ view, uploadEnabled, onUpload }: EmptyProps) {
       ? t('files.empty.folder')
       : t('files.empty.my_files');
   return (
-    <div className="py-20 flex flex-col items-center justify-center text-center">
-      <div className="w-20 h-20 rounded-3xl bg-cream flex items-center justify-center mb-4">
-        <Upload size={32} className="text-copper" />
-      </div>
-      <p className="text-charcoal/60 max-w-md mb-5">{message}</p>
-      {uploadEnabled && (
-        <button
-          onClick={onUpload}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-copper text-white hover:bg-terracotta font-bold text-sm transition-colors"
-        >
-          <Upload size={16} />
-          {t('files.upload.button')}
-        </button>
-      )}
-    </div>
-  );
-}
-
-/** Shown when a search returns nothing. */
-function SearchEmpty({ query }: { query: string }) {
-  const { t } = useTranslation();
-  return (
-    <div className="py-20 flex flex-col items-center justify-center text-center">
-      <div className="w-20 h-20 rounded-3xl bg-cream flex items-center justify-center mb-4">
-        <Search size={32} className="text-copper" />
-      </div>
-      <p className="text-charcoal/60 max-w-md">{t('files.search.empty', { query })}</p>
-    </div>
+    <StandardEmpty
+      message={message}
+      action={uploadEnabled ? { label: t('files.upload.button'), onClick: onUpload, icon: <Upload aria-hidden /> } : undefined}
+    />
   );
 }
 

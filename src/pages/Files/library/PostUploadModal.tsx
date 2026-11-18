@@ -20,10 +20,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AiMark } from './AiMark';
 import {
-  AlertTriangle, Link2, Loader2, Pencil, RotateCcw, Search, Sparkles, X,
+  Link2, Loader2, Pencil, RotateCcw, Search, Sparkles, X,
 } from 'lucide-react';
-import Modal from '@/components/ui/Modal';
-import Button from '@/components/ui/Button';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { useAppStore } from '@/stores/appStore';
 import { bulkLinkToRecord, bulkUpdateMetadata, type BulkPatch } from '@/lib/files/bulkEdit';
 import {
@@ -74,6 +74,7 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
   const [recordQuery, setRecordQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorAttempt, setErrorAttempt] = useState(0);
   // Only the four secondary axes live here; the primary "Document Type" is its
   // own `primaryCat` state. `primary_category:''` keeps the record exhaustive
   // (it is never rendered or set from this object).
@@ -353,6 +354,7 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
       onApplied();
     } catch (e) {
       setError(errorText(e));
+      setErrorAttempt((n) => n + 1);
     } finally {
       setBusy(false);
     }
@@ -363,14 +365,24 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
   const editingFile = editing ? files.find((f) => f.id === editing) : null;
 
   return (
-    <Modal open onClose={busy ? () => {} : onDismiss} maxWidth="max-w-2xl">
-      <div className="p-5 space-y-4" data-no-marquee>
-        <div className="flex items-center gap-2">
-          <Sparkles size={16} className="text-copper" aria-hidden />
-          <h2 className="text-base font-bold text-charcoal">
-            {t('files.post_upload.title', { count: files.length })}
-          </h2>
-        </div>
+    <>
+    <Overlay
+      open
+      onClose={onDismiss}
+      closeBlocked={busy}
+      size="wide"
+      title={t('files.post_upload.title', { count: files.length })}
+      primary={{
+        label: t('common.save'),
+        onClick: () => void apply(),
+        busy,
+        disabledReason: nothingToDo
+          ? (isAr ? 'اختر تصنيفاً أو وسماً أو سجلاً أولاً، أو تخطَّ هذه الخطوة.' : 'Choose a type, a tag or a record first, or skip this step.')
+          : undefined,
+      }}
+      secondary={{ label: t('files.post_upload.skip'), onClick: onDismiss, disabledReason: busy ? (isAr ? 'جارٍ الحفظ' : 'Saving') : undefined }}
+    >
+      <div className="space-y-4" data-no-marquee>
 
         {/* AI progress — the enrichment runs in the background; show it working. */}
         {enrichable.length > 0 && (
@@ -612,24 +624,13 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
         </div>
 
         {error && (
-          <p className="flex items-start gap-2 text-xs text-(--standard-danger)" role="alert">
-            <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden />
-            <span>{error}</span>
-          </p>
+          <FailureBanner message={error} attempt={errorAttempt} onRetry={() => apply()} onClose={() => setError(null)} />
         )}
 
         <p className="text-[11px] text-charcoal/45">{t('files.post_upload.skip_hint')}</p>
 
-        <div className="flex items-center justify-end gap-2 pt-1">
-          <Button variant="secondary" className="px-3! py-2! text-xs" onClick={onDismiss} disabled={busy}>
-            {t('files.post_upload.skip')}
-          </Button>
-          <Button className="px-3! py-2! text-xs" onClick={() => void apply()} disabled={busy || nothingToDo}>
-            {busy && <Loader2 size={13} className="animate-spin" aria-hidden />}
-            {t('common.save')}
-          </Button>
-        </div>
       </div>
+    </Overlay>
 
       {/* #4 the full previewer, over the dialog. Read-only from here. */}
       <FilePreviewModal
@@ -642,6 +643,6 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
         onPermissions={() => {}}
         onDelete={() => {}}
       />
-    </Modal>
+    </>
   );
 }

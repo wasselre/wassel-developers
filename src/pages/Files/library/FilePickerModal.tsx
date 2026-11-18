@@ -11,8 +11,10 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BadgeCheck, Loader2, Search, ShieldAlert, ShieldCheck, Upload, X } from 'lucide-react';
-import Modal from '@/components/ui/Modal';
+import { BadgeCheck, Search, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { EmptyState, LoadingShapes } from '@/components/ui/standard/States';
 import type { BusinessFileRow, FileDocumentTypeRow, FileRow, LibraryFilters } from '@/types';
 import type { AspectFamily } from '@/types/files';
 import { errorText, listDocumentTypes, rightsBadgeFor, searchBusinessFiles } from '@/lib/files/library';
@@ -118,6 +120,9 @@ export default function FilePickerModal({
   const [types, setTypes] = useState<FileDocumentTypeRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorAttempt, setErrorAttempt] = useState(0);
+  /** A failed list can be loaded again; a failed upload is chosen again with the main button. */
+  const [listFailed, setListFailed] = useState(false);
   const [uploading, setUploading] = useState(false);
   /** Just-uploaded files — while set, the real Files PostUploadModal shows in
    *  place of the grid (AI + metadata), exactly like the Files library. */
@@ -159,7 +164,7 @@ export default function FilePickerModal({
     const id = window.setTimeout(() => {
       searchBusinessFiles({ q, sort: 'created_desc', pageSize: 48, filters: mergedFilters })
         .then((r) => { if (my === seq.current) { setRows(r.rows ?? []); } })
-        .catch((e) => { if (my === seq.current) setError(errorText(e)); })
+        .catch((e) => { if (my === seq.current) { setError(errorText(e)); setListFailed(true); setErrorAttempt((n) => n + 1); } })
         .finally(() => { if (my === seq.current) setLoading(false); });
     }, DEBOUNCE_MS);
     return () => window.clearTimeout(id);
@@ -190,7 +195,7 @@ export default function FilePickerModal({
     try {
       for (const f of files) {
         try { rowsUp.push(await uploadFile(f, { modelId: uploadModelId, recordId: uploadRecordId })); }
-        catch (e) { setError(errorText(e)); }
+        catch (e) { setError(errorText(e)); setListFailed(false); setErrorAttempt((n) => n + 1); }
       }
       if (rowsUp.length > 0) setUploaded(rowsUp);
     } finally {
@@ -229,18 +234,17 @@ export default function FilePickerModal({
   const field = 'w-full px-3 py-2 rounded-lg bg-white border border-sand/40 text-sm text-charcoal focus:outline-hidden focus:ring-2 focus:ring-copper/30';
 
   return (
-    <Modal open={open} onClose={uploading ? () => {} : onClose} maxWidth="max-w-4xl">
-      <div className="p-5 space-y-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="text-base font-bold text-charcoal">{heading}</h2>
-            <p className="mt-0.5 text-xs text-charcoal/50">{subtitle}</p>
-          </div>
-          <button type="button" onClick={onClose} disabled={uploading} aria-label={t('common.close')}
-                  className="p-1.5 rounded-lg text-charcoal/40 hover:text-charcoal hover:bg-cream disabled:opacity-40">
-            <X size={16} aria-hidden />
-          </button>
-        </div>
+    <Overlay
+      open={open}
+      onClose={onClose}
+      closeBlocked={uploading}
+      size="wide"
+      title={heading}
+      // Picking a tile chooses it; adding a new file is the one main action here.
+      primary={{ label: t('files.picker.upload'), onClick: () => fileInput.current?.click(), busy: uploading }}
+    >
+      <div className="space-y-4">
+        <p className="text-sm text-(--standard-earth)">{subtitle}</p>
 
         <input aria-label={t('files.picker.upload')} ref={fileInput} type="file" multiple className="hidden"
                onChange={(e) => { void onUpload(e.target.files); e.currentTarget.value = ''; }} />
@@ -250,22 +254,18 @@ export default function FilePickerModal({
             <input aria-label={t('files.picker.search')} className={`${field} ps-9`} dir="auto" autoFocus value={q}
                    placeholder={t('files.picker.search')} onChange={(e) => setQ(e.target.value)} />
           </div>
-          <button type="button" disabled={uploading} onClick={() => fileInput.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-copper text-white text-sm font-bold hover:bg-terracotta disabled:opacity-50 whitespace-nowrap">
-            {uploading ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <Upload size={15} aria-hidden />}
-            {t('files.picker.upload')}
-          </button>
         </div>
 
         {error && (
-          <div className="p-3 rounded-lg bg-(--standard-danger)/5 border border-(--standard-danger)/25 text-xs text-(--standard-danger)" role="alert">{error}</div>
+          <FailureBanner message={error} attempt={errorAttempt} onClose={() => setError(null)}
+            onRetry={listFailed ? () => { setError(null); setReloadKey((k) => k + 1); } : undefined} />
         )}
 
         <div className="min-h-64 max-h-[60vh] overflow-auto">
           {loading && rows.length === 0 ? (
-            <div className="py-16 flex justify-center"><Loader2 size={26} className="animate-spin text-copper" aria-hidden /></div>
+            <LoadingShapes variant="cards" label={t('files.picker.title')} />
           ) : empty ? (
-            <p className="py-16 text-center text-sm text-charcoal/45">{t('files.picker.empty')}</p>
+            <EmptyState message={t('files.picker.empty')} />
           ) : (
             <div className={`grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 ${loading ? 'opacity-60' : ''}`}>
               {rows.map((f) => (
@@ -288,6 +288,6 @@ export default function FilePickerModal({
           )}
         </div>
       </div>
-    </Modal>
+    </Overlay>
   );
 }

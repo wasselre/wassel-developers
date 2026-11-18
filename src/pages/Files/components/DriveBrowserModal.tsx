@@ -31,7 +31,7 @@ import {
 import { formatBytes, kindAccent, kindIcon } from '@/lib/files/format';
 import { useAppStore } from '@/stores/appStore';
 import type { AttachmentRef, FileRow, FolderRow } from '@/types';
-import ConfirmModal from '@/components/ui/ConfirmModal';
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
 import FilePreviewModal from './FilePreviewModal';
 import TileMenu from './TileMenu';
 
@@ -333,7 +333,6 @@ export default function DriveBrowserModal({
   const [confirmTarget, setConfirmTarget] = useState<
     { kind: 'file'; file: FileRow } | { kind: 'folder'; folder: FolderRow } | null
   >(null);
-  const [confirmBusy, setConfirmBusy] = useState(false);
 
   const handleDeleteFile = (f: FileRow) => setConfirmTarget({ kind: 'file', file: f });
   const handleDeleteFolder = (folder: FolderRow) => setConfirmTarget({ kind: 'folder', folder });
@@ -350,8 +349,8 @@ export default function DriveBrowserModal({
       });
       // If we were previewing it, close the preview.
       setPreviewFile((cur) => (cur?.id === f.id ? null : cur));
-    } catch {
-      /* surfaced by client */
+    } catch (reason) {
+      throw reason; // shown in the confirmation, which stays open with a retry
     }
   };
 
@@ -365,8 +364,8 @@ export default function DriveBrowserModal({
         next.delete(folder.id);
         return next;
       });
-    } catch {
-      /* surfaced by client */
+    } catch (reason) {
+      throw reason; // shown in the confirmation, which stays open with a retry
     }
   };
 
@@ -534,29 +533,22 @@ export default function DriveBrowserModal({
           setPreviewFile(updated);
         }}
       />
-      <ConfirmModal
+      <ConfirmAction
         open={!!confirmTarget}
-        busy={confirmBusy}
         title={confirmTarget?.kind === 'folder' ? t('files.delete.folder_title') : t('files.delete.file_title')}
-        message={
+        consequence={
           confirmTarget?.kind === 'folder'
             ? t('files.delete.folder_message', { name: confirmTarget.folder.name })
             : t('files.delete.file_message', {
                 name: confirmTarget?.kind === 'file' ? confirmTarget.file.original_name : '',
               })
         }
-        confirmLabel={t('files.actions.delete')}
-        cancelLabel={t('common.cancel')}
+        actionLabel={t('files.actions.delete')}
         onClose={() => setConfirmTarget(null)}
-        onConfirm={() => {
+        onConfirm={async () => {
           if (!confirmTarget) return;
-          setConfirmBusy(true);
-          const run =
-            confirmTarget.kind === 'file' ? doDeleteFile(confirmTarget.file) : doDeleteFolder(confirmTarget.folder);
-          void run.finally(() => {
-            setConfirmBusy(false);
-            setConfirmTarget(null);
-          });
+          if (confirmTarget.kind === 'file') await doDeleteFile(confirmTarget.file);
+          else await doDeleteFolder(confirmTarget.folder);
         }}
       />
     </>

@@ -231,7 +231,7 @@ function MenuItem({ icon: Icon, label, onClick, danger, disabled }: MIProps) {
     <button
       onClick={onClick}
       disabled={disabled}
-      className={`w-full flex items-center gap-2 px-3 py-2 text-sm transition-colors ${
+      className={`w-full min-h-11 flex items-center gap-2 px-3 py-2 text-sm text-start focus-visible:outline-2 focus-visible:outline-(--standard-copper) focus:bg-(--standard-cream) transition-colors ${
         disabled
           ? 'text-charcoal/30 cursor-not-allowed'
           : danger

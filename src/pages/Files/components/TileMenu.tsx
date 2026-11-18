@@ -31,6 +31,10 @@ interface Props {
  * the dropdown showed. Portaling + fixed positioning means the menu always
  * floats in front, never cut off by an ancestor's overflow or stacking
  * context.
+ *
+ * It is a contextual action menu, not a dialog (SPEC P3): it names itself to assistive technology as a menu,
+ * focuses its first action on open, moves with the arrow keys, Home and End, and returns focus to the button
+ * that opened it on Escape or Tab. The trigger carries aria-haspopup and aria-expanded while it is open.
  */
 export default function TileMenu({ open, anchorRef, onClose, isAr, width = 192, children }: Props) {
   const menuRef = useRef<HTMLDivElement>(null);
@@ -66,6 +70,17 @@ export default function TileMenu({ open, anchorRef, onClose, isAr, width = 192, 
     setStyle({ position: 'fixed', top, left, width, visibility: 'visible' });
   }, [open, isAr, width]);
 
+  // Menu semantics for whatever actions the tile passes in, then focus the first one.
+  useEffect(() => {
+    const anchor = anchorRef.current;
+    anchor?.setAttribute('aria-haspopup', 'menu');
+    anchor?.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (!open) return;
+    const items = menuItems(menuRef.current);
+    items.forEach((item) => { item.setAttribute('role', 'menuitem'); item.tabIndex = -1; });
+    items[0]?.focus();
+  }, [open, anchorRef, children]);
+
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
@@ -76,7 +91,23 @@ export default function TileMenu({ open, anchorRef, onClose, isAr, width = 192, 
     };
     const onScrollOrResize = () => onClose();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' || e.key === 'Tab') {
+        if (e.key === 'Escape') e.preventDefault();
+        onClose();
+        anchorRef.current?.focus();
+        return;
+      }
+      const items = menuItems(menuRef.current);
+      const at = items.indexOf(document.activeElement as HTMLElement);
+      if (at < 0 || items.length === 0) return;
+      const next = e.key === 'ArrowDown' ? (at + 1) % items.length
+        : e.key === 'ArrowUp' ? (at - 1 + items.length) % items.length
+        : e.key === 'Home' ? 0
+        : e.key === 'End' ? items.length - 1
+        : -1;
+      if (next < 0) return;
+      e.preventDefault();
+      items[next]!.focus();
     };
     // Capture phase so we see the event even if a child stops propagation.
     document.addEventListener('mousedown', onDown, true);
@@ -96,14 +127,21 @@ export default function TileMenu({ open, anchorRef, onClose, isAr, width = 192, 
   return createPortal(
     <div
       ref={menuRef}
+      role="menu"
+      aria-label={anchorRef.current?.getAttribute('aria-label') ?? (isAr ? 'إجراءات' : 'Actions')}
       style={style}
       dir={isAr ? 'rtl' : 'ltr'}
       onClick={(e) => e.stopPropagation()}
       onMouseDown={(e) => e.stopPropagation()}
-      className="z-200 bg-white border border-sand/30 rounded-xl shadow-lg shadow-charcoal/10 py-1"
+      className="z-200 bg-white border border-(--standard-cream) rounded-xl shadow-lg py-1"
     >
       {children}
     </div>,
     document.body,
   );
+}
+
+function menuItems(menu: HTMLElement | null): HTMLElement[] {
+  if (!menu) return [];
+  return Array.from(menu.querySelectorAll<HTMLElement>('button:not([disabled]), a[href]'));
 }

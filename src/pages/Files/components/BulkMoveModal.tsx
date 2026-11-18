@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronRight, Folder, FolderRoot } from 'lucide-react';
 import { Overlay } from '@/components/ui/standard/Overlay';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { FailedState } from '@/components/ui/standard/States';
 import { listFolders, moveFile } from '@/lib/files/client';
 import type { FileRow, FolderRow } from '@/types';
 import { useAppStore } from '@/stores/appStore';
@@ -25,11 +27,22 @@ export default function BulkMoveModal({ files, open, onClose, onMoved }: Props) 
   const [allFolders, setAllFolders] = useState<FolderRow[]>([]);
   const [cursorId, setCursorId] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
+  /** Files already moved in this dialog: a retry moves only the rest, and closing refreshes the list. */
+  const moved = useRef(new Set<string>());
+  const [moveFailure, setMoveFailure] = useState<{ attempt: number; failed: number } | null>(null);
+  const [foldersFailure, setFoldersFailure] = useState(0);
+  const [foldersRetry, setFoldersRetry] = useState(0);
 
   useEffect(() => {
     if (!open) return;
+    moved.current = new Set();
+    setMoveFailure(null);
     // Default cursor: the folder the first file is in (matches MoveToFolderModal).
     setCursorId(files[0]?.folder_id ?? null);
+  }, [open, files]);
+
+  useEffect(() => {
+    if (!open) return;
     void (async () => {
       const roots = await listFolders(null);
       const seen = new Map<string, FolderRow>();
@@ -46,8 +59,14 @@ export default function BulkMoveModal({ files, open, onClose, onMoved }: Props) 
         });
       }
       setAllFolders(Array.from(seen.values()));
-    })();
-  }, [open, files]);
+      setFoldersFailure(0);
+    })().catch(() => setFoldersFailure((n) => n + 1));
+  }, [open, files, foldersRetry]);
+
+  const close = () => {
+    if (moved.current.size > 0) onMoved();
+    onClose();
+  };
 
   const visibleChildren = allFolders.filter((f) => f.parent_folder_id === cursorId);
   const cursor = allFolders.find((f) => f.id === cursorId) ?? null;
@@ -55,29 +74,26 @@ export default function BulkMoveModal({ files, open, onClose, onMoved }: Props) 
   const onPick = async () => {
     if (files.length === 0) return;
     setWorking(true);
-    let ok = 0;
     let failed = 0;
     for (const f of files) {
-      // Skip rows already in the target folder.
-      if ((f.folder_id ?? null) === cursorId) {
-        ok += 1;
-        continue;
-      }
+      // Skip rows already moved in this dialog or already in the target folder.
+      if (moved.current.has(f.id) || (f.folder_id ?? null) === cursorId) continue;
       try {
         await moveFile(f.id, cursorId);
-        ok += 1;
+        moved.current.add(f.id);
       } catch {
-        // moveFile already toasts via surfaceError; just count.
         failed += 1;
       }
     }
     setWorking(false);
-    addToast(
-      t('files.bulk.move_summary', { ok, total: files.length }),
-      failed === 0 ? 'success' : 'error',
-    );
-    onMoved();
-    onClose();
+    if (failed > 0) {
+      // A refusal keeps the dialog open: it says what did not move and the retry moves only those.
+      setMoveFailure((current) => ({ attempt: (current?.attempt ?? 0) + 1, failed }));
+      return;
+    }
+    addToast(t('files.bulk.move_summary', { ok: files.length, total: files.length }), 'success');
+    setMoveFailure(null);
+    close();
   };
 
   if (files.length === 0) return null;
@@ -89,12 +105,29 @@ export default function BulkMoveModal({ files, open, onClose, onMoved }: Props) 
   return (
     <Overlay
       open={open}
-      onClose={onClose}
+      onClose={close}
       closeBlocked={working}
       title={title}
       primary={{ label: t('files.move.button'), onClick: () => onPick(), busy: working }}
     >
       <div className="space-y-3">
+        {moveFailure && (
+          <FailureBanner
+            attempt={moveFailure.attempt}
+            message={isAr
+              ? `لم يُنقل ${moveFailure.failed} من ${files.length}. بقيت في مكانها. أعد المحاولة لنقلها وحدها.`
+              : `${moveFailure.failed} of ${files.length} could not be moved and stayed where they were. Try again to move only those.`}
+            onRetry={onPick}
+            onClose={() => setMoveFailure(null)}
+          />
+        )}
+        {foldersFailure > 0 && (
+          <FailedState
+            attempt={foldersFailure}
+            message={isAr ? 'تعذّر تحميل المجلدات. لم يُنقل شيء. أعد المحاولة.' : 'The folders could not be loaded. Nothing was moved. Try again.'}
+            onRetry={() => setFoldersRetry((n) => n + 1)}
+          />
+        )}
         <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-cream/60 text-sm">
           <FolderRoot size={16} className="text-copper" />
           <button

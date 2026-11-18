@@ -135,7 +135,7 @@ function MenuItem({ icon: Icon, label, onClick, danger }: MIProps) {
   return (
     <button
       onClick={onClick}
-      className={`w-full flex items-center gap-2 px-3 py-2 text-sm transition-colors ${
+      className={`w-full min-h-11 flex items-center gap-2 px-3 py-2 text-sm text-start focus-visible:outline-2 focus-visible:outline-(--standard-copper) focus:bg-(--standard-cream) transition-colors ${
         danger
           ? 'text-(--standard-danger) hover:bg-(--standard-danger-surface)'
           : 'text-charcoal/80 hover:bg-cream hover:text-charcoal'

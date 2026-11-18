@@ -92,6 +92,14 @@ describe('activation foundation real SQL', () => {
     expect(await scalar('select exists(select 1 from app_social_connections where id=$1)', [child])).toBe(true);
     expect(await scalar('select exists(select 1 from app_social_connections where id=$1)', [unrelated])).toBe(true);
   });
+  it('purges expired revoked identities even when every node has an eligible cyclic parent', async () => {
+    const first = await connection('x', 'expired-cycle-a', 31, 'expired-cycle-b');
+    const second = await connection('x', 'expired-cycle-b', 31, 'expired-cycle-a');
+    const names = (await query('select token_secret_name from app_social_connections where id=ANY($1::uuid[])', [[first, second]])).rows.map(row => row.token_secret_name);
+    await scalar('select app_private.social_connections_purge_revoked()');
+    expect(await scalar('select count(*)::int from app_social_connections where id=ANY($1::uuid[])', [[first, second]])).toBe(0);
+    expect(await scalar('select count(*)::int from vault.secrets where name=ANY($1::text[])', [names])).toBe(0);
+  });
   it('claims exclusively, rejects a stale worker finish and requires a fresh successful check', async () => {
     expect(await call('app_ads_monitor_ready', ['google_ads', '123'])).toBe(false);
     expect(await call('app_ads_monitor_claim', ['google_ads', '123', lease])).toBe(true);

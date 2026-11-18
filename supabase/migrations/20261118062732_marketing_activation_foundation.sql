@@ -160,12 +160,8 @@ BEGIN
       FROM public.app_social_connections c
      WHERE c.health = 'revoked' AND c.mode = 'client_owned'
        AND COALESCE(c.revoked_at, c.updated_at) < v_cutoff
-       -- An eligible parent handles its revoked child set once.
-       AND NOT EXISTS (
-         SELECT 1 FROM public.app_social_connections p
-          WHERE p.platform = c.platform AND p.external_id = c.parent_external_id
-            AND p.health = 'revoked' AND p.mode = 'client_owned'
-            AND COALESCE(p.revoked_at, p.updated_at) < v_cutoff)
+       -- Include every eligible node: a cyclic or orphaned parent relationship
+       -- must not make expired identities immortal. v_handled deduplicates families.
      ORDER BY c.id
   LOOP
     IF v_candidate.id = ANY(v_handled) THEN CONTINUE; END IF;

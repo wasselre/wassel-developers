@@ -41,9 +41,9 @@
     {
       "file": "district_boundaries.ndjson.gz",
       "rows": 4836,
-      "sha256": "376cec25ae4a2a0daa96c0484d3441eec74003af69e8843cef5836eb21761970",
-      "ndjson_sha256": "e76efad0f2343a8dd03ed456a1b11795305be99cf61827586061e78564dc4ba9",
-      "ndjson_bytes": 24487656
+      "sha256": "0bb42b0a496cc51f700d1d9f449e649ad137678706fd5dad533e81a39d131211",
+      "ndjson_sha256": "72fe9a176fe91ec8e173f13cfdf8110a9002af73af1e579915f08de33f5b3139",
+      "ndjson_bytes": 24391993
     },
     {
       "file": "district_aliases.ndjson.gz",
@@ -55,9 +55,9 @@
     {
       "file": "geo_boundaries.ndjson.gz",
       "rows": 5042,
-      "sha256": "c56a16b4b97d2dc8205b288c1d97956b759a8dd3e04f5ac40f740fe07be4fc51",
-      "ndjson_sha256": "5c2f4e376a21960a1fb9bdd7aa6219c3e59dfea452596a7acb2a98a152e81c0c",
-      "ndjson_bytes": 36675699
+      "sha256": "709e016d80bf8993571b5031c83ce04de901efc251ddfddbcca38e4a12c91a38",
+      "ndjson_sha256": "6530b002a1524702ecc67fec47a4ec6d121b99d110d4ecd45ed83999d14e40b0",
+      "ndjson_bytes": 36574525
     },
     {
       "file": "geo_zone_overrides.ndjson.gz",

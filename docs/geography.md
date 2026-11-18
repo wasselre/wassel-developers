@@ -21,7 +21,7 @@ exception to "never copy rows between companies" (AGENTS.md rule 3) and covers *
 geography: `regions`, `cities`, `districts` (with centroids), `city_metro_groups` (without its free-text
 note), `district_boundaries`, `district_aliases`, `geo_boundaries`, `geo_zone_overrides`, `geo_elements`,
 and the `countries` rows of `records` (that model only, geography keys only). Geometry is copied as GeoJSON
-with 6 decimals (about 11 cm). No clients,
+with 6 decimals (about 11 cm), topology-safe (below). No clients,
 projects, users, files or other business rows. People (`created_by_user_id`), timestamps, versions,
 `custom_data`, and `geo_elements.raw` / `notes` are not copied.
 
@@ -39,6 +39,37 @@ It reads only (each request `SET TRANSACTION READ ONLY` + one paged SELECT), wri
 table (rows and keys sorted, byte-identical on a rerun) and `manifest.json` (row counts, SHA-256 of each
 file and of its content), and stops if any kept value names the source system. The files are committed
 under `data/geography/` (a few MB compressed; the largest existing file in the repository is 3.5 MB).
+
+### Topology-safe precision, and the 106-shape correction (18 Nov)
+
+The first TEST load matched every count (33,759 rows), but rounding to 6 decimals had made 48
+`district_boundaries` and 58 `geo_boundaries` invalid on the target, while all of them are valid in the
+source. PostGIS documents this: `ST_AsGeoJSON` rounding can invalidate a shape, and `ST_ReducePrecision`
+gives valid output on the grid (a polygon may split into a MultiPolygon; one per table does).
+
+- The export now keeps the ordinary `ST_AsGeoJSON(geom, 6)` unchanged whenever it parses back valid, and
+  only otherwise writes `ST_AsGeoJSON(ST_ReducePrecision(geom, 0.000001), 6)` (all geometry columns,
+  `NULL` stays `NULL`). For a corrected district boundary only, `geometry_type` follows the corrected
+  type; the other `geometry_type` values that disagree with their shapes stay as the source has them.
+- The committed bundle is fixed from the source shapes, not by repairing the rounded ones: the 106
+  shapes are read once (read-only) with that expression, together with the source's `ST_IsValid` /
+  `ST_IsEmpty` for each, and applied locally, without network, by
+  `geography-export/repair-bundle-geometry.mjs`:
+
+  ```bash
+  node repair-bundle-geometry.mjs --dir <worktree>/data/geography --corrections <file.json>          # dry run
+  node repair-bundle-geometry.mjs --dir <worktree>/data/geography --corrections <file.json> --apply
+  ```
+
+  It checks the manifest (its SHA-256 must equal the one the corrections name), every file's hashes,
+  sizes and row counts, and accepts only existing ids of these two tables, once each, marked valid and
+  not empty. It replaces only `geom` (and that `geometry_type`), rewrites only those two files and
+  `manifest.json`, and keeps the format, `exported_on` and `source`. Its GeoJSON check is a shape check
+  only, not a topology proof.
+- Verification: the source query's valid/empty facts, then on TEST the load and PostGIS on the target:
+  0 invalid geometries in both tables, unchanged row counts, and a rerun of the load that writes nothing.
+
+Status: not accepted on TEST yet; three independent reviews are still pending.
 
 ### Where the data comes from, and its licences (owner: read this)
 

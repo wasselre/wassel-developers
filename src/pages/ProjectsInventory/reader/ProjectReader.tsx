@@ -26,6 +26,7 @@ import { takeFiles, type ReaderMode } from '@/lib/reader/handoff';
 import { forgetFile, forgetProjectFiles, keepFile, keptFile } from '@/lib/reader/localStore';
 import { combineReading, keepDecisions, resumePlan, rowFiles } from '@/lib/reader/resume';
 import { draftWriter } from '@/lib/reader/draftQueue';
+import { forgetPauses, notePauses, withPauses } from '@/lib/reader/pauseCheckpoint';
 import { readerText } from './readerText';
 import './reader.css';
 
@@ -69,6 +70,8 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
   const abort = useRef<AbortController | null>(null);
   /** The review as it stands now, for a reading's callbacks and handlers that outlive the render they came from. */
   const readRef = useRef<ReaderRow[]>([]);
+  /** Whose pauses this browser keeps: the signed-in person, so another account never inherits them. */
+  const person = (): string => useAppStore.getState().currentUserId ?? 'signed-out';
   const commitRead = (next: ReaderRow[]): void => { readRef.current = next; setRead(next); };
 
   const modelId = useMemo(() => models.find((m) => m.name === 'units')?.id ?? null, [models]);
@@ -97,7 +100,8 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
           readRef.current = draft.rows;
           setRead(draft.rows);
           // A reading interrupted by leaving the page comes back as stopped, never as still reading (release review r1, RV-3).
-          const restored = (draft.files ?? []).map((f) => (f.status === 'reading' || f.status === 'waiting' ? { ...f, status: 'stopped' as const } : f));
+          // A pause known in this browser outranks the server's older "reading" (its save may not have landed before a refresh).
+          const restored = withPauses(person(), projectId, (draft.files ?? []).map((f) => (f.status === 'reading' || f.status === 'waiting' ? { ...f, status: 'stopped' as const } : f)));
           setFiles(restored);
           setNotice(t.draftRestored);
           // A reading cut off by a refresh continues at once; one the hourly limit paused, once its time has come (owner, 17 Nov).
@@ -137,6 +141,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
     // Merged from the review as it stood when the reading began; the person's later corrections are laid back on top.
     const held = readRef.current;
     setMissing((m) => new Set([...m].filter((n) => !again.has(n))));
+    forgetPauses(person(), projectId, [...again]);
     const beforeFiles = files.filter((f) => !again.has(f.name));
     try {
       const result = await readFiles({
@@ -148,6 +153,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
           setFiles([...beforeFiles, ...p.files]);
           const nextRows = keepDecisions(combineReading(held, p.rows, again, resume), readRef.current);
           commitRead(nextRows);
+          notePauses(person(), projectId, p.files, p.stopped);
           if (p.stopped) setStopped(p.stopped);
           keepDraft([...beforeFiles, ...p.files], nextRows);
         },
@@ -156,6 +162,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
       setFiles([...beforeFiles, ...result.files]);
       const finalRows = keepDecisions(combineReading(held, result.rows, again, resume), readRef.current);
       commitRead(finalRows);
+      notePauses(person(), projectId, result.files, result.stopped);
       if (result.stopped) setStopped(result.stopped);
       keepDraft([...beforeFiles, ...result.files], finalRows, true);
     } catch (err) {
@@ -253,7 +260,7 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
       setFiles(filesAfter);
       commitRead(left);
       if (left.length) keepDraft(filesAfter, left, true);
-      else await drafts.clear();
+      else { forgetPauses(person(), projectId); await drafts.clear(); }
       setRuns(await listRuns(projectId));
     } catch (err) {
       fail(err);
@@ -426,10 +433,10 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
           if (!removing) return;
           const next = files.filter((x) => x !== removing);
           const rowsLeft = read.filter((r) => r.sources.row?.fileName !== removing.name);
-          setFiles(next); commitRead(rowsLeft); keepDraft(next, rowsLeft, true); void forgetFile(projectId, removing.name); setRemoving(null);
+          setFiles(next); commitRead(rowsLeft); keepDraft(next, rowsLeft, true); void forgetFile(projectId, removing.name); forgetPauses(person(), projectId, [removing.name]); setRemoving(null);
         }} />
       <ConfirmAction open={discardOpen} onClose={() => setDiscardOpen(false)} title={t.discard} consequence={t.discardConfirm} actionLabel={t.discard}
-        onConfirm={async () => { setNotice(null); commitRead([]); setFiles([]); setPictures(new Map()); await drafts.clear(); void forgetProjectFiles(projectId); setDiscardOpen(false); }} />
+        onConfirm={async () => { setNotice(null); commitRead([]); setFiles([]); setPictures(new Map()); forgetPauses(person(), projectId); await drafts.clear(); void forgetProjectFiles(projectId); setDiscardOpen(false); }} />
     </div>
   );
 }

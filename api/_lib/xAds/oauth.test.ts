@@ -22,13 +22,17 @@ describe('X Ads OAuth1',()=>{
       app_x_ads_request_consume:args=>{const saved=requests.get(String(args.p_nonce));if(!saved||saved.p_hash!==args.p_hash||saved.p_actor!==args.p_actor)return null;requests.delete(String(args.p_nonce));return saved.p_secret;},
       app_social_connection_upsert:()=>ACTOR,
     });
-    const fetch=vi.fn(async(_url:URL|RequestInfo)=>new Response('oauth_token=request-one&oauth_token_secret=synthetic-request-secret&oauth_callback_confirmed=true'));
+    const fetch=vi.fn(async(_url:URL|RequestInfo,_init?:RequestInit)=>new Response('oauth_token=request-one&oauth_token_secret=synthetic-request-secret&oauth_callback_confirmed=true'));
     const options={env,fetch:fetch as typeof globalThis.fetch,enabled:()=>true,permit:()=>true,module:async()=>({ok:true as const})};
     return {...f,requests,fetch,options};
   }
   async function begin(f:ReturnType<typeof fixture>){
     const url=await startXAdsAuth(f.db,ACTOR,ORIGIN,f.options);
-    expect(new URL(url).origin).toBe('https://api.x.com');
+    expect(new URL(url).origin).toBe('https://connect.wassel.re');
+    expect(new URL(url).pathname).toBe('/start/x_ads');
+    expect(new URL(url).searchParams.get('oauth_token')).toBe('request-one');
+    const requestHeader=new Headers(f.fetch.mock.calls[0]?.[1]?.headers).get('Authorization')!;
+    expect(decodeURIComponent(requestHeader)).toContain('oauth_callback="https://connect.wassel.re/callback/x_ads"');
     const args=f.calls.find(call=>call.table==='rpc:app_x_ads_request_store')!.value as Record<string,unknown>;
     const state=await createConnectState({origin:ORIGIN,platform:'x_ads',uid:ACTOR},env.APP_CONNECT_STATE_SECRET,Math.floor(Date.now()/1000),String(args.p_nonce));
     const callback=new URL('/api/connect/callback',ORIGIN);callback.searchParams.set('platform','x_ads');callback.searchParams.set('state',state);callback.searchParams.set('oauth_token','request-one');callback.searchParams.set('oauth_verifier','synthetic-verifier');

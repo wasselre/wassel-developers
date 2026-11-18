@@ -1177,7 +1177,9 @@ export const modulesConfig = {
         "/api/ads-fee-notice",
         "/api/tiktok-ads",
         "/api/snapchat-ads",
-        "/api/linkedin-ads"
+        "/api/linkedin-ads",
+        "/api/x-ads",
+        "/api/cron/ads"
       ],
       "permissionPrefixes": [
         {
@@ -1197,13 +1199,17 @@ export const modulesConfig = {
         "config/google-ads-wassel-pays.json",
         "config/ads-fee-notice.json",
         "config/tiktok-snapchat-ads.json",
-        "config/linkedin-ads-wassel-pays.json"
+        "config/linkedin-ads-wassel-pays.json",
+        "config/x-ads.json"
       ],
       "workerLanes": [
         "metaAdLoop",
         "refreshCycleLoop"
       ],
-      "cronJobs": []
+      "cronJobs": [
+        "app-ads-monitor",
+        "app-x-ads-request-purge"
+      ]
     },
     {
       "key": "recovery",

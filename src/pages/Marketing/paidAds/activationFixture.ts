@@ -13,25 +13,32 @@ function fixture(platform: string) {
       return { state: 'confirmed' };
     },
   };
-  return { campaigns, lifecycle, view: () => structuredClone(campaigns) };
+  function create(input: { campaign_id: string; lifetime_budget: number }) {
+    const existing = campaigns.find(row => row.campaign_id === input.campaign_id);
+    if (existing) return { state: 'confirmed' as const, external_id: existing.external_id };
+    const id = `synthetic-${platform}-${campaigns.length + 1}`;
+    campaigns.push({ campaign_id: input.campaign_id, external_id: id, name: 'حملة إضافية / Additional campaign', account_id: account.id, state: 'paused', lifetime_budget: input.lifetime_budget, currency: 'SAR', created_at: new Date().toISOString(), spend: 0, impressions: 0, clicks: 0, days_read: 0 });
+    return { state: 'confirmed' as const, external_id: id };
+  }
+  return { campaigns, lifecycle, create, view: () => structuredClone(campaigns) };
 }
 const t = fixture('tiktok'), s = fixture('snapchat'), x = fixture('x');
 const tiktok: TikTokAdsApi = {
   ...t.lifecycle, view: async () => ({ advertiser_auth_enabled: true, campaigns_enabled: true, advertisers: [account], campaigns: t.view(), turn_on: { available: true, reason: null } }),
   connectStart: async () => { throw new AdRouteRequestError(503, 'tiktok_not_configured'); },
   creative: async () => ({ identities: [{ id: 'identity', display_name: 'Synthetic identity', username: 'synthetic' }], videos: [{ id: 'video', name: 'Synthetic video', duration: 10 }] }),
-  create: async () => ({ state: 'confirmed', external_id: 'synthetic-tiktok' }), sync: async () => ({ days: 1 }),
+  create: async input => t.create(input), sync: async () => ({ days: 1 }),
 };
 const snapchat: SnapchatAdsApi = {
   ...s.lifecycle, view: async () => ({ login_connected: true, campaigns_enabled: true, accounts: [account], campaigns: s.view(), turn_on: { available: true, reason: null } }),
   available: async () => ({ accounts: [] }), addAccount: async () => ({ id: account.id, name: account.name, currency: 'SAR', test_account: false }),
   creative: async () => ({ media: [{ id: 'media', name: 'Synthetic video' }], profiles: [{ id: 'profile', display_name: 'Synthetic profile' }], profiles_readable: true }),
-  create: async () => ({ state: 'confirmed', external_id: 'synthetic-snapchat' }), sync: async () => ({ days: 1 }),
+  create: async input => s.create(input), sync: async () => ({ days: 1 }),
 };
 const xView = async () => ({ auth_enabled: true, campaigns_enabled: true, accounts: [account], campaigns: x.view(), turn_on: { available: true, reason: null } as const });
 const xApi: XAdsApi = {
   ...x.lifecycle, view: xView, connectStart: async () => { throw new AdRouteRequestError(503, 'x_ads_not_configured'); }, available: async () => ({ accounts: [] }), add: xView,
   creative: async () => ({ funding: [{ id: 'funding', name: 'Synthetic funding', currency: 'SAR' }], posts: [{ id: '1234567890123456789', text: 'منشور تجريبي / Synthetic existing post' }], locations: [{ id: 'sa', name: 'Saudi Arabia' }] }),
-  create: async () => ({ state: 'confirmed', external_id: 'synthetic-x' }), sync: async () => ({ days: 1 }),
+  create: async input => x.create(input), sync: async () => ({ days: 1 }),
 };
 export const activationFixture = { tiktok, snapchat, x: xApi };

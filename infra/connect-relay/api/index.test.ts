@@ -27,13 +27,59 @@ describe('Connect relay', () => {
 
   afterEach(() => vi.unstubAllEnvs());
 
-  it('forwards OAuth1 verifier only to the signed company and rejects ambiguous callbacks',async()=>{
-    const response=await connectRelayHandler(request(undefined,'x_ads','&oauth_token=synthetic-token&oauth_verifier=synthetic-verifier'));
-    expect(response.status).toBe(302);const destination=new URL(response.headers.get('Location')!);
-    expect(destination.origin).toBe('https://example.app.wassel.re');expect(destination.searchParams.get('platform')).toBe('x_ads');
-    expect(destination.searchParams.get('oauth_verifier')).toBe('synthetic-verifier');expect(destination.searchParams.has('code')).toBe(false);
-    for(const suffix of ['&oauth_token=x','&oauth_token=x&oauth_verifier=y&denied=x','&oauth_token=x&oauth_verifier=y&oauth_verifier=z','&oauth_token=x&oauth_verifier=y&redirect=https://evil.example'])expect((await connectRelayHandler(request(undefined,'x_ads',suffix))).status).toBe(400);
-    expect((await connectRelayHandler(request(undefined,'x_ads','&denied=synthetic-token'))).status).toBe(302);
+  async function xStart(token = 'synthetic-token', signed = state(undefined, 'x_ads')) {
+    return connectRelayHandler(new Request(`https://connect.wassel.re/start/x_ads?state=${encodeURIComponent(signed)}&oauth_token=${token}`));
+  }
+  async function xCallback(suffix: string, cookie?: string) {
+    return connectRelayHandler(new Request(`https://connect.wassel.re/callback/x_ads?${suffix}`, { headers: cookie ? { Cookie: cookie } : {} }));
+  }
+
+  it('uses a fixed OAuth1 callback and a secure token-specific browser state cookie', async () => {
+    const start = await xStart();
+    expect(start.status).toBe(302);
+    expect(new URL(start.headers.get('Location')!).origin).toBe('https://api.x.com');
+    const cookie = start.headers.get('Set-Cookie')!;
+    expect(cookie).toMatch(/^__Host-wassel-x-ads-[a-f0-9]{64}=/);
+    expect(cookie).toContain('Path=/; Secure; HttpOnly; SameSite=Lax');
+    expect(cookie).not.toContain('Domain=');
+    expect(cookie).toMatch(/Max-Age=[1-6][0-9]{0,2};/);
+    const response = await xCallback('oauth_token=synthetic-token&oauth_verifier=synthetic-verifier', cookie.split(';')[0]);
+    expect(response.status).toBe(302);
+    const destination = new URL(response.headers.get('Location')!);
+    expect(destination.origin).toBe('https://example.app.wassel.re');
+    expect(destination.searchParams.get('platform')).toBe('x_ads');
+    expect(destination.searchParams.get('state')).toBe(state(undefined, 'x_ads'));
+    expect(destination.searchParams.get('oauth_verifier')).toBe('synthetic-verifier');
+    expect(response.headers.get('Set-Cookie')).toContain('Max-Age=0');
+    expect(response.headers.get('Referrer-Policy')).toBe('no-referrer');
+  });
+
+  it('rejects missing, mismatched, duplicate, expired and forged OAuth1 cookie state', async () => {
+    const cookie = (await xStart()).headers.get('Set-Cookie')!.split(';')[0]!;
+    const suffix = 'oauth_token=synthetic-token&oauth_verifier=synthetic-verifier';
+    expect((await xCallback(suffix)).status).toBe(400);
+    expect((await xCallback(suffix.replace('synthetic-token', 'another-token'), cookie)).status).toBe(400);
+    expect((await xCallback(suffix, `${cookie}; ${cookie}`)).status).toBe(400);
+    const name = cookie.slice(0, cookie.indexOf('='));
+    for (const signed of [state(undefined, 'x_ads', 1), state('https://evil.example', 'x_ads'), `${state(undefined, 'x_ads')}.forged`, state(undefined, 'meta')]) {
+      expect((await xCallback(suffix, `${name}=${signed}`)).status).toBe(400);
+      expect((await xStart('synthetic-token', signed)).status).toBe(400);
+    }
+    for (const extra of ['&state=forged', '&denied=synthetic-token', '&oauth_verifier=duplicate', '&redirect=https://evil.example']) {
+      expect((await xCallback(`${suffix}${extra}`, cookie)).status).toBe(400);
+    }
+    expect((await xStart('synthetic-token&oauth_token=duplicate')).status).toBe(400);
+  });
+
+  it('keeps concurrent OAuth1 requests independent and returns denial to the signed company', async () => {
+    const first = (await xStart()).headers.get('Set-Cookie')!.split(';')[0]!;
+    const second = (await xStart('other-token')).headers.get('Set-Cookie')!.split(';')[0]!;
+    expect(first.split('=')[0]).not.toBe(second.split('=')[0]);
+    const denied = await xCallback('denied=synthetic-token', `${first}; ${second}`);
+    expect(denied.status).toBe(302);
+    expect(new URL(denied.headers.get('Location')!).searchParams.get('denied')).toBe('synthetic-token');
+    expect((await xCallback('oauth_token=other-token&oauth_verifier=other-verifier', `${first}; ${second}`)).status).toBe(302);
+    expect((await xCallback('denied=&oauth_token=other-token&oauth_verifier=other-verifier', second)).status).toBe(400);
   });
 
   it('forwards only TikTok advertiser auth_code, never code, for tiktok_ads (tiktok.md §3.2)', async () => {

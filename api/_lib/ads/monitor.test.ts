@@ -37,6 +37,11 @@ describe('scheduled spending protection', () => {
     expect(rpc).toHaveBeenCalledWith('app_ads_monitor_finish', expect.objectContaining({ p_platform: 'google_ads', p_error: 'account_check_failed' }));
     expect(rpc).toHaveBeenCalledWith('app_ads_monitor_finish', expect.objectContaining({ p_platform: 'linkedin', p_error: null }));
   });
+  it('does not persist an arbitrary provider secret that looks like a lowercase error identifier', async () => {
+    const {db,rpc}=database();
+    await runAdsMonitor(db,{enabled,checkAccount:async()=>{throw new Error('syntheticsecretvalue');}});
+    expect(rpc.mock.calls.filter(call=>call[0]==='app_ads_monitor_finish').every(call=>(call[1] as {p_error:string}).p_error==='account_check_failed')).toBe(true);
+  });
   it('does not check or complete a lease owned by another worker', async () => {
     const { db, rpc } = database({ claim: false });
     const checkAccount = vi.fn();

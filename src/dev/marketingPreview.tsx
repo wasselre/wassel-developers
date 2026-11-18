@@ -264,6 +264,7 @@ function Preview() {
   return (
     <>
       <div data-testid="preview-bar" style={{ display: 'flex', gap: 8, padding: 8, background: '#f3f3f3', flexWrap: 'wrap' }}>
+        {activation && <span>Simulated Ads · No live provider actions</span>}
         <button onClick={() => useAppStore.setState({ language: 'ar' })}>العربية</button>
         <button onClick={() => useAppStore.setState({ language: 'en' })}>English</button>
         <select aria-label="Role" value={role} onChange={(e) => setRole(e.target.value)}>{Object.keys(ROLES).map((r) => <option key={r}>{r}</option>)}</select>

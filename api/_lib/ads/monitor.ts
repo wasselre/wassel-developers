@@ -28,6 +28,8 @@ export interface MonitorOptions {
   checkAccount?: (db: SupabaseClient, target: MonitorTarget, signal: AbortSignal) => Promise<void>;
 }
 const ACTOR = 'ads-monitor';
+// Provider error text can contain credentials even when it happens to look like an identifier.
+const SAFE_MONITOR_ERRORS = new Set(['outside_pause_unconfirmed','account_read_failed','settlement_disabled','settlement_close_failed','stop_pause_unconfirmed','campaign_configuration_changed','billing_check_unconfirmed','account_monitor_not_available','hold_unavailable','account_timezone_unavailable']);
 
 async function pages(db: SupabaseClient, table: string, columns: string, filters: Record<string, string>, signal: AbortSignal) {
   const rows: Record<string, unknown>[] = [];
@@ -137,7 +139,7 @@ export async function runAdsMonitor(db: SupabaseClient, options: MonitorOptions 
       signal.throwIfAborted();
       checked++;
     } catch (error) {
-      failure = error instanceof Error && /^[a-z_]{1,80}$/.test(error.message) ? error.message : 'account_check_failed';
+      failure = error instanceof Error && SAFE_MONITOR_ERRORS.has(error.message) ? error.message : 'account_check_failed';
       failed++;
     }
     const finished = await db.rpc('app_ads_monitor_finish', { ...args, p_error: failure });

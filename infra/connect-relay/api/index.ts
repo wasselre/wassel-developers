@@ -35,22 +35,64 @@ export function relayOriginAllowed(origin: string, allowedOrigins = ''): boolean
   });
 }
 
+async function xStateCookieName(token: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+  const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  return `__Host-wassel-x-ads-${hash}`;
+}
+
+function xToken(url: URL): string | null {
+  const denied = url.searchParams.get('denied');
+  const token = url.searchParams.get('oauth_token');
+  const verifier = url.searchParams.get('oauth_verifier');
+  if (url.searchParams.has('denied') ? (!denied || url.searchParams.has('oauth_token') || url.searchParams.has('oauth_verifier')) : (!token || !verifier)) return null;
+  if ([denied, token, verifier].some(value => value && value.length > 2048)) return null;
+  return denied ?? token;
+}
+
 export async function connectRelayHandler(req: Request): Promise<Response> {
   if (req.method !== 'GET') return plainPage(405);
   if (process.env.APP_CONNECT_ENABLED !== 'true' || !process.env.APP_CONNECT_STATE_SECRET) return plainPage(503);
   try {
     const requestUrl = new URL(req.url);
+    if (requestUrl.pathname === '/start/x_ads') {
+      if ([...requestUrl.searchParams.keys()].some(key => !['state', 'oauth_token'].includes(key) || requestUrl.searchParams.getAll(key).length !== 1)) return plainPage(400);
+      const serialized = requestUrl.searchParams.get('state') ?? '';
+      const token = requestUrl.searchParams.get('oauth_token');
+      if (!token || token.length > 2048) return plainPage(400);
+      const state = await verifyRelayState(serialized, process.env.APP_CONNECT_STATE_SECRET, 'x_ads');
+      if (!relayOriginAllowed(state.origin, process.env.CONNECT_ALLOWED_ORIGINS ?? '')) return plainPage(400);
+      const authorization = new URL('https://api.x.com/oauth/authorize');
+      authorization.searchParams.set('oauth_token', token);
+      const ttl = Math.min(600, state.exp - Math.floor(Date.now() / 1000));
+      return new Response(null, { status: 302, headers: {
+        Location: authorization.href, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
+        'Set-Cookie': `${await xStateCookieName(token)}=${serialized}; Max-Age=${ttl}; Path=/; Secure; HttpOnly; SameSite=Lax`,
+      } });
+    }
     const match = /^\/callback\/([^/]+)$/.exec(requestUrl.pathname);
     if (!match || !isRelayPlatform(match[1])) return plainPage(404);
     const platform = match[1];
-    if (requestUrl.searchParams.getAll('state').length !== 1) return plainPage(400);
-    const serialized = requestUrl.searchParams.get('state') ?? '';
+    let serialized: string;
+    let xCookieName: string | undefined;
+    if (platform === 'x_ads') {
+      if ([...requestUrl.searchParams.keys()].some(key => !['oauth_token', 'oauth_verifier', 'denied'].includes(key) || requestUrl.searchParams.getAll(key).length !== 1)) return plainPage(400);
+      const token = xToken(requestUrl);
+      if (!token) return plainPage(400);
+      xCookieName = await xStateCookieName(token);
+      const cookies = (req.headers.get('Cookie') ?? '').split(';').map(value => value.trim()).filter(value => value.startsWith(`${xCookieName}=`));
+      if (cookies.length !== 1) return plainPage(400);
+      serialized = cookies[0]!.slice(xCookieName.length + 1);
+    } else {
+      if (requestUrl.searchParams.getAll('state').length !== 1) return plainPage(400);
+      serialized = requestUrl.searchParams.get('state') ?? '';
+    }
     const state = await verifyRelayState(serialized, process.env.APP_CONNECT_STATE_SECRET, platform);
     if (!relayOriginAllowed(state.origin, process.env.CONNECT_ALLOWED_ORIGINS ?? '')) return plainPage(400);
 
     if (platform === 'x_ads') {
       const keys=[...requestUrl.searchParams.keys()];
-      if(keys.some(key=>!['state','oauth_token','oauth_verifier','denied'].includes(key)||requestUrl.searchParams.getAll(key).length!==1))return plainPage(400);
+      if(keys.some(key=>!['oauth_token','oauth_verifier','denied'].includes(key)||requestUrl.searchParams.getAll(key).length!==1))return plainPage(400);
       const denied=requestUrl.searchParams.get('denied');
       const token=requestUrl.searchParams.get('oauth_token'),verifier=requestUrl.searchParams.get('oauth_verifier');
       if(denied ? (!denied||!!token||!!verifier) : (!token||!verifier))return plainPage(400);
@@ -59,7 +101,8 @@ export async function connectRelayHandler(req: Request): Promise<Response> {
       destination.searchParams.set('platform','x_ads');destination.searchParams.set('state',serialized);
       if(denied)destination.searchParams.set('denied',denied);
       else {destination.searchParams.set('oauth_token',token!);destination.searchParams.set('oauth_verifier',verifier!);}
-      return new Response(null,{status:302,headers:{Location:destination.href,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
+      return new Response(null,{status:302,headers:{Location:destination.href,'Cache-Control':'no-store','Referrer-Policy':'no-referrer',
+        'Set-Cookie':`${xCookieName}=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax`}});
     }
 
     // TikTok's advertiser redirect carries both `code` and `auth_code`; its docs say to exchange `auth_code`

@@ -25,13 +25,16 @@ export async function startXAdsAuth(db:SupabaseClient,actorId:string,origin:stri
   if(env.APP_CONNECT_ENABLED!=='true'||!env.APP_CONNECT_STATE_SECRET)throw new AdRouteError(503,'x_ads_not_configured');
   const state=await createConnectState({origin,platform:'x_ads',uid:actorId},env.APP_CONNECT_STATE_SECRET);
   const verified=await verifyConnectState(state,env.APP_CONNECT_STATE_SECRET,{origin,platform:'x_ads'});
-  const callback=new URL(xAdsRedirectUri());callback.searchParams.set('state',state);
+  // X registers a fixed callback URI. Carry company state through the relay's
+  // short-lived browser cookie instead of varying the provider callback query.
+  const callback=new URL(xAdsRedirectUri());
   const requested=await exchange(new URL('https://api.x.com/oauth/request_token'),xCredentials(env),{oauth_callback:callback.href},options);
   if(requested.get('oauth_callback_confirmed')!=='true')throw new AdRouteError(502,'x_ads_callback_not_confirmed');
   const token=requested.get('oauth_token')!;
   const stored=await db.rpc('app_x_ads_request_store',{p_nonce:verified.nonce,p_hash:await hash(token),p_actor:actorId,p_secret:requested.get('oauth_token_secret'),p_expires:new Date(verified.exp*1000).toISOString()});
   if(stored.error)throw new AdRouteError(503,'x_ads_request_unavailable');
-  const authorization=new URL('https://api.x.com/oauth/authorize');authorization.searchParams.set('oauth_token',token);
+  const authorization=new URL('/start/x_ads',callback.origin);
+  authorization.searchParams.set('state',state);authorization.searchParams.set('oauth_token',token);
   return authorization.href;
 }
 export function xAdsCallbackRedirect(origin:string,error?:string):Response{

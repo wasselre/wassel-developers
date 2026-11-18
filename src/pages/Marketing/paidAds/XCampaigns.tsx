@@ -7,8 +7,9 @@ import { adRouteErrorText } from '@/lib/adRoutes/errors';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
 import { Overlay } from '@/components/ui/standard/Overlay';
+import { TextField } from '@/components/ui/standard/Field';
+import { latinDigits } from '@/components/ui/standard/format';
 import { ErrorNotice,useStudio } from '../StudioWorkspace';
-import { Field } from '../StudioForms';
 import { AccountLines,accountLabel,NoCampaignsReason,PausedCampaignsTable,turnOnReason } from './PausedCampaigns';
 import { PlatformBilling } from './PlatformBilling';
 import FeeNotice from './FeeNotice';
@@ -80,7 +81,9 @@ function XCampaignForm({api,campaigns,accounts,onClose,onCreated}:{api:XAdsApi;c
     return()=>{disposed=true;};
   },[api,account]);
   async function create(){if(busy)return;setBusy(true);try{const result=await api.create({campaign_id:campaign,ad_account_id:account,funding_instrument_id:funding,tweet_id:post,location_id:location,lifetime_budget:Number(budget),daily_budget:Number(daily),start_date_time:`${start.replace('T',' ')}:00`,end_date_time:`${end.replace('T',' ')}:00`});await onCreated(result.state);}catch(cause){setError(cause);}finally{setBusy(false);}}
-  const ready=!!campaign&&!!account&&!!funding&&!!post&&!!location&&Number(budget)>0&&Number(daily)>0&&Number(daily)<=Number(budget)&&!!start&&!!end&&!loading;
+  const validMoney=(value:string)=>/^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(value)&&Number(value)>0&&Number(value)<=9999999.99;
+  const moneyInput=(value:string)=>latinDigits(value).replace(/\u066B/g,'.').replace(/[\u066C,]/g,'');
+  const ready=!!campaign&&!!account&&!!funding&&!!post&&!!location&&validMoney(budget)&&validMoney(daily)&&Number(daily)<=Number(budget)&&!!start&&!!end&&!loading;
   return <Overlay open title={s.text('حملة X جديدة','New X campaign')} onClose={onClose} size="wide" closeBlocked={busy}
     primary={{label:s.text('إنشاء حملة متوقفة','Create paused campaign'),onClick:()=>void create(),busy,disabledReason:!ready?s.text('أكمل تفاصيل الحملة المطلوبة.','Complete the required campaign details.'):undefined}}
     secondary={{label:s.text('إلغاء','Cancel'),onClick:onClose,initialFocus:true,disabledReason:busy?s.text('انتظر اكتمال الإنشاء.','Wait for creation to finish.'):undefined}}>
@@ -88,8 +91,8 @@ function XCampaignForm({api,campaigns,accounts,onClose,onCreated}:{api:XAdsApi;c
     <div className="pa-form-grid">
       <SearchPicker label={s.text('حملة وصل','Wassel campaign')} value={campaign} onChange={setCampaign} options={campaigns.map(row=>({value:row.id,label:row.name}))}/>
       <SearchPicker label={s.text('حساب إعلانات X','X ad account')} value={account} onChange={setAccount} options={accounts.map(row=>({value:row.id,label:accountLabel(row,accounts)}))}/>
-      <Field label={s.text('الميزانية الكاملة (ر.س)','Lifetime budget (SAR)')}><input aria-label={s.text('الميزانية الكاملة (ر.س)','Lifetime budget (SAR)')} type="number" value={budget} min="0.01" max="9999999.99" step="0.01" inputMode="decimal" onChange={event=>setBudget(event.target.value)}/></Field>
-      <Field label={s.text('الحد اليومي (ر.س)','Daily limit (SAR)')}><input aria-label={s.text('الحد اليومي (ر.س)','Daily limit (SAR)')} type="number" value={daily} min="0.01" max={budget||'9999999.99'} step="0.01" inputMode="decimal" onChange={event=>setDaily(event.target.value)}/></Field>
+      <TextField label={s.text('الميزانية الكاملة (ر.س)','Lifetime budget (SAR)')} value={budget} inputMode="decimal" dir="ltr" required onChange={value=>setBudget(moneyInput(value))}/>
+      <TextField label={s.text('الحد اليومي (ر.س)','Daily limit (SAR)')} value={daily} inputMode="decimal" dir="ltr" required onChange={value=>setDaily(moneyInput(value))}/>
       <DateTimePicker label={s.text('البداية (بتوقيت الرياض)','Start (Riyadh time)')} value={start} onChange={setStart} from="00:00" to="23:45" step={15}/>
       <DateTimePicker label={s.text('النهاية (بتوقيت الرياض)','End (Riyadh time)')} value={end} onChange={setEnd} from="00:00" to="23:45" step={15}/>
       {loading&&<p role="status">{s.text('جارٍ قراءة خيارات X…','Loading X choices…')}</p>}

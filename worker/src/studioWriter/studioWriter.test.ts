@@ -85,7 +85,7 @@ describe('the writer names no company', () => {
         "`${platformEn} charges Wassel for your ads. Wassel charges your wallet only the actual ${platformEn} cost.`",
         "'Before a campaign turns on, Wassel holds its full budget from your wallet.'",
         "`Wassel settles on ${platformEn}'s reported cost: each day it charges only actual spend.`",
-        "'Wassel becomes the payer for the whole Google Ads account. Campaigns outside Wassel are not allowed and are paused if found.'",
+        "`Wassel becomes the payer for the whole ${route === 'google_ads' ? 'Google Ads' : platformEn} account. Campaigns outside Wassel are not allowed and are paused if found.`",
         "`Before a campaign turns on, Wassel holds its full budget plus ${fee}% from your wallet.`",
         "`Wassel settles on ${platformEn}'s reported cost: each day it charges only actual spend plus ${fee}%.`",
         '"Amounts exclude VAT, which is added per Wassel\'s terms."',

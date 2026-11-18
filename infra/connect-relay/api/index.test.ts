@@ -48,7 +48,7 @@ describe('Connect relay', () => {
     const destination = new URL(response.headers.get('Location')!);
     expect(destination.origin).toBe('https://example.app.wassel.re');
     expect(destination.searchParams.get('platform')).toBe('x_ads');
-    expect(destination.searchParams.get('state')).toBe(state(undefined, 'x_ads'));
+    expect(destination.searchParams.get('state')).toBe(cookie.split(';')[0]!.split('=')[1]);
     expect(destination.searchParams.get('oauth_verifier')).toBe('synthetic-verifier');
     expect(response.headers.get('Set-Cookie')).toContain('Max-Age=0');
     expect(response.headers.get('Referrer-Policy')).toBe('no-referrer');

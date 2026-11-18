@@ -1,6 +1,6 @@
 # Connect relay
 
-A stateless Vercel Edge Function for the social and ad account OAuth return address. It verifies the company-signed state and redirects back to that company. It has no database, sets no cookies, and never logs the authorization code or state.
+A Vercel Edge Function for the social and ad account OAuth return address. It verifies the company-signed state and redirects back to that company. It has no database and never logs the authorization code or state. X Ads uses a short-lived browser cookie to return through its fixed OAuth1 callback URI; other providers carry state in the callback query.
 
 ## Required environment
 
@@ -12,13 +12,15 @@ Do not put platform client secrets on this relay. Token exchange happens only on
 
 ## Route
 
-Register this callback with each provider, replacing `<platform>` with `meta`, `tiktok`, `tiktok_ads`, `snapchat`, `google_ads`, `linkedin`, or `x`:
+Register this callback with each provider, replacing `<platform>` with `meta`, `tiktok`, `tiktok_ads`, `snapchat`, `google_ads`, `linkedin`, `x`, or `x_ads`:
 
 ```text
 https://connect.wassel.re/callback/<platform>
 ```
 
 TikTok Login Kit uses `tiktok`. The separate advertiser authorization uses `tiktok_ads` and forwards `auth_code` to the company callback. The company's advertiser sign-in switch must also be enabled before that flow can start.
+
+X Ads uses OAuth1 independently of organic X OAuth2. Register exactly `https://connect.wassel.re/callback/x_ads`, without a state query. The company first obtains a request token, then sends the browser through `/start/x_ads` with signed state and that token. The relay validates the signed company origin, sets a request-token-specific `__Host-` Secure/HttpOnly/SameSite=Lax cookie for at most ten minutes, and redirects only to X authorization. On return, the relay recovers state from that cookie, forwards the verifier or denial to the signed company, and expires the cookie. Missing or invalid cookies require restarting the connection. The company consumes its nonce/token/actor-bound Vault request secret only once. No provider token secret is stored in the browser or relay.
 
 `vercel.json` rewrites that path to the one function in `api/index.ts`. A valid return redirects to `<company origin>/api/connect/callback`. Invalid, expired, forged, cross-platform and unknown-origin states receive a static Arabic/English error page. Provider `error`, `error_reason` and `error_description` parameters are forwarded without logging them.
 

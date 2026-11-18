@@ -12,6 +12,7 @@ import {
   type GeoPolarity, type LocationItem,
 } from '@/lib/geo/locationItems';
 import { toEnglishDisplay } from '@/lib/geo/localizedName';
+import { districtSearchNames, elementSearchNames, makeMapSearchMatcher, type DistrictAliasNames } from '@/lib/geo/mapSearch';
 import MapDataAttribution from '@/components/map/MapDataAttribution';
 
 const isDistrictItem = (i: LocationItem): i is DistrictLocationItem => i.kind === 'district';
@@ -54,6 +55,18 @@ interface DistrictShape {
   name_en?: string | null;
   geojson: { type: string; coordinates: unknown };
 }
+
+/** Active aliases of the loaded city's districts, tied to the exact shapes
+ *  array they were loaded for (never used with another city's shapes). */
+interface LoadedDistrictAliases {
+  forShapes: DistrictShape[];
+  byId: Map<string, DistrictAliasNames[]>;
+}
+/** district_aliases paging: ids per `.in()` request, rows per page (Supabase's
+ *  1000-row cap) and a hard page bound per id chunk. */
+const ALIAS_ID_CHUNK = 100;
+const ALIAS_PAGE_SIZE = 1000;
+const ALIAS_MAX_PAGES = 10;
 
 /** One row of wassell_preview_geo_items — the compiled display geometry. */
 interface CompiledPreviewRow {
@@ -202,19 +215,6 @@ function pointInRing(lng: number, lat: number, ring: [number, number][]): boolea
 
 const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
 
-/** Forgiving text normalizer for search: lowercase, strip Arabic diacritics +
- *  tatweel, unify alef/ya/ta-marbuta variants, drop the leading "ال". So typing
- *  "نرجس" matches "النرجس" and "الرياض" matches "الریاض". */
-const normSearch = (s: string): string =>
-  (s || '')
-    .toLowerCase()
-    .replace(/[ً-ْـ]/g, '') // tashkeel + tatweel
-    .replace(/[أإآ]/g, 'ا')
-    .replace(/[ىي]/g, 'ي')
-    .replace(/ة/g, 'ه')
-    .replace(/^ال/, '')
-    .trim();
-
 export default function DistrictMapPicker({ cityId, items, onApply, onClose, isAr }: Props) {
   const L = (ar: string, en: string) => (isAr ? ar : en);
   const { isLoaded, loadError } = useJsApiLoader(getMapsLoaderOptions(isAr ? 'ar' : 'en'));
@@ -223,6 +223,7 @@ export default function DistrictMapPicker({ cityId, items, onApply, onClose, isA
   const [map, setMap] = useState<google.maps.Map | null>(null);
   const [rawShapes, setRawShapes] = useState<DistrictShape[] | null>(null);
   const [shapesError, setShapesError] = useState<string | null>(null);
+  const [aliases, setAliases] = useState<LoadedDistrictAliases | null>(null);
   // PERF: the hovered-district chip is written straight to the DOM instead of
   // going through React state. Panning drags the cursor across many districts,
   // and a state update per crossing re-rendered this whole component mid-drag.
@@ -277,6 +278,7 @@ export default function DistrictMapPicker({ cityId, items, onApply, onClose, isA
     let cancelled = false;
     setRawShapes(null);
     setShapesError(null);
+    setAliases(null);
     supabase
       .rpc('wassell_city_district_shapes', { p_city_id: cityId })
       .then(({ data, error }) => {
@@ -298,6 +300,60 @@ export default function DistrictMapPicker({ cityId, items, onApply, onClose, isA
     })) ?? rawShapes,
     [rawShapes, isAr],
   );
+
+  // District aliases for SEARCH only — loaded lazily for this city's shapes
+  // (never in the login payload). Bounded pagination per id chunk; any failure
+  // (including no geo.view access) just keeps search on the base names.
+  useEffect(() => {
+    const client = supabase;
+    if (!client || !rawShapes || rawShapes.length === 0) return;
+    let cancelled = false;
+    const forShapes = rawShapes;
+    const ids = [...new Set(forShapes.map((s) => s.district_id).filter(Boolean))];
+    void (async () => {
+      const byId = new Map<string, DistrictAliasNames[]>();
+      try {
+        for (let c = 0; c < ids.length; c += ALIAS_ID_CHUNK) {
+          const chunk = ids.slice(c, c + ALIAS_ID_CHUNK);
+          for (let page = 0; page < ALIAS_MAX_PAGES; page++) {
+            if (cancelled) return;
+            const from = page * ALIAS_PAGE_SIZE;
+            const { data, error } = await client
+              .from('district_aliases')
+              .select('district_record_id, alias_ar, alias_en')
+              .in('district_record_id', chunk)
+              .eq('is_active', true)
+              .order('district_record_id')
+              .order('alias_ar')
+              .order('alias_en')
+              .range(from, from + ALIAS_PAGE_SIZE - 1);
+            if (cancelled) return;
+            if (error) { console.warn('[DistrictMapPicker] district aliases load failed:', error.message); return; }
+            const rows = (data ?? []) as unknown as Array<{ district_record_id: string | null; alias_ar: string | null; alias_en: string | null }>;
+            for (const r of rows) {
+              if (!r.district_record_id || (!r.alias_ar && !r.alias_en)) continue;
+              const list = byId.get(r.district_record_id) ?? [];
+              list.push({ alias_ar: r.alias_ar, alias_en: r.alias_en });
+              byId.set(r.district_record_id, list);
+            }
+            if (rows.length < ALIAS_PAGE_SIZE) break;
+          }
+        }
+      } catch (e) {
+        if (!cancelled) console.warn('[DistrictMapPicker] district aliases load failed:', e);
+        return;
+      }
+      if (!cancelled) setAliases({ forShapes, byId });
+    })();
+    return () => { cancelled = true; };
+  }, [rawShapes]);
+
+  // Raw (unlocalized) shape rows by id — search matches their original names.
+  const rawShapeById = useMemo(() => {
+    const m = new Map<string, DistrictShape>();
+    for (const s of rawShapes ?? []) m.set(s.district_id, s);
+    return m;
+  }, [rawShapes]);
 
   // Names for the footer chips (id → name) from the loaded shapes.
   const nameById = useMemo(() => {
@@ -1296,31 +1352,30 @@ export default function DistrictMapPicker({ cityId, items, onApply, onClose, isA
     // ALL-WORDS matching, not one contiguous substring: real road names carry
     // words between the ones people type («طريق تركي» vs the official
     // «طريق الأمير تركي بن عبدالعزيز الأول»), so every query word just has to
-    // appear somewhere in the normalized name, in any order.
-    const tokens = normSearch(search).split(/\s+/).filter(Boolean);
-    if (!tokens.length) return [];
-    const hit = (name: string) => {
-      const n = normSearch(name);
-      return tokens.every((t) => n.includes(t));
-    };
+    // appear somewhere in the normalized name, in any order. Every name we hold
+    // (Arabic, English, displayed, district aliases) is searched whatever the UI
+    // language; the result still shows the localized display name.
+    const matches = makeMapSearchMatcher(search);
+    if (!matches) return [];
+    const liveAliases = aliases && aliases.forShapes === rawShapes ? aliases.byId : null;
     const nameOf = (l: LandmarkRow) => (isAr ? l.name_ar || l.display_name : l.name_en || l.display_name || l.name_ar) ?? '';
     const districtHits: SearchHit[] = (shapes ?? [])
-      .filter((s) => hit(s.name))
+      .filter((s) => matches(districtSearchNames(rawShapeById.get(s.district_id) ?? s, s.name, liveAliases?.get(s.district_id))))
       .slice(0, 8)
       .map((s) => ({ key: `d:${s.district_id}`, type: 'district', name: s.name, districtId: s.district_id }));
     const roadHits: SearchHit[] = roads
       .map((l) => ({ l, name: nameOf(l) }))
-      .filter(({ name }) => name && hit(name))
+      .filter(({ l, name }) => name && matches(elementSearchNames(l, name)))
       .slice(0, 6)
       .map(({ l, name }) => ({ key: `r:${l.external_id}`, type: 'road' as const, name, externalId: l.external_id, lat: l.latitude ?? undefined, lng: l.longitude ?? undefined }));
     const landmarkHits: SearchHit[] = landmarks
       .filter((l) => l.latitude != null && l.longitude != null)
       .map((l) => ({ l, name: nameOf(l) }))
-      .filter(({ name }) => name && hit(name))
+      .filter(({ l, name }) => name && matches(elementSearchNames(l, name)))
       .slice(0, 6)
       .map(({ l, name }) => ({ key: `l:${l.external_id}`, type: 'landmark' as const, name, lat: l.latitude!, lng: l.longitude! }));
     return [...districtHits, ...roadHits, ...landmarkHits];
-  }, [search, shapes, landmarks, roads, isAr]);
+  }, [search, shapes, rawShapes, rawShapeById, aliases, landmarks, roads, isAr]);
 
   const runSearchHit = (hit: SearchHit) => {
     if (hit.type === 'district' && hit.districtId) {

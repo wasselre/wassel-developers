@@ -1,5 +1,7 @@
 {
   "wrappedEntryPoints": [
+    "api/cron/ads.ts",
+    "api/x-ads.ts",
     "api/connect/start.ts",
     "api/connect/callback.ts",
     "api/connect/disconnect.ts",

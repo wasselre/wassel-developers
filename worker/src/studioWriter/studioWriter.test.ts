@@ -121,6 +121,29 @@ describe('the writer names no company', () => {
         "'Wassel campaign'",
         "wassel_payer",
       ],
+      // Product branding and payer/permission identifiers in the new native ad controls.
+      'src/pages/Marketing/paidAds/CampaignControls.tsx': [
+        "'wassel'",
+        "`This ad can start spending under its schedule and budget. If Wassel pays the platform, the full budget is held in your wallet. Campaign: ${row.name}`",
+      ],
+      'src/pages/Marketing/paidAds/PlatformBilling.tsx': [
+        "'wassel'",
+        "\"wassel\"",
+        "'Wassel, from the wallet budget'",
+        "'Wassel pays'",
+        "'New activation is blocked and campaign pauses are requested. Wassel remains liable until billing is actually removed at the platform and costs are settled.'",
+      ],
+      'src/pages/Marketing/paidAds/SpendingProtection.tsx': [
+        "'ads.wassel_billing_setup'",
+        "'Includes accounts paid by Wassel, even after disconnection. Requesting a stop blocks new activation. Billing liability remains until the platform confirms Wassel has been removed.'",
+        "'Request a stop to Wassel billing'",
+        "'Blocks new activation and requests campaign pauses. The request does not establish that Wassel has been removed as payer. Follow up until the platform confirms removal and spending is settled.'",
+      ],
+      'src/pages/Marketing/paidAds/XCampaigns.tsx': [
+        "'Each Wassel campaign already has an X campaign. Create a new Wassel campaign to add another X campaign.'",
+        "'wassel'",
+        "'Wassel campaign'",
+      ],
       'src/pages/Marketing/paidAds/PausedCampaigns.tsx': [
         "\"Turning on is not available yet: it waits for TikTok's answer on how ads are paid through Wassel. The campaign stays paused and spends nothing.\"",
         "\"Turning on is not available yet: it waits for Snap's answer on payment and its approval of Wassel. The campaign stays paused and spends nothing.\"",
@@ -129,11 +152,13 @@ describe('the writer names no company', () => {
         "'There is no campaign in Wassel yet. Create one first with \"New campaign\" on this page.'",
       ],
       'src/pages/Marketing/paidAds/TikTokCampaigns.tsx': [
+        "'wassel'",
         "'Choose a Wassel campaign.'",
         "'TikTok did not confirm every part. Wassel will not send a duplicate; see its status in the table.'",
         "'Wassel campaign'",
       ],
       'src/pages/Marketing/paidAds/SnapchatCampaigns.tsx': [
+        "'wassel'",
         "'Choose a Wassel campaign.'",
         "'Snapchat did not confirm every part. Wassel will not send a duplicate; see its status in the table.'",
         "'Wassel campaign'",

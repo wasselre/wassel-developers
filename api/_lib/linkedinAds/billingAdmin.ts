@@ -1,3 +1,4 @@
+import { wasselLinkedinAccount,wasselPermit } from './wasselAccess.js';
 // B24: the client makes Wassel's billing-admin member the billing admin of its LinkedIn ad account in
 // LinkedIn's own tools; "Check again" reads it back (adAccountUsers q=accounts). The API has no documented way
 // for Wassel to take the role itself, so Wassel never writes adAccountUsers.
@@ -124,26 +125,28 @@ export function linkedinBillingService(db: SupabaseClient, actorId: string, opti
   }
 
   /** "Check again": reads the account's users and serving state with the client's own token (also after a stop). */
-  async function check(): Promise<BillingAdminState> {
+  async function check(targetAccount?:string): Promise<BillingAdminState> {
     if (!guide()) throw new LinkedinBillingError(503, 'billing_admin_guide_disabled');
     const wasselPerson = person();
     if (!wasselPerson) throw new LinkedinBillingError(503, 'billing_admin_not_configured');
-    const account = requireChosenLinkedinAccount(await chosen(), false);
-    const accessToken = await token(account);
-    const permit = options.permit ?? chosenAccountPermit(db);
+    if(targetAccount&&!/^\d{1,20}$/.test(targetAccount))throw new LinkedinBillingError(409,'account_not_connected');
+    const selected=targetAccount?null:requireChosenLinkedinAccount(await chosen(),false);
+    const accountId=targetAccount??selected!.adAccountId;
+    const accessToken=targetAccount?(await (options.resolveWasselAccount??(id=>wasselLinkedinAccount(db,id)))(accountId)).token:await token(selected!);
+    const permit=targetAccount?options.wasselPermit??wasselPermit(db):options.permit??chosenAccountPermit(db);
     let users, details;
     try {
       users = await linkedinSend(transport, permit, {
-        method: 'GET', url: `${LINKEDIN_API}/adAccountUsers?q=accounts&accounts=${encodeURIComponent(accountUrn(account.adAccountId))}`, token: accessToken,
-      }, account.adAccountId);
-      details = await linkedinSend(transport, permit, { method: 'GET', url: `${LINKEDIN_API}/adAccounts/${account.adAccountId}`, token: accessToken }, account.adAccountId);
+        method: 'GET', url: `${LINKEDIN_API}/adAccountUsers?q=accounts&accounts=${encodeURIComponent(accountUrn(accountId))}`, token: accessToken,
+      }, accountId);
+      details = await linkedinSend(transport, permit, { method: 'GET', url: `${LINKEDIN_API}/adAccounts/${accountId}`, token: accessToken }, accountId);
     } catch {
-      return save(account.adAccountId, 'unreadable', [], 'LinkedIn could not be read.');
+      return save(accountId, 'unreadable', [], 'LinkedIn could not be read.');
     }
-    const result = billingAdminFrom(users.body, account.adAccountId, wasselPerson);
+    const result = billingAdminFrom(users.body, accountId, wasselPerson);
     const serving = Array.isArray(record(details.body).servingStatuses)
       ? (record(details.body).servingStatuses as unknown[]).filter((item): item is string => typeof item === 'string') : [];
-    return save(account.adAccountId, result.status, serving, result.detail);
+    return save(accountId, result.status, serving, result.detail);
   }
 
   /** Turn-on precondition: a fresh read says Wassel is billing admin, nothing is stopped and no billing hold. */
@@ -164,12 +167,15 @@ export function linkedinBillingService(db: SupabaseClient, actorId: string, opti
    * with spend, request early close on every open hold so unused money comes back after the 24-hour late-cost
    * window, then record a sticky stop. Removing Wassel as billing admin happens in Campaign Manager.
    */
-  async function stop() {
+  async function stop(targetAccount?:string) {
     if (!guide()) throw new LinkedinBillingError(503, 'billing_admin_guide_disabled');
-    const row = await stopTarget(await chosen());
+    const row = targetAccount ? await current(targetAccount) : await stopTarget(await chosen());
     if (!row?.wassel_since) throw new LinkedinBillingError(409, 'account_not_connected');
-    if (row.stop_requested_at) return row;
+    if (row.removed_confirmed_at) return row;
     const accountId = row.ad_account_id;
+    // Retain the stop even when reading campaigns or reaching LinkedIn fails.
+    const saved = await save(accountId, 'stop_requested', row.serving_statuses,
+      'Stop requested. Remove Wassel as billing admin in Campaign Manager.');
     const { data, error } = await db.from('app_ad_platform_objects').select('external_id,status,campaign_ref,request_key')
       .eq('platform', 'linkedin').eq('kind', 'campaign').eq('parent', accountId).not('external_id', 'is', null);
     if (error) throw new LinkedinBillingError(503, 'campaign_unavailable');
@@ -205,8 +211,7 @@ export function linkedinBillingService(db: SupabaseClient, actorId: string, opti
     let outsideFailed = false;
     try { outside = await checkLinkedinOutsideSpend(db, accountId, 'pause', options); }
     catch { outsideFailed = true; }
-    const saved = await save(accountId, 'stop_requested', row.serving_statuses,
-      'Wassel stopped paying. Remove Wassel as billing admin in Campaign Manager.');
+
     const notPaused = outside.filter(event => !event.paused).map(event => ({ name: event.campaign_name }));
     if (unconfirmed.length || notPaused.length || outsideFailed) {
       throw new LinkedinBillingError(409, unconfirmed.length || notPaused.length ? 'pause_unconfirmed' : 'outside_spend_unavailable', {

@@ -18,9 +18,25 @@ beforeAll(async () => {
   await db.exec(foundation);
   for (const name of migrationNames) await db.exec(readFileSync(`supabase/migrations/${name}`, 'utf8'));
   await db.exec(`ALTER TABLE app_permission_catalog ADD COLUMN module text;
-    CREATE TABLE app_google_ads_billing_links(customer_id text PRIMARY KEY, billing_status text);
-    CREATE TABLE app_linkedin_ads_billing_admin(account_id text PRIMARY KEY, wassel_since timestamptz, removed_confirmed_at timestamptz, stop_requested_at timestamptz);`);
+`);
+  // Use the real payer tables so column drift cannot produce a false-green inventory test.
+  for(const [file,table] of [['20261116300100_google_wassel_pays.sql','app_google_ads_billing_links'],['20261117300000_linkedin_wassel_pays.sql','app_linkedin_ads_billing_admin']]){
+    const source=readFileSync(`supabase/migrations/${file}`,'utf8');
+    const start=source.indexOf(`CREATE TABLE IF NOT EXISTS public.${table} (`);
+    await db.exec(source.slice(start,source.indexOf('\n);',start)+4));
+  }
   await db.exec(readFileSync('supabase/migrations/20261118062732_marketing_activation_foundation.sql', 'utf8'));
+  await db.exec(`CREATE TABLE public.mos_content(id uuid PRIMARY KEY,data jsonb DEFAULT '{}');
+    CREATE TABLE public.app_marketing_execution(id uuid PRIMARY KEY,snapshot jsonb,status text,reason text,updated_at timestamptz);
+    CREATE TABLE public.mos_publications(id uuid PRIMARY KEY,status text,hold_reason text,hold_detail text,updated_at timestamptz);`);
+  const queue=readFileSync('supabase/migrations/20261006082135_instagram_publishing.sql','utf8');
+  const queueStart=queue.indexOf('CREATE TABLE public.app_instagram_jobs');
+  await db.exec(queue.slice(queueStart,queue.indexOf('\n);',queueStart)+4));
+  await db.exec(`CREATE SCHEMA auth;
+    CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$SELECT NULLIF(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+    CREATE TRIGGER app_instagram_execution_guard BEFORE UPDATE OR DELETE ON public.app_marketing_execution FOR EACH ROW EXECUTE FUNCTION app_private.instagram_guard();
+    CREATE TRIGGER app_instagram_content_guard BEFORE UPDATE ON public.mos_content FOR EACH ROW EXECUTE FUNCTION app_private.instagram_guard();
+    CREATE TRIGGER app_instagram_publication_guard BEFORE UPDATE OR DELETE ON public.mos_publications FOR EACH ROW EXECUTE FUNCTION app_private.instagram_guard();`);
   await db.exec(`CREATE TABLE app_ads_fee_notice_acceptances(id uuid default gen_random_uuid(),route text CHECK(route IN ('google_ads','linkedin')),version text,fee_pct numeric,accepted_by uuid,accepted_at timestamptz default now(),UNIQUE(route,version,fee_pct));
     CREATE TABLE public.users(id uuid primary key,auth_uid uuid,name_ar text,name_en text);
     CREATE FUNCTION app_private.ads_fee_pct() RETURNS numeric LANGUAGE sql AS $$SELECT (app_private.ads_margin_factor()-1)*100$$;
@@ -44,7 +60,7 @@ describe('activation foundation real SQL', () => {
       for (const name of ['20261112300200_ad_spend_ledger.sql','20261112300700_ad_spend_billing.sql']) await wallet.exec(readFileSync(`supabase/migrations/${name}`, 'utf8'));
       const historical = await rpc('app_ad_hold_open', ['meta','historical',100,null]);
       expect(historical.ok).toBe(true); expect(Number(historical.amount_held)).toBe(130);
-      const newPolicy = readFileSync('supabase/migrations/20261118062732_marketing_activation_foundation.sql', 'utf8').split('-- Retention')[0]!;
+      const newPolicy = readFileSync('supabase/migrations/20261118062732_marketing_activation_foundation.sql', 'utf8').split('-- Erase')[0]!;
       await wallet.exec(newPolicy + 'COMMIT;');
       expect(Number(await value('select app_private.ads_margin_factor()'))).toBe(1);
       expect(Number(await value("select margin_factor from app_ad_holds where campaign_ref='historical'"))).toBe(1.3);
@@ -89,11 +105,19 @@ describe('activation foundation real SQL', () => {
     expect(await call('app_ads_monitor_finish', ['google_ads', '123', secondLease, 'outside_pause_unconfirmed'])).toBe(true);
     expect(await call('app_ads_monitor_ready', ['google_ads', '123'])).toBe(false);
   });
+  it('does not let an expired worker mark an account healthy before another claim', async () => {
+    expect(await call('app_ads_monitor_claim',['x','expired-worker',lease])).toBe(true);
+    await db.exec("update app_ads_monitor_accounts set lease_until=now()-interval '1 second' where platform='x' and account_id='expired-worker'");
+    expect(await call('app_ads_monitor_finish',['x','expired-worker',lease,null])).toBe(false);
+    expect(await call('app_ads_monitor_ready',['x','expired-worker'])).toBe(false);
+    expect(await call('app_ads_monitor_claim',['x','expired-worker',secondLease])).toBe(true);
+    expect(await call('app_ads_monitor_finish',['x','expired-worker',secondLease,null])).toBe(true);
+  });
   it('discovers payers independently of holds and includes stopped accounts until billing removal', async () => {
-    await db.exec(`insert into app_google_ads_billing_links values('900','approved');
-      insert into app_linkedin_ads_billing_admin values('800',now(),NULL,now());`);
+    await db.exec(`insert into app_google_ads_billing_links(customer_id,manager_id,billing_status) values('900','1234567890','approved');
+      insert into app_linkedin_ads_billing_admin(ad_account_id,wassel_since,stop_requested_at) values('800',now(),now());`);
     const rows = (await query('select * from app_ads_monitor_targets()')).rows;
-    expect(rows).toEqual(expect.arrayContaining([{ platform: 'google_ads', account_id: '900', stopped: false }, { platform: 'linkedin', account_id: '800', stopped: true }]));
+    expect(rows).toEqual(expect.arrayContaining([{ platform: 'google_ads', account_id: '900', stopped: false,settle_only:false }, { platform: 'linkedin', account_id: '800', stopped: true,settle_only:false }]));
     await db.exec("update app_linkedin_ads_billing_admin set removed_confirmed_at=now()");
     expect((await query('select * from app_ads_monitor_targets()')).rows.some(row => row.account_id === '800')).toBe(false);
   });
@@ -132,5 +156,40 @@ describe('lifecycle SQL safeguards',()=>{
   it('does not close new-provider zero-spend holds before the final-cost grace period',async()=>{
     const id=await scalar("insert into app_ad_holds(platform,campaign_ref,lifetime_budget,ends_at,early_close_requested_at) values('tiktok','early-close',100,now(),now()) returning id");
     expect(await call('app_ad_hold_close',[id])).toMatchObject({ok:false,reason:'early_close_not_due'});
+  });
+});
+
+describe('retention execution destinations',()=>{
+  it('erases queued approval destinations, cancels an unsent job and retains honest uncertainty for a publish already attempted',async()=>{
+    const id=await connection('x','queued-erasure',30);
+    const ids=['00000000-0000-4000-8000-000000000101','00000000-0000-4000-8000-000000000102'];
+    for(let index=0;index<ids.length;index++){
+      const snapshot=JSON.stringify({platform:'x',destination:{connection_id:id,bundle_account_id:`inhouse:${id}`,external_id:'queued-erasure',handle:'synthetic-private-handle'},caption:'Company-owned content'});
+      await query("insert into mos_content(id,data) values($1,jsonb_build_object('app_approval',$2::jsonb))",[ids[index],snapshot]);
+      await query("insert into app_marketing_execution(id,snapshot,status) values($1,$2,'queued')",[ids[index],snapshot]);
+      await query("insert into mos_publications(id,status) values($1,'scheduled')",[ids[index]]);
+      await query(`insert into app_instagram_jobs(id,execution_id,publication_id,content_id,snapshot,status,create_attempted_at,lease_token)
+        values($1,$1,$1,$1,$2,$3,${index===0?'NULL':'now()'},$1)`,[ids[index],snapshot,index===0?'pending':'publishing']);
+    }
+    await db.exec("set request.jwt.claim.sub='00000000-0000-4000-8000-000000000001'");
+    try { await scalar('select app_private.social_connections_purge_revoked()'); } finally { await db.exec("set request.jwt.claim.sub=''"); }
+    const jobs=(await query('select status,snapshot,lease_token from app_instagram_jobs order by id')).rows;
+    expect(jobs.map(row=>row.status)).toEqual(['cancelled','uncertain']);
+    expect(jobs.every(row=>row.lease_token===null)).toBe(true);
+    expect(JSON.stringify(jobs)).not.toContain('synthetic-private-handle');
+    const approval=await scalar('select data from mos_content where id=$1',[ids[0]]);
+    expect(JSON.stringify(approval)).not.toContain('destination');
+    expect(JSON.stringify(approval)).toContain('Company-owned content');
+    // Privacy cleanup must not open a route for changing an already approved caption.
+    await expect(query("update mos_content set data=jsonb_set(data,'{app_approval,caption}','\"Changed after approval\"') where id=$1",[ids[1]])).rejects.toThrow(/CANCEL_SCHEDULE_BEFORE_REVISION/);
+    await db.exec("set request.jwt.claim.sub='00000000-0000-4000-8000-000000000001'");
+    try {
+      await expect(query("update app_marketing_execution set snapshot=jsonb_set(snapshot,'{caption}','\"Changed after approval\"') where id=$1",[ids[1]])).rejects.toThrow(/USE_PUBLISHING_API/);
+    } finally { await db.exec("set request.jwt.claim.sub=''"); }
+
+  });
+  it('does not treat an external id collision on another platform as a child to erase',async()=>{
+    const root=await connection('meta','namespace-root',1),unrelated=await connection('x','not-a-meta-child',1,'namespace-root');
+    expect(await scalar('select $2::uuid=ANY(app_private.social_connections_with_children(ARRAY[$1::uuid]))',[root,unrelated])).toBe(false);
   });
 });

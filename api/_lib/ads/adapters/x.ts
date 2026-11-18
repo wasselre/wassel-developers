@@ -1,3 +1,4 @@
+import { reportDay, reportMidnight } from '../reportTime.js';
 // X Ads v12. OAuth1, paused parent/line item, then an association to an existing eligible post.
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { xAdsEnabled } from '../../../../src/lib/isolation/xAds.js';
@@ -15,17 +16,8 @@ export interface XAdsOptions extends XOptions {
 }
 const nextDay=(day:string,offset:number)=>new Date(Date.parse(`${day}T00:00:00Z`)+offset*86400000).toISOString().slice(0,10);
 /** Align DAY analytics with the provider account's midnight, including DST. */
-export function xMidnight(day:string,timezone:string):string {
-  const target=Date.parse(`${day}T00:00:00Z`);
-  let instant=target;
-  const format=new Intl.DateTimeFormat('en-GB',{timeZone:timezone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
-  for(let n=0;n<4;n++){
-    const p=Object.fromEntries(format.formatToParts(instant).map(part=>[part.type,part.value]));
-    const observed=Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}Z`);
-    const correction=target-observed;if(correction===0)return new Date(instant).toISOString();instant+=correction;
-  }
-  throw new Error('account_timezone_unavailable');
-}
+export const xMidnight = reportMidnight;
+
 function integer(value:unknown):number {
   if(value===null)return 0;
   const amount=typeof value==='number'?value:typeof value==='string'&&/^\d+$/.test(value)?Number(value):NaN;
@@ -72,9 +64,9 @@ export function createXAdsAdapter(options:XAdsOptions={}):AdsAdapter {
         const target=record((await call(ctx.db,account,`/accounts/${account.accountId}/targeting_criteria/${safeExternalId(row.creative_external_id)}`,'GET')).data);
         if(target.line_item_id!==row.external_id||target.targeting_type!=='LOCATION'||target.deleted===true)throw new Error('campaign_targeting_unavailable');
       }
-      if(row.kind!=='campaign'||!['ending','ENDED'].includes(row.status))await objects(ctx).update(row.request_key,{status:String(data.entity_status)});
       components.push({kind:row.kind,externalId:row.external_id!,status:String(data.entity_status)});
     }
+    for (const [index,row] of chain.entries()) if(row.kind!=='campaign'||!['ending','ENDED'].includes(row.status)) await objects(ctx).update(row.request_key,{status:components[index]!.status});
     return deliveryState(components,'ACTIVE','PAUSED');
   }
   async function pause(id:string,ctx:AdsAdapterContext){
@@ -89,7 +81,7 @@ export function createXAdsAdapter(options:XAdsOptions={}):AdsAdapter {
     const cached=await ctx.db.from('app_ad_insights_daily').select('day,spend,impressions,clicks,currency').eq('platform','x').eq('external_id',id).gte('day',range.from).lte('day',range.to);
     if(cached.error)throw new XProviderError(true);
     const result=new Map<string,AdsSpendRow>((cached.data??[]).map(value=>[value.day,{day:value.day,spend:Number(value.spend),impressions:Number(value.impressions),clicks:Number(value.clicks),currency:value.currency}]));
-    const refreshFrom=nextDay(new Date((options.now??Date.now)()).toISOString().slice(0,10),-14);
+    const refreshFrom=nextDay(reportDay((options.now??Date.now)(),account.timezone),-14);
     for(let first=range.from;first<=range.to;first=nextDay(first,7)){
       const end=nextDay(first,6)<range.to?nextDay(first,6):range.to;
       const days=[];for(let day=first;day<=end;day=nextDay(day,1))days.push(day);
@@ -149,7 +141,10 @@ export function createXAdsAdapter(options:XAdsOptions={}):AdsAdapter {
     async protectAccount(id,ctx,stopAll=false){
       gate('protectAccount');const account=await access(id,ctx);
       const own=await ctx.db.from('app_ad_platform_objects').select('external_id').eq('platform','x').eq('kind','campaign').eq('parent',id);
-      if(own.error)throw new XProviderError(true);const ownIds=new Set((own.data??[]).map(value=>value.external_id));
+      if(own.error)throw new XProviderError(true);
+      const held=await ctx.db.from('app_ad_holds').select('external_campaign_id').eq('platform','x').eq('status','open');
+      if(held.error)throw new XProviderError(true);const funded=new Set((held.data??[]).map(row=>row.external_campaign_id));
+      const ownIds=new Set((own.data??[]).map(value=>value.external_id).filter(id=>funded.has(id)));
       const rows=await xList(cursor=>call(ctx.db,account,`/accounts/${id}/campaigns`,'GET',{count:'200',...(cursor?{cursor}:{})}));
       for(const row of rows){if(row.deleted===true)continue;if(!['ACTIVE','PAUSED','DRAFT'].includes(String(row.entity_status)))throw new XProviderError(true);
         if(row.entity_status!=='ACTIVE'||(!stopAll&&ownIds.has(row.id)))continue;

@@ -69,12 +69,12 @@ export function syntheticSnapchatAds() {
   const adapter = createSnapchatAdsAdapter({
     enabled: () => true, activationEnabled:()=>true, transport, store, throttle, beforeActivate, beforeBudgetIncrease,
     permit: async () => true, permitProfile: async () => true,
-    resolveAccount: async id => ({ externalId: id, token: 'synthetic-registry-token', mode: 'wassel_managed' }),
+    resolveAccount: async id => ({ externalId: id, token: 'synthetic-registry-token', mode: 'wassel_managed', timezone: 'UTC' }),
     now: () => Date.parse('2026-11-12T12:00:00Z'),
   });
   const ctx: AdsAdapterContext = { db: {} as SupabaseClient, actorId: 'synthetic-user' };
   return {
-    adapter, ctx, requests, store, throttle, beforeActivate, beforeBudgetIncrease,
+    adapter, ctx, requests, store, throttle, beforeActivate, beforeBudgetIncrease, transport,
     campaign: syntheticSnapchatCampaign(),
     useConfirmedResponse: () => { unclear = false; },
     useUnclearResponse: () => { unclear = true; },

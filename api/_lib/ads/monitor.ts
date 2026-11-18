@@ -1,3 +1,5 @@
+import { googleBillingService } from '../googleAds/billingLink.js';
+import { linkedinBillingService } from '../linkedinAds/billingAdmin.js';
 import { xLifecycleOptions } from '../xAds/campaigns.js';
 import { tiktokLifecycleOptions } from '../tiktokAds/campaigns.js';
 import { snapchatLifecycleOptions } from '../snapchatAds/campaigns.js';
@@ -13,12 +15,12 @@ import { googleAdsTransport, createGoogleAdsAdapter } from './adapters/google.js
 import { linkedinTransport } from '../linkedinAds/transport.js';
 import { createLinkedinAdsAdapter } from './adapters/linkedin.js';
 import { pauseEnabledOutsideCampaigns } from '../googleAds/outsideSpend.js';
-import { checkLinkedinOutsideSpend } from '../linkedinAds/outsideSpend.js';
+import { checkLinkedinOutsideSpend,pauseEnabledLinkedinOutsideCampaigns } from '../linkedinAds/outsideSpend.js';
 import { syncHold } from '../googleAds/spendSync.js';
 import { syncLinkedinHold } from '../linkedinAds/spendSync.js';
 import { closeDueHolds } from './billing.js';
 
-export interface MonitorTarget { platform: string; account_id: string; stopped: boolean }
+export interface MonitorTarget { platform: string; account_id: string; stopped: boolean; settle_only?:boolean }
 export interface MonitorOptions {
   enabled?: () => boolean;
   now?: () => number;
@@ -43,6 +45,12 @@ async function pages(db: SupabaseClient, table: string, columns: string, filters
 /** One account is healthy only after outside campaigns and every open hold were checked. */
 export async function checkMonitoredAccount(db: SupabaseClient, target: MonitorTarget, signal: AbortSignal): Promise<void> {
   const { platform, account_id: accountId } = target;
+  let settlingOnly=target.settle_only===true;
+  const objects = await pages(db, 'app_ad_platform_objects', 'request_key,external_id', { platform, kind: 'campaign', parent: accountId }, signal);
+  const own = new Set(objects.map(row => String(row.external_id)));
+  const holds = (await pages(db, 'app_ad_holds', 'id,external_campaign_id,opened_at,status', { platform, status: 'open' }, signal))
+    .filter(hold => own.has(String(hold.external_campaign_id)));
+  const protectedCampaignIds = new Set(holds.map(hold => String(hold.external_campaign_id)));
   const googleOptions = { transport: (request: Parameters<typeof googleAdsTransport>[0]) => {
     signal.throwIfAborted(); return googleAdsTransport({ ...request, signal });
   } };
@@ -50,19 +58,28 @@ export async function checkMonitoredAccount(db: SupabaseClient, target: MonitorT
     signal.throwIfAborted(); return linkedinTransport({ ...request, signal });
   } };
   if (platform === 'google_ads') {
-    const events = await pauseEnabledOutsideCampaigns(db, ACTOR, accountId, googleOptions);
-    if (events.some(event => !event.paused)) throw new Error('outside_pause_unconfirmed');
+    const billing=await googleBillingService(db,ACTOR,{targetCustomer:accountId,...googleOptions}).recheck(true);
+    if (!['approved','stop_requested','cancelled','none'].includes(billing.billing_status)) throw new Error('billing_check_unconfirmed');
+    settlingOnly=!!billing.removal_confirmed_at;
+    if(!settlingOnly){
+      const events=await pauseEnabledOutsideCampaigns(db,ACTOR,accountId,{...googleOptions,protectedCampaignIds});
+      if(events.some(event=>!event.paused))throw new Error('outside_pause_unconfirmed');
+    }
   } else if (platform === 'linkedin') {
-    const events = await checkLinkedinOutsideSpend(db, accountId, 'pause', linkedinOptions);
-    if (events.some(event => !event.paused)) throw new Error('outside_pause_unconfirmed');
+    const billing=await linkedinBillingService(db,ACTOR,linkedinOptions).check(accountId);
+    if (billing.status === 'unreadable' || billing.last_read === 'unreadable') throw new Error('billing_check_unconfirmed');
+    settlingOnly=!!billing.removed_confirmed_at;
+    if(!settlingOnly){
+      const active=await pauseEnabledLinkedinOutsideCampaigns(db,accountId,{...linkedinOptions,protectedCampaignIds},target.stopped);
+      if(active.some(event=>!event.paused))throw new Error('outside_pause_unconfirmed');
+      const events=await checkLinkedinOutsideSpend(db,accountId,'pause',linkedinOptions);
+      if(events.some(event=>!event.paused))throw new Error('outside_pause_unconfirmed');
+    }
   } else if (platform === 'tiktok' || platform === 'snapchat' || platform === 'x') {
     const transport = (request: DirectTransportRequest) => { signal.throwIfAborted(); return defaultDirectTransport({...request,signal}); };
     const options = platform === 'tiktok' ? tiktokLifecycleOptions(db,{transport}) : platform === 'snapchat' ? snapchatLifecycleOptions(db,{transport}) : xLifecycleOptions(db,{signal});
     if (!options.adapter.protectAccount) throw new Error('account_monitor_not_available');
     await options.adapter.protectAccount(accountId,{db,actorId:ACTOR,level:'campaign'},target.stopped);
-    const objects = await pages(db,'app_ad_platform_objects','request_key,external_id',{platform,kind:'campaign',parent:accountId},signal);
-    const own = new Set(objects.map(row=>String(row.external_id)));
-    const holds = await pages(db,'app_ad_holds','id,external_campaign_id',{platform,status:'open'},signal);
     if (holds.length && !adsSettlementEnabled()) throw new Error('settlement_disabled');
     for (const hold of holds.filter(row=>own.has(String(row.external_campaign_id)))) {
       signal.throwIfAborted();
@@ -76,14 +93,10 @@ export async function checkMonitoredAccount(db: SupabaseClient, target: MonitorT
     // New providers must supply an account-wide protection implementation before activation.
     throw new Error('account_monitor_not_available');
   }
-  const objects = await pages(db, 'app_ad_platform_objects', 'request_key,external_id', { platform, kind: 'campaign', parent: accountId }, signal);
-  const own = new Set(objects.map(row => String(row.external_id)));
-  const holds = (await pages(db, 'app_ad_holds', 'id,external_campaign_id,opened_at,status', { platform, status: 'open' }, signal))
-    .filter(hold => own.has(String(hold.external_campaign_id)));
   if (holds.length && !adsSettlementEnabled()) throw new Error('settlement_disabled');
   const google = createGoogleAdsAdapter(googleOptions);
   const linkedin = createLinkedinAdsAdapter(linkedinOptions);
-  if (target.stopped) {
+  if (target.stopped && !settlingOnly) {
     for (const object of objects) {
       signal.throwIfAborted();
       const result = await (platform === 'google_ads' ? google : linkedin).pause(String(object.external_id), { db, actorId: ACTOR, level: 'campaign' });
@@ -143,7 +156,7 @@ export async function adsMonitorHttp(req: Request, options: MonitorHttpOptions =
   const reply = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
   if (!(options.enabled ?? adsMonitorEnabled)() || !(options.bound ?? deploymentBound)()) return reply({ code: 'CAPABILITY_DISABLED' }, 503);
   const url = new URL(req.url);
-  if (req.method !== 'POST' || url.search !== '?task=ads') return reply({ code: 'invalid_request' }, 400);
+  if (req.method !== 'POST' || url.pathname !== '/api/cron/ads' || url.search !== '') return reply({ code: 'invalid_request' }, 400);
   const secret = (options.secret ?? (() => process.env.ADS_MONITOR_SECRET))();
   const presented = req.headers.get('authorization');
   const expected = secret && secret.length >= 32 ? `Bearer ${secret}` : null;

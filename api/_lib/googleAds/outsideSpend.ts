@@ -17,6 +17,7 @@ export class GoogleOutsideSpendError extends Error {
 
 export interface OutsideSpendOptions {
   transport?: GoogleTransport;
+  protectedCampaignIds?: Set<string>;
   permit?: AdPlatformPermit;
   resolveAccount?: (externalId: string, ctx: AdsAdapterContext) => Promise<GoogleAccount>;
   resolveManagerAccount?: (externalId: string, ctx: AdsAdapterContext) => Promise<GoogleAccount>;
@@ -206,7 +207,7 @@ export async function pauseEnabledOutsideCampaigns(db: SupabaseClient, actorId: 
   const now = (options.now ?? Date.now)();
   const window = outsideSpendWindow(now, start);
   const logWindow = window.from > window.to ? outsideSpendWindow(now, null) : window;
-  const [own, account] = await Promise.all([ownCampaignIds(db, customerId), accountForRead(customerId, { db, actorId }, options)]);
+  const [own, account] = await Promise.all([options.protectedCampaignIds ?? ownCampaignIds(db, customerId), accountForRead(customerId, { db, actorId }, options)]);
   const runningRows = await search(db, account, customerId, runningCampaignsQuery, options);
   const spendRows = window.from <= window.to ? await search(db, account, customerId, outsideSpendQuery(window.from, window.to), options) : [];
   const costs = new Map(outsideCostEvents(spendRows, own, customerId, logWindow).map(event => [event.campaign_id, event]));

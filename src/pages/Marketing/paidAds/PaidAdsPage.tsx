@@ -1,3 +1,5 @@
+import type { TikTokAdsApi, SnapchatAdsApi, XAdsApi } from "@/lib/adRoutes/client";
+import { SpendingProtection } from "./SpendingProtection";
 import XCampaigns from "./XCampaigns";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
@@ -55,7 +57,7 @@ export function paidAdsReason(reason: string | null | undefined, connectOn: bool
  * live and changing a budget spend money, so each has its own permission as well as
  * its own switch. The server refuses what the buttons hide.
  */
-export function PaidAdsPage({ api = paidAdsApi }: { api?: PaidAdsApi }) {
+export function PaidAdsPage({ api = paidAdsApi, routeApis = {} }: { api?: PaidAdsApi; routeApis?: { tiktok?: TikTokAdsApi; snapchat?: SnapchatAdsApi; x?: XAdsApi } }) {
   const s = useStudio();
   const addToast = useAppStore((x) => x.addToast);
   const canManage = useHas("marketing", "campaigns.manage");
@@ -233,11 +235,11 @@ export function PaidAdsPage({ api = paidAdsApi }: { api?: PaidAdsApi }) {
           </div>
         </section>
       )}
-      {canXView && <XCampaigns />}
-      {canGoogleView && <GoogleCampaigns />}
-      {canTikTokView && <TikTokCampaigns />}
-      {canSnapchatView && <SnapchatCampaigns />}
-      {canLinkedinView && <LinkedInCampaigns onNewLocalCampaign={canManage ? () => setCreating(true) : undefined} />}
+      {canXView && <XCampaigns api={routeApis.x} />}
+      {canGoogleView && <><GoogleCampaigns /><SpendingProtection platform="google_ads" /></>}
+      {canTikTokView && <TikTokCampaigns api={routeApis.tiktok} />}
+      {canSnapchatView && <SnapchatCampaigns api={routeApis.snapchat} />}
+      {canLinkedinView && <><LinkedInCampaigns onNewLocalCampaign={canManage ? () => setCreating(true) : undefined} /><SpendingProtection platform="linkedin" /></>}
       {creating && <NewCampaign onClose={() => setCreating(false)} />}
       {pending && <ChangeDialog pending={pending} ads={ads} api={api} f={f} onClose={() => setPending(null)} onDone={async (out) => { setPending(null); await settled(out); }} />}
     </>

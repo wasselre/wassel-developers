@@ -15,7 +15,7 @@ function database(options: { claim?: boolean; ready?: boolean; finish?: boolean 
 }
 const enabled = () => true;
 const secret = 'synthetic-monitor-secret-12345678901234567890';
-const request = (authorization = `Bearer ${secret}`, method = 'POST', query = '?task=ads') => new Request(`https://example.com/api/cron/instagram${query}`, { method, headers: { authorization } });
+const request = (authorization = `Bearer ${secret}`, method = 'POST', query = '') => new Request(`https://example.com/api/cron/ads${query}`, { method, headers: { authorization } });
 
 describe('scheduled spending protection', () => {
   it('does no work while the capability is off', async () => {
@@ -78,7 +78,7 @@ describe('monitor cron boundary', () => {
     const options = { enabled, bound: enabled, secret: () => secret, module, database };
     expect((await adsMonitorHttp(request('Bearer wrong'), options)).status).toBe(401);
     expect((await adsMonitorHttp(request(undefined, 'GET'), options)).status).toBe(400);
-    expect((await adsMonitorHttp(request(undefined, 'POST', '?task=ads&extra=1'), options)).status).toBe(400);
+    expect((await adsMonitorHttp(request(undefined, 'POST', '?extra=1'), options)).status).toBe(400);
     expect((await adsMonitorHttp(request(), { ...options, secret: () => 'short' })).status).toBe(401);
     expect(module).not.toHaveBeenCalled(); expect(database).not.toHaveBeenCalled();
   });

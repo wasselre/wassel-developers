@@ -45,7 +45,7 @@ export function tiktokRouteActions(db: SupabaseClient, caller: SupabaseClient, a
     creative: (advertiserId: string) => tiktokCreativeChoices(db, advertiserId),
     connectStart: () => startTikTokAdvertiserAuth(actorId, process.env, deploymentOrigin()),
     create: (input: CreateTikTokCampaignInput) => createPausedTikTokCampaign(db, caller, actorId, input),
-    sync: (id: string) => syncLifecycleCampaign(db,'tiktok',id,actorId,tiktokLifecycleOptions(db)),
+    sync: (id: string) => syncLifecycleCampaign(db,'tiktok',id,actorId,{...tiktokLifecycleOptions(db),caller}),
   };
 }
 

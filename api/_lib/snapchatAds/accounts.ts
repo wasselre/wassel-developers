@@ -174,7 +174,7 @@ export async function snapchatCreativeChoices(db: SupabaseClient, adAccountId: s
 /** The adapter's account: an added ad account, with its login's current token (renewed when near expiry). */
 export function snapchatAccountResolver(db: SupabaseClient, options: SnapchatFetchOptions = {}) {
   return async (adAccountId: string): Promise<DirectAdAccount> => {
-    const { data, error } = await db.from('app_ad_platform_accounts').select('external_id,connection_id')
+    const { data, error } = await db.from('app_ad_platform_accounts').select('external_id,connection_id,timezone')
       .eq('platform', 'snapchat').eq('external_id', adAccountId).maybeSingle();
     if (error || !data) throw new Error('The selected ad account needs reconnection.');
     let token: string;
@@ -183,6 +183,6 @@ export function snapchatAccountResolver(db: SupabaseClient, options: SnapchatFet
     } catch {
       throw new Error('The selected ad account needs reconnection.');
     }
-    return { externalId: adAccountId, token, mode: 'client_owned' };
+    return { externalId: adAccountId, token, mode: 'client_owned', timezone: data.timezone as string | undefined };
   };
 }

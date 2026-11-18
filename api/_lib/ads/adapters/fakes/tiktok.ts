@@ -42,7 +42,7 @@ export function syntheticTikTokAds() {
       statuses[kind]=String(request.body?.operation_status);
       return {status:200,body:{code:0,request_id:'status_request_synthetic',data:{status:statuses[kind]}}};
     }
-    if(kind&&request.method==='GET')return {status:200,body:{code:0,data:{list:[{[`${kind}_id`]:kind==='campaign'?tiktokCampaignId:`${kind}_synthetic`,operation_status:statuses[kind],campaign_id:tiktokCampaignId,adgroup_id:'adgroup_synthetic'}]}}};
+    if(kind&&request.method==='GET')return {status:200,body:{code:0,data:{list:[{[`${kind}_id`]:kind==='campaign'?tiktokCampaignId:`${kind}_synthetic`,operation_status:statuses[kind],budget_mode:'BUDGET_MODE_TOTAL',budget:100,schedule_end_time:'2026-11-20 00:00:00',campaign_id:tiktokCampaignId,adgroup_id:'adgroup_synthetic'}]}}};
     if (request.url.endsWith('/report/integrated/get/')) return { status: 200, body: { code: 0, message: 'OK', request_id: 'request_synthetic', data: { page_info: { page: 1, page_size: 1000, total_page: 1, total_number: 1 }, list: [{ dimensions: { campaign_id: tiktokCampaignId, stat_time_day: '2026-11-10 00:00:00' }, metrics: { spend: '14.68', impressions: '1079', clicks: '42' } }] } } };
     throw new Error(`Unexpected synthetic TikTok request: ${request.method} ${request.url}`);
   });

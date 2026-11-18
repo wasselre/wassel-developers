@@ -70,7 +70,7 @@ BEGIN
   SELECT COALESCE(sum(s.platform_spend), 0), COALESCE(sum(round(s.platform_spend * h.margin_factor, 2)), 0)
     INTO v_platform_spend, v_cumulative FROM public.app_ad_spend_daily s WHERE s.hold_id = h.id;
   v_cumulative := GREATEST(v_cumulative, h.amount_settled);
-  IF h.platform IN ('tiktok','snapchat','x') AND (COALESCE(h.early_close_requested_at,h.ends_at) IS NULL OR now() < COALESCE(h.early_close_requested_at,h.ends_at)+interval '3 days') THEN
+  IF h.platform IN ('tiktok','snapchat','x') AND (COALESCE(h.early_close_requested_at,h.ends_at) IS NULL OR now() < COALESCE(h.early_close_requested_at,h.ends_at)+(CASE WHEN h.platform='x' THEN interval '14 days' ELSE interval '3 days' END)) THEN
     RETURN jsonb_build_object('ok',false,'reason','early_close_not_due');
   END IF;
   IF h.platform IN ('google_ads','linkedin','tiktok','snapchat','x') AND (h.ends_at IS NULL OR now() < h.ends_at + interval '3 days')
@@ -169,4 +169,39 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.app_ads_billing_verification_record(text,text,text,text,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.app_ads_billing_verification_record(text,text,text,text,uuid) TO service_role;
+CREATE OR REPLACE FUNCTION public.app_social_connection_erase(p_id uuid, p_by uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE
+  v_platform text;
+  v_ids uuid[];
+  v_ad_platforms text[];
+  v_campaigns jsonb := '[]'::jsonb;
+  v_code text := substr(replace(gen_random_uuid()::text, '-', ''), 1, 20);
+  v_count integer;
+BEGIN
+  SELECT c.platform INTO v_platform FROM public.app_social_connections c WHERE c.id = p_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Social connection not found' USING ERRCODE = '22023'; END IF;
+  v_ids := app_private.social_connections_with_children(ARRAY[p_id]);
+  IF EXISTS (SELECT 1 FROM public.app_social_connections c WHERE c.id = ANY(v_ids) AND c.mode = 'wassel_managed') THEN
+    RETURN jsonb_build_object('erased', false, 'reason', 'wassel_managed');
+  END IF;
+
+  SELECT COALESCE(array_agg(DISTINCT c.platform), '{}') INTO v_ad_platforms
+    FROM public.app_social_connections c WHERE c.id = ANY(v_ids) AND (c.account_kind IN ('ad_account', 'customer', 'login') OR (c.platform='snapchat' AND c.account_kind='profile'));
+  IF cardinality(v_ad_platforms) > 0 AND to_regclass('public.app_ad_holds') IS NOT NULL THEN
+    EXECUTE $q$SELECT COALESCE(jsonb_agg(DISTINCT h.campaign_ref), '[]'::jsonb)
+                 FROM public.app_ad_holds h WHERE h.status = 'open' AND h.platform = ANY($1)$q$
+      INTO v_campaigns USING v_ad_platforms;
+    IF jsonb_array_length(v_campaigns) > 0 THEN
+      RETURN jsonb_build_object('erased', false, 'reason', 'running_campaigns', 'campaigns', v_campaigns);
+    END IF;
+  END IF;
+
+  v_count := app_private.social_connections_erase(v_ids);
+  INSERT INTO public.app_platform_data_deletions(confirmation_code, platform, source, status, held, connections_deleted, requested_at, completed_at, requested_by)
+  VALUES (v_code, v_platform, 'company_admin', 'completed', v_count > 0, v_count, now(), now(), p_by);
+  RETURN jsonb_build_object('erased', true, 'confirmation_code', v_code);
+END $$;
+REVOKE ALL ON FUNCTION public.app_social_connection_erase(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.app_social_connection_erase(uuid, uuid) TO service_role;
 COMMIT;

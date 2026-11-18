@@ -1,3 +1,4 @@
+import { reportDay, reportMidnight, reportNextDay } from '../reportTime.js';
 import { snapchatActivationEnabled } from '../../../../src/lib/isolation/tiktokSnapchatAds.js';
 import { campaignChain, deliveryState } from './delivery.js';
 // Platform contract: docs/marketing/platforms/snapchat.md §§3.1–3.9. Built to the published spec, not observed live.
@@ -381,9 +382,14 @@ export function createSnapchatAdsAdapter(options: SnapchatAdsAdapterOptions = {}
       if (current.id !== row.external_id || (row.kind === 'campaign' && current.ad_account_id !== account.externalId)
         || (row.kind === 'ad_group' && current.campaign_id !== id) || (row.kind === 'ad' && current.ad_squad_id !== row.parent)
         || !['ACTIVE','PAUSED'].includes(String(current.status))) throw new Error('campaign_delivery_unavailable');
-      if(row.kind!=='campaign'||!['ending','ENDED'].includes(row.status))await objectStore(ctx).update(row.request_key, { status: String(current.status) });
+      if (row.kind === 'campaign' || row.kind === 'ad_group') {
+        const actual = row.kind === 'campaign' ? current.lifetime_spend_cap_micro : current.lifetime_budget_micro;
+        if (Number(actual) !== Math.round(Number(chain[0]!.lifetime_budget) * 1e6)) throw new Error('campaign_budget_changed');
+        if (!chain[0]!.ends_at || Date.parse(String(current.end_time)) !== Date.parse(chain[0]!.ends_at)) throw new Error('campaign_schedule_changed');
+      }
       components.push({ kind: row.kind, externalId: row.external_id!, status: String(current.status) });
     }
+    for (const [index,row] of chain.entries()) if(row.kind!=='campaign'||!['ending','ENDED'].includes(row.status)) await objectStore(ctx).update(row.request_key,{status:components[index]!.status});
     return deliveryState(components, 'ACTIVE', 'PAUSED');
   }
   async function enableChain(id: string, ctx: AdsAdapterContext) {
@@ -408,8 +414,13 @@ export function createSnapchatAdsAdapter(options: SnapchatAdsAdapterOptions = {}
     const account = await resolve(accountId, ctx);
     const own = await ctx.db.from('app_ad_platform_objects').select('external_id').eq('platform','snapchat').eq('kind','campaign').eq('parent',accountId);
     if (own.error) throw new Error('account_read_failed');
-    const ownIds = new Set((own.data ?? []).map(row => row.external_id));
+    const held = await ctx.db.from('app_ad_holds').select('external_campaign_id').eq('platform','snapchat').eq('status','open');
+    if (held.error) throw new Error('hold_unavailable');
+    const funded = new Set((held.data ?? []).map(row => row.external_campaign_id));
+    const ownIds = new Set((own.data ?? []).map(row => row.external_id).filter(id => funded.has(id)));
     let cursor: string | undefined;
+    const seen = new Set<string>();
+    const toPause = new Map<string, Record<string, unknown>>();
     do {
       const response = await call(account, ctx, 'GET', `/v1/adaccounts/${accountId}/campaigns`, undefined, { limit: '100', ...(cursor ? { cursor } : {}) });
       if (!Array.isArray(response.campaigns)) throw new Error('outside_spend_unavailable');
@@ -419,8 +430,7 @@ export function createSnapchatAdsAdapter(options: SnapchatAdsAdapterOptions = {}
         if (item.ad_account_id !== accountId) throw new Error('outside_spend_unavailable');
         if (!item.deleted && !['ACTIVE','PAUSED'].includes(String(item.status))) throw new Error('outside_spend_unavailable');
         if (item.status !== 'ACTIVE' || (!stopAll && ownIds.has(externalId))) continue;
-        const updated = oneObject(await call(account, ctx, 'PUT', `/v1/adaccounts/${accountId}/campaigns`, { campaigns: [{ ...item, status: 'PAUSED' }] }), 'campaigns','campaign');
-        if (updated.id !== externalId || updated.status !== 'PAUSED') throw new Error('outside_pause_unconfirmed');
+        toPause.set(externalId, item);
       }
       const next = record(response.paging).next_link;
       if (next === undefined || next === null || next === '') { cursor = undefined; }
@@ -428,10 +438,14 @@ export function createSnapchatAdsAdapter(options: SnapchatAdsAdapterOptions = {}
         const url = new URL(String(next));
         if (url.origin !== 'https://adsapi.snapchat.com' || url.pathname !== `/v1/adaccounts/${accountId}/campaigns`) throw new Error('outside_spend_unavailable');
         const nextCursor = url.searchParams.get('cursor');
-        if (!nextCursor || nextCursor === cursor) throw new Error('outside_spend_unavailable');
-        cursor = nextCursor;
+        if (!nextCursor || seen.has(nextCursor) || seen.size >= 10000) throw new Error('outside_spend_unavailable');
+        seen.add(nextCursor); cursor = nextCursor;
       }
     } while (cursor);
+    for (const [externalId, item] of toPause) {
+        const updated = oneObject(await call(account, ctx, 'PUT', `/v1/adaccounts/${accountId}/campaigns`, { campaigns: [{ ...item, status: 'PAUSED' }] }), 'campaigns','campaign');
+        if (updated.id !== externalId || updated.status !== 'PAUSED') throw new Error('outside_pause_unconfirmed');
+    }
   }
 
   async function spend(id: string, range: { from: string; to: string }, ctx: AdsAdapterContext): Promise<AdsSpendRow[]> {
@@ -442,10 +456,11 @@ export function createSnapchatAdsAdapter(options: SnapchatAdsAdapterOptions = {}
     const latest = Date.parse(`${range.to}T00:00:00Z`);
     const requestedFrom = Date.parse(`${range.from}T00:00:00Z`);
     const from = new Date(Math.min(requestedFrom, latest - 2 * 86_400_000)).toISOString().slice(0, 10);
-    const endExclusive = new Date(latest + 86_400_000).toISOString();
+    if (!account.timezone) throw new Error('account_timezone_unavailable');
+    const endExclusive = reportMidnight(reportNextDay(range.to, 1), account.timezone);
     const response = await call(account, ctx, 'GET', `/v1/campaigns/${id}/stats`, undefined, {
       granularity: 'DAY',
-      start_time: `${from}T00:00:00.000Z`,
+      start_time: reportMidnight(from, account.timezone),
       end_time: endExclusive,
       fields: 'impressions,swipes,spend',
       limit: '200',
@@ -463,7 +478,7 @@ export function createSnapchatAdsAdapter(options: SnapchatAdsAdapterOptions = {}
         if (!Number.isFinite(Date.parse(stamp))) throw new Error('Snapchat returned an invalid stats day.');
         const stats = record(item.stats);
         rows.push({
-          day: stamp.slice(0, 10),
+          day: reportDay(Date.parse(stamp), account.timezone),
           spend: microUnitsToSar(nonNegativeInteger(stats.spend, 'Snapchat spend micros')),
           impressions: nonNegativeInteger(stats.impressions, 'Snapchat impressions'),
           clicks: nonNegativeInteger(stats.swipes, 'Snapchat swipes'),
@@ -557,7 +572,10 @@ export function createSnapchatAdsAdapter(options: SnapchatAdsAdapterOptions = {}
     },
     async readInsights(id, ctx) {
       assertEnabled('readInsights');
-      const to = new Date(now()).toISOString().slice(0, 10);
+      const object = await campaignObject(id, ctx, false);
+      const account = await resolve(object.parent!, ctx);
+      if (!account.timezone) throw new Error('account_timezone_unavailable');
+      const to = reportDay(now(), account.timezone);
       const rows = await spend(id, { from: to, to }, ctx);
       return { externalCampaignId: id, currency: rows[0]?.currency ?? 'SAR', rows: rows.map(row => ({ ...row })) };
     },

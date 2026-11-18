@@ -17,9 +17,10 @@ export default function XCampaigns({api=xAdsApi}:{api?:XAdsApi}){
   const canConnect=useHas('marketing','marketing.connections_manage'),canPush=useHas('marketing','campaigns.push');
   const [data,setData]=useState<XAdsView|null>(null),[error,setError]=useState<unknown>(null),[busy,setBusy]=useState(''),[modal,setModal]=useState<'add'|'create'|null>(null),[notice,setNotice]=useState('');
   const [params,setParams]=useSearchParams();
+  const [callbackFailed,setCallbackFailed]=useState(false);
   useEffect(()=>{if(!params.has('x_ads')&&!params.has('x_ads_error'))return;
     if(params.get('x_ads')==='connected')setNotice(s.text('تم ربط إعلانات X. أضف حساب الإعلانات الآن.','X Ads connected. Add your ad account now.'));
-    if(params.has('x_ads_error'))setError(new Error(params.get('x_ads_error')!));
+    if(params.has('x_ads_error'))setCallbackFailed(true);
     const clean=new URLSearchParams(params);clean.delete('x_ads');clean.delete('x_ads_error');setParams(clean,{replace:true});
   },[params,setParams,s]);
   const load=useCallback(async()=>{if(!enabled)return;try{setData(await api.view());setError(null);}catch(cause){setError(cause);}},[api,enabled]);
@@ -29,7 +30,7 @@ export default function XCampaigns({api=xAdsApi}:{api?:XAdsApi}){
   const campaigns=s.data.campaigns.filter(row=>!used.has(row.id));
   const accounts=data?.accounts.filter(row=>row.connected&&row.currency==='SAR')??[];
   const fail=(cause:unknown)=>adRouteErrorText(cause,s.ar,'x');
-  async function connect(){setBusy('connect');setError(null);try{const result=await api.connectStart();window.location.assign(result.url);}catch(cause){setError(cause);setBusy('');}}
+  async function connect(){setBusy('connect');setError(null);setCallbackFailed(false);try{const result=await api.connectStart();window.location.assign(result.url);}catch(cause){setError(cause);setBusy('');}}
   async function sync(id:string){setBusy(`sync:${id}`);try{await api.sync(id);await load();}catch(cause){setError(cause);}finally{setBusy('');}}
   return <section className="pa-local" aria-labelledby="x-campaigns-title">
     <div className="app-section-head"><div><h2 id="x-campaigns-title">{s.text('حملاتك على X','Your X campaigns')}</h2><p>{s.text('اختر منشوراً موجوداً وأنشئ حملة متوقفة. لا يبدأ الإنفاق حتى تشغيلها.','Choose an existing post and create a paused campaign. Spending starts only after activation.')}</p></div>
@@ -39,13 +40,14 @@ export default function XCampaigns({api=xAdsApi}:{api?:XAdsApi}){
       </div>
     </div>
     {notice&&<p className="app-notice" role="status">{notice}</p>}
-    <ErrorNotice error={error?fail(error):null}/>
+    <ErrorNotice error={callbackFailed?s.text('تعذر ربط إعلانات X. أعد محاولة الربط.','X Ads could not connect. Try connecting again.'):error?fail(error):null}/>
     {!data&&!error&&<p role="status">{s.text('جارٍ قراءة الحملات…','Loading campaigns…')}</p>}
     {Boolean(error)&&<button className="app-btn" onClick={()=>void load()}>{s.text('إعادة المحاولة','Retry')}</button>}
     {data&&<>
       {!data.turn_on.available&&<p className="app-notice" id="x-turn-on-reason">{turnOnReason('x',s.ar)}</p>}
       <AccountLines platform="x" accounts={data.accounts}/>
-      {canPush&&!campaigns.length&&<NoCampaignsReason/>}
+      {canPush&&!s.data.campaigns.length&&<NoCampaignsReason/>}
+      {canPush&&s.data.campaigns.length>0&&!campaigns.length&&<p className="app-muted">{s.text('لكل حملة وصل حملة X بالفعل. أنشئ حملة وصل جديدة لإضافة حملة X أخرى.','Each Wassel campaign already has an X campaign. Create a new Wassel campaign to add another X campaign.')}</p>}
       {!data.accounts.length&&<p className="app-muted">{s.text('اربط إعلانات X ثم أضف حساباً بالريال السعودي. ربط النشر منفصل عن ربط الإعلانات.','Connect X Ads, then add an account in Saudi riyals. Publishing and ads use separate connections.')}</p>}
       <PlatformBilling platform="x" accounts={data.accounts} api={api} onChanged={()=>void load()}/>
       {data.accounts.some(account=>account.payer==='wassel')&&<FeeNotice route="x"/>}
@@ -81,8 +83,8 @@ function XCampaignForm({api,campaigns,accounts,onClose,onCreated}:{api:XAdsApi;c
     <div className="pa-form-grid">
       <SearchPicker label={s.text('حملة وصل','Wassel campaign')} value={campaign} onChange={setCampaign} options={campaigns.map(row=>({value:row.id,label:row.name}))}/>
       <SearchPicker label={s.text('حساب إعلانات X','X ad account')} value={account} onChange={setAccount} options={accounts.map(row=>({value:row.id,label:accountLabel(row,accounts)}))}/>
-      <Field label={s.text('الميزانية الكاملة (ر.س)','Lifetime budget (SAR)')}><input type="number" value={budget} min="0.01" max="9999999.99" step="0.01" inputMode="decimal" onChange={event=>setBudget(event.target.value)}/></Field>
-      <Field label={s.text('الحد اليومي (ر.س)','Daily limit (SAR)')}><input type="number" value={daily} min="0.01" max={budget||'9999999.99'} step="0.01" inputMode="decimal" onChange={event=>setDaily(event.target.value)}/></Field>
+      <Field label={s.text('الميزانية الكاملة (ر.س)','Lifetime budget (SAR)')}><input aria-label={s.text('الميزانية الكاملة (ر.س)','Lifetime budget (SAR)')} type="number" value={budget} min="0.01" max="9999999.99" step="0.01" inputMode="decimal" onChange={event=>setBudget(event.target.value)}/></Field>
+      <Field label={s.text('الحد اليومي (ر.س)','Daily limit (SAR)')}><input aria-label={s.text('الحد اليومي (ر.س)','Daily limit (SAR)')} type="number" value={daily} min="0.01" max={budget||'9999999.99'} step="0.01" inputMode="decimal" onChange={event=>setDaily(event.target.value)}/></Field>
       <DateTimePicker label={s.text('البداية (بتوقيت الرياض)','Start (Riyadh time)')} value={start} onChange={setStart} from="00:00" to="23:45" step={15}/>
       <DateTimePicker label={s.text('النهاية (بتوقيت الرياض)','End (Riyadh time)')} value={end} onChange={setEnd} from="00:00" to="23:45" step={15}/>
       {loading&&<p role="status">{s.text('جارٍ قراءة خيارات X…','Loading X choices…')}</p>}

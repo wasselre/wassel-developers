@@ -1,3 +1,5 @@
+import { xAdsPathEnabled } from './xAds.js';
+import { adsMonitorPathEnabled } from './adsBilling.js';
 import { isolation, maqsam } from '../../../config/runtimeBindings.js';
 import { deploymentProjectRef, deploymentSupabaseUrl, isFakeProjectRef } from './deployment.js';
 import { instagramPathEnabled } from './instagram.js';
@@ -60,7 +62,7 @@ export function assertServiceAccessAllowed(): void {
 // Reviewed routes authenticate callers and enforce their own runtime activation.
 // New capabilities require a reviewed change to this allowlist.
 export function apiPathEnabled(path: string): boolean {
-  return path === '/api/version' || instagramPathEnabled(path) || whatsappPathEnabled(path) || whatsappCloudPathEnabled(path) || whatsappLineServicePathEnabled(path) || metaPathEnabled(path) || clientSummaryPathEnabled(path) || projectReaderPathEnabled(path) || aiBillingPathEnabled(path) || billingPathEnabled(path) || reservationLinkPathEnabled(path) || studioWriterPathEnabled(path) || websitePathEnabled(path) || brokerPortalPathEnabled(path) || trackedLinkPathEnabled(path) || fleetMonitorPathEnabled(path) || fileActionsPathEnabled(path) || telephonyPathEnabled(path) || socialConnectPathEnabled(path) || platformDataDeletionPathEnabled(path) || googleAdsPathEnabled(path) || adsFeeNoticePathEnabled(path) || linkedinAdsPathEnabled(path) || tiktokAdsPathEnabled(path) || snapchatAdsPathEnabled(path) || (maqsam.enabled && maqsam.apiPaths.includes(path));
+  return path === '/api/version' || xAdsPathEnabled(path) || adsMonitorPathEnabled(path) || instagramPathEnabled(path) || whatsappPathEnabled(path) || whatsappCloudPathEnabled(path) || whatsappLineServicePathEnabled(path) || metaPathEnabled(path) || clientSummaryPathEnabled(path) || projectReaderPathEnabled(path) || aiBillingPathEnabled(path) || billingPathEnabled(path) || reservationLinkPathEnabled(path) || studioWriterPathEnabled(path) || websitePathEnabled(path) || brokerPortalPathEnabled(path) || trackedLinkPathEnabled(path) || fleetMonitorPathEnabled(path) || fileActionsPathEnabled(path) || telephonyPathEnabled(path) || socialConnectPathEnabled(path) || platformDataDeletionPathEnabled(path) || googleAdsPathEnabled(path) || adsFeeNoticePathEnabled(path) || linkedinAdsPathEnabled(path) || tiktokAdsPathEnabled(path) || snapchatAdsPathEnabled(path) || (maqsam.enabled && maqsam.apiPaths.includes(path));
 }
 
 export function externalActionsEnabled(): boolean {

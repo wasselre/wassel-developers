@@ -1,3 +1,4 @@
+import { reportDay, reportNextDay } from '../ads/reportTime.js';
 import { randomUUID } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AdsAdapter, AdsSpendRow } from '../ads/adapters/types.js';
@@ -6,17 +7,21 @@ import { adsFeeNoticeEnabled } from '../../../src/lib/isolation/adsFeeNotice.js'
 import { adsSettlementEnabled } from '../../../src/lib/isolation/adsBilling.js';
 import { readFeeNotice } from '../feeNotice/http.js';
 import { requireFreshProtection } from '../ads/protection.js';
-import { AdRouteError, readableCampaign, riyadhDay } from './http.js';
+import { AdRouteError, readableCampaign } from './http.js';
 import { storeDailyNumbers } from './view.js';
 
 export type LifecyclePlatform = 'tiktok' | 'snapchat' | 'x';
 export type LifecycleAction = 'activate' | 'pause' | 'end' | 'recheck';
 export interface LifecycleOptions {
+  /** Present on interactive requests; absent only for trusted monitor/settlement jobs. */
+  caller?: SupabaseClient;
   enabled: () => boolean;
   activation: () => boolean;
   adapter: AdsAdapter;
   before?: typeof beforeActivate;
   protection?: typeof requireFreshProtection;
+  /** Required independently of a client grant before this provider may create Wassel liability. */
+  wasselAccess?: (accountId: string) => Promise<void>;
   fee?: typeof readFeeNotice;
   feeEnabled?: () => boolean;
   settle?: typeof recordDailySpend;
@@ -27,14 +32,20 @@ const ctx = (db: SupabaseClient, actorId: string) => ({ db, actorId, level: 'cam
 export async function syncLifecycleCampaign(db: SupabaseClient, platform: LifecyclePlatform, id: string, actorId: string, options: LifecycleOptions) {
   if (!options.enabled()) throw new AdRouteError(503,'campaigns_disabled');
   const object = await campaign(db, platform, id);
+  if (options.caller) await readableCampaign(options.caller, object.campaign_ref);
   const hold = await db.from('app_ad_holds').select('id,opened_at,status').eq('platform',platform).eq('campaign_ref',object.campaign_ref).eq('external_campaign_id',id).maybeSingle();
   if (hold.error) throw new AdRouteError(503,'hold_unavailable');
   const now = (options.now ?? Date.now)();
   const first = hold.data?.opened_at ? Date.parse(hold.data.opened_at) : now-29*86400000;
+  const account = await db.from('app_ad_platform_accounts').select('timezone').eq('platform',platform).eq('external_id',object.parent).maybeSingle();
+  if (account.error || !account.data?.timezone) throw new AdRouteError(409,'account_timezone_unavailable');
+  const timezone = String(account.data.timezone);
+  const today = reportDay(now,timezone);
   const rows: AdsSpendRow[] = [];
   // TikTok limits each read to 30 days. Read the full hold, including historical delayed billing.
-  for (let from = first; from <= now; from += 30*86400000) {
-    rows.push(...await options.adapter.readSpend(id, { from: riyadhDay(from), to: riyadhDay(Math.min(now,from+29*86400000)) }, ctx(db,actorId)));
+  for (let from = reportDay(first,timezone); from <= today; from = reportNextDay(from,30)) {
+    const end = reportNextDay(from,29);
+    rows.push(...await options.adapter.readSpend(id, { from, to: end < today ? end : today }, ctx(db,actorId)));
   }
   const unique = [...new Map(rows.map(row => [row.day,row])).values()];
   if (unique.some(row => row.currency !== 'SAR') && hold.data?.status === 'open') throw new AdRouteError(409,'currency_not_sar');
@@ -83,6 +94,10 @@ export async function lifecycleCampaign(db: SupabaseClient, caller: SupabaseClie
       if (accounts.error || !accounts.data || accounts.data.currency !== 'SAR' || accounts.data.test_account) throw new AdRouteError(409,'account_not_connected');
       const verified = await db.from('app_ads_billing_verifications').select('payer,stopped_at,removal_confirmed_at').eq('platform',platform).eq('account_id',object.parent).maybeSingle();
       if (verified.error || !verified.data || verified.data.stopped_at || verified.data.removal_confirmed_at) throw new AdRouteError(409,'billing_verification_required');
+      if (verified.data.payer === 'wassel') {
+        if (!options.wasselAccess) throw new AdRouteError(409, 'provider_billing_pending');
+        await options.wasselAccess(object.parent);
+      }
       if (!options.adapter.readDelivery) throw new AdRouteError(503,'campaign_delivery_unavailable');
       const observed = await options.adapter.readDelivery(id,context);
       if (!observed.complete || observed.status === 'mixed') throw new AdRouteError(409,'campaign_state_unclear');

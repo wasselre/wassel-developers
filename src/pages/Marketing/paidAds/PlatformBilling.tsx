@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useHas } from '@/lib/access/useAccess';
+import { SearchPicker } from '@/components/ui/standard/SearchPicker';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
 import type { AdAccount,LifecycleApi,PlatformBillingView } from '@/lib/adRoutes/client';
 import { adRouteErrorText,type AdRoutePlatform } from '@/lib/adRoutes/errors';
 import { ErrorNotice,useStudio } from '../StudioWorkspace';
+import { Field } from '../StudioForms';
 import { accountLabel } from './PausedCampaigns';
 
 export function PlatformBilling({platform,accounts,api,onChanged}:{platform:AdRoutePlatform;accounts:AdAccount[];api:LifecycleApi;onChanged:()=>void}) {
@@ -13,7 +16,7 @@ export function PlatformBilling({platform,accounts,api,onChanged}:{platform:AdRo
   const [pending,setPending]=useState<{action:'verify'|'stop'|'removed';id:string}|null>(null);
   const load=useCallback(async()=>{if(!canManage)return;try{setData(await api.billing());setError(null);}catch(cause){setError(cause);}},[api,canManage]);
   useEffect(()=>{void load();},[load]);
-  if(!canManage||!accounts.length)return null;
+  if(!canManage||(data&&!accounts.length&&!data.accounts.length))return null;
   const eligible=accounts.filter(row=>row.currency==='SAR'&&row.connected&&!row.test_account);
   async function act(){if(!pending)return;try{setData(await api.billingAction(pending.action,{account_id:pending.id,...(pending.action==='verify'?{payer,reference:reference.trim()}: {})}));setPending(null);setError(null);onChanged();}
     catch(cause){setError(cause);await load();throw new Error(adRouteErrorText(cause,s.ar,platform));}}
@@ -21,18 +24,19 @@ export function PlatformBilling({platform,accounts,api,onChanged}:{platform:AdRo
   return <section className="pa-local">
     <h3>{s.text('الدفع وحماية الإنفاق','Billing and spending protection')}</h3>
     <p className="app-muted">{s.text('يسجل مسؤول الفوترة ترتيب الدفع الذي أكّدته المنصة. ربط الحساب وحده لا يثبت من يدفع.','The billing operator records the payment arrangement confirmed by the platform. Connecting an account does not establish who pays.')}</p>
+    <p className="app-muted">{s.text('الدفع من محفظة وصل لهذه المنصة ينتظر موافقة المنصة. يمكنك الآن التحقق من دفع الشركة مباشرة.','Wallet-funded billing for this platform awaits platform approval. You can verify company-paid billing now.')}</p>
     <ErrorNotice error={error?adRouteErrorText(error,s.ar,platform):null}/>
     {Boolean(error)&&!data&&<button className="app-btn" onClick={()=>void load()}>{s.text('إعادة المحاولة','Retry')}</button>}
-    <form onSubmit={event=>{event.preventDefault();if(account&&reference.trim().length>=8)setPending({action:'verify',id:account});}}>
-      <label>{s.text('حساب الإعلانات','Ad account')}<select value={account} onChange={event=>setAccount(event.target.value)} required><option value="">{s.text('اختر الحساب','Choose an account')}</option>{eligible.map(row=><option key={row.id} value={row.id}>{accountLabel(row,accounts)}</option>)}</select></label>
-      <label>{s.text('من يدفع للمنصة؟','Who pays the platform?')}<select value={payer} onChange={event=>setPayer(event.target.value as 'client'|'wassel')}><option value="client">{s.text('الشركة مباشرة','The company directly')}</option><option value="wassel">{s.text('وصل، من ميزانية المحفظة','Wassel, from the wallet budget')}</option></select></label>
-      <label>{s.text('مرجع تأكيد المنصة','Platform confirmation reference')}<input value={reference} onChange={event=>setReference(event.target.value)} minLength={8} maxLength={200} required/></label>
-      <button className="app-btn" disabled={!account||reference.trim().length<8}>{labels.verify}</button>
-    </form>
+    {eligible.length>0&&<form className="app-fields" onSubmit={event=>{event.preventDefault();if(account&&reference.trim().length>=8)setPending({action:'verify',id:account});}}>
+      <SearchPicker label={s.text('حساب الإعلانات','Ad account')} value={account} onChange={setAccount} options={eligible.map(row=>({value:row.id,label:accountLabel(row,accounts)}))}/>
+      <ChoiceButtons label={s.text('من يدفع للمنصة؟','Who pays the platform?')} value={payer} onChange={value=>setPayer(value as 'client'|'wassel')} options={[{value:'client',label:s.text('الشركة مباشرة','The company directly')},{value:'wassel',label:s.text('وصل، من ميزانية المحفظة','Wassel, from the wallet budget'),disabled:true}]}/>
+      <Field label={s.text('مرجع تأكيد المنصة','Platform confirmation reference')}><input aria-label={s.text('مرجع تأكيد المنصة','Platform confirmation reference')} value={reference} onChange={event=>setReference(event.target.value)} minLength={8} maxLength={200} required/></Field>
+      <button className="app-btn full" disabled={!account||reference.trim().length<8}>{labels.verify}</button>
+    </form>}
     <ul className="app-list">{data?.accounts.map(row=>{
       const selected=accounts.find(item=>item.id===row.account_id);const health=data.protection.find(item=>item.account_id===row.account_id);
       const healthy=!!health?.last_success_at&&!health.last_error&&Date.parse(health.last_success_at)>Date.now()-5*60000;
-      return <li key={row.account_id}><strong>{selected?accountLabel(selected,accounts):s.text('حساب غير متصل','Disconnected account')}</strong>{' · '}
+      return <li key={row.account_id}><strong>{selected?accountLabel(selected,accounts):`${s.text('حساب غير متصل','Disconnected account')} · ${row.account_id}`}</strong>{' · '}
         {row.removal_confirmed_at?s.text('أُزيل الدفع','Billing removed'):row.stopped_at?s.text('طلب الإيقاف مسجّل؛ تابع إزالة الدفع لدى المنصة','Stop requested; follow up billing removal with the platform'):row.payer==='client'?s.text('تدفع الشركة مباشرة','Company pays directly'):s.text('تدفع وصل','Wassel pays')}
         {row.payer==='wassel'&&!row.removal_confirmed_at&&<p className="app-muted">{healthy?s.text('حماية الإنفاق تعمل','Spending protection is healthy'):s.text('حماية الإنفاق تحتاج متابعة؛ التشغيل الجديد ممنوع','Spending protection needs attention; new activation is blocked')}{health?.last_success_at&&` · ${new Date(health.last_success_at).toLocaleString(s.ar?'ar-SA':'en-GB')}`}</p>}
         {!row.stopped_at&&<button className="app-btn" onClick={()=>setPending({action:'stop',id:row.account_id})}>{labels.stop}</button>}

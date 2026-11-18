@@ -61,7 +61,7 @@ export function linkedinAdsPathEnabled(path: string): boolean {
 }
 
 export type LinkedinRouteKind =
-  | 'member_accounts' | 'account_users' | 'account' | 'group_create' | 'campaign_create' | 'creative_create'
+  | 'campaign_search' | 'member_accounts' | 'account_users' | 'account' | 'group_create' | 'campaign_create' | 'creative_create'
   | 'campaign_update' | 'creative_update' | 'campaign_read' | 'analytics_campaign' | 'analytics_account' | 'locations';
 
 export interface LinkedinRoute {
@@ -100,6 +100,12 @@ export function linkedinAdsRoute(url: URL, method: string): LinkedinRoute | null
     }
     const account = path.match(/^\/rest\/adAccounts\/(\d{1,20})$/);
     if (account) return url.search === '' ? route('account', account[1]!) : null;
+    const searchAccount=path.match(/^\/rest\/adAccounts\/(\d{1,20})\/adCampaigns$/);
+    if(searchAccount){
+      const expected:Record<string,string|RegExp>={q:'search',search:'(status:(values:List(ACTIVE)))',pageSize:'100'};
+      if(url.searchParams.has('pageToken'))expected.pageToken=/^[^\u0000-\u001f]{1,2048}$/;
+      return exactKeys(url,expected)?route('campaign_search',searchAccount[1]!):null;
+    }
     const campaign = path.match(/^\/rest\/adAccounts\/(\d{1,20})\/adCampaigns\/(\d{1,20})$/);
     if (campaign) return url.search === '' ? route('campaign_read', campaign[1]!, campaign[2]!) : null;
     if (path === '/rest/adAnalytics') {
@@ -173,7 +179,7 @@ export async function permitsLinkedinWasselFallback(
   if (!linkedinWasselBillingEnabled(env, config) || !/^\d{1,20}$/.test(accountId)) return false;
   const route = linkedinAdsRoute(url, method);
   if (!route) return false;
-  const allowed = route.kind === 'campaign_read' || route.kind === 'analytics_campaign' || route.kind === 'analytics_account'
+  const allowed = route.kind === 'account' || route.kind === 'campaign_search' || route.kind === 'campaign_read' || route.kind === 'analytics_campaign' || route.kind === 'analytics_account'
     || route.kind === 'account_users' || (route.kind === 'campaign_update' && pauseOnlyBody(body));
   if (!allowed || (route.account !== null && route.account !== accountId)) return false;
   try {

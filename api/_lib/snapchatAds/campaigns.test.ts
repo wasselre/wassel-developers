@@ -59,7 +59,7 @@ function documented() {
     if (path.endsWith('/ads')) return { status: 200, body: { request_status: 'success', request_id: 'r', ads: [{ sub_request_status: 'success', ad: { id: 'e8d6217f-32ab-400f-9e54-39a86a7963e4', status: 'PAUSED', type: 'REMOTE_WEBPAGE' } }] } };
     if (path.endsWith('/stats')) return { status: 200, body: { request_status: 'success', request_id: 'r', timeseries_stats: [{ sub_request_status: 'success', timeseries_stat: {
       id: '7c074b60-3ae7-4975-bc1d-5785cc0be2c8', type: 'CAMPAIGN', granularity: 'DAY', timeseries: [
-        { start_time: '2026-11-21T00:00:00.000+03:00', end_time: '2026-11-22T00:00:00.000+03:00', stats: { impressions: 1200, swipes: 31, spend: 4_500_000 } },
+        { start_time: '2026-11-21T00:00:00.000-08:00', end_time: '2026-11-22T00:00:00.000-08:00', stats: { impressions: 1200, swipes: 31, spend: 4_500_000 } },
       ] } }] } };
     throw new Error(`unexpected ${request.method} ${request.url}`);
   });
@@ -169,7 +169,7 @@ describe('Snapchat paused campaigns (snapchat.md Ads writes W1–W5)', () => {
     const options = { enabled: () => true, transport, adPermit: async () => true, ...reads, now: () => Date.parse('2026-11-22T09:00:00Z') };
     await createPausedSnapchatCampaign(db, db, 'user-1', input, options);
     expect(await syncSnapchatCampaign(db, '7c074b60-3ae7-4975-bc1d-5785cc0be2c8', options)).toEqual({ days: 1 });
-    expect(requests.at(-1)!.query).toMatchObject({ granularity: 'DAY', fields: 'impressions,swipes,spend' });
+    expect(requests.at(-1)!.query).toMatchObject({ granularity: 'DAY', fields: 'impressions,swipes,spend', start_time: '2026-10-24T07:00:00.000Z', end_time: '2026-11-23T08:00:00.000Z' });
     expect(tables.app_ad_insights_daily).toEqual([expect.objectContaining({ platform: 'snapchat', day: '2026-11-21', spend: 4.5, impressions: 1200, clicks: 31, currency: 'USD' })]);
   });
 });

@@ -5,6 +5,7 @@ import type { AdsAdapterContext } from './types.js';
 export interface DirectAdAccount {
   externalId: string;
   token: string;
+  timezone?: string;
   mode: ConnectionMode;
 }
 

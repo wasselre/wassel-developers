@@ -51,4 +51,19 @@ describe('TikTok ads details', () => {
     await f.adapter.createPaused(f.campaign, f.ctx);
     await expect(f.adapter.setLifetimeBudget(tiktokCampaignId, 120, f.ctx)).rejects.toBeInstanceOf(AdapterNotEnabled);
   });
+  it('refuses activation when the provider budget changed after the paused draft', async () => {
+    const f = syntheticTikTokAds(); await f.adapter.createPaused(f.campaign, f.ctx);
+    const original = f.transport.getMockImplementation()!;
+    f.transport.mockImplementation(async request => {
+      const result = await original(request);
+      if(request.method === 'GET' && request.url.endsWith('/campaign/get/')) {
+        const body = result.body as { data: { list: Record<string, unknown>[] } }; body.data.list[0]!.budget = 500;
+      }
+      return result;
+    });
+    await expect(f.adapter.activate(tiktokCampaignId, f.ctx)).rejects.toThrow('campaign_budget_changed');
+    expect(f.beforeActivate).not.toHaveBeenCalled();
+    expect(f.requests.some(row => row.url.endsWith('/status/update/'))).toBe(false);
+  });
+
 });

@@ -272,6 +272,7 @@ interface DueHold {
 export interface CloseDueDependencies {
   /** Restrict scheduled settlement to the account whose spending was just checked. */
   holdIds?: string[];
+  syncLifecycleHold?: (client:BillingClient,hold:DueHold & {external_campaign_id:string},now:number)=>Promise<unknown>;
   syncGoogleHold?: (client: BillingClient, hold: DueHold & { external_campaign_id: string }, now: number) => Promise<unknown>;
   syncLinkedinHold?: (client: BillingClient, hold: DueHold & { external_campaign_id: string }, now: number) => Promise<unknown>;
 }
@@ -326,8 +327,20 @@ export async function closeDueHolds(client: BillingClient, now = Date.now(), ena
         });
         await sync(client, linkedinHold, now);
       }
+      if (hold.platform==='tiktok'||hold.platform==='snapchat'||hold.platform==='x') {
+        if(!hold.external_campaign_id)throw new AdsBillingError(503,'campaign_binding_required','The campaign must be reconciled before releasing its hold.');
+        const bound={...hold,external_campaign_id:hold.external_campaign_id};
+        const sync=dependencies.syncLifecycleHold??(async (syncClient:BillingClient,row:DueHold & {external_campaign_id:string})=>{
+          const {syncLifecycleCampaign}=await import('../adRoutes/lifecycle.js');
+          const db=syncClient as SupabaseClient;
+          const options=row.platform==='tiktok'?(await import('../tiktokAds/campaigns.js')).tiktokLifecycleOptions(db)
+            :row.platform==='snapchat'?(await import('../snapchatAds/campaigns.js')).snapchatLifecycleOptions(db):(await import('../xAds/campaigns.js')).xLifecycleOptions(db);
+          return syncLifecycleCampaign(db,row.platform as 'tiktok'|'snapchat'|'x',row.external_campaign_id,'ads-settlement',options);
+        });
+        await sync(client,bound,now);
+      }
       const closed = await closeHold(client, holdId);
-      if (closed.ok === true && (hold.platform === 'google_ads' || hold.platform === 'linkedin')) await markGoogleEnded(client, hold);
+      if (closed.ok === true && (hold.platform === 'google_ads' || hold.platform === 'linkedin' || hold.platform==='tiktok'||hold.platform==='snapchat'||hold.platform==='x')) await markGoogleEnded(client, hold);
       results.push({ holdId, ok: closed.ok === true, ...(closed.reason ? { reason: String(closed.reason) } : {}) });
     } catch (e) {
       results.push({ holdId, ok: false, reason: e instanceof AdsBillingError ? e.code : e instanceof Error && 'code' in e ? String(e.code) : 'close_failed' });

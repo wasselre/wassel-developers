@@ -41,7 +41,7 @@ DECLARE h public.app_social_connections; BEGIN
  IF h.id IS NULL OR h.platform<>NEW.platform OR h.mode<>'client_owned'
    OR (NEW.platform='tiktok' AND (h.account_kind<>'ad_account' OR h.external_id<>NEW.external_id))
    OR (NEW.platform='snapchat' AND h.account_kind<>'profile')
-   OR (NEW.platform='x' AND (h.account_kind<>'login' OR h.external_id NOT LIKE 'x_ads_%')) THEN
+   OR (NEW.platform='x' AND (h.account_kind<>'login' OR left(h.external_id,6)<>'x_ads_')) THEN
    RAISE EXCEPTION 'ad_account_holder_invalid' USING ERRCODE='22023'; END IF;
  NEW.updated_at=now();RETURN NEW;
 END $$;
@@ -86,7 +86,7 @@ GRANT EXECUTE ON FUNCTION public.app_x_ads_request_store(text,text,uuid,text,tim
 CREATE FUNCTION public.app_x_ads_account_add(p_login uuid,p_id text,p_name text,p_timezone text,p_currency text) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE l public.app_social_connections; BEGIN
- SELECT * INTO l FROM public.app_social_connections WHERE id=p_login AND platform='x' AND account_kind='login' AND external_id LIKE 'x_ads_%' AND health='connected' FOR UPDATE;
+ SELECT * INTO l FROM public.app_social_connections WHERE id=p_login AND platform='x' AND account_kind='login' AND left(external_id,6)='x_ads_' AND health='connected' FOR UPDATE;
  IF l.id IS NULL OR p_id !~ '^[A-Za-z0-9_-]{1,100}$' OR p_currency<>'SAR' OR NULLIF(btrim(p_name),'') IS NULL THEN
    RAISE EXCEPTION 'Invalid X account' USING ERRCODE='22023'; END IF;
  INSERT INTO public.app_social_connections(platform,account_kind,external_id,display_name,scopes,health,mode,parent_external_id,connected_by)

@@ -67,4 +67,19 @@ describe('Snapchat ads details', () => {
   it('stays off by default', async () => {
     await expect(snapchatAdsAdapter.createPaused(syntheticSnapchatCampaign(), syntheticSnapchatAds().ctx)).rejects.toBeInstanceOf(AdapterNotEnabled);
   });
+  it('refuses activation when the provider end date changed after the paused draft', async () => {
+    const f = syntheticSnapchatAds(); await f.adapter.createPaused(f.campaign, f.ctx);
+    const original = f.transport.getMockImplementation()!;
+    f.transport.mockImplementation(async request => {
+      const result = await original(request);
+      if(request.method === 'GET' && request.url.endsWith(`/campaigns/${snapchatCampaignId}`)) {
+        const body = result.body as { campaigns: { campaign: Record<string, unknown> }[] }; body.campaigns[0]!.campaign.end_time = '2027-01-01T00:00:00Z';
+      }
+      return result;
+    });
+    await expect(f.adapter.activate(snapchatCampaignId, f.ctx)).rejects.toThrow('campaign_schedule_changed');
+    expect(f.beforeActivate).not.toHaveBeenCalled();
+    expect(f.requests.some(row => row.method === 'PUT')).toBe(false);
+  });
+
 });

@@ -19,7 +19,7 @@ const VIEWS:Record<string,Need[]>={campaigns:VIEW,available:CONNECT,creative:PUS
 export function xRouteActions(db:SupabaseClient,caller:SupabaseClient,actorId:string){return{
   view:()=>xAdsView(db),available:()=>availableXAccounts(db),creative:(id:string)=>xCreativeChoices(db,id),add:(login:string,id:string)=>addXAccount(db,login,id),
   connect:()=>{const origin=deploymentOrigin();if(!origin)throw new AdRouteError(503,'x_ads_not_configured');return startXAdsAuth(db,actorId,origin);},
-  create:(input:XCreateInput)=>createPausedXCampaign(db,caller,actorId,input),lifecycle:(action:'activate'|'pause'|'end'|'recheck',id:string)=>xCampaignAction(db,caller,actorId,id,action),sync:(id:string)=>syncXCampaign(db,actorId,id),
+  create:(input:XCreateInput)=>createPausedXCampaign(db,caller,actorId,input),lifecycle:(action:'activate'|'pause'|'end'|'recheck',id:string)=>xCampaignAction(db,caller,actorId,id,action),sync:(id:string)=>syncXCampaign(db,actorId,id,caller),
   billing:()=>platformBillingView(db,'x'),billingAction:async(action:'verify'|'stop'|'removed',input:{account_id:unknown;payer?:unknown;reference?:unknown})=>{
     const result=await platformBillingAction(db,'x',actorId,action,input);
     if(action==='stop'){

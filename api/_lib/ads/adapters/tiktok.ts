@@ -278,9 +278,17 @@ export function createTikTokAdsAdapter(options: TikTokAdsAdapterOptions = {}): A
       if (!current || (row.kind === 'ad_group' && current.campaign_id !== id)
         || (row.kind === 'ad' && current.adgroup_id !== row.parent)
         || !['ENABLE','DISABLE'].includes(String(current.operation_status))) throw new Error('campaign_delivery_unavailable');
-      if(row.kind!=='campaign'||!['ending','ENDED'].includes(row.status))await objectStore(ctx).update(row.request_key, { status: String(current.operation_status) });
+      if (row.kind === 'campaign' || row.kind === 'ad_group') {
+        if (current.budget_mode !== 'BUDGET_MODE_TOTAL' || Number(current.budget) !== Number(chain[0]!.lifetime_budget)) throw new Error('campaign_budget_changed');
+      }
+      if (row.kind === 'ad_group') {
+        const end = String(current.schedule_end_time ?? '');
+        const utc = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(end) ? end.replace(' ', 'T') + 'Z' : end;
+        if (!chain[0]!.ends_at || Date.parse(utc) !== Date.parse(chain[0]!.ends_at)) throw new Error('campaign_schedule_changed');
+      }
       components.push({ kind: row.kind, externalId: row.external_id!, status: String(current.operation_status) });
     }
+    for (const [index,row] of chain.entries()) if(row.kind!=='campaign'||!['ending','ENDED'].includes(row.status)) await objectStore(ctx).update(row.request_key,{status:components[index]!.status});
     return deliveryState(components, 'ENABLE', 'DISABLE');
   }
   async function enableChain(id: string, ctx: AdsAdapterContext) {
@@ -303,7 +311,11 @@ export function createTikTokAdsAdapter(options: TikTokAdsAdapterOptions = {}): A
     const account = await resolve(accountId, ctx);
     const own = await ctx.db.from('app_ad_platform_objects').select('external_id').eq('platform','tiktok').eq('kind','campaign').eq('parent',accountId);
     if (own.error) throw new Error('account_read_failed');
-    const ownIds = new Set((own.data ?? []).map(row => row.external_id));
+    const held = await ctx.db.from('app_ad_holds').select('external_campaign_id').eq('platform','tiktok').eq('status','open');
+    if (held.error) throw new Error('hold_unavailable');
+    const funded = new Set((held.data ?? []).map(row => row.external_campaign_id));
+    const ownIds = new Set((own.data ?? []).map(row => row.external_id).filter(id => funded.has(id)));
+    const toPause = new Set<string>();
     for (let page = 1; ; page++) {
       const response = await call(account, ctx, 'GET', '/campaign/get/', undefined, { advertiser_id: accountId, page: String(page), page_size: '100' });
       const data = record(response.data), list = data.list;
@@ -313,13 +325,17 @@ export function createTikTokAdsAdapter(options: TikTokAdsAdapterOptions = {}): A
         safeExternalId(externalId);
         if (!['ENABLE','DISABLE','DELETE'].includes(String(item.operation_status))) throw new Error('outside_spend_unavailable');
         if (item.operation_status !== 'ENABLE' || (!stopAll && ownIds.has(externalId))) continue;
+        toPause.add(externalId);
+      }
+      if (page >= Number(record(data.page_info).total_page)) break;
+      if (page >= 10000) throw new Error('outside_spend_unavailable');
+    }
+    // Finish enumeration before mutating provider pages.
+    for (const externalId of toPause) {
         await call(account, ctx, 'POST', '/campaign/status/update/', { advertiser_id: accountId, campaign_ids: [externalId], operation_status: 'DISABLE' });
         const verify = await call(account, ctx, 'GET', '/campaign/get/', undefined, { advertiser_id: accountId, filtering: JSON.stringify({ campaign_ids: [externalId] }), page: '1', page_size: '100' });
         const checked = record(verify.data).list;
         if (!Array.isArray(checked) || !checked.some(row => record(row).campaign_id === externalId && record(row).operation_status === 'DISABLE')) throw new Error('outside_pause_unconfirmed');
-      }
-      if (page >= Number(record(data.page_info).total_page)) break;
-      if (page >= 10000) throw new Error('outside_spend_unavailable');
     }
   }
 

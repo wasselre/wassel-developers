@@ -1,20 +1,20 @@
 import { describe,expect,it,vi } from 'vitest';
 import type { AdsAdapter } from '../ads/adapters/types.js';
 import { fakeDb } from './fakes.js';
-import { lifecycleCampaign,type LifecycleOptions } from './lifecycle.js';
+import { lifecycleCampaign,syncLifecycleCampaign,type LifecycleOptions } from './lifecycle.js';
 const REF='00000000-0000-4000-8000-000000000123';
 const NOW=Date.parse('2026-11-18T09:00:00Z');
 function fixture(payer:'client'|'wassel'='client'){
   const f=fakeDb({
     mos_campaigns:[{id:REF,name:'Synthetic campaign',archived_at:null}],
     app_ad_platform_objects:[{id:'object-1',platform:'tiktok',kind:'campaign',external_id:'campaign-1',campaign_ref:REF,parent:'account-1',status:'DISABLE',ends_at:'2026-12-01T00:00:00Z',lifetime_budget:100,currency:'SAR'}],
-    app_ad_platform_accounts:[{platform:'tiktok',external_id:'account-1',currency:'SAR',test_account:false,connection_id:'connection-1'}],
+    app_ad_platform_accounts:[{platform:'tiktok',external_id:'account-1',timezone:'Asia/Riyadh',currency:'SAR',test_account:false,connection_id:'connection-1'}],
     app_ads_billing_verifications:[{platform:'tiktok',account_id:'account-1',payer,stopped_at:null,removal_confirmed_at:null}],
     app_ad_holds:[],
   },{app_ads_operation_claim:()=>true,app_ads_operation_finish:()=>null,app_ad_hold_request_early_close:()=>({ok:true}),app_ad_hold_close:()=>({ok:false,reason:'early_close_not_due'})});
   const before=vi.fn(async()=>payer==='wassel'?{ok:true as const,holdId:'hold-1',amountHeld:100,required:true,mode:'wallet'}:null);
   const adapter={platform:'tiktok',readDelivery:vi.fn(async()=>({complete:true,status:'paused',components:[]})),protectAccount:vi.fn(async()=>undefined),activate:vi.fn(async()=>({state:'confirmed'})),pause:vi.fn(async()=>({state:'confirmed'})),readSpend:vi.fn(async()=>[])} as unknown as AdsAdapter;
-  const options:LifecycleOptions={enabled:()=>true,activation:()=>true,adapter,before,protection:vi.fn(async()=>undefined),feeEnabled:()=>true,fee:vi.fn(async()=>({accepted:true} as never)),settle:vi.fn(async()=>[]),now:()=>NOW};
+  const options:LifecycleOptions={enabled:()=>true,activation:()=>true,adapter,before,protection:vi.fn(async()=>undefined),wasselAccess:vi.fn(async()=>undefined),feeEnabled:()=>true,fee:vi.fn(async()=>({accepted:true} as never)),settle:vi.fn(async()=>[]),now:()=>NOW};
   return {...f,adapter,before,options,run:(action:'activate'|'pause'|'end'|'recheck')=>lifecycleCampaign(f.db,f.db,'tiktok','campaign-1','actor',action,options)};
 }
 describe('campaign lifecycle',()=>{
@@ -63,4 +63,16 @@ describe('campaign lifecycle',()=>{
     await expect(lifecycleCampaign(f.db,caller,'tiktok','campaign-1','actor','activate',f.options)).rejects.toMatchObject({code:'campaign_not_readable'});
     expect(f.calls.some(call=>call.table.startsWith('rpc:'))).toBe(false);expect(f.adapter.activate).not.toHaveBeenCalled();
   });
+  it('refuses real Wassel liability without independent provider access, even when switches and a proof row exist', async () => {
+    const f=fixture('wassel');delete f.options.wasselAccess;
+    await expect(f.run('activate')).rejects.toMatchObject({code:'provider_billing_pending'});
+    expect(f.before).not.toHaveBeenCalled();expect(f.adapter.activate).not.toHaveBeenCalled();
+  });
+
+  it('enforces row scope for interactive spend refresh before provider reads or settlement', async () => {
+    const f=fixture();const caller=fakeDb({mos_campaigns:[]}).db;
+    await expect(syncLifecycleCampaign(f.db,'tiktok','campaign-1','actor',{...f.options,caller})).rejects.toMatchObject({code:'campaign_not_readable'});
+    expect(f.adapter.readSpend).not.toHaveBeenCalled();expect(f.options.settle).not.toHaveBeenCalled();
+  });
+
 });

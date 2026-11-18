@@ -17,6 +17,8 @@ export async function platformBillingAction(db: SupabaseClient, platform: Lifecy
   const accountId = externalId(input.account_id);
   if (action === 'verify') {
     if (!['client','wassel'].includes(String(input.payer))) throw new AdRouteError(400,'invalid_request');
+    // Provider approval must define independently renewable payer access first. A manual proof cannot supply it.
+    if (input.payer === 'wassel') throw new AdRouteError(409,'provider_billing_pending');
     const reference = text(input.reference,200);
     if (reference.length < 8) throw new AdRouteError(400,'billing_reference_required');
     const account = await db.from('app_ad_platform_accounts').select('currency,test_account').eq('platform',platform).eq('external_id',accountId).maybeSingle();

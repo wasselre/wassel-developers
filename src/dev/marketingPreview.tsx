@@ -1,3 +1,6 @@
+import { SpendingProtection } from '../pages/Marketing/paidAds/SpendingProtection';
+import { activationFixture } from '../pages/Marketing/paidAds/activationFixture';
+import { setPreviewService } from '@/lib/services';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
@@ -34,6 +37,8 @@ import { DesignerApiProvider, type DesignProfileRow, type DesignRow, type Design
 // A DEV-only exercise of the real marketing pages. Synthetic data; no requests.
 if (!import.meta.env.DEV) throw Error('This fixture is development-only.');
 
+const activation = new URLSearchParams(window.location.search).has('activation');
+if (activation) for (const path of ['/api/tiktok-ads', '/api/snapchat-ads', '/api/x-ads']) setPreviewService(path, true);
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const now = '2026-11-01T09:00:00Z';
 const PROJECT = uuid(1), PROJECT2 = uuid(2);
@@ -60,6 +65,7 @@ const data: WorkspaceData = {
   types: [{ id: uuid(11), key: 'post', label_ar: 'منشور', label_en: 'Post', workflow_id: null }], versions: [], assets: [], links: [], comments: [],
   accounts: [{ id: uuid(30), platform: 'instagram', handle: 'company', is_connected: true, can_publish: true }], standalone: [], paid: [], attributions: [], paidAds: [],
 };
+if (activation) data.campaigns.push({ ...data.campaigns[0]!, id: uuid(21), name: 'حملة إضافية / Additional campaign' });
 // Each platform's publishing route, one of each kind the Accounts page and the schedule pop-up explain.
 const routes: PublishRouteView[] = [
   { platform: 'instagram', route: 'bundle', reason: null, inHouseOn: false, bridgeOn: true, handle: 'company', accountId: uuid(30) },
@@ -268,7 +274,8 @@ function Preview() {
           <Routes>
             <Route element={<StudioWorkspace api={shell} />}>
               <Route path="/m" element={<MarketingLanding />} />
-              <Route path="/m/campaigns" element={<PaidAdsPage api={paidApi} />} />
+              <Route path="/m/protection" element={<SpendingProtection platform="google_ads" api={{view:async()=>({enabled:true,accounts:[{id:'1234567890',stopped:false,removed:false,healthy:false,last_success_at:null,last_error:'account_check_failed'}]}),action:async()=>({enabled:true,accounts:[{id:'1234567890',stopped:true,removed:false,healthy:false,last_success_at:null,last_error:'billing_stopped'}]})}}/>}/>
+              <Route path="/m/campaigns" element={<div style={activation?{padding:16}:undefined}><PaidAdsPage api={paidApi} routeApis={activation ? activationFixture : undefined} /></div>} />
               <Route path="/m/campaigns/:campaignId" element={<CampaignDetail />} />
               <Route path="/m/social" element={<SocialAccounts load={channels} />} />
               <Route path="/m/social/results" element={<SocialResults api={results} />} />

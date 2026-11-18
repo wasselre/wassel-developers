@@ -1,3 +1,4 @@
+import { spendingProtectionView,spendingProtectionAction } from '../ads/operator.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { AuthError, verifySupabaseJWT } from '../auth.js';
@@ -21,7 +22,7 @@ const VIEW: Need[] = [['marketing', 'campaigns.view']];
 const PUSH: Need[] = [['marketing', 'campaigns.push']];
 const ACTIVATE: Need[] = [['marketing', 'campaigns.activate']];
 const BILLING: Need[] = [['marketing', 'ads.wassel_billing_setup']];
-const NEEDS: Record<string, Need[]> = {
+const NEEDS: Record<string, Need[]> = { protection_stop:BILLING,protection_check:BILLING,
   create_paused: PUSH, pause: PUSH, end_campaign: PUSH, recheck: PUSH, activate: ACTIVATE, sync: VIEW,
   billing_link: BILLING, billing_setup: BILLING, billing_recheck: BILLING, billing_stop: BILLING,
 };
@@ -34,6 +35,8 @@ export function googleRouteActions(db: SupabaseClient, caller: SupabaseClient, a
   return {
     campaigns: () => googleCampaignsView(db, actorId),
     billingView: () => billing.view(),
+    protection:()=>spendingProtectionView(db,'google_ads'),
+    protectionAction:(action:'stop'|'check',id:string)=>spendingProtectionAction(db,'google_ads',actorId,id,action),
     create: (body: Parameters<typeof createPausedGoogleCampaign>[3]) => createPausedGoogleCampaign(db, caller, actorId, body),
     activate: (id: string) => activateGoogleCampaign(db, actorId, id),
     pause: (id: string) => pauseGoogleCampaign(db, actorId, id),
@@ -127,14 +130,19 @@ export async function googleAdsHttp(req: Request, dependencies: Partial<typeof d
     const action = parsed?.action;
     if (req.method === 'GET') {
       if ([...url.searchParams.keys()].some(key => key !== 'view') || url.searchParams.getAll('view').length !== 1
-        || !['campaigns', 'billing'].includes(url.searchParams.get('view') ?? '')) invalid();
+        || !['campaigns', 'billing','protection'].includes(url.searchParams.get('view') ?? '')) invalid();
     } else if (url.search || typeof action !== 'string' || !NEEDS[action]) invalid();
     const user = await deps.verify(req);
-    await deps.authorize(req, req.method === 'POST' ? NEEDS[action as string]! : url.searchParams.get('view') === 'billing' ? BILLING : VIEW);
+    await deps.authorize(req, req.method === 'POST' ? NEEDS[action as string]! : ['billing','protection'].includes(url.searchParams.get('view')??'') ? BILLING : VIEW);
     const gate = await deps.module();
     if (!gate.ok) return reply({ error: moduleRefusalMessage(gate), code: gate.code }, gate.status);
     const actions = deps.actions(deps.database(), deps.caller(req), user.userId);
-    if (req.method === 'GET') return reply(url.searchParams.get('view') === 'billing' ? await actions.billingView() : await actions.campaigns());
+    if (req.method === 'GET') return reply(url.searchParams.get('view') === 'protection' ? await actions.protection() : url.searchParams.get('view') === 'billing' ? await actions.billingView() : await actions.campaigns());
+    if(action==='protection_stop'||action==='protection_check'){
+      exact(parsed!,['action','account_id']);
+      if(typeof parsed!.account_id!=='string'||!ID.test(parsed!.account_id))invalid();
+      return reply(await actions.protectionAction(action==='protection_stop'?'stop':'check',parsed!.account_id));
+    }
     if (['billing_link', 'billing_setup', 'billing_stop', 'billing_recheck'].includes(action as string)) {
       exact(parsed!, ['action']);
       return reply({ billing: action === 'billing_link' ? await actions.billingLink()

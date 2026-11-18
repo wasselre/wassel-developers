@@ -4,7 +4,7 @@ export const xAdsCapability:XAdsCapability=manifest;
 type Env=Record<string,string|undefined>;
 const environment=():Env|undefined=>typeof process!=='undefined'?process.env:undefined;
 export function xAdsEnabled(kind:'auth'|'campaigns'|'activation'='campaigns',env:Env|undefined=environment(),config:XAdsCapability=xAdsCapability):boolean {
-  const configured=config[`${kind}Enabled`]===true&&adPlatforms.platforms.x.adsEnabled===true&&adPlatforms.platforms.x.xAdsApproved===true;
+  const configured=(kind!=='activation'||(config.campaignsEnabled===true&&(env===undefined||env.APP_X_ADS_CAMPAIGNS_ENABLED==='true')))&&config[`${kind}Enabled`]===true&&adPlatforms.platforms.x.adsEnabled===true&&adPlatforms.platforms.x.xAdsApproved===true;
   if(!configured)return false;
   return env===undefined||(env.APP_X_ENABLED==='true'&&env[`APP_X_ADS_${kind.toUpperCase()}_ENABLED`]==='true');
 }

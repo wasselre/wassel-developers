@@ -206,3 +206,20 @@ export const xAdsApi:XAdsApi={
  create:input=>post('/api/x-ads',{action:'create_paused',...input}),sync:external_id=>post('/api/x-ads',{action:'sync',external_id}),
  lifecycle:(action,external_id)=>post('/api/x-ads',{action,external_id}),billing:()=>request('/api/x-ads?view=billing'),billingAction:(action,input)=>post('/api/x-ads',{action:`billing_${action}`,...input}),
 };
+
+
+export interface SpendingProtectionView {
+  enabled: boolean;
+  accounts: { id: string; stopped: boolean; removed: boolean; healthy: boolean; last_success_at: string | null; last_error: string | null }[];
+}
+export interface SpendingProtectionApi {
+  view(): Promise<SpendingProtectionView>;
+  action(action: 'stop' | 'check', id: string): Promise<SpendingProtectionView>;
+}
+export function spendingProtectionApi(platform: 'google_ads' | 'linkedin'): SpendingProtectionApi {
+  const path = platform === 'google_ads' ? '/api/google-ads' : '/api/linkedin-ads';
+  return {
+    view: () => request(`${path}?view=protection`),
+    action: (action, id) => post(path, { action: `protection_${action}`, account_id: id }),
+  };
+}

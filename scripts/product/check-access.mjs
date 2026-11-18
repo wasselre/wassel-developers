@@ -81,6 +81,7 @@ export function slotProblems(slots, read) {
 
 /** api/ entry points with no signed-in person, or none needed. */
 export const API_WITHOUT_PERMISSION = {
+  'api/cron/ads.ts': 'machine-only: constant-time bearer ADS_MONITOR_SECRET, bound company, paid_ads entitlement and a separately reviewed default-off monitor capability',
   'api/version.ts': 'public: the deployed commit and nothing else',
   'api/connect/callback.ts': 'public OAuth return: exact signed company origin and platform plus a single-use nonce; provider redirects carry no caller JWT',
   'api/reservation-link.ts': 'public: a customer acts on a secret link, with no account',

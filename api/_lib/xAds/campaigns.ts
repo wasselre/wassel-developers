@@ -52,4 +52,4 @@ export async function createPausedXCampaign(db:SupabaseClient,caller:SupabaseCli
   return{state:result.state,external_id:result.externalCampaignId??null};
 }
 export const xCampaignAction=(db:SupabaseClient,caller:SupabaseClient,actorId:string,id:string,action:LifecycleAction)=>lifecycleCampaign(db,caller,'x',id,actorId,action,xLifecycleOptions(db));
-export const syncXCampaign=(db:SupabaseClient,actorId:string,id:string)=>syncLifecycleCampaign(db,'x',id,actorId,xLifecycleOptions(db));
+export const syncXCampaign=(db:SupabaseClient,actorId:string,id:string,caller:SupabaseClient)=>syncLifecycleCampaign(db,'x',id,actorId,{...xLifecycleOptions(db),caller});

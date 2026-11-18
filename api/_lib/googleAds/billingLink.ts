@@ -34,6 +34,7 @@ export interface BillingLinkRow {
   payments_account: string | null;
   detail: string | null;
   checked_at: string | null;
+  removal_confirmed_at?: string | null;
   updated_by: string | null;
   updated_at: string | null;
 }
@@ -136,6 +137,8 @@ function dashed(id: string): string {
 }
 
 interface BillingOptions {
+  /** Financial operations for a previously linked payer account after its client connection is erased. */
+  targetCustomer?: string;
   enabled?: () => boolean;
   transport?: GoogleTransport;
   token?: () => Promise<string>;
@@ -159,6 +162,12 @@ export function googleBillingService(db: SupabaseClient, actorId: string, option
     if (!enabled()) throw new GoogleBillingError(503, 'google_billing_disabled');
     const manager = googleAdsManagerId(env);
     if (!manager) throw new GoogleBillingError(503, 'manager_not_configured');
+    if (options.targetCustomer) {
+      if(!allowDisconnected || !/^\d{1,20}$/.test(options.targetCustomer)) throw new GoogleBillingError(409,'customer_not_connected');
+      const old=await stored(options.targetCustomer);
+      if(!old || old.manager_id!==manager) throw new GoogleBillingError(409,'customer_not_connected');
+      return {manager,chosen:{connectionId:'',customerId:options.targetCustomer,displayName:options.targetCustomer,currency:null,connected:false,manager:false,readable:true,mode:'client_owned'}};
+    }
     const selected = await chosenGoogleCustomer(db);
     const chosen = allowDisconnected && selected && !selected.manager && selected.readable && selected.mode === 'client_owned'
       ? selected : requireChosenGoogleCustomer(selected);
@@ -166,6 +175,11 @@ export function googleBillingService(db: SupabaseClient, actorId: string, option
   }
 
   async function stored(customer: string): Promise<BillingLinkRow | null> {
+    if(options.targetCustomer){
+      const read=await db.from('app_google_ads_billing_links').select('*').eq('customer_id',customer).maybeSingle();
+      if(read.error)throw new GoogleBillingError(503,'billing_link_unavailable');
+      return read.data as BillingLinkRow|null;
+    }
     const { data, error } = await db.rpc('app_google_ads_billing_link_state').maybeSingle();
     if (error) throw new GoogleBillingError(503, 'billing_link_unavailable');
     if (!data) return null;
@@ -213,6 +227,7 @@ export function googleBillingService(db: SupabaseClient, actorId: string, option
       }
       if (pathCustomer === customer) {
         return permitsGoogleAdsWasselBillingCustomer(candidate, method, customer, async id => {
+          if(options.targetCustomer===id)return (await stored(id))?.manager_id===config.manager;
           const fresh = requireChosenGoogleCustomer(await chosenGoogleCustomer(db), true);
           return fresh.customerId === id;
         }, env);
@@ -252,8 +267,10 @@ export function googleBillingService(db: SupabaseClient, actorId: string, option
     if (setup?.status === 'APPROVED' && !billingSetupIsCurrent(setup, at)) {
       billingStatus = { status: 'none', detail: "Wassel's approved billing setup is not currently effective." };
     }
+    const removed=(!!previous?.billing_start_date_time || previous?.billing_status==='stop_requested' || previous?.billing_status==='approved') && (!setup || setup.status==='CANCELLED' || (validWallTime(setup.endDateTime)&&setup.endDateTime<=at));
     if (previous?.billing_status === 'stop_requested') billingStatus = { status: 'stop_requested', detail: STOP_DETAIL };
     return save(chosen.customerId, manager, {
+      removal_confirmed_at:removed?new Date(now()).toISOString():null,
       manager_link_id: link ? String(link.managerLinkId) : null,
       link_status: linkStatus.status,
       billing_setup_id: setup ? String(setup.id) : null,
@@ -317,9 +334,13 @@ export function googleBillingService(db: SupabaseClient, actorId: string, option
   async function stop(): Promise<BillingLinkState> {
     const config = await configuration(true);
     const { manager, chosen } = config;
-    await recheck(true);
+    const previous = await stored(chosen.customerId);
+    if (previous?.removal_confirmed_at) return (await state(chosen.customerId))!;
+    // Persist the stop before any provider call can fail or time out.
+    await save(chosen.customerId, manager, { billing_status: 'stop_requested', detail: STOP_DETAIL });
     const unconfirmed: { external_id: string; name: string; source: 'wassel' | 'outside' }[] = [];
     let campaignError: unknown = null;
+    try { await recheck(true); } catch (error) { campaignError = error; }
     let ids: string[] = [];
     try {
       const { data: objects, error } = await db.from('app_ad_platform_objects').select('external_id,status')
@@ -385,12 +406,12 @@ export function googleBillingService(db: SupabaseClient, actorId: string, option
       const body = await send(config, { path: `/v26/customers/${chosen.customerId}/billingSetups:mutate`, method: 'POST', loginCustomerId: manager,
         clientToken: false, body: { operation: { remove: resourceName } } });
       if (record(record(body).result).resourceName !== resourceName) throw new GoogleBillingError(502, 'billing_stop_unconfirmed');
-      return save(chosen.customerId, manager, { billing_status: 'cancelled', detail: 'The removable Wassel billing setup was removed. Past spend cannot be undone.' });
+      return save(chosen.customerId, manager, { billing_status: 'cancelled', removal_confirmed_at: new Date(now()).toISOString(), detail: 'The removable Wassel billing setup was removed. Past spend cannot be undone.' });
     }
     if (['approved', 'approved_held'].includes(status)) {
       return save(chosen.customerId, manager, { billing_status: 'stop_requested', detail: STOP_DETAIL });
     }
-    return save(chosen.customerId, manager, { billing_status: 'cancelled', detail: 'No active Wassel billing setup remains. Past spend cannot be undone.' });
+    return save(chosen.customerId, manager, { billing_status: 'cancelled', removal_confirmed_at: new Date(now()).toISOString(), detail: 'No active Wassel billing setup remains. Past spend cannot be undone.' });
   }
 
   async function current(): Promise<BillingLinkState | null> {

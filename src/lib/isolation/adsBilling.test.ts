@@ -3,7 +3,7 @@ import { adsBillingCapability, adsHoldsEnabled, adsSettlementEnabled } from './a
 
 describe('ads billing capability', () => {
   it('ships both switches off', () => {
-    expect(adsBillingCapability).toEqual({ holdsEnabled: false, settlementEnabled: false });
+    expect(adsBillingCapability).toEqual({ holdsEnabled: false, settlementEnabled: false, monitorEnabled:false });
     expect(adsHoldsEnabled({ APP_ADS_HOLDS_ENABLED: 'true' })).toBe(false);
     expect(adsSettlementEnabled({ APP_ADS_HOLDS_ENABLED: 'true' })).toBe(false);
   });

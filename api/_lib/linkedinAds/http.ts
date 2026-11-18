@@ -1,3 +1,4 @@
+import { spendingProtectionView,spendingProtectionAction } from '../ads/operator.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { AuthError, verifySupabaseJWT } from '../auth.js';
@@ -23,11 +24,11 @@ const PUSH: Need[] = [['marketing', 'campaigns.push']];
 const ACTIVATE: Need[] = [['marketing', 'campaigns.activate']];
 const CHOOSE: Need[] = [['marketing', 'marketing.connections_manage']];
 const BILLING: Need[] = [['marketing', 'ads.linkedin_billing_admin']];
-const NEEDS: Record<string, Need[]> = {
+const NEEDS: Record<string, Need[]> = { protection_stop:BILLING,protection_check:BILLING,
   create_paused: PUSH, pause: PUSH, end_campaign: PUSH, recheck: PUSH, activate: ACTIVATE, sync: VIEW,
   choose_account: CHOOSE, billing_admin_check: BILLING, billing_stop: BILLING,
 };
-const VIEWS: Record<string, Need[]> = { campaigns: VIEW, accounts: CHOOSE, billing_admin: BILLING, locations: PUSH };
+const VIEWS: Record<string, Need[]> = { protection:BILLING, campaigns: VIEW, accounts: CHOOSE, billing_admin: BILLING, locations: PUSH };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ID = /^\d{1,20}$/;
 const NO_STORE = { 'Cache-Control': 'no-store' };
@@ -39,6 +40,8 @@ export function linkedinRouteActions(db: SupabaseClient, caller: SupabaseClient,
     campaigns: () => linkedinCampaignsView(db, actorId),
     accounts: async () => ({ enabled: true, guide: linkedinBillingAdminGuideEnabled(), ...await listLinkedinAccounts(db) }),
     billingView: () => billing.view(),
+    protection:()=>spendingProtectionView(db,'linkedin'),
+    protectionAction:(action:'stop'|'check',id:string)=>spendingProtectionAction(db,'linkedin',actorId,id,action),
     locations: (query: string) => searchLinkedinLocations(db, query),
     choose: (adAccountId: string) => chooseLinkedinAccount(db, actorId, adAccountId),
     billingCheck: () => billing.check(),
@@ -146,9 +149,15 @@ export async function linkedinAdsHttp(req: Request, dependencies: Partial<typeof
     const actions = deps.actions(deps.database(), deps.caller(req), user.userId);
     if (req.method === 'GET') {
       if (view === 'campaigns') return reply(await actions.campaigns());
+      if (view === 'protection') return reply(await actions.protection());
       if (view === 'accounts') return reply(await actions.accounts());
       if (view === 'billing_admin') return reply(await actions.billingView());
       return reply(await actions.locations(url.searchParams.get('query')!.trim()));
+    }
+    if(action==='protection_stop'||action==='protection_check'){
+      exact(parsed!,['action','account_id']);
+      if(typeof parsed!.account_id!=='string'||!ID.test(parsed!.account_id))invalid();
+      return reply(await actions.protectionAction(action==='protection_stop'?'stop':'check',parsed!.account_id));
     }
     if (action === 'choose_account') {
       exact(parsed!, ['action', 'ad_account_id']);

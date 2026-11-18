@@ -30,3 +30,5 @@ export function adsMonitorEnabled(
 ): boolean {
   return config.monitorEnabled === true && env.APP_ADS_MONITOR_ENABLED === 'true';
 }
+
+export function adsMonitorPathEnabled(path:string):boolean { return path==='/api/cron/ads' && adsMonitorEnabled(); }

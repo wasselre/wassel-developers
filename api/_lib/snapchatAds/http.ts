@@ -46,7 +46,7 @@ export function snapchatRouteActions(db: SupabaseClient, caller: SupabaseClient,
     addAccount: (id: string) => addSnapchatAdAccount(db, actorId, id),
     creative: (id: string) => snapchatCreativeChoices(db, id),
     create: (input: CreateSnapchatCampaignInput) => createPausedSnapchatCampaign(db, caller, actorId, input),
-    sync: (id: string) => syncLifecycleCampaign(db,'snapchat',id,actorId,snapchatLifecycleOptions(db)),
+    sync: (id: string) => syncLifecycleCampaign(db,'snapchat',id,actorId,{...snapchatLifecycleOptions(db),caller}),
   };
 }
 

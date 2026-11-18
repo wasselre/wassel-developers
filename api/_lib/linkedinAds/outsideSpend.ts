@@ -19,6 +19,7 @@ export class LinkedinOutsideSpendError extends Error {
 
 export interface LinkedinOutsideOptions {
   transport?: LinkedinTransport;
+  protectedCampaignIds?: Set<string>;
   permit?: LinkedinPermit;
   wasselPermit?: LinkedinPermit;
   resolveAccount?: (accountId: string) => Promise<LinkedinAccount>;
@@ -147,4 +148,25 @@ export async function checkLinkedinOutsideSpend(db: SupabaseClient, accountId: s
     });
   }
   return pauseAndLog(db, accountId, events, options);
+}
+
+/** Account-wide active search includes campaigns with no reported spend yet. Cursor pagination is required in 202610. */
+export async function pauseEnabledLinkedinOutsideCampaigns(db:SupabaseClient,accountId:string,options:LinkedinOutsideOptions={},stopAll=false):Promise<LinkedinOutsideEvent[]> {
+  const [own,reader]=await Promise.all([options.protectedCampaignIds??ownCampaignIds(db,accountId),account(db,accountId,options)]);
+  const now=(options.now??Date.now)(),window=outsideWindow(now,await wasselSince(db,accountId));
+  const events:LinkedinOutsideEvent[]=[];const seen=new Set<string>();let token:string|null=null;
+  do {
+    const url=`${LINKEDIN_API}/adAccounts/${accountId}/adCampaigns?q=search&search=(status:(values:List(ACTIVE)))&pageSize=100${token?`&pageToken=${encodeURIComponent(token)}`:''}`;
+    const body=await get(db,reader,url,options);
+    if(!Array.isArray(body.elements))throw new LinkedinOutsideSpendError(503,'outside_spend_unavailable');
+    for(const value of body.elements){const row=record(value),id=String(row.id??'');
+      if(!/^\d+$/.test(id)||row.status!=='ACTIVE'||typeof row.name!=='string')throw new LinkedinOutsideSpendError(503,'outside_spend_unavailable');
+      if(!stopAll&&own.has(id))continue;
+      events.push({ad_account_id:accountId,campaign_id:id,campaign_name:row.name.slice(0,200),cost:0,window_from:window.from,window_to:window.to,clears_on:window.to,paused:false,detail:'Outside active campaign.'});
+    }
+    const next=record(body.metadata).nextPageToken;
+    if(next===null||next===undefined||next==='')token=null;
+    else{if(typeof next!=='string'||seen.has(next)||seen.size>=10000)throw new LinkedinOutsideSpendError(503,'outside_spend_unavailable');seen.add(next);token=next;}
+  }while(token);
+  return pauseAndLog(db,accountId,events,options);
 }

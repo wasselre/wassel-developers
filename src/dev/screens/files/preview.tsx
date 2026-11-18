@@ -16,7 +16,7 @@ import CreateFolderModal from '@/pages/Files/components/CreateFolderModal';
 import DuplicateUploadModal from '@/pages/Files/components/DuplicateUploadModal';
 import FilePreviewModal from '@/pages/Files/components/FilePreviewModal';
 import SaveViewModal from '@/pages/Files/library/SaveViewModal';
-import { answerSupabase, FILES, OTHER_USER, PREVIEW_USER_ID, SECOND_USER, TYPES, type FilesFail } from './fixture';
+import { answerSupabase, FILES, OTHER_USER, PREVIEW_USER_ID, SECOND_USER, savedDetails, TYPES, type FilesFail } from './fixture';
 import '@/index.css';
 import i18n from '@/lib/i18n';
 import '@/components/ui/standard/tokens.css';
@@ -38,7 +38,8 @@ const params = new URLSearchParams(window.location.search);
 const view = params.get('view') ?? 'picks';
 const kind = params.get('kind') === 'other' ? 'other' : 'pdf';
 const viewer = params.get('as') === 'viewer';
-const failValues: FilesFail[] = ['move', 'create', 'preview', 'load', 'grant'];
+const failValues: FilesFail[] = ['move', 'create', 'preview', 'load', 'grant', 'meta'];
+(window as unknown as { __filesSaved: typeof savedDetails }).__filesSaved = savedDetails;
 const fail: FilesFail = failValues.find((value) => value === params.get('fail')) ?? '';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
 

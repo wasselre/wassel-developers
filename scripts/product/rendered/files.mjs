@@ -248,16 +248,34 @@ async function checkPicker(page, lang, width) {
   console.log(`ok ${label}: picker lists Library files and returns the chosen one to its caller`);
 }
 
-async function checkPostUpload(page, lang, width) {
-  const label = `files-post-upload-${width}-${lang}`;
-  await open(page, `view=post-upload&lang=${lang}`);
+async function checkPostUpload(page, lang, width, refused) {
+  const label = `files-post-upload${refused ? '-refused' : ''}-${width}-${lang}`;
+  await open(page, `view=post-upload&lang=${lang}${refused ? '&fail=meta' : ''}`);
   const box = await dialog(page, label);
   await common(page, label);
   const save = page.getByRole('button', { name: lang === 'ar' ? /^حفظ/ : /^Save/ });
-  if (await save.count() !== 1) fail(label, `post-upload has no single Save action (${(page.pageErrors ?? []).join(' | ').slice(0, 900)})`);
-  await page.keyboard.press('Escape');
-  await page.waitForFunction(() => document.querySelector('[data-preview-result]')?.textContent === 'skipped', null, { timeout: 5000 });
-  console.log(`ok ${label}: post-upload dialog named, one Save, Escape skips without saving`);
+  if (await save.count() !== 1) fail(label, `post-upload has no single Save action (${(page.pageErrors ?? []).join(' | ').slice(0, 300)})`);
+  if (!refused) {
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.querySelector('[data-preview-result]')?.textContent === 'skipped', null, { timeout: 5000 });
+    if ((await page.evaluate(() => window.__filesSaved.length)) !== 0) fail(label, 'skipping saved details');
+    console.log(`ok ${label}: post-upload dialog named, one Save, Escape skips without saving`);
+    return;
+  }
+  // Choose a type for the batch, save (refused once), then retry: the choice is kept and lands on the server.
+  await box.getByRole('button', { name: lang === 'ar' ? 'أبقِ النوع كما هو' : 'Keep the inferred type' }).first().click();
+  await page.getByText(lang === 'ar' ? 'TEST عقد' : 'TEST contract', { exact: true }).first().click();
+  await save.click();
+  const alert = box.getByRole('alert');
+  await alert.waitFor({ state: 'visible', timeout: 10000 });
+  if (await page.locator('[data-preview-result]').textContent() === 'applied') fail(label, 'a refused save closed the dialog');
+  if ((await page.evaluate(() => window.__filesSaved.length)) !== 0) fail(label, 'a refused save was stored');
+  await alert.getByRole('button', { name: lang === 'ar' ? /إعادة/ : /Try again/ }).click();
+  await page.waitForFunction(() => document.querySelector('[data-preview-result]')?.textContent === 'applied', null, { timeout: 10000 })
+    .catch(async () => fail(label, `retry did not finish: ${JSON.stringify(await page.evaluate(() => window.__filesSaved)).slice(0, 200)} | ${(await box.innerText().catch(() => '')).slice(0, 300)}`));
+  const saved = await page.evaluate(() => window.__filesSaved);
+  if (!saved.some((entry) => JSON.stringify(entry.patch).includes('contract'))) fail(label, `the retried save did not carry the chosen type (${JSON.stringify(saved).slice(0, 200)})`);
+  console.log(`ok ${label}: refused details save stays open with the choice, retry saves the chosen type and hands back`);
 }
 
 async function checkPermissions(page, lang, width, refused) {
@@ -369,7 +387,8 @@ async function main() {
         await checkLibrary(page, lang, width, false);
         await checkLibrary(page, lang, width, true);
         await checkPicker(page, lang, width);
-        await checkPostUpload(page, lang, width);
+        await checkPostUpload(page, lang, width, false);
+        await checkPostUpload(page, lang, width, true);
         await checkPermissions(page, lang, width, false);
         await checkPermissions(page, lang, width, true);
         await checkMove(page, lang, width, false);
@@ -377,7 +396,7 @@ async function main() {
         for (const variant of ['pdf', 'other', 'failed', 'viewer']) await checkPreview(page, lang, width, variant);
         await checkNewFolder(page, lang, width);
         await checkDuplicate(page, lang, width);
-        count += 17;
+        count += 18;
       }
       if (errors.length) throw new Error(`Browser errors at ${width}px: ${errors.join(' | ')}`);
     }

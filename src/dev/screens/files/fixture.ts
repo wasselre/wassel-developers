@@ -5,7 +5,7 @@
  */
 import type { FileRow, FolderRow } from '@/types';
 
-export type FilesFail = '' | 'move' | 'create' | 'preview' | 'load' | 'grant';
+export type FilesFail = '' | 'move' | 'create' | 'preview' | 'load' | 'grant' | 'meta';
 
 const NOW = '2026-11-18T09:00:00.000Z';
 export const PREVIEW_USER_ID = 'user-test-0001';
@@ -47,6 +47,8 @@ export const SECOND_USER = { id: 'user-test-0003', name_ar: 'TEST زميلة ث�
 const grants: Array<Record<string, unknown>> = [];
 const refusalsLeft = { write: 1, remove: 1 };
 let grantsSeeded = false;
+/** Details saves the sample server accepted (read by the rendered check through window.__filesSaved). */
+export const savedDetails: Array<{ ids: string[]; patch: Record<string, unknown> }> = [];
 
 /** The Library's search answer: the sample files as business rows. */
 function libraryRows() {
@@ -137,9 +139,21 @@ export function answerSupabase(url: URL, method: string, fail: FilesFail, body: 
     if (fail === 'create') return json(403, { message: 'TEST: creating folders is refused here', code: '42501' });
     return json(201, { ...FOLDERS[0], id: 'folder-test-new', name: 'TEST مجلد جديد' });
   }
+  if (path === '/rest/v1/file_subjects') {
+    if (method === 'GET') return json(200, []);
+    savedDetails.push({ ids: [], patch: { subjects: JSON.parse(body || '[]') } });
+    return json(201, []);
+  }
   if (path === '/rest/v1/files' && method === 'PATCH') {
     if (fail === 'move') return json(403, { message: 'TEST: moving is refused here', code: '42501' });
-    return json(204, null);
+    // With ?fail=meta the first details save is refused, then accepted; what was saved is kept for a check.
+    if (fail === 'meta' && refusalsLeft.write > 0) {
+      refusalsLeft.write -= 1;
+      return json(403, { message: 'TEST: saving details is refused here', code: '42501' });
+    }
+    const ids = (url.searchParams.get('id') ?? '').replace(/^(eq|in)\./, '').replace(/[()]/g, '').split(',').filter(Boolean);
+    savedDetails.push({ ids, patch: JSON.parse(body || '{}') });
+    return json(200, ids.map((value) => ({ id: value })));
   }
   if (path === '/rest/v1/files' && method === 'GET' && !id) {
     // The page's list of files at the top level.

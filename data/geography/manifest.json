@@ -1,0 +1,77 @@
+{
+  "format": "wassel-reference-geography/2",
+  "source": "The Wassel CRM's public reference geography (owner decision 2026-11-17: one-time read-only copy)",
+  "exported_on": "2026-11-18",
+  "files": [
+    {
+      "file": "countries.ndjson.gz",
+      "rows": 2,
+      "sha256": "eeb25b4e24ad631abce370d915304966802ff67deb6cc3421435ee28d35d1775",
+      "ndjson_sha256": "87e1fe9624de3b41e797d3033d3bcb2110c5fc0cca596dc95d9c936b69043217",
+      "ndjson_bytes": 390
+    },
+    {
+      "file": "regions.ndjson.gz",
+      "rows": 20,
+      "sha256": "3cc853a6e7d69b068b2a4c65450cdcd21c292254b31bf2388b9de1e1eda4224d",
+      "ndjson_sha256": "63908eef621f010427fa0cec0c3aa412c561ebe7bfe12c6e2985bfc831917117",
+      "ndjson_bytes": 7137
+    },
+    {
+      "file": "cities.ndjson.gz",
+      "rows": 190,
+      "sha256": "3a9f9823d1706e26302b10fee46675603891527dada25a3343bf39fc4417e679",
+      "ndjson_sha256": "cc0c4d7c525cc6e56abe3279d7befe00c7f91b0d797f820be673884c99ba6111",
+      "ndjson_bytes": 89901
+    },
+    {
+      "file": "districts.ndjson.gz",
+      "rows": 5129,
+      "sha256": "35b80fdccaf31914c366e0216c387a6ac5493fa15fec4c9d9a7ce3ffc34712bb",
+      "ndjson_sha256": "f9256b05d896c25ac28418e0ec3737e77677f537c5ec6d477cc13ea6f6a79a58",
+      "ndjson_bytes": 4406973
+    },
+    {
+      "file": "city_metro_groups.ndjson.gz",
+      "rows": 2,
+      "sha256": "e84ff396a6f1cdf9a22cc1be03b9fdefd85dbf386adf3b5ab8540f65c643309a",
+      "ndjson_sha256": "bd0c76f1e4a933d2a435668adda77667ee4231a61fce2d05998cb660914e496c",
+      "ndjson_bytes": 228
+    },
+    {
+      "file": "district_boundaries.ndjson.gz",
+      "rows": 4836,
+      "sha256": "376cec25ae4a2a0daa96c0484d3441eec74003af69e8843cef5836eb21761970",
+      "ndjson_sha256": "e76efad0f2343a8dd03ed456a1b11795305be99cf61827586061e78564dc4ba9",
+      "ndjson_bytes": 24487656
+    },
+    {
+      "file": "district_aliases.ndjson.gz",
+      "rows": 12577,
+      "sha256": "214adb9252cf159bb7c5930bf527176fdc792c7dce7f68d3bab4ac8fa303c3a7",
+      "ndjson_sha256": "9661a3a770b2ea59baa68bc56fe5c28148b65a8c6fda04e283b135fe1731162c",
+      "ndjson_bytes": 4403327
+    },
+    {
+      "file": "geo_boundaries.ndjson.gz",
+      "rows": 5042,
+      "sha256": "c56a16b4b97d2dc8205b288c1d97956b759a8dd3e04f5ac40f740fe07be4fc51",
+      "ndjson_sha256": "5c2f4e376a21960a1fb9bdd7aa6219c3e59dfea452596a7acb2a98a152e81c0c",
+      "ndjson_bytes": 36675699
+    },
+    {
+      "file": "geo_zone_overrides.ndjson.gz",
+      "rows": 166,
+      "sha256": "3adb8f309e19cd2dd7f9d6d9e2c1bfa8b46b9277520c1786e8439672d0578562",
+      "ndjson_sha256": "12c7f7e32237227158060252e0e423efcc8b2d52ef9614fd70c32e0d8bbf9e02",
+      "ndjson_bytes": 23172
+    },
+    {
+      "file": "geo_elements.ndjson.gz",
+      "rows": 5795,
+      "sha256": "e3c520ab0ee1051594e6db232a990a363a84f6507da0c7d58e6b3fa5ed7981e1",
+      "ndjson_sha256": "3eab031a0face5a6ed721f4323715773e41a639a4d5fb54a3de0347b5957e9e6",
+      "ndjson_bytes": 12115788
+    }
+  ]
+}

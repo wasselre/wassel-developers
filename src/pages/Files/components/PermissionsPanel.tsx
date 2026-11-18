@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Trash2, UserPlus } from 'lucide-react';
 import { Overlay } from '@/components/ui/standard/Overlay';
@@ -56,38 +56,52 @@ export default function PermissionsPanel({ target, open, onClose }: Props) {
   /** The person whose removal is running, so the same row cannot be clicked twice. */
   const [revoking, setRevoking] = useState<string | null>(null);
 
+  /**
+   * Which open panel and target an answer belongs to. Closing the panel or switching to another file or folder
+   * starts a new session, so a slow answer about the old one (rows, a failure, the end of a busy state) is
+   * dropped instead of appearing on the new one. A request already sent is not cancelled: it may still change
+   * the old target on the server, which is the change the person asked for.
+   */
+  const session = useRef(0);
   const reasonOf = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 
   /** Loads the grants; a failure keeps the rows already shown and says so (never "no one has access"). */
   const reload = async () => {
     if (!target) return;
+    const mine = session.current;
     setLoading(true);
     try {
       const rows =
         target.kind === 'file'
           ? await listFilePermissions(target.row.id)
           : await listFolderPermissions(target.row.id);
+      if (mine !== session.current) return;
       setPerms(rows);
       setLoadFailure(0);
     } catch (reason) {
+      if (mine !== session.current) return;
       setLoadFailure((n) => n + 1);
       throw reason;
     } finally {
-      setLoading(false);
+      if (mine === session.current) setLoading(false);
     }
   };
 
   useEffect(() => {
+    // A new session for every open, close and target: nothing from the previous one is shown or retried here.
+    session.current += 1;
+    setPerms([]);
+    setSelectedUserId('');
+    setRole('viewer');
+    setLoadFailure(0);
+    setMutationFailure(null);
+    setLoading(false);
+    setSubmitting(false);
+    setRevoking(null);
     if (open && target) void reload().catch(() => undefined);
-    if (!open) {
-      setPerms([]);
-      setSelectedUserId('');
-      setRole('viewer');
-      setLoadFailure(0);
-      setMutationFailure(null);
-    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, target]);
+  }, [open, target?.kind, target?.row.id]);
+  useEffect(() => () => { session.current += 1; }, []);
 
   const grantedUserIds = useMemo(() => new Set(perms.map((p) => p.user_id)), [perms]);
 
@@ -108,40 +122,46 @@ export default function PermissionsPanel({ target, open, onClose }: Props) {
   // failure, not a refused change: the change is kept and only the list asks to be loaded again.
   const grant = async (userId: string, grantRole: FilePermissionRole) => {
     if (!target || !userId || submitting) return;
+    const mine = session.current;
     setSubmitting(true);
     try {
       try {
         if (target.kind === 'file') await grantFilePermission({ fileId: target.row.id, userId, role: grantRole });
         else await grantFolderPermission({ folderId: target.row.id, userId, role: grantRole });
       } catch (reason) {
+        if (mine !== session.current) return;
         setMutationFailure((c) => ({ kind: 'grant', userId, role: grantRole, attempt: (c?.attempt ?? 0) + 1, message: reasonOf(reason) }));
         return;
       }
+      if (mine !== session.current) return;
       setMutationFailure(null);
       setSelectedUserId('');
       setRole('viewer');
       await reload().catch(() => undefined);
     } finally {
-      setSubmitting(false);
+      if (mine === session.current) setSubmitting(false);
     }
   };
   const onGrant = () => grant(selectedUserId, role);
 
   const onRevoke = async (userId: string) => {
     if (!target || revoking) return;
+    const mine = session.current;
     setRevoking(userId);
     try {
       try {
         if (target.kind === 'file') await revokeFilePermission(target.row.id, userId);
         else await revokeFolderPermission(target.row.id, userId);
       } catch (reason) {
+        if (mine !== session.current) return;
         setMutationFailure((c) => ({ kind: 'revoke', userId, attempt: (c?.attempt ?? 0) + 1, message: reasonOf(reason) }));
         return;
       }
+      if (mine !== session.current) return;
       setMutationFailure(null);
       await reload().catch(() => undefined);
     } finally {
-      setRevoking(null);
+      if (mine === session.current) setRevoking(null);
     }
   };
 

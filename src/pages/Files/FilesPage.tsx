@@ -273,32 +273,42 @@ export default function FilesPage({ forceShared = false }: Props) {
   );
 
   // Load contents whenever the view or folder id changes.
+  // Each load is one generation: going to another folder or view (a breadcrumb Back included) starts a new one,
+  // and a slower answer for an earlier place is dropped, never drawn over the current folder.
+  const loadGeneration = useRef(0);
+  useEffect(() => () => { loadGeneration.current += 1; }, []);
   const load = useCallback(async () => {
+    const mine = ++loadGeneration.current;
+    const current = () => mine === loadGeneration.current;
     setLoading(true);
     try {
       if (view === 'shared') {
         const { folders: sf, files: ff } = await listSharedWithMe();
+        if (!current()) return;
         setFolders(sf);
         setFiles(ff);
         setFolderCache((cache) => mergeUniqueById(cache, sf));
       } else {
         const [fs, ff] = await Promise.all([listFolders(currentFolderId), listFiles(currentFolderId)]);
+        if (!current()) return;
         setFolders(fs);
         setFiles(ff);
         setFolderCache((cache) => mergeUniqueById(cache, fs));
         // Make sure the current folder itself is in the cache for the breadcrumb.
         if (currentFolderId) {
           const cur = await getFolder(currentFolderId);
+          if (!current()) return;
           if (cur) setFolderCache((cache) => mergeUniqueById(cache, [cur]));
         }
       }
       setLoadFailure(0);
     } catch (reason) {
+      if (!current()) return;
       // A failed load is never shown as an empty folder: the failure replaces the grid until a retry works.
       setLoadFailure((n) => n + 1);
       throw reason;
     } finally {
-      setLoading(false);
+      if (current()) setLoading(false);
     }
   }, [view, currentFolderId]);
   const reload = useCallback(() => load().catch(() => undefined), [load]);

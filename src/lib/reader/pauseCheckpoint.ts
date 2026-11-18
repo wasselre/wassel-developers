@@ -65,7 +65,8 @@ function moved(server: ReaderFileState | undefined, pause: { id: string; run: nu
   if (!server || !pause.id || server.id !== pause.id || server.run === undefined || server.run < pause.run) return false;
   if (server.run > pause.run) return true;
   if (server.status === 'reading' || server.status === 'waiting' || server.status === 'stopped') return false;
-  return !(isPause(server) && kept?.retryAt && server.retryAt! < kept.retryAt);
+  // The same pause on the server (equal retry time) is not progress: the kept review has the newer corrections.
+  return !(isPause(server) && kept?.retryAt && server.retryAt! <= kept.retryAt);
 }
 
 /**

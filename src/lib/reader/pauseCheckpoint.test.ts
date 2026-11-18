@@ -77,6 +77,17 @@ describe('a known pause survives a refresh before its draft save lands (release,
     expect(restoreReview('u1', 'p1', { files: [brochure, pausedLater], rows })!.files[1]!.retryAt).toBe(pausedLater.retryAt);
   });
 
+  it('the server holding the same pause does not outrank corrections and exclusions made after it (release P1)', () => {
+    const excluded = { ...rows[1]!, include: false };
+    keepPauseSnapshot('u1', 'p1', [brochure, drawings], [{ ...rows[0]!, edits: { building: '9' } }, excluded]);
+    // The server's draft: the identical pause (same file, run and retry time), rows from before the corrections.
+    const review = restoreReview('u1', 'p1', { files: [brochure, { ...drawings }], rows: [{ ...rows[0]!, edits: {} }, rows[1]!] })!;
+    expect(review.rows[0]!.edits).toEqual({ building: '9' });
+    expect(review.rows[1]!.include).toBe(false);
+    expect(later(review.files).later).toHaveLength(1);
+    expect(store.size).toBe(1);
+  });
+
   it('a pause whose time has passed continues at once, so nothing is stranded', () => {
     keepPauseSnapshot('u1', 'p1', [brochure, drawings], rows);
     expect(resumePlan(restoreReview('u1', 'p1', null)!.files, Date.parse(RETRY) + RETRY_MARGIN_MS + 1).now).toEqual(['plan-A103.png']);

@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useReducer } from 'react';
+import { useCallback, useEffect, useReducer, useState } from 'react';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { TextField } from '@/components/ui/standard/Field';
 import { useTranslation } from 'react-i18next';
 import type { Editor } from '@tiptap/react';
 import { useAppStore } from '@/stores/appStore';
@@ -91,17 +93,20 @@ export default function DocumentToolbar({
     };
   }, [editor]);
 
+  // The link address is asked in the standard pop-up (not the browser's prompt); cancelling changes nothing,
+  // an empty address removes the link, exactly as before.
+  const [linkDraft, setLinkDraft] = useState<{ url: string; hadLink: boolean } | null>(null);
   const setLink = useCallback(() => {
     if (!editor) return;
     const previous = editor.getAttributes('link').href as string | undefined;
-    const url = window.prompt(t('doc.editor.link_prompt'), previous ?? 'https://');
-    if (url === null) return; // user cancelled
-    if (url === '') {
-      editor.chain().focus().extendMarkRange('link').unsetLink().run();
-      return;
-    }
-    editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run();
-  }, [editor, t]);
+    setLinkDraft({ url: previous ?? 'https://', hadLink: Boolean(previous) });
+  }, [editor]);
+  const applyLink = (url: string) => {
+    if (!editor) return;
+    if (url.trim() === '') editor.chain().focus().extendMarkRange('link').unsetLink().run();
+    else editor.chain().focus().extendMarkRange('link').setLink({ href: url.trim() }).run();
+    setLinkDraft(null);
+  };
 
   if (!editor) return null;
 
@@ -433,6 +438,22 @@ export default function DocumentToolbar({
           </>
         )}
       </div>
+      <Overlay
+        open={!!linkDraft}
+        onClose={() => { setLinkDraft(null); editor.commands.focus(); }}
+        title={t('doc.editor.link_prompt')}
+        primary={{ label: isAr ? 'تطبيق الرابط' : 'Apply link', onClick: () => { if (linkDraft) applyLink(linkDraft.url); } }}
+        secondary={linkDraft?.hadLink ? { label: isAr ? 'إزالة الرابط' : 'Remove link', onClick: () => applyLink(''), tone: 'danger' } : undefined}
+      >
+        <TextField
+          label={t('doc.editor.link_prompt')}
+          value={linkDraft?.url ?? ''}
+          onChange={(url) => setLinkDraft((d) => (d ? { ...d, url } : d))}
+          type="url"
+          dir="ltr"
+          autoComplete="off"
+        />
+      </Overlay>
     </div>
   );
 }

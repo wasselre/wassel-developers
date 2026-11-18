@@ -3,9 +3,10 @@ import { companyDisplayName, fillCompanyInDocument, type PublicCompanyProfile } 
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Loader2 } from 'lucide-react';
-import Modal from '@/components/ui/Modal';
-import Button from '@/components/ui/Button';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { TextField } from '@/components/ui/standard/Field';
+import FilesPick from '@/pages/Files/FilesPick';
 import { useAppStore } from '@/stores/appStore';
 import { createDocument, saveDocumentSettings } from '@/lib/documents/client';
 import { renderDocumentHtml } from '@/lib/documents/render';
@@ -146,76 +147,44 @@ export default function NewTemplateModal({ open, onClose, onCreated }: Props) {
   };
 
   return (
-    <Modal
+    <Overlay
       open={open}
-      onClose={() => {
-        if (!busy) onClose();
-      }}
+      onClose={onClose}
+      closeBlocked={busy}
       title={t('templates.new')}
-      maxWidth="max-w-md"
-      footer={
-        <>
-          <Button variant="secondary" disabled={busy} onClick={onClose}>
-            {t('common.cancel')}
-          </Button>
-          <Button variant="primary" disabled={!canCreate} onClick={() => void handleCreate()}>
-            {busy ? <Loader2 size={16} className="animate-spin" /> : null}
-            {busy ? t('templates.creating') : t('templates.create_open')}
-          </Button>
-        </>
-      }
+      primary={{
+        label: busy ? t('templates.creating') : t('templates.create_open'),
+        onClick: () => void handleCreate(),
+        busy,
+        disabledReason: canCreate ? undefined : (isAr ? 'اختر نوع السجل واكتب اسماً للقالب أولاً.' : 'Choose a record type and give the template a name first.'),
+      }}
+      secondary={{ label: t('common.cancel'), onClick: onClose }}
     >
       <div className="space-y-4">
-        <div>
-          <label className="text-xs font-bold text-charcoal/50 mb-1 block">{t('templates.bind_model')}</label>
-          <select value={modelId} onChange={(e) => onPickModel(e.target.value)} className="form-input w-full">
-            <option value="">—</option>
-            {pickableModels.map((m) => (
-              <option key={m.id} value={m.id}>
-                {isAr ? m.label_ar : m.label_en}
-              </option>
-            ))}
-          </select>
-        </div>
+        <FilesPick
+          label={t('templates.bind_model')}
+          value={modelId}
+          options={pickableModels.map((m) => ({ value: m.id, label: isAr ? m.label_ar : m.label_en }))}
+          onChange={onPickModel}
+        />
 
         {selectedModel && (
-          <div>
-            <label className="text-xs font-bold text-charcoal/50 mb-1 block">{t('templates.starter')}</label>
-            <div className="flex flex-wrap gap-2">
-              <button
-                onClick={() => applyStarter(null)}
-                className={`px-3 py-1.5 rounded-lg text-sm border ${
-                  starterId === 'blank' ? 'border-copper bg-copper/10 text-copper font-bold' : 'border-sand/40 text-charcoal/70'
-                }`}
-              >
-                {t('templates.starter_blank')}
-              </button>
-              {starters.map((s) => (
-                <button
-                  key={s.id}
-                  onClick={() => applyStarter(s)}
-                  className={`px-3 py-1.5 rounded-lg text-sm border ${
-                    starterId === s.id ? 'border-copper bg-copper/10 text-copper font-bold' : 'border-sand/40 text-charcoal/70'
-                  }`}
-                >
-                  {isAr ? s.labelAr : s.labelEn}
-                </button>
-              ))}
-            </div>
-          </div>
+          <ChoiceButtons
+            label={t('templates.starter')}
+            value={starterId}
+            options={[
+              { value: 'blank', label: t('templates.starter_blank') },
+              ...starters.map((st) => ({ value: st.id, label: isAr ? st.labelAr : st.labelEn })),
+            ]}
+            onChange={(value) => applyStarter(starters.find((st) => st.id === value) ?? null)}
+          />
         )}
 
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="text-xs font-bold text-charcoal/50 mb-1 block">{t('templates.label_ar')}</label>
-            <input value={labelAr} onChange={(e) => setLabelAr(e.target.value)} className="form-input w-full" dir="rtl" />
-          </div>
-          <div>
-            <label className="text-xs font-bold text-charcoal/50 mb-1 block">{t('templates.label_en')}</label>
-            <input value={labelEn} onChange={(e) => setLabelEn(e.target.value)} className="form-input w-full" dir="ltr" />
-          </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <TextField label={t('templates.label_ar')} value={labelAr} onChange={setLabelAr} dir="rtl" />
+          <TextField label={t('templates.label_en')} value={labelEn} onChange={setLabelEn} dir="ltr" />
         </div>
       </div>
-    </Modal>
+    </Overlay>
   );
 }

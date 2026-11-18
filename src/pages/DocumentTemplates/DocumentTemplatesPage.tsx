@@ -139,7 +139,7 @@ export default function DocumentTemplatesPage() {
             </button>
             <button
               onClick={() => setDeleteTarget(tpl)}
-              className="shrink-0 p-2 rounded-lg hover:bg-red-50 text-charcoal/50 hover:text-red-500"
+              className="shrink-0 p-2 rounded-lg hover:bg-(--standard-danger-surface) text-charcoal/50 hover:text-(--standard-danger)"
               title={t('templates.delete')}
             >
               <Trash2 size={16} />

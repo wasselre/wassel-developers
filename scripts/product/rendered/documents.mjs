@@ -262,6 +262,8 @@ async function main() {
       page.serverOrigin = server.origin;
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
+      // React's render-phase update warning is a real defect here (an editor handed over during render).
+      page.on('console', async message => { if (/Cannot update a component .*while rendering a different component/.test(message.text())) { const args = await Promise.all(message.args().slice(1, 4).map((a) => a.jsonValue().catch(() => '?'))); errors.push(`console: render-phase update of ${args[0]} while rendering ${args[1]}`); } });
       await page.route(url => url.origin !== server.origin || url.pathname.startsWith('/api/'), route => route.abort());
       if (typeof page.routeWebSocket === 'function') await page.routeWebSocket(() => true, ws => ws.close());
       for (const lang of ['ar', 'en']) {

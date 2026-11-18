@@ -165,6 +165,8 @@ const DocumentEditor = forwardRef<DocumentEditorHandle, Props>(function Document
   ref,
 ) {
   const onReadyRef = useRef(onReady);
+  /** True once the current editor instance is committed (see onUpdate). */
+  const committedRef = useRef(false);
   onReadyRef.current = onReady;
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
@@ -248,12 +250,24 @@ const DocumentEditor = forwardRef<DocumentEditorHandle, Props>(function Document
       transformPastedHTML: (html) => stripFontFamily(html),
     },
     onUpdate: () => {
-      onChangeRef.current();
-    },
-    onCreate: ({ editor: ed }) => {
-      onReadyRef.current(ed);
+      // The collaboration extension applies the shared document while useEditor builds the editor, inside
+      // this component's render. A change reported then would set the page's save state mid-render, so it
+      // waits for the commit; every later edit is reported at once, as before. No change is dropped.
+      if (committedRef.current) onChangeRef.current();
+      else queueMicrotask(() => onChangeRef.current());
     },
   });
+
+  // Hand the editor to the page once it is committed. useEditor creates it during this component's render
+  // (immediate rendering), so reporting it from onCreate set the page's state while this child was still
+  // rendering: React's "Cannot update a component while rendering a different component". An effect runs
+  // after the commit, once per editor instance (a new one after a collaboration swap included).
+  useEffect(() => {
+    if (!editor) return;
+    committedRef.current = true;
+    onReadyRef.current(editor);
+    return () => { committedRef.current = false; };
+  }, [editor]);
 
   // Keep editable in sync if the parent flips it (e.g. permission changes
   // mid-session after a refresh).

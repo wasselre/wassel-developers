@@ -234,6 +234,7 @@ function PendingComposer({
         </div>
       )}
       <textarea
+        aria-label={t('doc.comments.placeholder')}
         ref={taRef}
         value={body}
         onChange={(e) => setBody(e.target.value)}
@@ -355,6 +356,7 @@ function ThreadCard({
       {/* Reply + resolve row. Stop propagation so typing doesn't re-activate. */}
       <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
         <input
+          aria-label={t('doc.comments.reply_placeholder')}
           value={reply}
           onChange={(e) => setReply(e.target.value)}
           onKeyDown={(e) => {
@@ -398,6 +400,7 @@ function CommentRow({
   canDelete: boolean;
   onDelete: () => void;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="group/comment">
       <div className="flex items-baseline gap-1.5">
@@ -410,8 +413,8 @@ function CommentRow({
               e.stopPropagation();
               onDelete();
             }}
-            className="ms-auto opacity-0 group-hover/comment:opacity-100 p-0.5 rounded-sm text-charcoal/40 hover:text-red-600 transition-opacity shrink-0"
-            aria-label="delete"
+            className="ms-auto min-w-(--standard-tap-phone) min-h-(--standard-tap-phone) md:min-w-(--standard-tap-computer) md:min-h-(--standard-tap-computer) flex items-center justify-center md:opacity-0 group-hover/comment:opacity-100 focus-visible:opacity-100 rounded-lg text-(--standard-earth) hover:text-(--standard-danger) transition-opacity shrink-0"
+            aria-label={t('common.delete')}
           >
             <Trash2 size={12} />
           </button>

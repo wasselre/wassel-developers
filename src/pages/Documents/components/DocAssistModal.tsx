@@ -1,20 +1,19 @@
 import { useState } from 'react';
-import { createPortal } from 'react-dom';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { Button } from '@/components/ui/standard/Button';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { EmptyState } from '@/components/ui/standard/States';
 import { useTranslation } from 'react-i18next';
 import {
-  ArrowDownToLine,
   Check,
   Copy,
   Expand,
   Languages,
   Loader2,
   PenLine,
-  Replace,
   Shrink,
-  Sparkles,
   Text,
   Wand2,
-  X,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { requestDocAssist, type AssistAction } from '@/lib/documents/assist';
@@ -60,6 +59,9 @@ export default function DocAssistModal({
   const [phase, setPhase] = useState<Phase>('pick');
   const [result, setResult] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [errorAttempt, setErrorAttempt] = useState(0);
+  /** The last request, so a failure can be retried as it was asked. */
+  const [lastRun, setLastRun] = useState<{ action: AssistAction; targetLang?: 'ar' | 'en' } | null>(null);
   const [copied, setCopied] = useState(false);
 
   if (!open) return null;
@@ -78,6 +80,7 @@ export default function DocAssistModal({
   const run = async (action: AssistAction, targetLang?: 'ar' | 'en') => {
     setPhase('busy');
     setError(null);
+    setLastRun({ action, targetLang });
     try {
       const out = await requestDocAssist({
         action,
@@ -89,7 +92,9 @@ export default function DocAssistModal({
       setResult(out);
       setPhase('result');
     } catch (err) {
+      // Nothing in the document changed; the reason stays here with a retry of the same request.
       setError(err instanceof Error ? err.message : String(err));
+      setErrorAttempt((n) => n + 1);
       setPhase('pick');
     }
   };
@@ -104,136 +109,83 @@ export default function DocAssistModal({
     }
   };
 
-  return createPortal(
-    <div
-      className="fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-center justify-center p-4 modal-overlay"
-      onClick={() => phase !== 'busy' && close()}
+  const busy = phase === 'busy';
+  const hasSelection = selectionText.trim().length > 0;
+  const optionClass = 'w-full min-h-(--standard-tap-phone) md:min-h-(--standard-tap-computer) flex items-center gap-2.5 px-3 py-2.5 rounded-xl border border-(--standard-cream) hover:bg-(--standard-cream) text-start transition-colors focus-visible:outline-2 focus-visible:outline-(--standard-copper)';
+
+  return (
+    <Overlay
+      open={open}
+      onClose={close}
+      closeBlocked={busy}
+      title={t('doc.assist.title')}
+      // With a result, putting it in place of the selection is the one main action; inserting below is the other.
+      primary={phase === 'result' ? { label: t('doc.assist.replace'), onClick: () => { onReplace(result); close(); } } : undefined}
+      secondary={phase === 'result' ? { label: t('doc.assist.insert_below'), onClick: () => { onInsertBelow(result); close(); } } : undefined}
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[85vh] overflow-y-auto"
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 pt-4 pb-3 border-b border-sand/30 sticky top-0 bg-white rounded-t-2xl z-10">
-          <div className="flex items-center gap-2">
-            <Sparkles size={18} className="text-copper" />
-            <h3 className="font-bold text-charcoal">{t('doc.assist.title')}</h3>
-          </div>
-          <button
-            onClick={close}
-            disabled={phase === 'busy'}
-            className="p-2 rounded-lg text-charcoal/50 hover:text-charcoal hover:bg-cream disabled:opacity-40"
-            aria-label={t('common.close')}
+      {!hasSelection ? (
+        <EmptyState message={t('doc.assist.empty_selection')} />
+      ) : busy ? (
+        <div className="flex flex-col items-center gap-3 py-10" role="status" aria-live="polite">
+          <Loader2 size={28} className="animate-spin text-(--standard-earth)" aria-hidden />
+          <p className="text-sm text-(--standard-earth)">{t('doc.assist.busy')}</p>
+        </div>
+      ) : phase === 'result' ? (
+        <div className="space-y-3">
+          <h4 className="text-sm font-bold text-charcoal">{t('doc.assist.result_title')}</h4>
+          {/* The result is shown in the document's own font, the way it will read once placed. */}
+          <div
+            dir="auto"
+            className="rounded-xl border border-(--standard-cream) bg-(--standard-cream) p-4 text-sm text-charcoal leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto"
+            style={{ fontFamily: "Tajawal, Arial, sans-serif" }}
           >
-            <X size={16} />
-          </button>
+            {result}
+          </div>
+          {error && <FailureBanner message={error} attempt={errorAttempt} onClose={() => setError(null)} />}
+          <div className="flex flex-wrap gap-2">
+            <Button tone="secondary" icon={copied ? <Check aria-hidden /> : <Copy aria-hidden />} onClick={() => void copyResult()}>
+              {copied ? t('doc.assist.copied') : t('doc.assist.copy')}
+            </Button>
+            <Button tone="quiet" onClick={reset}>{t('doc.assist.back')}</Button>
+          </div>
         </div>
+      ) : (
+        <div className="space-y-4">
+          <div
+            dir="auto"
+            className="rounded-xl border border-(--standard-cream) px-3 py-2 text-xs text-(--standard-earth) leading-relaxed max-h-20 overflow-hidden"
+            style={{ fontFamily: "Tajawal, Arial, sans-serif" }}
+          >
+            {selectionText.slice(0, 220)}
+            {selectionText.length > 220 ? '…' : ''}
+          </div>
 
-        <div className="p-5">
-          {/* No selection */}
-          {selectionText.trim().length === 0 ? (
-            <p className="text-sm text-charcoal/50 text-center py-6">{t('doc.assist.empty_selection')}</p>
-          ) : phase === 'busy' ? (
-            <div className="flex flex-col items-center gap-3 py-10">
-              <Loader2 size={28} className="animate-spin text-copper" />
-              <p className="text-sm text-charcoal/50">{t('doc.assist.busy')}</p>
-            </div>
-          ) : phase === 'result' ? (
-            <div>
-              <div className="text-xs font-bold text-charcoal/40 uppercase tracking-widest mb-2">
-                {t('doc.assist.result_title')}
-              </div>
-              <div
-                dir="auto"
-                className="rounded-xl border border-sand/40 bg-cream/40 p-4 text-sm text-charcoal leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto mb-4"
-                style={{ fontFamily: "Tajawal, Arial, sans-serif" }}
-              >
-                {result}
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  onClick={() => {
-                    onReplace(result);
-                    close();
-                  }}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-copper text-white hover:bg-terracotta font-bold text-sm transition-colors"
-                >
-                  <Replace size={15} />
-                  {t('doc.assist.replace')}
-                </button>
-                <button
-                  onClick={() => {
-                    onInsertBelow(result);
-                    close();
-                  }}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-sand/40 text-charcoal hover:bg-cream font-bold text-sm transition-colors"
-                >
-                  <ArrowDownToLine size={15} />
-                  {t('doc.assist.insert_below')}
-                </button>
-                <button
-                  onClick={() => void copyResult()}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-sand/40 text-charcoal hover:bg-cream font-bold text-sm transition-colors"
-                >
-                  {copied ? <Check size={15} className="text-emerald-600" /> : <Copy size={15} />}
-                  {copied ? t('doc.assist.copied') : t('doc.assist.copy')}
-                </button>
-                <button
-                  onClick={reset}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-sand/40 text-charcoal/60 hover:bg-cream font-bold text-sm transition-colors"
-                >
-                  {t('doc.assist.back')}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div>
-              {/* Selection preview */}
-              <div
-                dir="auto"
-                className="rounded-xl border border-sand/30 bg-cream/30 px-3 py-2 text-xs text-charcoal/60 leading-relaxed mb-4 max-h-20 overflow-hidden"
-                style={{ fontFamily: "Tajawal, Arial, sans-serif" }}
-              >
-                {selectionText.slice(0, 220)}
-                {selectionText.length > 220 ? '…' : ''}
-              </div>
-
-              {error && <div className="text-sm text-red-600 mb-3">{error}</div>}
-
-              <div className="grid grid-cols-2 gap-2">
-                {ACTIONS.map(({ id, icon: Icon }) => (
-                  <button
-                    key={id}
-                    onClick={() => void run(id)}
-                    className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl border border-sand/40 hover:bg-cream hover:border-copper/30 text-start transition-colors"
-                  >
-                    <Icon size={16} className="text-copper shrink-0" />
-                    <span className="text-sm font-bold text-charcoal">{t(`doc.assist.action.${id}`)}</span>
-                  </button>
-                ))}
-                {/* Translate — two explicit directions */}
-                <div className="col-span-2 flex items-center gap-2 px-3 py-2.5 rounded-xl border border-sand/40">
-                  <Languages size={16} className="text-copper shrink-0" />
-                  <span className="text-sm font-bold text-charcoal flex-1">{t('doc.assist.action.translate')}</span>
-                  <button
-                    onClick={() => void run('translate', 'ar')}
-                    className="px-3 py-1.5 rounded-lg bg-cream hover:bg-copper hover:text-white text-xs font-bold text-charcoal transition-colors"
-                  >
-                    {t('doc.assist.to_ar')}
-                  </button>
-                  <button
-                    onClick={() => void run('translate', 'en')}
-                    className="px-3 py-1.5 rounded-lg bg-cream hover:bg-copper hover:text-white text-xs font-bold text-charcoal transition-colors"
-                  >
-                    {t('doc.assist.to_en')}
-                  </button>
-                </div>
-              </div>
-            </div>
+          {error && (
+            <FailureBanner
+              message={error}
+              attempt={errorAttempt}
+              onRetry={lastRun ? () => run(lastRun.action, lastRun.targetLang) : undefined}
+              onClose={() => setError(null)}
+            />
           )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {ACTIONS.map(({ id, icon: Icon }) => (
+              <button key={id} type="button" onClick={() => void run(id)} className={optionClass}>
+                <Icon size={16} className="text-(--standard-earth) shrink-0" aria-hidden />
+                <span className="text-sm font-bold text-charcoal">{t(`doc.assist.action.${id}`)}</span>
+              </button>
+            ))}
+          </div>
+          {/* Translate: two explicit directions. */}
+          <div className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-xl border border-(--standard-cream)" role="group" aria-label={t('doc.assist.action.translate')}>
+            <Languages size={16} className="text-(--standard-earth) shrink-0" aria-hidden />
+            <span className="text-sm font-bold text-charcoal flex-1">{t('doc.assist.action.translate')}</span>
+            <Button tone="secondary" onClick={() => void run('translate', 'ar')}>{t('doc.assist.to_ar')}</Button>
+            <Button tone="secondary" onClick={() => void run('translate', 'en')}>{t('doc.assist.to_en')}</Button>
+          </div>
         </div>
-      </div>
-    </div>,
-    document.body,
+      )}
+    </Overlay>
   );
 }

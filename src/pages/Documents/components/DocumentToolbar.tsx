@@ -394,7 +394,7 @@ export default function DocumentToolbar({
             <Group>
               <span
                 className={`px-2 py-0.5 rounded-md text-[0.6875rem] font-bold ${
-                  activeRun.kind === 'insert' ? 'bg-copper/10 text-copper' : 'bg-red-50 text-red-700'
+                  activeRun.kind === 'insert' ? 'bg-copper/10 text-copper' : 'bg-(--standard-danger-surface) text-(--standard-danger)'
                 }`}
                 title={authorName(activeRun.author)}
               >

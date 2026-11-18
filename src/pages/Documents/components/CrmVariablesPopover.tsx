@@ -1,6 +1,7 @@
-import { createPortal } from 'react-dom';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { EmptyState } from '@/components/ui/standard/States';
 import { useTranslation } from 'react-i18next';
-import { Braces, Link2, X } from 'lucide-react';
+import { Link2 } from 'lucide-react';
 import type { DocVariableGroup } from '@/lib/documents/variables';
 
 interface Props {
@@ -20,76 +21,43 @@ interface Props {
  */
 export default function CrmVariablesPopover({ open, groups, onInsert, onClose, onManageLinks }: Props) {
   const { t } = useTranslation();
-  if (!open) return null;
 
-  return createPortal(
-    <div
-      className="fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-center justify-center p-4 modal-overlay"
-      onClick={onClose}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[80vh] overflow-y-auto"
-      >
-        <div className="flex items-center justify-between px-5 pt-4 pb-3 border-b border-sand/30 sticky top-0 bg-white rounded-t-2xl">
-          <div className="flex items-center gap-2">
-            <Braces size={18} className="text-copper" />
-            <h3 className="font-bold text-charcoal">{t('doc.vars.title')}</h3>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-2 rounded-lg text-charcoal/50 hover:text-charcoal hover:bg-cream"
-            aria-label={t('common.close')}
-          >
-            <X size={16} />
-          </button>
+  return (
+    <Overlay open={open} onClose={onClose} title={t('doc.vars.title')}>
+      {groups.length === 0 ? (
+        // Nothing to insert until a record is linked: the next step replaces this dialog (never two at once).
+        <EmptyState
+          message={t('doc.vars.empty')}
+          action={{ label: t('doc.links.title'), icon: <Link2 aria-hidden />, onClick: () => { onClose(); onManageLinks(); } }}
+        />
+      ) : (
+        <div className="space-y-4">
+          {groups.map((g) => (
+            <section key={g.linkId} aria-label={`${g.recordTitle} · ${g.modelLabel}`}>
+              <h4 className="text-sm font-bold text-charcoal mb-1.5">
+                {g.recordTitle} <span className="font-normal text-(--standard-earth)">· {g.modelLabel}</span>
+              </h4>
+              <div className="space-y-0.5">
+                {g.variables.map((v) => (
+                  <button
+                    key={`${g.linkId}:${v.slug}`}
+                    type="button"
+                    onClick={() => onInsert(v.slug)}
+                    aria-label={`${v.label}: ${v.value}`}
+                    className="w-full min-h-(--standard-tap-phone) md:min-h-(--standard-tap-computer) flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-(--standard-cream) text-start group focus-visible:outline-2 focus-visible:outline-(--standard-copper)"
+                  >
+                    <span className="text-sm font-bold text-charcoal shrink-0">{v.label}</span>
+                    <span className="text-xs text-(--standard-earth) truncate flex-1">{v.value}</span>
+                    <span className="text-xs text-(--standard-earth) opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 font-mono shrink-0" dir="ltr" aria-hidden>
+                      {'{{'}{v.slug}{'}}'}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          ))}
         </div>
-
-        <div className="p-4">
-          {groups.length === 0 ? (
-            <div className="text-center py-6">
-              <p className="text-sm text-charcoal/50 mb-4">{t('doc.vars.empty')}</p>
-              <button
-                onClick={() => {
-                  onClose();
-                  onManageLinks();
-                }}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-copper text-white hover:bg-terracotta font-bold text-sm transition-colors"
-              >
-                <Link2 size={14} />
-                {t('doc.links.title')}
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {groups.map((g) => (
-                <div key={g.linkId}>
-                  <div className="text-xs font-bold text-charcoal/40 uppercase tracking-widest mb-1.5">
-                    {g.recordTitle} <span className="font-normal normal-case">· {g.modelLabel}</span>
-                  </div>
-                  <div className="space-y-0.5">
-                    {g.variables.map((v) => (
-                      <button
-                        key={`${g.linkId}:${v.slug}`}
-                        onClick={() => onInsert(v.slug)}
-                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-cream text-start group"
-                        title={`{{${v.slug}}}`}
-                      >
-                        <span className="text-sm font-bold text-charcoal shrink-0">{v.label}</span>
-                        <span className="text-xs text-charcoal/40 truncate flex-1">{v.value}</span>
-                        <span className="text-[0.625rem] text-copper opacity-0 group-hover:opacity-100 font-mono shrink-0" dir="ltr">
-                          {'{{'}{v.slug}{'}}'}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>,
-    document.body,
+      )}
+    </Overlay>
   );
 }

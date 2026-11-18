@@ -746,6 +746,7 @@ export default function DocumentEditorPage() {
               </button>
             )}
             <input
+              aria-label={isAr ? 'عنوان المستند' : 'Document title'}
               value={titleDraft}
               onChange={(e) => setTitleDraft(e.target.value)}
               onBlur={onTitleBlur}
@@ -989,6 +990,7 @@ export default function DocumentEditorPage() {
 
       {/* Hidden file input for image inserts. */}
       <input
+        aria-label={isAr ? 'إدراج صورة' : 'Insert an image'}
         ref={fileImageInputRef}
         type="file"
         accept="image/*"
@@ -1125,10 +1127,10 @@ function SaveStatusBadge({ status, canEdit }: { status: SaveStatus; canEdit: boo
   const map = useMemo(
     () => ({
       idle: { icon: Cloud, label: t('doc.editor.status_idle'), cls: 'text-charcoal/40' },
-      dirty: { icon: Cloud, label: t('doc.editor.status_dirty'), cls: 'text-amber-600' },
+      dirty: { icon: Cloud, label: t('doc.editor.status_dirty'), cls: 'text-(--standard-earth)' },
       saving: { icon: Loader2, label: t('doc.editor.status_saving'), cls: 'text-charcoal/60 animate-spin' },
-      saved: { icon: Check, label: t('doc.editor.status_saved'), cls: 'text-emerald-600' },
-      error: { icon: CloudOff, label: t('doc.editor.status_error'), cls: 'text-red-600' },
+      saved: { icon: Check, label: t('doc.editor.status_saved'), cls: 'text-(--standard-success)' },
+      error: { icon: CloudOff, label: t('doc.editor.status_error'), cls: 'text-(--standard-danger)' },
     }),
     [t],
   );

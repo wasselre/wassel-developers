@@ -15,8 +15,8 @@ const STATUS_ORDER: DocApprovalStatus[] = ['draft', 'review', 'approved', 'publi
 
 const STATUS_STYLE: Record<DocApprovalStatus, string> = {
   draft: 'bg-charcoal/10 text-charcoal/70',
-  review: 'bg-amber-100 text-amber-700',
-  approved: 'bg-emerald-100 text-emerald-700',
+  review: 'bg-(--standard-sand) text-(--standard-earth)',
+  approved: 'bg-(--standard-success-surface) text-(--standard-success)',
   published: 'bg-copper/15 text-copper',
 };
 

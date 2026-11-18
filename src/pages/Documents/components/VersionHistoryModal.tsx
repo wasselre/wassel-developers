@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BadgeCheck, Bookmark, Clock, Eye, History, Loader2, RotateCcw, X } from 'lucide-react';
-import Modal from '@/components/ui/Modal';
-import Button from '@/components/ui/Button';
-import ConfirmModal from '@/components/ui/ConfirmModal';
+import { BadgeCheck, Clock, Eye } from 'lucide-react';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { Button } from '@/components/ui/standard/Button';
+import { TextField } from '@/components/ui/standard/Field';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { EmptyState, FailedState, LoadingShapes } from '@/components/ui/standard/States';
 import { useAppStore } from '@/stores/appStore';
 import {
   getVersion,
@@ -58,20 +60,25 @@ export default function VersionHistoryModal({
   const [saving, setSaving] = useState(false);
   const [confirmRestore, setConfirmRestore] = useState<DocVersionFull | null>(null);
   const [restoring, setRestoring] = useState(false);
+  /** Failed list loads in a row; a failed list is never shown as "no versions yet". */
+  const [listFailure, setListFailure] = useState(0);
+  const [restoreFailure, setRestoreFailure] = useState<{ message: string; attempt: number } | null>(null);
 
   const refresh = useCallback(() => {
     if (!fileId) return;
     setLoading(true);
-    listVersions(fileId)
-      .then(setVersions)
-      .catch(() => undefined) // surfaced by the lib
+    return listVersions(fileId)
+      .then((rows) => { setVersions(rows); setListFailure(0); })
+      .catch((reason) => { setListFailure((n) => n + 1); throw reason; })
       .finally(() => setLoading(false));
   }, [fileId]);
 
   useEffect(() => {
     if (open) {
-      refresh();
+      void refresh()?.catch(() => undefined);
       setPreview(null);
+      setConfirmRestore(null);
+      setRestoreFailure(null);
       setLabel('');
     }
   }, [open, refresh]);
@@ -86,10 +93,10 @@ export default function VersionHistoryModal({
     new Date(iso).toLocaleString(isAr ? 'ar-SA' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 
   const kindMeta: Record<VersionKind, { label: string; cls: string }> = {
-    auto: { label: t('doc.versions.kind_auto'), cls: 'bg-cream text-charcoal/60' },
-    manual: { label: t('doc.versions.kind_manual'), cls: 'bg-copper/15 text-copper' },
-    approval: { label: t('doc.versions.kind_approval'), cls: 'bg-emerald-100 text-emerald-700' },
-    restore: { label: t('doc.versions.kind_restore'), cls: 'bg-amber-100 text-amber-700' },
+    auto: { label: t('doc.versions.kind_auto'), cls: 'bg-(--standard-cream) text-(--standard-earth)' },
+    manual: { label: t('doc.versions.kind_manual'), cls: 'bg-(--standard-cream) text-charcoal' },
+    approval: { label: t('doc.versions.kind_approval'), cls: 'bg-(--standard-success-surface) text-(--standard-success)' },
+    restore: { label: t('doc.versions.kind_restore'), cls: 'bg-(--standard-sand) text-(--standard-earth)' },
   };
 
   const saveManual = async () => {
@@ -125,142 +132,137 @@ export default function VersionHistoryModal({
     }
   };
 
+  const restore = async () => {
+    if (!confirmRestore || restoring) return;
+    setRestoring(true);
+    try {
+      // The page snapshots the current content first, so a restore can itself be restored later.
+      await onRestore(confirmRestore);
+      setConfirmRestore(null);
+      setPreview(null);
+      setRestoreFailure(null);
+      void refresh()?.catch(() => undefined);
+    } catch (reason) {
+      setRestoreFailure((current) => ({ message: reason instanceof Error ? reason.message : String(reason), attempt: (current?.attempt ?? 0) + 1 }));
+    } finally {
+      setRestoring(false);
+    }
+  };
+
+  // One dialog, three steps (list, a version, confirm restore); Back returns a step and never stacks a second dialog.
+  const step: 'list' | 'preview' | 'confirm' = confirmRestore ? 'confirm' : preview ? 'preview' : 'list';
+  const back = () => {
+    if (step === 'confirm') { setConfirmRestore(null); setRestoreFailure(null); }
+    else if (step === 'preview') setPreview(null);
+    else onClose();
+  };
+  const versionLine = (v: DocVersionFull) => (
+    <div className="flex flex-wrap items-center gap-2 text-sm text-(--standard-earth)">
+      <BadgeCheck size={15} className="text-(--standard-earth)" aria-hidden />
+      <span className="font-bold text-charcoal">{fmtTime(v.created_at)}</span>
+      <span>· {userName(v.created_by_user_id)}</span>
+      {v.label && <span dir="auto">· {v.label}</span>}
+    </div>
+  );
+
   return (
-    <>
-      <Modal open={open} onClose={onClose} title={t('doc.versions.title')} maxWidth="max-w-3xl">
-        {/* Manual snapshot composer (editors only). */}
-        {canEdit && (
-          <div className="flex items-center gap-2 mb-4">
-            <Bookmark size={16} className="text-copper shrink-0" />
-            <input
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              dir="auto"
-              placeholder={t('doc.versions.label_placeholder')}
-              className="flex-1 min-w-0 text-sm rounded-lg border border-sand/60 bg-white px-3 py-2 focus:border-copper focus:outline-hidden"
-            />
-            <Button variant="primary" disabled={saving} onClick={() => void saveManual()}>
-              {saving ? <Loader2 size={14} className="animate-spin" /> : null}
-              {t('doc.versions.save_now')}
-            </Button>
-          </div>
-        )}
-
-        {loading ? (
-          <div className="py-10 flex justify-center">
-            <Loader2 size={22} className="animate-spin text-copper" />
-          </div>
-        ) : versions.length === 0 ? (
-          <div className="py-10 text-center text-sm text-charcoal/50">
-            <History size={28} className="mx-auto mb-2 text-charcoal/30" />
-            {t('doc.versions.empty')}
-          </div>
-        ) : (
-          <div className="max-h-[50vh] overflow-y-auto -mx-1 px-1 space-y-1.5">
-            {versions.map((v) => (
-              <div
-                key={v.id}
-                className="flex items-center gap-2.5 rounded-lg border border-sand/40 bg-white px-3 py-2 hover:border-sand transition-colors"
-              >
-                <Clock size={14} className="text-charcoal/35 shrink-0" />
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-sm font-bold text-charcoal">{fmtTime(v.created_at)}</span>
-                    <span className={`text-[0.625rem] font-bold px-1.5 py-0.5 rounded-full ${kindMeta[v.kind].cls}`}>
-                      {kindMeta[v.kind].label}
-                    </span>
-                    {v.label && (
-                      <span className="text-xs text-charcoal/70 truncate" dir="auto">
-                        {v.label}
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-[0.6875rem] text-charcoal/45">
-                    {userName(v.created_by_user_id)} · v{v.doc_version}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void openPreview(v)}
-                  title={t('doc.versions.preview')}
-                  aria-label={t('doc.versions.preview')}
-                  className="p-1.5 rounded-lg text-charcoal/50 hover:text-copper hover:bg-cream shrink-0"
-                >
-                  {previewLoading === v.id ? <Loader2 size={15} className="animate-spin" /> : <Eye size={15} />}
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </Modal>
-
-      {/* Preview overlay — renders the snapshot's stored HTML inside the doc
-          styling surface, with Restore in the footer. Sits above the list
-          modal (both are portals; the later one paints on top). */}
-      {preview && (
-        <Modal
-          open
-          onClose={() => setPreview(null)}
-          maxWidth="max-w-3xl"
-          footer={
-            <>
-              <Button variant="secondary" onClick={() => setPreview(null)}>
-                {t('common.close')}
-              </Button>
-              {canEdit && (
-                <Button variant="primary" onClick={() => setConfirmRestore(preview)}>
-                  <RotateCcw size={14} />
-                  {t('doc.versions.restore')}
-                </Button>
-              )}
-            </>
-          }
-        >
-          <div className="flex items-center gap-2 mb-3 text-sm text-charcoal/60">
-            <BadgeCheck size={15} className="text-copper" />
-            <span className="font-bold text-charcoal">{fmtTime(preview.created_at)}</span>
-            <span>· {userName(preview.created_by_user_id)}</span>
-            {preview.label && <span dir="auto">· {preview.label}</span>}
-            <button
-              type="button"
-              onClick={() => setPreview(null)}
-              className="ms-auto p-1 rounded-md text-charcoal/40 hover:text-charcoal hover:bg-cream"
-              aria-label={t('common.close')}
-            >
-              <X size={14} />
-            </button>
-          </div>
+    <Overlay
+      open={open}
+      onClose={step === 'list' ? onClose : back}
+      closeBlocked={restoring}
+      size="wide"
+      title={step === 'confirm' ? t('doc.versions.restore_title') : t('doc.versions.title')}
+      primary={
+        step === 'preview' && canEdit && preview ? { label: t('doc.versions.restore'), onClick: () => setConfirmRestore(preview) }
+        : step === 'confirm' ? { label: t('doc.versions.restore'), onClick: () => void restore(), busy: restoring }
+        : undefined
+      }
+      secondary={step !== 'list' ? { label: isAr ? 'رجوع' : 'Back', onClick: back } : undefined}
+    >
+      {step === 'confirm' && confirmRestore ? (
+        <div className="space-y-3">
+          {versionLine(confirmRestore)}
+          <p className="text-sm text-charcoal">{t('doc.versions.restore_msg')}</p>
+          {restoreFailure && (
+            <FailureBanner message={restoreFailure.message} attempt={restoreFailure.attempt} onRetry={restore} onClose={() => setRestoreFailure(null)} />
+          )}
+        </div>
+      ) : step === 'preview' && preview ? (
+        <div className="space-y-3">
+          {versionLine(preview)}
           <div
-            className="wassel-doc-surface max-h-[55vh] overflow-y-auto rounded-lg border border-sand/40 bg-white p-5 doc-version-preview"
+            className="wassel-doc-surface max-h-[55vh] overflow-y-auto rounded-lg border border-(--standard-cream) bg-white p-5 doc-version-preview"
             dir="auto"
             // Stored render of OUR OWN editor output (same sanitization path
             // as the live share view) — not arbitrary user HTML.
             dangerouslySetInnerHTML={{ __html: preview.content_html }}
           />
-        </Modal>
-      )}
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {/* Manual snapshot composer (editors only). */}
+          {canEdit && (
+            <div className="flex items-end gap-2 flex-wrap">
+              <div className="flex-1 min-w-48">
+                <TextField
+                  label={t('doc.versions.label_placeholder')}
+                  value={label}
+                  onChange={setLabel}
+                  placeholder={t('doc.versions.label_placeholder')}
+                  dir="auto"
+                />
+              </div>
+              <Button tone="secondary" busy={saving} onClick={() => void saveManual()}>
+                {t('doc.versions.save_now')}
+              </Button>
+            </div>
+          )}
 
-      <ConfirmModal
-        open={!!confirmRestore}
-        danger={false}
-        title={t('doc.versions.restore_title')}
-        message={t('doc.versions.restore_msg')}
-        confirmLabel={t('doc.versions.restore')}
-        cancelLabel={t('common.cancel')}
-        busy={restoring}
-        onClose={() => setConfirmRestore(null)}
-        onConfirm={() => {
-          if (!confirmRestore) return;
-          setRestoring(true);
-          void onRestore(confirmRestore)
-            .then(() => {
-              setConfirmRestore(null);
-              setPreview(null);
-              refresh();
-            })
-            .finally(() => setRestoring(false));
-        }}
-      />
-    </>
+          {listFailure > 0 ? (
+            <FailedState
+              attempt={listFailure}
+              message={isAr ? 'تعذّر تحميل النسخ. لم يتغير شيء في المستند. أعد المحاولة.' : 'The versions could not be loaded. Nothing in the document changed. Try again.'}
+              onRetry={() => refresh() ?? undefined}
+            />
+          ) : loading && versions.length === 0 ? (
+            <LoadingShapes variant="list" rows={3} label={t('doc.versions.title')} />
+          ) : versions.length === 0 ? (
+            <EmptyState message={t('doc.versions.empty')} />
+          ) : (
+            <ul className="max-h-[50vh] overflow-y-auto space-y-1.5">
+              {versions.map((v) => (
+                <li
+                  key={v.id}
+                  className="flex items-center gap-2.5 rounded-lg border border-(--standard-cream) bg-white ps-3"
+                >
+                  <Clock size={14} className="text-(--standard-earth) shrink-0" aria-hidden />
+                  <div className="flex-1 min-w-0 py-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-bold text-charcoal">{fmtTime(v.created_at)}</span>
+                      <span className={`text-xs font-bold px-1.5 py-0.5 rounded-full ${kindMeta[v.kind].cls}`}>
+                        {kindMeta[v.kind].label}
+                      </span>
+                      {v.label && <span className="text-xs text-charcoal truncate" dir="auto">{v.label}</span>}
+                    </div>
+                    <div className="text-xs text-(--standard-earth)">
+                      {userName(v.created_by_user_id)} · v{v.doc_version}
+                    </div>
+                  </div>
+                  <Button
+                    tone="quiet"
+                    busy={previewLoading === v.id}
+                    icon={<Eye aria-hidden />}
+                    aria-label={`${t('doc.versions.preview')} ${fmtTime(v.created_at)}`}
+                    onClick={() => void openPreview(v)}
+                  >
+                    {t('doc.versions.preview')}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </Overlay>
   );
 }

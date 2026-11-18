@@ -184,12 +184,20 @@ async function checkOwner(page, lang, width) {
       await box.waitFor({ state: 'detached' });
     }
   }
+  // Approval: moving the draft to review goes through the real status save and is shown on the pill.
+  const review = lang === 'ar' ? 'قيد المراجعة' : 'In review';
+  await page.getByRole('button', { name: lang === 'ar' ? /مسودة/ : /Draft/ }).first().click();
+  await page.getByRole('button', { name: review }).or(page.getByRole('menuitem', { name: review })).first().click();
+  await page.waitForFunction(() => window.__docStore().doc.approval_status === 'review', null, { timeout: 10000 })
+    .catch(() => fail(label, 'choosing In review did not save the approval status'));
+  await page.getByRole('button', { name: new RegExp(review) }).first().waitFor({ state: 'visible', timeout: 5000 });
   // Reopen: what was saved comes back, formatting and name included.
   await open(page, `lang=${lang}`);
   await editor(page).waitFor({ state: 'visible', timeout: 20000 });
   if (!(await editor(page).textContent()).includes('TEST added')) fail(label, 'reopened document lost the saved edit');
   await formatKept(page, `${label}-reopened`);
   if (await page.getByRole('textbox', { name: text.title }).inputValue() !== newName) fail(label, 'reopened document lost its name');
+  if (!(await page.getByRole('button', { name: new RegExp(review) }).count())) fail(label, 'reopened document lost its approval status');
   console.log(`ok ${label}: rename keeps name and Library title one, edit autosaves, reopens with bold/centred/heading/list in Tajawal`);
 }
 

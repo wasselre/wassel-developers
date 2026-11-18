@@ -150,6 +150,36 @@ async function formatKept(page, label) {
   if (!/Tajawal/i.test(kept.font)) fail(label, `document font is not the brand font (${kept.font})`);
 }
 
+// Put the caret at the very end of the document before typing. ControlOrMeta+End is not portable: on macOS Meta+End
+// only scrolls, so the caret stayed wherever the click landed in the first list item and Enter split "TEST بند أول"
+// (a harness fault, not lost data). Focus by a real click, place the caret at the end of the last block, and check
+// that both the browser and the editor's own selection are collapsed there before any key is pressed.
+async function caretAtEnd(page, label) {
+  await page.locator('.ProseMirror ul li').first().click();
+  await page.evaluate(() => {
+    const root = document.querySelector('[data-preview="document"] .ProseMirror');
+    const range = document.createRange();
+    range.selectNodeContents(root.lastElementChild ?? root);
+    range.collapse(false);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  });
+  await page.waitForFunction(() => {
+    const root = document.querySelector('[data-preview="document"] .ProseMirror');
+    const selection = window.getSelection();
+    if (document.activeElement !== root || !selection.isCollapsed || !root.contains(selection.focusNode)) return false;
+    const rest = document.createRange();
+    rest.setStart(selection.focusNode, selection.focusOffset);
+    rest.setEnd(root, root.childNodes.length);
+    if (rest.toString() !== '') return false;
+    const view = root.editor?.view;
+    if (!view) return true;
+    const { from, to } = view.state.selection;
+    return from === to && to === view.state.doc.content.size - 1;
+  }, null, { timeout: 5000 }).catch(() => fail(label, 'could not place the caret at the end of the document before typing'));
+}
+
 async function checkOwner(page, lang, width) {
   const label = `documents-owner-${width}-${lang}`;
   const text = T[lang];
@@ -165,8 +195,7 @@ async function checkOwner(page, lang, width) {
   const renamed = await store(page);
   if (renamed.file.title !== newName) fail(label, `renamed document still listed as "${renamed.file.title}" in the Library`);
   // Edit and autosave.
-  await page.locator('.ProseMirror ul li').first().click();
-  await page.keyboard.press('ControlOrMeta+End');
+  await caretAtEnd(page, label);
   await page.keyboard.press('Enter');
   await page.keyboard.type('TEST added');
   await page.waitForFunction(() => JSON.stringify(window.__docStore().doc.content_json).includes('TEST added'), null, { timeout: 15000 });
@@ -205,8 +234,7 @@ async function checkSaveRefused(page, lang, width) {
   const label = `documents-save-refused-${width}-${lang}`;
   await open(page, `fresh=1&fail=save&lang=${lang}`);
   await editor(page).waitFor({ state: 'visible', timeout: 20000 });
-  await page.locator('.ProseMirror ul li').first().click();
-  await page.keyboard.press('ControlOrMeta+End');
+  await caretAtEnd(page, label);
   await page.keyboard.press('Enter');
   await page.keyboard.type('TEST unsaved');
   await page.getByText(T[lang].failed, { exact: true }).first().waitFor({ state: 'attached', timeout: 15000 });

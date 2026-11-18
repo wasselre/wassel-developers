@@ -59,8 +59,8 @@ export default function DuplicateUploadModal({
     <Modal open={open} onClose={() => {}} maxWidth="max-w-lg">
       <div className="p-5 space-y-4">
         <div className="flex items-start gap-3">
-          <span className="w-9 h-9 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
-            <Copy size={17} className="text-amber-700" aria-hidden />
+          <span className="w-9 h-9 rounded-xl bg-(--standard-earth)/15 flex items-center justify-center shrink-0">
+            <Copy size={17} className="text-(--standard-earth)" aria-hidden />
           </span>
           <div className="min-w-0">
             <h2 className="text-base font-bold text-charcoal">{t('files.dupe.title')}</h2>

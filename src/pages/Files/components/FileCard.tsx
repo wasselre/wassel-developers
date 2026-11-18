@@ -235,7 +235,7 @@ function MenuItem({ icon: Icon, label, onClick, danger, disabled }: MIProps) {
         disabled
           ? 'text-charcoal/30 cursor-not-allowed'
           : danger
-          ? 'text-red-600 hover:bg-red-50'
+          ? 'text-(--standard-danger) hover:bg-(--standard-danger-surface)'
           : 'text-charcoal/80 hover:bg-cream hover:text-charcoal'
       }`}
     >

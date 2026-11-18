@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { Loader2, Trash2, UserPlus } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
+import FilesPick from '../FilesPick';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import type { FileRow, FilePermission, FilePermissionRole, FolderPermission, FolderRow } from '@/types';
 import {
   grantFilePermission,
@@ -131,33 +133,25 @@ export default function PermissionsPanel({ target, open, onClose }: Props) {
         {/* Add new grant */}
         <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-end">
           <div className="flex-1">
-            <label className="block text-xs font-bold text-charcoal/60 mb-1">
-              {t('files.permissions.select_user')}
-            </label>
-            <select
+            <FilesPick
+              label={t('files.permissions.select_user')}
               value={selectedUserId}
-              onChange={(e) => setSelectedUserId(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-sand/40 bg-white focus:outline-hidden focus:ring-2 focus:ring-copper/30 text-sm"
-            >
-              <option value="">—</option>
-              {availableUsers.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {(isAr ? u.name_ar : u.name_en) || u.email}
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedUserId}
+              sensitive
+              options={availableUsers.map((u) => ({ value: u.id, label: (isAr ? u.name_ar : u.name_en) || u.email }))}
+            />
           </div>
           <div>
-            <label className="block text-xs font-bold text-charcoal/60 mb-1">{t('common.type')}</label>
-            <select
+            <ChoiceButtons
+              label={t('files.permissions.role', { defaultValue: isAr ? 'الصلاحية' : 'Access' })}
               value={role}
-              onChange={(e) => setRole(e.target.value as FilePermissionRole)}
-              className="px-3 py-2 rounded-lg border border-sand/40 bg-white focus:outline-hidden focus:ring-2 focus:ring-copper/30 text-sm"
-            >
-              <option value="viewer">{t('files.permissions.role_viewer')}</option>
-              <option value="editor">{t('files.permissions.role_editor')}</option>
-              <option value="owner">{t('files.permissions.role_owner')}</option>
-            </select>
+              onChange={(v) => setRole(v as FilePermissionRole)}
+              options={[
+                { value: 'viewer', label: t('files.permissions.role_viewer') },
+                { value: 'editor', label: t('files.permissions.role_editor') },
+                { value: 'owner', label: t('files.permissions.role_owner') },
+              ]}
+            />
           </div>
           <Button onClick={onGrant} disabled={!selectedUserId || submitting}>
             {submitting ? <Loader2 size={14} className="animate-spin" /> : <UserPlus size={14} />}
@@ -194,7 +188,7 @@ export default function PermissionsPanel({ target, open, onClose }: Props) {
                     </div>
                     <button
                       onClick={() => onRevoke(perm.user_id)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-red-50 text-red-600 text-xs font-bold hover:bg-red-100"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-(--standard-danger-surface) text-(--standard-danger) text-xs font-bold hover:bg-(--standard-danger-surface)"
                     >
                       <Trash2 size={12} />
                       {t('common.remove')}

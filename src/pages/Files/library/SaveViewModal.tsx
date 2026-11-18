@@ -9,8 +9,8 @@
  */
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Loader2, X } from 'lucide-react';
-import Button from '@/components/ui/Button';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { TextField } from '@/components/ui/standard/Field';
 import type { FileViewRow } from '@/types';
 
 interface Props {
@@ -37,94 +37,63 @@ export default function SaveViewModal({
     setVisibility(initialVisibility ?? 'private');
   }, [open, initialName, initialVisibility]);
 
-  if (!open) return null;
-
   const trimmed = name.trim();
   // Case- and whitespace-insensitive, exactly like the unique index, so the
   // warning appears in every case the database would actually overwrite.
   const collides = existing.some((v) => v.name.trim().toLowerCase() === trimmed.toLowerCase());
+  const save = () => { if (trimmed && !busy) onSave(trimmed, visibility); };
 
   return (
-    <div
-      className="modal-overlay fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-center justify-center p-4"
-      onClick={onCancel}
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('files.library.save_view_title')}
+    <Overlay
+      open={open}
+      onClose={onCancel}
+      closeBlocked={busy}
+      title={t('files.library.save_view_title')}
+      primary={{
+        label: t('common.save'),
+        onClick: save,
+        busy,
+        disabledReason: trimmed ? undefined : t('files.library.view_name_placeholder'),
+      }}
     >
-      <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-2xl shadow-xl w-full max-w-md">
-        <div className="flex items-center justify-between gap-3 p-5 pb-3">
-          <h2 className="text-base font-bold text-charcoal">{t('files.library.save_view_title')}</h2>
-          <button
-            type="button"
-            onClick={onCancel}
-            aria-label={t('common.close')}
-            className="p-1.5 rounded-lg text-charcoal/40 hover:text-charcoal hover:bg-cream"
-          >
-            <X size={16} aria-hidden />
-          </button>
-        </div>
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <TextField
+          id="view-name"
+          dir="auto"
+          maxLength={120}
+          placeholder={t('files.library.view_name_placeholder')}
+          label={t('files.library.view_name')}
+          value={name}
+          onChange={(v) => setName(v)}
+          hint={collides ? <span className="text-(--standard-earth)">{t('files.library.view_name_collides')}</span> : undefined}
+        />
 
-        <form
-          className="px-5 pb-5 space-y-4"
-          onSubmit={(e) => { e.preventDefault(); if (trimmed && !busy) onSave(trimmed, visibility); }}
-        >
-          <div>
-            <label htmlFor="view-name" className="block mb-1.5 text-xs font-bold text-charcoal/60">
-              {t('files.library.view_name')}
-            </label>
-            <input
-              id="view-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              dir="auto"
-              autoFocus
-              maxLength={120}
-              placeholder={t('files.library.view_name_placeholder')}
-              className="w-full px-3 py-2.5 rounded-xl bg-white border border-sand/40 text-sm text-charcoal focus:outline-hidden focus:ring-2 focus:ring-copper/30"
-            />
-            {collides && (
-              <p className="mt-1.5 text-xs text-amber-700">{t('files.library.view_name_collides')}</p>
-            )}
+        <fieldset>
+          <legend className="mb-1.5 text-xs font-bold text-charcoal/60">
+            {t('files.library.view_visibility')}
+          </legend>
+          <div className="flex items-center gap-2">
+            {(['private', 'shared'] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => setVisibility(v)}
+                aria-pressed={visibility === v}
+                className={`flex-1 min-h-11 px-3 py-2 rounded-xl border text-xs font-bold transition-colors ${
+                  visibility === v
+                    ? 'bg-copper/10 border-copper/30 text-copper'
+                    : 'bg-white border-sand/40 text-charcoal/70 hover:bg-cream'
+                }`}
+              >
+                {t(`files.library.visibility.${v}`)}
+              </button>
+            ))}
           </div>
-
-          <fieldset>
-            <legend className="mb-1.5 text-xs font-bold text-charcoal/60">
-              {t('files.library.view_visibility')}
-            </legend>
-            <div className="flex items-center gap-2">
-              {(['private', 'shared'] as const).map((v) => (
-                <button
-                  key={v}
-                  type="button"
-                  onClick={() => setVisibility(v)}
-                  aria-pressed={visibility === v}
-                  className={`flex-1 px-3 py-2 rounded-xl border text-xs font-bold transition-colors ${
-                    visibility === v
-                      ? 'bg-copper/10 border-copper/30 text-copper'
-                      : 'bg-white border-sand/40 text-charcoal/70 hover:bg-cream'
-                  }`}
-                >
-                  {t(`files.library.visibility.${v}`)}
-                </button>
-              ))}
-            </div>
-            <p className="mt-1.5 text-[11px] text-charcoal/45">
-              {t(`files.library.visibility_hint.${visibility}`)}
-            </p>
-          </fieldset>
-
-          <div className="flex justify-end gap-2 pt-1">
-            <Button type="button" variant="secondary" onClick={onCancel} disabled={busy}>
-              {t('common.cancel')}
-            </Button>
-            <Button type="submit" disabled={!trimmed || busy}>
-              {busy && <Loader2 size={14} className="animate-spin" aria-hidden />}
-              {t('common.save')}
-            </Button>
-          </div>
-        </form>
-      </div>
-    </div>
+          <p className="mt-1.5 text-[11px] text-charcoal/45">
+            {t(`files.library.visibility_hint.${visibility}`)}
+          </p>
+        </fieldset>
+      </form>
+    </Overlay>
   );
 }

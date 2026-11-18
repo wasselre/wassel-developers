@@ -36,6 +36,7 @@ import { kindAccent, kindIcon } from '@/lib/files/format';
 import { linkableModels, recordTitle } from '@/lib/documents/links';
 import type { AppModel, AppRecord, FileDocumentTypeRow, FileRow, FileVocabDimension, FileVocabRow } from '@/types';
 import ClassificationSelect from './ClassificationSelect';
+import FilesPick from '../FilesPick';
 import FilePreviewModal from '../components/FilePreviewModal';
 import { bannerKind, enrichmentProgress, notInPlanLine, pollingFinished } from '@/lib/files/enrichmentProgress';
 import { useHas } from '@/lib/access/useAccess';
@@ -399,13 +400,11 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
         {/* Primary "Document Type" — the AI fills this per file; setting it here
             overrides every file in the batch. */}
         <div>
-          <label className={label}>{t('files.library.meta.primary_category')}</label>
-          <select className={field} value={primaryCat} onChange={(e) => setPrimaryCat(e.target.value)}>
-            <option value="">{t('files.post_upload.keep_primary')}</option>
-            {vocabFor('primary_category').map((o) => (
-              <option key={o.value} value={o.value}>{isAr ? o.label_ar : o.label_en}</option>
-            ))}
-          </select>
+          <span id="pu-primary" className={label}>{t('files.library.meta.primary_category')}</span>
+          <FilesPick label={t('files.library.meta.primary_category')} labelledBy="pu-primary"
+            value={primaryCat} onChange={setPrimaryCat}
+            options={[{ value: '', label: t('files.post_upload.keep_primary') },
+              ...vocabFor('primary_category').map((o) => ({ value: o.value, label: isAr ? o.label_ar : o.label_en }))]} />
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -439,14 +438,11 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
             ['production_state', 'files.library.meta.production_state'],
           ] as Array<[FileVocabDimension, string]>).map(([dim, key]) => (
             <div key={dim}>
-              <label className={label}>{t(key)}</label>
-              <select className={field} value={axes[dim]}
-                onChange={(e) => setAxes((prev) => ({ ...prev, [dim]: e.target.value }))}>
-                <option value="">{t('files.library.meta.unset')}</option>
-                {vocabFor(dim).map((o) => (
-                  <option key={o.value} value={o.value}>{isAr ? o.label_ar : o.label_en}</option>
-                ))}
-              </select>
+              <span id={`pu-${dim}`} className={label}>{t(key)}</span>
+              <FilesPick label={t(key)} labelledBy={`pu-${dim}`} value={axes[dim]}
+                onChange={(v) => setAxes((prev) => ({ ...prev, [dim]: v }))}
+                options={[{ value: '', label: t('files.library.meta.unset') },
+                  ...vocabFor(dim).map((o) => ({ value: o.value, label: isAr ? o.label_ar : o.label_en }))]} />
             </div>
           ))}
         </div>
@@ -458,12 +454,9 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
             {t('files.post_upload.link_to')}
           </label>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <select className={field} value={effModel}
-              onChange={(e) => { setModelId(e.target.value); setRecordId(''); setRecordQuery(''); }}>
-              {linkable.map((m) => (
-                <option key={m.id} value={m.id}>{(isAr ? m.label_ar : m.label_en) || m.name}</option>
-              ))}
-            </select>
+            <FilesPick label={t('files.post_upload.link_to')} value={effModel}
+              onChange={(v) => { setModelId(v); setRecordId(''); setRecordQuery(''); }}
+              options={linkable.map((m) => ({ value: m.id, label: (isAr ? m.label_ar : m.label_en) || m.name }))} />
             {selectedRecord ? (
               <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-cream/60 border border-copper/30">
                 <span className="flex-1 min-w-0 text-sm font-bold text-charcoal truncate" dir="auto">
@@ -471,7 +464,7 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
                 </span>
                 <button type="button" onClick={() => setRecordId('')}
                   aria-label={t('files.post_upload.no_link')}
-                  className="p-1 rounded-md text-charcoal/40 hover:text-red-600 hover:bg-red-500/10">
+                  className="p-1 rounded-md text-charcoal/40 hover:text-(--standard-danger) hover:bg-(--standard-danger)/10">
                   <X size={14} aria-hidden />
                 </button>
               </div>
@@ -619,7 +612,7 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
         </div>
 
         {error && (
-          <p className="flex items-start gap-2 text-xs text-red-700" role="alert">
+          <p className="flex items-start gap-2 text-xs text-(--standard-danger)" role="alert">
             <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden />
             <span>{error}</span>
           </p>

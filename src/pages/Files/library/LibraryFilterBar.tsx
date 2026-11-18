@@ -38,6 +38,7 @@ import {
   documentTypeLabel, modelLabel, originLabel, ownerLabel, statusLabel,
 } from './labels';
 import RecordFilterPicker from './RecordFilterPicker';
+import FilesPick from '../FilesPick';
 
 interface Props {
   /** The live text in the box — the page debounces it before searching. */
@@ -272,29 +273,23 @@ export default function LibraryFilterBar({
           )}
         </div>
 
-        <label className="sr-only" htmlFor="lib-group">{t('files.library.group_by')}</label>
-        <select
-          id="lib-group"
-          value={grouping}
-          onChange={(e) => onGrouping(e.target.value as LibraryGrouping)}
-          className="px-3 py-2 rounded-xl bg-white border border-sand/40 text-xs font-bold text-charcoal/70 focus:outline-hidden focus:ring-2 focus:ring-copper/30"
-        >
-          {LIBRARY_GROUPINGS.map((g) => (
-            <option key={g} value={g}>{t(`files.library.grouping.${g}`)}</option>
-          ))}
-        </select>
+        <div className="w-44 max-w-full" data-files-control="group">
+          <FilesPick
+            label={t('files.library.group_by')}
+            value={grouping}
+            onChange={(v) => onGrouping(v as LibraryGrouping)}
+            options={LIBRARY_GROUPINGS.map((g) => ({ value: g, label: t(`files.library.grouping.${g}`) }))}
+          />
+        </div>
 
-        <label className="sr-only" htmlFor="lib-sort">{t('files.library.sort_by')}</label>
-        <select
-          id="lib-sort"
-          value={sort}
-          onChange={(e) => onSort(e.target.value as BusinessFileSort)}
-          className="px-3 py-2 rounded-xl bg-white border border-sand/40 text-xs font-bold text-charcoal/70 focus:outline-hidden focus:ring-2 focus:ring-copper/30"
-        >
-          {LIBRARY_SORTS.map((s) => (
-            <option key={s} value={s}>{t(`files.library.sort.${s}`)}</option>
-          ))}
-        </select>
+        <div className="w-44 max-w-full" data-files-control="sort">
+          <FilesPick
+            label={t('files.library.sort_by')}
+            value={sort}
+            onChange={(v) => onSort(v as BusinessFileSort)}
+            options={LIBRARY_SORTS.map((s) => ({ value: s, label: t(`files.library.sort.${s}`) }))}
+          />
+        </div>
 
         <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-cream border border-sand/30">
           {(['grid', 'list'] as LibraryLayout[]).map((l) => (

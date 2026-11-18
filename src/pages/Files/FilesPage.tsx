@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { TextField } from '@/components/ui/standard/Field';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Archive, FilePlus, Loader2, Search, Upload, X } from 'lucide-react';
@@ -1021,78 +1023,39 @@ export default function FilesPage({ forceShared = false }: Props) {
         }}
       />
 
-      {/* Inline folder rename modal (cheap one-off) */}
-      {renamingFolder && (
-        <div
-          className="fixed inset-0 z-50 bg-charcoal/40 flex items-center justify-center p-4"
-          onClick={() => setRenamingFolder(null)}
-        >
-          <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-2xl shadow-xl p-5 w-full max-w-sm">
-            <h3 className="font-bold text-charcoal mb-3">{t('files.actions.rename')}</h3>
-            <input
-              autoFocus
-              value={renameValue}
-              onChange={(e) => setRenameValue(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') void onRenameCommit();
-                if (e.key === 'Escape') setRenamingFolder(null);
-              }}
-              className="w-full px-3 py-2 rounded-lg border border-sand/40 mb-4 focus:outline-hidden focus:ring-2 focus:ring-copper/30"
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                onClick={() => setRenamingFolder(null)}
-                className="px-4 py-2 rounded-xl bg-transparent text-charcoal/70 hover:bg-cream text-sm font-bold"
-              >
-                {t('common.cancel')}
-              </button>
-              <button
-                onClick={onRenameCommit}
-                className="px-4 py-2 rounded-xl bg-copper text-white hover:bg-terracotta text-sm font-bold"
-              >
-                {t('common.save')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Folder rename: the standard dialog, one main action. */}
+      <Overlay
+        open={!!renamingFolder}
+        onClose={() => setRenamingFolder(null)}
+        title={t('files.actions.rename')}
+        primary={{
+          label: t('common.save'),
+          onClick: () => onRenameCommit(),
+          disabledReason: renameValue.trim() ? undefined : t('files.actions.rename'),
+        }}
+      >
+        <form onSubmit={(e) => { e.preventDefault(); void onRenameCommit(); }}>
+          <TextField id="rename-folder" dir="auto" label={t('files.actions.rename')} value={renameValue}
+            onChange={(v) => setRenameValue(v)} />
+        </form>
+      </Overlay>
 
-      {/* Inline file rename modal (same pattern as folder rename above) */}
-      {renamingFileRow && (
-        <div
-          className="fixed inset-0 z-50 bg-charcoal/40 flex items-center justify-center p-4"
-          onClick={() => setRenamingFileRow(null)}
-        >
-          <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-2xl shadow-xl p-5 w-full max-w-sm">
-            <h3 className="font-bold text-charcoal mb-3">{t('files.actions.rename')}</h3>
-            <input
-              autoFocus
-              value={renameFileValue}
-              onChange={(e) => setRenameFileValue(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') void onRenameFileCommit();
-                if (e.key === 'Escape') setRenamingFileRow(null);
-              }}
-              dir="auto"
-              className="w-full px-3 py-2 rounded-lg border border-sand/40 mb-4 focus:outline-hidden focus:ring-2 focus:ring-copper/30"
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                onClick={() => setRenamingFileRow(null)}
-                className="px-4 py-2 rounded-xl bg-transparent text-charcoal/70 hover:bg-cream text-sm font-bold"
-              >
-                {t('common.cancel')}
-              </button>
-              <button
-                onClick={onRenameFileCommit}
-                className="px-4 py-2 rounded-xl bg-copper text-white hover:bg-terracotta text-sm font-bold"
-              >
-                {t('common.save')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* File rename: same dialog as the folder rename above. */}
+      <Overlay
+        open={!!renamingFileRow}
+        onClose={() => setRenamingFileRow(null)}
+        title={t('files.actions.rename')}
+        primary={{
+          label: t('common.save'),
+          onClick: () => onRenameFileCommit(),
+          disabledReason: renameFileValue.trim() ? undefined : t('files.actions.rename'),
+        }}
+      >
+        <form onSubmit={(e) => { e.preventDefault(); void onRenameFileCommit(); }}>
+          <TextField id="rename-file" dir="auto" label={t('files.actions.rename')} value={renameFileValue}
+            onChange={(v) => setRenameFileValue(v)} />
+        </form>
+      </Overlay>
 
       {/* Navigate (a no-op placeholder so the import is used when needed in future) */}
       <span hidden onClick={() => navigate('/files')} />

@@ -52,7 +52,7 @@ export default function ReachControl({ fileId, reach, waiting, isAr, canApprove,
     <section className="space-y-2" aria-label={txt('من يرى الملف', 'Who can see this file')}>
       <h3 className="text-[11px] font-bold uppercase tracking-widest text-charcoal/45">{txt('من يرى الملف', 'Who can see this file')}</h3>
       {waiting && (
-        <p className="flex items-start gap-1.5 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
+        <p className="flex items-start gap-1.5 rounded-lg border border-(--standard-earth) bg-(--standard-cream) p-2 text-xs text-(--standard-earth)">
           <Clock size={13} className="mt-0.5 shrink-0" aria-hidden />
           <span>{canApprove
             ? txt('أضافه شخص لا يعتمد هذا النوع: اعتمده للعملاء أو أبقه للموظفين.', 'Added by someone who cannot approve this kind of file: approve it for clients, or keep it for staff.')
@@ -89,7 +89,7 @@ export default function ReachControl({ fileId, reach, waiting, isAr, canApprove,
         })}
       </div>
       {error && (
-        <p className="flex items-start gap-1.5 text-xs text-red-700" role="alert">
+        <p className="flex items-start gap-1.5 text-xs text-(--standard-danger)" role="alert">
           <AlertCircle size={13} className="mt-0.5 shrink-0" aria-hidden />
           <span>{error}</span>
         </p>

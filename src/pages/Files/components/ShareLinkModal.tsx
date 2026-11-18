@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Check, Copy, Eye, Link as LinkIcon, Loader2, Lock, Trash2 } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
+import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
 import { createShareLink, listShareLinks, revokeShareLink } from '@/lib/files/client';
 import type { FileRow, SharedLink } from '@/types';
 import { useAppStore } from '@/stores/appStore';
@@ -102,12 +103,12 @@ export default function ShareLinkModal({ file, open, onClose }: Props) {
       <div className="space-y-6">
         {/* Just-created link banner */}
         {justCreatedUrl && (
-          <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 flex items-center gap-2">
-            <Check size={16} className="text-emerald-700 shrink-0" />
-            <div className="flex-1 min-w-0 font-mono text-sm text-emerald-900 truncate">{justCreatedUrl}</div>
+          <div className="rounded-xl border border-(--standard-success) bg-(--standard-success-surface) p-3 flex items-center gap-2">
+            <Check size={16} className="text-(--standard-success) shrink-0" />
+            <div className="flex-1 min-w-0 font-mono text-sm text-(--standard-success) truncate">{justCreatedUrl}</div>
             <button
               onClick={() => copy(justCreatedUrl)}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-(--standard-success) text-white text-xs font-bold hover:bg-(--standard-success)"
             >
               <Copy size={12} />
               {t('files.share.copy_link')}
@@ -122,14 +123,14 @@ export default function ShareLinkModal({ file, open, onClose }: Props) {
           </h3>
           <div className="space-y-3">
             <div>
-              <label className="block text-xs font-bold text-charcoal/60 mb-1">
-                {t('files.share.expires_at')}
-              </label>
-              <input
-                type="datetime-local"
+              <DateTimePicker
+                label={t('files.share.expires_at')}
                 value={expiresAt}
-                onChange={(e) => setExpiresAt(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-sand/40 bg-white focus:outline-hidden focus:ring-2 focus:ring-copper/30"
+                onChange={setExpiresAt}
+                from="00:00"
+                to="23:30"
+                clearable
+                optional
               />
               <p className="text-xs text-charcoal/40 mt-1">{t('files.share.never_expires')}</p>
             </div>
@@ -196,7 +197,7 @@ export default function ShareLinkModal({ file, open, onClose }: Props) {
                       {link.is_active && !expired && (
                         <button
                           onClick={() => onRevoke(link.id)}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-red-50 text-red-600 text-xs font-bold hover:bg-red-100"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-(--standard-danger-surface) text-(--standard-danger) text-xs font-bold hover:bg-(--standard-danger-surface)"
                         >
                           <Trash2 size={12} />
                           {t('files.share.revoke')}
@@ -218,11 +219,11 @@ export default function ShareLinkModal({ file, open, onClose }: Props) {
                       )}
                       {link.expires_at && (
                         <span>
-                          {expired ? `⛔ ${t('files.share.expired')}` : new Date(link.expires_at).toLocaleString(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : undefined)}
+                          {expired ? t('files.share.expired') : new Date(link.expires_at).toLocaleString(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : undefined)}
                         </span>
                       )}
                       {!link.allow_download && (
-                        <span className="text-amber-700">{t('files.share.allow_download')}: ✗</span>
+                        <span className="text-(--standard-earth)">{t('files.share.allow_download')}: ✗</span>
                       )}
                     </div>
                   </li>

@@ -69,14 +69,14 @@ export default function UsedInPanel({ fileId, isAr }: { fileId: string; isAr: bo
   if (error) {
     return (
       <section className="pt-4" role="alert">
-        <p className="flex items-start gap-2 text-xs text-red-700">
+        <p className="flex items-start gap-2 text-xs text-(--standard-danger)">
           <AlertCircle size={13} className="mt-0.5 shrink-0" aria-hidden />
           <span>{isAr ? 'تعذّر تحميل الارتباطات.' : 'Links could not be loaded.'}</span>
         </p>
         <button
           type="button"
           onClick={() => void load()}
-          className="mt-2 px-2.5 py-1 rounded-lg bg-white border border-red-500/25 text-xs font-bold text-red-700 hover:bg-red-500/10"
+          className="mt-2 px-2.5 py-1 rounded-lg bg-white border border-(--standard-danger)/25 text-xs font-bold text-(--standard-danger) hover:bg-(--standard-danger)/10"
         >
           {isAr ? 'إعادة المحاولة' : 'Try again'}
         </button>

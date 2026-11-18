@@ -54,7 +54,7 @@ export default function LibraryBulkBar({ count, busy, onEdit, onLink, onDownload
       {onDelete && (
         <Button
           variant="secondary"
-          className="px-3! py-1.5! text-xs text-red-600! hover:bg-red-50!"
+          className="px-3! py-1.5! text-xs text-(--standard-danger)! hover:bg-(--standard-danger-surface)!"
           disabled={busy}
           onClick={onDelete}
         >

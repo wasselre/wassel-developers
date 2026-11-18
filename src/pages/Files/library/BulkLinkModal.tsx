@@ -18,6 +18,7 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Link2, Loader2, Search, Unlink, X } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
+import FilesPick from '../FilesPick';
 import { useAppStore } from '@/stores/appStore';
 import { linkableModels, recordTitle } from '@/lib/documents/links';
 import { bulkLinkToRecord, bulkUnlinkFromRecord, type BulkResult } from '@/lib/files/bulkEdit';
@@ -122,20 +123,18 @@ export default function BulkLinkModal({ open, fileIds, types, onClose, onApplied
         <p className="text-xs text-charcoal/50">{t('files.bulk.link_hint')}</p>
 
         <div className="flex gap-2">
-          <select
-            className={field}
+          <FilesPick
+            label={t('files.bulk.link_record_type', { defaultValue: isAr ? 'نوع السجل' : 'Record type' })}
             value={effectiveModelId}
-            onChange={(e) => { setModelId(e.target.value); setRecordId(null); }}
-          >
-            {linkable.map((m) => (
-              <option key={m.id} value={m.id}>{(isAr ? m.label_ar : m.label_en) || m.name}</option>
-            ))}
-          </select>
-          <select className={field} value={role} onChange={(e) => setRole(e.target.value)}>
-            {types.map((x) => (
-              <option key={x.value} value={x.value}>{isAr ? x.label_ar : x.label_en}</option>
-            ))}
-          </select>
+            onChange={(v) => { setModelId(v); setRecordId(null); }}
+            options={linkable.map((m) => ({ value: m.id, label: (isAr ? m.label_ar : m.label_en) || m.name }))}
+          />
+          <FilesPick
+            label={t('files.library.meta.document_type')}
+            value={role}
+            onChange={setRole}
+            options={types.map((x) => ({ value: x.value, label: isAr ? x.label_ar : x.label_en }))}
+          />
         </div>
 
         <div className="relative">
@@ -168,21 +167,21 @@ export default function BulkLinkModal({ open, fileIds, types, onClose, onApplied
         </div>
 
         {error && (
-          <p className="flex items-start gap-2 text-xs text-red-700" role="alert">
+          <p className="flex items-start gap-2 text-xs text-(--standard-danger)" role="alert">
             <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden />
             <span>{error}</span>
           </p>
         )}
 
         {result && (
-          <div className={`p-3 rounded-xl border ${result.skipped > 0 ? 'bg-amber-500/10 border-amber-500/30' : 'bg-emerald-500/10 border-emerald-500/30'}`} role="status">
-            <p className={`text-xs font-bold ${result.skipped > 0 ? 'text-amber-800' : 'text-emerald-800'}`}>
+          <div className={`p-3 rounded-xl border ${result.skipped > 0 ? 'bg-(--standard-earth)/10 border-(--standard-earth)/30' : 'bg-(--standard-success)/10 border-(--standard-success)/30'}`} role="status">
+            <p className={`text-xs font-bold ${result.skipped > 0 ? 'text-(--standard-earth)' : 'text-(--standard-success)'}`}>
               {result.verb === 'link'
                 ? t('files.bulk.link_result', { updated: result.updated, requested: result.requested })
                 : t('files.bulk.unlink_result', { updated: result.updated, requested: result.requested })}
             </p>
             {result.skipped > 0 && (
-              <p className="mt-1 text-[11px] text-amber-800/80">
+              <p className="mt-1 text-[11px] text-(--standard-earth)/80">
                 {result.verb === 'link' ? t('files.bulk.partial_hint') : t('files.bulk.unlink_partial_hint')}
               </p>
             )}

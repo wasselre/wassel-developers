@@ -73,11 +73,11 @@ const SOURCE_LABELS: Record<string, [string, string]> = {
 };
 
 const RIGHTS_BADGE_CLASSES: Record<string, string> = {
-  verified: 'bg-emerald-500/10 text-emerald-700 border-emerald-500/30',
-  unverified: 'bg-amber-500/10 text-amber-700 border-amber-500/30',
-  blocked: 'bg-red-500/10 text-red-700 border-red-500/30',
+  verified: 'bg-(--standard-success)/10 text-(--standard-success) border-(--standard-success)/30',
+  unverified: 'bg-(--standard-earth)/10 text-(--standard-earth) border-(--standard-earth)/30',
+  blocked: 'bg-(--standard-danger)/10 text-(--standard-danger) border-(--standard-danger)/30',
   reference_only: 'bg-charcoal/5 text-charcoal/60 border-charcoal/20',
-  ai_review: 'bg-purple-500/10 text-purple-700 border-purple-500/30',
+  ai_review: 'bg-copper/10 text-copper border-copper/30',
 };
 
 /** Nature / source / rights chips for one tile (showMeta mode). */
@@ -258,7 +258,7 @@ export default function FilePickerModal({
         </div>
 
         {error && (
-          <div className="p-3 rounded-lg bg-red-500/5 border border-red-500/25 text-xs text-red-700" role="alert">{error}</div>
+          <div className="p-3 rounded-lg bg-(--standard-danger)/5 border border-(--standard-danger)/25 text-xs text-(--standard-danger)" role="alert">{error}</div>
         )}
 
         <div className="min-h-64 max-h-[60vh] overflow-auto">

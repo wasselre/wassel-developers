@@ -22,6 +22,8 @@
  */
 import VideoTranscriptSection from '@/components/files/VideoTranscriptSection';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { DatePicker } from '@/components/ui/standard/DatePicker';
+import FilesPick from '../FilesPick';
 import { useTranslation } from 'react-i18next';
 import { AiMark } from './AiMark';
 import {
@@ -413,7 +415,7 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
         {onDelete && roleResolved && canDelete && (
           <Button
             variant="ghost"
-            className="ms-auto px-3! py-2! text-xs text-red-600! hover:bg-red-50!"
+            className="ms-auto px-3! py-2! text-xs text-(--standard-danger)! hover:bg-(--standard-danger-surface)!"
             onClick={onDelete}
           >
             <Trash2 size={13} aria-hidden />
@@ -461,16 +463,15 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className={labelCls} htmlFor="md-from">{t('files.library.meta.valid_from')}</label>
-            <input id="md-from" type="date" className={field} disabled={!canEdit}
+            <DatePicker label={t('files.library.meta.valid_from')} disabled={!canEdit} allowPast clearable optional
                    value={draft.valid_from}
-                   onChange={(e) => setDraft({ ...draft, valid_from: e.target.value })} />
+                   onChange={(v) => setDraft({ ...draft, valid_from: v })} />
           </div>
           <div>
-            <label className={labelCls} htmlFor="md-until">{t('files.library.meta.valid_until')}</label>
-            <input id="md-until" type="date" className={field} disabled={!canEdit}
+            <DatePicker label={t('files.library.meta.valid_until')} disabled={!canEdit} allowPast clearable optional
+                   min={draft.valid_from || undefined}
                    value={draft.valid_until}
-                   onChange={(e) => setDraft({ ...draft, valid_until: e.target.value })} />
+                   onChange={(v) => setDraft({ ...draft, valid_until: v })} />
           </div>
         </div>
 
@@ -478,23 +479,21 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
             kind-scoped primary_category vocabulary. Distinct from the secondary
             multi-select below. */}
         <div>
-          <label className={`${labelCls} flex items-center gap-1`} htmlFor="md-primary-category">
+          <span id="md-primary-category" className={`${labelCls} flex items-center gap-1`}>
             {t('files.library.meta.primary_category')}
-            <span className="text-red-500" aria-hidden>*</span>
+            <span className="text-(--standard-danger)" aria-hidden>*</span>
             {aiFields.has('primary_category') && <AiMark isAr={isAiAr} guessed={aiGuessed.has('primary_category')} />}
-          </label>
-          <select id="md-primary-category" className={field} disabled={!canEdit}
-                  value={draft.primary_category}
-                  onChange={(e) => setDraft({ ...draft, primary_category: e.target.value })}>
-            <option value="">{t('files.library.meta.unset')}</option>
-            {/* A since-deactivated value stays selectable-as-current. */}
-            {draft.primary_category && !vocabFor('primary_category').some((o) => o.value === draft.primary_category) && (
-              <option value={draft.primary_category}>{draft.primary_category}</option>
-            )}
-            {vocabFor('primary_category').map((o) => (
-              <option key={o.value} value={o.value}>{isAr ? o.label_ar : o.label_en}</option>
-            ))}
-          </select>
+          </span>
+          <FilesPick label={t('files.library.meta.primary_category')} labelledBy="md-primary-category" disabled={!canEdit}
+            value={draft.primary_category}
+            onChange={(v) => setDraft({ ...draft, primary_category: v })}
+            options={[
+              { value: '', label: t('files.library.meta.unset') },
+              /* A since-deactivated value stays selectable-as-current. */
+              ...(draft.primary_category && !vocabFor('primary_category').some((o) => o.value === draft.primary_category)
+                ? [{ value: draft.primary_category, label: draft.primary_category }] : []),
+              ...vocabFor('primary_category').map((o) => ({ value: o.value, label: isAr ? o.label_ar : o.label_en })),
+            ]} />
         </div>
 
         <div>
@@ -535,7 +534,7 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
                 {canEdit && (
                   <button type="button" onClick={() => removeTag(tag)}
                           aria-label={t('common.remove')}
-                          className="text-charcoal/35 hover:text-red-600">
+                          className="text-charcoal/35 hover:text-(--standard-danger)">
                     <X size={11} aria-hidden />
                   </button>
                 )}
@@ -600,20 +599,19 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
               const opts = vocabFor(dim);
               return (
                 <div key={dim}>
-                  <label className={`${labelCls} flex items-center gap-1`} htmlFor={`md-${dim}`}>
+                  <span id={`md-${dim}`} className={`${labelCls} flex items-center gap-1`}>
                     {t(key)}
                     {aiFields.has(dim) && <AiMark isAr={isAiAr} guessed={aiGuessed.has(dim)} />}
-                  </label>
-                  <select id={`md-${dim}`} className={field} disabled={!canEdit}
-                          value={cur}
-                          onChange={(e) => setDraft({ ...draft, [dim]: e.target.value })}>
-                    <option value="">{t('files.library.meta.unset')}</option>
-                    {/* A value that was since deactivated stays selectable-as-current. */}
-                    {cur && !opts.some((o) => o.value === cur) && <option value={cur}>{cur}</option>}
-                    {opts.map((o) => (
-                      <option key={o.value} value={o.value}>{isAr ? o.label_ar : o.label_en}</option>
-                    ))}
-                  </select>
+                  </span>
+                  <FilesPick label={t(key)} labelledBy={`md-${dim}`} disabled={!canEdit}
+                    value={cur}
+                    onChange={(v) => setDraft({ ...draft, [dim]: v })}
+                    options={[
+                      { value: '', label: t('files.library.meta.unset') },
+                      /* A value that was since deactivated stays selectable-as-current. */
+                      ...(cur && !opts.some((o) => o.value === cur) ? [{ value: cur, label: cur }] : []),
+                      ...opts.map((o) => ({ value: o.value, label: isAr ? o.label_ar : o.label_en })),
+                    ]} />
                 </div>
               );
             })}
@@ -643,39 +641,32 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className={labelCls} htmlFor="md-status">{t('files.library.meta.status')}</label>
-            <select id="md-status" className={field} disabled={!canEdit}
-                    value={draft.status}
-                    onChange={(e) => setDraft({ ...draft, status: e.target.value as FileStatus })}>
-              {FILE_STATUSES.map((s) => (
-                <option key={s} value={s}>{t(`files.library.status.${s}`)}</option>
-              ))}
-            </select>
+            <FilesPick label={t('files.library.meta.status')} disabled={!canEdit}
+              value={draft.status}
+              onChange={(v) => setDraft({ ...draft, status: v as FileStatus })}
+              options={FILE_STATUSES.map((s) => ({ value: s, label: t(`files.library.status.${s}`) }))} />
           </div>
         </div>
 
         <div>
-          <label className={labelCls} htmlFor="md-owner">{t('files.library.meta.owner')}</label>
-          <select id="md-owner" className={field} disabled={!canEdit || rights?.upkeep !== true}
-                  value={draft.owner_user_id}
-                  onChange={(e) => setDraft({ ...draft, owner_user_id: e.target.value })}>
-            {/* An owner who is no longer in the loaded user list (deactivated,
-                or filtered out) still has to be selectable-as-current, or
-                saving any OTHER field would silently reassign the file. */}
-            {!users.some((u) => u.id === draft.owner_user_id) && (
-              <option value={draft.owner_user_id}>{draft.owner_user_id.slice(0, 8)}</option>
-            )}
-            {users.map((u) => (
-              <option key={u.id} value={u.id}>{(isAr ? u.name_ar : u.name_en) || u.email}</option>
-            ))}
-          </select>
+          <FilesPick label={t('files.library.meta.owner')} disabled={!canEdit || rights?.upkeep !== true} sensitive
+            value={draft.owner_user_id}
+            onChange={(v) => setDraft({ ...draft, owner_user_id: v })}
+            options={[
+              /* An owner who is no longer in the loaded user list (deactivated,
+                 or filtered out) still has to be selectable-as-current, or
+                 saving any OTHER field would silently reassign the file. */
+              ...(!users.some((u) => u.id === draft.owner_user_id)
+                ? [{ value: draft.owner_user_id, label: draft.owner_user_id.slice(0, 8) }] : []),
+              ...users.map((u) => ({ value: u.id, label: (isAr ? u.name_ar : u.name_en) || u.email })),
+            ]} />
         </div>
 
           </div>
         </details>
 
         {saveError && (
-          <p className="flex items-start gap-2 text-xs text-red-700" role="alert">
+          <p className="flex items-start gap-2 text-xs text-(--standard-danger)" role="alert">
             <AlertCircle size={13} className="mt-0.5 shrink-0" aria-hidden />
             <span>{saveError}</span>
           </p>

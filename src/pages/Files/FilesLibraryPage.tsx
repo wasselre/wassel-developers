@@ -607,12 +607,12 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
           {/* Error card. Rendered ABOVE whatever is already on screen, never
               instead of it — see the header comment. */}
           {error && (
-            <div className="p-4 rounded-xl bg-red-500/5 border border-red-500/25" role="alert">
+            <div className="p-4 rounded-xl bg-(--standard-danger)/5 border border-(--standard-danger)/25" role="alert">
               <div className="flex items-start gap-2.5">
-                <AlertTriangle size={16} className="mt-0.5 shrink-0 text-red-600" aria-hidden />
+                <AlertTriangle size={16} className="mt-0.5 shrink-0 text-(--standard-danger)" aria-hidden />
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-red-700">{t('files.library.search_failed')}</p>
-                  <p className="mt-0.5 text-xs text-red-700/80">{t(`files.library.search_failed_${error}`)}</p>
+                  <p className="text-sm font-bold text-(--standard-danger)">{t('files.library.search_failed')}</p>
+                  <p className="mt-0.5 text-xs text-(--standard-danger)/80">{t(`files.library.search_failed_${error}`)}</p>
                   <p className="mt-1 text-xs text-charcoal/50">{t('files.library.search_failed_hint')}</p>
                 </div>
                 <Button

@@ -345,15 +345,15 @@ export default function UploadDropzone({ folderId, enabled, onUploaded }: Props)
             <div
               key={it.id}
               className={`bg-white border rounded-xl px-3 py-2 shadow-md text-sm flex items-center gap-2 ${
-                it.status === 'error' ? 'border-red-300' : 'border-sand/40'
+                it.status === 'error' ? 'border-(--standard-danger)' : 'border-sand/40'
               }`}
             >
               {it.status === 'uploading' || it.status === 'queued' ? (
                 <Loader2 size={16} className="animate-spin text-copper shrink-0" />
               ) : it.status === 'done' ? (
-                <div className="w-4 h-4 rounded-full bg-emerald-500 shrink-0" />
+                <div className="w-4 h-4 rounded-full bg-(--standard-success) shrink-0" />
               ) : (
-                <div className="w-4 h-4 rounded-full bg-red-500 shrink-0" />
+                <div className="w-4 h-4 rounded-full bg-(--standard-danger) shrink-0" />
               )}
               {it.tree && (
                 <FolderUp size={14} className="text-copper shrink-0" />
@@ -363,12 +363,12 @@ export default function UploadDropzone({ folderId, enabled, onUploaded }: Props)
                 {it.tree ? (
                   <div className="text-xs text-charcoal/50">
                     {it.tree.done}/{it.tree.total}
-                    {it.tree.failed > 0 && <span className="text-red-600"> · {it.tree.failed} failed</span>}
+                    {it.tree.failed > 0 && <span className="text-(--standard-danger)"> · {it.tree.failed} failed</span>}
                   </div>
                 ) : it.status === 'uploading' ? (
                   <div className="text-xs text-charcoal/50">{t('files.upload.uploading')}</div>
                 ) : it.status === 'error' && it.error ? (
-                  <div className="text-xs text-red-600 truncate">{it.error}</div>
+                  <div className="text-xs text-(--standard-danger) truncate">{it.error}</div>
                 ) : null}
               </div>
             </div>

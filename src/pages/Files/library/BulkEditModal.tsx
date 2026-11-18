@@ -19,6 +19,7 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Check, Loader2, X } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
+import FilesPick from '../FilesPick';
 import { useAppStore } from '@/stores/appStore';
 import { bulkEditTags, bulkUpdateMetadata, tagsAcross, type BulkResult } from '@/lib/files/bulkEdit';
 import { errorText } from '@/lib/files/library';
@@ -140,44 +141,44 @@ export default function BulkEditModal({ open, fileIds, types, onClose, onApplied
             <button type="button" onClick={() => setUseType((v) => !v)} aria-pressed={useType} className={box(useType)}>
               {useType && <Check size={11} className="text-white" aria-hidden />}
             </button>
-            <label className="w-28 text-xs font-bold text-charcoal/60">{t('files.library.meta.document_type')}</label>
-            <select className={field} disabled={!useType} value={docType} onChange={(e) => setDocType(e.target.value)}>
-              {types.map((x) => <option key={x.value} value={x.value}>{isAr ? x.label_ar : x.label_en}</option>)}
-            </select>
+            <span id="bulk-edit-type" className="w-28 text-xs font-bold text-charcoal/60">{t('files.library.meta.document_type')}</span>
+            <FilesPick label={t('files.library.meta.document_type')} labelledBy="bulk-edit-type" disabled={!useType}
+              value={docType} onChange={setDocType}
+              options={types.map((x) => ({ value: x.value, label: isAr ? x.label_ar : x.label_en }))} />
           </div>
 
           <div className={row}>
             <button type="button" onClick={() => setUseStatus((v) => !v)} aria-pressed={useStatus} className={box(useStatus)}>
               {useStatus && <Check size={11} className="text-white" aria-hidden />}
             </button>
-            <label className="w-28 text-xs font-bold text-charcoal/60">{t('files.library.meta.status')}</label>
-            <select className={field} disabled={!useStatus} value={status} onChange={(e) => setStatus(e.target.value as FileStatus)}>
-              {FILE_STATUSES.map((s) => <option key={s} value={s}>{t(`files.library.status.${s}`)}</option>)}
-            </select>
+            <span id="bulk-edit-status" className="w-28 text-xs font-bold text-charcoal/60">{t('files.library.meta.status')}</span>
+            <FilesPick label={t('files.library.meta.status')} labelledBy="bulk-edit-status" disabled={!useStatus}
+              value={status} onChange={(v) => setStatus(v as FileStatus)}
+              options={FILE_STATUSES.map((s) => ({ value: s, label: t(`files.library.status.${s}`) }))} />
           </div>
 
           <div className={row}>
             <button type="button" onClick={() => setUseOwner((v) => !v)} aria-pressed={useOwner} className={box(useOwner)}>
               {useOwner && <Check size={11} className="text-white" aria-hidden />}
             </button>
-            <label className="w-28 text-xs font-bold text-charcoal/60">{t('files.library.meta.owner')}</label>
-            <select className={field} disabled={!useOwner} value={owner} onChange={(e) => setOwner(e.target.value)}>
-              {users.map((u) => <option key={u.id} value={u.id}>{(isAr ? u.name_ar : u.name_en) || u.email}</option>)}
-            </select>
+            <span id="bulk-edit-owner" className="w-28 text-xs font-bold text-charcoal/60">{t('files.library.meta.owner')}</span>
+            <FilesPick label={t('files.library.meta.owner')} labelledBy="bulk-edit-owner" disabled={!useOwner} sensitive
+              value={owner} onChange={setOwner}
+              options={users.map((u) => ({ value: u.id, label: (isAr ? u.name_ar : u.name_en) || u.email }))} />
           </div>
 
           <div className={row}>
             <button type="button" onClick={() => setUseConf((v) => !v)} aria-pressed={useConf} className={box(useConf)}>
               {useConf && <Check size={11} className="text-white" aria-hidden />}
             </button>
-            <label className="w-28 text-xs font-bold text-charcoal/60">{t('files.library.meta.confidentiality')}</label>
-            <select className={field} disabled={!useConf} value={conf} onChange={(e) => setConf(e.target.value as FileConfidentiality)}>
-              {FILE_CONFIDENTIALITIES.map((c) => <option key={c} value={c}>{t(`files.library.conf.${c}`)}</option>)}
-            </select>
+            <span id="bulk-edit-conf" className="w-28 text-xs font-bold text-charcoal/60">{t('files.library.meta.confidentiality')}</span>
+            <FilesPick label={t('files.library.meta.confidentiality')} labelledBy="bulk-edit-conf" disabled={!useConf}
+              value={conf} onChange={(v) => setConf(v as FileConfidentiality)}
+              options={FILE_CONFIDENTIALITIES.map((c) => ({ value: c, label: t(`files.library.conf.${c}`) }))} />
           </div>
 
           {useConf && conf === 'restricted' && (
-            <p className="ps-7 text-[11px] text-amber-700">{t('files.library.restricted_hint')}</p>
+            <p className="ps-7 text-[11px] text-(--standard-earth)">{t('files.library.restricted_hint')}</p>
           )}
 
           <div className={row}>
@@ -208,7 +209,7 @@ export default function BulkEditModal({ open, fileIds, types, onClose, onApplied
                       key={tag} type="button"
                       onClick={() => setRemoveTags((cur) => on ? cur.filter((x) => x !== tag) : [...cur, tag])}
                       className={`px-2 py-1 rounded-lg border text-xs ${
-                        on ? 'bg-red-500/10 border-red-500/30 text-red-700 line-through' : 'bg-white border-sand/40 text-charcoal/70'
+                        on ? 'bg-(--standard-danger)/10 border-(--standard-danger)/30 text-(--standard-danger) line-through' : 'bg-white border-sand/40 text-charcoal/70'
                       }`}
                     >
                       {tag}
@@ -221,18 +222,18 @@ export default function BulkEditModal({ open, fileIds, types, onClose, onApplied
         </div>
 
         {error && (
-          <p className="flex items-start gap-2 text-xs text-red-700" role="alert">
+          <p className="flex items-start gap-2 text-xs text-(--standard-danger)" role="alert">
             <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden />
             <span>{error}</span>
           </p>
         )}
 
         {result && result.skipped > 0 && (
-          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30" role="alert">
-            <p className="text-xs font-bold text-amber-800">
+          <div className="p-3 rounded-xl bg-(--standard-earth)/10 border border-(--standard-earth)/30" role="alert">
+            <p className="text-xs font-bold text-(--standard-earth)">
               {t('files.bulk.partial', { updated: result.updated, requested: result.requested })}
             </p>
-            <p className="mt-1 text-[11px] text-amber-800/80">{t('files.bulk.partial_hint')}</p>
+            <p className="mt-1 text-[11px] text-(--standard-earth)/80">{t('files.bulk.partial_hint')}</p>
           </div>
         )}
 

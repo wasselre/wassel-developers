@@ -1,7 +1,7 @@
 import { companyProfileNow } from '@/lib/companyProfile/client';
 import { fillCompanyInDocument } from '@/lib/companyProfile/format';
 import { useState } from 'react';
-import { createPortal } from 'react-dom';
+import { Overlay } from '@/components/ui/standard/Overlay';
 import { useTranslation } from 'react-i18next';
 import {
   Building2,
@@ -12,7 +12,6 @@ import {
   Megaphone,
   Presentation,
   ScrollText,
-  X,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { FileRow } from '@/types';
@@ -85,58 +84,40 @@ export default function NewDocumentModal({ open, folderId, onClose, onCreated }:
     }
   };
 
-  return createPortal(
-    <div
-      className="fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-center justify-center p-4"
-      onClick={() => !busyId && onClose()}
+  return (
+    <Overlay
+      open={open}
+      onClose={onClose}
+      closeBlocked={!!busyId}
+      size="wide"
+      title={t('files.new_doc.modal_title')}
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[85vh] overflow-y-auto"
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 pt-5 pb-4 border-b border-sand/30 sticky top-0 bg-white rounded-t-2xl">
-          <div>
-            <h3 className="font-bold text-charcoal text-lg">{t('files.new_doc.modal_title')}</h3>
-            <p className="text-sm text-charcoal/50 mt-0.5">{t('files.new_doc.modal_subtitle')}</p>
-          </div>
-          <button
-            onClick={onClose}
-            disabled={!!busyId}
-            className="p-2 rounded-lg text-charcoal/50 hover:text-charcoal hover:bg-cream disabled:opacity-40"
-            aria-label={t('common.close')}
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        {/* Template grid */}
-        <div className="p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {/* Blank document — always first */}
+      <p className="text-sm text-charcoal/60 mb-4">{t('files.new_doc.modal_subtitle')}</p>
+      {/* Template grid: each card creates its document; there is no separate main button. */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        {/* Blank document — always first */}
+        <TemplateCard
+          icon={FilePlus}
+          label={t('files.new_doc.blank')}
+          description={t('files.new_doc.blank_desc')}
+          busy={busyId === 'blank'}
+          disabled={!!busyId}
+          accent
+          onClick={() => void create(null)}
+        />
+        {DOCUMENT_TEMPLATES.map((tpl) => (
           <TemplateCard
-            icon={FilePlus}
-            label={t('files.new_doc.blank')}
-            description={t('files.new_doc.blank_desc')}
-            busy={busyId === 'blank'}
+            key={tpl.id}
+            icon={TEMPLATE_ICONS[tpl.id]}
+            label={isAr ? tpl.labelAr : tpl.labelEn}
+            description={isAr ? tpl.descAr : tpl.descEn}
+            busy={busyId === tpl.id}
             disabled={!!busyId}
-            accent
-            onClick={() => void create(null)}
+            onClick={() => void create(tpl)}
           />
-          {DOCUMENT_TEMPLATES.map((tpl) => (
-            <TemplateCard
-              key={tpl.id}
-              icon={TEMPLATE_ICONS[tpl.id]}
-              label={isAr ? tpl.labelAr : tpl.labelEn}
-              description={isAr ? tpl.descAr : tpl.descEn}
-              busy={busyId === tpl.id}
-              disabled={!!busyId}
-              onClick={() => void create(tpl)}
-            />
-          ))}
-        </div>
+        ))}
       </div>
-    </div>,
-    document.body,
+    </Overlay>
   );
 }
 
@@ -157,7 +138,7 @@ function TemplateCard({ icon: Icon, label, description, busy, disabled, accent, 
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={`text-start p-4 rounded-xl border transition-all flex flex-col gap-2 ${
+      className={`text-start min-h-11 p-4 rounded-xl border transition-all flex flex-col gap-2 ${
         accent
           ? 'border-copper/40 bg-copper/5 hover:bg-copper/10 hover:border-copper/60'
           : 'border-sand/40 bg-white hover:bg-cream hover:border-copper/30'
@@ -169,7 +150,7 @@ function TemplateCard({ icon: Icon, label, description, busy, disabled, accent, 
             accent ? 'bg-copper/15 text-copper' : 'bg-cream text-charcoal/60'
           }`}
         >
-          {busy ? <Loader2 size={20} className="animate-spin text-copper" /> : <Icon size={20} />}
+          {busy ? <Loader2 size={20} className="animate-spin text-copper" aria-hidden /> : <Icon size={20} />}
         </div>
       </div>
       <div className="font-bold text-charcoal text-sm">{label}</div>

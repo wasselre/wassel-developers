@@ -137,7 +137,7 @@ function MenuItem({ icon: Icon, label, onClick, danger }: MIProps) {
       onClick={onClick}
       className={`w-full flex items-center gap-2 px-3 py-2 text-sm transition-colors ${
         danger
-          ? 'text-red-600 hover:bg-red-50'
+          ? 'text-(--standard-danger) hover:bg-(--standard-danger-surface)'
           : 'text-charcoal/80 hover:bg-cream hover:text-charcoal'
       }`}
     >

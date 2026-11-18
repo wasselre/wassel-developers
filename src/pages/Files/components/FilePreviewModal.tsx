@@ -406,7 +406,7 @@ function PreviewBody({ file, url, onDownload }: { file: FileRow; url: string; on
   if (file.kind === 'audio') {
     return (
       <div className="bg-white rounded-2xl p-8 shadow-xl flex flex-col items-center gap-4 max-w-md w-full mx-4">
-        <Icon size={48} className="text-purple-500" />
+        <Icon size={48} className="text-copper" />
         <div className="font-bold text-charcoal text-center">{file.original_name}</div>
         <audio src={url} controls autoPlay className="w-full" />
       </div>
@@ -446,7 +446,7 @@ function HeaderBtn({ icon: Icon, label, onClick, danger, active }: HBProps) {
       aria-pressed={active}
       className={`p-2 rounded-lg transition-colors ${
         danger
-          ? 'text-red-400 hover:bg-red-500/20'
+          ? 'text-(--standard-danger) hover:bg-(--standard-danger)/20'
           : active
           ? 'bg-copper text-white'
           : 'text-white/80 hover:bg-white/10'

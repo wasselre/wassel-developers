@@ -114,7 +114,7 @@ function BarButton({ icon: Icon, label, onClick, disabled, danger }: BBProps) {
         disabled
           ? 'text-white/30 cursor-not-allowed'
           : danger
-          ? 'text-red-300 hover:bg-red-500/15'
+          ? 'text-(--standard-danger) hover:bg-(--standard-danger)/15'
           : 'text-white hover:bg-white/10'
       }`}
     >

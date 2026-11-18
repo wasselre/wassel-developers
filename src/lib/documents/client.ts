@@ -236,15 +236,18 @@ export async function setApprovalStatus(
   return data as WasselDocumentRow;
 }
 
-/** Rename a document. Reuses the existing files.renameFile semantics — kept
- *  here so callers in the editor don't have to import from two places. */
+/** Rename a document. A document has no file extension, so its name and its Library title are the same
+ *  thing: on creation the database fills `files.title` from `original_name` (tg_files_fill_business_metadata),
+ *  and the Library, shelves and search show `title`. Renaming only `original_name` left every renamed
+ *  document listed as "Untitled document" (DS4-DOC-TITLE-1), so both are written in the one update, under the
+ *  same row security as before. */
 export async function renameDocument(fileId: string, newTitle: string): Promise<FileRow> {
   if (!supabase) throw surfaceError('rename document', new Error('Supabase not configured'));
   const trimmed = newTitle.trim().slice(0, 200);
   if (!trimmed) throw surfaceError('rename document', new Error('Title is required'));
   const { data, error } = await supabase
     .from('files')
-    .update({ original_name: trimmed })
+    .update({ original_name: trimmed, title: trimmed })
     .eq('id', fileId)
     .select('*')
     .single();

@@ -175,6 +175,9 @@ export default function FilePreviewModal({
       onClose={renaming ? () => setRenaming(false) : onClose}
       closeBlocked={renameBusy}
       title={name}
+      // Opened from inside another dialog (Library details, the Drive picker), it takes that dialog's place and
+      // closing it returns there: only one dialog is ever active. Opened on its own, this changes nothing.
+      replace
       size="wide"
       primary={primary}
     >

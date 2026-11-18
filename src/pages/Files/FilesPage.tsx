@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/standard/Button';
 import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
 import { EmptyState as StandardEmpty, FailedState, LoadingShapes } from '@/components/ui/standard/States';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import './filesStandard.css';
 import { useAppStore } from '@/stores/appStore';
 import type { FileRow, FilePermissionRole, FolderRow, PdfCompressResponse } from '@/types';
 import {
@@ -988,6 +989,24 @@ export default function FilesPage({ forceShared = false }: Props) {
         </div>
       )}
 
+      {/* On a phone the page top shows only the title (F2), so the actions move to the bottom action bar. */}
+      {/* While files are selected the bulk bar takes the bottom instead. */}
+      {narrow && uploadEnabled && selection.totalSelected === 0 && (
+        <>
+          <div aria-hidden="true" className="files-phone-spacer" />
+          <div className="standard-frame__bottom">
+            <div className="standard-frame__phone-action files-phone-actions" data-files-phone-actions>
+              <Button tone="secondary" icon={<FilePlus aria-hidden />} onClick={() => setNewDocOpen(true)}>
+                {t('files.new_doc.button')}
+              </Button>
+              <Button icon={<Upload aria-hidden />} onClick={() => window.dispatchEvent(new Event('files:open-picker'))}>
+                {t('files.upload.button')}
+              </Button>
+            </div>
+          </div>
+        </>
+      )}
+
       {/* Dropzone (renders nothing visible until a drag enters) */}
       <UploadDropzone folderId={currentFolderId} enabled={uploadEnabled} onUploaded={onUploaded} />
 
@@ -1033,9 +1052,10 @@ export default function FilesPage({ forceShared = false }: Props) {
         canEdit={previewFile ? canEditFile(previewFile) : false}
         canDelete={previewFile ? canDeleteFile(previewFile) : false}
         onClose={() => setPreviewFile(null)}
-        onShare={onShare}
-        onPermissions={onPermissionsFile}
-        onDelete={onDeleteFile}
+        // A task started from the preview takes its place (only one dialog is ever active).
+        onShare={(f) => { setPreviewFile(null); onShare(f); }}
+        onPermissions={(f) => { setPreviewFile(null); onPermissionsFile(f); }}
+        onDelete={(f) => { setPreviewFile(null); onDeleteFile(f); }}
         onRenamed={(updated) => {
           setPreviewFile(updated);
           setFiles((prev) => prev.map((f) => (f.id === updated.id ? updated : f)));

@@ -41,6 +41,7 @@ import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { EmptyState as StandardEmpty, LoadingShapes } from '@/components/ui/standard/States';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import './filesStandard.css';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import type {
   BusinessFileFacets, BusinessFileRow, BusinessFileSort, FileDocumentTypeRow,
@@ -510,6 +511,36 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
     </Button>
   );
 
+  // Only one dialog is ever active: below 1601px these open inside Details (replacing it), otherwise on their own.
+  const deleteConfirm = (
+      <ConfirmAction
+          open={Boolean(pendingDelete)}
+          title={pendingDelete && pendingDelete.targets.length > 1 ? t('files.bulk.delete_title') : t('files.delete.file_title')}
+          consequence={deleteMessage}
+          actionLabel={t('common.delete')}
+          onConfirm={doDelete}
+          onClose={() => setPendingDelete(null)}
+        />
+  );
+  const previewDialog = (
+      <FilePreviewModal
+          file={previewRow}
+          open={Boolean(previewRow)}
+          canEdit={false}
+          canDelete={previewRow ? canDeleteFile(previewRow.id, previewRow.uploaded_by_user_id) : false}
+          onClose={() => setPreviewRow(null)}
+          onShare={() => {}}
+          onPermissions={() => {}}
+          onDelete={(f) => {
+            const row = rows.find((r) => r.id === f.id);
+            setPendingDelete({
+              targets: [{ id: f.id, name: row?.title || f.original_name, linkCount: row?.link_count ?? 0 }],
+              skipped: 0,
+            });
+          }}
+        />
+  );
+
   return (
     <div className="app-library p-6 max-w-(--breakpoint-2xl) mx-auto">
       {/* Inside a workspace frame that already draws the shelf's title, it is not repeated (S1 audit B4). */}
@@ -672,7 +703,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
                 a centred card on a computer) with its title, close, dimmed page, Escape and focus trap (UI-S7-9a). */}
             {!sideBySide && (
               <Overlay open={!!selected} onClose={() => setSelected(null)} title={t('files.library.details')} phonePresentation="sheet"
-                suspend={!!previewRow || !!pendingDelete}>
+>
                 {selected && (
                   <LibraryDetailPanel
                     inOverlay
@@ -685,6 +716,9 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
                 onDelete={() => askDeleteRow(selected)}
               />
                 )}
+              {/* From Details, the preview and the delete confirmation take its place and return to it on close. */}
+                {previewDialog}
+                {deleteConfirm}
               </Overlay>
             )}
           </div>
@@ -701,6 +735,8 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
         }}
       />
 
+      {/* Room under the last row for the fixed bulk bar (taller on a phone, where its actions wrap). */}
+      {selectedIds.size > 0 && <div aria-hidden="true" data-library-bulk-spacer className="h-40 md:h-24" />}
       <LibraryBulkBar
         count={shelf?.readOnly ? 0 : selectedIds.size}
         busy={bulkBusy}
@@ -727,34 +763,22 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
         onApplied={() => { setReloadKey((k) => k + 1); setSelectedIds(new Set()); }}
       />
 
-      <ConfirmAction
-        open={Boolean(pendingDelete)}
-        title={pendingDelete && pendingDelete.targets.length > 1 ? t('files.bulk.delete_title') : t('files.delete.file_title')}
-        consequence={deleteMessage}
-        actionLabel={t('common.delete')}
-        onConfirm={doDelete}
-        onClose={() => setPendingDelete(null)}
-      />
+      {/* On a phone the page top shows only the title (F2), so Upload moves to the bottom action bar. */}
+      {/* While files are selected the bulk bar takes the bottom instead. */}
+      {narrow && uploadAction && selectedIds.size === 0 && (
+        <>
+          <div aria-hidden="true" className="files-phone-spacer" />
+          <div className="standard-frame__bottom">
+            <div className="standard-frame__phone-action files-phone-actions" data-files-phone-actions>{uploadAction}</div>
+          </div>
+        </>
+      )}
+      {(sideBySide || !selected) && deleteConfirm}
 
       {/* The full-screen viewer is the EXISTING component, unchanged. The
           Library is a different way to FIND a file, not a different file
           system, so opening one lands in the same viewer as everywhere else. */}
-      <FilePreviewModal
-        file={previewRow}
-        open={Boolean(previewRow)}
-        canEdit={false}
-        canDelete={previewRow ? canDeleteFile(previewRow.id, previewRow.uploaded_by_user_id) : false}
-        onClose={() => setPreviewRow(null)}
-        onShare={() => {}}
-        onPermissions={() => {}}
-        onDelete={(f) => {
-          const row = rows.find((r) => r.id === f.id);
-          setPendingDelete({
-            targets: [{ id: f.id, name: row?.title || f.original_name, linkCount: row?.link_count ?? 0 }],
-            skipped: 0,
-          });
-        }}
-      />
+      {(sideBySide || !selected) && previewDialog}
     </div>
   );
 }

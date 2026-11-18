@@ -393,7 +393,6 @@ export default function DriveBrowserModal({
       title={mode === 'pick-folder' ? t('fields.attachment.choose_destination') : mode === 'pick-files' ? t('fields.attachment.pick_files') : t('fields.attachment.pick_files_and_folders')}
       size="wide"
       closeBlocked={uploading}
-      suspend={!!confirmTarget}
       primary={{
         label: confirmLabel,
         onClick: handleConfirm,
@@ -508,49 +507,50 @@ export default function DriveBrowserModal({
           )}
         </div>
       </div>
+      {/* Preview and delete confirmation replace the picker while open and return to it on close. */}
+        {/* Stacked preview modal — opens above the picker when a tile's
+            Preview action is invoked. Reuses the main FilePreviewModal so
+            the user gets the same rename/share/delete affordances. */}
+        <FilePreviewModal
+          file={previewFile}
+          open={!!previewFile}
+          canEdit={previewFile ? canEditFile(previewFile) : false}
+          canDelete={previewFile ? canEditFile(previewFile) : false}
+          onClose={() => setPreviewFile(null)}
+          onShare={() => {
+            // Share-from-picker is intentionally a no-op for now — the picker
+            // is for selection, not external sharing. The Share/Permissions
+            // surfaces live in the main /files page.
+          }}
+          onPermissions={() => {
+            /* same rationale as onShare above */
+          }}
+          onDelete={(f) => void handleDeleteFile(f)}
+          onRenamed={(updated) => {
+            setFiles((prev) => prev.map((f) => (f.id === updated.id ? updated : f)));
+            setPreviewFile(updated);
+          }}
+        />
+        <ConfirmAction
+          open={!!confirmTarget}
+          title={confirmTarget?.kind === 'folder' ? t('files.delete.folder_title') : t('files.delete.file_title')}
+          consequence={
+            confirmTarget?.kind === 'folder'
+              ? t('files.delete.folder_message', { name: confirmTarget.folder.name })
+              : t('files.delete.file_message', {
+                  name: confirmTarget?.kind === 'file' ? confirmTarget.file.original_name : '',
+                })
+          }
+          actionLabel={t('files.actions.delete')}
+          onClose={() => setConfirmTarget(null)}
+          onConfirm={async () => {
+            if (!confirmTarget) return;
+            if (confirmTarget.kind === 'file') await doDeleteFile(confirmTarget.file);
+            else await doDeleteFolder(confirmTarget.folder);
+          }}
+        />
     </Overlay>
 
-      {/* Stacked preview modal — opens above the picker when a tile's
-          Preview action is invoked. Reuses the main FilePreviewModal so
-          the user gets the same rename/share/delete affordances. */}
-      <FilePreviewModal
-        file={previewFile}
-        open={!!previewFile}
-        canEdit={previewFile ? canEditFile(previewFile) : false}
-        canDelete={previewFile ? canEditFile(previewFile) : false}
-        onClose={() => setPreviewFile(null)}
-        onShare={() => {
-          // Share-from-picker is intentionally a no-op for now — the picker
-          // is for selection, not external sharing. The Share/Permissions
-          // surfaces live in the main /files page.
-        }}
-        onPermissions={() => {
-          /* same rationale as onShare above */
-        }}
-        onDelete={(f) => void handleDeleteFile(f)}
-        onRenamed={(updated) => {
-          setFiles((prev) => prev.map((f) => (f.id === updated.id ? updated : f)));
-          setPreviewFile(updated);
-        }}
-      />
-      <ConfirmAction
-        open={!!confirmTarget}
-        title={confirmTarget?.kind === 'folder' ? t('files.delete.folder_title') : t('files.delete.file_title')}
-        consequence={
-          confirmTarget?.kind === 'folder'
-            ? t('files.delete.folder_message', { name: confirmTarget.folder.name })
-            : t('files.delete.file_message', {
-                name: confirmTarget?.kind === 'file' ? confirmTarget.file.original_name : '',
-              })
-        }
-        actionLabel={t('files.actions.delete')}
-        onClose={() => setConfirmTarget(null)}
-        onConfirm={async () => {
-          if (!confirmTarget) return;
-          if (confirmTarget.kind === 'file') await doDeleteFile(confirmTarget.file);
-          else await doDeleteFolder(confirmTarget.folder);
-        }}
-      />
     </>
   );
 }

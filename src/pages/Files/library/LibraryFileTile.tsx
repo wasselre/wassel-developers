@@ -30,15 +30,23 @@ export default function LibraryFileTile({ file, types, thumbUrl, fullUrl, active
     <div className="group relative w-full">
       {/* A native input is keyboard-focusable and named. It is a sibling of the
           card button, never a nested interactive element. */}
-      <input
-        type="checkbox"
-        checked={selected}
-        onChange={() => onToggle(file, true)}
-        aria-label={t('files.library.select_file', { name: file.title })}
-        className={`absolute top-2 inset-s-2 z-10 w-5 h-5 rounded-md border-sand/60 accent-copper cursor-pointer transition-opacity focus:outline-hidden focus:ring-2 focus:ring-copper/30 ${
-          selected || selectionActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
+      {/* The 20px box sits in a label that is the standard tap size (UI-DS4-2); on a phone, which has no hover,
+          it is always shown so touch selection is discoverable. */}
+      <label
+        data-library-select
+        data-no-marquee
+        className={`absolute top-0 inset-s-0 z-10 w-(--standard-tap-phone) h-(--standard-tap-phone) md:w-(--standard-tap-computer) md:h-(--standard-tap-computer) flex items-center justify-center cursor-pointer transition-opacity max-md:opacity-100 ${
+          selected || selectionActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
         }`}
-      />
+      >
+        <input
+          type="checkbox"
+          checked={selected}
+          onChange={() => onToggle(file, true)}
+          aria-label={t('files.library.select_file', { name: file.title })}
+          className="w-5 h-5 rounded-md accent-(--standard-copper) cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-(--standard-copper)"
+        />
+      </label>
       <button
         type="button"
         data-selectable-id={file.id}

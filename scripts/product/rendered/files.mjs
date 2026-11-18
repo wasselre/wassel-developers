@@ -238,6 +238,54 @@ async function checkLibrary(page, lang, width, failed) {
   console.log(`ok ${label}: real Library lists the sample files by title, no timer`);
 }
 
+async function checkPhoneActions(page, lang, width, view) {
+  const label = `files-${view}-actions-${width}-${lang}`;
+  await open(page, `view=${view}&lang=${lang}`);
+  const screen = page.locator(`[data-preview="${view}"]`);
+  await screen.getByText('TEST ملف تجريبي', { exact: false }).first().waitFor({ state: 'visible', timeout: 15000 });
+  // The page's actions are reachable at every width: in the title row on a computer, the bottom bar on a phone.
+  const upload = page.getByRole('button', { name: lang === 'ar' ? /رفع/ : /Upload/ });
+  if (!(await upload.first().isVisible())) fail(label, 'no visible Upload action');
+  const box = await upload.first().boundingBox();
+  if (!box || box.y + box.height > (page.viewportSize()?.height ?? 900) + 1) fail(label, 'Upload is off the screen');
+  if (view === 'page' && !(await page.getByRole('button', { name: lang === 'ar' ? /مستند/ : /document/i }).first().isVisible())) fail(label, 'no visible New document action');
+  console.log(`ok ${label}: Upload${view === 'page' ? ' and New document' : ''} visible and on screen`);
+}
+
+async function checkLibraryTouchSelection(page, lang, width) {
+  const label = `files-library-touch-select-${width}-${lang}`;
+  await open(page, `view=library&lang=${lang}`);
+  const screen = page.locator('[data-preview="library"]');
+  await screen.getByText('TEST ملف تجريبي', { exact: false }).first().waitFor({ state: 'visible', timeout: 15000 });
+  // A real touch on the visible select target (not a forced click on a hidden box).
+  const target = screen.locator('[data-library-select]').first();
+  await target.scrollIntoViewIfNeeded();
+  const tbox = await target.boundingBox();
+  if (!tbox) fail(label, 'no select target');
+  const style = await target.evaluate((el) => getComputedStyle(el).opacity);
+  if (Number(style) < 1) fail(label, 'the select target is hidden on a phone');
+  if (tbox.height < 43.5 || tbox.width < 43.5) fail(label, `select target ${Math.round(tbox.width)}x${Math.round(tbox.height)} under 44px`);
+  await page.touchscreen.tap(tbox.x + tbox.width / 2, tbox.y + tbox.height / 2);
+  const bar = page.locator('[data-library-bulk-bar]');
+  await bar.waitFor({ state: 'visible', timeout: 5000 });
+  const viewport = page.viewportSize();
+  const geometry = await bar.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const small = [...el.querySelectorAll('button')].filter((b) => b.getBoundingClientRect().height < 43.5).length;
+    return { left: box.left, right: box.right, bottom: box.bottom, small };
+  });
+  if (geometry.left < 0 || geometry.right > viewport.width || geometry.bottom > viewport.height) fail(label, `bulk bar off screen ${JSON.stringify(geometry)}`);
+  if (geometry.small) fail(label, `${geometry.small} bulk bar buttons under 44px`);
+  const clear = bar.getByRole('button', { name: lang === 'ar' ? /إلغاء|مسح/ : /Clear/ }).first();
+  const cbox = await clear.boundingBox();
+  if (!cbox || cbox.x < 0 || cbox.x + cbox.width > viewport.width) fail(label, 'Clear is off the screen');
+  // The last row stays reachable above the bar.
+  if (!(await screen.locator('[data-library-bulk-spacer]').count())) fail(label, 'no room kept under the last row for the bar');
+  await clear.click();
+  await bar.waitFor({ state: 'detached', timeout: 5000 });
+  console.log(`ok ${label}: touch selects through a visible 44px target; bulk bar and Clear fully on screen`);
+}
+
 async function checkPicker(page, lang, width) {
   const label = `files-picker-${width}-${lang}`;
   await open(page, `view=picker&lang=${lang}`);
@@ -374,7 +422,7 @@ async function main() {
     browser = await chromium.launch({ executablePath, headless: true });
     let count = 0;
     for (const width of widths) {
-      const { page } = await openSteadyPage(browser, { viewport: { width, height: 900 } });
+      const { page } = await openSteadyPage(browser, { viewport: { width, height: 900 }, hasTouch: width < 768 });
       page.serverOrigin = server.origin;
       const errors = [];
       page.on('pageerror', error => errors.push(error.stack || error.message));
@@ -387,6 +435,9 @@ async function main() {
         await checkLibrary(page, lang, width, false);
         await checkLibrary(page, lang, width, true);
         await checkPicker(page, lang, width);
+        await checkPhoneActions(page, lang, width, 'page');
+        await checkPhoneActions(page, lang, width, 'library');
+        if (width < 768) await checkLibraryTouchSelection(page, lang, width);
         await checkPostUpload(page, lang, width, false);
         await checkPostUpload(page, lang, width, true);
         await checkPermissions(page, lang, width, false);
@@ -396,7 +447,7 @@ async function main() {
         for (const variant of ['pdf', 'other', 'failed', 'viewer']) await checkPreview(page, lang, width, variant);
         await checkNewFolder(page, lang, width);
         await checkDuplicate(page, lang, width);
-        count += 18;
+        count += width < 768 ? 21 : 20;
       }
       if (errors.length) throw new Error(`Browser errors at ${width}px: ${errors.join(' | ')}`);
     }

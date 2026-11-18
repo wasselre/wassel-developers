@@ -312,3 +312,16 @@
   min-width: 0;
   flex-basis: 100%;
 }
+
+/* UI-DS4-1: on a phone the page's actions sit in the frame's bottom action bar (the standard phone contract, as
+   Records does); this keeps the last row clear of the fixed bar. */
+.files-phone-spacer {
+  height: calc(72px + var(--standard-phone-action-extra, 0px));
+}
+.files-phone-actions {
+  display: flex;
+  gap: var(--standard-space-8, 8px);
+}
+.files-phone-actions > * {
+  flex: 1;
+}

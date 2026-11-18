@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Loader2, Trash2, UserPlus } from 'lucide-react';
+import { Trash2, UserPlus } from 'lucide-react';
 import { Overlay } from '@/components/ui/standard/Overlay';
-import Button from '@/components/ui/Button';
+import { Button } from '@/components/ui/standard/Button';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { EmptyState, FailedState, LoadingShapes } from '@/components/ui/standard/States';
 import FilesPick from '../FilesPick';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import type { FileRow, FilePermission, FilePermissionRole, FolderPermission, FolderRow } from '@/types';
@@ -43,6 +45,20 @@ export default function PermissionsPanel({ target, open, onClose }: Props) {
   const displayName =
     target?.kind === 'file' ? target.row.original_name : target?.row.name ?? '';
 
+  /** Failed loads of the grant list in a row (0 = the list on screen is the server's). */
+  const [loadFailure, setLoadFailure] = useState(0);
+  /** A grant or removal the server refused: what was asked, so the retry repeats exactly that. */
+  const [mutationFailure, setMutationFailure] = useState<
+    { kind: 'grant'; userId: string; role: FilePermissionRole; attempt: number; message: string }
+    | { kind: 'revoke'; userId: string; attempt: number; message: string }
+    | null
+  >(null);
+  /** The person whose removal is running, so the same row cannot be clicked twice. */
+  const [revoking, setRevoking] = useState<string | null>(null);
+
+  const reasonOf = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
+
+  /** Loads the grants; a failure keeps the rows already shown and says so (never "no one has access"). */
   const reload = async () => {
     if (!target) return;
     setLoading(true);
@@ -52,17 +68,23 @@ export default function PermissionsPanel({ target, open, onClose }: Props) {
           ? await listFilePermissions(target.row.id)
           : await listFolderPermissions(target.row.id);
       setPerms(rows);
+      setLoadFailure(0);
+    } catch (reason) {
+      setLoadFailure((n) => n + 1);
+      throw reason;
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    if (open && target) void reload();
+    if (open && target) void reload().catch(() => undefined);
     if (!open) {
       setPerms([]);
       setSelectedUserId('');
       setRole('viewer');
+      setLoadFailure(0);
+      setMutationFailure(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, target]);
@@ -81,31 +103,46 @@ export default function PermissionsPanel({ target, open, onClose }: Props) {
     [users, currentUserId, ownerId, grantedUserIds],
   );
 
-  const onGrant = async () => {
-    if (!target || !selectedUserId) return;
+  // A refused change keeps the chosen person and access and every row, with the reason and a retry of the
+  // same change. When the change reached the server but the list then failed to load, that is a load
+  // failure, not a refused change: the change is kept and only the list asks to be loaded again.
+  const grant = async (userId: string, grantRole: FilePermissionRole) => {
+    if (!target || !userId || submitting) return;
     setSubmitting(true);
     try {
-      if (target.kind === 'file') {
-        await grantFilePermission({ fileId: target.row.id, userId: selectedUserId, role });
-      } else {
-        await grantFolderPermission({ folderId: target.row.id, userId: selectedUserId, role });
+      try {
+        if (target.kind === 'file') await grantFilePermission({ fileId: target.row.id, userId, role: grantRole });
+        else await grantFolderPermission({ folderId: target.row.id, userId, role: grantRole });
+      } catch (reason) {
+        setMutationFailure((c) => ({ kind: 'grant', userId, role: grantRole, attempt: (c?.attempt ?? 0) + 1, message: reasonOf(reason) }));
+        return;
       }
+      setMutationFailure(null);
       setSelectedUserId('');
       setRole('viewer');
-      await reload();
+      await reload().catch(() => undefined);
     } finally {
       setSubmitting(false);
     }
   };
+  const onGrant = () => grant(selectedUserId, role);
 
   const onRevoke = async (userId: string) => {
-    if (!target) return;
-    if (target.kind === 'file') {
-      await revokeFilePermission(target.row.id, userId);
-    } else {
-      await revokeFolderPermission(target.row.id, userId);
+    if (!target || revoking) return;
+    setRevoking(userId);
+    try {
+      try {
+        if (target.kind === 'file') await revokeFilePermission(target.row.id, userId);
+        else await revokeFolderPermission(target.row.id, userId);
+      } catch (reason) {
+        setMutationFailure((c) => ({ kind: 'revoke', userId, attempt: (c?.attempt ?? 0) + 1, message: reasonOf(reason) }));
+        return;
+      }
+      setMutationFailure(null);
+      await reload().catch(() => undefined);
+    } finally {
+      setRevoking(null);
     }
-    await reload();
   };
 
   if (!target) return null;
@@ -143,18 +180,42 @@ export default function PermissionsPanel({ target, open, onClose }: Props) {
               ]}
             />
           </div>
-          <Button className="min-h-(--standard-tap-phone)! md:min-h-(--standard-tap-computer)!" onClick={onGrant} disabled={!selectedUserId || submitting}>
-            {submitting ? <Loader2 size={14} className="animate-spin" /> : <UserPlus size={14} />}
+          <Button
+            icon={<UserPlus aria-hidden />}
+            busy={submitting}
+            disabledReason={selectedUserId ? undefined : (isAr ? 'اختر شخصاً أولاً.' : 'Choose a person first.')}
+            onClick={() => void onGrant()}
+          >
             {t('files.permissions.add_user')}
           </Button>
         </div>
 
+        {mutationFailure && (
+          <FailureBanner
+            attempt={mutationFailure.attempt}
+            message={`${mutationFailure.kind === 'grant'
+              ? (isAr ? 'لم تُمنح الصلاحية. لم يتغير شيء.' : 'Access was not given. Nothing changed.')
+              : (isAr ? 'لم تُسحب الصلاحية. ما زال الوصول كما هو.' : 'Access was not removed. It is unchanged.')} ${mutationFailure.message}`}
+            onRetry={() => (mutationFailure.kind === 'grant'
+              ? grant(mutationFailure.userId, mutationFailure.role)
+              : onRevoke(mutationFailure.userId))}
+            onClose={() => setMutationFailure(null)}
+          />
+        )}
+
         {/* Existing grants */}
         <div>
-          {loading ? (
-            <Loader2 size={20} className="animate-spin text-copper" />
-          ) : perms.length === 0 ? (
-            <p className="text-sm text-charcoal/40">{t('files.permissions.no_grants')}</p>
+          {loadFailure > 0 && (
+            <FailedState
+              attempt={loadFailure}
+              message={isAr ? 'تعذّر تحميل من لديه الوصول. لم يتغير شيء. أعد المحاولة.' : 'Who has access could not be loaded. Nothing changed. Try again.'}
+              onRetry={reload}
+            />
+          )}
+          {loading && perms.length === 0 ? (
+            <LoadingShapes variant="list" rows={2} label={t('files.permissions.title', { name: displayName })} />
+          ) : loadFailure > 0 && perms.length === 0 ? null : perms.length === 0 ? (
+            <EmptyState message={t('files.permissions.no_grants')} />
           ) : (
             <ul className="space-y-2">
               {perms.map((perm) => {
@@ -176,13 +237,16 @@ export default function PermissionsPanel({ target, open, onClose }: Props) {
                       <div className="font-bold text-charcoal truncate">{label}</div>
                       <div className="text-xs text-charcoal/40 mt-0.5">{roleLabel}</div>
                     </div>
-                    <button
-                      onClick={() => onRevoke(perm.user_id)}
-                      className="inline-flex items-center gap-1 px-3 min-h-(--standard-tap-phone) md:min-h-(--standard-tap-computer) rounded-lg bg-(--standard-danger-surface) text-(--standard-danger) text-xs font-bold hover:bg-(--standard-danger-surface)"
+                    <Button
+                      tone="danger"
+                      icon={<Trash2 aria-hidden />}
+                      busy={revoking === perm.user_id}
+                      disabledReason={revoking && revoking !== perm.user_id ? (isAr ? 'جارٍ سحب صلاحية أخرى' : 'Another removal is running') : undefined}
+                      aria-label={`${t('common.remove')}: ${label}`}
+                      onClick={() => void onRevoke(perm.user_id)}
                     >
-                      <Trash2 size={12} />
                       {t('common.remove')}
-                    </button>
+                    </Button>
                   </li>
                 );
               })}

@@ -16,7 +16,7 @@ import CreateFolderModal from '@/pages/Files/components/CreateFolderModal';
 import DuplicateUploadModal from '@/pages/Files/components/DuplicateUploadModal';
 import FilePreviewModal from '@/pages/Files/components/FilePreviewModal';
 import SaveViewModal from '@/pages/Files/library/SaveViewModal';
-import { answerSupabase, FILES, OTHER_USER, PREVIEW_USER_ID, TYPES, type FilesFail } from './fixture';
+import { answerSupabase, FILES, OTHER_USER, PREVIEW_USER_ID, SECOND_USER, TYPES, type FilesFail } from './fixture';
 import '@/index.css';
 import i18n from '@/lib/i18n';
 import '@/components/ui/standard/tokens.css';
@@ -47,7 +47,7 @@ window.fetch = async (input, init) => {
   const request = input instanceof Request ? input : null;
   const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.origin);
   const method = (init?.method ?? request?.method ?? 'GET').toUpperCase();
-  const answer = answerSupabase(url, method, fail);
+  const answer = answerSupabase(url, method, fail, typeof init?.body === 'string' ? init.body : null);
   if (answer) return answer;
   if (url.origin !== window.location.origin || url.pathname.startsWith('/api/')) {
     throw new Error('The design preview makes no network requests.');
@@ -62,7 +62,7 @@ window.WebSocket = class {
 
 // A viewer is signed in as someone else, so the sample files are not theirs to change.
 const userId = viewer ? 'user-test-viewer' : PREVIEW_USER_ID;
-useAppStore.setState({ initialized: true, currentUserId: userId, authUid: userId, language, users: [{ ...OTHER_USER, active: true }], models: [], records: {} } as never);
+useAppStore.setState({ initialized: true, currentUserId: userId, authUid: userId, language, users: [{ ...OTHER_USER, is_active: true }, { ...SECOND_USER, is_active: true }], models: [], records: {} } as never);
 // Signed in with no workspace roles: access-gated extras stay hidden, as for a person without them.
 useAccessStore.setState({ me: { is_owner: false, workspaces: [] }, status: 'ready' } as never);
 // The app's own t() follows i18n, which normally reads the saved language: set it from ?lang for this page only.

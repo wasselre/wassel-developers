@@ -41,6 +41,12 @@ export const TYPES = [
   { value: 'other', label_ar: 'TEST أخرى', label_en: 'TEST other', applies_to_kinds: [], default_confidentiality: 'internal', sort: 3, active: true },
 ];
 export const OTHER_USER = { id: 'user-test-0002', name_ar: 'TEST زميل', name_en: 'TEST colleague', email: 'colleague@example.test' };
+export const SECOND_USER = { id: 'user-test-0003', name_ar: 'TEST زميلة ثانية', name_en: 'TEST second colleague', email: 'second@example.test' };
+
+/** Grants held by the sample server; with ?fail=grant the first change of each kind is refused, then accepted. */
+const grants: Array<Record<string, unknown>> = [];
+const refusalsLeft = { write: 1, remove: 1 };
+let grantsSeeded = false;
 
 /** The Library's search answer: the sample files as business rows. */
 function libraryRows() {
@@ -88,7 +94,7 @@ const json = (status: number, payload: unknown) =>
   });
 
 /** Answers one request to the fake Supabase project, or null when it is not a Supabase request. */
-export function answerSupabase(url: URL, method: string, fail: FilesFail): Response | null {
+export function answerSupabase(url: URL, method: string, fail: FilesFail, body: string | null = null): Response | null {
   // The fake project and its optional read address both use these paths; nothing is forwarded anywhere.
   if (!/^\/(rest|storage|auth)\/v1\//.test(url.pathname)) return null;
   const path = url.pathname;
@@ -102,12 +108,25 @@ export function answerSupabase(url: URL, method: string, fail: FilesFail): Respo
   }
   if (path.startsWith('/rest/v1/rpc/')) return json(200, []);
   if (path === '/rest/v1/file_document_types' && method === 'GET') return json(200, TYPES);
-  if (path === '/rest/v1/file_permissions' && method === 'GET') {
-    return json(200, [{ id: 'perm-test-1', file_id: FILES.pdf.id, user_id: OTHER_USER.id, role: 'viewer', granted_by_user_id: PREVIEW_USER_ID, created_at: NOW }]);
+  if (!grantsSeeded) {
+    grantsSeeded = true;
+    grants.push({ id: 'perm-test-1', file_id: FILES.pdf.id, user_id: OTHER_USER.id, role: 'viewer', granted_by_user_id: PREVIEW_USER_ID, created_at: NOW });
   }
+  if (path === '/rest/v1/file_permissions' && method === 'GET') return json(200, grants);
   if (path === '/rest/v1/file_permissions' && method !== 'GET') {
-    if (fail === 'grant') return json(403, { message: 'TEST: changing access is refused here', code: '42501' });
-    return json(201, [{ id: 'perm-test-2', file_id: FILES.pdf.id, user_id: OTHER_USER.id, role: 'editor', created_at: NOW }]);
+    const kind = method === 'DELETE' ? 'remove' : 'write';
+    if (fail === 'grant' && refusalsLeft[kind] > 0) {
+      refusalsLeft[kind] -= 1;
+      return json(403, { message: 'TEST: changing access is refused here', code: '42501' });
+    }
+    const user = (url.searchParams.get('user_id') ?? '').replace(/^eq\./, '');
+    if (kind === 'remove') {
+      for (let i = grants.length - 1; i >= 0; i -= 1) if (grants[i]!.user_id === user) grants.splice(i, 1);
+      return json(204, null);
+    }
+    const sent = JSON.parse(body || '{}') as Record<string, unknown> | Array<Record<string, unknown>>;
+    for (const row of Array.isArray(sent) ? sent : [sent]) grants.unshift({ id: `perm-test-${grants.length + 2}`, created_at: NOW, ...row });
+    return json(201, grants.slice(0, 1));
   }
   if (path === '/rest/v1/folders' && method === 'GET') {
     if (fail === 'load') return json(500, { message: 'TEST: the sample server is down', code: 'XX000' });

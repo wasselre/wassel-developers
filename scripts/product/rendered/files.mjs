@@ -259,11 +259,38 @@ async function checkPermissions(page, lang, width, refused) {
   const label = `files-permissions${refused ? '-refused' : ''}-${width}-${lang}`;
   await open(page, `view=permissions&lang=${lang}${refused ? '&fail=grant' : ''}`);
   const box = await dialog(page, label);
-  await box.getByText(lang === 'ar' ? 'TEST زميل' : 'TEST colleague').first().waitFor({ state: 'visible', timeout: 10000 });
+  const first = lang === 'ar' ? 'TEST زميل' : 'TEST colleague';
+  const second = lang === 'ar' ? 'TEST زميلة ثانية' : 'TEST second colleague';
+  await box.getByText(first, { exact: true }).first().waitFor({ state: 'visible', timeout: 10000 });
   await common(page, label);
+  // Give the second colleague edit access through the real grant path.
+  await box.getByRole('radio', { name: second }).click();
+  await box.getByRole('radio', { name: lang === 'ar' ? /تعديل|محرر/ : /Edit/ }).first().click();
+  const add = box.getByRole('button', { name: lang === 'ar' ? /إضافة/ : /Add/ }).first();
+  await add.click();
+  if (refused) {
+    const alert = box.getByRole('alert');
+    await alert.waitFor({ state: 'visible', timeout: 10000 });
+    // The refusal keeps the choice and the existing row, and does not claim the grant happened.
+    if (await box.getByRole('radio', { name: second }).getAttribute('aria-checked') !== 'true') fail(label, 'a refused grant lost the chosen person');
+    if (!(await box.getByText(first, { exact: true }).count())) fail(label, 'a refused grant lost the existing grant row');
+    await alert.getByRole('button', { name: lang === 'ar' ? /إعادة/ : /Try again/ }).click();
+    await alert.waitFor({ state: 'detached', timeout: 10000 });
+  }
+  await box.getByText(second, { exact: true }).first().waitFor({ state: 'visible', timeout: 10000 });
+  // Remove the first colleague through the real removal path (refused once, then retried, when refused).
+  await box.getByRole('button', { name: new RegExp(`${first}$`) }).click();
+  if (refused) {
+    const alert = box.getByRole('alert');
+    await alert.waitFor({ state: 'visible', timeout: 10000 });
+    if (!(await box.getByText(first, { exact: true }).count())) fail(label, 'a refused removal dropped the row anyway');
+    await alert.getByRole('button', { name: lang === 'ar' ? /إعادة/ : /Try again/ }).click();
+    await alert.waitFor({ state: 'detached', timeout: 10000 });
+  }
+  await page.waitForFunction((name) => ![...document.querySelectorAll('[role="dialog"] li')].some((li) => li.textContent?.includes(name) && !li.textContent?.includes('ثانية') && !li.textContent?.includes('second')), first, { timeout: 10000 });
   await page.keyboard.press('Escape');
   await box.waitFor({ state: 'detached' });
-  console.log(`ok ${label}: permissions lists the existing grant by name and closes with Escape`);
+  console.log(`ok ${label}: real grant and removal${refused ? ' refused once, kept the choice and rows, then retried' : ''}`);
 }
 
 async function checkPreview(page, lang, width, variant) {
@@ -339,12 +366,13 @@ async function main() {
         await checkPicker(page, lang, width);
         await checkPostUpload(page, lang, width);
         await checkPermissions(page, lang, width, false);
+        await checkPermissions(page, lang, width, true);
         await checkMove(page, lang, width, false);
         await checkMove(page, lang, width, true);
         for (const variant of ['pdf', 'other', 'failed', 'viewer']) await checkPreview(page, lang, width, variant);
         await checkNewFolder(page, lang, width);
         await checkDuplicate(page, lang, width);
-        count += 16;
+        count += 17;
       }
       if (errors.length) throw new Error(`Browser errors at ${width}px: ${errors.join(' | ')}`);
     }

@@ -121,15 +121,19 @@ export default function FileCard({
         onMouseDown={(e) => e.stopPropagation()}
         aria-label={t('files.bulk.toggle_select_aria')}
         aria-pressed={selected}
-        className={`absolute z-10 top-2 inset-e-2 w-6 h-6 rounded-full flex items-center justify-center transition-all ${
+        // The circle stays 24px; the button around it is the standard tap size, and on a phone (no hover) the
+        // circle is always shown.
+        className="group/select absolute z-10 top-0 inset-e-0 w-(--standard-tap-phone) h-(--standard-tap-phone) md:w-(--standard-tap-computer) md:h-(--standard-tap-computer) flex items-center justify-center"
+      >
+        <span className={`w-6 h-6 rounded-full flex items-center justify-center transition-all max-md:opacity-100 group-focus-visible/select:opacity-100 ${
           selected
             ? 'bg-copper text-white opacity-100 shadow-xs'
             : selectionActive
             ? 'bg-white/90 text-charcoal/40 border border-sand/50 opacity-100 hover:text-copper'
             : 'bg-white/90 text-charcoal/40 border border-sand/50 opacity-0 group-hover:opacity-100 hover:text-copper'
-        }`}
-      >
-        <Check size={14} strokeWidth={3} className={selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-60'} />
+        }`}>
+          <Check size={14} strokeWidth={3} className={selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-60'} />
+        </span>
       </button>
 
       {/* Thumb area */}
@@ -179,7 +183,7 @@ export default function FileCard({
               setMenuOpen((v) => !v);
             }}
             onMouseDown={(e) => e.stopPropagation()}
-            className="p-1.5 rounded-lg text-charcoal/40 hover:text-charcoal hover:bg-cream"
+            className="min-w-(--standard-tap-phone) min-h-(--standard-tap-phone) md:min-w-(--standard-tap-computer) md:min-h-(--standard-tap-computer) flex items-center justify-center rounded-lg text-charcoal/40 hover:text-charcoal hover:bg-cream"
             aria-label={t('common.actions')}
           >
             <MoreVertical size={16} />

@@ -5,6 +5,7 @@ import { standardDirection, useStandardLanguage } from '@/components/ui/standard
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { useAppStore } from '@/stores/appStore';
 import FilesPick from '@/pages/Files/FilesPick';
+import FilesPage from '@/pages/Files/FilesPage';
 import BulkMoveModal from '@/pages/Files/components/BulkMoveModal';
 import CreateFolderModal from '@/pages/Files/components/CreateFolderModal';
 import DuplicateUploadModal from '@/pages/Files/components/DuplicateUploadModal';
@@ -19,10 +20,11 @@ if (!import.meta.env.DEV) throw new Error('The Files design preview is developme
 
 /*
  * The real Files pickers and dialogs on synthetic TEST data, for review without signing in.
- *   ?view=picks|move|preview|duplicate|new-folder|save-view   which piece opens (picks by default)
+ *   ?view=picks|page|move|preview|duplicate|new-folder|save-view   which piece opens (picks by default); page is the
+ *                                                           whole Files screen
  *   ?kind=pdf|other                                           the file the preview opens (pdf by default)
  *   ?as=viewer                                                view-only: no rename, share, permissions or delete
- *   ?fail=move|create|preview                                 the sample server refuses that action
+ *   ?fail=move|create|preview|load                            the sample server refuses that action (load: the list)
  *   ?lang=en                                                  English
  * Every Supabase request is answered here by fixture.ts; every other request outside this dev server is refused.
  */
@@ -30,7 +32,7 @@ const params = new URLSearchParams(window.location.search);
 const view = params.get('view') ?? 'picks';
 const kind = params.get('kind') === 'other' ? 'other' : 'pdf';
 const viewer = params.get('as') === 'viewer';
-const failValues: FilesFail[] = ['move', 'create', 'preview'];
+const failValues: FilesFail[] = ['move', 'create', 'preview', 'load'];
 const fail: FilesFail = failValues.find((value) => value === params.get('fail')) ?? '';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
 
@@ -52,7 +54,9 @@ window.WebSocket = class {
   }
 } as unknown as typeof WebSocket;
 
-useAppStore.setState({ initialized: true, currentUserId: PREVIEW_USER_ID, authUid: PREVIEW_USER_ID, language } as never);
+// A viewer is signed in as someone else, so the sample files are not theirs to change.
+const userId = viewer ? 'user-test-viewer' : PREVIEW_USER_ID;
+useAppStore.setState({ initialized: true, currentUserId: userId, authUid: userId, language } as never);
 // The app's own t() follows i18n, which normally reads the saved language: set it from ?lang for this page only.
 void i18n.changeLanguage(language);
 
@@ -112,7 +116,7 @@ function Preview() {
       <p className="mb-4 text-sm text-charcoal/60">
         {lang === 'ar' ? 'معاينة محلية · بيانات TEST تجريبية · لا اتصال بالشبكة' : 'Local preview · TEST sample data · no network'}
       </p>
-      {view === 'picks' ? <Picks /> : <Dialog />}
+      {view === 'picks' ? <Picks /> : view === 'page' ? <div data-preview="page"><FilesPage /></div> : <Dialog />}
     </div>
   );
 }

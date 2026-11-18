@@ -78,8 +78,13 @@ export default function TileMenu({ open, anchorRef, onClose, isAr, width = 192, 
     if (!open) return;
     const items = menuItems(menuRef.current);
     items.forEach((item) => { item.setAttribute('role', 'menuitem'); item.tabIndex = -1; });
-    items[0]?.focus();
   }, [open, anchorRef, children]);
+
+  // Focus the first action once the menu is placed and visible (a hidden element cannot take focus).
+  const placed = style.visibility === 'visible';
+  useEffect(() => {
+    if (open && placed) menuItems(menuRef.current)[0]?.focus();
+  }, [open, placed]);
 
   useEffect(() => {
     if (!open) return;

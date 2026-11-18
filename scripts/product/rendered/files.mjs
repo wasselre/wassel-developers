@@ -160,10 +160,57 @@ async function checkMove(page, lang, width, refused) {
   await page.waitForTimeout(400);
   const result = await page.locator('[data-preview-result]').textContent();
   if (!refused && result !== 'moved') fail(label, `move did not finish (${result})`);
-  // BulkMoveModal reports a refused move in its summary toast and still closes (unchanged behaviour); here the
-  // refusal must not break the dialog or the page.
-  if (refused && result !== 'moved') fail(label, `refused move left the dialog in a broken state (${result})`);
+  if (refused) {
+    // A refusal keeps the dialog open with a plain failure and a retry that moves only what did not move.
+    const alert = box.getByRole('alert');
+    await alert.waitFor({ state: 'visible' });
+    if (result === 'moved') fail(label, 'a refused move closed the dialog');
+    const again = alert.getByRole('button', { name: lang === 'ar' ? /إعادة/ : /Try again/ });
+    if (await again.count() !== 1) fail(label, 'the move failure offers no retry');
+    await again.click();
+    await page.waitForTimeout(300);
+    if (!(await box.isVisible())) fail(label, 'retrying a refused move closed the dialog');
+  }
   console.log(`ok ${label}: folders listed from the sample server, move ${refused ? 'refused honestly' : 'completed'}`);
+}
+
+async function checkPage(page, lang, width, variant) {
+  const label = `files-page-${variant}-${width}-${lang}`;
+  await open(page, `view=page&lang=${lang}${variant === 'failed' ? '&fail=load' : ''}${variant === 'viewer' ? '&as=viewer' : ''}`);
+  const screen = page.locator('[data-preview="page"]');
+  await screen.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
+  if (variant === 'failed') {
+    // A list that did not load is never an empty folder: it says so in place and offers a retry.
+    const alert = screen.getByRole('alert');
+    await alert.waitFor({ state: 'visible' });
+    if (await screen.getByText('TEST ملف تجريبي.pdf').count()) fail(label, 'files shown although the list failed');
+    await alert.getByRole('button', { name: lang === 'ar' ? /إعادة/ : /Try again/ }).click();
+    await alert.waitFor({ state: 'visible' });
+    await common(page, label, '[data-preview="page"]');
+    console.log(`ok ${label}: failed load shown in place with a working retry, never as an empty folder`);
+    return;
+  }
+  await screen.getByText('TEST ملف تجريبي.pdf').first().waitFor({ state: 'visible' });
+  if (await screen.getByText('TEST عقود تجريبية').count() !== 1) fail(label, 'folders missing from the page');
+  // Quick filter: folders only, then clear.
+  await screen.getByRole('button', { name: lang === 'ar' ? 'مجلدات' : 'Folders' }).first().click();
+  if (await screen.getByText('TEST ملف تجريبي.pdf').count()) fail(label, 'the folders filter still shows files');
+  await screen.getByRole('button', { name: lang === 'ar' ? 'مجلدات' : 'Folders' }).first().click();
+  await screen.getByText('TEST ملف تجريبي.pdf').first().waitFor({ state: 'visible' });
+  // The tile action menu: a real menu, keyboard-driven, focus returns to its button.
+  const trigger = screen.locator('[aria-haspopup="menu"]').first();
+  await trigger.click();
+  const menu = page.getByRole('menu');
+  await menu.waitFor({ state: 'visible' });
+  if (await trigger.getAttribute('aria-expanded') !== 'true') fail(label, 'menu button does not report it is open');
+  const first = await page.evaluate(() => document.activeElement?.getAttribute('role'));
+  if (first !== 'menuitem') fail(label, 'opening the menu does not focus its first action');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'detached' });
+  if (!(await trigger.evaluate((element) => element === document.activeElement))) fail(label, 'Escape did not return focus to the menu button');
+  await common(page, label, '[data-preview="page"]');
+  console.log(`ok ${label}: real Files page lists the sample folders and files, quick filter, keyboard menu`);
 }
 
 async function checkPreview(page, lang, width, variant) {
@@ -231,12 +278,14 @@ async function main() {
       await page.route(url => url.origin !== server.origin || url.pathname.startsWith('/api/'), route => route.abort());
       for (const lang of ['ar', 'en']) {
         await checkPicks(page, lang, width);
+        await checkPage(page, lang, width, 'list');
+        await checkPage(page, lang, width, 'failed');
         await checkMove(page, lang, width, false);
         await checkMove(page, lang, width, true);
         for (const variant of ['pdf', 'other', 'failed', 'viewer']) await checkPreview(page, lang, width, variant);
         await checkNewFolder(page, lang, width);
         await checkDuplicate(page, lang, width);
-        count += 9;
+        count += 11;
       }
       if (errors.length) throw new Error(`Browser errors at ${width}px: ${errors.join(' | ')}`);
     }

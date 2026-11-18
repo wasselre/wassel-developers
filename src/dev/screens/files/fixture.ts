@@ -5,7 +5,7 @@
  */
 import type { FileRow, FolderRow } from '@/types';
 
-export type FilesFail = '' | 'move' | 'create' | 'preview';
+export type FilesFail = '' | 'move' | 'create' | 'preview' | 'load';
 
 const NOW = '2026-11-18T09:00:00.000Z';
 export const PREVIEW_USER_ID = 'user-test-0001';
@@ -78,7 +78,9 @@ export function answerSupabase(url: URL, method: string, fail: FilesFail): Respo
   const id = (url.searchParams.get('id') ?? '').replace(/^eq\./, '');
   const known = Object.values(FILES).find((row) => row.id === id);
 
+  if (path.startsWith('/rest/v1/rpc/')) return json(200, []);
   if (path === '/rest/v1/folders' && method === 'GET') {
+    if (fail === 'load') return json(500, { message: 'TEST: the sample server is down', code: 'XX000' });
     // Only top-level folders exist in the sample: children of any folder are empty.
     return json(200, url.searchParams.get('parent_folder_id') === 'is.null' ? FOLDERS : []);
   }
@@ -89,6 +91,11 @@ export function answerSupabase(url: URL, method: string, fail: FilesFail): Respo
   if (path === '/rest/v1/files' && method === 'PATCH') {
     if (fail === 'move') return json(403, { message: 'TEST: moving is refused here', code: '42501' });
     return json(204, null);
+  }
+  if (path === '/rest/v1/files' && method === 'GET' && !id) {
+    // The page's list of files at the top level.
+    if (fail === 'load') return json(500, { message: 'TEST: the sample server is down', code: 'XX000' });
+    return json(200, Object.values(FILES));
   }
   if (path === '/rest/v1/files' && method === 'GET') {
     if (!known || fail === 'preview') return json(406, { message: 'TEST: file not found', code: 'PGRST116' });

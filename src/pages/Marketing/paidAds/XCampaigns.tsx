@@ -6,8 +6,9 @@ import { xAdsApi,type XAdsApi,type XAdsView,type XCreativeChoices } from '@/lib/
 import { adRouteErrorText } from '@/lib/adRoutes/errors';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
+import { Overlay } from '@/components/ui/standard/Overlay';
 import { ErrorNotice,useStudio } from '../StudioWorkspace';
-import { Field,Modal } from '../StudioForms';
+import { Field } from '../StudioForms';
 import { AccountLines,accountLabel,NoCampaignsReason,PausedCampaignsTable,turnOnReason } from './PausedCampaigns';
 import { PlatformBilling } from './PlatformBilling';
 import FeeNotice from './FeeNotice';
@@ -61,13 +62,15 @@ function XAccountForm({api,onClose,onAdded}:{api:XAdsApi;onClose:()=>void;onAdde
   const s=useStudio();const [rows,setRows]=useState<Awaited<ReturnType<XAdsApi['available']>>['accounts']|null>(null),[selected,setSelected]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState<unknown>(null);
   const load=useCallback(async()=>{try{setRows((await api.available()).accounts);setError(null);}catch(cause){setError(cause);}},[api]);useEffect(()=>{void load();},[load]);
   async function add(){const row=rows?.[Number(selected)];if(!row||busy)return;setBusy(true);try{await api.add(row.login_id,row.id);await onAdded();}catch(cause){setError(cause);}finally{setBusy(false);}}
-  return <Modal title={s.text('إضافة حساب إعلانات X','Add an X ad account')} onClose={()=>{if(!busy)onClose();}} footer={<><button className="app-btn" disabled={busy} onClick={onClose}>{s.text('إلغاء','Cancel')}</button><button className="app-btn primary" disabled={busy||selected===''} onClick={()=>void add()}>{busy?s.text('جارٍ الإضافة…','Adding…'):s.text('إضافة الحساب','Add account')}</button></>}>
+  return <Overlay open title={s.text('إضافة حساب إعلانات X','Add an X ad account')} onClose={onClose} closeBlocked={busy}
+    primary={{label:s.text('إضافة الحساب','Add account'),onClick:()=>void add(),busy,disabledReason:selected===''?s.text('اختر حساب الإعلانات أولاً.','Choose an ad account first.'):undefined}}
+    secondary={{label:s.text('إلغاء','Cancel'),onClick:onClose,initialFocus:true,disabledReason:busy?s.text('انتظر اكتمال الإضافة.','Wait for the account to be added.'):undefined}}>
     <ErrorNotice error={error?adRouteErrorText(error,s.ar,'x'):null}/>
     {!rows&&!error&&<p role="status">{s.text('جارٍ قراءة الحسابات…','Loading accounts…')}</p>}
     {Boolean(error)&&<button className="app-btn" onClick={()=>void load()}>{s.text('إعادة المحاولة','Retry')}</button>}
     {rows?.length===0&&<p>{s.text('لا توجد حسابات إعلانات مقبولة لدى X لهذا الربط. اربط حساب X الصحيح ثم أعد المحاولة.','X lists no accepted ad accounts for this connection. Connect the correct X account, then retry.')}</p>}
     {rows&&rows.length>0&&<SearchPicker label={s.text('حساب الإعلانات','Ad account')} value={selected} onChange={setSelected} options={rows.map((row,index)=>({value:String(index),label:row.name,description:row.login_name}))}/>}
-  </Modal>;
+  </Overlay>;
 }
 function XCampaignForm({api,campaigns,accounts,onClose,onCreated}:{api:XAdsApi;campaigns:ReturnType<typeof useStudio>['data']['campaigns'];accounts:XAdsView['accounts'];onClose:()=>void;onCreated:(state:string)=>Promise<void>}){
   const s=useStudio();const [campaign,setCampaign]=useState(''),[account,setAccount]=useState(accounts.length===1?accounts[0]!.id:''),[funding,setFunding]=useState(''),[post,setPost]=useState(''),[location,setLocation]=useState('');
@@ -78,7 +81,9 @@ function XCampaignForm({api,campaigns,accounts,onClose,onCreated}:{api:XAdsApi;c
   },[api,account]);
   async function create(){if(busy)return;setBusy(true);try{const result=await api.create({campaign_id:campaign,ad_account_id:account,funding_instrument_id:funding,tweet_id:post,location_id:location,lifetime_budget:Number(budget),daily_budget:Number(daily),start_date_time:`${start.replace('T',' ')}:00`,end_date_time:`${end.replace('T',' ')}:00`});await onCreated(result.state);}catch(cause){setError(cause);}finally{setBusy(false);}}
   const ready=!!campaign&&!!account&&!!funding&&!!post&&!!location&&Number(budget)>0&&Number(daily)>0&&Number(daily)<=Number(budget)&&!!start&&!!end&&!loading;
-  return <Modal title={s.text('حملة X جديدة','New X campaign')} onClose={()=>{if(!busy)onClose();}} wide footer={<><button className="app-btn" disabled={busy} onClick={onClose}>{s.text('إلغاء','Cancel')}</button><button className="app-btn primary" disabled={busy||!ready} onClick={()=>void create()}>{busy?s.text('جارٍ الإنشاء…','Creating…'):s.text('إنشاء حملة متوقفة','Create paused campaign')}</button></>}>
+  return <Overlay open title={s.text('حملة X جديدة','New X campaign')} onClose={onClose} size="wide" closeBlocked={busy}
+    primary={{label:s.text('إنشاء حملة متوقفة','Create paused campaign'),onClick:()=>void create(),busy,disabledReason:!ready?s.text('أكمل تفاصيل الحملة المطلوبة.','Complete the required campaign details.'):undefined}}
+    secondary={{label:s.text('إلغاء','Cancel'),onClick:onClose,initialFocus:true,disabledReason:busy?s.text('انتظر اكتمال الإنشاء.','Wait for creation to finish.'):undefined}}>
     <ErrorNotice error={error?adRouteErrorText(error,s.ar,'x'):null}/>
     <div className="pa-form-grid">
       <SearchPicker label={s.text('حملة وصل','Wassel campaign')} value={campaign} onChange={setCampaign} options={campaigns.map(row=>({value:row.id,label:row.name}))}/>
@@ -95,5 +100,5 @@ function XCampaignForm({api,campaigns,accounts,onClose,onCreated}:{api:XAdsApi;c
         {(!choices.funding.length||!choices.posts.length||!choices.locations.length)&&<p className="app-muted">{s.text('يحتاج الإنشاء طريقة دفع فعالة بالريال ومنشوراً مؤهلاً وبلداً متاحاً لدى X. حدّث حساب X ثم أعد فتح هذه النافذة.','Creation needs an active SAR funding instrument, an eligible post and a country available from X. Update the X account, then reopen this form.')}</p>}
       </>}
     </div>
-  </Modal>;
+  </Overlay>;
 }

@@ -36,6 +36,18 @@ async function render(client: ReturnType<typeof api>, onAccepted = vi.fn()) {
 beforeEach(() => { flags.enabled = true; flags.canAccept = true; flags.ar = true; });
 
 describe('reusable ads fee notice', () => {
+  it.each([['tiktok','TikTok','تيك توك'],['snapchat','Snapchat','سناب شات'],['x','X','X']] as const)('names %s in its account-wide payer terms in both languages',async(route,en,ar)=>{
+    for(const arabic of [false,true]){
+      flags.ar=arabic;
+      const client={feeNotice:vi.fn(async()=>({...notice(),route,fee_pct:0})),acceptFeeNotice:vi.fn(async()=>({...notice(true),route,fee_pct:0}))};
+      let renderer!:ReactTestRenderer;
+      await act(async()=>{renderer=create(<FeeNotice route={route} api={client}/>);});
+      const text=all(renderer);
+      expect(text).toContain(arabic?`الجهة الدافعة لحساب ${ar} كاملاً`:`payer for the whole ${en} account`);
+      expect(text).not.toContain('Google');
+      await act(async()=>renderer.unmount());
+    }
+  });
   it('at a 0% fee says only who pays, with no fee line', async () => {
     const zero = { ...notice(), route: 'linkedin' as const, fee_pct: 0 };
     const client = { feeNotice: vi.fn(async () => zero), acceptFeeNotice: vi.fn(async () => zero) };

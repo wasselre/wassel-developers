@@ -71,7 +71,7 @@ export default function FeeNotice({ route, onAccepted, api = googleAdsApi }: {
         : s.text(`${linkedin ? 'يحاسب' : 'تحاسب'} ${platformAr} وصل على إعلاناتك، وتخصم وصل من محفظتك تكلفة ${platformAr} الفعلية مضافاً إليها رسوم خدمة وصل بنسبة ${fee}%.`, `${platformEn} charges Wassel for your ads. Wassel charges your wallet the actual ${platformEn} cost plus Wassel's service fee of ${fee}%.`)}</li>
       <li>{linkedin
         ? s.text('تصبح وصل مسؤولة الفوترة والجهة الدافعة لحساب إعلانات لينكدإن كاملاً. الحملات خارج وصل غير مسموحة وتُوقف إذا وُجدت.', 'Wassel becomes billing admin and the payer for the whole LinkedIn ad account. Campaigns outside Wassel are not allowed and are paused if found.')
-        : s.text('تصبح وصل الجهة الدافعة لحساب Google Ads كاملاً. الحملات خارج وصل غير مسموحة وتُوقف إذا وُجدت.', 'Wassel becomes the payer for the whole Google Ads account. Campaigns outside Wassel are not allowed and are paused if found.')}</li>
+        : s.text(`تصبح وصل الجهة الدافعة لحساب ${route === 'google_ads' ? 'Google Ads' : platformAr} كاملاً. الحملات خارج وصل غير مسموحة وتُوقف إذا وُجدت.`, `Wassel becomes the payer for the whole ${route === 'google_ads' ? 'Google Ads' : platformEn} account. Campaigns outside Wassel are not allowed and are paused if found.`)}</li>
       <li>{noFee
         ? s.text('قبل تشغيل الحملة تحجز وصل من محفظتك ميزانيتها كاملة.', 'Before a campaign turns on, Wassel holds its full budget from your wallet.')
         : s.text(`قبل تشغيل الحملة تحجز وصل من محفظتك ميزانيتها كاملة مضافاً إليها ${fee}%.`, `Before a campaign turns on, Wassel holds its full budget plus ${fee}% from your wallet.`)}</li>

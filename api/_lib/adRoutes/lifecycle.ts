@@ -75,13 +75,17 @@ async function mark(db: SupabaseClient, platform: LifecyclePlatform, id: string,
 /** Permission and caller row access are checked by HTTP and here, before taking the durable operation lease. */
 export async function lifecycleCampaign(db: SupabaseClient, caller: SupabaseClient, platform: LifecyclePlatform, id: string, actorId: string, action: LifecycleAction, options: LifecycleOptions) {
   if (!options.enabled()) throw new AdRouteError(503,'campaigns_disabled');
-  const object = await campaign(db,platform,id);
-  await readableCampaign(caller,object.campaign_ref);
+  const beforeLease = await campaign(db,platform,id);
+  await readableCampaign(caller,beforeLease.campaign_ref);
   const args = { p_platform:platform,p_id:id,p_lease:randomUUID() };
   const locked = await db.rpc('app_ads_operation_claim',args);
   if (locked.error || locked.data !== true) throw new AdRouteError(409,'operation_in_progress');
   const context = ctx(db,actorId);
   try {
+    // Another request may have ended or changed the campaign before we won the
+    // lease. REST snapshots are detached; only the state read under our lease counts.
+    const object = await campaign(db,platform,id);
+    await readableCampaign(caller,object.campaign_ref);
     if (object.status === 'ENDED' && action !== 'recheck') {
       if (action === 'end') return {state:'confirmed',status:'ENDED',already_ended:true};
       throw new AdRouteError(409,'campaign_ended');

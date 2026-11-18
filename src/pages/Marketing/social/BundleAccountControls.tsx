@@ -34,7 +34,7 @@ export function BundleAccountControls({ platform, refresh }: {
     let current = true;
     setAccount(null);
     const state = pendingReturn.current;
-    const remembered = state && sessionStorage.getItem(`wassel-publishing-${platform}`);
+    const remembered = state && sessionStorage.getItem(`social-publishing-return-${platform}`);
     if (state && state !== remembered) {
       pendingReturn.current = null;
       clearReturnUrl();
@@ -46,7 +46,7 @@ export function BundleAccountControls({ platform, refresh }: {
         if (!current) return;
         if (state) {
           pendingReturn.current = null;
-          sessionStorage.removeItem(`wassel-publishing-${platform}`);
+          sessionStorage.removeItem(`social-publishing-return-${platform}`);
           clearReturnUrl();
           setReturnNotice(true);
         }
@@ -57,7 +57,7 @@ export function BundleAccountControls({ platform, refresh }: {
         if (!current) return;
         if (err?.reason === "return_expired") {
           pendingReturn.current = null;
-          sessionStorage.removeItem(`wassel-publishing-${platform}`);
+          sessionStorage.removeItem(`social-publishing-return-${platform}`);
           clearReturnUrl();
         }
         setError(err?.reason ?? "load_error");
@@ -81,7 +81,7 @@ export function BundleAccountControls({ platform, refresh }: {
           setError("canonical_address");
           return;
         }
-        sessionStorage.setItem(`wassel-publishing-${platform}`, result.state);
+        sessionStorage.setItem(`social-publishing-return-${platform}`, result.state);
         window.location.assign(result.url);
         return;
       }
@@ -99,7 +99,7 @@ export function BundleAccountControls({ platform, refresh }: {
 
   const errors: Record<string, [string, string]> = {
     return_expired: ["انتهت جلسة الربط. حدّث الحالة للمتابعة.", "The connection session expired. Reload the connection to continue."],
-    canonical_address: ["افتح وصل من عنوان شركتك المعتاد لربط الحساب.", "Open Wassel from your company's usual address to connect the account."],
+    canonical_address: ["افتح التطبيق من عنوان شركتك المعتاد لربط الحساب.", "Open the app at your company's usual address to connect the account."],
     pending_posts: ["احسم حالة المنشورات المعلّقة قبل تغيير الربط.", "Resolve pending posts before changing this connection."],
     account_changed: ["تغيّر الحساب. حدّث حالة الربط وحاول مرة أخرى.", "The account changed. Reload its status and try again."],
     account_removal_pending: ["جارٍ فصل الحساب. تحقّق من حالته قبل ربطه مجدداً.", "The account is being disconnected. Check its status before reconnecting."],
@@ -146,7 +146,7 @@ export function BundleAccountControls({ platform, refresh }: {
         open={confirming}
         onClose={() => setConfirming(false)}
         title={text("فصل حساب النشر", "Disconnect publishing account")}
-        consequence={text("سيُفصل الحساب عن النشر في وصل. تبقى المنشورات المنشورة على المنصة.", "This disconnects the account from Wassel publishing. Published posts stay on the platform.")}
+        consequence={text("سيُفصل الحساب عن النشر من التطبيق. تبقى المنشورات المنشورة على المنصة.", "This disconnects the account from publishing in the app. Published posts stay on the platform.")}
         actionLabel={text("تأكيد الفصل", "Confirm disconnect")}
         onConfirm={() => act("bundle_disconnect")}
       />

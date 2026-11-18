@@ -57,9 +57,10 @@ export async function readFiles(input: {
   importMapping?: (fileName: string, sheets: Record<string, Grid>) => Promise<SheetMapping | null>;
 }): Promise<RunResult> {
   const noAi = !!input.importMapping;
+  const runStarted = Date.now();
   const { projectId, ar, signal } = input;
   const states: ReaderFileState[] = input.files.map((f) => ({ name: f.name, kind: UNREAD_EXTENSIONS.includes(extOf(f.name)) ? 'unread' : SHEET.test(f.name) ? 'sheet' : IMAGE.test(f.name) ? 'image' : PDF.test(f.name) ? 'pdf' : 'unread',
-    pages: 0, done: 0, aiPages: 0, failed: [], status: 'waiting' }));
+    pages: 0, done: 0, aiPages: 0, failed: [], status: 'waiting', id: fileKey(f), run: runStarted }));
   const pictures = new Map<string, Blob>();
   const documents: RunResult['documents'] = [];
   const sources: SourcePage[] = [];

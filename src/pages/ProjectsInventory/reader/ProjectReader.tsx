@@ -26,7 +26,7 @@ import { takeFiles, type ReaderMode } from '@/lib/reader/handoff';
 import { forgetFile, forgetProjectFiles, keepFile, keptFile } from '@/lib/reader/localStore';
 import { combineReading, keepDecisions, resumePlan, rowFiles } from '@/lib/reader/resume';
 import { draftWriter } from '@/lib/reader/draftQueue';
-import { forgetPauses, notePauses, withPauses } from '@/lib/reader/pauseCheckpoint';
+import { forgetPauses, keepPauseSnapshot, restoreReview } from '@/lib/reader/pauseCheckpoint';
 import { readerText } from './readerText';
 import './reader.css';
 
@@ -96,12 +96,13 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
         setAccess(a);
         setRules(r);
         setRuns(history);
-        if (draft && Array.isArray(draft.rows) && (draft.rows.length || (draft.files ?? []).length)) {
-          readRef.current = draft.rows;
-          setRead(draft.rows);
+        // A pause known in this browser outranks a server draft its save has not reached yet (none, empty or older).
+        const review = restoreReview(person(), projectId, draft);
+        if (review) {
+          readRef.current = review.rows;
+          setRead(review.rows);
           // A reading interrupted by leaving the page comes back as stopped, never as still reading (release review r1, RV-3).
-          // A pause known in this browser outranks the server's older "reading" (its save may not have landed before a refresh).
-          const restored = withPauses(person(), projectId, (draft.files ?? []).map((f) => (f.status === 'reading' || f.status === 'waiting' ? { ...f, status: 'stopped' as const } : f)));
+          const restored = review.files.map((f) => (f.status === 'reading' || f.status === 'waiting' ? { ...f, status: 'stopped' as const } : f));
           setFiles(restored);
           setNotice(t.draftRestored);
           // A reading cut off by a refresh continues at once; one the hourly limit paused, once its time has come (owner, 17 Nov).
@@ -119,6 +120,8 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
   /** Every write and clear of the kept draft, in order; a clear makes earlier writes stale (release recheck 2). */
   const drafts = useMemo(() => draftWriter(projectId), [projectId]);
   const keepDraft = useCallback((nextFiles: ReaderFileState[], nextRows: ReaderRow[], force = false) => {
+    // Before the throttle and synchronously: a known pause and the review around it survive any refresh.
+    keepPauseSnapshot(person(), projectId, nextFiles, nextRows);
     const now = Date.now();
     if (!force && now - lastSaved.current < 4000) return;
     lastSaved.current = now;
@@ -153,7 +156,6 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
           setFiles([...beforeFiles, ...p.files]);
           const nextRows = keepDecisions(combineReading(held, p.rows, again, resume), readRef.current);
           commitRead(nextRows);
-          notePauses(person(), projectId, p.files, p.stopped);
           if (p.stopped) setStopped(p.stopped);
           keepDraft([...beforeFiles, ...p.files], nextRows);
         },
@@ -162,7 +164,6 @@ export function ProjectReader({ projectId, language }: { projectId: string; lang
       setFiles([...beforeFiles, ...result.files]);
       const finalRows = keepDecisions(combineReading(held, result.rows, again, resume), readRef.current);
       commitRead(finalRows);
-      notePauses(person(), projectId, result.files, result.stopped);
       if (result.stopped) setStopped(result.stopped);
       keepDraft([...beforeFiles, ...result.files], finalRows, true);
     } catch (err) {

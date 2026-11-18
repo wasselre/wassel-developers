@@ -62,6 +62,10 @@ export interface ReaderFileState {
   aiPages: number;
   failed: { page: number | null; message: string }[];
   status: 'waiting' | 'reading' | 'read' | 'partial' | 'failed' | 'not_read' | 'stopped';
+  /** The file read (name, size and time changed), so a kept pause knows a same-name later upload from this one. */
+  id?: string;
+  /** When the run that wrote this state started (ms), to order two states of the same file. */
+  run?: number;
   /** Pages whose AI steps were not done because the run stopped; they are read when the file continues. */
   pending?: number;
   /** When the refusal that left pages pending lifts (ISO); the reading continues by itself then. */

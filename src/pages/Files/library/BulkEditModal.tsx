@@ -16,9 +16,8 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, Check, Loader2, X } from 'lucide-react';
-import Modal from '@/components/ui/Modal';
-import Button from '@/components/ui/Button';
+import { AlertTriangle, Check } from 'lucide-react';
+import { Overlay } from '@/components/ui/standard/Overlay';
 import FilesPick from '../FilesPick';
 import { useAppStore } from '@/stores/appStore';
 import { bulkEditTags, bulkUpdateMetadata, tagsAcross, type BulkResult } from '@/lib/files/bulkEdit';
@@ -119,21 +118,19 @@ export default function BulkEditModal({ open, fileIds, types, onClose, onApplied
     `w-4 h-4 rounded-sm border flex items-center justify-center shrink-0 ${on ? 'bg-copper border-copper' : 'border-sand/60'}`;
 
   return (
-    <Modal open={open} onClose={busy ? () => {} : onClose} maxWidth="max-w-lg">
-      <div className="p-5 space-y-4" data-no-marquee>
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-base font-bold text-charcoal">
-            {t('files.bulk.edit_title', { count: fileIds.length })}
-          </h2>
-          <button
-            type="button" onClick={onClose} disabled={busy}
-            aria-label={t('common.close')}
-            className="p-1.5 rounded-lg text-charcoal/40 hover:text-charcoal hover:bg-cream disabled:opacity-40"
-          >
-            <X size={16} aria-hidden />
-          </button>
-        </div>
-
+    <Overlay
+      open={open}
+      onClose={onClose}
+      closeBlocked={busy}
+      title={t('files.bulk.edit_title', { count: fileIds.length })}
+      primary={{
+        label: t('files.bulk.apply', { count: fileIds.length }),
+        onClick: () => apply(),
+        busy,
+        disabledReason: nothingToDo ? t('files.bulk.edit_hint') : undefined,
+      }}
+    >
+      <div className="space-y-4" data-no-marquee>
         <p className="text-xs text-charcoal/50">{t('files.bulk.edit_hint')}</p>
 
         <div className="space-y-3">
@@ -237,14 +234,7 @@ export default function BulkEditModal({ open, fileIds, types, onClose, onApplied
           </div>
         )}
 
-        <div className="flex justify-end gap-2 pt-1">
-          <Button variant="secondary" onClick={onClose} disabled={busy}>{t('common.cancel')}</Button>
-          <Button onClick={() => void apply()} disabled={busy || nothingToDo}>
-            {busy && <Loader2 size={14} className="animate-spin" aria-hidden />}
-            {t('files.bulk.apply', { count: fileIds.length })}
-          </Button>
-        </div>
       </div>
-    </Modal>
+    </Overlay>
   );
 }

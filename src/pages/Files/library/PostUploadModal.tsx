@@ -424,7 +424,7 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
           </div>
           <div>
             <label className={label}>{t('files.library.meta.tags')}</label>
-            <input className={field} dir="auto" value={tagsText}
+            <input aria-label={t('files.library.meta.tags')} className={field} dir="auto" value={tagsText}
               onChange={(e) => setTagsText(e.target.value)}
               placeholder={t('files.library.meta.tags_placeholder')} />
           </div>
@@ -471,7 +471,7 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
             ) : (
               <div className="relative">
                 <Search size={15} className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40 pointer-events-none" aria-hidden />
-                <input className={`${field} ps-9`} dir="auto" value={recordQuery}
+                <input aria-label={t('files.post_upload.record_search')} className={`${field} ps-9`} dir="auto" value={recordQuery}
                   onChange={(e) => setRecordQuery(e.target.value)}
                   placeholder={t('files.post_upload.record_search')} />
                 {recordResults.length > 0 && (
@@ -602,7 +602,7 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
                   onCreate={(l) => createDocumentType(l)}
                   createPlaceholder={t('files.library.meta.new_classification')}
                 />
-                <input className={field} dir="auto"
+                <input aria-label={t('files.library.meta.tags')} className={field} dir="auto"
                   value={overrides[editingFile.id]!.tags}
                   onChange={(e) => patchOverride(editingFile.id, { tags: e.target.value })}
                   placeholder={t('files.library.meta.tags_placeholder')} />

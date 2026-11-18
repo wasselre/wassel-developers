@@ -314,10 +314,12 @@ export default function UploadDropzone({ folderId, enabled, onUploaded }: Props)
         }}
       />
     <>
-      <input ref={fileInputRef} type="file" multiple onChange={onFlatPicked} className="hidden" />
+      <input ref={fileInputRef} type="file" multiple onChange={onFlatPicked} className="hidden" aria-label={t('files.picker.upload')} tabIndex={-1} />
       <input
         ref={folderInputRef}
         type="file"
+        aria-label={t('files.picker.upload')}
+        tabIndex={-1}
         onChange={onFolderPicked}
         className="hidden"
         // These three attributes together give Chrome/Edge/Safari the folder picker.
@@ -328,11 +330,15 @@ export default function UploadDropzone({ folderId, enabled, onUploaded }: Props)
         multiple
       />
 
-      {/* Full-page drag overlay */}
+      {/* Drop hint while files are dragged over the page. It is not a dialog: it
+          takes no focus, no clicks (pointer-events-none) and no keyboard, and
+          disappears when the drag ends, so the shared Overlay (a focus-trapping
+          task surface) is the wrong piece; it only announces the drop target. */}
       {dragging && enabled && (
-        <div className="fixed inset-0 z-40 pointer-events-none flex items-center justify-center bg-charcoal/30 backdrop-blur-xs">
+        <div className="fixed inset-0 z-40 pointer-events-none flex items-center justify-center bg-charcoal/30 backdrop-blur-xs"
+          role="status" aria-live="polite" data-files-drop-hint>
           <div className="bg-white border-4 border-dashed border-copper rounded-3xl px-12 py-10 text-center shadow-2xl shadow-copper/20">
-            <CloudUpload size={56} className="text-copper mx-auto mb-3" />
+            <CloudUpload size={56} className="text-copper mx-auto mb-3" aria-hidden />
             <div className="text-lg font-bold text-charcoal">{t('files.upload.dropzone_active')}</div>
           </div>
         </div>

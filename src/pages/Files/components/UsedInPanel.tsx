@@ -24,7 +24,8 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertCircle, ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
+import { FailedState } from '@/components/ui/standard/States';
 import { UsedInLink, fetchUsedIn, groupByRecord } from '@/lib/files/usedIn';
 import type { FileUse } from '@/lib/files/reach';
 import { roleLabel } from '@/lib/files/linkRoles';
@@ -68,18 +69,12 @@ export default function UsedInPanel({ fileId, isAr }: { fileId: string; isAr: bo
 
   if (error) {
     return (
-      <section className="pt-4" role="alert">
-        <p className="flex items-start gap-2 text-xs text-(--standard-danger)">
-          <AlertCircle size={13} className="mt-0.5 shrink-0" aria-hidden />
-          <span>{isAr ? 'تعذّر تحميل الارتباطات.' : 'Links could not be loaded.'}</span>
-        </p>
-        <button
-          type="button"
-          onClick={() => void load()}
-          className="mt-2 px-2.5 py-1 rounded-lg bg-white border border-(--standard-danger)/25 text-xs font-bold text-(--standard-danger) hover:bg-(--standard-danger)/10"
-        >
-          {isAr ? 'إعادة المحاولة' : 'Try again'}
-        </button>
+      <section className="pt-4">
+        {/* The standard failed state: the reason in words and a full-size Try again (S3). */}
+        <FailedState
+          message={isAr ? 'تعذّر تحميل الارتباطات.' : 'Links could not be loaded.'}
+          onRetry={() => load()}
+        />
       </section>
     );
   }

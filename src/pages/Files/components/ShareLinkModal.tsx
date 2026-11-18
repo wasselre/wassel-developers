@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, Copy, Eye, Link as LinkIcon, Loader2, Lock, Trash2 } from 'lucide-react';
-import Modal from '@/components/ui/Modal';
+import { Overlay } from '@/components/ui/standard/Overlay';
 import Button from '@/components/ui/Button';
 import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
 import { createShareLink, listShareLinks, revokeShareLink } from '@/lib/files/client';
@@ -89,17 +89,7 @@ export default function ShareLinkModal({ file, open, onClose }: Props) {
   const baseOrigin = typeof window !== 'undefined' ? window.location.origin : '';
 
   return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title={t('files.share.title', { name: file.original_name })}
-      maxWidth="max-w-xl"
-      footer={
-        <Button variant="ghost" onClick={onClose}>
-          {t('common.close')}
-        </Button>
-      }
-    >
+    <Overlay open={open} onClose={onClose} title={t('files.share.title', { name: file.original_name })} size="wide">
       <div className="space-y-6">
         {/* Just-created link banner */}
         {justCreatedUrl && (
@@ -138,7 +128,7 @@ export default function ShareLinkModal({ file, open, onClose }: Props) {
               <label className="block text-xs font-bold text-charcoal/60 mb-1">
                 {t('files.share.password')}
               </label>
-              <input
+              <input aria-label={t('files.share.password')}
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -233,6 +223,6 @@ export default function ShareLinkModal({ file, open, onClose }: Props) {
           )}
         </div>
       </div>
-    </Modal>
+    </Overlay>
   );
 }

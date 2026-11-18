@@ -15,9 +15,8 @@
  */
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, Link2, Loader2, Search, Unlink, X } from 'lucide-react';
-import Modal from '@/components/ui/Modal';
-import Button from '@/components/ui/Button';
+import { AlertTriangle, Search } from 'lucide-react';
+import { Overlay } from '@/components/ui/standard/Overlay';
 import FilesPick from '../FilesPick';
 import { useAppStore } from '@/stores/appStore';
 import { linkableModels, recordTitle } from '@/lib/documents/links';
@@ -108,18 +107,24 @@ export default function BulkLinkModal({ open, fileIds, types, onClose, onApplied
   const field = 'w-full px-3 py-2 rounded-lg bg-white border border-sand/40 text-sm text-charcoal focus:outline-hidden focus:ring-2 focus:ring-copper/30';
 
   return (
-    <Modal open={open} onClose={busy ? () => {} : onClose} maxWidth="max-w-lg">
-      <div className="p-5 space-y-4" data-no-marquee>
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-base font-bold text-charcoal">
-            {t('files.bulk.link_title', { count: fileIds.length })}
-          </h2>
-          <button type="button" onClick={onClose} disabled={busy} aria-label={t('common.close')}
-                  className="p-1.5 rounded-lg text-charcoal/40 hover:text-charcoal hover:bg-cream disabled:opacity-40">
-            <X size={16} aria-hidden />
-          </button>
-        </div>
-
+    <Overlay
+      open={open}
+      onClose={onClose}
+      closeBlocked={busy}
+      title={t('files.bulk.link_title', { count: fileIds.length })}
+      primary={{
+        label: t('files.bulk.link_action', { count: fileIds.length }),
+        onClick: () => run('link'),
+        busy,
+        disabledReason: recordId ? undefined : t('files.bulk.link_search'),
+      }}
+      secondary={{
+        label: t('files.bulk.unlink'),
+        onClick: () => run('unlink'),
+        disabledReason: recordId && !busy ? undefined : t('files.bulk.link_search'),
+      }}
+    >
+      <div className="space-y-4" data-no-marquee>
         <p className="text-xs text-charcoal/50">{t('files.bulk.link_hint')}</p>
 
         <div className="flex gap-2">
@@ -139,7 +144,7 @@ export default function BulkLinkModal({ open, fileIds, types, onClose, onApplied
 
         <div className="relative">
           <Search size={15} className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40 pointer-events-none" aria-hidden />
-          <input
+          <input aria-label={t('files.bulk.link_search')}
             className={`${field} ps-9`} dir="auto" autoFocus value={query}
             placeholder={t('files.bulk.link_search')}
             onChange={(e) => setQuery(e.target.value)}
@@ -188,18 +193,7 @@ export default function BulkLinkModal({ open, fileIds, types, onClose, onApplied
           </div>
         )}
 
-        <div className="flex justify-end gap-2 pt-1">
-          <Button variant="secondary" className="px-3! py-2! text-xs" disabled={!recordId || busy}
-                  onClick={() => void run('unlink')}>
-            <Unlink size={13} aria-hidden />
-            {t('files.bulk.unlink')}
-          </Button>
-          <Button className="px-3! py-2! text-xs" disabled={!recordId || busy} onClick={() => void run('link')}>
-            {busy ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <Link2 size={13} aria-hidden />}
-            {t('files.bulk.link_action', { count: fileIds.length })}
-          </Button>
-        </div>
       </div>
-    </Modal>
+    </Overlay>
   );
 }

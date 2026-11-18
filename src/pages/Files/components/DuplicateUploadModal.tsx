@@ -22,8 +22,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Copy, FileWarning } from 'lucide-react';
-import Modal from '@/components/ui/Modal';
-import Button from '@/components/ui/Button';
+import { Overlay } from '@/components/ui/standard/Overlay';
 import { useAppStore } from '@/stores/appStore';
 import { formatBytes, kindAccent, kindIcon } from '@/lib/files/format';
 import type { FileRow } from '@/types';
@@ -56,14 +55,21 @@ export default function DuplicateUploadModal({
     // No onClose: dismissing by clicking away would leave the upload in limbo
     // with nothing resolving the promise. A decision is required, and both
     // decisions are one click.
-    <Modal open={open} onClose={() => {}} maxWidth="max-w-lg">
+    <Overlay
+      open={open}
+      onClose={() => {}}
+      closeBlocked
+      closeDisabledReason={t('files.dupe.explain')}
+      title={t('files.dupe.title')}
+      primary={{ label: t('files.dupe.use_existing'), onClick: () => onDecide('link', applyToRest) }}
+      secondary={{ label: t('files.dupe.keep_copy'), onClick: () => onDecide('keep', applyToRest) }}
+    >
       <div className="p-5 space-y-4">
         <div className="flex items-start gap-3">
           <span className="w-9 h-9 rounded-xl bg-(--standard-earth)/15 flex items-center justify-center shrink-0">
             <Copy size={17} className="text-(--standard-earth)" aria-hidden />
           </span>
           <div className="min-w-0">
-            <h2 className="text-base font-bold text-charcoal">{t('files.dupe.title')}</h2>
             <p className="mt-0.5 text-xs text-charcoal/55">
               {t('files.dupe.subtitle', { name: incomingName, size: formatBytes(incomingSize, isAr) })}
             </p>
@@ -109,7 +115,7 @@ export default function DuplicateUploadModal({
         </p>
 
         {remaining > 0 && (
-          <label className="flex items-center gap-2 text-xs text-charcoal/70 cursor-pointer">
+          <label className="flex items-center gap-2 min-h-11 text-xs text-charcoal/70 cursor-pointer">
             <input
               type="checkbox"
               checked={applyToRest}
@@ -120,15 +126,7 @@ export default function DuplicateUploadModal({
           </label>
         )}
 
-        <div className="flex justify-end gap-2 pt-1">
-          <Button variant="secondary" onClick={() => onDecide('keep', applyToRest)}>
-            {t('files.dupe.keep_copy')}
-          </Button>
-          <Button onClick={() => onDecide('link', applyToRest)}>
-            {t('files.dupe.use_existing')}
-          </Button>
-        </div>
       </div>
-    </Modal>
+    </Overlay>
   );
 }

@@ -107,7 +107,7 @@ export default function ClassificationSelect({
           {/* Create a new classification inline — saved on add, no settings page. */}
           {onCreate && (
             <div className="mt-1 pt-1 border-t border-sand/30 flex items-center gap-1 p-1">
-              <input
+              <input aria-label={createPlaceholder ?? (isAr ? 'تصنيف جديد' : 'New classification')}
                 value={newLabel}
                 onChange={(e) => setNewLabel(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void create(); } }}

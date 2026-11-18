@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import Modal from '@/components/ui/Modal';
-import Button from '@/components/ui/Button';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { TextField } from '@/components/ui/standard/Field';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { createFolder } from '@/lib/files/client';
 import type { FolderRow } from '@/types';
 
@@ -18,6 +19,7 @@ export default function CreateFolderModal({ open, parentFolderId, existingNames,
   const [name, setName] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   const reset = () => {
     setName('');
@@ -30,6 +32,7 @@ export default function CreateFolderModal({ open, parentFolderId, existingNames,
     if (!trimmed) return;
     if (existingNames.includes(trimmed)) {
       setError(t('files.new_folder.duplicate'));
+      setAttempt((n) => n + 1);
       return;
     }
     setSubmitting(true);
@@ -41,44 +44,43 @@ export default function CreateFolderModal({ open, parentFolderId, existingNames,
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      setAttempt((n) => n + 1);
     } finally {
       setSubmitting(false);
     }
   };
 
+  const close = () => { reset(); onClose(); };
+
   return (
-    <Modal
+    <Overlay
       open={open}
-      onClose={() => {
-        reset();
-        onClose();
-      }}
+      onClose={close}
+      closeBlocked={submitting}
       title={t('files.new_folder.title')}
-      footer={
-        <>
-          <Button variant="ghost" onClick={() => { reset(); onClose(); }}>
-            {t('common.cancel')}
-          </Button>
-          <Button onClick={submit} disabled={submitting || !name.trim()}>
-            {t('common.create')}
-          </Button>
-        </>
-      }
+      primary={{
+        label: t('common.create'),
+        onClick: () => submit(),
+        busy: submitting,
+        disabledReason: name.trim() ? undefined : t('files.new_folder.placeholder'),
+      }}
     >
-      <div className="space-y-3">
-        <input
-          autoFocus
-          type="text"
+      <form onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+        <TextField
+          id="new-folder-name"
+          label={t('files.new_folder.title')}
           value={name}
-          onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') void submit();
-          }}
+          dir="auto"
           placeholder={t('files.new_folder.placeholder')}
-          className="w-full px-4 py-2.5 rounded-xl border border-sand/40 bg-white focus:outline-hidden focus:ring-2 focus:ring-copper/30 focus:border-copper/40 text-charcoal"
+          onChange={(v) => { setName(v); if (error) setError(null); }}
         />
-        {error && <div className="text-sm text-(--standard-danger)">{error}</div>}
-      </div>
-    </Modal>
+      </form>
+      {/* A refusal stays on screen until the person closes it or tries again (D7). */}
+      {error && (
+        <div className="mt-3">
+          <FailureBanner message={error} attempt={attempt} onRetry={() => submit()} onClose={() => setError(null)} />
+        </div>
+      )}
+    </Overlay>
   );
 }

@@ -4,6 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PickerTrigger } from '@/components/ui/standard/PickerPanel';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import FilesPick from './FilesPick';
 
 vi.mock('@/stores/appStore', () => ({
@@ -25,29 +26,50 @@ const OPTIONS = [
   { value: 'brochure', label: 'TEST كتيّب تجريبي' },
 ];
 
+const LONG = Array.from({ length: 8 }, (_, index) => ({ value: `type-${index}`, label: `TEST تصنيف ${index}` }));
+
 describe('FilesPick', () => {
-  it('maps Files options onto the standard picker and reports the chosen value', async () => {
+  it('shows seven or fewer choices as visible buttons (SPEC P4.1) and reports the chosen value', async () => {
     const onChange = vi.fn();
     await act(async () => {
       renderer = create(<FilesPick label="نوع المستند" value="contract" options={OPTIONS} onChange={onChange} />);
     });
-    const picker = renderer!.root.findByType(SearchPicker);
-    expect(picker.props.label).toBe('نوع المستند');
-    expect(picker.props.valueLabel).toBe('TEST عقد تجريبي');
-    // Files lists (people, records, classifications) are never remembered as recent choices by default.
-    expect(picker.props.noRecent).toBe(true);
-    await act(async () => { renderer!.root.findByType(PickerTrigger).props.onClick(); });
-    const rows = renderer!.root.findAllByProps({ role: 'option' });
-    expect(rows.length).toBe(3);
-    await act(async () => { rows[2]!.props.onClick(); });
+    expect(renderer!.root.findAllByType(SearchPicker)).toHaveLength(0);
+    const group = renderer!.root.findByType(ChoiceButtons);
+    expect(group.props.label).toBe('نوع المستند');
+    const radios = renderer!.root.findAll((node) => node.type === 'button' && node.props.role === 'radio');
+    expect(radios).toHaveLength(3);
+    await act(async () => { radios[2]!.props.onClick(); });
     expect(onChange).toHaveBeenCalledWith('brochure');
   });
 
-  it('keeps a disabled field closed', async () => {
+  it('opens a search for longer lists and never remembers people as recent choices', async () => {
+    const onChange = vi.fn();
     await act(async () => {
-      renderer = create(<FilesPick label="المالك" value="" options={OPTIONS} onChange={() => {}} disabled sensitive />);
+      renderer = create(<FilesPick label="المالك" value="type-3" options={LONG} onChange={onChange} sensitive />);
+    });
+    const picker = renderer!.root.findByType(SearchPicker);
+    expect(picker.props.valueLabel).toBe('TEST تصنيف 3');
+    expect(picker.props.noRecent).toBe(true);
+    await act(async () => { renderer!.root.findByType(PickerTrigger).props.onClick(); });
+    const rows = renderer!.root.findAllByProps({ role: 'option' });
+    expect(rows.length).toBe(8);
+    await act(async () => { rows[5]!.props.onClick(); });
+    expect(onChange).toHaveBeenCalledWith('type-5');
+  });
+
+  it('keeps a disabled field on its current value', async () => {
+    const onChange = vi.fn();
+    await act(async () => {
+      renderer = create(<FilesPick label="المالك" value="contract" options={OPTIONS} onChange={onChange} disabled />);
+    });
+    const options = renderer!.root.findByType(ChoiceButtons).props.options as Array<{ value: string; disabled?: boolean }>;
+    expect(options.filter((o) => !o.disabled).map((o) => o.value)).toEqual(['contract']);
+    await act(async () => {
+      renderer = create(<FilesPick label="المالك" value="type-1" options={LONG} onChange={onChange} disabled />);
     });
     expect(renderer!.root.findByType(SearchPicker).props.disabled).toBe(true);
+    expect(onChange).not.toHaveBeenCalled();
   });
 });
 
@@ -67,6 +89,15 @@ describe('Files screens use the standard controls', () => {
     const offenders = sources.filter((path) => {
       const code = readFileSync(path, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
       return /<select\b|type=["'](?:date|datetime-local|month|week|time)["']/.test(code);
+    });
+    expect(offenders).toEqual([]);
+  });
+
+  it('opens no hand-made pop-up: dialogs use the standard Overlay (the drag hint is not a dialog)', () => {
+    const offenders = sources.filter((path) => {
+      const code = readFileSync(path, 'utf8');
+      return /createPortal\(|from '@\/components\/ui\/Modal'/.test(code)
+        && !/(PostUploadModal|FilePickerModal|TileMenu)\.tsx$/.test(path); // still open: two dialogs and the tile menu
     });
     expect(offenders).toEqual([]);
   });

@@ -147,7 +147,7 @@ export default function RecordFilterPicker({ filters, onFilters, modelName = 'al
         <div className="absolute z-30 mt-1 w-[20rem] rounded-xl bg-white border border-sand/40 shadow-lg p-2 inset-s-0">
           <div className="relative mb-1.5">
             <Search size={13} className="absolute top-1/2 -translate-y-1/2 inset-s-2.5 text-charcoal/35 pointer-events-none" aria-hidden />
-            <input
+            <input aria-label={t('files.library.filter.record_search')}
               value={term}
               onChange={(e) => setTerm(e.target.value)}
               autoFocus

@@ -128,7 +128,7 @@ export default function FileLinksPanel({ fileId, canEdit }: Props) {
                     size={15}
                     className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40 pointer-events-none"
                   />
-                  <input
+                  <input aria-label={t('files.links.project_search_placeholder')}
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder={t('files.links.project_search_placeholder')}

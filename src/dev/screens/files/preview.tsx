@@ -1,0 +1,123 @@
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter } from 'react-router-dom';
+import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { useAppStore } from '@/stores/appStore';
+import FilesPick from '@/pages/Files/FilesPick';
+import BulkMoveModal from '@/pages/Files/components/BulkMoveModal';
+import CreateFolderModal from '@/pages/Files/components/CreateFolderModal';
+import DuplicateUploadModal from '@/pages/Files/components/DuplicateUploadModal';
+import FilePreviewModal from '@/pages/Files/components/FilePreviewModal';
+import SaveViewModal from '@/pages/Files/library/SaveViewModal';
+import { answerSupabase, FILES, PREVIEW_USER_ID, type FilesFail } from './fixture';
+import '@/index.css';
+import i18n from '@/lib/i18n';
+import '@/components/ui/standard/tokens.css';
+
+if (!import.meta.env.DEV) throw new Error('The Files design preview is development-only.');
+
+/*
+ * The real Files pickers and dialogs on synthetic TEST data, for review without signing in.
+ *   ?view=picks|move|preview|duplicate|new-folder|save-view   which piece opens (picks by default)
+ *   ?kind=pdf|other                                           the file the preview opens (pdf by default)
+ *   ?as=viewer                                                view-only: no rename, share, permissions or delete
+ *   ?fail=move|create|preview                                 the sample server refuses that action
+ *   ?lang=en                                                  English
+ * Every Supabase request is answered here by fixture.ts; every other request outside this dev server is refused.
+ */
+const params = new URLSearchParams(window.location.search);
+const view = params.get('view') ?? 'picks';
+const kind = params.get('kind') === 'other' ? 'other' : 'pdf';
+const viewer = params.get('as') === 'viewer';
+const failValues: FilesFail[] = ['move', 'create', 'preview'];
+const fail: FilesFail = failValues.find((value) => value === params.get('fail')) ?? '';
+const language = params.get('lang') === 'en' ? 'en' : 'ar';
+
+const originalFetch = window.fetch.bind(window);
+window.fetch = async (input, init) => {
+  const request = input instanceof Request ? input : null;
+  const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.origin);
+  const method = (init?.method ?? request?.method ?? 'GET').toUpperCase();
+  const answer = answerSupabase(url, method, fail);
+  if (answer) return answer;
+  if (url.origin !== window.location.origin || url.pathname.startsWith('/api/')) {
+    throw new Error('The design preview makes no network requests.');
+  }
+  return originalFetch(input, init);
+};
+window.WebSocket = class {
+  constructor() {
+    throw new Error('The design preview opens no sockets.');
+  }
+} as unknown as typeof WebSocket;
+
+useAppStore.setState({ initialized: true, currentUserId: PREVIEW_USER_ID, authUid: PREVIEW_USER_ID, language } as never);
+// The app's own t() follows i18n, which normally reads the saved language: set it from ?lang for this page only.
+void i18n.changeLanguage(language);
+
+const SHORT = ['draft', 'active', 'archived'].map((value) => ({ value, label: `TEST ${value}` }));
+const LONG = Array.from({ length: 12 }, (_, index) => ({ value: `type-${index + 1}`, label: `TEST تصنيف ${index + 1}` }));
+
+function Picks() {
+  const [short, setShort] = React.useState('active');
+  const [long, setLong] = React.useState('type-3');
+  return (
+    <div className="flex flex-col gap-6 max-w-xl" data-preview="picks">
+      <FilesPick label="TEST الحالة" value={short} options={SHORT} onChange={setShort} />
+      <FilesPick label="TEST نوع المستند" value={long} options={LONG} onChange={setLong} />
+      <FilesPick label="TEST المالك" value="active" options={SHORT} onChange={() => {}} disabled sensitive />
+      <output data-preview-values>{`${short}|${long}`}</output>
+    </div>
+  );
+}
+
+function Dialog() {
+  const [open, setOpen] = React.useState(true);
+  const [result, setResult] = React.useState('');
+  const close = () => setOpen(false);
+  const done = (what: string) => () => { setResult(what); setOpen(false); };
+  return (
+    <div data-preview={view} data-preview-open={open ? 'yes' : 'no'}>
+      <output data-preview-result>{result}</output>
+      {view === 'move' && <BulkMoveModal files={[FILES.pdf, FILES.image]} open={open} onClose={close} onMoved={done('moved')} />}
+      {view === 'new-folder' && (
+        <CreateFolderModal open={open} parentFolderId={null} existingNames={['TEST عقود تجريبية']} onClose={close} onCreated={done('created')} />
+      )}
+      {view === 'duplicate' && (
+        <DuplicateUploadModal open={open} incomingName="TEST ملف تجريبي.pdf" incomingSize={182_340} matches={[FILES.pdf]} remaining={2}
+          onDecide={(decision) => { setResult(decision); setOpen(false); }} />
+      )}
+      {view === 'save-view' && (
+        <SaveViewModal open={open} existing={[{ id: 'view-test', name: 'TEST عقود هذا الشهر' } as never]} busy={false}
+          onCancel={close} onSave={(name) => { setResult(`saved:${name}`); setOpen(false); }} />
+      )}
+      {view === 'preview' && (
+        <FilePreviewModal file={FILES[kind]} open={open} canEdit={!viewer} canDelete={!viewer} onClose={close}
+          onShare={() => setResult('share')} onPermissions={() => setResult('permissions')} onDelete={() => setResult('delete')} />
+      )}
+    </div>
+  );
+}
+
+function Preview() {
+  const lang = useStandardLanguage();
+  const narrow = useNarrowScreen();
+  React.useEffect(() => {
+    document.documentElement.dir = standardDirection(lang);
+    document.documentElement.lang = lang;
+  }, [lang]);
+  return (
+    <div className={`design-files design-files--${narrow ? 'phone' : 'computer'} p-4`} dir={standardDirection(lang)} lang={lang}>
+      <p className="mb-4 text-sm text-charcoal/60">
+        {lang === 'ar' ? 'معاينة محلية · بيانات TEST تجريبية · لا اتصال بالشبكة' : 'Local preview · TEST sample data · no network'}
+      </p>
+      {view === 'picks' ? <Picks /> : <Dialog />}
+    </div>
+  );
+}
+
+// The app always renders inside a router (the links rail navigates to records), so the preview does too.
+createRoot(document.getElementById('root')!).render(
+  <React.StrictMode><BrowserRouter basename="/design-standard-files-preview.html"><Preview /></BrowserRouter></React.StrictMode>,
+);

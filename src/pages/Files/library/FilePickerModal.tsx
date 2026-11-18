@@ -242,12 +242,12 @@ export default function FilePickerModal({
           </button>
         </div>
 
-        <input ref={fileInput} type="file" multiple className="hidden"
+        <input aria-label={t('files.picker.upload')} ref={fileInput} type="file" multiple className="hidden"
                onChange={(e) => { void onUpload(e.target.files); e.currentTarget.value = ''; }} />
         <div className="flex gap-2">
           <div className="relative flex-1">
             <Search size={15} className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40 pointer-events-none" aria-hidden />
-            <input className={`${field} ps-9`} dir="auto" autoFocus value={q}
+            <input aria-label={t('files.picker.search')} className={`${field} ps-9`} dir="auto" autoFocus value={q}
                    placeholder={t('files.picker.search')} onChange={(e) => setQ(e.target.value)} />
           </div>
           <button type="button" disabled={uploading} onClick={() => fileInput.current?.click()}

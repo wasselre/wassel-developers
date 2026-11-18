@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, Trash2, UserPlus } from 'lucide-react';
-import Modal from '@/components/ui/Modal';
+import { Overlay } from '@/components/ui/standard/Overlay';
 import Button from '@/components/ui/Button';
 import FilesPick from '../FilesPick';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
@@ -112,17 +112,7 @@ export default function PermissionsPanel({ target, open, onClose }: Props) {
   const isFolder = target.kind === 'folder';
 
   return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title={t('files.permissions.title', { name: displayName })}
-      maxWidth="max-w-xl"
-      footer={
-        <Button variant="ghost" onClick={onClose}>
-          {t('common.close')}
-        </Button>
-      }
-    >
+    <Overlay open={open} onClose={onClose} title={t('files.permissions.title', { name: displayName })} size="wide">
       <div className="space-y-5">
         {isFolder && (
           <div className="text-xs px-3 py-2 rounded-lg bg-copper/5 border border-copper/20 text-charcoal/80">
@@ -200,6 +190,6 @@ export default function PermissionsPanel({ target, open, onClose }: Props) {
           )}
         </div>
       </div>
-    </Modal>
+    </Overlay>
   );
 }

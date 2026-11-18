@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronRight, Folder, FolderRoot } from 'lucide-react';
-import Modal from '@/components/ui/Modal';
-import Button from '@/components/ui/Button';
+import { Overlay } from '@/components/ui/standard/Overlay';
 import { listFolders, moveFile } from '@/lib/files/client';
 import type { FileRow, FolderRow } from '@/types';
 import { useAppStore } from '@/stores/appStore';
@@ -88,28 +87,19 @@ export default function BulkMoveModal({ files, open, onClose, onMoved }: Props) 
     : `Move ${files.length} file${files.length === 1 ? '' : 's'}`;
 
   return (
-    <Modal
+    <Overlay
       open={open}
       onClose={onClose}
+      closeBlocked={working}
       title={title}
-      maxWidth="max-w-md"
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            {t('common.cancel')}
-          </Button>
-          <Button onClick={onPick} disabled={working}>
-            {t('files.move.button')}
-          </Button>
-        </>
-      }
+      primary={{ label: t('files.move.button'), onClick: () => onPick(), busy: working }}
     >
       <div className="space-y-3">
         <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-cream/60 text-sm">
           <FolderRoot size={16} className="text-copper" />
           <button
             onClick={() => setCursorId(null)}
-            className="font-bold text-charcoal hover:text-copper"
+            className="min-h-11 px-2 rounded-lg font-bold text-charcoal hover:text-copper hover:bg-cream"
           >
             {t('files.move.root')}
           </button>
@@ -128,7 +118,7 @@ export default function BulkMoveModal({ files, open, onClose, onMoved }: Props) 
             <li key={f.id}>
               <button
                 onClick={() => setCursorId(f.id)}
-                className="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-cream transition-colors text-start"
+                className="w-full min-h-11 flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-cream transition-colors text-start"
               >
                 <Folder size={16} className="text-copper" />
                 <span className="flex-1 truncate font-bold text-charcoal">{f.name}</span>
@@ -138,6 +128,6 @@ export default function BulkMoveModal({ files, open, onClose, onMoved }: Props) 
           ))}
         </ul>
       </div>
-    </Modal>
+    </Overlay>
   );
 }

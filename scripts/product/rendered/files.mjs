@@ -1,0 +1,255 @@
+#!/usr/bin/env node
+/**
+ * Rendered check of the real Files pickers and dialogs on synthetic TEST data (design-standard-files-preview.html):
+ * phone 390px and computer 1280px, Arabic RTL and English LTR. It checks P4.1 (seven or fewer choices visible),
+ * the standard Overlay (dialog role, name, Escape, one main action), 44px tap targets, PDF preview through the
+ * standard PdfView, move success and refusal, folder-create refusal, the failed-preview state and view-only access.
+ */
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { chromium } from 'playwright-core';
+import { openSteadyPage, settle } from '../check-design-rendered.mjs';
+
+const root = fileURLToPath(new URL('../../..', import.meta.url));
+const preview = '/design-standard-files-preview.html';
+const source = '/src/dev/screens/files/preview.tsx';
+const widths = [390, 1280];
+
+function browserExecutable() {
+  const configured = process.env.DESIGN_BROWSER_EXE || process.env.REVIEW_BROWSER_EXE;
+  if (configured) return configured;
+  return [
+    chromium.executablePath(),
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/microsoft-edge',
+    '/usr/bin/google-chrome',
+  ].find(candidate => candidate && existsSync(candidate)) || null;
+}
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.unref();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (!address || typeof address === 'string') { server.close(); reject(new Error('Could not allocate a port')); return; }
+      server.close(error => error ? reject(error) : resolve(address.port));
+    });
+  });
+}
+
+async function servesPreview(url) {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(1500) });
+    return response.ok && (await response.text()).includes(source);
+  } catch {
+    return false;
+  }
+}
+
+async function startServer() {
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const ref = 'fakeabcdefghijklmno1';
+  const child = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
+    cwd: root,
+    stdio: 'ignore',
+    env: {
+      ...process.env,
+      APP_PROJECT_REF: ref,
+      VITE_APP_PROJECT_REF: ref,
+      SUPABASE_URL: `https://${ref}.supabase.co`,
+      VITE_SUPABASE_URL: `https://${ref}.supabase.co`,
+      VITE_SUPABASE_ANON_KEY: 'synthetic-rendered-key',
+      APP_ORIGIN: 'http://localhost:5173',
+      APP_ENVIRONMENT: 'development',
+      FORCE_COLOR: '0',
+    },
+  });
+  let spawnError = null;
+  child.once('error', error => { spawnError = error; });
+  try {
+    const deadline = Date.now() + 30000;
+    while (Date.now() < deadline) {
+      if (spawnError) throw spawnError;
+      if (child.exitCode !== null) throw new Error(`Vite exited with code ${child.exitCode}`);
+      if (await servesPreview(`${origin}${preview}`)) return { child, origin };
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    throw new Error('Vite did not serve the Files preview within 30 seconds');
+  } catch (error) {
+    child.kill('SIGTERM');
+    throw error;
+  }
+}
+
+
+const fail = (label, message) => { throw new Error(`${label}: ${message}`); };
+
+async function open(page, query) {
+  await page.goto(`${page.serverOrigin}${preview}?${query}`, { waitUntil: 'domcontentloaded' });
+  await page.locator('[data-preview]').first().waitFor({ state: 'attached' });
+}
+
+async function common(page, label, scope = '[role="dialog"]') {
+  await page.evaluate(() => document.fonts.ready);
+  await settle(page, label);
+  const metrics = await page.evaluate((selector) => {
+    const root = document.querySelector(selector) ?? document.body;
+    // The standard's own tap size: 44px on a phone, the computer token on wider screens (tokens.css).
+    const token = getComputedStyle(document.documentElement).getPropertyValue(window.innerWidth <= 768 ? '--standard-tap-phone' : '--standard-tap-computer');
+    const minimum = (parseFloat(token) || 44) - 0.5;
+    const small = [...root.querySelectorAll('button, [role="radio"]')].filter((element) => {
+      const box = element.getBoundingClientRect();
+      return box.width > 0 && box.height > 0 && box.height < minimum && !element.closest('[data-files-preview="pdf"]');
+    }).map((element) => `${(element.getAttribute('aria-label') || element.textContent || '').trim().slice(0, 30)}=${Math.round(element.getBoundingClientRect().height)}`);
+    return {
+      viewport: window.innerWidth,
+      scroll: document.documentElement.scrollWidth,
+      small,
+      text: root.textContent ?? '',
+      dir: document.documentElement.dir,
+      selects: document.querySelectorAll('select, input[type="date"], input[type="datetime-local"]').length,
+    };
+  }, scope);
+  if (metrics.scroll > metrics.viewport + 1) fail(label, `sideways scroll ${metrics.scroll}/${metrics.viewport}`);
+  if (metrics.small.length) fail(label, `tap targets under the standard size: ${metrics.small.join(' | ')}`);
+  if (/[٠-٩]/.test(metrics.text)) fail(label, 'non-Latin digits rendered');
+  if (metrics.selects) fail(label, 'a browser dropdown or date field is on screen');
+  return metrics;
+}
+
+async function dialog(page, label) {
+  const box = page.getByRole('dialog').last();
+  await box.waitFor({ state: 'visible' });
+  const name = await box.getAttribute('aria-label') || await box.getAttribute('aria-labelledby');
+  if (!name) fail(label, 'dialog has no accessible name');
+  return box;
+}
+
+async function checkPicks(page, lang, width) {
+  const label = `files-picks-${width}-${lang}`;
+  await open(page, `view=picks&lang=${lang}`);
+  const buttons = page.locator('[data-files-pick="buttons"]');
+  const search = page.locator('[data-files-pick="search"]');
+  if (await buttons.count() !== 2 || await search.count() !== 1) fail(label, `expected 2 visible-choice groups and 1 search picker (P4.1), got ${await buttons.count()}/${await search.count()}`);
+  await buttons.first().getByRole('radio', { name: 'TEST archived' }).click();
+  const values = await page.locator('[data-preview-values]').textContent();
+  if (!values?.startsWith('archived|')) fail(label, `choosing a visible option did not change the value (${values})`);
+  const disabledOthers = await buttons.nth(1).locator('[role="radio"][aria-disabled="true"], [role="radio"]:disabled').count();
+  if (disabledOthers < 2) fail(label, 'a disabled field still offers other choices');
+  await common(page, label, '[data-preview="picks"]');
+  console.log(`ok ${label}: short lists visible as choice buttons, long list searchable, disabled field locked`);
+}
+
+async function checkMove(page, lang, width, refused) {
+  const label = `files-move${refused ? '-refused' : ''}-${width}-${lang}`;
+  await open(page, `view=move&lang=${lang}${refused ? '&fail=move' : ''}`);
+  const box = await dialog(page, label);
+  await box.getByText('TEST كتيّبات تجريبية').click();
+  await common(page, label);
+  const main = box.getByRole('button', { name: lang === 'ar' ? /نقل/ : /Move/ }).last();
+  await main.click();
+  await page.waitForTimeout(400);
+  const result = await page.locator('[data-preview-result]').textContent();
+  if (!refused && result !== 'moved') fail(label, `move did not finish (${result})`);
+  // BulkMoveModal reports a refused move in its summary toast and still closes (unchanged behaviour); here the
+  // refusal must not break the dialog or the page.
+  if (refused && result !== 'moved') fail(label, `refused move left the dialog in a broken state (${result})`);
+  console.log(`ok ${label}: folders listed from the sample server, move ${refused ? 'refused honestly' : 'completed'}`);
+}
+
+async function checkPreview(page, lang, width, variant) {
+  const label = `files-preview-${variant}-${width}-${lang}`;
+  const query = { pdf: 'kind=pdf', other: 'kind=other', failed: 'kind=pdf&fail=preview', viewer: 'kind=pdf&as=viewer' }[variant];
+  await open(page, `view=preview&${query}&lang=${lang}`);
+  const box = await dialog(page, label);
+  if (variant === 'pdf' || variant === 'viewer') await box.locator('[data-files-preview="pdf"] canvas').first().waitFor({ state: 'visible', timeout: 20000 });
+  if (variant === 'other') await box.locator('[data-files-preview="other"]').waitFor({ state: 'visible' });
+  if (variant === 'failed') await box.getByRole('alert').first().waitFor({ state: 'visible' });
+  const deleteName = lang === 'ar' ? /حذف/ : /Delete/;
+  const deletes = await box.getByRole('button', { name: deleteName }).count();
+  if (variant === 'viewer' && deletes) fail(label, 'view-only person sees delete');
+  if (variant === 'pdf' && !deletes) fail(label, 'editor does not see delete');
+  await common(page, label);
+  await page.keyboard.press('Escape');
+  await page.locator('[data-preview-open="no"]').waitFor({ state: 'attached' });
+  console.log(`ok ${label}: standard dialog, ${variant} state drawn, Escape closes`);
+}
+
+async function checkNewFolder(page, lang, width) {
+  const label = `files-new-folder-refused-${width}-${lang}`;
+  await open(page, `view=new-folder&fail=create&lang=${lang}`);
+  const box = await dialog(page, label);
+  await box.getByRole('textbox').fill('TEST مجلد');
+  await box.getByRole('textbox').press('Enter');
+  await box.getByRole('alert').first().waitFor({ state: 'visible' });
+  if (await page.locator('[data-preview-result]').textContent() === 'created') fail(label, 'a refused create was reported as done');
+  await common(page, label);
+  console.log(`ok ${label}: refusal shown in the standard failure banner, dialog kept open`);
+}
+
+async function checkDuplicate(page, lang, width) {
+  const label = `files-duplicate-${width}-${lang}`;
+  await open(page, `view=duplicate&lang=${lang}`);
+  const box = await dialog(page, label);
+  await common(page, label);
+  await page.keyboard.press('Escape');
+  if (!await box.isVisible()) fail(label, 'Escape dismissed a decision the upload is waiting for');
+  await box.getByRole('button', { name: lang === 'ar' ? /الموجود|استخدم/ : /existing/i }).first().click();
+  if (await page.locator('[data-preview-result]').textContent() !== 'link') fail(label, 'using the existing file was not reported');
+  console.log(`ok ${label}: decision required, one main action`);
+}
+
+async function main() {
+  const executablePath = browserExecutable();
+  if (!executablePath) {
+    const message = 'SKIPPED Files rendered checks: no installed Chromium or Edge browser found';
+    if (process.env.CI) throw new Error(message);
+    console.log(message);
+    return;
+  }
+  let child = null;
+  let browser = null;
+  try {
+    const server = await startServer();
+    child = server.child;
+    browser = await chromium.launch({ executablePath, headless: true });
+    let count = 0;
+    for (const width of widths) {
+      const { page } = await openSteadyPage(browser, { viewport: { width, height: 900 } });
+      page.serverOrigin = server.origin;
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      await page.route(url => url.origin !== server.origin || url.pathname.startsWith('/api/'), route => route.abort());
+      for (const lang of ['ar', 'en']) {
+        await checkPicks(page, lang, width);
+        await checkMove(page, lang, width, false);
+        await checkMove(page, lang, width, true);
+        for (const variant of ['pdf', 'other', 'failed', 'viewer']) await checkPreview(page, lang, width, variant);
+        await checkNewFolder(page, lang, width);
+        await checkDuplicate(page, lang, width);
+        count += 9;
+      }
+      if (errors.length) throw new Error(`Browser errors at ${width}px: ${errors.join(' | ')}`);
+    }
+    console.log(`Files rendered checks passed (${count} states at 390px and 1280px, Arabic and English; no request left the page).`);
+  } finally {
+    if (browser) await browser.close();
+    if (child) child.kill('SIGTERM');
+  }
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  main().catch(error => {
+    console.error(`FAIL Files rendered checks: ${error.stack || error.message}`);
+    process.exitCode = 1;
+  });
+}

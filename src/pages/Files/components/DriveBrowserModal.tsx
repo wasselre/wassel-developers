@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { Button } from '@/components/ui/standard/Button';
+import { TextField } from '@/components/ui/standard/Field';
+import { EmptyState, LoadingShapes } from '@/components/ui/standard/States';
 import { useTranslation } from 'react-i18next';
 import {
   Check,
   ChevronLeft,
   ChevronRight,
   Eye,
-  FolderPlus,
   FolderIcon,
-  Loader2,
   MoreVertical,
   Pencil,
   Trash2,
@@ -172,16 +173,6 @@ export default function DriveBrowserModal({
     if (!open) return;
     void refresh();
   }, [open, refresh]);
-
-  // Escape handler.
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
 
   const showFileSelectors = mode !== 'pick-folder';
   const showFolderSelectors = mode === 'pick-files-and-folders';
@@ -392,132 +383,87 @@ export default function DriveBrowserModal({
 
   if (!open) return null;
 
-  return createPortal(
-    <div
-      className="fixed inset-0 z-50 bg-charcoal/60 backdrop-blur-xs flex items-center justify-center p-4"
-      onClick={onClose}
-    >
-      <div
-        className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[85vh] flex flex-col"
-        onClick={(e) => e.stopPropagation()}
-        dir={isAr ? 'rtl' : 'ltr'}
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-sand/40">
-          <div className="min-w-0 flex-1">
-            <h2 className="text-base font-bold text-charcoal mb-1.5">
-              {mode === 'pick-folder' && t('fields.attachment.choose_destination')}
-              {mode === 'pick-files' && t('fields.attachment.pick_files')}
-              {mode === 'pick-files-and-folders' && t('fields.attachment.pick_files_and_folders')}
-            </h2>
-            {/* Breadcrumb */}
-            <div className="flex items-center gap-1 text-xs text-charcoal/60 flex-wrap">
-              <button
-                type="button"
-                onClick={() => setFolderId(null)}
-                className={`px-1.5 py-0.5 rounded-sm hover:bg-cream/60 transition-colors ${folderId === null ? 'font-bold text-charcoal' : ''}`}
-              >
-                {t('fields.attachment.root')}
-              </button>
-              {breadcrumb.map((b, i) => (
-                <span key={b.id ?? `crumb-${i}`} className="flex items-center gap-1">
-                  <span className="text-charcoal/30">/</span>
-                  <button
-                    type="button"
-                    onClick={() => setFolderId(b.id)}
-                    className={`px-1.5 py-0.5 rounded-sm hover:bg-cream/60 transition-colors truncate max-w-[140px] ${i === breadcrumb.length - 1 ? 'font-bold text-charcoal' : ''}`}
-                  >
-                    {b.name}
-                  </button>
-                </span>
-              ))}
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-charcoal/50 hover:text-charcoal hover:bg-cream transition-colors shrink-0"
-            aria-label={isAr ? 'إغلاق' : 'Close'}
-          >
-            <X size={18} />
-          </button>
-        </div>
+  const crumbClass = (current: boolean) =>
+    `min-h-11 px-2 rounded-lg hover:bg-cream/60 transition-colors truncate max-w-[160px] ${current ? 'font-bold text-charcoal' : ''}`;
 
-        {/* Toolbar */}
-        <div className="flex items-center gap-2 px-5 py-2.5 border-b border-sand/30 bg-cream/30">
+  return (
+    <>
+    <Overlay
+      open={open}
+      onClose={onClose}
+      title={mode === 'pick-folder' ? t('fields.attachment.choose_destination') : mode === 'pick-files' ? t('fields.attachment.pick_files') : t('fields.attachment.pick_files_and_folders')}
+      size="wide"
+      closeBlocked={uploading}
+      suspend={!!confirmTarget}
+      primary={{
+        label: confirmLabel,
+        onClick: handleConfirm,
+        disabledReason: confirmDisabled ? (isAr ? 'اختر ملفًا أو مجلدًا أولًا' : 'Choose a file or folder first') : undefined,
+      }}
+    >
+      <div className="flex flex-col gap-3" data-files-drive-browser>
+        {/* Where you are: the path back to the top, each step a full tap target. */}
+        <nav aria-label={isAr ? 'مسار المجلد' : 'Folder path'} className="flex items-center gap-1 text-xs text-charcoal/60 flex-wrap">
+          <button type="button" onClick={() => setFolderId(null)} className={crumbClass(folderId === null)}
+            aria-current={folderId === null ? 'location' : undefined}>
+            {t('fields.attachment.root')}
+          </button>
+          {breadcrumb.map((b, i) => (
+            <span key={b.id ?? `crumb-${i}`} className="flex items-center gap-1">
+              <span className="text-charcoal/30" aria-hidden>/</span>
+              <button type="button" onClick={() => setFolderId(b.id)} className={crumbClass(i === breadcrumb.length - 1)}
+                aria-current={i === breadcrumb.length - 1 ? 'location' : undefined} dir="auto">
+                {b.name}
+              </button>
+            </span>
+          ))}
+        </nav>
+
+        <div className="flex items-center gap-2">
           {folderId !== null && (
-            <button
+            <Button
               type="button"
+              tone="quiet"
+              icon={<ArrowBack size={16} aria-hidden />}
               onClick={() => {
                 const parent = breadcrumb.length >= 2 ? breadcrumb[breadcrumb.length - 2] : null;
                 setFolderId(parent ? parent.id : null);
               }}
-              className="inline-flex items-center gap-1 text-xs font-bold text-charcoal/70 hover:text-copper transition-colors"
             >
-              <ArrowBack size={14} />
               {isAr ? 'رجوع' : 'Back'}
-            </button>
+            </Button>
           )}
           <div className="flex-1" />
           {/* No "New folder": folder creation is frozen at the database (docs/library.md). */}
-          <button
-            type="button"
-            onClick={handleUploadClick}
-            disabled={uploading}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-copper text-white text-xs font-bold hover:bg-terracotta transition-colors disabled:opacity-50"
-          >
-            {uploading ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+          <Button type="button" tone="secondary" busy={uploading} icon={<Upload size={16} aria-hidden />} onClick={handleUploadClick}>
             {t('fields.attachment.upload_new')}
-          </button>
+          </Button>
           <input
             ref={uploadInputRef}
             type="file"
             multiple
             accept={acceptMime}
             className="hidden"
+            aria-label={t('fields.attachment.upload_new')}
             onChange={(e) => void handleUploadFiles(e.target.files)}
           />
         </div>
 
-        {/* Inline new-folder row */}
         {creatingFolder && (
-          <div className="flex items-center gap-2 px-5 py-2 border-b border-sand/30 bg-copper/5">
-            <FolderPlus size={14} className="text-copper/70" />
-            <input
-              type="text"
-              value={newFolderName}
-              onChange={(e) => setNewFolderName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') void handleCreateFolderSubmit();
-                if (e.key === 'Escape') {
-                  setCreatingFolder(false);
-                  setNewFolderName('');
-                }
-              }}
-              autoFocus
-              placeholder={isAr ? 'اسم المجلد' : 'Folder name'}
-              className="flex-1 form-input py-1 text-sm"
-            />
-            <button
-              type="button"
-              onClick={() => void handleCreateFolderSubmit()}
-              disabled={!newFolderName.trim()}
-              className="px-3 py-1 rounded-lg bg-copper text-white text-xs font-bold disabled:opacity-50"
-            >
-              {isAr ? 'إنشاء' : 'Create'}
-            </button>
-          </div>
+          <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); void handleCreateFolderSubmit(); }}>
+            <div className="flex-1">
+              <TextField id="drive-new-folder" label={isAr ? 'اسم المجلد' : 'Folder name'} value={newFolderName} dir="auto"
+                onChange={(v) => setNewFolderName(v)} />
+            </div>
+            <Button type="submit" tone="secondary" disabled={!newFolderName.trim()}>{isAr ? 'إنشاء' : 'Create'}</Button>
+          </form>
         )}
 
-        {/* Body */}
-        <div className="flex-1 overflow-auto p-4 min-h-[280px]">
+        <div className="min-h-[280px]">
           {loading ? (
-            <div className="flex items-center justify-center h-40">
-              <Loader2 size={24} className="animate-spin text-copper" />
-            </div>
+            <LoadingShapes variant="cards" rows={2} label={isAr ? 'جارٍ تحميل الملفات' : 'Loading files'} />
           ) : folders.length === 0 && files.length === 0 ? (
-            <div className="flex items-center justify-center h-40 text-charcoal/40 text-sm">
-              {t('fields.attachment.empty_folder')}
-            </div>
+            <EmptyState message={t('fields.attachment.empty_folder')} />
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
               {folders.map((f) => (
@@ -562,24 +508,8 @@ export default function DriveBrowserModal({
             </div>
           )}
         </div>
-
-        {/* Footer */}
-        <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-sand/40 bg-cream/20">
-          <button
-            onClick={onClose}
-            className="px-4 py-2 rounded-lg text-charcoal/70 hover:bg-cream text-sm font-bold transition-colors"
-          >
-            {isAr ? 'إلغاء' : 'Cancel'}
-          </button>
-          <button
-            onClick={handleConfirm}
-            disabled={confirmDisabled}
-            className="px-4 py-2 rounded-lg bg-copper text-white text-sm font-bold hover:bg-terracotta transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            {confirmLabel}
-          </button>
-        </div>
       </div>
+    </Overlay>
 
       {/* Stacked preview modal — opens above the picker when a tile's
           Preview action is invoked. Reuses the main FilePreviewModal so
@@ -629,8 +559,7 @@ export default function DriveBrowserModal({
           });
         }}
       />
-    </div>,
-    document.body,
+    </>
   );
 }
 
@@ -756,7 +685,7 @@ function PickerFolderTile({
               e.stopPropagation();
             }}
           >
-            <input
+            <input aria-label={t('files.actions.rename')}
               autoFocus
               value={renameDraft}
               onChange={(e) => onDraftChange(e.target.value)}
@@ -959,7 +888,7 @@ function PickerFileTile({
               e.stopPropagation();
             }}
           >
-            <input
+            <input aria-label={t('files.actions.rename')}
               autoFocus
               value={renameDraft}
               onChange={(e) => onDraftChange(e.target.value)}

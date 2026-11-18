@@ -254,7 +254,7 @@ export default function LibraryFilterBar({
             className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40 pointer-events-none"
             aria-hidden
           />
-          <input
+          <input aria-label={t('files.library.search_placeholder')}
             value={searchInput}
             onChange={(e) => onSearchInput(e.target.value)}
             placeholder={t('files.library.search_placeholder')}

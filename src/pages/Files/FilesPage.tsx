@@ -766,7 +766,7 @@ export default function FilesPage({ forceShared = false }: Props) {
             size={16}
             className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40 pointer-events-none"
           />
-          <input
+          <input aria-label={t('files.search.placeholder')}
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             placeholder={t('files.search.placeholder')}

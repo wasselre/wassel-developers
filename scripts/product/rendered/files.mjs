@@ -194,7 +194,12 @@ async function checkPage(page, lang, width, variant) {
   if (await screen.getByText('TEST عقود تجريبية').count() !== 1) fail(label, 'folders missing from the page');
   // Quick filter: folders only, then clear.
   await screen.getByRole('button', { name: lang === 'ar' ? 'مجلدات' : 'Folders' }).first().click();
-  if (await screen.getByText('TEST ملف تجريبي.pdf').count()) fail(label, 'the folders filter still shows files');
+  await screen.getByText('TEST ملف تجريبي.pdf').first().waitFor({ state: 'detached', timeout: 5000 }).catch(() => fail(label, 'the folders filter still shows files'));
+  // The filter is in the address: a reload (and Back to this entry) returns the same narrowed list.
+  if (!new URL(page.url()).searchParams.get('show')?.includes('folders')) fail(label, 'the quick filter is not kept in the address');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await screen.getByText('TEST عقود تجريبية').first().waitFor({ state: 'visible', timeout: 15000 });
+  if (await screen.getByText('TEST ملف تجريبي.pdf').count()) fail(label, 'the quick filter was lost on reload');
   await screen.getByRole('button', { name: lang === 'ar' ? 'مجلدات' : 'Folders' }).first().click();
   await screen.getByText('TEST ملف تجريبي.pdf').first().waitFor({ state: 'visible' });
   // The tile action menu: a real menu, keyboard-driven, focus returns to its button.

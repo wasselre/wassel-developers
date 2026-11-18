@@ -49,6 +49,9 @@ import { useMarqueeSelection } from './useMarqueeSelection';
 
 type View = 'mine' | 'shared' | 'folder';
 
+/** The quick filters a Files list can carry in its address. */
+const QUICK_KINDS = ['folders', 'image', 'pdf', 'video'];
+
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** Compression keeps running server-side past this — we just stop *watching*
@@ -157,7 +160,20 @@ export default function FilesPage({ forceShared = false }: Props) {
   const searchActive = searchQuery.trim().length >= 2;
   // Quick filters narrow what is on screen (the grid, the selection and the thumbnails all follow);
   // none chosen shows everything. Folders are a filter of their own; the others are file kinds.
-  const [kindFilters, setKindFilters] = useState<string[]>([]);
+  // They live in the address (?show=folders,image), like the Library's filters, so Back and a reload return to
+  // the same narrowed list. Changing them replaces the entry rather than adding one per click; every other
+  // query part (such as ?library=0) is kept.
+  const kindFilters = useMemo(
+    () => (new URLSearchParams(location.search).get('show') ?? '').split(',').filter((k) => QUICK_KINDS.includes(k)),
+    [location.search],
+  );
+  const setKindFilters = useCallback((next: string[]) => {
+    const params = new URLSearchParams(location.search);
+    if (next.length) params.set('show', next.join(','));
+    else params.delete('show');
+    const search = params.toString();
+    navigate({ pathname: location.pathname, search: search ? `?${search}` : '' }, { replace: true });
+  }, [location.pathname, location.search, navigate]);
   const displayFolders = useMemo(() => {
     const all = searchActive ? searchResult.folders : folders;
     return kindFilters.length === 0 || kindFilters.includes('folders') ? all : [];

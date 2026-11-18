@@ -28,6 +28,7 @@ import type { Editor, JSONContent } from '@tiptap/react';
 import { useAppStore } from '@/stores/appStore';
 import { serviceOn } from '@/lib/services';
 import { EmptyState, FailedState, LoadingShapes } from '@/components/ui/standard/States';
+import { userFacingMessage } from '@/components/ui/standard/UserFacingError';
 import type { DocApprovalStatus, FileRow, WasselDocumentRow } from '@/types';
 import {
   loadDocument,
@@ -105,6 +106,8 @@ export default function DocumentEditorPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
+  /** The version whose restore is on screen but not yet stored (see onRestoreVersion). */
+  const pendingRestoreRef = useRef<string | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [reloadKey, setReloadKey] = useState(0);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
@@ -366,7 +369,9 @@ export default function DocumentEditorPage() {
       })
       .catch((err) => {
         if (cancelled) return;
-        setLoadError(err instanceof Error ? err.message : String(err));
+        // Supabase answers with plain objects; a raw one would read as "[object Object]". Only a message written
+        // for people is shown as is; anything else gets the plain sentence below.
+        setLoadError(userFacingMessage(err, ''));
         setLoadAttempt((n) => n + 1);
         setLoading(false);
       });
@@ -494,9 +499,11 @@ export default function DocumentEditorPage() {
     return () => window.removeEventListener('keydown', onKey);
   }, [isFullscreen, anyModalOpen, exitFullscreen]);
 
-  const doSave = useCallback(async () => {
-    if (!fileId || !editorRef.current) return;
-    if (!canEdit) return;
+  /** Saves the body; resolves true only once it is stored. Autosave ignores the answer (the status shows it), a
+   *  restore waits for it so it never reports success for a body that was refused. */
+  const doSave = useCallback(async (): Promise<boolean> => {
+    if (!fileId || !editorRef.current) return false;
+    if (!canEdit) return false;
     const contentJson = editorRef.current.getJSON() as Record<string, unknown>;
     const contentHtml = editorRef.current.getHTML();
     setSaveStatus('saving');
@@ -528,9 +535,11 @@ export default function DocumentEditorPage() {
           // surfaceError already toasted inside the client.
         }
       }
+      return true;
     } catch {
       // surfaceError already toasted.
       setSaveStatus('error');
+      return false;
     }
   }, [fileId, canEdit, recomputeAnchors, addToast, t]);
 
@@ -550,8 +559,8 @@ export default function DocumentEditorPage() {
           // Wait for the previous save to finish before issuing the next one.
           await inFlightSaveRef.current.catch(() => undefined);
         }
-        const p = doSave();
-        inFlightSaveRef.current = p as unknown as Promise<void>;
+        const p = doSave().then(() => undefined);
+        inFlightSaveRef.current = p;
         await p;
         inFlightSaveRef.current = null;
       };
@@ -568,7 +577,7 @@ export default function DocumentEditorPage() {
     if (inFlightSaveRef.current) {
       await inFlightSaveRef.current.catch(() => undefined);
     }
-    await doSave();
+    return doSave();
   }, [doSave]);
 
   /** Comment composer submit: insert the row, anchor it with the mark on the
@@ -627,20 +636,32 @@ export default function DocumentEditorPage() {
     async (v: DocVersionFull) => {
       const ed = editorRef.current?.editor;
       if (!fileId || !ed) return;
-      await snapshotVersion({
-        fileId,
-        docVersion: docVersionRef.current,
-        kind: 'restore',
-        label: t('doc.versions.before_restore'),
-        contentJson: editorRef.current?.getJSON() as Record<string, unknown>,
-        contentHtml: editorRef.current?.getHTML() ?? '',
-      });
-      ed.commands.setContent(v.content_json as Parameters<typeof ed.commands.setContent>[0]);
-      await flushSave();
+      // A retry of the same restore after its save was refused: the backup of the person's own text already
+      // exists and the editor already shows this version, so only the save is repeated (no second backup of
+      // the restored text over the real one).
+      if (pendingRestoreRef.current !== v.id) {
+        await snapshotVersion({
+          fileId,
+          docVersion: docVersionRef.current,
+          kind: 'restore',
+          label: t('doc.versions.before_restore'),
+          contentJson: editorRef.current?.getJSON() as Record<string, unknown>,
+          contentHtml: editorRef.current?.getHTML() ?? '',
+        });
+        ed.commands.setContent(v.content_json as Parameters<typeof ed.commands.setContent>[0]);
+        pendingRestoreRef.current = v.id;
+      }
+      const stored = await flushSave();
+      if (!stored) {
+        // The version stays on screen and the dialog keeps its confirmation with a retry; the saved document is
+        // unchanged until a save is stored.
+        throw new Error(isAr ? 'لم يُحفظ المستند بعد الاستعادة. ما زالت النسخة المحفوظة كما كانت. أعد المحاولة.' : 'The document was not saved after the restore. The saved copy is unchanged. Try again.');
+      }
+      pendingRestoreRef.current = null;
       recomputeAnchors();
       addToast(t('doc.versions.restored'), 'success');
     },
-    [fileId, flushSave, recomputeAnchors, addToast, t],
+    [fileId, flushSave, recomputeAnchors, addToast, t, isAr],
   );
 
   const onTitleBlur = useCallback(async () => {
@@ -702,13 +723,13 @@ export default function DocumentEditorPage() {
     return <div className="p-6 max-w-4xl mx-auto"><LoadingShapes variant="record" label={t('doc.editor.status_idle')} /></div>;
   }
 
-  if (loadError) {
+  if (loadError !== null) {
     return (
       <div className="p-6 max-w-xl mx-auto space-y-4">
         <h1 className="text-xl font-bold text-charcoal">{t('doc.editor.load_failed')}</h1>
         <FailedState
           attempt={loadAttempt}
-          message={`${loadError} ${isAr ? 'لم يتغير شيء في المستند. أعد المحاولة.' : 'Nothing in the document changed. Try again.'}`}
+          message={`${loadError || (isAr ? 'تعذّر فتح المستند الآن.' : 'The document could not be opened right now.')} ${isAr ? 'لم يتغير شيء في المستند. أعد المحاولة.' : 'Nothing in the document changed. Try again.'}`}
           onRetry={() => setReloadKey((n) => n + 1)}
         />
       </div>

@@ -17,6 +17,7 @@ import {
   revokeFolderPermission,
 } from '@/lib/files/client';
 import { useAppStore } from '@/stores/appStore';
+import { userFacingMessage } from '@/components/ui/standard/UserFacingError';
 
 interface FileTarget { kind: 'file'; row: FileRow }
 interface FolderTarget { kind: 'folder'; row: FolderRow }
@@ -63,7 +64,8 @@ export default function PermissionsPanel({ target, open, onClose }: Props) {
    * the old target on the server, which is the change the person asked for.
    */
   const session = useRef(0);
-  const reasonOf = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
+  // Supabase refusals are plain objects: only a message written for people is shown, never "[object Object]".
+  const reasonOf = (reason: unknown) => userFacingMessage(reason, isAr ? 'أعد المحاولة، أو اطلب من مسؤول النظام التحقق من صلاحيتك.' : 'Try again, or ask an administrator to check your access.');
 
   /** Loads the grants; a failure keeps the rows already shown and says so (never "no one has access"). */
   const reload = async () => {

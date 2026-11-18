@@ -38,17 +38,21 @@ export const kindIcon: Record<FilePreviewKind, LucideIcon> = {
 };
 
 /** Brand-aware accent color per file kind, used for card tile backgrounds. */
+/**
+ * The generated glyph tile shown when a file has no picture of its own. It is app chrome, not the file's content or
+ * a status, so it uses the named palette (B1): a cream tile with an earth glyph; Wassel's own documents keep the
+ * copper glyph (copper is for icons) so they still read as the native type. The kind's icon and label still tell
+ * the kinds apart.
+ */
 export const kindAccent: Record<FilePreviewKind, { bg: string; fg: string }> = {
-  image:      { bg: 'bg-emerald-500/10',  fg: 'text-emerald-700' },
-  pdf:        { bg: 'bg-rose-500/10',     fg: 'text-rose-700' },
-  video:      { bg: 'bg-indigo-500/10',   fg: 'text-indigo-700' },
-  audio:      { bg: 'bg-purple-500/10',   fg: 'text-purple-700' },
-  document:   { bg: 'bg-blue-500/10',     fg: 'text-blue-700' },
-  // Wassel docs use the brand copper so they read as a first-class native
-  // type, not "another generic document upload".
-  wassel_doc: { bg: 'bg-copper/10',       fg: 'text-copper' },
-  archive:    { bg: 'bg-amber-500/10',    fg: 'text-amber-700' },
-  other:      { bg: 'bg-charcoal/10',     fg: 'text-charcoal' },
+  image:      { bg: 'bg-(--standard-cream)', fg: 'text-(--standard-earth)' },
+  pdf:        { bg: 'bg-(--standard-cream)', fg: 'text-(--standard-earth)' },
+  video:      { bg: 'bg-(--standard-cream)', fg: 'text-(--standard-earth)' },
+  audio:      { bg: 'bg-(--standard-cream)', fg: 'text-(--standard-earth)' },
+  document:   { bg: 'bg-(--standard-cream)', fg: 'text-(--standard-earth)' },
+  wassel_doc: { bg: 'bg-(--standard-cream)', fg: 'text-(--standard-copper)' },
+  archive:    { bg: 'bg-(--standard-cream)', fg: 'text-(--standard-earth)' },
+  other:      { bg: 'bg-(--standard-cream)', fg: 'text-(--standard-earth)' },
 };
 
 /** Human-friendly file kind label. */

@@ -25,7 +25,7 @@ if (!import.meta.env.DEV) throw new Error('The Documents design preview is devel
 const params = new URLSearchParams(window.location.search);
 const roles: DocsRole[] = ['owner', 'viewer', 'none'];
 const role: DocsRole = roles.find((value) => value === params.get('as')) ?? 'owner';
-const failValues: DocsFail[] = ['load', 'save'];
+const failValues: DocsFail[] = ['load', 'save', 'restore'];
 const fail: DocsFail = failValues.find((value) => value === params.get('fail')) ?? '';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
 if (params.get('fresh') === '1') resetStore();

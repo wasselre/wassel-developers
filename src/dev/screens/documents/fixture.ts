@@ -3,7 +3,7 @@
  * for the fake project's REST endpoints, keeping the file row and the document body in sessionStorage, so a save
  * survives a reload and the preview can check that a document reopens with what was saved.
  */
-export type DocsFail = '' | 'load' | 'save';
+export type DocsFail = '' | 'load' | 'save' | 'restore';
 export type DocsRole = 'owner' | 'viewer' | 'none';
 
 export const PREVIEW_USER_ID = 'user-test-0001';
@@ -25,7 +25,14 @@ interface Store {
   file: Record<string, unknown>;
   doc: Record<string, unknown>;
   saves: number;
+  /** Versions kept by the sample server: one older version to restore, then any backups made here. */
+  versions: Array<Record<string, unknown>>;
+  /** With ?fail=restore: the first body save after a backup is refused once. */
+  restoreRefusals: number;
 }
+
+/** An older version of the document, as Version history lists it. */
+export const OLD_VERSION_TEXT = 'TEST النسخة القديمة';
 
 function fresh(): Store {
   return {
@@ -40,6 +47,13 @@ function fresh(): Store {
       approval_status: 'draft', settings: {}, last_edited_by_user_id: PREVIEW_USER_ID, updated_at: NOW,
     },
     saves: 0,
+    versions: [{
+      id: 'version-test-1', file_id: DOC_ID, doc_version: 1, kind: 'manual', label: 'TEST older', created_by_user_id: PREVIEW_USER_ID,
+      created_at: '2026-11-17T09:00:00.000Z',
+      content_json: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: OLD_VERSION_TEXT }] }] },
+      content_html: `<p>${OLD_VERSION_TEXT}</p>`,
+    }],
+    restoreRefusals: 1,
   };
 }
 
@@ -82,6 +96,12 @@ export async function answerSupabase(url: URL, method: string, body: string | nu
     const patch = JSON.parse(body || '{}') as Record<string, unknown>;
     const isSeed = Object.keys(patch).length === 1 && 'ydoc_state' in patch;
     if (!isSeed && (fail === 'save' || role !== 'owner')) return json(403, { message: 'TEST: saving is refused here', code: '42501' });
+    // ?fail=restore: once a backup exists, the next body save is refused once (a plain Supabase error object).
+    if (!isSeed && fail === 'restore' && store.restoreRefusals > 0 && store.versions.some((v) => v.kind === 'restore')) {
+      store.restoreRefusals -= 1;
+      writeStore(store);
+      return json(403, { message: 'TEST: saving is refused here', code: '42501' });
+    }
     store.doc = { ...store.doc, ...patch, updated_at: new Date().toISOString() };
     if (!isSeed) store.saves += 1;
     writeStore(store);
@@ -93,6 +113,17 @@ export async function answerSupabase(url: URL, method: string, body: string | nu
     store.file = { ...store.file, ...patch };
     writeStore(store);
     return wantsObject ? json(200, store.file) : json(200, [store.file]);
+  }
+  if (path === '/rest/v1/document_versions' && method === 'GET') {
+    const id = (url.searchParams.get('id') ?? '').replace(/^eq\./, '');
+    if (id) return json(200, wantsObject ? store.versions.find((v) => v.id === id) ?? null : store.versions.filter((v) => v.id === id));
+    return json(200, store.versions);
+  }
+  if (path === '/rest/v1/document_versions' && method === 'POST') {
+    const row = { id: `version-test-${store.versions.length + 1}`, created_at: new Date().toISOString(), ...(JSON.parse(body || '{}') as object) };
+    store.versions.unshift(row);
+    writeStore(store);
+    return json(201, wantsObject ? row : [row]);
   }
   if (method === 'GET' && path.startsWith('/rest/v1/')) return json(200, wantsObject ? null : []);
   if (method === 'POST' && path.startsWith('/rest/v1/')) {

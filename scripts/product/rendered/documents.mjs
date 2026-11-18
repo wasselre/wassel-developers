@@ -238,11 +238,43 @@ async function checkNoAccess(page, lang, width) {
   console.log(`ok ${label}: no access shows an honest screen with the way back, no editor`);
 }
 
+async function checkRestoreRefused(page, lang, width) {
+  const label = `documents-restore-refused-${width}-${lang}`;
+  const restore = lang === 'ar' ? 'استعادة' : 'Restore';
+  await open(page, `fresh=1&fail=restore&lang=${lang}`);
+  await editor(page).waitFor({ state: 'visible', timeout: 20000 });
+  await page.getByRole('button', { name: T[lang].versions, exact: true }).first().click();
+  const box = page.getByRole('dialog').last();
+  await box.getByRole('button', { name: new RegExp(lang === 'ar' ? 'معاينة' : 'Preview') }).first().click();
+  await box.getByText('TEST النسخة القديمة').first().waitFor({ state: 'visible', timeout: 10000 });
+  await page.getByRole('button', { name: restore, exact: true }).click();   // the version step's Restore
+  await page.getByRole('button', { name: restore, exact: true }).click();   // confirm
+  // The backup was made, the body save was refused: the confirmation stays with its failure, nothing stored.
+  const alert = page.getByRole('dialog').last().getByRole('alert');
+  await alert.waitFor({ state: 'visible', timeout: 15000 });
+  if (/\[object Object\]/.test(await alert.innerText())) fail(label, 'the failure shows a raw error object');
+  const before = await store(page);
+  if (!before.versions.some((v) => v.kind === 'restore')) fail(label, 'no backup of the current text was made before restoring');
+  if (JSON.stringify(before.doc.content_json).includes('TEST النسخة القديمة')) fail(label, 'a refused restore was stored');
+  if (await page.getByRole('button', { name: restore, exact: true }).count() !== 1) fail(label, 'the confirmation did not stay open after the refusal');
+  await alert.getByRole('button', { name: T[lang].retry }).click();
+  await page.waitForFunction(() => JSON.stringify(window.__docStore().doc.content_json).includes('TEST النسخة القديمة'), null, { timeout: 15000 })
+    .catch(() => fail(label, 'the retried restore was not stored'));
+  const after = await store(page);
+  if (after.versions.filter((v) => v.kind === 'restore').length !== 1) fail(label, 'the retry made a second backup over the real one');
+  // Reopen: the restored body is what the document holds now.
+  await open(page, `lang=${lang}`);
+  await editor(page).waitFor({ state: 'visible', timeout: 20000 });
+  if (!(await editor(page).textContent()).includes('TEST النسخة القديمة')) fail(label, 'the reopened document is not the restored version');
+  console.log(`ok ${label}: refused save after the backup keeps the confirmation and retry, one backup, reopen shows the restored body`);
+}
+
 async function checkLoadFailed(page, lang, width) {
   const label = `documents-load-failed-${width}-${lang}`;
   await open(page, `fresh=1&fail=load&lang=${lang}`);
   const alert = page.getByRole('alert');
   await alert.waitFor({ state: 'visible', timeout: 15000 });
+  if (/\[object Object\]/.test(await alert.innerText())) fail(label, 'the load failure shows a raw error object');
   await alert.getByRole('button', { name: T[lang].retry }).click();
   await alert.waitFor({ state: 'visible' });
   if (await editor(page).count()) fail(label, 'the editor opened although loading failed');
@@ -280,7 +312,8 @@ async function main() {
         await checkViewer(page, lang, width);
         await checkNoAccess(page, lang, width);
         await checkLoadFailed(page, lang, width);
-        count += 5;
+        if (width >= 768) await checkRestoreRefused(page, lang, width);
+        count += width >= 768 ? 6 : 5;
       }
       if (errors.length) throw new Error(`Browser errors at ${width}px: ${errors.join(' | ')}`);
     }

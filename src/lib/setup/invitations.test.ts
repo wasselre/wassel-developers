@@ -122,4 +122,41 @@ describe('Get started invitations', () => {
     expect((await inviteSetupMember(draft, dependencies)).error).toBe('missing_profile');
     expect(calls.invite).not.toHaveBeenCalled();
   });
+  it('does not start membership or invitation before the roster acknowledgement', async () => {
+    let finish!: (saved: boolean) => void;
+    const persisted = new Promise<boolean>((resolve) => { finish = resolve; });
+    const { dependencies, calls } = services({ savePerson: () => ({ ok: true, persisted }) });
+    const result = inviteSetupMember(draft, dependencies);
+    await Promise.resolve(); expect(calls.saveMember).not.toHaveBeenCalled(); expect(calls.invite).not.toHaveBeenCalled();
+    finish(true); await expect(result).resolves.toEqual({ status: 'emailed' });
+    expect(calls.saveMember).toHaveBeenCalledTimes(1); expect(calls.invite).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps membership and mail untouched when the roster acknowledgement refuses', async () => {
+    const { dependencies, calls } = services({ savePerson: () => ({ ok: true, persisted: Promise.resolve(false) }) });
+    await expect(inviteSetupMember(draft, dependencies)).resolves.toEqual({ status: 'error', error: 'person_not_saved' });
+    expect(calls.saveMember).not.toHaveBeenCalled(); expect(calls.confirm).not.toHaveBeenCalled(); expect(calls.invite).not.toHaveBeenCalled();
+  });
+
+  it('does not continue a saved roster invitation under the next signed-in person', async () => {
+    useAppStore.setState({ authUid: 'author', currentUserId: 'actor' });
+    let finish!: (saved: boolean) => void;
+    const persisted = new Promise<boolean>((resolve) => { finish = resolve; });
+    const { dependencies, calls } = services({ savePerson: () => ({ ok: true, persisted }) });
+    const result = inviteSetupMember(draft, dependencies); useAppStore.setState({ authUid: 'next-author', currentUserId: 'next-actor' });
+    finish(true); await expect(result).resolves.toEqual({ status: 'error', error: 'actor_changed' });
+    expect(calls.saveMember).not.toHaveBeenCalled(); expect(calls.invite).not.toHaveBeenCalled(); expect(calls.applyAuthUid).not.toHaveBeenCalled();
+  });
+
+  it('does not mail or bind an identity after the actor changes during membership persistence', async () => {
+    useAppStore.setState({ authUid: 'author', currentUserId: 'actor' });
+    let finish!: () => void;
+    const membership = new Promise<void>((resolve) => { finish = resolve; });
+    const { dependencies, calls } = services({ saveMember: () => membership });
+    const result = inviteSetupMember(draft, dependencies); await Promise.resolve();
+    useAppStore.setState({ authUid: 'next-author', currentUserId: 'next-actor' }); finish();
+    await expect(result).resolves.toEqual({ status: 'error', error: 'actor_changed' });
+    expect(calls.confirm).not.toHaveBeenCalled(); expect(calls.invite).not.toHaveBeenCalled(); expect(calls.applyAuthUid).not.toHaveBeenCalled();
+  });
+
 });

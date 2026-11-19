@@ -45,16 +45,16 @@ export default function SetupBanner() {
   if (!setupBannerVisible(items, canView, canSkip, hidden)) return null;
   const progress = setupProgress(items);
   const t = (ar: string, en: string) => isAr ? ar : en;
-  return <section className="rounded-2xl border border-[rgba(107,66,38,0.20)] bg-white px-4 py-2" aria-label={t('دليل البدء', 'Get started')}>
+  return <section className="rounded-2xl border border-(--standard-border-20) bg-white px-4 py-2" aria-label={t('دليل البدء', 'Get started')}>
     <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1">
-      <ListChecks size={20} className="shrink-0 text-[#B8734F]" aria-hidden="true" />
-      <Link to="/setup" className="flex min-h-11 min-w-0 flex-1 flex-wrap items-center gap-x-2 rounded-lg text-base text-[#302820] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#B8734F]">
+      <ListChecks size={20} className="shrink-0 text-(--standard-copper)" aria-hidden="true" />
+      <Link to="/setup" className="flex min-h-11 min-w-0 flex-1 flex-wrap items-center gap-x-2 rounded-lg text-base text-(--standard-shade) focus:outline-none focus-visible:ring-2 focus-visible:ring-(--standard-copper)">
         <strong>{t('دليل البدء', 'Get started')}</strong>
-        <bdi dir="ltr" className="text-[#6B4226]">{progress.complete} / {progress.total}</bdi>
-        {progress.skipped > 0 && <span className="text-sm text-[#6B4226]">{t('غير مطلوب', 'Not needed')}: {progress.skipped}</span>}
-        <ArrowRight size={20} className="shrink-0 text-[#B8734F] rtl:rotate-180" aria-hidden="true" />
+        <bdi dir="ltr" className="text-(--standard-earth)">{progress.complete} / {progress.total}</bdi>
+        {progress.skipped > 0 && <span className="text-sm text-(--standard-earth)">{t('غير مطلوب', 'Not needed')}: {progress.skipped}</span>}
+        <ArrowRight size={20} className="shrink-0 text-(--standard-copper) rtl:rotate-180" aria-hidden="true" />
       </Link>
-      {canSkip && <button type="button" className="inline-flex min-h-11 items-center gap-1 rounded-lg px-3 text-base font-bold text-[#6B4226] hover:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#B8734F]" onClick={hide}>
+      {canSkip && <button type="button" className="inline-flex min-h-11 items-center gap-1 rounded-lg px-3 text-base font-bold text-(--standard-earth) hover:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-(--standard-copper)" onClick={hide}>
         <X size={20} aria-hidden="true" />{t('إخفاء', 'Hide')}
       </button>}
     </div>

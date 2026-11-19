@@ -1,14 +1,22 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowRight, ChevronDown, ChevronUp, ClipboardList, Copy, RotateCcw } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight, Check, ChevronDown, ChevronUp, Copy, RotateCcw } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { serviceOn } from '@/lib/services';
 import { getSetupStatus, skipSetupItem, unskipSetupItem } from '@/lib/setup/client';
 import { setupItems, type SetupItem, type SetupStatusItem } from '@/lib/setup/items/index';
 import { setupProgress } from '@/lib/setup/progress';
 import { useAppStore } from '@/stores/appStore';
-import CompanyDetailsCard from './CompanyDetailsCard';
+import CompanyDetailsCard, { type SetupCompanyApi } from './CompanyDetailsCard';
+import type { ComponentProps } from 'react';
+import { Button } from '@/components/ui/standard/Button';
+import { PageTop } from '@/components/ui/standard/PageTop';
+import { LoadingShapes, EmptyState, NoAccessState } from '@/components/ui/standard/States';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { useOptionalUndo } from '@/components/ui/standard/UndoProvider';
+import { UserFacingError } from '@/components/ui/standard/UserFacingError';
+import { draftStorageKey, readDraft, writeDraft, removeDraft } from '@/components/ui/standard/drafts';
 import InviteTeamCard from './InviteTeamCard';
-import { SetupError, SetupField, SetupStateChip, setupPanelClass, setupQuietButtonClass, setupSecondaryButtonClass, useSetupSkeleton } from './ui';
+import { SetupError, SetupField, SetupStateChip, setupPanelClass, setupSecondaryButtonClass, useSetupSkeleton } from './ui';
 
 const labels: Record<string, [string, string]> = {
   technical: ['الشركة والفريق', 'Company and team'], sales: ['المبيعات', 'Sales'], marketing: ['التسويق', 'Marketing'],
@@ -18,38 +26,37 @@ const labels: Record<string, [string, string]> = {
 };
 type Row = Omit<SetupItem, 'module' | 'service'> & SetupStatusItem;
 
-export default function SetupPage() {
+const realApi = { get: getSetupStatus, skip: skipSetupItem, unskip: unskipSetupItem };
+export interface SetupPageProps { api?: typeof realApi; companyApi?: SetupCompanyApi; invitations?: Pick<ComponentProps<typeof InviteTeamCard>, 'inviteMember' | 'loadConfig'> }
+function SetupScreen({ api = realApi, companyApi, invitations }: SetupPageProps) {
+  const narrow = useNarrowScreen(), undoBar = useOptionalUndo();
+  const authUid = useAppStore((state) => state.authUid), draftKey = draftStorageKey(authUid, 'setup-reasons');
+  const mounted = useRef(true), request = useRef(0), operation = useRef<number | null>(null), nextOperation = useRef(0);
+  const currentActor = () => mounted.current && useAppStore.getState().authUid === authUid;
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; request.current += 1; }; }, []);
   const isAr = useAppStore((state) => state.language) === 'ar';
   const [status, setStatus] = useState<SetupStatusItem[] | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [readError, setReadError] = useState<unknown>(null), [readAttempt, setReadAttempt] = useState(0), [readDismissed, setReadDismissed] = useState(false);
+  const [actionError, setActionError] = useState(''), [actionAttempt, setActionAttempt] = useState(0);
+  const retryAction = useRef<(() => Promise<boolean>) | null>(null);
   const [busy, setBusy] = useState('');
   const [closed, setClosed] = useState<Record<string, boolean>>({});
-  const [reasons, setReasons] = useState<Record<string, string>>({});
-  const [undo, setUndo] = useState('');
-  const [undoLeft, setUndoLeft] = useState(5000);
+  const [reasons, setReasons] = useState<Record<string, string>>(() => { const value = authUid ? readDraft<Record<string, unknown>>(draftKey, null)?.value : null; return value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === 'string')) : {}; });
+  const reasonsRef = useRef(reasons); reasonsRef.current = reasons;
+  useEffect(() => { if (!authUid) return; if (Object.keys(reasons).length) writeDraft(draftKey, reasons, null); else removeDraft(draftKey); }, [authUid, draftKey, reasons]);
   const [copied, setCopied] = useState(false);
   const t = (ar: string, en: string) => isAr ? ar : en;
   const skeleton = useSetupSkeleton(loading);
 
   const load = useCallback(async () => {
-    setLoading(true); setError('');
-    try { setStatus(await getSetupStatus()); }
-    catch { setStatus(null); setError(isAr ? 'لم نتمكن من قراءة تقدم الإعداد. لم تتغير أي بيانات.' : 'We could not read setup progress. Nothing was changed.'); }
-    finally { setLoading(false); }
-  }, [isAr]);
+    const ticket = ++request.current; setLoading(true);
+    try { const result = await api.get(); if (!currentActor() || ticket !== request.current) return false; setStatus(result); setReadError(null); setReadDismissed(false); return true; }
+    catch (cause) { if (currentActor() && ticket === request.current) { setReadError(cause); setReadAttempt((value) => value + 1); setReadDismissed(false); } return false; }
+    finally { if (currentActor() && ticket === request.current) setLoading(false); }
+  }, [api, authUid]);
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => {
-    if (!undo) return;
-    setUndoLeft(5000);
-    const started = Date.now();
-    const timer = window.setInterval(() => {
-      const remaining = Math.max(0, 5000 - (Date.now() - started));
-      setUndoLeft(remaining);
-      if (!remaining) { setUndo(''); window.clearInterval(timer); }
-    }, 100);
-    return () => window.clearInterval(timer);
-  }, [undo]);
+  useEffect(() => { if (!copied) return; const timer = window.setTimeout(() => setCopied(false), 2000); return () => window.clearTimeout(timer); }, [copied]);
 
   const rows = useMemo<Row[]>(() => (status ?? []).flatMap((state) => {
     const item = setupItems().find((candidate) => candidate.key === state.key);
@@ -65,83 +72,93 @@ export default function SetupPage() {
   }, [rows]);
   const company = status?.find((item) => item.key === 'company_details');
   const team = status?.find((item) => item.key === 'team_invited');
-  const undoItem = rows.find((item) => item.key === undo);
+  const rowsRef = useRef(rows); rowsRef.current = rows;
+  const readDenied = readError instanceof Error && /permission[_ ]required|permission denied|42501/i.test(readError.message);
+  const readMessage = t('تعذّرت قراءة تقدم الإعداد. بياناتك السابقة ما زالت هنا؛ أعد المحاولة.', 'Setup progress could not be read. Your previous entry is still here; try again.');
 
-  const changeSkip = async (item: Row, skipped: boolean) => {
-    setBusy(item.key); setError(''); setUndo('');
+  const changeSkip = async (item: Row, skipped: boolean, fromUndo = false): Promise<boolean> => {
+    const latest = rowsRef.current.find((row) => row.key === item.key);
+    if (operation.current !== null || !currentActor() || !latest?.can_skip || latest.state === 'done') return false;
+    const run = ++nextOperation.current; operation.current = run; setBusy(item.key); setActionAttempt((value) => value + 1);
+    const reason = reasonsRef.current[item.key]?.trim() ?? '';
     try {
-      if (skipped) await unskipSetupItem(item.key);
-      else { await skipSetupItem(item.key, reasons[item.key]?.trim() ?? ''); setUndo(item.key); }
-      setReasons((current) => ({ ...current, [item.key]: '' }));
-      await load();
-    } catch { setError(t('لم يتغير العنصر. تحقق من الاتصال ثم أعد المحاولة.', 'The item was not changed. Check your connection and try again.')); }
-    finally { setBusy(''); }
+      if (skipped) await api.unskip(item.key); else await api.skip(item.key, reason);
+      if (!currentActor()) return false;
+      setStatus((current) => current?.map((row) => row.key === item.key ? { ...row, state: skipped ? 'open' : 'skipped', reason: skipped ? null : reason } : row) ?? null);
+      setReasons((current) => { const next = { ...current }; delete next[item.key]; return next; });
+      setActionError(''); retryAction.current = null;
+      // Only the write holds the action lock: Undo stays usable while the read-only refresh runs.
+      if (operation.current === run) { operation.current = null; setBusy(''); }
+      if (!skipped) undoBar?.show({ message: t(`حُدد «${item.labelAr}» بأنه غير مطلوب.`, `“${item.labelEn}” was marked as not needed.`), duration: 5000,
+        undo: async () => { if (!await changeSkip(item, true, true)) throw new UserFacingError(t('تعذّر التراجع عن التغيير. تحقّق من الاتصال والصلاحية وأعد المحاولة.', 'The change could not be undone. Check your connection and access, then try again.')); } });
+      void load(); return true;
+    } catch {
+      if (currentActor() && !fromUndo) { setActionError(t('لم يتأكد تغيير العنصر. السبب الذي أدخلته ما زال هنا؛ أعد المحاولة أو حدّث التقدم.', 'The item change was not confirmed. Your reason is still here; retry or refresh progress.')); retryAction.current = () => changeSkip(item, skipped); }
+      return false;
+    } finally { if (operation.current === run) { operation.current = null; if (currentActor()) setBusy(''); } }
   };
-  const copyRequest = async () => {
+  const copyRequest = async (): Promise<boolean> => {
     const text = t('أحتاج صلاحية دليل البدء وإعدادات مساحة العمل التي سأجهزها.', 'I need Get started access and settings access for the workspace I will prepare.');
-    try { await navigator.clipboard.writeText(text); setCopied(true); }
-    catch { setError(t('لم يُنسخ الطلب. انسخ نص الطلب الظاهر وأرسله لمدير النظام.', 'The request was not copied. Copy the visible request and send it to a system administrator.')); }
+    try { await navigator.clipboard.writeText(text); if (!currentActor()) return false; setCopied(true); setActionError(''); retryAction.current = null; return true; }
+    catch { if (currentActor()) { setCopied(false); setActionError(t('لم يُنسخ الطلب. انسخ نص الطلب الظاهر وأرسله لمدير النظام.', 'The request was not copied. Copy the visible request and send it to a system administrator.')); setActionAttempt((value) => value + 1); retryAction.current = copyRequest; } return false; }
   };
+  const refreshProgress = async () => { if (!await load()) throw new UserFacingError(readMessage); };
 
   return <div className="mx-auto max-w-5xl space-y-6 px-4 pb-24 pt-6 sm:px-8" dir={isAr ? 'rtl' : 'ltr'}>
-    <header>
-      <nav aria-label={t('مسار الصفحة', 'Breadcrumb')} className="text-sm text-[#6B4226]"><Link to="/" className="inline-flex min-h-11 items-center hover:underline">{t('الرئيسية', 'Home')}</Link><span aria-hidden="true"> / </span>{t('دليل البدء', 'Get started')}</nav>
-      <h1 className="mt-2 text-2xl font-bold leading-8 text-[#302820] sm:text-3xl">{t('دليل البدء', 'Get started')}</h1>
-      <p className="mt-2 max-w-3xl text-lg leading-7 text-[#6B4226]">{t('تكتمل العناصر تلقائياً عندما تحفظ البيانات الفعلية في كل مساحة عمل.', 'Items complete automatically when you save the real data in each workspace.')}</p>
-    </header>
+    {narrow && <Link to="/" className={setupSecondaryButtonClass}>{t('الرئيسية', 'Home')}</Link>}
+    <PageTop phone={narrow} title={t('دليل البدء', 'Get started')} subtitle={t('تكتمل العناصر تلقائياً عندما تحفظ البيانات الفعلية في كل مساحة عمل.', 'Items complete automatically when you save the real data in each workspace.')} breadcrumb={[{ label: t('الرئيسية', 'Home'), href: '/' }, { label: t('دليل البدء', 'Get started') }]} />
+    {readDenied ? <NoAccessState message={t('لا تملك صلاحية قراءة دليل البدء. اطلب الوصول من مدير النظام.', 'You do not have access to Get started. Ask a system administrator.')} /> : <>
+    {readError !== null && !readDismissed && <SetupError attempt={readAttempt} retry={t('إعادة المحاولة', 'Try again')} onRetry={load} onClose={status ? () => setReadDismissed(true) : undefined}>{readMessage}</SetupError>}
+    {actionError && <SetupError attempt={actionAttempt} retry={retryAction.current ? t('إعادة المحاولة', 'Try again') : undefined} onRetry={retryAction.current ? async () => { if (!await retryAction.current!()) throw new UserFacingError(actionError); } : undefined} onClose={() => setActionError('')}>{actionError}</SetupError>}
+    {!status && skeleton && <LoadingShapes variant="cards" delay={0} />}
 
-    {error && <SetupError retry={!status ? t('إعادة المحاولة', 'Try again') : undefined} onRetry={!status ? () => void load() : undefined}>{error}</SetupError>}
-    {!status && skeleton && <div className="space-y-6" aria-label={t('جارٍ تحميل الإعداد', 'Loading setup')}>
-      {[0, 1].map((key) => <div key={key} className={setupPanelClass}><div className="h-7 w-48 rounded-lg bg-[#E8D9C0]" /><div className="mt-6 grid gap-4 md:grid-cols-2"><div className="h-16 rounded-xl bg-[#E8D9C0]" /><div className="h-16 rounded-xl bg-[#E8D9C0]" /></div></div>)}
-    </div>}
     {status && <>
       <section className={setupPanelClass} aria-label={t('تقدم الإعداد', 'Setup progress')}>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3 text-base">
-          <h2 className="font-bold text-[#302820]">{t('العناصر المطلوبة', 'Required items')}</h2>
-          <span><bdi dir="ltr">{progress.complete} / {progress.total} · {progress.percent}%</bdi>{progress.skipped > 0 && <span className="ms-3 text-[#6B4226]">{t(`غير مطلوب: ${progress.skipped}`, `Not needed: ${progress.skipped}`)}</span>}{optional > 0 && <span className="ms-3 text-[#6B4226]">{t(`اختياري: ${optional}`, `Optional: ${optional}`)}</span>}</span>
+          <h2 className="text-xl font-bold text-(--standard-shade)">{t('العناصر المطلوبة', 'Required items')}</h2>
+          <span><bdi dir="ltr">{progress.complete} / {progress.total} · {progress.percent}%</bdi>{progress.skipped > 0 && <span className="ms-3 text-(--standard-earth)">{t(`غير مطلوب: ${progress.skipped}`, `Not needed: ${progress.skipped}`)}</span>}{optional > 0 && <span className="ms-3 text-(--standard-earth)">{t(`اختياري: ${optional}`, `Optional: ${optional}`)}</span>}</span>
         </div>
-        <div className="h-2 overflow-hidden rounded-full bg-[#E8D9C0]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent}>
-          <div className="h-full rounded-full bg-[#6B4226]" style={{ width: `${progress.percent}%` }} />
+        <div className="h-2 overflow-hidden rounded-full bg-(--standard-sand)" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent}>
+          <div className="h-full rounded-full bg-(--standard-earth)" style={{ width: `${progress.percent}%` }} />
         </div>
       </section>
-      {company && <CompanyDetailsCard item={company} onSaved={load} />}
-      {team && <InviteTeamCard item={team} onSaved={load} />}
-      {!rows.length && <section className={`${setupPanelClass} text-center`}><ClipboardList size={32} className="mx-auto text-[#B8734F]" aria-hidden="true" />
-        <h2 className="mt-3 text-xl font-bold text-[#302820]">{t('لا توجد عناصر متاحة لك', 'No setup items are available to you')}</h2>
-        <p className="mx-auto mt-2 max-w-xl text-base text-[#6B4226]">{t('اطلب من مدير النظام منحك دليل البدء وإعدادات مساحة العمل التي ستجهزها.', 'Ask a system administrator for Get started and settings access to the workspace you will prepare.')}</p>
-        <p className="mt-3 text-base text-[#302820]">{t('أحتاج صلاحية دليل البدء وإعدادات مساحة العمل التي سأجهزها.', 'I need Get started access and settings access for the workspace I will prepare.')}</p>
-        <button type="button" className={`${setupSecondaryButtonClass} mt-4`} onClick={() => void copyRequest()}><Copy size={20} aria-hidden="true" />{copied ? t('نُسخ طلب الصلاحية', 'Access request copied') : t('نسخ طلب الصلاحية', 'Copy access request')}</button>
+      {company && <CompanyDetailsCard item={company} onSaved={refreshProgress} api={companyApi} />}
+      {team && <InviteTeamCard item={team} onSaved={refreshProgress} {...invitations} />}
+      {!rows.length && <section className={`${setupPanelClass} text-center`}><EmptyState message={t('اطلب من مدير النظام منحك دليل البدء وإعدادات مساحة العمل التي ستجهزها.', 'Ask a system administrator for Get started and settings access to the workspace you will prepare.')} />
+        <p className="mt-3 text-lg text-(--standard-shade)">{t('أحتاج صلاحية دليل البدء وإعدادات مساحة العمل التي سأجهزها.', 'I need Get started access and settings access for the workspace I will prepare.')}</p>
+        <Button fullWidth={narrow} className="mt-4" icon={copied ? <Check size={20} aria-hidden /> : <Copy size={20} aria-hidden />} onClick={copyRequest}>{copied ? t('نُسخ طلب الصلاحية', 'Access request copied') : t('نسخ طلب الصلاحية', 'Copy access request')}</Button>
       </section>}
       {groups.map(([kind, items]) => {
         const [nameAr, nameEn] = labels[kind] ?? [kind, kind];
         const groupProgress = setupProgress(items);
         const groupOptional = items.filter((item) => !item.required).length;
-        return <section key={kind} className="overflow-hidden rounded-2xl border border-[rgba(107,66,38,0.20)] bg-white">
-          <h2><button type="button" className="flex min-h-16 w-full items-center justify-between gap-3 p-4 text-start focus:outline-none focus-visible:ring-2 focus-visible:ring-[#B8734F]" onClick={() => setClosed((value) => ({ ...value, [kind]: !value[kind] }))} aria-expanded={!closed[kind]}>
-            <span><strong className="block text-xl text-[#302820]">{t(nameAr, nameEn)}</strong><span className="text-sm text-[#6B4226]"><bdi dir="ltr">{groupProgress.complete} / {groupProgress.total}</bdi>{groupProgress.skipped > 0 && ` · ${t(`غير مطلوب: ${groupProgress.skipped}`, `Not needed: ${groupProgress.skipped}`)}`}{groupOptional > 0 && ` · ${t(`اختياري: ${groupOptional}`, `optional: ${groupOptional}`)}`}</span></span>
-            {closed[kind] ? <ChevronDown size={20} className="text-[#B8734F]" aria-hidden="true" /> : <ChevronUp size={20} className="text-[#B8734F]" aria-hidden="true" />}
+        return <section key={kind} className="overflow-hidden rounded-2xl border border-(--standard-border-20) bg-white">
+          <h2><button type="button" className="flex min-h-16 w-full items-center justify-between gap-3 p-4 text-start focus:outline-none focus-visible:ring-2 focus-visible:ring-(--standard-copper)" onClick={() => setClosed((value) => ({ ...value, [kind]: !value[kind] }))} aria-expanded={!closed[kind]}>
+            <span><strong className="block text-xl text-(--standard-shade)">{t(nameAr, nameEn)}</strong><span className="text-sm text-(--standard-earth)"><bdi dir="ltr">{groupProgress.complete} / {groupProgress.total}</bdi>{groupProgress.skipped > 0 && ` · ${t(`غير مطلوب: ${groupProgress.skipped}`, `Not needed: ${groupProgress.skipped}`)}`}{groupOptional > 0 && ` · ${t(`اختياري: ${groupOptional}`, `optional: ${groupOptional}`)}`}</span></span>
+            {closed[kind] ? <ChevronDown size={20} className="text-(--standard-copper)" aria-hidden="true" /> : <ChevronUp size={20} className="text-(--standard-copper)" aria-hidden="true" />}
           </button></h2>
           {!closed[kind] && <div className="divide-y divide-[rgba(107,66,38,0.10)] border-t border-[rgba(107,66,38,0.10)]">
-            {kind === 'property' && <p className="bg-[#F8F5E9] p-4 text-base leading-7 text-[#6B4226]">{t('يبقى الإيجار متوقفاً حتى يسجل المحاسب قواعد القيد ومن اعتمدها.', 'Rent stays off until an accountant’s posting rules and their approver are recorded.')}</p>}
+            {kind === 'property' && <p className="bg-(--standard-cream) p-4 text-base leading-7 text-(--standard-earth)">{t('يبقى الإيجار متوقفاً حتى يسجل المحاسب قواعد القيد ومن اعتمدها.', 'Rent stays off until an accountant’s posting rules and their approver are recorded.')}</p>}
             {items.map((item) => <article key={item.key} className="flex flex-col gap-4 p-4 sm:flex-row sm:items-start sm:justify-between">
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2"><h3 className="text-lg font-bold text-[#302820]">{t(item.labelAr, item.labelEn)}</h3><SetupStateChip state={item.state} isAr={isAr} />{!item.required && <span className="text-sm text-[#6B4226]">{t('اختياري', 'Optional')}</span>}</div>
-                <p className="mt-2 text-base leading-7 text-[#6B4226]">{t(item.hintAr, item.hintEn)}</p>
-                {item.state === 'skipped' && item.reason && <p className="mt-1 text-sm text-[#6B4226]">{item.reason}</p>}
-                {item.can_skip && item.state === 'open' && <div className="mt-3 max-w-lg"><SetupField id={`skip-${item.key}`} label={t('سبب عدم الحاجة (اختياري)', 'Reason not needed (optional)')} value={reasons[item.key] ?? ''} maxLength={500} disabled={busy === item.key} onChange={(event) => setReasons((current) => ({ ...current, [item.key]: event.target.value }))} /></div>}
+                <div className="flex flex-wrap items-center gap-2"><h3 className="text-lg font-bold text-(--standard-shade)">{t(item.labelAr, item.labelEn)}</h3><SetupStateChip state={item.state} isAr={isAr} />{!item.required && <span className="text-sm text-(--standard-earth)">{t('اختياري', 'Optional')}</span>}</div>
+                <p className="mt-2 text-lg leading-7 text-(--standard-earth)">{t(item.hintAr, item.hintEn)}</p>
+                {item.state === 'skipped' && item.reason && <p className="mt-1 text-sm text-(--standard-earth)">{item.reason}</p>}
+                {item.can_skip && item.state === 'open' && <div className="mt-3 max-w-lg"><SetupField id={`skip-${item.key}`} label={t('سبب عدم الحاجة (اختياري)', 'Reason not needed (optional)')} value={reasons[item.key] ?? ''} maxLength={500} disabled={Boolean(busy)} onChange={(event) => setReasons((current) => ({ ...current, [item.key]: event.target.value }))} /></div>}
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-2">
                 <Link to={item.link} className={setupSecondaryButtonClass}>{t('انتقل إلى الصفحة', 'Go to page')}<ArrowRight size={20} className="rtl:rotate-180" aria-hidden="true" /></Link>
-                {item.can_skip && item.state !== 'done' && <button type="button" className={setupQuietButtonClass} disabled={busy === item.key} onClick={() => void changeSkip(item, item.state === 'skipped')}>{item.state === 'skipped' ? <><RotateCcw size={20} aria-hidden="true" />{t('مطلوب مرة أخرى', 'Needed after all')}</> : t('غير مطلوب', 'Not needed')}</button>}
+                {item.can_skip && item.state !== 'done' && <Button tone="quiet" busy={busy === item.key} disabled={Boolean(busy)} icon={item.state === 'skipped' ? <RotateCcw size={20} aria-hidden /> : undefined} onClick={async () => { await changeSkip(item, item.state === 'skipped'); }}>{item.state === 'skipped' ? t('مطلوب مرة أخرى', 'Needed after all') : t('غير مطلوب', 'Not needed')}</Button>}
               </div>
             </article>)}
           </div>}
         </section>;
       })}
     </>}
-    {undo && undoItem && <div className="fixed inset-x-4 bottom-4 z-40 mx-auto max-w-3xl overflow-hidden rounded-xl bg-[#302820] text-[#F8F5E9] shadow-[0_8px_24px_rgba(48,40,32,0.12)]" role="status">
-      <div className="flex min-h-14 flex-wrap items-center justify-between gap-2 px-4 py-2"><span className="text-base">{t(`حُدد «${undoItem.labelAr}» بأنه غير مطلوب.`, `“${undoItem.labelEn}” was marked as not needed.`)}</span><button type="button" className="min-h-11 rounded-lg px-3 text-base font-bold text-[#F8F5E9] underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#B8734F]" onClick={() => void changeSkip(undoItem, true)}>{t('تراجع', 'Undo')}</button></div>
-      <div className="h-1 bg-[#B8734F]" style={{ width: `${undoLeft / 50}%` }} />
-    </div>}
+    </>}
   </div>;
+}
+export default function SetupPage(props: SetupPageProps = {}) {
+  const uid = useAppStore((state) => state.authUid);
+  return <SetupScreen key={uid ?? 'signed-out'} {...props} />;
 }

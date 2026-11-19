@@ -7,7 +7,7 @@ import type { SetupStatusItem } from '@/lib/setup/items';
 import InviteTeamCard from './InviteTeamCard';
 
 vi.mock('@/stores/appStore', () => ({
-  useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: 'en' }),
+  useAppStore: Object.assign((selector: (state: { language: string; authUid: string }) => unknown) => selector({ language: 'en', authUid: 'synthetic-actor' }), { getState: () => ({ language: 'en', authUid: 'synthetic-actor' }) }),
 }));
 vi.mock('@/lib/access/useAccess', () => ({
   useHas: () => true,

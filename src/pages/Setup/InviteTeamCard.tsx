@@ -1,8 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { v4 as uuid } from 'uuid';
-import { Copy, LoaderCircle, Plus, Send, Trash2 } from 'lucide-react';
+import { Check, Copy, Plus, Send, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import Button from '@/components/ui/Button';
+import { Button, IconButton } from '@/components/ui/standard/Button';
+import { draftStorageKey, readDraft, writeDraft, removeDraft } from '@/components/ui/standard/drafts';
+import { useOptionalUndo } from '@/components/ui/standard/UndoProvider';
+import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import { loadWorkspaceConfig } from '@/lib/access/client';
 import { scopeRank, type WorkspaceConfig } from '@/lib/access/types';
 import { useAccessStore, useHas } from '@/lib/access/useAccess';
@@ -10,39 +13,64 @@ import { inviteSetupMember, setupInvitationMissing, setupInvitationStarted, type
 import type { SetupStatusItem } from '@/lib/setup/items';
 import { useAppStore } from '@/stores/appStore';
 import ChoicePicker from './ChoicePicker';
-import { SetupError, SetupField, SetupStateChip, setupPanelClass, setupQuietButtonClass, setupSecondaryButtonClass } from './ui';
+import { SetupError, SetupField, SetupStateChip, setupPanelClass } from './ui';
 
 const emptyRow = (): SetupInvitationDraft => ({ id: uuid(), name: '', email: '', workspaceId: '', roleId: '' });
+function InvitationChoice(props: ComponentProps<typeof ChoicePicker>) {
+  return <div>{props.choices.length <= 7 && <span className="mb-2 block text-base font-medium text-(--standard-earth)">{props.label}</span>}<ChoicePicker {...props} /></div>;
+}
 
-export default function InviteTeamCard({ item, onSaved, inviteMember = inviteSetupMember, loadConfig = loadWorkspaceConfig }: {
+
+function InviteEditor({ item, onSaved, inviteMember = inviteSetupMember, loadConfig = loadWorkspaceConfig }: {
   item: SetupStatusItem;
   onSaved: () => Promise<void>;
   inviteMember?: (draft: SetupInvitationDraft) => Promise<SetupInvitationResult>;
   loadConfig?: (workspaceId: string) => Promise<WorkspaceConfig>;
 }) {
+  const undo = useOptionalUndo();
+  const authUid = useAppStore((state) => state.authUid), draftKey = draftStorageKey(authUid, 'setup-team-entries');
+  const mounted = useRef(true), operation = useRef(false);
+  const currentActor = () => mounted.current && useAppStore.getState().authUid === authUid;
+  const retryAction = useRef<(() => Promise<boolean>) | null>(null);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const isAr = useAppStore((state) => state.language) === 'ar';
   const t = (ar: string, en: string) => isAr ? ar : en;
   const me = useAccessStore((state) => state.me);
   const canInvite = useHas('technical', 'users.invite');
-  const [rows, setRows] = useState<SetupInvitationDraft[]>([emptyRow()]);
+  const [rows, setRows] = useState<SetupInvitationDraft[]>(() => {
+    const stored = authUid ? readDraft<unknown>(draftKey, null)?.value : null;
+    const valid = Array.isArray(stored) ? stored.flatMap((entry) => entry && typeof entry === 'object' && ['id', 'name', 'email', 'workspaceId', 'roleId'].every((key) => typeof entry[key] === 'string') ? [{ id: entry.id, name: entry.name, email: entry.email, workspaceId: entry.workspaceId, roleId: entry.roleId }] : []) : [];
+    return valid.length ? valid : [emptyRow()];
+  });
   const [configs, setConfigs] = useState<Record<string, WorkspaceConfig>>({});
   const [results, setResults] = useState<Record<string, SetupInvitationResult>>({});
   const [copied, setCopied] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0), [roleFailure, setRoleFailure] = useState('');
+  const pendingConfig = useRef(new Set<string>()), failedConfig = useRef(new Set<string>());
+  const rowsRef = useRef(rows), resultsRef = useRef(results); rowsRef.current = rows; resultsRef.current = results;
+  useEffect(() => { if (!authUid || !canInvite) return; const pending = rows.filter((row) => !results[row.id] || results[row.id]?.status === 'error'); if (pending.length) writeDraft(draftKey, pending, null); else removeDraft(draftKey); }, [authUid, draftKey, rows, results, canInvite]);
+  useEffect(() => { if (!copied) return; const timer = window.setTimeout(() => setCopied(''), 2000); return () => window.clearTimeout(timer); }, [copied]);
   const workspaces = useMemo(() => (me?.workspaces ?? []).filter((workspace) => me?.kinds.some((kind) => kind.kind === workspace.kind)), [me]);
-  if (!canInvite) return null;
+
 
   const patch = (id: string, change: Partial<SetupInvitationDraft>) => {
     if (results[id] && results[id].status !== 'error') return;
     setRows((current) => current.map((row) => row.id === id ? { ...row, ...change } : row));
     setResults((current) => { const next = { ...current }; delete next[id]; return next; });
   };
+  const readRoles = async (workspaceId: string) => {
+    if (!workspaceId || pendingConfig.current.has(workspaceId) || !workspaces.some((workspace) => workspace.id === workspaceId)) return false;
+    pendingConfig.current.add(workspaceId);
+    try { const config = await loadConfig(workspaceId); if (!currentActor()) return false; failedConfig.current.delete(workspaceId); setConfigs((current) => ({ ...current, [workspaceId]: config })); setRoleFailure((current) => current === workspaceId ? '' : current); return true; }
+    catch { failedConfig.current.add(workspaceId); if (currentActor()) setRoleFailure(workspaceId); return false; }
+    finally { pendingConfig.current.delete(workspaceId); }
+  };
+  useEffect(() => { if (canInvite) for (const row of rows) if (row.workspaceId && !configs[row.workspaceId] && !failedConfig.current.has(row.workspaceId)) void readRoles(row.workspaceId); }, [canInvite, rows, configs, roleFailure, workspaces]);
   const chooseWorkspace = async (row: SetupInvitationDraft, workspaceId: string) => {
-    patch(row.id, { workspaceId, roleId: '' });
-    if (!workspaceId || configs[workspaceId]) return;
-    try { const config = await loadConfig(workspaceId); setConfigs((current) => ({ ...current, [workspaceId]: config })); }
-    catch { setError(t('لم تُقرأ أدوار مساحة العمل. اخترها مرة أخرى لإعادة المحاولة.', 'The workspace roles could not be read. Choose the workspace again to retry.')); }
+    if (row.workspaceId !== workspaceId) patch(row.id, { workspaceId, roleId: '' });
+    if (!configs[workspaceId]) await readRoles(workspaceId);
   };
   const resultWords = (result: SetupInvitationResult) => {
     if (result.status === 'emailed') return t('أُرسلت الدعوة بالبريد.', 'Invitation emailed.');
@@ -58,21 +86,25 @@ export default function InviteTeamCard({ item, onSaved, inviteMember = inviteSet
     return t('لم تكتمل الدعوة. قد يكون الشخص والدور محفوظين؛ راجع الفريق ثم أعد المحاولة.', 'The invitation was not completed. The person and role may be saved; review the team before retrying.');
   };
   const inviteAll = async () => {
-    setBusy(true); setError('');
-    const nextResults = { ...results };
+    if (operation.current || !currentActor()) return false;
+    operation.current = true; setBusy(true); setAttempt((value) => value + 1);
+    const nextResults = { ...resultsRef.current };
     try {
-      for (const row of rows) {
+      for (const row of rowsRef.current) {
+        if (!currentActor()) return false;
         const previous = nextResults[row.id];
         if (previous && previous.status !== 'error') continue;
         if (!setupInvitationStarted(row)) continue;
         const missing = setupInvitationMissing(row);
         const result = missing ? { status: 'error' as const, error: missing } : await inviteMember(row);
-        nextResults[row.id] = result;
+        if (!currentActor()) return false;
+        nextResults[row.id] = result; resultsRef.current = nextResults;
         setResults((current) => ({ ...current, [row.id]: result }));
       }
-      await onSaved();
-    } catch { setError(t('توقفت الدعوات. راجع نتيجة كل صف ثم أعد المحاولة للصفوف الناقصة.', 'Invitations stopped. Review each row’s result, then retry the missing rows.')); }
-    finally { setBusy(false); }
+      try { await onSaved(); } catch { if (currentActor()) { setError(t('حُفظت نتائج الدعوات، لكن لم يُقرأ تقدم الإعداد. أعد تحميل التقدم.', 'Invitation results were saved, but setup progress could not be read. Refresh progress.')); retryAction.current = async () => { try { await onSaved(); setError(''); return true; } catch { return false; } }; } return false; }
+      if (currentActor()) { setError(''); retryAction.current = null; } return true;
+    } catch { if (currentActor()) { setError(t('توقفت الدعوات. راجع نتيجة كل صف ثم أعد المحاولة للصفوف الناقصة.', 'Invitations stopped. Review each row’s result, then retry the missing rows.')); retryAction.current = inviteAll; } return false; }
+    finally { operation.current = false; if (currentActor()) setBusy(false); }
   };
   const complete = rows.some((row) => {
     const result = results[row.id];
@@ -82,39 +114,59 @@ export default function InviteTeamCard({ item, onSaved, inviteMember = inviteSet
     const config = row.workspaceId ? configs[row.workspaceId] : undefined;
     return Boolean(config && !config.is_owner && scopeRank(config.my_permissions['workspace.members.manage'] ?? 'none') === 0);
   });
+  const unfinished = rows.filter((row) => !results[row.id] || results[row.id]?.status === 'error');
+  const rolesPending = unfinished.some((row) => row.workspaceId && (!configs[row.workspaceId] || !workspaces.some((workspace) => workspace.id === row.workspaceId) || (row.roleId && !configs[row.workspaceId]?.roles.some((role) => role.id === row.roleId))));
+  const sendReason = needsMemberPermission ? t('تحتاج صلاحية إدارة الأعضاء في كل مساحة عمل مختارة.', 'You need member management permission in every selected workspace.') : rolesPending ? t('اختر مساحة عمل ودوراً متاحين بعد قراءة الأدوار.', 'Wait for roles to load and choose an available workspace and role.') : !complete ? t('أكمل الاسم والبريد ومساحة العمل والدور في صف جديد أو صف فشلت دعوته.', 'Complete the name, email, workspace and role in a new row or a row whose invitation failed.') : undefined;
+  const copy = async (id: string, url: string) => {
+    try { await navigator.clipboard.writeText(url); if (!currentActor()) return false; setCopied(id); setError(''); retryAction.current = null; return true; }
+    catch { if (currentActor()) { setCopied(''); setError(t('لم يُنسخ الرابط. حدده من الحقل وانسخه يدوياً.', 'The link was not copied. Select it in the field and copy it manually.')); setAttempt((value) => value + 1); retryAction.current = () => copy(id, url); } return false; }
+  };
+  const removeRow = (row: SetupInvitationDraft, index: number) => {
+    if (operation.current) return;
+    setRows((current) => current.filter((candidate) => candidate.id !== row.id));
+    undo?.show({ message: t(`أُزيل صف الشخص ${index + 1} من المسودة.`, `Person ${index + 1} was removed from this draft.`), duration: 5000, undo: () => {
+      if (!currentActor()) throw new UserFacingError(t('هذه المسودة تخص جلسة سابقة.', 'This draft belongs to an earlier session.'));
+      setRows((current) => current.some((candidate) => candidate.id === row.id) ? current : [...current.slice(0, index), row, ...current.slice(index)]);
+    } });
+  };
+  if (!canInvite) return null;
 
   return <section id="invite-team" className={setupPanelClass} aria-labelledby="invite-team-title">
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <div><h2 id="invite-team-title" className="text-xl font-bold leading-7 text-[#302820]">{t('دعوة الفريق', 'Invite the team')}</h2>
-        <p className="mt-1 text-base leading-6 text-[#6B4226]">{t('أضف الأشخاص واختر مساحة عمل ودوراً واحداً لكل دعوة. إن كان الشخص موجوداً، تُضاف العضوية دون دعوة جديدة.', 'Add people and choose one workspace and role for each invitation. For an existing person, membership is added without another invitation.')}</p></div>
+      <div><h2 id="invite-team-title" className="text-xl font-bold leading-7 text-(--standard-shade)">{t('دعوة الفريق', 'Invite the team')}</h2>
+        <p className="mt-1 text-lg leading-7 text-(--standard-earth)">{t('أضف الأشخاص واختر مساحة عمل ودوراً واحداً لكل دعوة. إن كان الشخص موجوداً، تُضاف العضوية دون دعوة جديدة.', 'Add people and choose one workspace and role for each invitation. For an existing person, membership is added without another invitation.')}</p></div>
       <SetupStateChip state={item.state} isAr={isAr} />
     </div>
-    {error && <div className="mt-4"><SetupError>{error}</SetupError></div>}
+    {error && <div className="mt-4"><SetupError attempt={attempt} onClose={() => setError('')} retry={retryAction.current ? t('إعادة المحاولة', 'Try again') : undefined} onRetry={retryAction.current ? async () => { if (!await retryAction.current!()) throw new UserFacingError(error); } : undefined}>{error}</SetupError></div>}
     <div className="mt-6 space-y-6">{rows.map((row, index) => {
       const config = configs[row.workspaceId];
       const result = results[row.id];
       const succeeded = Boolean(result && result.status !== 'error');
-      return <article key={row.id} className="rounded-xl border border-[rgba(107,66,38,0.14)] p-4">
-        <div className="mb-4 flex items-center justify-between gap-3"><h3 className="text-lg font-bold text-[#302820]">{t(`الشخص ${index + 1}`, `Person ${index + 1}`)}</h3>
-          {rows.length > 1 && <button type="button" className="flex min-h-11 min-w-11 items-center justify-center rounded-xl text-[#6B4226] hover:bg-[#F8F5E9] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#B8734F]" aria-label={t(`حذف صف الشخص ${index + 1}`, `Remove person ${index + 1}`)} disabled={busy} onClick={() => setRows((current) => current.filter((candidate) => candidate.id !== row.id))}><Trash2 size={20} aria-hidden="true" /></button>}</div>
+      return <article key={row.id} className="rounded-xl border border-(--standard-border-20) p-4">
+        <div className="mb-4 flex items-center justify-between gap-3"><h3 className="text-lg font-bold text-(--standard-shade)">{t(`الشخص ${index + 1}`, `Person ${index + 1}`)}</h3>
+          {rows.length > 1 && <IconButton icon={<Trash2 size={20} aria-hidden />} label={t(`حذف صف الشخص ${index + 1}`, `Remove person ${index + 1}`)} disabled={busy} onClick={() => removeRow(row, index)} />}</div>
         <div className="grid gap-4 md:grid-cols-2">
           <SetupField id={`invite-name-${row.id}`} label={t('الاسم', 'Name')} value={row.name} maxLength={160} disabled={busy || succeeded} onChange={(event) => patch(row.id, { name: event.target.value })} />
           <SetupField id={`invite-email-${row.id}`} label={t('البريد الإلكتروني', 'Email')} type="email" inputMode="email" dir="ltr" value={row.email} maxLength={200} disabled={busy || succeeded} onChange={(event) => patch(row.id, { email: event.target.value })} />
-          <ChoicePicker label={t('مساحة العمل', 'Workspace')} value={row.workspaceId} disabled={busy || succeeded} searchLabel={t('ابحث عن مساحة عمل', 'Search workspaces')} onChange={(workspaceId) => void chooseWorkspace(row, workspaceId)} choices={workspaces.map((workspace) => ({ id: workspace.id, label: isAr ? workspace.name_ar : workspace.name_en }))} />
-          {row.workspaceId && <ChoicePicker label={t('الدور', 'Role')} value={row.roleId} disabled={busy || succeeded || !config} searchLabel={t('ابحث عن دور', 'Search roles')} onChange={(roleId) => patch(row.id, { roleId })} choices={(config?.roles ?? []).map((role) => ({ id: role.id, label: isAr ? role.name_ar : role.name_en }))} />}
+          <InvitationChoice label={t('مساحة العمل', 'Workspace')} value={row.workspaceId} disabled={busy || succeeded} searchLabel={t('ابحث عن مساحة عمل', 'Search workspaces')} onChange={(workspaceId) => void chooseWorkspace(row, workspaceId)} choices={workspaces.map((workspace) => ({ id: workspace.id, label: isAr ? workspace.name_ar : workspace.name_en }))} />
+          {row.workspaceId && <InvitationChoice label={t('الدور', 'Role')} value={row.roleId} disabled={busy || succeeded || !config} searchLabel={t('ابحث عن دور', 'Search roles')} onChange={(roleId) => patch(row.id, { roleId })} choices={(config?.roles ?? []).map((role) => ({ id: role.id, label: isAr ? role.name_ar : role.name_en }))} />}
         </div>
-        {result && <div className="mt-4 rounded-xl bg-[#F8F5E9] p-3 text-base text-[#302820]" role="status"><p>{resultWords(result)}</p>
-          {(result.status === 'member_added' || result.status === 'error') && <Link to="/settings/team" className="mt-2 inline-flex min-h-11 items-center font-bold text-[#6B4226] underline">{t('فتح الفريق والصلاحيات', 'Open Team & Access')}</Link>}
+        {roleFailure === row.workspaceId && <div className="mt-3"><SetupError attempt={1} onClose={() => setRoleFailure('')} retry={t('إعادة المحاولة', 'Try again')} onRetry={() => readRoles(row.workspaceId)}>{t('لم تُقرأ أدوار مساحة العمل. بيانات الصف ما زالت هنا.', 'Workspace roles could not be read. Your row is still here.')}</SetupError></div>}
+        {result && <div className="mt-4 rounded-xl bg-(--standard-cream) p-3 text-base text-(--standard-shade)" role="status"><p>{resultWords(result)}</p>
+          {(result.status === 'member_added' || result.status === 'error') && <Link to="/settings/team" className="mt-2 inline-flex min-h-11 items-center font-bold text-(--standard-earth) underline">{t('فتح الفريق والصلاحيات', 'Open Team & Access')}</Link>}
           {result.invitationUrl && <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"><SetupField id={`invitation-link-${row.id}`} label={t('رابط الدعوة لاستخدام واحد', 'One-use invitation link')} dir="ltr" readOnly value={result.invitationUrl} />
-            <button type="button" className={setupSecondaryButtonClass} onClick={() => { void navigator.clipboard.writeText(result.invitationUrl!).then(() => { setCopied(row.id); setError(''); }).catch(() => { setCopied(''); setError(t('لم يُنسخ الرابط. حدده من الحقل وانسخه يدوياً.', 'The link was not copied. Select it in the field and copy it manually.')); }); }}><Copy size={20} aria-hidden="true" />{copied === row.id ? t('تم النسخ', 'Copied') : t('نسخ الرابط', 'Copy link')}</button>
+            <Button tone="secondary" icon={copied === row.id ? <Check size={20} aria-hidden /> : <Copy size={20} aria-hidden />} onClick={() => copy(row.id, result.invitationUrl!)}>{copied === row.id ? t('تم النسخ', 'Copied') : t('نسخ الرابط', 'Copy link')}</Button>
           </div>}
         </div>}
       </article>;
     })}</div>
-    <div className="mt-5 flex flex-wrap gap-3"><button type="button" className={setupQuietButtonClass} disabled={busy} onClick={() => setRows((current) => [...current, emptyRow()])}><Plus size={20} aria-hidden="true" />{t('إضافة شخص آخر', 'Add another person')}</button>
-      <Button variant="secondary" className="min-h-11 border-[rgba(107,66,38,0.30)] text-base text-[#6B4226] shadow-none" disabled={busy || !complete || needsMemberPermission} onClick={() => void inviteAll()}>{busy ? <LoaderCircle size={20} className="animate-spin" aria-hidden="true" /> : <Send size={20} aria-hidden="true" />}{busy ? t('جارٍ إرسال الدعوات…', 'Sending invitations…') : t('حفظ الأعضاء وإرسال الدعوات', 'Save members and send invitations')}</Button>
+    <div className="mt-5 flex flex-wrap gap-3"><Button tone="quiet" icon={<Plus size={20} aria-hidden />} disabled={busy} onClick={() => setRows((current) => [...current, emptyRow()])}>{t('إضافة شخص آخر', 'Add another person')}</Button>
+      <Button tone="secondary" icon={<Send size={20} aria-hidden />} busy={busy} disabled={busy || !complete || needsMemberPermission || rolesPending} disabledReason={sendReason} onClick={async () => { await inviteAll(); }}>{t('حفظ الأعضاء وإرسال الدعوات', 'Save members and send invitations')}</Button>
     </div>
-    {!complete && <p className="mt-2 text-sm text-[#6B4226]">{t('أكمل الاسم والبريد ومساحة العمل والدور في صف جديد أو صف فشلت دعوته.', 'Complete the name, email, workspace and role in a new row or a row whose invitation failed.')}</p>}
-    {needsMemberPermission && <p className="mt-2 text-sm text-[#6B4226]">{t('تحتاج صلاحية إدارة الأعضاء في كل مساحة عمل مختارة.', 'You need member management permission in every selected workspace.')}</p>}
   </section>;
+}
+
+export default function InviteTeamCard(props: Parameters<typeof InviteEditor>[0]) {
+  const uid = useAppStore((state) => state.authUid);
+  return <InviteEditor key={uid ?? 'signed-out'} {...props} />;
 }

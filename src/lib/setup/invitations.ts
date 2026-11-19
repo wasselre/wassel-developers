@@ -26,7 +26,7 @@ export interface SetupInvitationMembership {
 }
 
 export interface SetupInvitationServices {
-  savePerson: (user: User) => { ok: boolean; reason?: string };
+  savePerson: (user: User) => { ok: boolean; reason?: string; persisted?: Promise<boolean> };
   saveMember: (workspaceId: string, userId: string, roleIds: string[], membership?: Omit<SetupInvitationMembership, 'role_ids'>) => Promise<unknown>;
   member: (workspaceId: string, userId: string) => Promise<SetupInvitationMembership | null>;
   confirmPerson: (id: string, email: string) => Promise<string | null>;
@@ -72,6 +72,8 @@ export function setupInvitationMissing(draft: SetupInvitationDraft): string | nu
 
 export async function inviteSetupMember(draft: SetupInvitationDraft, services: SetupInvitationServices = liveServices): Promise<SetupInvitationResult> {
   const state = useAppStore.getState();
+  const author = state.authUid, actorId = state.currentUserId;
+  const sameActor = () => useAppStore.getState().authUid === author && useAppStore.getState().currentUserId === actorId;
   const email = draft.email.trim().toLowerCase();
   const missing = setupInvitationMissing(draft);
   if (missing) return { status: 'error', error: missing };
@@ -80,11 +82,12 @@ export async function inviteSetupMember(draft: SetupInvitationDraft, services: S
     if (existingPerson) {
       if (existingPerson.is_active === false) return { status: 'error', error: 'member_inactive' };
       const membership = await services.member(draft.workspaceId, existingPerson.id);
+      if (!sameActor()) return { status: 'error', error: 'actor_changed' };
       if (membership?.status === 'removed') return { status: 'error', error: 'member_removed' };
       await services.saveMember(draft.workspaceId, existingPerson.id, [...new Set([...(membership?.role_ids ?? []), draft.roleId])], membership ? {
         team_id: membership.team_id, status: membership.status,
       } : undefined);
-      return { status: 'member_added' };
+      return sameActor() ? { status: 'member_added' } : { status: 'error', error: 'actor_changed' };
     }
     const profile = state.profiles.find((candidate) => !candidate.is_admin);
     if (!profile) return { status: 'error', error: 'missing_profile' };
@@ -97,10 +100,15 @@ export async function inviteSetupMember(draft: SetupInvitationDraft, services: S
     };
     const saved = services.savePerson(user);
     if (!saved.ok) return { status: 'error', error: saved.reason ?? 'person_not_saved' };
+    if (saved.persisted && !await saved.persisted) return { status: 'error', error: 'person_not_saved' };
+    if (!sameActor()) return { status: 'error', error: 'actor_changed' };
     await services.saveMember(draft.workspaceId, user.id, [draft.roleId]);
+    if (!sameActor()) return { status: 'error', error: 'actor_changed' };
     const persistenceError = await services.confirmPerson(user.id, email);
+    if (!sameActor()) return { status: 'error', error: 'actor_changed' };
     if (persistenceError) return { status: 'error', error: persistenceError };
     const result = await services.invite(email);
+    if (!sameActor()) return { status: 'error', error: 'actor_changed' };
     if (result.error) return { status: 'error', error: result.error };
     if (result.authUid) services.applyAuthUid(user.id, result.authUid);
     if (result.emailed) return { status: 'emailed' };

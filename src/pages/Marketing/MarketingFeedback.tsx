@@ -21,7 +21,7 @@ export function marketingBrandDraft(value: unknown, version: number): BrandSetti
     goals: list(row.goals).flatMap((x) => { const goal = POST_GOALS.find((g) => g.key === x.key); return goal ? [{ key: goal.key, on: x.on !== false, label_ar: text(x.label_ar), label_en: text(x.label_en), brief_en: text(x.brief_en) }] : []; }), version };
 }
 
-export const marketingDenied = (reason: unknown) => /(?:permission_required|permission denied|not_authorized|forbidden|42501)/i.test(String((reason as { code?: unknown })?.code ?? '') + ' ' + String((reason as { message?: unknown })?.message ?? ''));
+export const marketingDenied = (reason: unknown) => /(?:permission[ _]required|permission denied|not[ _]authori[sz]ed|forbidden|access[ _]denied|42501)/i.test(String((reason as { code?: unknown })?.code ?? '') + ' ' + String((reason as { message?: unknown })?.message ?? ''));
 export function marketingFailure(ar: boolean, save = false) {
   return ar ? (save ? 'لم يكتمل الإجراء. بياناتك ما زالت هنا؛ حاول مرة أخرى.' : 'لم تُقرأ البيانات. ما قرأته سابقاً ما زال هنا؛ حاول مرة أخرى.')
     : (save ? 'The action did not finish. Your entries are still here; try again.' : 'The data could not be read. Previously read data is still here; try again.');

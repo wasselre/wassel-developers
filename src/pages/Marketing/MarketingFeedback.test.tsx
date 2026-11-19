@@ -1,7 +1,7 @@
 import { CUSTOMER_COLORS } from '@/lib/companyProfile/format';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { marketingBrandDraft, useMarketingAction, useMarketingApi, useMarketingDraft, useMarketingRead, useMarketingSettings } from './MarketingFeedback';
+import { marketingBrandDraft, marketingDenied, useMarketingAction, useMarketingApi, useMarketingDraft, useMarketingRead, useMarketingSettings } from './MarketingFeedback';
 import { draftStorageKey } from '@/components/ui/standard/drafts';
 const actor = vi.hoisted(() => ({ authUid: 'actor-one' as string | null, language: 'en', addToast: vi.fn() }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: Object.assign((select: (state: typeof actor) => unknown) => select(actor), { getState: () => actor }) }));
@@ -14,6 +14,8 @@ afterEach(() => { if (renderer) act(() => renderer!.unmount()); renderer = undef
 const mount = async (element: JSX.Element) => { await act(async () => { renderer = create(element); }); };
 
 describe('Marketing read and actor outcomes', () => {
+  it.each(['Workspace permission required.', 'Permission required: designer', 'permission_required', '42501 permission denied'])('recognizes the existing server refusal shape: %s', (message) => { expect(marketingDenied(new Error(message))).toBe(true); });
+
   it('retains acknowledged data on a failed refresh, retry waits and a newer read wins', async () => {
     const second = deferred<string>(), third = deferred<string>();
     const read = vi.fn<() => Promise<string>>().mockResolvedValueOnce('acknowledged').mockRejectedValueOnce(new Error('raw secret-like provider failure')).mockImplementationOnce(() => second.promise).mockImplementationOnce(() => third.promise);

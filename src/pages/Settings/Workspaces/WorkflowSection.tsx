@@ -5,6 +5,9 @@ import { scopeRank } from '@/lib/access/types';
 import { Button, Empty, Field, Panel, inputClass, nameOf, useIsAr, type SectionProps } from './ui';
 import SalesNextActions from './SalesNextActions';
 import SalesProcessCanvas from './SalesProcessCanvas';
+import { WsSelect } from './WorkspaceStandard';
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
+import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 
 type TaskDraft = Omit<TaskType, 'id'> & { id: string | null };
 const newTask = (): TaskDraft => ({ id: null, key: '', name_en: '', name_ar: '', kind: 'work', duration_value: 1, duration_unit: 'days', active: true, sort: 0, role_ids: [] });
@@ -27,7 +30,7 @@ export default function WorkflowSection(props: SectionProps) {
         <div role="radiogroup" aria-label={isAr ? 'طريقة العرض' : 'View'} className="inline-flex border border-sand rounded-xl overflow-hidden bg-white">
           {views.map(([v, label, icon]) => (
             <button key={String(v)} type="button" role="radio" aria-checked={list === v} onClick={() => setList(v)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-semibold ${list === v ? 'bg-chocolate text-white' : 'text-charcoal/70 hover:bg-sand/20'}`}>{icon}{label}</button>
+              className={`inline-flex items-center gap-1.5 min-h-11 sm:min-h-10 px-3 py-1.5 text-sm font-semibold ${list === v ? 'bg-chocolate text-white' : 'text-charcoal/70 hover:bg-sand/20'}`}>{icon}{label}</button>
           ))}
         </div>
       </div>
@@ -59,6 +62,7 @@ function WorkflowLists({ config, save, busy }: SectionProps) {
 
 function TaskTypes({ config, save, busy, canManage, isAr, outcomeTypes, onOutcomes }: SectionProps & { canManage: boolean; isAr: boolean; outcomeTypes: string[]; onOutcomes: (key: string) => void }) {
   const [draft, setDraft] = useState<TaskDraft | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<TaskType | null>(null);
   const kindLabel = (k: TaskKind) => (k === 'work' ? (isAr ? 'عمل' : 'Work') : (isAr ? 'اعتماد' : 'Approval'));
   const submit = async () => {
     if (!draft) return;
@@ -76,7 +80,7 @@ function TaskTypes({ config, save, busy, canManage, isAr, outcomeTypes, onOutcom
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-charcoal">{nameOf(isAr, t)} {!t.active && <span className="text-xs text-charcoal/40">({isAr ? 'متوقف' : 'inactive'})</span>}</p>
                 <p className="text-xs text-charcoal/45">
-                  <span className={t.kind === 'approval' ? 'text-indigo-600 font-semibold' : 'text-copper font-semibold'}>{kindLabel(t.kind)}</span>
+                  <span className={t.kind === 'approval' ? 'text-(--standard-shade) font-semibold' : 'text-(--standard-earth) font-semibold'}>{kindLabel(t.kind)}</span>
                   {' · '}{t.duration_value} {t.duration_unit === 'days' ? (isAr ? 'يوم' : 'day(s)') : (isAr ? 'ساعة' : 'hour(s)')}
                   {' · '}{t.role_ids.map((id) => nameOf(isAr, config.roles.find((r) => r.id === id))).join('، ') || (isAr ? 'بدون دور مسؤول' : 'no responsible role')}
                 </p>
@@ -84,27 +88,34 @@ function TaskTypes({ config, save, busy, canManage, isAr, outcomeTypes, onOutcom
               {(canManage || outcomeTypes.includes(t.key)) && <div className="flex gap-2">
                 {outcomeTypes.includes(t.key) && <Button tone="secondary" onClick={() => onOutcomes(t.key)}><ListChecks size={15} />{isAr ? 'النتائج' : 'Outcomes'}</Button>}
                 {canManage && <Button tone="secondary" onClick={() => setDraft({ ...t })}>{isAr ? 'تعديل' : 'Edit'}</Button>}
-                {canManage && <Button tone="danger" disabled={busy} label={isAr ? 'حذف' : 'Delete'} onClick={() => { if (window.confirm(isAr ? 'حذف نوع المهمة؟' : 'Delete this task type?')) void save('task_type_delete', { id: t.id }); }}><Trash2 size={15} /></Button>}
+                {canManage && <Button tone="danger" disabled={busy} label={isAr ? 'حذف' : 'Delete'} onClick={() => setPendingDelete(t)}><Trash2 size={15} /></Button>}
               </div>}
             </li>
           ))}
         </ul>
       )}
+      <ConfirmAction open={pendingDelete !== null} onClose={() => setPendingDelete(null)}
+        title={isAr ? 'حذف نوع المهمة' : 'Delete task type'}
+        consequence={isAr ? 'سيُحذف نوع المهمة. لا يمكن التراجع عن هذا الحذف.' : 'This task type will be deleted. This deletion cannot be undone.'}
+        actionLabel={isAr ? 'حذف نوع المهمة' : 'Delete task type'}
+        typeToConfirm={pendingDelete ? nameOf(isAr, pendingDelete) : undefined}
+        onConfirm={async () => {
+          if (!pendingDelete) return;
+          if (!await save('task_type_delete', { id: pendingDelete.id })) {
+            throw new UserFacingError(isAr ? 'لم يُحذف نوع المهمة. حاول مرة أخرى.' : 'The task type was not deleted. Try again.');
+          }
+        }} />
       {draft && (
         <div className="border-t border-sand/40 mt-3 pt-4 grid sm:grid-cols-3 gap-3 items-end">
           <Field label={isAr ? 'الاسم بالإنجليزية' : 'Name (English)'}><input className={inputClass} value={draft.name_en} onChange={(e) => setDraft({ ...draft, name_en: e.target.value })} /></Field>
           <Field label={isAr ? 'الاسم بالعربية' : 'Name (Arabic)'}><input className={inputClass} dir="rtl" value={draft.name_ar} onChange={(e) => setDraft({ ...draft, name_ar: e.target.value })} /></Field>
-          <Field label={isAr ? 'النوع' : 'Kind'}>
-            <select className={inputClass} value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as TaskKind })}>
+          <WsSelect label={isAr ? 'النوع' : 'Kind'} value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as TaskKind })}>
               <option value="work">{kindLabel('work')}</option><option value="approval">{kindLabel('approval')}</option>
-            </select>
-          </Field>
+            </WsSelect>
           <Field label={isAr ? 'المدة' : 'Duration'}><input type="number" min={0.25} step={0.25} max={60} className={inputClass} value={draft.duration_value} onChange={(e) => setDraft({ ...draft, duration_value: Number(e.target.value) })} /></Field>
-          <Field label={isAr ? 'الوحدة' : 'Unit'}>
-            <select className={inputClass} value={draft.duration_unit} onChange={(e) => setDraft({ ...draft, duration_unit: e.target.value as DurationUnit })}>
+          <WsSelect label={isAr ? 'الوحدة' : 'Unit'} value={draft.duration_unit} onChange={(e) => setDraft({ ...draft, duration_unit: e.target.value as DurationUnit })}>
               <option value="days">{isAr ? 'أيام عمل' : 'Working days'}</option><option value="hours">{isAr ? 'ساعات' : 'Hours'}</option>
-            </select>
-          </Field>
+            </WsSelect>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.active} onChange={(e) => setDraft({ ...draft, active: e.target.checked })} />{isAr ? 'مفعل' : 'Active'}</label>
           <div className="sm:col-span-3">
             <p className="text-xs font-semibold text-charcoal/70 mb-1.5">{isAr ? 'الأدوار المسؤولة' : 'Responsible roles'}</p>
@@ -132,6 +143,7 @@ const emptyStep = (taskTypeId: string): WorkflowStep => ({ task_type_id: taskTyp
 function Workflows({ config, save, busy, canManage, isAr }: SectionProps & { canManage: boolean; isAr: boolean }) {
   const [selected, setSelected] = useState<string>(config.workflows.find((w) => w.is_default)?.id ?? config.workflows[0]?.id ?? 'new');
   const [draft, setDraft] = useState<Workflow | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<Workflow | null>(null);
   useEffect(() => {
     const wf = config.workflows.find((w) => w.id === selected);
     setDraft(wf ? structuredClone(wf) : config.task_types.length ? { id: '', key: '', name_en: '', name_ar: '', is_default: !config.workflows.length, applies_to: [], steps: [] } : null);
@@ -155,10 +167,10 @@ function Workflows({ config, save, busy, canManage, isAr }: SectionProps & { can
     <Panel title={isAr ? 'مسارات العمل' : 'Workflows'}
       hint={isAr ? 'كل خطوة تحدد من ينفذها وكيف تُسند. المحتوى الجاري يحتفظ بمهامه؛ التعديل يطبق على الجديد فقط.' : 'Each step sets who does it and how it is handed out. Work in progress keeps its tasks; edits apply to new items only.'}
       actions={<div className="flex gap-2">
-        <select aria-label={isAr ? 'اختر المسار' : 'Choose workflow'} className={inputClass} value={selected} onChange={(e) => setSelected(e.target.value)}>
+        <WsSelect label={isAr ? 'اختر المسار' : 'Choose workflow'} value={selected} onChange={(e) => setSelected(e.target.value)} hideLabel>
           {config.workflows.map((w) => <option key={w.id} value={w.id}>{nameOf(isAr, w)}{w.is_default ? ` (${isAr ? 'افتراضي' : 'default'})` : ''}</option>)}
           {canManage && <option value="new">{isAr ? '+ مسار جديد' : '+ New workflow'}</option>}
-        </select>
+        </WsSelect>
       </div>}>
       <div className="grid sm:grid-cols-3 gap-3 mb-4 items-end">
         <Field label={isAr ? 'الاسم بالإنجليزية' : 'Name (English)'}><input className={inputClass} value={draft.name_en} disabled={!canManage} onChange={(e) => setDraft({ ...draft, name_en: e.target.value })} /></Field>
@@ -173,9 +185,9 @@ function Workflows({ config, save, busy, canManage, isAr }: SectionProps & { can
             <li key={i} className={`border rounded-xl p-3 ${s.enabled ? 'border-sand' : 'border-dashed border-sand/70 bg-sand/10'}`}>
               <div className="flex flex-wrap items-center gap-2 mb-2">
                 <span className="w-6 h-6 rounded-full bg-chocolate text-white text-xs font-bold flex items-center justify-center">{i + 1}</span>
-                <select aria-label={isAr ? 'نوع المهمة' : 'Task type'} className={`${inputClass} !w-auto`} value={s.task_type_id} disabled={!canManage} onChange={(e) => setStep(i, { task_type_id: e.target.value })}>
+                <WsSelect label={isAr ? 'نوع المهمة' : 'Task type'} value={s.task_type_id} disabled={!canManage} onChange={(e) => setStep(i, { task_type_id: e.target.value })} hideLabel>
                   {config.task_types.map((t) => <option key={t.id} value={t.id}>{nameOf(isAr, t)}</option>)}
-                </select>
+                </WsSelect>
                 <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={s.enabled} disabled={!canManage} onChange={(e) => setStep(i, { enabled: e.target.checked })} />{optional ? (isAr ? 'مفعلة' : 'On') : (isAr ? 'مفعلة' : 'Enabled')}</label>
                 {canManage && <span className="ms-auto flex gap-1">
                   <Button tone="secondary" disabled={i === 0} label={isAr ? 'أعلى' : 'Move up'} onClick={() => move(i, -1)}><ArrowUp size={14} /></Button>
@@ -184,24 +196,18 @@ function Workflows({ config, save, busy, canManage, isAr }: SectionProps & { can
                 </span>}
               </div>
               <div className="grid sm:grid-cols-4 gap-2">
-                <Field label={isAr ? 'المسؤول' : 'Responsible role'}>
-                  <select className={inputClass} value={s.responsible_role_id ?? ''} disabled={!canManage} onChange={(e) => setStep(i, { responsible_role_id: e.target.value || null })}>
+                <WsSelect label={isAr ? 'المسؤول' : 'Responsible role'} value={s.responsible_role_id ?? ''} disabled={!canManage} onChange={(e) => setStep(i, { responsible_role_id: e.target.value || null })}>
                     <option value="">{isAr ? 'حسب نوع المهمة' : 'From task type'}</option>
                     {config.roles.map((r) => <option key={r.id} value={r.id}>{nameOf(isAr, r)}</option>)}
-                  </select>
-                </Field>
-                <Field label={isAr ? 'الإسناد' : 'Assignment'}>
-                  <select className={inputClass} value={s.assignment} disabled={!canManage} onChange={(e) => setStep(i, { assignment: e.target.value as Assignment })}>
+                  </WsSelect>
+                <WsSelect label={isAr ? 'الإسناد' : 'Assignment'} value={s.assignment} disabled={!canManage} onChange={(e) => setStep(i, { assignment: e.target.value as Assignment })}>
                     {(Object.keys(assignLabel) as Assignment[]).map((a) => <option key={a} value={a}>{assignLabel[a]}</option>)}
-                  </select>
-                </Field>
+                  </WsSelect>
                 {s.assignment === 'specific' ? (
-                  <Field label={isAr ? 'الشخص' : 'Person'}>
-                    <select className={inputClass} value={s.specific_user_id ?? ''} disabled={!canManage} onChange={(e) => setStep(i, { specific_user_id: e.target.value || null })}>
+                  <WsSelect label={isAr ? 'الشخص' : 'Person'} value={s.specific_user_id ?? ''} disabled={!canManage} onChange={(e) => setStep(i, { specific_user_id: e.target.value || null })}>
                       <option value="">{isAr ? 'اختر…' : 'Choose…'}</option>
                       {people.map((m) => <option key={m.user_id} value={m.user_id}>{nameOf(isAr, m)}</option>)}
-                    </select>
-                  </Field>
+                    </WsSelect>
                 ) : (
                   <Field label={isAr ? 'المدة (اتركها للافتراضي)' : 'Duration (blank = default)'}>
                     <input type="number" min={0.25} step={0.25} className={inputClass} placeholder={tt ? `${tt.duration_value} ${tt.duration_unit}` : ''} value={s.duration_value ?? ''} disabled={!canManage}
@@ -209,12 +215,10 @@ function Workflows({ config, save, busy, canManage, isAr }: SectionProps & { can
                   </Field>
                 )}
                 {tt?.kind === 'approval' ? (
-                  <Field label={isAr ? '«طلب تعديل» يعيد إلى' : '"Request changes" returns to'}>
-                    <select className={inputClass} value={s.return_to_position ?? ''} disabled={!canManage} onChange={(e) => setStep(i, { return_to_position: e.target.value ? Number(e.target.value) : null })}>
+                  <WsSelect label={isAr ? '«طلب تعديل» يعيد إلى' : '"Request changes" returns to'} value={s.return_to_position ?? ''} disabled={!canManage} onChange={(e) => setStep(i, { return_to_position: e.target.value ? Number(e.target.value) : null })}>
                       <option value="">{isAr ? 'خطوة العمل السابقة' : 'Previous work step'}</option>
                       {draft.steps.slice(0, i).map((p, j) => <option key={j} value={j + 1}>{j + 1}. {nameOf(isAr, config.task_types.find((t) => t.id === p.task_type_id))}</option>)}
-                    </select>
-                  </Field>
+                    </WsSelect>
                 ) : <div />}
               </div>
             </li>
@@ -225,11 +229,23 @@ function Workflows({ config, save, busy, canManage, isAr }: SectionProps & { can
         <div className="flex justify-between gap-2 mt-4">
           <Button tone="secondary" onClick={() => setDraft({ ...draft, steps: [...draft.steps, emptyStep(config.task_types[0]!.id)] })}><Plus size={15} />{isAr ? 'إضافة خطوة' : 'Add step'}</Button>
           <div className="flex gap-2">
-            {draft.id && <Button tone="danger" disabled={busy} onClick={() => { if (window.confirm(isAr ? 'حذف المسار؟' : 'Delete this workflow?')) void save('workflow_delete', { id: draft.id }).then((ok) => ok && setSelected(config.workflows.find((w) => w.id !== draft.id)?.id ?? 'new')); }}><Trash2 size={15} /></Button>}
+            {draft.id && <Button tone="danger" disabled={busy} label={isAr ? 'حذف المسار' : 'Delete workflow'} onClick={() => setPendingDelete(draft)}><Trash2 size={15} /></Button>}
             <Button disabled={busy || !draft.name_en.trim() || !draft.steps.length} onClick={() => void submit()}><Save size={15} />{isAr ? 'حفظ المسار' : 'Save workflow'}</Button>
           </div>
         </div>
       )}
+      <ConfirmAction open={pendingDelete !== null} onClose={() => setPendingDelete(null)}
+        title={isAr ? 'حذف المسار' : 'Delete workflow'}
+        consequence={isAr ? 'سيُحذف مسار العمل. لا يمكن التراجع عن هذا الحذف.' : 'This workflow will be deleted. This deletion cannot be undone.'}
+        actionLabel={isAr ? 'حذف المسار' : 'Delete workflow'}
+        typeToConfirm={pendingDelete ? nameOf(isAr, pendingDelete) : undefined}
+        onConfirm={async () => {
+          if (!pendingDelete) return;
+          if (!await save('workflow_delete', { id: pendingDelete.id })) {
+            throw new UserFacingError(isAr ? 'لم يُحذف المسار. حاول مرة أخرى.' : 'The workflow was not deleted. Try again.');
+          }
+          setSelected(config.workflows.find((w) => w.id !== pendingDelete.id)?.id ?? 'new');
+        }} />
     </Panel>
   );
 }

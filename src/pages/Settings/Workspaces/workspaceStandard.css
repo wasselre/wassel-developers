@@ -1,0 +1,57 @@
+/* Workspace Settings adapters (WorkspaceStandard.tsx): layout only; the kit draws the controls. */
+.ws-standard-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.ws-standard-field--inline {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+.ws-standard-field__label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--standard-quiet);
+}
+.ws-standard-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--standard-tap-computer);
+  min-height: var(--standard-tap-computer);
+  border-radius: 12px;
+  border: 1px solid var(--standard-sand);
+  background: var(--standard-white);
+  cursor: pointer;
+}
+.ws-standard-clear:disabled { cursor: not-allowed; opacity: 0.5; }
+.ws-standard-clear svg { width: 16px; height: 16px; }
+.ws-standard-clear:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
+@media (max-width: 640px) {
+  .ws-standard-clear { min-width: var(--standard-tap-phone); min-height: var(--standard-tap-phone); }
+}
+
+/* Raw controls inside Workspace Settings: at least 40px on a computer and 44px on a phone. Diagram nodes and their
+   handles keep their drawing geometry; a company's own document preview (data-company-preview) keeps its look. */
+.settings-std :where(button, [role="button"], input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), textarea):not(.react-flow__node *):not(.react-flow__handle):not([data-company-preview] *) {
+  min-height: var(--standard-tap-computer);
+}
+.settings-std :where(button, [role="button"]):not(.react-flow__node *):not(.react-flow__handle):not([data-company-preview] *) {
+  min-width: var(--standard-tap-computer);
+}
+.settings-std .react-flow__controls-button {
+  width: var(--standard-tap-computer);
+  height: var(--standard-tap-computer);
+}
+@media (max-width: 767px) {
+  .settings-std :where(button, [role="button"], input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), textarea):not(.react-flow__node *):not(.react-flow__handle):not([data-company-preview] *) {
+    min-height: var(--standard-tap-phone);
+  }
+  .settings-std :where(button, [role="button"]):not(.react-flow__node *):not(.react-flow__handle):not([data-company-preview] *) {
+    min-width: var(--standard-tap-phone);
+  }
+  .settings-std .react-flow__controls-button {
+    width: var(--standard-tap-phone);
+    height: var(--standard-tap-phone);
+  }
+}

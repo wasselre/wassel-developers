@@ -19,6 +19,7 @@ import { dutyLabel } from '@/lib/levelZero/duties';
 import { dayShort } from '@/lib/levelZero/schedules';
 import { Button, Empty, Field, Panel, inputClass, nameOf, useIsAr } from './ui';
 import { DaysPicker, DutyChips } from './SchedulePanels';
+import { WsSelect, WsTime } from './WorkspaceStandard';
 
 type Save = (action: CoverageAction, payload: Record<string, unknown>) => Promise<boolean>;
 // The owner's examples, shown under each rule (arrival weekday 0 = Sunday, time).
@@ -34,7 +35,7 @@ export default function ServiceRulesPanel({ cov, roles, can, busy, save }: { cov
   const [edit, setEdit] = useState<(ServiceRule & { note?: string }) | null>(null);
   const roleName = (key: string) => nameOf(isAr, roles.find((r) => r.key === key)) || key;
   const tz = cov.settings.timezone;
-  const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString(isAr ? 'ar-SA' : 'en-GB', { timeZone: tz, dateStyle: 'short', timeStyle: 'short' }) : '');
+  const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB', { timeZone: tz, dateStyle: 'short', timeStyle: 'short' }) : '');
   return (
     <Panel title={isAr ? 'قواعد الخدمة' : 'Service rules'}
       hint={isAr ? 'المعايير على الرقم والقنوات الرسمية فقط (الأرقام الشخصية مستثناة). منها تُحسب المهل وتُقاس لوحة المستوى صفر؛ تعديلها يغيّر المواعيد دون أي تغيير في البرنامج. كل حفظ يُسجَّل كنسخة.'
@@ -119,8 +120,8 @@ function RuleEditor({ rule, busy, onChange, onCancel, onSave }: {
           <div key={i} className="border border-sand/40 rounded-xl p-2 grid gap-2">
             <DaysPicker days={h.days} label={isAr ? 'الأيام' : 'Days'} onChange={(days) => setHours(i, { days })} />
             <div className="flex flex-wrap items-end gap-2">
-              <Field label={isAr ? 'من' : 'From'}><input type="time" className={inputClass} value={h.start} onChange={(e) => setHours(i, { start: e.target.value })} /></Field>
-              <Field label={isAr ? 'إلى' : 'To'}><input type="time" className={inputClass} value={h.end === '24:00' ? '00:00' : h.end} onChange={(e) => setHours(i, { end: e.target.value === '00:00' ? '24:00' : e.target.value })} /></Field>
+              <WsTime label={isAr ? 'من' : 'From'} value={h.start} onChange={(e) => setHours(i, { start: e.target.value })}  />
+              <WsTime label={isAr ? 'إلى' : 'To'} value={h.end === '24:00' ? '00:00' : h.end} onChange={(e) => setHours(i, { end: e.target.value === '00:00' ? '24:00' : e.target.value })}  />
               <Button tone="danger" label={isAr ? 'إزالة' : 'Remove'} onClick={() => set({ hours: rule.hours.filter((_, j) => j !== i) })}><Trash2 size={15} /></Button>
             </div>
           </div>
@@ -130,31 +131,25 @@ function RuleEditor({ rule, busy, onChange, onCancel, onSave }: {
       <div className="grid sm:grid-cols-3 gap-3">
         {rule.what !== 'inbound_call_answer' && <Field label={isAr ? 'المهلة (دقيقة)' : 'Within (minutes)'}><input type="number" min={1} max={1440} className={inputClass} value={rule.target_minutes ?? ''} onChange={(e) => set({ target_minutes: e.target.value === '' ? null : Number(e.target.value) })} /></Field>}
         <Field label={isAr ? 'النسبة المستهدفة (٪)' : 'Target (%)'}><input type="number" min={1} max={100} className={inputClass} value={rule.target_pct} onChange={(e) => set({ target_pct: Number(e.target.value) })} /></Field>
-        <Field label={isAr ? 'المسؤول: من يتولى المهمة' : 'Responsible: whoever holds the duty'}>
-          <select className={inputClass} value={ruleDuty(rule)} onChange={(e) => set({ responsible: `duty:${e.target.value}` })}>
+        <WsSelect label={isAr ? 'المسؤول: من يتولى المهمة' : 'Responsible: whoever holds the duty'} value={ruleDuty(rule)} onChange={(e) => set({ responsible: `duty:${e.target.value}` })}>
             {RESPONSIBLE_DUTIES.map((d) => <option key={d} value={d}>{dutyLabel(d, isAr)}</option>)}
-          </select>
-        </Field>
+          </WsSelect>
       </div>
       <p className="text-xs text-charcoal/60">{isAr ? 'العمل يذهب لمالك العميل إن كان يتولى المهمة في ذلك الوقت، وإلا لمن يتولاها وعمله المفتوح أقل. التأخير يُحتسب على من يتولاها وقت انتهاء المهلة.'
         : 'Work goes to the client’s owner when they hold the duty at that moment, else to the holder with the least open work. A miss counts against whoever held the duty when the deadline passed.'}
-        {!rule.responsible.startsWith('duty:') && <span className="text-amber-800">{isAr ? ' (القاعدة محفوظة بقيمة قديمة؛ اختر المهمة واحفظ.)' : ' (Saved with an older value; choose the duty and save.)'}</span>}</p>
+        {!rule.responsible.startsWith('duty:') && <span className="font-semibold text-(--standard-earth)">{isAr ? ' (القاعدة محفوظة بقيمة قديمة؛ اختر المهمة واحفظ.)' : ' (Saved with an older value; choose the duty and save.)'}</span>}</p>
       {rule.what === 'new_lead_first_call' && <MarkersEditor value={leadMarkers(rule)} onChange={(lead_markers) => set({ lead_markers })} />}
-      {CLOCK_OPTIONS[rule.what].length > 1 && <Field label={isAr ? 'تبدأ المهلة عند' : 'The clock starts when'}>
-        <select className={inputClass} value={rule.clock_start} onChange={(e) => set({ clock_start: e.target.value as ServiceRule['clock_start'] })}>
+      {CLOCK_OPTIONS[rule.what].length > 1 && <WsSelect label={isAr ? 'تبدأ المهلة عند' : 'The clock starts when'} value={rule.clock_start} onChange={(e) => set({ clock_start: e.target.value as ServiceRule['clock_start'] })}>
           {CLOCK_OPTIONS[rule.what].map((c) => <option key={c} value={c}>{CLOCK_LABEL[c][isAr ? 1 : 0]}</option>)}
-        </select>
-      </Field>}
+        </WsSelect>}
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <Field label={isAr ? 'خارج الأوقات' : 'Outside the hours'}>
-          <select className={inputClass} value={out.mode} onChange={(e) => setOut({ mode: e.target.value as OutsideHandling['mode'], ...(e.target.value === 'window' ? { not_before: out.not_before ?? '12:00', due_by: out.due_by ?? '13:00' } : {}) })}>
+        <WsSelect label={isAr ? 'خارج الأوقات' : 'Outside the hours'} value={out.mode} onChange={(e) => setOut({ mode: e.target.value as OutsideHandling['mode'], ...(e.target.value === 'window' ? { not_before: out.not_before ?? '12:00', due_by: out.due_by ?? '13:00' } : {}) })}>
             {OUTSIDE_OPTIONS[rule.what].map((m) => <option key={m} value={m}>{OUTSIDE_LABEL[m][isAr ? 1 : 0]}</option>)}
-          </select>
-        </Field>
+          </WsSelect>
         {out.mode !== 'not_measured' && <Field label={isAr ? 'بعد الافتتاح (دقيقة)' : 'After opening (minutes)'}><input type="number" min={0} max={240} className={inputClass} value={out.after_open_minutes} onChange={(e) => setOut({ after_open_minutes: Number(e.target.value) })} /></Field>}
         {out.mode === 'window' && <>
-          <Field label={isAr ? 'ليس قبل' : 'Not before'}><input type="time" className={inputClass} value={out.not_before ?? ''} onChange={(e) => setOut({ not_before: e.target.value })} /></Field>
-          <Field label={isAr ? 'تُستحق قبل' : 'Due by'}><input type="time" className={inputClass} value={out.due_by ?? ''} onChange={(e) => setOut({ due_by: e.target.value })} /></Field>
+          <WsTime label={isAr ? 'ليس قبل' : 'Not before'} value={out.not_before ?? ''} onChange={(e) => setOut({ not_before: e.target.value })}  />
+          <WsTime label={isAr ? 'تُستحق قبل' : 'Due by'} value={out.due_by ?? ''} onChange={(e) => setOut({ due_by: e.target.value })}  />
         </>}
       </div>
       {rule.channel === 'call' && <Field label={isAr ? 'الأرقام الرسمية (فارغ = كل خطوط الشركة)' : 'Official numbers (empty = every company line)'}>
@@ -171,7 +166,7 @@ function RuleEditor({ rule, busy, onChange, onCancel, onSave }: {
       )}
       {EXAMPLES[rule.what].length > 0 && <p className="text-xs text-charcoal/60" dir={isAr ? 'rtl' : 'ltr'}>{EXAMPLES[rule.what].map(([d, t]) => previewLine(rule, d, t, isAr, (x) => dayShort(x, isAr))).join(isAr ? '  ؛  ' : '  ·  ')}</p>}
       <Field label={isAr ? 'ملاحظة النسخة' : 'Version note'}><input className={inputClass} value={rule.note ?? ''} onChange={(e) => set({ note: e.target.value })} /></Field>
-      {problems.length > 0 && <p role="alert" className="text-xs text-red-700">{problems.join(' ')}</p>}
+      {problems.length > 0 && <p role="alert" className="text-xs text-(--standard-danger)">{problems.join(' ')}</p>}
       <div className="flex gap-2 justify-end">
         <Button tone="secondary" onClick={onCancel}>{isAr ? 'إلغاء' : 'Cancel'}</Button>
         <Button disabled={busy || problems.length > 0} onClick={onSave}><Save size={15} />{isAr ? 'حفظ القاعدة' : 'Save rule'}</Button>

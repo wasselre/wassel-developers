@@ -27,9 +27,12 @@ import { slugify, slugValid } from '@/lib/site/settings';
 import { Button, inputClass } from '@/pages/Settings/Workspaces/ui';
 import type { PreviewData, ProjectPage, WebsiteApi } from '@/lib/website/client';
 import { errorText, tFor } from '../parts';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { TextField } from '@/components/ui/standard/Field';
 import type { WebsiteHandle } from '../useWebsite';
-import { FieldEditor, type FieldContext } from './fields';
+import { Choose, FieldEditor, type FieldContext } from './fields';
 import MediaLibrary from './MediaLibrary';
+import './builder.css';
 import { renderPreview, type PreviewTarget } from './preview';
 import { icon as siteIcon } from '../../../../api/_lib/site/icons';
 
@@ -64,15 +67,15 @@ function SortRow({ block, selected, isAr, onSelect, onToggle, onCopy, onDelete, 
   return (
     <li ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }}
       className={`group flex items-center gap-1.5 rounded-xl border px-2 py-2 text-sm bg-white ${selected ? 'border-copper ring-2 ring-copper/20' : 'border-sand/70'} ${isDragging ? 'shadow-lg z-10 relative' : ''} ${block.hidden ? 'opacity-55' : ''}`}>
-      <button type="button" className="p-1 text-charcoal/40 cursor-grab active:cursor-grabbing touch-none" aria-label={t('اسحب لإعادة الترتيب', 'Drag to reorder')} {...attributes} {...listeners}><GripVertical size={15} /></button>
+      <button type="button" className="p-1 min-h-11 min-w-11 sm:min-h-10 sm:min-w-10 inline-flex items-center justify-center text-charcoal/40 cursor-grab active:cursor-grabbing touch-none" aria-label={t('اسحب لإعادة الترتيب', 'Drag to reorder')} {...attributes} {...listeners}><GripVertical size={15} /></button>
       <button type="button" onClick={onSelect} className="flex-1 min-w-0 flex items-center gap-2 text-start">
         <span className="w-7 h-7 rounded-lg bg-copper/10 text-copper grid place-items-center shrink-0" dangerouslySetInnerHTML={{ __html: siteIcon(spec.icon, 16) }} />
         <span className="min-w-0"><span className="block font-semibold truncate">{isAr ? spec.name.ar : spec.name.en}</span>{title && <span className="block text-[11px] text-charcoal/50 truncate">{title}</span>}</span>
       </button>
       {!disabled && <span className="flex opacity-60 group-hover:opacity-100">
-        <button type="button" className="p-1 rounded hover:bg-sand/30" aria-label={block.hidden ? t('إظهار', 'Show') : t('إخفاء', 'Hide')} onClick={onToggle}>{block.hidden ? <EyeOff size={14} /> : <Eye size={14} />}</button>
-        <button type="button" className="p-1 rounded hover:bg-sand/30" aria-label={t('نسخ', 'Duplicate')} onClick={onCopy}><Copy size={14} /></button>
-        <button type="button" className="p-1 rounded hover:bg-red-50 text-red-600" aria-label={t('حذف', 'Delete')} onClick={onDelete}><Trash2 size={14} /></button>
+        <button type="button" className="p-1 min-h-11 min-w-11 sm:min-h-10 sm:min-w-10 inline-flex items-center justify-center rounded hover:bg-sand/30" aria-label={block.hidden ? t('إظهار', 'Show') : t('إخفاء', 'Hide')} onClick={onToggle}>{block.hidden ? <EyeOff size={14} /> : <Eye size={14} />}</button>
+        <button type="button" className="p-1 min-h-11 min-w-11 sm:min-h-10 sm:min-w-10 inline-flex items-center justify-center rounded hover:bg-sand/30" aria-label={t('نسخ', 'Duplicate')} onClick={onCopy}><Copy size={14} /></button>
+        <button type="button" className="p-1 min-h-11 min-w-11 sm:min-h-10 sm:min-w-10 inline-flex items-center justify-center rounded hover:bg-brand-cream text-brand-earth" aria-label={t('حذف', 'Delete')} onClick={onDelete}><Trash2 size={14} /></button>
       </span>}
     </li>
   );
@@ -87,18 +90,12 @@ const GROUPS: Array<{ id: BlockSpec['group']; ar: string; en: string }> = [
 function AddBlock({ open, isAr, project, onClose, onAdd }: { open: boolean; isAr: boolean; project: boolean; onClose: () => void; onAdd: (type: BlockType) => void }) {
   const t = tFor(isAr);
   const [q, setQ] = useState('');
-  if (!open) return null;
   const types = (Object.keys(BLOCKS) as BlockType[]).filter((type) => (project ? true : BLOCKS[type].scope === 'any'));
   const match = (type: BlockType) => { const s = BLOCKS[type]; const text = `${s.name.ar} ${s.name.en} ${s.about.ar} ${s.about.en}`.toLowerCase(); return !q || text.includes(q.toLowerCase()); };
   return (
-    <div className="fixed inset-0 z-[70] bg-black/40 flex items-center justify-center p-4" role="dialog" aria-modal="true" onClick={onClose}>
-      <div className="bg-white rounded-2xl w-full max-w-3xl max-h-[85vh] overflow-hidden flex flex-col" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center gap-3 p-4 border-b border-sand/60">
-          <h2 className="font-bold text-chocolate flex-1">{t('أضف قسمًا', 'Add a section')}</h2>
-          <input className={`${inputClass} max-w-xs`} placeholder={t('ابحث…', 'Search…')} value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
-          <button type="button" className="p-2 rounded-lg hover:bg-sand/30" aria-label={t('إغلاق', 'Close')} onClick={onClose}><X size={18} /></button>
-        </div>
-        <div className="overflow-y-auto p-4 grid gap-5">
+    <Overlay open={open} onClose={onClose} title={t('أضف قسمًا', 'Add a section')} size="wide" phonePresentation="full-screen">
+      <div className="grid gap-4">
+        <input className={inputClass} aria-label={t('ابحث في الأقسام', 'Search sections')} placeholder={t('ابحث…', 'Search…')} value={q} onChange={(e) => setQ(e.target.value)} />
           {GROUPS.map((g) => {
             const list = types.filter((type) => BLOCKS[type].group === g.id && match(type));
             if (!list.length) return null;
@@ -111,9 +108,8 @@ function AddBlock({ open, isAr, project, onClose, onAdd }: { open: boolean; isAr
                 </button>;
               })}</div></section>;
           })}
-        </div>
       </div>
-    </div>
+    </Overlay>
   );
 }
 
@@ -236,7 +232,8 @@ export default function Builder({ api, site, target, isAr, onClose }: { api: Web
     setSelected(b.id); setPanel('edit'); setAdding(false);
   };
   const copy = (b: Block) => setBlocks((list) => { const i = list.findIndex((x) => x.id === b.id); const c = { ...structuredClone(b), id: newBlockId() }; return [...list.slice(0, i + 1), c, ...list.slice(i + 1)]; });
-  const remove = (b: Block) => { if (window.confirm(t('حذف هذا القسم؟ يمكنك التراجع.', 'Delete this section? You can undo.'))) { setBlocks((list) => list.filter((x) => x.id !== b.id)); if (selected === b.id) setSelected(null); } };
+  // The builder keeps an undo history, so a removed section comes back with Undo (P5): no confirmation dialog over the builder.
+  const remove = (b: Block) => { setBlocks((list) => list.filter((x) => x.id !== b.id)); if (selected === b.id) setSelected(null); };
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
   const onDragEnd = (e: DragEndEvent) => {
     if (!e.over || e.active.id === e.over.id) return;
@@ -246,8 +243,10 @@ export default function Builder({ api, site, target, isAr, onClose }: { api: Web
   // ---------------------------------------------------------------- saving
   const slugOk = isProject ? !!projectRow && slugValid(projectRow.slug) : !!meta && (FIXED.includes(meta.kind) || pageSlugValid(meta.slug));
   const save = useCallback(async () => {
-    if (!canEdit || !dirtyRef.current || conflict) return;
-    if (!slugOk) { setSaveState('dirty'); return; }
+    // Answers whether nothing is left unsaved, so Back never closes over an edit the server refused (W2).
+    if (!canEdit || !dirtyRef.current) return true;
+    if (conflict) return false;
+    if (!slugOk) { setSaveState('dirty'); return false; }
     dirtyRef.current = false;
     setSaveState('saving');
     try {
@@ -263,12 +262,14 @@ export default function Builder({ api, site, target, isAr, onClose }: { api: Web
       }
       setSaveState(dirtyRef.current ? 'dirty' : 'saved');
       void site.reload();
+      return true;
     } catch (e) {
       const text = errorText(isAr, e);
       if (String(e).includes('version_mismatch')) setConflict(true);
       dirtyRef.current = true;
       setSaveState('error');
       setError(text);
+      return false;
     }
   }, [api, blocks, canEdit, conflict, isAr, isProject, meta, projectRow, site, slugOk]);
   useEffect(() => {
@@ -341,16 +342,21 @@ export default function Builder({ api, site, target, isAr, onClose }: { api: Web
 
   // ---------------------------------------------------------------- publish from here
   const [publishing, setPublishing] = useState(false);
+  // P3: the optional release note is asked in the standard dialog, not window.prompt; Cancel publishes nothing.
+  const [publishAsk, setPublishAsk] = useState(false);
+  const [publishNote, setPublishNote] = useState('');
+  const [publishError, setPublishError] = useState('');
+  // The dialog stays open with its note until the release really exists; nothing is published over an unsaved edit (W5).
   const publish = async () => {
-    const note = window.prompt(t('ملاحظة قصيرة عن هذا النشر (اختياري)', 'A short note about this release (optional)'), '');
-    if (note === null) return;
-    setPublishing(true);
+    const note = publishNote.trim();
+    setPublishing(true); setPublishError('');
     try {
-      await save();
+      if (!(await save())) { setPublishError(t('آخر التعديلات لم تُحفظ، فلم يُنشر شيء. أصلح الحفظ ثم انشر.', 'The latest edits are not saved, so nothing was published. Fix the save, then publish.')); return; }
       const { release } = await api.publish(note);
+      setPublishAsk(false); setPublishNote('');
       setToast(t(`نُشر الإصدار ${release.id}. الموقع يعرضه خلال دقيقة.`, `Release ${release.id} is published. The site shows it within a minute.`));
       void site.reload();
-    } catch (e) { setError(errorText(isAr, e)); }
+    } catch (e) { setPublishError(errorText(isAr, e)); }
     finally { setPublishing(false); }
   };
   useEffect(() => { if (!toast) return; const h = setTimeout(() => setToast(''), 4000); return () => clearTimeout(h); }, [toast]);
@@ -400,7 +406,7 @@ export default function Builder({ api, site, target, isAr, onClose }: { api: Web
   const editPanel = current ? (
     <div className="p-4 grid gap-4 content-start">
       <div className="flex items-center justify-between gap-2"><h2 className="font-bold">{isAr ? BLOCKS[current.type].name.ar : BLOCKS[current.type].name.en}</h2>
-        <button type="button" className="p-1.5 rounded-lg hover:bg-sand/30" aria-label={t('إغلاق', 'Close')} onClick={() => { setSelected(null); setPanel('blocks'); }}><X size={16} /></button></div>
+        <button type="button" className="p-1.5 min-h-11 min-w-11 sm:min-h-10 sm:min-w-10 inline-flex items-center justify-center rounded-lg hover:bg-sand/30" aria-label={t('إغلاق', 'Close')} onClick={() => { setSelected(null); setPanel('blocks'); }}><X size={16} /></button></div>
       <p className="text-xs text-charcoal/55 -mt-2">{isAr ? BLOCKS[current.type].about.ar : BLOCKS[current.type].about.en}</p>
       {Object.entries(BLOCKS[current.type].fields).map(([key, field]) => <FieldEditor key={`${current.id}-${key}`} field={field} value={current.props[key]} ctx={fieldCtx} onChange={(v) => setProp(current.id, key, v)} />)}
       <div className="grid gap-2 pt-3 border-t border-sand/60">
@@ -415,30 +421,28 @@ export default function Builder({ api, site, target, isAr, onClose }: { api: Web
 
   const bi = (label: string, value: Bi, onChange: (v: Bi) => void, max: number) => (
     <label className="grid gap-1.5 text-xs font-semibold text-charcoal/70">{label}
-      <input className={inputClass} dir="rtl" maxLength={max} value={value.ar} disabled={!canEdit} onChange={(e) => onChange({ ...value, ar: e.target.value })} placeholder="العربية" />
-      <input className={inputClass} dir="ltr" maxLength={max} value={value.en} disabled={!canEdit} onChange={(e) => onChange({ ...value, en: e.target.value })} placeholder="English" /></label>
+      <input className={inputClass} aria-label={`${label}: ${t('بالعربية', 'Arabic')}`} dir="rtl" maxLength={max} value={value.ar} disabled={!canEdit} onChange={(e) => onChange({ ...value, ar: e.target.value })} placeholder="العربية" />
+      <input className={inputClass} aria-label={`${label}: ${t('بالإنجليزية', 'English')}`} dir="ltr" maxLength={max} value={value.en} disabled={!canEdit} onChange={(e) => onChange({ ...value, en: e.target.value })} placeholder="English" /></label>
   );
   const pagePanel = isProject && projectRow ? (
     <div className="p-4 grid gap-4 content-start">
       <h2 className="font-bold">{t('بيانات صفحة المشروع', 'Project page details')}</h2>
       <label className="grid gap-1.5 text-xs font-semibold text-charcoal/70">{t('عنوان الصفحة', 'Page address')}
         <div className="flex items-center gap-1" dir="ltr"><span className="text-charcoal/40 text-xs">/projects/</span><input className={inputClass} value={projectRow.slug} disabled={!canEdit} onChange={(e) => updateProject({ slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-') })} /></div>
-        {!slugValid(projectRow.slug) && <span className="text-red-700">{t('حروف إنجليزية صغيرة وأرقام وشرطات فقط.', 'Lower-case Latin letters, digits and hyphens only.')}</span>}</label>
+        {!slugValid(projectRow.slug) && <span className="text-brand-earth">{t('حروف إنجليزية صغيرة وأرقام وشرطات فقط.', 'Lower-case Latin letters, digits and hyphens only.')}</span>}</label>
       {bi(t('اسم المشروع على الموقع', 'Project name on the site'), { ar: projectRow.name_ar, en: projectRow.name_en }, (v) => updateProject({ name_ar: v.ar, name_en: v.en }), 120)}
       <label className="grid gap-1.5 text-xs font-semibold text-charcoal/70">{t('وصف المشروع', 'About the project')}
         <textarea className={inputClass} dir="rtl" rows={4} maxLength={3000} value={projectRow.summary_ar} disabled={!canEdit} onChange={(e) => updateProject({ summary_ar: e.target.value })} />
         <textarea className={inputClass} dir="ltr" rows={4} maxLength={3000} value={projectRow.summary_en} disabled={!canEdit} onChange={(e) => updateProject({ summary_en: e.target.value })} /></label>
       <FieldEditor field={{ k: 'media', accept: 'image', label: { ar: 'صورة الغلاف', en: 'Cover photo' } }} value={projectRow.cover_image ?? ''} ctx={fieldCtx} onChange={(v) => updateProject({ cover_image: (v as string) || null })} />
       <FieldEditor field={{ k: 'medias', accept: 'image', max: 40, label: { ar: 'صور المشروع', en: 'Project photos' } }} value={projectRow.gallery} ctx={fieldCtx} onChange={(v) => updateProject({ gallery: v as string[] })} />
-      <label className="grid gap-1.5 text-xs font-semibold text-charcoal/70">{t('عرض الأسعار', 'Prices')}
-        <select className={inputClass} value={projectRow.price_display} disabled={!canEdit} onChange={(e) => updateProject({ price_display: e.target.value as ProjectPage['price_display'] })}>
-          <option value="default">{t('كما في إعدادات الموقع', 'As the site settings say')}</option><option value="unit">{t('سعر كل وحدة متاحة والنطاق', 'Each available unit\'s price and the range')}</option>
-          <option value="range">{t('النطاق فقط', 'The range only')}</option><option value="hidden">{t('السعر عند الطلب', 'Price on request')}</option></select></label>
+      <Choose label={t('عرض الأسعار', 'Prices')} value={projectRow.price_display} disabled={!canEdit} onChange={(v) => updateProject({ price_display: v as ProjectPage['price_display'] })}
+        options={[{ value: 'default', label: t('كما في إعدادات الموقع', 'As the site settings say') }, { value: 'unit', label: t('سعر كل وحدة متاحة والنطاق', 'Each available unit\'s price and the range') }, { value: 'range', label: t('النطاق فقط', 'The range only') }, { value: 'hidden', label: t('السعر عند الطلب', 'Price on request') }]} />
       {bi(t('عنوان البحث (Google)', 'Search title (Google)'), { ar: projectRow.seo_title_ar, en: projectRow.seo_title_en }, (v) => updateProject({ seo_title_ar: v.ar, seo_title_en: v.en }), 70)}
       {bi(t('وصف البحث', 'Search description'), { ar: projectRow.seo_description_ar, en: projectRow.seo_description_en }, (v) => updateProject({ seo_description_ar: v.ar, seo_description_en: v.en }), 300)}
       <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" className="w-4 h-4 accent-copper" checked={projectRow.enabled} disabled={!canEdit} onChange={(e) => updateProject({ enabled: e.target.checked })} />
         {t('ضمن الموقع في النشر القادم', 'On the site from the next release')}</label>
-      <button type="button" className="text-xs font-semibold text-copper text-start" disabled={!canEdit} onClick={() => { if (window.confirm(t('إعادة ترتيب الصفحة الافتراضي؟', 'Go back to the default page arrangement?'))) setBlocks(defaultProjectBlocks()); }}>{t('الرجوع إلى الترتيب الافتراضي', 'Back to the default arrangement')}</button>
+      <button type="button" className="text-xs font-semibold text-copper text-start" disabled={!canEdit} onClick={() => setBlocks(defaultProjectBlocks())} title={t('يمكنك التراجع عن ذلك', 'You can undo this')}>{t('الرجوع إلى الترتيب الافتراضي', 'Back to the default arrangement')}</button>
     </div>
   ) : meta ? (
     <div className="p-4 grid gap-4 content-start">
@@ -448,7 +452,7 @@ export default function Builder({ api, site, target, isAr, onClose }: { api: Web
         <div className="flex items-center gap-1" dir="ltr"><span className="text-charcoal/40 text-xs">/{lang}/{meta.kind === 'post' ? 'news/' : ''}</span>
           <input className={inputClass} value={meta.slug} disabled={!canEdit} onChange={(e) => updateMeta({ slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-') })} /></div>
         {!meta.slug && (meta.title.en || meta.title.ar) && <button type="button" className="text-start text-copper" onClick={() => updateMeta({ slug: slugify(meta.title.en || meta.title.ar) || `page-${Date.now().toString(36)}` })}>{t('اقترح من العنوان', 'Suggest from the title')}</button>}
-        {meta.slug && !pageSlugValid(meta.slug) && <span className="text-red-700">{t('حروف إنجليزية صغيرة وأرقام وشرطات، وليس عنوانًا يستخدمه الموقع.', 'Lower-case Latin letters, digits and hyphens, and not an address the site already uses.')}</span>}</label>}
+        {meta.slug && !pageSlugValid(meta.slug) && <span className="text-brand-earth">{t('حروف إنجليزية صغيرة وأرقام وشرطات، وليس عنوانًا يستخدمه الموقع.', 'Lower-case Latin letters, digits and hyphens, and not an address the site already uses.')}</span>}</label>}
       {meta.kind === 'post' && <>
         <FieldEditor field={{ k: 'date', label: { ar: 'تاريخ الخبر', en: 'Date' } }} value={meta.settings.date ?? ''} ctx={fieldCtx} onChange={(v) => updateMeta({ settings: { ...meta.settings, date: String(v || '') || undefined } })} />
         <FieldEditor field={{ k: 'media', accept: 'image', label: { ar: 'صورة الخبر', en: 'Cover photo' } }} value={meta.settings.cover ?? ''} ctx={fieldCtx} onChange={(v) => updateMeta({ settings: { ...meta.settings, cover: String(v || '') || undefined } })} />
@@ -472,16 +476,17 @@ export default function Builder({ api, site, target, isAr, onClose }: { api: Web
     <button key={d} type="button" aria-label={label} aria-pressed={device === d} onClick={() => setDevice(d)} className={`p-1.5 rounded-lg ${device === d ? 'bg-white shadow text-copper' : 'text-charcoal/60'}`}><Icon size={16} /></button>
   );
   const Back = isAr ? ArrowRight : ArrowLeft;
-  const side = (children: ReactNode) => <aside className="bg-[#fbfaf7] border-sand/60 overflow-y-auto min-h-0">{children}</aside>;
+  const side = (children: ReactNode) => <aside className="bg-brand-cream border-sand/60 overflow-y-auto min-h-0 h-full">{children}</aside>;
 
   return (
-    <div className="fixed inset-0 z-[60] bg-[#efebe4] flex flex-col" dir={isAr ? 'rtl' : 'ltr'}>
+    // design-allow no-hand-made-popups: the builder is a whole full-screen editing workspace page, not a pop-up; its own pop-ups (Add section, Publish, Media) are the standard Overlay
+    <div className="website-builder fixed inset-0 z-[60] bg-sand-light flex flex-col" role="region" aria-label={t('محرر الصفحة', 'Page editor')} dir={isAr ? 'rtl' : 'ltr'}>
       <header className="flex flex-wrap items-center gap-2 px-3 py-2 bg-white border-b border-sand/60">
-        <button type="button" className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm font-semibold hover:bg-sand/30" onClick={async () => { await save(); onClose(); }}><Back size={16} />{t('رجوع', 'Back')}</button>
-        <div className="min-w-0 flex-1"><p className="font-bold text-chocolate truncate">{title}</p><p className={`text-[11px] ${saveState === 'error' ? 'text-red-700' : 'text-charcoal/50'}`}>{saveState === 'saving' && <Loader2 size={11} className="inline animate-spin me-1" />}{saveLabel}{!canEdit && ` · ${t('للعرض فقط', 'View only')}`}</p></div>
+        <button type="button" className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm font-semibold hover:bg-sand/30" onClick={async () => { if (await save()) onClose(); }}><Back size={16} />{t('رجوع', 'Back')}</button>
+        <div className="min-w-0 flex-1"><p className="font-bold text-chocolate truncate">{title}</p><p className={`text-[11px] ${saveState === 'error' ? 'text-brand-earth' : 'text-charcoal/50'}`}>{saveState === 'saving' && <Loader2 size={11} className="inline animate-spin me-1" />}{saveLabel}{!canEdit && ` · ${t('للعرض فقط', 'View only')}`}</p></div>
         <div className="flex items-center gap-1">
-          <button type="button" className="p-1.5 rounded-lg hover:bg-sand/30 disabled:opacity-30" disabled={!past.length || !canEdit} aria-label={t('تراجع', 'Undo')} onClick={undo}><Undo2 size={16} /></button>
-          <button type="button" className="p-1.5 rounded-lg hover:bg-sand/30 disabled:opacity-30" disabled={!future.length || !canEdit} aria-label={t('إعادة', 'Redo')} onClick={redo}><Redo2 size={16} /></button>
+          <button type="button" className="p-1.5 min-h-11 min-w-11 sm:min-h-10 sm:min-w-10 inline-flex items-center justify-center rounded-lg hover:bg-sand/30 disabled:opacity-30" disabled={!past.length || !canEdit} aria-label={t('تراجع', 'Undo')} onClick={undo}><Undo2 size={16} /></button>
+          <button type="button" className="p-1.5 min-h-11 min-w-11 sm:min-h-10 sm:min-w-10 inline-flex items-center justify-center rounded-lg hover:bg-sand/30 disabled:opacity-30" disabled={!future.length || !canEdit} aria-label={t('إعادة', 'Redo')} onClick={redo}><Redo2 size={16} /></button>
         </div>
         <div className="flex items-center gap-0.5 bg-sand/25 rounded-lg p-0.5">
           {(['ar', 'en'] as const).map((l) => <button key={l} type="button" onClick={() => setLang(l)} className={`px-2 py-1 rounded-md text-xs font-bold ${lang === l ? 'bg-white shadow text-copper' : 'text-charcoal/60'}`}>{l === 'ar' ? 'ع' : 'EN'}</button>)}
@@ -490,18 +495,24 @@ export default function Builder({ api, site, target, isAr, onClose }: { api: Web
           {deviceButton('phone', Smartphone, t('جوال', 'Phone'))}{deviceButton('tablet', Tablet, t('جهاز لوحي', 'Tablet'))}{deviceButton('desktop', Monitor, t('شاشة كبيرة', 'Desktop'))}
         </div>
         <Button tone="secondary" onClick={() => void openFull()}><Laptop size={15} />{t('معاينة كاملة', 'Full preview')}</Button>
-        {state.can.publish && <Button onClick={() => void publish()} disabled={publishing}>{publishing ? <Loader2 size={15} className="animate-spin" /> : <Rocket size={15} />}{t('نشر', 'Publish')}</Button>}
+        <Overlay open={publishAsk} onClose={() => { setPublishAsk(false); setPublishError(''); }} title={t('نشر التعديلات', 'Publish the changes')}
+          primary={{ label: t('نشر', 'Publish'), onClick: () => publish(), busy: publishing }}
+          secondary={{ label: t('إلغاء', 'Cancel'), onClick: () => { setPublishAsk(false); setPublishError(''); } }}>
+          {publishError && <p role="alert" className="text-sm text-brand-earth mb-2">{publishError}</p>}
+          <TextField label={t('ملاحظة قصيرة عن هذا النشر (اختياري)', 'A short note about this release (optional)')} value={publishNote} onChange={(v) => setPublishNote(v)} maxLength={300} />
+        </Overlay>
+        {state.can.publish && <Button onClick={() => setPublishAsk(true)} disabled={publishing}>{publishing ? <Loader2 size={15} className="animate-spin" /> : <Rocket size={15} />}{t('نشر', 'Publish')}</Button>}
       </header>
-      {(error || conflict) && <div role="alert" className="flex flex-wrap items-center gap-3 px-4 py-2 bg-red-50 text-red-700 text-sm">{error}
+      {(error || conflict) && <div role="alert" className="flex flex-wrap items-center gap-3 px-4 py-2 bg-brand-cream text-brand-earth text-sm">{error}
         {conflict && <Button tone="secondary" onClick={() => window.location.reload()}>{t('أعد التحميل', 'Reload')}</Button>}
         <button type="button" className="ms-auto" aria-label={t('إغلاق', 'Close')} onClick={() => setError('')}><X size={15} /></button></div>}
-      {toast && <div role="status" className="px-4 py-2 bg-emerald-50 text-emerald-800 text-sm font-semibold">{toast}</div>}
+      {toast && <div role="status" className="px-4 py-2 bg-sand-light text-charcoal text-sm font-semibold">{toast}</div>}
       <nav className="lg:hidden flex border-b border-sand/60 bg-white text-sm font-semibold">
         {([['blocks', t('الأقسام', 'Sections')], ['preview', t('المعاينة', 'Preview')], ['edit', t('التعديل', 'Edit')], ['page', t('الإعدادات', 'Settings')]] as const).map(([id, label]) =>
           <button key={id} type="button" onClick={() => setPanel(id)} className={`flex-1 py-2.5 border-b-2 ${panel === id ? 'border-copper text-copper' : 'border-transparent text-charcoal/60'}`}>{label}</button>)}
       </nav>
       {loading ? <div className="flex-1 grid place-items-center text-charcoal/50"><Loader2 className="animate-spin" /></div> : (
-        <div className="flex-1 min-h-0 grid lg:grid-cols-[280px_minmax(0,1fr)_380px]">
+        <div className="flex-1 min-h-0 grid grid-rows-[minmax(0,1fr)] lg:grid-cols-[280px_minmax(0,1fr)_380px]">
           <div className={`${panel === 'blocks' ? 'block' : 'hidden'} lg:block min-h-0 border-e border-sand/60`}>{side(blocksPanel)}</div>
           <div ref={frameBox} className={`${panel === 'preview' ? 'flex' : 'hidden'} lg:flex min-h-0 overflow-auto justify-center items-start p-3`}>
             <div style={{ width: DEVICES[device] * scale, height: `calc((100vh - 120px))` }} className="shrink-0">

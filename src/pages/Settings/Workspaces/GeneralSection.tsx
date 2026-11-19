@@ -6,6 +6,7 @@ import { Button, Field, Panel, inputClass, nameOf, useIsAr, type SectionProps } 
 import { SalesInterestPanel } from './SalesRoutingPanels';
 import { auditActionLabel } from './auditActions';
 import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
+import { WsSelect } from './WorkspaceStandard';
 
 export default function GeneralSection({ config, save, busy }: SectionProps) {
   const isAr = useIsAr();
@@ -27,12 +28,10 @@ export default function GeneralSection({ config, save, busy }: SectionProps) {
         <div className="grid sm:grid-cols-3 gap-3">
           <Field label={isAr ? 'الاسم بالإنجليزية' : 'Name (English)'}><input className={inputClass} value={form.name_en} disabled={!canManage} onChange={(e) => setForm({ ...form, name_en: e.target.value })} /></Field>
           <Field label={isAr ? 'الاسم بالعربية' : 'Name (Arabic)'}><input className={inputClass} dir="rtl" value={form.name_ar} disabled={!canManage} onChange={(e) => setForm({ ...form, name_ar: e.target.value })} /></Field>
-          <Field label={isAr ? 'الدور الافتراضي للجميع' : 'Default role for everyone'}>
-            <select className={inputClass} value={form.default_role_id} disabled={!canManage} onChange={(e) => setForm({ ...form, default_role_id: e.target.value })}>
+          <WsSelect label={isAr ? 'الدور الافتراضي للجميع' : 'Default role for everyone'} value={form.default_role_id} disabled={!canManage} onChange={(e) => setForm({ ...form, default_role_id: e.target.value })}>
               <option value="">{isAr ? 'بدون — الأعضاء المضافون فقط' : 'None — only added members'}</option>
               {config.roles.map((r) => <option key={r.id} value={r.id}>{nameOf(isAr, r)}</option>)}
-            </select>
-          </Field>
+            </WsSelect>
         </div>
         <p className="text-xs text-charcoal/50 mt-3">{isAr ? 'كل شخص نشط في النظام ينضم تلقائياً بهذا الدور، إلا من أزيل من المساحة.' : 'Every active person joins automatically with this role, except people removed from the workspace.'}</p>
       </Panel>
@@ -43,10 +42,10 @@ export default function GeneralSection({ config, save, busy }: SectionProps) {
       {config.is_owner && (
         <Panel title={isAr ? 'مالكو النظام' : 'System owners'} hint={isAr ? 'فوق كل المساحات: دعوة الأشخاص وإنشاء المساحات. لا يمكن إزالة آخر مالك.' : 'Above all workspaces: inviting people and creating workspaces. The last owner cannot be removed.'}
           actions={<div className="flex gap-2">
-            <select aria-label={isAr ? 'إضافة مالك' : 'Add owner'} className={inputClass} value={owner} onChange={(e) => setOwner(e.target.value)}>
+            <WsSelect label={isAr ? 'إضافة مالك' : 'Add owner'} value={owner} onChange={(e) => setOwner(e.target.value)} hideLabel>
               <option value="">{isAr ? 'اختر شخصاً…' : 'Choose a person…'}</option>
               {config.directory.filter((p) => !config.owners.includes(p.id)).map((p) => <option key={p.id} value={p.id}>{nameOf(isAr, p)}</option>)}
-            </select>
+            </WsSelect>
             <Button disabled={busy || !owner} onClick={() => setAsking({ kind: 'add', id: owner })}><Crown size={15} />{isAr ? 'إضافة' : 'Add'}</Button>
           </div>}>
           <ul className="grid gap-2">
@@ -79,7 +78,7 @@ export default function GeneralSection({ config, save, busy }: SectionProps) {
             {config.audit.map((a, i) => (
               <li key={i} className="flex justify-between gap-3 py-2">
                 <span>{auditActionLabel(a.action, isAr)} · <span className="text-charcoal/50">{person(a.actor_user_id)}</span></span>
-                <time className="text-xs text-charcoal/40" dateTime={a.at}>{new Date(a.at).toLocaleString(isAr ? 'ar-SA' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</time>
+                <time className="text-xs text-charcoal/40" dateTime={a.at}>{new Date(a.at).toLocaleString(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</time>
               </li>
             ))}
           </ul>

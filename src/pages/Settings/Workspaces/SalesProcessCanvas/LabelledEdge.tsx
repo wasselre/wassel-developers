@@ -26,7 +26,7 @@ export interface FlowEdgeData extends Record<string, unknown> {
 }
 
 const DASH = { solid: undefined, dashed: '7 5', dotted: '2 5' } as const;
-const COLOR = { solid: '#B8734F', dashed: '#8A8F96', dotted: '#7C3AED' } as const;
+const COLOR = { solid: 'var(--standard-copper)', dashed: 'var(--standard-quiet)', dotted: 'var(--standard-earth)' } as const;
 export const LABEL_MIN_ZOOM = 0.6;
 
 function LabelledEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, markerEnd, data }: EdgeProps & { data: FlowEdgeData }) {
@@ -37,7 +37,7 @@ function LabelledEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, 
   const anchor: 'start' | 'center' = e.labelAt === 'source' ? 'start' : 'center';
   const lx = anchor === 'start' ? sourceX + dir * 14 : mx;
   const ly = anchor === 'start' ? sourceY : my;
-  const color = data.problem ? '#DC2626' : COLOR[e.style];
+  const color = data.problem ? 'var(--standard-danger)' : COLOR[e.style];
   const show = data.lit || data.selected || (data.permanent && readable && !data.dimmed);
   const transform = anchor === 'start'
     ? `translate(${dir === 1 ? '0' : '-100%'}, -50%) translate(${lx}px, ${ly + data.dy}px)`

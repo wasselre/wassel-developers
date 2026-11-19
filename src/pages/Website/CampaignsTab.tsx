@@ -6,12 +6,14 @@
  * printing. Each link has a QR code to download. Needs website.campaigns.manage.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { Copy, Download, Link2, Pencil, QrCode, Save, Trash2, X } from 'lucide-react';
+import { Copy, Download, Link2, Pencil, QrCode, Save, Trash2 } from 'lucide-react';
 import type { LinkRef } from '@/lib/site/blocks';
 import { Button, Field, Panel, inputClass } from '@/pages/Settings/Workspaces/ui';
 import type { SiteLink, WebsiteApi } from '@/lib/website/client';
 import { qrSvg } from '@/lib/website/qr';
-import { errorText, formatWhen, Notice, tFor } from './parts';
+import { errorText, formatWhen, Notice, tFor, useConfirm } from './parts';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { EmptyState, LoadingShapes } from '@/components/ui/standard/States';
 import { PageList } from './PagesTab';
 import type { WebsiteHandle } from './useWebsite';
 import type { BuilderTarget } from './builder/Builder';
@@ -51,6 +53,7 @@ export default function CampaignsTab({ api, site, isAr, openBuilder }: { api: We
   const [qr, setQr] = useState<SiteLink | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const { confirm, dialog } = useConfirm();
   const load = async () => { try { setLinks((await api.links()).links); } catch (e) { setError(errorText(isAr, e)); } };
   useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -70,15 +73,17 @@ export default function CampaignsTab({ api, site, isAr, openBuilder }: { api: We
       setEditing(null); setNotice(t('حُفظ الرابط.', 'The link is saved.')); await load();
     } catch (e) { setError(errorText(isAr, e)); }
   };
-  const remove = async (l: SiteLink) => {
-    if (!window.confirm(t('حذف الرابط؟ أي لوحة مطبوعة به ستفتح صفحة غير موجودة. الأفضل إيقافه أو توجيهه لصفحة أخرى.', 'Delete the link? Anything printed with it will open a missing page. Better to switch it off or point it elsewhere.'))) return;
-    try { await api.linkDelete(l.code); await load(); } catch (e) { setError(errorText(isAr, e)); }
+  const remove = (l: SiteLink) => {
+    void confirm({ title: t('حذف الرابط؟', 'Delete the link?'), consequence: t('أي لوحة أو رمز مطبوع به سيفتح صفحة غير موجودة. الأفضل إيقافه أو توجيهه لصفحة أخرى.', 'Anything printed with it will open a missing page. Better to switch it off or point it elsewhere.'), action: t('حذف الرابط', 'Delete link') , run: async () => {
+      try { await api.linkDelete(l.code); } catch (e) { throw new Error(errorText(isAr, e)); }
+      await load();
+    } });
   };
   const svg = useMemo(() => (qr ? qrSvg(shortUrl(qr.code)) : ''), [qr]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div>
-      {error && <Notice tone="error">{error}</Notice>}
+      {dialog}{error && <Notice tone="error">{error}</Notice>}
       {notice && !error && <Notice tone="ok">{notice}</Notice>}
       <Panel title={t('صفحات الحملات', 'Landing pages')} hint={t('صفحة لكل حملة: بلا قائمة، والنموذج هو الطريق، واسم الحملة يُسجَّل مع كل طلب.', 'A page per campaign: no menu, the form is the way on, and the campaign\'s name is recorded on every request.')}>
         <PageList api={api} site={site} isAr={isAr} kinds={['landing']} canEdit={can} openBuilder={openBuilder} newLabel={t('صفحة حملة جديدة', 'New landing page')} empty={t('لا صفحات حملات بعد.', 'No landing pages yet.')} />
@@ -98,7 +103,7 @@ export default function CampaignsTab({ api, site, isAr, openBuilder }: { api: We
           <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" className="w-4 h-4 accent-copper" checked={editing.link.active} onChange={(e) => setEditing({ ...editing, link: { ...editing.link, active: e.target.checked } })} />{t('يعمل', 'Active')}</label>
           <div className="flex gap-2"><Button onClick={() => void save()} disabled={!editing.link.code || !editing.link.label}><Save size={15} />{t('حفظ', 'Save')}</Button><Button tone="secondary" onClick={() => setEditing(null)}>{t('إلغاء', 'Cancel')}</Button></div>
         </div>}
-        {links === null ? <p className="text-sm text-charcoal/50">{t('جارٍ التحميل…', 'Loading…')}</p>
+        {links === null ? <LoadingShapes variant="list" label={t('جارٍ التحميل', 'Loading')} />
           : links.length ? <ul className="grid gap-2">{links.map((l) => <li key={l.code} className="flex flex-wrap items-center gap-3 border border-sand/60 rounded-xl px-4 py-3 bg-white">
             <div className="min-w-0 flex-1"><p className="font-semibold">{l.label}{!l.active && <span className="ms-2 text-[11px] text-charcoal/50">({t('متوقف', 'off')})</span>}</p>
               <p className="text-xs text-charcoal/50" dir="ltr">{shortUrl(l.code)}</p></div>
@@ -108,20 +113,20 @@ export default function CampaignsTab({ api, site, isAr, openBuilder }: { api: We
             <Button tone="secondary" onClick={() => setQr(l)}><QrCode size={15} />QR</Button>
             {can && <Button tone="secondary" label={t('تعديل', 'Edit')} onClick={() => setEditing({ link: { code: l.code, label: l.label, target: l.target, utm: l.utm, active: l.active }, old: l.code })}><Pencil size={15} /></Button>}
             {can && <Button tone="danger" label={t('حذف', 'Delete')} onClick={() => void remove(l)}><Trash2 size={15} /></Button>}
-          </li>)}</ul> : <p className="text-sm text-charcoal/50">{t('لا روابط بعد.', 'No links yet.')}</p>}
+          </li>)}</ul> : <EmptyState message={t('لا روابط بعد.', 'No links yet.')} />}
       </Panel>
-      {qr && <div className="fixed inset-0 z-[70] bg-black/40 flex items-center justify-center p-4" role="dialog" aria-modal="true" onClick={() => setQr(null)}>
-        <div className="bg-white rounded-2xl p-5 w-full max-w-sm grid gap-3" onClick={(e) => e.stopPropagation()}>
-          <div className="flex items-center justify-between"><h3 className="font-bold">{qr.label}</h3><button type="button" aria-label={t('إغلاق', 'Close')} onClick={() => setQr(null)}><X size={18} /></button></div>
+      {/* P3: the QR code opens in the standard dialog (one at a time, Escape, focus back to the QR button). */}
+      <Overlay open={!!qr} onClose={() => setQr(null)} title={qr?.label || t('رمز QR', 'QR code')}>
+        {qr && <div className="grid gap-3">
           <div className="border border-sand rounded-xl p-3 bg-white" dangerouslySetInnerHTML={{ __html: svg }} />
           <p className="text-xs text-charcoal/55 text-center" dir="ltr">{shortUrl(qr.code)}</p>
-          {!host && <p className="text-xs text-amber-700">{t('أضف نطاق الموقع أولًا حتى يحمل الرمز عنوانكم الكامل.', 'Add the site\'s domain first so the code carries your full address.')}</p>}
+          {!host && <p className="text-xs text-brand-earth">{t('أضف نطاق الموقع أولًا حتى يحمل الرمز عنوانكم الكامل.', 'Add the site\'s domain first so the code carries your full address.')}</p>}
           <div className="flex gap-2 justify-center">
             <Button onClick={async () => download(`qr-${qr.code}.png`, await pngFrom(svg))}><Download size={15} />PNG</Button>
             <Button tone="secondary" onClick={() => download(`qr-${qr.code}.svg`, `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`)}><Download size={15} />SVG</Button>
           </div>
-        </div>
-      </div>}
+        </div>}
+      </Overlay>
     </div>
   );
 }

@@ -11,7 +11,10 @@ import { CheckCircle2, Loader2, Plus, Save, Trash2, XCircle } from 'lucide-react
 import { Button, Field, Panel, inputClass } from '@/pages/Settings/Workspaces/ui';
 import { normalizeDomain, normalizePath, TAG_KEYS, tagProblem, type SiteTags, type TagKey } from '@/lib/site/settings';
 import type { BookingSettings, OwnersSettings, WebsiteApi } from '@/lib/website/client';
-import { errorText, Notice, tFor, Toggle } from './parts';
+import { errorText, minuteSlots, Notice, tFor, Toggle } from './parts';
+import { EmptyState, LoadingShapes } from '@/components/ui/standard/States';
+import { TimePicker } from '@/components/ui/standard/TimePicker';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import type { WebsiteHandle } from './useWebsite';
 import { useSiteDraft } from './useSiteDraft';
 
@@ -47,8 +50,8 @@ function DomainCheck({ host, isAr }: { host: string; isAr: boolean }) {
   }, [host]);
   if (state === 'checking') return <span className="inline-flex items-center gap-1 text-xs text-charcoal/50"><Loader2 size={13} className="animate-spin" />{t('نتحقق…', 'Checking…')}</span>;
   return state === 'ok'
-    ? <span className="inline-flex items-center gap-1 text-xs text-emerald-700 font-semibold"><CheckCircle2 size={14} />{t('متصل بالموقع', 'Reaches the site')}</span>
-    : <span className="inline-flex items-center gap-1 text-xs text-amber-700 font-semibold"><XCircle size={14} />{t('لا يصل بعد', 'Not reaching it yet')}</span>;
+    ? <span className="inline-flex items-center gap-1 text-xs text-charcoal font-semibold"><CheckCircle2 size={14} />{t('متصل بالموقع', 'Reaches the site')}</span>
+    : <span className="inline-flex items-center gap-1 text-xs text-brand-earth font-semibold"><XCircle size={14} />{t('لا يصل بعد', 'Not reaching it yet')}</span>;
 }
 
 export default function SettingsTab({ api, site, isAr }: { api: WebsiteApi; site: WebsiteHandle; isAr: boolean }) {
@@ -119,7 +122,7 @@ export default function SettingsTab({ api, site, isAr }: { api: WebsiteApi; site
                 <span className="font-semibold" dir="ltr">{host}</span>
                 <label className="flex items-center gap-1.5 text-xs text-charcoal/70"><input type="radio" name="primary-domain" checked={primary === host} disabled={!can.settings} onChange={() => setPrimary(host)} />{t('الأساسي', 'Primary')}</label>
                 {settings.domains.includes(host) && <DomainCheck host={host} isAr={isAr} />}
-                {can.settings && <button type="button" className="ms-auto text-red-600" aria-label={t('إزالة', 'Remove')} onClick={() => { const next = domains.filter((x) => x !== host); setDomains(next); if (primary === host) setPrimary(next[0] ?? ''); }}><Trash2 size={15} /></button>}
+                {can.settings && <button type="button" className="ms-auto text-brand-earth" aria-label={t('إزالة', 'Remove')} onClick={() => { const next = domains.filter((x) => x !== host); setDomains(next); if (primary === host) setPrimary(next[0] ?? ''); }}><Trash2 size={15} /></button>}
               </div>
               <p className="text-[11px] text-charcoal/55" dir="ltr">{apex(host) ? `A  @  76.76.21.21` : `CNAME  ${host.split('.')[0]}  cname.vercel-dns.com`}</p>
             </li>
@@ -127,20 +130,20 @@ export default function SettingsTab({ api, site, isAr }: { api: WebsiteApi; site
           {!domains.length && <li className="text-sm text-charcoal/50">{t('لا يوجد نطاق بعد.', 'No domain yet.')}</li>}
         </ul>
         {can.settings && domains.length < 5 && <div className="flex flex-wrap gap-2">
-          <input className={`${inputClass} max-w-xs`} dir="ltr" placeholder="example.sa" value={adding} onChange={(e) => setAdding(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} />
+          <input aria-label={t('النطاق الجديد', 'New domain')} className={`${inputClass} max-w-xs`} dir="ltr" placeholder="example.sa" value={adding} onChange={(e) => setAdding(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} />
           <Button tone="secondary" onClick={add}><Plus size={15} />{t('إضافة', 'Add')}</Button></div>}
         <div className="mt-4 rounded-xl bg-sand/20 px-4 py-3 text-xs text-charcoal/70 leading-relaxed">
           <p className="font-bold text-charcoal mb-1">{t('ربط النطاق', 'Connecting the domain')}</p>
-          <p>{t('١. أضف النطاق هنا واحفظ، ثم اطلب من فريق وصل إضافته إلى خادم موقعكم.', '1. Add the domain here and save, then ask Wassel\'s team to add it to your site\'s server.')}</p>
-          <p>{t('٢. أضف عند مزوّد النطاق السجل الظاهر تحت كل نطاق.', '2. At your domain provider, add the record shown under each domain.')}</p>
-          <p>{t('٣. حين يظهر «متصل بالموقع» أضف العناوين القديمة أدناه، ثم شغّل الموقع من «نظرة عامة».', '3. Once it says "Reaches the site", add the old addresses below, then put the site online from Overview.')}</p>
+          <p>{t('1. أضف النطاق هنا واحفظ، ثم اطلب من فريق وصل إضافته إلى خادم موقعكم.', '1. Add the domain here and save, then ask Wassel\'s team to add it to your site\'s server.')}</p>
+          <p>{t('2. أضف عند مزوّد النطاق السجل الظاهر تحت كل نطاق.', '2. At your domain provider, add the record shown under each domain.')}</p>
+          <p>{t('3. حين يظهر «متصل بالموقع» أضف العناوين القديمة أدناه، ثم شغّل الموقع من «نظرة عامة».', '3. Once it says "Reaches the site", add the old addresses below, then put the site online from Overview.')}</p>
         </div>
       </Panel>
 
       <Panel title={t('وسوم التتبع وعدّ الزيارات', 'Tracking tags and visit counts')} hint={t('معرّفات حساباتكم فقط، لا شيفرات. يرسل الموقع لكل منصة الزيارات والمشاهدات والطلبات وحجوزات الزيارة.', 'Your account ids only, no code. The site reports visits, views, requests and visit bookings to each platform.')}>
         <div className="grid md:grid-cols-2 gap-3 mb-4">
           {TAG_KEYS.map((key) => <Field key={key} label={TAG_INFO[key].label}>
-            <input className={`${inputClass} ${tagErrors.includes(key) ? 'border-red-300' : ''}`} dir="ltr" placeholder={TAG_INFO[key].example} disabled={!can.settings}
+            <input className={`${inputClass} ${tagErrors.includes(key) ? 'border-brand-earth/30' : ''}`} dir="ltr" placeholder={TAG_INFO[key].example} disabled={!can.settings}
               value={tags[key] ?? ''} onChange={(e) => setTags({ ...tags, [key]: e.target.value.trim() })} /></Field>)}
         </div>
         <Toggle checked={analytics} disabled={!can.settings} onChange={setAnalytics} label={t('عدّ زيارات الموقع في التطبيق', 'Count the site\'s visits in the app')}
@@ -150,17 +153,16 @@ export default function SettingsTab({ api, site, isAr }: { api: WebsiteApi; site
       <Panel title={t('تنبيه الموافقة', 'Consent notice')} hint={t('يظهر للزائر قبل تشغيل وسوم الإعلانات والقياس، ولا تعمل حتى يوافق. يحفظ تلقائيًا.', 'Shown to visitors before the ad and analytics tags run; they wait until the visitor agrees. Saves itself.')}>
         <Toggle checked={d.draft.consent.enabled} disabled={!can.content} onChange={(v) => d.update({ consent: { ...d.draft.consent, enabled: v } })} label={t('اطلب موافقة الزائر قبل الوسوم', 'Ask visitors to agree before the tags')} />
         {d.draft.consent.enabled && <div className="grid md:grid-cols-2 gap-3 mt-3">
-          <textarea className={inputClass} dir="rtl" rows={2} maxLength={400} disabled={!can.content} value={d.draft.consent.text.ar} placeholder="نص التنبيه بالعربية" onChange={(e) => d.update({ consent: { ...d.draft.consent, text: { ...d.draft.consent.text, ar: e.target.value } } })} />
-          <textarea className={inputClass} dir="ltr" rows={2} maxLength={400} disabled={!can.content} value={d.draft.consent.text.en} placeholder="The notice in English" onChange={(e) => d.update({ consent: { ...d.draft.consent, text: { ...d.draft.consent.text, en: e.target.value } } })} />
+          <textarea aria-label={t('نص تنبيه الموافقة بالعربية', 'Consent notice, Arabic')} className={inputClass} dir="rtl" rows={2} maxLength={400} disabled={!can.content} value={d.draft.consent.text.ar} placeholder="نص التنبيه بالعربية" onChange={(e) => d.update({ consent: { ...d.draft.consent, text: { ...d.draft.consent.text, ar: e.target.value } } })} />
+          <textarea aria-label={t('نص تنبيه الموافقة بالإنجليزية', 'Consent notice, English')} className={inputClass} dir="ltr" rows={2} maxLength={400} disabled={!can.content} value={d.draft.consent.text.en} placeholder="The notice in English" onChange={(e) => d.update({ consent: { ...d.draft.consent, text: { ...d.draft.consent.text, en: e.target.value } } })} />
         </div>}
       </Panel>
 
       <Panel title={t('اللغات والسطر الأخير', 'Languages and the footer line')} hint={t('تصل إلى الموقع مع النشر القادم.', 'They reach the site with the next release.')}>
         <div className="grid gap-3">
           <Toggle checked={d.draft.english} disabled={!can.content} onChange={(v) => d.update({ english: v })} label={t('النسخة الإنجليزية من الموقع', 'The English version of the site')} />
-          <label className="flex items-center gap-2 text-sm font-semibold">{t('اللغة الأولى', 'First language')}
-            <select className={`${inputClass} !w-auto`} value={d.draft.default_lang} disabled={!can.content} onChange={(e) => d.update({ default_lang: e.target.value as 'ar' | 'en' })}>
-              <option value="ar">العربية</option><option value="en">English</option></select></label>
+          <ChoiceButtons label={t('اللغة الأولى', 'First language')} value={d.draft.default_lang} onChange={(v) => d.update({ default_lang: v as 'ar' | 'en' })}
+            options={[{ value: 'ar', label: 'العربية', disabled: !can.content }, { value: 'en', label: 'English', disabled: !can.content }]} />
           <Toggle checked={d.draft.credit_line} disabled={!can.content} onChange={(v) => d.update({ credit_line: v })} label={t('إظهار «صُنع بواسطة وصل» في التذييل', 'Show "Made with Wassel" in the footer')}
             hint={t('مطفأ: يحمل كل ما يراه عملاؤكم اسم شركتكم وحده.', 'Off: everything your customers see carries your company\'s name alone.')} />
         </div>
@@ -177,15 +179,19 @@ export default function SettingsTab({ api, site, isAr }: { api: WebsiteApi; site
               return <div key={i} className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="w-24 font-semibold">{isAr ? day.ar : day.en}</span>
                 {ranges.map((r, j) => <span key={j} className="inline-flex items-center gap-1" dir="ltr">
-                  <input type="time" className={`${inputClass} !w-28`} value={r[0]} disabled={!can.booking} onChange={(e) => setRanges(ranges.map((x, k) => (k === j ? [e.target.value, x[1]] : x)))} />–
-                  <input type="time" className={`${inputClass} !w-28`} value={r[1]} disabled={!can.booking} onChange={(e) => setRanges(ranges.map((x, k) => (k === j ? [x[0], e.target.value] : x)))} />
-                  {can.booking && <button type="button" className="text-red-600" aria-label={t('حذف', 'Delete')} onClick={() => setRanges(ranges.filter((_, k) => k !== j))}><Trash2 size={14} /></button>}</span>)}
+                  {/* P2/B6: the standard time picker with a label per box; minuteSlots keeps the stored minute (23:57 stays). */}
+                  <TimePicker label={t(`${day.ar}: من`, `${day.en}: from`)} value={r[0]} disabled={!can.booking} allowPast from="00:00" to="23:59" slots={minuteSlots(r[0])}
+                    onChange={(v) => setRanges(ranges.map((x, k) => (k === j ? [v, x[1]] : x)))} />–
+                  <TimePicker label={t(`${day.ar}: إلى`, `${day.en}: to`)} value={r[1]} disabled={!can.booking} allowPast from="00:00" to="23:59" slots={minuteSlots(r[1])}
+                    onChange={(v) => setRanges(ranges.map((x, k) => (k === j ? [x[0], v] : x)))} />
+                  {can.booking && <button type="button" className="text-brand-earth min-h-10 min-w-10 inline-flex items-center justify-center" aria-label={t('حذف الفترة', 'Delete these hours')} onClick={() => setRanges(ranges.filter((_, k) => k !== j))}><Trash2 size={14} /></button>}</span>)}
                 {!ranges.length && <span className="text-charcoal/45 text-xs">{t('مغلق', 'Closed')}</span>}
-                {can.booking && ranges.length < 4 && <button type="button" className="text-xs font-semibold text-copper" onClick={() => setRanges([...ranges, ['10:00', '14:00']])}>+ {t('فترة', 'Hours')}</button>}
+                {can.booking && ranges.length < 4 && <button type="button" className="min-h-10 text-xs font-semibold text-copper" onClick={() => setRanges([...ranges, ['10:00', '14:00']])}>+ {t('فترة', 'Hours')}</button>}
               </div>;
             })}</div>
             <div className="grid sm:grid-cols-4 gap-3">
-              <Field label={t('مدة الموعد بالدقائق', 'Visit length (minutes)')}><select className={inputClass} value={booking.slot_minutes} disabled={!can.booking} onChange={(e) => setBooking({ ...booking, slot_minutes: Number(e.target.value) })}>{[15, 20, 30, 45, 60, 90, 120].map((n) => <option key={n} value={n}>{n}</option>)}</select></Field>
+              <div className="sm:col-span-4"><ChoiceButtons label={t('مدة الموعد', 'Visit length')} value={String(booking.slot_minutes)} onChange={(v) => setBooking({ ...booking, slot_minutes: Number(v) })}
+                options={[...new Set([15, 20, 30, 45, 60, 90, 120, booking.slot_minutes])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: t(`${n} دقيقة`, `${n} min`), disabled: !can.booking }))} /></div>
               <Field label={t('زوار في الموعد الواحد', 'Visitors per time')}><input type="number" min={1} max={50} className={inputClass} value={booking.capacity} disabled={!can.booking} onChange={(e) => setBooking({ ...booking, capacity: Number(e.target.value) || 1 })} /></Field>
               <Field label={t('أقل مهلة قبل الموعد (ساعات)', 'Notice before a visit (hours)')}><input type="number" min={0} max={168} className={inputClass} value={booking.notice_hours} disabled={!can.booking} onChange={(e) => setBooking({ ...booking, notice_hours: Number(e.target.value) || 0 })} /></Field>
               <Field label={t('أيام متاحة للحجز', 'Days open for booking')}><input type="number" min={1} max={60} className={inputClass} value={booking.horizon_days} disabled={!can.booking} onChange={(e) => setBooking({ ...booking, horizon_days: Number(e.target.value) || 1 })} /></Field>
@@ -273,14 +279,14 @@ function Redirects({ api, isAr, can }: { api: WebsiteApi; isAr: boolean; can: bo
       {can && <div className="grid gap-2 mb-4">
         <label className="grid gap-1.5 text-xs font-semibold text-charcoal/70">{t('سطر لكل عنوان: العنوان القديم، ثم الجديد', 'One per line: the old address, then the new one')}
           <textarea className={inputClass} dir="ltr" rows={5} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={'https://old-site.sa/listings/865393, /ar/projects/sample-52\n/en/listing/865393, /en/projects/sample-52'} /></label>
-        {bad.length > 0 && <p className="text-xs text-red-700">{t('أسطر غير مفهومة', 'Lines not understood')}: {bad.map((b) => b.line).join(' | ')}</p>}
+        {bad.length > 0 && <p className="text-xs text-brand-earth">{t('أسطر غير مفهومة', 'Lines not understood')}: {bad.map((b) => b.line).join(' | ')}</p>}
         <div><Button disabled={busy || !parsed.length || bad.length > 0} onClick={() => void save()}><Save size={15} />{t('حفظ العناوين', 'Save addresses')}</Button></div>
       </div>}
-      {rows === null ? <p className="text-sm text-charcoal/50">{t('جارٍ التحميل…', 'Loading…')}</p>
-        : !rows.length ? <p className="text-sm text-charcoal/50">{t('لا توجد عناوين قديمة.', 'No old addresses.')}</p>
+      {rows === null ? <LoadingShapes variant="list" label={t('جارٍ التحميل', 'Loading')} />
+        : !rows.length ? <EmptyState message={t('لا توجد عناوين قديمة.', 'No old addresses.')} />
           : <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-xs text-charcoal/50"><th className="text-start py-1">{t('القديم', 'Old')}</th><th className="text-start py-1">{t('الجديد', 'New')}</th><th className="text-start py-1">{t('مرات الفتح', 'Opened')}</th><th /></tr></thead>
             <tbody>{rows.map((r) => <tr key={r.from_path} className="border-t border-sand"><td className="py-1.5 pe-3" dir="ltr">{r.from_path}</td><td className="py-1.5 pe-3" dir="ltr">{r.to_path}</td><td className="py-1.5 pe-3">{r.hits}</td>
-              <td className="py-1.5 text-end">{can && <button type="button" className="text-red-600" aria-label={t('حذف', 'Delete')} disabled={busy} onClick={() => void remove(r.from_path)}><Trash2 size={14} /></button>}</td></tr>)}</tbody></table></div>}
+              <td className="py-1.5 text-end">{can && <button type="button" className="text-brand-earth" aria-label={t('حذف', 'Delete')} disabled={busy} onClick={() => void remove(r.from_path)}><Trash2 size={14} /></button>}</td></tr>)}</tbody></table></div>}
     </Panel>
   );
 }

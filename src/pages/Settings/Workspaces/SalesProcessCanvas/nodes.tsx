@@ -42,7 +42,7 @@ const cls = (d: FlowNodeData, extra = '') => `spc-node ${extra} ${d.selected ? '
 function ProblemBadge({ n, isAr }: { n: number; isAr: boolean }) {
   if (!n) return null;
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-red-600 text-white text-[13px] font-bold px-2 py-0.5 shrink-0" title={T(isAr, `${n} problem(s)`, `${n} مشكلة`)}>
+    <span className="inline-flex items-center gap-1 rounded-full bg-(--standard-danger) text-white text-[13px] font-bold px-2 py-0.5 shrink-0" title={T(isAr, `${n} problem(s)`, `${n} مشكلة`)}>
       <TriangleAlert size={12} />{n}
     </span>
   );
@@ -78,14 +78,14 @@ export const TaskNode = memo(function TaskNode({ data: d }: P) {
   const rows = t.rows.filter((r) => t.expanded || !r.secondary);
   const hasSecondary = t.rows.some((r) => r.secondary);
   return (
-    <div className={cls(d, 'spc-task')} style={{ borderTop: '5px solid #B8734F' }}>
+    <div className={cls(d, 'spc-task')} style={{ borderTop: '5px solid var(--standard-copper)' }}>
       <Handle type="target" position={input} id={IN_HANDLE} isConnectable={false} style={{ top: TASK_HEADER / 2 }} />
       <div className="px-3 pt-1.5 overflow-hidden" style={{ height: TASK_HEADER - 5 }} title={t.objective}>
         <div className="flex items-center gap-2 font-bold text-[14px] leading-[18px]">
           <span className="text-copper shrink-0">{channelIcon(t.channel)}</span>
           <span className="truncate">{t.label}</span>
           {t.inactive && <span className="text-[13px] font-semibold rounded-full bg-charcoal/10 px-2 shrink-0">{T(d.isAr, 'off', 'متوقف')}</span>}
-          {t.keepDue && <span className="text-[13px] font-semibold rounded-full bg-indigo-50 text-indigo-700 px-2 shrink-0" title={T(d.isAr, 'The due time is a promise and never moves', 'الموعد وعد للعميل ولا يُنقل')}>{T(d.isAr, 'promise', 'وعد')}</span>}
+          {t.keepDue && <span className="text-[13px] font-semibold rounded-full bg-(--standard-cream) text-(--standard-shade) px-2 shrink-0" title={T(d.isAr, 'The due time is a promise and never moves', 'الموعد وعد للعميل ولا يُنقل')}>{T(d.isAr, 'promise', 'وعد')}</span>}
           <ProblemBadge n={d.problems} isAr={d.isAr} />
         </div>
         <div className="spc-line text-charcoal/60">{T(d.isAr, 'Who: ', 'من: ')}{t.roles || T(d.isAr, 'no responsible role', 'بلا دور مسؤول')}</div>
@@ -115,27 +115,27 @@ export const TaskNode = memo(function TaskNode({ data: d }: P) {
 
 export const TriggerNode = memo(function TriggerNode({ data: d }: P) {
   const x = d.node.data as LinesNodeData;
-  return <Shell d={d} accent="#4F46E5" icon={<Zap size={15} />} title={x.label} sub={x.sub} lines={x.lines} extra="bg-indigo-50/40" />;
+  return <Shell d={d} accent="var(--standard-shade)" icon={<Zap size={15} />} title={x.label} sub={x.sub} lines={x.lines} extra="bg-(--standard-cream)" />;
 });
 export const EventNode = memo(function EventNode({ data: d }: P) {
   const x = d.node.data as LinesNodeData;
-  return <Shell d={d} accent="#0284C7" icon={<CalendarClock size={15} />} title={x.label} sub={x.sub} lines={x.lines} />;
+  return <Shell d={d} accent="var(--standard-quiet)" icon={<CalendarClock size={15} />} title={x.label} sub={x.sub} lines={x.lines} />;
 });
 export const SequenceNode = memo(function SequenceNode({ data: d }: P) {
   const x = d.node.data as SequenceNodeData;
-  return <Shell d={d} accent="#7C3AED" icon={<Repeat size={15} />} title={x.label} sub={`${x.days} · ${x.mode}`} lines={x.lines} />;
+  return <Shell d={d} accent="var(--standard-earth)" icon={<Repeat size={15} />} title={x.label} sub={`${x.days} · ${x.mode}`} lines={x.lines} />;
 });
 export const WaitNode = memo(function WaitNode({ data: d }: P) {
   const x = d.node.data as LinesNodeData;
-  return <Shell d={d} accent="#9CA3AF" icon={<Hourglass size={15} />} title={x.label} sub={x.sub} lines={x.lines} />;
+  return <Shell d={d} accent="var(--standard-quiet)" icon={<Hourglass size={15} />} title={x.label} sub={x.sub} lines={x.lines} />;
 });
 export const MissingNode = memo(function MissingNode({ data: d }: P) {
   const x = d.node.data as LinesNodeData;
-  return <Shell d={d} accent="#DC2626" icon={<TriangleAlert size={15} />} title={x.label} sub={x.sub} extra="bg-red-50" />;
+  return <Shell d={d} accent="var(--standard-danger)" icon={<TriangleAlert size={15} />} title={x.label} sub={x.sub} extra="bg-(--standard-danger-surface)" />;
 });
 const TONES: Record<EndNodeData['tone'], { accent: string; bg: string }> = {
-  won: { accent: '#059669', bg: 'bg-emerald-50' }, loss: { accent: '#6B4226', bg: 'bg-rose-50/60' }, unqualified: { accent: '#6B7280', bg: 'bg-gray-50' },
-  unresponsive: { accent: '#D97706', bg: 'bg-amber-50' }, suspended: { accent: '#8B5CF6', bg: 'bg-violet-50' }, neutral: { accent: '#6B7280', bg: 'bg-white' },
+  won: { accent: 'var(--standard-success)', bg: 'bg-(--standard-success-surface)' }, loss: { accent: 'var(--standard-earth)', bg: 'bg-(--standard-danger-surface)' }, unqualified: { accent: 'var(--standard-quiet)', bg: 'bg-(--standard-cream)' },
+  unresponsive: { accent: 'var(--standard-copper)', bg: 'bg-(--standard-cream)' }, suspended: { accent: 'var(--standard-earth)', bg: 'bg-(--standard-cream)' }, neutral: { accent: 'var(--standard-quiet)', bg: 'bg-white' },
 };
 export const EndNode = memo(function EndNode({ data: d }: P) {
   const x = d.node.data as EndNodeData;
@@ -144,13 +144,13 @@ export const EndNode = memo(function EndNode({ data: d }: P) {
 });
 export const GotoNode = memo(function GotoNode({ data: d }: P) {
   const x = d.node.data as GotoNodeData;
-  return <Shell d={d} accent="#B8734F" icon={<CircleArrowRight size={15} />} title={`${T(d.isAr, 'Go to', 'إلى')}: ${x.label}`} sub={x.sub}
-    lines={[T(d.isAr, 'Click to open that process', 'انقر لفتح تلك العملية')]} extra="bg-[#FBF3E8]" />;
+  return <Shell d={d} accent="var(--standard-copper)" icon={<CircleArrowRight size={15} />} title={`${T(d.isAr, 'Go to', 'إلى')}: ${x.label}`} sub={x.sub}
+    lines={[T(d.isAr, 'Click to open that process', 'انقر لفتح تلك العملية')]} extra="bg-(--standard-cream)" />;
 });
 export const ServiceNode = memo(function ServiceNode({ data: d }: P) {
   const x = d.node.data as ServiceNodeData;
   return (
-    <Shell d={d} accent="#0F766E" icon={<Settings2 size={15} />} title={x.label}>
+    <Shell d={d} accent="var(--standard-shade)" icon={<Settings2 size={15} />} title={x.label}>
       {x.lines.map((l, i) => (
         <div key={i} className="spc-line" style={{ height: LINE_HEIGHT }} title={`${l.label}: ${l.value}`}>
           <span className="text-charcoal/60">{l.label}: </span><strong className="font-semibold">{l.value}</strong>
@@ -163,7 +163,7 @@ export const ServiceNode = memo(function ServiceNode({ data: d }: P) {
 export const ProcessBox = memo(function ProcessBox({ data: d }: P) {
   const x = d.node.data as ProcessNodeData;
   const { input, output } = sidePos(d.isAr);
-  const accent = x.kind === 'journey' ? '#B8734F' : '#0F766E';
+  const accent = x.kind === 'journey' ? 'var(--standard-copper)' : 'var(--standard-shade)';
   return (
     <div className={cls(d)} style={{ borderTop: `5px solid ${accent}` }} title={x.trigger}>
       <Handle type="target" position={input} id={IN_HANDLE} isConnectable={false} />

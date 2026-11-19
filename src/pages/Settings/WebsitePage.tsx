@@ -19,7 +19,8 @@ import { BarChart3, Building2, FileText, Globe, Inbox, LayoutDashboard, Megaphon
 import SettingsTabsShell from './components/SettingsTabsShell';
 import { useHas } from '@/lib/access/useAccess';
 import { websiteApi, type WebsiteApi } from '@/lib/website/client';
-import { Button, Panel, useIsAr } from '@/pages/Settings/Workspaces/ui';
+import { Panel, useIsAr } from '@/pages/Settings/Workspaces/ui';
+import { FailedState, LoadingShapes, NoAccessState } from '@/components/ui/standard/States';
 import OverviewTab from '@/pages/Website/OverviewTab';
 import ProjectsTab from '@/pages/Website/ProjectsTab';
 import PagesTab, { PageList } from '@/pages/Website/PagesTab';
@@ -45,6 +46,8 @@ export default function WebsitePage({ api = websiteApi }: { api?: WebsiteApi }) 
   const site = useWebsite(api);
   const [params, setParams] = useSearchParams();
   const [builder, setBuilder] = useState<BuilderTarget | null>(null);
+  // Counts failed loads, so the same failure message is announced again after a retry (S3).
+  const [failedLoads, setFailedLoads] = useState(1);
 
   // The project tab's link opens that project's page in the builder.
   useEffect(() => {
@@ -63,15 +66,25 @@ export default function WebsitePage({ api = websiteApi }: { api?: WebsiteApi }) 
     next.set('tab', id);
     setParams(next, { replace: true });
   };
+  // S2–S4: the standard loading shapes, failure banner with retry, and no-access state; never a raw error code (W4).
+  const loading = <LoadingShapes variant="cards" label={t('جارٍ تحميل الموقع', 'Loading the website')} />;
+  const loadFailure = (error: string) => {
+    const known = errorText(isAr, error);
+    return known === error
+      ? t('تعذّر تحميل إعدادات الموقع. لم يتغيّر شيء في موقعكم. أعد المحاولة.', 'The website settings could not load. Nothing on your site changed. Try again.')
+      : known;
+  };
+  const retryLoad = async () => {
+    try { await site.retry(); }
+    catch (e) { setFailedLoads((n) => n + 1); throw e; }
+  };
   const body = (render: () => ReactNode) => () => {
     if (site.error) {
-      return <div className="bg-white border border-sand/60 rounded-2xl p-5">
-        <p role="alert" className="text-sm text-red-700 mb-3">{errorText(isAr, site.error)}</p>
-        <Button tone="secondary" onClick={() => void site.reload()}>{t('إعادة المحاولة', 'Retry')}</Button>
-      </div>;
+      if (site.error.includes('permission_required')) return <NoAccessState />;
+      return <FailedState message={loadFailure(site.error)} attempt={failedLoads} onRetry={retryLoad} />;
     }
-    if (!site.state) return <p className="text-sm text-charcoal/50">{t('جارٍ التحميل…', 'Loading…')}</p>;
-    return <Suspense fallback={<p className="text-sm text-charcoal/50">{t('جارٍ التحميل…', 'Loading…')}</p>}>{render()}</Suspense>;
+    if (!site.state) return loading;
+    return <Suspense fallback={loading}>{render()}</Suspense>;
   };
   const open = (target: BuilderTarget) => setBuilder(target);
 

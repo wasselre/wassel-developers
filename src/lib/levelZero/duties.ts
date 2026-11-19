@@ -30,11 +30,11 @@ export const dutiesLabel = (duties: readonly string[], isAr: boolean, short = tr
 
 /** Chip colours per duty (light background, readable text). */
 export const DUTY_TONE: Record<DutyKey, string> = {
-  whatsapp_replies: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-  inbound_calls: 'bg-sky-50 text-sky-800 border-sky-200',
-  new_lead_calls: 'bg-amber-50 text-amber-800 border-amber-200',
-  missed_call_callbacks: 'bg-rose-50 text-rose-800 border-rose-200',
-  own_followups: 'bg-stone-100 text-stone-700 border-stone-200',
+  whatsapp_replies: 'bg-(--standard-sand) text-(--standard-earth) border-(--standard-border-14)',
+  inbound_calls: 'bg-(--standard-sand) text-(--standard-earth) border-(--standard-border-14)',
+  new_lead_calls: 'bg-(--standard-sand) text-(--standard-earth) border-(--standard-border-14)',
+  missed_call_callbacks: 'bg-(--standard-sand) text-(--standard-earth) border-(--standard-border-14)',
+  own_followups: 'bg-(--standard-sand) text-(--standard-earth) border-(--standard-border-14)',
 };
 /** A block's colour: customer-facing duties (copper), own follow-ups only (sand). */
 export const blockTone = (duties: readonly string[]) =>

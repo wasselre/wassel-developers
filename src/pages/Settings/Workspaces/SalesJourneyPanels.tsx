@@ -12,6 +12,7 @@ import type {
 } from '@/lib/salesProcess/types';
 import { actionDelay, describeDelay, listHeldMessages, unitLabel, withDelay, type HeldMessage, type SalesCatalogState } from '@/lib/levelZero/nextAction';
 import { Button, Field, Panel, inputClass } from './ui';
+import { WsSelect, WsTime } from './WorkspaceStandard';
 
 type Catalog = SalesProcessConfig;
 type Patch = (fn: (c: Catalog) => Catalog) => void;
@@ -50,7 +51,7 @@ export function NextPicker({ catalog, isAr, value, onChange, disabled, allowCont
   catalog: Catalog; isAr: boolean; value: string; onChange: (v: string) => void; disabled?: boolean; allowContinue?: boolean; allowNone?: boolean; ariaLabel?: string;
 }) {
   return (
-    <select aria-label={ariaLabel} className={inputClass} disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)}>
+    <WsSelect label={ariaLabel ?? label(isAr, 'Next step', 'الخطوة التالية')} disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)} hideLabel>
       {allowNone && <option value="">{label(isAr, '— none —', '— لا شيء —')}</option>}
       <optgroup label={label(isAr, 'Task', 'مهمة')}>
         {catalog.followup_types.map((t) => <option key={t.type} value={t.type}>{isAr ? t.label_ar : t.label_en}</option>)}
@@ -61,7 +62,7 @@ export function NextPicker({ catalog, isAr, value, onChange, disabled, allowCont
         </optgroup>
       )}
       {allowContinue && <option value="continue">{label(isAr, 'Continue the running sequence', 'متابعة السلسلة الجارية')}</option>}
-    </select>
+    </WsSelect>
   );
 }
 
@@ -78,17 +79,13 @@ export function DelayInputs({ action, isAr, disabled, defaultTime, onChange, uni
           max={d.unit === 'minutes' ? 1440 : d.unit === 'hours' ? 168 : 365} value={d.value}
           onChange={(e) => onChange(withDelay(action as NextActionPreview, { value: Number(e.target.value || 0), unit: d.unit }, action.at_time))} />
       </Field>
-      <Field label={label(isAr, 'Unit', 'الوحدة')}>
-        <select className={inputClass} disabled={disabled} value={d.unit}
+      <WsSelect label={label(isAr, 'Unit', 'الوحدة')} disabled={disabled} value={d.unit}
           onChange={(e) => { const unit = e.target.value as DelayUnit; onChange(withDelay(action as NextActionPreview, { value: unit === 'next_open' || unit === 'next_period' ? 0 : d.value, unit }, unit === 'days' || unit === 'at_time' ? action.at_time : null)); }}>
           {units.map((u) => <option key={u} value={u}>{unitLabel(u, isAr)}</option>)}
-        </select>
-      </Field>
+        </WsSelect>
       {timed && (
-        <Field label={label(isAr, 'At', 'الساعة')}>
-          <input type="time" className={inputClass} disabled={disabled} value={action.at_time ?? ''} placeholder={defaultTime}
-            onChange={(e) => onChange(withDelay(action as NextActionPreview, d, e.target.value || null))} />
-        </Field>
+        <WsTime label={label(isAr, 'At', 'الساعة')} disabled={disabled} value={action.at_time ?? ''} placeholder={defaultTime}
+            onChange={(e) => onChange(withDelay(action as NextActionPreview, d, e.target.value || null))}  clearable />
       )}
     </>
   );
@@ -106,13 +103,11 @@ function ConditionEditor({ when, catalog, state, isAr, disabled, onChange }: {
     : { recorded_by_role: state.roles[0]?.key ?? '', recorded_by_owner: false });
   return (
     <div className="flex flex-wrap items-end gap-2">
-      <Field label={label(isAr, 'When', 'عندما')}>
-        <select className={inputClass} disabled={disabled} value={kind} onChange={(e) => setKind(e.target.value as (typeof CONDITION_KEYS)[number])}>
+      <WsSelect label={label(isAr, 'When', 'عندما')} disabled={disabled} value={kind} onChange={(e) => setKind(e.target.value as (typeof CONDITION_KEYS)[number])}>
           <option value="field">{label(isAr, 'A task field', 'حقل في المهمة')}</option>
           <option value="client_stage">{label(isAr, 'The client stage is', 'مرحلة العميل')}</option>
           <option value="recorded_by_role">{label(isAr, 'Recorded by a role', 'سجّلها صاحب دور')}</option>
-        </select>
-      </Field>
+        </WsSelect>
       {kind === 'field' && (
         <>
           <Field label={label(isAr, 'Field', 'الحقل')}>
@@ -125,19 +120,15 @@ function ConditionEditor({ when, catalog, state, isAr, disabled, onChange }: {
         </>
       )}
       {kind === 'client_stage' && (
-        <Field label={label(isAr, 'Stage', 'المرحلة')}>
-          <select className={inputClass} disabled={disabled} value={when.client_stage ?? ''} onChange={(e) => onChange({ client_stage: e.target.value as NextActionCondition['client_stage'] })}>
+        <WsSelect label={label(isAr, 'Stage', 'المرحلة')} disabled={disabled} value={when.client_stage ?? ''} onChange={(e) => onChange({ client_stage: e.target.value as NextActionCondition['client_stage'] })}>
             {catalog.stages.map((s) => <option key={s.value} value={s.value}>{isAr ? s.label_ar : s.label_en}</option>)}
-          </select>
-        </Field>
+          </WsSelect>
       )}
       {kind === 'recorded_by_role' && (
         <>
-          <Field label={label(isAr, 'Role', 'الدور')}>
-            <select className={inputClass} disabled={disabled} value={when.recorded_by_role ?? ''} onChange={(e) => onChange({ ...when, recorded_by_role: e.target.value })}>
+          <WsSelect label={label(isAr, 'Role', 'الدور')} disabled={disabled} value={when.recorded_by_role ?? ''} onChange={(e) => onChange({ ...when, recorded_by_role: e.target.value })}>
               {state.roles.map((r) => <option key={r.key} value={r.key}>{isAr ? r.name_ar : r.name_en}</option>)}
-            </select>
-          </Field>
+            </WsSelect>
           <label className="flex items-center gap-1.5 text-xs pb-2">
             <input type="checkbox" disabled={disabled} checked={when.recorded_by_owner === false}
               onChange={(e) => { const { recorded_by_owner: _o, ...rest } = when; void _o; onChange(e.target.checked ? { ...rest, recorded_by_owner: false } : rest); }} />
@@ -213,11 +204,9 @@ export function SequencesPanel({ catalog, patch, isAr, canManage, saveBar }: { c
             <div className="grid sm:grid-cols-6 gap-2 items-end">
               <Field label={label(isAr, 'Name (English)', 'الاسم (إنجليزي)')}><input className={inputClass} disabled={dis} value={s.label_en} onChange={(e) => setSeq(key, (x) => ({ ...x, label_en: e.target.value }))} /></Field>
               <Field label={label(isAr, 'Name (Arabic)', 'الاسم (عربي)')}><input className={inputClass} disabled={dis} value={s.label_ar} onChange={(e) => setSeq(key, (x) => ({ ...x, label_ar: e.target.value }))} /></Field>
-              <Field label={label(isAr, 'Task type of the steps', 'نوع مهمة الخطوات')}>
-                <select className={inputClass} disabled={dis} value={s.task_type ?? 'whatsapp_follow_up'} onChange={(e) => setSeq(key, (x) => ({ ...x, task_type: e.target.value as SequenceConfig['task_type'] }))}>
+              <WsSelect label={label(isAr, 'Task type of the steps', 'نوع مهمة الخطوات')} disabled={dis} value={s.task_type ?? 'whatsapp_follow_up'} onChange={(e) => setSeq(key, (x) => ({ ...x, task_type: e.target.value as SequenceConfig['task_type'] }))}>
                   {whatsappTypes.map((t) => <option key={t.type} value={t.type}>{isAr ? t.label_ar : t.label_en}</option>)}
-                </select>
-              </Field>
+                </WsSelect>
               <Field label={label(isAr, 'Client status at the end', 'حالة العميل في النهاية')}><input className={inputClass} disabled={dis} value={s.end_status} onChange={(e) => setSeq(key, (x) => ({ ...x, end_status: e.target.value }))} /></Field>
               <Field label={label(isAr, 'Ends … days after the last step', 'تنتهي بعد … أيام من آخر خطوة')}>
                 <input type="number" min={0} max={30} className={inputClass} disabled={dis} value={s.end_after_days ?? 2} onChange={(e) => setSeq(key, (x) => ({ ...x, end_after_days: Number(e.target.value) }))} />
@@ -235,13 +224,13 @@ export function SequencesPanel({ catalog, patch, isAr, canManage, saveBar }: { c
                   <tr key={i} className="align-top border-t border-sand/40" data-testid="sequence-step">
                     <td className="py-1.5 pe-2 w-20"><input type="number" min={0} max={365} className={inputClass} disabled={dis} value={st.day} aria-label={label(isAr, 'Day', 'اليوم')}
                       onChange={(e) => setSeq(key, (x) => { x.steps[i] = { ...x.steps[i]!, day: Number(e.target.value) }; return x; })} /></td>
-                    <td className="py-1.5 pe-2 w-28"><input type="time" className={inputClass} disabled={dis} value={st.at_time ?? ''}
-                      onChange={(e) => setSeq(key, (x) => { const step = { ...x.steps[i]! }; if (e.target.value) step.at_time = e.target.value; else delete step.at_time; x.steps[i] = step; return x; })} /></td>
-                    <td className="py-1.5 pe-2 w-32"><select className={inputClass} disabled={dis} value={st.mode} aria-label={label(isAr, 'Mode', 'الطريقة')}
-                      onChange={(e) => setSeq(key, (x) => { x.steps[i] = { ...x.steps[i]!, mode: e.target.value as SequenceStep['mode'] }; return x; })}>
+                    <td className="py-1.5 pe-2 w-28"><WsTime label={label(isAr, 'At', 'الساعة')} clearable disabled={dis} value={st.at_time ?? ''}
+                      onChange={(e) => setSeq(key, (x) => { const step = { ...x.steps[i]! }; if (e.target.value) step.at_time = e.target.value; else delete step.at_time; x.steps[i] = step; return x; })}  /></td>
+                    <td className="py-1.5 pe-2 w-32"><WsSelect disabled={dis} value={st.mode} label={label(isAr, 'Mode', 'الطريقة')}
+                      onChange={(e) => setSeq(key, (x) => { x.steps[i] = { ...x.steps[i]!, mode: e.target.value as SequenceStep['mode'] }; return x; })} hideLabel>
                       <option value="task">{label(isAr, 'Task for the owner', 'مهمة للمسؤول')}</option>
                       <option value="auto">{label(isAr, 'Automatic (held)', 'تلقائي (محجوز)')}</option>
-                    </select></td>
+                    </WsSelect></td>
                     <td className="py-1.5 pe-2 w-40"><input className={inputClass} disabled={dis} value={st.template_key}
                       onChange={(e) => setSeq(key, (x) => { x.steps[i] = { ...x.steps[i]!, template_key: e.target.value.trim() }; return x; })} /></td>
                     <td className="py-1.5 pe-2">
@@ -264,7 +253,7 @@ export function SequencesPanel({ catalog, patch, isAr, canManage, saveBar }: { c
             <p className="text-[11px] text-charcoal/50 mt-2">{label(isAr,
               `WhatsApp on days ${s.steps.map((x) => x.day).join(', ')}, then “${s.end_status}”.`,
               `واتساب في الأيام ${s.steps.map((x) => x.day).join('، ')}، ثم «${s.end_status}».`)}
-              {s.steps.some((x) => x.mode === 'auto') && <span className="ms-1 text-indigo-700">{label(isAr, 'Automatic steps are held and never sent until messaging is activated.', 'الخطوات التلقائية محجوزة ولا تُرسل حتى تفعيل المراسلة.')}</span>}
+              {s.steps.some((x) => x.mode === 'auto') && <span className="ms-1 text-(--standard-shade)">{label(isAr, 'Automatic steps are held and never sent until messaging is activated.', 'الخطوات التلقائية محجوزة ولا تُرسل حتى تفعيل المراسلة.')}</span>}
             </p>
           </article>
         ))}
@@ -302,23 +291,17 @@ export function AppointmentRemindersPanel({ catalog, patch, isAr, canManage, def
         {reminders.map((r, i) => (
           <li key={r.key} className="rounded-xl border border-sand/70 p-3 grid sm:grid-cols-8 gap-2 items-end" data-testid={`reminder-${r.key}`}>
             <label className="flex items-center gap-1.5 text-sm pb-2"><input type="checkbox" disabled={dis} checked={r.enabled} onChange={(e) => edit(i, (x) => ({ ...x, enabled: e.target.checked }))} />{label(isAr, 'On', 'مفعّل')}</label>
-            <Field label={label(isAr, 'Task', 'المهمة')}>
-              <select className={inputClass} disabled={dis} value={r.type} onChange={(e) => edit(i, (x) => ({ ...x, type: e.target.value as AppointmentReminder['type'] }))}>
+            <WsSelect label={label(isAr, 'Task', 'المهمة')} disabled={dis} value={r.type} onChange={(e) => edit(i, (x) => ({ ...x, type: e.target.value as AppointmentReminder['type'] }))}>
                 {catalog.followup_types.map((t) => <option key={t.type} value={t.type}>{isAr ? t.label_ar : t.label_en}</option>)}
-              </select>
-            </Field>
+              </WsSelect>
             <DelayInputs action={r} isAr={isAr} disabled={dis} defaultTime={defaultTime} units={['days', 'at_time']} allowNegative
               onChange={(a) => edit(i, (x) => ({ ...x, ...a }) as AppointmentReminder)} />
-            <Field label={label(isAr, 'Channel', 'القناة')}>
-              <select className={inputClass} disabled={dis} value={r.channel ?? 'call'} onChange={(e) => edit(i, (x) => ({ ...x, channel: e.target.value as 'call' | 'whatsapp' }))}>
+            <WsSelect label={label(isAr, 'Channel', 'القناة')} disabled={dis} value={r.channel ?? 'call'} onChange={(e) => edit(i, (x) => ({ ...x, channel: e.target.value as 'call' | 'whatsapp' }))}>
                 <option value="call">{label(isAr, 'Call', 'مكالمة')}</option><option value="whatsapp">WhatsApp</option>
-              </select>
-            </Field>
-            <Field label={label(isAr, 'Mode', 'الطريقة')}>
-              <select className={inputClass} disabled={dis} value={r.mode ?? 'task'} onChange={(e) => edit(i, (x) => ({ ...x, mode: e.target.value as 'task' | 'auto' }))}>
+              </WsSelect>
+            <WsSelect label={label(isAr, 'Mode', 'الطريقة')} disabled={dis} value={r.mode ?? 'task'} onChange={(e) => edit(i, (x) => ({ ...x, mode: e.target.value as 'task' | 'auto' }))}>
                 <option value="task">{label(isAr, 'Task', 'مهمة')}</option><option value="auto">{label(isAr, 'Automatic (held)', 'تلقائي (محجوز)')}</option>
-              </select>
-            </Field>
+              </WsSelect>
             <code className="text-[11px] text-charcoal/40 pb-2">{r.key}</code>
             {r.channel === 'whatsapp' && (
               <div className="sm:col-span-8 grid sm:grid-cols-3 gap-2">

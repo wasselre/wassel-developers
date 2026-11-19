@@ -8,7 +8,8 @@ import { useEffect, useState } from 'react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Panel } from '@/pages/Settings/Workspaces/ui';
 import type { Analytics, WebsiteApi } from '@/lib/website/client';
-import { errorText, Notice, tFor } from './parts';
+import { errorText, tFor } from './parts';
+import { LoadingShapes, FailedState } from '@/components/ui/standard/States';
 
 const pct = (a: number, b: number) => (b > 0 ? `${Math.round((a / b) * 1000) / 10}%` : '—');
 
@@ -31,10 +32,10 @@ export default function AnalyticsTab({ api, isAr }: { api: WebsiteApi; isAr: boo
   );
   return (
     <div>
-      {error && <Notice tone="error">{error}</Notice>}
-      <div className="flex gap-1.5 mb-4">{[7, 30, 90, 365].map((n) => <button key={n} type="button" onClick={() => setDays(n)} className={`px-3 py-1.5 rounded-lg text-sm font-semibold border ${days === n ? 'bg-copper text-white border-copper' : 'bg-white border-sand'}`}>
+      {error && <FailedState message={error} onRetry={() => api.analytics(days).then((d) => { setData(d); setError(''); }, (e: unknown) => { setError(errorText(isAr, e)); throw e; })} />}
+      <div className="flex gap-1.5 mb-4">{[7, 30, 90, 365].map((n) => <button key={n} type="button" aria-pressed={days === n} onClick={() => setDays(n)} className={`min-h-10 px-3 py-1.5 rounded-lg text-sm font-semibold border ${days === n ? 'bg-copper text-white border-copper' : 'bg-white border-sand'}`}>
         {n === 365 ? t('سنة', 'A year') : t(`${n} يومًا`, `${n} days`)}</button>)}</div>
-      {!data ? !error && <p className="text-sm text-charcoal/50">{t('جارٍ الحساب…', 'Counting…')}</p> : <>
+      {!data ? !error && <LoadingShapes variant="cards" label={t('جارٍ حساب الزوار', 'Counting visitors')} /> : <>
         <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3 mb-5">{[
           [t('زيارات', 'Visits'), data.totals.visits], [t('مشاهدات صفحات', 'Page views'), data.totals.views], [t('طلبات', 'Requests'), data.requests.total],
           [t('تحويل', 'Conversion'), pct(data.requests.total, data.totals.visits)], [t('طلبات زيارة', 'Visit requests'), data.requests.visit],
@@ -42,10 +43,10 @@ export default function AnalyticsTab({ api, isAr }: { api: WebsiteApi; isAr: boo
         ].map(([label, n]) => <div key={String(label)} className="bg-white border border-sand/60 rounded-2xl p-3"><p className="text-2xl font-bold text-chocolate">{n}</p><p className="text-xs text-charcoal/55">{label}</p></div>)}</div>
         <Panel title={t('كل يوم', 'Day by day')}>
           <div className="h-64" dir="ltr"><ResponsiveContainer width="100%" height="100%"><AreaChart data={data.daily} margin={{ top: 8, right: 8, bottom: 0, left: -20 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#e7e0d6" /><XAxis dataKey="date" tickFormatter={fmtDay} fontSize={11} minTickGap={20} /><YAxis fontSize={11} allowDecimals={false} />
+            <CartesianGrid strokeDasharray="3 3" stroke="#e8d9c0" /><XAxis dataKey="date" tickFormatter={fmtDay} fontSize={11} minTickGap={20} /><YAxis fontSize={11} allowDecimals={false} />
             <Tooltip labelFormatter={(d) => fmtDay(String(d))} />
             <Area type="monotone" dataKey="visits" name={t('زيارات', 'Visits')} stroke="#B8734F" fill="#B8734F" fillOpacity={0.18} />
-            <Area type="monotone" dataKey="requests" name={t('طلبات', 'Requests')} stroke="#0f766e" fill="#0f766e" fillOpacity={0.25} />
+            <Area type="monotone" dataKey="requests" name={t('طلبات', 'Requests')} stroke="#6b4226" fill="#6b4226" fillOpacity={0.25} />
           </AreaChart></ResponsiveContainer></div>
         </Panel>
         <Panel title={t('من الزيارة إلى الحجز', 'From visit to reservation')} hint={t('ما حدث في المبيعات لمن كتب من الموقع خلال الفترة.', 'What happened in Sales to the people who wrote from the site in this period.')}>
@@ -55,7 +56,7 @@ export default function AnalyticsTab({ api, isAr }: { api: WebsiteApi; isAr: boo
           ].map(([label, n], i, all) => {
             const top = Math.max(1, Number(all[0]![1]));
             return <div key={String(label)} className="grid grid-cols-[160px_1fr_64px] items-center gap-3 text-sm"><span className="font-semibold">{label}</span>
-              <div className="h-7 bg-sand/20 rounded-lg overflow-hidden"><div className="h-full rounded-lg" style={{ width: `${Math.max(2, (Number(n) / top) * 100)}%`, background: i < 2 ? '#B8734F' : '#0f766e', opacity: 1 - i * 0.12 }} /></div>
+              <div className="h-7 bg-sand/20 rounded-lg overflow-hidden"><div className="h-full rounded-lg" style={{ width: `${Math.max(2, (Number(n) / top) * 100)}%`, background: i < 2 ? '#B8734F' : '#6b4226', opacity: 1 - i * 0.12 }} /></div>
               <span className="text-end font-bold">{n}</span></div>;
           })}</div>
         </Panel>

@@ -51,7 +51,7 @@ export default function ReservationFormSection({ api = realApi }: SectionProps &
   };
   useEffect(() => { void load(); }, []);
 
-  if (!row || !form) return <div className="text-sm text-charcoal/50">{error ? <><p role="alert" className="text-red-700 mb-2">{error}</p>
+  if (!row || !form) return <div className="text-sm text-charcoal/50">{error ? <><p role="alert" className="text-(--standard-danger) mb-2">{error}</p>
     <Button tone="secondary" onClick={() => void load()}><RefreshCw size={15} />{t('إعادة المحاولة', 'Retry')}</Button></> : t('جارٍ التحميل…', 'Loading…')}</div>;
 
   const canEdit = row.can_edit;
@@ -90,15 +90,15 @@ export default function ReservationFormSection({ api = realApi }: SectionProps &
   const ready = !!form.signature_image && !!form.signatory.name.trim();
 
   return <div>
-    {error && <p role="alert" className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 mb-4">{error}</p>}
-    {notice && !error && <p role="status" className="text-sm text-copper mb-4">{notice}</p>}
+    {error && <p role="alert" className="text-sm bg-(--standard-danger-surface) border border-(--standard-danger) text-(--standard-danger) rounded-xl px-4 py-3 mb-4">{error}</p>}
+    {notice && !error && <p role="status" className="text-sm text-(--standard-success) mb-4">{notice}</p>}
     <p className="text-xs text-charcoal/55 mb-4">{t(`الإصدار ${row.version}`, `Version ${row.version}`)}{row.created_by ? ` · ${row.created_by}` : ''} · {new Date(row.created_at).toLocaleString(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB')}
       {!canEdit && ` · ${t('للاطلاع فقط — التعديل للمدير ومدير المبيعات', 'Read only — admins and sales managers edit it')}`}</p>
     <div className="grid xl:grid-cols-[minmax(0,1fr)_420px] gap-5 items-start">
       <div>
         <Panel title={t('التوقيع والختم', 'Signature and stamp')}
           hint={t('يُطبّقان تلقائياً على النموذج عند تأكيد استلام الدفعة. لا يمكن تأكيد أي حجز قبل إضافة التوقيع واسم المفوّض.', 'Applied automatically when a payment is confirmed. No reservation can be confirmed until the signature and signatory name are set.')}>
-          {!ready && <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3">{t('لم يكتمل التوقيع بعد — التأكيد متوقف حتى يُضاف.', 'Signature not set yet — confirmations are blocked until it is.')}</p>}
+          {!ready && <p className="text-xs text-(--standard-earth) bg-(--standard-cream) border border-(--standard-sand) rounded-lg px-3 py-2 mb-3">{t('لم يكتمل التوقيع بعد — التأكيد متوقف حتى يُضاف.', 'Signature not set yet — confirmations are blocked until it is.')}</p>}
           <div className="grid md:grid-cols-2 gap-3 mb-4">
             <Field label={t('اسم المفوّض بالتوقيع', 'Signatory name')}><input className={inputClass} value={form.signatory.name} maxLength={120} disabled={!canEdit} onChange={(e) => set({ signatory: { ...form.signatory, name: e.target.value } })} /></Field>
             <Field label={t('المسمى', 'Title')}><input className={inputClass} value={form.signatory.title} maxLength={120} disabled={!canEdit} onChange={(e) => set({ signatory: { ...form.signatory, title: e.target.value } })} /></Field>
@@ -162,12 +162,12 @@ export default function ReservationFormSection({ api = realApi }: SectionProps &
           actions={canEdit ? <Button tone="secondary" onClick={() => set({ terms: [...form.terms, ''] })} disabled={form.terms.length >= 40}><Plus size={15} />{t('بند جديد', 'Add term')}</Button> : undefined}>
           <Field label={t('العنوان', 'Title')}><input className={`${inputClass} mb-3`} value={form.title} maxLength={120} disabled={!canEdit} onChange={(e) => set({ title: e.target.value })} /></Field>
           <ol className="grid gap-2">{form.terms.map((term, i) => <li key={i} className="flex gap-2 items-start">
-            <span className="mt-2 w-6 shrink-0 text-center text-xs font-bold text-copper">{i + 1}</span>
+            <span className="mt-2 w-6 shrink-0 text-center text-xs font-bold text-(--standard-earth)">{i + 1}</span>
             <textarea className={`${inputClass} min-h-20 font-normal`} dir="rtl" value={term} maxLength={3000} disabled={!canEdit} aria-label={t(`البند ${i + 1}`, `Term ${i + 1}`)} onChange={(e) => setTerm(i, e.target.value)} />
             {canEdit && <div className="flex flex-col gap-1 shrink-0">
               <button type="button" aria-label={t('أعلى', 'Up')} disabled={i === 0} onClick={() => moveTerm(i, -1)} className="p-1 rounded border border-sand disabled:opacity-30"><ArrowUp size={13} /></button>
               <button type="button" aria-label={t('أسفل', 'Down')} disabled={i === form.terms.length - 1} onClick={() => moveTerm(i, 1)} className="p-1 rounded border border-sand disabled:opacity-30"><ArrowDown size={13} /></button>
-              <button type="button" aria-label={t('حذف', 'Delete')} disabled={form.terms.length <= 1} onClick={() => set({ terms: form.terms.filter((_, j) => j !== i) })} className="p-1 rounded border border-red-200 text-red-600 disabled:opacity-30"><Trash2 size={13} /></button>
+              <button type="button" aria-label={t('حذف', 'Delete')} disabled={form.terms.length <= 1} onClick={() => set({ terms: form.terms.filter((_, j) => j !== i) })} className="p-1 rounded border border-(--standard-danger) text-(--standard-danger) disabled:opacity-30"><Trash2 size={13} /></button>
             </div>}
           </li>)}</ol>
         </Panel>
@@ -201,6 +201,6 @@ function TestCode({ isAr }: { isAr: boolean }) {
       <Field label={t('رقم الجوال', 'Mobile number')}><input className={`${inputClass} w-48`} dir="ltr" inputMode="tel" placeholder="05XXXXXXXX" value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
       <Button disabled={busy || !/^05\d{8}$/.test(phone.replace(/\D/g, ''))} onClick={() => void send()}>{busy ? t('جارٍ الإرسال…', 'Sending…') : t('إرسال رمز تجريبي', 'Send a test code')}</Button>
     </div>
-    {msg && <p role={msg.ok ? 'status' : 'alert'} className={`mt-2 text-xs ${msg.ok ? 'text-copper' : 'text-red-600'}`}>{msg.text}</p>}
+    {msg && <p role={msg.ok ? 'status' : 'alert'} className={`mt-2 text-xs ${msg.ok ? 'text-(--standard-success)' : 'text-(--standard-danger)'}`}>{msg.text}</p>}
   </Panel>;
 }

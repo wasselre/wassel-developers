@@ -18,6 +18,7 @@ import {
 } from '@/lib/levelZero/schedules';
 import { DUTY_KEYS, DUTY_TONE, INBOUND_DUTIES, dutiesLabel, dutyLabel, sortDuties } from '@/lib/levelZero/duties';
 import { Button, Empty, Field, Panel, inputClass, nameOf, useIsAr } from './ui';
+import { WsDate, WsSelect, WsTime } from './WorkspaceStandard';
 
 /** The coverage configuration of a workspace, with a save that refreshes it. */
 export function useCoverage(workspaceId: string | null) {
@@ -44,8 +45,8 @@ export function useCoverage(workspaceId: string | null) {
 
 export function Messages({ error, notice }: { error: string; notice: string }) {
   return <>
-    {error && <p role="alert" className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 mb-4">{error}</p>}
-    {notice && !error && <p role="status" className="text-sm text-copper mb-4">{notice}</p>}
+    {error && <p role="alert" className="text-sm bg-(--standard-danger-surface) border border-(--standard-danger) text-(--standard-danger) rounded-xl px-4 py-3 mb-4">{error}</p>}
+    {notice && !error && <p role="status" className="text-sm text-(--standard-success) mb-4">{notice}</p>}
   </>;
 }
 
@@ -69,10 +70,10 @@ export function RangeFields({ value, onChange, disabled }: { value: Pick<Schedul
   return (
     <div className="grid gap-2">
       <DaysPicker days={value.days} disabled={disabled} label={isAr ? 'الأيام' : 'Days'} onChange={(days) => onChange({ ...value, days })} />
-      <div className="grid grid-cols-2 gap-2 max-w-sm">
-        <Field label={isAr ? 'من' : 'From'}><input type="time" className={inputClass} disabled={disabled} value={hhmm(value.start_time)} onChange={(e) => onChange({ ...value, start_time: e.target.value })} /></Field>
-        <Field label={isAr ? 'إلى (00:00 = منتصف الليل)' : 'To (00:00 = midnight)'}><input type="time" className={inputClass} disabled={disabled} value={hhmm(value.end_time, true) === '24:00' ? '00:00' : hhmm(value.end_time)}
-          onChange={(e) => onChange({ ...value, end_time: e.target.value === '00:00' ? '24:00' : e.target.value })} /></Field>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl">
+        <WsTime label={isAr ? 'من' : 'From'} disabled={disabled} value={hhmm(value.start_time)} onChange={(e) => onChange({ ...value, start_time: e.target.value })}  />
+        <WsTime label={isAr ? 'إلى (00:00 = منتصف الليل)' : 'To (00:00 = midnight)'} disabled={disabled} value={hhmm(value.end_time, true) === '24:00' ? '00:00' : hhmm(value.end_time)}
+          onChange={(e) => onChange({ ...value, end_time: e.target.value === '00:00' ? '24:00' : e.target.value })}  />
       </div>
     </div>
   );
@@ -143,16 +144,14 @@ export function RoleSchedulePanel({ workspaceId, roleId, config }: { workspaceId
           ))}
         </ul>
       )}
-      {problems.length > 0 && <p role="alert" className="text-xs text-red-700 mt-2">{[...new Set(problems)].join(' ')}</p>}
+      {problems.length > 0 && <p role="alert" className="text-xs text-(--standard-danger) mt-2">{[...new Set(problems)].join(' ')}</p>}
       {can && <div className="mt-3"><Button tone="secondary" onClick={() => setRanges([...ranges, { days: [0, 1, 2, 3, 4], start_time: '08:00', end_time: '16:00', duties: COVERAGE_DUTIES[coverage].length ? COVERAGE_DUTIES[coverage] : ['own_followups'] }])}><Plus size={15} />{isAr ? 'نطاق أيام وساعات' : 'Days and hours'}</Button></div>}
       <details className="mt-4 text-xs text-charcoal/60">
         <summary className="cursor-pointer">{isAr ? 'للإجازات والتقارير' : 'For holidays and reports'}</summary>
         <div className="mt-2 max-w-sm grid gap-1">
-          <Field label={isAr ? 'يُحتسب الدور ضمن' : 'The role counts as'}>
-            <select className={inputClass} disabled={!can} value={coverage} onChange={(e) => setCoverage(e.target.value as RoleCoverage)}>
+          <WsSelect label={isAr ? 'يُحتسب الدور ضمن' : 'The role counts as'} disabled={!can} value={coverage} onChange={(e) => setCoverage(e.target.value as RoleCoverage)}>
               {(['customer_service', 'sales', 'none'] as RoleCoverage[]).map((c) => <option key={c} value={c}>{coverageLabel(c, isAr)}</option>)}
-            </select>
-          </Field>
+            </WsSelect>
           <p>{isAr ? 'إغلاق «خدمة العملاء» أو «المبيعات» في التغطية يزيل نطاقات هذا الدور فقط؛ المسؤولية تأتي من المهام.' : 'A closure for “Customer service” or “Sales” in Coverage removes this role’s blocks only; responsibility comes from the duties.'}</p>
         </div>
       </details>
@@ -232,20 +231,16 @@ export function MemberSchedulePanel({ workspaceId, userId, config, onClose }: { 
         {canCapacity && !edit && <Button tone="secondary" onClick={() => { setKind('add_duties'); setEdit(blankOverride(userId)); }}><CalendarClock size={15} />{isAr ? 'إضافة استثناء' : 'Add an override'}</Button>}
         {edit && (
           <div className="mt-3 border-t border-sand/50 pt-3 grid gap-3">
-            <Field label={isAr ? 'النوع' : 'Kind'}>
-              <select className={inputClass} value={kind} onChange={(e) => {
+            <WsSelect label={isAr ? 'النوع' : 'Kind'} value={kind} onChange={(e) => {
                 const k = e.target.value as OverrideKind; setKind(k);
                 setEdit({ ...edit, duties: k === 'add_duties' || k === 'remove_duties' ? (edit.duties?.length ? edit.duties : ['inbound_calls']) : k === 'time_off' ? null : null });
               }}>
                 {(Object.keys(KIND_LABEL) as OverrideKind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k][isAr ? 1 : 0]}</option>)}
-              </select>
-            </Field>
-            {kind === 'other_role' && <Field label={isAr ? 'الدور' : 'Role'}>
-              <select className={inputClass} value={edit.role_id ?? ''} onChange={(e) => setEdit({ ...edit, role_id: e.target.value || null })}>
+              </WsSelect>
+            {kind === 'other_role' && <WsSelect label={isAr ? 'الدور' : 'Role'} value={edit.role_id ?? ''} onChange={(e) => setEdit({ ...edit, role_id: e.target.value || null })}>
                 <option value="">{isAr ? 'اختر الدور…' : 'Choose the role…'}</option>
                 {(cov.roles ?? []).filter((r) => unionDuties(r.schedules).length).map((r) => <option key={r.role_id} value={r.role_id}>{nameOf(isAr, r)} · {dutiesLabel(unionDuties(r.schedules), isAr)}</option>)}
-              </select>
-            </Field>}
+              </WsSelect>}
             {kind !== 'time_off' && <div className="grid gap-1.5">
               {inherits && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={edit.duties == null}
                 onChange={(e) => setEdit({ ...edit, duties: e.target.checked ? null : inherited(kind, edit.role_id) })} />
@@ -258,12 +253,12 @@ export function MemberSchedulePanel({ workspaceId, userId, config, onClose }: { 
             </div>}
             <RangeFields value={edit} onChange={(v) => setEdit({ ...edit, ...v })} />
             <div className="grid grid-cols-2 gap-2 max-w-sm">
-              <Field label={isAr ? 'من تاريخ (اختياري)' : 'From date (optional)'}><input type="date" className={inputClass} value={edit.valid_from ?? ''} onChange={(e) => setEdit({ ...edit, valid_from: e.target.value || null })} /></Field>
-              <Field label={isAr ? 'إلى تاريخ (اختياري)' : 'To date (optional)'}><input type="date" className={inputClass} value={edit.valid_to ?? ''} onChange={(e) => setEdit({ ...edit, valid_to: e.target.value || null })} /></Field>
+              <WsDate label={isAr ? 'من تاريخ (اختياري)' : 'From date (optional)'} value={edit.valid_from ?? ''} onChange={(e) => setEdit({ ...edit, valid_from: e.target.value || null })}  clearable />
+              <WsDate label={isAr ? 'إلى تاريخ (اختياري)' : 'To date (optional)'} value={edit.valid_to ?? ''} onChange={(e) => setEdit({ ...edit, valid_to: e.target.value || null })}  clearable />
             </div>
             <p className="text-xs text-charcoal/50">{isAr ? 'بلا تواريخ يتكرر كل أسبوع. الأيام والساعات الخاصة المؤرخة تتقدم على الأسبوعية في أيامها.' : 'Without dates it repeats every week. Dated own hours take precedence over weekly ones on their days.'}</p>
             <Field label={isAr ? 'ملاحظة' : 'Note'}><input className={inputClass} value={edit.note ?? ''} onChange={(e) => setEdit({ ...edit, note: e.target.value || null })} /></Field>
-            {problems.length > 0 && <p role="alert" className="text-xs text-red-700">{problems.join(' ')}</p>}
+            {problems.length > 0 && <p role="alert" className="text-xs text-(--standard-danger)">{problems.join(' ')}</p>}
             <div className="flex gap-2 justify-end">
               <Button tone="secondary" onClick={() => setEdit(null)}>{isAr ? 'إلغاء' : 'Cancel'}</Button>
               <Button disabled={busy || problems.length > 0} onClick={() => void submit()}><Save size={15} />{isAr ? 'حفظ' : 'Save'}</Button>
@@ -275,7 +270,7 @@ export function MemberSchedulePanel({ workspaceId, userId, config, onClose }: { 
             <input className={inputClass} dir="ltr" inputMode="tel" placeholder="05X XXX XXXX" disabled={!canMembers} value={phone} onChange={(e) => setPhone(e.target.value)} aria-invalid={phoneBad} />
           </Field>
           <p className="text-xs text-charcoal/50">{isAr ? 'يُحفظ فقط: لا تسجيل ولا متابعة ولا معايير على هذا الرقم.' : 'Stored only: no capture, tracking or standards apply to this number.'}</p>
-          {phoneBad && <p role="alert" className="text-xs text-red-700">{isAr ? 'أدخل رقم جوال سعودي (05XXXXXXXX).' : 'Enter a Saudi mobile number (05XXXXXXXX).'}</p>}
+          {phoneBad && <p role="alert" className="text-xs text-(--standard-danger)">{isAr ? 'أدخل رقم جوال سعودي (05XXXXXXXX).' : 'Enter a Saudi mobile number (05XXXXXXXX).'}</p>}
           {canMembers && <div><Button tone="secondary" disabled={busy || phoneBad || (phoneCanon ?? null) === savedPhone} onClick={() => void save('member_profile_save', { user_id: userId, work_whatsapp: phoneCanon })}><Phone size={15} />{isAr ? 'حفظ الرقم' : 'Save number'}</Button></div>}
         </div>
       </>}

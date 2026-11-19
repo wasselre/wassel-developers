@@ -17,6 +17,9 @@ import { Button, Field, Panel, inputClass, useIsAr } from './ui';
 import {
   AppointmentRemindersPanel, CheckpointsPanel, HeldMessagesPanel, NextPicker, SequencesPanel, VariantsEditor, applyNext, nextValue, seqName,
 } from './SalesJourneyPanels';
+import { settingsFailureMessage, WsSelect, WsTime } from './WorkspaceStandard';
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
+import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 
 const REQUIRE_LABEL: Record<string, [string, string]> = {
   actual_datetime: ['Completion time', 'وقت الإكمال'], appointment_id: ['Appointment', 'الموعد'], appointment_created: ['New appointment', 'موعد جديد'],
@@ -93,11 +96,9 @@ export default function SalesNextActions({ selectedType, onSelectType, onTypes }
           ? 'لكل نوع متابعة: نتائجه، والحقول المطلوبة، وأثرها على العميل، وما يحدث بعدها. التوقيت يُحسب داخل دوام المسؤول. الحفظ يُنشئ إصداراً يمكن الرجوع إليه.'
           : 'For each follow-up type: its outcomes, required fields, the effect on the client and what happens next. Timing is resolved inside the assignee’s shifts. Every save is a version you can restore.'}>
         <div className="mb-3 sm:max-w-sm">
-          <Field label={isAr ? 'نوع المتابعة' : 'Follow-up type'}>
-            <select aria-label={isAr ? 'نوع المتابعة' : 'Follow-up type'} className={inputClass} value={current.type} onChange={(e) => onSelectType(e.target.value)}>
+          <WsSelect label={isAr ? 'نوع المتابعة' : 'Follow-up type'} value={current.type} onChange={(e) => onSelectType(e.target.value)}>
               {types.map((t) => <option key={t.type} value={t.type}>{typeLabel(isAr, t)}</option>)}
-            </select>
-          </Field>
+            </WsSelect>
         </div>
         {!canManage && <p className="text-xs text-charcoal/50 mb-3">{isAr ? 'عرض فقط — يلزم «إدارة إعدادات المساحة» للتعديل.' : 'View only — editing needs “Manage workspace settings”.'}</p>}
         <p className="text-xs text-charcoal/55 mb-3">
@@ -190,25 +191,19 @@ function OutcomeRow({ outcome: o, catalog, state, isAr, canManage, onChange }: {
           ) : (
             <DelayFields action={na} isAr={isAr} disabled={dis} defaultTime={state.config.default_contact_time} onChange={(a) => setAction(() => a)} />
           )) : (
-            <Field label={isAr ? 'ينتظر' : 'Waits on'}>
-              <select className={inputClass} disabled={dis} value={o.waiting ?? ''} onChange={(e) => onChange((x) => { const y = { ...x }; if (e.target.value) y.waiting = e.target.value as OutcomeWaiting; else delete y.waiting; return y; })}>
+            <WsSelect label={isAr ? 'ينتظر' : 'Waits on'} disabled={dis} value={o.waiting ?? ''} onChange={(e) => onChange((x) => { const y = { ...x }; if (e.target.value) y.waiting = e.target.value as OutcomeWaiting; else delete y.waiting; return y; })}>
                 <option value="">{isAr ? '— اختر —' : '— choose —'}</option>
                 {WAITING.map((w) => <option key={w.value} value={w.value}>{isAr ? w.ar : w.en}</option>)}
-              </select>
-            </Field>
+              </WsSelect>
           )}
           {na.create_followup_type && (
             <>
-              <Field label={isAr ? 'المسؤول' : 'Assigned to'}>
-                <select className={inputClass} disabled={dis} value={na.assignee ?? 'owner'} onChange={(e) => setAction((a) => ({ ...a, assignee: e.target.value as NextActionPreview['assignee'] }))}>
+              <WsSelect label={isAr ? 'المسؤول' : 'Assigned to'} disabled={dis} value={na.assignee ?? 'owner'} onChange={(e) => setAction((a) => ({ ...a, assignee: e.target.value as NextActionPreview['assignee'] }))}>
                   {roleOptions.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
-                </select>
-              </Field>
-              <Field label={isAr ? 'الأولوية' : 'Priority'}>
-                <select className={inputClass} disabled={dis} value={na.priority ?? ''} onChange={(e) => setAction((a) => { const b = { ...a }; if (e.target.value) b.priority = e.target.value as 'low' | 'normal' | 'high'; else delete b.priority; return b; })}>
+                </WsSelect>
+              <WsSelect label={isAr ? 'الأولوية' : 'Priority'} disabled={dis} value={na.priority ?? ''} onChange={(e) => setAction((a) => { const b = { ...a }; if (e.target.value) b.priority = e.target.value as 'low' | 'normal' | 'high'; else delete b.priority; return b; })}>
                   <option value="">{isAr ? 'عادية' : 'Default'}</option><option value="high">{isAr ? 'عالية' : 'High'}</option><option value="low">{isAr ? 'منخفضة' : 'Low'}</option>
-                </select>
-              </Field>
+                </WsSelect>
             </>
           )}
         </div>
@@ -267,17 +262,13 @@ function DelayFields({ action, isAr, disabled, defaultTime, onChange }: {
           max={d.unit === 'minutes' ? 1440 : d.unit === 'hours' ? 168 : 365} value={d.value}
           onChange={(e) => onChange(withDelay(action, { value: Number(e.target.value || 0), unit: d.unit }, action.at_time))} />
       </Field>
-      <Field label={isAr ? 'الوحدة' : 'Unit'}>
-        <select className={inputClass} disabled={disabled} value={d.unit}
+      <WsSelect label={isAr ? 'الوحدة' : 'Unit'} disabled={disabled} value={d.unit}
           onChange={(e) => { const unit = e.target.value as DelayUnit; onChange(withDelay(action, { value: unit === 'next_open' || unit === 'next_period' ? 0 : d.value, unit }, unit === 'days' || unit === 'at_time' ? action.at_time : null)); }}>
           {DELAY_UNITS.map((u) => <option key={u} value={u}>{unitLabel(u, isAr)}</option>)}
-        </select>
-      </Field>
+        </WsSelect>
       {timed && (
-        <Field label={isAr ? 'الساعة' : 'At'}>
-          <input type="time" className={inputClass} disabled={disabled} value={action.at_time ?? ''} placeholder={defaultTime}
-            onChange={(e) => onChange(withDelay(action, d, e.target.value || null))} />
-        </Field>
+        <WsTime label={isAr ? 'الساعة' : 'At'} disabled={disabled} value={action.at_time ?? ''} placeholder={defaultTime}
+            onChange={(e) => onChange(withDelay(action, d, e.target.value || null))}  clearable />
       )}
     </>
   );
@@ -344,29 +335,19 @@ function Timings({ state, isAr, onSaved }: { state: SalesCatalogState; isAr: boo
             <input type="number" min={f.min} max={f.max} className={inputClass} disabled={dis} value={Number(draft[f.key])} onChange={(e) => set({ [f.key]: Number(e.target.value) } as Partial<SalesPolicyConfig>)} />
           </Field>
         ))}
-        <Field label={isAr ? 'وقت التواصل الافتراضي' : 'Default contact time'}>
-          <input type="time" className={inputClass} disabled={dis} value={draft.default_contact_time} onChange={(e) => set({ default_contact_time: e.target.value })} />
-        </Field>
-        <Field label={isAr ? 'مشروع غير معروف' : 'Unknown project'}>
-          <select className={inputClass} disabled={dis} value={draft.unknown_project} onChange={(e) => set({ unknown_project: e.target.value as SalesPolicyConfig['unknown_project'] })}>
+        <WsTime label={isAr ? 'وقت التواصل الافتراضي' : 'Default contact time'} disabled={dis} value={draft.default_contact_time} onChange={(e) => set({ default_contact_time: e.target.value })}  />
+        <WsSelect label={isAr ? 'مشروع غير معروف' : 'Unknown project'} disabled={dis} value={draft.unknown_project} onChange={(e) => set({ unknown_project: e.target.value as SalesPolicyConfig['unknown_project'] })}>
             <option value="any_available">{isAr ? 'أي وكيل متاح' : 'Any available agent'}</option><option value="manager_queue">{isAr ? 'قائمة مراجعة المدير' : 'Manager exception queue'}</option>
-          </select>
-        </Field>
-        <Field label={isAr ? 'تغطية من بلا وردية' : 'Coverage for people without a shift'}>
-          <select className={inputClass} disabled={dis} value={draft.default_coverage} onChange={(e) => set({ default_coverage: e.target.value as SalesPolicyConfig['default_coverage'] })}>
+          </WsSelect>
+        <WsSelect label={isAr ? 'تغطية من بلا وردية' : 'Coverage for people without a shift'} disabled={dis} value={draft.default_coverage} onChange={(e) => set({ default_coverage: e.target.value as SalesPolicyConfig['default_coverage'] })}>
             <option value="sales">{isAr ? 'المبيعات' : 'Sales'}</option><option value="customer_service">{isAr ? 'خدمة العملاء' : 'Customer service'}</option>
-          </select>
-        </Field>
-        <Field label={isAr ? 'مهمة الاحتياط' : 'Backstop task'}>
-          <select className={inputClass} disabled={dis} value={draft.backstop_followup_type} onChange={(e) => set({ backstop_followup_type: e.target.value })}>
+          </WsSelect>
+        <WsSelect label={isAr ? 'مهمة الاحتياط' : 'Backstop task'} disabled={dis} value={draft.backstop_followup_type} onChange={(e) => set({ backstop_followup_type: e.target.value })}>
             {types.map((t) => <option key={t.type} value={t.type}>{typeLabel(isAr, t)}</option>)}
-          </select>
-        </Field>
-        <Field label={isAr ? 'مهمة الاحتياط بعد عدم الحضور' : 'Backstop task after a no-show'}>
-          <select className={inputClass} disabled={dis} value={draft.backstop_no_show_type} onChange={(e) => set({ backstop_no_show_type: e.target.value })}>
+          </WsSelect>
+        <WsSelect label={isAr ? 'مهمة الاحتياط بعد عدم الحضور' : 'Backstop task after a no-show'} disabled={dis} value={draft.backstop_no_show_type} onChange={(e) => set({ backstop_no_show_type: e.target.value })}>
             {types.map((t) => <option key={t.type} value={t.type}>{typeLabel(isAr, t)}</option>)}
-          </select>
-        </Field>
+          </WsSelect>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={dis} checked={draft.backstop_enabled} onChange={(e) => set({ backstop_enabled: e.target.checked })} />{isAr ? 'إنشاء مهمة لكل عميل بلا إجراء تالٍ' : 'Create a task for every client without a next action'}</label>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={dis} checked={draft.cancelled_tasks_count} onChange={(e) => set({ cancelled_tasks_count: e.target.checked })} />{isAr ? 'احتساب المهام الملغاة' : 'Cancelled tasks count'}</label>
       </div>
@@ -393,11 +374,12 @@ function Timings({ state, isAr, onSaved }: { state: SalesCatalogState; isAr: boo
 function Versions({ state, isAr, onRestored }: { state: SalesCatalogState; isAr: boolean; onRestored: (s: SalesCatalogState) => void }) {
   const [versions, setVersions] = useState<CatalogVersion[] | null>(null);
   const [error, setError] = useState('');
+  const [pendingRestore, setPendingRestore] = useState<CatalogVersion | null>(null);
   useEffect(() => { listCatalogVersions().then(setVersions).catch((e) => setError(String(e instanceof Error ? e.message : e))); }, [state.current_version]);
   const restore = async (v: CatalogVersion) => {
-    if (!window.confirm(isAr ? `استعادة الإصدار ${v.id}؟ يُحفظ كإصدار جديد.` : `Restore version ${v.id}? It is saved as a new version.`)) return;
     setError('');
-    try { onRestored(await restoreCatalogVersion(v.id, '')); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    try { onRestored(await restoreCatalogVersion(v.id, '')); }
+    catch (reason) { throw new UserFacingError(settingsFailureMessage(reason, isAr, 'save')); }
   };
   return (
     <Panel title={isAr ? 'إصدارات الدليل' : 'Catalog versions'} hint={isAr ? 'كل حفظ إصدار. الاستعادة تتحقق من الدليل وتحفظه كإصدار جديد.' : 'Every save is a version. Restoring validates the catalog and saves it as a new version.'}>
@@ -413,11 +395,16 @@ function Versions({ state, isAr, onRestored }: { state: SalesCatalogState; isAr:
                 <span className="ms-2 text-xs text-charcoal/50">{new Date(v.saved_at).toLocaleString(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB')}{' · '}{(isAr ? v.saved_by_name_ar : v.saved_by_name_en) ?? (isAr ? 'النظام' : 'system')}</span>
                 {v.note && <span className="block text-xs text-charcoal/60 truncate">{v.note}</span>}
               </span>
-              {v.id !== state.current_version && <Button tone="secondary" onClick={() => void restore(v)}><RotateCcw size={14} />{isAr ? 'استعادة' : 'Restore'}</Button>}
+              {v.id !== state.current_version && <Button tone="secondary" onClick={() => setPendingRestore(v)}><RotateCcw size={14} />{isAr ? 'استعادة' : 'Restore'}</Button>}
             </li>
           ))}
         </ul>
       )}
+      <ConfirmAction open={pendingRestore !== null} onClose={() => setPendingRestore(null)}
+        title={isAr ? `استعادة الإصدار ${pendingRestore?.id ?? ''}` : `Restore version ${pendingRestore?.id ?? ''}`}
+        consequence={isAr ? 'سيُفحص الدليل ويُحفظ كإصدار جديد. تبقى الإصدارات السابقة في السجل.' : 'The catalog will be validated and saved as a new version. Earlier versions remain in the history.'}
+        actionLabel={isAr ? 'استعادة الإصدار' : 'Restore version'}
+        onConfirm={() => pendingRestore ? restore(pendingRestore) : undefined} />
     </Panel>
   );
 }

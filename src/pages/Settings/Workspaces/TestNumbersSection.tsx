@@ -42,12 +42,12 @@ export default function TestNumbersSection({ config, api = testNumbersApi }: Sec
   };
 
   if (!data) return <div className="text-sm text-charcoal/50">
-    {error ? <><p role="alert" className="text-red-700 mb-2">{error}</p><Button tone="secondary" onClick={() => void load()}><RefreshCw size={15} />{t('Retry', 'إعادة المحاولة')}</Button></>
+    {error ? <><p role="alert" className="text-(--standard-danger) mb-2">{error}</p><Button tone="secondary" onClick={() => void load()}><RefreshCw size={15} />{t('Retry', 'إعادة المحاولة')}</Button></>
       : t('Loading…', 'جارٍ التحميل…')}
   </div>;
 
   return <div>
-    {error && <p role="alert" className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 mb-4">{error}</p>}
+    {error && <p role="alert" className="text-sm bg-(--standard-danger-surface) border border-(--standard-danger) text-(--standard-danger) rounded-xl px-4 py-3 mb-4">{error}</p>}
     {notice && !error && <p role="status" className="text-sm text-copper mb-4">{notice}</p>}
     <Panel title={t('Test numbers — never get tasks', 'أرقام الاختبار — لا تُنشأ لها مهام')}
       hint={t('Staff who test the phones or WhatsApp from their own numbers. A task for a client on one of these numbers is born cancelled and never notifies anyone, and the number is left out of every dashboard. Adding a number cancels its open tasks.',

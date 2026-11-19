@@ -109,6 +109,11 @@ async function boot() {
   await db.exec(dutyMigration);
   // The legacy Sales settings moved into the workspace (new work, project teams, project signals).
   await db.exec(routingMigration);
+  // This preview stops at 20261011090000. The later chain retired the
+  // 'salesperson_requested' clock (20261101100000_remove_manychat.sql:384);
+  // apply that same row normalization to this in-browser fixture only, so the
+  // seeded rules match the current ServiceRule type the panel reads.
+  await db.exec(`UPDATE public.app_service_rules SET clock_start = 'first_message' WHERE clock_start = 'salesperson_requested';`);
   await db.exec(`INSERT INTO records(model_id, data) SELECT id, '{"project_name":"Lavender Residences · sample"}' FROM models WHERE name='all_projects';
     INSERT INTO records(model_id, data) SELECT id, '{"project_name":"Sama · sample"}' FROM models WHERE name='all_projects';`);
   // A held automatic message (phase 4 "auto" mode): visible, never sent.

@@ -15,6 +15,8 @@ import { Button, Empty, Field, Panel, inputClass, nameOf, useIsAr, type SectionP
 import { RightNowPanel, RosterGrid } from './DutyRoster';
 import ServiceRulesPanel from './ServiceRulesSection';
 import { daysLabel } from '@/lib/levelZero/schedules';
+import { WsDate, WsDateTime, WsSelect, WsTime, settingsFailureMessage } from './WorkspaceStandard';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 
 const DAYS: Array<[string, string]> = [['Sun', 'الأحد'], ['Mon', 'الإثنين'], ['Tue', 'الثلاثاء'], ['Wed', 'الأربعاء'], ['Thu', 'الخميس'], ['Fri', 'الجمعة'], ['Sat', 'السبت']];
 const KINDS: Record<CoverageKind, [string, string]> = { customer_service: ['Customer service', 'خدمة العملاء'], sales: ['Sales', 'المبيعات'] };
@@ -27,22 +29,28 @@ export default function CoverageSection({ config }: SectionProps) {
   const canCapacity = scopeRank(config.my_permissions['workspace.capacity.manage']) > 0;
   const [cov, setCov] = useState<CoverageConfig | null>(null);
   const [error, setError] = useState('');
+  const [failure, setFailure] = useState<{ kind: 'load' | 'save'; attempt: number } | null>(null);
+  const [reload, setReload] = useState(0);
+  const fail = useCallback((e: unknown, kind: 'load' | 'save') => {
+    setError(settingsFailureMessage(e, isAr, kind));
+    setFailure((f) => ({ kind, attempt: (f?.attempt ?? 0) + 1 }));
+  }, [isAr]);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let live = true;
     setCov(null); setError('');
-    loadCoverage(ws).then((c) => live && setCov(c)).catch((e) => live && setError(e instanceof Error ? e.message : String(e)));
+    loadCoverage(ws).then((c) => { if (live) { setCov(c); setFailure(null); } }).catch((e) => { if (live) fail(e, 'load'); });
     return () => { live = false; };
-  }, [ws]);
+  }, [ws, reload, fail]);
 
   const save = useCallback(async (action: CoverageAction, payload: Record<string, unknown>) => {
     setBusy(true); setError(''); setNotice('');
     try { setCov(await saveCoverage(ws, action, payload)); setNotice(isAr ? 'تم الحفظ.' : 'Saved.'); return true; }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); return false; }
+    catch (e) { fail(e, 'save'); return false; }
     finally { setBusy(false); }
-  }, [ws, isAr]);
+  }, [ws, isAr, fail]);
 
   const people = useMemo(() => config.members.filter((m) => m.status === 'active' && m.role_ids.length), [config.members]);
   const person = (id: string | null) => nameOf(isAr, people.find((p) => p.user_id === id)) || (isAr ? 'شخص' : 'Someone');
@@ -52,9 +60,17 @@ export default function CoverageSection({ config }: SectionProps) {
       <p className="text-sm text-charcoal/60 mb-4">{isAr
         ? 'جدول المناوبات (نطاقات كل دور ومهامها في قسم الأدوار (الأدوار والصلاحيات)، واستثناءات كل شخص في قسم الأعضاء (الأعضاء والفرق)) يحدد من يتولى كل مهمة ومتى؛ قواعد الخدمة تحدد المهل والمعايير وكل قاعدة تشير إلى مهمة. لا ساعات ثابتة في البرنامج.'
         : 'The duty roster (each role’s blocks and duties under Roles and permissions, each person’s overrides under Members and teams) says who holds which duty when; the service rules set deadlines and standards, each pointing to a duty. No hours are fixed in the code.'}</p>
-      {error && <p role="alert" className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 mb-4">{error}</p>}
-      {notice && !error && <p role="status" className="text-sm text-copper mb-4">{notice}</p>}
-      {!cov ? <p role="status" className="text-sm text-charcoal/50">{isAr ? 'جارٍ التحميل…' : 'Loading…'}</p> : (
+      {error && failure && (
+        <div className="mb-4">
+          {failure.kind === 'load' && !cov
+            ? <FailureBanner placement="in-place" message={error} attempt={failure.attempt} onRetry={() => setReload((n) => n + 1)}
+                retryLabel={isAr ? 'إعادة المحاولة' : 'Try again'} />
+            : <FailureBanner message={error} attempt={failure.attempt} onClose={() => { setError(''); setFailure(null); }}
+                closeLabel={isAr ? 'إغلاق' : 'Close'} />}
+        </div>
+      )}
+      {notice && !error && <p role="status" className="text-sm text-(--standard-success) mb-4">{notice}</p>}
+      {!cov ? (failure?.kind === 'load' ? null : <p role="status" className="text-sm text-charcoal/50">{isAr ? 'جارٍ التحميل…' : 'Loading…'}</p>) : (
         <>
           <RightNowPanel cov={cov} people={config.members} />
           <RosterGrid cov={cov} people={config.members} />
@@ -98,15 +114,15 @@ function ClosuresPanel({ cov, can, busy, save }: { cov: CoverageConfig; can: boo
       {edit && (
         <div className="mt-4 border-t border-sand/50 pt-4 grid sm:grid-cols-3 gap-3">
           <Field label={isAr ? 'الوصف' : 'Label'}><input className={inputClass} value={edit.label} onChange={(e) => setEdit({ ...edit, label: e.target.value })} /></Field>
-          <Field label={isAr ? 'النوع' : 'Kind'}><select className={inputClass} value={edit.kind} onChange={(e) => setEdit({ ...edit, kind: e.target.value as Closure['kind'] })}>
-            <option value="holiday">{isAr ? 'إجازة رسمية' : 'Holiday'}</option><option value="closure">{isAr ? 'إغلاق استثنائي' : 'Exceptional closure'}</option></select></Field>
-          <Field label={isAr ? 'يشمل' : 'Applies to'}><select className={inputClass} value={edit.coverage ?? ''} onChange={(e) => setEdit({ ...edit, coverage: (e.target.value || null) as CoverageKind | null })}>
-            <option value="">{kindLabel(isAr, null)}</option>{(Object.keys(KINDS) as CoverageKind[]).map((k) => <option key={k} value={k}>{kindLabel(isAr, k)}</option>)}</select></Field>
-          <Field label={isAr ? 'من تاريخ' : 'From date'}><input type="date" className={inputClass} value={edit.starts_on} onChange={(e) => setEdit({ ...edit, starts_on: e.target.value })} /></Field>
-          <Field label={isAr ? 'إلى تاريخ' : 'To date'}><input type="date" className={inputClass} value={edit.ends_on} onChange={(e) => setEdit({ ...edit, ends_on: e.target.value })} /></Field>
-          <div className="grid grid-cols-2 gap-2">
-            <Field label={isAr ? 'من الساعة' : 'From time'}><input type="time" className={inputClass} value={edit.from_time ?? ''} onChange={(e) => setEdit({ ...edit, from_time: e.target.value || null })} /></Field>
-            <Field label={isAr ? 'إلى الساعة' : 'To time'}><input type="time" className={inputClass} value={edit.to_time ?? ''} onChange={(e) => setEdit({ ...edit, to_time: e.target.value || null })} /></Field>
+          <WsSelect label={isAr ? 'النوع' : 'Kind'} value={edit.kind} onChange={(e) => setEdit({ ...edit, kind: e.target.value as Closure['kind'] })}>
+            <option value="holiday">{isAr ? 'إجازة رسمية' : 'Holiday'}</option><option value="closure">{isAr ? 'إغلاق استثنائي' : 'Exceptional closure'}</option></WsSelect>
+          <WsSelect label={isAr ? 'يشمل' : 'Applies to'} value={edit.coverage ?? ''} onChange={(e) => setEdit({ ...edit, coverage: (e.target.value || null) as CoverageKind | null })}>
+            <option value="">{kindLabel(isAr, null)}</option>{(Object.keys(KINDS) as CoverageKind[]).map((k) => <option key={k} value={k}>{kindLabel(isAr, k)}</option>)}</WsSelect>
+          <WsDate label={isAr ? 'من تاريخ' : 'From date'} value={edit.starts_on} onChange={(e) => setEdit({ ...edit, starts_on: e.target.value })}  />
+          <WsDate label={isAr ? 'إلى تاريخ' : 'To date'} value={edit.ends_on} onChange={(e) => setEdit({ ...edit, ends_on: e.target.value })}  />
+          <div className="sm:col-span-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <WsTime label={isAr ? 'من الساعة' : 'From time'} value={edit.from_time ?? ''} onChange={(e) => setEdit({ ...edit, from_time: e.target.value || null })}  clearable />
+            <WsTime label={isAr ? 'إلى الساعة' : 'To time'} value={edit.to_time ?? ''} onChange={(e) => setEdit({ ...edit, to_time: e.target.value || null })}  clearable />
           </div>
           <div className="sm:col-span-3 flex justify-end gap-2">
             <Button tone="secondary" onClick={() => setEdit(null)}>{isAr ? 'إلغاء' : 'Cancel'}</Button>
@@ -136,7 +152,7 @@ function AbsencesPanel({ cov, people, person, can, busy, save }: { cov: Coverage
         <ul className="divide-y divide-sand/40 text-sm">
           {cov.absences.map((a) => (
             <li key={a.id} className="flex items-center justify-between gap-2 py-2">
-              <span><b>{person(a.user_id)}</b> · <span dir="ltr">{fmt(a.starts_at)} → {fmt(a.ends_at)}</span> · {a.cover_user_id ? `${isAr ? 'يغطيه' : 'cover'}: ${person(a.cover_user_id)}` : <span className="text-amber-700">{isAr ? 'بدون تغطية' : 'no cover'}</span>}{a.note ? <span className="text-charcoal/50"> · {a.note}</span> : ''}</span>
+              <span><b>{person(a.user_id)}</b> · <span dir="ltr">{fmt(a.starts_at)} → {fmt(a.ends_at)}</span> · {a.cover_user_id ? `${isAr ? 'يغطيه' : 'cover'}: ${person(a.cover_user_id)}` : <span className="text-(--standard-earth)">{isAr ? 'بدون تغطية' : 'no cover'}</span>}{a.note ? <span className="text-charcoal/50"> · {a.note}</span> : ''}</span>
               {can && <span className="flex gap-2"><Button tone="secondary" onClick={() => setEdit({ id: a.id, user_id: a.user_id, cover_user_id: a.cover_user_id, note: a.note, from: isoToZoned(a.starts_at, tz), to: isoToZoned(a.ends_at, tz) })}>{isAr ? 'تعديل' : 'Edit'}</Button>
                 <Button tone="danger" label={isAr ? 'حذف' : 'Delete'} disabled={busy} onClick={() => void save('absence_delete', { id: a.id })}><Trash2 size={15} /></Button></span>}
             </li>
@@ -145,11 +161,11 @@ function AbsencesPanel({ cov, people, person, can, busy, save }: { cov: Coverage
       )}
       {edit && (
         <div className="mt-4 border-t border-sand/50 pt-4 grid sm:grid-cols-2 gap-3">
-          <Field label={isAr ? 'الغائب' : 'Absent person'}><select className={inputClass} value={edit.user_id} onChange={(e) => setEdit({ ...edit, user_id: e.target.value })}>{people.map((p) => <option key={p.user_id} value={p.user_id}>{nameOf(isAr, p)}</option>)}</select></Field>
-          <Field label={isAr ? 'يغطيه' : 'Covered by'}><select className={inputClass} value={edit.cover_user_id ?? ''} onChange={(e) => setEdit({ ...edit, cover_user_id: e.target.value || null })}>
-            <option value="">{isAr ? 'بدون تغطية' : 'Nobody'}</option>{people.filter((p) => p.user_id !== edit.user_id).map((p) => <option key={p.user_id} value={p.user_id}>{nameOf(isAr, p)}</option>)}</select></Field>
-          <Field label={isAr ? `من (${tz})` : `From (${tz})`}><input type="datetime-local" className={inputClass} value={edit.from} onChange={(e) => setEdit({ ...edit, from: e.target.value })} /></Field>
-          <Field label={isAr ? `إلى (${tz})` : `To (${tz})`}><input type="datetime-local" className={inputClass} value={edit.to} onChange={(e) => setEdit({ ...edit, to: e.target.value })} /></Field>
+          <WsSelect label={isAr ? 'الغائب' : 'Absent person'} value={edit.user_id} onChange={(e) => setEdit({ ...edit, user_id: e.target.value })}>{people.map((p) => <option key={p.user_id} value={p.user_id}>{nameOf(isAr, p)}</option>)}</WsSelect>
+          <WsSelect label={isAr ? 'يغطيه' : 'Covered by'} value={edit.cover_user_id ?? ''} onChange={(e) => setEdit({ ...edit, cover_user_id: e.target.value || null })}>
+            <option value="">{isAr ? 'بدون تغطية' : 'Nobody'}</option>{people.filter((p) => p.user_id !== edit.user_id).map((p) => <option key={p.user_id} value={p.user_id}>{nameOf(isAr, p)}</option>)}</WsSelect>
+          <WsDateTime label={isAr ? `من (${tz})` : `From (${tz})`} value={edit.from} onChange={(e) => setEdit({ ...edit, from: e.target.value })}  />
+          <WsDateTime label={isAr ? `إلى (${tz})` : `To (${tz})`} value={edit.to} onChange={(e) => setEdit({ ...edit, to: e.target.value })}  />
           <Field label={isAr ? 'ملاحظة' : 'Note'}><input className={inputClass} value={edit.note ?? ''} onChange={(e) => setEdit({ ...edit, note: e.target.value || null })} /></Field>
           <div className="flex items-end justify-end gap-2">
             <Button tone="secondary" onClick={() => setEdit(null)}>{isAr ? 'إلغاء' : 'Cancel'}</Button>
@@ -180,7 +196,7 @@ function TargetsPanel({ cov, roles, people, can, busy, save }: { cov: CoverageCo
     <Panel title={isAr ? 'التصعيد والرد خارج الدوام' : 'Escalation and outside-hours reply'}
       hint={isAr ? 'تُستخدم في المهل والتقارير. رسالة "خارج الدوام" تُعدّ هنا، وإرسالها للعملاء يبقى متوقفاً حتى يُعتمد التفعيل.' : 'Used for deadlines and reports. The outside-hours reply is configured here; sending it to customers stays off until activation is approved.'}
       actions={can ? <Button disabled={busy} onClick={() => void save('ops_settings_save', payload)}><Save size={15} />{isAr ? 'حفظ' : 'Save'}</Button> : undefined}>
-      {s.invalid && <p role="alert" className="text-xs text-amber-800 bg-amber-50 rounded-lg px-3 py-2 mb-3">{isAr ? 'الإعدادات المحفوظة لم تعد صالحة، وتظهر القيم الافتراضية: ' : 'Saved settings are no longer valid; defaults are shown: '}{s.invalid}</p>}
+      {s.invalid && <p role="alert" className="text-xs text-(--standard-earth) bg-(--standard-cream) rounded-lg px-3 py-2 mb-3">{isAr ? 'الإعدادات المحفوظة لم تعد صالحة، وتظهر القيم الافتراضية: ' : 'Saved settings are no longer valid; defaults are shown: '}{s.invalid}</p>}
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
         <Field label={isAr ? 'المنطقة الزمنية' : 'Timezone'}><input className={inputClass} dir="ltr" disabled={!can} value={s.timezone} onChange={(e) => setS({ ...s, timezone: e.target.value })} /></Field>
       </div>
@@ -202,19 +218,17 @@ function TargetsPanel({ cov, roles, people, can, busy, save }: { cov: CoverageCo
       </details>
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-4">
         <Field label={isAr ? 'تنبيه المناوب قبل المهلة (دقيقة)' : 'Warn the person on duty before the deadline (minutes)'}><input type="number" min={0} max={60} className={inputClass} disabled={!can} value={s.escalation.warn_backup_before_minutes} onChange={(e) => setS({ ...s, escalation: { ...s.escalation, warn_backup_before_minutes: num(e.target.value) } })} /></Field>
-        <Field label={isAr ? 'دور المشرف' : 'Supervisor role'}><select className={inputClass} disabled={!can} value={s.escalation.supervisor_role} onChange={(e) => setS({ ...s, escalation: { ...s.escalation, supervisor_role: e.target.value } })}>
-          {roles.filter((r) => r.key).map((r) => <option key={r.id} value={r.key!}>{nameOf(isAr, r)}</option>)}</select></Field>
-        <Field label={isAr ? 'المشرف (يتقدم على الدور وقائد الفريق)' : 'Supervisor (overrides role and team leader)'}><select className={inputClass} disabled={!can} value={s.escalation.supervisor_user_id ?? ''} onChange={(e) => setS({ ...s, escalation: { ...s.escalation, supervisor_user_id: e.target.value || undefined } })}>
-          <option value="">{isAr ? 'قائد الفريق ثم الدور' : 'Team leader, then role'}</option>{people.map((p) => <option key={p.user_id} value={p.user_id}>{nameOf(isAr, p)}</option>)}</select></Field>
+        <WsSelect label={isAr ? 'دور المشرف' : 'Supervisor role'} disabled={!can} value={s.escalation.supervisor_role} onChange={(e) => setS({ ...s, escalation: { ...s.escalation, supervisor_role: e.target.value } })}>
+          {roles.filter((r) => r.key).map((r) => <option key={r.id} value={r.key!}>{nameOf(isAr, r)}</option>)}</WsSelect>
+        <WsSelect label={isAr ? 'المشرف (يتقدم على الدور وقائد الفريق)' : 'Supervisor (overrides role and team leader)'} disabled={!can} value={s.escalation.supervisor_user_id ?? ''} onChange={(e) => setS({ ...s, escalation: { ...s.escalation, supervisor_user_id: e.target.value || undefined } })}>
+          <option value="">{isAr ? 'قائد الفريق ثم الدور' : 'Team leader, then role'}</option>{people.map((p) => <option key={p.user_id} value={p.user_id}>{nameOf(isAr, p)}</option>)}</WsSelect>
         <Field label={isAr ? 'ملخص بقية التأخيرات كل (دقيقة)' : 'Digest other late items every (minutes)'}><input type="number" min={15} max={1440} className={inputClass} disabled={!can} value={s.escalation.digest_every_minutes} onChange={(e) => setS({ ...s, escalation: { ...s.escalation, digest_every_minutes: num(e.target.value) } })} /></Field>
       </div>
       <div className="grid sm:grid-cols-2 gap-3 mt-4">
-        <Field label={isAr ? 'إشعارات التصعيد' : 'Escalation notifications'}>
-          <select className={inputClass} disabled={!can} value={s.escalation.mode ?? 'log_only'} onChange={(e) => setS({ ...s, escalation: { ...s.escalation, mode: e.target.value as EscalationMode } })}>
+        <WsSelect label={isAr ? 'إشعارات التصعيد' : 'Escalation notifications'} disabled={!can} value={s.escalation.mode ?? 'log_only'} onChange={(e) => setS({ ...s, escalation: { ...s.escalation, mode: e.target.value as EscalationMode } })}>
             <option value="log_only">{isAr ? 'تسجيل فقط — أسبوع القياس (تُسجَّل ولا يُنبَّه أحد)' : 'Log only — baseline week (recorded, nobody is notified)'}</option>
             <option value="live">{isAr ? 'مفعّلة — تنبيه المناوب والمشرف والمسؤول' : 'Live — notify the people on duty, supervisors and assignees'}</option>
-          </select>
-        </Field>
+          </WsSelect>
         <p className="text-xs text-charcoal/60 self-end" role="note">{(s.escalation.mode ?? 'log_only') === 'log_only'
           ? (isAr ? 'تحذيرات ما قبل المهلة والردود المتأخرة والمهام المتأخرة تُسجَّل في لوحة المستوى صفر دون إشعارات، حتى يختار المالك التفعيل. إشعارات العمل الجديد للمناوب (رسالة تنتظر، مكالمة فائتة، عميل جديد) تصل دائماً.' : 'Pre-deadline warnings, late replies and overdue tasks are recorded on the Level Zero board without notifications until the owner switches to live. New-work notifications to the person on duty (a waiting message, a missed call, a new lead) always arrive.')
           : (isAr ? 'التصعيدات تصل كإشعارات داخل التطبيق.' : 'Escalations arrive as in-app notifications.')}</p>
@@ -233,7 +247,7 @@ function TargetsPanel({ cov, roles, people, can, busy, save }: { cov: CoverageCo
       </div>
       <p className="text-xs text-charcoal/60 mt-4" role="status">
         {s.capture.enabled
-          ? (isAr ? `تسجيل المكالمات والرسائل مفعّل منذ ${s.capture.since ? new Date(s.capture.since).toLocaleString('ar-SA', { timeZone: s.timezone }) : '—'}.` : `Contact capture is on since ${s.capture.since ? new Date(s.capture.since).toLocaleString('en-GB', { timeZone: s.timezone }) : '—'}.`)
+          ? (isAr ? `تسجيل المكالمات والرسائل مفعّل منذ ${s.capture.since ? new Date(s.capture.since).toLocaleString('ar-SA-u-nu-latn-ca-gregory', { timeZone: s.timezone }) : '—'}.` : `Contact capture is on since ${s.capture.since ? new Date(s.capture.since).toLocaleString('en-GB', { timeZone: s.timezone }) : '—'}.`)
           : (isAr ? 'تسجيل المكالمات والرسائل وإنشاء مهام الرد متوقف حتى يُعتمد التفعيل.' : 'Contact capture and response obligations are off until activation is approved.')}
       </p>
     </Panel>
@@ -260,10 +274,10 @@ function QualityPanel({ cov, roles, can, busy, save }: { cov: CoverageConfig; ro
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={!can} checked={q.enabled} onChange={(e) => setQ({ ...q, enabled: e.target.checked })} />{isAr ? 'إنشاء مراجعات الجودة أسبوعياً' : 'Create quality reviews weekly'}</label>
         <Field label={isAr ? 'مكالمات لكل موظف أسبوعياً' : 'Calls per person per week'}><input type="number" min={0} max={20} className={inputClass} disabled={!can} value={q.calls_per_week} onChange={(e) => setQ({ ...q, calls_per_week: count(e.target.value) })} /></Field>
         <Field label={isAr ? 'محادثات لكل موظف أسبوعياً' : 'Conversations per person per week'}><input type="number" min={0} max={20} className={inputClass} disabled={!can} value={q.conversations_per_week} onChange={(e) => setQ({ ...q, conversations_per_week: count(e.target.value) })} /></Field>
-        <Field label={isAr ? 'يوم المراجعة' : 'Review day'}><select className={inputClass} disabled={!can} value={q.weekday} onChange={(e) => setQ({ ...q, weekday: Number(e.target.value) })}>
-          {WEEKDAYS.map(([en, ar], d) => <option key={d} value={d}>{isAr ? ar : en}</option>)}</select></Field>
+        <WsSelect label={isAr ? 'يوم المراجعة' : 'Review day'} disabled={!can} value={q.weekday} onChange={(e) => setQ({ ...q, weekday: Number(e.target.value) })}>
+          {WEEKDAYS.map(([en, ar], d) => <option key={d} value={d}>{isAr ? ar : en}</option>)}</WsSelect>
       </div>
-      {bad && <p role="alert" className="text-xs text-red-700 mt-2">{isAr ? 'العدد بين 0 و20.' : 'Use a whole number from 0 to 20.'}</p>}
+      {bad && <p role="alert" className="text-xs text-(--standard-danger) mt-2">{isAr ? 'العدد بين 0 و20.' : 'Use a whole number from 0 to 20.'}</p>}
       <fieldset className="mt-4 flex flex-wrap gap-4 text-sm" disabled={!can}>
         <legend className="text-xs font-semibold text-charcoal/70 mb-1">{isAr ? 'تُراجَع أعمال من يحملون الأدوار' : 'Review the work of people holding'}</legend>
         {roles.filter((r) => r.key).map((r) => {

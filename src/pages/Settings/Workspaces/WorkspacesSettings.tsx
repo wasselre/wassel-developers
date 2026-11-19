@@ -12,6 +12,7 @@ import { loadWorkspaceConfig, saveWorkspace } from '@/lib/access/client';
 import { useAccessStore, useHas } from '@/lib/access/useAccess';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import type { SaveAction, WorkspaceConfig, WorkspaceKind } from '@/lib/access/types';
+import './workspaceStandard.css';
 import { nameOf, useIsAr } from './ui';
 export { workspaceSettingsHref } from './workspaceHref';
 import { Tabs } from '@/components/ui/standard/Tabs';

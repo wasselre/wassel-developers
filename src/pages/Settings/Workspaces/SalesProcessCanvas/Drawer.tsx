@@ -20,6 +20,7 @@ import {
 } from '@/lib/salesProcess/processEdits';
 import { choiceLabel } from '@/lib/salesProcess/outcomes';
 import { Field, inputClass } from '../ui';
+import { WsSelect, WsTime } from '../WorkspaceStandard';
 
 type Catalog = SalesProcessConfig;
 export type Selection =
@@ -61,7 +62,7 @@ const REQUIRE_LABEL: Record<string, [string, string]> = {
 
 function Section({ title, children, highlight }: { title: string; children: ReactNode; highlight?: boolean }) {
   return (
-    <section className={`border-t border-sand/50 px-4 py-3 ${highlight ? 'bg-amber-50/70' : ''}`}>
+    <section className={`border-t border-sand/50 px-4 py-3 ${highlight ? 'bg-(--standard-cream)' : ''}`}>
       <h4 className="text-xs font-bold uppercase tracking-wide text-charcoal/60 mb-2">{title}</h4>
       <div className="grid gap-2.5">{children}</div>
     </section>
@@ -126,8 +127,7 @@ function TargetSelect({ catalog, process, value, onChange, disabled, isAr, allow
   const types = catalog.followup_types;
   const here = types.filter((t) => processOfTaskType(t.type) === process);
   return (
-    <Field label={label}>
-      <select className={inputClass} disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}>
+    <WsSelect label={label} disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)}>
         {allowSame && <option value="">{T(isAr, 'The same next step (status only)', 'الخطوة نفسها (الحالة فقط)')}</option>}
         {!allowSame && !value && <option value="">{T(isAr, '— nothing (choose one) —', '— لا شيء (اختر) —')}</option>}
         {here.length > 0 && <optgroup label={T(isAr, 'A task in this process', 'مهمة في هذه العملية')}>
@@ -150,8 +150,7 @@ function TargetSelect({ catalog, process, value, onChange, disabled, isAr, allow
           <option value="wait:customer_reply">{T(isAr, 'The customer’s reply', 'رد العميل')}</option>
           <option value="wait:existing_work">{T(isAr, 'The client’s other open work', 'مهام العميل الأخرى المفتوحة')}</option>
         </optgroup>}
-      </select>
-    </Field>
+      </WsSelect>
   );
 }
 
@@ -183,17 +182,13 @@ function TimingEditor({ action, isAr, disabled, defaultTime, onChange, units = U
           aria-label={T(isAr, 'Delay value', 'قيمة التأخير')}
           onChange={(e) => onChange({ value: Math.round(Number(e.target.value || 0)), unit: d.unit }, timed ? action.at_time ?? null : null)} />
       </Field>
-      <Field label={T(isAr, 'Unit', 'الوحدة')}>
-        <select className={inputClass} disabled={disabled} value={d.unit} aria-label={T(isAr, 'Delay unit', 'وحدة التأخير')}
+      <WsSelect label={T(isAr, 'Unit', 'الوحدة')} disabled={disabled} value={d.unit}
           onChange={(e) => { const unit = e.target.value as DelayUnit; onChange({ value: unit === 'next_open' || unit === 'next_period' ? 0 : d.value, unit }, unit === 'days' || unit === 'at_time' ? action.at_time ?? null : null); }}>
           {UNITS.filter((u) => units.includes(u[0])).map(([u, en, ar]) => <option key={u} value={u}>{isAr ? ar : en}</option>)}
-        </select>
-      </Field>
+        </WsSelect>
       {timed ? (
-        <Field label={T(isAr, 'At', 'الساعة')}>
-          <input type="time" className={inputClass} disabled={disabled} value={action.at_time ?? ''} placeholder={defaultTime} aria-label={T(isAr, 'At time', 'الساعة')}
-            onChange={(e) => onChange(d, e.target.value || null)} />
-        </Field>
+        <WsTime label={T(isAr, 'At', 'الساعة')} disabled={disabled} value={action.at_time ?? ''} placeholder={defaultTime}
+            onChange={(e) => onChange(d, e.target.value || null)}  clearable />
       ) : <span />}
       {timed && !action.at_time && <p className="col-span-3 text-xs text-charcoal/55">{T(isAr, `No time set: the default contact time (${defaultTime}) is used.`, `بلا وقت: يُستخدم وقت التواصل الافتراضي (${defaultTime}).`)}</p>}
     </div>
@@ -205,19 +200,15 @@ function AssigneeFields({ a, roles, isAr, disabled, onAssignee, onPriority }: {
 }) {
   return (
     <div className="grid grid-cols-2 gap-2">
-      <Field label={T(isAr, 'Assigned to', 'المسؤول')}>
-        <select className={inputClass} disabled={disabled} value={a.assignee ?? 'owner'} onChange={(e) => onAssignee(e.target.value as NextActionAssignee)}>
+      <WsSelect label={T(isAr, 'Assigned to', 'المسؤول')} disabled={disabled} value={a.assignee ?? 'owner'} onChange={(e) => onAssignee(e.target.value as NextActionAssignee)}>
           <option value="owner">{T(isAr, 'The client’s owner', 'مالك العميل')}</option>
           <option value="responder">{T(isAr, 'Whoever recorded it', 'من سجّل النتيجة')}</option>
           {roles.filter((r) => r.key).map((r) => <option key={r.key!} value={`role:${r.key}`}>{T(isAr, 'On-shift ', 'المناوب: ')}{isAr ? r.name_ar : r.name_en}</option>)}
-        </select>
-      </Field>
-      <Field label={T(isAr, 'Priority', 'الأولوية')}>
-        <select className={inputClass} disabled={disabled} value={a.priority ?? ''} onChange={(e) => onPriority((e.target.value || null) as 'low' | 'normal' | 'high' | null)}>
+        </WsSelect>
+      <WsSelect label={T(isAr, 'Priority', 'الأولوية')} disabled={disabled} value={a.priority ?? ''} onChange={(e) => onPriority((e.target.value || null) as 'low' | 'normal' | 'high' | null)}>
           <option value="">{T(isAr, 'Default', 'افتراضية')}</option><option value="high">{T(isAr, 'High', 'عالية')}</option>
           <option value="normal">{T(isAr, 'Normal', 'عادية')}</option><option value="low">{T(isAr, 'Low', 'منخفضة')}</option>
-        </select>
-      </Field>
+        </WsSelect>
     </div>
   );
 }
@@ -302,8 +293,8 @@ function OutcomeEditor(p: DrawerProps & { sel: Extract<Selection, { kind: 'outco
                   const part: ActionPart = which === 'variant' ? { variant: i } : { maxVariant: i };
                   const eff = resolvePart(o, part);
                   return (
-                    <div key={i} className={`rounded-xl border border-sand/60 p-2.5 grid gap-2 ${isPart(part) ? 'ring-2 ring-amber-300' : ''}`}>
-                      <p className="text-xs font-semibold text-violet-800">{describeCondition(v.when, c, lang(isAr), p.roles)}</p>
+                    <div key={i} className={`rounded-xl border border-sand/60 p-2.5 grid gap-2 ${isPart(part) ? 'ring-2 ring-(--standard-copper)' : ''}`}>
+                      <p className="text-xs font-semibold text-(--standard-earth)">{describeCondition(v.when, c, lang(isAr), p.roles)}</p>
                       <TargetSelect catalog={c} process={p.process} value={partTarget(part)} disabled={dis} isAr={isAr} allowAppointment={recordsAppointment}
                         allowContinue allowWait={false} label={T(isAr, 'Then', 'ثم')}
                         onChange={(val) => { const t = parseTargetValue(val); if (t) set((x) => setOutcomeTarget(x, ref, t, part)); }} />
@@ -333,7 +324,7 @@ function TaskEditor(p: DrawerProps & { type: string }) {
     <div>
       <div className="px-4 py-3 grid gap-1 text-sm">
         <p className="text-charcoal/75">{isAr ? t.objective_ar : t.objective_en}</p>
-        {!p.activeTypes.has(t.type) && <p className="text-xs text-red-700">{T(isAr, 'This task type is switched off (list view → Task types).', 'نوع المهمة متوقف (عرض القائمة ← أنواع المهام).')}</p>}
+        {!p.activeTypes.has(t.type) && <p className="text-xs text-(--standard-danger)">{T(isAr, 'This task type is switched off (list view → Task types).', 'نوع المهمة متوقف (عرض القائمة ← أنواع المهام).')}</p>}
         <p className="text-xs text-charcoal/55">{T(isAr, 'Roles, name and on/off are edited in the list view (Task types).', 'الأدوار والاسم والتشغيل تُعدّل من عرض القائمة (أنواع المهام).')}</p>
       </div>
       <Section title={T(isAr, 'Outcomes — click one to edit what happens next', 'النتائج — انقر نتيجة لتعديل ما بعدها')}>
@@ -395,7 +386,7 @@ function MilestoneEditor(p: DrawerProps & { mkey: MilestoneKey }) {
         {!(m?.creates ?? []).length && <p className="text-sm text-charcoal/60">{T(isAr, 'None of its own.', 'لا شيء خاص به.')}</p>}
         {(m?.creates ?? []).map((cr, i) => (
           <div key={i} className="rounded-xl border border-sand/60 p-2.5 grid gap-2">
-            <p className="text-sm font-semibold">{typeName(c, isAr, cr.type)}{cr.when && <span className="text-xs font-normal text-violet-800"> · {describeCondition(cr.when, c, lang(isAr), p.roles)}</span>}</p>
+            <p className="text-sm font-semibold">{typeName(c, isAr, cr.type)}{cr.when && <span className="text-xs font-normal text-(--standard-earth)"> · {describeCondition(cr.when, c, lang(isAr), p.roles)}</span>}</p>
             <TimingEditor action={cr} isAr={isAr} disabled={dis} defaultTime={dt} catalog={c} negative
               onChange={(d, at) => p.onCatalog(setMilestoneTaskTiming(c, p.mkey, i, d, at))} />
           </div>
@@ -426,15 +417,11 @@ function ReminderEditor(p: DrawerProps & { r: AppointmentReminder; i: number }) 
           <input type="number" min={-30} max={30} className={inputClass} disabled={dis} value={d.value}
             onChange={(e) => p.onCatalog(setReminder(c, i, { delay: { value: Math.round(Number(e.target.value) || 0), unit: d.unit === 'days' ? 'days' : 'at_time' } }))} />
         </Field>
-        <Field label={T(isAr, 'At', 'الساعة')}>
-          <input type="time" className={inputClass} disabled={dis} value={r.at_time ?? ''} placeholder={dt} onChange={(e) => p.onCatalog(setReminder(c, i, { at_time: e.target.value || null }))} />
-        </Field>
-        <Field label={T(isAr, 'Mode', 'الوضع')}>
-          <select className={inputClass} disabled={dis || r.channel !== 'whatsapp'} value={r.mode ?? 'task'} onChange={(e) => p.onCatalog(setReminder(c, i, { mode: e.target.value as 'task' | 'auto' }))}>
+        <WsTime label={T(isAr, 'At', 'الساعة')} disabled={dis} value={r.at_time ?? ''} placeholder={dt} onChange={(e) => p.onCatalog(setReminder(c, i, { at_time: e.target.value || null }))}  clearable />
+        <WsSelect label={T(isAr, 'Mode', 'الوضع')} disabled={dis || r.channel !== 'whatsapp'} value={r.mode ?? 'task'} onChange={(e) => p.onCatalog(setReminder(c, i, { mode: e.target.value as 'task' | 'auto' }))}>
             <option value="task">{T(isAr, 'A task for a person', 'مهمة لشخص')}</option>
             <option value="auto">{T(isAr, 'Automatic (held, never sent)', 'تلقائي (محجوز، لا يُرسل)')}</option>
-          </select>
-        </Field>
+          </WsSelect>
         <Field label={T(isAr, 'Channel', 'القناة')}><input className={inputClass} disabled value={r.channel === 'whatsapp' ? 'WhatsApp' : T(isAr, 'Call', 'مكالمة')} readOnly /></Field>
       </div>
       {r.channel === 'whatsapp' && (
@@ -470,14 +457,10 @@ function SequenceEditor(p: DrawerProps & { skey: string }) {
               <Field label={T(isAr, `Step ${i + 1}: day`, `الخطوة ${i + 1}: اليوم`)}>
                 <input type="number" min={0} max={365} className={inputClass} disabled={dis} value={st.day} onChange={(e) => p.onCatalog(setSequenceStep(c, skey, i, { day: Math.round(Number(e.target.value) || 0) }))} />
               </Field>
-              <Field label={T(isAr, 'At', 'الساعة')}>
-                <input type="time" className={inputClass} disabled={dis} value={st.at_time ?? ''} onChange={(e) => p.onCatalog(setSequenceStep(c, skey, i, { at_time: e.target.value || undefined }))} />
-              </Field>
-              <Field label={T(isAr, 'Mode', 'الوضع')}>
-                <select className={inputClass} disabled={dis} value={st.mode} onChange={(e) => p.onCatalog(setSequenceStep(c, skey, i, { mode: e.target.value as 'task' | 'auto' }))}>
+              <WsTime label={T(isAr, 'At', 'الساعة')} disabled={dis} value={st.at_time ?? ''} onChange={(e) => p.onCatalog(setSequenceStep(c, skey, i, { at_time: e.target.value || undefined }))}  clearable />
+              <WsSelect label={T(isAr, 'Mode', 'الوضع')} disabled={dis} value={st.mode} onChange={(e) => p.onCatalog(setSequenceStep(c, skey, i, { mode: e.target.value as 'task' | 'auto' }))}>
                   <option value="task">{T(isAr, 'Task', 'مهمة')}</option><option value="auto">{T(isAr, 'Held', 'محجوز')}</option>
-                </select>
-              </Field>
+                </WsSelect>
             </div>
             <Field label={T(isAr, 'Template key', 'مفتاح القالب')}>
               <input className={inputClass} dir="ltr" disabled={dis} value={st.template_key} onChange={(e) => p.onCatalog(setSequenceStep(c, skey, i, { template_key: e.target.value.trim() }))} />
@@ -489,7 +472,7 @@ function SequenceEditor(p: DrawerProps & { skey: string }) {
               <textarea className={inputClass} dir="ltr" rows={2} disabled={dis} value={st.message_en ?? ''} onChange={(e) => p.onCatalog(setSequenceStep(c, skey, i, { message_en: e.target.value }))} />
             </Field>
             {!dis && s.steps.length > 1 && (
-              <button type="button" className="justify-self-end inline-flex items-center gap-1 text-xs text-red-700" onClick={() => p.onCatalog(removeSequenceStep(c, skey, i))}>
+              <button type="button" className="justify-self-end inline-flex items-center gap-1 text-xs text-(--standard-danger)" onClick={() => p.onCatalog(removeSequenceStep(c, skey, i))}>
                 <Trash2 size={13} />{T(isAr, 'Remove step', 'حذف الخطوة')}
               </button>
             )}
@@ -539,24 +522,24 @@ function ServiceEditor(p: DrawerProps & { data: ServiceNodeData }) {
           <Field key={id} label={label}><input type="number" className={inputClass} disabled={dis} min={def.min} max={def.max} value={Number(v)}
             onChange={(e) => set(id, e.target.value === '' ? def.min ?? 0 : Math.round(Number(e.target.value)))} /></Field>
         );
-        if (def.kind === 'time') return <Field key={id} label={label}><input type="time" className={inputClass} disabled={dis} value={String(v)} onChange={(e) => set(id, e.target.value)} /></Field>;
+        if (def.kind === 'time') return <WsTime key={id} label={label} disabled={dis} value={String(v)} onChange={(e) => set(id, e.target.value)} />;
         if (def.kind === 'text') return <Field key={id} label={label}><input className={inputClass} dir="ltr" disabled={dis} value={String(v)} onChange={(e) => set(id, e.target.value)} /></Field>;
         if (def.kind === 'role') return (
-          <Field key={id} label={label}><select className={inputClass} disabled={dis} value={String(v)} onChange={(e) => set(id, e.target.value)}>
-            {p.roles.filter((r) => r.key).map((r) => <option key={r.key!} value={r.key!}>{isAr ? r.name_ar : r.name_en}</option>)}</select></Field>
+          <WsSelect key={id} label={label} disabled={dis} value={String(v)} onChange={(e) => set(id, e.target.value)}>
+            {p.roles.filter((r) => r.key).map((r) => <option key={r.key!} value={r.key!}>{isAr ? r.name_ar : r.name_en}</option>)}</WsSelect>
         );
         if (def.kind === 'mode') return (
-          <Field key={id} label={label}><select className={inputClass} disabled={dis} value={String(v)} onChange={(e) => set(id, e.target.value)}>
+          <WsSelect key={id} label={label} disabled={dis} value={String(v)} onChange={(e) => set(id, e.target.value)}>
             <option value="log_only">{T(isAr, 'Log only — recorded, nobody is notified', 'تسجيل فقط — دون تنبيه أحد')}</option>
-            <option value="live">{T(isAr, 'Live — notify the people on duty, supervisors and assignees', 'مفعّل — تنبيه المناوبين والمشرف والمسؤول')}</option></select></Field>
+            <option value="live">{T(isAr, 'Live — notify the people on duty, supervisors and assignees', 'مفعّل — تنبيه المناوبين والمشرف والمسؤول')}</option></WsSelect>
         );
         if (def.kind === 'type') return (
-          <Field key={id} label={label}><select className={inputClass} disabled={dis} value={String(v)} onChange={(e) => set(id, e.target.value)}>
-            {p.catalog.followup_types.map((t) => <option key={t.type} value={t.type}>{isAr ? t.label_ar : t.label_en}</option>)}</select></Field>
+          <WsSelect key={id} label={label} disabled={dis} value={String(v)} onChange={(e) => set(id, e.target.value)}>
+            {p.catalog.followup_types.map((t) => <option key={t.type} value={t.type}>{isAr ? t.label_ar : t.label_en}</option>)}</WsSelect>
         );
         if (def.kind === 'weekday') return (
-          <Field key={id} label={label}><select className={inputClass} disabled={dis} value={Number(v)} onChange={(e) => set(id, Number(e.target.value))}>
-            {[0, 1, 2, 3, 4, 5, 6].map((d) => <option key={d} value={d}>{weekdayName(d, lang(isAr))}</option>)}</select></Field>
+          <WsSelect key={id} label={label} disabled={dis} value={Number(v)} onChange={(e) => set(id, Number(e.target.value))}>
+            {[0, 1, 2, 3, 4, 5, 6].map((d) => <option key={d} value={d}>{weekdayName(d, lang(isAr))}</option>)}</WsSelect>
         );
         const list = (v as string[]) ?? [];
         const options: Array<[string, string, string]> = def.kind === 'realtime' ? REALTIME : p.roles.filter((r) => r.key).map((r) => [r.key!, r.name_en, r.name_ar]);

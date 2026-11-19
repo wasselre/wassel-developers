@@ -1,5 +1,6 @@
 /** Small pieces the Website workspace's tabs share. */
-import type { ReactNode } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
 import { Field, inputClass } from '@/pages/Settings/Workspaces/ui';
 
 export const tFor = (isAr: boolean) => (ar: string, en: string) => (isAr ? ar : en);
@@ -19,11 +20,24 @@ export function errorText(isAr: boolean, error: unknown): string {
   if (message.includes('too_large')) return t('الصورة كبيرة جدًا حتى بعد تصغيرها.', 'The image is too large even after resizing.');
   if (message.includes('invalid_address')) return t('أحد العناوين غير صالح: يبدأ كل عنوان بـ / ولا ينتهي بـ /، والعنوان القديم يختلف عن الجديد.', 'One of the addresses is not valid: each starts with /, does not end with /, and the old one differs from the new one.');
   if (message.includes('invalid_setting') || message.includes('invalid_page')) return t('إحدى القيم غير صالحة. راجع الحقول المعلّمة.', 'One of the values is not valid. Check the marked fields.');
-  return message;
+  // Never show a raw code or server text: an unknown refusal gets one plain sentence (P6).
+  return t('تعذّر إكمال ذلك الآن. لم يُحفظ شيء جديد؛ حاول مرة أخرى.', 'That could not be done right now. Nothing new was saved; try again.');
+}
+
+export interface ConfirmRequest { title: string; consequence: string; action: string; run?: () => Promise<void> }
+/** One standard ConfirmAction at a time. With `run`, the dialog awaits the real action: a refusal stays in the dialog with retry, nothing is closed or reported done early. */
+export function useConfirm() {
+  const [request, setRequest] = useState<(ConfirmRequest & { resolve: (ok: boolean) => void }) | null>(null);
+  const returnTo = useRef<HTMLElement | null>(null);
+  const confirm = useCallback((r: ConfirmRequest) => new Promise<boolean>((resolve) => { returnTo.current = document.activeElement as HTMLElement | null; setRequest({ ...r, resolve }); }), []);
+  const dialog = request ? <ConfirmAction open title={request.title} consequence={request.consequence} actionLabel={request.action}
+    onClose={() => { request.resolve(false); setRequest(null); requestAnimationFrame(() => returnTo.current?.focus()); }}
+    onConfirm={async () => { if (request.run) await request.run(); request.resolve(true); }} /> : null;
+  return { confirm, dialog };
 }
 
 export function Notice({ tone, children }: { tone: 'error' | 'ok' | 'info'; children: ReactNode }) {
-  const tones = { error: 'bg-red-50 border-red-200 text-red-700', ok: 'bg-emerald-50 border-emerald-200 text-emerald-800', info: 'bg-sand/20 border-sand text-charcoal/70' };
+  const tones = { error: 'bg-brand-cream border-brand-earth/30 text-brand-earth', ok: 'bg-sand-light border-sand text-charcoal', info: 'bg-sand/20 border-sand text-charcoal/70' };
   return <p role={tone === 'error' ? 'alert' : 'status'} className={`text-sm border rounded-xl px-4 py-3 mb-4 ${tones[tone]}`}>{children}</p>;
 }
 
@@ -57,3 +71,14 @@ export const formatWhen = (isAr: boolean, iso: string | null | undefined): strin
     dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh',
   }).format(d);
 };
+
+/**
+ * B6/P2 with the standard TimePicker's own `slots`: every minute of the day (any new minute such as 23:58 can be chosen),
+ * plus the value already stored, so nothing is rounded or cut at 23:55.
+ */
+export function minuteSlots(...current: Array<string | null | undefined>): { time: string }[] {
+  const grid: string[] = [];
+  for (let m = 0; m < 1440; m += 1) grid.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
+  const extra = current.map((v) => (v ?? '').slice(0, 5)).filter((v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v));
+  return [...new Set([...grid, ...extra, '23:59'])].sort().map((time) => ({ time }));
+}

@@ -8,6 +8,7 @@ import { Building2, ExternalLink, Pencil, Plus } from 'lucide-react';
 import { Button, Panel } from '@/pages/Settings/Workspaces/ui';
 import type { WebsiteApi } from '@/lib/website/client';
 import { tFor } from './parts';
+import { EmptyState } from '@/components/ui/standard/States';
 import type { WebsiteHandle } from './useWebsite';
 import type { BuilderTarget } from './builder/Builder';
 
@@ -26,13 +27,13 @@ export default function ProjectsTab({ api, site, isAr, openBuilder }: { api: Web
             <p className="font-semibold truncate">{(isAr ? page?.name_ar : page?.name_en) || p.project_name}</p>
             <p className="text-xs text-charcoal/50">{t(`${p.available} متاحة من ${p.units}`, `${p.available} of ${p.units} available`)}{page ? <> · <span dir="ltr">/projects/{page.slug}</span></> : ''}</p>
           </div>
-          {page ? <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${page.enabled ? 'bg-emerald-100 text-emerald-800' : 'bg-sand/40 text-charcoal/60'}`}>{page.enabled ? t('ضمن الموقع', 'On the site') : t('مسودة', 'Draft')}</span>
+          {page ? <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${page.enabled ? 'bg-sand-light text-charcoal' : 'bg-sand/40 text-charcoal/60'}`}>{page.enabled ? t('ضمن الموقع', 'On the site') : t('مسودة', 'Draft')}</span>
             : <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-sand/40 text-charcoal/60">{t('بلا صفحة', 'No page')}</span>}
           {page?.enabled && address && <a className="text-copper" href={`https://${address}/ar/projects/${page.slug}`} target="_blank" rel="noopener noreferrer" aria-label={t('افتح في الموقع', 'Open on the site')}><ExternalLink size={16} /></a>}
           <Button tone={page ? 'secondary' : 'primary'} disabled={!page && !state.can.content} onClick={() => openBuilder({ kind: 'project', projectId: p.project_id })}>
             {page ? <><Pencil size={15} />{state.can.content ? t('تحرير الصفحة', 'Edit the page') : t('عرض', 'View')}</> : <><Plus size={15} />{t('أنشئ صفحة', 'Make a page')}</>}</Button>
         </li>;
-      })}</ul> : <p className="text-sm text-charcoal/50">{t('لا مشاريع في المخزون بعد.', 'No projects in inventory yet.')}</p>}
+      })}</ul> : <EmptyState message={t('لا مشاريع في المخزون بعد.', 'No projects in inventory yet.')} />}
     </Panel>
   );
 }

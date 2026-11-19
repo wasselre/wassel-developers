@@ -7,6 +7,11 @@
  * website-preview.html?view=site&path=/ar/projects/sample-52&width=390 opens a site page;
  * ?tab=design opens a workspace tab; ?project=<id> opens that project's page in the builder;
  * &role=editor|viewer shows what those roles can do; &lang=en starts in English.
+ * Local failure states (synthetic, nothing reaches a backend): &delay=<ms> slows every call;
+ * &fail=get,pageSave fails the first call of each listed method once (a retry then works),
+ * &fail=get! keeps failing, &fail=get:denied answers permission_required, &fail=pageSave:conflict answers version_mismatch.
+ * Settings, booking, owner-request, page and link saves are stateful for the page's lifetime; window.__websiteCalls counts calls (local evidence only). A method the stand-in
+ * does not implement refuses with preview_unmocked instead of reaching the real client.
  */
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -15,7 +20,7 @@ import { useAppStore } from '@/stores/appStore';
 import { useAccessStore } from '@/lib/access/useAccess';
 import type { MyAccess } from '@/lib/access/types';
 import { cleanBlocks, type Block } from '@/lib/site/blocks';
-import type { Analytics, MediaItem, PageRow, ProjectPage, Release, SiteLink, WebsiteApi, WebsiteState } from '@/lib/website/client';
+import type { Analytics, MediaItem, PageRow, ProjectPage, Release, SiteLink, WebsiteApi, WebsiteState, OwnerRequest } from '@/lib/website/client';
 import { websiteApi } from '@/lib/website/client';
 import WebsitePage from '@/pages/Settings/WebsitePage';
 import { handleSite, type SiteEnv } from '../../api/_lib/site/render';
@@ -41,6 +46,10 @@ function rowOf(p: Partial<PageDetail> & { id: string; kind: PageRow['kind']; slu
 // ---------------------------------------------------------------- the stand-in's state
 const base = fixtureSite();
 let settingsVersion = 1;
+// Stateful stand-in for the settings, booking and owner-request saves, so a saved change is what a reopen shows (W6/W5).
+let ownerRequestRows: OwnerRequest[] = [{ id: 'r1', created_at: now(), updated_at: now(), category: 'maintenance', message: 'تسريب بسيط في المطبخ', status: 'open', client_id: 'c1', client_name: 'مالك تجريبي', client_phone: '966557770000', project_name: 'مشروع النموذج 52', unit_code: 'U-1004' }];
+let settingsPatch: Record<string, unknown> = {};
+let bookingPatch: Record<string, unknown> = {};
 let draft = { data: base.draft as unknown as Record<string, unknown>, version: 1, updated_at: now() };
 let published = true;
 let releases: Release[] = [{ id: 1, publish_at: now(), created_at: now(), note: 'First', changes: [], cancelled_at: null, restored_from: null, by: 'Preview' }];
@@ -100,8 +109,8 @@ async function state(): Promise<WebsiteState> {
     settings: {
       published, published_at: now(), domains: base.domains, primary_domain: base.primary_domain, tags: base.tags, analytics: true, reservations: 'request',
       booking: { enabled: true, slot_minutes: 60, capacity: 2, notice_hours: 3, horizon_days: 14, closed: [], place: { ar: 'مكتب المبيعات', en: 'Sales office' },
-        days: { 0: [['10:00', '20:00']], 1: [['10:00', '20:00']], 2: [['10:00', '20:00']], 3: [['10:00', '20:00']], 4: [['10:00', '20:00']], 5: [], 6: [['16:00', '21:00']] } },
-      owners: { enabled: true, payments: true, documents: true, progress: true, requests: true }, version: settingsVersion, updated_at: now(),
+        days: { 0: [['10:00', '20:00']], 1: [['10:00', '20:00']], 2: [['10:00', '20:00']], 3: [['10:00', '20:00']], 4: [['10:00', '20:00']], 5: [], 6: [['16:00', '23:57']] }, ...bookingPatch },
+      owners: { enabled: true, payments: true, documents: true, progress: true, requests: true }, version: settingsVersion, updated_at: now(), ...settingsPatch,
     },
     draft, company: { ...base.company, logo_path: null },
     pages: pages.map((p) => ({ ...p, blocks: p.blocks.length })), projects,
@@ -139,8 +148,17 @@ const fakeApi: WebsiteApi = {
   restore: async (item) => ({ restored: item }),
   setOnline: async (_version, on) => { published = on; settingsVersion++; return { published, version: settingsVersion }; },
   releases: async () => ({ releases, live: releases[0]!.id }),
-  settingsSave: async () => ({ settings: (await state()).settings }),
-  bookingSave: async () => ({ settings: (await state()).settings }),
+  settingsSave: async (version, patch) => {
+    if (version !== settingsVersion) throw new Error('version_mismatch');
+    settingsPatch = { ...settingsPatch, ...patch }; settingsVersion++;
+    return { settings: (await state()).settings };
+  },
+  bookingSave: async (version, patch) => {
+    if (version !== settingsVersion) throw new Error('version_mismatch');
+    const { booking, ...rest } = patch as { booking?: Record<string, unknown> };
+    bookingPatch = { ...bookingPatch, ...(booking ?? {}) }; settingsPatch = { ...settingsPatch, ...rest }; settingsVersion++;
+    return { settings: (await state()).settings };
+  },
   ownersSave: async () => ({ settings: (await state()).settings }),
   previewData: async (o = {}) => {
     const row = o.projectId ? projects.find((p) => p.project_id === o.projectId) : undefined;
@@ -170,8 +188,11 @@ const fakeApi: WebsiteApi = {
   ] }),
   retryLead: async () => ({ status: 'in_sales' }),
   markSpam: async (_id, spam) => ({ status: spam ? 'spam' : 'in_sales' }),
-  ownerRequests: async () => ({ requests: [{ id: 'r1', created_at: now(), updated_at: now(), category: 'maintenance', message: 'تسريب بسيط في المطبخ', status: 'open', client_id: 'c1', client_name: 'مالك تجريبي', client_phone: '966557770000', project_name: 'مشروع النموذج 52', unit_code: 'U-1004' }] }),
-  ownerRequestUpdate: async (id) => ({ request: (await fakeApi.ownerRequests()).requests.find((r) => r.id === id)! }),
+  ownerRequests: async () => ({ requests: ownerRequestRows }),
+  ownerRequestUpdate: async (id, patch) => {
+    ownerRequestRows = ownerRequestRows.map((r) => (r.id === id ? { ...r, ...(patch.status ? { status: patch.status } : {}), updated_at: now() } : r));
+    return { request: ownerRequestRows.find((r) => r.id === id)! };
+  },
   ownerPreview: async () => ({ owner: null, owners: 12, signed_in: 3 }),
   previewLink: async (lang, path) => `${location.pathname}?view=site&path=${encodeURIComponent(path ?? `/${lang}`)}`,
 };
@@ -247,6 +268,35 @@ function SiteFrame({ path, width }: { path: string; width: number }) {
 const SITE_PAGES = ['/ar', '/en', '/ar/projects', '/ar/projects/sample-52', '/en/projects/sample-52', '/ar/projects/sample-52/u-1001', '/en/projects/sample-52/u-1001',
   '/ar/investors', '/ar/news', '/ar/news/launch', '/ar/contact', '/ar/about', '/ar/privacy', '/ar/book', '/ar/favorites', '/ar/owners', '/go/board-north'];
 
+// Every method passes here: unmocked ones refuse, listed ones fail or wait (see the header).
+const faults = new Map((start.get('fail') ?? '').split(',').filter(Boolean).map((item) => {
+  const [name, mode] = item.split(':');
+  return [name!.replace(/!$/, ''), { always: name!.endsWith('!'), denied: mode === 'denied', conflict: mode === 'conflict', used: false }] as [string, { always: boolean; denied: boolean; conflict: boolean; used: boolean }];
+}));
+const delayMs = Math.min(Math.max(Number(start.get('delay')) || 0, 0), 10000);
+const previewApi = Object.fromEntries(Object.entries(fakeApi).map(([name, fn]) => {
+  if (typeof fn !== 'function') return [name, fn];
+  if ((websiteApi as unknown as Record<string, unknown>)[name] === fn) {
+    return [name, async () => { throw new Error(`preview_unmocked: ${name}`); }];
+  }
+  // Synchronous helpers (mediaUrl…) stay synchronous; only calls that answer with a promise get the delay and faults.
+  return [name, (...args: unknown[]) => {
+    // Local evidence only: how many times each stand-in method was called (window.__websiteCalls).
+    const calls = ((window as unknown as { __websiteCalls?: Record<string, number> }).__websiteCalls ??= {});
+    calls[name] = (calls[name] ?? 0) + 1;
+    const fault = faults.get(name) ?? faults.get('all');
+    const failing = !!fault && (fault.always || !fault.used);
+    if (!failing) {
+      const result = (fn as (...a: unknown[]) => unknown)(...args);
+      if (!(result instanceof Promise)) return result;
+      return delayMs ? new Promise((resolve) => setTimeout(resolve, delayMs)).then(() => result) : result;
+    }
+    fault!.used = true;
+    const refusal = new Error(fault!.denied ? 'permission_required' : fault!.conflict ? 'version_mismatch' : `preview_failure: ${name}`);
+    return new Promise((_, reject) => setTimeout(() => reject(refusal), delayMs));
+  }];
+})) as unknown as WebsiteApi;
+
 function Preview() {
   const [lang, setLangState] = useState<'ar' | 'en'>(startLang);
   const [view, setView] = useState<'workspace' | 'site'>(start.get('view') === 'site' ? 'site' : 'workspace');
@@ -266,7 +316,7 @@ function Preview() {
         <span className={bar}>{[390, 820, 1280].map((w) => <button key={w} type="button" className={btn(width === w)} onClick={() => setWidth(w)}>{w}px</button>)}</span>
       </>}
     </div>
-    {view === 'workspace' ? <WebsitePage key={key} api={fakeApi} /> : <SiteFrame path={sitePath} width={width} />}
+    {view === 'workspace' ? <div data-preview="website"><WebsitePage key={key} api={previewApi} /></div> : <SiteFrame path={sitePath} width={width} />}
   </div>;
 }
 

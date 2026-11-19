@@ -9,6 +9,9 @@
  * stores that own them. The table editors stay available as "List view".
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { WsSelect } from '../WorkspaceStandard';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
 import { History, Info, LayoutGrid, Lock, Map as MapIcon, Maximize, RotateCcw, Save, Search, TriangleAlert, Undo2, Workflow } from 'lucide-react';
 import type { SalesProcessConfig } from '@/lib/salesProcess/types';
 import type { CoverageConfig, WorkspaceConfig } from '@/lib/access/types';
@@ -212,13 +215,13 @@ export default function SalesProcessCanvas({ config, isAr }: { config: Workspace
     }
   };
 
-  if (loadError && !state) return <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-3">{loadError}</p>;
+  if (loadError && !state) return <p role="alert" className="text-sm text-(--standard-danger) bg-(--standard-danger-surface) border border-(--standard-danger) rounded-xl px-4 py-3">{loadError}</p>;
   if (!state || !draft || !graph) return <p role="status" className="text-sm text-charcoal/50 py-6">{T(isAr, 'Loading the sales processes…', 'جارٍ تحميل عمليات المبيعات…')}</p>;
 
   const current = view === 'overview' ? null : getProcess(view)!;
   const tab = (v: View, label: string, n?: number) => (
     <button key={v} type="button" onClick={() => open(v)} aria-pressed={view === v}
-      className={`shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-semibold border ${view === v ? 'bg-chocolate text-white border-chocolate' : 'bg-white border-sand text-charcoal/75 hover:bg-sand/20'}`}>
+      className={`shrink-0 inline-flex items-center min-h-11 sm:min-h-10 rounded-lg px-2.5 py-1.5 text-xs font-semibold border ${view === v ? 'bg-chocolate text-white border-chocolate' : 'bg-white border-sand text-charcoal/75 hover:bg-sand/20'}`}>
       {n !== undefined && <span className="me-1 opacity-70">{n}</span>}{label}
     </button>
   );
@@ -233,7 +236,7 @@ export default function SalesProcessCanvas({ config, isAr }: { config: Workspace
               'ست عمليات يمر بها العميل، وأربع عمليات خدمة تعمل بجانبها. انقر عملية لعرض خطواتها وتعديلها.')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {dirty && <span className="text-xs font-semibold rounded-full bg-amber-100 text-amber-900 px-2.5 py-1" role="status">{T(isAr, 'Unsaved changes', 'تغييرات غير محفوظة')}</span>}
+          {dirty && <span className="text-xs font-semibold rounded-full bg-(--standard-sand) text-(--standard-earth) px-2.5 py-1" role="status">{T(isAr, 'Unsaved changes', 'تغييرات غير محفوظة')}</span>}
           {!canManage && <span className="inline-flex items-center gap-1 text-xs rounded-full bg-sand/30 px-2.5 py-1"><Lock size={12} />{T(isAr, 'View only', 'عرض فقط')}</span>}
           {canManage && <Button tone="secondary" disabled={!dirty || saving === 'busy'} onClick={discard}><Undo2 size={15} />{T(isAr, 'Discard', 'تراجع')}</Button>}
           {canManage && <Button disabled={!dirty || saving === 'busy'} onClick={() => setSaving('ask')}><Save size={15} />{saving === 'busy' ? T(isAr, 'Saving…', 'جارٍ الحفظ…') : T(isAr, 'Save', 'حفظ')}</Button>}
@@ -241,10 +244,10 @@ export default function SalesProcessCanvas({ config, isAr }: { config: Workspace
       </div>
 
       <div className="flex gap-2 mb-2 sm:hidden">
-        <select className={inputClass} aria-label={T(isAr, 'Process', 'العملية')} value={view} onChange={(e) => open(e.target.value as View)}>
+        <WsSelect label={T(isAr, 'Process', 'العملية')} value={view} onChange={(e) => open(e.target.value as View)} hideLabel>
           <option value="overview">{T(isAr, 'Overview map', 'الخريطة العامة')}</option>
           {PROCESSES.map((p) => <option key={p.key} value={p.key}>{p.order}. {isAr ? p.name_ar : p.name_en}</option>)}
-        </select>
+        </WsSelect>
       </div>
       <div className="hidden sm:flex flex-wrap gap-1.5 mb-2" role="tablist" aria-label={T(isAr, 'Processes', 'العمليات')}>
         {tab('overview', T(isAr, 'Overview', 'الخريطة'))}
@@ -260,33 +263,33 @@ export default function SalesProcessCanvas({ config, isAr }: { config: Workspace
           <input className={`${inputClass} ps-8 !py-1.5`} value={search} placeholder={T(isAr, 'Search this canvas', 'ابحث في هذا المخطط')} aria-label={T(isAr, 'Search', 'بحث')}
             onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') setFocusToken((n) => n + 1); }} />
         </label>
-        <button type="button" className="inline-flex items-center gap-1 text-xs font-semibold text-charcoal/70 hover:text-chocolate" onClick={() => setPanel(panel === 'problems' ? null : 'problems')}>
-          <TriangleAlert size={14} className={problems.length ? 'text-red-600' : 'text-emerald-600'} />
+        <button type="button" className="inline-flex items-center gap-1 min-h-11 sm:min-h-10 px-1 text-xs font-semibold text-charcoal/70 hover:text-chocolate" onClick={() => setPanel(panel === 'problems' ? null : 'problems')}>
+          <TriangleAlert size={14} className={problems.length ? 'text-(--standard-danger)' : 'text-(--standard-success)'} />
           {problems.length ? T(isAr, `${problems.length} problem(s)`, `${problems.length} مشكلة`) : T(isAr, 'No problems', 'لا مشكلات')}
         </button>
-        <button type="button" className="inline-flex items-center gap-1 text-xs font-semibold text-charcoal/70 hover:text-chocolate" onClick={() => setPanel(panel === 'legend' ? null : 'legend')}><Info size={14} />{T(isAr, 'Legend', 'دليل الرموز')}</button>
-        {canManage && <button type="button" className="inline-flex items-center gap-1 text-xs font-semibold text-charcoal/70 hover:text-chocolate" onClick={() => setPanel(panel === 'versions' ? null : 'versions')}><History size={14} />{T(isAr, 'Versions', 'الإصدارات')}</button>}
-        <button type="button" className="inline-flex items-center gap-1 text-xs font-semibold text-charcoal/70 hover:text-chocolate" onClick={() => setFitToken((n) => n + 1)}><Maximize size={14} />{T(isAr, 'Fit all', 'إظهار الكل')}</button>
-        <button type="button" aria-pressed={showMap} className={`hidden sm:inline-flex items-center gap-1 text-xs font-semibold hover:text-chocolate ${showMap ? 'text-copper' : 'text-charcoal/70'}`} onClick={() => setShowMap((v) => !v)}><MapIcon size={14} />{T(isAr, 'Map', 'الخريطة')}</button>
-        {view !== 'overview' && <button type="button" className="inline-flex items-center gap-1 text-xs font-semibold text-charcoal/70 hover:text-chocolate" onClick={() => { clearPositions(`${STORAGE}.${view}.${lang}`); setArrangeToken((n) => n + 1); }}><LayoutGrid size={14} />{T(isAr, 'Re-arrange', 'إعادة الترتيب')}</button>}
+        <button type="button" className="inline-flex items-center gap-1 min-h-11 sm:min-h-10 px-1 text-xs font-semibold text-charcoal/70 hover:text-chocolate" onClick={() => setPanel(panel === 'legend' ? null : 'legend')}><Info size={14} />{T(isAr, 'Legend', 'دليل الرموز')}</button>
+        {canManage && <button type="button" className="inline-flex items-center gap-1 min-h-11 sm:min-h-10 px-1 text-xs font-semibold text-charcoal/70 hover:text-chocolate" onClick={() => setPanel(panel === 'versions' ? null : 'versions')}><History size={14} />{T(isAr, 'Versions', 'الإصدارات')}</button>}
+        <button type="button" className="inline-flex items-center gap-1 min-h-11 sm:min-h-10 px-1 text-xs font-semibold text-charcoal/70 hover:text-chocolate" onClick={() => setFitToken((n) => n + 1)}><Maximize size={14} />{T(isAr, 'Fit all', 'إظهار الكل')}</button>
+        <button type="button" aria-pressed={showMap} className={`hidden sm:inline-flex items-center gap-1 sm:min-h-10 px-1 text-xs font-semibold hover:text-chocolate ${showMap ? 'text-copper' : 'text-charcoal/70'}`} onClick={() => setShowMap((v) => !v)}><MapIcon size={14} />{T(isAr, 'Map', 'الخريطة')}</button>
+        {view !== 'overview' && <button type="button" className="inline-flex items-center gap-1 min-h-11 sm:min-h-10 px-1 text-xs font-semibold text-charcoal/70 hover:text-chocolate" onClick={() => { clearPositions(`${STORAGE}.${view}.${lang}`); setArrangeToken((n) => n + 1); }}><LayoutGrid size={14} />{T(isAr, 'Re-arrange', 'إعادة الترتيب')}</button>}
       </div>
 
       {notice && <p role="status" className="text-sm text-copper mb-2">{notice}</p>}
       {saveErrors.length > 0 && (
-        <div role="alert" className="text-sm bg-red-50 border border-red-200 text-red-800 rounded-xl px-4 py-3 mb-2">
+        <div role="alert" className="text-sm bg-(--standard-danger-surface) border border-(--standard-danger) text-(--standard-danger) rounded-xl px-4 py-3 mb-2">
           <p className="font-semibold mb-1">{T(isAr, 'The database did not accept the save:', 'رفضت قاعدة البيانات الحفظ:')}</p>
           <ul className="list-disc ps-5 grid gap-0.5">{saveErrors.map((m, i) => <li key={i}>{m}</li>)}</ul>
         </div>
       )}
       {panel === 'problems' && (
         <div className="rounded-xl border border-sand/60 bg-white p-3 mb-2 max-h-56 overflow-y-auto">
-          {!problems.length ? <p className="text-sm text-emerald-700">{T(isAr, 'The catalog passes the validator.', 'الدليل يجتاز التحقق.')}</p> : (
+          {!problems.length ? <p className="text-sm text-(--standard-success)">{T(isAr, 'The catalog passes the validator.', 'الدليل يجتاز التحقق.')}</p> : (
             <ul className="grid gap-1">
               {problems.map((p, i) => {
                 const proc = problemProcess(p);
                 return (
                   <li key={i} className="text-sm flex gap-2 items-start">
-                    <TriangleAlert size={14} className="text-red-600 mt-0.5 shrink-0" />
+                    <TriangleAlert size={14} className="text-(--standard-danger) mt-0.5 shrink-0" />
                     <span className="min-w-0">{isAr ? p.ar : p.en}
                       {proc && <button type="button" className="ms-2 text-xs font-semibold text-copper underline" onClick={() => {
                         open(proc);
@@ -315,17 +318,17 @@ export default function SalesProcessCanvas({ config, isAr }: { config: Workspace
             onCatalog={(c) => { setDraft(c); setNotice(''); }} onSettings={(s) => { setSettings(s); setNotice(''); }} onSelect={setSel}
             onOpenProcess={(p) => open(p)} onClose={() => { setSel(null); setSelNode(null); setSelEdge(null); }} />
         )}
-        {toast && <div role="status" className={`spc-toast ${toast.tone === 'error' ? 'bg-red-700 text-white' : 'bg-chocolate text-white'}`} dir={isAr ? 'rtl' : 'ltr'}>{toast.text}</div>}
+        {toast && <div role="status" className={`spc-toast ${toast.tone === 'error' ? 'bg-(--standard-danger) text-white' : 'bg-chocolate text-white'}`} dir={isAr ? 'rtl' : 'ltr'}>{toast.text}</div>}
       </div>
       {view !== 'overview' && current && (
         <p className="text-xs text-charcoal/55 mt-2">{T(isAr, 'Click a box, an outcome row or a line to see it in words and edit it. Drag from an outcome’s dot onto another box to change where it leads.',
           'انقر صندوقاً أو صف نتيجة أو خطاً لعرضه بالكلمات وتعديله. اسحب من نقطة النتيجة إلى صندوق آخر لتغيير وجهتها.')}</p>
       )}
 
-      {saving === 'ask' && (
-        <div className="fixed inset-0 z-50 bg-black/30 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label={T(isAr, 'Save changes', 'حفظ التغييرات')}>
-          <div className="bg-white rounded-2xl p-5 w-full max-w-md grid gap-3" dir={isAr ? 'rtl' : 'ltr'}>
-            <h4 className="font-bold text-chocolate">{T(isAr, 'Save changes', 'حفظ التغييرات')}</h4>
+      <Overlay open={saving === 'ask'} onClose={() => setSaving(null)} title={T(isAr, 'Save changes', 'حفظ التغييرات')}
+        primary={{ label: T(isAr, 'Save', 'حفظ'), onClick: () => save() }}
+        secondary={{ label: T(isAr, 'Cancel', 'إلغاء'), onClick: () => setSaving(null) }}>
+        <div className="grid gap-3">
             <ul className="text-sm text-charcoal/75 list-disc ps-5">
               {catalogDirty && <li>{T(isAr, 'Catalog (a new version you can restore)', 'الدليل (إصدار جديد يمكن استعادته)')}</li>}
               {policyDirty && <li>{T(isAr, 'Sales timings: ', 'توقيتات المبيعات: ')}{Object.keys(policyChanges).join(', ')}</li>}
@@ -336,13 +339,8 @@ export default function SalesProcessCanvas({ config, isAr }: { config: Workspace
               <textarea className={inputClass} rows={2} maxLength={500} value={note} autoFocus onChange={(e) => setNote(e.target.value)}
                 placeholder={T(isAr, 'e.g. WhatsApp after 3 days', 'مثال: متابعة واتساب بعد 3 أيام')} />
             </Field>
-            <div className="flex justify-end gap-2">
-              <Button tone="secondary" onClick={() => setSaving(null)}>{T(isAr, 'Cancel', 'إلغاء')}</Button>
-              <Button onClick={() => void save()}><Save size={15} />{T(isAr, 'Save', 'حفظ')}</Button>
-            </div>
-          </div>
         </div>
-      )}
+      </Overlay>
     </section>
   );
 }
@@ -355,19 +353,19 @@ function Legend({ isAr }: { isAr: boolean }) {
   return (
     <div className="rounded-xl border border-sand/60 bg-white p-3 mb-2 grid sm:grid-cols-2 gap-3">
       <ul className="grid gap-1.5">
-        {line(undefined, '#B8734F', 'The next step of an outcome (pill: timing and who)', 'الخطوة التالية للنتيجة (الوسم: التوقيت والمسؤول)')}
-        {line('2 5', '#7C3AED', 'An exception: “if …” (first match wins)', 'استثناء: «إذا …» (أول تطابق)')}
-        {line('7 5', '#8A8F96', 'After N tries, waiting, or a reminder that is off', 'بعد N محاولات، أو انتظار، أو تذكير متوقف')}
-        {line(undefined, '#DC2626', 'A problem the validator found', 'مشكلة وجدها التحقق')}
+        {line(undefined, 'var(--standard-copper)', 'The next step of an outcome (pill: timing and who)', 'الخطوة التالية للنتيجة (الوسم: التوقيت والمسؤول)')}
+        {line('2 5', 'var(--standard-earth)', 'An exception: “if …” (first match wins)', 'استثناء: «إذا …» (أول تطابق)')}
+        {line('7 5', 'var(--standard-quiet)', 'After N tries, waiting, or a reminder that is off', 'بعد N محاولات، أو انتظار، أو تذكير متوقف')}
+        {line(undefined, 'var(--standard-danger)', 'A problem the validator found', 'مشكلة وجدها التحقق')}
       </ul>
       <ul className="grid gap-1.5">
-        {box('#4F46E5', 'Trigger: what starts the process', 'المُطلِق: ما يبدأ العملية')}
-        {box('#B8734F', 'Task: a person’s follow-up, one row per outcome', 'مهمة: متابعة لشخص، صف لكل نتيجة')}
-        {box('#0284C7', 'Record event (cancels and creates tasks)', 'حدث في السجل (يلغي وينشئ مهام)')}
-        {box('#7C3AED', 'Sequence of WhatsApp steps', 'سلسلة خطوات واتساب')}
-        {box('#0F766E', 'Service step with its settings', 'خطوة خدمة مع إعداداتها')}
-        {box('#B8734F', 'Go to another process', 'انتقال إلى عملية أخرى')}
-        {box('#059669', 'Closed won', 'مغلق ناجح')}{box('#6B4226', 'Lost / Unqualified', 'خاسر / غير مؤهل')}{box('#D97706', 'Unresponsive', 'غير متجاوب')}
+        {box('var(--standard-shade)', 'Trigger: what starts the process', 'المُطلِق: ما يبدأ العملية')}
+        {box('var(--standard-copper)', 'Task: a person’s follow-up, one row per outcome', 'مهمة: متابعة لشخص، صف لكل نتيجة')}
+        {box('var(--standard-quiet)', 'Record event (cancels and creates tasks)', 'حدث في السجل (يلغي وينشئ مهام)')}
+        {box('var(--standard-earth)', 'Sequence of WhatsApp steps', 'سلسلة خطوات واتساب')}
+        {box('var(--standard-shade)', 'Service step with its settings', 'خطوة خدمة مع إعداداتها')}
+        {box('var(--standard-copper)', 'Go to another process', 'انتقال إلى عملية أخرى')}
+        {box('var(--standard-success)', 'Closed won', 'مغلق ناجح')}{box('var(--standard-earth)', 'Lost / Unqualified', 'خاسر / غير مؤهل')}{box('var(--standard-copper)', 'Unresponsive', 'غير متجاوب')}
       </ul>
     </div>
   );
@@ -378,18 +376,26 @@ function Versions({ isAr, state, dirty, onRestored }: { isAr: boolean; state: Sa
   const [error, setError] = useState('');
   const [restoreNote, setRestoreNote] = useState('');
   useEffect(() => { listCatalogVersions().then(setVersions).catch((e) => setError(e instanceof Error ? e.message : String(e))); }, [state.current_version]);
+  // Asks first (standard ConfirmAction); the dialog closes only after the restore really saved, and stays with a
+  // plain message when it is refused, so nothing reports success early.
+  const [pending, setPending] = useState<CatalogVersion | null>(null);
   const restore = async (v: CatalogVersion) => {
-    if (!window.confirm(T(isAr, `Restore version ${v.id}? It is validated and saved as a new version.${dirty ? ' Unsaved changes are lost.' : ''}`,
-      `استعادة الإصدار ${v.id}؟ يُتحقق منه ويُحفظ كإصدار جديد.${dirty ? ' ستضيع التغييرات غير المحفوظة.' : ''}`))) return;
     setError('');
-    try { onRestored(await restoreCatalogVersion(v.id, restoreNote.trim())); setRestoreNote(''); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    onRestored(await restoreCatalogVersion(v.id, restoreNote.trim()));
+    setRestoreNote('');
   };
   return (
     <div className="rounded-xl border border-sand/60 bg-white p-3 mb-2 max-h-72 overflow-y-auto">
+      <ConfirmAction open={pending !== null} onClose={() => setPending(null)}
+        title={pending ? T(isAr, `Restore version ${pending.id}?`, `استعادة الإصدار ${pending.id}؟`) : ''}
+        consequence={T(isAr, `It is validated and saved as a new version.${dirty ? ' Unsaved changes are lost.' : ''}`,
+          `يُتحقق منه ويُحفظ كإصدار جديد.${dirty ? ' ستضيع التغييرات غير المحفوظة.' : ''}`)}
+        actionLabel={T(isAr, 'Restore', 'استعادة')}
+        onConfirm={() => (pending ? restore(pending) : undefined)} />
       <Field label={T(isAr, 'Note for a restore (optional)', 'ملاحظة للاستعادة (اختياري)')}>
         <input className={`${inputClass} !py-1.5`} value={restoreNote} maxLength={500} onChange={(e) => setRestoreNote(e.target.value)} />
       </Field>
-      {error && <p role="alert" className="text-sm text-red-700 mt-2">{error}</p>}
+      {error && <p role="alert" className="text-sm text-(--standard-danger) mt-2">{error}</p>}
       {!versions ? <p className="text-sm text-charcoal/50 mt-2">{T(isAr, 'Loading…', 'جارٍ التحميل…')}</p> : (
         <ul className="divide-y divide-sand/40 mt-2">
           {versions.map((v) => (
@@ -400,7 +406,7 @@ function Versions({ isAr, state, dirty, onRestored }: { isAr: boolean; state: Sa
                 <span className="ms-2 text-xs text-charcoal/55">{new Date(v.saved_at).toLocaleString(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB')} · {nameOf(isAr, { name_en: v.saved_by_name_en ?? '', name_ar: v.saved_by_name_ar ?? '' }) || T(isAr, 'system', 'النظام')}</span>
                 {v.note && <span className="block text-xs text-charcoal/65 truncate">{v.note}</span>}
               </span>
-              {v.id !== state.current_version && <Button tone="secondary" onClick={() => void restore(v)}><RotateCcw size={14} />{T(isAr, 'Restore', 'استعادة')}</Button>}
+              {v.id !== state.current_version && <Button tone="secondary" onClick={() => setPending(v)}><RotateCcw size={14} />{T(isAr, 'Restore', 'استعادة')}</Button>}
             </li>
           ))}
         </ul>

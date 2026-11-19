@@ -38,7 +38,7 @@ export function Button({ children, onClick, disabled, tone = 'primary', type = '
     // Panel saves are outlined: a settings page has many panels, and none of them is the page's one main action (P1.2).
     primary: 'bg-white border border-[rgba(107,66,38,0.30)] text-[#6B4226] font-bold hover:bg-[#F8F5E9]',
     secondary: 'bg-white border border-sand text-charcoal hover:bg-sand/20',
-    danger: 'bg-white border border-red-200 text-red-600 hover:bg-red-50',
+    danger: 'bg-white border border-(--standard-danger-surface) text-(--standard-danger) hover:bg-(--standard-danger-surface)',
   };
   return (
     <button type={type} id={id} aria-label={label} onClick={onClick} disabled={disabled}

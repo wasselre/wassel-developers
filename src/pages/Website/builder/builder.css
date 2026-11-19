@@ -1,0 +1,16 @@
+/* Website builder and media library app chrome: P1 tap areas (44px phone, 40px desktop) for every owned control.
+   The page preview is an iframe (the company's own output) and is not touched by this file. */
+.website-builder button,
+.website-builder [role='radio'],
+.website-builder label:has(> input[type='file']) {
+  min-height: 44px;
+  min-width: 44px;
+}
+@media (min-width: 640px) {
+  .website-builder button,
+  .website-builder [role='radio'],
+  .website-builder label:has(> input[type='file']) {
+    min-height: 40px;
+    min-width: 40px;
+  }
+}

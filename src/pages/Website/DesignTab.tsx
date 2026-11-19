@@ -17,6 +17,7 @@ import {
 } from '@/lib/site/blocks';
 import { phoneDigits } from '@/lib/site/settings';
 import { Field, Panel, inputClass } from '@/pages/Settings/Workspaces/ui';
+import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import type { PreviewData, WebsiteApi } from '@/lib/website/client';
 import { errorText, Notice, tFor, Toggle } from './parts';
 import type { WebsiteHandle } from './useWebsite';
@@ -92,14 +93,14 @@ export default function DesignTab({ api, site, isAr }: { api: WebsiteApi; site: 
     <div className="grid gap-2">
       {list.map((m, i) => <div key={m.id} className="grid gap-2 border border-sand rounded-xl p-2.5 bg-white">
         <div className="grid grid-cols-2 gap-2">
-          <input className={inputClass} dir="rtl" maxLength={40} value={m.label.ar} disabled={!canDesign} placeholder="العربية" onChange={(e) => onChange(list.map((x, j) => (j === i ? { ...x, label: { ...x.label, ar: e.target.value } } : x)))} />
-          <input className={inputClass} dir="ltr" maxLength={40} value={m.label.en} disabled={!canDesign} placeholder="English" onChange={(e) => onChange(list.map((x, j) => (j === i ? { ...x, label: { ...x.label, en: e.target.value } } : x)))} />
+          <input aria-label={t(`اسم الرابط ${i + 1} بالعربية`, `Link ${i + 1} name, Arabic`)} className={inputClass} dir="rtl" maxLength={40} value={m.label.ar} disabled={!canDesign} placeholder="العربية" onChange={(e) => onChange(list.map((x, j) => (j === i ? { ...x, label: { ...x.label, ar: e.target.value } } : x)))} />
+          <input aria-label={t(`اسم الرابط ${i + 1} بالإنجليزية`, `Link ${i + 1} name, English`)} className={inputClass} dir="ltr" maxLength={40} value={m.label.en} disabled={!canDesign} placeholder="English" onChange={(e) => onChange(list.map((x, j) => (j === i ? { ...x, label: { ...x.label, en: e.target.value } } : x)))} />
         </div>
         <div className="flex gap-2 items-start"><div className="flex-1"><LinkEditor value={m.link} ctx={fieldCtx} onChange={(l) => l && onChange(list.map((x, j) => (j === i ? { ...x, link: l } : x)))} /></div>
           {canDesign && <span className="flex">
-            <button type="button" className="p-2" aria-label={t('أعلى', 'Up')} onClick={() => i > 0 && onChange(list.map((x, j) => (j === i - 1 ? list[i]! : j === i ? list[i - 1]! : x)))}><ArrowUp size={14} /></button>
-            <button type="button" className="p-2" aria-label={t('أسفل', 'Down')} onClick={() => i < list.length - 1 && onChange(list.map((x, j) => (j === i + 1 ? list[i]! : j === i ? list[i + 1]! : x)))}><ArrowDown size={14} /></button>
-            <button type="button" className="p-2 text-red-600" aria-label={t('حذف', 'Delete')} onClick={() => onChange(list.filter((_, j) => j !== i))}><Trash2 size={14} /></button></span>}
+            <button type="button" className="p-2 min-h-11 min-w-11 sm:min-h-10 sm:min-w-10 inline-flex items-center justify-center" aria-label={t('أعلى', 'Up')} onClick={() => i > 0 && onChange(list.map((x, j) => (j === i - 1 ? list[i]! : j === i ? list[i - 1]! : x)))}><ArrowUp size={14} /></button>
+            <button type="button" className="p-2 min-h-11 min-w-11 sm:min-h-10 sm:min-w-10 inline-flex items-center justify-center" aria-label={t('أسفل', 'Down')} onClick={() => i < list.length - 1 && onChange(list.map((x, j) => (j === i + 1 ? list[i]! : j === i ? list[i + 1]! : x)))}><ArrowDown size={14} /></button>
+            <button type="button" className="p-2 min-h-11 min-w-11 sm:min-h-10 sm:min-w-10 inline-flex items-center justify-center text-brand-earth" aria-label={t('حذف', 'Delete')} onClick={() => onChange(list.filter((_, j) => j !== i))}><Trash2 size={14} /></button></span>}
         </div>
       </div>)}
       {canDesign && list.length < max && <button type="button" className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold border border-dashed border-sand hover:bg-sand/20"
@@ -109,10 +110,10 @@ export default function DesignTab({ api, site, isAr }: { api: WebsiteApi; site: 
   const fontNames = Object.fromEntries(FONT_KEYS.map((k) => [k, `${FONTS[k].name}${FONTS[k].google ? ' ·G' : ''}`]));
   const bi = (label: string, value: Bi, onChange: (v: Bi) => void, max: number, area = false) => (
     <Field label={label}><div className="grid md:grid-cols-2 gap-2">
-      {area ? <textarea className={inputClass} dir="rtl" rows={2} maxLength={max} disabled={!canContent} value={value.ar} onChange={(e) => onChange({ ...value, ar: e.target.value })} placeholder="العربية" />
-        : <input className={inputClass} dir="rtl" maxLength={max} disabled={!canContent} value={value.ar} onChange={(e) => onChange({ ...value, ar: e.target.value })} placeholder="العربية" />}
-      {area ? <textarea className={inputClass} dir="ltr" rows={2} maxLength={max} disabled={!canContent} value={value.en} onChange={(e) => onChange({ ...value, en: e.target.value })} placeholder="English" />
-        : <input className={inputClass} dir="ltr" maxLength={max} disabled={!canContent} value={value.en} onChange={(e) => onChange({ ...value, en: e.target.value })} placeholder="English" />}
+      {area ? <textarea aria-label={`${label}: ${t('بالعربية', 'Arabic')}`} className={inputClass} dir="rtl" rows={2} maxLength={max} disabled={!canContent} value={value.ar} onChange={(e) => onChange({ ...value, ar: e.target.value })} placeholder="العربية" />
+        : <input aria-label={`${label}: ${t('بالعربية', 'Arabic')}`} className={inputClass} dir="rtl" maxLength={max} disabled={!canContent} value={value.ar} onChange={(e) => onChange({ ...value, ar: e.target.value })} placeholder="العربية" />}
+      {area ? <textarea aria-label={`${label}: ${t('بالإنجليزية', 'English')}`} className={inputClass} dir="ltr" rows={2} maxLength={max} disabled={!canContent} value={value.en} onChange={(e) => onChange({ ...value, en: e.target.value })} placeholder="English" />
+        : <input aria-label={`${label}: ${t('بالإنجليزية', 'English')}`} className={inputClass} dir="ltr" maxLength={max} disabled={!canContent} value={value.en} onChange={(e) => onChange({ ...value, en: e.target.value })} placeholder="English" />}
     </div></Field>
   );
   const status = { saved: t('محفوظ كمسودة · يظهر في الموقع بعد النشر', 'Saved as a draft · on the site after publishing'), dirty: t('سيُحفظ…', 'Saving soon…'), saving: t('جارٍ الحفظ…', 'Saving…'), error: t('لم يُحفظ', 'Not saved') }[d.status];
@@ -140,9 +141,12 @@ export default function DesignTab({ api, site, isAr }: { api: WebsiteApi; site: 
             <Field label={t('خلفية الموقع', 'Background')}><Choice value={theme.surface} values={SURFACES} disabled={!canDesign} onChange={(v) => setTheme({ surface: v })}
               names={{ light: t('فاتحة', 'Light'), warm: t('دافئة', 'Warm'), cool: t('باردة', 'Cool'), dark: t('داكنة', 'Dark') }} /></Field>
             <div className="grid sm:grid-cols-2 gap-3">
-              <Field label={t('خط النصوص', 'Text font')}><select className={inputClass} value={theme.font} disabled={!canDesign} onChange={(e) => setTheme({ font: e.target.value as Theme['font'] })}>{FONT_KEYS.map((k) => <option key={k} value={k}>{fontNames[k]}</option>)}</select></Field>
-              <Field label={t('خط العناوين', 'Heading font')}><select className={inputClass} value={theme.heading_font} disabled={!canDesign} onChange={(e) => setTheme({ heading_font: e.target.value as Theme['heading_font'] })}>
-                <option value="">{t('مثل خط النصوص', 'Same as text')}</option>{FONT_KEYS.map((k) => <option key={k} value={k}>{fontNames[k]}</option>)}</select></Field>
+              {/* P4: 25 fonts is a long list, so the standard search picker; the font itself stays the company's choice. */}
+              <SearchPicker label={t('خط النصوص', 'Text font')} value={theme.font} disabled={!canDesign}
+                options={FONT_KEYS.map((k) => ({ value: k, label: fontNames[k] ?? k }))} onChange={(v) => setTheme({ font: v as Theme['font'] })} />
+              <SearchPicker label={t('خط العناوين', 'Heading font')} value={theme.heading_font ?? ''} disabled={!canDesign}
+                options={[{ value: '', label: t('مثل خط النصوص', 'Same as text') }, ...FONT_KEYS.map((k) => ({ value: k, label: fontNames[k] ?? k }))]}
+                onChange={(v) => setTheme({ heading_font: v as Theme['heading_font'] })} />
             </div>
             <p className="text-[11px] text-charcoal/45 -mt-2">{t('·G: يُحمَّل من خطوط Google؛ تاجوال وأميري من خادم الموقع نفسه.', '·G: loads from Google Fonts; Tajawal and Amiri come from the site\'s own server.')}</p>
             <Field label={t('الزوايا', 'Corners')}><Choice value={theme.radius} values={RADII} disabled={!canDesign} onChange={(v) => setTheme({ radius: v })} names={{ sharp: t('حادة', 'Sharp'), soft: t('ناعمة', 'Soft'), round: t('دائرية', 'Round') }} /></Field>
@@ -156,23 +160,23 @@ export default function DesignTab({ api, site, isAr }: { api: WebsiteApi; site: 
             <div><p className="text-xs font-bold text-charcoal/60 mb-2">{t('القائمة العلوية', 'Top menu')}</p>{items(menus.header, (v) => setMenus({ header: v }), 8)}</div>
             <div><p className="text-xs font-bold text-charcoal/60 mb-2">{t('زر القائمة', 'Menu button')}</p>
               {menus.cta ? <div className="grid gap-2 border border-sand rounded-xl p-2.5"><div className="grid grid-cols-2 gap-2">
-                <input className={inputClass} dir="rtl" value={menus.cta.label.ar} disabled={!canDesign} onChange={(e) => setMenus({ cta: { ...menus.cta!, label: { ...menus.cta!.label, ar: e.target.value } } })} />
-                <input className={inputClass} dir="ltr" value={menus.cta.label.en} disabled={!canDesign} onChange={(e) => setMenus({ cta: { ...menus.cta!, label: { ...menus.cta!.label, en: e.target.value } } })} /></div>
+                <input aria-label={t('نص زر القائمة بالعربية', 'Menu button text, Arabic')} className={inputClass} dir="rtl" value={menus.cta.label.ar} disabled={!canDesign} onChange={(e) => setMenus({ cta: { ...menus.cta!, label: { ...menus.cta!.label, ar: e.target.value } } })} />
+                <input aria-label={t('نص زر القائمة بالإنجليزية', 'Menu button text, English')} className={inputClass} dir="ltr" value={menus.cta.label.en} disabled={!canDesign} onChange={(e) => setMenus({ cta: { ...menus.cta!, label: { ...menus.cta!.label, en: e.target.value } } })} /></div>
                 <LinkEditor value={menus.cta.link} ctx={fieldCtx} onChange={(l) => l && setMenus({ cta: { ...menus.cta!, link: l } })} />
-                {canDesign && <button type="button" className="text-xs font-semibold text-red-600 text-start" onClick={() => setMenus({ cta: null })}>{t('رجوع إلى «سجّل اهتمامك»', 'Back to "Register your interest"')}</button>}</div>
+                {canDesign && <button type="button" className="text-xs font-semibold text-brand-earth text-start" onClick={() => setMenus({ cta: null })}>{t('رجوع إلى «سجّل اهتمامك»', 'Back to "Register your interest"')}</button>}</div>
                 : canDesign && <button type="button" className="text-sm font-semibold text-copper" onClick={() => setMenus({ cta: { label: { ar: 'احجز زيارة', en: 'Book a visit' }, link: { type: 'system', page: 'book' }, style: 'primary' } })}>{t('تخصيص الزر', 'Customise the button')}</button>}</div>
             <div><p className="text-xs font-bold text-charcoal/60 mb-2">{t('أعمدة التذييل', 'Footer columns')}</p>
               {menus.footer.map((col: FooterColumn, i) => <div key={col.id} className="border border-sand rounded-xl p-2.5 mb-2 grid gap-2">
-                <div className="flex gap-2"><input className={inputClass} dir="rtl" value={col.title.ar} disabled={!canDesign} placeholder="العنوان" onChange={(e) => setMenus({ footer: menus.footer.map((c, j) => (j === i ? { ...c, title: { ...c.title, ar: e.target.value } } : c)) })} />
-                  <input className={inputClass} dir="ltr" value={col.title.en} disabled={!canDesign} placeholder="Title" onChange={(e) => setMenus({ footer: menus.footer.map((c, j) => (j === i ? { ...c, title: { ...c.title, en: e.target.value } } : c)) })} />
-                  {canDesign && <button type="button" className="p-2 text-red-600" aria-label={t('حذف', 'Delete')} onClick={() => setMenus({ footer: menus.footer.filter((_, j) => j !== i) })}><Trash2 size={14} /></button>}</div>
+                <div className="flex gap-2"><input aria-label={t(`عنوان العمود ${i + 1} بالعربية`, `Column ${i + 1} title, Arabic`)} className={inputClass} dir="rtl" value={col.title.ar} disabled={!canDesign} placeholder="العنوان" onChange={(e) => setMenus({ footer: menus.footer.map((c, j) => (j === i ? { ...c, title: { ...c.title, ar: e.target.value } } : c)) })} />
+                  <input aria-label={t(`عنوان العمود ${i + 1} بالإنجليزية`, `Column ${i + 1} title, English`)} className={inputClass} dir="ltr" value={col.title.en} disabled={!canDesign} placeholder="Title" onChange={(e) => setMenus({ footer: menus.footer.map((c, j) => (j === i ? { ...c, title: { ...c.title, en: e.target.value } } : c)) })} />
+                  {canDesign && <button type="button" className="p-2 min-h-11 min-w-11 sm:min-h-10 sm:min-w-10 inline-flex items-center justify-center text-brand-earth" aria-label={t('حذف', 'Delete')} onClick={() => setMenus({ footer: menus.footer.filter((_, j) => j !== i) })}><Trash2 size={14} /></button>}</div>
                 {items(col.items, (v) => setMenus({ footer: menus.footer.map((c, j) => (j === i ? { ...c, items: v } : c)) }), 10)}</div>)}
               {canDesign && menus.footer.length < 4 && <button type="button" className="text-sm font-semibold text-copper" onClick={() => setMenus({ footer: [...menus.footer, { id: newBlockId(), title: { ar: 'روابط', en: 'Links' }, items: [] }] })}>+ {t('عمود', 'Column')}</button>}</div>
             <Toggle checked={menus.phone_bar} disabled={!canDesign} onChange={(v) => setMenus({ phone_bar: v })} label={t('شريط أزرار الاتصال أسفل شاشة الجوال', 'Call, WhatsApp and request bar at the bottom of phones')} />
             <div><p className="text-xs font-bold text-charcoal/60 mb-2">{t('شريط الإعلان أعلى الموقع', 'Announcement line above the menu')}</p>
               <div className="grid md:grid-cols-2 gap-2 mb-2">
-                <input className={inputClass} dir="rtl" maxLength={160} disabled={!canDesign} value={menus.announcement?.text.ar ?? ''} placeholder="مثال: عرض الإطلاق متاح الآن" onChange={(e) => setMenus({ announcement: { text: { ar: e.target.value, en: menus.announcement?.text.en ?? '' }, link: menus.announcement?.link ?? null } })} />
-                <input className={inputClass} dir="ltr" maxLength={160} disabled={!canDesign} value={menus.announcement?.text.en ?? ''} placeholder="e.g. Launch offer now on" onChange={(e) => setMenus({ announcement: { text: { ar: menus.announcement?.text.ar ?? '', en: e.target.value }, link: menus.announcement?.link ?? null } })} /></div>
+                <input aria-label={t('نص شريط الإعلان بالعربية', 'Announcement text, Arabic')} className={inputClass} dir="rtl" maxLength={160} disabled={!canDesign} value={menus.announcement?.text.ar ?? ''} placeholder="مثال: عرض الإطلاق متاح الآن" onChange={(e) => setMenus({ announcement: { text: { ar: e.target.value, en: menus.announcement?.text.en ?? '' }, link: menus.announcement?.link ?? null } })} />
+                <input aria-label={t('نص شريط الإعلان بالإنجليزية', 'Announcement text, English')} className={inputClass} dir="ltr" maxLength={160} disabled={!canDesign} value={menus.announcement?.text.en ?? ''} placeholder="e.g. Launch offer now on" onChange={(e) => setMenus({ announcement: { text: { ar: menus.announcement?.text.ar ?? '', en: e.target.value }, link: menus.announcement?.link ?? null } })} /></div>
               {menus.announcement && <LinkEditor value={menus.announcement.link} allowNone ctx={fieldCtx} onChange={(l) => setMenus({ announcement: { ...menus.announcement!, link: l } })} />}</div>
           </div>
         </Panel>

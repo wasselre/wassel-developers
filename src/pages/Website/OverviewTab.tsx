@@ -9,7 +9,8 @@ import { Link } from 'react-router-dom';
 import { CalendarClock, CheckCircle2, Circle, ExternalLink, Eye, History, Power, Rocket, RotateCcw, Undo2, X } from 'lucide-react';
 import { Button, Panel, inputClass } from '@/pages/Settings/Workspaces/ui';
 import type { Analytics, Change, Release, WebsiteApi } from '@/lib/website/client';
-import { errorText, formatWhen, Notice, tFor } from './parts';
+import { errorText, formatWhen, Notice, tFor, useConfirm, minuteSlots } from './parts';
+import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
 import type { WebsiteHandle } from './useWebsite';
 
 export default function OverviewTab({ api, site, isAr, openTab }: { api: WebsiteApi; site: WebsiteHandle; isAr: boolean; openTab: (id: string) => void }) {
@@ -17,6 +18,7 @@ export default function OverviewTab({ api, site, isAr, openTab }: { api: Website
   const state = site.state!;
   const s = state.settings;
   const [busy, setBusy] = useState('');
+  const { confirm, dialog } = useConfirm();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [note, setNote] = useState('');
@@ -35,6 +37,13 @@ export default function OverviewTab({ api, site, isAr, openTab }: { api: Website
     catch (e) { setError(errorText(isAr, e)); }
     finally { setBusy(''); }
   };
+  // For confirmed actions: the dialog awaits this and shows the plain refusal itself (P5).
+  const strict = (key: string, fn: () => Promise<string | void>) => async () => {
+    setBusy(key); setError(''); setNotice('');
+    try { const msg = await fn(); if (msg) setNotice(msg); await site.reload(); }
+    catch (e) { throw new Error(errorText(isAr, e)); }
+    finally { setBusy(''); }
+  };
   const preview = async () => {
     const tab = window.open('about:blank', '_blank');
     try { const url = await api.previewLink(isAr ? 'ar' : 'en'); if (tab) tab.location.href = url; else window.location.href = url; }
@@ -48,11 +57,14 @@ export default function OverviewTab({ api, site, isAr, openTab }: { api: Website
     return at ? t(`جُدول الإصدار ${release.id} ليوم ${formatWhen(true, release.publish_at)}.`, `Release ${release.id} is scheduled for ${formatWhen(false, release.publish_at)}.`)
       : t(`نُشر الإصدار ${release.id}. يظهر في الموقع خلال دقيقة.`, `Release ${release.id} is live. The site shows it within a minute.`);
   });
-  const online = (on: boolean) => act('online', async () => {
-    if (!on && !window.confirm(t('سيظهر لزوار الموقع «قريبًا» بدل صفحاته. هل تريد إيقافه؟', 'Visitors will see "coming soon" instead of the pages. Take the site offline?'))) return;
+  const online = (on: boolean) => {
+    const run = strict('online', async () => {
     await api.setOnline(s.version, on);
     return on ? t('الموقع يعمل الآن على نطاقكم.', 'The site is now online on your domain.') : t('أُوقف الموقع.', 'The site is offline.');
-  });
+    });
+    if (on) { void run().catch((e: Error) => setError(e.message)); return; }
+    void confirm({ title: t('إيقاف الموقع؟', 'Take the site offline?'), consequence: t('سيظهر لزوار الموقع «قريبًا» بدل صفحاته حتى تعيد تشغيله.', 'Visitors will see "coming soon" instead of the pages until you put it back online.'), action: t('إيقاف الموقع', 'Take offline') , run });
+  };
   const loadHistory = async () => { try { setHistory((await api.releases()).releases); } catch (e) { setError(errorText(isAr, e)); } };
 
   const itemName = (c: Change) => {
@@ -78,7 +90,7 @@ export default function OverviewTab({ api, site, isAr, openTab }: { api: Website
 
   return (
     <div>
-      {error && <Notice tone="error">{error}</Notice>}
+      {dialog}{error && <Notice tone="error">{error}</Notice>}
       {notice && !error && <Notice tone="ok">{notice}</Notice>}
       <Panel title={t('حالة الموقع', 'Site status')} actions={<>
         <Button tone="secondary" onClick={() => void preview()}><Eye size={15} />{t('معاينة المسودات', 'Preview the drafts')}</Button>
@@ -88,7 +100,7 @@ export default function OverviewTab({ api, site, isAr, openTab }: { api: Website
       </>}>
         <div className="grid sm:grid-cols-3 gap-3 text-sm">
           <div className="rounded-xl bg-sand/15 p-3"><p className="text-xs text-charcoal/50">{t('الحالة', 'Status')}</p>
-            <p className={`font-bold ${s.published ? 'text-emerald-700' : 'text-amber-700'}`}>{s.published ? t('يعمل', 'Online') : t('متوقف — يظهر «قريبًا»', 'Offline — shows "coming soon"')}</p></div>
+            <p className={`font-bold ${s.published ? 'text-charcoal' : 'text-brand-earth'}`}>{s.published ? t('يعمل', 'Online') : t('متوقف — يظهر «قريبًا»', 'Offline — shows "coming soon"')}</p></div>
           <div className="rounded-xl bg-sand/15 p-3"><p className="text-xs text-charcoal/50">{t('العنوان', 'Address')}</p>
             {address ? <a className="font-bold inline-flex items-center gap-1 text-copper" dir="ltr" href={`https://${address}`} target="_blank" rel="noopener noreferrer">{address}<ExternalLink size={13} /></a>
               : <button type="button" className="font-bold text-copper" onClick={() => openTab('settings')}>{t('أضف النطاق', 'Add the domain')}</button>}</div>
@@ -98,19 +110,21 @@ export default function OverviewTab({ api, site, isAr, openTab }: { api: Website
         </div>
         {state.scheduled.length > 0 && <ul className="mt-3 grid gap-2">{state.scheduled.map((r) => <li key={r.id} className="flex flex-wrap items-center gap-2 text-sm rounded-xl border border-sand px-3 py-2">
           <CalendarClock size={15} className="text-copper" /><span>{t(`الإصدار ${r.id} مجدول ليوم`, `Release ${r.id} scheduled for`)} <b>{formatWhen(isAr, r.publish_at)}</b>{r.note ? ` · ${r.note}` : ''}</span>
-          {state.can.publish && <button type="button" className="ms-auto inline-flex items-center gap-1 text-xs font-semibold text-red-600" onClick={() => void act('cancel', async () => { await api.cancelRelease(r.id); return t('أُلغي الإصدار المجدول.', 'The scheduled release is cancelled.'); })}><X size={13} />{t('إلغاء', 'Cancel')}</button>}</li>)}</ul>}
+          {state.can.publish && <button type="button" className="ms-auto inline-flex items-center gap-1 text-xs font-semibold text-brand-earth" onClick={() => void act('cancel', async () => { await api.cancelRelease(r.id); return t('أُلغي الإصدار المجدول.', 'The scheduled release is cancelled.'); })}><X size={13} />{t('إلغاء', 'Cancel')}</button>}</li>)}</ul>}
       </Panel>
 
       <Panel title={t('بانتظار النشر', 'Waiting to be published')} hint={t('ما عُدّل منذ آخر نشر. لا يراه الزوار قبل النشر.', 'What changed since the last release. Visitors do not see it until it is published.')}>
         {state.changes.length ? <ul className="grid gap-1.5 mb-4">{state.changes.map((c, i) => <li key={`${c.item}-${c.id ?? i}`} className="flex items-center gap-2 text-sm rounded-xl bg-sand/10 px-3 py-2">
-          <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${c.change === 'added' ? 'bg-emerald-100 text-emerald-800' : c.change === 'removed' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800'}`}>{changeWord(c)}</span>
+          <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${c.change === 'added' ? 'bg-sand-light text-charcoal' : c.change === 'removed' ? 'bg-brand-cream text-brand-earth' : 'bg-sand-light text-brand-earth'}`}>{changeWord(c)}</span>
           <span className="flex-1 min-w-0 truncate">{itemName(c)}</span>
           {state.can.publish && state.live && <button type="button" className="inline-flex items-center gap-1 text-xs font-semibold text-charcoal/60 hover:text-copper" title={t('أرجع هذا الجزء كما هو منشور', 'Bring this back to what is live')}
-            onClick={() => { if (window.confirm(t('سيعود هذا الجزء كما هو في الموقع الآن وتضيع تعديلاته. متابعة؟', 'This part goes back to what is live now and its edits are lost. Continue?'))) void act('restore', async () => { await api.restore({ item: c.item, id: c.id }); }); }}><Undo2 size={13} />{t('تراجع', 'Undo')}</button>}
+            onClick={() => void confirm({ title: t('إرجاع هذا الجزء؟', 'Bring this part back?'), consequence: t('سيعود هذا الجزء كما هو في الموقع الآن وتضيع تعديلاته.', 'This part goes back to what is live now and its edits are lost.'), action: t('إرجاع', 'Bring back'), run: strict('restore', async () => { await api.restore({ item: c.item, id: c.id }); }) })}><Undo2 size={13} />{t('تراجع', 'Undo')}</button>}
         </li>)}</ul> : <p className="text-sm text-charcoal/50 mb-4">{t('لا شيء بانتظار النشر.', 'Nothing is waiting.')}</p>}
         {state.can.publish && <div className="grid sm:grid-cols-[1fr_auto_auto] gap-2 items-end">
           <label className="grid gap-1 text-xs font-semibold text-charcoal/70">{t('ملاحظة (اختياري)', 'Note (optional)')}<input className={inputClass} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('مثال: أسعار نوفمبر', 'e.g. November prices')} /></label>
-          <label className="grid gap-1 text-xs font-semibold text-charcoal/70">{t('موعد النشر (فارغ: الآن)', 'When (empty: now)')}<input type="datetime-local" className={inputClass} dir="ltr" value={when} onChange={(e) => setWhen(e.target.value)} /></label>
+          {/* P2: the standard date-and-time picker (Latin digits, Riyadh time as before); empty still means now. */}
+          <DateTimePicker label={t('موعد النشر (فارغ: الآن)', 'When (empty: now)')} value={when} onChange={setWhen} clearable optional
+            from="00:00" to="23:59" slots={minuteSlots()} confirmLabel={t('تأكيد موعد النشر', 'Confirm the release time')} />
           <Button disabled={busy === 'publish' || (!state.changes.length && !!state.live)} onClick={() => void publish()}>{when ? <CalendarClock size={15} /> : <Rocket size={15} />}{when ? t('جدولة', 'Schedule') : t('نشر الآن', 'Publish now')}</Button>
         </div>}
       </Panel>
@@ -124,7 +138,7 @@ export default function OverviewTab({ api, site, isAr, openTab }: { api: Website
 
       <Panel title={t('ما ينقص الموقع', 'What the site still needs')}>
         <ul className="grid gap-2">{checks.map((c) => <li key={c.label} className="flex items-center gap-2 text-sm">
-          {c.done ? <CheckCircle2 size={17} className="text-emerald-600 shrink-0" /> : <Circle size={17} className="text-charcoal/30 shrink-0" />}
+          {c.done ? <CheckCircle2 size={17} className="text-charcoal shrink-0" /> : <Circle size={17} className="text-charcoal/30 shrink-0" />}
           <span className={c.done ? 'text-charcoal/55 line-through' : ''}>{c.label}</span>
           {!c.done && c.to && <Link to={c.to} className="text-xs font-semibold text-copper ms-auto">{t('افتح', 'Open')}</Link>}
           {!c.done && c.tab && <button type="button" className="text-xs font-semibold text-copper ms-auto" onClick={() => openTab(c.tab!)}>{t('افتح', 'Open')}</button>}
@@ -134,10 +148,10 @@ export default function OverviewTab({ api, site, isAr, openTab }: { api: Website
       <Panel title={t('سجل الإصدارات', 'Release history')} actions={history ? undefined : <Button tone="secondary" onClick={() => void loadHistory()}><History size={15} />{t('اعرض', 'Show')}</Button>}>
         {history ? <ul className="grid gap-2">{history.map((r) => <li key={r.id} className="flex flex-wrap items-center gap-2 text-sm rounded-xl border border-sand/70 px-3 py-2">
           <b>#{r.id}</b><span className="text-charcoal/60">{formatWhen(isAr, r.publish_at)}</span>{r.by && <span className="text-charcoal/50">· {r.by}</span>}{r.note && <span>· {r.note}</span>}
-          {r.cancelled_at && <span className="text-xs text-red-600">{t('أُلغي', 'cancelled')}</span>}
+          {r.cancelled_at && <span className="text-xs text-brand-earth">{t('أُلغي', 'cancelled')}</span>}
           <span className="text-xs text-charcoal/45">{t(`${r.changes.length} تغييرات`, `${r.changes.length} changes`)}</span>
           {state.can.publish && !r.cancelled_at && r.id !== state.live?.id && new Date(r.publish_at) <= new Date() && <button type="button" className="ms-auto inline-flex items-center gap-1 text-xs font-semibold text-copper"
-            onClick={() => { if (window.confirm(t(`سيعود الموقع كما كان في الإصدار ${r.id}. متابعة؟`, `The site goes back to how it was in release ${r.id}. Continue?`))) void act('rollback', async () => { const { release } = await api.rollback(r.id); setHistory(null); return t(`الموقع الآن كما في الإصدار ${r.id} (إصدار جديد ${release.id}).`, `The site is now as in release ${r.id} (new release ${release.id}).`); }); }}><RotateCcw size={13} />{t('ارجع إليه', 'Roll back to it')}</button>}
+            onClick={() => void confirm({ title: t('الرجوع إلى هذا الإصدار؟', 'Roll back to this release?'), consequence: t(`سيعود الموقع كما كان في الإصدار ${r.id}، ويُسجَّل ذلك إصدارًا جديدًا.`, `The site goes back to how it was in release ${r.id}, recorded as a new release.`), action: t('ارجع إليه', 'Roll back'), run: strict('rollback', async () => { const { release } = await api.rollback(r.id); setHistory(null); return t(`الموقع الآن كما في الإصدار ${r.id} (إصدار جديد ${release.id}).`, `The site is now as in release ${r.id} (new release ${release.id}).`); }) })}><RotateCcw size={13} />{t('ارجع إليه', 'Roll back to it')}</button>}
         </li>)}{!history.length && <li className="text-sm text-charcoal/50">{t('لا إصدارات بعد.', 'No releases yet.')}</li>}</ul>
           : <p className="text-sm text-charcoal/50">{t('كل نشر يُحفظ هنا ويمكن الرجوع إليه بضغطة.', 'Every release is kept here and can be rolled back to in one click.')}</p>}
       </Panel>

@@ -246,7 +246,7 @@ function FlowInner(p: FlowProps & { size: { w: number; h: number } }) {
     const lit = !!focus?.edges.has(e.id);
     return {
       id: e.id, source: e.source, target: e.target, sourceHandle: e.sourceHandle, targetHandle: e.targetHandle ?? 'in', type: 'labelled',
-      markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16, color: p.problemEdges.has(e.id) ? '#DC2626' : e.style === 'dotted' ? '#7C3AED' : e.style === 'dashed' ? '#8A8F96' : '#B8734F' },
+      markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16, color: p.problemEdges.has(e.id) ? 'var(--standard-danger)' : e.style === 'dotted' ? 'var(--standard-earth)' : e.style === 'dashed' ? 'var(--standard-quiet)' : 'var(--standard-copper)' },
       data: {
         edge: e, isAr: p.isAr, problem: p.problemEdges.has(e.id), selected: p.selectedEdge === e.id, lit,
         dimmed: (!!q && !(hits.has(e.source) || hits.has(e.target))) || (!!focus && !lit),
@@ -324,10 +324,10 @@ function FlowInner(p: FlowProps & { size: { w: number; h: number } }) {
       deleteKeyCode={null}
       elevateEdgesOnSelect
     >
-      <Background gap={20} size={1} color="rgba(74,78,84,0.12)" />
+      <Background gap={20} size={1} color="color-mix(in srgb, var(--standard-shade) 12%, transparent)" />
       <Controls showInteractive={false} showFitView={false} position={p.isAr ? 'bottom-right' : 'bottom-left'} />
       {p.showMap && <MiniMap pannable zoomable position={p.isAr ? 'bottom-left' : 'bottom-right'} className="hidden sm:block" style={{ width: 160, height: 100 }} nodeStrokeWidth={2}
-        nodeColor={(n) => ({ trigger: '#C7D2FE', task: '#F3D9C6', event: '#BAE6FD', sequence: '#DDD6FE', end: '#D1D5DB', goto: '#F5E6CC', service: '#99F6E4', wait: '#E5E7EB', process: '#F3D9C6' } as Record<string, string>)[n.type ?? ''] ?? '#E5E7EB'} />}
+        nodeColor={(n) => ({ trigger: 'color-mix(in srgb, var(--standard-shade) 30%, var(--standard-white))', task: 'var(--standard-sand)', event: 'color-mix(in srgb, var(--standard-quiet) 30%, var(--standard-white))', sequence: 'color-mix(in srgb, var(--standard-earth) 30%, var(--standard-white))', end: 'var(--standard-sand)', goto: 'var(--standard-sand)', service: 'color-mix(in srgb, var(--standard-shade) 20%, var(--standard-white))', wait: 'var(--standard-sand)', process: 'var(--standard-sand)' } as Record<string, string>)[n.type ?? ''] ?? 'var(--standard-sand)'} />}
     </ReactFlow>
   );
 }

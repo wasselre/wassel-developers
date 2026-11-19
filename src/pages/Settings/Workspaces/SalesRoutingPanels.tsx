@@ -11,8 +11,9 @@ import { Plus, Save, Trash2 } from 'lucide-react';
 import { loadSalesRouting, saveSalesRouting } from '@/lib/access/client';
 import { scopeRank } from '@/lib/access/types';
 import type { SalesInterestSignal, SalesRouting, SalesRoutingAction, WorkspaceConfig } from '@/lib/access/types';
-import { Button, Empty, Field, Panel, inputClass, nameOf, useIsAr } from './ui';
+import { Button, Empty, Panel, inputClass, nameOf, useIsAr } from './ui';
 import { Messages } from './SchedulePanels';
+import { WsSelect } from './WorkspaceStandard';
 
 export function useSalesRouting(workspaceId: string | null) {
   const isAr = useIsAr();
@@ -109,27 +110,25 @@ export function SalesInterestPanel({ config }: { config: WorkspaceConfig }) {
           <span className="text-xs font-semibold text-charcoal/70">{isAr ? 'إشارات المشروع' : 'Project signals'}</span>
           {!rows.length ? <Empty>{isAr ? 'لا إشارات بعد — يُحدد المشروع مما يختاره العميل فقط.' : 'No signals yet — the project comes only from what the client chooses.'}</Empty> : rows.map((r, i) => (
             <div key={i} className="grid grid-cols-2 sm:grid-cols-[110px_1fr_1fr_auto] gap-2 items-center">
-              <select aria-label={isAr ? 'المصدر' : 'Source'} className={inputClass} value={r.signal} disabled={!canManage} onChange={(e) => patch(i, { signal: e.target.value as SalesInterestSignal['signal'] })}>
+              <WsSelect label={isAr ? 'المصدر' : 'Source'} value={r.signal} disabled={!canManage} onChange={(e) => patch(i, { signal: e.target.value as SalesInterestSignal['signal'] })} hideLabel>
                 {SIGNALS.map(([k, en, ar]) => <option key={k} value={k}>{isAr ? ar : en}</option>)}
-              </select>
+              </WsSelect>
               <input aria-label={isAr ? 'رقم النموذج أو الحملة أو الإعلان' : 'Form, campaign or ad ID'} className={inputClass} dir="ltr" placeholder={isAr ? 'المعرّف' : 'ID'} value={r.value} disabled={!canManage} onChange={(e) => patch(i, { value: e.target.value })} />
-              <select aria-label={isAr ? 'المشروع' : 'Project'} className={inputClass} value={r.project_id} disabled={!canManage} onChange={(e) => patch(i, { project_id: e.target.value })}>
+              <WsSelect label={isAr ? 'المشروع' : 'Project'} value={r.project_id} disabled={!canManage} onChange={(e) => patch(i, { project_id: e.target.value })} hideLabel>
                 <option value="">{isAr ? 'اختر المشروع' : 'Choose the project'}</option>
                 {routing.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
+              </WsSelect>
               {canManage ? <Button tone="danger" label={isAr ? 'حذف' : 'Remove'} onClick={() => setRows(rows.filter((_, j) => j !== i))}><Trash2 size={15} /></Button> : <span />}
             </div>
           ))}
           {canManage && <div><Button tone="secondary" disabled={!routing.projects.length} onClick={() => setRows([...rows, { signal: 'form', value: '', project_id: '' }])}><Plus size={15} />{isAr ? 'إضافة إشارة' : 'Add a signal'}</Button></div>}
-          {incomplete && <p className="text-xs text-amber-800">{isAr ? 'أكمل المعرّف والمشروع لكل إشارة قبل الحفظ.' : 'Fill in the ID and project of every signal before saving.'}</p>}
+          {incomplete && <p className="text-xs font-semibold text-(--standard-earth)">{isAr ? 'أكمل المعرّف والمشروع لكل إشارة قبل الحفظ.' : 'Fill in the ID and project of every signal before saving.'}</p>}
         </div>
         <div className="grid sm:grid-cols-2 gap-3 border-t border-sand/50 pt-4">
-          <Field label={isAr ? 'عميل بلا مشروع معروف' : 'A client with no known project'}>
-            <select className={inputClass} value={unknown} disabled={!canManage} onChange={(e) => setUnknown(e.target.value as typeof unknown)}>
+          <WsSelect label={isAr ? 'عميل بلا مشروع معروف' : 'A client with no known project'} value={unknown} disabled={!canManage} onChange={(e) => setUnknown(e.target.value as typeof unknown)}>
               <option value="any_available">{isAr ? 'يذهب لأي شخص متاح' : 'Goes to anyone available'}</option>
               <option value="manager_queue">{isAr ? 'يبقى بلا تعيين لمراجعة المدير' : 'Stays unassigned for the manager to review'}</option>
-            </select>
-          </Field>
+            </WsSelect>
           <label className="flex items-start gap-2 text-sm self-end pb-2">
             <input type="checkbox" className="mt-0.5" checked={cancelled} disabled={!canManage} onChange={(e) => setCancelled(e.target.checked)} />
             <span>{isAr ? 'المهام الملغاة تُحتسب من الطاقة اليومية' : 'Cancelled tasks count towards the day’s capacity'}</span>

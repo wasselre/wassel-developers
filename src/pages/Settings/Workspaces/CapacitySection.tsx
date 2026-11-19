@@ -3,6 +3,7 @@ import { Plus, Save, Trash2 } from 'lucide-react';
 import type { CapacityRow } from '@/lib/access/types';
 import { scopeRank } from '@/lib/access/types';
 import { Button, Empty, Panel, inputClass, nameOf, useIsAr, type SectionProps } from './ui';
+import { WsSelect } from './WorkspaceStandard';
 
 export default function CapacitySection({ config, save, busy }: SectionProps) {
   const isAr = useIsAr();
@@ -26,20 +27,20 @@ export default function CapacitySection({ config, save, busy }: SectionProps) {
         {!list.length ? <Empty>{isAr ? 'لا شيء بعد.' : 'Nothing yet.'}</Empty> : (
           <div className="grid gap-2">
             {list.map(({ r, i }) => (
-              <div key={i} className="grid grid-cols-[1fr_1fr_90px_auto] gap-2 items-center">
+              <div key={i} className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_90px_auto] gap-2 sm:items-center border-b border-sand/40 pb-3 sm:border-0 sm:pb-0">
                 {kind === 'role' ? (
-                  <select aria-label={isAr ? 'الدور' : 'Role'} className={inputClass} value={r.role_id ?? ''} disabled={!canManage} onChange={(e) => patch(i, { role_id: e.target.value })}>
+                  <WsSelect label={isAr ? 'الدور' : 'Role'} value={r.role_id ?? ''} disabled={!canManage} onChange={(e) => patch(i, { role_id: e.target.value })} hideLabel>
                     {config.roles.map((x) => <option key={x.id} value={x.id}>{nameOf(isAr, x)}</option>)}
-                  </select>
+                  </WsSelect>
                 ) : (
-                  <select aria-label={isAr ? 'الشخص' : 'Person'} className={inputClass} value={r.user_id ?? ''} disabled={!canManage} onChange={(e) => patch(i, { user_id: e.target.value })}>
+                  <WsSelect label={isAr ? 'الشخص' : 'Person'} value={r.user_id ?? ''} disabled={!canManage} onChange={(e) => patch(i, { user_id: e.target.value })} hideLabel>
                     {people.map((x) => <option key={x.user_id} value={x.user_id}>{nameOf(isAr, x)}</option>)}
-                  </select>
+                  </WsSelect>
                 )}
-                <select aria-label={isAr ? 'نوع المهمة' : 'Task type'} className={inputClass} value={r.task_type_id ?? ''} disabled={!canManage} onChange={(e) => patch(i, { task_type_id: e.target.value || null })}>
+                <WsSelect label={isAr ? 'نوع المهمة' : 'Task type'} value={r.task_type_id ?? ''} disabled={!canManage} onChange={(e) => patch(i, { task_type_id: e.target.value || null })} hideLabel>
                   <option value="">{typeName(null)}</option>
                   {config.task_types.map((t) => <option key={t.id} value={t.id}>{nameOf(isAr, t)}</option>)}
-                </select>
+                </WsSelect>
                 <input aria-label={isAr ? 'في اليوم' : 'Per day'} type="number" min={0} max={1000} className={inputClass} value={r.per_day} disabled={!canManage} onChange={(e) => patch(i, { per_day: Number(e.target.value) })} />
                 {canManage ? <Button tone="danger" label={isAr ? 'حذف' : 'Remove'} onClick={() => setRows(rows.filter((_, j) => j !== i))}><Trash2 size={15} /></Button> : <span />}
               </div>

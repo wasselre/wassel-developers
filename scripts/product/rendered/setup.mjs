@@ -38,6 +38,7 @@ async function main() {
           const scope = document.querySelector('main');
           return { overflow: document.documentElement.scrollWidth - innerWidth, h1: scope.querySelectorAll('h1').length,
             tiny: [...scope.querySelectorAll('button,a[href]')].filter(visible).filter((node) => node.getBoundingClientRect().height < (innerWidth < 768 ? 43.5 : 39.5)).map((node) => node.textContent.trim() || node.getAttribute('aria-label')),
+            pickerBounds: [...document.querySelectorAll('.standard-picker-panel')].filter(visible).map((node) => { const r = node.getBoundingClientRect(); return { left: r.left, right: r.right, viewport: innerWidth }; }),
             native: scope.querySelectorAll('select,input[type=date],input[type=time],input[type=datetime-local]').length,
             unnamed: [...scope.querySelectorAll('input:not([type=hidden])')].filter(visible).filter((node) => !node.labels?.length && !node.getAttribute('aria-label')).length,
             primary: [...scope.querySelectorAll('.standard-button--main')].filter(visible).length,
@@ -47,6 +48,7 @@ async function main() {
           };
         });
         assert(metric.overflow <= 1 && metric.h1 === 1 && !metric.tiny.length && !metric.native && !metric.unnamed && metric.primary <= 1 && !metric.fonts.length && !metric.raw && !metric.eastern && !metric.hiddenText.length, `${state}/${width}/${lang}: ${JSON.stringify(metric)}`);
+        assert(metric.pickerBounds.every((rect) => rect.left >= 0 && rect.right <= rect.viewport), `${state}: picker outside viewport`);
         run.scenarios.push({ state, ...metric }); if (dir) { mkdirSync(dir, { recursive: true }); await page.screenshot({ path: join(dir, `${width}-${lang}-${state}.png`), fullPage: true, animations: 'disabled' }); }
       };
       try {
@@ -111,6 +113,12 @@ async function main() {
         await retry(team).click(); await team.getByRole('alert').waitFor({ state: 'hidden' }); assert((await calls('invite')).length === 1, 'Invitation progress retry repeated an acknowledged invitation.');
         assert(!await page.evaluate(() => Object.keys(localStorage).some((key) => key.endsWith(':standard-draft:setup-team-entries'))), 'An entirely acknowledged invitation batch retained its draft.');
         await layout('invitation-ack-refresh-retried');
+        await open('scenario=long-choices'); await name().waitFor();
+        await entry(0).getByRole('button', { name: new RegExp(t('Workspace', 'مساحة العمل')) }).click(); await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'combobox'); await layout('workspace-long-picker');
+        await page.getByRole('option', { name: t('TEST workspace 1', 'مساحة تجريبية 1'), exact: true }).click();
+        const roleTrigger = entry(0).getByRole('button', { name: new RegExp(t('Role', 'الدور')) }); await roleTrigger.waitFor(); await page.waitForTimeout(250); await roleTrigger.click(); await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'combobox'); await layout('role-long-picker'); await page.keyboard.press('Escape');
+        await open('scenario=no-roles'); await name().waitFor(); await fillEntry(0, 'no-role@example.invalid');
+        await team.getByText(t('This workspace has no available roles. Ask its manager to set up a role before sending the invitation.', 'لا توجد أدوار متاحة في هذه المساحة. اطلب من مدير مساحة العمل تجهيز دور قبل إرسال الدعوة.'), { exact: true }).waitFor(); assert(await send().isDisabled(), 'A roleless workspace allowed an invitation.'); await layout('invitation-no-roles');
         assert(!errors.length && !external.length, `Unexpected errors/external traffic: ${JSON.stringify({ errors, external })}`); run.errors = errors; run.external = external;
       } catch (error) { if (dir) { mkdirSync(dir, { recursive: true }); await page.screenshot({ path: join(dir, `${width}-${lang}-FAILED.png`), fullPage: true, animations: 'disabled' }); writeFileSync(join(dir, `${width}-${lang}-FAILED.txt`), await page.locator('body').innerText()); } throw error; }
       finally { await page.close(); }

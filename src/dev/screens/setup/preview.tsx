@@ -12,13 +12,14 @@ import type { CompanyProfile } from '@/lib/companyProfile/format';
 import type { SetupCompanyApi } from '@/pages/Setup/CompanyDetailsCard';
 import type { SetupInvitationDraft, SetupInvitationResult } from '@/lib/setup/invitations';
 import { setModuleState, setModuleSettled } from '@/lib/modules/state';
-import { APP_MAIN_CLASS } from '@/components/layout/appFrame';
+import { APP_FRAME_CLASS, APP_MAIN_CLASS } from '@/components/layout/appFrame';
 import i18n from '@/lib/i18n';
 import { fixtureSite } from '@/dev/siteFixture';
 import '@/index.css';
 import '@/components/ui/standard/tokens.css';
 if (!import.meta.env.DEV) throw new Error('Setup fixtures are development-only.');
 const params = new URLSearchParams(location.search), language = params.get('lang') === 'ar' ? 'ar' : 'en';
+document.documentElement.lang = language; document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr';
 const actor = '00000000-0000-4000-8000-000000000019';
 const calls: Array<{ action: string; value?: unknown }> = [], failures = new Set<string>();
 const waits = new Map<string, Array<() => void>>(), released = new Set<string>();
@@ -53,9 +54,9 @@ const companyApi: SetupCompanyApi = {
   upload: async (kind, file) => { await operation('company-upload', { kind, name: file.name }); return 'synthetic-logo'; },
   logoUrl: (row) => row.logo_path ? 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="100" height="40"><rect width="100" height="40" fill="${fixtureBrand}"/><text x="8" y="28" fill="white">TEST</text></svg>`) : null,
 };
-const workspaces: MyAccess['workspaces'] = ['sales', 'technical', 'inventory', 'property', 'website', 'finance'].map((kind, index) => ({ id: `workspace-${kind}`, kind, name_ar: `مساحة تجريبية ${index + 1}`, name_en: `TEST workspace ${index + 1}`, member: true, can_configure: true, permissions: { 'users.invite': 'all', 'workspace.members.manage': 'all' } }));
+const workspaces: MyAccess['workspaces'] = (params.get('scenario') === 'long-choices' ? ['sales', 'technical', 'inventory', 'property', 'website', 'finance', 'legal', 'procurement', 'hr', 'marketing', 'support', 'calling'] : ['sales', 'technical', 'inventory', 'property', 'website', 'finance']).map((kind, index) => ({ id: `workspace-${kind}`, kind, name_ar: `مساحة تجريبية ${index + 1}`, name_en: `TEST workspace ${index + 1}`, member: true, can_configure: true, permissions: { 'users.invite': 'all', 'workspace.members.manage': 'all' } }));
 const config = (workspaceId: string): WorkspaceConfig => ({ workspace: { id: workspaceId, kind: workspaceId.replace('workspace-', ''), name_ar: 'مساحة تجريبية', name_en: 'TEST workspace', default_role_id: null },
-  my_permissions: params.get('role') === 'no-members' ? {} : { 'workspace.members.manage': 'all' }, is_owner: params.get('role') !== 'no-members', catalog: [], roles: Array.from({ length: 6 }, (_, index) => ({ id: `role-${index}`, key: null, name_ar: `دور تجريبي ${index + 1}`, name_en: `TEST role ${index + 1}`, description: null, permissions: [], member_count: 0 })), members: [], teams: [], task_types: [], workflows: [], capacity: [], owners: [], directory: [], audit: [] });
+  my_permissions: params.get('role') === 'no-members' ? {} : { 'workspace.members.manage': 'all' }, is_owner: params.get('role') !== 'no-members', catalog: [], roles: Array.from({ length: params.get('scenario') === 'no-roles' ? 0 : params.get('scenario') === 'long-choices' ? 10 : 6 }, (_, index) => ({ id: `role-${index}`, key: null, name_ar: `دور تجريبي ${index + 1}`, name_en: `TEST role ${index + 1}`, description: null, permissions: [], member_count: 0 })), members: [], teams: [], task_types: [], workflows: [], capacity: [], owners: [], directory: [], audit: [] });
 const invitationCounts = new Map<string, number>();
 const invitations = {
   loadConfig: async (workspaceId: string) => { await operation('roles-read', workspaceId); return config(workspaceId); },
@@ -76,6 +77,6 @@ setModuleState([]); setModuleSettled(true); void i18n.changeLanguage(language);
 Object.assign(window, { setupCalls: calls, setupRelease: (action: string) => { released.add(action); for (const resolve of waits.get(action) ?? []) resolve(); waits.delete(action); }, setupSwitchIdentity: () => useAppStore.setState({ authUid: 'synthetic-next', currentUserId: 'synthetic-next' }) });
 function Preview() {
   const [show, setShow] = useState(true);
-  return <BrowserRouter><UndoProvider><main className={APP_MAIN_CLASS} dir={language === 'ar' ? 'rtl' : 'ltr'}><button className="sr-only focus:not-sr-only" onClick={() => setShow((value) => !value)}>SIMULATED leave and return</button>{show && <SetupPage api={api} companyApi={companyApi} invitations={invitations} />}</main></UndoProvider></BrowserRouter>;
+  return <BrowserRouter><UndoProvider><div className={APP_FRAME_CLASS}><div className="main-content"><main className={APP_MAIN_CLASS} dir={language === 'ar' ? 'rtl' : 'ltr'}><button className="sr-only focus:not-sr-only" onClick={() => setShow((value) => !value)}>SIMULATED leave and return</button>{show && <SetupPage api={api} companyApi={companyApi} invitations={invitations} />}</main></div></div></UndoProvider></BrowserRouter>;
 }
 createRoot(document.getElementById('root')!).render(<Preview />);

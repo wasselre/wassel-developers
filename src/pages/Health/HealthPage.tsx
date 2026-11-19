@@ -31,7 +31,7 @@ const BUILD = typeof __BUILD_VERSION__ === 'string' ? __BUILD_VERSION__ : 'unkno
 function Card({ title, children, tone = 'plain' }: { title: string; children: ReactNode; tone?: 'plain' | 'warn' }) {
   return (
     <section className={`rounded-xl border bg-white p-4 ${tone === 'warn' ? 'border-(--standard-danger-surface)' : 'border-sand'}`}>
-      <h2 className="text-sm font-semibold text-charcoal mb-3">{title}</h2>
+      <h2 className="text-xl font-bold text-charcoal mb-3">{title}</h2>
       {children}
     </section>
   );
@@ -96,11 +96,11 @@ export default function HealthPage() {
         <>
           <Card title={t('ما يحتاج انتباهاً', 'Needs attention')} tone={report.blocked.length ? 'warn' : 'plain'}>
             {report.blocked.length === 0
-              ? <p className="flex items-center gap-2 text-sm text-(--standard-success)"><CheckCircle2 size={16} />{t('لا شيء متوقف.', 'Nothing is blocked.')}</p>
+              ? <p className="flex items-center gap-2 text-lg text-(--standard-success)"><CheckCircle2 size={16} />{t('لا شيء متوقف.', 'Nothing is blocked.')}</p>
               : (
                 <ul className="space-y-2">
                   {report.blocked.map((item, i) => (
-                    <li key={`${item.key}-${item.subject}-${i}`} className="flex items-start gap-2 text-sm">
+                    <li key={`${item.key}-${item.subject}-${i}`} className="flex items-start gap-2 text-base">
                       <AlertTriangle size={16} className="text-(--standard-earth) mt-0.5 shrink-0" />
                       <span>
                         <span className="text-charcoal">{isAr ? item.label_ar : item.label_en}</span>
@@ -114,15 +114,15 @@ export default function HealthPage() {
           </Card>
 
           <Card title={t('الإصدار', 'Version')}>
-            <dl className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
-              <div><dt className="text-sm text-(--standard-earth)">{t('هذه الشاشة بُنيت من', 'This screen was built from')}</dt><dd className="[font-family:var(--standard-font-family)]">{BUILD}</dd></div>
+            <dl className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-base">
+              <div><dt className="text-base text-(--standard-earth)">{t('هذه الشاشة بُنيت من', 'This screen was built from')}</dt><dd className="[font-family:var(--standard-font-family)]">{BUILD}</dd></div>
               <div>
-                <dt className="text-sm text-(--standard-earth)">{t('الخادم يقدّم الآن', 'The server serves now')}</dt>
+                <dt className="text-base text-(--standard-earth)">{t('الخادم يقدّم الآن', 'The server serves now')}</dt>
                 <dd className="[font-family:var(--standard-font-family)]">{served?.sha ?? '—'}{served && served.sha !== BUILD && <span className="ms-2 text-sm text-(--standard-earth) [font-family:var(--standard-font-family)]">{t('يختلف: أعد التحميل', 'differs: reload')}</span>}</dd>
-                {servedError && <dd className="text-sm text-(--standard-danger)">{servedError}</dd>}
+                {servedError && <dd className="text-lg text-(--standard-danger)">{servedError}</dd>}
               </div>
               <div>
-                <dt className="text-sm text-(--standard-earth)">{t('آخر إصدار على قاعدة البيانات', 'Last release on the database')}</dt>
+                <dt className="text-base text-(--standard-earth)">{t('آخر إصدار على قاعدة البيانات', 'Last release on the database')}</dt>
                 <dd className="[font-family:var(--standard-font-family)]">{report.last_release?.sha?.slice(0, 12) ?? '—'}</dd>
                 {report.last_release && <dd className="text-sm text-(--standard-earth)">{report.last_release.result} · {when(report.last_release.finished_at ?? report.last_release.started_at)}</dd>}
               </div>
@@ -130,7 +130,7 @@ export default function HealthPage() {
           </Card>
 
           <Card title={t('تحديثات قاعدة البيانات', 'Database updates')} tone={migrations.missing.length || migrations.unknown.length || migrations.changed.some((c) => !c.reviewed) ? 'warn' : 'plain'}>
-            <p className="text-sm text-charcoal">
+            <p className="text-lg text-charcoal">
               {migrations.recorded === null
                 ? t('قاعدة البيانات لا تحتفظ بسجل لتحديثاتها.', 'The database keeps no record of its updates.')
                 : t(`${migrations.matching} من ${migrations.expected} مطبّقة كما يتوقع هذا الإصدار`, `${migrations.matching} of ${migrations.expected} applied as this build expects`)}
@@ -151,7 +151,7 @@ export default function HealthPage() {
           <Card title={t('المفاتيح في قاعدة البيانات', 'Switches in the database')}>
             <ul className="divide-y divide-sand/60">
               {report.switches.map((s) => (
-                <li key={s.key} className="flex items-center justify-between gap-3 py-1.5 text-sm">
+                <li key={s.key} className="flex items-center justify-between gap-3 py-1.5 text-base">
                   <span className="text-charcoal">{isAr ? s.label_ar : s.label_en}{s.value && <span className="ms-2 [font-family:var(--standard-font-family)] text-sm text-(--standard-earth)">{s.value}</span>}</span>
                   <State on={s.on} labels={labels} />
                 </li>
@@ -166,18 +166,18 @@ export default function HealthPage() {
                   <h3 className="[font-family:var(--standard-font-family)] text-sm text-(--standard-earth) mb-1">config/{file}.json</h3>
                   <ul className="space-y-1">
                     {entries.map(([key, on]) => (
-                      <li key={key} className="flex items-center justify-between gap-2 text-sm"><span className="[font-family:var(--standard-font-family)] text-(--standard-earth) break-all">{key}</span><State on={on} labels={labels} /></li>
+                      <li key={key} className="flex items-center justify-between gap-2 text-base"><span className="[font-family:var(--standard-font-family)] text-(--standard-earth) break-all">{key}</span><State on={on} labels={labels} /></li>
                     ))}
                   </ul>
                 </div>
               ))}
             </div>
-            <p className="mt-3 text-sm text-(--standard-earth)">{t('مفاتيح بيئة الخادم لا تظهر هنا.', 'Switches set in the server\'s environment do not show here.')}</p>
+            <p className="mt-3 text-lg text-(--standard-earth)">{t('مفاتيح بيئة الخادم لا تظهر هنا.', 'Switches set in the server\'s environment do not show here.')}</p>
           </Card>
 
           <Card title={t('خطوط واتساب', 'WhatsApp lines')}>
             {report.lines.length === 0
-              ? <p className="text-sm text-(--standard-earth)">{t('لا توجد خطوط في هذه الشركة.', 'This company has no lines.')}</p>
+              ? <p className="text-lg text-(--standard-earth)">{t('لا توجد خطوط في هذه الشركة.', 'This company has no lines.')}</p>
               : (
                 <DataList rows={report.lines.map((line) => ({ ...line, id: line.session_name }))} columns={[
                   { key: 'line', label: t('الخط', 'Line'), kind: 'text', primary: true, phone: 'title',
@@ -192,7 +192,7 @@ export default function HealthPage() {
             {report.channels.length > 0 && (
               <ul className="mt-3 space-y-1">
                 {report.channels.map((c) => (
-                  <li key={c.channel_key} className="flex items-center justify-between gap-2 text-sm">
+                  <li key={c.channel_key} className="flex items-center justify-between gap-2 text-base">
                     <span>{isAr ? c.label_ar : c.label_en}{c.error && <span className="text-(--standard-danger)"> · {c.error}</span>}</span>
                     <span className="[font-family:var(--standard-font-family)] text-(--standard-earth)">{c.enabled ? (c.status ?? '—') : labels.off} · {when(c.last_ok_at)}</span>
                   </li>
@@ -203,9 +203,9 @@ export default function HealthPage() {
 
           <Card title={t('المهام المجدولة', 'Scheduled jobs')}>
             {report.jobs === null
-              ? <p className="text-sm text-(--standard-earth)">{t('لا يوجد مُجدول في قاعدة البيانات هذه.', 'This database has no scheduler.')}</p>
+              ? <p className="text-lg text-(--standard-earth)">{t('لا يوجد مُجدول في قاعدة البيانات هذه.', 'This database has no scheduler.')}</p>
               : report.jobs.length === 0
-                ? <p className="text-sm text-(--standard-earth)">{t('لا توجد مهام مجدولة.', 'No scheduled jobs.')}</p>
+                ? <p className="text-lg text-(--standard-earth)">{t('لا توجد مهام مجدولة.', 'No scheduled jobs.')}</p>
                 : (
                   <DataList rows={report.jobs.map((job) => ({ ...job, id: job.name }))} columns={[
                     { key: 'name', label: t('المهمة', 'Job'), kind: 'text', primary: true, phone: 'title', render: (job) => <bdi dir="ltr" className="break-all">{job.name}</bdi> },
@@ -219,7 +219,7 @@ export default function HealthPage() {
                   ]} />
                 )}
           </Card>
-          <p className="text-sm text-(--standard-earth)">{t('قُرئ في', 'Read at')} {when(report.generated_at)}</p>
+          <p className="text-lg text-(--standard-earth)">{t('قُرئ في', 'Read at')} {when(report.generated_at)}</p>
         </>
       )}
     </div>
@@ -229,7 +229,7 @@ export default function HealthPage() {
 function FileList({ title, files, tone = 'plain' }: { title: string; files: string[]; tone?: 'plain' | 'warn' }) {
   return (
     <div className="mt-3">
-      <h3 className={`text-sm mb-1 ${tone === 'warn' ? 'text-(--standard-earth)' : 'text-(--standard-earth)'}`}>{title} ({files.length})</h3>
+      <h3 className={`text-base font-bold mb-1 ${tone === 'warn' ? 'text-(--standard-earth)' : 'text-(--standard-earth)'}`}>{title} ({files.length})</h3>
       <ul className="max-h-64 overflow-y-auto rounded-lg border border-sand/60 bg-cream/60 p-2 space-y-0.5">
         {files.map((file) => <li key={file} className="[font-family:var(--standard-font-family)] text-sm text-(--standard-earth) break-all">{file}</li>)}
       </ul>

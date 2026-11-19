@@ -502,6 +502,17 @@ function serverConfigReady(): Promise<void> {
  *  apply only while their generation is still the current one. */
 let initializeGeneration = 0;
 
+// Reads retain only acknowledgements which happened while that snapshot was in flight; no permanent tombstones.
+interface ActivityReadWindow { authUid: string | null; generation: number; deleted: Set<string> }
+const activityReadWindows = new Set<ActivityReadWindow>();
+function beginActivityRead(authUid: string | null): ActivityReadWindow {
+  for (const read of activityReadWindows) if (read.generation !== initializeGeneration) activityReadWindows.delete(read);
+  const read = { authUid, generation: initializeGeneration, deleted: new Set<string>() };
+  activityReadWindows.add(read);
+  return read;
+}
+
+
 /** A config-table write built while the device copy was showing: refused,
  *  loudly. The in-memory change is replaced by the server's copy moments later. */
 function refuseDeviceConfigWrite(table: string, op: 'upsert' | 'delete'): void {
@@ -2696,6 +2707,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (error) { reportSupabaseError('workflow_runs', 'load', error.message ?? String(error)); return null; }
       return (data as WorkflowRun[] | null);
     })();
+    const activityBootRead = beginActivityRead(bootAuthUid);
     const activityLogP       = (async () => {
       if (!supabase) return null;
       const { data, error } = await supabase
@@ -2997,14 +3009,16 @@ export const useAppStore = create<AppState>((set, get) => ({
       void activityLogP.then((loaded) => {
         markEvent('init:activity-landed');
         if (bootGen !== initializeGeneration) return;
-        const entries = loaded && loaded.length > 0 ? loaded : (loadLocal<ActivityLogEntry[]>('wassell_activity_log') ?? []);
+        const entries = (loaded && loaded.length > 0 ? loaded : (loadLocal<ActivityLogEntry[]>('wassell_activity_log') ?? []))
+          .filter((entry) => !activityBootRead.deleted.has(entry.id));
         saveLocal('wassell_activity_log', entries.slice(0, 200));
         set((s) => {
           if (s.activityLog.length === 0) return { activityLog: entries };
           const seen = new Set(s.activityLog.map((e) => e.id));
           return { activityLog: [...s.activityLog, ...entries.filter((e) => !seen.has(e.id))] };
         });
-      }).catch((err: unknown) => console.error('[init] activity log failed to load:', err));
+      }).catch((err: unknown) => console.error('[init] activity log failed to load:', err))
+        .finally(() => activityReadWindows.delete(activityBootRead));
     };
 
     // --- Admin profile normalization ---
@@ -5342,24 +5356,26 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   loadActivityLog: async (limit = 500) => {
     if (!supabase) return true;
+    const read = beginActivityRead(get().authUid);
+    const existing = new Set(get().activityLog.map((entry) => entry.id));
     try {
-    const { data, error } = await supabase
-      .from('activity_log')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .limit(limit);
-    if (error) {
-      return false;
-    }
-    if (data) {
-      const entries = data as ActivityLogEntry[];
-      saveLocal('wassell_activity_log', entries.slice(0, 200));
-      set({ activityLog: entries });
-    }
-    return data !== null;
+      const { data, error } = await supabase.from('activity_log').select('*').order('created_at', { ascending: false }).limit(limit);
+      if (error || !data || read.generation !== initializeGeneration || read.authUid !== get().authUid) return false;
+      const entries = (data as ActivityLogEntry[]).filter((entry) => !read.deleted.has(entry.id));
+      const seen = new Set(entries.map((entry) => entry.id));
+      set((state) => {
+        // An append received after this snapshot began is still newer work, not a row to discard on refresh.
+        const incoming = state.activityLog.filter((entry) => !existing.has(entry.id) && !seen.has(entry.id) && !read.deleted.has(entry.id));
+        const next = [...incoming, ...entries].sort((left, right) => Date.parse(right.created_at) - Date.parse(left.created_at));
+        saveLocal('wassell_activity_log', next.slice(0, 200));
+        return { activityLog: next };
+      });
+      return true;
     } catch { return false; }
+    finally { activityReadWindows.delete(read); }
   },
   deleteActivityLog: async (id: string) => {
+    const authUid = get().authUid, generation = initializeGeneration;
     // A destructive action stays visible until the server confirms the affected row. Refusal, a signed-out
     // session or a device config copy is not a deletion and must not be queued as a successful one.
     if (supabase) {
@@ -5368,6 +5384,10 @@ export const useAppStore = create<AppState>((set, get) => ({
         const { data, error } = await supabase.from('activity_log').delete().eq('id', id).select('id');
         if (error || !data?.some((row) => row.id === id)) return false;
       } catch { return false; }
+    }
+    if (generation !== initializeGeneration || authUid !== get().authUid) return false;
+    for (const read of activityReadWindows) {
+      if (read.generation === generation && read.authUid === authUid) read.deleted.add(id);
     }
     set((s) => {
       const next = s.activityLog.filter((e) => e.id !== id);

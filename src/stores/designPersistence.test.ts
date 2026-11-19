@@ -86,3 +86,38 @@ it('does not issue a destructive request while signed out', async () => {
   expect(backend.deletion).not.toHaveBeenCalled();
   expect(useAppStore.getState().activityLog).toHaveLength(2);
 });
+
+
+it('does not restore an acknowledged deleted row from an older snapshot and keeps unrelated incoming rows (RV-AC-1)', async () => {
+  let release!: (value: unknown) => void;
+  backend.load.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+  const read = useAppStore.getState().loadActivityLog();
+  await expect(useAppStore.getState().deleteActivityLog('first')).resolves.toBe(true);
+  useAppStore.setState((state) => ({ activityLog: [entry('incoming-after-read'), ...state.activityLog] }));
+  release({ data: [entry('first'), entry('second'), entry('server-third')], error: null });
+  await expect(read).resolves.toBe(true);
+  expect(useAppStore.getState().activityLog.map((row) => row.id)).toEqual(['incoming-after-read', 'second', 'server-third']);
+});
+
+it('reconciles an older snapshot after a partial clear without dropping its failed or unconfirmed rows (RV-AC-1)', async () => {
+  let release!: (value: unknown) => void;
+  backend.load.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+  backend.deletion.mockImplementationOnce(async () => ({ data: [{ id: 'first' }], error: null }))
+    .mockImplementationOnce(async () => ({ data: null, error: { code: '42501' } }));
+  const read = useAppStore.getState().loadActivityLog();
+  expect(await useAppStore.getState().clearActivityLog(['first', 'second'])).toEqual({ deleted: ['first'], failed: ['second'] });
+  useAppStore.setState((state) => ({ activityLog: [...state.activityLog, entry('new-unconfirmed')] }));
+  release({ data: [entry('first'), entry('second'), entry('server-third')], error: null });
+  await expect(read).resolves.toBe(true);
+  expect(useAppStore.getState().activityLog.map((row) => row.id)).toEqual(['new-unconfirmed', 'second', 'server-third']);
+});
+
+it('does not apply an old identity activity snapshot to the current person', async () => {
+  let release!: (value: unknown) => void;
+  backend.load.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+  const read = useAppStore.getState().loadActivityLog();
+  useAppStore.setState({ authUid: 'another-person', activityLog: [entry('current-person-row')] });
+  release({ data: [entry('old-person-row')], error: null });
+  await expect(read).resolves.toBe(false);
+  expect(useAppStore.getState().activityLog.map((row) => row.id)).toEqual(['current-person-row']);
+});

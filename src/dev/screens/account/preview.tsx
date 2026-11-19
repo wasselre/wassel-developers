@@ -30,6 +30,13 @@ let storedLogs = JSON.parse(localStorage.getItem('account-preview-logs') ?? 'nul
   status: index === 2 ? 'error' : 'success', created_at: '2026-11-19T10:00:00Z',
 }));
 let refused = false;
+let holdNextLogRead = false, releaseLogRead: (() => void) | null = null;
+const heldRead = { pending: false };
+Object.assign(window, {
+  accountHoldNextLogRead: () => { holdNextLogRead = true; },
+  accountReleaseLogRead: () => { releaseLogRead?.(); },
+  accountHeldRead: heldRead,
+});
 const fetchLocal = window.fetch.bind(window);
 window.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : String(input), location.origin);
@@ -48,7 +55,15 @@ window.fetch = async (input, init) => {
   if (url.hostname === 'fakeabcdefghijklmno1.supabase.co' && url.pathname === '/rest/v1/activity_log') {
     await new Promise((resolve) => setTimeout(resolve, 250));
     if (params.get('fail') === (method === 'DELETE' ? 'log-delete' : 'log-load') && !refused) { refused = true; return reply({ code: '42501', message: 'Synthetic refusal' }, 403); }
-    if (method === 'GET') return reply(params.get('scenario') === 'empty' ? [] : storedLogs);
+    if (method === 'GET') {
+      const snapshot = params.get('scenario') === 'empty' ? [] : storedLogs.map((row: object) => ({ ...row }));
+      if (holdNextLogRead) {
+        holdNextLogRead = false; heldRead.pending = true;
+        await new Promise<void>((resolve) => { releaseLogRead = resolve; });
+        releaseLogRead = null; heldRead.pending = false;
+      }
+      return reply(snapshot);
+    }
     if (method === 'DELETE') {
       const id = url.searchParams.get('id')?.replace(/^eq\./, '');
       const deleted = storedLogs.filter((row: { id: string }) => row.id === id);

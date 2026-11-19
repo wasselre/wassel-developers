@@ -20,6 +20,8 @@ import { LoadingShapes, NoAccessState } from '@/components/ui/standard/States';
 import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import BackToSettings from './components/BackToSettings';
+import { useAppStore } from '@/stores/appStore';
+import { draftStorageKey, readDraft, writeDraft, removeDraft } from '@/components/ui/standard/drafts';
 
 export interface CompanyProfileApi {
   get: () => Promise<CompanyProfile>;
@@ -34,6 +36,17 @@ const realApi: CompanyProfileApi = { get: getCompanyProfile, save: saveCompanyPr
 type TextKey = 'display_name_ar' | 'display_name_en' | 'legal_name_ar' | 'legal_name_en' | 'website' | 'support_phone'
   | 'support_email' | 'address_ar' | 'address_en' | 'commercial_registration' | 'vat_number' | 'primary_color';
 
+// Only editable non-secret values are kept. Fresh server permissions/version metadata never come from a draft.
+const draftFields = ['display_name_ar', 'display_name_en', 'legal_name_ar', 'legal_name_en', 'website', 'support_phone',
+  'support_email', 'address_ar', 'address_en', 'commercial_registration', 'vat_number', 'primary_color', 'logo_path', 'stamp_path'] as const;
+function editableDraft(value: unknown): Partial<CompanyProfile> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  return Object.fromEntries(draftFields.flatMap((key) => {
+    const field = (value as Record<string, unknown>)[key];
+    return typeof field === 'string' || (field === null && (key === 'logo_path' || key === 'stamp_path')) ? [[key, field]] : [];
+  }));
+}
+
 function Panel({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return <section className={`${setupPanelClass} mb-5`}>
     <h2 className="text-xl font-bold text-[#302820]">{title}</h2>
@@ -45,6 +58,10 @@ function Panel({ title, hint, children }: { title: string; hint?: string; childr
 export default function CompanyProfilePage({ api = realApi }: { api?: CompanyProfileApi }) {
   const isAr = useIsAr();
   const narrow = useNarrowScreen();
+  const authUid = useAppStore((state) => state.authUid);
+  const draftKey = draftStorageKey(authUid, 'company-profile');
+  const currentDraftKey = useRef(draftKey); currentDraftKey.current = draftKey;
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const t = (ar: string, en: string) => (isAr ? ar : en);
   const [saved, setSaved] = useState<CompanyProfile | null>(null);
   const [form, setForm] = useState<CompanyProfile | null>(null);
@@ -74,7 +91,8 @@ export default function CompanyProfilePage({ api = realApi }: { api?: CompanyPro
     try {
       const row = await api.get();
       if (request !== readRequest.current) return false;
-      setSaved(row); setForm(row); retryAction.current = null;
+      const draft = authUid && row.can_edit ? readDraft<Partial<CompanyProfile>>(draftKey, String(row.version)) : null;
+      setSaved(row); setForm({ ...row, ...editableDraft(draft?.value) }); setLoadedKey(draftKey); retryAction.current = null;
       return true;
     } catch (reason) {
       if (request === readRequest.current) {
@@ -86,7 +104,7 @@ export default function CompanyProfilePage({ api = realApi }: { api?: CompanyPro
       return false;
     } finally { if (request === readRequest.current) setLoading(false); }
   };
-  useEffect(() => { void load(); return () => { readRequest.current += 1; }; }, [api]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void load(); return () => { readRequest.current += 1; }; }, [api, authUid, draftKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const stampPath = form?.stamp_path ?? null;
   const loadStamp = async (): Promise<boolean> => {
@@ -114,14 +132,22 @@ export default function CompanyProfilePage({ api = realApi }: { api?: CompanyPro
   const header = <><BackToSettings disabled={busy} /><PageTop title={t('ملف الشركة', 'Company profile')} phone={narrow}
     subtitle={t('ما يراه عملاؤكم في الروابط والنماذج والمستندات والرسائل.', 'What your customers see on links, forms, documents and messages.')} /></>;
 
-  if (!form || !saved) return <div className="max-w-4xl">{header}
+  if (!form || !saved || loadedKey !== draftKey) return <div className="max-w-4xl">{header}
     {denied ? <NoAccessState message={t('لا تملك صلاحية قراءة ملف الشركة. اطلب من مدير النظام منحك الوصول.', 'You do not have access to the company profile. Ask a system administrator for access.')} /> : error ? <div ref={failureRef}><FailureBanner placement="in-place" message={error} attempt={attempt} onRetry={failedRetry} /></div>
       : loading && <LoadingShapes variant="form" rows={4} label={t('جارٍ تحميل ملف الشركة', 'Loading company profile')} />}
   </div>;
 
   const canEdit = form.can_edit;
   const dirty = JSON.stringify(form) !== JSON.stringify(saved);
-  const set = (patch: Partial<CompanyProfile>) => { setForm((current) => current ? { ...current, ...patch } : current); setNotice(''); };
+  const set = (patch: Partial<CompanyProfile>) => {
+    setForm((current) => {
+      if (!current || currentDraftKey.current !== draftKey) return current;
+      const next = { ...current, ...patch };
+      if (authUid && canEdit) writeDraft(draftKey, editableDraft(next), String(saved.version));
+      return next;
+    });
+    setNotice('');
+  };
   const text = (key: TextKey, label: string, props: { dir?: 'ltr' | 'rtl'; maxLength: number; inputMode?: 'email' | 'tel' | 'url' | 'numeric'; placeholder?: string }): ReactNode => (
     <TextField id={`company-profile-${key}`} label={label} value={form[key]} disabled={!canEdit || busy} {...props}
       onChange={(value) => set({ [key]: value } as Partial<CompanyProfile>)} />
@@ -131,6 +157,7 @@ export default function CompanyProfilePage({ api = realApi }: { api?: CompanyPro
     operation.current = true; setBusy(true); setError(''); setNotice(''); setAttempt((n) => n + 1);
     try {
       const path = await api.upload(kind, file);
+      if (currentDraftKey.current !== draftKey) return false;
       set(kind === 'logo' ? { logo_path: path } : { stamp_path: path });
       retryAction.current = null; return true;
     } catch (reason) {
@@ -147,6 +174,8 @@ export default function CompanyProfilePage({ api = realApi }: { api?: CompanyPro
     operation.current = true; setBusy(true); setError(''); setNotice(''); setAttempt((n) => n + 1);
     try {
       const row = await api.save(form);
+      if (currentDraftKey.current !== draftKey) return false;
+      removeDraft(draftKey);
       setSaved(row); setForm(row); setNotice(t('تم حفظ ملف الشركة.', 'Company profile saved.'));
       retryAction.current = null; return true;
     } catch (reason) {
@@ -245,7 +274,7 @@ export default function CompanyProfilePage({ api = realApi }: { api?: CompanyPro
 
     {canEdit && <>
       <div className="flex flex-wrap justify-end gap-3">
-        <Button tone="secondary" disabled={!dirty || busy} onClick={() => { setForm(saved); setNotice(''); setError(''); }}>{t('تراجع عن التغييرات', 'Discard changes')}</Button>
+        <Button tone="secondary" disabled={!dirty || busy} onClick={() => { removeDraft(draftKey); setForm(saved); setNotice(''); setError(''); }}>{t('تراجع عن التغييرات', 'Discard changes')}</Button>
         {!narrow && saveButton}
       </div>
       {narrow && <><div aria-hidden="true" className="h-[72px]" />

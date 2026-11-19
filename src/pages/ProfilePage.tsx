@@ -8,7 +8,7 @@
  * `is_admin`. /profile is the *one* page every signed-in user needs and
  * goes through `RequireAuth` (the layout-level guard) instead.
  */
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
 import { useAccessStore } from '@/lib/access/useAccess';
@@ -27,6 +27,7 @@ import NotificationSettings from '@/components/NotificationSettings';
 import { ShieldCheck } from 'lucide-react';
 import './auth/account.css';
 import { authFailureMessage } from './auth/messages';
+import { draftStorageKey, readDraft, writeDraft, removeDraft } from '@/components/ui/standard/drafts';
 import {
   updatePassword,
   listMfaFactors,
@@ -39,16 +40,36 @@ import {
 
 export default function ProfilePage() {
   const navigate = useNavigate();
-  const { language, currentUserId, users, profiles, roles, saveUser } = useAppStore();
+  const { language, authUid, currentUserId, users, profiles, roles, saveUser } = useAppStore();
   const isAr = language === 'ar';
   const narrow = useNarrowScreen();
 
   const me = users.find((u) => u.id === currentUserId) ?? null;
+  const draftKey = draftStorageKey(authUid, `profile-details-${currentUserId ?? 'none'}`);
+  const namePerson = useRef(me?.id); namePerson.current = me?.id;
   const myProfile = me ? profiles.find((p) => p.id === me.profile_id) ?? null : null;
 
   const [nameAr, setNameAr] = useState(me?.name_ar ?? '');
   const [nameEn, setNameEn] = useState(me?.name_en ?? '');
   const [phone, setPhone] = useState(me?.phone ?? '');
+  // The store updates optimistically: only a server receipt advances the form's saved baseline.
+  const [confirmedName, setConfirmedName] = useState(() => ({ id: me?.id, ar: me?.name_ar ?? '', en: me?.name_en ?? '', phone: me?.phone ?? '' }));
+  useEffect(() => {
+    type NameDraft = { ar: string; en: string; phone: string; confirmed: typeof confirmedName };
+    const draft = authUid && me ? readDraft<NameDraft>(draftKey, null)?.value : null;
+    const valid = draft && typeof draft.ar === 'string' && typeof draft.en === 'string' && typeof draft.phone === 'string'
+      && draft.confirmed?.id === me?.id && typeof draft.confirmed.ar === 'string' && typeof draft.confirmed.en === 'string' && typeof draft.confirmed.phone === 'string';
+    setNameAr(valid ? draft.ar : me?.name_ar ?? ''); setNameEn(valid ? draft.en : me?.name_en ?? ''); setPhone(valid ? draft.phone : me?.phone ?? '');
+    setConfirmedName(valid ? draft.confirmed : { id: me?.id, ar: me?.name_ar ?? '', en: me?.name_en ?? '', phone: me?.phone ?? '' });
+    setNameError(null); setNameSaved(false); setPhoneError(null); setSavingName(false);
+  }, [me?.id, authUid, draftKey]);
+  const changeName = (patch: Partial<{ ar: string; en: string; phone: string }>) => {
+    const next = { ar: nameAr, en: nameEn, phone, ...patch };
+    setNameAr(next.ar); setNameEn(next.en); setPhone(next.phone); setNameSaved(false);
+    // Never keep passwords, recovery codes or verification methods in a draft.
+    if (authUid && me) writeDraft(draftKey, { ...next, confirmed: confirmedName }, null);
+  };
+
   // Team roles (Sales, Marketing) are kept per workspace, apart from the older app roles.
   const [teamRoles, setTeamRoles] = useState<MyWorkspaceRole[] | null>(null);
   useEffect(() => {
@@ -134,15 +155,20 @@ export default function ProfilePage() {
       phone: ph.value,
       updated_at: new Date().toISOString(),
     });
-    if (result.ok && (!result.persisted || await result.persisted)) {
-      setPhone(ph.value ?? '');
+    const acknowledged = result.ok && (!result.persisted || await result.persisted);
+    if (namePerson.current !== me.id) return;
+    if (acknowledged) {
+      removeDraft(draftKey);
+      setNameAr(nameAr.trim()); setNameEn(nameEn.trim()); setPhone(ph.value ?? '');
+      setConfirmedName({ id: me.id, ar: nameAr.trim(), en: nameEn.trim(), phone: ph.value ?? '' });
       setNameSaved(true);
     } else {
       setNameError(isAr ? 'لم تُحفظ بياناتك. ما أدخلته ما زال هنا؛ حاول مرة أخرى.' : 'Your details were not saved. Your entry is still here; try again.');
     }
     } catch {
+      if (namePerson.current !== me.id) return;
       setNameError(isAr ? 'لم تُحفظ بياناتك. ما أدخلته ما زال هنا؛ حاول مرة أخرى.' : 'Your details were not saved. Your entry is still here; try again.');
-    } finally { setSavingName(false); }
+    } finally { if (namePerson.current === me.id) setSavingName(false); }
   };
 
   const handlePasswordSave = async (e: FormEvent) => {
@@ -188,9 +214,13 @@ export default function ProfilePage() {
     } catch { setMfaError(true); }
   };
 
+  const nameSaveButton = <Button type="submit" form="profile-name-form" fullWidth={narrow} busy={savingName} result={nameSaved ? 'saved' : undefined} onResultEnd={() => setNameSaved(false)}
+            disabledReason={confirmedName.id === me.id && nameAr === confirmedName.ar && nameEn === confirmedName.en && phone === confirmedName.phone ? (isAr ? 'لا توجد تغييرات للحفظ.' : 'There are no changes to save.') : undefined}>{isAr ? 'حفظ البيانات' : 'Save details'}</Button>;
+
   return (
-    <div className="standard-profile" dir={isAr ? 'rtl' : 'ltr'}>
+    <div className={`standard-profile${narrow ? ' pb-[calc(72px+var(--standard-phone-action-extra,0px))]' : ''}`} dir={isAr ? 'rtl' : 'ltr'}>
       <PageTop phone={narrow} title={isAr ? 'ملفي الشخصي' : 'My profile'} />
+      {narrow && <div className="standard-frame__bottom"><div className="standard-frame__phone-action">{nameSaveButton}</div></div>}
       <section className="standard-profile__section">
         <h2>{isAr ? 'الهوية' : 'Identity'}</h2>
         <Row label={isAr ? 'البريد الإلكتروني' : 'Email'} value={me.email} />
@@ -203,16 +233,15 @@ export default function ProfilePage() {
       <NotificationSettings />
       <section className="standard-profile__section">
         <h2>{isAr ? 'الاسم ورقم الجوال' : 'Name and mobile number'}</h2>
-        <form onSubmit={(event) => { void handleNameSave(event); }} className="standard-account__form">
+        <form id="profile-name-form" onSubmit={(event) => { void handleNameSave(event); }} className="standard-account__form">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <TextField label={isAr ? 'الاسم بالعربية' : 'Name (Arabic)'} dir="rtl" value={nameAr} disabled={savingName} onChange={(value) => { setNameAr(value); setNameSaved(false); }} />
-            <TextField label={isAr ? 'الاسم بالإنجليزية' : 'Name (English)'} value={nameEn} disabled={savingName} onChange={(value) => { setNameEn(value); setNameSaved(false); }} />
+            <TextField label={isAr ? 'الاسم بالعربية' : 'Name (Arabic)'} dir="rtl" value={nameAr} disabled={savingName} onChange={(value) => changeName({ ar: value })} />
+            <TextField label={isAr ? 'الاسم بالإنجليزية' : 'Name (English)'} value={nameEn} disabled={savingName} onChange={(value) => changeName({ en: value })} />
           </div>
-          <PhoneField label={isAr ? 'رقم الجوال' : 'Mobile number'} value={phone} disabled={savingName} onChange={(value) => { setPhone(value); setPhoneError(null); setNameSaved(false); }} error={phoneError ?? undefined}
+          <PhoneField label={isAr ? 'رقم الجوال' : 'Mobile number'} value={phone} disabled={savingName} onChange={(value) => { changeName({ phone: value }); setPhoneError(null); }} error={phoneError ?? undefined}
             hint={isAr ? 'يصلك عليه تنبيه العمليات عند تغيّر حالة عميلك في بوابات المطورين.' : 'Operations alerts you here when your client changes status in a developer portal.'} />
           {nameError && <FailureBanner attempt={nameAttempt} message={nameError} onClose={() => setNameError(null)} />}
-          <Button type="submit" tone="secondary" busy={savingName} result={nameSaved ? 'saved' : undefined} onResultEnd={() => setNameSaved(false)}
-            disabled={!nameError && nameAr === me.name_ar && nameEn === me.name_en && phone === (me.phone ?? '')}>{isAr ? 'حفظ البيانات' : 'Save details'}</Button>
+          {!narrow && nameSaveButton}
         </form>
       </section>
       {isAuthAvailable() && <section className="standard-profile__section">

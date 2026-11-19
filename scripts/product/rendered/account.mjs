@@ -149,12 +149,25 @@ async function main() {
       const typedName = `TEST durable ${width} ${lang}`;
       await open('view=profile&fail=profile');
       await page.getByLabel(nameLabel, { exact: true }).fill(typedName);
+      await open('view=health');
+      await open('view=profile&fail=profile');
+      assert(await page.getByLabel(nameLabel, { exact: true }).inputValue() === typedName, 'Profile leaving/reopening lost its non-secret name draft.');
       await page.getByRole('button', { name: saveLabel, exact: true }).click();
       assert(await page.getByLabel(nameLabel, { exact: true }).isDisabled(), 'Profile allows overwrite while its save is pending.');
       await page.getByRole('alert').filter({ hasText: lang === 'ar' ? /لم تُحفظ بياناتك/ : /were not saved/ }).waitFor();
       assert(await page.getByLabel(nameLabel, { exact: true }).inputValue() === typedName, 'Refused profile save lost the typed name.');
       assert(await page.getByRole('button', { name: saveLabel, exact: true }).isEnabled(), 'Refused optimistic profile save cannot retry.');
+      const primarySave = await page.getByRole('button', { name: saveLabel, exact: true }).evaluate((el) => {
+        const rect = el.getBoundingClientRect(), bar = el.closest('.standard-frame__bottom');
+        return { main: el.classList.contains('standard-button--main'), height: rect.height, width: rect.width,
+          fixed: bar ? getComputedStyle(bar).position === 'fixed' : false, top: rect.top, bottom: rect.bottom };
+      });
+      assert(primarySave.main, 'UI-AC-2: Profile has no main save action.');
+      if (width < 768) assert(primarySave.fixed && primarySave.height >= 48 && primarySave.height <= 52 && primarySave.width >= width - 40 && primarySave.bottom <= 844 && primarySave.top > 650, `UI-AC-2: Phone save is not within thumb reach: ${JSON.stringify(primarySave)}`);
       await layout('profile-save-refused');
+      await page.locator('.standard-failure-banner__close').click();
+      assert(await page.getByRole('button', { name: saveLabel, exact: true }).isEnabled(), 'Dismissed refusal incorrectly marks an unacknowledged optimistic name as saved (BW-AC-1).');
+      assert((await page.evaluate(() => window.accountCalls.filter((call) => call.action === 'profile-save').length)) === 1, 'Closing the failure banner silently retried a profile write.');
       await page.getByRole('button', { name: saveLabel, exact: true }).click();
       await page.waitForFunction(() => window.accountCalls.filter((call) => call.action === 'profile-save').length === 2);
       await page.waitForFunction((name) => JSON.parse(localStorage.getItem('account-preview-user') || 'null')?.name_en === name, typedName);
@@ -191,6 +204,8 @@ async function main() {
       await page.getByRole('alert').waitFor(); await layout('health-load-refused');
       await retry().click();
       await page.getByText('TEST-read-only-job', { exact: true }).waitFor();
+      const healthHeadings = await page.locator('h2').evaluateAll((nodes) => nodes.map((node) => ({ font: getComputedStyle(node).fontSize, weight: getComputedStyle(node).fontWeight })));
+      assert(healthHeadings.length >= 7 && healthHeadings.every((heading) => heading.font === '20px' && Number(heading.weight) >= 700), `UI-AC-1 Health hierarchy: ${JSON.stringify(healthHeadings)}`);
       await layout('health-read-only');
       await open('view=logs&fail=log-load');
       await page.getByRole('alert').waitFor(); await layout('activity-load-refused');
@@ -226,6 +241,27 @@ async function main() {
       await page.getByText(lang === 'ar' ? 'نشاط تجريبي 2' : 'TEST activity 2', { exact: true }).first().waitFor();
       assert(await page.getByText(activity, { exact: true }).count() === 0, 'Deleted activity returned after reload.');
       await layout('activity-delete-reopened');
+      const laterActivity = lang === 'ar' ? 'نشاط تجريبي 2' : 'TEST activity 2';
+      // This case has its own successful DELETE, separate from the earlier one-shot refusal URL.
+      await open('view=logs');
+      await page.getByText(laterActivity, { exact: true }).first().waitFor();
+      await page.evaluate(() => window.accountHoldNextLogRead());
+      await page.getByRole('button', { name: lang === 'ar' ? 'تحديث' : 'Refresh', exact: true }).click();
+      await page.waitForFunction(() => window.accountHeldRead.pending);
+      if (width < 768) await page.locator('.standard-data-list__card-open').first().click();
+      await page.getByRole('button', { name: lang === 'ar' ? 'حذف هذا السجل' : 'Delete this entry', exact: true }).click();
+      dialog = page.getByRole('dialog');
+      await dialog.locator('input').fill(laterActivity);
+      await dialog.getByRole('button', { name: lang === 'ar' ? 'حذف السجلات المحددة' : 'Delete confirmed entries', exact: true }).click();
+      await dialog.waitFor({ state: 'hidden' });
+      assert(await page.getByText(laterActivity, { exact: true }).count() === 0, 'Acknowledged deletion did not remove the later row.');
+      await page.evaluate(() => window.accountReleaseLogRead());
+      await page.waitForFunction(() => !window.accountHeldRead.pending);
+      await page.waitForTimeout(300);
+      assert(await page.getByText(laterActivity, { exact: true }).count() === 0, 'RV-AC-1: Delayed refresh restored an acknowledged deleted row.');
+      assert(await page.evaluate(() => !JSON.parse(localStorage.getItem('account-preview-logs') || '[]').some((row) => row.id.endsWith('21'))), 'Synthetic backend retained the deleted row.');
+      await layout('activity-delayed-read-after-delete');
+
       await open('view=logs&scenario=empty');
       await page.getByText(lang === 'ar' ? 'ستظهر سجلات النشاط هنا تلقائياً عند حدوثها.' : 'Activity entries will appear here as they happen.', { exact: true }).waitFor();
       await layout('activity-empty');

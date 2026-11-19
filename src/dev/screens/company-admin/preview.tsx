@@ -70,7 +70,7 @@ window.fetch = async (input, init) => {
   if (url.origin !== location.origin || url.pathname.startsWith('/api/')) throw new Error('The company administration preview makes no external requests.');
   return fetchLocal(input, init);
 };
-useAppStore.setState({ initialized: true, authUid: 'synthetic-owner', language, users: [{ id: 'synthetic-owner', name_ar: 'مراجع تجريبي', name_en: 'TEST auditor' }] } as never);
+useAppStore.setState({ initialized: true, authUid: params.get('identity') ?? 'synthetic-owner', language, users: [{ id: 'synthetic-owner', name_ar: 'مراجع تجريبي', name_en: 'TEST auditor' }] } as never);
 void i18n.changeLanguage(language);
 (window as unknown as { companyAdminCalls: typeof calls }).companyAdminCalls = calls;
 (window as unknown as { companyAdminSwitchIdentity: (identity: string) => void }).companyAdminSwitchIdentity = (identity) => useAppStore.setState({ authUid: identity });

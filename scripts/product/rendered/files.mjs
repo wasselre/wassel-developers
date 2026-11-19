@@ -297,20 +297,42 @@ async function checkDetailsPreviewHandoff(page, lang, width) {
   const visibleDialogs = () => page.evaluate(() => [...document.querySelectorAll('[role="dialog"]')]
     .filter((d) => d.getBoundingClientRect().width > 0 && getComputedStyle(d).visibility !== 'hidden' && !d.closest('[aria-hidden="true"]'))
     .map((d) => d.querySelector('h2, [id]')?.textContent?.trim() ?? ''));
-  await page.getByRole('dialog', { name: details }).waitFor({ state: 'visible', timeout: 10000 });
-  await page.getByRole('dialog').getByRole('button', { name: lang === 'ar' ? 'معاينة' : 'Preview', exact: true }).first().click();
+  const inline = width > 1600;
+  const detailSurface = inline ? screen.locator('aside').last() : page.getByRole('dialog', { name: details });
+  await detailSurface.waitFor({ state: 'visible', timeout: 10000 });
+  const detailsWidth = (await detailSurface.boundingBox()).width;
+  await detailSurface.getByRole('button', { name: lang === 'ar' ? 'معاينة' : 'Preview', exact: true }).first().click();
   // The preview takes Details' place: exactly one active, named dialog, showing the file.
   await page.waitForFunction(() => [...document.querySelectorAll('[data-files-preview-root]')].some((el) => el.getBoundingClientRect().width > 0), null, { timeout: 15000 })
     .catch(() => fail(label, 'the preview never appeared from Details'));
   const during = await visibleDialogs();
   if (during.length !== 1) fail(label, `expected one active dialog during the preview, saw ${during.length}`);
+  // A ready PDF can still be unreadable: the desktop links rail once squeezed the main canvas to 26px.
+  // Inspect the actual drawn page and its ink, not just the viewer's presence or its thumbnail.
+  const canvas = page.locator('[data-files-preview="pdf"] .standard-pdf[data-status="ready"] [data-page="1"][data-drawn="true"] canvas');
+  await canvas.waitFor({ state: 'visible', timeout: 20000 });
+  await settle(page, label);
+  const pdf = await canvas.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const pixels = el.getContext('2d').getImageData(0, 0, el.width, el.height).data;
+    let ink = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i + 3] > 200 && pixels[i] < 100 && pixels[i + 1] < 100 && pixels[i + 2] < 100) ink++;
+    }
+    return { width: box.width, height: box.height, left: box.left, right: box.right, ink };
+  });
+  const minimumWidth = width < 768 ? 250 : 500;
+  if (pdf.width < minimumWidth || pdf.height < 150 || pdf.ink < 100) fail(label, `main PDF page is not readable: ${JSON.stringify(pdf)}`);
+  if (pdf.left < 0 || pdf.right > width + 1) fail(label, `main PDF page is clipped: ${JSON.stringify(pdf)}`);
   await page.keyboard.press('Escape');
-  await page.getByRole('dialog', { name: details }).waitFor({ state: 'visible', timeout: 10000 })
+  await detailSurface.waitFor({ state: 'visible', timeout: 10000 })
     .catch(() => fail(label, 'closing the preview did not return to Details'));
   if (await page.locator('[data-files-preview-root]').count()) fail(label, 'the preview is still drawn after closing it');
-  await page.waitForFunction(() => Boolean(document.activeElement?.closest('[role="dialog"]')), null, { timeout: 2000 })
+  const returnedWidth = (await detailSurface.boundingBox()).width;
+  if (Math.abs(returnedWidth - detailsWidth) > 1) fail(label, `Details did not regain its original width (${detailsWidth} -> ${returnedWidth})`);
+  await page.waitForFunction((selector) => Boolean(document.activeElement?.closest(selector)), inline ? 'aside' : '[role="dialog"]', { timeout: 2000 })
     .catch(async () => fail(label, `focus did not return into Details (on ${await page.evaluate(() => document.activeElement?.tagName + '.' + (document.activeElement?.getAttribute('data-library-open-preview') !== null))})`));
-  console.log(`ok ${label}: Details -> Preview takes its place (one dialog), Escape returns to Details with focus`);
+  console.log(`ok ${label}: readable main PDF ${Math.round(pdf.width)}x${Math.round(pdf.height)}, ${pdf.ink} ink pixels; one dialog, Escape returns to ${inline ? 'inline ' : ''}Details at original width with focus`);
 }
 
 async function checkPicker(page, lang, width) {
@@ -447,6 +469,22 @@ async function main() {
     const server = await startServer();
     child = server.child;
     browser = await chromium.launch({ executablePath, headless: true });
+    // Focused correction proof covers both layout boundaries as well as the inline-details path.
+    // The normal run below retains every existing state and also exercises these extra desktop widths.
+    for (const width of process.argv.includes('--pdf-handoff') ? [390, 1024, 1280, 1600, 1920] : [1024, 1600, 1920]) {
+      const { page } = await openSteadyPage(browser, { viewport: { width, height: 900 }, hasTouch: width < 768 });
+      page.serverOrigin = server.origin;
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      await page.route(url => url.origin !== server.origin || url.pathname.startsWith('/api/'), route => route.abort());
+      for (const lang of ['ar', 'en']) await checkDetailsPreviewHandoff(page, lang, width);
+      if (errors.length) throw new Error(`Browser errors at ${width}px: ${errors.join(' | ')}`);
+      await page.context().close();
+    }
+    if (process.argv.includes('--pdf-handoff')) {
+      console.log('Files PDF handoff checks passed (10 Arabic/English phone, desktop boundary and inline-details journeys).');
+      return;
+    }
     let count = 0;
     for (const width of widths) {
       const { page } = await openSteadyPage(browser, { viewport: { width, height: 900 }, hasTouch: width < 768 });

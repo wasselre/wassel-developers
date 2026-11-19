@@ -707,7 +707,8 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
                 a centred card on a computer) with its title, close, dimmed page, Escape and focus trap (UI-S7-9a). */}
             {!sideBySide && (
               <Overlay open={!!selected} onClose={() => setSelected(null)} title={t('files.library.details')} phonePresentation="sheet"
->
+                // The replacement preview shares this surface, so leave room for its PDF and links rail.
+                size={previewRow ? 'wide' : undefined}>
                 {selected && (
                   <LibraryDetailPanel
                     inOverlay

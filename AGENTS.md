@@ -2,6 +2,19 @@
 
 This is the product Wassel sells to real-estate developers. One codebase runs every company. Each company has its own Supabase project, Vercel project, worker and address (`companyname.app.wassel.re`). Plan and decisions: https://claude.ai/artifact/Q7NmX6AWMobAb4oDgNnhdv
 
+## Required design standard — all future UI work (owner instruction, 2026-11-19)
+
+Read this entire file, `README.md`, and `docs/session-process.md` before working; the capability table makes this file longer than some agents' automatic instruction-loading limits.
+
+Before planning, implementing, or reviewing any user-facing change, read the full [Wassel design standard](docs/design-standard.md). It contains the owner's agreed rules B/W/P/L/F/S/A and inspection checklist. It applies to new screens and changes to existing screens in this repository, across every workspace, including nested details, forms, overlays, sign-in, and phone layouts. Preserve the app/company-brand boundary in product rule 4. The tracked document travels with this repository; chat history and a sibling folder are not prerequisites.
+
+- Reuse `src/components/ui/standard/` and its tokens, pickers, fields, overlays, confirmation, feedback, navigation, list and file components. Extend the shared component when necessary instead of introducing a competing design system or copying native browser dropdowns/date controls/dialogs into a screen.
+- Preserve business behavior, permissions, capability switches, data formats and persistence. Design work grants no permission to activate services, publish a company website, move `release`, or change customer data.
+- Check the affected journey in its applicable loading, empty, failure/retry, no-access and saved states, at 390 × 844 and 1366 × 900, in Arabic/RTL and English where supported. Check readable content, keyboard/focus behavior, back navigation, touch targets, overflow, refused saves and persistence after reopening. A visible preview or canvas alone does not prove readable content.
+- Run `node scripts/product/check-design.mjs` and the relevant rendered checks in `scripts/product/rendered/`, then the required `node scripts/verify.mjs` checks before an authorized release. The baseline may only record verified decreases; never increase allowances, suppress a finding or weaken an assertion to pass. Static checks cover only implemented rules and do not replace the full inspection checklist.
+- Follow `~/Coding/Docs/FEATURE-REVIEW.md`: independent UI, business-workflow and functional/release reviews, with all three checking the actual target after every deployment. Findings cite the design rule and scenario; preserve accepted decisions, closed findings and review history in the existing project review jobs. Record justified exclusions and outstanding failures explicitly. Never call the rollout complete from compilation, scanner counts, simulated checks or a majority of reviewer passes.
+- An exception or conflicting product requirement must be recorded with its scope and the owner's decision. Preserve existing accepted exceptions; do not silently redefine the standard. Keep the task handoff current so the next session resumes unfinished work.
+
 ## Product rules
 
 1. **Every feature has a permission.** However small, a feature ships with its own permission that roles control in that workspace's settings. See "Access comes from workspace roles" below. A feature without one is not done.

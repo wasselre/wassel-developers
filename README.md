@@ -28,6 +28,8 @@ Fleet commands need `SUPABASE_ACCESS_TOKEN` and a signed-in Vercel CLI. A new co
 
 ## Development and verification
 
+All user-facing changes follow the [required Wassel design standard](docs/design-standard.md) and the design instructions near the start of [AGENTS.md](AGENTS.md). Read the complete standard before UI work, reuse `src/components/ui/standard/`, and verify the affected phone/desktop journeys and states. Run the static design guard and relevant rendered checks as well as the normal project verification. Automated checks implement only part of the standard; they do not certify the whole rollout or replace independent reviews of the deployed result.
+
 Claude and Codex sessions follow [AGENTS.md](AGENTS.md) and the [multi-session runbook](docs/session-process.md). Start a reserved sibling worktree with `node scripts/session.mjs start --agent codex --topic <topic> --claim <path> --port <port>`; use `--agent claude` for Claude. Shared session state lives outside Git in `app-sessions/` beside the main checkout (currently `/Users/rayyanabanumay/Coding/Projects/Wassel/app-sessions` on the Mac). Every release requires an explicit push/deploy request. Code-only changes ship with `node scripts/ship.mjs`; releases with migrations also take the project release lock. Run `node scripts/verify.mjs` for the fast checks, or add `--full` for everything CI runs. The worktree tool does not publish or deploy.
 
 Run `npm ci`, and `npm ci --prefix worker` when working on `worker/`. Copy `.env.example` to `.env.local`: its clearly fake project is what local work and the checks run against. A real project is refused outside production, and server credentials stay outside the browser.

@@ -30,7 +30,7 @@ export function WriterSettingsCard() {
   const profiles = useLoad(() => api.profiles());
   const d = setup.data;
   type Preferences = { enabled: boolean; writer_model: string; reader_model: string; default_profile_id: string | null };
-  const initial: Preferences | null = d ? { enabled: d.enabled, writer_model: d.writer_model, reader_model: d.reader_model, default_profile_id: d.default_profile_id } : null;
+  const initial: Preferences | null = d && profiles.data ? { enabled: d.enabled, writer_model: d.writer_model, reader_model: d.reader_model, default_profile_id: d.default_profile_id } : null;
   const empty: Preferences = { enabled: false, writer_model: '', reader_model: '', default_profile_id: null };
   const preferences = useMarketingSettings('marketing-writer-settings', initial, empty, canAi || canBrand, (value) => {
     const row = value && typeof value === 'object' ? value as Record<string, unknown> : {}, base = initial ?? empty;
@@ -63,7 +63,7 @@ export function WriterSettingsCard() {
         {s.text("يبدأ الكاتب حين يُفعَّل هنا ويُشغَّل لشركتك. كل عملية له تظهر بتكلفتها بالريال في ", "The writer starts once it is on here and it has been started for your company. Each of its AI actions shows with its cost in riyals in ")}
         <Link to="/settings/ai-usage">{s.text("استخدام الذكاء الاصطناعي", "AI use")}</Link>.
       </p>
-      {d && (
+      {d && profiles.data && (
         <div className="app-fields">
           <Field full label={s.text("التشغيل", "Switch")}>
             <div className="app-check"><MarketingTick label={<>{s.text("السماح للكاتب بالعمل لهذه الشركة", "Let the writer work for this company")}</>} disabled={!canAi || busy} checked={preferences.draft.enabled} onChange={(e) => preferences.change({ enabled: e.target.checked })} /></div>

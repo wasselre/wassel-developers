@@ -66,10 +66,12 @@ async function main() {
             await page.locator('.marketing-campaign-card').first().getByRole('button', { name: t('Close', 'إغلاق'), exact: true }).click();
             await page.locator('.marketing-campaign-controls summary').click();
           }
-          await page.getByRole('button', { name: t('Filter Ad', 'فلتر الإعلان'), exact: true }).click(); await page.getByRole('textbox', { name: t('Search the name', 'ابحث في الاسم'), exact: true }).fill('Ad7'); await layout('campaign-name-filter'); await page.keyboard.press('Escape'); await page.getByRole('dialog').waitFor({ state: 'hidden' });
+          for (let iteration = 0; iteration < 3; iteration++) {
+          await page.getByRole('button', { name: t('Filter Ad', 'فلتر الإعلان'), exact: true }).click(); await page.getByRole('textbox', { name: t('Search the name', 'ابحث في الاسم'), exact: true }).fill('Ad7'); await layout(`campaign-name-filter-${iteration}`); await page.keyboard.press('Escape'); await page.getByRole('dialog').waitFor({ state: 'hidden' });
           await page.waitForFunction((label) => document.activeElement?.getAttribute('aria-label') === label, t('Filter Ad', 'فلتر الإعلان'), { timeout: 2000 });
           assert(await page.getByRole('button', { name: t('Filter Ad', 'فلتر الإعلان'), exact: true }).evaluate((node) => document.activeElement === node), 'Closing campaign filter did not return focus to its opener.');
           await page.getByRole('button', { name: t('Clear filters', 'مسح الفلاتر'), exact: true }).click();
+          }
           await page.getByRole('button', { name: new RegExp(t('^Show the design of ', '^اعرض تصميم ')) }).first().click(); await page.getByRole('dialog').waitFor(); await layout('campaign-design-view'); assert(await page.getByRole('dialog').locator('img').count() === 2, 'The ad image view lost a customer design variant.'); await page.keyboard.press('Escape'); await page.getByRole('dialog').waitFor({ state: 'hidden' });
           await chooseTab(t('Latest arrivals', 'آخر الواصلين')); await layout('campaign-arrivals');
         }
@@ -175,6 +177,23 @@ async function main() {
           await rule.fill('قاعدة عربية طويلة للاختبار'); await rule.focus(); await page.waitForTimeout(180);
           const labels = await page.locator('.sec-pair .standard-field__box > label').evaluateAll((nodes) => nodes.map((node) => ({ text: node.textContent, height: node.getBoundingClientRect().height, line: parseFloat(getComputedStyle(node).lineHeight) })));
           assert(labels.every((label) => label.height <= label.line + 1), `Brand paired label still wraps over its value: ${JSON.stringify(labels)}`); await layout('brand-readable-paired-labels');
+          await fresh('/m/studio/brand'); await rule.waitFor();
+          await page.getByRole('textbox', { name: t('Heading font', 'خط العناوين'), exact: true }).focus();
+          for (let step = 0; step < 16; step++) { await page.keyboard.press('Tab'); if (await rule.evaluate((node) => document.activeElement === node)) break; }
+          assert(await rule.evaluate((node) => document.activeElement === node), 'Normal keyboard navigation never reached the rule.');
+          const focusVisible = async () => {
+            await page.waitForTimeout(80);
+            const bounds = await page.evaluate(() => { const field = document.activeElement, rect = field.getBoundingClientRect(), footer = document.querySelector('.standard-frame__bottom')?.getBoundingClientRect(); return { top: rect.top, bottom: rect.bottom, footer: footer?.top ?? innerHeight, hit: document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) === field }; });
+            assert(bounds.top >= 4 && bounds.bottom <= bounds.footer - 4 && bounds.hit, `Focused Marketing field is hidden: ${JSON.stringify(bounds)}`);
+          };
+          await focusVisible(); await rule.fill('TEST dirty keyboard rule'); await focusVisible();
+          const cta = page.getByRole('textbox', { name: t('In Arabic', 'بالعربية'), exact: true }).first();
+          for (let step = 0; step < 60; step++) {
+            await page.keyboard.press('Tab');
+            if (await page.evaluate(() => document.activeElement?.matches('.sec-pair input.standard-field__input'))) await focusVisible();
+            if (await cta.evaluate((node) => document.activeElement === node)) break;
+          }
+          assert(await cta.evaluate((node) => document.activeElement === node), 'Keyboard did not reach the later CTA field.'); await layout('brand-keyboard-visible-fields');
           await fresh('/m/rules/new'); const ruleSave = page.getByRole('button', { name: t('Save the rule', 'احفظ القاعدة'), exact: true }); await ruleSave.waitFor();
           assert(await ruleSave.isDisabled(), 'Empty rule enabled Save.');
           await page.getByRole('textbox', { name: t('Name', 'الاسم'), exact: true }).fill('TEST unsaved phone rule');
@@ -196,7 +215,9 @@ async function main() {
           await quality().waitFor(); await quality().getByRole('radio', { name: t('Faster, costs less', 'أسرع وأقل تكلفة'), exact: true }).click(); await second().click();
           await page.locator('.standard-failure-banner[role=alert]').waitFor(); await layout('settings-partial-before-reopen');
           const originalCalls = await page.evaluate(() => window.marketingControlCalls); assert(originalCalls.filter((c) => c.action === 'writer.act:writer_switch').length === 1 && originalCalls.filter((c) => c.action === 'writer.act:default_profile').length === 1, 'Partial ACK did not cover both groups.');
-          await open('/m/settings', 'tab=writer'); await second().waitFor();
+          await open('/m/settings', 'tab=writer&hold=writer.profiles'); await page.waitForTimeout(500);
+          assert(await profiles().count() === 0, 'Dependent settings field was restored before its catalog was ready.');
+          await page.evaluate(() => window.marketingControlRelease('writer.profiles')); await second().waitFor();
           assert(await second().getAttribute('aria-checked') === 'true' && await quality().getByRole('radio', { name: t('Faster, costs less', 'أسرع وأقل تكلفة'), exact: true }).getAttribute('aria-checked') === 'true', 'Partial ACK lost the unfinished choice or acknowledged value after reopening.');
           await page.waitForTimeout(900); assert(await page.evaluate(() => window.marketingControlCalls.filter((c) => c.action.startsWith('writer.act:')).length) === 0, 'Restored settings auto-saved.'); await layout('settings-partial-reopened');
           await page.getByRole('button', { name: t('Save pending changes', 'حفظ التغييرات المعلقة'), exact: true }).click();

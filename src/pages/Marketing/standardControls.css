@@ -149,3 +149,9 @@
   .app-marketing .sec-pair > .standard-field,
   .app-marketing .sec-pair > .app-check { flex: 1 0 100%; }
 }
+
+/* Keyboard focus reserves the actual fixed task bar, including a wrapped disabled reason. */
+@media (max-width: 767px) {
+  html:has(.app-marketing .standard-frame__phone-action) { scroll-padding-block-end: calc(88px + var(--standard-phone-action-extra, 0px) + env(safe-area-inset-bottom, 0px)); }
+  .app-marketing:has(.standard-frame__phone-action) :is(input, textarea, button, [tabindex]) { scroll-margin-block: var(--standard-space-16); }
+}

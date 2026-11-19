@@ -7,7 +7,7 @@ import { Tabs } from '@/components/ui/standard/Tabs';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { MarketingReadFeedback, useMarketingApi, useMarketingRead, useMarketingAction, marketingFailure } from './MarketingFeedback';
 import { MarketingButton, MarketingFieldControl, MarketingSelect } from './StandardControls';
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, createContext, useContext, useId, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronUp, ChevronsUpDown, Filter, RefreshCw, X } from "lucide-react";
 import { adAttributionApi, type AdAttributionApi, type AdLink, type AdLinkInput } from "@/lib/adAttribution/client";
 import { dashboardsApi, type MarketingAds } from "@/lib/dashboards/client";
@@ -419,6 +419,29 @@ function DetailActions({ ar, onClose, children }: { ar: boolean; onClose: () => 
 
 interface TableProps { table: TableState; onTable: (s: TableState) => void }
 
+interface CampaignFilterControls { scope: string; active: ColumnKey | null; open: (col: ColumnKey, label: string) => void; close: () => void }
+const CampaignFilterContext = createContext<CampaignFilterControls | null>(null);
+/** The dialog belongs to the list, so changing between cards and a table never destroys it. */
+function useCampaignFilterDialog({ table, onTable, ar, statuses }: TableProps & { ar: boolean; statuses: string[] }) {
+  const scope = useId(), restore = useRef<ColumnKey | null>(null);
+  const [active, setActive] = useState<{ col: ColumnKey; label: string } | null>(null);
+  const close = () => { restore.current = active?.col ?? null; setActive(null); };
+  useEffect(() => {
+    if (active || !restore.current) return;
+    const col = restore.current; restore.current = null;
+    // The list survives responsive markup changes; select its current opener after modal cleanup.
+    const timer = setTimeout(() => {
+      const opener = document.querySelector<HTMLButtonElement>(`button[data-campaign-filter="${scope}:${col}"]`);
+      if (!opener) return;
+      const choices = opener.closest('details'); if (choices) choices.open = true;
+      opener.focus({ preventScroll: true });
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [active, scope]);
+  return { value: { scope, active: active?.col ?? null, open: (col: ColumnKey, label: string) => setActive({ col, label }), close },
+    dialog: active ? <ColumnFilter {...active} table={table} onTable={onTable} ar={ar} statuses={statuses} onClose={close} /> : null };
+}
+
 /** The statuses a table's name filter offers: those its rows have, running first. */
 const statusesOf = (rows: ViewRow[]) =>
   [...new Set(rows.map(rowStatus))].sort((a, b) => Number(b === "ACTIVE") - Number(a === "ACTIVE") || a.localeCompare(b));
@@ -438,13 +461,11 @@ function ColumnHead(p: TableProps & { col: ColumnKey; label: string; statuses: s
   return <th aria-sort={sorted ? (p.table.sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}><ColumnControls {...p} /></th>;
 }
 
-function ColumnControls({ col, label, table, onTable, statuses, ar }: TableProps & { col: ColumnKey; label: string; statuses: string[]; ar: boolean }) {
+function ColumnControls({ col, label, table, onTable, ar }: TableProps & { col: ColumnKey; label: string; statuses: string[]; ar: boolean }) {
   const t = (a: string, e: string) => (ar ? a : e);
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
-  const closeFilter = () => {
-    const opener = anchor; setAnchor(null);
-    requestAnimationFrame(() => { if (opener?.isConnected) opener.focus({ preventScroll: true }); });
-  };
+  const filters = useContext(CampaignFilterContext);
+  if (!filters) throw new Error('Campaign filters require their list owner.');
+  const active = filters.active === col;
   const { key, dir } = table.sort;
   const sorted = key === col;
   const filtered = col === "name"
@@ -460,12 +481,11 @@ function ColumnControls({ col, label, table, onTable, statuses, ar }: TableProps
           {label}
           {sorted ? (dir === "asc" ? <ChevronUp size={13} /> : <ChevronDown size={13} />) : <ChevronsUpDown size={12} className="app-camp-sort-idle" />}
         </MarketingButton>
-        <MarketingButton type="button" className={`app-camp-funnel${filtered ? " on" : ""}`} aria-haspopup="dialog" aria-expanded={!!anchor}
-          aria-label={t(`فلتر ${label}`, `Filter ${label}`)} title={t("فلتر", "Filter")} onClick={(e) => { e.currentTarget.focus({ preventScroll: true }); if (anchor) closeFilter(); else setAnchor(e.currentTarget); }}>
+        <MarketingButton type="button" className={`app-camp-funnel${filtered ? " on" : ""}`} aria-haspopup="dialog" aria-expanded={active}
+          aria-label={t(`فلتر ${label}`, `Filter ${label}`)} title={t("فلتر", "Filter")} data-campaign-filter={`${filters.scope}:${col}`} onClick={(e) => { e.currentTarget.focus({ preventScroll: true }); if (active) filters.close(); else filters.open(col, label); }}>
           <Filter size={12} />
         </MarketingButton>
       </span>
-      {anchor && <ColumnFilter col={col} label={label} table={table} onTable={onTable} statuses={statuses} ar={ar} onClose={closeFilter} />}
     </>
   );
 }
@@ -574,11 +594,12 @@ function SetsTable({ rows, ads, table, onTable, ar, f, onAds }: TableProps & {
   const t = (a: string, e: string) => (ar ? a : e);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const toggle = (key: string) => setOpen((o) => ({ ...o, [key]: !o[key] }));
+  const filters = useCampaignFilterDialog({ table, onTable, ar, statuses: statusesOf(rows) });
   if (!rows.length) return <p className="app-sidebar-note">{t("لا مجموعات إعلانية في Meta لهذه الحملة بعد.", "Meta has no ad sets for this campaign yet.")}</p>;
   const cols = 1 + META_HEAD(ar).length + APP_HEAD(ar).length;
   const shown = tableRows(rows, table, ar ? "ar" : "en");
   return (
-    <>
+    <CampaignFilterContext.Provider value={filters.value}>
     <FilterNote shown={shown.length} total={rows.length} table={table} onTable={onTable} ar={ar} f={f} />
     {phone ? <>
       <PhoneTableControls name={t('المجموعة الإعلانية', 'Ad set')} statuses={statusesOf(rows)} table={table} onTable={onTable} ar={ar} />
@@ -644,7 +665,8 @@ function SetsTable({ rows, ads, table, onTable, ar, f, onAds }: TableProps & {
       </table>
       <p className="app-sidebar-note">{t("أرقام التطبيق للمجموعة هي مجموع إعلاناتها. اضغط المجموعة لكل أرقام Meta، واضغطها مرة أخرى للإغلاق.", "An ad set's app numbers add up its ads. Tap an ad set for all of Meta's numbers; tap it again to close.")}</p>
     </div>}
-    </>
+    {filters.dialog}
+    </CampaignFilterContext.Provider>
   );
 }
 
@@ -660,9 +682,11 @@ function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeO
   const toggle = (key: string) => setOpen((o) => ({ ...o, [key]: !o[key] }));
   const inSet = filter ? rows.filter((r) => r.setId === filter) : rows;
   const shown = tableRows(inSet, table, ar ? "ar" : "en");
+
   const cols = 1 + META_HEAD(ar).length + APP_HEAD(ar, true).length;
+  const filters = useCampaignFilterDialog({ table, onTable, ar, statuses: statusesOf(inSet) });
   return (
-    <section className="app-stack" aria-label={t("الإعلانات", "Ads")}>
+    <CampaignFilterContext.Provider value={filters.value}><section className="app-stack" aria-label={t("الإعلانات", "Ads")}>
       <div className="app-camp-bar">
         {sets.length > 1 && (
           <MarketingSelect label={t('المجموعة', 'Ad set')} value={filter ?? ''} onChange={(event) => onFilter(event.target.value || null)}><option value="">{t('كل المجموعات', 'All ad sets')}</option>{sets.map((set) => <option key={set.key} value={set.key}>{set.name}</option>)}</MarketingSelect>
@@ -764,7 +788,8 @@ function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeO
       )}
       <p className="app-sidebar-note">{t("اضغط الإعلان لكل أرقامه واضغطه مرة أخرى للإغلاق؛ اضغط صورته لتراها كاملة.", "Tap an ad for all its numbers and again to close; tap its picture to see it full size.")}</p>
       {shownImage && <AdImagePopup name={shownImage.name} creative={shownImage.creative} ar={ar} onClose={() => setShownImage(null)} />}
-    </section>
+      {filters.dialog}
+    </section></CampaignFilterContext.Provider>
   );
 }
 

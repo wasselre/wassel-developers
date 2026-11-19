@@ -124,6 +124,40 @@ describe('Marketing settings acknowledgement groups', () => {
     expect(firstWrites).toBe(1); expect(secondWrites).toBe(1); expect(prefs.pending).toBe(true); expect(prefs.notice).toBeNull(); expect(prefs.feedback).not.toBeNull();
     await act(async () => { await prefs.feedback!.props.onRetry(); }); expect(firstWrites).toBe(1); expect(secondWrites).toBe(2); expect(prefs.pending).toBe(false); expect(prefs.notice!.props.children).toBe('Saved.');
   });
+  it('retains only the unfinished settings after partial ACK, reopening and explicit save', async () => {
+    vi.useFakeTimers(); let server = { ...initial }, firstWrites = 0, secondWrites = 0;
+    const save = async (patch: Partial<Prefs>, ack: (keys: Array<keyof Prefs>) => void) => {
+      if (patch.first !== undefined) { firstWrites++; server = { ...server, first: patch.first }; ack(['first']); }
+      if (patch.second !== undefined) { secondWrites++; if (secondWrites === 1) throw new Error('refused'); server = { ...server, second: patch.second }; ack(['second']); }
+    };
+    function Reopen({ snapshot }: { snapshot: Prefs }) { prefs = useMarketingSettings('settings', snapshot, initial, true, clean, save); return null; }
+    await mount(<Reopen snapshot={{ ...server }} />);
+    await act(async () => { prefs.change({ first: 'acknowledged', second: 'unfinished' }); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    expect(server).toEqual({ first: 'acknowledged', second: 'b' }); expect(prefs.pending).toBe(true);
+    expect(JSON.parse(storage[draftStorageKey(actor.authUid, 'settings')]!).baseVersion).toBe(JSON.stringify(server));
+    await act(async () => { renderer!.unmount(); renderer = create(<Reopen snapshot={{ ...server }} />); });
+    expect(prefs.draft).toEqual({ first: 'acknowledged', second: 'unfinished' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(firstWrites).toBe(1); expect(secondWrites).toBe(1); expect(prefs.pending).toBe(true);
+    await act(async () => { await prefs.save(); });
+    expect(firstWrites).toBe(1); expect(secondWrites).toBe(2); expect(prefs.pending).toBe(false);
+    expect(storage[draftStorageKey(actor.authUid, 'settings')]).toBeUndefined();
+    await act(async () => { renderer!.unmount(); renderer = create(<Reopen snapshot={{ ...server }} />); });
+    expect(prefs.draft).toEqual(server); expect(prefs.pending).toBe(false);
+  });
+  it('still rejects an externally changed baseline after a partial ACK', async () => {
+    vi.useFakeTimers(); let snapshot = { ...initial };
+    const save = vi.fn(async (patch: Partial<Prefs>, ack: (keys: Array<keyof Prefs>) => void) => { snapshot = { ...snapshot, first: patch.first! }; ack(['first']); throw new Error('second refused'); });
+    function Reopen({ value }: { value: Prefs }) { prefs = useMarketingSettings('settings', value, initial, true, clean, save); return null; }
+    await mount(<Reopen value={{ ...snapshot }} />);
+    await act(async () => { prefs.change({ first: 'ack', second: 'pending' }); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    snapshot = { ...snapshot, second: 'external change' };
+    await act(async () => { renderer!.unmount(); renderer = create(<Reopen value={{ ...snapshot }} />); });
+    expect(prefs.draft).toEqual(snapshot); expect(prefs.pending).toBe(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); }); expect(save).toHaveBeenCalledTimes(1);
+  });
   it('never auto-applies a restored draft until the person chooses Save', async () => {
     vi.useFakeTimers(); storage[draftStorageKey(actor.authUid, 'settings')] = JSON.stringify({ savedAt: Date.now(), baseVersion: JSON.stringify(initial), value: { first: 'restored', second: 'b', permission: true } });
     const save = vi.fn(async (patch: Partial<Prefs>, ack: (keys: Array<keyof Prefs>) => void) => { ack(Object.keys(patch) as Array<keyof Prefs>); });

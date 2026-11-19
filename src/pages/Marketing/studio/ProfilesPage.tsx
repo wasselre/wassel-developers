@@ -142,7 +142,7 @@ export function ProfilePage() {
             </div>
             <div className="app-actions">
               {canApprove && (profile.status === "draft" || (profile.status === "approved" && profile.approved_version !== profile.current_version)) && (
-                <MarketingButton className="app-btn primary" disabled={busy || dirty || live || problems.length > 0} onClick={bind("studio/ProfilesPage.tsx:8559", async () => { await api.act("profile_approve", { profile_id: profile.id }); await q.reload(); }, s.text("اعتُمد الملف.", "Profile approved."), Boolean(busy || dirty || live || problems.length > 0))} busy={Boolean(busy)}>{s.text("اعتماد", "Approve")}</MarketingButton>
+                <MarketingButton className={`app-btn${dirty || resultFor("studio/ProfilesPage.tsx:12819") ? "" : " primary"}`} disabled={busy || dirty || live || problems.length > 0} onClick={bind("studio/ProfilesPage.tsx:8559", async () => { await api.act("profile_approve", { profile_id: profile.id }); await q.reload(); }, s.text("اعتُمد الملف.", "Profile approved."), Boolean(busy || dirty || live || problems.length > 0))} busy={Boolean(busy)}>{s.text("اعتماد", "Approve")}</MarketingButton>
               )}
               {canMake && profile.status === "failed" && !profile.current_version && <MarketingButton className="app-btn" disabled={busy} onClick={bind("studio/ProfilesPage.tsx:8951", async () => { await api.act("profile_lifecycle", { profile_id: profile.id, op: "retry" }); await q.reload(); }, undefined, Boolean(busy))} busy={Boolean(busy)}>{s.text("أعد المحاولة", "Try again")}</MarketingButton>}
               {canMake && profile.status !== "archived" && profile.status !== "building" && <MarketingButton className="app-btn" disabled={busy} onClick={bind("studio/ProfilesPage.tsx:9311", async () => { await api.act("profile_lifecycle", { profile_id: profile.id, op: "archive" });
@@ -173,7 +173,7 @@ export function ProfilePage() {
               )}
             </section>
           )}
-          {draft && <Editor spec={draft} canEdit={canMake && !busy && profile.status !== "building"} onEdit={setDraft} />}
+          {draft && <Editor revision={`${version}:${acknowledged ?? ""}`} spec={draft} canEdit={canMake && !busy && profile.status !== "building"} onEdit={setDraft} />}
           {canMake && (dirty || resultFor("studio/ProfilesPage.tsx:12819")) && draft && (
             <MarketingSaveBar>
               {problems.length > 0 && <span className="pa-issue">{s.text("أكمل الاسم والتعليمات قبل الحفظ.", "Finish the name and the guides before saving.")}</span>}
@@ -213,11 +213,22 @@ function Sample({ s2: x, pieces }: { s2: ProfileSample; pieces: { key: string; c
 }
 
 /** The profile as plain fields. English is what the writer reads; the Arabic is for the team and comes back after a save. */
-function Editor({ spec, canEdit, onEdit }: { spec: ProfileSpec; canEdit: boolean; onEdit: (s: ProfileSpec) => void }) {
+function Editor({ spec, canEdit, onEdit, revision }: { spec: ProfileSpec; canEdit: boolean; onEdit: (s: ProfileSpec) => void; revision: string }) {
   const s = useStudio();
   const set = (patch: Partial<ProfileSpec>) => onEdit({ ...spec, ...patch });
   const setPiece = (i: number, patch: Partial<ProfilePiece>) => set({ design: { ...spec.design, pieces: spec.design.pieces.map((p, k) => (k === i ? { ...p, ...patch } : p)) } });
-  const removePiece = (i: number) => set({ design: { ...spec.design, pieces: spec.design.pieces.filter((_, k) => k !== i) } });
+  const undo = useOptionalUndo(), fence = useMarketingFence();
+  const current = useRef({ spec, canEdit, onEdit, revision }); current.current = { spec, canEdit, onEdit, revision };
+  const removePiece = (i: number) => {
+    if (!fence.current() || !canEdit) return;
+    const pieces = spec.design.pieces, next = pieces.filter((_, k) => k !== i);
+    set({ design: { ...spec.design, pieces: next } });
+    undo?.show({ message: s.text('أُزيلت القطعة من التغييرات.', 'Piece removed from your changes.'), duration: 5000, undo: () => {
+      const latest = current.current;
+      if (!fence.current() || !latest.canEdit || latest.revision !== revision || JSON.stringify(latest.spec.design.pieces) !== JSON.stringify(next)) throw new Error(marketingFailure(s.ar, true));
+      latest.onEdit({ ...latest.spec, design: { ...latest.spec.design, pieces } });
+    } });
+  };
   const addPiece = () => set({ design: { ...spec.design, pieces: [...spec.design.pieces, { key: `piece_${spec.design.pieces.length + 1}`, label_en: "New piece", what: "", count_min: 0, count_max: 1, words_max: 8, required: false, patterns: [] }] } });
   return (
     <section className="app-card">

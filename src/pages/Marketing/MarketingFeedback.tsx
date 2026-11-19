@@ -175,11 +175,12 @@ export function useMarketingAction(legacyToast = false) {
 export function useMarketingSettings<T extends object>(key: string, initial: T | null, empty: T, canEdit: boolean, clean: (value: unknown) => T,
   save: (patch: Partial<T>, acknowledge: (keys: Array<keyof T>) => void) => Promise<void>) {
   const fence = useMarketingFence(), action = useMarketingAction();
-  const version = JSON.stringify(initial), scope = JSON.stringify([fence.actor, key, version]);
-  const [draft, setDraft, clearDraft] = useMarketingDraft(key, initial ?? empty, { ready: initial !== null, canEdit, version, clean });
-  const safeDraft = clean(draft);
+  const scope = JSON.stringify([fence.actor, key, JSON.stringify(initial)]);
   const baseline = useRef({ scope, value: initial ?? empty });
   if (baseline.current.scope !== scope) baseline.current = { scope, value: initial ?? empty };
+  const version = JSON.stringify(baseline.current.value);
+  const [draft, setDraft, clearDraft] = useMarketingDraft(key, baseline.current.value, { ready: initial !== null, canEdit, version, clean });
+  const safeDraft = clean(draft);
   const current = useRef({ draft: safeDraft, save, clean, canEdit, scope }); current.current = { draft: safeDraft, save, clean, canEdit, scope };
   const running = useRef(false), timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [, refresh] = useState(0);
@@ -196,6 +197,11 @@ export function useMarketingSettings<T extends object>(key: string, initial: T |
         if (!fence.current() || current.current.scope !== scope) return;
         baseline.current.value = { ...baseline.current.value, ...Object.fromEntries(keys.map((key) => [key, snapshot[key]])) };
         if (!Object.keys(difference(current.current.draft)).length) clearDraft(current.current.draft);
+        else {
+          // Our own ACK advances the server baseline. Persist only unfinished editable choices
+          // against that exact baseline, so reopening retains them without weakening conflicts.
+          writeDraft(draftStorageKey(fence.actor, key), current.current.clean(current.current.draft), JSON.stringify(baseline.current.value));
+        }
         refresh((value) => value + 1);
       });
     } finally { running.current = false; }

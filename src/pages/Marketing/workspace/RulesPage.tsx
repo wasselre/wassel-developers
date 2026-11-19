@@ -1,4 +1,4 @@
-import { MarketingFieldControl } from '../StandardControls';
+import { MarketingSaveBar, MarketingFieldControl } from '../StandardControls';
 import { MarketingSelect, MarketingTick } from '../StandardControls';
 import { MarketingButton } from '../StandardControls';
 import { MarketingPageTitle } from '../StandardControls';
@@ -375,8 +375,8 @@ function RuleDetail({ ruleId, savedVersion }: { ruleId: string; savedVersion?: n
           {readSettled && !readError && nobody && <p className="mw-warn">{text('لم تختر أحدًا: تبقى القاعدة تجربة، ولا تُفعَّل قبل اختيار شخص واحد على الأقل.', 'Nobody is chosen: the rule stays a trial and cannot be turned on until you choose at least one person.')}</p>}
         </fieldset>
         {canManage && (
-          <div className="mw-rule-actions">
-            <MarketingButton className="app-btn primary" disabled={actionDisabled || !name.trim() || (!isNew && !currentFile)} onClick={() => void save()}>{isNew ? text('احفظ القاعدة', 'Save the rule') : text('احفظ التعديل', 'Save the change')}</MarketingButton>
+          <MarketingSaveBar>
+            <MarketingButton className="app-btn primary" busy={isBusy} disabled={actionDisabled || !name.trim() || (!isNew && !currentFile)} onClick={() => void save()}>{isNew ? text('احفظ القاعدة', 'Save the rule') : text('احفظ التعديل', 'Save the change')}</MarketingButton>
             {currentFile && <MarketingButton className="app-btn" disabled={actionDisabled || unsaved} onClick={() => void act('rule_check')}><Play size={14} aria-hidden /> {currentFile.rule.enabled ? text('افحص الآن', 'Check now') : text('جرّب الآن', 'Try now')}</MarketingButton>}
             {currentFile && <MarketingButton className="app-btn" disabled={actionDisabled || unsaved || (!currentFile.rule.enabled && savedNobody)} onClick={() => void act(currentFile.rule.enabled ? 'rule_disable' : 'rule_enable')}>{currentFile.rule.enabled ? text('أوقفها', 'Turn off') : text('فعّلها', 'Turn on')}</MarketingButton>}
             {currentFile && (archiving ? (
@@ -388,7 +388,7 @@ function RuleDetail({ ruleId, savedVersion }: { ruleId: string; savedVersion?: n
             ) : <MarketingButton className="app-btn danger" disabled={actionDisabled || unsaved} onClick={() => setArchiving(true)}>{text('أرشفها', 'Archive')}</MarketingButton>)}
             {unsaved && <span className="app-muted">{text('احفظ التعديل أولًا', 'Save your change first')}</span>}
             {currentFile && !currentFile.rule.enabled && savedNobody && !unsaved && <span className="app-muted">{text('اختر من يُنبَّه واحفظ القاعدة أولًا', 'Choose who is told and save the rule first')}</span>}
-          </div>
+          </MarketingSaveBar>
         )}
         {currentFile && <p className="app-muted">{text(`الإصدار الحالي ${n(true, currentFile.rule.version)}. كل حفظ أو تفعيل يضيف إصدارًا.`, `Current version ${currentFile.rule.version}. Every save or switch adds a version.`)}</p>}
       </section>

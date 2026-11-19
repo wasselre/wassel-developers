@@ -1,3 +1,4 @@
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { useStandardLanguage } from '@/components/ui/standard/language';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
@@ -432,9 +433,18 @@ function HeadRow({ first, cols, statuses, ar, ...p }: TableProps & { first: stri
   );
 }
 
-function ColumnHead({ col, label, table, onTable, statuses, ar }: TableProps & { col: ColumnKey; label: string; statuses: string[]; ar: boolean }) {
+function ColumnHead(p: TableProps & { col: ColumnKey; label: string; statuses: string[]; ar: boolean }) {
+  const sorted = p.table.sort.key === p.col;
+  return <th aria-sort={sorted ? (p.table.sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}><ColumnControls {...p} /></th>;
+}
+
+function ColumnControls({ col, label, table, onTable, statuses, ar }: TableProps & { col: ColumnKey; label: string; statuses: string[]; ar: boolean }) {
   const t = (a: string, e: string) => (ar ? a : e);
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const closeFilter = () => {
+    const opener = anchor; setAnchor(null);
+    requestAnimationFrame(() => { if (opener?.isConnected) opener.focus({ preventScroll: true }); });
+  };
   const { key, dir } = table.sort;
   const sorted = key === col;
   const filtered = col === "name"
@@ -443,7 +453,7 @@ function ColumnHead({ col, label, table, onTable, statuses, ar }: TableProps & {
   // A number starts with the biggest, the name with A; a second click reverses.
   const sortBy = () => onTable({ ...table, sort: { key: col, dir: sorted ? (dir === "asc" ? "desc" : "asc") : col === "name" ? "asc" : "desc" } });
   return (
-    <th aria-sort={sorted ? (dir === "asc" ? "ascending" : "descending") : undefined}>
+    <>
       <span className="app-camp-th">
         <MarketingButton type="button" className={`app-camp-sort${sorted ? " on" : ""}`} onClick={sortBy}
           title={t("رتّب بهذا العمود؛ اضغط مرة أخرى لعكس الترتيب", "Sort by this column; click again to reverse")}>
@@ -451,12 +461,12 @@ function ColumnHead({ col, label, table, onTable, statuses, ar }: TableProps & {
           {sorted ? (dir === "asc" ? <ChevronUp size={13} /> : <ChevronDown size={13} />) : <ChevronsUpDown size={12} className="app-camp-sort-idle" />}
         </MarketingButton>
         <MarketingButton type="button" className={`app-camp-funnel${filtered ? " on" : ""}`} aria-haspopup="dialog" aria-expanded={!!anchor}
-          aria-label={t(`فلتر ${label}`, `Filter ${label}`)} title={t("فلتر", "Filter")} onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}>
+          aria-label={t(`فلتر ${label}`, `Filter ${label}`)} title={t("فلتر", "Filter")} onClick={(e) => { e.currentTarget.focus({ preventScroll: true }); if (anchor) closeFilter(); else setAnchor(e.currentTarget); }}>
           <Filter size={12} />
         </MarketingButton>
       </span>
-      {anchor && <ColumnFilter anchor={anchor} col={col} label={label} table={table} onTable={onTable} statuses={statuses} ar={ar} onClose={() => setAnchor(null)} />}
-    </th>
+      {anchor && <ColumnFilter col={col} label={label} table={table} onTable={onTable} statuses={statuses} ar={ar} onClose={closeFilter} />}
+    </>
   );
 }
 
@@ -465,8 +475,8 @@ function ColumnHead({ col, label, table, onTable, statuses, ar }: TableProps & {
  * and Meta's statuses, or a number's limits (both included). It sits outside
  * the table, which scrolls sideways, and closes on Done, Escape or a click elsewhere.
  */
-function ColumnFilter({ anchor, col, label, table, onTable, statuses, ar, onClose }: TableProps & {
-  anchor: HTMLButtonElement; col: ColumnKey; label: string; statuses: string[]; ar: boolean; onClose: () => void;
+function ColumnFilter({ col, label, table, onTable, statuses, ar, onClose }: TableProps & {
+  col: ColumnKey; label: string; statuses: string[]; ar: boolean; onClose: () => void;
 }) {
   const t = (a: string, e: string) => (ar ? a : e);
   const range = col === "name" ? undefined : table.filters.ranges[col];
@@ -489,7 +499,6 @@ function ColumnFilter({ anchor, col, label, table, onTable, statuses, ar, onClos
   };
   const statusText = (s: string) => (s ? deliveryLabel(s, ar) : t("لم تُبلغ عنه Meta", "Not reported by Meta"));
   const chosen = table.filters.statuses;
-  useEffect(() => () => { if (anchor.isConnected) anchor.focus(); }, [anchor]);
   return <Overlay open title={t(`فلتر ${label}`, `Filter ${label}`)} onClose={onClose} secondary={{ label: t("تم", "Done"), onClick: onClose }}>
     <div className="app-marketing marketing-campaign-filter">
       <div className="app-camp-pop-head">
@@ -538,9 +547,30 @@ function NoneShown({ cols, table, onTable, ar }: TableProps & { cols: number; ar
   );
 }
 
+/** Phone lists retain the same column sorting/filter commands outside the desktop table. */
+function PhoneTableControls({ name, booked = false, ...p }: TableProps & { name: string; booked?: boolean; statuses: string[]; ar: boolean }) {
+  const columns: [ColumnKey, string][] = [['name', name], ...META_HEAD(p.ar), ...APP_HEAD(p.ar, booked)];
+  return <details className="marketing-campaign-controls"><summary>{p.ar ? 'الترتيب والفلاتر' : 'Sort and filters'}</summary>
+    <div>{columns.map(([col, label]) => <div key={col}><ColumnControls {...p} col={col} label={label} /></div>)}</div>
+  </details>;
+}
+function PhoneNumbers({ row, ar, f }: { row: ViewRow; ar: boolean; f: Formats }) {
+  const spend = row.obj?.period?.spend ?? null;
+  return <dl className="marketing-campaign-card__numbers">
+    <div><dt>{ar ? 'الصرف' : 'Spend'}</dt><dd><bdi dir="ltr">{f.money(spend ?? (row.obj ? 0 : null))}</bdi></dd></div>
+    <div><dt>{ar ? 'العملاء' : 'Leads'}</dt><dd><bdi dir="ltr">{f.n(row.app?.leads)}</bdi></dd></div>
+    <div><dt>{ar ? 'تكلفة العميل' : 'Cost per lead'}</dt><dd><bdi dir="ltr">{f.money(costPer(spend, row.app?.leads))}</bdi></dd></div>
+  </dl>;
+}
+function PhoneNone({ table, onTable, ar }: TableProps & { ar: boolean }) {
+  return <p className="app-sidebar-note">{ar ? 'لا صفوف تطابق الفلاتر. ' : 'No rows match the filters. '}
+    <MarketingButton onClick={() => onTable({ ...table, filters: TABLE_START.filters })}>{ar ? 'مسح الفلاتر' : 'Clear filters'}</MarketingButton></p>;
+}
+
 function SetsTable({ rows, ads, table, onTable, ar, f, onAds }: TableProps & {
   rows: ViewRow[]; ads: ViewRow[]; ar: boolean; f: Formats; onAds: (setId: string) => void;
 }) {
+  const phone = useNarrowScreen();
   const t = (a: string, e: string) => (ar ? a : e);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const toggle = (key: string) => setOpen((o) => ({ ...o, [key]: !o[key] }));
@@ -550,7 +580,24 @@ function SetsTable({ rows, ads, table, onTable, ar, f, onAds }: TableProps & {
   return (
     <>
     <FilterNote shown={shown.length} total={rows.length} table={table} onTable={onTable} ar={ar} f={f} />
-    <div className="app-table-wrap app-meta-wrap">
+    {phone ? <>
+      <PhoneTableControls name={t('المجموعة الإعلانية', 'Ad set')} statuses={statusesOf(rows)} table={table} onTable={onTable} ar={ar} />
+      <div className="marketing-campaign-cards">
+        {!shown.length && <PhoneNone table={table} onTable={onTable} ar={ar} />}
+        {shown.map((r) => {
+          const budget = budgetOf(r.obj), count = ads.filter((a) => a.setId === r.key).length, isOpen = !!open[r.key];
+          return <article className="app-card marketing-campaign-card" key={r.key}>
+            <MarketingButton className="app-meta-name" aria-expanded={isOpen} onClick={() => toggle(r.key)}><Fold open={isOpen} ar={ar} /><strong>{r.name}</strong></MarketingButton>
+            <RowStatus o={r.obj} ar={ar} />
+            {budget && <p>{budget.kind === 'daily' ? t(`${f.money(budget.amount)} يومياً`, `${f.money(budget.amount)} a day`) : t(`ميزانية ${f.money(budget.amount)}`, `budget ${f.money(budget.amount)}`)}</p>}
+            <PhoneNumbers row={r} ar={ar} f={f} />
+            <MarketingButton onClick={() => onAds(r.key)}>{t(`إعلاناتها (${f.n(count)})`, `Its ads (${count})`)}</MarketingButton>
+            <MarketingButton aria-expanded={isOpen} onClick={() => toggle(r.key)}>{isOpen ? t('أخفِ الأرقام', 'Hide all numbers') : t('كل الأرقام', 'All numbers')}</MarketingButton>
+            {isOpen && <><DetailActions ar={ar} onClose={() => toggle(r.key)} /><AdDetails row={{ obj: r.obj, customers: r.app?.leads ?? null, funnel: undefined }} ar={ar} f={f} appItems={appItems(r, ar, f)} /></>}
+          </article>;
+        })}
+      </div>
+    </> : <div className="app-table-wrap app-meta-wrap">
       <table className="app-table app-simple-table app-camp-table">
         <thead>
           <Band meta={META_HEAD(ar).length} app={APP_HEAD(ar).length} ar={ar} />
@@ -596,7 +643,7 @@ function SetsTable({ rows, ads, table, onTable, ar, f, onAds }: TableProps & {
         </tbody>
       </table>
       <p className="app-sidebar-note">{t("أرقام التطبيق للمجموعة هي مجموع إعلاناتها. اضغط المجموعة لكل أرقام Meta، واضغطها مرة أخرى للإغلاق.", "An ad set's app numbers add up its ads. Tap an ad set for all of Meta's numbers; tap it again to close.")}</p>
-    </div>
+    </div>}
     </>
   );
 }
@@ -605,6 +652,7 @@ function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeO
   rows: ViewRow[]; sets: ViewRow[]; filter: string | null; onFilter: (id: string | null) => void; ar: boolean; f: Formats;
   creativeOf?: (metaAdId: string) => Creative | null; canManage: boolean; campaignId: string; projectId: string | null; apis: CampaignApis; onSaved: () => void;
 }) {
+  const phone = useNarrowScreen();
   const t = (a: string, e: string) => (ar ? a : e);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [form, setForm] = useState<AdLinkInput | null>(null);
@@ -628,7 +676,30 @@ function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeO
           onCancel={() => setForm(null)} onSaved={() => { setForm(null); onSaved(); }} />
       )}
       {inSet.length > 0 && <FilterNote shown={shown.length} total={inSet.length} table={table} onTable={onTable} ar={ar} f={f} />}
-      {!inSet.length ? <p className="app-sidebar-note">{t("لا إعلانات لهذه الحملة بعد.", "This campaign has no ads yet.")}</p> : (
+      {!inSet.length ? <p className="app-sidebar-note">{t("لا إعلانات لهذه الحملة بعد.", "This campaign has no ads yet.")}</p> : phone ? <>
+        <PhoneTableControls name={t('الإعلان', 'Ad')} booked statuses={statusesOf(inSet)} table={table} onTable={onTable} ar={ar} />
+        <div className="marketing-campaign-cards">
+          {!shown.length && <PhoneNone table={table} onTable={onTable} ar={ar} />}
+          {shown.map((r) => {
+            const creative = creativeOf?.(r.key) ?? null, first = creative?.images[0] ?? null, set = sets.find((s) => s.key === r.setId), isOpen = !!open[r.key];
+            const thumb = <Thumb fileId={first?.fileId ?? null} thumbUrl={first?.thumbUrl ?? null} kind={first?.kind ?? 'image'} size="md" alt={creative?.title ?? r.name} fallback={<span className="app-camp-nothumb">{t('لا تصميم في التطبيق', 'No design in the app')}</span>} />;
+            return <article className="app-card marketing-campaign-card" key={r.key}>
+              <div className="marketing-campaign-card__identity">
+                {creative ? <MarketingButton className="app-camp-thumb" aria-label={t(`اعرض تصميم ${r.name}`, `Show the design of ${r.name}`)} onClick={() => setShownImage({ name: r.name, creative })}>{thumb}</MarketingButton> : null}
+                <div><MarketingButton className="app-meta-name" aria-expanded={isOpen} onClick={() => toggle(r.key)}><strong>{r.name}</strong></MarketingButton><RowStatus o={r.obj} ar={ar} />
+                {!creative && <p className="app-sidebar-note">{t('لا تصميم في التطبيق', 'No design in the app')}</p>}
+                {set && !filter && <p>{set.name}</p>}{r.link && !r.link.active && <p className="app-camp-warn">{t('الربط متوقف', 'Link off')}</p>}</div>
+              </div>
+              <PhoneNumbers row={r} ar={ar} f={f} />
+              <MarketingButton aria-expanded={isOpen} onClick={() => toggle(r.key)}>{isOpen ? t('أخفِ الأرقام', 'Hide all numbers') : t('كل الأرقام', 'All numbers')}</MarketingButton>
+              {isOpen && <><DetailActions ar={ar} onClose={() => toggle(r.key)}>
+                {creative && <MarketingButton onClick={() => setShownImage({ name: r.name, creative })}>{t('اعرض التصميم', 'Show the design')}</MarketingButton>}
+                {canManage && (r.link ? <MarketingButton onClick={() => setForm(linkInput(r.link!))}>{t('تعديل ربط الإعلان', 'Edit the ad link')}</MarketingButton> : <MarketingButton onClick={() => setForm({ meta_ad_id: r.key, label: r.name })}>{t('تسمية الإعلان', 'Name the ad')}</MarketingButton>)}
+              </DetailActions><AdDetails row={{ obj: r.obj, customers: r.app?.leads ?? null, funnel: undefined }} ar={ar} f={f} appItems={appItems(r, ar, f)} /></>}
+            </article>;
+          })}
+        </div>
+      </> : (
         <div className="app-table-wrap app-meta-wrap">
           <table className="app-table app-simple-table app-camp-table">
             <thead>

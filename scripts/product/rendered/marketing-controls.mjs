@@ -9,7 +9,7 @@ import { freePort } from '../check-design-rendered.mjs';
 const root = fileURLToPath(new URL('../../..', import.meta.url)), preview = '/design-standard-marketing-controls-preview.html';
 const dir = process.env.MARKETING_CONTROLS_EVIDENCE_DIR;
 const evidence = { kind: 'SIMULATED actual Marketing components; typed synthetic APIs, no actual provider/business/role writes', diagnostic: process.argv.includes('--smoke'), runs: [] };
-const focusedOnly = process.argv.some((value) => /--(?:adverse|card|settings|forms|campaign|missing)-only/.test(value));
+const focusedOnly = process.argv.some((value) => /--(?:adverse|card|settings|forms|campaign|missing|corrections)-only/.test(value));
 const full = !focusedOnly;
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 async function main() {
@@ -21,7 +21,7 @@ async function main() {
   try {
     let ready = false; for (let n = 0; n < 120; n++) { assert(server.exitCode === null, 'Private Marketing server stopped.'); try { if ((await fetch(origin + preview)).ok) { ready = true; break; } } catch {} await new Promise((resolve) => setTimeout(resolve, 250)); }
     assert(ready, 'Private Marketing server unavailable.'); browser = await chromium.launch({ executablePath, headless: true });
-    for (const width of (process.argv.includes('--desktop-en') ? [1366] : [390, 1366])) for (const lang of (process.argv.includes('--desktop-en') ? ['en'] : ['ar', 'en'])) {
+    for (const width of (process.argv.some((arg) => ['--desktop-en', '--desktop-ar'].includes(arg)) ? [1366] : [390, 1366])) for (const lang of (process.argv.includes('--desktop-en') ? ['en'] : process.argv.includes('--desktop-ar') ? ['ar'] : ['ar', 'en'])) {
       const page = await browser.newPage({ viewport: { width, height: width < 768 ? 844 : 900 } }), errors = [], external = [];
       const run = { width, lang, scenarios: [] }; evidence.runs.push(run);
       page.on('pageerror', (error) => errors.push(error.message));
@@ -55,11 +55,19 @@ async function main() {
 
           await open('/m/fixture/linked-campaign'); await page.getByRole('tab', { name: t('Ad sets (2)', 'المجموعات الإعلانية (2)'), exact: true }).waitFor(); await layout('campaign-results');
           await chooseTab(t('Ad sets (2)', 'المجموعات الإعلانية (2)')); await layout('campaign-ad-sets');
+          if (width < 768) { assert(await page.locator('.marketing-campaign-card').count() === 2 && await page.locator('.app-camp-table').count() === 0, 'Phone ad sets are not readable cards.'); await page.locator('.marketing-campaign-controls summary').click(); }
           await page.getByRole('button', { name: t('Filter Spend', 'فلتر الصرف'), exact: true }).first().click(); await page.getByRole('dialog').waitFor();
           const minimum = page.getByRole('textbox', { name: t('From', 'من'), exact: true }); await minimum.fill('100.25'); assert(await minimum.inputValue() === '100.25', 'The campaign number filter rounded an entered decimal.'); await layout('campaign-decimal-filter');
           await page.getByRole('button', { name: t('Done', 'تم'), exact: true }).click(); await page.getByRole('dialog').waitFor({ state: 'hidden' }); await page.getByRole('button', { name: t('Clear filters', 'مسح الفلاتر'), exact: true }).click();
           await chooseTab(t('Ads (10)', 'الإعلانات (10)')); await layout('campaign-ads');
+          if (width < 768) {
+            assert(await page.locator('.marketing-campaign-card').count() === 10 && await page.locator('.app-camp-table').count() === 0, 'Phone ads are not readable cards.');
+            await page.locator('.marketing-campaign-card').first().getByRole('button', { name: t('All numbers', 'كل الأرقام'), exact: true }).click(); await layout('campaign-phone-all-numbers');
+            await page.locator('.marketing-campaign-card').first().getByRole('button', { name: t('Close', 'إغلاق'), exact: true }).click();
+            await page.locator('.marketing-campaign-controls summary').click();
+          }
           await page.getByRole('button', { name: t('Filter Ad', 'فلتر الإعلان'), exact: true }).click(); await page.getByRole('textbox', { name: t('Search the name', 'ابحث في الاسم'), exact: true }).fill('Ad7'); await layout('campaign-name-filter'); await page.keyboard.press('Escape'); await page.getByRole('dialog').waitFor({ state: 'hidden' });
+          await page.waitForFunction((label) => document.activeElement?.getAttribute('aria-label') === label, t('Filter Ad', 'فلتر الإعلان'), { timeout: 2000 });
           assert(await page.getByRole('button', { name: t('Filter Ad', 'فلتر الإعلان'), exact: true }).evaluate((node) => document.activeElement === node), 'Closing campaign filter did not return focus to its opener.');
           await page.getByRole('button', { name: t('Clear filters', 'مسح الفلاتر'), exact: true }).click();
           await page.getByRole('button', { name: new RegExp(t('^Show the design of ', '^اعرض تصميم ')) }).first().click(); await page.getByRole('dialog').waitFor(); await layout('campaign-design-view'); assert(await page.getByRole('dialog').locator('img').count() === 2, 'The ad image view lost a customer design variant.'); await page.keyboard.press('Escape'); await page.getByRole('dialog').waitFor({ state: 'hidden' });
@@ -160,8 +168,43 @@ async function main() {
           await page.getByRole('button', { name: t('Try again', 'إعادة المحاولة'), exact: true }).first().click(); await page.waitForFunction(() => window.marketingControlCalls.filter((entry) => entry.action === 'writer.act:card_write').length === 2);
           assert(await page.evaluate(() => window.marketingControlCalls.filter((entry) => entry.action === 'writer.act:card_brief').length) === 1, 'Second-step retry repeated the already acknowledged card brief.'); await layout('card-second-step-retried');
         }
+        if (full || process.argv.includes('--corrections-only')) {
+          const fresh = async (path, query = '') => { await open(path, query); await page.evaluate(() => localStorage.clear()); await page.reload({ waitUntil: 'networkidle' }); };
+          await fresh('/m/studio/brand');
+          const rule = page.getByRole('textbox', { name: t('Rule in Arabic', 'القاعدة بالعربية'), exact: true }).first(); await rule.waitFor();
+          await rule.fill('قاعدة عربية طويلة للاختبار'); await rule.focus(); await page.waitForTimeout(180);
+          const labels = await page.locator('.sec-pair .standard-field__box > label').evaluateAll((nodes) => nodes.map((node) => ({ text: node.textContent, height: node.getBoundingClientRect().height, line: parseFloat(getComputedStyle(node).lineHeight) })));
+          assert(labels.every((label) => label.height <= label.line + 1), `Brand paired label still wraps over its value: ${JSON.stringify(labels)}`); await layout('brand-readable-paired-labels');
+          await fresh('/m/rules/new'); const ruleSave = page.getByRole('button', { name: t('Save the rule', 'احفظ القاعدة'), exact: true }); await ruleSave.waitFor();
+          assert(await ruleSave.isDisabled(), 'Empty rule enabled Save.');
+          await page.getByRole('textbox', { name: t('Name', 'الاسم'), exact: true }).fill('TEST unsaved phone rule');
+          if (width < 768) {
+            const bounds = await ruleSave.evaluate((node) => { const r = node.getBoundingClientRect(); return { width: r.width, height: r.height, top: r.top, bottom: r.bottom, fixed: getComputedStyle(node.closest('.standard-frame__bottom')).position, viewport: innerHeight }; });
+            assert(bounds.fixed === 'fixed' && bounds.width >= width - 64 && bounds.height >= 48 && bounds.top >= 0 && bounds.bottom <= bounds.viewport, `Rule phone save not fixed/full width: ${JSON.stringify(bounds)}`);
+          }
+          await layout('rule-phone-action');
+          await fresh(`/m/studio/profiles/${uuid(62)}`);
+          const name = page.getByRole('textbox', { name: t('Name in English', 'الاسم بالإنجليزية'), exact: true }); await name.waitFor(); await name.fill('TEST unrelated name retained');
+          const before = await page.locator('.sec-piece').count(); await page.getByRole('button', { name: t('Remove the piece', 'حذف القطعة'), exact: true }).first().click();
+          assert(await page.locator('.sec-piece').count() === before - 1, 'Piece was not removed.');
+          await page.locator('.standard-undo-bar__undo').click();
+          assert(await page.locator('.sec-piece').count() === before && await name.inputValue() === 'TEST unrelated name retained', 'Piece Undo lost settings or unrelated edits.'); await layout('profile-piece-undo');
+          await fresh('/m/settings', 'tab=writer&fail=writer.act:default_profile');
+          const quality = () => page.getByRole('radiogroup', { name: t('Writing quality', 'جودة الكتابة'), exact: true });
+          const profiles = () => page.getByRole('radiogroup', { name: t('The profile new cards start with', 'الملف الذي تبدأ به البطاقات الجديدة'), exact: true });
+          const second = () => profiles().getByRole('radio', { name: t('2 · Location and nearby', '2 · الموقع والقرب'), exact: true });
+          await quality().waitFor(); await quality().getByRole('radio', { name: t('Faster, costs less', 'أسرع وأقل تكلفة'), exact: true }).click(); await second().click();
+          await page.locator('.standard-failure-banner[role=alert]').waitFor(); await layout('settings-partial-before-reopen');
+          const originalCalls = await page.evaluate(() => window.marketingControlCalls); assert(originalCalls.filter((c) => c.action === 'writer.act:writer_switch').length === 1 && originalCalls.filter((c) => c.action === 'writer.act:default_profile').length === 1, 'Partial ACK did not cover both groups.');
+          await open('/m/settings', 'tab=writer'); await second().waitFor();
+          assert(await second().getAttribute('aria-checked') === 'true' && await quality().getByRole('radio', { name: t('Faster, costs less', 'أسرع وأقل تكلفة'), exact: true }).getAttribute('aria-checked') === 'true', 'Partial ACK lost the unfinished choice or acknowledged value after reopening.');
+          await page.waitForTimeout(900); assert(await page.evaluate(() => window.marketingControlCalls.filter((c) => c.action.startsWith('writer.act:')).length) === 0, 'Restored settings auto-saved.'); await layout('settings-partial-reopened');
+          await page.getByRole('button', { name: t('Save pending changes', 'حفظ التغييرات المعلقة'), exact: true }).click();
+          await page.getByRole('button', { name: t('Save pending changes', 'حفظ التغييرات المعلقة'), exact: true }).waitFor({ state: 'hidden' });
+          const remaining = await page.evaluate(() => window.marketingControlCalls.filter((c) => c.action.startsWith('writer.act:'))); assert(remaining.length === 1 && remaining[0].action === 'writer.act:default_profile', 'Reopened Retry repeated acknowledged settings.'); await layout('settings-partial-saved');
+        }
         assert(!errors.length && !external.length, JSON.stringify({ errors, external })); run.errors = errors; run.external = external;
-      } catch (error) { if (dir) { mkdirSync(dir, { recursive: true }); await page.screenshot({ path: join(dir, `${width}-${lang}-FAILED.png`), fullPage: true, animations: 'disabled' }); writeFileSync(join(dir, `${width}-${lang}-FAILED.txt`), await page.locator('body').innerText()); writeFileSync(join(dir, `${width}-${lang}-FAILED-calls.json`), JSON.stringify(await page.evaluate(() => window.marketingControlCalls), null, 2)); } throw error; }
+      } catch (error) { if (dir) { mkdirSync(dir, { recursive: true }); await page.screenshot({ path: join(dir, `${width}-${lang}-FAILED.png`), fullPage: true, animations: 'disabled' }); writeFileSync(join(dir, `${width}-${lang}-FAILED.txt`), await page.locator('body').innerText()); writeFileSync(join(dir, `${width}-${lang}-FAILED-calls.json`), JSON.stringify(await page.evaluate(() => window.marketingControlCalls), null, 2)); writeFileSync(join(dir, `${width}-${lang}-FAILED-focus.json`), JSON.stringify(await page.evaluate(() => ({ active: document.activeElement?.outerHTML, filters: [...document.querySelectorAll('button[aria-label]')].filter((node) => /Filter|فلتر/.test(node.getAttribute('aria-label'))).map((node) => ({ label: node.getAttribute('aria-label'), connected: node.isConnected, disabled: node.disabled, inert: !!node.closest('[inert]'), visible: node.getBoundingClientRect().width > 0 })) })), null, 2)); } throw error; }
       finally { await page.close(); }
     }
     console.log(`${evidence.diagnostic ? 'DIAGNOSTIC only, not acceptance:' : 'Marketing controls PASS:'} ${evidence.runs.length} layouts, ${evidence.runs.reduce((sum, run) => sum + run.scenarios.length, 0)} states.`);

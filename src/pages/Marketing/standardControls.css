@@ -142,3 +142,10 @@
 .marketing-post-spec span, .marketing-post-spec p, .marketing-post-spec div { font-size: var(--standard-text-14); color: var(--standard-earth); line-height: var(--standard-line-interface); }
 .marketing-post-spec .standard-choice-buttons__choice { color: var(--standard-shade); }
 .marketing-post-spec .standard-tick span { font-size: var(--standard-text-16); color: var(--standard-shade); }
+
+/* Paired Brand labels need the whole phone line, including long Arabic rule names. */
+@media (max-width: 767px) {
+  .app-marketing .sec-pair { align-items: flex-start; }
+  .app-marketing .sec-pair > .standard-field,
+  .app-marketing .sec-pair > .app-check { flex: 1 0 100%; }
+}

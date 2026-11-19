@@ -361,3 +361,20 @@
 .app-marketing .app-camp .app-meta-name { min-height: var(--standard-tap-computer); }
 .app-marketing .app-camp .app-meta-muted { font-size: var(--standard-text-14); color: var(--standard-earth); }
 @media (max-width: 767px) { .app-marketing .app-camp .app-meta-name { min-height: var(--standard-tap-phone); } }
+
+/* Phone cards keep identity and key numbers readable; all original metrics expand below. */
+.marketing-campaign-cards { display: grid; gap: var(--standard-space-16); min-width: 0; }
+.marketing-campaign-card { display: flex; flex-direction: column; align-items: stretch; gap: var(--standard-space-12); min-width: 0; overflow-wrap: anywhere; }
+.marketing-campaign-card .app-meta-name { text-align: start; white-space: normal; min-width: 0; }
+.marketing-campaign-card .app-meta-name strong { white-space: normal; overflow-wrap: anywhere; }
+.marketing-campaign-card__identity { display: flex; align-items: start; gap: var(--standard-space-12); min-width: 0; }
+.marketing-campaign-card__identity > :first-child { flex-shrink: 0; }
+.marketing-campaign-card__identity > div:last-child { display: flex; flex-direction: column; align-items: stretch; gap: var(--standard-space-8); flex: 1; min-width: 0; }
+.marketing-campaign-card__numbers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--standard-space-12); margin: 0; }
+.marketing-campaign-card__numbers > div:first-child { grid-column: 1 / -1; }
+.marketing-campaign-card__numbers dt { color: var(--standard-earth); font-size: var(--standard-text-14); }
+.marketing-campaign-card__numbers dd { margin: 0; font-size: var(--standard-text-20); font-weight: var(--standard-weight-bold); }
+.marketing-campaign-controls summary { display: flex; align-items: center; min-height: var(--standard-tap-phone); cursor: pointer; font-weight: var(--standard-weight-medium); }
+.marketing-campaign-controls[open] > div { display: grid; gap: var(--standard-space-8); }
+.marketing-campaign-controls .app-camp-th { display: flex; justify-content: space-between; gap: var(--standard-space-8); }
+.marketing-campaign-controls .app-camp-sort { white-space: normal; text-align: start; }

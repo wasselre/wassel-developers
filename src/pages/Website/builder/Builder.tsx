@@ -66,13 +66,13 @@ function SortRow({ block, selected, isAr, onSelect, onToggle, onCopy, onDelete, 
   })();
   return (
     <li ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={`group flex min-w-0 max-w-full items-center gap-1.5 rounded-xl border px-2 py-2 text-sm bg-white ${selected ? 'border-copper ring-2 ring-copper/20' : 'border-sand/70'} ${isDragging ? 'shadow-lg z-10 relative' : ''} ${block.hidden ? 'opacity-55' : ''}`}>
+      className={`group grid grid-cols-[44px_minmax(0,1fr)] sm:grid-cols-[40px_minmax(0,1fr)] min-w-0 max-w-full items-center gap-1.5 rounded-xl border px-2 py-2 text-sm bg-white ${selected ? 'border-copper ring-2 ring-copper/20' : 'border-sand/70'} ${isDragging ? 'shadow-lg z-10 relative' : ''} ${block.hidden ? 'opacity-55' : ''}`}>
       <button type="button" className="p-1 min-h-11 min-w-11 sm:min-h-10 sm:min-w-10 inline-flex items-center justify-center text-(--standard-earth) cursor-grab active:cursor-grabbing touch-none" aria-label={t('اسحب لإعادة الترتيب', 'Drag to reorder')} {...attributes} {...listeners}><GripVertical size={15} /></button>
-      <button type="button" onClick={onSelect} className="flex-1 min-w-0 overflow-hidden flex items-center gap-2 text-start">
+      <button type="button" onClick={onSelect} className="flex-1 min-w-0 overflow-hidden flex items-center gap-2 text-start text-base">
         <span className="w-7 h-7 rounded-lg bg-copper/10 text-(--standard-earth) grid place-items-center shrink-0" dangerouslySetInnerHTML={{ __html: siteIcon(spec.icon, 16) }} />
-        <span className="min-w-0"><span className="block font-bold truncate">{isAr ? spec.name.ar : spec.name.en}</span>{title && <span className="block text-sm text-(--standard-earth) truncate">{title}</span>}</span>
+        <span className="min-w-0"><span className="website-builder__section-name block font-bold break-words">{isAr ? spec.name.ar : spec.name.en}</span>{title && <span className="block text-sm text-(--standard-earth) truncate">{title}</span>}</span>
       </button>
-      {!disabled && <span className="flex shrink-0 opacity-60 group-hover:opacity-100">
+      {!disabled && <span className="col-start-2 flex justify-end gap-1 shrink-0 opacity-60 group-hover:opacity-100">
         <button type="button" className="p-1 min-h-11 min-w-11 sm:min-h-10 sm:min-w-10 inline-flex items-center justify-center rounded hover:bg-sand/30" aria-label={block.hidden ? t('إظهار', 'Show') : t('إخفاء', 'Hide')} onClick={onToggle}>{block.hidden ? <EyeOff size={14} /> : <Eye size={14} />}</button>
         <button type="button" className="p-1 min-h-11 min-w-11 sm:min-h-10 sm:min-w-10 inline-flex items-center justify-center rounded hover:bg-sand/30" aria-label={t('نسخ', 'Duplicate')} onClick={onCopy}><Copy size={14} /></button>
         <button type="button" className="p-1 min-h-11 min-w-11 sm:min-h-10 sm:min-w-10 inline-flex items-center justify-center rounded hover:bg-brand-cream text-brand-earth" aria-label={t('حذف', 'Delete')} onClick={onDelete}><Trash2 size={14} /></button>

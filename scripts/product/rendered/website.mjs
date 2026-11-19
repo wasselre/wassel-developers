@@ -116,7 +116,7 @@ async function common(page, label) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); const found = [];
     while (walker.nextNode()) {
       const node = walker.currentNode, el = node.parentElement;
-      if (!node.textContent.trim() || !el || el.closest('svg,iframe,[hidden]') || !el.getBoundingClientRect().height) continue;
+      if (!node.textContent.trim() || !el || el.closest('iframe,[hidden]') || !el.getBoundingClientRect().height) continue;
       const style = getComputedStyle(el);
       if (parseFloat(style.fontSize) < 13.9) found.push({ text: node.textContent.trim().slice(0, 45), size: style.fontSize });
     }
@@ -267,6 +267,27 @@ async function checkPendingDraft(page, width) {
   console.log(`ok ${label}: pending refusals block Back/Publish, and latest edit is acknowledged before departure`);
 }
 
+async function checkChartType(page, width, lang) {
+  const label = `website-chart-type-${width}-${lang}`;
+  await open(page, `lang=${lang}&tab=analytics`);
+  await page.locator('.recharts-cartesian-axis-tick-value').first().waitFor();
+  const ticks = await page.locator('.recharts-cartesian-axis-tick-value').evaluateAll((elements) => elements.map((el) => ({
+    text: el.textContent, size: parseFloat(getComputedStyle(el).fontSize), fill: getComputedStyle(el).fill,
+  })));
+  if (!ticks.length || ticks.some((tick) => tick.size < 14 || tick.fill !== 'rgb(107, 66, 38)')) fail(label, `unreadable chart axes: ${JSON.stringify(ticks)}`);
+  await common(page, label);
+  console.log(`ok ${label}: actual SVG dates/values are14px earth, with readable distinct neutral series`);
+}
+
+async function checkSectionNames(ed, label) {
+  const names = await ed.locator('.website-builder__section-name').evaluateAll((elements) => elements.map((el) => ({
+    text: el.textContent.trim(), width: el.getBoundingClientRect().width, available: el.closest('button').getBoundingClientRect().width,
+    clipped: el.scrollWidth > el.clientWidth + 1 || getComputedStyle(el).textOverflow === 'ellipsis',
+  })));
+  if (names.length < 2) fail(label, 'section-name regression fixture is missing');
+  if (names.some((name) => name.available < 130 || name.clipped)) fail(label, `section names are unreadable: ${JSON.stringify(names)}`);
+}
+
 async function checkBuilderBounds(page, width, lang) {
   const label = `website-builder-bounds-${width}-${lang}`;
   await open(page, `lang=${lang}&tab=pages`);
@@ -280,7 +301,9 @@ async function checkBuilderBounds(page, width, lang) {
       const box = button.getBoundingClientRect(); return box.width && box.height && !button.closest('[hidden]') && (box.left < -0.5 || box.right > innerWidth + 0.5);
     }).map((button) => button.textContent.trim() || button.getAttribute('aria-label')));
     if (clipped.length) fail(label, `${name} clips controls: ${JSON.stringify(clipped)}`);
+    if (name === 'Sections' || name === 'الأقسام') await checkSectionNames(ed, label);
   }
+  if (width >= 1024) await checkSectionNames(ed, label);
   console.log(`ok ${label}: all phone panel controls contained with full touch targets`);
 }
 
@@ -590,12 +613,12 @@ async function main() {
       });
       if (process.argv.includes('--admin-regressions')) {
         if (width === 1280) await checkPendingDraft(page, width);
-        for (const lang of ['en','ar']) await checkBuilderBounds(page, width, lang);
+        for (const lang of ['en','ar']) { await checkBuilderBounds(page, width, lang); await checkChartType(page, width, lang); }
         await checkHeroMedia(page, width);
         await page.close(); continue;
       }
       if (width === 1280) await checkPendingDraft(page, width);
-      for (const lang of ['en','ar']) await checkBuilderBounds(page, width, lang);
+      for (const lang of ['en','ar']) { await checkBuilderBounds(page, width, lang); await checkChartType(page, width, lang); }
       // The builder's three-column workspace is exercised at desktop width; at 390px its panels are tabs (covered by the open/scroll checks).
       if (width === 1280) {
         await checkBuilderDraft(page, width);

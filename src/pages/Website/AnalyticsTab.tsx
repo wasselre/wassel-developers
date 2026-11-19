@@ -42,11 +42,15 @@ export default function AnalyticsTab({ api, isAr }: { api: WebsiteApi; isAr: boo
           [t('طلبات حجز', 'Reservation requests'), data.requests.reservation], [t('نقرات واتساب', 'WhatsApp taps'), data.totals.whatsapp], [t('اتصالات', 'Calls'), data.totals.calls],
         ].map(([label, n]) => <div key={String(label)} className="bg-white border border-sand/60 rounded-2xl p-3"><p className="text-2xl font-bold text-chocolate">{n}</p><p className="text-sm text-(--standard-earth)">{label}</p></div>)}</div>
         <Panel title={t('كل يوم', 'Day by day')}>
-          <div className="h-64" dir="ltr"><ResponsiveContainer width="100%" height="100%"><AreaChart data={data.daily} margin={{ top: 8, right: 8, bottom: 0, left: -20 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#e8d9c0" /><XAxis dataKey="date" tickFormatter={fmtDay} fontSize={11} minTickGap={20} /><YAxis fontSize={11} allowDecimals={false} />
-            <Tooltip labelFormatter={(d) => fmtDay(String(d))} />
-            <Area type="monotone" dataKey="visits" name={t('زيارات', 'Visits')} stroke="#B8734F" fill="#B8734F" fillOpacity={0.18} />
-            <Area type="monotone" dataKey="requests" name={t('طلبات', 'Requests')} stroke="#6b4226" fill="#6b4226" fillOpacity={0.25} />
+          <div className="h-64" dir="ltr"><ResponsiveContainer width="100%" height="100%"><AreaChart data={data.daily} margin={{ top: 8, right: 16, bottom: 8, left: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--standard-border-14)" />
+            <XAxis dataKey="date" tickFormatter={fmtDay} tick={{ fontSize: 14, fontWeight: 500, fill: 'var(--standard-earth)' }} stroke="var(--standard-earth)" minTickGap={28} height={40} />
+            <YAxis tick={{ fontSize: 14, fontWeight: 500, fill: 'var(--standard-earth)' }} stroke="var(--standard-earth)" width={52} allowDecimals={false} />
+            <Tooltip labelFormatter={(d) => fmtDay(String(d))} cursor={{ stroke: 'var(--standard-earth)' }}
+              contentStyle={{ background: 'var(--standard-white)', border: '1px solid var(--standard-border-14)', borderRadius: 12, fontSize: 14, color: 'var(--standard-shade)' }}
+              labelStyle={{ fontSize: 16, color: 'var(--standard-earth)', fontWeight: 700 }} itemStyle={{ color: 'var(--standard-earth)', fontSize: 14 }} />
+            <Area type="monotone" dataKey="visits" name={t('زيارات', 'Visits')} stroke="var(--standard-earth)" fill="var(--standard-sand)" fillOpacity={1} />
+            <Area type="monotone" dataKey="requests" name={t('طلبات', 'Requests')} stroke="var(--standard-shade)" strokeDasharray="4 4" fill="var(--standard-white)" fillOpacity={0.6} />
           </AreaChart></ResponsiveContainer></div>
         </Panel>
         <Panel title={t('من الزيارة إلى الحجز', 'From visit to reservation')} hint={t('ما حدث في المبيعات لمن كتب من الموقع خلال الفترة.', 'What happened in Sales to the people who wrote from the site in this period.')}>

@@ -38,4 +38,3 @@ export const settings: AlertSettings = {
   floor_sar: 200, recipients: ['p1'], pause_ai_on_alarm: true,
   people: [{ id: 'p1', name_ar: 'سارة', name_en: 'Sara' }, { id: 'p2', name_ar: 'فهد', name_en: 'Fahad' }],
 };
-

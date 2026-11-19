@@ -435,6 +435,10 @@ function saveLocalRecordsForModel(modelId: string, rows: AppRecord[]): void {
 // child tries to reference it.
 const pendingWrites = new Map<string, Promise<unknown>>();
 const writeKey = (table: string, id: string): string => `${table}:${id}`;
+// Include the entire user save (also its FK/config wait), and every overlapping save,
+// so permanent removal cannot overtake an earlier edit and authorize identity cleanup too soon.
+const pendingUserSaves = new Map<string, Set<Promise<boolean>>>();
+const userSaveKey = (uid: string | null, generation: number, id: string) => `${uid ?? 'signed-out'}:${generation}:${id}`;
 
 // Error reporter.  Defaults to console-only for any call that happens
 // before the store is created; `initialize()` replaces this with a
@@ -5812,6 +5816,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         return { ok: false, reason: 'last_admin' };
       }
     }
+    const saveKey = userSaveKey(s.authUid, initializeGeneration, user.id);
     let persisted: Promise<boolean> = Promise.resolve(false);
     set((state) => {
       const idx = state.users.findIndex((u) => u.id === user.id);
@@ -5844,6 +5849,13 @@ export const useAppStore = create<AppState>((set, get) => ({
       });
       return { users };
     });
+    const operations = pendingUserSaves.get(saveKey) ?? new Set<Promise<boolean>>();
+    operations.add(persisted); pendingUserSaves.set(saveKey, operations);
+    const settled = () => {
+      operations.delete(persisted);
+      if (operations.size === 0 && pendingUserSaves.get(saveKey) === operations) pendingUserSaves.delete(saveKey);
+    };
+    void persisted.then(settled, settled);
     return { ok: true, persisted };
   },
   deleteUser: (userId: string): StoreMutationResult & { persisted?: Promise<boolean> } => {
@@ -5873,11 +5885,30 @@ export const useAppStore = create<AppState>((set, get) => ({
     };
     if (!supabase) { commit(); return { ok: true, persisted: Promise.resolve(true) }; }
     if (configFromDevice || !canWriteToSupabase()) return { ok: true, persisted: Promise.resolve(false) };
-    const authUid = s.authUid, generation = initializeGeneration;
+    const authUid = s.authUid, actorId = s.currentUserId, generation = initializeGeneration;
+    if (!authUid || !actorId) return { ok: true, persisted: Promise.resolve(false) };
+    const stillCurrent = () => generation === initializeGeneration && get().authUid === authUid && get().currentUserId === actorId;
     const persisted = (async () => {
       try {
+        // Wait for all earlier saves, including saves waiting for their profile's FK.
+        // The generic map also covers existing user writes outside saveUser.
+        while (stillCurrent()) {
+          const saves = [...(pendingUserSaves.get(userSaveKey(authUid, generation, userId)) ?? [])];
+          const prior = pendingWrites.get(writeKey('users', userId));
+          const pending = prior ? [...saves, prior] : saves;
+          if (!pending.length) break;
+          await Promise.allSettled(pending);
+        }
+        if (!stillCurrent() || !canWriteToSupabase()) return false;
+        // A queued/replaying upsert could recreate the person after deletion. Keep that
+        // work (including another author’s) and the roster intact until resolved; never replay or queue a delete here.
+        if (loadPendingQueue().some((write) => write.table === 'users'
+          && ((write.row as { id?: string } | undefined)?.id ?? write.rowId) === userId)) return false;
+        const latest = get(), latestTarget = latest.users.find((row) => row.id === userId);
+        if (latestTarget?.is_active && latest.profiles.some((profile) => profile.id === latestTarget.profile_id && profile.is_admin)
+          && !latest.users.some((row) => row.id !== userId && row.is_active && latest.profiles.some((profile) => profile.id === row.profile_id && profile.is_admin))) return false;
         const { data, error } = await supabase.from('users').delete().eq('id', userId).select('id');
-        if (error || !data?.some((row) => row.id === userId) || generation !== initializeGeneration || get().authUid !== authUid) return false;
+        if (error || !data?.some((row) => row.id === userId) || !stillCurrent()) return false;
         commit(); return true;
       } catch { return false; }
     })();

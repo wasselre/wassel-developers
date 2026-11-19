@@ -40,13 +40,14 @@ async function main() {
             h1Count: document.querySelectorAll('main h1').length,
             phoneTask: innerWidth < 768 ? [...document.querySelectorAll('.standard-frame__phone-action .standard-button--main')].filter(visible).map((button) => ({ width: button.getBoundingClientRect().width, height: button.getBoundingClientRect().height })) : [],
             primary: [...scope.querySelectorAll('.standard-button--main')].filter(visible).length,
+            descriptions: [...scope.querySelectorAll('.standard-tick__description')].filter(visible).map((node) => ({ text: node.textContent, width: node.clientWidth, scrollWidth: node.scrollWidth, height: node.clientHeight, scrollHeight: node.scrollHeight })),
             native: scope.querySelectorAll('select,input[type=date],input[type=time],input[type=datetime-local]').length,
             unnamed: [...scope.querySelectorAll('input:not([type=hidden])')].filter(visible).filter((el) => !el.labels?.length && !el.getAttribute('aria-label')).length,
             fonts: [...scope.querySelectorAll('h1,h2,p,label,input,button,td,th')].filter(visible).filter((el) => !getComputedStyle(el).fontFamily.toLowerCase().includes('tajawal')).map((el) => el.textContent.trim().slice(0,40)),
             eastern: /[٠-٩۰-۹]/.test(scope.innerText), raw: /42501|private fixture refusal/.test(scope.innerText) };
         });
         if (evidenceDir) { mkdirSync(evidenceDir, { recursive: true }); await page.screenshot({ path: join(evidenceDir, `${name}-${width}-${lang}.png`), fullPage: result.modals === 0 && result.anchoredPickers === 0, animations: 'disabled' }); }
-        assert(result.overflow <= 1 && result.modals <= 1 && result.anchoredPickers <= 1 && result.dialogs <= result.modals + result.anchoredPickers && !result.tiny.length && result.primary <= 1 && result.h1Count === 1 && result.phoneTask.every((button) => button.width >= width - 33 && button.height >= 48 && button.height <= 52) && !result.native && !result.unnamed && !result.fonts.length && !result.eastern && !result.raw, `${name}/${width}/${lang}: ${JSON.stringify(result)}`);
+        assert(result.overflow <= 1 && result.modals <= 1 && result.anchoredPickers <= 1 && result.dialogs <= result.modals + result.anchoredPickers && !result.tiny.length && result.primary <= 1 && result.h1Count === 1 && result.descriptions.every((description) => description.scrollWidth <= description.width + 1 && description.scrollHeight <= description.height + 1) && result.phoneTask.every((button) => button.width >= width - 33 && button.height >= 48 && button.height <= 52) && !result.native && !result.unnamed && !result.fonts.length && !result.eastern && !result.raw, `${name}/${width}/${lang}: ${JSON.stringify(result)}`);
         run.scenarios.push({ name, ...result });
       };
       const retry = () => page.getByRole('button', { name: lang === 'ar' ? /^إعادة المحاولة$/ : /^(Try again|Retry)$/, exact: true }).first();

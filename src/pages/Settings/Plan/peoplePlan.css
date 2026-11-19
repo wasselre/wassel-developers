@@ -1,0 +1,10 @@
+/* These explanations change what the person is authorizing; show every word. */
+.people-plan-tick {
+  width: 100%;
+}
+.people-plan-tick .standard-tick__description {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}

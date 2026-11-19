@@ -1,3 +1,4 @@
+import './peoplePlan.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Save } from 'lucide-react';
 import { PlanDialog as Modal } from './planShared';
@@ -122,7 +123,7 @@ function SettingsEditor({ api = planApi }: { api?: PlanApi }) {
             {data.people.length > 7 && <div className="mt-3"><PlanButton tone="secondary" onClick={() => setPeopleOpen(true)}>{t('Choose people', 'اختر الأشخاص')}</PlanButton></div>}
           </>}
         </fieldset>
-        <div className="mt-6"><Tick className="w-full [&_.standard-tick__description]:whitespace-normal [&_.standard-tick__description]:overflow-visible" disabled={saveState === 'saving'} checked={pauseAi} onChange={(value) => { setPauseAi(value); changed(); }} label={t('Pause AI work when daily spending reaches the alarm', 'إيقاف عمل الذكاء الاصطناعي عند بلوغ الإنفاق اليومي مبلغ التنبيه')} description={t('People can still do the work themselves. AI work resumes when the day changes or the alarm is changed.', 'يمكن للأشخاص متابعة العمل بأنفسهم. يستأنف الذكاء الاصطناعي العمل في اليوم التالي أو عند تغيير التنبيه.')} /></div>
+        <div className="mt-6"><Tick className="people-plan-tick" disabled={saveState === 'saving'} checked={pauseAi} onChange={(value) => { setPauseAi(value); changed(); }} label={t('Pause AI work when daily spending reaches the alarm', 'إيقاف عمل الذكاء الاصطناعي عند بلوغ الإنفاق اليومي مبلغ التنبيه')} description={t('People can still do the work themselves. AI work resumes when the day changes or the alarm is changed.', 'يمكن للأشخاص متابعة العمل بأنفسهم. يستأنف الذكاء الاصطناعي العمل في اليوم التالي أو عند تغيير التنبيه.')} /></div>
         {narrow && <div aria-hidden style={{ height: 'calc(72px + var(--standard-phone-action-extra, 0px))' }} />}
         <div className={narrow ? 'standard-frame__bottom' : 'mt-6'}><div className={narrow ? 'standard-frame__phone-action' : undefined}>
           <PlanButton busy={saveState === 'saving'} disabled={saveState === 'clean' || saveState === 'saved'} disabledReason={saveState === 'clean' ? t('There are no changes to save.', 'لا توجد تغييرات للحفظ.') : undefined} onClick={() => { setShowValidation(true); void save(); }}>

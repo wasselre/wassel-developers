@@ -1,3 +1,4 @@
+import './Plan/peoplePlan.css';
 import { useEffect, useRef, useState } from 'react';
 import { v4 as uuid } from 'uuid';
 import { useTranslation } from 'react-i18next';
@@ -176,7 +177,7 @@ function UsersEditor({ invitationServices = services, deleteIdentityService = de
     if (!rosterRemoved.current.has(target.id)) {
       const result = deleteUser(target.id);
       if (!result.ok) throw new UserFacingError(t(reasonToKey(result.reason)));
-      if (result.persisted && !await result.persisted) throw new UserFacingError(text('لم يُحذف الشخص. لم تُحذف هوية الدخول؛ أعد المحاولة.', 'The person was not removed. Their login identity was not deleted. Try again.'));
+      if (result.persisted && !await result.persisted) throw new UserFacingError(text('لم يُحذف الشخص ولا هوية الدخول. أكمل حفظ أي تغييرات معلّقة ثم أعد المحاولة.', 'The person and login identity were not removed. Finish any pending saves, then try again.'));
       if (!currentActor()) return;
       rosterRemoved.current.add(target.id);
     }
@@ -238,8 +239,8 @@ function UsersEditor({ invitationServices = services, deleteIdentityService = de
           : <SearchPicker label={text('نوع الحساب', 'Account type')} options={accountOptions} value={effectiveProfile} disabled={saving || saved || Boolean(editing && !owner)} onChange={(profileId) => patch({ profileId })} noRecent />}
         {editing && !owner && <p className="text-sm text-(--standard-earth)">{text('يغيّر مالك النظام نوع الحساب؛ تبقى بيانات الوصول كما هي.', 'A system owner changes the account type; access remains as it is.')}</p>}
         {!profileKnown && <p className="text-base text-(--standard-earth)">{text('نوع الحساب السابق غير متاح. اختر نوعاً متاحاً للحفظ.', 'The previous account type is unavailable. Choose an available type before saving.')}</p>}
-        {!editing && invitationServices.isAuthAvailable() && <Tick className="w-full [&_.standard-tick__description]:whitespace-normal [&_.standard-tick__description]:overflow-visible" label={text('إنشاء رابط دعوة', 'Create invitation link')} description={text('بعد الحفظ يظهر رابط لتنسخه وتشاركه مع الشخص.', 'After saving, a link is ready to copy and share with the person.')} checked={form.sendInvite} onChange={(sendInvite) => patch({ sendInvite })} disabled={saving || saved} />}
-        <Tick className="w-full [&_.standard-tick__description]:whitespace-normal [&_.standard-tick__description]:overflow-visible" label={text('السماح بمعاينة الملفات الشخصية', 'Allow profile preview')} description={text('معاينة واجهة التطبيق بصلاحيات ملف آخر؛ لا تتغير صلاحيات البيانات الفعلية.', 'Preview the interface as another profile; real data access is unchanged.')} checked={form.canPreview} onChange={(canPreview) => patch({ canPreview })} disabled={saving || saved} />
+        {!editing && invitationServices.isAuthAvailable() && <Tick className="people-plan-tick" label={text('إنشاء رابط دعوة', 'Create invitation link')} description={text('بعد الحفظ يظهر رابط لتنسخه وتشاركه مع الشخص.', 'After saving, a link is ready to copy and share with the person.')} checked={form.sendInvite} onChange={(sendInvite) => patch({ sendInvite })} disabled={saving || saved} />}
+        <Tick className="people-plan-tick" label={text('السماح بمعاينة الملفات الشخصية', 'Allow profile preview')} description={text('معاينة واجهة التطبيق بصلاحيات ملف آخر؛ لا تتغير صلاحيات البيانات الفعلية.', 'Preview the interface as another profile; real data access is unchanged.')} checked={form.canPreview} onChange={(canPreview) => patch({ canPreview })} disabled={saving || saved} />
         <p className="text-base text-(--standard-earth)">{text('الأدوار والصلاحيات تُحدد لكل مساحة عمل من تبويب «مساحات العمل».', 'Roles and permissions are set per workspace in the Workspaces tab.')}</p>
       </div>
     </Overlay>

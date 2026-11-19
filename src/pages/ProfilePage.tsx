@@ -14,10 +14,19 @@ import { useAppStore } from '@/stores/appStore';
 import { useAccessStore } from '@/lib/access/useAccess';
 import { loadMyWorkspaceRoles, useSalesView, type MyWorkspaceRole, type SalesViewMode } from '@/lib/access/fieldRep';
 import { normalizeStaffPhone } from '@/lib/users/staffPhone';
-import { useTranslation } from 'react-i18next';
-import Button from '@/components/ui/Button';
+import { Button } from '@/components/ui/standard/Button';
+import { TextField, PhoneField } from '@/components/ui/standard/Field';
+import { PageTop } from '@/components/ui/standard/PageTop';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { LoadingShapes, NoAccessState } from '@/components/ui/standard/States';
+import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import NotificationSettings from '@/components/NotificationSettings';
-import { Loader2, ShieldCheck, KeyRound, UserCircle, ShieldAlert } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
+import './auth/account.css';
+import { authFailureMessage } from './auth/messages';
 import {
   updatePassword,
   listMfaFactors,
@@ -29,10 +38,10 @@ import {
 } from '@/lib/auth';
 
 export default function ProfilePage() {
-  const { t } = useTranslation();
   const navigate = useNavigate();
-  const { language, addToast, currentUserId, users, profiles, roles, saveUser } = useAppStore();
+  const { language, currentUserId, users, profiles, roles, saveUser } = useAppStore();
   const isAr = language === 'ar';
+  const narrow = useNarrowScreen();
 
   const me = users.find((u) => u.id === currentUserId) ?? null;
   const myProfile = me ? profiles.find((p) => p.id === me.profile_id) ?? null : null;
@@ -50,15 +59,23 @@ export default function ProfilePage() {
   }, [currentUserId]);
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const [savingName, setSavingName] = useState(false);
+  const [nameSaved, setNameSaved] = useState(false);
+  const [nameAttempt, setNameAttempt] = useState(0);
+  const [nameError, setNameError] = useState<string | null>(null);
 
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [pwError, setPwError] = useState<string | null>(null);
   const [savingPw, setSavingPw] = useState(false);
+  const [passwordSaved, setPasswordSaved] = useState(false);
+  const [passwordAttempt, setPasswordAttempt] = useState(0);
+  const [pendingFactor, setPendingFactor] = useState<MfaFactor | null>(null);
 
   const [factors, setFactors] = useState<MfaFactor[]>([]);
   const [aal, setAal] = useState<'aal1' | 'aal2' | null>(null);
   const [mfaLoading, setMfaLoading] = useState(true);
+  const [mfaError, setMfaError] = useState(false);
+  const [mfaAttempt, setMfaAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -69,25 +86,26 @@ export default function ProfilePage() {
         }
         return;
       }
-      const [aalResult, factorsResult] = await Promise.all([
-        getCurrentAal(),
-        listMfaFactors(),
-      ]);
-      if (cancelled) return;
-      setAal((aalResult.currentLevel as 'aal1' | 'aal2' | null) ?? null);
-      setFactors(factorsResult.factors);
-      setMfaLoading(false);
+      setMfaLoading(true);
+      setMfaError(false);
+      try {
+        const [aalResult, factorsResult] = await Promise.all([getCurrentAal(), listMfaFactors()]);
+        if (aalResult.error || factorsResult.error) throw new Error('Verification methods unavailable');
+        if (cancelled) return;
+        setAal((aalResult.currentLevel as 'aal1' | 'aal2' | null) ?? null);
+        setFactors(factorsResult.factors);
+      } catch {
+        if (!cancelled) setMfaError(true);
+      } finally { if (!cancelled) setMfaLoading(false); }
     })();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [mfaAttempt]);
 
   if (!me) {
     return (
-      <div className="text-center py-20 text-charcoal/40">
-        <p>{isAr ? 'لم يتم التعرف على المستخدم.' : 'User not recognized.'}</p>
-      </div>
+      <NoAccessState message={isAr ? 'تعذّر التعرف على حسابك. سجّل الدخول مرة أخرى أو تواصل مع مدير النظام.' : 'Your account could not be identified. Sign in again or contact your administrator.'} />
     );
   }
 
@@ -95,16 +113,20 @@ export default function ProfilePage() {
     me.role_assignments.some((ra) => ra.role_id === r.id),
   );
 
-  const handleNameSave = (e: FormEvent) => {
+  const handleNameSave = async (e: FormEvent) => {
     e.preventDefault();
     if (savingName) return;
+    setNameAttempt((n) => n + 1);
     const ph = normalizeStaffPhone(phone);
     if (!ph.ok) {
       setPhoneError(isAr ? ph.reason_ar : ph.reason_en);
       return;
     }
     setPhoneError(null);
+    setNameError(null);
+    setNameSaved(false);
     setSavingName(true);
+    try {
     const result = saveUser({
       ...me,
       name_ar: nameAr.trim(),
@@ -112,18 +134,22 @@ export default function ProfilePage() {
       phone: ph.value,
       updated_at: new Date().toISOString(),
     });
-    setSavingName(false);
-    if (result.ok) {
+    if (result.ok && (!result.persisted || await result.persisted)) {
       setPhone(ph.value ?? '');
-      addToast(t('toast.saved'), 'success');
+      setNameSaved(true);
     } else {
-      addToast(t('toast.error'), 'error');
+      setNameError(isAr ? 'لم تُحفظ بياناتك. ما أدخلته ما زال هنا؛ حاول مرة أخرى.' : 'Your details were not saved. Your entry is still here; try again.');
     }
+    } catch {
+      setNameError(isAr ? 'لم تُحفظ بياناتك. ما أدخلته ما زال هنا؛ حاول مرة أخرى.' : 'Your details were not saved. Your entry is still here; try again.');
+    } finally { setSavingName(false); }
   };
 
   const handlePasswordSave = async (e: FormEvent) => {
     e.preventDefault();
     setPwError(null);
+    setPasswordAttempt((n) => n + 1);
+    setPasswordSaved(false);
     if (password.length < MIN_PASSWORD_LENGTH) {
       setPwError(
         isAr
@@ -137,240 +163,105 @@ export default function ProfilePage() {
       return;
     }
     setSavingPw(true);
-    const result = await updatePassword(password);
+    const result = await updatePassword(password).catch(() => ({ error: 'Request failed' }));
     setSavingPw(false);
     if (result.error) {
-      setPwError(result.error);
+      setPwError(authFailureMessage(result.error, isAr));
       return;
     }
     setPassword('');
     setConfirm('');
-    addToast(isAr ? 'تم تحديث كلمة المرور' : 'Password updated', 'success');
+    setPasswordSaved(true);
   };
 
   const handleUnenrollFactor = async (factorId: string) => {
-    const confirmed = window.confirm(
-      isAr
-        ? 'إيقاف التحقق بخطوتين لهذا الحساب؟'
-        : 'Turn off two-step verification for this account?',
-    );
-    if (!confirmed) return;
     const { error } = await unenrollMfaFactor(factorId);
     if (error) {
-      addToast(error, 'error');
-      return;
+      throw new UserFacingError(isAr ? 'لم تُحذف طريقة التحقق. حاول مرة أخرى.' : 'The verification method was not removed. Try again.');
     }
-    addToast(isAr ? 'تم الحذف' : 'Removed', 'success');
-    const refreshed = await listMfaFactors();
-    setFactors(refreshed.factors);
+    // Removal is acknowledged. A subsequent list failure must not ask the person to delete it twice.
+    setFactors((current) => current.filter((factor) => factor.id !== factorId));
+    try {
+      const refreshed = await listMfaFactors();
+      if (refreshed.error) setMfaError(true);
+      else setFactors(refreshed.factors);
+    } catch { setMfaError(true); }
   };
 
   return (
-    <div className="max-w-2xl mx-auto space-y-4">
-      <div className="flex items-center gap-3">
-        <UserCircle size={22} className="text-copper" />
-        <h1 className="text-xl font-bold text-chocolate">
-          {isAr ? 'ملفي الشخصي' : 'My Profile'}
-        </h1>
-      </div>
-
-      {/* Identity / read-only */}
-      <div className="card p-4 space-y-2">
-        <div className="text-[10px] uppercase tracking-wider text-charcoal/50 font-bold">
-          {isAr ? 'الهوية' : 'Identity'}
-        </div>
+    <div className="standard-profile" dir={isAr ? 'rtl' : 'ltr'}>
+      <PageTop phone={narrow} title={isAr ? 'ملفي الشخصي' : 'My profile'} />
+      <section className="standard-profile__section">
+        <h2>{isAr ? 'الهوية' : 'Identity'}</h2>
         <Row label={isAr ? 'البريد الإلكتروني' : 'Email'} value={me.email} />
-        <Row
-          label={isAr ? 'الملف' : 'Profile'}
-          value={myProfile ? (isAr ? myProfile.label_ar : myProfile.label_en) : '—'}
-          badge={myProfile?.is_admin ? (isAr ? 'مسؤول' : 'admin') : null}
-        />
-        <Row
-          label={isAr ? 'الأدوار' : 'Roles'}
-          value={
-            [...myRoles.map((r) => (isAr ? r.label_ar : r.label_en)), ...(teamRoles ?? []).map((r) => (isAr ? r.name_ar : r.name_en))]
-              .filter(Boolean).join('، ') || (teamRoles === null ? '…' : '—')
-          }
-        />
-        <Row
-          label={isAr ? 'الحالة' : 'Status'}
-          value={me.is_active ? (isAr ? 'نشط' : 'Active') : (isAr ? 'معطّل' : 'Inactive')}
-        />
-      </div>
-
-      {/* Push notifications — per device, so it lives with the user rather
-          than in admin settings. */}
+        <Row label={isAr ? 'الملف' : 'Profile'} value={myProfile ? (isAr ? myProfile.label_ar : myProfile.label_en) : '—'}
+          badge={myProfile?.is_admin ? (isAr ? 'مسؤول' : 'Administrator') : null} />
+        <Row label={isAr ? 'الأدوار' : 'Roles'} value={[...myRoles.map((r) => isAr ? r.label_ar : r.label_en), ...(teamRoles ?? []).map((r) => isAr ? r.name_ar : r.name_en)].filter(Boolean).join('، ') || (teamRoles === null ? '…' : '—')} />
+        <Row label={isAr ? 'الحالة' : 'Status'} value={me.is_active ? (isAr ? 'نشط' : 'Active') : (isAr ? 'معطّل' : 'Inactive')} />
+      </section>
       <SalesViewSetting isAr={isAr} />
-
       <NotificationSettings />
-
-      {/* Name (editable) */}
-      <div className="card p-4">
-        <div className="text-[10px] uppercase tracking-wider text-charcoal/50 font-bold mb-3">
-          {isAr ? 'الاسم' : 'Name'}
-        </div>
-        <form onSubmit={handleNameSave} className="space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs text-charcoal/60 mb-1 block">
-                {isAr ? 'الاسم بالعربية' : 'Name (Arabic)'}
-              </label>
-              <input
-                type="text"
-                value={nameAr}
-                onChange={(e) => setNameAr(e.target.value)}
-                className="form-input"
-              />
-            </div>
-            <div>
-              <label className="text-xs text-charcoal/60 mb-1 block">
-                {isAr ? 'الاسم بالإنجليزية' : 'Name (English)'}
-              </label>
-              <input
-                type="text"
-                value={nameEn}
-                onChange={(e) => setNameEn(e.target.value)}
-                className="form-input"
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="text-xs text-charcoal/60 mb-1 block">
-                {isAr ? 'رقم الجوال' : 'Mobile number'}
-              </label>
-              <input
-                type="tel"
-                dir="ltr"
-                value={phone}
-                placeholder="05XXXXXXXX"
-                onChange={(e) => { setPhone(e.target.value); setPhoneError(null); }}
-                className="form-input"
-              />
-              {phoneError ? (
-                <p className="mt-1 text-xs text-red-600">{phoneError}</p>
-              ) : (
-                <p className="mt-1 text-xs text-charcoal/50">
-                  {isAr
-                    ? 'يصلك عليه تنبيه واتساب من رقم العمليات عند تغيّر حالة عميلك في بوابات المطورين.'
-                    : 'The operations WhatsApp line alerts you here when a client of yours changes status in a developer portal.'}
-                </p>
-              )}
-            </div>
+      <section className="standard-profile__section">
+        <h2>{isAr ? 'الاسم ورقم الجوال' : 'Name and mobile number'}</h2>
+        <form onSubmit={(event) => { void handleNameSave(event); }} className="standard-account__form">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <TextField label={isAr ? 'الاسم بالعربية' : 'Name (Arabic)'} dir="rtl" value={nameAr} disabled={savingName} onChange={(value) => { setNameAr(value); setNameSaved(false); }} />
+            <TextField label={isAr ? 'الاسم بالإنجليزية' : 'Name (English)'} value={nameEn} disabled={savingName} onChange={(value) => { setNameEn(value); setNameSaved(false); }} />
           </div>
-          <Button
-            type="submit"
-            disabled={savingName || (nameAr === me.name_ar && nameEn === me.name_en && phone === (me.phone ?? ''))}
-          >
-            {savingName && <Loader2 size={14} className="animate-spin" />}
-            {isAr ? 'حفظ' : 'Save'}
-          </Button>
+          <PhoneField label={isAr ? 'رقم الجوال' : 'Mobile number'} value={phone} disabled={savingName} onChange={(value) => { setPhone(value); setPhoneError(null); setNameSaved(false); }} error={phoneError ?? undefined}
+            hint={isAr ? 'يصلك عليه تنبيه العمليات عند تغيّر حالة عميلك في بوابات المطورين.' : 'Operations alerts you here when your client changes status in a developer portal.'} />
+          {nameError && <FailureBanner attempt={nameAttempt} message={nameError} onClose={() => setNameError(null)} />}
+          <Button type="submit" tone="secondary" busy={savingName} result={nameSaved ? 'saved' : undefined} onResultEnd={() => setNameSaved(false)}
+            disabled={!nameError && nameAr === me.name_ar && nameEn === me.name_en && phone === (me.phone ?? '')}>{isAr ? 'حفظ البيانات' : 'Save details'}</Button>
         </form>
-      </div>
-
-      {/* Password */}
-      {isAuthAvailable() && (
-        <div className="card p-4">
-          <div className="text-[10px] uppercase tracking-wider text-charcoal/50 font-bold mb-3 flex items-center gap-1.5">
-            <KeyRound size={11} />
-            {isAr ? 'كلمة المرور' : 'Password'}
-          </div>
-          <form onSubmit={(e) => void handlePasswordSave(e)} className="space-y-3">
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder={isAr ? 'كلمة المرور الجديدة' : 'New password'}
-              className="form-input"
-              autoComplete="new-password"
-            />
-            <input
-              type="password"
-              value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
-              placeholder={isAr ? 'تأكيد كلمة المرور' : 'Confirm password'}
-              className="form-input"
-              autoComplete="new-password"
-            />
-            {pwError && <p className="text-sm text-red-600">{pwError}</p>}
-            <Button type="submit" disabled={savingPw || !password}>
-              {savingPw && <Loader2 size={14} className="animate-spin" />}
-              {isAr ? 'تحديث كلمة المرور' : 'Update password'}
-            </Button>
-          </form>
-        </div>
-      )}
-
-      {/* Two-step verification is optional for all accounts. */}
-      {isAuthAvailable() && (
-        <div className="card p-4">
-          <div className="text-[10px] uppercase tracking-wider text-charcoal/50 font-bold mb-3 flex items-center gap-1.5">
-            <ShieldCheck size={11} />
-            {isAr ? 'التحقق بخطوتين' : 'Two-step verification'}
-          </div>
-          {mfaLoading ? (
-            <div className="flex items-center gap-2 text-charcoal/60 text-sm">
-              <Loader2 size={14} className="animate-spin" />
-              <span>{isAr ? 'جاري التحميل…' : 'Loading…'}</span>
-            </div>
-          ) : factors.length === 0 ? (
-            <div className="space-y-2">
-              <p className="text-sm text-charcoal/70">
-                {isAr ? 'تفعيل اختياري لزيادة الأمان.' : 'Optional. Set it up whenever you choose.'}
-              </p>
-              <Button onClick={() => navigate('/auth/mfa-setup')}>
-                {isAr ? 'تفعيل الآن' : 'Set up now'}
-              </Button>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              <div className="text-sm text-charcoal/70 flex items-center gap-2">
-                <ShieldCheck size={14} className="text-green-600" />
-                {isAr
-                  ? `مفعّل (${aal === 'aal2' ? 'تم التحقق في هذه الجلسة' : 'يحتاج تحقق'})`
-                  : `Enabled (${aal === 'aal2' ? 'verified this session' : 'needs verification'})`}
+      </section>
+      {isAuthAvailable() && <section className="standard-profile__section">
+        <h2>{isAr ? 'كلمة المرور' : 'Password'}</h2>
+        <form onSubmit={(e) => void handlePasswordSave(e)} className="standard-account__form">
+          <TextField label={isAr ? 'كلمة المرور الجديدة' : 'New password'} type="password" autoComplete="new-password" dir="ltr" value={password} onChange={setPassword}
+            hint={isAr ? `${MIN_PASSWORD_LENGTH} أحرف على الأقل` : `At least ${MIN_PASSWORD_LENGTH} characters`} disabled={savingPw} />
+          <TextField label={isAr ? 'تأكيد كلمة المرور' : 'Confirm password'} type="password" autoComplete="new-password" dir="ltr" value={confirm} onChange={setConfirm} disabled={savingPw} />
+          {pwError && <FailureBanner attempt={passwordAttempt} message={pwError} onClose={() => setPwError(null)} />}
+          <Button type="submit" tone="secondary" busy={savingPw} disabled={!password} result={passwordSaved ? 'saved' : undefined} onResultEnd={() => setPasswordSaved(false)}>{isAr ? 'تحديث كلمة المرور' : 'Update password'}</Button>
+        </form>
+      </section>}
+      {isAuthAvailable() && <section className="standard-profile__section">
+        <h2>{isAr ? 'التحقق بخطوتين' : 'Two-step verification'}</h2>
+        {mfaLoading ? <LoadingShapes variant="list" rows={1} label={isAr ? 'جارٍ تحميل طرق التحقق' : 'Loading verification methods'} />
+          : mfaError ? <FailureBanner placement="in-place" attempt={mfaAttempt + 1}
+            message={isAr ? 'تعذّر تحميل طرق التحقق. أعد المحاولة.' : 'Could not load verification methods. Try again.'}
+            onRetry={() => setMfaAttempt((n) => n + 1)} />
+          : factors.length === 0 ? <div className="standard-account__form">
+            <p>{isAr ? 'تفعيل اختياري لزيادة الأمان.' : 'Optional. Set it up whenever you choose.'}</p>
+            <Button tone="secondary" onClick={() => navigate('/auth/mfa-setup')}>{isAr ? 'تفعيل التحقق بخطوتين' : 'Set up two-step verification'}</Button>
+          </div> : <div className="standard-account__form">
+            <p><ShieldCheck size={18} aria-hidden className={factors.some((factor) => factor.status === 'verified') ? 'inline text-(--standard-success)' : 'inline text-(--standard-earth)'} /> {!factors.some((factor) => factor.status === 'verified') ? (isAr ? 'لم يكتمل إعداد التحقق.' : 'Verification setup is incomplete.') : aal === 'aal2' ? (isAr ? 'مفعّل وتم التحقق في هذه الجلسة.' : 'Enabled and verified this session.') : (isAr ? 'مفعّل ويحتاج تحققاً لهذه الجلسة.' : 'Enabled; verification is needed for this session.')}</p>
+            {factors.map((factor) => <div key={factor.id} className="standard-profile__factor">
+              <div><strong>{factor.friendly_name || (isAr ? 'تطبيق المصادقة' : 'Authenticator app')}</strong>
+                <p>{factor.status === 'verified' ? (isAr ? 'تم التحقق' : 'Verified') : (isAr ? 'لم يكتمل الإعداد' : 'Setup incomplete')}</p>
               </div>
-              {factors.map((f) => (
-                <div
-                  key={f.id}
-                  className="flex items-center gap-2 text-xs px-2 py-1.5 rounded-sm bg-sand/10 border border-sand/30"
-                >
-                  <span className="font-bold uppercase text-charcoal/60">{f.factor_type}</span>
-                  <span className="flex-1">{f.friendly_name ?? '—'}</span>
-                  <span className={f.status === 'verified' ? 'text-green-700' : 'text-amber-600'}>
-                    {f.status}
-                  </span>
-                  <button
-                    onClick={() => void handleUnenrollFactor(f.id)}
-                    className="text-red-600 hover:underline"
-                  >
-                    {isAr ? 'حذف' : 'Remove'}
-                  </button>
-                </div>
-              ))}
-              {myProfile?.is_admin && aal === 'aal1' && (
-                <div className="flex items-start gap-2 text-xs p-2 rounded-sm bg-amber-50 border border-amber-200 text-amber-800">
-                  <ShieldAlert size={14} className="shrink-0 mt-0.5" />
-                  <span>
-                    {isAr
-                      ? 'الجلسة الحالية لم يتم التحقق منها بعد بـ MFA. سترى صفحة المصادقة عند زيارة أي قسم إداري.'
-                      : 'This session is not yet MFA-verified. You\'ll be prompted when you visit an admin area.'}
-                  </span>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+              <Button tone="secondary" onClick={() => setPendingFactor(factor)}>{isAr ? 'حذف طريقة التحقق' : 'Remove method'}</Button>
+            </div>)}
+            {myProfile?.is_admin && aal === 'aal1' && <p>{isAr ? 'ستُطلب منك المصادقة عند زيارة قسم إداري.' : 'You will be asked to verify when you visit an administrative area.'}</p>}
+          </div>}
+      </section>}
+      <ConfirmAction open={pendingFactor !== null} onClose={() => setPendingFactor(null)}
+        title={isAr ? 'حذف طريقة التحقق' : 'Remove verification method'}
+        consequence={isAr ? 'ستُحذف طريقة التحقق هذه من حسابك، ولن يمكنك استخدامها لتأكيد الدخول. يمكنك إعداد طريقة جديدة لاحقاً.' : 'This verification method will be removed from your account and can no longer verify sign-in. You can set up a new method later.'}
+        actionLabel={isAr ? 'حذف طريقة التحقق' : 'Remove verification method'}
+        typeToConfirm={pendingFactor?.friendly_name || (isAr ? 'تطبيق المصادقة' : 'Authenticator app')}
+        onConfirm={() => pendingFactor ? handleUnenrollFactor(pendingFactor.id) : undefined} />
     </div>
   );
 }
 
 function Row({ label, value, badge }: { label: string; value: string; badge?: string | null }) {
   return (
-    <div className="flex items-center gap-3 text-sm">
-      <span className="text-charcoal/50 w-24 shrink-0">{label}</span>
-      <span className="text-charcoal flex-1">{value}</span>
+    <div className="flex items-center gap-3 text-base">
+      <span className="text-(--standard-earth) w-24 shrink-0">{label}</span>
+      <span className="text-(--standard-shade) flex-1 min-w-0 break-words">{value}</span>
       {badge && (
-        <span className="text-[10px] uppercase font-bold text-copper bg-copper/10 border border-copper/20 px-1.5 py-0.5 rounded-sm">
+        <span className="text-sm font-bold text-(--standard-earth) bg-(--standard-sand) px-3 py-1 rounded-full">
           {badge}
         </span>
       )}
@@ -389,23 +280,11 @@ function SalesViewSetting({ isAr }: { isAr: boolean }) {
     { mode: 'full', ar: 'الكامل: كل أقسام المبيعات', en: 'Full: every Sales section' },
   ];
   return (
-    <div className="card p-4 space-y-3">
-      <div className="text-[10px] uppercase tracking-wider text-charcoal/50 font-bold">
-        {isAr ? 'عرض المبيعات على هذا الجهاز' : 'Sales view on this device'}
-      </div>
-      <p className="text-xs text-charcoal/60">
-        {isAr
-          ? 'التلقائي: المبسّط على الجوال والكامل على الكمبيوتر. يُحفظ اختيارك لهذا الجهاز فقط، ولا يغيّر صلاحياتك.'
-          : 'Automatic: simple on a phone, full on a computer. Your choice is kept for this device only and does not change your access.'}
-      </p>
-      <div className="grid gap-2" role="radiogroup" aria-label={isAr ? 'عرض المبيعات' : 'Sales view'}>
-        {options.map((o) => (
-          <label key={o.mode} className={`flex items-center gap-2.5 rounded-lg border px-3 py-2.5 text-sm cursor-pointer ${view.mode === o.mode ? 'border-copper bg-cream' : 'border-sand/50'}`}>
-            <input type="radio" name="sales-view" checked={view.mode === o.mode} onChange={() => view.setMode(o.mode)} />
-            {isAr ? o.ar : o.en}
-          </label>
-        ))}
-      </div>
-    </div>
+    <section className="standard-profile__section">
+      <h2>{isAr ? 'عرض المبيعات على هذا الجهاز' : 'Sales view on this device'}</h2>
+      <p className="standard-profile__body">{isAr ? 'التلقائي: المبسّط على الجوال والكامل على الكمبيوتر. يُحفظ لهذا الجهاز فقط ولا يغيّر صلاحياتك.' : 'Automatic: simple on a phone, full on a computer. Your choice stays on this device and does not change your access.'}</p>
+      <ChoiceButtons label={isAr ? 'عرض المبيعات' : 'Sales view'} options={options.map((o) => ({ value: o.mode, label: isAr ? o.ar : o.en }))}
+        value={view.mode} onChange={(mode) => view.setMode(mode as SalesViewMode)} />
+    </section>
   );
 }

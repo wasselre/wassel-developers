@@ -2671,11 +2671,11 @@ export interface AppState {
   appendActivityLog: (entry: Omit<ActivityLogEntry, 'id' | 'created_at'> & Partial<Pick<ActivityLogEntry, 'id' | 'created_at'>>) => void;
   /** Page in the most recent N entries from Supabase (typically 500). Used by
    *  the LogsPage on mount so admins can see beyond the in-memory cap of 200. */
-  loadActivityLog: (limit?: number) => Promise<void>;
-  /** Delete a single log entry. */
-  deleteActivityLog: (id: string) => void;
-  /** Clear the entire log (admin-only — UI gates this). */
-  clearActivityLog: () => void;
+  loadActivityLog: (limit?: number) => Promise<boolean>;
+  /** Delete a single log entry only after server acknowledgement; false keeps it visible. */
+  deleteActivityLog: (id: string) => Promise<boolean>;
+  /** Delete only the confirmed loaded ids; preserve failed rows and newer entries. Backend permissions still apply. */
+  clearActivityLog: (ids?: readonly string[]) => Promise<{ deleted: string[]; failed: string[] }>;
 
   // Semantic metrics
   saveMetricDefinition: (metric: MetricDefinition) => void;
@@ -2717,7 +2717,8 @@ export interface AppState {
   setDefaultView: (modelId: string, userId: string, viewId: string | null) => void;
 
   // Users
-  saveUser: (user: User) => StoreMutationResult;
+  /** Existing synchronous validation plus an optional receipt for screens that must await server persistence. */
+  saveUser: (user: User) => StoreMutationResult & { persisted?: Promise<boolean> };
   deleteUser: (userId: string) => StoreMutationResult;
   setCurrentUser: (userId: string | null) => void;
   setPreviewProfile: (profileId: string | null) => void;

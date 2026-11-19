@@ -51,6 +51,12 @@ if (touches('src/components/ui/standard/', 'src/dev/screens/', 'scripts/product/
   'src/pages/Marketing/', 'src/dev/marketingPreview', 'marketing-preview.html',
   // Website and workspace administration keep their rendered journeys on later UI edits too.
   'src/pages/Website/', 'src/pages/Settings/WebsitePage.tsx', 'src/pages/Settings/Workspaces/',
+  // Account/company operational journeys stay mandatory when their actual screens or receipts change.
+  'src/pages/Login.tsx', 'src/pages/auth/', 'src/pages/ProfilePage.tsx', 'src/pages/Setup/',
+  'src/pages/Logs/', 'src/pages/Health/', 'src/components/NotificationSettings',
+  'src/stores/appStore.ts', 'src/types/index.ts', 'src/pages/Settings/CompanyProfilePage.tsx',
+  'src/pages/Settings/AuditLogPage.tsx', 'src/pages/Settings/components/BackToSettings.tsx',
+  'design-standard-account-preview.html', 'design-standard-company-admin-preview.html',
   // Files and Documents screens, the document client and their previews (files.mjs, documents.mjs).
   'src/pages/Files/', 'src/pages/Documents/', 'src/pages/DocumentTemplates/', 'src/lib/documents/',
   'design-standard-files-preview.html', 'design-standard-documents-preview.html')) {

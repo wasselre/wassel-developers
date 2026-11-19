@@ -1,0 +1,35 @@
+.standard-account {
+  min-block-size: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 80px 16px 32px;
+  background: var(--standard-cream);
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+}
+.standard-account__content { inline-size: 100%; max-inline-size: 448px; min-inline-size: 0; }
+.standard-account__heading { display: grid; justify-items: center; gap: 12px; margin-block-end: 24px; text-align: center; }
+.standard-account__heading h1 { font-size: var(--standard-text-28); font-weight: var(--standard-weight-bold); line-height: 1.5; }
+.standard-account__heading p, .standard-account__footer { color: var(--standard-earth); font-size: var(--standard-text-14); line-height: 1.75; }
+.standard-account__card { padding: 24px; border: 1px solid var(--standard-border-14); border-radius: 20px; background: var(--standard-white); }
+.standard-account__form { display: grid; gap: 16px; }
+.standard-account__language { position: absolute; inset-block-start: 16px; inset-inline-end: 16px; }
+.standard-account__footer { margin-block-start: 24px; text-align: center; }
+.standard-account__notice { padding: 12px 16px; border-radius: 12px; background: var(--standard-success-surface); color: var(--standard-success); font-size: 14px; line-height: 1.75; }
+.standard-account__actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }
+.standard-account__qr { display: grid; justify-items: center; gap: 16px; min-inline-size: 0; }
+.standard-account__qr img { max-inline-size: 100%; border: 1px solid var(--standard-border-14); border-radius: 12px; padding: 8px; }
+.standard-account__qr summary { min-block-size: 44px; display: flex; align-items: center; color: var(--standard-earth); cursor: pointer; }
+.standard-account__qr code { display: block; overflow-wrap: anywhere; font-size: 14px; padding: 12px; }
+.standard-profile { max-inline-size: 896px; margin-inline: auto; display: grid; gap: 16px; color: var(--standard-shade); }
+.standard-profile__section { display: grid; gap: 16px; padding: 24px; border: 1px solid var(--standard-border-14); border-radius: 20px; background: var(--standard-white); }
+.standard-profile__section h2 { font-size: 20px; font-weight: 700; }
+.standard-profile__section p { font-size: 14px; line-height: 1.75; color: var(--standard-earth); }
+.standard-profile__factor { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-block-start: 1px solid var(--standard-border-14); padding-block-start: 16px; }
+@media (max-width: 768px) {
+  .standard-account { align-items: start; }
+  .standard-account__card { padding: 20px 16px; }
+}
+
+.standard-account__form > p:not(.standard-account__notice), .standard-profile__section .standard-profile__body { font-size: 18px; line-height: 1.75; }
+.standard-account__qr code { font-family: var(--standard-font-family); }

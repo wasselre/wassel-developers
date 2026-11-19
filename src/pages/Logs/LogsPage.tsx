@@ -9,14 +9,13 @@
  * everything else expands inline in the right-pane detail panel.
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
 import {
   ScrollText,
   RefreshCw,
   Trash2,
-  Search,
   ChevronRight,
   LogIn,
   LogOut,
@@ -28,33 +27,42 @@ import {
   Server,
   Webhook,
   Settings as SettingsIcon,
-  AlertTriangle,
-  CheckCircle2,
-  Info,
-  XCircle,
-  Code2,
   FolderOpen,
 } from 'lucide-react';
 import type { ActivityLogEntry, ActivityLogCategory, ActivityLogStatus } from '@/types';
+import { Button, IconButton } from '@/components/ui/standard/Button';
+import { PageTop } from '@/components/ui/standard/PageTop';
+import { DataList } from '@/components/ui/standard/DataList';
+import { ListControls } from '@/components/ui/standard/ListControls';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { SearchPicker } from '@/components/ui/standard/SearchPicker';
+import { StatusChip } from '@/components/ui/standard/Chips';
+import { LoadingShapes } from '@/components/ui/standard/States';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { UserFacingError } from '@/components/ui/standard/UserFacingError';
+import { useListState } from '@/components/ui/standard/useListState';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { formatFull } from '@/components/ui/standard/dates';
+import { builderPageClosed } from '@/lib/isolation/builders';
 
 type CategoryFilter = 'all' | ActivityLogCategory;
 
 const CATEGORY_META: Record<ActivityLogCategory, { ar: string; en: string; bg: string; fg: string; Icon: typeof ScrollText }> = {
-  auth:     { ar: 'تسجيل الدخول',     en: 'Auth',         bg: 'bg-indigo-50',  fg: 'text-indigo-700',  Icon: LogIn },
-  record:   { ar: 'السجلات',          en: 'Records',      bg: 'bg-emerald-50', fg: 'text-emerald-700', Icon: FilePlus },
-  workflow: { ar: 'سير العمل',        en: 'Workflows',    bg: 'bg-amber-50',   fg: 'text-amber-700',   Icon: Zap },
-  ai_agent: { ar: 'وكيل الذكاء',      en: 'AI Agent',     bg: 'bg-purple-50',  fg: 'text-purple-700',  Icon: Bot },
-  api:      { ar: 'واجهات API',       en: 'API',          bg: 'bg-sky-50',     fg: 'text-sky-700',     Icon: Server },
-  webhook:  { ar: 'Webhooks',         en: 'Webhooks',     bg: 'bg-rose-50',    fg: 'text-rose-700',    Icon: Webhook },
-  system:   { ar: 'النظام',           en: 'System',       bg: 'bg-charcoal/5', fg: 'text-charcoal/70', Icon: SettingsIcon },
-  file:     { ar: 'الملفات',          en: 'Files',        bg: 'bg-copper/10',  fg: 'text-copper',      Icon: FolderOpen },
+  auth:     { ar: 'تسجيل الدخول',     en: 'Auth',         bg: 'bg-(--standard-sand)',  fg: 'text-(--standard-earth)',  Icon: LogIn },
+  record:   { ar: 'السجلات',          en: 'Records',      bg: 'bg-(--standard-sand)', fg: 'text-(--standard-earth)', Icon: FilePlus },
+  workflow: { ar: 'سير العمل',        en: 'Workflows',    bg: 'bg-(--standard-sand)',   fg: 'text-(--standard-earth)',   Icon: Zap },
+  ai_agent: { ar: 'وكيل الذكاء',      en: 'AI Agent',     bg: 'bg-(--standard-sand)',  fg: 'text-(--standard-earth)',  Icon: Bot },
+  api:      { ar: 'واجهات API',       en: 'API',          bg: 'bg-(--standard-sand)',     fg: 'text-(--standard-earth)',     Icon: Server },
+  webhook:  { ar: 'Webhooks',         en: 'Webhooks',     bg: 'bg-(--standard-sand)',    fg: 'text-(--standard-earth)',    Icon: Webhook },
+  system:   { ar: 'النظام',           en: 'System',       bg: 'bg-(--standard-sand)', fg: 'text-(--standard-earth)', Icon: SettingsIcon },
+  file:     { ar: 'الملفات',          en: 'Files',        bg: 'bg-(--standard-sand)',  fg: 'text-(--standard-earth)',      Icon: FolderOpen },
 };
 
-const STATUS_META: Record<ActivityLogStatus, { dot: string; fg: string; ar: string; en: string; Icon: typeof CheckCircle2 }> = {
-  success: { dot: 'bg-emerald-500', fg: 'text-emerald-700', ar: 'نجح',   en: 'Success', Icon: CheckCircle2 },
-  error:   { dot: 'bg-red-500',     fg: 'text-red-700',     ar: 'خطأ',   en: 'Error',   Icon: XCircle },
-  warning: { dot: 'bg-amber-500',   fg: 'text-amber-700',   ar: 'تحذير', en: 'Warning', Icon: AlertTriangle },
-  info:    { dot: 'bg-charcoal/40', fg: 'text-charcoal/60', ar: 'معلومة', en: 'Info',   Icon: Info },
+const STATUS_META: Record<ActivityLogStatus, { ar: string; en: string }> = {
+  success: { ar: 'نجح', en: 'Success' }, error: { ar: 'خطأ', en: 'Error' },
+  warning: { ar: 'تحذير', en: 'Warning' }, info: { ar: 'معلومة', en: 'Info' },
 };
 
 function eventIcon(entry: ActivityLogEntry) {
@@ -70,31 +78,41 @@ function eventIcon(entry: ActivityLogEntry) {
 
 export default function LogsPage() {
   const navigate = useNavigate();
-  const { activityLog, users, models, language, loadActivityLog, deleteActivityLog, clearActivityLog, addToast } = useAppStore();
+  const { activityLog, users, models, language, loadActivityLog, clearActivityLog } = useAppStore();
   const isAr = language === 'ar';
+  const narrow = useNarrowScreen();
 
-  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | ActivityLogStatus>('all');
-  const [userFilter, setUserFilter] = useState<string>('all');
-  const [modelFilter, setModelFilter] = useState<string>('all');
-  const [search, setSearch] = useState('');
+  const list = useListState('logs', { extras: ['category', 'status', 'user', 'model'], pageSize: 50 });
+  const categoryFilter: CategoryFilter = Object.prototype.hasOwnProperty.call(CATEGORY_META, list.extras.category ?? '') ? list.extras.category as ActivityLogCategory : 'all';
+  const statusFilter = Object.prototype.hasOwnProperty.call(STATUS_META, list.extras.status ?? '') ? list.extras.status as ActivityLogStatus : 'all';
+  const userFilter = list.extras.user || 'all';
+  const modelFilter = list.extras.model || 'all';
+  const search = list.search;
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
+  const [refreshing, setRefreshing] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [showDetail, setShowDetail] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<{ ids: string[]; entry?: ActivityLogEntry } | null>(null);
 
   // Reload from Supabase on mount so the admin sees the most recent 500
   // entries even if the in-memory cap (200) was reached during the session.
-  useEffect(() => {
-    void loadActivityLog(500);
-  }, [loadActivityLog]);
-
-  const onRefresh = async () => {
+  const onRefresh = useCallback(async () => {
     setRefreshing(true);
+    setLoadFailed(false);
+    setAttempt((value) => value + 1);
     try {
-      await loadActivityLog(500);
+      const ok = await loadActivityLog(500);
+      setLoadFailed(!ok);
+      return ok;
+    } catch {
+      setLoadFailed(true);
+      return false;
     } finally {
       setRefreshing(false);
     }
-  };
+  }, [loadActivityLog]);
+  useEffect(() => { void onRefresh(); }, [onRefresh]);
 
   const filtered = useMemo(() => {
     return activityLog.filter((e) => {
@@ -153,250 +171,85 @@ export default function LogsPage() {
     return fallbackEmail ?? (isAr ? 'مستخدم محذوف' : 'Deleted user');
   };
 
-  const onClearAll = () => {
-    if (!activityLog.length) return;
-    const msg = isAr
-      ? 'حذف جميع سجلات النشاط المعروضة؟ السجلات الأقدم في Supabase تبقى.'
-      : 'Delete all visible activity log entries? Older Supabase rows remain.';
-    if (!confirm(msg)) return;
-    clearActivityLog();
-    addToast(isAr ? 'تم الحذف' : 'Deleted', 'success');
-  };
-
-  const onDeleteSelected = () => {
-    if (!selected) return;
-    deleteActivityLog(selected.id);
-    setSelectedId(null);
-  };
+  const clearLabel = isAr ? 'سجل النشاط' : 'Activity log';
+  const deleteDialog = <ConfirmAction open={pendingDelete !== null} onClose={() => setPendingDelete(null)}
+    title={pendingDelete?.entry ? (isAr ? 'حذف سجل النشاط' : 'Delete activity entry') : (isAr ? 'حذف السجلات المحمّلة' : 'Delete loaded entries')}
+    consequence={pendingDelete?.entry
+      ? (isAr ? 'سيُحذف هذا السجل نهائياً. لا يمكن التراجع عن الحذف.' : 'This entry will be permanently deleted. This cannot be undone.')
+      : (isAr ? `سيُحذف ${pendingDelete?.ids.length ?? 0} سجلاً محمّلاً، بما فيها السجلات المخفية بالفلاتر. تبقى السجلات الأقدم غير المحمّلة. لا يمكن التراجع عن الحذف.` : `This deletes ${pendingDelete?.ids.length ?? 0} loaded entries, including entries hidden by filters. Older entries that were not loaded remain. This cannot be undone.`)}
+    actionLabel={isAr ? 'حذف السجلات المحددة' : 'Delete confirmed entries'}
+    typeToConfirm={pendingDelete?.entry ? (isAr ? pendingDelete.entry.summary_ar : pendingDelete.entry.summary_en) || pendingDelete.entry.event_type : clearLabel}
+    onConfirm={async () => {
+      if (!pendingDelete) return;
+      const result = await clearActivityLog(pendingDelete.ids);
+      if (result.failed.length) {
+        setPendingDelete({ ...pendingDelete, ids: result.failed });
+        throw new UserFacingError(isAr ? `لم يُحذف ${result.failed.length} من السجلات؛ ما زالت هنا. أعد المحاولة لحذفها فقط.` : `${result.failed.length} entries were not deleted and remain here. Retry deletes only those entries.`);
+      }
+      setPendingDelete(null); setShowDetail(false); setSelectedId(null);
+    }} />;
+  const details = selected && <LogDetail entry={selected} isAr={isAr} userLabel={userLabel(selected.actor_user_id, selected.actor_email)}
+    onDelete={() => setPendingDelete({ ids: [selected.id], entry: selected })}
+    onWorkflowRunOpen={(runId) => navigate(`/workflow/logs/${runId}`)} />;
+  const extraFilters = [
+    ...(statusFilter !== 'all' ? [{ key: 'status', label: isAr ? STATUS_META[statusFilter].ar : STATUS_META[statusFilter].en, onRemove: () => list.setExtra('status', '') }] : []),
+    ...(userFilter !== 'all' ? [{ key: 'user', label: userLabel(userFilter === '__system__' ? null : userFilter), onRemove: () => list.setExtra('user', '') }] : []),
+    ...(modelFilter !== 'all' ? [{ key: 'model', label: (isAr ? models.find((model) => model.id === modelFilter)?.label_ar : models.find((model) => model.id === modelFilter)?.label_en) || (isAr ? 'النموذج المختار' : 'Selected model'), onRemove: () => list.setExtra('model', '') }] : []),
+  ];
 
   return (
-    <div className="logs-page">
-      {/* Header */}
-      <div className="flex items-center justify-between mb-5">
-        <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-charcoal/5 flex items-center justify-center">
-            <ScrollText size={22} className="text-charcoal/60" />
+    <div className="logs-page max-w-7xl mx-auto space-y-4 min-w-0" dir={isAr ? 'rtl' : 'ltr'}>
+      <PageTop title={isAr ? 'سجل النشاط' : 'Activity log'} count={filtered.length} phone={narrow}
+        subtitle={isAr ? 'سجلات الدخول والتغييرات وأعمال النظام، حسب صلاحياتك.' : 'Sign-ins, changes and system activity available to your role.'} />
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <IconButton label={isAr ? 'تحديث' : 'Refresh'} icon={<RefreshCw aria-hidden size={18} />} disabled={refreshing} onClick={() => { void onRefresh(); }} />
+        <Button tone="secondary" disabled={!activityLog.length || refreshing} icon={<Trash2 aria-hidden size={18} />}
+          onClick={() => setPendingDelete({ ids: activityLog.map((entry) => entry.id) })}>{isAr ? 'حذف السجلات المحمّلة' : 'Delete loaded entries'}</Button>
+      </div>
+      <ListControls views={[{ key: 'all', label: isAr ? 'الكل' : 'All', count: stats.total }, ...Object.entries(CATEGORY_META).map(([key, meta]) => ({ key, label: isAr ? meta.ar : meta.en, count: stats[key as ActivityLogCategory] }))]}
+        activeView={categoryFilter} onViewChange={(value) => list.setExtra('category', value === 'all' ? '' : value)}
+        search={search} onSearchChange={list.setSearch} searchLabel={isAr ? 'بحث في سجل النشاط' : 'Search activity log'}
+        quickFilters={[]} activeFilters={[]} onActiveFiltersChange={() => undefined} extraFilters={extraFilters}
+        resultCount={filtered.length} onClearFilters={list.clear}
+        moreFilters={<div className="grid gap-4">
+          <LogPick label={isAr ? 'الحالة' : 'Status'} value={statusFilter} onChange={(value) => list.setExtra('status', value === 'all' ? '' : value)}
+            options={[{ value: 'all', label: isAr ? 'كل الحالات' : 'All statuses' }, ...Object.entries(STATUS_META).map(([value, meta]) => ({ value, label: isAr ? meta.ar : meta.en }))]} />
+          <LogPick label={isAr ? 'المستخدم' : 'User'} value={userFilter} onChange={(value) => list.setExtra('user', value === 'all' ? '' : value)}
+            options={[{ value: 'all', label: isAr ? 'كل المستخدمين' : 'All users' }, { value: '__system__', label: isAr ? 'النظام' : 'System / unattributed' }, ...users.map((user) => ({ value: user.id, label: isAr ? user.name_ar : user.name_en }))]} />
+          <LogPick label={isAr ? 'النموذج' : 'Model'} value={modelFilter} onChange={(value) => list.setExtra('model', value === 'all' ? '' : value)}
+            options={[{ value: 'all', label: isAr ? 'كل النماذج' : 'All models' }, ...models.map((model) => ({ value: model.id, label: isAr ? model.label_ar : model.label_en }))]} />
+        </div>} />
+      {loadFailed && <FailureBanner placement="in-place" attempt={attempt} message={isAr ? 'تعذّر تحميل سجل النشاط. تبقى البيانات المحمّلة سابقاً؛ أعد المحاولة.' : 'Could not load activity. Previously loaded entries are kept; try again.'}
+        onRetry={async () => { if (!await onRefresh()) throw new UserFacingError(isAr ? 'لم يكتمل تحميل السجل. أعد المحاولة.' : 'Activity did not load. Try again.'); }} />}
+      {refreshing && activityLog.length === 0 ? <LoadingShapes variant="list" rows={5} label={isAr ? 'جارٍ تحميل سجل النشاط' : 'Loading activity log'} />
+        : (!loadFailed || activityLog.length > 0) && <div className={`grid gap-4 min-w-0 ${!narrow && selected ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]' : ''}`}>
+          <div className="min-w-0" aria-busy={refreshing}>
+            <DataList rows={filtered.map((entry) => ({ ...entry }))} pageSize={50} total={filtered.length} limit={list.limit} onLimitChange={list.setLimit} resetKey={list.resetKey}
+              selectedKeys={selectedId ? [selectedId] : []} sort={list.sort} onSortChange={list.setSort}
+              onOpen={(entry) => { setSelectedId(entry.id); setShowDetail(narrow); }}
+              empty={{ text: isAr ? 'ستظهر سجلات النشاط هنا تلقائياً عند حدوثها.' : 'Activity entries will appear here as they happen.' }} filtered={list.filtered || categoryFilter !== 'all'}
+              columns={[
+                { key: 'summary', label: isAr ? 'النشاط' : 'Activity', kind: 'text', primary: true, phone: 'title', value: (entry) => isAr ? entry.summary_ar : entry.summary_en },
+                { key: 'category', label: isAr ? 'النوع' : 'Category', kind: 'text', phone: 'fact', render: (entry) => isAr ? CATEGORY_META[entry.category].ar : CATEGORY_META[entry.category].en },
+                { key: 'actor_user_id', label: isAr ? 'المستخدم' : 'User', kind: 'text', phone: 'fact', render: (entry) => userLabel(entry.actor_user_id, entry.actor_email) },
+                { key: 'created_at', label: isAr ? 'متى' : 'When', kind: 'date', phone: 'fact', render: (entry) => formatFull(new Date(entry.created_at), new Date(), isAr ? 'ar' : 'en') },
+                { key: 'status', label: isAr ? 'الحالة' : 'Status', kind: 'status', phone: 'chip', value: (entry) => entry.status ? { label: isAr ? STATUS_META[entry.status].ar : STATUS_META[entry.status].en, tone: entry.status === 'success' ? 'success' : entry.status === 'error' ? 'danger' : 'quiet' } : null },
+              ]} />
           </div>
-          <div>
-            <h1 className="text-xl font-bold text-chocolate">
-              {isAr ? 'سجل النشاط' : 'Activity Log'}
-            </h1>
-            <p className="text-xs text-charcoal/40">
-              {isAr
-                ? 'كل ما يحدث في التطبيق — تسجيل الدخول، السجلات، سير العمل، وكيل الذكاء، API، Webhooks'
-                : 'Everything happening in the app — sign-ins, records, workflows, AI agent, APIs, webhooks'}
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={onRefresh}
-            className="p-2.5 rounded-xl hover:bg-cream text-charcoal/40 hover:text-charcoal disabled:opacity-40"
-            title={isAr ? 'تحديث' : 'Refresh'}
-            disabled={refreshing}
-          >
-            <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} />
-          </button>
-          <button
-            onClick={onClearAll}
-            disabled={!activityLog.length}
-            className="pill border-red-200 text-red-600 hover:bg-red-50 disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            <Trash2 size={14} />
-            {isAr ? 'مسح الكل' : 'Clear all'}
-          </button>
-        </div>
-      </div>
-
-      {/* Stats strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 mb-4">
-        <CategoryStat label={isAr ? 'الإجمالي' : 'Total'} value={stats.total} bg="bg-charcoal/5" fg="text-charcoal" Icon={ScrollText} onClick={() => setCategoryFilter('all')} active={categoryFilter === 'all'} />
-        {(Object.keys(CATEGORY_META) as ActivityLogCategory[]).map((cat) => {
-          const meta = CATEGORY_META[cat];
-          return (
-            <CategoryStat
-              key={cat}
-              label={isAr ? meta.ar : meta.en}
-              value={stats[cat]}
-              bg={meta.bg}
-              fg={meta.fg}
-              Icon={meta.Icon}
-              onClick={() => setCategoryFilter(cat)}
-              active={categoryFilter === cat}
-            />
-          );
-        })}
-      </div>
-
-      {/* Filters */}
-      <div className="card p-3 mb-4 flex flex-wrap items-center gap-2">
-        <div className="flex items-center gap-2 flex-1 min-w-[220px]">
-          <Search size={14} className="text-charcoal/30" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={isAr ? 'بحث (ملخص، مستخدم، تفاصيل...)' : 'Search (summary, user, details...)'}
-            className="form-input text-sm flex-1 border-0 focus:ring-0"
-          />
-        </div>
-
-        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as 'all' | ActivityLogStatus)} className="form-input text-sm">
-          <option value="all">{isAr ? 'كل الحالات' : 'All statuses'}</option>
-          {(Object.keys(STATUS_META) as ActivityLogStatus[]).map((s) => (
-            <option key={s} value={s}>{isAr ? STATUS_META[s].ar : STATUS_META[s].en}</option>
-          ))}
-        </select>
-
-        <select value={userFilter} onChange={(e) => setUserFilter(e.target.value)} className="form-input text-sm">
-          <option value="all">{isAr ? 'كل المستخدمين' : 'All users'}</option>
-          <option value="__system__">{isAr ? 'النظام' : 'System / unattributed'}</option>
-          {users.map((u) => (
-            <option key={u.id} value={u.id}>{isAr ? u.name_ar : u.name_en}</option>
-          ))}
-        </select>
-
-        <select value={modelFilter} onChange={(e) => setModelFilter(e.target.value)} className="form-input text-sm">
-          <option value="all">{isAr ? 'كل النماذج' : 'All models'}</option>
-          {models.map((m) => (
-            <option key={m.id} value={m.id}>{isAr ? m.label_ar : m.label_en}</option>
-          ))}
-        </select>
-      </div>
-
-      {/* Two-pane: timeline list + detail panel */}
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_1.2fr] gap-4">
-        {/* List */}
-        <div className="card p-2 max-h-[calc(100vh-280px)] overflow-y-auto">
-          {activityLog.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-20 text-charcoal/30">
-              <ScrollText size={48} className="mb-4" />
-              <p className="text-lg font-bold">{isAr ? 'لا توجد سجلات بعد' : 'No activity yet'}</p>
-              <p className="text-sm">{isAr ? 'ستظهر السجلات هنا تلقائياً.' : 'Activity will appear here automatically.'}</p>
-            </div>
-          ) : filtered.length === 0 ? (
-            <div className="p-8 text-center text-charcoal/40 text-sm">
-              {isAr ? 'لا نتائج مطابقة للفلاتر الحالية' : 'No entries match the current filters'}
-            </div>
-          ) : (
-            <div className="space-y-1">
-              {filtered.map((entry) => (
-                <LogRow
-                  key={entry.id}
-                  entry={entry}
-                  isAr={isAr}
-                  selected={entry.id === selectedId}
-                  onClick={() => setSelectedId(entry.id)}
-                  userLabel={userLabel(entry.actor_user_id, entry.actor_email)}
-                />
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Detail panel */}
-        <div className="card p-4 max-h-[calc(100vh-280px)] overflow-y-auto">
-          {selected ? (
-            <LogDetail
-              entry={selected}
-              isAr={isAr}
-              userLabel={userLabel(selected.actor_user_id, selected.actor_email)}
-              onDelete={onDeleteSelected}
-              onWorkflowRunOpen={(runId) => navigate(`/workflow/logs/${runId}`)}
-            />
-          ) : (
-            <div className="flex flex-col items-center justify-center py-20 text-charcoal/30">
-              <Code2 size={40} className="mb-3" />
-              <p className="text-sm">{isAr ? 'اختر إدخالاً من القائمة لعرض التفاصيل.' : 'Pick an entry from the list to see details.'}</p>
-            </div>
-          )}
-        </div>
-      </div>
+          {!narrow && selected && <aside className="min-w-0 rounded-2xl border border-(--standard-border-14) bg-white p-4">{details}</aside>}
+        </div>}
+      {narrow && <Overlay open={showDetail && !!selected} onClose={() => setShowDetail(false)} title={isAr ? 'تفاصيل النشاط' : 'Activity details'} phonePresentation="sheet">
+        {details}{deleteDialog}
+      </Overlay>}
+      {(!narrow || !showDetail) && deleteDialog}
     </div>
   );
 }
 
-function CategoryStat({
-  label, value, bg, fg, Icon, active, onClick,
-}: {
-  label: string;
-  value: number;
-  bg: string;
-  fg: string;
-  Icon: typeof ScrollText;
-  active: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className={`card p-3 text-start transition-all ${active ? 'ring-2 ring-copper border-copper' : 'hover:border-copper/30'}`}
-    >
-      <div className="flex items-center gap-2 mb-1">
-        <div className={`w-7 h-7 rounded-lg flex items-center justify-center ${bg}`}>
-          <Icon size={14} className={fg} />
-        </div>
-        <div className="text-xs font-bold text-charcoal/60 truncate">{label}</div>
-      </div>
-      <div className="text-xl font-bold text-charcoal">{value}</div>
-    </button>
-  );
-}
-
-function LogRow({
-  entry, isAr, selected, onClick, userLabel,
-}: {
-  entry: ActivityLogEntry;
-  isAr: boolean;
-  selected: boolean;
-  onClick: () => void;
-  userLabel: string;
-}) {
-  const meta = CATEGORY_META[entry.category];
-  const Icon = eventIcon(entry);
-  const statusMeta = entry.status ? STATUS_META[entry.status] : null;
-  const when = new Date(entry.created_at);
-
-  return (
-    <button
-      onClick={onClick}
-      className={`w-full text-start p-3 rounded-xl flex items-start gap-3 border transition-colors ${
-        selected ? 'border-copper bg-copper/5' : 'border-transparent hover:bg-cream/50'
-      }`}
-    >
-      <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${meta.bg}`}>
-        <Icon size={16} className={meta.fg} />
-      </div>
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <span className={`text-[10px] px-1.5 py-0.5 rounded-sm font-bold ${meta.bg} ${meta.fg}`}>
-            {isAr ? meta.ar : meta.en}
-          </span>
-          {statusMeta && (
-            <span className={`w-2 h-2 rounded-full ${statusMeta.dot}`} title={isAr ? statusMeta.ar : statusMeta.en} />
-          )}
-          <span className="text-[11px] text-charcoal/40 font-bold uppercase tracking-wide">{entry.event_type}</span>
-        </div>
-        <div className="text-sm text-charcoal mt-0.5 truncate">
-          {isAr ? entry.summary_ar : entry.summary_en}
-        </div>
-        <div className="text-[11px] text-charcoal/40 mt-0.5 flex items-center gap-2 flex-wrap">
-          <span>{userLabel}</span>
-          <span>·</span>
-          <span>{when.toLocaleString(isAr ? 'ar-SA' : 'en-US')}</span>
-          <span>·</span>
-          <span>{formatRelative(when, isAr)}</span>
-          {typeof entry.duration_ms === 'number' && (
-            <>
-              <span>·</span>
-              <span>{entry.duration_ms}ms</span>
-            </>
-          )}
-        </div>
-      </div>
-      <ChevronRight size={14} className="text-charcoal/20 shrink-0 rtl:rotate-180 mt-2" />
-    </button>
-  );
+function LogPick({ label, value, options, onChange }: { label: string; value: string; options: Array<{ value: string; label: string }>; onChange: (value: string) => void }) {
+  return options.length <= 7 ? <div className="grid gap-2"><span className="text-sm font-bold text-(--standard-earth)">{label}</span>
+    <ChoiceButtons label={label} value={value} options={options} onChange={(next) => { if (next !== value) onChange(next); }} /></div>
+    : <SearchPicker label={label} value={value} options={options} onChange={onChange} noRecent />;
 }
 
 function LogDetail({
@@ -423,15 +276,12 @@ function LogDetail({
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className={`text-[11px] px-2 py-0.5 rounded-md font-bold ${meta.bg} ${meta.fg}`}>
+              <span className={`text-sm px-2 py-0.5 rounded-md font-bold ${meta.bg} ${meta.fg}`}>
                 {isAr ? meta.ar : meta.en}
               </span>
-              <span className="text-[11px] text-charcoal/50 font-bold uppercase tracking-wide">{entry.event_type}</span>
+              <span className="text-sm text-(--standard-earth) font-bold uppercase tracking-wide">{entry.event_type}</span>
               {statusMeta && (
-                <span className={`text-[11px] flex items-center gap-1 ${statusMeta.fg}`}>
-                  <statusMeta.Icon size={12} />
-                  {isAr ? statusMeta.ar : statusMeta.en}
-                </span>
+                <StatusChip tone={entry.status === 'success' ? 'success' : entry.status === 'error' ? 'danger' : 'quiet'}>{isAr ? statusMeta.ar : statusMeta.en}</StatusChip>
               )}
             </div>
             <h2 className="text-base font-bold text-charcoal mt-1">
@@ -439,18 +289,12 @@ function LogDetail({
             </h2>
           </div>
         </div>
-        <button
-          onClick={onDelete}
-          className="p-2 rounded-lg hover:bg-red-50 text-charcoal/30 hover:text-red-600 shrink-0"
-          title={isAr ? 'حذف هذا السجل' : 'Delete this entry'}
-        >
-          <Trash2 size={14} />
-        </button>
+        <IconButton onClick={onDelete} tone="quiet" icon={<Trash2 aria-hidden size={18} />} label={isAr ? 'حذف هذا السجل' : 'Delete this entry'} />
       </div>
 
       {/* Metadata grid */}
-      <div className="grid grid-cols-2 gap-3 mb-4 text-xs">
-        <DetailField label={isAr ? 'متى' : 'When'} value={when.toLocaleString(isAr ? 'ar-SA' : 'en-US')} />
+      <div className="grid grid-cols-2 gap-3 mb-4 text-sm">
+        <DetailField label={isAr ? 'متى' : 'When'} value={formatFull(when, new Date(), isAr ? 'ar' : 'en')} />
         <DetailField label={isAr ? 'منذ' : 'Ago'} value={formatRelative(when, isAr)} />
         <DetailField label={isAr ? 'الفاعل' : 'Actor'} value={userLabel} />
         <DetailField label={isAr ? 'البريد' : 'Email'} value={entry.actor_email ?? '—'} mono />
@@ -469,24 +313,20 @@ function LogDetail({
       </div>
 
       {/* Workflow deep-link */}
-      {entry.category === 'workflow' && entry.workflow_run_id && (
-        <button
-          onClick={() => onWorkflowRunOpen(entry.workflow_run_id!)}
-          className="pill border-amber-200 text-amber-700 hover:bg-amber-50 mb-4"
-        >
-          <Zap size={12} />
+      {entry.category === 'workflow' && entry.workflow_run_id && !builderPageClosed('workflow_runs') && (
+        <Button tone="secondary" onClick={() => onWorkflowRunOpen(entry.workflow_run_id!)} icon={<Zap aria-hidden size={18} />}>
           {isAr ? 'فتح تفاصيل تنفيذ سير العمل' : 'Open workflow run detail'}
-          <ChevronRight size={12} className="rtl:rotate-180" />
-        </button>
+          <ChevronRight aria-hidden size={16} className="rtl:rotate-180" />
+        </Button>
       )}
 
       {/* Error block */}
       {entry.error && (
-        <div className="card p-3 mb-4 bg-red-50 border-red-200">
-          <div className="text-[11px] font-bold text-red-700 uppercase tracking-wide mb-1">
+        <div className="card p-3 mb-4 bg-(--standard-danger-surface) border-(--standard-danger-surface)">
+          <div className="text-sm font-bold text-(--standard-danger) uppercase tracking-wide mb-1">
             {isAr ? 'الخطأ' : 'Error'}
           </div>
-          <div className="text-sm font-mono text-red-900 whitespace-pre-wrap break-all">{entry.error}</div>
+          <div className="text-sm [font-family:var(--standard-font-family)] text-(--standard-danger) whitespace-pre-wrap break-all">{entry.error}</div>
         </div>
       )}
 
@@ -501,11 +341,11 @@ function LogDetail({
       {/* Raw details JSON — always shown last for full transparency */}
       <div>
         <div className="flex items-center justify-between mb-2">
-          <div className="text-[11px] font-bold text-charcoal/50 uppercase tracking-wide">
+          <div className="text-sm font-bold text-(--standard-earth) uppercase tracking-wide">
             {isAr ? 'البيانات الكاملة' : 'Full payload'}
           </div>
         </div>
-        <pre className="card p-3 bg-charcoal/2 text-[11px] font-mono whitespace-pre-wrap wrap-break-word text-charcoal/80 overflow-x-auto max-h-96 overflow-y-auto">
+        <pre className="card p-3 bg-charcoal/2 text-sm [font-family:var(--standard-font-family)] whitespace-pre-wrap wrap-break-word text-(--standard-earth) overflow-x-auto max-h-96 overflow-y-auto">
 {JSON.stringify(entry.details, null, 2)}
         </pre>
       </div>
@@ -524,42 +364,42 @@ function AiAgentDetail({ entry, isAr }: { entry: ActivityLogEntry; isAr: boolean
 
   return (
     <div className="mb-4">
-      <div className="text-[11px] font-bold text-charcoal/50 uppercase tracking-wide mb-2">
+      <div className="text-sm font-bold text-(--standard-earth) uppercase tracking-wide mb-2">
         {isAr ? 'جولة الوكيل' : 'Agent turn'}
       </div>
-      <div className="grid grid-cols-3 gap-2 mb-3 text-xs">
+      <div className="grid grid-cols-3 gap-2 mb-3 text-sm">
         <DetailField label={isAr ? 'التكرار' : 'Iteration'} value={String(details.iteration ?? 0)} />
         <DetailField label={isAr ? 'سبب التوقف' : 'Stop reason'} value={details.stop_reason ?? '—'} />
         <DetailField label={isAr ? 'عدد الرسائل' : 'Messages'} value={String(details.message_count ?? 0)} />
       </div>
       {toolCalls.length > 0 && (
         <div className="space-y-3">
-          <div className="text-[11px] font-bold text-charcoal/50 uppercase tracking-wide">
+          <div className="text-sm font-bold text-(--standard-earth) uppercase tracking-wide">
             {isAr ? `استدعاءات الأدوات (${toolCalls.length})` : `Tool calls (${toolCalls.length})`}
           </div>
           {toolCalls.map((tc, idx) => (
-            <div key={idx} className="card p-3 bg-purple-50/40 border-purple-200/60">
+            <div key={idx} className="card p-3 bg-(--standard-cream) border-(--standard-border-14)">
               <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center gap-2">
-                  <Bot size={14} className="text-purple-700" />
-                  <span className="text-sm font-bold text-purple-900">{tc.name}</span>
+                  <Bot size={14} className="text-(--standard-earth)" />
+                  <span className="text-sm font-bold text-(--standard-shade)">{tc.name}</span>
                 </div>
-                <span className="text-[11px] text-charcoal/50 font-mono">{tc.duration_ms}ms</span>
+                <span className="text-sm text-(--standard-earth) [font-family:var(--standard-font-family)]">{tc.duration_ms}ms</span>
               </div>
-              <div className="text-[11px] font-bold text-charcoal/50 uppercase mb-1">
+              <div className="text-sm font-bold text-(--standard-earth) uppercase mb-1">
                 {isAr ? 'الإدخال' : 'Input'}
               </div>
-              <pre className="text-[11px] font-mono bg-white/60 p-2 rounded-sm mb-2 whitespace-pre-wrap wrap-break-word overflow-x-auto">
+              <pre className="text-sm [font-family:var(--standard-font-family)] bg-white/60 p-2 rounded-sm mb-2 whitespace-pre-wrap wrap-break-word overflow-x-auto">
 {JSON.stringify(tc.input, null, 2)}
               </pre>
-              <div className="text-[11px] font-bold text-charcoal/50 uppercase mb-1">
+              <div className="text-sm font-bold text-(--standard-earth) uppercase mb-1">
                 {isAr ? 'النتيجة' : 'Result'}
               </div>
-              <pre className="text-[11px] font-mono bg-white/60 p-2 rounded-sm whitespace-pre-wrap wrap-break-word overflow-x-auto max-h-64 overflow-y-auto">
+              <pre className="text-sm [font-family:var(--standard-font-family)] bg-white/60 p-2 rounded-sm whitespace-pre-wrap wrap-break-word overflow-x-auto max-h-64 overflow-y-auto">
 {tc.result}
               </pre>
               {tc.error && (
-                <div className="text-[11px] font-mono text-red-700 mt-2">Error: {tc.error}</div>
+                <div className="text-sm [font-family:var(--standard-font-family)] text-(--standard-danger) mt-2">Error: {tc.error}</div>
               )}
             </div>
           ))}
@@ -579,7 +419,7 @@ function RecordDiffDetail({ entry, isAr }: { entry: ActivityLogEntry; isAr: bool
 
   return (
     <div className="mb-4">
-      <div className="text-[11px] font-bold text-charcoal/50 uppercase tracking-wide mb-2">
+      <div className="text-sm font-bold text-(--standard-earth) uppercase tracking-wide mb-2">
         {isAr ? `الحقول المعدّلة (${keys.length})` : `Changed fields (${keys.length})`}
       </div>
       <div className="space-y-2">
@@ -587,18 +427,18 @@ function RecordDiffDetail({ entry, isAr }: { entry: ActivityLogEntry; isAr: bool
           const change = diff[key];
           if (!change) return null;
           return (
-            <div key={key} className="card p-3 bg-emerald-50/30 border-emerald-200/40">
-              <div className="text-xs font-bold text-charcoal mb-2 font-mono">{key}</div>
+            <div key={key} className="card p-3 bg-(--standard-cream) border-(--standard-border-14)">
+              <div className="text-sm font-bold text-charcoal mb-2 [font-family:var(--standard-font-family)]">{key}</div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <div className="text-[10px] font-bold text-red-700 uppercase mb-1">{isAr ? 'قبل' : 'Before'}</div>
-                  <pre className="text-[11px] font-mono bg-white/60 p-2 rounded-sm whitespace-pre-wrap wrap-break-word">
+                  <div className="text-sm font-bold text-(--standard-earth) uppercase mb-1">{isAr ? 'قبل' : 'Before'}</div>
+                  <pre className="text-sm [font-family:var(--standard-font-family)] bg-white/60 p-2 rounded-sm whitespace-pre-wrap wrap-break-word">
 {JSON.stringify(change.before, null, 2)}
                   </pre>
                 </div>
                 <div>
-                  <div className="text-[10px] font-bold text-emerald-700 uppercase mb-1">{isAr ? 'بعد' : 'After'}</div>
-                  <pre className="text-[11px] font-mono bg-white/60 p-2 rounded-sm whitespace-pre-wrap wrap-break-word">
+                  <div className="text-sm font-bold text-(--standard-earth) uppercase mb-1">{isAr ? 'بعد' : 'After'}</div>
+                  <pre className="text-sm [font-family:var(--standard-font-family)] bg-white/60 p-2 rounded-sm whitespace-pre-wrap wrap-break-word">
 {JSON.stringify(change.after, null, 2)}
                   </pre>
                 </div>
@@ -614,8 +454,8 @@ function RecordDiffDetail({ entry, isAr }: { entry: ActivityLogEntry; isAr: bool
 function DetailField({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
     <div>
-      <div className="text-[10px] font-bold text-charcoal/50 uppercase tracking-wide mb-0.5">{label}</div>
-      <div className={`text-sm text-charcoal break-all ${mono ? 'font-mono text-xs' : ''}`}>{value}</div>
+      <div className="text-sm font-bold text-(--standard-earth) uppercase tracking-wide mb-0.5">{label}</div>
+      <div className={`text-sm text-charcoal break-all ${mono ? '[font-family:var(--standard-font-family)] text-sm' : ''}`}>{value}</div>
     </div>
   );
 }

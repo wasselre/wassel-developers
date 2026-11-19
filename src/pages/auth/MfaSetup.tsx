@@ -20,8 +20,11 @@
  */
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Loader2, ShieldCheck } from 'lucide-react';
-import Button from '@/components/ui/Button';
+import { ShieldCheck } from 'lucide-react';
+import { Button } from '@/components/ui/standard/Button';
+import { TextField } from '@/components/ui/standard/Field';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { LoadingShapes } from '@/components/ui/standard/States';
 import { useAppStore } from '@/stores/appStore';
 import {
   enrollTotpFactor,
@@ -32,11 +35,14 @@ import {
   getCurrentAal,
   type MfaFactor,
 } from '@/lib/auth';
+import './account.css';
+import { authFailureMessage } from './messages';
+import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 
 type Mode = 'loading' | 'enroll' | 'challenge' | 'done';
 
 export default function MfaSetup() {
-  const { language, addToast } = useAppStore();
+  const { language } = useAppStore();
   const isAr = language === 'ar';
   const navigate = useNavigate();
   const location = useLocation();
@@ -48,19 +54,24 @@ export default function MfaSetup() {
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [initAttempt, setInitAttempt] = useState(0);
+  const [submitAttempt, setSubmitAttempt] = useState(0);
 
   // Decide between enroll and challenge mode on first render.
   useEffect(() => {
     let cancelled = false;
     void (async () => {
+      try {
       const aal = await getCurrentAal();
       if (cancelled) return;
+      if (aal.error) throw new Error('Verification assurance unavailable');
       // Already aal2 — nothing to do, send them home.
       if (aal.currentLevel === 'aal2') {
         navigate(returnTo, { replace: true });
         return;
       }
-      const { factors: existing } = await listMfaFactors();
+      const { factors: existing, error: factorsError } = await listMfaFactors();
+      if (factorsError) throw new Error('Verification methods unavailable');
       if (cancelled) return;
       setFactors(existing);
       const verified = existing.find((f) => f.status === 'verified');
@@ -79,13 +90,13 @@ export default function MfaSetup() {
             const retry = await enrollTotpFactor();
             if (cancelled) return;
             if (retry.error || !retry.factorId || !retry.qrCode || !retry.secret) {
-              setError(retry.error ?? 'Failed to start enrollment.');
+              setError(authFailureMessage(retry.error ?? 'Enrollment unavailable', isAr));
               setMode('enroll');
               return;
             }
             setEnrollState({ factorId: retry.factorId, qr: retry.qrCode, secret: retry.secret });
           } else {
-            setError(enrollErr ?? 'Failed to start enrollment.');
+            setError(authFailureMessage(enrollErr ?? 'Enrollment unavailable', isAr));
             setMode('enroll');
             return;
           }
@@ -94,127 +105,99 @@ export default function MfaSetup() {
         }
         setMode('enroll');
       }
+      } catch {
+        if (!cancelled) {
+          setError(isAr ? 'تعذّر تحميل إعداد التحقق. أعد المحاولة.' : 'Could not load verification setup. Try again.');
+          setMode('enroll');
+        }
+      }
     })();
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [initAttempt]);
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (e?: FormEvent) => {
+    e?.preventDefault();
+    setSubmitAttempt((n) => n + 1);
     setError(null);
+    if (code.length !== 6 || (mode === 'enroll' && !enrollState) || (mode !== 'enroll' && mode !== 'challenge')) {
+      const message = isAr ? 'لم يكتمل إعداد التحقق. أعد المحاولة ثم أدخل الرمز المكوّن من 6 أرقام.' : 'Verification setup is not ready. Retry setup, then enter the 6-digit code.';
+      setError(message);
+      throw new UserFacingError(message);
+    }
     setSubmitting(true);
     try {
       if (mode === 'enroll' && enrollState) {
         const { error: verifyErr } = await verifyMfaEnrollment(enrollState.factorId, code);
         if (verifyErr) {
-          setError(verifyErr);
-          return;
+          const message = authFailureMessage(verifyErr, isAr);
+          setError(message);
+          throw new UserFacingError(message);
         }
       } else if (mode === 'challenge') {
         const verified = factors.find((f) => f.status === 'verified');
         if (!verified) {
-          setError(isAr ? 'لا يوجد عامل متحقق منه.' : 'No verified factor on this account.');
-          return;
+          const message = isAr ? 'لا توجد طريقة تحقق جاهزة. أعد إعداد التحقق.' : 'No verification method is ready. Set up verification again.';
+          setError(message);
+          throw new UserFacingError(message);
         }
         const { error: verifyErr } = await challengeAndVerifyMfa(verified.id, code);
         if (verifyErr) {
-          setError(verifyErr);
-          return;
+          const message = authFailureMessage(verifyErr, isAr);
+          setError(message);
+          throw new UserFacingError(message);
         }
       }
-      addToast(isAr ? 'تم تأكيد التحقق' : 'Verified', 'success');
       setMode('done');
       // Brief beat so the user sees the success state before redirect.
       window.setTimeout(() => navigate(returnTo, { replace: true }), 600);
+    } catch (reason) {
+      if (reason instanceof UserFacingError) throw reason;
+      const message = isAr ? 'تعذّر التحقق من الرمز. ما أدخلته ما زال هنا؛ حاول مرة أخرى.' : 'Could not verify the code. Your entry is still here; try again.';
+      setError(message);
+      throw new UserFacingError(message);
     } finally {
       setSubmitting(false);
     }
   };
 
+  const ready = mode === 'challenge' || (mode === 'enroll' && enrollState !== null);
+  const retrySetup = () => { setError(null); setEnrollState(null); setMode('loading'); setInitAttempt((n) => n + 1); };
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-cream">
-      <div className="card max-w-md w-full p-6">
-        <div className="flex items-center gap-2 mb-4">
-          <ShieldCheck size={20} className="text-copper" />
-          <h1 className="text-lg font-bold text-charcoal">
-            {mode === 'enroll'
-              ? isAr ? 'تفعيل التحقق بخطوتين' : 'Set up two-step verification'
-              : mode === 'challenge'
-              ? isAr ? 'أدخل رمز التحقق' : 'Enter your verification code'
-              : isAr ? 'تم' : 'Done'}
-          </h1>
-        </div>
-
-        {mode === 'loading' && (
-          <div className="flex items-center gap-2 text-charcoal/60">
-            <Loader2 size={16} className="animate-spin" />
-            <span>{isAr ? 'جاري التحميل…' : 'Loading…'}</span>
-          </div>
-        )}
-
-        {mode === 'enroll' && enrollState && (
-          <>
-            <p className="text-sm text-charcoal/70 mb-4">
-              {isAr
-                ? 'امسح الرمز التالي بتطبيق المصادقة (Google Authenticator أو Authy أو 1Password) ثم أدخل الرمز المكوّن من 6 أرقام لإكمال التفعيل.'
-                : 'Scan the QR code below with your authenticator app (Google Authenticator, Authy, 1Password, …) then enter the 6-digit code it shows.'}
-            </p>
-            <div className="flex flex-col items-center gap-3 mb-4">
-              <img
-                src={enrollState.qr}
-                alt="MFA QR code"
-                className="w-48 h-48 border border-sand/40 rounded-lg p-2 bg-white"
-              />
-              <details className="text-xs text-charcoal/50">
-                <summary className="cursor-pointer">
-                  {isAr ? 'لا يمكنك مسح الرمز؟' : 'Can\'t scan the QR?'}
-                </summary>
-                <code className="block mt-1 break-all bg-sand/10 px-2 py-1 rounded-sm">
-                  {enrollState.secret}
-                </code>
+    <div className="standard-account" dir={isAr ? 'rtl' : 'ltr'}>
+      <div className="standard-account__content">
+        <header className="standard-account__heading">
+          <ShieldCheck aria-hidden size={28} />
+          <h1>{mode === 'enroll' ? (isAr ? 'تفعيل التحقق بخطوتين' : 'Set up two-step verification')
+            : mode === 'challenge' ? (isAr ? 'أدخل رمز التحقق' : 'Enter your verification code')
+            : mode === 'loading' ? (isAr ? 'التحقق بخطوتين' : 'Two-step verification') : (isAr ? 'تم التحقق' : 'Verified')}</h1>
+        </header>
+        <div className="standard-account__card standard-account__form">
+          {mode === 'loading' && <LoadingShapes variant="form" rows={2} label={isAr ? 'جارٍ إعداد التحقق' : 'Preparing verification'} />}
+          {mode === 'enroll' && enrollState && <>
+            <p>{isAr ? 'امسح الرمز بتطبيق المصادقة، ثم أدخل الرمز المكوّن من 6 أرقام.' : 'Scan the QR code with your authenticator app, then enter its 6-digit code.'}</p>
+            <div className="standard-account__qr">
+              <img src={enrollState.qr} alt={isAr ? 'رمز إعداد تطبيق المصادقة' : 'Authenticator setup QR code'} width={192} height={192} />
+              <details>
+                <summary>{isAr ? 'لا يمكنك مسح الرمز؟' : 'Cannot scan the QR code?'}</summary>
+                <code dir="ltr">{enrollState.secret}</code>
               </details>
             </div>
-          </>
-        )}
-
-        {mode === 'challenge' && (
-          <p className="text-sm text-charcoal/70 mb-4">
-            {isAr
-              ? 'افتح تطبيق المصادقة وأدخل الرمز الحالي.'
-              : 'Open your authenticator app and enter the current code.'}
-          </p>
-        )}
-
-        {mode === 'done' && (
-          <p className="text-sm text-green-700">
-            {isAr ? 'جاري إعادة التوجيه…' : 'Redirecting…'}
-          </p>
-        )}
-
-        {(mode === 'enroll' || mode === 'challenge') && (
-          <form onSubmit={handleSubmit} className="space-y-3">
-            <input
-              type="text"
-              inputMode="numeric"
-              pattern="[0-9]*"
-              maxLength={6}
-              autoComplete="one-time-code"
-              autoFocus
-              value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              placeholder="000000"
-              className="form-input text-2xl tracking-[0.4em] text-center font-mono"
-              dir="ltr"
-            />
-            {error && <p className="text-sm text-red-600">{error}</p>}
-            <Button type="submit" disabled={code.length !== 6 || submitting}>
-              {submitting && <Loader2 size={16} className="animate-spin" />}
-              {isAr ? 'تأكيد' : 'Verify'}
-            </Button>
-          </form>
-        )}
+          </>}
+          {mode === 'challenge' && <p>{isAr ? 'افتح تطبيق المصادقة وأدخل الرمز الحالي.' : 'Open your authenticator app and enter the current code.'}</p>}
+          {mode === 'done' && <p role="status" className="standard-account__notice">{isAr ? 'تم التحقق. جارٍ التوجيه…' : 'Verified. Redirecting…'}</p>}
+          {error && <FailureBanner attempt={initAttempt + submitAttempt + 1} message={error} {...(ready ? { onClose: () => setError(null) } : { placement: 'in-place' as const })}
+            onRetry={ready ? () => handleSubmit() : retrySetup} />}
+          {ready && <form onSubmit={(event) => { void handleSubmit(event).catch(() => undefined); }} className="standard-account__form">
+            <TextField id="mfa-code" label={isAr ? 'رمز التحقق المكوّن من 6 أرقام' : '6-digit verification code'}
+              type="text" inputMode="numeric" maxLength={6} autoComplete="one-time-code" value={code}
+              onChange={(value) => setCode(value.replace(/\D/g, '').slice(0, 6))} dir="ltr" disabled={submitting} />
+            <Button type="submit" busy={submitting} disabledReason={code.length !== 6 ? (isAr ? 'أدخل 6 أرقام للمتابعة.' : 'Enter 6 digits to continue.') : undefined}
+              fullWidth>{isAr ? 'التحقق من الرمز' : 'Verify code'}</Button>
+          </form>}
+        </div>
       </div>
     </div>
   );

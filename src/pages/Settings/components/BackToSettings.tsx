@@ -1,5 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
+import { Button } from '@/components/ui/standard/Button';
 import { useAppStore } from '@/stores/appStore';
 import { useSettingsEmbedded } from './settingsEmbed';
 
@@ -12,18 +13,15 @@ import { useSettingsEmbedded } from './settingsEmbed';
  * Hidden when the page is a tab inside a combined settings page — the shell
  * renders the one back link for all of its tabs.
  */
-export default function BackToSettings({ className = '' }: { className?: string }) {
+export default function BackToSettings({ className = '', disabled = false }: { className?: string; disabled?: boolean }) {
   const navigate = useNavigate();
   const isAr = useAppStore((s) => s.language === 'ar');
   const embedded = useSettingsEmbedded();
   if (embedded) return null;
   return (
-    <button
-      onClick={() => navigate('/settings')}
-      className={`inline-flex items-center gap-1.5 text-xs text-charcoal/70 hover:text-copper transition mb-4 ${className}`}
-    >
-      <ArrowLeft size={14} className="rtl:rotate-180" />
-      <span>{isAr ? 'الإعدادات' : 'Settings'}</span>
-    </button>
+    <Button tone="quiet" disabledReason={disabled ? (isAr ? 'انتظر حتى ينتهي الحفظ.' : 'Wait for the save to finish.') : undefined} onClick={() => navigate('/settings')} className={`mb-4 ${className}`}
+      icon={<ArrowLeft aria-hidden size={20} className="rtl:rotate-180" />}>
+      {isAr ? 'الإعدادات' : 'Settings'}
+    </Button>
   );
 }

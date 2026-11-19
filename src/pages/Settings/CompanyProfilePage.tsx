@@ -4,14 +4,22 @@
  * colour. Opened by company.profile.manage (PAGE_GRANTS, the route and the database
  * all check that one key); the rest of the app reads the row, never edits it.
  */
-import { useEffect, useState, type ReactNode } from 'react';
-import { Building2, ImageUp, LoaderCircle, RefreshCw, Save, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ImageUp, LoaderCircle, Save, Trash2 } from 'lucide-react';
 import { useIsAr } from '@/pages/Settings/Workspaces/ui';
 import {
   COMPANY_FILE_MAX_BYTES, companyLogoUrl, companyStampUrl, getCompanyProfile, saveCompanyProfile, uploadCompanyFile,
 } from '@/lib/companyProfile/client';
 import { companyDisplayName, companyPrimaryColor, type CompanyProfile } from '@/lib/companyProfile/format';
-import { SetupField, setupButtonClass, setupPanelClass, setupSecondaryButtonClass } from '@/pages/Setup/ui';
+import { setupPanelClass, setupSecondaryButtonClass } from '@/pages/Setup/ui';
+import { Button } from '@/components/ui/standard/Button';
+import { TextField } from '@/components/ui/standard/Field';
+import { PageTop } from '@/components/ui/standard/PageTop';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { LoadingShapes, NoAccessState } from '@/components/ui/standard/States';
+import { UserFacingError } from '@/components/ui/standard/UserFacingError';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import BackToSettings from './components/BackToSettings';
 
 export interface CompanyProfileApi {
   get: () => Promise<CompanyProfile>;
@@ -29,47 +37,73 @@ type TextKey = 'display_name_ar' | 'display_name_en' | 'legal_name_ar' | 'legal_
 function Panel({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return <section className={`${setupPanelClass} mb-5`}>
     <h2 className="text-xl font-bold text-[#302820]">{title}</h2>
-    {hint && <p className="mt-1 text-base leading-7 text-[#6B4226]">{hint}</p>}
+    {hint && <p className="mt-1 text-lg leading-7 text-[#6B4226]">{hint}</p>}
     <div className="mt-4">{children}</div>
   </section>;
 }
 
-function Button({ children, onClick, disabled, tone = 'primary', live = false }: {
-  children: ReactNode; onClick: () => void; disabled?: boolean; tone?: 'primary' | 'secondary'; live?: boolean;
-}) {
-  return <button type="button" onClick={onClick} disabled={disabled} aria-live={live ? 'polite' : undefined}
-    className={`${tone === 'primary' ? `${setupButtonClass} bg-[#6B4226] text-[#F8F5E9] shadow-none hover:bg-[#302820]` : setupSecondaryButtonClass} w-full sm:w-auto`}>
-    {children}
-  </button>;
-}
-
 export default function CompanyProfilePage({ api = realApi }: { api?: CompanyProfileApi }) {
   const isAr = useIsAr();
+  const narrow = useNarrowScreen();
   const t = (ar: string, en: string) => (isAr ? ar : en);
   const [saved, setSaved] = useState<CompanyProfile | null>(null);
   const [form, setForm] = useState<CompanyProfile | null>(null);
   const [stampUrl, setStampUrl] = useState<string | null>(null);
+  const [stampFailed, setStampFailed] = useState(false);
+  const [stampLoading, setStampLoading] = useState(false);
+  const [stampAttempt, setStampAttempt] = useState(0);
+  const stampRequest = useRef(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [denied, setDenied] = useState(false);
+  const readRequest = useRef(0);
+  const retryAction = useRef<(() => Promise<boolean>) | null>(null);
+  const operation = useRef(false);
+  const saveLatest = useRef<(() => Promise<boolean>) | null>(null);
+  const failureRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (error) failureRef.current?.scrollIntoView({ block: 'nearest' }); }, [error, attempt]);
+  const saveFailure = t('لم يُحفظ ملف الشركة. ما أدخلته ما زال هنا؛ أعد المحاولة.', 'The company profile was not saved. Your entry is still here; try again.');
+  const failedRetry = async () => { if (retryAction.current && !await retryAction.current()) throw new UserFacingError(error || saveFailure); };
 
-  const load = async () => {
-    setError('');
-    try { const row = await api.get(); setSaved(row); setForm(row); }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  const load = async (): Promise<boolean> => {
+    const request = ++readRequest.current;
+    setLoading(true); setDenied(false); setError(''); setAttempt((n) => n + 1);
+    try {
+      const row = await api.get();
+      if (request !== readRequest.current) return false;
+      setSaved(row); setForm(row); retryAction.current = null;
+      return true;
+    } catch (reason) {
+      if (request === readRequest.current) {
+        const noAccess = reason instanceof Error && /permission_required|42501/.test(reason.message);
+        setDenied(noAccess);
+        setError(t('تعذّر تحميل ملف الشركة. لم يتغير شيء؛ أعد المحاولة.', 'Could not load the company profile. Nothing changed; try again.'));
+        retryAction.current = load;
+      }
+      return false;
+    } finally { if (request === readRequest.current) setLoading(false); }
   };
-  useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void load(); return () => { readRequest.current += 1; }; }, [api]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const stampPath = form?.stamp_path ?? null;
-  useEffect(() => {
-    setStampUrl(null);
-    if (!stampPath) return;
-    let live = true;
-    api.stampUrl(stampPath)
-      .then((url) => { if (live) setStampUrl(url); })
-      .catch((e: unknown) => { console.error('[companyProfile] could not open the stamp', e); });
-    return () => { live = false; };
-  }, [stampPath, api]);
+  const loadStamp = async (): Promise<boolean> => {
+    const request = ++stampRequest.current;
+    setStampUrl(null); setStampFailed(false); setStampAttempt((n) => n + 1);
+    if (!stampPath) { setStampLoading(false); return true; }
+    setStampLoading(true);
+    try {
+      const url = await api.stampUrl(stampPath);
+      if (request !== stampRequest.current) return false;
+      setStampUrl(url); return true;
+    } catch {
+      if (request === stampRequest.current) setStampFailed(true);
+      return false;
+    } finally { if (request === stampRequest.current) setStampLoading(false); }
+  };
+  useEffect(() => { void loadStamp(); return () => { stampRequest.current += 1; }; }, [stampPath, api]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!notice) return;
@@ -77,63 +111,68 @@ export default function CompanyProfilePage({ api = realApi }: { api?: CompanyPro
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  const header = (
-    <div className="mb-6 flex items-center gap-3">
-      <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#E8D9C0]"><Building2 size={24} className="text-[#B8734F]" aria-hidden="true" /></div>
-      <div>
-        <h1 className="text-2xl font-bold text-[#302820] sm:text-3xl">{t('ملف الشركة', 'Company profile')}</h1>
-        <p className="text-base leading-7 text-[#6B4226]">{t('ما يراه عملاؤكم في الروابط والنماذج والمستندات والرسائل.', 'What your customers see on links, forms, documents and messages.')}</p>
-      </div>
-    </div>
-  );
+  const header = <><BackToSettings disabled={busy} /><PageTop title={t('ملف الشركة', 'Company profile')} phone={narrow}
+    subtitle={t('ما يراه عملاؤكم في الروابط والنماذج والمستندات والرسائل.', 'What your customers see on links, forms, documents and messages.')} /></>;
 
-  if (!form || !saved) {
-    return <div className="max-w-4xl">{header}
-      {error ? <><p role="alert" className="mb-3 rounded-xl border border-[#8E2F22] bg-[#F6DED8] p-4 text-base text-[#8E2F22]">{error}</p>
-        <Button tone="secondary" onClick={() => void load()}><RefreshCw size={20} aria-hidden="true" />{t('إعادة المحاولة', 'Retry')}</Button></>
-        : <div className={setupPanelClass} aria-label={t('جارٍ التحميل…', 'Loading…')}><div className="h-7 w-48 rounded-lg bg-[#E8D9C0]" /><div className="mt-6 h-16 rounded-xl bg-[#E8D9C0]" /></div>}
-    </div>;
-  }
+  if (!form || !saved) return <div className="max-w-4xl">{header}
+    {denied ? <NoAccessState message={t('لا تملك صلاحية قراءة ملف الشركة. اطلب من مدير النظام منحك الوصول.', 'You do not have access to the company profile. Ask a system administrator for access.')} /> : error ? <div ref={failureRef}><FailureBanner placement="in-place" message={error} attempt={attempt} onRetry={failedRetry} /></div>
+      : loading && <LoadingShapes variant="form" rows={4} label={t('جارٍ تحميل ملف الشركة', 'Loading company profile')} />}
+  </div>;
 
   const canEdit = form.can_edit;
   const dirty = JSON.stringify(form) !== JSON.stringify(saved);
-  const set = (patch: Partial<CompanyProfile>) => { setForm({ ...form, ...patch }); setNotice(''); };
+  const set = (patch: Partial<CompanyProfile>) => { setForm((current) => current ? { ...current, ...patch } : current); setNotice(''); };
   const text = (key: TextKey, label: string, props: { dir?: 'ltr' | 'rtl'; maxLength: number; inputMode?: 'email' | 'tel' | 'url' | 'numeric'; placeholder?: string }): ReactNode => (
-    <SetupField id={`company-profile-${key}`} label={label} value={form[key]} disabled={!canEdit || busy} {...props}
-      onChange={(e) => set({ [key]: e.target.value } as Partial<CompanyProfile>)} />
+    <TextField id={`company-profile-${key}`} label={label} value={form[key]} disabled={!canEdit || busy} {...props}
+      onChange={(value) => set({ [key]: value } as Partial<CompanyProfile>)} />
   );
-  const upload = async (kind: 'logo' | 'stamp', file: File | undefined) => {
-    if (!file) return;
-    setBusy(true); setError(''); setNotice('');
+  const upload = async (kind: 'logo' | 'stamp', file: File | undefined): Promise<boolean> => {
+    if (!file || operation.current) return false;
+    operation.current = true; setBusy(true); setError(''); setNotice(''); setAttempt((n) => n + 1);
     try {
       const path = await api.upload(kind, file);
       set(kind === 'logo' ? { logo_path: path } : { stamp_path: path });
-    } catch (e) {
-      const reason = e instanceof Error ? e.message : String(e);
+      retryAction.current = null; return true;
+    } catch (reason) {
+      const code = reason instanceof Error ? reason.message : '';
       const limit = Math.round(COMPANY_FILE_MAX_BYTES / (1024 * 1024));
-      setError(reason === 'unsupported_type' ? t('اختر صورة PNG أو JPEG.', 'Choose a PNG or JPEG image.')
-        : reason === 'too_large' ? t(`الحد الأقصى لحجم الصورة ${limit} ميجابايت.`, `The image must be under ${limit} MB.`) : reason);
-    } finally { setBusy(false); }
+      setError(code === 'unsupported_type' ? t('اختر صورة PNG أو JPEG أو WebP. لم تتغير بياناتك.', 'Choose a PNG, JPEG or WebP image. Your details are unchanged.')
+        : code === 'too_large' ? t(`حجم الصورة أكبر من ${limit} ميجابايت. اختر صورة أصغر.`, `The image is over ${limit} MB. Choose a smaller image.`)
+          : t('لم تُرفع الصورة. بياناتك ما زالت هنا؛ أعد المحاولة.', 'The image was not uploaded. Your details are still here; try again.'));
+      retryAction.current = () => upload(kind, file); return false;
+    } finally { operation.current = false; setBusy(false); }
   };
-  const save = async () => {
-    setBusy(true); setError(''); setNotice('');
-    try { const row = await api.save(form); setSaved(row); setForm(row); setNotice(t('تم حفظ ملف الشركة.', 'Company profile saved.')); }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(false); }
+  const save = async (): Promise<boolean> => {
+    if (operation.current || !canEdit) return false;
+    operation.current = true; setBusy(true); setError(''); setNotice(''); setAttempt((n) => n + 1);
+    try {
+      const row = await api.save(form);
+      setSaved(row); setForm(row); setNotice(t('تم حفظ ملف الشركة.', 'Company profile saved.'));
+      retryAction.current = null; return true;
+    } catch (reason) {
+      const conflict = reason instanceof Error && reason.message.includes('version');
+      setError(conflict ? t('تغيّر ملف الشركة منذ فتحه. ما أدخلته ما زال هنا؛ انسخه قبل إعادة تحميل الصفحة ومراجعة النسخة الأحدث.', 'The company profile changed since you opened it. Your entry is still here; copy it before reloading and reviewing the latest version.') : saveFailure);
+      retryAction.current = conflict ? null : () => saveLatest.current ? saveLatest.current() : Promise.resolve(false); return false;
+    } finally { operation.current = false; setBusy(false); }
   };
 
+  saveLatest.current = save;
   const logoUrl = api.logoUrl(form);
   const previewName = companyDisplayName(form, isAr ? 'ar' : 'en');
   const fileButton = (label: string, accept: string, kind: 'logo' | 'stamp') => (
     <label className={`${setupSecondaryButtonClass} focus-within:ring-2 focus-within:ring-[#B8734F] focus-within:ring-offset-2`}>
       {busy ? <LoaderCircle size={20} className="animate-spin" aria-hidden="true" /> : <ImageUp size={20} aria-hidden="true" />}{label}
-      <input type="file" accept={accept} className="sr-only" disabled={busy} onChange={(e) => { void upload(kind, e.target.files?.[0]); e.target.value = ''; }} />
+      <input type="file" aria-label={label} accept={accept} className="sr-only" disabled={busy} onChange={(e) => { void upload(kind, e.target.files?.[0]); e.target.value = ''; }} />
     </label>
   );
 
+  const saveButton = <Button busy={busy} fullWidth={narrow} icon={<Save size={20} aria-hidden />} result={notice ? 'saved' : undefined}
+    disabled={busy} disabledReason={!dirty ? t('لا توجد تغييرات للحفظ.', 'There are no changes to save.') : undefined} onClick={() => void save()}>
+    {t('حفظ ملف الشركة', 'Save company profile')}
+  </Button>;
   return <div className="max-w-4xl">
     {header}
-    {error && <div className="mb-4 rounded-xl border border-[#8E2F22] bg-[#F6DED8] p-4 text-base text-[#8E2F22]" role="alert"><p>{error}</p></div>}
+    {error && <div ref={failureRef}><FailureBanner message={error} attempt={attempt} onClose={() => setError('')} onRetry={retryAction.current ? failedRetry : undefined} /></div>}
     {!canEdit && <p className="mb-4 text-base text-[#6B4226]">{t('للاطلاع فقط. اطلب من مدير النظام صلاحية التعديل.', 'Read only. Ask a system administrator for edit access.')}</p>}
 
     <Panel title={t('الاسم', 'Names')} hint={t('الاسم التجاري يظهر للعملاء، والاسم النظامي في السياسات والمستندات.', 'Customers see the display name; policies and documents use the legal name.')}>
@@ -148,23 +187,26 @@ export default function CompanyProfilePage({ api = realApi }: { api?: CompanyPro
     <Panel title={t('الشعار والختم', 'Logo and stamp')} hint={t('الشعار عام ويظهر في صفحات العملاء. الختم خاص بفريقكم ولا يصل إليه أحد دون تسجيل الدخول.', 'The logo is public and shows on customer pages. The stamp stays private to your team.')}>
       <div className="grid gap-4 md:grid-cols-2">
         <div>
-          <p className="mb-2 text-base font-medium text-[#6B4226]">{t('الشعار', 'Logo')}</p>
+          <p className="mb-2 text-base font-bold text-[#6B4226]">{t('الشعار', 'Logo')}</p>
           {logoUrl
             ? <div className="flex h-28 items-center justify-center rounded-xl border border-[rgba(107,66,38,0.20)] bg-white p-3"><img src={logoUrl} alt={t('الشعار', 'Logo')} className="max-h-24 max-w-full object-contain" /></div>
             : <p className="flex h-28 items-center justify-center rounded-xl border border-dashed border-[rgba(107,66,38,0.30)] p-3 text-base text-[#6B4226]">{t('لا يوجد شعار. ارفع شعار الشركة ليظهر هنا.', 'No logo yet. Upload the company logo to see it here.')}</p>}
           {canEdit && <div className="mt-2 flex flex-wrap gap-2">
             {fileButton(t('رفع الشعار', 'Upload logo'), 'image/png,image/jpeg,image/webp', 'logo')}
-            {form.logo_path && <Button tone="secondary" onClick={() => set({ logo_path: null })}><Trash2 size={20} aria-hidden="true" />{t('إزالة الشعار', 'Remove logo')}</Button>}
+            {form.logo_path && <Button tone="secondary" disabled={busy} onClick={() => set({ logo_path: null })}><Trash2 size={20} aria-hidden="true" />{t('إزالة الشعار', 'Remove logo')}</Button>}
           </div>}
         </div>
         <div>
-          <p className="mb-2 text-base font-medium text-[#6B4226]">{t('الختم', 'Stamp')}</p>
+          <p className="mb-2 text-base font-bold text-[#6B4226]">{t('الختم', 'Stamp')}</p>
           {stampUrl
             ? <div className="flex h-28 items-center justify-center rounded-xl border border-[rgba(107,66,38,0.20)] bg-white p-3"><img src={stampUrl} alt={t('الختم', 'Stamp')} className="max-h-24 max-w-full object-contain" /></div>
-            : <p className="flex h-28 items-center justify-center rounded-xl border border-dashed border-[rgba(107,66,38,0.30)] p-3 text-base text-[#6B4226]">{t('لا يوجد ختم. ارفع ختم الشركة ليظهر هنا.', 'No stamp yet. Upload the company stamp to see it here.')}</p>}
+            : stampFailed ? <FailureBanner placement="in-place" message={t('تعذّر فتح الختم المحفوظ. لم يُحذف؛ أعد المحاولة.', 'Could not open the saved stamp. It was not removed; try again.')} attempt={stampAttempt}
+              onRetry={async () => { if (!await loadStamp()) throw new UserFacingError(t('تعذّر فتح الختم. أعد المحاولة.', 'Could not open the stamp. Try again.')); }} />
+              : stampLoading ? <LoadingShapes variant="cards" rows={1} label={t('جارٍ فتح الختم', 'Opening the stamp')} />
+                : <p className="flex h-28 items-center justify-center rounded-xl border border-dashed border-[rgba(107,66,38,0.30)] p-3 text-base text-[#6B4226]">{t('لا يوجد ختم. ارفع ختم الشركة ليظهر هنا.', 'No stamp yet. Upload the company stamp to see it here.')}</p>}
           {canEdit && <div className="mt-2 flex flex-wrap gap-2">
             {fileButton(t('رفع الختم', 'Upload stamp'), 'image/png,image/jpeg', 'stamp')}
-            {form.stamp_path && <Button tone="secondary" onClick={() => set({ stamp_path: null })}><Trash2 size={20} aria-hidden="true" />{t('إزالة الختم', 'Remove stamp')}</Button>}
+            {form.stamp_path && <Button tone="secondary" disabled={busy} onClick={() => set({ stamp_path: null })}><Trash2 size={20} aria-hidden="true" />{t('إزالة الختم', 'Remove stamp')}</Button>}
           </div>}
         </div>
       </div>
@@ -188,25 +230,27 @@ export default function CompanyProfilePage({ api = realApi }: { api?: CompanyPro
         {text('vat_number', t('الرقم الضريبي (15 رقماً)', 'VAT number (15 digits)'), { dir: 'ltr', maxLength: 15, inputMode: 'numeric' })}
         <div className="grid grid-cols-[64px_minmax(0,1fr)] items-end gap-2">
           <div>
-            <label htmlFor="company-brand-color" className="mb-1 block text-base font-medium text-[#6B4226]">{t('لون الهوية', 'Brand colour')}</label>
+            <label htmlFor="company-brand-color" className="mb-1 block text-base font-bold text-[#6B4226]">{t('لون الهوية', 'Brand colour')}</label>
             <input id="company-brand-color" type="color" className="h-16 w-16 rounded-xl border border-[rgba(107,66,38,0.20)] bg-white p-1" disabled={!canEdit || busy}
               value={companyPrimaryColor(form)} onChange={(e) => set({ primary_color: e.target.value.toUpperCase() })} />
           </div>
           {text('primary_color', t('رمز اللون', 'Colour code'), { dir: 'ltr', maxLength: 7, placeholder: '#6B4226' })}
         </div>
       </div>
-      <div className="mt-4 flex items-center gap-3 rounded-xl border border-[rgba(107,66,38,0.20)] bg-white p-4" aria-label={t('معاينة', 'Preview')}>
+      <div className="mt-4 flex items-center gap-3 rounded-xl border border-[rgba(107,66,38,0.20)] bg-white p-4" data-company-preview aria-label={t('معاينة', 'Preview')}>
         {logoUrl && <img src={logoUrl} alt="" className="h-10 max-w-40 object-contain" />}
         <span className="text-base font-bold" style={{ color: companyPrimaryColor(form) }}>{previewName || t('اسم الشركة', 'Company name')}</span>
       </div>
     </Panel>
 
-    {canEdit && <div className="sticky bottom-3 rounded-xl bg-[#F8F5E9] p-2">
-      <div className="flex flex-col justify-end gap-2 sm:flex-row">
+    {canEdit && <>
+      <div className="flex flex-wrap justify-end gap-3">
         <Button tone="secondary" disabled={!dirty || busy} onClick={() => { setForm(saved); setNotice(''); setError(''); }}>{t('تراجع عن التغييرات', 'Discard changes')}</Button>
-        <Button live disabled={!dirty || busy} onClick={() => void save()}>{busy ? <LoaderCircle size={20} className="animate-spin" aria-hidden="true" /> : <Save size={20} aria-hidden="true" />}{busy ? t('جارٍ الحفظ…', 'Saving…') : notice || t('حفظ ملف الشركة', 'Save company profile')}</Button>
+        {!narrow && saveButton}
       </div>
-      {!dirty && <p className="mt-2 text-sm text-[#6B4226]">{t('لا توجد تغييرات للحفظ.', 'There are no changes to save.')}</p>}
-    </div>}
+      {narrow && <><div aria-hidden="true" className="h-[72px]" />
+        <div className="standard-frame__bottom"><div className="standard-frame__phone-action">{saveButton}</div></div>
+      </>}
+    </>}
   </div>;
 }

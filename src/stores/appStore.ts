@@ -911,16 +911,16 @@ async function supabaseUpsert(
   // site. We re-narrow internally where we need to read named props.
   row: object,
   parent?: { table: string; id: string | null | undefined },
-): Promise<void> {
+): Promise<boolean> {
   // No Supabase client at all (env not configured) → pure offline-only mode.
   // Nothing to queue, nothing to retry.
-  if (!supabase) return;
+  if (!supabase) return true;
   // Device config copy still showing (see the gate above): never write it
   // back; anything else waits for the server's copy.
   if (configFromDevice) {
     if (CONFIG_TABLES.has(table)) {
       refuseDeviceConfigWrite(table, 'upsert');
-      return;
+      return false;
     }
     await serverConfigReady();
   }
@@ -929,7 +929,7 @@ async function supabaseUpsert(
   // initialize() once auth is restored.
   if (!canWriteToSupabase()) {
     enqueuePendingWrite({ op: 'upsert', table, row, parent });
-    return;
+    return false;
   }
   // Block on any in-flight parent write so the FK exists when we land.
   // `parent.id` can be null/undefined for optional FKs (e.g. `group_id`).
@@ -965,6 +965,7 @@ async function supabaseUpsert(
         // Queued for retry on the next initialize only when a retry can succeed, so the local edit isn't
         // lost when Supabase load runs and overwrites appLocalStorage; a refusal is told, not queued.
         handleWriteFailure(table, 'upsert', error, { op: 'upsert', table, row, parent }, status);
+        return false;
       } else if (id && (!data || data.length === 0)) {
         // RLS silently filtered the upsert. Don't enqueue — a retry
         // won't help if the policy is what's denying. Surface so the
@@ -976,6 +977,7 @@ async function supabaseUpsert(
           `RLS silently filtered the upsert on ${table}/${id} (0 rows returned). The write did not land. Check the table's RLS policies — this is the class of bug that hid the auth_uid deadlock from 2026-05-06 to 2026-05-24.`,
           { error: { code: 'RLS' }, queued: false },
         );
+        return false;
       } else if (id) {
         // Echo dedup: tell the RealtimeOrchestrator this row id was
         // just written by us so it skips the inevitable echo from the
@@ -984,13 +986,15 @@ async function supabaseUpsert(
         const updatedAt = typeof rowReadable['updated_at'] === 'string' ? (rowReadable['updated_at'] as string) : null;
         markRecentlyWritten(table, id, updatedAt);
       }
+      return true;
     } catch (err) {
       handleWriteFailure(table, 'upsert', err, { op: 'upsert', table, row, parent });
+      return false;
     }
   })();
   if (key) pendingWrites.set(key, op);
   try {
-    await op;
+    return await op;
   } finally {
     if (key && pendingWrites.get(key) === op) pendingWrites.delete(key);
   }
@@ -5337,40 +5341,51 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
   },
   loadActivityLog: async (limit = 500) => {
-    if (!supabase) return;
+    if (!supabase) return true;
+    try {
     const { data, error } = await supabase
       .from('activity_log')
       .select('*')
       .order('created_at', { ascending: false })
       .limit(limit);
     if (error) {
-      reportSupabaseError('activity_log', 'load', error.message ?? String(error));
-      return;
+      return false;
     }
     if (data) {
       const entries = data as ActivityLogEntry[];
       saveLocal('wassell_activity_log', entries.slice(0, 200));
       set({ activityLog: entries });
     }
+    return data !== null;
+    } catch { return false; }
   },
-  deleteActivityLog: (id: string) => {
+  deleteActivityLog: async (id: string) => {
+    // A destructive action stays visible until the server confirms the affected row. Refusal, a signed-out
+    // session or a device config copy is not a deletion and must not be queued as a successful one.
+    if (supabase) {
+      if (configFromDevice || !canWriteToSupabase()) return false;
+      try {
+        const { data, error } = await supabase.from('activity_log').delete().eq('id', id).select('id');
+        if (error || !data?.some((row) => row.id === id)) return false;
+      } catch { return false; }
+    }
     set((s) => {
       const next = s.activityLog.filter((e) => e.id !== id);
       saveLocal('wassell_activity_log', next.slice(0, 200));
-      supabaseDelete('activity_log', id);
       return { activityLog: next };
     });
+    return true;
   },
-  clearActivityLog: () => {
-    set((s) => {
-      const toDelete = s.activityLog;
-      saveLocal('wassell_activity_log', []);
-      // Best-effort: delete every visible entry. Older Supabase rows beyond
-      // the in-memory cap are NOT cleared by this — admins can run a SQL
-      // delete from Supabase Studio if a full purge is needed.
-      for (const e of toDelete) supabaseDelete('activity_log', e.id);
-      return { activityLog: [] };
-    });
+  clearActivityLog: async (ids) => {
+    const targets = [...new Set(ids ?? get().activityLog.map((entry) => entry.id))];
+    const deleted: string[] = [], failed: string[] = [];
+    // Only the ids confirmed by the person, never newer incoming entries. Keep failed rows for a focused retry.
+    for (let offset = 0; offset < targets.length; offset += 8) {
+      await Promise.all(targets.slice(offset, offset + 8).map(async (id) => {
+        (await get().deleteActivityLog(id) ? deleted : failed).push(id);
+      }));
+    }
+    return { deleted, failed };
   },
 
   // --- Semantic metrics ---
@@ -5751,7 +5766,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   // --- Users ---
-  saveUser: (user: User): StoreMutationResult => {
+  saveUser: (user: User): StoreMutationResult & { persisted?: Promise<boolean> } => {
     const s = get();
     // Invariant: user must have a valid profile assigned.
     if (!user.profile_id || !s.profiles.some((p) => p.id === user.profile_id)) {
@@ -5777,6 +5792,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         return { ok: false, reason: 'last_admin' };
       }
     }
+    let persisted: Promise<boolean> = Promise.resolve(false);
     set((state) => {
       const idx = state.users.findIndex((u) => u.id === user.id);
       const users = idx >= 0
@@ -5785,7 +5801,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       saveLocal('wassell_users', users);
       // FK: users.profile_id → profiles.id. Gate on the profile write so a
       // user assigned to a newly-created profile doesn't race past it.
-      supabaseUpsert(
+      persisted = supabaseUpsert(
         'users',
         user,
         { table: 'profiles', id: user.profile_id },
@@ -5808,7 +5824,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       });
       return { users };
     });
-    return { ok: true };
+    return { ok: true, persisted };
   },
   deleteUser: (userId: string): StoreMutationResult => {
     const s = get();

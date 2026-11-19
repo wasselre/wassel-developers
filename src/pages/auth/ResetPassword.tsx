@@ -15,10 +15,15 @@
  */
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Loader2, Lock } from 'lucide-react';
-import Button from '@/components/ui/Button';
+import { Button } from '@/components/ui/standard/Button';
+import { TextField } from '@/components/ui/standard/Field';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { LoadingShapes } from '@/components/ui/standard/States';
 import { useAppStore } from '@/stores/appStore';
 import { getSession, updatePassword, onAuthChange, MIN_PASSWORD_LENGTH } from '@/lib/auth';
+import './account.css';
+import { authFailureMessage } from './messages';
+import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 
 export default function ResetPassword() {
   const { language } = useAppStore();
@@ -31,13 +36,14 @@ export default function ResetPassword() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   // Decide whether the user has a valid recovery session in hand.
   // Supabase surfaces the recovery session automatically on page load.
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const session = await getSession();
+      const session = await getSession().catch(() => null);
       if (!cancelled) setHasRecoverySession(session !== null);
     })();
     // Also listen for the PASSWORD_RECOVERY event which fires async on page load.
@@ -50,27 +56,29 @@ export default function ResetPassword() {
     };
   }, []);
 
-  const handleSubmit = async (e: FormEvent<HTMLFormElement>): Promise<void> => {
-    e.preventDefault();
+  const handleSubmit = async (e?: FormEvent<HTMLFormElement>): Promise<void> => {
+    e?.preventDefault();
+    setAttempt((n) => n + 1);
     setError(null);
     if (password.length < MIN_PASSWORD_LENGTH) {
-      setError(
-        isAr
+      const message = isAr
           ? `كلمة المرور يجب أن تكون ${MIN_PASSWORD_LENGTH} أحرف على الأقل.`
-          : `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`,
-      );
-      return;
+          : `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
+      setError(message);
+      throw new UserFacingError(message);
     }
     if (password !== confirm) {
-      setError(isAr ? 'كلمتا المرور غير متطابقتين.' : 'Passwords do not match.');
-      return;
+      const message = isAr ? 'كلمتا المرور غير متطابقتين.' : 'Passwords do not match.';
+      setError(message);
+      throw new UserFacingError(message);
     }
     setSubmitting(true);
-    const result = await updatePassword(password);
+    const result = await updatePassword(password).catch(() => ({ error: 'Request failed' }));
     setSubmitting(false);
     if (result.error) {
-      setError(result.error);
-      return;
+      const message = authFailureMessage(result.error, isAr);
+      setError(message);
+      throw new UserFacingError(message);
     }
     setDone(true);
     // Give the user a moment to read the success, then send them home.
@@ -78,109 +86,30 @@ export default function ResetPassword() {
   };
 
   return (
-    <div className="min-h-screen bg-cream-light flex items-center justify-center px-4">
-      <div className="w-full max-w-md">
-        <div className="flex flex-col items-center mb-8">
-          <img
-            src="/brand/wassel-logo-earth.svg"
-            alt={isAr ? 'وصل' : 'Wassel'}
-            className="brand-logo mb-4"
-            onError={(e) => {
-              e.currentTarget.style.display = 'none';
-            }}
-          />
-          <h1 className="text-2xl font-bold text-chocolate mb-1">
-            {isAr ? 'إعادة تعيين كلمة المرور' : 'Reset your password'}
-          </h1>
-          <p className="text-sm text-charcoal/60">
-            {isAr ? 'اختر كلمة مرور جديدة' : 'Choose a new password'}
-          </p>
-        </div>
-
-        <div className="bg-white rounded-2xl shadow-xs border border-sand/20 p-6">
-          {hasRecoverySession === null && (
-            <div className="flex items-center justify-center py-8">
-              <Loader2 size={20} className="animate-spin text-copper" />
-            </div>
-          )}
-
-          {hasRecoverySession === false && (
-            <div className="space-y-4">
-              <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
-                {isAr
-                  ? 'رابط إعادة التعيين منتهي الصلاحية أو غير صحيح. يرجى طلب رابط جديد.'
-                  : 'This reset link is expired or invalid. Please request a new one.'}
-              </div>
-              <Button className="w-full" onClick={() => navigate('/login', { replace: true })}>
-                {isAr ? 'العودة لتسجيل الدخول' : 'Back to sign in'}
-              </Button>
-            </div>
-          )}
-
-          {hasRecoverySession === true && !done && (
-            <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-              <label className="block">
-                <span className="block text-sm font-bold text-charcoal mb-1.5">
-                  {isAr ? 'كلمة المرور الجديدة' : 'New password'}
-                </span>
-                <div className="relative">
-                  <Lock
-                    size={16}
-                    className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40"
-                  />
-                  <input
-                    type="password"
-                    autoComplete="new-password"
-                    dir="ltr"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full ps-10 pe-3 py-2.5 rounded-lg bg-cream-light border border-sand/30 text-charcoal focus:outline-hidden focus:ring-2 focus:ring-copper/30 focus:border-copper/40"
-                    disabled={submitting}
-                  />
-                </div>
-              </label>
-
-              <label className="block">
-                <span className="block text-sm font-bold text-charcoal mb-1.5">
-                  {isAr ? 'تأكيد كلمة المرور' : 'Confirm password'}
-                </span>
-                <div className="relative">
-                  <Lock
-                    size={16}
-                    className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40"
-                  />
-                  <input
-                    type="password"
-                    autoComplete="new-password"
-                    dir="ltr"
-                    value={confirm}
-                    onChange={(e) => setConfirm(e.target.value)}
-                    className="w-full ps-10 pe-3 py-2.5 rounded-lg bg-cream-light border border-sand/30 text-charcoal focus:outline-hidden focus:ring-2 focus:ring-copper/30 focus:border-copper/40"
-                    disabled={submitting}
-                  />
-                </div>
-              </label>
-
-              {error && (
-                <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
-                  {error}
-                </div>
-              )}
-
-              <Button type="submit" disabled={submitting} className="w-full">
-                {submitting && <Loader2 size={16} className="animate-spin" />}
-                {isAr ? 'تحديث كلمة المرور' : 'Update password'}
-              </Button>
-            </form>
-          )}
-
-          {done && (
-            <div className="text-sm text-green-800 bg-green-50 border border-green-200 rounded-lg px-3 py-2 text-center">
-              {isAr
-                ? 'تم تحديث كلمة المرور بنجاح. جاري التوجيه...'
-                : 'Password updated. Redirecting...'}
-            </div>
-          )}
+    <div className="standard-account" dir={isAr ? 'rtl' : 'ltr'}>
+      <div className="standard-account__content">
+        <header className="standard-account__heading">
+          <img src="/brand/wassel-logo-earth.svg" alt={isAr ? 'وصل' : 'Wassel'} className="brand-logo"
+            onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+          <h1>{isAr ? 'إعادة تعيين كلمة المرور' : 'Reset your password'}</h1>
+          <p>{isAr ? 'اختر كلمة مرور جديدة' : 'Choose a new password'}</p>
+        </header>
+        <div className="standard-account__card">
+          {hasRecoverySession === null && <LoadingShapes variant="form" rows={2} label={isAr ? 'جارٍ التحقق من الرابط' : 'Checking your reset link'} />}
+          {hasRecoverySession === false && <div className="standard-account__form">
+            <FailureBanner attempt={attempt} placement="in-place" message={isAr ? 'رابط إعادة التعيين منتهي الصلاحية أو غير صحيح. اطلب رابطاً جديداً من صفحة تسجيل الدخول.' : 'This reset link is expired or invalid. Request a new link from the sign-in page.'} />
+            <Button fullWidth onClick={() => navigate('/login', { replace: true })}>{isAr ? 'العودة لتسجيل الدخول' : 'Back to sign in'}</Button>
+          </div>}
+          {hasRecoverySession === true && !done && <form onSubmit={(event) => { void handleSubmit(event).catch(() => undefined); }} className="standard-account__form" noValidate>
+            <TextField id="reset-password" label={isAr ? 'كلمة المرور الجديدة' : 'New password'} type="password" autoComplete="new-password"
+              dir="ltr" value={password} onChange={setPassword} disabled={submitting}
+              hint={isAr ? `${MIN_PASSWORD_LENGTH} أحرف على الأقل` : `At least ${MIN_PASSWORD_LENGTH} characters`} />
+            <TextField label={isAr ? 'تأكيد كلمة المرور' : 'Confirm password'} type="password" autoComplete="new-password"
+              dir="ltr" value={confirm} onChange={setConfirm} disabled={submitting} />
+            {error && <FailureBanner attempt={attempt} message={error} onClose={() => setError(null)} onRetry={() => handleSubmit()} />}
+            <Button type="submit" busy={submitting} fullWidth>{isAr ? 'تحديث كلمة المرور' : 'Update password'}</Button>
+          </form>}
+          {done && <p role="status" className="standard-account__notice">{isAr ? 'تم تحديث كلمة المرور. جارٍ التوجيه…' : 'Password updated. Redirecting…'}</p>}
         </div>
       </div>
     </div>

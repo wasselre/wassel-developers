@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
 vi.mock('@/stores/appStore', async () => (await import('./planTestUtils')).appStoreModule);
+vi.mock('@/components/ui/standard/SearchPicker', async () => (await import('./planTestUtils')).searchModule);
+vi.mock('@/components/ui/standard/Overlay', async () => (await import('./planTestUtils')).overlayModule);
 vi.mock('@/lib/access/useAccess', async () => (await import('./planTestUtils')).accessModule);
 vi.mock('@/lib/services', async () => (await import('./planTestUtils')).servicesModule);
 vi.mock('@/components/ui/Modal', async () => (await import('./planTestUtils')).modalModule);
@@ -91,5 +93,23 @@ describe('Plan overview', () => {
     const renderer = await renderPlan(<OverviewTab api={api} />);
     expect(text(renderer)).not.toContain('Ask an admin who can pay');
     expect(hasButton(renderer, 'Top up')).toBe(true);
+  });
+});
+
+
+describe('Plan access refusal state', () => {
+  it('does not retry a known permission refusal as a network failure', async () => {
+    const api = makeApi({ summary: vi.fn().mockRejectedValue(new Error('permission denied: 42501')) });
+    const renderer = await renderPlan(<OverviewTab api={api} />);
+    expect(text(renderer)).toContain('You do not have permission to open this');
+    expect(hasButton(renderer, 'Retry')).toBe(false); expect(text(renderer)).not.toContain('42501');
+  });
+  it('hides a previously readable balance when its refreshed permission is refused', async () => {
+    const api = makeApi({ summary: vi.fn().mockResolvedValueOnce(summary).mockRejectedValueOnce(new Error('permission required')) });
+    const renderer = await renderPlan(<OverviewTab api={api} />);
+    expect(text(renderer)).toContain('1,700 SAR');
+    await click(button(renderer, 'Refresh'));
+    expect(text(renderer)).toContain('You do not have permission to open this');
+    expect(text(renderer)).not.toContain('1,700 SAR');
   });
 });

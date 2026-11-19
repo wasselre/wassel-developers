@@ -1,7 +1,10 @@
+import { act } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
 vi.mock('@/stores/appStore', async () => (await import('./planTestUtils')).appStoreModule);
+vi.mock('@/components/ui/standard/SearchPicker', async () => (await import('./planTestUtils')).searchModule);
+vi.mock('@/components/ui/standard/Overlay', async () => (await import('./planTestUtils')).overlayModule);
 vi.mock('@/lib/access/useAccess', async () => (await import('./planTestUtils')).accessModule);
 vi.mock('@/lib/services', async () => (await import('./planTestUtils')).servicesModule);
 vi.mock('@/components/ui/ConfirmModal', async () => (await import('./planTestUtils')).confirmModule);
@@ -137,4 +140,43 @@ describe('Plan subscriptions', () => {
     expect(api.cancelSubscription).toHaveBeenCalledWith('s1');
     expect(text(renderer)).toContain('Ends this period');
   });
+  it('keeps the storage charge question after refusal and prevents duplicate pending confirmations', async () => {
+    testEnvironment.permissions['billing.view'] = true;
+    testEnvironment.permissions['billing.subscriptions_manage'] = true;
+    testEnvironment.services['/api/billing/subscriptions'] = true;
+    const pending = deferred<unknown>();
+    const request = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue({ ok: true, charged_sar: 0 });
+    const api = makeApi({ subscriptions: vi.fn().mockResolvedValue(subscriptions), requestSubscription: request });
+    const renderer = await renderPlan(<SubscriptionsTab api={api} />);
+    await click(button(renderer, 'Add pack'));
+    const confirm = button(renderer, 'Add pack; nothing is charged now').props.onClick as () => void;
+    await act(async () => { confirm(); confirm(); await Promise.resolve(); });
+    expect(request).toHaveBeenCalledTimes(1);
+    pending.reject(new Error('private provider refusal')); await flush();
+    expect(text(renderer)).toContain('Add storage pack?');
+    expect(text(renderer)).toContain('The action was not completed');
+    expect(text(renderer)).not.toContain('private provider refusal');
+    expect(text(renderer)).not.toContain('Storage pack added.');
+    await click(button(renderer, 'Add pack; nothing is charged now'));
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(text(renderer)).toContain('Storage pack added.');
+  });
+
+  it('keeps cancellation unacknowledged when the API explicitly refuses it', async () => {
+    testEnvironment.permissions['billing.subscriptions_manage'] = true;
+    testEnvironment.services['/api/billing/subscriptions'] = true;
+    const ended = { ...subscriptions, items: subscriptions.items.map((item) => ({ ...item, cancel_at_period_end: true })) };
+    const cancel = vi.fn().mockResolvedValueOnce({ ok: false }).mockResolvedValueOnce({ ok: true });
+    const api = makeApi({ subscriptions: vi.fn().mockResolvedValueOnce(subscriptions).mockResolvedValue(ended), cancelSubscription: cancel });
+    const renderer = await renderPlan(<SubscriptionsTab api={api} />);
+    await click(button(renderer, 'Cancel at period end')); await click(button(renderer, 'Cancel subscription'));
+    expect(text(renderer)).toContain('Cancel this subscription?');
+    expect(text(renderer)).toContain('The action was not completed');
+    expect(text(renderer)).not.toContain('Ends this period');
+    expect(api.subscriptions).toHaveBeenCalledTimes(1);
+    await click(button(renderer, 'Cancel subscription'));
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(text(renderer)).toContain('Ends this period');
+  });
+
 });

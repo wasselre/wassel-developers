@@ -1,4 +1,5 @@
-import ConfirmModal from '@/components/ui/ConfirmModal';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { PlanConfirmation as ConfirmModal } from './planShared';
 import type { CatalogueItem } from './planApi';
 import { labelOf, money } from './planFormat';
 import { Notice, usePlanLanguage } from './planShared';
@@ -31,13 +32,15 @@ export function proratedCharge(monthlySar: number, now = new Date()): number | n
   return Math.round(amount * 10_000) / 10_000;
 }
 
-export default function AddPackDialog({ pack, busy, onClose, onConfirm, now, issue = null, canTopUp = false, onTopUp }: {
+export default function AddPackDialog({ pack, busy, onClose, onConfirm, now, issue = null, failure = null, onDismissFailure = () => undefined, canTopUp = false, onTopUp }: {
   pack: CatalogueItem | null;
   busy: boolean;
   onClose: () => void;
   onConfirm: () => void;
   now?: Date;
   issue?: 'topup_first' | null;
+  failure?: string | null;
+  onDismissFailure?: () => void;
   canTopUp?: boolean;
   onTopUp?: () => void;
 }) {
@@ -52,6 +55,7 @@ export default function AddPackDialog({ pack, busy, onClose, onConfirm, now, iss
   const finalConfirm = topUpFirst ? (canTopUp && onTopUp ? onTopUp : onClose) : onConfirm;
   return <ConfirmModal open={pack !== null} danger={false} title={t('Add storage pack?', 'إضافة حزمة التخزين؟')}
     message={pack && <div className="space-y-3 text-base leading-7 text-brand-shade">
+      {failure && <FailureBanner message={failure} attempt={1} onClose={onDismissFailure} />}
       <p className="font-bold text-brand-earth">{labelOf(isAr, pack, pack.item)}</p>
       {pack.price_sar === null ? <p>{t('Price to be set; nothing will be charged now.', 'السعر يحدد لاحقاً، لن يُخصم شيء الآن.')}</p> : <>
         <p>{t('Monthly price:', 'السعر الشهري:')} <bdi>{money(pack.price_sar, isAr)}</bdi></p>

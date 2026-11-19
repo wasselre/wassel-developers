@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
 vi.mock('@/stores/appStore', async () => (await import('./planTestUtils')).appStoreModule);
+vi.mock('@/components/ui/standard/SearchPicker', async () => (await import('./planTestUtils')).searchModule);
+vi.mock('@/components/ui/standard/Overlay', async () => (await import('./planTestUtils')).overlayModule);
 vi.mock('@/lib/access/useAccess', async () => (await import('./planTestUtils')).accessModule);
 
 import StatementsTab from './StatementsTab';

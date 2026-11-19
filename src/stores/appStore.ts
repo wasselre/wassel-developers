@@ -5846,7 +5846,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
     return { ok: true, persisted };
   },
-  deleteUser: (userId: string): StoreMutationResult => {
+  deleteUser: (userId: string): StoreMutationResult & { persisted?: Promise<boolean> } => {
     const s = get();
     if (userId === s.currentUserId) {
       return { ok: false, reason: 'self_delete' };
@@ -5863,22 +5863,27 @@ export const useAppStore = create<AppState>((set, get) => ({
         return { ok: false, reason: 'last_admin' };
       }
     }
-    set((state) => {
-      const users = state.users.filter((u) => u.id !== userId);
-      saveLocal('wassell_users', users);
-      supabaseDelete('users', userId);
-      void writeAuditLog({
-        entityType: 'user',
-        action: 'deleted',
-        entityId: userId,
-        entityLabel: target.email,
-        before: target,
-        after: null,
+    const commit = () => {
+      set((state) => {
+        const users = state.users.filter((u) => u.id !== userId);
+        saveLocal('wassell_users', users);
+        return { users };
       });
-      return { users };
-    });
-    return { ok: true };
+      void writeAuditLog({ entityType: 'user', action: 'deleted', entityId: userId, entityLabel: target.email, before: target, after: null });
+    };
+    if (!supabase) { commit(); return { ok: true, persisted: Promise.resolve(true) }; }
+    if (configFromDevice || !canWriteToSupabase()) return { ok: true, persisted: Promise.resolve(false) };
+    const authUid = s.authUid, generation = initializeGeneration;
+    const persisted = (async () => {
+      try {
+        const { data, error } = await supabase.from('users').delete().eq('id', userId).select('id');
+        if (error || !data?.some((row) => row.id === userId) || generation !== initializeGeneration || get().authUid !== authUid) return false;
+        commit(); return true;
+      } catch { return false; }
+    })();
+    return { ok: true, persisted };
   },
+
   setCurrentUser: (userId: string | null) => {
     saveLocal('wassell_current_user_id', userId);
     // Switching identity ends any profile preview — the preview grant and

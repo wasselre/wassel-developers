@@ -1,10 +1,18 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Save } from 'lucide-react';
-import Modal from '@/components/ui/Modal';
+import { PlanDialog as Modal } from './planShared';
 import { actionError, money, westernDigits } from './planFormat';
 import { planApi, type AlertPerson, type AlertSettingsInput, type PlanApi } from './planApi';
-import { MoneyField, Notice, Panel, PlanButton, PlanEmpty, ReadBoundary, TextField, usePlanLanguage, useRetainedRead } from './planShared';
+import { MoneyField, Panel, PlanButton, PlanEmpty, ReadBoundary, TextField, usePlanLanguage, useRetainedRead } from './planShared';
 
+import { useAppStore } from '@/stores/appStore';
+import { draftStorageKey, readDraft, writeDraft, removeDraft } from '@/components/ui/standard/drafts';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { UserFacingError } from '@/components/ui/standard/UserFacingError';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { Tick } from '@/components/ui/standard/Field';
+
+type WalletDraft = { low: string; alarm: string; floor: string; recipients: string[]; pauseAi: boolean };
 type SaveState = 'clean' | 'dirty' | 'saving' | 'saved' | 'error';
 
 function validAmount(value: string, optional: boolean): boolean {
@@ -14,8 +22,13 @@ function validAmount(value: string, optional: boolean): boolean {
   return Number.isFinite(amount) && Number.isSafeInteger(Math.round(amount * 100));
 }
 
-export default function SettingsTab({ api = planApi }: { api?: PlanApi }) {
+function SettingsEditor({ api = planApi }: { api?: PlanApi }) {
   const { isAr, t } = usePlanLanguage();
+  const narrow = useNarrowScreen();
+  const authUid = useAppStore((state) => state.authUid), draftKey = draftStorageKey(authUid, 'plan-alert-settings');
+  const hydrated = useRef(false), mounted = useRef(true);
+  const currentActor = () => mounted.current && useAppStore.getState().authUid === authUid;
+  useEffect(() => () => { mounted.current = false; }, []);
   const load = useCallback(() => api.alertSettings(), [api]);
   const read = useRetainedRead('settings', load);
   const [low, setLow] = useState('');
@@ -25,37 +38,48 @@ export default function SettingsTab({ api = planApi }: { api?: PlanApi }) {
   const [pauseAi, setPauseAi] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>('clean');
   const [error, setError] = useState('');
+  const [saveAttempt, setSaveAttempt] = useState(0);
   const [peopleOpen, setPeopleOpen] = useState(false);
   const [peopleQuery, setPeopleQuery] = useState('');
   const [showValidation, setShowValidation] = useState(false);
 
   useEffect(() => {
     if (!read.data || saveState === 'dirty' || saveState === 'saving' || saveState === 'error') return;
+    const draft = !hydrated.current && authUid ? readDraft<WalletDraft>(draftKey, null)?.value : null;
+    const valid = draft && ['low', 'alarm', 'floor'].every((key) => typeof draft[key as keyof WalletDraft] === 'string') && Array.isArray(draft.recipients) && draft.recipients.every((id) => typeof id === 'string') && typeof draft.pauseAi === 'boolean';
+    hydrated.current = true;
+    if (valid) { setLow(draft.low); setAlarm(draft.alarm); setFloor(draft.floor); setRecipients(draft.recipients); setPauseAi(draft.pauseAi); setSaveState('error'); return; }
     setLow(read.data.low_balance_sar === null ? '' : String(read.data.low_balance_sar));
     setAlarm(read.data.daily_alarm_sar === null ? '' : String(read.data.daily_alarm_sar));
     setFloor(String(read.data.floor_sar));
     setRecipients(read.data.recipients);
     setPauseAi(read.data.pause_ai_on_alarm);
-  }, [read.data, saveState]);
+  }, [read.data, saveState, authUid, draftKey]);
+
+  useEffect(() => { if (authUid && hydrated.current && (saveState === 'dirty' || saveState === 'error')) writeDraft(draftKey, { low, alarm, floor, recipients, pauseAi }, null); }, [authUid, draftKey, low, alarm, floor, recipients, pauseAi, saveState]);
 
   const save = useCallback(async () => {
-    if (saveState === 'saving') return;
-    setError('');
+    if (saveState === 'saving' || !currentActor()) return false;
     if (!validAmount(low, true) || !validAmount(alarm, true) || !validAmount(floor, false)) {
       setSaveState('error');
-      return;
+      return false;
     }
     const input: AlertSettingsInput = { p_low: low.trim() ? Number(low) : null, p_alarm: alarm.trim() ? Number(alarm) : null, p_floor: Number(floor), p_recipients: recipients, p_pause_ai: pauseAi };
-    setSaveState('saving');
+    setSaveState('saving'); setSaveAttempt((attempt) => attempt + 1);
     try {
       const saved = await api.saveAlertSettings(input);
+      if (!currentActor()) return false;
+      removeDraft(draftKey);
       read.accept(saved);
-      setSaveState('saved');
+      setError(''); setSaveState('saved');
+      return true;
     } catch (reason) {
       setSaveState('error');
+      if (!currentActor()) return false;
       setError(actionError(reason, isAr));
+      return false;
     }
-  }, [alarm, api, floor, isAr, low, pauseAi, read, recipients, saveState]);
+  }, [alarm, api, floor, isAr, low, pauseAi, read, recipients, saveState, authUid, draftKey]);
 
   useEffect(() => {
     if (saveState !== 'dirty') return;
@@ -68,7 +92,7 @@ export default function SettingsTab({ api = planApi }: { api?: PlanApi }) {
     return () => clearTimeout(timer);
   }, [saveState]);
 
-  const changed = () => { setSaveState('dirty'); setError(''); setShowValidation(false); };
+  const changed = () => { setSaveState('dirty'); setShowValidation(false); };
   const togglePerson = (id: string) => {
     changed();
     setRecipients((current) => current.includes(id) ? current.filter((person) => person !== id) : [...current, id]);
@@ -83,9 +107,9 @@ export default function SettingsTab({ api = planApi }: { api?: PlanApi }) {
     {(data) => {
       const visiblePeople = data.people.filter((person) => `${personName(person)} ${personName({ ...person, name_ar: person.name_en, name_en: person.name_ar })}`.toLocaleLowerCase().includes(westernDigits(peopleQuery.trim().toLocaleLowerCase())));
       const personButton = (person: AlertPerson) => <button key={person.id} type="button" aria-pressed={recipients.includes(person.id)} disabled={saveState === 'saving'} onClick={() => togglePerson(person.id)}
-        className={`min-h-11 rounded-full border px-4 py-2 text-base font-bold ${recipients.includes(person.id) ? 'border-brand-copper bg-brand-shade text-brand-cream' : 'border-brand-earth/20 bg-white text-brand-earth'}`}>{personName(person)}</button>;
+        className={`min-h-11 rounded-full border px-4 py-2 text-base font-bold ${recipients.includes(person.id) ? 'border-brand-copper bg-brand-sand text-brand-shade' : 'border-brand-earth/20 bg-white text-brand-earth'}`}>{personName(person)}</button>;
       return <Panel title={t('Wallet alerts and limits', 'تنبيهات المحفظة وحدودها')} hint={t('Alerts appear in the app once the wallet is switched on for your company. Changes save automatically and do not change your plan.', 'تظهر التنبيهات داخل التطبيق بعد تفعيل المحفظة لشركتك. تُحفظ التغييرات تلقائياً ولا تغيّر باقتك.')}>
-        {error && <Notice tone="danger" action={<PlanButton tone="secondary" onClick={() => void save()}>{t('Retry', 'إعادة المحاولة')}</PlanButton>}>{error}</Notice>}
+        {error && <FailureBanner message={error} attempt={saveAttempt} onClose={() => setError('')} onRetry={async () => { if (!await save()) throw new UserFacingError(error); }} />}
         <div className="grid gap-4 sm:grid-cols-2">
           <MoneyField label={t('Low-balance amount (SAR)', 'مبلغ تنبيه انخفاض الرصيد (ريال)')} ariaLabel={t('Low-balance amount', 'مبلغ انخفاض الرصيد')} value={low} isAr={isAr} disabled={saveState === 'saving'} hint={t('Leave empty for the automatic amount.', 'اتركه فارغاً لاستخدام المبلغ التلقائي.')} error={showValidation ? lowError : undefined} onBlur={revealValidation} onChange={(value) => { setLow(value); changed(); }} />
           <MoneyField label={t('Daily spending alarm (SAR)', 'تنبيه الإنفاق اليومي (ريال)')} ariaLabel={t('Daily spending alarm', 'تنبيه الإنفاق اليومي')} value={alarm} isAr={isAr} disabled={saveState === 'saving'} hint={t('Leave empty for the automatic amount.', 'اتركه فارغاً لاستخدام المبلغ التلقائي.')} error={showValidation ? alarmError : undefined} onBlur={revealValidation} onChange={(value) => { setAlarm(value); changed(); }} />
@@ -98,12 +122,14 @@ export default function SettingsTab({ api = planApi }: { api?: PlanApi }) {
             {data.people.length > 7 && <div className="mt-3"><PlanButton tone="secondary" onClick={() => setPeopleOpen(true)}>{t('Choose people', 'اختر الأشخاص')}</PlanButton></div>}
           </>}
         </fieldset>
-        <label className="mt-6 flex min-h-11 items-start gap-3 rounded-xl border border-brand-earth/20 p-4 text-base"><input className="mt-1 h-5 w-5 accent-brand-earth" type="checkbox" disabled={saveState === 'saving'} checked={pauseAi} onChange={(event) => { setPauseAi(event.target.checked); changed(); }} /><span><strong className="text-brand-earth">{t('Pause AI work when daily spending reaches the alarm', 'إيقاف عمل الذكاء الاصطناعي عند بلوغ الإنفاق اليومي مبلغ التنبيه')}</strong><span className="mt-1 block text-sm leading-6 text-brand-earth">{t('People can still do the work themselves. AI work resumes when the day changes or the alarm is changed.', 'يمكن للأشخاص متابعة العمل بأنفسهم. يستأنف الذكاء الاصطناعي العمل في اليوم التالي أو عند تغيير التنبيه.')}</span></span></label>
-        <div className="mt-6">
-          <PlanButton busy={saveState === 'saving'} disabled={saveState === 'clean' || saveState === 'saved'} onClick={() => { setShowValidation(true); void save(); }}>
+        <div className="mt-6"><Tick className="w-full [&_.standard-tick__description]:whitespace-normal [&_.standard-tick__description]:overflow-visible" disabled={saveState === 'saving'} checked={pauseAi} onChange={(value) => { setPauseAi(value); changed(); }} label={t('Pause AI work when daily spending reaches the alarm', 'إيقاف عمل الذكاء الاصطناعي عند بلوغ الإنفاق اليومي مبلغ التنبيه')} description={t('People can still do the work themselves. AI work resumes when the day changes or the alarm is changed.', 'يمكن للأشخاص متابعة العمل بأنفسهم. يستأنف الذكاء الاصطناعي العمل في اليوم التالي أو عند تغيير التنبيه.')} /></div>
+        {narrow && <div aria-hidden style={{ height: 'calc(72px + var(--standard-phone-action-extra, 0px))' }} />}
+        <div className={narrow ? 'standard-frame__bottom' : 'mt-6'}><div className={narrow ? 'standard-frame__phone-action' : undefined}>
+          <PlanButton busy={saveState === 'saving'} disabled={saveState === 'clean' || saveState === 'saved'} disabledReason={saveState === 'clean' ? t('There are no changes to save.', 'لا توجد تغييرات للحفظ.') : undefined} onClick={() => { setShowValidation(true); void save(); }}>
             {saveState === 'saved' ? <Check size={20} aria-hidden="true" /> : <Save size={20} aria-hidden="true" />}
             {saveState === 'saving' ? t('Saving…', 'جارٍ الحفظ…') : saveState === 'saved' ? t('Saved', 'تم الحفظ') : t('Save now', 'حفظ الآن')}
-          </PlanButton>
+          </PlanButton></div></div>
+        <div>
           {(saveState === 'clean' || saveState === 'dirty') && <p className="mt-2 text-sm leading-6 text-brand-earth">{saveState === 'clean' ? t('There are no unsaved changes. New changes save automatically.', 'لا توجد تغييرات غير محفوظة. تُحفظ التغييرات الجديدة تلقائياً.') : t('Changes save automatically after you stop typing, or use Save now.', 'تُحفظ التغييرات تلقائياً بعد التوقف عن الكتابة، أو استخدم حفظ الآن.')}</p>}
         </div>
         <Modal open={peopleOpen} onClose={() => { setPeopleOpen(false); setPeopleQuery(''); }} title={t('Choose alert recipients', 'اختر متلقي التنبيهات')}>
@@ -113,4 +139,9 @@ export default function SettingsTab({ api = planApi }: { api?: PlanApi }) {
       </Panel>;
     }}
   </ReadBoundary>;
+}
+
+export default function SettingsTab(props: Parameters<typeof SettingsEditor>[0] = {}) {
+  const uid = useAppStore((state) => state.authUid);
+  return <SettingsEditor key={uid ?? 'signed-out'} {...props} />;
 }

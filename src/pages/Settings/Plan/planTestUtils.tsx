@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from 'react';
+import { useState, type ReactElement, type ReactNode } from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer, type ReactTestRendererJSON } from 'react-test-renderer';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { vi } from 'vitest';
@@ -6,6 +6,7 @@ import type { AlertSettings, PlanApi, StatementMonth, StorageHistoryRow, Storage
 
 export const testEnvironment = {
   language: 'en' as 'en' | 'ar',
+  phone: false,
   permissions: {} as Record<string, boolean>,
   services: {} as Record<string, boolean>,
   pages: {} as Record<string, boolean>,
@@ -26,11 +27,42 @@ export const permissionModule = { useCanAccessPage: (page: string) => testEnviro
 export const modalModule = {
   default: ({ open, title, children, footer }: { open: boolean; title?: string; children: ReactNode; footer?: ReactNode }) => open ? <section aria-label={title}><h2>{title}</h2>{children}{footer}</section> : null,
 };
+// Callback seam only; actual SearchPicker search/keyboard/panel semantics have rendered coverage.
+export const searchModule = {
+  SearchPicker: ({ label, options, value, onChange }: {
+    label: string; options: Array<{ value: string; label: string }>; value: string; onChange: (value: string) => void;
+  }) => {
+    const [open, setOpen] = useState(false);
+    return <section><button type="button" aria-expanded={open} onClick={() => setOpen(true)}>{label}: {options.find((option) => option.value === value)?.label}</button>
+      {open && options.map((option) => <button type="button" role="option" key={option.value} aria-selected={option.value === value}
+        onClick={() => { onChange(option.value); setOpen(false); }}>{option.label}</button>)}</section>;
+  },
+};
+export const overlayModule = {
+  Overlay: ({ open, title, children, primary, secondary, closeBlocked }: {
+    open: boolean; title: string; children: ReactNode; closeBlocked?: boolean;
+    primary?: { label: string; onClick: () => void; busy?: boolean; disabledReason?: string };
+    secondary?: { label: string; onClick: () => void; disabledReason?: string };
+  }) => open ? <section aria-label={title}><h2>{title}</h2>{children}
+    {secondary && <button type="button" disabled={closeBlocked || Boolean(secondary.disabledReason)} onClick={secondary.onClick}>{secondary.label}</button>}
+    {primary && <button type="button" disabled={primary.busy || Boolean(primary.disabledReason)} onClick={primary.onClick}>{primary.label}</button>}
+  </section> : null,
+};
 export const confirmModule = {
   default: ({ open, title, message, confirmLabel, cancelLabel, onConfirm, onClose, busy }: { open: boolean; title: string; message: ReactNode; confirmLabel: string; cancelLabel: string; onConfirm: () => void; onClose: () => void; busy?: boolean }) => open ? <section aria-label={title}><h2>{title}</h2><div>{message}</div><button type="button" disabled={busy} onClick={onClose}>{cancelLabel}</button><button type="button" disabled={busy} onClick={onConfirm}>{confirmLabel}</button></section> : null,
 };
 
+let activeInput: ReactTestInstance | null = null;
 export function resetPlanTestEnvironment(): void {
+  activeInput = null;
+  testEnvironment.phone = false;
+  // Browser-dependent shared UI is modelled here; real layout/focus is exercised by the private rendered driver.
+  vi.stubGlobal('window', {
+    setTimeout: (callback: () => void, delay: number) => globalThis.setTimeout(callback, delay),
+    clearTimeout: (timer: ReturnType<typeof setTimeout>) => globalThis.clearTimeout(timer),
+    addEventListener: () => undefined, removeEventListener: () => undefined,
+    matchMedia: (query: string) => ({ matches: testEnvironment.phone ? query.includes('max-width') : query.includes('min-width'), addEventListener: () => undefined, removeEventListener: () => undefined }),
+  });
   testEnvironment.language = 'en';
   testEnvironment.permissions = {};
   testEnvironment.services = {};
@@ -129,14 +161,19 @@ export function button(renderer: ReactTestRenderer, label: string): ReactTestIns
   return renderer.root.find((node) => node.type === 'button' && (node.props['aria-label'] === label || instanceText(node).includes(label)));
 }
 export function input(renderer: ReactTestRenderer, label: string): ReactTestInstance {
-  return renderer.root.find((node) => node.type === 'input' && node.props['aria-label'] === label);
+  const associated = renderer.root.findAll((node) => node.type === 'label' && instanceText(node) === label).map((node) => node.props.htmlFor);
+  return renderer.root.find((node) => node.type === 'input' && (node.props['aria-label'] === label || associated.includes(node.props.id)));
 }
+
 export async function click(instance: ReactTestInstance): Promise<void> {
-  await act(async () => { instance.props.onClick(); await Promise.resolve(); });
+  await act(async () => {
+    activeInput?.props.onBlur?.(); activeInput = null;
+    instance.props.onClick({ preventDefault() {}, currentTarget: null }); await Promise.resolve();
+  });
   await flush();
 }
 export async function change(instance: ReactTestInstance, value: string | boolean): Promise<void> {
-  await act(async () => { instance.props.onChange({ target: { value, checked: value } }); await Promise.resolve(); });
+  await act(async () => { activeInput = instance; instance.props.onChange({ target: { value, checked: value } }); await Promise.resolve(); });
   await flush();
 }
 export function hasButton(renderer: ReactTestRenderer, label: string): boolean {

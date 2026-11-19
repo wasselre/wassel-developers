@@ -2719,7 +2719,7 @@ export interface AppState {
   // Users
   /** Existing synchronous validation plus an optional receipt for screens that must await server persistence. */
   saveUser: (user: User) => StoreMutationResult & { persisted?: Promise<boolean> };
-  deleteUser: (userId: string) => StoreMutationResult;
+  deleteUser: (userId: string) => StoreMutationResult & { persisted?: Promise<boolean> };
   setCurrentUser: (userId: string | null) => void;
   setPreviewProfile: (profileId: string | null) => void;
 

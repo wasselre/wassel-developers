@@ -57,6 +57,10 @@ if (touches('src/components/ui/standard/', 'src/dev/screens/', 'scripts/product/
   'src/stores/appStore.ts', 'src/types/index.ts', 'src/pages/Settings/CompanyProfilePage.tsx',
   'src/pages/Settings/AuditLogPage.tsx', 'src/pages/Settings/components/BackToSettings.tsx',
   'design-standard-account-preview.html', 'design-standard-company-admin-preview.html',
+  // People and billing settings retain their real component failure/receipt/layout checks.
+  'src/pages/Settings/UsersPage.tsx', 'src/pages/Settings/components/InvitationLinkModal.tsx',
+  'src/pages/Settings/Plan/', 'src/pages/Settings/AiUsagePage.tsx', 'src/pages/Settings/AiInvoicePage.tsx',
+  'design-standard-people-plan-preview.html',
   // Files and Documents screens, the document client and their previews (files.mjs, documents.mjs).
   'src/pages/Files/', 'src/pages/Documents/', 'src/pages/DocumentTemplates/', 'src/lib/documents/',
   'design-standard-files-preview.html', 'design-standard-documents-preview.html')) {

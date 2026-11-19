@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CreditCard } from 'lucide-react';
-import Modal from '@/components/ui/Modal';
+import { PlanDialog as Modal } from './planShared';
 import { serviceOn } from '@/lib/services';
 import { useHas } from '@/lib/access/useAccess';
 import { actionError, centsMoney, money, topupCents, topupQuote } from './planFormat';
 import { planApi, type PlanApi, type WalletPayment } from './planApi';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import { MoneyField, Notice, PlanButton, usePlanLanguage } from './planShared';
 
 const PRESETS = [500, 1000, 5000];
@@ -31,39 +32,39 @@ export default function TopUpDialog({ api = planApi, open, onClose, redirect, mi
   const amountError = touched && cents === null ? limits : undefined;
 
   const pay = async () => {
-    if (busy) return;
-    if (cents === null) { setTouched(true); return; }
+    if (busy) return false;
+    if (cents === null) { setTouched(true); return false; }
     setBusy(true);
-    setError('');
     try {
       const payment = await api.startTopup(cents / 100);
       (redirect ?? ((url: string) => window.location.assign(url)))(payment.url);
+      setError(''); return true;
     } catch (reason) {
       setError(actionError(reason, isAr));
-      setBusy(false);
+      setBusy(false); return false;
     }
   };
 
-  return <Modal open={open} onClose={() => { if (!busy) onClose(); }} title={t('Top up your wallet', 'شحن المحفظة')}>
-    {error && <Notice tone="danger" action={<PlanButton tone="secondary" onClick={() => void pay()}>{t('Retry', 'إعادة المحاولة')}</PlanButton>}>{error}</Notice>}
+  return <Modal open={open} closeBlocked={busy} onClose={() => { if (!busy) onClose(); }} title={t('Top up your wallet', 'شحن المحفظة')}
+    primary={{ label: busy ? t('Opening payment…', 'جارٍ فتح الدفع…') : t('Continue to payment', 'المتابعة إلى الدفع'), onClick: async () => { await pay(); }, busy }}>
+    {error && <FailureBanner message={error} attempt={1} onClose={() => setError('')} onRetry={async () => { if (!await pay()) throw new UserFacingError(error); }} />}
     <fieldset className="mb-4">
       <legend className="mb-2 text-base font-bold text-brand-earth">{t('Choose an amount', 'اختر المبلغ')}</legend>
       <div className="grid grid-cols-3 gap-2">{presets.map((preset) => <button key={preset} type="button" aria-pressed={amount === String(preset)} disabled={busy}
         onClick={() => { setAmount(String(preset)); setError(''); setTouched(false); }}
-        className={`min-h-14 rounded-xl border px-2 py-2 text-base font-bold ${amount === String(preset) ? 'border-brand-copper bg-brand-shade text-brand-cream' : 'border-brand-earth/20 bg-white text-brand-earth'}`}>
+        className={`min-h-14 rounded-xl border px-2 py-2 text-base font-bold ${amount === String(preset) ? 'border-brand-copper bg-brand-sand text-brand-shade' : 'border-brand-earth/20 bg-white text-brand-earth'}`}>
         <bdi>{centsMoney(preset * 100, isAr)}</bdi>
       </button>)}</div>
     </fieldset>
     <MoneyField label={t('Amount before VAT (SAR)', 'المبلغ قبل الضريبة (ريال)')} ariaLabel={t('Amount before VAT (SAR)', 'المبلغ قبل الضريبة (ر.س)')} value={amount} isAr={isAr} disabled={busy} error={amountError} onBlur={() => setTouched(true)}
       hint={`${limits} ${t('Amounts are to the halala.', 'حتى الهللة.')}`}
-      onChange={(value) => { setAmount(value); setError(''); }} />
+      onChange={(value) => { setAmount(value); }} />
     {quote && <dl className="my-4 space-y-2 rounded-xl bg-brand-sand/40 p-4 text-base">
       <div className="flex justify-between gap-3"><dt>{t('Amount', 'المبلغ')}</dt><dd><bdi>{centsMoney(quote.netCents, isAr)}</bdi></dd></div>
       <div className="flex justify-between gap-3"><dt>{t('VAT (15%)', 'ضريبة القيمة المضافة (15%)')}</dt><dd><bdi>{centsMoney(quote.vatCents, isAr)}</bdi></dd></div>
       <div className="flex justify-between gap-3 border-t border-brand-earth/10 pt-2 font-bold text-brand-earth"><dt>{t('Total to pay', 'الإجمالي للدفع')}</dt><dd><bdi>{centsMoney(quote.totalCents, isAr)}</bdi></dd></div>
     </dl>}
     <p className="mb-4 text-sm leading-6 text-brand-earth">{t('The tax invoice will be issued and shown under Statements.', 'ستصدر الفاتورة الضريبية وتظهر في كشوف الحساب.')}</p>
-    <PlanButton busy={busy} onClick={() => void pay()}><CreditCard size={20} aria-hidden="true" />{busy ? t('Opening payment…', 'جارٍ فتح الدفع…') : t('Continue to payment', 'المتابعة إلى الدفع')}</PlanButton>
   </Modal>;
 }
 

@@ -22,6 +22,9 @@ export interface OverlayAction {
   label: string;
   onClick: () => void | Promise<void>;
   busy?: boolean;
+  /** The existing shared Button saved receipt, shown only after the caller acknowledges persistence. */
+  result?: 'saved';
+  onResultEnd?: () => void;
   disabledReason?: string;
   /** This action takes focus when the overlay opens (a safe choice such as Cancel). Ignored for a danger action. */
   initialFocus?: boolean;
@@ -185,6 +188,8 @@ function ActionButtons({ primary, secondary, fullWidth }: {
           fullWidth={fullWidth}
           data-overlay-initial-focus={(primary.initialFocus && primary.tone !== 'danger') || undefined}
           busy={primary.busy}
+          result={primary.result}
+          onResultEnd={primary.onResultEnd}
           disabledReason={primary.disabledReason}
           onClick={() => primary.onClick()}
         >

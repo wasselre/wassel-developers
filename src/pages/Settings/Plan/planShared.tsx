@@ -1,6 +1,13 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Check, Inbox, Loader2, RefreshCw } from 'lucide-react';
-import Button from '@/components/ui/Button';
+import { Children, isValidElement, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Check, Inbox, RefreshCw } from 'lucide-react';
+import { Button } from '@/components/ui/standard/Button';
+import { TextField as StandardTextField } from '@/components/ui/standard/Field';
+import { LoadingShapes, NoAccessState } from '@/components/ui/standard/States';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { UserFacingError } from '@/components/ui/standard/UserFacingError';
+import { Overlay, type OverlayAction } from '@/components/ui/standard/Overlay';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { useDelayedFlag } from '@/components/ui/standard/useDelayedFlag';
 import { useAppStore } from '@/stores/appStore';
 import { amountWords, formatAmountInput, planError, westernDigits } from './planFormat';
 
@@ -16,7 +23,8 @@ export interface RetainedRead<T> {
   data: T | null;
   loading: boolean;
   error: unknown;
-  reload: () => Promise<void>;
+  reload: () => Promise<boolean>;
+  attempt: number;
   accept: (data: T) => void;
 }
 
@@ -27,16 +35,17 @@ export function useRetainedRead<T>(key: string, read: () => Promise<T>): Retaine
   const [snapshot, setSnapshot] = useState<{ key: string; data: T } | null>(null);
   const [failure, setFailure] = useState<{ key: string; error: unknown } | null>(null);
   const [pending, setPending] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const reload = useCallback(async () => {
     const id = ++request.current;
     setPending(key);
-    setFailure(null);
     try {
       const data = await read();
-      if (request.current !== id) return;
-      setSnapshot({ key, data });
+      if (request.current !== id) return false;
+      setSnapshot({ key, data }); setFailure(null); return true;
     } catch (error) {
-      if (request.current === id) setFailure({ key, error });
+      if (request.current === id) { setFailure({ key, error }); setAttempt((value) => value + 1); }
+      return false;
     } finally {
       if (request.current === id) setPending(null);
     }
@@ -53,32 +62,27 @@ export function useRetainedRead<T>(key: string, read: () => Promise<T>): Retaine
     data: snapshot?.key === key ? snapshot.data : null,
     loading: pending === key,
     error: failure?.key === key ? failure.error : null,
-    reload,
+    attempt, reload,
     accept,
   };
 }
 
-export function PlanButton({ children, onClick, disabled = false, busy = false, tone = 'primary', label, type = 'button', className = '' }: {
+export function PlanButton({ children, onClick, disabled = false, busy = false, tone = 'primary', label, disabledReason, type = 'button', className = '' }: {
   children: ReactNode;
   onClick?: () => void;
   disabled?: boolean;
   busy?: boolean;
   tone?: 'primary' | 'secondary' | 'quiet' | 'danger';
   label?: string;
+  disabledReason?: string;
   type?: 'button' | 'submit';
   className?: string;
 }) {
-  const tones = {
-    primary: 'w-full sm:w-auto bg-brand-earth! text-brand-cream! hover:bg-brand-shade! border border-brand-earth',
-    secondary: 'bg-white! text-brand-earth! hover:bg-brand-cream! border border-brand-earth/20',
-    quiet: 'bg-transparent! text-brand-earth! hover:bg-brand-sand!',
-    danger: 'bg-plan-danger! text-white! border border-plan-danger',
-  };
-  return <Button variant="ghost" aria-label={label} type={type} disabled={disabled || busy} onClick={onClick}
-    className={`min-h-12 sm:min-h-10 px-4! py-2! gap-2 text-base! font-bold transition-none! shadow-none! focus:ring-brand-copper/40! ${tones[tone]} ${className}`}>
-    {busy && <Loader2 size={20} aria-hidden="true" className="animate-spin" />}
-    {children}
-  </Button>;
+  const narrow = useNarrowScreen();
+  const content = Children.toArray(children), first = content[0];
+  const icon = isValidElement<{ size?: number }>(first) && typeof first.props.size === 'number' ? first : undefined;
+  return <Button icon={icon} fullWidth={narrow && tone === 'primary'} disabledReason={disabledReason} tone={tone === 'primary' ? 'main' : tone} aria-label={label} type={type}
+    disabled={disabled} busy={busy} onClick={onClick} className={className}>{icon ? content.slice(1) : children}</Button>;
 }
 
 export function Panel({ title, hint, actions, children, id }: { title: string; hint?: string; actions?: ReactNode; children: ReactNode; id?: string }) {
@@ -86,7 +90,7 @@ export function Panel({ title, hint, actions, children, id }: { title: string; h
     <div className="mb-4 flex flex-wrap items-start justify-between gap-4">
       <div className="min-w-0">
         <h2 className="text-xl font-bold leading-normal text-brand-earth">{title}</h2>
-        {hint && <p className="mt-1 text-sm leading-7 text-brand-earth">{hint}</p>}
+        {hint && <p className="mt-1 text-lg leading-7 text-brand-earth">{hint}</p>}
       </div>
       {actions && <div className="flex max-w-full flex-wrap gap-2">{actions}</div>}
     </div>
@@ -97,7 +101,7 @@ export function Panel({ title, hint, actions, children, id }: { title: string; h
 export function PlanEmpty({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return <div className="flex flex-col items-center gap-3 py-6 text-center">
     <Inbox size={20} aria-hidden="true" className="text-brand-copper" />
-    <p className="text-base leading-7 text-brand-earth">{children}</p>
+    <p className="text-lg leading-7 text-brand-earth">{children}</p>
     {action}
   </div>;
 }
@@ -135,19 +139,10 @@ export function TextField({ label, value, onChange, disabled = false, error, hin
   autoFocus?: boolean;
   ariaLabel?: string;
 }) {
-  const id = useId();
-  const describedBy = `${id}-hint ${id}-error`;
-  const labelClass = 'pointer-events-none absolute inset-x-4 top-1 z-10 text-sm leading-6 text-brand-earth peer-placeholder-shown:top-1/2 peer-placeholder-shown:-translate-y-1/2 peer-placeholder-shown:text-base peer-focus:top-1! peer-focus:translate-y-0! peer-focus:text-sm!';
-  return <div>
-    <label className="relative block text-brand-shade">
-      <input aria-label={ariaLabel ?? label} aria-describedby={describedBy} aria-invalid={Boolean(error)} type={type} inputMode={inputMode} dir="ltr" autoFocus={autoFocus} placeholder=" "
-        className="peer min-h-14 w-full rounded-xl border border-brand-earth/20 bg-white px-4 pb-2 pt-6 text-base text-brand-shade outline-none focus:ring-2 focus:ring-brand-copper disabled:opacity-50"
-        value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} />
-      <span className={labelClass}>{label}</span>
-    </label>
-    {hint && <p id={`${id}-hint`} className="mt-1 text-sm leading-6 text-brand-earth">{hint}</p>}
-    {error && <p id={`${id}-error`} role="alert" className="mt-1 text-sm leading-6 text-plan-danger">{error}</p>}
-  </div>;
+  const initial = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  useEffect(() => { if (autoFocus) initial.current?.focus(); }, [autoFocus]);
+  return <StandardTextField label={ariaLabel ?? label} value={value} onChange={onChange} disabled={disabled}
+    error={error} hint={hint} type={type} inputMode={inputMode} dir="ltr" inputRef={initial} />;
 }
 
 export function MoneyField({ label, value, onChange, disabled = false, error, hint, isAr, onBlur, ariaLabel }: {
@@ -161,36 +156,15 @@ export function MoneyField({ label, value, onChange, disabled = false, error, hi
   onBlur?: () => void;
   ariaLabel?: string;
 }) {
-  const id = useId();
   const words = amountWords(value, isAr);
-  const describedBy = `${id}-hint ${id}-error`;
-  const labelClass = 'pointer-events-none absolute inset-x-4 top-1 z-10 text-sm leading-6 text-brand-earth peer-placeholder-shown:top-1/2 peer-placeholder-shown:-translate-y-1/2 peer-placeholder-shown:text-base peer-focus:top-1! peer-focus:translate-y-0! peer-focus:text-sm!';
-  return <div>
-    <label className="relative block text-brand-shade">
-      <input aria-label={ariaLabel ?? label} aria-describedby={describedBy} aria-invalid={Boolean(error)} type="text" inputMode="decimal" dir="ltr" placeholder=" "
-        className="peer min-h-14 w-full rounded-xl border border-brand-earth/20 bg-white px-4 pb-2 pt-6 text-base text-brand-shade outline-none focus:ring-2 focus:ring-brand-copper disabled:opacity-50"
-        value={formatAmountInput(value)} disabled={disabled} onBlur={onBlur} onChange={(event) => onChange(westernDigits(event.target.value).replace(/,/g, ''))} />
-      <span className={labelClass}>{label}</span>
-    </label>
-    <p id={`${id}-hint`} className="mt-1 text-sm leading-6 text-brand-earth">{words ?? hint}</p>
-    {hint && words && <p className="text-sm leading-6 text-brand-earth">{hint}</p>}
-    {error && <p id={`${id}-error`} role="alert" className="mt-1 text-sm leading-6 text-plan-danger">{error}</p>}
-  </div>;
+  return <StandardTextField label={ariaLabel ?? label} value={formatAmountInput(value)} disabled={disabled}
+    error={error} hint={words ?? hint} support={words && hint ? hint : undefined} inputMode="decimal" dir="ltr"
+    onBlur={onBlur} onChange={(next) => onChange(westernDigits(next).replace(/,/g, ''))} />;
 }
 
 export function LoadingSkeleton({ label }: { label: string }) {
-  const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setVisible(true), 300);
-    return () => clearTimeout(timer);
-  }, []);
-  if (!visible) return null;
-  return <div role="status" aria-label={label} className="space-y-3 py-3">
-    <span className="sr-only">{label}</span>
-    <div className="h-6 w-2/5 rounded-xl bg-brand-sand/40" />
-    <div className="h-20 rounded-xl bg-brand-sand/40" />
-    <div className="h-12 rounded-xl bg-brand-sand/40" />
-  </div>;
+  const shown = useDelayedFlag(true);
+  return shown ? <LoadingShapes variant="cards" label={label} delay={0} /> : null;
 }
 
 export function RetryButton({ t, onClick, disabled = false, primary = false }: { t: PlanText; onClick: () => void; disabled?: boolean; primary?: boolean }) {
@@ -211,18 +185,22 @@ export function ReadBoundary<T>({ read, t, isAr, empty, isEmpty, emptyAction, sh
   showRefresh?: boolean;
   children: (data: T) => ReactNode;
 }) {
+  const [dismissed, setDismissed] = useState<unknown>(null);
+  const denied = read.error instanceof Error && /permission[_ ]required|permission denied|42501/i.test(read.error.message);
+  if (denied) return <NoAccessState message={isAr ? 'لا تملك صلاحية فتح هذه البيانات. اطلب من مشرف منحك الوصول.' : 'You do not have permission to open this. Ask an admin to grant you access.'} />;
+  const retry = async () => { if (!await read.reload()) throw new UserFacingError(planError(read.error, isAr)); };
   if (!read.data) {
     if (read.error !== null && read.error !== undefined) {
-      return <Notice tone="danger" action={<RetryButton primary t={t} onClick={() => void read.reload()} disabled={read.loading} />}>{planError(read.error, isAr)}</Notice>;
+      return <FailureBanner placement="in-place" attempt={read.attempt} message={planError(read.error, isAr)} onRetry={retry} retryLabel={t('Retry', 'إعادة المحاولة')} />;
     }
     return <LoadingSkeleton label={t('Loading…', 'جارٍ التحميل…')} />;
   }
   const emptyState = isEmpty?.(read.data) === true && !read.error;
   return <>
     {showRefresh && <RefreshReadButton read={read} t={t} />}
-    {read.error !== null && read.error !== undefined && <Notice tone="danger" action={<RetryButton t={t} onClick={() => void read.reload()} disabled={read.loading} />}>
-      {planError(read.error, isAr)} {t('The last successfully read information remains visible.', 'تبقى آخر بيانات قُرئت بنجاح ظاهرة.')}
-    </Notice>}
+    {read.error !== null && read.error !== undefined && read.error !== dismissed && <FailureBanner attempt={read.attempt}
+      message={`${planError(read.error, isAr)} ${t('The last successfully read information remains visible.', 'تبقى آخر بيانات قُرئت بنجاح ظاهرة.')}`}
+      onClose={() => setDismissed(read.error)} onRetry={retry} retryLabel={t('Retry', 'إعادة المحاولة')} />}
     {read.loading && <p role="status" className="mb-3 text-sm leading-6 text-brand-earth">{t('Refreshing… The visible information is the last successful read.', 'جارٍ التحديث… المعلومات الظاهرة هي آخر قراءة ناجحة.')}</p>}
     {emptyState ? <PlanEmpty action={emptyAction ?? <PlanButton onClick={() => void read.reload()}><RefreshCw size={20} aria-hidden="true" />{t('Refresh', 'تحديث')}</PlanButton>}>{empty}</PlanEmpty> : children(read.data)}
   </>;
@@ -230,7 +208,7 @@ export function ReadBoundary<T>({ read, t, isAr, empty, isEmpty, emptyAction, sh
 
 export function Figure({ label, value, note, strong = false, wide = false }: { label: string; value: string; note?: string; strong?: boolean; wide?: boolean }) {
   return <div className={`min-w-0${wide ? ' col-span-2 sm:col-span-1' : ''}`}>
-    <div className="text-sm leading-6 text-brand-earth">{label}</div>
+    <div className="text-base leading-6 text-brand-earth">{label}</div>
     <div className={`${strong ? 'text-2xl sm:text-3xl text-brand-earth' : 'text-lg text-brand-shade'} font-extrabold leading-normal wrap-break-word`}><bdi>{value}</bdi></div>
     {note && <div className="text-sm leading-6 text-brand-earth">{note}</div>}
   </div>;
@@ -244,3 +222,27 @@ export const tableWrapClass = 'hidden sm:block overflow-x-auto';
 export const stickyColumnClass = 'sticky start-0 bg-white';
 export const pageTitleClass = 'text-2xl sm:text-[28px] font-bold leading-normal text-brand-earth';
 export const savedIcon = <Check size={20} aria-hidden="true" />;
+
+/** Actual shared overlay for Plan popups; the existing billing callbacks stay with their owning screen. */
+export function PlanDialog({ open, onClose, title, children, closeBlocked = false, primary }: {
+  open: boolean; onClose: () => void; title: string; children: ReactNode; closeBlocked?: boolean; primary?: OverlayAction;
+}) {
+  const { t } = usePlanLanguage();
+  return <Overlay open={open} onClose={onClose} title={title} closeBlocked={closeBlocked} primary={primary}
+    closeDisabledReason={closeBlocked ? t('Wait for the current action to finish.', 'انتظر حتى ينتهي الإجراء الجاري.') : undefined}
+    secondary={{ label: t('Close', 'إغلاق'), onClick: onClose,
+      disabledReason: closeBlocked ? t('Wait for the current action to finish.', 'انتظر حتى ينتهي الإجراء الجاري.') : undefined }}>{children}</Overlay>;
+}
+
+/** Questions with structured financial detail reuse the shared layer and its safe Cancel focus. */
+export function PlanConfirmation({ open, onClose, title, message, confirmLabel, cancelLabel, busy = false, onConfirm, danger = false }: {
+  open: boolean; onClose: () => void; title: string; message: ReactNode; confirmLabel: string; cancelLabel: string;
+  busy?: boolean; onConfirm: () => void | Promise<void>; danger?: boolean;
+}) {
+  const { t } = usePlanLanguage();
+  return <Overlay open={open} onClose={onClose} title={title} closeBlocked={busy}
+    closeDisabledReason={busy ? t('Wait for the current action to finish.', 'انتظر حتى ينتهي الإجراء الجاري.') : undefined}
+    primary={{ label: confirmLabel, onClick: onConfirm, busy, tone: danger ? 'danger' : 'main' }}
+    secondary={{ label: cancelLabel, onClick: onClose, initialFocus: true,
+      disabledReason: busy ? t('Wait for the current action to finish.', 'انتظر حتى ينتهي الإجراء الجاري.') : undefined }}>{message}</Overlay>;
+}

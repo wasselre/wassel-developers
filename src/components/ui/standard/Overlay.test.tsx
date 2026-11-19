@@ -152,6 +152,22 @@ describe('Overlay danger main action', () => {
     expect(closeButton.focus).toHaveBeenCalledTimes(1);
   });
 
+  it('shows the acknowledged primary save result for two seconds and reports when it ends', async () => {
+    vi.useFakeTimers();
+    const ended = vi.fn();
+    try {
+      await act(async () => { renderer = create(<Overlay open onClose={() => undefined} title="حفظ الشخص"
+        primary={{ label: 'حفظ البيانات', onClick: () => undefined, result: 'saved', onResultEnd: ended }}><p>تمت الاستجابة من الخادم</p></Overlay>, { createNodeMock: nodeFor }); });
+      expect(JSON.stringify(renderer!.toJSON())).toContain('تم الحفظ');
+      await act(async () => { await vi.advanceTimersByTimeAsync(1999); });
+      expect(ended).not.toHaveBeenCalled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(ended).toHaveBeenCalledTimes(1);
+      expect(renderer!.root.find((node) => node.type === 'button' && node.props['data-tone'] === 'main').props['data-result']).toBeUndefined();
+      expect(renderer!.root.find((node) => node.type === 'span' && node.props.className === 'standard-button__result').props['aria-hidden']).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('keeps the main tone by default', async () => {
     await act(async () => {
       renderer = create(<Overlay open onClose={() => undefined} title="حفظ" primary={{ label: 'حفظ', onClick: () => undefined }}><p>نص</p></Overlay>, { createNodeMock: nodeFor });

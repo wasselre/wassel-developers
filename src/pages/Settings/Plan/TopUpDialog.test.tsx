@@ -2,6 +2,8 @@ import { act } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/stores/appStore', async () => (await import('./planTestUtils')).appStoreModule);
+vi.mock('@/components/ui/standard/SearchPicker', async () => (await import('./planTestUtils')).searchModule);
+vi.mock('@/components/ui/standard/Overlay', async () => (await import('./planTestUtils')).overlayModule);
 vi.mock('@/lib/access/useAccess', async () => (await import('./planTestUtils')).accessModule);
 vi.mock('@/lib/services', async () => (await import('./planTestUtils')).servicesModule);
 vi.mock('@/components/ui/Modal', async () => (await import('./planTestUtils')).modalModule);
@@ -53,7 +55,7 @@ describe('Wallet top-up', () => {
     const api = makeApi({ startTopup: vi.fn() });
     const renderer = await renderPlan(<TopUpDialog api={api} open onClose={vi.fn()} redirect={vi.fn()} />);
     await change(input(renderer, 'Amount before VAT (SAR)'), amount);
-    expect(input(renderer, 'Amount before VAT (SAR)').props['aria-invalid']).toBe(false);
+    expect(input(renderer, 'Amount before VAT (SAR)').props['aria-invalid']).not.toBe(true);
     expect(button(renderer, 'Continue to payment').props.disabled).toBe(false);
     await click(button(renderer, 'Continue to payment'));
     expect(input(renderer, 'Amount before VAT (SAR)').props['aria-invalid']).toBe(true);

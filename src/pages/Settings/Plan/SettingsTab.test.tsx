@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
 vi.mock('@/stores/appStore', async () => (await import('./planTestUtils')).appStoreModule);
+vi.mock('@/components/ui/standard/SearchPicker', async () => (await import('./planTestUtils')).searchModule);
+vi.mock('@/components/ui/standard/Overlay', async () => (await import('./planTestUtils')).overlayModule);
 vi.mock('@/lib/access/useAccess', async () => (await import('./planTestUtils')).accessModule);
 vi.mock('@/components/ui/Modal', async () => (await import('./planTestUtils')).modalModule);
 
@@ -75,7 +77,7 @@ describe('Plan alert settings', () => {
     await change(input(renderer, 'Protected floor'), '');
     await act(async () => { await vi.advanceTimersByTimeAsync(600); });
     expect(api.saveAlertSettings).not.toHaveBeenCalled();
-    expect(input(renderer, 'Protected floor').props['aria-invalid']).toBe(false);
+    expect(input(renderer, 'Protected floor').props['aria-invalid']).not.toBe(true);
     expect(text(renderer)).not.toContain('protected floor is required');
     await act(async () => { input(renderer, 'Protected floor').props.onBlur(); await Promise.resolve(); });
     expect(input(renderer, 'Protected floor').props['aria-invalid']).toBe(true);

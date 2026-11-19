@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
 vi.mock('@/stores/appStore', async () => (await import('./planTestUtils')).appStoreModule);
+vi.mock('@/components/ui/standard/SearchPicker', async () => (await import('./planTestUtils')).searchModule);
+vi.mock('@/components/ui/standard/Overlay', async () => (await import('./planTestUtils')).overlayModule);
 vi.mock('@/lib/access/useAccess', async () => (await import('./planTestUtils')).accessModule);
 vi.mock('@/components/ui/Modal', async () => (await import('./planTestUtils')).modalModule);
 
@@ -29,7 +31,8 @@ describe('Plan usage', () => {
     const api = makeApi({ usage: vi.fn().mockResolvedValueOnce(usage).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(usage) });
     const renderer = await renderPlan(<UsageTab api={api} />);
     expect(text(renderer)).toContain('138.65 SAR');
-    expect(button(renderer, 'Usage month: November').props['aria-label']).toBe('Usage month: November');
+    expect(instanceText(button(renderer, 'Usage month'))).toContain('November');
+    expect(button(renderer, 'Usage month').props['aria-expanded']).toBe(false);
     expect(text(renderer)).toContain('Open AI use');
     await click(button(renderer, 'Refresh'));
     expect(text(renderer)).toContain('The last successfully read information remains visible.');
@@ -43,7 +46,7 @@ describe('Plan usage', () => {
     const api = makeApi({ usage: vi.fn().mockResolvedValueOnce(usage).mockReturnValueOnce(next.promise) });
     const renderer = await renderPlan(<UsageTab api={api} />);
     expect(text(renderer)).toContain('138.65 SAR');
-    await click(button(renderer, 'Usage month: November'));
+    await click(button(renderer, 'Usage month'));
     const october = renderer.root.find((node) => node.type === 'button' && node.props.role === 'option' && instanceText(node).includes('October'));
     await click(october);
     await showLoading();

@@ -6,11 +6,12 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, CreditCard, Printer, RefreshCw } from 'lucide-react';
+import { ArrowLeft, CreditCard, Printer } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { serviceOn } from '@/lib/services';
 import { dayText } from '@/lib/commerce/format';
-import { Button } from '@/pages/Settings/Workspaces/ui';
+import { Button, ReadFailure } from './Plan/aiDesign';
+import { LoadingShapes } from '@/components/ui/standard/States';
 import { aiReadError, aiSar, aiUsageApi, countText, instantDay, monthText, reportAiReadError, type AiInvoice, type AiUsageApi } from '@/lib/aiUsage/client';
 import { AiReadController } from '@/lib/aiUsage/reads';
 
@@ -30,8 +31,8 @@ const PRINT_CSS = `@media print {
 }`;
 
 function BackToAiUse({ isAr }: { isAr: boolean }) {
-  return <Link to="/settings/ai-usage" className="ai-noprint inline-flex items-center gap-1.5 text-xs text-charcoal/70 hover:text-copper transition mb-4">
-    <ArrowLeft size={14} className="rtl:rotate-180" />
+  return <Link to="/settings/ai-usage" className="ai-noprint inline-flex items-center min-h-11 gap-2 text-base text-charcoal/70 hover:text-(--standard-earth) transition mb-4">
+    <ArrowLeft size={20} className="rtl:rotate-180" />
     <span>{isAr ? 'استخدام الذكاء الاصطناعي' : 'AI use'}</span>
   </Link>;
 }
@@ -39,13 +40,13 @@ function BackToAiUse({ isAr }: { isAr: boolean }) {
 export default function AiInvoicePage({ api = aiUsageApi }: { api?: AiUsageApi }) {
   const { id } = useParams<{ id: string }>();
   const isAr = useAppStore((s) => s.language === 'ar');
-  const addToast = useAppStore((s) => s.addToast);
   const t = (en: string, ar: string) => (isAr ? ar : en);
   const money = (v: unknown) => aiSar(v, isAr);
   const [cachedInv, setInv] = useState<AiInvoice | null>(null);
   const [failure, setFailure] = useState<{ id: string; error: unknown } | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
   const invRef = useRef<AiInvoice | null>(null);
   invRef.current = cachedInv;
   const readsRef = useRef<AiReadController | null>(null);
@@ -59,7 +60,6 @@ export default function AiInvoicePage({ api = aiUsageApi }: { api?: AiUsageApi }
   const load = useCallback(async () => {
     if (!id) return;
     const ticket = reads.begin(id);
-    setFailure(null);
     setLoading(true);
     if (invRef.current?.id !== id) setInv(null);
     try {
@@ -68,10 +68,13 @@ export default function AiInvoicePage({ api = aiUsageApi }: { api?: AiUsageApi }
       if (next.id !== id) throw new Error('The invoice response did not match the requested invoice.');
       invRef.current = next;
       setInv(next);
+      setFailure(null);
+      return true;
     } catch (e) {
       if (!reads.owns(ticket)) return;
       reportAiReadError(`invoice ${id}`, e);
       setFailure({ id, error: e });
+      return false;
     } finally {
       if (reads.owns(ticket)) setLoading(false);
     }
@@ -84,8 +87,8 @@ export default function AiInvoicePage({ api = aiUsageApi }: { api?: AiUsageApi }
 
   if (!currentInv) {
     return <div className="p-6" dir={isAr ? 'rtl' : 'ltr'}><BackToAiUse isAr={isAr} />
-      {currentFailure !== null ? <><p role="alert" className="text-sm text-red-700 mb-3">{aiReadError(currentFailure, isAr, 'invoice')}</p><Button tone="secondary" onClick={() => void load()}><RefreshCw size={15} />{t('Retry', 'إعادة المحاولة')}</Button></>
-        : <p role="status" className="text-sm text-charcoal/70">{t('Loading…', 'جارٍ التحميل…')}</p>}
+      {currentFailure !== null ? <ReadFailure message={aiReadError(currentFailure, isAr, 'invoice')} retry={load} /> : <LoadingShapes variant="record" />}
+
     </div>;
   }
   const inv = currentInv;
@@ -101,9 +104,10 @@ export default function AiInvoicePage({ api = aiUsageApi }: { api?: AiUsageApi }
   </div>;
 
   const pay = async () => {
-    setBusy(true);
-    try { window.location.assign((await api.payInvoice(inv.id)).url); }
-    catch (e) { addToast(t('The payment could not start: ', 'تعذّر بدء الدفع: ') + (e instanceof Error ? e.message : String(e)), 'error'); setBusy(false); }
+    if (busy) return false;
+    setBusy(true); setPaymentError(null);
+    try { window.location.assign((await api.payInvoice(inv.id)).url); return true; }
+    catch { setPaymentError(inv.id); setBusy(false); return false; }
   };
   const taxInvoice = inv.connector_status === 'sent' && inv.connector_url;
   const hasBank = Boolean(field(inv.issuer, 'iban'));
@@ -115,13 +119,15 @@ export default function AiInvoicePage({ api = aiUsageApi }: { api?: AiUsageApi }
     : '';
 
   return (
-    <div className="p-6 pb-24 max-w-3xl" dir={isAr ? 'rtl' : 'ltr'}>
+    <div aria-busy={loading} className="p-4 sm:p-6 pb-24 max-w-3xl" dir={isAr ? 'rtl' : 'ltr'}>
       <style>{PRINT_CSS}</style>
       <BackToAiUse isAr={isAr} />
-      {currentFailure !== null && <p role="alert" className="ai-noprint text-sm bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 mb-4">{aiReadError(currentFailure, isAr, 'invoice')} {t('This is the last successfully read copy. Retry to refresh it.', 'هذه آخر نسخة قُرئت بنجاح. أعد المحاولة لتحديثها.')} <Button tone="secondary" disabled={loading} onClick={() => void load()}><RefreshCw size={15} />{t('Retry', 'إعادة المحاولة')}</Button></p>}
+      {currentFailure !== null && <div className="ai-noprint"><ReadFailure message={aiReadError(currentFailure, isAr, 'invoice')} retry={load} dismiss={() => setFailure(null)} /></div>}
+      {paymentError === inv.id && <div className="ai-noprint"><ReadFailure message={t('The payment could not start. Try again.', 'تعذّر بدء الدفع. أعد المحاولة.')} retry={pay} dismiss={() => setPaymentError(null)} /></div>}
+
       <div className="ai-noprint flex flex-wrap items-center justify-end gap-2 mb-4">
-        {inv.can_pay && serviceOn('/api/ai-billing/pay') && <Button disabled={busy} onClick={() => void pay()}><CreditCard size={15} />{t('Pay by card', 'الدفع بالبطاقة')}</Button>}
-        <Button tone="secondary" onClick={() => window.print()}><Printer size={15} />{t('Print', 'طباعة')}</Button>
+        {inv.can_pay && serviceOn('/api/ai-billing/pay') && <Button tone="primary" busy={busy} onClick={() => void pay()}><CreditCard size={20} />{t('Pay by card', 'الدفع بالبطاقة')}</Button>}
+        <Button tone="secondary" onClick={() => window.print()}><Printer size={20} />{t('Print', 'طباعة')}</Button>
       </div>
       <article className="ai-invoice bg-white border border-sand/60 rounded-2xl p-6">
         {taxInvoice

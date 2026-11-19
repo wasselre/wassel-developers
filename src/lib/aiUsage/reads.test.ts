@@ -73,15 +73,30 @@ vi.mock('@/stores/appStore', () => {
     get language() { return store.language; },
     addToast: (message, tone) => { store.toasts.push({ message, tone }); },
   };
-  return {
-    useAppStore: <T,>(selector: (value: StoreState) => T): T => selector(state),
-  };
+  const useAppStore = <T,>(selector: (value: StoreState) => T): T => selector(state);
+  useAppStore.getState = () => state;
+  return { useAppStore };
 });
 
 vi.mock('@/lib/supabase', () => ({ supabase: null }));
 vi.mock('@/lib/services', () => ({ serviceOn: (path: string) => path === '/api/billing/pay' ? store.payService : true }));
 vi.mock('@/lib/access/useAccess', () => ({ useCan: () => (store.canPay ? 'all' : 'none'), useHas: () => store.canPay }));
 vi.mock('@/pages/Settings/components/BackToSettings', () => ({ default: () => null }));
+
+// These Node race tests retain a controlled picker/overlay seam; actual shared controls,
+// focus and layout are exercised by the isolated real-component browser driver.
+vi.mock('@/components/ui/standard/Button', () => ({ IconButton: ({ label, onClick }: any) => React.createElement('button', { 'aria-label': label, onClick }), Button: ({ children, busy, disabled, disabledReason, result: _result, onResultEnd: _end, icon, tone: _tone, fullWidth: _full, savable: _savable, ...props }: any) => React.createElement('button', { ...props, disabled: busy || disabled || Boolean(disabledReason) }, icon, children) }));
+vi.mock('@/components/ui/standard/Field', () => ({
+  TextField: ({ label, value, onChange, inputMode, error, disabled, placeholder }: any) => React.createElement('label', null, label, React.createElement('input', { value, inputMode, disabled, placeholder, 'aria-label': label, 'aria-invalid': error ? true : undefined, 'aria-describedby': error ? 'synthetic-field-error' : undefined, onChange: (event: any) => onChange(event.target.value) }), error && React.createElement('span', { id: 'synthetic-field-error', role: 'alert' }, error)),
+  Tick: ({ label, checked, onChange, disabled }: any) => React.createElement('label', null, React.createElement('input', { type: 'checkbox', checked, disabled, onChange: (event: any) => onChange(event.target.checked) }), label),
+}));
+vi.mock('@/components/ui/standard/responsive', () => ({ useNarrowScreen: () => false }));
+vi.mock('@/components/ui/standard/Overlay', () => ({ Overlay: ({ open, title, children, primary, secondary }: any) => !open ? null : React.createElement('div', { role: 'dialog' }, React.createElement('h2', null, title), children,
+  primary && React.createElement('button', { disabled: primary.busy, onClick: primary.onClick }, primary.label),
+  secondary && React.createElement('button', { disabled: Boolean(secondary.disabledReason), onClick: secondary.onClick }, secondary.label)) }));
+vi.mock('@/components/ui/standard/States', () => ({ LoadingShapes: () => React.createElement('p', { role: 'status' }, 'Loading…') }));
+vi.mock('@/components/ui/standard/ChoiceButtons', () => ({ ChoiceButtons: ({ label, value, options, onChange }: any) => React.createElement('select', { 'aria-label': label, value, onChange: (event: any) => onChange(event.target.value) }, options.map((option: any) => React.createElement('option', { key: option.value, value: option.value }, option.label))) }));
+vi.mock('@/components/ui/standard/SearchPicker', () => ({ SearchPicker: ({ label, value, options, onChange }: any) => React.createElement('select', { 'aria-label': label, value, onChange: (event: any) => onChange(event.target.value) }, options.map((option: any) => React.createElement('option', { key: option.value, value: option.value }, option.label))) }));
 
 type ApiMethod = keyof AiUsageApi;
 interface Pending {
@@ -351,7 +366,7 @@ class MountedPage {
   }
 
   ceilingInput(): ReactTestInstance {
-    const found = this.hosts('input').find((node) => node.props.type === 'number');
+    const found = this.hosts('input').find((node) => node.props.inputMode === 'decimal');
     if (!found) throw new Error('Missing ceiling input');
     return found;
   }
@@ -450,7 +465,8 @@ beforeEach(() => {
   effectReplay.active = false;
   printMock = vi.fn();
   assignMock = vi.fn();
-  vi.stubGlobal('window', { print: printMock, location: { assign: assignMock } });
+  vi.stubGlobal('window', { print: printMock, location: { assign: assignMock }, setTimeout: (...args: Parameters<typeof setTimeout>) => setTimeout(...args), clearTimeout: (timer: ReturnType<typeof setTimeout>) => clearTimeout(timer) });
+  vi.stubGlobal('HTMLElement', class {});
   vi.stubGlobal('document', { getElementById: vi.fn(() => null) });
   vi.stubGlobal('fetch', vi.fn(async () => {
     throw new Error('Unexpected network access in the AI billing component tests');
@@ -470,7 +486,7 @@ afterEach(async () => {
 describe('actual AI billing pages and read ownership', () => {
   const summarySection = (page: MountedPage, title: string): ReactTestInstance => {
     const section = page.hosts('section').find((candidate) =>
-      candidate.findAllByType('h3').some((heading) => nodeText(heading).includes(title)));
+      candidate.findAllByType('h2').some((heading) => nodeText(heading).includes(title)));
     if (!section) throw new Error(`Missing actual summary section ${title}`);
     return section;
   };
@@ -698,7 +714,7 @@ describe('actual AI billing pages and read ownership', () => {
 
   const ceilingSection = (page: MountedPage): ReactTestInstance => {
     const section = page.hosts('section').find((candidate) =>
-      candidate.findAllByType('h3').some((heading) => nodeText(heading) === 'Ceiling and alerts'));
+      candidate.findAllByType('h2').some((heading) => nodeText(heading) === 'Ceiling and alerts'));
     if (!section) throw new Error('Missing editable Ceiling and alerts section');
     return section;
   };
@@ -943,13 +959,13 @@ describe('actual AI billing pages and read ownership', () => {
     expect(draftAdvice.join(' ')).not.toContain('approved maximum');
     expect(draftAdvice.join(' ')).not.toContain('already used this month');
     expect(page.ceilingInput().props['aria-invalid']).toBe(true);
-    expect(page.ceilingInput().props['aria-describedby']).toBe('ai-ceiling-range');
+    expect(page.ceilingInput().props['aria-describedby']).toBe('synthetic-field-error');
     expect(page.hosts('p').some((node) => node.props.id === 'ai-ceiling-range')).toBe(true);
 
     await page.click('Save');
     expect(page.fake.count('saveSettings')).toBe(0);
     expect(page.ceilingInput().props['aria-invalid']).toBe(true);
-    expect(page.ceilingInput().props['aria-describedby']).toBe('ai-ceiling-range');
+    expect(page.ceilingInput().props['aria-describedby']).toBe('synthetic-field-error');
   });
 
   it('keeps the last healthy action rows clear throughout both pending stages of Refresh', async () => {
@@ -985,7 +1001,7 @@ describe('actual AI billing pages and read ownership', () => {
 
     const recheck = page.hosts('button').find((node) => {
       const label = nodeText(node).trim();
-      return label.includes('Retry') || /Check.*payment/i.test(label);
+      return label.includes('Try again') || /Check.*payment/i.test(label);
     });
     expect(recheck).toBeDefined();
     const handler = recheck?.props.onClick as (() => void) | undefined;
@@ -1054,7 +1070,7 @@ describe('actual AI billing pages and read ownership', () => {
     expect(page.alerts()).toHaveLength(1);
     expect(page.text()).not.toContain('synthetic invoice failure');
 
-    await page.click('Retry');
+    await page.click('Try again');
     const retry = page.fake.next('invoice');
     expect(retry.args).toEqual(['A']);
     await settle(retry, invoice('A'));
@@ -1077,7 +1093,7 @@ describe('actual AI billing pages and read ownership', () => {
     expect(page.text()).not.toContain('No AI actions.');
     expect(page.text()).not.toContain('synthetic action-list network fault');
 
-    await page.click('Retry');
+    await page.click('Try again');
     await settle(page.fake.next('load'), usage());
     await settle(page.fake.next('actions'), [action('RECOVERED-ACTION')]);
     expect(page.text()).toContain('RECOVERED-ACTION');
@@ -1169,7 +1185,7 @@ describe('actual AI billing pages and read ownership', () => {
   });
 
   it.each([
-    { language: 'en' as const, monthLabel: 'Month', featureLabel: 'Feature', retry: 'Retry' },
+    { language: 'en' as const, monthLabel: 'Month', featureLabel: 'Feature', retry: 'Try again' },
     { language: 'ar' as const, monthLabel: 'الشهر', featureLabel: 'الميزة', retry: 'إعادة المحاولة' },
   ])('keeps the Month and Feature host identities through scoped failures and retries in $language', async ({ language, monthLabel, featureLabel, retry }) => {
     store.language = language;
@@ -1254,10 +1270,10 @@ describe('actual AI billing pages and read ownership', () => {
     await settle(octoberActions, [action('HISTORICAL-OCTOBER')]);
 
     expect(page.select('Month').props.value).toBe('2026-10-01');
-    expect(page.hosts('h3').some((node) => nodeText(node).includes('October'))).toBe(true);
+    expect(page.hosts('h2').some((node) => nodeText(node).includes('October'))).toBe(true);
     expect(page.text()).toContain('125');
     expect(page.text()).toContain('HISTORICAL-OCTOBER');
-    expect(page.hosts('input').some((node) => node.props.type === 'number')).toBe(false);
+    expect(page.hosts('input').some((node) => node.props.inputMode === 'decimal')).toBe(false);
     expect(page.hosts('button').some((node) => nodeText(node).trim() === 'Save')).toBe(false);
     expect(page.hosts('p').some((node) => {
       const text = nodeText(node);
@@ -1284,7 +1300,7 @@ describe('actual AI billing pages and read ownership', () => {
     await settle(page.fake.next('actions'), [action('CURRENT-NOVEMBER')]);
 
     expect(page.select('Month').props.value).toBe('2026-11-01');
-    expect(page.hosts('h3').map((node) => nodeText(node))).toContain('This month');
+    expect(page.hosts('h2').map((node) => nodeText(node))).toContain('This month');
     expect(page.text()).not.toContain('125');
     expect(page.text()).toContain('CURRENT-NOVEMBER');
 
@@ -1445,7 +1461,7 @@ describe('actual AI billing pages and read ownership', () => {
     for (const part of (link ? message.split(link) : [message])) expect(page.text()).toContain(part.trim());
     expect(page.text()).not.toContain('raise the ceiling');
     expect(page.text()).not.toContain('رفع السقف');
-    expect(page.hosts('input').some((node) => node.props.type === 'number')).toBe(false);
+    expect(page.hosts('input').some((node) => node.props.inputMode === 'decimal')).toBe(false);
     expect(page.hosts('button').some((node) => /Raise the ceiling|رفع السقف/.test(nodeText(node)))).toBe(false);
     expect(page.hosts('button').some((node) => node.props['aria-label'] === 'Change the ceiling' || node.props['aria-label'] === 'تعديل السقف')).toBe(false);
     expect(page.text()).not.toContain('Add AI credit by card');
@@ -1497,7 +1513,7 @@ describe('actual AI billing pages and read ownership', () => {
     await settle(page.fake.next('actions'), []);
     expect(page.text()).toContain('Billing details could not be read, so the ceiling settings are hidden.');
     store.billingModeError = false;
-    await page.click('Retry');
+    await page.click('Try again');
     expect(page.text()).not.toContain('Billing details could not be read');
   });
 
@@ -1534,7 +1550,7 @@ describe('actual AI billing pages and read ownership', () => {
     expect(page.text()).toContain('Some AI work is waiting. It resumes when billing allows it.');
     expect(page.text()).not.toContain('synthetic billing-mode failure');
     expect(page.hosts('button').some((node) => nodeText(node).includes('Raise the ceiling'))).toBe(false);
-    expect(page.hosts('input').some((node) => node.props.type === 'number')).toBe(false);
+    expect(page.hosts('input').some((node) => node.props.inputMode === 'decimal')).toBe(false);
   });
 
   it('shows hidden features with calls or cost, including in the action filter, but not unused unbuilt ones', async () => {
@@ -1608,13 +1624,14 @@ describe('actual AI billing pages and read ownership', () => {
     expect(page.hosts('button').some((button) => /Resume|Pause/.test(String(button.props['aria-label'] ?? nodeText(button))))).toBe(false);
   });
 
-  it('never puts a raw feature-change server error in a toast', async () => {
+  it('shows a safe retryable feature-change failure without raw provider details', async () => {
     const page = await boot();
     const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     await page.click('Pause translation');
     await fail(page.fake.next('setFeature'), 'raw private SQL diagnostics');
-    expect(store.toasts.at(-1)?.message).toBe('The feature could not be changed. Try again.');
-    expect(store.toasts.at(-1)?.message).not.toContain('raw private SQL diagnostics');
+    expect(page.alerts().map(nodeText).join(' ')).toContain('The feature could not be changed. Try again.');
+    expect(page.text()).not.toContain('raw private SQL diagnostics');
+    expect(store.toasts.some((toast) => toast.message.includes('raw private SQL diagnostics'))).toBe(false);
     expect(diagnostic).toHaveBeenCalled();
   });
 
@@ -1779,7 +1796,7 @@ describe('actual AI billing pages and read ownership', () => {
     expect(page.text()).toContain('SYNTHETIC-INVOICE-A');
     expect(page.text()).toContain('The invoice could not be read');
     expect(page.text()).not.toContain('synthetic retained invoice diagnostics');
-    await page.click('Retry');
+    await page.click('Try again');
     const retry = replacement.next('invoice');
     expect(retry.args).toEqual(['A']);
     await settle(retry, invoice('A'));

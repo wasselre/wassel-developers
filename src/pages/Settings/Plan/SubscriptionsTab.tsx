@@ -1,11 +1,13 @@
-import { useCallback, useState } from 'react';
-import ConfirmModal from '@/components/ui/ConfirmModal';
+import { useCallback, useRef, useState } from 'react';
+import { PlanConfirmation as ConfirmModal } from './planShared';
 import { useHas } from '@/lib/access/useAccess';
 import { serviceOn } from '@/lib/services';
 import AddPackDialog, { chargedSar, isStoragePack, isTopUpFirst } from './AddPackDialog';
 import { actionError, count, dayText, instantText, labelOf, money, westernDigits } from './planFormat';
 import { planApi, type CatalogueItem, type PlanApi, type SubscriptionItem, type SubscriptionsData } from './planApi';
 import { Notice, Panel, PlanButton, PlanEmpty, ReadBoundary, StatusChip, usePlanLanguage, useRetainedRead } from './planShared';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import TopUpDialog from './TopUpDialog';
 
 const OPEN_REQUESTS = new Set(['requested', 'in_progress', 'pending', 'open', 'approved']);
@@ -27,29 +29,33 @@ export default function SubscriptionsTab({ api = planApi }: { api?: PlanApi }) {
   const [topupOpen, setTopupOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState('');
-  const [failed, setFailed] = useState<{ key: string; action: () => Promise<unknown> } | null>(null);
+  const [failed, setFailed] = useState<{ key: string; action: () => Promise<unknown>; question?: () => void } | null>(null);
 
+  const operation = useRef(false);
+  const failureMessage = actionError(new Error('action'), isAr);
   const name = (data: SubscriptionsData, item: string) => labelOf(isAr, data.catalogue.find((entry) => entry.item === item) ?? {}, item);
   const run = async (key: string, action: () => Promise<unknown>): Promise<boolean> => {
-    setBusy(key);
-    setFailed(null);
+    if (operation.current) return false;
+    operation.current = true; setBusy(key);
     try {
-      await action();
+      const result = await action();
+      if (typeof result === 'object' && result !== null && 'ok' in result && result.ok === false) throw new Error('refused');
+      setFailed(null);
       await read.reload();
       setCancel(null);
       return true;
     } catch {
-      setFailed({ key, action });
+      setFailed({ key, action, question: cancel && key === `cancel-${cancel.id}` ? () => setCancel(cancel) : undefined });
       return false;
     } finally {
-      setBusy('');
+      operation.current = false; setBusy('');
     }
   };
   const addPack = async (item: CatalogueItem) => {
     const key = `request-${item.item}`;
     const action = () => api.requestSubscription(item.item, 1);
-    setBusy(key);
-    setFailed(null);
+    if (operation.current) return;
+    operation.current = true; setBusy(key);
     setPackIssue(null);
     try {
       const result = await action();
@@ -58,6 +64,7 @@ export default function SubscriptionsTab({ api = planApi }: { api?: PlanApi }) {
         return;
       }
       if (typeof result === 'object' && result !== null && 'ok' in result && result.ok === false) throw new Error('request');
+      setFailed(null);
       await read.reload();
       const charged = chargedSar(result);
       setNotice(charged === null
@@ -67,17 +74,16 @@ export default function SubscriptionsTab({ api = planApi }: { api?: PlanApi }) {
     } catch (error) {
       if (isTopUpFirst(error)) setPackIssue('topup_first');
       else {
-        setPack(null);
-        setFailed({ key, action });
+        setFailed({ key, action, question: () => setPack(item) });
       }
     } finally {
-      setBusy('');
+      operation.current = false; setBusy('');
     }
   };
 
   return <>
     {notice && <Notice tone="success">{notice}</Notice>}
-    {failed && <Notice tone="danger" action={<PlanButton tone="secondary" onClick={() => void run(failed.key, failed.action)}>{t('Retry', 'إعادة المحاولة')}</PlanButton>}>{actionError(new Error('action'), isAr)}</Notice>}
+    {failed && !pack && !cancel && <FailureBanner message={failureMessage} attempt={1} onClose={() => setFailed(null)} retryLabel={failed.question ? t('Review the question', 'مراجعة السؤال') : t('Retry', 'إعادة المحاولة')} onRetry={async () => { if (failed.question) { failed.question(); return; } if (!await run(failed.key, failed.action)) throw new UserFacingError(failureMessage); }} />}
     <ReadBoundary read={read} t={t} isAr={isAr} empty={t('Subscriptions, available add-ons and requests will appear here.', 'ستظهر الاشتراكات والإضافات المتاحة والطلبات هنا.')} isEmpty={(data) => !data.subscriptions.items.length && !data.subscriptions.catalogue.some((item) => item.self_serve) && !data.subscriptions.requests.some((request) => OPEN_REQUESTS.has(request.state))}>
       {({ subscriptions: data, summary }) => {
         const selfServe = data.catalogue.filter((item) => item.self_serve);
@@ -131,13 +137,13 @@ export default function SubscriptionsTab({ api = planApi }: { api?: PlanApi }) {
         </>;
       }}
     </ReadBoundary>
-    <AddPackDialog pack={pack} busy={pack !== null && busy === `request-${pack.item}`} issue={packIssue} canTopUp={canTopUp}
+    <AddPackDialog pack={pack} busy={pack !== null && busy === `request-${pack.item}`} issue={packIssue} failure={failed && pack && failed.key === `request-${pack.item}` ? failureMessage : null} onDismissFailure={() => setFailed(null)} canTopUp={canTopUp}
       onTopUp={() => { setPack(null); setPackIssue(null); setTopupOpen(true); }}
       onClose={() => { if (!busy) { setPack(null); setPackIssue(null); } }} onConfirm={() => { if (pack) void addPack(pack); }} />
     {canTopUp && <TopUpDialog key={`${read.data?.summary?.topup_min_sar ?? 50}:${read.data?.summary?.topup_max_sar ?? 20_000}`} api={api} open={topupOpen} onClose={() => setTopupOpen(false)}
       minSar={read.data?.summary?.topup_min_sar ?? 50} maxSar={read.data?.summary?.topup_max_sar ?? 20_000} />}
     {cancel && <ConfirmModal open danger={false} title={t('Cancel this subscription?', 'إلغاء هذا الاشتراك؟')}
-      message={<>{t('At the end of the current paid period, this add-on and its included allowance will end. You cannot undo the cancellation here.', 'في نهاية الفترة المدفوعة الحالية، ستنتهي هذه الإضافة وما تشمله. لا يمكنك التراجع عن الإلغاء هنا.')} {cancel.renews_on && <bdi>{dayText(cancel.renews_on, isAr)}</bdi>}</>}
+      message={<>{failed && failed.key === `cancel-${cancel.id}` && <FailureBanner message={failureMessage} attempt={1} onClose={() => setFailed(null)} />}{t('At the end of the current paid period, this add-on and its included allowance will end. You cannot undo the cancellation here.', 'في نهاية الفترة المدفوعة الحالية، ستنتهي هذه الإضافة وما تشمله. لا يمكنك التراجع عن الإلغاء هنا.')} {cancel.renews_on && <bdi>{dayText(cancel.renews_on, isAr)}</bdi>}</>}
       confirmLabel={t('Cancel subscription', 'إلغاء الاشتراك')} cancelLabel={t('Keep subscription', 'الإبقاء على الاشتراك')} busy={busy === `cancel-${cancel.id}`}
       onClose={() => { if (!busy) setCancel(null); }} onConfirm={() => void run(`cancel-${cancel.id}`, () => api.cancelSubscription(cancel.id))} />}
   </>;

@@ -1,3 +1,4 @@
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { useCallback, useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { useHas } from '@/lib/access/useAccess';
@@ -87,7 +88,7 @@ export default function StorageTab({ api = planApi }: { api?: PlanApi }) {
 
   return <>
     {notice && <Notice tone={notice.success ? 'success' : 'info'}>{notice.text}</Notice>}
-    {failedPack && <Notice tone="danger" action={<PlanButton tone="secondary" onClick={() => { setFailedPack(null); setSelectedPack(failedPack); }}>{t('Retry', 'إعادة المحاولة')}</PlanButton>}>{actionError(new Error('request'), isAr)}</Notice>}
+    {failedPack && <FailureBanner message={actionError(new Error('request'), isAr)} attempt={1} onClose={() => setFailedPack(null)} retryLabel={t('Review storage pack', 'مراجعة حزمة التخزين')} onRetry={() => { setSelectedPack(failedPack); setFailedPack(null); }} />}
     <ReadBoundary read={read} t={t} isAr={isAr} showRefresh={false} empty={t('Storage use, history and available packs will appear here.', 'سيظهر استخدام التخزين وسجله والحزم المتاحة هنا.')} isEmpty={(data) => data.usage.total_bytes === 0 && data.usage.quota_bytes === 0 && !data.history.length && !data.subscriptions.catalogue.length}>
       {(data) => {
         const { usage } = data;

@@ -12,7 +12,16 @@ import { serviceOn } from '@/lib/services';
 import { dayText } from '@/lib/commerce/format';
 import { formatRiyadhDateTime } from '@/lib/dateFormat';
 import BackToSettings from './components/BackToSettings';
-import { Button, Empty, Field, Panel, inputClass } from '@/pages/Settings/Workspaces/ui';
+import { Button, AiPicker, ReadFailure } from './Plan/aiDesign';
+import { Panel, PlanEmpty as Empty } from './Plan/planShared';
+import { TextField, Tick } from '@/components/ui/standard/Field';
+import { PageTop } from '@/components/ui/standard/PageTop';
+import { LoadingShapes } from '@/components/ui/standard/States';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { draftStorageKey, readDraft, writeDraft, removeDraft } from '@/components/ui/standard/drafts';
+import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import {
   aiReadError, aiSar, aiSaveRefusal, aiSupportContact, aiUsageApi, blockedText, canResume, classText, countText, featurePlanText, featureVisible, monthText, pauseText, reportAiReadError, usedShare,
   type AiAction, type AiFeatureUse, type AiUsage, type AiUsageApi, type AiPayment,
@@ -33,6 +42,8 @@ type ActionsRead = { scope: string; status: 'loading' | 'success' | 'error'; ite
 const emptyActions: ActionsRead = { scope: '', status: 'loading', items: [], more: false, error: null, stale: false };
 
 export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) {
+  const narrow = useNarrowScreen();
+  const identity = useAppStore((state) => state.authUid);
   const isAr = useAppStore((s) => s.language === 'ar');
   const addToast = useAppStore((s) => s.addToast);
   const t = (en: string, ar: string) => (isAr ? ar : en);
@@ -48,6 +59,7 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
   const [error, setError] = useState<unknown>(null);
   const [errorScope, setErrorScope] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [featureFailure, setFeatureFailure] = useState<{ key: string; on: boolean } | null>(null);
   const [actionsSnapshot, setActionsRead] = useState<ActionsRead>(emptyActions);
   const [moreBusy, setMoreBusy] = useState(false);
   const [featureFilter, setFeatureFilter] = useState('');
@@ -61,7 +73,7 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
   const reads = readsRef.current;
   const readTicket = useRef<AiReadTicket | null>(null);
   const queryRef = useRef<string | null>(null);
-  const loadRef = useRef<() => Promise<void>>(async () => undefined);
+  const loadRef = useRef<() => Promise<unknown>>(async () => undefined);
   const paymentRun = useRef(0);
   const paramsRef = useRef(params);
   paramsRef.current = params;
@@ -98,7 +110,7 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
   useEffect(() => {
     if (askPause) {
       lastAsked.current = askPause;
-      document.getElementById(`ai-keep-${askPause}`)?.focus();
+      // The shared overlay focuses its visible safe secondary action.
       return;
     }
     const back = lastAsked.current;
@@ -111,12 +123,11 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
     const sameQuery = queryRef.current === scope;
     const ticket = reads.begin(scope);
     readTicket.current = ticket;
-    setError(null);
     setErrorScope(scope);
     setMoreBusy(false);
     setActionsRead((previous) => ({
-      scope, status: 'loading', items: sameQuery ? previous.items : [], more: sameQuery ? previous.more : false,
-      error: null, stale: sameQuery && previous.items.length > 0,
+      scope, status: sameQuery && previous.error ? 'error' : 'loading', items: sameQuery ? previous.items : [], more: sameQuery ? previous.more : false,
+      error: sameQuery ? previous.error : null, stale: sameQuery && previous.items.length > 0,
     }));
     try {
       const u = await api.load(month);
@@ -124,14 +135,17 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
       queryRef.current = scope;
       setData(u);
       setDataScope(scope);
+      setError(null);
       try {
         const list = await api.actions(u.month, featureFilter || null, null, null, PAGE);
         if (!reads.owns(ticket)) return;
         setActionsRead({ scope, status: 'success', items: list, more: list.length === PAGE, error: null, stale: false });
+        return true;
       } catch (e) {
         if (!reads.owns(ticket)) return;
         reportAiReadError(`actions ${scope}`, e);
         setActionsRead((previous) => ({ ...previous, status: 'error', error: e, stale: previous.items.length > 0 }));
+        return false;
       }
     } catch (e) {
       if (!reads.owns(ticket)) return;
@@ -139,6 +153,7 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
       setError(e);
       setErrorScope(scope);
       setActionsRead((previous) => ({ ...previous, status: 'error', error: e }));
+      return false;
     }
   }, [api, month, featureFilter, reads]);
   useEffect(() => { void load(); }, [load]);
@@ -242,13 +257,11 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
   };
 
   const setFeature = async (key: string, on: boolean) => {
+    if (busy) return false;
     setBusy(true);
-    try { acceptMutation(await api.setFeature(key, on)); }
-    catch (e) {
-      reportAiReadError('feature change', e);
-      addToast(t('The feature could not be changed. Try again.', 'تعذّر تغيير الميزة. أعد المحاولة.'), 'error');
-    }
-    finally { setBusy(false); setAskPause(null); }
+    try { acceptMutation(await api.setFeature(key, on)); setFeatureFailure(null); setAskPause(null); return true; }
+    catch (e) { reportAiReadError('feature change', e); setFeatureFailure({ key, on }); return false; }
+    finally { setBusy(false); }
   };
 
   // The banner's button takes the admin straight to the ceiling.
@@ -262,41 +275,28 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
   const share = data ? usedShare(data) : null;
   const maxDay = useMemo(() => Math.max(1, ...(data?.days ?? []).map((day) => Number(day.sar))), [data]);
 
-  const monthControls = cachedData ? <div className="flex items-center gap-2">
-    <select aria-label={t('Month', 'الشهر')} className={inputClass} value={month ?? cachedData.current_month} onChange={(e) => setMonth(e.target.value === cachedData.current_month ? null : e.target.value)}>
-      {[cachedData.current_month, ...cachedData.months.map((m) => m.month).filter((m) => m !== cachedData.current_month)].map((m) =>
-        <option key={m} value={m}>{monthText(m, isAr)}</option>)}
-    </select>
-    <Button tone="secondary" onClick={() => void load()} label={t('Refresh', 'تحديث')}><RefreshCw size={15} /></Button>
+  const monthControls = cachedData ? <div className="mb-4 flex max-w-full flex-wrap items-end gap-3">
+    <AiPicker label={t('Month', 'الشهر')} value={month ?? cachedData.current_month} onChange={(value) => setMonth(value === cachedData.current_month ? null : value)}
+      options={[cachedData.current_month, ...cachedData.months.map((m) => m.month).filter((m) => m !== cachedData.current_month)].map((m) => ({ value: m, label: monthText(m, isAr), keywords: `${m} ${monthText(m, false)} ${monthText(m, true)}` }))} />
+    <Button tone="secondary" onClick={() => void load()} label={t('Refresh', 'تحديث')}><RefreshCw size={20} aria-hidden />{t('Refresh', 'تحديث')}</Button>
   </div> : null;
-  const featureFilterControl = cachedData ? <select aria-label={t('Feature', 'الميزة')} className={inputClass} value={featureFilter} onChange={(e) => setFeatureFilter(e.target.value)}>
-    <option value="">{t('All features', 'كل الميزات')}</option>
-    {cachedData.features.filter(featureVisible).map((f) => <option key={f.key} value={f.key}>{isAr ? f.label_ar : f.label_en}</option>)}
-  </select> : null;
+  const featureFilterControl = cachedData ? <AiPicker label={t('Feature', 'الميزة')} value={featureFilter} onChange={setFeatureFilter}
+    options={[{ value: '', label: t('All features', 'كل الميزات') }, ...cachedData.features.filter(featureVisible).map((f) => ({ value: f.key, label: isAr ? f.label_ar : f.label_en, keywords: `${f.label_ar} ${f.label_en}` }))]} /> : null;
   const planName = data ? (isAr ? data.plan.label_ar ?? data.plan.key : data.plan.label_en ?? data.plan.key) : null;
-  const header = <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
-    <div className="min-w-0">
-      <h1 className="text-xl font-bold text-chocolate">{t('AI use', 'استخدام الذكاء الاصطناعي')}</h1>
-      {data && planName && <p className="text-sm text-charcoal/70 mt-1">
-        {t(`${planName} includes ${money(data.allowance_sar)} of AI a month. AI use is priced in riyals per action.`,
-          `تشمل ${planName} ما قيمته ${money(data.allowance_sar)} شهرياً من الذكاء الاصطناعي. يُسعَّر استخدام الذكاء الاصطناعي بالريال لكل عملية.`)}
-      </p>}
-    </div>
-    {monthControls}
-  </header>;
+  const header = <><PageTop phone={narrow} title={t('AI use', 'استخدام الذكاء الاصطناعي')}
+    subtitle={data && planName ? t(`${planName} includes ${money(data.allowance_sar)} of AI a month. AI use is priced in riyals per action.`, `تشمل ${planName} ما قيمته ${money(data.allowance_sar)} شهرياً من الذكاء الاصطناعي. يُسعَّر استخدام الذكاء الاصطناعي بالريال لكل عملية.`) : undefined} />{monthControls}</>;
+
 
   if (!data) {
-    return <div className="p-6 pb-24 max-w-5xl" dir={isAr ? 'rtl' : 'ltr'}>
+    return <div className="p-4 pb-24 sm:p-6 sm:pb-24 max-w-5xl min-w-0 font-tajawal" dir={isAr ? 'rtl' : 'ltr'}>
       <BackToSettings />
       {header}
-      {paymentFailure && <div role="alert" className="text-sm text-red-700 mb-3"><p className="mb-3">{aiReadError(paymentFailure.error, isAr, 'payment')}</p><Button tone="secondary" onClick={() => void checkPayment(paymentFailure.id)}><RefreshCw size={15} />{t('Check this payment again', 'تحقق من هذا الدفع مرة أخرى')}</Button></div>}
-      {visibleError !== null
-        ? <><p role="alert" className="text-sm text-red-700 mb-3">{aiReadError(visibleError, isAr, 'usage')}</p><Button tone="secondary" onClick={() => void load()}><RefreshCw size={15} />{t('Retry', 'إعادة المحاولة')}</Button></>
-        : <p role="status" className="text-sm text-charcoal/70">{t('Loading…', 'جارٍ التحميل…')}</p>}
+      {paymentFailure && <div role="alert" className="text-base text-(--standard-danger) mb-3"><p className="mb-3">{aiReadError(paymentFailure.error, isAr, 'payment')}</p><Button tone="secondary" onClick={() => void checkPayment(paymentFailure.id)}><RefreshCw size={20} />{t('Check this payment again', 'تحقق من هذا الدفع مرة أخرى')}</Button></div>}
+      {visibleError !== null ? <ReadFailure message={aiReadError(visibleError, isAr, 'usage')} retry={load} /> : <LoadingShapes variant="record-body" />}
       <Panel key="ai-actions" title={t('Each AI action', 'كل عملية ذكاء اصطناعي')} actions={featureFilterControl}>
         {visibleError !== null
-          ? <p role="alert" className="text-sm text-red-700">{aiReadError(visibleError, isAr, 'actions')}</p>
-          : <p role="status" className="text-sm text-charcoal/70">{t('Loading AI actions…', 'جارٍ تحميل عمليات الذكاء الاصطناعي…')}</p>}
+          ? <p role="alert" className="text-base text-(--standard-danger)">{aiReadError(visibleError, isAr, 'actions')}</p>
+          : <p role="status" className="text-base text-charcoal/70">{t('Loading AI actions…', 'جارٍ تحميل عمليات الذكاء الاصطناعي…')}</p>}
       </Panel>
     </div>;
   }
@@ -333,7 +333,7 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
   const spendCapRetryText = formatRiyadhDateTime(spendCapRetryAt, isAr);
 
   const featureState = (f: AiFeatureUse) => {
-    if (f.in_plan === false) return <span className="inline-flex min-h-7 items-center rounded-full px-3 text-sm font-bold" style={PLAN_STATUS_STYLE}>{featurePlanText(f.in_plan, isAr, data.can_manage, contact)}</span>;
+    if (f.in_plan === false) return <span className="inline-flex min-h-7 items-center rounded-full px-3 text-base font-bold" style={PLAN_STATUS_STYLE}>{featurePlanText(f.in_plan, isAr, data.can_manage, contact)}</span>;
     if (f.state === 'paused') {
       if (f.paused_kind === 'spend_cap') return <span style={DANGER_TEXT_STYLE}>{t('Paused: see above', 'متوقفة: انظر أعلاه')}</span>;
       return f.paused_reason === 'manual'
@@ -348,37 +348,29 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
     }
     if (f.blocked && f.blocked !== 'feature_paused') return <span style={EARTH_TEXT_STYLE}>{blockedText(f.blocked, isAr, f.key)}</span>;
     if (data.is_current && f.calls === 0) return <span className="text-charcoal/70">{t('Not used this month', 'لم تُستخدم هذا الشهر')}</span>;
-    return <span className="text-emerald-700">{t('On', 'تعمل')}</span>;
+    return <span className="text-(--standard-success)">{t('On', 'تعمل')}</span>;
   };
   const featureControl = (f: AiFeatureUse) => {
     if (f.in_plan === false || !manage) return null;
     if (f.state === 'paused') {
       return canResume(f.paused_reason)
         ? <Button id={`ai-resume-${f.key}`} tone="secondary" disabled={busy} label={t(`Resume ${featureLabel(f)}`, `استئناف ${featureLabel(f)}`)}
-            onClick={() => void setFeature(f.key, true)}><Play size={13} />{t('Resume', 'استئناف')}</Button>
+            onClick={() => void setFeature(f.key, true)}><Play size={20} />{t('Resume', 'استئناف')}</Button>
         : null;
     }
-    if (askPause === f.key) {
-      return <span role="group" aria-label={t('Confirm pausing', 'تأكيد الإيقاف')} aria-describedby={`ai-ask-${f.key}`} className="flex flex-wrap items-center gap-2"
-        onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setAskPause(null); } }}>
-        <span id={`ai-ask-${f.key}`} className="text-charcoal/80">{t('Pausing it hands every WhatsApp chat to your team.', 'إيقافه يحوّل كل محادثات واتساب إلى فريقك.')}</span>
-        <Button tone="danger" disabled={busy} onClick={() => void setFeature(f.key, false)}><Pause size={13} />{t('Pause the assistant', 'إيقاف المساعد')}</Button>
-        <Button id={`ai-keep-${f.key}`} tone="secondary" disabled={busy} onClick={() => setAskPause(null)}>{t('Keep it on', 'إبقاؤه يعمل')}</Button>
-      </span>;
-    }
     return <Button id={`ai-pause-${f.key}`} tone="secondary" disabled={busy} label={t(`Pause ${featureLabel(f)}`, `إيقاف ${featureLabel(f)}`)} onClick={() => (ASK_BEFORE_PAUSE.has(f.key) ? setAskPause(f.key) : void setFeature(f.key, false))}>
-      <Pause size={13} />{t('Pause', 'إيقاف')}
+      <Pause size={20} />{t('Pause', 'إيقاف')}
     </Button>;
   };
 
   return (
-    <div className="p-6 pb-24 max-w-5xl" dir={isAr ? 'rtl' : 'ltr'}>
+    <div className="p-4 pb-24 sm:p-6 sm:pb-24 max-w-5xl min-w-0 font-tajawal" dir={isAr ? 'rtl' : 'ltr'}>
       <BackToSettings />
       {header}
 
-      {visibleError !== null && <p role="alert" className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 mb-4">{aiReadError(visibleError, isAr, 'usage')} {t('The last successfully read information remains visible; retry to refresh it.', 'تبقى آخر بيانات قُرئت بنجاح ظاهرة؛ أعد المحاولة لتحديثها.')}</p>}
-      {paymentFailure && <div role="alert" className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 mb-4"><p className="mb-3">{aiReadError(paymentFailure.error, isAr, 'payment')}</p><Button tone="secondary" onClick={() => void checkPayment(paymentFailure.id)}><RefreshCw size={15} />{t('Check this payment again', 'تحقق من هذا الدفع مرة أخرى')}</Button></div>}
-      {payment && <p role="status" className={`text-sm rounded-xl px-4 py-3 mb-4 border ${payment.status === 'paid' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
+      {visibleError !== null && <ReadFailure message={aiReadError(visibleError, isAr, 'usage')} retry={load} dismiss={() => setError(null)} />}
+      {paymentFailure && <div role="alert" className="text-base bg-(--standard-danger-surface) border border-(--standard-danger-surface) text-(--standard-danger) rounded-xl px-4 py-3 mb-4"><p className="mb-3">{aiReadError(paymentFailure.error, isAr, 'payment')}</p><Button tone="secondary" onClick={() => void checkPayment(paymentFailure.id)}><RefreshCw size={20} />{t('Check this payment again', 'تحقق من هذا الدفع مرة أخرى')}</Button></div>}
+      {payment && <p role="status" className={`text-base rounded-xl px-4 py-3 mb-4 border ${payment.status === 'paid' ? 'bg-(--standard-success-surface) border-(--standard-success-surface) text-(--standard-success)' : 'bg-(--standard-sand) border-(--standard-border) text-(--standard-earth)'}`}>
         {payment.status === 'paid'
           ? (payment.purpose === 'topup'
             ? t(`Payment received: ${money(payment.amount_sar)} of AI credit added; unused credit remains until it is used.`, `تم الدفع: أُضيف ${money(payment.amount_sar)} إلى رصيد الذكاء الاصطناعي؛ ويبقى الرصيد غير المستخدم حتى يُستخدم.`)
@@ -387,7 +379,7 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
             : t('The payment is not confirmed yet. Refresh in a minute.', 'لم يتأكد الدفع بعد. حدّث الصفحة بعد دقيقة.')}
       </p>}
 
-      {spendCapPauses.length > 0 && <div role="status" className="rounded-xl border px-4 py-3 mb-4 text-sm" style={DANGER_NOTICE_STYLE}>
+      {spendCapPauses.length > 0 && <div role="status" className="rounded-xl border px-4 py-3 mb-4 text-base" style={DANGER_NOTICE_STYLE}>
         <p className="font-bold">{t('AI is paused: Wassel\'s provider spending limit', 'توقف الذكاء الاصطناعي: حدّ الإنفاق لدى مزوّد وصل')}</p>
         <p className="mt-1">
           {data.can_manage
@@ -403,7 +395,7 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
             : t('Wassel will restart it after raising the spending limit.', 'تعيده وصل للعمل بعد رفع حدّ الإنفاق.')}</p>
       </div>}
 
-      {(state === 'closed' || state === 'tight') && <div role="status" className={`rounded-xl border px-4 py-3 mb-4 text-sm ${state === 'closed' ? 'bg-red-50 border-red-200 text-red-800' : 'bg-amber-50 border-amber-200 text-amber-900'}`}>
+      {(state === 'closed' || state === 'tight') && <div role="status" className={`rounded-xl border px-4 py-3 mb-4 text-base ${state === 'closed' ? 'bg-(--standard-danger-surface) border-(--standard-danger-surface) text-(--standard-danger)' : 'bg-(--standard-sand) border-(--standard-border) text-(--standard-earth)'}`}>
         <p className="font-bold">{wallet && state === 'closed'
           ? t('AI has paused: the wallet is empty', 'توقف الذكاء الاصطناعي: المحفظة فارغة')
           : wallet
@@ -431,7 +423,7 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
                   + (assistantWaits || otherWaiting.length ? ' تستمر المهام الصغيرة.' : ' تنتظر المهام التي تحتاج أكثر منه، وتستمر الصغيرة.')
                   + ' يعود كل شيء حين يُرفع السقف أو ينتهي الشهر.')}</p>
         {postpaid && (data.can_manage && data.settings
-          ? <div className="mt-2"><Button onClick={raiseCeiling}><ArrowUp size={15} />{t('Raise the ceiling', 'رفع السقف')}</Button></div>
+          ? <div className="mt-2"><Button onClick={raiseCeiling}><ArrowUp size={20} />{t('Raise the ceiling', 'رفع السقف')}</Button></div>
           : <p className="mt-1">{adminNames.length
             ? t(`Ask ${adminNames.join(', ')} to raise the ceiling.`, `اطلب من ${adminNames.join('، ')} رفع السقف.`)
             : t('An admin who manages AI use can raise the ceiling.', 'يمكن لمن يدير استخدام الذكاء الاصطناعي رفع السقف.')}</p>)}
@@ -442,27 +434,27 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
           <Figure label={t('Used', 'المستخدم')} value={money(data.used_sar)} strong wide />
           <Figure label={t('Included in the plan', 'المشمول في الباقة')} value={money(data.allowance_sar)} />
           {data.is_current && !wallet && <Figure label={t('Ceiling', 'السقف')} value={money(data.ceiling_sar)} note={ceilingNote}
-            action={postpaid && data.can_manage && data.settings ? <button type="button" className="inline-flex min-h-11 min-w-11 items-center justify-center text-xs font-bold text-copper underline underline-offset-2" aria-label={t('Change the ceiling', 'تعديل السقف')} onClick={raiseCeiling}>{t('Change', 'تعديل')}</button> : undefined} />}
+            action={postpaid && data.can_manage && data.settings ? <button type="button" className="inline-flex min-h-11 min-w-11 items-center justify-center text-base font-bold text-(--standard-earth) underline underline-offset-2" aria-label={t('Change the ceiling', 'تعديل السقف')} onClick={raiseCeiling}>{t('Change', 'تعديل')}</button> : undefined} />}
           {data.is_current && <Figure label={wallet ? t('Available in the wallet', 'المتاح في المحفظة') : t('Left this month', 'المتبقي هذا الشهر')} value={money(data.remaining_sar)} />}
           {!data.is_current && <Figure label={t('Beyond the allowance', 'بعد المشمول')} value={money(data.over_sar)} />}
         </div>
         {share !== null && !wallet && <div className="mb-3">
           <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(share)}
             aria-label={t('Share of the ceiling used', 'نسبة المستخدم من السقف')} className="h-2.5 rounded-full bg-sand/40 overflow-hidden">
-            <div className={`h-full rounded-full ${state === 'closed' || share >= 100 ? 'bg-red-600' : state === 'tight' || share >= 80 ? 'bg-amber-500' : 'bg-copper'}`} style={{ width: `${share}%` }} />
+            <div className={`h-full rounded-full ${state === 'closed' || share >= 100 ? 'bg-(--standard-danger)' : state === 'tight' || share >= 80 ? 'bg-(--standard-sand)0' : 'bg-copper'}`} style={{ width: `${share}%` }} />
           </div>
-          <p className="text-xs text-charcoal/70 mt-1">{t(`${Math.floor(share)}% of the ceiling`, `${Math.floor(share)}٪ من السقف`)}</p>
+          <p className="text-sm text-charcoal/70 mt-1">{t(`${Math.floor(share)}% of the ceiling`, `${Math.floor(share)}٪ من السقف`)}</p>
         </div>}
-        <ul className="text-xs text-charcoal/70 space-y-1 leading-relaxed">
+        <ul className="text-lg text-charcoal/70 space-y-1 leading-relaxed">
           {postpaid && state === 'open' && <li>{t('At the ceiling AI pauses: the WhatsApp assistant hands chats to your team, and background reading waits until the ceiling is raised or the next month starts.',
             'عند السقف يتوقف الذكاء الاصطناعي: يحوّل مساعد واتساب المحادثات إلى فريقك، وتنتظر القراءة الآلية حتى يُرفع السقف أو يبدأ الشهر التالي.')}</li>}
-          {postpaid && data.is_current && Number(data.admin_ceiling_sar) < Number(data.allowance_sar) && <li className="text-amber-800">{t(
+          {postpaid && data.is_current && Number(data.admin_ceiling_sar) < Number(data.allowance_sar) && <li className="text-(--standard-earth)">{t(
             `The ceiling (${money(data.admin_ceiling_sar)}) is below the plan's allowance (${money(data.allowance_sar)}): AI pauses at ${money(data.admin_ceiling_sar)}.`,
             `السقف (${money(data.admin_ceiling_sar)}) أقل من المشمول في الباقة (${money(data.allowance_sar)}): يتوقف الذكاء الاصطناعي عند ${money(data.admin_ceiling_sar)}.`)}</li>}
           {postpaid && providerShort && <li style={EARTH_TEXT_STYLE}>{t(
             `Until Wassel raises its limit, AI pauses at about ${money(Math.floor(Number(data.provider_ceiling_sar)))}, not ${money(data.ceiling_sar)}: contact Wassel${contact ? ` at ${contact} before relying on this ceiling.` : '.'}`,
             `حتى ترفع وصل حدّها، يتوقف الذكاء الاصطناعي عند نحو ${money(Math.floor(Number(data.provider_ceiling_sar)))} لا عند ${money(data.ceiling_sar)}: تواصل مع وصل${contact ? ` على \u2068${contact}\u2069 قبل الاعتماد على هذا السقف.` : '.'}`)}</li>}
-          {postpaid && providerShort && <li className="text-amber-800">{currentAppliedCredit
+          {postpaid && providerShort && <li className="text-(--standard-earth)">{currentAppliedCredit
             ? t(`Once Wassel raises its limit, this month's current budget is ${money(data.ceiling_sar)}, including ${money(data.prepaid_sar)} of available credit. The configured recurring ceiling is ${money(data.admin_ceiling_sar)} before credit; future monthly budgets depend on the credit remaining after use.`, `بعد أن ترفع وصل حدّها، تكون ميزانية هذا الشهر الحالية ${money(data.ceiling_sar)}، بما فيها الرصيد المتاح ${money(data.prepaid_sar)}. السقف الشهري المتكرر المضبوط هو ${money(data.admin_ceiling_sar)} قبل الرصيد؛ وتعتمد ميزانيات الأشهر التالية على الرصيد المتبقي بعد الاستخدام.`)
             : t(`For future use, once Wassel raises it, AI pauses at ${money(data.ceiling_sar)} each month.`, `للاستخدام المستقبلي، بعد أن ترفعها وصل، يتوقف الذكاء الاصطناعي عند ${money(data.ceiling_sar)} كل شهر.`)}</li>}
           {data.is_current && data.held_sar > 0 && <li>{t(`${money(data.held_sar)} is set aside for AI tasks running now; what they do not use comes back.`,
@@ -495,11 +487,11 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
         {!data.features.some(featureVisible) ? <Empty>{t('No AI use this month.', 'لا استخدام للذكاء الاصطناعي هذا الشهر.')}</Empty> : (
           <ul className="divide-y divide-sand/30">{data.features.filter(featureVisible).map((f) => <li key={f.key}
             className="py-2.5 grid gap-1 sm:grid-cols-[minmax(0,13rem)_9rem_7rem_minmax(0,1fr)] sm:items-center sm:gap-4">
-            <span className="text-sm font-bold text-chocolate">{isAr ? f.label_ar : f.label_en}</span>
-            <span className="text-sm text-charcoal/80">{t('Actions', 'العمليات')}: {count(f.calls)}
-              {f.failed ? <span className="text-xs text-charcoal/70">{t(` · failed ${count(f.failed)}`, ` · فاشلة ${count(f.failed)}`)}</span> : null}</span>
-            <span className="text-sm whitespace-nowrap">{money(f.sar)}</span>
-            <span className="text-xs flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="text-base font-bold text-chocolate">{isAr ? f.label_ar : f.label_en}</span>
+            <span className="text-base text-charcoal/80">{t('Actions', 'العمليات')}: {count(f.calls)}
+              {f.failed ? <span className="text-sm text-charcoal/70">{t(` · failed ${count(f.failed)}`, ` · فاشلة ${count(f.failed)}`)}</span> : null}</span>
+            <span className="text-base whitespace-nowrap">{money(f.sar)}</span>
+            <span className="text-sm flex flex-wrap items-center gap-x-3 gap-y-1">
               {featureState(f)}
               {f.waiting > 0 && f.in_plan !== false && <span style={EARTH_TEXT_STYLE}>{t(`In the queue: ${count(f.waiting)}`, `في قائمة الانتظار: ${count(f.waiting)}`)}</span>}
               {featureControl(f)}
@@ -511,15 +503,15 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         <Panel title={t('By person', 'حسب الشخص')}>
           {!data.people.length ? <Empty>{t('Nobody yet.', 'لا أحد بعد.')}</Empty> : (
-            <ul className="text-sm divide-y divide-sand/30">{data.people.map((p) => <li key={p.user_id ?? 'system'} className="flex flex-wrap justify-between py-1.5 gap-x-3">
+            <ul className="text-base divide-y divide-sand/30">{data.people.map((p) => <li key={p.user_id ?? 'system'} className="flex flex-wrap justify-between py-1.5 gap-x-3">
               <span className="min-w-0 truncate">{p.user_id ? (isAr ? p.name_ar || p.name_en : p.name_en || p.name_ar) || t('Former member', 'عضو سابق') : t('Automatic work', 'عمل آلي')}</span>
-              <span className="text-xs text-charcoal/80 whitespace-nowrap">{money(p.sar)} · {t('actions', 'العمليات')}: {count(p.calls)}</span>
+              <span className="text-sm text-charcoal/80 whitespace-nowrap">{money(p.sar)} · {t('actions', 'العمليات')}: {count(p.calls)}</span>
             </li>)}</ul>
           )}
         </Panel>
         <Panel title={t('By day', 'حسب اليوم')}>
           {!data.days.length ? <Empty>{t('No AI use this month.', 'لا استخدام للذكاء الاصطناعي هذا الشهر.')}</Empty> : (
-            <ul className="space-y-1">{data.days.map((d) => <li key={d.day} className="flex items-center gap-2 text-xs">
+            <ul className="space-y-1">{data.days.map((d) => <li key={d.day} className="flex items-center gap-2 text-sm">
               <span className="w-24 shrink-0 text-charcoal/70 whitespace-nowrap">{dayText(d.day, isAr)}</span>
               <span className="flex-1 h-2 rounded bg-sand/30 overflow-hidden"><span className="block h-full bg-copper/70" style={{ width: `${(Number(d.sar) / maxDay) * 100}%` }} /></span>
               <span className="w-24 shrink-0 text-end whitespace-nowrap">{money(d.sar)}</span>
@@ -530,19 +522,19 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
 
       <Panel key="ai-actions" title={t('Each AI action', 'كل عملية ذكاء اصطناعي')} actions={featureFilterControl}>
         {actionsRead.status === 'loading' && !actionsRead.items.length
-          ? <p role="status" className="text-sm text-charcoal/70">{t('Loading AI actions…', 'جارٍ تحميل عمليات الذكاء الاصطناعي…')}</p>
+          ? <p role="status" className="text-base text-charcoal/70">{t('Loading AI actions…', 'جارٍ تحميل عمليات الذكاء الاصطناعي…')}</p>
           : actionsRead.status === 'error' && !actionsRead.items.length
-            ? <div role="alert" className="text-sm text-red-700"><p className="mb-3">{aiReadError(actionsRead.error, isAr, 'actions')}</p><Button tone="secondary" onClick={() => void load()}><RefreshCw size={15} />{t('Retry', 'إعادة المحاولة')}</Button></div>
+            ? <ReadFailure message={aiReadError(actionsRead.error, isAr, 'actions')} retry={load} />
             : actionsRead.status === 'success' && !actionsRead.items.length ? <Empty>{t('No AI actions.', 'لا عمليات.')}</Empty> : <>
-          {actionsRead.status === 'loading' && <p role="status" className="text-sm text-charcoal/70 mb-3">{t('Refreshing AI actions… The visible list is the last successful read.', 'جارٍ تحديث عمليات الذكاء الاصطناعي… القائمة الظاهرة هي آخر قراءة ناجحة.')}</p>}
-          {actionsRead.status === 'error' && <p role="alert" className="text-sm text-red-700 mb-3">{aiReadError(actionsRead.error, isAr, 'actions')} {t('The visible list is the last successful read.', 'القائمة الظاهرة هي آخر قراءة ناجحة.')} <button type="button" className="underline font-bold" onClick={() => void load()}>{t('Retry', 'إعادة المحاولة')}</button></p>}
-          <ul className="text-sm divide-y divide-sand/30">{actionsRead.items.map((a) => <li key={a.id} className="py-1.5 flex flex-wrap justify-between gap-2">
+          {actionsRead.status === 'loading' && <p role="status" className="text-base text-charcoal/70 mb-3">{t('Refreshing AI actions… The visible list is the last successful read.', 'جارٍ تحديث عمليات الذكاء الاصطناعي… القائمة الظاهرة هي آخر قراءة ناجحة.')}</p>}
+          {actionsRead.status === 'error' && <ReadFailure message={aiReadError(actionsRead.error, isAr, 'actions')} retry={load} />}
+          <ul className="text-base divide-y divide-sand/30">{actionsRead.items.map((a) => <li key={a.id} className="py-1.5 flex flex-wrap justify-between gap-2">
             <span className="min-w-0">
               <span className="font-bold text-chocolate">{isAr ? a.feature_ar ?? featureName(a.feature) : a.feature_en ?? featureName(a.feature)}</span>
-              <span className="text-xs text-charcoal/70 ms-2 whitespace-nowrap">{new Date(a.at).toLocaleString(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB', { timeZone: data.time_zone, dateStyle: 'medium', timeStyle: 'short' })}</span>
-              {a.user_id && <span className="text-xs text-charcoal/70 ms-2">{isAr ? a.name_ar || a.name_en : a.name_en || a.name_ar}</span>}
+              <span className="text-sm text-charcoal/70 ms-2 whitespace-nowrap">{new Date(a.at).toLocaleString(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB', { timeZone: data.time_zone, dateStyle: 'medium', timeStyle: 'short' })}</span>
+              {a.user_id && <span className="text-sm text-charcoal/70 ms-2">{isAr ? a.name_ar || a.name_en : a.name_en || a.name_ar}</span>}
             </span>
-            <span className="text-xs whitespace-nowrap">{a.class === 'billable' ? money(a.sar) : <span className="text-charcoal/70">{classText(a.class, isAr)}</span>}</span>
+            <span className="text-base whitespace-nowrap">{a.class === 'billable' ? money(a.sar) : <span className="text-charcoal/70">{classText(a.class, isAr)}</span>}</span>
           </li>)}</ul>
           {actionsRead.more && <div className="mt-3"><Button tone="secondary" disabled={moreBusy || actionsRead.status === 'loading'} onClick={() => void loadMore()}>{moreBusy ? t('Loading…', 'جارٍ التحميل…') : t('Show more', 'عرض المزيد')}</Button></div>}
         </>}
@@ -555,23 +547,23 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
           : t('Each month closes into a statement. Use beyond the allowance is paid from prepaid credit first; the rest is invoiced with VAT, up to the approved ceiling.',
             'يُغلق كل شهر بكشف. يُدفع ما بعد المشمول من الرصيد المدفوع مسبقاً أولاً، ويُفوتر الباقي مع ضريبة القيمة المضافة حتى السقف المعتمد.')}>
         {!data.months.length ? <Empty>{t('No months yet.', 'لا أشهر بعد.')}</Empty> : (
-          <ul className="text-sm divide-y divide-sand/30">{data.months.map((m) => <li key={m.month} className="py-2 flex flex-wrap items-center justify-between gap-2">
+          <ul className="text-base divide-y divide-sand/30">{data.months.map((m) => <li key={m.month} className="py-2 flex flex-wrap items-center justify-between gap-2">
             <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
               <span className="font-bold text-chocolate">{monthText(m.month, isAr)}</span>
               <span aria-hidden="true" className="text-charcoal/40">·</span>
-              <span className="text-xs text-charcoal/70 whitespace-nowrap">{t('Used', 'المستخدم')}: <bdi>{money(m.used_sar)}</bdi></span>
-              {m.from_credit_sar > 0 && <span className="text-xs text-charcoal/70 whitespace-nowrap">· {t('From credit', 'من الرصيد')}: <bdi>{money(m.from_credit_sar)}</bdi></span>}
-              {!m.closed && <span className="text-xs text-charcoal/70">· {t('open', 'مفتوح')}</span>}
+              <span className="text-sm text-charcoal/70 whitespace-nowrap">{t('Used', 'المستخدم')}: <bdi>{money(m.used_sar)}</bdi></span>
+              {m.from_credit_sar > 0 && <span className="text-sm text-charcoal/70 whitespace-nowrap">· {t('From credit', 'من الرصيد')}: <bdi>{money(m.from_credit_sar)}</bdi></span>}
+              {!m.closed && <span className="text-sm text-charcoal/70">· {t('open', 'مفتوح')}</span>}
             </span>
             {m.invoice ? <span className="flex flex-wrap items-center gap-2">
-              <Link to={`/settings/ai-usage/invoice/${m.invoice.id}`} className="text-copper font-bold underline underline-offset-2 inline-flex items-center gap-1">
-                <FileText size={14} /><bdi>{m.invoice.number}</bdi></Link>
-              <span className="text-xs whitespace-nowrap"><bdi>{money(m.invoice.total_sar)}</bdi> · {m.invoice.status === 'paid'
+              <Link to={`/settings/ai-usage/invoice/${m.invoice.id}`} className="text-(--standard-earth) font-bold underline underline-offset-2 inline-flex min-h-11 items-center gap-2">
+                <FileText size={20} /><bdi>{m.invoice.number}</bdi></Link>
+              <span className="text-sm whitespace-nowrap"><bdi>{money(m.invoice.total_sar)}</bdi> · {m.invoice.status === 'paid'
                 ? t('paid', 'مدفوعة') : String(m.invoice.due_on) < today
-                ? <span className="text-red-700 font-bold">{t(`overdue since ${dayText(m.invoice.due_on, false)}`, `متأخرة منذ ${dayText(m.invoice.due_on, true)}`)}</span>
+                ? <span className="text-(--standard-danger) font-bold">{t(`overdue since ${dayText(m.invoice.due_on, false)}`, `متأخرة منذ ${dayText(m.invoice.due_on, true)}`)}</span>
                 : t(`due ${dayText(m.invoice.due_on, false)}`, `تستحق في ${dayText(m.invoice.due_on, true)}`)}</span>
-            </span> : m.closed && m.extra_sar > 0 ? <span className="text-xs text-amber-800">{t('Invoice being reissued', 'الفاتورة قيد الإصدار من جديد')}</span>
-            : m.closed ? <span className="text-xs text-charcoal/70">{m.from_credit_sar > 0
+            </span> : m.closed && m.extra_sar > 0 ? <span className="text-sm text-(--standard-earth)">{t('Invoice being reissued', 'الفاتورة قيد الإصدار من جديد')}</span>
+            : m.closed ? <span className="text-sm text-charcoal/70">{m.from_credit_sar > 0
               ? t('Paid from credit: nothing more to pay', 'دُفع من الرصيد: لا شيء آخر للدفع')
               : Number(m.used_sar) > Number(m.allowance_sar) ? t('Nothing to pay', 'لا شيء للدفع')
                 : t('Within the allowance: nothing to pay', 'ضمن المشمول: لا شيء للدفع')}</span> : null}
@@ -579,14 +571,21 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
         )}
       </Panel>
 
+      <Overlay open={Boolean(askPause)} onClose={() => { if (!busy) setAskPause(null); }} title={t('Pause the assistant', 'إيقاف المساعد')} closeBlocked={busy}
+        primary={{ label: t('Pause the assistant', 'إيقاف المساعد'), tone: 'danger', busy, onClick: async () => { if (askPause) await setFeature(askPause, false); } }}
+        secondary={{ initialFocus: true, label: t('Keep it on', 'إبقاؤه يعمل'), onClick: () => setAskPause(null), disabledReason: busy ? t('Wait for the change to finish.', 'انتظر حتى يكتمل التغيير.') : undefined }}>
+        <p className="text-lg">{t('Pausing it hands every WhatsApp chat to your team.', 'إيقافه يحوّل كل محادثات واتساب إلى فريقك.')}</p>
+        {featureFailure && <FailureBanner message={t('The feature could not be changed. Try again.', 'تعذّر تغيير الميزة. أعد المحاولة.')} attempt={1} onClose={() => setFeatureFailure(null)} onRetry={async () => { if (!await setFeature(featureFailure.key, featureFailure.on)) throw new UserFacingError(t('The feature could not be changed. Try again.', 'تعذّر تغيير الميزة. أعد المحاولة.')); }} />}
+      </Overlay>
+      {featureFailure && !askPause && <ReadFailure message={t('The feature could not be changed. Try again.', 'تعذّر تغيير الميزة. أعد المحاولة.')} retry={() => setFeature(featureFailure.key, featureFailure.on)} dismiss={() => setFeatureFailure(null)} />}
       {postpaid && data.can_pay && serviceOn('/api/ai-billing/pay') && <TopUp api={api} data={data} isAr={isAr} />}
-      {billingModeFailed && data.can_manage && <p role="status" className="text-sm mb-4" style={EARTH_TEXT_STYLE}>
+      {billingModeFailed && data.can_manage && <p role="status" className="text-base mb-4" style={EARTH_TEXT_STYLE}>
         {t('Billing details could not be read, so the ceiling settings are hidden.', 'تعذّرت قراءة بيانات الفوترة، لذلك أُخفيت إعدادات السقف.')}{' '}
-        <button type="button" className="font-bold underline underline-offset-2" onClick={() => setBillingModeTry((n) => n + 1)}>{t('Retry', 'أعد المحاولة')}</button>
+        <Button tone="secondary" onClick={() => setBillingModeTry((n) => n + 1)}>{t('Try again', 'أعد المحاولة')}</Button>
       </p>}
-      {data.can_manage && data.is_current && data.settings && <CeilingAndAlerts api={api} data={data} isAr={isAr} billingMode={billingMode} onSaved={acceptMutation} inputRef={ceilingInput} />}
+      {data.can_manage && data.is_current && data.settings && <CeilingAndAlerts key={identity ?? 'signed-out'} api={api} data={data} isAr={isAr} billingMode={billingMode} onSaved={acceptMutation} inputRef={ceilingInput} />}
       {data.can_manage && !data.is_current && data.settings && <div id="ai-ceiling"><Panel title={postpaid ? t('Ceiling and alerts', 'السقف والتنبيهات') : t('Alerts', 'التنبيهات')}>
-        <p className="text-xs text-charcoal/70 mb-4 leading-relaxed">{postpaid
+        <p className="text-lg text-charcoal/70 mb-4 leading-relaxed">{postpaid
           ? t('Ceilings and alerts affect current and future usage. Open the current month to edit them with its current use, charges, and provider coverage in view. This past month remains read-only.', 'يؤثر السقف والتنبيهات في الاستخدام الحالي والمستقبلي. افتح الشهر الحالي لتعديلهما مع الاطلاع على استخدامه ورسومه وتغطية المزود الحالية. يبقى هذا الشهر الماضي للقراءة فقط.')
           : t('Alerts affect current and future usage. Open the current month to edit them. This past month remains read-only.', 'تؤثر التنبيهات في الاستخدام الحالي والمستقبلي. افتح الشهر الحالي لتعديلها. يبقى هذا الشهر الماضي للقراءة فقط.')}</p>
         <Button tone="secondary" onClick={() => setMonth(null)}>{t('Open current month', 'فتح الشهر الحالي')}</Button>
@@ -597,37 +596,37 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
 
 function Figure({ label, value, note, strong, wide, action }: { label: string; value: string; note?: string; strong?: boolean; wide?: boolean; action?: ReactNode }) {
   return <div className={`min-w-0${wide ? ' col-span-2 sm:col-span-1' : ''}`}>
-    <div className="text-xs text-charcoal/70 flex items-center gap-2">{label}{action}</div>
+    <div className="text-base text-charcoal/70 flex items-center gap-2">{label}{action}</div>
     <div className={`${strong ? 'text-xl sm:text-2xl text-chocolate' : 'text-lg text-charcoal'} font-bold break-words`}>{value}</div>
-    {note && <div className="text-xs text-charcoal/70">{note}</div>}
+    {note && <div className="text-sm text-charcoal/70">{note}</div>}
   </div>;
 }
 
 function TopUp({ api, data, isAr }: { api: AiUsageApi; data: AiUsage; isAr: boolean }) {
   const t = (en: string, ar: string) => (isAr ? ar : en);
   const money = (v: unknown) => aiSar(v, isAr);
-  const addToast = useAppStore((s) => s.addToast);
   const [amount, setAmount] = useState(String(Math.max(data.topup.min_sar, 100)));
   const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
   const value = Number(amount);
   const valid = Number.isFinite(value) && value >= data.topup.min_sar && value <= data.topup.max_sar;
-  const go = async (start: () => Promise<{ url: string }>) => {
-    setBusy(true);
-    try { window.location.assign((await start()).url); }
-    catch (e) { addToast(t('The payment could not start: ', 'تعذّر بدء الدفع: ') + (e instanceof Error ? e.message : String(e)), 'error'); setBusy(false); }
+  const go = async (invoiceId?: string) => {
+    if (busy || (!invoiceId && !valid)) return false;
+    setBusy(true); setFailure(null);
+    try { window.location.assign((await (invoiceId ? api.payInvoice(invoiceId) : api.startTopup(value))).url); return true; }
+    catch { setFailure(invoiceId ?? 'topup'); setBusy(false); return false; }
   };
   return <Panel title={t('Add AI credit by card', 'إضافة رصيد ذكاء اصطناعي بالبطاقة')}
     hint={t(`Credit is added to this month's current budget when the configured ceiling is at least the allowance; below the allowance it is not added. Unused credit remains until it is used. VAT of ${data.vat_pct}% is added at payment.`,
       `يُضاف الرصيد إلى ميزانية هذا الشهر الحالية عندما يكون السقف المضبوط مساوياً للمشمول أو أعلى منه؛ أما إذا كان أقل من المشمول فلا يُضاف. ويبقى الرصيد غير المستخدم حتى يُستخدم. تُضاف ضريبة القيمة المضافة ${data.vat_pct}٪ عند الدفع.`)}>
+    {failure && <ReadFailure message={t('The payment could not start. Your entry is still here; try again.', 'تعذّر بدء الدفع. ما أدخلته ما زال هنا؛ أعد المحاولة.')} retry={() => go(failure === 'topup' ? undefined : failure)} dismiss={() => setFailure(null)} />}
     <div className="flex flex-wrap items-end gap-3 mb-4">
-      <div className="w-48"><Field label={t('Amount (SAR, before VAT)', 'المبلغ (ريال، قبل الضريبة)')}>
-        <input type="number" min={data.topup.min_sar} max={data.topup.max_sar} className={inputClass} value={amount} disabled={busy} onChange={(e) => setAmount(e.target.value)} />
-      </Field></div>
-      <Button disabled={busy || !valid} onClick={() => void go(() => api.startTopup(value))}><CreditCard size={15} />{t('Pay by card', 'الدفع بالبطاقة')}</Button>
+      <div className="w-full sm:w-64"><TextField label={t('Amount (SAR, before VAT)', 'المبلغ (ريال، قبل الضريبة)')} value={amount} disabled={busy} inputMode="decimal" dir="ltr" onChange={setAmount} hint={t(`From ${data.topup.min_sar} to ${data.topup.max_sar} SAR.`, `من ${data.topup.min_sar} إلى ${data.topup.max_sar} ريال.`)} /></div>
+      <Button busy={busy} disabledReason={!valid ? t(`Enter an amount from ${data.topup.min_sar} to ${data.topup.max_sar} SAR.`, `أدخل مبلغاً من ${data.topup.min_sar} إلى ${data.topup.max_sar} ريال.`) : undefined} onClick={() => void go()}><CreditCard size={20} />{t('Pay by card', 'الدفع بالبطاقة')}</Button>
     </div>
-    {data.open_invoices.length > 0 && <ul className="text-sm space-y-2">{data.open_invoices.map((i) => <li key={i.id} className="flex flex-wrap items-center gap-3">
+    {data.open_invoices.length > 0 && <ul className="text-base space-y-2">{data.open_invoices.map((i) => <li key={i.id} className="flex flex-wrap items-center gap-3">
       <span>{t('Invoice', 'فاتورة')} <bdi>{i.number}</bdi>: <bdi>{money(i.total_sar)}</bdi></span>
-      <Button tone="secondary" disabled={busy} onClick={() => void go(() => api.payInvoice(i.id))}><CreditCard size={14} />{t('Pay this invoice by card', 'دفع هذه الفاتورة بالبطاقة')}</Button>
+      <Button tone="secondary" disabled={busy} onClick={() => void go(i.id)}><CreditCard size={20} />{t('Pay this invoice by card', 'دفع هذه الفاتورة بالبطاقة')}</Button>
     </li>)}</ul>}
   </Panel>;
 }
@@ -635,20 +634,35 @@ function TopUp({ api, data, isAr }: { api: AiUsageApi; data: AiUsage; isAr: bool
 function CeilingAndAlerts({ api, data, isAr, billingMode, onSaved, inputRef }: {
   api: AiUsageApi; data: AiUsage; isAr: boolean; billingMode: string | null; onSaved: (u: AiUsage) => void; inputRef: Ref<HTMLInputElement>;
 }) {
+  const narrow = useNarrowScreen();
   const t = (en: string, ar: string) => (isAr ? ar : en);
   const money = (v: unknown) => aiSar(v, isAr);
   const editCeiling = billingMode === 'ai_postpaid';
   const settings = data.settings!;
+  const authUid = useAppStore((state) => state.authUid), draftKey = draftStorageKey(authUid, 'ai-ceiling-alerts');
+  const dirty = useRef(false), initialized = useRef(''), mounted = useRef(true);
+  const currentActor = () => mounted.current && useAppStore.getState().authUid === authUid;
+  useEffect(() => () => { mounted.current = false; }, []);
   const [ceiling, setCeiling] = useState(settings.ceiling_sar === null ? '' : String(settings.ceiling_sar));
   const [shares, setShares] = useState<number[]>(settings.alert_pcts);
   const [people, setPeople] = useState<string[]>(settings.alert_user_ids);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [savedFlash, setSavedFlash] = useState(false);
+  const [saveAttempt, setSaveAttempt] = useState(0);
   useEffect(() => {
+    if (dirty.current && initialized.current === draftKey) return;
+    const draft = initialized.current !== draftKey && authUid ? readDraft<{ ceiling: string; shares: number[]; people: string[] }>(draftKey, null)?.value : null;
+    initialized.current = draftKey;
+    if (draft && typeof draft.ceiling === 'string' && Array.isArray(draft.shares) && draft.shares.every((share) => SHARES.includes(share)) && Array.isArray(draft.people) && draft.people.every((person) => typeof person === 'string')) {
+      dirty.current = true; setCeiling(draft.ceiling); setShares(draft.shares); setPeople(draft.people); return;
+    }
     setCeiling(settings.ceiling_sar === null ? '' : String(settings.ceiling_sar));
     setShares(settings.alert_pcts); setPeople(settings.alert_user_ids);
-  }, [settings]);
+  }, [settings, authUid, draftKey]);
+  useEffect(() => { if (authUid && dirty.current) writeDraft(draftKey, { ceiling, shares, people }, null); }, [authUid, draftKey, ceiling, shares, people]);
+  const changed = () => { dirty.current = true; setNotice(''); setSavedFlash(false); };
   // The saved setting is recurring and raw; only this month's preview includes available credit.
   const typed = ceiling.trim() === '' ? data.allowance_sar : Number(ceiling);
   const allowance = data.allowance_sar;
@@ -696,7 +710,8 @@ function CeilingAndAlerts({ api, data, isAr, billingMode, onSaved, inputRef }: {
             : t(`If you save, ${providerUncovered ? 'once Wassel raises it, ' : ''}AI pauses at the allowance each month.`, `إذا حفظت، ${providerUncovered ? 'بعد أن ترفعها وصل، ' : ''}يتوقف الذكاء الاصطناعي عند المشمول كل شهر.`);
   const typedProviderNote = typedValid ? providerAdvice(typedCurrentBudget, typed >= allowance ? availableCredit : 0) : '';
   const save = async () => {
-    setBusy(true); setError(''); setNotice('');
+    if (busy || !currentActor()) return false;
+    setBusy(true); setSaveAttempt((attempt) => attempt + 1); setNotice('');
     try {
       const value = editCeiling && ceiling.trim() !== '' ? Number(ceiling) : null;
       if (value !== null && !Number.isFinite(value)) throw new Error(t('Enter the ceiling in riyals, or leave it empty.', 'أدخل السقف بالريال، أو اتركه فارغاً.'));
@@ -704,6 +719,8 @@ function CeilingAndAlerts({ api, data, isAr, billingMode, onSaved, inputRef }: {
       if (value !== null && value !== Math.round(value * 100) / 100) throw new Error(t('Use at most 2 decimals (halalas).', 'استخدم منزلتين عشريتين بحد أقصى (الهللات).'));
       if (value !== null && value > 10_000_000) throw new Error(t('The ceiling can be at most 10,000,000 SAR.', 'أقصى سقف 10,000,000 ر.س.'));
       const saved = await api.saveSettings(value, shares, people, settings.version);
+      if (!currentActor()) return false;
+      dirty.current = false; removeDraft(draftKey); setSavedFlash(true); setError('');
       onSaved(saved);
       // A ceiling above what Wassel's provider limit covers is not promised: the admin is told to contact Wassel.
       const savedProviderAt = saved.provider_ceiling_sar !== null && saved.provider_ceiling_sar !== undefined ? Math.floor(Number(saved.provider_ceiling_sar)) : null;
@@ -716,7 +733,9 @@ function CeilingAndAlerts({ api, data, isAr, billingMode, onSaved, inputRef }: {
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e);
       const known = aiSaveRefusal(m, isAr);
-      setError(known ?? t('Not saved: ', 'لم يُحفظ: ') + m);
+      if (!currentActor()) return false;
+      setError(known ?? t('The settings were not saved. Your entry is still here; try again.', 'لم تُحفظ الإعدادات. ما أدخلته ما زال هنا؛ أعد المحاولة.'));
+      return false;
     } finally { setBusy(false); }
   };
   const recipientNote = data.push_on
@@ -731,7 +750,7 @@ function CeilingAndAlerts({ api, data, isAr, billingMode, onSaved, inputRef }: {
       : t('In the app only, never on WhatsApp: push notifications are off for this company. With nobody chosen, everyone who manages AI use is alerted. The budget running out is always announced.',
         'داخل التطبيق فقط، ولا يُرسل عبر واتساب أبداً: الإشعارات معطّلة لهذه الشركة. إن لم تختر أحداً يُنبَّه كل من يدير استخدام الذكاء الاصطناعي. نفاد الميزانية يُعلن دائماً.');
   return <div id="ai-ceiling"><Panel title={editCeiling ? t('Ceiling and alerts', 'السقف والتنبيهات') : t('Alerts', 'التنبيهات')}>
-    {editCeiling && <p className="text-xs text-charcoal/70 mb-4 leading-relaxed">{availableCredit > 0
+    {editCeiling && <p className="text-lg text-charcoal/70 mb-4 leading-relaxed">{availableCredit > 0
       ? t(`The configured monthly setting stays until you change it. Leave it empty to use the allowance (${money(data.allowance_sar)}). At or above the allowance, available prepaid credit raises this month's budget; below it, credit is not added. Credit is used first, and only the remaining charge is invoiced at month end with VAT.`,
         `يبقى الإعداد الشهري المضبوط حتى تغيّره. اتركه فارغاً لاستخدام المشمول (${money(data.allowance_sar)}). عند المشمول أو فوقه، يرفع الرصيد المدفوع مسبقاً المتاح ميزانية هذا الشهر؛ أما دونه فلا يُضاف الرصيد. يُستخدم الرصيد أولاً، ويُفوتر آخر الشهر الرسم المتبقي فقط مع ضريبة القيمة المضافة.`)
       : Number(data.admin_ceiling_sar) < Number(data.allowance_sar)
@@ -739,46 +758,39 @@ function CeilingAndAlerts({ api, data, isAr, billingMode, onSaved, inputRef }: {
           `السقف المضبوط (${money(data.admin_ceiling_sar)}) أقل من المشمول (${money(data.allowance_sar)})، لذلك يتوقف الذكاء الاصطناعي عند السقف المضبوط قبل استهلاك المشمول. يبقى السقف كل شهر حتى تغيّره. اتركه فارغاً ليتوقف عند المشمول.`)
         : t(`Use beyond the allowance (${money(data.allowance_sar)}) goes on only up to this ceiling, and is invoiced at month end with VAT. The ceiling holds every month until you change it. Leave it empty to stop at the allowance.`,
           `يستمر الاستخدام بعد المشمول (${money(data.allowance_sar)}) حتى هذا السقف فقط، ويُفوتر آخر الشهر مع ضريبة القيمة المضافة. يبقى السقف كل شهر حتى تغيّره. اتركه فارغاً ليتوقف عند المشمول.`)}</p>}
-    {error && <p id="ai-ceiling-error" role="alert" className="text-sm text-red-700 mb-3">{error}</p>}
+    {error && <FailureBanner message={error} attempt={saveAttempt} onClose={() => setError('')} onRetry={async () => { if (!await save()) throw new UserFacingError(error); }} />}
     {editCeiling && <>
-      <div className="w-56 mb-1"><Field label={t('Monthly ceiling (SAR, before VAT)', 'السقف الشهري (ريال، قبل الضريبة)')}>
-        <input ref={inputRef} type="number" dir="ltr" min={0} className={inputClass} value={ceiling} disabled={busy} placeholder={String(data.allowance_sar)}
-          aria-invalid={typedRange ? true : undefined} aria-describedby={typedRange ? 'ai-ceiling-range' : undefined}
-          onChange={(e) => { setNotice(''); setError(''); setCeiling(e.target.value); }} />
-      </Field></div>
+      <div className="w-full sm:max-w-md mb-1"><TextField label={t('Monthly ceiling (SAR, before VAT)', 'السقف الشهري (ريال، قبل الضريبة)')} inputRef={inputRef} inputMode="decimal" dir="ltr" value={ceiling} disabled={busy} placeholder={String(data.allowance_sar)} error={typedRange || undefined}
+        onChange={(value) => { changed(); setCeiling(value); }} /></div>
       {typedRange
-        ? <p id="ai-ceiling-range" className="text-xs text-charcoal/80 mb-4" aria-live="polite">{typedRange}</p>
-        : <>{typedProviderNote && <p className="text-xs text-amber-800 mb-2" aria-live="polite">{typedProviderNote}</p>}
-          {advice && <p className="text-xs text-charcoal/80 mb-2" aria-live="polite">{advice}</p>}
-          {belowUsedAdvice && <p className="text-xs text-amber-800 mb-4" aria-live="polite">{belowUsedAdvice}</p>}</>}
-      {data.is_current && (Number(data.max_extra_sar) > 0 || data.held_sar > 0) && <p className="text-xs text-charcoal/80 mb-4">{t(
+        ? <p id="ai-ceiling-range" className="text-lg text-charcoal/80 mb-4" aria-live="polite">{typedRange}</p>
+        : <>{typedProviderNote && <p className="text-lg text-(--standard-earth) mb-2" aria-live="polite">{typedProviderNote}</p>}
+          {advice && <p className="text-lg text-charcoal/80 mb-2" aria-live="polite">{advice}</p>}
+          {belowUsedAdvice && <p className="text-lg text-(--standard-earth) mb-4" aria-live="polite">{belowUsedAdvice}</p>}</>}
+      {data.is_current && (Number(data.max_extra_sar) > 0 || data.held_sar > 0) && <p className="text-lg text-charcoal/80 mb-4">{t(
         `The reported maximum uses this month's highest approved ceiling. Lowering the ceiling controls new work; running or late-reported calls can still settle up to that retained approval.`,
         `يستند الحد الأقصى المعروض إلى أعلى سقف اعتُمد هذا الشهر. خفض السقف يحدّ من المهام الجديدة؛ أما المهام الجارية أو التي يتأخر تسجيل تكلفتها، فقد تُحتسب ضمن أعلى سقف اعتُمد هذا الشهر.`)}</p>}
-      {data.is_current && data.extra_sar > 0 && <p className="text-xs text-charcoal/80 mb-4">{t(
+      {data.is_current && data.extra_sar > 0 && <p className="text-lg text-charcoal/80 mb-4">{t(
         `Already incurred beyond the allowance: ${money(data.extra_sar)}, plus VAT. Changing the ceiling controls future pausing; it does not remove this month's accrued charge.`,
         `المتكبّد بالفعل فوق المشمول: ${money(data.extra_sar)}، تضاف إليه الضريبة. يغيّر السقف توقف الاستخدام المستقبلي، ولا يزيل الرسم المتكبّد لهذا الشهر.`)}</p>}
     </>}
     <fieldset className="mb-4">
-      <legend className="text-sm font-bold text-chocolate mb-2">{editCeiling ? t('Alert at these shares of the ceiling', 'نبّه عند هذه النسب من السقف') : t('Alert at these shares', 'نبّه عند هذه النسب')}</legend>
-      <div className="flex flex-wrap gap-4">{SHARES.map((s) => <label key={s} className="flex items-center gap-2 text-sm">
-        <input type="checkbox" disabled={busy} checked={shares.includes(s)} onChange={(e) => { setNotice(''); setShares((l) => (e.target.checked ? [...l, s].sort((a, b) => a - b) : l.filter((x) => x !== s))); }} />
-        {isAr ? `${s}٪` : `${s}%`}
-      </label>)}</div>
+      <legend className="text-base font-bold text-chocolate mb-2">{editCeiling ? t('Alert at these shares of the ceiling', 'نبّه عند هذه النسب من السقف') : t('Alert at these shares', 'نبّه عند هذه النسب')}</legend>
+      <div className="flex flex-wrap gap-4">{SHARES.map((share) => <Tick key={share} disabled={busy} checked={shares.includes(share)} label={`${share}%`} onChange={(checked) => { changed(); setShares((list) => checked ? [...list, share].sort((a, b) => a - b) : list.filter((item) => item !== share)); }} />)}</div>
     </fieldset>
     <fieldset className="mb-4">
-      <legend className="text-sm font-bold text-chocolate mb-1">{t('Who is alerted', 'من يُنبَّه')}</legend>
-      <p className="text-xs text-charcoal/70 mb-2 leading-relaxed">{recipientNote}</p>
-      {!settings.people.length ? <p className="text-xs text-charcoal/70">{t('Only people who can open AI use can be alerted, and nobody has that access yet.', 'لا يُنبَّه إلا من يستطيع فتح صفحة استخدام الذكاء الاصطناعي، ولا أحد لديه هذه الصلاحية بعد.')}</p>
+      <legend className="text-base font-bold text-chocolate mb-1">{t('Who is alerted', 'من يُنبَّه')}</legend>
+      <p className="text-lg text-charcoal/70 mb-2 leading-relaxed">{recipientNote}</p>
+      {!settings.people.length ? <p className="text-lg text-charcoal/70">{t('Only people who can open AI use can be alerted, and nobody has that access yet.', 'لا يُنبَّه إلا من يستطيع فتح صفحة استخدام الذكاء الاصطناعي، ولا أحد لديه هذه الصلاحية بعد.')}</p>
         : <ul className="grid sm:grid-cols-2 gap-x-4 gap-y-2">{settings.people.map((p) => <li key={p.id}>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" disabled={busy} checked={people.includes(p.id)} onChange={(e) => { setNotice(''); setPeople((l) => (e.target.checked ? [...l, p.id] : l.filter((x) => x !== p.id))); }} />
-            {isAr ? p.name_ar || p.name_en : p.name_en || p.name_ar}
-          </label>
+          <Tick disabled={busy} checked={people.includes(p.id)} label={isAr ? p.name_ar || p.name_en : p.name_en || p.name_ar} onChange={(checked) => { changed(); setPeople((list) => checked ? [...list, p.id] : list.filter((item) => item !== p.id)); }} />
         </li>)}</ul>}
     </fieldset>
-    <div className="flex flex-wrap items-center gap-3">
-      <Button disabled={busy} onClick={() => void save()}><Save size={15} />{t('Save', 'حفظ')}</Button>
-      {notice && !error && <span role="status" className="text-sm text-copper">{notice}</span>}
+    {narrow && <div aria-hidden style={{ height: 'calc(72px + var(--standard-phone-action-extra, 0px))' }} />}
+    <div className={narrow ? 'standard-frame__bottom' : 'flex flex-wrap items-center gap-3'}><div className={narrow ? 'standard-frame__phone-action' : undefined}>
+      <Button fullWidth={narrow} tone="primary" busy={busy} result={savedFlash ? 'saved' : undefined} onResultEnd={() => { setSavedFlash(false); if (notice === t('Saved.', 'تم الحفظ.')) setNotice(''); }} onClick={() => void save()}><Save size={20} />{t('Save', 'حفظ')}</Button></div></div>
+    <div>
+      {notice && !error && <span role="status" className="text-base text-(--standard-earth)">{notice}</span>}
     </div>
   </Panel></div>;
 }

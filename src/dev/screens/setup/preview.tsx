@@ -16,6 +16,7 @@ import { APP_FRAME_CLASS, APP_MAIN_CLASS } from '@/components/layout/appFrame';
 import i18n from '@/lib/i18n';
 import { fixtureSite } from '@/dev/siteFixture';
 import '@/index.css';
+import '@/brand.css';
 import '@/components/ui/standard/tokens.css';
 if (!import.meta.env.DEV) throw new Error('Setup fixtures are development-only.');
 const params = new URLSearchParams(location.search), language = params.get('lang') === 'ar' ? 'ar' : 'en';

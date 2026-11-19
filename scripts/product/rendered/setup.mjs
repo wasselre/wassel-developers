@@ -26,7 +26,7 @@ async function main() {
       page.on('pageerror', (error) => errors.push(error.message));
       await page.route('**/*', (route) => { const url = new URL(route.request().url()); if (url.origin !== origin || url.pathname.startsWith('/api/')) { external.push(url.origin + url.pathname); return route.abort(); } return route.continue(); });
       const t = (en, ar) => lang === 'ar' ? ar : en;
-      const open = async (query = '') => { const url = `${origin}${preview}?lang=${lang}&${query}`; await page.goto(url, { waitUntil: 'networkidle' }); await page.evaluate(() => localStorage.clear()); await page.reload({ waitUntil: 'networkidle' }); await page.locator('h1').waitFor(); await page.evaluate(() => document.fonts.ready); };
+      const open = async (query = '') => { const url = `${origin}${preview}?lang=${lang}&${query}`; await page.goto(url, { waitUntil: 'networkidle' }); await page.evaluate(() => localStorage.clear()); await page.reload({ waitUntil: 'networkidle' }); await page.locator('h1').waitFor(); await page.evaluate(() => document.fonts.ready); assert(await page.evaluate(() => [...document.fonts].some((font) => font.family === 'Tajawal' && font.status === 'loaded')), 'Real app Tajawal face did not load.'); };
       const calls = (action) => page.evaluate((name) => window.setupCalls.filter((entry) => entry.action === name), action);
       const company = page.locator('#company-details'), team = page.locator('#invite-team');
       const name = () => company.getByRole('textbox', { name: t('Display name in English', 'الاسم التجاري بالإنجليزية'), exact: true });
@@ -52,7 +52,7 @@ async function main() {
         run.scenarios.push({ state, ...metric }); if (dir) { mkdirSync(dir, { recursive: true }); await page.screenshot({ path: join(dir, `${width}-${lang}-${state}.png`), fullPage: true, animations: 'disabled' }); }
       };
       try {
-        await open(); await name().waitFor(); await layout('initial');
+        await open(); await name().waitFor(); assert(await team.getByRole('alert').count() === 0 && (await calls('roles-read')).length === 0, 'An untouched invitation row invented a role-read failure.'); await layout('initial');
         assert(await save().isDisabled(), 'Unchanged company can be saved.');
         await name().fill('TEST retained Setup draft'); await layout('company-dirty'); await page.reload({ waitUntil: 'networkidle' });
         assert(await name().inputValue() === 'TEST retained Setup draft', 'Reload lost company draft.');
@@ -86,6 +86,13 @@ async function main() {
         await open('hold=refresh&fail=unskip'); await name().waitFor(); await project().getByRole('textbox').fill('TEST undo while refresh pending'); await project().getByRole('button', { name: t('Not needed', 'غير مطلوب'), exact: true }).click(); await page.locator('.standard-undo-bar').waitFor(); await page.waitForFunction(() => window.setupCalls.some((entry) => entry.action === 'refresh'));
         await page.locator('.standard-undo-bar').getByRole('button', { name: t('Undo', 'تراجع'), exact: true }).click(); await page.locator('.standard-undo-bar [role=alert]').waitFor(); assert((await calls('unskip')).length === 1, 'Undo was blocked by a read-only progress refresh.'); await layout('undo-refused');
         await page.locator('.standard-undo-bar').getByRole('button', { name: t('Undo', 'تراجع'), exact: true }).click(); await page.waitForFunction(() => window.setupCalls.filter((entry) => entry.action === 'unskip').length === 2); await page.evaluate(() => window.setupRelease('refresh')); await page.locator('.standard-undo-bar').waitFor({ state: 'hidden' });
+        await open('hold=refresh'); await name().waitFor();
+        await project().getByRole('textbox').fill('TEST original acknowledged reason'); await project().getByRole('button', { name: t('Not needed', 'غير مطلوب'), exact: true }).click();
+        await page.locator('.standard-undo-bar').waitFor(); await page.locator('.standard-undo-bar').waitFor({ state: 'hidden', timeout: 10000 });
+        await project().getByRole('button', { name: t('Needed after all', 'مطلوب مرة أخرى'), exact: true }).click(); await page.locator('.standard-undo-bar').waitFor(); await layout('normal-unskip-undo-available');
+        await page.locator('.standard-undo-bar').getByRole('button', { name: t('Undo', 'تراجع'), exact: true }).click(); await page.locator('.standard-undo-bar').waitFor({ state: 'hidden' });
+        assert((await calls('skip')).length === 2 && (await calls('skip')).at(-1).value.reason === 'TEST original acknowledged reason', 'Unskip Undo did not restore the acknowledged skip reason.');
+        await project().getByText('TEST original acknowledged reason', { exact: true }).waitFor(); await layout('normal-unskip-undone'); await page.evaluate(() => window.setupRelease('refresh'));
         await open('fail=roles-read'); await name().waitFor();
         const entry = (index = 0) => team.locator('article').nth(index);
         const fillEntry = async (index, email) => { const row = entry(index); await row.getByRole('textbox', { name: t('Name', 'الاسم'), exact: true }).fill(`TEST person ${index + 1}`); await row.getByRole('textbox', { name: t('Email', 'البريد الإلكتروني'), exact: true }).fill(email); await row.getByRole('radiogroup', { name: t('Workspace', 'مساحة العمل'), exact: true }).getByRole('radio', { name: t('TEST workspace 1', 'مساحة تجريبية 1'), exact: true }).click(); };

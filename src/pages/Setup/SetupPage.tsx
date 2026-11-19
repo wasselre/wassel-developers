@@ -76,11 +76,12 @@ function SetupScreen({ api = realApi, companyApi, invitations }: SetupPageProps)
   const readDenied = readError instanceof Error && /permission[_ ]required|permission denied|42501/i.test(readError.message);
   const readMessage = t('تعذّرت قراءة تقدم الإعداد. بياناتك السابقة ما زالت هنا؛ أعد المحاولة.', 'Setup progress could not be read. Your previous entry is still here; try again.');
 
-  const changeSkip = async (item: Row, skipped: boolean, fromUndo = false): Promise<boolean> => {
+  const changeSkip = async (item: Row, skipped: boolean, fromUndo = false, restoredReason?: string): Promise<boolean> => {
     const latest = rowsRef.current.find((row) => row.key === item.key);
     if (operation.current !== null || !currentActor() || !latest?.can_skip || latest.state === 'done') return false;
     const run = ++nextOperation.current; operation.current = run; setBusy(item.key); setActionAttempt((value) => value + 1);
-    const reason = reasonsRef.current[item.key]?.trim() ?? '';
+    const reason = restoredReason ?? reasonsRef.current[item.key]?.trim() ?? '';
+    const previousReason = latest.reason ?? '';
     try {
       if (skipped) await api.unskip(item.key); else await api.skip(item.key, reason);
       if (!currentActor()) return false;
@@ -89,8 +90,10 @@ function SetupScreen({ api = realApi, companyApi, invitations }: SetupPageProps)
       setActionError(''); retryAction.current = null;
       // Only the write holds the action lock: Undo stays usable while the read-only refresh runs.
       if (operation.current === run) { operation.current = null; setBusy(''); }
-      if (!skipped) undoBar?.show({ message: t(`حُدد «${item.labelAr}» بأنه غير مطلوب.`, `“${item.labelEn}” was marked as not needed.`), duration: 5000,
-        undo: async () => { if (!await changeSkip(item, true, true)) throw new UserFacingError(t('تعذّر التراجع عن التغيير. تحقّق من الاتصال والصلاحية وأعد المحاولة.', 'The change could not be undone. Check your connection and access, then try again.')); } });
+      if (!fromUndo) undoBar?.show({ message: skipped
+        ? t(`أصبح «${item.labelAr}» مطلوباً مرة أخرى.`, `“${item.labelEn}” is needed again.`)
+        : t(`حُدد «${item.labelAr}» بأنه غير مطلوب.`, `“${item.labelEn}” was marked as not needed.`), duration: 5000,
+        undo: async () => { if (!await changeSkip(item, !skipped, true, skipped ? previousReason : undefined)) throw new UserFacingError(t('تعذّر التراجع عن التغيير. تحقّق من الاتصال والصلاحية وأعد المحاولة.', 'The change could not be undone. Check your connection and access, then try again.')); } });
       void load(); return true;
     } catch {
       if (currentActor() && !fromUndo) { setActionError(t('لم يتأكد تغيير العنصر. السبب الذي أدخلته ما زال هنا؛ أعد المحاولة أو حدّث التقدم.', 'The item change was not confirmed. Your reason is still here; retry or refresh progress.')); retryAction.current = () => changeSkip(item, skipped); }
@@ -104,7 +107,7 @@ function SetupScreen({ api = realApi, companyApi, invitations }: SetupPageProps)
   };
   const refreshProgress = async () => { if (!await load()) throw new UserFacingError(readMessage); };
 
-  return <div className="mx-auto max-w-5xl space-y-6 px-4 pb-24 pt-6 sm:px-8" dir={isAr ? 'rtl' : 'ltr'}>
+  return <div className="mx-auto max-w-5xl space-y-6 px-4 pb-24 pt-6 sm:px-8" style={{ fontFamily: 'var(--standard-font-family)' }} dir={isAr ? 'rtl' : 'ltr'}>
     {narrow && <Link to="/" className={setupSecondaryButtonClass}>{t('الرئيسية', 'Home')}</Link>}
     <PageTop phone={narrow} title={t('دليل البدء', 'Get started')} subtitle={t('تكتمل العناصر تلقائياً عندما تحفظ البيانات الفعلية في كل مساحة عمل.', 'Items complete automatically when you save the real data in each workspace.')} breadcrumb={[{ label: t('الرئيسية', 'Home'), href: '/' }, { label: t('دليل البدء', 'Get started') }]} />
     {readDenied ? <NoAccessState message={t('لا تملك صلاحية قراءة دليل البدء. اطلب الوصول من مدير النظام.', 'You do not have access to Get started. Ask a system administrator.')} /> : <>

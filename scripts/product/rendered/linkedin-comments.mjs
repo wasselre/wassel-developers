@@ -95,7 +95,7 @@ async function measure(page, lang, state) {
   await panel.waitFor({ state: 'visible' });
   if (state === 'loading') await panel.locator('.app-loading').waitFor({ state: 'visible' });
   if (state === 'empty') await panel.locator('.app-notice:not(.danger)').waitFor({ state: 'visible' });
-  if (state === 'error' || state === 'reconnect') await panel.locator('.app-notice.danger').waitFor({ state: 'visible' });
+  if (state === 'error' || state === 'reconnect') await panel.getByRole('alert').waitFor({ state: 'visible' });
   if (state === 'list') await panel.locator('.linkedin-comments__text').first().waitFor({ state: 'visible' });
   await page.evaluate(() => document.fonts.ready);
   await settle(page, label);

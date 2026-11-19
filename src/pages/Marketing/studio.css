@@ -30,7 +30,7 @@
   font-size: var(--standard-text-20);
   font-weight: 700;
 }
-.app-marketing h3 {
+:where(.app-marketing) h3 {
   font-size: var(--standard-text-20);
   font-weight: 700;
 }

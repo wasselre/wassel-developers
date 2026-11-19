@@ -41,6 +41,10 @@ async function main() {
             phoneTask: innerWidth < 768 ? [...document.querySelectorAll('.standard-frame__phone-action .standard-button--main')].filter(visible).map((button) => ({ width: button.getBoundingClientRect().width, height: button.getBoundingClientRect().height })) : [],
             primary: [...scope.querySelectorAll('.standard-button--main')].filter(visible).length,
             descriptions: [...scope.querySelectorAll('.standard-tick__description')].filter(visible).map((node) => ({ text: node.textContent, width: node.clientWidth, scrollWidth: node.scrollWidth, height: node.clientHeight, scrollHeight: node.scrollHeight })),
+            pickerBounds: [...document.querySelectorAll('.standard-picker-panel')].filter(visible).map((node) => {
+              const bounds = (element) => { const rect = element.getBoundingClientRect(); return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom }; };
+              return { panel: bounds(node), search: node.querySelector('input') ? bounds(node.querySelector('input')) : null, close: node.querySelector('.standard-picker-panel__header button') ? bounds(node.querySelector('.standard-picker-panel__header button')) : null, viewport: innerWidth };
+            }),
             native: scope.querySelectorAll('select,input[type=date],input[type=time],input[type=datetime-local]').length,
             unnamed: [...scope.querySelectorAll('input:not([type=hidden])')].filter(visible).filter((el) => !el.labels?.length && !el.getAttribute('aria-label')).length,
             fonts: [...scope.querySelectorAll('h1,h2,p,label,input,button,td,th')].filter(visible).filter((el) => !getComputedStyle(el).fontFamily.toLowerCase().includes('tajawal')).map((el) => el.textContent.trim().slice(0,40)),
@@ -48,6 +52,7 @@ async function main() {
         });
         if (evidenceDir) { mkdirSync(evidenceDir, { recursive: true }); await page.screenshot({ path: join(evidenceDir, `${name}-${width}-${lang}.png`), fullPage: result.modals === 0 && result.anchoredPickers === 0, animations: 'disabled' }); }
         assert(result.overflow <= 1 && result.modals <= 1 && result.anchoredPickers <= 1 && result.dialogs <= result.modals + result.anchoredPickers && !result.tiny.length && result.primary <= 1 && result.h1Count === 1 && result.descriptions.every((description) => description.scrollWidth <= description.width + 1 && description.scrollHeight <= description.height + 1) && result.phoneTask.every((button) => button.width >= width - 33 && button.height >= 48 && button.height <= 52) && !result.native && !result.unnamed && !result.fonts.length && !result.eastern && !result.raw, `${name}/${width}/${lang}: ${JSON.stringify(result)}`);
+        assert(result.pickerBounds.every((picker) => [picker.panel, picker.search, picker.close].filter(Boolean).every((rect) => rect.left >= -1 && rect.right <= picker.viewport + 1)), `${name}/${width}/${lang}: picker essential controls outside viewport ${JSON.stringify(result.pickerBounds)}`);
         run.scenarios.push({ name, ...result });
       };
       const retry = () => page.getByRole('button', { name: lang === 'ar' ? /^إعادة المحاولة$/ : /^(Try again|Retry)$/, exact: true }).first();
@@ -55,6 +60,23 @@ async function main() {
       const dialog = () => page.getByRole('dialog');
       const editPerson = async (n = 1) => { await page.getByRole('group', { name: t(`Actions for TEST person ${n}`, `إجراءات شخص تجريبي ${n}`), exact: true }).getByRole('button', { name: t('Edit person', 'تعديل الشخص'), exact: true }).click(); await dialog().waitFor(); };
       const nameField = () => page.getByRole('textbox', { name: t('Name (English)', 'الاسم (العربية)'), exact: true });
+      const longFeaturePicker = async () => {
+        await open('view=ai'); await page.getByRole('heading', { name: t('Each AI action', 'كل عملية ذكاء اصطناعي'), exact: true }).waitFor();
+        await page.getByRole('button', { name: new RegExp(t('Feature', 'الميزة')) }).click(); await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'combobox');
+        assert(await page.getByRole('option').count() === 14, 'AI fixture must match actual13features plusAll, exercising searchable14option path.');
+        await layout('ai-realistic-long-feature-picker');
+        if (width >= 768) {
+          await page.setViewportSize({ width: 1280, height: 900 }); await page.waitForTimeout(80); await layout('ai-long-picker-resized');
+          await page.setViewportSize({ width, height: 900 }); await page.waitForTimeout(80); await layout('ai-long-picker-restored');
+          await page.locator('.standard-picker-panel__header button').click(); assert(await page.getByRole('dialog').count() === 0, 'Visible long-picker Close did not close it.');
+          await page.getByRole('button', { name: new RegExp(t('Feature', 'الميزة')) }).click(); await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'combobox');
+        }
+        await page.keyboard.press('Escape'); assert(await page.getByRole('dialog').count() === 0, 'Long feature picker did not close with Escape.');
+        if (width >= 768) { await page.waitForFunction(() => document.activeElement?.hasAttribute('data-picker-trigger')); }
+
+      };
+      if (process.argv.includes('--picker-only')) { await longFeaturePicker(); assert(!errors.length && !external.length, JSON.stringify({ errors, external })); await page.close(); evidence.runs.push(run); continue; }
+      await longFeaturePicker();
       await open('embedded=1'); await layout('people-embedded-list'); await editPerson(); await layout('person-embedded-editor'); await page.keyboard.press('Escape');
       await open(); await layout('people-list');
       await editPerson(); await nameField().fill('TEST kept person draft'); await layout('person-editor');

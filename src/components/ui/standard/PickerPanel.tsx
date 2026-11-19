@@ -156,7 +156,13 @@ export function PickerPanel({
         panel.style.insetBlockEnd = openAbove ? `${Math.ceil(window.innerHeight - triggerRect.top + margin)}px` : 'auto';
         return;
       }
+      // Ordinary anchored fields also need room at either viewport edge. Reset to the CSS anchor before
+      // measuring, so repeated resize/content passes never accumulate an earlier correction. Logical offsets
+      // follow the panel direction, while getBoundingClientRect reports physical left/right coordinates.
+      panel.style.insetInlineStart = '0px';
       const rect = panel.getBoundingClientRect();
+      const shift = Math.max(margin - rect.left, Math.min(0, window.innerWidth - margin - rect.right));
+      panel.style.insetInlineStart = `${getComputedStyle(panel).direction === 'rtl' ? -shift : shift}px`;
       if (rect.bottom > window.innerHeight - margin || rect.top < margin) {
         panel.scrollIntoView({ block: 'nearest' });
       }

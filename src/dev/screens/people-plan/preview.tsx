@@ -17,7 +17,7 @@ import type { PlanApi, AlertSettings } from '@/pages/Settings/Plan/planApi';
 import type { User, Profile } from '@/types';
 import type { inviteUser, deleteAuthUser } from '@/lib/auth';
 import { setPreviewService } from '@/lib/services';
-import { APP_MAIN_CLASS } from '@/components/layout/appFrame';
+import { APP_FRAME_CLASS, APP_MAIN_CLASS } from '@/components/layout/appFrame';
 import * as fixture from './fixtures';
 import '@/index.css';
 import '@/components/ui/standard/tokens.css';
@@ -63,7 +63,14 @@ const planApi: PlanApi = {
   billingNotices: async () => [], readBillingNotice: async () => undefined,
 };
 let aiData: AiUsage = JSON.parse(localStorage.getItem('people-plan-fixture-ai') ?? 'null') ?? aiFixture.usage({
-  can_pay: true, features: [...aiFixture.usage().features, { ...aiFixture.usage().features[0]!, key: 'whatsapp_assistant', label_en: 'WhatsApp assistant', label_ar: 'مساعد واتساب' }],
+  can_pay: true, features: [...aiFixture.usage().features, { ...aiFixture.usage().features[0]!, key: 'whatsapp_assistant', label_en: 'WhatsApp assistant', label_ar: 'مساعد واتساب' },
+    ...[
+      ['file_tagging', 'File reading and tagging', 'قراءة الملفات وتصنيفها'], ['audio_transcription', 'Audio transcription', 'تفريغ الصوت'],
+      ['chat_reading', 'Chat and call reading', 'قراءة المحادثات والمكالمات'], ['document_reading', 'Document and plan reading', 'قراءة المستندات والمخططات'],
+      ['project_details', 'Project details from documents', 'بيانات المشاريع من المستندات'], ['market_reading', 'Market content reading', 'قراءة محتوى السوق'],
+      ['image_design', 'Image design', 'تصميم الصور'], ['brochure_design', 'Brochure design', 'تصميم البروشورات'],
+      ['other', 'Other AI use', 'استخدام آخر للذكاء الاصطناعي'], ['content_writer', 'Content writer', 'كاتب المحتوى'],
+    ].map(([key, label_en, label_ar]) => ({ ...aiFixture.usage().features[0]!, key: key!, label_en: label_en!, label_ar: label_ar! }))],
   months: Array.from({ length: 10 }, (_, index) => ({ ...aiFixture.usage().months[0]!, month: new Date(Date.UTC(2026, 10 - index, 1)).toISOString().slice(0,10) })),
   people: [{ user_id: actor, name_ar: 'شخص تجريبي', name_en: 'TEST person', calls: 8, sar: 12.25 }], days: [{ day: '2026-11-19', calls: 8, sar: 12.25 }], used_sar: 12.25,
 });
@@ -120,11 +127,11 @@ function Preview() {
   const view = params.get('view');
   const people = <UsersPage invitationServices={invitationServices} deleteIdentityService={deleteIdentityService} />;
   const embeddedPeople = <SettingsTabsShell titleAr="الفريق والصلاحيات" titleEn="Team & access" descAr="حسابات الفريق ومساحات العمل والأدوار." descEn="Team accounts, workspaces and roles." tabs={[{ id: 'people', page: 'settings_team', allowed: true, ar: 'الأشخاص', en: 'People', render: () => people }]} />;
-  return <main className={APP_MAIN_CLASS}><Routes>
+  return <div className={APP_FRAME_CLASS}><div className="main-content"><main className={APP_MAIN_CLASS}><Routes>
     <Route path="/settings/ai-usage/invoice/:id" element={<AiInvoicePage api={aiApi} />} />
     <Route path="/settings/plan/statement/:month" element={<StatementPage api={planApi} />} />
     <Route path="*" element={view === 'ai' ? <AiUsagePage api={aiApi} /> : view === 'plan' ? <PlanUsagePage api={planApi} /> : params.get('embedded') === '1' ? embeddedPeople : people} />
     <Route path="/settings" element={<Link to={`/design-standard-people-plan-preview.html?${params}`}>Return to preview</Link>} />
-  </Routes></main>;
+  </Routes></main></div></div>;
 }
 createRoot(document.getElementById('root')!).render(<BrowserRouter><Preview /></BrowserRouter>);

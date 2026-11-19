@@ -1,7 +1,14 @@
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { useStandardLanguage } from '@/components/ui/standard/language';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { MultiSelectField } from '@/components/ui/standard/SelectField';
+import { Tabs } from '@/components/ui/standard/Tabs';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { MarketingReadFeedback, useMarketingApi, useMarketingRead, useMarketingAction, marketingFailure } from './MarketingFeedback';
+import { MarketingButton, MarketingFieldControl, MarketingSelect } from './StandardControls';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { ChevronDown, ChevronUp, ChevronsUpDown, Filter, RefreshCw, X } from "lucide-react";
-import { adAttributionApi, type AdAttributionApi, type AdLeadRow, type AdLink, type AdLinkInput } from "@/lib/adAttribution/client";
+import { adAttributionApi, type AdAttributionApi, type AdLink, type AdLinkInput } from "@/lib/adAttribution/client";
 import { dashboardsApi, type MarketingAds } from "@/lib/dashboards/client";
 import {
   accountDay, addSums, costPer, deliveryLabel, deliveryTone, metaInsightsApi, placementLabel, rates, refreshLabel,
@@ -14,11 +21,10 @@ import {
 } from "@/lib/metaInsights/campaignView";
 import type { MosAsset } from "@/lib/marketingOS/client";
 import Thumb from "./components/Thumb";
-import { Modal } from "./components/kit";
 import { useAssetUrls } from "./lib/assetUrls";
 import { AdLinkForm, RecentArrivals, ago, linkInput } from "./StudioAdLeads";
 import { AdDetails, formats, type Formats } from "./StudioMetaNumbers";
-import { Status } from "./StudioWorkspace";
+import { dateText, Status } from "./StudioWorkspace";
 import "./metaNumbers.css";
 import "./campaignView.css";
 
@@ -37,10 +43,9 @@ export const campaignApis: CampaignApis = { meta: metaInsightsApi, ads: dashboar
 
 /** The tab re-reads the stored numbers this often while open (Meta's import runs every 15 minutes). */
 const RELOAD_MS = 5 * 60_000;
-const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 interface Numbers {
-  loading: boolean;
+  loading: boolean; feedback?: ReactNode; retry?: () => Promise<void>;
   meta: MetaCampaignNumbers | null; metaError: string;
   /** The app's people per ad (app_marketing_ads), one answer per Meta campaign. */
   apps: MarketingAds[] | null; appError: string;
@@ -52,15 +57,15 @@ const EMPTY: Numbers = { loading: true, meta: null, metaError: "", apps: null, a
 
 /** Meta first (it knows the account's today and when the campaign started), then the app's people for the same days. */
 export function useCampaignNumbers(campaignId: string, period: CampaignPeriod, apis: CampaignApis, tick: number, people = true): Numbers {
-  const [state, setState] = useState<Numbers>(EMPTY);
-  useEffect(() => {
-    let live = true;
-    setState((x) => ({ ...x, loading: true }));
-    void (async () => {
+  const ar = useStandardLanguage() === 'ar';
+  const metaApi = useMarketingApi(apis.meta), attribution = useMarketingApi(apis.attribution);
+  const adsApi = useMarketingApi(useMemo(() => ({ read: apis.ads }), [apis.ads]));
+  const readTicket = useRef(0), partialFailure = useRef(false);
+  const q = useMarketingRead(async () => {
+      const request = ++readTicket.current;
       const guess = periodRange(period, accountDay(new Date().toISOString()));
       let meta: MetaCampaignNumbers | null = null;
-      let metaError = "";
-      try { meta = await apis.meta.campaign(campaignId, guess.from, guess.to); } catch (e) { metaError = msg(e); }
+      meta = await metaApi.campaign(campaignId, guess.from, guess.to);
       const today = meta?.today ?? guess.to;
       const r = periodRange(period, today);
       const start = r.from ?? firstDay(meta) ?? today;
@@ -74,20 +79,21 @@ export function useCampaignNumbers(campaignId: string, period: CampaignPeriod, a
       if (people && meta) {
         const adIds = new Set(meta.objects.filter((o) => o.level === "ad").map((o) => o.meta_id));
         const [a, l] = await Promise.allSettled([
-          Promise.all(ids.map((id) => apis.ads(dayStart(from), dayEnd(r.to), id))),
-          apis.attribution.links(dayStart(from), dayEnd(r.to)),
+          Promise.all(ids.map((id) => adsApi.read(dayStart(from), dayEnd(r.to), id))),
+          attribution.links(dayStart(from), dayEnd(r.to)),
         ]);
-        if (a.status === "fulfilled") apps = a.value; else appError = msg(a.reason);
+        if (a.status === "fulfilled") apps = a.value; else appError = marketingFailure(ar);
         if (l.status === "fulfilled") {
           links = l.value.links.filter((x) => x.campaign_id === campaignId || adIds.has(x.meta_ad_id));
           canManage = l.value.can_manage;
-        } else appError ||= msg(l.reason);
+        } else appError ||= marketingFailure(ar);
       }
-      if (live) setState({ loading: false, meta, metaError, apps, appError, links, canManage, range: { from, to: r.to } });
-    })();
-    return () => { live = false; };
-  }, [campaignId, period, apis, tick, people]);
-  return state;
+      if (request === readTicket.current) partialFailure.current = Boolean(appError);
+      return { loading: false, meta, metaError: '', apps, appError, links, canManage, range: { from, to: r.to } };
+  }, [campaignId, period, tick, people]);
+  const retry = async () => { if (!await q.reload() || partialFailure.current) throw new Error('campaign_read_refused'); };
+  return { ...EMPTY, ...(q.data ?? {}), loading: q.loading, metaError: q.error ?? '', feedback: <><MarketingReadFeedback reads={[q]} />{q.data?.appError && <FailureBanner placement="in-place" message={q.data.appError} attempt={readTicket.current} onRetry={retry} />}</>, retry };
+
 }
 
 /** One of a creative's final files: `final` (feed) or `final_vertical` (stories and reels). */
@@ -113,7 +119,8 @@ export function CampaignLive({ campaignId, projectId, ar, apis = campaignApis, c
   // Each table's sort and filters, kept while moving between tabs.
   const [setsTable, setSetsTable] = useState<TableState>(TABLE_START);
   const [adsTable, setAdsTable] = useState<TableState>(TABLE_START);
-  const [refreshing, setRefreshing] = useState(false);
+  const refreshAction = useMarketingAction(), metaApi = useMarketingApi(apis.meta);
+  const refreshing = refreshAction.busy;
   const [note, setNote] = useState("");
   const d = useCampaignNumbers(campaignId, period, apis, tick);
   useEffect(() => {
@@ -129,12 +136,7 @@ export function CampaignLive({ campaignId, projectId, ar, apis = campaignApis, c
   // Meta unreadable (no access): neither its numbers nor the offer to create the campaign there.
   const unknown = !d.meta && !!d.metaError;
 
-  async function refresh() {
-    setRefreshing(true); setNote("");
-    try { setNote(refreshLabel((await apis.meta.refresh()).outcome, ar)); setTick((x) => x + 1); }
-    catch (e) { setNote(msg(e)); }
-    finally { setRefreshing(false); }
-  }
+  const refresh = refreshAction.bind('refresh-meta-numbers', async () => { setNote(refreshLabel((await metaApi.refresh()).outcome, ar)); setTick((value) => value + 1); }, undefined, refreshing || Boolean(d.meta?.running));
 
   const tabs: [Tab, string][] = inMeta
     ? [["results", t("النتائج", "Results")], ["sets", `${t("المجموعات الإعلانية", "Ad sets")} (${f.n(view.sets.length)})`],
@@ -145,24 +147,17 @@ export function CampaignLive({ campaignId, projectId, ar, apis = campaignApis, c
 
   return (
     <div className="app-camp">
+      {d.feedback}{refreshAction.feedback}
       <StatusPanel state={state} meta={d.meta} metaError={d.metaError} loading={d.loading} ar={ar} f={f}
-        refreshing={refreshing} note={note} onRefresh={() => void refresh()} />
+        refreshing={refreshing} note={note} onRefresh={refresh} />
       {!inMeta && !unknown && setup}
       {inMeta && (
         <div className="app-camp-bar">
-          <div className="app-switch" role="group" aria-label={t("الفترة", "Period")}>
-            {CAMPAIGN_PERIODS.map((p) => (
-              <button key={p} className={period === p ? "active" : ""} aria-pressed={period === p} onClick={() => setPeriod(p)}>{periodLabel(p, ar)}</button>
-            ))}
-          </div>
-          {d.range && <span className="app-meta-muted"><bdi dir="ltr">{d.range.from}</bdi> {ar ? "←" : "→"} <bdi dir="ltr">{d.range.to}</bdi>{d.loading && <> · {t("جارٍ التحميل…", "Loading…")}</>}</span>}
+          <ChoiceButtons label={t('الفترة', 'Period')} value={period} options={CAMPAIGN_PERIODS.map((value) => ({ value, label: periodLabel(value, ar) }))} onChange={(value) => setPeriod(value as CampaignPeriod)} />
+          {d.range && <span className="app-meta-muted">{dateText(d.range.from, ar)} {ar ? "←" : "→"} {dateText(d.range.to, ar)}{d.loading && <> · {t("جارٍ التحميل…", "Loading…")}</>}</span>}
         </div>
       )}
-      <div className="app-switch app-camp-tabs" role="tablist">
-        {tabs.map(([k, label]) => (
-          <button key={k} role="tab" aria-selected={shown === k} className={shown === k ? "active" : ""} onClick={() => setTab(k)}>{label}</button>
-        ))}
-      </div>
+      <Tabs label={t('أقسام الحملة', 'Campaign sections')} selectedKey={shown} onChange={(key) => setTab(key as Tab)} items={tabs.map(([key, label]) => ({ key, label, content: null }))} />
       {d.appError && inMeta && shown !== "content" && (
         <p className="app-notice">{t("أرقام التطبيق (من راسل والعملاء) غير متاحة لحسابك: ", "The app's numbers (who messaged, leads) are not available to your account: ")}{d.appError}</p>
       )}
@@ -191,7 +186,7 @@ export function RunBadge({ state, ar }: { state: RunState; ar: boolean }) {
   return <span className={`app-run app-run-${state.tone}`}><i className={`app-dot ${state.tone}`} />{runLabel(state.key, ar)}</span>;
 }
 
-function StatusPanel({ state, meta, metaError, loading, ar, f, refreshing, note, onRefresh }: {
+function StatusPanel({ state, meta, metaError: _metaError, loading, ar, f, refreshing, note, onRefresh }: {
   state: RunState; meta: MetaCampaignNumbers | null; metaError: string; loading: boolean; ar: boolean; f: Formats;
   refreshing: boolean; note: string; onRefresh: () => void;
 }) {
@@ -200,7 +195,7 @@ function StatusPanel({ state, meta, metaError, loading, ar, f, refreshing, note,
     return (
       <div className="app-camp-status" role="status">
         {loading ? <span className="app-meta-muted">{t("جارٍ قراءة حالة الحملة في Meta…", "Reading the campaign's state in Meta…")}</span>
-          : <span className="app-meta-muted">{t("حالة Meta غير متاحة لحسابك.", "The Meta state is not available to your account.")}{metaError ? ` (${metaError})` : ""}</span>}
+          : <span className="app-meta-muted">{t("حالة Meta غير متاحة لحسابك.", "The Meta state is not available to your account.")}</span>}
       </div>
     );
   }
@@ -216,7 +211,7 @@ function StatusPanel({ state, meta, metaError, loading, ar, f, refreshing, note,
           <span className="app-camp-facts">
             {t(`${f.n(state.activeSets)} من ${f.n(state.sets)} مجموعات تعمل`, `${state.activeSets} of ${state.sets} ad sets on`)}
             {" · "}{t(`${f.n(state.activeAds)} من ${f.n(state.ads)} إعلانات تعمل`, `${state.activeAds} of ${state.ads} ads on`)}
-            {state.todaySpend != null && <> · {t("صرفت اليوم", "spent today")} <strong>{f.money(state.todaySpend)}</strong></>}
+            {state.todaySpend != null && <> · {t("صرفت اليوم", "spent today")} <strong><bdi dir="ltr">{f.money(state.todaySpend)}</bdi></strong></>}
             {budget && <> · {budget.kind === "daily" ? t(`${f.money(budget.amount)} يومياً`, `${f.money(budget.amount)} a day`) : t(`ميزانية ${f.money(budget.amount)}`, `budget ${f.money(budget.amount)}`)}</>}
           </span>
         )}
@@ -231,9 +226,9 @@ function StatusPanel({ state, meta, metaError, loading, ar, f, refreshing, note,
           </span>
           {failed && <Status tone="attention">{t("تعثّر آخر تحديث", "The last update failed")}</Status>}
           {meta.enabled && (
-            <button className="app-btn" disabled={refreshing || meta.running} onClick={onRefresh}>
+            <MarketingButton className="app-btn" disabled={refreshing || meta.running} onClick={onRefresh}>
               <RefreshCw size={14} />{refreshing ? t("جارٍ التحديث…", "Updating…") : t("تحديث الآن", "Refresh now")}
-            </button>
+            </MarketingButton>
           )}
         </div>
       )}
@@ -293,9 +288,9 @@ function Results({ d, view, period, ar, f }: { d: Numbers; view: ReturnType<type
                 const r = rates(x.meta);
                 return (
                   <tr key={x.day}>
-                    <td><bdi dir="ltr">{x.day}</bdi></td><td>{f.money(x.meta?.spend ?? 0)}</td><td>{f.n(x.meta?.impressions ?? 0)}</td>
-                    <td>{f.n(x.meta?.link_clicks ?? 0)}</td><td>{f.pct(r.link_ctr)}</td><td>{f.money(r.cpm)}</td>
-                    <td>{f.n(x.leads)}</td><td>{f.money(costPer(x.meta?.spend, x.leads))}</td>
+                    <td>{dateText(x.day, ar)}</td><td><bdi dir="ltr">{f.money(x.meta?.spend ?? 0)}</bdi></td><td><bdi dir="ltr">{f.n(x.meta?.impressions ?? 0)}</bdi></td>
+                    <td><bdi dir="ltr">{f.n(x.meta?.link_clicks ?? 0)}</bdi></td><td><bdi dir="ltr">{f.pct(r.link_ctr)}</bdi></td><td><bdi dir="ltr">{f.money(r.cpm)}</bdi></td>
+                    <td><bdi dir="ltr">{f.n(x.leads)}</bdi></td><td><bdi dir="ltr">{f.money(costPer(x.meta?.spend, x.leads))}</bdi></td>
                   </tr>
                 );
               })}
@@ -319,7 +314,7 @@ function costLine(spend: number | null, count: number | null | undefined, ar: bo
 }
 
 function Card({ label, value, sub }: { label: string; value: string; sub: string | null }) {
-  return <div className="app-simple-card"><label>{label}</label><strong>{value}</strong><small>{sub ?? " "}</small></div>;
+  return <div className="app-simple-card"><label>{label}</label><strong><bdi dir="ltr">{value}</bdi></strong><small>{sub ?? " "}</small></div>;
 }
 
 function Placements({ rows, ar, f }: { rows: MetaCampaignNumbers["placements"]; ar: boolean; f: Formats }) {
@@ -337,8 +332,8 @@ function Placements({ rows, ar, f }: { rows: MetaCampaignNumbers["placements"]; 
             const rt = rates(r);
             return (
               <tr key={r.platform + r.position}>
-                <td>{placementLabel(r.platform, r.position, ar)}</td><td>{f.money(r.spend)}</td><td>{f.pct(all ? (r.spend / all) * 100 : null)}</td>
-                <td>{f.n(r.impressions)}</td><td>{f.n(r.link_clicks)}</td><td>{f.pct(rt.link_ctr)}</td><td>{f.money(rt.cpm)}</td>
+                <td>{placementLabel(r.platform, r.position, ar)}</td><td><bdi dir="ltr">{f.money(r.spend)}</bdi></td><td><bdi dir="ltr">{f.pct(all ? (r.spend / all) * 100 : null)}</bdi></td>
+                <td><bdi dir="ltr">{f.n(r.impressions)}</bdi></td><td><bdi dir="ltr">{f.n(r.link_clicks)}</bdi></td><td><bdi dir="ltr">{f.pct(rt.link_ctr)}</bdi></td><td><bdi dir="ltr">{f.money(rt.cpm)}</bdi></td>
               </tr>
             );
           })}
@@ -372,8 +367,8 @@ function MetaCells({ o, f }: { o: MetaObject | null; f: Formats }) {
   const rt = rates(p);
   return (
     <>
-      <td>{f.money(p?.spend ?? (o ? 0 : null))}</td><td>{f.n(p?.impressions ?? (o ? 0 : null))}</td><td>{f.n(p?.link_clicks ?? (o ? 0 : null))}</td>
-      <td>{f.pct(rt.link_ctr)}</td><td>{f.money(rt.cpm)}</td>
+      <td><bdi dir="ltr">{f.money(p?.spend ?? (o ? 0 : null))}</bdi></td><td><bdi dir="ltr">{f.n(p?.impressions ?? (o ? 0 : null))}</bdi></td><td><bdi dir="ltr">{f.n(p?.link_clicks ?? (o ? 0 : null))}</bdi></td>
+      <td><bdi dir="ltr">{f.pct(rt.link_ctr)}</bdi></td><td><bdi dir="ltr">{f.money(rt.cpm)}</bdi></td>
     </>
   );
 }
@@ -383,9 +378,9 @@ const META_HEAD = (ar: boolean): [NumberColumn, string][] => [["spend", ar ? "ا
 function AppCells({ app, spend, f, booked }: { app: AppNumbers | null; spend: number | null; f: Formats; booked?: boolean }) {
   return (
     <>
-      <td>{f.n(app?.messaged)}</td><td>{f.n(app?.leads)}</td><td>{f.n(app?.newLeads)}</td>
-      <td><strong>{f.money(costPer(spend, app?.leads))}</strong></td>
-      {booked && <td>{f.n(app?.booked)}</td>}
+      <td><bdi dir="ltr">{f.n(app?.messaged)}</bdi></td><td><bdi dir="ltr">{f.n(app?.leads)}</bdi></td><td><bdi dir="ltr">{f.n(app?.newLeads)}</bdi></td>
+      <td><strong><bdi dir="ltr">{f.money(costPer(spend, app?.leads))}</bdi></strong></td>
+      {booked && <td><bdi dir="ltr">{f.n(app?.booked)}</bdi></td>}
     </>
   );
 }
@@ -415,7 +410,7 @@ function Fold({ open, ar }: { open: boolean; ar: boolean }) {
 function DetailActions({ ar, onClose, children }: { ar: boolean; onClose: () => void; children?: ReactNode }) {
   return (
     <div className="app-actions app-camp-detail-actions">
-      <button className="app-btn" onClick={onClose}><X size={14} />{ar ? "إغلاق" : "Close"}</button>
+      <MarketingButton className="app-btn" onClick={onClose}><X size={14} />{ar ? "إغلاق" : "Close"}</MarketingButton>
       {children}
     </div>
   );
@@ -450,15 +445,15 @@ function ColumnHead({ col, label, table, onTable, statuses, ar }: TableProps & {
   return (
     <th aria-sort={sorted ? (dir === "asc" ? "ascending" : "descending") : undefined}>
       <span className="app-camp-th">
-        <button type="button" className={`app-camp-sort${sorted ? " on" : ""}`} onClick={sortBy}
+        <MarketingButton type="button" className={`app-camp-sort${sorted ? " on" : ""}`} onClick={sortBy}
           title={t("رتّب بهذا العمود؛ اضغط مرة أخرى لعكس الترتيب", "Sort by this column; click again to reverse")}>
           {label}
           {sorted ? (dir === "asc" ? <ChevronUp size={13} /> : <ChevronDown size={13} />) : <ChevronsUpDown size={12} className="app-camp-sort-idle" />}
-        </button>
-        <button type="button" className={`app-camp-funnel${filtered ? " on" : ""}`} aria-haspopup="dialog" aria-expanded={!!anchor}
+        </MarketingButton>
+        <MarketingButton type="button" className={`app-camp-funnel${filtered ? " on" : ""}`} aria-haspopup="dialog" aria-expanded={!!anchor}
           aria-label={t(`فلتر ${label}`, `Filter ${label}`)} title={t("فلتر", "Filter")} onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}>
           <Filter size={12} />
-        </button>
+        </MarketingButton>
       </span>
       {anchor && <ColumnFilter anchor={anchor} col={col} label={label} table={table} onTable={onTable} statuses={statuses} ar={ar} onClose={() => setAnchor(null)} />}
     </th>
@@ -474,32 +469,10 @@ function ColumnFilter({ anchor, col, label, table, onTable, statuses, ar, onClos
   anchor: HTMLButtonElement; col: ColumnKey; label: string; statuses: string[]; ar: boolean; onClose: () => void;
 }) {
   const t = (a: string, e: string) => (ar ? a : e);
-  const box = useRef<HTMLDivElement>(null);
-  const [at, setAt] = useState<{ top?: number; bottom?: number; left: number } | null>(null);
   const range = col === "name" ? undefined : table.filters.ranges[col];
   // The limits stay as typed ("1." while typing); the table gets the numbers.
   const [min, setMin] = useState(range?.min != null ? String(range.min) : "");
   const [max, setMax] = useState(range?.max != null ? String(range.max) : "");
-
-  useEffect(() => {
-    // Under the funnel, or over it when the funnel is low on the screen; never past the screen's sides.
-    const place = () => {
-      const r = anchor.getBoundingClientRect();
-      const left = Math.max(8, Math.min(window.innerWidth - 258, ar ? r.right - 250 : r.left));
-      setAt(r.bottom > window.innerHeight * 0.6 ? { bottom: window.innerHeight - r.top + 6, left } : { top: r.bottom + 6, left });
-    };
-    place();
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
-    return () => { window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
-  }, [anchor, ar]);
-  useEffect(() => {
-    const down = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node) && !anchor.contains(e.target as Node)) onClose(); };
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { onClose(); anchor.focus(); } };
-    document.addEventListener("mousedown", down);
-    document.addEventListener("keydown", key);
-    return () => { document.removeEventListener("mousedown", down); document.removeEventListener("keydown", key); };
-  }, [anchor, onClose]);
 
   const setFilters = (filters: TableState["filters"]) => onTable({ ...table, filters });
   const setRange = (lo: string, hi: string) => {
@@ -516,50 +489,28 @@ function ColumnFilter({ anchor, col, label, table, onTable, statuses, ar, onClos
   };
   const statusText = (s: string) => (s ? deliveryLabel(s, ar) : t("لم تُبلغ عنه Meta", "Not reported by Meta"));
   const chosen = table.filters.statuses;
-  if (!at) return null;
-  return createPortal(
-    <div ref={box} className="app-marketing app-camp-pop" dir={ar ? "rtl" : "ltr"} role="dialog" aria-label={t(`فلتر ${label}`, `Filter ${label}`)}
-      style={{ top: at.top, bottom: at.bottom, left: at.left }}>
+  useEffect(() => () => { if (anchor.isConnected) anchor.focus(); }, [anchor]);
+  return <Overlay open title={t(`فلتر ${label}`, `Filter ${label}`)} onClose={onClose} secondary={{ label: t("تم", "Done"), onClick: onClose }}>
+    <div className="app-marketing marketing-campaign-filter">
       <div className="app-camp-pop-head">
         <strong>{label}</strong>
-        <button type="button" className="app-camp-link" onClick={clear}>{t("مسح", "Clear")}</button>
+        <MarketingButton type="button" className="app-camp-link" onClick={clear}>{t("مسح", "Clear")}</MarketingButton>
       </div>
       {col === "name" ? (
         <>
-          <label>{t("ابحث في الاسم", "Search the name")}
-            <input autoFocus value={table.filters.text} placeholder={t("مثل: G1 أو Ad3", "e.g. G1 or Ad3")}
-              onChange={(e) => setFilters({ ...table.filters, text: e.target.value })} />
-          </label>
+          <MarketingFieldControl label={t("ابحث في الاسم", "Search the name")} child={<input aria-label={t("ابحث في الاسم", "Search the name")} autoFocus value={table.filters.text} placeholder={t("مثل: G1 أو Ad3", "e.g. G1 or Ad3")} onChange={(e) => setFilters({ ...table.filters, text: e.target.value })} />} />
           {(statuses.length > 1 || chosen.length > 0) && (
-            <fieldset className="app-camp-pop-checks">
-              <legend>{t("الحالة في Meta", "State in Meta")}</legend>
-              {statuses.map((s) => (
-                <label key={s || "none"}>
-                  <input type="checkbox" checked={chosen.includes(s)}
-                    onChange={(e) => setFilters({ ...table.filters, statuses: e.target.checked ? [...chosen, s] : chosen.filter((x) => x !== s) })} />
-                  {statusText(s)}
-                </label>
-              ))}
-            </fieldset>
+            <MultiSelectField label={t('الحالة في Meta', 'State in Meta')} value={chosen} options={statuses.map((value) => ({ value, label: statusText(value) }))} onChange={(statuses) => setFilters({ ...table.filters, statuses })} />
           )}
         </>
       ) : (
         <div className="app-camp-pop-range">
-          <label>{t("من", "From")}
-            <input autoFocus inputMode="decimal" value={min} aria-invalid={!!min.trim() && parseAmount(min) == null}
-              onChange={(e) => { setMin(e.target.value); setRange(e.target.value, max); }} />
-          </label>
-          <label>{t("إلى", "To")}
-            <input inputMode="decimal" value={max} aria-invalid={!!max.trim() && parseAmount(max) == null}
-              onChange={(e) => { setMax(e.target.value); setRange(min, e.target.value); }} />
-          </label>
+          <MarketingFieldControl label={t("من", "From")} error={!!min.trim() && parseAmount(min) == null ? t('اكتب رقماً.', 'Enter a number.') : undefined} child={<input aria-label={t("من", "From")} autoFocus inputMode="decimal" value={min} onChange={(e) => { setMin(e.target.value); setRange(e.target.value, max); }} />} />
+          <MarketingFieldControl label={t("إلى", "To")} error={!!max.trim() && parseAmount(max) == null ? t('اكتب رقماً.', 'Enter a number.') : undefined} child={<input aria-label={t("إلى", "To")} inputMode="decimal" value={max} onChange={(e) => { setMax(e.target.value); setRange(min, e.target.value); }} />} />
         </div>
       )}
       {col === "ctr" && <p className="app-camp-pop-hint">{t("بالنسبة المئوية، مثل 0.8", "A percentage, e.g. 0.8")}</p>}
-      <button type="button" className="app-btn" onClick={onClose}>{t("تم", "Done")}</button>
-    </div>,
-    document.body,
-  );
+    </div></Overlay>;
 }
 
 /** Above a filtered table: how many rows show, and the way back to all of them. */
@@ -570,7 +521,7 @@ function FilterNote({ shown, total, table, onTable, ar, f }: TableProps & { show
   return (
     <p className="app-camp-filter-note" role="status">
       {ar ? `يظهر ${f.n(shown)} من ${f.n(total)} · ${count}` : `Showing ${shown} of ${total} · ${count}`}
-      <button type="button" className="app-camp-link" onClick={() => onTable({ ...table, filters: TABLE_START.filters })}>{ar ? "مسح الفلاتر" : "Clear filters"}</button>
+      <MarketingButton type="button" className="app-camp-link" onClick={() => onTable({ ...table, filters: TABLE_START.filters })}>{ar ? "مسح الفلاتر" : "Clear filters"}</MarketingButton>
     </p>
   );
 }
@@ -581,7 +532,7 @@ function NoneShown({ cols, table, onTable, ar }: TableProps & { cols: number; ar
     <tr className="app-camp-none">
       <td colSpan={cols}>
         {ar ? "لا صفوف تطابق الفلاتر. " : "No rows match the filters. "}
-        <button type="button" className="app-camp-link" onClick={() => onTable({ ...table, filters: TABLE_START.filters })}>{ar ? "مسح الفلاتر" : "Clear filters"}</button>
+        <MarketingButton type="button" className="app-camp-link" onClick={() => onTable({ ...table, filters: TABLE_START.filters })}>{ar ? "مسح الفلاتر" : "Clear filters"}</MarketingButton>
       </td>
     </tr>
   );
@@ -619,11 +570,11 @@ function SetsTable({ rows, ads, table, onTable, ar, f, onAds }: TableProps & {
                     <div className="app-camp-ad">
                       <Fold open={isOpen} ar={ar} />
                       <div>
-                        <button className="app-meta-name" aria-expanded={isOpen} onClick={(e) => { e.stopPropagation(); toggle(r.key); }}><strong>{r.name}</strong></button>
+                        <MarketingButton className="app-meta-name" aria-expanded={isOpen} onClick={(e) => { e.stopPropagation(); toggle(r.key); }}><strong>{r.name}</strong></MarketingButton>
                         <div className="app-simple-sub">
                           <RowStatus o={r.obj} ar={ar} />
                           {budget && <span>{budget.kind === "daily" ? t(`${f.money(budget.amount)} يومياً`, `${f.money(budget.amount)} a day`) : t(`ميزانية ${f.money(budget.amount)}`, `budget ${f.money(budget.amount)}`)}</span>}
-                          <button className="app-camp-link" onClick={(e) => { e.stopPropagation(); onAds(r.key); }}>{t(`إعلاناتها (${f.n(count)})`, `Its ads (${count})`)}</button>
+                          <MarketingButton className="app-camp-link" onClick={(e) => { e.stopPropagation(); onAds(r.key); }}>{t(`إعلاناتها (${f.n(count)})`, `Its ads (${count})`)}</MarketingButton>
                         </div>
                       </div>
                     </div>
@@ -666,13 +617,10 @@ function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeO
     <section className="app-stack" aria-label={t("الإعلانات", "Ads")}>
       <div className="app-camp-bar">
         {sets.length > 1 && (
-          <div className="app-switch" role="group" aria-label={t("المجموعة", "Ad set")}>
-            <button className={!filter ? "active" : ""} aria-pressed={!filter} onClick={() => onFilter(null)}>{t("كل المجموعات", "All ad sets")}</button>
-            {sets.map((s) => <button key={s.key} className={filter === s.key ? "active" : ""} aria-pressed={filter === s.key} onClick={() => onFilter(s.key)}>{s.name}</button>)}
-          </div>
+          <MarketingSelect label={t('المجموعة', 'Ad set')} value={filter ?? ''} onChange={(event) => onFilter(event.target.value || null)}><option value="">{t('كل المجموعات', 'All ad sets')}</option>{sets.map((set) => <option key={set.key} value={set.key}>{set.name}</option>)}</MarketingSelect>
         )}
         {canManage && !form && (
-          <button className="app-btn" onClick={() => setForm({ meta_ad_id: "", label: "" })}>{t("تسمية إعلان", "Name an ad")}</button>
+          <MarketingButton className="app-btn" onClick={() => setForm({ meta_ad_id: "", label: "" })}>{t("تسمية إعلان", "Name an ad")}</MarketingButton>
         )}
       </div>
       {form && (
@@ -706,12 +654,12 @@ function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeO
                         <div className="app-camp-ad">
                           <Fold open={isOpen} ar={ar} />
                           {creative ? (
-                            <button type="button" className="app-camp-thumb" title={t("اعرض التصميم", "Show the design")}
+                            <MarketingButton type="button" className="app-camp-thumb" title={t("اعرض التصميم", "Show the design")}
                               aria-label={t(`اعرض تصميم ${r.name}`, `Show the design of ${r.name}`)}
-                              onClick={(e) => { e.stopPropagation(); setShownImage({ name: r.name, creative }); }}>{thumb}</button>
+                              onClick={(e) => { e.stopPropagation(); setShownImage({ name: r.name, creative }); }}>{thumb}</MarketingButton>
                           ) : thumb}
                           <div>
-                            <button className="app-meta-name" aria-expanded={isOpen} onClick={(e) => { e.stopPropagation(); toggle(r.key); }}><strong>{r.name}</strong></button>
+                            <MarketingButton className="app-meta-name" aria-expanded={isOpen} onClick={(e) => { e.stopPropagation(); toggle(r.key); }}><strong>{r.name}</strong></MarketingButton>
                             <div className="app-simple-sub">
                               <RowStatus o={r.obj} ar={ar} />
                               {set && !filter && <span>{set.name}</span>}
@@ -727,10 +675,10 @@ function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeO
                       <tr className="app-meta-details-row">
                         <td colSpan={cols}>
                           <DetailActions ar={ar} onClose={() => toggle(r.key)}>
-                            {creative && <button className="app-btn" onClick={() => setShownImage({ name: r.name, creative })}>{t("اعرض التصميم", "Show the design")}</button>}
+                            {creative && <MarketingButton className="app-btn" onClick={() => setShownImage({ name: r.name, creative })}>{t("اعرض التصميم", "Show the design")}</MarketingButton>}
                             {canManage && (r.link
-                              ? <button className="app-btn" onClick={() => setForm(linkInput(r.link!))}>{t("تعديل ربط الإعلان", "Edit the ad link")}</button>
-                              : <button className="app-btn" onClick={() => setForm({ meta_ad_id: r.key, label: r.name })}>{t("تسمية الإعلان", "Name the ad")}</button>)}
+                              ? <MarketingButton className="app-btn" onClick={() => setForm(linkInput(r.link!))}>{t("تعديل ربط الإعلان", "Edit the ad link")}</MarketingButton>
+                              : <MarketingButton className="app-btn" onClick={() => setForm({ meta_ad_id: r.key, label: r.name })}>{t("تسمية الإعلان", "Name the ad")}</MarketingButton>)}
                           </DetailActions>
                           <AdDetails row={{ obj: r.obj, customers: r.app?.leads ?? null, funnel: undefined }} ar={ar} f={f} appItems={appItems(r, ar, f)} />
                         </td>
@@ -761,7 +709,7 @@ function AdImagePopup({ name, creative, ar, onClose }: { name: string; creative:
   })), [creative]);
   const urls = useAssetUrls(assets);
   return (
-    <Modal title={name} sub={ar ? `من المحتوى: ${creative.title}` : `From the content: ${creative.title}`} onClose={onClose} wide>
+    <Overlay open title={name} onClose={onClose} size="wide" phonePresentation="full-screen"><p>{ar ? `من المحتوى: ${creative.title}` : `From the content: ${creative.title}`}</p>
       <div className="app-camp-images">
         {creative.images.map((img, i) => {
           const src = urls.urlFor(assets[i]) ?? urls.thumbFor(assets[i]);
@@ -775,21 +723,15 @@ function AdImagePopup({ name, creative, ar, onClose }: { name: string; creative:
           );
         })}
       </div>
-    </Modal>
+    </Overlay>
   );
 }
 
 function Arrivals({ campaignId, apis, ar }: { campaignId: string; apis: CampaignApis; ar: boolean }) {
-  const [rows, setRows] = useState<AdLeadRow[] | null>(null);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    let live = true;
-    apis.attribution.recent({ campaignId, limit: 50 }).then((r) => live && setRows(r), (e) => live && setError(msg(e)));
-    return () => { live = false; };
-  }, [campaignId, apis]);
-  if (error) return <p role="alert">{error}</p>;
-  if (!rows) return <p className="app-sidebar-note">{ar ? "جارٍ التحميل…" : "Loading…"}</p>;
-  return <RecentArrivals rows={rows} ar={ar} />;
+  const api = useMarketingApi(apis.attribution);
+  const q = useMarketingRead(() => api.recent({ campaignId, limit: 50 }), [campaignId]);
+  return <><MarketingReadFeedback reads={[q]} />{q.data && <RecentArrivals rows={q.data} ar={ar} />}</>;
+
 }
 
 // ------------------------------------------------------------------ the campaigns list
@@ -798,8 +740,7 @@ export function CampaignCardLive({ campaignId, ar, apis = campaignApis }: { camp
   const t = (a: string, e: string) => (ar ? a : e);
   const d = useCampaignNumbers(campaignId, "all", apis, 0);
   const f = formats(ar, d.meta?.currency ?? null);
-  if (d.loading && !d.meta) return <p className="app-meta-muted">{t("جارٍ قراءة حالة Meta…", "Reading the Meta state…")}</p>;
-  if (!d.meta) return <p className="app-meta-muted">{t("حالة Meta غير متاحة لحسابك.", "The Meta state is not available to your account.")}</p>;
+  if (!d.meta) return <>{d.feedback}{!d.loading && !d.metaError && <p className="app-meta-muted">{t("حالة Meta غير متاحة لحسابك.", "The Meta state is not available to your account.")}</p>}</>;
   const linked = d.meta.meta_campaign_ids.length > 0;
   const state = runState(d.meta, linked);
   if (!linked) return <RunBadge state={state} ar={ar} />;
@@ -807,15 +748,15 @@ export function CampaignCardLive({ campaignId, ar, apis = campaignApis }: { camp
   const p = addSums(view.campaigns.map((r) => r.obj!.period));
   const spend = p?.spend ?? 0;
   return (
-    <div className="app-camp-card">
+    <div className="app-camp-card">{d.feedback}
       <RunBadge state={state} ar={ar} />
       <dl className="app-details">
-        <div><dt>{t("الصرف منذ البداية", "Spent since start")}</dt><dd>{f.money(spend)}</dd></div>
-        <div><dt>{t("صرف اليوم", "Spent today")}</dt><dd>{f.money(state.todaySpend)}</dd></div>
-        <div><dt>{t("العملاء", "Leads")}</dt><dd>{f.n(view.total?.leads)}{view.total ? t(` · ${f.n(view.total.newLeads)} جدد`, ` · ${view.total.newLeads} new`) : ""}</dd></div>
-        <div><dt>{t("تكلفة العميل", "Cost per lead")}</dt><dd>{f.money(costPer(spend, view.total?.leads))}</dd></div>
+        <div><dt>{t("الصرف منذ البداية", "Spent since start")}</dt><dd><bdi dir="ltr">{f.money(spend)}</bdi></dd></div>
+        <div><dt>{t("صرف اليوم", "Spent today")}</dt><dd><bdi dir="ltr">{f.money(state.todaySpend)}</bdi></dd></div>
+        <div><dt>{t("العملاء", "Leads")}</dt><dd><bdi dir="ltr">{f.n(view.total?.leads)}</bdi>{view.total ? t(` · ${f.n(view.total.newLeads)} جدد`, ` · ${view.total.newLeads} new`) : ""}</dd></div>
+        <div><dt>{t("تكلفة العميل", "Cost per lead")}</dt><dd><bdi dir="ltr">{f.money(costPer(spend, view.total?.leads))}</bdi></dd></div>
       </dl>
-      {d.range && <p className="app-meta-muted">{t("منذ", "Since")} <bdi dir="ltr">{d.range.from}</bdi></p>}
+      {d.range && <p className="app-meta-muted">{t("منذ", "Since")} {dateText(d.range.from, ar)}</p>}
     </div>
   );
 }

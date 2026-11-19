@@ -1,4 +1,9 @@
-import { useEffect, useState } from "react";
+import { MarketingFieldControl } from './StandardControls';
+import { marketingSafeError, MarketingReadFeedback, useMarketingApi, useMarketingRead } from './MarketingFeedback';
+import { MarketingTick } from './StandardControls';
+import { MarketingButton } from './StandardControls';
+import { MarketingPageTitle } from './StandardControls';
+import { useContext, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -29,14 +34,13 @@ import {
   ErrorNotice,
   dateText,
 } from "./StudioWorkspace";
-import { Modal, Field } from "./StudioForms";
+import { Modal, Field, MarketingFormApiContext } from "./StudioForms";
 import { ExecutionCard } from "./StudioPages";
 import { SchedulePublication } from "./StudioPublishing";
 import { ContentFilesPanel } from "./ContentFilesPanel";
 import { FreshnessBanner } from "./workspace/FreshnessBanner";
 import { useOptionalWorkspace } from "./workspace/context";
 import { blocksRelease } from "./workspace/facts";
-import { loadPlacements, type Placement } from "@/lib/marketingOS/planning";
 import { FORMAT_LABEL, needsCaption } from "@/lib/marketingOS/formats";
 import { ContentCompliancePanel } from "./compliance/ContentCompliancePanel";
 
@@ -59,7 +63,7 @@ function CreativePreview({ asset }: { asset: Asset }) {
           if (active) setUrl(r.url);
         })
         .catch((e) => {
-          if (active) setError(e.message);
+          if (active) setError(marketingSafeError(e, s.ar));
         });
     return () => {
       active = false;
@@ -103,13 +107,13 @@ export function ContentDetail() {
   return c ? (
     <ContentWorkingSurface key={c.id} content={c} />
   ) : (
-    <StudioEmpty
+    <><MarketingPageTitle>{s.text("المحتوى", "Content")}</MarketingPageTitle><StudioEmpty
       title={s.text("المحتوى غير متاح", "Content unavailable")}
       description={s.text(
         "قد يكون مؤرشفاً أو غير متاح لهذا الحساب.",
         "It may be archived or unavailable to this account.",
       )}
-    />
+    /></>
   );
 }
 function ContentWorkingSurface({ content: c }: { content: Content }) {
@@ -121,8 +125,9 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
   const type = s.data.types.find((t) => t.id === c.content_type_id);
   const video = type?.key === "video";
   // Placements that show no caption (stories) need none written or confirmed.
-  const [catalog, setCatalog] = useState<Placement[]>([]);
-  useEffect(() => { void loadPlacements().then(setCatalog).catch((e) => console.error("placements", e)); }, []);
+  const formApi = useMarketingApi(useContext(MarketingFormApiContext));
+  const catalogRead = useMarketingRead(() => formApi.placements());
+  const catalog = catalogRead.data ?? [];
   const noCaption = Boolean(c.placements?.length) && catalog.length > 0 && !needsCaption(c.placements ?? [], catalog);
   const formatText = c.format
     ? `${FORMAT_LABEL[c.format][s.ar ? 1 : 0]}${c.format === "carousel" && c.slides ? s.text(` · ${c.slides} شرائح`, ` · ${c.slides} slides`) : ""}`
@@ -211,7 +216,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
       await s.act(action, payload);
       return true;
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(marketingSafeError(e, s.ar));
       return false;
     }
   }
@@ -252,13 +257,14 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
       const f = await uploadFile(file);
       await s.act("asset_attach", { id: c.id, file_id: f.id, role });
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(marketingSafeError(e, s.ar));
     } finally {
       setUploading(false);
     }
   }
   return (
     <>
+      <MarketingReadFeedback reads={[catalogRead]} />
       <Link className="app-back" to={s.href("/m/content")}>
         {s.ar ? <ArrowRight size={14} /> : <ArrowLeft size={14} />}{" "}
         {s.text("الطلبات", "Requests")}
@@ -268,7 +274,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
           <span className="app-eyebrow">
             {c.ref} · {formatText ?? (type ? (s.ar ? type.label_ar : type.label_en) : "")}
           </span>
-          <h2>{c.title}</h2>
+          <MarketingPageTitle>{c.title}</MarketingPageTitle>
           <div className="app-meta-row" style={{ marginTop: 10 }}>
             <ProjectChip id={c.project_id} />
             <Status tone="purple">
@@ -402,7 +408,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
                       )}
                 </h3>
                 {writing && (
-                  <button
+                  <MarketingButton
                     className="app-btn"
                     disabled
                     title={s.text(
@@ -412,7 +418,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
                   >
                     <Sparkles size={14} />
                     {s.text("مساعدة في التعليق", "Caption assistance")}
-                  </button>
+                  </MarketingButton>
                 )}
               </div>
               <div className="app-fields">
@@ -468,17 +474,13 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
               </Field>
               <div style={{ marginTop: 13 }}>
                 {writing ? (
-                  <label className="app-check">
-                    <input
-                      type="checkbox"
-                      checked={confirmed}
-                      onChange={(e) => setConfirmed(e.target.checked)}
-                    />
-                    {s.text(
+                  <div className="app-check">
+                    <MarketingTick label={<>{s.text(
                       "راجعت التعليق وأؤكد استخدام هذا النص.",
                       "I reviewed the caption and confirm this exact text.",
-                    )}
-                  </label>
+                    )}</>} checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+
+                  </div>
                 ) : (
                   <Status tone={confirmed ? "success" : "attention"}>
                     {confirmed
@@ -593,21 +595,21 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
               )}
               <div className="app-meta-row">
                 {(writing || brief) && (
-                  <button
+                  <MarketingButton
                     className="app-btn"
                     disabled={s.busy || uploading || !dirty}
                     onClick={() => void save()}
-                  >
+                   busy={Boolean(s.busy)}>
                     {s.text("حفظ المسودة", "Save draft")}
-                  </button>
+                  </MarketingButton>
                 )}
-                <button
+                <MarketingButton
                   className="app-btn primary"
                   disabled={s.busy || uploading || task.blocked || dirty}
                   onClick={() =>
                     void complete(step?.is_approval ? "approved" : "submitted")
                   }
-                >
+                 busy={Boolean(s.busy)}>
                   <CheckCircle2 size={16} />
                   {step?.is_approval
                     ? finalApproval
@@ -620,18 +622,18 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
                         "إكمال وتسليم المرحلة التالية",
                         "Complete & hand off next stage",
                       )}
-                </button>
+                </MarketingButton>
                 {step?.is_approval && (
-                  <button
+                  <MarketingButton
                     className="app-btn harvest"
                     disabled={s.busy}
                     onClick={() => {
                       setNote("");
                       setReview(true);
                     }}
-                  >
+                   busy={Boolean(s.busy)}>
                     {s.text("طلب تعديلات", "Request changes")}
-                  </button>
+                  </MarketingButton>
                 )}
               </div>
               {dirty && (
@@ -656,15 +658,15 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
               )}
               <div className="app-meta-row">
                 {c.purpose !== "paid" && (
-                  <button
+                  <MarketingButton
                     className={stale ? "app-btn" : "app-btn primary"}
                     disabled={stale}
                     onClick={() => setSchedule(true)}
                   >
                     {s.text("جدولة نشر عضوي", "Schedule organic publication")}
-                  </button>
+                  </MarketingButton>
                 )}
-                <button
+                <MarketingButton
                   className="app-btn"
                   onClick={() => {
                     setNote("");
@@ -672,7 +674,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
                   }}
                 >
                   {s.text("فتح تعديل جديد", "Open a new revision")}
-                </button>
+                </MarketingButton>
               </div>
               <p className="app-sidebar-note" style={{ marginTop: 12 }}>
                 {s.text(
@@ -723,12 +725,8 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
                 {task.round}
               </p>
               <div className="app-divider" />
-              <label className="app-check">
-                <input
-                  type="checkbox"
-                  disabled={s.busy}
-                  checked={task.blocked}
-                  onChange={(e) =>
+              <div className="app-check">
+                <MarketingTick label={<>{s.text("العمل متوقف", "Work is blocked")}</>} disabled={s.busy} checked={task.blocked} onChange={(e) =>
                     void run("task_assign", {
                       id: task.id,
                       user_id: task.assignee_user_id,
@@ -740,10 +738,9 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
                           )
                         : null,
                     })
-                  }
-                />
-                {s.text("العمل متوقف", "Work is blocked")}
-              </label>
+                  } />
+
+              </div>
             </section>
           )}
           <section className="app-card">
@@ -796,7 +793,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
                   <p>{x.body}</p>
                 </div>
               ))}
-            <textarea
+            <MarketingFieldControl label={s.text("تعليق جديد", "New comment")} child={<textarea
               aria-label={s.text("تعليق جديد", "New comment")}
               placeholder={s.text(
                 "أضف تعليقاً محدداً…",
@@ -805,8 +802,8 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
               value={comment}
               onChange={(e) => setComment(e.target.value)}
               rows={3}
-            />
-            <button
+            />} />
+            <MarketingButton
               className="app-btn"
               disabled={s.busy || !comment.trim()}
               style={{ marginTop: 9 }}
@@ -816,10 +813,10 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
                 )
                   setComment("");
               }}
-            >
+             busy={Boolean(s.busy)}>
               <Send size={14} />
               {s.text("إرسال", "Send")}
-            </button>
+            </MarketingButton>
           </section>
           <details className="app-card">
             <summary>
@@ -861,12 +858,12 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
               "A new task opens for the writer or producer with your comments.",
             )}
           </p>
-          <textarea
+          <MarketingFieldControl label={s.text("التعديلات المطلوبة", "Required changes")} child={<textarea
             style={{ marginTop: 15 }}
             aria-label={s.text("التعديلات المطلوبة", "Required changes")}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-          />
+          />} />
         </Modal>
       )}
       {revision && (

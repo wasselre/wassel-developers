@@ -6,8 +6,7 @@
  */
 import { Children, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { X } from 'lucide-react';
-import { ChoiceButtons, type ChoiceOption } from '@/components/ui/standard/ChoiceButtons';
-import { SearchPicker, type SearchOption } from '@/components/ui/standard/SearchPicker';
+import { SelectField } from '@/components/ui/standard/SelectField';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
 import { TimePicker } from '@/components/ui/standard/TimePicker';
 import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
@@ -89,43 +88,12 @@ export interface WsSelectProps {
 
 /** Short lists become visible choices; long lists a searchable picker. An unlisted stored value stays shown and selected. */
 export function WsSelect({ label, value, onChange, disabled = false, hideLabel = false, children }: WsSelectProps) {
-  const isAr = useStandardLanguage() === 'ar';
-  const current = value == null ? '' : String(value);
   const options = parseOptions(children);
-  if (current !== '' && !options.some((o) => o.value === current)) {
-    options.push({ value: current, label: `${current} (${isAr ? 'القيمة الحالية' : 'current value'})` });
-  }
-
-  if (options.length <= CHOICE_LIMIT) {
-    const choices: ChoiceOption[] = options.map((o) => ({
-      value: o.value,
-      label: o.group ? `${o.label} · ${o.group}` : o.label,
-      disabled: disabled || o.disabled,
-    }));
-    return (
-      <div className="ws-standard-field" data-ws-select="choices">
-        {!hideLabel && <span className="ws-standard-field__label" aria-hidden="true">{label}</span>}
-        <ChoiceButtons label={label} options={choices} value={current} onChange={(v) => { if (v !== current) onChange(asEvent(v)); }} />
-      </div>
-    );
-  }
-
-  const searchable: SearchOption[] = options
-    .filter((o) => !o.disabled || o.value === current)
-    .map((o) => ({ value: o.value, label: o.label || '—', description: o.group }));
-  return (
-    <div className="ws-standard-field" data-ws-select="search">
-      <SearchPicker
-        label={label}
-        options={searchable}
-        value={current}
-        valueLabel={options.find((o) => o.value === current)?.label}
-        disabled={disabled}
-        noRecent
-        onChange={(v) => { if (v !== current) onChange(asEvent(v)); }}
-      />
-    </div>
-  );
+  const current = value == null ? '' : String(value);
+  const count = options.length + (current !== '' && !options.some((option) => option.value === current) ? 1 : 0);
+  return <div className="ws-standard-field" data-ws-select={count <= CHOICE_LIMIT ? 'choices' : 'search'}>
+    <SelectField label={label} value={value} options={options} onChange={(next) => onChange(asEvent(next))} disabled={disabled} hideLabel={hideLabel} />
+  </div>;
 }
 
 /** Every minute of the day, so any stored minute (23:57 included) stays selectable. */

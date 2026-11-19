@@ -1,3 +1,6 @@
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { MarketingFieldControl } from './StandardControls';
+import { MarketingTick } from './StandardControls';
 /**
  * Platform first: choose the platforms, then the placements on each; the
  * format follows from what all of them accept (chosen only among those when
@@ -86,15 +89,9 @@ export function PlacementPicker({ catalog, value, onChange, allowed, ar }: {
   };
 
   return (
-    <div className="grid gap-1.5">
-      <div role="group" aria-label={ar ? "المنصات" : "Platforms"} className="flex flex-wrap gap-1">
-        {platforms.map((pl) => (
-          <button key={pl} type="button" aria-pressed={on(pl)} onClick={() => togglePlatform(pl)}
-            className={`rounded-full border px-2.5 py-0.5 text-[11px] ${on(pl) ? "bg-chocolate border-chocolate text-white" : "border-sand bg-white text-charcoal/70 hover:border-copper/50"}`}>
-            {platformName(pl, ar)}
-          </button>
-        ))}
-      </div>
+    <div className="marketing-post-spec grid gap-1.5">
+      <ChoiceButtons multiple label={ar ? 'المنصات' : 'Platforms'} value={platforms.filter(on)} options={platforms.map((platform) => ({ value: platform, label: platformName(platform, ar) }))}
+        onChange={(next) => { const changed = platforms.find((platform) => on(platform) !== next.includes(platform)); if (changed) togglePlatform(changed); }} />
       {platforms.filter(on).map((pl) => {
         const items = offered.filter((p) => p.platform === pl);
         const none = !items.some((p) => value.includes(p.key));
@@ -103,11 +100,11 @@ export function PlacementPicker({ catalog, value, onChange, allowed, ar }: {
             <span className="text-[11px] font-bold text-charcoal/60">{platformName(pl, ar)}</span>
             <div className="flex flex-wrap gap-x-3 gap-y-1 mt-1">
               {items.map((p) => (
-                <label key={p.key} className="inline-flex items-center gap-1 text-[11px] cursor-pointer">
-                  <input type="checkbox" checked={value.includes(p.key)} onChange={() => togglePlacement(p)} />
-                  {shortName(p, ar)}
-                  <span className="text-[10px] text-charcoal/40" dir="ltr">{p.aspect}</span>
-                </label>
+                <div key={p.key} className="inline-flex items-center gap-1 text-[11px] cursor-pointer">
+                  <MarketingTick label={<>{shortName(p, ar)}<span className="text-[10px] text-charcoal/40" dir="ltr">{p.aspect}</span></>} checked={value.includes(p.key)} onChange={() => togglePlacement(p)} />
+
+
+                </div>
               ))}
             </div>
             {none && <span className="block text-[11px] text-amber-700 mt-1">{ar ? "اختر موضعاً واحداً على الأقل." : "Choose at least one placement."}</span>}
@@ -135,24 +132,17 @@ export function FormatPicker<T extends PostSpec>({ catalog, spec, onChange, ar }
             <span className="text-charcoal/50"> · {ar ? "تفرضها المواضع المختارة" : "set by the chosen placements"}</span>
           </span>
         ) : (
-          <span role="radiogroup" aria-label={ar ? "الصيغة" : "Format"} className="inline-flex rounded-full border border-sand overflow-hidden">
-            {allowed.map((f) => (
-              <button key={f} type="button" role="radio" aria-checked={spec.format === f}
-                onClick={() => onChange(normalizeSpec({ ...spec, format: f }, catalog))}
-                className={`px-2.5 py-0.5 text-[11px] ${spec.format === f ? "bg-chocolate text-white" : "bg-white text-charcoal/70"}`}>
-                {label(f)}
-              </button>
-            ))}
-          </span>
+          <ChoiceButtons label={ar ? 'الصيغة' : 'Format'} value={spec.format ?? ''} options={allowed.map((format) => ({ value: format, label: label(format) }))}
+            onChange={(format) => onChange(normalizeSpec({ ...spec, format: format as Format }, catalog))} />
         )}
         {spec.format === "carousel" && most && (
-          <label className="inline-flex items-center gap-1 text-[11px]">
-            {ar ? "الشرائح" : "Slides"}
-            <input type="number" min={2} max={most} value={spec.slides ?? ""} aria-label={ar ? "عدد الشرائح" : "Number of slides"}
+          <div className="inline-flex items-center gap-1 text-[11px]">
+
+            <MarketingFieldControl label={<>{ar ? "الشرائح" : "Slides"}<span className="text-charcoal/45" dir="ltr">2–{most}</span></>} child={<input type="number" min={2} max={most} value={spec.slides ?? ""} aria-label={ar ? "عدد الشرائح" : "Number of slides"}
               onChange={(e) => onChange({ ...spec, slides: e.target.value ? Number(e.target.value) : undefined })}
-              className="w-14 border border-sand rounded px-1 py-0.5" />
-            <span className="text-charcoal/45" dir="ltr">2–{most}</span>
-          </label>
+              className="w-14 border border-sand rounded px-1 py-0.5" />} />
+
+          </div>
         )}
       </div>
       {!needsCaption(spec.placements, catalog) && (
@@ -171,7 +161,7 @@ export function PostSpecEditor<T extends PostSpec>({ catalog, value, onChange, a
   ar: boolean;
 }) {
   return (
-    <div className="grid gap-1.5">
+    <div className="marketing-post-spec grid gap-1.5">
       <PlacementPicker ar={ar} catalog={catalog} allowed={allowed} value={value.placements}
         onChange={(placements) => onChange(normalizeSpec({ ...value, placements }, catalog))} />
       <FormatPicker ar={ar} catalog={catalog} spec={value} onChange={onChange} />

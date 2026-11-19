@@ -1,21 +1,27 @@
-import { useMemo, useState } from "react";
+import { useMarketingAction as useAct } from '../MarketingFeedback';
+import { useMarketingDraft } from '../MarketingFeedback';
+import { MultiSelectField } from '@/components/ui/standard/SelectField';
+import { useMarketingWriterApi as useWriterApi, MarketingReadFeedback } from '../MarketingFeedback';
+import { MarketingButton } from '../StandardControls';
+import { MarketingPageTitle } from '../StandardControls';
+import { useMemo, useState, useRef } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { AlertCircle, ArrowLeft, ArrowRight, Sparkles } from "lucide-react";
 import { useHas } from "@/lib/access/useAccess";
 import { approved, openTask } from "@/lib/marketingOS/app";
-import { useWriterApi, useWriterLive, writerAttentionText, type ProfileRow, type WritingCard } from "@/lib/studioWriter/client";
+import { useWriterLive, writerAttentionText, type ProfileRow, type WritingCard } from "@/lib/studioWriter/client";
 import { cleanBrief, profilePiecesToLines, type BrandCta, type CardBrief, type CardDraft, type PostGoal } from "@/lib/studioWriter/core";
 import { resolveBrand } from "@/lib/studioWriter/core";
-import { ErrorNotice, ProjectChip, Status, StudioEmpty, useStudio } from "../StudioWorkspace";
+import { ProjectChip, Status, StudioEmpty, useStudio } from "../StudioWorkspace";
 import { Field } from "../StudioForms";
-import { useAct, useLoad } from "./common";
+import { useLoad } from "./common";
 import { stepLabel } from "./WriterHome";
 
 /**
  * One card, from its brief to approved words. The writing is a job: pressing Write
  * moves the card to 'writing' and this page follows the row until the words arrive.
- * The forms are keyed on the row's updated_at: an event from another card reloads
- * this page and must not reset what a person is typing.
+ * Each editor stays mounted for its record so an intermediate acknowledgement cannot erase a pending action.
+ * The scoped drafts still compare fresh server versions when the record changes.
  */
 export function CardPage() {
   const s = useStudio();
@@ -31,18 +37,19 @@ export function CardPage() {
       <Link className="app-back" to="/m/studio">
         {s.ar ? <ArrowRight size={14} /> : <ArrowLeft size={14} />} {s.text("كل البطاقات", "All cards")}
       </Link>
-      <ErrorNotice error={card.error ?? profiles.error ?? brand.error} />
-      {card.data === null && !card.error && <div className="app-loading" role="status">{s.text("جارٍ التحميل…", "Loading…")}</div>}
+      {!c && <MarketingPageTitle>{s.text("بطاقة كتابة", "Writing card")}</MarketingPageTitle>}
+      <MarketingReadFeedback reads={[card, profiles, brand]} />
       {c && (
         <>
           <div className="app-section-head">
+            <MarketingPageTitle>{s.text("بطاقة كتابة", "Writing card")}</MarketingPageTitle>
             <div>
               <Status tone={c.step === "approved" ? "success" : "attention"}>{stepLabel(c.step, s.text)}</Status>
               <div style={{ marginTop: 8 }}><ProjectChip id={c.project_id} /></div>
             </div>
           </div>
           {c.attention && <div className="app-notice danger" role="alert"><AlertCircle size={17} /><span>{writerAttentionText(c.attention, s.ar)}</span></div>}
-          {c.step === "brief" && <BriefForm key={c.updated_at} card={c} profiles={profiles.data ?? []} goals={brand.data?.goals ?? []} ctas={brand.data?.ctas ?? []} onChange={() => void card.reload()} />}
+          {c.step === "brief" && <BriefForm key={c.id} card={c} profiles={profiles.data ?? []} goals={brand.data?.goals ?? []} ctas={brand.data?.ctas ?? []} onChange={() => void card.reload()} />}
           {c.step === "writing" && (
             <section className="app-card sec-working" role="status">
               <Sparkles size={22} className="app-spin" />
@@ -52,10 +59,10 @@ export function CardPage() {
               </div>
             </section>
           )}
-          {(c.step === "words" || c.step === "approved") && c.draft && <WordsView key={c.updated_at} card={c} draft={c.draft} onChange={() => void card.reload()} />}
+          {(c.step === "words" || c.step === "approved") && c.draft && <WordsView key={c.id} card={c} draft={c.draft} onChange={() => void card.reload()} />}
         </>
       )}
-      {!c && card.error === null && card.data !== null && <StudioEmpty title={s.text("البطاقة غير متاحة", "Card unavailable")} description={s.text("قد تكون مؤرشفة.", "It may be archived.")} />}
+      {!c && !card.loading && !card.error && !card.denied && <StudioEmpty title={s.text("البطاقة غير متاحة", "Card unavailable")} description={s.text("قد تكون مؤرشفة.", "It may be archived.")} />}
     </>
   );
 }
@@ -64,29 +71,27 @@ function BriefForm({ card, profiles, goals, ctas, onChange }: { card: WritingCar
   const s = useStudio();
   const api = useWriterApi();
   const canMake = useHas("marketing", "studio.make");
-  const { busy, run } = useAct();
-  const [brief, setBrief] = useState<CardBrief>(() => cleanBrief(card.brief));
-  const [purpose, setPurpose] = useState(card.purpose);
+  const { busy, bind, feedback, notice } = useAct();
+  const [brief, setBrief, clearBrief] = useMarketingDraft<CardBrief>(`writing-card-brief:${card.id}`, cleanBrief(card.brief), { ready: true, canEdit: canMake, version: card.updated_at, clean: cleanBrief });
+  const [purpose, setPurpose, clearPurpose] = useMarketingDraft(`writing-card-purpose:${card.id}`, card.purpose, { ready: true, canEdit: canMake, version: card.updated_at, clean: (value) => value === 'organic' ? 'organic' as const : 'paid' as const });
   const usable = profiles.filter((p) => p.status === "approved");
   const set = (patch: Partial<CardBrief>) => setBrief((b) => ({ ...b, ...patch }));
-  const toggle = (key: string) => set({ goals: brief.goals.includes(key) ? brief.goals.filter((g) => g !== key) : [...brief.goals, key] });
-  const write = () => run(async () => {
-    await api.act("card_brief", { card_id: card.id, brief, purpose });
-    await api.act("card_write", { card_id: card.id });
-    onChange();
-  });
+  const acknowledgedBrief = useRef('');
+  const write = bind('write-card', async () => {
+    const fingerprint = JSON.stringify([brief, purpose]);
+    if (acknowledgedBrief.current !== fingerprint) {
+      await api.act('card_brief', { card_id: card.id, brief, purpose });
+      acknowledgedBrief.current = fingerprint; clearBrief(brief); clearPurpose(purpose);
+    }
+    await api.act('card_write', { card_id: card.id }); onChange();
+  }, undefined, busy || !canMake || !brief.goals.length || !brief.writing_profile_id);
+
   return (
-    <section className="app-card">
+    <section className="app-card">{feedback}{notice}
       <h3 className="app-panel-title">{s.text("الموجز", "The brief")}</h3>
+      <fieldset className="marketing-form-fields" disabled={!canMake || busy}>
       <div className="app-fields">
-        <Field full label={s.text("الأهداف (الأول يتقدم)", "Goals (the first leads)")}>
-          <div className="sec-pills" role="group">
-            {goals.map((g) => {
-              const at = brief.goals.indexOf(g.key);
-              return <button key={g.key} type="button" className={at >= 0 ? "on" : ""} aria-pressed={at >= 0} onClick={() => toggle(g.key)}>{s.ar ? g.label_ar : g.label_en}{at >= 0 ? <span>{at + 1}</span> : null}</button>;
-            })}
-          </div>
-        </Field>
+        <div className="marketing-standard-field full"><MultiSelectField label={s.text('الأهداف (الأول يتقدم)', 'Goals (the first leads)')} value={brief.goals} options={goals.map((goal) => ({ value: goal.key, label: s.ar ? goal.label_ar : goal.label_en }))} onChange={(selected) => set({ goals: selected as CardBrief['goals'] })} /></div>
         <Field full label={s.text("ملف الكتابة", "Writing profile")}>
           <select value={brief.writing_profile_id ?? ""} onChange={(e) => set({ writing_profile_id: e.target.value || null })}>
             <option value="">{s.text("اختر ملفاً معتمداً", "Choose an approved profile")}</option>
@@ -116,10 +121,11 @@ function BriefForm({ card, profiles, goals, ctas, onChange }: { card: WritingCar
       {!usable.length && <p className="app-muted">{s.text("لا يوجد ملف معتمد بعد. اعتمد ملفاً من «ملفات الكتابة».", "There is no approved profile yet. Approve one in Writing profiles.")}</p>}
       {canMake && (
         <div className="app-meta-row">
-          <button className="app-btn" disabled={busy} onClick={() => void run(async () => { await api.act("card_brief", { card_id: card.id, brief, purpose }); onChange(); }, s.text("حُفظ الموجز.", "Brief saved."))}>{s.text("حفظ", "Save")}</button>
-          <button className="app-btn primary" disabled={busy || !brief.goals.length || !brief.writing_profile_id} onClick={() => void write()}>{s.text("اكتب", "Write")}</button>
+          <MarketingButton className="app-btn" disabled={busy} onClick={bind("studio/CardPage.tsx:7486", async () => { await api.act("card_brief", { card_id: card.id, brief, purpose }); clearBrief(brief); clearPurpose(purpose); acknowledgedBrief.current = JSON.stringify([brief, purpose]); onChange(); }, s.text("حُفظ الموجز.", "Brief saved."), Boolean(busy))} busy={Boolean(busy)}>{s.text("حفظ", "Save")}</MarketingButton>
+          <MarketingButton className="app-btn primary" disabled={busy || !brief.goals.length || !brief.writing_profile_id} onClick={() => void write()} busy={Boolean(busy)}>{s.text("اكتب", "Write")}</MarketingButton>
         </div>
       )}
+      </fieldset>
     </section>
   );
 }
@@ -130,18 +136,22 @@ function WordsView({ card, draft, onChange }: { card: WritingCard; draft: CardDr
   const nav = useNavigate();
   const canMake = useHas("marketing", "studio.make");
   const canApprove = useHas("marketing", "studio.approve");
-  const { busy, run } = useAct();
-  const [pieces, setPieces] = useState(draft.pieces);
-  const [caption, setCaption] = useState(draft.caption);
-  const [note, setNote] = useState("");
-  const [content, setContent] = useState("");
-  const editable = card.step === "words" && canMake;
-  const dirty = caption !== draft.caption || JSON.stringify(pieces) !== JSON.stringify(draft.pieces);
+  const { busy, bind, feedback, notice } = useAct();
+  const editable = card.step === 'words' && canMake;
+  const [pieces, setPieces, clearPieces] = useMarketingDraft(`writing-card-words:${card.id}`, draft.pieces, { ready: true, canEdit: editable, version: card.updated_at, clean: (value) => {
+    const row = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+    return Object.fromEntries(draft.profile.pieces.map((piece) => { const v = row[piece.key]; return [piece.key, typeof v === 'string' ? v : Array.isArray(v) ? v.filter((line): line is string => typeof line === 'string') : draft.pieces[piece.key] ?? '']; }));
+  } });
+  const [caption, setCaption, clearCaption] = useMarketingDraft(`writing-card-caption:${card.id}`, draft.caption, { ready: true, canEdit: editable, version: card.updated_at, clean: (value) => typeof value === 'string' ? value : draft.caption });
+  const [note, setNote, clearNote] = useMarketingDraft(`writing-card-rewrite:${card.id}`, '', { ready: true, canEdit: canMake, version: card.updated_at, clean: (value) => typeof value === 'string' ? value.slice(0, 600) : '' });
+  const [content, setContent] = useState('');
+  const [acknowledgedWords, setAcknowledgedWords] = useState<string | null>(null);
+  const dirty = JSON.stringify([caption, pieces]) !== (acknowledgedWords ?? JSON.stringify([draft.caption, draft.pieces]));
   const lines = useMemo(() => profilePiecesToLines(draft.profile.pieces, pieces), [draft.profile.pieces, pieces]);
   const openContent = s.data.content.filter((c) => c.project_id === card.project_id && !approved(c, s.data.tasks) && openTask(c, s.data.tasks));
   const errors = draft.issues.filter((i) => i.severity === "error"), warnings = draft.issues.filter((i) => i.severity === "warning");
   return (
-    <div className="sec-two">
+    <div className="sec-two">{feedback}{notice}
       <section className="app-card">
         <div className="app-card-top">
           <h3 className="app-panel-title">{s.text("الكلمات", "The words")}</h3>
@@ -153,16 +163,16 @@ function WordsView({ card, draft, onChange }: { card: WritingCard; draft: CardDr
           return (
             <Field key={p.key} full label={label}>
               {p.count_max > 1
-                ? <textarea rows={Math.max(2, Array.isArray(v) ? v.length : 2)} readOnly={!editable} value={Array.isArray(v) ? v.join("\n") : String(v ?? "")} onChange={(e) => setPieces({ ...pieces, [p.key]: e.target.value.split("\n") })} />
-                : <input readOnly={!editable} value={String(v ?? "")} onChange={(e) => setPieces({ ...pieces, [p.key]: e.target.value })} />}
+                ? <textarea rows={Math.max(2, Array.isArray(v) ? v.length : 2)} readOnly={!editable || busy} value={Array.isArray(v) ? v.join("\n") : String(v ?? "")} onChange={(e) => setPieces({ ...pieces, [p.key]: e.target.value.split("\n") })} />
+                : <input readOnly={!editable || busy} value={String(v ?? "")} onChange={(e) => setPieces({ ...pieces, [p.key]: e.target.value })} />}
             </Field>
           );
         })}
         <Field full label={s.text("الكابشن", "Caption")}>
-          <textarea rows={7} readOnly={!editable} value={caption} onChange={(e) => setCaption(e.target.value)} />
+          <textarea rows={7} readOnly={!editable || busy} value={caption} onChange={(e) => setCaption(e.target.value)} />
         </Field>
         {editable && dirty && (
-          <button className="app-btn" disabled={busy} onClick={() => void run(async () => { await api.act("card_words", { card_id: card.id, pieces, caption }); onChange(); }, s.text("حُفظ التعديل.", "Edit saved."))}>{s.text("حفظ التعديل", "Save the edit")}</button>
+          <MarketingButton className="app-btn" disabled={busy} onClick={bind("studio/CardPage.tsx:10365", async () => { await api.act("card_words", { card_id: card.id, pieces, caption }); clearPieces(pieces); clearCaption(caption); setAcknowledgedWords(JSON.stringify([caption, pieces])); onChange(); }, s.text("حُفظ التعديل.", "Edit saved."), Boolean(busy))} busy={Boolean(busy)}>{s.text("حفظ التعديل", "Save the edit")}</MarketingButton>
         )}
         {draft.edited && <p className="app-sidebar-note">{s.text("عُدلت الكلمات بعد الكاتب؛ الفحص أدناه كان على النص الأصلي.", "The words were edited after the writer; the checks below ran on the original.")}</p>}
       </section>
@@ -191,12 +201,12 @@ function WordsView({ card, draft, onChange }: { card: WritingCard; draft: CardDr
             <h3 className="app-panel-title">{s.text("القرار", "The decision")}</h3>
             {canMake && (
               <>
-                <Field full label={s.text("ما الذي تريد تغييره؟", "What do you want changed?")}><textarea rows={2} value={note} maxLength={600} onChange={(e) => setNote(e.target.value)} /></Field>
-                <button className="app-btn" disabled={busy || !note.trim()} onClick={() => void run(async () => { await api.act("card_write", { card_id: card.id, rewrite_note: note }); setNote(""); onChange(); })}>{s.text("أعد الكتابة", "Write it again")}</button>
+                <Field full label={s.text("ما الذي تريد تغييره؟", "What do you want changed?")}><textarea disabled={busy} rows={2} value={note} maxLength={600} onChange={(e) => setNote(e.target.value)} /></Field>
+                <MarketingButton className="app-btn" disabled={busy || !note.trim()} onClick={bind("studio/CardPage.tsx:12982", async () => { await api.act("card_write", { card_id: card.id, rewrite_note: note }); clearNote(''); onChange(); }, undefined, Boolean(busy || !note.trim()))} busy={Boolean(busy)}>{s.text("أعد الكتابة", "Write it again")}</MarketingButton>
               </>
             )}
             {canApprove
-              ? <button className="app-btn primary" disabled={busy || dirty} onClick={() => void run(async () => { await api.act("card_approve", { card_id: card.id }); onChange(); }, s.text("اعتُمدت الكلمات.", "Words approved."))}>{s.text("اعتماد الكلمات", "Approve the words")}</button>
+              ? <MarketingButton className="app-btn primary" disabled={busy || dirty} onClick={bind("studio/CardPage.tsx:13344", async () => { await api.act("card_approve", { card_id: card.id }); onChange(); }, s.text("اعتُمدت الكلمات.", "Words approved."), Boolean(busy || dirty))} busy={Boolean(busy)}>{s.text("اعتماد الكلمات", "Approve the words")}</MarketingButton>
               : <p className="app-sidebar-note">{s.text("يعتمدها من يملك صلاحية اعتماد الكتابة.", "Someone who can approve writing approves these.")}</p>}
           </section>
         )}
@@ -213,10 +223,10 @@ function WordsView({ card, draft, onChange }: { card: WritingCard; draft: CardDr
                       {openContent.map((c) => <option key={c.id} value={c.id}>{c.ref} · {c.title}</option>)}
                     </select>
                   </Field>
-                  <button className="app-btn primary" disabled={busy || !content} onClick={() => void run(async () => { await api.act("card_send", { card_id: card.id, content_id: content }); onChange(); nav(`/m/content/${content}`); })}>{s.text("أرسل الكلمات", "Send the words")}</button>
+                  <MarketingButton className="app-btn primary" disabled={busy || !content || !openContent.some((item) => item.id === content)} onClick={bind("studio/CardPage.tsx:14704", async () => { await api.act("card_send", { card_id: card.id, content_id: content }); onChange(); nav(`/m/content/${content}`); }, undefined, Boolean(busy || !content || !openContent.some((item) => item.id === content)))} busy={Boolean(busy)}>{s.text("أرسل الكلمات", "Send the words")}</MarketingButton>
                 </>
               ) : <p className="app-sidebar-note">{s.text("لا محتوى مفتوحاً لهذا المشروع.", "There is no open content for this project.")}</p>}
-            {canApprove && <button className="app-btn" disabled={busy} onClick={() => void run(async () => { await api.act("card_reopen", { card_id: card.id }); onChange(); })}>{s.text("إعادة فتح", "Reopen")}</button>}
+            {canApprove && <MarketingButton className="app-btn" disabled={busy} onClick={bind("studio/CardPage.tsx:15185", async () => { await api.act("card_reopen", { card_id: card.id }); onChange(); }, undefined, Boolean(busy))} busy={Boolean(busy)}>{s.text("إعادة فتح", "Reopen")}</MarketingButton>}
           </section>
         )}
       </aside>

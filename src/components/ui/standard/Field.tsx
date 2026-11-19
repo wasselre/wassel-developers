@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type HTMLAttributes, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type FocusEvent, type HTMLAttributes, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { Check } from 'lucide-react';
 import { amountInWords } from './money';
 import { COUNTRY_CODES, DEFAULT_COUNTRY_CODE, normalizePhone, splitPhone } from '@/lib/phone';
@@ -85,7 +85,10 @@ export interface TextFieldProps {
   validate?: (value: string) => string | undefined;
   textarea?: boolean;
   rows?: number;
-  type?: 'text' | 'email' | 'search' | 'tel' | 'password' | 'url';
+  type?: 'text' | 'email' | 'search' | 'tel' | 'password' | 'url' | 'number';
+  min?: number | string;
+  max?: number | string;
+  step?: number | string;
   placeholder?: string;
   disabled?: boolean;
   required?: boolean;
@@ -98,8 +101,10 @@ export interface TextFieldProps {
   suffix?: ReactNode;
   support?: ReactNode;
   className?: string;
-  onBlur?: () => void;
-  onFocus?: () => void;
+  onBlur?: (event: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => void;
+  onFocus?: (event: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => void;
+  onKeyDown?: (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => void;
+  autoFocus?: boolean;
   'aria-describedby'?: string;
   /** The input, or the text area when `textarea` is set (so a sheet's initial-focus mark reaches either). */
   inputRef?: Ref<HTMLInputElement | HTMLTextAreaElement>;
@@ -119,6 +124,9 @@ export function TextField({
   textarea = false,
   rows = 4,
   type = 'text',
+  min,
+  max,
+  step,
   placeholder,
   disabled = false,
   required = false,
@@ -133,6 +141,8 @@ export function TextField({
   className = '',
   onBlur,
   onFocus,
+  onKeyDown,
+  autoFocus,
   'aria-describedby': describedBy,
   inputRef,
   groupDir,
@@ -186,20 +196,25 @@ export function TextField({
     readOnly,
     autoComplete,
     inputMode,
+    min,
+    max,
+    step,
     maxLength,
     dir,
     'aria-invalid': visibleError ? true : undefined,
     'aria-describedby': descriptions,
-    onFocus: () => onFocus?.(),
+    autoFocus,
+    onKeyDown,
+    onFocus: (event: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => onFocus?.(event),
     onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       setTyping(true);
       onChange(event.target.value, event);
     },
-    onBlur: () => {
+    onBlur: (event: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       setBlurred(true);
       setTyping(false);
       setValidationError(validate?.(value));
-      onBlur?.();
+      onBlur?.(event);
     },
   };
 
@@ -554,7 +569,7 @@ export function Switch({ id: suppliedId, label, description, checked, onChange, 
 
 export function Tick({ id: suppliedId, label, description, checked, onChange, disabled = false, className = '' }: {
   id?: string;
-  label: string;
+  label: ReactNode;
   description?: string;
   checked: boolean;
   onChange: (checked: boolean) => void;

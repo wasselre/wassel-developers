@@ -1,12 +1,15 @@
+import { Tabs } from '@/components/ui/standard/Tabs';
+import { marketingSafeError } from './MarketingFeedback';
+import { MarketingSelect, MarketingTick } from './StandardControls';
+import { MarketingButton } from './StandardControls';
+import { MarketingPageTitle } from './StandardControls';
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   AlertCircle,
-  CalendarDays,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
-  List,
   Plus,
 } from "lucide-react";
 import {
@@ -182,7 +185,7 @@ export function SchedulePublication({
     if (!supabase || !ids.length) { setDims({}); return; }
     void supabase.from("files").select("id,width_px,height_px,kind").in("id", ids).then(({ data, error: readError }) => {
       if (!active) return;
-      if (readError) { setError(readError.message); return; }
+      if (readError) { setError(marketingSafeError(readError, s.ar)); return; }
       setDims(Object.fromEntries((data ?? []).map((f) => [f.id as string, { width: Number(f.width_px), height: Number(f.height_px), kind: f.kind as string | null }])));
     });
     return () => { active = false; };
@@ -267,7 +270,7 @@ export function SchedulePublication({
       });
       onClose();
     } catch (e) {
-      setError(publishErrorText(e, platform as SocialPlatform, s.ar) ?? marketingErrorText(e, s.ar));
+      setError(publishErrorText(e, platform as SocialPlatform, s.ar) ?? marketingSafeError(e, s.ar));
     }
   }
   return (
@@ -339,9 +342,9 @@ export function SchedulePublication({
                 </ul>
               )}
               {closed.some((r) => r.reason === "unknown" || r.reason === "bridge_unreachable") && (
-                <button type="button" className="app-btn" disabled={s.busy} onClick={() => void s.reload()}>
+                <MarketingButton type="button" className="app-btn" disabled={s.busy} onClick={() => void s.reload()} busy={Boolean(s.busy)}>
                   {s.text("إعادة المحاولة", "Try again")}
-                </button>
+                </MarketingButton>
               )}
             </Field>
             {placed && (
@@ -519,7 +522,7 @@ export function OrganicPublishing() {
       await s.act("publication_resolve", { id: ex.id, outcome, ...(outcome === "published" && liveLink.trim() ? { external_url: liveLink.trim() } : {}) });
       setSelected(null);
     } catch (e) {
-      setError(publishErrorText(e, p.platform as SocialPlatform, s.ar) ?? (e instanceof Error ? e.message : String(e)));
+      setError(publishErrorText(e, p.platform as SocialPlatform, s.ar) ?? (marketingSafeError(e, s.ar)));
     }
   }
   const job = (p: Publication) =>
@@ -593,14 +596,14 @@ export function OrganicPublishing() {
       await s.act("instagram_cancel", { id: ex.id });
       setSelected(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(marketingSafeError(e, s.ar));
     }
   }
   return (
     <>
       <div className="app-section-head">
         <div>
-          <h2>{s.text("النشر لدى المنصات", "Publishing to the platforms")}</h2>
+          <MarketingPageTitle>{s.text("النشر لدى المنصات", "Publishing to the platforms")}</MarketingPageTitle>
           <p>
             {s.text(
               "ما سُلّم لكل منصة وما جرى له: المجدول والمنشور وما يحتاج إجراء. المواعيد المخططة في التقويم.",
@@ -608,10 +611,10 @@ export function OrganicPublishing() {
             )}
           </p>
         </div>
-        {canSchedule && <button className="app-btn primary" onClick={() => setCreating(true)}>
+        {canSchedule && <MarketingButton className="app-btn primary" onClick={() => setCreating(true)}>
           <Plus size={17} />
           {s.text("جدولة منشور", "Schedule publication")}
-        </button>}
+        </MarketingButton>}
       </div>
       <SocialNav />
       <div className="app-kpis">
@@ -628,32 +631,8 @@ export function OrganicPublishing() {
         ))}
       </div>
       <div className="app-section-head">
-        <div className="app-switch">
-          <button
-            className={view === "calendar" ? "active" : ""}
-            onClick={() => setView("calendar")}
-          >
-            <CalendarDays
-              size={14}
-              style={{ display: "inline", marginInlineEnd: 5 }}
-            />
-            {s.text("تقويم", "Calendar")}
-          </button>
-          <button
-            className={view === "list" ? "active" : ""}
-            onClick={() => setView("list")}
-          >
-            <List size={14} style={{ display: "inline", marginInlineEnd: 5 }} />
-            {s.text("قائمة", "List")}
-          </button>
-        </div>
-        <select
-          aria-label={s.text("حالة المنشور", "Publication status")}
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-        >
-          <option value="all">{s.text("جميع الحالات", "All statuses")}</option>
-          {[
+        <Tabs label={s.text('عرض النشر', 'Publishing view')} selectedKey={view} onChange={(key) => setView(key as 'calendar' | 'list')} items={[{ key: 'calendar', label: s.text('تقويم', 'Calendar'), content: null }, { key: 'list', label: s.text('قائمة', 'List'), content: null }]} />
+        <MarketingSelect label={s.text("حالة المنشور", "Publication status")} value={filter} onChange={(e) => setFilter(e.target.value)}><option value="all">{s.text("جميع الحالات", "All statuses")}</option>{[
             "scheduled",
             "publishing",
             "published",
@@ -663,8 +642,7 @@ export function OrganicPublishing() {
             <option key={key} value={key}>
               {label(key)}
             </option>
-          ))}
-        </select>
+          ))}</MarketingSelect>
       </div>
       <ErrorNotice error={error} />
       {view === "calendar" ? (
@@ -677,7 +655,7 @@ export function OrganicPublishing() {
               {s.text("توقيت الرياض", "Riyadh time")}
             </span>
             <div className="app-meta-row">
-              <button
+              <MarketingButton
                 className="app-btn icon"
                 aria-label={s.text("الشهر السابق", "Previous month")}
                 onClick={() =>
@@ -687,11 +665,11 @@ export function OrganicPublishing() {
                 }
               >
                 <ChevronLeft size={16} />
-              </button>
-              <button className="app-btn" onClick={() => setMonth(new Date())}>
+              </MarketingButton>
+              <MarketingButton className="app-btn" onClick={() => setMonth(new Date())}>
                 {s.text("اليوم", "Today")}
-              </button>
-              <button
+              </MarketingButton>
+              <MarketingButton
                 className="app-btn icon"
                 aria-label={s.text("الشهر التالي", "Next month")}
                 onClick={() =>
@@ -701,7 +679,7 @@ export function OrganicPublishing() {
                 }
               >
                 <ChevronRight size={16} />
-              </button>
+              </MarketingButton>
             </div>
           </div>
           <div className="app-calendar-days weekdays">
@@ -808,12 +786,12 @@ export function OrganicPublishing() {
                       )}
                     </td>
                     <td>
-                      <button
+                      <MarketingButton
                         className="app-btn"
                         onClick={() => setSelected(p)}
                       >
                         {s.text("عرض وإدارة", "View & manage")}
-                      </button>
+                      </MarketingButton>
                     </td>
                   </tr>
                 );
@@ -833,12 +811,12 @@ export function OrganicPublishing() {
             "Complete final approval, then choose a destination and publishing time. Each destination has its own outcome record.",
           )}
           action={
-            <button
+            <MarketingButton
               className="app-btn primary"
               onClick={() => setCreating(true)}
             >
               {s.text("جدولة منشور", "Schedule publication")}
-            </button>
+            </MarketingButton>
           }
         />
       )}
@@ -861,7 +839,7 @@ export function OrganicPublishing() {
                           await s.act("publication_release", { publication_id: selected.id, ...(heldTiktok(selected) ? { confirm_settings: choicesConfirmed } : {}) });
                           setSelected(null);
                         } catch (e) {
-                          setError(publishErrorText(e, selected.platform as SocialPlatform, s.ar) ?? (e instanceof Error ? e.message : String(e)));
+                          setError(publishErrorText(e, selected.platform as SocialPlatform, s.ar) ?? (marketingSafeError(e, s.ar)));
                         }
                       }}
                     >
@@ -894,7 +872,7 @@ export function OrganicPublishing() {
                           await s.act("instagram_recheck", { id: ex.id });
                           setSelected(null);
                         } catch (e) {
-                          setError(e instanceof Error ? e.message : String(e));
+                          setError(marketingSafeError(e, s.ar));
                         }
                       }
                     }}
@@ -932,10 +910,10 @@ export function OrganicPublishing() {
                   <ul className="publish-routes">
                     {tiktokChoicesText(selected.post_settings, s.ar).map((line) => <li key={line} className="publish-routes__detail">{line}</li>)}
                   </ul>
-                  <label className="app-check">
-                    <input type="checkbox" checked={choicesConfirmed} onChange={(e) => setChoicesConfirmed(e.target.checked)} />
-                    {s.text("راجعت هذه الخيارات وأؤكدها.", "I have checked these choices and confirm them.")}
-                  </label>
+                  <div className="app-check">
+                    <MarketingTick label={<>{s.text("راجعت هذه الخيارات وأؤكدها.", "I have checked these choices and confirm them.")}</>} checked={choicesConfirmed} onChange={(e) => setChoicesConfirmed(e.target.checked)} />
+
+                  </div>
                   {!choicesConfirmed && <p className="publish-routes__detail">{s.text("أكّد الخيارات لتفعيل «إرسال للنشر».", "Confirm the choices to enable Send to publishing.")}</p>}
                 </div>
               ) : (
@@ -950,8 +928,8 @@ export function OrganicPublishing() {
                   <input dir="ltr" type="url" value={liveLink} onChange={(e) => setLiveLink(e.target.value)} />
                 </Field>
                 <div className="app-toolbar">
-                  <button type="button" className="app-btn primary" disabled={s.busy} onClick={() => void resolve(selected, "published")}>{s.text("نُشر", "It was published")}</button>
-                  <button type="button" className="app-btn" disabled={s.busy} onClick={() => void resolve(selected, "not_published")}>{s.text("لم يُنشر", "It was not published")}</button>
+                  <MarketingButton type="button" className="app-btn primary" disabled={s.busy} onClick={() => void resolve(selected, "published")} busy={Boolean(s.busy)}>{s.text("نُشر", "It was published")}</MarketingButton>
+                  <MarketingButton type="button" className="app-btn" disabled={s.busy} onClick={() => void resolve(selected, "not_published")} busy={Boolean(s.busy)}>{s.text("لم يُنشر", "It was not published")}</MarketingButton>
                 </div>
               </div>
             )}

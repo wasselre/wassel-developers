@@ -196,7 +196,7 @@ async function checkSocialAccounts(page, origin, width, lang) {
   await page.locator('[data-platform]').nth(5).waitFor({ state: 'visible' });
   const order = await page.locator('[data-platform]').evaluateAll((cards) => cards.map((c) => c.getAttribute('data-platform')));
   if (order.join() !== PLATFORMS.join()) throw new Error(`${label}: platforms ${order.join()}`);
-  const chips = await page.locator('[data-platform] .app-status').count();
+  const chips = await page.locator('[data-platform] .app-status, [data-platform] .standard-status-chip').count();
   if (chips !== 6) throw new Error(`${label}: ${chips} route chips, expected 6`);
   const text = await page.locator('main, #root').first().textContent();
   if (/bundle|bridge/i.test(text)) throw new Error(`${label}: the partner service is named`);
@@ -219,7 +219,7 @@ async function checkScheduleReason(page, origin, width, lang) {
   await button.waitFor({ state: 'visible' });
   if (!(await button.isDisabled())) throw new Error(`${label}: the schedule button is not disabled in the preview`);
   const described = await button.getAttribute('aria-describedby');
-  const reason = dialog.locator(`#${described}`);
+  const reason = dialog.locator(`[id=${JSON.stringify(described)}]`);
   if (!described || !(await reason.isVisible())) throw new Error(`${label}: the disabled button has no visible reason`);
   const said = (await reason.textContent()).trim();
   const expected = lang === 'ar' ? 'النشر التلقائي غير مفعّل لهذه الشركة بعد.' : 'Automatic publishing is not switched on for this company yet.';
@@ -520,7 +520,7 @@ async function checkPaidAdsOneMain(page, origin, width, lang) {
     const [f] = main;
     if (f.text !== want) problems.push(`the earth fill reads «${f.text}», not «${want}»`);
     if (!f.inHead) problems.push(`${name(f)} is not in the section header`);
-    if (!f.control || !/primary/.test(f.className)) problems.push(`${name(f)} is not a primary-styled button or link`);
+    if (!f.control || !/(?:^|\s)(?:primary|standard-button--main)(?:\s|$)/.test(f.className)) problems.push(`${name(f)} is not a primary-styled button or link`);
   } else if (!main.length) problems.push(`no earth «${want}» outside the rows`);
   if (problems.length) throw new Error(`${label}: ${problems.join('; ')}`);
   console.log(`ok ${label}: one earth fill, ${name(main[0])} in the section header`);

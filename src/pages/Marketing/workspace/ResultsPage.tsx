@@ -1,3 +1,5 @@
+import { MarketingButton } from '../StandardControls';
+import { MarketingPageTitle } from '../StandardControls';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useHas } from '@/lib/access/useAccess';
@@ -65,7 +67,7 @@ export function ResultsPage() {
   return (
     <div className="mw-page">
       <div className="mw-section-head">
-        <h1>{text('النتائج', 'Results')}</h1>
+        <MarketingPageTitle>{text('النتائج', 'Results')}</MarketingPageTitle>
         <p className="app-muted">{text(
           'كل رقم هنا من سجلات المبيعات: من وصل من الحملة، ومن زار، ومن وقّع حجزًا، ومن ألغى، ومن اشترى. الإنفاق من أرقام ميتا المستوردة؛ ما لم يُستورد يبقى غير معروف ولا يصبح صفرًا.',
           'Every number here comes from Sales records: who arrived from a campaign, who visited, who signed a reservation, who cancelled and who bought. Spend is Meta’s imported numbers; what was never imported stays unknown and never becomes zero.')}</p>
@@ -79,7 +81,7 @@ export function ResultsPage() {
         <p className="app-notice">{text('رؤية تكلفة الحجز تحتاج صلاحية تقرير التكلفة. نتائج المنشورات متاحة في السوشال.', 'Seeing cost per reservation needs the cost report permission. Post results are under Social.')} <Link to="/m/social/results">{text('نتائج المنشورات', 'Post results')}</Link></p>
       ) : error ? <div className="app-notice danger" role="alert">
         <p>{error}</p>
-        <button type="button" className="app-btn" onClick={() => void load()}>{text('أعد المحاولة', 'Try again')}</button>
+        <MarketingButton type="button" className="app-btn" onClick={() => void load()}>{text('أعد المحاولة', 'Try again')}</MarketingButton>
       </div>
         : !report ? <p className="app-muted" role="status">{text('جارٍ التحميل…', 'Loading…')}</p> : (
           <>

@@ -1,17 +1,23 @@
+import { MultiSelectField } from '@/components/ui/standard/SelectField';
+import { MarketingTick } from './StandardControls';
+import { createContext, useContext, useRef } from 'react';
+import { useHas } from '@/lib/access/useAccess';
+import { useMarketingApi, useMarketingDraft, useMarketingRead, useMarketingFence, MarketingReadFeedback } from './MarketingFeedback';
+import { marketingSafeError } from './MarketingFeedback';
 import {
-  cloneElement,
   isValidElement,
-  useEffect,
-  useId,
-  useRef,
   useState,
   type ReactElement,
   type ReactNode,
+  type SetStateAction,
 } from "react";
-import { X, Check, ChevronLeft, ChevronRight } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight } from "lucide-react";
+import { createPortal } from 'react-dom';
+import { Overlay, useOverlayContext } from '@/components/ui/standard/Overlay';
+import { MarketingFieldControl, standardMarketingFooter } from './StandardControls';
 import { useNavigate } from "react-router-dom";
-import { loadDefaultWorkflowSteps, type WorkflowStepSummary } from "@/lib/access/client";
-import { createPlacedContent, loadPlacements, type Placement } from "@/lib/marketingOS/planning";
+import { loadDefaultWorkflowSteps } from "@/lib/access/client";
+import { createPlacedContent, loadPlacements, previewBatch, createBatch, loadBatches, undoBatch } from "@/lib/marketingOS/planning";
 import { marketingErrorText } from "@/lib/marketingOS/errors";
 import { PostSpecEditor } from "./PlacementPicker";
 import { FORMAT_TYPE, formatProblem, normalizeSpec, type PostSpec } from "@/lib/marketingOS/formats";
@@ -21,84 +27,35 @@ import {
 } from "@/lib/marketingOS/app";
 import { useStudio, ErrorNotice, Money, currencyLabel } from "./StudioWorkspace";
 
-export function Modal({
-  title,
-  children,
-  footer,
-  onClose,
-  wide = false,
-}: {
-  title: string;
-  children: ReactNode;
-  footer?: ReactNode;
-  onClose: () => void;
-  wide?: boolean;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
+export interface MarketingFormApi { placements: typeof loadPlacements; steps: typeof loadDefaultWorkflowSteps; create: typeof createPlacedContent; previewBatch: typeof previewBatch; createBatch: typeof createBatch; batches: typeof loadBatches; undoBatch: typeof undoBatch }
+export const MarketingFormApiContext = createContext<MarketingFormApi>({ placements: loadPlacements, steps: loadDefaultWorkflowSteps, create: createPlacedContent, previewBatch, createBatch, batches: loadBatches, undoBatch });
+const draftText = (value: unknown, fallback = '') => typeof value === 'string' ? value : fallback;
+const draftObject = (value: unknown): Record<string, unknown> => value && typeof value === 'object' ? value as Record<string, unknown> : {};
+function campaignDraftSettings(value: unknown, initial: CampaignSettings): CampaignSettings {
+  const row = draftObject(value), finite = (key: string, fallback: number) => typeof row[key] === 'number' && Number.isFinite(row[key]) ? row[key] as number : fallback;
+  return { objective: draftText(row.objective, initial.objective), audience: draftText(row.audience, initial.audience), daily_budget: finite('daily_budget', initial.daily_budget),
+    placements: Array.isArray(row.placements) ? row.placements.filter((key): key is string => typeof key === 'string') : initial.placements, destination: draftText(row.destination, initial.destination),
+    ...(typeof row.lifetime_budget === 'number' && Number.isFinite(row.lifetime_budget) ? { lifetime_budget: row.lifetime_budget } : {}),
+    ...(typeof row.destination_url === 'string' ? { destination_url: row.destination_url } : {}), ...(typeof row.creation_status === 'string' ? { creation_status: row.creation_status } : {}) };
+}
+
+function ModalContents({ children, footer, busy }: { children: ReactNode; footer?: ReactNode; busy: boolean }) {
+  const overlay = useOverlayContext();
   const { text } = useStudio();
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
-    const element = ref.current;
-    const focusables = () =>
-      Array.from(
-        element?.querySelectorAll<HTMLElement>(
-          'button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex="0"]',
-        ) ?? [],
-      );
-    focusables()[0]?.focus();
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        closeRef.current();
-      }
-      if (e.key === "Tab") {
-        const els = focusables(),
-          first = els[0],
-          last = els[els.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last?.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first?.focus();
-        }
-      }
-    };
-    element?.addEventListener("keydown", key);
-    const old = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      element?.removeEventListener("keydown", key);
-      document.body.style.overflow = old;
-      before?.focus();
-    };
-  }, []);
-  return (
-    <div className="app-modal-backdrop">
-      <div
-        ref={ref}
-        className={`app-modal ${wide ? "wide" : ""}`}
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-      >
-        <div className="app-modal-header">
-          <h3>{title}</h3>
-          <button
-            className="app-btn icon"
-            onClick={onClose}
-            aria-label={text("إغلاق", "Close")}
-          >
-            <X size={18} />
-          </button>
-        </div>
-        <div className="app-modal-body">{children}</div>
-        {footer && <div className="app-modal-footer">{footer}</div>}
-      </div>
-    </div>
-  );
+  return <>
+    <fieldset className="app-marketing marketing-modal-content" disabled={busy}>{children}</fieldset>
+    {footer && overlay?.actionsElement && !overlay.activeLayerId && createPortal(
+      <div className="app-marketing marketing-modal-actions">{standardMarketingFooter(footer, busy, text('أكمل الحقول المطلوبة قبل المتابعة.', 'Complete the required fields before continuing.'))}</div>, overlay.actionsElement)}
+  </>;
+}
+export function Modal({ title, children, footer, onClose, wide = false, busy: pending = false }: {
+  title: string; children: ReactNode; footer?: ReactNode; onClose: () => void; wide?: boolean; busy?: boolean;
+}) {
+  const studio = useStudio(), busy = pending || studio.busy;
+  return <Overlay open title={title} onClose={onClose} size={wide ? 'wide' : 'default'} phonePresentation={wide ? 'full-screen' : 'sheet'}
+    closeBlocked={busy} closeDisabledReason={busy ? studio.text('انتظر حتى تكتمل العملية الحالية.', 'Wait for the current operation to finish.') : undefined}>
+    <ModalContents footer={footer} busy={Boolean(busy)}>{children}</ModalContents>
+  </Overlay>;
 }
 export function Field({
   label,
@@ -113,22 +70,14 @@ export function Field({
   hint?: string;
   error?: string;
 }) {
-  const id = useId();
-  const control =
-    isValidElement(children) &&
-    typeof children.type === "string" &&
-    ["input", "select", "textarea"].includes(children.type);
-  return (
-    <div className={`app-field ${full ? "full" : ""}`}>
-      <label htmlFor={control ? id : undefined}>{label}</label>
-      {control
-        ? cloneElement(children as ReactElement<{ id?: string; "aria-describedby"?: string }>, { id, ...(error ? { "aria-describedby": `${id}-error` } : {}) })
-        : children}
-      {hint && <small>{hint}</small>}
-      {error && <small id={`${id}-error`} role="alert">{error}</small>}
-    </div>
-  );
+  const standard = isValidElement(children) && children.type === MultiSelectField;
+  const control = isValidElement(children) && typeof children.type === 'string' && ['input', 'select', 'textarea'].includes(children.type);
+  return <div className={`marketing-standard-field${full ? ' full' : ''}`}>
+    {control ? <MarketingFieldControl label={label} child={children as ReactElement} hint={hint} error={error} />
+      : <>{!standard && <span className="marketing-standard-field__label">{label}</span>}{children}{hint && <p className="marketing-field-support">{hint}</p>}{error && <p className="marketing-field-support__error" role="alert">{error}</p>}</>}
+  </div>;
 }
+
 export function SettingsFields({
   settings,
   setSettings,
@@ -209,21 +158,17 @@ export function SettingsFields({
             "instagram_reels",
             "instagram_stories",
           ].map((p) => (
-            <label className="app-check" key={p}>
-              <input
-                type="checkbox"
-                checked={settings.placements.includes(p)}
-                onChange={(e) =>
+            <div className="app-check" key={p}>
+              <MarketingTick label={<>{p.replace(/_/g, " ")}</>} checked={settings.placements.includes(p)} onChange={(e) =>
                   set(
                     "placements",
                     e.target.checked
                       ? [...settings.placements, p]
                       : settings.placements.filter((x) => x !== p),
                   )
-                }
-              />
-              {p.replace(/_/g, " ")}
-            </label>
+                } />
+
+            </div>
           ))}
         </div>
       </Field>
@@ -232,24 +177,23 @@ export function SettingsFields({
 }
 export function NewCampaign({ onClose }: { onClose: () => void }) {
   const s = useStudio();
-  const nav = useNavigate();
+  const nav = useNavigate(), fence = useMarketingFence();
   const [stage, setStage] = useState(0);
-  const [name, setName] = useState("");
-  const [project, setProject] = useState(s.project);
-  const [presetId, setPresetId] = useState(s.data.presets[0]?.id ?? "");
-  const [settings, setSettings] = useState<CampaignSettings>({
-    ...(s.data.presets[0]?.settings ?? {
-      objective: "leads",
-      audience: "",
-      daily_budget: 100,
-      placements: [],
-      destination: "instant_form",
-    }),
-  });
-  const [start, setStart] = useState("");
-  const [end, setEnd] = useState("");
+  const canCreate = useHas('marketing', 'campaigns.manage');
+  const [initial] = useState(() => ({ name: '', project: s.project, presetId: s.data.presets[0]?.id ?? '', settings: { ...(s.data.presets[0]?.settings ?? { objective: 'leads', audience: '', daily_budget: 100, placements: [], destination: 'instant_form' }) }, start: '', end: '', id: String(crypto.randomUUID()) }));
+  const [draft, setDraft, clearDraft] = useMarketingDraft('marketing-new-campaign', initial, { ready: true, canEdit: canCreate, version: 'new-campaign', clean: (value) => {
+    const row = draftObject(value); return { name: draftText(row.name), project: s.data.projects.some((item) => item.id === row.project) ? String(row.project) : '', presetId: s.data.presets.some((item) => item.id === row.presetId) ? String(row.presetId) : '', settings: campaignDraftSettings(row.settings, initial.settings), start: draftText(row.start), end: draftText(row.end), id: typeof row.id === 'string' && /^[0-9a-f-]{36}$/i.test(row.id) ? row.id : initial.id };
+  } });
+  const { name, project, presetId, settings, start, end, id } = draft;
+  const setName = (name: string) => setDraft((old) => ({ ...old, name }));
+  const setProject = (project: string) => setDraft((old) => ({ ...old, project }));
+  const setPresetId = (presetId: string) => setDraft((old) => ({ ...old, presetId }));
+  const setSettings = (settings: CampaignSettings) => setDraft((old) => ({ ...old, settings }));
+  const setStart = (start: string) => setDraft((old) => ({ ...old, start }));
+  const setEnd = (end: string) => setDraft((old) => ({ ...old, end }));
   const [error, setError] = useState<string | null>(null);
-  const [id] = useState(() => crypto.randomUUID());
+  const [saveFailure, setSaveFailure] = useState<string | null>(null);
+  const cancel = () => { clearDraft(initial); onClose(); };
   const next = () => {
     setError(null);
     if (stage === 0 && (!project || !presetId)) {
@@ -280,6 +224,10 @@ export function NewCampaign({ onClose }: { onClose: () => void }) {
     setStage(stage + 1);
   };
   async function submit() {
+    if (!fence.current() || !canCreate || s.busy) return false;
+    if (!s.data.projects.some((item) => item.id === project) || !s.data.presets.some((item) => item.id === presetId) || !name.trim() || !Number.isFinite(settings.daily_budget) || settings.daily_budget <= 0 || !settings.placements.length || (start && end && end < start) || (settings.destination === 'website' && !settings.destination_url)) {
+      setError(s.text('راجع المشروع والقالب والحقول المطلوبة قبل الإنشاء.', 'Review the project, preset and required fields before creating.')); return false;
+    }
     setError(null);
     try {
       const r = await s.act("campaign_create", {
@@ -292,22 +240,22 @@ export function NewCampaign({ onClose }: { onClose: () => void }) {
         ends_on: end,
         confirmed: true,
       });
-      onClose();
-      nav(s.href(`/m/campaigns/${r.id}`));
+      fence.assert(); clearDraft(initial); onClose();
+      nav(s.href(`/m/campaigns/${r.id}`)); return true;
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (fence.current()) setSaveFailure(marketingSafeError(e, s.ar)); return false;
     }
   }
   return (
     <Modal
       title={s.text("حملة جديدة", "New campaign")}
-      onClose={onClose}
+      onClose={cancel}
       footer={
         <>
           <button
             className="app-btn"
             disabled={s.busy}
-            onClick={() => (stage ? setStage(stage - 1) : onClose())}
+            onClick={() => (stage ? setStage(stage - 1) : cancel())}
           >
             {stage ? s.text("السابق", "Back") : s.text("إلغاء", "Cancel")}
           </button>
@@ -345,7 +293,8 @@ export function NewCampaign({ onClose }: { onClose: () => void }) {
           </div>
         ))}
       </div>
-      <ErrorNotice error={error} />
+      <ErrorNotice error={error} onClose={() => setError(null)} />
+      <ErrorNotice error={saveFailure} onClose={() => setSaveFailure(null)} onRetry={stage === 2 ? async () => { if (!await submit()) throw new Error('campaign_retry_refused'); } : undefined} />
       {stage === 0 ? (
         <div className="app-fields">
           <Field label={s.text("المشروع", "Project")} full>
@@ -467,57 +416,33 @@ export function PresetEditor({
   onClose: () => void;
 }) {
   const s = useStudio();
-  const [ar, setAr] = useState(preset?.name_ar ?? "");
-  const [en, setEn] = useState(preset?.name_en ?? "");
-  const [settings, setSettings] = useState<CampaignSettings>(
-    preset?.settings ?? {
-      objective: "leads",
-      audience: "",
-      daily_budget: 100,
-      placements: ["instagram_feed", "facebook_feed"],
-      destination: "instant_form",
-    },
-  );
+  const canEdit = useHas('marketing', 'campaigns.manage');
+  const fence = useMarketingFence();
+  const currentPreset = preset ? s.data.presets.find((item) => item.id === preset.id) : undefined;
+  const initial = { ar: currentPreset?.name_ar ?? '', en: currentPreset?.name_en ?? '', settings: currentPreset?.settings ?? { objective: 'leads', audience: '', daily_budget: 100, placements: ['instagram_feed', 'facebook_feed'], destination: 'instant_form' } };
+  const [draft, setDraft, clearDraft] = useMarketingDraft(`marketing-preset:${preset?.id ?? 'new'}`, initial, { ready: !preset || Boolean(currentPreset), canEdit, version: JSON.stringify(initial), clean: (value) => {
+    const row = draftObject(value); return { ar: draftText(row.ar), en: draftText(row.en), settings: campaignDraftSettings(row.settings, initial.settings) };
+  } });
   const [error, setError] = useState<string | null>(null);
-  return (
-    <Modal
-      title={s.text("قالب الحملة", "Campaign preset")}
-      onClose={onClose}
-      footer={
-        <button
-          className="app-btn primary"
-          disabled={s.busy || !ar.trim() || !en.trim()}
-          onClick={async () => {
-            try {
-              await s.act("preset_save", {
-                id: preset?.id,
-                name_ar: ar,
-                name_en: en,
-                settings,
-              });
-              onClose();
-            } catch (e) {
-              setError(e instanceof Error ? e.message : String(e));
-            }
-          }}
-        >
-          {s.text("حفظ القالب", "Save preset")}
-        </button>
-      }
-    >
-      <ErrorNotice error={error} />
+  const cancel = () => { clearDraft(initial); onClose(); };
+  const submit = async () => {
+    if (!fence.current() || !canEdit || s.busy || !draft.ar.trim() || !draft.en.trim() || (preset && !currentPreset)) return false;
+    setError(null);
+    try {
+      await s.act('preset_save', { id: preset?.id, name_ar: draft.ar, name_en: draft.en, settings: draft.settings });
+      fence.assert(); clearDraft(initial); onClose(); return true;
+    } catch (reason) { if (fence.current()) setError(marketingSafeError(reason, s.ar)); return false; }
+  };
+  return <Modal title={s.text('قالب الحملة', 'Campaign preset')} onClose={cancel}
+    footer={<><button className="app-btn" onClick={cancel}>{s.text('إلغاء', 'Cancel')}</button><button className="app-btn primary" disabled={s.busy || !canEdit || !draft.ar.trim() || !draft.en.trim() || Boolean(preset && !currentPreset)} onClick={() => void submit()}>{s.text('حفظ القالب', 'Save preset')}</button></>}>
+    <ErrorNotice error={error} onClose={() => setError(null)} onRetry={async () => { if (!await submit()) throw new Error('preset_retry_refused'); }} />
+    <fieldset className="marketing-form-fields" disabled={!canEdit || Boolean(preset && !currentPreset)}>
       <div className="app-fields">
-        <Field label={s.text("الاسم بالعربية", "Arabic name")}>
-          <input value={ar} onChange={(e) => setAr(e.target.value)} />
-        </Field>
-        <Field label={s.text("الاسم بالإنجليزية", "English name")}>
-          <input value={en} onChange={(e) => setEn(e.target.value)} />
-        </Field>
-      </div>
-      <div className="app-divider" />
-      <SettingsFields settings={settings} setSettings={setSettings} />
-    </Modal>
-  );
+        <Field label={s.text('الاسم بالعربية', 'Arabic name')}><input value={draft.ar} onChange={(e) => setDraft((old) => ({ ...old, ar: e.target.value }))} /></Field>
+        <Field label={s.text('الاسم بالإنجليزية', 'English name')}><input value={draft.en} onChange={(e) => setDraft((old) => ({ ...old, en: e.target.value }))} /></Field>
+      </div><div className="app-divider" /><SettingsFields settings={draft.settings} setSettings={(settings) => setDraft((old) => ({ ...old, settings }))} />
+    </fieldset>
+  </Modal>;
 }
 export function NewContent({
   onClose,
@@ -529,52 +454,53 @@ export function NewContent({
   const s = useStudio();
   const nav = useNavigate();
   const linked = s.data.campaigns.find((c) => c.id === campaignId);
-  const [title, setTitle] = useState("");
-  const [type, setType] = useState(
-    s.data.types.find((t) => t.key === "post")?.id ?? "",
-  );
-  const [project, setProject] = useState(linked?.project_id ?? s.project);
-  const [purpose, setPurpose] = useState(campaignId ? "paid" : "organic");
-  const [campaign, setCampaign] = useState(campaignId ?? "");
-  const [brief, setBrief] = useState("");
-  const [message, setMessage] = useState("");
-  const [due, setDue] = useState("");
-  const [target, setTarget] = useState("");
-  const [channels, setChannels] = useState(["instagram", "facebook"]);
-  // Empty = the step's own rule from the workspace workflow (automatic by
-  // free capacity unless the workflow says otherwise). Keyed by step.
-  const [assignees, setAssignees] = useState<Record<string, string>>({});
-  const [workflowSteps, setWorkflowSteps] = useState<WorkflowStepSummary[]>([]);
-  const [catalog, setCatalog] = useState<Placement[]>([]);
-  // Platforms, then placements; the format follows (and with it the content type).
-  const [spec, setSpec] = useState<PostSpec>({ placements: ["instagram_feed", "facebook_feed"], format: "image" });
+  const formApi = useMarketingApi(useContext(MarketingFormApiContext));
+  const fence = useMarketingFence();
+  const canCreate = useHas('marketing', 'content.plan');
+  const catalogRead = useMarketingRead(() => formApi.placements());
+  const stepsRead = useMarketingRead(() => formApi.steps('marketing'));
+  const catalog = catalogRead.data ?? [], workflowSteps = stepsRead.data ?? [];
+  const [initial] = useState(() => ({ title: '', type: s.data.types.find((item) => item.key === 'post')?.id ?? '', project: linked?.project_id ?? s.project, purpose: campaignId ? 'paid' : 'organic', campaign: campaignId ?? '', brief: '', message: '', due: '', target: '', channels: ['instagram', 'facebook'], assignees: {} as Record<string, string>, spec: { placements: ['instagram_feed', 'facebook_feed'], format: 'image' } as PostSpec, id: String(crypto.randomUUID()) }));
+  const [draft, setDraft, clearDraft] = useMarketingDraft(`marketing-new-content:${campaignId ?? 'any'}`, initial, { ready: catalogRead.data !== null && stepsRead.data !== null, canEdit: canCreate, version: 'new-content', clean: (value) => {
+    const row = draftObject(value), spec = draftObject(row.spec), assignees = draftObject(row.assignees);
+    return { title: draftText(row.title), type: s.data.types.some((item) => item.id === row.type) ? String(row.type) : initial.type, project: s.data.projects.some((item) => item.id === row.project) ? String(row.project) : '', purpose: ['paid', 'organic', 'both'].includes(String(row.purpose)) ? String(row.purpose) : initial.purpose,
+      campaign: s.data.campaigns.some((item) => item.id === row.campaign) ? String(row.campaign) : campaignId ?? '', brief: draftText(row.brief), message: draftText(row.message), due: draftText(row.due), target: draftText(row.target),
+      channels: Array.isArray(row.channels) ? row.channels.filter((key): key is string => typeof key === 'string' && ['instagram', 'facebook', 'tiktok', 'snapchat', 'youtube', 'linkedin', 'x'].includes(key)) : initial.channels,
+      assignees: Object.fromEntries(Object.entries(assignees).filter(([key, id]) => workflowSteps.some((step) => step.key === key) && typeof id === 'string' && s.data.people.some((person) => person.id === id))) as Record<string, string>,
+      spec: { placements: Array.isArray(spec.placements) ? spec.placements.filter((key): key is string => typeof key === 'string' && catalog.some((item) => item.key === key)) : initial.spec.placements, format: ['image', 'video', 'carousel'].includes(String(spec.format)) ? spec.format as PostSpec['format'] : initial.spec.format, ...(typeof spec.slides === 'number' && Number.isFinite(spec.slides) ? { slides: spec.slides } : {}) }, id: typeof row.id === 'string' && /^[0-9a-f-]{36}$/i.test(row.id) ? row.id : initial.id };
+  } });
+  const { title, type, project, purpose, campaign, brief, message, due, target, channels, assignees, spec, id } = draft;
+  const setTitle = (title: string) => setDraft((old) => ({ ...old, title }));
+  const setType = (type: string) => setDraft((old) => ({ ...old, type }));
+  const setProject = (project: string) => setDraft((old) => ({ ...old, project }));
+  const setPurpose = (purpose: string) => setDraft((old) => ({ ...old, purpose }));
+  const setCampaign = (campaign: string) => setDraft((old) => ({ ...old, campaign }));
+  const setBrief = (brief: string) => setDraft((old) => ({ ...old, brief }));
+  const setMessage = (message: string) => setDraft((old) => ({ ...old, message }));
+  const setDue = (due: string) => setDraft((old) => ({ ...old, due }));
+  const setTarget = (target: string) => setDraft((old) => ({ ...old, target }));
+  const setChannels = (channels: string[]) => setDraft((old) => ({ ...old, channels }));
+  const setAssignees = (assignees: Record<string, string>) => setDraft((old) => ({ ...old, assignees }));
+  const setSpec = (next: SetStateAction<PostSpec>) => setDraft((old) => ({ ...old, spec: typeof next === 'function' ? next(old.spec) : next }));
+  const [busy, setBusy] = useState(false), operation = useRef(false);
+  const cancel = () => { if (!operation.current) { clearDraft(initial); onClose(); } };
   const placements = spec.placements;
-  // A failed load must not fall back to creating content without placements
-  // (that skips the size rules); it is shown, retried, and blocks creation.
-  const [catalogError, setCatalogError] = useState<string | null>(null);
-  const loadCatalog = () => {
-    setCatalogError(null);
-    void loadPlacements().then(setCatalog).catch((e) => setCatalogError(marketingErrorText(e, s.ar)));
-  };
-  useEffect(() => {
-    void loadDefaultWorkflowSteps("marketing").then(setWorkflowSteps).catch((e) =>
-      setError(s.text("تعذّر تحميل مراحل العمل: ", "Could not load the workflow steps: ") + marketingErrorText(e, s.ar)));
-    loadCatalog();
-  }, []);
+  const catalogError = catalogRead.error;
+  const loadCatalog = () => catalogRead.retry();
   const campaignPlacements =
     purpose !== "organic"
       ? s.data.campaigns.find((c) => c.id === campaign)?.requirements.execution_settings?.placements ?? null
       : null;
   const [error, setError] = useState<string | null>(null);
-  const [id] = useState(() => crypto.randomUUID());
   // With placements the format decides the type; the type picker remains only for the channel-only fallback.
   const typeId = catalog.length ? s.data.types.find((t) => t.key === FORMAT_TYPE[spec.format ?? "image"])?.id ?? "" : type;
   const specProblem = catalog.length ? formatProblem(placements, catalog, spec.format, spec.slides) : null;
   async function submit() {
+    if (operation.current || !canCreate || !fence.current() || !catalogRead.data || !stepsRead.data) return false;
     setError(null);
     if (catalogError) {
       setError(s.text("تعذّر تحميل المنصات — أعد المحاولة قبل الإنشاء.", "Platforms could not be loaded — retry before creating."));
-      return;
+      return false;
     }
     if (
       !title.trim() ||
@@ -590,16 +516,17 @@ export function NewContent({
           "Complete title, brief, type and campaign or publishing channels.",
         ),
       );
-      return;
+      return false;
     }
     if (specProblem) {
       setError(marketingErrorText(`MARKETING:${specProblem.code} ${specProblem.detail ?? ""}`, s.ar));
-      return;
+      return false;
     }
+    operation.current = true; setBusy(true);
     try {
       // Placements decide the format, the required sizes and the publishing channels.
       const create = catalog.length
-        ? (payload: Record<string, unknown>) => createPlacedContent({ ...payload, placements, format: spec.format, ...(spec.format === "carousel" ? { slides: spec.slides } : {}) })
+        ? (payload: Record<string, unknown>) => formApi.create({ ...payload, placements, format: spec.format, ...(spec.format === "carousel" ? { slides: spec.slides } : {}) })
         : (payload: Record<string, unknown>) => s.act("content_create", payload);
       const r = await create({
         id,
@@ -617,25 +544,26 @@ export function NewContent({
         channels: purpose === "paid" ? [] : channels,
         assignees,
       });
-      onClose();
-      nav(s.href(`/m/content/${r.id}`));
+      fence.assert(); clearDraft(initial); await s.reload().catch(() => {}); fence.assert(); onClose();
+      nav(s.href(`/m/content/${r.id}`)); return true;
     } catch (e) {
-      setError(marketingErrorText(e, s.ar));
-    }
+      if (fence.current()) setError(marketingSafeError(e, s.ar)); return false;
+    } finally { operation.current = false; if (fence.current()) setBusy(false); }
   }
   return (
     <Modal
       wide
       title={s.text("محتوى جديد", "New content")}
-      onClose={onClose}
+      onClose={cancel}
+      busy={busy}
       footer={
         <>
-          <button className="app-btn" onClick={onClose}>
+          <button className="app-btn" onClick={cancel}>
             {s.text("إلغاء", "Cancel")}
           </button>
           <button
             className="app-btn primary"
-            disabled={s.busy}
+            disabled={s.busy || busy || !canCreate || catalogRead.loading || stepsRead.loading || !catalogRead.data || !stepsRead.data}
             onClick={() => void submit()}
           >
             {s.text("إنشاء وجدولة المهام", "Create & schedule tasks")}
@@ -643,7 +571,8 @@ export function NewContent({
         </>
       }
     >
-      <ErrorNotice error={error} />
+      <MarketingReadFeedback reads={[catalogRead, stepsRead]} /><ErrorNotice error={error} onClose={() => setError(null)} onRetry={async () => { if (!await submit()) throw new Error('content_retry_refused'); }} />
+      <fieldset className="marketing-form-fields" disabled={busy || s.busy || !canCreate || !catalogRead.data || !stepsRead.data}>
       <div className="app-fields">
         <Field label={s.text("عنوان المحتوى", "Content title")} full>
           <input value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -759,20 +688,16 @@ export function NewContent({
                   "linkedin",
                   "x",
                 ].map((p) => (
-                  <label className="app-check" key={p}>
-                    <input
-                      type="checkbox"
-                      checked={channels.includes(p)}
-                      onChange={(e) =>
+                  <div className="app-check" key={p}>
+                    <MarketingTick label={<>{p}</>} checked={channels.includes(p)} onChange={(e) =>
                         setChannels(
                           e.target.checked
                             ? [...channels, p]
                             : channels.filter((c) => c !== p),
                         )
-                      }
-                    />
-                    {p}
-                  </label>
+                      } />
+
+                  </div>
                 ))}
               </div>
             </Field>
@@ -828,6 +753,7 @@ export function NewContent({
           </Field>
         ))}
       </div>
+      </fieldset>
     </Modal>
   );
 }

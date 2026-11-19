@@ -1,3 +1,7 @@
+import { MarketingFieldControl } from '../StandardControls';
+import { MarketingSelect, MarketingTick } from '../StandardControls';
+import { MarketingButton } from '../StandardControls';
+import { MarketingPageTitle } from '../StandardControls';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { BellRing, Play, Plus, Trash2 } from 'lucide-react';
@@ -95,7 +99,7 @@ export function RulesPage() {
   return (
     <div className="mw-page">
       <div className="mw-section-head">
-        <h1>{text('القواعد', 'Rules')}</h1>
+        <MarketingPageTitle>{text('القواعد', 'Rules')}</MarketingPageTitle>
         {canManage && <Link className="app-btn primary" to={s.href('/m/rules/new')}><Plus size={16} aria-hidden /> {text('قاعدة جديدة', 'New rule')}</Link>}
       </div>
       <p className="app-muted">{text('قاعدة على مستوى الشركة: يمكن أن تغطي الحملات والمجموعات الإعلانية والإعلانات في كل مشاريع الشركة.', 'Company-wide rule: it can cover campaigns, ad sets and ads in every company project.')}</p>
@@ -105,7 +109,7 @@ export function RulesPage() {
       {actionError && <div className="app-notice danger" role="alert">{explain(actionError.cause, ar)}</div>}
       {readError && <div className="app-notice danger" role="alert">
         <p>{explain(readError.cause, ar)}</p>
-        <button type="button" className="app-btn" disabled={busy !== null || reading} onClick={() => void load()}>{text('أعد المحاولة', 'Try again')}</button>
+        <MarketingButton type="button" className="app-btn" disabled={busy !== null || reading} onClick={() => void load()} busy={Boolean(busy)}>{text('أعد المحاولة', 'Try again')}</MarketingButton>
       </div>}
       {reading && <p className="app-muted" role="status">{text('جارٍ تحميل القواعد…', 'Loading rules…')}</p>}
       {rules && rules.length === 0 && <div className="app-empty"><h3>{text('لا قواعد بعد', 'No rules yet')}</h3><p>{text('مثال: نبّهني إذا تجاوزت تكلفة المحادثة 50 ريالًا خلال أسبوع لحملة أنفقت 200 ريال على الأقل.', 'Example: tell me when a campaign that spent at least SAR 200 pays more than SAR 50 per conversation over a week.')}</p></div>}
@@ -125,9 +129,9 @@ export function RulesPage() {
                 <RunLine run={r.last_run} />
                 {canManage && (
                   <div className="mw-rule-actions">
-                    <button className="app-btn" disabled={busy !== null} onClick={() => void run('rule_check', r)} aria-label={text(`${r.enabled ? 'افحص' : 'جرّب'} الآن: ${r.name}`, `${r.enabled ? 'Check' : 'Try'} now: ${r.name}`)}><Play size={14} aria-hidden /> {r.enabled ? text('افحص الآن', 'Check now') : text('جرّب الآن', 'Try now')}</button>
-                    <button className="app-btn" disabled={busy !== null || (!r.enabled && (nobody || r.tellable === 0))} title={!r.enabled && (nobody || r.tellable === 0) ? text('اختر من يُنبَّه واحفظ القاعدة أولًا', 'Choose who is told and save the rule first') : undefined}
-                      onClick={() => void run(r.enabled ? 'rule_disable' : 'rule_enable', r)} aria-label={`${r.enabled ? text('أوقفها', 'Turn off') : text('فعّلها', 'Turn on')}: ${r.name}`}>{r.enabled ? text('أوقفها', 'Turn off') : text('فعّلها', 'Turn on')}</button>
+                    <MarketingButton className="app-btn" disabled={busy !== null} onClick={() => void run('rule_check', r)} aria-label={text(`${r.enabled ? 'افحص' : 'جرّب'} الآن: ${r.name}`, `${r.enabled ? 'Check' : 'Try'} now: ${r.name}`)} busy={Boolean(busy)}><Play size={14} aria-hidden /> {r.enabled ? text('افحص الآن', 'Check now') : text('جرّب الآن', 'Try now')}</MarketingButton>
+                    <MarketingButton className="app-btn" disabled={busy !== null || (!r.enabled && (nobody || r.tellable === 0))} title={!r.enabled && (nobody || r.tellable === 0) ? text('اختر من يُنبَّه واحفظ القاعدة أولًا', 'Choose who is told and save the rule first') : undefined}
+                      onClick={() => void run(r.enabled ? 'rule_disable' : 'rule_enable', r)} aria-label={`${r.enabled ? text('أوقفها', 'Turn off') : text('فعّلها', 'Turn on')}: ${r.name}`} busy={Boolean(busy)}>{r.enabled ? text('أوقفها', 'Turn off') : text('فعّلها', 'Turn on')}</MarketingButton>
                     {!r.enabled && (nobody || r.tellable === 0) && <span className="app-muted">{text('اختر من يُنبَّه واحفظ القاعدة أولًا', 'Choose who is told and save the rule first')}</span>}
                   </div>
                 )}
@@ -306,14 +310,14 @@ function RuleDetail({ ruleId, savedVersion }: { ruleId: string; savedVersion?: n
   return (
     <div className="mw-page">
       <Link className="app-back" to={s.href('/m/rules')}>{text('→ القواعد', '← Rules')}</Link>
-      <h1>{isNew ? text('قاعدة جديدة', 'New rule') : currentFile?.rule.name ?? (readSettled ? text('القاعدة', 'Rule') : text('جارٍ تحميل القاعدة…', 'Loading rule…'))}</h1>
+      <MarketingPageTitle>{isNew ? text('قاعدة جديدة', 'New rule') : currentFile?.rule.name ?? (readSettled ? text('القاعدة', 'Rule') : text('جارٍ تحميل القاعدة…', 'Loading rule…'))}</MarketingPageTitle>
       <p className="app-muted">{text('هذه قاعدة على مستوى الشركة: يمكن أن تغطي الحملات والمجموعات الإعلانية والإعلانات في كل مشاريع الشركة.', 'This is a company-wide rule: it can cover campaigns, ad sets and ads in every company project.')}</p>
       {isNew && <p className="app-muted">{text('تبدأ القاعدة الجديدة متوقفة: جرّبها ثم فعّلها.', 'A new rule starts off: try it, then turn it on.')}</p>}
       {currentFile?.rule.enabled && currentFile.rule.tellable === 0 && <p className="mw-warn">{text('لا أحد يُنبَّه: من اخترتهم لم يعودوا يستطيعون فتح القواعد', 'Nobody is told: the people chosen can no longer open the rules')}</p>}
       {error && <div className="app-notice danger" role="alert">{explain(error.cause, ar)}</div>}
       {readError && <div className="app-notice danger" role="alert">
         <p>{explain(readError.cause, ar)}</p>
-        <button type="button" className="app-btn" disabled={isBusy || reading} onClick={() => void load()}>{text('أعد المحاولة', 'Try again')}</button>
+        <MarketingButton type="button" className="app-btn" disabled={isBusy || reading} onClick={() => void load()}>{text('أعد المحاولة', 'Try again')}</MarketingButton>
       </div>}
       {reading && <p className="app-muted" role="status">{text('جارٍ التحميل…', 'Loading…')}</p>}
       {conflict && <div className="app-notice danger" role="alert">
@@ -322,74 +326,66 @@ function RuleDetail({ ruleId, savedVersion }: { ruleId: string; savedVersion?: n
             `Someone else saved version ${conflict.latest.rule.version} while you were editing. Your unsaved name and settings are still here; they were not saved over the newer work. Review your draft, then deliberately choose whether to discard it and load the latest saved rule.`)
           : text('حفظ شخص آخر هذه القاعدة أثناء تعديلك. مسودتك، باسم القاعدة وإعداداتها، ما زالت هنا، ولم تُحفظ فوق تعديله. تعذّرت قراءة المحفوظ الأحدث؛ يمكنك ترك تعديلك وإعادة المحاولة.',
             'Someone else saved this rule while you were editing. Your unsaved name and settings are still here; they were not saved over the newer work. The latest saved rule could not be read; you can discard your draft and try again.')}</p>
-        <button type="button" className="app-btn" disabled={isBusy || reading} onClick={() => void discardConflict()}>
+        <MarketingButton type="button" className="app-btn" disabled={isBusy || reading} onClick={() => void discardConflict()}>
           {text('اترك تعديلي وحمّل المحفوظ الأحدث', 'Discard my edits and load the latest saved rule')}
-        </button>
+        </MarketingButton>
       </div>}
       <div role="status" aria-live="polite" className="mw-live">{message && <p className="app-notice">{message}</p>}</div>
       <section className="mw-section mw-rule-form" aria-label={text('القاعدة', 'The rule')}>
-        <label className="app-field"><span>{text('الاسم', 'Name')}</span><input value={name} maxLength={120} disabled={formDisabled} onChange={(e) => setName(e.target.value)} /></label>
+        <div className="app-field"><MarketingFieldControl label={<><span>{text('الاسم', 'Name')}</span></>} child={<input aria-label={text('الاسم', 'Name')} value={name} maxLength={120} disabled={formDisabled} onChange={(e) => setName(e.target.value)} />} /></div>
         <div className="mw-fields">
-          <label className="app-field"><span>{text('تراقب', 'Watches')}</span>
-            <select value={def.level} disabled={formDisabled} onChange={(e) => setDef({ ...def, level: e.target.value as RuleLevel })}>
-              {LEVELS.map(([v, a, e]) => <option key={v} value={v}>{text(a, e)}</option>)}
-            </select></label>
-          <label className="app-field"><span>{text('الفترة (أيام)', 'Window (days)')}</span>
-            <input type="number" min={1} max={90} value={def.window_days} disabled={formDisabled} onChange={(e) => setDef({ ...def, window_days: Number(e.target.value) })} /></label>
-          <label className="app-field"><span>{text('أقل إنفاق ليُحكم عليه (ر.س)', 'Least spend to judge (SAR)')}</span>
-            <input type="number" min={0} value={def.min_spend ?? ''} disabled={formDisabled} onChange={(e) => setDef({ ...def, min_spend: e.target.value === '' ? undefined : Number(e.target.value) })} /></label>
+          <div className="app-field">
+            <MarketingSelect label={<><span>{text('تراقب', 'Watches')}</span></>} value={def.level} disabled={formDisabled} onChange={(e) => setDef({ ...def, level: e.target.value as RuleLevel })}>{LEVELS.map(([v, a, e]) => <option key={v} value={v}>{text(a, e)}</option>)}</MarketingSelect></div>
+          <div className="app-field">
+            <MarketingFieldControl label={<><span>{text('الفترة (أيام)', 'Window (days)')}</span></>} child={<input aria-label={text('الفترة (أيام)', 'Window (days)')} type="number" min={1} max={90} value={def.window_days} disabled={formDisabled} onChange={(e) => setDef({ ...def, window_days: Number(e.target.value) })} />} /></div>
+          <div className="app-field">
+            <MarketingFieldControl label={<><span>{text('أقل إنفاق ليُحكم عليه (ر.س)', 'Least spend to judge (SAR)')}</span></>} child={<input aria-label={text('أقل إنفاق ليُحكم عليه (ر.س)', 'Least spend to judge (SAR)')} type="number" min={0} value={def.min_spend ?? ''} disabled={formDisabled} onChange={(e) => setDef({ ...def, min_spend: e.target.value === '' ? undefined : Number(e.target.value) })} />} /></div>
         </div>
         <fieldset className="mw-conditions" disabled={formDisabled}>
           <legend>{text('ينبّه عندما تتحقق كل هذه الشروط', 'Tells people when all of these hold')}</legend>
           {def.conditions.map((c, i) => (
             <div key={i} className="mw-condition">
-              <select value={c.metric} aria-label={text(`المقياس ${n(true, i + 1)}`, `Metric ${i + 1}`)} onChange={(e) => setCondition(i, { metric: e.target.value as RuleCondition['metric'] })}>
-                {RULE_METRICS.map((m) => <option key={m} value={m}>{text(METRIC_LABELS[m][0], METRIC_LABELS[m][1])}</option>)}
-              </select>
-              <select value={c.op} aria-label={text(`المقارنة ${n(true, i + 1)}`, `Comparison ${i + 1}`)} onChange={(e) => setCondition(i, { op: e.target.value as RuleOp })}>
-                <option value=">">{text('أكثر من', 'above')}</option><option value=">=">{text('لا يقل عن', 'at least')}</option>
-                <option value="<">{text('أقل من', 'below')}</option><option value="<=">{text('لا يزيد على', 'at most')}</option>
-              </select>
-              <input type="number" min={0} value={c.value} aria-label={text(`القيمة ${n(true, i + 1)}`, `Value ${i + 1}`)} onChange={(e) => setCondition(i, { value: Number(e.target.value) })} />
+              <MarketingSelect label={text(`المقياس ${n(true, i + 1)}`, `Metric ${i + 1}`)} value={c.metric} onChange={(e) => setCondition(i, { metric: e.target.value as RuleCondition['metric'] })}>{RULE_METRICS.map((m) => <option key={m} value={m}>{text(METRIC_LABELS[m][0], METRIC_LABELS[m][1])}</option>)}</MarketingSelect>
+              <MarketingSelect label={text(`المقارنة ${n(true, i + 1)}`, `Comparison ${i + 1}`)} value={c.op} onChange={(e) => setCondition(i, { op: e.target.value as RuleOp })}><option value=">">{text('أكثر من', 'above')}</option><option value=">=">{text('لا يقل عن', 'at least')}</option><option value="<">{text('أقل من', 'below')}</option><option value="<=">{text('لا يزيد على', 'at most')}</option></MarketingSelect>
+              <MarketingFieldControl label={text(`القيمة ${n(true, i + 1)}`, `Value ${i + 1}`)} child={<input type="number" min={0} value={c.value} aria-label={text(`القيمة ${n(true, i + 1)}`, `Value ${i + 1}`)} onChange={(e) => setCondition(i, { value: Number(e.target.value) })} />} />
               <span className="app-muted">{['spend', 'cost_per_conversation', 'cost_per_lead'].includes(c.metric) ? text('ر.س', 'SAR') : c.metric === 'ctr' ? '%' : ''}</span>
               {def.conditions.length > 1 && <button type="button" className="mw-icon-btn" onClick={() => setDef({ ...def, conditions: def.conditions.filter((_, j) => j !== i) })} aria-label={text(`احذف الشرط ${n(true, i + 1)}`, `Remove condition ${i + 1}`)}><Trash2 size={14} /></button>}
             </div>
           ))}
-          {def.conditions.length < 5 && <button type="button" className="app-btn" onClick={() => setDef({ ...def, conditions: [...def.conditions, { metric: 'spend', op: '>', value: 0 }] })}><Plus size={14} aria-hidden /> {text('شرط آخر', 'Another condition')}</button>}
+          {def.conditions.length < 5 && <MarketingButton type="button" className="app-btn" onClick={() => setDef({ ...def, conditions: [...def.conditions, { metric: 'spend', op: '>', value: 0 }] })}><Plus size={14} aria-hidden /> {text('شرط آخر', 'Another condition')}</MarketingButton>}
           <p className="app-muted">{text('حملة أنفقت ولم تأتِ بمحادثة بعد تُعدّ أغلى من الحد حين يتجاوز إنفاقها وحده الحد.', 'A campaign that spent and has no conversation yet counts as above the limit once its spend alone passes it.')}</p>
         </fieldset>
         <div className="mw-fields">
-          <label className="app-field"><span>{text('لا ينبّه عن نفس العنصر قبل (ساعات)', 'No repeat notice for the same item for (hours)')}</span>
-            <input type="number" min={1} max={168} value={def.cooldown_hours} disabled={formDisabled} onChange={(e) => setDef({ ...def, cooldown_hours: Number(e.target.value) })} /></label>
-          <label className="app-field"><span>{text('أقصى تنبيهات في اليوم', 'Most notices a day')}</span>
-            <input type="number" min={1} max={50} value={def.max_notices_per_day} disabled={formDisabled} onChange={(e) => setDef({ ...def, max_notices_per_day: Number(e.target.value) })} /></label>
-          <label className="app-check"><input type="checkbox" checked={def.include_paused} disabled={formDisabled} onChange={(e) => setDef({ ...def, include_paused: e.target.checked })} /> {text('يشمل ما أوقفته ميتا (ما أوقفه شخص يبقى مستبعدًا)', 'Include items paused by Meta (what a person paused stays out)')}</label>
+          <div className="app-field">
+            <MarketingFieldControl label={<><span>{text('لا ينبّه عن نفس العنصر قبل (ساعات)', 'No repeat notice for the same item for (hours)')}</span></>} child={<input aria-label={text('لا ينبّه عن نفس العنصر قبل (ساعات)', 'No repeat notice for the same item for (hours)')} type="number" min={1} max={168} value={def.cooldown_hours} disabled={formDisabled} onChange={(e) => setDef({ ...def, cooldown_hours: Number(e.target.value) })} />} /></div>
+          <div className="app-field">
+            <MarketingFieldControl label={<><span>{text('أقصى تنبيهات في اليوم', 'Most notices a day')}</span></>} child={<input aria-label={text('أقصى تنبيهات في اليوم', 'Most notices a day')} type="number" min={1} max={50} value={def.max_notices_per_day} disabled={formDisabled} onChange={(e) => setDef({ ...def, max_notices_per_day: Number(e.target.value) })} />} /></div>
+          <div className="app-check"><MarketingTick label={<>{text('يشمل ما أوقفته ميتا (ما أوقفه شخص يبقى مستبعدًا)', 'Include items paused by Meta (what a person paused stays out)')}</>} checked={def.include_paused} disabled={formDisabled} onChange={(e) => setDef({ ...def, include_paused: e.target.checked })} /> </div>
         </div>
         <fieldset className="mw-recipients" disabled={formDisabled}>
           <legend>{text('من يُنبَّه داخل التطبيق', 'Who is told, in the app')}</legend>
           {people.length === 0 && !readSettled && <p className="app-muted">{text('جارٍ تحميل من يمكن تنبيههم…', 'Loading recipients…')}</p>}
           {people.length === 0 && readSettled && !readError && <p className="app-muted">{text('لا أحد يستطيع فتح القواعد بعد. أعطِ دورًا صلاحية عرض القواعد.', 'Nobody can open the rules yet. Give a role the permission to see rules.')}</p>}
           {people.map((p) => (
-            <label key={p.id} className="app-check">
-              <input type="checkbox" checked={def.recipients.includes(p.id)}
-                onChange={(e) => setDef({ ...def, recipients: e.target.checked ? [...def.recipients, p.id].slice(0, 10) : def.recipients.filter((x) => x !== p.id) })} />
-              {personName(p, ar)}
-            </label>
+            <div key={p.id} className="app-check">
+              <MarketingTick label={<>{personName(p, ar)}</>} checked={def.recipients.includes(p.id)} onChange={(e) => setDef({ ...def, recipients: e.target.checked ? [...def.recipients, p.id].slice(0, 10) : def.recipients.filter((x) => x !== p.id) })} />
+
+            </div>
           ))}
           {readSettled && !readError && nobody && <p className="mw-warn">{text('لم تختر أحدًا: تبقى القاعدة تجربة، ولا تُفعَّل قبل اختيار شخص واحد على الأقل.', 'Nobody is chosen: the rule stays a trial and cannot be turned on until you choose at least one person.')}</p>}
         </fieldset>
         {canManage && (
           <div className="mw-rule-actions">
-            <button className="app-btn primary" disabled={actionDisabled || !name.trim() || (!isNew && !currentFile)} onClick={() => void save()}>{isNew ? text('احفظ القاعدة', 'Save the rule') : text('احفظ التعديل', 'Save the change')}</button>
-            {currentFile && <button className="app-btn" disabled={actionDisabled || unsaved} onClick={() => void act('rule_check')}><Play size={14} aria-hidden /> {currentFile.rule.enabled ? text('افحص الآن', 'Check now') : text('جرّب الآن', 'Try now')}</button>}
-            {currentFile && <button className="app-btn" disabled={actionDisabled || unsaved || (!currentFile.rule.enabled && savedNobody)} onClick={() => void act(currentFile.rule.enabled ? 'rule_disable' : 'rule_enable')}>{currentFile.rule.enabled ? text('أوقفها', 'Turn off') : text('فعّلها', 'Turn on')}</button>}
+            <MarketingButton className="app-btn primary" disabled={actionDisabled || !name.trim() || (!isNew && !currentFile)} onClick={() => void save()}>{isNew ? text('احفظ القاعدة', 'Save the rule') : text('احفظ التعديل', 'Save the change')}</MarketingButton>
+            {currentFile && <MarketingButton className="app-btn" disabled={actionDisabled || unsaved} onClick={() => void act('rule_check')}><Play size={14} aria-hidden /> {currentFile.rule.enabled ? text('افحص الآن', 'Check now') : text('جرّب الآن', 'Try now')}</MarketingButton>}
+            {currentFile && <MarketingButton className="app-btn" disabled={actionDisabled || unsaved || (!currentFile.rule.enabled && savedNobody)} onClick={() => void act(currentFile.rule.enabled ? 'rule_disable' : 'rule_enable')}>{currentFile.rule.enabled ? text('أوقفها', 'Turn off') : text('فعّلها', 'Turn on')}</MarketingButton>}
             {currentFile && (archiving ? (
               <span className="mw-confirm">
                 <span>{text('تُؤرشف القاعدة ولا تُفحص بعدها. يبقى سجلها.', 'The rule is archived and never checked again. Its history stays.')}</span>
-                <button className="app-btn danger" disabled={actionDisabled || unsaved} onClick={() => void act('rule_archive')}>{text('نعم، أرشفها', 'Yes, archive it')}</button>
-                <button className="app-btn" onClick={() => setArchiving(false)}>{text('تراجع', 'Keep it')}</button>
+                <MarketingButton className="app-btn danger" disabled={actionDisabled || unsaved} onClick={() => void act('rule_archive')}>{text('نعم، أرشفها', 'Yes, archive it')}</MarketingButton>
+                <MarketingButton className="app-btn" onClick={() => setArchiving(false)}>{text('تراجع', 'Keep it')}</MarketingButton>
               </span>
-            ) : <button className="app-btn danger" disabled={actionDisabled || unsaved} onClick={() => setArchiving(true)}>{text('أرشفها', 'Archive')}</button>)}
+            ) : <MarketingButton className="app-btn danger" disabled={actionDisabled || unsaved} onClick={() => setArchiving(true)}>{text('أرشفها', 'Archive')}</MarketingButton>)}
             {unsaved && <span className="app-muted">{text('احفظ التعديل أولًا', 'Save your change first')}</span>}
             {currentFile && !currentFile.rule.enabled && savedNobody && !unsaved && <span className="app-muted">{text('اختر من يُنبَّه واحفظ القاعدة أولًا', 'Choose who is told and save the rule first')}</span>}
           </div>

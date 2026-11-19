@@ -1,14 +1,18 @@
+import { useMarketingAction as useAct } from '../../MarketingFeedback';
+import { useMarketingDesignerApi as useDesignerApi, useMarketingWriterApi as useWriterApi, MarketingReadFeedback } from '../../MarketingFeedback';
+import { MarketingButton } from '../../StandardControls';
+import { MarketingPageTitle } from '../../StandardControls';
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Check, Circle } from "lucide-react";
 import { useHas } from "@/lib/access/useAccess";
-import { useDesignerApi, useDesignerLive, type DesignStep } from "@/lib/studioDesigner/client";
-import { useWriterApi } from "@/lib/studioWriter/client";
+import { useDesignerLive, type DesignStep } from "@/lib/studioDesigner/client";
+import {  } from "@/lib/studioWriter/client";
 import type { FormatKey } from "@/lib/studioDesigner/core";
-import { ErrorNotice, Status, StudioEmpty, dateText, useStudio } from "../../StudioWorkspace";
+import { Status, StudioEmpty, dateText, useStudio } from "../../StudioWorkspace";
 import { Field } from "../../StudioForms";
 import { ChoiceButtons } from "@/components/ui/standard/ChoiceButtons";
-import { DESIGNS, DesignerViews, StudioFilters, useAct, useLoad } from "../common";
+import { DESIGNS, DesignerViews, StudioFilters, useLoad } from "../common";
 import { DESIGN_STEP, FORMAT_LABEL } from "./common";
 
 type Section = "work" | "approved";
@@ -31,7 +35,7 @@ export function DesignerHome() {
   const profiles = useLoad(() => api.profiles());
   const cards = useLoad(() => writer.cards());
   useDesignerLive(["mos_designs", "mos_design_profiles"], () => { void designs.reload(); void profiles.reload(); });
-  const { busy, run } = useAct();
+  const { busy, bind, feedback, notice } = useAct();
   // Chips toggle as on the writer's cards; none on shows every design.
   const [on, setOn] = useState<Section[]>([]);
   const [cardId, setCardId] = useState("");
@@ -62,15 +66,15 @@ export function DesignerHome() {
     return p ? `${p.profile_no} · ${s.ar ? p.name_ar : p.name_en}` : "—";
   };
   return (
-    <>
+    <>{feedback}{notice}
       <div className="app-section-head">
         <div>
-          <h2>{s.text("المصمم", "The designer")}</h2>
+          <MarketingPageTitle>{s.text("المصمم", "The designer")}</MarketingPageTitle>
           <p>{s.text("يرسم التصميم من كلمات معتمدة وملف تصميم معتمد وصور المشروع نفسه، ثم يفحصه ويصلح ما يحتاج، ولا يُنشر شيء قبل موافقة شخص.", "It draws a design from approved words, an approved design profile and the project's own pictures, then checks it and fixes what needs it. Nothing goes out before a person approves it.")}</p>
         </div>
       </div>
       <DesignerViews />
-      <ErrorNotice error={setup.error ?? designs.error ?? profiles.error ?? cards.error} />
+      <MarketingReadFeedback reads={[setup, designs, profiles, cards]} />
       {d && checks.some(([done]) => !done) && (
         <section className="app-card">
           <h3 className="app-panel-title">{s.text("قبل أول تصميم", "Before the first design")}</h3>
@@ -109,13 +113,13 @@ export function DesignerHome() {
               {lastSizeKept && <small role="status">{s.text("اختر مقاسًا واحدًا على الأقل.", "Choose at least one size.")}</small>}
             </Field>
           </div>
-          <button className="app-btn primary" disabled={busy || !cardId || !profileId}
-            onClick={() => void run(async () => {
+          <MarketingButton className="app-btn primary" disabled={busy || !cardId || !profileId}
+            onClick={bind("studio/designer/DesignerHome.tsx:7142", async () => {
               const r = await api.act<{ id: string }>("design_create", { card_id: cardId, profile_id: profileId, formats });
               navigate(`/m/studio/designer/designs/${r.id}`);
-            })}>
+            }, undefined, Boolean(busy || !cardId || !profileId))} busy={Boolean(busy)}>
             {s.text("أنشئ التصميم", "Create the design")}
-          </button>
+          </MarketingButton>
         </section>
       )}
       {/* No status row over an empty list, as on the cards. */}

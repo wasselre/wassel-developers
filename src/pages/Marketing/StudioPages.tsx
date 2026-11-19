@@ -1,9 +1,15 @@
+import { MarketingFieldControl } from './StandardControls';
+import { Tabs } from '@/components/ui/standard/Tabs';
+import { marketingSafeError } from './MarketingFeedback';
+import { MarketingSelect, MarketingTick } from './StandardControls';
+import { MarketingButton } from './StandardControls';
+import { MarketingPageTitle } from './StandardControls';
 import { useState } from "react";
 import { InstagramConnection } from './InstagramConnection';
 import { StudioMetaConnection } from './StudioMetaConnection';
 import { StudioMetaCampaign } from './StudioMetaCampaign';
 import { StudioMetaWorkflow } from './StudioMetaWorkflow';
-import { CampaignLive, type Creative } from './StudioCampaignView';
+import { CampaignLive, type CampaignApis, type Creative } from './StudioCampaignView';
 import { SocialNav } from "./social/SocialPage";
 import { AdSettingsCard } from "./paidAds/AdSettingsCard";
 import type { PaidAdsApi } from "@/lib/paidAds/client";
@@ -121,7 +127,7 @@ export function ExecutionCard({ execution }: { execution: Execution }) {
           <Link className="app-btn" to={s.href("/m/settings")}>
             {s.text("إعدادات الربط", "Connections")}
           </Link>
-          <button
+          <MarketingButton
             className="app-btn"
             disabled={s.busy}
             onClick={async () => {
@@ -134,12 +140,12 @@ export function ExecutionCard({ execution }: { execution: Execution }) {
                   ),
                 );
               } catch (e) {
-                setError(e instanceof Error ? e.message : String(e));
+                setError(marketingSafeError(e, s.ar));
               }
             }}
-          >
+           busy={Boolean(s.busy)}>
             {s.text("إعادة الفحص", "Recheck")}
-          </button>
+          </MarketingButton>
         </div>
       )}
       {error && (
@@ -150,7 +156,7 @@ export function ExecutionCard({ execution }: { execution: Execution }) {
     </div>
   );
 }
-export function CampaignDetail() {
+export function CampaignDetail({ campaignApi }: { campaignApi?: CampaignApis } = {}) {
   const s = useStudio();
   const canList = useHas("marketing", "campaigns.view");
   const { campaignId } = useParams();
@@ -158,14 +164,14 @@ export function CampaignDetail() {
   const [creating, setCreating] = useState(false);
   if (!c)
     return (
-      <StudioEmpty
+      <><MarketingPageTitle>{s.text("الحملة", "Campaign")}</MarketingPageTitle><StudioEmpty
         icon="campaign"
         title={s.text("الحملة غير متاحة", "Campaign unavailable")}
         description={s.text(
           "قد تكون مؤرشفة أو غير متاحة لهذا الحساب.",
           "It may be archived or unavailable to this account.",
         )}
-      />
+      /></>
     );
   const content = s.data.content.filter((x) => x.campaign_id === c.id);
   const jobs = s.data.execution.filter((x) => x.campaign_id === c.id);
@@ -195,7 +201,7 @@ export function CampaignDetail() {
       <div className="app-section-head">
         <div>
           <span className="app-eyebrow">{c.ref}</span>
-          <h2>{c.name}</h2>
+          <MarketingPageTitle>{c.name}</MarketingPageTitle>
           <div style={{ marginTop: 8 }}>
             <ProjectChip id={c.project_id} />
           </div>
@@ -204,7 +210,7 @@ export function CampaignDetail() {
           {s.text("إضافة محتوى", "Add content")}
         </PlusButton>
       </div>
-      <CampaignLive
+      <CampaignLive apis={campaignApi}
         campaignId={c.id}
         projectId={c.project_id}
         ar={s.ar}
@@ -225,9 +231,9 @@ export function CampaignDetail() {
                   "Add an ad brief and complete production and approval.",
                 )}
                 action={
-                  <PlusButton onClick={() => setCreating(true)}>
+                  <MarketingButton onClick={() => setCreating(true)}>
                     {s.text("إضافة محتوى", "Add content")}
-                  </PlusButton>
+                  </MarketingButton>
                 }
               />
             )}
@@ -448,7 +454,7 @@ export function ContentTasks() {
     <>
       <div className="app-section-head">
         <div>
-          <h2>{s.text("المنشورات", "Posts")}</h2>
+          <MarketingPageTitle>{s.text("المنشورات", "Posts")}</MarketingPageTitle>
           <p>
             {s.text(
               "المهمة هي المرحلة التالية على المحتوى. افتح العنصر لتكتب أو تراجع أو تنتج.",
@@ -457,14 +463,14 @@ export function ContentTasks() {
           </p>
         </div>
         {canPlan && <div className="app-actions">
-          <button className="app-btn" onClick={() => setListing(true)}>
+          <MarketingButton className="app-btn" onClick={() => setListing(true)}>
             <Layers size={15} />
             {s.text("الدفعات", "Batches")}
-          </button>
-          <button className="app-btn" onClick={() => setPlanning(true)}>
+          </MarketingButton>
+          <MarketingButton className="app-btn" onClick={() => setPlanning(true)}>
             <CalendarRange size={15} />
             {s.text("تخطيط دفعة", "Plan a batch")}
-          </button>
+          </MarketingButton>
           <PlusButton onClick={() => setCreating(true)}>
             {s.text("محتوى جديد", "New content")}
           </PlusButton>
@@ -493,80 +499,34 @@ export function ContentTasks() {
           </div>
         ))}
       </div>
-      <div className="app-switch">
-        <button className={mine ? "active" : ""} onClick={() => setMine(true)}>
-          {s.text("مهامي", "My Work")}
-        </button>
-        <button
-          className={!mine ? "active" : ""}
-          onClick={() => setMine(false)}
-        >
-          {s.text("جميع المحتوى", "All Content")}
-        </button>
-      </div>
+      <Tabs label={s.text('عرض المحتوى', 'Content view')} selectedKey={mine ? 'mine' : 'all'} onChange={(key) => setMine(key === 'mine')} items={[{ key: 'mine', label: s.text('مهامي', 'My Work'), content: null }, { key: 'all', label: s.text('جميع المحتوى', 'All Content'), content: null }]} />
       <div className="app-filters">
-        <input
+        <MarketingFieldControl label={s.text("بحث المحتوى", "Search content")} child={<input
           aria-label={s.text("بحث المحتوى", "Search content")}
           value={f.query}
           placeholder={s.text("ابحث عن محتوى…", "Search content…")}
           onChange={(e) => setF({ ...f, query: e.target.value })}
-        />
-        <select
-          aria-label={s.text("الغرض", "Purpose")}
-          value={f.purpose}
-          onChange={(e) => setF({ ...f, purpose: e.target.value })}
-        >
-          <option value="">{s.text("جميع الأغراض", "All purposes")}</option>
-          <option value="paid">{s.text("مدفوع", "Paid")}</option>
-          <option value="organic">{s.text("عضوي", "Organic")}</option>
-          <option value="both">{s.text("كلاهما", "Both")}</option>
-        </select>
-        <select
-          aria-label={s.text("نوع المحتوى", "Content type")}
-          value={f.type}
-          onChange={(e) => setF({ ...f, type: e.target.value })}
-        >
-          <option value="">{s.text("جميع الأنواع", "All types")}</option>
-          {s.data.types.map((t) => (
+        />} />
+        <MarketingSelect label={s.text("الغرض", "Purpose")} value={f.purpose} onChange={(e) => setF({ ...f, purpose: e.target.value })}><option value="">{s.text("جميع الأغراض", "All purposes")}</option><option value="paid">{s.text("مدفوع", "Paid")}</option><option value="organic">{s.text("عضوي", "Organic")}</option><option value="both">{s.text("كلاهما", "Both")}</option></MarketingSelect>
+        <MarketingSelect label={s.text("نوع المحتوى", "Content type")} value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}><option value="">{s.text("جميع الأنواع", "All types")}</option>{s.data.types.map((t) => (
             <option key={t.id} value={t.id}>
               {s.ar ? t.label_ar : t.label_en}
             </option>
-          ))}
-        </select>
-        <select
-          aria-label={s.text("المرحلة", "Stage")}
-          value={f.stage}
-          onChange={(e) => setF({ ...f, stage: e.target.value })}
-        >
-          <option value="">{s.text("جميع المراحل", "All stages")}</option>
-          {stages.map((t) => (
+          ))}</MarketingSelect>
+        <MarketingSelect label={s.text("المرحلة", "Stage")} value={f.stage} onChange={(e) => setF({ ...f, stage: e.target.value })}><option value="">{s.text("جميع المراحل", "All stages")}</option>{stages.map((t) => (
             <option key={t.key} value={t.key}>
               {s.ar ? t.label_ar : t.label_en}
             </option>
-          ))}
-          <option value="approved">{s.text("معتمد", "Approved")}</option>
-        </select>
-        <select
-          aria-label={s.text("المسؤول", "Owner")}
-          value={f.owner}
-          onChange={(e) => setF({ ...f, owner: e.target.value })}
-        >
-          <option value="">{s.text("كل المسؤولين", "All owners")}</option>
-          <option value="unassigned">{s.text("غير مسند", "Unassigned")}</option>
-          {s.data.people.map((p) => (
+          ))}<option value="approved">{s.text("معتمد", "Approved")}</option></MarketingSelect>
+        <MarketingSelect label={s.text("المسؤول", "Owner")} value={f.owner} onChange={(e) => setF({ ...f, owner: e.target.value })}><option value="">{s.text("كل المسؤولين", "All owners")}</option><option value="unassigned">{s.text("غير مسند", "Unassigned")}</option>{s.data.people.map((p) => (
             <option key={p.id} value={p.id}>
               {s.personName(p.id)}
             </option>
-          ))}
-        </select>
-        <label className="app-check">
-          <input
-            type="checkbox"
-            checked={f.overdue}
-            onChange={(e) => setF({ ...f, overdue: e.target.checked })}
-          />
-          {s.text("المتأخر فقط", "Overdue only")}
-        </label>
+          ))}</MarketingSelect>
+        <div className="app-check">
+          <MarketingTick label={<>{s.text("المتأخر فقط", "Overdue only")}</>} checked={f.overdue} onChange={(e) => setF({ ...f, overdue: e.target.checked })} />
+
+        </div>
       </div>
       {waiting.length > 0 && (
         <div className="app-notice">
@@ -671,7 +631,7 @@ export function MarketingStudioSettings({ adsApi }: { adsApi?: PaidAdsApi }) {
     <>
       <div className="app-section-head">
         <div>
-          <h2>{s.text("إعدادات التسويق", "Marketing settings")}</h2>
+          <MarketingPageTitle>{s.text("إعدادات التسويق", "Marketing settings")}</MarketingPageTitle>
           <p>
             {s.text(
               "إعدادات الإعلانات والفريق والربط والكاتب، في مكان واحد.",
@@ -681,11 +641,7 @@ export function MarketingStudioSettings({ adsApi }: { adsApi?: PaidAdsApi }) {
         </div>
       </div>
       {views.length > 0 ? (
-        <nav className="sec-nav" aria-label={s.text("أقسام الإعدادات", "Settings sections")}>
-          {views.map(([key, label]) => (
-            <button key={key} className={view === key ? "on" : ""} onClick={() => setParams({ tab: key }, { replace: true })}>{label}</button>
-          ))}
-        </nav>
+        <Tabs label={s.text('أقسام الإعدادات', 'Settings sections')} selectedKey={view ?? ''} onChange={(key) => setParams({ tab: key }, { replace: true })} items={views.map(([key, label]) => ({ key, label, content: null }))} />
       ) : (
         <StudioEmpty title={s.text("لا إعدادات لدورك", "No settings for your role")} description={s.text("يديرها مسؤولو المساحة.", "The workspace's admins manage these.")} />
       )}
@@ -696,19 +652,19 @@ export function MarketingStudioSettings({ adsApi }: { adsApi?: PaidAdsApi }) {
             <div className="app-section-head">
               <h3>{s.text("قوالب الحملات", "Campaign presets")}</h3>
               {canManageCampaigns && (
-                <button className="app-btn" onClick={() => setEditing(null)}>
+                <MarketingButton className="app-btn" onClick={() => setEditing(null)}>
                   <Plus size={14} />
                   {s.text("قالب جديد", "New preset")}
-                </button>
+                </MarketingButton>
               )}
             </div>
             {s.data.presets.map((p) => (
               <div className="app-card-footer" key={p.id}>
                 <span>{s.ar ? p.name_ar : p.name_en}</span>
                 {canManageCampaigns && (
-                  <button className="app-btn" onClick={() => setEditing(p)}>
+                  <MarketingButton className="app-btn" onClick={() => setEditing(p)}>
                     {s.text("تعديل", "Edit")}
-                  </button>
+                  </MarketingButton>
                 )}
               </div>
             ))}

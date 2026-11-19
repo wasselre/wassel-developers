@@ -1,4 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { MarketingPageTitle } from '../StandardControls';
+import { useMarketingApi, useMarketingRead, MarketingReadFeedback } from '../MarketingFeedback';
+import { MarketingSelect } from '../StandardControls';
+import { MarketingButton } from '../StandardControls';
+import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronDown, LayoutGrid, RefreshCw, Settings2 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
@@ -8,13 +12,13 @@ import { paidAdsApi } from '@/lib/paidAds/client';
 import { supabaseCostReportApi, CostReportApiContext, type CostReportApi } from '@/lib/campaignResults/client';
 import { loadMetaConnection } from '@/lib/metaConnection/client';
 import type { MetaConnectionStatus } from '@/lib/metaConnection/types';
-import { loadMarketing, marketingAction, type WorkspaceData } from '@/lib/marketingOS/app';
-import { loadInstagram, type InstagramConnection } from '@/lib/marketingOS/instagram';
+import { loadMarketing, marketingAction } from '@/lib/marketingOS/app';
+import { loadInstagram } from '@/lib/marketingOS/instagram';
 import { WorkspaceSectionBar } from '@/components/layout/WorkspaceFrame';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import type { MyAccess } from '@/lib/access/types';
-import { Studio, ErrorNotice, type StudioShellApi } from '../StudioWorkspace';
+import { Studio, type StudioShellApi } from '../StudioWorkspace';
 import { settingsVisible } from '../sections';
 import { liveWorkspaceApi, type Freshness, type WorkspaceApi } from './api';
 import { Workspace } from './context';
@@ -31,18 +35,21 @@ const liveShell: StudioShellApi = { instagram: loadInstagram, marketing: loadMar
  * the shared workspace section bar, one project filter, and the data every page shares. The pages
  * inside read the same Studio context as before, so nothing they do changes.
  */
-export default function MarketingShell({ shell = liveShell, api = liveWorkspaceApi, costReport = supabaseCostReportApi, metaConnection = loadMetaConnection }: {
+function MarketingShellForActor({ shell = liveShell, api = liveWorkspaceApi, costReport = supabaseCostReportApi, metaConnection = loadMetaConnection }: {
   shell?: StudioShellApi; api?: WorkspaceApi; costReport?: CostReportApi; metaConnection?: () => Promise<MetaConnectionStatus>;
 }) {
+  shell = useMarketingApi(shell);
+  api = useMarketingApi(api);
   const ar = useAppStore((s) => s.language) === 'ar';
   const userId = useAppStore((s) => s.currentUserId);
   const location = useLocation();
   const navigate = useNavigate();
   const narrow = useNarrowScreen();
-  const [data, setData] = useState<WorkspaceData | null>(null);
-  const [instagram, setInstagram] = useState<InstagramConnection>({ ready: false, connected: false, handle: '' });
+  const loaded = useMarketingRead(async () => ({ instagram: await shell.instagram(), data: await shell.marketing() }));
+  const data = loaded.data?.data ?? null;
+  const instagram = loaded.data?.instagram ?? { ready: false, connected: false, handle: '' };
+  const operation = useRef(false);
   const [currency, setCurrency] = useState(DEFAULT_AD_SETTINGS.currency);
-  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [freshness, setFreshness] = useState<Record<string, Freshness>>({});
@@ -69,29 +76,27 @@ export default function MarketingShell({ shell = liveShell, api = liveWorkspaceA
   }, [api]);
 
   async function reload() {
-    setInstagram(await shell.instagram());
-    setData(await shell.marketing());
-    setError(null);
+    const ok = await loaded.reload();
     await refreshFreshness();
+    if (!ok) throw new Error('marketing_read_refused');
   }
   useEffect(() => {
     let active = true;
     shell.currency().then((c) => { if (active) setCurrency(c); }).catch((e) => console.error('[marketing] paid ad settings', e));
-    shell.instagram().then((connection) => { if (active) setInstagram(connection); return shell.marketing(); })
-      .then((d) => { if (active) { setData(d); setError(null); } })
-      .catch((e) => { if (active) setError(e instanceof Error ? e.message : String(e)); });
     void refreshFreshness();
     return () => { active = false; };
   }, [shell, refreshFreshness]);
 
   async function act<T = { id?: string }>(action: string, payload: Record<string, unknown>) {
+    if (operation.current) throw new Error('marketing_action_pending');
+    operation.current = true;
     setBusy(true);
     try {
       const result = await shell.action<T>(action, payload);
-      await reload();
+      await reload().catch(() => {});
       return result;
     } finally {
-      setBusy(false);
+      operation.current = false; setBusy(false);
     }
   }
   const href = (path: string) => (project && !/[?&]project=/.test(path) ? `${path}${path.includes('?') ? '&' : '?'}project=${project}` : path);
@@ -133,21 +138,18 @@ export default function MarketingShell({ shell = liveShell, api = liveWorkspaceA
         )}
         <div className="mw-bar-actions">
           {data && data.projects.length > 0 && !rulesRoute && (
-            <label className="mw-project">
-              <span>{text('المشروع', 'Project')}</span>
-              <select value={project} onChange={(e) => setProject(e.target.value)}>
-                <option value="">{text('كل المشاريع', 'All projects')}</option>
-                {data.projects.map((p) => <option value={p.id} key={p.id}>{p.project_name}</option>)}
-              </select>
-            </label>
+            <div className="mw-project">
+
+              <MarketingSelect label={<><span>{text('المشروع', 'Project')}</span></>} value={project} onChange={(e) => setProject(e.target.value)}><option value="">{text('كل المشاريع', 'All projects')}</option>{data.projects.map((p) => <option value={p.id} key={p.id}>{p.project_name}</option>)}</MarketingSelect>
+            </div>
           )}
-          <button className="app-btn icon" disabled={refreshing} aria-label={text('تحديث', 'Refresh')} title={text('تحديث', 'Refresh')}
+          <MarketingButton className="app-btn icon" disabled={refreshing} aria-label={text('تحديث', 'Refresh')} title={text('تحديث', 'Refresh')}
             onClick={async () => {
               setRefreshing(true);
-              try { await reload(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setRefreshing(false); }
+              try { await reload(); } catch { /* loaded keeps a truthful read failure with its awaited retry. */ } finally { setRefreshing(false); }
             }}>
             <RefreshCw size={17} className={refreshing ? 'app-spin' : ''} aria-hidden />
-          </button>
+          </MarketingButton>
           {(!accessReady || settingsVisible(me)) && (
             <Link className="app-btn icon" to={href('/m/settings')} aria-label={text('إعدادات التسويق', 'Marketing settings')} title={text('إعدادات التسويق', 'Marketing settings')}>
               <Settings2 size={18} aria-hidden />
@@ -163,10 +165,9 @@ export default function MarketingShell({ shell = liveShell, api = liveWorkspaceA
             tabs={links.map((l) => ({ key: l.to, label: text(l.ar, l.en), href: href(l.to) }))} />
         </div>
       )}
-      <ErrorNotice error={error ? text('تعذّر تحميل مساحة التسويق. اضغط تحديث للمحاولة مرة أخرى.', 'The marketing workspace did not load. Press Refresh to try again.') : null} />
-      {!data && !error ? (
-        <div className="app-loading" role="status">{text('جارٍ تحميل مساحة التسويق…', 'Loading the marketing workspace…')}</div>
-      ) : !data ? null : (
+      {!data && <MarketingPageTitle>{text('التسويق', 'Marketing')}</MarketingPageTitle>}
+      <MarketingReadFeedback reads={[loaded]} />
+      {!data ? null : (
         <Studio.Provider value={{
           instagram, currency, data, ar, userId, project, setProject, reload, act, busy, text, href,
           projectName: (id) => data.projects.find((p) => p.id === id)?.project_name ?? text('مشروع غير متاح', 'Project unavailable'),
@@ -176,7 +177,7 @@ export default function MarketingShell({ shell = liveShell, api = liveWorkspaceA
         }}>
           <CostReportApiContext.Provider value={costReport}>
             <Workspace.Provider value={shared}>
-              <Outlet />
+              <fieldset className="marketing-form-fields" disabled={busy}><Outlet /></fieldset>
             </Workspace.Provider>
           </CostReportApiContext.Provider>
         </Studio.Provider>
@@ -241,4 +242,9 @@ function SectionPicker({ tabs, open, openLink, me, accessReady, text, href }: {
       </Overlay>
     </div>
   );
+}
+
+export default function MarketingShell(props: Parameters<typeof MarketingShellForActor>[0]) {
+  const actor = useAppStore((state) => state.authUid);
+  return <MarketingShellForActor key={actor ?? 'signed-out'} {...props} />;
 }

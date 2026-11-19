@@ -1,0 +1,144 @@
+.marketing-field-support {
+  display: grid;
+  min-width: 0;
+  gap: var(--standard-space-8);
+}
+.marketing-field-support > p {
+  margin: 0;
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  line-height: var(--standard-line-interface);
+  overflow-wrap: anywhere;
+}
+.marketing-field-support > .marketing-field-support__error {
+  color: var(--standard-danger);
+}
+
+.marketing-standard-field {
+  min-width: 0;
+}
+.marketing-standard-field.full {
+  grid-column: 1 / -1;
+}
+.marketing-standard-field__label {
+  display: block;
+  margin-block-end: var(--standard-space-8);
+  color: var(--standard-earth);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-medium);
+  line-height: var(--standard-line-interface);
+}
+.marketing-modal-content {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.marketing-modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: end;
+  gap: var(--standard-space-12);
+}
+@media (max-width: 767px) {
+  .marketing-modal-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .marketing-modal-actions > .standard-button-wrap,
+  .marketing-modal-actions .standard-button {
+    width: 100%;
+  }
+  .marketing-modal-actions .standard-button--main {
+    min-height: 48px;
+  }
+}
+
+.app-marketing .standard-page-top {
+  min-width: 0;
+  margin: 0;
+}
+.app-marketing .standard-page-top h1 {
+  color: var(--standard-shade);
+  font-size: var(--standard-text-28);
+  font-weight: var(--standard-weight-bold);
+  line-height: var(--standard-line-interface);
+  letter-spacing: normal;
+}
+@media (max-width: 767px) {
+  .app-marketing .standard-page-top h1 {
+    font-size: var(--standard-text-24);
+  }
+}
+
+.marketing-standard-tick .standard-tick__copy > span {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+.app-marketing .app-check:has(> .standard-tick) {
+  display: block;
+}
+.app-marketing .app-btn,
+.app-marketing a[href] {
+  min-height: var(--standard-tap-computer);
+}
+.app-marketing a.app-btn,
+.app-marketing a.app-back,
+.app-marketing a.app-project,
+.app-marketing .mw-journey-name {
+  display: inline-flex;
+  align-items: center;
+}
+@media (max-width: 767px) {
+  .app-marketing .app-btn,
+  .app-marketing a[href] {
+    min-height: var(--standard-tap-phone);
+  }
+}
+/* Inline navigation keeps a real hit box without changing block-card layout. */
+.app-marketing .mw-readiness li > a,
+.app-marketing .mw-checklist li > a,
+.app-marketing .mw-page th > a,
+.app-marketing .app-notice > a { display: inline-flex; align-items: center; }
+.app-marketing .app-sidebar-note > a { display: inline-flex; align-items: center; }
+
+.app-marketing .mw-health-start li > a { display: inline-flex; align-items: center; }
+.app-marketing .mw-page th > a { display: inline-flex; align-items: center; }
+.app-marketing .standard-tabs { min-width: 0; }
+.app-marketing .standard-tabs__tab { min-height: var(--standard-tap-computer); }
+@media (max-width: 767px) { .app-marketing .standard-tabs__tab { min-height: var(--standard-tap-phone); } }
+
+.app-marketing .mw-start li > a { display: inline-flex; align-items: center; }
+
+/* The phone plan is an agenda. Any day remains available in the Note date picker. */
+@media (max-width: 767px) {
+  .app-marketing .mw-cal { display: none; }
+  .app-marketing .mw-agenda { display: flex; }
+}
+.app-marketing .app-panel-title, .app-marketing h4 { font-size: var(--standard-text-20); font-weight: var(--standard-weight-bold); }
+.app-marketing .sec-rules, .app-marketing .sec-stages, .app-marketing .sec-posts p { font-size: var(--standard-text-18); line-height: var(--standard-line-paragraph); }
+.app-marketing .sec-posts p { white-space: pre-wrap; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.marketing-savebar { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: var(--standard-space-12); margin-block: var(--standard-space-16); }
+.app-marketing .app-section-head p, .app-marketing .mw-section-head p { font-size: var(--standard-text-18); line-height: var(--standard-line-paragraph); }
+.app-marketing .standard-frame__phone-action .standard-button { min-height: 48px; }
+
+.marketing-form-fields { margin: 0; padding: 0; border: 0; min-width: 0; }
+.app-marketing .sec-pair > .standard-field { flex: 1; min-width: 0; }
+
+.marketing-batch-day-picker { display: none; }
+.marketing-batch-plan p, .marketing-batch-plan .app-muted { font-size: var(--standard-text-16); line-height: var(--standard-line-interface); }
+.marketing-batch-plan .text-\[11px\], .marketing-batch-plan .text-xs { font-size: var(--standard-text-14); }
+@media (max-width: 767px) {
+  .marketing-batch-calendar { display: none; }
+  .marketing-batch-day-picker { display: block; }
+  .marketing-batch-plan .flex { flex-wrap: wrap; }
+}
+
+/* Placement and required-size information is app chrome, outside customer artwork. */
+.marketing-post-spec { min-width: 0; }
+.marketing-post-spec span, .marketing-post-spec p, .marketing-post-spec div { font-size: var(--standard-text-14); color: var(--standard-earth); line-height: var(--standard-line-interface); }
+.marketing-post-spec .standard-choice-buttons__choice { color: var(--standard-shade); }
+.marketing-post-spec .standard-tick span { font-size: var(--standard-text-16); color: var(--standard-shade); }

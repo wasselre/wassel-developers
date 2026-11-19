@@ -1,3 +1,4 @@
+import { cleanDesignSettings } from '@/lib/studioDesigner/core';
 import { SpendingProtection } from '../pages/Marketing/paidAds/SpendingProtection';
 import { activationFixture } from '../pages/Marketing/paidAds/activationFixture';
 import { setPreviewService } from '@/lib/services';
@@ -32,7 +33,7 @@ import MarketingShell from '../pages/Marketing/workspace/MarketingShell';
 import type { WorkspaceApi } from '../pages/Marketing/workspace/api';
 import type { CostReportApi } from '@/lib/campaignResults/client';
 import type { MetaConnectionStatus } from '@/lib/metaConnection/types';
-import { DesignerApiProvider, type DesignProfileRow, type DesignRow, type DesignerApi } from '@/lib/studioDesigner/client';
+import { DesignerApiProvider, type DesignProfileVersion, type DesignProfileRow, type DesignRow, type DesignerApi } from '@/lib/studioDesigner/client';
 
 // A DEV-only exercise of the real marketing pages. Synthetic data; no requests.
 if (!import.meta.env.DEV) throw Error('This fixture is development-only.');
@@ -216,9 +217,16 @@ const writer: WriterApi = {
         run = { ...run!, status: 'reading', stage: 'describe', progress: { posts: posts.length, described: 0 } };
         later(() => { run = { ...run!, status: 'types_ready', stage: 'done', progress: { posts: posts.length, described: posts.length, types: 2 } }; });
       } else if (action === 'type_update') Object.assign(types.find((t) => t.id === p.type_id)!, { selected: p.selected });
+      else if (action === 'profile_save') {
+        const profile = profiles.find((row) => row.id === p.profile_id); if (!profile) throw new Error('SIMULATED missing profile');
+        const previous = versions.find((row) => row.profile_id === profile.id && row.version === profile.current_version); if (!previous) throw new Error('SIMULATED missing profile version');
+        const version = profile.current_version + 1, spec = cleanProfileSpec(p.spec);
+        versions.push({ ...structuredClone(previous), version, spec, samples_status: 'queued', samples: [] });
+        Object.assign(profile, { current_version: version, name_ar: spec.name_ar, name_en: spec.name_en, sample_project_id: p.sample_project_id ?? profile.sample_project_id, updated_at: new Date().toISOString() });
+      }
       else if (action === 'profile_approve') Object.assign(profiles.find((x) => x.id === p.profile_id)!, { status: 'approved', approved_version: 1 });
       else if (action === 'profile_lifecycle') Object.assign(profiles.find((x) => x.id === p.profile_id)!, { status: p.op === 'archive' ? 'archived' : 'approved' });
-      else if (action === 'writer_switch') Object.assign(setup, p.is_enabled === undefined ? p : { enabled: p.is_enabled });
+      else if (action === 'writer_switch') { if (typeof p.is_enabled === 'boolean') setup.enabled = p.is_enabled; if (typeof p.writer_model === 'string') setup.writer_model = p.writer_model; if (typeof p.reader_model === 'string') setup.reader_model = p.reader_model; }
       else if (action === 'default_profile') setup.default_profile_id = String(p.profile_id);
       return {};
     })();
@@ -236,17 +244,27 @@ const designs: DesignRow[] = [
   { id: uuid(110), card_id: uuid(80), project_id: PROJECT, profile_id: uuid(100), profile_version: 1, purpose: 'paid', formats: ['4x5'], step: 'review', words: { headline: 'بيتك يبدأ هنا', sub: '', benefits: [], caption: '' }, renders: [], attention: null, content_id: null, approved_at: null, created_at: now, updated_at: now },
   { id: uuid(111), card_id: uuid(80), project_id: PROJECT2, profile_id: uuid(100), profile_version: 1, purpose: 'organic', formats: ['9x16'], step: 'approved', words: { headline: 'موقع هادئ', sub: '', benefits: [], caption: '' }, renders: [], attention: null, content_id: null, approved_at: now, created_at: now, updated_at: now },
 ];
+const designVersions: DesignProfileVersion[] = designProfiles.map((profile) => ({ profile_id: profile.id, version: 1, settings: cleanDesignSettings({}), directions: { words: { ar: 'تعليمات تجريبية للكلام.', en: 'TEST word directions.' } }, summary_ar: 'نسخة تصميم تجريبية', summary_en: 'TEST design version', source: 'human', built_from: {}, samples: [], samples_status: 'done', samples_error: null, created_at: now }));
+const designSetup = { enabled: true, picture_edits_enabled: false, brand_named: true, logo_set: true, colors: 1, examples: 0, approved_words: 1, approved_profiles: 1 };
 const designer: DesignerApi = {
-  setup: async () => ({ enabled: true, picture_edits_enabled: false, brand_named: true, logo_set: true, colors: 1, examples: 0, approved_words: 1, approved_profiles: 1 }),
+  setup: async () => structuredClone(designSetup),
   examples: async () => [],
   latestRun: async () => null,
   types: async () => [],
   profiles: async () => structuredClone(designProfiles),
-  profile: async (id) => { const profile = designProfiles.find((p) => p.id === id); return profile ? { profile: structuredClone(profile), versions: [] } : null; },
-  currentVersions: async () => [],
+  profile: async (id) => { const profile = designProfiles.find((p) => p.id === id); return profile ? structuredClone({ profile, versions: designVersions.filter((row) => row.profile_id === profile.id) }) : null; },
+  currentVersions: async (profiles) => structuredClone(designVersions.filter((row) => profiles.some((profile) => profile.id === row.profile_id && profile.current_version === row.version))),
   designs: async () => structuredClone(designs),
   design: async (id) => structuredClone(designs.find((d) => d.id === id) ?? null),
-  act: (async () => ({})) as DesignerApi['act'],
+  act: (async (action: string, payload: Record<string, unknown> = {}) => { if (action === 'designer_plan') return { in_plan: true }; if (action === 'designer_switch') { if (typeof payload.is_enabled === 'boolean') designSetup.enabled = payload.is_enabled; if (typeof payload.picture_edits_enabled === 'boolean') designSetup.picture_edits_enabled = payload.picture_edits_enabled; }
+    if (action === 'design_profile_lifecycle') { const row = designProfiles.find((item) => item.id === payload.profile_id); if (!row) throw new Error('SIMULATED missing design profile'); if (payload.op === 'archive') row.status = 'archived'; else if (payload.op === 'restore') row.status = row.approved_version ? 'approved' : 'draft'; else row.status = 'building'; row.updated_at = new Date().toISOString(); changed(); }
+    if (action === 'design_profile_save') {
+      const profile = designProfiles.find((row) => row.id === payload.profile_id); if (!profile || payload.expected_version !== profile.current_version) throw new Error('SIMULATED version conflict');
+      const previous = designVersions.find((row) => row.profile_id === profile.id && row.version === profile.current_version); if (!previous) throw new Error('SIMULATED missing design version');
+      profile.current_version++; designVersions.push({ ...structuredClone(previous), version: profile.current_version, settings: cleanDesignSettings(payload.settings), samples: [], samples_status: 'queued' });
+      profile.updated_at = new Date().toISOString(); changed();
+    }
+    return {}; }) as DesignerApi['act'],
   urls: async () => ({}),
   subscribe: (_tables, f) => { listeners.add(f); return () => listeners.delete(f); },
 };
@@ -315,4 +333,17 @@ useAppStore.setState({
   profiles: [{ id: 'preview', is_admin: false, page_access: {} }] as unknown as ReturnType<typeof useAppStore.getState>['profiles'],
 });
 useAccessStore.setState({ me: ROLES.owner!, status: 'ready' });
-createRoot(document.getElementById('root')!).render(<Preview />);
+if (!document.documentElement.hasAttribute('data-marketing-controls')) createRoot(document.getElementById('root')!).render(<Preview />);
+
+/** Additive DEV-only reuse for the isolated controls acceptance page; default preview behavior is unchanged. */
+export const marketingStudioFixture = {
+  shell, writer, designer, roles: ROLES,
+  snapshot: () => structuredClone({ data, cards, profiles, versions, posts, types, run, brand, setup, designSetup, designVersions, designProfiles, designs }),
+  restore: (saved: ReturnType<typeof studioFixtureSnapshot>) => {
+    Object.assign(data, saved.data); cards.splice(0, cards.length, ...saved.cards); profiles.splice(0, profiles.length, ...saved.profiles);
+    versions.splice(0, versions.length, ...saved.versions); posts.splice(0, posts.length, ...saved.posts); types.splice(0, types.length, ...saved.types);
+    run = saved.run; brand = saved.brand; Object.assign(setup, saved.setup); if (saved.designSetup) Object.assign(designSetup, saved.designSetup);
+    if (saved.designVersions) designVersions.splice(0, designVersions.length, ...saved.designVersions); designProfiles.splice(0, designProfiles.length, ...saved.designProfiles); designs.splice(0, designs.length, ...saved.designs);
+  },
+};
+function studioFixtureSnapshot() { return marketingStudioFixture.snapshot(); }

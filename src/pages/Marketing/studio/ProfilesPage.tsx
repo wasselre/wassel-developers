@@ -1,15 +1,24 @@
-import { useEffect, useMemo, useState } from "react";
+import { useOptionalUndo } from '@/components/ui/standard/UndoProvider';
+import { MarketingSaveBar } from '../StandardControls';
+import { useMarketingAction as useAct } from '../MarketingFeedback';
+import { MultiSelectField } from '@/components/ui/standard/SelectField';
+import { useMarketingDraft, useMarketingFence, marketingFailure } from '../MarketingFeedback';
+import { useMarketingWriterApi as useWriterApi, MarketingReadFeedback } from '../MarketingFeedback';
+import { MarketingSelect } from '../StandardControls';
+import { MarketingButton } from '../StandardControls';
+import { MarketingPageTitle } from '../StandardControls';
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { AlertCircle, ArrowLeft, ArrowRight, Plus, X } from "lucide-react";
 import { useHas } from "@/lib/access/useAccess";
-import { useWriterApi, useWriterLive, writerAttentionText, type ProfileRow, type ProfileStatus, type ProfileVersion } from "@/lib/studioWriter/client";
+import { useWriterLive, writerAttentionText, type ProfileRow, type ProfileStatus, type ProfileVersion } from "@/lib/studioWriter/client";
 import {
   POST_GOALS, WRITER_RULES, cleanProfileSpec, fillCompany, profilePiecesToLines, profileProblems,
   type ProfilePiece, type ProfileSample, type ProfileSpec,
 } from "@/lib/studioWriter/core";
-import { ErrorNotice, Status, StudioEmpty, useStudio } from "../StudioWorkspace";
+import { Status, StudioEmpty, useStudio } from "../StudioWorkspace";
 import { Field } from "../StudioForms";
-import { PROFILES, StudioFilters, WriterViews, useAct, useLoad } from "./common";
+import { PROFILES, StudioFilters, WriterViews, useLoad } from "./common";
 
 const STATUS: Record<ProfileStatus, { ar: string; en: string; tone: string }> = {
   building: { ar: "يُبنى الآن", en: "Being drafted", tone: "purple" },
@@ -46,13 +55,13 @@ export function ProfilesPage() {
     <>
       <div className="app-section-head">
         <div>
-          <h2>{s.text("ملفات الكتابة", "Writing profiles")}</h2>
+          <MarketingPageTitle>{s.text("ملفات الكتابة", "Writing profiles")}</MarketingPageTitle>
           <p>{s.text("الملف طريقة كتابة واحدة. لا يكتب ملف بطاقة حتى يعتمده شخص.", "A profile is one way of writing. It writes no card until a person approves it.")}</p>
         </div>
         {canMake && <Link className="app-btn primary" to="/m/studio/learn"><Plus size={17} />{s.text("تعلّم من منشوراتنا", "Learn from our posts")}</Link>}
       </div>
       <WriterViews />
-      <ErrorNotice error={profiles.error} />
+      <MarketingReadFeedback reads={[profiles, versions]} />
       {/* No status row over an empty list, as on the cards. */}
       {list.length > 0 && (
         <StudioFilters label={s.text("حالة الملفات", "The profiles' status")} on={on} onChange={setAsked} noun={PROFILES}
@@ -97,40 +106,48 @@ export function ProfilePage() {
   useWriterLive(["mos_writing_profiles", "mos_writing_profile_versions"], () => void q.reload());
   const canMake = useHas("marketing", "studio.make");
   const canApprove = useHas("marketing", "studio.approve");
-  const { busy, run } = useAct();
-  const [project, setProject] = useState("");
-  const [draft, setDraft] = useState<ProfileSpec | null>(null);
+  const { busy, run, bind, feedback, notice, resultFor } = useAct();
+  const undo = useOptionalUndo(), fence = useMarketingFence();
+  const currentPermission = useRef(canMake); currentPermission.current = canMake;
   const profile = q.data?.profile;
   const current = q.data?.versions.find((v) => v.version === profile?.current_version) ?? null;
-  // Only a change to the stored profile resets the form: a live event for anything else must not lose an edit.
-  const stored = current ? JSON.stringify(current.spec) : "";
-  useEffect(() => { setDraft(stored ? cleanProfileSpec(JSON.parse(stored)) : null); }, [stored]);
-  useEffect(() => { setProject(profile?.sample_project_id ?? ""); }, [profile?.sample_project_id]);
+  const stored = current ? JSON.stringify(current.spec) : '';
+  const version = `${profileId}:${profile?.current_version ?? ''}`;
+  const [draft, setDraft, clearDraft] = useMarketingDraft<ProfileSpec | null>(`writing-profile:${profileId}`, current ? cleanProfileSpec(current.spec) : null, {
+    ready: Boolean(current), canEdit: canMake && profile?.status !== 'building', version, clean: (value) => cleanProfileSpec(value),
+  });
+  const [project, setProject, clearProject] = useMarketingDraft(`writing-profile-project:${profileId}`, profile?.sample_project_id ?? '', {
+    ready: Boolean(profile), canEdit: canMake, version, clean: (value) => typeof value === 'string' && s.data.projects.some((project) => project.id === value) ? value : '',
+  });
+  const [acknowledged, setAcknowledged] = useState<string | null>(null);
+  useEffect(() => { setAcknowledged(null); }, [stored]);
   const problems = useMemo(() => (draft ? profileProblems(draft) : []), [draft]);
-  const dirty = Boolean(draft && stored && JSON.stringify(draft) !== JSON.stringify(cleanProfileSpec(JSON.parse(stored))));
+  const dirty = Boolean(draft && stored && JSON.stringify(draft) !== (acknowledged ?? JSON.stringify(cleanProfileSpec(JSON.parse(stored)))));
   const live = current?.samples_status === "queued" || current?.samples_status === "running" || profile?.status === "building";
   const company = brand.data?.name_ar || brand.data?.name_en || s.text("الشركة", "the company");
   return (
-    <>
+    <>{feedback}{notice}
+      {!profile && <MarketingPageTitle>{s.text('ملف كتابة', 'Writing profile')}</MarketingPageTitle>}
       <Link className="app-back" to="/m/studio/profiles">
         {s.ar ? <ArrowRight size={14} /> : <ArrowLeft size={14} />} {s.text("كل الملفات", "All profiles")}
       </Link>
-      <ErrorNotice error={q.error} />
+      <MarketingReadFeedback reads={[q, brand]} />
       {profile && (
         <>
           <div className="app-section-head">
             <div>
               <span className="app-eyebrow">{profile.profile_no} · v{profile.current_version}{profile.approved_version ? ` · ${s.text("المعتمدة", "approved")} v${profile.approved_version}` : ""}</span>
-              <h2>{s.ar ? profile.name_ar : profile.name_en}</h2>
+              <MarketingPageTitle>{s.ar ? profile.name_ar : profile.name_en}</MarketingPageTitle>
               <div style={{ marginTop: 8 }}><Status tone={STATUS[profile.status].tone}>{s.ar ? STATUS[profile.status].ar : STATUS[profile.status].en}</Status></div>
             </div>
             <div className="app-actions">
               {canApprove && (profile.status === "draft" || (profile.status === "approved" && profile.approved_version !== profile.current_version)) && (
-                <button className="app-btn primary" disabled={busy || dirty || live || problems.length > 0} onClick={() => void run(async () => { await api.act("profile_approve", { profile_id: profile.id }); await q.reload(); }, s.text("اعتُمد الملف.", "Profile approved."))}>{s.text("اعتماد", "Approve")}</button>
+                <MarketingButton className="app-btn primary" disabled={busy || dirty || live || problems.length > 0} onClick={bind("studio/ProfilesPage.tsx:8559", async () => { await api.act("profile_approve", { profile_id: profile.id }); await q.reload(); }, s.text("اعتُمد الملف.", "Profile approved."), Boolean(busy || dirty || live || problems.length > 0))} busy={Boolean(busy)}>{s.text("اعتماد", "Approve")}</MarketingButton>
               )}
-              {canMake && profile.status === "failed" && !profile.current_version && <button className="app-btn" disabled={busy} onClick={() => void run(async () => { await api.act("profile_lifecycle", { profile_id: profile.id, op: "retry" }); await q.reload(); })}>{s.text("أعد المحاولة", "Try again")}</button>}
-              {canMake && profile.status !== "archived" && profile.status !== "building" && <button className="app-btn" disabled={busy} onClick={() => void run(async () => { await api.act("profile_lifecycle", { profile_id: profile.id, op: "archive" }); await q.reload(); })}>{s.text("أرشفة", "Archive")}</button>}
-              {canMake && profile.status === "archived" && <button className="app-btn" disabled={busy} onClick={() => void run(async () => { await api.act("profile_lifecycle", { profile_id: profile.id, op: "restore" }); await q.reload(); })}>{s.text("استعادة", "Restore")}</button>}
+              {canMake && profile.status === "failed" && !profile.current_version && <MarketingButton className="app-btn" disabled={busy} onClick={bind("studio/ProfilesPage.tsx:8951", async () => { await api.act("profile_lifecycle", { profile_id: profile.id, op: "retry" }); await q.reload(); }, undefined, Boolean(busy))} busy={Boolean(busy)}>{s.text("أعد المحاولة", "Try again")}</MarketingButton>}
+              {canMake && profile.status !== "archived" && profile.status !== "building" && <MarketingButton className="app-btn" disabled={busy} onClick={bind("studio/ProfilesPage.tsx:9311", async () => { await api.act("profile_lifecycle", { profile_id: profile.id, op: "archive" });
+                undo?.show({ message: s.text('أُرشف ملف الكتابة.', 'Writing profile archived.'), duration: 5000, undo: async () => { if (!fence.current() || !currentPermission.current) throw new Error(marketingFailure(s.ar, true)); if (!await run(async () => { const latest = await api.profile(profile.id); if (latest?.profile.status !== 'archived' || !currentPermission.current) throw new Error('profile_changed'); await api.act('profile_lifecycle', { profile_id: profile.id, op: 'restore' }); await q.reload(); })) throw new Error('profile_restore_refused'); } }); await q.reload(); }, undefined, Boolean(busy))} busy={Boolean(busy)}>{s.text("أرشفة", "Archive")}</MarketingButton>}
+              {canMake && profile.status === "archived" && <MarketingButton className="app-btn" disabled={busy} onClick={bind("studio/ProfilesPage.tsx:9631", async () => { await api.act("profile_lifecycle", { profile_id: profile.id, op: "restore" }); await q.reload(); }, undefined, Boolean(busy))} busy={Boolean(busy)}>{s.text("استعادة", "Restore")}</MarketingButton>}
             </div>
           </div>
           {profile.error && <div className="app-notice danger" role="alert"><AlertCircle size={17} /><span>{writerAttentionText(profile.error, s.ar)}</span></div>}
@@ -150,22 +167,19 @@ export function ProfilePage() {
                 : <p className="app-muted">{s.text("لا عينات بعد. اختر مشروعاً واكتب ثلاث عينات قبل الاعتماد.", "No samples yet. Choose a project and write three samples before approving.")}</p>}
               {canMake && (
                 <div className="app-meta-row">
-                  <select aria-label={s.text("مشروع العينات", "Sample project")} value={project} onChange={(e) => setProject(e.target.value)}>
-                    <option value="">{s.text("اختر مشروعاً", "Choose a project")}</option>
-                    {s.data.projects.map((p) => <option key={p.id} value={p.id}>{p.project_name}</option>)}
-                  </select>
-                  <button className="app-btn" disabled={busy || !project || live} onClick={() => void run(async () => { await api.act("profile_samples", { profile_id: profile.id, project_id: project }); await q.reload(); })}>{s.text("اكتب العينات", "Write the samples")}</button>
+                  <MarketingSelect disabled={busy} label={s.text("مشروع العينات", "Sample project")} value={project} onChange={(e) => setProject(e.target.value)}><option value="">{s.text("اختر مشروعاً", "Choose a project")}</option>{s.data.projects.map((p) => <option key={p.id} value={p.id}>{p.project_name}</option>)}</MarketingSelect>
+                  <MarketingButton className="app-btn" disabled={busy || !project || live} onClick={bind("studio/ProfilesPage.tsx:11849", async () => { await api.act("profile_samples", { profile_id: profile.id, project_id: project }); await q.reload(); }, undefined, Boolean(busy || !project || live))} busy={Boolean(busy)}>{s.text("اكتب العينات", "Write the samples")}</MarketingButton>
                 </div>
               )}
             </section>
           )}
-          {draft && <Editor spec={draft} canEdit={canMake && profile.status !== "building"} onEdit={setDraft} />}
-          {canMake && dirty && draft && (
-            <div className="sec-savebar">
+          {draft && <Editor spec={draft} canEdit={canMake && !busy && profile.status !== "building"} onEdit={setDraft} />}
+          {canMake && (dirty || resultFor("studio/ProfilesPage.tsx:12819")) && draft && (
+            <MarketingSaveBar>
               {problems.length > 0 && <span className="pa-issue">{s.text("أكمل الاسم والتعليمات قبل الحفظ.", "Finish the name and the guides before saving.")}</span>}
-              <button className="app-btn" disabled={busy} onClick={() => current && setDraft(cleanProfileSpec(current.spec))}>{s.text("تراجع", "Discard")}</button>
-              <button className="app-btn primary" disabled={busy || problems.length > 0} onClick={() => void run(async () => { await api.act("profile_save", { profile_id: profile.id, spec: draft, sample_project_id: project || undefined }); await q.reload(); }, s.text("حُفظت نسخة جديدة.", "A new version was saved."))}>{s.text("حفظ نسخة جديدة", "Save a new version")}</button>
-            </div>
+              <MarketingButton className="app-btn" disabled={busy} onClick={() => { if (current) { clearDraft(cleanProfileSpec(current.spec)); clearProject(profile?.sample_project_id ?? ''); } }} busy={Boolean(busy)}>{s.text("تراجع", "Discard")}</MarketingButton>
+              <MarketingButton className="app-btn primary" disabled={busy || !dirty || problems.length > 0} result={resultFor("studio/ProfilesPage.tsx:12819")} onClick={bind("studio/ProfilesPage.tsx:12819", async () => { await api.act("profile_save", { profile_id: profile.id, spec: draft, sample_project_id: project || undefined }); clearDraft(draft); clearProject(project); setAcknowledged(JSON.stringify(draft)); await q.reload(); }, s.text("حُفظت نسخة جديدة.", "A new version was saved."), Boolean(busy || !dirty || problems.length > 0))} busy={Boolean(busy)}>{s.text("حفظ نسخة جديدة", "Save a new version")}</MarketingButton>
+            </MarketingSaveBar>
           )}
           <section className="app-card">
             <h3 className="app-panel-title">{s.text("قواعد يكتب بها كل ملف", "The rules every profile writes under")}</h3>
@@ -205,7 +219,6 @@ function Editor({ spec, canEdit, onEdit }: { spec: ProfileSpec; canEdit: boolean
   const setPiece = (i: number, patch: Partial<ProfilePiece>) => set({ design: { ...spec.design, pieces: spec.design.pieces.map((p, k) => (k === i ? { ...p, ...patch } : p)) } });
   const removePiece = (i: number) => set({ design: { ...spec.design, pieces: spec.design.pieces.filter((_, k) => k !== i) } });
   const addPiece = () => set({ design: { ...spec.design, pieces: [...spec.design.pieces, { key: `piece_${spec.design.pieces.length + 1}`, label_en: "New piece", what: "", count_min: 0, count_max: 1, words_max: 8, required: false, patterns: [] }] } });
-  const toggleGoal = (key: ProfileSpec["job"]["goals_suited"][number]) => set({ job: { ...spec.job, goals_suited: spec.job.goals_suited.includes(key) ? spec.job.goals_suited.filter((g) => g !== key) : [...spec.job.goals_suited, key] } });
   return (
     <section className="app-card">
       <h3 className="app-panel-title">{s.text("الملف", "The profile")}</h3>
@@ -214,11 +227,7 @@ function Editor({ spec, canEdit, onEdit }: { spec: ProfileSpec; canEdit: boolean
         <Field label={s.text("الاسم بالإنجليزية", "Name in English")}><input readOnly={!canEdit} dir="ltr" value={spec.name_en} onChange={(e) => set({ name_en: e.target.value })} /></Field>
         <Field full label={s.text("الوصف بالعربية", "Description in Arabic")}><textarea rows={2} readOnly={!canEdit} value={spec.description_ar} onChange={(e) => set({ description_ar: e.target.value })} /></Field>
         <Field full label={s.text("الوصف بالإنجليزية", "Description in English")}><textarea rows={2} readOnly={!canEdit} dir="ltr" value={spec.description_en} onChange={(e) => set({ description_en: e.target.value })} /></Field>
-        <Field full label={s.text("الأهداف التي يناسبها", "Goals it suits")}>
-          <div className="sec-pills" role="group">
-            {POST_GOALS.map((g) => <button key={g.key} type="button" disabled={!canEdit} className={spec.job.goals_suited.includes(g.key) ? "on" : ""} aria-pressed={spec.job.goals_suited.includes(g.key)} onClick={() => toggleGoal(g.key)}>{s.ar ? g.label_ar : g.label_en}</button>)}
-          </div>
-        </Field>
+        <div className="marketing-standard-field full"><MultiSelectField label={s.text('الأهداف التي يناسبها', 'Goals it suits')} value={spec.job.goals_suited} disabled={!canEdit} options={POST_GOALS.map((goal) => ({ value: goal.key, label: s.ar ? goal.label_ar : goal.label_en }))} onChange={(selected) => set({ job: { ...spec.job, goals_suited: selected as ProfileSpec['job']['goals_suited'] } })} /></div>
         <Field label={s.text("الدعوة الافتراضية", "Default call to action")}><input readOnly={!canEdit} maxLength={30} value={spec.job.default_cta} onChange={(e) => set({ job: { ...spec.job, default_cta: e.target.value } })} /></Field>
       </div>
       <h4>{s.text("قطع التصميم", "Pieces on the design")}</h4>
@@ -230,10 +239,10 @@ function Editor({ spec, canEdit, onEdit }: { spec: ProfileSpec; canEdit: boolean
             <Field label={s.text("كلمات في السطر", "Words per line")}><input readOnly={!canEdit} type="number" min={1} max={80} value={p.words_max} onChange={(e) => setPiece(i, { words_max: Number(e.target.value) })} /></Field>
             <Field full label={s.text("ماذا تفعل", "What it does")}><input readOnly={!canEdit} dir="ltr" value={p.what} onChange={(e) => setPiece(i, { what: e.target.value, what_ar: undefined })} /></Field>
           </div>
-          {canEdit && <button type="button" className="app-btn icon" aria-label={s.text("حذف القطعة", "Remove the piece")} onClick={() => removePiece(i)}><X size={15} /></button>}
+          {canEdit && <MarketingButton type="button" className="app-btn icon" aria-label={s.text("حذف القطعة", "Remove the piece")} onClick={() => removePiece(i)}><X size={15} /></MarketingButton>}
         </div>
       ))}
-      {canEdit && <button type="button" className="app-btn" onClick={addPiece}><Plus size={14} />{s.text("قطعة جديدة", "New piece")}</button>}
+      {canEdit && <MarketingButton type="button" className="app-btn" onClick={addPiece}><Plus size={14} />{s.text("قطعة جديدة", "New piece")}</MarketingButton>}
       <details className="sec-advanced">
         <summary>{s.text("تعليمات الكاتب كاملة (بالإنجليزية)", "The writer's full instructions")}</summary>
         {s.ar && spec.design.guide_ar && <p className="sec-example">{spec.design.guide_ar}</p>}

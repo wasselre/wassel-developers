@@ -1,0 +1,17 @@
+.standard-select-field {
+  display: grid;
+  min-width: 0;
+  gap: var(--standard-space-8);
+  font-family: var(--standard-font-family);
+}
+.standard-select-field__label {
+  display: block;
+  color: var(--standard-earth);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-medium);
+  line-height: var(--standard-line-interface);
+  overflow-wrap: anywhere;
+}
+.standard-select-field__selected { display: grid; gap: var(--standard-space-8); padding: 0; margin: var(--standard-space-8) 0 0; list-style: none; }
+.standard-select-field__selected > li { display: flex; align-items: center; justify-content: space-between; gap: var(--standard-space-12); padding: var(--standard-space-8) var(--standard-space-12); background: var(--standard-sand); border-radius: var(--standard-radius-12); color: var(--standard-shade); font: var(--standard-weight-medium) var(--standard-text-16)/var(--standard-line-interface) var(--standard-font-family); }
+.standard-select-field__selected > li > span { min-width: 0; overflow-wrap: anywhere; }

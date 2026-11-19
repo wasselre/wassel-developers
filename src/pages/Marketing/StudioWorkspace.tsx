@@ -1,8 +1,15 @@
+import { StatusChip } from '@/components/ui/standard/Chips';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { useMarketingApi, useMarketingRead, MarketingReadFeedback } from './MarketingFeedback';
+import { LoadingShapes } from '@/components/ui/standard/States';
+import { MarketingSelect } from './StandardControls';
+import { MarketingButton } from './StandardControls';
 import {
   createContext,
   useContext,
   useEffect,
   useState,
+  useRef,
   type ReactNode,
 } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
@@ -14,7 +21,6 @@ import {
   FolderOpen,
   RefreshCw,
   ArrowUpRight,
-  AlertCircle,
   Plus,
 } from "lucide-react";
 import { useAppStore } from "@/stores/appStore";
@@ -111,17 +117,17 @@ export function Status({
   children: ReactNode;
   tone?: string;
 }) {
-  return <span className={`app-status ${tone}`}>{children}</span>;
+  return <StatusChip tone={tone === 'danger' ? 'danger' : tone === 'success' || tone === 'good' ? 'success' : ['attention', 'warning', 'purple', 'harvest', 'info'].includes(tone) ? 'sand' : 'quiet'}>{children}</StatusChip>;
 }
 /** A currency as it reads beside a number. */
-export const currencyLabel = (currency: string, ar: boolean) => (ar && currency === "SAR" ? "ر.س" : currency);
+export const currencyLabel = (currency: string, ar: boolean) => (ar && currency === "SAR" ? "ريال" : currency);
 export function Money({ value }: { value: number | null | undefined }) {
   const { ar, currency } = useStudio();
   return (
     <>
-      {value == null
+      <bdi dir="ltr">{value == null
         ? "—"
-        : displayNumber(value, 0)}{" "}
+        : displayNumber(value, 0)}</bdi>{" "}
       {value == null ? "" : currencyLabel(currency, ar)}
     </>
   );
@@ -155,14 +161,12 @@ export function dateText(
     return "—";
   }
 }
-export function ErrorNotice({ error }: { error: string | null }) {
-  return error ? (
-    <div className="app-notice danger" role="alert">
-      <AlertCircle size={18} />
-      <span>{error}</span>
-    </div>
-  ) : null;
+export function ErrorNotice({ error, onRetry, onClose, attempt = 1 }: { error: string | null; onRetry?: () => void | Promise<void>; onClose?: () => void; attempt?: number }) {
+  const [dismissed, setDismissed] = useState(false);
+  useEffect(() => { setDismissed(false); }, [error, attempt]);
+  return error && !dismissed ? <FailureBanner message={error} attempt={attempt} onRetry={onRetry} onClose={() => { setDismissed(true); onClose?.(); }} /> : null;
 }
+
 export function PlusButton({
   children,
   onClick,
@@ -171,10 +175,10 @@ export function PlusButton({
   onClick: () => void;
 }) {
   return (
-    <button className="app-btn primary" onClick={onClick}>
+    <MarketingButton className="app-btn primary" onClick={onClick}>
       <Plus size={17} />
       {children}
-    </button>
+    </MarketingButton>
   );
 }
 
@@ -185,7 +189,7 @@ export function MarketingLanding() {
   const status = useAccessStore((s) => s.status);
   useHas("marketing", "studio.view"); // starts the access load
   if (status === "idle" || status === "loading") {
-    return <div className="app-loading" role="status">{ar ? "جارٍ التحميل…" : "Loading…"}</div>;
+    return <LoadingShapes variant="cards" label={ar ? "جارٍ التحميل…" : "Loading…"} />;
   }
   return <Navigate to={visibleSections(me)[0]?.to ?? "/m/my-work"} replace />;
 }
@@ -199,14 +203,16 @@ export interface StudioShellApi {
 }
 const liveShell: StudioShellApi = { instagram: loadInstagram, marketing: loadMarketing, action: marketingAction, currency: async () => (await paidAdsApi.settings()).currency };
 
-export default function StudioWorkspace({ api = liveShell }: { api?: StudioShellApi }) {
+function StudioWorkspaceForActor({ api = liveShell }: { api?: StudioShellApi }) {
+  api = useMarketingApi(api);
   const ar = useAppStore((s) => s.language) === "ar";
   const userId = useAppStore((s) => s.currentUserId);
   const location = useLocation();
-  const [data, setData] = useState<WorkspaceData | null>(null);
-  const [instagram,setInstagram]=useState<InstagramConnection>({ready:false,connected:false,handle:''});
+  const loaded = useMarketingRead(async () => ({ instagram: await api.instagram(), data: await api.marketing() }));
+  const data = loaded.data?.data ?? null;
+  const instagram = loaded.data?.instagram ?? { ready: false, connected: false, handle: '' };
+  const operation = useRef(false);
   const [currency, setCurrency] = useState(DEFAULT_AD_SETTINGS.currency);
-  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [project, setProject] = useState(
@@ -214,25 +220,13 @@ export default function StudioWorkspace({ api = liveShell }: { api?: StudioShell
   );
   const text = (a: string, e: string) => (ar ? a : e);
   async function reload() {
-    setInstagram(await api.instagram());
-    const next = await api.marketing();
-    setData(next);
-    setError(null);
+    const ok = await loaded.reload();
+    if (!ok) throw new Error('marketing_read_refused');
   }
   useEffect(() => {
     let active = true;
     // A number still reads without this; it keeps the product's default currency.
     api.currency().then((c) => { if (active) setCurrency(c); }).catch((e) => console.error("[marketing] paid ad settings", e));
-    api.instagram().then(connection=>{if(active)setInstagram(connection);return api.marketing();})
-      .then((d) => {
-        if (active) {
-          setData(d);
-          setError(null);
-        }
-      })
-      .catch((e) => {
-        if (active) setError(e.message);
-      });
     return () => {
       active = false;
     };
@@ -241,13 +235,15 @@ export default function StudioWorkspace({ api = liveShell }: { api?: StudioShell
     action: string,
     payload: Record<string, unknown>,
   ) {
+    if (operation.current) throw new Error('marketing_action_pending');
+    operation.current = true;
     setBusy(true);
     try {
       const result = await api.action<T>(action, payload);
-      await reload();
+      await reload().catch(() => {});
       return result;
     } finally {
-      setBusy(false);
+      operation.current = false; setBusy(false);
     }
   }
   const href = (path: string) =>
@@ -294,7 +290,7 @@ export default function StudioWorkspace({ api = liveShell }: { api?: StudioShell
           >
             <Settings2 size={18} />
           </Link>}
-          <button
+          <MarketingButton
             className="app-btn icon"
             disabled={refreshing}
             aria-label={text("تحديث", "Refresh")}
@@ -303,14 +299,14 @@ export default function StudioWorkspace({ api = liveShell }: { api?: StudioShell
               try {
                 await reload();
               } catch (e) {
-                setError(e instanceof Error ? e.message : String(e));
+                /* loaded keeps a truthful read failure with its awaited retry. */
               } finally {
                 setRefreshing(false);
               }
             }}
           >
             <RefreshCw size={17} className={refreshing ? "app-spin" : ""} />
-          </button>
+          </MarketingButton>
         </div>
       </header>
       <nav className="app-tabs" aria-label={text("التسويق", "Marketing")}>
@@ -328,19 +324,12 @@ export default function StudioWorkspace({ api = liveShell }: { api?: StudioShell
         ))}
       </nav>
       {section && section.key !== "studio" && <div className="app-project-filter">
-        <label htmlFor="marketing-project">{text("المشروع", "Project")}</label>
-        <select
-          id="marketing-project"
-          value={project}
-          onChange={(e) => setProject(e.target.value)}
-        >
-          <option value="">{text("جميع المشاريع", "All projects")}</option>
-          {data?.projects.map((p) => (
+
+        <MarketingSelect label={<>{text("المشروع", "Project")}</>} id="marketing-project" value={project} onChange={(e) => setProject(e.target.value)}><option value="">{text("جميع المشاريع", "All projects")}</option>{data?.projects.map((p) => (
             <option value={p.id} key={p.id}>
               {p.project_name}
             </option>
-          ))}
-        </select>
+          ))}</MarketingSelect>
         <span>
           {text(
             "خطّط حسب الحاجة. لا يتطلب إعداداً شهرياً.",
@@ -348,22 +337,8 @@ export default function StudioWorkspace({ api = liveShell }: { api?: StudioShell
           )}
         </span>
       </div>}
-      <ErrorNotice error={error} />
-      {!data && !error ? (
-        <div className="app-loading" role="status">
-          {text(
-            "جارٍ تحميل مساحة التسويق…",
-            "Loading your marketing workspace…",
-          )}
-        </div>
-      ) : !data ? (
-        <button
-          className="app-btn"
-          onClick={() => void reload().catch((e) => setError(e.message))}
-        >
-          {text("إعادة المحاولة", "Try again")}
-        </button>
-      ) : (
+      <MarketingReadFeedback reads={[loaded]} />
+      {!data ? null : (
         <Studio.Provider
           value={{
             instagram,
@@ -391,9 +366,14 @@ export default function StudioWorkspace({ api = liveShell }: { api?: StudioShell
                 : text("غير مسند", "Unassigned"),
           }}
         >
-          <Outlet />
+          <fieldset className="marketing-form-fields" disabled={busy}><Outlet /></fieldset>
         </Studio.Provider>
       )}
     </div>
   );
+}
+
+export default function StudioWorkspace(props: Parameters<typeof StudioWorkspaceForActor>[0]) {
+  const actor = useAppStore((state) => state.authUid);
+  return <StudioWorkspaceForActor key={actor ?? 'signed-out'} {...props} />;
 }

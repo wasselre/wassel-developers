@@ -1,3 +1,4 @@
+import { MarketingPageTitle } from '../StandardControls';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { AlertTriangle, BellRing, CalendarX, CheckCircle2, ClipboardCheck, FileWarning, Hourglass, Megaphone, Send, UserX } from 'lucide-react';
@@ -133,6 +134,7 @@ export function HomePage() {
   );
   return (
     <div className="mw-page">
+      <MarketingPageTitle>{text("الرئيسية", "Home")}</MarketingPageTitle>
       <section className="mw-section" aria-labelledby="mw-waiting">
         <h2 id="mw-waiting">{text('ما ينتظرك', 'What needs you')}</h2>
         {error ? (

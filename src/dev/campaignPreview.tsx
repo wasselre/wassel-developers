@@ -161,4 +161,5 @@ function Preview() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(<React.StrictMode><Preview /></React.StrictMode>);
+if (!document.documentElement.hasAttribute('data-marketing-controls')) createRoot(document.getElementById('root')!).render(<React.StrictMode><Preview /></React.StrictMode>);
+export const marketingCampaignFixture = { apis, creativeOf, LIVE, PLAN };

@@ -1,10 +1,13 @@
+import { useMarketingSettings } from '../../MarketingFeedback';
+import { MarketingButton } from '../../StandardControls';
+import { useMarketingDesignerApi as useDesignerApi, MarketingReadFeedback } from '../../MarketingFeedback';
+import { MarketingTick } from '../../StandardControls';
 import { useHas } from "@/lib/access/useAccess";
 import { DESIGNER_WORKER_NOTE } from "@/lib/aiPlanText";
 import { featurePlanText } from "@/lib/aiUsage/client";
-import { useDesignerApi } from "@/lib/studioDesigner/client";
-import { ErrorNotice, Status, useStudio } from "../../StudioWorkspace";
+import { Status, useStudio } from "../../StudioWorkspace";
 import { Field } from "../../StudioForms";
-import { useAct, useLoad } from "../common";
+import { useLoad } from "../common";
 
 /**
  * The company's own switches for the designer: whether it works at all, and whether
@@ -21,32 +24,44 @@ export function DesignerSettingsCard() {
   const setup = useLoad(() => api.setup());
   // Whether the plan offers image design (AI-23 r1). Unknown while it loads or if it fails.
   const plan = useLoad(() => api.act<{ in_plan: boolean }>("designer_plan"));
-  const { busy, run } = useAct();
   const d = setup.data;
-  const notInPlan = plan.data?.in_plan === false;
-  const save = (payload: Record<string, unknown>) => run(async () => { await api.act("designer_switch", payload); await setup.reload(); }, s.text("حُفظ.", "Saved."));
+  const notInPlan = plan.data?.in_plan === false, planAllowed = plan.data?.in_plan === true;
+  type Preferences = { enabled: boolean; picture_edits_enabled: boolean };
+  const initial: Preferences | null = d ? { enabled: d.enabled, picture_edits_enabled: d.picture_edits_enabled } : null;
+  const empty: Preferences = { enabled: false, picture_edits_enabled: false };
+  const preferences = useMarketingSettings('marketing-designer-settings', initial, empty, canAi && (planAllowed || d?.enabled === true || d?.picture_edits_enabled === true), (value) => {
+    const row = value && typeof value === 'object' ? value as Record<string, unknown> : {}, base = initial ?? empty;
+    return { enabled: canAi && typeof row.enabled === 'boolean' && (planAllowed || row.enabled === false) ? row.enabled : base.enabled, picture_edits_enabled: canAi && typeof row.picture_edits_enabled === 'boolean' && (planAllowed || row.picture_edits_enabled === false) ? row.picture_edits_enabled : base.picture_edits_enabled };
+  }, async (patch, acknowledge) => {
+    if (!canAi || (!planAllowed && Object.values(patch).some((value) => value === true))) throw new Error('permission_required');
+    await api.act('designer_switch', { ...(Object.prototype.hasOwnProperty.call(patch, 'enabled') ? { is_enabled: patch.enabled } : {}), ...(Object.prototype.hasOwnProperty.call(patch, 'picture_edits_enabled') ? { picture_edits_enabled: patch.picture_edits_enabled } : {}) });
+    acknowledge(Object.keys(patch) as Array<keyof Preferences>); await setup.reload();
+  });
+  const { busy, feedback, notice } = preferences;
   return (
-    <section className="app-card">
+    <section className="app-card">{feedback}{notice}
       <div className="app-card-top">
         <h3 className="app-panel-title">{s.text("المصمم", "The designer")}</h3>
         {notInPlan
           ? <Status tone="attention">{s.text("ليست ضمن باقتك", "Not in your plan")}</Status>
           : d && <Status tone={d.enabled ? "success" : "attention"}>{d.enabled ? s.text("مفعّل", "On") : s.text("غير مفعّل", "Off")}</Status>}
       </div>
-      <ErrorNotice error={setup.error} />
+      <MarketingReadFeedback reads={[setup, plan]} />
       {notInPlan
         ? <p className="app-sidebar-note">{featurePlanText(false, s.ar, canAi)}</p>
         : <p className="app-sidebar-note">{s.text(DESIGNER_WORKER_NOTE.ar, DESIGNER_WORKER_NOTE.en)}</p>}
       {d && !notInPlan && (
         <div className="app-fields">
           <Field full label={s.text("التشغيل", "Switch")}>
-            <label className="app-check"><input type="checkbox" disabled={!canAi || busy} checked={d.enabled} onChange={(e) => void save({ is_enabled: e.target.checked })} />{s.text("السماح للمصمم بالعمل لهذه الشركة", "Let the designer work for this company")}</label>
+            <div className="app-check"><MarketingTick label={<>{s.text("السماح للمصمم بالعمل لهذه الشركة", "Let the designer work for this company")}</>} disabled={!canAi || busy || (!planAllowed && !preferences.draft.enabled)} checked={preferences.draft.enabled} onChange={(e) => preferences.change({ enabled: e.target.checked })} /></div>
           </Field>
           <Field full label={s.text("تعديل الصور", "Picture edits")}>
-            <label className="app-check"><input type="checkbox" disabled={!canAi || busy} checked={d.picture_edits_enabled} onChange={(e) => void save({ picture_edits_enabled: e.target.checked })} />{s.text("إضافة سماء حول الصورة حين يقع الكلام على المبنى (تُحتسب كل صورة في استخدام الذكاء الاصطناعي)", "Add sky around a picture when the words land on the building (each picture counts in AI use)")}</label>
+            <div className="app-check"><MarketingTick label={<>{s.text("إضافة سماء حول الصورة حين يقع الكلام على المبنى (تُحتسب كل صورة في استخدام الذكاء الاصطناعي)", "Add sky around a picture when the words land on the building (each picture counts in AI use)")}</>} disabled={!canAi || busy || (!planAllowed && !preferences.draft.picture_edits_enabled)} checked={preferences.draft.picture_edits_enabled} onChange={(e) => preferences.change({ picture_edits_enabled: e.target.checked })} /></div>
           </Field>
         </div>
       )}
+      {preferences.partiallySaved && <p role="status" className="app-sidebar-note">{s.text('حُفظ جزء من التغييرات. إعادة المحاولة تحفظ ما بقي فقط.', 'Some changes were saved. Retry saves only what is still pending.')}</p>}
+      {preferences.pending && canAi && <div className="marketing-savebar"><p role="status" className="app-sidebar-note">{s.text('تغييراتك بانتظار الحفظ.', 'Your changes are waiting to be saved.')}</p><MarketingButton busy={busy} disabled={busy || !canAi} onClick={preferences.save}>{s.text('حفظ التغييرات المعلقة', 'Save pending changes')}</MarketingButton></div>}
     </section>
   );
 }

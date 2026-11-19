@@ -1,12 +1,15 @@
+import { useMarketingAction as useAct } from '../MarketingFeedback';
+import { useMarketingWriterApi as useWriterApi, MarketingReadFeedback } from '../MarketingFeedback';
+import { MarketingPageTitle } from '../StandardControls';
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { CheckCircle2, Circle, Info, Sparkles } from "lucide-react";
 import { useHas } from "@/lib/access/useAccess";
-import { useWriterApi, useWriterLive, writerAttentionText, type WritingCard } from "@/lib/studioWriter/client";
+import { useWriterLive, writerAttentionText, type WritingCard } from "@/lib/studioWriter/client";
 import { POST_GOALS, type CardStep } from "@/lib/studioWriter/core";
-import { ErrorNotice, PlusButton, Status, StudioEmpty, dateText, useStudio } from "../StudioWorkspace";
+import { PlusButton, Status, StudioEmpty, dateText, useStudio } from "../StudioWorkspace";
 import { Field, Modal } from "../StudioForms";
-import { CARDS, StudioFilters, WriterViews, useAct, useLoad } from "./common";
+import { CARDS, StudioFilters, WriterViews, useLoad } from "./common";
 
 const STEP_TONE: Record<CardStep, string> = { brief: "neutral", writing: "purple", words: "attention", approved: "success" };
 
@@ -43,7 +46,7 @@ export function WriterHome() {
   const setup = useLoad(() => api.setup());
   const cards = useLoad(() => api.cards());
   useWriterLive(["mos_writing_cards"], () => void cards.reload());
-  const { busy, run } = useAct();
+  const { busy, run , feedback, notice } = useAct();
   const [creating, setCreating] = useState(false);
   // The status chips filter at once; none on shows every card (P8.2).
   const [on, setOn] = useState<CardStep[]>([]);
@@ -59,17 +62,17 @@ export function WriterHome() {
     { done: setup.data.approved_profiles > 0, ar: "اعتمد ملف كتابة واحداً", en: "Approve one writing profile", to: "/m/studio/profiles" },
   ] : [];
   return (
-    <>
+    <>{feedback}{notice}
       <div className="app-section-head">
         <div>
-          <h2>{s.text("الكاتب", "The writer")}</h2>
+          <MarketingPageTitle>{s.text("الكاتب", "The writer")}</MarketingPageTitle>
           <p>{s.text("اختر الهدف والملف، ويكتب الملف كلمات التصميم والكابشن من معلومات المشروع.", "Pick the goal and a profile, and the profile writes the design's words and the caption from the project's facts.")}</p>
         </div>
         {/* With no cards «بطاقة جديدة» is the empty state's one button, so the header leaves it out (P1.2). */}
         {canMake && !(cards.data && !cards.data.length) && <PlusButton onClick={() => setCreating(true)}>{s.text("بطاقة جديدة", "New card")}</PlusButton>}
       </div>
       <WriterViews />
-      <ErrorNotice error={setup.error ?? cards.error} />
+      <MarketingReadFeedback reads={[setup, cards]} />
       {setup.data && !setup.data.enabled && (
         <div className="app-notice" role="status"><Info size={17} aria-hidden="true" /><span>{s.text("الكاتب غير مفعّل لهذه الشركة بعد. يفعّله مسؤول الذكاء الاصطناعي من الإعدادات. يمكنك تجهيز الهوية والملفات الآن.", "The writer is not switched on for this company yet. An AI manager switches it on in Settings. You can prepare the brand and the profiles now.")}</span></div>
       )}
@@ -97,7 +100,7 @@ export function WriterHome() {
         {list.map((c) => <CardTile key={c.id} card={c} />)}
       </div>
       {creating && (
-        <NewCard busy={busy} onClose={() => setCreating(false)} onCreate={async (project, purpose) => {
+        <NewCard busy={Boolean(busy)} onClose={() => setCreating(false)} onCreate={async (project, purpose) => {
           await run(async () => {
             const r = await api.act<{ card_id: string }>("card_create", { project_id: project, purpose });
             setCreating(false);
@@ -134,7 +137,7 @@ function NewCard({ busy, onClose, onCreate }: { busy: boolean; onClose: () => vo
   const [project, setProject] = useState(s.project || s.data.projects[0]?.id || "");
   const [purpose, setPurpose] = useState<"paid" | "organic">("paid");
   return (
-    <Modal title={s.text("بطاقة جديدة", "New card")} onClose={onClose} footer={<>
+    <Modal busy={Boolean(busy)} title={s.text("بطاقة جديدة", "New card")} onClose={onClose} footer={<>
       <button className="app-btn" onClick={onClose}>{s.text("إلغاء", "Cancel")}</button>
       <button className="app-btn primary" disabled={busy || !project} onClick={() => void onCreate(project, purpose)}>{s.text("متابعة إلى الموجز", "Continue to the brief")}</button>
     </>}>

@@ -1,3 +1,6 @@
+import { MarketingFieldControl } from '../StandardControls';
+import { MarketingButton } from '../StandardControls';
+import { MarketingPageTitle } from '../StandardControls';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowUpRight, BadgeCheck, CalendarX, History } from 'lucide-react';
@@ -32,7 +35,7 @@ export function ProjectsPage() {
   return (
     <div className="mw-page">
       <div className="mw-section-head">
-        <h1>{text('المشاريع', 'Projects')}</h1>
+        <MarketingPageTitle>{text('المشاريع', 'Projects')}</MarketingPageTitle>
         <p className="app-muted">{text('كل تصميم ومنشور يُطابَق بحقائق مشروعه عند اعتماده، ثم مرة أخرى قبل جدولته أو إدخاله إعلانًا. إذا تغيّر المخزون بعد ذلك، تظهر هنا الأعمال التي تحتاج تحققًا.', 'Every design and post is checked against its project’s facts when it is approved, and again before it is scheduled or put into an ad. When inventory changes after that, the work that needs a look shows here.')}</p>
       </div>
       {error && <div className="app-notice danger" role="alert">{error}</div>}
@@ -121,7 +124,7 @@ export function ProjectPage() {
 
   const errorNotice = currentError && <div className="app-notice danger" role="alert">
     <p>{currentError}</p>
-    <button type="button" className="app-btn" onClick={() => void load()}>{text('أعد المحاولة', 'Try again')}</button>
+    <MarketingButton type="button" className="app-btn" onClick={() => void load()}>{text('أعد المحاولة', 'Try again')}</MarketingButton>
   </div>;
   if (!currentFile) return <div className="mw-page">{errorNotice ?? <p className="app-muted" role="status">{text('جارٍ التحميل…', 'Loading…')}</p>}</div>;
 
@@ -164,7 +167,7 @@ export function ProjectPage() {
     <div className="mw-page">
       <Link className="app-back" to={s.href('/m/projects')}>{text('→ المشاريع', '← Projects')}</Link>
       <div className="mw-section-head">
-        <h1>{name}</h1>
+        <MarketingPageTitle>{name}</MarketingPageTitle>
         {canInventory && <Link className="app-btn" to={`/model/all_projects/${projectId}`}>{text('المشروع في المخزون', 'The project in inventory')} <ArrowUpRight size={14} aria-hidden /></Link>}
       </div>
 
@@ -201,13 +204,13 @@ export function ProjectPage() {
         </div>
         {canApprove && !currentError && (!latest || changed) && (
           <div className="mw-approve">
-            <label className="app-field">
-              <span>{text('ملاحظة للاعتماد (اختيارية)', 'Note with the approval (optional)')}</span>
-              <input value={currentNote} maxLength={500} onChange={(e) => setNote({ projectId, value: e.target.value })} placeholder={text('مثال: الأسعار بعد تحديث قائمة الأسعار', 'Example: prices after the new price list')} />
-            </label>
-            <button className="app-btn primary" disabled={Boolean(currentBusy) || Boolean(currentReading)} onClick={() => void approve()}>
+            <div className="app-field">
+
+              <MarketingFieldControl label={<><span>{text('ملاحظة للاعتماد (اختيارية)', 'Note with the approval (optional)')}</span></>} child={<input aria-label={text('ملاحظة للاعتماد (اختيارية)', 'Note with the approval (optional)')} value={currentNote} maxLength={500} onChange={(e) => setNote({ projectId, value: e.target.value })} placeholder={text('مثال: الأسعار بعد تحديث قائمة الأسعار', 'Example: prices after the new price list')} />} />
+            </div>
+            <MarketingButton className="app-btn primary" disabled={Boolean(currentBusy) || Boolean(currentReading)} onClick={() => void approve()}>
               <BadgeCheck size={16} aria-hidden /> {latest ? text('اعتمد الحقائق الحالية', 'Approve the current facts') : text('اعتمد هذه الحقائق', 'Approve these facts')}
-            </button>
+            </MarketingButton>
           </div>
         )}
         {currentMessage && <p ref={messageRef} tabIndex={-1} className={`app-notice ${currentMessage.kind === 'error' ? 'danger' : ''}`} role={currentMessage.kind === 'error' ? 'alert' : 'status'}>{currentMessage.body}</p>}

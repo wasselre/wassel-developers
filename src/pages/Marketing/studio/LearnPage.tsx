@@ -1,12 +1,19 @@
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
+import { UserFacingError } from '@/components/ui/standard/UserFacingError';
+import { useMarketingAction as useAct } from '../MarketingFeedback';
+import { useMarketingWriterApi as useWriterApi, MarketingReadFeedback } from '../MarketingFeedback';
+import { MarketingTick, MarketingSelect } from '../StandardControls';
+import { MarketingButton } from '../StandardControls';
+import { MarketingPageTitle } from '../StandardControls';
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { AlertCircle, ArrowLeft, ArrowRight, Trash2 } from "lucide-react";
 import { useHas } from "@/lib/access/useAccess";
-import { useWriterApi, useWriterLive, writerAttentionText, type FoundType, type RunStatus } from "@/lib/studioWriter/client";
+import { useWriterLive, writerAttentionText, type FoundType, type RunStatus } from "@/lib/studioWriter/client";
 import { splitPastedPosts } from "@/lib/studioWriter/core";
-import { ErrorNotice, Status, dateText, useStudio } from "../StudioWorkspace";
+import { Status, dateText, useStudio } from "../StudioWorkspace";
 import { Field } from "../StudioForms";
-import { useAct, useLoad } from "./common";
+import { useLoad } from "./common";
 import { useAiCostConfirm } from "@/components/AiCostConfirm";
 import { studioWriter } from "../../../../config/runtimeBindings.js";
 
@@ -59,7 +66,8 @@ export function LearnPage() {
     return r?.status === "types_ready" ? api.types(r.id) : [];
   });
   useWriterLive(["mos_writing_learn_runs", "mos_writing_jobs"], () => { void run.reload(); void types.reload(); });
-  const { busy, run: act } = useAct();
+  const { busy, run: act , bind, feedback, notice } = useAct();
+  const [removing, setRemoving] = useState<string | null>(null);
   // Reading every post is a big AI job: its likely cost is shown first (docs/ai-billing.md).
   const { confirmCost, costDialog } = useAiCostConfirm();
   const startReading = async () => {
@@ -80,29 +88,33 @@ export function LearnPage() {
     failed: s.text("تعثرت القراءة", "The reading failed"), cancelled: s.text("أُلغيت", "Cancelled"),
   };
   return (
-    <>
+    <>{feedback}{notice}
+      <ConfirmAction open={Boolean(removing)} onClose={() => setRemoving(null)} title={s.text('إزالة المنشور', 'Remove post')} consequence={s.text('يُزال هذا المنشور من أمثلة التعلّم. لا يمكن استعادته من هنا.', 'This post is removed from learning examples. It cannot be restored here.')} actionLabel={s.text('إزالة المنشور', 'Remove post')} onConfirm={async () => {
+        const id = removing;
+        if (!id || !canMake || !posts.data?.some((row) => row.id === id) || !await act(async () => { await api.act('post_delete', { post_id: id }); await posts.reload(); })) throw new UserFacingError(s.text('لم تكتمل الإزالة. بياناتك ما زالت هنا؛ أعد المحاولة.', 'Removal was not completed. Your data is still here; try again.'));
+      }} />
       <Link className="app-back" to="/m/studio/profiles">
         {s.ar ? <ArrowRight size={14} /> : <ArrowLeft size={14} />} {s.text("كل الملفات", "All profiles")}
       </Link>
       <div className="app-section-head">
         <div>
-          <h2>{s.text("تعلّم من منشوراتنا", "Learn from our posts")}</h2>
+          <MarketingPageTitle>{s.text("تعلّم من منشوراتنا", "Learn from our posts")}</MarketingPageTitle>
           <p>{s.text("أضف منشورات الشركة السابقة، ثم اطلب القراءة. يجد الذكاء الاصطناعي أنواعها بنفسه، وتختار أنت ما يصبح ملفاً.", "Add the company's past posts, then ask for a reading. The AI finds their types itself, and you pick which become a profile.")}</p>
         </div>
       </div>
-      <ErrorNotice error={posts.error ?? run.error ?? types.error ?? setup.error} />
+      <MarketingReadFeedback reads={[posts, run, setup, types]} />
       <div className="sec-two">
         <section className="app-card">
           <h3 className="app-panel-title">{s.text("الصق منشورات", "Paste posts")}</h3>
           <p className="app-sidebar-note">{s.text("الصق نص كل منشور، وافصل بينها بسطر فيه ثلاث شرطات (---).", "Paste each post's text, with a line of three dashes (---) between them.")}</p>
-          <Field full label={s.text("النص", "The text")}><textarea rows={9} value={text} disabled={!canMake} onChange={(e) => setText(e.target.value)} /></Field>
+          <Field full label={s.text("النص", "The text")}><textarea rows={9} value={text} disabled={!canMake || busy} onChange={(e) => setText(e.target.value)} /></Field>
           <div className="app-meta-row">
-            <button className="app-btn primary" disabled={busy || !canMake || !pasted.length} onClick={() => void act(async () => { await api.act("posts_add", { text, source: "pasted" }); setText(""); await posts.reload(); }, s.text("أُضيفت المنشورات.", "Posts added."))}>
+            <MarketingButton className="app-btn" disabled={busy || !canMake || !pasted.length} onClick={bind("studio/LearnPage.tsx:6321", async () => { await api.act("posts_add", { text, source: "pasted" }); setText(""); await posts.reload(); }, s.text("أُضيفت المنشورات.", "Posts added."), Boolean(busy || !canMake || !pasted.length))} busy={Boolean(busy)}>
               {pasted.length ? s.text(`أضف ${countOf(pasted.length, true, "acc", "post")}`, `Add ${countOf(pasted.length, false, "acc", "post")}`) : s.text("أضف المنشورات", "Add the posts")}
-            </button>
-            <button className="app-btn" disabled={busy || !canMake} onClick={() => void act(async () => { const n = await api.act<{ added: number }>("posts_import"); await posts.reload(); if (!n.added) throw new Error(s.text("لا محتوى معتمد جديد في التطبيق.", "No new approved content in the app.")); }, s.text("أُضيف المحتوى المعتمد.", "Approved content added."))}>
+            </MarketingButton>
+            <MarketingButton className="app-btn" disabled={busy || !canMake} onClick={bind("studio/LearnPage.tsx:6820", async () => { const n = await api.act<{ added: number }>("posts_import"); await posts.reload(); if (!n.added) throw new Error(s.text("لا محتوى معتمد جديد في التطبيق.", "No new approved content in the app.")); }, s.text("أُضيف المحتوى المعتمد.", "Approved content added."), Boolean(busy || !canMake))} busy={Boolean(busy)}>
               {s.text("من المحتوى المعتمد في التطبيق", "From approved content in the app")}
-            </button>
+            </MarketingButton>
           </div>
         </section>
         <section className="app-card">
@@ -114,7 +126,7 @@ export function LearnPage() {
             {(posts.data ?? []).slice(0, 40).map((p) => (
               <div key={p.id}>
                 <p>{p.slides[0] ?? p.caption}</p>
-                {canMake && <button className="app-btn icon" aria-label={s.text("إزالة", "Remove")} disabled={busy} onClick={() => void act(async () => { await api.act("post_delete", { post_id: p.id }); await posts.reload(); })}><Trash2 size={14} /></button>}
+                {canMake && <MarketingButton className="app-btn icon" aria-label={s.text("إزالة", "Remove")} disabled={busy} onClick={() => setRemoving(p.id)} busy={Boolean(busy)}><Trash2 size={14} /></MarketingButton>}
               </div>
             ))}
           </div>
@@ -126,9 +138,9 @@ export function LearnPage() {
               </div>
             : <div className="app-notice">{s.text("لم يُشغَّل الكاتب لهذه الشركة بعد، فلا تبدأ القراءة. يمكنك إضافة المنشورات الآن.", "The writer has not been started for this company yet, so no reading starts. You can add the posts now.")}</div>)}
           {canMake && (
-            <button className="app-btn primary" disabled={busy || reading || !writerReady || !posts.data?.length} onClick={() => void startReading()}>
+            <MarketingButton className={r?.status === "types_ready" ? "app-btn" : "app-btn primary"} disabled={busy || reading || !writerReady || !posts.data?.length} onClick={() => void startReading()} busy={Boolean(busy)}>
               {s.text("اقرأ وابحث عن الأنواع", "Read and find the types")}
-            </button>
+            </MarketingButton>
           )}
         </section>
       </div>
@@ -145,30 +157,27 @@ export function LearnPage() {
               {STAGES.map((x, i) => <li key={x.key} className={i === stageAt ? "on" : i < stageAt ? "done" : ""}>{s.ar ? x.ar : x.en}{x.key === "describe" && r.progress.posts ? ` (${r.progress.described ?? 0}/${r.progress.posts})` : ""}</li>)}
             </ol>
           )}
-          {reading && canMake && <button className="app-btn" disabled={busy} onClick={() => void act(async () => { await api.act("run_cancel", { run_id: r.id }); await run.reload(); })}>{s.text("إلغاء", "Cancel")}</button>}
+          {reading && canMake && <MarketingButton className="app-btn" disabled={busy} onClick={bind("studio/LearnPage.tsx:10225", async () => { await api.act("run_cancel", { run_id: r.id }); await run.reload(); }, undefined, Boolean(busy))} busy={Boolean(busy)}>{s.text("إلغاء", "Cancel")}</MarketingButton>}
           {r.status === "types_ready" && (
             <>
               <div className="sec-types">
                 {(types.data ?? []).map((t) => (
-                  <label key={t.id} className={`sec-type ${t.selected ? "on" : ""}`}>
-                    <input type="checkbox" disabled={!canMake || busy} checked={t.selected} onChange={(e) => void act(async () => { await api.act("type_update", { type_id: t.id, selected: e.target.checked }); await types.reload(); })} />
-                    <span>
+                  <div key={t.id} className={`sec-type ${t.selected ? "on" : ""}`}>
+                    <MarketingTick label={<><span>
                       <strong>{s.ar ? t.name_ar : t.name_en}</strong>
                       <span className="app-muted">{s.ar ? t.definition_ar : t.definition_en}</span>
                       <span className="sec-chips"><span>{s.text(countOf(t.posts, true, "nom", "post"), countOf(t.posts, false, "nom", "post"))}</span><span>{TAG[t.use_tag][s.ar ? 0 : 1]}</span></span>
-                    </span>
-                  </label>
+                    </span></>} disabled={!canMake || busy} checked={t.selected} onChange={(e) => void act(async () => { await api.act("type_update", { type_id: t.id, selected: e.target.checked }); await types.reload(); })} />
+
+                  </div>
                 ))}
               </div>
               {canMake && (
                 <div className="app-meta-row">
-                  <select aria-label={s.text("مشروع العينات", "Sample project")} value={project} onChange={(e) => setProject(e.target.value)}>
-                    <option value="">{s.text("اختر مشروع العينات", "Choose the samples' project")}</option>
-                    {s.data.projects.map((p) => <option key={p.id} value={p.id}>{p.project_name}</option>)}
-                  </select>
-                  <button className="app-btn primary" disabled={busy || !selected || !project} onClick={() => void act(async () => { await api.act("profiles_build", { run_id: r.id, project_id: project }); }, s.text("بدأ بناء الملفات. تجدها في «تنتظر موافقتك».", "The profiles are being drafted. Find them in Waiting for you."))}>
+                  <MarketingSelect label={s.text("مشروع العينات", "Sample project")} value={project} onChange={(e) => setProject(e.target.value)}><option value="">{s.text("اختر مشروع العينات", "Choose the samples' project")}</option>{s.data.projects.map((p) => <option key={p.id} value={p.id}>{p.project_name}</option>)}</MarketingSelect>
+                  <MarketingButton className="app-btn primary" disabled={busy || !selected || !project} onClick={bind("studio/LearnPage.tsx:11889", async () => { await api.act("profiles_build", { run_id: r.id, project_id: project }); }, s.text("بدأ بناء الملفات. تجدها في «تنتظر موافقتك».", "The profiles are being drafted. Find them in Waiting for you."), Boolean(busy || !selected || !project))} busy={Boolean(busy)}>
                     {selected ? s.text(`ابنِ ${countOf(selected, true, "acc", "profile")}`, `Draft ${countOf(selected, false, "acc", "profile")}`) : s.text("ابنِ الملفات", "Draft the profiles")}
-                  </button>
+                  </MarketingButton>
                 </div>
               )}
             </>

@@ -1,3 +1,7 @@
+import { DatePicker } from '@/components/ui/standard/DatePicker';
+import { useOptionalUndo } from '@/components/ui/standard/UndoProvider';
+import { MarketingFieldControl } from './StandardControls';
+import { MarketingButton } from './StandardControls';
 /**
  * Plan a batch of content: a date range, a weekly pattern (what to post on
  * each weekday and where), per-day changes on the calendar, then a preview of
@@ -6,16 +10,18 @@
  * its post before preview instead of failing at create. Each post picks its
  * platforms, then placements; its format follows from them.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CalendarRange, Copy, Plus, Trash2, Undo2 } from "lucide-react";
 import {
-  calendarWeeks, copyToWorkdays, createBatch, expandPlan, loadPlacements, MAX_BATCH_DAYS, planProblems, previewBatch, rangeDays, restrictPlan,
-  type BatchPlan, type BatchPreview, type Placement, type PlanPlace, type PlanProblem, type PlannedPost, type WeekPattern,
+  calendarWeeks, copyToWorkdays, expandPlan, MAX_BATCH_DAYS, planProblems, rangeDays, restrictPlan,
+  type BatchPlan, type BatchPreview, type PlanPlace, type PlanProblem, type PlannedPost, type WeekPattern,
 } from "@/lib/marketingOS/planning";
 import { normalizeSpec } from "@/lib/marketingOS/formats";
-import { marketingCodeText, marketingErrorText } from "@/lib/marketingOS/errors";
-import { useStudio } from "./StudioWorkspace";
-import { Field, Modal } from "./StudioForms";
+import { marketingCodeText } from "@/lib/marketingOS/errors";
+import { ErrorNotice, useStudio } from "./StudioWorkspace";
+import { useHas } from "@/lib/access/useAccess";
+import { MarketingReadFeedback, useMarketingApi, useMarketingDraft, useMarketingFence, useMarketingRead, marketingSafeError, marketingFailure } from "./MarketingFeedback";
+import { Field, Modal, MarketingFormApiContext } from "./StudioForms";
 import { PostSpecEditor } from "./PlacementPicker";
 
 const WEEKDAYS: Array<[string, string]> = [["Sun", "الأحد"], ["Mon", "الإثنين"], ["Tue", "الثلاثاء"], ["Wed", "الأربعاء"], ["Thu", "الخميس"], ["Fri", "الجمعة"], ["Sat", "السبت"]];
@@ -25,29 +31,52 @@ const iso = (d: Date) => d.toISOString().slice(0, 10);
 /** What this one post is about; it becomes the content item's brief. */
 export function PostBrief({ value, fallback, ar, onChange }: { value?: string; fallback: string; ar: boolean; onChange: (brief: string | undefined) => void }) {
   return (
-    <textarea rows={2} aria-label={ar ? "وصف المحتوى" : "Content description"} value={value ?? ""}
+    <MarketingFieldControl label={ar ? "وصف المحتوى" : "Content description"} child={<textarea rows={2} aria-label={ar ? "وصف المحتوى" : "Content description"} value={value ?? ""}
       placeholder={fallback.trim() ? (ar ? `وصف المحتوى — وإلا: ${fallback.trim()}` : `Description — otherwise: ${fallback.trim()}`) : (ar ? "وصف المحتوى أو موجزه" : "Describe what this post should be")}
       onChange={(e) => onChange(e.target.value || undefined)}
-      className="w-full mt-1.5 text-xs border border-sand rounded-lg px-2 py-1.5 resize-y" />
+      className="w-full mt-1.5 text-xs border border-sand rounded-lg px-2 py-1.5 resize-y" />} />
   );
 }
 
 export function BatchPlanner({ onClose }: { onClose: () => void }) {
   const s = useStudio();
+  const api = useMarketingApi(useContext(MarketingFormApiContext)), fence = useMarketingFence();
+  const canPlan = useHas("marketing", "content.plan");
+  const catalogRead = useMarketingRead(() => api.placements());
+  const catalog = catalogRead.data ?? [];
   const start = firstOfNextMonth();
-  const [plan, setPlan] = useState<BatchPlan>({
+  const [initial] = useState<BatchPlan>(() => ({
     id: crypto.randomUUID(),
     name: "", starts_on: iso(start), ends_on: iso(new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0))),
     time: "10:00", purpose: "organic", project_id: s.project || null, campaign_id: null, brief: "",
     week: { 0: [{ placements: ["instagram_feed", "facebook_feed"], format: "image" }] }, overrides: {},
-  });
-  const [catalog, setCatalog] = useState<Placement[]>([]);
+  }));
+  const [plan, setPlan, clearDraft] = useMarketingDraft('marketing-batch-plan', initial, { ready: catalogRead.data !== null, canEdit: canPlan, version: 'new-batch', clean: (value) => {
+    const row = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+    const text = (key: string, fallback = '') => typeof row[key] === 'string' ? row[key] as string : fallback;
+    const date = (key: string, fallback: string) => { const raw = text(key); const parsed = new Date(raw + 'T00:00:00Z'); return /^\d{4}-\d{2}-\d{2}$/.test(raw) && Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === raw ? raw : fallback; };
+    const posts = (input: unknown): PlannedPost[] => !Array.isArray(input) ? [] : input.slice(0, 300).filter((item) => item && typeof item === 'object').map((item: Record<string, unknown>) => ({
+      placements: Array.isArray(item.placements) ? item.placements.filter((key): key is string => typeof key === 'string' && catalog.some((place) => place.key === key)) : [],
+      ...(typeof item.format === 'string' && ['image', 'video', 'carousel'].includes(item.format) ? { format: item.format as PlannedPost['format'] } : {}),
+      ...(typeof item.slides === 'number' && Number.isFinite(item.slides) ? { slides: item.slides } : {}),
+      ...(typeof item.time === 'string' ? { time: item.time } : {}), ...(typeof item.brief === 'string' ? { brief: item.brief } : {}),
+      ...(typeof item.content_type_key === 'string' ? { content_type_key: item.content_type_key } : {}),
+    }));
+    const entries = (value: unknown) => value && typeof value === 'object' ? Object.entries(value as Record<string, unknown>) : [];
+    return { id: typeof row.id === 'string' && /^[0-9a-f-]{36}$/i.test(row.id) ? row.id : initial.id, name: text('name'), starts_on: date('starts_on', initial.starts_on), ends_on: date('ends_on', initial.ends_on), time: text('time', initial.time),
+      purpose: ['organic', 'paid', 'both'].includes(text('purpose')) ? row.purpose as BatchPlan['purpose'] : 'organic', project_id: s.data.projects.some((project) => project.id === row.project_id) ? String(row.project_id) : null,
+      campaign_id: s.data.campaigns.some((campaign) => campaign.id === row.campaign_id) ? String(row.campaign_id) : null, brief: text('brief'),
+      week: Object.fromEntries(entries(row.week).filter(([key]) => /^[0-6]$/.test(key)).map(([key, value]) => [key, posts(value)])) as WeekPattern,
+      overrides: Object.fromEntries(entries(row.overrides).filter(([key]) => /^\d{4}-\d{2}-\d{2}$/.test(key)).slice(0, MAX_BATCH_DAYS).map(([key, value]) => [key, posts(value)])),
+    };
+  } });
   const [day, setDay] = useState<string | null>(null);
   const [preview, setPreview] = useState<BatchPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
-  useEffect(() => { void loadPlacements().then(setCatalog).catch((e) => setError(marketingErrorText(e, s.ar))); }, []);
+  const operation = useRef(false), failedAction = useRef<"preview" | "create">("preview");
+  const cancel = () => { if (!operation.current) { clearDraft(initial); onClose(); } };
   useEffect(() => setPreview(null), [plan]);
 
   const campaign = plan.purpose !== "organic" ? s.data.campaigns.find((c) => c.id === plan.campaign_id) : undefined;
@@ -73,6 +102,16 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
     if (posts === null) delete overrides[d]; else overrides[d] = posts;
     return { ...p, overrides };
   });
+  const undo = useOptionalUndo(), livePlan = useRef({ plan, canPlan, working }); livePlan.current = { plan, canPlan, working };
+  const changePosts = (next: BatchPlan) => {
+    const old = { week: plan.week, overrides: plan.overrides };
+    setPlan(next);
+    undo?.show({ message: s.text('تغيّر نمط المنشورات.', 'Post pattern changed.'), duration: 5000, undo: () => {
+      const current = livePlan.current;
+      if (!fence.current() || !current.canPlan || current.working || JSON.stringify([current.plan.week, current.plan.overrides]) !== JSON.stringify([next.week, next.overrides])) throw new Error(marketingFailure(s.ar, true));
+      setPlan((value) => ({ ...value, ...old }));
+    } });
+  };
   // A campaign brings its project and its allowed placements; anything else is removed, and said so.
   const chooseCampaign = (id: string) => {
     const next = s.data.campaigns.find((c) => c.id === id);
@@ -90,12 +129,14 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
   };
 
   async function run(action: "preview" | "create") {
-    setError(null); setWorking(true);
+    if (operation.current || !fence.current() || !canPlan || !catalogRead.data || catalogRead.loading || blocking.length || (action === 'create' && !preview)) return false;
+    operation.current = true; failedAction.current = action; setError(null); setWorking(true);
     try {
-      if (action === "preview") setPreview(await previewBatch(plan));
-      else { await createBatch(plan); await s.reload(); onClose(); }
-    } catch (e) { setError(marketingErrorText(e, s.ar)); }
-    finally { setWorking(false); }
+      if (action === 'preview') { const result = await api.previewBatch(plan); fence.assert(); setPreview(result); }
+      else { await api.createBatch(plan); fence.assert(); clearDraft(initial); await s.reload().catch(() => {}); fence.assert(); onClose(); }
+      return true;
+    } catch (reason) { if (fence.current()) setError(marketingSafeError(reason, s.ar)); return false; }
+    finally { operation.current = false; if (fence.current()) setWorking(false); }
   }
 
   const overloads = preview?.demand.filter((d) => d.over) ?? [];
@@ -118,20 +159,21 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
     </>
   );
   const timeInput = (post: PlannedPost, onChange: (time: string | undefined) => void) => (
-    <input aria-label={s.text("الوقت", "Time")} type="time" className="text-[11px] border border-sand rounded px-1" value={post.time ?? ""}
-      title={s.text(`فارغ = ${plan.time}`, `Empty = ${plan.time}`)} onChange={(e) => onChange(e.target.value || undefined)} />
+    <MarketingFieldControl label={s.text("الوقت", "Time")} child={<input aria-label={s.text("الوقت", "Time")} type="time" className="text-[11px] border border-sand rounded px-1" value={post.time ?? ""}
+      title={s.text(`فارغ = ${plan.time}`, `Empty = ${plan.time}`)} onChange={(e) => onChange(e.target.value || undefined)} />} />
   );
 
   return (
-    <Modal wide title={s.text("تخطيط دفعة محتوى", "Plan a content batch")} onClose={onClose}
+    <Modal wide title={s.text("تخطيط دفعة محتوى", "Plan a content batch")} onClose={cancel} busy={working}
       footer={<>
-        <button className="app-btn" onClick={onClose}>{s.text("إلغاء", "Cancel")}</button>
-        <button className="app-btn" disabled={working || blocking.length > 0} onClick={() => void run("preview")}>{s.text("معاينة الطاقة", "Preview capacity")}</button>
-        <button className="app-btn primary" disabled={working || !preview} onClick={() => void run("create")}>
+        <button className="app-btn" onClick={cancel}>{s.text("إلغاء", "Cancel")}</button>
+        <button className="app-btn" disabled={working || !canPlan || !catalogRead.data || catalogRead.loading || blocking.length > 0} onClick={() => void run("preview")}>{s.text("معاينة الطاقة", "Preview capacity")}</button>
+        <button className="app-btn primary" disabled={working || !canPlan || !preview} onClick={() => void run("create")}>
           {s.text(`إنشاء ${preview?.total ?? total} عنصر`, `Create ${preview?.total ?? total} items`)}
         </button>
       </>}>
-      {error && <p role="alert" className="app-notice" style={{ marginBottom: 12 }}>{error}</p>}
+      <MarketingReadFeedback reads={[catalogRead]} /><ErrorNotice error={error} onClose={() => setError(null)} onRetry={async () => { if (!await run(failedAction.current)) throw new Error("batch_retry_refused"); }} />
+      <fieldset className="marketing-form-fields marketing-batch-plan" disabled={working || !canPlan || !catalogRead.data}>
       {notice && <p role="status" className="app-notice" style={{ marginBottom: 12 }}>{notice}</p>}
       <div className="app-fields">
         <Field label={s.text("اسم الدفعة", "Batch name")}><input value={plan.name} maxLength={120} placeholder={s.text("محتوى نوفمبر العضوي", "November organic")} onChange={(e) => setPlan({ ...plan, name: e.target.value })} /></Field>
@@ -177,8 +219,8 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
               <div className="flex items-center justify-between mb-1.5">
                 <strong className="text-sm">{s.ar ? ar : en}</strong>
                 <span className="flex gap-1">
-                  <button className="app-btn icon" title={s.text("انسخ إلى الأحد–الخميس", "Copy to Sun–Thu")} aria-label={s.text("انسخ إلى الأحد–الخميس", "Copy to Sun–Thu")} onClick={() => setPlan((p) => ({ ...p, week: copyToWorkdays(p.week, wd) }))}><Copy size={13} /></button>
-                  <button className="app-btn icon" aria-label={s.text("أضف منشوراً", "Add post")} onClick={() => setWeekday(wd, [...posts, newPost(posts)])}><Plus size={13} /></button>
+                  <MarketingButton className="app-btn icon" title={s.text("انسخ إلى الأحد–الخميس", "Copy to Sun–Thu")} aria-label={s.text("انسخ إلى الأحد–الخميس", "Copy to Sun–Thu")} onClick={() => changePosts({ ...plan, week: copyToWorkdays(plan.week, wd) })}><Copy size={13} /></MarketingButton>
+                  <MarketingButton className="app-btn icon" aria-label={s.text("أضف منشوراً", "Add post")} onClick={() => setWeekday(wd, [...posts, newPost(posts)])}><Plus size={13} /></MarketingButton>
                 </span>
               </div>
               {!posts.length && <p className="app-muted" style={{ margin: 0 }}>{s.text("لا نشر", "No posts")}</p>}
@@ -190,7 +232,7 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
                       <span className="text-[11px] text-charcoal/50">#{i + 1}</span>
                       <span className="flex items-center gap-1">
                         {timeInput(post, (time) => update({ ...post, time }))}
-                        <button className="app-btn icon" aria-label={s.text("حذف", "Remove")} onClick={() => setWeekday(wd, posts.filter((_, j) => j !== i))}><Trash2 size={12} /></button>
+                        <MarketingButton className="app-btn icon" aria-label={s.text("حذف", "Remove")} onClick={() => changePosts({ ...plan, week: { ...plan.week, [String(wd)]: posts.filter((_, j) => j !== i) } })}><Trash2 size={12} /></MarketingButton>
                       </span>
                     </div>
                     {postEditor(post, update)}
@@ -207,12 +249,13 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
         <h3 className="app-panel-title" style={{ margin: 0 }}><CalendarRange size={16} style={{ display: "inline", marginInlineEnd: 6 }} />{s.text("التقويم", "Calendar")}</h3>
         <span className="app-muted">{s.text(`${total} عنصر في الفترة`, `${total} items in the range`)}</span>
       </div>
+      <div className="marketing-batch-calendar">
       <div className="grid grid-cols-7 gap-1 text-center text-[11px] text-charcoal/50 mb-1">{WEEKDAYS.map(([en, ar]) => <span key={en}>{s.ar ? ar : en}</span>)}</div>
       <div className="grid gap-1">
         {weeks.map((week, wi) => (
           <div key={wi} className="grid grid-cols-7 gap-1">
             {week.map((d, di) => d ? (
-              <button key={d.day} type="button" onClick={() => setDay(d.day === day ? null : d.day)} aria-pressed={d.day === day}
+              <button key={d.day} type="button" onClick={() => setDay(d.day === day ? null : d.day)} aria-pressed={d.day === day} aria-label={`${d.day} · ${d.posts.length} ${s.text("منشور", "posts")}`}
                 className={`rounded-lg border p-1.5 text-start min-h-[52px] ${d.day === day ? "border-copper ring-2 ring-copper/20" : d.overridden ? "border-dashed border-copper/60" : "border-sand"} ${d.posts.length ? "bg-white" : "bg-sand/10"}`}>
                 <span className="block text-[11px] text-charcoal/50">{d.day.slice(8)}</span>
                 <span className="block text-sm font-bold text-chocolate">{d.posts.length || "–"}</span>
@@ -221,6 +264,8 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
           </div>
         ))}
       </div>
+      </div>
+      <div className="marketing-batch-day-picker"><DatePicker label={s.text('اختر اليوم', 'Choose a day')} allowPast min={plan.starts_on} max={plan.ends_on} value={day ?? ''} onChange={(value) => setDay(value || null)} clearable /></div>
       {day && (() => {
         const d = days.find((x) => x.day === day);
         if (!d) return null;
@@ -229,9 +274,9 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
             <div className="flex items-center justify-between mb-2">
               <strong className="text-sm">{day} {d.overridden && <span className="app-muted">· {s.text("معدّل", "changed")}</span>}</strong>
               <span className="flex gap-1">
-                <button className="app-btn" onClick={() => setDayPosts(day, [...d.posts, newPost(d.posts)])}><Plus size={13} />{s.text("منشور", "Post")}</button>
-                <button className="app-btn" onClick={() => setDayPosts(day, [])}>{s.text("بدون نشر", "No posts")}</button>
-                {d.overridden && <button className="app-btn" onClick={() => setDayPosts(day, null)}><Undo2 size={13} />{s.text("رجوع للنمط", "Back to pattern")}</button>}
+                <MarketingButton className="app-btn" onClick={() => setDayPosts(day, [...d.posts, newPost(d.posts)])}><Plus size={13} />{s.text("منشور", "Post")}</MarketingButton>
+                <MarketingButton className="app-btn" onClick={() => changePosts({ ...plan, overrides: { ...plan.overrides, [day]: [] } })}>{s.text("بدون نشر", "No posts")}</MarketingButton>
+                {d.overridden && <MarketingButton className="app-btn" onClick={() => setDayPosts(day, null)}><Undo2 size={13} />{s.text("رجوع للنمط", "Back to pattern")}</MarketingButton>}
               </span>
             </div>
             {d.posts.map((post, i) => {
@@ -242,7 +287,7 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
                   <div className="flex-1 grid gap-1.5">{postEditor(post, update)}</div>
                   <span className="flex flex-col items-end gap-1">
                     {timeInput(post, (time) => update({ ...post, time }))}
-                    <button className="app-btn icon" aria-label={s.text("حذف", "Remove")} onClick={() => setDayPosts(day, d.posts.filter((_, j) => j !== i))}><Trash2 size={12} /></button>
+                    <MarketingButton className="app-btn icon" aria-label={s.text("حذف", "Remove")} onClick={() => changePosts({ ...plan, overrides: { ...plan.overrides, [day]: d.posts.filter((_, j) => j !== i) } })}><Trash2 size={12} /></MarketingButton>
                   </span>
                 </div>
               );
@@ -288,6 +333,7 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
           ) : <p className="app-muted">{s.text("الفريق لديه طاقة كافية لكل الأيام.", "The team has capacity on every day.")}</p>}
         </>
       )}
+      </fieldset>
     </Modal>
   );
 }

@@ -1,3 +1,4 @@
+import { MarketingPageTitle } from '../StandardControls';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { MetaConnectionStatus } from '@/lib/metaConnection/types';
@@ -75,7 +76,7 @@ export function ReadinessPage() {
     <div className="mw-page">
       <Link className="app-back" to="/m">{text('→ الرئيسية', '← Home')}</Link>
       <div className="mw-section-head">
-        <h1>{text('ما يعمل لشركتك اليوم', 'What works for your company today')}</h1>
+        <MarketingPageTitle>{text('ما يعمل لشركتك اليوم', 'What works for your company today')}</MarketingPageTitle>
         <p className="app-muted">{text('لكل منصة وكل فعل حالته اليوم. «غير مفعّل لشركتك» يعني أن التطبيق يدعمه ولم يُشغَّل بعد لشركتك.', 'Each platform and action has its state today. “Off for your company” means the app can do it and it has not been switched on for your company yet.')}</p>
       </div>
       <div className="mw-cap-grid">

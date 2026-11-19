@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useMarketingAction, useMarketingRead, useMarketingDraft, MarketingReadFeedback } from '../MarketingFeedback';
+import { DatePicker } from '@/components/ui/standard/DatePicker';
+import { TextField } from '@/components/ui/standard/Field';
+import { useOptionalUndo } from '@/components/ui/standard/UndoProvider';
+import { MarketingSelect } from '../StandardControls';
+import { MarketingButton } from '../StandardControls';
+import { MarketingPageTitle } from '../StandardControls';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, FileWarning, Plus, Send, StickyNote, X } from 'lucide-react';
 import { useHas } from '@/lib/access/useAccess';
@@ -6,7 +13,7 @@ import { openTask, publicationState, type Content } from '@/lib/marketingOS/app'
 import { formatDate, formatMonth } from '@/components/ui/standard/dates';
 import { useStudio } from '../StudioWorkspace';
 import { platformName } from '../social/SocialPage';
-import { explain, type Note, type PlanResult } from './api';
+import { type Note, type PlanResult } from './api';
 import { useCanOpen, useWorkspace } from './context';
 import { blocksRelease, counted, monthWeeks, riyadhDay, riyadhInstant, WORDS } from './facts';
 
@@ -32,23 +39,23 @@ function dayInRange(day: string): boolean {
   return Number.isFinite(t) && t >= Date.now() - 365 * 86400_000 && t <= Date.now() + 3 * 365 * 86400_000;
 }
 
-/** A date field that saves only when the person is done: on leaving the field, Enter, or Save. */
-function PlanDateInput({ value, label, disabled, onCommit, ar }: { value: string; label: string; disabled: boolean; onCommit: (day: string) => Promise<void>; ar: boolean }) {
-  const [draft, setDraft] = useState(value);
+/** A chosen date stays a draft until Save; dismissing a picker never writes a plan. */
+function PlanDateInput({ value, label, recordId, disabled, onCommit, ar }: { value: string; label: string; recordId: string; disabled: boolean; onCommit: (day: string) => Promise<boolean>; ar: boolean }) {
+  const [draft, setDraft, clearDraft] = useMarketingDraft(`marketing-plan-date:${recordId}`, value, { ready: true, canEdit: true, version: value || 'undated', clean: (next) => typeof next === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(next) ? next : value });
+  const [acknowledged, setAcknowledged] = useState<string | null>(null);
   const [invalid, setInvalid] = useState(false);
-  useEffect(() => { setDraft(value); setInvalid(false); }, [value]);
-  const commit = () => {
-    if (!draft || draft === value) { setInvalid(false); return; }
+  useEffect(() => { setAcknowledged(null); setInvalid(false); }, [value]);
+  const commit = async () => {
+    if (!draft || draft === (acknowledged ?? value)) { setInvalid(false); return; }
     if (!dayInRange(draft)) { setInvalid(true); return; }
     setInvalid(false);
-    void onCommit(draft);
+    if (await onCommit(draft)) { clearDraft(draft); setAcknowledged(draft); }
   };
   return (
     <span className="mw-date">
-      <input type="date" value={draft} aria-label={label} aria-invalid={invalid || undefined} disabled={disabled}
-        onChange={(e) => { setDraft(e.target.value); setInvalid(false); }} onBlur={commit}
-        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } if (e.key === 'Escape') { setDraft(value); setInvalid(false); } }} />
-      {draft && draft !== value && <button type="button" className="app-btn" disabled={disabled} onMouseDown={(e) => e.preventDefault()} onClick={commit}>{ar ? 'حفظ' : 'Save'}</button>}
+      <DatePicker value={draft} label={label} disabled={disabled} allowPast clearable={false}
+        onChange={(next) => { setDraft(next); setInvalid(false); }} />
+      {draft && draft !== (acknowledged ?? value) && <MarketingButton type="button" className="app-btn" disabled={disabled} onMouseDown={(e) => e.preventDefault()} onClick={commit}>{ar ? 'حفظ' : 'Save'}</MarketingButton>}
       {invalid && <span className="mw-date-error" role="alert">{ar ? 'اختر تاريخًا بين سنة مضت وثلاث سنوات قادمة.' : 'Choose a date from a year ago to three years ahead.'}</span>}
     </span>
   );
@@ -63,20 +70,19 @@ export function CalendarPage() {
   const { data, text, ar, instagram } = s;
   const today = riyadhDay(new Date().toISOString())!;
   const [cursor, setCursor] = useState(() => ({ year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) - 1 }));
-  const [notes, setNotes] = useState<Note[]>([]);
-  const [noteForm, setNoteForm] = useState<{ day: string; body: string; project: string } | null>(null);
-  const [removed, setRemoved] = useState<Note | null>(null);
+  const [noteForm, setNoteForm, clearNoteDraft] = useMarketingDraft<{ day: string; body: string; project: string } | null>('marketing-calendar-note', null, { ready: true, canEdit: canPlan, version: 'new-note', clean: (value) => {
+    const row = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+    return typeof row.day === 'string' && typeof row.body === 'string' ? { day: row.day, body: row.body.slice(0, 500), project: typeof row.project === 'string' && s.data.projects.some((project) => project.id === row.project) ? row.project : '' } : null;
+  } });
+  const { busy, run, bind, feedback } = useMarketingAction();
+  const undo = useOptionalUndo();
   const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const weeks = useMemo(() => monthWeeks(cursor.year, cursor.month), [cursor]);
   const from = weeks[0]?.[0] ?? today, to = weeks[weeks.length - 1]?.[6] ?? today;
 
-  const loadNotes = useCallback(async () => {
-    try { setNotes(await w.api.view<Note[]>('notes', { from, to })); }
-    catch (e) { console.error('[marketing] calendar notes', e); setError(explain(e, ar)); }
-  }, [w.api, from, to, ar]);
-  useEffect(() => { void loadNotes(); }, [loadNotes]);
+  const notesRead = useMarketingRead(() => w.api.view<Note[]>('notes', { from, to }), [from, to]);
+  const notes = notesRead.data ?? [];
+  const loadNotes = notesRead.reload;
 
   const inScope = (c?: Content) => Boolean(c) && (!s.project || c!.project_id === s.project);
   const noteInScope = (x: Note) => !s.project || !x.project_id || x.project_id === s.project;
@@ -104,8 +110,8 @@ export function CalendarPage() {
   const undated = data.content.filter((c) => inScope(c) && !c.target_publish_at && !data.publications.some((p) => p.content_id === c.id && p.status !== 'cancelled'));
 
   async function planDate(content: Content, day: string | null) {
-    setBusy(true); setError(null); setMessage(null);
-    try {
+    return run(async () => {
+      setMessage(null);
       const r = await w.api.act<PlanResult>('plan_date', { content_id: content.id, target_publish_at: day ? riyadhInstant(day) : null });
       await s.reload();
       // Say what moved with the date, and what a person should look at.
@@ -114,31 +120,22 @@ export function CalendarPage() {
       if (r.moved_steps > 0) parts.push(text(`خطوات انتقل موعدها معه: ${num(r.moved_steps)}.`, `${counted(false, r.moved_steps, WORDS.step)} moved with it.`));
       if (r.kept_steps > 0) parts.push(text(`خطوات احتفظت بمواعيدها المستقلة: ${num(r.kept_steps)}.`, `${counted(false, r.kept_steps, WORDS.step)} kept their separate deadlines.`));
       if (r.past_steps > 0) parts.push(text(`خطوات صار موعدها قبل اليوم: ${num(r.past_steps)}. أخبر الفريق.`, `${counted(false, r.past_steps, WORDS.step)} now due before today: tell the team.`));
-      setMessage(parts.join(' ')); setRemoved(null);
-    } catch (e) { console.error('[marketing] plan date', e); setError(explain(e, ar)); }
-    finally { setBusy(false); }
+      setMessage(parts.join(' '));
+    });
   }
-  async function addNote() {
-    if (!noteForm || !noteForm.body.trim() || !dayInRange(noteForm.day)) return;
-    setBusy(true); setError(null);
-    try {
-      await w.api.act('note_add', { day: noteForm.day, body: noteForm.body.trim(), project_id: noteForm.project || null });
-      setNoteForm(null); setMessage(text('حُفظت الملاحظة.', 'The note is saved.')); setRemoved(null); await loadNotes();
-    } catch (e) { console.error('[marketing] add note', e); setError(explain(e, ar)); }
-    finally { setBusy(false); }
-  }
+  const addNote = bind('add-calendar-note', async () => {
+    if (!noteForm || !noteForm.body.trim() || !dayInRange(noteForm.day) || !canPlan) return;
+    await w.api.act('note_add', { day: noteForm.day, body: noteForm.body.trim(), project_id: noteForm.project || null });
+    clearNoteDraft(null); setMessage(text('حُفظت الملاحظة.', 'The note is saved.')); await loadNotes();
+  }, undefined, busy || !canPlan || !noteForm?.body.trim() || !dayInRange(noteForm?.day ?? ''));
   async function archiveNote(note: Note) {
-    setBusy(true); setError(null);
-    try { await w.api.act('note_archive', { id: note.id }); setMessage(null); setRemoved(note); await loadNotes(); }
-    catch (e) { console.error('[marketing] remove note', e); setError(explain(e, ar)); }
-    finally { setBusy(false); }
-  }
-  async function restoreNote() {
-    if (!removed) return;
-    setBusy(true);
-    try { await w.api.act('note_restore', { id: removed.id }); setRemoved(null); await loadNotes(); }
-    catch (e) { console.error('[marketing] restore note', e); setError(explain(e, ar)); }
-    finally { setBusy(false); }
+    await run(async () => {
+      await w.api.act('note_archive', { id: note.id }); setMessage(null);
+      undo?.show({ message: text('حُذفت الملاحظة.', 'The note was removed.'), duration: 5000, undo: async () => {
+        if (!await run(async () => { await w.api.act('note_restore', { id: note.id }); await loadNotes(); })) throw new Error('note_restore_refused');
+      } });
+      await loadNotes();
+    });
   }
 
   // The standard's words and Latin digits (B6.1, B6.3): «الأحد 8 نوفمبر», «نوفمبر 2026».
@@ -160,55 +157,45 @@ export function CalendarPage() {
   };
   const noteRow = (note: Note) => (
     <div key={note.id} className="mw-note"><StickyNote size={12} aria-hidden /> <span>{note.body}</span>
-      {canPlan && <button className="mw-icon-btn" disabled={busy} onClick={() => void archiveNote(note)} aria-label={text(`احذف الملاحظة: ${note.body}`, `Remove the note: ${note.body}`)}><X size={14} /></button>}
+      {canPlan && <MarketingButton className="mw-icon-btn" disabled={busy} onClick={() => void archiveNote(note)} aria-label={text(`احذف الملاحظة: ${note.body}`, `Remove the note: ${note.body}`)}><X size={14} /></MarketingButton>}
     </div>
   );
 
   return (
     <div className="mw-page">
       <div className="mw-section-head">
-        <h1>{text('التقويم', 'Calendar')}</h1>
+        <MarketingPageTitle>{text('التقويم', 'Calendar')}</MarketingPageTitle>
         <p className="app-muted">{text(
           'خطّط مواعيد التصاميم والمنشورات هنا. الموعد المخطط لا يرسل شيئًا؛ الإرسال إلى المنصة يتم من صفحة النشر بعد الاعتماد. تغيير الموعد ينقل مواعيد الخطوات المفتوحة المحسوبة منه.',
           'Plan when designs and posts should go out. A planned date sends nothing; handing a post to the platform happens on Publishing, after approval. Moving a date moves the open steps planned from it.')}</p>
       </div>
       {!instagram.activated && <p className="app-notice" role="note">{text('النشر التلقائي غير مفعّل لشركتك. التخطيط والمراجعة يعملان بدون أي حساب متصل.', 'Automatic posting is off for your company. Planning and review work without any connected account.')}</p>}
-      {error && <div className="app-notice danger" role="alert">{error}</div>}
+      {feedback}<MarketingReadFeedback reads={[notesRead]} />
       <div role="status" aria-live="polite" className="mw-live">
         {message && <p className="app-notice">{message}</p>}
-        {removed && (
-          <p className="app-notice">{text('حُذفت الملاحظة.', 'The note was removed.')}
-            {' '}<button className="app-btn" disabled={busy} onClick={() => void restoreNote()}>{text('تراجع', 'Undo')}</button>
-            <button className="mw-icon-btn" onClick={() => setRemoved(null)} aria-label={text('إخفاء', 'Dismiss')}><X size={14} /></button></p>
-        )}
+
       </div>
       <div className="mw-cal-head">
-        <button className="app-btn icon" onClick={() => step(-1)} aria-label={text('الشهر السابق', 'Previous month')}>{ar ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}</button>
+        <MarketingButton className="app-btn icon" onClick={() => step(-1)} aria-label={text('الشهر السابق', 'Previous month')}>{ar ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}</MarketingButton>
         <h2>{monthName}</h2>
-        <button className="app-btn icon" onClick={() => step(1)} aria-label={text('الشهر التالي', 'Next month')}>{ar ? <ChevronLeft size={18} /> : <ChevronRight size={18} />}</button>
+        <MarketingButton className="app-btn icon" onClick={() => step(1)} aria-label={text('الشهر التالي', 'Next month')}>{ar ? <ChevronLeft size={18} /> : <ChevronRight size={18} />}</MarketingButton>
         <ul className="mw-legend" aria-label={text('دليل العلامات', 'Legend')}>
           {(Object.keys(KIND) as Kind[]).map((k) => <li key={k} className={`mw-entry ${k}`}>{ICON[k]} {text(KIND[k][0], KIND[k][1])}</li>)}
           <li className="mw-entry planned stale">{STALE_ICON} {text('تغيّرت الحقائق', 'Facts changed')}</li>
         </ul>
-        {canPlan && <button className="app-btn" onClick={() => openNote(today)}><Plus size={14} aria-hidden /> {text('ملاحظة', 'Note')}</button>}
+        {canPlan && <MarketingButton className="app-btn" onClick={() => openNote(today)}><Plus size={14} aria-hidden /> {text('ملاحظة', 'Note')}</MarketingButton>}
       </div>
       {canPlan && noteForm && (
         <div className="mw-note-panel" role="group" aria-label={text('ملاحظة جديدة', 'New note')}>
-          <label className="app-field"><span>{text('اليوم', 'Day')}</span>
-            <input type="date" value={noteForm.day} onChange={(e) => setNoteForm({ ...noteForm, day: e.target.value })} /></label>
+          <DatePicker label={text('اليوم', 'Day')} value={noteForm.day} disabled={busy} allowPast onChange={(day) => setNoteForm({ ...noteForm, day })} />
           {data.projects.length > 0 && (
-            <label className="app-field"><span>{text('المشروع', 'Project')}</span>
-              <select value={noteForm.project} onChange={(e) => setNoteForm({ ...noteForm, project: e.target.value })}>
-                <option value="">{text('كل المشاريع', 'All projects')}</option>
-                {data.projects.map((p) => <option key={p.id} value={p.id}>{p.project_name}</option>)}
-              </select></label>
+            <div className="app-field">
+              <MarketingSelect label={<><span>{text('المشروع', 'Project')}</span></>} value={noteForm.project} onChange={(e) => setNoteForm({ ...noteForm, project: e.target.value })}><option value="">{text('كل المشاريع', 'All projects')}</option>{data.projects.map((p) => <option key={p.id} value={p.id}>{p.project_name}</option>)}</MarketingSelect></div>
           )}
-          <label className="app-field mw-note-body"><span>{text('الملاحظة', 'Note')}</span>
-            <input autoFocus value={noteForm.body} maxLength={500} onChange={(e) => setNoteForm({ ...noteForm, body: e.target.value })}
-              onKeyDown={(e) => { if (e.key === 'Enter') void addNote(); if (e.key === 'Escape') setNoteForm(null); }} placeholder={text('مثال: يوم فتح المبيعات في الموقع', 'Example: sales open at the site')} /></label>
+          <TextField label={text('الملاحظة', 'Note')} value={noteForm.body} disabled={busy} maxLength={500} onChange={(body) => setNoteForm({ ...noteForm, body })} placeholder={text('مثال: يوم فتح المبيعات في الموقع', 'Example: sales open at the site')} />
           <div className="mw-rule-actions">
-            <button className="app-btn primary" disabled={busy || !noteForm.body.trim() || !dayInRange(noteForm.day)} onClick={() => void addNote()}>{text('حفظ', 'Save')}</button>
-            <button className="app-btn" onClick={() => setNoteForm(null)}>{text('إلغاء', 'Cancel')}</button>
+            <MarketingButton className="app-btn primary" disabled={busy || !noteForm.body.trim() || !dayInRange(noteForm.day)} onClick={() => void addNote()} busy={Boolean(busy)}>{text('حفظ', 'Save')}</MarketingButton>
+            <MarketingButton className="app-btn" disabled={busy} onClick={() => clearNoteDraft(null)}>{text('إلغاء', 'Cancel')}</MarketingButton>
           </div>
         </div>
       )}
@@ -225,7 +212,7 @@ export function CalendarPage() {
                   <div key={day} role="cell" className={`mw-cal-day ${inMonth ? '' : 'outside'} ${day === today ? 'today' : ''}`}>
                     <div className="mw-cal-date">
                       <span>{Number(day.slice(8, 10))}</span>
-                      {canPlan && <button className="mw-icon-btn" onClick={() => openNote(day)} aria-label={text(`أضف ملاحظة ليوم ${dayName(day)}`, `Add a note for ${dayName(day)}`)}><Plus size={14} /></button>}
+                      {canPlan && <MarketingButton className="mw-icon-btn" onClick={() => openNote(day)} aria-label={text(`أضف ملاحظة ليوم ${dayName(day)}`, `Add a note for ${dayName(day)}`)}><Plus size={14} /></MarketingButton>}
                     </div>
                     {dayNotes.map(noteRow)}
                     {dayEntries.map((x) => entryLink(x, x.platform ? platformName(x.platform, ar) : lifecycle(x.content)))}
@@ -254,7 +241,7 @@ export function CalendarPage() {
               <li key={c.id}>
                 {canOpen(`/m/content/${c.id}`) ? <Link to={`/m/content/${c.id}`}>{c.title}</Link> : <span>{c.title}</span>}
                 <span className={`app-muted ${blocksRelease(w.freshness[c.id]) ? 'mw-stale-text' : ''}`}>{lifecycle(c)}</span>
-                {canPlan && <PlanDateInput value="" ar={ar} label={text(`موعد ${c.title}`, `Date for ${c.title}`)} disabled={busy} onCommit={(day) => planDate(c, day)} />}
+                {canPlan && <PlanDateInput recordId={c.id} value="" ar={ar} label={text(`موعد ${c.title}`, `Date for ${c.title}`)} disabled={busy} onCommit={(day) => planDate(c, day)} />}
               </li>
             ))}</ul>
           )}
@@ -265,8 +252,8 @@ export function CalendarPage() {
                 <li key={x.key}>
                   <span>{x.title}</span>
                   <span className="mw-date-row">
-                    <PlanDateInput value={x.day} ar={ar} label={text(`موعد ${x.title}`, `Date for ${x.title}`)} disabled={busy} onCommit={(day) => planDate(x.content!, day)} />
-                    <button className="mw-icon-btn" disabled={busy} onClick={() => void planDate(x.content!, null)} aria-label={text(`أزل موعد ${x.title}`, `Clear the date of ${x.title}`)}><X size={14} /></button>
+                    <PlanDateInput recordId={x.content!.id} value={x.day} ar={ar} label={text(`موعد ${x.title}`, `Date for ${x.title}`)} disabled={busy} onCommit={(day) => planDate(x.content!, day)} />
+                    <MarketingButton className="mw-icon-btn" disabled={busy} onClick={() => void planDate(x.content!, null)} aria-label={text(`أزل موعد ${x.title}`, `Clear the date of ${x.title}`)}><X size={14} /></MarketingButton>
                   </span>
                 </li>
               ))}</ul>

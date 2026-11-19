@@ -1,16 +1,25 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useOptionalUndo } from '@/components/ui/standard/UndoProvider';
+import { MultiSelectField } from '@/components/ui/standard/SelectField';
+import { useMarketingDraft, useMarketingFence, marketingFailure, marketingSafeError } from '../../MarketingFeedback';
+import { useMarketingAction as useAct } from '../../MarketingFeedback';
+import { useMarketingSignedUrls } from '../../MarketingFeedback';
+import { useMarketingDesignerApi as useDesignerApi, MarketingReadFeedback } from '../../MarketingFeedback';
+import { MarketingSelect } from '../../StandardControls';
+import { MarketingButton } from '../../StandardControls';
+import { MarketingPageTitle } from '../../StandardControls';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { AlertCircle, ArrowLeft, ArrowRight, Plus } from "lucide-react";
 import { useHas } from "@/lib/access/useAccess";
 import {
-  useDesignerApi, useDesignerLive, useSignedUrls, type DesignProfileRow, type DesignProfileVersion, type ProfileStatus,
+  useDesignerLive, type DesignProfileRow, type DesignProfileVersion, type ProfileStatus,
 } from "@/lib/studioDesigner/client";
 import { cleanDesignSettings, PICTURE_LIGHTS, PICTURE_SUBJECTS, type DesignSettings } from "@/lib/studioDesigner/core";
 import { Tabs } from "@/components/ui/standard/Tabs";
 import { displayNumber } from "../../lib/displayNumber";
 import { ChoiceButtons } from "@/components/ui/standard/ChoiceButtons";
-import { ErrorNotice, Status, StudioEmpty, dateText, useStudio } from "../../StudioWorkspace";
-import { DesignerViews, PROFILES, StudioFilters, useAct, useLoad } from "../common";
+import { Status, StudioEmpty, dateText, useStudio } from "../../StudioWorkspace";
+import { DesignerViews, PROFILES, StudioFilters, useLoad } from "../common";
 import { DrawnTile, PROFILE_STATUS } from "./common";
 
 type Section = "waiting" | "approved" | "archived";
@@ -31,19 +40,19 @@ export function DesignProfilesPage() {
   const [asked, setAsked] = useState<Section[] | null>(null);
   const on: Section[] = asked ?? (inSection("waiting").length ? ["waiting"] : []);
   const shown = list.filter((p) => (on.length ? on.includes(SECTION_OF[p.status]) : SECTION_OF[p.status] !== "archived"));
-  const covers = useSignedUrls(useMemo(() => (versions.data ?? []).flatMap((v) => (v.samples[0] ? [v.samples[0].path] : [])), [versions.data]));
+  const covers = useMarketingSignedUrls(useMemo(() => (versions.data ?? []).flatMap((v) => (v.samples[0] ? [v.samples[0].path] : [])), [versions.data]));
   const labels: Record<Section, string> = { waiting: s.text("تنتظر موافقتك", "Waiting for you"), approved: s.text("معتمدة", "Approved"), archived: s.text("مؤرشفة", "Archived") };
   return (
     <>
       <div className="app-section-head">
         <div>
-          <h2>{s.text("ملفات التصميم", "Design profiles")}</h2>
+          <MarketingPageTitle>{s.text("ملفات التصميم", "Design profiles")}</MarketingPageTitle>
           <p>{s.text("الملف طريقة تصميم واحدة: أين يقع الكلام، وكيف يُرسم العنوان والسعر والتفاصيل، وأي صور تناسبه. لا يرسم ملف تصميمًا حتى يعتمده شخص.", "A profile is one way of designing: where the words sit, how the headline, price and details are drawn, and which pictures suit it. It draws no design until a person approves it.")}</p>
         </div>
         {canMake && <Link className="app-btn primary" to="/m/studio/designer/learn"><Plus size={17} />{s.text("تعلّم من تصاميمنا", "Learn from our designs")}</Link>}
       </div>
       <DesignerViews />
-      <ErrorNotice error={profiles.error ?? versions.error ?? covers.error} />
+      <MarketingReadFeedback reads={[profiles, versions, covers]} />
       {/* No status row over an empty list, as on the cards. */}
       {list.length > 0 && (
         <StudioFilters label={s.text("حالة الملفات", "The profiles' status")} on={on} onChange={setAsked} noun={PROFILES}
@@ -96,62 +105,84 @@ export function DesignProfilePage() {
   useDesignerLive(["mos_design_profiles", "mos_design_profile_versions"], () => void q.reload());
   const canMake = useHas("marketing", "designer.make");
   const canApprove = useHas("marketing", "designer.approve");
-  const { busy, run } = useAct();
+  const { busy, run, bind, feedback, notice } = useAct();
+  const undo = useOptionalUndo(), fence = useMarketingFence();
+  const currentPermission = useRef(canMake); currentPermission.current = canMake;
+  const settingsDraft = useRef<DesignSettings | null>(null);
   const [tab, setTab] = useState<Tab>("samples");
   const [project, setProject] = useState("");
   const profile = q.data?.profile;
   const current = q.data?.versions.find((v) => v.version === profile?.current_version) ?? null;
   useEffect(() => { setProject(profile?.sample_project_id ?? ""); }, [profile?.sample_project_id]);
-  const pics = useSignedUrls(useMemo(() => (current?.samples ?? []).map((x) => x.path), [current?.samples]));
+  const pics = useMarketingSignedUrls(useMemo(() => (current?.samples ?? []).map((x) => x.path), [current?.samples]));
   const setup = useLoad(() => api.setup());
   const off = setup.data?.enabled === false;
   const drawing = current?.samples_status === "queued" || current?.samples_status === "running";
-  const act = (action: string, payload: Record<string, unknown>, done?: string) => run(async () => { await api.act(action, { profile_id: profileId, ...payload }); await q.reload(); }, done);
+  const allowedAction = (action: string, payload: Record<string, unknown>) => {
+    if (!profile) return false;
+    if (action === 'design_profile_approve') return canApprove && Boolean(current && current.samples_status === 'done' && ['draft', 'approved'].includes(profile.status) && profile.approved_version !== current.version);
+    if (!canMake) return false;
+    if (action === 'design_profile_samples') return Boolean(current && !drawing && !off && project && s.data.projects.some((row) => row.id === project));
+    if (action === 'design_profile_lifecycle') return payload.op === 'archive' ? ['draft', 'approved', 'failed'].includes(profile.status) : payload.op === 'restore' ? profile.status === 'archived' : profile.status === 'failed' && !profile.current_version;
+    return false;
+  };
+  const bindAct = (action: string, payload: Record<string, unknown>, done?: string) => bind(`${action}:${JSON.stringify(payload)}`, async () => {
+    if (!allowedAction(action, payload)) throw new Error('permission_required');
+    await api.act(action, { profile_id: profileId, ...payload });
+    if (action === 'design_profile_lifecycle' && payload.op === 'archive') undo?.show({ message: s.text('أُرشف ملف التصميم.', 'Design profile archived.'), duration: 5000, undo: async () => {
+      if (!fence.current() || !currentPermission.current) throw new Error(marketingFailure(s.ar, true));
+      if (!await run(async () => { const latest = await api.profile(profileId); if (latest?.profile.status !== 'archived' || !currentPermission.current) throw new Error('profile_changed'); await api.act('design_profile_lifecycle', { profile_id: profileId, op: 'restore' }); await q.reload(); })) throw new Error(marketingFailure(s.ar, true));
+    } });
+    await q.reload();
+  }, done, busy || !allowedAction(action, payload));
+  const saveSettings = bind('design-profile-settings', async () => {
+    if (!profile || !current || !settingsDraft.current || !canMake || !['draft', 'approved'].includes(profile.status)) throw new Error('permission_required');
+    await api.act('design_profile_save', { profile_id: profileId, expected_version: profile.current_version, settings: settingsDraft.current }); await q.reload(); setTab('samples');
+  }, s.text('حُفظت نسخة جديدة، وتُرسم عيناتها.', 'A new version was saved; its samples are being drawn.'), busy || !canMake || tab !== 'settings' || !profile || !['draft', 'approved'].includes(profile.status));
+
   const tabs: [Tab, string][] = [["samples", s.text("العينات", "Samples")], ["settings", s.text("الإعدادات", "Settings")], ["directions", s.text("الوصف", "Directions")], ["versions", s.text("النسخ", "Versions")]];
   return (
-    <>
+    <>{feedback}{notice}
+      {!profile && <MarketingPageTitle>{s.text('ملف تصميم', 'Design profile')}</MarketingPageTitle>}
       <Link className="app-back" to="/m/studio/designer/profiles">
         {s.ar ? <ArrowRight size={14} /> : <ArrowLeft size={14} />} {s.text("كل ملفات التصميم", "All design profiles")}
       </Link>
-      <ErrorNotice error={q.error ?? pics.error} />
-      {q.data === null && <p className="app-muted">{s.text("الملف غير موجود.", "That profile was not found.")}</p>}
+      <MarketingReadFeedback reads={[q, setup, pics]} />
+      {!q.loading && !q.error && !q.denied && q.data === null && <p className="app-muted">{s.text("الملف غير موجود.", "That profile was not found.")}</p>}
       {profile && (
         <>
           <div className="app-section-head">
             <div>
               <span className="app-eyebrow">{profile.profile_no} · v{profile.current_version}{profile.approved_version ? ` · ${s.text("المعتمدة", "approved")} v${profile.approved_version}` : ""}</span>
-              <h2>{s.ar ? profile.name_ar : profile.name_en}</h2>
+              <MarketingPageTitle>{s.ar ? profile.name_ar : profile.name_en}</MarketingPageTitle>
               {current && <p>{s.ar ? current.summary_ar : current.summary_en}</p>}
             </div>
             <Status tone={PROFILE_STATUS[profile.status].tone}>{s.ar ? PROFILE_STATUS[profile.status].ar : PROFILE_STATUS[profile.status].en}</Status>
           </div>
-          {profile.error && <div className="app-notice danger" role="alert"><AlertCircle size={17} /><span>{profile.error}</span></div>}
-          <ProfileActions profile={profile} current={current} drawing={drawing} busy={busy} canMake={canMake} canApprove={canApprove}
-            onAct={(action, payload, done) => void act(action, payload, done)} />
+          {profile.error && <div className="app-notice danger" role="alert"><AlertCircle size={17} /><span>{marketingSafeError(profile.error, s.ar)}</span></div>}
+          <ProfileActions primary={tab !== 'settings'} profile={profile} current={current} drawing={drawing} busy={Boolean(busy)} canMake={canMake} canApprove={canApprove}
+            bindAct={bindAct} />
           {/* The profile's own sections, the record's one row of tabs (P6). */}
           <Tabs label={s.text("أقسام الملف", "The profile's sections")} selectedKey={tab} onChange={(k) => setTab(k as Tab)}
             items={tabs.map(([key, label]) => ({ key, label, content: key === "samples" ? (current && (
                 <section className="app-card">
                   <div className="app-meta-row">
-                    <select aria-label={s.text("مشروع العينات", "Sample project")} value={project} disabled={!canMake || busy} onChange={(e) => setProject(e.target.value)}>
-                      <option value="">{s.text("اختر مشروع العينات", "Choose the samples' project")}</option>
-                      {s.data.projects.map((p) => <option key={p.id} value={p.id}>{p.project_name}</option>)}
-                    </select>
+                    <MarketingSelect label={s.text("مشروع العينات", "Sample project")} value={project} disabled={!canMake || busy} onChange={(e) => setProject(e.target.value)}><option value="">{s.text("اختر مشروع العينات", "Choose the samples' project")}</option>{s.data.projects.map((p) => <option key={p.id} value={p.id}>{p.project_name}</option>)}</MarketingSelect>
                     {canMake && (
-                      <button className="app-btn" disabled={busy || drawing || !project || off} title={off ? s.text("المصمم غير مفعّل لهذه الشركة بعد.", "The designer is not switched on for this company yet.") : undefined} onClick={() => void act("design_profile_samples", { version: current.version, project_id: project }, s.text("بدأ رسم العينات.", "Drawing the samples."))}>
+                      <MarketingButton className="app-btn" disabled={busy || drawing || !project || off} title={off ? s.text("المصمم غير مفعّل لهذه الشركة بعد.", "The designer is not switched on for this company yet.") : undefined} onClick={bindAct("design_profile_samples", { version: current.version, project_id: project }, s.text("بدأ رسم العينات.", "Drawing the samples."))} busy={Boolean(busy)}>
                         {s.text("ارسم العينات من جديد", "Draw the samples again")}
-                      </button>
+                      </MarketingButton>
                     )}
                   </div>
                   <p className="app-sidebar-note">{samplesText(current, s.ar)}</p>
-                  {current.samples_error && <div className="app-notice danger" role="alert"><AlertCircle size={17} /><span>{current.samples_error}</span></div>}
+                  {current.samples_error && <div className="app-notice danger" role="alert"><AlertCircle size={17} /><span>{marketingSafeError(current.samples_error, s.ar)}</span></div>}
                   <div className="dz-tiles">
                     {current.samples.map((x) => <DrawnTile key={x.path} d={x} url={pics.urls[x.path]} caption={x.headline} />)}
                   </div>
                 </section>
             )) : key === "settings" ? (current && (
-                <SettingsEditor key={`${current.profile_id}-${current.version}`} v={current} canEdit={canMake && ["draft", "approved"].includes(profile.status)} busy={busy}
-                  onSave={(settings) => run(async () => { await api.act("design_profile_save", { profile_id: profileId, expected_version: profile.current_version, settings }); await q.reload(); setTab("samples"); }, s.text("حُفظت نسخة جديدة، وتُرسم عيناتها.", "A new version was saved; its samples are being drawn."))} />
+                <SettingsEditor key={`${current.profile_id}-${current.version}`} v={current} canEdit={canMake && ["draft", "approved"].includes(profile.status)} busy={Boolean(busy)}
+                  onDraft={(value) => { settingsDraft.current = value; }} onSave={saveSettings} />
             )) : key === "directions" ? (current && (
                 <section className="app-card dz-groups">
                   {Object.entries(current.directions).map(([k, d]) => (
@@ -178,28 +209,28 @@ export function DesignProfilePage() {
   );
 }
 
-function ProfileActions({ profile, current, drawing, busy, canMake, canApprove, onAct }: {
-  profile: DesignProfileRow; current: DesignProfileVersion | null; drawing: boolean; busy: boolean; canMake: boolean; canApprove: boolean;
-  onAct: (action: string, payload: Record<string, unknown>, done?: string) => void;
+function ProfileActions({ primary, profile, current, drawing, busy, canMake, canApprove, bindAct }: {
+  primary: boolean; profile: DesignProfileRow; current: DesignProfileVersion | null; drawing: boolean; busy: boolean; canMake: boolean; canApprove: boolean;
+  bindAct: (action: string, payload: Record<string, unknown>, done?: string) => () => Promise<boolean>;
 }) {
   const s = useStudio();
   const approvable = current && current.samples_status === "done" && ["draft", "approved"].includes(profile.status) && profile.approved_version !== current.version;
   return (
     <div className="app-meta-row">
       {canApprove && current && ["draft", "approved"].includes(profile.status) && (
-        <button className="app-btn primary" disabled={busy || drawing || !approvable} title={!approvable && current.samples_status !== "done" ? s.text("ارسم العينات واطّلع عليها أولًا", "Draw the samples and look at them first") : undefined}
-          onClick={() => onAct("design_profile_approve", { version: current.version }, s.text("اعتُمد الملف.", "Profile approved."))}>
+        <MarketingButton className={`app-btn${primary ? ' primary' : ''}`} disabled={busy || drawing || !approvable} title={!approvable && current.samples_status !== "done" ? s.text("ارسم العينات واطّلع عليها أولًا", "Draw the samples and look at them first") : undefined}
+          onClick={bindAct("design_profile_approve", { version: current.version }, s.text("اعتُمد الملف.", "Profile approved."))} busy={Boolean(busy)}>
           {profile.approved_version && profile.approved_version !== current.version ? s.text(`اعتمد النسخة ${current.version}`, `Approve version ${current.version}`) : s.text("اعتمد الملف", "Approve the profile")}
-        </button>
+        </MarketingButton>
       )}
       {canMake && profile.status === "failed" && !profile.current_version && (
-        <button className="app-btn" disabled={busy} onClick={() => onAct("design_profile_lifecycle", { op: "retry" }, s.text("أُعيد البناء.", "Drafting again."))}>{s.text("حاول مجددًا", "Try again")}</button>
+        <MarketingButton className="app-btn" disabled={busy} onClick={bindAct("design_profile_lifecycle", { op: "retry" }, s.text("أُعيد البناء.", "Drafting again."))} busy={Boolean(busy)}>{s.text("حاول مجددًا", "Try again")}</MarketingButton>
       )}
       {canMake && ["draft", "approved", "failed"].includes(profile.status) && (
-        <button className="app-btn" disabled={busy} onClick={() => onAct("design_profile_lifecycle", { op: "archive" }, s.text("أُرشف.", "Archived."))}>{s.text("أرشفة", "Archive")}</button>
+        <MarketingButton className="app-btn" disabled={busy} onClick={bindAct("design_profile_lifecycle", { op: "archive" }, s.text("أُرشف.", "Archived."))} busy={Boolean(busy)}>{s.text("أرشفة", "Archive")}</MarketingButton>
       )}
       {canMake && profile.status === "archived" && (
-        <button className="app-btn" disabled={busy} onClick={() => onAct("design_profile_lifecycle", { op: "restore" }, s.text("أُعيد.", "Restored."))}>{s.text("استعادة", "Restore")}</button>
+        <MarketingButton className="app-btn" disabled={busy} onClick={bindAct("design_profile_lifecycle", { op: "restore" }, s.text("أُعيد.", "Restored."))} busy={Boolean(busy)}>{s.text("استعادة", "Restore")}</MarketingButton>
       )}
     </div>
   );
@@ -336,10 +367,11 @@ function setAt<T>(o: T, path: string, v: unknown): T {
   return { ...o, [head!]: rest.length ? setAt(cur ?? {}, rest.join("."), v) : v } as T;
 }
 
-function SettingsEditor({ v, canEdit, busy, onSave }: { v: DesignProfileVersion; canEdit: boolean; busy: boolean; onSave: (s: DesignSettings) => void }) {
+function SettingsEditor({ v, canEdit, busy, onDraft, onSave }: { v: DesignProfileVersion; canEdit: boolean; busy: boolean; onDraft: (s: DesignSettings) => void; onSave: () => Promise<boolean> }) {
   const st = useStudio();
   const base = useMemo(() => cleanDesignSettings(v.settings), [v.settings]);
-  const [s, setS] = useState<DesignSettings>(base);
+  const [s, setS, clearDraft] = useMarketingDraft<DesignSettings>(`design-profile-settings:${v.profile_id}`, base, { ready: true, canEdit, version: `${v.profile_id}:${v.version}`, clean: cleanDesignSettings });
+  onDraft(s);
   const dirty = JSON.stringify(s) !== JSON.stringify(base);
   const ro = !canEdit || busy;
   const put = (path: string, val: unknown) => setS((cur) => cleanDesignSettings(setAt(cur, path, val)));
@@ -353,27 +385,7 @@ function SettingsEditor({ v, canEdit, busy, onSave }: { v: DesignProfileVersion;
     }
     if (f.kind === "multi") {
       const list = Array.isArray(val) ? (val as string[]) : [];
-      // The pick order is the click order, numbered on the chosen ones (details.pick). ChoiceButtons takes up to 7
-      // options; a longer list (the facts) keeps chips of the same size and look.
-      if (f.options.length > 7) {
-        return (
-          <div className="dz-choices" role="group" aria-label={label(f)}>
-            {f.options.map((o) => {
-              const at = list.indexOf(o.v);
-              return (
-                <button key={o.v} type="button" disabled={ro} className={at >= 0 ? "on" : ""} aria-pressed={at >= 0} onClick={() => put(f.path, at >= 0 ? list.filter((x) => x !== o.v) : [...list, o.v])}>
-                  {at >= 0 && f.path === "details.pick" ? `${n(at + 1)}. ` : ""}{label(o)}
-                </button>
-              );
-            })}
-          </div>
-        );
-      }
-      return <ChoiceButtons multiple label={label(f)} value={list} onChange={(next) => put(f.path, next)}
-        options={f.options.map((o) => {
-          const at = list.indexOf(o.v);
-          return { value: o.v, label: `${at >= 0 && f.path === "details.pick" ? `${n(at + 1)}. ` : ""}${label(o)}`, disabled: ro };
-        })} />;
+      return <MultiSelectField label={label(f)} value={list} disabled={ro} options={f.options.map((option) => ({ value: option.v, label: label(option) }))} onChange={(next) => put(f.path, next)} />;
     }
     if (f.kind === "bool") {
       return <ChoiceButtons label={label(f)} value={val === true ? "yes" : val === false ? "no" : ""} onChange={(v) => put(f.path, v === "yes")}
@@ -413,7 +425,7 @@ function SettingsEditor({ v, canEdit, busy, onSave }: { v: DesignProfileVersion;
             <p className="app-muted">{label(g.note)}</p>
             {g.fields.map((f) => (
               <div key={f.path} className="dz-row">
-                <span>{label(f)}{f.hint && <small className="app-muted"> · {label(f.hint)}</small>}</span>
+                <span>{f.kind !== "multi" && label(f)}{f.hint && <small className="app-muted"> · {label(f.hint)}</small>}</span>
                 {control(f)}
               </div>
             ))}
@@ -426,8 +438,8 @@ function SettingsEditor({ v, canEdit, busy, onSave }: { v: DesignProfileVersion;
             ? st.text("الحفظ ينشئ نسخة جديدة ويرسم عيناتها. النسخة المعتمدة الآن تبقى حتى تعتمد الجديدة.", "Saving makes a new version and draws its samples. The approved version stays until you approve the new one.")
             : st.text("لا تغييرات.", "No changes.")}</span>
           <span className="app-meta-row">
-            <button type="button" className="app-btn" disabled={!dirty || busy} onClick={() => setS(base)}>{st.text("تراجع", "Undo")}</button>
-            <button type="button" className="app-btn primary" disabled={!dirty || busy} onClick={() => onSave(s)}>{st.text("احفظ وارسم العينات", "Save and draw samples")}</button>
+            <MarketingButton type="button" className="app-btn" disabled={!dirty || busy} onClick={() => clearDraft(base)} busy={Boolean(busy)}>{st.text("تراجع", "Undo")}</MarketingButton>
+            <MarketingButton type="button" className="app-btn primary" disabled={!dirty || busy} onClick={async () => { if (await onSave()) clearDraft(s); }} busy={Boolean(busy)}>{st.text("احفظ وارسم العينات", "Save and draw samples")}</MarketingButton>
           </span>
         </div>
       )}

@@ -281,3 +281,21 @@ describe('ChoiceCards keyboard in English (R1-06)', () => {
     expect(onChange).toHaveBeenLastCalledWith('cash');
   });
 });
+
+describe('TextField native event compatibility', () => {
+  it('retains numeric constraints and forwards the original focus, key and input events', () => {
+    const blur = vi.fn(), focus = vi.fn(), key = vi.fn(), change = vi.fn();
+    const root = render(<TextField label="Amount" type="number" value="12.75" min="1" max={100} step="0.25" autoFocus onBlur={blur} onFocus={focus} onKeyDown={key} onChange={change} />).root;
+    const input = root.findByType('input');
+    expect(input.props).toMatchObject({ value: '12.75', type: 'number', min: '1', max: 100, step: '0.25', autoFocus: true });
+    const event = { target: { value: '13.25' }, key: 'Enter' };
+    act(() => { input.props.onFocus(event); input.props.onKeyDown(event); input.props.onChange(event); input.props.onBlur(event); });
+    expect(focus).toHaveBeenCalledWith(event); expect(key).toHaveBeenCalledWith(event); expect(blur).toHaveBeenCalledWith(event); expect(change).toHaveBeenCalledWith('13.25', event);
+  });
+  it('keeps textarea blur and keyboard callbacks alongside normal field validation', () => {
+    const blur = vi.fn(), key = vi.fn(); const root = render(<TextField label="Instructions" value="draft" textarea onBlur={blur} onKeyDown={key} onChange={() => {}} validate={() => 'Check this'} />).root;
+    const input = root.findByType('textarea'), event = { target: { value: 'draft' }, key: 'Escape' };
+    act(() => { input.props.onKeyDown(event); input.props.onBlur(event); });
+    expect(blur).toHaveBeenCalledWith(event); expect(key).toHaveBeenCalledWith(event); expect(root.findAllByProps({ role: 'alert' })).toHaveLength(1);
+  });
+});

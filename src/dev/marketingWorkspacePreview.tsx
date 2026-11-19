@@ -268,6 +268,16 @@ const shell: StudioShellApi = {
   instagram: async () => ({ ready: false, connected: true, activated: false, handle: 'company' }),
   marketing: async () => ({ ...data, content: data.content.map((c) => ({ ...c })) }),
   action: (async (action: string, p: Record<string, unknown>) => {
+    if (action === 'campaign_create') {
+      const existing = data.campaigns.find((item) => item.id === p.id); if (existing) return { id: existing.id };
+      const id = String(p.id); data.campaigns.push({ id, ref: `CMP-${data.campaigns.length + 1}`, name: String(p.name), project_id: String(p.project_id), objective: String((p.settings as Record<string, unknown>).objective), status: 'planned', starts_on: String(p.starts_on) || null, ends_on: String(p.ends_on) || null, audience: null, requirements: { execution_settings: p.settings as WorkspaceData['presets'][number]['settings'] }, created_at: new Date().toISOString() }); changed(); return { id };
+    }
+    if (action === 'preset_save') {
+      const existing = data.presets.find((item) => item.id === p.id);
+      if (existing) Object.assign(existing, { name_ar: String(p.name_ar), name_en: String(p.name_en), settings: p.settings });
+      else data.presets.push({ id: uuid(6000 + data.presets.length), key: `test-${data.presets.length}`, name_ar: String(p.name_ar), name_en: String(p.name_en), settings: p.settings as WorkspaceData['presets'][number]['settings'] });
+      changed(); return { id: existing?.id ?? data.presets[data.presets.length - 1]!.id };
+    }
     if (action === 'content_create') {
       const type = data.types.find((t) => t.id === p.content_type_id);
       if (!type) throw new Error('preview_only: The selected content type is not in this fixture');
@@ -521,4 +531,14 @@ function Preview() {
 
 useAppStore.setState({ language: 'ar', currentUserId: ME });
 useAccessStore.setState({ me: ROLES.owner!, status: 'ready' });
-createRoot(document.getElementById('root')!).render(<Preview />);
+if (!document.documentElement.hasAttribute('data-marketing-controls')) createRoot(document.getElementById('root')!).render(<Preview />);
+
+/** The isolated controls page uses these same typed synthetic workspace views, never a live API. */
+export const marketingWorkspaceFixture = { shell, api, costReport, metaConnection, roles: ROLES, campaignApis: previewCampaignApis,
+  snapshot: () => structuredClone({ data, notes, archived, allRules, ruleFiles }),
+  restore: (saved: ReturnType<typeof workspaceFixtureSnapshot>) => {
+    Object.assign(data, saved.data); notes = saved.notes; archived = saved.archived;
+    allRules.splice(0, allRules.length, ...saved.allRules); Object.assign(ruleFiles, saved.ruleFiles);
+  },
+};
+function workspaceFixtureSnapshot() { return marketingWorkspaceFixture.snapshot(); }

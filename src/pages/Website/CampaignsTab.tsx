@@ -96,31 +96,31 @@ export default function CampaignsTab({ api, site, isAr, openBuilder }: { api: We
             <Field label={t('الرمز في الرابط', 'Code in the link')}><input className={inputClass} dir="ltr" maxLength={40} disabled={!!editing.old} value={editing.link.code}
               onChange={(e) => setEditing({ ...editing, link: { ...editing.link, code: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-') } })} placeholder="board-north-gate" /></Field>
           </div>
-          {editing.old && <p className="text-[11px] text-charcoal/55 -mt-1">{t('الرمز لا يتغير حتى يبقى المطبوع يعمل.', 'The code never changes, so what is printed keeps working.')}</p>}
+          {editing.old && <p className="text-sm text-(--standard-earth) -mt-1">{t('الرمز لا يتغير حتى يبقى المطبوع يعمل.', 'The code never changes, so what is printed keeps working.')}</p>}
           <Field label={t('يفتح', 'Opens')}><LinkEditor value={editing.link.target as LinkRef} ctx={fieldCtx} onChange={(v) => v && setEditing({ ...editing, link: { ...editing.link, target: v } })} /></Field>
           <div className="grid sm:grid-cols-4 gap-2">{UTM.map((k) => <Field key={k} label={k}><input className={inputClass} dir="ltr" maxLength={80} value={editing.link.utm[k] ?? ''}
             onChange={(e) => setEditing({ ...editing, link: { ...editing.link, utm: { ...editing.link.utm, [k]: e.target.value.replace(/[^A-Za-z0-9._~-]/g, '-') } } })} /></Field>)}</div>
-          <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" className="w-4 h-4 accent-copper" checked={editing.link.active} onChange={(e) => setEditing({ ...editing, link: { ...editing.link, active: e.target.checked } })} />{t('يعمل', 'Active')}</label>
+          <label className="flex items-center gap-2 text-base font-bold"><input type="checkbox" className="w-4 h-4 accent-copper" checked={editing.link.active} onChange={(e) => setEditing({ ...editing, link: { ...editing.link, active: e.target.checked } })} />{t('يعمل', 'Active')}</label>
           <div className="flex gap-2"><Button onClick={() => void save()} disabled={!editing.link.code || !editing.link.label}><Save size={15} />{t('حفظ', 'Save')}</Button><Button tone="secondary" onClick={() => setEditing(null)}>{t('إلغاء', 'Cancel')}</Button></div>
         </div>}
         {links === null ? <LoadingShapes variant="list" label={t('جارٍ التحميل', 'Loading')} />
           : links.length ? <ul className="grid gap-2">{links.map((l) => <li key={l.code} className="flex flex-wrap items-center gap-3 border border-sand/60 rounded-xl px-4 py-3 bg-white">
-            <div className="min-w-0 flex-1"><p className="font-semibold">{l.label}{!l.active && <span className="ms-2 text-[11px] text-charcoal/50">({t('متوقف', 'off')})</span>}</p>
-              <p className="text-xs text-charcoal/50" dir="ltr">{shortUrl(l.code)}</p></div>
-            <span className="text-sm"><b>{l.hits}</b> <span className="text-xs text-charcoal/50">{t('فتح', 'opens')}</span></span>
-            {l.last_hit_at && <span className="text-xs text-charcoal/45">{formatWhen(isAr, l.last_hit_at)}</span>}
+            <div className="min-w-0 flex-1"><p className="font-bold">{l.label}{!l.active && <span className="ms-2 text-sm text-(--standard-earth)">({t('متوقف', 'off')})</span>}</p>
+              <p className="text-sm text-(--standard-earth)" dir="ltr">{shortUrl(l.code)}</p></div>
+            <span className="text-sm"><b>{l.hits}</b> <span className="text-sm text-(--standard-earth)">{t('فتح', 'opens')}</span></span>
+            {l.last_hit_at && <span className="text-sm text-(--standard-earth)">{formatWhen(isAr, l.last_hit_at)}</span>}
             <Button tone="secondary" label={t('نسخ', 'Copy')} onClick={() => { void navigator.clipboard?.writeText(shortUrl(l.code)); setNotice(t('نُسخ الرابط.', 'Link copied.')); }}><Copy size={15} /></Button>
             <Button tone="secondary" onClick={() => setQr(l)}><QrCode size={15} />QR</Button>
             {can && <Button tone="secondary" label={t('تعديل', 'Edit')} onClick={() => setEditing({ link: { code: l.code, label: l.label, target: l.target, utm: l.utm, active: l.active }, old: l.code })}><Pencil size={15} /></Button>}
-            {can && <Button tone="danger" label={t('حذف', 'Delete')} onClick={() => void remove(l)}><Trash2 size={15} /></Button>}
+            {can && <Button tone="secondary" label={t('حذف', 'Delete')} onClick={() => void remove(l)}><Trash2 size={15} /></Button>}
           </li>)}</ul> : <EmptyState message={t('لا روابط بعد.', 'No links yet.')} />}
       </Panel>
       {/* P3: the QR code opens in the standard dialog (one at a time, Escape, focus back to the QR button). */}
       <Overlay open={!!qr} onClose={() => setQr(null)} title={qr?.label || t('رمز QR', 'QR code')}>
         {qr && <div className="grid gap-3">
           <div className="border border-sand rounded-xl p-3 bg-white" dangerouslySetInnerHTML={{ __html: svg }} />
-          <p className="text-xs text-charcoal/55 text-center" dir="ltr">{shortUrl(qr.code)}</p>
-          {!host && <p className="text-xs text-brand-earth">{t('أضف نطاق الموقع أولًا حتى يحمل الرمز عنوانكم الكامل.', 'Add the site\'s domain first so the code carries your full address.')}</p>}
+          <p className="text-sm text-(--standard-earth) text-center" dir="ltr">{shortUrl(qr.code)}</p>
+          {!host && <p className="text-sm text-brand-earth">{t('أضف نطاق الموقع أولًا حتى يحمل الرمز عنوانكم الكامل.', 'Add the site\'s domain first so the code carries your full address.')}</p>}
           <div className="flex gap-2 justify-center">
             <Button onClick={async () => download(`qr-${qr.code}.png`, await pngFrom(svg))}><Download size={15} />PNG</Button>
             <Button tone="secondary" onClick={() => download(`qr-${qr.code}.svg`, `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`)}><Download size={15} />SVG</Button>

@@ -129,7 +129,7 @@ function ConditionEditor({ when, catalog, state, isAr, disabled, onChange }: {
           <WsSelect label={label(isAr, 'Role', 'الدور')} disabled={disabled} value={when.recorded_by_role ?? ''} onChange={(e) => onChange({ ...when, recorded_by_role: e.target.value })}>
               {state.roles.map((r) => <option key={r.key} value={r.key}>{isAr ? r.name_ar : r.name_en}</option>)}
             </WsSelect>
-          <label className="flex items-center gap-1.5 text-xs pb-2">
+          <label className="flex items-center gap-1.5 text-base pb-2">
             <input type="checkbox" disabled={disabled} checked={when.recorded_by_owner === false}
               onChange={(e) => { const { recorded_by_owner: _o, ...rest } = when; void _o; onChange(e.target.checked ? { ...rest, recorded_by_owner: false } : rest); }} />
             {label(isAr, 'and not the client owner', 'وليس مالك العميل')}
@@ -149,7 +149,7 @@ export function VariantsEditor({ action, catalog, state, isAr, disabled, onChang
   const patch = (i: number, fn: (v: Variant) => Variant) => set(variants.map((v, j) => (j === i ? fn(v) : v)));
   return (
     <details className="mt-2" open={variants.length > 0 && variants.length < 4}>
-      <summary className="text-[11px] text-copper cursor-pointer">{label(isAr, `Exceptions (${variants.length}) — checked in order`, `الاستثناءات (${variants.length}) — بالترتيب`)}</summary>
+      <summary className="text-sm text-(--standard-earth) cursor-pointer">{label(isAr, `Exceptions (${variants.length}) — checked in order`, `الاستثناءات (${variants.length}) — بالترتيب`)}</summary>
       <ul className="grid gap-2 mt-2">
         {variants.map((v, i) => {
           const kindValue = nextValue({ kind: v.kind ?? (v.create_followup_type ? 'create_followup' : undefined), create_followup_type: v.create_followup_type, sequence: v.sequence });
@@ -211,13 +211,13 @@ export function SequencesPanel({ catalog, patch, isAr, canManage, saveBar }: { c
               <Field label={label(isAr, 'Ends … days after the last step', 'تنتهي بعد … أيام من آخر خطوة')}>
                 <input type="number" min={0} max={30} className={inputClass} disabled={dis} value={s.end_after_days ?? 2} onChange={(e) => setSeq(key, (x) => ({ ...x, end_after_days: Number(e.target.value) }))} />
               </Field>
-              <code className="text-[11px] text-charcoal/40 pb-2">{key}</code>
+              <code className="text-sm text-(--standard-earth) pb-2">{key}</code>
             </div>
-            <table className="w-full text-xs mt-3">
-              <thead><tr className="text-charcoal/50 text-start">
-                <th className="text-start font-semibold py-1">{label(isAr, 'Day', 'اليوم')}</th><th className="text-start font-semibold">{label(isAr, 'At', 'الساعة')}</th>
-                <th className="text-start font-semibold">{label(isAr, 'Mode', 'الطريقة')}</th><th className="text-start font-semibold">{label(isAr, 'Template', 'القالب')}</th>
-                <th className="text-start font-semibold">{label(isAr, 'Suggested message', 'الرسالة المقترحة')}</th><th />
+            <table className="w-full text-sm mt-3">
+              <thead><tr className="text-(--standard-earth) text-start">
+                <th className="text-start font-bold py-1">{label(isAr, 'Day', 'اليوم')}</th><th className="text-start font-bold">{label(isAr, 'At', 'الساعة')}</th>
+                <th className="text-start font-bold">{label(isAr, 'Mode', 'الطريقة')}</th><th className="text-start font-bold">{label(isAr, 'Template', 'القالب')}</th>
+                <th className="text-start font-bold">{label(isAr, 'Suggested message', 'الرسالة المقترحة')}</th><th />
               </tr></thead>
               <tbody>
                 {s.steps.map((st, i) => (
@@ -250,7 +250,7 @@ export function SequencesPanel({ catalog, patch, isAr, canManage, saveBar }: { c
                 <Button tone="danger" onClick={() => remove(key)}><Trash2 size={14} />{label(isAr, 'Remove the sequence', 'حذف السلسلة')}</Button>
               </div>
             )}
-            <p className="text-[11px] text-charcoal/50 mt-2">{label(isAr,
+            <p className="text-sm text-(--standard-earth) mt-2">{label(isAr,
               `WhatsApp on days ${s.steps.map((x) => x.day).join(', ')}, then “${s.end_status}”.`,
               `واتساب في الأيام ${s.steps.map((x) => x.day).join('، ')}، ثم «${s.end_status}».`)}
               {s.steps.some((x) => x.mode === 'auto') && <span className="ms-1 text-(--standard-shade)">{label(isAr, 'Automatic steps are held and never sent until messaging is activated.', 'الخطوات التلقائية محجوزة ولا تُرسل حتى تفعيل المراسلة.')}</span>}
@@ -290,7 +290,7 @@ export function AppointmentRemindersPanel({ catalog, patch, isAr, canManage, def
       <ul className="grid gap-2">
         {reminders.map((r, i) => (
           <li key={r.key} className="rounded-xl border border-sand/70 p-3 grid sm:grid-cols-8 gap-2 items-end" data-testid={`reminder-${r.key}`}>
-            <label className="flex items-center gap-1.5 text-sm pb-2"><input type="checkbox" disabled={dis} checked={r.enabled} onChange={(e) => edit(i, (x) => ({ ...x, enabled: e.target.checked }))} />{label(isAr, 'On', 'مفعّل')}</label>
+            <label className="flex items-center gap-1.5 text-base pb-2"><input type="checkbox" disabled={dis} checked={r.enabled} onChange={(e) => edit(i, (x) => ({ ...x, enabled: e.target.checked }))} />{label(isAr, 'On', 'مفعّل')}</label>
             <WsSelect label={label(isAr, 'Task', 'المهمة')} disabled={dis} value={r.type} onChange={(e) => edit(i, (x) => ({ ...x, type: e.target.value as AppointmentReminder['type'] }))}>
                 {catalog.followup_types.map((t) => <option key={t.type} value={t.type}>{isAr ? t.label_ar : t.label_en}</option>)}
               </WsSelect>
@@ -302,7 +302,7 @@ export function AppointmentRemindersPanel({ catalog, patch, isAr, canManage, def
             <WsSelect label={label(isAr, 'Mode', 'الطريقة')} disabled={dis} value={r.mode ?? 'task'} onChange={(e) => edit(i, (x) => ({ ...x, mode: e.target.value as 'task' | 'auto' }))}>
                 <option value="task">{label(isAr, 'Task', 'مهمة')}</option><option value="auto">{label(isAr, 'Automatic (held)', 'تلقائي (محجوز)')}</option>
               </WsSelect>
-            <code className="text-[11px] text-charcoal/40 pb-2">{r.key}</code>
+            <code className="text-sm text-(--standard-earth) pb-2">{r.key}</code>
             {r.channel === 'whatsapp' && (
               <div className="sm:col-span-8 grid sm:grid-cols-3 gap-2">
                 <Field label={label(isAr, 'Template', 'القالب')}><input className={inputClass} disabled={dis} value={r.template_key ?? ''} onChange={(e) => edit(i, (x) => ({ ...x, template_key: e.target.value.trim() }))} /></Field>
@@ -310,7 +310,7 @@ export function AppointmentRemindersPanel({ catalog, patch, isAr, canManage, def
                 <Field label={label(isAr, 'Message (English)', 'الرسالة (إنجليزي)')}><textarea rows={2} dir="ltr" className={inputClass} disabled={dis} value={r.message_en ?? ''} onChange={(e) => edit(i, (x) => ({ ...x, message_en: e.target.value }))} /></Field>
               </div>
             )}
-            <p className="sm:col-span-8 text-[11px] text-charcoal/50">{typeName(catalog, isAr, r.type)} {describeDelay(r, isAr, defaultTime)} {label(isAr, '(relative to the appointment day)', '(نسبة ليوم الموعد)')}</p>
+            <p className="sm:col-span-8 text-sm text-(--standard-earth)">{typeName(catalog, isAr, r.type)} {describeDelay(r, isAr, defaultTime)} {label(isAr, '(relative to the appointment day)', '(نسبة ليوم الموعد)')}</p>
           </li>
         ))}
       </ul>
@@ -345,14 +345,14 @@ export function CheckpointsPanel({ catalog, patch, isAr, canManage, saveBar }: {
             onChange={(e) => patch((c) => ({ ...c, financing: { ...(c.financing ?? fin), checkpoint_days: Number(e.target.value) } }))} />
         </Field>
       </div>
-      <table className="w-full text-xs">
-        <thead><tr className="text-charcoal/50"><th className="text-start py-1">{label(isAr, 'Financing status', 'حالة التمويل')}</th><th className="text-start">{label(isAr, 'Client status', 'حالة العميل')}</th><th className="text-start">{label(isAr, 'Next checkpoint after (days)', 'المتابعة التالية بعد (أيام)')}</th></tr></thead>
+      <table className="w-full text-sm">
+        <thead><tr className="text-(--standard-earth)"><th className="text-start py-1">{label(isAr, 'Financing status', 'حالة التمويل')}</th><th className="text-start">{label(isAr, 'Client status', 'حالة العميل')}</th><th className="text-start">{label(isAr, 'Next checkpoint after (days)', 'المتابعة التالية بعد (أيام)')}</th></tr></thead>
         <tbody>
           {FINANCING.map(([key, en, ar]) => {
             const s = fin.statuses[key] ?? {};
             return (
               <tr key={key} className="border-t border-sand/40" data-testid={`financing-${key}`}>
-                <td className="py-1.5 pe-2">{isAr ? ar : en} <code className="text-[10px] text-charcoal/40">{key}</code></td>
+                <td className="py-1.5 pe-2">{isAr ? ar : en} <code className="text-[10px] text-(--standard-earth)">{key}</code></td>
                 <td className="py-1.5 pe-2"><input className={inputClass} disabled={dis} value={s.client_status ?? ''} onChange={(e) => setStatus(key, { ...s, client_status: e.target.value || undefined })} /></td>
                 <td className="py-1.5"><input type="number" min={1} max={60} className={inputClass} disabled={dis} value={s.checkpoint_days ?? ''} placeholder={String(fin.checkpoint_days)}
                   onChange={(e) => { const { checkpoint_days: _d, ...rest } = s; void _d; setStatus(key, e.target.value ? { ...rest, checkpoint_days: Number(e.target.value) } : rest); }} /></td>
@@ -380,14 +380,14 @@ export function HeldMessagesPanel({ isAr }: { isAr: boolean }) {
     <Panel title={label(isAr, 'Held automatic messages', 'الرسائل التلقائية المحجوزة')}
       hint={label(isAr, 'Customer messages the engine would send in “Automatic” mode. Sending is off: they stay held and are never sent until messaging is activated (docs/level-zero.md).',
         'رسائل للعملاء كان النظام سيرسلها في الوضع «التلقائي». الإرسال متوقف: تبقى محجوزة ولا تُرسل حتى تفعيل المراسلة.')}>
-      {!state ? <p className="text-sm text-charcoal/50">{label(isAr, 'Loading…', 'جارٍ التحميل…')}</p> : (
+      {!state ? <p className="text-sm text-(--standard-earth)">{label(isAr, 'Loading…', 'جارٍ التحميل…')}</p> : (
         <>
-          <p className="text-sm mb-2 flex items-center gap-2"><Inbox size={15} className="text-copper" />{label(isAr, `${state.held} held, none sent.`, `${state.held} محجوزة، ولم يُرسل شيء.`)}</p>
-          <ul className="divide-y divide-sand/40 text-xs">
+          <p className="text-sm mb-2 flex items-center gap-2"><Inbox size={15} className="text-(--standard-earth)" />{label(isAr, `${state.held} held, none sent.`, `${state.held} محجوزة، ولم يُرسل شيء.`)}</p>
+          <ul className="divide-y divide-sand/40 text-sm">
             {state.items.map((m) => (
               <li key={m.id} className="py-1.5 flex flex-wrap gap-2 justify-between">
                 <span><strong>{kindLabel(m.kind)}</strong> · {m.client_name ?? '—'} · <code>{m.template}</code></span>
-                <span className="text-charcoal/55">{m.scheduled_for ? new Date(m.scheduled_for).toLocaleString(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB') : ''} · {m.status === 'cancelled' ? label(isAr, 'cancelled', 'ملغاة') : label(isAr, 'held', 'محجوزة')}</span>
+                <span className="text-(--standard-earth)">{m.scheduled_for ? new Date(m.scheduled_for).toLocaleString(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB') : ''} · {m.status === 'cancelled' ? label(isAr, 'cancelled', 'ملغاة') : label(isAr, 'held', 'محجوزة')}</span>
               </li>
             ))}
           </ul>

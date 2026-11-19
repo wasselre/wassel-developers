@@ -51,7 +51,7 @@ export default function SalesNextActions({ selectedType, onSelectType, onTypes }
   const dirty = useMemo(() => !!state && !!draft && JSON.stringify(state.catalog) !== JSON.stringify(draft), [state, draft]);
 
   if (error && !state) return <Panel title={isAr ? 'النتائج والإجراء التالي' : 'Outcomes & next actions'}><p role="alert" className="text-sm text-red-600">{error}</p></Panel>;
-  if (!state || !draft) return <Panel title={isAr ? 'النتائج والإجراء التالي' : 'Outcomes & next actions'}><p role="status" className="text-sm text-charcoal/50">{isAr ? 'جارٍ تحميل الدليل…' : 'Loading the catalog…'}</p></Panel>;
+  if (!state || !draft) return <Panel title={isAr ? 'النتائج والإجراء التالي' : 'Outcomes & next actions'}><p role="status" className="text-sm text-(--standard-earth)">{isAr ? 'جارٍ تحميل الدليل…' : 'Loading the catalog…'}</p></Panel>;
 
   const types = draft.followup_types;
   const current = types.find((t) => t.type === selectedType) ?? types[0]!;
@@ -85,7 +85,7 @@ export default function SalesNextActions({ selectedType, onSelectType, onTypes }
   const messages = (
     <>
       {error && <p role="alert" className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 mt-4 whitespace-pre-wrap">{error.replace(/; /g, '\n')}</p>}
-      {notice && <p role="status" className="text-sm text-copper mt-4">{notice}</p>}
+      {notice && <p role="status" className="text-sm text-(--standard-earth) mt-4">{notice}</p>}
     </>
   );
 
@@ -100,8 +100,8 @@ export default function SalesNextActions({ selectedType, onSelectType, onTypes }
               {types.map((t) => <option key={t.type} value={t.type}>{typeLabel(isAr, t)}</option>)}
             </WsSelect>
         </div>
-        {!canManage && <p className="text-xs text-charcoal/50 mb-3">{isAr ? 'عرض فقط — يلزم «إدارة إعدادات المساحة» للتعديل.' : 'View only — editing needs “Manage workspace settings”.'}</p>}
-        <p className="text-xs text-charcoal/55 mb-3">
+        {!canManage && <p className="text-sm text-(--standard-earth) mb-3">{isAr ? 'عرض فقط — يلزم «إدارة إعدادات المساحة» للتعديل.' : 'View only — editing needs “Manage workspace settings”.'}</p>}
+        <p className="text-sm text-(--standard-earth) mb-3">
           {isAr ? 'القناة: ' : 'Channel: '}<strong>{channelLabel(current.primary_channel, isAr)}</strong>
           {current.keep_due && <span className="ms-2 text-indigo-700">{isAr ? '· الموعد وعد للعميل ولا يُنقل' : '· the time is a promise and never moves'}</span>}
           {!state.task_types.find((t) => t.key === current.type)?.active && <span className="ms-2 text-red-600">{isAr ? '· نوع المهمة غير مفعل' : '· task type is not active'}</span>}
@@ -113,13 +113,13 @@ export default function SalesNextActions({ selectedType, onSelectType, onTypes }
           ))}
         </ul>
         {!!current.system_outcomes?.length && (
-          <p className="text-xs text-charcoal/50 mt-3">
+          <p className="text-sm text-(--standard-earth) mt-3">
             {isAr ? 'نتائج يسجلها النظام: ' : 'Recorded by the engine: '}
             {current.system_outcomes.map((o) => `${o.value} → ${typeLabel(isAr, types.find((t) => t.type === o.next_action_preview?.create_followup_type), o.next_action_preview?.create_followup_type)}`
               + (o.max_attempts ? ` (${isAr ? 'حتى' : 'up to'} ${o.max_attempts}, ${isAr ? 'ثم' : 'then'} ${typeLabel(isAr, types.find((t) => t.type === o.on_max_attempts?.next_action?.create_followup_type), o.on_max_attempts?.next_action?.create_followup_type)})` : '')).join(' · ')}
           </p>
         )}
-        {problems.length > 0 && <p role="alert" className="text-xs text-red-600 mt-3">{problems[0]}</p>}
+        {problems.length > 0 && <p role="alert" className="text-sm text-red-600 mt-3">{problems[0]}</p>}
         {messages}
         {saveBar}
       </Panel>
@@ -160,34 +160,34 @@ function OutcomeRow({ outcome: o, catalog, state, isAr, canManage, onChange }: {
     <li className={`border rounded-xl p-3 ${problem ? 'border-red-300 bg-red-50/40' : 'border-sand/70'}`}>
       <div className="flex flex-wrap items-center gap-2 mb-2">
         <strong className="text-sm text-chocolate">{label ? (isAr ? label.label_ar : label.label_en) : o.value}</strong>
-        <code className="text-[11px] text-charcoal/40">{o.value}</code>
-        {o.is_terminal && <span className="text-[11px] font-bold rounded-full bg-chocolate text-white px-2 py-0.5">{isAr ? 'نهائية' : 'Closing'}</span>}
-        <label className="flex items-center gap-1 text-[11px] text-charcoal/60 ms-auto">
+        <code className="text-sm text-(--standard-earth)">{o.value}</code>
+        {o.is_terminal && <span className="text-sm font-bold rounded-full bg-chocolate text-white px-2 py-0.5">{isAr ? 'نهائية' : 'Closing'}</span>}
+        <label className="flex items-center gap-1 text-base text-(--standard-earth) ms-auto">
           <input type="checkbox" disabled={!canManage} checked={!!o.secondary} onChange={(e) => onChange((x) => { const y = { ...x }; if (e.target.checked) y.secondary = true; else delete y.secondary; return y; })} />
           {isAr ? 'تحت «نتائج أخرى»' : 'Under “More outcomes”'}
         </label>
-        {effect && <span className="text-xs text-charcoal/60">{effect}</span>}
+        {effect && <span className="text-sm text-(--standard-earth)">{effect}</span>}
       </div>
-      {requires.length > 0 && <p className="text-[11px] text-charcoal/50 mb-2">{isAr ? 'مطلوب: ' : 'Requires: '}{requires.join('، ')}</p>}
+      {requires.length > 0 && <p className="text-sm text-(--standard-earth) mb-2">{isAr ? 'مطلوب: ' : 'Requires: '}{requires.join('، ')}</p>}
       {o.choice && (
-        <p className="text-[11px] text-charcoal/60 mb-2" data-testid="outcome-choice">
+        <p className="text-sm text-(--standard-earth) mb-2" data-testid="outcome-choice">
           {isAr ? 'اختيار مع النتيجة' : 'Choice with the outcome'} (<code>{o.choice.field}</code>{o.choice.required ? (isAr ? '، مطلوب' : ', required') : ''}): {o.choice.options.map((x) => choiceLabel(x, isAr)).join(' · ')}
-          <span className="block text-charcoal/45">{isAr ? 'الاستثناءات أدناه تختار الإجراء التالي حسب هذا الاختيار.' : 'The exceptions below pick the next action from this choice.'}</span>
+          <span className="block text-(--standard-earth)">{isAr ? 'الاستثناءات أدناه تختار الإجراء التالي حسب هذا الاختيار.' : 'The exceptions below pick the next action from this choice.'}</span>
         </p>
       )}
       {o.is_terminal ? (
-        <p className="text-xs text-charcoal/55">{isAr ? 'تُغلق كل مهام العميل المفتوحة؛ لا إجراء تالٍ.' : 'Closes every open task of the client; no next action.'}</p>
+        <p className="text-sm text-(--standard-earth)">{isAr ? 'تُغلق كل مهام العميل المفتوحة؛ لا إجراء تالٍ.' : 'Closes every open task of the client; no next action.'}</p>
       ) : na.kind === 'book_appointment' ? (
-        <p className="text-xs text-charcoal/55">{isAr ? 'تحجز موعداً؛ تأكيدات الموعد تأتي من «أحداث السجلات» أدناه.' : 'Books an appointment; its confirmations come from the record events below.'}</p>
+        <p className="text-sm text-(--standard-earth)">{isAr ? 'تحجز موعداً؛ تأكيدات الموعد تأتي من «أحداث السجلات» أدناه.' : 'Books an appointment; its confirmations come from the record events below.'}</p>
       ) : (
         <div className="grid sm:grid-cols-6 gap-2 items-end">
           <Field label={isAr ? 'الإجراء التالي' : 'Next'}>
             <NextPicker catalog={catalog} isAr={isAr} disabled={dis} value={nextValue(na)} onChange={setType} ariaLabel={isAr ? 'الإجراء التالي' : 'Next'} />
           </Field>
           {startsSequence ? (
-            <p className="sm:col-span-3 text-xs text-charcoal/60">{isAr ? 'تبدأ سلسلة المتابعة؛ خطواتها في «سلاسل المتابعة» أدناه.' : 'Starts the sequence; its steps are in “Sequences” below.'}</p>
+            <p className="sm:col-span-3 text-sm text-(--standard-earth)">{isAr ? 'تبدأ سلسلة المتابعة؛ خطواتها في «سلاسل المتابعة» أدناه.' : 'Starts the sequence; its steps are in “Sequences” below.'}</p>
           ) : na.create_followup_type ? (na.use_field && !na.delay ? (
-            <p className="sm:col-span-3 text-xs text-charcoal/60">{isAr ? 'الموعد يحدده الموظف عند الإكمال.' : 'The employee picks the time when completing.'}</p>
+            <p className="sm:col-span-3 text-sm text-(--standard-earth)">{isAr ? 'الموعد يحدده الموظف عند الإكمال.' : 'The employee picks the time when completing.'}</p>
           ) : (
             <DelayFields action={na} isAr={isAr} disabled={dis} defaultTime={state.config.default_contact_time} onChange={(a) => setAction(() => a)} />
           )) : (
@@ -209,7 +209,7 @@ function OutcomeRow({ outcome: o, catalog, state, isAr, canManage, onChange }: {
         </div>
       )}
       {!o.is_terminal && (na.create_followup_type || startsSequence) && (
-        <p className="text-[11px] text-charcoal/50 mt-2">
+        <p className="text-sm text-(--standard-earth) mt-2">
           {isAr ? 'التالي: ' : 'Next: '}{startsSequence ? `${isAr ? 'سلسلة' : 'sequence'} «${seqName(catalog, isAr, na.sequence)}»` : `${typeLabel(isAr, types.find((t) => t.type === na.create_followup_type), na.create_followup_type)} ${describeDelay(na, isAr, state.config.default_contact_time)}`}
         </p>
       )}
@@ -240,12 +240,12 @@ function OutcomeRow({ outcome: o, catalog, state, isAr, canManage, onChange }: {
                 <DelayFields action={o.on_max_attempts.next_action} isAr={isAr} disabled={dis} defaultTime={state.config.default_contact_time}
                   onChange={(a) => onChange((x) => ({ ...x, on_max_attempts: { ...x.on_max_attempts, next_action: a } }))} />
               )}
-              {o.on_max_attempts?.status && <p className="sm:col-span-2 text-[11px] text-charcoal/55">{isAr ? 'الحالة عند الحد: ' : 'Status at the cap: '}{o.on_max_attempts.status}</p>}
+              {o.on_max_attempts?.status && <p className="sm:col-span-2 text-sm text-(--standard-earth)">{isAr ? 'الحالة عند الحد: ' : 'Status at the cap: '}{o.on_max_attempts.status}</p>}
             </>
           ) : null}
         </div>
       )}
-      {problem && <p role="alert" className="text-xs text-red-600 mt-2">{problem}</p>}
+      {problem && <p role="alert" className="text-sm text-red-600 mt-2">{problem}</p>}
     </li>
   );
 }
@@ -281,12 +281,12 @@ function Milestones({ catalog, isAr, config }: { catalog: SalesProcessConfig; is
   return (
     <Panel title={isAr ? 'أحداث السجلات' : 'Record events'}
       hint={isAr ? 'ما يُلغى وما يُنشأ عند حجز موعد أو تسجيل زيارة أو عرض أو حجز أو تمويل أو إفراغ أو رد العميل. تُعدّل ضمن الدليل نفسه.' : 'What is cancelled and created when an appointment, visit, offer, reservation, financing, transfer or customer reply happens. Part of the same catalog.'}>
-      <ul className="divide-y divide-sand/40 text-xs">
+      <ul className="divide-y divide-sand/40 text-sm">
         {entries.map(([key, m]) => (
           <li key={key} className="py-2 grid sm:grid-cols-3 gap-2">
             <strong className="text-charcoal">{isAr ? m.label_ar : m.label_en}</strong>
-            <span className="text-charcoal/60">{isAr ? 'يلغي: ' : 'Cancels: '}{m.supersedes === 'all' ? (isAr ? 'كل المهام المفتوحة' : 'every open task') : (m.supersedes ?? []).map(label).join('، ') || '—'}</span>
-            <span className="text-charcoal/60">{isAr ? 'ينشئ: ' : 'Creates: '}{(m.creates ?? []).map((c) => `${label(c.type)} ${describeDelay(c, isAr, config.default_contact_time)}`).join('، ') || '—'}</span>
+            <span className="text-(--standard-earth)">{isAr ? 'يلغي: ' : 'Cancels: '}{m.supersedes === 'all' ? (isAr ? 'كل المهام المفتوحة' : 'every open task') : (m.supersedes ?? []).map(label).join('، ') || '—'}</span>
+            <span className="text-(--standard-earth)">{isAr ? 'ينشئ: ' : 'Creates: '}{(m.creates ?? []).map((c) => `${label(c.type)} ${describeDelay(c, isAr, config.default_contact_time)}`).join('، ') || '—'}</span>
           </li>
         ))}
       </ul>
@@ -348,25 +348,25 @@ function Timings({ state, isAr, onSaved }: { state: SalesCatalogState; isAr: boo
         <WsSelect label={isAr ? 'مهمة الاحتياط بعد عدم الحضور' : 'Backstop task after a no-show'} disabled={dis} value={draft.backstop_no_show_type} onChange={(e) => set({ backstop_no_show_type: e.target.value })}>
             {types.map((t) => <option key={t.type} value={t.type}>{typeLabel(isAr, t)}</option>)}
           </WsSelect>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={dis} checked={draft.backstop_enabled} onChange={(e) => set({ backstop_enabled: e.target.checked })} />{isAr ? 'إنشاء مهمة لكل عميل بلا إجراء تالٍ' : 'Create a task for every client without a next action'}</label>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={dis} checked={draft.cancelled_tasks_count} onChange={(e) => set({ cancelled_tasks_count: e.target.checked })} />{isAr ? 'احتساب المهام الملغاة' : 'Cancelled tasks count'}</label>
+        <label className="flex items-center gap-2 text-base"><input type="checkbox" disabled={dis} checked={draft.backstop_enabled} onChange={(e) => set({ backstop_enabled: e.target.checked })} />{isAr ? 'إنشاء مهمة لكل عميل بلا إجراء تالٍ' : 'Create a task for every client without a next action'}</label>
+        <label className="flex items-center gap-2 text-base"><input type="checkbox" disabled={dis} checked={draft.cancelled_tasks_count} onChange={(e) => set({ cancelled_tasks_count: e.target.checked })} />{isAr ? 'احتساب المهام الملغاة' : 'Cancelled tasks count'}</label>
       </div>
       <div className="mt-4">
-        <p className="text-xs font-semibold text-charcoal/70 mb-1.5">{isAr ? 'مهام الاستجابة الفورية (تذهب لمن على رأس الدوام)' : 'Live-response tasks (go to whoever is on shift)'}</p>
+        <p className="text-base font-bold text-(--standard-earth) mb-1.5">{isAr ? 'مهام الاستجابة الفورية (تذهب لمن على رأس الدوام)' : 'Live-response tasks (go to whoever is on shift)'}</p>
         <div className="flex flex-wrap gap-x-4 gap-y-1.5">
           {types.map((t) => {
             const on = draft.live_response_types.includes(t.type);
             return (
               <span key={t.type} className="flex items-center gap-2 text-sm">
                 <label className="flex items-center gap-1.5"><input type="checkbox" disabled={dis} checked={on} onChange={(e) => toggle('live_response_types', t.type, e.target.checked)} />{typeLabel(isAr, t)}</label>
-                {on && <label className="flex items-center gap-1 text-xs text-charcoal/60"><input type="checkbox" disabled={dis} checked={draft.live_response_new_only.includes(t.type)} onChange={(e) => toggle('live_response_new_only', t.type, e.target.checked)} />{isAr ? 'للعملاء الجدد فقط' : 'new clients only'}</label>}
+                {on && <label className="flex items-center gap-1 text-base text-(--standard-earth)"><input type="checkbox" disabled={dis} checked={draft.live_response_new_only.includes(t.type)} onChange={(e) => toggle('live_response_new_only', t.type, e.target.checked)} />{isAr ? 'للعملاء الجدد فقط' : 'new clients only'}</label>}
               </span>
             );
           })}
         </div>
       </div>
       {error && <p role="alert" className="text-sm text-red-600 mt-3">{error}</p>}
-      {notice && <p role="status" className="text-sm text-copper mt-3">{notice}</p>}
+      {notice && <p role="status" className="text-sm text-(--standard-earth) mt-3">{notice}</p>}
     </Panel>
   );
 }
@@ -384,16 +384,16 @@ function Versions({ state, isAr, onRestored }: { state: SalesCatalogState; isAr:
   return (
     <Panel title={isAr ? 'إصدارات الدليل' : 'Catalog versions'} hint={isAr ? 'كل حفظ إصدار. الاستعادة تتحقق من الدليل وتحفظه كإصدار جديد.' : 'Every save is a version. Restoring validates the catalog and saves it as a new version.'}>
       {error && <p role="alert" className="text-sm text-red-600 mb-2">{error}</p>}
-      {!versions ? <p className="text-sm text-charcoal/50">{isAr ? 'جارٍ التحميل…' : 'Loading…'}</p> : (
+      {!versions ? <p className="text-sm text-(--standard-earth)">{isAr ? 'جارٍ التحميل…' : 'Loading…'}</p> : (
         <ul className="divide-y divide-sand/40">
           {versions.map((v) => (
             <li key={v.id} className="flex items-center justify-between gap-3 py-2 text-sm">
               <span className="min-w-0">
-                <History size={14} className="inline me-1.5 text-charcoal/40" />
+                <History size={14} className="inline me-1.5 text-(--standard-earth)" />
                 <strong>{isAr ? `الإصدار ${v.id}` : `Version ${v.id}`}</strong>
-                {v.id === state.current_version && <span className="ms-2 text-xs text-copper font-semibold">{isAr ? 'الحالي' : 'current'}</span>}
-                <span className="ms-2 text-xs text-charcoal/50">{new Date(v.saved_at).toLocaleString(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB')}{' · '}{(isAr ? v.saved_by_name_ar : v.saved_by_name_en) ?? (isAr ? 'النظام' : 'system')}</span>
-                {v.note && <span className="block text-xs text-charcoal/60 truncate">{v.note}</span>}
+                {v.id === state.current_version && <span className="ms-2 text-sm text-(--standard-earth) font-bold">{isAr ? 'الحالي' : 'current'}</span>}
+                <span className="ms-2 text-sm text-(--standard-earth)">{new Date(v.saved_at).toLocaleString(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB')}{' · '}{(isAr ? v.saved_by_name_ar : v.saved_by_name_en) ?? (isAr ? 'النظام' : 'system')}</span>
+                {v.note && <span className="block text-sm text-(--standard-earth) truncate">{v.note}</span>}
               </span>
               {v.id !== state.current_version && <Button tone="secondary" onClick={() => setPendingRestore(v)}><RotateCcw size={14} />{isAr ? 'استعادة' : 'Restore'}</Button>}
             </li>

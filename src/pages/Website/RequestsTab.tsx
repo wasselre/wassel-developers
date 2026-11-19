@@ -21,7 +21,7 @@ const KINDS: Record<LeadKind, { ar: string; en: string }> = {
   contact: { ar: 'رسالة', en: 'Message' }, brochure: { ar: 'تنزيل', en: 'Download' }, reservation: { ar: 'حجز', en: 'Reservation' },
 };
 const STATUS: Record<LeadStatus, { ar: string; en: string; cls: string }> = {
-  received: { ar: 'وصل', en: 'Received', cls: 'bg-sand/40 text-charcoal/70' }, in_sales: { ar: 'في المبيعات', en: 'In Sales', cls: 'bg-sand-light text-charcoal' },
+  received: { ar: 'وصل', en: 'Received', cls: 'bg-sand/40 text-(--standard-earth)' }, in_sales: { ar: 'في المبيعات', en: 'In Sales', cls: 'bg-sand-light text-charcoal' },
   needs_review: { ar: 'يحتاج مراجعة', en: 'Needs review', cls: 'bg-sand-light text-brand-earth' }, spam: { ar: 'مزعج', en: 'Spam', cls: 'bg-brand-cream text-brand-earth' },
 };
 const CATEGORY: Record<OwnerRequest['category'], { ar: string; en: string }> = {
@@ -59,8 +59,8 @@ function OwnerRequests({ api, isAr, canManage }: { api: WebsiteApi; isAr: boolea
       {rows === null ? <LoadingShapes variant="list" label={t('جارٍ التحميل', 'Loading')} /> : rows.length ? <ul className="grid gap-2">{rows.map((r) => (
         <li key={r.id} className="border border-sand/60 rounded-xl p-3 bg-white grid gap-2">
           <div className="flex flex-wrap items-center gap-2 text-sm"><b>{isAr ? CATEGORY[r.category].ar : CATEGORY[r.category].en}</b>
-            <span>{r.client_name}</span><span className="text-charcoal/50" dir="ltr">{r.client_phone}</span><span className="text-charcoal/50">{[r.project_name, r.unit_code].filter(Boolean).join(' · ')}</span>
-            <span className="ms-auto text-xs text-charcoal/45">{formatWhen(isAr, r.created_at)}</span></div>
+            <span>{r.client_name}</span><span className="text-(--standard-earth)" dir="ltr">{r.client_phone}</span><span className="text-(--standard-earth)">{[r.project_name, r.unit_code].filter(Boolean).join(' · ')}</span>
+            <span className="ms-auto text-sm text-(--standard-earth)">{formatWhen(isAr, r.created_at)}</span></div>
           <p className="text-sm whitespace-pre-wrap">{r.message}</p>
           {r.reply && <p className="text-sm bg-sand/15 rounded-lg px-3 py-2"><b>{t('ردّكم', 'Your answer')}:</b> {r.reply}</p>}
           {canManage && <div className="flex flex-wrap gap-2 items-center">
@@ -104,18 +104,18 @@ export default function RequestsTab({ api, site, isAr }: { api: WebsiteApi; site
         {rows === null ? <LoadingShapes variant="list" label={t('جارٍ التحميل', 'Loading')} /> : rows.length ? <ul className="grid gap-2">{rows.map((l) => (
           <li key={l.id} className="border border-sand/60 rounded-xl p-3 bg-white grid gap-1.5 text-sm">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-copper/10 text-copper">{isAr ? KINDS[l.kind].ar : KINDS[l.kind].en}</span>
-              <b>{l.name}</b><span className="text-charcoal/55" dir="ltr">{l.phone}</span>
-              <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${STATUS[l.status].cls}`}>{isAr ? STATUS[l.status].ar : STATUS[l.status].en}</span>
-              <span className="ms-auto text-xs text-charcoal/45">{formatWhen(isAr, l.created_at)}</span>
+              <span className="text-sm font-bold px-2 py-0.5 rounded-full bg-copper/10 text-(--standard-earth)">{isAr ? KINDS[l.kind].ar : KINDS[l.kind].en}</span>
+              <b>{l.name}</b><span className="text-(--standard-earth)" dir="ltr">{l.phone}</span>
+              <span className={`text-sm font-bold px-2 py-0.5 rounded-full ${STATUS[l.status].cls}`}>{isAr ? STATUS[l.status].ar : STATUS[l.status].en}</span>
+              <span className="ms-auto text-sm text-(--standard-earth)">{formatWhen(isAr, l.created_at)}</span>
             </div>
-            {l.visit_at && <p className="inline-flex items-center gap-1.5 font-semibold text-copper"><CalendarClock size={15} />{t('الموعد المطلوب', 'Asked for')}: {formatWhen(isAr, l.visit_at)}</p>}
-            <p className="text-charcoal/65">{[l.project_name, l.unit_code, l.source && `${t('المصدر', 'Source')}: ${l.source}`, (l.campaign || l.attribution?.utm_campaign) && `${t('الحملة', 'Campaign')}: ${l.campaign || l.attribution?.utm_campaign}`].filter(Boolean).join(' · ')}</p>
-            {l.fields && Object.keys(l.fields).length > 0 && <p className="text-charcoal/65">{Object.entries(l.fields).map(([k, v]) => answer(isAr, k, String(v))).join(' · ')}</p>}
+            {l.visit_at && <p className="inline-flex items-center gap-1.5 font-bold text-(--standard-earth)"><CalendarClock size={15} />{t('الموعد المطلوب', 'Asked for')}: {formatWhen(isAr, l.visit_at)}</p>}
+            <p className="text-(--standard-earth)">{[l.project_name, l.unit_code, l.source && `${t('المصدر', 'Source')}: ${l.source}`, (l.campaign || l.attribution?.utm_campaign) && `${t('الحملة', 'Campaign')}: ${l.campaign || l.attribution?.utm_campaign}`].filter(Boolean).join(' · ')}</p>
+            {l.fields && Object.keys(l.fields).length > 0 && <p className="text-(--standard-earth)">{Object.entries(l.fields).map(([k, v]) => answer(isAr, k, String(v))).join(' · ')}</p>}
             {l.message && <p className="whitespace-pre-wrap" dir="auto">{l.message}</p>}
-            {l.error && <p className="text-brand-earth text-xs">{t('السبب', 'Reason')}: <bdi>{l.error}</bdi></p>}
+            {l.error && <p className="text-brand-earth text-sm">{t('السبب', 'Reason')}: <bdi>{l.error}</bdi></p>}
             <div className="flex flex-wrap gap-2 mt-1">
-              {l.client_id && <Link className="text-xs font-semibold text-copper" to={`/model/clients/${l.client_id}`}>{l.client_name || t('العميل', 'The client')}</Link>}
+              {l.client_id && <Link className="text-sm font-bold text-(--standard-earth)" to={`/model/clients/${l.client_id}`}>{l.client_name || t('العميل', 'The client')}</Link>}
               {can.leads_manage && l.status === 'needs_review' && <Button tone="secondary" onClick={() => void act(() => api.retryLead(l.id))}><Send size={15} />{t('أرسل إلى المبيعات', 'Send to Sales')}</Button>}
               {can.leads_manage && <Button tone="secondary" onClick={() => void act(() => api.markSpam(l.id, l.status !== 'spam'))}><Ban size={15} />{l.status === 'spam' ? t('ليس مزعجًا', 'Not spam') : t('مزعج', 'Spam')}</Button>}
             </div>

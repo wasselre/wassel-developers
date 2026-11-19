@@ -61,8 +61,8 @@ function Shell({ d, accent, icon, title, sub, lines, children, extra = '' }: {
           <span className="truncate">{title}</span>
           <ProblemBadge n={d.problems} isAr={d.isAr} />
         </div>
-        {sub && <div className="spc-line text-charcoal/60">{sub}</div>}
-        {(lines ?? []).map((l, i) => <div key={i} className="spc-line text-charcoal/80" style={{ height: LINE_HEIGHT }}>{l}</div>)}
+        {sub && <div className="spc-line text-(--standard-earth)">{sub}</div>}
+        {(lines ?? []).map((l, i) => <div key={i} className="spc-line text-(--standard-earth)" style={{ height: LINE_HEIGHT }}>{l}</div>)}
         {children}
       </div>
       {d.hasOut && <Handle type="source" position={output} id={OUT_HANDLE} isConnectable={false} />}
@@ -82,16 +82,16 @@ export const TaskNode = memo(function TaskNode({ data: d }: P) {
       <Handle type="target" position={input} id={IN_HANDLE} isConnectable={false} style={{ top: TASK_HEADER / 2 }} />
       <div className="px-3 pt-1.5 overflow-hidden" style={{ height: TASK_HEADER - 5 }} title={t.objective}>
         <div className="flex items-center gap-2 font-bold text-[14px] leading-[18px]">
-          <span className="text-copper shrink-0">{channelIcon(t.channel)}</span>
+          <span className="text-(--standard-earth) shrink-0">{channelIcon(t.channel)}</span>
           <span className="truncate">{t.label}</span>
-          {t.inactive && <span className="text-[13px] font-semibold rounded-full bg-charcoal/10 px-2 shrink-0">{T(d.isAr, 'off', 'متوقف')}</span>}
-          {t.keepDue && <span className="text-[13px] font-semibold rounded-full bg-(--standard-cream) text-(--standard-shade) px-2 shrink-0" title={T(d.isAr, 'The due time is a promise and never moves', 'الموعد وعد للعميل ولا يُنقل')}>{T(d.isAr, 'promise', 'وعد')}</span>}
+          {t.inactive && <span className="text-[13px] font-bold rounded-full bg-charcoal/10 px-2 shrink-0">{T(d.isAr, 'off', 'متوقف')}</span>}
+          {t.keepDue && <span className="text-[13px] font-bold rounded-full bg-(--standard-cream) text-(--standard-shade) px-2 shrink-0" title={T(d.isAr, 'The due time is a promise and never moves', 'الموعد وعد للعميل ولا يُنقل')}>{T(d.isAr, 'promise', 'وعد')}</span>}
           <ProblemBadge n={d.problems} isAr={d.isAr} />
         </div>
-        <div className="spc-line text-charcoal/60">{T(d.isAr, 'Who: ', 'من: ')}{t.roles || T(d.isAr, 'no responsible role', 'بلا دور مسؤول')}</div>
-        <div className="spc-line text-charcoal/50">{t.objective}</div>
+        <div className="spc-line text-(--standard-earth)">{T(d.isAr, 'Who: ', 'من: ')}{t.roles || T(d.isAr, 'no responsible role', 'بلا دور مسؤول')}</div>
+        <div className="spc-line text-(--standard-earth)">{t.objective}</div>
       </div>
-      {t.lines.map((l, i) => <div key={i} className="spc-line px-3 text-charcoal/80" style={{ height: LINE_HEIGHT }}>{l}</div>)}
+      {t.lines.map((l, i) => <div key={i} className="spc-line px-3 text-(--standard-earth)" style={{ height: LINE_HEIGHT }}>{l}</div>)}
       {rows.map((r) => (
         <div key={r.handleId} className={`spc-row ${r.system ? 'is-system' : ''} ${r.deadEnd ? 'is-dead' : ''} ${r.loop ? 'is-loop' : ''} ${d.hoverRow === r.handleId ? 'is-hover' : ''} ${d.problemRows.includes(r.handleId) ? 'has-problem' : ''}`}
           style={{ height: ROW_HEIGHT }} title={r.summary} role="button" tabIndex={0} data-row={r.handleId}
@@ -153,10 +153,10 @@ export const ServiceNode = memo(function ServiceNode({ data: d }: P) {
     <Shell d={d} accent="var(--standard-shade)" icon={<Settings2 size={15} />} title={x.label}>
       {x.lines.map((l, i) => (
         <div key={i} className="spc-line" style={{ height: LINE_HEIGHT }} title={`${l.label}: ${l.value}`}>
-          <span className="text-charcoal/60">{l.label}: </span><strong className="font-semibold">{l.value}</strong>
+          <span className="text-(--standard-earth)">{l.label}: </span><strong className="font-bold">{l.value}</strong>
         </div>
       ))}
-      {x.note && <div className="spc-line text-charcoal/50" style={{ height: LINE_HEIGHT }}>{x.note}</div>}
+      {x.note && <div className="spc-line text-(--standard-earth)" style={{ height: LINE_HEIGHT }}>{x.note}</div>}
     </Shell>
   );
 });
@@ -173,9 +173,9 @@ export const ProcessBox = memo(function ProcessBox({ data: d }: P) {
           <span className="truncate">{x.label}</span>
           <ProblemBadge n={d.problems} isAr={d.isAr} />
         </div>
-        <div className="text-[13px] text-charcoal/65 leading-4 line-clamp-2" style={{ minHeight: 32 }}><Zap size={11} className="inline me-1" />{x.trigger}</div>
-        <div className="text-[13px] font-semibold text-copper">{x.tasks} {T(d.isAr, x.tasks === 1 ? 'task' : 'tasks', 'مهام')}</div>
-        {x.lines.map((l, i) => <div key={i} className="spc-line text-charcoal/80">{l}</div>)}
+        <div className="text-[13px] text-(--standard-earth) leading-4 line-clamp-2" style={{ minHeight: 32 }}><Zap size={11} className="inline me-1" />{x.trigger}</div>
+        <div className="text-[13px] font-bold text-(--standard-earth)">{x.tasks} {T(d.isAr, x.tasks === 1 ? 'task' : 'tasks', 'مهام')}</div>
+        {x.lines.map((l, i) => <div key={i} className="spc-line text-(--standard-earth)">{l}</div>)}
       </div>
       <Handle type="source" position={output} id={OUT_HANDLE} isConnectable={false} />
       <Handle type="source" position={Position.Bottom} id="bottom-out" isConnectable={false} style={{ left: '35%' }} />

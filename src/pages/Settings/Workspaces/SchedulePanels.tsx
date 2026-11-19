@@ -58,7 +58,7 @@ export function DaysPicker({ days, onChange, disabled, label }: { days: number[]
       {DAY_NAMES.map((_, d) => {
         const on = days.includes(d);
         return <button key={d} type="button" aria-pressed={on} onClick={() => onChange(on ? days.filter((x) => x !== d) : [...days, d].sort((a, b) => a - b))}
-          className={`min-w-[44px] px-2.5 py-1.5 rounded-lg text-xs border ${on ? 'bg-chocolate text-white border-chocolate' : 'bg-white border-sand text-charcoal/70'} disabled:opacity-50`}>{dayShort(d, isAr)}</button>;
+          className={`min-w-[44px] px-2.5 py-1.5 rounded-lg text-sm border ${on ? 'bg-chocolate text-white border-chocolate' : 'bg-white border-sand text-(--standard-earth)'} disabled:opacity-50`}>{dayShort(d, isAr)}</button>;
       })}
     </fieldset>
   );
@@ -87,7 +87,7 @@ export function DutyPicker({ value, onChange, disabled, label }: { value: DutyKe
       {DUTY_KEYS.map((d) => {
         const on = value.includes(d);
         return <button key={d} type="button" aria-pressed={on} title={dutyLabel(d, isAr)} onClick={() => onChange(sortDuties(on ? value.filter((x) => x !== d) : [...value, d]))}
-          className={`px-2.5 py-1.5 rounded-lg text-xs border ${on ? `${DUTY_TONE[d]} font-semibold` : 'bg-white border-sand text-charcoal/45'} disabled:opacity-50`}>
+          className={`px-2.5 py-1.5 rounded-lg text-sm border ${on ? `${DUTY_TONE[d]} font-bold` : 'bg-white border-sand text-(--standard-earth)'} disabled:opacity-50`}>
           {on ? '✓ ' : ''}{dutyLabel(d, isAr, true)}</button>;
       })}
     </fieldset>
@@ -98,7 +98,7 @@ export function DutyPicker({ value, onChange, disabled, label }: { value: DutyKe
 export function DutyChips({ duties, size = 'xs' }: { duties: readonly string[]; size?: 'xs' | 'sm' }) {
   const isAr = useIsAr();
   return <span className="inline-flex flex-wrap gap-1">{sortDuties(duties).map((d) => (
-    <span key={d} className={`${size === 'xs' ? 'text-[11px] px-1.5 py-0.5' : 'text-xs px-2 py-0.5'} rounded-md border ${DUTY_TONE[d]}`}>{dutyLabel(d, isAr, true)}</span>))}</span>;
+    <span key={d} className={`${size === 'xs' ? 'text-sm px-1.5 py-0.5' : 'text-sm px-2 py-0.5'} rounded-md border ${DUTY_TONE[d]}`}>{dutyLabel(d, isAr, true)}</span>))}</span>;
 }
 
 const COVERAGE_DUTIES: Record<RoleCoverage, DutyKey[]> = { customer_service: INBOUND_DUTIES, sales: DUTY_KEYS, none: [] };
@@ -119,7 +119,7 @@ export function RoleSchedulePanel({ workspaceId, roleId, config }: { workspaceId
   }, [role]);
   const problems = [...ranges.flatMap((r) => rangeProblems(r, isAr)),
     ...(ranges.some((r) => !(r.duties ?? []).length) ? [isAr ? 'اختر مهمة واحدة على الأقل لكل نطاق.' : 'Choose at least one duty for every block.'] : [])];
-  if (!cov) return error ? <Messages error={error} notice="" /> : <p role="status" className="text-sm text-charcoal/50">{isAr ? 'جارٍ تحميل الجدول…' : 'Loading the schedule…'}</p>;
+  if (!cov) return error ? <Messages error={error} notice="" /> : <p role="status" className="text-sm text-(--standard-earth)">{isAr ? 'جارٍ تحميل الجدول…' : 'Loading the schedule…'}</p>;
   if (!role) return null;
   return (
     <Panel title={isAr ? 'الجدول الافتراضي والمهام' : 'Default schedule and duties'}
@@ -133,20 +133,20 @@ export function RoleSchedulePanel({ workspaceId, roleId, config }: { workspaceId
         <ul className="grid gap-3">
           {ranges.map((r, i) => (
             <li key={i} className="border border-sand/50 rounded-xl p-3 grid gap-2">
-              <div className="flex items-center justify-between gap-2"><span className="text-sm font-semibold text-charcoal min-w-0">{rangeLabel(r, isAr)}</span>
+              <div className="flex items-center justify-between gap-2"><span className="text-sm font-bold text-charcoal min-w-0">{rangeLabel(r, isAr)}</span>
                 {can && <Button tone="danger" label={isAr ? 'إزالة النطاق' : 'Remove block'} onClick={() => setRanges(ranges.filter((_, j) => j !== i))}><Trash2 size={15} /></Button>}</div>
               <RangeFields value={r} disabled={!can} onChange={(v) => setRanges(ranges.map((x, j) => (j === i ? { ...x, ...v } : x)))} />
               <div className="grid gap-1">
-                <span className="text-xs font-semibold text-charcoal/70">{isAr ? 'المهام في هذا النطاق' : 'Duties in this block'}</span>
+                <span className="text-sm font-bold text-(--standard-earth)">{isAr ? 'المهام في هذا النطاق' : 'Duties in this block'}</span>
                 <DutyPicker value={r.duties ?? []} disabled={!can} label={isAr ? 'المهام في هذا النطاق' : 'Duties in this block'} onChange={(duties) => setRanges(ranges.map((x, j) => (j === i ? { ...x, duties } : x)))} />
               </div>
             </li>
           ))}
         </ul>
       )}
-      {problems.length > 0 && <p role="alert" className="text-xs text-(--standard-danger) mt-2">{[...new Set(problems)].join(' ')}</p>}
+      {problems.length > 0 && <p role="alert" className="text-sm text-(--standard-danger) mt-2">{[...new Set(problems)].join(' ')}</p>}
       {can && <div className="mt-3"><Button tone="secondary" onClick={() => setRanges([...ranges, { days: [0, 1, 2, 3, 4], start_time: '08:00', end_time: '16:00', duties: COVERAGE_DUTIES[coverage].length ? COVERAGE_DUTIES[coverage] : ['own_followups'] }])}><Plus size={15} />{isAr ? 'نطاق أيام وساعات' : 'Days and hours'}</Button></div>}
-      <details className="mt-4 text-xs text-charcoal/60">
+      <details className="mt-4 text-sm text-(--standard-earth)">
         <summary className="cursor-pointer">{isAr ? 'للإجازات والتقارير' : 'For holidays and reports'}</summary>
         <div className="mt-2 max-w-sm grid gap-1">
           <WsSelect label={isAr ? 'يُحتسب الدور ضمن' : 'The role counts as'} disabled={!can} value={coverage} onChange={(e) => setCoverage(e.target.value as RoleCoverage)}>
@@ -155,7 +155,7 @@ export function RoleSchedulePanel({ workspaceId, roleId, config }: { workspaceId
           <p>{isAr ? 'إغلاق «خدمة العملاء» أو «المبيعات» في التغطية يزيل نطاقات هذا الدور فقط؛ المسؤولية تأتي من المهام.' : 'A closure for “Customer service” or “Sales” in Coverage removes this role’s blocks only; responsibility comes from the duties.'}</p>
         </div>
       </details>
-      <p className="text-xs text-charcoal/50 mt-3">{isAr ? `${role.holders} شخص يحمل هذا الدور.` : `${role.holders} ${role.holders === 1 ? 'person holds' : 'people hold'} this role.`}</p>
+      <p className="text-sm text-(--standard-earth) mt-3">{isAr ? `${role.holders} شخص يحمل هذا الدور.` : `${role.holders} ${role.holders === 1 ? 'person holds' : 'people hold'} this role.`}</p>
     </Panel>
   );
 }
@@ -204,22 +204,22 @@ export function MemberSchedulePanel({ workspaceId, userId, config, onClose }: { 
         : 'A person holds their roles’ duties in their hours unless you add or remove duties, have them work another role on certain days, give them their own days and hours, or time off — dated or every week.'}
       actions={onClose ? <Button tone="secondary" onClick={onClose}>{isAr ? 'إغلاق' : 'Close'}</Button> : undefined}>
       <Messages error={error} notice={notice} />
-      {!cov ? <p role="status" className="text-sm text-charcoal/50">{isAr ? 'جارٍ التحميل…' : 'Loading…'}</p> : <>
+      {!cov ? <p role="status" className="text-sm text-(--standard-earth)">{isAr ? 'جارٍ التحميل…' : 'Loading…'}</p> : <>
         <div className="mb-4 grid gap-1.5 text-sm">
-          <p className="text-xs font-semibold text-charcoal/70">{isAr ? 'أسبوع أدواره ومهامه' : 'Their roles’ week and duties'}</p>
+          <p className="text-base font-bold text-(--standard-earth)">{isAr ? 'أسبوع أدواره ومهامه' : 'Their roles’ week and duties'}</p>
           {roleWeek.length ? roleWeek.map((r) => (
             <div key={r.role_id} className="grid gap-1">
-              <b className="text-charcoal/80">{nameOf(isAr, r)}</b>
-              {r.schedules.map((s, i) => <p key={i} className="flex flex-wrap items-center gap-1.5 text-charcoal/70"><span>{rangeLabel(s, isAr)}</span><DutyChips duties={s.duties ?? []} /></p>)}
+              <b className="text-(--standard-earth)">{nameOf(isAr, r)}</b>
+              {r.schedules.map((s, i) => <p key={i} className="flex flex-wrap items-center gap-1.5 text-(--standard-earth)"><span>{rangeLabel(s, isAr)}</span><DutyChips duties={s.duties ?? []} /></p>)}
             </div>))
-            : <p className="text-charcoal/50">{isAr ? 'لا تحمل أدواره مهام في الجدول.' : 'Their roles hold no duties on the schedule.'}</p>}
+            : <p className="text-(--standard-earth)">{isAr ? 'لا تحمل أدواره مهام في الجدول.' : 'Their roles hold no duties on the schedule.'}</p>}
         </div>
-        <p className="text-xs font-semibold text-charcoal/70 mb-1">{isAr ? 'الاستثناءات' : 'Overrides'}</p>
+        <p className="text-base font-bold text-(--standard-earth) mb-1">{isAr ? 'الاستثناءات' : 'Overrides'}</p>
         {!rows.length ? <Empty>{isAr ? 'لا استثناءات — يتبع أسبوع أدواره.' : 'No overrides — follows their roles’ week.'}</Empty> : (
           <ul className="divide-y divide-sand/40 text-sm mb-2">
             {rows.map((s) => (
               <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <span className="min-w-0">{overrideLabel(s, roleName, isAr)}{s.note ? <span className="text-charcoal/50"> · {s.note}</span> : null}</span>
+                <span className="min-w-0">{overrideLabel(s, roleName, isAr)}{s.note ? <span className="text-(--standard-earth)"> · {s.note}</span> : null}</span>
                 {canCapacity && <span className="flex gap-2">
                   <Button tone="secondary" onClick={() => { setKind(overrideKind(s)); setEdit({ ...s, start_time: hhmm(s.start_time), end_time: hhmm(s.end_time, true), duties: s.duties ? sortDuties(s.duties) : null }); }}>{isAr ? 'تعديل' : 'Edit'}</Button>
                   <Button tone="danger" label={isAr ? 'حذف' : 'Delete'} disabled={busy} onClick={() => void save('member_schedule_delete', { id: s.id })}><Trash2 size={15} /></Button>
@@ -242,12 +242,12 @@ export function MemberSchedulePanel({ workspaceId, userId, config, onClose }: { 
                 {(cov.roles ?? []).filter((r) => unionDuties(r.schedules).length).map((r) => <option key={r.role_id} value={r.role_id}>{nameOf(isAr, r)} · {dutiesLabel(unionDuties(r.schedules), isAr)}</option>)}
               </WsSelect>}
             {kind !== 'time_off' && <div className="grid gap-1.5">
-              {inherits && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={edit.duties == null}
+              {inherits && <label className="flex items-center gap-2 text-base"><input type="checkbox" checked={edit.duties == null}
                 onChange={(e) => setEdit({ ...edit, duties: e.target.checked ? null : inherited(kind, edit.role_id) })} />
                 {kind === 'other_role' ? (isAr ? 'مهام ذلك الدور' : 'That role’s duties') : (isAr ? 'مهام أدواره' : 'Their roles’ duties')}
                 {edit.duties == null && <DutyChips duties={inherited(kind, edit.role_id)} />}</label>}
               {(!inherits || edit.duties != null) && <>
-                <span className="text-xs font-semibold text-charcoal/70">{kind === 'remove_duties' ? (isAr ? 'المهام التي لا يتولاها' : 'Duties they drop') : kind === 'add_duties' ? (isAr ? 'المهام الإضافية' : 'Duties they take') : (isAr ? 'المهام' : 'Duties')}</span>
+                <span className="text-sm font-bold text-(--standard-earth)">{kind === 'remove_duties' ? (isAr ? 'المهام التي لا يتولاها' : 'Duties they drop') : kind === 'add_duties' ? (isAr ? 'المهام الإضافية' : 'Duties they take') : (isAr ? 'المهام' : 'Duties')}</span>
                 <DutyPicker value={edit.duties ?? []} label={isAr ? 'المهام' : 'Duties'} onChange={(duties) => setEdit({ ...edit, duties })} />
               </>}
             </div>}
@@ -256,9 +256,9 @@ export function MemberSchedulePanel({ workspaceId, userId, config, onClose }: { 
               <WsDate label={isAr ? 'من تاريخ (اختياري)' : 'From date (optional)'} value={edit.valid_from ?? ''} onChange={(e) => setEdit({ ...edit, valid_from: e.target.value || null })}  clearable />
               <WsDate label={isAr ? 'إلى تاريخ (اختياري)' : 'To date (optional)'} value={edit.valid_to ?? ''} onChange={(e) => setEdit({ ...edit, valid_to: e.target.value || null })}  clearable />
             </div>
-            <p className="text-xs text-charcoal/50">{isAr ? 'بلا تواريخ يتكرر كل أسبوع. الأيام والساعات الخاصة المؤرخة تتقدم على الأسبوعية في أيامها.' : 'Without dates it repeats every week. Dated own hours take precedence over weekly ones on their days.'}</p>
+            <p className="text-lg text-(--standard-earth)">{isAr ? 'بلا تواريخ يتكرر كل أسبوع. الأيام والساعات الخاصة المؤرخة تتقدم على الأسبوعية في أيامها.' : 'Without dates it repeats every week. Dated own hours take precedence over weekly ones on their days.'}</p>
             <Field label={isAr ? 'ملاحظة' : 'Note'}><input className={inputClass} value={edit.note ?? ''} onChange={(e) => setEdit({ ...edit, note: e.target.value || null })} /></Field>
-            {problems.length > 0 && <p role="alert" className="text-xs text-(--standard-danger)">{problems.join(' ')}</p>}
+            {problems.length > 0 && <p role="alert" className="text-sm text-(--standard-danger)">{problems.join(' ')}</p>}
             <div className="flex gap-2 justify-end">
               <Button tone="secondary" onClick={() => setEdit(null)}>{isAr ? 'إلغاء' : 'Cancel'}</Button>
               <Button disabled={busy || problems.length > 0} onClick={() => void submit()}><Save size={15} />{isAr ? 'حفظ' : 'Save'}</Button>
@@ -269,8 +269,8 @@ export function MemberSchedulePanel({ workspaceId, userId, config, onClose }: { 
           <Field label={isAr ? 'رقم واتساب العمل / الشخصي' : 'Work / personal WhatsApp number'}>
             <input className={inputClass} dir="ltr" inputMode="tel" placeholder="05X XXX XXXX" disabled={!canMembers} value={phone} onChange={(e) => setPhone(e.target.value)} aria-invalid={phoneBad} />
           </Field>
-          <p className="text-xs text-charcoal/50">{isAr ? 'يُحفظ فقط: لا تسجيل ولا متابعة ولا معايير على هذا الرقم.' : 'Stored only: no capture, tracking or standards apply to this number.'}</p>
-          {phoneBad && <p role="alert" className="text-xs text-(--standard-danger)">{isAr ? 'أدخل رقم جوال سعودي (05XXXXXXXX).' : 'Enter a Saudi mobile number (05XXXXXXXX).'}</p>}
+          <p className="text-sm text-(--standard-earth)">{isAr ? 'يُحفظ فقط: لا تسجيل ولا متابعة ولا معايير على هذا الرقم.' : 'Stored only: no capture, tracking or standards apply to this number.'}</p>
+          {phoneBad && <p role="alert" className="text-sm text-(--standard-danger)">{isAr ? 'أدخل رقم جوال سعودي (05XXXXXXXX).' : 'Enter a Saudi mobile number (05XXXXXXXX).'}</p>}
           {canMembers && <div><Button tone="secondary" disabled={busy || phoneBad || (phoneCanon ?? null) === savedPhone} onClick={() => void save('member_profile_save', { user_id: userId, work_whatsapp: phoneCanon })}><Phone size={15} />{isAr ? 'حفظ الرقم' : 'Save number'}</Button></div>}
         </div>
       </>}

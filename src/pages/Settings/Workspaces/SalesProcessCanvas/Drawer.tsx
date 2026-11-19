@@ -63,7 +63,7 @@ const REQUIRE_LABEL: Record<string, [string, string]> = {
 function Section({ title, children, highlight }: { title: string; children: ReactNode; highlight?: boolean }) {
   return (
     <section className={`border-t border-sand/50 px-4 py-3 ${highlight ? 'bg-(--standard-cream)' : ''}`}>
-      <h4 className="text-xs font-bold uppercase tracking-wide text-charcoal/60 mb-2">{title}</h4>
+      <h4 className="text-sm font-bold uppercase tracking-wide text-(--standard-earth) mb-2">{title}</h4>
       <div className="grid gap-2.5">{children}</div>
     </section>
   );
@@ -86,7 +86,7 @@ export default function Drawer(p: DrawerProps) {
   } else if (sel.kind === 'sequence') {
     const s = p.catalog.sequences?.[sel.key];
     title = s ? (isAr ? s.label_ar : s.label_en) : T(isAr, 'The running sequence', 'السلسلة الجارية');
-    body = s ? <SequenceEditor {...p} skey={sel.key} /> : <p className="p-4 text-sm text-charcoal/70">{T(isAr, 'A step of the running sequence was resolved without a reply: the sequence continues with its next step, or ends after the last one.', 'خطوة من السلسلة الجارية انتهت بلا رد: تستمر السلسلة بخطوتها التالية، أو تنتهي بعد آخر خطوة.')}</p>;
+    body = s ? <SequenceEditor {...p} skey={sel.key} /> : <p className="p-4 text-sm text-(--standard-earth)">{T(isAr, 'A step of the running sequence was resolved without a reply: the sequence continues with its next step, or ends after the last one.', 'خطوة من السلسلة الجارية انتهت بلا رد: تستمر السلسلة بخطوتها التالية، أو تنتهي بعد آخر خطوة.')}</p>;
   } else if (sel.kind === 'service') {
     const d = sel.node.data as ServiceNodeData;
     title = d.label;
@@ -97,8 +97,8 @@ export default function Drawer(p: DrawerProps) {
     body = (
       <div className="p-4 grid gap-3 text-sm">
         <p>{T(isAr, `This result continues in the process “${def.name_en}”: ${sel.sub}.`, `تستمر هذه النتيجة في عملية «${def.name_ar}»: ${sel.sub}.`)}</p>
-        <p className="text-charcoal/65">{isAr ? def.purpose_ar : def.purpose_en}</p>
-        <button type="button" className="inline-flex items-center gap-2 justify-center rounded-xl bg-copper text-white px-3 py-2 font-semibold" onClick={() => p.onOpenProcess(sel.process)}>
+        <p className="text-(--standard-earth)">{isAr ? def.purpose_ar : def.purpose_en}</p>
+        <button type="button" className="inline-flex items-center gap-2 justify-center rounded-xl bg-copper text-white px-3 py-2 font-bold" onClick={() => p.onOpenProcess(sel.process)}>
           <CircleArrowRight size={16} />{T(isAr, 'Open this process', 'افتح هذه العملية')}
         </button>
       </div>
@@ -110,10 +110,10 @@ export default function Drawer(p: DrawerProps) {
   return (
     <aside className="spc-drawer" aria-label={T(isAr, 'Details', 'التفاصيل')} dir={isAr ? 'rtl' : 'ltr'}>
       <div className="sticky top-0 bg-white z-10 flex items-start justify-between gap-2 px-4 py-3 border-b border-sand/50">
-        <h3 className="font-bold text-chocolate text-sm leading-snug">{title}</h3>
+        <h3 className="font-bold text-chocolate text-xl leading-snug">{title}</h3>
         <button type="button" className="p-1 rounded-lg hover:bg-sand/30" aria-label={T(isAr, 'Close', 'إغلاق')} onClick={p.onClose}><X size={18} /></button>
       </div>
-      {!p.canManage && <p className="px-4 py-2 text-xs bg-sand/20 text-charcoal/70">{T(isAr, 'View only — editing needs “Manage workspace settings”.', 'عرض فقط — يلزم «إدارة إعدادات المساحة» للتعديل.')}</p>}
+      {!p.canManage && <p className="px-4 py-2 text-sm bg-sand/20 text-(--standard-earth)">{T(isAr, 'View only — editing needs “Manage workspace settings”.', 'عرض فقط — يلزم «إدارة إعدادات المساحة» للتعديل.')}</p>}
       {body}
     </aside>
   );
@@ -167,7 +167,7 @@ function TimingEditor({ action, isAr, disabled, defaultTime, onChange, units = U
     return (
       <div className="text-sm grid gap-1.5">
         <p>{T(isAr, 'Timing comes from a setting: ', 'التوقيت من إعداد: ')}<strong>{timingWords(action, catalog, lang(isAr), defaultTime)}</strong></p>
-        <button type="button" disabled={disabled} className="justify-self-start text-xs font-semibold text-copper underline disabled:opacity-40"
+        <button type="button" disabled={disabled} className="justify-self-start text-base font-bold text-(--standard-earth) underline disabled:opacity-40"
           onClick={() => onChange({ value: 1, unit: 'days' }, action.at_time ?? null)}>{T(isAr, 'Use a fixed delay instead', 'استخدم تأخيراً ثابتاً بدلاً منه')}</button>
       </div>
     );
@@ -190,7 +190,7 @@ function TimingEditor({ action, isAr, disabled, defaultTime, onChange, units = U
         <WsTime label={T(isAr, 'At', 'الساعة')} disabled={disabled} value={action.at_time ?? ''} placeholder={defaultTime}
             onChange={(e) => onChange(d, e.target.value || null)}  clearable />
       ) : <span />}
-      {timed && !action.at_time && <p className="col-span-3 text-xs text-charcoal/55">{T(isAr, `No time set: the default contact time (${defaultTime}) is used.`, `بلا وقت: يُستخدم وقت التواصل الافتراضي (${defaultTime}).`)}</p>}
+      {timed && !action.at_time && <p className="col-span-3 text-sm text-(--standard-earth)">{T(isAr, `No time set: the default contact time (${defaultTime}) is used.`, `بلا وقت: يُستخدم وقت التواصل الافتراضي (${defaultTime}).`)}</p>}
     </div>
   );
 }
@@ -235,9 +235,9 @@ function OutcomeEditor(p: DrawerProps & { sel: Extract<Selection, { kind: 'outco
   return (
     <div>
       <div className="px-4 py-3 text-sm grid gap-1.5">
-        {requires.length > 0 && <p className="text-xs text-charcoal/65">{T(isAr, 'The employee must fill: ', 'يجب على الموظف تعبئة: ')}{requires.join(isAr ? '، ' : ', ')}</p>}
-        {effect && <p className="text-xs text-charcoal/65">{T(isAr, 'Effect on the client (read-only): ', 'الأثر على العميل (للعرض): ')}{effect}</p>}
-        {o.choice && <p className="text-xs text-charcoal/65">{T(isAr, 'Choice with the outcome: ', 'اختيار مع النتيجة: ')}{o.choice.options.map((x) => choiceLabel(x, isAr)).join(' · ')}{o.choice.required ? T(isAr, ' (required)', ' (مطلوب)') : ''}</p>}
+        {requires.length > 0 && <p className="text-sm text-(--standard-earth)">{T(isAr, 'The employee must fill: ', 'يجب على الموظف تعبئة: ')}{requires.join(isAr ? '، ' : ', ')}</p>}
+        {effect && <p className="text-sm text-(--standard-earth)">{T(isAr, 'Effect on the client (read-only): ', 'الأثر على العميل (للعرض): ')}{effect}</p>}
+        {o.choice && <p className="text-sm text-(--standard-earth)">{T(isAr, 'Choice with the outcome: ', 'اختيار مع النتيجة: ')}{o.choice.options.map((x) => choiceLabel(x, isAr)).join(' · ')}{o.choice.required ? T(isAr, ' (required)', ' (مطلوب)') : ''}</p>}
       </div>
       {o.is_terminal ? (
         <Section title={T(isAr, 'Then', 'ثم')}>
@@ -255,7 +255,7 @@ function OutcomeEditor(p: DrawerProps & { sel: Extract<Selection, { kind: 'outco
                   <TimingEditor action={na!} isAr={isAr} disabled={dis} defaultTime={dt} catalog={c}
                     onChange={(d, at) => set((x) => setOutcomeTiming(x, ref, 'primary', d, at))} />
                 )}
-                <label className="flex items-center gap-2 text-sm">
+                <label className="flex items-center gap-2 text-base">
                   <input type="checkbox" disabled={dis} checked={na!.use_field === 'reschedule_contact_date'} onChange={(e) => set((x) => setOutcomeAskDate(x, ref, e.target.checked))} />
                   {T(isAr, 'Ask the employee for the date (the delay is the fallback)', 'اطلب من الموظف التاريخ (والتأخير احتياطي)')}
                 </label>
@@ -263,7 +263,7 @@ function OutcomeEditor(p: DrawerProps & { sel: Extract<Selection, { kind: 'outco
                   onAssignee={(v) => set((x) => setOutcomeAssignee(x, ref, 'primary', v))} onPriority={(v) => set((x) => setOutcomePriority(x, ref, 'primary', v))} />
               </>
             )}
-            {na?.kind === 'book_appointment' && <p className="text-xs text-charcoal/60">{T(isAr, 'The appointment process creates its reminders.', 'تنشئ عملية الموعد تذكيراته.')}</p>}
+            {na?.kind === 'book_appointment' && <p className="text-sm text-(--standard-earth)">{T(isAr, 'The appointment process creates its reminders.', 'تنشئ عملية الموعد تذكيراته.')}</p>}
           </Section>
           <Section title={T(isAr, 'Try up to N times, then …', 'حاول حتى N مرات، ثم …')} highlight={isPart('max')}>
             <Field label={T(isAr, 'Times in a row (empty = no limit)', 'مرات متتالية (فارغ = بلا حد)')}>
@@ -279,7 +279,7 @@ function OutcomeEditor(p: DrawerProps & { sel: Extract<Selection, { kind: 'outco
                   <TimingEditor action={o.on_max_attempts.next_action} isAr={isAr} disabled={dis} defaultTime={dt} catalog={c}
                     onChange={(d, at) => set((x) => setOutcomeTiming(x, ref, 'max', d, at))} />
                 )}
-                {o.on_max_attempts?.status && <p className="text-xs text-charcoal/60">{T(isAr, 'Client status at the limit: ', 'حالة العميل عند الحد: ')}{statusLabel(o.on_max_attempts.status, lang(isAr))}</p>}
+                {o.on_max_attempts?.status && <p className="text-sm text-(--standard-earth)">{T(isAr, 'Client status at the limit: ', 'حالة العميل عند الحد: ')}{statusLabel(o.on_max_attempts.status, lang(isAr))}</p>}
               </>
             )}
           </Section>
@@ -294,16 +294,16 @@ function OutcomeEditor(p: DrawerProps & { sel: Extract<Selection, { kind: 'outco
                   const eff = resolvePart(o, part);
                   return (
                     <div key={i} className={`rounded-xl border border-sand/60 p-2.5 grid gap-2 ${isPart(part) ? 'ring-2 ring-(--standard-copper)' : ''}`}>
-                      <p className="text-xs font-semibold text-(--standard-earth)">{describeCondition(v.when, c, lang(isAr), p.roles)}</p>
+                      <p className="text-base font-bold text-(--standard-earth)">{describeCondition(v.when, c, lang(isAr), p.roles)}</p>
                       <TargetSelect catalog={c} process={p.process} value={partTarget(part)} disabled={dis} isAr={isAr} allowAppointment={recordsAppointment}
                         allowContinue allowWait={false} label={T(isAr, 'Then', 'ثم')}
                         onChange={(val) => { const t = parseTargetValue(val); if (t) set((x) => setOutcomeTarget(x, ref, t, part)); }} />
                       {taskish(eff) && <TimingEditor action={eff!} isAr={isAr} disabled={dis} defaultTime={dt} catalog={c} onChange={(d, at) => set((x) => setOutcomeTiming(x, ref, part, d, at))} />}
-                      {v.client_status && <p className="text-xs text-charcoal/60">{T(isAr, 'Client status: ', 'حالة العميل: ')}{statusLabel(v.client_status, lang(isAr))}</p>}
+                      {v.client_status && <p className="text-sm text-(--standard-earth)">{T(isAr, 'Client status: ', 'حالة العميل: ')}{statusLabel(v.client_status, lang(isAr))}</p>}
                     </div>
                   );
                 })}
-                <p className="text-xs text-charcoal/55">{T(isAr, 'Conditions are edited in the list view.', 'تُعدّل الشروط من عرض القائمة.')}</p>
+                <p className="text-sm text-(--standard-earth)">{T(isAr, 'Conditions are edited in the list view.', 'تُعدّل الشروط من عرض القائمة.')}</p>
               </Section>
             );
           })}
@@ -323,17 +323,17 @@ function TaskEditor(p: DrawerProps & { type: string }) {
   return (
     <div>
       <div className="px-4 py-3 grid gap-1 text-sm">
-        <p className="text-charcoal/75">{isAr ? t.objective_ar : t.objective_en}</p>
-        {!p.activeTypes.has(t.type) && <p className="text-xs text-(--standard-danger)">{T(isAr, 'This task type is switched off (list view → Task types).', 'نوع المهمة متوقف (عرض القائمة ← أنواع المهام).')}</p>}
-        <p className="text-xs text-charcoal/55">{T(isAr, 'Roles, name and on/off are edited in the list view (Task types).', 'الأدوار والاسم والتشغيل تُعدّل من عرض القائمة (أنواع المهام).')}</p>
+        <p className="text-(--standard-earth)">{isAr ? t.objective_ar : t.objective_en}</p>
+        {!p.activeTypes.has(t.type) && <p className="text-sm text-(--standard-danger)">{T(isAr, 'This task type is switched off (list view → Task types).', 'نوع المهمة متوقف (عرض القائمة ← أنواع المهام).')}</p>}
+        <p className="text-sm text-(--standard-earth)">{T(isAr, 'Roles, name and on/off are edited in the list view (Task types).', 'الأدوار والاسم والتشغيل تُعدّل من عرض القائمة (أنواع المهام).')}</p>
       </div>
       <Section title={T(isAr, 'Outcomes — click one to edit what happens next', 'النتائج — انقر نتيجة لتعديل ما بعدها')}>
         {outcomes.map(([o, system]) => (
-          <button key={`${system}${o.value}`} type="button" className="text-start rounded-lg border border-sand/60 px-3 py-2 text-sm hover:bg-sand/20"
+          <button key={`${system}${o.value}`} type="button" className="text-start rounded-lg border border-sand/60 px-3 py-2 text-base hover:bg-sand/20"
             onClick={() => p.onSelect({ kind: 'outcome', ref: { type: t.type, value: o.value, system }, part: 'primary' })}>
-            <span className={`font-semibold ${system ? 'italic' : ''}`}>{outcomeLabel(o.value, lang(isAr))}</span>
-            {o.secondary && <span className="text-xs text-charcoal/50"> · {T(isAr, 'under “More”', 'ضمن «المزيد»')}</span>}
-            {system && <span className="text-xs text-charcoal/50"> · {T(isAr, 'recorded by the engine', 'يسجلها النظام')}</span>}
+            <span className={`font-bold ${system ? 'italic' : ''}`}>{outcomeLabel(o.value, lang(isAr))}</span>
+            {o.secondary && <span className="text-sm text-(--standard-earth)"> · {T(isAr, 'under “More”', 'ضمن «المزيد»')}</span>}
+            {system && <span className="text-sm text-(--standard-earth)"> · {T(isAr, 'recorded by the engine', 'يسجلها النظام')}</span>}
           </button>
         ))}
       </Section>
@@ -353,7 +353,7 @@ function TaskEditor(p: DrawerProps & { type: string }) {
           </Field>
           {Object.entries(c.financing.statuses ?? {}).map(([st, v]) => (
             <div key={st} className="grid grid-cols-[1fr_1fr_70px] gap-2 items-end">
-              <span className="text-xs font-semibold self-center">{st}</span>
+              <span className="text-sm font-bold self-center">{st}</span>
               <Field label={T(isAr, 'Client status', 'حالة العميل')}>
                 <input className={inputClass} disabled={dis} value={v.client_status ?? ''} onChange={(e) => p.onCatalog(setFinancingStatus(c, st, { client_status: e.target.value }))} />
               </Field>
@@ -379,14 +379,14 @@ function MilestoneEditor(p: DrawerProps & { mkey: MilestoneKey }) {
   return (
     <div>
       <div className="px-4 py-3 grid gap-1 text-sm">
-        <p className="text-xs text-charcoal/65">{T(isAr, 'Cancels (read-only): ', 'يلغي (للعرض): ')}{sup === 'all' ? T(isAr, 'every open task', 'كل المهام المفتوحة') : (sup ?? []).map((s) => typeName(c, isAr, s)).join(isAr ? '، ' : ', ') || '—'}</p>
-        {m?.ends_sequences && <p className="text-xs text-charcoal/65">{T(isAr, 'Ends a running sequence.', 'ينهي السلسلة الجارية.')}</p>}
+        <p className="text-sm text-(--standard-earth)">{T(isAr, 'Cancels (read-only): ', 'يلغي (للعرض): ')}{sup === 'all' ? T(isAr, 'every open task', 'كل المهام المفتوحة') : (sup ?? []).map((s) => typeName(c, isAr, s)).join(isAr ? '، ' : ', ') || '—'}</p>
+        {m?.ends_sequences && <p className="text-sm text-(--standard-earth)">{T(isAr, 'Ends a running sequence.', 'ينهي السلسلة الجارية.')}</p>}
       </div>
       <Section title={T(isAr, 'Tasks it creates', 'المهام التي ينشئها')}>
-        {!(m?.creates ?? []).length && <p className="text-sm text-charcoal/60">{T(isAr, 'None of its own.', 'لا شيء خاص به.')}</p>}
+        {!(m?.creates ?? []).length && <p className="text-sm text-(--standard-earth)">{T(isAr, 'None of its own.', 'لا شيء خاص به.')}</p>}
         {(m?.creates ?? []).map((cr, i) => (
           <div key={i} className="rounded-xl border border-sand/60 p-2.5 grid gap-2">
-            <p className="text-sm font-semibold">{typeName(c, isAr, cr.type)}{cr.when && <span className="text-xs font-normal text-(--standard-earth)"> · {describeCondition(cr.when, c, lang(isAr), p.roles)}</span>}</p>
+            <p className="text-base font-bold">{typeName(c, isAr, cr.type)}{cr.when && <span className="text-sm font-normal text-(--standard-earth)"> · {describeCondition(cr.when, c, lang(isAr), p.roles)}</span>}</p>
             <TimingEditor action={cr} isAr={isAr} disabled={dis} defaultTime={dt} catalog={c} negative
               onChange={(d, at) => p.onCatalog(setMilestoneTaskTiming(c, p.mkey, i, d, at))} />
           </div>
@@ -408,7 +408,7 @@ function ReminderEditor(p: DrawerProps & { r: AppointmentReminder; i: number }) 
   const dt = p.settings.policy?.default_contact_time ?? '10:00';
   return (
     <div className={`rounded-xl border p-2.5 grid gap-2 ${r.enabled ? 'border-sand/60' : 'border-dashed border-sand bg-sand/10'}`}>
-      <label className="flex items-center gap-2 text-sm font-semibold">
+      <label className="flex items-center gap-2 text-base font-bold">
         <input type="checkbox" disabled={dis} checked={r.enabled} onChange={(e) => p.onCatalog(setReminder(c, i, { enabled: e.target.checked }))} />
         {typeName(c, isAr, r.type)} · {reminderTiming(r, lang(isAr), dt)}
       </label>
@@ -448,7 +448,7 @@ function SequenceEditor(p: DrawerProps & { skey: string }) {
   const dis = !p.canManage;
   return (
     <div>
-      <p className="px-4 py-3 text-sm text-charcoal/70">{T(isAr, 'Each step is a WhatsApp task for the owner with the suggested message; “automatic” steps are held and never sent. A customer reply stops the sequence.',
+      <p className="px-4 py-3 text-sm text-(--standard-earth)">{T(isAr, 'Each step is a WhatsApp task for the owner with the suggested message; “automatic” steps are held and never sent. A customer reply stops the sequence.',
         'كل خطوة مهمة واتساب للمالك مع رسالة مقترحة؛ الخطوات «التلقائية» محجوزة ولا تُرسل. رد العميل يوقف السلسلة.')}</p>
       <Section title={T(isAr, 'Steps', 'الخطوات')}>
         {s.steps.map((st, i) => (
@@ -472,13 +472,13 @@ function SequenceEditor(p: DrawerProps & { skey: string }) {
               <textarea className={inputClass} dir="ltr" rows={2} disabled={dis} value={st.message_en ?? ''} onChange={(e) => p.onCatalog(setSequenceStep(c, skey, i, { message_en: e.target.value }))} />
             </Field>
             {!dis && s.steps.length > 1 && (
-              <button type="button" className="justify-self-end inline-flex items-center gap-1 text-xs text-(--standard-danger)" onClick={() => p.onCatalog(removeSequenceStep(c, skey, i))}>
+              <button type="button" className="justify-self-end inline-flex items-center gap-1 text-base text-(--standard-danger)" onClick={() => p.onCatalog(removeSequenceStep(c, skey, i))}>
                 <Trash2 size={13} />{T(isAr, 'Remove step', 'حذف الخطوة')}
               </button>
             )}
           </div>
         ))}
-        {!dis && <button type="button" className="inline-flex items-center gap-1 text-sm font-semibold text-copper" onClick={() => p.onCatalog(addSequenceStep(c, skey))}><Plus size={15} />{T(isAr, 'Add a step', 'إضافة خطوة')}</button>}
+        {!dis && <button type="button" className="inline-flex items-center gap-1 text-base font-bold text-(--standard-earth)" onClick={() => p.onCatalog(addSequenceStep(c, skey))}><Plus size={15} />{T(isAr, 'Add a step', 'إضافة خطوة')}</button>}
       </Section>
       <Section title={T(isAr, 'End', 'النهاية')}>
         <div className="grid grid-cols-2 gap-2">
@@ -503,8 +503,8 @@ function ServiceEditor(p: DrawerProps & { data: ServiceNodeData }) {
   if (!data.settings.length) {
     return (
       <div className="p-4 text-sm grid gap-1.5">
-        {data.lines.map((l, i) => <p key={i}><span className="text-charcoal/60">{l.label}: </span>{l.value}</p>)}
-        <p className="text-xs text-charcoal/55 mt-2">{T(isAr, 'Built into the engine; shifts and people are set in the Coverage tab.', 'جزء من المحرك؛ الورديات والأشخاص تُضبط من تبويب التغطية.')}</p>
+        {data.lines.map((l, i) => <p key={i}><span className="text-(--standard-earth)">{l.label}: </span>{l.value}</p>)}
+        <p className="text-sm text-(--standard-earth) mt-2">{T(isAr, 'Built into the engine; shifts and people are set in the Coverage tab.', 'جزء من المحرك؛ الورديات والأشخاص تُضبط من تبويب التغطية.')}</p>
       </div>
     );
   }
@@ -514,9 +514,9 @@ function ServiceEditor(p: DrawerProps & { data: ServiceNodeData }) {
         const def = SETTINGS[id]!;
         const v = getSetting(settings, id);
         const label = isAr ? def.ar : def.en;
-        if (v === undefined) return <p key={id} className="text-xs text-charcoal/55">{label}: {T(isAr, 'not loaded', 'غير محمّل')}</p>;
+        if (v === undefined) return <p key={id} className="text-sm text-(--standard-earth)">{label}: {T(isAr, 'not loaded', 'غير محمّل')}</p>;
         if (def.kind === 'boolean' || def.kind === 'live') return (
-          <label key={id} className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={dis} checked={!!v} onChange={(e) => set(id, e.target.checked)} />{label}</label>
+          <label key={id} className="flex items-center gap-2 text-base"><input type="checkbox" disabled={dis} checked={!!v} onChange={(e) => set(id, e.target.checked)} />{label}</label>
         );
         if (def.kind === 'number') return (
           <Field key={id} label={label}><input type="number" className={inputClass} disabled={dis} min={def.min} max={def.max} value={Number(v)}
@@ -545,16 +545,16 @@ function ServiceEditor(p: DrawerProps & { data: ServiceNodeData }) {
         const options: Array<[string, string, string]> = def.kind === 'realtime' ? REALTIME : p.roles.filter((r) => r.key).map((r) => [r.key!, r.name_en, r.name_ar]);
         return (
           <fieldset key={id} className="grid gap-1.5" disabled={dis}>
-            <legend className="text-xs font-semibold text-charcoal/70 mb-1">{label}</legend>
+            <legend className="text-sm font-bold text-(--standard-earth) mb-1">{label}</legend>
             {options.map(([k, en, ar]) => (
-              <label key={k} className="flex items-center gap-2 text-sm">
+              <label key={k} className="flex items-center gap-2 text-base">
                 <input type="checkbox" checked={list.includes(k)} onChange={() => set(id, list.includes(k) ? list.filter((x) => x !== k) : [...list, k])} />{isAr ? ar : en}
               </label>
             ))}
           </fieldset>
         );
       })}
-      <p className="text-xs text-charcoal/55">{T(isAr, 'Saved with “Save” at the top, through the same settings as Coverage and Sales timings.', 'تُحفظ بزر «حفظ» في الأعلى، عبر إعدادات التغطية وتوقيتات المبيعات نفسها.')}</p>
+      <p className="text-sm text-(--standard-earth)">{T(isAr, 'Saved with “Save” at the top, through the same settings as Coverage and Sales timings.', 'تُحفظ بزر «حفظ» في الأعلى، عبر إعدادات التغطية وتوقيتات المبيعات نفسها.')}</p>
     </div>
   );
 }

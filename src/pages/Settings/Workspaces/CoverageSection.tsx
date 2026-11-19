@@ -57,7 +57,7 @@ export default function CoverageSection({ config }: SectionProps) {
 
   return (
     <>
-      <p className="text-sm text-charcoal/60 mb-4">{isAr
+      <p className="text-lg text-(--standard-earth) mb-4">{isAr
         ? 'جدول المناوبات (نطاقات كل دور ومهامها في قسم الأدوار (الأدوار والصلاحيات)، واستثناءات كل شخص في قسم الأعضاء (الأعضاء والفرق)) يحدد من يتولى كل مهمة ومتى؛ قواعد الخدمة تحدد المهل والمعايير وكل قاعدة تشير إلى مهمة. لا ساعات ثابتة في البرنامج.'
         : 'The duty roster (each role’s blocks and duties under Roles and permissions, each person’s overrides under Members and teams) says who holds which duty when; the service rules set deadlines and standards, each pointing to a duty. No hours are fixed in the code.'}</p>
       {error && failure && (
@@ -70,7 +70,7 @@ export default function CoverageSection({ config }: SectionProps) {
         </div>
       )}
       {notice && !error && <p role="status" className="text-sm text-(--standard-success) mb-4">{notice}</p>}
-      {!cov ? (failure?.kind === 'load' ? null : <p role="status" className="text-sm text-charcoal/50">{isAr ? 'جارٍ التحميل…' : 'Loading…'}</p>) : (
+      {!cov ? (failure?.kind === 'load' ? null : <p role="status" className="text-sm text-(--standard-earth)">{isAr ? 'جارٍ التحميل…' : 'Loading…'}</p>) : (
         <>
           <RightNowPanel cov={cov} people={config.members} />
           <RosterGrid cov={cov} people={config.members} />
@@ -79,7 +79,7 @@ export default function CoverageSection({ config }: SectionProps) {
           <AbsencesPanel cov={cov} people={people} person={person} can={canCapacity} busy={busy} save={save} />
           <TargetsPanel cov={cov} roles={config.roles} people={people} can={canSettings} busy={busy} save={save} />
           <QualityPanel cov={cov} roles={config.roles} can={canSettings} busy={busy} save={save} />
-          {cov.legacy_shifts.length > 0 && <details className="text-xs text-charcoal/60 mb-5">
+          {cov.legacy_shifts.length > 0 && <details className="text-sm text-(--standard-earth) mb-5">
             <summary className="cursor-pointer">{isAr ? 'الورديات السابقة (للاطلاع؛ استُبدلت بجداول العمل)' : 'Earlier shifts (history; replaced by working schedules)'}</summary>
             <ul className="mt-2 grid gap-1">{cov.legacy_shifts.map((s) => <li key={s.id}>{nameOf(isAr, s)} · {kindLabel(isAr, s.coverage)} · {daysLabel(s.days, isAr)} <span dir="ltr">{timeIn(s.start_time)}–{timeIn(s.end_time) === '00:00' ? '24:00' : timeIn(s.end_time)}</span> · {s.members.length} {isAr ? 'أشخاص' : 'people'}</li>)}</ul>
           </details>}
@@ -104,7 +104,7 @@ function ClosuresPanel({ cov, can, busy, save }: { cov: CoverageConfig; can: boo
         <ul className="divide-y divide-sand/40 text-sm">
           {cov.closures.map((c) => (
             <li key={c.id} className="flex items-center justify-between gap-2 py-2">
-              <span><b>{c.label}</b> · <span dir="ltr">{c.starts_on}{c.ends_on !== c.starts_on ? ` → ${c.ends_on}` : ''}</span>{c.from_time ? <span dir="ltr"> · {timeIn(c.from_time)}–{timeIn(c.to_time)}</span> : ''} · <span className="text-charcoal/50">{kindLabel(isAr, c.coverage)}</span></span>
+              <span><b>{c.label}</b> · <span dir="ltr">{c.starts_on}{c.ends_on !== c.starts_on ? ` → ${c.ends_on}` : ''}</span>{c.from_time ? <span dir="ltr"> · {timeIn(c.from_time)}–{timeIn(c.to_time)}</span> : ''} · <span className="text-(--standard-earth)">{kindLabel(isAr, c.coverage)}</span></span>
               {can && <span className="flex gap-2"><Button tone="secondary" onClick={() => setEdit({ ...c, from_time: c.from_time ? timeIn(c.from_time) : null, to_time: c.to_time ? timeIn(c.to_time) : null })}>{isAr ? 'تعديل' : 'Edit'}</Button>
                 <Button tone="danger" label={isAr ? 'حذف' : 'Delete'} disabled={busy} onClick={() => void save('closure_delete', { id: c.id })}><Trash2 size={15} /></Button></span>}
             </li>
@@ -152,7 +152,7 @@ function AbsencesPanel({ cov, people, person, can, busy, save }: { cov: Coverage
         <ul className="divide-y divide-sand/40 text-sm">
           {cov.absences.map((a) => (
             <li key={a.id} className="flex items-center justify-between gap-2 py-2">
-              <span><b>{person(a.user_id)}</b> · <span dir="ltr">{fmt(a.starts_at)} → {fmt(a.ends_at)}</span> · {a.cover_user_id ? `${isAr ? 'يغطيه' : 'cover'}: ${person(a.cover_user_id)}` : <span className="text-(--standard-earth)">{isAr ? 'بدون تغطية' : 'no cover'}</span>}{a.note ? <span className="text-charcoal/50"> · {a.note}</span> : ''}</span>
+              <span><b>{person(a.user_id)}</b> · <span dir="ltr">{fmt(a.starts_at)} → {fmt(a.ends_at)}</span> · {a.cover_user_id ? `${isAr ? 'يغطيه' : 'cover'}: ${person(a.cover_user_id)}` : <span className="text-(--standard-earth)">{isAr ? 'بدون تغطية' : 'no cover'}</span>}{a.note ? <span className="text-(--standard-earth)"> · {a.note}</span> : ''}</span>
               {can && <span className="flex gap-2"><Button tone="secondary" onClick={() => setEdit({ id: a.id, user_id: a.user_id, cover_user_id: a.cover_user_id, note: a.note, from: isoToZoned(a.starts_at, tz), to: isoToZoned(a.ends_at, tz) })}>{isAr ? 'تعديل' : 'Edit'}</Button>
                 <Button tone="danger" label={isAr ? 'حذف' : 'Delete'} disabled={busy} onClick={() => void save('absence_delete', { id: a.id })}><Trash2 size={15} /></Button></span>}
             </li>
@@ -196,12 +196,12 @@ function TargetsPanel({ cov, roles, people, can, busy, save }: { cov: CoverageCo
     <Panel title={isAr ? 'التصعيد والرد خارج الدوام' : 'Escalation and outside-hours reply'}
       hint={isAr ? 'تُستخدم في المهل والتقارير. رسالة "خارج الدوام" تُعدّ هنا، وإرسالها للعملاء يبقى متوقفاً حتى يُعتمد التفعيل.' : 'Used for deadlines and reports. The outside-hours reply is configured here; sending it to customers stays off until activation is approved.'}
       actions={can ? <Button disabled={busy} onClick={() => void save('ops_settings_save', payload)}><Save size={15} />{isAr ? 'حفظ' : 'Save'}</Button> : undefined}>
-      {s.invalid && <p role="alert" className="text-xs text-(--standard-earth) bg-(--standard-cream) rounded-lg px-3 py-2 mb-3">{isAr ? 'الإعدادات المحفوظة لم تعد صالحة، وتظهر القيم الافتراضية: ' : 'Saved settings are no longer valid; defaults are shown: '}{s.invalid}</p>}
+      {s.invalid && <p role="alert" className="text-sm text-(--standard-earth) bg-(--standard-cream) rounded-lg px-3 py-2 mb-3">{isAr ? 'الإعدادات المحفوظة لم تعد صالحة، وتظهر القيم الافتراضية: ' : 'Saved settings are no longer valid; defaults are shown: '}{s.invalid}</p>}
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
         <Field label={isAr ? 'المنطقة الزمنية' : 'Timezone'}><input className={inputClass} dir="ltr" disabled={!can} value={s.timezone} onChange={(e) => setS({ ...s, timezone: e.target.value })} /></Field>
       </div>
       <details className="mt-4 border border-sand/40 rounded-xl px-3 py-2">
-        <summary className="text-xs font-semibold text-charcoal/70 cursor-pointer">{isAr ? 'الأهداف السابقة — تُطبَّق فقط عند إيقاف قاعدة الخدمة المقابلة' : 'Earlier targets — used only when the matching service rule is switched off'}</summary>
+        <summary className="text-sm font-bold text-(--standard-earth) cursor-pointer">{isAr ? 'الأهداف السابقة — تُطبَّق فقط عند إيقاف قاعدة الخدمة المقابلة' : 'Earlier targets — used only when the matching service rule is switched off'}</summary>
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-3">
           {TARGETS.map(([k, en, ar, min, max]) => (
             <Field key={k} label={isAr ? ar : en}><input type="number" min={min} max={max} className={inputClass} disabled={!can} value={s.targets[k]} onChange={(e) => setS({ ...s, targets: { ...s.targets, [k]: num(e.target.value) } })} /></Field>
@@ -209,7 +209,7 @@ function TargetsPanel({ cov, roles, people, can, busy, save }: { cov: CoverageCo
           <Field label={isAr ? 'معاودة مكالمات خارج الدوام بعد الافتتاح بـ (دقيقة)' : 'Call back outside-hours calls after opening (minutes)'}><input type="number" min={0} max={240} className={inputClass} disabled={!can} value={s.outside_hours.call_callback_after_opening_minutes} onChange={(e) => setS({ ...s, outside_hours: { ...s.outside_hours, call_callback_after_opening_minutes: num(e.target.value) } })} /></Field>
         </div>
         <fieldset className="mt-3 flex flex-wrap gap-4 text-sm" disabled={!can}>
-          <legend className="text-xs font-semibold text-charcoal/70 mb-1">{isAr ? 'لوحة المكالمات: نسبة الرد خلال تغطية' : 'Calls dashboard: answer rate during'}</legend>
+          <legend className="text-sm font-bold text-(--standard-earth) mb-1">{isAr ? 'لوحة المكالمات: نسبة الرد خلال تغطية' : 'Calls dashboard: answer rate during'}</legend>
           {(Object.keys(KINDS) as CoverageKind[]).map((k) => {
             const on = s.targets.call_answer_coverages.includes(k);
             return <label key={k} className="flex items-center gap-2"><input type="checkbox" checked={on} onChange={() => setS({ ...s, targets: { ...s.targets, call_answer_coverages: on ? s.targets.call_answer_coverages.filter((x) => x !== k) : [...s.targets.call_answer_coverages, k] } })} />{kindLabel(isAr, k)}</label>;
@@ -229,23 +229,23 @@ function TargetsPanel({ cov, roles, people, can, busy, save }: { cov: CoverageCo
             <option value="log_only">{isAr ? 'تسجيل فقط — أسبوع القياس (تُسجَّل ولا يُنبَّه أحد)' : 'Log only — baseline week (recorded, nobody is notified)'}</option>
             <option value="live">{isAr ? 'مفعّلة — تنبيه المناوب والمشرف والمسؤول' : 'Live — notify the people on duty, supervisors and assignees'}</option>
           </WsSelect>
-        <p className="text-xs text-charcoal/60 self-end" role="note">{(s.escalation.mode ?? 'log_only') === 'log_only'
+        <p className="text-sm text-(--standard-earth) self-end" role="note">{(s.escalation.mode ?? 'log_only') === 'log_only'
           ? (isAr ? 'تحذيرات ما قبل المهلة والردود المتأخرة والمهام المتأخرة تُسجَّل في لوحة المستوى صفر دون إشعارات، حتى يختار المالك التفعيل. إشعارات العمل الجديد للمناوب (رسالة تنتظر، مكالمة فائتة، عميل جديد) تصل دائماً.' : 'Pre-deadline warnings, late replies and overdue tasks are recorded on the Level Zero board without notifications until the owner switches to live. New-work notifications to the person on duty (a waiting message, a missed call, a new lead) always arrive.')
           : (isAr ? 'التصعيدات تصل كإشعارات داخل التطبيق.' : 'Escalations arrive as in-app notifications.')}</p>
       </div>
       <fieldset className="mt-4 flex flex-wrap gap-4 text-sm" disabled={!can}>
-        <legend className="text-xs font-semibold text-charcoal/70 mb-1">{isAr ? 'تنبيه المشرف فوراً عند التأخر في' : 'Alert the supervisor immediately for'}</legend>
+        <legend className="text-sm font-bold text-(--standard-earth) mb-1">{isAr ? 'تنبيه المشرف فوراً عند التأخر في' : 'Alert the supervisor immediately for'}</legend>
         {REALTIME.map(([k, en, ar]) => {
           const on = s.escalation.realtime_for.includes(k);
           return <label key={k} className="flex items-center gap-2"><input type="checkbox" checked={on} onChange={() => setS({ ...s, escalation: { ...s.escalation, realtime_for: on ? s.escalation.realtime_for.filter((x) => x !== k) : [...s.escalation.realtime_for, k] } })} />{isAr ? ar : en}</label>;
         })}
       </fieldset>
       <div className="grid sm:grid-cols-2 gap-3 mt-4">
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={!can} checked={s.outside_hours.ack_enabled} onChange={(e) => setS({ ...s, outside_hours: { ...s.outside_hours, ack_enabled: e.target.checked } })} />{isAr ? 'رد آلي خارج الدوام بموعد الافتتاح التالي' : 'Outside-hours auto-reply with the next opening time'}</label>
+        <label className="flex items-center gap-2 text-base"><input type="checkbox" disabled={!can} checked={s.outside_hours.ack_enabled} onChange={(e) => setS({ ...s, outside_hours: { ...s.outside_hours, ack_enabled: e.target.checked } })} />{isAr ? 'رد آلي خارج الدوام بموعد الافتتاح التالي' : 'Outside-hours auto-reply with the next opening time'}</label>
         <Field label={isAr ? 'قالب الرد خارج الدوام' : 'Outside-hours reply template'}><input className={inputClass} dir="ltr" disabled={!can} value={s.outside_hours.ack_template} onChange={(e) => setS({ ...s, outside_hours: { ...s.outside_hours, ack_template: e.target.value } })} /></Field>
         <Field label={isAr ? 'اعتبار الربط متوقفاً بعد (دقيقة بلا تحديث)' : 'Treat a connection as stale after (minutes without updates)'}><input type="number" min={1} max={1440} className={inputClass} disabled={!can} value={s.health.stale_minutes} onChange={(e) => setS({ ...s, health: { stale_minutes: num(e.target.value) } })} /></Field>
       </div>
-      <p className="text-xs text-charcoal/60 mt-4" role="status">
+      <p className="text-sm text-(--standard-earth) mt-4" role="status">
         {s.capture.enabled
           ? (isAr ? `تسجيل المكالمات والرسائل مفعّل منذ ${s.capture.since ? new Date(s.capture.since).toLocaleString('ar-SA-u-nu-latn-ca-gregory', { timeZone: s.timezone }) : '—'}.` : `Contact capture is on since ${s.capture.since ? new Date(s.capture.since).toLocaleString('en-GB', { timeZone: s.timezone }) : '—'}.`)
           : (isAr ? 'تسجيل المكالمات والرسائل وإنشاء مهام الرد متوقف حتى يُعتمد التفعيل.' : 'Contact capture and response obligations are off until activation is approved.')}
@@ -271,21 +271,21 @@ function QualityPanel({ cov, roles, can, busy, save }: { cov: CoverageConfig; ro
       hint={isAr ? 'كل أسبوع في اليوم المحدد، بعد بدء أول وردية: عيّنة من مكالمات ومحادثات كل موظف يحمل الأدوار المختارة تصل لمشرفه كمهام مراجعة. الملخص اليومي يصل للمشرف بأرقام الأمس.' : 'Each week on the chosen day, once the first shift has opened: a sample of calls and conversations of every person holding the chosen roles becomes review tasks for their supervisor. The daily digest sends the supervisor yesterday’s numbers.'}
       actions={can ? <Button disabled={busy || bad} onClick={() => void save('ops_settings_save', { ...settings, quality: q, digest: { daily_enabled: daily } })}><Save size={15} />{isAr ? 'حفظ' : 'Save'}</Button> : undefined}>
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={!can} checked={q.enabled} onChange={(e) => setQ({ ...q, enabled: e.target.checked })} />{isAr ? 'إنشاء مراجعات الجودة أسبوعياً' : 'Create quality reviews weekly'}</label>
+        <label className="flex items-center gap-2 text-base"><input type="checkbox" disabled={!can} checked={q.enabled} onChange={(e) => setQ({ ...q, enabled: e.target.checked })} />{isAr ? 'إنشاء مراجعات الجودة أسبوعياً' : 'Create quality reviews weekly'}</label>
         <Field label={isAr ? 'مكالمات لكل موظف أسبوعياً' : 'Calls per person per week'}><input type="number" min={0} max={20} className={inputClass} disabled={!can} value={q.calls_per_week} onChange={(e) => setQ({ ...q, calls_per_week: count(e.target.value) })} /></Field>
         <Field label={isAr ? 'محادثات لكل موظف أسبوعياً' : 'Conversations per person per week'}><input type="number" min={0} max={20} className={inputClass} disabled={!can} value={q.conversations_per_week} onChange={(e) => setQ({ ...q, conversations_per_week: count(e.target.value) })} /></Field>
         <WsSelect label={isAr ? 'يوم المراجعة' : 'Review day'} disabled={!can} value={q.weekday} onChange={(e) => setQ({ ...q, weekday: Number(e.target.value) })}>
           {WEEKDAYS.map(([en, ar], d) => <option key={d} value={d}>{isAr ? ar : en}</option>)}</WsSelect>
       </div>
-      {bad && <p role="alert" className="text-xs text-(--standard-danger) mt-2">{isAr ? 'العدد بين 0 و20.' : 'Use a whole number from 0 to 20.'}</p>}
+      {bad && <p role="alert" className="text-sm text-(--standard-danger) mt-2">{isAr ? 'العدد بين 0 و20.' : 'Use a whole number from 0 to 20.'}</p>}
       <fieldset className="mt-4 flex flex-wrap gap-4 text-sm" disabled={!can}>
-        <legend className="text-xs font-semibold text-charcoal/70 mb-1">{isAr ? 'تُراجَع أعمال من يحملون الأدوار' : 'Review the work of people holding'}</legend>
+        <legend className="text-sm font-bold text-(--standard-earth) mb-1">{isAr ? 'تُراجَع أعمال من يحملون الأدوار' : 'Review the work of people holding'}</legend>
         {roles.filter((r) => r.key).map((r) => {
           const on = q.roles.includes(r.key!);
           return <label key={r.id} className="flex items-center gap-2"><input type="checkbox" checked={on} onChange={() => setQ({ ...q, roles: on ? q.roles.filter((x) => x !== r.key) : [...q.roles, r.key!] })} />{nameOf(isAr, r)}</label>;
         })}
       </fieldset>
-      <label className="flex items-center gap-2 text-sm mt-4"><input type="checkbox" disabled={!can} checked={daily} onChange={(e) => setDaily(e.target.checked)} />{isAr ? 'ملخص يومي للمشرف بأرقام المستوى صفر (داخل التطبيق)' : 'Daily Level Zero digest to the supervisor (in-app)'}</label>
+      <label className="flex items-center gap-2 text-base mt-4"><input type="checkbox" disabled={!can} checked={daily} onChange={(e) => setDaily(e.target.checked)} />{isAr ? 'ملخص يومي للمشرف بأرقام المستوى صفر (داخل التطبيق)' : 'Daily Level Zero digest to the supervisor (in-app)'}</label>
     </Panel>
   );
 }

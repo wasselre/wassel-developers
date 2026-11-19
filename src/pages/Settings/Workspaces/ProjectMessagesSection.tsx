@@ -16,7 +16,7 @@ export default function ProjectMessagesSection({ config, api = projectSendApi }:
   const [error, setError] = useState('');
   const load = async () => { setError(''); try { setRows(await api.messages()); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } };
   useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!rows) return <div className="text-sm text-charcoal/50">{error ? <><p role="alert" className="text-(--standard-danger) mb-2">{error}</p>
+  if (!rows) return <div className="text-sm text-(--standard-earth)">{error ? <><p role="alert" className="text-(--standard-danger) mb-2">{error}</p>
     <Button tone="secondary" onClick={() => void load()}><RefreshCw size={15} />{isAr ? 'إعادة المحاولة' : 'Retry'}</Button></> : (isAr ? 'جارٍ التحميل…' : 'Loading…')}</div>;
   return <div>
     <Panel title={isAr ? 'رسائل المشاريع' : 'Project messages'}
@@ -44,10 +44,10 @@ function ProjectEditor({ row, isAr, canEdit, api, onSaved }: { row: ProjectMessa
   };
   return <details className="border border-sand/60 rounded-xl mb-3 bg-white">
     <summary className="cursor-pointer px-4 py-3 flex flex-wrap items-center gap-2">
-      <b className="text-charcoal/85">{row.name}</b>
-      <span className={`text-[11px] rounded-full px-2 py-0.5 ${row.source === 'imported' ? 'bg-(--standard-cream) text-(--standard-shade) border border-(--standard-sand)' : row.source ? 'bg-sand/40 text-charcoal/70' : 'bg-(--standard-cream) text-(--standard-earth)'}`}>
+      <b className="text-(--standard-earth)">{row.name}</b>
+      <span className={`text-sm rounded-full px-2 py-0.5 ${row.source === 'imported' ? 'bg-(--standard-cream) text-(--standard-shade) border border-(--standard-sand)' : row.source ? 'bg-sand/40 text-(--standard-earth)' : 'bg-(--standard-cream) text-(--standard-earth)'}`}>
         {row.source === 'imported' ? (isAr ? 'مستوردة' : 'Imported') : row.source ? (isAr ? 'معدّلة' : 'Edited') : (isAr ? 'بلا رسالة' : 'No message')}</span>
-      <span className="text-xs text-charcoal/50">{row.file_ids.length} {isAr ? 'ملف' : 'files'}</span>
+      <span className="text-sm text-(--standard-earth)">{row.file_ids.length} {isAr ? 'ملف' : 'files'}</span>
     </summary>
     <div className="px-4 pb-4 grid gap-3">
       <div className="grid md:grid-cols-2 gap-3">
@@ -55,14 +55,14 @@ function ProjectEditor({ row, isAr, canEdit, api, onSaved }: { row: ProjectMessa
         <Field label={isAr ? 'بالإنجليزية' : 'English'}><textarea className={`${inputClass} min-h-44 font-normal`} dir="ltr" value={en} maxLength={4000} disabled={!canEdit} onChange={(e) => setEn(e.target.value)} /></Field>
       </div>
       <div>
-        <p className="text-xs font-semibold text-charcoal/70 mb-1.5">{isAr ? 'الملفات بعد الرسالة (بالترتيب، حتى 6)' : 'Files after the message (in order, up to 6)'}</p>
-        {!row.files.length ? <p className="text-xs text-charcoal/50">{isAr ? 'لا توجد ملفات قابلة للإرسال. أضف كتيّب المشروع وصوره في ملف المشروع (لا تُرسل المخططات والملفات الداخلية).'
+        <p className="text-base font-bold text-(--standard-earth) mb-1.5">{isAr ? 'الملفات بعد الرسالة (بالترتيب، حتى 6)' : 'Files after the message (in order, up to 6)'}</p>
+        {!row.files.length ? <p className="text-lg text-(--standard-earth)">{isAr ? 'لا توجد ملفات قابلة للإرسال. أضف كتيّب المشروع وصوره في ملف المشروع (لا تُرسل المخططات والملفات الداخلية).'
           : 'No sendable files. Add the brochure and photos on the project (floor plans and internal files are never sent).'}</p> : (
           <ul className="grid gap-1.5">{row.files.map((f) => { const n = files.indexOf(f.id); return <li key={f.id}>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={n >= 0} disabled={!canEdit} onChange={() => toggle(f.id)} />
-              {n >= 0 && <span className="text-[11px] font-bold rounded-full bg-copper text-white w-5 h-5 inline-flex items-center justify-center">{n + 1}</span>}
+            <label className="flex items-center gap-2 text-base"><input type="checkbox" checked={n >= 0} disabled={!canEdit} onChange={() => toggle(f.id)} />
+              {n >= 0 && <span className="text-sm font-bold rounded-full bg-copper text-white w-5 h-5 inline-flex items-center justify-center">{n + 1}</span>}
               {isPdf(f) ? <FileText size={15} className="text-(--standard-earth)" /> : <ImageIcon size={15} className="text-(--standard-earth)" />}
-              <span className="truncate">{f.name ?? f.id}</span><span className="text-xs text-charcoal/45">{f.category} · {fileSize(f.size_bytes)}</span></label>
+              <span className="truncate">{f.name ?? f.id}</span><span className="text-sm text-(--standard-earth)">{f.category} · {fileSize(f.size_bytes)}</span></label>
           </li>; })}</ul>)}
       </div>
       {msg && <p role={msg.ok ? 'status' : 'alert'} className={`text-sm ${msg.ok ? 'text-(--standard-success)' : 'text-(--standard-danger)'}`}>{msg.text}</p>}

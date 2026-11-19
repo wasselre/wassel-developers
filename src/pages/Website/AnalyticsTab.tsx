@@ -26,21 +26,21 @@ export default function AnalyticsTab({ api, isAr }: { api: WebsiteApi; isAr: boo
   const region = (code: string) => { try { return new Intl.DisplayNames([isAr ? 'ar' : 'en'], { type: 'region' }).of(code) ?? code; } catch (e) { console.error('[website] country name', code, e); return code; } };
   const fmtDay = (d: string) => new Intl.DateTimeFormat(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB', { day: 'numeric', month: 'short' }).format(new Date(`${d}T12:00:00Z`));
   const table = (rows: Array<Array<string | number>>, head: string[]) => (
-    <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-xs text-charcoal/50">{head.map((h) => <th key={h} className="text-start py-1 pe-3 font-semibold">{h}</th>)}</tr></thead>
+    <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-sm text-(--standard-earth)">{head.map((h) => <th key={h} className="text-start py-1 pe-3 font-bold">{h}</th>)}</tr></thead>
       <tbody>{rows.map((r, i) => <tr key={i} className="border-t border-sand/60">{r.map((c, j) => <td key={j} className="py-1.5 pe-3">{j === 0 && typeof c === 'string' && c.startsWith('/') ? <bdi dir="ltr">{c}</bdi> : c}</td>)}</tr>)}</tbody></table>
-      {!rows.length && <p className="text-sm text-charcoal/45 py-2">{t('لا بيانات بعد.', 'No data yet.')}</p>}</div>
+      {!rows.length && <p className="text-sm text-(--standard-earth) py-2">{t('لا بيانات بعد.', 'No data yet.')}</p>}</div>
   );
   return (
     <div>
       {error && <FailedState message={error} onRetry={() => api.analytics(days).then((d) => { setData(d); setError(''); }, (e: unknown) => { setError(errorText(isAr, e)); throw e; })} />}
-      <div className="flex gap-1.5 mb-4">{[7, 30, 90, 365].map((n) => <button key={n} type="button" aria-pressed={days === n} onClick={() => setDays(n)} className={`min-h-10 px-3 py-1.5 rounded-lg text-sm font-semibold border ${days === n ? 'bg-copper text-white border-copper' : 'bg-white border-sand'}`}>
+      <div className="flex gap-1.5 mb-4">{[7, 30, 90, 365].map((n) => <button key={n} type="button" aria-pressed={days === n} onClick={() => setDays(n)} className={`min-h-10 px-3 py-1.5 rounded-lg text-sm font-bold border ${days === n ? 'bg-copper text-white border-copper' : 'bg-white border-sand'}`}>
         {n === 365 ? t('سنة', 'A year') : t(`${n} يومًا`, `${n} days`)}</button>)}</div>
       {!data ? !error && <LoadingShapes variant="cards" label={t('جارٍ حساب الزوار', 'Counting visitors')} /> : <>
         <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3 mb-5">{[
           [t('زيارات', 'Visits'), data.totals.visits], [t('مشاهدات صفحات', 'Page views'), data.totals.views], [t('طلبات', 'Requests'), data.requests.total],
           [t('تحويل', 'Conversion'), pct(data.requests.total, data.totals.visits)], [t('طلبات زيارة', 'Visit requests'), data.requests.visit],
           [t('طلبات حجز', 'Reservation requests'), data.requests.reservation], [t('نقرات واتساب', 'WhatsApp taps'), data.totals.whatsapp], [t('اتصالات', 'Calls'), data.totals.calls],
-        ].map(([label, n]) => <div key={String(label)} className="bg-white border border-sand/60 rounded-2xl p-3"><p className="text-2xl font-bold text-chocolate">{n}</p><p className="text-xs text-charcoal/55">{label}</p></div>)}</div>
+        ].map(([label, n]) => <div key={String(label)} className="bg-white border border-sand/60 rounded-2xl p-3"><p className="text-2xl font-bold text-chocolate">{n}</p><p className="text-sm text-(--standard-earth)">{label}</p></div>)}</div>
         <Panel title={t('كل يوم', 'Day by day')}>
           <div className="h-64" dir="ltr"><ResponsiveContainer width="100%" height="100%"><AreaChart data={data.daily} margin={{ top: 8, right: 8, bottom: 0, left: -20 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#e8d9c0" /><XAxis dataKey="date" tickFormatter={fmtDay} fontSize={11} minTickGap={20} /><YAxis fontSize={11} allowDecimals={false} />
@@ -55,7 +55,7 @@ export default function AnalyticsTab({ api, isAr }: { api: WebsiteApi; isAr: boo
             [t('مواعيد في المبيعات', 'Appointments in Sales'), data.funnel.appointments], [t('حجوزات بدأت', 'Reservations started'), data.funnel.reservations],
           ].map(([label, n], i, all) => {
             const top = Math.max(1, Number(all[0]![1]));
-            return <div key={String(label)} className="grid grid-cols-[160px_1fr_64px] items-center gap-3 text-sm"><span className="font-semibold">{label}</span>
+            return <div key={String(label)} className="grid grid-cols-[160px_1fr_64px] items-center gap-3 text-sm"><span className="font-bold">{label}</span>
               <div className="h-7 bg-sand/20 rounded-lg overflow-hidden"><div className="h-full rounded-lg" style={{ width: `${Math.max(2, (Number(n) / top) * 100)}%`, background: i < 2 ? '#B8734F' : '#6b4226', opacity: 1 - i * 0.12 }} /></div>
               <span className="text-end font-bold">{n}</span></div>;
           })}</div>

@@ -9,9 +9,9 @@
   align-items: end;
 }
 .ws-standard-field__label {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--standard-quiet);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+  color: var(--standard-earth);
 }
 .ws-standard-clear {
   display: inline-flex;

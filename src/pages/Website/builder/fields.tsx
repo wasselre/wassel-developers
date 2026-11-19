@@ -43,7 +43,7 @@ export function Choose({ label: name, value, options, disabled, onChange }: { la
 }
 
 function Row({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
-  return <div className="grid gap-1.5">{title && <p className="text-xs font-semibold text-charcoal/70">{title}</p>}{children}{hint && <p className="text-[11px] text-charcoal/45 leading-snug">{hint}</p>}</div>;
+  return <div className="grid gap-1.5">{title && <p className="text-base font-bold text-(--standard-earth)">{title}</p>}{children}{hint && <p className="text-sm text-(--standard-earth) leading-snug">{hint}</p>}</div>;
 }
 
 function BiEditor({ value, max, rich, onChange, isAr, disabled, label: fieldLabel }: { label?: string; value: Bi; max: number; rich?: boolean; onChange: (v: Bi) => void; isAr: boolean; disabled?: boolean }) {
@@ -65,8 +65,8 @@ function BiEditor({ value, max, rich, onChange, isAr, disabled, label: fieldLabe
     const missing = lang === 'en' && !value.en.trim() && !!value.ar.trim();
     return (
       <div className="grid gap-1">
-        <div className="flex items-center justify-between gap-2 text-[11px] text-charcoal/45">
-          <span className="font-semibold">{lang === 'ar' ? 'العربية' : 'English'}</span>
+        <div className="flex items-center justify-between gap-2 text-sm text-(--standard-earth)">
+          <span className="font-bold">{lang === 'ar' ? 'العربية' : 'English'}</span>
           <span>{value[lang].length}/{max}</span>
         </div>
         {rich && !disabled && <div className="flex gap-1">
@@ -83,7 +83,7 @@ function BiEditor({ value, max, rich, onChange, isAr, disabled, label: fieldLabe
         {rich || max > 160
           ? <textarea aria-label={`${fieldLabel ?? (isAr ? 'النص' : 'Text')}: ${lang === 'ar' ? (isAr ? 'بالعربية' : 'Arabic') : (isAr ? 'بالإنجليزية' : 'English')}`} ref={refs[lang]} className={`${inputClass} ${missing ? 'border-brand-earth/30' : ''}`} dir={lang === 'ar' ? 'rtl' : 'ltr'} rows={rich ? 6 : 3} maxLength={max} value={value[lang]} disabled={disabled} onChange={(e) => onChange({ ...value, [lang]: e.target.value })} />
           : <input aria-label={`${fieldLabel ?? (isAr ? 'النص' : 'Text')}: ${lang === 'ar' ? (isAr ? 'بالعربية' : 'Arabic') : (isAr ? 'بالإنجليزية' : 'English')}`} className={`${inputClass} ${missing ? 'border-brand-earth/30' : ''}`} dir={lang === 'ar' ? 'rtl' : 'ltr'} maxLength={max} value={value[lang]} disabled={disabled} onChange={(e) => onChange({ ...value, [lang]: e.target.value })} />}
-        {missing && <p className="text-[11px] text-brand-earth">{t('لا نص إنجليزي: لن يظهر في الصفحة الإنجليزية.', 'No English: it will not show on the English page.')}</p>}
+        {missing && <p className="text-sm text-brand-earth">{t('لا نص إنجليزي: لن يظهر في الصفحة الإنجليزية.', 'No English: it will not show on the English page.')}</p>}
       </div>
     );
   };
@@ -142,13 +142,13 @@ function MediaThumb({ path, ctx, accept, onChange }: { path: string; ctx: FieldC
   const url = ctx.api.mediaUrl(path);
   return (
     <div className="flex items-center gap-2">
-      <div className="w-24 aspect-[4/3] rounded-lg border border-sand bg-sand/10 overflow-hidden flex items-center justify-center text-[11px] text-charcoal/45 shrink-0">
+      <div className="w-24 aspect-[4/3] rounded-lg border border-sand bg-sand/10 overflow-hidden flex items-center justify-center text-sm text-(--standard-earth) shrink-0">
         {url && accept === 'image' ? <img src={url.replace(/\.webp$/, '-sm.webp')} onError={(e) => { (e.currentTarget as HTMLImageElement).src = url; }} alt="" className="w-full h-full object-cover" /> : url ? (accept === 'doc' ? 'PDF' : 'MP4') : t('لا يوجد', 'None')}
       </div>
       {!ctx.disabled && <div className="flex flex-wrap gap-1.5">
-        <button type="button" className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-sand" onClick={async () => { const p = await ctx.pickMedia(accept); if (p) onChange(p); }}>
+        <button type="button" className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-base font-bold bg-white border border-sand" onClick={async () => { const p = await ctx.pickMedia(accept); if (p) onChange(p); }}>
           <ImagePlus size={14} />{path ? t('تغيير', 'Change') : t('اختيار', 'Choose')}</button>
-        {path && <button type="button" className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-brand-earth/30 text-brand-earth" onClick={() => onChange('')}><X size={14} />{t('إزالة', 'Remove')}</button>}
+        {path && <button type="button" className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-base font-bold bg-white border border-brand-earth/30 text-brand-earth" onClick={() => onChange('')}><X size={14} />{t('إزالة', 'Remove')}</button>}
       </div>}
     </div>
   );
@@ -175,7 +175,7 @@ function ItemsEditor({ field, value, onChange, ctx }: { field: Extract<Field, { 
       {value.map((item, i) => (
         <div key={i} className="border border-sand rounded-xl bg-white">
           <div className="flex items-center gap-1 px-2 py-1.5">
-            <button type="button" className="flex-1 min-w-0 flex items-center gap-1 text-start text-sm font-semibold truncate" onClick={() => setOpen(open === i ? null : i)}>
+            <button type="button" className="flex-1 min-w-0 flex items-center gap-1 text-start text-base font-bold truncate" onClick={() => setOpen(open === i ? null : i)}>
               <ChevronDown size={14} className={`shrink-0 transition ${open === i ? '' : '-rotate-90'}`} /><span className="truncate">{summary(item, i)}</span></button>
             {!ctx.disabled && <>
               <button type="button" className="p-1 min-h-11 min-w-11 sm:min-h-10 sm:min-w-10 inline-flex items-center justify-center rounded hover:bg-sand/30" aria-label={t('أعلى', 'Up')} onClick={() => onChange(move(value, i, -1))}><ArrowUp size={14} /></button>
@@ -190,7 +190,7 @@ function ItemsEditor({ field, value, onChange, ctx }: { field: Extract<Field, { 
           </div>}
         </div>
       ))}
-      {!ctx.disabled && value.length < field.max && <button type="button" className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold border border-dashed border-sand hover:bg-sand/20"
+      {!ctx.disabled && value.length < field.max && <button type="button" className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-base font-bold border border-dashed border-sand hover:bg-sand/20"
         onClick={() => { onChange([...value, cleanProps(field.fields, {})]); setOpen(value.length); }}><Plus size={15} />{t('إضافة', 'Add')}</button>}
     </div>
   );
@@ -212,7 +212,7 @@ function ButtonsEditor({ value, onChange, max, ctx }: { value: SiteButton[]; onC
           </div>
         </div>
       ))}
-      {!ctx.disabled && value.length < max && <button type="button" className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold border border-dashed border-sand hover:bg-sand/20"
+      {!ctx.disabled && value.length < max && <button type="button" className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-base font-bold border border-dashed border-sand hover:bg-sand/20"
         onClick={() => onChange([...value, { label: { ar: 'تواصل معنا', en: 'Contact us' }, link: { type: 'system', page: 'contact' }, style: 'primary' }])}><Plus size={15} />{t('زر', 'Button')}</button>}
     </div>
   );
@@ -231,11 +231,11 @@ export function FieldEditor({ field, value, onChange, ctx }: { field: Field; val
     case 'text': return <Row title={title} hint={hint}><input aria-label={title} className={inputClass} dir={field.dir} maxLength={field.max} value={String(value ?? '')} disabled={ctx.disabled} onChange={(e) => onChange(e.target.value)} /></Row>;
     case 'num': return <Row title={title} hint={hint}><input aria-label={title} className={inputClass} type="number" dir="ltr" min={field.min} max={field.max} step={field.step ?? 1} value={value === undefined ? '' : String(value)} disabled={ctx.disabled}
       onChange={(e) => onChange(e.target.value === '' ? undefined : Number(e.target.value))} /></Row>;
-    case 'bool': return <label className="flex items-center gap-2 text-sm font-semibold cursor-pointer"><input type="checkbox" className="w-4 h-4 accent-copper" checked={value === true} disabled={ctx.disabled} onChange={(e) => onChange(e.target.checked)} />{title}</label>;
+    case 'bool': return <label className="flex items-center gap-2 text-base font-bold cursor-pointer"><input type="checkbox" className="w-4 h-4 accent-copper" checked={value === true} disabled={ctx.disabled} onChange={(e) => onChange(e.target.checked)} />{title}</label>;
     case 'enum':
       return <Row title={field.values.length <= 4 ? title : ''} hint={hint}>{field.values.length <= 4
         ? <div className="flex flex-wrap gap-1.5">{field.values.map((v) => <button key={v} type="button" disabled={ctx.disabled} onClick={() => onChange(v)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${value === v ? 'bg-copper text-white border-copper' : 'bg-white border-sand text-charcoal'}`}>{label(isAr, field.names[v] ?? { ar: v, en: v })}</button>)}</div>
+            className={`px-3 py-1.5 rounded-lg text-sm font-bold border ${value === v ? 'bg-copper text-white border-copper' : 'bg-white border-sand text-charcoal'}`}>{label(isAr, field.names[v] ?? { ar: v, en: v })}</button>)}</div>
         : <Choose label={title} value={String(value ?? field.values[0])} disabled={ctx.disabled} onChange={(v) => onChange(v)}
           options={field.values.map((v) => ({ value: v, label: label(isAr, field.names[v] ?? { ar: v, en: v }) }))} />}</Row>;
     case 'multi': {
@@ -243,7 +243,7 @@ export function FieldEditor({ field, value, onChange, ctx }: { field: Field; val
       return <Row title={title} hint={hint}><div className="flex flex-wrap gap-1.5">{field.values.map((v) => {
         const on = list.includes(v);
         return <button key={v} type="button" disabled={ctx.disabled} onClick={() => onChange(on ? list.filter((x) => x !== v) : [...list, v])}
-          className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border ${on ? 'bg-copper text-white border-copper' : 'bg-white border-sand text-charcoal'}`}>{label(isAr, field.names[v] ?? { ar: v, en: v })}</button>;
+          className={`px-2.5 py-1.5 rounded-lg text-sm font-bold border ${on ? 'bg-copper text-white border-copper' : 'bg-white border-sand text-charcoal'}`}>{label(isAr, field.names[v] ?? { ar: v, en: v })}</button>;
       })}</div></Row>;
     }
     case 'media': return <Row title={title} hint={hint}><MediaThumb path={String(value ?? '')} accept={field.accept} ctx={ctx} onChange={onChange} /></Row>;
@@ -258,7 +258,7 @@ export function FieldEditor({ field, value, onChange, ctx }: { field: Field; val
             <button type="button" className="p-1 min-h-11 min-w-11 sm:min-h-10 sm:min-w-10 inline-flex items-center justify-center" aria-label={t('بعد', 'Later')} onClick={() => onChange(move(list, i, 1))}><ArrowUp size={13} className="rotate-90 rtl:-rotate-90" /></button>
           </div>}
         </div>)}
-        {!ctx.disabled && list.length < field.max && <button type="button" className="aspect-[4/3] rounded-lg border border-dashed border-sand flex items-center justify-center text-charcoal/50 hover:bg-sand/20"
+        {!ctx.disabled && list.length < field.max && <button type="button" className="aspect-[4/3] rounded-lg border border-dashed border-sand flex items-center justify-center text-(--standard-earth) hover:bg-sand/20"
           onClick={async () => { const p = await ctx.pickMedia('image'); if (p && !list.includes(p)) onChange([...list, p]); }} aria-label={t('إضافة صورة', 'Add a photo')}><Plus size={18} /></button>}
       </div></Row>;
     }
@@ -271,7 +271,7 @@ export function FieldEditor({ field, value, onChange, ctx }: { field: Field; val
       return <Row title={title} hint={hint}><div className="flex flex-wrap gap-1.5">{ctx.projects.map((p) => {
         const on = list.includes(p.id);
         return <button key={p.id} type="button" disabled={ctx.disabled} onClick={() => onChange(on ? list.filter((x) => x !== p.id) : [...list, p.id])}
-          className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border ${on ? 'bg-copper text-white border-copper' : 'bg-white border-sand'}`}>{p.name}</button>;
+          className={`px-2.5 py-1.5 rounded-lg text-sm font-bold border ${on ? 'bg-copper text-white border-copper' : 'bg-white border-sand'}`}>{p.name}</button>;
       })}</div></Row>;
     }
     case 'url': return <Row title={title} hint={hint}><input aria-label={title} className={inputClass} dir="ltr" placeholder="https://" value={String(value ?? '')} disabled={ctx.disabled} onChange={(e) => onChange(e.target.value.trim())} /></Row>;
@@ -284,7 +284,7 @@ export function FieldEditor({ field, value, onChange, ctx }: { field: Field; val
       : <DatePicker label={title} allowPast disabled={ctx.disabled}
           value={String(value ?? '').length === 7 ? `${value}-01` : String(value ?? '')} onChange={(v) => onChange(v)} />}</Row>;
     case 'icon': return <Row title={title}><div className="grid grid-cols-[repeat(auto-fill,minmax(44px,1fr))] gap-1">{ICONS.map((i) => <button key={i} type="button" title={i} disabled={ctx.disabled} onClick={() => onChange(i)}
-      className={`h-8 rounded-lg border flex items-center justify-center ${value === i ? 'bg-copper/15 border-copper text-copper' : 'bg-white border-sand text-charcoal'}`}><span dangerouslySetInnerHTML={iconSvg(i)} /></button>)}</div></Row>;
+      className={`h-8 rounded-lg border flex items-center justify-center ${value === i ? 'bg-copper/15 border-copper text-(--standard-earth)' : 'bg-white border-sand text-charcoal'}`}><span dangerouslySetInnerHTML={iconSvg(i)} /></button>)}</div></Row>;
     case 'strings': {
       const list = Array.isArray(value) ? (value as string[]) : [];
       return <Row title={title} hint={hint}><input aria-label={title} className={inputClass} value={list.join('، ')} disabled={ctx.disabled}

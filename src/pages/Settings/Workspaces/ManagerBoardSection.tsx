@@ -51,7 +51,7 @@ export default function ManagerBoardSection({ isAr }: { isAr: boolean }) {
       {saved && !error && <p role="status" className="text-sm text-(--standard-success)">{saved}</p>}
       <section className="grid gap-2">
         <h3 className="font-bold text-(--standard-earth)">{t('Alarm rules', 'قواعد التنبيهات')}</h3>
-        <p className="text-xs text-charcoal/60">{t('Each rule opens an alarm when its problem passes the threshold, and closes it when the problem is fixed. An empty escalation never escalates.', 'تفتح كل قاعدة تنبيهاً حين تتجاوز المشكلة الحد، وتغلقه حين تُعالج. التصعيد الفارغ لا يُصعِّد أبداً.')}</p>
+        <p className="text-lg text-(--standard-earth)">{t('Each rule opens an alarm when its problem passes the threshold, and closes it when the problem is fixed. An empty escalation never escalates.', 'تفتح كل قاعدة تنبيهاً حين تتجاوز المشكلة الحد، وتغلقه حين تُعالج. التصعيد الفارغ لا يُصعِّد أبداً.')}</p>
         <div className="overflow-x-auto"><table className="lz-table min-w-[640px]">
           <thead><tr><th>{t('On', 'مفعّلة')}</th><th>{t('Rule', 'القاعدة')}</th><th>{t('Threshold', 'الحد')}</th><th>{t('Urgency', 'الأولوية')}</th><th>{t('Escalate after (minutes)', 'التصعيد بعد (دقائق)')}</th></tr></thead>
           <tbody>{s.rules.map((r) => <tr key={r.rule}>
@@ -65,18 +65,18 @@ export default function ManagerBoardSection({ isAr }: { isAr: boolean }) {
       </section>
       <section className="grid gap-2">
         <h3 className="font-bold text-(--standard-earth)">{t('Answers to alarms', 'الرد على التنبيهات')}</h3>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={s.answers_enabled} onChange={(e) => void save('board_save', { answers_enabled: e.target.checked })} />{t('Let people give an exception or dispute an alarm', 'السماح بتقديم استثناء أو اعتراض على تنبيه')}</label>
-        <label className="flex flex-wrap items-center gap-2 text-sm">{t('Escalate a client’s alarm when they reach', 'صعّد تنبيه العميل عند بلوغ')}<input key={s.repeat_alarms} type="number" min={0} className="w-16" defaultValue={s.repeat_alarms} aria-label={t('Alarms', 'التنبيهات')} onBlur={(e) => void save('board_save', { repeat_alarms: Number(e.target.value) })} />{t('alarms in', 'تنبيهات خلال')}<input key={`d${s.repeat_days}`} type="number" min={1} className="w-16" defaultValue={s.repeat_days} aria-label={t('Days', 'أيام')} onBlur={(e) => void save('board_save', { repeat_days: Number(e.target.value) })} />{t('days (0 is off)', 'يوماً (٠ يعني إيقاف)')}</label>
+        <label className="flex items-center gap-2 text-base"><input type="checkbox" checked={s.answers_enabled} onChange={(e) => void save('board_save', { answers_enabled: e.target.checked })} />{t('Let people give an exception or dispute an alarm', 'السماح بتقديم استثناء أو اعتراض على تنبيه')}</label>
+        <label className="flex flex-wrap items-center gap-2 text-base">{t('Escalate a client’s alarm when they reach', 'صعّد تنبيه العميل عند بلوغ')}<input key={s.repeat_alarms} type="number" min={0} className="w-16" defaultValue={s.repeat_alarms} aria-label={t('Alarms', 'التنبيهات')} onBlur={(e) => void save('board_save', { repeat_alarms: Number(e.target.value) })} />{t('alarms in', 'تنبيهات خلال')}<input key={`d${s.repeat_days}`} type="number" min={1} className="w-16" defaultValue={s.repeat_days} aria-label={t('Days', 'أيام')} onBlur={(e) => void save('board_save', { repeat_days: Number(e.target.value) })} />{t('days (0 is off)', 'يوماً (٠ يعني إيقاف)')}</label>
       </section>
       <section className="grid gap-2">
         <h3 className="font-bold text-(--standard-earth)">{t('Targets', 'الأهداف')}</h3>
-        <p className="text-xs text-charcoal/60">{t('A person’s target wins over their role’s, and a role’s over the team’s. Counts are per month. Clear a box to remove the target.', 'هدف الشخص يسبق هدف دوره، وهدف الدور يسبق هدف الفريق. الأعداد شهرية. امسح الخانة لإزالة الهدف.')}</p>
+        <p className="text-lg text-(--standard-earth)">{t('A person’s target wins over their role’s, and a role’s over the team’s. Counts are per month. Clear a box to remove the target.', 'هدف الشخص يسبق هدف دوره، وهدف الدور يسبق هدف الفريق. الأعداد شهرية. امسح الخانة لإزالة الهدف.')}</p>
         <WsSelect value={subjectValue} label={t('Targets for', 'الأهداف لـ')} onChange={(e) => { const [k, id] = e.target.value.split(':'); setSubject(k === 'role' || k === 'person' ? { kind: k, id: id! } : { kind: 'team' }); }} hideLabel>
           <option value="team">{t('The whole team', 'الفريق كله')}</option>
           <optgroup label={t('Roles', 'الأدوار')}>{s.roles.map((r) => <option key={r.id} value={`role:${r.id}`}>{isAr ? r.ar : r.en}</option>)}</optgroup>
           <optgroup label={t('People', 'الأشخاص')}>{s.people.map((p) => <option key={p.id} value={`person:${p.id}`}>{isAr ? p.ar : p.en}</option>)}</optgroup>
         </WsSelect>
-        <div className="grid gap-2 sm:grid-cols-2">{metrics.map((m) => <label key={`${subjectValue}${m.metric}`} className="flex items-center justify-between gap-2 text-sm"><span>{metricLabel(m.metric, isAr)}</span>
+        <div className="grid gap-2 sm:grid-cols-2">{metrics.map((m) => <label key={`${subjectValue}${m.metric}`} className="flex items-center justify-between gap-2 text-base"><span>{metricLabel(m.metric, isAr)}</span>
           <span className="inline-flex items-center gap-1"><input type="number" min={0} className="w-24" defaultValue={targetOf(m.metric) ?? ''} placeholder={m.team_default !== null ? String(m.team_default) : ''} aria-label={metricLabel(m.metric, isAr)} onBlur={(e) => { if (e.target.value !== String(targetOf(m.metric) ?? '')) setTarget(m.metric, e.target.value); }} />{m.kind === 'pct' ? (isAr ? '٪' : '%') : t('a month', 'شهرياً')}</span></label>)}</div>
       </section>
     </div>

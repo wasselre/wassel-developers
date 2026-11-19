@@ -112,6 +112,17 @@ async function common(page, label) {
     text: document.querySelector('[data-preview="website"]')?.textContent ?? '',
   }));
   if (metrics.scroll > metrics.viewport + 1) fail(label, `sideways scroll ${metrics.scroll}/${metrics.viewport}`);
+  const smallText = await page.locator('[data-preview="website"]').evaluate((root) => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); const found = [];
+    while (walker.nextNode()) {
+      const node = walker.currentNode, el = node.parentElement;
+      if (!node.textContent.trim() || !el || el.closest('svg,iframe,[hidden]') || !el.getBoundingClientRect().height) continue;
+      const style = getComputedStyle(el);
+      if (parseFloat(style.fontSize) < 13.9) found.push({ text: node.textContent.trim().slice(0, 45), size: style.fontSize });
+    }
+    return found.slice(0, 8);
+  });
+  if (smallText.length) fail(label, `app text below14px: ${JSON.stringify(smallText)}`);
   const eastern = metrics.text.match(/.{0,40}[٠-٩].{0,20}/);
   if (eastern) fail(label, `non-Latin digits rendered: «${eastern[0]}»`);
   await checkLabels(page, label);
@@ -225,6 +236,52 @@ async function checkBuilderDraft(page, width) {
   if (!await editor(page).isVisible()) fail(label, 'Back closed the builder over a version conflict');
   if (await titleBox(page).inputValue() !== 'W2 conflict') fail(label, 'the conflicting edit was lost');
   console.log(`ok ${label}: autosave, reopen, refusal and conflict keep the edit; Back stays on a failed save`);
+}
+
+// RV-ADMIN-1: joining a pending save is necessary for both departure and publication.
+async function checkPendingDraft(page, width) {
+  const label = `website-pending-save-${width}`;
+  for (const depart of ['Back', 'Publish']) {
+    await open(page, 'lang=en&tab=pages&delay=1500&fail=pageSave!');
+    await openFirstPage(page);
+    const value = `Pending refused ${depart}`;
+    await titleBox(page).fill(value);
+    await editor(page).getByText('Saving…', { exact: true }).waitFor({ timeout: 6000 });
+    await editor(page).getByRole('button', { name: depart, exact: true }).click();
+    if (depart === 'Publish') await page.getByRole('dialog').getByRole('button', { name: 'Publish', exact: true }).click();
+    await editor(page).getByText('Not saved', { exact: true }).waitFor({ timeout: 6000 });
+    if (!await editor(page).isVisible()) fail(label, `${depart} lost the refused draft`);
+    if (await titleBox(page).inputValue() !== value) fail(label, `${depart} lost the latest text`);
+    if ((await calls(page)).publish) fail(label, 'Publish ran before its pending save was accepted');
+  }
+  await open(page, 'lang=en&tab=pages&delay=1500');
+  await openFirstPage(page);
+  await titleBox(page).fill('Older pending title');
+  await editor(page).getByText('Saving…', { exact: true }).waitFor({ timeout: 6000 });
+  await titleBox(page).fill('Latest title while saving');
+  await editor(page).getByRole('button', { name: 'Back', exact: true }).click();
+  await editor(page).waitFor({ state: 'detached', timeout: 10000 });
+  if ((await calls(page)).pageSave !== 2) fail(label, 'newer edit was not drained in a second acknowledged save');
+  await openFirstPage(page);
+  if (await titleBox(page).inputValue() !== 'Latest title while saving') fail(label, 'departure lost the newer edit made during saving');
+  console.log(`ok ${label}: pending refusals block Back/Publish, and latest edit is acknowledged before departure`);
+}
+
+async function checkBuilderBounds(page, width, lang) {
+  const label = `website-builder-bounds-${width}-${lang}`;
+  await open(page, `lang=${lang}&tab=pages`);
+  const edit = page.getByRole('button', { name: lang === 'ar' ? 'تحرير' : 'Edit', exact: true }).first();
+  await edit.click();
+  const ed = page.getByRole('region', { name: lang === 'ar' ? 'محرر الصفحة' : 'Page editor' });
+  await ed.waitFor(); await page.waitForTimeout(500);
+  if (width < 1024) for (const name of (lang === 'ar' ? ['الأقسام','التعديل','الإعدادات','المعاينة'] : ['Sections','Edit','Settings','Preview'])) {
+    await ed.getByRole('button', { name, exact: true }).first().click();
+    const clipped = await ed.evaluate((root) => [...root.querySelectorAll('button')].filter((button) => {
+      const box = button.getBoundingClientRect(); return box.width && box.height && !button.closest('[hidden]') && (box.left < -0.5 || box.right > innerWidth + 0.5);
+    }).map((button) => button.textContent.trim() || button.getAttribute('aria-label')));
+    if (clipped.length) fail(label, `${name} clips controls: ${JSON.stringify(clipped)}`);
+  }
+  console.log(`ok ${label}: all phone panel controls contained with full touch targets`);
 }
 
 // (B) W3 sections: Add section is the one standard dialog (Escape, focus back); adding enables Undo and Undo removes it.
@@ -424,14 +481,29 @@ async function checkHeroMedia(page, width) {
   if (!(await tiles.first().getAttribute('aria-label'))) fail(label, 'a file tile has no name');
   await tiles.first().click();
   await box.getByRole('button', { name: 'Delete the file' }).click();
-  const ask = box.getByRole('group', { name: 'Confirm deleting the file' });
-  await ask.getByRole('button', { name: 'Delete the file' }).click();
+  const ask = page.getByRole('dialog', { name: 'Delete the file' });
+  await ask.waitFor();
+  if (await page.getByRole('dialog').count() !== 1) fail(label, 'media delete opened a second dialog');
+  const action = ask.getByRole('button', { name: 'Delete the file', exact: true });
+  if (!await action.isDisabled()) fail(label, 'media delete works without typing its name');
+  if ((await calls(page)).mediaDelete) fail(label, 'media was deleted before its name was confirmed');
+  await ask.locator('.standard-confirm__field input').fill('wrong filename');
+  if (!await action.isDisabled()) fail(label, 'media delete accepts the wrong filename');
+  const filename = await ask.locator('label bdi').innerText();
+  await ask.locator('.standard-confirm__field input').fill(filename);
+  await action.click();
   await ask.getByRole('alert').waitFor({ timeout: 5000 }).catch(() => fail(label, 'a refused delete showed no failure'));
-  if (await tiles.count() !== count) fail(label, 'a refused delete removed the file');
-  if (await tiles.first().getAttribute('aria-pressed') !== 'true') fail(label, 'a refused delete lost the chosen file');
-  if (!await box.getByRole('button', { name: 'Use the chosen one' }).isDisabled()) fail(label, 'Use the chosen one is live during the delete question');
-  await ask.getByRole('button', { name: 'Try the delete again' }).click();
+  const retained = await ask.evaluate((el) => ({
+    count: el.querySelectorAll('.standard-overlay__original button[aria-pressed]').length,
+    chosen: el.querySelector('.standard-overlay__original button[aria-pressed=true]') !== null,
+    useDisabled: el.querySelector('.standard-overlay__actions .standard-button--main')?.disabled,
+  }));
+  if (retained.count !== count || !retained.chosen) fail(label, 'a refused delete removed the file or lost the chosen file');
+  if (!retained.useDisabled) fail(label, 'Use the chosen one is live during the delete question');
+  if (await ask.locator('.standard-confirm__field input').inputValue() !== filename) fail(label, 'a refused media delete lost the typed name');
+  await action.click();
   await ask.waitFor({ state: 'detached', timeout: 5000 }).catch(() => fail(label, 'the retried delete did not finish'));
+  await box.waitFor();
   if (await tiles.count() !== count - 1) fail(label, 'the retried delete did not remove the file');
   if ((await calls(page)).mediaDelete !== 2) fail(label, 'expected one refused and one done stand-in delete');
   const saves = (await calls(page)).pageSave ?? 0;
@@ -516,6 +588,14 @@ async function main() {
           && /^\/api\/_lib\/[\w/.-]+\.(ts|tsx|js|mjs)$/.test(target.pathname);
         return sourceModule ? route.continue() : route.abort();
       });
+      if (process.argv.includes('--admin-regressions')) {
+        if (width === 1280) await checkPendingDraft(page, width);
+        for (const lang of ['en','ar']) await checkBuilderBounds(page, width, lang);
+        await checkHeroMedia(page, width);
+        await page.close(); continue;
+      }
+      if (width === 1280) await checkPendingDraft(page, width);
+      for (const lang of ['en','ar']) await checkBuilderBounds(page, width, lang);
       // The builder's three-column workspace is exercised at desktop width; at 390px its panels are tabs (covered by the open/scroll checks).
       if (width === 1280) {
         await checkBuilderDraft(page, width);

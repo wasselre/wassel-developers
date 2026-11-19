@@ -48,10 +48,10 @@ function DomainCheck({ host, isAr }: { host: string; isAr: boolean }) {
     img.src = `https://${host}/.well-known/site-check.gif?t=${Date.now()}`;
     return () => clearTimeout(timer);
   }, [host]);
-  if (state === 'checking') return <span className="inline-flex items-center gap-1 text-xs text-charcoal/50"><Loader2 size={13} className="animate-spin" />{t('نتحقق…', 'Checking…')}</span>;
+  if (state === 'checking') return <span className="inline-flex items-center gap-1 text-sm text-(--standard-earth)"><Loader2 size={13} className="animate-spin" />{t('نتحقق…', 'Checking…')}</span>;
   return state === 'ok'
-    ? <span className="inline-flex items-center gap-1 text-xs text-charcoal font-semibold"><CheckCircle2 size={14} />{t('متصل بالموقع', 'Reaches the site')}</span>
-    : <span className="inline-flex items-center gap-1 text-xs text-brand-earth font-semibold"><XCircle size={14} />{t('لا يصل بعد', 'Not reaching it yet')}</span>;
+    ? <span className="inline-flex items-center gap-1 text-sm text-charcoal font-bold"><CheckCircle2 size={14} />{t('متصل بالموقع', 'Reaches the site')}</span>
+    : <span className="inline-flex items-center gap-1 text-sm text-brand-earth font-bold"><XCircle size={14} />{t('لا يصل بعد', 'Not reaching it yet')}</span>;
 }
 
 export default function SettingsTab({ api, site, isAr }: { api: WebsiteApi; site: WebsiteHandle; isAr: boolean }) {
@@ -119,20 +119,20 @@ export default function SettingsTab({ api, site, isAr }: { api: WebsiteApi; site
           {domains.map((host) => (
             <li key={host} className="grid gap-2 border border-sand rounded-xl px-3 py-2">
               <div className="flex flex-wrap items-center gap-3">
-                <span className="font-semibold" dir="ltr">{host}</span>
-                <label className="flex items-center gap-1.5 text-xs text-charcoal/70"><input type="radio" name="primary-domain" checked={primary === host} disabled={!can.settings} onChange={() => setPrimary(host)} />{t('الأساسي', 'Primary')}</label>
+                <span className="font-bold" dir="ltr">{host}</span>
+                <label className="flex items-center gap-1.5 text-base text-(--standard-earth)"><input type="radio" name="primary-domain" checked={primary === host} disabled={!can.settings} onChange={() => setPrimary(host)} />{t('الأساسي', 'Primary')}</label>
                 {settings.domains.includes(host) && <DomainCheck host={host} isAr={isAr} />}
                 {can.settings && <button type="button" className="ms-auto text-brand-earth" aria-label={t('إزالة', 'Remove')} onClick={() => { const next = domains.filter((x) => x !== host); setDomains(next); if (primary === host) setPrimary(next[0] ?? ''); }}><Trash2 size={15} /></button>}
               </div>
-              <p className="text-[11px] text-charcoal/55" dir="ltr">{apex(host) ? `A  @  76.76.21.21` : `CNAME  ${host.split('.')[0]}  cname.vercel-dns.com`}</p>
+              <p className="text-sm text-(--standard-earth)" dir="ltr">{apex(host) ? `A  @  76.76.21.21` : `CNAME  ${host.split('.')[0]}  cname.vercel-dns.com`}</p>
             </li>
           ))}
-          {!domains.length && <li className="text-sm text-charcoal/50">{t('لا يوجد نطاق بعد.', 'No domain yet.')}</li>}
+          {!domains.length && <li className="text-sm text-(--standard-earth)">{t('لا يوجد نطاق بعد.', 'No domain yet.')}</li>}
         </ul>
         {can.settings && domains.length < 5 && <div className="flex flex-wrap gap-2">
           <input aria-label={t('النطاق الجديد', 'New domain')} className={`${inputClass} max-w-xs`} dir="ltr" placeholder="example.sa" value={adding} onChange={(e) => setAdding(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} />
           <Button tone="secondary" onClick={add}><Plus size={15} />{t('إضافة', 'Add')}</Button></div>}
-        <div className="mt-4 rounded-xl bg-sand/20 px-4 py-3 text-xs text-charcoal/70 leading-relaxed">
+        <div className="mt-4 rounded-xl bg-sand/20 px-4 py-3 text-sm text-(--standard-earth) leading-relaxed">
           <p className="font-bold text-charcoal mb-1">{t('ربط النطاق', 'Connecting the domain')}</p>
           <p>{t('1. أضف النطاق هنا واحفظ، ثم اطلب من فريق وصل إضافته إلى خادم موقعكم.', '1. Add the domain here and save, then ask Wassel\'s team to add it to your site\'s server.')}</p>
           <p>{t('2. أضف عند مزوّد النطاق السجل الظاهر تحت كل نطاق.', '2. At your domain provider, add the record shown under each domain.')}</p>
@@ -177,7 +177,7 @@ export default function SettingsTab({ api, site, isAr }: { api: WebsiteApi; site
               const ranges = booking.days[String(i)] ?? [];
               const setRanges = (r: Array<[string, string]>) => setBooking({ ...booking, days: { ...booking.days, [String(i)]: r } });
               return <div key={i} className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="w-24 font-semibold">{isAr ? day.ar : day.en}</span>
+                <span className="w-24 font-bold">{isAr ? day.ar : day.en}</span>
                 {ranges.map((r, j) => <span key={j} className="inline-flex items-center gap-1" dir="ltr">
                   {/* P2/B6: the standard time picker with a label per box; minuteSlots keeps the stored minute (23:57 stays). */}
                   <TimePicker label={t(`${day.ar}: من`, `${day.en}: from`)} value={r[0]} disabled={!can.booking} allowPast from="00:00" to="23:59" slots={minuteSlots(r[0])}
@@ -185,8 +185,8 @@ export default function SettingsTab({ api, site, isAr }: { api: WebsiteApi; site
                   <TimePicker label={t(`${day.ar}: إلى`, `${day.en}: to`)} value={r[1]} disabled={!can.booking} allowPast from="00:00" to="23:59" slots={minuteSlots(r[1])}
                     onChange={(v) => setRanges(ranges.map((x, k) => (k === j ? [x[0], v] : x)))} />
                   {can.booking && <button type="button" className="text-brand-earth min-h-10 min-w-10 inline-flex items-center justify-center" aria-label={t('حذف الفترة', 'Delete these hours')} onClick={() => setRanges(ranges.filter((_, k) => k !== j))}><Trash2 size={14} /></button>}</span>)}
-                {!ranges.length && <span className="text-charcoal/45 text-xs">{t('مغلق', 'Closed')}</span>}
-                {can.booking && ranges.length < 4 && <button type="button" className="min-h-10 text-xs font-semibold text-copper" onClick={() => setRanges([...ranges, ['10:00', '14:00']])}>+ {t('فترة', 'Hours')}</button>}
+                {!ranges.length && <span className="text-(--standard-earth) text-sm">{t('مغلق', 'Closed')}</span>}
+                {can.booking && ranges.length < 4 && <button type="button" className="min-h-10 text-base font-bold text-(--standard-earth)" onClick={() => setRanges([...ranges, ['10:00', '14:00']])}>+ {t('فترة', 'Hours')}</button>}
               </div>;
             })}</div>
             <div className="grid sm:grid-cols-4 gap-3">
@@ -218,8 +218,8 @@ export default function SettingsTab({ api, site, isAr }: { api: WebsiteApi; site
             <Toggle checked={owners.progress !== false} disabled={!can.owners} onChange={(v) => setOwners({ ...owners, progress: v })} label={t('تقدّم البناء', 'Construction updates')} />
             <Toggle checked={owners.requests !== false} disabled={!can.owners} onChange={(v) => setOwners({ ...owners, requests: v })} label={t('طلبات الصيانة والأسئلة', 'Maintenance requests and questions')} />
           </div>}
-          {ownerStats && <p className="text-xs text-charcoal/55">{t(`الملاك: ${ownerStats.owners} · داخلون الآن: ${ownerStats.signed_in}`, `Owners: ${ownerStats.owners} · signed in now: ${ownerStats.signed_in}`)}</p>}
-          <p className="text-xs text-charcoal/55">{t('يُرسل الرمز بقالب واتساب الرسمي أو برسالة نصية، كرابط الحجز. بدونهما لا يعمل الدخول.', 'The code goes by the official WhatsApp template or SMS, as with the reservation link. Without either, sign-in cannot work.')}</p>
+          {ownerStats && <p className="text-sm text-(--standard-earth)">{t(`الملاك: ${ownerStats.owners} · داخلون الآن: ${ownerStats.signed_in}`, `Owners: ${ownerStats.owners} · signed in now: ${ownerStats.signed_in}`)}</p>}
+          <p className="text-lg text-(--standard-earth)">{t('يُرسل الرمز بقالب واتساب الرسمي أو برسالة نصية، كرابط الحجز. بدونهما لا يعمل الدخول.', 'The code goes by the official WhatsApp template or SMS, as with the reservation link. Without either, sign-in cannot work.')}</p>
         </div>
       </Panel>
 
@@ -277,14 +277,14 @@ function Redirects({ api, isAr, can }: { api: WebsiteApi; isAr: boolean; can: bo
       {error && <Notice tone="error">{error}</Notice>}
       {notice && !error && <Notice tone="ok">{notice}</Notice>}
       {can && <div className="grid gap-2 mb-4">
-        <label className="grid gap-1.5 text-xs font-semibold text-charcoal/70">{t('سطر لكل عنوان: العنوان القديم، ثم الجديد', 'One per line: the old address, then the new one')}
+        <label className="grid gap-1.5 text-base font-bold text-(--standard-earth)">{t('سطر لكل عنوان: العنوان القديم، ثم الجديد', 'One per line: the old address, then the new one')}
           <textarea className={inputClass} dir="ltr" rows={5} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={'https://old-site.sa/listings/865393, /ar/projects/sample-52\n/en/listing/865393, /en/projects/sample-52'} /></label>
-        {bad.length > 0 && <p className="text-xs text-brand-earth">{t('أسطر غير مفهومة', 'Lines not understood')}: {bad.map((b) => b.line).join(' | ')}</p>}
+        {bad.length > 0 && <p className="text-sm text-brand-earth">{t('أسطر غير مفهومة', 'Lines not understood')}: {bad.map((b) => b.line).join(' | ')}</p>}
         <div><Button disabled={busy || !parsed.length || bad.length > 0} onClick={() => void save()}><Save size={15} />{t('حفظ العناوين', 'Save addresses')}</Button></div>
       </div>}
       {rows === null ? <LoadingShapes variant="list" label={t('جارٍ التحميل', 'Loading')} />
         : !rows.length ? <EmptyState message={t('لا توجد عناوين قديمة.', 'No old addresses.')} />
-          : <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-xs text-charcoal/50"><th className="text-start py-1">{t('القديم', 'Old')}</th><th className="text-start py-1">{t('الجديد', 'New')}</th><th className="text-start py-1">{t('مرات الفتح', 'Opened')}</th><th /></tr></thead>
+          : <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-sm text-(--standard-earth)"><th className="text-start py-1">{t('القديم', 'Old')}</th><th className="text-start py-1">{t('الجديد', 'New')}</th><th className="text-start py-1">{t('مرات الفتح', 'Opened')}</th><th /></tr></thead>
             <tbody>{rows.map((r) => <tr key={r.from_path} className="border-t border-sand"><td className="py-1.5 pe-3" dir="ltr">{r.from_path}</td><td className="py-1.5 pe-3" dir="ltr">{r.to_path}</td><td className="py-1.5 pe-3">{r.hits}</td>
               <td className="py-1.5 text-end">{can && <button type="button" className="text-brand-earth" aria-label={t('حذف', 'Delete')} disabled={busy} onClick={() => void remove(r.from_path)}><Trash2 size={14} /></button>}</td></tr>)}</tbody></table></div>}
     </Panel>

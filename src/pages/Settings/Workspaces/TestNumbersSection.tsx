@@ -41,20 +41,20 @@ export default function TestNumbersSection({ config, api = testNumbersApi }: Sec
     } finally { setBusy(false); }
   };
 
-  if (!data) return <div className="text-sm text-charcoal/50">
+  if (!data) return <div className="text-sm text-(--standard-earth)">
     {error ? <><p role="alert" className="text-(--standard-danger) mb-2">{error}</p><Button tone="secondary" onClick={() => void load()}><RefreshCw size={15} />{t('Retry', 'إعادة المحاولة')}</Button></>
       : t('Loading…', 'جارٍ التحميل…')}
   </div>;
 
   return <div>
     {error && <p role="alert" className="text-sm bg-(--standard-danger-surface) border border-(--standard-danger) text-(--standard-danger) rounded-xl px-4 py-3 mb-4">{error}</p>}
-    {notice && !error && <p role="status" className="text-sm text-copper mb-4">{notice}</p>}
+    {notice && !error && <p role="status" className="text-sm text-(--standard-earth) mb-4">{notice}</p>}
     <Panel title={t('Test numbers — never get tasks', 'أرقام الاختبار — لا تُنشأ لها مهام')}
       hint={t('Staff who test the phones or WhatsApp from their own numbers. A task for a client on one of these numbers is born cancelled and never notifies anyone, and the number is left out of every dashboard. Adding a number cancels its open tasks.',
         'أرقام الموظفين الذين يجربون الاتصال أو واتساب من أرقامهم. أي مهمة لعميل على أحد هذه الأرقام تُنشأ ملغاة ولا يُنبَّه بها أحد، ولا يُحسب الرقم في أي لوحة. إضافة رقم تلغي مهامه المفتوحة.')}>
       {!data.test_numbers.length ? <Empty>{t('No test numbers.', 'لا أرقام اختبار.')}</Empty> : (
         <ul className="divide-y divide-sand/30 mb-3">{data.test_numbers.map((x) => <li key={x.phone} className="flex items-center justify-between gap-3 py-2 text-sm">
-          <span><b className="tabular-nums" dir="ltr">{x.phone.replace(/^966/, '0')}</b>{x.label && <span className="text-charcoal/55"> · {x.label}</span>}</span>
+          <span><b className="tabular-nums" dir="ltr">{x.phone.replace(/^966/, '0')}</b>{x.label && <span className="text-(--standard-earth)"> · {x.label}</span>}</span>
           {canSettings && <Button tone="danger" disabled={busy} label={t('Remove', 'إزالة')} onClick={() => void change('remove', x.phone)}><Trash2 size={15} /></Button>}
         </li>)}</ul>
       )}

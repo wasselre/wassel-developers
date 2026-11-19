@@ -19,8 +19,8 @@ export function Panel({ title, hint, actions, children }: { title: string; hint?
     <section className="bg-white border border-sand/60 rounded-2xl p-5 mb-5">
       <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
         <div className="min-w-0">
-          <h3 className="text-base font-bold text-chocolate">{title}</h3>
-          {hint && <p className="text-xs text-charcoal/70 mt-1 leading-relaxed">{hint}</p>}
+          <h3 className="text-xl font-bold text-chocolate">{title}</h3>
+          {hint && <p className="text-lg text-(--standard-earth) mt-1 leading-relaxed">{hint}</p>}
         </div>
         {actions && <div className="flex flex-wrap gap-2 shrink-0 max-w-full">{actions}</div>}
       </div>
@@ -42,17 +42,17 @@ export function Button({ children, onClick, disabled, tone = 'primary', type = '
   };
   return (
     <button type={type} id={id} aria-label={label} onClick={onClick} disabled={disabled}
-      className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[44px] min-w-[44px] md:min-h-[40px] md:min-w-0 rounded-xl text-sm font-semibold transition disabled:opacity-50 ${tones[tone]}`}>
+      className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[44px] min-w-[44px] md:min-h-[40px] md:min-w-0 rounded-xl text-base font-bold transition disabled:opacity-50 ${tones[tone]}`}>
       {children}
     </button>
   );
 }
 
-export const inputClass = 'w-full border border-sand rounded-xl px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-copper';
+export const inputClass = 'w-full border border-sand rounded-xl px-3 py-2 text-base bg-white focus:outline-none focus:ring-2 focus:ring-copper';
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <label className="grid gap-1.5 text-xs font-semibold text-charcoal/70">
+    <label className="grid gap-1.5 text-base font-bold text-(--standard-earth)">
       {label}
       {children}
     </label>
@@ -76,7 +76,7 @@ export function ScopePicker({ value, onChange, max = 'all', disabled, label }: {
         return (
           <button key={s} type="button" role="radio" aria-checked={on} disabled={disabled || i >= limit}
             onClick={() => onChange(s)}
-            className={`px-2.5 py-1 text-xs border-s border-sand first:border-s-0 disabled:opacity-35 ${on ? 'bg-chocolate text-white font-bold' : 'bg-white text-charcoal/70'}`}>
+            className={`px-2.5 py-1 text-base border-s border-sand first:border-s-0 disabled:opacity-35 ${on ? 'bg-chocolate text-white font-bold' : 'bg-white text-(--standard-earth)'}`}>
             {scopeLabel(isAr, s)}
           </button>
         );
@@ -86,5 +86,5 @@ export function ScopePicker({ value, onChange, max = 'all', disabled, label }: {
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <p className="text-sm text-charcoal/70 py-6 text-center">{children}</p>;
+  return <p className="text-sm text-(--standard-earth) py-6 text-center">{children}</p>;
 }

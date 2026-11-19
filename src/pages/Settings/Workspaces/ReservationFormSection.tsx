@@ -51,7 +51,7 @@ export default function ReservationFormSection({ api = realApi }: SectionProps &
   };
   useEffect(() => { void load(); }, []);
 
-  if (!row || !form) return <div className="text-sm text-charcoal/50">{error ? <><p role="alert" className="text-(--standard-danger) mb-2">{error}</p>
+  if (!row || !form) return <div className="text-sm text-(--standard-earth)">{error ? <><p role="alert" className="text-(--standard-danger) mb-2">{error}</p>
     <Button tone="secondary" onClick={() => void load()}><RefreshCw size={15} />{t('إعادة المحاولة', 'Retry')}</Button></> : t('جارٍ التحميل…', 'Loading…')}</div>;
 
   const canEdit = row.can_edit;
@@ -92,40 +92,40 @@ export default function ReservationFormSection({ api = realApi }: SectionProps &
   return <div>
     {error && <p role="alert" className="text-sm bg-(--standard-danger-surface) border border-(--standard-danger) text-(--standard-danger) rounded-xl px-4 py-3 mb-4">{error}</p>}
     {notice && !error && <p role="status" className="text-sm text-(--standard-success) mb-4">{notice}</p>}
-    <p className="text-xs text-charcoal/55 mb-4">{t(`الإصدار ${row.version}`, `Version ${row.version}`)}{row.created_by ? ` · ${row.created_by}` : ''} · {new Date(row.created_at).toLocaleString(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB')}
+    <p className="text-lg text-(--standard-earth) mb-4">{t(`الإصدار ${row.version}`, `Version ${row.version}`)}{row.created_by ? ` · ${row.created_by}` : ''} · {new Date(row.created_at).toLocaleString(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB')}
       {!canEdit && ` · ${t('للاطلاع فقط — التعديل للمدير ومدير المبيعات', 'Read only — admins and sales managers edit it')}`}</p>
     <div className="grid xl:grid-cols-[minmax(0,1fr)_420px] gap-5 items-start">
       <div>
         <Panel title={t('التوقيع والختم', 'Signature and stamp')}
           hint={t('يُطبّقان تلقائياً على النموذج عند تأكيد استلام الدفعة. لا يمكن تأكيد أي حجز قبل إضافة التوقيع واسم المفوّض.', 'Applied automatically when a payment is confirmed. No reservation can be confirmed until the signature and signatory name are set.')}>
-          {!ready && <p className="text-xs text-(--standard-earth) bg-(--standard-cream) border border-(--standard-sand) rounded-lg px-3 py-2 mb-3">{t('لم يكتمل التوقيع بعد — التأكيد متوقف حتى يُضاف.', 'Signature not set yet — confirmations are blocked until it is.')}</p>}
+          {!ready && <p className="text-sm text-(--standard-earth) bg-(--standard-cream) border border-(--standard-sand) rounded-lg px-3 py-2 mb-3">{t('لم يكتمل التوقيع بعد — التأكيد متوقف حتى يُضاف.', 'Signature not set yet — confirmations are blocked until it is.')}</p>}
           <div className="grid md:grid-cols-2 gap-3 mb-4">
             <Field label={t('اسم المفوّض بالتوقيع', 'Signatory name')}><input className={inputClass} value={form.signatory.name} maxLength={120} disabled={!canEdit} onChange={(e) => set({ signatory: { ...form.signatory, name: e.target.value } })} /></Field>
             <Field label={t('المسمى', 'Title')}><input className={inputClass} value={form.signatory.title} maxLength={120} disabled={!canEdit} onChange={(e) => set({ signatory: { ...form.signatory, title: e.target.value } })} /></Field>
           </div>
           <div className="grid md:grid-cols-2 gap-4">
             <div>
-              <p className="text-xs font-semibold text-charcoal/70 mb-1.5">{t('التوقيع', 'Signature')}</p>
+              <p className="text-base font-bold text-(--standard-earth) mb-1.5">{t('التوقيع', 'Signature')}</p>
               {form.signature_image && !drawing
                 ? <div className="rounded-xl border border-sand bg-white p-3 flex items-center justify-center h-28"><img src={form.signature_image} alt={t('التوقيع', 'Signature')} className="max-h-24" /></div>
                 : drawing ? <><SignaturePad isAr={isAr} height={140} onChange={setDrawn} />
                     <div className="flex gap-2 mt-2"><Button disabled={!drawn} onClick={() => { set({ signature_image: drawn }); setDrawing(false); }}>{t('استخدام هذا التوقيع', 'Use this signature')}</Button>
                       <Button tone="secondary" onClick={() => setDrawing(false)}>{t('إلغاء', 'Cancel')}</Button></div></>
-                : <p className="text-xs text-charcoal/50 h-28 flex items-center justify-center rounded-xl border border-dashed border-sand">{t('لا يوجد توقيع', 'No signature')}</p>}
+                : <p className="text-sm text-(--standard-earth) h-28 flex items-center justify-center rounded-xl border border-dashed border-sand">{t('لا يوجد توقيع', 'No signature')}</p>}
               {canEdit && !drawing && <div className="flex flex-wrap gap-2 mt-2">
                 <Button tone="secondary" onClick={() => { setDrawn(null); setDrawing(true); }}>{t('ارسم التوقيع', 'Draw signature')}</Button>
-                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold bg-white border border-sand cursor-pointer"><ImageUp size={15} />{t('رفع صورة', 'Upload image')}
+                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-base font-bold bg-white border border-sand cursor-pointer"><ImageUp size={15} />{t('رفع صورة', 'Upload image')}
                   <input type="file" accept="image/png,image/jpeg" className="sr-only" onChange={(e) => void upload('signature_image', e.target.files?.[0])} /></label>
                 {form.signature_image && <Button tone="danger" onClick={() => set({ signature_image: null })}><Trash2 size={15} />{t('إزالة', 'Remove')}</Button>}
               </div>}
             </div>
             <div>
-              <p className="text-xs font-semibold text-charcoal/70 mb-1.5">{t('الختم (اختياري، PNG بخلفية شفافة)', 'Stamp (optional, transparent PNG)')}</p>
+              <p className="text-base font-bold text-(--standard-earth) mb-1.5">{t('الختم (اختياري، PNG بخلفية شفافة)', 'Stamp (optional, transparent PNG)')}</p>
               {form.stamp_image
                 ? <div className="rounded-xl border border-sand bg-white p-3 flex items-center justify-center h-28"><img src={form.stamp_image} alt={t('الختم', 'Stamp')} className="max-h-24" /></div>
-                : <p className="text-xs text-charcoal/50 h-28 flex items-center justify-center rounded-xl border border-dashed border-sand">{t('لا يوجد ختم', 'No stamp')}</p>}
+                : <p className="text-sm text-(--standard-earth) h-28 flex items-center justify-center rounded-xl border border-dashed border-sand">{t('لا يوجد ختم', 'No stamp')}</p>}
               {canEdit && <div className="flex flex-wrap gap-2 mt-2">
-                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold bg-white border border-sand cursor-pointer"><ImageUp size={15} />{t('رفع الختم', 'Upload stamp')}
+                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-base font-bold bg-white border border-sand cursor-pointer"><ImageUp size={15} />{t('رفع الختم', 'Upload stamp')}
                   <input type="file" accept="image/png,image/jpeg" className="sr-only" onChange={(e) => void upload('stamp_image', e.target.files?.[0])} /></label>
                 {form.stamp_image && <Button tone="danger" onClick={() => set({ stamp_image: null })}><Trash2 size={15} />{t('إزالة', 'Remove')}</Button>}
               </div>}
@@ -141,7 +141,7 @@ export default function ReservationFormSection({ api = realApi }: SectionProps &
             <Field label={t('مدة الحجز الافتراضية (أيام)', 'Default duration (days)')}><input type="number" min={1} max={90} step={1} className={inputClass} value={form.days} disabled={!canEdit} onChange={(e) => set({ days: Number(e.target.value) })} /></Field>
           </div>
           <div className="overflow-x-auto"><table className="w-full text-sm">
-            <thead><tr className="text-xs text-charcoal/55 text-start"><th className="text-start py-1.5">{t('المشروع', 'Project')}</th><th className="text-start">{t('الرسوم', 'Fee')}</th><th className="text-start">{t('المدة', 'Days')}</th></tr></thead>
+            <thead><tr className="text-sm text-(--standard-earth) text-start"><th className="text-start py-1.5">{t('المشروع', 'Project')}</th><th className="text-start">{t('الرسوم', 'Fee')}</th><th className="text-start">{t('المدة', 'Days')}</th></tr></thead>
             <tbody>{projects.map((p) => <tr key={p.id} className="border-t border-sand/40">
               <td className="py-1.5 pe-2">{p.name}</td>
               <td className="pe-2"><input type="number" min={0} step="0.01" aria-label={`${p.name} ${t('الرسوم', 'fee')}`} className={`${inputClass} w-32`} placeholder={String(form.fee)} disabled={!canEdit} value={form.projects[p.id]?.fee ?? ''} onChange={(e) => setProject(p.id, 'fee', e.target.value)} /></td>
@@ -162,7 +162,7 @@ export default function ReservationFormSection({ api = realApi }: SectionProps &
           actions={canEdit ? <Button tone="secondary" onClick={() => set({ terms: [...form.terms, ''] })} disabled={form.terms.length >= 40}><Plus size={15} />{t('بند جديد', 'Add term')}</Button> : undefined}>
           <Field label={t('العنوان', 'Title')}><input className={`${inputClass} mb-3`} value={form.title} maxLength={120} disabled={!canEdit} onChange={(e) => set({ title: e.target.value })} /></Field>
           <ol className="grid gap-2">{form.terms.map((term, i) => <li key={i} className="flex gap-2 items-start">
-            <span className="mt-2 w-6 shrink-0 text-center text-xs font-bold text-(--standard-earth)">{i + 1}</span>
+            <span className="mt-2 w-6 shrink-0 text-center text-sm font-bold text-(--standard-earth)">{i + 1}</span>
             <textarea className={`${inputClass} min-h-20 font-normal`} dir="rtl" value={term} maxLength={3000} disabled={!canEdit} aria-label={t(`البند ${i + 1}`, `Term ${i + 1}`)} onChange={(e) => setTerm(i, e.target.value)} />
             {canEdit && <div className="flex flex-col gap-1 shrink-0">
               <button type="button" aria-label={t('أعلى', 'Up')} disabled={i === 0} onClick={() => moveTerm(i, -1)} className="p-1 rounded border border-sand disabled:opacity-30"><ArrowUp size={13} /></button>
@@ -177,7 +177,7 @@ export default function ReservationFormSection({ api = realApi }: SectionProps &
         </div>}
       </div>
       <div className="xl:sticky xl:top-3">
-        <p className="text-xs font-semibold text-charcoal/60 mb-1.5">{t('معاينة بالتوقيع', 'Preview with the signature')}</p>
+        <p className="text-base font-bold text-(--standard-earth) mb-1.5">{t('معاينة بالتوقيع', 'Preview with the signature')}</p>
         <iframe title={t('معاينة نموذج الحجز', 'Reservation form preview')} sandbox="allow-same-origin" srcDoc={preview} className="w-full rounded-xl border border-sand bg-white" style={{ height: 720 }} />
       </div>
     </div>
@@ -201,6 +201,6 @@ function TestCode({ isAr }: { isAr: boolean }) {
       <Field label={t('رقم الجوال', 'Mobile number')}><input className={`${inputClass} w-48`} dir="ltr" inputMode="tel" placeholder="05XXXXXXXX" value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
       <Button disabled={busy || !/^05\d{8}$/.test(phone.replace(/\D/g, ''))} onClick={() => void send()}>{busy ? t('جارٍ الإرسال…', 'Sending…') : t('إرسال رمز تجريبي', 'Send a test code')}</Button>
     </div>
-    {msg && <p role={msg.ok ? 'status' : 'alert'} className={`mt-2 text-xs ${msg.ok ? 'text-(--standard-success)' : 'text-(--standard-danger)'}`}>{msg.text}</p>}
+    {msg && <p role={msg.ok ? 'status' : 'alert'} className={`mt-2 text-sm ${msg.ok ? 'text-(--standard-success)' : 'text-(--standard-danger)'}`}>{msg.text}</p>}
   </Panel>;
 }

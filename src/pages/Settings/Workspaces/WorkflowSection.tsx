@@ -30,7 +30,7 @@ export default function WorkflowSection(props: SectionProps) {
         <div role="radiogroup" aria-label={isAr ? 'طريقة العرض' : 'View'} className="inline-flex border border-sand rounded-xl overflow-hidden bg-white">
           {views.map(([v, label, icon]) => (
             <button key={String(v)} type="button" role="radio" aria-checked={list === v} onClick={() => setList(v)}
-              className={`inline-flex items-center gap-1.5 min-h-11 sm:min-h-10 px-3 py-1.5 text-sm font-semibold ${list === v ? 'bg-chocolate text-white' : 'text-charcoal/70 hover:bg-sand/20'}`}>{icon}{label}</button>
+              className={`inline-flex items-center gap-1.5 min-h-11 sm:min-h-10 px-3 py-1.5 text-sm font-bold ${list === v ? 'bg-chocolate text-white' : 'text-(--standard-earth) hover:bg-sand/20'}`}>{icon}{label}</button>
           ))}
         </div>
       </div>
@@ -78,9 +78,9 @@ function TaskTypes({ config, save, busy, canManage, isAr, outcomeTypes, onOutcom
           {config.task_types.map((t) => (
             <li key={t.id} className="flex items-center justify-between gap-3 py-2.5">
               <div className="min-w-0">
-                <p className="text-sm font-semibold text-charcoal">{nameOf(isAr, t)} {!t.active && <span className="text-xs text-charcoal/40">({isAr ? 'متوقف' : 'inactive'})</span>}</p>
-                <p className="text-xs text-charcoal/45">
-                  <span className={t.kind === 'approval' ? 'text-(--standard-shade) font-semibold' : 'text-(--standard-earth) font-semibold'}>{kindLabel(t.kind)}</span>
+                <p className="text-base font-bold text-charcoal">{nameOf(isAr, t)} {!t.active && <span className="text-sm text-(--standard-earth)">({isAr ? 'متوقف' : 'inactive'})</span>}</p>
+                <p className="text-sm text-(--standard-earth)">
+                  <span className={t.kind === 'approval' ? 'text-(--standard-shade) font-bold' : 'text-(--standard-earth) font-bold'}>{kindLabel(t.kind)}</span>
                   {' · '}{t.duration_value} {t.duration_unit === 'days' ? (isAr ? 'يوم' : 'day(s)') : (isAr ? 'ساعة' : 'hour(s)')}
                   {' · '}{t.role_ids.map((id) => nameOf(isAr, config.roles.find((r) => r.id === id))).join('، ') || (isAr ? 'بدون دور مسؤول' : 'no responsible role')}
                 </p>
@@ -116,12 +116,12 @@ function TaskTypes({ config, save, busy, canManage, isAr, outcomeTypes, onOutcom
           <WsSelect label={isAr ? 'الوحدة' : 'Unit'} value={draft.duration_unit} onChange={(e) => setDraft({ ...draft, duration_unit: e.target.value as DurationUnit })}>
               <option value="days">{isAr ? 'أيام عمل' : 'Working days'}</option><option value="hours">{isAr ? 'ساعات' : 'Hours'}</option>
             </WsSelect>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.active} onChange={(e) => setDraft({ ...draft, active: e.target.checked })} />{isAr ? 'مفعل' : 'Active'}</label>
+          <label className="flex items-center gap-2 text-base"><input type="checkbox" checked={draft.active} onChange={(e) => setDraft({ ...draft, active: e.target.checked })} />{isAr ? 'مفعل' : 'Active'}</label>
           <div className="sm:col-span-3">
-            <p className="text-xs font-semibold text-charcoal/70 mb-1.5">{isAr ? 'الأدوار المسؤولة' : 'Responsible roles'}</p>
+            <p className="text-base font-bold text-(--standard-earth) mb-1.5">{isAr ? 'الأدوار المسؤولة' : 'Responsible roles'}</p>
             <div className="flex flex-wrap gap-3">
               {config.roles.map((r) => (
-                <label key={r.id} className="flex items-center gap-1.5 text-sm">
+                <label key={r.id} className="flex items-center gap-1.5 text-base">
                   <input type="checkbox" checked={draft.role_ids.includes(r.id)} onChange={(e) => setDraft({ ...draft, role_ids: e.target.checked ? [...draft.role_ids, r.id] : draft.role_ids.filter((x) => x !== r.id) })} />
                   {nameOf(isAr, r)}
                 </label>
@@ -175,7 +175,7 @@ function Workflows({ config, save, busy, canManage, isAr }: SectionProps & { can
       <div className="grid sm:grid-cols-3 gap-3 mb-4 items-end">
         <Field label={isAr ? 'الاسم بالإنجليزية' : 'Name (English)'}><input className={inputClass} value={draft.name_en} disabled={!canManage} onChange={(e) => setDraft({ ...draft, name_en: e.target.value })} /></Field>
         <Field label={isAr ? 'الاسم بالعربية' : 'Name (Arabic)'}><input className={inputClass} dir="rtl" value={draft.name_ar} disabled={!canManage} onChange={(e) => setDraft({ ...draft, name_ar: e.target.value })} /></Field>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.is_default} disabled={!canManage} onChange={(e) => setDraft({ ...draft, is_default: e.target.checked })} />{isAr ? 'المسار الافتراضي' : 'Default workflow'}</label>
+        <label className="flex items-center gap-2 text-base"><input type="checkbox" checked={draft.is_default} disabled={!canManage} onChange={(e) => setDraft({ ...draft, is_default: e.target.checked })} />{isAr ? 'المسار الافتراضي' : 'Default workflow'}</label>
       </div>
       <ol className="grid gap-2">
         {draft.steps.map((s, i) => {
@@ -184,11 +184,11 @@ function Workflows({ config, save, busy, canManage, isAr }: SectionProps & { can
           return (
             <li key={i} className={`border rounded-xl p-3 ${s.enabled ? 'border-sand' : 'border-dashed border-sand/70 bg-sand/10'}`}>
               <div className="flex flex-wrap items-center gap-2 mb-2">
-                <span className="w-6 h-6 rounded-full bg-chocolate text-white text-xs font-bold flex items-center justify-center">{i + 1}</span>
+                <span className="w-6 h-6 rounded-full bg-chocolate text-white text-sm font-bold flex items-center justify-center">{i + 1}</span>
                 <WsSelect label={isAr ? 'نوع المهمة' : 'Task type'} value={s.task_type_id} disabled={!canManage} onChange={(e) => setStep(i, { task_type_id: e.target.value })} hideLabel>
                   {config.task_types.map((t) => <option key={t.id} value={t.id}>{nameOf(isAr, t)}</option>)}
                 </WsSelect>
-                <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={s.enabled} disabled={!canManage} onChange={(e) => setStep(i, { enabled: e.target.checked })} />{optional ? (isAr ? 'مفعلة' : 'On') : (isAr ? 'مفعلة' : 'Enabled')}</label>
+                <label className="flex items-center gap-1.5 text-base"><input type="checkbox" checked={s.enabled} disabled={!canManage} onChange={(e) => setStep(i, { enabled: e.target.checked })} />{optional ? (isAr ? 'مفعلة' : 'On') : (isAr ? 'مفعلة' : 'Enabled')}</label>
                 {canManage && <span className="ms-auto flex gap-1">
                   <Button tone="secondary" disabled={i === 0} label={isAr ? 'أعلى' : 'Move up'} onClick={() => move(i, -1)}><ArrowUp size={14} /></Button>
                   <Button tone="secondary" disabled={i === draft.steps.length - 1} label={isAr ? 'أسفل' : 'Move down'} onClick={() => move(i, 1)}><ArrowDown size={14} /></Button>

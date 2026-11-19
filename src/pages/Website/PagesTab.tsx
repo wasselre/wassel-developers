@@ -46,13 +46,13 @@ export function PageList({ api, site, isAr, kinds, canEdit, openBuilder, newLabe
       {rows.length ? <ul className="grid gap-2">{rows.map((p) => (
         <li key={p.id} className="flex flex-wrap items-center gap-3 bg-white border border-sand/60 rounded-xl px-4 py-3">
           <div className="min-w-0 flex-1">
-            <p className="font-semibold truncate">{(isAr ? p.title_ar : p.title_en) || p.title_ar || p.title_en || p.slug}</p>
-            <p className="text-xs text-charcoal/50" dir="ltr">{path(p)}{p.kind === 'post' && p.settings.date ? ` · ${p.settings.date}` : ''}</p>
+            <p className="font-bold truncate">{(isAr ? p.title_ar : p.title_en) || p.title_ar || p.title_en || p.slug}</p>
+            <p className="text-sm text-(--standard-earth)" dir="ltr">{path(p)}{p.kind === 'post' && p.settings.date ? ` · ${p.settings.date}` : ''}</p>
           </div>
-          <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${p.enabled ? 'bg-sand-light text-charcoal' : 'bg-sand/40 text-charcoal/60'}`}>{p.enabled ? t('ضمن الموقع', 'On the site') : t('مخفية', 'Hidden')}</span>
-          <span className="text-xs text-charcoal/45">{formatWhen(isAr, p.updated_at)}</span>
+          <span className={`text-sm font-bold px-2 py-0.5 rounded-full ${p.enabled ? 'bg-sand-light text-charcoal' : 'bg-sand/40 text-(--standard-earth)'}`}>{p.enabled ? t('ضمن الموقع', 'On the site') : t('مخفية', 'Hidden')}</span>
+          <span className="text-sm text-(--standard-earth)">{formatWhen(isAr, p.updated_at)}</span>
           <Button tone="secondary" onClick={() => openBuilder({ kind: 'page', id: p.id, pageKind: p.kind })}><Pencil size={15} />{canEdit ? t('تحرير', 'Edit') : t('عرض', 'View')}</Button>
-          {canEdit && <Button tone="danger" label={t('حذف', 'Delete')} onClick={() => { returnTo.current = document.activeElement as HTMLElement | null; setPending(p); }}><Trash2 size={15} /></Button>}
+          {canEdit && <Button tone="secondary" label={t('حذف', 'Delete')} onClick={() => { returnTo.current = document.activeElement as HTMLElement | null; setPending(p); }}><Trash2 size={15} /></Button>}
         </li>))}</ul> : <EmptyState message={empty} action={canEdit ? { label: newLabel, onClick: startNew } : undefined} />}
       {pending && <ConfirmAction
         open
@@ -75,8 +75,8 @@ export default function PagesTab({ api, site, isAr, openBuilder }: { api: Websit
         <ul className="grid gap-2">{FIXED.map((f) => {
           const row = state.pages.find((p) => p.kind === f.kind);
           return <li key={f.kind} className="flex flex-wrap items-center gap-3 border border-sand/60 rounded-xl px-4 py-3">
-            <div className="min-w-0 flex-1"><p className="font-semibold">{isAr ? f.ar : f.en}</p><p className="text-xs text-charcoal/50" dir="ltr">/ar{f.path}</p></div>
-            <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${row ? 'bg-copper/10 text-copper' : 'bg-sand/40 text-charcoal/60'}`}>{row ? t(`${Number(row.blocks)} أقسام`, `${Number(row.blocks)} sections`) : t('التصميم المبدئي', 'Starter layout')}</span>
+            <div className="min-w-0 flex-1"><p className="font-bold">{isAr ? f.ar : f.en}</p><p className="text-sm text-(--standard-earth)" dir="ltr">/ar{f.path}</p></div>
+            <span className={`text-sm font-bold px-2 py-0.5 rounded-full ${row ? 'bg-copper/10 text-(--standard-earth)' : 'bg-sand/40 text-(--standard-earth)'}`}>{row ? t(`${Number(row.blocks)} أقسام`, `${Number(row.blocks)} sections`) : t('التصميم المبدئي', 'Starter layout')}</span>
             <Button tone="secondary" onClick={() => openBuilder({ kind: 'page', id: row?.id, pageKind: f.kind })}><Pencil size={15} />{state.can.content ? t('تحرير', 'Edit') : t('عرض', 'View')}</Button>
           </li>;
         })}</ul>

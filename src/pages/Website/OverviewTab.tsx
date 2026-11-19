@@ -95,33 +95,33 @@ export default function OverviewTab({ api, site, isAr, openTab }: { api: Website
       <Panel title={t('حالة الموقع', 'Site status')} actions={<>
         <Button tone="secondary" onClick={() => void preview()}><Eye size={15} />{t('معاينة المسودات', 'Preview the drafts')}</Button>
         {state.can.publish && (s.published
-          ? <Button tone="danger" disabled={busy === 'online'} onClick={() => void online(false)}><Power size={15} />{t('إيقاف الموقع', 'Take offline')}</Button>
+          ? <Button tone="secondary" disabled={busy === 'online'} onClick={() => void online(false)}><Power size={15} />{t('إيقاف الموقع', 'Take offline')}</Button>
           : <Button disabled={busy === 'online' || !state.live} onClick={() => void online(true)}><Power size={15} />{t('تشغيل الموقع', 'Put online')}</Button>)}
       </>}>
         <div className="grid sm:grid-cols-3 gap-3 text-sm">
-          <div className="rounded-xl bg-sand/15 p-3"><p className="text-xs text-charcoal/50">{t('الحالة', 'Status')}</p>
+          <div className="rounded-xl bg-sand/15 p-3"><p className="text-sm text-(--standard-earth)">{t('الحالة', 'Status')}</p>
             <p className={`font-bold ${s.published ? 'text-charcoal' : 'text-brand-earth'}`}>{s.published ? t('يعمل', 'Online') : t('متوقف — يظهر «قريبًا»', 'Offline — shows "coming soon"')}</p></div>
-          <div className="rounded-xl bg-sand/15 p-3"><p className="text-xs text-charcoal/50">{t('العنوان', 'Address')}</p>
-            {address ? <a className="font-bold inline-flex items-center gap-1 text-copper" dir="ltr" href={`https://${address}`} target="_blank" rel="noopener noreferrer">{address}<ExternalLink size={13} /></a>
-              : <button type="button" className="font-bold text-copper" onClick={() => openTab('settings')}>{t('أضف النطاق', 'Add the domain')}</button>}</div>
-          <div className="rounded-xl bg-sand/15 p-3"><p className="text-xs text-charcoal/50">{t('الإصدار المعروض', 'Release on show')}</p>
+          <div className="rounded-xl bg-sand/15 p-3"><p className="text-sm text-(--standard-earth)">{t('العنوان', 'Address')}</p>
+            {address ? <a className="font-bold inline-flex items-center gap-1 text-(--standard-earth)" dir="ltr" href={`https://${address}`} target="_blank" rel="noopener noreferrer">{address}<ExternalLink size={13} /></a>
+              : <button type="button" className="font-bold text-(--standard-earth)" onClick={() => openTab('settings')}>{t('أضف النطاق', 'Add the domain')}</button>}</div>
+          <div className="rounded-xl bg-sand/15 p-3"><p className="text-sm text-(--standard-earth)">{t('الإصدار المعروض', 'Release on show')}</p>
             <p className="font-bold">{state.live ? `#${state.live.id} · ${formatWhen(isAr, state.live.publish_at)}` : t('لم يُنشر شيء بعد', 'Nothing published yet')}</p>
-            {state.live?.by && <p className="text-xs text-charcoal/50">{state.live.by}{state.live.note ? ` · ${state.live.note}` : ''}</p>}</div>
+            {state.live?.by && <p className="text-sm text-(--standard-earth)">{state.live.by}{state.live.note ? ` · ${state.live.note}` : ''}</p>}</div>
         </div>
         {state.scheduled.length > 0 && <ul className="mt-3 grid gap-2">{state.scheduled.map((r) => <li key={r.id} className="flex flex-wrap items-center gap-2 text-sm rounded-xl border border-sand px-3 py-2">
-          <CalendarClock size={15} className="text-copper" /><span>{t(`الإصدار ${r.id} مجدول ليوم`, `Release ${r.id} scheduled for`)} <b>{formatWhen(isAr, r.publish_at)}</b>{r.note ? ` · ${r.note}` : ''}</span>
-          {state.can.publish && <button type="button" className="ms-auto inline-flex items-center gap-1 text-xs font-semibold text-brand-earth" onClick={() => void act('cancel', async () => { await api.cancelRelease(r.id); return t('أُلغي الإصدار المجدول.', 'The scheduled release is cancelled.'); })}><X size={13} />{t('إلغاء', 'Cancel')}</button>}</li>)}</ul>}
+          <CalendarClock size={15} className="text-(--standard-earth)" /><span>{t(`الإصدار ${r.id} مجدول ليوم`, `Release ${r.id} scheduled for`)} <b>{formatWhen(isAr, r.publish_at)}</b>{r.note ? ` · ${r.note}` : ''}</span>
+          {state.can.publish && <button type="button" className="ms-auto inline-flex items-center gap-1 text-base font-bold text-brand-earth" onClick={() => void act('cancel', async () => { await api.cancelRelease(r.id); return t('أُلغي الإصدار المجدول.', 'The scheduled release is cancelled.'); })}><X size={13} />{t('إلغاء', 'Cancel')}</button>}</li>)}</ul>}
       </Panel>
 
       <Panel title={t('بانتظار النشر', 'Waiting to be published')} hint={t('ما عُدّل منذ آخر نشر. لا يراه الزوار قبل النشر.', 'What changed since the last release. Visitors do not see it until it is published.')}>
         {state.changes.length ? <ul className="grid gap-1.5 mb-4">{state.changes.map((c, i) => <li key={`${c.item}-${c.id ?? i}`} className="flex items-center gap-2 text-sm rounded-xl bg-sand/10 px-3 py-2">
-          <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${c.change === 'added' ? 'bg-sand-light text-charcoal' : c.change === 'removed' ? 'bg-brand-cream text-brand-earth' : 'bg-sand-light text-brand-earth'}`}>{changeWord(c)}</span>
+          <span className={`text-sm font-bold px-2 py-0.5 rounded-full ${c.change === 'added' ? 'bg-sand-light text-charcoal' : c.change === 'removed' ? 'bg-brand-cream text-brand-earth' : 'bg-sand-light text-brand-earth'}`}>{changeWord(c)}</span>
           <span className="flex-1 min-w-0 truncate">{itemName(c)}</span>
-          {state.can.publish && state.live && <button type="button" className="inline-flex items-center gap-1 text-xs font-semibold text-charcoal/60 hover:text-copper" title={t('أرجع هذا الجزء كما هو منشور', 'Bring this back to what is live')}
+          {state.can.publish && state.live && <button type="button" className="inline-flex items-center gap-1 text-base font-bold text-(--standard-earth) hover:text-(--standard-earth)" title={t('أرجع هذا الجزء كما هو منشور', 'Bring this back to what is live')}
             onClick={() => void confirm({ title: t('إرجاع هذا الجزء؟', 'Bring this part back?'), consequence: t('سيعود هذا الجزء كما هو في الموقع الآن وتضيع تعديلاته.', 'This part goes back to what is live now and its edits are lost.'), action: t('إرجاع', 'Bring back'), run: strict('restore', async () => { await api.restore({ item: c.item, id: c.id }); }) })}><Undo2 size={13} />{t('تراجع', 'Undo')}</button>}
-        </li>)}</ul> : <p className="text-sm text-charcoal/50 mb-4">{t('لا شيء بانتظار النشر.', 'Nothing is waiting.')}</p>}
+        </li>)}</ul> : <p className="text-sm text-(--standard-earth) mb-4">{t('لا شيء بانتظار النشر.', 'Nothing is waiting.')}</p>}
         {state.can.publish && <div className="grid sm:grid-cols-[1fr_auto_auto] gap-2 items-end">
-          <label className="grid gap-1 text-xs font-semibold text-charcoal/70">{t('ملاحظة (اختياري)', 'Note (optional)')}<input className={inputClass} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('مثال: أسعار نوفمبر', 'e.g. November prices')} /></label>
+          <label className="grid gap-1 text-base font-bold text-(--standard-earth)">{t('ملاحظة (اختياري)', 'Note (optional)')}<input className={inputClass} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('مثال: أسعار نوفمبر', 'e.g. November prices')} /></label>
           {/* P2: the standard date-and-time picker (Latin digits, Riyadh time as before); empty still means now. */}
           <DateTimePicker label={t('موعد النشر (فارغ: الآن)', 'When (empty: now)')} value={when} onChange={setWhen} clearable optional
             from="00:00" to="23:59" slots={minuteSlots()} confirmLabel={t('تأكيد موعد النشر', 'Confirm the release time')} />
@@ -133,27 +133,27 @@ export default function OverviewTab({ api, site, isAr, openTab }: { api: Website
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">{[
           [t('زيارات', 'Visits'), stats.totals.visits], [t('طلبات', 'Requests'), stats.requests.total], [t('طلبات زيارة', 'Visit requests'), stats.requests.visit],
           [t('نقرات واتساب', 'WhatsApp taps'), stats.totals.whatsapp], [t('مواعيد في المبيعات', 'Appointments in Sales'), stats.funnel.appointments],
-        ].map(([label, n]) => <div key={String(label)} className="rounded-xl bg-sand/15 p-3"><p className="text-2xl font-bold text-chocolate">{n}</p><p className="text-xs text-charcoal/55">{label}</p></div>)}</div>
+        ].map(([label, n]) => <div key={String(label)} className="rounded-xl bg-sand/15 p-3"><p className="text-2xl font-bold text-chocolate">{n}</p><p className="text-sm text-(--standard-earth)">{label}</p></div>)}</div>
       </Panel>}
 
       <Panel title={t('ما ينقص الموقع', 'What the site still needs')}>
         <ul className="grid gap-2">{checks.map((c) => <li key={c.label} className="flex items-center gap-2 text-sm">
-          {c.done ? <CheckCircle2 size={17} className="text-charcoal shrink-0" /> : <Circle size={17} className="text-charcoal/30 shrink-0" />}
-          <span className={c.done ? 'text-charcoal/55 line-through' : ''}>{c.label}</span>
-          {!c.done && c.to && <Link to={c.to} className="text-xs font-semibold text-copper ms-auto">{t('افتح', 'Open')}</Link>}
-          {!c.done && c.tab && <button type="button" className="text-xs font-semibold text-copper ms-auto" onClick={() => openTab(c.tab!)}>{t('افتح', 'Open')}</button>}
+          {c.done ? <CheckCircle2 size={17} className="text-charcoal shrink-0" /> : <Circle size={17} className="text-(--standard-earth) shrink-0" />}
+          <span className={c.done ? 'text-(--standard-earth) line-through' : ''}>{c.label}</span>
+          {!c.done && c.to && <Link to={c.to} className="text-sm font-bold text-(--standard-earth) ms-auto">{t('افتح', 'Open')}</Link>}
+          {!c.done && c.tab && <button type="button" className="text-base font-bold text-(--standard-earth) ms-auto" onClick={() => openTab(c.tab!)}>{t('افتح', 'Open')}</button>}
         </li>)}</ul>
       </Panel>
 
       <Panel title={t('سجل الإصدارات', 'Release history')} actions={history ? undefined : <Button tone="secondary" onClick={() => void loadHistory()}><History size={15} />{t('اعرض', 'Show')}</Button>}>
         {history ? <ul className="grid gap-2">{history.map((r) => <li key={r.id} className="flex flex-wrap items-center gap-2 text-sm rounded-xl border border-sand/70 px-3 py-2">
-          <b>#{r.id}</b><span className="text-charcoal/60">{formatWhen(isAr, r.publish_at)}</span>{r.by && <span className="text-charcoal/50">· {r.by}</span>}{r.note && <span>· {r.note}</span>}
-          {r.cancelled_at && <span className="text-xs text-brand-earth">{t('أُلغي', 'cancelled')}</span>}
-          <span className="text-xs text-charcoal/45">{t(`${r.changes.length} تغييرات`, `${r.changes.length} changes`)}</span>
-          {state.can.publish && !r.cancelled_at && r.id !== state.live?.id && new Date(r.publish_at) <= new Date() && <button type="button" className="ms-auto inline-flex items-center gap-1 text-xs font-semibold text-copper"
+          <b>#{r.id}</b><span className="text-(--standard-earth)">{formatWhen(isAr, r.publish_at)}</span>{r.by && <span className="text-(--standard-earth)">· {r.by}</span>}{r.note && <span>· {r.note}</span>}
+          {r.cancelled_at && <span className="text-sm text-brand-earth">{t('أُلغي', 'cancelled')}</span>}
+          <span className="text-sm text-(--standard-earth)">{t(`${r.changes.length} تغييرات`, `${r.changes.length} changes`)}</span>
+          {state.can.publish && !r.cancelled_at && r.id !== state.live?.id && new Date(r.publish_at) <= new Date() && <button type="button" className="ms-auto inline-flex items-center gap-1 text-base font-bold text-(--standard-earth)"
             onClick={() => void confirm({ title: t('الرجوع إلى هذا الإصدار؟', 'Roll back to this release?'), consequence: t(`سيعود الموقع كما كان في الإصدار ${r.id}، ويُسجَّل ذلك إصدارًا جديدًا.`, `The site goes back to how it was in release ${r.id}, recorded as a new release.`), action: t('ارجع إليه', 'Roll back'), run: strict('rollback', async () => { const { release } = await api.rollback(r.id); setHistory(null); return t(`الموقع الآن كما في الإصدار ${r.id} (إصدار جديد ${release.id}).`, `The site is now as in release ${r.id} (new release ${release.id}).`); }) })}><RotateCcw size={13} />{t('ارجع إليه', 'Roll back to it')}</button>}
-        </li>)}{!history.length && <li className="text-sm text-charcoal/50">{t('لا إصدارات بعد.', 'No releases yet.')}</li>}</ul>
-          : <p className="text-sm text-charcoal/50">{t('كل نشر يُحفظ هنا ويمكن الرجوع إليه بضغطة.', 'Every release is kept here and can be rolled back to in one click.')}</p>}
+        </li>)}{!history.length && <li className="text-sm text-(--standard-earth)">{t('لا إصدارات بعد.', 'No releases yet.')}</li>}</ul>
+          : <p className="text-sm text-(--standard-earth)">{t('كل نشر يُحفظ هنا ويمكن الرجوع إليه بضغطة.', 'Every release is kept here and can be rolled back to in one click.')}</p>}
       </Panel>
     </div>
   );

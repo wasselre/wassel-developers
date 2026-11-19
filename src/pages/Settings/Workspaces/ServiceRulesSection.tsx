@@ -46,14 +46,14 @@ export default function ServiceRulesPanel({ cov, roles, can, busy, save }: { cov
             <li key={r.key} className={`border border-sand/50 rounded-xl p-3 ${r.enabled ? '' : 'opacity-60'}`}>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="font-semibold text-sm text-charcoal">{ruleLabel(r, isAr)} {!r.enabled && <span className="text-xs text-charcoal/50">· {isAr ? 'متوقفة (تُطبَّق الأهداف السابقة)' : 'off (earlier targets apply)'}</span>}</p>
-                  <p className="text-xs text-charcoal/70 mt-1 flex flex-wrap items-center gap-1.5">{isAr ? 'المهمة:' : 'Duty:'} <DutyChips duties={[ruleDuty(r)]} size="sm" /></p>
-                  <p className="text-xs text-charcoal/70 mt-1 leading-relaxed">{describeRule(r, roleName, isAr)}</p>
-                  {r.what === 'new_lead_first_call' && <p className="text-xs text-charcoal/70 mt-1 leading-relaxed">{markersLabel(leadMarkers(r), isAr)}</p>}
-                  <p className="text-xs text-charcoal/60 mt-1">{isAr ? 'يُعدّ منجزاً عندما: ' : 'Done when: '}{DONE_LABEL[r.done_by][isAr ? 1 : 0]}</p>
+                  <p className="font-bold text-sm text-charcoal">{ruleLabel(r, isAr)} {!r.enabled && <span className="text-sm text-(--standard-earth)">· {isAr ? 'متوقفة (تُطبَّق الأهداف السابقة)' : 'off (earlier targets apply)'}</span>}</p>
+                  <p className="text-sm text-(--standard-earth) mt-1 flex flex-wrap items-center gap-1.5">{isAr ? 'المهمة:' : 'Duty:'} <DutyChips duties={[ruleDuty(r)]} size="sm" /></p>
+                  <p className="text-sm text-(--standard-earth) mt-1 leading-relaxed">{describeRule(r, roleName, isAr)}</p>
+                  {r.what === 'new_lead_first_call' && <p className="text-sm text-(--standard-earth) mt-1 leading-relaxed">{markersLabel(leadMarkers(r), isAr)}</p>}
+                  <p className="text-sm text-(--standard-earth) mt-1">{isAr ? 'يُعدّ منجزاً عندما: ' : 'Done when: '}{DONE_LABEL[r.done_by][isAr ? 1 : 0]}</p>
                   {r.what === 'missed_call_callback' && 'enabled' in r.apology && r.apology.enabled && (
-                    <p className="text-xs text-charcoal/60 mt-1">{isAr ? 'رسالة اعتذار واتساب لكل مكالمة فائتة: محجوزة ولا تُرسل حتى يُعتمد التفعيل.' : 'A WhatsApp apology for every missed call: held, never sent until activation is approved.'}</p>)}
-                  {EXAMPLES[r.what].length > 0 && <p className="text-xs text-charcoal/50 mt-1" dir={isAr ? 'rtl' : 'ltr'}>{EXAMPLES[r.what].map(([d, t]) => previewLine(r, d, t, isAr, (x) => dayShort(x, isAr))).join(isAr ? '  ؛  ' : '  ·  ')}</p>}
+                    <p className="text-sm text-(--standard-earth) mt-1">{isAr ? 'رسالة اعتذار واتساب لكل مكالمة فائتة: محجوزة ولا تُرسل حتى يُعتمد التفعيل.' : 'A WhatsApp apology for every missed call: held, never sent until activation is approved.'}</p>)}
+                  {EXAMPLES[r.what].length > 0 && <p className="text-sm text-(--standard-earth) mt-1" dir={isAr ? 'rtl' : 'ltr'}>{EXAMPLES[r.what].map(([d, t]) => previewLine(r, d, t, isAr, (x) => dayShort(x, isAr))).join(isAr ? '  ؛  ' : '  ·  ')}</p>}
                 </div>
                 {can && <Button tone="secondary" onClick={() => setEdit(structuredClone(r))}>{isAr ? 'تعديل' : 'Edit'}</Button>}
               </div>
@@ -65,7 +65,7 @@ export default function ServiceRulesPanel({ cov, roles, can, busy, save }: { cov
         </ul>
       )}
       {cov.service_rule_versions.length > 0 && (
-        <details className="mt-4 text-xs text-charcoal/60">
+        <details className="mt-4 text-sm text-(--standard-earth)">
           <summary className="cursor-pointer">{isAr ? 'آخر النسخ' : 'Recent versions'}</summary>
           <ul className="mt-2 grid gap-1">{cov.service_rule_versions.map((v) => <li key={v.id}>{when(v.saved_at)} · {v.note ?? '—'}</li>)}</ul>
         </details>
@@ -79,14 +79,14 @@ function MarkersEditor({ value, onChange }: { value: LeadMarkers; onChange: (v: 
   const isAr = useIsAr();
   return (
     <fieldset className="border border-sand/40 rounded-xl p-3 grid gap-3 min-w-0">
-      <legend className="text-xs font-semibold text-charcoal/70 px-1">{isAr ? 'أي العملاء الجدد يُقاسون: عملاء الإعلانات' : 'Which new leads are measured: ad leads'}</legend>
-      <p className="text-xs text-charcoal/60">{isAr ? 'بقية العملاء الجدد يحصلون على مكالمتهم الأولى كالمعتاد لكنها لا تُحتسب في هذا المعيار (تظهر في اللوحة «غير مقيسة»).'
+      <legend className="text-sm font-bold text-(--standard-earth) px-1">{isAr ? 'أي العملاء الجدد يُقاسون: عملاء الإعلانات' : 'Which new leads are measured: ad leads'}</legend>
+      <p className="text-lg text-(--standard-earth)">{isAr ? 'بقية العملاء الجدد يحصلون على مكالمتهم الأولى كالمعتاد لكنها لا تُحتسب في هذا المعيار (تظهر في اللوحة «غير مقيسة»).'
         : 'Other new leads still get their first call but are not counted in this standard (the board shows them as “not measured”).'}</p>
       <div className="grid gap-1.5">
         <div className="flex flex-wrap gap-3 text-sm">{AD_SOURCES.map(([k, en, ar]) => (
           <label key={k} className="flex items-center gap-1.5"><input type="checkbox" checked={value.ad_sources.includes(k)}
             onChange={(e) => onChange({ ...value, ad_sources: e.target.checked ? [...value.ad_sources, k].sort() : value.ad_sources.filter((x) => x !== k) })} />{isAr ? ar : en}</label>))}</div>
-        <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={value.ad_fields} onChange={(e) => onChange({ ...value, ad_fields: e.target.checked })} />
+        <label className="flex items-center gap-1.5 text-base"><input type="checkbox" checked={value.ad_fields} onChange={(e) => onChange({ ...value, ad_fields: e.target.checked })} />
           {isAr ? 'العميل يحمل بيانات إعلان (رقم الإعلان أو النموذج أو الحملة)' : 'The client carries ad data (ad, form or campaign ID)'}</label>
       </div>
     </fieldset>
@@ -112,10 +112,10 @@ function RuleEditor({ rule, busy, onChange, onCancel, onSave }: {
         <Field label={isAr ? 'الاسم بالإنجليزية' : 'Name (English)'}><input className={inputClass} value={rule.label_en} onChange={(e) => set({ label_en: e.target.value })} /></Field>
         <Field label={isAr ? 'الاسم بالعربية' : 'Name (Arabic)'}><input className={inputClass} dir="rtl" value={rule.label_ar} onChange={(e) => set({ label_ar: e.target.value })} /></Field>
       </div>
-      <p className="text-xs text-charcoal/60">{WHAT_LABEL[rule.what][isAr ? 1 : 0]} · {rule.channel === 'whatsapp' ? (isAr ? 'واتساب الرسمي' : 'Official WhatsApp') : (isAr ? 'خط الاتصال الرسمي' : 'Official call line')}</p>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={rule.enabled} onChange={(e) => set({ enabled: e.target.checked })} />{isAr ? 'القاعدة مفعّلة' : 'Rule on'}</label>
+      <p className="text-sm text-(--standard-earth)">{WHAT_LABEL[rule.what][isAr ? 1 : 0]} · {rule.channel === 'whatsapp' ? (isAr ? 'واتساب الرسمي' : 'Official WhatsApp') : (isAr ? 'خط الاتصال الرسمي' : 'Official call line')}</p>
+      <label className="flex items-center gap-2 text-base"><input type="checkbox" checked={rule.enabled} onChange={(e) => set({ enabled: e.target.checked })} />{isAr ? 'القاعدة مفعّلة' : 'Rule on'}</label>
       <div className="grid gap-2">
-        <p className="text-xs font-semibold text-charcoal/70">{isAr ? 'الأيام والساعات' : 'Days and hours'}</p>
+        <p className="text-base font-bold text-(--standard-earth)">{isAr ? 'الأيام والساعات' : 'Days and hours'}</p>
         {rule.hours.map((h, i) => (
           <div key={i} className="border border-sand/40 rounded-xl p-2 grid gap-2">
             <DaysPicker days={h.days} label={isAr ? 'الأيام' : 'Days'} onChange={(days) => setHours(i, { days })} />
@@ -135,9 +135,9 @@ function RuleEditor({ rule, busy, onChange, onCancel, onSave }: {
             {RESPONSIBLE_DUTIES.map((d) => <option key={d} value={d}>{dutyLabel(d, isAr)}</option>)}
           </WsSelect>
       </div>
-      <p className="text-xs text-charcoal/60">{isAr ? 'العمل يذهب لمالك العميل إن كان يتولى المهمة في ذلك الوقت، وإلا لمن يتولاها وعمله المفتوح أقل. التأخير يُحتسب على من يتولاها وقت انتهاء المهلة.'
+      <p className="text-lg text-(--standard-earth)">{isAr ? 'العمل يذهب لمالك العميل إن كان يتولى المهمة في ذلك الوقت، وإلا لمن يتولاها وعمله المفتوح أقل. التأخير يُحتسب على من يتولاها وقت انتهاء المهلة.'
         : 'Work goes to the client’s owner when they hold the duty at that moment, else to the holder with the least open work. A miss counts against whoever held the duty when the deadline passed.'}
-        {!rule.responsible.startsWith('duty:') && <span className="font-semibold text-(--standard-earth)">{isAr ? ' (القاعدة محفوظة بقيمة قديمة؛ اختر المهمة واحفظ.)' : ' (Saved with an older value; choose the duty and save.)'}</span>}</p>
+        {!rule.responsible.startsWith('duty:') && <span className="font-bold text-(--standard-earth)">{isAr ? ' (القاعدة محفوظة بقيمة قديمة؛ اختر المهمة واحفظ.)' : ' (Saved with an older value; choose the duty and save.)'}</span>}</p>
       {rule.what === 'new_lead_first_call' && <MarkersEditor value={leadMarkers(rule)} onChange={(lead_markers) => set({ lead_markers })} />}
       {CLOCK_OPTIONS[rule.what].length > 1 && <WsSelect label={isAr ? 'تبدأ المهلة عند' : 'The clock starts when'} value={rule.clock_start} onChange={(e) => set({ clock_start: e.target.value as ServiceRule['clock_start'] })}>
           {CLOCK_OPTIONS[rule.what].map((c) => <option key={c} value={c}>{CLOCK_LABEL[c][isAr ? 1 : 0]}</option>)}
@@ -157,16 +157,16 @@ function RuleEditor({ rule, busy, onChange, onCancel, onSave }: {
       </Field>}
       {rule.what === 'missed_call_callback' && (
         <fieldset className="border border-sand/40 rounded-xl p-3 grid gap-2">
-          <legend className="text-xs font-semibold text-charcoal/70 px-1">{isAr ? 'رسالة اعتذار واتساب (محجوزة، لا تُرسل)' : 'WhatsApp apology (held, never sent)'}</legend>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ap.enabled} onChange={(e) => set({ apology: { ...ap, enabled: e.target.checked } })} />{isAr ? 'تجهيز اعتذار لكل مكالمة فائتة' : 'Prepare an apology for every missed call'}</label>
+          <legend className="text-sm font-bold text-(--standard-earth) px-1">{isAr ? 'رسالة اعتذار واتساب (محجوزة، لا تُرسل)' : 'WhatsApp apology (held, never sent)'}</legend>
+          <label className="flex items-center gap-2 text-base"><input type="checkbox" checked={ap.enabled} onChange={(e) => set({ apology: { ...ap, enabled: e.target.checked } })} />{isAr ? 'تجهيز اعتذار لكل مكالمة فائتة' : 'Prepare an apology for every missed call'}</label>
           <Field label={isAr ? 'القالب' : 'Template'}><input className={inputClass} dir="ltr" value={ap.template_key} onChange={(e) => set({ apology: { ...ap, template_key: e.target.value } })} /></Field>
           <Field label={isAr ? 'النص بالعربية' : 'Arabic text'}><textarea className={inputClass} dir="rtl" rows={2} value={ap.message_ar} onChange={(e) => set({ apology: { ...ap, message_ar: e.target.value } })} /></Field>
           <Field label={isAr ? 'النص بالإنجليزية' : 'English text'}><textarea className={inputClass} rows={2} value={ap.message_en} onChange={(e) => set({ apology: { ...ap, message_en: e.target.value } })} /></Field>
         </fieldset>
       )}
-      {EXAMPLES[rule.what].length > 0 && <p className="text-xs text-charcoal/60" dir={isAr ? 'rtl' : 'ltr'}>{EXAMPLES[rule.what].map(([d, t]) => previewLine(rule, d, t, isAr, (x) => dayShort(x, isAr))).join(isAr ? '  ؛  ' : '  ·  ')}</p>}
+      {EXAMPLES[rule.what].length > 0 && <p className="text-sm text-(--standard-earth)" dir={isAr ? 'rtl' : 'ltr'}>{EXAMPLES[rule.what].map(([d, t]) => previewLine(rule, d, t, isAr, (x) => dayShort(x, isAr))).join(isAr ? '  ؛  ' : '  ·  ')}</p>}
       <Field label={isAr ? 'ملاحظة النسخة' : 'Version note'}><input className={inputClass} value={rule.note ?? ''} onChange={(e) => set({ note: e.target.value })} /></Field>
-      {problems.length > 0 && <p role="alert" className="text-xs text-(--standard-danger)">{problems.join(' ')}</p>}
+      {problems.length > 0 && <p role="alert" className="text-sm text-(--standard-danger)">{problems.join(' ')}</p>}
       <div className="flex gap-2 justify-end">
         <Button tone="secondary" onClick={onCancel}>{isAr ? 'إلغاء' : 'Cancel'}</Button>
         <Button disabled={busy || problems.length > 0} onClick={onSave}><Save size={15} />{isAr ? 'حفظ القاعدة' : 'Save rule'}</Button>

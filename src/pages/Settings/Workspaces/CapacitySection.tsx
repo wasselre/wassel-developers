@@ -53,7 +53,7 @@ export default function CapacitySection({ config, save, busy }: SectionProps) {
 
   return (
     <>
-      <p className="text-sm text-charcoal/60 mb-4">{isAr ? 'الطاقة تحتسب داخل هذه المساحة فقط. التجاوز يظهر كتحذير ولا يمنع العمل.' : 'Capacity counts within this workspace only. Going over shows a warning; it never blocks work.'}</p>
+      <p className="text-sm text-(--standard-earth) mb-4">{isAr ? 'الطاقة تحتسب داخل هذه المساحة فقط. التجاوز يظهر كتحذير ولا يمنع العمل.' : 'Capacity counts within this workspace only. Going over shows a warning; it never blocks work.'}</p>
       {block('role')}
       {block('user')}
       {canManage && <div className="flex justify-end"><Button disabled={busy} onClick={() => void save('capacity_save', { rows })}><Save size={15} />{isAr ? 'حفظ الطاقة' : 'Save capacity'}</Button></div>}

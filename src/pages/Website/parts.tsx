@@ -37,7 +37,7 @@ export function useConfirm() {
 }
 
 export function Notice({ tone, children }: { tone: 'error' | 'ok' | 'info'; children: ReactNode }) {
-  const tones = { error: 'bg-brand-cream border-brand-earth/30 text-brand-earth', ok: 'bg-sand-light border-sand text-charcoal', info: 'bg-sand/20 border-sand text-charcoal/70' };
+  const tones = { error: 'bg-brand-cream border-brand-earth/30 text-brand-earth', ok: 'bg-sand-light border-sand text-charcoal', info: 'bg-sand/20 border-sand text-(--standard-earth)' };
   return <p role={tone === 'error' ? 'alert' : 'status'} className={`text-sm border rounded-xl px-4 py-3 mb-4 ${tones[tone]}`}>{children}</p>;
 }
 
@@ -57,9 +57,9 @@ export function TextPair({ labelAr, labelEn, ar, en, onAr, onEn, max, rows, disa
 
 export function Toggle({ checked, onChange, label, hint, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string; disabled?: boolean }) {
   return (
-    <label className="flex items-start gap-3 text-sm cursor-pointer">
+    <label className="flex items-start gap-3 text-base cursor-pointer">
       <input type="checkbox" className="mt-1 w-4 h-4 accent-copper" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
-      <span><span className="font-semibold text-charcoal">{label}</span>{hint && <span className="block text-xs text-charcoal/50">{hint}</span>}</span>
+      <span><span className="font-bold text-charcoal">{label}</span>{hint && <span className="block text-sm text-(--standard-earth)">{hint}</span>}</span>
     </label>
   );
 }

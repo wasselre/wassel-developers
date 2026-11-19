@@ -33,7 +33,7 @@ export default function GeneralSection({ config, save, busy }: SectionProps) {
               {config.roles.map((r) => <option key={r.id} value={r.id}>{nameOf(isAr, r)}</option>)}
             </WsSelect>
         </div>
-        <p className="text-xs text-charcoal/50 mt-3">{isAr ? 'كل شخص نشط في النظام ينضم تلقائياً بهذا الدور، إلا من أزيل من المساحة.' : 'Every active person joins automatically with this role, except people removed from the workspace.'}</p>
+        <p className="text-sm text-(--standard-earth) mt-3">{isAr ? 'كل شخص نشط في النظام ينضم تلقائياً بهذا الدور، إلا من أزيل من المساحة.' : 'Every active person joins automatically with this role, except people removed from the workspace.'}</p>
       </Panel>
 
       {config.workspace.kind === 'sales' && <SalesInterestPanel config={config} />}
@@ -51,7 +51,7 @@ export default function GeneralSection({ config, save, busy }: SectionProps) {
           <ul className="grid gap-2">
             {config.owners.map((id) => (
               <li key={id} className="flex items-center justify-between text-sm">
-                <span className="flex items-center gap-2"><Crown size={14} className="text-copper" />{person(id)}</span>
+                <span className="flex items-center gap-2"><Crown size={14} className="text-(--standard-earth)" />{person(id)}</span>
                 <Button tone="danger" disabled={busy || config.owners.length < 2} label={isAr ? 'إزالة' : 'Remove'} onClick={() => setAsking({ kind: 'remove', id })}><Trash2 size={15} /></Button>
               </li>
             ))}
@@ -73,12 +73,12 @@ export default function GeneralSection({ config, save, busy }: SectionProps) {
         }} />}
 
       <Panel title={isAr ? 'آخر التغييرات' : 'Recent changes'} hint={isAr ? 'كل تغيير على الأدوار والأعضاء والإعدادات يُسجل.' : 'Every change to roles, members and settings is logged.'}>
-        {!config.audit.length ? <p className="text-sm text-charcoal/40">{isAr ? 'لا توجد تغييرات بعد.' : 'No changes yet.'}</p> : (
+        {!config.audit.length ? <p className="text-sm text-(--standard-earth)">{isAr ? 'لا توجد تغييرات بعد.' : 'No changes yet.'}</p> : (
           <ul className="divide-y divide-sand/40 text-sm">
             {config.audit.map((a, i) => (
               <li key={i} className="flex justify-between gap-3 py-2">
-                <span>{auditActionLabel(a.action, isAr)} · <span className="text-charcoal/50">{person(a.actor_user_id)}</span></span>
-                <time className="text-xs text-charcoal/40" dateTime={a.at}>{new Date(a.at).toLocaleString(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</time>
+                <span>{auditActionLabel(a.action, isAr)} · <span className="text-(--standard-earth)">{person(a.actor_user_id)}</span></span>
+                <time className="text-sm text-(--standard-earth)" dateTime={a.at}>{new Date(a.at).toLocaleString(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</time>
               </li>
             ))}
           </ul>

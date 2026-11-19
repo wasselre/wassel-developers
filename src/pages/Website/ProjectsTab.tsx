@@ -21,15 +21,15 @@ export default function ProjectsTab({ api, site, isAr, openBuilder }: { api: Web
       {state.projects.length ? <ul className="grid gap-2">{state.projects.map((p) => {
         const page = p.site;
         return <li key={p.project_id} className="flex flex-wrap items-center gap-3 border border-sand/60 rounded-xl px-4 py-3 bg-white">
-          <span className="w-12 h-12 rounded-xl bg-copper/10 text-copper grid place-items-center shrink-0 overflow-hidden">{page?.cover_image
+          <span className="w-12 h-12 rounded-xl bg-copper/10 text-(--standard-earth) grid place-items-center shrink-0 overflow-hidden">{page?.cover_image
             ? <img src={(api.mediaUrl(page.cover_image) ?? '').replace(/\.webp$/, '-sm.webp')} alt="" className="w-full h-full object-cover" /> : <Building2 size={18} />}</span>
           <div className="min-w-0 flex-1">
-            <p className="font-semibold truncate">{(isAr ? page?.name_ar : page?.name_en) || p.project_name}</p>
-            <p className="text-xs text-charcoal/50">{t(`${p.available} متاحة من ${p.units}`, `${p.available} of ${p.units} available`)}{page ? <> · <span dir="ltr">/projects/{page.slug}</span></> : ''}</p>
+            <p className="font-bold truncate">{(isAr ? page?.name_ar : page?.name_en) || p.project_name}</p>
+            <p className="text-sm text-(--standard-earth)">{t(`${p.available} متاحة من ${p.units}`, `${p.available} of ${p.units} available`)}{page ? <> · <span dir="ltr">/projects/{page.slug}</span></> : ''}</p>
           </div>
-          {page ? <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${page.enabled ? 'bg-sand-light text-charcoal' : 'bg-sand/40 text-charcoal/60'}`}>{page.enabled ? t('ضمن الموقع', 'On the site') : t('مسودة', 'Draft')}</span>
-            : <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-sand/40 text-charcoal/60">{t('بلا صفحة', 'No page')}</span>}
-          {page?.enabled && address && <a className="text-copper" href={`https://${address}/ar/projects/${page.slug}`} target="_blank" rel="noopener noreferrer" aria-label={t('افتح في الموقع', 'Open on the site')}><ExternalLink size={16} /></a>}
+          {page ? <span className={`text-sm font-bold px-2 py-0.5 rounded-full ${page.enabled ? 'bg-sand-light text-charcoal' : 'bg-sand/40 text-(--standard-earth)'}`}>{page.enabled ? t('ضمن الموقع', 'On the site') : t('مسودة', 'Draft')}</span>
+            : <span className="text-sm font-bold px-2 py-0.5 rounded-full bg-sand/40 text-(--standard-earth)">{t('بلا صفحة', 'No page')}</span>}
+          {page?.enabled && address && <a className="text-(--standard-earth)" href={`https://${address}/ar/projects/${page.slug}`} target="_blank" rel="noopener noreferrer" aria-label={t('افتح في الموقع', 'Open on the site')}><ExternalLink size={16} /></a>}
           <Button tone={page ? 'secondary' : 'primary'} disabled={!page && !state.can.content} onClick={() => openBuilder({ kind: 'project', projectId: p.project_id })}>
             {page ? <><Pencil size={15} />{state.can.content ? t('تحرير الصفحة', 'Edit the page') : t('عرض', 'View')}</> : <><Plus size={15} />{t('أنشئ صفحة', 'Make a page')}</>}</Button>
         </li>;

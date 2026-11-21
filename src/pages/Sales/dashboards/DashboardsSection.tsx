@@ -36,7 +36,8 @@ import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { userFacingMessage, UserFacingError } from '@/components/ui/standard/UserFacingError';
 import { DashboardSession, DashboardOutcome, useDashboardSession } from './DashboardSession';
 import { useDashboardAuthority, useDashboardRead, useDashboardPrivate } from './dashboardPrivate';
-import { useDashboardReturn } from './dashboardReturn';
+import { DashboardPlace, useDashboardOpen, useDashboardPlace, useDashboardReturn } from './dashboardReturn';
+import { useBackWithState } from '@/components/ui/standard/useBackWithState';
 
 
 const num = (n: number, isAr: boolean) => n.toLocaleString(isAr ? 'ar-SA-u-nu-latn' : 'en-US');
@@ -74,11 +75,12 @@ function describe(e: TimelineEvent, isAr: boolean): string {
 }
 
 export function ClientTimeline({ clientId, name, api, onClose }: { clientId: string; name: string | null; api: DashboardsApi; onClose: () => void }) {
-  const { isAr, t } = useT(), navigate = useNavigate(), authority = useDashboardAuthority();
+  const { isAr, t } = useT(), authority = useDashboardAuthority();
   const read = useCallback(() => api.timeline(clientId), [api, clientId]);
   const events = useDashboardRead(`timeline:${clientId}`, authority, read);
+  const open = useDashboardOpen(`timeline:${clientId}`, !!events.data && !events.loading && !events.error);
   return <TaskPage title={`${name ?? t('Client', 'العميل')} · ${t('Timeline', 'السجل')}`} onClose={onClose}>
-    <div className="dashboard-stack"><Button tone="secondary" onClick={() => navigate(`/model/clients/${clientId}`)}>{t('Open client', 'فتح العميل')}</Button>
+    <div className="dashboard-stack"><Button tone="secondary" onClick={() => open(`/model/clients/${clientId}`)}>{t('Open client', 'فتح العميل')}</Button>
       {!!events.error && <FailureBanner message={t('The timeline could not be loaded.', 'تعذّر تحميل السجل.')} attempt={events.attempt} placement="in-place" onRetry={() => events.reload().then(() => undefined)} />}
       {events.loading && <p role="status">{t('Loading…', 'جارٍ التحميل…')}</p>}
       {events.data && <DataList rows={events.data.map((event, index) => ({ id: `${event.source_id}-${event.kind}-${index}`, event }))}
@@ -211,42 +213,47 @@ function AdCosts({ card, res }: { card: CardSpec; res: CardResult }) {
 export function CardView({ card, api, editable, onEdit, onRemove, onDuplicate, actions, note }: { card: CardSpec; api: DashboardsApi; editable: boolean; onEdit: () => void; onRemove: () => void;
   onDuplicate?: () => void; actions?: ReactNode; note?: ReactNode }) {
   const { isAr, t } = useT();
-  const returning = useDashboardReturn();
+  const surface = useRef<HTMLElement>(null);
+  const placeKey = `card:${JSON.stringify(card)}`;
+  const returning = useDashboardReturn(placeKey, () => surface.current ?? document);
+  const [place, setPlace] = useDashboardPlace<{ drill: { key: string; page: number } | null; timelineId: string | null }>(placeKey, () => ({ drill: null, timelineId: null }));
   const [res, setRes] = useState<CardResult | null>(null);
   const [error, setError] = useState(''), [failureCount, setFailureCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const cardSeq = useRef(0), drillSeq = useRef(0);
   const [drill, setDrill] = useState<{ key: string; page: number; data: DrillPage | null } | null>(null);
-  const [timeline, setTimeline] = useState<DrillClient | null>(null);
+  // A remembered id becomes visible only if a fresh authorized drill still contains that client.
+  const timeline = drill?.data?.clients.find((client) => client.client_id === place.timelineId) ?? null;
   const load = useCallback((ticket: Ticket = { cancelled: false }) => {
     const seq = ++cardSeq.current; drillSeq.current++;
     const current = () => !ticket.cancelled && seq === cardSeq.current;
-    setLoading(true); setError(''); setRes(null); setDrill(null); setTimeline(null);
+    setLoading(true); setError(''); setRes(null); setDrill(null);
     api.card(card, ticket).then((r) => { if (current()) setRes(r); }, (e) => { if (current() && err(e) !== STALE) { setError(err(e)); setFailureCount((count) => count + 1); } })
       .finally(() => { if (current()) setLoading(false); });
   }, [api, card]);
   useEffect(() => { const ticket = { cancelled: false }; load(ticket); return () => { ticket.cancelled = true; cardSeq.current++; drillSeq.current++; }; }, [load]);
   const openDrill = (key: string, page: number) => {
     const seq = ++drillSeq.current; setError('');
+    setPlace((old) => ({ ...old, drill: { key, page } }));
     setDrill({ key, page, data: null });
     api.drill(card, key, page, res ? { from: res.from, to: res.to } : undefined)
-      .then((data) => { if (seq === drillSeq.current) setDrill({ key, page, data }); }, (e) => { if (seq === drillSeq.current) { setError(err(e)); setFailureCount((count) => count + 1); } });
+      .then((data) => { if (seq === drillSeq.current) { setDrill({ key, page, data }); setPlace((old) => old.timelineId && !data.clients.some((client) => client.client_id === old.timelineId) ? { ...old, timelineId: null } : old); } }, (e) => { if (seq === drillSeq.current) { setError(err(e)); setFailureCount((count) => count + 1); } });
   };
-  const pickKey = (key: string) => { setTimeline(null); openDrill(key, 1); };
+  const pickKey = (key: string) => { setPlace((old) => ({ ...old, timelineId: null })); openDrill(key, 1); };
   const isReport = card.measure === 'report';
   const since = sinceLabel(card.group, isAr);
   // "How many" only when it differs between clients (a funnel or group row is always 1)
   const showCount = !!drill?.data?.clients.some((c) => c.n > 1);
-  useEffect(() => { if (res && card.measure === 'report') pickKey('0_all'); }, [res]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (res) { if (place.drill) openDrill(place.drill.key, place.drill.page); else if (card.measure === 'report') pickKey('0_all'); } }, [res]); // eslint-disable-line react-hooks/exhaustive-deps
   const label = (k: string, l: string | null) => (card.measure === 'funnel' && k === '1_in_group' ? groupMembersLabel(card.group, isAr) : rowLabel(card, k, l, isAr));
   const first = res?.rows.find((r) => r.key === '1_in_group')?.value ?? res?.clients ?? 0;
-  return <section className={`card p-4 space-y-3 ${isReport ? 'lg:col-span-2' : ''}`}>
+  return <section ref={surface} className={`card p-4 space-y-3 ${isReport ? 'lg:col-span-2' : ''}`}>
     <div className="dashboard-card-heading">
       <div><h4 className="font-bold text-chocolate">{card.title || t('Untitled card', 'بطاقة بدون عنوان')}</h4>
         <p className="text-[13px] text-[color:var(--standard-earth)]">{groupLabel(card.group, isAr)} · {isAr ? MEASURES[card.measure][1] : MEASURES[card.measure][0]}
           {res ? ` · ${num(res.clients, isAr)} ${t('clients', 'عميل')} · ${when(res.from, isAr)} – ${when(res.to, isAr)}` : ''}</p>{note}</div>
       <span className="flex items-center gap-2 text-[color:var(--standard-earth)]">
-        <IconButton label={t('Refresh', 'تحديث')} onClick={() => load()} icon={<RefreshCw size={14} className={loading ? 'animate-spin' : ''} />} />
+        <IconButton label={t('Refresh', 'تحديث')} onClick={() => { setPlace({ drill: null, timelineId: null }); load(); }} icon={<RefreshCw size={14} className={loading ? 'animate-spin' : ''} />} />
         {onDuplicate && <IconButton label={t('Duplicate', 'نسخ')} onClick={onDuplicate} icon={<Copy size={14} />} />}
         {actions}
         {editable && <><IconButton label={t('Edit', 'تعديل')} onClick={onEdit} icon={<Pencil size={14} />} />
@@ -273,9 +280,9 @@ export function CardView({ card, api, editable, onEdit, onRemove, onDuplicate, a
     {drill && <div className="rounded-xl border border-sand p-3 space-y-2">
       <div className="flex items-center justify-between text-[13px]"><b>{label(drill.key, res?.rows.find((r) => r.key === drill.key)?.label ?? null)}</b>
         {isReport ? (drill.key !== '0_all' && <Button tone="quiet" type="button" className="text-[color:var(--standard-earth)] hover:underline" onClick={() => pickKey('0_all')}>{t('Show everyone', 'عرض الجميع')}</Button>)
-          : <IconButton label={t('Close', 'إغلاق')} onClick={() => setDrill(null)} icon={<X size={14} />} />}</div>
+          : <IconButton label={t('Close', 'إغلاق')} onClick={() => { setPlace({ drill: null, timelineId: null }); setDrill(null); }} icon={<X size={14} />} />}</div>
       {!drill.data ? <p role="status">{t('Loading clients…', 'جارٍ تحميل العملاء…')}</p> : <div className="dashboard-stack">
-        <DataList rows={drill.data.clients.map((client) => ({ ...client, id: client.client_id }))} onOpen={(client) => { returning.capture(); setTimeline(client); }} columns={[
+        <DataList rows={drill.data.clients.map((client) => ({ ...client, id: client.client_id }))} onOpen={(client) => { returning.capture(); setPlace((old) => ({ ...old, timelineId: client.client_id })); }} columns={[
           { key: 'name', label: t('Client', 'العميل'), kind: 'text', primary: true, phone: 'title', value: (client) => client.name ?? '—' },
           { key: 'stage', label: t('Stage and owner', 'المرحلة والمسؤول'), kind: 'text', phone: 'fact', value: (client) => [client.stage, client.status, client.owner].filter(Boolean).join(' · ') || '—' },
           ...(isReport ? [
@@ -295,7 +302,7 @@ export function CardView({ card, api, editable, onEdit, onRemove, onDuplicate, a
             onPageChange={(p) => { if (Number.isFinite(p)) openDrill(drill.key, Math.min(Math.max(Math.trunc(p), 1), pageCount)); }} />;
         })()}</div>}
     </div>}
-    {timeline && <ClientTimeline clientId={timeline.client_id} name={timeline.name} api={api} onClose={() => { setTimeline(null); returning.restore(); }} />}
+    {timeline && <ClientTimeline clientId={timeline.client_id} name={timeline.name} api={api} onClose={() => { setPlace((old) => ({ ...old, timelineId: null })); returning.restore(); }} />}
   </section>;
 }
 
@@ -332,7 +339,7 @@ export function BlockView({ item, settings, api, slots, actions }: { item: Block
     </div>
     {noLinkedAds ? <p className="text-[16px] text-[color:var(--standard-earth)]">{t(`No customer has arrived from the ads of ${settings.campaign_name ?? 'this campaign'} yet.`,
       `لم يصل عميل من إعلانات ${settings.campaign_name ?? 'هذه الحملة'} بعد.`)}</p>
-      : slot ? slot(dashPeriod(settings), { campaign: settings.campaign ?? null })
+      : slot ? <DashboardPlace name={`block:${item.id}:${key}`}>{slot(dashPeriod(settings), { campaign: settings.campaign ?? null })}</DashboardPlace>
       : <p className="text-[16px] text-[color:var(--standard-earth)]">{t('Not available for your account.', 'غير متاحة لحسابك.')}</p>}
   </section>;
 }
@@ -437,13 +444,13 @@ function BuiltDashboard({ dash, api, options, slots, available, controls, focus,
 function ReadyDashboard({ d, period, api, slots, controls }: { d: CatalogDashboard; period: TabPeriod; api: DashboardsApi; slots: Slots; controls: ReactNode }) {
   const { isAr } = useT();
   const cards = useMemo(() => cardsFor(d, period), [d, period]);
-  return <section className="space-y-3 rounded-2xl border border-sand/60 bg-cream/30 p-3 sm:p-4" aria-label={isAr ? d.ar : d.en}>
+  return <DashboardPlace name={`ready:${d.id}:${period}`}><section className="space-y-3 rounded-2xl border border-sand/60 bg-cream/30 p-3 sm:p-4" aria-label={isAr ? d.ar : d.en}>
     <div className="flex flex-wrap items-start gap-3">
       <div className="min-w-0"><h3 className="text-lg font-bold text-chocolate">{isAr ? d.ar : d.en}</h3><p className="text-[13px] text-[color:var(--standard-earth)]">{isAr ? d.aboutAr : d.aboutEn}</p></div>
       <span className="ms-auto flex items-center gap-2">{controls}</span>
     </div>
     {d.component ? slots[d.component]?.(period) : <div className="grid gap-4 lg:grid-cols-2">{cards.map((c) => <CardView key={c.id} card={c} api={api} editable={false} onEdit={() => undefined} onRemove={() => undefined} />)}</div>}
-  </section>;
+  </section></DashboardPlace>;
 }
 
 // ------------------------------------------------------------------ the page
@@ -490,6 +497,8 @@ function DashboardTabsContent({ api, slots }: { api: DashboardsApi; slots: Slots
   }, [api]);
   const load = useDashboardRead(authority, authority, read);
   useEffect(() => { if (load.data) { setPins(load.data.pins); setList(load.data.list); setOptions(load.data.options); } }, [load.data]);
+  const navigate = useNavigate();
+  useBackWithState({ fallbackHref: '/', navigate, ready: !!load.data && !load.loading && !load.error });
   const blocked = !!session?.blocked;
 
   const available = useMemo(() => CATALOG.filter((d) => !d.component || slots[d.component]), [slots]);

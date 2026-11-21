@@ -127,11 +127,71 @@ async function checkStates(page, origin, lang, width, label) {
    }
 
 }
+async function checkRoutedReturn(page, origin, lang, width) {
+ const t=(en,ar)=>lang==='ar'?ar:en, label=`dashboards ${lang}/${width} routed return`;
+ const button=(en,ar)=>page.getByRole('button',{name:t(en,ar),exact:true});
+ await page.getByRole('tab',{name:new RegExp('^'+t('My dashboards','لوحاتي'))}).click();await readyReports(page);
+ const dashboard=page.getByRole('region',{name:'لوحتي',exact:true}),card=dashboard.locator('.dashboard-card-grid > [data-standard-row]').first();
+ await card.locator('button.dashboard-trend-button').first().click();await card.getByText('عميل 1',{exact:true}).waitFor();
+ await card.getByRole('button',{name:t('Next','التالي'),exact:true}).click();await card.getByText('عميل 11',{exact:true}).waitFor();
+ await card.getByText('عميل 11',{exact:true}).click();await page.waitForFunction(()=>document.querySelectorAll('[data-task-page] [data-standard-row]').length===8);
+ const before=await page.evaluate(()=>({writes:window.dashboardCalls.filter(call=>call.name.startsWith('attempt.')).length,drills:window.dashboardCalls.filter(call=>call.name==='dashboards.drill').length,timelines:window.dashboardCalls.filter(call=>call.name==='dashboards.timeline').length}));
+ await button('Open client','فتح العميل').evaluate(el=>el.addEventListener('click',()=>window.savedTimelineScroll=window.scrollY,{capture:true,once:true}));
+ await button('Open client','فتح العميل').click();await page.locator('[data-dashboard-record]').waitFor();
+ const savedScroll=await page.evaluate(()=>{window.dashboardControl.freshNames=true;window.dashboardControl.cardGate=new Promise(resolve=>window.releaseCardRead=resolve);return window.savedTimelineScroll;});
+ await page.getByRole('button',{name:'Back to dashboards',exact:true}).click();await button('New dashboard','لوحة جديدة').waitFor();
+ await page.getByText(t('Counting…','جارٍ الحساب…'),{exact:true}).first().waitFor();
+ assert(!await page.locator('[data-task-page]').count(),'A remembered client must wait for the fresh authorized card/drill');
+ await page.evaluate(()=>{window.dashboardControl.cardGate=null;window.releaseCardRead();});
+ await page.getByRole('heading',{level:1}).filter({hasText:'Fresh عميل 11'}).waitFor();
+ await page.waitForFunction(()=>document.querySelectorAll('[data-task-page] [data-standard-row]').length===8);
+ await page.waitForFunction(({name,top})=>document.activeElement?.textContent===name&&Math.abs(window.scrollY-top)<=2,{name:t('Open client','فتح العميل'),top:savedScroll});
+ const after=await page.evaluate(()=>({writes:window.dashboardCalls.filter(call=>call.name.startsWith('attempt.')).length,drills:window.dashboardCalls.filter(call=>call.name==='dashboards.drill').length,timelines:window.dashboardCalls.filter(call=>call.name==='dashboards.timeline').length}));
+ assert(after.writes===before.writes&&after.drills>before.drills&&after.timelines>before.timelines,'Returning uses fresh pure drill/timeline reads, never writes or old DTOs');
+ await page.locator('[data-task-back]').click();await page.locator('[data-task-page]').waitFor({state:'detached'});
+ await card.getByText('Fresh عميل 11',{exact:true}).waitFor();assert(!await card.getByText('Fresh عميل 1',{exact:true}).count(),'Drill page2 retained');
+ await page.waitForFunction(()=>document.activeElement?.closest('[data-standard-row]')?.getAttribute('data-standard-row')==='c10');
+ console.log('ok '+label+' fresh card/drill/timeline, page2, exact opener/scroll, no write');
+ await card.getByText('Fresh عميل 11',{exact:true}).click();await button('Open client','فتح العميل').click();await page.locator('[data-dashboard-record]').waitFor();
+ await page.evaluate(()=>{window.dashboardActor('synthetic-other-actor');window.dashboardActor(window.dashboardInitialActor);});
+ await page.getByRole('button',{name:'Back to dashboards',exact:true}).click();await button('New dashboard','لوحة جديدة').waitFor();await readyReports(page);
+ assert(!await page.locator('[data-task-page]').count(),'A/B/A while away must retire remembered timeline');
+ assert(!await card.getByText('Fresh عميل 11',{exact:true}).count(),'A/B/A must retire remembered drill selection');
+ console.log('ok '+label+' away-route A/B/A retires private return state');
+ await card.locator('button.dashboard-trend-button').first().click();await card.getByText('Fresh عميل 1',{exact:true}).waitFor();
+ await card.getByRole('button',{name:t('Next','التالي'),exact:true}).click();await card.getByText('Fresh عميل 11',{exact:true}).click();await button('Open client','فتح العميل').click();await page.locator('[data-dashboard-record]').waitFor();
+ await page.evaluate(()=>window.dashboardControl.omitClient='c10');
+ await page.getByRole('button',{name:'Back to dashboards',exact:true}).click();await button('New dashboard','لوحة جديدة').waitFor();await readyReports(page);
+ assert(!await page.locator('[data-task-page]').count(),'A client absent from the current authorized drill cannot reopen its old timeline');
+ await card.getByText('Fresh عميل 12',{exact:true}).waitFor();assert(!await card.getByText('Fresh عميل 11',{exact:true}).count(),'Fresh drill removal wins over remembered id');
+ console.log('ok '+label+' missing-current-client retires old timeline without a write');
+ await card.getByText('Fresh عميل 12',{exact:true}).click();await button('Open client','فتح العميل').click();await page.locator('[data-dashboard-record]').waitFor();
+ await page.evaluate(()=>window.dashboardControl.nextRead='denied');
+ await page.getByRole('button',{name:'Back to dashboards',exact:true}).click();await page.getByText(t('You do not have access here','لا تملك صلاحية هنا'),{exact:true}).waitFor();
+ assert(!await page.locator('[data-task-page]').count(),'A confirmed refusal never restores private timeline');
+ console.log('ok '+label+' confirmed read refusal retires private return state');
+ await page.goto(origin+`/design-standard-dashboards-preview.html?lang=${lang}`,{waitUntil:'networkidle'});await readyReports(page);
+ await page.getByRole('tab',{name:t('Key numbers','الأهم'),exact:true}).click();await readyReports(page);
+ const sales=page.getByRole('region',{name:t('Sales key numbers','أهم أرقام المبيعات'),exact:true});
+ const interested=sales.locator('b').filter({hasText:new RegExp('^'+t('Interested clients','العملاء المهتمون'))}).locator('..');
+ await interested.getByRole('radio',{name:/مشروع تجريبي الأول/}).click();await readyReports(page);
+ await interested.getByRole('radio',{name:t('Last 7 days','آخر 7 أيام'),exact:true}).click();await readyReports(page);
+ await interested.getByRole('button',{name:t('Next','التالي'),exact:true}).click();await interested.locator('[data-row-key="i10"]').waitFor();
+ const interestBefore=await page.evaluate(()=>window.dashboardCalls.filter(call=>call.name==='dashboards.interested').length);
+ await interested.locator('[data-row-key="i10"]').click();await page.locator('[data-dashboard-record]').waitFor();
+ await page.getByRole('button',{name:'Back to dashboards',exact:true}).click();await interested.locator('[data-row-key="i10"]').waitFor();await readyReports(page);
+ assert(await interested.getByRole('radio',{name:/مشروع تجريبي الأول/}).getAttribute('aria-checked')==='true','Selected project retained');
+ assert(await interested.getByRole('radio',{name:t('Last 7 days','آخر 7 أيام'),exact:true}).getAttribute('aria-checked')==='true','Activity filter retained');
+ await page.waitForFunction(()=>document.activeElement?.getAttribute('data-row-key')==='i10');
+ assert(await page.evaluate(()=>window.dashboardCalls.filter(call=>call.name==='dashboards.interested').length)>interestBefore,'Interested return reads current original page/filter payload');
+ console.log('ok '+label+' interested project/activity/page2 and exact row opener retained through actual route');
+ await page.goto(origin+`/design-standard-dashboards-preview.html?lang=${lang}`,{waitUntil:'networkidle'});await readyReports(page);
+}
 let child,browser;
 try {
  assert(executablePath,'Browser required');const server=await start();child=server.child;browser=await chromium.launch({executablePath,headless:true});
  for(const {lang,width} of variants){
-  const {page}=await openSteadyPage(browser);page.setDefaultTimeout(15000);await page.setViewportSize({width,height:844});
+  const {page}=await openSteadyPage(browser);page.setDefaultTimeout(15000);await page.setViewportSize({width,height:width<768?844:900});
   const runtimeErrors=[];page.on('pageerror',error=>runtimeErrors.push(error.message));
   const outside=[];await page.route('**/*',route=>{const u=new URL(route.request().url());if(u.origin!==server.origin&&!['data:','blob:'].includes(u.protocol)||/^\/(api|rest)\//.test(u.pathname)){outside.push(u.origin+u.pathname);return route.abort();}return route.continue();});
   await page.goto(server.origin+`/design-standard-dashboards-preview.html?lang=${lang}`,{waitUntil:'networkidle'});await page.evaluate(()=>document.fonts.ready);
@@ -140,6 +200,9 @@ try {
   const button=(en,ar)=>page.getByRole('button',{name:t(en,ar),exact:true});
   if(process.argv.includes('--states-only')) { await checkStates(page,server.origin,lang,width,label);assert(!outside.length,'Unexpected network');assert(!runtimeErrors.length,'Unhandled runtime errors: '+runtimeErrors.join(' | '));await page.close();continue;}
   const create=button('New dashboard','لوحة جديدة');await create.waitFor();await page.waitForFunction(()=>!document.querySelector('button[aria-expanded="false"]:disabled')||window.dashboardCalls.some(call=>call.name==='dashboards.options'));
+
+  await checkRoutedReturn(page,server.origin,lang,width);
+  if(process.argv.includes('--navigation-only')){assert(!outside.length,'Unexpected network');assert(!runtimeErrors.length,'Unhandled runtime errors: '+runtimeErrors.join(' | '));await page.close();continue;}
   await readyReports(page);console.log('ok '+label+' root: '+await checkBasics(page,label+' root',width,1));
   await create.click();await page.getByRole('radiogroup').waitFor();console.log('ok '+label+' choose type: '+await checkBasics(page,label+' type',width,0));
   await page.getByRole('radio').first().click();const task=page.locator('[data-task-page]');await task.getByRole('textbox',{name:t('Name','الاسم'),exact:true}).fill('Synthetic saved dashboard');

@@ -4,7 +4,7 @@
  * list to act on. Every number opens the records behind it (10 per page);
  * chats open in the app's chat pop-up. Test numbers are never counted (docs/sales/ignored-clients.md).
  */
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { DashboardChoice } from './dashboardFields';
 import { Button, IconButton } from '@/components/ui/standard/Button';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
@@ -12,9 +12,9 @@ import { NoAccessState } from '@/components/ui/standard/States';
 import { DataList } from '@/components/ui/standard/DataList';
 import { formatFull } from '@/components/ui/standard/dates';
 import { useDashboardSession } from './DashboardSession';
+import { useDashboardOpen, useDashboardPlace } from './dashboardReturn';
 import { dashboardReadDenied, useDashboardAuthority, useDashboardRead } from './dashboardPrivate';
 import './dashboardsStandard.css';
-import { useNavigate } from 'react-router-dom';
 import { Loader2, RefreshCw, X } from 'lucide-react';
 import { dashboardsApi, type DashboardsApi, type DrillKey, type DrillRow, type InterestedActivity, type InterestedPage, type KeyNumbers, type KeyWindow } from '@/lib/dashboards/client';
 import { periodTimes, type TabPeriod } from '@/lib/dashboards/catalog';
@@ -93,13 +93,13 @@ const DRILL_LABEL: Record<DrillKey, [string, string]> = {
 
 function Drill({ api, period, keys, initial, onClose }: { api: DashboardsApi; period: TabPeriod; keys: DrillKey[]; initial: DrillKey; onClose: () => void }) {
   const { num, t, isAr } = useFmt();
-  const navigate = useNavigate();
-  const [key, setKey] = useState<DrillKey>(initial);
-  const [page, setPage] = useState(1);
+  const surface = useRef<HTMLDivElement>(null);
+  const [key, setKey] = useDashboardPlace<DrillKey>(`drill:${period}:${initial}:key`, () => initial);
+  const [page, setPage] = useDashboardPlace(`drill:${period}:${initial}:page`, () => 1);
   const authority = useDashboardAuthority();
-  useEffect(() => { setKey(initial); setPage(1); }, [initial]);
   const read = useCallback(() => { const times = periodTimes(period); return api.keyDrill(key, times.from, times.to, (page - 1) * 10); }, [api, period, key, page]);
   const state = useDashboardRead(`key-drill:${authority}:${period}:${key}:${page}`, authority, read), data = state.data, error = state.error ? err(state.error) : '';
+  const navigate = useDashboardOpen(`drill:${period}:${initial}`, !!data && !state.loading && !error, () => surface.current ?? document);
   const open = (r: DrillRow) => {
     if (r.kind === 'chat') openRowChat(r);
     else if (r.kind === 'call') navigate(`/model/phone_calls/${r.id}`);
@@ -120,7 +120,7 @@ function Drill({ api, period, keys, initial, onClose }: { api: DashboardsApi; pe
     }
   };
   const pages = data ? Math.max(1, Math.ceil(data.total / 10)) : 1;
-  return <div className="rounded-xl border border-copper/40 bg-white p-3 space-y-2">
+  return <div ref={surface} className="rounded-xl border border-copper/40 bg-white p-3 space-y-2">
     <div className="flex flex-wrap items-center gap-1.5">
       {keys.length > 1 ? <DashboardChoice label={t('Records', 'السجلات')} options={keys.map((value) => ({ value, label: isAr ? DRILL_LABEL[value][1] : DRILL_LABEL[value][0] }))} value={key} onChange={(next) => { setKey(next as DrillKey); setPage(1); }} /> : <h4 className="dashboard-field__label">{isAr ? DRILL_LABEL[key][1] : DRILL_LABEL[key][0]}</h4>}
       {data && <span className="text-[13px] text-[color:var(--standard-earth)]">{num(data.total)}</span>}
@@ -145,10 +145,10 @@ type Open = { initial: DrillKey; keys: DrillKey[] } | null;
 export function KeyService({ period, api = dashboardsApi }: { period: TabPeriod; api?: DashboardsApi }) {
   const session = useDashboardSession(); api = session?.api ?? api;
   const { num, t, isAr } = useFmt();
-  const navigate = useNavigate();
-  const [seed, setSeed] = useState(0);
-  const [open, setOpen] = useState<Open>(null);
+  const [seed, setSeed] = useDashboardPlace(`service:${period}:seed`, () => 0);
+  const [open, setOpen] = useDashboardPlace<Open>(`service:${period}:open`, () => null);
   const { data, error, attempt, reload } = useKey(api, period, seed);
+  const navigate = useDashboardOpen(`service:${period}`, !!data && !error);
   if (error || !data) return <Wait error={error} attempt={attempt} onRetry={reload} />;
   const n: KeyWindow = data.now, b: KeyWindow = data.before;
   const callRate = pct(n.calls_answered, n.calls_in_hours), callRateB = pct(b.calls_answered, b.calls_in_hours);
@@ -199,19 +199,20 @@ const NEXT: Record<string, [string, string]> = { call: ['Call', 'اتصال'], w
 
 function InterestedList({ api }: { api: DashboardsApi }) {
   const { num, t, isAr } = useFmt();
-  const navigate = useNavigate();
-  const [page, setPage] = useState(1);
-  const [project, setProject] = useState<string | null>(null);
-  const [activity, setActivity] = useState<InterestedActivity>('any');
+  const surface = useRef<HTMLDivElement>(null);
+  const [page, setPage] = useDashboardPlace('interested:page', () => 1);
+  const [project, setProject] = useDashboardPlace<string | null>('interested:project', () => null);
+  const [activity, setActivity] = useDashboardPlace<InterestedActivity>('interested:activity', () => 'any');
   const [options, setOptions] = useState<InterestedPage['project_options']>([]);
   const authority = useDashboardAuthority();
   const read = useCallback(() => api.interested((page - 1) * 10, project, activity), [api, page, project, activity]);
   const state = useDashboardRead(`interested:${authority}:${page}:${project}:${activity}`, authority, read), data = state.data, error = state.error ? err(state.error) : '';
+  const navigate = useDashboardOpen('interested', !!data && !state.loading && !error, () => surface.current ?? document);
   useEffect(() => { if (data?.project_options?.length) setOptions(data.project_options); }, [data]);
   const next = (v: string) => (NEXT[v] ? (isAr ? NEXT[v][1] : NEXT[v][0]) : taskTypeLabel(v, isAr));
   if (error || !data) return <Wait error={error} attempt={state.attempt} onRetry={() => state.reload().then(() => undefined)} />;
   const pages = Math.max(1, Math.ceil(data.total / 10));
-  return <div className="rounded-xl bg-white border border-sand/50 p-3 space-y-2">
+  return <div ref={surface} className="rounded-xl bg-white border border-sand/50 p-3 space-y-2">
     <b className="text-[16px] text-chocolate">{t(`Interested clients (${data.total} of ${data.all})`, `العملاء المهتمون (${num(data.total)} من ${num(data.all)})`)}</b>
     <div className="flex flex-wrap items-center gap-2 text-[13px]">
       <span className="dash-std__pick basis-full"><DashboardChoice label={t('Project', 'المشروع')} value={project ?? ''} onChange={(v) => { setProject(v || null); setPage(1); }}
@@ -234,7 +235,7 @@ function InterestedList({ api }: { api: DashboardsApi }) {
 export function KeySales({ period, api = dashboardsApi }: { period: TabPeriod; api?: DashboardsApi }) {
   const session = useDashboardSession(); api = session?.api ?? api;
   const { num, t } = useFmt();
-  const [open, setOpen] = useState<Open>(null);
+  const [open, setOpen] = useDashboardPlace<Open>(`sales:${period}:open`, () => null);
   const { data, error, attempt, reload } = useKey(api, period, 0);
   if (error || !data) return <Wait error={error} attempt={attempt} onRetry={reload} />;
   const n = data.now, b = data.before;
@@ -262,8 +263,8 @@ export function KeySales({ period, api = dashboardsApi }: { period: TabPeriod; a
 export function KeyMarketing({ period, api = dashboardsApi }: { period: TabPeriod; api?: DashboardsApi }) {
   const session = useDashboardSession(); api = session?.api ?? api;
   const { num, money, t } = useFmt();
-  const [campaign, setCampaign] = useState<string | null>(null);
-  const [open, setOpen] = useState<'leads' | 'ads' | null>(null);
+  const [campaign, setCampaign] = useDashboardPlace<string | null>(`marketing:${period}:campaign`, () => null);
+  const [open, setOpen] = useDashboardPlace<'leads' | 'ads' | null>(`marketing:${period}:open`, () => null);
   const { data, error, attempt, reload } = useAds(api, period, campaign);
   if (error || !data) return <Wait error={error} attempt={attempt} onRetry={reload} />;
   const n = data.totals.now, b = data.totals.before, cur = data.currency;

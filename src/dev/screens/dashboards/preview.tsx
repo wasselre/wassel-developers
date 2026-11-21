@@ -1,6 +1,6 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, useNavigate } from 'react-router-dom';
 import DashboardTabs, { type Slots } from '@/pages/Sales/dashboards/DashboardsSection';
 import { KeyMarketing, KeySales, KeyService } from '@/pages/Sales/dashboards/KeyBlocks';
 import { AdsDaily, AdsOverview, AdsPerAd } from '@/pages/Sales/dashboards/AdsBlocks';
@@ -27,7 +27,7 @@ useAppStore.setState({ initialized: true, currentUserId: ME, authUid: ME, langua
 const calls: Array<{ name: string; args: unknown[] }> = [];
 const original = recordingDashboardsApi(calls);
 const sharedCards = newBlocks(['sales_funnel']), sharedSettings = defaultSettings('sales');
-const control = { pendingReads: 0, failReads: params.get('status') === 'failed', nextWrite: '', nextRead: params.get('status') === 'denied' ? 'denied' : '', holdWrite: false, release: () => undefined as void };
+const control = { pendingReads: 0, failReads: params.get('status') === 'failed', nextWrite: '', nextRead: params.get('status') === 'denied' ? 'denied' : '', freshNames: false, omitClient: '' as string, cardGate: null as Promise<void> | null, holdWrite: false, release: () => undefined as void };
 const writes = new Set(['save', 'remove', 'pin', 'pinOrder']);
 const api = new Proxy(original, { get(target, key) {
   const fn = target[key as keyof DashboardsApi];
@@ -53,7 +53,9 @@ const api = new Proxy(original, { get(target, key) {
     if (params.get('status') === 'empty' && (method === 'list' || method === 'pins')) return [];
     control.pendingReads++;
     let result: unknown;
-    try { result = await (fn as (...values: unknown[]) => Promise<unknown>)(...args); } finally { control.pendingReads--; }
+    try { if (method === 'card' && control.cardGate) await control.cardGate; result = await (fn as (...values: unknown[]) => Promise<unknown>)(...args); } finally { control.pendingReads--; }
+    if (method === 'drill' && control.omitClient) { const page = result as { total: number; clients: Array<{ client_id: string }> }; result = { ...page, total: page.total - 1, clients: page.clients.filter(client => client.client_id !== control.omitClient) }; }
+    if (method === 'drill' && control.freshNames) { const page = result as { clients: Array<{ name: string | null }> }; result = { ...page, clients: page.clients.map(client => ({ ...client, name: `Fresh ${client.name}` })) }; }
     if (method === 'list') return (result as Dashboard[]).map((row) => row.mine ? row : { ...row, cards: sharedCards, settings: sharedSettings });
     return result;
   };
@@ -66,7 +68,7 @@ const readers = { ...DASHBOARD_READERS,
   })) }),
   spend: async () => ({ spend: 450, days: 7, currency: 'SAR', updated_at: new Date().toISOString(), covered: true, scope: 'chosen' as const }),
 };
-Object.assign(window, { dashboardCalls: calls, dashboardControl: control, dashboardActor: (id: string) => {
+Object.assign(window, { dashboardCalls: calls, dashboardControl: control, dashboardInitialActor: ME, dashboardActor: (id: string) => {
   useAppStore.setState({ currentUserId: id, authUid: id } as never);
   useAccessStore.setState({ me: { ...previewAccess('manager'), user_id: id }, status: 'ready' });
 } });
@@ -78,6 +80,8 @@ const slots: Slots = {
   ads_per_ad: (period, options) => <AdsPerAd period={period} api={api} campaign={options?.campaign ?? null} />,
   ads_daily: (period, options) => <AdsDaily period={period} api={api} campaign={options?.campaign ?? null} />,
 };
+function RoutedRecord() { const navigate = useNavigate(); return <section data-dashboard-record><h1>Synthetic client record</h1><button type="button" onClick={() => navigate(-1)}>Back to dashboards</button></section>; }
+function DashboardHome() { return <TaskPageBoundary><HomeGreeting /><DashboardTabs api={api} slots={slots} /></TaskPageBoundary>; }
 createRoot(document.getElementById('root')!).render(<React.StrictMode><BrowserRouter><main style={{ padding: 16 }} dir={language === 'ar' ? 'rtl' : 'ltr'}>
-  <DashboardReadersContext.Provider value={readers}><TaskPageBoundary><HomeGreeting /><DashboardTabs api={api} slots={slots} /></TaskPageBoundary></DashboardReadersContext.Provider>
+  <DashboardReadersContext.Provider value={readers}><Routes><Route path="/model/:model/:id" element={<RoutedRecord />} /><Route path="*" element={<DashboardHome />} /></Routes></DashboardReadersContext.Provider>
 </main></BrowserRouter></React.StrictMode>);

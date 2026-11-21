@@ -1,4 +1,7 @@
 import type {ReactNode} from 'react';
+import {MemoryRouter} from 'react-router-dom';
+import WorkspacesSettings from './WorkspacesSettings';
+import {loadWorkspaceConfig,saveWorkspace} from '@/lib/access/client';
 import {act,create,type ReactTestRenderer,type ReactTestInstance} from 'react-test-renderer';
 import {beforeEach,afterEach,it,expect,vi} from 'vitest';
 import type {WorkspaceConfig,MyAccess} from '@/lib/access/types';
@@ -10,6 +13,8 @@ import {WsSelect} from './WorkspaceStandard';
 import Members from './MembersSection';
 import Teams from './TeamsSection';
 import Roles from './RolesSection';
+vi.mock('@/lib/access/client',()=>({loadWorkspaceConfig:vi.fn(),saveWorkspace:vi.fn()}));
+vi.mock('../components/SettingsSections',()=>({default:({sections}:{sections:Array<{id:string;render:()=>ReactNode}>})=><div>{sections.map(section=><div key={section.id}>{section.render()}</div>)}</div>}));
 vi.mock('@/components/ui/standard/Overlay',async original=>({...await original<typeof import('@/components/ui/standard/Overlay')>(),Overlay:({open,children}:{open:boolean;children:ReactNode})=>open?<div>{children}</div>:null}));
 vi.mock('./roleLinks',()=>({useRoleLinks:()=>({follows:[],followed_by:[]}),FollowsLine:()=>null,FollowedByLine:()=>null}));
 vi.mock('./SchedulePanels',()=>({MemberSchedulePanel:()=>null,RoleSchedulePanel:()=>null}));
@@ -87,4 +92,73 @@ it('retains new-team names when another team changes',async()=>{
  const save=await mount(Teams);const field=()=>renderer!.root.findAllByType(TextField).find(node=>node.props.label==='Name (English)')!;
  act(()=>field().props.onChange('Unsaved new team'));const changed=config();changed.teams[0]!.leader_user_id=null;
  await act(async()=>{renderer!.update(<Teams config={changed} save={save} busy={false}/>);});expect(field().props.value).toBe('Unsaved new team');expect(save).not.toHaveBeenCalled();
+});
+
+
+it.each([['member',Members,'Remove from workspace','TEST person'],['team',Teams,'Delete team','TEST team'],['role',Roles,'Delete','Base role']] as const)('retires %s destructive intent and stale callback across actor/access/workspace lifetimes',async(_,Component,label,name)=>{
+ const save=await mount(Component);let value=config();
+ const question=()=>renderer!.root.findByType(ConfirmAction);
+ for(const transition of ['actor','actor-away-back','access','workspace']) {
+  await click(button(label));act(()=>question().findByType('input').props.onChange({target:{value:name}}));
+  const oldConfirm=question().props.onConfirm;
+  await act(async()=>{
+   if(transition==='workspace') { value={...value,workspace:{...value.workspace,id:'other-workspace'}};renderer!.update(<Component config={value} save={save} busy={false}/>); }
+   else if(transition==='access') useAccessStore.setState({me:{...useAccessStore.getState().me!,is_owner:false}});
+   else {
+    const before=useAppStore.getState();useAppStore.setState({authUid:'other-'+before.authUid,currentUserId:'other-'+before.currentUserId});
+    if(transition==='actor-away-back')useAppStore.setState({authUid:before.authUid,currentUserId:before.currentUserId});
+   }
+  });
+  expect(question().props.open).toBe(false);
+  await expect(oldConfirm()).rejects.toThrow();expect(save).not.toHaveBeenCalled();
+  await click(button(label));expect(question().findByType('input').props.value).toBe('');
+  await act(async()=>{question().props.onClose();});
+ }
+});
+
+it('retires a mounted team draft across an A/B/A transition in one render turn',async()=>{
+ const save=await mount(Teams);const field=()=>renderer!.root.findAllByType(TextField).find(node=>node.props.label==='Name (English)')!;
+ act(()=>field().props.onChange('PRIVATE OLD TEAM'));
+ act(()=>{useAppStore.setState({authUid:'other-actor',currentUserId:'other-actor'});useAppStore.setState({authUid:'actor-test',currentUserId:'actor-test'});});
+ expect(field().props.value).toBe('');expect(save).not.toHaveBeenCalled();
+});
+
+
+function configureActor(id:string) {
+ useAppStore.setState({authUid:id,currentUserId:id});
+ useAccessStore.setState({me:{user_id:id,is_owner:true,workspaces:[{id:'ws-people',kind:'marketing',can_configure:true,name_en:'Marketing',name_ar:'التسويق',permissions:{}}],kinds:[],model_grants:[]} as unknown as MyAccess,status:'ready',load:vi.fn().mockResolvedValue(undefined)});
+}
+const mountWorkspace=async()=>{await act(async()=>{renderer=create(<MemoryRouter initialEntries={['/settings/workspaces?workspace=marketing&group=people']}><WorkspacesSettings/></MemoryRouter>);});};
+
+it('loads fresh settings for the current authority and discards the old actor read',async()=>{
+ let resolveOld!:(value:WorkspaceConfig)=>void;
+ vi.mocked(loadWorkspaceConfig).mockReset().mockImplementationOnce(()=>new Promise(resolve=>{resolveOld=resolve;}));
+ const current=config();current.teams[0]!.name_en='B fresh team';vi.mocked(loadWorkspaceConfig).mockResolvedValue(current);
+ configureActor('actor-test');await mountWorkspace();
+ await act(async()=>{configureActor('actor-b');});
+ expect(renderer!.root.findByType(Teams).props.config.teams[0].name_en).toBe('B fresh team');
+ await act(async()=>{resolveOld(config());});
+ expect(renderer!.root.findByType(Teams).props.config.teams[0].name_en).toBe('B fresh team');
+});
+
+it('suppresses late settings ACK and refuses a retained callback after same-turn A/B/A',async()=>{
+ vi.mocked(loadWorkspaceConfig).mockReset().mockResolvedValue(config());vi.mocked(saveWorkspace).mockReset();
+ configureActor('actor-test');await mountWorkspace();
+ const staleSave=renderer!.root.findByType(Teams).props.save;let resolveOld!:(value:WorkspaceConfig)=>void;
+ vi.mocked(saveWorkspace).mockImplementationOnce(()=>new Promise(resolve=>{resolveOld=resolve;}));
+ let pending!:Promise<boolean>;await act(async()=>{pending=staleSave('team_save',{id:'team-test',name_en:'OLD ACK'});});
+ await act(async()=>{configureActor('actor-b');configureActor('actor-test');});
+ const old=config();old.teams[0]!.name_en='OLD ACK';await act(async()=>{resolveOld(old);await pending;});
+ expect(await pending).toBe(false);expect(renderer!.root.findByType(Teams).props.config.teams[0].name_en).toBe('TEST team');
+ expect(renderer!.root.findAllByProps({role:'status'}).filter(node=>text(node)==='Saved.')).toHaveLength(0);
+ expect(await staleSave('team_delete',{id:'team-test'})).toBe(false);expect(saveWorkspace).toHaveBeenCalledTimes(1);
+ expect(loadWorkspaceConfig).toHaveBeenCalledTimes(2);
+});
+
+
+it('retires a settings save callback when its mounted workspace is left',async()=>{
+ vi.mocked(loadWorkspaceConfig).mockReset().mockResolvedValue(config());vi.mocked(saveWorkspace).mockReset();
+ configureActor('actor-test');await mountWorkspace();const oldSave=renderer!.root.findByType(Teams).props.save;
+ act(()=>renderer!.unmount());renderer=null;
+ expect(await oldSave('team_delete',{id:'team-test'})).toBe(false);expect(saveWorkspace).not.toHaveBeenCalled();
 });

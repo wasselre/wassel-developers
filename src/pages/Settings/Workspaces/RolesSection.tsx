@@ -14,7 +14,7 @@ import { TextField, Tick } from '@/components/ui/standard/Field';
 import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
 import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import { WsSelect } from './WorkspaceStandard';
-import { usePeopleDraft } from './peopleDrafts';
+import { usePeopleDraft, usePeopleTransient } from './peopleDrafts';
 import { FollowedByLine, FollowsLine, useRoleLinks } from './roleLinks';
 import { RoleSchedulePanel } from './SchedulePanels';
 
@@ -29,7 +29,8 @@ export default function RolesSection({ config, save, busy }: SectionProps) {
   const role = config.roles.find(item => item.id === selected);
   const initial: Draft = role ? { id: role.id, name_en: role.name_en, name_ar: role.name_ar, description: role.description ?? '', permissions: Object.fromEntries(role.permissions.map((p: RolePermission) => [p.key, p.scope])) } : blank;
   const [draft, setDraft, clearDraft] = usePeopleDraft(config.workspace.id, 'role:' + (selected ?? 'new'), initial, initial, 'workspace.roles.manage');
-  const [deleting, setDeleting] = useState<string | null>(null), [saved, setSaved] = useState(false);
+  const [deleting, setDeleting, confirmationCurrent] = usePeopleTransient<string | null>(config.workspace.id, null);
+  const [saved, setSaved] = useState(false);
   const target = config.roles.find(item => item.id === deleting);
   const mine = config.my_permissions;
   const canManage = scopeRank(mine['workspace.roles.manage']) > 0;
@@ -137,7 +138,7 @@ export default function RolesSection({ config, save, busy }: SectionProps) {
       <ConfirmAction open={!!target && canManage} onClose={() => setDeleting(null)} title={isAr ? 'حذف الدور' : 'Delete role'}
         consequence={isAr ? 'سيُحذف هذا الدور. سيفقده كل من يحمله.' : 'This role will be deleted. Everyone holding it loses it.'}
         typeToConfirm={target ? nameOf(isAr, target) : undefined} actionLabel={isAr ? 'حذف الدور' : 'Delete role'}
-        onConfirm={async () => { if (!target || busy || !canManage || !await save('role_delete', { id: target.id })) throw new UserFacingError(isAr ? 'لم يتأكد حذف الدور. تحقّق من النتيجة قبل المحاولة مجدداً.' : 'The role deletion was not confirmed. Check the result before trying again.'); setDeleting(null); setSelected(config.roles.find(item => item.id !== target.id)?.id ?? null); }} />
+        onConfirm={async () => { if (!confirmationCurrent() || !target || busy || !canManage || !await save('role_delete', { id: target.id })) throw new UserFacingError(isAr ? 'لم يتأكد حذف الدور. تحقّق من النتيجة قبل المحاولة مجدداً.' : 'The role deletion was not confirmed. Check the result before trying again.'); setDeleting(null); setSelected(config.roles.find(item => item.id !== target.id)?.id ?? null); }} />
       {/* Sales: the role's default working week (who is on duty, docs/level-zero.md). */}
       {draft.id && config.workspace.kind === 'sales' && (
         <div className="lg:col-start-2"><RoleSchedulePanel workspaceId={config.workspace.id} roleId={draft.id} config={config} /></div>

@@ -37,8 +37,6 @@
 .dashboard-standard .card > :first-child { flex-wrap: wrap; }
 .dashboard-standard .card > :first-child > :first-child { min-width: 0; }
 .dashboard-standard .card > :first-child > span { flex-wrap: wrap; }
-.dashboard-standard .tab-row { overflow-x: auto; padding-bottom: var(--standard-space-4); }
-.dashboard-standard .tab-row > .standard-button-wrap { flex-shrink: 0; }
 .dashboard-standard .standard-button .grid { min-width: 0; }
 @media (min-width:768px) {
   .dashboard-block-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }

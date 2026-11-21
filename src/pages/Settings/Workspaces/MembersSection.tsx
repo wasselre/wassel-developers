@@ -11,12 +11,13 @@ import { WsSelect } from './WorkspaceStandard';
 import { MemberSchedulePanel } from './SchedulePanels';
 import { MemberRoutingPanel } from './SalesRoutingPanels';
 import { FollowedByLine, FollowsLine, useRoleLinks } from './roleLinks';
-import { usePeopleDraft } from './peopleDrafts';
+import { usePeopleDraft, usePeopleTransient } from './peopleDrafts';
 
 export default function MembersSection({ config, save, busy }: SectionProps) {
   const isAr = useIsAr(), t = (ar: string, en: string) => isAr ? ar : en;
   const [adding, setAdding, clearAdding] = usePeopleDraft(config.workspace.id, 'adding', '', 'new-member', 'workspace.members.manage');
-  const [schedule, setSchedule] = useState<string | null>(null), [removing, setRemoving] = useState<string | null>(null);
+  const [schedule, setSchedule] = useState<string | null>(null);
+  const [removing, setRemoving, confirmationCurrent] = usePeopleTransient<string | null>(config.workspace.id, null);
   const schedules = config.workspace.kind === 'sales', canManage = scopeRank(config.my_permissions['workspace.members.manage']) > 0;
   const active = config.members.filter(m => m.status !== 'removed'), removed = config.members.filter(m => m.status === 'removed');
   const defaultRole = config.roles.find(r => r.id === config.workspace.default_role_id), candidates = config.directory.filter(p => !active.some(m => m.user_id === p.id));
@@ -62,6 +63,6 @@ export default function MembersSection({ config, save, busy }: SectionProps) {
     <ConfirmAction open={!!target && canManage} onClose={() => setRemoving(null)} title={t('إزالة من المساحة', 'Remove from workspace')}
       consequence={t(`إزالة ${target ? nameOf(isAr, target) : ''} من المساحة بالكامل؟ لن يحمل أي دور هنا، ولا حتى الدور الافتراضي.`, `Remove ${target ? nameOf(isAr, target) : ''} from the workspace entirely? They will hold no role here, not even the default role.`)}
       typeToConfirm={target ? nameOf(isAr, target) : undefined} actionLabel={t('إزالة من المساحة', 'Remove from workspace')}
-      onConfirm={async () => { if (!target || busy || !canManage || !await save('member_remove', { user_id: target.user_id })) throw new UserFacingError(t('لم تُحفظ الإزالة. تحقّق من النتيجة قبل المحاولة مجدداً.', 'Removal was not confirmed. Check the result before trying again.')); setRemoving(null); }} />
+      onConfirm={async () => { if (!confirmationCurrent() || !target || busy || !canManage || !await save('member_remove', { user_id: target.user_id })) throw new UserFacingError(t('لم تُحفظ الإزالة. تحقّق من النتيجة قبل المحاولة مجدداً.', 'Removal was not confirmed. Check the result before trying again.')); setRemoving(null); }} />
   </>;
 }

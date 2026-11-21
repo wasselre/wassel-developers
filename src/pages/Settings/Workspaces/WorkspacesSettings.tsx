@@ -4,7 +4,7 @@
  * workspace. Every write goes through app_access_save, which re-checks the
  * caller's permissions and refuses grants beyond what the caller holds.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ChevronRight, Megaphone, Handshake, Building2, Cpu, LayoutGrid, KeyRound, Globe, ShoppingCart, Landmark, Scale, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -22,6 +22,7 @@ import { FailedState, LoadingShapes } from '@/components/ui/standard/States';
 import SettingsSections, { type SettingsSection } from '../components/SettingsSections';
 import '../settings.css';
 import MembersSection from './MembersSection';
+import { peopleAuthorityIsCurrent, usePeopleAuthority } from './peopleDrafts';
 import RolesSection from './RolesSection';
 import TeamsSection from './TeamsSection';
 import WorkflowSection from './WorkflowSection';
@@ -80,7 +81,15 @@ const SALES_ONLY: SectionId[] = ['coverage', 'test_numbers', 'project_messages',
  * without it, the list of workspaces this person may configure is shown, each opening its own page (owner decision
  * after round 1: one tab row, and a reload or a shared link opens the same workspace).
  */
-export default function WorkspacesSettings({ only, initialKind }: { only?: WorkspaceKind; initialKind?: WorkspaceKind } = {}) {
+type WorkspaceSettingsProps = { only?: WorkspaceKind; initialKind?: WorkspaceKind };
+export default function WorkspacesSettings(props: WorkspaceSettingsProps = {}) {
+  const authority = usePeopleAuthority();
+  const [params] = useSearchParams();
+  const workspace = props.only ?? params.get('workspace') ?? props.initialKind ?? '';
+  return <WorkspaceSettingsScope key={`${authority}:${workspace}`} {...props} authority={authority} />;
+}
+
+function WorkspaceSettingsScope({ only, initialKind, authority }: WorkspaceSettingsProps & { authority: number }) {
   const isAr = useIsAr();
   const narrow = useNarrowScreen();
   const { me, status, error: loadError, load } = useAccessStore();
@@ -89,6 +98,8 @@ export default function WorkspacesSettings({ only, initialKind }: { only?: Works
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const mounted = useRef(true), readTicket = useRef(0);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; readTicket.current++; }; }, []);
   const canBrokerRules = useHas('brokers', 'brokerage.settings');
 
   useEffect(() => { void load(); }, [load]);
@@ -97,26 +108,39 @@ export default function WorkspacesSettings({ only, initialKind }: { only?: Works
   const wanted = only ?? params.get('workspace') ?? initialKind ?? null;
   const chosen = wanted ? configurable.find((w) => w.kind === wanted || w.id === wanted) ?? null : null;
   const workspaceId = chosen?.id ?? null;
+  const currentWorkspace = useRef(workspaceId);
+  currentWorkspace.current = workspaceId;
 
   const refresh = useCallback(async (id: string) => {
+    if (!mounted.current || !peopleAuthorityIsCurrent(authority) || currentWorkspace.current !== id) return;
+    const request = ++readTicket.current;
+    const current = () => mounted.current && request === readTicket.current && peopleAuthorityIsCurrent(authority) && currentWorkspace.current === id;
     setError('');
-    try { setConfig(await loadWorkspaceConfig(id)); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-  }, []);
+    try {
+      const next = await loadWorkspaceConfig(id);
+      if (current()) setConfig(next);
+    } catch (e) {
+      if (current()) setError(e instanceof Error ? e.message : String(e));
+    }
+  }, [authority]);
   useEffect(() => { if (workspaceId) { setConfig(null); void refresh(workspaceId); } }, [workspaceId, refresh]);
 
   const save = useCallback(async (action: SaveAction, payload: Record<string, unknown>) => {
-    if (!workspaceId) return false;
+    const current = () => mounted.current && peopleAuthorityIsCurrent(authority) && currentWorkspace.current === workspaceId;
+    if (!workspaceId || !current()) return false;
     setBusy(true); setError(''); setNotice('');
     try {
-      setConfig(await saveWorkspace(workspaceId, action, payload));
+      const next = await saveWorkspace(workspaceId, action, payload);
+      if (!current()) return false;
+      setConfig(next);
       setNotice(isAr ? 'تم الحفظ.' : 'Saved.');
       void load(true); // own permissions may have changed
       return true;
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (current()) setError(e instanceof Error ? e.message : String(e));
       return false;
-    } finally { setBusy(false); }
-  }, [workspaceId, isAr, load]);
+    } finally { if (current()) setBusy(false); }
+  }, [workspaceId, authority, isAr, load]);
 
   if (status === 'error') return <FailedState message={loadError || (isAr ? 'تعذّر تحميل الصلاحيات.' : 'Access could not be loaded.')} onRetry={() => load(true)} />;
   if (!me) return <LoadingShapes variant="form" label={isAr ? 'جارٍ التحميل' : 'Loading'} />;

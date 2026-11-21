@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { scopeRank } from '@/lib/access/types';
 import { Button } from '@/components/ui/standard/Button';
 import { FormRow, TextField } from '@/components/ui/standard/Field';
@@ -6,13 +5,13 @@ import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
 import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import { Empty, Panel, nameOf, useIsAr, type SectionProps } from './ui';
 import { WsSelect } from './WorkspaceStandard';
-import { usePeopleDraft } from './peopleDrafts';
+import { usePeopleDraft, usePeopleTransient } from './peopleDrafts';
 
 export default function TeamsSection({ config, save, busy }: SectionProps) {
   const isAr = useIsAr(), t = (ar: string, en: string) => isAr ? ar : en;
   const canManage = scopeRank(config.my_permissions['workspace.teams.manage']) > 0;
   const [draft, setDraft, clearDraft] = usePeopleDraft(config.workspace.id, 'new-team', { name_en: '', name_ar: '', leader_user_id: '' }, 'new-team', 'workspace.teams.manage');
-  const [deleting, setDeleting] = useState<string | null>(null);
+  const [deleting, setDeleting, confirmationCurrent] = usePeopleTransient<string | null>(config.workspace.id, null);
   const members = config.members.filter(m => m.status === 'active'), target = config.teams.find(team => team.id === deleting);
   if (config.workspace.kind === 'brokers') return <Panel title={t('الفرق', 'Teams')}><p className="text-base">{t('لا فرق للوسطاء. «الفريق» في أدوار الوسطاء يعني فريق الشخص في المبيعات، وتُدار الفرق من إعدادات المبيعات.', 'Brokers has no teams. “Team” in a Brokers role means the person’s Sales team; teams are set in the Sales settings.')}</p></Panel>;
   return <Panel title={t('الفرق', 'Teams')} hint={t('اختيارية. تجعل خيار رؤية «الفريق» يعمل: يرى الشخص عمل أعضاء فريقه، ويرى القائد فريقه.', 'Optional. Makes the "Team" visibility work: people see their team members\' work, and a leader sees their team.')}>
@@ -33,6 +32,6 @@ export default function TeamsSection({ config, save, busy }: SectionProps) {
     </div>}
     <ConfirmAction open={!!target && canManage} onClose={() => setDeleting(null)} title={t('حذف الفريق', 'Delete team')}
       consequence={t('سيُحذف الفريق. يبقى أعضاؤه بدون فريق.', 'The team will be deleted. Its members stay, without a team.')} typeToConfirm={target ? nameOf(isAr, target) : undefined}
-      actionLabel={t('حذف الفريق', 'Delete team')} onConfirm={async () => { if (!target || busy || !canManage || !await save('team_delete', { id: target.id })) throw new UserFacingError(t('لم يتأكد حذف الفريق. تحقّق من النتيجة قبل المحاولة مجدداً.', 'The team deletion was not confirmed. Check the result before trying again.')); setDeleting(null); }} />
+      actionLabel={t('حذف الفريق', 'Delete team')} onConfirm={async () => { if (!confirmationCurrent() || !target || busy || !canManage || !await save('team_delete', { id: target.id })) throw new UserFacingError(t('لم يتأكد حذف الفريق. تحقّق من النتيجة قبل المحاولة مجدداً.', 'The team deletion was not confirmed. Check the result before trying again.')); setDeleting(null); }} />
   </Panel>;
 }

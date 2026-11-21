@@ -7,6 +7,7 @@
  */
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
+import { Tabs } from '@/components/ui/standard/Tabs';
 import './dashboardsStandard.css';
 import { useNavigate } from 'react-router-dom';
 import { ArrowDown, ArrowUp, Check, Copy, LayoutGrid, Loader2, Pencil, Plus, RefreshCw, Share2, Trash2, X } from 'lucide-react';
@@ -542,20 +543,7 @@ function DashboardTabsContent({ api, slots }: { api: DashboardsApi; slots: Slots
   const showPeriod = tab === 'mine' ? mineItems.some((p) => p.startsWith('std:') && usesPeriod(catalogItem(p.slice(4)))) : tabDashboards.some(usesPeriod);
   const others = (list ?? []).filter((d) => !pinned.has(`dash:${d.id}`));
 
-  return <div className="dashboard-standard space-y-4 py-4">
-    <DashboardOutcome />
-    <ConfirmAction open={!!deleting} onClose={() => setDeleting(null)} title={t('Delete dashboard', 'حذف اللوحة')} consequence={t(`“${deleting?.name ?? ''}” and its cards will be removed. Shared viewers will also lose access to this dashboard. Client records are retained.`, `ستُحذف «${deleting?.name ?? ''}» وبطاقاتها، ولن يعود الفريق قادراً على فتحها. تبقى سجلات العملاء.`)} actionLabel={t('Delete dashboard', 'حذف اللوحة')} onConfirm={async () => { if (deleting) await remove(deleting); }} />
-    <header className="flex flex-wrap items-center justify-between gap-3">
-      <h2 className="text-2xl font-bold text-chocolate">{t('Dashboards', 'لوحة المؤشرات')}</h2>
-      <Button tone="secondary" disabled={blocked || load.loading || !load.data} aria-expanded={creating} onClick={() => { returning.capture(); setCreating(true); }}><Plus />{t('New dashboard', 'لوحة جديدة')}</Button>
-    </header>
-    {creating && <CreateDashboard api={api} options={options} available={availableBlock} onCreate={create} onCancel={() => { setCreating(false); returning.restore(); }}
-      renderBlock={(item, st, actions) => <BlockView item={item} settings={blockSettings(item, st)} api={api} slots={slots} actions={actions} />} />}
-    <nav className="tab-row gap-1 border-b border-sand/50" role="tablist" aria-label={t('Dashboard groups', 'مجموعات اللوحات')}>
-      {TABS.map((x) => <Button tone="quiet" key={x.key} type="button" role="tab" aria-selected={tab === x.key} onClick={() => setTab(x.key)}
-        className={`px-4 py-2.5 text-[16px] font-semibold whitespace-nowrap border-b-2 -mb-px ${tab === x.key ? 'border-copper text-[color:var(--standard-earth)]' : 'border-transparent text-[color:var(--standard-earth)] hover:text-chocolate'}`}>
-        {isAr ? x.ar : x.en}{x.key === 'mine' && pins ? <span className="ms-1.5 text-[13px] rounded-full bg-sand/60 px-1.5">{num(mineItems.length, isAr)}</span> : null}</Button>)}
-    </nav>
+  const groupContent = <div className="space-y-4">
     {showPeriod && <div className="flex flex-wrap items-center gap-1.5 text-[13px]">
       <span className="text-[color:var(--standard-earth)]">{t('Period', 'الفترة')}</span>
       <ChoiceButtons label={t('Period', 'الفترة')} options={PERIODS.map((period) => ({ value: period.key, label: isAr ? period.ar : period.en }))} value={period.startsWith('range:') ? '' : period} onChange={(next) => { setPeriod(next as PresetPeriod); setRangeOpen(false); }} />
@@ -606,5 +594,20 @@ function DashboardTabsContent({ api, slots }: { api: DashboardsApi; slots: Slots
           {d.name}<span className="text-[13px] text-[color:var(--standard-earth)]">{d.mine ? t('yours', 'لك') : t(`shared by ${d.owner ?? ''}`, `مشاركة من ${d.owner ?? ''}`)}</span>{pinButton(`dash:${d.id}`)}</span>)}</div>
       </section>}
     </div>}
+  </div>;
+
+  return <div className="dashboard-standard space-y-4 py-4">
+    <DashboardOutcome />
+    <ConfirmAction open={!!deleting} onClose={() => setDeleting(null)} title={t('Delete dashboard', 'حذف اللوحة')} consequence={t(`“${deleting?.name ?? ''}” and its cards will be removed. Shared viewers will also lose access to this dashboard. Client records are retained.`, `ستُحذف «${deleting?.name ?? ''}» وبطاقاتها، ولن يعود الفريق قادراً على فتحها. تبقى سجلات العملاء.`)} actionLabel={t('Delete dashboard', 'حذف اللوحة')} onConfirm={async () => { if (deleting) await remove(deleting); }} />
+    <header className="flex flex-wrap items-center justify-between gap-3">
+      <h2 className="text-2xl font-bold text-chocolate">{t('Dashboards', 'لوحة المؤشرات')}</h2>
+      <Button tone="secondary" disabled={blocked || load.loading || !load.data} aria-expanded={creating} onClick={() => { returning.capture(); setCreating(true); }}><Plus />{t('New dashboard', 'لوحة جديدة')}</Button>
+    </header>
+    {creating && <CreateDashboard api={api} options={options} available={availableBlock} onCreate={create} onCancel={() => { setCreating(false); returning.restore(); }}
+      renderBlock={(item, st, actions) => <BlockView item={item} settings={blockSettings(item, st)} api={api} slots={slots} actions={actions} />} />}
+    <Tabs label={t('Dashboard groups', 'مجموعات اللوحات')} selectedKey={tab}
+      onChange={(key) => setTab(key as TabKey)}
+      items={TABS.map((item) => ({ key: item.key, label: isAr ? item.ar : item.en,
+        count: item.key === 'mine' && pins ? mineItems.length : undefined, content: groupContent }))} />
   </div>;
 }

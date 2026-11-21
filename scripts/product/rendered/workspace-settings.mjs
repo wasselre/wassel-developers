@@ -140,6 +140,16 @@ async function checkPeople(page, where, lang, width, openGroup, groups) {
   }
   await take('roles');
   const metrics=await layoutChecks(page,where+'/people',width<768);assert(!metrics.smallCount,'People controls are too small: '+metrics.small.join(', '));
+  // A typed destructive question is an actor-scoped intent, not a recoverable draft.
+  await fields.getByRole('button',{name:t('Delete','حذف'),exact:true}).click();
+  await question.getByRole('textbox').fill(original);
+  await page.evaluate(()=>window.previewAs(2));await question.waitFor({state:'hidden'});
+  await page.evaluate(()=>window.previewAs(1));await fields.getByRole('textbox',{name:t('Name (English)','الاسم بالإنجليزية'),exact:true}).waitFor();
+  assert(!await question.count(),'The old authority question reopened after A/B/A');
+  await fields.getByRole('button',{name:t('Delete','حذف'),exact:true}).click();
+  assert(await question.getByRole('textbox').inputValue()==='','New authority inherited a typed destructive name');
+  await question.getByRole('button',{name:t('Cancel','إلغاء'),exact:true}).click();await question.waitFor({state:'hidden'});
+  console.log(`ok PEOPLE-AUTHORITY ${where}: typed role question retired across actual fixture A/B/A and fresh config; no destructive command`);
   console.log(`ok PEOPLE-DESIGN ${where}: searchable-to-seven choices, original Add and team/membership consequences, refused confirmation retry, removed/restore and private role draft return; local PGlite only`);
 }
 

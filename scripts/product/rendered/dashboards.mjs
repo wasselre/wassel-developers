@@ -111,6 +111,36 @@ async function readyReports(page) {
  await page.waitForFunction(()=>window.dashboardControl.pendingReads===0&&!Array.from(document.querySelectorAll('p')).some(element=>element.getBoundingClientRect().height>0&&/^(Counting…|Loading…|جارٍ الحساب…|جارٍ التحميل…)$/.test(element.textContent.trim())));
  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
 }
+async function checkGroups(page, lang, width, label) {
+ const groups = lang === 'ar' ? ['الأهم', 'لوحاتي', 'المبيعات', 'التسويق', 'خدمة العملاء'] : ['Key numbers', 'My dashboards', 'Sales', 'Marketing', 'Customer service'];
+ const writesBefore = await page.evaluate(() => window.dashboardCalls.filter(call => call.name.startsWith('attempt.')).length);
+ const bounds = async () => {
+  const control = page.locator('.dashboard-standard > .standard-tabs > .standard-tabs__control');
+  const geometry = await control.locator('button:visible').evaluateAll(elements => elements.map(e => {
+   const r=e.getBoundingClientRect(); return {label:e.textContent.trim(), left:r.left, right:r.right, width:r.width, height:r.height, cut:e.scrollWidth>e.clientWidth+1};
+  }));
+  assert(geometry.every(e => e.left>=-1 && e.right<=width+1 && !e.cut && e.height>=(width<768?44:40)), label+' fully visible group controls: '+JSON.stringify(geometry));
+  const tabs = control.getByRole('tab');
+  assert(await tabs.count() <= (width<768?3:5), label+' phone has at most three segments');
+  if(width<768) assert(await control.getByRole('button',{name:/^(More:|المزيد:)/}).count()===1, label+' remaining groups have More');
+  else assert(await tabs.count()===5, label+' desktop exposes all five groups');
+ };
+ for(const name of [...groups,groups[1]]) {
+  let tab=page.getByRole('tab',{name:new RegExp('^'+name+'(?:\\s|$)')});
+  if(!await tab.isVisible()) {
+   await page.getByRole('button',{name:/^(More:|المزيد:)/}).click();
+   const sheet=page.getByRole('dialog');await sheet.waitFor();
+   tab=sheet.getByRole('tab',{name:new RegExp('^'+name+'(?:\\s|$)')});
+  }
+  await tab.click();await readyReports(page);
+  assert(!await page.getByRole('dialog').count(),label+' selecting a group closes More');
+  assert(await page.getByRole('tab',{name:new RegExp('^'+name+'(?:\\s|$)')}).getAttribute('aria-selected')==='true',label+' selected group remains visible');
+  await bounds();
+ }
+ assert(await page.evaluate(() => window.dashboardCalls.filter(call => call.name.startsWith('attempt.')).length)===writesBefore,label+' group navigation performs no command');
+ console.log('ok '+label+' all five groups reachable without clipping, shared phone More, desktop tabs and no write');
+}
+
 async function checkStates(page, origin, lang, width, label) {
  const t=(en,ar)=>lang==='ar'?ar:en, button=(en,ar)=>page.getByRole('button',{name:t(en,ar),exact:true});
  const attemptCount=()=>page.evaluate(()=>window.dashboardCalls.filter(call=>call.name.startsWith('attempt.')).length);
@@ -201,6 +231,8 @@ try {
   if(process.argv.includes('--states-only')) { await checkStates(page,server.origin,lang,width,label);assert(!outside.length,'Unexpected network');assert(!runtimeErrors.length,'Unhandled runtime errors: '+runtimeErrors.join(' | '));await page.close();continue;}
   const create=button('New dashboard','لوحة جديدة');await create.waitFor();await page.waitForFunction(()=>!document.querySelector('button[aria-expanded="false"]:disabled')||window.dashboardCalls.some(call=>call.name==='dashboards.options'));
 
+  await checkGroups(page,lang,width,label);
+  if(process.argv.includes('--groups-only')){await shot('groups');assert(!outside.length,'Unexpected network');assert(!runtimeErrors.length,'Unhandled runtime errors: '+runtimeErrors.join(' | '));await page.close();continue;}
   await checkRoutedReturn(page,server.origin,lang,width);
   if(process.argv.includes('--navigation-only')){assert(!outside.length,'Unexpected network');assert(!runtimeErrors.length,'Unhandled runtime errors: '+runtimeErrors.join(' | '));await page.close();continue;}
   await readyReports(page);console.log('ok '+label+' root: '+await checkBasics(page,label+' root',width,1));

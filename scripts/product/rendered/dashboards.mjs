@@ -111,6 +111,18 @@ async function readyReports(page) {
  await page.waitForFunction(()=>window.dashboardControl.pendingReads===0&&!Array.from(document.querySelectorAll('p')).some(element=>element.getBoundingClientRect().height>0&&/^(Counting…|Loading…|جارٍ الحساب…|جارٍ التحميل…)$/.test(element.textContent.trim())));
  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
 }
+async function selectDashboardGroup(page, name) {
+ const tabs = page.locator('.dashboard-standard > .standard-tabs');
+ const choice = {name, ...(typeof name === 'string' ? {exact:true} : {})};
+ const visible = tabs.getByRole('tab',choice);
+ if (!await visible.count()) {
+  await tabs.getByRole('button',{name:/^(More:|المزيد:)/}).click();
+  const sheet = page.getByRole('dialog');await sheet.waitFor();
+  await sheet.getByRole('tab',choice).click();await sheet.waitFor({state:'hidden'});
+ } else await visible.click();
+ await visible.waitFor();assert(await visible.getAttribute('aria-selected')==='true','The requested dashboard group must be visibly selected after normal navigation');
+}
+
 async function checkGroups(page, lang, width, label) {
  const groups = lang === 'ar' ? ['الأهم', 'لوحاتي', 'المبيعات', 'التسويق', 'خدمة العملاء'] : ['Key numbers', 'My dashboards', 'Sales', 'Marketing', 'Customer service'];
  const writesBefore = await page.evaluate(() => window.dashboardCalls.filter(call => call.name.startsWith('attempt.')).length);
@@ -160,7 +172,7 @@ async function checkStates(page, origin, lang, width, label) {
       await page.waitForFunction(()=>!document.querySelector('.standard-failure-banner'));await readyReports(page);assert(!await button('New dashboard','لوحة جديدة').isDisabled(),'Retry must finish its actual read');assert(await attemptCount()===before,'Failed-state retry is read-only');
     }else if(status==='denied')await page.getByText(t('You do not have access here','لا تملك صلاحية هنا'),{exact:true}).waitFor();
     else if(status==='empty'){
-      await page.getByRole('tab',{name:new RegExp(t('My dashboards','لوحاتي'))}).click();await page.getByText(t('Your dashboards are empty','لوحاتك فارغة'),{exact:true}).waitFor();
+      await selectDashboardGroup(page,new RegExp(t('My dashboards','لوحاتي')));await page.getByText(t('Your dashboards are empty','لوحاتك فارغة'),{exact:true}).waitFor();
     }else assert(await button('New dashboard','لوحة جديدة').isDisabled(),'Creation disabled until initial reads finish');
     console.log('ok '+label+' '+status+': '+await checkBasics(page,label+' '+status,width,1));
    }
@@ -169,7 +181,7 @@ async function checkStates(page, origin, lang, width, label) {
 async function checkRoutedReturn(page, origin, lang, width) {
  const t=(en,ar)=>lang==='ar'?ar:en, label=`dashboards ${lang}/${width} routed return`;
  const button=(en,ar)=>page.getByRole('button',{name:t(en,ar),exact:true});
- await page.getByRole('tab',{name:new RegExp('^'+t('My dashboards','لوحاتي'))}).click();await readyReports(page);
+ await selectDashboardGroup(page,new RegExp('^'+t('My dashboards','لوحاتي')));await readyReports(page);
  const dashboard=page.getByRole('region',{name:'لوحتي',exact:true}),card=dashboard.locator('.dashboard-card-grid > [data-standard-row]').first();
  await card.locator('button.dashboard-trend-button').first().click();await card.getByText('عميل 1',{exact:true}).waitFor();
  await card.getByRole('button',{name:t('Next','التالي'),exact:true}).click();await card.getByText('عميل 11',{exact:true}).waitFor();
@@ -210,7 +222,7 @@ async function checkRoutedReturn(page, origin, lang, width) {
  assert(!await page.locator('[data-task-page]').count(),'A confirmed refusal never restores private timeline');
  console.log('ok '+label+' confirmed read refusal retires private return state');
  await page.goto(origin+`/design-standard-dashboards-preview.html?lang=${lang}`,{waitUntil:'networkidle'});await readyReports(page);
- await page.getByRole('tab',{name:t('Key numbers','الأهم'),exact:true}).click();await readyReports(page);
+ await selectDashboardGroup(page,t('Key numbers','الأهم'));await readyReports(page);
  const sales=page.getByRole('region',{name:t('Sales key numbers','أهم أرقام المبيعات'),exact:true});
  const interested=sales.locator('b').filter({hasText:new RegExp('^'+t('Interested clients','العملاء المهتمون'))}).locator('..');
  await interested.getByRole('radio',{name:/مشروع تجريبي الأول/}).click();await readyReports(page);

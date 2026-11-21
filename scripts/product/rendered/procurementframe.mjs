@@ -376,7 +376,7 @@ async function checkApprovals(page, origin, width) {
   console.log(`ok ${label}: a refused approval keeps its question open with the failure banner`);
 }
 
-/** Settings: the save shows «تم الحفظ» on its own button (P5.1); switching off needs its reason first (W7). */
+/** Settings: monetary history (PR-UI-4), reviewed policy save feedback (P5.1), and the switch-off reason (W7). */
 async function checkSettings(page, origin, width) {
   const label = `settings-${width}-save`;
   await open(page, origin, width, '?frame=settings');
@@ -385,11 +385,19 @@ async function checkSettings(page, origin, width) {
   if (shown !== '50,000') throw new Error(`${label}: the limit box shows «${shown}», expected «50,000»`);
   if (!(await page.locator('body').innerText()).includes('50,000 ريال')) throw new Error(`${label}: the settings log does not write «50,000 ريال»`);
   await page.getByLabel('حد الإعفاء شامل الضريبة (ريال)').fill('75000');
-  const save = page.getByRole('button', { name: 'حفظ الإعدادات' }).filter({ visible: true }).first();
-  await save.click();
+  if ((await page.evaluate(() => window.__procPreview.calls.filter(call => call.name === 'saveSettings').length)) !== 0) throw new Error(`${label}: financial policy saved before review`);
+  await page.getByRole('button', { name: 'مراجعة تغيير القواعد', exact: true }).click();
+  const review = page.getByRole('dialog');
+  await review.waitFor({ state: 'visible' });
+  if (!(await review.innerText()).includes('75,000 ريال')) throw new Error(`${label}: the review omits the new monetary consequence`);
+  await review.getByRole('button', { name: 'تطبيق تغيير القواعد', exact: true }).click();
+  await review.waitFor({ state: 'hidden' });
   await waitCall(page, 'saveSettings', label);
-  await page.locator('button[data-tone="main"]:visible', { hasText: 'تم الحفظ' }).waitFor({ state: 'visible', timeout: 10000 })
+  await page.getByRole('button', { name: 'تم الحفظ', exact: true }).waitFor({ state: 'visible', timeout: 10000 })
     .catch(() => { throw new Error(`${label}: the save does not show «تم الحفظ» on its button`); });
+  const writes = await page.evaluate(() => window.__procPreview.calls.filter(call => call.name === 'saveSettings'));
+  if (writes.length !== 1 || JSON.stringify(writes[0].payload) !== JSON.stringify({ legal_exemption_limit: '75000' })) throw new Error(`${label}: the reviewed policy did not send exactly its original numeric patch`);
+  if (!(await page.locator('.proc-std-lines').innerText()).includes('75,000 ريال')) throw new Error(`${label}: the saved monetary change is absent from history`);
   const off = page.getByRole('button', { name: 'إيقاف المشتريات' });
   if (!(await off.isDisabled())) throw new Error(`${label}: switching off is possible without a reason`);
   if (!(await page.getByText('اكتب سبب الإيقاف للمتابعة.').isVisible())) throw new Error(`${label}: the disabled switch does not say why (W7)`);

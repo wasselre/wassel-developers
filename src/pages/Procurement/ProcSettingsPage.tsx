@@ -42,6 +42,7 @@ function ProcSettingsBody() {
   const [problem, setProblem] = useState<{ error: unknown; attempt: number; retry: () => Promise<void> } | null>(null);
   const [review, setReview] = useState<Review | null>(null), [reading, setReading] = useState(false), [notice, setNotice] = useState('');
   const checking = useRef(false), sequence = useRef(0);
+  const [policySaved, setPolicySaved] = useState(false);
   const lifetime = procPrivateLifetime();
   const current = () => procAuthoritySnapshot() === scope && procPrivateLifetime() === lifetime && procSettingsMayWrite();
   useEffect(() => { if (loaded.blocked) procRetirePrivate(); }, [loaded.blocked]);
@@ -56,18 +57,18 @@ function ProcSettingsBody() {
   useEffect(() => {
     if (intent?.phase !== 'ack' || !intent.result || !current()) return;
     loaded.accept(intent.result); clearKeys(intent.patch); if (intent.kind === 'switch') setReason('');
-    setNotice(t('تم الحفظ', 'Saved')); setIntent(null);
+    setNotice(t('تم الحفظ', 'Saved')); setPolicySaved(intent.kind === 'policy'); setIntent(null);
   });
   useEffect(() => { if (!notice) return; const timer = setTimeout(() => setNotice(''), 2000); return () => clearTimeout(timer); }, [notice]);
   useEffect(() => () => { sequence.current++; }, []);
   const failure = (error: unknown) => userFacingMessage(error, t('تعذّر إكمال التغيير. أعد قراءة الإعدادات للتحقق.', 'The change could not be completed. Reload the settings to check them.'));
-  const update = (key: SettingKey, next: string | boolean) => { setDraft((old) => ({ ...old, [key]: next })); if (intent?.phase === 'refused') setIntent(null); };
+  const update = (key: SettingKey, next: string | boolean) => { setPolicySaved(false); setDraft((old) => ({ ...old, [key]: next })); if (intent?.phase === 'refused') setIntent(null); };
   const write = async (patch: SettingsPatch, kind: Review['kind'], base: ProcSettings) => {
     if (!current()) throw new UserFacingError(t('لم يعد هذا التغيير متاحاً.', 'This change is no longer available.'));
     const pending = procPrivateValue<SettingsIntent | null>(INTENT_KEY);
     if (pending && pending.phase !== 'refused') throw new UserFacingError(t('تحقّق من نتيجة التغيير السابق أولاً.', 'Check the previous change first.'));
     const operation: SettingsIntent = { patch, kind, before: base, phase: 'checking' };
-    setNotice(''); setIntent(operation); let started = false;
+    setNotice(''); setPolicySaved(false); setIntent(operation); let started = false;
     try {
       const latest = await api.settings();
       if (!current()) return;
@@ -164,7 +165,7 @@ function ProcSettingsBody() {
           onChange={(next) => update('single_source_reason_required', next)} />
         <TextField label={t('الضريبة المعتادة %', 'Usual VAT %')} value={String(value('default_vat_rate'))} dir="ltr" inputMode="decimal" disabled={writing}
           validate={(raw) => validPolicy('default_vat_rate', raw) ? undefined : policyError} onChange={(raw) => update('default_vat_rate', latinDigits(raw))} />
-        <Button tone="secondary" busy={reading} disabledReason={blocked ? t('تحقّق من التغيير السابق أولاً.', 'Check the previous change first.') : !policyValid ? policyError : !Object.keys(policy).length ? t('لم تتغير قواعد المراجعة أو الضريبة.', 'The review rules and VAT are unchanged.') : undefined}
+        <Button tone="secondary" busy={reading} result={policySaved ? 'saved' : undefined} onResultEnd={() => setPolicySaved(false)} disabledReason={blocked ? t('تحقّق من التغيير السابق أولاً.', 'Check the previous change first.') : !policyValid ? policyError : !Object.keys(policy).length ? t('لم تتغير قواعد المراجعة أو الضريبة.', 'The review rules and VAT are unchanged.') : undefined}
           onClick={() => prepare('policy')}>{t('مراجعة تغيير القواعد', 'Review rule changes')}</Button>
       </Card>
       <Card title={t('تشغيل المشتريات', 'Procurement on or off')}>

@@ -83,7 +83,7 @@ export default function TileMenu({ open, anchorRef, onClose, isAr, width = 192, 
   // Focus the first action once the menu is placed and visible (a hidden element cannot take focus).
   const placed = style.visibility === 'visible';
   useEffect(() => {
-    if (open && placed) menuItems(menuRef.current)[0]?.focus();
+    if (open && placed) menuItems(menuRef.current)[0]?.focus({ preventScroll: true });
   }, [open, placed]);
 
   useEffect(() => {
@@ -94,7 +94,15 @@ export default function TileMenu({ open, anchorRef, onClose, isAr, width = 192, 
       if (anchorRef.current?.contains(t)) return;
       onClose();
     };
-    const onScrollOrResize = () => onClose();
+    // A scroll queued by bringing the trigger into view can arrive after this menu opens.
+    // Close only when the anchor actually moves; scrolling inside the menu also keeps it open.
+    const anchoredAt = anchorRef.current?.getBoundingClientRect();
+    const onScroll = () => {
+      const current = anchorRef.current?.getBoundingClientRect();
+      if (!current || !anchoredAt || current.top !== anchoredAt.top || current.left !== anchoredAt.left
+        || current.width !== anchoredAt.width || current.height !== anchoredAt.height) onClose();
+    };
+    const onResize = () => onClose();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' || e.key === 'Tab') {
         if (e.key === 'Escape') e.preventDefault();
@@ -112,18 +120,18 @@ export default function TileMenu({ open, anchorRef, onClose, isAr, width = 192, 
         : -1;
       if (next < 0) return;
       e.preventDefault();
-      items[next]!.focus();
+      items[next]!.focus({ preventScroll: true });
     };
     // Capture phase so we see the event even if a child stops propagation.
     document.addEventListener('mousedown', onDown, true);
-    // Any scroll detaches the fixed menu from its anchor → close it.
-    window.addEventListener('scroll', onScrollOrResize, true);
-    window.addEventListener('resize', onScrollOrResize);
+    // A moved anchor detaches the fixed menu; a resize requires a fresh placement.
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', onResize);
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('mousedown', onDown, true);
-      window.removeEventListener('scroll', onScrollOrResize, true);
-      window.removeEventListener('resize', onScrollOrResize);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', onResize);
       document.removeEventListener('keydown', onKey);
     };
   }, [open, onClose, anchorRef]);

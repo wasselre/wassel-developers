@@ -117,7 +117,7 @@ async function run(page,origin,width,lang){
  const apply=()=>dialog().getByRole('button',{name:t('Apply rule changes','تطبيق تغيير القواعد'),exact:true});
  const cancel=()=>dialog().getByRole('button',{name:t('Cancel','إلغاء'),exact:true});
  const switchButton=on=>page.getByRole('button',{name:on?t('Switch Procurement on','تشغيل المشتريات'):t('Switch Procurement off','إيقاف المشتريات'),exact:true});
- const saved=()=>page.getByRole('status').filter({hasText:t('Saved','تم الحفظ')});
+ const saved=()=>page.locator('.proc-std-row > [role="status"]').filter({hasText:t('Saved','تم الحفظ')});
  const change=async(f,value)=>{await f.fill(value);await f.press('Tab');};
  const check=()=>page.getByRole('button',{name:t('Check result','تحقّق من النتيجة'),exact:true});
  const adopt=()=>page.getByRole('button',{name:t('Use current values','استخدام القيم الحالية'),exact:true});

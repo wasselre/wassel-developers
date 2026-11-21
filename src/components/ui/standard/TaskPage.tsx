@@ -71,7 +71,7 @@ export function TaskPage({ open = true, title, children, onClose, primary, secon
     if (!open) return;
     focusReturnEpoch++;
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    return () => { const previous = opener.current, epoch = ++focusReturnEpoch; window.setTimeout(() => { if (epoch === focusReturnEpoch && !document.querySelector('[data-task-page]') && previous?.isConnected) previous.focus({ preventScroll: true }); }, 0); };
+    return () => { const previous = opener.current, epoch = ++focusReturnEpoch; window.setTimeout(() => { if (epoch === focusReturnEpoch && !document.querySelector('[data-task-page],.standard-overlay:not([data-suspended])') && previous?.isConnected) previous.focus({ preventScroll: true }); }, 0); };
   }, [open]);
   useLayoutEffect(() => open ? host?.register() : undefined, [host?.register, open]);
   useEffect(() => { if (!open) return; let frame = 0; if (resume) { const restore = () => { if (!restoreTaskPageReturn(resume, heading.current?.closest('[data-task-page]') ?? document)) frame = requestAnimationFrame(restore); }; restore(); } else { heading.current?.scrollIntoView?.({ block: 'start' }); heading.current?.focus({ preventScroll: true }); } return () => cancelAnimationFrame(frame); }, [open, title, host?.target, resume]);

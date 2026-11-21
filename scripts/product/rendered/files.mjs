@@ -214,6 +214,19 @@ async function checkPage(page, lang, width, variant) {
   await page.keyboard.press('Escape');
   await menu.waitFor({ state: 'detached' });
   if (!(await trigger.evaluate((element) => element === document.activeElement))) fail(label, 'Escape did not return focus to the menu button');
+  if (width < 768) {
+    // Bringing this lower tile into view queues a scroll before the menu opens. It must stay open,
+    // but a subsequent real scroll that moves its anchor must still dismiss the detached menu.
+    await trigger.click();
+    await menu.waitFor({ state: 'visible' });
+    const anchorTop = await trigger.evaluate(element => element.getBoundingClientRect().top);
+    await page.evaluate(() => window.scrollBy(0, window.scrollY > 0 ? -60 : 60));
+    await page.waitForFunction(before => {
+      const anchor = document.querySelector('[data-preview="page"] [aria-haspopup="menu"]');
+      return anchor && Math.abs(anchor.getBoundingClientRect().top - before) > 1;
+    }, anchorTop);
+    await menu.waitFor({ state: 'detached' });
+  }
   await common(page, label, '[data-preview="page"]');
   console.log(`ok ${label}: real Files page lists the sample folders and files, quick filter, keyboard menu`);
 }

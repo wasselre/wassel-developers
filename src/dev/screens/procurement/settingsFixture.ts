@@ -11,7 +11,7 @@ export function settingsFixture(params: URLSearchParams, original: ProcApi, call
   let state: ProcSettings = {
     legal_exemption_limit: '50000.00', single_source_reason_required: true, order_prefix: 'PO', request_prefix: 'PR', package_prefix: 'RFQ', receipt_prefix: 'GRN',
     default_vat_rate: '15', enabled: true, standard_terms: { id: 'sample-terms', version: '3', sha256: 'a'.repeat(64), approved_at: '2026-11-16T06:12:00Z' },
-    switch: { reason: 'SYNTHETIC initial state', changed_at: '2026-11-16T06:12:00Z', changed_by: person }, history: [],
+    switch: { reason: 'SYNTHETIC initial state', changed_at: '2026-11-16T06:12:00Z', changed_by: person }, history: [{ at: '2026-11-14T06:12:00Z', by: person, action: 'changed', details: { legal_exemption_limit: { from: null, to: '50000.00' }, single_source_reason_required: { from: false, to: true } }, reason: null }],
   };
   const at = () => new Date(Date.UTC(2026, 10, 16, 6, 12, ++revision)).toISOString();
   const api: ProcApi = { ...original,

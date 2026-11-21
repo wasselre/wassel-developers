@@ -37,7 +37,7 @@ export default function Modal({
   const pageCount = host.active ? 1 : 0, language=useStandardLanguage(), titleId=useId();
   const [{covered,outside},setCoverage]=useState({covered:false,outside:false});
   const topmost=()=>{const hosts=[...document.querySelectorAll('.modal-overlay')].filter(node=>node.getClientRects().length);return hosts[hosts.length-1]===surface.current;};
-  const childDialogs=()=>[...document.querySelectorAll('[role=dialog]')].filter(node=>node!==surface.current?.querySelector('.modal-box')&&(!node.closest('.modal-overlay')||node.closest('.modal-overlay')===surface.current)&&node.getClientRects().length);
+  const childDialogs=()=>[...document.querySelectorAll('[role=dialog]')].filter(node=>node!==surface.current?.querySelector('.modal-box')&&(!node.closest('.modal-overlay')||node.closest('.modal-overlay')===surface.current)&&node.getClientRects().length&&!node.closest('[hidden],[inert],[aria-hidden="true"]')&&getComputedStyle(node).visibility!=='hidden');
   const childDialog=()=>!!document.querySelector('.standard-overlay:not([data-suspended])')||childDialogs().length>0;
   useEffect(()=>{
     if(!open)return;
@@ -50,7 +50,7 @@ export default function Modal({
     const observer=new MutationObserver(sync);observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-suspended','hidden']});return()=>observer.disconnect();
   },[open]);
   useEffect(()=>{
-    if(!open||pageCount||covered||!topmost()||!surface.current)return;
+    if(!open||pageCount||covered||childDialog()||!topmost()||!surface.current)return;
     if(!surface.current.contains(document.activeElement)){const target=surface.current.querySelector<HTMLElement>('[data-modal-initial-focus]')??surface.current.querySelector<HTMLElement>('input:not([disabled]),textarea:not([disabled])')??surface.current.querySelector<HTMLElement>('button:not([disabled]),[tabindex]');target?.focus({preventScroll:true});}
   },[open,pageCount,portalTarget,covered]);
 

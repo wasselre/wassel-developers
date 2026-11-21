@@ -1,17 +1,16 @@
 import { appLocalStorage } from '../../../lib/isolation/storage';
-/**
- * "Send the project to your client" — the broker types the client's mobile and
- * Wassel's sales line sends the project message + brochure + photos (server
- * side, rate-limited; see api/broker-portal-send.ts). The same sheet offers the
- * do-it-yourself path: copy the exact message, download the brochure.
- */
-
-import { useEffect, useState } from 'react';
-import { CheckCircle2, Copy, Download, Loader2, Send, X } from 'lucide-react';
-import { fetchProjectMessage, sendProjectToClient, type PortalFile } from '../lib/api';
+import { useEffect, useRef, useState } from 'react';
+import { CheckCircle2, Copy, Download, Send } from 'lucide-react';
+import { Button } from '@/components/ui/standard/Button';
+import { TextField } from '@/components/ui/standard/Field';
+import { LoadingShapes } from '@/components/ui/standard/States';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { CustomerModal, useCustomerFence, customerReadFailure } from '../../public/CustomerStandard';
+import { useBrokerPortalApi } from '../lib/apiContext';
+import { type PortalFile } from '../lib/api';
 import { makeT, type TKey } from '../lib/i18n';
-import { copyText } from './Media';
-
+import { copyText } from '../lib/clipboard';
+import BrokerActionButton from './BrokerActionButton';
 const BROKER_KEY = 'wassel_broker_portal_identity';
 
 function loadIdentity(): { name: string; phone: string } {
@@ -46,157 +45,63 @@ const REASONS: Record<string, TKey> = {
   sending_disabled: 'err_sending_disabled',
 };
 
-export default function SendToClientModal({
-  token, projectId, projectName, isAr, canSend, brochures, onClose,
-}: {
-  token: string;
-  projectId: string;
-  projectName: string;
-  isAr: boolean;
-  canSend: boolean;
-  brochures: PortalFile[];
-  onClose: () => void;
+export default function SendToClientModal({ token, projectId, projectName, isAr, canSend, brochures, onClose }: {
+  token: string; projectId: string; projectName: string; isAr: boolean; canSend: boolean; brochures: PortalFile[]; onClose: () => void;
 }) {
-  const t = makeT(isAr);
-  const ident = loadIdentity();
-  const [clientPhone, setClientPhone] = useState('');
-  const [clientName, setClientName] = useState('');
-  const [brokerName, setBrokerName] = useState(ident.name);
-  const [brokerPhone, setBrokerPhone] = useState(ident.phone);
+  const t = makeT(isAr), { fetchProjectMessage, sendProjectToClient } = useBrokerPortalApi(), current = useCustomerFence(`${token}:${projectId}`);
+  const [ident] = useState(loadIdentity);
+  const [clientPhone, setClientPhone] = useState(''), [clientName, setClientName] = useState('');
+  const [brokerName, setBrokerName] = useState(ident.name), [brokerPhone, setBrokerPhone] = useState(ident.phone);
   const [phase, setPhase] = useState<'form' | 'sending' | 'sent'>('form');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null), [attempt, setAttempt] = useState(0);
   const [message, setMessage] = useState<{ ar: string; en: string } | null | undefined>(undefined);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchProjectMessage(token, projectId)
-      .then((r) => { if (!cancelled) setMessage(r.message); })
-      .catch((e: Error) => {
-        console.error('[broker-portal] message preview failed:', e.message);
-        if (!cancelled) setMessage(null);
-      });
-    return () => { cancelled = true; };
-  }, [token, projectId]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
-  const submit = async () => {
-    setError(null);
-    if (brokerName.trim().length < 2) { setError(t('err_broker_name_required')); return; }
-    setPhase('sending');
+  const [messageError, setMessageError] = useState(false), [messageAttempt, setMessageAttempt] = useState(0);
+  const form = useRef<HTMLFormElement>(null), locked = useRef(false), messageTicket = useRef(0);
+  const loadMessage = async () => {
+    const ticket = ++messageTicket.current;
     try {
-      const r = await sendProjectToClient(token, {
-        projectId, clientPhone, clientName, brokerName: brokerName.trim(), brokerPhone, lang: isAr ? 'ar' : 'en',
-      });
-      if (r.ok) {
-        saveIdentity(brokerName.trim(), brokerPhone.trim());
-        setPhase('sent');
-        return;
-      }
-      setError(t(REASONS[r.reason ?? ''] ?? 'err_generic'));
-    } catch (e) {
-      console.error('[broker-portal] send failed:', e);
-      setError(t('err_generic'));
+      const result = await fetchProjectMessage(token, projectId);
+      if (current() && messageTicket.current === ticket) { setMessage(result.message); setMessageError(false); }
+    } catch {
+      if (current() && messageTicket.current === ticket) { setMessageError(true); setMessageAttempt((value) => value + 1); }
+      throw new Error(customerReadFailure(isAr));
     }
-    setPhase('form');
   };
-
-  const text = message ? (isAr ? message.ar : message.en) || message.ar : '';
-  const input = 'w-full h-11 rounded-xl border border-sand bg-white px-3 text-sm text-charcoal focus:outline-hidden focus:border-copper';
-
-  return (
-    <div className="fixed inset-0 z-75 bg-black/50 flex items-end sm:items-center justify-center sm:p-4" role="dialog" aria-modal="true" onClick={onClose}>
-      <div className="w-full sm:max-w-lg max-h-[92vh] overflow-y-auto bg-cream-light rounded-t-3xl sm:rounded-2xl shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 px-5 py-4 bg-white/95 backdrop-blur-sm border-b border-sand/40">
-          <div className="min-w-0">
-            <div className="text-xs text-charcoal/50 truncate">{projectName}</div>
-            <div className="text-lg font-bold text-chocolate">{t('sendToClient')}</div>
-          </div>
-          <button type="button" onClick={onClose} aria-label={t('close')} className="p-2 rounded-lg hover:bg-cream"><X size={18} /></button>
-        </div>
-
-        <div className="p-5 space-y-5">
-          {canSend && phase !== 'sent' && (
-            <form
-              className="space-y-3"
-              onSubmit={(e) => { e.preventDefault(); void submit(); }}
-            >
-              <p className="text-sm text-charcoal/70 leading-7">{t('sendIntro')}</p>
-              <label className="block">
-                <span className="text-xs font-bold text-charcoal/60">{t('clientPhone')}</span>
-                <input className={input} dir="ltr" inputMode="tel" autoComplete="off" placeholder="05XXXXXXXX" required
-                  value={clientPhone} onChange={(e) => setClientPhone(e.target.value)} />
-              </label>
-              <label className="block">
-                <span className="text-xs font-bold text-charcoal/60">{t('clientName')}</span>
-                <input className={input} value={clientName} onChange={(e) => setClientName(e.target.value)} maxLength={80} />
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="block">
-                  <span className="text-xs font-bold text-charcoal/60">{t('brokerName')}</span>
-                  <input className={input} value={brokerName} onChange={(e) => setBrokerName(e.target.value)} maxLength={80} required />
-                </label>
-                <label className="block">
-                  <span className="text-xs font-bold text-charcoal/60">{t('brokerPhone')}</span>
-                  <input className={input} dir="ltr" inputMode="tel" placeholder="05XXXXXXXX" value={brokerPhone} onChange={(e) => setBrokerPhone(e.target.value)} />
-                </label>
-              </div>
-              {error && <div className="rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm px-3 py-2">{error}</div>}
-              <button
-                type="submit"
-                disabled={phase === 'sending'}
-                className="w-full h-12 rounded-xl bg-[#25D366] text-white font-bold inline-flex items-center justify-center gap-2 hover:opacity-90 disabled:opacity-60"
-              >
-                {phase === 'sending' ? <><Loader2 size={18} className="animate-spin" /> {t('sending')}</> : <><Send size={18} /> {t('send')}</>}
-              </button>
-            </form>
-          )}
-
-          {phase === 'sent' && (
-            <div className="text-center rounded-2xl bg-white border border-emerald-200 p-6">
-              <CheckCircle2 size={40} className="mx-auto text-emerald-600" />
-              <div className="mt-2 text-lg font-bold text-chocolate">{t('sentTitle')}</div>
-              <p className="mt-1 text-sm text-charcoal/70 leading-7">{t('sentBody')}</p>
-              <button
-                type="button"
-                onClick={() => { setClientPhone(''); setClientName(''); setPhase('form'); }}
-                className="mt-4 px-4 py-2 rounded-xl border border-sand text-sm font-bold text-charcoal hover:border-copper"
-              >
-                {t('sendAnother')}
-              </button>
-            </div>
-          )}
-
-          {!canSend && <div className="rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm px-3 py-2">{t('err_sending_disabled')}</div>}
-
-          <div className="space-y-3">
-            <div className="text-xs font-bold text-charcoal/50">{t('orYourself')}</div>
-            {message === undefined && <div className="flex justify-center py-4"><Loader2 className="animate-spin text-copper" /></div>}
-            {text && (
-              <div className="rounded-xl bg-white border border-sand/50">
-                <pre className="p-3 text-xs text-charcoal leading-6 whitespace-pre-wrap font-[inherit] max-h-56 overflow-y-auto" dir={isAr ? 'rtl' : 'ltr'}>{text}</pre>
-                <div className="px-3 pb-3">
-                  <button type="button" onClick={() => void copyText(text, t('messageCopied'), t('copyFailed'))}
-                    className="w-full h-10 rounded-lg bg-chocolate text-white text-sm font-bold inline-flex items-center justify-center gap-2 hover:opacity-90">
-                    <Copy size={16} /> {t('copyMessage')}
-                  </button>
-                </div>
-              </div>
-            )}
-            {brochures.filter((b) => b.download).map((b) => (
-              <a key={b.id} href={b.download ?? undefined}
-                className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-white border border-sand/50 text-sm text-charcoal hover:border-copper">
-                <Download size={16} className="text-copper shrink-0" />
-                <span className="truncate">{t('downloadBrochure')} — {b.name}</span>
-              </a>
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
+  useEffect(() => { void loadMessage().catch(() => {}); return () => { messageTicket.current++; }; }, [token, projectId, fetchProjectMessage]);
+  const submit = async () => {
+    if (!current() || !canSend || locked.current || phase === 'sent' || !form.current?.reportValidity()) return false;
+    if (brokerName.trim().length < 2) { setError(t('err_broker_name_required')); setAttempt((value) => value + 1); return false; }
+    locked.current = true; setPhase('sending');
+    try {
+      const result = await sendProjectToClient(token, { projectId, clientPhone, clientName, brokerName: brokerName.trim(), brokerPhone, lang: isAr ? 'ar' : 'en' });
+      if (!current()) return false;
+      if (result.ok) { saveIdentity(brokerName.trim(), brokerPhone.trim()); setError(null); setPhase('sent'); return true; }
+      setError(t(REASONS[result.reason ?? ''] ?? 'err_generic'));
+    } catch { if (!current()) return false; setError(t('err_generic')); }
+    finally { locked.current = false; }
+    if (current()) { setAttempt((value) => value + 1); setPhase('form'); } return false;
+  };
+  const text = message ? (isAr ? message.ar : message.en) || message.ar : '', formId = 'broker-send-client';
+  return <CustomerModal title={t('sendToClient')} onClose={onClose} busy={phase === 'sending'}
+    footer={canSend && phase !== 'sent' ? <Button tone="main" type="submit" form={formId} busy={phase === 'sending'}><Send size={18} />{t('send')}</Button> : undefined}>
+    <p>{projectName}</p>
+    {canSend && phase !== 'sent' && <form ref={form} id={formId} className="space-y-4" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+      <p>{t('sendIntro')}</p>
+      <TextField label={t('clientPhone')} type="tel" inputMode="tel" dir="ltr" autoComplete="off" required value={clientPhone} onChange={setClientPhone} />
+      <TextField label={t('clientName')} value={clientName} onChange={setClientName} maxLength={80} />
+      <TextField label={t('brokerName')} value={brokerName} onChange={setBrokerName} maxLength={80} required />
+      <TextField label={t('brokerPhone')} type="tel" inputMode="tel" dir="ltr" value={brokerPhone} onChange={setBrokerPhone} />
+      {error && <FailureBanner message={error} attempt={attempt} onRetry={async () => { if (!await submit()) throw new Error(error); }} onClose={() => setError(null)} />}
+    </form>}
+    {phase === 'sent' && <section className="customer-panel" role="status"><CheckCircle2 aria-hidden size={40} /><h2>{t('sentTitle')}</h2><p>{t('sentBody')}</p>
+      <Button tone="secondary" onClick={() => { setClientPhone(''); setClientName(''); setPhase('form'); }}>{t('sendAnother')}</Button></section>}
+    {!canSend && <p role="status">{t('err_sending_disabled')}</p>}
+    <section className="space-y-3"><h2>{t('orYourself')}</h2>
+      {message === undefined && !messageError && <LoadingShapes variant="cards" />}
+      {messageError && <FailureBanner placement="in-place" message={customerReadFailure(isAr)} attempt={messageAttempt} onRetry={loadMessage} />}
+      {text && <div className="customer-panel"><p className="whitespace-pre-wrap" dir={isAr ? 'rtl' : 'ltr'}>{text}</p>
+        <BrokerActionButton scope={`${token}:${projectId}:${text}`} action={(current) => copyText(text, t('messageCopied'), t('copyFailed'), current)} failure={t('copyFailed')} success={t('messageCopied')}><Copy size={20} />{t('copyMessage')}</BrokerActionButton></div>}
+      {brochures.filter((brochure) => brochure.download).map((brochure) => <a key={brochure.id} href={brochure.download ?? undefined} className="flex items-center gap-2 px-3 py-3 rounded-xl bg-white border border-sand text-charcoal"><Download size={16} aria-hidden /><span>{t('downloadBrochure')} — {brochure.name}</span></a>)}
+    </section>
+  </CustomerModal>;
 }

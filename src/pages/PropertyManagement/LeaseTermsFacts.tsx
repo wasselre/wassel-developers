@@ -1,0 +1,6 @@
+/** Every original version fact remains reviewable without changing the stored rent or date calculations. */
+import type {Row} from '@/lib/propertyManagement/api';
+import {sar} from '@/lib/commerce/format';
+import {CYCLES,VERSION_STATUS,word} from '@/lib/propertyManagement/labels';
+import {PmCard,pmDay,usePmText} from './standardPm';
+export function LeaseTermsFacts({row,title}:{row:Row;title?:string}){const {t,isAr,language}=usePmText();return <PmCard title={title??t('شروط النسخة','Version terms')}><p>{t('النسخة','Version')} <bdi>{String(row.version_no??'—')}</bdi> · {word(VERSION_STATUS,String(row.status??''),isAr)}</p><p>{pmDay(row.starts_on,language)} → {pmDay(row.ends_on,language)}</p><p>{t('الإيجار السنوي','Yearly rent')}: {sar(row.annual_rent,isAr)} · {word(CYCLES,String(row.payment_cycle),isAr)}</p><p>{t('التأمين','Deposit')}: {sar(row.deposit,isAr)}</p><p>{t('الخدمات سنوياً','Service charge a year')}: {sar(row.service_charge,isAr)}</p><p>{t('ضريبة الإيجار','VAT on rent')}: <bdi>{row.vat_percent===null||row.vat_percent===undefined?'—':String(row.vat_percent)+'%'}</bdi></p>{!!row.terms_note&&<p className="pm-standard__text">{String(row.terms_note)}</p>}{!!row.reason&&<p className="pm-standard__text">{String(row.reason)}</p>}{!!row.decision_reason&&<p className="pm-standard__text">{String(row.decision_reason)}</p>}</PmCard>;}

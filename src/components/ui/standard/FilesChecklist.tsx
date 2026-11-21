@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useState,type ReactNode } from 'react';
 import { StatusChip, type StatusTone } from './Chips';
 import { FileInputLabel } from './FileAdder';
 import { canOpenFile, FileRow, UploadProgress } from './FileList';
@@ -47,12 +47,9 @@ type PaperRemoval =
     onRestore: (itemKey: string, file: StandardFile) => void | Promise<void>;
   };
 
-export type FilesChecklistProps = PaperRemoval & Pick<FilePreviewProps, 'resolveUrl' | 'download'> & {
+type PaperInput = {renderPaper?:undefined;onAdd:(itemKey:string,files:File[])=>void;onRetry:(itemKey:string,fileId:string)=>void|Promise<void>} | {renderPaper:(item:ChecklistItem)=>ReactNode;onAdd?:never;onRetry?:never};
+export type FilesChecklistProps = PaperRemoval & Pick<FilePreviewProps, 'resolveUrl' | 'download'> & PaperInput & {
   items: ChecklistItem[];
-  /** The person chose files for one paper; uploading stays with the caller. */
-  onAdd: (itemKey: string, files: File[]) => void;
-  /** Starts the caller's upload again for one failed file of a paper (P9.3). */
-  onRetry: (itemKey: string, fileId: string) => void | Promise<void>;
   title: string;
   /** A line under the title, for example the client and unit. */
   context?: string;
@@ -107,6 +104,7 @@ export function FilesChecklist({
   download,
   onRemove,
   onRestore,
+  renderPaper,
 }: FilesChecklistProps) {
   const language = useStandardLanguage();
   const text = TEXT[language];
@@ -164,13 +162,14 @@ export function FilesChecklist({
                   : item.note && <span className="standard-files-checklist__note">{item.note}</span>}
                 {item.error && !uploading && <span className="standard-files-checklist__error" role="alert">{item.error}</span>}
               </div>
+              {renderPaper?<div className="standard-files-checklist__files">{renderPaper(item)}</div>:<>
               {canAdd && (
                 <FileInputLabel
                   className="standard-button standard-button--secondary standard-file-button standard-files-checklist__add"
                   accept={accept}
                   multiple={item.multiple}
                   ariaLabel={adds ? text.addLabel(item.label) : text.replaceLabel(item.label)}
-                  onAdd={(picked) => onAdd(item.key, picked)}
+                  onAdd={(picked) => onAdd?.(item.key, picked)}
                 >
                   {adds && <icons.plus />}
                   <span aria-hidden="true">{adds ? text.add : text.replace}</span>
@@ -184,7 +183,7 @@ export function FilesChecklist({
                       key={file.id}
                       file={file}
                       onOpen={canOpenFile(file, resolveUrl) ? () => setOpenId(file.id) : undefined}
-                      onRetry={() => onRetry(item.key, file.id)}
+                      onRetry={() => onRetry?.(item.key, file.id)}
                       // A wrong page can leave a paper that takes several files; a removal that fails is the caller's to report.
                       onRemove={removable && item.multiple && item.state !== 'accepted'
                         ? () => { remove(item.key, file).catch(() => undefined); }
@@ -192,7 +191,7 @@ export function FilesChecklist({
                     />
                   ))}
                 </ul>
-              )}
+              )}</>}
             </li>
           );
         })}

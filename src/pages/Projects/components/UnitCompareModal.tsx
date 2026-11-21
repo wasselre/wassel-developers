@@ -1,5 +1,6 @@
-import Modal from '@/components/ui/Modal';
-import Badge from '@/components/ui/Badge';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { StatusChip } from '@/components/ui/standard/Chips';
+import { money } from '@/components/ui/standard/format';
 import { bestUnitBy, type UnitView } from '@/lib/projects/unitView';
 
 interface UnitCompareModalProps {
@@ -10,7 +11,7 @@ interface UnitCompareModalProps {
   isAr: boolean;
 }
 
-const SAR = (n: number | null, isAr: boolean) => (n === null ? null : `${n.toLocaleString(isAr ? 'ar-SA' : 'en-US')} ${isAr ? 'ر.س' : 'SAR'}`);
+const SAR = (n: number | null, isAr: boolean) => n === null ? null : money(n, isAr ? 'ar' : 'en');
 
 export default function UnitCompareModal({ open, onClose, units, isAr }: UnitCompareModalProps) {
   const dash = '—';
@@ -21,7 +22,7 @@ export default function UnitCompareModal({ open, onClose, units, isAr }: UnitCom
   const rows: { label: string; render: (u: UnitView) => React.ReactNode; bestId?: string | null }[] = [
     { label: isAr ? 'رمز المطور' : 'Dev. code', render: (u) => u.developerCode ?? dash },
     { label: isAr ? 'النوع' : 'Type', render: (u) => (u.type ? (isAr ? u.type.label_ar : u.type.label_en) : dash) },
-    { label: isAr ? 'الحالة' : 'Status', render: (u) => (u.status ? <Badge label={isAr ? u.status.label_ar : u.status.label_en} color={u.status.color ?? undefined} /> : dash) },
+    { label: isAr ? 'الحالة' : 'Status', render: (u) => (u.status ? <StatusChip tone={u.status.value === "sold" ? "quiet" : "sand"}>{isAr ? u.status.label_ar : u.status.label_en}</StatusChip> : dash) },
     { label: isAr ? 'السعر' : 'Price', render: (u) => SAR(u.totalPrice, isAr) ?? dash, bestId: cheapestId },
     { label: isAr ? 'المساحة' : 'Area', render: (u) => (u.area !== null ? `${u.area} m²` : dash), bestId: largestId },
     { label: isAr ? 'سعر المتر' : 'Price/m²', render: (u) => SAR(u.pricePerM2, isAr) ?? dash, bestId: bestPerM2Id },
@@ -31,11 +32,11 @@ export default function UnitCompareModal({ open, onClose, units, isAr }: UnitCom
   ];
 
   return (
-    <Modal open={open} onClose={onClose} title={isAr ? `مقارنة ${units.length} وحدات` : `Compare ${units.length} units`} maxWidth="max-w-3xl">
+    <Overlay open={open} onClose={onClose} title={isAr ? `مقارنة ${units.length} وحدات` : `Compare ${units.length} units`} size="wide">
       {units.length < 2 ? (
         <p className="text-charcoal/60 text-sm">{isAr ? 'اختر وحدتين على الأقل للمقارنة.' : 'Select at least two units to compare.'}</p>
       ) : (
-        <div className="space-y-4">
+        <div className="inventory-commercial inventory-unit-compare space-y-4">
           <div className="overflow-x-auto">
             <table className="w-full text-sm border-collapse">
               <thead>
@@ -65,6 +66,6 @@ export default function UnitCompareModal({ open, onClose, units, isAr }: UnitCom
           </p>
         </div>
       )}
-    </Modal>
+    </Overlay>
   );
 }

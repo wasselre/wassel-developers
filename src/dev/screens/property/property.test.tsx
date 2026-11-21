@@ -180,6 +180,6 @@ describe('Today’s «الاتفاقيات والوحدات» (BW-SI1-6)', () =>
     const source = (await import('node:fs')).readFileSync('src/pages/PropertyManagement/TodayPage.tsx', 'utf8');
     expect(source).toMatch(/seesEveryUnit\(scope, administrator\)/);
     expect(source).toMatch(/useCan\('property', 'pm\.today\.view'\)/);
-    expect(source).toMatch(/unassigned=\{everyUnit \? count\('units_unassigned'\) : null\}/);
+    expect(source).toMatch(/<PmTodayWorkspace\s+everyUnit=\{seesEveryUnit\(scope, administrator\)\}/);
   });
 });

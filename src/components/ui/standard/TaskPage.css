@@ -1,0 +1,44 @@
+.standard-task-page { min-width:0; display:grid; gap:var(--standard-space-16); color:var(--standard-shade); font-family:var(--standard-font-family); font-size:var(--standard-text-18); line-height:var(--standard-line-paragraph); }
+.standard-task-page__header { display:flex; align-items:center; flex-wrap:wrap; gap:var(--standard-space-12); }
+.standard-task-page__header h1 { flex:1; color:var(--standard-earth); font-size:var(--standard-text-28); margin:0; }
+.standard-task-page__body { min-width:0; }
+@media(max-width:767px){ .standard-task-page .standard-frame__phone-action .standard-button { min-height:48px; } }
+
+.standard-task-page__header h1 { scroll-margin-block-start:calc(var(--shell-bar-h, 0px) + var(--standard-space-16)); }
+.standard-task-page__header h1:focus { outline:none; }
+
+/* A long task opened from a legacy reference window becomes the current full page. */
+body:has(.standard-task-host) { overflow:hidden; }
+.modal-overlay.standard-task-host { display:block; padding:0; background:var(--standard-cream); }
+.standard-task-host .modal-box { width:100%; max-width:none; height:100dvh; max-height:100dvh; border-radius:0; box-shadow:none; overflow:auto; background:var(--standard-cream); }
+.standard-task-host__body { box-sizing:border-box; max-width:1080px; margin-inline:auto; padding:var(--standard-space-24); }
+@media(max-width:767px){ .standard-task-host__body { padding:var(--standard-space-16); } }
+
+.modal-overlay.standard-task-host,.standard-task-host .modal-box { animation:none; backdrop-filter:none; }
+
+.standard-task-boundary,.standard-task-boundary__content { display:contents; }
+.standard-task-boundary__content[hidden],.standard-task-boundary__page[hidden],.standard-task-host__original[hidden],.standard-task-host__body[hidden] { display:none; }
+.standard-task-boundary__page { min-width:0; }
+
+@media(max-width:767px){ .standard-task-page__header h1 { font-size:var(--standard-text-24); } }
+
+/* Preserve native fullscreen while a nested task replaces the current view. */
+.standard-task-boundary__content[data-task-fullscreen] { visibility:hidden; }
+.standard-task-boundary__content[data-task-fullscreen] .standard-task-host,
+.standard-task-boundary__content[data-task-fullscreen] .standard-task-boundary__page,
+.standard-task-boundary__content[data-task-fullscreen] .standard-overlay { visibility:visible; }
+:fullscreen:has(> .standard-task-boundary__page[data-task-fullscreen-page]:not(:empty):not([hidden])) { display:grid; grid-template: minmax(0,1fr) / minmax(0,1fr); }
+:fullscreen:has(> .standard-task-boundary__page[data-task-fullscreen-page]:not(:empty):not([hidden])) > * { grid-area:1 / 1; min-width:0; min-height:0; }
+.standard-task-boundary__page[data-task-fullscreen-page]:not(:empty):not([hidden]) { position:relative; z-index:50; box-sizing:border-box; height:100%; overflow:auto; padding:var(--standard-space-24); background:var(--standard-cream); }
+.standard-task-boundary__page:empty { display:none; }
+@media(max-width:767px){ .standard-task-boundary__page[data-task-fullscreen-page]:not(:empty):not([hidden]) { padding:var(--standard-space-16); } }
+
+/* A task owns its 72px save bar, including when its host has no StandardFrame. Local Undo stays above it. */
+@media(max-width:767px){ .standard-task-page[data-task-save] { --standard-frame-bottom:72px; } }
+
+/* A selected list stays mounted behind a task; its selection bar must not hide the new task’s action. */
+@media(max-width:767px){ :root[data-standard-selection] .standard-task-page[data-task-save] .standard-frame__phone-action { visibility:visible; } }
+
+/* The owning workspace may style h1; task pages retain B2 type and room for a readable record name. */
+[data-task-page].standard-task-page .standard-task-page__header h1 { font-family:var(--standard-font-family); font-size:var(--standard-text-28); min-width:0; overflow-wrap:anywhere; }
+@media(max-width:767px){ [data-task-page].standard-task-page .standard-task-page__header h1 { font-size:var(--standard-text-24); flex:1 1 100%; } }

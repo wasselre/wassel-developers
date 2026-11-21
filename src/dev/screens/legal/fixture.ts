@@ -52,6 +52,8 @@ export function buildLegalFixture({ role = 'lead', status = 'ready', fail = '', 
     request('r1', 'LR-0012', 'هل يحق لنا إنهاء عقد الصيانة قبل موعده؟ (تجريبي)', 'answered', { due_on: null }),
     request('r5', 'LR-0011', 'Lease renewal question (sample)', 'closed', { due_on: day(-20), requester: ME, mine: true }),
   ];
+  if(fail.startsWith('today'))requests=requests.map(r=>r.id==='r2'?{...r,requester:ME,mine:true}:r);
+  if(fail==='today-many')requests.push(...Array.from({length:62},(_,i)=>request('today-request-'+i,'LR-TODAY-'+i,'SYNTHETIC Today request '+String(i).padStart(3,'0'),'in_review',{requester:ME,mine:true,assigned_to:ME,assigned_to_me:true,due_on:day(i%2===0?-2:3)})));
   if (role === 'member') requests = requests.filter((r) => r.mine);
   // ?many=1: more requests than one read returns (the server's limit is 200), to show counts as lower bounds.
   if (many) {

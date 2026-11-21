@@ -1,188 +1,65 @@
-/**
- * One agreement (app_legal_agreement_get): the three badges, the exact pack, its numbered
- * versions with redlines and annexes, clause issues, Legal's decision, the business and Finance
- * decisions, the signatory's decision and the signed copy. Every action names the row version
- * it read, and a decision names the pack it saw, so a change in between is refused.
- */
-import { useContext, useMemo, useState } from 'react';
-import { handoffsApi, type Handoff } from '@/lib/handoffs/api';
-import { useNavigate } from 'react-router-dom';
-import { LegalApiContext, requestKey, type AgreementDetail, type Decision, type DecisionLink, type SignedCopy } from '@/lib/legal/api';
-import {
-  AGREEMENT_KIND, AGREEMENT_STATUS, COPY_STATUS, OUTCOME, DECISION, EXECUTION, HISTORY_ACTION, ISSUE_STATUS, LINK_KIND, LINK_SOURCE, ORIGIN, SEVERITY,
-  SYSTEM_REASONS, amountsText, partyName, personName, riyadhDateTime, riyadhDay, riyadhToday, shortSha, word,
-} from '@/lib/legal/labels';
-import { HoldForm, HoldList } from './HoldsPanel';
+/** One current-page agreement record; every numbered version, decision and immutable copy stays reachable. */
+import {useContext,useRef,useState} from 'react';
+import {useNavigate} from 'react-router-dom';
+import {LegalApiContext,type AgreementDetail} from '@/lib/legal/api';
+import {AGREEMENT_KIND,AGREEMENT_STATUS,COPY_STATUS,DECISION,EXECUTION,ISSUE_STATUS,LINK_KIND,LINK_SOURCE,ORIGIN,OUTCOME,SEVERITY,SYSTEM_REASONS,amountsText,personName,word} from '@/lib/legal/labels';
+import {Button} from '@/components/ui/standard/Button';
+import {StatusChip,type StatusTone} from '@/components/ui/standard/Chips';
+import {DataList,type DataColumn,type DataRow} from '@/components/ui/standard/DataList';
+import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
+import {ScreenState} from '@/components/ui/standard/States';
+import {TaskPage,captureTaskPageReturn,type TaskPageReturn} from '@/components/ui/standard/TaskPage';
+import {AgreementForm} from './AgreementForm';
+import {AgreementTask,AgreementPackFacts} from './AgreementTask';
+import type {AgreementAction} from './agreementActionDesign';
+import {useLegalAuthorityKey,useLegalMemoryDraft} from './designScope';
+import {LegalFileButton} from './FilePreview';
+import {HoldForm,HoldList,HoldTask,type HoldTaskSpec} from './HoldsPanel';
 import HrTermsPanel from './HrTermsPanel';
-import { ObligationForm, ObligationRow } from './ObligationsPage';
-import {
-  FileLink, FileList, Loading, Notice, PartySelect, PersonSelect, Pill, Refusal, Section, TextForm, UploadButton, useAct, useIsAr, useLegalLoad, useT,
-} from './parts';
+import {ObligationForm,DutyDetail} from './ObligationsPage';
+import {RecordEntryTask,type EntryReceipt} from './RecordEntryTask';
+import {RecordNotes,RecordHistory,RecordDuties} from './RecordLists';
+import {useRecordLists,type RecordListControl} from './recordNavigation';
+import {Code,LegalCard,LegalFileRows,dayText,momentText,useLegalText} from './legalStandard';
+import {useLegalLoad} from './parts';
 
-type Upload = { id: string; sha256: string; name: string };
-
-export default function AgreementPanel({ id, onChanged, onOpen }: { id: string; onChanged: () => void; onOpen?: (id: string) => void }) {
-  const t = useT();
-  const isAr = useIsAr();
-  const api = useContext(LegalApiContext);
-  const navigate = useNavigate();
-  // One request key per amendment form: a second click returns the same amendment (R16-U-1).
-  const amendKey = useMemo(() => requestKey('legal-amendment'), [id]);
-  const { data: a, error, reload, setData } = useLegalLoad((x) => x.agreement(id), [id]);
-  const [form, setForm] = useState<string | null>(null);
-  const { busy, error: actError, act } = useAct();
-  if (error) return <Refusal text={error} />;
-  if (!a) return <Loading />;
-  const done = (x: unknown) => { setData(x as AgreementDetail); setForm(null); onChanged(); };
-  const run = (fn: () => Promise<unknown>) => act(fn, done);
-  const current = a.versions[0] ?? null;
-  return <div className="mt-3 grid min-w-0 gap-3">
-    <div className="grid gap-1 text-xs">
-      <div className="flex flex-wrap items-center gap-2">
-        <span>{word(AGREEMENT_KIND, a.kind, isAr)}</span>
-        <span>{a.party ? partyName(a.party, isAr) : a.counterparty}</span>
-        <span className="text-charcoal/60">{word(ORIGIN, a.origin.kind, isAr)}{a.origin.version ? ` · ${t('نسخة المصدر', 'source version')} ${a.origin.version}` : ''}</span>
-        {!a.execution_required && <Pill tone="quiet" text={t('تُجاز ولا توقّع هنا', 'Cleared, not signed here')} />}
-      </div>
-      {a.owner && <p>{t('المالك في العمل', 'Business owner')}: {personName(a.owner, isAr)}{a.reviewer ? ` · ${t('المراجع', 'Reviewer')}: ${personName(a.reviewer, isAr)}` : ''}</p>}
-      {a.request && <p className="text-charcoal/60">{t('الطلب', 'Request')} {a.request.number}: {a.request.subject}</p>}
-      {a.handoff && a.handoff.status === 'superseded' && <Notice tone="warn">{t('أرسلت الجهة نسخة أحدث تنتظر في قائمة المراجعة.', 'The sender sent a newer version, waiting in the review queue.')}</Notice>}
-    </div>
-
-    <Badges a={a} />
-
-    {a.pack && current && <p className="text-[11px] text-charcoal/60">{t('الحزمة الحالية', 'Current pack')}: {t('النسخة', 'version')} {current.version_no} ·
-      {' '}<span className="font-mono" dir="ltr" title={a.pack_sha256 ?? ''}>{shortSha(a.pack_sha256)}</span> · {t('الملاحق', 'Annexes')}: {current.annexes.length}</p>}
-    {a.amends && <p className="text-xs">{t('تعديل على', 'Amends')} {a.amends.number}: {a.amends.title}</p>}
-    {a.signed && <Notice>{t('هذه الاتفاقية موقّعة ونسختها محققة، فلا تتغير. أي تغيير يكون تعديلاً عليها في اتفاقية جديدة.',
-      'This agreement is signed and its copy verified, so it does not change. Any change is an amendment, in a new agreement.')}</Notice>}
-    {a.amendments.length > 0 && <p className="text-xs">{t('التعديلات', 'Amendments')}: {a.amendments.map((x) => `${x.number} (${word(AGREEMENT_STATUS, x.status, isAr)})`).join(isAr ? '، ' : ', ')}</p>}
-
-    <div className="flex flex-wrap gap-2">
-      {a.can.edit && <button type="button" className="app-secondary" onClick={() => setForm(form === 'edit' ? null : 'edit')}>{t('تعديل البيانات', 'Edit details')}</button>}
-      {a.can.amend && <button type="button" className="app-secondary" onClick={() => setForm(form === 'amend' ? null : 'amend')}>{t('بدء تعديل عليها', 'Start an amendment')}</button>}
-      {a.can.assign && <button type="button" className="app-secondary" onClick={() => setForm(form === 'assign' ? null : 'assign')}>{t('المراجع', 'Reviewer')}</button>}
-      {a.can.note && <button type="button" className="app-secondary" onClick={() => setForm(form === 'note' ? null : 'note')}>{t('ملاحظة خاصة', 'Private note')}</button>}
-      {a.can.hold && <button type="button" className="app-secondary" onClick={() => setForm(form === 'hold' ? null : 'hold')}>{t('إيقاف قانوني', 'Legal hold')}</button>}
-      {a.can.obligation && <button type="button" className="app-secondary" onClick={() => setForm(form === 'duty' ? null : 'duty')}>{t('التزام', 'Duty')}</button>}
-      {a.can.cancel && <button type="button" className="app-secondary" onClick={() => setForm(form === 'cancel' ? null : 'cancel')}>{t('إلغاء الاتفاقية', 'Cancel the agreement')}</button>}
-    </div>
-    {a.can.cancel_blocked === 'answered_to_sender' && <p className="text-[11px] text-charcoal/60">{t(
-      'أرسلت الشؤون القانونية ردّها إلى الجهة المرسِلة وتبني عليه، فلا تُلغى الاتفاقية هنا؛ تعدّل الجهة عملها أو تسحبه، ونسخة أحدث منها تعيد فتحها.',
-      "Legal's answer has gone to the sending workspace, which acts on it, so the agreement is not cancelled here; the sender changes or withdraws its work, and a newer version from it reopens this.")}</p>}
-    <Refusal text={actError} />
-    {form === 'edit' && <EditForm a={a} onDone={done} onClose={() => setForm(null)} />}
-    {form === 'assign' && <AssignForm a={a} onDone={done} onClose={() => setForm(null)} />}
-    {form === 'amend' && <TextForm label={t('عنوان التعديل', 'The amendment\'s title')} initial={`${a.title} — ${t('تعديل', 'amendment')}`} action={t('بدء التعديل', 'Start')}
-      onClose={() => setForm(null)} onSubmit={(v) => api.saveAgreement(null, null, { title: v, amends_id: a.id }, amendKey)
-        .then((x) => { setForm(null); if (onOpen) onOpen(x.id); else { onChanged(); navigate(`/legal/agreements?open=${x.id}`); } })} />}
-    {form === 'note' && <TextForm long label={t('ملاحظة خاصة (لا تخرج من الشؤون القانونية)', 'Private note (stays within Legal)')} action={t('حفظ', 'Save')}
-      onClose={() => setForm(null)} onSubmit={(v) => api.addNote('agreement', a.id, v).then(() => reload())} />}
-    {form === 'hold' && <HoldForm agreementId={a.id} partyId={a.party?.id ?? null} onDone={() => { setForm(null); void reload(); onChanged(); }} onClose={() => setForm(null)} />}
-    {form === 'duty' && <ObligationForm agreementId={a.id} onDone={() => { setForm(null); void reload(); }} onClose={() => setForm(null)} />}
-    {form === 'cancel' && <TextForm label={a.handoff && ['open', 'accepted'].includes(a.handoff.status)
-      ? t('سبب الإلغاء (يقرؤه المرسِل)', 'Why it is cancelled (the sending workspace reads it)') : t('سبب الإلغاء', 'Why it is cancelled')} action={t('إلغاء الاتفاقية', 'Cancel the agreement')} onClose={() => setForm(null)}
-      onSubmit={(v) => api.saveAgreement(a.id, a.version, { cancel_reason: v }).then(done)} />}
-
-    {a.handoff?.type === 'hr_terms_review' && <HrTermsPanel handoffId={a.handoff.id} />}
-    <VersionsSection a={a} onDone={done} />
-    {current && <IssuesSection a={a} onDone={done} />}
-    {a.can.clear && current && <ClearForm a={a} onDone={done} />}
-    {current && <LinksSection a={a} onDone={done} />}
-    {a.execution_required && current && <SignSection a={a} onDone={done} busy={busy} run={run} />}
-    {a.execution_required && (a.signed_copies.length > 0 || a.can.add_signed_copy) && <SignedCopiesSection a={a} onDone={done} />}
-
-    {a.clearances.length > 0 && <Section title={t('قرارات الشؤون القانونية', 'Legal decisions')}>
-      <ul className="grid gap-1">{a.clearances.map((c) => <li key={c.id} className="text-xs">
-        <Pill tone={c.decision === 'changes_required' ? 'warn' : c.superseded_at ? 'quiet' : 'good'} text={`${word(DECISION, c.decision, isAr)} · ${t('النسخة', 'version')} ${c.version_no}`} />
-        {' '}{personName(c.decided_by, isAr)} · {riyadhDateTime(c.decided_at, isAr)}{c.superseded_at ? ` · ${t('حلّ محله قرار أحدث', 'superseded')}` : ''}
-        {!c.superseded_at && !c.current_pack ? ` · ${t('لم تعد الحزمة كما أُجيزت', 'the pack has changed since')}` : ''}
-        {c.conditions && <p>{t('الشروط', 'Conditions')}: {c.conditions}</p>}{c.notes && <p className="break-words">{t('ملاحظات للمرسل', 'Notes for the sender')}: {c.notes}</p>}
-      </li>)}</ul>
-    </Section>}
-
-    {a.obligations.length > 0 && <Section title={t('الالتزامات', 'Duties')}><ul className="grid gap-2">{a.obligations.map((o) => <ObligationRow key={o.id} o={o} onChanged={() => void reload()} />)}</ul></Section>}
-    {a.holds.length > 0 && <Section title={t('الإيقافات القانونية', 'Legal holds')}><HoldList holds={a.holds} onChanged={() => { void reload(); onChanged(); }} /></Section>}
-
-    <Section title={t('ملفات العمل', 'Working files')} actions={a.can.attach ? <UploadButton label={t('إرفاق ملف', 'Attach a file')}
-      onUploaded={(f) => api.attach('agreement', a.id, f.id, f.sha256, null).then(() => reload())} /> : undefined}>
-      {a.files.length ? <FileList files={a.files} /> : <p className="text-xs text-charcoal/60">{t('لا توجد ملفات.', 'No files.')}</p>}
-    </Section>
-    {a.notes && <Section title={t('ملاحظات خاصة (لا يراها مقدّم الطلب)', 'Private notes (the requester does not see them)')}>
-      {a.notes.length ? <ul className="grid gap-2">{a.notes.map((n) => <li key={n.id} className="text-xs"><p className="whitespace-pre-wrap break-words">{n.body}</p>
-        <p className="text-[11px] text-charcoal/60">{personName(n.by, isAr)} · {riyadhDateTime(n.at, isAr)}</p></li>)}</ul> : <p className="text-xs text-charcoal/60">{t('لا توجد ملاحظات.', 'No notes.')}</p>}
-    </Section>}
-    {a.history && a.history.length > 0 && <Section title={t('سجل التغييرات', 'Change history')}>
-      <ul className="grid gap-1">{a.history.map((h, i) => <li key={i} className="break-words text-[11px]">{riyadhDateTime(h.at, isAr)} · {personName(h.by, isAr)} · {word(HISTORY_ACTION, h.action, isAr)}
-        {h.reason ? ` — ${word(SYSTEM_REASONS, h.reason, isAr)}` : ''}</li>)}</ul>
-    </Section>}
-  </div>;
+type FactKind='version'|'issue'|'clearance'|'link'|'execution'|'copy';
+type Mode={kind:'action';action:AgreementAction}|{kind:'fact';fact:FactKind;id:string}|{kind:'entry';entry:'note'|'file'}|{kind:'amend'}|{kind:'hold-new'}|{kind:'duty-new'}|{kind:'hold';id:string;action:HoldTaskSpec['action']}|{kind:'duty';id:string};
+interface Props{id:string;initial?:AgreementDetail;onClose:()=>void;onChanged:(a?:AgreementDetail)=>void;onOpen?:(id:string,title?:string)=>void}
+export default function AgreementPanel(props:Props){const scope=useLegalAuthorityKey();return <AgreementForAuthority key={scope+':'+props.id} {...props}/>;}
+function AgreementForAuthority({id,initial,onClose,onChanged,onOpen}:Props){
+ const {t,isAr}=useLegalText(),api=useContext(LegalApiContext),navigate=useNavigate(),read=useLegalLoad(x=>x.agreement(id),[id]),[unavailable,setUnavailable]=useState(false),[mode,setMode]=useState<Mode|null>(null),[last,setLast,clearLast]=useLegalMemoryDraft<Mode|null>('agreement-previous-task:'+id,()=>null),[resume,setResume]=useState<TaskPageReturn|null>(null),trail=useRef<{mode:Mode|null;position:TaskPageReturn}[]>([]),lists=useRecordLists(),[fileLimit,setFileLimit]=useState(50),[dismissed,setDismissed]=useState('');
+ const a=unavailable?null:read.data??(!read.error?initial:null),open=(next:Mode)=>{trail.current.push({mode,position:captureTaskPageReturn()});setResume(null);setLast(next);setMode(next);},back=()=>{const previous=trail.current.pop();setResume(previous?.position??null);setMode(previous?.mode??null);},done=(value:AgreementDetail)=>{setResume(trail.current[0]?.position??null);trail.current=[];setMode(null);clearLast();read.setData(value);onChanged(value);void read.reload();},refresh=()=>{setResume(trail.current[0]?.position??null);trail.current=[];setMode(null);clearLast();void read.reload();onChanged();},retire=()=>{setUnavailable(true);onChanged();},retry=async()=>{await read.retry();setUnavailable(false);};
+ if(!a)return <TaskPage title={t('الاتفاقية المطلوبة','Requested agreement')} onClose={onClose}><ScreenState status={read.loading?'loading':read.error||unavailable?'failed':'loading'} loading={{variant:'record-body'}} failed={{message:read.error||t('تعذر فتح الاتفاقية في هذه القراءة. لا تؤكد الرسالة وجود اتفاقية يمكنك فتحها.','The agreement could not be opened in this read. This message does not confirm that an accessible agreement exists.'),onRetry:retry}}>{null}</ScreenState></TaskPage>;
+ const entryDone=(receipt:EntryReceipt)=>done(receipt.kind==='note'?{...a,notes:[...(a.notes??[]).filter(n=>n.id!==receipt.value.id),receipt.value]}:{...a,files:[...a.files.filter(f=>f.id!==receipt.value.id),receipt.value]}),act=(action:AgreementAction)=>open({kind:'action',action}),fact=(type:FactKind,id:string)=>open({kind:'fact',fact:type,id});
+ if(mode?.kind==='action')return <AgreementTask key={JSON.stringify(mode.action)} a={a} spec={mode.action} calculate={money} normalizeMoney={latin} onDone={done} onClose={back} onRead={read.setData} onUnavailable={retire}/>;
+ if(mode?.kind==='amend')return <AgreementForm amends={a} canWrite={()=>a.can.amend} onClose={back} onDone={value=>{clearLast();onChanged();if(onOpen)onOpen(value.id,value.title);else navigate('/legal/agreements?open='+value.id);}}/>;
+ if(mode?.kind==='entry')return <RecordEntryTask entity="agreement" id={id} kind={mode.entry} title={mode.entry==='note'?t('ملاحظة خاصة (لا تخرج من الشؤون القانونية)','Private note (stays within Legal)'):t('إرفاق ملف عمل','Attach a working file')} allowed={()=>mode.entry==='note'?a.can.note:a.can.attach} readCurrent={()=>api.agreement(id)} onDone={entryDone} onClose={back} onUnavailable={retire}/>;
+ if(mode?.kind==='hold-new')return <HoldForm agreementId={id} partyId={a.party?.id??null} canWrite={()=>a.can.hold} onClose={back} onDone={h=>h?done({...a,holds:[h,...a.holds.filter(x=>x.id!==h.id)]}):refresh()}/>;
+ if(mode?.kind==='duty-new')return <ObligationForm agreementId={id} canWrite={()=>a.can.obligation} onClose={back} onDone={d=>d?done({...a,obligations:[d,...a.obligations.filter(x=>x.id!==d.id)]}):refresh()}/>;
+ if(mode?.kind==='hold'){const h=a.holds.find(h=>h.id===mode.id);if(h)return <HoldTask task={{hold:h,action:mode.action}} onClose={back} onDone={h=>done({...a,holds:a.holds.map(x=>x.id===h.id?h:x)})}/>;}
+ if(mode?.kind==='duty'){const d=a.obligations.find(d=>d.id===mode.id);if(d)return <DutyDetail o={d} onClose={back} onChanged={d=>d?done({...a,obligations:a.obligations.map(x=>x.id===d.id?d:x)}):refresh()}/>;}
+ if(mode?.kind==='fact')return <AgreementFact a={a} kind={mode.fact} id={mode.id} onClose={back} action={act} resume={resume}/>;
+ const primary=!a.versions.length&&a.can.add_version?{label:t('إضافة نسخة','Add a version'),onClick:()=>act({kind:'version'})}:a.can.clear&&a.versions.length?{label:t('القرار القانوني','Legal decision'),onClick:()=>act({kind:'clear'})}:a.can.decide?{label:t('قبول التوقيع','Accept for signing'),onClick:()=>act({kind:'decide',decision:'accepted'})}:a.can.note?{label:t('ملاحظة خاصة','Private note'),onClick:()=>open({kind:'entry',entry:'note'})}:undefined;
+ return <TaskPage title={a.title} onClose={onClose} resume={resume} primary={primary}><div className="legal-screen">
+ <Code>{a.number}</Code><StatusChip tone={a.signed?'success':a.status==='cancelled'?'quiet':'sand'}>{word(AGREEMENT_STATUS,a.status,isAr)}</StatusChip>
+ <Button tone="quiet" busy={read.loading} onClick={read.reload}>{t('تحديث','Refresh')}</Button>{read.error&&dismissed!==read.error&&<RevealedFailureBanner message={read.error} attempt={1} onClose={()=>setDismissed(read.error)} onRetry={retry}/>}
+ <div className="legal-actions">{last&&<Button tone="secondary" onClick={()=>open(last)}>{t('متابعة المهمة السابقة','Resume the previous task')}</Button>}{a.can.note&&primary?.label!==t('ملاحظة خاصة','Private note')&&<Button tone="secondary" onClick={()=>open({kind:'entry',entry:'note'})}>{t('ملاحظة خاصة','Private note')}</Button>}{a.can.edit&&<Button tone="secondary" onClick={()=>act({kind:'edit'})}>{t('تعديل البيانات','Edit details')}</Button>}{a.can.assign&&<Button tone="secondary" onClick={()=>act({kind:'assign'})}>{t('المراجع','Reviewer')}</Button>}{a.can.amend&&<Button tone="secondary" onClick={()=>open({kind:'amend'})}>{t('بدء تعديل عليها','Start an amendment')}</Button>}{a.can.attach&&<Button tone="secondary" onClick={()=>open({kind:'entry',entry:'file'})}>{t('إرفاق ملف','Attach a file')}</Button>}{a.can.hold&&<Button tone="secondary" onClick={()=>open({kind:'hold-new'})}>{t('إيقاف قانوني','Legal hold')}</Button>}{a.can.obligation&&<Button tone="secondary" onClick={()=>open({kind:'duty-new'})}>{t('التزام','Duty')}</Button>}{a.can.cancel&&<Button tone="secondary" onClick={()=>act({kind:'cancel'})}>{t('إلغاء الاتفاقية','Cancel the agreement')}</Button>}</div>
+ <LegalCard title={t('نظرة عامة والحزمة الحالية','Overview and current pack')}><AgreementPackFacts a={a}/><p>{word(AGREEMENT_KIND,a.kind,isAr)} · {word(ORIGIN,a.origin.kind,isAr)}</p><p>{t('المالك في العمل','Business owner')}: {personName(a.owner,isAr)}</p>{!a.execution_required&&<p>{t('تجاز ولا توقع هنا','Cleared, not signed here')}</p>}{a.on_hold&&<p>{t('عليها إيقاف قانوني','Under a legal hold')}</p>}{a.request&&<p>{t('الطلب','Request')} {a.request.number}: {a.request.subject}</p>}{a.handoff?.status==='superseded'&&<p>{t('أرسلت الجهة نسخة أحدث تنتظر في قائمة المراجعة.','The sender sent a newer version, waiting in the review queue.')}</p>}{a.amends&&<p>{t('تعديل على','Amends')} {a.amends.number}: {a.amends.title}</p>}{a.signed&&<p>{t('النسخة الموقعة محققة ومحفوظة؛ يتطلب تغييرها تعديلاً في اتفاقية جديدة.','The verified signed copy is retained. Changing it requires an amendment in a new agreement.')}</p>}{a.amendments.length>0&&<ul>{a.amendments.map(x=><li key={x.id}>{x.number} · {x.title} · {word(AGREEMENT_STATUS,x.status,isAr)} <Button tone="quiet" onClick={()=>onOpen?onOpen(x.id):navigate('/legal/agreements?open='+x.id)}>{t('فتح التعديل','Open the amendment')}</Button></li>)}</ul>}{a.can.cancel_blocked==='answered_to_sender'&&<p>{t('أرسلت الشؤون القانونية ردها إلى الجهة المرسلة وتبني عليه، فلا تلغى الاتفاقية هنا؛ تعدّل الجهة عملها أو تسحبه، ونسخة أحدث منها تعيد فتحها.',"Legal's answer has gone to the sending workspace, which acts on it, so the agreement is not cancelled here; the sender changes or withdraws its work, and a newer version from it reopens this.")}</p>}<AgreementBadges a={a}/>{a.handoff?.type==='hr_terms_review'&&<HrTermsPanel handoffId={a.handoff.id} revision={JSON.stringify([a.handoff.version,a.handoff.source_version,a.handoff.status])}/>}</LegalCard>
+ <VersionsSection a={a} list={lists('versions')} onOpen={id=>fact('version',id)} onAdd={()=>act({kind:'version'})}/>
+ <LegalCard title={t('ملاحظات البنود','Clause issues')} actions={a.can.raise_issue&&<Button tone="secondary" onClick={()=>act({kind:'issue'})}>{t('ملاحظة','Issue')}</Button>}><AgreementRows rows={a.issues} list={lists('issues')} onOpen={id=>fact('issue',id)} title={i=>i.clause} detail={i=>i.issue} status={i=>word(ISSUE_STATUS,i.status,isAr)+' · '+word(SEVERITY,i.severity,isAr)} statusTone={i=>i.status==='open'?i.severity==='high'?'danger':'sand':'quiet'} version={i=>i.version_no}/></LegalCard>
+ <LegalCard title={t('القرارات والإجازة والتوقيع','Decisions, clearance and signing')}><div className="legal-actions">{a.can.clear&&a.versions.length>0&&<Button tone="secondary" onClick={()=>act({kind:'clear'})}>{t('القرار القانوني','Legal decision')}</Button>}{(['business','finance'] as const).map(kind=>(kind==='business'?a.can.link_business:a.can.link)&&<Button key={kind} tone="secondary" onClick={()=>act({kind:'link',linkKind:kind})}>{t('تسجيل','Record')} {word(LINK_KIND,kind,isAr)}</Button>)}{a.can.decide&&<><Button tone="secondary" onClick={()=>act({kind:'decide',decision:'accepted'})}>{t('قبول التوقيع','Accept for signing')}</Button><Button tone="secondary" onClick={()=>act({kind:'decide',decision:'refused'})}>{t('رفض التوقيع','Refuse signing')}</Button></>}</div>
+ {a.execution_required&&<p>{t('ينتظر التوقيع وجود قراري العمل والمالية على النسخة الحالية.','Signing waits for the business and Finance decisions on the current version.')}</p>}{a.can.decide_blocked&&!a.can.decide&&BLOCKED[a.can.decide_blocked]&&<p>{BLOCKED[a.can.decide_blocked]![isAr?0:1]}</p>}
+ <h3>{t('قرارات الشؤون القانونية','Legal decisions')}</h3><AgreementRows rows={a.clearances} list={lists('clearances')} onOpen={id=>fact('clearance',id)} title={c=>word(DECISION,c.decision,isAr)} detail={c=>c.conditions??c.notes??'—'} status={c=>c.superseded_at?t('حل محله قرار أحدث','Superseded'):c.current_pack?t('الحزمة الحالية','Current pack'):t('تغيرت الحزمة','Pack changed')} version={c=>c.version_no}/>
+ <h3>{t('قرارات العمل والمالية','Business and Finance decisions')}</h3><AgreementRows rows={a.links} list={lists('links')} onOpen={id=>fact('link',id)} title={l=>word(LINK_KIND,l.kind,isAr)} detail={l=>l.source==='manual'?l.decided_by_name??'—':(isAr?l.handoff?.label_ar:l.handoff?.label_en)??'—'} status={l=>l.voided_at?t('لم يعد معتمداً','No longer counts'):word(LINK_SOURCE,l.source,isAr)} version={l=>l.version_no}/>
+ <h3>{t('قرارات المفوض بالتوقيع','Signatory decisions')}</h3><AgreementRows rows={a.executions} list={lists('executions')} onOpen={id=>fact('execution',id)} title={e=>word(EXECUTION,e.decision,isAr)} detail={e=>e.reason??personName(e.decided_by,isAr)} status={e=>e.voided_at?t('أبطل','Voided'):t('قرار محفوظ','Recorded decision')} version={e=>e.version_no}/></LegalCard>
+ {a.execution_required&&(a.signed_copies.length>0||a.can.add_signed_copy)&&<LegalCard title={t('النسخ الموقعة','Signed copies')} actions={a.can.add_signed_copy&&<Button tone="secondary" onClick={()=>act({kind:'copy',id:a.signed_copies.find(c=>c.status==='verified'&&c.execution_id===a.badges.execution?.id)?.id})}>{a.signed_copies.some(c=>c.status==='verified'&&c.execution_id===a.badges.execution?.id)?t('رفع نسخة تصحيحية','Upload a correction'):t('رفع النسخة الموقعة','Upload the signed copy')}</Button>}><p>{t('تنتظر تحقق شخص غير رافعها، ثم تقفل ولا تستبدل أو تحذف؛ التصحيح نسخة جديدة مع سبب.','They wait for someone other than the uploader to check them, then lock and cannot be replaced or deleted. A correction is a new copy with a reason.')}</p><AgreementRows rows={a.signed_copies} list={lists('copies')} onOpen={id=>fact('copy',id)} title={c=>c.file_name??t('نسخة موقعة','Signed copy')} detail={c=>c.correction_reason??personName(c.uploaded_by,isAr)} status={c=>word(COPY_STATUS,c.status,isAr)} statusTone={c=>c.status==='verified'?'success':c.status==='reconciliation'?'sand':'quiet'} version={c=>c.version_no}/></LegalCard>}
+ <LegalCard title={t('ملفات العمل والملاحظات الخاصة','Working files and private notes')}>{a.files.length?<><LegalFileRows files={a.files.slice(0,fileLimit)}/>{fileLimit<a.files.length&&<Button tone="quiet" onClick={()=>setFileLimit(n=>n+50)}>{t('عرض المزيد','Show more')}</Button>}</>:<p>{t('ستظهر ملفات العمل المرفقة هنا.','Attached working files will appear here.')}</p>}{a.notes&&<><h3>{t('ملاحظات خاصة (لا يراها مقدم الطلب)','Private notes (the requester does not see them)')}</h3><RecordNotes notes={a.notes} listControl={lists('notes')}/></>}</LegalCard>
+ {(a.obligations.length>0||a.holds.length>0)&&<LegalCard title={t('الالتزامات والإيقافات القانونية','Duties and legal holds')}>{a.obligations.length>0&&<><h3>{t('الالتزامات','Duties')}</h3><RecordDuties duties={a.obligations} listControl={lists('duties')} onOpen={id=>open({kind:'duty',id})}/></>}{a.holds.length>0&&<><h3>{t('الإيقافات القانونية','Legal holds')}</h3><HoldList scopeKey={id} listControl={lists('holds')} holds={a.holds} onTask={task=>open({kind:'hold',id:task.hold.id,action:task.action})} onChanged={()=>{void read.reload();onChanged();}}/></>}</LegalCard>}
+ {a.history&&<LegalCard title={t('سجل التغييرات','Change history')}><RecordHistory history={a.history} listControl={lists('history')}/></LegalCard>}
+ </div></TaskPage>;
 }
 
-function Badges({ a }: { a: AgreementDetail }) {
-  const t = useT();
-  const isAr = useIsAr();
-  const b = a.badges;
-  const linkText = (l: DecisionLink | null) => (l ? `${l.source === 'manual' ? l.decided_by_name ?? '' : (isAr ? l.handoff?.label_ar : l.handoff?.label_en) ?? ''} · ${t('النسخة', 'version')} ${l.version_no}` : t('لم يُسجَّل لهذه النسخة', 'Not recorded for this version'));
-  return <div className="grid gap-2 sm:grid-cols-3">
-    <div className="rounded-lg border border-[#e3ccb866] p-2 text-xs">
-      <p className="font-semibold text-[#6B4226]">{t('الشؤون القانونية', 'Legal')}</p>
-      {b.legal ? <><Pill tone={!b.legal.current_pack ? 'warn' : b.legal.decision === 'changes_required' ? 'warn' : 'good'}
-        text={`${word(DECISION, b.legal.decision, isAr)} · ${t('النسخة', 'version')} ${b.legal.version_no}`} />
-        {!b.legal.current_pack && <p className="mt-1 text-amber-900">{t('لا تنطبق على الحزمة الحالية', 'Does not cover the current pack')}</p>}</>
-        : <p className="text-charcoal/60">{t('لم تقرّر بعد', 'Not decided yet')}</p>}
-    </div>
-    <div className="rounded-lg border border-[#e3ccb866] p-2 text-xs">
-      <p className="font-semibold text-[#6B4226]">{t('الجهة المالكة', 'Business')}</p>
-      <p className={b.business ? '' : 'text-charcoal/60'}>{linkText(b.business)}</p>
-    </div>
-    <div className="rounded-lg border border-[#e3ccb866] p-2 text-xs">
-      <p className="font-semibold text-[#6B4226]">{t('المالية', 'Finance')}</p>
-      <p className={b.finance ? '' : 'text-charcoal/60'}>{linkText(b.finance)}</p>
-    </div>
-  </div>;
-}
-
-function EditForm({ a, onDone, onClose }: { a: AgreementDetail; onDone: (x: unknown) => void; onClose: () => void }) {
-  const t = useT();
-  const isAr = useIsAr();
-  const api = useContext(LegalApiContext);
-  const [f, setF] = useState({ title: a.title, kind: a.kind, party_id: a.party?.id ?? '', counterparty: a.counterparty ?? '', owner_id: a.owner?.id ?? '', execution_required: a.execution_required });
-  const { busy, error, act } = useAct();
-  return <form className="grid gap-2 rounded-lg bg-cream/40 p-2 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault();
-    void act(() => api.saveAgreement(a.id, a.version, a.can.edit_pack
-      ? { title: f.title, kind: f.kind, party_id: f.party_id || null, counterparty: f.counterparty || null, owner_id: f.owner_id || null, execution_required: f.execution_required }
-      : { title: f.title, kind: f.kind, owner_id: f.owner_id || null }), onDone); }}>
-    <label className="grid gap-1 text-xs sm:col-span-2">{t('العنوان', 'Title')}<input className="form-input text-xs" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} required /></label>
-    <label className="grid gap-1 text-xs">{t('النوع', 'Kind')}<select className="form-input text-xs" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
-      {Object.keys(AGREEMENT_KIND).map((k) => <option key={k} value={k}>{word(AGREEMENT_KIND, k, isAr)}</option>)}</select></label>
-    <PersonSelect purpose="anyone" value={f.owner_id} onChange={(v) => setF({ ...f, owner_id: v })} label={t('المالك في العمل', 'Business owner')} />
-    {a.can.edit_pack && <>
-      <PartySelect value={f.party_id} onChange={(v) => setF({ ...f, party_id: v })} label={t('الطرف الآخر من القائمة', 'The other side, from the list')} />
-      <label className="grid gap-1 text-xs">{t('أو اسمه', 'Or its name')}<input className="form-input text-xs" value={f.counterparty} onChange={(e) => setF({ ...f, counterparty: e.target.value })} /></label>
-      <label className="flex items-center gap-2 text-xs sm:col-span-2"><input type="checkbox" checked={f.execution_required} onChange={(e) => setF({ ...f, execution_required: e.target.checked })} />
-        {t('يوقّعها المفوّض بالتوقيع هنا', 'The signatory signs it here')}</label>
-      <Notice tone="warn">{t('تغيير الطرف الآخر يعيد الاتفاقية للمراجعة.', 'Changing the other side returns the agreement to review.')}</Notice>
-    </>}
-    <div className="flex gap-2 sm:col-span-2"><button type="submit" className="app-secondary" disabled={busy}>{t('حفظ', 'Save')}</button><button type="button" className="app-secondary" onClick={onClose}>{t('تراجع', 'Back')}</button></div>
-    <div className="sm:col-span-2"><Refusal text={error} /></div>
-  </form>;
-}
-
-function AssignForm({ a, onDone, onClose }: { a: AgreementDetail; onDone: (x: unknown) => void; onClose: () => void }) {
-  const t = useT();
-  const api = useContext(LegalApiContext);
-  const [who, setWho] = useState(a.reviewer?.id ?? '');
-  const { busy, error, act } = useAct();
-  return <form className="flex flex-wrap items-end gap-2 rounded-lg bg-cream/40 p-2" onSubmit={(e) => { e.preventDefault(); void act(() => api.saveAgreement(a.id, a.version, { reviewer_id: who }), onDone); }}>
-    <PersonSelect purpose="reviewer" value={who} onChange={setWho} label={t('المراجع', 'Reviewer')} required />
-    <button type="submit" className="app-secondary" disabled={busy || !who}>{t('إسناد', 'Assign')}</button>
-    <button type="button" className="app-secondary" onClick={onClose}>{t('تراجع', 'Back')}</button>
-    <Refusal text={error} />
-  </form>;
-}
-
-/** Works out VAT and the total from the amount before VAT and the rate, so they always add up. */
 function latin(v: string): string {
   return v.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/٫/g, '.').replace(/[,،]/g, '');
 }
@@ -195,288 +72,32 @@ function money(before: string, rate: string): { before_vat: string; vat_rate: st
   return { before_vat: b.toFixed(2), vat_rate: r.toFixed(2), vat: vat.toFixed(2), total: (Math.round(b * 100) / 100 + vat).toFixed(2) };
 }
 
-function VersionsSection({ a, onDone }: { a: AgreementDetail; onDone: (x: unknown) => void }) {
-  const t = useT();
-  const isAr = useIsAr();
-  const api = useContext(LegalApiContext);
-  const [adding, setAdding] = useState(a.versions.length === 0);
-  const [file, setFile] = useState<Upload | null>(null);
-  const [redline, setRedline] = useState<Upload | null>(null);
-  const [base, setBase] = useState('');
-  const [before, setBefore] = useState('');
-  const [rate, setRate] = useState('15');
-  const [note, setNote] = useState('');
-  const { busy, error, act } = useAct();
-  const amounts = money(before, rate);
-  const current = a.versions[0];
-  return <Section title={t('النسخ', 'Versions')} actions={a.can.add_version ? <button type="button" className="app-secondary" onClick={() => setAdding(!adding)}>{t('نسخة جديدة', 'New version')}</button> : undefined}>
-    {adding && a.can.add_version && <form className="grid gap-2 rounded-lg bg-cream/40 p-2 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault();
-      if (!file) return;
-      void act(() => api.addVersion(a.id, a.version, { file_id: file.id, sha256: file.sha256, redline_file_id: redline?.id ?? null, redline_sha256: redline?.sha256 ?? null,
-        base_version_no: redline && base ? Number(base) : null, amounts: before.trim() ? amounts : null, note: note || null }), (x) => { setAdding(false); setFile(null); setRedline(null); onDone(x); }); }}>
-      <div className="grid gap-1 text-xs"><span>{t('ملف النسخة', 'The version\'s file')}</span>
-        <UploadButton label={file ? file.name : t('اختيار الملف', 'Choose the file')} onUploaded={(f) => setFile(f)} />
-        {file && <span className="font-mono text-[10px]" dir="ltr">{shortSha(file.sha256)}</span>}</div>
-      <div className="grid gap-1 text-xs"><span>{t('نسخة التعديلات (اختياري)', 'Redline (optional)')}</span>
-        <UploadButton label={redline ? redline.name : t('اختيار الملف', 'Choose the file')} onUploaded={(f) => setRedline(f)} />
-        {redline && a.versions.length > 0 && <select className="form-input text-xs" value={base} onChange={(e) => setBase(e.target.value)} aria-label={t('مقارنةً بالنسخة', 'Against version')}>
-          <option value="">{t('مقارنةً بالنسخة الأخيرة', 'Against the latest version')}</option>{a.versions.map((v) => <option key={v.id} value={v.version_no}>{t('النسخة', 'Version')} {v.version_no}</option>)}</select>}</div>
-      <label className="grid gap-1 text-xs">{t('المبلغ قبل الضريبة (ر.س، اختياري)', 'Amount before VAT (SAR, optional)')}<input className="form-input text-xs" inputMode="decimal" value={before} onChange={(e) => setBefore(e.target.value)} /></label>
-      <label className="grid gap-1 text-xs">{t('نسبة الضريبة ٪', 'VAT rate %')}<input className="form-input text-xs" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} /></label>
-      {before.trim() && <p className="text-xs sm:col-span-2">{amounts ? amountsText(amounts, isAr) : t('المبلغ غير صحيح', 'The amount is not valid')}</p>}
-      <label className="grid gap-1 text-xs sm:col-span-2">{t('ملاحظة (اختياري)', 'Note (optional)')}<input className="form-input text-xs" value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} /></label>
-      {a.versions.length > 0 && <Notice tone="warn">{t('نسخة جديدة تلغي صلاحية الإجازة الحالية للتوقيع، ويلزم قرار جديد من الشؤون القانونية والمالية.',
-        'A new version voids the current clearance for signing; Legal and Finance decide again.')}</Notice>}
-      <div className="sm:col-span-2"><button type="submit" className="app-secondary" disabled={busy || !file || Boolean(before.trim() && !amounts)}>{t('إضافة النسخة', 'Add the version')}</button></div>
-      <div className="sm:col-span-2"><Refusal text={error} /></div>
-    </form>}
-    {a.versions.length === 0 && !adding && <p className="text-xs text-charcoal/60">{t('لا توجد نسخ بعد.', 'No versions yet.')}</p>}
-    <ul className="grid gap-2">{a.versions.map((v) => <li key={v.id} className="min-w-0 rounded-lg border border-[#e3ccb866] p-2 text-xs">
-      <div className="flex flex-wrap items-center gap-2"><strong>{t('النسخة', 'Version')} {v.version_no}</strong>
-        {v === current && <Pill tone="info" text={t('الحالية', 'Current')} />}
-        {v.issues_open > 0 && <Pill tone="warn" text={`${t('ملاحظات مفتوحة', 'Open issues')}: ${v.issues_open}`} />}</div>
-      <FileLink fileId={v.file_id} name={v.file_name} sha={v.sha256} />
-      {v.redline_file_id && <p>{t('التعديلات مقارنةً بالنسخة', 'Redline against version')} {v.base_version_no}: <FileLink fileId={v.redline_file_id} /></p>}
-      {v.amounts && <p>{amountsText(v.amounts, isAr)}</p>}
-      {v.note && <p className="break-words">{v.note}</p>}
-      <p className="text-[11px] text-charcoal/60">{personName(v.uploaded_by, isAr)} · {riyadhDateTime(v.uploaded_at, isAr)}</p>
-      {v.annexes.length > 0 && <div className="mt-1"><p className="font-semibold">{t('الملاحق', 'Annexes')}</p>
-        <ul className="grid gap-1">{v.annexes.map((x) => <li key={x.id} className="flex flex-wrap items-center gap-2"><FileLink fileId={x.file_id} name={x.name} sha={x.sha256} />
-          {v === current && a.can.add_version && <button type="button" className="text-[11px] text-red-700 underline" onClick={() => void act(() => api.setAnnex(a.id, a.version, x.file_id, null, true), onDone)}>{t('إزالة', 'Remove')}</button>}
-        </li>)}</ul></div>}
-      {v === current && a.can.add_version && <div className="mt-1"><UploadButton label={t('إضافة ملحق', 'Add an annex')}
-        onUploaded={(f) => act(() => api.setAnnex(a.id, a.version, f.id, f.sha256, false), onDone)} /></div>}
-    </li>)}</ul>
-  </Section>;
+function VersionsSection({a,list,onOpen,onAdd}:{a:AgreementDetail;list:RecordListControl;onOpen:(id:string)=>void;onAdd:()=>void}){
+ const {t}=useLegalText();return <LegalCard title={t('النسخ والملاحق','Versions and annexes')} actions={a.can.add_version&&<Button tone="secondary" onClick={onAdd}>{t('نسخة جديدة','New version')}</Button>}><AgreementRows rows={a.versions} list={list} onOpen={onOpen} title={v=>t('النسخة','Version')+' '+v.version_no} detail={v=>v.file_name??v.note??'—'} status={v=>v.id===a.versions[0]?.id?t('الحالية','Current'):t('نسخة محفوظة','Retained version')} version={v=>v.version_no}/></LegalCard>;
 }
-
-function IssuesSection({ a, onDone }: { a: AgreementDetail; onDone: (x: unknown) => void }) {
-  const t = useT();
-  const isAr = useIsAr();
-  const api = useContext(LegalApiContext);
-  const [adding, setAdding] = useState(false);
-  const [f, setF] = useState({ clause: '', issue: '', severity: 'medium' });
-  const [resolving, setResolving] = useState<string | null>(null);
-  const [res, setRes] = useState({ status: 'resolved', resolution: '' });
-  const { busy, error, act } = useAct();
-  const currentNo = a.versions[0]?.version_no;
-  return <Section title={t('ملاحظات البنود', 'Clause issues')} actions={a.can.raise_issue ? <button type="button" className="app-secondary" onClick={() => setAdding(!adding)}>{t('ملاحظة', 'Issue')}</button> : undefined}>
-    {adding && <form className="grid gap-2 rounded-lg bg-cream/40 p-2 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault();
-      void act(() => api.saveIssue(a.id, a.version, null, f), (x) => { setAdding(false); setF({ clause: '', issue: '', severity: 'medium' }); onDone(x); }); }}>
-      <label className="grid gap-1 text-xs">{t('البند', 'Clause')}<input className="form-input text-xs" value={f.clause} maxLength={120} onChange={(e) => setF({ ...f, clause: e.target.value })} required /></label>
-      <label className="grid gap-1 text-xs">{t('الأهمية', 'Severity')}<select className="form-input text-xs" value={f.severity} onChange={(e) => setF({ ...f, severity: e.target.value })}>
-        {Object.keys(SEVERITY).map((s) => <option key={s} value={s}>{word(SEVERITY, s, isAr)}</option>)}</select></label>
-      <label className="grid gap-1 text-xs sm:col-span-3">{t('الملاحظة', 'The issue')}<textarea className="form-input text-xs" rows={2} value={f.issue} onChange={(e) => setF({ ...f, issue: e.target.value })} required /></label>
-      <div className="sm:col-span-3"><button type="submit" className="app-secondary" disabled={busy}>{t('تسجيل', 'Record')}</button></div>
-    </form>}
-    <Refusal text={error} />
-    {a.issues.length === 0 ? <p className="text-xs text-charcoal/60">{t('لا توجد ملاحظات.', 'No issues.')}</p>
-      : <ul className="grid gap-2">{a.issues.map((i) => <li key={i.id} className="min-w-0 text-xs">
-        <div className="flex flex-wrap items-center gap-2"><strong>{i.clause}</strong>
-          <Pill tone={i.status === 'open' ? (i.severity === 'high' ? 'bad' : 'warn') : 'good'} text={`${word(ISSUE_STATUS, i.status, isAr)} · ${word(SEVERITY, i.severity, isAr)}`} />
-          <span className="text-charcoal/60">{t('النسخة', 'version')} {i.version_no}</span></div>
-        <p className="break-words">{i.issue}</p>{i.resolution && <p className="break-words text-charcoal/70">{t('الحل', 'Resolution')}: {i.resolution}</p>}
-        {i.status === 'open' && i.version_no === currentNo && a.can.issue && (resolving === i.id
-          ? <form className="mt-1 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault();
-            void act(() => api.saveIssue(a.id, a.version, i.id, { status: res.status, resolution: res.resolution, severity: i.severity }), (x) => { setResolving(null); onDone(x); }); }}>
-            <select className="form-input text-xs" value={res.status} onChange={(e) => setRes({ ...res, status: e.target.value })} aria-label={t('الحالة', 'Status')}>
-              <option value="resolved">{word(ISSUE_STATUS, 'resolved', isAr)}</option><option value="accepted_risk">{word(ISSUE_STATUS, 'accepted_risk', isAr)}</option></select>
-            <input className="form-input min-w-0 flex-1 text-xs" value={res.resolution} onChange={(e) => setRes({ ...res, resolution: e.target.value })} placeholder={t('كيف حُلّت أو لماذا قُبل الخطر', 'How it was resolved, or why the risk is accepted')} required />
-            <button type="submit" className="app-secondary" disabled={busy}>{t('حفظ', 'Save')}</button>
-          </form>
-          : <button type="button" className="mt-1 text-[11px] underline" onClick={() => setResolving(i.id)}>{t('حلّ الملاحظة', 'Resolve')}</button>)}
-      </li>)}</ul>}
-  </Section>;
+function AgreementRows<T extends {id:string}>({rows,list,onOpen,title,detail,status,statusTone,version}:{rows:T[];list:RecordListControl;onOpen:(id:string)=>void;title:(r:T)=>string;detail:(r:T)=>string;status:(r:T)=>string;statusTone?:(r:T)=>StatusTone;version:(r:T)=>number}){
+ const {t}=useLegalText();interface Row extends DataRow{item:T}const data:Row[]=rows.map(item=>({id:item.id,item})),columns:DataColumn<Row>[]=[{key:'title',label:t('التفاصيل','Details'),primary:true,phone:'title',kind:'text',value:r=>title(r.item)},{key:'detail',label:t('البيان','Description'),phone:'fact',kind:'text',value:r=>detail(r.item)},{key:'version',label:t('النسخة','Version'),phone:'number',kind:'number',value:r=>version(r.item)},{key:'status',label:t('الحالة','Status'),phone:'chip',kind:'status',value:r=>({label:status(r.item),tone:statusTone?.(r.item)??'quiet'})}];
+ return rows.length?<DataList rows={data} columns={columns} {...list} onOpen={r=>onOpen(r.id)}/>:<p>{t('ستظهر السجلات المتاحة هنا.','Available records will appear here.')}</p>;
 }
-
-function ClearForm({ a, onDone }: { a: AgreementDetail; onDone: (x: unknown) => void }) {
-  const t = useT();
-  const isAr = useIsAr();
-  const api = useContext(LegalApiContext);
-  const [decision, setDecision] = useState<Decision>('cleared');
-  const [conditions, setConditions] = useState('');
-  const [notes, setNotes] = useState('');
-  const { busy, error, act } = useAct();
-  const v = a.versions[0]!;
-  return <Section title={t('قرار الشؤون القانونية على هذه الحزمة', 'Legal\'s decision on this pack')}>
-    <form className="grid gap-2" onSubmit={(e) => { e.preventDefault();
-      void act(() => api.clear(a.id, a.version, a.pack_sha256 ?? '', decision, decision === 'cleared_with_conditions' ? conditions : null, notes || null), onDone); }}>
-      <p className="text-xs">{t('تقرّر على النسخة', 'You decide on version')} {v.version_no} · <span className="font-mono" dir="ltr">{shortSha(v.sha256)}</span>
-        {' '}· {t('الملاحق', 'Annexes')}: {v.annexes.length} · {a.party ? partyName(a.party, isAr) : a.counterparty}
-        {a.origin.version ? ` · ${t('نسخة المصدر', 'source version')} ${a.origin.version}` : ''}</p>
-      <div className="flex flex-wrap gap-3 text-xs">{(Object.keys(DECISION) as Decision[]).map((d) => <label key={d} className="flex items-center gap-1">
-        <input type="radio" name={`decision-${a.id}`} checked={decision === d} onChange={() => setDecision(d)} />{word(DECISION, d, isAr)}</label>)}</div>
-      {decision === 'cleared_with_conditions' && <label className="grid gap-1 text-xs">{t('الشروط (تصل للجهة المرسِلة)', 'Conditions (the sender reads them)')}
-        <textarea className="form-input text-xs" rows={2} value={conditions} onChange={(e) => setConditions(e.target.value)} required /></label>}
-      <label className="grid gap-1 text-xs">{decision === 'changes_required' ? t('المطلوب تعديله (يصل للجهة المرسِلة)', 'What must change (the sender reads it)') : t('ملاحظات للمرسل (اختياري، يقرؤها)', 'Notes for the sender (optional; they read them)')}
-        <textarea className="form-input text-xs" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} required={decision === 'changes_required'} /></label>
-      <p className="text-[11px] text-charcoal/60">{t('لا تكتب هنا استشارة خاصة؛ استخدم الملاحظات الخاصة.', 'Do not write private advice here; use the private notes.')}</p>
-      <div><button type="submit" className="app-secondary" disabled={busy}>{t('تسجيل القرار', 'Record the decision')}</button></div>
-      <Refusal text={error} />
-    </form>
-  </Section>;
+function AgreementBadges({a}:{a:AgreementDetail}){
+ const {t,isAr}=useLegalText(),b=a.badges;return <dl className="legal-facts"><div><dt>{t('الشؤون القانونية','Legal')}</dt><dd>{b.legal?word(DECISION,b.legal.decision,isAr)+' · '+t('النسخة','Version')+' '+b.legal.version_no:t('لم تقرر بعد','Not decided yet')}{b.legal&&!b.legal.current_pack&&<p>{t('لا تنطبق على الحزمة الحالية','Does not cover the current pack')}</p>}</dd></div>{(['business','finance'] as const).map(k=><div key={k}><dt>{word(LINK_KIND,k,isAr)}</dt><dd>{b[k]?(b[k]!.source==='manual'?b[k]!.decided_by_name:(isAr?b[k]!.handoff?.label_ar:b[k]!.handoff?.label_en))+' · '+t('النسخة','Version')+' '+b[k]!.version_no:t('لم يسجل لهذه النسخة','Not recorded for this version')}</dd></div>)}</dl>;
 }
-
-function LinksSection({ a, onDone }: { a: AgreementDetail; onDone: (x: unknown) => void }) {
-  const t = useT();
-  const isAr = useIsAr();
-  const api = useContext(LegalApiContext);
-  const [adding, setAdding] = useState<'business' | 'finance' | null>(null);
-  const [voiding, setVoiding] = useState<string | null>(null);
-  const current = a.versions[0]!;
-  const linksNow = a.links.filter((l) => l.version_id === current.id);
-  const older = a.links.filter((l) => l.version_id !== current.id);
-  const can = (k: 'business' | 'finance') => (k === 'business' ? a.can.link_business : a.can.link);
-  return <Section title={t('قرارات العمل والمالية على هذه النسخة', 'Business and Finance decisions on this version')}>
-    {a.execution_required && <p className="text-[11px] text-charcoal/60">{t('ينتظر التوقيع حتى يوجد القراران على النسخة الحالية.', 'Signing waits until both exist for the current version.')}</p>}
-    <div className="flex flex-wrap gap-2">{(['business', 'finance'] as const).map((k) => can(k) && <button key={k} type="button" className="app-secondary" onClick={() => setAdding(adding === k ? null : k)}>
-      {t('تسجيل', 'Record')} {word(LINK_KIND, k, isAr)}</button>)}</div>
-    {adding && <LinkForm a={a} kind={adding} onDone={(x) => { setAdding(null); onDone(x); }} onClose={() => setAdding(null)} />}
-    {linksNow.length === 0 && <p className="text-xs text-charcoal/60">{t('لا قرارات على هذه النسخة بعد.', 'No decisions on this version yet.')}</p>}
-    <ul className="grid gap-2">{[...linksNow, ...older].map((l) => <li key={l.id} className={`min-w-0 text-xs ${l.voided_at || l.version_id !== current.id ? 'text-charcoal/50' : ''}`}>
-      <div className="flex flex-wrap items-center gap-2"><strong>{word(LINK_KIND, l.kind, isAr)}</strong><span>{t('النسخة', 'version')} {l.version_no}</span>
-        <Pill tone={l.voided_at ? 'quiet' : 'info'} text={word(LINK_SOURCE, l.source, isAr)} />{l.voided_at && <Pill tone="quiet" text={t('لم يعد معتمداً', 'No longer counts')} />}</div>
-      {l.source === 'manual' ? <p className="break-words">{l.decided_by_name} · {riyadhDay(l.decided_on, isAr)} · {l.note}</p>
-        : <p>{isAr ? l.handoff?.label_ar : l.handoff?.label_en} · {word(OUTCOME, l.handoff?.outcome, isAr)}</p>}
-      {l.evidence_file_id && <FileLink fileId={l.evidence_file_id} />}
-      <p className="text-[11px]">{t('سجّله', 'Recorded by')} {personName(l.recorded_by, isAr)} · {riyadhDateTime(l.recorded_at, isAr)}{l.void_reason ? ` · ${word(SYSTEM_REASONS, l.void_reason, isAr)}` : ''}</p>
-      {!l.voided_at && l.version_id === current.id && a.can.link && (voiding === l.id
-        ? <TextForm label={t('لماذا لم يعد يُعتدّ به', 'Why it no longer counts')} action={t('إلغاء الربط', 'Void')} onClose={() => setVoiding(null)} onSubmit={(v) => api.voidLink(l.id, v).then(onDone)} />
-        : <button type="button" className="text-[11px] underline" onClick={() => setVoiding(l.id)}>{t('إلغاء الربط', 'Void')}</button>)}
-    </li>)}</ul>
-  </Section>;
-}
-
-function LinkForm({ a, kind, onDone, onClose }: { a: AgreementDetail; kind: 'business' | 'finance'; onDone: (x: unknown) => void; onClose: () => void }) {
-  const t = useT();
-  const isAr = useIsAr();
-  const api = useContext(LegalApiContext);
-  const [source, setSource] = useState<'manual' | 'handoff'>('manual');
-  const [f, setF] = useState({ decided_by_name: '', decided_on: riyadhToday(), note: '', handoff_id: '' });
-  const [file, setFile] = useState<Upload | null>(null);
-  const answered = useLegalLoad(() => handoffsApi.list({ status: ['answered'], limit: 200 })
-    .then((list: Handoff[]) => list.filter((h) => h.to_kind !== 'legal' && h.outcome !== 'held' && (kind === 'business' || h.to_kind === 'finance'))), [kind]);
-  const { busy, error, act } = useAct();
-  const options = useMemo(() => answered.data ?? [], [answered.data]);
-  return <form className="grid gap-2 rounded-lg bg-cream/40 p-2 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault();
-    void act(() => api.addLink(a.id, a.version, source === 'manual'
-      ? { kind, source, decided_by_name: f.decided_by_name, decided_on: f.decided_on, note: f.note, evidence_file_id: file?.id ?? null }
-      : { kind, source, handoff_id: f.handoff_id }), onDone); }}>
-    <div className="flex flex-wrap gap-3 text-xs sm:col-span-2">
-      <label className="flex items-center gap-1"><input type="radio" checked={source === 'manual'} onChange={() => setSource('manual')} />{word(LINK_SOURCE, 'manual', isAr)}</label>
-      {options.length > 0 && <label className="flex items-center gap-1"><input type="radio" checked={source === 'handoff'} onChange={() => setSource('handoff')} />{word(LINK_SOURCE, 'handoff', isAr)}</label>}
-    </div>
-    {source === 'manual' ? <>
-      <label className="grid gap-1 text-xs">{t('من قرّر', 'Who decided')}<input className="form-input text-xs" value={f.decided_by_name} maxLength={160} onChange={(e) => setF({ ...f, decided_by_name: e.target.value })} required /></label>
-      <label className="grid gap-1 text-xs">{t('تاريخ القرار', 'Decided on')}<input type="date" min={yearAgo()} max={riyadhToday()} className="form-input text-xs" value={f.decided_on} onChange={(e) => setF({ ...f, decided_on: e.target.value })} required /></label>
-      <label className="grid gap-1 text-xs sm:col-span-2">{t('ما اطّلعت عليه', 'What you saw')}<input className="form-input text-xs" value={f.note} maxLength={1000} onChange={(e) => setF({ ...f, note: e.target.value })} required /></label>
-      <div className="flex flex-wrap items-center gap-2 sm:col-span-2"><UploadButton label={t('إرفاق إثبات (اختياري)', 'Attach evidence (optional)')} onUploaded={(x) => setFile(x)} />{file && <span className="break-all text-xs">{file.name}</span>}</div>
-      <p className="text-[11px] text-charcoal/60 sm:col-span-2">{t('من يسجّل قراراً يدوياً لا يقرّر توقيع هذه الحزمة.', 'Whoever records a decision by hand does not decide the signing of this pack.')}</p>
-    </> : <label className="grid gap-1 text-xs sm:col-span-2">{t('الرد', 'The answer')}<select className="form-input text-xs" value={f.handoff_id} onChange={(e) => setF({ ...f, handoff_id: e.target.value })} required>
-      <option value="">—</option>{options.map((h) => <option key={h.id} value={h.id}>{isAr ? h.label_ar : h.label_en} · {word(OUTCOME, h.outcome, isAr)} · {riyadhDateTime(h.closed_at, isAr)}</option>)}</select></label>}
-    <div className="flex gap-2 sm:col-span-2"><button type="submit" className="app-secondary" disabled={busy}>{t('تسجيل', 'Record')}</button><button type="button" className="app-secondary" onClick={onClose}>{t('تراجع', 'Back')}</button></div>
-    <div className="sm:col-span-2"><Refusal text={error} /></div>
-  </form>;
-}
-
-/** A year before today in Riyadh, the earliest date a decision recorded by hand may carry. */
-function yearAgo(): string {
-  const d = new Date(`${riyadhToday()}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() - 366);
-  return d.toISOString().slice(0, 10);
-}
-
-const BLOCKED: Record<string, [string, string]> = {
-  not_cleared: ['لم تُجز الشؤون القانونية هذه النسخة بعينها بعد.', 'Legal has not cleared this exact version yet.'],
-  decisions_missing: ['بانتظار قرار الجهة المالكة وقرار المالية على هذه النسخة.', 'Waiting for the business and Finance decisions on this version.'],
-  already_decided: ['قُرّر توقيع هذه الحزمة.', 'The signing of this pack has been decided.'],
-  own_clearance: ['أجزتَ هذه الحزمة بنفسك، فيقرّر مفوّض آخر.', 'You cleared this pack, so another signatory decides.'],
-  evidence_by_self: ['سجّلتَ أحد قراراتها أو الإثبات الخارجي لأحدها، فيقرّر مفوّض آخر.', 'You recorded one of its decisions, or the outside evidence behind one, so another signatory decides.'],
+const BLOCKED:Record<string,[string,string]>={
+ not_cleared:['لم تُجز الشؤون القانونية هذه النسخة بعينها بعد.','Legal has not cleared this exact version yet.'],
+ decisions_missing:['بانتظار قرار الجهة المالكة وقرار المالية على هذه النسخة.','Waiting for the business and Finance decisions on this version.'],
+ already_decided:['قُرّر توقيع هذه الحزمة.','The signing of this pack has been decided.'],
+ own_clearance:['أجزتَ هذه الحزمة بنفسك، فيقرّر مفوّض آخر.','You cleared this pack, so another signatory decides.'],
+ evidence_by_self:['سجّلتَ أحد قراراتها أو الإثبات الخارجي لأحدها، فيقرّر مفوّض آخر.','You recorded one of its decisions, or the outside evidence behind one, so another signatory decides.'],
 };
-
-function SignSection({ a, onDone, busy, run }: { a: AgreementDetail; onDone: (x: unknown) => void; busy: boolean; run: (fn: () => Promise<unknown>) => Promise<boolean> }) {
-  const t = useT();
-  const isAr = useIsAr();
-  const api = useContext(LegalApiContext);
-  const [refusing, setRefusing] = useState(false);
-  const e = a.badges.execution;
-  const v = a.versions[0]!;
-  return <Section title={t('قرار المفوّض بالتوقيع', 'The signatory\'s decision')}>
-    {e ? <div className="text-xs"><Pill tone={e.decision === 'accepted' ? 'good' : 'bad'} text={`${word(EXECUTION, e.decision, isAr)} · ${t('النسخة', 'version')} ${e.version_no}`} />
-      {' '}{personName(e.decided_by, isAr)} · {riyadhDateTime(e.decided_at, isAr)}{e.reason && <p className="break-words">{e.reason}</p>}</div>
-      : <p className="text-xs text-charcoal/60">{t('لم يُقرَّر بعد.', 'Not decided yet.')}</p>}
-    {a.can.decide_blocked && !a.can.decide && BLOCKED[a.can.decide_blocked] && <Notice>{BLOCKED[a.can.decide_blocked]![isAr ? 0 : 1]}</Notice>}
-    {a.can.decide && <div className="grid gap-2">
-      <Notice>{t('تقرّر على هذه الحزمة بعينها', 'You decide on this exact pack')}: {t('النسخة', 'version')} {v.version_no} (<span className="font-mono" dir="ltr">{shortSha(v.sha256)}</span>),
-        {' '}{t('الملاحق', 'annexes')}: {v.annexes.length}, {a.party ? partyName(a.party, isAr) : a.counterparty}
-        {v.amounts ? `, ${amountsText(v.amounts, isAr)}` : ''}. {t('أي تغيير لاحق يعيدها للمراجعة.', 'Any later change returns it to review.')}</Notice>
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className="app-secondary" disabled={busy} onClick={() => void run(() => api.decide(a.id, a.version, a.pack_sha256 ?? '', 'accepted', null))}>{t('قبول التوقيع', 'Accept for signing')}</button>
-        <button type="button" className="app-secondary" onClick={() => setRefusing(!refusing)}>{t('رفض', 'Refuse')}</button>
-      </div>
-      {refusing && <TextForm label={t('سبب الرفض', 'Why it is refused')} action={t('رفض', 'Refuse')} onClose={() => setRefusing(false)}
-        onSubmit={(r) => api.decide(a.id, a.version, a.pack_sha256 ?? '', 'refused', r).then(onDone)} />}
-    </div>}
-    {a.executions.filter((x) => x.voided_at).length > 0 && <ul className="grid gap-1">{a.executions.filter((x) => x.voided_at).map((x) => <li key={x.id} className="text-[11px] text-charcoal/50">
-      {word(EXECUTION, x.decision, isAr)} · {t('النسخة', 'version')} {x.version_no} · {t('أُبطل', 'voided')}: {word(SYSTEM_REASONS, x.void_reason, isAr)}</li>)}</ul>}
-  </Section>;
-}
-
-function SignedCopiesSection({ a, onDone }: { a: AgreementDetail; onDone: (x: unknown) => void }) {
-  const t = useT();
-  const api = useContext(LegalApiContext);
-  const [correcting, setCorrecting] = useState<Upload | null>(null);
-  const [reason, setReason] = useState('');
-  const { busy, error, act } = useAct();
-  const verified = a.signed_copies.find((s) => s.status === 'verified' && a.badges.execution && s.execution_id === a.badges.execution.id);
-  return <Section title={t('النسخة الموقّعة', 'Signed copy')}>
-    <p className="text-[11px] text-charcoal/60">{t('تُرفع مرة واحدة وتنتظر تحقق شخص آخر، ثم تُقفل: لا تُستبدل ولا تُحذف، والتصحيح نسخة جديدة مع سبب.',
-      'Uploaded once, it waits for someone else to check it, then it is locked: never replaced or removed; a correction is a new copy with a reason.')}</p>
-    {a.can.add_signed_copy && !verified && <UploadButton label={t('رفع النسخة الموقّعة', 'Upload the signed copy')}
-      onUploaded={(f) => act(() => api.addSignedCopy(a.id, a.version, { file_id: f.id, sha256: f.sha256 }), onDone)} />}
-    {a.can.add_signed_copy && verified && !correcting && <UploadButton label={t('رفع نسخة تصحيحية', 'Upload a correction')} onUploaded={(f) => setCorrecting(f)} />}
-    {correcting && verified && <form className="flex flex-wrap items-end gap-2 rounded-lg bg-cream/40 p-2" onSubmit={(e) => { e.preventDefault();
-      void act(() => api.addSignedCopy(a.id, a.version, { file_id: correcting.id, sha256: correcting.sha256, corrects_id: verified.id, correction_reason: reason }), (x) => { setCorrecting(null); setReason(''); onDone(x); }); }}>
-      <span className="break-all text-xs">{correcting.name}</span>
-      <label className="grid min-w-0 flex-1 basis-56 gap-1 text-xs">{t('سبب التصحيح', 'Why it is corrected')}<input className="form-input text-xs" value={reason} onChange={(e) => setReason(e.target.value)} required /></label>
-      <button type="submit" className="app-secondary" disabled={busy}>{t('إضافة التصحيح', 'Add the correction')}</button>
-      <button type="button" className="app-secondary" onClick={() => setCorrecting(null)}>{t('تراجع', 'Back')}</button>
-    </form>}
-    <Refusal text={error} />
-    <ul className="grid gap-2">{a.signed_copies.map((s) => <CopyRow key={s.id} a={a} s={s} onDone={onDone} />)}</ul>
-  </Section>;
-}
-
-function CopyRow({ a, s, onDone }: { a: AgreementDetail; s: SignedCopy; onDone: (x: unknown) => void }) {
-  const t = useT();
-  const isAr = useIsAr();
-  const api = useContext(LegalApiContext);
-  const [checks, setChecks] = useState({ complete: false, signatures: false, matches_version: false });
-  const [note, setNote] = useState('');
-  const { busy, error, act } = useAct();
-  const all = checks.complete && checks.signatures && checks.matches_version;
-  return <li className="min-w-0 rounded-lg border border-[#e3ccb866] p-2 text-xs">
-    <div className="flex flex-wrap items-center gap-2"><Pill tone={s.status === 'verified' ? 'good' : s.status === 'rejected' ? 'quiet' : 'warn'} text={word(COPY_STATUS, s.status, isAr)} />
-      <span>{t('النسخة', 'version')} {s.version_no}</span>{s.corrects_id && <Pill tone="info" text={t('تصحيح', 'Correction')} />}</div>
-    <FileLink fileId={s.file_id} name={s.file_name} sha={s.sha256} />
-    {s.correction_reason && <p className="break-words">{t('سبب التصحيح', 'Correction reason')}: {s.correction_reason}</p>}
-    {s.check_note && <p className="break-words">{t('ملاحظة التحقق', 'Check note')}: {s.check_note}</p>}
-    {s.reject_reason && <p className="break-words">{t('سبب الرفض', 'Rejected because')}: {word(SYSTEM_REASONS, s.reject_reason, isAr)}</p>}
-    <p className="text-[11px] text-charcoal/60">{t('رفعها', 'Uploaded by')} {personName(s.uploaded_by, isAr)} · {riyadhDateTime(s.uploaded_at, isAr)}
-      {s.verified_at ? ` · ${t('تحقق منها', 'verified by')} ${personName(s.verified_by, isAr)} · ${riyadhDateTime(s.verified_at, isAr)}` : ''}</p>
-    {s.status === 'reconciliation' && !s.can_check && a.can.verify && s.uploaded_by && <p className="mt-1 text-[11px] text-charcoal/60">
-      {t('يتحقق منها زميل غير من رفعها.', 'Someone other than its uploader checks it.')}</p>}
-    {s.can_check && <form className="mt-2 grid gap-1" onSubmit={(e) => e.preventDefault()}>
-      {([['complete', t('كل الصفحات موجودة', 'Every page is there')], ['signatures', t('كل التوقيعات موجودة', 'Every signature is there')],
-        ['matches_version', t('تطابق النسخة المجازة', 'It matches the cleared version')]] as const).map(([k, label]) =>
-        <label key={k} className="flex items-center gap-2"><input type="checkbox" checked={checks[k]} onChange={(e) => setChecks({ ...checks, [k]: e.target.checked })} />{label}</label>)}
-      <input className="form-input text-xs" value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('ملاحظة (مطلوبة إن كانت ناقصة أو مرفوضة)', 'Note (needed when incomplete or rejected)')} aria-label={t('ملاحظة', 'Note')} />
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className="app-secondary" disabled={busy || !all} onClick={() => void act(() => api.checkSignedCopy(s.id, s.version, 'verify', checks, note || null), onDone)}>{t('تحقق وقفل', 'Verify and lock')}</button>
-        <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.checkSignedCopy(s.id, s.version, 'incomplete', checks, note), onDone)}>{t('ناقصة، تبقى بانتظار', 'Incomplete, keep waiting')}</button>
-        <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.checkSignedCopy(s.id, s.version, 'reject', checks, note), onDone)}>{t('رفض', 'Reject')}</button>
-      </div>
-      <Refusal text={error} />
-    </form>}
-  </li>;
+function AgreementFact({a,kind,id,onClose,action,resume}:{a:AgreementDetail;kind:FactKind;id:string;onClose:()=>void;action:(s:AgreementAction)=>void;resume:TaskPageReturn|null}){
+ const {t,isAr,language}=useLegalText(),version=a.versions.find(x=>x.id===id),issue=a.issues.find(x=>x.id===id),clearance=a.clearances.find(x=>x.id===id),link=a.links.find(x=>x.id===id),execution=a.executions.find(x=>x.id===id),copy=a.signed_copies.find(x=>x.id===id);
+ const title=kind==='version'?t('تفاصيل النسخة','Version details'):kind==='issue'?t('تفاصيل ملاحظة البند','Clause issue details'):kind==='clearance'?t('تفاصيل القرار القانوني','Legal decision details'):kind==='link'?t('تفاصيل قرار العمل أو المالية','Business or Finance decision details'):kind==='execution'?t('تفاصيل قرار التوقيع','Signing decision details'):t('تفاصيل النسخة الموقعة','Signed-copy details'),current=a.versions[0],isCurrent=version?.id===current?.id;
+ return <TaskPage title={title} onClose={onClose} resume={resume}><div className="legal-screen"><p>{a.number} · {a.title}</p>
+ {kind==='version'&&version&&<><h2>{t('النسخة','Version')} <bdi>{version.version_no}</bdi></h2>{isCurrent&&<StatusChip tone="sand">{t('الحالية','Current')}</StatusChip>}<LegalFileButton fileId={version.file_id} name={version.file_name??undefined}>{version.file_name??t('ملف النسخة','Version file')}</LegalFileButton><p className="legal-text" dir="ltr">{version.sha256}</p>{version.redline_file_id&&<p>{t('التعديلات مقارنة بالنسخة','Redline against version')} <bdi>{version.base_version_no}</bdi> · <LegalFileButton fileId={version.redline_file_id}>{t('ملف التعديلات','Redline file')}</LegalFileButton></p>}{version.amounts&&<p><bdi dir="auto">{amountsText(version.amounts,isAr)}</bdi></p>}<p className="legal-text">{version.note}</p><p>{personName(version.uploaded_by,isAr)} · {momentText(version.uploaded_at,language)}</p><p>{t('ملاحظات مفتوحة','Open issues')}: <bdi>{version.issues_open}</bdi></p><LegalCard title={t('الملاحق','Annexes')}>{version.annexes.map(f=><div key={f.id}><LegalFileRows files={[f]}/>{isCurrent&&a.can.add_version&&<Button tone="secondary" onClick={()=>action({kind:'annex-remove',id:f.file_id})}>{t('إزالة ارتباط الملحق','Remove the annex association')} · {f.name}</Button>}</div>)}{isCurrent&&a.can.add_version&&<Button tone="secondary" onClick={()=>action({kind:'annex-add'})}>{t('إضافة ملحق','Add an annex')}</Button>}</LegalCard></>}
+ {kind==='issue'&&issue&&<><h2>{issue.clause}</h2><p className="legal-text">{issue.issue}</p><StatusChip tone={issue.status==='open'?issue.severity==='high'?'danger':'sand':'quiet'}>{word(ISSUE_STATUS,issue.status,isAr)} · {word(SEVERITY,issue.severity,isAr)}</StatusChip><p>{t('النسخة','Version')} <bdi>{issue.version_no}</bdi></p><p>{personName(issue.raised_by,isAr)} · {momentText(issue.raised_at,language)}</p>{issue.resolution&&<p className="legal-text">{issue.resolution}</p>}{issue.resolved_at&&<p>{personName(issue.resolved_by,isAr)} · {momentText(issue.resolved_at,language)}</p>}{a.can.issue&&issue.status==='open'&&issue.version_no===current?.version_no&&<Button tone="secondary" onClick={()=>action({kind:'issue',id})}>{t('حل الملاحظة','Resolve')}</Button>}</>}
+ {kind==='clearance'&&clearance&&<><h2>{word(DECISION,clearance.decision,isAr)}</h2><p>{t('النسخة','Version')} <bdi>{clearance.version_no}</bdi>{clearance.origin_version?' · '+t('نسخة المصدر','Source version')+' '+clearance.origin_version:''}</p><p>{personName(clearance.decided_by,isAr)} · {momentText(clearance.decided_at,language)}</p><p className="legal-text">{clearance.conditions}</p><p className="legal-text">{clearance.notes}</p><p className="legal-text" dir="ltr">{clearance.pack_sha256}</p>{clearance.superseded_at?<p>{t('حل محله قرار أحدث','Superseded')} · {momentText(clearance.superseded_at,language)}</p>:!clearance.current_pack&&<p>{t('لم تعد الحزمة كما أجيزت','The pack has changed since')}</p>}</>}
+ {kind==='link'&&link&&<><h2>{word(LINK_KIND,link.kind,isAr)}</h2><p>{word(LINK_SOURCE,link.source,isAr)} · {t('النسخة','Version')} <bdi>{link.version_no}</bdi></p>{link.source==='manual'?<><p>{link.decided_by_name} · {dayText(link.decided_on,language)}</p><p className="legal-text">{link.note}</p></>:<p>{isAr?link.handoff?.label_ar:link.handoff?.label_en} · {word(OUTCOME,link.handoff?.outcome,isAr)} · {t('نسخة المصدر','Source version')} {link.handoff?.source_version}</p>}{link.evidence_file_id&&<LegalFileButton fileId={link.evidence_file_id}>{t('إثبات القرار','Decision evidence')}</LegalFileButton>}<p>{t('سجله','Recorded by')} {personName(link.recorded_by,isAr)} · {momentText(link.recorded_at,language)}</p>{link.voided_at&&<p>{t('لم يعد معتمداً','No longer counts')} · {momentText(link.voided_at,language)} · {word(SYSTEM_REASONS,link.void_reason,isAr)}</p>}{!link.voided_at&&link.version_id===current?.id&&a.can.link&&<Button tone="secondary" onClick={()=>action({kind:'void-link',id})}>{t('إلغاء الربط','Void')}</Button>}</>}
+ {kind==='execution'&&execution&&<><h2>{word(EXECUTION,execution.decision,isAr)}</h2><p>{t('النسخة','Version')} <bdi>{execution.version_no}</bdi></p><p className="legal-text">{execution.reason}</p><p>{personName(execution.decided_by,isAr)} · {momentText(execution.decided_at,language)}</p><p className="legal-text" dir="ltr">{execution.pack_sha256}</p>{execution.voided_at&&<p>{t('أبطل','Voided')} · {momentText(execution.voided_at,language)} · {word(SYSTEM_REASONS,execution.void_reason,isAr)}</p>}</>}
+ {kind==='copy'&&copy&&<><h2>{word(COPY_STATUS,copy.status,isAr)}</h2><p>{t('النسخة','Version')} <bdi>{copy.version_no}</bdi></p><LegalFileButton fileId={copy.file_id} name={copy.file_name??undefined}>{copy.file_name??t('النسخة الموقعة','Signed copy')}</LegalFileButton><p className="legal-text" dir="ltr">{copy.sha256}</p>{copy.corrects_id&&<p>{t('تصحيح لنسخة محفوظة','Correction to a retained copy')}</p>}{copy.correction_reason&&<p className="legal-text">{t('سبب التصحيح','Correction reason')}: {copy.correction_reason}</p>}{copy.note&&<p className="legal-text">{copy.note}</p>}<p>{t('رفعها','Uploaded by')} {personName(copy.uploaded_by,isAr)} · {momentText(copy.uploaded_at,language)}</p>{copy.checks&&<dl className="legal-facts">{([['complete',t('كل الصفحات موجودة','Every page is there')],['signatures',t('كل التوقيعات موجودة','Every signature is there')],['matches_version',t('تطابق النسخة المجازة','It matches the cleared version')]] as const).map(([key,label])=><div key={key}><dt>{label}</dt><dd>{copy.checks?.[key]?t('تم التحقق','Checked'):t('لم يؤكد','Not confirmed')}</dd></div>)}</dl>}{copy.check_note&&<p className="legal-text">{t('ملاحظة التحقق','Check note')}: {copy.check_note}</p>}{copy.verified_at&&<p>{t('تحقق منها','Verified by')} {personName(copy.verified_by,isAr)} · {momentText(copy.verified_at,language)}</p>}{copy.rejected_at&&<p>{t('رفضها','Rejected by')} {personName(copy.rejected_by,isAr)} · {momentText(copy.rejected_at,language)} · {word(SYSTEM_REASONS,copy.reject_reason,isAr)}</p>}{copy.status==='reconciliation'&&!copy.can_check&&a.can.verify&&<p>{t('يتحقق منها زميل غير من رفعها.','Someone other than its uploader checks it.')}</p>}{copy.can_check&&<div className="legal-actions">{(['verify','incomplete','reject'] as const).map(outcome=><Button key={outcome} tone="secondary" onClick={()=>action({kind:'check-copy',id,outcome})}>{outcome==='verify'?t('تحقق وقفل','Verify and lock'):outcome==='incomplete'?t('ناقصة، تبقى بانتظار','Incomplete, keep waiting'):t('رفض النسخة','Reject the copy')}</Button>)}</div>}</>}
+ </div></TaskPage>;
 }

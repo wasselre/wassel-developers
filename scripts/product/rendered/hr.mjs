@@ -354,7 +354,7 @@ async function checkUploadLink(page, origin, width) {
   await sheet.locator('.hr-attach input[type="file"]').last().setInputFiles({ name: 'proof.pdf', mimeType: 'application/pdf', buffer: Buffer.from('sample') });
   const banner = sheet.locator('.standard-failure-banner');
   await banner.waitFor({ state: 'visible' });
-  if (!(await banner.textContent()).includes('رُفع «proof.pdf» ولم يُسجَّل بعد')) throw new Error(`${label}: the failure does not say the file was uploaded`);
+  if (!(await banner.textContent()).includes('رُفع «proof.pdf» ولم يتأكد تسجيله')) throw new Error(`${label}: the failure does not say the file was uploaded`);
   // The retry swaps the banner for the progress row, then the refusal shows again in a new banner: mark this one and
   // wait for the next, so the uploads are counted only once the link call has finished.
   await banner.evaluate((element) => { element.dataset.seen = 'true'; });

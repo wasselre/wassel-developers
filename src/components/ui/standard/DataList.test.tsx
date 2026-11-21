@@ -32,6 +32,47 @@ afterEach(() => {
 });
 
 describe('DataList', () => {
+  it('keeps comparison inactive with its reason until two rows are selected', () => {
+    const compare = vi.fn();
+    const action = { key: 'compare', label: 'Compare', onClick: compare, disabledReason: (picked: DataRow[]) => picked.length < 2 ? 'Select at least two units.' : undefined };
+    act(() => { renderer = create(<DataList rows={rows} columns={columns} selectedKeys={['ordinary']} selectionActions={[action]} />); });
+    const button = () => renderer!.root.findAllByType('button').find((node) => node.props['data-tone'] === 'secondary')!;
+    expect(button().props['aria-disabled']).toBe(true);
+    act(() => button().props.onClick({ preventDefault: vi.fn(), stopPropagation: vi.fn() }));
+    expect(compare).not.toHaveBeenCalled();
+    act(() => renderer!.update(<DataList rows={rows} columns={columns} selectedKeys={['ordinary', 'late']} selectionActions={[action]} />));
+    act(() => button().props.onClick({ preventDefault: vi.fn(), stopPropagation: vi.fn() }));
+    expect(compare).toHaveBeenCalledTimes(1);
+    expect(compare.mock.calls[0]![0]).toHaveLength(2);
+  });
+
+  it('prevents a row action while it is busy and runs it once after the acknowledgement', () => {
+    const save = vi.fn();
+    const view = (busy: boolean) => <DataList rows={rows.slice(0, 1)} columns={columns} rowActions={() => [{ key: 'save', label: 'Save', busy, onClick: save }]} />;
+    act(() => { renderer = create(view(true)); });
+    const button = () => renderer!.root.findAllByType('button').find((node) => node.props['data-tone'] === 'secondary')!;
+    expect(button().props['aria-busy']).toBe(true);
+    act(() => button().props.onClick({ preventDefault: vi.fn(), stopPropagation: vi.fn() }));
+    expect(save).not.toHaveBeenCalled();
+    act(() => renderer!.update(view(false)));
+    act(() => button().props.onClick({ preventDefault: vi.fn(), stopPropagation: vi.fn() }));
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps unknown amounts after real zero and priced rows in either numeric sort direction', () => {
+    const sample = [{ id: 'missing', name: 'Missing price', budget: null }, { id: 'zero', name: 'Real zero', budget: 0 }, { id: 'priced', name: 'Priced unit', budget: 10 }];
+    act(() => { renderer = create(<DataList rows={sample} columns={columns.slice(0, 2)} />); });
+    const sort = () => renderer!.root.findByProps({ 'aria-label': 'ترتيب حسب الميزانية' });
+    act(() => sort().props.onClick());
+    const ascending = JSON.stringify(renderer!.toJSON());
+    expect(ascending.indexOf('Real zero')).toBeLessThan(ascending.indexOf('Priced unit'));
+    expect(ascending.indexOf('Priced unit')).toBeLessThan(ascending.indexOf('Missing price'));
+    act(() => sort().props.onClick());
+    const descending = JSON.stringify(renderer!.toJSON());
+    expect(descending.indexOf('Priced unit')).toBeLessThan(descending.indexOf('Real zero'));
+    expect(descending.indexOf('Real zero')).toBeLessThan(descending.indexOf('Missing price'));
+  });
+
   it('renders a real computer table with identifying column first and late first', () => {
     const html = renderToStaticMarkup(<DataList rows={rows} columns={columns} lateReason={(row) => row.id === 'late' ? 'تأخر الرد على الموعد' : undefined} />);
     expect(html).toContain('<table');
@@ -72,7 +113,7 @@ describe('DataList', () => {
   it('limits long lists to 50, shows their total and offers more', () => {
     const many = Array.from({ length: 55 }, (_, index) => ({ ...rows[0]!, id: String(index), name: `عميل ${index}` }));
     const html = renderToStaticMarkup(<DataList rows={many} columns={columns} />);
-    expect(html.match(/<tr>/g)).toHaveLength(51);
+    expect(html.match(/<tr(?: [^>]*)?>/g)).toHaveLength(51);
     expect(html).toContain('عرض المزيد');
     expect(html).toContain('55');
   });
@@ -189,8 +230,8 @@ describe('DataList', () => {
 
   it('draws finished rows quieter, but a late one stays late', () => {
     const html = renderToStaticMarkup(<DataList rows={rows} columns={columns} quietRow={() => true} lateReason={(row) => row.id === 'late' ? 'متأخر' : undefined} />);
-    expect(html).toContain('<tr class="standard-data-list__row--late">');
-    expect(html).toContain('<tr class="standard-data-list__row--quiet">');
+    expect(html).toContain('<tr data-standard-row="late" class="standard-data-list__row--late">');
+    expect(html).toContain('<tr data-standard-row="ordinary" class="standard-data-list__row--quiet">');
   });
 
   it('takes the loaded count from the caller and reports more loaded or a reset (BW-6)', () => {

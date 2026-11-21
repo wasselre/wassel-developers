@@ -194,3 +194,5 @@
     min-height: var(--standard-tap-phone);
   }
 }
+
+.standard-search-picker__option:disabled { opacity:1; cursor:not-allowed; color:var(--standard-earth); background:var(--standard-cream); }

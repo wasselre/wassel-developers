@@ -1,3 +1,12 @@
+import { useBrokerPortalApi } from '../lib/apiContext';
+import { Button } from '@/components/ui/standard/Button';
+import { Tabs } from '@/components/ui/standard/Tabs';
+import { Tick } from '@/components/ui/standard/Field';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { LoadingShapes } from '@/components/ui/standard/States';
+import { useCustomerFence, customerReadFailure } from '../../public/CustomerStandard';
+import { CustomerSelect } from '../../public/CustomerStandard';
+import { TextField } from '@/components/ui/standard/Field';
 /**
  * The developer-wide library (e.g. «مكتبة الرمز»): every linked photo, video,
  * design, floor plan and brochure across all projects, plus the projects' reel
@@ -6,9 +15,8 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FileText, Film, Images, LayoutGrid, Library, Loader2, Palette, Search } from 'lucide-react';
+import { FileText, Film, Images, LayoutGrid, Library, Palette } from 'lucide-react';
 import {
-  fetchPortalLibrary, signPortalFiles,
   type LibraryFile, type PortalFile, type PortalLibrary, type SignedUrls,
 } from '../lib/api';
 import { makeT, type TKey } from '../lib/i18n';
@@ -27,7 +35,10 @@ function kindOf(f: LibraryFile): Exclude<Kind, 'all' | 'reels'> {
 }
 
 export default function LibraryView({ token, isAr, title }: { token: string; isAr: boolean; title: string }) {
-  const t = makeT(isAr);
+  const { fetchPortalLibrary, signPortalFiles } = useBrokerPortalApi();
+  const t = makeT(isAr), current = useCustomerFence(token);
+  const readTicket = useRef(0);
+  const [reading, setReading] = useState(false), [attempt, setAttempt] = useState(0), [signError, setSignError] = useState(false), [signAttempt, setSignAttempt] = useState(0), [signDismissed, setSignDismissed] = useState(false);
   const [lib, setLib] = useState<PortalLibrary | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [kind, setKind] = useState<Kind>('all');
@@ -40,16 +51,21 @@ export default function LibraryView({ token, isAr, title }: { token: string; isA
   // Ids the server would not sign (unlinked / archived since) — never retried.
   const [unavailable, setUnavailable] = useState<Set<string>>(new Set());
 
-  useEffect(() => {
-    let cancelled = false;
-    fetchPortalLibrary(token)
-      .then((d) => { if (!cancelled) setLib(d); })
-      .catch((e: Error) => {
-        console.error('[broker-portal] library failed:', e.message);
-        if (!cancelled) setErr(e.message);
-      });
-    return () => { cancelled = true; };
-  }, [token]);
+  const load = useCallback(async () => {
+    const ticket = ++readTicket.current;
+    setReading(true);
+    try {
+      const data = await fetchPortalLibrary(token);
+      if (!current() || readTicket.current !== ticket) return;
+      setLib(data); setErr(null);
+    } catch (reason) {
+      if (!current() || readTicket.current !== ticket) return;
+      if ([401, 403, 404].includes(Number((reason as { status?: number })?.status))) { setLib(null); setUrls({}); }
+      setErr(customerReadFailure(isAr)); setAttempt((value) => value + 1);
+      throw new Error(customerReadFailure(isAr));
+    } finally { if (current() && readTicket.current === ticket) setReading(false); }
+  }, [token, current, isAr, fetchPortalLibrary]);
+  useEffect(() => { void load().catch(() => {}); return () => { readTicket.current++; }; }, [load]);
 
   const projectName = useMemo(() => new Map((lib?.projects ?? []).map((p) => [p.id, p.name])), [lib]);
 
@@ -79,26 +95,31 @@ export default function LibraryView({ token, isAr, title }: { token: string; isA
   const visible = useMemo(() => filtered.slice(0, limit), [filtered, limit]);
 
   // Sign whatever is visible and not yet signed (≤ 60 per request).
-  const signMissing = useCallback(async (ids: string[]) => {
+  const signMissing = useCallback(async (ids: string[], retry = false) => {
+    if (!current() || (signError && !retry)) return;
     const need = ids.filter((id) => !urls[id] && !pending.current.has(id) && !unavailable.has(id));
     for (let i = 0; i < need.length; i += 60) {
       const chunk = need.slice(i, i + 60);
       chunk.forEach((id) => pending.current.add(id));
       try {
         const r = await signPortalFiles(token, chunk);
+        if (!current()) return;
+        setSignError(false); setSignDismissed(false);
         setUrls((prev) => ({ ...prev, ...r.urls }));
         const missing = chunk.filter((id) => !r.urls[id]?.url);
         if (missing.length) setUnavailable((prev) => new Set([...prev, ...missing]));
       } catch (e) {
-        console.error('[broker-portal] sign failed:', e);
-        setUnavailable((prev) => new Set([...prev, ...chunk]));
+        if (!current()) return;
+        if ([401, 403, 404].includes(Number((e as { status?: number })?.status))) { setLib(null); setUrls({}); setErr(customerReadFailure(isAr)); setAttempt((value) => value + 1); }
+        setSignError(true); setSignDismissed(false); setSignAttempt((value) => value + 1);
+        throw new Error(customerReadFailure(isAr));
       } finally {
         chunk.forEach((id) => pending.current.delete(id));
       }
     }
-  }, [token, urls, unavailable]);
+  }, [token, urls, unavailable, current, signError, isAr, signPortalFiles]);
 
-  useEffect(() => { void signMissing(visible.map((f) => f.id)); }, [visible, signMissing]);
+  useEffect(() => { void signMissing(visible.map((f) => f.id)).catch(() => {}); }, [visible, signMissing]);
 
   const asPortalFile = (f: LibraryFile): PortalFile | null => {
     const u = urls[f.id];
@@ -121,8 +142,7 @@ export default function LibraryView({ token, isAr, title }: { token: string; isA
     return c;
   }, [lib]);
 
-  if (err) return <div className="rounded-2xl bg-white border border-sand/50 p-8 text-center text-sm text-charcoal/60">{t('errorTitle')} — {err}</div>;
-  if (!lib) return <div className="py-24 flex justify-center"><Loader2 className="animate-spin text-copper" size={28} /></div>;
+  if (!lib) return err ? <FailureBanner placement="in-place" message={err} attempt={attempt} onRetry={load} /> : <LoadingShapes variant="cards" />;
 
   const chips: Array<{ k: Kind; label: TKey; icon: typeof Images }> = [
     { k: 'all', label: 'all', icon: Library },
@@ -136,21 +156,16 @@ export default function LibraryView({ token, isAr, title }: { token: string; isA
   const transcribed = lib.files.filter((f) => f.kind === 'video' && (f.transcript || f.caption)).length;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5" aria-busy={reading}>
+      {err && <FailureBanner message={err} attempt={attempt} onRetry={load} onClose={() => setErr(null)} />}
+      {signError && !signDismissed && <FailureBanner message={customerReadFailure(isAr)} attempt={signAttempt} onRetry={() => signMissing(visible.map((file) => file.id), true)} onClose={() => setSignDismissed(true)} />}
+      {signError && signDismissed && <Button tone="secondary" onClick={() => { void signMissing(visible.map((file) => file.id), true).catch(() => {}); }}>{isAr ? 'إعادة تحميل الملفات' : 'Reload files'}</Button>}
       <section className="rounded-3xl bg-white border border-sand/50 p-5 sm:p-6">
         <h2 className="text-2xl font-bold text-chocolate">{title}</h2>
         <p className="mt-1 text-sm text-charcoal/60 leading-7">{t('libraryIntro')}</p>
         <div className="mt-4 flex flex-col md:flex-row gap-2">
-          <label className="relative flex-1">
-            <Search size={16} className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={t('searchLibrary')}
-              className="w-full h-11 rounded-xl border border-sand bg-white ps-9 pe-3 text-sm focus:outline-hidden focus:border-copper"
-            />
-          </label>
-          <select
+          <TextField label={t('searchLibrary')} type="search" value={query} onChange={setQuery} />
+          <CustomerSelect
             value={project}
             onChange={(e) => setProject(e.target.value)}
             className="h-11 rounded-xl border border-sand bg-white px-3 text-sm text-charcoal focus:outline-hidden focus:border-copper md:w-64"
@@ -158,33 +173,11 @@ export default function LibraryView({ token, isAr, title }: { token: string; isA
           >
             <option value="">{t('allProjects')}</option>
             {lib.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
+          </CustomerSelect>
         </div>
-        <div className="mt-3 flex gap-1.5 overflow-x-auto scrollbar-none pb-1">
-          {chips.filter((c) => c.k === 'all' || counts[c.k] > 0).map(({ k, label, icon: Icon }) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => setKind(k)}
-              className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold border transition ${
-                kind === k ? 'bg-chocolate text-white border-chocolate' : 'bg-white text-charcoal border-sand hover:border-copper'
-              }`}
-            >
-              <Icon size={14} /> {t(label)} <span className="opacity-60">{counts[k]}</span>
-            </button>
-          ))}
-          {transcribed > 0 && (
-            <button
-              type="button"
-              onClick={() => setOnlyTranscribed((v) => !v)}
-              className={`shrink-0 px-3 py-1.5 rounded-full text-sm font-bold border transition ${
-                onlyTranscribed ? 'bg-copper text-white border-copper' : 'bg-white text-copper border-copper/40'
-              }`}
-            >
-              {t('withText')} <span className="opacity-70">{transcribed}</span>
-            </button>
-          )}
-        </div>
+        <Tabs label={t('library')} selectedKey={kind} onChange={(key) => setKind(key as Kind)} items={chips.filter((chip) => chip.k === 'all' || counts[chip.k] > 0).map((chip) => ({ key: chip.k, label: t(chip.label), count: counts[chip.k], content: null }))} />
+        {transcribed > 0 && <Tick label={`${t('withText')} (${transcribed})`} checked={onlyTranscribed} onChange={setOnlyTranscribed} />}
+
       </section>
 
       <div className="text-sm text-charcoal/60">{filtered.length + reels.length} {t('files')}</div>
@@ -193,13 +186,14 @@ export default function LibraryView({ token, isAr, title }: { token: string; isA
       {media.length > 0 && <MediaGrid files={media} isAr={isAr} />}
       {(videos.length > 0 || reels.length > 0) && <VideosSection files={videos} hosted={reels} isAr={isAr} />}
       {docs.length > 0 && <DocumentsSection files={docs} externalLinks={[]} isAr={isAr} />}
-      {waiting > 0 && <div className="flex justify-center py-6"><Loader2 className="animate-spin text-copper" /></div>}
+      {visible.some((file) => unavailable.has(file.id)) && <p role="status">{isAr ? 'بعض الملفات لم تعد متاحة في هذه الصفحة.' : 'Some files are no longer available on this page.'}</p>}
+      {waiting > 0 && !signError && <LoadingShapes variant="cards" />}
 
       {filtered.length > limit && (
         <div className="flex justify-center">
-          <button type="button" onClick={() => setLimit((l) => l + PAGE)} className="px-5 py-2.5 rounded-xl bg-white border border-sand font-bold text-sm text-charcoal hover:border-copper">
+          <Button tone="secondary" onClick={() => setLimit((l) => l + PAGE)}>
             {t('loadMore')} ({filtered.length - limit})
-          </button>
+          </Button>
         </div>
       )}
     </div>

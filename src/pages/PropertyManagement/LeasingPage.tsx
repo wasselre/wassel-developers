@@ -1,277 +1,39 @@
-/**
- * Property management → «التأجير والعقود»: enquiries, viewings, applications and leases
- * (app_pm_leasing). A lease comes from an approved application without retyping the unit
- * or the person; a change is a new version; ending a lease changes nothing else, the
- * move-out with the keys and its inspection do (scenario PM22).
- */
-import { useContext, useState } from 'react';
-import { CalendarPlus, ClipboardCheck, FilePlus2, KeyRound, Plus } from 'lucide-react';
-import { dayText, sar } from '@/lib/commerce/format';
-import { PmApiContext, type Row } from '@/lib/propertyManagement/api';
-import { CYCLES, ENQUIRY_STATUS, KEYS, LEASE_STATUS, MARKETING, OCCUPANCY, READINESS, SOURCES, STATUS, VERSION_STATUS, word } from '@/lib/propertyManagement/labels';
-import { Empty, Heading, Loading, Pill, ReasonForm, Refusal, Section, riyadhToday, text, useAct, useIsAr, usePmLoad, useT } from './parts';
-import InspectionPanel from './InspectionPanel';
-
-type Tab = 'enquiries' | 'viewings' | 'applications' | 'leases';
-
-export default function LeasingPage() {
-  const t = useT();
-  const [tab, setTab] = useState<Tab>('leases');
-  const [closed, setClosed] = useState(false);
-  const { data, error, loading, reload } = usePmLoad((api) => api.leasing({ closed: closed ? 'true' : '' }), [closed]);
-  const tabs: Array<[Tab, string]> = [['enquiries', t('الاستفسارات', 'Enquiries')], ['viewings', t('المعاينات', 'Viewings')], ['applications', t('الطلبات', 'Applications')], ['leases', t('العقود', 'Leases')]];
-  return <section className="space-y-4" aria-label={t('التأجير', 'Leasing')}>
-    <Heading eyebrow={t('إدارة الأملاك', 'PROPERTY MANAGEMENT')} title={t('التأجير والعقود', 'Leasing and leases')}
-      text={t('من الاستفسار إلى سكن المستأجر، بلا إعادة كتابة الوحدة أو الشخص.', 'From an enquiry to a tenant moving in, without typing the unit or the person twice.')} onReload={() => void reload()} loading={loading}>
-      <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={closed} onChange={(e) => setClosed(e.target.checked)} />{t('عرض المغلق', 'Show closed')}</label>
-    </Heading>
-    <div className="tab-row flex gap-2" role="tablist">{tabs.map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={tab === k}
-      className={`rounded-full px-3 py-1 text-xs ${tab === k ? 'bg-[#6B4226] text-white' : 'bg-white text-charcoal'}`} onClick={() => setTab(k)}>{label}</button>)}</div>
-    <Refusal text={error} />
-    {!data && !error && <Loading />}
-    {data && tab === 'enquiries' && <Enquiries rows={data.enquiries} can={data.can} reload={reload} />}
-    {data && tab === 'viewings' && <Viewings rows={data.viewings} can={data.can} reload={reload} />}
-    {data && tab === 'applications' && <Applications rows={data.applications} can={data.can} reload={reload} />}
-    {data && tab === 'leases' && <Leases rows={data.leases} can={data.can} reload={reload} />}
-  </section>;
-}
-
-type Props = { rows: Row[]; can: Record<string, boolean>; reload: () => Promise<void> };
-
-function Enquiries({ rows, can, reload }: Props) {
-  const isAr = useIsAr();
-  const t = useT();
-  const api = useContext(PmApiContext);
-  const [adding, setAdding] = useState(false);
-  const [f, setF] = useState<Record<string, string>>({ name: '', phone: '', source: 'phone', pm_unit_id: '', budget: '', bedrooms: '', notes: '' });
-  const units = usePmLoad((a) => a.portfolio({}), []);
-  const [acting, setActing] = useState<{ id: string; kind: 'viewing' | 'lost' | 'apply' } | null>(null);
-  const { busy, error, act } = useAct();
-  return <div className="space-y-2">
-    {can.manage && <button type="button" className="app-secondary" onClick={() => setAdding(!adding)}><Plus size={13} />{t('استفسار', 'Enquiry')}</button>}
-    {adding && <form className="grid gap-2 rounded-xl border border-[#e3ccb866] bg-white p-3 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault();
-      void act(() => api.leasingAction('enquiry_save', { ...f, pm_unit_id: f.pm_unit_id || null }), async () => { setAdding(false); await reload(); }); }}>
-      <label className="grid gap-1 text-xs">{t('الاسم', 'Name')}<input className="form-input text-xs" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required /></label>
-      <label className="grid gap-1 text-xs">{t('الجوال', 'Mobile')}<input className="form-input text-xs" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></label>
-      <label className="grid gap-1 text-xs">{t('المصدر', 'Source')}<select className="form-input text-xs" value={f.source} onChange={(e) => setF({ ...f, source: e.target.value })}>
-        {Object.keys(SOURCES).map((s) => <option key={s} value={s}>{word(SOURCES, s, isAr)}</option>)}</select></label>
-      <label className="grid gap-1 text-xs">{t('الوحدة (اختياري)', 'Unit (optional)')}<select className="form-input text-xs" value={f.pm_unit_id} onChange={(e) => setF({ ...f, pm_unit_id: e.target.value })}>
-        <option value="">—</option>{units.data?.units.map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}</select></label>
-      <label className="grid gap-1 text-xs">{t('الميزانية السنوية', 'Yearly budget')}<input className="form-input text-xs" inputMode="decimal" value={f.budget} onChange={(e) => setF({ ...f, budget: e.target.value })} /></label>
-      <label className="grid gap-1 text-xs">{t('الغرف', 'Bedrooms')}<input className="form-input text-xs" inputMode="numeric" value={f.bedrooms} onChange={(e) => setF({ ...f, bedrooms: e.target.value })} /></label>
-      <div className="sm:col-span-3"><button type="submit" className="app-secondary" disabled={busy}>{t('حفظ', 'Save')}</button></div>
-    </form>}
-    {rows.length === 0 && <Empty text={t('لا توجد استفسارات مفتوحة.', 'No open enquiries.')} />}
-    <ul className="grid gap-2">{rows.map((e) => { const open = acting?.id === e.id ? acting : null; return <li key={String(e.id)} className="space-y-2 rounded-xl border border-[#e3ccb866] bg-white p-3 text-sm">
-      <div className="flex flex-wrap items-center gap-3">
-        <strong className="text-[#6B4226]">{text(e.name)}</strong><span className="text-xs">{text(e.phone)}</span>
-        <Pill text={word(SOURCES, String(e.source), isAr)} /><Pill tone="info" text={word(ENQUIRY_STATUS, String(e.status), isAr)} />
-        <span className="text-xs text-charcoal/60">{text(e.unit)}</span>
-        {can.manage && !['won', 'lost'].includes(String(e.status)) && <span className="flex flex-wrap gap-2">
-          <button type="button" className="app-secondary" onClick={() => setActing({ id: String(e.id), kind: 'viewing' })}><CalendarPlus size={13} />{t('معاينة', 'Viewing')}</button>
-          <button type="button" className="app-secondary" onClick={() => setActing({ id: String(e.id), kind: 'apply' })}><FilePlus2 size={13} />{t('طلب استئجار', 'Application')}</button>
-          {e.status === 'new' && <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.leasingAction('enquiry_status', { id: e.id, status: 'contacted' }), reload)}>{t('تم التواصل', 'Contacted')}</button>}
-          <button type="button" className="app-secondary" onClick={() => setActing({ id: String(e.id), kind: 'lost' })}>{t('لم يكتمل', 'Lost')}</button>
-        </span>}
-      </div>
-      {open?.kind === 'lost' && <ReasonForm label={t('لماذا لم يكتمل؟', 'Why was it lost?')} action={t('تأكيد', 'Confirm')} onClose={() => setActing(null)}
-        onSubmit={async (reason) => { await api.leasingAction('enquiry_status', { id: e.id, status: 'lost', reason }); setActing(null); await reload(); }} />}
-      {open?.kind === 'viewing' && <ViewingForm enquiry={e} units={units.data?.units ?? []} onDone={async () => { setActing(null); await reload(); }} />}
-      {open?.kind === 'apply' && <ApplicationForm enquiry={e} units={units.data?.units ?? []} onDone={async () => { setActing(null); await reload(); }} />}
-    </li>; })}</ul>
-    <Refusal text={error} />
-  </div>;
-}
-
-function ViewingForm({ enquiry, units, onDone }: { enquiry: Row; units: Array<{ id: string; label: string }>; onDone: () => Promise<void> }) {
-  const t = useT();
-  const api = useContext(PmApiContext);
-  const [unit, setUnit] = useState(text(enquiry.pm_unit_id));
-  const [at, setAt] = useState('');
-  const { busy, error, act } = useAct();
-  return <form className="flex flex-wrap items-end gap-2 rounded-lg bg-cream/40 p-2" onSubmit={(e) => { e.preventDefault();
-    void act(() => api.leasingAction('viewing_book', { enquiry_id: enquiry.id, pm_unit_id: unit, at: new Date(at).toISOString() }), onDone); }}>
-    <label className="grid gap-1 text-xs">{t('الوحدة', 'Unit')}<select className="form-input text-xs" value={unit} onChange={(e) => setUnit(e.target.value)} required>
-      <option value="">—</option>{units.map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}</select></label>
-    <label className="grid gap-1 text-xs">{t('الموعد', 'When')}<input type="datetime-local" className="form-input text-xs" value={at} onChange={(e) => setAt(e.target.value)} required /></label>
-    <button type="submit" className="app-secondary" disabled={busy}>{t('حجز', 'Book')}</button><Refusal text={error} />
-  </form>;
-}
-
-function ApplicationForm({ enquiry, units, onDone }: { enquiry: Row; units: Array<{ id: string; label: string }>; onDone: () => Promise<void> }) {
-  const isAr = useIsAr();
-  const t = useT();
-  const api = useContext(PmApiContext);
-  const [f, setF] = useState<Record<string, string>>({ pm_unit_id: text(enquiry.pm_unit_id), annual_rent: '', payment_cycle: 'quarterly', starts_on: riyadhToday(), months: '12' });
-  const { busy, error, act } = useAct();
-  return <form className="grid gap-2 rounded-lg bg-cream/40 p-2 sm:grid-cols-5" onSubmit={(e) => { e.preventDefault(); void act(() => api.leasingAction('application_save', { ...f, enquiry_id: enquiry.id }), onDone); }}>
-    <label className="grid gap-1 text-xs">{t('الوحدة', 'Unit')}<select className="form-input text-xs" value={f.pm_unit_id} onChange={(e) => setF({ ...f, pm_unit_id: e.target.value })} required>
-      <option value="">—</option>{units.map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}</select></label>
-    <label className="grid gap-1 text-xs">{t('الإيجار السنوي', 'Yearly rent')}<input className="form-input text-xs" inputMode="decimal" value={f.annual_rent} onChange={(e) => setF({ ...f, annual_rent: e.target.value })} required /></label>
-    <label className="grid gap-1 text-xs">{t('الدفع', 'Paid')}<select className="form-input text-xs" value={f.payment_cycle} onChange={(e) => setF({ ...f, payment_cycle: e.target.value })}>
-      {Object.keys(CYCLES).map((c) => <option key={c} value={c}>{word(CYCLES, c, isAr)}</option>)}</select></label>
-    <label className="grid gap-1 text-xs">{t('يبدأ', 'Starts')}<input type="date" className="form-input text-xs" value={f.starts_on} onChange={(e) => setF({ ...f, starts_on: e.target.value })} required /></label>
-    <label className="grid gap-1 text-xs">{t('عدد الأشهر', 'Months')}<input className="form-input text-xs" inputMode="numeric" value={f.months} onChange={(e) => setF({ ...f, months: e.target.value })} required /></label>
-    <div className="sm:col-span-5"><button type="submit" className="app-secondary" disabled={busy}>{t('تقديم الطلب', 'Submit the application')}</button><Refusal text={error} /></div>
-  </form>;
-}
-
-function Viewings({ rows, can, reload }: Props) {
-  const isAr = useIsAr();
-  const t = useT();
-  const api = useContext(PmApiContext);
-  const { busy, error, act } = useAct();
-  if (rows.length === 0) return <Empty text={t('لا توجد معاينات.', 'No viewings.')} />;
-  return <ul className="grid gap-2">{rows.map((v) => <li key={String(v.id)} className="flex flex-wrap items-center gap-3 rounded-xl border border-[#e3ccb866] bg-white p-3 text-sm">
-    <strong className="text-[#6B4226]">{text(v.name)}</strong><span className="text-xs">{text(v.unit)}</span>
-    <span className="text-xs">{new Date(String(v.at)).toLocaleString(isAr ? 'ar-SA-u-nu-latn' : 'en-GB', { timeZone: 'Asia/Riyadh', dateStyle: 'medium', timeStyle: 'short' })}</span>
-    <Pill text={word(STATUS, String(v.status), isAr)} />
-    {can.manage && v.status === 'booked' && (['done', 'no_show', 'cancelled'] as const).map((s) => <button key={s} type="button" className="app-secondary" disabled={busy}
-      onClick={() => void act(() => api.leasingAction('viewing_result', { id: v.id, status: s }), reload)}>{{ done: t('تمت', 'Done'), no_show: t('لم يحضر', 'No-show'), cancelled: t('أُلغيت', 'Cancelled') }[s]}</button>)}
-    <Refusal text={error} />
-  </li>)}</ul>;
-}
-
-function Applications({ rows, can, reload }: Props) {
-  const isAr = useIsAr();
-  const t = useT();
-  const api = useContext(PmApiContext);
-  const [rejecting, setRejecting] = useState<string | null>(null);
-  const [drafting, setDrafting] = useState<string | null>(null);
-  const [number, setNumber] = useState('');
-  const [deposit, setDeposit] = useState('');
-  const { busy, error, act } = useAct();
-  if (rows.length === 0) return <Empty text={t('لا توجد طلبات.', 'No applications.')} />;
-  return <ul className="grid gap-2">{rows.map((a) => <li key={String(a.id)} className="space-y-2 rounded-xl border border-[#e3ccb866] bg-white p-3 text-sm">
-    <div className="flex flex-wrap items-center gap-3">
-      <strong className="text-[#6B4226]">{text((a.party as Row).name)}</strong><span className="text-xs">{text(a.unit)}</span>
-      <span className="text-xs">{sar(a.annual_rent, isAr)} · {word(CYCLES, String(a.payment_cycle), isAr)} · {dayText(a.starts_on, isAr)} · {String(a.months)} {t('شهراً', 'months')}</span>
-      <Pill tone={a.status === 'approved' ? 'good' : a.status === 'submitted' ? 'warn' : 'quiet'} text={word(STATUS, String(a.status), isAr)} />
-      {can.approve && a.status === 'submitted' && <>
-        <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.leasingAction('application_decide', { id: a.id, decision: 'approved' }), reload)}>{t('اعتماد', 'Approve')}</button>
-        <button type="button" className="app-secondary" onClick={() => setRejecting(String(a.id))}>{t('رفض', 'Reject')}</button>
-      </>}
-      {can.manage && a.status === 'approved' && !a.lease_id && <button type="button" className="app-secondary" onClick={() => setDrafting(String(a.id))}>{t('مسودة عقد', 'Draft the lease')}</button>}
-    </div>
-    {rejecting === a.id && <ReasonForm label={t('سبب الرفض', 'Why is it rejected?')} action={t('رفض', 'Reject')} onClose={() => setRejecting(null)}
-      onSubmit={async (reason) => { await api.leasingAction('application_decide', { id: a.id, decision: 'rejected', reason }); setRejecting(null); await reload(); }} />}
-    {drafting === a.id && <form className="flex flex-wrap items-end gap-2 rounded-lg bg-cream/40 p-2" onSubmit={(e) => { e.preventDefault();
-      void act(() => api.leasingAction('lease_draft', { application_id: a.id, number, deposit }), async () => { setDrafting(null); await reload(); }); }}>
-      <label className="grid gap-1 text-xs">{t('رقم العقد', 'Lease number')}<input className="form-input text-xs" value={number} onChange={(e) => setNumber(e.target.value)} required /></label>
-      <label className="grid gap-1 text-xs">{t('التأمين', 'Deposit')}<input className="form-input text-xs" inputMode="decimal" value={deposit} onChange={(e) => setDeposit(e.target.value)} /></label>
-      <button type="submit" className="app-secondary" disabled={busy}>{t('إنشاء المسودة', 'Create the draft')}</button>
-    </form>}
-    <Refusal text={error} />
-  </li>)}</ul>;
-}
-
-function Leases({ rows, can, reload }: Props) {
-  const isAr = useIsAr();
-  const t = useT();
-  const [open, setOpen] = useState<string | null>(null);
-  if (rows.length === 0) return <Empty text={t('لا توجد عقود.', 'No leases.')} />;
-  return <ul className="grid gap-2">{rows.map((l) => <li key={String(l.id)} className="rounded-xl border border-[#e3ccb866] bg-white p-3 text-sm">
-    <button type="button" className="flex w-full flex-wrap items-center gap-3 text-start" onClick={() => setOpen(open === l.id ? null : String(l.id))}>
-      <strong className="text-[#6B4226]">{text(l.number)}</strong><span className="text-xs">{text(l.unit)}</span>
-      <span className="text-xs">{(l.tenants as Row[]).filter((x) => x.role === 'tenant').map((x) => text(x.name)).join(isAr ? '، ' : ', ')}</span>
-      <span className="text-xs text-charcoal/60">{dayText(l.starts_on, isAr)} → {dayText(l.ends_on, isAr)}</span>
-      <Pill tone={l.status === 'active' ? 'good' : l.status === 'approved' ? 'info' : l.status === 'draft' ? 'quiet' : 'warn'} text={word(LEASE_STATUS, String(l.status), isAr)} />
-      {(l.ejar as Row | null) ? <Pill tone="info" text={`${t('إيجار', 'Ejar')} ${text((l.ejar as Row).number)} · ${(l.ejar as Row).source === 'typed' ? t('مُدخل يدوياً', 'typed') : t('مستورد', 'imported')}`} /> : null}
-    </button>
-    {open === l.id && <LeasePanel id={String(l.id)} can={can} onChanged={() => void reload()} />}
-  </li>)}</ul>;
-}
-
-function LeasePanel({ id, can, onChanged }: { id: string; can: Record<string, boolean>; onChanged: () => void }) {
-  const isAr = useIsAr();
-  const t = useT();
-  const api = useContext(PmApiContext);
-  const { data: l, error, reload } = usePmLoad((a) => a.lease(id), [id]);
-  const [mode, setMode] = useState<'version' | 'ejar' | 'end' | 'terminate' | 'cancel' | 'reject' | null>(null);
-  const [inspection, setInspection] = useState<string | null>(null);
-  const [v, setV] = useState<Record<string, string>>({});
-  const [ejar, setEjar] = useState('');
-  const { busy, error: actError, act } = useAct();
-  const done = async () => { setMode(null); await reload(); onChanged(); };
-  if (error) return <Refusal text={error} />;
-  if (!l) return <Loading />;
-  const status = String(l.status);
-  const versions = l.versions as Row[];
-  const draft = versions.find((x) => x.status === 'draft' || x.status === 'submitted');
-  const current = l.current as Row | null;
-  const states = l.unit_states as Row;
-  const inspections = l.inspections as Row[];
-  const startInspection = (kind: 'move_in' | 'move_out') => act(async () => {
-    const r = await api.inspectionAction('start', { pm_unit_id: l.pm_unit_id, lease_id: id, kind });
-    setInspection(String(r.id));
-  }, reload);
-  const openVersion = () => {
-    const base = draft ?? current ?? {};
-    setV({ starts_on: text(base.starts_on), ends_on: text(base.ends_on), annual_rent: text(base.annual_rent), payment_cycle: text(base.payment_cycle) || 'annual',
-      deposit: text(base.deposit), service_charge: text(base.service_charge), vat_percent: text(base.vat_percent), terms_note: text(base.terms_note), reason: '' });
-    setMode('version');
-  };
-  return <div className="mt-3 space-y-3 border-t border-[#e3ccb866] pt-3 text-sm">
-    <div className="grid gap-2 sm:grid-cols-3">
-      <p>{t('الإيجار السنوي', 'Yearly rent')}: <strong>{sar(current?.annual_rent, isAr)}</strong> · {word(CYCLES, text(current?.payment_cycle), isAr)}</p>
-      <p>{t('التأمين', 'Deposit')}: <strong>{sar(current?.deposit, isAr)}</strong></p>
-      <p>{t('الوحدة الآن', 'The unit now')}: {word(OCCUPANCY, text(states.occupancy), isAr)} · {word(KEYS, text(states.keys_with), isAr)} · {word(READINESS, text(states.readiness), isAr)} · {word(MARKETING, text(states.marketing), isAr)}</p>
-      {l.ejar ? <p>{t('رقم إيجار', 'Ejar number')}: <strong>{text((l.ejar as Row).number)}</strong> · {(l.ejar as Row).source === 'typed' ? t('أدخله', 'typed by') : t('استُورد بواسطة', 'imported by')} {text(((l.ejar as Row).entered_by as Row | null)?.name)}
-        <small className="block text-charcoal/50">{t('غير مؤكد من إيجار: لا يوجد ربط بعد.', 'Not confirmed by Ejar: there is no connection yet.')}</small></p> : null}
-      {l.moved_in_at ? <p>{t('سكن في', 'Moved in')}: {dayText(l.moved_in_at, isAr)}</p> : null}
-      {l.moved_out_at ? <p>{t('خرج في', 'Moved out')}: {dayText(l.moved_out_at, isAr)}</p> : null}
-    </div>
-
-    <Section title={t('النسخ', 'Versions')} actions={can.manage && !['ended', 'terminated', 'cancelled'].includes(status) && <button type="button" className="app-secondary" onClick={openVersion}>
-      {draft ? t('تعديل المسودة', 'Edit the draft') : t('تعديل العقد (نسخة جديدة)', 'Amend (new version)')}</button>}>
-      <ul className="space-y-1 text-xs">{versions.map((x) => <li key={String(x.id)} className="flex flex-wrap items-center gap-2">
-        <strong>v{String(x.version_no)}</strong> {dayText(x.starts_on, isAr)} → {dayText(x.ends_on, isAr)} · {sar(x.annual_rent, isAr)} · {word(CYCLES, String(x.payment_cycle), isAr)}
-        <Pill tone={x.status === 'approved' ? 'good' : x.status === 'submitted' ? 'warn' : 'quiet'} text={word(VERSION_STATUS, String(x.status), isAr)} />
-        {x.reason ? <span className="text-charcoal/60">{text(x.reason)}</span> : null}
-      </li>)}</ul>
-      {mode === 'version' && <form className="grid gap-2 rounded-lg bg-cream/40 p-2 sm:grid-cols-4" onSubmit={(e) => { e.preventDefault(); void act(() => api.leasingAction('version_save', { lease_id: id, ...v }), done); }}>
-        {([['starts_on', t('يبدأ', 'Starts'), 'date'], ['ends_on', t('ينتهي', 'Ends'), 'date'], ['annual_rent', t('الإيجار السنوي', 'Yearly rent'), 'text'],
-          ['deposit', t('التأمين', 'Deposit'), 'text'], ['service_charge', t('الخدمات سنوياً', 'Service charge a year'), 'text'], ['vat_percent', t('ضريبة الإيجار ٪', 'VAT on rent %'), 'text']] as const).map(([k, label, type]) =>
-          <label key={k} className="grid gap-1 text-xs">{label}<input type={type} className="form-input text-xs" value={v[k] ?? ''} onChange={(e) => setV({ ...v, [k]: e.target.value })} /></label>)}
-        <label className="grid gap-1 text-xs">{t('الدفع', 'Paid')}<select className="form-input text-xs" value={v.payment_cycle} onChange={(e) => setV({ ...v, payment_cycle: e.target.value })}>
-          {Object.keys(CYCLES).map((c) => <option key={c} value={c}>{word(CYCLES, c, isAr)}</option>)}</select></label>
-        {!draft && <label className="grid gap-1 text-xs sm:col-span-3">{t('سبب التعديل', 'Why the lease changes')}<input className="form-input text-xs" value={v.reason ?? ''} onChange={(e) => setV({ ...v, reason: e.target.value })} required /></label>}
-        <div className="sm:col-span-4"><button type="submit" className="app-secondary" disabled={busy}>{t('حفظ النسخة', 'Save the version')}</button></div>
-      </form>}
-    </Section>
-
-    <div className="flex flex-wrap gap-2">
-      {can.manage && versions.some((x) => x.status === 'draft') && <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.leasingAction('version_submit', { lease_id: id }), done)}>{t('إرسال للاعتماد', 'Send for approval')}</button>}
-      {can.approve && versions.some((x) => x.status === 'submitted') && <>
-        <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.leasingAction('version_approve', { lease_id: id }), done)}>{t('اعتماد النسخة', 'Approve the version')}</button>
-        <button type="button" className="app-secondary" onClick={() => setMode('reject')}>{t('رفض النسخة', 'Reject the version')}</button>
-      </>}
-      {can.ejar && ['approved', 'active'].includes(status) && <button type="button" className="app-secondary" onClick={() => setMode('ejar')}>{t('إدخال رقم إيجار', 'Type the Ejar number')}</button>}
-      {can.approve && status === 'approved' && <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.leasingAction('activate', { lease_id: id }), done)}>{t('بدء العقد', 'Start the lease')}</button>}
-      {can.inspect && status === 'active' && !l.moved_in_at && !inspections.some((x) => x.kind === 'move_in' && x.status !== 'cancelled') &&
-        <button type="button" className="app-secondary" disabled={busy} onClick={() => void startInspection('move_in')}><ClipboardCheck size={13} />{t('فحص الاستلام', 'Move-in inspection')}</button>}
-      {can.manage && status === 'active' && !l.moved_in_at && <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.leasingAction('move_in', { lease_id: id }), done)}><KeyRound size={13} />{t('تسجيل السكن', 'Record the move-in')}</button>}
-      {can.approve && status === 'active' && <><button type="button" className="app-secondary" onClick={() => setMode('end')}>{t('انتهاء العقد', 'End the lease')}</button>
-        <button type="button" className="app-secondary" onClick={() => setMode('terminate')}>{t('فسخ', 'Terminate')}</button></>}
-      {can.manage && ['ended', 'terminated'].includes(status) && !l.moved_out_at && <button type="button" className="app-secondary" disabled={busy}
-        onClick={() => void act(() => api.leasingAction('move_out', { lease_id: id, keys_returned: true }), done)}><KeyRound size={13} />{t('تسجيل الخروج واستلام المفاتيح', 'Record the move-out, keys back')}</button>}
-      {can.inspect && ['ended', 'terminated'].includes(status) && Boolean(l.moved_out_at) && !inspections.some((x) => x.kind === 'move_out' && x.status !== 'cancelled') &&
-        <button type="button" className="app-secondary" disabled={busy} onClick={() => void startInspection('move_out')}><ClipboardCheck size={13} />{t('فحص التسليم', 'Move-out inspection')}</button>}
-      {can.approve && ['draft', 'approved'].includes(status) && !l.moved_in_at && <button type="button" className="app-secondary" onClick={() => setMode('cancel')}>{t('إلغاء', 'Cancel')}</button>}
-    </div>
-    {mode === 'ejar' && <form className="flex flex-wrap items-end gap-2 rounded-lg bg-cream/40 p-2" onSubmit={(e) => { e.preventDefault(); void act(() => api.leasingAction('ejar_record', { lease_id: id, ejar_number: ejar }), done); }}>
-      <label className="grid gap-1 text-xs">{t('رقم العقد كما يظهر في إيجار', 'The contract number as Ejar shows it')}<input className="form-input text-xs" value={ejar} onChange={(e) => setEjar(e.target.value)} required /></label>
-      <button type="submit" className="app-secondary" disabled={busy}>{t('حفظ', 'Save')}</button>
-    </form>}
-    {(mode === 'end' || mode === 'terminate' || mode === 'cancel' || mode === 'reject') && <ReasonForm
-      label={mode === 'end' ? t('السبب (لا تتغير حالة الوحدة حتى الخروج والفحص)', 'Reason (the unit\'s state changes only at move-out and its inspection)') : t('السبب', 'Reason')}
-      action={t('تأكيد', 'Confirm')} onClose={() => setMode(null)}
-      onSubmit={async (reason) => { await api.leasingAction(mode === 'reject' ? 'version_reject' : mode, { lease_id: id, reason }); await done(); }} />}
-    <Refusal text={actError} />
-    {inspections.length > 0 && <Section title={t('الفحوصات', 'Inspections')}>
-      <ul className="flex flex-wrap gap-2 text-xs">{inspections.map((x) => <li key={String(x.id)}><button type="button" className="app-secondary" onClick={() => setInspection(inspection === x.id ? null : String(x.id))}>
-        {x.kind === 'move_in' ? t('الاستلام', 'Move-in') : x.kind === 'move_out' ? t('التسليم', 'Move-out') : t('دوري', 'Routine')} · {x.status === 'completed' ? t('مكتمل', 'done') : t('مفتوح', 'open')}</button></li>)}</ul>
-    </Section>}
-    {inspection && <InspectionPanel id={inspection} onDone={() => void done()} />}
-  </div>;
+/** Original four leasing feeds, with current-page records and scoped short creation/decision tasks. */
+import {useEffect,useRef,useState} from 'react';
+import type {Row} from '@/lib/propertyManagement/api';
+import {ENQUIRY_STATUS,LEASE_STATUS,STATUS,word} from '@/lib/propertyManagement/labels';
+import {PageTop} from '@/components/ui/standard/PageTop';
+import {Button} from '@/components/ui/standard/Button';
+import {ChoiceButtons} from '@/components/ui/standard/ChoiceButtons';
+import {Tick} from '@/components/ui/standard/Field';
+import {DataList,type DataColumn} from '@/components/ui/standard/DataList';
+import {ListControls} from '@/components/ui/standard/ListControls';
+import {useListState} from '@/components/ui/standard/useListState';
+import {useNarrowScreen} from '@/components/ui/standard/responsive';
+import {ScreenState} from '@/components/ui/standard/States';
+import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
+import {captureTaskPageReturn,restoreTaskPageReturn,type TaskPageReturn} from '@/components/ui/standard/TaskPage';
+import {pmPendingDraftKeys} from './designScope';
+import {riyadhToday,usePmLoad} from './parts';
+import {pmMoment,usePmText} from './standardPm';
+import {LeaseRecord} from './LeaseRecord';
+import {LeasingEntryTask} from './LeasingEntryTask';
+import {LeasingFeedRecord,type LeasingGroup} from './LeasingFeedRecord';
+export default function LeasingPage(){
+ const {t,isAr,language}=usePmText(),phone=useNarrowScreen(),state=useListState('pm-leasing',{view:'leases',extras:['record','closed']}),enquiries=useListState('pm-leasing-enquiries'),viewings=useListState('pm-leasing-viewings'),applications=useListState('pm-leasing-applications'),leases=useListState('pm-leasing-leases'),group:LeasingGroup=['enquiries','viewings','applications','leases'].includes(state.view)?state.view as LeasingGroup:'leases',list={enquiries,viewings,applications,leases}[group],closed=state.extras.closed==='yes',selected=state.extras.record,read=usePmLoad(api=>api.leasing({closed:closed?'true':''}),[closed]),[adding,setAdding]=useState(false),[retired,setRetired]=useState(false),[needsRead,setNeedsRead]=useState(false),[observedCan,setObservedCan]=useState<Record<string,boolean>|null>(null),position=useRef<TaskPageReturn|null>(null);
+ const capture=()=>{position.current=captureTaskPageReturn();},retry=async()=>{await read.retry();setRetired(false);setNeedsRead(false);setObservedCan(null);},retire=()=>{setRetired(true);setAdding(false);void retry().catch(()=>undefined);},changed=()=>{setNeedsRead(true);void retry().catch(()=>undefined);},pendingCreate=pmPendingDraftKeys('receipt:leasing-entry:enquiry:new').length>0,canAdd=group==='enquiries'&&!retired&&!needsRead&&!!(observedCan??read.data?.can)?.manage&&!adding;
+ useEffect(()=>{if(selected||adding||!position.current)return;const saved=position.current;let frame=0;const restore=()=>{if(restoreTaskPageReturn(saved))position.current=null;else frame=requestAnimationFrame(restore);};frame=requestAnimationFrame(restore);return()=>cancelAnimationFrame(frame);},[selected,adding]);
+ if(selected)return group==='leases'?<LeaseRecord key={selected} id={selected} onClose={()=>state.setExtra('record','')} onChanged={changed} onUnavailable={retire}/>:<LeasingFeedRecord key={group+':'+selected} group={group} id={selected} onClose={()=>state.setExtra('record','')} onChanged={changed} onUnavailable={retire}/>;
+ const data=retired?null:read.data,all=data?.[group]??[],query=list.search.trim().toLocaleLowerCase(),rows=all.filter(row=>!query||[row.name,row.phone,row.number,row.unit,(row.party as Row|null)?.name,((row.tenants??[]) as Row[]).map(person=>person.name).join(' ')].join(' ').toLocaleLowerCase().includes(query)).map(row=>({...row,id:String(row.id)}));
+ const finished=(row:Row)=>group==='enquiries'?['won','lost'].includes(String(row.status)):group==='viewings'?row.status!=='booked':group==='applications'?['rejected','withdrawn'].includes(String(row.status))||row.status==='approved'&&!!row.lease_id:row.status==='cancelled'||['ended','terminated'].includes(String(row.status))&&!!row.moved_out_at;
+ rows.sort((a,b)=>Number(finished(a))-Number(finished(b)));
+ const lateReason=(row:Row)=>group==='enquiries'&&!finished(row)&&row.next_step_at&&new Date(String(row.next_step_at)).getTime()<Date.now()?t('تأخرت الخطوة المحددة.','The next step is overdue.'):group==='viewings'&&row.status==='booked'&&new Date(String(row.at)).getTime()<Date.now()?t('مرّ موعد المعاينة ولم تُسجّل نتيجتها.','The viewing time passed without a recorded result.'):group==='leases'&&row.status==='active'&&row.ends_on&&String(row.ends_on).slice(0,10)<riyadhToday()?t('مرّ تاريخ نهاية العقد وما زال سارياً.','The lease end date has passed while it is still active.'):undefined;
+ const status:DataColumn<Row & {id:string}>={key:'status',label:t('الحالة','Status'),kind:'status',phone:'chip',value:row=>({label:word(group==='enquiries'?ENQUIRY_STATUS:group==='leases'?LEASE_STATUS:STATUS,String(row.status),isAr),tone:row.status==='active'||row.status==='approved'?'success':'quiet'})};
+ const columns:DataColumn<Row & {id:string}>[]=group==='enquiries'?[{key:'name',label:t('المستفسر','Enquirer'),kind:'text',primary:true,phone:'title'},{key:'unit',label:t('الوحدة','Unit'),kind:'text',phone:'fact'},{key:'next_step_at',label:t('الخطوة التالية','Next step'),kind:'date',phone:'fact',render:row=>pmMoment(row.next_step_at,language)},status]:group==='viewings'?[{key:'name',label:t('المستفسر','Enquirer'),kind:'text',primary:true,phone:'title'},{key:'unit',label:t('الوحدة','Unit'),kind:'text',phone:'fact'},{key:'at',label:t('الموعد','When'),kind:'date',phone:'fact',render:row=>pmMoment(row.at,language)},status]:group==='applications'?[{key:'party',label:t('المستأجر','Tenant'),kind:'text',primary:true,phone:'title',value:row=>(row.party as Row|null)?.name},{key:'unit',label:t('الوحدة','Unit'),kind:'text',phone:'fact'},{key:'annual_rent',label:t('الإيجار السنوي','Yearly rent'),kind:'money',phone:'number'},status]:[{key:'number',label:t('العقد','Lease'),kind:'text',primary:true,phone:'title'},{key:'unit',label:t('الوحدة','Unit'),kind:'text',phone:'fact'},{key:'ends_on',label:t('ينتهي','Ends'),kind:'date',phone:'fact'},status];
+ return <section className="pm-standard"><PageTop phone={phone} title={t('التأجير والعقود','Leasing and leases')} subtitle={t('من الاستفسار إلى سكن المستأجر، دون إعادة إدخال الوحدة أو الشخص.','From an enquiry to move-in, without entering the unit or person again.')} action={canAdd?<Button tone="main" onClick={()=>{capture();setAdding(true);}}>{t('استفسار','Enquiry')}</Button>:undefined}/><div className="pm-standard__actions"><Button tone="quiet" busy={read.loading} onClick={()=>{void retry().catch(()=>undefined);}}>{t('تحديث','Refresh')}</Button><Tick label={t('عرض المغلق','Show closed')} checked={closed} onChange={value=>state.setExtra('closed',value?'yes':'')}/></div>
+ <ChoiceButtons label={t('المجموعة','Group')} value={group} onChange={state.setView} options={[{value:'enquiries',label:t('الاستفسارات','Enquiries')},{value:'viewings',label:t('المعاينات','Viewings')},{value:'applications',label:t('الطلبات','Applications')},{value:'leases',label:t('العقود','Leases')}]}/>
+ {group==='viewings'&&<p className="pm-standard__note">{t('تضم هذه القراءة المعاينات المحجوزة، وأي معاينة كان موعدها خلال آخر 30 يوماً. عرض المغلق لا يغيّر هذه المدة.','This read includes booked viewings and any viewing scheduled within the last 30 days. Show closed does not change this window.')}</p>}{group==='applications'&&<p className="pm-standard__note">{t('تضم هذه القراءة الطلبات المرسلة، والطلبات المنشأة خلال آخر 60 يوماً. عرض المغلق لا يغيّر هذه المدة.','This read includes submitted applications and applications created within the last 60 days. Show closed does not change this window.')}</p>}
+ <ListControls views={[]} activeView={group} onViewChange={state.setView} search={list.search} onSearchChange={list.setSearch} quickFilters={[]} activeFilters={[]} onActiveFiltersChange={()=>undefined} resultCount={rows.length} onClearFilters={()=>list.setSearch('')} searchLabel={t('ابحث في هذه القراءة','Search this read')}/>{needsRead&&<p role="status">{t('تأكد الإجراء. أعد قراءة القائمة قبل إنشاء استفسار آخر.','The action is confirmed. Read the feed again before creating another enquiry.')}</p>}{read.error&&data&&<RevealedFailureBanner placement="in-place" message={read.error+t(' آخر قراءة ظاهرة.',' The last read is shown.')} attempt={1} onRetry={retry}/>}
+ <ScreenState status={!data?retired||read.error?'failed':'loading':'ready'} loading={{variant:'list'}} failed={{message:retired?t('لم تعد قراءة التأجير متاحة.','Leasing is no longer available.'):read.error,onRetry:retry}}>{pendingCreate&&<Button tone="secondary" onClick={()=>{capture();setAdding(true);}}>{t('التحقق من الاستفسار السابق','Check the earlier enquiry')}</Button>}<DataList<Row & {id:string}> rows={rows} columns={columns} filtered={!!query} sort={list.sort} onSortChange={list.setSort} limit={list.limit} onLimitChange={list.setLimit} resetKey={group+list.search+String(closed)} lateReason={lateReason} quietRow={finished} onOpen={row=>{capture();state.setExtra('record',row.id);}} empty={{text:t('لا توجد سجلات في هذه القراءة.','There are no records in this read.')}}/></ScreenState>
+ {phone&&canAdd&&<><div className="pm-standard__bottom-space" aria-hidden/><div className="standard-frame__bottom"><div className="standard-frame__phone-action"><Button tone="main" fullWidth onClick={()=>{capture();setAdding(true);}}>{t('استفسار','Enquiry')}</Button></div></div></>}{adding&&<LeasingEntryTask kind="enquiry" onReadCurrent={(_row,can)=>{if(can)setObservedCan(can);}} retire={retire} onClose={()=>setAdding(false)} onSaved={()=>{setAdding(false);changed();}}/>}</section>;
 }

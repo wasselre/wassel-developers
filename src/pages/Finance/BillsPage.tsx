@@ -1,3 +1,9 @@
+import {FinanceMemoryBoundary,useFinanceMemoryDraft,useFinanceMemoryCell} from './memoryDraft';
+import {FinanceReceiptFailure,financeRetry,useFinanceReceipt} from './receiptDesign';
+import {financeMay,financeReadFailure,useFinanceCommand} from './designForms';
+import {UserFacingError} from '@/components/ui/standard/UserFacingError';
+import {useAppStore} from '@/stores/appStore';
+import {useFinanceAuthorityKey} from './designForms';
 /**
  * Finance → «الفواتير»: what other workspaces sent for bills (accepted deliveries, company-paid
  * repairs, legal holds), the supplier bills, registering one, and a bill's page: ordered, accepted and
@@ -15,7 +21,9 @@ import { StatusChip } from '@/components/ui/standard/Chips';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
 import { DataList, type DataColumn, type DataRow } from '@/components/ui/standard/DataList';
+import { DecimalMoneyField } from '@/components/ui/standard/DecimalMoneyField';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
+import { FilesChecklist } from '@/components/ui/standard/FilesChecklist';
 import { ChoiceCards, FormRow, StandardForm, TextField, useStandardForm } from '@/components/ui/standard/Field';
 import { ListControls } from '@/components/ui/standard/ListControls';
 import { Num } from '@/components/ui/standard/Num';
@@ -33,6 +41,7 @@ import { BILL_SOURCE, BILL_STATUS, HOLD_KIND, HOLD_OWNER, word } from '@/lib/fin
 import { lineAmount, qtyText, toHalalas, fromHalalas, vatPreview } from '@/lib/finance/money';
 import { HANDOFF_STATUS_WORDS } from '@/lib/handoffs/api';
 import { partyName } from '@/lib/parties/api';
+import { FinanceFileButton } from './FilePreview';
 import { nameOf, personName, useFinApi, useFinLoad, useMe } from './parts';
 import { AmountParts, BILL_TONE, costLine, Facts, FileBox, FinCard, HandoffFileButtons, NoteLine, Pick, ReasonDialog, Refused, amountNumber, dayLine, isNoAccess, riyadhDay, sar, useAction, useFocusTitle, useLang, useSettled } from './standardFinance';
 
@@ -113,7 +122,7 @@ function LinesEditor({ lines, setLines, orderLines, errors = {} }: { lines: Bill
           : <TextField label={t('الوصف', 'Description')} value={l.description ?? ''} onChange={(v) => set(i, { description: v })} />}
         <FormRow keepTogether>
           <TextField label={t('الكمية', 'Quantity')} value={l.qty} dir="ltr" inputMode="decimal" required onChange={(v) => set(i, { qty: v })} />
-          <TextField label={t('سعر الوحدة (ريال)', 'Unit price (SAR)')} value={l.unit_price} dir="ltr" inputMode="decimal" required onChange={(v) => set(i, { unit_price: v })}
+          <DecimalMoneyField label={t('سعر الوحدة (ريال)', 'Unit price (SAR)')} value={l.unit_price} required onChange={(v) => set(i, { unit_price: v })}
             hint={amount ? <Num>{sar(amount, lang)}</Num> : undefined} />
         </FormRow>
       </div>;
@@ -153,8 +162,10 @@ function RegisterBill({ onDone, onBack, procurementLive, codes, repairs, default
     project_id: '', before_vat: '', vat_rate: defaultRate, note: '', order: null, repair: repairId ?? '', lines: [], file: null, orderFile: null, receiptFile: null, key: finRequestKey('bill') };
   // F-1: one draft per repair, per delivered order and for a plain registration, so one paper never lands on another.
   const draftKey = repairId ? `finance-bill-register:repair:${repairId}` : orderRef && procurementLive ? `finance-bill-register:order:${orderRef}` : 'finance-bill-register:plain';
-  const [d, setD, clearDraft] = useDraft<RegisterDraft>(draftKey, initial);
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const draftAuthority=useFinanceAuthorityKey();
+  const [d, setD, clearDraft] = useDraft<RegisterDraft>(draftKey, initial,{baseVersion:draftAuthority});
+  const [errors, setErrors] = useState<Record<string, string>>({}),[uploads,setUploads]=useState<Record<string,boolean>>({});
+  const filePending=Object.values(uploads).some(Boolean),setUploading=(key:string,pending:boolean)=>setUploads(old=>old[key]===pending?old:{...old,[key]:pending});
   const [lineErrors, setLineErrors] = useState<Record<number, string>>({});
   useFocusTitle(true);
   const { busy, failure, run, clear } = useAction();
@@ -195,7 +206,7 @@ function RegisterBill({ onDone, onBack, procurementLive, codes, repairs, default
   const missing = !supplier || !d.file || manualMissing;
 
   const submit = async () => {
-    if (busy || missing) return;
+    if (busy || filePending || missing) return;
     const next: Record<string, string> = {};
     // RV-F2: every line of an order bill names its order line.
     const lineNext: Record<number, string> = {};
@@ -238,7 +249,7 @@ function RegisterBill({ onDone, onBack, procurementLive, codes, repairs, default
     d.source === 'manual' && !d.receiptFile && t('أرفق سند الاستلام', 'attach the receipt'),
   ].filter(Boolean) as string[];
   const sentence = (parts: string[]) => { const text = parts.join(isAr ? '، و' : ', and '); return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`; };
-  const reason = !missing ? undefined
+  const reason = filePending?t('أكمل الملف المختار أو أزله أولاً.','Finish the selected file or remove it first.'):!missing ? undefined
     : needs.length === 2 && !supplier && !d.file && d.source !== 'manual' ? t('اختر المورد وأرفق الفاتورة.', 'Choose the supplier and attach the bill.')
       : sentence(needs);
   const saveButton = <Button icon={<FilePlus2 />} fullWidth={narrow} busy={busy} disabledReason={reason} onClick={() => { void submit(); }}>{t('تسجيل الفاتورة', 'Register the bill')}</Button>;
@@ -247,7 +258,7 @@ function RegisterBill({ onDone, onBack, procurementLive, codes, repairs, default
     {narrow && <BackLine label={t('الفواتير', 'Bills')} onBack={onBack} />}
     <PageTop title={t('تسجيل فاتورة مورد', 'Register a supplier bill')} phone={narrow} breadcrumb={[{ label: t('الفواتير', 'Bills'), href: '#', onClick: onBack }, { label: t('تسجيل فاتورة مورد', 'Register a supplier bill') }]} />
     <Refused reveal text={failure.text} attempt={failure.attempt} onClose={clear} onRetry={async () => { await submit(); }} />
-    <StandardForm form={form} className="fin-std__form" onSubmit={() => { void submit(); }}>
+    <StandardForm form={form} className="fin-std__form" onSubmit={() => { void submit(); }}><fieldset disabled={busy} className="fin-std__fieldset" aria-label={t('بيانات الفاتورة','Bill fields')}>
       <ChoiceCards label={t('مصدر الفاتورة', 'Where the bill comes from')} value={d.source}
         options={sources.map((s) => ({ value: s, label: word(BILL_SOURCE, s, isAr) }))}
         onChange={(v) => setD((x) => ({ ...x, source: v as BillSource, lines: [], order: null }))} />
@@ -277,7 +288,7 @@ function RegisterBill({ onDone, onBack, procurementLive, codes, repairs, default
       {d.source === 'order'
         ? d.order && <LinesEditor lines={d.lines} setLines={(l) => set('lines', l)} orderLines={d.order.lines} errors={lineErrors} />
         : <>
-          {d.lines.length === 0 && <TextField label={t('المبلغ قبل الضريبة (ريال)', 'Amount before VAT (SAR)')} value={d.before_vat} dir="ltr" inputMode="decimal" required onChange={(v) => set('before_vat', v)}
+          {d.lines.length === 0 && <DecimalMoneyField label={t('المبلغ قبل الضريبة (ريال)', 'Amount before VAT (SAR)')} value={d.before_vat} required onChange={(v) => set('before_vat', v)}
             hint={repairTotal?.before_vat ? <>{t('المعتمد للصيانة قبل الضريبة', 'The repair\'s approved amount before VAT')}: <Num>{sar(repairTotal.before_vat, lang)}</Num> · {t('اكتب ما في الفاتورة', 'enter what the bill says')}</> : undefined} />}
           {d.lines.length === 0
             ? <div><Button tone="secondary" icon={<Plus />} onClick={() => set('lines', [{ description: '', qty: '1', unit_price: d.before_vat }])}>{t('تفصيل بالأسطر', 'Itemise in lines')}</Button></div>
@@ -287,14 +298,10 @@ function RegisterBill({ onDone, onBack, procurementLive, codes, repairs, default
         <TextField label={t('نسبة الضريبة %', 'VAT rate %')} value={d.vat_rate} dir="ltr" inputMode="decimal" required onChange={(v) => set('vat_rate', v)} />
         <AmountPreview p={p} rate={d.vat_rate} />
       </FormRow>
-      <FileBox label={t('الفاتورة كما وصلت', 'The bill as received')} fileId={d.file} onChange={(id) => set('file', id)} required />
-      {d.source === 'manual' && <FormRow>
-        <FileBox label={t('أمر الشراء', 'Purchase order')} fileId={d.orderFile} onChange={(id) => set('orderFile', id)} required />
-        <FileBox label={t('سند الاستلام', 'Receipt')} fileId={d.receiptFile} onChange={(id) => set('receiptFile', id)} required />
-      </FormRow>}
+      <FilesChecklist title={t('الأوراق المطلوبة','Required papers')} items={[{key:'file',label:t('الفاتورة كما وصلت','The bill as received'),state:d.file?'uploaded' as const:'missing' as const},...(d.source==='manual'?[{key:'orderFile',label:t('أمر الشراء','Purchase order'),state:d.orderFile?'uploaded' as const:'missing' as const},{key:'receiptFile',label:t('سند الاستلام','Receipt'),state:d.receiptFile?'uploaded' as const:'missing' as const}]:[])]} renderPaper={paper=>{const key=paper.key as 'file'|'orderFile'|'receiptFile';return <FileBox hideLabel label={paper.label} fileId={d[key]} required onChange={id=>set(key,id)} onBusy={pending=>setUploading(key,pending)} disabledReason={busy?t('انتظر اكتمال التسجيل.','Wait for recording to finish.'):undefined}/>;}}/>
       <TextField label={t('ملاحظة', 'Note')} value={d.note} maxLength={1000} onChange={(v) => set('note', v)} />
       {!narrow && <div>{saveButton}</div>}
-    </StandardForm>
+    </fieldset></StandardForm>
     {narrow && <>
       <div aria-hidden="true" className="fin-std__bottom-space" />
       <div className="standard-frame__bottom"><div className="standard-frame__phone-action">{saveButton}</div></div>
@@ -302,49 +309,57 @@ function RegisterBill({ onDone, onBack, procurementLive, codes, repairs, default
   </div>;
 }
 
-function CorrectBill({ bill, onDone, onBack, onBackToList }: { bill: BillDetail; onDone: () => Promise<void>; onBack: () => void; onBackToList: () => void }) {
+function CorrectBill({ bill, onDone, onBack, onBackToList }: { bill: BillDetail; onDone: (result?:BillDetail) => Promise<void>; onBack: () => void; onBackToList: () => void }) {
   const api = useFinApi(); const { lang, isAr, t } = useLang();
   const narrow = useNarrowScreen();
   const form = useStandardForm();
   const current = bill.versions.find((v) => v.status === 'current') ?? bill.versions[0];
-  const [lines, setLines] = useState<BillLineInput[]>(() => (current?.lines ?? []).map((l) => ({ order_line_id: l.order_line_id, description: l.description, qty: String(l.qty), unit_price: l.unit_price })));
-  const [beforeVat, setBeforeVat] = useState(current?.amount.before_vat ?? '');
-  const [rate, setRate] = useState(current?.amount.vat_rate ?? '15.00');
-  const [file, setFile] = useState<string | null>(null);
-  const [note, setNote] = useState('');
-  const { busy, failure, run, clear } = useAction();
+  const [draft,setDraft,clearDraft]=useFinanceMemoryDraft<{lines:BillLineInput[];beforeVat:string;rate:string;file:string|null;fileName:string|null;note:string;expected:number;canCorrect:boolean}>(`correct-fields:${bill.id}`,()=>({lines:(current?.lines??[]).map(line=>({order_line_id:line.order_line_id,description:line.description,qty:String(line.qty),unit_price:line.unit_price})),beforeVat:current?.amount.before_vat??'',rate:current?.amount.vat_rate??'15.00',file:null as string|null,fileName:null,note:'',expected:bill.version,canCorrect:bill.can.correct}));
+  const {lines,beforeVat,rate,file,fileName,note}=draft;
+  const setLines=(lines:BillLineInput[])=>setDraft(old=>({...old,lines})),setBeforeVat=(beforeVat:string)=>setDraft(old=>({...old,beforeVat})),setRate=(rate:string)=>setDraft(old=>({...old,rate})),setFile=(file:string|null,fileName?:string|null)=>setDraft(old=>({...old,file,fileName:fileName??null})),setNote=(note:string)=>setDraft(old=>({...old,note}));
+  const [filePending,setFilePending]=useState(false),[latestBill,setLatestBill]=useState<BillDetail|null>(null),memory=useFinanceMemoryCell<{read:()=>Promise<BillDetail>}|null>(`correct-receipt:${bill.id}`,()=>null);
+  const allowed=()=>draft.canCorrect&&financeMay('finance.bills.register'),command=useFinanceReceipt<BillDetail>(allowed,async result=>{clearDraft();await onDone(result);},memory),{busy}=command;
   const [lineErrors, setLineErrors] = useState<Record<number, string>>({});
   useFocusTitle(true);
   const orderLines = bill.source === 'order' ? bill.order_lines.map((o) => ({ line_id: o.order_line_id, description: o.description, qty: o.ordered_qty, unit_price: o.order_unit_price })) : undefined;
   const p = preview(lines.length > 0 ? lines : null, beforeVat, rate);
   const submit = async () => {
-    if (busy || !file) return;
+    if (busy || filePending || !file || !allowed()) return false;
     const lineNext: Record<number, string> = {};
     if (bill.source === 'order') lines.forEach((l, i) => { if (!l.order_line_id) lineNext[i] = t('اختر سطر الأمر لهذا السطر.', 'Choose the order line for this line.'); });
     setLineErrors(lineNext);
-    if (!form.check() || Object.keys(lineNext).length) return;
-    await run(() => api.correctBill(bill.id, bill.version, lines.length > 0 ? { file_id: file, vat_rate: rate, lines, note: note || null } : { file_id: file, vat_rate: rate, before_vat: beforeVat, note: note || null }), onDone);
+    if (!form.check() || Object.keys(lineNext).length) return false;
+    const intent={file,rate,beforeVat,note:note.trim()||null,lines,expected:draft.expected},actor=useAppStore.getState().currentUserId;
+    const sameAmount=(left:string,right:string)=>toHalalas(left)!==null&&toHalalas(left)===toHalalas(right);
+    return command.run(()=>api.correctBill(bill.id,intent.expected,intent.lines.length>0?{file_id:intent.file,vat_rate:intent.rate,lines:intent.lines,note:intent.note}:{file_id:intent.file,vat_rate:intent.rate,before_vat:intent.beforeVat,note:intent.note}),async()=>{
+     const latest=await api.bill(bill.id);
+     const recorded=latest.versions.some(version=>version.version_no>(current?.version_no??0)&&version.file_id===intent.file&&version.created_by?.id===actor&&(version.note?.trim()||null)===intent.note&&sameAmount(version.amount.vat_rate,intent.rate)&&(intent.lines.length>0?version.lines.length===intent.lines.length&&version.lines.every((line,index)=>{const wanted=intent.lines[index]!;return (line.order_line_id??null)===(wanted.order_line_id??null)&&(line.description?.trim()||null)===(wanted.description?.trim()||null)&&line.qty===Number(wanted.qty)&&sameAmount(line.unit_price,wanted.unit_price);}):sameAmount(version.amount.before_vat,intent.beforeVat)));
+     if(!recorded)throw new UserFacingError(useAppStore.getState().language==='ar'?'لم تتأكد النسخة المصحّحة. إدخالك ما زال هنا؛ إعادة المحاولة تقرأ الفاتورة فقط.':'The corrected version is not confirmed. Your entries are still here; retry only reads the bill.');
+     return latest;
+    });
   };
+  const inspect=useFinanceCommand(()=>financeMay('finance.bills.view'));
+  const inspectLatest=()=>inspect.run(async()=>{try{return await api.bill(bill.id);}catch(error){throw new UserFacingError(financeReadFailure(error,isAr));}},setLatestBill);
   const title = t('فاتورة مصحّحة', 'Corrected bill');
-  const saveButton = <Button fullWidth={narrow} busy={busy} disabledReason={file ? undefined : t('أرفق الفاتورة المصحّحة كما وصلت.', 'Attach the corrected bill as received.')} onClick={() => { void submit(); }}>
+  const saveButton = <Button fullWidth={narrow} busy={busy} disabledReason={command.uncertain?t('تحقق من نتيجة المحاولة السابقة أولاً.','Check the previous result first.'):!allowed()?t('لم تعد الفاتورة تقبل التصحيح أو تحتاج صلاحية التسجيل.','The bill no longer accepts correction, or registration permission is required.'):filePending?t('أكمل الملف المختار أو أزله أولاً.','Finish the selected file or remove it first.'):file ? undefined : t('أرفق الفاتورة المصحّحة كما وصلت.', 'Attach the corrected bill as received.')} onClick={() => { void submit(); }}>
     {t('حفظ النسخة المصحّحة', 'Save the corrected version')}</Button>;
   return <div className="fin-std" dir={standardDirection(lang)}>
     {narrow && <BackLine label={bill.ref} onBack={onBack} />}
     <PageTop title={<>{title} · <Num>{bill.ref}</Num></>} phone={narrow} subtitle={nameOf(bill.supplier, isAr)}
       breadcrumb={[{ label: t('الفواتير', 'Bills'), href: '#', onClick: onBackToList }, { label: bill.ref, href: '#', onClick: onBack }, { label: title }]} />
     <p className="fin-std__body">{t('فاتورة مصحّحة: نسخة جديدة، وتبقى السابقة في السجل.', 'A corrected bill: a new version; the earlier one stays in the history.')}</p>
-    <Refused reveal text={failure.text} attempt={failure.attempt} onClose={clear} onRetry={async () => { await submit(); }} />
-    <StandardForm form={form} className="fin-std__form" onSubmit={() => { void submit(); }}>
+    <FinanceReceiptFailure command={command} retry={()=>financeRetry(submit)}/>{command.uncertain&&!latestBill&&<Button tone="secondary" busy={inspect.busy} onClick={async()=>{await inspectLatest();}}>{t('مراجعة الفاتورة الحالية','Review the current bill')}</Button>}{inspect.error&&<Refused reveal text={inspect.error} attempt={inspect.attempt} onClose={inspect.closeError} onRetry={()=>financeRetry(inspectLatest)}/>} {command.uncertain&&latestBill&&<FinCard title={t('الفاتورة الحالية','Current bill')}><p><bdi>{latestBill.ref}</bdi> · {word(BILL_STATUS,latestBill.status,isAr)} · {t('نسخة','Version')} {latestBill.version_no}</p><AmountParts amount={latestBill.amount}/><p>{t('ملاحظتك والملف المختار ما زالا هنا. راجع القيم الحالية قبل محاولة جديدة.','Your note and chosen file are still here. Review the current values before a new attempt.')}</p><Button tone="secondary" onClick={()=>{command.reviewed();setDraft(old=>({...old,expected:latestBill.version,canCorrect:latestBill.can.correct}));setLatestBill(null);}}>{t('استخدام نسخة الفاتورة الحالية','Use the current bill version')}</Button></FinCard>}
+    <StandardForm form={form} className="fin-std__form" onSubmit={() => { void submit(); }}><fieldset disabled={busy||command.uncertain||!allowed()} className="fin-std__fieldset" aria-label={t('بيانات الفاتورة المصحّحة','Corrected bill fields')}>
       {lines.length > 0 || bill.source === 'order' ? <LinesEditor lines={lines} setLines={setLines} orderLines={orderLines} errors={lineErrors} />
-        : <TextField label={t('المبلغ قبل الضريبة', 'Amount before VAT')} value={beforeVat} dir="ltr" inputMode="decimal" required onChange={setBeforeVat} />}
+        : <DecimalMoneyField label={t('المبلغ قبل الضريبة', 'Amount before VAT')} value={beforeVat} required onChange={setBeforeVat} />}
       <FormRow>
         <TextField label={t('نسبة الضريبة %', 'VAT rate %')} value={rate} dir="ltr" inputMode="decimal" onChange={setRate} />
         <AmountPreview p={p} rate={rate} />
       </FormRow>
-      <FileBox label={t('الفاتورة المصحّحة كما وصلت', 'The corrected bill as received')} fileId={file} onChange={setFile} required />
+      <FilesChecklist title={t('الأوراق المطلوبة','Required papers')} items={[{key:'corrected',label:t('الفاتورة المصحّحة كما وصلت','The corrected bill as received'),state:file?'uploaded':'missing'}]} renderPaper={paper=><FileBox hideLabel label={paper.label} fileId={file} fileName={fileName} onChange={setFile} onBusy={setFilePending} disabledReason={busy?t('انتظر اكتمال الحفظ.','Wait for saving to finish.'):undefined} required/>}/>
       <TextField label={t('ما الذي تغيّر', 'What changed')} value={note} maxLength={1000} onChange={setNote} />
       {!narrow && <div className="fin-std__row">{saveButton}<Button tone="quiet" onClick={onBack}>{t('إغلاق', 'Close')}</Button></div>}
-    </StandardForm>
+    </fieldset></StandardForm>
     {narrow && <>
       <div aria-hidden="true" className="fin-std__bottom-space" />
       <div className="standard-frame__bottom"><div className="standard-frame__phone-action">{saveButton}</div></div>
@@ -386,14 +401,16 @@ function OrderLines({ b }: { b: BillDetail }) {
 function BillPage({ id, correcting, onBack, onList, onCorrect, onCorrectBack }: { id: string; correcting: boolean; onBack: () => void; onList: () => void; onCorrect: () => void; onCorrectBack: () => void }) {
   const api = useFinApi(); const { lang, isAr, t } = useLang();
   const narrow = useNarrowScreen();
-  const { data: b, error, reload } = useFinLoad((a) => a.bill(id), [id]);
+  const { data: loadedBill, error, reload,retry } = useFinLoad((a) => a.bill(id), [id]);
   const [failures, setFailures] = useState(0);
   useEffect(() => { if (error) setFailures((n) => n + 1); }, [error]);
+  const [dismissedRead,setDismissedRead]=useState(-1);
+  const [ack,setAck]=useState<{source:BillDetail|null;value:BillDetail}|null>(null),b=loadedBill&&ack?.source===loadedBill?ack.value:loadedBill;
   const [dialog, setDialog] = useState<'approve' | 'cancel' | null>(null);
   const [resolving, setResolving] = useState<string | null>(null);
   const action = useAction();
   useFocusTitle(Boolean(b) && !correcting);
-  if (b && correcting && b.can.correct) return <CorrectBill bill={b} onBack={onCorrectBack} onBackToList={onList} onDone={async () => { onCorrectBack(); await reload(); }} />;
+  if (b && correcting && b.can.correct) return <CorrectBill bill={b} onBack={onCorrectBack} onBackToList={onList} onDone={async result=>{if(result)setAck({source:loadedBill,value:result});onCorrectBack();await reload();}} />;
   const status: ScreenStatus = b ? 'ready' : isNoAccess(error) ? 'no-access' : error ? 'failed' : 'loading';
   const title = b ? <><Num>{b.ref}</Num> · {nameOf(b.supplier, isAr)}</> : t('الفاتورة', 'The bill');
   const open = b?.holds.filter((h) => h.status === 'open') ?? [];
@@ -403,9 +420,10 @@ function BillPage({ id, correcting, onBack, onList, onCorrect, onCorrectBack }: 
   return <div className="fin-std" dir={standardDirection(lang)}>
     {narrow && <BackLine label={t('الفواتير', 'Bills')} onBack={onBack} />}
     <PageTop title={title} phone={narrow} breadcrumb={[{ label: t('الفواتير', 'Bills'), href: '#', onClick: onBack }, { label: b?.ref ?? t('الفاتورة', 'The bill') }]} />
+    {b&&error&&dismissedRead!==failures&&<Refused text={loadedBill&&ack?.source===loadedBill?t('حُفظت النسخة المصحّحة؛ تعذّر تحديث التفاصيل. أعد المحاولة لقراءتها.','The corrected version is saved; details could not be refreshed. Try again to read them.'):error} attempt={failures} onClose={()=>setDismissedRead(failures)} onRetry={retry}/>}
     <ScreenState status={status} loading={{ variant: 'record-body', label: t('جارٍ تحميل الفاتورة', 'Loading the bill') }}
       noAccess={{ message: t('ليست لديك صلاحية لرؤية هذه الفاتورة.', 'You do not have permission to see this bill.') }}
-      failed={{ message: `${error} ${t('لم يتغير شيء.', 'Nothing changed.')}`, attempt: failures, onRetry: async () => { await reload(); } }}>
+      failed={{ message: loadedBill&&ack?.source===loadedBill?t('حُفظت النسخة المصحّحة؛ تعذّر تحديث التفاصيل. أعد المحاولة لقراءتها.','The corrected version is saved; details could not be refreshed. Try again to read them.'):error, attempt: failures, onRetry: async () => { await reload(); } }}>
       {b && <div className="fin-std__stack">
         <div className="fin-std__chips">
           <StatusChip tone={BILL_TONE[b.status]}>{word(BILL_STATUS, b.status, isAr)}</StatusChip>
@@ -437,7 +455,7 @@ function BillPage({ id, correcting, onBack, onList, onCorrect, onCorrectBack }: 
             {costNow && <NoteLine tone={costNow.below ? 'danger' : undefined}>{t('تكلفة الصيانة الآن', 'Repair cost now')}: {costNow.text}</NoteLine>}
             <AmountParts amount={b.amount} />
             {b.files.length > 0 && <ul className="fin-std__files">{b.files.map((f) => <li key={f.file_id + f.kind}>
-              <Button tone="quiet" onClick={() => void api.openFile(f.file_id)}>{f.name ?? f.kind}</Button></li>)}</ul>}
+              <FinanceFileButton fileId={f.file_id} name={f.name??undefined}>{f.name ?? f.kind}</FinanceFileButton></li>)}</ul>}
             {b.repair && <div className="fin-std__item"><h3 className="fin-std__subtitle">{t('الصيانة المعتمدة', 'The approved repair')}</h3>
               <AmountParts amount={b.repair.payload.amount as never} /><HandoffFileButtons files={b.repair.files} /></div>}
             {b.cancel_reason && <p className="fin-std__body">{t('سبب الإلغاء', 'Cancelled because')}: {b.cancel_reason}</p>}
@@ -471,7 +489,7 @@ function BillPage({ id, correcting, onBack, onList, onCorrect, onCorrectBack }: 
               <span className="fin-std__body"><Num>{sar(v.amount.total, lang)}</Num></span></div>
             <p className="fin-std__meta">{personName(v.created_by, isAr)} · {dayLine(v.created_at, lang)}</p>
             {v.note && <p className="fin-std__body">{v.note}</p>}
-            <div><Button tone="quiet" onClick={() => void api.openFile(v.file_id)}>{t('الملف', 'File')}</Button></div>
+            <div><FinanceFileButton fileId={v.file_id}>{t('الملف', 'File')}</FinanceFileButton></div>
           </li>)}</ul>
           {b.approvals.map((a) => <p key={a.version_id + a.at} className="fin-std__body">{t('اعتمدها', 'Approved by')} {personName(a.by, isAr)} · {dayLine(a.at, lang)} · <Num>{sar(a.total, lang)}</Num> · {t('الحد', 'limit')} <Num>{a.limit ? sar(a.limit, lang) : t('بلا حد', 'none')}</Num></p>)}
         </FinCard>
@@ -482,13 +500,13 @@ function BillPage({ id, correcting, onBack, onList, onCorrect, onCorrectBack }: 
         : `Approve ${b.ref} · ${nameOf(b.supplier, false)} for ${sar(b.amount?.total, lang)}? An approval is not undone.`}
       actionLabel={t('نعم، اعتمد', 'Yes, approve')}
       onConfirm={async () => { await action.must(() => api.approveBill(b.id, b.version)); await reload(); }} />}
-    <ReasonDialog open={dialog === 'cancel' && Boolean(b)} onClose={() => setDialog(null)} title={`${t('إلغاء التسجيل', 'Cancel the registration')} · ${b?.ref ?? ''}`}
+    <ReasonDialog scopeKey={`cancel-bill:${id}`} open={dialog === 'cancel' && Boolean(b)} onClose={() => setDialog(null)} title={`${t('إلغاء التسجيل', 'Cancel the registration')} · ${b?.ref ?? ''}`}
       label={t('سبب الإلغاء', 'Why it is cancelled')} actionLabel={t('إلغاء التسجيل', 'Cancel registration')}
       consequence={t('تُلغى الفاتورة ولا تعود إلى العمل؛ تبقى في السجل مع سببها، ويُسجَّل المستند من جديد إن لزم.', 'The bill is cancelled and does not come back; it stays in the history with its reason, and the document is registered again if needed.')}
-      onSubmit={async (r) => { if (!b) return; await api.cancelBill(b.id, b.version, r); setDialog(null); await reload(); }} />
-    <ReasonDialog open={Boolean(resolving)} onClose={() => setResolving(null)} title={t('معالجة الإيقاف', 'Resolve the hold')}
+      onSubmit={async (r) => { if (!b) return; return api.cancelBill(b.id, b.version, r); }} onDone={async()=>{setDialog(null);await reload();}} />
+    <ReasonDialog scopeKey={`resolve-hold:${id}:${resolving??''}`} open={Boolean(resolving)} onClose={() => setResolving(null)} title={t('معالجة الإيقاف', 'Resolve the hold')}
       label={t('ما الذي تحققتَ منه', 'What you checked')} actionLabel={t('معالجة', 'Resolve')}
-      onSubmit={async (r) => { if (!resolving) return; await api.resolveHold(resolving, r); setResolving(null); await reload(); }} />
+      onSubmit={async (r) => { if (!resolving) return; return api.resolveHold(resolving, r); }} onDone={async()=>{setResolving(null);await reload();}} />
   </div>;
 }
 
@@ -590,7 +608,8 @@ function Inbox({ onRegisterRepair, onRegisterOrder, onOpenBill, refresh, canRegi
 
 interface BillListRow extends DataRow { b: BillRow }
 
-export default function BillsPage() {
+export default function BillsPage(){const authority=useFinanceAuthorityKey();return <FinanceMemoryBoundary scope={authority}><BillsForAuthority key={authority}/></FinanceMemoryBoundary>;}
+function BillsForAuthority() {
   const { lang, isAr, t } = useLang();
   const narrow = useNarrowScreen();
   const { params, go, back } = useBillsPlace();
@@ -616,24 +635,23 @@ export default function BillsPage() {
     .filter((b) => (!list.filters.includes('held') || b.hold_kinds.length > 0) && (!list.filters.includes('manual') || b.manual))
     .map((b) => ({ id: b.id, b })), [bills.data, list.filters]);
   // C2: back on the list puts focus on the row that was opened.
-  const lastOpened = useRef<string | null>(null);
+  const lastOpened = useRef<string | null>(null),away = useRef(Boolean(selected || registering));
   const openBill = (id: string) => { lastOpened.current = id; go({ bill: id, register: null, repair: null, order: null, correct: null }); };
   const toList = () => back({ bill: null, register: null, repair: null, order: null, correct: null });
   const goList = () => go({ bill: null, register: null, repair: null, order: null, correct: null });
   useEffect(() => {
-    if (selected || registering || !bills.data || !lastOpened.current) return;
+    if (selected || registering || away.current || bills.loading || !bills.data || !lastOpened.current) return;
     const ref = bills.data.bills.find((b) => b.id === lastOpened.current)?.ref;
     lastOpened.current = null;
     if (ref) document.querySelector<HTMLElement>(`[aria-label="${isAr ? 'فتح' : 'Open'} ${ref}"]`)?.focus();
-  }, [selected, registering, bills.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selected, registering, bills.data, bills.loading]); // eslint-disable-line react-hooks/exhaustive-deps
   // Coming back to the list from a bill or the form reloads it, as the old back did.
-  const away = useRef(Boolean(selected || registering));
   useEffect(() => {
     if (selected || registering) { away.current = true; return; }
     if (away.current) { away.current = false; setRefresh((x) => x + 1); }
   }, [selected, registering]);
 
-  if (selected) return <BillPage id={selected} correcting={correcting} onBack={toList} onList={goList}
+  if (selected) return <BillPage key={selected} id={selected} correcting={correcting} onBack={toList} onList={goList}
     onCorrect={() => go({ correct: '1' })} onCorrectBack={() => back({ correct: null })} />;
   if (registering && !bills.data && !bills.error) return <div className="fin-std" dir={standardDirection(lang)}><LoadingShapes variant="form" label={t('جارٍ تحميل النموذج', 'Loading the form')} /></div>;
   // Only someone the database lets register sees the form; anyone else stays on the list.

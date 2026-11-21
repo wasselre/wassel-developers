@@ -4,8 +4,15 @@
  * list to act on. Every number opens the records behind it (10 per page);
  * chats open in the app's chat pop-up. Test numbers are never counted (docs/sales/ignored-clients.md).
  */
-import { useEffect, useState, type ReactNode } from 'react';
-import { Pick } from '@/pages/Sales/Collections/collectionsStandard';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { DashboardChoice } from './dashboardFields';
+import { Button, IconButton } from '@/components/ui/standard/Button';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { NoAccessState } from '@/components/ui/standard/States';
+import { DataList } from '@/components/ui/standard/DataList';
+import { formatFull } from '@/components/ui/standard/dates';
+import { useDashboardSession } from './DashboardSession';
+import { dashboardReadDenied, useDashboardAuthority, useDashboardRead } from './dashboardPrivate';
 import './dashboardsStandard.css';
 import { useNavigate } from 'react-router-dom';
 import { Loader2, RefreshCw, X } from 'lucide-react';
@@ -13,13 +20,12 @@ import { dashboardsApi, type DashboardsApi, type DrillKey, type DrillRow, type I
 import { periodTimes, type TabPeriod } from '@/lib/dashboards/catalog';
 import { resultLabel, taskTypeLabel } from '@/lib/dashboards/labels';
 import { openChatPopup } from '@/lib/chatPopup';
-import ClientPagination from '@/pages/Clients/components/ClientPagination';
+import ClientPagination from './DashboardPagination';
 import { AdsPerAd, useAds, useFmt } from './AdsBlocks';
 
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const pct = (a: number, b: number) => (b ? (a / b) * 100 : null);
-const when = (iso: string | null | undefined, isAr: boolean) => (iso ? new Date(iso).toLocaleString(isAr ? 'ar-SA-u-nu-latn' : 'en-GB', {
-  timeZone: 'Asia/Riyadh', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
+const when = (iso: string | null | undefined, isAr: boolean) => iso ? formatFull(new Date(iso), new Date(), isAr ? 'ar' : 'en') : '—';
 const RECORD_STATUS: Record<string, [string, string]> = {
   scheduled: ['Booked', 'مجدول'], confirmed: ['Confirmed', 'مؤكد'], rescheduled: ['Rescheduled', 'معاد جدولته'], completed: ['Done', 'منتهي'],
   no_show: ['No-show', 'لم يحضر'], cancelled: ['Cancelled', 'ملغي'], open: ['Open', 'مفتوح'], draft: ['Draft', 'مسودة'], active: ['Active', 'نشط'],
@@ -28,22 +34,20 @@ const recordStatus = (v: string, isAr: boolean) => (RECORD_STATUS[v] ? (isAr ? R
 const clock = (s: number | null | undefined) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : '—');
 
 // one request per period and seed, shared by the blocks on screen, kept for two minutes
-const cache = new Map<string, { at: number; p: Promise<KeyNumbers> }>();
+const caches = new WeakMap<DashboardsApi, Map<string, { at: number; p: Promise<KeyNumbers> }>>();
 function useKey(api: DashboardsApi, period: TabPeriod, seed: number) {
-  const [data, setData] = useState<KeyNumbers | null>(null);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    let live = true; setError('');
-    const key = `${period}|${seed}`; let hit = cache.get(key);
+  const authority = useDashboardAuthority();
+  const read = useCallback(() => {
+    let cache = caches.get(api); if (!cache) { cache = new Map(); caches.set(api, cache); }
+    const key = `${authority}|${period}|${seed}`; let hit = cache.get(key);
     if (!hit || Date.now() - hit.at > 120_000) {
-      const t = periodTimes(period);
-      hit = { at: Date.now(), p: api.keyNumbers(t.from, t.to, seed) };
-      cache.set(key, hit); hit.p.catch(() => cache.delete(key));
+      const times = periodTimes(period); hit = { at: Date.now(), p: api.keyNumbers(times.from, times.to, seed) };
+      cache.set(key, hit); hit.p.catch(() => cache?.delete(key));
     }
-    hit.p.then((d) => { if (live) setData(d); }, (e) => { if (live) setError(err(e)); });
-    return () => { live = false; };
-  }, [api, period, seed]);
-  return { data, error };
+    return hit.p;
+  }, [api, authority, period, seed]);
+  const state = useDashboardRead(`key:${authority}:${period}:${seed}`, authority, read);
+  return { data: state.data, error: state.error ? err(state.error) : '', attempt: state.attempt, reload: () => state.reload().then(() => undefined) };
 }
 
 /** Opens a conversation in the app-wide chat pop-up. */
@@ -56,25 +60,27 @@ function Change({ now, before, kind, lowerIsBetter = false }: { now: number | nu
   let d: number; let unit: string;
   if (kind === 'percent') { if (!before) return null; d = Math.round(((now - before) / before) * 100); unit = '%'; }
   else { d = Math.round(now - before); unit = kind === 'points' ? (isAr ? ' نقطة' : ' pt') : (isAr ? ' د' : ' min'); }
-  if (!d) return <span className="text-xs text-charcoal/50">=</span>;
+  if (!d) return <span className="text-[13px] text-[color:var(--standard-earth)]">=</span>;
   const good = (d > 0) !== lowerIsBetter;
-  return <span dir="ltr" className={`inline-block text-xs ${good ? 'text-emerald-700' : 'text-red-700'}`}>{d > 0 ? '+' : '−'}{Math.abs(d)}{unit}</span>;
+  return <span dir="ltr" className={`inline-block text-[13px] ${good ? 'text-[color:var(--standard-success)]' : 'text-[color:var(--standard-danger)]'}`}>{d > 0 ? '+' : '−'}{Math.abs(d)}{unit}</span>;
 }
 
 /** A number; pressing it opens what is behind it. */
 function Tile({ label, value, sub, change, active, onOpen }: { label: string; value: string; sub?: ReactNode; change?: ReactNode; active?: boolean; onOpen?: () => void }) {
   const body = <>
-    <div className="text-xs text-charcoal/60">{label}</div>
+    <div className="text-[13px] text-[color:var(--standard-earth)]">{label}</div>
     <div className="flex flex-wrap items-baseline gap-x-2 min-w-0"><span className="text-2xl font-bold text-chocolate tabular-nums">{value}</span>{change}</div>
-    {sub && <div className="text-[11px] text-charcoal/55">{sub}</div>}
+    {sub && <div className="text-[13px] text-[color:var(--standard-earth)]">{sub}</div>}
   </>;
   const cls = `rounded-xl bg-white border p-3 min-w-0 text-start ${active ? 'border-copper ring-2 ring-copper/30' : 'border-sand/50'}`;
-  return onOpen ? <button type="button" aria-expanded={active} onClick={onOpen} className={`${cls} hover:border-copper/60`}>{body}</button> : <div className={cls}>{body}</div>;
+  return onOpen ? <Button tone="quiet" type="button" aria-expanded={active} onClick={onOpen} fullWidth className={`dashboard-rich-button ${cls} hover:border-copper/60`}>{body}</Button> : <div className={cls}>{body}</div>;
 }
 
-function Wait({ error }: { error: string }) {
-  if (error) return <p role="alert" className="text-sm text-red-700">{error}</p>;
-  return <p className="text-sm text-charcoal/60 flex items-center gap-2"><Loader2 size={14} className="animate-spin" /></p>;
+function Wait({ error, onRetry, attempt = 1 }: { error: string; onRetry?: () => void | Promise<void>; attempt?: number }) {
+  const { t } = useFmt();
+  if (dashboardReadDenied(error)) return <NoAccessState />;
+  if (error) return <FailureBanner message={t('The report could not be loaded.', 'تعذّر تحميل التقرير.')} attempt={attempt} placement="in-place" onRetry={onRetry} />;
+  return <p role="status" className="dashboard-note"><Loader2 size={14} className="animate-spin" />{t('Loading…', 'جارٍ التحميل…')}</p>;
 }
 
 // ------------------------------------------------------------------ the records behind a number
@@ -90,15 +96,10 @@ function Drill({ api, period, keys, initial, onClose }: { api: DashboardsApi; pe
   const navigate = useNavigate();
   const [key, setKey] = useState<DrillKey>(initial);
   const [page, setPage] = useState(1);
-  const [data, setData] = useState<{ total: number; rows: DrillRow[] } | null>(null);
-  const [error, setError] = useState('');
+  const authority = useDashboardAuthority();
   useEffect(() => { setKey(initial); setPage(1); }, [initial]);
-  useEffect(() => {
-    let live = true; setData(null); setError('');
-    const tm = periodTimes(period);
-    api.keyDrill(key, tm.from, tm.to, (page - 1) * 10).then((d) => { if (live) setData(d); }, (e) => { if (live) setError(err(e)); });
-    return () => { live = false; };
-  }, [api, period, key, page]);
+  const read = useCallback(() => { const times = periodTimes(period); return api.keyDrill(key, times.from, times.to, (page - 1) * 10); }, [api, period, key, page]);
+  const state = useDashboardRead(`key-drill:${authority}:${period}:${key}:${page}`, authority, read), data = state.data, error = state.error ? err(state.error) : '';
   const open = (r: DrillRow) => {
     if (r.kind === 'chat') openRowChat(r);
     else if (r.kind === 'call') navigate(`/model/phone_calls/${r.id}`);
@@ -110,9 +111,9 @@ function Drill({ api, period, keys, initial, onClose }: { api: DashboardsApi; pe
   };
   const detail = (r: DrillRow): ReactNode => {
     switch (r.kind) {
-      case 'call': return <>{when(r.at, isAr)} · {r.answered ? t('answered', 'مجابة') : <span className="text-red-700">{t('not answered', 'لم يُرد')}</span>} · {clock(r.seconds)}{r.agent ? ` · ${r.agent}` : ''}</>;
-      case 'chat': return <>{r.line === 'rep' ? t('rep’s line', 'خط المندوب') : t('main number', 'الرقم الموحد')} · {when(r.at, isAr)} · {r.minutes != null ? t(`replied after ${r.minutes} min`, `رُدّ بعد ${num(r.minutes)} د`) : <span className="text-red-700">{t('no reply', 'بلا رد')}</span>}</>;
-      case 'task': return <>{taskTypeLabel(r.type ?? '—', isAr)} · {t('due', 'موعدها')} {when(r.at, isAr)} · {r.status === 'completed' ? `${t('done', 'منجزة')} ${when(r.done_at, isAr)}${r.result ? ` · ${resultLabel(r.result, isAr)}` : ''}` : <span className="text-red-700">{t('not done', 'غير منجزة')}</span>}{r.rep ? ` · ${r.rep}` : ''}</>;
+      case 'call': return <>{when(r.at, isAr)} · {r.answered ? t('answered', 'مجابة') : <span className="text-[color:var(--standard-danger)]">{t('not answered', 'لم يُرد')}</span>} · {clock(r.seconds)}{r.agent ? ` · ${r.agent}` : ''}</>;
+      case 'chat': return <>{r.line === 'rep' ? t('rep’s line', 'خط المندوب') : t('main number', 'الرقم الموحد')} · {when(r.at, isAr)} · {r.minutes != null ? t(`replied after ${r.minutes} min`, `رُدّ بعد ${num(r.minutes)} د`) : <span className="text-[color:var(--standard-danger)]">{t('no reply', 'بلا رد')}</span>}</>;
+      case 'task': return <>{taskTypeLabel(r.type ?? '—', isAr)} · {t('due', 'موعدها')} {when(r.at, isAr)} · {r.status === 'completed' ? `${t('done', 'منجزة')} ${when(r.done_at, isAr)}${r.result ? ` · ${resultLabel(r.result, isAr)}` : ''}` : <span className="text-[color:var(--standard-danger)]">{t('not done', 'غير منجزة')}</span>}{r.rep ? ` · ${r.rep}` : ''}</>;
       case 'client': return <>{when(r.at, isAr)}{r.by ? ` · ${r.by}` : ''} · {t('now', 'الآن')}: {r.stage ?? '—'}</>;
       case 'lead': return <>{r.ad ?? '—'} · {when(r.at, isAr)}{r.new_client ? ` · ${t('new client', 'عميل جديد')}` : ''} · {r.stage ?? '—'}</>;
       default: return <>{when(r.when ?? r.at, isAr)}{r.status ? ` · ${recordStatus(r.status, isAr)}` : ''}</>;
@@ -121,17 +122,16 @@ function Drill({ api, period, keys, initial, onClose }: { api: DashboardsApi; pe
   const pages = data ? Math.max(1, Math.ceil(data.total / 10)) : 1;
   return <div className="rounded-xl border border-copper/40 bg-white p-3 space-y-2">
     <div className="flex flex-wrap items-center gap-1.5">
-      {keys.map((k) => <button key={k} type="button" onClick={() => { setKey(k); setPage(1); }}
-        className={`rounded-full px-3 py-1 text-xs border ${key === k ? 'bg-chocolate text-white border-chocolate' : 'bg-white border-sand'}`}>{isAr ? DRILL_LABEL[k][1] : DRILL_LABEL[k][0]}</button>)}
-      {data && <span className="text-xs text-charcoal/50">{num(data.total)}</span>}
-      <button type="button" aria-label={t('Close', 'إغلاق')} className="ms-auto text-charcoal/50" onClick={onClose}><X size={15} /></button>
+      {keys.length > 1 ? <DashboardChoice label={t('Records', 'السجلات')} options={keys.map((value) => ({ value, label: isAr ? DRILL_LABEL[value][1] : DRILL_LABEL[value][0] }))} value={key} onChange={(next) => { setKey(next as DrillKey); setPage(1); }} /> : <h4 className="dashboard-field__label">{isAr ? DRILL_LABEL[key][1] : DRILL_LABEL[key][0]}</h4>}
+      {data && <span className="text-[13px] text-[color:var(--standard-earth)]">{num(data.total)}</span>}
+      <IconButton label={t('Close', 'إغلاق')} icon={<X />} onClick={onClose} />
     </div>
-    {!data ? <Wait error={error} /> : <>
-      {!data.rows.length && <p className="text-sm text-charcoal/50">{t('Nothing here in this period.', 'لا شيء هنا في هذه الفترة.')}</p>}
-      <ul className="divide-y divide-sand/40">{data.rows.map((r) => <li key={`${r.kind}-${r.id}`}><button type="button" className="w-full text-start py-1.5 px-1 hover:bg-cream/60 rounded" onClick={() => open(r)}>
-        <span className="text-sm font-semibold text-chocolate">{r.name || t('No name', 'بدون اسم')}</span>
-        <span className="block text-xs text-charcoal/60">{detail(r)}</span>
-      </button></li>)}</ul>
+    {error || !data ? <Wait error={error} attempt={state.attempt} onRetry={() => state.reload().then(() => undefined)} /> : <>
+      {!data.rows.length && <p className="text-[16px] text-[color:var(--standard-earth)]">{t('Nothing here in this period.', 'لا شيء هنا في هذه الفترة.')}</p>}
+      <ul className="divide-y divide-sand/40">{data.rows.map((r) => <li key={`${r.kind}-${r.id}`}><Button tone="quiet" type="button" fullWidth className="dashboard-rich-button w-full text-start py-1.5 px-1 hover:bg-cream/60 rounded" onClick={() => open(r)}>
+        <span className="text-[16px] font-semibold text-chocolate">{r.name || t('No name', 'بدون اسم')}</span>
+        <span className="block text-[13px] text-[color:var(--standard-earth)]">{detail(r)}</span>
+      </Button></li>)}</ul>
       {data.total > 10 && <ClientPagination page={page} pageSize={10} pageCount={pages} total={data.total} start={(page - 1) * 10 + 1} end={Math.min(page * 10, data.total)} isAr={isAr} hidePageSize
         label={t('Pages', 'الصفحات')} onPageSizeChange={() => undefined} onPageChange={(p) => { if (Number.isFinite(p)) setPage(Math.min(Math.max(Math.trunc(p), 1), pages)); }} />}
     </>}
@@ -143,20 +143,21 @@ type Open = { initial: DrillKey; keys: DrillKey[] } | null;
 
 // ------------------------------------------------------------------ customer service
 export function KeyService({ period, api = dashboardsApi }: { period: TabPeriod; api?: DashboardsApi }) {
+  const session = useDashboardSession(); api = session?.api ?? api;
   const { num, t, isAr } = useFmt();
   const navigate = useNavigate();
   const [seed, setSeed] = useState(0);
   const [open, setOpen] = useState<Open>(null);
-  const { data, error } = useKey(api, period, seed);
-  if (!data) return <Wait error={error} />;
+  const { data, error, attempt, reload } = useKey(api, period, seed);
+  if (error || !data) return <Wait error={error} attempt={attempt} onRetry={reload} />;
   const n: KeyWindow = data.now, b: KeyWindow = data.before;
   const callRate = pct(n.calls_answered, n.calls_in_hours), callRateB = pct(b.calls_answered, b.calls_in_hours);
   const waRate = pct(n.wa_within_hour, n.wa_conversations), waRateB = pct(b.wa_within_hour, b.wa_conversations);
   const toggle = (o: NonNullable<Open>) => setOpen((x) => (x?.initial === o.initial ? null : o));
   const calls: DrillKey[] = ['calls_in_hours', 'calls_unanswered', 'calls_outside'], wa: DrillKey[] = ['wa', 'wa_late', 'wa_unreplied'];
-  const more = <button type="button" className="text-xs text-copper inline-flex items-center gap-1" onClick={() => setSeed((s) => s + 1)}><RefreshCw size={12} />{t('Five more', 'خمس غيرها')}</button>;
+  const more = <Button tone="quiet" type="button" className="text-[13px] text-[color:var(--standard-earth)] inline-flex items-center gap-1" onClick={() => setSeed((s) => s + 1)}><RefreshCw size={12} />{t('Five more', 'خمس غيرها')}</Button>;
   return <div className="space-y-3">
-    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+    <div className="dashboard-metric-grid">
       <Tile label={t('Calls answered in working hours', 'نسبة الرد على المكالمات')} value={callRate == null ? '—' : `${num(callRate)}%`}
         change={<Change now={callRate} before={callRateB} kind="points" />} active={open?.initial === 'calls_in_hours'} onOpen={() => toggle({ initial: 'calls_in_hours', keys: calls })}
         sub={<>{t(`${n.calls_answered} of ${n.calls_in_hours} in hours`, `${num(n.calls_answered)} من ${num(n.calls_in_hours)} في الدوام`)} · {t(`outside hours ${n.calls_outside_answered}/${n.calls_outside}`, `خارج الدوام ${num(n.calls_outside_answered)}/${num(n.calls_outside)}`)}</>} />
@@ -168,22 +169,22 @@ export function KeyService({ period, api = dashboardsApi }: { period: TabPeriod;
         sub={t(`${n.wa_within_hour} of ${n.wa_conversations} within a working hour · ${n.wa_replied} replied`, `${num(n.wa_within_hour)} من ${num(n.wa_conversations)} خلال ساعة عمل · ردّ على ${num(n.wa_replied)}`)} />
     </div>
     {open && <Drill api={api} period={period} keys={open.keys} initial={open.initial} onClose={() => setOpen(null)} />}
-    <div className="grid gap-3 lg:grid-cols-2">
+    <div className="dashboard-service-samples">
       <div className="rounded-xl bg-white border border-sand/50 p-3 space-y-1">
-        <div className="flex items-center justify-between"><b className="text-sm text-chocolate">{t('Five random chats to review', 'محادثات عشوائية للمراجعة')}</b>{more}</div>
-        {!data.chats.length && <p className="text-xs text-charcoal/50">{t('No conversations in this period.', 'لا محادثات في هذه الفترة.')}</p>}
-        <ul className="divide-y divide-sand/40">{data.chats.map((c) => <li key={c.id}><button type="button" className="w-full text-start py-1.5 px-1 hover:bg-cream/60 rounded" onClick={() => openRowChat(c)}>
-          <span className="text-sm font-semibold text-chocolate">{c.name || t('No name', 'بدون اسم')}</span>
-          <span className="block text-xs text-charcoal/60">{c.line === 'rep' ? t('rep’s line', 'خط المندوب') : t('main number', 'الرقم الموحد')} · {when(c.at, isAr)} · {c.minutes != null ? t(`replied after ${c.minutes} min`, `رُدّ بعد ${num(c.minutes)} د`) : <span className="text-red-700">{t('no reply', 'بلا رد')}</span>}</span>
-        </button></li>)}</ul>
+        <div className="flex items-center justify-between"><b className="text-[16px] text-chocolate">{t('Five random chats to review', 'محادثات عشوائية للمراجعة')}</b>{more}</div>
+        {!data.chats.length && <p className="text-[13px] text-[color:var(--standard-earth)]">{t('No conversations in this period.', 'لا محادثات في هذه الفترة.')}</p>}
+        <ul className="divide-y divide-sand/40">{data.chats.map((c) => <li key={c.id}><Button tone="quiet" type="button" fullWidth className="dashboard-rich-button w-full text-start py-1.5 px-1 hover:bg-cream/60 rounded" onClick={() => openRowChat(c)}>
+          <span className="text-[16px] font-semibold text-chocolate">{c.name || t('No name', 'بدون اسم')}</span>
+          <span className="block text-[13px] text-[color:var(--standard-earth)]">{c.line === 'rep' ? t('rep’s line', 'خط المندوب') : t('main number', 'الرقم الموحد')} · {when(c.at, isAr)} · {c.minutes != null ? t(`replied after ${c.minutes} min`, `رُدّ بعد ${num(c.minutes)} د`) : <span className="text-[color:var(--standard-danger)]">{t('no reply', 'بلا رد')}</span>}</span>
+        </Button></li>)}</ul>
       </div>
       <div className="rounded-xl bg-white border border-sand/50 p-3 space-y-1">
-        <div className="flex items-center justify-between"><b className="text-sm text-chocolate">{t('Five random calls to listen to', 'مكالمات عشوائية للاستماع')}</b>{more}</div>
-        {!data.calls_sample.length && <p className="text-xs text-charcoal/50">{t('No answered calls in this period.', 'لا مكالمات مجابة في هذه الفترة.')}</p>}
-        <ul className="divide-y divide-sand/40">{data.calls_sample.map((c) => <li key={c.id}><button type="button" className="w-full text-start py-1.5 px-1 hover:bg-cream/60 rounded" onClick={() => navigate(`/model/phone_calls/${c.id}`)}>
-          <span className="text-sm font-semibold text-chocolate">{c.name || t('Unknown number', 'رقم غير معروف')}</span>
-          <span className="block text-xs text-charcoal/60">{c.direction === 'inbound' ? t('in', 'وارد') : t('out', 'صادر')} · {when(c.at, isAr)} · {clock(c.seconds)}{c.agent ? ` · ${c.agent}` : ''} · {c.recorded ? t('recording', 'تسجيل') : t('no recording', 'بلا تسجيل')}</span>
-        </button></li>)}</ul>
+        <div className="flex items-center justify-between"><b className="text-[16px] text-chocolate">{t('Five random calls to listen to', 'مكالمات عشوائية للاستماع')}</b>{more}</div>
+        {!data.calls_sample.length && <p className="text-[13px] text-[color:var(--standard-earth)]">{t('No answered calls in this period.', 'لا مكالمات مجابة في هذه الفترة.')}</p>}
+        <ul className="divide-y divide-sand/40">{data.calls_sample.map((c) => <li key={c.id}><Button tone="quiet" type="button" fullWidth className="dashboard-rich-button w-full text-start py-1.5 px-1 hover:bg-cream/60 rounded" onClick={() => navigate(`/model/phone_calls/${c.id}`)}>
+          <span className="text-[16px] font-semibold text-chocolate">{c.name || t('Unknown number', 'رقم غير معروف')}</span>
+          <span className="block text-[13px] text-[color:var(--standard-earth)]">{c.direction === 'inbound' ? t('in', 'وارد') : t('out', 'صادر')} · {when(c.at, isAr)} · {clock(c.seconds)}{c.agent ? ` · ${c.agent}` : ''} · {c.recorded ? t('recording', 'تسجيل') : t('no recording', 'بلا تسجيل')}</span>
+        </Button></li>)}</ul>
       </div>
     </div>
   </div>;
@@ -202,49 +203,40 @@ function InterestedList({ api }: { api: DashboardsApi }) {
   const [page, setPage] = useState(1);
   const [project, setProject] = useState<string | null>(null);
   const [activity, setActivity] = useState<InterestedActivity>('any');
-  const [data, setData] = useState<InterestedPage | null>(null);
   const [options, setOptions] = useState<InterestedPage['project_options']>([]);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    let live = true; setError('');
-    api.interested((page - 1) * 10, project, activity).then((d) => { if (live) { setData(d); if (d.project_options?.length) setOptions(d.project_options); } }, (e) => { if (live) setError(err(e)); });
-    return () => { live = false; };
-  }, [api, page, project, activity]);
+  const authority = useDashboardAuthority();
+  const read = useCallback(() => api.interested((page - 1) * 10, project, activity), [api, page, project, activity]);
+  const state = useDashboardRead(`interested:${authority}:${page}:${project}:${activity}`, authority, read), data = state.data, error = state.error ? err(state.error) : '';
+  useEffect(() => { if (data?.project_options?.length) setOptions(data.project_options); }, [data]);
   const next = (v: string) => (NEXT[v] ? (isAr ? NEXT[v][1] : NEXT[v][0]) : taskTypeLabel(v, isAr));
-  if (!data) return <Wait error={error} />;
+  if (error || !data) return <Wait error={error} attempt={state.attempt} onRetry={() => state.reload().then(() => undefined)} />;
   const pages = Math.max(1, Math.ceil(data.total / 10));
   return <div className="rounded-xl bg-white border border-sand/50 p-3 space-y-2">
-    <b className="text-sm text-chocolate">{t(`Interested clients (${data.total} of ${data.all})`, `العملاء المهتمون (${num(data.total)} من ${num(data.all)})`)}</b>
-    <div className="flex flex-wrap items-center gap-2 text-xs">
-      <span className="dash-std__pick basis-full"><Pick label={t('Project', 'المشروع')} recentKey="dashboard-interested-project" value={project ?? ''} onChange={(v) => { setProject(v || null); setPage(1); }}
-        searchPlaceholder={t('Project name', 'اسم المشروع')}
+    <b className="text-[16px] text-chocolate">{t(`Interested clients (${data.total} of ${data.all})`, `العملاء المهتمون (${num(data.total)} من ${num(data.all)})`)}</b>
+    <div className="flex flex-wrap items-center gap-2 text-[13px]">
+      <span className="dash-std__pick basis-full"><DashboardChoice label={t('Project', 'المشروع')} value={project ?? ''} onChange={(v) => { setProject(v || null); setPage(1); }}
         options={[{ value: '', label: t('All projects', 'كل المشاريع') }, ...options.map((o) => ({ value: o.id, label: `${o.name} (${num(o.clients)})` }))]} /></span>
-      <span className="text-charcoal/60">{t('Last activity', 'آخر نشاط')}</span>
-      {ACTIVITY.map((a) => <button key={a.key} type="button" onClick={() => { setActivity(a.key); setPage(1); }}
-        className={`rounded-full px-2.5 py-1 border ${activity === a.key ? 'bg-chocolate text-white border-chocolate' : 'bg-white border-sand'}`}>{isAr ? a.ar : a.en}</button>)}
+      <DashboardChoice label={t('Last activity', 'آخر نشاط')} options={ACTIVITY.map((item) => ({ value: item.key, label: isAr ? item.ar : item.en }))} value={activity} onChange={(next) => { setActivity(next as InterestedActivity); setPage(1); }} />
     </div>
-    <p className="text-[11px] text-charcoal/50">{t('A client’s projects come from their bot taps, appointments, visits and the ad that brought them.', 'مشاريع العميل من ضغطاته في البوت ومواعيده وزياراته والإعلان الذي جاء منه.')}</p>
-    <div className="overflow-x-auto"><table className="w-full text-sm">
-      <thead><tr className="text-xs text-charcoal/55">{[t('Client', 'العميل'), t('Last action', 'آخر إجراء'), t('Next action', 'الإجراء التالي'), t('Last update', 'آخر تحديث')].map((h) => <th key={h} className="text-start font-semibold py-1 px-1">{h}</th>)}</tr></thead>
-      <tbody>{data.clients.map((c) => <tr key={c.client_id} className="border-t border-sand/40 align-top hover:bg-cream/60 cursor-pointer" onClick={() => navigate(`/model/clients/${c.client_id}`)}>
-        <td className="py-1.5 px-1"><span className="font-semibold text-chocolate">{c.name || t('No name', 'بدون اسم')}</span>{c.owner ? <span className="block text-[11px] text-charcoal/50">{c.owner}</span> : null}</td>
-        <td className="px-1 text-xs">{c.last_action ? <>{taskTypeLabel(c.last_action.type ?? '—', isAr)}{c.last_action.result ? ` · ${resultLabel(c.last_action.result, isAr)}` : ''}<span className="block text-[11px] text-charcoal/50">{when(c.last_action.at, isAr)}</span></>
-          : c.last_activity_at ? when(c.last_activity_at, isAr) : '—'}</td>
-        <td className="px-1 text-xs">{c.next_action ? <>{next(c.next_action)}<span className={`block text-[11px] ${c.next_action_due_at && Date.parse(c.next_action_due_at) < Date.now() ? 'text-red-700' : 'text-charcoal/50'}`}>{when(c.next_action_due_at, isAr)}</span></>
-          : <span className="text-red-700">{t('None', 'لا يوجد')}</span>}</td>
-        <td className="px-1 text-xs">{when(c.updated_at, isAr)}</td>
-      </tr>)}</tbody></table></div>
-    {!data.clients.length && <p className="text-sm text-charcoal/50">{t('No interested clients match.', 'لا عملاء مهتمون مطابقون.')}</p>}
+    <p className="text-[13px] text-[color:var(--standard-earth)]">{t('A client’s projects come from their bot taps, appointments, visits and the ad that brought them.', 'مشاريع العميل من ضغطاته في البوت ومواعيده وزياراته والإعلان الذي جاء منه.')}</p>
+    <DataList rows={data.clients.map((client) => ({ ...client, id: client.client_id }))} onOpen={(client) => navigate(`/model/clients/${client.client_id}`)} columns={[
+      { key: 'name', label: t('Client', 'العميل'), kind: 'text', primary: true, phone: 'title', value: (client) => client.name || t('No name', 'بدون اسم'), render: (client) => <>{client.name || t('No name', 'بدون اسم')}{client.owner && <span className="block">{client.owner}</span>}</> },
+      { key: 'last', label: t('Last action', 'آخر إجراء'), kind: 'text', phone: 'fact', render: (client) => client.last_action ? <>{taskTypeLabel(client.last_action.type ?? '—', isAr)}{client.last_action.result ? ` · ${resultLabel(client.last_action.result, isAr)}` : ''}<span className="block">{when(client.last_action.at, isAr)}</span></> : client.last_activity_at ? when(client.last_activity_at, isAr) : '—' },
+      { key: 'next', label: t('Next action', 'الإجراء التالي'), kind: 'text', phone: 'fact', render: (client) => client.next_action ? <>{next(client.next_action)}<span className="block">{when(client.next_action_due_at, isAr)}</span></> : t('None', 'لا يوجد') },
+      { key: 'updated', label: t('Last update', 'آخر تحديث'), kind: 'text', phone: 'fact', value: (client) => when(client.updated_at, isAr) },
+    ]} empty={{ text: t('No interested clients match.', 'لا عملاء مهتمون مطابقون.') }} />
+    {!data.clients.length && <p className="text-[16px] text-[color:var(--standard-earth)]">{t('No interested clients match.', 'لا عملاء مهتمون مطابقون.')}</p>}
     {data.total > 10 && <ClientPagination page={page} pageSize={10} pageCount={pages} total={data.total} start={(page - 1) * 10 + 1} end={Math.min(page * 10, data.total)} isAr={isAr} hidePageSize
       label={t('Interested clients pages', 'صفحات العملاء المهتمين')} onPageSizeChange={() => undefined} onPageChange={(p) => { if (Number.isFinite(p)) setPage(Math.min(Math.max(Math.trunc(p), 1), pages)); }} />}
   </div>;
 }
 
 export function KeySales({ period, api = dashboardsApi }: { period: TabPeriod; api?: DashboardsApi }) {
+  const session = useDashboardSession(); api = session?.api ?? api;
   const { num, t } = useFmt();
   const [open, setOpen] = useState<Open>(null);
-  const { data, error } = useKey(api, period, 0);
-  if (!data) return <Wait error={error} />;
+  const { data, error, attempt, reload } = useKey(api, period, 0);
+  if (error || !data) return <Wait error={error} attempt={attempt} onRetry={reload} />;
   const n = data.now, b = data.before;
   const done = pct(n.tasks_done, n.tasks_due), doneB = pct(b.tasks_done, b.tasks_due);
   const toggle = (o: NonNullable<Open>) => setOpen((x) => (x?.initial === o.initial ? null : o));
@@ -259,7 +251,7 @@ export function KeySales({ period, api = dashboardsApi }: { period: TabPeriod; a
     { label: t('Closed won', 'مغلق ناجح'), value: num(n.closed), change: <Change now={n.closed} before={b.closed} kind="percent" />, sub: t('stage changes since 16 Oct', 'تغيّرات المرحلة منذ 16 أكتوبر'), open: { initial: 'closed', keys: results } },
   ];
   return <div className="space-y-3">
-    <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">{tiles.map((x) => <Tile key={x.label} label={x.label} value={x.value} change={x.change} sub={x.sub}
+    <div className="dashboard-metric-grid">{tiles.map((x) => <Tile key={x.label} label={x.label} value={x.value} change={x.change} sub={x.sub}
       active={open?.initial === x.open.initial} onOpen={() => toggle(x.open)} />)}</div>
     {open && <Drill api={api} period={period} keys={open.keys} initial={open.initial} onClose={() => setOpen(null)} />}
     <InterestedList api={api} />
@@ -268,11 +260,12 @@ export function KeySales({ period, api = dashboardsApi }: { period: TabPeriod; a
 
 // ------------------------------------------------------------------ marketing
 export function KeyMarketing({ period, api = dashboardsApi }: { period: TabPeriod; api?: DashboardsApi }) {
+  const session = useDashboardSession(); api = session?.api ?? api;
   const { num, money, t } = useFmt();
   const [campaign, setCampaign] = useState<string | null>(null);
   const [open, setOpen] = useState<'leads' | 'ads' | null>(null);
-  const { data, error } = useAds(api, period, campaign);
-  if (!data) return <Wait error={error} />;
+  const { data, error, attempt, reload } = useAds(api, period, campaign);
+  if (error || !data) return <Wait error={error} attempt={attempt} onRetry={reload} />;
   const n = data.totals.now, b = data.totals.before, cur = data.currency;
   const ctr = pct(n.link_clicks, n.impressions), ctrB = pct(b.link_clicks, b.impressions);
   const cpl = n.leads ? n.spend / n.leads : null, cplB = b.leads ? b.spend / b.leads : null;
@@ -280,9 +273,8 @@ export function KeyMarketing({ period, api = dashboardsApi }: { period: TabPerio
   const best = (ranked(2).length ? ranked(2) : ranked(1)).slice(0, 3);
   const flip = (k: 'leads' | 'ads') => setOpen((x) => (x === k ? null : k));
   return <div className="space-y-3">
-    <span className="dash-std__pick"><Pick label={t('Campaign', 'الحملة')} recentKey="dashboard-ads-campaign" value={campaign ?? ''} onChange={(v) => setCampaign(v || null)} searchPlaceholder={t('Campaign name', 'اسم الحملة')}
-      options={[{ value: '', label: t('All campaigns', 'كل الحملات') }, ...(data.campaign_options ?? []).map((c) => ({ value: c.meta_id, label: `${c.name ?? c.meta_id}${c.status === 'ACTIVE' ? '' : ` (${t('paused', 'متوقفة')})`}` }))]} /></span>
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+    <span className="dash-std__pick"><DashboardChoice label={t('Campaign', 'الحملة')} value={campaign ?? ''} onChange={(v) => setCampaign(v || null)} options={[{ value: '', label: t('All campaigns', 'كل الحملات') }, ...(data.campaign_options ?? []).map((c) => ({ value: c.meta_id, label: `${c.name ?? c.meta_id}${c.status === 'ACTIVE' ? '' : ` (${t('paused', 'متوقفة')})`}` }))]} /></span>
+    <div className="dashboard-metric-grid">
       <Tile label={t('Leads from ads', 'العملاء من الإعلانات')} value={num(n.leads)} change={<Change now={n.leads} before={b.leads} kind="percent" />} sub={t(`${n.new_clients} new`, `${num(n.new_clients)} جدد`)}
         active={open === 'leads'} onOpen={() => flip('leads')} />
       <Tile label={t('Spend', 'الصرف')} value={money(n.spend, cur)} sub={t(`before: ${money(b.spend, cur)}`, `قبلها: ${money(b.spend, cur)}`)} active={open === 'ads'} onOpen={() => flip('ads')} />
@@ -294,11 +286,11 @@ export function KeyMarketing({ period, api = dashboardsApi }: { period: TabPerio
     {open === 'leads' && <Drill api={api} period={period} keys={['leads']} initial="leads" onClose={() => setOpen(null)} />}
     {open === 'ads' && <div className="rounded-xl border border-copper/40 bg-white p-3"><AdsPerAd period={period} api={api} campaign={campaign} /></div>}
     <div className="rounded-xl bg-white border border-sand/50 p-3 space-y-1">
-      <b className="text-sm text-chocolate">{t('Best ads (lowest cost per lead)', 'أفضل الإعلانات (أقل تكلفة لكل عميل)')}</b>
-      {!best.length && <p className="text-xs text-charcoal/50">{t('No ad brought a lead in this period.', 'لم يأتِ عميل من أي إعلان في هذه الفترة.')}</p>}
-      <ol className="space-y-1">{best.map((a, i) => <li key={a.meta_id} className="text-sm flex flex-wrap items-baseline gap-x-2">
+      <b className="text-[16px] text-chocolate">{t('Best ads (lowest cost per lead)', 'أفضل الإعلانات (أقل تكلفة لكل عميل)')}</b>
+      {!best.length && <p className="text-[13px] text-[color:var(--standard-earth)]">{t('No ad brought a lead in this period.', 'لم يأتِ عميل من أي إعلان في هذه الفترة.')}</p>}
+      <ol className="space-y-1">{best.map((a, i) => <li key={a.meta_id} className="text-[16px] flex flex-wrap items-baseline gap-x-2">
         <b className="text-chocolate">{num(i + 1)}.</b><span dir="ltr" className="font-semibold">{a.name ?? a.meta_id}</span>
-        <span className="text-xs text-charcoal/60">{money(a.spend / a.leads, cur)} {t('per lead', 'للعميل')} · {num(a.leads)} {t('leads', 'عملاء')}{a.booked ? ` · ${num(a.booked)} ${t('booked', 'مواعيد')}` : ''}</span>
+        <span className="text-[13px] text-[color:var(--standard-earth)]">{money(a.spend / a.leads, cur)} {t('per lead', 'للعميل')} · {num(a.leads)} {t('leads', 'عملاء')}{a.booked ? ` · ${num(a.booked)} ${t('booked', 'مواعيد')}` : ''}</span>
       </li>)}</ol>
     </div>
   </div>;

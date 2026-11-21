@@ -1,0 +1,62 @@
+/** Synthetic job/checklist responses. No employees, access requests or Legal handoffs leave this preview. */
+import type { CaseTask, Employee, HrApi, HrCase, Row } from '@/lib/hr/api';
+import type { MyAccess } from '@/lib/access/types';
+import { useAccessStore } from '@/lib/access/useAccess';
+import { useAppStore } from '@/stores/appStore';
+import { riyadhToday } from '@/lib/hr/format';
+import { ME, type HrFixtureOptions } from './fixture';
+export function jobsAccess(access: MyAccess, options: HrFixtureOptions): MyAccess {
+  const keys = options.role === 'manager' ? ['hr.jobs.request', 'hr.jobs.approve', 'hr.cases.manage', 'hr.history.view'] : ['hr.jobs.request'];
+  return { ...access, workspaces: access.workspaces.map((workspace) => ({ ...workspace, permissions: options.status === 'no-access' ? {} : { ...workspace.permissions, ...Object.fromEntries(keys.map((key) => [key, 'all' as const])) } })) };
+}
+export function jobsApi(base: HrApi, options: HrFixtureOptions): HrApi {
+  const calls: Array<{ name: string; args: unknown[] }> = [], today = riyadhToday(), manager = options.role === 'manager';
+  const me = { id: ME, name: 'مقترح تجريبي', name_en: 'Sample proposer' }, other = { id: 'sample-other-proposer', name: 'مقترح آخر تجريبي', name_en: 'Other sample proposer' };
+  const people: Employee[] = Array.from({ length: 12 }, (_, index) => ({ id: `job-person-${index}`, employee_number: `E-8${String(index).padStart(2, '0')}`, name: `منضم تجريبي ${index + 1}`, name_ar: `منضم تجريبي ${index + 1}`, name_en: `Sample joiner ${index + 1}`, status: 'joining', employer: null, job_title: null, department: null, email: null, phone: null, manager: null, has_sign_in: false, service_start: null, version: 1, is_me: false }));
+  const staff = people.map((person, index) => ({ id: `sample-staff-${index}`, name: `مسؤول تجريبي ${index + 1}`, name_en: `Sample owner ${index + 1}`, sees_items: index !== 11, email: null, employee_id: person.id }));
+  const projects = [{ id: 'sample-job-project', name: 'مشروع وظائف تجريبي · Sample job project' }];
+  const job = (id: string, status: string, proposer = me): Row => ({ id, number: `HJ-${id}`, title_ar: `وظيفة تجريبية ${id}`, title_en: `Sample job ${id}`, department: 'قسم تجريبي · Sample department', project: projects[0], start_date: today, headcount: 4, filled: 1, joining: 2, budget: '175000.25', justification: 'Sample justification', status, requested_by: proposer, decided_by: status === 'approved' ? other : null, decision_note: status === 'approved' ? 'Sample decision note' : null, version: 3, can: { edit: ['draft', 'rejected'].includes(status), submit: ['draft', 'rejected'].includes(status), decide: status === 'submitted' && manager && proposer.id !== ME, close: status !== 'closed' } });
+  let jobs: Row[] = options.status === 'empty' ? [] : [job('draft', 'draft'), job('submitted', 'submitted', other), job('approved', 'approved'), job('own-submitted', 'submitted')];
+  const task = (id: string, extra: Partial<CaseTask> = {}): CaseTask => ({ id, key: id, title_ar: `بند تجريبي ${id}`, title_en: `Sample item ${id}`, required: false, needs_evidence: false, link: 'none', owner: staff[0]!, due_on: today, status: 'open', done: false, via: '', done_by: null, done_at: null, note: null, mine: false, files: [], handoff: null, version: 1, ...extra });
+  const access = task('access', { required: true, link: 'access', handoff: { id: 'sample-access-handoff', status: 'refused', outcome: null, answer: {}, answered_mode: null, refusal_code: null, reason: null, source_version: 1, closed_at: null, closed_by: null, evidence_by: null, receiver_on: false, can_record_evidence: true, can_withdraw: false } });
+  const makeCase = (id: string, employee = people[0]!): HrCase => ({ id, kind: 'joining', employee, job: jobs.find((row) => row.id === 'approved') ?? null, target_date: today, reason: null, contested: false, note: 'Sample checklist note', status: 'open', tasks: [task('ordinary'), task('evidence', { required: true, needs_evidence: true }), access], open_required: 2, ready: false, version: 7, terms: [{ id: 'sample-terms-2', version: 2, effective_from: today, summary_ar: null, summary_en: null, file_id: 'sample-terms-file', review: { id: 'sample-review', status: 'answered', outcome: 'changes_required', answer: { notes: 'Sample Legal changes', conditions: 'Sample condition' }, answered_mode: null, refusal_code: null, reason: null, receiver_on: true, can_record_evidence: false, can_withdraw: false } }], can: { manage: manager, terms: manager }, PRIVATE_UNUSED_SALARY: 'PRIVATE_PAYROLL_NEVER_RENDER', PRIVATE_UNUSED_BANK: 'PRIVATE_BANK_NEVER_RENDER' });
+  let cases: HrCase[] = options.status === 'empty' ? [] : [makeCase('sample-case')];
+  let firstUpload = options.fail === 'first-upload', lostItem = options.fail === 'lost-item', lostTerms = options.fail === 'lost-terms';
+  let failed = options.status === 'failed', firstSave = options.fail === 'first-save', pendingReadFailure = 0, uploads = 0, catalogFailures = options.fail === 'catalog' ? 2 : 0;
+  const clone = <T,>(value: T): T => structuredClone(value), pause = () => new Promise((resolve) => setTimeout(resolve, 80)), refuse = () => { throw new Error('SIMULATED private job response'); };
+  const record = (name: string, args: unknown[]) => calls.push({ name, args: clone(args) });
+  const read = async <T,>(name: string, args: unknown[], value: () => T) => { record(name, args); if (options.status === 'loading') return new Promise<T>(() => {}); await pause(); if (failed || pendingReadFailure-- > 0) refuse(); return clone(value()); };
+  const change = async <T,>(name: string, args: unknown[], apply: () => T) => { record(name, args); await pause(); if (name === 'upload' && firstUpload) { firstUpload = false; refuse(); } if (options.fail === 'save' || firstSave) { firstSave = false; throw new Error('hr_off: sample refusal before applying'); } const result = apply(); if (name === 'caseAction' && (args[0] === 'task_add' && lostItem || args[0] === 'add_terms' && lostTerms)) { lostItem = false; lostTerms = false; throw new Error('Failed to fetch'); } if (options.fail === 'ack-read') pendingReadFailure = 2; return clone(result); };
+  Object.assign(window, { __hrJobsCalls: calls, hrJobsRecover: () => { failed = false; pendingReadFailure = 0; catalogFailures = 0; }, hrJobsRevoke: () => { const access = useAccessStore.getState().me; if (access) useAccessStore.setState({ me: { ...access, workspaces: access.workspaces.map((workspace) => ({ ...workspace, permissions: {} })) } }); }, hrJobsSwitchActor: () => { useAppStore.setState({ currentUserId: 'sample-other-user', authUid: 'sample-other-user' }); const access = useAccessStore.getState().me; if (access) useAccessStore.setState({ me: { ...access, user_id: 'sample-other-user' } }); } });
+  const patchCase = (id: string, patch: (c: HrCase) => HrCase): HrCase => { cases = cases.map((c) => c.id === id ? patch(c) : c); return cases.find((c) => c.id === id)!; };
+  const patchTask = (id: string, patch: (task: CaseTask) => CaseTask): HrCase => { const c = cases.find((c) => c.tasks.some((task) => task.id === id))!; return patchCase(c.id, (current) => ({ ...current, tasks: current.tasks.map((task) => task.id === id ? { ...patch(task), version: Number(task.version) + 1 } : task), version: current.version + 1 })); };
+  return { ...base,
+    jobs: () => read('jobs', [], () => ({ jobs, can: { request: true, approve: manager } })),
+    people: (filters) => read('people', [filters], () => { if (catalogFailures-- > 0) refuse(); return { people, can: { manage: manager } }; }),
+    places: () => read('places', [], () => { if (catalogFailures-- > 0) refuse(); return { projects, buildings: [] }; }),
+    staff: () => read('staff', [], () => staff),
+    cases: (filters) => read('cases', [filters], () => ({ cases: cases.filter((c) => c.status === filters.status) })),
+    caseGet: (id) => read('caseGet', [id], () => { const result = cases.find((c) => c.id === id); if (!result) throw new Error('not_found: checklist'); return result; }),
+    history: () => read('history', [], () => []),
+    upload: (file, kind) => change('upload', [file.name, kind], () => `sample-upload-${++uploads}`), openFile: async () => {},
+    jobAction: (action, payload) => change('jobAction', [action, payload], () => { let result: Row;
+      if (action === 'save') { const id = String(payload.id || `created-${jobs.length}`), previous = jobs.find((row) => row.id === id); result = { ...(previous ?? job(id, 'draft')), ...payload, id, version: Number(previous?.version ?? 0) + 1, project: projects.find((project) => project.id === payload.project_id) ?? null }; jobs = previous ? jobs.map((row) => row.id === id ? result : row) : [...jobs, result]; }
+      else { const previous = jobs.find((row) => row.id === payload.id)!; result = { ...previous, version: Number(previous.version) + 1, status: action === 'submit' ? 'submitted' : action === 'approve' ? 'approved' : action === 'reject' ? 'rejected' : 'closed', can: { edit: action === 'reject', submit: action === 'reject', decide: action === 'submit' && manager, close: action !== 'close' }, decision_note: payload.note }; jobs = jobs.map((row) => row.id === result.id ? result : row); } return result;
+    }),
+    caseAction: (action, payload) => change('caseAction', [action, payload], () => {
+      if (action === 'open') { const c = makeCase(`sample-case-${cases.length}`, people.find((person) => person.id === payload.employee_id)); cases = [...cases, c]; return c; }
+      if (action === 'task_done') return patchTask(String(payload.task_id), (task) => ({ ...task, done: true, status: 'done', files: payload.file_id ? [...task.files, { id: String(payload.file_id), file_id: String(payload.file_id), name: 'Sample evidence.pdf' }] : task.files }));
+      if (action === 'task_assign') return patchTask(String(payload.task_id), (task) => ({ ...task, owner: staff.find((person) => person.id === payload.owner_user_id) ?? null, due_on: payload.due_on as string | null }));
+      if (action === 'task_not_needed' || action === 'task_reopen') return patchTask(String(payload.task_id), (task) => ({ ...task, status: action === 'task_not_needed' ? 'not_needed' : 'open', done: action === 'task_not_needed', note: String(payload.note) }));
+      return patchCase(String(payload.case_id), (c) => {
+        if (action === 'task_add') return { ...c, version: c.version + 1, tasks: [...c.tasks, task(`added-${c.tasks.length}`, { title_ar: String(payload.title_ar), title_en: String(payload.title_en), required: !!payload.required, needs_evidence: !!payload.evidence })] };
+        if (action === 'add_terms') return { ...c, version: c.version + 1, terms: [{ id: `sample-terms-${c.terms.length + 2}`, version: c.terms[0]!.version + 1, file_id: String(payload.file_id), effective_from: null, summary_ar: null, summary_en: null, review: null }, ...c.terms] };
+        if (action === 'send_terms_review') return { ...c, version: c.version + 1, terms: c.terms.map((term) => term.id === payload.terms_id ? { ...term, review: { id: 'new-review', status: 'open', outcome: null, answer: {}, answered_mode: null, refusal_code: null, reason: null, receiver_on: true, can_record_evidence: false } } : term) };
+        if (action === 'request_access') return { ...c, version: c.version + 1, tasks: c.tasks.map((task) => task.link === 'access' ? { ...task, version: Number(task.version) + 1, handoff: { ...task.handoff!, status: 'open', can_withdraw: true } } : task) };
+        if (action === 'withdraw_request') return { ...c, version: c.version + 1, tasks: c.tasks.map((task) => task.handoff && task.handoff.id === payload.handoff_id ? { ...task, version: Number(task.version) + 1, handoff: { ...task.handoff, status: 'withdrawn', can_withdraw: false } } : task) };
+        return { ...c, version: c.version + 1, status: action === 'cancel' ? 'cancelled' : action === 'complete' ? 'done' : c.status };
+      });
+    }),
+    recordEvidence: (handoff, date, note, file) => change('recordEvidence', [handoff, date, note, file], () => { const c = cases.find((c) => c.tasks.some((task) => task.handoff?.id === handoff))!; patchCase(c.id, (current) => ({ ...current, version: current.version + 1, tasks: current.tasks.map((task) => task.handoff?.id === handoff ? { ...task, done: true, version: Number(task.version) + 1, handoff: { ...task.handoff, status: 'answered', answered_mode: 'manual', evidence_date: date, evidence_note: note, evidence_file_id: file } } : task) })); return { id: handoff }; }),
+  };
+}

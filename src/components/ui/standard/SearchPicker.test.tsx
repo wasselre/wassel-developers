@@ -47,6 +47,19 @@ afterEach(() => {
 });
 
 describe('SearchPicker', () => {
+  it('keeps disabled choices visible but excludes them from pointer and keyboard selection', async () => {
+    const changed = vi.fn(), restricted = [{ value: 'locked', label: 'Cannot see HR items', disabled: true }, { value: 'allowed', label: 'Eligible owner' }];
+    await act(async () => { renderer = create(<SearchPicker label="Owner" options={restricted} value="" noRecent onChange={changed} />); });
+    await openPanel();
+    const rows = renderer!.root.findAllByProps({ role: 'option' });
+    expect(rows[0]!.props.disabled).toBe(true);
+    await chooseOption(0);
+    expect(changed).not.toHaveBeenCalled();
+    await act(async () => { renderer!.root.findByProps({ role: 'combobox' }).props.onKeyDown({ key: 'Home', preventDefault: vi.fn() }); });
+    await act(async () => { renderer!.root.findByProps({ role: 'combobox' }).props.onKeyDown({ key: 'Enter', preventDefault: vi.fn() }); });
+    expect(changed).toHaveBeenCalledWith('allowed', restricted[1]);
+  });
+
   it('never displays an unresolved raw value and accepts valueLabel', () => {
     const id = '9b1c2d3e-0000-4000-8000-00000000abcd';
     const fallback = renderToStaticMarkup(<SearchPicker label="العميل" options={[]} value={id} onChange={() => undefined} recentKey="missing" />);

@@ -27,6 +27,14 @@ import './hrStandard.css';
 
 export type Lang = StandardLanguage;
 
+/** Known business refusals keep their wording; unknown service responses never become HR screen text. */
+export function hrFailureText(reason: unknown, isAr: boolean): string {
+  if (reason instanceof UserFacingError) return reason.message;
+  const raw = reason instanceof Error ? reason.message : String(reason), mapped = hrError(reason, isAr);
+  return mapped !== raw ? mapped : isAr ? 'لم يكتمل الإجراء. بياناتك ما زالت هنا؛ حاول مرة أخرى.' : 'The action did not finish. Your entries are still here; try again.';
+}
+
+
 /** «نص عربي», "English text" in the screen's language. */
 export function useWords(): { lang: Lang; isAr: boolean; t: (ar: string, en: string) => string } {
   const lang = useStandardLanguage();
@@ -83,7 +91,7 @@ export function useHrData<T>(fn: (api: HrApi) => Promise<T>, deps: unknown[]) {
       setFailure(null);
     } catch (error) {
       if (id !== request.current) return;
-      const message = hrError(error, isAr);
+      const message = hrFailureText(error, isAr);
       setFailure((current) => ({ message, code: refusalCode(error), attempt: (current?.attempt ?? 0) + 1 }));
       throw new UserFacingError(message);
     } finally {
@@ -206,7 +214,7 @@ export function HrFileLink({ fileId, name }: { fileId: string; name: string }) {
   );
 }
 
-type UploadKind = 'document' | 'health';
+type UploadKind = 'document' | 'health' | 'terms' | 'pack';
 
 /**
  * P9.2 / P9.3: adds one file and uploads it as a named HR file (restricted, opened by HR's rules), showing its progress;
@@ -225,7 +233,7 @@ export function HrFileAttach({ label, type, onUploaded, disabledReason, hint }: 
       await onUploaded(fileId, file.name);
       setState(null);
     } catch (error) {
-      const message = hrError(error, isAr);
+      const message = hrFailureText(error, isAr);
       setState({ file, fileId, phase: 'link-failed', message, attempt });
       throw new UserFacingError(message);
     }
@@ -236,7 +244,7 @@ export function HrFileAttach({ label, type, onUploaded, disabledReason, hint }: 
     try {
       fileId = await api.upload(file, type);
     } catch (error) {
-      const message = hrError(error, isAr);
+      const message = hrFailureText(error, isAr);
       setState({ file, phase: 'failed', message, attempt });
       throw new UserFacingError(message);
     }
@@ -265,7 +273,7 @@ export function HrFileAttach({ label, type, onUploaded, disabledReason, hint }: 
       )}
       {state?.phase === 'link-failed' && state.fileId && (
         <FailureBanner
-          message={`${t('رُفع', 'Uploaded')} «${state.file.name}» ${t('ولم يُسجَّل بعد', 'but not recorded yet')}: ${state.message ?? ''} ${t('أعد المحاولة لتسجيله دون رفعه مرة أخرى.', 'Try again to record it without uploading it again.')}`}
+          message={`${t('رُفع', 'Uploaded')} «${state.file.name}» ${t('ولم يتأكد تسجيله', 'but recording was not confirmed')}: ${state.message ?? ''} ${t('أعد المحاولة للتحقق من تسجيله دون رفعه مرة أخرى.', 'Try again to check recording without uploading it again.')}`}
           attempt={state.attempt}
           onRetry={() => link(state.file, state.fileId!, state.attempt + 1)}
           onClose={() => setState(null)}
@@ -298,7 +306,7 @@ export function ReasonConfirm({ open, onClose, title, consequence, reasonLabel, 
       setFailure(null);
       onClose();
     } catch (e) {
-      setFailure((current) => ({ message: `${hrError(e, isAr)} ${t('لم يتغير شيء.', 'Nothing changed.')}`, attempt: (current?.attempt ?? 0) + 1 }));
+      setFailure((current) => ({ message: `${hrFailureText(e, isAr)} ${t('لم يتغير شيء.', 'Nothing changed.')}`, attempt: (current?.attempt ?? 0) + 1 }));
     } finally {
       setBusy(false);
     }

@@ -1,177 +1,121 @@
-/**
- * Finance → «الضوابط»: the company's Finance settings (budget basis, VAT rate offered, price tolerance,
- * closed-until date, the accounting export layout, switching Finance off), approval limits per role,
- * cost codes, and the change history. Each part opens by its own key; the database checks them again.
- */
-import { useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
+import { TaskPageBoundary } from '@/components/ui/standard/TaskPageHost';
+/** Finance controls: same permissions, settings, limits, export layout and cost-code calls on the shared design kit. */
+import { useEffect, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
 import { useHas } from '@/lib/access/useAccess';
-import { finRequestKey, type ExportColumn, type ExportLayout, type FinanceSettings } from '@/lib/finance/api';
+import { type ExportColumn, type ExportLayout, type FinanceSettings } from '@/lib/finance/api';
 import { BASIS, EXPORT_FIELDS, HISTORY_ACTION, HISTORY_ENTITY, word } from '@/lib/finance/labels';
-import { money } from '@/lib/finance/money';
-import { Empty, Field, Heading, Loading, Note, Pill, ReasonForm, Refusal, Section, day, nameOf, personName, useAct, useFinApi, useFinLoad, useIsAr, useT } from './parts';
+import { Button } from '@/components/ui/standard/Button';
+import { SelectField } from '@/components/ui/standard/SelectField';
+import { DecimalMoneyField } from '@/components/ui/standard/DecimalMoneyField';
+import { StandardForm, TextField, useStandardForm } from '@/components/ui/standard/Field';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { SideMenu } from '@/components/ui/standard/SideMenu';
+import { TaskPage } from '@/components/ui/standard/TaskPage';
+import type { OverlayProps } from '@/components/ui/standard/Overlay';
+import { UndoBar } from '@/components/ui/standard/UndoBar';
+import { FinanceReceiptFailure,financeRetry,useFinanceReceipt } from './receiptDesign';
+import { StatusChip } from '@/components/ui/standard/Chips';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { LoadingShapes } from '@/components/ui/standard/States';
+import { UserFacingError } from '@/components/ui/standard/UserFacingError';
+import { useScopedDraft } from '@/components/ui/standard/useScopedDraft';
+import { useListState } from '@/components/ui/standard/useListState';
+import { money } from '@/components/ui/standard/format';
+import { dayLine } from './standardFinance';
+import { Heading, Section, personName, useFinApi, useIsAr, useT } from './parts';
+import { CostCodes } from './CostCodes';
+import { FinanceSwitch } from './FinanceSwitch';
+import { AutoSetting } from './AutoSetting';
+import { createFinanceQueue,financeMay, useFinanceAuthorityKey, useFinanceRead } from './designForms';
+import './controlsStandard.css';
+function ReadFailure({read,confirmed=false}:{read:ReturnType<typeof useFinanceRead<unknown>>;confirmed?:boolean}){const t=useT();return read.error?<FailureBanner message={confirmed?t('حُفظ التغيير. تعذّر تحديث التفاصيل؛ إعادة المحاولة تقرؤها من جديد.','The change is saved. Details could not be refreshed; retry reloads them.'):read.error} attempt={read.attempt} onRetry={read.retry} onClose={read.closeError}/>:null;}
 
-function SettingsPanel({ s, onDone }: { s: FinanceSettings; onDone: () => Promise<void> }) {
-  const api = useFinApi(); const t = useT(); const isAr = useIsAr();
-  const [f, setF] = useState({ budget_basis: s.budget_basis, default_vat_rate: s.default_vat_rate, price_tolerance: s.price_tolerance, closed_until: s.closed_until ?? '' });
-  const [switching, setSwitching] = useState(false);
-  const { busy, error, act } = useAct();
+
+/** More than six fields is an in-page task. The short forms keep the shared overlay. */
+function FinanceEditor({page=false,...props}:OverlayProps&{page?:boolean}) {
+ return page?<TaskPage {...props}/>:<Overlay {...props}/>;
+}
+
+function SettingsPanel({ s, onDone }: { s: FinanceSettings; onDone: (saved?:FinanceSettings) => Promise<boolean> }) {
+  const t = useT(), ar = useIsAr(), [editing, setEditing] = useState(false);
+  const allowed = () => s.can.settings && financeMay('finance.settings');
+  const mounted=useRef(true),[saving,setSaving]=useState(0),lastSaved=useRef<FinanceSettings|null>(null),source=useRef(s);
+  if(source.current!==s){source.current=s;lastSaved.current=null;}
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+  const queue=useRef<ReturnType<typeof createFinanceQueue>|null>(null);if(!queue.current)queue.current=createFinanceQueue(()=>mounted.current&&allowed());const serialize=queue.current;
   return <Section title={t('الإعدادات', 'Settings')}>
-    <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => {
-      e.preventDefault();
-      void act(() => api.saveSettings({ budget_basis: f.budget_basis, default_vat_rate: f.default_vat_rate, price_tolerance: f.price_tolerance, closed_until: f.closed_until || null }), onDone);
-    }}>
-      <Field label={t('أساس الميزانية', 'Budget basis')} hint={t('هل تُحسب الضريبة من الميزانية؟ يمكن لكل مشروع أن يختار غيره من صفحة تكاليفه.', 'Does VAT count against the budget? A project can choose otherwise.')}>
-        <select className="form-input w-full text-xs" value={f.budget_basis} onChange={(e) => setF({ ...f, budget_basis: e.target.value as FinanceSettings['budget_basis'] })}>
-          <option value="total">{word(BASIS, 'total', isAr)}</option><option value="before_vat">{word(BASIS, 'before_vat', isAr)}</option></select></Field>
-      <Field label={t('نسبة الضريبة المقترحة %', 'VAT rate offered %')}><input className="form-input w-full text-xs" dir="ltr" inputMode="decimal" value={f.default_vat_rate} onChange={(e) => setF({ ...f, default_vat_rate: e.target.value })} /></Field>
-      <Field label={t('هامش السعر المقبول (ر.س لكل وحدة)', 'Price tolerance (SAR per unit)')} hint={t('فرق سعر الوحدة عن الأمر الذي لا يوقف الفاتورة.', 'How far a unit price may exceed the order before the bill holds.')}>
-        <input className="form-input w-full text-xs" dir="ltr" inputMode="decimal" value={f.price_tolerance} onChange={(e) => setF({ ...f, price_tolerance: e.target.value })} /></Field>
-      <Field label={t('الفترة مقفلة حتى', 'Closed until')} hint={t('الترحيل بتاريخ قبله يُعلَّم ولا يُغيَّر تاريخه.', 'A posting dated before it is flagged; its date is never moved.')}>
-        <input type="date" className="form-input w-full text-xs" value={f.closed_until} onChange={(e) => setF({ ...f, closed_until: e.target.value })} /></Field>
-      <div className="sm:col-span-2"><button type="submit" className="app-button" disabled={busy || !s.can.settings}>{t('حفظ الإعدادات', 'Save settings')}</button></div>
-    </form>
-    <Refusal text={error} />
-    <div className="flex flex-wrap items-center gap-2 border-t border-[#e3ccb855] pt-2 text-xs">
-      <Pill tone={s.enabled ? 'good' : 'bad'} text={s.enabled ? t('المالية تعمل', 'Finance is on') : t('المالية متوقفة', 'Finance is off')} />
-      <span className="text-charcoal/70">{t('عند الإيقاف تُسجّل الجهات المرسِلة موافقات المالية خارج التطبيق مع تاريخها.', 'While off, the sending workspaces record Finance\'s approvals from outside the app, with their date.')}</span>
-      {s.can.settings && (s.enabled
-        ? <button type="button" className="app-secondary" onClick={() => setSwitching(true)}>{t('إيقاف المالية', 'Switch Finance off')}</button>
-        : <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.switchFinance(true, null), onDone)}>{t('تشغيل المالية', 'Switch Finance on')}</button>)}
-    </div>
-    {switching && <ReasonForm label={t('سبب الإيقاف', 'Why it is switched off')} action={t('إيقاف', 'Switch off')} onClose={() => setSwitching(false)}
-      onSubmit={async (r) => { await api.switchFinance(false, r); setSwitching(false); await onDone(); }} />}
+    <dl className="finance-control-facts"><dt>{t('أساس الميزانية', 'Budget basis')}</dt><dd>{word(BASIS, s.budget_basis, ar)}</dd><dt>{t('نسبة الضريبة المقترحة %', 'VAT rate offered %')}</dt><dd><bdi dir="ltr">{s.default_vat_rate}%</bdi></dd><dt>{t('هامش السعر المقبول (ر.س لكل وحدة)', 'Price tolerance (SAR per unit)')}</dt><dd>{money(Number(s.price_tolerance), ar ? 'ar' : 'en')}</dd><dt>{t('الفترة مقفلة حتى', 'Closed until')}</dt><dd>{s.closed_until ? dayLine(s.closed_until, ar ? 'ar' : 'en') : '—'}</dd></dl>
+    <Button tone="main" disabled={!allowed()} onClick={() => setEditing(true)}>{t('تعديل الإعدادات', 'Edit settings')}</Button>
+    <FinanceSwitch settings={s} onDone={onDone}/>
+    <TaskPage open={editing} title={t('تعديل الإعدادات','Edit settings')} closeBlocked={saving>0} onClose={()=>{if(!saving){setEditing(false);void onDone(lastSaved.current??undefined);}}} primary={{label:t('إغلاق الإعدادات','Close settings'),busy:saving>0,onClick:()=>{if(!saving){setEditing(false);void onDone(lastSaved.current??undefined);}}}}>
+      <p>{t('تُحفظ الاختيارات فور اختيارها والأرقام عند مغادرة الحقل. الإدخالات المستعادة تنتظر تعديلك أو حفظها.','Choices save when selected and numbers when you leave the field. Recovered entries wait for your edit or save.')}</p>
+      <div className="finance-controls-form finance-controls-auto-grid">{(['budget_basis','default_vat_rate','price_tolerance','closed_until'] as const).map(setting=><AutoSetting key={setting} setting={setting} s={s} serialize={serialize} onSaved={result=>{lastSaved.current=result;}} onPending={delta=>{if(mounted.current)setSaving(count=>count+delta);}}/>)}</div>
+    </TaskPage>
+  </Section>;
+}
+function LimitsPanel({ s, onDone }: { s: FinanceSettings; onDone: (saved?:FinanceSettings) => Promise<boolean> }) {
+  const api = useFinApi(), t = useT(), ar = useIsAr(), [editing, setEditing] = useState(false), form = useStandardForm(), approvers = s.roles.filter((role) => role.approves);
+  const allowed = () => s.can.limits && financeMay('finance.limits.manage'),intent=useRef<Record<string,string>>({}),[observed,setObserved]=useState<FinanceSettings|null>(null);
+  const command=useFinanceReceipt<FinanceSettings>(allowed,async result=>{clear(intent.current);setObserved(null);setEditing(false);await onDone(result);});
+  const initial = Object.fromEntries(approvers.map((role) => [role.key, s.approval_limits[role.key] ?? '']));
+  const [value, setValue, clear, flush] = useScopedDraft('finance-controls-limits', initial, { ready: editing, canEdit: allowed(), version: JSON.stringify(initial), authorize: allowed, clean: (raw) => Object.fromEntries(approvers.map((role) => [role.key, raw && typeof raw === 'object' && typeof (raw as Record<string, unknown>)[role.key] === 'string' ? (raw as Record<string, string>)[role.key]! : initial[role.key]!])) });
+  const values=(record:Record<string,string>)=>Object.fromEntries(Object.entries(record).filter(([,amount])=>amount.trim()!=='').sort(([a],[b])=>a.localeCompare(b)).map(([key,amount])=>[key,amount.trim().replace(/^0+(?=\d)/,'').replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'')]));
+  const save=async()=>{if(!allowed()||!form.check())return false;flush();const patch=Object.fromEntries(Object.entries(value).filter(([,amount])=>amount.trim()!==''));intent.current=value;return command.run(()=>api.saveSettings({approval_limits:patch}),async()=>{const result=await api.settings();setObserved(result);if(JSON.stringify(values(result.approval_limits))!==JSON.stringify(values(patch)))throw new UserFacingError(t('الحدود المسجلة مختلفة. مسودتك ما زالت هنا؛ راجع القيم الحالية.','The saved limits differ. Your draft is still here; review the current values.'));return result;});};
+  const editor = <FinanceEditor page={approvers.length>6} open={editing} title={t('حدود اعتماد الفواتير', 'Bill approval limits')} closeBlocked={command.busy} onClose={() => { if (!command.busy) { flush(); setEditing(false); } }} primary={{ label: t('حفظ الحدود', 'Save limits'), busy: command.busy, disabledReason:command.uncertain?t('تحقق من نتيجة الحفظ السابق أولاً.','Check the previous save first.'): allowed() ? undefined : t('تحتاج صلاحية إدارة حدود الاعتماد.', 'Approval limits permission is required.'), onClick: async () => { await save(); } }} secondary={{ label: t('إغلاق', 'Close'),initialFocus:true,disabledReason:command.busy?t('انتظر اكتمال الحفظ.','Wait for saving to finish.'):undefined,onClick: () => { if (!command.busy) { flush(); setEditing(false); } } }}>
+      <StandardForm form={form} className="finance-controls-form finance-controls-form--pairs" onSubmit={() => { void save(); }}><FinanceReceiptFailure command={command} retry={()=>financeRetry(save)}/><p>{t('تتغير صلاحية اعتماد الفواتير بهذه الحدود، على الإجمالي شاملاً الضريبة. الفراغ يجعل الدور بلا حد؛ 0 حد بقيمة صفر ريال.','These limits change bill approval authority on the total including VAT. Blank gives the role no limit; 0 is a zero-riyal limit.')}</p>{approvers.map((role) => <DecimalMoneyField key={role.key} label={ar ? role.name_ar : role.name_en} value={value[role.key] ?? ''} disabled={command.busy || command.uncertain || !allowed()} onChange={(amount) => setValue((old) => ({ ...old, [role.key]: amount }))} validate={amount=>!amount.trim()||/^\d+(\.\d{1,2})?$/.test(amount)?undefined:t('أدخل حداً غير سالب، بمنزلتين عشريتين كحد أقصى.','Enter a nonnegative limit with at most two decimal places.')} />)}{command.uncertain&&observed&&<><h2>{t('الحدود المسجلة الآن','Currently saved limits')}</h2><dl className="finance-control-facts">{observed.roles.filter(role=>role.approves).map(role=><div key={role.key}><dt>{ar?role.name_ar:role.name_en}</dt><dd>{observed.approval_limits[role.key]!==undefined?money(Number(observed.approval_limits[role.key]),ar?'ar':'en'):t('بلا حد','No limit')}</dd></div>)}</dl><Button tone="secondary" onClick={()=>{command.reviewed();clear(value,Object.fromEntries(approvers.map(role=>[role.key,observed.approval_limits[role.key]??''])));setEditing(false);void onDone(observed);}}>{t('استخدام الحدود المسجلة','Use the saved limits')}</Button></>}</StandardForm>
+    </FinanceEditor>;
+  if(editing&&approvers.length>6)return editor;
+  return <Section title={t('حدود اعتماد الفواتير', 'Bill approval limits')}><p>{t('الحد على إجمالي الفاتورة شاملاً الضريبة. اتركه فارغاً لدور بلا حد.', 'The limit is on the bill\'s total including VAT. Leave it empty for a role with no limit.')}</p>
+    {!approvers.length ? <p>{t('لا أدوار تعتمد الفواتير.', 'No roles approve bills.')}</p> : <><dl className="finance-control-facts">{approvers.map((role) => <div key={role.key}><dt>{ar ? role.name_ar : role.name_en}</dt><dd>{s.approval_limits[role.key] ? money(Number(s.approval_limits[role.key]), ar ? 'ar' : 'en') : t('بلا حد', 'No limit')}</dd></div>)}</dl><Button tone="main" disabled={!allowed()} result={command.saved ? 'saved' : undefined} onClick={() => setEditing(true)}>{t('تعديل الحدود', 'Edit limits')}</Button></>}
+
+    {editor}
+  </Section>;
+}
+function LayoutPanel({ s, onDone }: { s: FinanceSettings; onDone: (saved?:FinanceSettings) => Promise<boolean> }) {
+  const api = useFinApi(), t = useT(), ar = useIsAr(), [editing, setEditing] = useState(false), form = useStandardForm(), allowed = () => s.can.settings && financeMay('finance.settings'), intent=useRef(s.export_layout),baseline=useRef(s.export_layout),[observed,setObserved]=useState<ExportLayout|null>(null),[removed,setRemoved]=useState<{column:ExportColumn;index:number;version:number}|null>(null),pendingRemoval=useRef<{column:ExportColumn;index:number}|null>(null),userEdited=useRef(false);
+  const command=useFinanceReceipt<FinanceSettings>(allowed,result=>{const next=result.export_layout;lastSaved.current=result;baseline.current=next;clear(intent.current,next);setObserved(null);if(pendingRemoval.current)setRemoved({...pendingRemoval.current,version:next.version});pendingRemoval.current=null;userEdited.current=false;});
+  const lastSaved=useRef<FinanceSettings|null>(null),source=useRef(s);if(source.current!==s){source.current=s;lastSaved.current=null;}
+  const initial = s.export_layout;
+  const [layout, setLayout, clear, flush] = useScopedDraft('finance-controls-export-layout', initial, { ready: editing, canEdit: allowed(), version: JSON.stringify(initial), authorize: allowed, clean: (raw) => { const candidate = raw as ExportLayout; return candidate && ['csv','xlsx'].includes(candidate.file_type) && ['YYYY-MM-DD','DD/MM/YYYY','MM/DD/YYYY','DD-MM-YYYY'].includes(candidate.date_format) && typeof candidate.delimiter === 'string' && Array.isArray(candidate.columns) && candidate.columns.length > 0 && candidate.columns.every((column) => Object.prototype.hasOwnProperty.call(EXPORT_FIELDS, column.key) && typeof column.header === 'string') ? { version: initial.version, file_type: candidate.file_type, delimiter: candidate.delimiter, date_format: candidate.date_format, columns: candidate.columns.map((column) => ({ key: column.key, header: column.header })) } : initial; } });
+  const cols = layout.columns, unused = Object.keys(EXPORT_FIELDS).filter((key) => !cols.some((column) => column.key === key));
+  const shape=(value:ExportLayout)=>({file_type:value.file_type,delimiter:value.delimiter,date_format:value.date_format,columns:value.columns.map(column=>({...column,header:column.header.trim()}))});
+  const same=(left:ExportLayout,right:ExportLayout)=>JSON.stringify(shape(left))===JSON.stringify(shape(right));
+  const valid=(value:ExportLayout)=>value.columns.length>0&&value.columns.length<=40&&value.columns.every(column=>column.header.trim().length>0&&column.header.trim().length<=80);
+  const save=async(candidate=layout,automatic=false)=>{if(command.busy||!allowed()||!valid(candidate)||automatic&&(!userEdited.current||command.error))return false;if(!command.uncertain&&!command.error&&same(candidate,baseline.current))return true;flush();intent.current=candidate;return command.run(()=>api.saveSettings({export_layout:shape(candidate)}),async()=>{const result=await api.settings();setObserved(result.export_layout);if(!same(result.export_layout,intent.current))throw new UserFacingError(t('التنسيق المسجل مختلف. مسودتك ما زالت هنا؛ راجع التنسيق الحالي.','The saved layout is different. Your draft is still here; review the current layout.'));return result;});};
+  const commit=(next:ExportLayout,removal:{column:ExportColumn;index:number}|null=null)=>{if(command.busy||command.uncertain||!allowed())return;setRemoved(null);userEdited.current=true;pendingRemoval.current=removal;setLayout(next);void save(next,true);};
+  const setCols=(columns:ExportColumn[],saveNow=false)=>{const next={...layout,columns};if(saveNow)commit(next);else {userEdited.current=true;setLayout(next);}};
+  const move=(index:number,offset:number)=>{const columns=[...cols],[column]=columns.splice(index,1);columns.splice(index+offset,0,column!);setCols(columns,true);};
+  const close=()=>{if(!command.busy){flush();setRemoved(null);setEditing(false);void onDone(lastSaved.current??undefined);}};
+  const editor = <FinanceEditor page open={editing} title={t('تنسيق ملف التصدير','Export file layout')} closeBlocked={command.busy} onClose={close} primary={{label:t('إغلاق التنسيق','Close layout'),busy:command.busy,onClick:close}}>
+      <StandardForm form={form} className="finance-controls-form" onSubmit={() => { void save(); }}><FinanceReceiptFailure command={command} retry={()=>financeRetry(()=>save())}/><p>{t('تُحفظ الاختيارات فور اختيارها والعناوين عند مغادرة الحقل. كل حفظ نسخة جديدة؛ تبقى الملفات السابقة بتنسيقها.','Choices save when selected and headers when you leave the field. Each save creates a version; earlier files keep their layout.')}</p><SelectField label={t('نوع الملف', 'File type')} value={layout.file_type} disabled={command.busy || command.uncertain || !allowed()} options={[{ value:'csv',label:'CSV' },{ value:'xlsx',label:'Excel (XLSX)' }]} onChange={file_type=>commit({...layout,file_type:file_type as ExportLayout['file_type']})} />
+        <SelectField label={t('صيغة التاريخ', 'Date format')} value={layout.date_format} disabled={command.busy || command.uncertain || !allowed()} options={['YYYY-MM-DD','DD/MM/YYYY','MM/DD/YYYY','DD-MM-YYYY'].map((value) => ({value,label:value}))} onChange={date_format=>commit({...layout,date_format:date_format as ExportLayout['date_format']})} />
+        {layout.file_type === 'csv' && <SelectField label={t('الفاصل', 'Delimiter')} value={layout.delimiter} disabled={command.busy || command.uncertain || !allowed()} options={[{ value:',',label:',' },{ value:';',label:';' },{ value:'\t',label:t('مسافة جدولة','Tab') }]} onChange={delimiter=>commit({...layout,delimiter})} />}
+        <ol className="finance-control-columns">{cols.map((column,index) => <li key={column.key + index}><TextField label={`${word(EXPORT_FIELDS,column.key,ar)} · ${t('عنوان العمود','Column header')}`} dir="ltr" value={column.header} maxLength={80} disabled={command.busy || command.uncertain || !allowed()} onChange={header=>setCols(cols.map((item,i)=>i===index?{...item,header}:item))} onBlur={()=>{void save(layout,true);}} validate={header=>header.trim()?undefined:t('اكتب عنوان العمود.','Enter the column header.')} /><div className="finance-control-actions"><Button tone="secondary" aria-label={`${t('أعلى','Up')} · ${word(EXPORT_FIELDS,column.key,ar)}`} icon={<ArrowUp />} disabled={command.busy || command.uncertain || !allowed() || index === 0} onClick={() => move(index,-1)}>{t('أعلى','Up')}</Button><Button tone="secondary" aria-label={`${t('أسفل','Down')} · ${word(EXPORT_FIELDS,column.key,ar)}`} icon={<ArrowDown />} disabled={command.busy || command.uncertain || !allowed() || index === cols.length-1} onClick={() => move(index,1)}>{t('أسفل','Down')}</Button><Button tone="quiet" aria-label={`${t('حذف','Remove')} · ${word(EXPORT_FIELDS,column.key,ar)}`} icon={<Trash2 />} disabled={command.busy || command.uncertain || !allowed() || cols.length<=1} onClick={()=>commit({...layout,columns:cols.filter((_,i)=>i!==index)},{column,index})}>{t('حذف','Remove')}</Button></div></li>)}</ol>
+        {unused.length>0 && <SelectField label={t('إضافة عمود','Add a column')} value="" disabled={command.busy || command.uncertain || !allowed()} options={[{value:'',label:t('اختر','Choose')},...unused.map((value) => ({value,label:word(EXPORT_FIELDS,value,ar)}))]} onChange={(key) => { if(key) setCols([...cols,{key,header:EXPORT_FIELDS[key]![1]}],true); }} />}
+        
+        <Button tone="quiet" busy={command.busy} result={command.saved?'saved':undefined} disabledReason={command.uncertain?t('تحقق من النتيجة أولاً.','Check the result first.'):!valid(layout)?t('أكمل عناوين الأعمدة أولاً.','Complete the column headers first.'):undefined} onClick={async()=>{await save();}}>{t('حفظ التنسيق','Save the layout')}</Button>
+        {command.uncertain&&observed&&<><p>{t('النسخة المسجلة الآن','Currently saved version')}: {observed.version} · {observed.columns.map(column=>column.header).join(' · ')}</p><Button tone="secondary" onClick={()=>{command.reviewed();baseline.current=observed;clear(layout,observed);setObserved(null);}}>{t('استخدام التنسيق المسجل','Use the saved layout')}</Button></>}
+      </StandardForm>
+      {removed&&<UndoBar key={removed.version} message={t('أُزيل العمود من التنسيق.','The column was removed from the layout.')} onExpire={()=>setRemoved(null)} onUndo={async()=>{if(command.busy||command.uncertain||!allowed())throw new UserFacingError(t('انتظر اكتمال الحفظ.','Wait for saving to finish.'));const latest=await api.settings();if(latest.export_layout.version!==removed.version)throw new UserFacingError(t('تغيّر التنسيق؛ راجع أحدث نسخة قبل التراجع.','The layout changed; review the latest version before undoing.'));const columns=[...latest.export_layout.columns];columns.splice(Math.min(removed.index,columns.length),0,removed.column);pendingRemoval.current=null;if(!await save({...latest.export_layout,columns}))throw new UserFacingError(t('لم يتأكد التراجع؛ راجع التنسيق.','Undo is not confirmed; review the layout.'));setRemoved(null);}}/>}
+    </FinanceEditor>;
+  if(editing)return editor;
+  return <Section title={t('تنسيق ملف التصدير', 'Export file layout')} actions={<StatusChip>v{s.export_layout.version}</StatusChip>}>
+    <p>{t('يطابق ملف الاستيراد في نظامك المحاسبي: الأعمدة وعناوينها وترتيبها ونوع الملف وصيغة التاريخ. كل تغيير نسخة جديدة، وتبقى الدفعات السابقة بتنسيقها.', 'It matches your accounting system\'s import file: the columns, their headers and order, the file type and the date format. Each change is a new version; earlier batches keep theirs.')}</p>
+    <p><bdi dir="ltr">{s.export_layout.file_type.toUpperCase()} · {s.export_layout.date_format}</bdi> · {s.export_layout.columns.length} {t('أعمدة', 'columns')}</p>
+    <Button tone="main" disabled={!allowed()} result={command.saved ? 'saved' : undefined} onClick={() => setEditing(true)}>{t('تعديل التنسيق', 'Edit layout')}</Button>
+
   </Section>;
 }
 
-function LimitsPanel({ s, onDone }: { s: FinanceSettings; onDone: () => Promise<void> }) {
-  const api = useFinApi(); const t = useT(); const isAr = useIsAr();
-  const approvers = s.roles.filter((r) => r.approves);
-  const [lim, setLim] = useState<Record<string, string>>(() => Object.fromEntries(approvers.map((r) => [r.key, s.approval_limits[r.key] ?? ''])));
-  const { busy, error, act } = useAct();
-  return <Section title={t('حدود اعتماد الفواتير', 'Bill approval limits')}>
-    <p className="text-xs text-charcoal/70">{t('الحد على إجمالي الفاتورة شاملاً الضريبة. اتركه فارغاً لدور بلا حد.', 'The limit is on the bill\'s total including VAT. Leave it empty for a role with no limit.')}</p>
-    {approvers.length === 0 ? <Empty text={t('لا أدوار تعتمد الفواتير.', 'No roles approve bills.')} /> : <form className="space-y-2" onSubmit={(e) => {
-      e.preventDefault();
-      void act(() => api.saveSettings({ approval_limits: Object.fromEntries(Object.entries(lim).filter(([, v]) => v.trim() !== '')) }), onDone);
-    }}>
-      {approvers.map((r) => <div key={r.key} className="flex flex-wrap items-end gap-2">
-        <Field label={isAr ? r.name_ar : r.name_en} hint={s.approval_limits[r.key] ? `${t('الآن', 'Now')}: ${money(s.approval_limits[r.key], isAr)}` : t('الآن: بلا حد', 'Now: no limit')}>
-          <input className="form-input w-44 text-xs" dir="ltr" inputMode="decimal" value={lim[r.key] ?? ''} disabled={!s.can.limits} onChange={(e) => setLim({ ...lim, [r.key]: e.target.value })} /></Field>
-      </div>)}
-      {s.can.limits && <button type="submit" className="app-button" disabled={busy}>{t('حفظ الحدود', 'Save limits')}</button>}
-    </form>}
-    <Refusal text={error} />
-  </Section>;
-}
-
-function LayoutPanel({ s, onDone }: { s: FinanceSettings; onDone: () => Promise<void> }) {
-  const api = useFinApi(); const t = useT(); const isAr = useIsAr();
-  const [layout, setLayout] = useState<ExportLayout>(s.export_layout);
-  useEffect(() => setLayout(s.export_layout), [s.export_layout]);
-  const { busy, error, act } = useAct();
-  const cols = layout.columns;
-  const setCols = (c: ExportColumn[]) => setLayout({ ...layout, columns: c });
-  const move = (i: number, d: number) => { const c = [...cols]; const [x] = c.splice(i, 1); c.splice(i + d, 0, x!); setCols(c); };
-  const unused = Object.keys(EXPORT_FIELDS).filter((k) => !cols.some((c) => c.key === k));
-  return <Section title={t('تنسيق ملف التصدير', 'Export file layout')} actions={<Pill text={`v${s.export_layout.version}`} />}>
-    <p className="text-xs text-charcoal/70">{t('يطابق ملف الاستيراد في نظامك المحاسبي: الأعمدة وعناوينها وترتيبها ونوع الملف وصيغة التاريخ. كل تغيير نسخة جديدة، وتبقى الدفعات السابقة بتنسيقها.', 'It matches your accounting system\'s import file: the columns, their headers and order, the file type and the date format. Each change is a new version; earlier batches keep theirs.')}</p>
-    <form className="space-y-2" onSubmit={(e) => {
-      e.preventDefault();
-      void act(() => api.saveSettings({ export_layout: { file_type: layout.file_type, delimiter: layout.delimiter, date_format: layout.date_format, columns: layout.columns } }), onDone);
-    }}>
-      <div className="grid gap-2 sm:grid-cols-3">
-        <Field label={t('نوع الملف', 'File type')}><select className="form-input w-full text-xs" value={layout.file_type} onChange={(e) => setLayout({ ...layout, file_type: e.target.value as ExportLayout['file_type'] })}>
-          <option value="csv">CSV</option><option value="xlsx">Excel (XLSX)</option></select></Field>
-        <Field label={t('صيغة التاريخ', 'Date format')}><select className="form-input w-full text-xs" value={layout.date_format} onChange={(e) => setLayout({ ...layout, date_format: e.target.value as ExportLayout['date_format'] })}>
-          {(['YYYY-MM-DD', 'DD/MM/YYYY', 'MM/DD/YYYY', 'DD-MM-YYYY'] as const).map((d) => <option key={d} value={d}>{d}</option>)}</select></Field>
-        {layout.file_type === 'csv' && <Field label={t('الفاصل', 'Delimiter')}><select className="form-input w-full text-xs" value={layout.delimiter} onChange={(e) => setLayout({ ...layout, delimiter: e.target.value })}>
-          <option value=",">,</option><option value=";">;</option><option value={'\t'}>{t('مسافة جدولة', 'Tab')}</option></select></Field>}
-      </div>
-      <ul className="space-y-1">{cols.map((c, i) => <li key={c.key + i} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2 text-xs">
-        <span className="truncate">{word(EXPORT_FIELDS, c.key, isAr)}</span>
-        <input className="form-input w-full text-xs" dir="ltr" value={c.header} maxLength={80} aria-label={t('عنوان العمود', 'Column header')}
-          onChange={(e) => setCols(cols.map((x, j) => (j === i ? { ...x, header: e.target.value } : x)))} />
-        <span className="flex gap-1">
-          <button type="button" className="app-secondary" disabled={i === 0} aria-label={t('أعلى', 'Up')} onClick={() => move(i, -1)}><ArrowUp size={12} /></button>
-          <button type="button" className="app-secondary" disabled={i === cols.length - 1} aria-label={t('أسفل', 'Down')} onClick={() => move(i, 1)}><ArrowDown size={12} /></button>
-          <button type="button" className="app-secondary" disabled={cols.length <= 1} aria-label={t('حذف', 'Remove')} onClick={() => setCols(cols.filter((_, j) => j !== i))}><Trash2 size={12} /></button>
-        </span>
-      </li>)}</ul>
-      {unused.length > 0 && <Field label={t('إضافة عمود', 'Add a column')}><select className="form-input w-64 max-w-full text-xs" value="" onChange={(e) => e.target.value && setCols([...cols, { key: e.target.value, header: EXPORT_FIELDS[e.target.value]![1] }])}>
-        <option value="">{t('اختر', 'Choose')}</option>{unused.map((k) => <option key={k} value={k}>{word(EXPORT_FIELDS, k, isAr)}</option>)}</select></Field>}
-      {s.can.settings && <button type="submit" className="app-button" disabled={busy}>{t('حفظ التنسيق', 'Save the layout')}</button>}
-    </form>
-    <Refusal text={error} />
-  </Section>;
-}
-
-function CodesPanel() {
-  const api = useFinApi(); const t = useT(); const isAr = useIsAr();
-  const { data, error, reload } = useFinLoad((a) => a.costCodes(true), []);
-  const [f, setF] = useState({ code: '', name_ar: '', name_en: '' });
-  const [key, setKey] = useState(() => finRequestKey('code'));
-  const [retiring, setRetiring] = useState<string | null>(null);
-  const { busy, error: actError, act } = useAct();
-  if (error) return <Refusal text={error} />;
-  if (!data) return <Loading />;
-  return <Section title={t('بنود التكلفة', 'Cost codes')}>
-    {data.can.manage && <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => {
-      e.preventDefault();
-      void act(() => api.saveCostCode(null, null, f, key), async () => { setF({ code: '', name_ar: '', name_en: '' }); setKey(finRequestKey('code')); await reload(); });
-    }}>
-      <Field label={t('الرمز', 'Code')}><input className="form-input w-28 text-xs" dir="ltr" value={f.code} maxLength={30} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} required /></Field>
-      <Field label={t('الاسم بالعربية', 'Arabic name')}><input className="form-input w-44 text-xs" value={f.name_ar} onChange={(e) => setF({ ...f, name_ar: e.target.value })} /></Field>
-      <Field label={t('الاسم بالإنجليزية', 'English name')}><input className="form-input w-44 text-xs" value={f.name_en} onChange={(e) => setF({ ...f, name_en: e.target.value })} /></Field>
-      <button type="submit" className="app-button" disabled={busy}><Plus size={14} />{t('إضافة', 'Add')}</button>
-    </form>}
-    <p className="text-[11px] text-charcoal/60">{t('لا تُحذف البنود؛ تُوقف مع السبب.', 'Codes are never deleted, only retired with a reason.')}</p>
-    <ul className="space-y-1">{data.codes.map((c) => <li key={c.id} className="flex flex-wrap items-center gap-2 text-xs">
-      <strong dir="ltr">{c.code}</strong><span>{nameOf(c, isAr)}</span>{c.status === 'retired' && <Pill text={t('موقوف', 'Retired')} />}
-      {c.retire_reason && <span className="text-charcoal/60">{c.retire_reason}</span>}
-      {data.can.manage && (c.status === 'active'
-        ? <button type="button" className="app-secondary" onClick={() => setRetiring(c.id)}>{t('إيقاف', 'Retire')}</button>
-        : <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.saveCostCode(c.id, c.version ?? 1, { status: 'active' }), reload)}>{t('إعادة تفعيل', 'Make active')}</button>)}
-      {retiring === c.id && <ReasonForm label={t('سبب الإيقاف', 'Why it is retired')} action={t('إيقاف', 'Retire')} onClose={() => setRetiring(null)}
-        onSubmit={async (r) => { await api.saveCostCode(c.id, c.version ?? 1, { status: 'retired', retire_reason: r }); setRetiring(null); await reload(); }} />}
-    </li>)}</ul>
-    <Refusal text={actError} />
-  </Section>;
-}
-
-function HistoryPanel() {
-  const t = useT(); const isAr = useIsAr();
-  const { data, error } = useFinLoad((a) => a.history(null, null), []);
-  if (error) return <Refusal text={error} />;
-  if (!data) return <Loading />;
-  return <Section title={t('سجل التغييرات', 'Change history')}>
-    {data.length === 0 ? <Empty text={t('لا تغييرات بعد.', 'No changes yet.')} /> : <ul className="space-y-0.5 text-xs">{data.map((h, i) => <li key={i} className="flex flex-wrap gap-2">
-      <span className="text-charcoal/60">{day(h.at, isAr)}</span><span>{word(HISTORY_ENTITY, h.entity, isAr)}</span><strong>{word(HISTORY_ACTION, h.action, isAr)}</strong>
-      <span>{personName(h.by, isAr)}</span>{h.reason && <span className="text-charcoal/70">· {h.reason}</span>}
-    </li>)}</ul>}
-  </Section>;
-}
-
-export default function ControlsPage() {
-  const t = useT();
-  const canSettings = useHas('finance', 'finance.settings');
-  const canLimits = useHas('finance', 'finance.limits.manage');
-  const canCodes = useHas('finance', 'finance.cost_codes.manage');
-  const canHistory = useHas('finance', 'finance.history.view');
-  const { data, error, loading, reload } = useFinLoad((a) => (canSettings || canLimits ? a.settings() : Promise.resolve(null)), [canSettings, canLimits]);
-  return <section className="space-y-4" aria-label={t('الضوابط', 'Controls')}>
-    <Heading eyebrow={t('المالية', 'FINANCE')} title={t('الضوابط', 'Controls')}
-      text={t('إعدادات المالية وحدود الاعتماد وبنود التكلفة وتنسيق التصدير وسجل التغييرات.', 'Finance settings, approval limits, cost codes, the export layout and the change history.')}
-      onReload={() => void reload()} loading={loading} />
-    <Refusal text={error} />
-    {(canSettings || canLimits) && !data && !error && <Loading />}
-    {data && <div className="grid gap-3 lg:grid-cols-2">
-      {canSettings && <SettingsPanel s={data} onDone={reload} />}
-      {canLimits && <LimitsPanel s={data} onDone={reload} />}
-      {canSettings && <div className="lg:col-span-2"><LayoutPanel s={data} onDone={reload} /></div>}
-    </div>}
-    {canSettings && data && (data.export_layout?.version ?? 1) <= 1 && <Note>{t('ينتظر التنسيق نموذج ملف الاستيراد من نظامكم المحاسبي؛ التنسيق الافتراضي ملف CSV بأعمدة شائعة.', 'The layout waits for a sample import file from your accounting system; the default is a CSV with common columns.')}</Note>}
-    {canCodes && <CodesPanel />}
-    {canHistory && <HistoryPanel />}
-  </section>;
+function HistoryPanel(){const t=useT(),ar=useIsAr(),read=useFinanceRead((api)=>api.history(null,null),'controls-history',financeMay('finance.history.view'));return <Section title={t('سجل التغييرات','Change history')}><ReadFailure read={read}/>{read.loading&&!read.data&&<LoadingShapes variant="cards"/>}{read.data?.length===0?<p>{t('لا تغييرات بعد.','No changes yet.')}</p>:<ul className="finance-control-history">{read.data?.map((entry,index)=><li key={index}><span>{dayLine(entry.at,ar?'ar':'en')}</span><span>{word(HISTORY_ENTITY,entry.entity,ar)}</span><strong>{word(HISTORY_ACTION,entry.action,ar)}</strong><span>{personName(entry.by,ar)}</span>{entry.reason&&<p>{entry.reason}</p>}</li>)}</ul>}</Section>;}
+export default function ControlsPage(){const actor=useFinanceAuthorityKey();return <TaskPageBoundary><ControlsForActor key={actor}/></TaskPageBoundary>;}
+function ControlsForActor(){
+ const t=useT(),settings=useHas('finance','finance.settings')&&financeMay('finance.settings'),limits=useHas('finance','finance.limits.manage')&&financeMay('finance.limits.manage'),codes=useHas('finance','finance.cost_codes.manage')&&financeMay('finance.cost_codes.manage'),history=useHas('finance','finance.history.view')&&financeMay('finance.history.view');
+ const read=useFinanceRead((api)=>api.settings(),'controls-settings',settings||limits),view=useListState('finance-controls-view',{view:'settings'});
+ const [ack,setAck]=useState<{source:FinanceSettings|null;value:FinanceSettings}|null>(null),effective=read.data&&ack?.source===read.data?ack.value:read.data;
+ const onSettingsDone=async(saved?:FinanceSettings)=>{if(saved)setAck({source:read.data,value:saved});return read.reload();};
+ const panel=(content:React.ReactNode)=><><ReadFailure read={read} confirmed={!!read.data&&ack?.source===read.data}/>{read.loading&&!read.data&&<LoadingShapes variant="cards"/>}{read.data&&content}</>;
+ const items=[...(settings?[{key:'settings',label:t('الإعدادات','Settings'),content:panel(effective&&<SettingsPanel s={effective} onDone={onSettingsDone}/>)}]:[]),...(limits?[{key:'limits',label:t('حدود الاعتماد','Approval limits'),content:panel(effective&&<LimitsPanel s={effective} onDone={onSettingsDone}/>)}]:[]),...(settings?[{key:'layout',label:t('تنسيق التصدير','Export layout'),content:panel(effective&&<LayoutPanel s={effective} onDone={onSettingsDone}/>)}]:[]),...(codes?[{key:'codes',label:t('بنود التكلفة','Cost codes'),content:<CostCodes/>}]:[]),...(history?[{key:'history',label:t('سجل التغييرات','Change history'),content:<HistoryPanel/>}]:[])];
+ return <section className="finance-controls-standard" aria-label={t('الضوابط','Controls')}><Heading eyebrow={t('المالية','FINANCE')} title={t('الضوابط','Controls')} text={t('إعدادات المالية وحدود الاعتماد وبنود التكلفة وتنسيق التصدير وسجل التغييرات.','Finance settings, approval limits, cost codes, the export layout and the change history.')} onReload={()=>{void read.reload();}} loading={read.loading}/>{items.length>0&&<div className="finance-control-groups"><div className="finance-control-navigation"><SideMenu label={t('أقسام الضوابط','Control sections')} logo={<></>} currentKey={items.some((item)=>item.key===view.view)?view.view:items[0]!.key} items={items.map((item)=>{const url=new URL(location.href);url.searchParams.set('finance-controls-view-view',item.key);return {key:item.key,label:item.label,href:url.pathname+url.search};})} onNavigate={(href)=>{const key=new URL(href,location.origin).searchParams.get('finance-controls-view-view');if(key&&items.some((item)=>item.key===key)){view.setView(key);requestAnimationFrame(()=>{const target=document.getElementById('finance-control-active');target?.scrollIntoView({block:'start'});target?.focus({preventScroll:true});});}}}/></div><div id="finance-control-active" tabIndex={-1} className="finance-control-active">{(items.find((item)=>item.key===view.view)??items[0])!.content}</div></div>} {settings&&effective&&(effective.export_layout?.version??1)<=1&&<p>{t('ينتظر التنسيق نموذج ملف الاستيراد من نظامكم المحاسبي؛ التنسيق الافتراضي ملف CSV بأعمدة شائعة.','The layout waits for a sample import file from your accounting system; the default is a CSV with common columns.')}</p>}</section>;
 }

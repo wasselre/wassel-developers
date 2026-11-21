@@ -1,3 +1,4 @@
+import { TaskPageBoundary } from '@/components/ui/standard/TaskPageHost';
 import { useEffect, useMemo, useState } from 'react';
 import TrackedInterestList from '@/components/interest/TrackedInterestList';
 import { Navigate, useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
@@ -7,7 +8,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { serviceOn } from '@/lib/services';
-import Button from '@/components/ui/Button';
+import { InventoryLegacyButton as Button } from '@/pages/ProjectsInventory/InventoryControls';
 import Badge from '@/components/ui/Badge';
 import RecordFormPage from '@/pages/Records/RecordFormPage';
 import RecordFormModal from '@/pages/Records/components/RecordFormModal';
@@ -221,6 +222,7 @@ export default function ProjectDetailPage(
   ];
 
   return (
+    <TaskPageBoundary>
     <div className="p-4 md:p-6 space-y-4">
       {/* Record toolbar — exit back to the list, and step through it in order. */}
       <div className="flex items-center justify-between gap-2">
@@ -377,7 +379,7 @@ export default function ProjectDetailPage(
           openInPageHref={`/model/all_projects/${view.id}?generic=1`}
         />
       )}
-    </div>
+    </div></TaskPageBoundary>
   );
 }
 

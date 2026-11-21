@@ -1,3 +1,5 @@
+import { Button } from '@/components/ui/standard/Button';
+import { Tabs } from '@/components/ui/standard/Tabs';
 /**
  * One project on the broker page: hero + KPI strip + tabs
  * (overview · units · floor plans · photos · videos · marketing library · documents).
@@ -77,9 +79,9 @@ export default function ProjectView({
 
   return (
     <div className="space-y-6">
-      <button type="button" onClick={onBack} className="inline-flex items-center gap-1.5 text-sm font-bold text-chocolate/70 hover:text-copper">
+      <Button tone="secondary" onClick={onBack}>
         {isAr ? <ArrowRight size={16} /> : <ArrowLeft size={16} />} {t('back')}
-      </button>
+      </Button>
 
       {/* Hero */}
       <section className="relative overflow-hidden rounded-3xl bg-chocolate text-white shadow-xl">
@@ -101,29 +103,10 @@ export default function ProjectView({
             </div>
           )}
           <div className="mt-4 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setSendOpen(true)}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#25D366] text-white text-sm font-bold shadow-lg hover:opacity-90"
-            >
-              <Send size={16} /> {t('sendToClient')}
-            </button>
-            <button
-              type="button"
-              onClick={() => setRegisterOpen(true)}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-sm text-sm font-bold"
-            >
-              <UserPlus size={16} /> {t('registerClient')}
-            </button>
-            {heroImages.length > 1 && (
-              <button
-                type="button"
-                onClick={() => setHeroIdx(0)}
-                className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-sm text-xs font-bold"
-              >
-                <Maximize2 size={14} /> {heroImages.length} {t('images')}
-              </button>
-            )}
+            <Button tone="main" onClick={() => setSendOpen(true)}><Send size={16} />{t('sendToClient')}</Button>
+            <Button tone="secondary" onClick={() => setRegisterOpen(true)}><UserPlus size={16} />{t('registerClient')}</Button>
+            {heroImages.length > 1 && <Button tone="secondary" onClick={() => setHeroIdx(0)}><Maximize2 size={14} />{heroImages.length} {t('images')}</Button>}
+
           </div>
         </div>
       </section>
@@ -136,24 +119,7 @@ export default function ProjectView({
         <Kpi icon={CalendarClock} label={t('handover')} value={fmtDate(p.handover_date, isAr) ?? bi(p.construction_status, isAr) ?? '—'} />
       </section>
 
-      {/* Tabs */}
-      <nav className="sticky top-0 z-30 -mx-4 px-4 py-2 bg-cream-light/90 backdrop-blur-sm border-b border-sand/40">
-        <div className="flex gap-1.5 overflow-x-auto scrollbar-none">
-          {visibleTabs.map(({ key, label, icon: Icon, count }) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => { onTab(key); if (key !== 'units') setFocusUnits(null); }}
-              className={`shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-bold transition ${
-                tab === key ? 'bg-copper text-white shadow-sm' : 'text-charcoal hover:bg-white'
-              }`}
-            >
-              <Icon size={15} /> {t(label)}
-              {count != null && count > 0 && <span className={`text-[11px] ${tab === key ? 'opacity-80' : 'opacity-50'}`}>{count}</span>}
-            </button>
-          ))}
-        </div>
-      </nav>
+      <Tabs label={p.name} items={visibleTabs.map(({ key, label, count }) => ({ key, label: t(label), count, content: null }))} selectedKey={tab} onChange={(key) => { onTab(key as TabKey); if (key !== 'units') setFocusUnits(null); }} />
 
       <section>
         {tab === 'overview' && <Overview detail={detail} isAr={isAr} />}
@@ -412,18 +378,8 @@ function LibrarySection({ files, isAr }: { files: PortalFile[]; isAr: boolean })
   return (
     <div className="space-y-4">
       {images.length > 0 && videos.length > 0 && (
-        <div className="flex gap-2">
-          {([['all', t('all'), files.length], ['image', t('images'), images.length], ['video', t('videos'), videos.length]] as const).map(([k, l, n]) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => setKind(k)}
-              className={`px-3.5 py-1.5 rounded-full text-sm font-bold border ${kind === k ? 'bg-chocolate text-white border-chocolate' : 'bg-white text-charcoal border-sand'}`}
-            >
-              {l} <span className="opacity-60 ms-1">{n}</span>
-            </button>
-          ))}
-        </div>
+        <Tabs label={t('library')} selectedKey={kind} onChange={(value) => setKind(value as 'all' | 'image' | 'video')} items={([['all', t('all'), files.length], ['image', t('images'), images.length], ['video', t('videos'), videos.length]] as const).map(([key, label, count]) => ({ key, label, count, content: null }))} />
+
       )}
       <MediaGrid files={shown} isAr={isAr} />
     </div>

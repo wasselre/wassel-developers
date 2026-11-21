@@ -101,7 +101,7 @@ describe('FilesChecklist', () => {
 
   it('shows the files of a paper in its row with the count, progress, retry and preview', async () => {
     vi.stubGlobal('HTMLElement', class {});
-    vi.stubGlobal('document', { activeElement: null, body: { style: {} } });
+    vi.stubGlobal('document', { activeElement: null, body: { style: {} }, addEventListener:vi.fn(),removeEventListener:vi.fn() });
     const onRetry = vi.fn();
     const items: ChecklistItem[] = [{
       key: 'bank',
@@ -232,7 +232,7 @@ describe('FileList', () => {
 
   it('opens a finished file in a preview over the page with download', async () => {
     vi.stubGlobal('HTMLElement', class {});
-    vi.stubGlobal('document', { activeElement: null, body: { style: {} } });
+    vi.stubGlobal('document', { activeElement: null, body: { style: {} }, addEventListener:vi.fn(),removeEventListener:vi.fn() });
     act(() => { renderer = create(withUndo(<FileList files={files} onRetry={() => undefined} />)); });
     const open = renderer!.root.findByProps({ 'aria-label': 'عرض عرض سعر B-204.pdf' });
     expect(open.type).toBe('button');
@@ -272,7 +272,7 @@ describe('FileList', () => {
 describe('FilePreview', () => {
   beforeEach(() => {
     vi.stubGlobal('HTMLElement', class {});
-    vi.stubGlobal('document', { activeElement: null, body: { style: {} } });
+    vi.stubGlobal('document', { activeElement: null, body: { style: {} }, addEventListener:vi.fn(),removeEventListener:vi.fn() });
   });
 
   const contract: StandardFile = { id: 'c', name: 'عقد الحجز.pdf', type: 'application/pdf', status: 'done' };

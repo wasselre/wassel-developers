@@ -1,3 +1,4 @@
+import { TaskPageBoundary } from '@/components/ui/standard/TaskPageHost';
 /**
  * The Finance workspace (docs/finance.md): one section bar, each section opened by its own page in
  * PAGE_GRANTS (finance_*), the database deciding the rest. Separate from Property Management's own
@@ -24,7 +25,7 @@ const PayeesPage = lazy(() => import('./PayeesPage'));
 const ControlsPage = lazy(() => import('./ControlsPage'));
 
 /** Sections that draw their own standard page title (PageTop); the shared bar draws the others' (B2.4). */
-const OWN_TITLE = new Set(['bills', 'payments']);
+const OWN_TITLE = new Set(['bills', 'payments', 'today', 'costs', 'exports', 'payees']);
 
 const ICONS: Record<string, LucideIcon> = {
   today: CalendarCheck, costs: Landmark, bills: ReceiptText, payments: Wallet, exports: FileSpreadsheet, payees: BookUser, controls: Settings2,
@@ -46,7 +47,7 @@ export default function FinanceWorkspace() {
   if (!waiting && active && section !== active) return <Navigate to={`/finance/${active}`} replace />;
 
   return <div className="app-sales app-sales-workspace" dir={isAr ? 'rtl' : 'ltr'}>
-    <WorkspaceFrame
+    <TaskPageBoundary><WorkspaceFrame
       label={isAr ? 'أقسام المالية' : 'Finance sections'}
       tabs={visible.map((s) => ({ key: s.id, label: isAr ? s.label_ar : s.label_en, href: `/finance/${s.id}`, icon: ICONS[s.id] ?? Landmark }))}
       active={active}
@@ -64,6 +65,6 @@ export default function FinanceWorkspace() {
       </Suspense>
       {!active && !waiting && <p>{isAr ? 'لا توجد أقسام متاحة لهذا الحساب في المالية.' : 'No Finance sections are available for this account.'}</p>}
     </div>
-    </WorkspaceFrame>
+    </WorkspaceFrame></TaskPageBoundary>
   </div>;
 }

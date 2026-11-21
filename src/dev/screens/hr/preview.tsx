@@ -6,6 +6,19 @@ import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { installAccessPreviewRpc } from '@/lib/access/client';
 import { useAccessStore } from '@/lib/access/useAccess';
 import { HrApiContext } from '@/lib/hr/api';
+import SettingsPage from '@/pages/HR/SettingsPage';
+import { settingsAccess, settingsApi } from './settingsFixture';
+import PayPage from '@/pages/HR/PayPage';
+import { payAccess, payApi } from './payFixture';
+import TodayPage from '@/pages/HR/TodayPage';
+import AccessPage from '@/pages/HR/AccessPage';
+import { workflowAccess, workflowApi } from './workflowFixture';
+import TimeLeavePage from '@/pages/HR/TimeLeavePage';
+import { timeLeaveAccess, timeLeaveApi } from './timeLeaveFixture';
+import JobsPage from '@/pages/HR/JobsPage';
+import { jobsAccess, jobsApi } from './jobsFixture';
+import AvailabilityPage from '@/pages/HR/AvailabilityPage';
+import { availabilityAccess, availabilityApi } from './availabilityFixture';
 import MyHrPage from '@/pages/HR/MyHrPage';
 import PeoplePage from '@/pages/HR/PeoplePage';
 import { useAppStore } from '@/stores/appStore';
@@ -30,9 +43,9 @@ if (!import.meta.env.DEV) throw new Error('HR design preview is development-only
  */
 const BASE = '/design-standard-hr-preview.html';
 const params = new URLSearchParams(window.location.search);
-const screen = params.get('screen') === 'people' ? 'people' : 'my';
+const screen = params.get('screen') === 'settings' ? 'settings' : params.get('screen') === 'pay' ? 'pay' : params.get('screen') === 'today' ? 'today' : params.get('screen') === 'access' ? 'access' : params.get('screen') === 'time-leave' ? 'time-leave' : params.get('screen') === 'jobs' ? 'jobs' : params.get('screen') === 'availability' ? 'availability' : params.get('screen') === 'people' ? 'people' : 'my';
 const roles: HrRole[] = ['employee', 'manager', 'line'];
-const role: HrRole = roles.find((value) => value === params.get('role')) ?? (screen === 'people' ? 'manager' : 'employee');
+const role: HrRole = roles.find((value) => value === params.get('role')) ?? (screen !== 'my' ? 'manager' : 'employee');
 const statuses: HrFixtureStatus[] = ['loading', 'empty', 'failed', 'no-access'];
 const status: HrFixtureStatus = statuses.find((value) => value === params.get('status')) ?? 'ready';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
@@ -51,7 +64,9 @@ window.WebSocket = class {
   }
 } as unknown as typeof WebSocket;
 
-const access = buildHrAccess(role, status);
+const options = { screen, role, status, fail: params.get('fail') } as const;
+const originalAccess = buildHrAccess(role, status);
+const access = screen === 'settings' ? settingsAccess(originalAccess, options) : screen === 'pay' ? payAccess(originalAccess, options) : ['today', 'access'].includes(screen) ? workflowAccess(originalAccess, options) : screen === 'time-leave' ? timeLeaveAccess(originalAccess, options) : screen === 'jobs' ? jobsAccess(originalAccess, options) : screen === 'availability' ? availabilityAccess(originalAccess, options) : originalAccess;
 installAccessPreviewRpc(async (name) => {
   if (name === 'app_access_me') return access;
   if (name === 'app_modules_me') return [];
@@ -68,7 +83,8 @@ useAppStore.setState({
   profiles: buildHrProfiles(access),
   previewProfileId: null,
 } as never);
-const api = buildHrApi({ screen, role, status, fail: params.get('fail') });
+const baseApi = buildHrApi(options);
+const api = screen === 'settings' ? settingsApi(baseApi, options) : screen === 'pay' ? payApi(baseApi, options) : ['today', 'access'].includes(screen) ? workflowApi(baseApi, options) : screen === 'time-leave' || params.get('scenario') === 'leave-request' ? timeLeaveApi(baseApi, options) : screen === 'jobs' ? jobsApi(baseApi, options) : screen === 'availability' ? availabilityApi(baseApi, options) : baseApi;
 
 function Preview() {
   const lang = useStandardLanguage();
@@ -77,7 +93,7 @@ function Preview() {
     document.documentElement.dir = standardDirection(lang);
     document.documentElement.lang = lang;
   }, [lang]);
-  const page = screen === 'people' ? <PeoplePage /> : <MyHrPage />;
+  const page = screen === 'settings' ? <SettingsPage /> : screen === 'pay' ? <PayPage /> : screen === 'today' ? <TodayPage onOpen={(section) => { window.location.search = new URLSearchParams({ screen: section, lang: language }).toString(); }} /> : screen === 'access' ? <AccessPage /> : screen === 'time-leave' ? <TimeLeavePage /> : screen === 'jobs' ? <JobsPage /> : screen === 'availability' ? <AvailabilityPage /> : screen === 'people' ? <PeoplePage /> : <MyHrPage />;
   const who = { employee: ['موظف', 'employee'], manager: ['مسؤول موارد بشرية', 'HR manager'], line: ['مدير مباشر', 'line manager'] }[role];
   return (
     <HrApiContext.Provider value={api}>

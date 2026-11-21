@@ -62,7 +62,7 @@ async function post<T>(body: Record<string, unknown>): Promise<T> {
     body: JSON.stringify(body),
   });
   const json = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
-  if (!res.ok || !json) throw new Error(json?.error || `request failed (${res.status})`);
+  if (!res.ok || !json) throw Object.assign(new Error(json?.error || `request failed (${res.status})`), { status: res.status });
   return json;
 }
 

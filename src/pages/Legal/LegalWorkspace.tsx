@@ -1,7 +1,9 @@
+import {TaskPageBoundary} from '@/components/ui/standard/TaskPageHost';
 /**
  * The Legal workspace (docs/legal.md): one section bar, each section opened by its own
  * permission (PAGE_GRANTS legal_*), the database deciding every row and action inside.
  */
+import {useLegalAuthorityKey} from './designScope';
 import { lazy, Suspense } from 'react';
 import { Navigate, useParams } from 'react-router-dom';
 import { useCanAccessPage } from '@/hooks/usePermission';
@@ -24,9 +26,10 @@ const StandardTermsPage = lazy(() => import('./StandardTermsPage'));
 const SettingsPage = lazy(() => import('./SettingsPage'));
 
 /** Sections that draw their own standard page title (PageTop); the shared bar draws the others' (B2.4). */
-const OWN_TITLE = new Set(['requests', 'review']);
+const OWN_TITLE = new Set(['today','requests', 'review','settings','obligations','terms','matters','agreements']);
 
-export default function LegalWorkspace() {
+export default function LegalWorkspace(){const scope=useLegalAuthorityKey();return <TaskPageBoundary><LegalForAuthority key={scope}/></TaskPageBoundary>;}
+function LegalForAuthority() {
   const { section } = useParams();
   const isAr = useIsAr();
   const t = useT();
@@ -35,7 +38,7 @@ export default function LegalWorkspace() {
     review: useCanAccessPage('legal_review'), obligations: useCanAccessPage('legal_obligations'), matters: useCanAccessPage('legal_matters'),
     terms: useCanAccessPage('legal_terms'), settings: useCanAccessPage('legal_settings'),
   };
-  const switches = useLegalLoad((api) => api.switches(), []);
+  const switches = useLegalLoad((api) => api.switches(), [section]);
   const legalOff = switches.data?.find((s) => s.kind === 'legal')?.enabled === false;
   const me = useAccessStore((s) => s.me);
   const status = useAccessStore((s) => s.status);

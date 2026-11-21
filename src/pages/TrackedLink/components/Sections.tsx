@@ -1,9 +1,15 @@
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { LoadingShapes } from '@/components/ui/standard/States';
+import { Button } from '@/components/ui/standard/Button';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { SearchPicker } from '@/components/ui/standard/SearchPicker';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { CustomerSelect, useCustomerFence } from '../../public/CustomerStandard';
+import { useTrackedLinkApi, type PageTracker as Tracker } from '../lib/apiContext';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, ExternalLink, Loader2, MapPin, Play, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ExternalLink, Loader2, MapPin, Play } from 'lucide-react';
 import type { LinkBrochure, LinkPhoto, LinkVideo, UnitDetail, UnitSummary } from '../lib/api';
-import { fetchUnit } from '../lib/api';
 import { money, sqm, tr } from '../lib/i18n';
-import type { Tracker } from '../lib/tracker';
 
 const PdfViewer = lazy(() => import('@/components/ui/PdfViewer'));
 
@@ -26,6 +32,7 @@ export function PhotosSection({ photos, tracker, isAr }: { photos: LinkPhoto[]; 
             key={p.id}
             type="button"
             onClick={() => show(i)}
+            aria-label={`${tr('photos', isAr)} ${i + 1}`}
             className="aspect-4/3 overflow-hidden rounded-xl bg-sand/30"
           >
             {p.thumb && <img src={p.thumb} alt="" loading="lazy" className="h-full w-full object-cover" />}
@@ -33,35 +40,12 @@ export function PhotosSection({ photos, tracker, isAr }: { photos: LinkPhoto[]; 
         ))}
       </div>
       {current && open !== null && (
-        <div className="fixed inset-0 z-50 flex flex-col bg-black/95" role="dialog" aria-modal="true">
-          <div className="flex items-center justify-between p-3 text-white/80">
-            <span className="text-sm tabular-nums">{open + 1} / {photos.length}</span>
-            <button type="button" onClick={() => setOpen(null)} aria-label={tr('close', isAr)} className="p-2">
-              <X size={22} />
-            </button>
-          </div>
-          <div className="flex flex-1 items-center justify-center overflow-hidden px-2">
-            {current.url && <img src={current.url} alt="" className="max-h-full max-w-full object-contain" />}
-          </div>
-          <div className="flex items-center justify-between p-4 text-white">
-            <button
-              type="button"
-              disabled={open === 0}
-              onClick={() => show(open - 1)}
-              className="flex items-center gap-1 rounded-lg px-3 py-2 disabled:opacity-30"
-            >
-              {isAr ? <ChevronRight size={20} /> : <ChevronLeft size={20} />} {tr('prev', isAr)}
-            </button>
-            <button
-              type="button"
-              disabled={open === photos.length - 1}
-              onClick={() => show(open + 1)}
-              className="flex items-center gap-1 rounded-lg px-3 py-2 disabled:opacity-30"
-            >
-              {tr('next', isAr)} {isAr ? <ChevronLeft size={20} /> : <ChevronRight size={20} />}
-            </button>
-          </div>
-        </div>
+        <Overlay open title={`${tr('photos', isAr)} ${open + 1} / ${photos.length}`} size="wide" onClose={() => setOpen(null)}>
+          <div className="customer-standard space-y-4"><div className="customer-controls">
+            <Button tone="secondary" disabled={open === 0} onClick={() => show(open - 1)}>{isAr ? <ChevronRight size={20} /> : <ChevronLeft size={20} />}{tr('prev', isAr)}</Button>
+            <Button tone="secondary" disabled={open === photos.length - 1} onClick={() => show(open + 1)}>{tr('next', isAr)}{isAr ? <ChevronLeft size={20} /> : <ChevronRight size={20} />}</Button>
+          </div><div className="customer-media-canvas">{current.url && <img src={current.url} alt={`${tr('photos', isAr)} ${open + 1}`} />}</div></div>
+        </Overlay>
       )}
     </>
   );
@@ -194,27 +178,27 @@ function unitTitle(u: UnitSummary, isAr: boolean): string {
 }
 
 export function UnitsSection({ token, units, tracker, isAr }: { token: string; units: UnitSummary[]; tracker: Tracker; isAr: boolean }) {
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [details, setDetails] = useState<Record<string, UnitDetail>>({});
-  const [loadingId, setLoadingId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const toggle = async (u: UnitSummary) => {
-    if (openId === u.id) { setOpenId(null); return; }
-    setOpenId(u.id);
-    tracker.track('unit_open', { item: u.id, once: true });
-    if (details[u.id]) return;
-    setLoadingId(u.id);
-    setError(null);
+  const api = useTrackedLinkApi(), current = useCustomerFence(`${token}:${isAr}`);
+  const [openId, setOpenId] = useState<string | null>(null), selected = useRef<string | null>(null), ticket = useRef(0);
+  const [details, setDetails] = useState<Record<string, UnitDetail>>({}), [loadingId, setLoadingId] = useState<string | null>(null), [error, setError] = useState<string | null>(null), [attempt, setAttempt] = useState(0);
+  const readUnit = async (unit: UnitSummary) => {
+    const id = ++ticket.current; setLoadingId(unit.id);
     try {
-      const r = await fetchUnit(token, u.id, isAr ? 'ar' : 'en');
-      setDetails((d) => ({ ...d, [u.id]: r.unit }));
-    } catch (e) {
-      console.error('[tracked-link] unit load failed:', e);
-      setError(u.id);
-    } finally {
-      setLoadingId(null);
-    }
+      const result = await api.unit(token, unit.id, isAr ? 'ar' : 'en');
+      if (!current() || ticket.current !== id || selected.current !== unit.id) return false;
+      setDetails((old) => ({ ...old, [unit.id]: result.unit })); setError(null); return true;
+    } catch (reason) {
+      if (!current() || ticket.current !== id || selected.current !== unit.id) return false;
+      if ([401, 403, 404].includes(Number((reason as { status?: number })?.status))) setDetails((old) => { const next = { ...old }; delete next[unit.id]; return next; });
+      setError(unit.id); setAttempt((value) => value + 1); return false;
+    } finally { if (current() && ticket.current === id) setLoadingId(null); }
+  };
+  const toggle = async (unit: UnitSummary) => {
+    if (!current()) return;
+    if (selected.current === unit.id) { selected.current = null; ticket.current++; setOpenId(null); setLoadingId(null); return; }
+    selected.current = unit.id; setOpenId(unit.id);
+    tracker.track('unit_open', { item: unit.id, once: true });
+    if (!details[unit.id]) await readUnit(unit);
   };
 
   const [type, setType] = useState<string>('');
@@ -266,30 +250,30 @@ export function UnitsSection({ token, units, tracker, isAr }: { token: string; u
         )}
         <div className="flex flex-wrap items-center gap-2">
           {budgetSteps.length > 1 && (
-            <select value={maxPrice ?? ''} onChange={(e) => setMaxPrice(e.target.value ? Number(e.target.value) : null)}
+            <CustomerSelect value={maxPrice ?? ''} onChange={(e) => setMaxPrice(e.target.value ? Number(e.target.value) : null)}
               aria-label={tr('budgetUpTo', isAr)}
               className={`rounded-lg border bg-white px-2 py-1.5 text-sm ${maxPrice !== null ? 'border-copper text-copper' : 'border-sand/70 text-charcoal'}`}>
               <option value="">{tr('anyBudget', isAr)}</option>
               {budgetSteps.map((p) => <option key={p} value={p}>{tr('upTo', isAr)} {money(p, isAr)}</option>)}
-            </select>
+            </CustomerSelect>
           )}
           {floors.length > 1 && (
-            <select value={floor} onChange={(e) => setFloor(e.target.value)} aria-label={tr('floor', isAr)}
+            <CustomerSelect value={floor} onChange={(e) => setFloor(e.target.value)} aria-label={tr('floor', isAr)}
               className={`rounded-lg border bg-white px-2 py-1.5 text-sm ${floor ? 'border-copper text-copper' : 'border-sand/70 text-charcoal'}`}>
               <option value="">{tr('anyFloor', isAr)}</option>
               {floors.map((f) => <option key={f} value={f}>{f}</option>)}
-            </select>
+            </CustomerSelect>
           )}
-          <select value={sort} onChange={(e) => setSort(e.target.value as 'cheapest' | 'largest')}
+          <CustomerSelect aria-label={isAr ? 'الترتيب' : 'Sort'} value={sort} onChange={(e) => setSort(e.target.value as 'cheapest' | 'largest')}
             className="rounded-lg border border-sand/70 bg-white px-2 py-1.5 text-sm text-charcoal">
             <option value="cheapest">{tr('sortCheapest', isAr)}</option>
             <option value="largest">{tr('sortLargest', isAr)}</option>
-          </select>
+          </CustomerSelect>
         </div>
         <div className="flex items-center justify-between text-xs text-charcoal/60">
           <span>{shown.length} {tr('unitsCount', isAr)}</span>
           {filterKey && (
-            <button type="button" onClick={clear} className="font-semibold text-copper">{tr('clearFilters', isAr)}</button>
+            <Button tone="secondary" onClick={clear}>{tr('clearFilters', isAr)}</Button>
           )}
         </div>
       </div>
@@ -305,8 +289,8 @@ export function UnitsSection({ token, units, tracker, isAr }: { token: string; u
           </button>
           {openId === u.id && (
             <div className="border-t border-sand/40 bg-cream/40 p-4">
-              {loadingId === u.id && <Loader2 className="mx-auto animate-spin text-copper" />}
-              {error === u.id && <p className="text-center text-sm text-red-700">{tr('loadFailed', isAr)}</p>}
+              {loadingId === u.id && <LoadingShapes variant="cards" />}
+              {error === u.id && <FailureBanner message={tr('loadFailed', isAr)} attempt={attempt} onRetry={async () => { if (!await readUnit(u)) throw new Error(tr('loadFailed', isAr)); }} onClose={() => setError(null)} />}
               {details[u.id] && <UnitDetailView unit={details[u.id]!} isAr={isAr} />}
             </div>
           )}
@@ -320,19 +304,10 @@ function ChipRow({ label, value, onChange, options, isAr }: {
   label: string; value: string; onChange: (v: string) => void;
   options: Array<{ value: string; label: string }>; isAr: boolean;
 }) {
-  const chip = (active: boolean) =>
-    `shrink-0 rounded-full border px-3 py-1 text-sm ${active ? 'border-copper bg-copper text-white' : 'border-sand/70 bg-white text-charcoal'}`;
-  return (
-    <div className="flex items-center gap-2">
-      <span className="w-16 shrink-0 text-xs text-charcoal/60">{label}</span>
-      <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-        <button type="button" className={chip(!value)} onClick={() => onChange('')}>{tr('all', isAr)}</button>
-        {options.map((o) => (
-          <button key={o.value} type="button" className={chip(value === o.value)} onClick={() => onChange(value === o.value ? '' : o.value)}>{o.label}</button>
-        ))}
-      </div>
-    </div>
-  );
+  const choices = [{ value: '', label: tr('all', isAr) }, ...options], change = (next: string) => onChange(next === value ? '' : next);
+  return choices.length <= 7 ? <ChoiceButtons label={label} value={value} options={choices} onChange={change} />
+    : <SearchPicker label={label} value={value} valueLabel={choices.find((choice) => choice.value === value)?.label} options={choices} noRecent onChange={change} />;
+
 }
 
 function distinct(values: Array<string | null>): string[] {
@@ -376,9 +351,9 @@ export function LocationSection({ mapsUrl, place, tracker, isAr }: { mapsUrl: st
       {place && <p className="text-lg text-charcoal">{place}</p>}
       <p className="text-sm text-charcoal/60">{tr('openingMaps', isAr)}</p>
       {mapsUrl && (
-        <button type="button" onClick={go} className="rounded-xl bg-copper px-5 py-3 text-white">
+        <Button tone="main" onClick={go}>
           {tr('openMaps', isAr)}
-        </button>
+        </Button>
       )}
     </div>
   );

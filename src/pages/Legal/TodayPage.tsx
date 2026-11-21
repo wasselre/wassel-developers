@@ -1,70 +1,58 @@
-/**
- * Legal → «اليوم»: what waits for the signed-in person (app_legal_today): their requests, the
- * reviews given to them, what waits for clearance, a signature or a check, and duties due
- * soon. Reminders appear here only; nothing is sent outside the app.
- */
-import { Plus } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
-import type { Agreement, LegalRequest, Obligation } from '@/lib/legal/api';
-import { AGREEMENT_STATUS, REQUEST_STATUS, personName, riyadhDay, word } from '@/lib/legal/labels';
-import { Empty, Heading, Loading, Pill, Refusal, Section, useIsAr, useLegalLoad, useT } from './parts';
+/** Read-only Legal queues, using the server's dates, reach and original windows. */
+import {useEffect,useRef} from 'react';
+import {useNavigate} from 'react-router-dom';
+import type {Agreement,LegalRequest} from '@/lib/legal/api';
+import {AGREEMENT_STATUS,REQUEST_STATUS,personName,word} from '@/lib/legal/labels';
+import {Button} from '@/components/ui/standard/Button';
+import {DataList,type DataRow} from '@/components/ui/standard/DataList';
+import {PageTop} from '@/components/ui/standard/PageTop';
+import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
+import {LoadingShapes} from '@/components/ui/standard/States';
+import {useNarrowScreen} from '@/components/ui/standard/responsive';
+import {useListState} from '@/components/ui/standard/useListState';
+import {captureTaskPageReturn,restoreTaskPageReturn,type TaskPageReturn} from '@/components/ui/standard/TaskPage';
+import {useLegalAuthorityKey,useLegalMemoryDraft} from './designScope';
+import {Code,LegalCard,OPEN_REQUEST,dayText,daysLate,lateText,returnState,useLegalText} from './legalStandard';
+import {useLegalLoad} from './parts';
 
-function addDays(day: string, n: number): string {
-  const d = new Date(`${day.slice(0, 10)}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
+interface QueueRow extends DataRow{title:string;code?:string;status:string;due?:string|null;person?:string;late?:string;section:string;target:string}
+function addDays(day:string,n:number){const d=new Date(day.slice(0,10)+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}
+export default function TodayPage(){const scope=useLegalAuthorityKey();return <TodayForAuthority key={scope}/>;}
+function TodayForAuthority(){
+ const {t,isAr,language}=useLegalText(),phone=useNarrowScreen(),navigate=useNavigate(),read=useLegalLoad(api=>api.today(),[]),d=read.data;
+ const departing=useRef(false);
+ const [position,setPosition]=useLegalMemoryDraft<TaskPageReturn|null>('today-return',()=>null);
+ useEffect(()=>{if(!d||!position||departing.current)return;let frame=0;const restore=()=>{if(restoreTaskPageReturn(position))setPosition(null);else frame=requestAnimationFrame(restore);};frame=requestAnimationFrame(restore);return()=>cancelAnimationFrame(frame);},[!!d,position]);
+ const go=(path:string)=>{departing.current=true;const saved=captureTaskPageReturn();setPosition(saved);navigate(path,returnState(t('اليوم','Today')));};
+ const open=(row:QueueRow)=>go('/legal/'+row.section+'?open='+encodeURIComponent(row.target));
+ const request=(r:LegalRequest):QueueRow=>({id:r.id,target:r.id,section:'requests',title:r.subject,code:r.number,status:word(REQUEST_STATUS,r.status,isAr),due:r.due_on,person:personName(r.assigned_to,isAr),late:OPEN_REQUEST.has(r.status)?lateText(daysLate(r.due_on,d!.today),language):''});
+ const agreement=(a:Agreement):QueueRow=>({id:a.id,target:a.id,section:'agreements',title:a.title,code:a.number,status:word(AGREEMENT_STATUS,a.status,isAr),person:personName(a.reviewer,isAr)});
+ const ask=d?.can.ask?()=>go('/legal/requests?new=1'):undefined;
+ return <section className="legal-screen" aria-label={t('اليوم','Today')}><PageTop phone={phone} title={t('اليوم','Today')} subtitle={t('ما ينتظرك والالتزامات المستحقة، بتوقيت الرياض. تظهر التذكيرات هنا فقط.','What waits for you and duties due, on Riyadh time. Reminders appear here only.')} action={ask&&<Button onClick={ask}>{t('اسأل الشؤون القانونية','Ask Legal')}</Button>}/>
+ <div className="legal-actions"><Button tone="quiet" busy={read.loading} onClick={()=>{void read.reload();}}>{t('تحديث','Refresh')}</Button></div>
+ {read.error&&<RevealedFailureBanner placement="in-place" message={read.error+(d?t(' آخر قراءة ظاهرة؛ أعد المحاولة لتحديثها.',' The last read is shown; retry to refresh it.'):'')} attempt={1} onRetry={read.retry}/>}
+ {!d&&!read.error&&<LoadingShapes variant="cards"/>}
+ {d&&<>
+ {!d.legal_on&&<p className="legal-note">{t('الشؤون القانونية متوقفة. يمكنك قراءة ما تسمح به صلاحياتك؛ الإجراءات الجديدة غير متاحة.','Legal is switched off. You can read what your permissions allow; new actions are unavailable.')}</p>}
+ <TodayQueue name="duties" title={t('الالتزامات المستحقة','Duties due')} cap={50} rows={d.obligations.map(o=>({id:o.id,target:o.id,section:'obligations',title:o.title,status:t('مفتوح','Open'),due:o.due_on,person:personName(o.owner,isAr),late:o.overdue?lateText(daysLate(o.due_on,d.today),language):''}))} onOpen={open} empty={t('لا شيء مستحق حتى ','Nothing due by ')+dayText(addDays(d.today,d.notice_days),language)+'.'}/>
+ <TodayQueue name="mine" title={t('طلباتي','My requests')} cap={20} rows={d.my_requests.map(request)} onOpen={open} empty={t('لا توجد طلبات مفتوحة لك.','You have no open requests.')}/>
+ {d.assigned.length>0&&<TodayQueue name="assigned" title={t('طلبات أُسندت إليّ','Requests given to me')} cap={50} rows={d.assigned.map(request)} onOpen={open}/>}
+ {d.reviewing.length>0&&<TodayQueue name="reviewing" title={t('اتفاقيات أراجعها','Agreements I review')} cap={50} rows={d.reviewing.map(agreement)} onOpen={open}/>}
+ {d.to_triage&&<LegalCard title={t('للاستلام والتوزيع','To take on and assign')}><div className="legal-actions"><Button tone="secondary" onClick={()=>go('/legal/review')}>{t('إحالات واردة','Incoming handoffs')}: <Code>{d.to_triage.handoffs}</Code></Button><Button tone="secondary" onClick={()=>go('/legal/review')}>{t('طلبات دون مراجع','Requests with no reviewer')}: <Code>{d.to_triage.requests}</Code></Button></div></LegalCard>}
+ {!!d.to_clear?.length&&<TodayQueue name="clear" title={t('بانتظار الإجازة','Waiting for clearance')} cap={50} rows={d.to_clear.map(agreement)} onOpen={open}/>}
+ {!!d.to_sign?.length&&<TodayQueue name="sign" title={t('بانتظار قرار التوقيع','Waiting for a signing decision')} cap={50} rows={d.to_sign.map(agreement)} onOpen={open} note={t('افتح الاتفاقية لمعرفة ما يمكنك فعله؛ قرارك يتبع صلاحياتك والفصل بين المراجعة والتوقيع.','Open the agreement to see what you can do; your permissions and the separation of review and signing still apply.')}/>}
+ {!!d.to_verify?.length&&<TodayQueue name="verify" title={t('نسخ موقّعة بانتظار التحقق','Signed copies waiting to be checked')} rows={d.to_verify.map(x=>({...agreement(x.agreement),id:x.copy.id,status:t('بانتظار التحقق','Waiting to be checked'),person:personName(x.copy.uploaded_by,isAr)}))} onOpen={open} note={t('لا يتحقق الشخص من النسخة التي رفعها. افتح الاتفاقية لقراءة النسخة وصلاحياتها.','A person cannot check a copy they uploaded. Open the agreement to read the copy and its permissions.')}/>}
+ </>}
+ {phone&&ask&&<><div className="legal-bottom-space"/><div className="standard-frame__bottom"><div className="standard-frame__phone-action"><Button fullWidth onClick={ask}>{t('اسأل الشؤون القانونية','Ask Legal')}</Button></div></div></>}
+ </section>;
 }
-
-export default function TodayPage() {
-  const t = useT();
-  const isAr = useIsAr();
-  const navigate = useNavigate();
-  const { data, error, loading, reload } = useLegalLoad((api) => api.today(), []);
-  // Back from the opened record returns here (F5): the record reads this state (legalStandard.ts returnState).
-  const open = (section: string, id: string) => navigate(`/legal/${section}?open=${id}`, { state: { from: '/legal/today', label: t('اليوم', 'Today') } });
-  const requestRow = (r: LegalRequest) => <li key={r.id}><button type="button" className="flex w-full flex-wrap items-center gap-2 text-start text-xs" onClick={() => open('requests', r.id)}>
-    <strong className="text-[#6B4226]">{r.number}</strong><span className="min-w-0 flex-1 break-words">{r.subject}</span>
-    <Pill tone={r.status === 'needs_info' ? 'warn' : r.status === 'answered' ? 'good' : 'info'} text={word(REQUEST_STATUS, r.status, isAr)} />
-  </button></li>;
-  const agreementRow = (a: Agreement) => <li key={a.id}><button type="button" className="flex w-full flex-wrap items-center gap-2 text-start text-xs" onClick={() => open('agreements', a.id)}>
-    <strong className="text-[#6B4226]">{a.number}</strong><span className="min-w-0 flex-1 break-words">{a.title}</span>
-    <Pill tone="info" text={word(AGREEMENT_STATUS, a.status, isAr)} />
-  </button></li>;
-  const dutyRow = (o: Obligation) => <li key={o.id}><button type="button" className="flex w-full flex-wrap items-center gap-2 text-start text-xs" onClick={() => open('obligations', o.id)}>
-    <span className="min-w-0 flex-1 break-words">{o.title}</span>
-    <span className="text-charcoal/60">{personName(o.owner, isAr)}</span>
-    <Pill tone={o.overdue ? 'bad' : 'warn'} text={`${o.overdue ? t('متأخر منذ', 'Overdue since') : t('مستحق', 'Due')} ${riyadhDay(o.due_on, isAr)}`} />
-  </button></li>;
-  return <section className="space-y-4" aria-label={t('اليوم', 'Today')}>
-    <Heading eyebrow={t('الشؤون القانونية', 'LEGAL')} title={t('اليوم', 'Today')} onReload={() => void reload()} loading={loading}
-      text={t('ما ينتظرك، والالتزامات المستحقة قريباً بتوقيت الرياض.', 'What waits for you, and duties due soon, on Riyadh time.')}>
-      {data?.can.ask && <button type="button" className="app-secondary" onClick={() => navigate('/legal/requests?new=1')}><Plus size={14} />{t('اسأل الشؤون القانونية', 'Ask Legal')}</button>}
-    </Heading>
-    <Refusal text={error} />
-    {!data && !error && <Loading />}
-    {data && <div className="grid gap-3 lg:grid-cols-2">
-      <Section title={t('طلباتي', 'My requests')}>
-        {data.my_requests.length ? <ul className="grid gap-2">{data.my_requests.map(requestRow)}</ul> : <Empty text={t('لا توجد طلبات مفتوحة لك.', 'You have no open requests.')} />}
-      </Section>
-      <Section title={t('الالتزامات المستحقة', 'Duties due')}>
-        {data.obligations.length ? <ul className="grid gap-2">{data.obligations.map(dutyRow)}</ul>
-          : <Empty text={`${t('لا شيء مستحق حتى', 'Nothing due by')} ${riyadhDay(addDays(data.today, data.notice_days), isAr)}.`} />}
-      </Section>
-      {(data.assigned.length > 0 || data.reviewing.length > 0) && <Section title={t('أُسندت إليّ', 'Given to me')}>
-        <ul className="grid gap-2">{data.assigned.map(requestRow)}{data.reviewing.map(agreementRow)}</ul>
-      </Section>}
-      {data.to_triage && <Section title={t('للاستلام والتوزيع', 'To take on and assign')}>
-        <button type="button" className="app-secondary" onClick={() => navigate('/legal/review')}>
-          {t('إحالات واردة', 'Incoming handoffs')}: {data.to_triage.handoffs} · {t('طلبات دون مراجع', 'Requests with no reviewer')}: {data.to_triage.requests}
-        </button>
-      </Section>}
-      {data.to_clear && data.to_clear.length > 0 && <Section title={t('بانتظار الإجازة', 'Waiting for clearance')}><ul className="grid gap-2">{data.to_clear.map(agreementRow)}</ul></Section>}
-      {data.to_sign && data.to_sign.length > 0 && <Section title={t('بانتظار قرار التوقيع', 'Waiting for a signing decision')}><ul className="grid gap-2">{data.to_sign.map(agreementRow)}</ul></Section>}
-      {data.to_verify && data.to_verify.length > 0 && <Section title={t('نسخ موقّعة بانتظار التحقق', 'Signed copies waiting to be checked')}>
-        <ul className="grid gap-2">{data.to_verify.map((x) => <li key={x.copy.id}><button type="button" className="flex w-full flex-wrap items-center gap-2 text-start text-xs"
-          onClick={() => open('agreements', x.agreement.id)}><strong className="text-[#6B4226]">{x.agreement.number}</strong>
-          <span className="min-w-0 flex-1 break-words">{x.agreement.title}</span><Pill tone="warn" text={t('بانتظار التحقق', 'Waiting to be checked')} /></button></li>)}</ul>
-      </Section>}
-    </div>}
-  </section>;
+function TodayQueue({name,title,rows,cap,note,empty,onOpen}:{name:string;title:string;rows:QueueRow[];cap?:number;note?:string;empty?:string;onOpen:(row:QueueRow)=>void}){
+ const {t,language}=useLegalText(),list=useListState('legal-today-'+name,{pageSize:50});
+ return <LegalCard title={title}>{note&&<p className="legal-note">{note}</p>}{cap&&rows.length>=cap&&<p className="legal-note">{t('تعرض هذه القراءة حتى '+cap+' سجلاً؛ قد توجد سجلات أخرى.','This read shows up to '+cap+' records; there may be others.')}</p>}
+ <DataList rows={rows} onOpen={onOpen} limit={list.limit} onLimitChange={list.setLimit} sort={list.sort} onSortChange={list.setSort} lateReason={r=>r.late} empty={{text:empty??t('لا شيء ينتظرك هنا.','Nothing waits for you here.')}} columns={[
+ {key:'title',label:title,primary:true,phone:'title',kind:'text',value:r=>r.title,render:r=><>{r.code&&<><Code>{r.code}</Code> · </>}{r.title}</>},
+ {key:'person',label:t('المسؤول','Person'),phone:'fact',kind:'text',value:r=>r.person??'—'},
+ {key:'due',label:t('الموعد','Due'),phone:'fact',kind:'date',value:r=>r.due,render:r=>r.due?dayText(r.due,language):'—'},
+ {key:'status',label:t('الحالة','Status'),phone:'chip',kind:'status',value:r=>({label:r.status,tone:r.late?'danger':'sand'})}
+ ]}/></LegalCard>;
 }

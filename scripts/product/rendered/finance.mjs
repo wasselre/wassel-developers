@@ -86,6 +86,8 @@ async function open(page, origin, width, query = '') {
 async function checkBasics(page, label, width, expectedMain) {
   await settle(page, label);
   const phone = width < 768;
+  const titles=await page.locator('.standard-page-top h1:visible').evaluateAll(elements=>elements.map(element=>({font:getComputedStyle(element).fontFamily,size:getComputedStyle(element).fontSize})));
+  if(titles.some(title=>!title.font.includes('Tajawal')||title.size!==(phone?'24px':'28px')))throw new Error(`FINANCE-PAGE-TYPE-1 ${label}: ${JSON.stringify(titles)}`);
   const mainCount = await page.locator('button[data-tone="main"]:visible').count();
   if (mainCount !== expectedMain) throw new Error(`${label}: one-main-button found ${mainCount}, expected ${expectedMain}`);
   const controls = await page.locator('button, a[href], label.standard-file-input').evaluateAll((elements) => elements.flatMap((element) => {
@@ -332,7 +334,7 @@ async function checkRegister(page, origin, width) {
   // The bill file through the standard file adder (P9.2).
   const inputs = page.locator('.fin-std__file').first().locator('input[type="file"]');
   await inputs.nth(phone ? 2 : 0).setInputFiles({ name: 'bill.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 sample') });
-  await page.getByText('bill.pdf').waitFor({ state: 'visible' });
+  await page.locator('.fin-std__file-name').getByText('bill.pdf',{exact:true}).waitFor({ state: 'visible' });
   if (await save.isDisabled()) throw new Error(`${label}: the save stays disabled with supplier and file`);
   await save.click();
   await page.locator('.fin-std__line').nth(1).getByText('اختر سطر الأمر لهذا السطر.').waitFor({ state: 'visible' });
@@ -383,7 +385,7 @@ async function checkRegister(page, origin, width) {
   await page.getByRole('radio', { name: /PO-0001/ }).waitFor({ state: 'visible' });
   await page.getByLabel('رقم فاتورة المورد').fill('INV-888');
   await page.locator('.fin-std__file').first().locator('input[type="file"]').nth(phone ? 2 : 0).setInputFiles({ name: 'bill.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 sample') });
-  await page.getByText('bill.pdf').waitFor({ state: 'visible' });
+  await page.locator('.fin-std__file-name').getByText('bill.pdf',{exact:true}).waitFor({ state: 'visible' });
   await save.click();
   await page.locator('.fin-std__failure .standard-failure-banner').waitFor({ state: 'visible' });
   await page.waitForFunction(() => document.activeElement?.classList.contains('fin-std__failure'), null, { timeout: 5000 }).catch(() => { throw new Error(`${label}: the failure is not focused`); });
@@ -510,7 +512,7 @@ async function checkPayments(page, origin, width, lang) {
   await dialog(page).waitFor({ state: 'detached' });
   await page.getByRole('group', { name: 'إجراءات FB-000004' }).getByRole('button', { name: 'طلب السداد', exact: true }).click();
   await dialog(page).waitFor({ state: 'visible' });
-  await page.waitForFunction(() => document.querySelector('[role="dialog"] input[inputmode="decimal"]')?.value === '1000.00', null, { timeout: 5000 })
+  await page.waitForFunction(() => document.querySelector('[role="dialog"] input[inputmode="decimal"]')?.value === '1,000.00', null, { timeout: 5000 })
     .catch(() => { throw new Error(`${label}: the amount does not start at what can be asked`); });
   await checkBasics(page, `${label}-request`, width, 1);
   await dialog(page).getByRole('button', { name: 'طلب السداد', exact: true }).click();
@@ -522,7 +524,14 @@ async function checkPayments(page, origin, width, lang) {
   // The history keeps the evidence on its row.
   await page.getByRole('button', { name: /^السجل/ }).click();
   await page.getByRole('group', { name: 'إجراءات PR-00005' }).getByRole('button', { name: 'الإثبات', exact: true }).click();
-  await waitForCall(page, 'openFile', label);
+  const viewed=await waitForCall(page, 'viewFile', label);
+  if(!viewed.args[0])throw new Error(`${label}: evidence preview did not authorize its file`);
+  await dialog(page).getByRole('img',{name:'SYNTHETIC Finance evidence.svg',exact:true}).waitFor();
+  await page.waitForFunction(()=>document.querySelector('[role=dialog] img')?.naturalWidth===600);
+  await checkBasics(page, `${label}-evidence-preview`, width, 1);
+  if(await page.evaluate(()=>window.__financePreviewCalls.some(entry=>entry.name==='openFile')))throw new Error(`${label}: preview triggered a download or left the page`);
+  await dialog(page).getByRole('button',{name:'تنزيل',exact:true}).click();await waitForCall(page,'openFile',label);
+  await page.keyboard.press('Escape');await dialog(page).waitFor({state:'detached'});
   console.log(`ok ${label}: ${phone ? 'cards' : 'table'}, the request under a legal hold first, ${basics}; approve through the red confirmation (decidePayment pr1 approve v1), reject with a reason, record evidence with the standard date picker, the own request offers no approval and its details say why, «للسداد» blocks the unverified bill and requests the other (requestPayment b4 1000.00 with its key), the history opens its evidence`);
 }
 
@@ -592,6 +601,61 @@ async function checkStatus(page, origin, width, screen, status) {
   }
 }
 
+async function checkHeldEvidence(page,origin,width,lang){
+ const t=(en,ar)=>lang==='ar'?ar:en,label=`finance-held-evidence-${width}-${lang}`;
+ await open(page,origin,width,`?screen=payments&lang=${lang}`);
+ await page.getByRole('group',{name:t('Actions for PR-00004','إجراءات PR-00004'),exact:true}).getByRole('button',{name:t('Record the evidence','تسجيل الإثبات'),exact:true}).click();
+ await dialog(page).getByRole('textbox',{name:t('Bank or accounting reference','مرجع البنك أو النظام المحاسبي'),exact:true}).fill('TEST-FILE-WAIT-01');await page.evaluate(()=>window.financeHoldUpload());
+ await dialog(page).locator('input[type=file]').last().setInputFiles({name:'synthetic-evidence.txt',mimeType:'text/plain',buffer:Buffer.from('SYNTHETIC evidence only')});await dialog(page).getByRole('progressbar').waitFor();
+ if(!await dialog(page).getByRole('button',{name:t('Record the payment','تسجيل السداد'),exact:true}).isDisabled()||!await dialog(page).locator('.standard-overlay__actions:visible').getByRole('button',{name:t('Close','إغلاق'),exact:true}).isDisabled())throw new Error(`FINANCE-PAYMENT-UPLOAD-1 ${label}: selected bank advice can be omitted or its busy form closed.`);
+ await page.evaluate(()=>window.financeReleaseUpload());await dialog(page).locator('.fin-std__file-name').getByText('synthetic-evidence.txt',{exact:true}).waitFor();await dialog(page).getByRole('button',{name:t('Record the payment','تسجيل السداد'),exact:true}).click();await dialog(page).waitFor({state:'detached'});
+ const calls=await page.evaluate(()=>window.__financePreviewCalls.filter(call=>call.name==='recordPayment'));if(calls.length!==1||calls[0].args[0]!=='pr4'||calls[0].args[3]!=='file-synthetic-evidence.txt')throw new Error(`${label}: evidence ID omitted or payment record duplicated`);console.log(`ok ${label}: held upload blocks saving/close; exact uploaded ID recorded once`);
+}
+
+async function checkPaymentIntent(page,origin,width,lang){
+ const t=(en,ar)=>lang==='ar'?ar:en,label=`payment-intent-${width}-${lang}`,act=(ref,name)=>page.getByRole('group',{name:t(`Actions for ${ref}`,`إجراءات ${ref}`),exact:true}).getByRole('button',{name,exact:true});
+ const close=async()=>{await dialog(page).locator('.standard-overlay__actions:visible').getByRole('button',{name:t('Close','إغلاق'),exact:true}).click();await dialog(page).waitFor({state:'detached'});};
+ const pay=async()=>{await page.getByRole('button',{name:new RegExp(t('Posted bills to pay','فواتير مرحّلة للسداد'))}).click();await act('FB-000004',t('Request payment','طلب السداد')).click();};
+ await open(page,origin,width,`?screen=payments&lang=${lang}&payment-case=lost-request`);await pay();
+ const amount=()=>dialog(page).getByRole('textbox',{name:t('Amount (SAR)','المبلغ (ريال)'),exact:true}),note=()=>dialog(page).getByRole('textbox',{name:t('Note','ملاحظة'),exact:true});
+ await amount().fill('750.25');await note().fill('SYNTHETIC original private note');await close();await act('FB-000004',t('Request payment','طلب السداد')).click();
+ if(await amount().inputValue()!=='750.25'||await note().inputValue()!=='SYNTHETIC original private note')throw new Error(`FINANCE-PAYMENT-INTENT-1 ${label}: reopening erased entries`);
+ await dialog(page).getByRole('button',{name:t('Request payment','طلب السداد'),exact:true}).click();await dialog(page).getByRole('alert').waitFor();await checkBasics(page,`${label}-uncertain-request`,width,1);
+ if(!await amount().isDisabled())throw new Error(`${label}: unknown request is editable`);await close();await act('FB-000004',t('Request payment','طلب السداد')).click();
+ if(!await amount().isDisabled()||await note().inputValue()!=='SYNTHETIC original private note')throw new Error(`${label}: uncertain original intent not restored`);
+ await dialog(page).getByRole('button',{name:t('Try again','إعادة المحاولة'),exact:true}).click();await dialog(page).waitFor({state:'detached'});
+ const requestCalls=await page.evaluate(()=>window.__financePreviewCalls.filter(call=>call.name==='requestPayment'));if(requestCalls.length!==2||JSON.stringify(requestCalls[0].args)!==JSON.stringify(requestCalls[1].args))throw new Error(`${label}: retry created different request`);
+ if(!(await page.locator('.fin-std__notice').textContent()).includes('750.25'))throw new Error(`${label}: canonical requested amount missing`);
+ await open(page,origin,width,`?screen=payments&lang=${lang}&payment-case=lost-record`);await act('PR-00004',t('Record the evidence','تسجيل الإثبات')).click();
+ const reference=()=>dialog(page).getByRole('textbox',{name:t('Bank or accounting reference','مرجع البنك أو النظام المحاسبي'),exact:true});await reference().fill('BANK-ORIGINAL-01');
+ await dialog(page).locator('input[type=file]').last().setInputFiles({name:'retained-advice.txt',mimeType:'text/plain',buffer:Buffer.from('SYNTHETIC advice')});await dialog(page).locator('.fin-std__file-name').getByText('retained-advice.txt',{exact:true}).waitFor();await close();await act('PR-00004',t('Record the evidence','تسجيل الإثبات')).click();
+ if(await reference().inputValue()!=='BANK-ORIGINAL-01')throw new Error(`${label}: record reference draft lost`);await dialog(page).locator('.fin-std__file-name').getByText('retained-advice.txt',{exact:true}).waitFor();
+ await dialog(page).getByRole('button',{name:t('Record the payment','تسجيل السداد'),exact:true}).click();await dialog(page).getByRole('alert').waitFor();await checkBasics(page,`${label}-uncertain-record`,width,1);await close();await act('PR-00004',t('Record the evidence','تسجيل الإثبات')).click();
+ if(!await reference().isDisabled())throw new Error(`${label}: unknown recording editable`);
+ await dialog(page).getByRole('button',{name:t('Check the recorded payment','تحقق من السداد المسجل'),exact:true}).click();await dialog(page).waitFor({state:'detached'});
+ const recorded=await page.evaluate(()=>window.__financePreviewCalls.filter(call=>call.name==='recordPayment'));const uploads=await page.evaluate(()=>window.__financePreviewCalls.filter(call=>call.name==='upload'));if(recorded.length!==1||recorded[0].args[3]!=='file-retained-advice.txt'||uploads.length!==1)throw new Error(`${label}: recovered receipt wrote/uploaded again`);
+ await open(page,origin,width,`?screen=payments&lang=${lang}&payment-case=canonical-record`);await act('PR-00004',t('Record the evidence','تسجيل الإثبات')).click();await reference().fill('BANK-UNAPPLIED');await dialog(page).getByRole('button',{name:t('Record the payment','تسجيل السداد'),exact:true}).click();await dialog(page).waitFor({state:'detached'});
+ const notice=await page.locator('.fin-std__notice').textContent();if(!notice.includes('BANK-CANONICAL')||notice.includes('BANK-UNAPPLIED')||!notice.includes(t('previously recorded','المسجل سابقاً')))throw new Error(`FINANCE-PAYMENT-RECEIPT-1 ${label}: input claimed as stored ${notice}`);
+ await open(page,origin,width,`?screen=payments&lang=${lang}&payment-case=ack-read`);await pay();await dialog(page).getByRole('button',{name:t('Request payment','طلب السداد'),exact:true}).click();await dialog(page).waitFor({state:'detached'});await page.getByText(t('The change is saved. Refresh the list before requesting another payment.','حُفظ التغيير. حدّث القائمة قبل طلب سداد آخر.'),{exact:true}).waitFor();
+ if(await act('FB-000004',t('Request payment','طلب السداد')).count())throw new Error(`FINANCE-PAYMENT-ACK-1 ${label}: stale askable permits fresh request`);await page.getByRole('button',{name:t('Refresh','تحديث'),exact:true}).click();await act('FB-000004',t('Request payment','طلب السداد')).waitFor();
+ await open(page,origin,width,`?screen=payments&lang=${lang}&payment-case=many-history`);await page.getByRole('button',{name:new RegExp(t('History','السجل'))}).click();const more=page.getByRole('button',{name:t('Show more','عرض المزيد'),exact:true});if(await more.count())await more.click();await page.getByRole('button',{name:t('Open PR-H0059','فتح PR-H0059'),exact:true}).waitFor();await checkBasics(page,`${label}-full-history`,width,0);
+ console.log(`ok ${label}: request draft/key and unknown retry stable; bank advice/reference survive close; positive read receipt writes once; canonical result shown; failed ACK refresh fenced; all 62 history rows reachable`);
+}
+
+async function checkCorrectionIntent(page,origin,width,lang){
+ const t=(en,ar)=>lang==='ar'?ar:en,label=`correction-intent-${width}-${lang}`,note=()=>page.getByRole('textbox',{name:t('What changed','ما الذي تغيّر'),exact:true}),save=()=>page.getByRole('button',{name:t('Save the corrected version','حفظ النسخة المصحّحة'),exact:true});
+ const enter=async(scenario)=>{await open(page,origin,width,`?screen=bills&bill=b1&correct=1&lang=${lang}&correction-case=${scenario}`);await note().waitFor();};
+ const attach=async()=>{await page.locator('input[type=file]').last().setInputFiles({name:'corrected-source.txt',mimeType:'text/plain',buffer:Buffer.from('SYNTHETIC corrected bill')});await page.locator('.fin-std__file-name').getByText('corrected-source.txt',{exact:true}).waitFor();};
+ const leave=async()=>{if(width<768)await page.getByRole('button',{name:'FB-000001',exact:true}).click();else await page.getByRole('link',{name:'FB-000001',exact:true}).click();await page.locator('#fin-bill-next').waitFor();};
+ const reopen=async()=>{await page.getByRole('button',{name:t('Corrected bill','فاتورة مصحّحة'),exact:true}).click();await note().waitFor();};
+ await enter('lost');await note().fill('SYNTHETIC correction original note');await attach();await leave();await reopen();if(await note().inputValue()!=='SYNTHETIC correction original note')throw new Error(`${label}: closing discarded private correction draft`);await page.locator('.fin-std__file-name').getByText('corrected-source.txt',{exact:true}).waitFor();
+ await save().click();await page.getByRole('alert').waitFor();await checkBasics(page,`${label}-unknown`,width,1);if(!await note().isDisabled()||!await save().isDisabled())throw new Error(`${label}: unknown correction editable or repeatable`);await leave();await reopen();if(await note().inputValue()!=='SYNTHETIC correction original note'||!await note().isDisabled())throw new Error(`${label}: uncertain correction lost across close`);await page.getByRole('button',{name:t('Try again','إعادة المحاولة'),exact:true}).click();await page.locator('#fin-bill-next').waitFor();
+ let writes=await page.evaluate(()=>window.__financePreviewCalls.filter(call=>call.name==='correctBill'));if(writes.length!==1||writes[0].args[1]!==1||writes[0].args[2].file_id!=='file-corrected-source.txt'||writes[0].args[2].note!=='SYNTHETIC correction original note')throw new Error(`${label}: recovery repeated/lost original correction`);
+ await enter('stale');await note().fill('SYNTHETIC retained stale note');await attach();await save().click();await page.getByRole('alert').waitFor();await page.getByRole('button',{name:t('Review the current bill','مراجعة الفاتورة الحالية'),exact:true}).click();await page.getByRole('button',{name:t('Use the current bill version','استخدام نسخة الفاتورة الحالية'),exact:true}).click();if(await note().inputValue()!=='SYNTHETIC retained stale note')throw new Error(`${label}: reviewing stale version lost note`);await save().click();await page.locator('#fin-bill-next').waitFor();writes=await page.evaluate(()=>window.__financePreviewCalls.filter(call=>call.name==='correctBill'));if(writes.length!==2||writes[0].args[1]!==1||writes[1].args[1]!==2)throw new Error(`${label}: version review silently overwrote or didn't adopt latest`);
+ await enter('ack-read');await note().fill('SYNTHETIC confirmed correction');await attach();await save().click();await page.locator('#fin-bill-next').waitFor();await page.getByText(t('The corrected version is saved; details could not be refreshed. Try again to read them.','حُفظت النسخة المصحّحة؛ تعذّر تحديث التفاصيل. أعد المحاولة لقراءتها.'),{exact:true}).waitFor();if((await page.locator('body').innerText()).includes(t('Nothing changed.','لم يتغير شيء.')))throw new Error(`${label}: acknowledged correction presented as failed`);writes=await page.evaluate(()=>window.__financePreviewCalls.filter(call=>call.name==='correctBill'));if(writes.length!==1)throw new Error(`${label}: acknowledged correction repeated`);
+ console.log(`ok ${label}: private fields/file survive close; uncertain result freezes and recovers by read once; stale version explicitly reviewed with draft retained; ACK survives failed detail refresh`);
+}
+
 async function main() {
   const executablePath = browserExecutable();
   if (!executablePath) {
@@ -618,11 +682,17 @@ async function main() {
     const errors = [];
     page.on('pageerror', (error) => errors.push(String(error)));
     for (const width of widths) {
+      if(process.argv.includes('--corrections-only')){for(const lang of ['ar','en'])await checkCorrectionIntent(page,server.origin,width,lang);continue;}
+      if(process.argv.includes('--payments-only')){for(const lang of ['ar','en'])await checkPaymentIntent(page,server.origin,width,lang);continue;}
+      if(process.argv.includes('--evidence-only')){for(const lang of ['ar','en'])await checkHeldEvidence(page,server.origin,width,lang);continue;}
       for (const lang of ['ar', 'en']) await checkBillsList(page, server.origin, width, lang);
       await checkBillHolds(page, server.origin, width);
       await checkRegister(page, server.origin, width);
       await checkInbox(page, server.origin, width);
       for (const lang of ['ar', 'en']) await checkPayments(page, server.origin, width, lang);
+      for(const lang of ['ar','en'])await checkHeldEvidence(page,server.origin,width,lang);
+      for(const lang of ['ar','en'])await checkPaymentIntent(page,server.origin,width,lang);
+      for(const lang of ['ar','en'])await checkCorrectionIntent(page,server.origin,width,lang);
       await checkRefused(page, server.origin, width);
       await checkRoles(page, server.origin, width);
       for (const screen of ['bills', 'payments']) for (const status of STATES) await checkStatus(page, server.origin, width, screen, status);

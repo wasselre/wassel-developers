@@ -66,7 +66,7 @@ const { api } = buildCollectionsFixture({ role, status, refuse, many: params.get
 useAccessStore.setState({ me: previewAccess(role), status: 'ready', error: '' });
 // «فتح الصفقة» follows the deals page grant (sw_deals): the manager holds it, the others do not.
 useAppStore.setState({
-  initialized: true, currentUserId: ME, language: params.get('lang') === 'en' ? 'en' : 'ar',
+  initialized: true, currentUserId: ME, authUid: ME, language: params.get('lang') === 'en' ? 'en' : 'ar',
   users: [{ id: ME, name_ar: 'يوسف (تجربة)', name_en: 'Yousef (sample)', profile_id: 'preview-profile', is_active: true }],
   ...sampleClientsStore(),
   profiles: [{ id: 'preview-profile', name: 'Preview', is_admin: false, permissions: {}, page_access: { sw_deals: role === 'manager' } }],

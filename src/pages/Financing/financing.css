@@ -1,0 +1,46 @@
+.financing-page {
+  max-width: 1200px;
+  margin-inline: auto;
+  padding: var(--standard-space-16);
+  font-family: var(--standard-font-family);
+  color: var(--standard-shade);
+  font-size: var(--standard-text-16);
+  line-height: var(--standard-line-interface);
+}
+.financing-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); }
+.financing-panel {
+  display: grid;
+  align-content: start;
+  gap: var(--standard-space-24);
+  min-width: 0;
+  padding: var(--standard-space-16);
+  border: 1px solid var(--standard-border-20);
+  border-radius: var(--standard-radius-20);
+  background: var(--standard-white);
+}
+.financing-input { display: grid; gap: var(--standard-space-8); min-width: 0; }
+.financing-input__badge { margin: 0; font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); }
+.financing-estimate { margin: 0; font-size: var(--standard-text-14); line-height: var(--standard-line-paragraph); }
+.financing-results { text-align: center; }
+.financing-results h2 { margin: 0; font-size: var(--standard-text-20); font-weight: var(--standard-weight-bold); }
+.financing-donut { position: relative; width: 100%; max-width: 264px; aspect-ratio: 1; margin-inline: auto; }
+.financing-donut > svg { display: block; width: 100%; height: 100%; transform: rotate(-90deg); }
+.financing-donut__loan { stroke: var(--standard-sand); }
+.financing-donut__interest { stroke: var(--standard-shade); }
+.financing-donut__total { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--standard-space-8); padding: var(--standard-space-32); }
+.financing-donut__total > span { max-width: 156px; font-size: var(--standard-text-14); }
+.financing-donut__total > strong { font-size: var(--standard-text-18); overflow-wrap: anywhere; }
+.financing-legend { display: flex; justify-content: center; flex-wrap: wrap; gap: var(--standard-space-16); font-size: var(--standard-text-14); }
+.financing-legend > span { display: inline-flex; align-items: center; gap: var(--standard-space-8); }
+.financing-legend i { display: inline-block; width: 12px; height: 12px; border-radius: var(--standard-radius-chip); }
+.financing-legend__interest { background: var(--standard-shade); }
+.financing-legend__loan { background: var(--standard-sand); }
+.financing-facts { display: grid; gap: var(--standard-space-16); margin: 0; padding-top: var(--standard-space-16); border-top: 1px solid var(--standard-divider-10); }
+.financing-facts dt { font-size: var(--standard-text-14); }
+.financing-facts dd { margin: var(--standard-space-4) 0 0; font-size: var(--standard-text-20); font-weight: var(--standard-weight-bold); overflow-wrap: anywhere; }
+.financing-copy-error { margin: 0; color: var(--standard-danger); font-size: var(--standard-text-14); line-height: var(--standard-line-paragraph); }
+@media (min-width: 1024px) {
+  .financing-page { padding: var(--standard-space-24); }
+  .financing-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 360px); gap: var(--standard-space-24); }
+  .financing-panel { padding: var(--standard-space-24); }
+}

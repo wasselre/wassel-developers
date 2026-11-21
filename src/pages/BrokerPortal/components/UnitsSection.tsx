@@ -1,3 +1,10 @@
+import BrokerActionButton from './BrokerActionButton';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { Button } from '@/components/ui/standard/Button';
+import { CustomerModal, useCustomerFence } from '../../public/CustomerStandard';
+import { useBrokerPortalApi } from '../lib/apiContext';
+import { CustomerSelect } from '../../public/CustomerStandard';
+import { TextField } from '@/components/ui/standard/Field';
 /**
  * Units inventory for the broker page: filters, a responsive list, and a unit
  * sheet (floor plan, components, payment plans with SAR amounts, share).
@@ -5,10 +12,9 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BedDouble, Bath, Check, Copy, Maximize2, MessageCircle, Ruler, X } from 'lucide-react';
-import { fetchUnitLink, type PortalFile, type PortalUnit, type UnitStatus } from '../lib/api';
+import { type PortalFile, type PortalUnit, type UnitStatus } from '../lib/api';
 import { bi, fmtMoney, fmtNum, fmtPct, makeT } from '../lib/i18n';
 import { Lightbox } from './Media';
-import { flash } from '../lib/flash';
 
 type StatusFilter = UnitStatus | 'all';
 type Sort = 'price_asc' | 'price_desc' | 'area_desc' | 'number';
@@ -141,62 +147,44 @@ export default function UnitsSection({
   return (
     <div className="space-y-4">
       {/* Status chips: only when reserved or sold units are sent (the portal sends available units only) */}
-      {counts.reserved + counts.sold > 0 && <div className="flex flex-wrap gap-2">
-        {(['available', 'reserved', 'sold', 'all'] as const).map((s) => (
-          <button
-            key={s}
-            type="button"
-            onClick={() => setStatus(s)}
-            className={`px-3.5 py-1.5 rounded-full text-sm font-bold border transition ${
-              status === s ? 'bg-chocolate text-white border-chocolate' : 'bg-white text-charcoal border-sand hover:border-copper'
-            }`}
-          >
-            {t(s)} <span className="opacity-60 ms-1">{counts[s]}</span>
-          </button>
-        ))}
-      </div>}
+      {counts.reserved + counts.sold > 0 && <ChoiceButtons label={t('status')} value={status} options={(['available', 'reserved', 'sold', 'all'] as const).map((value) => ({ value, label: `${t(value)} (${counts[value]})` }))} onChange={(value) => setStatus(value as StatusFilter)} />}
+
 
       {/* Filters */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
         {types.length > 1 && (
-          <select className={select} value={type} onChange={(e) => setType(e.target.value)} aria-label={t('type')}>
+          <CustomerSelect className={select} value={type} onChange={(e) => setType(e.target.value)} aria-label={t('type')}>
             <option value="">{t('anyType')}</option>
             {types.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </select>
+          </CustomerSelect>
         )}
         {bedOptions.length > 1 && (
-          <select className={select} value={beds} onChange={(e) => setBeds(e.target.value)} aria-label={t('bedrooms')}>
+          <CustomerSelect className={select} value={beds} onChange={(e) => setBeds(e.target.value)} aria-label={t('bedrooms')}>
             <option value="">{t('anyBedrooms')}</option>
             {bedOptions.map((b) => <option key={b} value={String(b)}>{b} {t('rooms')}</option>)}
-          </select>
+          </CustomerSelect>
         )}
         {buildings.length > 1 && (
-          <select className={select} value={building} onChange={(e) => setBuilding(e.target.value)} aria-label={t('building')}>
+          <CustomerSelect className={select} value={building} onChange={(e) => setBuilding(e.target.value)} aria-label={t('building')}>
             <option value="">{t('anyBuilding')}</option>
             {buildings.map((b) => <option key={b} value={b}>{t('building')} {b}</option>)}
-          </select>
+          </CustomerSelect>
         )}
-        <input
-          className={select}
-          inputMode="numeric"
-          placeholder={`${t('maxPrice')} (${t('sar')})`}
-          value={maxPrice}
-          onChange={(e) => setMaxPrice(e.target.value)}
-        />
-        <select className={select} value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label={t('sortBy')}>
+        <TextField label={`${t('maxPrice')} (${t('sar')})`} inputMode="numeric" value={maxPrice} onChange={setMaxPrice} />
+        <CustomerSelect className={select} value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label={t('sortBy')}>
           <option value="price_asc">{t('sortPriceAsc')}</option>
           <option value="price_desc">{t('sortPriceDesc')}</option>
           <option value="area_desc">{t('sortAreaDesc')}</option>
           <option value="number">{t('sortNumber')}</option>
-        </select>
+        </CustomerSelect>
       </div>
 
       <div className="flex items-center justify-between text-sm text-charcoal/60">
         <span>{shown.length} {t('unitsShown')}</span>
         {focusUnitIds && (
-          <button type="button" onClick={onClearFocus} className="inline-flex items-center gap-1 text-copper font-bold">
+          <Button tone="secondary" onClick={onClearFocus}>
             <X size={14} /> {t('viewPlan')} — {t('all')}
-          </button>
+          </Button>
         )}
       </div>
 
@@ -242,7 +230,7 @@ export default function UnitsSection({
       )}
 
       {openUnit && (
-        <UnitSheet
+        <UnitSheet key={`${token}:${projectId}:${openUnit.id}`}
           unit={openUnit}
           plan={openUnit.plan_file_id ? filesById.get(openUnit.plan_file_id) ?? null : null}
           isAr={isAr}
@@ -267,15 +255,14 @@ function UnitSheet({
   projectId: string;
   onClose: () => void;
 }) {
+  const { fetchUnitLink } = useBrokerPortalApi();
+  const current = useCustomerFence(`${token}:${projectId}:${unit.id}`);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (copiedTimer.current) clearTimeout(copiedTimer.current); }, []);
   const t = makeT(isAr);
   const [zoom, setZoom] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !zoom) onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [zoom, onClose]);
 
   // The client gets a tracked page made for THIS unit (the same kind our own
   // line sends — docs/prd/tracked-links.md), never a link into the broker
@@ -283,6 +270,7 @@ function UnitSheet({
   const linkRef = useRef<Promise<string> | null>(null);
   const unitLink = (): Promise<string> => {
     linkRef.current ??= fetchUnitLink(token, projectId, unit.id).then((r) => {
+      if (!current()) throw new Error('link_scope_changed');
       if (!r.ok || !r.url) throw new Error(r.reason ?? 'no unit link');
       return r.url;
     });
@@ -309,7 +297,7 @@ function UnitSheet({
     } catch (e) {
       console.error('[broker-portal] unit link failed:', e);
       w?.close();
-      flash(t('linkFailed'), 'error');
+      if (current()) throw new Error(t('linkFailed'));
     }
   };
 
@@ -323,11 +311,12 @@ function UnitSheet({
       } else {
         await navigator.clipboard.writeText(await unitLink());
       }
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      if (!current()) return;
+      setCopied(true); if (copiedTimer.current) clearTimeout(copiedTimer.current);
+      copiedTimer.current = setTimeout(() => { if (current()) setCopied(false); }, 2000);
     } catch (e) {
       console.error('[broker-portal] unit link copy failed:', e);
-      flash(t(linkRef.current ? 'copyFailed' : 'linkFailed'), 'error');
+      if (current()) throw new Error(t(linkRef.current ? 'copyFailed' : 'linkFailed'));
     }
   };
 
@@ -342,22 +331,8 @@ function UnitSheet({
   ].filter((f): f is [string, string] => !!f[1]);
 
   return (
-    <div className="fixed inset-0 z-70 bg-black/50 flex items-end sm:items-center justify-center sm:p-4" role="dialog" aria-modal="true" onClick={onClose}>
-      <div
-        className="w-full sm:max-w-3xl max-h-[92vh] overflow-y-auto bg-cream-light rounded-t-3xl sm:rounded-2xl shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 px-5 py-4 bg-white/95 backdrop-blur-sm border-b border-sand/40">
-          <div className="min-w-0">
-            <div className="text-xs text-charcoal/50 truncate">{projectName}</div>
-            <div className="text-lg font-bold text-chocolate truncate">{unitTitle(unit, isAr)}</div>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <StatusPill unit={unit} isAr={isAr} />
-            <button type="button" onClick={onClose} aria-label={t('close')} className="p-2 rounded-lg hover:bg-cream"><X size={18} /></button>
-          </div>
-        </div>
-
+    <CustomerModal wide title={unitTitle(unit, isAr)} onClose={onClose}>
+      <p>{projectName}</p><StatusPill unit={unit} isAr={isAr} />
         <div className="p-5 space-y-5">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div className="rounded-2xl bg-white border border-sand/40 overflow-hidden relative min-h-[220px] flex items-center justify-center">
@@ -426,22 +401,13 @@ function UnitSheet({
           {unit.status === 'available' && (
             <div className="pt-1">
               <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => void shareWhatsapp()}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#25D366] text-white text-sm font-bold hover:opacity-90"
-                >
-                  <MessageCircle size={16} /> {t('shareWhatsapp')}
-                </button>
-                <button type="button" onClick={() => void copy()} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-sand text-sm font-bold text-charcoal hover:border-copper">
-                  {copied ? <Check size={16} className="text-emerald-600" /> : <Copy size={16} />} {copied ? t('copied') : t('copyLink')}
-                </button>
+                <BrokerActionButton scope={`${token}:${projectId}:${unit.id}:share`} action={shareWhatsapp} failure={t('linkFailed')}><MessageCircle size={20} />{t('shareWhatsapp')}</BrokerActionButton>
+                <BrokerActionButton scope={`${token}:${projectId}:${unit.id}:copy`} action={copy} failure={t('copyFailed')}>{copied ? <Check size={20} /> : <Copy size={20} />}{copied ? t('copied') : t('copyLink')}</BrokerActionButton>
               </div>
               <div className="mt-2 text-[11px] text-charcoal/50">{t('unitLinkNote')}</div>
             </div>
           )}
         </div>
-      </div>
       {zoom && plan && (
         <Lightbox
           items={[{ id: plan.id, src: plan.url, kind: 'image', caption: unitTitle(unit, isAr), download: plan.download }]}
@@ -451,7 +417,7 @@ function UnitSheet({
           isAr={isAr}
         />
       )}
-    </div>
+    </CustomerModal>
   );
 }
 

@@ -1,9 +1,11 @@
+import {pmAuthoritySnapshot,pmFailure,usePmAuthorityKey} from './designScope';
+import {UserFacingError} from '@/components/ui/standard/UserFacingError';
 /**
  * Small pieces every property management screen shares: loading and refusal lines, a
  * reason form, state pills, and a hook that loads one database call and keeps its
  * refusal in the person's words.
  */
-import { useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Loader2, RefreshCw } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useFrameDrawsTitle } from '@/components/layout/WorkspaceFrame';
@@ -25,31 +27,39 @@ export function useT(): (ar: string, en: string) => string {
 }
 
 /** Loads one call and reloads on demand; `error` is the refusal in the person's words. */
-export function usePmLoad<T>(fn: (api: PmApi) => Promise<T>, deps: unknown[]): { data: T | null; error: string; loading: boolean; reload: () => Promise<void> } {
-  const api = useContext(PmApiContext);
-  const isAr = useIsAr();
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const reload = useCallback(async () => {
-    setLoading(true);
-    try { setData(await fn(api)); setError(''); } catch (e) { setError(pmError(e, isAr)); } finally { setLoading(false); }
-  }, [api, isAr, ...deps]);
-  useEffect(() => { void reload(); }, [reload]);
-  return { data, error, loading, reload };
+export function usePmLoad<T>(fn:(api:PmApi)=>Promise<T>,deps:unknown[]):{data:T|null;error:string;loading:boolean;reload:()=>Promise<void>;retry:()=>Promise<void>;setData:(value:T)=>void}{
+ const api=useContext(PmApiContext),ar=useIsAr(),authority=usePmAuthorityKey(),scope=JSON.stringify([authority,...deps]);
+ const [state,setState]=useState<{scope:string;data:T|null;error:string;loading:boolean}>(()=>({scope,data:null,error:'',loading:true}));
+ const latest=useRef({scope,fn,authority}),ticket=useRef(0),mounted=useRef(true);latest.current={scope,fn,authority};
+ useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;ticket.current++;};},[]);
+ const load=useCallback(async()=>{
+  if(!mounted.current)return false;
+  const start=latest.current,request=++ticket.current,current=()=>mounted.current&&request===ticket.current&&latest.current.scope===start.scope&&pmAuthoritySnapshot()===start.authority;
+  setState(old=>old.scope===start.scope?{...old,loading:true}:{scope:start.scope,data:null,error:'',loading:true});
+  try{const value=await start.fn(api);if(!current())return false;setState({scope:start.scope,data:value,error:'',loading:false});return true;}
+  catch(reason){if(current())setState(old=>({scope:start.scope,data:old.scope===start.scope&&!/42501|forbidden|permission|denied|\b40[134]\b|\b(?:[a-z_]+_)?not_found\b/i.test(String(reason))?old.data:null,error:pmFailure(reason,ar,true),loading:false}));return false;}
+ },[api,ar,scope]);
+ const reload=useCallback(async()=>{await load();},[load]);
+ const retry=useCallback(async()=>{if(!await load())throw new UserFacingError(ar?'تعذّر تحديث التفاصيل.':'The details could not be refreshed.');},[load,ar]);
+ useEffect(()=>{void reload();return()=>{ticket.current++;};},[reload]);
+ const setData=(data:T)=>{if(!mounted.current||latest.current.scope!==scope||pmAuthoritySnapshot()!==authority)return;ticket.current++;setState({scope,data,error:'',loading:false});};
+ return {...(state.scope===scope?state:{data:null,error:'',loading:true}),reload,retry,setData};
 }
 
-/** Runs one action, then a follow-up; keeps the refusal to show beside the button. */
-export function useAct(): { busy: boolean; error: string; act: (fn: () => Promise<unknown>, after?: () => unknown) => Promise<boolean>; clear: () => void } {
-  const isAr = useIsAr();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const act = async (fn: () => Promise<unknown>, after?: () => unknown) => {
-    setBusy(true); setError('');
-    try { await fn(); await after?.(); return true; } catch (e) { setError(pmError(e, isAr)); return false; } finally { setBusy(false); }
-  };
-  return { busy, error, act, clear: () => setError('') };
+/** A synchronous once lock and current-scope callbacks keep acknowledged writes separate from follow-up reads. */
+export function useAct(){
+ const ar=useIsAr(),authority=usePmAuthorityKey(),latest=useRef(authority),mounted=useRef(true),lock=useRef(false);latest.current=authority;
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[attempt,setAttempt]=useState(0),[saved,setSaved]=useState(false);
+ useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+ useEffect(()=>{if(!saved)return;const timer=setTimeout(()=>setSaved(false),2000);return()=>clearTimeout(timer);},[saved]);
+ const current=()=>mounted.current&&latest.current===authority&&pmAuthoritySnapshot()===authority;
+ const act=async(fn:()=>Promise<unknown>,after?:(result:unknown)=>unknown):Promise<boolean>=>{
+  if(lock.current||!current())return false;lock.current=true;setBusy(true);setSaved(false);
+  try{let value:unknown;try{value=await fn();}catch(reason){if(current()){setError(pmFailure(reason,ar));setAttempt(value=>value+1);}return false;}
+   if(!current())return false;setError('');setSaved(true);try{await after?.(value);}catch{/* A read after an acknowledged write owns its failure state. */}return current();
+  }finally{lock.current=false;if(current())setBusy(false);}
+ };
+ return {busy,error,attempt,saved,act,isCurrent:current,clear:()=>setError('')};
 }
 
 export function Heading({ eyebrow, title, text, onReload, loading, children }: { eyebrow: string; title: string; text?: string; onReload?: () => void; loading?: boolean; children?: ReactNode }) {

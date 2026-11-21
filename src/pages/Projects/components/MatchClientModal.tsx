@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Search } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
-import Button from '@/components/ui/Button';
+import { InventoryLegacyButton as Button } from '@/pages/ProjectsInventory/InventoryControls';
 import Badge from '@/components/ui/Badge';
 import {
   fetchProjectFinder,

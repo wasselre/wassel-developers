@@ -1,252 +1,122 @@
-/**
- * Finance → «تكاليف المشاريع»: per project and cost code, the approved budget, what is reserved,
- * committed by issued orders, approved but not posted, posted and paid, each before VAT and total, with
- * the budget basis in force printed above (app_fin_costs). Below it the project's budget versions (a
- * change is a new approved version), and Procurement's funding requests and issued orders to answer.
- */
-import { useMemo, useState } from 'react';
-import { Check, PauseCircle, Plus, Trash2 } from 'lucide-react';
-import { useHas } from '@/lib/access/useAccess';
-import { finRequestKey, type Budget, type BudgetVersion, type CostCode, type CostFigure, type Costs, type FundingRequest, type IssuedOrder } from '@/lib/finance/api';
-import { BASIS, BUDGET_STATUS, FIGURE, RESERVATION_STATUS, word } from '@/lib/finance/labels';
-import { money, vatPreview } from '@/lib/finance/money';
-import { HANDOFF_STATUS_WORDS } from '@/lib/handoffs/api';
-import { AmountLines, Empty, Field, HandoffFiles, Heading, Loading, Note, PairText, Pill, ReasonForm, Refusal, Section, day, nameOf, personName,
-  useAct, useFinApi, useFinLoad, useIsAr, useMe, useT } from './parts';
-
-const FIGURES: CostFigure[] = ['budget', 'reserved', 'committed', 'approved_not_posted', 'posted', 'paid', 'billed_outside_orders'];
-
-function CostTable({ costs }: { costs: Costs }) {
-  const isAr = useIsAr(); const t = useT();
-  const strong = costs.basis;
-  if (costs.lines.length === 0) return <Empty text={t('لا ميزانية معتمدة ولا حركات لهذا المشروع بعد.', 'No approved budget or movements for this project yet.')} />;
-  return <div className="space-y-2">
-    <p className="rounded-lg bg-[#f2eef9] px-3 py-2 text-xs text-[#6B4226]">
-      {t('أساس الميزانية', 'Budget basis')}: <strong>{word(BASIS, costs.basis, isAr)}</strong> · {costs.basis_source === 'project' ? t('خاص بهذا المشروع', 'set for this project') : t('إعداد الشركة', 'company setting')}
-      {' · '}{t('يظهر كل مبلغ قبل الضريبة ثم الإجمالي؛ العمود المعتمد بخط عريض.', 'Every figure shows before VAT, then the total; the column in force is bold.')}
-    </p>
-    <div className="grid gap-2 md:grid-cols-2">
-      {costs.lines.map((l) => <article key={l.cost_code.id} className={`rounded-lg border p-3 ${l.over_budget ? 'border-red-300 bg-red-50/40' : 'border-[#e3ccb866]'}`}>
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h4 className="text-sm font-semibold">{l.cost_code.code} · {nameOf(l.cost_code, isAr)}</h4>
-          {l.over_budget && <Pill tone="bad" text={t('تجاوز الميزانية', 'Over budget')} />}
-        </div>
-        <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 text-xs">
-          <dt className="sr-only">{t('البند', 'Figure')}</dt>
-          <dd className="text-end text-[10px] uppercase tracking-wide text-charcoal/55">{t('قبل الضريبة · الإجمالي', 'Before VAT · Total')}</dd>
-          {FIGURES.map((f) => <div key={f} className="contents"><dt className="text-charcoal/70">{word(FIGURE, f, isAr)}</dt><dd className="text-end"><PairText pair={l[f]} strong={strong} /></dd></div>)}
-          <dt className="font-semibold">{word(FIGURE, 'available', isAr)}</dt>
-          <dd className="text-end"><PairText pair={l.available} strong={strong} /></dd>
-        </dl>
-      </article>)}
-    </div>
-  </div>;
+/** Project costs, versioned budgets and Procurement funding use the existing Finance contracts. */
+import {useEffect,useRef,useState} from 'react';
+import {Plus,Trash2} from 'lucide-react';
+import {useAccessStore} from '@/lib/access/useAccess';
+import {workspacePageGrant} from '@/lib/access/pages';
+import {useAppStore} from '@/stores/appStore';
+import {finRequestKey,type Budget,type BudgetVersion,type CostCode,type CostFigure,type Costs} from '@/lib/finance/api';
+import {BASIS,BUDGET_STATUS,FIGURE,RESERVATION_STATUS,word} from '@/lib/finance/labels';
+import {toHalalas,vatPreview} from '@/lib/finance/money';
+import {HANDOFF_STATUS_WORDS} from '@/lib/handoffs/api';
+import {Button} from '@/components/ui/standard/Button';
+import {DataList,type DataColumn} from '@/components/ui/standard/DataList';
+import {DecimalMoneyField} from '@/components/ui/standard/DecimalMoneyField';
+import {StandardForm,TextField,useStandardForm} from '@/components/ui/standard/Field';
+import {PageTop} from '@/components/ui/standard/PageTop';
+import {SelectField} from '@/components/ui/standard/SelectField';
+import {TaskPage} from '@/components/ui/standard/TaskPage';
+import {TaskPageBoundary} from '@/components/ui/standard/TaskPageHost';
+import {Overlay} from '@/components/ui/standard/Overlay';
+import {UndoBar} from '@/components/ui/standard/UndoBar';
+import {FailureBanner} from '@/components/ui/standard/FailureBanner';
+import {EmptyState,LoadingShapes,NoAccessState} from '@/components/ui/standard/States';
+import {UserFacingError} from '@/components/ui/standard/UserFacingError';
+import {useNarrowScreen} from '@/components/ui/standard/responsive';
+import {useScopedDraft} from '@/components/ui/standard/useScopedDraft';
+import {useListState} from '@/components/ui/standard/useListState';
+import {AmountParts,Facts,FinCard,dayLine,sar,useSettled} from './standardFinance';
+import {nameOf,personName,useFinApi,useIsAr,useT} from './parts';
+import {financeMay,useFinanceAuthorityKey,useFinanceRead} from './designForms';
+import {FinanceReceiptFailure,financeRetry,useFinanceReceipt} from './receiptDesign';
+import {FinanceFileButton} from './FilePreview';
+import './standardFinance.css';
+function useSectionRefresh(trigger:number,reload:()=>Promise<boolean>){const previous=useRef(trigger),latest=useRef(reload);latest.current=reload;useEffect(()=>{if(previous.current===trigger)return;previous.current=trigger;void latest.current();},[trigger]);}
+const FIGURES:Array<CostFigure|'available'>=['budget','reserved','committed','approved_not_posted','posted','paid','billed_outside_orders','available'];
+function ReadState({read}:{read:ReturnType<typeof useFinanceRead<unknown>>}){return <>{read.loading&&!read.data&&<LoadingShapes variant="cards"/>}{read.error&&<FailureBanner message={read.error} attempt={read.attempt} onRetry={read.retry} onClose={read.closeError}/>}</>;}
+function CostTable({costs}:{costs:Costs}){
+ const ar=useIsAr(),t=useT(),lang=ar?'ar':'en',[selected,setSelected]=useState<string|null>(null);
+ const rows=costs.lines.map(line=>({...line,id:line.cost_code.id}));
+ const columns:DataColumn<typeof rows[number]>[]=[{key:'code',label:t('بند التكلفة','Cost code'),kind:'text',primary:true,phone:'title',value:row=>`${row.cost_code.code} · ${nameOf(row.cost_code,ar)}`},...FIGURES.map(key=>({key,label:word(FIGURE,key,ar),kind:'money' as const,phone:key==='available'?'number' as const:['budget','committed'].includes(key)?'fact' as const:false as const,value:(row:typeof rows[number])=>(toHalalas(row[key].total)??0)/100,render:(row:typeof rows[number])=><span className="fin-std__cell"><span className={costs.basis==='before_vat'?'fin-std__strong':undefined}>{t('قبل الضريبة','Before VAT')}: <bdi>{sar(row[key].before_vat,lang)}</bdi></span><span className={costs.basis==='total'?'fin-std__strong':undefined}>{t('الإجمالي','Total')}: <bdi>{sar(row[key].total,lang)}</bdi></span></span>}))];
+ return <><p className="fin-std__note">{t('أساس الميزانية','Budget basis')}: {word(BASIS,costs.basis,ar)} · {costs.basis_source==='project'?t('خاص بهذا المشروع','set for this project'):t('إعداد الشركة','company setting')}. {t('يظهر كل مبلغ قبل الضريبة ثم الإجمالي؛ العمود المعتمد بخط عريض.','Every figure shows before VAT, then the total; the column in force is bold.')}</p><DataList rows={rows} columns={columns} onOpen={row=>setSelected(row.id)} lateReason={row=>row.over_budget?t('تجاوز الميزانية','Over budget'):undefined} empty={{text:t('لا ميزانية معتمدة ولا حركات لهذا المشروع بعد.','No approved budget or movements for this project yet.')}}/>{selected&&rows.find(row=>row.id===selected)&&<TaskPage title={nameOf(rows.find(row=>row.id===selected)!.cost_code,ar)} onClose={()=>setSelected(null)}><div className="fin-std__stack">{FIGURES.map(key=>{const row=rows.find(row=>row.id===selected)!;return <FinCard key={key} title={word(FIGURE,key,ar)}><Facts items={[[t('قبل الضريبة','Before VAT'),<bdi>{sar(row[key].before_vat,lang)}</bdi>],[t('الإجمالي','Total'),<bdi>{sar(row[key].total,lang)}</bdi>]]}/></FinCard>;})}</div></TaskPage>}</>;
 }
-
-interface DraftLine { cost_code: string; before_vat: string; vat_rate: string; note: string }
-
-function BudgetEditor({ project, budget, codes, onDone, defaultRate }: { project: string; budget: Budget; codes: CostCode[]; onDone: () => Promise<void>; defaultRate: string }) {
-  const api = useFinApi(); const t = useT(); const isAr = useIsAr();
-  const draft = budget.versions.find((v) => v.status === 'draft');
-  const approved = budget.versions.find((v) => v.status === 'approved');
-  const start = (from: BudgetVersion | undefined): DraftLine[] => (from?.lines ?? []).map((l) => ({ cost_code: l.cost_code.code, before_vat: l.before_vat, vat_rate: l.vat_rate, note: l.note ?? '' }));
-  const [lines, setLines] = useState<DraftLine[]>(() => (draft ? start(draft) : start(approved)).concat(draft || approved ? [] : [{ cost_code: '', before_vat: '', vat_rate: defaultRate, note: '' }]));
-  const [note, setNote] = useState(draft?.note ?? '');
-  const [key] = useState(() => finRequestKey('budget'));
-  const { busy, error, act } = useAct();
-  const set = (i: number, patch: Partial<DraftLine>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
-  return <form className="space-y-2 rounded-lg bg-cream/30 p-3" onSubmit={(e) => {
-    e.preventDefault();
-    void act(() => api.saveBudgetDraft(project, draft?.id ?? null, draft?.version ?? null,
-      lines.filter((l) => l.cost_code).map((l) => ({ cost_code: l.cost_code, before_vat: l.before_vat, vat_rate: l.vat_rate, note: l.note || null })), note || null, draft ? null : key), onDone);
-  }}>
-    <p className="text-xs font-semibold">{draft ? t(`المسودة (نسخة ${draft.version_no})`, `Draft (version ${draft.version_no})`) : t('نسخة جديدة تبدأ من المعتمدة', 'A new version, starting from the approved one')}</p>
-    {lines.map((l, i) => {
-      const p = vatPreview(l.before_vat, l.vat_rate);
-      return <div key={i} className="grid gap-2 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.6fr)_auto] sm:items-end">
-        <Field label={t('بند التكلفة', 'Cost code')}>
-          <select className="form-input w-full text-xs" value={l.cost_code} onChange={(e) => set(i, { cost_code: e.target.value })} required>
-            <option value="">{t('اختر', 'Choose')}</option>
-            {codes.map((c) => <option key={c.id} value={c.code}>{c.code} · {nameOf(c, isAr)}</option>)}
-          </select>
-        </Field>
-        <Field label={t('قبل الضريبة (ر.س)', 'Before VAT (SAR)')} hint={p ? `${t('الضريبة', 'VAT')} ${money(p.vat, isAr)} · ${t('الإجمالي', 'Total')} ${money(p.total, isAr)}` : undefined}>
-          <input className="form-input w-full text-xs" dir="ltr" inputMode="decimal" value={l.before_vat} onChange={(e) => set(i, { before_vat: e.target.value })} required />
-        </Field>
-        <Field label={t('الضريبة %', 'VAT %')}><input className="form-input w-full text-xs" dir="ltr" inputMode="decimal" value={l.vat_rate} onChange={(e) => set(i, { vat_rate: e.target.value })} required /></Field>
-        <button type="button" className="app-secondary" aria-label={t('حذف السطر', 'Remove line')} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}><Trash2 size={14} /></button>
-      </div>;
-    })}
-    <div className="flex flex-wrap gap-2">
-      <button type="button" className="app-secondary" onClick={() => setLines((ls) => [...ls, { cost_code: '', before_vat: '', vat_rate: defaultRate, note: '' }])}><Plus size={14} />{t('سطر', 'Line')}</button>
-    </div>
-    <Field label={t('ملاحظة النسخة', 'Version note')}><input className="form-input w-full text-xs" value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} /></Field>
-    <div className="flex flex-wrap items-center gap-2">
-      <button type="submit" className="app-button" disabled={busy || lines.length === 0}>{t('حفظ المسودة', 'Save draft')}</button>
-      <span className="text-[11px] text-charcoal/60">{t('يعتمدها شخص غيرك.', 'Someone else approves it.')}</span>
-    </div>
-    <Refusal text={error} />
-  </form>;
+interface DraftLine {id:string;cost_code:string;before_vat:string;vat_rate:string;note:string}
+interface BudgetDraft {lines:DraftLine[];note:string;requestKey:string}
+function BudgetEditor({open,project,budget,codes,defaultRate,onClose,onDone}:{open:boolean;project:string;budget:Budget;codes:CostCode[];defaultRate:string;onClose:()=>void;onDone:()=>Promise<unknown>}){
+ const api=useFinApi(),ar=useIsAr(),t=useT(),form=useStandardForm(),draft=budget.versions.find(version=>version.status==='draft'),approved=budget.versions.find(version=>version.status==='approved');
+ const allowed=()=>budget.can.draft&&financeMay('finance.budgets.manage'),base=draft??approved;
+ const [initial]=useState<BudgetDraft>(()=>({lines:base?.lines.map(line=>({id:crypto.randomUUID(),cost_code:line.cost_code.code,before_vat:line.before_vat,vat_rate:line.vat_rate,note:line.note??''}))??[{id:crypto.randomUUID(),cost_code:'',before_vat:'',vat_rate:defaultRate,note:''}],note:draft?.note??'',requestKey:finRequestKey('budget')}));
+ const [value,set,clear,flush]=useScopedDraft(`finance-budget:${project}:${draft?.id??'new'}`,initial,{ready:open,canEdit:allowed(),authorize:allowed,version:JSON.stringify([draft?.id,draft?.version,approved?.id]),clean:raw=>{const v=raw as BudgetDraft;return v&&typeof v.note==='string'&&typeof v.requestKey==='string'&&v.requestKey.startsWith('fin-budget-')&&Array.isArray(v.lines)&&v.lines.length<=300&&v.lines.every(line=>['id','cost_code','before_vat','vat_rate','note'].every(key=>typeof line[key as keyof DraftLine]==='string'))?{note:v.note,requestKey:v.requestKey,lines:v.lines.map(line=>({id:line.id,cost_code:line.cost_code,before_vat:line.before_vat,vat_rate:line.vat_rate,note:line.note}))}:initial;}});
+ const [removed,setRemoved]=useState<{line:DraftLine;index:number}|null>(null),[latestVersion,setLatestVersion]=useState<BudgetVersion|null>(null),writeVersion=useRef(draft);
+ const command=useFinanceReceipt<BudgetVersion>(allowed,async()=>{clear(value);onClose();await onDone();});
+ const disabled=command.busy||command.uncertain||!allowed(),setLine=(id:string,patch:Partial<DraftLine>)=>set(old=>({...old,lines:old.lines.map(line=>line.id===id?{...line,...patch}:line)}));
+ const save=async()=>{
+  if(command.uncertain)return command.run(()=>Promise.reject(new UserFacingError('')),async()=>{throw new UserFacingError('');});
+  if(!allowed()||!form.check()||value.lines.some(line=>!line.cost_code)||value.lines.length===0||new Set(value.lines.map(line=>line.cost_code)).size!==value.lines.length)return false;
+  const intent=structuredClone(value),baseVersion=writeVersion.current,knownIds=new Set(budget.versions.map(version=>version.id)),lines=intent.lines.filter(line=>line.cost_code).map(({cost_code,before_vat,vat_rate,note})=>({cost_code,before_vat,vat_rate,note:note||null}));flush();
+  return command.run(()=>api.saveBudgetDraft(project,baseVersion?.id??null,baseVersion?.version??null,lines,intent.note||null,baseVersion?null:intent.requestKey),async()=>{
+   const current=await api.budget(project),saved=current.versions.find(version=>(baseVersion?version.id===baseVersion.id&&version.version>baseVersion.version:!knownIds.has(version.id)&&version.prepared_by?.id===current.can.me)&&version.note===(intent.note.trim()||null)&&version.lines.length===lines.length&&lines.every(line=>version.lines.some(saved=>saved.cost_code.code===line.cost_code&&toHalalas(saved.before_vat)===toHalalas(line.before_vat)&&Number(saved.vat_rate)===Number(line.vat_rate)&&(saved.note??null)===(line.note?.trim()||null))));
+   if(!saved){setLatestVersion(current.versions.find(version=>version.id===baseVersion?.id&&version.status==='draft')??current.versions.find(version=>version.status==='draft')??null);throw new UserFacingError(t('لم تتأكد المسودة. بياناتك هنا؛ راجع أحدث نسخة قبل تغييرها.','The draft is not confirmed. Your entries are here; review the latest version before changing it.'));}return saved;
+  });
+ };
+ const invalid=value.lines.some(line=>!line.cost_code)?t('اختر بند تكلفة لكل سطر.','Choose a cost code for every line.'):value.lines.length===0?t('أضف سطراً واحداً على الأقل.','Add at least one line.'):new Set(value.lines.filter(line=>line.cost_code).map(line=>line.cost_code)).size!==value.lines.filter(line=>line.cost_code).length?t('اختر كل بند تكلفة مرة واحدة.','Choose each cost code only once.'):undefined;
+ return <TaskPage open={open} title={draft?t(`المسودة (نسخة ${draft.version_no})`,`Draft (version ${draft.version_no})`):t('نسخة ميزانية جديدة','New budget version')} onClose={()=>{flush();onClose();}} closeBlocked={command.busy} secondary={{label:t('العودة للميزانية','Back to budget'),onClick:onClose}} primary={{label:t('حفظ المسودة','Save draft'),busy:command.busy,disabledReason:command.uncertain?t('تحقق من نتيجة المحاولة السابقة أولاً.','Check the previous result first.'):!allowed()?t('تحتاج صلاحية إعداد الميزانية.','Budget drafting permission is required.'):invalid,onClick:async()=>{await save();}}}>
+ <StandardForm form={form} onSubmit={()=>{void save();}} className="fin-std__form"><FinanceReceiptFailure command={command} retry={()=>financeRetry(save)}/>{latestVersion&&<FinCard title={t('أحدث نسخة محفوظة','Latest saved version')}><p>{t('ملاحظتك وأسطر المسودة ما زالت هنا. راجع القيم المحفوظة قبل استخدام أحدث نسخة.','Your note and draft lines are still here. Review the saved values before using the latest version.')}</p><AmountParts amount={latestVersion.totals}/><p>{latestVersion.note}</p><DataList rows={latestVersion.lines.map(row=>({...row}))} columns={[{key:'code',label:t('بند التكلفة','Cost code'),kind:'text',primary:true,phone:'title',value:row=>row.cost_code.code},{key:'amount',label:t('المبلغ','Amount'),kind:'money',phone:'number',value:row=>(toHalalas(row.total)??0)/100,render:row=><AmountParts amount={row}/>}]}/><Button tone="secondary" onClick={()=>{if(!allowed()||command.busy)return;writeVersion.current=latestVersion;command.reviewed();setLatestVersion(null);}}>{t('راجعت أحدث نسخة؛ الاحتفاظ بتعديلاتي','I reviewed the latest version; keep my edits')}</Button></FinCard>}<p>{t('يعتمد المسودة شخص غير من أعدّها. تبقى النسخ السابقة في السجل.','Someone other than its preparer approves the draft. Earlier versions stay in history.')}</p>{value.lines.map((line,index)=>{const preview=vatPreview(line.before_vat,line.vat_rate);return <section className="fin-std__line" key={line.id} aria-label={`${t('سطر','Line')} ${index+1}`}><div className="fin-std__line-head"><h2 className="fin-std__title">{t('سطر','Line')} {index+1}</h2><Button tone="quiet" icon={<Trash2/>} disabled={disabled} onClick={()=>{setRemoved({line,index});set(old=>({...old,lines:old.lines.filter(row=>row.id!==line.id)}));}}>{t('إزالة السطر','Remove line')}</Button></div><SelectField label={t('بند التكلفة','Cost code')} value={line.cost_code} disabled={disabled} options={[{value:'',label:t('اختر بند التكلفة','Choose the cost code')},...codes.map(code=>({value:code.code,label:`${code.code} · ${nameOf(code,ar)}`}))]} onChange={cost_code=>setLine(line.id,{cost_code})}/><div className="fin-std__grid fin-std__grid--two"><DecimalMoneyField label={t('قبل الضريبة (ريال)','Before VAT (SAR)')} required disabled={disabled} value={line.before_vat} onChange={before_vat=>setLine(line.id,{before_vat})} validate={raw=>toHalalas(raw)!=null&&toHalalas(raw)!>=0?undefined:t('أدخل مبلغاً غير سالب بخانتين عشريتين على الأكثر.','Enter a nonnegative amount with at most two decimals.')}/><TextField label={t('الضريبة %','VAT %')} required inputMode="decimal" dir="ltr" disabled={disabled} value={line.vat_rate} onChange={vat_rate=>setLine(line.id,{vat_rate})} validate={raw=>/^\d+(\.\d{1,2})?$/.test(raw)&&Number(raw)<=100?undefined:t('أدخل نسبة من 0 إلى 100.','Enter a rate from 0 to 100.')}/></div>{!line.cost_code&&<p className="fin-std__danger-text">{t('اختر بنداً لهذا السطر.','Choose a cost code for this line.')}</p>}{preview&&<AmountParts amount={{...preview,vat_rate:line.vat_rate}}/>}<TextField label={t('ملاحظة السطر (اختيارية)','Line note (optional)')} disabled={disabled} maxLength={300} value={line.note} onChange={note=>setLine(line.id,{note})}/></section>;})}<Button tone="secondary" icon={<Plus/>} disabledReason={disabled?t('انتظر التحقق من الحفظ والصلاحية.','Wait for saving and permission checks.'):value.lines.length>=300?t('300 سطر كحد أقصى.','At most 300 lines.'):undefined} onClick={()=>set(old=>({...old,lines:[...old.lines,{id:crypto.randomUUID(),cost_code:'',before_vat:'',vat_rate:defaultRate,note:''}]}))}>{t('إضافة سطر','Add a line')}</Button><TextField label={t('ملاحظة النسخة','Version note')} maxLength={1000} value={value.note} disabled={disabled} onChange={note=>set(old=>({...old,note}))}/></StandardForm>
+ {removed&&<UndoBar key={removed.line.id} message={t('أُزيل السطر من المسودة.','The line was removed from the draft.')} onExpire={()=>setRemoved(null)} onUndo={()=>{if(!allowed()||disabled)throw new UserFacingError(t('انتظر اكتمال الحفظ.','Wait for saving to finish.'));set(old=>{const lines=[...old.lines];lines.splice(Math.min(removed.index,lines.length),0,removed.line);return {...old,lines};});setRemoved(null);}}/>}</TaskPage>;
 }
-
-function BudgetPanel({ project, codes, defaultRate }: { project: string; codes: CostCode[]; defaultRate: string }) {
-  const api = useFinApi(); const t = useT(); const isAr = useIsAr();
-  const { data, error, loading, reload } = useFinLoad((a) => a.budget(project), [project]);
-  const [editing, setEditing] = useState(false);
-  const [discarding, setDiscarding] = useState<string | null>(null);
-  const { busy, error: actError, act } = useAct();
-  if (error) return <Refusal text={error} />;
-  if (!data) return <Loading />;
-  const draft = data.versions.find((v) => v.status === 'draft');
-  return <Section title={t('نسخ الميزانية', 'Budget versions')} actions={data.can.draft && <button type="button" className="app-secondary" onClick={() => setEditing((x) => !x)}>
-    {editing ? t('إغلاق', 'Close') : draft ? t('تعديل المسودة', 'Edit draft') : t('نسخة جديدة', 'New version')}</button>}>
-    {editing && <BudgetEditor project={project} budget={data} codes={codes} defaultRate={defaultRate} onDone={async () => { setEditing(false); await reload(); }} />}
-    {loading && <Loading />}
-    {data.versions.length === 0 ? <Empty text={t('لا نسخ بعد.', 'No versions yet.')} /> : <ul className="space-y-2">{data.versions.map((v) => <li key={v.id} className="rounded-lg border border-[#e3ccb866] p-2 text-xs">
-      <div className="flex flex-wrap items-center gap-2">
-        <strong>{t('نسخة', 'Version')} {v.version_no}</strong>
-        <Pill tone={v.status === 'approved' ? 'good' : v.status === 'draft' ? 'warn' : 'quiet'} text={word(BUDGET_STATUS, v.status, isAr)} />
-        <span>{t('أعدّها', 'Prepared by')} {personName(v.prepared_by, isAr)} · {day(v.prepared_at, isAr)}</span>
-        {v.approved_by && <span>· {t('اعتمدها', 'approved by')} {personName(v.approved_by, isAr)}</span>}
-        <span className="ms-auto tabular-nums">{money(v.totals.before_vat, isAr)} · <strong>{money(v.totals.total, isAr)}</strong></span>
-      </div>
-      {v.note && <p className="mt-1 text-charcoal/70">{v.note}</p>}
-      {v.discard_reason && <p className="mt-1 text-charcoal/70">{t('سبب الاستبعاد', 'Discarded because')}: {v.discard_reason}</p>}
-      <ul className="mt-1 grid gap-0.5">{v.lines.map((l) => <li key={l.id} className="flex flex-wrap justify-between gap-2"><span>{l.cost_code.code} · {nameOf(l.cost_code, isAr)}</span>
-        <span className="tabular-nums">{money(l.before_vat, isAr)} · {money(l.total, isAr)}</span></li>)}</ul>
-      {v.status === 'draft' && <div className="mt-2 flex flex-wrap gap-2">
-        {data.can.approve && (v.prepared_by?.id === data.can.me
-          ? <span className="text-charcoal/60">{t('أعددتَ هذه المسودة، فيعتمدها زميل.', 'You prepared this draft, so a colleague approves it.')}</span>
-          : <button type="button" className="app-button" disabled={busy} onClick={() => void act(() => api.approveBudget(v.id, v.version), reload)}><Check size={14} />{t('اعتماد النسخة', 'Approve version')}</button>)}
-        {(data.can.draft || data.can.approve) && <button type="button" className="app-secondary" onClick={() => setDiscarding(v.id)}>{t('استبعاد', 'Discard')}</button>}
-      </div>}
-      {discarding === v.id && <ReasonForm label={t('سبب الاستبعاد', 'Why it is discarded')} action={t('استبعاد', 'Discard')} onClose={() => setDiscarding(null)}
-        onSubmit={async (r) => { await api.discardBudget(v.id, r); setDiscarding(null); await reload(); }} />}
-    </li>)}</ul>}
-    <Refusal text={actError} />
-  </Section>;
+function BudgetPanel({project,codes,defaultRate,refresh}:{project:string;codes:CostCode[];defaultRate:string;refresh:number}){
+ const api=useFinApi(),ar=useIsAr(),t=useT(),read=useFinanceRead(a=>a.budget(project),`budget:${project}`),[editing,setEditing]=useState(false),[decision,setDecision]=useState<{id:string;version:number;kind:'approve'|'discard'}|null>(null),[selected,setSelected]=useState<string|null>(null),[saved,setSaved]=useState(false),[reason,setReason]=useState(''),[typed,setTyped]=useState(''),form=useStandardForm(),d=read.data,version=d?.versions.find(version=>version.id===decision?.id);
+ useEffect(()=>{if(!saved)return;const timer=setTimeout(()=>setSaved(false),2000);return()=>clearTimeout(timer);},[saved]);
+ const allowed=()=>!!d&&!!version&&version.status==='draft'&&version.version===decision?.version&&(decision.kind==='approve'?d.can.approve&&financeMay('finance.budgets.approve')&&version.prepared_by?.id!==d.can.me:(d.can.draft&&financeMay('finance.budgets.manage')||d.can.approve&&financeMay('finance.budgets.approve')));
+ const command=useFinanceReceipt<BudgetVersion>(allowed,async()=>{setDecision(null);setSaved(true);await read.reload();});
+ const submit=async()=>{if(!decision||!version||!allowed()||!form.check()||decision.kind==='discard'&&typed!==`${t('نسخة','Version')} ${version.version_no}`)return false;const intent=decision,why=reason.trim();return command.run(()=>intent.kind==='approve'?api.approveBudget(intent.id,intent.version):api.discardBudget(intent.id,why),async()=>{const current=await api.budget(project),result=current.versions.find(version=>version.id===intent.id&&version.status===(intent.kind==='approve'?'approved':'discarded'));if(!result)throw new UserFacingError(t('راجع أحدث نسخة قبل تكرار الإجراء.','Review the latest version before repeating the action.'));return result;});};
+ useSectionRefresh(refresh,read.reload);
+ const detail=d?.versions.find(version=>version.id===selected);
+ return <FinCard title={t('نسخ الميزانية','Budget versions')}><ReadState read={read}/>{d&&<><Button tone="main" result={saved?'saved':undefined} disabledReason={d.can.draft&&financeMay('finance.budgets.manage')?undefined:t('تحتاج صلاحية إعداد الميزانية.','Budget drafting permission is required.')} onClick={()=>setEditing(true)}>{d.versions.some(version=>version.status==='draft')?t('تعديل المسودة','Edit draft'):t('نسخة جديدة','New version')}</Button><DataList rows={d.versions.map(row=>({...row}))} columns={[{key:'version_no',label:t('نسخة','Version'),kind:'number',primary:true,phone:'title',value:row=>row.version_no},{key:'total',label:t('الإجمالي','Total'),kind:'money',phone:'number',value:row=>(toHalalas(row.totals.total)??0)/100,render:row=><bdi>{sar(row.totals.total,ar?'ar':'en')}</bdi>},{key:'preparer',label:t('أعدّها','Prepared by'),kind:'text',phone:'fact',value:row=>personName(row.prepared_by,ar)},{key:'at',label:t('التاريخ','Date'),kind:'date',phone:'fact',value:row=>row.prepared_at,render:row=>dayLine(row.prepared_at,ar?'ar':'en')},{key:'status',label:t('الحالة','Status'),kind:'status',phone:'chip',value:row=>({label:word(BUDGET_STATUS,row.status,ar),tone:row.status==='approved'?'success':'sand'})}]} onOpen={row=>setSelected(row.id)} empty={{text:t('تظهر نسخ الميزانية هنا.','Budget versions appear here.')}}/>
+ {editing&&<BudgetEditor open project={project} budget={d} codes={codes} defaultRate={defaultRate} onClose={()=>setEditing(false)} onDone={async()=>{setSaved(true);await read.reload();}}/>}
+ {detail&&<TaskPage title={`${t('نسخة الميزانية','Budget version')} ${detail.version_no}`} onClose={()=>setSelected(null)}><div className="fin-std__stack"><Facts items={[[t('الحالة','Status'),word(BUDGET_STATUS,detail.status,ar)],[t('أعدّها','Prepared by'),personName(detail.prepared_by,ar)],[t('التاريخ','Date'),dayLine(detail.prepared_at,ar?'ar':'en')],detail.approved_by&&[t('اعتمدها','Approved by'),personName(detail.approved_by,ar)],detail.approved_at&&[t('تاريخ الاعتماد','Approved at'),dayLine(detail.approved_at,ar?'ar':'en')],detail.note&&[t('ملاحظة النسخة','Version note'),detail.note],detail.discard_reason&&[t('سبب الاستبعاد','Discarded because'),detail.discard_reason]]}/><AmountParts amount={{...detail.totals}}/><DataList rows={detail.lines.map(row=>({...row}))} columns={[{key:'code',label:t('البند','Cost code'),kind:'text',primary:true,phone:'title',value:row=>`${row.cost_code.code} · ${nameOf(row.cost_code,ar)}`},{key:'total',label:t('الإجمالي','Total'),kind:'money',phone:'number',value:row=>(toHalalas(row.total)??0)/100,render:row=><AmountParts amount={row}/>},{key:'note',label:t('الملاحظة','Note'),kind:'text',phone:'fact',value:row=>row.note??'—'}]}/>{detail.status==='draft'&&<div className="fin-std__row">{d.can.approve&&<Button disabledReason={detail.prepared_by?.id===d.can.me?t('أعددتَ هذه المسودة، فيعتمدها زميل.','You prepared this draft, so a colleague approves it.'):!financeMay('finance.budgets.approve')?t('تحتاج صلاحية اعتماد الميزانية.','Budget approval permission is required.'):undefined} onClick={()=>{setReason('');setTyped('');setDecision({id:detail.id,version:detail.version,kind:'approve'});}}>{t('اعتماد النسخة','Approve version')}</Button>}{(d.can.draft||d.can.approve)&&<Button tone="secondary" onClick={()=>{setReason('');setTyped('');setDecision({id:detail.id,version:detail.version,kind:'discard'});}}>{t('استبعاد','Discard')}</Button>}</div>}</div></TaskPage>}
+ <Overlay open={!!decision} title={decision?.kind==='approve'?t('اعتماد نسخة الميزانية','Approve budget version'):t('استبعاد المسودة','Discard draft')} onClose={()=>setDecision(null)} closeBlocked={command.busy} primary={{label:decision?.kind==='approve'?t('اعتماد النسخة','Approve version'):t('استبعاد المسودة','Discard draft'),tone:decision?.kind==='discard'?'danger':'main',busy:command.busy,disabledReason:!allowed()?t('لم تعد هذه النسخة متاحة للإجراء.','This version is no longer available for this action.'):decision?.kind==='discard'&&typed!==`${t('نسخة','Version')} ${version?.version_no}`?t('اكتب اسم النسخة كما يظهر.','Type the version name as shown.'):command.uncertain?t('تحقق من النتيجة أولاً.','Check the result first.'):undefined,onClick:async()=>{await submit();}}} secondary={{label:t('تراجع','Back'),initialFocus:true,disabledReason:command.busy?t('انتظر اكتمال الإجراء.','Wait for the action to finish.'):undefined,onClick:()=>{if(!command.busy)setDecision(null);}}}><StandardForm form={form} onSubmit={()=>{void submit();}} className="fin-std__form"><FinanceReceiptFailure command={command} retry={()=>financeRetry(submit)}/><p>{decision?.kind==='approve'?t('تحل هذه النسخة محل الميزانية المعتمدة؛ تبقى النسخة السابقة في السجل.','This version replaces the approved budget; the earlier version stays in history.'):t('تُغلق هذه المسودة ولا يعود تعديلها ممكناً؛ تبقى في السجل.','This draft closes and can no longer be edited; it stays in history.')}</p>{decision?.kind==='discard'&&<><TextField label={`${t('اكتب','Type')} «${t('نسخة','Version')} ${version?.version_no}»`} required value={typed} disabled={command.busy||command.uncertain} onChange={setTyped}/><TextField label={t('سبب الاستبعاد','Why it is discarded')} required maxLength={500} value={reason} disabled={command.busy||command.uncertain} onChange={setReason}/></>}</StandardForm></Overlay>
+ </>}</FinCard>;
 }
-
-function FundingCard({ h, codes, canDecide, onDone }: { h: FundingRequest; codes: CostCode[]; canDecide: boolean; onDone: () => Promise<void> }) {
-  const api = useFinApi(); const t = useT(); const isAr = useIsAr(); const me = useMe();
-  const [code, setCode] = useState<string>('');
-  const [holding, setHolding] = useState(false);
-  const { busy, error, act } = useAct();
-  const p = h.payload as Record<string, unknown>;
-  const res = h.reservation;
-  const answerable = canDecide && h.can.answer && (!res || res.status === 'held' || res.status === 'reserved');
-  return <li className="space-y-2 rounded-lg border border-[#e3ccb866] p-3 text-xs">
-    <div className="flex flex-wrap items-center gap-2">
-      <strong>{String(p.order_number ?? '—')}</strong><span>{t('نسخة', 'version')} {String(p.order_version ?? '—')}</span>
-      <Pill tone={h.status === 'answered' ? 'good' : h.status === 'superseded' ? 'quiet' : 'warn'} text={HANDOFF_STATUS_WORDS[h.status][isAr ? 0 : 1]} />
-      {res && <Pill tone={res.status === 'reserved' ? 'good' : res.status === 'held' ? 'bad' : 'quiet'} text={word(RESERVATION_STATUS, res.status, isAr)} />}
-      {h.answered_mode === 'manual' && <Pill tone="info" text={t('بإثبات يدوي', 'By evidence')} />}
-    </div>
-    <div className="grid gap-2 sm:grid-cols-2">
-      <div className="space-y-0.5">
-        <p>{t('المشروع', 'Project')}: {h.project?.name ?? '—'}</p>
-        <p>{t('المورد', 'Supplier')}: {nameOf(h.supplier, isAr)}</p>
-        <p>{t('بند التكلفة', 'Cost code')}: {String(p.cost_code ?? '—')} {!h.cost_code_known && <Pill tone="warn" text={t('غير معروف', 'Unknown')} />}</p>
-        {h.available && <p>{t('المتاح الآن', 'Available now')}: <PairText pair={h.available} strong={h.available.basis} /></p>}
-      </div>
-      <AmountLines amount={p.amount as never} />
-    </div>
-    {res?.hold_reason && <p className="text-charcoal/70">{t('سبب الإيقاف', 'Held because')}: {res.hold_reason}</p>}
-    {answerable && <div className="flex flex-wrap items-end gap-2">
-      {!h.cost_code_known && <Field label={t('اختر بند التكلفة', 'Choose the cost code')}>
-        <select className="form-input text-xs" value={code} onChange={(e) => setCode(e.target.value)}>
-          <option value="">{t('اختر', 'Choose')}</option>{codes.map((c) => <option key={c.id} value={c.code}>{c.code} · {nameOf(c, isAr)}</option>)}
-        </select></Field>}
-      {res?.status !== 'reserved' && <button type="button" className="app-button" disabled={busy || (!h.cost_code_known && !code)}
-        onClick={() => void act(() => api.decideFunding(h.id, 'reserve', null, code || null), onDone)}><Check size={14} />{t('حجز المبلغ', 'Reserve')}</button>}
-      <button type="button" className="app-secondary" onClick={() => setHolding(true)}><PauseCircle size={14} />{t('إيقاف مع السبب', 'Hold with a reason')}</button>
-    </div>}
-    {!h.can.answer && h.status === 'open' && (!h.receiver_on
-      ? <p className="text-charcoal/60">{t('المالية متوقفة؛ يُسجَّل الرد لدى المشتريات بإثبات.', 'Finance is off; Procurement records the answer with evidence.')}</p>
-      : !!me && h.opened_by?.id === me && <p className="text-charcoal/60">{t('أرسلتَ هذا الطلب بنفسك، فيجيب عنه زميل.', 'You sent this request, so a colleague answers it.')}</p>)}
-    {holding && <ReasonForm label={t('سبب الإيقاف (يصل إلى المشتريات)', 'Why it is held (Procurement sees this)')} action={t('إيقاف', 'Hold')} onClose={() => setHolding(false)}
-      onSubmit={async (r) => { await api.decideFunding(h.id, 'hold', r, code || null); setHolding(false); await onDone(); }} />}
-    <Refusal text={error} />
-  </li>;
+function FundingPanel({codes,refresh}:{codes:CostCode[];refresh:number}){
+ const api=useFinApi(),t=useT(),ar=useIsAr(),read=useFinanceRead(a=>a.funding(true),'funding',financeMay('finance.costs.view')||financeMay('finance.reservations.decide')),[selected,setSelected]=useState<{id:string;kind:'request'|'order'}|null>(null),[decision,setDecision]=useState<'reserve'|'hold'|'commit'|null>(null),[code,setCode]=useState(''),[reason,setReason]=useState(''),form=useStandardForm();
+ useSectionRefresh(refresh,read.reload);
+ const data=read.data,request=selected?.kind==='request'?data?.requests.find(row=>row.id===selected.id):null,order=selected?.kind==='order'?data?.orders.find(row=>row.id===selected.id):null,h=request??order,p=h?.payload;
+ const allowed=()=>!!data?.can.decide&&financeMay('finance.reservations.decide')&&!!h&&h.opened_by?.id!==useAppStore.getState().currentUserId&&(order?order.can_commit&&!order.commitment:!!request?.can.answer&&(!request.reservation||['held','reserved'].includes(request.reservation.status)));
+ const command=useFinanceReceipt<unknown>(allowed,async()=>{setDecision(null);await read.reload();});
+ const submit=async()=>{
+  if(!decision||!h||!allowed()||!form.check())return false;
+  if(request&&!request.cost_code_known&&!code)return false;
+  if(decision==='hold'&&reason.trim().length<3)return false;
+  const intent={id:h.id,decision,reason:reason.trim(),code:code||null};
+  return command.run(()=>intent.decision==='commit'?api.commit(intent.id):api.decideFunding(intent.id,intent.decision,intent.decision==='hold'?intent.reason:null,intent.code),async()=>{
+   const current=await api.funding(false);
+   if(intent.decision==='commit'){const row=current.orders.find(row=>row.id===intent.id);if(row?.commitment)return row.commitment;}
+   else{const row=current.requests.find(row=>row.id===intent.id);if(row?.reservation?.status===(intent.decision==='reserve'?'reserved':'held')&&(intent.decision!=='hold'||row.reservation.hold_reason===intent.reason))return row.reservation;}
+   throw new UserFacingError(t('النتيجة غير مؤكدة بعد؛ راجع الطلب وسجله قبل أي إجراء جديد.','The result is still not confirmed; check the request and its history before another action.'));
+  });
+ };
+ const open=(id:string,kind:'request'|'order')=>{setSelected({id,kind});setCode('');setReason('');setDecision(null);};
+ const start=(kind:'reserve'|'hold'|'commit')=>{if(!command.uncertain){setReason('');setDecision(kind);}};
+ const reqRows=(data?.requests??[]).map(row=>({...row})),orderRows=(data?.orders??[]).map(row=>({...row}));
+ return <><ReadState read={read}/>{data&&<div className="fin-std__grid fin-std__grid--two"><FinCard title={t('طلبات التمويل من المشتريات','Funding requests from Procurement')}><DataList rows={reqRows} columns={[{key:'order',label:t('الأمر','Order'),kind:'text',primary:true,phone:'title',value:row=>`${row.payload.order_number??'—'} · ${t('نسخة','Version')} ${row.payload.order_version??'—'}`},{key:'project',label:t('المشروع','Project'),kind:'text',phone:'fact',value:row=>row.project?.name??'—'},{key:'amount',label:t('الإجمالي','Total'),kind:'money',phone:'number',value:row=>(toHalalas((row.payload.amount as {total?:string}|undefined)?.total)??0)/100,render:row=><bdi>{sar((row.payload.amount as {total?:string}|undefined)?.total,ar?'ar':'en')}</bdi>},{key:'status',label:t('الحالة','Status'),kind:'status',phone:'chip',value:row=>({label:row.reservation?word(RESERVATION_STATUS,row.reservation.status,ar):HANDOFF_STATUS_WORDS[row.status][ar?0:1],tone:row.reservation?.status==='held'?'danger':'sand'})}]} onOpen={row=>open(row.id,'request')} lateReason={row=>row.reservation?.status==='held'?row.reservation.hold_reason??t('التمويل موقوف','Funding held'):undefined} empty={{text:t('لا طلبات مفتوحة.','No open requests.')}}/></FinCard><FinCard title={t('أوامر صادرة','Issued orders')}><DataList rows={orderRows} columns={[{key:'order',label:t('الأمر','Order'),kind:'text',primary:true,phone:'title',value:row=>`${row.payload.order_number??'—'} · ${t('نسخة','Version')} ${row.payload.order_version??'—'}`},{key:'amount',label:t('الإجمالي','Total'),kind:'money',phone:'number',value:row=>(toHalalas((row.payload.amount as {total?:string}|undefined)?.total)??0)/100,render:row=><bdi>{sar((row.payload.amount as {total?:string}|undefined)?.total,ar?'ar':'en')}</bdi>},{key:'status',label:t('الحالة','Status'),kind:'status',phone:'chip',value:row=>({label:row.commitment?t('التزام','Committed'):t('بانتظار الالتزام','To commit'),tone:row.commitment?'success':'sand'})}]} onOpen={row=>open(row.id,'order')} empty={{text:t('لا أوامر بانتظار الالتزام.','No orders waiting to be committed.')}}/></FinCard></div>}
+ {selected&&h&&<TaskPage title={`${t('الأمر','Order')} ${String(p?.order_number??'—')}`} onClose={()=>{setSelected(null);setDecision(null);}}><div className="fin-std__stack"><Facts items={[[t('نسخة','Version'),String(p?.order_version??'—')],[t('الحالة','Status'),HANDOFF_STATUS_WORDS[h.status][ar?0:1]],request&&[t('المشروع','Project'),request.project?.name??'—'],request&&[t('المورد','Supplier'),nameOf(request.supplier,ar)],request&&[t('بند التكلفة','Cost code'),String(p?.cost_code??'—')],h.answered_mode==='manual'&&[t('طريقة الرد','Answer mode'),t('بإثبات يدوي','By evidence')]]}/><AmountParts amount={p?.amount as never}/>{request?.available&&<FinCard title={t('المتاح الآن','Available now')}><Facts items={[[t('أساس الميزانية','Budget basis'),word(BASIS,request.available.basis,ar)],[t('قبل الضريبة','Before VAT'),<bdi>{sar(request.available.before_vat,ar?'ar':'en')}</bdi>],[t('الإجمالي','Total'),<bdi>{sar(request.available.total,ar?'ar':'en')}</bdi>]]}/></FinCard>}{request?.reservation&&<Facts items={[[t('الحجز','Reservation'),word(RESERVATION_STATUS,request.reservation.status,ar)],request.reservation.hold_reason&&[t('سبب الإيقاف','Held because'),request.reservation.hold_reason]]}/>} {request&&!request.cost_code_known&&<p className="fin-std__note">{t('بند التكلفة في الطلب غير معروف؛ اختر بنداً فعّالاً عند الرد.','The request’s cost code is unknown; choose an active code when answering.')}</p>}
+ {order?.commitment?.funding_by_evidence&&<p>{t('تمويل بإثبات يدوي','Funded by evidence')}</p>}{order?.commitment&&Number(order.commitment.released_remainder.total)>0&&<Facts items={[[t('أُفرج عن المتبقي من الحجز قبل الضريبة','Released from the reservation before VAT'),<bdi>{sar(order.commitment.released_remainder.before_vat,ar?'ar':'en')}</bdi>],[t('الإجمالي المُفرج عنه','Released total'),<bdi>{sar(order.commitment.released_remainder.total,ar?'ar':'en')}</bdi>]]}/>} {order?.files.map(file=><FinanceFileButton key={file.file_id} fileId={file.file_id} name={file.name??undefined} tone="quiet" disabledReason={!file.can_open?t('ليس لديك وصول لهذا الملف.','You do not have access to this file.'):undefined} >{file.name??t('فتح الملف','Open file')}</FinanceFileButton>)}
+ {order&&!order.commitment&&order.answered_mode==='manual'&&<p className="fin-std__note">{t('صدر بإثبات يدوي أثناء إيقاف المالية؛ حوّله إلى التزام لتحتسبه الميزانية.','Issued by evidence while Finance was off; commit it so the budget counts it.')}</p>}
+ {!h.receiver_on&&request&&!request.can.answer&&<p>{t('المالية متوقفة؛ يُسجَّل الرد لدى المشتريات بإثبات.','Finance is off; Procurement records the answer with evidence.')}</p>}{h.opened_by?.id===useAppStore.getState().currentUserId&&<p>{t('أرسلتَ هذا الطلب بنفسك، فيجيب عنه زميل.','You sent this request, so a colleague answers it.')}</p>}
+ <FinanceReceiptFailure command={command} retry={()=>financeRetry(submit)}/>{allowed()&&<div className="fin-std__row">{request&&request.reservation?.status!=='reserved'&&<Button disabledReason={command.uncertain?t('تحقق من نتيجة المحاولة السابقة.','Check the previous result.'):undefined} onClick={()=>start('reserve')}>{t('حجز المبلغ','Reserve')}</Button>}{request&&<Button tone="secondary" disabledReason={command.uncertain?t('تحقق من نتيجة المحاولة السابقة.','Check the previous result.'):undefined} onClick={()=>start('hold')}>{t('إيقاف مع السبب','Hold with a reason')}</Button>}{order&&!order.commitment&&<Button disabledReason={command.uncertain?t('تحقق من نتيجة المحاولة السابقة.','Check the previous result.'):undefined} onClick={()=>start('commit')}>{t('تحويل الحجز إلى التزام','Commit the reservation')}</Button>}</div>}</div>
+ <Overlay open={!!decision} title={decision==='commit'?t('تحويل الحجز إلى التزام','Commit the reservation'):decision==='hold'?t('إيقاف التمويل','Hold funding'):t('حجز المبلغ','Reserve funding')} onClose={()=>setDecision(null)} closeBlocked={command.busy} primary={{label:decision==='commit'?t('تسجيل الالتزام','Record commitment'):decision==='hold'?t('إيقاف التمويل','Hold funding'):t('حجز المبلغ','Reserve funding'),busy:command.busy,disabledReason:!allowed()?t('لم يعد الإجراء متاحاً.','This action is no longer available.'):command.uncertain?t('تحقق من النتيجة أولاً.','Check the result first.'):request&&!request.cost_code_known&&!code?t('اختر بند التكلفة أولاً.','Choose a cost code first.'):undefined,onClick:async()=>{await submit();}}} secondary={{label:t('تراجع','Back'),initialFocus:true,disabledReason:command.busy?t('انتظر اكتمال الإجراء.','Wait for the action to finish.'):undefined,onClick:()=>{if(!command.busy)setDecision(null);}}}><StandardForm form={form} onSubmit={()=>{void submit();}} className="fin-std__form"><FinanceReceiptFailure command={command} retry={()=>financeRetry(submit)}/><p>{decision==='commit'?t('يُحتسب الأمر الصادر ضمن التزامات المشروع.','The issued order counts toward the project’s commitments.'):decision==='hold'?t('يصل سبب الإيقاف إلى المشتريات.','Procurement sees the reason for holding funding.'):t('يُحجز المبلغ لهذا الأمر على أساس الميزانية المعتمد.','The amount is reserved for this order on the budget basis in force.')}</p>{request&&!request.cost_code_known&&<SelectField label={t('اختر بند التكلفة','Choose the cost code')} value={code} disabled={command.busy||command.uncertain} options={[{value:'',label:t('اختر بنداً','Choose a code')},...codes.map((row:CostCode)=>({value:row.code,label:`${row.code} · ${nameOf(row,ar)}`}))]} onChange={setCode}/>} {decision==='hold'&&<TextField label={t('سبب الإيقاف (يصل إلى المشتريات)','Why it is held (Procurement sees this)')} required validate={raw=>raw.trim().length>=3?undefined:t('اكتب 3 أحرف على الأقل.','Write at least 3 characters.')} maxLength={1000} disabled={command.busy||command.uncertain} value={reason} onChange={setReason}/>}</StandardForm></Overlay></TaskPage>}
+ {selected&&!h&&data&&<p role="status">{t('لم يعد هذا الطلب ضمن الطلبات الظاهرة.','This request is no longer among the visible requests.')}</p>}</>;
 }
-
-function OrderCard({ h, canDecide, onDone }: { h: IssuedOrder; canDecide: boolean; onDone: () => Promise<void> }) {
-  const api = useFinApi(); const t = useT();
-  const { busy, error, act } = useAct();
-  const p = h.payload as Record<string, unknown>;
-  return <li className="space-y-2 rounded-lg border border-[#e3ccb866] p-3 text-xs">
-    <div className="flex flex-wrap items-center gap-2">
-      <strong>{String(p.order_number ?? '—')}</strong><span>{t('نسخة', 'version')} {String(p.order_version ?? '—')}</span>
-      <Pill tone={h.commitment ? 'good' : 'warn'} text={h.commitment ? t('التزام', 'Committed') : t('بانتظار الالتزام', 'To commit')} />
-      {h.commitment?.funding_by_evidence && <Pill tone="info" text={t('تمويل بإثبات يدوي', 'Funded by evidence')} />}
-    </div>
-    <AmountLines amount={p.amount as never} />
-    {h.commitment && Number(h.commitment.released_remainder.total) > 0 && <p>{t('أُفرج عن المتبقي من الحجز', 'Released from the reservation')}: <PairText pair={h.commitment.released_remainder} /></p>}
-    <HandoffFiles files={h.files} />
-    {!h.commitment && h.answered_mode === 'manual' && <p className="text-charcoal/70">{t('صدر بإثبات يدوي أثناء إيقاف المالية؛ حوّله إلى التزام لتحتسبه الميزانية.', 'Issued by evidence while Finance was off; commit it so the budget counts it.')}</p>}
-    {!h.commitment && canDecide && h.can_commit && <button type="button" className="app-button" disabled={busy} onClick={() => void act(() => api.commit(h.id), onDone)}>
-      <Check size={14} />{t('تحويل الحجز إلى التزام', 'Commit the reservation')}</button>}
-    <Refusal text={error} />
-  </li>;
+export default function CostsPage(){const authority=useFinanceAuthorityKey();return <TaskPageBoundary><CostsForActor key={authority}/></TaskPageBoundary>;}
+function CostsForActor(){
+ const t=useT(),phone=useNarrowScreen(),access=useAccessStore(state=>state.me),actor=useAppStore.getState(),canPage=!!actor.authUid&&access?.user_id===actor.currentUserId&&workspacePageGrant(access,'finance_costs');
+ const [refresh,setRefresh]=useState(0);
+ const list=useListState('finance-costs',{extras:['project']}),search=useSettled(list.search,300),project=list.extras.project??'',canCosts=financeMay('finance.costs.view'),canBudget=canCosts||financeMay('finance.budgets.manage')||financeMay('finance.budgets.approve');
+ const projects=useFinanceRead(a=>a.projects(search||null),search,canPage),codes=useFinanceRead(a=>a.costCodes(false),'codes',canPage),settings=useFinanceRead(a=>a.settings().catch(()=>null),'costs-settings',canPage);
+ return <section className="fin-std" aria-label={t('تكاليف المشاريع','Project costs')}><PageTop phone={phone} title={t('تكاليف المشاريع','Project costs')} subtitle={t('الميزانية لكل بند تكلفة، وما حُجز والتُزم به ورُحّل وسُدّد، قبل الضريبة وشاملها.','The budget per cost code, and what is reserved, committed, posted and paid, before VAT and with it.')}/>{!canPage?<NoAccessState/>:<><Button tone="quiet" busy={projects.loading} onClick={()=>{void projects.reload();void codes.reload();void settings.reload();setRefresh(value=>value+1);}}>{t('تحديث','Refresh')}</Button><ReadState read={projects}/><ReadState read={codes}/><TextField label={t('بحث عن مشروع','Find a project')} value={list.search} onChange={list.setSearch}/><SelectField label={t('المشروع','Project')} value={project} options={[{value:'',label:t('اختر مشروعاً','Choose a project')},...(projects.data??[]).map(row=>({value:row.id,label:`${row.name??'—'}${row.has_budget?'':` · ${t('بلا ميزانية','no budget')}`}${row.draft?` · ${t('مسودة','draft')}`:''}`}))]} onChange={id=>list.setExtra('project',id)}/>{!project&&<EmptyState message={t('اختر مشروعاً لترى تكاليفه وميزانيته.','Choose a project to see its costs and budget.')}/>} {project&&<ProjectCosts key={project} project={project} refresh={refresh} canCosts={canCosts} canBudget={canBudget} codes={codes.data?.codes??[]} defaultRate={settings.data?.default_vat_rate??'15.00'}/>}{(canCosts||financeMay('finance.reservations.decide'))&&<FundingPanel refresh={refresh} codes={codes.data?.codes??[]}/>}</>}</section>;
 }
-
-function FundingPanel({ codes, canDecide }: { codes: CostCode[]; canDecide: boolean }) {
-  const t = useT();
-  const { data, error, loading, reload } = useFinLoad((a) => a.funding(true), []);
-  if (error) return <Refusal text={error} />;
-  if (!data) return <Loading />;
-  // Funding requests and issued orders show to holders of their keys (D-6): without the decision key, an empty
-  // list says nothing about what is waiting, so the panel only shows the handoffs this person does see.
-  if (!canDecide && data.requests.length === 0 && data.orders.length === 0) return null;
-  return <div className="grid gap-3 lg:grid-cols-2">
-    <Section title={t('طلبات التمويل من المشتريات', 'Funding requests from Procurement')}>
-      {loading && <Loading />}
-      {data.requests.length === 0 ? <Empty text={t('لا طلبات مفتوحة.', 'No open requests.')} /> :
-        <ul className="space-y-2">{data.requests.map((h) => <FundingCard key={h.id} h={h} codes={codes} canDecide={data.can.decide} onDone={reload} />)}</ul>}
-    </Section>
-    <Section title={t('أوامر صادرة', 'Issued orders')}>
-      {data.orders.length === 0 ? <Empty text={t('لا أوامر بانتظار الالتزام.', 'No orders waiting to be committed.')} /> :
-        <ul className="space-y-2">{data.orders.map((h) => <OrderCard key={h.id} h={h} canDecide={data.can.decide} onDone={reload} />)}</ul>}
-    </Section>
-  </div>;
-}
-
-export default function CostsPage() {
-  const t = useT(); const isAr = useIsAr();
-  const [search, setSearch] = useState('');
-  const [project, setProject] = useState<string>('');
-  const canCosts = useHas('finance', 'finance.costs.view');
-  const canDecide = useHas('finance', 'finance.reservations.decide');
-  const canDraft = useHas('finance', 'finance.budgets.manage');
-  const canApprove = useHas('finance', 'finance.budgets.approve');
-  const canFunding = canDecide || canCosts;
-  const canBudget = canDraft || canApprove || canCosts;
-  const projects = useFinLoad((a) => a.projects(search || null), [search]);
-  const codes = useFinLoad((a) => a.costCodes(false), []);
-  const settings = useFinLoad((a) => a.settings().catch(() => null), []);
-  const costs = useFinLoad((a) => (project && canCosts ? a.costs(project) : Promise.resolve(null)), [project, canCosts]);
-  const chosen = useMemo(() => projects.data?.find((p) => p.id === project), [projects.data, project]);
-  return <section className="space-y-4" aria-label={t('تكاليف المشاريع', 'Project costs')}>
-    <Heading eyebrow={t('المالية', 'FINANCE')} title={t('تكاليف المشاريع', 'Project costs')}
-      text={t('الميزانية لكل بند تكلفة، وما حُجز والتُزم به ورُحّل وسُدّد، قبل الضريبة وشاملها.', 'The budget per cost code, and what is reserved, committed, posted and paid, before VAT and with it.')}
-      onReload={() => { void projects.reload(); void costs.reload(); }} loading={projects.loading || costs.loading} />
-    <Refusal text={projects.error || codes.error} />
-    <div className="flex flex-wrap items-end gap-2">
-      <Field label={t('بحث عن مشروع', 'Find a project')}><input className="form-input w-56 max-w-full text-xs" value={search} onChange={(e) => setSearch(e.target.value)} /></Field>
-      <Field label={t('المشروع', 'Project')}>
-        <select className="form-input w-64 max-w-full text-xs" value={project} onChange={(e) => setProject(e.target.value)}>
-          <option value="">{t('اختر مشروعاً', 'Choose a project')}</option>
-          {(projects.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.name ?? '—'}{p.has_budget ? '' : ` · ${t('بلا ميزانية', 'no budget')}`}{p.draft ? ` · ${t('مسودة', 'draft')}` : ''}</option>)}
-        </select>
-      </Field>
-      {chosen && <Pill tone="info" text={`${t('الأساس', 'Basis')}: ${word(BASIS, chosen.basis, isAr)}`} />}
-    </div>
-    {project && canCosts && <Section title={chosen?.name ?? t('المشروع', 'Project')}>
-      <Refusal text={costs.error} />
-      {!costs.data && !costs.error ? <Loading /> : costs.data && <CostTable costs={costs.data} />}
-    </Section>}
-    {project && canBudget && <BudgetPanel project={project} codes={codes.data?.codes ?? []} defaultRate={settings.data?.default_vat_rate ?? '15.00'} />}
-    {!project && <Note>{t('اختر مشروعاً لترى تكاليفه وميزانيته.', 'Choose a project to see its costs and budget.')}</Note>}
-    {canFunding && <FundingPanel codes={codes.data?.codes ?? []} canDecide={canDecide} />}
-  </section>;
+function ProjectCosts({project,canCosts,canBudget,codes,defaultRate,refresh}:{project:string;canCosts:boolean;canBudget:boolean;codes:CostCode[];defaultRate:string;refresh:number}){
+ const t=useT(),read=useFinanceRead(a=>a.costs(project),project,canCosts);
+ useSectionRefresh(refresh,read.reload);
+ return <>{canCosts&&<FinCard title={read.data?.project.name??t('المشروع','Project')}><ReadState read={read}/>{read.data&&<CostTable costs={read.data}/>}</FinCard>}{canBudget&&<BudgetPanel refresh={refresh} project={project} codes={codes} defaultRate={defaultRate}/>}</>;
 }

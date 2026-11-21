@@ -6,6 +6,7 @@
  * the dashboards (`sw_dashboard`) see the greeting and quick actions only.
  */
 import { Navigate } from 'react-router-dom';
+import { TaskPageBoundary } from '@/components/ui/standard/TaskPageHost';
 import { useAppStore } from '@/stores/appStore';
 import { useCanAccessPage } from '@/hooks/usePermission';
 import { useSalesView } from '@/lib/access/fieldRep';
@@ -20,10 +21,10 @@ export default function HomePage() {
   // Until the answer is known the home page shows as usual, so nobody waits for it.
   const { simple, known } = useSalesView();
   if (known && simple) return <Navigate to="/sales-workspace/work-queue" replace />;
-  return <div className="space-y-2">
+  return <div className="space-y-2"><TaskPageBoundary>
     <HomeGreeting />
     <SetupBanner />
     {canDashboards ? <SalesReportingDashboard />
-      : <p className="text-sm text-charcoal/60 pt-4">{isAr ? 'لوحات المؤشرات لمن لديهم صلاحية عرض التقارير. اطلب من مدير النظام إضافتها.' : 'Dashboards are for people allowed to view reports. Ask an administrator to add it.'}</p>}
-  </div>;
+      : <p className="home-reports-note">{isAr ? 'لوحات المؤشرات لمن لديهم صلاحية عرض التقارير. اطلب من مدير النظام إضافتها.' : 'Dashboards are for people allowed to view reports. Ask an administrator to add it.'}</p>}
+  </TaskPageBoundary></div>;
 }

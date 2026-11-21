@@ -1,191 +1,62 @@
-/**
- * Property management → «الأشخاص»: one record per person, who can be owner, tenant,
- * contractor and a Sales buyer at once (app_pm_parties). Roles come from what the person
- * is linked to; identity numbers show only to whoever holds pm.parties.identity.
- *
- * A contractor can be linked to its party on the shared supplier list (app_pm_contractor_link),
- * which a company-paid repair's cost needs before it goes to Finance. Only someone who may read
- * that list links it (`can_link_shared`); everyone who sees the contractor sees the name.
- */
-import { useContext, useState } from 'react';
-import { Link2, Plus, UserCheck } from 'lucide-react';
-import { PmApiContext, type Row } from '@/lib/propertyManagement/api';
-import { partyName } from '@/lib/parties/api';
-import { ROLES, word } from '@/lib/propertyManagement/labels';
-import { useHas } from '@/lib/access/useAccess';
-import { Empty, Heading, Loading, Pill, ReasonForm, Refusal, Section, text, useAct, useIsAr, usePmLoad, useT } from './parts';
-import { HistoryList } from './PropertiesPage';
-
-export default function PeoplePage() {
-  const isAr = useIsAr();
-  const t = useT();
-  const [q, setQ] = useState('');
-  const [role, setRole] = useState('');
-  const { data, error, loading, reload } = usePmLoad((api) => api.parties({ q, role }), [q, role]);
-  const [open, setOpen] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
-  return <section className="space-y-4" aria-label={t('الأشخاص', 'People')}>
-    <Heading eyebrow={t('إدارة الأملاك', 'PROPERTY MANAGEMENT')} title={t('الأشخاص', 'People')}
-      text={t('سجل واحد لكل شخص: قد يكون مالكاً ومستأجراً ومقاولاً ومشترياً في المبيعات معاً.', 'One record per person: they can be an owner, a tenant, a contractor and a Sales buyer at once.')}
-      onReload={() => void reload()} loading={loading}>
-      {data?.can.manage && <button type="button" className="app-secondary" onClick={() => setAdding(!adding)}><Plus size={14} />{t('شخص', 'Person')}</button>}
-    </Heading>
-    {adding && <PartyForm onDone={() => { setAdding(false); void reload(); }} />}
-    <div className="app-toolbar flex-wrap">
-      <input className="form-input" placeholder={t('بحث بالاسم أو الجوال', 'Search by name or phone')} value={q} onChange={(e) => setQ(e.target.value)} />
-      <select value={role} onChange={(e) => setRole(e.target.value)} aria-label={t('الدور', 'Role')}>
-        <option value="">{t('كل الأدوار', 'All roles')}</option>
-        {Object.keys(ROLES).map((r) => <option key={r} value={r}>{word(ROLES, r, isAr)}</option>)}
-      </select>
-    </div>
-    <Refusal text={error} />
-    {!data && !error && <Loading />}
-    {data && data.parties.length === 0 && <Empty text={t('لا يوجد أشخاص في هذا العرض.', 'No people in this view.')} />}
-    <ul className="grid gap-2">
-      {data?.parties.map((p) => <li key={String(p.id)} className="rounded-xl border border-[#e3ccb866] bg-white p-3">
-        <button type="button" className="flex w-full flex-wrap items-center gap-3 text-start" onClick={() => setOpen(open === p.id ? null : String(p.id))} aria-expanded={open === p.id}>
-          <span className="min-w-[180px] flex-1"><strong className="block text-sm text-[#6B4226]">{text(p.name)}</strong>
-            <small className="text-xs text-charcoal/60">{[p.phone, p.email].filter(Boolean).map(String).join(' · ')}</small></span>
-          <span className="flex flex-wrap gap-1">{(p.roles as string[]).map((r) => <Pill key={r} tone="info" text={word(ROLES, r, isAr)} />)}</span>
-          {p.has_portal ? <Pill tone="good" text={t('له بوابة', 'Has a portal')} /> : null}
-        </button>
-        {open === p.id && <PartyPanel id={String(p.id)} onChanged={() => void reload()} />}
-      </li>)}
-    </ul>
-  </section>;
+import {UserFacingError} from '@/components/ui/standard/UserFacingError';
+import {partyReadLost,readPeopleWindow} from './peopleReadDesign';
+/** Property people: source-scoped readers, original commands and private current-page forms. */
+import {useContext,useEffect,useRef,useState,type ReactNode} from 'react';
+import {PmApiContext,type Row} from '@/lib/propertyManagement/api';
+import {ROLES,HISTORY_ACTIONS,word} from '@/lib/propertyManagement/labels';
+import {partyName} from '@/lib/parties/api';
+import {useHas} from '@/lib/access/useAccess';
+import {Button} from '@/components/ui/standard/Button';
+import {PageTop} from '@/components/ui/standard/PageTop';
+import {DataList,type DataSort} from '@/components/ui/standard/DataList';
+import {ListControls} from '@/components/ui/standard/ListControls';
+import {ChoiceButtons} from '@/components/ui/standard/ChoiceButtons';
+import {useListState} from '@/components/ui/standard/useListState';
+import {useNarrowScreen} from '@/components/ui/standard/responsive';
+import {ScreenState} from '@/components/ui/standard/States';
+import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
+import {TaskPage,captureTaskPageReturn,restoreTaskPageReturn,type TaskPageReturn} from '@/components/ui/standard/TaskPage';
+import {usePmLoad,useAct} from './parts';
+import {pmAuthoritySnapshot,pmFailure,pmPendingDraftKeys} from './designScope';
+import {PmCard,pmDay,pmMoment,usePmText} from './standardPm';
+import {PartyEditor} from './PartyEditor';
+import {PartyCommand,type PartyCommandKind} from './PartyCommand';
+function identityType(value:unknown,t:(ar:string,en:string)=>string){return value==='national_id'?t('هوية وطنية','National ID'):value==='iqama'?t('إقامة','Iqama'):value==='passport'?t('جواز سفر','Passport'):value==='commercial_registration'?t('سجل تجاري','Commercial registration'):value==='other'?t('أخرى','Other'):'—';}
+function usePosition(open:boolean){const position=useRef<TaskPageReturn|null>(null);useEffect(()=>{if(open||!position.current)return;const saved=position.current;let frame=0;const restore=()=>{if(restoreTaskPageReturn(saved))position.current=null;else frame=requestAnimationFrame(restore);};frame=requestAnimationFrame(restore);return()=>cancelAnimationFrame(frame);},[open]);return ()=>{position.current=captureTaskPageReturn();};}
+function ReadState({read,children}:{read:Pick<ReturnType<typeof usePmLoad<unknown>>,'data'|'error'|'retry'>;children:ReactNode}){const {t}=usePmText();return <>{read.data&&read.error&&<RevealedFailureBanner placement="in-place" message={read.error+t(' آخر قراءة ظاهرة؛ أعد المحاولة.',' The last read is shown; try again.')} attempt={1} onRetry={read.retry}/>}<ScreenState status={!read.data?read.error?/permission|صلاحية/i.test(read.error)?'no-access':'failed':'loading':'ready'} loading={{variant:'record-body'}} noAccess={{message:t('تحتاج صلاحية قراءة أشخاص الأملاك.','Property people access is required.')}} failed={{message:read.error,onRetry:read.retry}}>{children}</ScreenState></>;}
+export default function PeoplePage(){
+ const api=useContext(PmApiContext),{t,isAr}=usePmText(),phone=useNarrowScreen(),state=useListState('pm-people',{view:'all',extras:['record']}),role=state.view==='all'?'':state.view,key=JSON.stringify([state.search,role]),read=usePmLoad(client=>{const authority=pmAuthoritySnapshot();return readPeopleWindow(client,{q:state.search,role},state.limit||50,()=>pmAuthoritySnapshot()===authority);},[key]),[pages,setPages]=useState<{source:typeof read.data;rows:Row[];ended:boolean}>({source:null,rows:[],ended:false}),load=useAct(),[adding,setAdding]=useState(false),[retired,setRetired]=useState(false),capture=usePosition(adding||!!state.extras.record),pending=pmPendingDraftKeys('receipt:party-editor:create').length>0,latest=useRef({key,source:read.data});latest.current={key,source:read.data};
+ const rows=[...new Map([...(read.data?.parties??[]),...(pages.source===read.data?pages.rows:[])].map(row=>[row.id,{...row,id:String(row.id)}])).values()],canManage=!retired&&!!read.data?.can.manage,add=<Button tone="main" fullWidth={phone} onClick={()=>{capture();setAdding(true);}}>{t('شخص','Person')}</Button>;
+ const retryRoot=async()=>{await read.retry();setRetired(false);},readView=retired?{data:null,error:t('لم يعد سجل الأشخاص متاحاً. أعد المحاولة لقراءته.','The people list is no longer available. Try reading it again.'),retry:retryRoot}:read,retire=()=>{setRetired(true);setAdding(false);void retryRoot().catch(()=>undefined);};
+ const next=()=>load.act(async()=>{const source=read.data,start=key;let value:Awaited<ReturnType<typeof api.parties>>;try{value=await api.parties({q:state.search,role},rows.length);}catch(reason){if(load.isCurrent()&&latest.current.key===start&&latest.current.source===source&&partyReadLost(reason))retire();throw new UserFacingError(pmFailure(reason,isAr,true));}if(load.isCurrent()&&latest.current.key===start&&latest.current.source===source)setPages(old=>({source,rows:[...(old.source===source?old.rows:[]),...value.parties],ended:!value.parties.length}));});
+ if(adding)return <PartyEditor onUnavailable={retire} allowed={()=>!!read.data?.can.manage||pending} onClose={()=>setAdding(false)} onSaved={id=>{setAdding(false);state.setExtra('record',id);void read.reload();}}/>;
+ if(state.extras.record)return <PersonRecord key={state.extras.record} id={state.extras.record} onUnavailable={retire} onClose={()=>state.setExtra('record','')} onChanged={()=>{void read.reload();}}/>;
+ return <section className="pm-standard"><PageTop phone={phone} title={t('الأشخاص','People')} subtitle={t('سجل واحد لكل شخص، بأدواره في الأملاك والمبيعات.','One record per person, with their Property and Sales roles.')} action={canManage?add:undefined}/><div className="pm-standard__actions"><Button tone="quiet" busy={read.loading} onClick={()=>{void readView.retry().catch(()=>undefined);}}>{t('تحديث','Refresh')}</Button></div>
+ <ChoiceButtons label={t('الدور','Role')} value={state.view} onChange={state.setView} options={[{value:'all',label:t('كل الأدوار','All roles')},...Object.keys(ROLES).map(value=>({value,label:word(ROLES,value,isAr)}))]}/>
+ <ListControls views={[]} activeView={state.view} onViewChange={state.setView} search={state.search} onSearchChange={state.setSearch} quickFilters={[]} activeFilters={[]} onActiveFiltersChange={()=>undefined} resultCount={retired?0:read.data?.total??0} onClearFilters={()=>state.setSearch('')} searchLabel={t('بحث بالاسم أو الجوال','Search by name or phone')}/>
+ <ReadState read={readView}>{pending&&<Button tone="secondary" onClick={()=>{capture();setAdding(true);}}>{t('التحقق من حفظ الشخص السابق','Check the earlier person save')}</Button>}
+ <DataList<Row & {id:string}> rows={rows} total={read.data?.total} filtered={!!state.search.trim()} limit={state.limit||50} onLimitChange={state.setLimit} sort={state.sort} onSortChange={state.setSort} resetKey={key} onOpen={row=>{capture();state.setExtra('record',row.id);}} empty={{text:t('لا يوجد أشخاص في هذا العرض.','There are no people in this view.')}} columns={[{key:'name',label:t('الشخص','Person'),kind:'text',primary:true,phone:'title'},{key:'phone',label:t('الجوال أو الهاتف','Mobile or telephone'),kind:'text',phone:'fact',render:row=><bdi>{String(row.phone??'—')}</bdi>},{key:'email',label:t('البريد','Email'),kind:'text',phone:'fact'},{key:'roles',label:t('الأدوار','Roles'),kind:'text',phone:'fact',value:row=>(row.roles as string[]??[]).map(role=>word(ROLES,role,isAr)).join(isAr?'، ':', ')},{key:'has_portal',label:t('البوابة','Portal'),kind:'status',phone:'chip',value:row=>({label:row.has_portal?t('مرتبطة','Linked'):t('غير مرتبطة','Not linked'),tone:row.has_portal?'success':'quiet'})}]}/>
+ {read.data&&rows.length<read.data.total&&!(pages.source===read.data&&pages.ended)&&<div><p className="pm-standard__note">{t('المحمّل','Loaded')}: <bdi>{rows.length}</bdi> {t('من','of')} <bdi>{read.data.total}</bdi>. {t('تُحمّل القراءة حتى 200 شخص في كل مرة.','Each read loads up to 200 people.')}</p><Button tone="secondary" busy={load.busy} onClick={()=>{void next();}}>{t('تحميل الأشخاص التالين','Load the next people')}</Button></div>}
+ {load.error&&<RevealedFailureBanner placement="in-place" message={load.error} attempt={load.attempt} onRetry={async()=>{if(!await next())throw new Error('');}}/>}</ReadState>
+ {phone&&canManage&&<><div className="pm-standard__bottom-space" aria-hidden/><div className="standard-frame__bottom"><div className="standard-frame__phone-action">{add}</div></div></>}
+ </section>;
 }
-
-function PartyForm({ party, onDone }: { party?: Row; onDone: () => void }) {
-  const t = useT();
-  const api = useContext(PmApiContext);
-  const [f, setF] = useState<Record<string, string>>({
-    kind: text(party?.kind) || 'person', name_ar: text(party?.name_ar), name_en: text(party?.name_en), phone: text(party?.phone), email: text(party?.email),
-    id_type: text(party?.id_type), id_number: '', trade: text(party?.trade), notes: text(party?.notes),
-  });
-  const [contractor, setContractor] = useState(Boolean(party?.is_contractor));
-  const { busy, error, act } = useAct();
-  const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
-  return <form className="grid gap-2 rounded-xl border border-[#e3ccb866] bg-white p-3 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault();
-    const payload: Row = { ...f, is_contractor: contractor, id: party?.id, expected_version: party?.version, id_type: f.id_type || null, id_number: f.id_number || null };
-    // A number already on file that this person cannot see is kept by the database.
-    if (party && !f.id_number) { delete payload.id_type; delete payload.id_number; }
-    void act(() => api.partyAction('save', payload), onDone); }}>
-    <label className="grid gap-1 text-xs">{t('النوع', 'Kind')}<select className="form-input text-xs" value={f.kind} onChange={(e) => set('kind', e.target.value)}>
-      <option value="person">{t('شخص', 'Person')}</option><option value="organisation">{t('جهة', 'Organisation')}</option></select></label>
-    {([['name_ar', t('الاسم بالعربية', 'Name in Arabic')], ['name_en', t('الاسم بالإنجليزية', 'Name in English')], ['phone', t('الجوال', 'Mobile')],
-      ['email', t('البريد', 'Email')], ['trade', t('المهنة (للمقاول)', 'Trade (contractors)')]] as const).map(([k, label]) =>
-      <label key={k} className="grid gap-1 text-xs">{label}<input className="form-input text-xs" value={f[k]} onChange={(e) => set(k, e.target.value)} /></label>)}
-    <label className="grid gap-1 text-xs">{t('نوع الهوية', 'Identity type')}<select className="form-input text-xs" value={f.id_type} onChange={(e) => set('id_type', e.target.value)}>
-      <option value="">—</option><option value="national_id">{t('هوية وطنية', 'National ID')}</option><option value="iqama">{t('إقامة', 'Iqama')}</option>
-      <option value="passport">{t('جواز سفر', 'Passport')}</option><option value="commercial_registration">{t('سجل تجاري', 'Commercial registration')}</option><option value="other">{t('أخرى', 'Other')}</option></select></label>
-    <label className="grid gap-1 text-xs">{t('رقم الهوية', 'Identity number')}<input className="form-input text-xs" value={f.id_number} onChange={(e) => set('id_number', e.target.value)} /></label>
-    <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={contractor} onChange={(e) => setContractor(e.target.checked)} />{t('مقاول أو مورد', 'Contractor or supplier')}</label>
-    <label className="grid gap-1 text-xs sm:col-span-3">{t('ملاحظات', 'Notes')}<textarea className="form-input text-xs" rows={2} value={f.notes} onChange={(e) => set('notes', e.target.value)} /></label>
-    <div className="sm:col-span-3"><button type="submit" className="app-secondary" disabled={busy}>{t('حفظ', 'Save')}</button><Refusal text={error} /></div>
-  </form>;
-}
-
-function PartyPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
-  const isAr = useIsAr();
-  const t = useT();
-  const api = useContext(PmApiContext);
-  const { data: p, error, reload } = usePmLoad((a) => a.party(id), [id]);
-  const [mode, setMode] = useState<'edit' | 'client' | 'portal' | 'unportal' | 'archive' | 'shared' | null>(null);
-  const canHistory = useHas('property', 'pm.history.view');
-  const done = async () => { setMode(null); await reload(); onChanged(); };
-  if (error) return <Refusal text={error} />;
-  if (!p) return <Loading />;
-  const can = p.can as Record<string, boolean>;
-  return <div className="mt-3 space-y-3 border-t border-[#e3ccb866] pt-3 text-sm">
-    <div className="grid gap-2 sm:grid-cols-3">
-      <p>{t('الهوية', 'Identity')}: <strong>{p.id_number ? `${text(p.id_type)} ${text(p.id_number)}` : '—'}</strong></p>
-      <p>{t('عميل في المبيعات', 'Sales client')}: <strong>{(p.client as Row | null)?.name ? text((p.client as Row).name) : '—'}</strong></p>
-      <p>{t('البوابة', 'Portal')}: <strong>{p.has_portal ? t('مفعّلة', 'Linked') : '—'}</strong></p>
-    </div>
-    {Boolean(p.is_contractor) && <SharedLink party={p} open={mode === 'shared'} onOpen={() => setMode(mode === 'shared' ? null : 'shared')} onDone={done} />}
-    {(p.ownership as Row[]).length > 0 && <Section title={t('يملك', 'Owns')}>
-      <ul className="text-xs">{(p.ownership as Row[]).map((o) => <li key={String(o.id)}>{text(o.unit)} · {String(o.share)}%{o.until ? ` · ${t('حتى', 'until')} ${text(o.until)}` : ''}</li>)}</ul>
-    </Section>}
-    {can.manage && <div className="flex flex-wrap gap-2">
-      <button type="button" className="app-secondary" onClick={() => setMode('edit')}>{t('تعديل', 'Edit')}</button>
-      <button type="button" className="app-secondary" onClick={() => setMode('client')}><Link2 size={13} />{p.client ? t('تغيير ربط المبيعات', 'Change the Sales link') : t('ربط بعميل في المبيعات', 'Link a Sales client')}</button>
-      {p.has_portal ? <button type="button" className="app-secondary" onClick={() => setMode('unportal')}>{t('إيقاف البوابة', 'End the portal sign-in')}</button>
-        : <button type="button" className="app-secondary" onClick={() => setMode('portal')}><UserCheck size={13} />{t('ربط بحساب بوابة', 'Link a portal sign-in')}</button>}
-      <button type="button" className="app-secondary" onClick={() => setMode('archive')}>{t('أرشفة', 'Archive')}</button>
-    </div>}
-    {mode === 'edit' && <PartyForm party={p} onDone={() => void done()} />}
-    {mode === 'client' && <ClientLink party={id} onDone={done} />}
-    {mode === 'portal' && <PortalLink party={id} onDone={done} />}
-    {mode === 'unportal' && <ReasonForm label={t('لماذا تُوقف البوابة؟', 'Why does the portal sign-in end?')} action={t('إيقاف', 'End it')} onClose={() => setMode(null)}
-      onSubmit={async (reason) => { await api.portalUnlink(id, reason); await done(); }} />}
-    {mode === 'archive' && <ReasonForm label={t('سبب الأرشفة', 'Why archive this person?')} action={t('أرشفة', 'Archive')} onClose={() => setMode(null)}
-      onSubmit={async (reason) => { await api.partyAction('archive', { id, reason }); await done(); }} />}
-    {canHistory && <Section title={t('سجل التغييرات', 'Change history')}><HistoryList entity="party" id={id} /></Section>}
-    <p className="text-xs text-charcoal/50">{(p.roles as string[]).map((r) => word(ROLES, r, isAr)).join(isAr ? '، ' : ', ')}</p>
-  </div>;
-}
-
-function ClientLink({ party, onDone }: { party: string; onDone: () => Promise<void> }) {
-  const t = useT();
-  const api = useContext(PmApiContext);
-  const [q, setQ] = useState('');
-  const hits = usePmLoad((a) => (q.length >= 2 ? a.clientSearch(q) : Promise.resolve([])), [q]);
-  const { busy, error, act } = useAct();
-  return <div className="space-y-2 rounded-lg bg-cream/40 p-2">
-    <input className="form-input w-full text-xs" placeholder={t('ابحث عن العميل في المبيعات بالاسم أو الجوال', 'Search the Sales client by name or phone')} value={q} onChange={(e) => setQ(e.target.value)} />
-    <ul className="text-xs">{hits.data?.map((c) => <li key={String(c.id)} className="flex items-center gap-2 py-1">
-      {text(c.name)} · {text(c.phone)} <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.partyAction('link_client', { id: party, client_id: c.id }), onDone)}>{t('ربط', 'Link')}</button>
-    </li>)}</ul>
-    <p className="text-xs text-charcoal/60">{t('يظهر فقط العملاء الذين تراهم في المبيعات.', 'Only clients you can see in Sales are listed.')}</p>
-    <Refusal text={error} />
-  </div>;
-}
-
-function PortalLink({ party, onDone }: { party: string; onDone: () => Promise<void> }) {
-  const t = useT();
-  const api = useContext(PmApiContext);
-  const [user, setUser] = useState('');
-  const [aud, setAud] = useState<string[]>(['owner']);
-  const { busy, error, act } = useAct();
-  return <form className="space-y-2 rounded-lg bg-cream/40 p-2 text-xs" onSubmit={(e) => { e.preventDefault(); void act(() => api.portalLink(party, user, aud), onDone); }}>
-    <p>{t('ادعُ الشخص أولاً من الإعدادات ← الفريق، ثم الصق رقم حسابه هنا. لا يُربط حساب موظف.', 'Invite the person first in Settings → Team, then paste their account id here. A staff sign-in cannot be linked.')}</p>
-    <input className="form-input w-full text-xs" value={user} onChange={(e) => setUser(e.target.value.trim())} placeholder={t('رقم الحساب', 'Account id')} required />
-    <div className="flex flex-wrap gap-3">{(['owner', 'tenant', 'contractor'] as const).map((a) => <label key={a} className="flex items-center gap-1">
-      <input type="checkbox" checked={aud.includes(a)} onChange={(e) => setAud((x) => (e.target.checked ? [...x, a] : x.filter((y) => y !== a)))} />
-      {{ owner: t('مالك', 'Owner'), tenant: t('مستأجر', 'Tenant'), contractor: t('مقاول', 'Contractor') }[a]}</label>)}</div>
-    <button type="submit" className="app-secondary" disabled={busy || aud.length === 0}>{t('ربط', 'Link')}</button>
-    <Refusal text={error} />
-  </form>;
-}
-
-/** The contractor's party on the shared supplier list: shown to all who see it, linked by the list's readers. */
-function SharedLink({ party, open, onOpen, onDone }: { party: Row; open: boolean; onOpen: () => void; onDone: () => Promise<void> }) {
-  const isAr = useIsAr();
-  const t = useT();
-  const api = useContext(PmApiContext);
-  const shared = party.shared_party as { id: string; name_ar: string | null; name_en: string | null; cr_number?: string | null } | null;
-  const can = Boolean(party.can_link_shared);
-  const [q, setQ] = useState('');
-  const hits = usePmLoad((a) => (open && q.trim().length >= 2 ? a.sharedParties(q.trim()) : Promise.resolve([])), [open, q]);
-  const { busy, error, act } = useAct();
-  return <div className="space-y-2 rounded-lg bg-cream/40 p-2 text-xs">
-    <div className="flex flex-wrap items-center gap-2">
-      <span>{t('في قائمة الموردين المشتركة', 'On the shared supplier list')}: <strong>{shared ? partyName(shared, isAr) : t('غير مربوط', 'Not linked')}</strong>
-        {shared?.cr_number ? ` · ${t('السجل التجاري', 'CR')} ${shared.cr_number}` : ''}</span>
-      {can && <button type="button" className="app-secondary" onClick={onOpen}>{shared ? t('تغيير', 'Change') : t('ربط', 'Link')}</button>}
-      {can && shared && <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.contractorLink(String(party.id), null), onDone)}>{t('فك الربط', 'Unlink')}</button>}
-    </div>
-    {!shared && !can && <p className="text-charcoal/70">{t('يربطه من يدير أشخاص الأملاك ويرى قائمة الموردين المشتركة في المشتريات أو المالية؛ إن لم يجمعهما دور، يمنحهما المالك لدور واحد في إعدادات الأدوار. تُحال تكلفة إصلاح تدفعه الشركة إلى المالية بعد ربطه.',
-      'Someone who manages Property\'s people and sees the shared supplier list in Procurement or Finance links it; if no role has both, the owner gives one role both in Roles settings. A company-paid repair\'s cost goes to Finance once it is linked.')}</p>}
-    {open && can && <div className="space-y-1">
-      <input className="form-input w-full text-xs" placeholder={t('ابحث بالاسم أو السجل التجاري أو الرقم الضريبي', 'Search by name, CR or VAT number')} value={q} onChange={(e) => setQ(e.target.value)} />
-      <ul>{(hits.data ?? []).map((x) => <li key={x.id} className="flex flex-wrap items-center gap-2 py-1">
-        {partyName(x, isAr)}{x.cr_number ? ` · ${x.cr_number}` : ''}
-        <button type="button" className="app-secondary" disabled={busy || x.id === shared?.id} onClick={() => void act(() => api.contractorLink(String(party.id), x.id), onDone)}>{t('ربط', 'Link')}</button>
-      </li>)}</ul>
-      {q.trim().length >= 2 && hits.data?.length === 0 && <p className="text-charcoal/60">{t('لا توجد جهة نشطة بهذا البحث.', 'No active party matches.')}</p>}
-      <Refusal text={hits.error} />
-    </div>}
-    <Refusal text={error} />
-  </div>;
+function PersonRecord({id,onClose,onChanged,onUnavailable}:{onUnavailable:()=>void;id:string;onClose:()=>void;onChanged:()=>void}){
+ const [retired,setRetired]=useState(false),readFailure=useRef<unknown>(null);
+ const {t,isAr,language}=usePmText(),read=usePmLoad(async api=>{try{const value=await api.party(id);readFailure.current=null;return value;}catch(reason){readFailure.current=reason;throw reason;}},[id]),canHistory=useHas('property','pm.history.view'),history=usePmLoad(api=>canHistory?api.history('party',id):Promise.resolve([]),[id,canHistory]),[mode,setMode]=useState<'edit'|PartyCommandKind|null>(null),capture=usePosition(!!mode),[lists,setLists]=useState<Record<string,{limit:number;sort?:DataSort}>>({}),list=(key:string)=>({limit:lists[key]?.limit??50,sort:lists[key]?.sort,onLimitChange:(limit:number)=>setLists(old=>({...old,[key]:{...old[key],limit}})),onSortChange:(sort:DataSort)=>setLists(old=>({...old,[key]:{limit:old[key]?.limit??50,sort}}))}),p=retired?null:read.data,can=p?.can as Row|undefined,pendingEdit=pmPendingDraftKeys('receipt:party-editor:'+id).length>0,pendingActions=pmPendingDraftKeys('receipt:party-command:'+id+':').map(key=>key.slice(('receipt:party-command:'+id+':').length) as PartyCommandKind);
+ const retire=()=>{setRetired(true);setMode(null);onUnavailable();},readView=retired?{data:null,error:t('لم يعد هذا الشخص متاحاً. أعد المحاولة لقراءته.','This person is no longer available. Try reading it again.'),retry:async()=>{await read.retry();setRetired(false);}}:read;
+ useEffect(()=>{if(!retired&&read.error&&!read.data&&partyReadLost(readFailure.current))retire();},[retired,read.error,read.data]);
+ const pendingLabel=(kind:PartyCommandKind)=>t('التحقق من الإجراء السابق','Check the earlier action')+': '+(kind==='client'?t('ربط بعميل في المبيعات','Link a Sales client'):kind==='shared'?t('ربط بقائمة الموردين المشتركة','Link the shared supplier'):kind==='portal'?t('ربط بحساب بوابة','Link a portal sign-in'):kind==='unportal'?t('إيقاف البوابة','End the portal sign-in'):t('أرشفة الشخص','Archive person'));
+ const changed=()=>{setMode(null);void read.reload();void history.reload();onChanged();},open=(kind:'edit'|PartyCommandKind)=>{capture();setMode(kind);};
+ if(mode==='edit'&&p)return <PartyEditor party={p} onUnavailable={retire} onReadCurrent={read.setData} allowed={()=>!!can?.manage||pendingEdit} onClose={()=>setMode(null)} onSaved={changed}/>;
+ return <TaskPage title={p?String(p.name):t('الشخص','Person')} onClose={onClose} primary={can?.manage&&!mode?{label:t('تعديل','Edit'),onClick:()=>open('edit')}:undefined}><div className="pm-standard">{mode&&mode!=='edit'&&p&&<PartyCommand kind={mode} party={p} onUnavailable={retire} onReadCurrent={read.setData} onClose={()=>setMode(null)} onSaved={changed}/>}<ReadState read={readView}>{p&&<>
+ {pendingEdit&&<Button tone="secondary" onClick={()=>open('edit')}>{t('التحقق من الحفظ السابق','Check the earlier save')}</Button>}{pendingActions.map(kind=><Button key={kind} tone="secondary" onClick={()=>open(kind)}>{pendingLabel(kind)}</Button>)}
+ <PmCard title={t('بيانات الشخص','Person details')} actions={<Button tone="quiet" busy={read.loading} onClick={()=>{void read.reload();void history.reload();}}>{t('تحديث','Refresh')}</Button>}><dl className="pm-standard__grid">{[
+ [t('الاسم بالعربية','Name in Arabic'),p.name_ar],[t('الاسم بالإنجليزية','Name in English'),p.name_en],[t('الجوال أو الهاتف','Mobile or telephone'),p.phone],[t('البريد','Email'),p.email],[t('المهنة','Trade'),p.trade],[t('نوع الهوية','Identity type'),identityType(p.id_type,t)],[t('رقم الهوية','Identity number'),p.id_number],[t('عميل المبيعات','Sales client'),(p.client as Row)?.name],[t('البوابة','Portal'),p.has_portal?t('مرتبطة','Linked'):t('غير مرتبطة','Not linked')],[t('الأدوار','Roles'),(p.roles as string[]??[]).map(role=>word(ROLES,role,isAr)).join(isAr?'، ':', ')]
+ ].map(([label,value])=><div key={String(label)}><dt>{String(label)}</dt><dd><bdi>{String(value??'—')}</bdi></dd></div>)}</dl>{!!p.notes&&<p className="pm-standard__text">{String(p.notes)}</p>}</PmCard>
+ {!!p.is_contractor&&<PmCard title={t('قائمة الموردين المشتركة','Shared supplier list')} actions={p.can_link_shared?<Button tone="secondary" onClick={()=>open('shared')}>{p.shared_party?t('تغيير الربط','Change link'):t('ربط','Link')}</Button>:undefined}><p>{p.shared_party?partyName(p.shared_party as Parameters<typeof partyName>[0],isAr):t('غير مربوط','Not linked')}</p>{!!(p.shared_party as Row)?.cr_number&&<p>{t('السجل التجاري','CR')}: <bdi>{String((p.shared_party as Row).cr_number)}</bdi></p>}{!p.shared_party&&!p.can_link_shared&&<p className="pm-standard__note">{t('يربطه من يدير أشخاص الأملاك ويرى قائمة الموردين المشتركة؛ تُحال تكلفة إصلاح تدفعه الشركة إلى المالية بعد ربطه.','Someone who manages Property people and can read the shared supplier list links it. A company-paid repair’s cost can go to Finance once linked.')}</p>}</PmCard>}
+ <PmCard title={t('الملكية','Ownership')}><DataList<Row & {id:string}> {...list('ownership')} rows={(p.ownership as Row[]??[]).map(row=>({...row,id:String(row.id)}))} columns={[{key:'unit',label:t('الوحدة','Unit'),kind:'text',primary:true,phone:'title'},{key:'share',label:t('الحصة ٪','Share %'),kind:'number',phone:'number'},{key:'since',label:t('من','Since'),kind:'date',phone:'fact'},{key:'until',label:t('حتى','Until'),kind:'date',phone:'fact',render:row=>row.until?pmDay(row.until,language):t('مستمرة','Ongoing')}]}/></PmCard>
+ {!!can?.manage&&<div className="pm-standard__actions"><Button tone="secondary" onClick={()=>open('client')}>{p.client?t('تغيير ربط المبيعات','Change the Sales link'):t('ربط بعميل في المبيعات','Link a Sales client')}</Button><Button tone="secondary" onClick={()=>open(p.has_portal?'unportal':'portal')}>{p.has_portal?t('إيقاف البوابة','End the portal sign-in'):t('ربط بحساب بوابة','Link a portal sign-in')}</Button><Button tone="secondary" onClick={()=>open('archive')}>{t('أرشفة','Archive')}</Button></div>}
+ {canHistory&&<PmCard title={t('سجل التغييرات','Change history')}><p className="pm-standard__note">{t('تُظهر القراءة آخر 100 تغيير متاح.','This read shows up to the latest 100 changes.')}</p><ReadState read={history}><DataList<Row & {id:string}> {...list('history')} rows={(history.data??[]).map(row=>({...row,id:String(row.id)}))} columns={[{key:'at',label:t('الوقت','Time'),kind:'date',primary:true,phone:'title',render:row=>pmMoment(row.at,language)},{key:'action',label:t('التغيير','Change'),kind:'text',phone:'fact',value:row=>word(HISTORY_ACTIONS,String(row.action),isAr)},{key:'actor',label:t('بواسطة','By'),kind:'text',phone:'fact',value:row=>(row.actor as Row)?.name??'—'},{key:'reason',label:t('السبب','Reason'),kind:'text',phone:'fact'}]}/></ReadState></PmCard>}
+ </>}</ReadState></div></TaskPage>;
 }

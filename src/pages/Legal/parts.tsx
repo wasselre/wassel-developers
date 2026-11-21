@@ -1,3 +1,15 @@
+import {SelectField} from '@/components/ui/standard/SelectField';
+import {SearchPicker} from '@/components/ui/standard/SearchPicker';
+import {LegalFileButton} from './FilePreview';
+import {StatusChip,type StatusTone} from '@/components/ui/standard/Chips';
+import {LoadingShapes,EmptyState} from '@/components/ui/standard/States';
+import {PageTop} from '@/components/ui/standard/PageTop';
+import {useNarrowScreen} from '@/components/ui/standard/responsive';
+import {formatFull} from '@/components/ui/standard/dates';
+import {Num} from '@/components/ui/standard/Num';
+import './legalStandard.css';
+import {legalAuthoritySnapshot,legalFailure,useLegalAuthorityKey} from './designScope';
+import {UserFacingError} from '@/components/ui/standard/UserFacingError';
 /**
  * Pieces every Legal screen shares: the language, a loader and an action runner that keep the
  * database's refusal in the person's words, headings, pills, reason forms, file buttons that
@@ -9,7 +21,7 @@ import { useAppStore } from '@/stores/appStore';
 import { useFrameDrawsTitle } from '@/components/layout/WorkspaceFrame';
 import { Button } from '@/components/ui/standard/Button';
 import { LegalApiContext, type LegalApi, type LegalFile, type PartyLabel, type Person } from '@/lib/legal/api';
-import { legalError, partyName, personName, riyadhDateTime, shortSha } from '@/lib/legal/labels';
+import { partyName, personName, riyadhDateTime, shortSha } from '@/lib/legal/labels';
 
 export function useIsAr(): boolean {
   return useAppStore((s) => s.language) === 'ar';
@@ -21,93 +33,54 @@ export function useT(): (ar: string, en: string) => string {
 }
 
 /** Loads one call and reloads on demand; `error` is the refusal in the person's words. */
-export function useLegalLoad<T>(fn: (api: LegalApi) => Promise<T>, deps: unknown[]): { data: T | null; error: string; loading: boolean; reload: () => Promise<void>; setData: (v: T) => void } {
-  const api = useContext(LegalApiContext);
-  const isAr = useIsAr();
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
-  // Only the latest call's answer lands: an older reload answering last never overwrites it (R18-U-2).
-  const latest = useRef(0);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const reload = useCallback(async () => {
-    const call = ++latest.current;
-    setLoading(true);
-    try {
-      const value = await fn(api);
-      if (call === latest.current) { setData(value); setError(''); }
-    } catch (e) {
-      if (call === latest.current) setError(legalError(e, isAr));
-    } finally {
-      if (call === latest.current) setLoading(false);
-    }
-  }, [api, isAr, ...deps]);
-  useEffect(() => { void reload(); }, [reload]);
-  return { data, error, loading, reload, setData };
+export function useLegalLoad<T>(fn:(api:LegalApi)=>Promise<T>,deps:unknown[]):{data:T|null;error:string;loading:boolean;reload:()=>Promise<void>;retry:()=>Promise<void>;setData:(value:T)=>void}{
+ const api=useContext(LegalApiContext),ar=useIsAr(),authority=useLegalAuthorityKey(),scope=JSON.stringify([authority,...deps]);
+ const [state,setState]=useState<{scope:string;data:T|null;error:string;loading:boolean}>(()=>({scope,data:null,error:'',loading:true}));
+ const latest=useRef({scope,fn,authority}),ticket=useRef(0),mounted=useRef(true);latest.current={scope,fn,authority};
+ useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;ticket.current++;};},[]);
+ const load=useCallback(async()=>{
+  if(!mounted.current)return false;
+  const start=latest.current,request=++ticket.current,current=()=>mounted.current&&request===ticket.current&&latest.current.scope===start.scope&&legalAuthoritySnapshot()===start.authority;
+  setState(old=>old.scope===start.scope?{...old,loading:true}:{scope:start.scope,data:null,error:'',loading:true});
+  try{const value=await start.fn(api);if(!current())return false;setState({scope:start.scope,data:value,error:'',loading:false});return true;}
+  catch(reason){if(current())setState(old=>({scope:start.scope,data:old.scope===start.scope&&!/42501|forbidden|permission|denied|\b40[134]\b|\bnot_found\b/i.test(String(reason))?old.data:null,error:legalFailure(reason,ar,true),loading:false}));return false;}
+ },[api,ar,scope]);
+ const reload=useCallback(async()=>{await load();},[load]);
+ const retry=useCallback(async()=>{if(!await load())throw new UserFacingError(ar?'تعذّر تحديث التفاصيل.':'The details could not be refreshed.');},[load,ar]);
+ useEffect(()=>{void reload();return()=>{ticket.current++;};},[reload]);
+ const setData=(data:T)=>{if(!mounted.current||latest.current.scope!==scope||legalAuthoritySnapshot()!==authority)return;ticket.current++;setState({scope,data,error:'',loading:false});};
+ return {...(state.scope===scope?state:{data:null,error:'',loading:true}),reload,retry,setData};
 }
 
-/** Runs one action, then a follow-up; keeps the refusal to show beside the button. */
-export function useAct(): { busy: boolean; error: string; act: (fn: () => Promise<unknown>, after?: (result: unknown) => unknown) => Promise<boolean>; clear: () => void } {
-  const isAr = useIsAr();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const act = async (fn: () => Promise<unknown>, after?: (result: unknown) => unknown) => {
-    setBusy(true); setError('');
-    try { const r = await fn(); await after?.(r); return true; } catch (e) { setError(legalError(e, isAr)); return false; } finally { setBusy(false); }
-  };
-  return { busy, error, act, clear: () => setError('') };
+/** A synchronous once lock and current-scope callbacks keep acknowledged writes separate from follow-up reads. */
+export function useAct(){
+ const ar=useIsAr(),authority=useLegalAuthorityKey(),latest=useRef(authority),mounted=useRef(true),lock=useRef(false);latest.current=authority;
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[attempt,setAttempt]=useState(0),[saved,setSaved]=useState(false);
+ useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+ useEffect(()=>{if(!saved)return;const timer=setTimeout(()=>setSaved(false),2000);return()=>clearTimeout(timer);},[saved]);
+ const current=()=>mounted.current&&latest.current===authority&&legalAuthoritySnapshot()===authority;
+ const act=async(fn:()=>Promise<unknown>,after?:(result:unknown)=>unknown):Promise<boolean>=>{
+  if(lock.current||!current())return false;lock.current=true;setBusy(true);setSaved(false);
+  try{let value:unknown;try{value=await fn();}catch(reason){if(current()){setError(legalFailure(reason,ar));setAttempt(value=>value+1);}return false;}
+   if(!current())return false;setError('');setSaved(true);try{await after?.(value);}catch{/* A read after an acknowledged write owns its failure state. */}return current();
+  }finally{lock.current=false;if(current())setBusy(false);}
+ };
+ return {busy,error,attempt,saved,act,isCurrent:current,clear:()=>setError('')};
 }
 
-export function Heading({ eyebrow, title, text, onReload, loading, children }: { eyebrow: string; title: string; text?: string; onReload?: () => void; loading?: boolean; children?: ReactNode }) {
-  const t = useT();
-  // DB-UI-1: inside a workspace frame that draws the section's h1, the eyebrow and the title would repeat it; only
-  // the line of description and the actions stay.
-  const framed = useFrameDrawsTitle();
-  if (framed && !text && !children && !onReload) return null;
-  return <div className="app-work-heading">
-    {framed ? (text ? <p className="app-work-heading__text">{text}</p> : <span />) : <div className="min-w-0"><p className="app-eyebrow">{eyebrow}</p><h2>{title}</h2>{text && <p>{text}</p>}</div>}
-    <div className="flex flex-wrap items-center gap-2">
-      {children}
-      {onReload && (framed
-        // Under the frame the refresh is a standard quiet button, 40 px on a computer and 44 on a phone (B3.2).
-        ? <Button tone="quiet" busy={loading} icon={<RefreshCw aria-hidden="true" />} onClick={onReload}>{t('تحديث', 'Refresh')}</Button>
-        : <button type="button" className="app-secondary" onClick={onReload} disabled={loading}>{loading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}{t('تحديث', 'Refresh')}</button>)}
-    </div>
-  </div>;
+export function Heading({eyebrow,title,text,onReload,loading,children}:{eyebrow:string;title:string;text?:string;onReload?:()=>void;loading?:boolean;children?:ReactNode}){
+ const t=useT(),framed=useFrameDrawsTitle(),narrow=useNarrowScreen();
+ return <div className="legal-screen" aria-label={eyebrow}>{!framed&&<PageTop title={title} subtitle={text} phone={narrow}/>} {framed&&text&&<p>{text}</p>}
+  {(children||onReload)&&<div className="legal-actions">{children}{onReload&&<Button tone="quiet" busy={loading} icon={<RefreshCw/>} onClick={onReload}>{t('تحديث','Refresh')}</Button>}</div>}
+ </div>;
 }
-
-export function Loading() {
-  const t = useT();
-  return <p className="flex items-center gap-2 text-sm text-charcoal/60"><Loader2 size={16} className="animate-spin" />{t('جارٍ التحميل…', 'Loading…')}</p>;
-}
-
-export function Refusal({ text }: { text: string }) {
-  if (!text) return null;
-  return <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{text}</p>;
-}
-
-export function Notice({ children, tone = 'info' }: { children: ReactNode; tone?: 'info' | 'warn' }) {
-  return <p className={`rounded-lg p-3 text-xs ${tone === 'warn' ? 'bg-amber-50 text-amber-900' : 'bg-[#f2eef9] text-[#4b3524]'}`}>{children}</p>;
-}
-
-export function Empty({ text }: { text: string }) {
-  return <div className="app-empty"><p>{text}</p></div>;
-}
-
-const TONES: Record<string, string> = {
-  good: 'bg-emerald-100 text-emerald-800', warn: 'bg-amber-100 text-amber-800', bad: 'bg-red-100 text-red-800',
-  info: 'bg-[#f2eef9] text-[#6B4226]', quiet: 'bg-slate-100 text-slate-700',
-};
-export function Pill({ text, tone = 'quiet' }: { text: string; tone?: keyof typeof TONES }) {
-  return <span className={`inline-flex max-w-full rounded-full px-2 py-0.5 text-[11px] font-semibold ${TONES[tone]}`}>{text}</span>;
-}
-
-export function Section({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
-  return <section className="min-w-0 space-y-2 rounded-xl border border-[#e3ccb866] bg-white p-3">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-[#6B4226]">{title}</h3>{actions}</div>
-    {children}
-  </section>;
-}
+export function Loading(){return <LoadingShapes variant="record-body"/>;}
+export function Refusal({text}:{text:string}){if(!text)return null;return <p role="alert" className="legal-note legal-note--danger">{text}</p>;}
+export function Notice({children,tone='info'}:{children:ReactNode;tone?:'info'|'warn'}){return <aside className="legal-note" data-tone={tone}>{children}</aside>;}
+export function Empty({text}:{text:string}){return <EmptyState message={text}/>;}
+const TONES:Record<string,StatusTone>={good:'success',warn:'sand',bad:'danger',info:'sand',quiet:'quiet'};
+export function Pill({text,tone='quiet'}:{text:string;tone?:keyof typeof TONES}){return <StatusChip tone={TONES[tone]??'quiet'}>{text}</StatusChip>;}
+export function Section({title,children,actions}:{title:string;children:ReactNode;actions?:ReactNode}){return <section className="legal-card"><div className="legal-card__head"><h2>{title}</h2>{actions}</div>{children}</section>;}
 
 /** A small inline form that asks for one text before acting. */
 export function TextForm({ label, action, onSubmit, onClose, long = false, initial = '' }: {
@@ -120,7 +93,7 @@ export function TextForm({ label, action, onSubmit, onClose, long = false, initi
   const [busy, setBusy] = useState(false);
   return <form className="flex flex-wrap items-end gap-2 rounded-lg bg-cream/40 p-2" onSubmit={async (e) => {
     e.preventDefault(); setBusy(true); setError('');
-    try { await onSubmit(value); onClose(); } catch (err) { setError(legalError(err, isAr)); } finally { setBusy(false); }
+    try { await onSubmit(value); onClose(); } catch (err) { setError(legalFailure(err, isAr)); } finally { setBusy(false); }
   }}>
     <label className="grid min-w-0 flex-1 basis-56 gap-1 text-xs">{label}
       {long ? <textarea className="form-input w-full text-xs" rows={3} value={value} maxLength={4000} onChange={(e) => setValue(e.target.value)} required />
@@ -147,7 +120,7 @@ export function UploadButton({ label, onUploaded, disabled }: { label: string; o
       if (!file) return;
       setBusy(true); setError('');
       try { const up = await api.upload(file); await onUploaded({ ...up, name: file.name }); }
-      catch (err) { setError(legalError(err, isAr)); } finally { setBusy(false); }
+      catch (err) { setError(legalFailure(err, isAr)); } finally { setBusy(false); }
     }} />
     <button type="button" className="app-secondary" disabled={disabled || busy} onClick={() => ref.current?.click()}>
       {busy ? <Loader2 size={14} className="animate-spin" /> : <FileUp size={14} />}{busy ? t('يُرفع…', 'Uploading…') : label}
@@ -156,55 +129,26 @@ export function UploadButton({ label, onUploaded, disabled }: { label: string; o
   </span>;
 }
 
-export function FileLink({ fileId, name, sha }: { fileId: string; name?: string | null; sha?: string | null }) {
-  const api = useContext(LegalApiContext);
-  const isAr = useIsAr();
-  const t = useT();
-  const [error, setError] = useState('');
-  return <span className="inline-flex min-w-0 flex-wrap items-center gap-1 text-xs">
-    <button type="button" className="inline-flex min-w-0 items-center gap-1 text-[#6B4226] underline" onClick={() => {
-      setError(''); api.openFile(fileId).catch((e) => setError(legalError(e, isAr)));
-    }}><Paperclip size={12} className="shrink-0" /><span className="break-all">{name || t('فتح الملف', 'Open the file')}</span></button>
-    {sha && <span className="font-mono text-[10px] text-charcoal/60" title={sha} dir="ltr">{shortSha(sha)}</span>}
-    {error && <span role="alert" className="text-red-700">{error}</span>}
-  </span>;
+export function FileLink({fileId,name,sha}:{fileId:string;name?:string|null;sha?:string|null}){
+ const t=useT();return <span className="legal-file-link"><LegalFileButton fileId={fileId} name={name??undefined} icon={<Paperclip size={20}/>}>{name||t('فتح الملف','Open the file')}</LegalFileButton>{sha&&<bdi className="legal-meta" dir="ltr" title={sha}>{shortSha(sha)}</bdi>}</span>;
 }
-
-export function FileList({ files }: { files: LegalFile[] }) {
-  const isAr = useIsAr();
-  if (!files.length) return null;
-  return <ul className="grid gap-1">{files.map((f) => <li key={f.id} className="flex flex-wrap items-center gap-2">
-    <FileLink fileId={f.file_id} name={f.name} sha={f.sha256} />
-    <span className="text-[11px] text-charcoal/60">{personName(f.added_by, isAr)} · {riyadhDateTime(f.added_at, isAr)}</span>
-  </li>)}</ul>;
+export function FileList({files}:{files:LegalFile[]}){
+ const ar=useIsAr();return files.length?<ul className="legal-files__list">{files.map(file=><li key={file.id} className="legal-files__row"><FileLink fileId={file.file_id} name={file.name} sha={file.sha256}/><span className="legal-meta">{personName(file.added_by,ar)} · <Num>{formatFull(new Date(file.added_at),new Date(),ar?'ar':'en')}</Num></span></li>)}</ul>:null;
 }
 
 /** People who may be chosen: reviewers (for triage), or any active person. */
-export function PersonSelect({ purpose, value, onChange, label, required }: { purpose: 'reviewer' | 'anyone'; value: string; onChange: (id: string) => void; label: string; required?: boolean }) {
-  const isAr = useIsAr();
-  const { data, error } = useLegalLoad((api) => api.people(purpose), [purpose]);
-  return <label className="grid min-w-0 gap-1 text-xs">{label}
-    <select className="form-input text-xs" value={value} onChange={(e) => onChange(e.target.value)} required={required}>
-      <option value="">—</option>
-      {(data ?? []).map((p: Person) => <option key={p.id} value={p.id}>{personName(p, isAr)}</option>)}
-    </select>
-    {error && <span role="alert" className="text-red-700">{error}</span>}
-  </label>;
+export function PersonSelect({purpose,value,onChange,label,required}:{purpose:'reviewer'|'anyone';value:string;onChange:(id:string)=>void;label:string;required?:boolean}){
+ const ar=useIsAr(),t=useT(),read=useLegalLoad(api=>api.people(purpose),[purpose]);
+ const options=[{value:'',label:t('اختر شخصاً','Choose a person')},...(read.data??[]).map((person:Person)=>({value:person.id,label:personName(person,ar)}))];
+ if(value&&!options.some(option=>option.value===value))options.push({value,label:t('الشخص المختار','Selected person')});
+ return <div className="legal-field"><SelectField label={`${label}${required?' *':''}`} value={value} options={options} onChange={onChange} disabled={read.loading||!!read.error}/>{read.error&&<div className="legal-inline-failure"><span role="alert">{read.error}</span><Button tone="quiet" onClick={read.retry}>{t('إعادة المحاولة','Try again')}</Button></div>}{read.loading&&<LoadingShapes variant="form" rows={1}/>}</div>;
 }
-
-/** A party of the shared list, found by name or registration. */
-export function PartySelect({ value, onChange, label }: { value: string; onChange: (id: string) => void; label: string }) {
-  const isAr = useIsAr();
-  const t = useT();
-  const [q, setQ] = useState('');
-  const { data } = useLegalLoad((api) => api.parties(q.trim() || null), [q]);
-  return <div className="grid min-w-0 gap-1 text-xs">
-    <label className="grid gap-1">{label}<input className="form-input text-xs" value={q} placeholder={t('ابحث بالاسم أو السجل التجاري', 'Search by name or registration')} onChange={(e) => setQ(e.target.value)} /></label>
-    <select className="form-input text-xs" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}>
-      <option value="">{t('بلا طرف من القائمة', 'No party from the list')}</option>
-      {(data ?? []).map((p: PartyLabel) => <option key={p.id} value={p.id}>{partyName(p, isAr)}{p.cr_number ? ` · ${p.cr_number}` : ''}</option>)}
-    </select>
-  </div>;
+export function PartySelect({value,onChange,label}:{value:string;onChange:(id:string)=>void;label:string}){
+ const ar=useIsAr(),t=useT(),[typed,setTyped]=useState(''),[query,setQuery]=useState(''),selected=useRef<{value:string;label:string}|null>(null);
+ useEffect(()=>{const timer=setTimeout(()=>setQuery(typed.trim()),300);return()=>clearTimeout(timer);},[typed]);
+ const read=useLegalLoad(api=>api.parties(query||null),[query]),options=[{value:'',label:t('بلا طرف من القائمة','No party from the list')},...(read.data??[]).map((party:PartyLabel)=>({value:party.id,label:partyName(party,ar),description:party.cr_number??undefined}))];
+ const found=options.find(option=>option.value===value);if(found&&value)selected.current=found;
+ return <div className="legal-field"><SearchPicker label={label} value={value} valueLabel={found?.label??(selected.current?.value===value?selected.current.label:t('الطرف المختار','Selected party'))} options={options} noRecent onChange={onChange} onSearch={setTyped} searchPlaceholder={t('ابحث بالاسم أو السجل التجاري','Search by name or registration')}/>{read.error&&<div className="legal-inline-failure"><span role="alert">{read.error}</span><Button tone="quiet" onClick={read.retry}>{t('إعادة المحاولة','Try again')}</Button></div>}</div>;
 }
 
 export function PersonLine({ label, person, at }: { label: string; person: Person | null | undefined; at?: string | null }) {

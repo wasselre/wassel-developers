@@ -367,3 +367,13 @@
 .legal-bottom-space {
   height: 72px;
 }
+
+.legal-settings-grid {display:grid;gap:var(--standard-space-24);min-width:0;}
+@media(min-width:768px){.legal-settings-grid {grid-template-columns:repeat(2,minmax(0,1fr));}}
+
+.legal-file-link {display:inline-flex;min-width:0;max-width:100%;align-items:center;flex-wrap:wrap;gap:var(--standard-space-8);}
+.legal-file-link .standard-button {max-width:100%;overflow-wrap:anywhere;white-space:normal;}
+.legal-card .legal-card__head h2 {font-family:var(--standard-font-family);font-size:var(--standard-text-20);color:var(--standard-shade);line-height:var(--standard-line-interface);}
+.legal-note--danger {color:var(--standard-danger);border-color:var(--standard-danger);background:var(--standard-danger-surface);}
+
+fieldset.legal-form {min-inline-size:0;margin:0;padding:0;border:0;}

@@ -1,3 +1,4 @@
+import { ProcMoneyField } from './ProcMoneyField';
 /**
  * Procurement → «الحزم والعروض»: approved requests grouped under one scope, each supplier's quote
  * as received beside the adjusted comparison, and the award recommendation. A new scope version
@@ -260,7 +261,7 @@ function QuoteFormPage({ k, replaces, onClose, onSaved }: { k: ProcPackage; repl
         <legend>{t('سعر الوحدة كما كتبه المورد', 'Unit price as written')}</legend>
         {lines.map((l) => <div key={l.request_line_id} className="proc-std-line-form">
           <div className="proc-std-line-form__head"><span><Code>{l.request_number}</Code> · {l.description}</span><QtyUnit qty={l.qty} unit={l.unit} /></div>
-          <TextField label={t('سعر الوحدة', 'Unit price')} value={prices[l.request_line_id] ?? ''} inputMode="decimal" dir="ltr"
+          <ProcMoneyField label={t('سعر الوحدة', 'Unit price')} value={prices[l.request_line_id] ?? ''} inputMode="decimal" dir="ltr"
             hint={t('اتركه فارغاً إن لم يسعّره المورد.', 'Leave it empty if the supplier did not price it.')}
             onChange={(v) => setPrices({ ...prices, [l.request_line_id]: v })} />
         </div>)}
@@ -419,7 +420,7 @@ function AdjustSheet({ q, k, onClose, onDone }: { q: ComparedQuote; k: ProcPacka
     <StandardForm form={formHandle} onSubmit={() => { void send(); }}>
       <div className="proc-std-stack" dir={dir}>
         <ActionFailure action={action} />
-        <TextField label={t('المبلغ قبل الضريبة (سالب للخصم)', 'Amount before VAT (negative to deduct)')} value={f.amount} inputMode="decimal" dir="ltr" required
+        <ProcMoneyField label={t('المبلغ قبل الضريبة (سالب للخصم)', 'Amount before VAT (negative to deduct)')} value={f.amount} inputMode="decimal" dir="ltr" required
           validate={(v) => (v.trim() && Number.isFinite(Number(asciiNumber(v.trim()))) ? undefined : t('اكتب المبلغ رقماً، وسالباً للخصم.', 'Write the amount as a number, negative to deduct.'))}
           onChange={(v) => setF({ ...f, amount: v })} />
         {lineOptions.length > 7

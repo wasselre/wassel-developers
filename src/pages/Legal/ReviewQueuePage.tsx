@@ -369,7 +369,7 @@ export default function ReviewQueuePage() {
       )}
       {refusing && (
         <TextSheet
-          open
+          scopeKey={`intake-refuse:${refusing.id}`} open
           title={`${t('ليست للشؤون القانونية', 'Not for Legal')} · ${isAr ? refusing.label_ar : refusing.label_en}`}
           label={t('السبب (يقرؤه المرسل)', 'Reason (the sender reads it)')}
           action={t('رفض', 'Refuse')}

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Building2, MapPin, Eye, EyeOff, ExternalLink, Plus, LayoutGrid, Map as MapIcon, Table as TableIcon, ChevronUp, ChevronDown, FileText, Search, Pencil, Megaphone, CalendarClock, PackageCheck, SlidersHorizontal, X } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
-import Button from '@/components/ui/Button';
+import { InventoryLegacyButton as Button } from '@/pages/ProjectsInventory/InventoryControls';
 import Badge from '@/components/ui/Badge';
 import RecordListPage from '@/pages/Records/RecordListPage';
 import RecordFormModal from '@/pages/Records/components/RecordFormModal';

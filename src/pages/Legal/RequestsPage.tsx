@@ -1,3 +1,9 @@
+import {RecordNotes,RecordHistory} from './RecordLists';
+import {useRecordLists} from './recordNavigation';
+import {RequestForm} from './RequestForm';
+import {RecordEntryTask,type EntryReceipt} from './RecordEntryTask';
+import {captureTaskPageReturn,restoreTaskPageReturn,type TaskPageReturn} from '@/components/ui/standard/TaskPage';
+import {legalAuthoritySnapshot,useLegalMemoryDraft} from './designScope';
 /**
  * Legal → «الطلبات»: anyone holding legal.requests.create asks Legal; a requester follows their
  * own requests and reads only what Legal released (the summary, and the decision on the
@@ -9,20 +15,16 @@
  * with late requests first. `?open=<id>` opens one request in the section's place, with «الطلبات» back to the list as
  * it was (F5); `?new=1` opens the new-request form. PARITY.md in the job folder lists what is kept.
  */
-import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/standard/Button';
-import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { DataList, type DataColumn, type DataRow } from '@/components/ui/standard/DataList';
-import { DatePicker } from '@/components/ui/standard/DatePicker';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
-import { StandardForm, TextField, useStandardForm } from '@/components/ui/standard/Field';
 import { backIcon, icons } from '@/components/ui/standard/icons';
 import { standardDirection } from '@/components/ui/standard/language';
 import { ListControls } from '@/components/ui/standard/ListControls';
 import { Num } from '@/components/ui/standard/Num';
-import { Overlay } from '@/components/ui/standard/Overlay';
 import { PageTop } from '@/components/ui/standard/PageTop';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
@@ -30,13 +32,13 @@ import { useListState } from '@/components/ui/standard/useListState';
 import { useCanAccessPage } from '@/hooks/usePermission';
 import { useAccessStore } from '@/lib/access/useAccess';
 import { LegalApiContext, requestKey, type LegalRequest, type LegalRequestDetail, type RequestStatus } from '@/lib/legal/api';
-import { DECISION, HISTORY_ACTION, ORIGIN, REQUEST_KIND, REQUEST_STATUS, legalError, personName, riyadhToday, word } from '@/lib/legal/labels';
+import { DECISION, ORIGIN, REQUEST_KIND, REQUEST_STATUS, personName, riyadhToday, word } from '@/lib/legal/labels';
 import { refusalCode } from '@/lib/parties/errors';
 import HrTermsPanel from './HrTermsPanel';
 import { useLegalLoad } from './parts';
 import {
-  Code, LegalCard, REQUESTS_LIMIT, SavedViews, countLabel, readReturnState, useSettledValue, LegalFileAdder, LegalFileRows, OPEN_REQUEST, ReviewerChoice, TextSheet, agreementTone, dayText, daysLate, lateText, momentText,
-  requestTone, useLegalAction, useLegalText, type Failure,
+  Code, LegalCard, REQUESTS_LIMIT, SavedViews, countLabel, readReturnState, useSettledValue, LegalFileRows, OPEN_REQUEST, ReviewerChoice, TextSheet, agreementTone, dayText, daysLate, lateText, momentText,
+  requestTone, useLegalAction, useLegalText,
 } from './legalStandard';
 
 export const REQUEST_VIEWS = ['all', 'mine', 'assigned', 'unassigned'] as const;
@@ -61,7 +63,7 @@ export function effectiveView(requested: string, can: { staff: boolean; triage: 
   return view;
 }
 
-export type RequestSheet = 'ask_info' | 'reply' | 'release' | 'agreement' | 'note' | 'close' | 'withdraw';
+export type RequestSheet = 'ask_info' | 'reply' | 'release' | 'agreement' | 'close' | 'withdraw';
 
 /** P1.2: the one main action on an open request is the person's next step. */
 export function mainRequestAction(r: Pick<LegalRequestDetail, 'can' | 'assigned_to'>): 'reply' | 'assign' | 'release' | null {
@@ -129,7 +131,7 @@ export default function RequestsPage() {
     const next = new URLSearchParams(window.location.search);
     change(next);
     const query = next.toString();
-    navigate({ pathname: location.pathname, search: query ? `?${query}` : '' }, { replace });
+    navigate({ pathname: location.pathname, search: query ? `?${query}` : '' }, { replace,state:readReturnState(location.state)??undefined });
   };
   // C1: opening a request or the new-request form pushes a history entry, so the system or browser Back returns to
   // the list with its view, chips and search (they are in the URL).
@@ -157,7 +159,7 @@ export default function RequestsPage() {
   const addedHere = useRef(false);
   const setAdding = (on: boolean) => {
     if (on) { addedHere.current = true; go((p) => p.set('new', '1'), false); return; }
-    if (addedHere.current) { addedHere.current = false; navigate(-1); return; }
+    if (addedHere.current || cameFrom) { addedHere.current = false; navigate(-1); return; }
     go((p) => p.delete('new'), true);
   };
   // C2: back on the list puts focus on the row that was open.
@@ -292,92 +294,20 @@ export default function RequestsPage() {
   );
 }
 
-/** Today in Riyadh plus one day, for "not before today" in the picker (past days are not tappable). */
-function RequestForm({ open, onDone, onClose }: { open: boolean; onDone: (id: string) => void; onClose: () => void }) {
-  const { isAr, t } = useLegalText();
-  const api = useContext(LegalApiContext);
-  // One key per form, so a dropped connection that repeats the send gets the first result back.
-  const key = useMemo(() => requestKey('legal-request'), [open]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [f, setF] = useState({ kind: 'advice', subject: '', question: '', due_on: '' });
-  const [file, setFile] = useState<{ id: string; sha256: string; name: string } | null>(null);
-  const form = useStandardForm();
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<Failure | null>(null);
-  const submit = async (): Promise<boolean> => {
-    // P7.4: every empty box says what is missing under it before anything is sent.
-    if (!form.check()) return false;
-    setBusy(true);
-    try {
-      const r = await api.submitRequest({ kind: f.kind, subject: f.subject, question: f.question, due_on: f.due_on || null }, key);
-      if (file) await api.attach('request', r.id, file.id, file.sha256, null);
-      setFailure(null);
-      setF({ kind: 'advice', subject: '', question: '', due_on: '' });
-      setFile(null);
-      onDone(r.id);
-      return true;
-    } catch (error) {
-      setFailure((c) => ({ attempt: (c?.attempt ?? 0) + 1, message: `${legalError(error, isAr)} ${t('ما كتبته ما زال هنا.', 'What you wrote is still here.')}` }));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Overlay
-      open={open}
-      onClose={onClose}
-      title={t('طلب جديد', 'New request')}
-      primary={{ label: t('إرسال للشؤون القانونية', 'Send to Legal'), onClick: async () => { await submit(); }, busy }}
-      secondary={{ label: t('تراجع', 'Back'), onClick: onClose }}
-      closeBlocked={busy}
-    >
-      <StandardForm form={form} className="legal-form" onSubmit={() => { void submit(); }}>
-        {failure && (
-          <FailureBanner message={failure.message} attempt={failure.attempt} onRetry={async () => { if (!(await submit())) throw new Error(failure.message); }} onClose={() => setFailure(null)} />
-        )}
-        <div className="legal-field">
-          <span className="legal-field__label">{t('النوع', 'Kind')}</span>
-          <ChoiceButtons
-            label={t('النوع', 'Kind')}
-            options={Object.keys(REQUEST_KIND).map((k) => ({ value: k, label: word(REQUEST_KIND, k, isAr) }))}
-            value={f.kind}
-            onChange={(kind) => setF({ ...f, kind })}
-          />
-        </div>
-        <TextField label={t('العنوان', 'Subject')} value={f.subject} maxLength={200} required dir="auto" onChange={(subject) => setF({ ...f, subject })} />
-        <TextField label={t('ما الذي تريد من الشؤون القانونية النظر فيه؟', 'What should Legal look at?')} value={f.question} textarea rows={4} maxLength={4000} required
-          dir="auto" onChange={(question) => setF({ ...f, question })} />
-        <div>
-          <DatePicker label={t('مطلوب قبل (اختياري)', 'Needed by (optional)')} value={f.due_on} onChange={(due_on) => setF({ ...f, due_on })} min={riyadhToday()} optional clearable />
-          <p className="standard-field__hint">{t('إن تركته فارغاً تحدد الشؤون القانونية موعد ردها من مدة الرد المعتادة.', 'Left empty, Legal sets its own target from its usual answer time.')}</p>
-        </div>
-        <div className="legal-field">
-          <span className="legal-field__label">{t('إرفاق ملف', 'Attach a file')}</span>
-          {file
-            ? (
-              <div className="legal-attached">
-                <icons.fileText aria-hidden="true" />
-                <bdi>{file.name}</bdi>
-                <Button tone="quiet" onClick={() => setFile(null)}>{t('إزالة الملف', 'Remove the file')}</Button>
-              </div>
-            )
-            : <LegalFileAdder label={t('إرفاق ملف', 'Attach a file')} onUploaded={(x) => setFile(x)} />}
-        </div>
-      </StandardForm>
-    </Overlay>
-  );
-}
-
 function RequestRecord({ id, backLabel, onBack, onChanged }: { id: string; backLabel: string; onBack: () => void; onChanged: () => void }) {
   const { language, isAr, t } = useLegalText();
   const narrow = useNarrowScreen();
   const api = useContext(LegalApiContext);
   const navigate = useNavigate();
-  const { data: r, error, reload, setData } = useLegalLoad((a) => a.request(id), [id]);
+  const read=useLegalLoad(a=>a.request(id),[id]),[unavailable,setUnavailable]=useState(false),r=unavailable?null:read.data,{error,reload,setData}=read;
+  const lists=useRecordLists(),[entry,setEntry]=useState<'note'|'file'|null>(null),entryReturn=useRef<TaskPageReturn|null>(null);
+  const openEntry=(kind:'note'|'file')=>{entryReturn.current=captureTaskPageReturn();setEntry(kind);};
+  useEffect(()=>{if(entry||!r||!entryReturn.current)return;const saved=entryReturn.current;let frame=0;const restore=()=>{if(restoreTaskPageReturn(saved)){entryReturn.current=null;}else frame=requestAnimationFrame(restore);};frame=requestAnimationFrame(restore);return()=>cancelAnimationFrame(frame);},[entry,!!r]);
   const [sheet, setSheet] = useState<RequestSheet | null>(null);
   const [reviewer, setReviewer] = useState('');
   const [loadFailures, setLoadFailures] = useState(0);
   const action = useLegalAction();
+  const authority=legalAuthoritySnapshot(),[agreementKey,,clearAgreementKey]=useLegalMemoryDraft(`request-agreement-key:${id}`,()=>requestKey('legal-agreement'));
   const latest = useRef<LegalRequestDetail | null>(null);
   latest.current = r;
   // C2: once the request has loaded, focus moves to its title, so a screen reader starts at the record.
@@ -401,11 +331,11 @@ function RequestRecord({ id, backLabel, onBack, onChanged }: { id: string; backL
         {back}
         <PageTop title={t('الطلب', 'Request')} phone={narrow} />
         <ScreenState
-          status={error ? 'failed' : 'loading'}
+          status={error||unavailable ? 'failed' : 'loading'}
           loading={{ variant: 'record', label: t('جارٍ التحميل…', 'Loading…') }}
-          failed={{ message: `${error} ${t('لم يُفتح الطلب.', 'The request did not open.')}`, attempt: loadFailures + 1, onRetry: async () => {
+          failed={{ message: error||t('لم يُفتح الطلب في هذه القراءة؛ أعد المحاولة أو ارجع إلى القائمة.','The request could not be opened in this read; try again or return to the list.'), attempt: loadFailures + 1, onRetry: async () => {
             setLoadFailures((n) => n + 1);
-            await reload();
+            await read.retry();setUnavailable(false);
           } }}
         >
           <span />
@@ -433,10 +363,8 @@ function RequestRecord({ id, backLabel, onBack, onChanged }: { id: string; backL
     release: { title: t('إتاحة الملخص لمقدّم الطلب', 'Release a summary to the requester'), label: t('ما يقرؤه مقدّم الطلب (دون الملاحظات الخاصة)', 'What the requester may read (no private notes)'),
       action: t('إتاحة', 'Release'), long: true, initial: r.summary ?? '', submit: (v) => doAct('release', { summary: v }) },
     agreement: { title: t('فتح اتفاقية لهذا الطلب', 'Open an agreement for this request'), label: t('عنوان الاتفاقية', 'Agreement title'), action: t('فتح', 'Open'), initial: r.subject,
-      submit: (v) => api.saveAgreement(null, null, { title: v, kind: 'other', request_id: r.id, party_id: r.party?.id ?? null }, requestKey('legal-agreement'))
-        .then((a) => navigate(`/legal/agreements?open=${a.id}`)) },
-    note: { title: t('ملاحظة خاصة', 'Private note'), label: t('ملاحظة خاصة لفريق الشؤون القانونية', 'Private note for Legal'), action: t('حفظ', 'Save'), long: true,
-      submit: (v) => api.addNote('request', r.id, v).then(() => reload()) },
+      submit: (v) => api.saveAgreement(null, null, { title: v, kind: 'other', request_id: r.id, party_id: r.party?.id ?? null }, agreementKey)
+        .then((a)=>{if(legalAuthoritySnapshot()===authority){clearAgreementKey();navigate(`/legal/agreements?open=${a.id}`);}}) },
     close: { title: t('إغلاق الطلب', 'Close the request'),
       label: handoffOpen ? t('سبب الإغلاق (يقرؤه المرسِل)', 'Why it is closed (the sending workspace reads it)') : t('سبب الإغلاق', 'Why it is closed'),
       action: t('إغلاق الطلب', 'Close the request'),
@@ -449,11 +377,14 @@ function RequestRecord({ id, backLabel, onBack, onChanged }: { id: string; backL
       danger: true, submit: (v) => doAct('withdraw', { reason: v }) },
   };
   const open = sheet ? sheets[sheet] : null;
+  if(entry)return <RecordEntryTask entity="request" id={r.id} kind={entry} title={entry==='note'?t('ملاحظة خاصة','Private note'):t('إرفاق ملف','Attach a file')} allowed={()=>!!latest.current?.can[entry==='note'?'note':'attach']} readCurrent={()=>api.request(id)} onClose={()=>setEntry(null)} onUnavailable={()=>{setUnavailable(true);setEntry(null);onChanged();}} onDone={(receipt:EntryReceipt)=>{setData(receipt.kind==='note'?{...r,notes:[...(r.notes??[]).filter(n=>n.id!==receipt.value.id),receipt.value]}:{...r,files:[...r.files.filter(f=>f.id!==receipt.value.id),receipt.value]});setEntry(null);onChanged();void reload();}}/>;
   const statusChip = <StatusChip tone={requestTone(r.status)}>{word(REQUEST_STATUS, r.status, isAr)}</StatusChip>;
 
   return (
     <div className={`legal-screen${narrow ? ' legal-screen--phone' : ''}`} dir={standardDirection(language)}>
       {back}
+      <div className="legal-actions"><Button tone="quiet" onClick={()=>{void reload();}}>{t('تحديث','Refresh')}</Button></div>
+      {error&&<FailureBanner placement="in-place" message={error+t(' آخر قراءة ظاهرة؛ أعد المحاولة لتحديثها.',' The last read is shown; retry to refresh it.')} attempt={1} onRetry={reload}/>}
       <PageTop title={<span className="legal-row-title"><Code>{r.number}</Code><span>{r.subject}</span></span>} phone={narrow} />
       <div className="legal-facts">
         {statusChip}
@@ -482,7 +413,7 @@ function RequestRecord({ id, backLabel, onBack, onChanged }: { id: string; backL
             {r.can.release && <Button tone={tone('release')} onClick={() => setSheet('release')}>{t('إتاحة الملخص لمقدّم الطلب', 'Release a summary to the requester')}</Button>}
             {r.can.ask_info && <Button tone="secondary" onClick={() => setSheet('ask_info')}>{t('طلب معلومات', 'Ask for information')}</Button>}
             {r.can.create_agreement && <Button tone="secondary" onClick={() => setSheet('agreement')}>{t('فتح اتفاقية لهذا الطلب', 'Open an agreement for this request')}</Button>}
-            {r.can.note && <Button tone="secondary" onClick={() => setSheet('note')}>{t('ملاحظة خاصة', 'Private note')}</Button>}
+            {r.can.note && <Button tone="secondary" onClick={() => openEntry('note')}>{t('ملاحظة خاصة', 'Private note')}</Button>}
             {r.can.close && <Button tone="secondary" onClick={() => setSheet('close')}>{t('إغلاق', 'Close')}</Button>}
             {r.can.withdraw && <Button tone="secondary" onClick={() => setSheet('withdraw')}>{t('سحب الطلب', 'Withdraw')}</Button>}
           </div>
@@ -500,7 +431,7 @@ function RequestRecord({ id, backLabel, onBack, onChanged }: { id: string; backL
         )}
       </LegalCard>
 
-      {r.staff && r.handoff?.type === 'hr_terms_review' && <HrTermsPanel handoffId={r.handoff.id} />}
+      {r.staff && r.handoff?.type === 'hr_terms_review' && <HrTermsPanel handoffId={r.handoff.id} revision={JSON.stringify([r.handoff.version,r.handoff.source_version,r.handoff.status])} />}
 
       <LegalCard title={t('ما أتاحته الشؤون القانونية', 'What Legal released')}>
         {!r.summary && !r.decision && <p className="legal-meta">{t('لا شيء بعد.', 'Nothing yet.')}</p>}
@@ -529,43 +460,25 @@ function RequestRecord({ id, backLabel, onBack, onChanged }: { id: string; backL
         {r.files.length ? <LegalFileRows files={r.files} /> : <p className="legal-meta">{t('لا توجد ملفات.', 'No files.')}</p>}
         {!r.staff && <p className="legal-meta">{t('ترى الملفات التي أرفقتها أنت فقط.', 'You see the files you attached.')}</p>}
         {r.can.attach && (
-          <LegalFileAdder label={t('إرفاق ملف', 'Attach a file')} onUploaded={(f) => api.attach('request', r.id, f.id, f.sha256, null).then(() => reload())} />
+          <Button tone="secondary" onClick={()=>openEntry('file')}>{t('إرفاق ملف','Attach a file')}</Button>
         )}
       </LegalCard>
 
       {r.staff && r.notes && (
         <LegalCard title={t('ملاحظات خاصة (لا يراها مقدّم الطلب)', 'Private notes (the requester does not see them)')}>
-          {r.notes.length
-            ? (
-              <ul className="legal-list">
-                {r.notes.map((n) => (
-                  <li key={n.id} className="legal-list__item">
-                    <p className="legal-text">{n.body}</p>
-                    <p className="legal-meta">{personName(n.by, isAr)} · <Num>{momentText(n.at, language)}</Num></p>
-                  </li>
-                ))}
-              </ul>
-            )
-            : <p className="legal-meta">{t('لا توجد ملاحظات.', 'No notes.')}</p>}
+          <RecordNotes notes={r.notes} listControl={lists('notes')}/>
         </LegalCard>
       )}
 
       {r.history && r.history.length > 0 && (
         <LegalCard title={t('سجل التغييرات', 'Change history')}>
-          <ul className="legal-list">
-            {r.history.map((h, i) => (
-              <li key={i} className="legal-list__item">
-                <span>{word(HISTORY_ACTION, h.action, isAr)}{h.reason ? ` — ${h.reason}` : ''}</span>
-                <span className="legal-meta"><Num>{momentText(h.at, language)}</Num> · {personName(h.by, isAr)}</span>
-              </li>
-            ))}
-          </ul>
+          <RecordHistory history={r.history} listControl={lists('history')}/>
         </LegalCard>
       )}
 
       {open && (
         <TextSheet
-          open={Boolean(sheet)}
+          scopeKey={`request:${id}:${sheet??''}`} open={Boolean(sheet)}
           title={open.title}
           label={open.label}
           action={open.action}

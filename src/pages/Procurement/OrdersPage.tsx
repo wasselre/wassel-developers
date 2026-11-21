@@ -1,3 +1,4 @@
+import { ProcMoneyField } from './ProcMoneyField';
 /**
  * Procurement → «الأوامر والاستلام»: orders with what blocks their issue (Awaiting Finance,
  * Awaiting Legal, Awaiting file), the issued file saved before the order shows Issued, priced
@@ -501,7 +502,7 @@ function VariationForm({ o, onDone, onClose }: { o: ProcOrder; onDone: () => Pro
         <FormRow keepTogether>
           <TextField label={t('الكمية الجديدة', 'New qty')} value={edits[l.id]?.qty ?? ''} inputMode="decimal" dir="ltr" validate={decimalCheck(t, true)}
             onChange={(v) => setEdits({ ...edits, [l.id]: { qty: v, unit_price: edits[l.id]?.unit_price ?? '' } })} />
-          <TextField label={t('سعر الوحدة الجديد قبل الضريبة', 'New unit price before VAT')} value={edits[l.id]?.unit_price ?? ''} inputMode="decimal" dir="ltr" validate={decimalCheck(t, true)}
+          <ProcMoneyField label={t('سعر الوحدة الجديد قبل الضريبة', 'New unit price before VAT')} value={edits[l.id]?.unit_price ?? ''} inputMode="decimal" dir="ltr" validate={decimalCheck(t, true)}
             onChange={(v) => setEdits({ ...edits, [l.id]: { qty: edits[l.id]?.qty ?? '', unit_price: v } })} />
         </FormRow>
       </div>)}
@@ -513,7 +514,7 @@ function VariationForm({ o, onDone, onClose }: { o: ProcOrder; onDone: () => Pro
           <TextField label={t('الكمية', 'Qty')} value={n.qty} inputMode="decimal" dir="ltr" required validate={decimalCheck(t, false)} onChange={(v) => setAddedAt(i, { qty: v })} />
           <TextField label={t('الوحدة', 'Unit')} value={n.unit} required validate={(v) => (v.trim() ? undefined : t('اكتب الوحدة، مثل طن أو قطعة.', 'Write the unit, such as ton or piece.'))} onChange={(v) => setAddedAt(i, { unit: v })} />
         </FormRow>
-        <TextField label={t('سعر الوحدة قبل الضريبة', 'Unit price before VAT')} value={n.unit_price} inputMode="decimal" dir="ltr" required validate={decimalCheck(t, false)} onChange={(v) => setAddedAt(i, { unit_price: v })} />
+        <ProcMoneyField label={t('سعر الوحدة قبل الضريبة', 'Unit price before VAT')} value={n.unit_price} inputMode="decimal" dir="ltr" required validate={decimalCheck(t, false)} onChange={(v) => setAddedAt(i, { unit_price: v })} />
       </div>)}
       <div><Button tone="secondary" icon={<icons.plus />} onClick={() => setAdded([...added, { description: '', qty: '', unit: '', unit_price: '' }])}>{t('بند جديد', 'New line')}</Button></div>
       <TextField label={t('سبب التغيير', 'Why the order changes')} value={reason} maxLength={1000} required textarea rows={3}

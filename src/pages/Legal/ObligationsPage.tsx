@@ -1,84 +1,90 @@
-/**
- * Legal → «الالتزامات»: duties with an owner and a Riyadh due date, on an agreement or a
- * matter or on their own. Their owner is reminded on Today, in the app only; nothing is sent
- * outside. The owner marks a duty done; only a manager of duties waives one.
- */
-import { useContext, useMemo, useState } from 'react';
-import { Plus } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
-import { LegalApiContext, requestKey, type Obligation } from '@/lib/legal/api';
-import { OBLIGATION_STATUS, personName, riyadhDateTime, riyadhDay, riyadhToday, word } from '@/lib/legal/labels';
-import { Empty, FileLink, Heading, Loading, PersonSelect, Pill, Refusal, TextForm, UploadButton, useAct, useIsAr, useLegalLoad, useT } from './parts';
+/** Existing scoped duty reads/writes, standard lists and private in-tab drafts; reminders stay in the app. */
+import {useContext,useRef,useState} from 'react';
+import {useLocation,useNavigate,useSearchParams} from 'react-router-dom';
+import {Plus} from 'lucide-react';
+import {LegalApiContext,requestKey,type Obligation} from '@/lib/legal/api';
+import {OBLIGATION_STATUS,personName,riyadhToday,word} from '@/lib/legal/labels';
+import {Button} from '@/components/ui/standard/Button';
+import {StatusChip} from '@/components/ui/standard/Chips';
+import {DataList,type DataColumn,type DataRow} from '@/components/ui/standard/DataList';
+import {DatePicker} from '@/components/ui/standard/DatePicker';
+import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
+import {TextField,useStandardForm} from '@/components/ui/standard/Field';
+import {ListControls} from '@/components/ui/standard/ListControls';
+import {PageTop} from '@/components/ui/standard/PageTop';
+import {ScreenState} from '@/components/ui/standard/States';
+import {TaskPage} from '@/components/ui/standard/TaskPage';
+import {useListState} from '@/components/ui/standard/useListState';
+import {useNarrowScreen} from '@/components/ui/standard/responsive';
+import {searchMatches} from '@/components/ui/standard/search';
+import {UserFacingError} from '@/components/ui/standard/UserFacingError';
+import {legalFailure,legalMay,useLegalAuthorityKey} from './designScope';
+import {LegalCard,SavedViews,dayText,daysLate,lateText,momentText,readReturnState,useLegalText} from './legalStandard';
+import {LegalTask} from './LegalTask';
+import {LegalFileBox,type LegalUpload} from './FileBox';
+import {LegalFileButton} from './FilePreview';
+import {LegalIntentFailure,useLegalIntent} from './intentDesign';
+import {PersonSelect,useAct,useLegalLoad} from './parts';
 
-export default function ObligationsPage() {
-  const t = useT();
-  const [params] = useSearchParams();
-  const [mine, setMine] = useState(false);
-  const [openOnly, setOpenOnly] = useState(true);
-  const [adding, setAdding] = useState(false);
-  const { data, error, loading, reload } = useLegalLoad((api) => api.obligations({ status: openOnly ? ['open'] : null, mine }), [mine, openOnly]);
-  const focus = params.get('open');
-  return <section className="space-y-4" aria-label={t('الالتزامات', 'Obligations')}>
-    <Heading eyebrow={t('الشؤون القانونية', 'LEGAL')} title={t('الالتزامات', 'Obligations')} onReload={() => void reload()} loading={loading}
-      text={t('لكل التزام مسؤول وموعد بتوقيت الرياض. التذكير داخل التطبيق فقط.', 'Each duty has an owner and a Riyadh due date. Reminders appear in the app only.')}>
-      {data?.can.create && <button type="button" className="app-secondary" onClick={() => setAdding(!adding)}><Plus size={14} />{t('التزام', 'Duty')}</button>}
-    </Heading>
-    {adding && <ObligationForm onDone={() => { setAdding(false); void reload(); }} onClose={() => setAdding(false)} />}
-    <div className="app-toolbar flex flex-wrap gap-3 text-xs">
-      <label className="flex items-center gap-1"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />{t('التي أنا مسؤول عنها', 'Mine only')}</label>
-      <label className="flex items-center gap-1"><input type="checkbox" checked={openOnly} onChange={(e) => setOpenOnly(e.target.checked)} />{t('المفتوحة فقط', 'Open only')}</label>
-    </div>
-    <Refusal text={error} />
-    {!data && !error && <Loading />}
-    {data && data.obligations.length === 0 && <Empty text={t('لا توجد التزامات.', 'No duties.')} />}
-    <ul className="grid gap-2">{data?.obligations.map((o) => <ObligationRow key={o.id} o={o} highlight={focus === o.id} onChanged={() => void reload()} />)}</ul>
-  </section>;
+function dutyTone(row:Obligation){return row.status==='open'?row.overdue?'danger' as const:'sand' as const:row.status==='done'?'success' as const:'quiet' as const;}
+interface DutyRow extends DataRow{o:Obligation}
+export default function ObligationsPage(){const scope=useLegalAuthorityKey();return <DutiesForAuthority key={scope}/>;}
+function DutiesForAuthority(){
+ const {t,language,isAr}=useLegalText(),phone=useNarrowScreen(),list=useListState('legal-duties',{view:'open'}),mine=list.filters.includes('mine'),openOnly=list.view!=='all',read=useLegalLoad(api=>api.obligations({status:openOnly?['open']:null,mine}),[openOnly,mine]);
+ const [params,setParams]=useSearchParams(),location=useLocation(),navigate=useNavigate(),[adding,setAdding]=useState(false),[dismissed,setDismissed]=useState(''),[ack,setAck]=useState<{source:typeof read.data;value:Obligation}|null>(null);
+ const currentRows=!read.data?[]:ack&&ack.source===read.data?[ack.value,...(read.data?.obligations??[]).filter(row=>row.id!==ack.value.id)]:read.data?.obligations??[];
+ const items=currentRows.filter(row=>(!openOnly||row.status==='open')&&(!mine||row.mine)),capped=(read.data?.obligations.length??0)>=200,selected=params.get('open'),opened=currentRows.find(row=>row.id===selected),cameFrom=readReturnState(location.state);
+ const open=(id:string)=>{const next=new URLSearchParams(window.location.search);next.set('open',id);setParams(next);};
+ const close=()=>{if(cameFrom){navigate(-1);return;}const next=new URLSearchParams(window.location.search);next.delete('open');setParams(next,{replace:true});};
+ const changed=(value?:Obligation)=>{if(value)setAck({source:read.data,value});void read.reload();};
+ const rows:DutyRow[]=items.filter(row=>searchMatches(list.search,row.title,row.detail??'',personName(row.owner,isAr),row.agreement?.number??'',row.agreement?.title??'',row.matter?.number??'')).filter(row=>!list.filters.includes('late')||row.status==='open'&&row.overdue).map(o=>({id:o.id,o}));
+ const columns:DataColumn<DutyRow>[]=[
+  {key:'title',label:t('الالتزام','Duty'),kind:'text',primary:true,phone:'title',value:row=>row.o.title},
+  {key:'due',label:t('الموعد','Due'),kind:'date',phone:'fact',value:row=>row.o.due_on,render:row=>dayText(row.o.due_on,language)},
+  {key:'owner',label:t('المسؤول','Owner'),kind:'text',phone:'fact',value:row=>personName(row.o.owner,isAr)},
+  {key:'context',label:t('الارتباط','Related to'),kind:'text',phone:'fact',value:row=>row.o.agreement?`${row.o.agreement.number} · ${row.o.agreement.title}`:row.o.matter?.number??'—'},
+  {key:'status',label:t('الحالة','Status'),kind:'status',phone:'chip',value:row=>({label:word(OBLIGATION_STATUS,row.o.status,isAr),tone:dutyTone(row.o)})},
+ ];
+ const add=()=>setAdding(true),create=read.data?.can.create?{label:t('التزام','Duty'),onClick:add,icon:<Plus/>}:undefined;
+ return <section className="legal-screen"><PageTop title={t('الالتزامات','Duties')} count={read.data&&!capped?items.length:undefined} phone={phone} subtitle={t('لكل التزام مسؤول وموعد بتوقيت الرياض. التذكير داخل التطبيق فقط.','Each duty has an owner and a Riyadh due date. Reminders appear in the app only.')} action={create&&items.length>0&&<Button icon={<Plus/>} onClick={add}>{create.label}</Button>}/>
+  <Button tone="quiet" busy={read.loading} onClick={read.reload}>{t('تحديث','Refresh')}</Button>
+  {read.data&&read.error&&dismissed!==read.error&&<RevealedFailureBanner message={read.error} attempt={1} onRetry={read.retry} onClose={()=>setDismissed(read.error)}/>}
+  <ScreenState status={!read.data?read.error?/permission|صلاحية/i.test(read.error)?'no-access':'failed':'loading':items.length?'ready':'empty'} loading={{variant:'list'}} failed={{message:read.error,onRetry:read.retry}} noAccess={{message:t('تحتاج صلاحية عرض الالتزامات.','Duties viewing permission is required.')}} empty={{message:t('ستظهر هنا الالتزامات بمواعيدها ومسؤوليها.','Duties, their due dates and owners will appear here.'),action:create}}>
+   <SavedViews active={openOnly?'open':'all'} views={[{key:'open',label:t('المفتوحة فقط','Open only'),count:openOnly?`${capped?'+':''}${items.length}`:null},{key:'all',label:t('كل الحالات','All statuses'),count:!openOnly?`${capped?'+':''}${items.length}`:null}]} onChange={list.setView}/>
+   {capped&&<p className="legal-note">{t('تعرض القراءة أول 200 التزام متاح لهذا العرض. الأعداد والبحث تخص المعروض؛ اختر «التي أنا مسؤول عنها» لتضييق القراءة.','This read shows the first 200 duties available in this view. Counts and search cover these rows; choose Mine only to narrow the read.')}</p>}
+   <ListControls views={[]} activeView={list.view} onViewChange={list.setView} search={list.search} onSearchChange={list.setSearch} searchLabel={capped?t('بحث في الالتزامات المعروضة','Search loaded duties'):t('بحث في الالتزامات','Search duties')} quickFilters={[{key:'mine',label:t('التي أنا مسؤول عنها','Mine only')},{key:'late',label:t('متأخرة','Late')}]} activeFilters={list.filters} onActiveFiltersChange={list.setFilters} resultCount={rows.length} onClearFilters={list.clear}/>
+   <DataList rows={rows} columns={columns} onOpen={row=>open(row.id)} lateReason={row=>row.o.status==='open'&&row.o.overdue?lateText(Math.max(1,daysLate(row.o.due_on,read.data?.today??riyadhToday())),language):undefined} quietRow={row=>row.o.status!=='open'} filtered={list.filtered} resetKey={`${openOnly}:${list.resetKey}`} limit={list.limit} onLimitChange={list.setLimit} sort={list.sort} onSortChange={list.setSort}/>
+  </ScreenState>
+  {phone&&create&&items.length>0&&<><div className="legal-bottom-space"/><div className="standard-frame__bottom"><div className="standard-frame__phone-action"><Button fullWidth icon={<Plus/>} onClick={add}>{create.label}</Button></div></div></>}
+  {adding&&read.data&&<ObligationForm onDone={value=>{setAdding(false);changed(value);}} onClose={()=>setAdding(false)}/>}
+  {opened&&<DutyDetail o={opened} onClose={close} onChanged={changed}/>}
+  {selected&&!opened&&read.data&&!read.loading&&<TaskPage title={t('الالتزام المطلوب','Requested duty')} onClose={close} primary={{label:t('عرض كل الحالات','Show all statuses'),onClick:()=>{list.setView('all');list.setFilters([]);}}}><p>{t('لا يظهر هذا الالتزام في القراءة الحالية. اعرض كل الحالات أو ارجع إلى القائمة؛ لا تعني هذه القراءة أنه غير موجود.','This duty is not in the current read. Show all statuses or return to the list; this read does not prove it does not exist.')}</p></TaskPage>}
+ </section>;
 }
-
-export function ObligationRow({ o, onChanged, highlight }: { o: Obligation; onChanged: () => void; highlight?: boolean }) {
-  const t = useT();
-  const isAr = useIsAr();
-  const api = useContext(LegalApiContext);
-  const [form, setForm] = useState<'done' | 'waive' | null>(null);
-  const [proof, setProof] = useState<{ id: string; name: string } | null>(null);
-  return <li className={`min-w-0 rounded-xl border bg-white p-3 text-xs ${highlight ? 'border-[#6B4226]' : 'border-[#e3ccb866]'}`}>
-    <div className="flex flex-wrap items-center gap-2">
-      <strong className="min-w-0 grow basis-48 break-words text-sm">{o.title}</strong>
-      <Pill tone={o.status !== 'open' ? 'quiet' : o.overdue ? 'bad' : o.due_soon ? 'warn' : 'info'}
-        text={o.status === 'open' ? `${o.overdue ? t('متأخر منذ', 'Overdue since') : t('مستحق', 'Due')} ${riyadhDay(o.due_on, isAr)}` : word(OBLIGATION_STATUS, o.status, isAr)} />
-    </div>
-    {o.detail && <p className="mt-1 whitespace-pre-wrap break-words">{o.detail}</p>}
-    <p className="text-[11px] text-charcoal/60">{t('المسؤول', 'Owner')}: {personName(o.owner, isAr)}
-      {o.agreement ? ` · ${o.agreement.number} ${o.agreement.title}` : ''}{o.matter ? ` · ${o.matter.number}` : ''}</p>
-    {o.status !== 'open' && <p className="text-[11px]">{personName(o.closed_by, isAr)} · {riyadhDateTime(o.closed_at, isAr)}{o.done_note ? ` — ${o.done_note}` : ''}</p>}
-    {o.evidence_file_id && <FileLink fileId={o.evidence_file_id} name={t('الإثبات', 'Evidence')} />}
-    <div className="mt-1 flex flex-wrap gap-2">
-      {o.can.done && <button type="button" className="app-secondary" onClick={() => setForm(form === 'done' ? null : 'done')}>{t('تم', 'Mark done')}</button>}
-      {o.can.waive && <button type="button" className="app-secondary" onClick={() => setForm(form === 'waive' ? null : 'waive')}>{t('إعفاء', 'Waive')}</button>}
-    </div>
-    {form === 'done' && <div className="mt-2 grid gap-2">
-      <div className="flex flex-wrap items-center gap-2"><UploadButton label={t('إرفاق إثبات (اختياري)', 'Attach evidence (optional)')} onUploaded={(f) => setProof(f)} />{proof && <span className="break-all">{proof.name}</span>}</div>
-      <TextForm label={t('ما تم', 'What was done')} action={t('تم', 'Done')} onClose={() => setForm(null)}
-        onSubmit={(v) => api.closeObligation(o.id, o.version, 'done', v, proof?.id ?? null).then(onChanged)} />
-    </div>}
-    {form === 'waive' && <TextForm label={t('سبب الإعفاء', 'Why it is waived')} action={t('إعفاء', 'Waive')} onClose={() => setForm(null)}
-      onSubmit={(v) => api.closeObligation(o.id, o.version, 'waived', v, null).then(onChanged)} />}
-  </li>;
+export function DutyFacts({o}:{o:Obligation}){const {t,language,isAr}=useLegalText();return <><StatusChip tone={dutyTone(o)}>{word(OBLIGATION_STATUS,o.status,isAr)}</StatusChip><p>{t('المسؤول','Owner')}: {personName(o.owner,isAr)} · {dayText(o.due_on,language)}</p>{o.detail&&<p className="legal-text">{o.detail}</p>}{o.agreement&&<p>{o.agreement.number} · {o.agreement.title}</p>}{o.matter&&<p>{o.matter.number} · {o.matter.title}</p>}{o.status!=='open'&&<p>{personName(o.closed_by,isAr)} · {momentText(o.closed_at,language)}{o.done_note?` — ${o.done_note}`:''}</p>}{o.evidence_file_id&&<LegalFileButton fileId={o.evidence_file_id}>{t('الإثبات','Evidence')}</LegalFileButton>}</>;}
+export function DutyDetail({o,onClose,onChanged}:{o:Obligation;onClose:()=>void;onChanged:(value?:Obligation)=>void}){
+ const {t}=useLegalText(),[mode,setMode]=useState<'done'|'waived'|null>(null);
+ if(mode)return <CloseDuty key={`${o.id}:${mode}`} o={o} outcome={mode} onClose={()=>setMode(null)} onDone={value=>{onChanged(value);onClose();}}/>;
+ return <TaskPage title={o.title} onClose={onClose} primary={{label:o.can.done?t('تم','Mark done'):o.can.waive?t('إعفاء','Waive'):t('إغلاق','Close'),onClick:()=>{if(o.can.done)setMode('done');else if(o.can.waive)setMode('waived');else onClose();}}}><DutyFacts o={o}/>{o.can.done&&o.can.waive&&<Button tone="secondary" onClick={()=>setMode('waived')}>{t('إعفاء','Waive')}</Button>}</TaskPage>;
 }
-
-export function ObligationForm({ agreementId, matterId, onDone, onClose }: { agreementId?: string; matterId?: string; onDone: () => void; onClose: () => void }) {
-  const t = useT();
-  const api = useContext(LegalApiContext);
-  const key = useMemo(() => requestKey('legal-duty'), []);
-  const [f, setF] = useState({ title: '', detail: '', owner_id: '', due_on: riyadhToday() });
-  const { busy, error, act } = useAct();
-  return <form className="grid gap-2 rounded-xl border border-[#e3ccb866] bg-white p-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault();
-    void act(() => api.saveObligation(null, null, { ...f, detail: f.detail || null, agreement_id: agreementId ?? null, matter_id: matterId ?? null }, key), onDone); }}>
-    <label className="grid gap-1 text-xs sm:col-span-2">{t('الالتزام', 'The duty')}<input className="form-input text-xs" value={f.title} maxLength={200} onChange={(e) => setF({ ...f, title: e.target.value })} required /></label>
-    <PersonSelect purpose="anyone" value={f.owner_id} onChange={(v) => setF({ ...f, owner_id: v })} label={t('المسؤول', 'Owner')} required />
-    <label className="grid gap-1 text-xs">{t('الموعد (الرياض)', 'Due (Riyadh)')}<input type="date" className="form-input text-xs" value={f.due_on} onChange={(e) => setF({ ...f, due_on: e.target.value })} required /></label>
-    <label className="grid gap-1 text-xs sm:col-span-2">{t('التفاصيل (اختياري)', 'Detail (optional)')}<textarea className="form-input text-xs" rows={2} value={f.detail} onChange={(e) => setF({ ...f, detail: e.target.value })} /></label>
-    <div className="flex gap-2 sm:col-span-2"><button type="submit" className="app-secondary" disabled={busy}>{t('حفظ', 'Save')}</button><button type="button" className="app-secondary" onClick={onClose}>{t('تراجع', 'Back')}</button></div>
-    <div className="sm:col-span-2"><Refusal text={error} /></div>
-  </form>;
+export function ObligationRow({o,onChanged,highlight}:{o:Obligation;onChanged:(value?:Obligation)=>void;highlight?:boolean}){const {t}=useLegalText(),[mode,setMode]=useState<'done'|'waived'|null>(null);return <li><LegalCard title={o.title}><DutyFacts o={o}/>{highlight&&<p className="legal-meta">{t('الالتزام المفتوح من الصفحة السابقة','Duty opened from the previous page')}</p>}<div className="legal-actions">{o.can.done&&<Button tone="secondary" onClick={()=>setMode('done')}>{t('تم','Mark done')}</Button>}{o.can.waive&&<Button tone="secondary" onClick={()=>setMode('waived')}>{t('إعفاء','Waive')}</Button>}</div>{mode&&<CloseDuty key={`${o.id}:${mode}`} o={o} outcome={mode} onClose={()=>setMode(null)} onDone={value=>{setMode(null);onChanged(value);}}/>}</LegalCard></li>;}
+interface CloseFields{note:string;file:LegalUpload|null;expected:number}
+export function CloseDuty({o,outcome,onClose,onDone}:{o:Obligation;outcome:'done'|'waived';onClose:()=>void;onDone:(value:Obligation)=>void}){
+ const api=useContext(LegalApiContext),{t,isAr}=useLegalText(),form=useStandardForm(),[pending,setPending]=useState(false),pendingRef=useRef(false),allowed=()=>outcome==='done'?o.can.done:o.can.waive;
+ const command=useLegalIntent<CloseFields,Obligation>(`close-duty:${o.id}:${outcome}`,()=>({note:'',file:null,expected:o.version}),allowed,async intent=>{const value=await api.closeObligation(o.id,intent.expected,outcome,intent.note.trim(),outcome==='done'?intent.file?.id??null:null);if(value?.id!==o.id||value.status!==outcome)throw new Error('Unconfirmed duty receipt');return value;},onDone);
+ const inspect=useAct(),[latest,setLatest]=useState<Obligation|null>(null),inspectCurrent=()=>inspect.act(async()=>{try{const result=await api.obligations({status:null,mine:false});const current=result.obligations.find(value=>value.id===o.id);if(!current)throw new UserFacingError(t('لم تتأكد تفاصيل الالتزام في هذه القراءة. إدخالك ما زال هنا.','This read has not confirmed the duty details. Your entries are still here.'));return current;}catch(error){throw new UserFacingError(legalFailure(error,isAr,true));}},value=>setLatest(value as Obligation));
+ const submit=async()=>{if(command.busy||pendingRef.current||!allowed()||!command.frozen&&!form.check())return false;return command.run();};
+ return <LegalTask page title={outcome==='done'?t('إتمام الالتزام','Complete the duty'):t('إعفاء من الالتزام','Waive the duty')} form={form} saved={command.saved} onSavedEnd={()=>{void command.complete();}} busy={command.busy} pending={pending} action={outcome==='done'?t('تم','Done'):t('إعفاء','Waive')} onClose={onClose} onSubmit={submit} danger={outcome==='waived'} disabledReason={!allowed()?t('لم تعد صلاحية هذا الإجراء متاحة.','This action is no longer available.'):latest&&latest.status!=='open'?t('الالتزام مغلق؛ راجع النتيجة المسجلة.','The duty is closed; review the recorded result.'):undefined}>
+  <LegalIntentFailure command={command} retry={submit}/>{(command.frozen||!!command.error)&&<Button tone="secondary" busy={inspect.busy} onClick={async()=>{await inspectCurrent();}}>{t('مراجعة الالتزام الحالي','Review the current duty')}</Button>}{inspect.error&&<RevealedFailureBanner message={inspect.error} attempt={inspect.attempt} onClose={inspect.clear} onRetry={async()=>{if(!await inspectCurrent())throw new Error('Read not confirmed');}}/>}{latest&&<LegalCard title={t('الالتزام الحالي','Current duty')}><p>{t('النسخة','Version')} <bdi>{latest.version}</bdi></p><DutyFacts o={latest}/><Button tone="secondary" disabledReason={latest.status!=='open'?t('هذا الالتزام مغلق؛ راجع النتيجة المعروضة.','This duty is closed; review the recorded result.'):undefined} onClick={()=>{command.reviewed({...command.fields,expected:latest.version});setLatest(null);}}>{t('استخدام النسخة الحالية','Use the current version')}</Button></LegalCard>}<p>{o.title}</p><p>{t('يُغلق الالتزام مع ما سُجّل عليه، ولا يعود إلى العمل هنا.','The duty closes with its recorded details and does not return to work here.')}</p>
+  {command.receipt?<>{((command.receipt.done_note??'').trim()!==command.fields.note.trim()||(command.receipt.evidence_file_id??null)!==(command.fields.file?.id??null))&&<p className="legal-note">{t('سبق تسجيل النتيجة. نعرض البيانات المسجلة؛ لم تُستبدل بالإدخال الجديد.','The result was already recorded. These are the stored details; the new entries did not replace them.')}</p>}<DutyFacts o={command.receipt}/></>:<fieldset disabled={command.busy||command.frozen} className="legal-form"><TextField label={outcome==='done'?t('ما تم','What was done'):t('سبب الإعفاء','Why it is waived')} value={command.fields.note} onChange={value=>command.set('note',value)} required maxLength={500} validate={value=>outcome==='waived'&&value.trim().length<3?t('اكتب 3 أحرف على الأقل.','Write at least 3 characters.'):undefined}/>{outcome==='done'&&<LegalFileBox draftKey={'duty-evidence:'+o.id+':'+outcome} label={t('إرفاق إثبات (اختياري)','Attach evidence (optional)')} value={command.fields.file} onChange={value=>command.set('file',value)} onPending={value=>{pendingRef.current=value;setPending(value);}} disabledReason={command.busy||command.frozen?t('انتظر تأكيد النتيجة.','Wait for the result to be confirmed.'):undefined}/>}</fieldset>}
+ </LegalTask>;
+}
+interface NewDuty{key:string;title:string;detail:string;owner_id:string;due_on:string}
+export function ObligationForm({agreementId,matterId,onDone,onClose,canWrite=()=>true}:{agreementId?:string;matterId?:string;canWrite?:()=>boolean;onDone:(value?:Obligation)=>void;onClose:()=>void}){
+ const api=useContext(LegalApiContext),{t}=useLegalText(),form=useStandardForm(),allowed=()=>canWrite()&&legalMay('legal.obligations.manage');
+ const command=useLegalIntent<NewDuty,Obligation>(`new-duty:${agreementId??''}:${matterId??''}`,()=>({key:requestKey('legal-duty'),title:'',detail:'',owner_id:'',due_on:riyadhToday()}),allowed,async intent=>{const value=await api.saveObligation(null,null,{title:intent.title,detail:intent.detail||null,owner_id:intent.owner_id,due_on:intent.due_on,agreement_id:agreementId??null,matter_id:matterId??null},intent.key);if(!value?.id||!value.title||!value.due_on||!['open','done','waived'].includes(value.status)||!Number.isInteger(value.version))throw new Error('Unconfirmed new duty');return value;},onDone),f=command.fields;
+ const submit=async()=>{if(command.busy||!allowed()||!f.owner_id||!f.due_on||!command.frozen&&!form.check())return false;return command.run();};
+ return <LegalTask page title={t('التزام جديد','New duty')} form={form} action={t('حفظ','Save')} saved={command.saved} onSavedEnd={()=>{void command.complete();}} busy={command.busy} onClose={onClose} onSubmit={submit} disabledReason={!allowed()?t('تحتاج صلاحية إدارة الالتزامات.','Duties management permission is required.'):!f.owner_id?t('اختر المسؤول أولاً.','Choose the owner first.'):!f.due_on?t('اختر موعد الالتزام.','Choose the due date.'):undefined}>
+  <LegalIntentFailure command={command} retry={submit}/>{command.receipt?<DutyFacts o={command.receipt}/>:<fieldset disabled={command.busy||command.frozen} className="legal-form"><TextField label={t('الالتزام','The duty')} value={f.title} onChange={value=>command.set('title',value)} required maxLength={200} validate={value=>value.trim().length<3?t('اكتب عنواناً من 3 أحرف على الأقل.','Write a title of at least 3 characters.'):undefined}/><PersonSelect purpose="anyone" value={f.owner_id} onChange={value=>command.set('owner_id',value)} label={t('المسؤول','Owner')} required/><DatePicker label={t('الموعد (الرياض)','Due (Riyadh)')} value={f.due_on} onChange={value=>command.set('due_on',value)} allowPast/><TextField label={t('التفاصيل (اختياري)','Detail (optional)')} textarea rows={3} value={f.detail} onChange={value=>command.set('detail',value)} maxLength={2000}/>{matterId&&<p className="legal-note">{t('يجب أن يكون المسؤول من الأشخاص المسمّين في القضية.','The owner must be a named person on the matter.')}</p>}</fieldset>}
+ </LegalTask>;
 }

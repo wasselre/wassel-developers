@@ -60,10 +60,7 @@ export function Heading({ title, text, onReload, loading, children }: { title: s
     {framed ? (text ? <p className="app-work-heading__text">{text}</p> : <span />) : <div><p className="app-eyebrow">{t('الموارد البشرية', 'HR')}</p><h2>{title}</h2>{text && <p>{text}</p>}</div>}
     <div className="flex flex-wrap items-center gap-2">
       {children}
-      {onReload && (framed
-        // Under the frame the refresh is a standard quiet button, 40 px on a computer and 44 on a phone (B3.2).
-        ? <Button tone="quiet" busy={loading} icon={<RefreshCw aria-hidden="true" />} onClick={onReload}>{t('تحديث', 'Refresh')}</Button>
-        : <button type="button" className="app-secondary" onClick={onReload} disabled={loading}>{loading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}{t('تحديث', 'Refresh')}</button>)}
+      {onReload && <Button tone="quiet" busy={loading} icon={<RefreshCw aria-hidden="true" />} onClick={onReload}>{t('تحديث', 'Refresh')}</Button>}
     </div>
   </div>;
 }

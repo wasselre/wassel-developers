@@ -1,0 +1,45 @@
+.hr-availability-standard { min-width:0; display:grid; gap:var(--standard-space-24); font-family:var(--standard-font-family); font-size:var(--standard-text-18); color:var(--standard-shade); line-height:var(--standard-line-paragraph); }
+.hr-availability-standard h2 { font-size:var(--standard-text-20); color:var(--standard-earth); }
+.hr-availability-standard h3 { font-size:var(--standard-text-16); color:var(--standard-earth); }
+.hr-availability-section { min-width:0; display:grid; gap:var(--standard-space-16); }
+.hr-availability-heading,.hr-availability-actions { display:flex; flex-wrap:wrap; align-items:center; gap:var(--standard-space-12); }
+.hr-availability-heading h2 { flex:1; }
+.hr-availability-metadata { font-size:var(--standard-text-14); color:var(--standard-earth); }
+.hr-availability-form { display:grid; gap:var(--standard-space-16); min-width:0; font-size:var(--standard-text-18); color:var(--standard-shade); }
+.hr-availability__field-error { color:var(--standard-danger); font-size:var(--standard-text-14); margin-block:var(--standard-space-4); }
+.hr-availability-cards { display:grid; list-style:none; padding:0; gap:var(--standard-space-16); }
+.hr-availability-card { display:grid; gap:var(--standard-space-8); min-width:0; padding:var(--standard-space-16); border:1px solid var(--standard-border-20); border-radius:var(--standard-radius-16); background:var(--standard-white); overflow-wrap:anywhere; }
+.hr-availability-card h3 { margin-block:0 var(--standard-space-8); }
+.hr-availability-matrix { overflow:auto; max-width:100%; border:1px solid var(--standard-border-20); border-radius:var(--standard-radius-12); }
+.hr-availability-matrix table { width:max-content; min-width:100%; border-collapse:collapse; font-size:var(--standard-text-14); }
+.hr-availability-matrix th,.hr-availability-matrix td { min-width:40px; height:40px; padding:var(--standard-space-8); text-align:center; border-bottom:1px solid var(--standard-border-20); }
+.hr-availability-matrix th:first-child { position:sticky; inset-inline-start:0; background:var(--standard-white); min-width:180px; max-width:240px; text-align:start; }
+.hr-availability-matrix .hr-availability-cell--away,.hr-availability-matrix .hr-availability-cell--project { background:var(--standard-sand); }
+.hr-availability-matrix .hr-availability-cell--rest { background:var(--standard-cream); }
+.hr-availability-days { display:grid; gap:var(--standard-space-8); }
+.hr-availability-days>div { display:flex; justify-content:space-between; gap:var(--standard-space-12); padding-block:var(--standard-space-8); border-bottom:1px solid var(--standard-border-20); }
+.hr-availability-days dd { margin:0; }
+@media(max-width:767px){ .hr-availability-standard .standard-frame__phone-action .standard-button { min-height:48px; } }
+
+.hr-availability-section .standard-frame__phone-action .standard-button { min-height:48px; }
+
+.hr-today-counters { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:var(--standard-space-16); list-style:none; padding:0; }
+.hr-today-counter { display:grid; gap:var(--standard-space-12); text-align:start; justify-content:stretch; min-height:112px; white-space:normal; }
+.hr-today-counter strong { font-size:var(--standard-text-28); font-variant-numeric:tabular-nums; }
+.hr-today-counter--late { border-inline-start:4px solid var(--standard-danger); }
+
+.hr-today-counter .standard-button__content { display:grid; justify-items:start; justify-content:stretch; gap:var(--standard-space-12); white-space:normal; min-width:0; overflow-wrap:anywhere; }
+.hr-today-counter .standard-status-chip { justify-self:start; }
+
+.hr-today-counter__contents { display:grid; justify-items:start; gap:var(--standard-space-12); white-space:normal; text-align:start; min-width:0; }
+
+.hr-settings-layout { display:grid; grid-template-columns:240px minmax(0,1fr); gap:var(--standard-space-24); min-width:0; }
+.hr-settings-groups { display:flex; flex-direction:column; align-self:start; gap:var(--standard-space-8); min-width:0; }
+.hr-settings-groups .standard-button__content { white-space:normal; text-align:start; }
+@media(max-width:767px){ .hr-settings-layout { grid-template-columns:minmax(0,1fr); } }
+
+.hr-settings-groups[hidden] { display:none; }
+
+.hr-policy-rules { max-width:100%; white-space:pre-wrap; overflow-wrap:anywhere; font-size:var(--standard-text-14); }
+
+.hr-availability-form summary { min-height:var(--standard-tap-phone); display:flex; align-items:center; cursor:pointer; color:var(--standard-earth); }

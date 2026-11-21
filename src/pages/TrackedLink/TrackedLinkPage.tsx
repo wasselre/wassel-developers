@@ -1,10 +1,15 @@
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { LoadingShapes } from '@/components/ui/standard/States';
+import { Tabs } from '@/components/ui/standard/Tabs';
+import { StandardLanguageProvider } from '@/components/ui/standard/language';
+import { customerStandardStyle, useCustomerTheme, useCustomerFence, customerReadFailure } from '../public/CustomerStandard';
+import { TrackedLinkApiContext, trackedLinkApi, useTrackedLinkApi, type TrackedLinkApi } from './lib/apiContext';
 import { useCompanyProfile } from '@/lib/companyProfile/client';
-import { companyDisplayName, companyThemeVars } from '@/lib/companyProfile/format';
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
-import { Loader2 } from 'lucide-react';
-import { fetchPage, type LinkPage, type LinkSection } from './lib/api';
-import { Tracker, type TrackSection } from './lib/tracker';
+import { companyDisplayName } from '@/lib/companyProfile/format';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useLocation, useParams } from 'react-router-dom';
+import { type LinkPage, type LinkSection } from './lib/api';
+import { type TrackSection } from './lib/tracker';
 import { money, tr, type Key } from './lib/i18n';
 import { BrochureSection, LocationSection, PhotosSection, UnitDetailView, UnitsSection, VideosSection } from './components/Sections';
 
@@ -22,40 +27,46 @@ const SECTION_LABEL: Record<LinkSection, Key> = {
   photos: 'photos', videos: 'videos', brochure: 'brochure', units: 'units', location: 'location',
 };
 
-export default function TrackedLinkPage() {
-  const { token = '', section } = useParams();
-  const { search } = useLocation();
+export default function TrackedLinkPage({ api = trackedLinkApi }: { api?: TrackedLinkApi }) {
+  const { token = '', section } = useParams(), { search } = useLocation();
   const isAr = new URLSearchParams(search).get('lang') !== 'en';
+  return <StandardLanguageProvider language={isAr ? 'ar' : 'en'}><TrackedLinkApiContext.Provider value={api}><TrackedForScope key={`${token}:${section ?? ''}:${isAr}`} token={token} section={section} isAr={isAr} /></TrackedLinkApiContext.Provider></StandardLanguageProvider>;
+}
+function TrackedForScope({ token, section, isAr }: { token: string; section?: string; isAr: boolean }) {
+  const api = useTrackedLinkApi(), current = useCustomerFence(`${token}:${section ?? ''}:${isAr}`), navigate = useNavigate();
   const company = useCompanyProfile();
   const companyName = companyDisplayName(company, isAr ? 'ar' : 'en');
-  const theme = companyThemeVars(company) as CSSProperties;
+  useCustomerTheme(company);
+  const theme = customerStandardStyle(company);
   const [page, setPage] = useState<LinkPage | null>(null);
   const [error, setError] = useState<'missing' | 'failed' | null>(null);
-  const [reload, setReload] = useState(0);
+  const [loading, setLoading] = useState(true), [attempt, setAttempt] = useState(0);
+  const ticket = useRef(0);
 
   useEffect(() => {
     document.documentElement.dir = isAr ? 'rtl' : 'ltr';
     document.documentElement.lang = isAr ? 'ar' : 'en';
   }, [isAr]);
 
-  useEffect(() => {
-    let cancelled = false;
-    setPage(null);
-    setError(null);
-    fetchPage(token, section, isAr ? 'ar' : 'en')
-      .then((p) => { if (!cancelled) setPage(p); })
-      .catch((e: unknown) => {
-        if (cancelled) return;
-        const msg = e instanceof Error ? e.message : String(e);
-        console.error('[tracked-link] page load failed:', msg);
-        setError(/not available/i.test(msg) ? 'missing' : 'failed');
-      });
-    return () => { cancelled = true; };
-  }, [token, section, reload, isAr]);
+  const load = useCallback(async () => {
+    const id = ++ticket.current; setLoading(true);
+    try {
+      const result = await api.page(token, section, isAr ? 'ar' : 'en');
+      if (!current() || ticket.current !== id) return false;
+      setPage(result); setError(null); return true;
+    } catch (reason) {
+      if (!current() || ticket.current !== id) return false;
+      const missing = /not available/i.test(reason instanceof Error ? reason.message : String(reason)) || [401, 403, 404].includes(Number((reason as { status?: number })?.status));
+      if (missing) setPage(null);
+      setError(missing ? 'missing' : 'failed'); setAttempt((value) => value + 1); return false;
+    } finally { if (current() && ticket.current === id) setLoading(false); }
+  }, [api, token, section, isAr, current]);
+  useEffect(() => { void load(); return () => { ticket.current++; }; }, [load]);
+  const retry = async () => { if (!await load()) throw new Error(customerReadFailure(isAr)); };
 
   // One tracker per page view (section), started once the page is known.
   const trackSection: TrackSection | null = page ? (page.kind === 'unit' ? 'unit' : page.section) : null;
-  const tracker = useMemo(() => (trackSection ? new Tracker(token, trackSection) : null), [token, trackSection]);
+  const tracker = useMemo(() => (trackSection ? api.tracker(token, trackSection) : null), [api, token, trackSection]);
   useEffect(() => {
     if (!tracker) return;
     tracker.start();
@@ -68,26 +79,17 @@ export default function TrackedLinkPage() {
     if (page) document.title = [page.project.name, companyName].filter(Boolean).join(' — ');
   }, [page, companyName]);
 
-  if (error) {
-    return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-cream px-6 text-center" style={theme}>
-        <p className="text-lg font-semibold text-chocolate">{error === 'missing' ? tr('notAvailable', isAr) : tr('loadFailed', isAr)}</p>
-        {error === 'missing'
-          ? <p className="text-sm text-charcoal/70">{tr('notAvailableHint', isAr)}</p>
-          : <button type="button" onClick={() => setReload((n) => n + 1)} className="rounded-xl bg-copper px-5 py-2 text-white">{tr('retry', isAr)}</button>}
-      </div>
-    );
-  }
-  if (!page || !tracker) {
-    return <div className="flex min-h-screen items-center justify-center bg-cream" style={theme}><Loader2 size={26} className="animate-spin text-copper" /></div>;
-  }
+  if (!page || !tracker) return <div className="customer-standard min-h-screen bg-cream px-6 py-12" style={theme}><main className="mx-auto max-w-3xl space-y-4">
+    <h1>{error === 'missing' ? tr('notAvailable', isAr) : error ? tr('loadFailed', isAr) : companyName || tr('photos', isAr)}</h1>
+    {error === 'missing' ? <p>{tr('notAvailableHint', isAr)}</p> : error ? <FailureBanner placement="in-place" message={customerReadFailure(isAr)} attempt={attempt} onRetry={retry} /> : <LoadingShapes variant="cards" />}
+  </main></div>;
 
   const p = page.project;
   const place = [p.district, p.city].filter(Boolean).join('، ');
   const langQs = isAr ? '' : '?lang=en';
 
   return (
-    <div className="min-h-screen bg-cream text-charcoal" style={theme}>
+    <div className="customer-standard min-h-screen bg-cream text-charcoal" style={theme} aria-busy={loading}>
       <header className="relative">
         {p.cover_url
           ? <img src={p.cover_url} alt="" className="h-52 w-full object-cover sm:h-72" />
@@ -101,21 +103,10 @@ export default function TrackedLinkPage() {
         </div>
       </header>
 
-      {page.kind === 'project' && page.sections.length > 1 && (
-        <nav className="tab-row sticky top-0 z-10 gap-2 border-b border-sand/50 bg-cream/95 px-3 py-2 backdrop-blur-sm">
-          {page.sections.map((s) => (
-            <Link
-              key={s}
-              to={`/v/${token}/${s}${langQs}`}
-              className={`shrink-0 rounded-full px-4 py-1.5 text-sm ${s === page.section ? 'bg-copper text-white' : 'bg-white text-charcoal'}`}
-            >
-              {tr(SECTION_LABEL[s], isAr)}
-            </Link>
-          ))}
-        </nav>
-      )}
+      {page.kind === 'project' && page.sections.length > 1 && <Tabs label={p.name} selectedKey={page.section ?? page.sections[0]!} onChange={(value) => navigate(`/v/${token}/${value}${langQs}`)} items={page.sections.map((value) => ({ key: value, label: tr(SECTION_LABEL[value], isAr), content: null }))} />}
 
       <main className="mx-auto max-w-3xl px-3 py-4">
+        {error === 'failed' && <FailureBanner message={customerReadFailure(isAr)} attempt={attempt} onRetry={retry} onClose={() => setError(null)} />}
         {page.kind === 'unit' && (
           <>
             <h2 className="mb-3 text-lg font-semibold text-chocolate">

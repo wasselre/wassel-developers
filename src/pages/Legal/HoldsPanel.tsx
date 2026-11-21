@@ -1,82 +1,92 @@
-/**
- * Legal holds (handoff legal_hold to Finance): a hold on a supplier or an agreement, which
- * Finance does not approve payments against until it is lifted. Lifting sends a new version.
- * While Finance is switched off or not set up, a colleague of the person who placed it records
- * dated evidence of what Finance did outside the app.
- */
-import { useContext, useMemo, useState } from 'react';
-import { EVIDENCE_HINT_WORDS, HANDOFF_STATUS_WORDS, RECEIVER_OFF_WORDS } from '@/lib/handoffs/api';
-import { LegalApiContext, requestKey, type Hold } from '@/lib/legal/api';
-import { HOLD_STATE, OUTCOME, partyName, personName, riyadhDateTime, riyadhToday, word } from '@/lib/legal/labels';
-import { Notice, PartySelect, Pill, Refusal, TextForm, UploadButton, useAct, useIsAr, useT } from './parts';
+import type {RecordListControl} from './recordNavigation';
+/** Existing supplier/agreement holds and coworker evidence; Finance consequences and server reach stay unchanged. */
+import {useContext,useRef,useState} from 'react';
+import {EVIDENCE_HINT_WORDS,HANDOFF_STATUS_WORDS,RECEIVER_OFF_WORDS,type Handoff} from '@/lib/handoffs/api';
+import {LegalApiContext,requestKey,type Hold} from '@/lib/legal/api';
+import {HOLD_STATE,OUTCOME,partyName,personName,riyadhToday,word} from '@/lib/legal/labels';
+import {Button} from '@/components/ui/standard/Button';
+import {StatusChip} from '@/components/ui/standard/Chips';
+import {DataList,type DataColumn,type DataRow} from '@/components/ui/standard/DataList';
+import {TaskPage} from '@/components/ui/standard/TaskPage';
+import {DatePicker} from '@/components/ui/standard/DatePicker';
+import {RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
+import {TextField,useStandardForm} from '@/components/ui/standard/Field';
+import {UserFacingError} from '@/components/ui/standard/UserFacingError';
+import {useAppStore} from '@/stores/appStore';
+import {legalFailure,legalMay,useLegalAuthorityKey,useLegalMemoryDraft} from './designScope';
+import {LegalCard,dayText,momentText,useLegalText} from './legalStandard';
+import {LegalFileButton} from './FilePreview';
+import {LegalFileBox,type LegalUpload} from './FileBox';
+import {LegalIntentFailure,useLegalIntent} from './intentDesign';
+import {LegalTask} from './LegalTask';
+import {PartySelect,useAct} from './parts';
 
-export function HoldList({ holds, onChanged }: { holds: Hold[]; onChanged: () => void }) {
-  const t = useT();
-  const isAr = useIsAr();
-  const api = useContext(LegalApiContext);
-  const [lifting, setLifting] = useState<string | null>(null);
-  const [evidence, setEvidence] = useState<string | null>(null);
-  if (!holds.length) return <p className="text-xs text-charcoal/60">{t('لا توجد إيقافات.', 'No holds.')}</p>;
-  return <ul className="grid gap-2">{holds.map((h) => <li key={h.id} className="min-w-0 rounded-lg border border-[#e3ccb866] p-2 text-xs">
-    <div className="flex flex-wrap items-center gap-2">
-      <Pill tone={h.state === 'on' ? 'bad' : 'quiet'} text={word(HOLD_STATE, h.state, isAr)} />
-      <strong className="break-words">{h.party ? partyName(h.party, isAr) : ''}{h.agreement ? `${h.party ? ' · ' : ''}${h.agreement.number} ${h.agreement.title}` : ''}</strong>
-    </div>
-    <p className="mt-1 break-words">{t('السبب كما تقرؤه المالية', 'Reason, as Finance reads it')}: {h.state === 'lifted' ? h.lift_reason : h.reason}</p>
-    <p className="text-[11px] text-charcoal/60">{personName(h.placed_by, isAr)} · {riyadhDateTime(h.placed_at, isAr)}
-      {h.lifted_at ? ` · ${t('رُفع', 'lifted')} ${riyadhDateTime(h.lifted_at, isAr)}` : ''}</p>
-    {h.handoff && <p className="text-[11px]">{t('لدى المالية', 'At Finance')}: {HANDOFF_STATUS_WORDS[h.handoff.status][isAr ? 0 : 1]}{h.handoff.outcome ? ` · ${word(OUTCOME, h.handoff.outcome, isAr)}` : ''}</p>}
-    {h.handoff && !h.handoff.receiver_on && h.handoff.status !== 'answered' && <p className="text-[11px] text-amber-900">{RECEIVER_OFF_WORDS[isAr ? 0 : 1]}
-      {!h.handoff.can.record_evidence && ` ${t('يسجّله زميل لديه صلاحية الإجازة غير من وضع الإيقاف.', 'A colleague who holds the clearing permission, not the person who placed the hold, records it.')}`}</p>}
-    <div className="mt-1 flex flex-wrap gap-2">
-      {h.can?.lift && <button type="button" className="app-secondary" onClick={() => setLifting(h.id)}>{t('رفع الإيقاف', 'Lift the hold')}</button>}
-      {h.handoff?.can.record_evidence && <button type="button" className="app-secondary" onClick={() => setEvidence(h.id)}>{t('تسجيل ما تم لدى المالية', 'Record what Finance did')}</button>}
-    </div>
-    {lifting === h.id && <TextForm label={t('سبب الرفع (تقرؤه المالية)', 'Why it is lifted (Finance reads it)')} action={t('رفع', 'Lift')} onClose={() => setLifting(null)}
-      onSubmit={(v) => api.liftHold(h.id, h.version, v).then(onChanged)} />}
-    {evidence === h.id && h.handoff && <EvidenceForm handoffId={h.handoff.id} onDone={() => { setEvidence(null); onChanged(); }} onClose={() => setEvidence(null)} />}
-  </li>)}</ul>;
+export interface HoldTaskSpec{hold:Hold;action:'view'|'lift'|'evidence'}
+type HoldTaskRef={id:string;action:HoldTaskSpec['action']};
+/** A record-page parent can render the selected task instead of its own page, avoiding two active task pages. */
+export function HoldList({holds,onChanged,onTask,scopeKey='all-visible-holds',listControl}:{listControl?:RecordListControl;holds:Hold[];onChanged:()=>void;onTask?:(task:HoldTaskSpec)=>void;scopeKey?:string}){
+ const scope=useLegalAuthorityKey();return <HoldsForAuthority key={scope} holds={holds} onChanged={onChanged} onTask={onTask} scopeKey={scopeKey} listControl={listControl}/>;
+}
+function HoldsForAuthority({holds,onChanged,onTask,scopeKey,listControl}:{listControl?:RecordListControl;holds:Hold[];onChanged:()=>void;onTask?:(task:HoldTaskSpec)=>void;scopeKey:string}){
+ const {t,isAr,language}=useLegalText(),[mode,setMode]=useState<HoldTaskRef|null>(null),[last,setLast,clearLast]=useLegalMemoryDraft<HoldTaskRef|null>('hold-list:previous-task:'+scopeKey,()=>null),[ack,setAck]=useState<{source:Hold[];hold:Hold}|null>(null),[limit,setLimit]=useState(50);
+ const items=ack?.source===holds?[ack.hold,...holds.filter(row=>row.id!==ack.hold.id)]:holds;
+ const open=(value:HoldTaskSpec)=>{if(onTask)onTask(value);else{const reference={id:value.hold.id,action:value.action};setLast(reference);setMode(reference);}};
+ const target=items.find(row=>row.id===mode?.id),previous=items.find(row=>row.id===last?.id);
+ const done=(value:Hold)=>{setAck({source:holds,hold:value});setMode(null);clearLast();onChanged();};
+ interface HoldRow extends DataRow{hold:Hold}
+ const rows:HoldRow[]=items.map(hold=>({id:hold.id,hold})),columns:DataColumn<HoldRow>[]=[
+ {key:'supplier',label:t('المورد','Supplier'),primary:true,phone:'title',kind:'text',value:row=>row.hold.party?partyName(row.hold.party,isAr):row.hold.agreement?.title??t('إيقاف قانوني','Legal hold')},
+ {key:'agreement',label:t('الاتفاقية','Agreement'),phone:'fact',kind:'text',value:row=>row.hold.agreement?row.hold.agreement.number+' · '+row.hold.agreement.title:'—'},
+ {key:'reason',label:t('السبب','Reason'),phone:'fact',kind:'text',value:row=>row.hold.state==='on'?row.hold.reason:row.hold.lift_reason},
+ {key:'placed',label:t('وُضع','Placed'),phone:'fact',kind:'date',value:row=>row.hold.placed_at,render:row=>momentText(row.hold.placed_at,language)},
+ {key:'status',label:t('الحالة','Status'),phone:'chip',kind:'status',value:row=>({label:word(HOLD_STATE,row.hold.state,isAr),tone:row.hold.state==='on'?'danger':'quiet'})}];
+ if(!items.length)return <p className="legal-note">{t('ستظهر هنا الإيقافات القانونية ونتيجة إرسالها للمالية.','Legal holds and the outcome sent to Finance will appear here.')}</p>;
+ return <><DataList rows={rows} columns={columns} onOpen={row=>open({hold:row.hold,action:'view'})} quietRow={row=>row.hold.state==='lifted'} lateReason={row=>row.hold.state==='on'?t('إيقاف قانوني سارٍ','Active legal hold'):undefined} limit={limit} onLimitChange={setLimit} {...listControl} resetKey={scopeKey}/>{last&&previous&&!mode&&!onTask&&<Button tone="secondary" onClick={()=>setMode(last)}>{t('متابعة المهمة السابقة','Resume the previous task')}</Button>}{mode&&target&&<HoldTask task={{hold:target,action:mode.action}} onClose={()=>setMode(null)} onDone={done}/>}</>;
 }
 
-function EvidenceForm({ handoffId, onDone, onClose }: { handoffId: string; onDone: () => void; onClose: () => void }) {
-  const t = useT();
-  const isAr = useIsAr();
-  const api = useContext(LegalApiContext);
-  const [date, setDate] = useState(riyadhToday());
-  const [note, setNote] = useState('');
-  const [file, setFile] = useState<{ id: string; name: string } | null>(null);
-  const { busy, error, act } = useAct();
-  return <form className="mt-2 grid gap-2 rounded-lg bg-cream/40 p-2" onSubmit={(e) => { e.preventDefault(); void act(() => api.recordEvidence(handoffId, date, note, file?.id ?? null), onDone); }}>
-    <label className="grid gap-1 text-xs">{t('التاريخ', 'Date')}<input type="date" max={riyadhToday()} className="form-input text-xs" value={date} onChange={(e) => setDate(e.target.value)} required /></label>
-    <label className="grid gap-1 text-xs">{t('ما اطّلعت عليه', 'What you saw')}<textarea className="form-input text-xs" rows={2} value={note} onChange={(e) => setNote(e.target.value)} required /></label>
-    <div className="flex flex-wrap items-center gap-2"><UploadButton label={t('إرفاق إثبات', 'Attach evidence')} onUploaded={(f) => setFile(f)} />{file && <span className="break-all text-xs">{file.name}</span>}</div>
-    <p className="text-[11px] text-charcoal/60">{EVIDENCE_HINT_WORDS[isAr ? 0 : 1]}</p>
-    <div className="flex gap-2"><button type="submit" className="app-secondary" disabled={busy}>{t('تسجيل', 'Record')}</button><button type="button" className="app-secondary" onClick={onClose}>{t('تراجع', 'Back')}</button></div>
-    <Refusal text={error} />
-  </form>;
+export function HoldFacts({hold:h}:{hold:Hold}){
+ const {t,isAr,language}=useLegalText(),handoff=h.handoff;
+ return <><StatusChip tone={h.state==='on'?'danger':'quiet'}>{word(HOLD_STATE,h.state,isAr)}</StatusChip>{h.agreement&&<p><bdi>{h.agreement.number}</bdi> · {h.agreement.title}</p>}<p className="legal-text">{t('سبب الوضع كما تقرؤه المالية','Placement reason, as Finance reads it')}: {h.reason}</p><p>{t('وضعه','Placed by')} {personName(h.placed_by,isAr)} · {momentText(h.placed_at,language)}</p>{h.lifted_at&&<><p className="legal-text">{t('سبب الرفع كما تقرؤه المالية','Lift reason, as Finance reads it')}: {h.lift_reason}</p><p>{t('رفعه','Lifted by')} {personName(h.lifted_by,isAr)} · {momentText(h.lifted_at,language)}</p></>}{handoff&&<><p>{t('لدى المالية','At Finance')}: {HANDOFF_STATUS_WORDS[handoff.status][isAr?0:1]}{handoff.outcome?' · '+word(OUTCOME,handoff.outcome,isAr):''}</p><p className="legal-meta">{t('النسخة المرسلة','Sent version')} <bdi>{handoff.source_version}</bdi> · {momentText(handoff.opened_at,language)}</p>{!handoff.receiver_on&&handoff.status!=='answered'&&<p className="legal-note">{RECEIVER_OFF_WORDS[isAr?0:1]}{!handoff.can.record_evidence?' '+t('يسجّله زميل لديه صلاحية الإجازة غير من وضع الإيقاف.','A colleague who holds the clearing permission, not the person who placed the hold, records it.'):''}</p>}{handoff.evidence&&<EvidenceFacts handoff={handoff}/>}</>}</>;
+}
+function EvidenceFacts({handoff}:{handoff:Handoff}){
+ const {t,isAr,language}=useLegalText(),e=handoff.evidence;if(!e)return null;
+ return <LegalCard title={t('الإثبات المسجل لدى المالية','Recorded Finance evidence')}><p>{dayText(e.date,language)} · {personName(e.by,isAr)}</p><p className="legal-text">{e.note}</p>{e.file_id&&<LegalFileButton fileId={e.file_id}>{t('ملف الإثبات','Evidence file')}</LegalFileButton>}<p className="legal-meta">{momentText(handoff.closed_at,language)}</p></LegalCard>;
+}
+function validHold(value:Hold){if(!value?.id||!['on','lifted'].includes(value.state)||!Number.isInteger(value.version)||!value.party)throw new Error('Unconfirmed hold receipt');return value;}
+export function HoldTask({task,onDone,onClose}:{task:HoldTaskSpec;onDone:(value:Hold)=>void;onClose:()=>void}){
+ const {t,isAr}=useLegalText(),h=task.hold,[action,setAction,clearStep]=useLegalMemoryDraft<HoldTaskSpec['action']>('hold-task-step:'+h.id,()=>task.action),done=(value:Hold)=>{clearStep();onDone(value);};
+ if(action==='lift')return <LiftForm hold={h} onDone={done} onClose={onClose}/>;
+ if(action==='evidence'&&h.handoff)return <EvidenceForm hold={h} handoff={h.handoff} onDone={handoff=>done({...h,handoff})} onClose={onClose}/>;
+ return <TaskPage title={h.party?partyName(h.party,isAr):h.agreement?.title??t('الإيقاف القانوني','Legal hold')} onClose={onClose} primary={{label:h.can.lift?t('رفع الإيقاف','Lift the hold'):h.handoff?.can.record_evidence?t('تسجيل ما تم لدى المالية','Record what Finance did'):t('إغلاق','Close'),onClick:()=>h.can.lift?setAction('lift'):h.handoff?.can.record_evidence?setAction('evidence'):onClose()}}><HoldFacts hold={h}/>{h.can.lift&&h.handoff?.can.record_evidence&&<Button tone="secondary" onClick={()=>setAction('evidence')}>{t('تسجيل ما تم لدى المالية','Record what Finance did')}</Button>}</TaskPage>;
 }
 
-/** Places a hold on a supplier, or on an agreement and its other side; from a matter it remembers the matter. */
-export function HoldForm({ agreementId, partyId, matterId, onDone, onClose }: { agreementId?: string | null; partyId?: string | null; matterId?: string | null; onDone: () => void; onClose: () => void }) {
-  const t = useT();
-  const api = useContext(LegalApiContext);
-  const key = useMemo(() => requestKey('legal-hold'), []);
-  const [party, setParty] = useState(partyId ?? '');
-  const [reason, setReason] = useState('');
-  const { busy, error, act } = useAct();
-  return <form className="grid gap-2 rounded-lg bg-cream/40 p-2" onSubmit={(e) => { e.preventDefault();
-    void act(() => api.placeHold({ party_id: agreementId ? null : party || null, agreement_id: agreementId ?? null, matter_id: matterId ?? null, reason }, key), onDone); }}>
-    {!agreementId && <PartySelect value={party} onChange={setParty} label={t('المورد', 'Supplier')} />}
-    {agreementId && (partyId
-      ? <p className="text-xs">{t('يقع الإيقاف على هذه الاتفاقية وطرفها الآخر في القائمة المشتركة.', 'The hold is on this agreement and its other side on the shared list.')}</p>
-      : <Notice tone="warn">{t('لا طرف لهذه الاتفاقية من القائمة المشتركة؛ حدّده أولاً من «تعديل»، فالمالية توقف الدفعات لكل مورد.',
-        'This agreement has no other side from the shared list; set it first under Edit, because Finance holds payments per supplier.')}</Notice>)}
-    <label className="grid gap-1 text-xs">{t('السبب كما تقرؤه المالية (وقائع لا استشارة)', 'The reason, as Finance reads it (facts, not advice)')}
-      <input className="form-input text-xs" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} required /></label>
-    <Notice>{t('ترسَل للمالية، فلا تعتمد أي دفعة عليه حتى يُرفع الإيقاف. إن لم تكن المالية مجهّزة بعد، يسجّل زميل لديه صلاحية الإجازة ما فعلته المالية خارج التطبيق.',
-      'It goes to Finance, which approves no payment against it until the hold is lifted. While Finance is not set up, a colleague who holds the clearing permission records what Finance did outside the app.')}</Notice>
-    <div className="flex gap-2"><button type="submit" className="app-secondary" disabled={busy || (Boolean(agreementId) && !partyId) || (!agreementId && !party)}>{t('وضع الإيقاف', 'Place the hold')}</button>
-      <button type="button" className="app-secondary" onClick={onClose}>{t('تراجع', 'Back')}</button></div>
-    <Refusal text={error} />
-  </form>;
+function LiftForm({hold:h,onDone,onClose}:{hold:Hold;onDone:(value:Hold)=>void;onClose:()=>void}){
+ const {t,isAr}=useLegalText(),api=useContext(LegalApiContext),form=useStandardForm(),allowed:()=>boolean=()=>legalMay('legal.holds.manage')&&(h.can.lift||command.frozen||command.saved),[latest,setLatest]=useState<Hold|null>(null),inspect=useAct();
+ const command=useLegalIntent<{reason:string;expected:number},Hold>('lift-hold:'+h.id,()=>({reason:'',expected:h.version}),allowed,async(intent,recovering)=>{if(recovering){const current=(await api.holds()).find(value=>value.id===h.id);if(current?.state==='lifted')return validHold(current);}const value=validHold(await api.liftHold(h.id,intent.expected,intent.reason.trim()));if(value.id!==h.id||value.state!=='lifted')throw new Error('Unconfirmed lift receipt');return value;},onDone);
+ const inspectCurrent=()=>inspect.act(async()=>{try{const current=(await api.holds()).find(value=>value.id===h.id);if(!current)throw new UserFacingError(t('لم تتأكد تفاصيل الإيقاف في هذه القراءة. إدخالك ما زال هنا.','This read has not confirmed the hold details. Your entries are still here.'));return current;}catch(reason){throw new UserFacingError(legalFailure(reason,isAr,true));}},value=>setLatest(value as Hold));
+ const submit=async()=>{if(command.busy||!allowed()||latest?.state==='lifted'||!command.frozen&&!form.check())return false;return command.run();};
+ return <LegalTask page title={t('رفع الإيقاف القانوني','Lift the legal hold')} form={form} busy={command.busy} saved={command.saved} onSavedEnd={()=>{void command.complete();}} action={t('رفع الإيقاف','Lift the hold')} onClose={onClose} onSubmit={submit} disabledReason={!allowed()?t('تحتاج صلاحية إدارة الإيقافات.','Hold management permission is required.'):latest?.state==='lifted'?t('الإيقاف مرفوع؛ راجع النتيجة المسجلة.','The hold is lifted; review the recorded result.'):undefined}>
+ <LegalIntentFailure command={command} retry={submit}/>{(command.frozen||!!command.error)&&<Button tone="secondary" busy={inspect.busy} onClick={async()=>{await inspectCurrent();}}>{t('مراجعة الإيقاف الحالي','Review the current hold')}</Button>}{inspect.error&&<RevealedFailureBanner message={inspect.error} attempt={inspect.attempt} onClose={inspect.clear} onRetry={async()=>{if(!await inspectCurrent())throw new UserFacingError('');}}/>}{latest&&<LegalCard title={t('الإيقاف الحالي','Current hold')}><HoldFacts hold={latest}/><p>{t('النسخة','Version')} <bdi>{latest.version}</bdi></p><Button tone="secondary" disabledReason={latest.state!=='on'?t('راجع الرفع المسجل.','Review the recorded lift.'):undefined} onClick={()=>{command.reviewed({...command.fields,expected:latest.version});setLatest(null);}}>{t('استخدام النسخة الحالية','Use the current version')}</Button></LegalCard>}
+ {command.receipt?<><HoldFacts hold={command.receipt}/>{command.receipt.lift_reason!==command.fields.reason.trim()&&<p className="legal-note">{t('سبق رفع الإيقاف. نعرض السبب المسجل؛ لم يستبدله الإدخال الجديد.','The hold was already lifted. This is the recorded reason; the new entry did not replace it.')}</p>}</>:<><HoldFacts hold={h}/><p className="legal-note">{t('تُرسل نسخة جديدة للمالية تنص على رفع هذا الإيقاف. لا يعني رفعه اعتماد دفعة؛ تبقى بقية فحوص المالية مطلوبة. السبب وقائع تقرؤها المالية.','A new version tells Finance this hold is lifted. Lifting it does not approve a payment; the remaining Finance checks still apply. Finance reads the factual reason.')}</p><fieldset disabled={command.busy||command.frozen} className="legal-form"><TextField label={t('سبب الرفع (تقرؤه المالية)','Why it is lifted (Finance reads it)')} value={command.fields.reason} onChange={value=>command.set('reason',value)} required maxLength={500} validate={value=>value.trim().length<3?t('اكتب 3 أحرف على الأقل.','Write at least 3 characters.'):undefined}/></fieldset></>}
+ </LegalTask>;
+}
+interface EvidenceFields{date:string;note:string;file:LegalUpload|null}
+function isRecordedEvidence(handoff:Handoff,intent:EvidenceFields){const evidence=handoff.evidence;return handoff.status==='answered'&&handoff.answered_mode==='manual'&&evidence?.by?.id===useAppStore.getState().currentUserId&&evidence.date===intent.date&&evidence.note===intent.note.trim()&&evidence.file_id===(intent.file?.id??null);}
+function evidenceFirstDay(handoff:Handoff){const opened=new Date(new Date(handoff.opened_at).getTime()+3*3600000).toISOString().slice(0,10);return new Date(new Date(opened+'T12:00:00Z').getTime()-366*86400000).toISOString().slice(0,10);}
+function EvidenceForm({hold,handoff,onDone,onClose}:{hold:Hold;handoff:Handoff;onDone:(value:Handoff)=>void;onClose:()=>void}){
+ const {t,isAr}=useLegalText(),api=useContext(LegalApiContext),form=useStandardForm(),[pending,setPending]=useState(false),pendingRef=useRef(false),allowed:()=>boolean=()=>legalMay('legal.clear')&&(!!handoff.can.record_evidence||!!command?.frozen&&isRecordedEvidence(handoff,command.fields)),minimum=evidenceFirstDay(handoff),today=riyadhToday();
+ const command=useLegalIntent<EvidenceFields,Handoff>('hold-evidence:'+handoff.id,()=>({date:today,note:'',file:null}),allowed,async(intent,recovering)=>{if(recovering&&isRecordedEvidence(handoff,intent))return handoff;const value=await api.recordEvidence(handoff.id,intent.date,intent.note.trim(),intent.file?.id??null);if(value?.id!==handoff.id||value.status!=='answered'||value.answered_mode!=='manual'||!value.evidence)throw new Error('Unconfirmed evidence receipt');return value;},onDone),f=command.fields,invalid=!f.date||f.date<minimum||f.date>today;
+ const submit=async()=>{if(command.busy||pendingRef.current||!allowed()||invalid||!command.frozen&&!form.check())return false;return command.run();};
+ return <LegalTask page title={t('تسجيل ما تم لدى المالية','Record what Finance did')} form={form} busy={command.busy} pending={pending} saved={command.saved} onSavedEnd={()=>{void command.complete();}} action={t('تسجيل','Record')} onClose={onClose} onSubmit={submit} disabledReason={!allowed()?t('يسجل الإثبات زميل غير المرسل عندما تكون المالية متوقفة وبالصلاحية المطلوبة.','A colleague other than the sender records evidence while Finance is off, with the required permission.'):invalid?t('اختر تاريخاً حتى اليوم، وخلال سنة قبل الإرسال.','Choose a date up to today and within a year before this was sent.'):undefined}>
+ <LegalIntentFailure command={command} retry={submit}/>{command.receipt?<EvidenceFacts handoff={command.receipt}/>:<><HoldFacts hold={hold}/><p className="legal-note">{EVIDENCE_HINT_WORDS[isAr?0:1]}</p><fieldset disabled={command.busy||command.frozen} className="legal-form"><DatePicker label={t('التاريخ','Date')} value={f.date} onChange={value=>command.set('date',value)} allowPast min={minimum} max={today}/><TextField label={t('ما اطّلعت عليه','What you saw')} textarea rows={4} value={f.note} onChange={value=>command.set('note',value)} required validate={value=>value.trim().length<3?t('اكتب 3 أحرف على الأقل.','Write at least 3 characters.'):undefined}/><LegalFileBox draftKey={'hold-evidence:'+handoff.id} label={t('إرفاق إثبات (اختياري)','Attach evidence (optional)')} value={f.file} onChange={value=>command.set('file',value)} onPending={value=>{pendingRef.current=value;setPending(value);}} disabledReason={command.busy||command.frozen?t('انتظر تأكيد النتيجة.','Wait for the result to be confirmed.'):undefined}/></fieldset></>}
+ </LegalTask>;
+}
+interface HoldFields{key:string;party:string;reason:string}
+export function HoldForm({agreementId,partyId,matterId,onDone,onClose,canWrite=()=>true}:{canWrite?:()=>boolean;agreementId?:string|null;partyId?:string|null;matterId?:string|null;onDone:(value?:Hold)=>void;onClose:()=>void}){
+ const {t}=useLegalText(),api=useContext(LegalApiContext),form=useStandardForm(),allowed=()=>canWrite()&&legalMay('legal.holds.manage');
+ const command=useLegalIntent<HoldFields,Hold>('place-hold:'+(agreementId??'')+':'+(matterId??'')+':'+(partyId??''),()=>({key:requestKey('legal-hold'),party:partyId??'',reason:''}),allowed,async intent=>validHold(await api.placeHold({party_id:agreementId?null:intent.party||null,agreement_id:agreementId??null,matter_id:matterId??null,reason:intent.reason},intent.key)),onDone),f=command.fields,missing=agreementId?!partyId:!f.party;
+ const submit=async()=>{if(command.busy||!allowed()||missing||!command.frozen&&!form.check())return false;return command.run();};
+ return <LegalTask page title={t('وضع إيقاف قانوني','Place a legal hold')} form={form} busy={command.busy} saved={command.saved} onSavedEnd={()=>{void command.complete();}} action={t('وضع الإيقاف','Place the hold')} onClose={onClose} onSubmit={submit} disabledReason={!allowed()?t('تحتاج صلاحية إدارة الإيقافات.','Hold management permission is required.'):missing?agreementId?t('حدّد طرف الاتفاقية من القائمة المشتركة أولاً من «تعديل».','Set the agreement other side from the shared list under Edit first.'):t('اختر المورد أولاً.','Choose the supplier first.'):undefined}>
+ <LegalIntentFailure command={command} retry={submit}/>{command.receipt?<HoldFacts hold={command.receipt}/>:<><p className="legal-note">{t('ترسَل للمالية، فلا تعتمد أي دفعة عليه حتى يُرفع الإيقاف. إن لم تكن المالية مجهّزة بعد، يسجّل زميل لديه صلاحية الإجازة ما فعلته المالية خارج التطبيق.','It goes to Finance, which approves no payment against it until the hold is lifted. While Finance is not set up, a colleague who holds the clearing permission records what Finance did outside the app.')}</p>{agreementId&&<p>{partyId?t('يقع الإيقاف على هذه الاتفاقية وطرفها الآخر في القائمة المشتركة.','The hold is on this agreement and its other side on the shared list.'):t('لا طرف لهذه الاتفاقية من القائمة المشتركة؛ حدّده أولاً من «تعديل»، فالمالية توقف الدفعات لكل مورد.','This agreement has no other side from the shared list; set it first under Edit, because Finance holds payments per supplier.')}</p>}<fieldset disabled={command.busy||command.frozen} className="legal-form">{!agreementId&&<PartySelect value={f.party} onChange={value=>command.set('party',value)} label={t('المورد','Supplier')}/>}<TextField label={t('السبب كما تقرؤه المالية (وقائع لا استشارة)','The reason, as Finance reads it (facts, not advice)')} value={f.reason} onChange={value=>command.set('reason',value)} required maxLength={500} validate={value=>value.trim().length<3?t('اكتب 3 أحرف على الأقل.','Write at least 3 characters.'):undefined}/></fieldset></>}
+ </LegalTask>;
 }

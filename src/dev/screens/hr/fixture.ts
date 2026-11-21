@@ -8,7 +8,7 @@ import { PAGE_IDS, workspacePageGrant } from '@/lib/access/pages';
 import type { GrantScope, MyAccess } from '@/lib/access/types';
 import type { CaseTask, Employee, HrApi, LeaveRequest, Row } from '@/lib/hr/api';
 
-export type HrScreen = 'my' | 'people';
+export type HrScreen = 'my' | 'people' | 'availability' | 'jobs' | 'time-leave' | 'today' | 'access' | 'pay' | 'settings';
 export type HrRole = 'employee' | 'manager' | 'line';
 export type HrFixtureStatus = 'ready' | 'loading' | 'empty' | 'failed' | 'no-access';
 

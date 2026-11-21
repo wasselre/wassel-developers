@@ -1,0 +1,14 @@
+import {describe,it,expect} from 'vitest';
+import type {PmApi,Row} from '@/lib/propertyManagement/api';
+import {peopleFixture} from '@/dev/screens/property/peopleFixture';
+import {partySaveBody} from './PartyEditor';
+import {partyReadLost} from './peopleReadDesign';
+function draft(row:Row):Parameters<typeof partySaveBody>[0]{return {base:row,kind:String(row.kind),name_ar:String(row.name_ar),name_en:String(row.name_en),phone:String(row.phone),email:String(row.email),trade:String(row.trade??''),notes:'SYNTHETIC unrelated note',is_contractor:!!row.is_contractor,identityMode:'keep',id_type:'',id_number:'',receipt:null};}
+const fixture=(identity:boolean)=>peopleFixture({} as PmApi,{status:'ready',view:false,fail:'',identity,members:true,history:true});
+describe('existing SQL identity and current-reader boundaries',()=>{
+ it('PM-PERSON-IDENTITY-KEEP-1 an unrelated note preserves an authorized saved identity in the original overwrite endpoint',async()=>{const f=fixture(true),row=await f.api.party('synthetic-person-1'),before=f.controls.identity(String(row.id));await f.api.partyAction('save',partySaveBody(draft(row),row));expect(f.controls.identity(String(row.id))).toBe(before);});
+ it('PM-PERSON-IDENTITY-MASK-1 a newly masked identity is neither copied back nor cleared by an older clear draft',async()=>{const f=fixture(false),row=await f.api.party('synthetic-person-1'),fields=draft(row);fields.identityMode='clear';fields.id_number='SYNTHETIC retired secret';const body=partySaveBody(fields,row);expect(body).not.toHaveProperty('id_number');expect(body).not.toHaveProperty('id_type');await f.api.partyAction('save',body);expect(f.controls.identity(String(row.id))).toBe('SYNTHETIC-IDENTITY-1000');});
+ it('PM-PERSON-IDENTITY-CLEAR-1 an explicit authorized clear sends both nulls and actually clears the saved number',async()=>{const f=fixture(true),row=await f.api.party('synthetic-person-1'),fields=draft(row);fields.identityMode='clear';const body=partySaveBody(fields,row);expect(body.id_type).toBeNull();expect(body.id_number).toBeNull();await f.api.partyAction('save',body);expect(f.controls.identity(String(row.id))).toBeNull();});
+ it('PM-PERSON-VERSION-1 the original expected_version still refuses an outdated person update',async()=>{const f=fixture(true),row=await f.api.party('synthetic-person-1'),body=partySaveBody(draft(row),row);f.controls.bump(String(row.id));await expect(f.api.partyAction('save',body)).rejects.toThrow('stale');});
+ it('PM-PERSON-READ-KEY-1 a separate history denial does not retire the person, while person reach loss does',()=>{expect(partyReadLost(new Error('permission_required: pm.history.view'))).toBe(false);expect(partyReadLost(new Error('permission_required: pm.parties.view'))).toBe(true);expect(partyReadLost(new Error('party_not_found'))).toBe(true);expect(partyReadLost(new Error('SIMULATED private transport failure'))).toBe(false);});
+});

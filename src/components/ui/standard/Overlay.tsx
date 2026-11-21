@@ -242,6 +242,14 @@ export function Overlay({
   });
   const titleId = useId();
   const closeReasonId = useId();
+  // Only descendants of the native fullscreen element paint on its top layer.
+  const [portalTarget, setPortalTarget] = useState<Element | null>(() => typeof document === 'undefined' ? null : document.fullscreenElement ?? document.body);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const sync = () => setPortalTarget(document.fullscreenElement ?? document.body);
+    sync(); document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, [open]);
   const [claimed, setClaimed] = useState(false);
   const claimedRef = useRef(false);
   const surfaceRef = useRef<HTMLDivElement>(null);
@@ -361,10 +369,10 @@ export function Overlay({
       document.body.style.overflow = previousOverflow;
       const opener = openerRef.current;
       window.setTimeout(() => {
-        if (opener?.isConnected) opener.focus({ preventScroll: true });
+        if (!surfaceRef.current && opener?.isConnected) opener.focus({ preventScroll: true });
       }, 0);
     };
-  }, [claimed, open]);
+  }, [claimed, open, portalTarget]);
 
   // Suspended: remember what had focus inside the overlay; resumed: put it back (the old dialog returns focus to
   // its own opener, which may not be inside the overlay any more).
@@ -396,7 +404,7 @@ export function Overlay({
     );
   }
 
-  if (!open || !claimed || typeof document === 'undefined') return null;
+  if (!open || !claimed || typeof document === 'undefined' || !portalTarget) return null;
 
   const wide = size === 'wide';
   const presentation = narrow ? (wide ? 'full-screen' : phonePresentation) : 'dialog';
@@ -451,6 +459,6 @@ export function Overlay({
         </OverlayContext.Provider>
       </div>
     </div>,
-    document.body,
+    portalTarget,
   );
 }

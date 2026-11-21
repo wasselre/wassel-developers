@@ -53,3 +53,5 @@
     gap: var(--standard-space-8);
   }
 }
+
+.standard-failure-in-view:focus { outline:none; }

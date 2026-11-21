@@ -1,150 +1,104 @@
-/**
- * Finance → «التصدير والمطابقة»: approved bills leave for the accounting system as a file in the
- * company's layout, built here and saved through the normal upload; exporting the same bills again
- * returns the same batch. The accounting system's bill numbers come back typed or imported from its file,
- * and the reconcile lists show what is stuck between the steps.
- */
-import { useState } from 'react';
-import { Download, FileUp, Upload } from 'lucide-react';
-import type { BillRow, ExportBatch, ImportResult } from '@/lib/finance/api';
-import { exportFile, readPostingsFile } from '@/lib/finance/exportFile';
-import { BILL_STATUS, finError, word } from '@/lib/finance/labels';
-import { money } from '@/lib/finance/money';
-import { Empty, Field, Heading, Loading, Note, Pill, Refusal, Section, day, nameOf, riyadhToday, useAct, useFinApi, useFinLoad, useIsAr, useT } from './parts';
-
-function PostingForm({ bill, onDone }: { bill: BillRow; onDone: () => Promise<void> }) {
-  const api = useFinApi(); const t = useT();
-  const [number, setNumber] = useState('');
-  const [date, setDate] = useState(riyadhToday());
-  const [flag, setFlag] = useState(false);
-  const { busy, error, act } = useAct();
-  return <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => {
-    e.preventDefault();
-    void act(async () => { const r = await api.recordPosting(bill.id, number, date); setFlag(!!r.in_closed_period); }, onDone);
-  }}>
-    <Field label={t('رقم الفاتورة في النظام المحاسبي', 'Accounting system\'s bill number')}><input className="form-input w-44 text-xs" value={number} maxLength={60} onChange={(e) => setNumber(e.target.value)} required /></Field>
-    <Field label={t('تاريخ الترحيل', 'Posting date')}><input type="date" className="form-input text-xs" value={date} max={riyadhToday()} onChange={(e) => setDate(e.target.value)} required /></Field>
-    <button type="submit" className="app-secondary" disabled={busy}>{t('تسجيل', 'Record')}</button>
-    {flag && <Pill tone="warn" text={t('تاريخ في فترة مقفلة', 'Date in the closed period')} />}
-    {error && <p role="alert" className="w-full text-xs text-red-700">{error}</p>}
-  </form>;
+/** Export files and accounting numbers retain the original Finance API, frozen layouts and file bytes. */
+import {useRef,useState} from 'react';
+import type {BillDetail,BillRow,ExportBatch,ExportPrepared,ImportResult} from '@/lib/finance/api';
+import {exportFile,readPostingsFile} from '@/lib/finance/exportFile';
+import {BILL_STATUS,word} from '@/lib/finance/labels';
+import {refusalCode} from '@/lib/parties/errors';
+import {toHalalas} from '@/lib/finance/money';
+import {workspacePageGrant} from '@/lib/access/pages';
+import {useAccessStore} from '@/lib/access/useAccess';
+import {useAppStore} from '@/stores/appStore';
+import {Button} from '@/components/ui/standard/Button';
+import {DataList,type DataColumn} from '@/components/ui/standard/DataList';
+import {DatePicker} from '@/components/ui/standard/DatePicker';
+import {FileAdder} from '@/components/ui/standard/FileAdder';
+import {StandardForm,TextField,useStandardForm} from '@/components/ui/standard/Field';
+import {FailureBanner,RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
+import {PageTop} from '@/components/ui/standard/PageTop';
+import {Overlay} from '@/components/ui/standard/Overlay';
+import {TaskPage} from '@/components/ui/standard/TaskPage';
+import {TaskPageBoundary} from '@/components/ui/standard/TaskPageHost';
+import {EmptyState,LoadingShapes,NoAccessState} from '@/components/ui/standard/States';
+import {UserFacingError} from '@/components/ui/standard/UserFacingError';
+import {useNarrowScreen} from '@/components/ui/standard/responsive';
+import {StatusChip} from '@/components/ui/standard/Chips';
+import {nameOf,personName,useFinApi,useIsAr,useT} from './parts';
+import {AmountParts,BILL_TONE,Facts,FinCard,dayLine,riyadhDay,sar} from './standardFinance';
+import {financeFailure,financeMay,useFinanceAuthorityKey,useFinanceCommand,useFinanceRead} from './designForms';
+import {FinanceReceiptFailure,financeRetry,useFinanceReceipt} from './receiptDesign';
+import {FinanceFileButton} from './FilePreview';
+import './standardFinance.css';
+type Posted=BillDetail&{in_closed_period:boolean};
+const numberKey=(value:string)=>value.replace(/\s/g,'').toUpperCase();
+function ReadState({read}:{read:ReturnType<typeof useFinanceRead<unknown>>}){return <>{read.loading&&!read.data&&<LoadingShapes variant="list"/>}{read.error&&<FailureBanner message={read.error} attempt={read.attempt} onClose={read.closeError} onRetry={read.retry}/>}</>;}
+/** A positive receipt only: absence from a queue never proves a posting's outcome. */
+async function postingReceipt(api:ReturnType<typeof useFinApi>,bill:BillRow,number:string):Promise<Posted>{
+ const current=await api.reconcile(),posted=current.posted_not_paid.find(row=>row.id===bill.id&&numberKey(row.accounting_number)===numberKey(number)),closed=current.closed_period_postings.find(row=>row.bill.id===bill.id&&numberKey(row.accounting_number)===numberKey(number));
+ let confirmed=!!posted||!!closed,flag=!!closed;
+ if(!confirmed&&financeMay('finance.history.view')){const history=await api.history('bill',bill.id),entry=history.find(row=>row.action==='posted'&&numberKey(String(row.details.accounting_number??''))===numberKey(number));confirmed=!!entry;flag=entry?.details.in_closed_period===true;}
+ if(!confirmed)throw new UserFacingError(useAppStore.getState().language==='ar'?'لم تتأكد النتيجة بعد. راجع الفاتورة وسجل الترحيل؛ إعادة المحاولة تقرأ فقط.':'The result is still not confirmed. Check the bill and posting history; retry only reads.');
+ return {...await api.bill(bill.id),in_closed_period:flag};
 }
-
-function ImportForm({ onDone }: { onDone: () => Promise<void> }) {
-  const api = useFinApi(); const t = useT(); const isAr = useIsAr();
-  const [result, setResult] = useState<ImportResult | null>(null);
-  const { busy, error, act } = useAct();
-  return <div className="space-y-2">
-    <label className="app-secondary inline-flex cursor-pointer items-center gap-1">
-      <FileUp size={14} />{t('استيراد ملف الأرقام', 'Import the numbers file')}
-      <input type="file" className="hidden" accept=".csv,.xlsx,.xls" onChange={(e) => {
-        const f = e.target.files?.[0]; e.target.value = '';
-        if (!f) return;
-        void act(async () => {
-          const rows = await readPostingsFile(f);
-          const fileId = await api.upload(f);
-          setResult(await api.importPostings(rows, fileId));
-        }, onDone);
-      }} disabled={busy} />
-    </label>
-    <p className="text-[11px] text-charcoal/60">{t('يحتاج الملف أعمدة: Reference (مرجع وصل FB-…)، ورقم الفاتورة في النظام المحاسبي، وتاريخ الترحيل.', 'The file needs columns: Reference (the Wassel FB-… reference), the accounting system\'s number, and the posting date.')}</p>
-    <Refusal text={error} />
-    {result && <ul className="space-y-0.5 text-xs">{result.rows.map((r) => <li key={r.row} className="flex flex-wrap gap-2">
-      <span>{t('صف', 'Row')} {r.row} · {r.reference}</span>
-      <Pill tone={r.result === 'refused' ? 'bad' : r.result === 'posted' ? 'good' : 'quiet'} text={r.result === 'posted' ? t('رُحّلت', 'Posted') : r.result === 'repeated' ? t('مسجّلة من قبل', 'Already recorded') : t('مرفوض', 'Refused')} />
-      {r.code && <span className="text-red-700">{finError(new Error(`${r.code}:`), isAr)}</span>}
-      {r.in_closed_period && <Pill tone="warn" text={t('فترة مقفلة', 'Closed period')} />}
-    </li>)}</ul>}
-  </div>;
+function PostingTask({bill,open,onClose,onDone}:{bill:BillRow;open:boolean;onClose:()=>void;onDone:(closed:boolean)=>Promise<unknown>}){
+ const api=useFinApi(),t=useT(),form=useStandardForm(),[number,setNumber]=useState(''),[date,setDate]=useState(riyadhDay()),[acknowledged,setAcknowledged]=useState(false);
+ const allowed=()=>financeMay('finance.postings.record'),command=useFinanceReceipt<Posted>(allowed,async result=>{setAcknowledged(true);onClose();await onDone(!!result.in_closed_period);});
+ const save=()=>acknowledged||!form.check()||!date||date>riyadhDay()?Promise.resolve(false):command.run(()=>api.recordPosting(bill.id,number,date),()=>postingReceipt(api,bill,number));
+ return <Overlay open={open} title={t('تسجيل رقم النظام المحاسبي','Record accounting number')} onClose={onClose} closeBlocked={command.busy} primary={{label:t('تسجيل الرقم','Record the number'),busy:command.busy,disabledReason:acknowledged?t('سُجّل الرقم؛ حدّث قراءة الفاتورة.','The number was recorded; refresh the bill.'):command.uncertain?t('تحقق من المحاولة السابقة أولاً.','Check the previous attempt first.'):!allowed()?t('تحتاج صلاحية تسجيل الترحيل.','Posting permission is required.'):!date?t('اختر تاريخ الترحيل.','Choose the posting date.'):undefined,onClick:async()=>{await save();}}} secondary={{label:t('تراجع','Back'),initialFocus:true,disabledReason:command.busy?t('انتظر اكتمال الإجراء.','Wait for the action to finish.'):undefined,onClick:()=>{if(!command.busy)onClose();}}}><StandardForm form={form} className="fin-std__form" onSubmit={()=>{void save();}}><FinanceReceiptFailure command={command} retry={()=>financeRetry(save)}/><p><bdi>{bill.ref}</bdi> · {t('يجعل الرقم هذه الفاتورة تكلفة مرحّلة؛ لا يتغير تاريخها تلقائياً.','The number makes this bill a posted cost; its date is never moved automatically.')}</p><TextField label={t('رقم الفاتورة في النظام المحاسبي',"Accounting system's bill number")} required maxLength={60} value={number} disabled={command.busy||command.uncertain||acknowledged} onChange={setNumber}/><DatePicker label={t('تاريخ الترحيل','Posting date')} value={date} max={riyadhDay()} allowPast disabled={command.busy||command.uncertain||acknowledged} onChange={setDate}/></StandardForm></Overlay>;
 }
-
-function BatchCard({ e }: { e: ExportBatch }) {
-  const api = useFinApi(); const t = useT(); const isAr = useIsAr();
-  return <li className="space-y-1 rounded-lg border border-[#e3ccb866] p-2 text-xs">
-    <div className="flex flex-wrap items-center gap-2"><strong>{e.ref}</strong><span>{day(e.created_at, isAr)}</span><span>{e.row_count} {t('فاتورة', e.row_count === 1 ? 'bill' : 'bills')}</span>
-      <Pill text={`${t('التنسيق', 'Layout')} v${e.layout_version} · ${e.layout.file_type.toUpperCase()}`} />
-      <span className="ms-auto tabular-nums">{money(e.totals.total, isAr)}</span></div>
-    <div className="flex flex-wrap gap-1">{e.bills.map((b) => <Pill key={b.id} tone={b.posted ? 'good' : 'warn'} text={`${b.ref} · ${b.posted ? t('مرحّلة', 'posted') : t('بلا رقم', 'no number')}`} />)}</div>
-    <button type="button" className="app-secondary" onClick={() => void api.openFile(e.file_id)}><Download size={14} />{e.file_name ?? t('الملف', 'File')}</button>
-  </li>;
+type ImportRow={reference:string;accounting_number:string;posting_date:string};
+function ImportTask({open,onClose,onDone}:{open:boolean;onClose:()=>void;onDone:()=>Promise<unknown>}){
+ const api=useFinApi(),t=useT(),ar=useIsAr(),[file,setFile]=useState<File|null>(null),[rows,setRows]=useState<ImportRow[]|null>(null),[result,setResult]=useState<ImportResult|null>(null),[parsing,setParsing]=useState(false),[parseError,setParseError]=useState(''),[parseAttempt,setParseAttempt]=useState(0),uploaded=useRef<string|null>(null),parseTicket=useRef(0);
+ const allowed=()=>financeMay('finance.postings.record'),command=useFinanceReceipt<ImportResult>(allowed,async value=>{setResult(value);await onDone();});
+ const parse=async(source:File)=>{if(command.busy||command.uncertain||result)return;const ticket=++parseTicket.current;setFile(source);setRows(null);uploaded.current=null;setParsing(true);try{const next=await readPostingsFile(source);if(ticket!==parseTicket.current||!allowed())return;if(!next.length||next.length>2000)throw new UserFacingError(t('اختر ملفاً من 1 إلى 2000 صف.','Choose a file with 1 to 2000 rows.'));setRows(next);setParseError('');return true;}catch(error){if(ticket===parseTicket.current){setParseError(financeFailure(error,ar));setParseAttempt(value=>value+1);}return false;}finally{if(ticket===parseTicket.current)setParsing(false);}};
+ const save=async()=>{
+  if(!file||!rows?.length||result||parsing)return false;
+  const frozen=structuredClone(rows),source=file;
+  return command.run(async()=>{if(!uploaded.current){try{uploaded.current=await api.upload(source);}catch(error){throw new UserFacingError(financeFailure(error,ar));}}return api.importPostings(frozen,uploaded.current);},async()=>{
+   const current=await api.reconcile(),all=[...current.posted_not_paid.map(bill=>({bill,number:bill.accounting_number,closed:false})),...current.closed_period_postings.map(row=>({bill:row.bill,number:row.accounting_number,closed:true}))];
+   const matched=frozen.map((row,index)=>{const found=all.find(value=>(value.bill.ref.toUpperCase()===row.reference.trim().toUpperCase()||value.bill.id===row.reference)&&numberKey(value.number)===numberKey(row.accounting_number));return found?{row:index+1,reference:row.reference,bill_id:found.bill.id,result:'repeated' as const,in_closed_period:current.closed_period_postings.some(value=>value.bill.id===found.bill.id)}:null;});
+   if(matched.some(row=>!row))throw new UserFacingError(t('لم تتأكد نتيجة كل الصفوف. قد يكون بعضها سُجّل؛ راجع الفواتير قبل أي استيراد جديد. إعادة المحاولة تقرأ فقط.','Not every row is confirmed. Some may have been recorded; review the bills before another import. Retry only reads.'));
+   return {rows:matched as ImportResult['rows']};
+  });
+ };
+ const beginAnother=()=>{if(command.busy||command.uncertain||!allowed())return;setFile(null);setRows(null);setResult(null);uploaded.current=null;setParseError('');};
+ return <TaskPage open={open} title={t('استيراد أرقام النظام المحاسبي','Import accounting numbers')} onClose={()=>{parseTicket.current++;setParsing(false);onClose();}} closeBlocked={command.busy} primary={result?{label:t('استيراد ملف آخر','Import another file'),onClick:beginAnother}:{label:t('استيراد الأرقام','Import the numbers'),busy:command.busy,disabledReason:command.uncertain?t('تحقق من نتيجة المحاولة السابقة أولاً.','Check the previous result first.'):!allowed()?t('تحتاج صلاحية تسجيل الترحيل.','Posting permission is required.'):!rows?.length||parsing?t('اختر ملف الأرقام وانتظر قراءته.','Choose the numbers file and wait for it to be read.'):undefined,onClick:async()=>{await save();}}}><div className="fin-std__stack"><FinanceReceiptFailure command={command} retry={()=>financeRetry(save)}/>{parseError&&<FailureBanner message={parseError} attempt={parseAttempt} onClose={()=>setParseError('')} onRetry={async()=>{if(file){if(!await parse(file))throw new UserFacingError(t('تعذرت قراءة الملف؛ اختر ملفاً صحيحاً.','The file could not be read; choose a valid file.'));}else throw new UserFacingError(t('اختر ملفاً أولاً.','Choose a file first.'));}}/>}<p>{t('يحتاج الملف أعمدة: Reference (مرجع وصل FB-…)، ورقم الفاتورة في النظام المحاسبي، وتاريخ الترحيل. يُسجّل كل صف على حدة؛ تبقى الصفوف المرفوضة ظاهرة.','The file needs columns: Reference (the Wassel FB-… reference), the accounting number, and the posting date. Each row is recorded separately; refused rows remain visible.')}</p>{!result&&<FileAdder accept=".csv,.xlsx,.xls" multiple={false} label={t('ملف أرقام الترحيل','Posting numbers file')} hint="CSV · XLSX · XLS" disabledReason={command.busy||command.uncertain||parsing?t('انتظر اكتمال المحاولة الحالية.','Wait for the current attempt to finish.'):!allowed()?t('تحتاج صلاحية تسجيل الترحيل.','Posting permission is required.'):undefined} onAdd={files=>{if(files[0])void parse(files[0]);}}/>}{file&&<p><bdi>{file.name}</bdi></p>}{parsing&&<LoadingShapes variant="list"/>}{rows&&<DataList rows={rows.map((row,index)=>({...row,id:String(index+1)}))} columns={[{key:'reference',label:t('المرجع','Reference'),kind:'text',primary:true,phone:'title',value:row=>row.reference},{key:'number',label:t('رقم النظام المحاسبي','Accounting number'),kind:'text',phone:'fact',value:row=>row.accounting_number},{key:'date',label:t('تاريخ الترحيل','Posting date'),kind:'date',phone:'fact',value:row=>row.posting_date,render:row=>dayLine(row.posting_date,ar?'ar':'en')}]} total={rows.length}/>} {result&&<><p>{t('الصف المسجّل من قبل يحتفظ برقم الترحيل وتاريخه المحفوظين.','An already recorded row keeps its stored accounting number and posting date.')}</p><h2 className="fin-std__title">{t('نتيجة الاستيراد','Import result')}</h2><DataList rows={result.rows.map(row=>({...row,id:String(row.row)}))} columns={[{key:'ref',label:t('المرجع','Reference'),kind:'text',primary:true,phone:'title',value:row=>row.reference},{key:'row',label:t('صف','Row'),kind:'number',phone:'fact',value:row=>row.row},{key:'result',label:t('النتيجة','Result'),kind:'status',phone:'chip',value:row=>({label:row.result==='posted'?t('رُحّلت','Posted'):row.result==='repeated'?t('مسجّلة من قبل','Already recorded'):t('مرفوض','Refused'),tone:row.result==='refused'?'danger':'success'})},{key:'reason',label:t('التفاصيل','Details'),kind:'text',phone:'fact',value:row=>row.code?financeFailure(new Error(`${row.code}:`),ar):row.in_closed_period?t('فترة مقفلة','Closed period'):'—'}]}/></>}</div></TaskPage>;
 }
-
-export default function ExportsPage() {
-  const api = useFinApi(); const t = useT(); const isAr = useIsAr();
-  const cands = useFinLoad((a) => a.exportCandidates().catch((e) => { if (String(e?.message ?? '').startsWith('permission_required')) return null; throw e; }), []);
-  const rec = useFinLoad((a) => a.reconcile(), []);
-  const [chosen, setChosen] = useState<string[]>([]);
-  const [made, setMade] = useState<ExportBatch | null>(null);
-  const { busy, error, act } = useAct();
-  const reload = async () => { await cands.reload(); await rec.reload(); };
-  const toggle = (id: string) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
-  const run = () => act(async () => {
-    const prep = await api.prepareExport(chosen);
-    if (prep.existing) { setMade(prep.existing); return; }
-    const file = await exportFile(prep.rows ?? [], prep.layout!, riyadhToday());
-    const fileId = await api.upload(file);
-    setMade(await api.recordExport(chosen, prep.layout!.version, fileId, file.name));
-    setChosen([]);
-  }, reload);
-  const r = rec.data;
-  return <section className="space-y-4" aria-label={t('التصدير والمطابقة', 'Exports & reconcile')}>
-    <Heading eyebrow={t('المالية', 'FINANCE')} title={t('التصدير والمطابقة', 'Exports & reconcile')}
-      text={t('تُصدَّر الفواتير المعتمدة إلى النظام المحاسبي ملفاً بتنسيق الشركة، ويعود رقم كل فاتورة فيه؛ هذا الرقم وحده يجعل التكلفة مرحّلة.', 'Approved bills go to the accounting system as a file in the company\'s layout, and each bill\'s number there comes back; only that number makes a cost posted.')}
-      onReload={() => void reload()} loading={cands.loading || rec.loading} />
-    <Refusal text={cands.error || rec.error} />
-    {cands.data && <Section title={t('فواتير معتمدة للتصدير', 'Approved bills to export')}
-      actions={<span className="text-[11px] text-charcoal/60">{t('التنسيق', 'Layout')} v{cands.data.layout.version} · {cands.data.layout.file_type.toUpperCase()} · {cands.data.layout.date_format}</span>}>
-      {cands.data.bills.length === 0 ? <Empty text={t('لا فواتير معتمدة تنتظر التصدير.', 'No approved bills waiting to be exported.')} /> : <>
-        <ul className="grid gap-1 md:grid-cols-2">{cands.data.bills.map((b) => <li key={b.id}>
-          <label className="flex items-center gap-2 rounded-lg border border-[#e3ccb866] p-2 text-xs">
-            <input type="checkbox" checked={chosen.includes(b.id)} onChange={() => toggle(b.id)} />
-            <strong>{b.ref}</strong><span className="min-w-0 truncate">{nameOf(b.supplier, isAr)} · {b.bill_number}</span>
-            <span className="ms-auto tabular-nums">{money(b.amount?.total, isAr)}</span>
-          </label></li>)}</ul>
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className="app-secondary" onClick={() => setChosen(chosen.length === cands.data!.bills.length ? [] : cands.data!.bills.map((b) => b.id))}>
-            {chosen.length === cands.data.bills.length ? t('إلغاء الاختيار', 'Clear') : t('اختيار الكل', 'Choose all')}</button>
-          <button type="button" className="app-button" disabled={busy || chosen.length === 0 || !cands.data.can.run} onClick={() => void run()}><Upload size={14} />{t('إنشاء ملف التصدير', 'Make the export file')}</button>
-        </div>
-      </>}
-      {made && <Note>{t('الدفعة', 'Batch')} {made.ref}: {made.row_count} {t('فاتورة', made.row_count === 1 ? 'bill' : 'bills')} · {money(made.totals.total, isAr)}.
-        {' '}<button type="button" className="underline" onClick={() => void api.openFile(made.file_id)}>{t('تنزيل الملف', 'Download the file')}</button></Note>}
-      <Refusal text={error} />
-    </Section>}
-    {r && <div className="grid gap-3 lg:grid-cols-2">
-      <Section title={t('مصدّرة بلا رقم في النظام المحاسبي', 'Exported, no accounting number yet')}>
-        {r.can.post && <ImportForm onDone={reload} />}
-        {r.exported_not_posted.length === 0 ? <Empty text={t('لا شيء.', 'Nothing.')} /> : <ul className="space-y-2">{r.exported_not_posted.map((b) => <li key={b.id} className="space-y-1 rounded-lg border border-[#e3ccb866] p-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2"><strong>{b.ref}</strong><span>{nameOf(b.supplier, isAr)} · {b.bill_number}</span><Pill text={b.export} />
-            <span className={b.days > 7 ? 'text-red-700' : 'text-charcoal/60'}>{b.days} {t('يوم', 'days')}</span><span className="ms-auto tabular-nums">{money(b.amount?.total, isAr)}</span></div>
-          {r.can.post && <PostingForm bill={b} onDone={reload} />}
-        </li>)}</ul>}
-      </Section>
-      <Section title={t('معتمدة لم تُصدَّر', 'Approved, not exported')}>
-        {r.approved_not_exported.length === 0 ? <Empty text={t('لا شيء.', 'Nothing.')} /> : <ul className="space-y-2">{r.approved_not_exported.map((b) => <li key={b.id} className="space-y-1 rounded-lg border border-[#e3ccb866] p-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2"><strong>{b.ref}</strong><span>{nameOf(b.supplier, isAr)}</span><span className="ms-auto tabular-nums">{money(b.amount?.total, isAr)}</span></div>
-          {r.can.post && <PostingForm bill={b} onDone={reload} />}
-        </li>)}</ul>}
-      </Section>
-      <Section title={t('مرحّلة لم تُسدَّد', 'Posted, not paid')}>
-        {r.posted_not_paid.length === 0 ? <Empty text={t('لا شيء.', 'Nothing.')} /> : <ul className="space-y-1 text-xs">{r.posted_not_paid.map((b) => <li key={b.id} className="flex flex-wrap gap-2">
-          <strong>{b.ref}</strong><span>{nameOf(b.supplier, isAr)}</span><span>{b.accounting_number}</span><Pill text={word(BILL_STATUS, b.status, isAr)} />
-          <span className="ms-auto tabular-nums">{t('المتبقي', 'Outstanding')} {money(b.outstanding, isAr)}</span></li>)}</ul>}
-      </Section>
-      <Section title={t('تنبيهات المطابقة', 'Reconcile alerts')}>
-        <p className="text-xs">{t('مقفل حتى', 'Closed until')}: {r.closed_until ? day(r.closed_until, isAr) : t('لا فترة مقفلة', 'no closed period')}</p>
-        {r.closed_period_postings.length > 0 && <div className="space-y-1"><p className="text-xs font-semibold">{t('ترحيلات بتاريخ في فترة مقفلة (لا يُغيَّر التاريخ)', 'Postings dated in the closed period (the date is never moved)')}</p>
-          <ul className="space-y-0.5 text-xs">{r.closed_period_postings.map((p) => <li key={p.bill.id}>{p.bill.ref} · {p.accounting_number} · {day(p.posting_date, isAr)}</li>)}</ul></div>}
-        {r.payments_without_evidence.length > 0 && <div className="space-y-1"><p className="text-xs font-semibold">{t('مدفوعات بلا ملف إثبات', 'Payments without an evidence file')}</p>
-          <ul className="space-y-0.5 text-xs">{r.payments_without_evidence.map((p) => <li key={p.payment_id}>{p.bill.ref} · {p.reference} · {money(p.amount, isAr)}</li>)}</ul></div>}
-        {r.deliveries_not_billed.length > 0 && <div className="space-y-1"><p className="text-xs font-semibold">{t('استلامات بلا فاتورة', 'Deliveries with no bill')}</p>
-          <ul className="space-y-0.5 text-xs">{r.deliveries_not_billed.map((d) => <li key={d.handoff_id}>{d.order_number ?? d.order_id} · {day(d.opened_at, isAr)}</li>)}</ul></div>}
-        {r.closed_period_postings.length + r.payments_without_evidence.length + r.deliveries_not_billed.length === 0 && <Empty text={t('لا تنبيهات.', 'No alerts.')} />}
-      </Section>
-    </div>}
-    {cands.data && cands.data.exports.length > 0 && <Section title={t('دفعات التصدير', 'Export batches')}>
-      <ul className="grid gap-2 md:grid-cols-2">{cands.data.exports.map((e) => <BatchCard key={e.id} e={e} />)}</ul>
-    </Section>}
-    {!cands.data && !rec.data && !cands.error && !rec.error && <Loading />}
-  </section>;
+function BatchDetail({batch,onClose}:{batch:ExportBatch;onClose:()=>void}){
+ const api=useFinApi(),ar=useIsAr(),t=useT(),command=useFinanceCommand(()=>financeMay('finance.exports.run')||financeMay('finance.postings.record'));
+ const download=()=>command.run(()=>api.openFile(batch.file_id));
+ return <TaskPage title={batch.ref} onClose={onClose} primary={{label:t('تنزيل الملف','Download the file'),busy:command.busy,onClick:async()=>{await download();}}}><div className="fin-std__stack">{command.error&&<FailureBanner message={command.error} attempt={command.attempt} onClose={command.closeError} onRetry={()=>financeRetry(download)}/>}<Facts items={[[t('التاريخ','Date'),dayLine(batch.created_at,ar?'ar':'en')],[t('أعدّها','Prepared by'),personName(batch.created_by,ar)],[t('عدد الفواتير','Bills'),String(batch.row_count)],[t('التنسيق','Layout'),`${batch.layout_version} · ${batch.layout.file_type.toUpperCase()}`],[t('اسم الملف','File name'),<FinanceFileButton fileId={batch.file_id} name={batch.file_name??undefined}>{batch.file_name??t('عرض الملف','View file')}</FinanceFileButton>]]}/><AmountParts amount={batch.totals}/><DataList rows={batch.bills.map(row=>({...row}))} columns={[{key:'ref',label:t('الفاتورة','Bill'),kind:'text',primary:true,phone:'title',value:row=>row.ref},{key:'status',label:t('الحالة','Status'),kind:'status',phone:'chip',value:row=>({label:row.posted?t('مرحّلة','Posted'):t('بلا رقم','No number'),tone:row.posted?'success':'sand'})}]} getHref={row=>`/finance/bills?bill=${encodeURIComponent(row.id)}`}/></div></TaskPage>;
+}
+export default function ExportsPage(){const authority=useFinanceAuthorityKey();return <TaskPageBoundary><ExportsForActor key={authority}/></TaskPageBoundary>;}
+function ExportsForActor(){
+ const api=useFinApi(),ar=useIsAr(),t=useT(),phone=useNarrowScreen(),access=useAccessStore(state=>state.me),actor=useAppStore.getState(),pageAllowed=!!actor.authUid&&access?.user_id===actor.currentUserId&&workspacePageGrant(access,'finance_exports'),canExport=pageAllowed&&financeMay('finance.exports.run');
+ const cands=useFinanceRead(a=>a.exportCandidates(),'candidates',canExport),rec=useFinanceRead(a=>a.reconcile(),'reconcile',pageAllowed),[chosen,setChosen]=useState<string[]>([]),[made,setMade]=useState<ExportBatch|null>(null),[batch,setBatch]=useState<ExportBatch|null>(null),[confirm,setConfirm]=useState(false),[postingTasks,setPostingTasks]=useState<BillRow[]>([]),[activePosting,setActivePosting]=useState<string|null>(null),[importing,setImporting]=useState(false),[closedFlag,setClosedFlag]=useState(false),[layoutChanged,setLayoutChanged]=useState(false);
+ const prepared=useRef<{ids:string[];value:ExportPrepared;file:File|null;fileId:string|null}|null>(null),allowed=()=>canExport&&financeMay('finance.exports.run')&&!!cands.data?.can.run;
+ const refresh=async()=>{await Promise.all([cands.reload(),rec.reload()]);};
+ const command=useFinanceReceipt<ExportBatch>(allowed,async result=>{setMade(result);setChosen([]);setConfirm(false);prepared.current=null;setLayoutChanged(false);await refresh();});
+ const layoutRead=useFinanceCommand(allowed);
+ const reviewLayout=()=>layoutRead.run(()=>api.prepareExport([...chosen]),value=>{prepared.current={ids:[...chosen],value,file:null,fileId:null};setLayoutChanged(false);command.closeError();});
+ const save=async()=>{
+  if(!chosen.length||layoutChanged)return false;
+  const ids=[...chosen];
+  return command.run(async()=>{
+   try{if(!prepared.current){const value=await api.prepareExport(ids);prepared.current={ids,value,file:null,fileId:null};}if(prepared.current.value.existing)return prepared.current.value.existing;
+    if(!prepared.current.file)prepared.current.file=await exportFile(prepared.current.value.rows??[],prepared.current.value.layout!,riyadhDay());
+    if(!prepared.current.fileId)prepared.current.fileId=await api.upload(prepared.current.file);
+   }catch(error){throw new UserFacingError(financeFailure(error,ar));}
+   const intent=prepared.current;
+   try{return await api.recordExport(intent.ids,intent.value.layout!.version,intent.fileId!,intent.file!.name);}catch(error){if(refusalCode(error)==='layout_changed')setLayoutChanged(true);throw error;}
+  },async()=>{const result=await api.prepareExport(prepared.current?.ids??ids);if(!result.existing)throw new UserFacingError(t('لم تتأكد الدفعة بعد. الملف المرفوع ما زال محفوظاً؛ راجع سجل الدفعات. إعادة المحاولة تقرأ فقط.','The batch is not confirmed. The uploaded file is still saved; check the batch history. Retry only reads.'));return result.existing;});
+ };
+ const billColumns:DataColumn<BillRow&Record<string,unknown>>[]=[{key:'ref',label:t('المرجع','Reference'),kind:'text',primary:true,phone:'title',value:row=>row.ref},{key:'total',label:t('الإجمالي','Total'),kind:'money',phone:'number',value:row=>(toHalalas(row.amount.total)??0)/100,render:row=><bdi>{sar(row.amount.total,ar?'ar':'en')}</bdi>},{key:'supplier',label:t('المورد','Supplier'),kind:'text',phone:'fact',value:row=>nameOf(row.supplier,ar)},{key:'number',label:t('رقم فاتورة المورد','Supplier bill number'),kind:'text',phone:'fact',value:row=>row.bill_number},{key:'status',label:t('الحالة','Status'),kind:'status',phone:'chip',value:row=>({label:word(BILL_STATUS,row.status,ar),tone:BILL_TONE[row.status]})}];
+ const postAllowed=!!rec.data?.can.post&&financeMay('finance.postings.record'),r=rec.data;
+ const reconcileList=(rows:BillRow[],extra:DataColumn<BillRow&Record<string,unknown>>[]=[])=> <DataList rows={rows.map(row=>({...row}))} columns={[...billColumns,...extra]} getHref={row=>`/finance/bills?bill=${encodeURIComponent(row.id)}`} lateReason={row=>'days' in row&&Number(row.days)>7?`${row.days} ${t('يوم بلا رقم','days without a number')}`:undefined} rowActions={postAllowed?row=>[{key:'post',label:t('تسجيل الرقم','Record the number'),onClick:()=>{setPostingTasks(previous=>previous.some(bill=>bill.id===row.id)?previous:[...previous,row]);setActivePosting(row.id);},opensDialog:true}]:undefined} empty={{text:t('لا شيء ينتظر هنا.','Nothing is waiting here.')}}/>;
+ const newSelection=(ids:string[])=>{if(command.busy||command.uncertain)return;setChosen(ids);prepared.current=null;setLayoutChanged(false);};
+ const mainAction=cands.data?<Button fullWidth={phone} result={command.saved?'saved':undefined} busy={command.busy} disabledReason={!allowed()?t('تحتاج صلاحية التصدير وأن تكون المالية تعمل.','Export permission and Finance switched on are required.'):command.uncertain?t('تحقق من نتيجة المحاولة السابقة أولاً.','Check the previous result first.'):!chosen.length?t('اختر فاتورة واحدة على الأقل.','Choose at least one bill.'):undefined} onClick={()=>setConfirm(true)}>{t('إنشاء ملف التصدير','Make the export file')}</Button>:postAllowed?<Button fullWidth={phone} onClick={()=>setImporting(true)}>{t('استيراد ملف الأرقام','Import the numbers file')}</Button>:undefined;
+ return <section className="fin-std" aria-label={t('التصدير والمطابقة','Exports & reconcile')}><PageTop action={mainAction} phone={phone} title={t('التصدير والمطابقة','Exports & reconcile')} subtitle={t('تُصدَّر الفواتير المعتمدة إلى النظام المحاسبي بتنسيق الشركة، ويعود رقم كل فاتورة فيه؛ هذا الرقم وحده يجعل التكلفة مرحّلة.',"Approved bills go to the accounting system in the company's layout; its number makes each bill a posted cost.")}/>{!pageAllowed?<NoAccessState/>:<><div className="fin-std__row"><Button tone="quiet" busy={cands.loading||rec.loading} onClick={()=>{void refresh();}}>{t('تحديث','Refresh')}</Button>{postAllowed&&canExport&&<Button tone="secondary" onClick={()=>setImporting(true)}>{t('استيراد ملف الأرقام','Import the numbers file')}</Button>}</div><ReadState read={cands}/><ReadState read={rec}/><FinanceReceiptFailure command={command} retry={()=>financeRetry(layoutChanged?reviewLayout:save)}/>{closedFlag&&<p role="status" className="fin-std__note">{t('سُجّل التاريخ كما هو مع علامة الفترة المقفلة.','The date was recorded unchanged and flagged as in the closed period.')}</p>}
+ {cands.data&&<FinCard id="finance-export-candidates" title={t('فواتير معتمدة للتصدير','Approved bills to export')}><p className="fin-std__meta">{t('التنسيق','Layout')} {cands.data.layout.version} · {cands.data.layout.file_type.toUpperCase()} · <bdi>{cands.data.layout.date_format}</bdi></p><Button tone="secondary" disabled={command.busy||command.uncertain} onClick={()=>newSelection(chosen.length===cands.data!.bills.length?[]:cands.data!.bills.map(row=>row.id))}>{chosen.length===cands.data.bills.length?t('إلغاء الاختيار','Clear'):t('اختيار الكل','Choose all')}</Button><DataList rows={cands.data.bills.map(row=>({...row}))} columns={billColumns} getHref={row=>`/finance/bills?bill=${encodeURIComponent(row.id)}`} selectedKeys={chosen} selectionActions={command.busy||command.uncertain?[]:[{key:'export',label:t('تصدير الفواتير المحددة','Export selected bills'),onClick:()=>setConfirm(true),disabledReason:()=>allowed()?undefined:t('تحتاج صلاحية التصدير وأن تكون المالية تعمل.','Export permission and Finance switched on are required.')}]} onSelectionChange={command.busy||command.uncertain?undefined:newSelection} empty={{text:t('لا فواتير معتمدة تنتظر التصدير.','No approved bills waiting to be exported.')}}/>{made&&<div className="fin-std__row"><StatusChip tone="success">{made.ref}</StatusChip><span>{made.row_count} {t('فاتورة','bills')} · <bdi>{sar(made.totals.total,ar?'ar':'en')}</bdi></span><Button tone="secondary" onClick={()=>setBatch(made)}>{t('فتح الدفعة','Open batch')}</Button></div>}</FinCard>}
+ {r&&<><FinCard id="finance-export-unposted" title={t('مصدّرة بلا رقم في النظام المحاسبي','Exported, no accounting number yet')}>{reconcileList(r.exported_not_posted,[{key:'export',label:t('الدفعة','Batch'),kind:'text',phone:'fact',value:row=>String(row.export??'—')},{key:'days',label:t('الأيام بلا رقم','Days without a number'),kind:'number',phone:'fact',value:row=>Number(row.days)}])}</FinCard><FinCard id="finance-export-unexported" title={t('معتمدة لم تُصدَّر','Approved, not exported')}>{reconcileList(r.approved_not_exported)}</FinCard><FinCard title={t('مرحّلة لم تُسدَّد','Posted, not paid')}><DataList rows={r.posted_not_paid.map(row=>({...row}))} columns={[...billColumns.map(column=>column.key==='total'?{...column,phone:'fact' as const}:column.key==='number'?{...column,phone:false as const}:column),{key:'accounting',label:t('رقم النظام المحاسبي','Accounting number'),kind:'text',phone:'fact',value:row=>row.accounting_number},{key:'outstanding',label:t('المتبقي','Outstanding'),kind:'money',phone:'number',value:row=>(toHalalas(row.outstanding)??0)/100,render:row=><bdi>{sar(row.outstanding,ar?'ar':'en')}</bdi>}]} getHref={row=>`/finance/bills?bill=${encodeURIComponent(row.id)}`} empty={{text:t('لا شيء.','Nothing.')}}/></FinCard><FinCard title={t('تنبيهات المطابقة','Reconcile alerts')}><p>{t('مقفل حتى','Closed until')}: {r.closed_until?dayLine(r.closed_until,ar?'ar':'en'):t('لا فترة مقفلة','no closed period')}</p>{r.closed_period_postings.length>0&&<><h3 className="fin-std__subtitle">{t('ترحيلات بتاريخ في فترة مقفلة (لا يُغيَّر التاريخ)','Postings dated in the closed period (the date is never moved)')}</h3><DataList rows={r.closed_period_postings.map(row=>({...row,id:row.bill.id}))} columns={[{key:'ref',label:t('الفاتورة','Bill'),kind:'text',primary:true,phone:'title',value:row=>row.bill.ref},{key:'number',label:t('رقم النظام المحاسبي','Accounting number'),kind:'text',phone:'fact',value:row=>row.accounting_number},{key:'date',label:t('تاريخ الترحيل','Posting date'),kind:'date',phone:'fact',value:row=>row.posting_date,render:row=>dayLine(row.posting_date,ar?'ar':'en')}]}/></>}{r.payments_without_evidence.length>0&&<><h3 className="fin-std__subtitle">{t('مدفوعات بلا ملف إثبات','Payments without an evidence file')}</h3><DataList rows={r.payments_without_evidence.map(row=>({...row,id:row.payment_id}))} columns={[{key:'ref',label:t('الفاتورة','Bill'),kind:'text',primary:true,phone:'title',value:row=>row.bill.ref},{key:'amount',label:t('المبلغ','Amount'),kind:'money',phone:'number',value:row=>(toHalalas(row.amount)??0)/100,render:row=><bdi>{sar(row.amount,ar?'ar':'en')}</bdi>},{key:'reference',label:t('المرجع','Reference'),kind:'text',phone:'fact',value:row=>row.reference}]}/></>}{r.deliveries_not_billed.length>0&&<><h3 className="fin-std__subtitle">{t('استلامات بلا فاتورة','Deliveries with no bill')}</h3><DataList rows={r.deliveries_not_billed.map(row=>({...row,id:row.handoff_id}))} columns={[{key:'order',label:t('الأمر','Order'),kind:'text',primary:true,phone:'title',value:row=>row.order_number??row.order_id},{key:'at',label:t('التاريخ','Date'),kind:'date',phone:'fact',value:row=>row.opened_at,render:row=>dayLine(row.opened_at,ar?'ar':'en')}]}/></>}{!r.closed_period_postings.length&&!r.payments_without_evidence.length&&!r.deliveries_not_billed.length&&<EmptyState message={t('لا تنبيهات.','No alerts.')}/>}</FinCard></>}
+ {cands.data&&<FinCard title={t('دفعات التصدير','Export batches')}><DataList rows={cands.data.exports.map(row=>({...row}))} columns={[{key:'ref',label:t('الدفعة','Batch'),kind:'text',primary:true,phone:'title',value:row=>row.ref},{key:'amount',label:t('الإجمالي','Total'),kind:'money',phone:'number',value:row=>(toHalalas(row.totals.total)??0)/100,render:row=><bdi>{sar(row.totals.total,ar?'ar':'en')}</bdi>},{key:'count',label:t('الفواتير','Bills'),kind:'number',phone:'fact',value:row=>row.row_count},{key:'at',label:t('التاريخ','Date'),kind:'date',phone:'fact',value:row=>row.created_at,render:row=>dayLine(row.created_at,ar?'ar':'en')},{key:'layout',label:t('التنسيق','Layout'),kind:'text',phone:'fact',value:row=>`${row.layout_version} · ${row.layout.file_type.toUpperCase()}`}]} onOpen={row=>setBatch(row)} empty={{text:t('تظهر دفعات التصدير المحفوظة هنا.','Saved export batches appear here.')}}/></FinCard>}
+ {phone&&mainAction&&<><div aria-hidden style={{height:'calc(72px + var(--standard-phone-action-extra, 0px))'}}/><div className="standard-frame__bottom"><div className="standard-frame__phone-action">{mainAction}</div></div></>}
+ <Overlay open={confirm} title={t('إنشاء ملف التصدير','Make the export file')} onClose={()=>setConfirm(false)} closeBlocked={command.busy} primary={{label:t('إنشاء الملف وتسجيل الدفعة','Make file and record batch'),busy:command.busy,disabledReason:command.uncertain?t('تحقق من نتيجة المحاولة السابقة أولاً.','Check the previous result first.'):layoutChanged?t('راجع التنسيق الجديد أولاً.','Review the new layout first.'):undefined,onClick:async()=>{await save();}}} secondary={{label:t('تراجع','Back'),initialFocus:true,disabledReason:command.busy?t('انتظر اكتمال الإجراء.','Wait for the action to finish.'):undefined,onClick:()=>{if(!command.busy)setConfirm(false);}}}><div className="fin-std__stack"><FinanceReceiptFailure command={command} retry={()=>financeRetry(layoutChanged?reviewLayout:save)}/>{layoutRead.error&&<RevealedFailureBanner message={layoutRead.error} attempt={layoutRead.attempt} onClose={layoutRead.closeError} onRetry={()=>financeRetry(reviewLayout)}/>}<p>{t('يُنشأ ملف بالفواتير المحددة ويُحفظ ضمن دفعة. اختيار المجموعة نفسها يعيد الدفعة المسجلة؛ لا ينشئ أخرى.','A file of the selected bills is saved as a batch. The same bill set returns its recorded batch; it does not create another.')}</p><p>{t('المحدد','Selected')}: {chosen.length}</p>{layoutChanged&&<Button tone="secondary" busy={layoutRead.busy} onClick={async()=>{await reviewLayout();}}>{t('إعداد الملف من جديد بالتنسيق الحالي','Prepare again with the current layout')}</Button>}{prepared.current?.value.layout&&<Facts items={[[t('نسخة التنسيق','Layout version'),String(prepared.current.value.layout.version)],[t('نوع الملف','File type'),prepared.current.value.layout.file_type.toUpperCase()],[t('الأعمدة','Columns'),prepared.current.value.layout.columns.map(column=>column.header).join(' · ')]]}/>}</div></Overlay>
+ {postAllowed&&postingTasks.map(bill=><PostingTask key={bill.id} bill={bill} open={activePosting===bill.id} onClose={()=>setActivePosting(null)} onDone={async closed=>{setClosedFlag(closed);await refresh();}}/>)}{postAllowed&&<ImportTask open={importing} onClose={()=>setImporting(false)} onDone={refresh}/>} {batch&&<BatchDetail key={batch.id} batch={batch} onClose={()=>setBatch(null)}/>}</>}</section>;
 }

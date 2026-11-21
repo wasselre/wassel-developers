@@ -1,133 +1,77 @@
-/**
- * Finance → «المستفيدون»: the shared list of outside parties as payees (docs/shared-groundwork.md).
- * Finance owns bank details: holders of finance.payees.bank add an account, a second person verifies it
- * (four eyes), and a change is a new account with the old one retired. Others see IBANs masked. While
- * Procurement is switched off, Finance may add parties and edit their names and numbers.
- */
-import { useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, Plus, ShieldCheck } from 'lucide-react';
-import { ALSO_ON_PARTIES_WORDS, ibanForDisplay, partyName, partyRequestKey, PARTY_ACTION_WORDS, type Party, type PartyDetail } from '@/lib/parties/api';
-import { Empty, Field, FilePick, Heading, Loading, Note, Pill, ReasonForm, Refusal, Section, day, personName, useAct, useFinApi, useFinLoad, useIsAr, useT } from './parts';
-
-function AddParty({ onDone, onClose }: { onDone: (id: string) => Promise<void>; onClose: () => void }) {
-  const api = useFinApi(); const t = useT();
-  const [f, setF] = useState({ kind: 'company', name_ar: '', name_en: '', cr_number: '', vat_number: '', phone: '', email: '', city: '' });
-  const [key] = useState(() => partyRequestKey());
-  const { busy, error, act } = useAct();
-  const set = (k: keyof typeof f, v: string) => setF((x) => ({ ...x, [k]: v }));
-  return <form className="space-y-2 rounded-xl border border-[#e3ccb866] bg-cream/20 p-3" onSubmit={(e) => {
-    e.preventDefault();
-    const fields = Object.fromEntries(Object.entries(f).filter(([, v]) => v.trim() !== '')) as Record<string, string>;
-    void act(async () => { const p = await api.parties.save(null, null, fields as never, key); await onDone(p.id); });
-  }}>
-    <h4 className="text-sm font-semibold">{t('إضافة طرف خارجي', 'Add an outside party')}</h4>
-    <div className="grid gap-2 sm:grid-cols-2">
-      <Field label={t('النوع', 'Kind')}><select className="form-input w-full text-xs" value={f.kind} onChange={(e) => set('kind', e.target.value)}>
-        <option value="company">{t('شركة', 'Company')}</option><option value="person">{t('فرد', 'Person')}</option></select></Field>
-      <Field label={t('الاسم بالعربية', 'Name in Arabic')}><input className="form-input w-full text-xs" value={f.name_ar} onChange={(e) => set('name_ar', e.target.value)} /></Field>
-      <Field label={t('الاسم بالإنجليزية', 'Name in English')}><input className="form-input w-full text-xs" value={f.name_en} onChange={(e) => set('name_en', e.target.value)} /></Field>
-      <Field label={t('السجل التجاري (10 أرقام)', 'Commercial registration (10 digits)')}><input className="form-input w-full text-xs" dir="ltr" inputMode="numeric" value={f.cr_number} onChange={(e) => set('cr_number', e.target.value)} /></Field>
-      <Field label={t('الرقم الضريبي (15 رقماً)', 'VAT number (15 digits)')}><input className="form-input w-full text-xs" dir="ltr" inputMode="numeric" value={f.vat_number} onChange={(e) => set('vat_number', e.target.value)} /></Field>
-      <Field label={t('الجوال', 'Phone')}><input className="form-input w-full text-xs" dir="ltr" inputMode="tel" value={f.phone} onChange={(e) => set('phone', e.target.value)} /></Field>
-    </div>
-    <div className="flex flex-wrap gap-2"><button type="submit" className="app-button" disabled={busy}>{t('إضافة', 'Add')}</button>
-      <button type="button" className="app-secondary" onClick={onClose}>{t('إغلاق', 'Close')}</button></div>
-    <Refusal text={error} />
-  </form>;
+/** Shared outside parties and Finance-owned bank accounts; original party API and four-eyes rules stay authoritative. */
+import {useEffect,useRef,useState} from 'react';
+import {ALSO_ON_PARTIES_WORDS,asciiDigits,ibanForDisplay,partyName,partyRequestKey,PARTY_ACTION_WORDS,type BankAccount,type PartyDetail} from '@/lib/parties/api';
+import {normalizePhone} from '@/lib/phone';
+import {workspacePageGrant} from '@/lib/access/pages';
+import {scopeFor,useAccessStore} from '@/lib/access/useAccess';
+import {useAppStore} from '@/stores/appStore';
+import {Button} from '@/components/ui/standard/Button';
+import {DataList} from '@/components/ui/standard/DataList';
+import {StandardForm,PhoneField,TextField,useStandardForm} from '@/components/ui/standard/Field';
+import {PageTop} from '@/components/ui/standard/PageTop';
+import {StatusChip} from '@/components/ui/standard/Chips';
+import {SelectField} from '@/components/ui/standard/SelectField';
+import {TaskPage} from '@/components/ui/standard/TaskPage';
+import {TaskPageBoundary} from '@/components/ui/standard/TaskPageHost';
+import {Overlay} from '@/components/ui/standard/Overlay';
+import {FailureBanner,RevealedFailureBanner} from '@/components/ui/standard/FailureBanner';
+import {LoadingShapes,NoAccessState} from '@/components/ui/standard/States';
+import {UserFacingError} from '@/components/ui/standard/UserFacingError';
+import {useListState} from '@/components/ui/standard/useListState';
+import {useScopedDraft} from '@/components/ui/standard/useScopedDraft';
+import {useNarrowScreen} from '@/components/ui/standard/responsive';
+import {Facts,FileBox,FinCard,dayLine,useSettled} from './standardFinance';
+import {personName,useFinApi,useIsAr,useT} from './parts';
+import {financeMay,useFinanceAuthorityKey,useFinanceCommand,useFinanceRead} from './designForms';
+import {FinanceReceiptFailure,confirmedFinanceRefusal,financeRetry,useFinanceReceipt} from './receiptDesign';
+import {FinanceFileButton} from './FilePreview';
+import './standardFinance.css';
+const ibanKey=(value:string)=>asciiDigits(value).replace(/\s/g,'').toUpperCase();
+function canCreateParty(serverCan:boolean){const me=useAccessStore.getState().me,actor=useAppStore.getState();return !!serverCan&&!!actor.authUid&&me?.user_id===actor.currentUserId&&(financeMay('finance.payees.bank')||scopeFor(me,'procurement','procurement.suppliers.manage')!=='none');}
+function ReadState({read}:{read:ReturnType<typeof useFinanceRead<unknown>>}){return <>{read.loading&&!read.data&&<LoadingShapes variant="list"/>}{read.error&&<FailureBanner message={read.error} attempt={read.attempt} onClose={read.closeError} onRetry={read.retry}/>}</>;}
+type CreatedParty=Awaited<ReturnType<ReturnType<typeof useFinApi>['parties']['save']>>;
+interface PartyDraft{requestKey:string;kind:'company'|'person';name_ar:string;name_en:string;cr_number:string;vat_number:string;phone:string}
+const freshParty=():PartyDraft=>({requestKey:partyRequestKey(),kind:'company',name_ar:'',name_en:'',cr_number:'',vat_number:'',phone:''});
+function PartyCreator({open,serverCan,onClose,onDone}:{open:boolean;serverCan:boolean;onClose:()=>void;onDone:(party:CreatedParty)=>Promise<unknown>}){
+ const api=useFinApi(),t=useT(),form=useStandardForm(),[initial,setInitial]=useState(freshParty),allowed=()=>canCreateParty(serverCan),[value,set,clear,flush]=useScopedDraft('finance-party-create',initial,{ready:open,canEdit:allowed(),authorize:allowed,version:'party-create-1',serialize:value=>({requestKey:value.requestKey}),clean:raw=>{const source=raw as Partial<PartyDraft>;return {...initial,requestKey:typeof source?.requestKey==='string'&&source.requestKey.startsWith('party-')?source.requestKey:initial.requestKey,kind:source?.kind==='person'?'person':'company',...Object.fromEntries(['name_ar','name_en','cr_number','vat_number','phone'].map(key=>[key,typeof source?.[key as keyof PartyDraft]==='string'?source[key as keyof PartyDraft]:'']))} as PartyDraft;}});
+ const frozen=useRef<PartyDraft|null>(null),[uncertain,setUncertain]=useState(false),command=useFinanceCommand(allowed);
+ const save=async()=>{
+  if(!allowed()||!uncertain&&!form.check())return false;
+  const intent=structuredClone(frozen.current??value);flush();
+  return command.run(async()=>{
+   const {requestKey,...fields}=intent,nonempty=Object.fromEntries(Object.entries(fields).filter(([,value])=>value.trim()!==''));
+   try{return await api.parties.save(null,null,nonempty,requestKey);}catch(error){if(!confirmedFinanceRefusal(error)){frozen.current=intent;setUncertain(true);}throw error;}
+  },async result=>{frozen.current=null;setUncertain(false);const next=freshParty();clear(intent,next);setInitial(next);onClose();await onDone(result);});
+ };
+ const setField=(key:keyof PartyDraft,next:string)=>set(previous=>({...previous,[key]:next}));
+ return <TaskPage open={open} title={t('إضافة طرف خارجي','Add an outside party')} onClose={()=>{flush();onClose();}} closeBlocked={command.busy} secondary={{label:t('العودة للمستفيدين','Back to payees'),onClick:onClose}} primary={{label:t('إضافة الطرف','Add the party'),busy:command.busy,disabledReason:uncertain?t('تحقق من الطلب السابق عبر إعادة المحاولة أولاً.','Check the previous request with Retry first.'):!allowed()?t('يضيف الأطراف مديرو الموردين، أو المالية عندما تتوقف المشتريات.','Supplier managers add parties, or Finance while Procurement is off.'):undefined,onClick:async()=>{await save();}}}><StandardForm form={form} className="fin-std__form" onSubmit={()=>{void save();}}>{command.error&&<RevealedFailureBanner message={uncertain?t('لم يصل تأكيد الإضافة. إعادة المحاولة تتحقق من الطلب نفسه أو تكمله دون إنشاء طرف مكرر.','The addition was not confirmed. Retry checks or completes the same request without creating a duplicate party.'):command.error} attempt={command.attempt} onClose={command.closeError} onRetry={()=>financeRetry(save)}/>} {uncertain&&!command.error&&<Button tone="secondary" onClick={()=>financeRetry(save)}>{t('التحقق من الإضافة السابقة','Check the earlier addition')}</Button>}<SelectField label={t('النوع','Kind')} value={value.kind} options={[{value:'company',label:t('شركة','Company')},{value:'person',label:t('فرد','Person')}]} disabled={command.busy||uncertain} onChange={kind=>setField('kind',kind)}/><div className="fin-std__grid fin-std__grid--two"><TextField label={t('الاسم بالعربية','Name in Arabic')} value={value.name_ar} disabled={command.busy||uncertain} onChange={name=>setField('name_ar',name)} validate={raw=>raw.trim()||value.name_en.trim()?undefined:t('اكتب اسماً بالعربية أو الإنجليزية.','Enter an Arabic or English name.')}/><TextField label={t('الاسم بالإنجليزية','Name in English')} value={value.name_en} disabled={command.busy||uncertain} onChange={name=>setField('name_en',name)}/><TextField label={t('السجل التجاري (10 أرقام)','Commercial registration (10 digits)')} value={value.cr_number} disabled={command.busy||uncertain} dir="ltr" inputMode="numeric" onChange={number=>setField('cr_number',asciiDigits(number))} validate={raw=>!raw||/^\d{10}$/.test(raw)?undefined:t('اكتب 10 أرقام للسجل التجاري.','Enter 10 digits for the commercial registration.')}/><TextField label={t('الرقم الضريبي (15 رقماً)','VAT number (15 digits)')} value={value.vat_number} disabled={command.busy||uncertain} dir="ltr" inputMode="numeric" onChange={number=>setField('vat_number',asciiDigits(number))} validate={raw=>!raw||/^3\d{13}3$/.test(raw)?undefined:t('اكتب 15 رقماً تبدأ وتنتهي بـ3.','Enter 15 digits, starting and ending with 3.')}/></div><PhoneField label={t('الجوال أو هاتف العمل','Mobile or business phone')} value={value.phone} disabled={command.busy||uncertain} onChange={number=>setField('phone',normalizePhone(number)??number)} validate={raw=>!raw||/^\d{8,16}$/.test(asciiDigits(raw).replace(/\D/g,''))?undefined:t('اكتب من 8 إلى 16 رقماً للهاتف.','Enter 8 to 16 phone digits.')}/></StandardForm></TaskPage>;
 }
-
-function AddBank({ partyId, onDone, onClose }: { partyId: string; onDone: () => Promise<void>; onClose: () => void }) {
-  const api = useFinApi(); const t = useT();
-  const [f, setF] = useState({ bank_name: '', iban: '', account_name: '' });
-  const { busy, error, act } = useAct();
-  return <form className="space-y-2 rounded-lg bg-cream/30 p-2" onSubmit={(e) => { e.preventDefault(); void act(() => api.parties.addBank(partyId, { ...f, iban: f.iban.replace(/\s+/g, '').toUpperCase() }), onDone); }}>
-    <div className="grid gap-2 sm:grid-cols-3">
-      <Field label={t('البنك', 'Bank')}><input className="form-input w-full text-xs" value={f.bank_name} onChange={(e) => setF({ ...f, bank_name: e.target.value })} required /></Field>
-      <Field label={t('الآيبان', 'IBAN')} hint={t('SA ثم 22 رقماً، كما في كشف البنك', 'SA and 22 digits, as on the bank statement')}>
-        <input className="form-input w-full text-xs" dir="ltr" value={f.iban} onChange={(e) => setF({ ...f, iban: e.target.value })} required /></Field>
-      <Field label={t('اسم صاحب الحساب', 'Account name')}><input className="form-input w-full text-xs" value={f.account_name} onChange={(e) => setF({ ...f, account_name: e.target.value })} required /></Field>
-    </div>
-    <p className="text-[11px] text-charcoal/60">{t('يتحقق منه زميل غيرك قبل أي سداد.', 'A colleague other than you verifies it before any payment.')}</p>
-    <div className="flex flex-wrap gap-2"><button type="submit" className="app-button" disabled={busy}>{t('إضافة الحساب', 'Add the account')}</button>
-      <button type="button" className="app-secondary" onClick={onClose}>{t('إغلاق', 'Close')}</button></div>
-    <Refusal text={error} />
-  </form>;
+type BankReceipt=BankAccount&{repeated:boolean};
+type BankKind='add'|'verify'|'retire';
+function BankAction({party,bankId,kind,open,onClose,onDone}:{party:PartyDetail;bankId:string|null;kind:BankKind;open:boolean;onClose:()=>void;onDone:(result:BankReceipt,notice:string)=>Promise<unknown>}){
+ const api=useFinApi(),t=useT(),form=useStandardForm(),bank=party.bank.find(bank=>bank.id===bankId),[fields,setFields]=useState({bank_name:'',iban:'',account_name:''}),[reason,setReason]=useState(''),[evidence,setEvidence]=useState<string|null>(null),[evidenceName,setEvidenceName]=useState<string|null>(null),[uploading,setUploading]=useState(false),[acknowledged,setAcknowledged]=useState(false);
+ const allowed=()=>party.can.bank&&financeMay('finance.payees.bank')&&(kind==='add'||!!bank&&(kind==='verify'?bank.status==='pending'&&bank.entered_by?.id!==useAppStore.getState().currentUserId:bank.status!=='retired'));
+ const command=useFinanceReceipt<BankReceipt>(allowed,async result=>{if(kind!=='add')setAcknowledged(true);const sameIbanOldNames=kind==='add'&&(result.bank_name!==fields.bank_name.trim()||result.account_name!==fields.account_name.trim()),notice=sameIbanOldNames?t('هذا الآيبان مسجّل من قبل؛ احتُفظ باسم البنك وصاحب الحساب المحفوظين.','This IBAN is already recorded; its saved bank and account names were kept.'):kind==='add'?t('سُجّل الحساب البنكي.','The bank account was recorded.'):kind==='verify'?t('الحساب متحقق منه.','The account is verified.'):t('أُوقف الحساب مع سببه.','The account was retired with its reason.');if(kind==='add')setFields({bank_name:'',iban:'',account_name:''});setEvidence(null);setEvidenceName(null);onClose();await onDone(result,notice);});
+ const save=async()=>{
+  if(acknowledged||uploading||!form.check()||!allowed())return false;
+  const intent={fields:{...fields,iban:ibanKey(fields.iban)},reason:reason.trim(),evidence,bankId};
+  return command.run(()=>kind==='add'?api.parties.addBank(party.id,intent.fields):kind==='verify'?api.parties.verifyBank(intent.bankId!,intent.evidence):api.parties.retireBank(intent.bankId!,intent.reason),async()=>{const current=await api.parties.get(party.id),row=current.bank.find(bank=>kind==='add'?bank.status!=='retired'&&ibanKey(bank.iban)===intent.fields.iban:bank.id===intent.bankId&&bank.status===(kind==='verify'?'verified':'retired'));if(!row)throw new UserFacingError(t('لم تتأكد النتيجة بعد. راجع الحساب؛ إعادة المحاولة تقرأ فقط.','The result is still not confirmed. Check the account; retry only reads.'));return {...row,repeated:true};});
+ };
+ const blocked=command.busy||command.uncertain||acknowledged,label=kind==='add'?t('إضافة الحساب','Add the account'):kind==='verify'?t('تأكيد التحقق','Confirm verification'):t('إيقاف الحساب','Retire account');
+ return <Overlay open={open} title={label} onClose={onClose} closeBlocked={command.busy||uploading} primary={{label,busy:command.busy,tone:kind==='retire'?'danger':'main',disabledReason:acknowledged?t('سُجّلت النتيجة؛ حدّث قراءة الحساب.','The result was recorded; refresh the account.'):uploading?t('انتظر اكتمال رفع الإثبات.','Wait for the evidence upload to finish.'):command.uncertain?t('تحقق من نتيجة المحاولة السابقة أولاً.','Check the previous result first.'):!allowed()?bank?.entered_by?.id===useAppStore.getState().currentUserId?t('أدخلتَ هذا الحساب، فيتحقق منه زميل.','You entered this account, so a colleague verifies it.'):t('تحتاج صلاحية الحسابات البنكية وأن يبقى الإجراء متاحاً.','Bank-details permission and an available account action are required.'):undefined,onClick:async()=>{await save();}}} secondary={{label:t('تراجع','Back'),initialFocus:true,disabledReason:command.busy||uploading?t('انتظر اكتمال الحفظ أو رفع الإثبات.','Wait for saving or evidence upload to finish.'):undefined,onClick:()=>{if(!command.busy&&!uploading)onClose();}}}><StandardForm form={form} className="fin-std__form" onSubmit={()=>{void save();}}><FinanceReceiptFailure command={command} retry={()=>financeRetry(save)}/>{kind==='add'?<><p>{t('يتحقق منه زميل غيرك قبل أي سداد. تغيير بيانات الحساب يكون بحساب جديد ثم إيقاف القديم.','A colleague other than you verifies it before payment. Changed details use a new account, then the old one is retired.')}</p><TextField required label={t('البنك','Bank')} value={fields.bank_name} disabled={blocked} onChange={bank_name=>setFields(value=>({...value,bank_name}))}/><TextField required label={t('الآيبان','IBAN')} hint={t('SA ثم 22 رقماً، كما في كشف البنك','SA and 22 digits, as on the bank statement')} value={fields.iban} dir="ltr" disabled={blocked} onChange={iban=>setFields(value=>({...value,iban:asciiDigits(iban).toUpperCase()}))} validate={raw=>/^SA\d{22}$/.test(ibanKey(raw))?undefined:t('راجع الآيبان: SA ثم 22 رقماً.','Check the IBAN: SA and 22 digits.')}/><TextField required label={t('اسم صاحب الحساب','Account name')} value={fields.account_name} disabled={blocked} onChange={account_name=>setFields(value=>({...value,account_name}))}/></>:kind==='verify'?<><p>{t('يتحقق منه شخص غير من أدخله وغير من أضاف الطرف أو غيّر بياناته منذ آخر تحقق.','Verified by someone other than who entered it, and other than who added this party or changed its details since its accounts were last verified.')}</p><Facts items={[[t('البنك','Bank'),bank?.bank_name??'—'],[t('صاحب الحساب','Account name'),bank?.account_name??'—'],[t('الآيبان','IBAN'),<bdi>{ibanForDisplay(bank?.iban??'—')}</bdi>]]}/><FileBox label={t('إثبات التحقق (اختياري)','Verification evidence (optional)')} fileId={evidence} fileName={evidenceName} onChange={(id,name)=>{setEvidence(id);setEvidenceName(name??null);}} onBusy={setUploading} disabledReason={blocked||!allowed()?t('انتظر التحقق من النتيجة الحالية.','Wait for the current result to be confirmed.'):undefined}/></>:<><p>{t('لن يستخدم هذا الحساب في سداد جديد. يبقى الحساب وسبب إيقافه في السجل؛ لا يتغير حساب قديم إلى رقم جديد.','This account cannot be used for a new payment. It and its retirement reason stay in history; an old account is never changed to a new number.')}</p><TextField required label={t('سبب الإيقاف','Why it is retired')} value={reason} disabled={blocked} onChange={setReason}/></>}</StandardForm></Overlay>;
 }
-
-function PartyPage({ id, onBack }: { id: string; onBack: () => void }) {
-  const api = useFinApi(); const t = useT(); const isAr = useIsAr();
-  const { data: p, error, reload } = useFinLoad((a) => a.parties.get(id), [id]);
-  const [adding, setAdding] = useState(false);
-  const [verifying, setVerifying] = useState<string | null>(null);
-  const [evidence, setEvidence] = useState<string | null>(null);
-  const [retiring, setRetiring] = useState<string | null>(null);
-  const { busy, error: actError, act } = useAct();
-  const Back = isAr ? ArrowRight : ArrowLeft;
-  if (error) return <div className="space-y-2"><button type="button" className="app-secondary" onClick={onBack}><Back size={14} />{t('المستفيدون', 'Payees')}</button><Refusal text={error} /></div>;
-  if (!p) return <Loading />;
-  const detail = p as PartyDetail;
-  return <div className="space-y-3">
-    <div className="flex flex-wrap items-center gap-2"><button type="button" className="app-secondary" onClick={onBack}><Back size={14} />{t('المستفيدون', 'Payees')}</button>
-      <h3 className="text-base font-semibold">{partyName(detail, isAr)}</h3>{detail.status === 'archived' && <Pill text={t('مؤرشف', 'Archived')} />}</div>
-    <Section title={t('البيانات', 'Details')}>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-        <dt className="text-charcoal/60">{t('السجل التجاري', 'CR number')}</dt><dd><span dir="ltr">{detail.cr_number ?? '—'}</span></dd>
-        <dt className="text-charcoal/60">{t('الرقم الضريبي', 'VAT number')}</dt><dd><span dir="ltr">{detail.vat_number ?? '—'}</span></dd>
-        <dt className="text-charcoal/60">{t('الجوال', 'Phone')}</dt><dd><span dir="ltr">{detail.phone ?? '—'}</span></dd>
-      </dl>
-    </Section>
-    <Section title={t('الحسابات البنكية', 'Bank accounts')} actions={detail.can.bank && !adding && <button type="button" className="app-secondary" onClick={() => setAdding(true)}><Plus size={14} />{t('حساب', 'Account')}</button>}>
-      {adding && <AddBank partyId={detail.id} onClose={() => setAdding(false)} onDone={async () => { setAdding(false); await reload(); }} />}
-      {detail.bank.length === 0 ? <Empty text={t('لا حسابات.', 'No accounts.')} /> : <ul className="space-y-2">{detail.bank.map((b) => <li key={b.id} className="space-y-1 rounded-lg border border-[#e3ccb866] p-2 text-xs">
-        <div className="flex flex-wrap items-center gap-2"><strong>{b.bank_name}</strong><span>{b.account_name}</span><span>{ibanForDisplay(b.iban)}</span>
-          <Pill tone={b.status === 'verified' ? 'good' : b.status === 'pending' ? 'warn' : 'quiet'} text={b.status === 'verified' ? t('متحقق منه', 'Verified') : b.status === 'pending' ? t('بانتظار التحقق', 'Waiting for verification') : t('موقوف', 'Retired')} /></div>
-        <p className="text-charcoal/70">{t('أدخله', 'Entered by')} {personName(b.entered_by, isAr)} · {day(b.entered_at, isAr)}{b.verified_by ? ` · ${t('تحقق منه', 'verified by')} ${personName(b.verified_by, isAr)}` : ''}</p>
-        {b.retire_reason && <p className="text-charcoal/70">{b.retire_reason}</p>}
-        {b.also_on_parties?.length > 0 && <p className="text-amber-800">{ALSO_ON_PARTIES_WORDS[isAr ? 0 : 1]} ({b.also_on_parties.map((x) => partyName(x, isAr)).join('، ')})</p>}
-        {detail.can.bank && b.status === 'pending' && (verifying === b.id
-          ? <div className="flex flex-wrap items-end gap-2"><FilePick label={t('إثبات التحقق (اختياري)', 'Verification evidence (optional)')} fileId={evidence} onChange={(fid) => setEvidence(fid)} />
-              <button type="button" className="app-button" disabled={busy} onClick={() => void act(() => api.parties.verifyBank(b.id, evidence), async () => { setVerifying(null); setEvidence(null); await reload(); })}>
-                <ShieldCheck size={14} />{t('تأكيد التحقق', 'Confirm verification')}</button>
-              <button type="button" className="app-secondary" onClick={() => setVerifying(null)}>{t('إغلاق', 'Close')}</button></div>
-          : <div className="flex flex-wrap items-center gap-2"><button type="button" className="app-secondary" onClick={() => setVerifying(b.id)}><Check size={14} />{t('التحقق من الحساب', 'Verify the account')}</button>
-              <span className="text-[11px] text-charcoal/60">{t('يتحقق منه شخص غير من أدخله وغير من أضاف الطرف أو غيّر بياناته منذ آخر تحقق.', 'Verified by someone other than who entered it, and other than who added this party or changed its details since its accounts were last verified.')}</span></div>)}
-        {detail.can.bank && b.status !== 'retired' && (retiring === b.id
-          ? <ReasonForm label={t('سبب الإيقاف', 'Why it is retired')} action={t('إيقاف الحساب', 'Retire account')} onClose={() => setRetiring(null)}
-              onSubmit={async (r) => { await api.parties.retireBank(b.id, r); setRetiring(null); await reload(); }} />
-          : <button type="button" className="app-secondary" onClick={() => setRetiring(b.id)}>{t('إيقاف الحساب', 'Retire account')}</button>)}
-      </li>)}</ul>}
-      {!detail.can.bank && <p className="text-[11px] text-charcoal/60">{t('تظهر أرقام الحسابات مخفية؛ يراها ويحررها من لديه صلاحية الحسابات البنكية.', 'Account numbers show masked; holders of the bank-details permission see and change them.')}</p>}
-      <Refusal text={actError} />
-    </Section>
-    {detail.history && detail.history.length > 0 && <Section title={t('السجل', 'History')}>
-      <ul className="space-y-0.5 text-xs">{detail.history.map((h, i) => <li key={i}>{day(h.at, isAr)} · {PARTY_ACTION_WORDS[h.action]?.[isAr ? 0 : 1] ?? h.action} · {personName(h.by, isAr)}{h.reason ? ` · ${h.reason}` : ''}</li>)}</ul>
-    </Section>}
-  </div>;
+function PartyRecord({id,onBack,onNotice}:{id:string;onBack:()=>void;onNotice:(notice:string)=>void}){
+ const t=useT(),ar=useIsAr(),read=useFinanceRead(a=>a.parties.get(id),id),party=read.data,[selectedBank,setSelectedBank]=useState<string|null>(null),[actions,setActions]=useState<Array<{id:string;kind:BankKind;bankId:string|null}>>([]),[active,setActive]=useState<string|null>(null),[recordNotice,setRecordNotice]=useState(''),[bankSaved,setBankSaved]=useState(false);
+ useEffect(()=>{if(!bankSaved)return;const timer=setTimeout(()=>setBankSaved(false),2000);return()=>clearTimeout(timer);},[bankSaved]);
+ const openAction=(kind:BankKind,bankId:string|null=null)=>{const id=`${kind}:${bankId??'new'}`;setActions(previous=>previous.some(action=>action.id===id)?previous:[...previous,{id,kind,bankId}]);setActive(id);};
+ const bank=party?.bank.find(bank=>bank.id===selectedBank),mayBank=!!party?.can.bank&&financeMay('finance.payees.bank'),primary=mayBank?bank?.status==='pending'&&bank.entered_by?.id!==useAppStore.getState().currentUserId?{label:t('التحقق من الحساب','Verify the account'),onClick:()=>openAction('verify',bank.id)}:selectedBank?undefined:{label:t('إضافة حساب','Add an account'),result:bankSaved?'saved' as const:undefined,onClick:()=>openAction('add')}:undefined;
+ return <TaskPage title={party?partyName(party,ar):t('المستفيد','Payee')} onClose={onBack} secondary={{label:t('العودة للمستفيدين','Back to payees'),onClick:onBack}} primary={primary}><div className="fin-std__stack"><ReadState read={read}/>{recordNotice&&<p role="status" className="fin-std__note">{recordNotice}</p>}{party&&<><Facts items={[[t('السجل التجاري','CR number'),<bdi>{party.cr_number??'—'}</bdi>],[t('الرقم الضريبي','VAT number'),<bdi>{party.vat_number??'—'}</bdi>],[t('الجوال أو هاتف العمل','Mobile or business phone'),<bdi>{party.phone??'—'}</bdi>],[t('البريد','Email'),party.email??'—'],[t('المدينة','City'),party.city??'—'],party.status==='archived'&&[t('الحالة','Status'),t('مؤرشف','Archived')]]}/><FinCard title={t('الحسابات البنكية','Bank accounts')}>{bank?<><Button tone="quiet" onClick={()=>setSelectedBank(null)}>{t('العودة للحسابات','Back to accounts')}</Button><Facts items={[[t('البنك','Bank'),bank.bank_name],[t('صاحب الحساب','Account name'),bank.account_name],[t('الآيبان','IBAN'),<bdi>{ibanForDisplay(bank.iban)}</bdi>],[t('الحالة','Status'),<StatusChip tone={bank.status==='verified'?'success':bank.status==='pending'?'sand':'quiet'}>{bank.status==='verified'?t('متحقق منه','Verified'):bank.status==='pending'?t('بانتظار التحقق','Waiting for verification'):t('موقوف','Retired')}</StatusChip>],[t('أدخله','Entered by'),personName(bank.entered_by,ar)],[t('تاريخ الإدخال','Entered at'),dayLine(bank.entered_at,ar?'ar':'en')],bank.verified_by&&[t('تحقق منه','Verified by'),personName(bank.verified_by,ar)],bank.verified_at&&[t('تاريخ التحقق','Verified at'),dayLine(bank.verified_at,ar?'ar':'en')],bank.retire_reason&&[t('سبب الإيقاف','Why it is retired'),bank.retire_reason]]}/>{bank.also_on_parties?.length>0&&<p className="fin-std__note">{ALSO_ON_PARTIES_WORDS[ar?0:1]} ({bank.also_on_parties.map(value=>partyName(value,ar)).join(' · ')})</p>}{bank.evidence_file_id&&<FinanceFileButton tone="secondary" fileId={bank.evidence_file_id}>{t('فتح إثبات التحقق','Open verification evidence')}</FinanceFileButton>} {bank.status==='pending'&&mayBank&&bank.entered_by?.id===useAppStore.getState().currentUserId&&<Button tone="secondary" disabledReason={t('أدخلتَ هذا الحساب، فيتحقق منه زميل.','You entered this account, so a colleague verifies it.')}>{t('التحقق من الحساب','Verify the account')}</Button>}{mayBank&&bank.status!=='retired'&&<Button tone="secondary" onClick={()=>openAction('retire',bank.id)}>{t('إيقاف الحساب','Retire account')}</Button>}</>:<DataList rows={party.bank.map(bank=>({...bank}))} columns={[{key:'bank',label:t('البنك','Bank'),kind:'text',primary:true,phone:'title',value:bank=>bank.bank_name},{key:'account',label:t('صاحب الحساب','Account name'),kind:'text',phone:'fact',value:bank=>bank.account_name},{key:'iban',label:t('الآيبان','IBAN'),kind:'text',phone:'fact',value:bank=>ibanForDisplay(bank.iban)},{key:'status',label:t('الحالة','Status'),kind:'status',phone:'chip',value:bank=>({label:bank.status==='verified'?t('متحقق منه','Verified'):bank.status==='pending'?t('بانتظار التحقق','Waiting for verification'):t('موقوف','Retired'),tone:bank.status==='verified'?'success':bank.status==='pending'?'sand':'quiet'})}]} onOpen={bank=>setSelectedBank(bank.id)} empty={{text:t('تظهر الحسابات البنكية هنا عند إضافتها؛ يتحقق منها شخص آخر قبل السداد.','Bank accounts appear here when added; another person verifies them before payment.')}}/>}{!mayBank&&<p>{t('تظهر أرقام الحسابات مخفية؛ يراها ويحررها من لديه صلاحية الحسابات البنكية.','Account numbers show masked; holders of the bank-details permission see and change them.')}</p>}</FinCard>{!!party.history?.length&&<FinCard title={t('السجل','History')}><DataList rows={party.history.map((entry,index)=>({...entry,id:String(index)}))} columns={[{key:'action',label:t('ما حدث','What happened'),kind:'text',primary:true,phone:'title',value:entry=>PARTY_ACTION_WORDS[entry.action]?.[ar?0:1]??t('تغيّر سجل الطرف','The party record changed')},{key:'at',label:t('التاريخ','Date'),kind:'date',phone:'fact',value:entry=>entry.at,render:entry=>dayLine(entry.at,ar?'ar':'en')},{key:'by',label:t('بواسطة','By'),kind:'text',phone:'fact',value:entry=>personName(entry.by,ar)},{key:'reason',label:t('السبب','Reason'),kind:'text',phone:'fact',value:entry=>entry.reason??'—'}]}/></FinCard>}{actions.map(action=><BankAction key={action.id} party={party} kind={action.kind} bankId={action.bankId} open={active===action.id&&mayBank} onClose={()=>setActive(null)} onDone={async(_result,notice)=>{setRecordNotice(notice);setBankSaved(true);onNotice(notice);await read.reload();}}/>)}</>}</div></TaskPage>;
 }
-
-export default function PayeesPage() {
-  const t = useT(); const isAr = useIsAr();
-  const [search, setSearch] = useState('');
-  const [selected, setSelected] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
-  const { data, error, loading, reload } = useFinLoad((a) => a.parties.list(search.trim() || null, false, 200), [search]);
-  if (selected) return <PartyPage id={selected} onBack={() => { setSelected(null); void reload(); }} />;
-  return <section className="space-y-4" aria-label={t('المستفيدون', 'Payees')}>
-    <Heading eyebrow={t('المالية', 'FINANCE')} title={t('المستفيدون', 'Payees')}
-      text={t('قائمة الأطراف الخارجية المشتركة. المالية تملك الحسابات البنكية: يُدخلها شخص ويتحقق منها آخر.', 'The shared list of outside parties. Finance owns bank details: one person enters an account and another verifies it.')}
-      onReload={() => void reload()} loading={loading}>
-      {data?.can.create && <button type="button" className="app-button" onClick={() => setAdding(true)}><Plus size={14} />{t('طرف خارجي', 'Outside party')}</button>}
-    </Heading>
-    {adding && <AddParty onClose={() => setAdding(false)} onDone={async (id) => { setAdding(false); setSelected(id); }} />}
-    {data && !data.can.create && data.can.bank && <Note>{t('يُضاف الموردون من المشتريات ما دامت تعمل؛ تضيف المالية الأطراف حين تتوقف المشتريات.', 'Suppliers are added in Procurement while it runs; Finance adds parties when Procurement is switched off.')}</Note>}
-    <input className="form-input w-64 max-w-full text-xs" placeholder={t('بحث بالاسم أو السجل أو الرقم الضريبي', 'Search by name, CR or VAT number')} value={search} onChange={(e) => setSearch(e.target.value)} />
-    <Refusal text={error} />
-    {!data && !error && <Loading />}
-    {data && (data.parties.length === 0 ? <Empty text={t('لا أطراف.', 'No parties.')} /> : <ul className="grid gap-2 md:grid-cols-2">{data.parties.map((p: Party) => <li key={p.id}>
-      <button type="button" className="w-full space-y-1 rounded-xl border border-[#e3ccb866] bg-white p-3 text-start text-xs hover:border-[#6B4226]" onClick={() => setSelected(p.id)}>
-        <div className="flex flex-wrap items-center gap-2"><strong className="text-sm">{partyName(p, isAr)}</strong>
-          <Pill tone={p.has_verified_bank ? 'good' : 'warn'} text={p.has_verified_bank ? t('حساب متحقق منه', 'Verified account') : t('بلا حساب متحقق منه', 'No verified account')} /></div>
-        <p className="text-charcoal/70">{p.cr_number && <>{t('س.ت', 'CR')} <span dir="ltr">{p.cr_number}</span></>}{p.vat_number && <>{p.cr_number ? ' · ' : ''}{t('ضريبي', 'VAT')} <span dir="ltr">{p.vat_number}</span></>}</p>
-      </button></li>)}</ul>)}
-  </section>;
+export default function PayeesPage(){const authority=useFinanceAuthorityKey(['procurement']);return <TaskPageBoundary><PayeesForActor key={authority}/></TaskPageBoundary>;}
+function PayeesForActor(){
+ const t=useT(),ar=useIsAr(),phone=useNarrowScreen(),access=useAccessStore(state=>state.me),actor=useAppStore.getState(),canPage=!!actor.authUid&&access?.user_id===actor.currentUserId&&workspacePageGrant(access,'finance_payees'),state=useListState('finance-payees',{extras:['party','add']}),search=useSettled(state.search,300),read=useFinanceRead(api=>api.parties.list(search.trim()||null,false,200),search,canPage),[notice,setNotice]=useState(''),[saved,setSaved]=useState(false);
+ useEffect(()=>{if(!saved)return;const timer=setTimeout(()=>setSaved(false),2000);return()=>clearTimeout(timer);},[saved]);
+ const create=canCreateParty(!!read.data?.can.create),add=()=>state.setExtra('add','1'),primary=<Button fullWidth={phone} result={saved?'saved':undefined} disabledReason={create?undefined:t('يضيف الأطراف مديرو الموردين، أو المالية عندما تتوقف المشتريات.','Supplier managers add parties, or Finance while Procurement is off.')} onClick={add}>{t('طرف خارجي','Outside party')}</Button>;
+ return <section className="fin-std" aria-label={t('المستفيدون','Payees')}><PageTop phone={phone} title={t('المستفيدون','Payees')} count={read.data?.parties.length} action={canPage?primary:undefined} subtitle={t('قائمة الأطراف الخارجية المشتركة. يُدخل شخص الحساب البنكي ويتحقق منه آخر.','The shared list of outside parties. One person enters a bank account and another verifies it.')}/>{!canPage?<NoAccessState/>:<><Button tone="quiet" busy={read.loading} onClick={()=>{void read.reload();}}>{t('تحديث','Refresh')}</Button><ReadState read={read}/>{notice&&<p role="status" className="fin-std__note">{notice}</p>}{read.data&&!read.data.can.create&&read.data.can.bank&&<p className="fin-std__note">{t('يُضاف الموردون من المشتريات ما دامت تعمل؛ تضيف المالية الأطراف حين تتوقف المشتريات.','Suppliers are added in Procurement while it runs; Finance adds parties when Procurement is switched off.')}</p>}<TextField label={t('بحث بالاسم أو السجل أو الرقم الضريبي','Search by name, CR or VAT number')} value={state.search} onChange={state.setSearch}/>{read.data&&<DataList rows={read.data.parties.map(party=>({...party}))} columns={[{key:'name',label:t('المستفيد','Payee'),kind:'text',primary:true,phone:'title',value:party=>partyName(party,ar)},{key:'cr',label:t('السجل التجاري','CR number'),kind:'text',phone:'fact',value:party=>party.cr_number??'—'},{key:'vat',label:t('الرقم الضريبي','VAT number'),kind:'text',phone:'fact',value:party=>party.vat_number??'—'},{key:'status',label:t('الحساب البنكي','Bank account'),kind:'status',phone:'chip',value:party=>({label:party.has_verified_bank?t('حساب متحقق منه','Verified account'):t('بلا حساب متحقق منه','No verified account'),tone:party.has_verified_bank?'success':'sand'})}]} onOpen={party=>state.setExtra('party',party.id)} total={read.data.parties.length} resetKey={search} sort={state.sort} onSortChange={state.setSort} limit={state.limit} onLimitChange={state.setLimit} empty={{text:state.search?t('لا مستفيدين يطابقون البحث.','No payees match this search.'):t('تظهر الأطراف الخارجية هنا عند إضافتها من المشتريات أو المالية.','Outside parties appear here when added in Procurement or Finance.'),action:state.search?{label:t('مسح البحث','Clear search'),onClick:()=>state.setSearch('')}:undefined}}/>}{read.data?.parties.length===200&&<p>{t('يظهر أحدث 200 طرف؛ ابحث بالاسم أو السجل لتجد طرفاً آخر.','Showing 200 parties; search by name or registration to find another.')}</p>}
+ <PartyCreator open={state.extras.add==='1'&&create&&!state.extras.party} serverCan={!!read.data?.can.create} onClose={()=>state.setExtra('add','')} onDone={async party=>{setSaved(true);setNotice(party.repeated?t('فُتح الطرف المحفوظ من الإضافة السابقة؛ لم تُطبّق بيانات جديدة عليه.','The party saved by the earlier addition was opened; no new entries were applied to it.'):`${t('أُضيف الطرف','Party added')}: ${partyName(party,ar)}`);state.setExtra('party',party.id);await read.reload();}}/>{state.extras.party&&<PartyRecord key={state.extras.party} id={state.extras.party} onBack={()=>{const row=state.extras.party;state.setExtra('party','');requestAnimationFrame(()=>requestAnimationFrame(()=>document.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(row??'')}"]`)?.focus()));}} onNotice={setNotice}/>} {phone&&<><div aria-hidden style={{height:'calc(72px + var(--standard-phone-action-extra, 0px))'}}/><div className="standard-frame__bottom"><div className="standard-frame__phone-action">{primary}</div></div></>}</>}</section>;
 }

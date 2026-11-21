@@ -1,0 +1,55 @@
+.customer-standard {
+  font-family: var(--standard-font-family);
+  color: var(--color-charcoal);
+  font-size: var(--standard-text-18);
+  line-height: var(--standard-line-paragraph);
+}
+.customer-standard h1 { font-size: var(--standard-text-28); font-weight: var(--standard-weight-bold); line-height: var(--standard-line-interface); overflow-wrap: anywhere; }
+.customer-standard h2 { font-size: var(--standard-text-20); font-weight: var(--standard-weight-bold); line-height: var(--standard-line-interface); }
+.customer-standard p { overflow-wrap: anywhere; }
+.customer-standard .customer-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-12); }
+.customer-standard .customer-metadata { font-size: var(--standard-text-14); color: var(--color-charcoal); line-height: var(--standard-line-interface); }
+.customer-standard .customer-panel { width: 100%; min-width: 0; padding: var(--standard-space-24); border: 1px solid var(--color-sand); border-radius: var(--standard-radius-16); background: var(--standard-white); }
+@media (max-width: 767px) {
+  .customer-standard h1 { font-size: var(--standard-text-24); }
+  .customer-standard .customer-controls .standard-button { min-height: 48px; }
+}
+
+.customer-standard button, .customer-standard a[href] { min-height: var(--standard-tap-computer); }
+.customer-standard button:focus-visible, .customer-standard a[href]:focus-visible { outline: 2px solid var(--color-copper); outline-offset: 2px; }
+@media (max-width: 767px) { .customer-standard button, .customer-standard a[href] { min-height: var(--standard-tap-phone); } }
+
+.customer-modal-content { border: 0; padding: 0; margin: 0; min-width: 0; }
+.customer-modal-actions { display: flex; justify-content: end; flex-wrap: wrap; gap: var(--standard-space-12); }
+.customer-modal-content p { font-size: var(--standard-text-18); line-height: var(--standard-line-paragraph); }
+@media (max-width: 767px) {
+  .customer-modal-actions { flex-direction: column; }
+  .customer-modal-actions .standard-button, .customer-modal-actions .standard-button-wrap { width: 100%; }
+  .customer-modal-actions .standard-button { min-height: 48px; }
+}
+
+.customer-media-canvas { display: flex; align-items: center; justify-content: center; min-height: 240px; background: var(--color-charcoal); border-radius: var(--standard-radius-12); }
+.customer-media-canvas img, .customer-media-canvas video { display: block; width: auto; height: auto; max-width: 100%; max-height: 70vh; object-fit: contain; }
+
+@media (max-width: 767px) {
+  html:has(.customer-standard .standard-frame__phone-action) { scroll-padding-block-end: calc(88px + var(--standard-phone-action-extra, 0px) + env(safe-area-inset-bottom, 0px)); }
+  .customer-standard:has(.standard-frame__phone-action) :is(input, textarea, button, [tabindex]) { scroll-margin-block: var(--standard-space-16); }
+}
+.customer-standard label:has(input[type=file]:focus-visible) { outline: 2px solid var(--color-copper); outline-offset: 2px; }
+
+.customer-reservation-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--standard-space-8); padding: 0; list-style: none; font-size: var(--standard-text-14); line-height: var(--standard-line-interface); text-align: center; }
+@media (min-width: 768px) { .customer-reservation-steps { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+.customer-public-document { display: flex; flex-direction: column; width: 100%; min-width: 0; height: 70vh; min-height: 360px; overflow: hidden; }
+
+.customer-action { display: inline-flex; flex-direction: column; align-items: flex-start; gap: var(--standard-space-8); min-width: 0; max-width: 100%; }
+
+.customer-tile-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--standard-space-8); padding: var(--standard-space-8); }
+.customer-tile-actions .customer-action:has(.standard-failure-banner) { flex-basis: 100%; }
+.customer-tile-frame:focus-within { outline: 2px solid var(--color-copper); outline-offset: 2px; }
+
+.customer-share-metadata > .customer-controls { flex-shrink: 0; }
+@media (max-width: 767px) {
+  .customer-share-metadata { flex-direction: column; align-items: stretch; }
+  .customer-share-metadata > .customer-controls, .customer-share-metadata .standard-button-wrap, .customer-share-metadata .standard-button { width: 100%; }
+}

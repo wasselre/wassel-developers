@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useState, lazy, Suspense, type CSSProperties } from 'react';
+import { Button } from '@/components/ui/standard/Button';
+import { TextField } from '@/components/ui/standard/Field';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { LoadingShapes } from '@/components/ui/standard/States';
+import { serviceOn } from '@/lib/services';
+import { customerStandardStyle, useCustomerTheme, useCustomerFence, customerReadFailure, customerActionFailure } from '../public/CustomerStandard';
+import { useEffect, useMemo, useRef, useState, lazy, Suspense, type CSSProperties } from 'react';
 import { useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -7,7 +13,6 @@ import {
   Eye,
   Loader2,
   Lock,
-  Unlock,
   Sparkles,
 } from 'lucide-react';
 import { fetchSharedFile, fetchSharedFileDownload } from '@/lib/files/client';
@@ -15,7 +20,7 @@ import type { SharedFileResponse } from '@/types';
 import { useAppStore } from '@/stores/appStore';
 import { formatBytes, kindIcon, kindLabel } from '@/lib/files/format';
 import { companyLogoUrl, useCompanyProfile } from '@/lib/companyProfile/client';
-import { companyDisplayName, companyThemeVars, companyWebsiteLabel } from '@/lib/companyProfile/format';
+import { companyDisplayName, companyWebsiteLabel } from '@/lib/companyProfile/format';
 
 // In-app PDF viewer (pdf.js), lazy so its worker only loads when a shared PDF is
 // opened. Renders to canvas — scrolls the whole document on every device
@@ -48,19 +53,25 @@ function SharePdf({ url, isAr }: { url: string; isAr: boolean }) {
  * No AppLayout wrapper — the page paints its own full-bleed canvas with the
  * company's logo as a watermark, a hero header and a footer.
  */
-export default function PublicShareFilePage() {
-  const { token } = useParams<{ token: string }>();
+export interface PublicShareApi { view: typeof fetchSharedFile; download: typeof fetchSharedFileDownload }
+const liveApi: PublicShareApi = { view: fetchSharedFile, download: fetchSharedFileDownload };
+export default function PublicShareFilePage({ api = liveApi }: { api?: PublicShareApi } = {}) {
+  const { token = '' } = useParams<{ token: string }>();
+  return <ShareForToken key={token} token={token} api={api} />;
+}
+function ShareForToken({ token, api }: { token: string; api: PublicShareApi }) {
   const { t } = useTranslation();
   const isAr = useAppStore((s) => s.language === 'ar');
-  const company = useCompanyProfile();
-
-  type Phase = 'loading' | 'password' | 'ready' | 'not-found';
+  const company = useCompanyProfile(), current = useCustomerFence(token);
+  useCustomerTheme(company);
+  type Phase = 'loading' | 'password' | 'ready' | 'not-found' | 'error';
   const [phase, setPhase] = useState<Phase>('loading');
   const [data, setData] = useState<SharedFileResponse | null>(null);
   const [password, setPassword] = useState('');
   const [passwordError, setPasswordError] = useState<string | null>(null);
-  const [submittingPassword, setSubmittingPassword] = useState(false);
-
+  const [readError, setReadError] = useState<string | null>(null), [attempt, setAttempt] = useState(0);
+  const [submittingPassword, setSubmittingPassword] = useState(false), [downloading, setDownloading] = useState(false), [downloadAttempt, setDownloadAttempt] = useState(0);
+  const request = useRef(0), operation = useRef<'password' | 'download' | null>(null), unlockedPassword = useRef<string>();
   // Sync <html dir> to the user's language preference so the page is RTL-aware
   // even though it sits outside AppLayout.
   useEffect(() => {
@@ -68,62 +79,53 @@ export default function PublicShareFilePage() {
     document.documentElement.lang = isAr ? 'ar' : 'en';
   }, [isAr]);
 
-  useEffect(() => {
-    if (!token) return;
-    let cancelled = false;
-    setPhase('loading');
-    fetchSharedFile(token)
-      .then((res) => {
-        if (cancelled) return;
-        setData(res);
-        if (res.requires_password) {
-          setPhase('password');
-        } else {
-          setPhase('ready');
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setPhase('not-found');
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [token]);
-
-  const submitPassword = async () => {
-    if (!token) return;
-    setSubmittingPassword(true);
-    setPasswordError(null);
+  const load = async () => {
+    if (!token) { setPhase('not-found'); return true; }
+    const id = ++request.current;
+    if (!data) setPhase('loading');
     try {
-      const res = await fetchSharedFile(token, password);
-      if (res.requires_password) {
-        setPasswordError(t('files.share.password_wrong'));
-      } else {
-        setData(res);
-        setPhase('ready');
-      }
-    } catch (err) {
-      setPasswordError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSubmittingPassword(false);
+      if (!serviceOn('/api/share/view')) throw new Error('share_unavailable');
+      const response = await api.view(token);
+      if (!current() || request.current !== id) return false;
+      setData(response); setPhase(response.requires_password ? 'password' : 'ready'); setReadError(null); return true;
+    } catch (reason) {
+      if (!current() || request.current !== id) return false;
+      const message = reason instanceof Error ? reason.message : '';
+      if (/^(?:HTTP 404|share_not_found|invalid_token|expired_token|not_found)$/i.test(message)) { setData(null); setPhase('not-found'); setReadError(null); }
+      else { if (!data) setPhase('error'); setReadError(customerReadFailure(isAr)); setAttempt((value) => value + 1); }
+      return false;
     }
   };
-
-  const onDownload = async () => {
-    if (!token) return;
+  useEffect(() => { void load(); return () => { request.current += 1; unlockedPassword.current = undefined; }; }, [token]);
+  const submitPassword = async () => {
+    if (!current() || !token || !password || operation.current || phase !== 'password') return;
+    operation.current = 'password'; setSubmittingPassword(true); setPasswordError(null);
+    const submitted = password;
     try {
-      const { url } = await fetchSharedFileDownload(token, data?.requires_password ? password : undefined);
-      window.location.href = url;
-    } catch (err) {
-      setPasswordError(err instanceof Error ? err.message : String(err));
-    }
+      const response = await api.view(token, submitted);
+      if (!current()) return;
+      if (response.requires_password) setPasswordError(t('files.share.password_wrong'));
+      else { unlockedPassword.current = submitted; setData(response); setPhase('ready'); }
+    } catch { if (current()) setPasswordError(customerActionFailure(isAr)); }
+    finally { operation.current = null; if (current()) setSubmittingPassword(false); }
+  };
+  const onDownload = async () => {
+    if (!current() || !token || !data?.allow_download || operation.current) return false;
+    operation.current = 'download'; setDownloading(true); setPasswordError(null);
+    try {
+      // The unlocked response no longer requires a password; retain its accepted password in memory for download.
+      if (!serviceOn('/api/share/download')) throw new Error('download_unavailable');
+      const { url } = await api.download(token, unlockedPassword.current);
+      if (current()) { window.location.href = url; return true; } return false;
+    } catch { if (current()) { setPasswordError(customerActionFailure(isAr)); setDownloadAttempt((value) => value + 1); } return false; }
+    finally { operation.current = null; if (current()) setDownloading(false); }
   };
 
   return (
     <div
-      className="min-h-screen relative overflow-hidden"
+      className="customer-standard min-h-screen relative overflow-hidden"
       style={{
-        ...companyThemeVars(company),
+        ...customerStandardStyle(company),
         background: 'radial-gradient(ellipse at top, #FFFFFF 0%, #F9FAFB 60%, #F3F4F6 100%)',
       } as CSSProperties}
     >
@@ -134,7 +136,8 @@ export default function PublicShareFilePage() {
         <BrandHeader />
 
         <main className="flex-1 flex items-center justify-center px-4 py-6">
-          {phase === 'loading' && <LoadingState />}
+          {phase === 'loading' && <><h1 className="standard-visually-hidden">{t('files.actions.preview')}</h1><LoadingState /></>}
+          {readError && <div className="customer-panel max-w-md">{!data && <h1>{t('files.actions.preview')}</h1>}<FailureBanner placement="in-place" message={readError} attempt={attempt} onRetry={async () => { if (!await load()) throw new Error('share_read_refused'); }} /></div>}
           {phase === 'not-found' && <NotFoundState />}
           {phase === 'password' && (
             <PasswordGate
@@ -146,7 +149,7 @@ export default function PublicShareFilePage() {
             />
           )}
           {phase === 'ready' && data && data.url && (
-            <ReadyState data={data} onDownload={onDownload} isAr={isAr} />
+            <ReadyState data={data} onDownload={onDownload} isAr={isAr} downloading={downloading} error={passwordError} attempt={downloadAttempt} />
           )}
         </main>
 
@@ -228,14 +231,7 @@ function WatermarkSignature() {
   );
 }
 
-function LoadingState() {
-  return (
-    <div className="flex flex-col items-center gap-3 animate-pulse">
-      <Loader2 size={32} className="animate-spin text-copper" />
-      <div className="text-chocolate/50 text-sm">…</div>
-    </div>
-  );
-}
+function LoadingState() { return <LoadingShapes variant="cards" />; }
 
 function NotFoundState() {
   const { t } = useTranslation();
@@ -270,36 +266,20 @@ function PasswordGate({ password, error, submitting, onChange, onSubmit }: PWPro
         {t('files.share.password_required')}
       </h1>
       <p className="text-charcoal/60 text-sm mb-6">{t('files.share.password_locked')}</p>
-      <input
-        type="password"
-        autoFocus
-        value={password}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && password.length > 0) onSubmit();
-        }}
-        placeholder="•••••••••"
-        className="w-full text-center tracking-[0.4em] px-4 py-3 rounded-2xl border-2 border-sand/40 bg-cream/40 focus:outline-hidden focus:ring-4 focus:ring-copper/20 focus:border-copper/50 text-charcoal text-lg mb-4"
-      />
-      {error && <div className="text-sm text-red-600 mb-3">{error}</div>}
-      <button
-        onClick={onSubmit}
-        disabled={submitting || password.length === 0}
-        className="inline-flex items-center justify-center gap-2 w-full px-5 py-3 rounded-2xl bg-copper text-white hover:bg-terracotta disabled:opacity-50 font-bold transition-colors shadow-lg shadow-copper/20"
-      >
-        {submitting ? <Loader2 size={16} className="animate-spin" /> : <Unlock size={16} />}
-        {t('files.share.unlock')}
-      </button>
+      <form onSubmit={(event) => { event.preventDefault(); onSubmit(); }} className="grid gap-4">
+        <TextField label={t('files.share.password_required')} type="password" inputRef={(node) => { if (node && !submitting) node.focus(); }} autoComplete="current-password" value={password} disabled={submitting} error={error ?? undefined} onChange={onChange} />
+        <div className="customer-controls"><Button type="submit" fullWidth busy={submitting} disabled={submitting || password.length === 0}>{t('files.share.unlock')}</Button></div>
+      </form>
     </div>
   );
 }
 
 interface ReadyProps {
   data: SharedFileResponse;
-  onDownload: () => void;
-  isAr: boolean;
+  onDownload: () => Promise<boolean>;
+  isAr: boolean; downloading: boolean; error: string | null; attempt: number;
 }
-function ReadyState({ data, onDownload, isAr }: ReadyProps) {
+function ReadyState({ data, onDownload, isAr, downloading, error, attempt }: ReadyProps) {
   const { t } = useTranslation();
   const Icon = useMemo(() => kindIcon[data.kind ?? 'other'], [data.kind]);
   const sizeText = data.size_bytes !== undefined ? formatBytes(data.size_bytes, isAr) : '';
@@ -307,20 +287,21 @@ function ReadyState({ data, onDownload, isAr }: ReadyProps) {
 
   return (
     <div className="w-full max-w-5xl">
+      {error && <FailureBanner placement="in-place" message={error} attempt={attempt} onRetry={async () => { if (!await onDownload()) throw new Error(customerActionFailure(isAr)); }} />}
       {/* File header card */}
       <div className="bg-white rounded-3xl shadow-2xl shadow-chocolate/10 border border-sand/30 overflow-hidden">
         {/* Metadata strip */}
-        <div className="flex items-center justify-between gap-4 px-6 py-5 border-b border-sand/30 bg-linear-to-r from-cream/40 to-transparent">
+        <div className="customer-share-metadata flex items-center justify-between gap-4 px-6 py-5 border-b border-sand/30 bg-linear-to-r from-cream/40 to-transparent">
           <div className="flex items-center gap-4 min-w-0">
             <div className="w-12 h-12 rounded-2xl bg-copper/10 flex items-center justify-center shrink-0">
               <Icon size={24} className="text-copper" />
             </div>
             <div className="min-w-0">
-              <h2
-                className="text-lg font-bold text-chocolate truncate"
+              <h1
+                className="font-bold text-chocolate break-words"
               >
                 {data.original_name}
-              </h2>
+              </h1>
               <div className="flex items-center gap-2 text-xs text-charcoal/50 mt-1">
                 <span className="px-2 py-0.5 rounded-md bg-charcoal/5 font-bold">{kindText}</span>
                 <span>•</span>
@@ -329,13 +310,7 @@ function ReadyState({ data, onDownload, isAr }: ReadyProps) {
             </div>
           </div>
           {data.allow_download && (
-            <button
-              onClick={onDownload}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-copper text-white hover:bg-terracotta font-bold text-sm transition-colors shadow-md shadow-copper/20 shrink-0"
-            >
-              <Download size={16} />
-              {t('files.actions.download')}
-            </button>
+            <div className="customer-controls"><Button onClick={onDownload} busy={downloading} disabled={downloading} icon={<Download size={20} />}>{t('files.actions.download')}</Button></div>
           )}
         </div>
 

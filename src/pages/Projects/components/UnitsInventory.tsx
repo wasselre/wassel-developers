@@ -1,8 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, Download, FileText, GitCompare, ListPlus, Loader2, Search, X } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { TaskPage } from '@/components/ui/standard/TaskPage';
+import CommercialPanel, { type CommercialEditorRequest } from '@/pages/ProjectsInventory/CommercialPanel';
+import { useListState } from '@/components/ui/standard/useListState';
+import { InventorySelect } from '@/pages/ProjectsInventory/InventoryControls';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Download, FileText, ListPlus, Loader2, X } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
-import Button from '@/components/ui/Button';
-import Badge from '@/components/ui/Badge';
+import { InventoryLegacyButton as Button } from '@/pages/ProjectsInventory/InventoryControls';
+import { DataList } from '@/components/ui/standard/DataList';
+import { StatusChip } from '@/components/ui/standard/Chips';
+import { TextField } from '@/components/ui/standard/Field';
+import { number } from '@/components/ui/standard/format';
 import DualRangeSlider from '@/components/ui/DualRangeSlider';
 import { normalizeForSearch } from '@/lib/recordSearch';
 import { modelByName, fieldByCandidates, resolveProjectView, type OptionView, type ProjectView } from '@/lib/projects/projectView';
@@ -64,9 +72,20 @@ const stripSeparators = (s: string) => s.replace(/[\s\-_/.]/g, '');
 /** They land a moment after the first paint (lazyModels.PAINT_DEFERRED_MODEL_NAMES). */
 const CLIENT_OPTIONS_MODELS = ['client_property_options'];
 
-const SAR = (n: number | null, isAr: boolean) => (n === null ? (isAr ? 'غير متوفر' : 'N/A') : `${n.toLocaleString(isAr ? 'ar-SA' : 'en-US')} ${isAr ? 'ر.س' : 'SAR'}`);
 
-export default function UnitsInventory({ projectId, projectName, isAr, project, chatPdf, clientId, initialSelectedIds, onSelectionChange, initialStatus = '', initialUnitId, onOpenUnit }: UnitsInventoryProps) {
+
+export default function UnitsInventory(props: UnitsInventoryProps) {
+  const actor = useAppStore((state) => `${state.currentUserId}:${state.authUid ?? ''}`);
+  return <UnitsForScope key={`${actor}:${props.projectId ?? props.project?.id ?? 'all'}:${props.clientId ?? 'none'}`} {...props} />;
+}
+function UnitsForScope({ projectId, projectName, isAr, project, chatPdf, clientId, initialSelectedIds, onSelectionChange, initialStatus = '', initialUnitId, onOpenUnit }: UnitsInventoryProps) {
+  const listRoot = useRef<HTMLDivElement>(null), route = useLocation(), navigate = useNavigate();
+  const editorParams = new URLSearchParams(route.search), editorScope = `${projectId ?? project?.id ?? 'all'}:${clientId ?? 'none'}`;
+  const editorHere = editorParams.get('inventory-editor-owner') === editorScope;
+  const editorUnitId = editorHere ? editorParams.get('inventory-editor-unit') : null;
+  const editorKind = editorParams.get('inventory-editor-kind'), editorDraft = editorParams.get('inventory-editor-draft');
+  const previousEditor = useRef<string | null>(editorUnitId);
+
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
   const addToast = useAppStore((s) => s.addToast);
@@ -92,17 +111,22 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
     [models, records, scopedUnits, projectId, isAr, translationVersion],
   );
 
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState(initialStatus);
-  const [type, setType] = useState('');
-  const [floor, setFloor] = useState('');
-  const [bedMin, setBedMin] = useState('');
-  const [bedMax, setBedMax] = useState('');
-  const [priceMin, setPriceMin] = useState('');
-  const [priceMax, setPriceMax] = useState('');
-  const [areaMin, setAreaMin] = useState('');
-  const [areaMax, setAreaMax] = useState('');
-  const [sortKey, setSortKey] = useState<UnitSortKey>('cheapest');
+  const listState = useListState(`inventory-units-${projectId ?? project?.id ?? 'all'}-${clientId ?? 'none'}`, {
+    pageSize: 25, filters: initialStatus ? [initialStatus] : [], extras: ['type', 'floor', 'bedMin', 'bedMax', 'priceMin', 'priceMax', 'areaMin', 'areaMax', 'order'],
+  });
+  const search = listState.search, setSearch = listState.setSearch, status = listState.filters[0] ?? '';
+  const setStatus = (value: string) => listState.setFilters(value ? [value] : []);
+  const type = listState.extras.type ?? '', setType = (value: string) => listState.setExtra('type', value);
+  const floor = listState.extras.floor ?? '', setFloor = (value: string) => listState.setExtra('floor', value);
+  const bedMin = Number.isFinite(Number(listState.extras.bedMin)) && Number(listState.extras.bedMin) >= 0 ? listState.extras.bedMin ?? '' : '', setBedMin = (value: string) => listState.setExtra('bedMin', value);
+  const bedMax = Number.isFinite(Number(listState.extras.bedMax)) && Number(listState.extras.bedMax) >= 0 ? listState.extras.bedMax ?? '' : '', setBedMax = (value: string) => listState.setExtra('bedMax', value);
+  const priceMin = Number.isFinite(Number(listState.extras.priceMin)) && Number(listState.extras.priceMin) >= 0 ? listState.extras.priceMin ?? '' : '', setPriceMin = (value: string) => listState.setExtra('priceMin', value);
+  const priceMax = Number.isFinite(Number(listState.extras.priceMax)) && Number(listState.extras.priceMax) >= 0 ? listState.extras.priceMax ?? '' : '', setPriceMax = (value: string) => listState.setExtra('priceMax', value);
+  const areaMin = Number.isFinite(Number(listState.extras.areaMin)) && Number(listState.extras.areaMin) >= 0 ? listState.extras.areaMin ?? '' : '', setAreaMin = (value: string) => listState.setExtra('areaMin', value);
+  const areaMax = Number.isFinite(Number(listState.extras.areaMax)) && Number(listState.extras.areaMax) >= 0 ? listState.extras.areaMax ?? '' : '', setAreaMax = (value: string) => listState.setExtra('areaMax', value);
+  const sortKey = (['cheapest', 'largest', 'best_per_m2', 'newest'].includes(listState.extras.order ?? '') ? listState.extras.order : 'cheapest') as UnitSortKey;
+  const setSortKey = (value: UnitSortKey) => { listState.setExtra('order', value); listState.setSort(undefined); };
+  const tableSort = listState.sort && ['price', 'area'].includes(listState.sort.key) ? listState.sort : undefined;
   const [selected, setSelected] = useState<Set<string>>(() => new Set(initialSelectedIds ?? []));
   useEffect(() => {
     onSelectionChange?.([...selected]);
@@ -115,6 +139,11 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
   // so a status change that no longer matches the active filter doesn't yank
   // the drawer shut) keeps the drawer live.
   const [drawerUnitId, setDrawerUnitId] = useState<string | null>(initialUnitId ?? null);
+  useEffect(() => {
+    const previous = previousEditor.current; previousEditor.current = editorUnitId;
+    if (previous && !editorUnitId && allUnits.some((unit) => unit.id === previous)) setDrawerUnitId(previous);
+  }, [editorUnitId, allUnits]);
+
   // Editing a unit from its drawer (P0 audit: the workspace had no way to edit one); projects.edit opens it.
   const canEditUnits = useHas('inventory', 'projects.edit');
   const [editUnitId, setEditUnitId] = useState<string | null>(null);
@@ -359,14 +388,6 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
     }
   };
 
-  const toggle = (id: string) => {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id); else next.add(id);
-      return next;
-    });
-  };
-
   if (!unitsModel) return <p className="text-sm text-charcoal/50">{isAr ? 'نموذج الوحدات غير موجود.' : 'Units model not found.'}</p>;
 
   // `.form-input` is `width:100%` (correct inside a form grid), so in this
@@ -378,64 +399,66 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
   const selectCls = (on: boolean) =>
     `form-input w-auto! py-1! px-2! text-xs ${on ? 'border-copper! bg-copper/5 font-bold text-copper' : ''}`;
 
+  const closeCommercialEditor = () => {
+    const query = new URLSearchParams(listState.query);
+    for (const key of ['inventory-editor-owner', 'inventory-editor-unit', 'inventory-editor-kind', 'inventory-editor-draft']) query.delete(key);
+    navigate({ pathname: route.pathname, search: query.toString(), hash: route.hash }, { replace: true, state: route.state });
+    setDrawerUnitId(editorUnitId && allUnits.some((unit) => unit.id === editorUnitId) ? editorUnitId : null);
+  };
+  const openCommercialEditor = (request: CommercialEditorRequest) => {
+    if (!drawerUnit) return;
+    const query = new URLSearchParams(listState.query);
+    query.set('inventory-editor-owner', editorScope); query.set('inventory-editor-unit', drawerUnit.id);
+    query.set('inventory-editor-kind', request.kind); query.set('inventory-editor-draft', request.draftId);
+    setDrawerUnitId(null);
+    navigate({ pathname: route.pathname, search: query.toString(), hash: route.hash }, { state: route.state });
+  };
+  if (editorUnitId) {
+    const unit = allUnits.find((row) => row.id === editorUnitId);
+    return unit && (editorKind === 'offer' || editorKind === 'reservation') && editorDraft
+      ? <CommercialPanel unit={unit.raw} isAr={isAr} editor={{ kind: editorKind, draftId: editorDraft }} onCloseEditor={closeCommercialEditor} />
+      : <TaskPage title={isAr ? 'مسودة الحجز' : 'Reservation draft'} onClose={closeCommercialEditor}><p role="alert">{isAr ? 'هذه الوحدة أو المسودة غير متاحة في هذا العرض.' : 'This unit or draft is unavailable in this view.'}</p></TaskPage>;
+  }
   return (
-    <div className="space-y-3">
+    <div ref={listRoot} className="space-y-3">
       {/* Toolbar — search + the filter pills on one wrapping row. */}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[190px] flex-1">
-          <Search size={14} className="pointer-events-none absolute inset-s-2.5 top-1/2 -translate-y-1/2 text-charcoal/40" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={isAr ? 'بحث برقم الوحدة أو المبنى أو النوع…' : 'Search unit number, building or type…'}
-            className="form-input w-full py-1! ps-8 pe-7 text-xs"
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => setSearch('')}
-              className="absolute inset-e-2 top-1/2 -translate-y-1/2 text-charcoal/40 hover:text-charcoal"
-              aria-label={isAr ? 'مسح البحث' : 'Clear search'}
-            >
-              <X size={13} />
-            </button>
-          )}
-        </div>
-
-        <select className={selectCls(!!status)} value={status} onChange={(e) => setStatus(e.target.value)} title={isAr ? 'الحالة' : 'Status'}>
+        <TextField label={isAr ? 'بحث الوحدات' : 'Search units'} type="search" value={search} onChange={setSearch} />
+        <InventorySelect className={selectCls(!!status)} value={status} onChange={(e) => setStatus(e.target.value)} title={isAr ? 'الحالة' : 'Status'}>
           <option value="">{isAr ? 'كل الحالات' : 'All statuses'}</option>
           <option value="open">{isAr ? 'متاحة للبيع' : 'Open for sale'}</option>
           {STATUS_OPTIONS
             .filter((o) => optionCounts.status.has(o.value) || o.value === status)
             .map((o) => <option key={o.value} value={o.value}>{isAr ? o.label_ar : o.label_en} ({optionCounts.status.get(o.value) ?? 0})</option>)}
-        </select>
-        <select className={selectCls(!!type)} value={type} onChange={(e) => setType(e.target.value)} title={isAr ? 'النوع' : 'Type'}>
+        </InventorySelect>
+        <InventorySelect className={selectCls(!!type)} value={type} onChange={(e) => setType(e.target.value)} title={isAr ? 'النوع' : 'Type'}>
           <option value="">{isAr ? 'كل الأنواع' : 'All types'}</option>
           {(typeField?.options ?? [])
             .filter((o) => optionCounts.type.has(o.value) || o.value === type)
             .map((o) => <option key={o.id} value={o.value}>{isAr ? o.label_ar : o.label_en} ({optionCounts.type.get(o.value) ?? 0})</option>)}
-        </select>
-        <select className={selectCls(!!floor)} value={floor} onChange={(e) => setFloor(e.target.value)} title={isAr ? 'الطابق' : 'Floor'}>
+        </InventorySelect>
+        <InventorySelect className={selectCls(!!floor)} value={floor} onChange={(e) => setFloor(e.target.value)} title={isAr ? 'الطابق' : 'Floor'}>
           <option value="">{isAr ? 'كل الطوابق' : 'All floors'}</option>
           {floorOptions
             .filter((o) => optionCounts.floor.has(o.value) || o.value === floor)
             .map((o) => <option key={o.id} value={o.value}>{isAr ? o.label_ar : o.label_en} ({optionCounts.floor.get(o.value) ?? 0})</option>)}
-        </select>
-        <select className={selectCls(false)} value={sortKey} onChange={(e) => setSortKey(e.target.value as UnitSortKey)} title={isAr ? 'الترتيب' : 'Sort'}>
+        </InventorySelect>
+        <InventorySelect className={selectCls(false)} value={tableSort ? "table" : sortKey} onChange={(e) => { if (e.target.value !== "table") setSortKey(e.target.value as UnitSortKey); }} title={isAr ? 'الترتيب' : 'Sort'}>
+          {tableSort && <option value="table">{`${tableSort.key === 'price' ? isAr ? 'السعر' : 'Price' : isAr ? 'المساحة' : 'Area'} · ${tableSort.direction === 'ascending' ? isAr ? 'تصاعدي' : 'Ascending' : isAr ? 'تنازلي' : 'Descending'}`}</option>}
           <option value="cheapest">{isAr ? 'الأرخص' : 'Cheapest'}</option>
           <option value="largest">{isAr ? 'الأكبر مساحة' : 'Largest'}</option>
           <option value="best_per_m2">{isAr ? 'أفضل سعر متر' : 'Best price/m²'}</option>
           <option value="newest">{isAr ? 'الأحدث' : 'Newest'}</option>
-        </select>
+        </InventorySelect>
 
         {activeFilterCount > 0 && (
-          <button
+          <Button
             type="button"
-            onClick={clearFilters}
+            onClick={clearFilters} variant="ghost"
             className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-terracotta hover:bg-terracotta/10"
           >
             <X size={13} /> {isAr ? `مسح (${activeFilterCount})` : `Clear (${activeFilterCount})`}
-          </button>
+          </Button>
         )}
 
         {/* Units table PDF — send to the client (in a chat) or download. The PDF
@@ -532,100 +555,38 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
       )}
 
       {/* Selection action bar */}
-      {selected.size > 0 && (
-        <div className="flex items-center gap-2 bg-copper/10 rounded-lg px-3 py-2">
-          <span className="text-sm text-charcoal/70">{isAr ? `${selected.size} محددة` : `${selected.size} selected`}</span>
-          <Button variant="secondary" className="text-sm py-1!" onClick={() => setCompareOpen(true)} disabled={selected.size < 2}>
-            <GitCompare size={14} className="inline -mt-0.5 me-1" /> {isAr ? 'مقارنة' : 'Compare'}
-          </Button>
-          <button onClick={() => setSelected(new Set())} className="text-charcoal/40 hover:text-charcoal ms-auto" aria-label="clear"><X size={16} /></button>
-        </div>
-      )}
-
       {/* Table */}
       {filtered.length === 0 ? (
         <div className="card p-10 text-center text-charcoal/40">
           <p>{isAr ? 'لا توجد وحدات مطابقة.' : 'No matching units.'}</p>
           {activeFilterCount > 0 && allUnits.length > 0 && (
-            <button type="button" onClick={clearFilters} className="mt-2 text-xs font-bold text-copper hover:underline">
+            <Button type="button" variant="ghost" onClick={clearFilters} className="mt-2 text-xs font-bold text-copper hover:underline">
               {isAr ? `مسح الفلاتر وعرض ${allUnits.length} وحدة` : `Clear filters — show all ${allUnits.length} units`}
-            </button>
+            </Button>
           )}
         </div>
       ) : (
-        <div className="card overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-charcoal/40 text-xs border-b border-sand/50">
-                <th className="p-2 w-8"></th>
-                <th className="p-2 text-start">{isAr ? 'المشروع' : 'Project'}</th>
-                <th className="p-2 text-start">{isAr ? 'المبنى' : 'Building'}</th>
-                <th className="p-2 text-start">{isAr ? 'رقم الوحدة' : 'Unit number'}</th>
-                <th className="p-2 text-start">{isAr ? 'النوع' : 'Type'}</th>
-                <th className="p-2 text-end">{isAr ? 'المساحة' : 'Area'}</th>
-                <th className="p-2 text-start">{isAr ? 'الطابق' : 'Floor'}</th>
-                <th className="p-2 text-end">{isAr ? 'سعر القائمة' : 'List price'}</th>
-                <th className="p-2 text-start">{isAr ? 'الحالة' : 'Status'}</th>
-                {clientId && <th className="p-2 text-center">{isAr ? 'خيارات العميل' : 'Client options'}</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((u) => (
-                <tr key={u.id} className="border-b border-sand/30 hover:bg-cream/50 cursor-pointer" onClick={() => onOpenUnit ? onOpenUnit(u) : setDrawerUnitId(u.id)}>
-                  <td className="p-2" onClick={(e) => e.stopPropagation()}>
-                    <input type="checkbox" checked={selected.has(u.id)} onChange={() => toggle(u.id)} className="rounded-sm border-sand text-copper focus:ring-copper/30" />
-                  </td>
-                  <td className="p-2 font-medium text-charcoal">{projectViews.get(u.projectId ?? '')?.name ?? '—'}</td>
-                  <td className="p-2 text-charcoal/60">{u.building ?? '—'}</td>
-                  <td className="p-2 font-medium text-charcoal">{u.unitNumber ?? u.code ?? '—'}</td>
-                  <td className="p-2 text-charcoal/70">{u.type ? (isAr ? u.type.label_ar : u.type.label_en) : '—'}</td>
-                  <td className="p-2 text-end text-charcoal/70">{u.area !== null ? `${u.area} m²` : '—'}</td>
-                  <td className="p-2 text-charcoal/70">{u.floor ? (isAr ? u.floor.label_ar : u.floor.label_en) : '—'}</td>
-                  <td className="p-2 text-end font-medium text-charcoal">{SAR(u.totalPrice, isAr)}</td>
-                  <td className="p-2">{u.status && <Badge label={isAr ? u.status.label_ar : u.status.label_en} color={u.status.color ?? undefined} />}</td>
-                  {clientId && (
-                    <td className="p-2 text-center whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                      {(() => {
-                        const st = optionsPending ? undefined : savedUnitStatus.get(u.id);
-                        const busy = savingUnitId === u.id || optionsPending;
-                        if (st === 'eliminated') {
-                          return (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-bold text-red-700">
-                              {isAr ? 'مستبعدة' : 'Eliminated'}
-                            </span>
-                          );
-                        }
-                        if (st) {
-                          return (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-green-200 bg-green-50 px-2 py-0.5 text-[11px] font-bold text-green-700">
-                              <Check size={12} /> {isAr ? 'ضمن الخيارات' : 'In options'}
-                            </span>
-                          );
-                        }
-                        return (
-                          <button
-                            type="button"
-                            onClick={() => void handleSaveUnit(u)}
-                            disabled={busy}
-                            className="inline-flex items-center gap-1 rounded-lg border border-copper/30 bg-copper/5 px-2 py-1 text-[11px] font-bold text-copper transition hover:bg-copper/10 disabled:opacity-60"
-                            title={isAr ? 'حفظ الوحدة (ومشروعها) ضمن خيارات العميل' : 'Save this unit (and its project) to the client’s options'}
-                          >
-                            {busy ? <Loader2 size={12} className="animate-spin" /> : <ListPlus size={12} />}
-                            {isAr ? 'حفظ' : 'Save'}
-                          </button>
-                        );
-                      })()}
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataList rows={filtered.map((unit) => ({ id: unit.id, unit }))} total={filtered.length} limit={listState.limit} onLimitChange={listState.setLimit} sort={tableSort ?? { key: "external-order", direction: "ascending" }} onSortChange={listState.setSort}
+          selectedKeys={[...selected]} onSelectionChange={(keys) => setSelected(new Set(keys))}
+          resetKey={JSON.stringify([search, status, type, floor, bedMin, bedMax, priceMin, priceMax, areaMin, areaMax, sortKey])}
+          selectionActions={[{ key: 'compare', label: isAr ? 'مقارنة' : 'Compare', disabledReason: (rows) => rows.length < 2 ? isAr ? 'اختر وحدتين على الأقل للمقارنة.' : 'Select at least two units to compare.' : undefined, onClick: (rows) => { if (rows.length >= 2) setCompareOpen(true); } }]}
+          onOpen={({ unit }) => onOpenUnit ? onOpenUnit(unit) : setDrawerUnitId(unit.id)} columns={[
+            { key: 'unit', label: isAr ? 'رقم الوحدة' : 'Unit number', kind: 'text', primary: true, phone: 'title', value: ({ unit }) => unit.unitNumber ?? unit.code ?? '—' },
+            { key: 'project', label: isAr ? 'المشروع' : 'Project', kind: 'text', phone: 'fact', value: ({ unit }) => projectViews.get(unit.projectId ?? '')?.name ?? '—' },
+            { key: 'building', label: isAr ? 'المبنى' : 'Building', kind: 'text', value: ({ unit }) => unit.building ?? '—' },
+            { key: 'type', label: isAr ? 'النوع' : 'Type', kind: 'text', phone: 'fact', value: ({ unit }) => unit.type ? isAr ? unit.type.label_ar : unit.type.label_en : '—' },
+            { key: 'area', label: isAr ? 'المساحة' : 'Area', kind: 'number', phone: 'fact', value: ({ unit }) => unit.area, render: ({ unit }) => unit.area === null ? '—' : `${number(unit.area)} m²` },
+            { key: 'floor', label: isAr ? 'الطابق' : 'Floor', kind: 'text', value: ({ unit }) => unit.floor ? isAr ? unit.floor.label_ar : unit.floor.label_en : '—' },
+            { key: 'price', label: isAr ? 'سعر القائمة' : 'List price', kind: 'money', phone: 'number', value: ({ unit }) => unit.totalPrice },
+            { key: 'status', label: clientId ? isAr ? 'الحالة وخيارات العميل' : 'Status and client options' : isAr ? 'الحالة' : 'Status', kind: 'status', phone: 'chip', value: ({ unit }) => ({ label: unit.status ? isAr ? unit.status.label_ar : unit.status.label_en : '—' }),
+              render: ({ unit }) => <span className="inventory-control-actions">{unit.status && <StatusChip tone={unit.status.value === 'sold' ? 'quiet' : 'sand'}>{isAr ? unit.status.label_ar : unit.status.label_en}</StatusChip>}{clientId && savedUnitStatus.get(unit.id) && <StatusChip tone={savedUnitStatus.get(unit.id) === 'eliminated' ? 'quiet' : 'success'}>{savedUnitStatus.get(unit.id) === 'eliminated' ? isAr ? 'مستبعدة' : 'Eliminated' : isAr ? 'ضمن الخيارات' : 'In options'}</StatusChip>}</span> },
+          ]} rowActions={({ unit }) => !clientId || (!optionsPending && savedUnitStatus.get(unit.id)) ? [] : [{ key: 'save', label: isAr ? 'حفظ الوحدة ضمن خيارات العميل' : 'Save unit to client options', text: isAr ? 'حفظ' : 'Save', icon: <ListPlus size={20} />, busy: savingUnitId === unit.id || optionsPending,
+            disabledReason: optionsPending ? isAr ? 'جارٍ تحميل خيارات العميل.' : 'Loading client options.' : undefined, onClick: () => { void handleSaveUnit(unit); } }]} />
       )}
       <div className="text-xs text-charcoal/40">{isAr ? `${filtered.length} من ${allUnits.length} وحدة` : `${filtered.length} of ${allUnits.length} units`}</div>
 
       <UnitDrawer
+        onCommercialEdit={openCommercialEditor}
         unit={drawerUnit}
         projectName={drawerUnit ? projectViews.get(drawerUnit.projectId ?? '')?.name : projectName}
         isAr={isAr}
@@ -644,12 +605,20 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
                   : 'idle'
         }
         onEdit={canEditUnits && drawerUnit && unitsModel?.id ? () => { setEditUnitId(drawerUnit.id); setDrawerUnitId(null); } : undefined}
-        onClose={() => setDrawerUnitId(null)}
+        onClose={() => {
+          const id = drawerUnitId; setDrawerUnitId(null);
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            const opener = [...(listRoot.current?.querySelectorAll<HTMLElement>('[data-row-key]') ?? [])].find((node) => node.dataset.rowKey === id);
+            opener?.focus({ preventScroll: true });
+          }));
+        }}
       />
       {editUnitId && unitsModel?.id && (
         <RecordFormModal modelId={unitsModel?.id} recordId={editUnitId} onClose={() => { setDrawerUnitId(editUnitId); setEditUnitId(null); }} />
       )}
-      <UnitCompareModal open={compareOpen} onClose={() => setCompareOpen(false)} units={selectedUnits} projectName={projectName} isAr={isAr} />
+      <UnitCompareModal open={compareOpen} onClose={() => {
+        setCompareOpen(false); requestAnimationFrame(() => requestAnimationFrame(() => listRoot.current?.querySelector<HTMLElement>('[data-selection-action="compare"]')?.focus({ preventScroll: true })));
+      }} units={selectedUnits} projectName={projectName} isAr={isAr} />
 
       {/* Send/Download the units table PDF (chat context). Mounted only while
           open so its cached-blob state resets per open. */}

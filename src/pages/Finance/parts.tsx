@@ -1,3 +1,4 @@
+import {UserFacingError} from '@/components/ui/standard/UserFacingError';
 /**
  * Small pieces every Finance screen shares: loading and refusal lines, a hook that loads one database
  * call and keeps its refusal in the person's words, an action runner, amounts on both parts, state
@@ -5,6 +6,7 @@
  */
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, FileUp, Loader2, Paperclip, RefreshCw } from 'lucide-react';
+import { financeAuthoritySnapshot, financeReadFailure, useFinanceAuthorityKey } from './designForms';
 import { useAppStore } from '@/stores/appStore';
 import { useFrameDrawsTitle } from '@/components/layout/WorkspaceFrame';
 import { Button } from '@/components/ui/standard/Button';
@@ -28,19 +30,22 @@ export function useFinApi(): FinApi {
 }
 
 /** Loads one call and reloads on demand; `error` is the refusal in the person's words. */
-export function useFinLoad<T>(fn: (api: FinApi) => Promise<T>, deps: unknown[]): { data: T | null; error: string; loading: boolean; reload: () => Promise<void> } {
-  const api = useFinApi();
-  const isAr = useIsAr();
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const reload = useCallback(async () => {
-    setLoading(true);
-    try { setData(await fn(api)); setError(''); } catch (e) { setError(finError(e, isAr)); } finally { setLoading(false); }
-  }, [api, isAr, ...deps]);
-  useEffect(() => { void reload(); }, [reload]);
-  return { data, error, loading, reload };
+export function useFinLoad<T>(fn:(api:FinApi)=>Promise<T>,deps:unknown[]):{data:T|null;error:string;loading:boolean;reload:()=>Promise<void>;retry:()=>Promise<void>}{
+ const api=useFinApi(),ar=useIsAr(),authority=useFinanceAuthorityKey(),scope=JSON.stringify([authority,...deps]);
+ const [state,setState]=useState<{scope:string;data:T|null;error:string;loading:boolean}>(()=>({scope,data:null,error:'',loading:true}));
+ const latest=useRef({scope,fn,authority}),ticket=useRef(0),mounted=useRef(true);latest.current={scope,fn,authority};
+ useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;ticket.current++;};},[]);
+ const load=useCallback(async()=>{
+  if(!mounted.current)return false;
+  const start=latest.current,request=++ticket.current,current=()=>mounted.current&&request===ticket.current&&latest.current.scope===start.scope&&financeAuthoritySnapshot()===start.authority;
+  setState(old=>old.scope===start.scope?{...old,loading:true}:{scope:start.scope,data:null,error:'',loading:true});
+  try{const data=await start.fn(api);if(!current())return false;setState({scope:start.scope,data,error:'',loading:false});return true;}
+  catch(reason){if(current())setState(old=>({scope:start.scope,data:old.scope===start.scope&&!/42501|permission|required.*permission|denied|forbidden|\b40[134]\b|\bnot_found\b/i.test(String(reason))?old.data:null,error:financeReadFailure(reason,ar),loading:false}));return false;}
+ },[api,ar,authority,...deps]); // eslint-disable-line react-hooks/exhaustive-deps
+ const reload=useCallback(async()=>{await load();},[load]);
+ const retry=useCallback(async()=>{if(!await load())throw new UserFacingError(ar?'تعذّر تحديث التفاصيل.':'The details could not be refreshed.');},[load,ar]);
+ useEffect(()=>{void reload();return()=>{ticket.current++;};},[reload]);
+ return {...(state.scope===scope?state:{data:null,error:'',loading:true}),reload,retry};
 }
 
 /** Runs one action, then a follow-up; keeps the refusal to show beside the button. */
@@ -65,10 +70,7 @@ export function Heading({ eyebrow, title, text, onReload, loading, children }: {
     {framed ? (text ? <p className="app-work-heading__text">{text}</p> : <span />) : <div><p className="app-eyebrow">{eyebrow}</p><h2>{title}</h2>{text && <p>{text}</p>}</div>}
     <div className="flex flex-wrap items-center gap-2">
       {children}
-      {onReload && (framed
-        // Under the frame the refresh is a standard quiet button, 40 px on a computer and 44 on a phone (B3.2).
-        ? <Button tone="quiet" busy={loading} icon={<RefreshCw aria-hidden="true" />} onClick={onReload}>{t('تحديث', 'Refresh')}</Button>
-        : <button type="button" className="app-secondary" onClick={onReload} disabled={loading}>{loading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}{t('تحديث', 'Refresh')}</button>)}
+      {onReload && <Button tone="quiet" busy={loading} icon={<RefreshCw aria-hidden="true" />} onClick={onReload}>{t('تحديث', 'Refresh')}</Button>}
     </div>
   </div>;
 }

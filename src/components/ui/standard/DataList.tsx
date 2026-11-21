@@ -45,6 +45,7 @@ export interface DataSelectionAction<T extends DataRow = DataRow> {
   label: string;
   tone?: 'secondary' | 'quiet';
   onClick: (rows: T[]) => void;
+  disabledReason?: (rows: T[]) => string | undefined;
 }
 
 /**
@@ -59,6 +60,8 @@ export interface DataRowAction {
   href?: string;
   onClick?: () => void;
   opensDialog?: boolean;
+  busy?: boolean;
+  disabledReason?: string;
   /** The row's next step: drawn with a border, the rest quiet. Never a main button (P1.2). */
   next?: boolean;
 }
@@ -157,9 +160,13 @@ export function DataList<T extends DataRow>({
     if (actualSort) {
       const column = columns.find((candidate) => candidate.key === actualSort.key);
       if (column && (column.kind === 'number' || column.kind === 'money')) {
-        const leftValue = Number(valueOf(left.row, column));
-        const rightValue = Number(valueOf(right.row, column));
-        const difference = (Number.isFinite(leftValue) ? leftValue : 0) - (Number.isFinite(rightValue) ? rightValue : 0);
+        const leftRaw = valueOf(left.row, column), rightRaw = valueOf(right.row, column);
+        const leftValue = Number(leftRaw), rightValue = Number(rightRaw);
+        const leftMissing = leftRaw == null || leftRaw === '' || !Number.isFinite(leftValue);
+        const rightMissing = rightRaw == null || rightRaw === '' || !Number.isFinite(rightValue);
+        // An unknown amount is not a real zero. Keep missing values last in either direction.
+        if (leftMissing !== rightMissing) return leftMissing ? 1 : -1;
+        const difference = leftMissing ? 0 : leftValue - rightValue;
         if (difference) return actualSort.direction === 'ascending' ? difference : -difference;
       }
       if (column?.kind === 'date') {
@@ -259,8 +266,8 @@ export function DataList<T extends DataRow>({
     const href = getHref?.(row) || '';
     if (!href && !onOpen) return <div className={`${className} standard-data-list__static`}>{children}</div>;
     const label = language === 'ar' ? `فتح ${textOf(row, titleColumn)}` : `Open ${textOf(row, titleColumn)}`;
-    if (href) return <a className={className} href={href} aria-label={label} aria-describedby={describedBy} onClick={() => onOpen?.(row)}>{children}</a>;
-    return <button type="button" className={className} aria-label={label} aria-describedby={describedBy} onClick={() => onOpen?.(row)}>{children}</button>;
+    if (href) return <a className={className} data-row-key={rowKey(row)} href={href} aria-label={label} aria-describedby={describedBy} onClick={() => onOpen?.(row)}>{children}</a>;
+    return <button type="button" className={className} data-row-key={rowKey(row)} aria-label={label} aria-describedby={describedBy} onClick={() => onOpen?.(row)}>{children}</button>;
   };
   const ids = (index: number) => ({ late: `${idPrefix}-${index}-late`, chip: `${idPrefix}-${index}-chip` });
   const describedBy = (index: number, late: string | undefined, row: T) => {
@@ -290,6 +297,7 @@ export function DataList<T extends DataRow>({
           );
           const named = iconOnly || action.text !== undefined ? action.label : undefined;
           const title = iconOnly ? action.label : undefined;
+          if (action.href === undefined && (action.busy !== undefined || action.disabledReason !== undefined)) return <Button key={action.key} tone="secondary" busy={action.busy} disabledReason={action.disabledReason} aria-label={named} title={title} aria-haspopup={action.opensDialog ? 'dialog' : undefined} onClick={() => action.onClick?.()}>{content}</Button>;
           return action.href !== undefined
             ? <a key={action.key} className={classes} href={action.href} aria-label={named} title={title} onClick={() => action.onClick?.()}>{content}</a>
             : (
@@ -337,7 +345,7 @@ export function DataList<T extends DataRow>({
       <span role="status" aria-live="polite">{language === 'ar' ? 'تم اختيار' : 'Selected'} <Num>{selectedRows.length}</Num></span>
       <div className="standard-data-list__selection-actions">
         {selectionActions.map((action) => (
-          <Button key={action.key} tone={action.tone ?? 'secondary'} onClick={() => action.onClick(selectedRows)}>{action.label}</Button>
+          <Button key={action.key} data-selection-action={action.key} tone={action.tone ?? 'secondary'} disabledReason={action.disabledReason?.(selectedRows)} onClick={() => action.onClick(selectedRows)}>{action.label}</Button>
         ))}
         <Button tone="quiet" onClick={() => updateSelection([])}>{language === 'ar' ? 'إلغاء الاختيار' : 'Clear selection'}</Button>
       </div>
@@ -367,7 +375,7 @@ export function DataList<T extends DataRow>({
         {selectionBar}
         <div className="standard-data-list__cards">
           {visibleRows.map(({ row, late }, index) => (
-            <article key={rowKey(row)} className={`standard-data-list__card${late ? ' standard-data-list__card--late' : ''}${!late && quietRow?.(row) ? ' standard-data-list__card--quiet' : ''}${selectable ? ' standard-data-list__card--selectable' : ''}`}>
+            <article key={rowKey(row)} data-standard-row={rowKey(row)} className={`standard-data-list__card${late ? ' standard-data-list__card--late' : ''}${!late && quietRow?.(row) ? ' standard-data-list__card--quiet' : ''}${selectable ? ' standard-data-list__card--selectable' : ''}`}>
               {rowTick(row)}
               {openControl(row, 'standard-data-list__card-open', <>
                 {titleColumn && <span className="standard-data-list__card-title">{renderValue(row, titleColumn)}</span>}
@@ -413,7 +421,7 @@ export function DataList<T extends DataRow>({
           </thead>
           <tbody>
             {visibleRows.map(({ row, late }, index) => (
-              <tr key={rowKey(row)} className={late ? 'standard-data-list__row--late' : quietRow?.(row) ? 'standard-data-list__row--quiet' : undefined}>
+              <tr key={rowKey(row)} data-standard-row={rowKey(row)} className={late ? 'standard-data-list__row--late' : quietRow?.(row) ? 'standard-data-list__row--quiet' : undefined}>
                 {tableColumns.map((column) => (
                   <td key={column.key} id={column === chipColumn && column !== identifying ? ids(index).chip : undefined} className={column === identifying ? 'standard-data-list__identifying' : undefined}>
                     {column === identifying ? (

@@ -1,171 +1,140 @@
-/**
- * HR → «الوقت والإجازات»: line managers approve leave and time for the people they manage
- * (hr.leave.approve, hr.time.approve, by scope) and see dates only, never a leave's reason or
- * type; HR's checkers (hr.leave.validate) check leave against the policy, see its reasons and
- * papers, enter leave for others and adjust a balance with a reason. Nobody decides their own.
- */
-import { useContext, useState } from 'react';
-import { Check, Plus } from 'lucide-react';
+/** HR approvals and entry keep their original scoped APIs, server visibility flags and day/pay calculations. */
+import { useContext, useEffect, useState } from 'react';
+import { refusalCode } from '@/lib/parties/errors';
 import { HrApiContext, type Employee, type LeaveRequest, type Row } from '@/lib/hr/api';
 import { LEAVE_CATEGORY, LEAVE_STATUS, LEAVE_WARNINGS, TIME_KIND, TIME_STATUS, word } from '@/lib/hr/labels';
-import { addDays, dayText, daysText, minutesText, paySplitText, rangeText, riyadhToday } from '@/lib/hr/format';
-import { useHas } from '@/lib/access/useAccess';
-import { LeaveForm } from './MyHrPage';
-import { Code, Empty, Field, FileLink, Heading, Loading, Note, OwnersNote, Quote, Pill, ReasonForm, Refusal, Section, personName, text, useAct, useHrLoad, useIsAr, useT } from './parts';
-
-export default function TimeLeavePage() {
-  const t = useT();
-  const approve = useHas('hr', 'hr.leave.approve');
-  const validate = useHas('hr', 'hr.leave.validate');
-  const leaveKeys = approve || validate;
-  const timeKey = useHas('hr', 'hr.time.approve');
-  return <section className="space-y-4" aria-label={t('الوقت والإجازات', 'Time & leave')}>
-    <Heading title={t('الوقت والإجازات', 'Time & leave')} text={t('يعتمد المدير المباشر التواريخ والساعات، وتراجع الموارد البشرية الإجازة مقابل السياسة.', 'Line managers approve dates and hours; HR checks leave against the policy.')} />
-    {leaveKeys && <LeaveSection />}
-    {timeKey && <TimeSection />}
+import { addDays, daysText, minutesText, paySplitText, riyadhToday } from '@/lib/hr/format';
+import { useAppStore } from '@/stores/appStore';
+import { useAccessStore } from '@/lib/access/useAccess';
+import { UserFacingError } from '@/components/ui/standard/UserFacingError';
+import { Button } from '@/components/ui/standard/Button';
+import { DataList } from '@/components/ui/standard/DataList';
+import { DatePicker } from '@/components/ui/standard/DatePicker';
+import { dateParts } from '@/components/ui/standard/dates';
+import { StandardForm, TextField, useStandardForm } from '@/components/ui/standard/Field';
+import { FailureBanner, RevealedFailureBanner } from '@/components/ui/standard/FailureBanner';
+import { PageTop } from '@/components/ui/standard/PageTop';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { TaskPage } from '@/components/ui/standard/TaskPage';
+import { TaskPageBoundary } from '@/components/ui/standard/TaskPageHost';
+import { EmptyState, LoadingShapes, NoAccessState } from '@/components/ui/standard/States';
+import { useListState } from '@/components/ui/standard/useListState';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { useStandardLanguage } from '@/components/ui/standard/language';
+import { HrChoice, HrFileLink, OwnersLine, Quoted, hrDay, hrRange, latin } from './standard';
+import { confirmedHrRefusal, HrChoiceField, hrMay, hrRetry, useHrIntent, useHrPageRead } from './availabilityDesign';
+import { LeaveRequestForm } from './LeaveRequestForm';
+import { personName, text, useT } from './parts';
+import './availabilityStandard.css';
+function ReadFailure<T>({ read }: { read: ReturnType<typeof useHrPageRead<T>> }) { return read.error ? <FailureBanner message={read.error} attempt={read.attempt} onRetry={read.retry} onClose={read.closeError} /> : null; }
+export default function TimeLeavePage() { const actor = useAppStore((state) => `${state.currentUserId}:${state.authUid ?? ''}`); return <TaskPageBoundary><TimeLeaveForActor key={actor} /></TaskPageBoundary>; }
+function TimeLeaveForActor() {
+  const t = useT(), language = useStandardLanguage(), ar = language === 'ar', phone = useNarrowScreen();
+  const access = useAccessStore((state) => state.me);
+  const authority = JSON.stringify([access?.user_id, access?.is_owner, access?.workspaces?.filter((workspace) => workspace.kind === 'hr').map((workspace) => [workspace.id, workspace.member, workspace.permissions])]);
+  const view = useListState('hr-time-leave', { extras: ['status', 'from'] });
+  const status = Object.prototype.hasOwnProperty.call(LEAVE_STATUS, view.extras.status ?? '') ? view.extras.status! : '';
+  let from = view.extras.from === 'clear' ? '' : view.extras.from || addDays(riyadhToday(), -31);
+  if (from) try { dateParts(from); if (from < '0100-01-01' || from > '9998-12-04') from = addDays(riyadhToday(), -31); } catch { from = addDays(riyadhToday(), -31); }
+  const leaveKey = hrMay('hr.leave.approve') || hrMay('hr.leave.validate'), timeKey = hrMay('hr.time.approve');
+  const leave = useHrPageRead((api) => api.leave({ status: status || null }), `leave:${status}`, leaveKey);
+  const time = useHrPageRead((api) => api.time({ from, status: 'recorded' }), `time:${from}`, timeKey);
+  const [entering, setEntering] = useState(false), [adjusting, setAdjusting] = useState(false), [employee, setEmployee] = useState(''), [entryBusy, setEntryBusy] = useState(false), [inspectLeave, setInspectLeave] = useState<string | null>(null), [inspectTime, setInspectTime] = useState<{ kind: 'entry' | 'correction'; id: string } | null>(null);
+  useEffect(() => { setEntering(false); setAdjusting(false); setEmployee(''); setInspectLeave(null); setInspectTime(null); }, [authority]);
+  const canEnter = leave.data?.can.enter_for_others === true && hrMay('hr.leave.validate'), canAdjust = leave.data?.can.validate === true && hrMay('hr.leave.validate');
+  const people = useHrPageRead((api) => api.people({}), 'time-leave-employees', (entering && canEnter || adjusting && canAdjust));
+  const employees = (people.data?.people ?? []).filter((person) => (person.status === 'active' || person.status === 'leaving') && !person.is_me);
+  const chosenLeave = leave.data?.requests.find((row) => row.id === inspectLeave);
+  const chosenTime = inspectTime && (inspectTime.kind === 'entry' ? time.data?.entries : time.data?.corrections)?.find((row) => row.id === inspectTime.id);
+  useEffect(() => {
+    if ((inspectTime && time.data && !time.loading && !time.error && !chosenTime) || (inspectLeave && leave.data && !leave.loading && !leave.error && !chosenLeave)) {
+      setInspectTime(null); setInspectLeave(null);
+      requestAnimationFrame(() => { const title = document.querySelector<HTMLElement>('.hr-availability-standard h1'); if (title && !document.querySelector('[data-task-page]')) { title.tabIndex = -1; title.focus(); } });
+    }
+  }, [inspectTime, inspectLeave, chosenTime, chosenLeave, time.data, time.loading, time.error, leave.data, leave.loading, leave.error]);
+  const backToLeave = () => { const id = inspectLeave; setInspectLeave(null); requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-row-key="${CSS.escape(id ?? '')}"]`)?.focus()); };
+  const backToTime = () => { const id = inspectTime?.id; setInspectTime(null); requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-row-key="${CSS.escape(id ?? '')}"]`)?.focus()); };
+  if (entering && canEnter) return <LeaveRequestForm key={employee || 'choose-employee'} employee={employee} forOther presentation="page" onBusyChange={setEntryBusy} canSubmit={() => canEnter && employees.some((person) => person.id === employee)} leading={<><ReadFailure read={people} /><HrChoice label={t('الموظف', 'Employee')} value={employee} onChange={setEmployee} disabled={entryBusy || !people.data} options={[{ value: '', label: '—' }, ...employees.map((person) => ({ value: person.id, label: `${personName(person, ar)} · ${person.employee_number}` }))]} /></>} onDone={() => { setEntering(false); setEmployee(''); void leave.reload(); }} />;
+  if (chosenLeave) return <TaskPage title={personName(chosenLeave.employee, ar)} onClose={backToLeave} secondary={{ label: t('العودة للإجازات', 'Back to leave'), onClick: backToLeave }}><div className="hr-availability-section"><ReadFailure read={leave} /><LeaveDetail record={chosenLeave} ready={!leave.error && !leave.loading} onChanged={leave.reload} /></div></TaskPage>;
+  if (chosenTime && inspectTime) return <TaskPage title={personName((inspectTime.kind === 'correction' ? (chosenTime.entry as Row).employee : chosenTime.employee) as Row, ar)} onClose={backToTime} secondary={{ label: t('العودة للوقت', 'Back to time'), onClick: backToTime }}><div className="hr-availability-section"><ReadFailure read={time} /><TimeDetail record={chosenTime} ready={!time.error && !time.loading} correction={inspectTime.kind === 'correction'} onChanged={time.reload} /></div></TaskPage>;
+  const action = canEnter && <Button fullWidth={phone} onClick={() => { setEmployee(''); setEntering(true); }}>{t('إدخال إجازة لموظف', 'Enter leave for someone')}</Button>;
+  return <section className="hr-availability-standard" aria-label={t('الوقت والإجازات', 'Time & leave')}><PageTop title={t('الوقت والإجازات', 'Time & leave')} subtitle={t('يعتمد المدير المباشر التواريخ والساعات، وتراجع الموارد البشرية الإجازة مقابل السياسة.', 'Line managers approve dates and hours; HR checks leave against the policy.')} phone={phone} action={action} />
+    {!leaveKey && !timeKey && <NoAccessState message={t('لا تملك صلاحية عرض الوقت أو الإجازات.', 'You do not have access to time or leave.')} />}
+    {leaveKey && <section className="hr-availability-section"><div className="hr-availability-heading"><h2>{t('الإجازات', 'Leave')}</h2><Button tone="quiet" busy={leave.loading} onClick={() => { void leave.reload(); }}>{t('تحديث', 'Refresh')}</Button>{canAdjust && <Button tone="secondary" onClick={() => setAdjusting(true)}>{t('تعديل رصيد', 'Adjust a balance')}</Button>}</div>
+      <HrChoice label={t('حالة الإجازة', 'Leave status')} value={status} onChange={(value) => view.setExtra('status', value)} options={[{ value: '', label: t('المفتوحة والقريبة', 'Open and recent') }, ...Object.keys(LEAVE_STATUS).map((value) => ({ value, label: word(LEAVE_STATUS, value, ar) }))]} />
+      <ReadFailure read={leave} />{leave.loading && !leave.data && <LoadingShapes variant="list" />}{leave.data?.requests.length === 0 && <EmptyState message={t('لا طلبات في هذا العرض.', 'No requests in this view.')} />}
+      {!!leave.data?.requests.length && <DataList rows={leave.data.requests} columns={[
+        { key: 'employee', label: t('الموظف', 'Employee'), kind: 'text', primary: true, phone: 'title', value: (record) => `${personName(record.employee, ar)} · ${record.employee.employee_number} · ${hrRange(record.starts_on, record.ends_on, language)}`, render: (record) => `${personName(record.employee, ar)} · ${record.employee.employee_number}` },
+        { key: 'dates', label: t('المدة', 'Dates'), kind: 'text', phone: 'fact', value: (record) => hrRange(record.starts_on, record.ends_on, language) },
+        { key: 'days', label: t('الأيام', 'Days'), kind: 'number', phone: 'fact', value: (record) => record.days },
+        { key: 'type', label: t('الإجازة', 'Leave'), kind: 'text', phone: 'fact', value: (record) => record.full ? (ar ? record.type_name_ar : record.type_name_en) : word(LEAVE_CATEGORY, record.category, ar) },
+        { key: 'status', label: t('الحالة', 'Status'), kind: 'status', phone: 'chip', value: (record) => ({ label: word(LEAVE_STATUS, record.status, ar), tone: record.status === 'validated' ? 'success' : record.status === 'requested' || record.status === 'approved' ? 'sand' : 'quiet' }) },
+      ]} onOpen={(record) => setInspectLeave(record.id)} />}
+      {leave.data && !leave.data.can.validate && <p className="hr-availability-metadata">{t('ترى التواريخ والأيام فقط؛ سبب الإجازة ونوعها للموظف والموارد البشرية.', 'You see the dates and days only; the reason and type are for the employee and HR.')}</p>}{leave.data?.can.validate && <OwnersLine />}
+    </section>}
+    {timeKey && <section className="hr-availability-section"><div className="hr-availability-heading"><h2>{t('الوقت', 'Time')}</h2><Button tone="quiet" busy={time.loading} onClick={() => { void time.reload(); }}>{t('تحديث', 'Refresh')}</Button></div><DatePicker label={t('منذ', 'Since')} value={from} onChange={(value) => view.setExtra('from', value || 'clear')} allowPast past={false} optional clearable />
+      <ReadFailure read={time} />{time.loading && !time.data && <LoadingShapes variant="list" />}{time.data && !time.data.entries.length && !time.data.corrections.length && <EmptyState message={t('لا أوقات تنتظر الاعتماد.', 'No time waiting for approval.')} />}
+      {!!time.data?.corrections.length && <><h3>{t('تصحيحات تنتظرك', 'Corrections waiting for you')}</h3><DataList rows={time.data.corrections.map((row): Row & { id: string } => ({ ...row, id: String(row.id) }))} columns={[
+        { key: 'employee', label: t('الموظف', 'Employee'), kind: 'text', primary: true, phone: 'title', value: (row) => `${personName((row.entry as Row).employee as Row, ar)} · ${hrDay((row.entry as Row).work_date, language)}`, render: (row) => personName((row.entry as Row).employee as Row, ar) },
+        { key: 'date', label: t('اليوم', 'Day'), kind: 'date', phone: 'fact', value: (row) => (row.entry as Row).work_date },
+        { key: 'hours', label: t('الساعات', 'Hours'), kind: 'text', phone: 'fact', value: (row) => `${latin(minutesText(Number(row.from_minutes), ar))} → ${latin(minutesText(Number(row.to_minutes), ar))}` },
+        { key: 'reason', label: t('السبب', 'Reason'), kind: 'text', phone: 'fact', value: (row) => text(row.reason) },
+      ]} onOpen={(row) => setInspectTime({ kind: 'correction', id: row.id })} /></>}
+      {!!time.data?.entries.length && <DataList rows={time.data.entries.map((row): Row & { id: string } => ({ ...row, id: String(row.id) }))} columns={[
+        { key: 'employee', label: t('الموظف', 'Employee'), kind: 'text', primary: true, phone: 'title', value: (row) => `${personName(row.employee as Row, ar)} · ${hrDay(row.work_date, language)}`, render: (row) => personName(row.employee as Row, ar) },
+        { key: 'date', label: t('اليوم', 'Day'), kind: 'date', phone: 'fact', value: (row) => row.work_date },
+        { key: 'hours', label: t('الوقت', 'Time'), kind: 'text', phone: 'fact', value: (row) => `${word(TIME_KIND, String(row.kind), ar)} · ${latin(minutesText(Number(row.minutes), ar))}` },
+        { key: 'project', label: t('المشروع', 'Project'), kind: 'text', phone: 'fact', value: (row) => text((row.project as Row | null)?.name) || '—' },
+        { key: 'status', label: t('الحالة', 'Status'), kind: 'status', phone: 'chip', value: (row) => ({ label: word(TIME_STATUS, String(row.status), ar), tone: 'sand' }) },
+      ]} onOpen={(row) => setInspectTime({ kind: 'entry', id: row.id })} />}
+    </section>}
+    {adjusting && canAdjust && <BalanceAdjustment open employees={employees} read={people} onClose={() => setAdjusting(false)} allowed={() => canAdjust && hrMay('hr.leave.validate')} />}
+    {phone && action && <><div aria-hidden style={{ height: 'calc(72px + var(--standard-phone-action-extra, 0px))' }} /><div className="standard-frame__bottom"><div className="standard-frame__phone-action">{action}</div></div></>}
   </section>;
 }
-
-function LeaveSection() {
-  const t = useT();
-  const isAr = useIsAr();
-  const [status, setStatus] = useState('');
-  const { data, error, loading, reload } = useHrLoad((a) => a.leave({ status: status || null }), [status]);
-  const [mode, setMode] = useState<'enter' | 'adjust' | null>(null);
-  const can = data?.can ?? {};
-  return <Section title={t('الإجازات', 'Leave')} actions={<span className="flex flex-wrap gap-2">
-    <select className="form-input text-xs" value={status} onChange={(e) => setStatus(e.target.value)} aria-label={t('الحالة', 'Status')}>
-      <option value="">{t('المفتوحة والقريبة', 'Open and recent')}</option>
-      {Object.keys(LEAVE_STATUS).map((s) => <option key={s} value={s}>{word(LEAVE_STATUS, s, isAr)}</option>)}</select>
-    {can.enter_for_others && <button type="button" className="app-secondary" onClick={() => setMode(mode === 'enter' ? null : 'enter')}><Plus size={13} />{t('إدخال إجازة لموظف', 'Enter leave for someone')}</button>}
-    {can.validate && <button type="button" className="app-secondary" onClick={() => setMode(mode === 'adjust' ? null : 'adjust')}>{t('تعديل رصيد', 'Adjust a balance')}</button>}
-    <button type="button" className="app-secondary" onClick={() => void reload()} disabled={loading}>{t('تحديث', 'Refresh')}</button>
-  </span>}>
-    {mode === 'enter' && <EnterFor onDone={() => { setMode(null); void reload(); }} />}
-    {mode === 'adjust' && <Adjust onDone={() => setMode(null)} />}
-    <Refusal text={error} />
-    {!data && !error && <Loading />}
-    {data && data.requests.length === 0 && <Empty text={t('لا طلبات في هذا العرض.', 'No requests in this view.')} />}
-    <ul className="space-y-2">{data?.requests.map((r) => <LeaveRow key={r.id} r={r} onChanged={() => void reload()} />)}</ul>
-    {data && !can.validate && <p className="text-[11px] text-charcoal/50">{t('ترى التواريخ والأيام فقط؛ سبب الإجازة ونوعها للموظف والموارد البشرية.', 'You see the dates and days only; the reason and type are for the employee and HR.')}</p>}
-    {can.validate && <OwnersNote />}
-  </Section>;
-}
-
-function LeaveRow({ r, onChanged }: { r: LeaveRequest; onChanged: () => void }) {
-  const t = useT();
-  const isAr = useIsAr();
-  const api = useContext(HrApiContext);
-  const [mode, setMode] = useState<'reject' | 'cancel' | 'validate' | null>(null);
-  const { busy, error, act } = useAct();
-  return <li className="min-w-0 space-y-1 rounded-lg border border-[#e3ccb844] p-2 text-xs">
-    <div className="flex flex-wrap items-center gap-2">
-      <strong className="text-sm text-[#6B4226]">{personName(r.employee, isAr)} · <Code>{r.employee.employee_number}</Code></strong>
-      <span>{r.full ? (isAr ? r.type_name_ar : r.type_name_en) : word(LEAVE_CATEGORY, r.category, isAr)}</span>
-      <span>{rangeText(r.starts_on, r.ends_on, isAr)} · {daysText(r.days, isAr)}</span>
-      <Pill tone={r.status === 'requested' ? 'warn' : r.status === 'approved' ? 'info' : r.status === 'validated' ? 'good' : 'quiet'} text={word(LEAVE_STATUS, r.status, isAr)} />
-    </div>
-    {r.full && <>
-      {r.pay_split && <p>{paySplitText(r.pay_split, isAr)}{r.event_date ? ` · ${t('تاريخ المناسبة', 'event')} ${dayText(r.event_date, isAr)}` : ''}</p>}
-      {r.reason && <p className="text-charcoal/80">{t('السبب', 'Reason')}: <Quote>{r.reason}</Quote></p>}
-      {(r.warnings ?? []).map((w) => <p key={w} className="text-amber-800">• {word(LEAVE_WARNINGS, w, isAr)}</p>)}
-      {(r.files ?? []).length > 0 && <div className="flex flex-wrap gap-2">{r.files!.map((f) => <FileLink key={f.id} fileId={f.file_id} name={f.name} />)}</div>}
-    </>}
-    {r.approved_by && <p className="text-charcoal/60">{t('اعتمدها', 'Approved by')} {personName(r.approved_by as never, isAr)}{r.validated_by ? ` · ${t('راجعها', 'checked by')} ${personName(r.validated_by as never, isAr)}` : ''}</p>}
-    <div className="flex flex-wrap gap-2">
-      {r.can.approve && <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.leaveAction('approve', { id: r.id, version: r.version }), onChanged)}><Check size={13} />{t('اعتماد', 'Approve')}</button>}
-      {r.can.validate && <button type="button" className="app-secondary" onClick={() => setMode('validate')}>{t('مراجعة مقابل السياسة', 'Check against the policy')}</button>}
-      {r.can.reject && <button type="button" className="app-secondary" onClick={() => setMode('reject')}>{t('رفض', 'Refuse')}</button>}
-      {r.can.cancel && <button type="button" className="app-secondary" onClick={() => setMode('cancel')}>{t('إلغاء', 'Cancel')}</button>}
-    </div>
-    {mode === 'validate' && <ReasonForm optional label={t('ملاحظة (اختيارية)', 'Note (optional)')} action={t('تمت المراجعة', 'Checked')} onClose={() => setMode(null)}
-      onSubmit={async (n) => { await api.leaveAction('validate', { id: r.id, version: r.version, reason: n || null }); setMode(null); onChanged(); }} />}
-    {mode === 'reject' && <ReasonForm label={t('سبب الرفض', 'Why is it refused?')} action={t('رفض', 'Refuse')} onClose={() => setMode(null)}
-      onSubmit={async (n) => { await api.leaveAction('reject', { id: r.id, version: r.version, reason: n }); setMode(null); onChanged(); }} />}
-    {mode === 'cancel' && <ReasonForm label={t('سبب الإلغاء', 'Why is it cancelled?')} action={t('إلغاء', 'Cancel')} onClose={() => setMode(null)}
-      onSubmit={async (n) => { await api.leaveAction('cancel', { id: r.id, version: r.version, reason: n }); setMode(null); onChanged(); }} />}
-    <Refusal text={error} />
-  </li>;
-}
-
-function useEmployees(): Employee[] {
-  const people = useHrLoad((a) => a.people({}), []);
-  return (people.data?.people ?? []).filter((p) => p.status === 'active' || p.status === 'leaving');
-}
-
-function EnterFor({ onDone }: { onDone: () => void }) {
-  const t = useT();
-  const isAr = useIsAr();
-  const people = useEmployees();
-  const [emp, setEmp] = useState('');
-  return <div className="space-y-2 rounded-lg bg-cream/40 p-2">
-    <Field label={t('الموظف', 'Employee')}><select className="form-input text-xs" value={emp} onChange={(e) => setEmp(e.target.value)}>
-      <option value="">—</option>{people.filter((p) => !p.is_me).map((p) => <option key={p.id} value={p.id}>{personName(p, isAr)} · {p.employee_number}</option>)}</select></Field>
-    {emp && <LeaveForm key={emp} employee={emp} onDone={onDone} />}
+function LeaveDetail({ record: r, ready, onChanged }: { record: LeaveRequest; ready: boolean; onChanged: () => Promise<boolean> }) {
+  const api = useContext(HrApiContext), t = useT(), language = useStandardLanguage(), ar = language === 'ar', phone = useNarrowScreen(), form = useStandardForm(), command = useHrIntent();
+  const [mode, setMode] = useState<'validate' | 'reject' | 'cancel' | null>(null), [note, setNote] = useState(''), [needsRead, setNeedsRead] = useState(false);
+  const allowed = (action: 'approve' | 'validate' | 'reject' | 'cancel') => !needsRead && ready && r.can[action] && (action === 'approve' ? hrMay('hr.leave.approve') : action === 'validate' ? hrMay('hr.leave.validate') : action === 'cancel' ? hrMay('hr.leave.request') || hrMay('hr.leave.validate') : hrMay('hr.leave.approve') || hrMay('hr.leave.validate'));
+  const run = async (action: 'approve' | 'validate' | 'reject' | 'cancel') => { if (action !== 'approve' && !form.check()) return false; return command.run({ key: `${r.id}:${r.version}:${action}`, allowed: () => allowed(action), work: async () => { try { return await api.leaveAction(action, { id: r.id, version: r.version, ...(action === 'approve' ? {} : { reason: action === 'validate' ? note.trim() || null : note.trim() }) }); } catch (error) { if (!confirmedHrRefusal(error) || refusalCode(error) === 'version_conflict') { setNeedsRead(true); await onChanged(); throw new UserFacingError(t('لم يتأكد القرار أو تغيّرت البيانات؛ أعد قراءة الطلب قبل قرار آخر.', 'The decision was not confirmed or details changed; reread the request before another decision.')); } throw error; } }, after: async () => { setMode(null); setNote(''); await onChanged(); } }); };
+  const recoverRead = async () => { if (!await onChanged()) throw new UserFacingError(t('تعذر تحديث الطلب؛ أعد المحاولة.', 'The request could not be refreshed; try again.')); setNeedsRead(false); command.closeError(); };
+  const choose = (next: typeof mode) => { command.closeError(); setNote(''); setMode(next); };
+  const primary = r.can.approve ? <Button fullWidth={phone} busy={command.busy} disabledReason={allowed('approve') && !command.acknowledged(`${r.id}:${r.version}:approve`) ? undefined : t('حدّث القراءة قبل الاعتماد.', 'Refresh the read before approving.')} onClick={() => { void run('approve'); }}>{t('اعتماد', 'Approve')}</Button> : r.can.validate ? <Button fullWidth={phone} disabled={command.busy} disabledReason={allowed('validate') ? undefined : t('حدّث القراءة قبل المراجعة.', 'Refresh the read before checking.')} onClick={() => choose('validate')}>{t('مراجعة مقابل السياسة', 'Check against the policy')}</Button> : null;
+  const title = mode === 'validate' ? t('مراجعة مقابل السياسة', 'Check against the policy') : mode === 'reject' ? t('رفض الإجازة', 'Refuse leave') : t('إلغاء الإجازة', 'Cancel leave');
+  return <div className="hr-availability-section"><p>{hrRange(r.starts_on, r.ends_on, language)} · {latin(daysText(r.days, ar))} · {word(LEAVE_STATUS, r.status, ar)}</p><p>{r.full ? ar ? r.type_name_ar : r.type_name_en : word(LEAVE_CATEGORY, r.category, ar)}</p>
+    {r.full && <>{r.pay_split && <p>{latin(paySplitText(r.pay_split, ar))}{r.event_date ? ` · ${t('تاريخ المناسبة', 'event')} ${hrDay(r.event_date, language)}` : ''}</p>}{r.reason && <Quoted>{r.reason}</Quoted>}{(r.warnings ?? []).map((warning) => <p key={warning}>{word(LEAVE_WARNINGS, warning, ar)}</p>)}{r.files?.map((file) => <HrFileLink key={file.id} fileId={file.file_id} name={file.name} />)}</>}
+    {r.approved_by && <p>{t('اعتمدها', 'Approved by')} {personName(r.approved_by, ar)}{r.validated_by ? ` · ${t('راجعها', 'checked by')} ${personName(r.validated_by, ar)}` : ''}</p>}
+    <div className="hr-availability-actions">{!phone && primary}{r.can.reject && <Button tone="secondary" disabled={command.busy} disabledReason={!ready || needsRead ? t('حدّث القراءة قبل قرار آخر.', 'Refresh the read before another decision.') : undefined} onClick={() => choose('reject')}>{t('رفض', 'Refuse')}</Button>}{r.can.cancel && <Button tone="secondary" disabled={command.busy} disabledReason={!ready || needsRead ? t('حدّث القراءة قبل قرار آخر.', 'Refresh the read before another decision.') : undefined} onClick={() => choose('cancel')}>{t('إلغاء', 'Cancel')}</Button>}</div>
+    {!mode && command.error && <FailureBanner message={command.error} attempt={command.attempt} onClose={command.closeError} retryLabel={needsRead ? t('إعادة قراءة الطلب', 'Reread request') : undefined} onRetry={needsRead ? recoverRead : () => hrRetry(() => run('approve'))} />}
+    <Overlay open={!!mode} title={title} closeBlocked={command.busy} onClose={() => { if (!command.busy) { setMode(null); command.closeError(); } }} primary={{ label: mode === 'validate' ? t('تمت المراجعة', 'Checked') : title, tone: mode === 'validate' ? 'main' : 'danger', busy: command.busy, disabledReason: mode && allowed(mode) ? undefined : t('هذا القرار غير متاح الآن.', 'This decision is not available now.'), onClick: async () => { if (mode) await run(mode); } }} secondary={{ label: t('تراجع', 'Back'), initialFocus: mode !== 'validate', onClick: () => { if (!command.busy) { setMode(null); command.closeError(); } } }}><StandardForm form={form} className="hr-availability-form" onSubmit={() => { if (mode) void run(mode); }}>{command.error && <RevealedFailureBanner message={command.error} attempt={command.attempt} onClose={command.closeError} retryLabel={needsRead ? t('إعادة قراءة الطلب', 'Reread request') : undefined} onRetry={needsRead ? recoverRead : () => hrRetry(() => mode ? run(mode) : Promise.resolve(false))} />}<TextField label={mode === 'validate' ? t('ملاحظة (اختيارية)', 'Note (optional)') : mode === 'reject' ? t('سبب الرفض', 'Why is it refused?') : t('سبب الإلغاء', 'Why is it cancelled?')} value={note} onChange={setNote} required={mode !== 'validate'} maxLength={500} disabled={command.busy} /></StandardForm></Overlay>
+    {phone && primary && <><div aria-hidden style={{ height: 'calc(72px + var(--standard-phone-action-extra, 0px))' }} /><div className="standard-frame__bottom"><div className="standard-frame__phone-action">{primary}</div></div></>}
   </div>;
 }
-
-function Adjust({ onDone }: { onDone: () => void }) {
-  const t = useT();
-  const isAr = useIsAr();
-  const api = useContext(HrApiContext);
-  const people = useEmployees();
-  const [emp, setEmp] = useState('');
-  const [days, setDays] = useState('');
-  const [reason, setReason] = useState('');
-  const [result, setResult] = useState<Row | null>(null);
-  const { busy, error, act } = useAct();
-  return <form className="grid gap-2 rounded-lg bg-cream/40 p-2 sm:grid-cols-3" onSubmit={(e) => {
-    e.preventDefault(); void act(async () => setResult(await api.leaveAction('adjust', { employee_id: emp, days, reason })));
-  }}>
-    <Field label={t('الموظف', 'Employee')}><select className="form-input text-xs" value={emp} onChange={(e) => setEmp(e.target.value)} required>
-      <option value="">—</option>{people.filter((p) => !p.is_me).map((p) => <option key={p.id} value={p.id}>{personName(p, isAr)} · {p.employee_number}</option>)}</select></Field>
-    <Field label={t('الأيام (+ أو −)', 'Days (+ or −)')}><input className="form-input text-xs" dir="ltr" inputMode="decimal" value={days} onChange={(e) => setDays(e.target.value)} required /></Field>
-    <Field label={t('السبب', 'Reason')}><input className="form-input text-xs" value={reason} onChange={(e) => setReason(e.target.value)} required /></Field>
-    <div className="flex flex-wrap gap-2 sm:col-span-3"><button type="submit" className="app-secondary" disabled={busy}>{t('تعديل الرصيد', 'Adjust the balance')}</button>
-      <button type="button" className="app-secondary" onClick={onDone}>{t('إغلاق', 'Close')}</button></div>
-    {result && <p className="text-xs sm:col-span-3">{t('الرصيد الآن', 'Balance now')}: {daysText(Number(result.balance), isAr)}</p>}
-    <Note>{t('مثل ترحيل أيام بموافقة صاحب العمل. يبقى كل تعديل وسببه في السجل.', 'Such as days carried over with the employer\'s consent. Every change and its reason stay in the history.')}</Note>
-    <div className="sm:col-span-3"><Refusal text={error} /></div>
-  </form>;
+function TimeDetail({ record, ready, correction, onChanged }: { record: Row; ready: boolean; correction: boolean; onChanged: () => Promise<boolean> }) {
+  const api = useContext(HrApiContext), t = useT(), language = useStandardLanguage(), ar = language === 'ar', phone = useNarrowScreen(), form = useStandardForm(), command = useHrIntent();
+  const [rejecting, setRejecting] = useState(false), [reason, setReason] = useState(''), [needsRead, setNeedsRead] = useState(false);
+  const entry = correction ? record.entry as Row : record, eligible = () => hrMay('hr.time.approve') && (correction || (entry.can as Row).decide === true), allowed = () => !needsRead && ready && eligible();
+  const run = async (reject: boolean) => { if (reject && !form.check()) return false; const action = correction ? reject ? 'correction_reject' : 'correction_approve' : reject ? 'reject' : 'approve'; return command.run({ key: `${record.id}:${record.version ?? ''}:${action}`, allowed, work: async () => { try { return await api.timeAction(action, { id: record.id, ...(!correction ? { version: record.version } : {}), ...(reject ? { reason: reason.trim() } : {}) }); } catch (error) { if (!confirmedHrRefusal(error) || refusalCode(error) === 'version_conflict') { setNeedsRead(true); await onChanged(); throw new UserFacingError(t('لم يتأكد القرار أو تغيّرت البيانات؛ أعد قراءة الوقت قبل قرار آخر.', 'The decision was not confirmed or details changed; reread time before another decision.')); } throw error; } }, after: async () => { setRejecting(false); setReason(''); await onChanged(); } }); };
+  const recoverRead = async () => { if (!await onChanged()) throw new UserFacingError(t('تعذر تحديث الوقت؛ أعد المحاولة.', 'Time could not be refreshed; try again.')); setNeedsRead(false); command.closeError(); };
+  const primary = eligible() && <Button fullWidth={phone} busy={command.busy} disabledReason={!ready || needsRead || command.acknowledged(`${record.id}:${record.version ?? ''}:${correction ? 'correction_approve' : 'approve'}`) ? t('تم الاعتماد؛ حدّث القراءة لعرض النتيجة.', 'This was approved; refresh the read to see the result.') : undefined} onClick={() => { void run(false); }}>{t('اعتماد', 'Approve')}</Button>;
+  return <div className="hr-availability-section"><p>{hrDay(entry.work_date, language)} · {correction ? `${latin(minutesText(Number(record.from_minutes), ar))} → ${latin(minutesText(Number(record.to_minutes), ar))}` : `${word(TIME_KIND, String(entry.kind), ar)} · ${latin(minutesText(Number(entry.minutes), ar))}`}</p>{!!entry.project && <p>{text((entry.project as Row).name)}</p>}{correction && !!record.reason && <Quoted>{text(record.reason)}</Quoted>}{!correction && <p>{word(TIME_STATUS, String(entry.status), ar)}</p>}
+    <div className="hr-availability-actions">{!phone && primary}{eligible() && <Button tone="secondary" disabled={command.busy} disabledReason={!ready || needsRead ? t('حدّث القراءة قبل قرار آخر.', 'Refresh the read before another decision.') : undefined} onClick={() => { command.closeError(); setReason(''); setRejecting(true); }}>{t('رفض', 'Refuse')}</Button>}</div>{!rejecting && command.error && <FailureBanner message={command.error} attempt={command.attempt} onClose={command.closeError} retryLabel={needsRead ? t('إعادة قراءة الوقت', 'Reread time') : undefined} onRetry={needsRead ? recoverRead : () => hrRetry(() => run(false))} />}
+    <Overlay open={rejecting} title={t('رفض الوقت', 'Refuse time')} closeBlocked={command.busy} onClose={() => { if (!command.busy) { setRejecting(false); command.closeError(); } }} primary={{ label: t('رفض', 'Refuse'), tone: 'danger', busy: command.busy, disabledReason: allowed() ? undefined : t('لا يمكنك رفض هذا الوقت الآن.', 'You cannot refuse this time now.'), onClick: async () => { await run(true); } }} secondary={{ label: t('تراجع', 'Back'), initialFocus: true, onClick: () => { if (!command.busy) { setRejecting(false); command.closeError(); } } }}><StandardForm form={form} className="hr-availability-form" onSubmit={() => { void run(true); }}>{command.error && <RevealedFailureBanner message={command.error} attempt={command.attempt} onClose={command.closeError} retryLabel={needsRead ? t('إعادة قراءة الوقت', 'Reread time') : undefined} onRetry={needsRead ? recoverRead : () => hrRetry(() => run(true))} />}<TextField label={t('سبب الرفض', 'Why is it refused?')} required maxLength={500} value={reason} onChange={setReason} disabled={command.busy} /></StandardForm></Overlay>
+    {phone && primary && <><div aria-hidden style={{ height: 'calc(72px + var(--standard-phone-action-extra, 0px))' }} /><div className="standard-frame__bottom"><div className="standard-frame__phone-action">{primary}</div></div></>}
+  </div>;
 }
-
-function TimeSection() {
-  const t = useT();
-  const isAr = useIsAr();
-  const api = useContext(HrApiContext);
-  const [from, setFrom] = useState(addDays(riyadhToday(), -31));
-  const { data, error, loading, reload } = useHrLoad((a) => a.time({ from, status: 'recorded' }), [from]);
-  const [rejecting, setRejecting] = useState<string | null>(null);
-  const { busy, error: actError, act } = useAct();
-  return <Section title={t('الوقت', 'Time')} actions={<span className="flex flex-wrap items-center gap-2">
-    <label className="flex items-center gap-1 text-xs">{t('منذ', 'Since')}<input type="date" className="form-input text-xs" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-    <button type="button" className="app-secondary" onClick={() => void reload()} disabled={loading}>{t('تحديث', 'Refresh')}</button></span>}>
-    <Refusal text={error || actError} />
-    {!data && !error && <Loading />}
-    {data && data.corrections.length > 0 && <div className="space-y-1">
-      <p className="text-xs font-semibold">{t('تصحيحات تنتظرك', 'Corrections waiting for you')}</p>
-      <ul className="space-y-1">{data.corrections.map((c) => { const x = c.entry as Row; return <li key={String(c.id)} className="flex flex-wrap items-center gap-2 text-xs">
-        <strong>{personName(x.employee as Row, isAr)}</strong><span>{dayText(String(x.work_date), isAr)} · {minutesText(Number(c.from_minutes), isAr)} → {minutesText(Number(c.to_minutes), isAr)}</span>
-        <span className="text-charcoal/70"><Quote>{text(c.reason)}</Quote></span>
-        <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.timeAction('correction_approve', { id: c.id }), () => reload())}><Check size={13} />{t('اعتماد', 'Approve')}</button>
-        <button type="button" className="app-secondary" onClick={() => setRejecting(`c:${c.id}`)}>{t('رفض', 'Refuse')}</button>
-        {rejecting === `c:${c.id}` && <ReasonForm label={t('سبب الرفض', 'Why is it refused?')} action={t('رفض', 'Refuse')} onClose={() => setRejecting(null)}
-          onSubmit={async (n) => { await api.timeAction('correction_reject', { id: c.id, reason: n }); setRejecting(null); await reload(); }} />}
-      </li>; })}</ul>
-    </div>}
-    {data && data.entries.length === 0 && data.corrections.length === 0 && <Empty text={t('لا أوقات تنتظر الاعتماد.', 'No time waiting for approval.')} />}
-    <ul className="space-y-1">{data?.entries.map((x) => <li key={String(x.id)} className="flex flex-wrap items-center gap-2 text-xs">
-      <strong>{personName(x.employee as Row, isAr)}</strong>
-      <span>{dayText(String(x.work_date), isAr)} · {word(TIME_KIND, String(x.kind), isAr)} · {minutesText(Number(x.minutes), isAr)}</span>
-      {x.project ? <span className="text-charcoal/60">{text((x.project as Row).name)}</span> : null}
-      <Pill tone="warn" text={word(TIME_STATUS, String(x.status), isAr)} />
-      {(x.can as Row).decide ? <>
-        <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.timeAction('approve', { id: x.id, version: x.version }), () => reload())}><Check size={13} />{t('اعتماد', 'Approve')}</button>
-        <button type="button" className="app-secondary" onClick={() => setRejecting(String(x.id))}>{t('رفض', 'Refuse')}</button>
-      </> : null}
-      {rejecting === x.id && <ReasonForm label={t('سبب الرفض', 'Why is it refused?')} action={t('رفض', 'Refuse')} onClose={() => setRejecting(null)}
-        onSubmit={async (n) => { await api.timeAction('reject', { id: x.id, version: x.version, reason: n }); setRejecting(null); await reload(); }} />}
-    </li>)}</ul>
-  </Section>;
+function BalanceAdjustment({ open, employees, read, onClose, allowed }: { open: boolean; employees: Employee[]; read: ReturnType<typeof useHrPageRead<{ people: Employee[]; can: Record<string, boolean> }>>; onClose: () => void; allowed: () => boolean }) {
+  const t = useT(), ar = useStandardLanguage() === 'ar', api = useContext(HrApiContext), form = useStandardForm(), command = useHrIntent();
+  const [employee, setEmployee] = useState(''), [days, setDays] = useState(''), [reason, setReason] = useState(''), [result, setResult] = useState<Row | null>(null), [recorded, setRecorded] = useState(false), [uncertain, setUncertain] = useState(false), [intent, setIntent] = useState(0);
+  // An adjustment appends a movement with no server request key; a lost response must only retry a read.
+  const verification = useHrPageRead((client) => client.leavePreview(employee, 'annual', riyadhToday(), null, null), `adjust-balance:${employee}`, open && uncertain && allowed());
+  const save = async () => {
+    if (recorded || uncertain || !form.check() || !employees.some((person) => person.id === employee)) return false;
+    let saved: Row | undefined;
+    return command.run({ key: `adjust:${intent}`, allowed, work: async () => {
+      try { saved = await api.leaveAction('adjust', { employee_id: employee, days, reason }); return saved; }
+      catch (error) { if (!confirmedHrRefusal(error)) setUncertain(true); throw error; }
+    }, after: () => { setRecorded(true); setResult(saved ?? null); } });
+  };
+  return <Overlay open={open} title={t('تعديل رصيد', 'Adjust a balance')} closeBlocked={command.busy} onClose={() => { if (!command.busy) onClose(); }} primary={{ label: t('تعديل الرصيد', 'Adjust the balance'), busy: command.busy, disabledReason: uncertain ? t('لم يصل تأكيد التعديل. أعد قراءة الرصيد قبل أي تغيير آخر.', 'Confirmation was not received. Reread the balance before another change.') : recorded ? t('سُجل هذا التعديل؛ ابدأ تعديلاً جديداً لتغيير الرصيد مرة أخرى.', 'This adjustment is recorded; start a new adjustment to change the balance again.') : !allowed() ? t('تحتاج صلاحية مراجعة الإجازات.', 'Leave validation permission is required.') : !read.data ? t('انتظر تحميل الموظفين، أو أعد محاولة القراءة.', 'Wait for employees to load, or retry the read.') : undefined, onClick: async () => { await save(); } }} secondary={{ label: t('إغلاق', 'Close'), onClick: () => { if (!command.busy) onClose(); } }}><StandardForm form={form} className="hr-availability-form" onSubmit={() => { void save(); }}>{command.error && <RevealedFailureBanner message={uncertain ? t('لم يصل تأكيد التعديل. إعادة المحاولة تقرأ الرصيد فقط؛ لا تكرّر التعديل.', 'Confirmation was not received. Retry only rereads the balance; it does not repeat the adjustment.') : command.error} attempt={command.attempt} onClose={command.closeError} retryLabel={uncertain ? t('إعادة قراءة الرصيد', 'Reread balance') : undefined} onRetry={uncertain ? verification.retry : () => hrRetry(save)} />}<ReadFailure read={read} /><HrChoiceField form={form} label={t('الموظف', 'Employee')} value={employee} onChange={setEmployee} required disabled={command.busy || recorded || uncertain || !read.data} options={[{ value: '', label: '—' }, ...employees.map((person) => ({ value: person.id, label: `${personName(person, ar)} · ${person.employee_number}` }))]} /><TextField label={t('الأيام (+ أو −)', 'Days (+ or −)')} value={days} onChange={(value) => setDays(latin(value))} required inputMode="decimal" validate={(value) => { const n = Number(value); return value && (!Number.isFinite(n) || n === 0 || Math.abs(n) > 60 || Math.abs(n * 10 - Math.round(n * 10)) > .000001) ? t('أدخل عدداً غير صفري من −60 إلى 60، بمنزلة عشرية واحدة كحد أقصى.', 'Enter a nonzero number from −60 to 60, with at most one decimal place.') : undefined; }} dir="ltr" disabled={command.busy || recorded || uncertain} /><TextField label={t('السبب', 'Reason')} value={reason} onChange={setReason} required disabled={command.busy || recorded || uncertain} />{recorded && <>{result?.balance != null && result.balance !== '' && Number.isFinite(Number(result.balance)) && <p>{t('الرصيد الآن', 'Balance now')}: {latin(daysText(Number(result.balance), ar))}</p>}<Button tone="quiet" onClick={() => { setIntent((old) => old + 1); setRecorded(false); setResult(null); setDays(''); setReason(''); }}>{t('تعديل جديد', 'New adjustment')}</Button></>}{uncertain && <div className="hr-availability-section"><p>{t('لم يتأكد التعديل. راجع الرصيد والسجل قبل أي تغيير آخر.', 'The adjustment is not confirmed. Check the balance and history before another change.')}</p><ReadFailure read={verification} />{verification.data?.balance && <p>{t('الرصيد في آخر قراءة', 'Balance at last read')}: {latin(daysText(verification.data.balance.balance, ar))}</p>}{!command.error && <Button tone="quiet" busy={verification.loading} onClick={() => { void verification.reload(); }}>{t('إعادة قراءة الرصيد', 'Reread balance')}</Button>}</div>}<p>{t('مثل ترحيل أيام بموافقة صاحب العمل. يبقى كل تعديل وسببه في السجل.', 'Such as days carried over with the employer\'s consent. Every change and its reason stay in the history.')}</p></StandardForm></Overlay>;
 }

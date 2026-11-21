@@ -1,0 +1,8 @@
+import {describe,it,expect,vi} from 'vitest';
+import type {PmApi} from '@/lib/propertyManagement/api';
+import {readPeopleWindow} from './peopleReadDesign';
+describe('PM People existing offset-reader navigation',()=>{
+ it('PM-PEOPLE-LOADED-RETURN-1 restores a window beyond the first server page and retains the latest reader permissions',async()=>{const parties=vi.fn().mockResolvedValueOnce({total:230,parties:Array.from({length:200},(_,i)=>({id:String(i)})),can:{manage:true}}).mockResolvedValueOnce({total:230,parties:Array.from({length:30},(_,i)=>({id:String(200+i)})),can:{manage:false}});const result=await readPeopleWindow({parties} as unknown as PmApi,{q:'SYNTHETIC',role:''},230,()=>true);expect(parties.mock.calls).toEqual([[{q:'SYNTHETIC',role:''}],[{q:'SYNTHETIC',role:''},200]]);expect(result.parties).toHaveLength(230);expect(result.can.manage).toBe(false);});
+ it('PM-PEOPLE-RETIRED-PAGING-1 does not start another read after the authority lifetime retires',async()=>{let current=true;const parties=vi.fn(async()=>{current=false;return {total:230,parties:Array.from({length:200},(_,i)=>({id:String(i)})),can:{}};});await expect(readPeopleWindow({parties} as unknown as PmApi,{},230,()=>current)).rejects.toBeDefined();expect(parties).toHaveBeenCalledTimes(1);});
+ it('PM-PEOPLE-SHORT-PAGE-1 stops on a concurrent empty page instead of repeating it forever',async()=>{const parties=vi.fn().mockResolvedValueOnce({total:230,parties:[{id:'one'}],can:{}}).mockResolvedValueOnce({total:1,parties:[],can:{}});const result=await readPeopleWindow({parties} as unknown as PmApi,{},230,()=>true);expect(parties).toHaveBeenCalledTimes(2);expect(result.parties).toHaveLength(1);});
+});

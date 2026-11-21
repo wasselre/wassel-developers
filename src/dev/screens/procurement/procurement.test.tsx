@@ -43,7 +43,7 @@ afterEach(() => {
 });
 
 // Every Procurement screen is on the standard: the workspace and all seven sections, and their shared pieces.
-const SOURCES = ['ProcurementWorkspace', 'TodayPage', 'RequestsPage', 'PackagesPage', 'OrdersPage', 'SuppliersPage', 'ApprovalsPage', 'SettingsPage', 'standardParts']
+const SOURCES = ['ProcurementWorkspace', 'TodayPage', 'RequestsPage', 'PackagesPage', 'OrdersPage', 'SuppliersPage', 'ApprovalsPage', 'SettingsPage', 'ProcSettingsPage', 'ProcMoneyField', 'standardParts']
   .map((name) => `src/pages/Procurement/${name}.tsx`)
   .map((path) => [path, readFileSync(path, 'utf8')] as const);
 
@@ -66,7 +66,7 @@ describe('Procurement requests and orders on the design standard', () => {
       expect(source, path).not.toMatch(/<select|type="date"|type="datetime-local"|window\.(confirm|alert|prompt)|\bconfirm\(/);
       expect(source, path).not.toMatch(/(?:text|bg|border)-(?:red|amber|emerald|slate|green)-\d{2,3}|#[0-9a-fA-F]{6}/);
       expect(source, path).not.toMatch(/[٠-٩۰-۹]/);
-      expect(source, path).not.toMatch(/MoneyField/);
+      expect(source, path).not.toMatch(/\bMoneyField\b/);
     }
   });
 
@@ -134,7 +134,7 @@ describe('Procurement requests and orders on the design standard', () => {
         'deliveries_open', 'held_lines', 'draft_receipts', 'orders_waiting', 'my_requests', "to: 'approvals'", "to: 'packages'", "to: 'orders'", "to: 'requests'"],
       ApprovalsPage: ['a.approvals()', "requestAction('approve'", "requestAction('reject'", "packageAction('award_decide'", "orderAction('variation_decide'", 'r.can?.approve',
         'data.can.requests', 'data.can.awards', 'a.mine', 'v.mine', 'a.current'],
-      SettingsPage: ['a.settings()', 'api.saveSettings({ ...f', 'enabled: false, switch_reason', 'enabled: true', 'asciiNumber(f.legal_exemption_limit)', 'data.history'],
+      ProcSettingsPage: ['api.settings()', 'api.saveSettings(patch)', 'POLICY_KEYS', 'PREFIX_KEYS', 'enabled: !latest.enabled', 'switch_reason: reason', 'data.history', 'procSettingsMayWrite', 'knownSettingsRefusal', 'settingsChanged'],
       SuppliersPage: ['api.parties(search || null)', 'api.saveParty(null, null', 'api.saveTrade(party.id, party.version', 'data?.can.create', 'data?.can.trade', "status: 'provisional'"],
       PackagesPage: ['api.packages({ closed })', 'a.package(id)', "packageAction('save'", "packageAction('quote_save'", "packageAction('quote_withdraw'", "packageAction('adjust'",
         "packageAction('recommend'", "packageAction('award_decide'", "packageAction('award_withdraw'", "packageAction('cancel'", "orderAction('draft'", '/procurement/orders?proc-open-x-order=',

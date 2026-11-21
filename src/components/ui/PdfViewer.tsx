@@ -1,3 +1,5 @@
+import { Button } from '@/components/ui/standard/Button';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { Loader2, ZoomIn, ZoomOut } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
@@ -31,32 +33,32 @@ export default function PdfViewer({ url, isAr, onPageChange }: {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [numPages, setNumPages] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState(false), [attempt, setAttempt] = useState(0);
+  const loadingTask = useRef<ReturnType<typeof pdfjsLib.getDocument> | null>(null), request = useRef(0), mounted = useRef(true), activeUrl = useRef(url); activeUrl.current = url;
   const [scale, setScale] = useState(1); // user zoom multiplier over fit-width
   const [current, setCurrent] = useState(1);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    const task = pdfjsLib.getDocument({ url });
-    task.promise.then(
-      (d) => {
-        if (cancelled) return; // task.destroy() in cleanup tears the doc down
-        setDoc(d);
-        setNumPages(d.numPages);
-        setLoading(false);
-      },
-      (e: unknown) => {
-        if (!cancelled) { setError(e instanceof Error ? e.message : String(e)); setLoading(false); }
-      },
-    );
-    return () => {
-      cancelled = true;
-      void task.destroy();
-    };
+  const load = useCallback(async (retrying = false) => {
+    const id = ++request.current;
+    const current = () => mounted.current && activeUrl.current === url && request.current === id;
+    if (!current()) return false;
+    void loadingTask.current?.destroy().catch(() => {});
+    setLoading(true); if (!retrying) setError(false); setDoc(null); setNumPages(0); setCurrent(1);
+    try {
+      const task = pdfjsLib.getDocument({ url }); loadingTask.current = task;
+      const document = await task.promise; if (!current()) return false;
+      setDoc(document); setNumPages(document.numPages); setError(false); return true;
+    } catch {
+      if (current()) { setError(true); setAttempt((value) => value + 1); }
+      return false;
+    } finally { if (current()) setLoading(false); }
   }, [url]);
+  useEffect(() => {
+    mounted.current = true; void load();
+    return () => { mounted.current = false; request.current++; void loadingTask.current?.destroy().catch(() => {}); };
+  }, [load]);
+  const retry = async () => { if (!await load(true)) throw new Error(L('تعذّر فتح ملف PDF. حاول مرة أخرى.', 'This PDF could not be opened. Try again.')); };
 
   useEffect(() => {
     if (numPages) onPageChange?.(current);
@@ -79,38 +81,24 @@ export default function PdfViewer({ url, isAr, onPageChange }: {
     <div className="w-full h-full bg-charcoal/95 overflow-hidden flex flex-col">
       {/* Toolbar — page indicator + zoom ONLY (no download/print/save). */}
       <div className="flex items-center justify-between gap-3 px-4 py-2 bg-charcoal text-white/90 border-b border-white/10 shrink-0">
-        <span className="text-xs font-medium tabular-nums">
+        <span className="text-sm font-medium tabular-nums">
           {numPages ? L(`صفحة ${current} من ${numPages}`, `Page ${current} of ${numPages}`) : ''}
         </span>
         <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setScale((s) => Math.max(0.5, +(s - 0.25).toFixed(2)))}
-            className="w-8 h-8 rounded-md hover:bg-white/10 flex items-center justify-center"
-            aria-label={L('تصغير', 'Zoom out')}
-          >
-            <ZoomOut size={16} />
-          </button>
-          <span className="text-xs w-12 text-center tabular-nums">{Math.round(scale * 100)}%</span>
-          <button
-            type="button"
-            onClick={() => setScale((s) => Math.min(3, +(s + 0.25).toFixed(2)))}
-            className="w-8 h-8 rounded-md hover:bg-white/10 flex items-center justify-center"
-            aria-label={L('تكبير', 'Zoom in')}
-          >
-            <ZoomIn size={16} />
-          </button>
+          <Button tone="secondary" onClick={() => setScale((s) => Math.max(0.5, +(s - 0.25).toFixed(2)))} aria-label={L('تصغير', 'Zoom out')} icon={<ZoomOut size={20} />} />
+          <span className="text-sm w-12 text-center tabular-nums">{Math.round(scale * 100)}%</span>
+          <Button tone="secondary" onClick={() => setScale((s) => Math.min(3, +(s + 0.25).toFixed(2)))} aria-label={L('تكبير', 'Zoom in')} icon={<ZoomIn size={20} />} />
         </div>
       </div>
 
       {/* Pages */}
       <div ref={scrollRef} onScroll={onScroll} className="flex-1 overflow-auto bg-charcoal/80 py-4">
-        {loading ? (
+        {loading && !error ? (
           <div className="flex items-center justify-center gap-2 text-white/70 text-sm h-full">
             <Loader2 size={18} className="animate-spin" /> {L('جارٍ تحميل الملف…', 'Loading document…')}
           </div>
         ) : error ? (
-          <div className="mx-auto max-w-md text-sm text-white bg-red-600/80 rounded-lg px-4 py-3 text-center">{error}</div>
+          <div className="mx-auto max-w-md px-4"><FailureBanner placement="in-place" message={L('تعذّر فتح ملف PDF. حاول مرة أخرى.', 'This PDF could not be opened. Try again.')} attempt={attempt} onRetry={retry} /></div>
         ) : doc ? (
           <div className="flex flex-col items-center gap-4">
             {Array.from({ length: numPages }, (_, i) => (

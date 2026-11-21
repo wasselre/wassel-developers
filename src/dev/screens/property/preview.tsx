@@ -1,3 +1,37 @@
+import PortalPage from '@/pages/PropertyManagement/PortalPage';
+import {PmPortalFilesContext} from '@/pages/PropertyManagement/pmPortalDesign';
+import {portalFixture} from './portalFixture';
+import ImportPage from '@/pages/PropertyManagement/ImportPage';
+import {PmImportContext} from '@/pages/PropertyManagement/pmImportDesign';
+import {importFixture} from './importFixture';
+import EjarPage from '@/pages/PropertyManagement/EjarPage';
+import {ejarFixture} from './ejarFixture';
+import TodayPage from '@/pages/PropertyManagement/TodayPage';
+import {todayFixture} from './todayFixture';
+import MaintenancePage from '@/pages/PropertyManagement/MaintenancePage';
+import {maintenanceFixture} from './maintenanceFixture';
+import FinancePage from '@/pages/PropertyManagement/FinancePage';
+import {financeFixture} from './financeFixture';
+import PapersPage from '@/pages/PropertyManagement/PapersPage';
+import {PmPapersContext} from '@/pages/PropertyManagement/papersDesign';
+import {papersFixture} from './papersFixture';
+import RentPage from '@/pages/PropertyManagement/RentPage';
+import {rentFixture} from './rentFixture';
+import LeasingPage from '@/pages/PropertyManagement/LeasingPage';
+import {leasingFixture} from './leasingFixture';
+import {LeaseRecord} from '@/pages/PropertyManagement/LeaseRecord';
+import {leaseFixture} from './leaseFixture';
+import {Button} from '@/components/ui/standard/Button';
+import InspectionPanel from '@/pages/PropertyManagement/InspectionPanel';
+import {inspectionFixture} from './inspectionFixture';
+import PeoplePage from '@/pages/PropertyManagement/PeoplePage';
+import {peopleFixture} from './peopleFixture';
+import AgreementsPage from '@/pages/PropertyManagement/AgreementsPage';
+import {agreementFixture} from './agreementFixture';
+import SettingsPage from '@/pages/PropertyManagement/SettingsPage';
+import {TaskPageBoundary} from '@/components/ui/standard/TaskPageHost';
+import {settingsFixture} from './settingsFixture';
+import {PropertyAuthority} from '@/pages/PropertyManagement/designScope';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
@@ -49,15 +83,36 @@ window.WebSocket = class {
   }
 } as unknown as typeof WebSocket;
 
-const { api, asked } = buildPropertyApi({
+const { api:baseApi, asked } = buildPropertyApi({
   status, access: params.get('access') === 'view' ? 'view' : 'manage', saveFails: params.get('save') === 'fail', manyBuildings: params.get('buildings') === 'many',
 });
+const paperDepth=papersFixture({status,fail:params.get('fail')??''});
+Object.assign(window,{propertyPapersCalls:paperDepth.calls,propertyPapersControls:paperDepth.controls});
+const maintenanceDepth=maintenanceFixture(baseApi,{status:params.get('status')??'ready',access:params.get('access')??'manage',fail:params.get('fail')??'',history:params.get('history')!=='denied',scenario:params.get('case')??'new'});Object.assign(window,{propertyMaintenanceCalls:maintenanceDepth.calls,propertyMaintenanceControls:maintenanceDepth.controls});
+const portalRole=['owner','tenant','contractor','all'].includes(params.get('role')??'')?params.get('role')!:'owner';
+const portalDepth=portalFixture(baseApi,{status:params.get('status')??'ready',role:portalRole,fail:params.get('fail')??'',money:params.get('money')!=='off'});Object.assign(window,{propertyPortalCalls:portalDepth.calls,propertyPortalControls:portalDepth.controls});
+const importDepth=importFixture(baseApi,{status:params.get('status')??'ready',fail:params.get('fail')??'',scenario:params.get('case')??''});Object.assign(window,{propertyImportCalls:importDepth.calls,propertyImportControls:importDepth.controls});
+const ejarDepth=ejarFixture(baseApi,{status:params.get('status')??'ready',access:params.get('access')??'manage',fail:params.get('fail')??'',scenario:params.get('case')??'requested'});Object.assign(window,{propertyEjarCalls:ejarDepth.calls,propertyEjarControls:ejarDepth.controls});
+const todayMoney=['assignee','finance-assignee'].includes(params.get('access')??'')?'hidden':params.get('money')??'all';
+const todayDepth=todayFixture(maintenanceDepth.api,{status:params.get('status')??'ready',money:todayMoney});Object.assign(window,{propertyTodayCalls:todayDepth.calls,propertyTodayControls:todayDepth.controls});
+const financeDepth=financeFixture(baseApi,{status:params.get('status')??'ready',view:params.get('access')==='view',fail:params.get('fail')??'',history:params.get('history')!=='denied'});
+Object.assign(window,{propertyFinanceCalls:financeDepth.calls,propertyFinanceControls:financeDepth.controls});
+const depth=settingsFixture(baseApi,{status,view:params.get('access')==='view',fail:params.get('fail')??''}),agreementDepth=agreementFixture(baseApi,{status,view:params.get('access')==='view',fail:params.get('fail')??''}),peopleDepth=peopleFixture(baseApi,{status,view:params.get('access')==='view',fail:params.get('fail')??'',identity:params.get('identity')!=='masked',members:params.get('members')!=='denied',history:params.get('history')!=='denied'}),inspectionDepth=inspectionFixture(baseApi,{status:params.get('status')??'ready',view:params.get('access')==='view',fail:params.get('fail')??'',kind:params.get('kind')??'move_out'}),leaseDepth=leaseFixture(baseApi,{status,view:params.get('access')==='view',fail:params.get('fail')??'',history:params.get('history')!=='denied',leaseStatus:params.get('lease-status')??'draft'}),leasingDepth=leasingFixture(baseApi,{status,view:params.get('access')==='view',fail:params.get('fail')??'',history:params.get('history')!=='denied'}),rentDepth=rentFixture(baseApi,{status:params.get('status')??'ready',view:params.get('access')==='view',fail:params.get('fail')??'',history:params.get('history')!=='denied'}),api=params.get('screen')==='portal'?portalDepth.api:params.get('screen')==='imports'?importDepth.api:params.get('screen')==='ejar'?ejarDepth.api:params.get('screen')==='today'?todayDepth.api:params.get('screen')==='maintenance'?maintenanceDepth.api:params.get('screen')==='finance'?financeDepth.api:params.get('screen')==='rent'?rentDepth.api:params.get('screen')==='leasing'?leasingDepth.api:params.get('screen')==='lease'?leaseDepth.api:params.get('screen')==='inspection'?inspectionDepth.api:params.get('screen')==='settings'?depth.api:params.get('screen')==='agreements'?agreementDepth.api:params.get('screen')==='people'?peopleDepth.api:baseApi;Object.assign(window,{propertyDepthCalls:depth.calls,propertyDepthHoldRead:depth.controls.holdRead,propertyDepthReleaseRead:depth.controls.releaseRead,propertyDepthDenyChange:depth.controls.denyChange,propertyDepthBumpMoney:depth.controls.bumpMoney,propertyDepthBumpTemplate:depth.controls.bumpTemplate});
+Object.assign(window,{propertyAgreementCalls:agreementDepth.calls,propertyAgreementBump:agreementDepth.controls.bump,propertyAgreementDeny:agreementDepth.controls.deny,propertyAgreementRestoreHandoff:agreementDepth.controls.restoreHandoff,propertyAgreementHoldUpload:agreementDepth.controls.holdUpload,propertyAgreementReleaseUpload:agreementDepth.controls.releaseUpload});
+Object.assign(window,{propertyLeasingCalls:leasingDepth.calls,propertyLeasingControls:leasingDepth.controls});
+Object.assign(window,{propertyRentCalls:rentDepth.calls,propertyRentControls:rentDepth.controls});
+Object.assign(window,{propertyLeaseCalls:leaseDepth.calls,propertyLeaseControls:leaseDepth.controls});
+Object.assign(window,{propertyInspectionCalls:inspectionDepth.calls,propertyInspectionControls:inspectionDepth.controls});
+Object.assign(window,{propertyPeopleCalls:peopleDepth.calls,propertyPeopleControls:peopleDepth.controls});
 // The person may open Leasing, Maintenance and Agreements, so a blocked step links to where it is cleared.
-const SECTION_KEYS = ['pm.properties.view', 'pm.leasing.view', 'pm.maintenance.view', 'pm.agreements.view'];
+const DEFAULT_SECTION_KEYS = [...(params.get('access')==='view'?[]:['pm.rent.record','pm.rent.verify','pm.finance.manage','pm.finance.settle']),'pm.rent.view','pm.papers.view','pm.finance.view','pm.parties.view','pm.parties.manage','pm.history.view','workspace.members.manage','pm.properties.view', 'pm.leasing.view', 'pm.maintenance.view', 'pm.agreements.view'];
+const maintenanceAccess=params.get('access')??'manage';
+const MAINTENANCE_KEYS=[...(maintenanceAccess==='assignee'?['pm.today.view']:maintenanceAccess==='finance-assignee'?['pm.today.view','pm.finance.manage']:maintenanceAccess==='view'?['pm.maintenance.view']:maintenanceAccess==='money-view'?['pm.maintenance.view','pm.finance.view']:['pm.today.view','pm.maintenance.view','pm.maintenance.manage','pm.maintenance.approve','pm.repairs.route','pm.warranty.manage','pm.finance.view','pm.finance.manage','pm.properties.view']),...(params.get('history')==='denied'?[]:['pm.history.view'])];
+const SECTION_KEYS=params.get('screen')==='portal'?(portalRole==='all'?['owner','tenant','contractor']:[portalRole]).map(role=>'pm.portal.'+role):params.get('screen')==='imports'?['pm.import']:params.get('screen')==='ejar'?['pm.leasing.view',...(params.get('access')==='view'||params.get('access')==='settings-only'?[]:['pm.ejar.record']),...(params.get('access')==='view'||params.get('access')==='record-only'?[]:['pm.settings'])]:params.get('screen')==='today'?[...MAINTENANCE_KEYS.filter(key=>!['pm.finance.view','pm.rent.view'].includes(key)),...(['all','finance'].includes(todayMoney)?['pm.finance.view']:[]),...(['all','rent'].includes(todayMoney)?['pm.rent.view']:[])]:params.get('screen')==='maintenance'?MAINTENANCE_KEYS:DEFAULT_SECTION_KEYS;
 const access = {
   user_id: ME.id, is_owner: false, kinds: [], model_grants: [],
   workspaces: [{ id: 'sample-pm', kind: 'property', name_en: 'Property management', name_ar: 'إدارة الأملاك', member: true, can_configure: false,
-    permissions: Object.fromEntries(SECTION_KEYS.map((k) => [k, 'all' as GrantScope])) }],
+    permissions: Object.fromEntries(SECTION_KEYS.map((k) => [k, (params.get('screen')==='today'&&k==='pm.today.view'&&params.get('scope')==='own'?'own':'all') as GrantScope])) }],
 } as MyAccess;
 installAccessPreviewRpc(async (name) => {
   if (name === 'app_access_me') return access;
@@ -65,10 +120,14 @@ installAccessPreviewRpc(async (name) => {
   throw new Error(`The properties preview has no ${name}.`);
 });
 useAccessStore.setState({ me: access, status: 'ready', error: '' });
-useAppStore.setState({ language, initialized: true, currentUserId: ME.id,
+useAppStore.setState({ language, initialized: true, currentUserId: ME.id, authUid:ME.id,
   users: [{ id: ME.id, name_ar: ME.name, name_en: ME.name_en, profile_id: 'sample', is_active: true }],
-  profiles: [{ id: 'sample', name: 'Sample', is_admin: false, permissions: {} }] } as never);
+  profiles: [{ id: 'sample', name: 'Sample', is_admin:params.get('screen')==='today'&&params.get('administrator')==='yes', permissions: {} }] } as never);
 (window as typeof window & { propertyPreview?: unknown }).propertyPreview = { asked };
+
+function InspectionPreview(){const [shown,setShown]=React.useState(true);return shown?<InspectionPanel id="inspection-1" onDone={()=>setShown(false)}/>:<Button tone="main" onClick={()=>setShown(true)}>{language==='ar'?'إعادة فتح الفحص':'Reopen inspection'}</Button>;}
+
+function PreviewTaskBoundary({children}:{children:React.ReactNode}){return params.get('screen')==='portal'?<>{children}</>:<TaskPageBoundary>{children}</TaskPageBoundary>;}
 
 function Preview() {
   const lang = useStandardLanguage();
@@ -84,11 +143,11 @@ function Preview() {
           {lang === 'ar' ? 'معاينة محلية · بيانات تجريبية · لا اتصال بالشبكة' : 'Local preview · sample data · no network'}
         </p>
         <main className="property-preview__main">
-          <PmApiContext.Provider value={api}>
+          <PmPapersContext.Provider value={paperDepth.api}><PmApiContext.Provider value={api}><PropertyAuthority><PreviewTaskBoundary>
             <Routes>
-              <Route path="*" element={<PropertiesPage />} />
+              <Route path="*" element={params.get('screen')==='portal'?<PmPortalFilesContext.Provider value={portalDepth.signer}><PortalPage/></PmPortalFilesContext.Provider>:params.get('screen')==='imports'?<PmImportContext.Provider value={importDepth.reader}><ImportPage/></PmImportContext.Provider>:params.get('screen')==='ejar'?<EjarPage/>:params.get('screen')==='today'?<TodayPage/>:params.get('screen')==='maintenance'?<MaintenancePage/>:params.get('screen')==='finance'?<FinancePage/>:params.get('screen')==='papers'?<PapersPage/>:params.get('screen')==='rent'?<RentPage/>:params.get('screen')==='leasing'?<LeasingPage/>:params.get('screen')==='lease'?<LeaseRecord id="lease-1" onClose={()=>undefined} onChanged={()=>undefined} onUnavailable={()=>undefined}/>:params.get('screen')==='inspection'?<InspectionPreview/>:params.get('screen')==='settings'?<SettingsPage/>:params.get('screen')==='agreements'?<AgreementsPage/>:params.get('screen')==='people'?<PeoplePage/>:<PropertiesPage/>} />
             </Routes>
-          </PmApiContext.Provider>
+          </PreviewTaskBoundary></PropertyAuthority></PmApiContext.Provider></PmPapersContext.Provider>
         </main>
       </div>
     </BrowserRouter>

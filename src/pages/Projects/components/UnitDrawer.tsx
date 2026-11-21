@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
-import { X, ExternalLink, FileText, Loader2, Check, Download, ListPlus } from 'lucide-react';
-import Badge from '@/components/ui/Badge';
-import Button from '@/components/ui/Button';
+import { ExternalLink, FileText, Loader2, Check, Download, ListPlus } from 'lucide-react';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { StatusChip } from '@/components/ui/standard/Chips';
+import { money, number } from '@/components/ui/standard/format';
+import { InventoryLegacyButton as Button } from '@/pages/ProjectsInventory/InventoryControls';
 import { useAppStore } from '@/stores/appStore';
 import { listTypePlans } from '@/lib/reader/data';
-import CommercialPanel from '@/pages/ProjectsInventory/CommercialPanel';
+import CommercialPanel, { type CommercialEditorRequest } from '@/pages/ProjectsInventory/CommercialPanel';
 import { signViewUrls } from '@/lib/files/client';
 import { isFileIdValue } from '@/pages/Records/components/useFileRowMap';
 import { modelByName, resolveProjectView, type ProjectView } from '@/lib/projects/projectView';
@@ -38,23 +40,28 @@ interface UnitDrawerProps {
   taskView?: boolean;
   /** Set when the person may edit units (Projects & Inventory projects.edit): the drawer offers «تعديل الوحدة». */
   onEdit?: () => void;
+  onCommercialEdit?: (request: CommercialEditorRequest) => void;
   onClose: () => void;
 }
 
-const SAR = (n: number, isAr: boolean) => `${n.toLocaleString(isAr ? 'ar-SA' : 'en-US')} ${isAr ? 'ر.س' : 'SAR'}`;
-const AED = (n: number, isAr: boolean) => `${n.toLocaleString(isAr ? 'ar-AE' : 'en-US')} ${isAr ? 'د.إ' : 'AED'}`;
+const SAR = (n: number, isAr: boolean) => money(n, isAr ? 'ar' : 'en');
+const AED = (n: number, isAr: boolean) => `${number(n)} ${isAr ? 'د.إ' : 'AED'}`;
 const DASH = '—';
 
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div className="flex justify-between gap-3 py-1.5 text-sm border-b border-sand/30 last:border-0">
+    <div className="inventory-unit-row flex justify-between gap-3 py-1.5 border-b border-sand/30 last:border-0">
       <span className="text-charcoal/50">{label}</span>
       <span className="text-charcoal font-medium text-end">{value}</span>
     </div>
   );
 }
 
-export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, onSaveToClient, saveOptionState, saveOptionMessage, taskView = false, onEdit, onClose }: UnitDrawerProps) {
+export default function UnitDrawer(props: UnitDrawerProps) {
+  const actor = useAppStore((state) => `${state.currentUserId}:${state.authUid ?? ''}`);
+  return props.unit ? <UnitDrawerForScope key={`${actor}:${props.unit.id}`} {...props} /> : null;
+}
+function UnitDrawerForScope({ unit, projectName, isAr, project, chatPdf, onSaveToClient, saveOptionState, saveOptionMessage, taskView = false, onEdit, onCommercialEdit, onClose }: UnitDrawerProps) {
   const addToast = useAppStore((s) => s.addToast);
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
@@ -155,13 +162,12 @@ export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, 
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex" role="dialog" aria-modal="true">
-      <div className="flex-1 bg-charcoal/40" onClick={onClose} />
-      <div className="w-full max-w-md bg-white h-full overflow-y-auto shadow-2xl flex flex-col">
+    <Overlay open title={unit.unitNumber ?? unit.code ?? (isAr ? 'تفاصيل الوحدة' : 'Unit details')} onClose={onClose} phonePresentation="sheet"
+      secondary={{ label: isAr ? 'إغلاق' : 'Close', onClick: onClose }}>
+      <div className="inventory-commercial inventory-unit-details">
         {/* Header */}
-        <div className="p-4 border-b border-sand/50 flex items-start justify-between gap-3 sticky top-0 bg-white z-10">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="text-lg font-bold text-charcoal">{unit.unitNumber ?? unit.code ?? `#${unit.id.slice(0, 8)}`}</div>
             {unit.developerCode && (
               <div className="text-xs text-charcoal/40">{isAr ? 'رمز المطور' : 'Dev. code'}: {unit.developerCode}{calc('code_generated')}</div>
             )}
@@ -170,14 +176,13 @@ export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, 
             )}
             <div className="text-sm text-charcoal/50">{projectName ?? ''}</div>
             <div className="mt-1 flex gap-1.5">
-              {unit.type && <Badge label={lab(unit.type)} color={unit.type.color ?? '#B8734F'} />}
+              {unit.type && <StatusChip tone="sand">{lab(unit.type)}</StatusChip>}
             </div>
           </div>
           <div className="flex items-center gap-1">
             {onEdit && !taskView && (
               <Button variant="secondary" className="text-sm min-h-11 whitespace-nowrap" onClick={onEdit}>{isAr ? 'تعديل الوحدة' : 'Edit unit'}</Button>
             )}
-            <button onClick={onClose} className="text-charcoal/40 hover:text-charcoal p-1" aria-label="close"><X size={20} /></button>
           </div>
         </div>
 
@@ -239,8 +244,8 @@ export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, 
           {/* Status — editable in place (one click to mark sold/reserved). */}
           <section>
             <h3 className="text-xs font-bold uppercase tracking-wide text-copper mb-1.5">{isAr ? 'حالة الوحدة' : 'Unit status'}</h3>
-            <Badge label={unit.status ? (isAr ? unit.status.label_ar : unit.status.label_en) : DASH} color={unit.status?.color ?? undefined} />
-            {!taskView && <CommercialPanel unit={unit.raw} isAr={isAr} />}
+            <StatusChip tone={unit.status?.value === "sold" ? "quiet" : "sand"}>{unit.status ? (isAr ? unit.status.label_ar : unit.status.label_en) : DASH}</StatusChip>
+            {!taskView && <CommercialPanel unit={unit.raw} isAr={isAr} onRequestEditor={onCommercialEdit} />}
           </section>
 
           {taskView && plan}
@@ -400,6 +405,6 @@ export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, 
           trackedLink={unit.projectId ? { projectId: unit.projectId, unitId: unit.id } : null}
         />
       )}
-    </div>
+    </Overlay>
   );
 }

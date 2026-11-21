@@ -16,6 +16,8 @@ export interface SearchOption {
   label: string;
   description?: string;
   keywords?: string;
+  /** Visible but not selectable; used when the original choice has a permission or eligibility restriction. */
+  disabled?: boolean;
 }
 
 export interface SearchPickerProps {
@@ -113,7 +115,8 @@ export function SearchPicker({
     ...recentOptions.map((option, index) => ({ id: `${id}-recent-${index}`, option, recent: true })),
     ...visible.map((option, index) => ({ id: `${id}-all-${index}`, option, recent: false })),
   ];
-  const activeRow = rows.find((row) => row.id === activeId) ?? rows[0];
+  const selectableRows = rows.filter((row) => !row.option.disabled);
+  const activeRow = selectableRows.find((row) => row.id === activeId) ?? selectableRows[0];
   // No add button for text that is already an option: compared as search compares it (hamza and alef forms, taa
   // marbuta, diacritics, digits, letter case, repeated spaces), so «افق الملقا» does not add a second «أفق الملقا».
   const typed = normalizeArabicSearch(query);
@@ -176,6 +179,7 @@ export function SearchPicker({
     setRecent(rememberRecentChoice(recentStorage, recent, optionValue));
   };
   const choose = (option: SearchOption) => {
+    if (disabled || option.disabled || !availableOptions.some((current) => current.value === option.value && !current.disabled)) return;
     onChange(option.value, option);
     remember(option.value);
     setOpen(false);
@@ -205,7 +209,7 @@ export function SearchPicker({
     }
   };
   const searchKeydown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (!rows.length) {
+    if (!selectableRows.length) {
       // Adding an option changes the field for everyone in the company, so Enter only moves to the add button:
       // the person still taps it (Records BW-2).
       if (event.key === 'Enter' && canCreate) {
@@ -214,19 +218,19 @@ export function SearchPicker({
       }
       return;
     }
-    const currentIndex = Math.max(0, rows.findIndex((row) => row.id === activeRow?.id));
+    const currentIndex = Math.max(0, selectableRows.findIndex((row) => row.id === activeRow?.id));
     let next = currentIndex;
-    if (event.key === 'ArrowDown') next = Math.min(rows.length - 1, currentIndex + 1);
+    if (event.key === 'ArrowDown') next = Math.min(selectableRows.length - 1, currentIndex + 1);
     else if (event.key === 'ArrowUp') next = Math.max(0, currentIndex - 1);
     else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = rows.length - 1;
+    else if (event.key === 'End') next = selectableRows.length - 1;
     else if (event.key === 'Enter') {
       event.preventDefault();
       if (activeRow) choose(activeRow.option);
       return;
     } else return;
     event.preventDefault();
-    setActiveId(rows[next]?.id ?? '');
+    setActiveId(selectableRows[next]?.id ?? '');
   };
   const renderRow = (row: OptionRow) => (
     <button
@@ -235,10 +239,12 @@ export function SearchPicker({
       type="button"
       role="option"
       aria-selected={value === row.option.value}
+      disabled={row.option.disabled}
+      aria-disabled={row.option.disabled || undefined}
       data-active={activeRow?.id === row.id || undefined}
       tabIndex={-1}
       className="standard-search-picker__option"
-      onMouseEnter={() => setActiveId(row.id)}
+      onMouseEnter={() => { if (!row.option.disabled) setActiveId(row.id); }}
       onClick={() => choose(row.option)}
     >
       {row.recent && <Clock3 aria-hidden="true" />}

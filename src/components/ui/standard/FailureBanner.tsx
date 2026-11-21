@@ -127,3 +127,15 @@ export function FailureBanner({
     </div>
   );
 }
+
+/** C3/P5.3: a failed long form brings its banner into view without changing the shared retry behavior. */
+export function RevealedFailureBanner(props: FailureBannerProps) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!props.message || !box.current) return;
+    box.current.scrollIntoView?.({ block: 'center' });
+    box.current.focus({ preventScroll: true });
+  }, [props.message, props.attempt]);
+  if (!props.message) return null;
+  return <div ref={box} tabIndex={-1} className="standard-failure-in-view"><FailureBanner {...props} /></div>;
+}

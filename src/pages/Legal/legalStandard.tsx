@@ -1,3 +1,5 @@
+import {legalFailure,useLegalMemoryDraft} from './designScope';
+import {LegalFileButton} from './FilePreview';
 /**
  * The design-standard pieces Legal's review queue and requests share (SPEC L1/L6), built only from
  * src/components/ui/standard. The workspace's other pages keep ./parts.tsx as it is; nothing here
@@ -17,8 +19,8 @@ import { Overlay } from '@/components/ui/standard/Overlay';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { formatDate, formatFull } from '@/components/ui/standard/dates';
 import { LegalApiContext, type LegalFile, type Person } from '@/lib/legal/api';
-import { legalError, personName, shortSha } from '@/lib/legal/labels';
-import { useLegalLoad } from './parts';
+import { personName, shortSha } from '@/lib/legal/labels';
+import { useAct,useLegalLoad } from './parts';
 import '@/components/ui/standard/tokens.css';
 import '@/components/ui/standard/ListControls.css';
 import './legalStandard.css';
@@ -155,26 +157,7 @@ export function LegalCard({ title, children, actions, id }: { title: string; chi
 export interface Failure { attempt: number; message: string }
 
 /** Runs one action and keeps its refusal, in the person's words, for a failure banner (P5.3). */
-export function useLegalAction() {
-  const { isAr } = useLegalText();
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<Failure | null>(null);
-  const run = async (fn: () => Promise<unknown>, after?: (result: unknown) => unknown): Promise<boolean> => {
-    setBusy(true);
-    try {
-      const result = await fn();
-      setFailure(null);
-      await after?.(result);
-      return true;
-    } catch (error) {
-      setFailure((current) => ({ attempt: (current?.attempt ?? 0) + 1, message: legalError(error, isAr) }));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
-  return { busy, failure, run, clear: () => setFailure(null) };
-}
+export function useLegalAction(){const command=useAct();return {busy:command.busy,failure:command.error?{attempt:command.attempt,message:command.error}:null,run:command.act,clear:command.clear};}
 
 /**
  * One text, then an action (the old inline TextForm), as a sheet on a phone and a centred card on a computer (P3.5).
@@ -182,7 +165,8 @@ export function useLegalAction() {
  * button when the action cannot be undone (P3.2); `danger` then draws that button red inside the sheet that asks for
  * it, as ConfirmAction does (P1.3, UI-LEGAL-5). Focus starts on the text box, never on the button.
  */
-export function TextSheet({ open, title, label, action, long = false, initial = '', context, consequence, danger = false, onSubmit, onClose }: {
+export function TextSheet({ open, title, label, action, long = false, initial = '', context, consequence, danger = false, onSubmit, onClose,scopeKey }: {
+  scopeKey?:string;
   open: boolean;
   title: string;
   label: string;
@@ -195,19 +179,8 @@ export function TextSheet({ open, title, label, action, long = false, initial = 
   onSubmit: (text: string) => Promise<unknown>;
   onClose: () => void;
 }) {
-  const { isAr, t } = useLegalText();
-  const form = useStandardForm();
-  const [value, setValue] = useState(initial);
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<Failure | null>(null);
-  const box = useRef<HTMLInputElement | null>(null);
-  const initialRef = useRef(initial);
-  initialRef.current = initial;
-  useEffect(() => {
-    if (!open) return;
-    setValue(initialRef.current);
-    setFailure(null);
-  }, [open]);
+  const { t } = useLegalText(),own=useId(),form=useStandardForm(),command=useAct(),{busy}=command;
+  const [value,setValue,clearValue]=useLegalMemoryDraft(`text-sheet:${scopeKey??own}`,()=>initial),box=useRef<HTMLInputElement|null>(null);
   // The sheet gives its opening focus to the control marked data-overlay-initial-focus: the text box (UI-LEGAL-5, C2).
   const markBox = (node: HTMLInputElement | null) => {
     box.current = node;
@@ -215,28 +188,16 @@ export function TextSheet({ open, title, label, action, long = false, initial = 
   };
   const kept = t('ما كتبته ما زال هنا.', 'What you wrote is still here.');
   // P7.4: an empty box says what is missing under it (the box's own required check), before anything is sent.
-  const submit = async (): Promise<boolean> => {
-    if (!form.check()) return false;
-    setBusy(true);
-    try {
-      await onSubmit(value);
-      setFailure(null);
-      onClose();
-      return true;
-    } catch (reason) {
-      setFailure((current) => ({ attempt: (current?.attempt ?? 0) + 1, message: `${legalError(reason, isAr)} ${kept}` }));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
+  const submit=async():Promise<boolean>=>{if(!open||busy||!form.check())return false;return command.act(()=>onSubmit(value),()=>{clearValue();onClose();});};
+  const close=()=>{if(!busy)onClose();};
+  const failure=command.error?{attempt:command.attempt,message:`${command.error} ${kept}`}:null;
   return (
     <Overlay
       open={open}
-      onClose={onClose}
+      onClose={close}
       title={title}
       primary={danger ? undefined : { label: action, onClick: async () => { await submit(); }, busy }}
-      secondary={{ label: t('تراجع', 'Back'), onClick: onClose }}
+      secondary={{ label: t('تراجع', 'Back'), onClick: close,disabledReason:busy?t('انتظر اكتمال الإجراء.','Wait for the action to finish.'):undefined }}
       closeBlocked={busy}
     >
       <StandardForm form={form} className="legal-sheet" onSubmit={() => { void submit(); }}>
@@ -245,7 +206,7 @@ export function TextSheet({ open, title, label, action, long = false, initial = 
             message={failure.message}
             attempt={failure.attempt}
             onRetry={async () => { if (!(await submit())) throw new Error(failure.message); }}
-            onClose={() => setFailure(null)}
+            onClose={command.clear}
           />
         )}
         {context && <div className="legal-asked">{context}</div>}
@@ -259,7 +220,7 @@ export function TextSheet({ open, title, label, action, long = false, initial = 
           maxLength={long ? 4000 : 500}
           dir="auto"
           inputRef={markBox}
-          required
+          required disabled={busy}
         />
         {danger && <Button tone="danger" fullWidth busy={busy} onClick={() => void submit()}>{action}</Button>}
       </StandardForm>
@@ -309,7 +270,7 @@ export function LegalFileAdder({ label, onUploaded, disabledReason }: {
       await onUploaded({ ...up, name: file.name });
       setFailure(null);
     } catch (error) {
-      setFailure((current) => ({ attempt: (current?.attempt ?? 0) + 1, message: legalError(error, isAr), file }));
+      setFailure((current) => ({ attempt: (current?.attempt ?? 0) + 1, message: legalFailure(error, isAr), file }));
       throw error;
     } finally {
       setUploading(null);
@@ -341,23 +302,20 @@ export function LegalFileAdder({ label, onUploaded, disabledReason }: {
 
 /** Legal's files: open (a signed link, as before), fingerprint, who added it and when. */
 export function LegalFileRows({ files }: { files: LegalFile[] }) {
-  const api = useContext(LegalApiContext);
   const { language, isAr, t } = useLegalText();
-  const [failure, setFailure] = useState<Failure | null>(null);
   if (!files.length) return null;
   return (
     <div className="legal-files">
-      {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} />}
       <ul className="legal-files__list">
         {files.map((f) => (
           <li key={f.id} className="legal-files__row">
-            <Button
+            <LegalFileButton
               tone="quiet"
               icon={<icons.fileText />}
-              onClick={() => { api.openFile(f.file_id).catch((error) => setFailure((c) => ({ attempt: (c?.attempt ?? 0) + 1, message: legalError(error, isAr) }))); }}
+              fileId={f.file_id} name={f.name??undefined}
             >
               <span className="legal-files__name">{f.name || t('فتح الملف', 'Open the file')}</span>
-            </Button>
+            </LegalFileButton>
             <span className="legal-meta">
               {f.sha256 && <><bdi dir="ltr" className="legal-files__sha" title={f.sha256}>{shortSha(f.sha256)}</bdi> · </>}
               {personName(f.added_by, isAr)} · <Num>{momentText(f.added_at, language)}</Num>

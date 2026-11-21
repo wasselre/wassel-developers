@@ -1,0 +1,43 @@
+.home-view, .home-greeting {
+  min-width: 0;
+  font-family: var(--standard-font-family);
+  color: var(--standard-shade);
+  font-size: var(--standard-text-16);
+  line-height: var(--standard-line-interface);
+}
+.home-view { display: grid; gap: var(--standard-space-16); max-width: 1400px; }
+.home-view--bare { max-width: none; }
+.home-greeting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--standard-space-16); }
+.home-greeting__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8); padding-bottom: var(--standard-space-16); }
+.home-panel { min-width: 0; padding: var(--standard-space-16); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-20); background: var(--standard-white); }
+.home-panel__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--standard-space-16); margin-bottom: var(--standard-space-16); }
+.home-panel__head > div { min-width: 0; }
+.home-panel h2 { margin: 0; font-size: var(--standard-text-20); font-weight: var(--standard-weight-bold); }
+.home-panel__head p, .home-note { margin: var(--standard-space-8) 0 0; font-size: var(--standard-text-14); line-height: var(--standard-line-paragraph); }
+.home-panel__count { display: inline-flex; align-items: center; gap: var(--standard-space-8); font-weight: var(--standard-weight-bold); }
+.home-attention, .home-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--standard-space-12); }
+.home-attention__card { box-sizing: border-box; min-width: 0; min-height: var(--standard-tap-phone); padding: var(--standard-space-16); border: 1px solid var(--standard-border-20); border-radius: var(--standard-radius-16); background: var(--standard-cream); color: var(--standard-shade); text-align: start; font: inherit; cursor: pointer; }
+.home-attention__card > span { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8); font-size: var(--standard-text-24); font-weight: var(--standard-weight-bold); }
+.home-attention__card > strong { display: block; margin-top: var(--standard-space-8); font-size: var(--standard-text-14); }
+.home-attention__card--late { border-color: var(--standard-danger); background: var(--standard-danger-surface); color: var(--standard-danger); }
+.home-attention__card[aria-expanded='true'] { outline: 2px solid var(--standard-earth); outline-offset: 2px; }
+.home-attention__card:focus-visible { outline: 2px solid var(--standard-earth); outline-offset: 3px; }
+.home-metric { min-width: 0; padding: var(--standard-space-16); border-radius: var(--standard-radius-16); background: var(--standard-cream); }
+.home-metric > span { font-size: var(--standard-text-14); }
+.home-metric > strong { display: block; margin-top: var(--standard-space-8); font-size: var(--standard-text-24); }
+.home-change { margin: var(--standard-space-8) 0 0; font-size: var(--standard-text-14); }
+.home-change--up { color: var(--standard-success); }
+.home-change--down { color: var(--standard-danger); }
+.home-change > span { color: var(--standard-shade); }
+.home-sources { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--standard-space-16); }
+.home-source { min-width: 0; padding: var(--standard-space-16); border: 1px solid var(--standard-border-14); border-radius: var(--standard-radius-16); }
+.home-source > p { margin: var(--standard-space-8) 0; font-size: var(--standard-text-14); }
+.home-source__bar, .home-source__bar > span { display: block; height: 8px; border-radius: var(--standard-radius-chip); background: var(--standard-sand); }
+.home-source__bar > span { background: var(--standard-earth); }
+.home-reports-note { margin: var(--standard-space-16) 0 0; color: var(--standard-shade); font-size: var(--standard-text-14); line-height: var(--standard-line-paragraph); }
+@media (min-width: 768px) {
+  .home-panel { padding: var(--standard-space-24); }
+  .home-attention { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .home-metrics { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .home-sources { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

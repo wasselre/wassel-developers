@@ -14,7 +14,7 @@ import {
 import type { AppModel, AppRecord } from '@/types';
 import { useAppStore } from '@/stores/appStore';
 import { useModelsPending } from '@/lib/bootReadiness';
-import Button from '@/components/ui/Button';
+import { InventoryLegacyButton as Button } from '@/pages/ProjectsInventory/InventoryControls';
 import {
   modelByName, fieldByCandidates, optionFor, asString,
   type ProjectView,

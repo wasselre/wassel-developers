@@ -3,6 +3,7 @@
  * number and account here is made up. Built from src/dev/financePreview.tsx's synthetic company, with a role switch
  * that changes what the database says each person may do, as the real calls do.
  */
+import {lineAmount,toHalalas,fromHalalas,vatPreview} from '@/lib/finance/money';
 import type { Amount, BillDetail, BillRow, FinApi, FinanceSettings, PayableBill, PaymentRequest } from '@/lib/finance/api';
 import type { Handoff } from '@/lib/handoffs/api';
 import type { Party } from '@/lib/parties/api';
@@ -12,6 +13,8 @@ export type FinanceStatus = 'ready' | 'loading' | 'empty' | 'failed' | 'no-acces
 
 export interface FinanceFixtureOptions {
   role?: FinanceRole;
+  paymentCase?:string;
+  correctionCase?:string;
   status?: FinanceStatus;
   procurementLive?: boolean;
   /** The bills call returns its full 200 rows (the server's cap), for the «200+» line. */
@@ -68,7 +71,9 @@ export function buildFinanceFixture(options: FinanceFixtureOptions = {}) {
     request: role !== 'treasury', approvePay: role !== 'ap', record: role !== 'ap',
   };
   const LIMIT = { limit: role === 'manager' ? null : '50000.00', roles: ['finance_controller'] };
+  const detailSnapshots=new Map<string,BillDetail>();let correctionWrote=false,correctionLost=false,correctionReadFailed=false,correctionStale=false;
   const detail = (id: string): BillDetail => {
+    if(detailSnapshots.has(id))return structuredClone(detailSnapshots.get(id)!);
     const b = BILLS.find((x) => x.id === id) ?? BILLS[0]!;
     const working = ['registered', 'on_hold', 'ready'].includes(b.status);
     return { ...b, versions: [{ id: `${b.id}v1`, version_no: 1, status: 'current', file_id: 'f1', note: null, created_by: other, created_at: now, amount: b.amount,
@@ -110,6 +115,7 @@ export function buildFinanceFixture(options: FinanceFixtureOptions = {}) {
     { id: 'pr6', ref: 'PR-00006', bill: posted, amount: '150.00', status: 'rejected', note: null, requested_by: other, requested_at: now, decided_by: me, decided_at: now,
       decision_reason: 'المبلغ مكرر مع طلب آخر', payment: null, legal_hold: false, version: 2, bank_still_verified: true, bank: bank('k1', 'SA03 •••• 4321') },
   ];
+  if(options.paymentCase==='many-history'&&REQUESTS[4])REQUESTS.push(...Array.from({length:60},(_,i)=>({...structuredClone(REQUESTS[4]!),id:`history-${i}`,ref:`PR-H${String(i).padStart(4,'0')}`})));
   const PAYABLE: PayableBill[] = status === 'empty' || !posted ? [] : [
     { ...posted, outstanding: '2000.00', askable: '1000.00', has_verified_bank: true, legal_hold: false, repair_cost_now: '3500.00', repair_cost_below: true },
     { ...posted, id: 'b6', ref: 'FB-000006', supplier: label(S2), outstanding: '900.00', askable: '900.00', has_verified_bank: false, legal_hold: false },
@@ -130,6 +136,7 @@ export function buildFinanceFixture(options: FinanceFixtureOptions = {}) {
     return value;
   };
 
+  const paymentKeys=new Map<string,PaymentRequest>();let lostRequest=false,lostRecord=false,paymentAck=false,failedPaymentRead=false;
   const api: FinApi = {
     today: () => read('today', () => ({ as_of: now, enabled: true, scope: 'all' })),
     settings: () => read('settings', () => settings),
@@ -155,9 +162,19 @@ export function buildFinanceFixture(options: FinanceFixtureOptions = {}) {
       return { bills: BILLS.filter((b) => (!f.status || f.status.includes(b.status)) && (!needle || `${b.ref} ${b.bill_number} ${b.order_number ?? ''} ${b.supplier?.name_ar} ${b.supplier?.name_en}`.toLowerCase().includes(needle))),
         can: { register: can.register, resolve: can.resolve, approve: can.approve, procurement_live: procurementLive, limit: LIMIT } };
     }, [filters]),
-    bill: (id) => read('bill', () => detail(id), [id]),
+    bill: (id) => {if(options.correctionCase==='ack-read'&&correctionWrote&&!correctionReadFailed){correctionReadFailed=true;calls.push({name:'bill',args:[id]});return Promise.reject(new Error('SIMULATED private correction refresh failed'));}return read('bill', () => detail(id), [id]);},
     registerBill: (fields, key) => write('registerBill', [fields, key], detail('b1')),
-    correctBill: (id, ...a) => write('correctBill', [id, ...a], detail(id)),
+    correctBill: async (id,expected,fields) => {
+      await write('correctBill',[id,expected,fields],null);const old=detail(id);
+      if(options.correctionCase==='stale'&&!correctionStale){correctionStale=true;old.version++;detailSnapshots.set(id,old);throw new Error('stale_version');}
+      if(expected!==old.version)throw new Error('stale_version');
+      const previous=old.versions.find(value=>value.status==='current')!,rate=fields.vat_rate??previous.amount.vat_rate;
+      const lines=fields.lines?.map((line,index)=>({line_no:index+1,order_line_id:line.order_line_id??null,description:line.description??null,qty:Number(line.qty),unit:previous.lines[index]?.unit??null,unit_price:line.unit_price,amount:lineAmount(line.qty,line.unit_price)!}))??[];
+      const before=lines.length?fromHalalas(lines.reduce((sum,line)=>sum+(toHalalas(line.amount)??0),0)):fields.before_vat??previous.amount.before_vat;
+      const amount={...vatPreview(before,rate)!,vat_rate:rate};const value:BillDetail={...old,amount,version:old.version+1,version_no:old.version_no+1,versions:[{...previous,id:`${id}v${old.version_no+1}`,version_no:old.version_no+1,created_by:me,created_at:now,file_id:fields.file_id??previous.file_id,note:fields.note??null,amount,lines},...old.versions.map(value=>({...value,status:'replaced' as const}))]};
+      detailSnapshots.set(id,value);const index=BILLS.findIndex(value=>value.id===id);if(index>=0)BILLS[index]={...BILLS[index]!,amount,version:value.version,version_no:value.version_no};correctionWrote=true;
+      if(options.correctionCase==='lost'&&!correctionLost){correctionLost=true;throw new Error('SIMULATED private correction reply missing');}return structuredClone(value);
+    },
     rematchBill: (id) => write('rematchBill', [id], detail(id)),
     cancelBill: (id, ...a) => write('cancelBill', [id, ...a], detail(id)),
     resolveHold: (...a) => write('resolveHold', a, detail('b1')),
@@ -181,10 +198,23 @@ export function buildFinanceFixture(options: FinanceFixtureOptions = {}) {
     recordPosting: (...a) => write('recordPosting', a, {} as never),
     importPostings: (...a) => write('importPostings', a, { rows: [] }),
     reconcile: () => read('reconcile', () => ({}) as never),
-    payments: (f) => read('payments', () => ({ can: { request: can.request, approve: can.approvePay, record: can.record, on: true, me: ME }, payable: PAYABLE, requests: REQUESTS }), [f]),
-    requestPayment: (...a) => write('requestPayment', a, {} as never),
+    payments: (f) => {if(options.paymentCase==='ack-read'&&paymentAck&&!failedPaymentRead){failedPaymentRead=true;calls.push({name:'payments',args:[f]});return Promise.reject(new Error('SIMULATED private refresh failed'));}return read('payments', () => ({ can: { request: can.request, approve: can.approvePay, record: can.record, on: true, me: ME }, payable: structuredClone(PAYABLE), requests: structuredClone(REQUESTS) }), [f]);},
+    requestPayment: async (billId,amount,note,key) => {
+      await write('requestPayment',[billId,amount,note,key],null);
+      const prior=paymentKeys.get(key);if(prior)return structuredClone(prior);
+      const bill=PAYABLE.find(value=>value.id===billId)!;
+      const result:PaymentRequest={...REQUESTS[1]!,id:`new-${paymentKeys.size+1}`,ref:`PR-${String(7+paymentKeys.size).padStart(5,'0')}`,bill,amount,note,requested_by:me,requested_at:now,status:'requested',version:1};
+      paymentKeys.set(key,result);REQUESTS.unshift(result);paymentAck=true;
+      if(options.paymentCase==='lost-request'&&!lostRequest){lostRequest=true;throw new Error('SIMULATED private missing request reply');}return structuredClone(result);
+    },
     decidePayment: (...a) => write('decidePayment', a, {} as never),
-    recordPayment: (...a) => write('recordPayment', a, {} as never),
+    recordPayment: async (id,paidOn,reference,file) => {
+      await write('recordPayment',[id,paidOn,reference,file],null);
+      const value=REQUESTS.find(value=>value.id===id)!;
+      if(value.status==='paid')return structuredClone(value);
+      value.status='paid';value.version++;value.payment={id:`pay-${id}`,amount:value.amount,paid_on:paidOn,reference:options.paymentCase==='canonical-record'?'BANK-CANONICAL':reference.trim(),evidence_file_id:options.paymentCase==='canonical-record'?'original-evidence':file,recorded_by:me,recorded_at:now};paymentAck=true;
+      if(options.paymentCase==='lost-record'&&!lostRecord){lostRecord=true;throw new Error('SIMULATED private missing recording reply');}return structuredClone(value);
+    },
     cancelPayment: (...a) => write('cancelPayment', a, {} as never),
     history: () => read('history', () => []),
     parties: {

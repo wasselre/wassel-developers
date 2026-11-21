@@ -33,6 +33,7 @@ export interface StateAction {
   label: string;
   onClick: () => void | Promise<void>;
   icon?: ReactNode;
+  disabledReason?: string;
 }
 
 export interface EmptyStateProps {
@@ -50,7 +51,7 @@ export function EmptyState({ message, action, icon: Icon = icons.empty }: EmptyS
     <div className="standard-state standard-state--empty" dir={standardDirection(language)}>
       <span className="standard-state__icon"><Icon /></span>
       <p className="standard-state__message">{message}</p>
-      {action && <Button icon={action.icon} onClick={action.onClick}>{action.label}</Button>}
+      {action && <Button icon={action.icon} onClick={action.onClick} disabledReason={action.disabledReason}>{action.label}</Button>}
     </div>
   );
 }

@@ -8,6 +8,7 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { useCanAccessPage } from '@/hooks/usePermission';
 import { useAccessStore } from '@/lib/access/useAccess';
 import { useIsAr } from './parts';
+import { TaskPageBoundary } from '@/components/ui/standard/TaskPageHost';
 import { WorkspaceFrame } from '@/components/layout/WorkspaceFrame';
 import { HR_SECTIONS } from './sections';
 // The workspace look (headings, buttons, colours) is the Sales workspace's.
@@ -25,7 +26,7 @@ const AccessPage = lazy(() => import('./AccessPage'));
 const SettingsPage = lazy(() => import('./SettingsPage'));
 
 /** Sections that draw their own standard page title (PageTop); the shared bar draws the others' (B2.4). */
-const OWN_TITLE = new Set(['my', 'people']);
+const OWN_TITLE = new Set(['my', 'people', 'jobs', 'availability', 'time-leave', 'today', 'access', 'pay', 'settings']);
 
 export default function HRWorkspace() {
   const { section } = useParams();
@@ -43,7 +44,7 @@ export default function HRWorkspace() {
   const active = section && access[section] ? section : visible[0]?.id;
   if (!waiting && active && section !== active) return <Navigate to={`/hr/${active}`} replace />;
 
-  return <div className="app-sales app-sales-workspace" dir={isAr ? 'rtl' : 'ltr'}>
+  return <TaskPageBoundary><div className="app-sales app-sales-workspace" dir={isAr ? 'rtl' : 'ltr'}>
     <WorkspaceFrame
       label={isAr ? 'أقسام الموارد البشرية' : 'HR sections'}
       tabs={visible.map((s) => ({ key: s.id, label: isAr ? s.label_ar : s.label_en, href: `/hr/${s.id}`, icon: s.icon }))}
@@ -65,5 +66,5 @@ export default function HRWorkspace() {
       {!active && !waiting && <p>{isAr ? 'لا توجد أقسام متاحة لهذا الحساب في الموارد البشرية.' : 'No HR sections are available for this account.'}</p>}
     </div>
     </WorkspaceFrame>
-  </div>;
+  </div></TaskPageBoundary>;
 }

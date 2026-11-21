@@ -1,3 +1,4 @@
+import {useFinanceMemoryDraft} from './memoryDraft';
 /**
  * The design-standard pieces the Bills and Payments sections share (docs/finance.md, design standard SPEC L1, L4,
  * L5). The other Finance sections still use ./parts; nothing here changes what is read, saved or allowed: the
@@ -8,7 +9,11 @@ import { Paperclip } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { type StatusTone } from '@/components/ui/standard/Chips';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
-import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { FailureBanner, RevealedFailureBanner } from '@/components/ui/standard/FailureBanner';
+import { useAppStore } from '@/stores/appStore';
+import { FinanceFileButton } from './FilePreview';
+import { financeAuthoritySnapshot,financeFailure } from './designForms';
+import { UploadProgress } from '@/components/ui/standard/FileList';
 import { FileAdder } from '@/components/ui/standard/FileAdder';
 import { StandardForm, TextField, useStandardForm } from '@/components/ui/standard/Field';
 import { Num } from '@/components/ui/standard/Num';
@@ -18,7 +23,6 @@ import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import { formatDate, toDateValue } from '@/components/ui/standard/dates';
 import { useStandardLanguage, type StandardLanguage } from '@/components/ui/standard/language';
 import type { Amount, BillStatus, HandoffFile } from '@/lib/finance/api';
-import { finError } from '@/lib/finance/labels';
 import { GROUNDWORK_ERRORS } from '@/lib/parties/errors';
 import { rateText, toHalalas } from '@/lib/finance/money';
 import { useFinApi } from './parts';
@@ -150,29 +154,27 @@ export function useSettled<T>(value: T, ms = 300): T {
 }
 
 /** Runs one database action and keeps its refusal (with a count, so the same refusal is announced again). */
-export function useAction() {
-  const { isAr } = useLang();
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<{ text: string; attempt: number }>({ text: '', attempt: 0 });
-  const run = async (fn: () => Promise<unknown>, after?: () => unknown): Promise<boolean> => {
-    setBusy(true);
-    try {
-      await fn();
-      setFailure((f) => ({ text: '', attempt: f.attempt }));
-      await after?.();
-      return true;
-    } catch (e) {
-      setFailure((f) => ({ text: finError(e, isAr), attempt: f.attempt + 1 }));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
-  /** For ConfirmAction and pop-ups: throws the refusal in the person's words so the piece shows it. */
-  const must = async (fn: () => Promise<unknown>) => {
-    try { await fn(); } catch (e) { throw new UserFacingError(finError(e, isAr)); }
-  };
-  return { busy, failure, run, must, clear: () => setFailure((f) => ({ text: '', attempt: f.attempt })) };
+export function useAction(){
+ const authority=financeAuthoritySnapshot(),{isAr}=useLang(),actor=useAppStore(state=>`${state.currentUserId}:${state.authUid??''}`),latest=useRef(actor),mounted=useRef(true),lock=useRef(false);latest.current=actor;
+ const [busy,setBusy]=useState(false),[failure,setFailure]=useState({text:'',attempt:0});
+ useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+ const current=()=>mounted.current&&latest.current===actor&&`${useAppStore.getState().currentUserId}:${useAppStore.getState().authUid??''}`===actor&&financeAuthoritySnapshot()===authority;
+ const run=async(fn:()=>Promise<unknown>,after?:()=>unknown):Promise<boolean>=>{
+  if(lock.current||!current())return false;lock.current=true;setBusy(true);
+  try{
+   try{await fn();}catch(reason){if(current())setFailure(old=>({text:financeFailure(reason,isAr),attempt:old.attempt+1}));return false;}
+   if(current()){setFailure(old=>({text:'',attempt:old.attempt}));
+    // A read after an acknowledged write owns its failure; it cannot make the write repeatable.
+    try{await after?.();}catch{/* The existing read or navigation can be retried separately. */}
+   }
+   return current();
+  }finally{lock.current=false;if(current())setBusy(false);}
+ };
+ const must=async(fn:()=>Promise<unknown>)=>{
+  if(lock.current||!current())throw new UserFacingError(isAr?'انتظر اكتمال الإجراء.':'Wait for the action to finish.');lock.current=true;setBusy(true);
+  try{await fn();if(!current())throw new UserFacingError(isAr?'تغيّرت الصفحة؛ افتح السجل للتحقق من النتيجة.':'The page changed; reopen the record to check the result.');}catch(reason){throw new UserFacingError(financeFailure(reason,isAr));}finally{lock.current=false;if(current())setBusy(false);}
+ };
+ return {busy,failure,run,must,clear:()=>setFailure(old=>({text:'',attempt:old.attempt}))};
 }
 
 const MAX_BUTTONS = 7;
@@ -194,40 +196,34 @@ export function Pick({ label, options, value, onChange, recentKey, searchPlaceho
 }
 
 /** P9.2: adds one file through the normal upload and shows its name once saved; «استبدال الملف» adds another. */
-export function FileBox({ label, fileId, onChange, required, error }: { label: string; fileId: string | null; onChange: (id: string | null) => void; required?: boolean; error?: string }) {
-  const api = useFinApi(); const { isAr, t } = useLang();
-  const [name, setName] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState('');
-  const [replacing, setReplacing] = useState(false);
-  useEffect(() => { if (!fileId) { setName(null); setReplacing(false); } }, [fileId]);
-  const add = async (files: File[]) => {
-    const f = files[0];
-    if (!f) return;
-    setBusy(true); setFailure('');
-    try { const id = await api.upload(f); setName(f.name); setReplacing(false); onChange(id); } catch (e) { setFailure(finError(e, isAr)); } finally { setBusy(false); }
-  };
-  return <div className="fin-std__file">
-    <span className="fin-std__pick-label">{label}{required && <span aria-hidden="true"> *</span>}</span>
-    {fileId && !replacing
-      ? <div className="fin-std__file-row">
-          <span className="fin-std__file-name"><Paperclip aria-hidden="true" size={20} /><bdi>{name ?? t('ملف مرفق', 'File attached')}</bdi></span>
-          <Button tone="quiet" onClick={() => setReplacing(true)}>{t('استبدال الملف', 'Replace file')}</Button>
-        </div>
-      : busy ? <p className="fin-std__meta" role="status">{t('جارٍ رفع الملف…', 'Uploading the file…')}</p>
-        : <FileAdder multiple={false} accept="" label={label} hint={t('ملف واحد: صورة أو PDF', 'One file: a photo or a PDF')} onAdd={(files) => { void add(files); }} />}
-    {failure && <p className="standard-field__error" role="alert">{failure}</p>}
-    {error && !fileId && <p className="standard-field__error" role="alert">{error}</p>}
-  </div>;
+export function FileBox({label,fileId,fileName,onChange,required,error,disabledReason,onBusy,hideLabel=false}:{label:string;fileId:string|null;fileName?:string|null;onChange:(id:string|null,name?:string|null)=>void;required?:boolean;error?:string;disabledReason?:string;onBusy?:(busy:boolean)=>void;hideLabel?:boolean}){
+ const api=useFinApi(),{isAr,t}=useLang(),[name,setName]=useState<string|null>(fileName??null),[replacing,setReplacing]=useState(false),[upload,setUpload]=useState<{file:File;phase:'uploading'|'failed';message:string;attempt:number}|null>(null),mounted=useRef(true),ticket=useRef(0),lock=useRef(false),latest=useRef({onChange,onBusy,disabledReason});latest.current={onChange,onBusy,disabledReason};
+ const busy=upload?.phase==='uploading',pending=!!upload;
+ useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;ticket.current++;latest.current.onBusy?.(false);};},[]);
+ useEffect(()=>{latest.current.onBusy?.(pending);},[pending]);
+ useEffect(()=>{if(!fileId){setName(null);setReplacing(false);}},[fileId]);
+ const add=async(file:File,attempt:number)=>{
+  if(lock.current||latest.current.disabledReason)return false;
+  const actor=useAppStore.getState(),identity=`${actor.currentUserId}:${actor.authUid??''}`,request=++ticket.current,current=()=>mounted.current&&request===ticket.current&&`${useAppStore.getState().currentUserId}:${useAppStore.getState().authUid??''}`===identity&&!latest.current.disabledReason;
+  lock.current=true;latest.current.onBusy?.(true);setUpload({file,phase:'uploading',message:'',attempt});
+  try{const id=await api.upload(file);if(!current())return false;setName(file.name);setReplacing(false);setUpload(null);latest.current.onChange(id,file.name);latest.current.onBusy?.(false);return true;}
+  catch(reason){if(current())setUpload({file,phase:'failed',message:financeFailure(reason,isAr),attempt});return false;}
+  finally{lock.current=false;}
+ };
+ return <div className="fin-std__file">{!hideLabel&&<span className="fin-std__pick-label">{label}{required&&<span aria-hidden="true"> *</span>}</span>}
+ {upload?<><bdi>{upload.file.name}</bdi>{busy?<><UploadProgress label={t('جارٍ الرفع','Uploading')}/><p role="status">{t('جارٍ رفع الملف…','Uploading the file…')}</p></>:<RevealedFailureBanner message={`${t('لم يتأكد رفع الملف؛ ما زال هنا.','The upload was not confirmed; the file is still here.')} ${upload.message}`} attempt={upload.attempt} onClose={()=>{setUpload(null);setReplacing(false);latest.current.onBusy?.(false);}} closeLabel={t('إزالة الملف المختار','Remove chosen file')} onRetry={async()=>{if(!await add(upload.file,upload.attempt+1))throw new UserFacingError(t('تعذر رفع الملف.','The file could not be uploaded.'));}}/>}</>
+ :fileId&&!replacing?<div className="fin-std__file-row"><span className="fin-std__file-name"><Paperclip aria-hidden="true" size={20}/><FinanceFileButton fileId={fileId} name={fileName??name??undefined}>{fileName??name??t('ملف مرفق','File attached')}</FinanceFileButton></span><Button tone="quiet" disabledReason={disabledReason} onClick={()=>setReplacing(true)}>{t('استبدال الملف','Replace file')}</Button></div>
+ :<FileAdder disabledReason={disabledReason} multiple={false} accept="" label={label} hint={t('ملف واحد: صورة أو PDF','One file: a photo or a PDF')} onAdd={files=>{if(files[0])void add(files[0],1);}}/>}
+ {error&&!fileId&&<p className="standard-field__error" role="alert">{error}</p>}</div>;
 }
 
 /** Files another workspace named in a handoff: open the ones the reader may open, ask the sender for the rest. */
 export function HandoffFileButtons({ files }: { files: HandoffFile[] | undefined }) {
-  const api = useFinApi(); const { t } = useLang();
+  const { t } = useLang();
   if (!files?.length) return null;
   return <ul className="fin-std__files">{files.map((f) => <li key={f.file_id}>
     {f.can_open
-      ? <Button tone="quiet" icon={<Paperclip />} onClick={() => void api.openFile(f.file_id)}>{f.name ?? t('ملف', 'File')}</Button>
+      ? <FinanceFileButton fileId={f.file_id} name={f.name??undefined} icon={<Paperclip />}>{f.name ?? t('ملف', 'File')}</FinanceFileButton>
       : <span className="fin-std__meta"><bdi>{f.name ?? t('ملف', 'File')}</bdi> · {t('اطلب الإتاحة من المرسِل', 'ask the sender for access')}</span>}
   </li>)}</ul>;
 }
@@ -236,26 +232,18 @@ export function HandoffFileButtons({ files }: { files: HandoffFile[] | undefined
  * L5 / P3.6: a pop-up that asks for one line of text (a reason) before an action. Its one main button names the
  * action; `consequence` says what cannot be undone (P3.2). A refusal stays in the pop-up with what was typed.
  */
-export function ReasonDialog({ open, title, label, actionLabel, consequence, onSubmit, onClose, minLength = 3 }: {
-  open: boolean; title: string; label: string; actionLabel: string; consequence?: string; onSubmit: (reason: string) => Promise<unknown>; onClose: () => void; minLength?: number;
+export function ReasonDialog({ open, title, label, actionLabel, consequence, onSubmit, onDone, onClose, scopeKey, minLength = 3 }: {
+  open: boolean; title: string; label: string; actionLabel: string; consequence?: string; onSubmit: (reason: string) => Promise<unknown>; onDone?:()=>Promise<unknown>|void; onClose: () => void; scopeKey?:string; minLength?: number;
 }) {
-  const { isAr, t } = useLang();
-  const form = useStandardForm();
-  const [reason, setReason] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<{ text: string; attempt: number }>({ text: '', attempt: 0 });
-  useEffect(() => { if (open) { setReason(''); setFailure({ text: '', attempt: 0 }); } }, [open]);
-  const submit = async () => {
-    if (busy || !form.check()) return;
-    setBusy(true);
-    try { await onSubmit(reason.trim()); } catch (e) { setFailure((f) => ({ text: finError(e, isAr), attempt: f.attempt + 1 })); } finally { setBusy(false); }
-  };
-  return <Overlay open={open} onClose={onClose} title={title} closeBlocked={busy} primary={{ label: actionLabel, busy, onClick: submit }} secondary={{ label: t('إغلاق', 'Close'), onClick: onClose }}>
-    <StandardForm form={form} className="fin-std__dialog" onSubmit={() => { void submit(); }}>
-      {consequence && <p className="fin-std__body">{consequence}</p>}
-      <Refused text={failure.text} attempt={failure.attempt} onClose={() => setFailure((f) => ({ ...f, text: '' }))} />
-      <TextField label={label} value={reason} onChange={setReason} maxLength={500} required
-        validate={(v) => (v.trim().length >= minLength ? undefined : t(`اكتب ${minLength} أحرف على الأقل.`, `Write at least ${minLength} characters.`))} />
+  const { t } = useLang(),form=useStandardForm();
+  const [reason,setReason,clearReason]=useFinanceMemoryDraft(`reason:${scopeKey??title}`,()=>''),command=useAction(),{busy,failure}=command;
+  const submit=async()=>{if(busy||!form.check())return false;return command.run(()=>onSubmit(reason.trim()),async()=>{clearReason();await onDone?.();});};
+  const close=()=>{if(!busy)onClose();};
+  return <Overlay open={open} onClose={close} title={title} closeBlocked={busy} primary={{label:actionLabel,busy,onClick:async()=>{await submit();}}} secondary={{label:t('إغلاق','Close'),onClick:close,disabledReason:busy?t('انتظر اكتمال الإجراء.','Wait for the action to finish.'):undefined}}>
+    <StandardForm form={form} className="fin-std__dialog" onSubmit={()=>{void submit();}}>
+      {consequence&&<p className="fin-std__body">{consequence}</p>}
+      <Refused text={failure.text} attempt={failure.attempt} onClose={command.clear} onRetry={async()=>{if(!await submit())throw new UserFacingError('');}}/>
+      <fieldset disabled={busy} className="fin-std__fieldset"><TextField label={label} value={reason} onChange={setReason} maxLength={500} required validate={value=>value.trim().length>=minLength?undefined:t(`اكتب ${minLength} أحرف على الأقل.`,`Write at least ${minLength} characters.`)}/></fieldset>
     </StandardForm>
   </Overlay>;
 }

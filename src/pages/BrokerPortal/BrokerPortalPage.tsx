@@ -1,3 +1,11 @@
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { LoadingShapes } from '@/components/ui/standard/States';
+import { useBrokerPortalApi } from './lib/apiContext';
+import { TextField } from '@/components/ui/standard/Field';
+import { Button } from '@/components/ui/standard/Button';
+import { Tabs } from '@/components/ui/standard/Tabs';
+import { StandardLanguageProvider } from '@/components/ui/standard/language';
+import { customerStandardStyle, useCustomerTheme, customerReadFailure, useCustomerFence } from '../public/CustomerStandard';
 /**
  * /brokers/:token — public broker portal (no login).
  *
@@ -13,14 +21,12 @@
  * not touch the logged-in app's stored preference).
  */
 
-import type { CSSProperties } from 'react';
 import { companyLogoUrl, useCompanyProfile } from '@/lib/companyProfile/client';
-import { companyDisplayName, companyThemeVars } from '@/lib/companyProfile/format';
+import { companyDisplayName } from '@/lib/companyProfile/format';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, Building2, CheckCircle2, Globe, Library, Loader2, MapPin, Phone, Search, Send } from 'lucide-react';
+import { AlertTriangle, Building2, CheckCircle2, Globe, MapPin, Phone, Send } from 'lucide-react';
 import {
-  fetchPortalOverview, fetchPortalProject,
   type PortalOverview, type PortalProjectCard, type PortalProjectDetail,
 } from './lib/api';
 import { bi, fmtMoneyShort, fmtNum, fmtRange, makeT } from './lib/i18n';
@@ -31,17 +37,27 @@ import { onFlash, type FlashMsg } from './lib/flash';
 
 const TABS: TabKey[] = ['overview', 'units', 'plans', 'photos', 'videos', 'library', 'documents'];
 
-type Load<T> = { phase: 'loading' } | { phase: 'ready'; data: T; at: number } | { phase: 'not-found' } | { phase: 'error'; message: string };
+type Good<T> = { data: T; at: number };
+type Load<T> = ({ phase: 'loading'; previous?: Good<T> } | { phase: 'ready'; data: T; at: number } | { phase: 'not-found' } | { phase: 'error'; message: string; previous?: Good<T> });
+const lastGood = <T,>(state: Load<T>): Good<T> | undefined => state.phase === 'ready' ? { data: state.data, at: state.at } : 'previous' in state ? state.previous : undefined;
+const unavailable = (reason: unknown) => [401, 403, 404].includes(Number((reason as { status?: unknown })?.status));
 
 /** Signed media URLs live 6 h server-side; refresh a bit before that. */
 const STALE_MS = 5 * 60 * 60 * 1000;
 
 export default function BrokerPortalPage() {
   const { token = '' } = useParams<{ token: string }>();
+  const [params] = useSearchParams();
+  return <StandardLanguageProvider language={params.get('lang') === 'en' ? 'en' : 'ar'}><BrokerPortalForToken key={token} token={token} /></StandardLanguageProvider>;
+}
+function BrokerPortalForToken({ token }: { token: string }) {
+  const { fetchPortalOverview, fetchPortalProject } = useBrokerPortalApi();
+  const current = useCustomerFence(token);
   const [params, setParams] = useSearchParams();
   const isAr = params.get('lang') !== 'en';
   const t = makeT(isAr);
   const company = useCompanyProfile();
+  useCustomerTheme(company);
   const brand = companyDisplayName(company, isAr ? 'ar' : 'en');
   const logo = companyLogoUrl(company);
   const projectId = params.get('p');
@@ -54,46 +70,46 @@ export default function BrokerPortalPage() {
   const [sendFor, setSendFor] = useState<PortalProjectCard | null>(null);
   const view: 'projects' | 'library' = params.get('view') === 'library' ? 'library' : 'projects';
   const detailCache = useRef(new Map<string, { data: PortalProjectDetail; at: number }>());
+  const overviewTicket = useRef(0), detailTicket = useRef(0), latestProject = useRef(projectId); latestProject.current = projectId;
+  const detailTargetRef = useRef<string | null>(null), [detailTarget, setDetailTarget] = useState<string | null>(null);
 
   useEffect(() => {
     document.documentElement.dir = isAr ? 'rtl' : 'ltr';
     document.documentElement.lang = isAr ? 'ar' : 'en';
   }, [isAr]);
 
-  const loadOverview = useCallback(() => {
-    setOverview({ phase: 'loading' });
-    fetchPortalOverview(token)
-      .then((data) => setOverview({ phase: 'ready', data, at: Date.now() }))
-      .catch((e: Error & { status?: number }) => {
-        console.error('[broker-portal] overview failed:', e.message);
-        setOverview(e.status === 404 ? { phase: 'not-found' } : { phase: 'error', message: e.message });
-      });
-  }, [token]);
-
-  useEffect(() => { loadOverview(); }, [loadOverview]);
-
-  const loadDetail = useCallback((id: string, force = false) => {
-    const cached = detailCache.current.get(id);
-    if (cached && !force && Date.now() - cached.at < STALE_MS) {
-      setDetail({ phase: 'ready', data: cached.data, at: cached.at });
-      return;
+  const loadOverview = useCallback(async () => {
+    const ticket = ++overviewTicket.current;
+    if (!token) { setOverview({ phase: 'not-found' }); return true; }
+    setOverview((old) => ({ phase: 'loading', previous: lastGood(old) }));
+    try {
+      const data = await fetchPortalOverview(token);
+      if (!current() || overviewTicket.current !== ticket) return false;
+      setOverview({ phase: 'ready', data, at: Date.now() }); return true;
+    } catch (reason) {
+      if (!current() || overviewTicket.current !== ticket) return false;
+      setOverview((old) => unavailable(reason) ? { phase: 'not-found' } : { phase: 'error', message: customerReadFailure(isAr), previous: lastGood(old) }); return false;
     }
-    setDetail({ phase: 'loading' });
-    fetchPortalProject(token, id)
-      .then((data) => {
-        const at = Date.now();
-        detailCache.current.set(id, { data, at });
-        setDetail({ phase: 'ready', data, at });
-      })
-      .catch((e: Error & { status?: number }) => {
-        console.error('[broker-portal] project failed:', e.message);
-        setDetail(e.status === 404 ? { phase: 'not-found' } : { phase: 'error', message: e.message });
-      });
-  }, [token]);
+  }, [token, isAr, current]);
+  useEffect(() => { void loadOverview(); return () => { overviewTicket.current += 1; }; }, [loadOverview]);
 
-  useEffect(() => {
-    if (projectId) loadDetail(projectId);
-  }, [projectId, loadDetail]);
+  const loadDetail = useCallback(async (id: string, force = false) => {
+    const ticket = ++detailTicket.current;
+    const same = detailTargetRef.current === id; detailTargetRef.current = id; setDetailTarget(id);
+    const cached = detailCache.current.get(id);
+    if (cached && !force && Date.now() - cached.at < STALE_MS) { if (current() && latestProject.current === id) setDetail({ phase: 'ready', data: cached.data, at: cached.at }); return true; }
+    setDetail((old) => ({ phase: 'loading', previous: same ? lastGood(old) : undefined }));
+    try {
+      const data = await fetchPortalProject(token, id);
+      if (!current() || detailTicket.current !== ticket || latestProject.current !== id) return false;
+      const at = Date.now(); detailCache.current.set(id, { data, at }); setDetail({ phase: 'ready', data, at }); return true;
+    } catch (reason) {
+      if (!current() || detailTicket.current !== ticket || latestProject.current !== id) return false;
+      if (unavailable(reason)) detailCache.current.delete(id);
+      setDetail((old) => unavailable(reason) ? { phase: 'not-found' } : { phase: 'error', message: customerReadFailure(isAr), previous: same ? lastGood(old) : undefined }); return false;
+    }
+  }, [token, isAr, current]);
+  useEffect(() => { if (projectId) void loadDetail(projectId); return () => { detailTicket.current += 1; }; }, [projectId, loadDetail]);
 
   // A tab left open past the signed-URL lifetime re-fetches on focus.
   useEffect(() => {
@@ -119,7 +135,8 @@ export default function BrokerPortalPage() {
     window.scrollTo({ top: 0 });
   };
 
-  const data = overview.phase === 'ready' ? overview.data : null;
+  const data = lastGood(overview)?.data ?? null;
+  const projectDetail = detailTarget === projectId ? lastGood(detail)?.data ?? null : null;
   const title = data ? (isAr ? data.portal.title_ar : data.portal.title_en) || data.developer.name : '';
   // «مكتبة الرمز» / "Al-Ramz Library" — the English name comes from the portal
   // title with its "… Real Estate Projects" tail removed.
@@ -155,7 +172,7 @@ export default function BrokerPortalPage() {
 
 
   return (
-    <div className="min-h-screen bg-cream-light text-charcoal overflow-x-hidden" style={companyThemeVars(company) as CSSProperties}>
+    <div className="customer-standard min-h-screen bg-cream-light text-charcoal overflow-x-hidden" style={customerStandardStyle(company)}>
       {/* Top bar */}
       <header className="bg-white/90 backdrop-blur-sm border-b border-sand/40">
         <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
@@ -166,37 +183,18 @@ export default function BrokerPortalPage() {
               <div className="text-[11px] text-charcoal/50 truncate">{[t('portalName'), brand].filter(Boolean).join(' · ')}</div>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => update({ lang: isAr ? 'en' : null }, false)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-sand text-sm font-bold text-charcoal hover:border-copper"
-          >
-            <Globe size={15} /> {isAr ? 'English' : 'العربية'}
-          </button>
+          <Button tone="secondary" onClick={() => update({ lang: isAr ? 'en' : null }, false)} icon={<Globe size={20} />}>{isAr ? 'English' : 'العربية'}</Button>
         </div>
       </header>
 
       <main className="max-w-7xl mx-auto px-4 py-6 sm:py-8">
-        {overview.phase === 'loading' && <Centered><Loader2 className="animate-spin text-copper" size={28} /></Centered>}
+        {(!data || (!projectId && view === 'library') || (projectId && !projectDetail)) && <h1 className="standard-visually-hidden">{title || brand || t('portalName')}</h1>}
+        {overview.phase === 'loading' && !data && <Centered><LoadingShapes variant="cards" /></Centered>}
         {overview.phase === 'not-found' && <Message title={t('notFoundTitle')} body={t('notFoundBody')} />}
-        {overview.phase === 'error' && <Message title={t('errorTitle')} body={overview.message} onRetry={loadOverview} retryLabel={t('retry')} />}
+        {overview.phase === 'error' && <Message title={t('errorTitle')} body={overview.message} onRetry={async () => { if (!await loadOverview()) throw new Error(customerReadFailure(isAr)); }} retryLabel={t('retry')} />}
 
         {data && !projectId && (
-          <nav className="mb-6 inline-flex p-1 rounded-2xl bg-white border border-sand/50 shadow-xs">
-            {(['projects', 'library'] as const).map((v) => (
-              <button
-                key={v}
-                type="button"
-                onClick={() => update({ view: v === 'library' ? 'library' : null })}
-                className={`inline-flex items-center gap-2 px-4 sm:px-5 py-2 rounded-xl text-sm font-bold transition ${
-                  view === v ? 'bg-chocolate text-white shadow-sm' : 'text-charcoal hover:bg-cream'
-                }`}
-              >
-                {v === 'projects' ? <Building2 size={16} /> : <Library size={16} />}
-                {v === 'projects' ? t('projects') : libraryTitle}
-              </button>
-            ))}
-          </nav>
+          <Tabs label={t('portalName')} selectedKey={view} onChange={(key) => update({ view: key === 'library' ? 'library' : null })} items={[{ key: 'projects', label: t('projects'), content: null }, { key: 'library', label: libraryTitle, content: null }]} />
         )}
 
         {data && !projectId && view === 'library' && <LibraryView token={token} isAr={isAr} title={libraryTitle} />}
@@ -235,15 +233,7 @@ export default function BrokerPortalPage() {
             <section>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
                 <h2 className="text-2xl font-bold text-chocolate">{t('projects')}</h2>
-                <label className="relative sm:w-80">
-                  <Search size={16} className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40" />
-                  <input
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder={t('searchProjects')}
-                    className="w-full h-11 rounded-xl border border-sand bg-white ps-9 pe-3 text-sm focus:outline-hidden focus:border-copper"
-                  />
-                </label>
+                <TextField label={t('searchProjects')} type="search" value={query} onChange={setQuery} />
               </div>
               {filtered.length === 0 ? (
                 <Message title={t('noResults')} body="" />
@@ -260,15 +250,15 @@ export default function BrokerPortalPage() {
 
         {data && projectId && (
           <>
-            {detail.phase === 'loading' && <Centered><Loader2 className="animate-spin text-copper" size={28} /></Centered>}
+            {(detailTarget !== projectId || detail.phase === 'loading') && !projectDetail && <Centered><LoadingShapes variant="cards" /></Centered>}
             {detail.phase === 'not-found' && <Message title={t('notFoundTitle')} body="" onRetry={() => update({ p: null, tab: null, u: null })} retryLabel={t('back')} />}
-            {detail.phase === 'error' && <Message title={t('errorTitle')} body={detail.message} onRetry={() => loadDetail(projectId, true)} retryLabel={t('retry')} />}
-            {detail.phase === 'ready' && (
+            {detail.phase === 'error' && <Message title={t('errorTitle')} body={detail.message} onRetry={async () => { if (!await loadDetail(projectId, true)) throw new Error(customerReadFailure(isAr)); }} retryLabel={t('retry')} />}
+            {projectDetail && (
               <ProjectView
                 key={projectId}
                 token={token}
                 canSend={data.can_send}
-                detail={detail.data}
+                detail={projectDetail}
                 isAr={isAr}
                 onBack={() => update({ p: null, tab: null, u: null })}
                 tab={tab}
@@ -282,7 +272,7 @@ export default function BrokerPortalPage() {
 
       {sendFor && data && (
         <SendToClientModal
-          token={token}
+          key={`${token}:${sendFor.id}`} token={token}
           projectId={sendFor.id}
           projectName={sendFor.name}
           isAr={isAr}
@@ -351,13 +341,7 @@ function ProjectCard({ p, isAr, onOpen, onSend }: { p: PortalProjectCard; isAr: 
     </button>
     {hasUnits && (
       <div className="px-4 pb-4">
-        <button
-          type="button"
-          onClick={onSend}
-          className="w-full h-10 rounded-xl bg-[#25D366]/10 text-[#128C7E] border border-[#25D366]/30 text-sm font-bold inline-flex items-center justify-center gap-2 hover:bg-[#25D366]/20"
-        >
-          <Send size={15} /> {t('sendShort')}
-        </button>
+        <Button tone="secondary" fullWidth onClick={onSend} icon={<Send size={20} />}>{t('sendShort')}</Button>
       </div>
     )}
     </div>
@@ -400,16 +384,15 @@ function Centered({ children }: { children: React.ReactNode }) {
   return <div className="py-32 flex items-center justify-center">{children}</div>;
 }
 
-function Message({ title, body, onRetry, retryLabel }: { title: string; body: string; onRetry?: () => void; retryLabel?: string }) {
+function Message({ title, body, onRetry, retryLabel }: { title: string; body: string; onRetry?: () => void | Promise<void>; retryLabel?: string }) {
+  if (onRetry) return <FailureBanner placement="in-place" message={`${title}. ${body}`} attempt={1} onRetry={onRetry} retryLabel={retryLabel} />;
   return (
     <div className="max-w-md mx-auto my-16 text-center rounded-3xl bg-white border border-sand/50 p-8">
       <AlertTriangle className="mx-auto text-copper" size={32} />
       <h2 className="mt-3 text-xl font-bold text-chocolate">{title}</h2>
       {body && <p className="mt-2 text-sm text-charcoal/60 leading-7">{body}</p>}
       {onRetry && (
-        <button type="button" onClick={onRetry} className="mt-5 px-4 py-2 rounded-xl bg-copper text-white text-sm font-bold hover:bg-terracotta">
-          {retryLabel}
-        </button>
+        <div className="customer-controls mt-5"><Button tone="secondary" onClick={onRetry}>{retryLabel}</Button></div>
       )}
     </div>
   );

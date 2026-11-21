@@ -1,123 +1,96 @@
-/**
- * «لوحة جديدة» (owner request, 25 October 2026; docs/sales/dashboard-creation.md):
- * choose the type, answer its few questions, tick the blocks, then see the
- * dashboard as it will look and edit any card before creating it. The
- * dashboard opens in «لوحاتي».
- */
-import { Fragment, type ReactNode, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, BadgeDollarSign, Headphones, LayoutGrid, Pencil, Trash2, TrendingUp, X } from 'lucide-react';
+/** The original four-step dashboard creation model, in the owning Home page's task slot. */
+import { Fragment, type ReactNode, useState } from 'react';
+import { ArrowDown, ArrowUp, BadgeDollarSign, Headphones, LayoutGrid, Pencil, Trash2, TrendingUp } from 'lucide-react';
+import { Button, IconButton } from '@/components/ui/standard/Button';
+import { TextField } from '@/components/ui/standard/Field';
+import { TaskPage } from '@/components/ui/standard/TaskPage';
+import { userFacingMessage } from '@/components/ui/standard/UserFacingError';
 import { useAppStore } from '@/stores/appStore';
 import type { DashboardOptions, DashboardsApi } from '@/lib/dashboards/client';
-import {
-  BLOCKS, DASH_TYPES, defaultSettings, filtersOf, syncBlocks, type BlockDef, type BlockItem, type BlockKey, type DashSettings, type DashType, type Filter,
-} from '@/lib/dashboards/blocks';
+import { BLOCKS, DASH_TYPES, defaultSettings, blockDef, filtersOf, syncBlocks, type BlockDef, type BlockItem, type BlockKey, type DashSettings, type DashType, type Filter } from '@/lib/dashboards/blocks';
 import { BlockEditor, BlockPicker, SettingsForm, useAdCampaigns } from './BlockLibrary';
+import { DashboardOutcome, useDashboardSession } from './DashboardSession';
+import { useDashboardPrivate } from './dashboardPrivate';
+import { useDashboardReturn } from './dashboardReturn';
 
 const ICONS = { sales: TrendingUp, marketing: BadgeDollarSign, service: Headphones, mixed: LayoutGrid } as const;
-/** What each type asks before its blocks; a mixed dashboard asks nothing up front. */
-export const TYPE_FILTERS: Record<DashType, Filter[]> = {
-  sales: ['period', 'audience', 'owners'], marketing: ['period', 'campaign'], service: ['period'], mixed: [],
-};
-const NAMES: Record<DashType, [string, string]> = {
-  sales: ['Sales dashboard', 'لوحة المبيعات'], marketing: ['Marketing dashboard', 'لوحة التسويق'],
-  service: ['Customer service dashboard', 'لوحة خدمة العملاء'], mixed: ['My dashboard', 'لوحتي'],
-};
+export const TYPE_FILTERS: Record<DashType, Filter[]> = { sales: ['period', 'audience', 'owners'], marketing: ['period', 'campaign'], service: ['period'], mixed: [] };
+const NAMES: Record<DashType, [string, string]> = { sales: ['Sales dashboard', 'لوحة المبيعات'], marketing: ['Marketing dashboard', 'لوحة التسويق'], service: ['Customer service dashboard', 'لوحة خدمة العملاء'], mixed: ['My dashboard', 'لوحتي'] };
 const MAX_ITEMS = 24;
-
+interface Draft { id: string; type: DashType | null; step: 1 | 2 | 3 | 4; name: string; settings: DashSettings; picked: Set<BlockKey>; items: BlockItem[] }
 export default function CreateDashboard({ api, options, available, renderBlock, onCreate, onCancel }: {
-  api: DashboardsApi; options: DashboardOptions | null; available: (b: BlockDef) => boolean;
-  /** A card as the dashboard will show it, with these settings. */
+  api: DashboardsApi; options: DashboardOptions | null; available: (block: BlockDef) => boolean;
   renderBlock: (item: BlockItem, settings: DashSettings, actions: ReactNode) => ReactNode;
-  onCreate: (name: string, items: BlockItem[], settings: DashSettings) => Promise<void>; onCancel: () => void;
+  onCreate: (name: string, items: BlockItem[], settings: DashSettings, id?: string) => Promise<boolean | void>;
+  onCancel: () => void;
 }) {
-  const isAr = useAppStore((s) => s.language) === 'ar';
-  const t = (en: string, ar: string) => (isAr ? ar : en);
-  const [type, setType] = useState<DashType | null>(null);
-  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
-  const [name, setName] = useState('');
-  const [settings, setSettings] = useState<DashSettings>({});
-  const [picked, setPicked] = useState<Set<BlockKey>>(new Set());
-  const [items, setItems] = useState<BlockItem[]>([]);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const campaigns = useAdCampaigns(api, type === 'marketing' || step === 4);
-  const choose = (k: DashType) => {
-    setType(k); setName(isAr ? NAMES[k][1] : NAMES[k][0]); setSettings(defaultSettings(k)); setItems([]);
-    setPicked(new Set(BLOCKS.filter((b) => b.starter && b.segment === k && available(b)).map((b) => b.key)));
-    setStep(2);
-  };
-  const toggleBlock = (k: BlockKey) => setPicked((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
-  const review = () => { setItems((cur) => syncBlocks(cur, [...picked])); setEditing(null); setStep(4); };
-  const move = (i: number, by: -1 | 1) => setItems((cur) => { const n = [...cur]; const j = i + by; if (j < 0 || j >= n.length) return cur; [n[i], n[j]] = [n[j]!, n[i]!]; return n; });
-  const drop = (id: string) => setItems((cur) => { const n = cur.filter((x) => x.id !== id); setPicked(new Set(n.map((x) => x.block))); return n; });
-  const steps = useMemo(() => [t('Type', 'النوع'), t('Settings', 'الإعدادات'), t('Blocks', 'البطاقات'), t('Review and edit', 'المراجعة والتعديل')], [isAr]); // eslint-disable-line react-hooks/exhaustive-deps
+  const isAr = useAppStore((state) => state.language) === 'ar', t = (en: string, ar: string) => isAr ? ar : en;
+  const [draft, setDraft] = useDashboardPrivate<Draft>('new-dashboard-draft', () => ({ id: crypto.randomUUID(), type: null, step: 1, name: '', settings: {}, picked: new Set(), items: [] }));
+  const { type, step, name, settings, picked, items } = draft;
+  const [editing, setEditing] = useState<string | null>(null), [busy, setBusy] = useState(false), [saved, setSaved] = useState(false), [error, setError] = useState('');
+  const session = useDashboardSession();
+  const returning = useDashboardReturn(), campaigns = useAdCampaigns(api, type === 'marketing' || step === 4);
+  const set = (patch: Partial<Draft>) => setDraft((old) => ({ ...old, ...patch }));
+  const choose = (next: DashType) => set({ type: next, name: isAr ? NAMES[next][1] : NAMES[next][0], settings: defaultSettings(next), items: [],
+    picked: new Set(BLOCKS.filter((block) => block.starter && block.segment === next && available(block)).map((block) => block.key)), step: 2 });
+  const toggleBlock = (key: BlockKey) => setDraft((old) => { const next = new Set(old.picked); if (next.has(key)) next.delete(key); else next.add(key); return { ...old, picked: next }; });
+  const review = () => { setDraft((old) => ({ ...old, items: syncBlocks(old.items, [...old.picked]), step: 4 })); setEditing(null); };
+  const move = (index: number, by: -1 | 1) => setDraft((old) => { const next = [...old.items], target = index + by; if (target < 0 || target >= next.length) return old; [next[index], next[target]] = [next[target]!, next[index]!]; return { ...old, items: next }; });
+  const drop = (id: string) => setDraft((old) => { const next = old.items.filter((item) => item.id !== id); return { ...old, items: next, picked: new Set(next.map((item) => item.block)) }; });
   const create = async () => {
+    if (busy || saved || session?.blocked) return;
     const chosen = step === 4 ? items : syncBlocks(items, [...picked]);
     if (!type || !chosen.length || !name.trim()) return;
-    setBusy(true);
-    try { await onCreate(name.trim(), chosen, settings); } finally { setBusy(false); }
+    setBusy(true); setError('');
+    try {
+      if (await onCreate(name.trim(), chosen, settings, draft.id) === false) return;
+      setSaved(true);
+    } catch (reason) { setError(userFacingMessage(reason, t('The dashboard could not be created. Your choices are still here.', 'تعذّر إنشاء اللوحة. اختياراتك ما زالت هنا.'))); }
+    finally { setBusy(false); }
   };
   const count = step === 4 ? items.length : picked.size;
-  const createLabel = busy ? t('Creating…', 'جارٍ الإنشاء…') : t(`Create (${count} blocks)`, `إنشاء اللوحة (${count.toLocaleString('ar-SA-u-nu-latn')} بطاقة)`);
-  const reviewFilters = filtersOf(items);
-  return <section className="rounded-2xl border-2 border-copper/30 bg-white p-4 sm:p-5 space-y-4" aria-label={t('New dashboard', 'لوحة جديدة')}>
-    <div className="flex items-center gap-3">
-      <h3 className="text-lg font-bold text-chocolate">{t('New dashboard', 'لوحة جديدة')}</h3>
-      <ol className="hidden sm:flex items-center gap-1.5 text-xs text-charcoal/55">{steps.map((s, i) => <li key={s} className={`rounded-full px-2.5 py-0.5 ${step === i + 1 ? 'bg-copper/15 text-copper font-semibold' : ''}`}>{`${i + 1}. ${s}`}</li>)}</ol>
-      <button type="button" className="ms-auto p-1 text-charcoal/55" aria-label={t('Close', 'إغلاق')} onClick={onCancel}><X size={18} /></button>
+  const createLabel = t(`Create (${count} blocks)`, `إنشاء اللوحة (${count} بطاقة)`);
+  const finish = () => { setDraft({ id: crypto.randomUUID(), type: null, step: 1, name: '', settings: {}, picked: new Set(), items: [] }); onCancel(); };
+  const editingItem = editing ? items.find((item) => item.id === editing) : null;
+  if (editingItem) return <BlockEditor item={editingItem} settings={settings} options={options} campaigns={campaigns}
+    onApply={(next) => setDraft((old) => ({ ...old, items: old.items.map((item) => item.id === next.id ? next : item) }))}
+    onClose={() => { setEditing(null); returning.restore(); }} />;
+  const primary = saved || busy ? { label: createLabel, onClick: create, busy, result: saved ? 'saved' as const : undefined, onResultEnd: finish }
+    : step === 2 ? { label: t('Next: choose blocks', 'التالي: اختيار البطاقات'), onClick: () => set({ step: 3 }), disabledReason: name.trim() ? undefined : t('Enter the dashboard name.', 'اكتب اسم اللوحة.') }
+      : step === 3 ? { label: t('Next: review and edit the cards', 'التالي: مراجعة البطاقات وتعديلها'), onClick: review, disabledReason: picked.size ? undefined : t('Choose at least one block.', 'اختر بطاقة واحدة على الأقل.') }
+        : step === 4 ? { label: createLabel, onClick: create, disabledReason: session?.blocked ? t('Check the previous change first.', 'تحقّق من التغيير السابق أولاً.') : count && name.trim() ? undefined : t('Enter a name and choose at least one block.', 'اكتب اسماً واختر بطاقة واحدة على الأقل.') } : undefined;
+  const steps = [t('Type', 'النوع'), t('Settings', 'الإعدادات'), t('Blocks', 'البطاقات'), t('Review and edit', 'المراجعة والتعديل')];
+  return <TaskPage title={t('New dashboard', 'لوحة جديدة')} onClose={onCancel} closeBlocked={busy} primary={primary}>
+    <div className="dashboard-stack"><DashboardOutcome />
+      <ol className="dashboard-steps" aria-label={t('Creation steps', 'خطوات الإنشاء')}>{steps.map((label, index) => <li key={label} aria-current={step === index + 1 ? 'step' : undefined}><bdi>{index + 1}</bdi> · {label}</li>)}</ol>
+      {error && <p role="alert" className="dashboard-error">{error}</p>}
+      <fieldset className="dashboard-stack" disabled={busy || saved || session?.blocked}>{step === 1 && <><h2 className="dashboard-section-label">{t('What is this dashboard about?', 'عن ماذا هذه اللوحة؟')}</h2>
+        <div className="dashboard-block-grid" role="radiogroup" aria-label={t('Dashboard type', 'نوع اللوحة')}>{DASH_TYPES.map((kind) => { const Icon = ICONS[kind.key]; return <Button key={kind.key} role="radio" aria-checked={type === kind.key} tone="secondary" className="dashboard-block-pick" onClick={() => choose(kind.key)}>
+          <Icon /><span className="dashboard-block-pick__text"><strong>{isAr ? kind.ar : kind.en}</strong><span>{isAr ? kind.aboutAr : kind.aboutEn}</span></span>
+        </Button>; })}</div></>}
+      {step === 2 && type && <>
+        <TextField label={t('Name', 'الاسم')} maxLength={80} required value={name} onChange={(next) => set({ name: next })} validate={(next) => next.trim() ? undefined : t('Enter the dashboard name.', 'اكتب اسم اللوحة.')} />
+        {TYPE_FILTERS[type].length ? <SettingsForm layout="form" settings={settings} onChange={(next) => set({ settings: next })} filters={TYPE_FILTERS[type]} options={options} campaigns={campaigns} />
+          : <p>{t('Each block follows the dashboard’s period; a card can have its own filter when edited.', 'كل بطاقة تتبع فترة اللوحة، ويمكن إعطاؤها فلتراً خاصاً عند تعديلها.')}</p>}
+        <p className="dashboard-note">{t('These filters apply to every block and can be changed on the dashboard.', 'تنطبق هذه الفلاتر على كل بطاقة، ويمكن تغييرها من اللوحة.')}</p>
+      </>}
+      {step === 3 && type && <><p>{t('Tick what to show. Next you can review the dashboard and edit each card.', 'اختر ما تريد عرضه. بعدها يمكنك مراجعة اللوحة وتعديل كل بطاقة.')}</p>
+        <BlockPicker type={type} selected={picked} onToggle={toggleBlock} available={available} full={picked.size >= MAX_ITEMS} />
+        <Button tone="secondary" disabledReason={count && name.trim() ? undefined : t('Choose at least one block.', 'اختر بطاقة واحدة على الأقل.')} onClick={create}>{createLabel}</Button>
+      </>}
+      {step === 4 && type && <><p>{t('Review the dashboard with its current numbers. Edit, reorder or remove cards before creating it.', 'راجع اللوحة بأرقامها الحالية. يمكنك تعديل البطاقات وترتيبها وإزالتها قبل الإنشاء.')}</p>
+        {!!filtersOf(items).length && <SettingsForm settings={settings} onChange={(next) => set({ settings: next })} filters={filtersOf(items)} options={options} campaigns={campaigns} />}
+        <div className="dashboard-card-grid">{items.map((item, index) => {
+          const actions = <>
+            <IconButton label={t('Edit', 'تعديل')} icon={<Pencil />} onClick={() => { returning.capture(); setEditing(item.id); }} />
+            <IconButton label={t('Move up', 'إلى الأعلى')} icon={<ArrowUp />} disabled={index === 0} onClick={() => move(index, -1)} />
+            <IconButton label={t('Move down', 'إلى الأسفل')} icon={<ArrowDown />} disabled={index === items.length - 1} onClick={() => move(index, 1)} />
+            <IconButton label={t('Remove', 'حذف')} icon={<Trash2 />} onClick={() => drop(item.id)} />
+          </>;
+          return <Fragment key={item.id}><div data-standard-row={item.id} className={blockDef(item.block)?.component || (item.measure ?? blockDef(item.block)?.card?.measure) === 'report' ? 'dashboard-card-grid__wide' : undefined}>{renderBlock(item, settings, actions)}</div></Fragment>;
+        })}</div>{!items.length && <p>{t('No cards left. Go back to choose some.', 'لم تبقَ بطاقات. ارجع لاختيار بعضها.')}</p>}
+      </>}
+      {step > 1 && <Button tone="secondary" disabled={busy || saved} onClick={() => set({ step: step === 4 ? 3 : step === 3 ? 2 : 1 })}>{t('Back', 'رجوع')}</Button>}</fieldset>
     </div>
-
-    {step === 1 && <div className="space-y-2">
-      <p className="text-sm text-charcoal/70">{t('What is this dashboard about?', 'عن ماذا هذه اللوحة؟')}</p>
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">{DASH_TYPES.map((d) => { const Icon = ICONS[d.key]; return <button key={d.key} type="button" onClick={() => choose(d.key)}
-        className={`rounded-xl border p-3 text-start space-y-1.5 hover:border-copper hover:bg-copper/5 ${type === d.key ? 'border-copper bg-copper/5' : 'border-sand'}`}>
-        <Icon size={20} className="text-copper" /><b className="block text-chocolate">{isAr ? d.ar : d.en}</b>
-        <span className="block text-xs text-charcoal/60 leading-snug">{isAr ? d.aboutAr : d.aboutEn}</span></button>; })}</div>
-    </div>}
-
-    {step === 2 && type && <div className="space-y-4">
-      <label className="grid gap-1 max-w-md"><span className="text-sm font-semibold text-chocolate">{t('Name', 'الاسم')}</span>
-        <input className="form-input" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} /></label>
-      {TYPE_FILTERS[type].length ? <SettingsForm layout="form" settings={settings} onChange={setSettings} filters={TYPE_FILTERS[type]} options={options} campaigns={campaigns} />
-        : <p className="text-sm text-charcoal/60">{t('Nothing to set up front: each block follows the dashboard’s period, and any card can get its own filter when you edit it.', 'لا شيء تضبطه الآن: كل بطاقة تتبع فترة اللوحة، ويمكن إعطاء أي بطاقة فلتراً خاصاً عند تعديلها.')}</p>}
-      <p className="text-xs text-charcoal/55">{t('These filters belong to the dashboard and apply to every block; you can change them on the dashboard at any time.', 'هذه الفلاتر للوحة كلها وتنطبق على كل بطاقة، ويمكنك تغييرها من اللوحة في أي وقت.')}</p>
-    </div>}
-
-    {step === 3 && type && <div className="space-y-2">
-      <p className="text-sm text-charcoal/70">{t('Tick what to show. Next you will see the dashboard and can edit each card.', 'اختر ما تريد عرضه. بعدها سترى اللوحة ويمكنك تعديل كل بطاقة.')}</p>
-      <BlockPicker type={type} selected={picked} onToggle={toggleBlock} available={available} full={picked.size >= MAX_ITEMS} />
-    </div>}
-
-    {step === 4 && type && <div className="space-y-3">
-      <p className="text-sm text-charcoal/70">{t('This is your dashboard as it will look, with real numbers. Edit any card (its name, what it shows, its own filter), reorder or remove it, then create the dashboard.',
-        'هذه لوحتك كما ستظهر، بأرقام حقيقية. عدّل أي بطاقة (اسمها، وماذا تعرض، وفلترها الخاص)، أو رتّبها، أو احذفها، ثم أنشئ اللوحة.')}</p>
-      {!!reviewFilters.length && <div className="rounded-xl border border-sand bg-cream/40 p-3 space-y-2">
-        <p className="text-xs font-semibold text-charcoal/70">{t('Dashboard filters: every card follows them unless it has its own', 'فلاتر اللوحة: تتبعها كل البطاقات إلا ما له فلتر خاص')}</p>
-        <SettingsForm settings={settings} onChange={setSettings} filters={reviewFilters} options={options} campaigns={campaigns} />
-      </div>}
-      <div className="grid gap-4 lg:grid-cols-2">{items.map((it, i) => {
-        const open = editing === it.id;
-        const actions = <>
-          <button type="button" aria-label={t('Edit', 'تعديل')} title={t('Edit', 'تعديل')} className={open ? 'text-copper' : ''} onClick={() => setEditing(open ? null : it.id)}><Pencil size={14} /></button>
-          <button type="button" aria-label={t('Move up', 'إلى الأعلى')} disabled={i === 0} className="disabled:opacity-30" onClick={() => move(i, -1)}><ArrowUp size={14} /></button>
-          <button type="button" aria-label={t('Move down', 'إلى الأسفل')} disabled={i === items.length - 1} className="disabled:opacity-30" onClick={() => move(i, 1)}><ArrowDown size={14} /></button>
-          <button type="button" aria-label={t('Remove', 'حذف')} onClick={() => drop(it.id)}><Trash2 size={14} /></button></>;
-        return <Fragment key={it.id}>
-          {open && <BlockEditor item={it} settings={settings} options={options} campaigns={campaigns}
-            onApply={(n) => setItems((cur) => cur.map((x) => (x.id === n.id ? n : x)))} onClose={() => setEditing(null)} />}
-          {renderBlock(it, settings, actions)}
-        </Fragment>;
-      })}</div>
-      {!items.length && <p className="text-sm text-charcoal/55">{t('No cards left. Go back to tick some.', 'لم تبقَ بطاقات. ارجع لاختيار بعضها.')}</p>}
-    </div>}
-
-    {step > 1 && <div className="flex flex-wrap items-center gap-2 border-t border-sand/50 pt-3">
-      <button type="button" className="rounded-xl px-3 py-2 border border-sand text-sm" onClick={() => setStep(step === 4 ? 3 : step === 3 ? 2 : 1)}>{t('Back', 'رجوع')}</button>
-      {step === 2 && <button type="button" disabled={!name.trim()} className="rounded-xl px-4 py-2 bg-copper text-white font-semibold text-sm disabled:opacity-50" onClick={() => setStep(3)}>{t('Next: choose blocks', 'التالي: اختيار البطاقات')}</button>}
-      {step === 3 && <button type="button" disabled={!picked.size} className="rounded-xl px-4 py-2 bg-copper text-white font-semibold text-sm disabled:opacity-50" onClick={review}>{t('Next: review and edit the cards', 'التالي: مراجعة البطاقات وتعديلها')}</button>}
-      {(step === 3 || step === 4) && <button type="button" disabled={!count || busy || !name.trim()}
-        className={`rounded-xl px-4 py-2 font-semibold text-sm disabled:opacity-50 ${step === 4 ? 'bg-copper text-white' : 'border border-copper/40 text-copper'}`} onClick={() => void create()}>{createLabel}</button>}
-      {(step === 3 || step === 4) && !count && <span className="text-xs text-charcoal/55">{t('Choose at least one block.', 'اختر بطاقة واحدة على الأقل.')}</span>}
-    </div>}
-  </section>;
+  </TaskPage>;
 }

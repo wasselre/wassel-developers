@@ -1,0 +1,10 @@
+/* Keep the shared title's B2 type when a workspace has legacy h1 rules. */
+.standard-page-top .standard-page-top__row .standard-page-top__heading h1 {
+  font-family:var(--standard-font-family);
+  font-size:var(--standard-text-28);
+  font-weight:var(--standard-weight-extra-bold);
+  line-height:1.5;
+}
+.standard-page-top--phone .standard-page-top__row .standard-page-top__heading h1 {
+  font-size:var(--standard-text-24);
+}

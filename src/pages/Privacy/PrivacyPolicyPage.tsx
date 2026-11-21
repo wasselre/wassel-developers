@@ -1,12 +1,13 @@
+import { customerStandardStyle, useCustomerTheme } from '../public/CustomerStandard';
 /**
  * /privacy — the public privacy policy (Arabic first, English below). Linked
  * from the Meta app that sends reservation codes and links on WhatsApp
  * (docs/reservation-signing.md). No account and no CRM store. The company's legal
  * name and contact details come from its profile.
  */
-import { useEffect, type CSSProperties } from 'react';
+import { useEffect } from 'react';
 import { useCompanyProfile } from '@/lib/companyProfile/client';
-import { companyDisplayName, companyLegalName, companyThemeVars, type PublicCompanyProfile } from '@/lib/companyProfile/format';
+import { companyDisplayName, companyLegalName, type PublicCompanyProfile } from '@/lib/companyProfile/format';
 
 const sections = (company: PublicCompanyProfile): Array<{ ar: [string, string]; en: [string, string] }> => {
   const legalAr = companyLegalName(company, 'ar');
@@ -45,11 +46,12 @@ const sections = (company: PublicCompanyProfile): Array<{ ar: [string, string]; 
 
 export default function PrivacyPolicyPage() {
   const company = useCompanyProfile();
+  useCustomerTheme(company);
   const name = companyDisplayName(company, 'ar');
   const list = sections(company);
   useEffect(() => { document.documentElement.dir = 'rtl'; document.documentElement.lang = 'ar'; document.title = name ? `سياسة الخصوصية — ${name}` : 'سياسة الخصوصية'; }, [name]);
   return (
-    <main className="min-h-screen bg-cream-light text-charcoal px-4 py-10" style={companyThemeVars(company) as CSSProperties}>
+    <main className="customer-standard min-h-screen bg-cream-light text-charcoal px-4 py-10" style={customerStandardStyle(company)}>
       <div className="mx-auto max-w-2xl space-y-10">
         <section className="space-y-5">
           <h1 className="text-2xl font-bold text-chocolate">سياسة الخصوصية</h1>
@@ -61,10 +63,10 @@ export default function PrivacyPolicyPage() {
           ))}
         </section>
         <section dir="ltr" lang="en" className="space-y-5 border-t border-chocolate/15 pt-8">
-          <h1 className="text-2xl font-bold text-chocolate">Privacy policy</h1>
+          <h2 className="text-2xl font-bold text-chocolate">Privacy policy</h2>
           {list.map((s) => (
             <div key={s.en[0]} className="space-y-1">
-              <h2 className="font-bold text-chocolate">{s.en[0]}</h2>
+              <h3 className="font-bold text-chocolate">{s.en[0]}</h3>
               <p className="leading-7">{s.en[1]}</p>
             </div>
           ))}

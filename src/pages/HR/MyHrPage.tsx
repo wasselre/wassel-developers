@@ -8,10 +8,13 @@
  * what is kept.
  */
 import { useContext, useState } from 'react';
+import { useAppStore } from '@/stores/appStore';
+import { LeaveRequestForm as LeaveForm } from './LeaveRequestForm';
+export { LeaveRequestForm as LeaveForm } from './LeaveRequestForm';
 import { useNavigate } from 'react-router-dom';
-import { HrApiContext, requestKey, type CaseTask, type LeaveCheck, type LeaveRequest, type Row } from '@/lib/hr/api';
-import { CASE_KIND, CORRECTION_STATUS, EMPLOYEE_STATUS, LEAVE_STATUS, LEAVE_WARNINGS, TIME_KIND, TIME_STATUS, word } from '@/lib/hr/labels';
-import { addDays, balanceText, daysText, minutesText, parseHours, paySplitText, riyadhToday } from '@/lib/hr/format';
+import { HrApiContext, type CaseTask, type LeaveRequest, type Row } from '@/lib/hr/api';
+import { CASE_KIND, CORRECTION_STATUS, EMPLOYEE_STATUS, LEAVE_STATUS, TIME_KIND, TIME_STATUS, word } from '@/lib/hr/labels';
+import { balanceText, daysText, minutesText, parseHours, paySplitText, riyadhToday } from '@/lib/hr/format';
 import { hrError } from '@/lib/hr/errors';
 import { useCanAccessPage } from '@/hooks/usePermission';
 import { useAccessStore, useHas } from '@/lib/access/useAccess';
@@ -47,7 +50,8 @@ const dayMs = (day: string) => Date.parse(`${day}T00:00:00Z`);
 export const LEAVE_TONE: Record<string, StatusTone> = { validated: 'success', approved: 'success', requested: 'sand', rejected: 'quiet', cancelled: 'quiet' };
 const TIME_TONE: Record<string, StatusTone> = { approved: 'success', rejected: 'danger', recorded: 'sand' };
 
-export default function MyHrPage() {
+export default function MyHrPage() { const actor = useAppStore((state) => `${state.currentUserId}:${state.authUid ?? ''}`); return <MyHrForActor key={actor} />; }
+function MyHrForActor() {
   const { lang, isAr, t } = useWords();
   const narrow = useNarrowScreen();
   const api = useContext(HrApiContext);
@@ -60,7 +64,7 @@ export default function MyHrPage() {
   const { data, failure, reload } = useHrData((a) => a.my(), []);
   const list = useListState('my-hr', { view: 'leave' });
   const lane: Lane = (LANES as string[]).includes(list.view) ? list.view as Lane : 'leave';
-  const [sheet, setSheet] = useState<'leave' | 'time' | null>(null);
+  const [sheet, setSheet] = useState<'leave' | 'time' | null>(null), [leaveBusy, setLeaveBusy] = useState(false);
   const [cancelling, setCancelling] = useState<LeaveRequest | null>(null);
   const [correcting, setCorrecting] = useState<Row | null>(null);
   const [finishing, setFinishing] = useState<Task | null>(null);
@@ -181,9 +185,9 @@ export default function MyHrPage() {
         </div>
       </ScreenState>
 
-      <Overlay open={sheet === 'leave'} onClose={() => setSheet(null)} title={t('طلب إجازة', 'Ask for leave')}>
+      <Overlay open={sheet === 'leave'} closeBlocked={leaveBusy} onClose={() => { if (!leaveBusy) setSheet(null); }} title={t('طلب إجازة', 'Ask for leave')}>
         {/* BW-2: after sending, the list switches to leave, so the new request is seen. */}
-        {sheet === 'leave' && <LeaveForm onSent={() => list.setView('leave')} onDone={() => { setSheet(null); void after(); }} />}
+        {sheet === 'leave' && <LeaveForm onBusyChange={setLeaveBusy} onSent={() => list.setView('leave')} onDone={() => { setSheet(null); void after(); }} />}
       </Overlay>
       <Overlay open={sheet === 'time'} onClose={() => setSheet(null)} title={t('تسجيل وقت', 'Record time')}>
         {sheet === 'time' && <TimeForm onSent={() => list.setView('time')} onDone={() => { setSheet(null); void after(); }} />}
@@ -365,117 +369,6 @@ function CorrectionSheet({ entry, onClose, onDone }: { entry: Row | null; onClos
         </StandardForm>
       )}
     </Overlay>
-  );
-}
-
-/**
- * The leave form: the database works out the default end, the days and the pay before anything is sent. Also used
- * by Time & leave, where HR enters leave for `employee`; `onDone` closes it after sending or cancelling.
- */
-export function LeaveForm({ employee, onDone, onSent }: { employee?: string; onDone: () => void; onSent?: () => void }) {
-  const { lang, isAr, t } = useWords();
-  const narrow = useNarrowScreen();
-  const api = useContext(HrApiContext);
-  const types = useHrData((a) => a.leaveTypes(), []);
-  const [key] = useState(requestKey);
-  const [type, setType] = useState('annual');
-  const [from, setFrom] = useState(addDays(riyadhToday(), 1));
-  const [to, setTo] = useState('');
-  const [event, setEvent] = useState('');
-  const [reason, setReason] = useState('');
-  const [file, setFile] = useState<{ id: string; name: string } | null>(null);
-  const [check, setCheck] = useState<LeaveCheck | null>(null);
-  const [checking, setChecking] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [tried, setTried] = useState(false);
-  const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
-  const active = (types.data ?? []).filter((x) => x.active);
-  const chosen = (types.data ?? []).find((x) => x.key === type);
-  const needsEvent = Boolean((chosen?.rules as Row | undefined)?.event_required);
-  // HR entering leave for someone else: the words speak about that person, not to them.
-  const forOther = Boolean(employee);
-  // The upload type only labels the paper (a health document or an HR document). A leave paper opens by the
-  // leave's own rule, kind 'leave': the employee and HR's leave checkers (hr.leave.validate), docs/hr.md.
-  const medical = chosen?.pay === 'tiered' || ['sick', 'maternity'].includes(String(chosen?.key ?? ''));
-  const fail = (e: unknown, safe: string) => setFailure((c) => ({ message: `${hrError(e, isAr)} ${safe}`, attempt: (c?.attempt ?? 0) + 1 }));
-  const preview = async () => {
-    setChecking(true);
-    try {
-      const c = await api.leavePreview(employee ?? null, type, from || null, to || null, event || null);
-      setCheck(c); setFailure(null);
-      if (!to) setTo(c.ends_on);
-    } catch (e) { setCheck(null); fail(e, t('لم يُرسل شيء.', 'Nothing was sent.')); }
-    finally { setChecking(false); }
-  };
-  const eventMissing = needsEvent && !event;
-  const send = async () => {
-    setTried(true);
-    if (eventMissing || !from || busy) return;
-    setBusy(true);
-    try {
-      await api.leaveAction('request', { employee_id: employee ?? null, type, starts_on: from || null, ends_on: to || null, event_date: event || null,
-        reason: reason || null, file_id: file?.id ?? null, request_key: key });
-      onSent?.();
-      onDone();
-    } catch (e) { fail(e, t('لم يُرسل الطلب. ما كتبته باقٍ هنا.', 'The request was not sent. What you typed is still here.')); }
-    finally { setBusy(false); }
-  };
-  if (types.failure && !types.data) {
-    return <FailureBanner placement="in-place" message={failedLine(types.failure.message, lang)} attempt={types.failure.attempt} onRetry={types.reload} />;
-  }
-  return (
-    <div className="hr-form" dir={standardDirection(lang)}>
-      <HrChoice
-        label={t('نوع الإجازة', 'Leave type')}
-        options={active.map((x) => ({ value: String(x.key), label: text(isAr ? x.name_ar : x.name_en) }))}
-        value={type}
-        onChange={(next) => { setType(next); setTo(''); setCheck(null); setFile(null); }}
-      />
-      {chosen && <p className="hr-note"><Num>{text(isAr ? chosen.conditions_ar : chosen.conditions_en)} · {t('المادة', 'Article')} {text(chosen.article)}</Num></p>}
-      {needsEvent && (
-        <div>
-          <DatePicker label={t('تاريخ المناسبة', 'Date of the event')} value={event} allowPast onChange={(v) => { setEvent(v); if (!from || from < v) setFrom(v); setTo(''); setCheck(null); }} />
-          {tried && eventMissing && <p className="standard-field__error" role="alert">{t('هذه الإجازة تُحسب من تاريخ المناسبة؛ اختره.', 'This leave counts from the date of the event; choose it.')}</p>}
-        </div>
-      )}
-      <FormRow keepTogether>
-        <DatePicker label={t('أول يوم', 'First day')} value={from} allowPast onChange={(v) => { setFrom(v); setTo(''); setCheck(null); }} />
-        <DatePicker label={t('آخر يوم', 'Last day')} value={to} allowPast min={from || undefined} optional onChange={(v) => { setTo(v); setCheck(null); }} />
-      </FormRow>
-      <TextField
-        label={forOther ? t('السبب (يراه الموظف والموارد البشرية فقط)', 'Reason (only the employee and HR see it)') : t('السبب (يراه أنت والموارد البشرية فقط)', 'Reason (only you and HR see it)')}
-        value={reason} onChange={setReason} maxLength={1000}
-      />
-      <div className="hr-form__row">
-        <Button tone="secondary" busy={checking} onClick={() => { void preview(); }}>{t('احسب الأيام', 'Work out the days')}</Button>
-      </div>
-      {check && (
-        <div className="hr-check" role="status">
-          <p><strong><Num>{hrRange(check.starts_on, check.ends_on, lang)}</Num></strong> · <Num>{latin(daysText(check.days, isAr))} · {latin(paySplitText(check.pay_split as Record<string, unknown>, isAr))}</Num></p>
-          {check.default_ends_on !== check.ends_on && <p><Num>{t('مدة السياسة تنتهي في', 'The policy\'s length ends on')} {hrDay(check.default_ends_on, lang)}</Num></p>}
-          {check.balance && <p><Num>{latin(balanceText(check.balance, isAr))}</Num></p>}
-          {check.warnings.map((w) => <p key={w} className="hr-check__warning">{word(LEAVE_WARNINGS, w, isAr)}</p>)}
-        </div>
-      )}
-      {file ? (
-        <div className="hr-attach__row">
-          <icons.file />
-          <bdi className="hr-attach__name">{file.name}</bdi>
-          <Button tone="quiet" onClick={() => setFile(null)}>{t('إزالة المرفق', 'Remove the attachment')}</Button>
-        </div>
-      ) : (
-        <HrFileAttach key={medical ? 'health' : 'document'} label={medical ? t('أرفق التقرير الطبي', 'Attach a medical note') : t('إرفاق مستند', 'Attach a paper')}
-          type={medical ? 'health' : 'document'} onUploaded={(id, name) => setFile({ id, name })} />
-      )}
-      {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} />}
-      <div className="hr-form__actions">
-        <Button fullWidth={narrow} busy={busy} onClick={() => { void send(); }}>{t('إرسال الطلب', 'Send the request')}</Button>
-        <Button tone="quiet" fullWidth={narrow} onClick={onDone}>{t('إلغاء', 'Cancel')}</Button>
-      </div>
-      <p className="hr-note">{forOther
-        ? t('يعتمد المدير المباشر للموظف التواريخ دون أن يرى السبب أو النوع، ثم تراجعها الموارد البشرية.', 'The employee\'s line manager approves the dates without seeing the reason or type, then HR checks it.')
-        : t('يعتمد مديرك المباشر التواريخ دون أن يرى السبب أو النوع، ثم تراجعها الموارد البشرية.', 'Your line manager approves the dates without seeing the reason or type, then HR checks it.')}</p>
-    </div>
   );
 }
 

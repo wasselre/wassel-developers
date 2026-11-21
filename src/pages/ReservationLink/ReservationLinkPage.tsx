@@ -1,3 +1,9 @@
+import { StandardLanguageProvider } from '@/components/ui/standard/language';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { LoadingShapes } from '@/components/ui/standard/States';
+import { TextField, Tick } from '@/components/ui/standard/Field';
+import { CustomerButton as Button, CustomerSaveBar, customerStandardStyle, useCustomerTheme, useCustomerFence, useCustomerTask } from '../public/CustomerStandard';
+import { ReservationLinkApiContext, reservationLinkApi, useReservationLinkApi, type ReservationLinkApi } from './apiContext';
 /**
  * /r/:token — the customer's reservation page (docs/reservation-signing.md).
  * No account: the secret link opens it (a one-time code sent to the
@@ -6,15 +12,15 @@
  * frozen document, signs it on screen, uploads the payment receipt, and later
  * downloads the copy signed by the company. Arabic, right to left, phone first.
  */
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { CheckCircle2, CircleDashed, Clock3, Copy, Download, FileUp, Loader2, LockKeyhole, RefreshCw } from 'lucide-react';
+import { CheckCircle2, CircleDashed, Clock3, Copy, Download, FileUp, LockKeyhole, RefreshCw } from 'lucide-react';
 import type { JSONContent } from '@tiptap/core';
 import SignaturePad from '@/components/SignaturePad';
 import { reservationDisplayValues, reservationDocumentHtml } from '@/lib/reservations/pdf';
-import { customerCall, uploadReceipt, type CustomerView } from '@/lib/reservations/signing';
+import { type CustomerView } from '@/lib/reservations/signing';
 import { companyLogoUrl, useCompanyProfile } from '@/lib/companyProfile/client';
-import { companyDisplayName, companyThemeVars, companyWebsiteLabel, documentFontFaces, type PublicCompanyProfile } from '@/lib/companyProfile/format';
+import { companyDisplayName, companyWebsiteLabel, documentFontFaces, type PublicCompanyProfile } from '@/lib/companyProfile/format';
 
 type Opened = { state: 'active' | 'gone' | 'cancelled' | 'expired' | 'unit_taken'; phone_masked?: string; title?: string; code_channel?: 'whatsapp' | 'sms' | null; signed_in?: boolean };
 /** Another reservation won the unit (docs/sales/lead-to-keys.md): the customer is told, kindly, what happens next. */
@@ -22,57 +28,74 @@ const UNIT_TAKEN = 'هذه الوحدة لم تعد متاحة: حُجزت لع�
 const FONTS = documentFontFaces();
 const money = (v: unknown) => Number(v).toLocaleString('ar-SA-u-nu-latn', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 
-export default function ReservationLinkPage() {
+export default function ReservationLinkPage({ api = reservationLinkApi }: { api?: ReservationLinkApi }) {
   const { token = '' } = useParams();
-  const [opened, setOpened] = useState<Opened | null>(null);
-  const [view, setView] = useState<CustomerView | null>(null);
-  const [error, setError] = useState('');
-  const company = useCompanyProfile();
-  const companyName = companyDisplayName(company, 'ar');
-  const logo = companyLogoUrl(company);
+  return <StandardLanguageProvider language="ar"><ReservationLinkApiContext.Provider value={api}><ReservationForToken key={token} token={token} /></ReservationLinkApiContext.Provider></StandardLanguageProvider>;
+}
+function ReservationForToken({ token }: { token: string }) {
+  const api = useReservationLinkApi(), current = useCustomerFence(token);
+  const [opened, setOpened] = useState<Opened | null>(null), [view, setView] = useState<CustomerView | null>(null);
+  const [error, setError] = useState(''), [retryAction, setRetryAction] = useState<'open' | 'view' | null>(null), [attempt, setAttempt] = useState(0);
+  const openTicket = useRef(0), viewTicket = useRef(0);
+  const [viewLoading, setViewLoading] = useState(false);
+  const company = useCompanyProfile(); useCustomerTheme(company);
+  const companyName = companyDisplayName(company, 'ar'), logo = companyLogoUrl(company);
   useEffect(() => { document.documentElement.dir = 'rtl'; document.documentElement.lang = 'ar'; document.title = companyName ? `نموذج حجز وحدة — ${companyName}` : 'نموذج حجز وحدة'; }, [companyName]);
-
   const loadView = useCallback(async () => {
-    const v = await customerCall<CustomerView>(token, 'view');
-    if (v.error === 'session') { setView(null); return false; }
-    if (v.error) { setError(v.error === 'cancelled' ? 'تم إلغاء هذا الحجز.' : v.error === 'expired' ? 'انتهت مدة هذا الحجز.' : v.error === 'unit_taken' ? UNIT_TAKEN : 'تعذر تحميل النموذج. حاول مرة أخرى.'); return false; }
-    setView(v); return true;
-  }, [token]);
-
-  useEffect(() => {
-    void (async () => {
-      const o = await customerCall<Opened>(token, 'open');
-      if (o.error) { setError('تعذر فتح الرابط. تحقق من اتصالك وحاول مرة أخرى.'); return; }
-      setOpened(o);
-      if (o.state === 'active' && o.signed_in) await loadView();
-    })();
-  }, [token, loadView]);
-
-  return (
-    <div className="min-h-screen bg-cream-light text-charcoal" dir="rtl" style={{ ...companyThemeVars(company), fontFamily: 'Tajawal, Arial, sans-serif' } as CSSProperties}>
-      <style>{FONTS}</style>
-      <header className="bg-white border-b border-sand/60">
-        <div className="mx-auto max-w-3xl px-4 py-3 flex items-center justify-between">
-          {logo ? <img src={logo} alt={companyName} className="h-8 w-auto" /> : <span className="text-sm font-bold text-chocolate">{companyName}</span>}
-          <span className="inline-flex items-center gap-1 text-xs text-charcoal/60"><LockKeyhole size={13} />رابط آمن</span>
-        </div>
-      </header>
-      <main className="mx-auto max-w-3xl px-4 py-6 space-y-5">
-        {error ? <Notice tone="error" title={error} />
-          : !opened ? <Spinner />
-          : opened.state === 'gone' ? <Notice tone="error" title="هذا الرابط لم يعد صالحاً" body="ربما أُرسل لك رابط أحدث. تواصل مع موظف المبيعات للحصول على الرابط الصحيح." />
-          : opened.state === 'cancelled' ? <Notice tone="error" title="تم إلغاء هذا الحجز" />
-          : opened.state === 'expired' ? <Notice tone="error" title="انتهت مدة هذا الحجز" body="تواصل مع موظف المبيعات إذا كنت ما زلت ترغب بالحجز." />
-          : opened.state === 'unit_taken' ? <Notice tone="error" title="الوحدة لم تعد متاحة" body={UNIT_TAKEN} />
-          : !view ? <Verify token={token} opened={opened} onVerified={loadView} companyName={companyName} />
-          : <Reservation token={token} view={view} reload={loadView} company={company} />}
-      </main>
-      <footer className="pb-8 text-center text-xs text-charcoal/45" dir="ltr">{companyWebsiteLabel(company)}</footer>
-    </div>
-  );
+    const ticket = ++viewTicket.current; setViewLoading(true);
+    try {
+      const v = await api.call<CustomerView>(token, 'view');
+      if (!current() || viewTicket.current !== ticket) return false;
+      if (v.error === 'session') { setView(null); setOpened((old) => old ? { ...old, signed_in: false } : old); setError(''); setRetryAction(null); return false; }
+      if (v.error) {
+        const terminal = ['cancelled', 'expired', 'unit_taken'].includes(v.error);
+        if (terminal) setView(null);
+        setError(v.error === 'cancelled' ? 'تم إلغاء هذا الحجز.' : v.error === 'expired' ? 'انتهت مدة هذا الحجز.' : v.error === 'unit_taken' ? UNIT_TAKEN : 'تعذر تحميل النموذج. حاول مرة أخرى.');
+        setRetryAction(terminal ? null : 'view'); setAttempt((value) => value + 1); return false;
+      }
+      setView(v); setError(''); setRetryAction(null); return true;
+    } catch {
+      if (current() && viewTicket.current === ticket) { setError('تعذر تحميل النموذج. حاول مرة أخرى.'); setRetryAction('view'); setAttempt((value) => value + 1); } return false;
+    } finally { if (current() && viewTicket.current === ticket) setViewLoading(false); }
+  }, [token, api, current]);
+  const loadOpen = useCallback(async () => {
+    const ticket = ++openTicket.current;
+    try {
+      const o = await api.call<Opened>(token, 'open');
+      if (!current() || openTicket.current !== ticket) return false;
+      if (o.error) throw new Error('open_refused');
+      setOpened(o); setError(''); setRetryAction(null);
+      if (o.state === 'active' && o.signed_in) return loadView();
+      return true;
+    } catch {
+      if (current() && openTicket.current === ticket) { setError('تعذر فتح الرابط. تحقق من اتصالك وحاول مرة أخرى.'); setRetryAction('open'); setAttempt((value) => value + 1); } return false;
+    }
+  }, [token, api, current, loadView]);
+  useEffect(() => { void loadOpen(); return () => { openTicket.current++; viewTicket.current++; }; }, [loadOpen]);
+  const retry = async () => { if (!await (retryAction === 'open' ? loadOpen() : loadView())) throw new Error('تعذرت إعادة المحاولة.'); };
+  return <div className="customer-standard min-h-screen bg-cream-light text-charcoal" dir="rtl" style={customerStandardStyle(company)}>
+    <style>{FONTS}</style>
+    <header className="bg-white border-b border-sand/60"><div className="mx-auto max-w-3xl px-4 py-3 flex items-center justify-between">
+      {logo ? <img src={logo} alt={companyName} className="h-8 w-auto" /> : <span className="text-sm font-bold text-chocolate">{companyName}</span>}
+      <span className="inline-flex items-center gap-1 text-xs text-charcoal/60"><LockKeyhole size={13} />رابط آمن</span>
+    </div></header>
+    <main className="mx-auto max-w-3xl px-4 py-6 space-y-5">
+      {((!opened && !error) || (error && retryAction && !view) || (opened?.signed_in && viewLoading && !view && !error)) && <h1 className="standard-visually-hidden">نموذج حجز وحدة</h1>}
+      {error && retryAction && (view ? <FailureBanner message={error} attempt={attempt} onRetry={retry} onClose={() => { setError(''); setRetryAction(null); }} /> : <FailureBanner message={error} attempt={attempt} onRetry={retry} placement="in-place" />)}
+      {error && !retryAction ? <Notice tone="error" title={error} />
+        : !opened ? (!error && <Spinner />)
+        : opened.state === 'gone' ? <Notice tone="error" title="هذا الرابط لم يعد صالحاً" body="ربما أُرسل لك رابط أحدث. تواصل مع موظف المبيعات للحصول على الرابط الصحيح." />
+        : opened.state === 'cancelled' ? <Notice tone="error" title="تم إلغاء هذا الحجز" />
+        : opened.state === 'expired' ? <Notice tone="error" title="انتهت مدة هذا الحجز" body="تواصل مع موظف المبيعات إذا كنت ما زلت ترغب بالحجز." />
+        : opened.state === 'unit_taken' ? <Notice tone="error" title="الوحدة لم تعد متاحة" body={UNIT_TAKEN} />
+        : view ? <Reservation token={token} view={view} reload={loadView} company={company} />
+        : opened.signed_in && viewLoading ? <Spinner />
+        : !(error && retryAction === 'view') && <Verify token={token} opened={opened} onVerified={loadView} companyName={companyName} />}
+    </main><footer className="pb-8 text-center text-xs text-charcoal/45" dir="ltr">{companyWebsiteLabel(company)}</footer>
+  </div>;
 }
 
-function Spinner() { return <div className="flex justify-center py-16 text-copper"><Loader2 className="animate-spin" /></div>; }
+function Spinner() { return <LoadingShapes variant="cards" />; }
 function Notice({ tone, title, body }: { tone: 'error' | 'ok'; title: string; body?: string }) {
   return <section className={`rounded-2xl border p-5 ${tone === 'error' ? 'border-red-200 bg-white' : 'border-emerald-200 bg-emerald-50'}`}>
     <h1 className={`text-lg font-bold ${tone === 'error' ? 'text-red-700' : 'text-emerald-800'}`}>{title}</h1>
@@ -81,47 +104,43 @@ function Notice({ tone, title, body }: { tone: 'error' | 'ok'; title: string; bo
 }
 
 function Verify({ token, opened, onVerified, companyName }: { token: string; opened: Opened; onVerified: () => Promise<boolean>; companyName: string }) {
-  const [sent, setSent] = useState(false);
-  const [code, setCode] = useState('');
-  const [wait, setWait] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState('');
-  useEffect(() => { if (wait <= 0) return; const id = setTimeout(() => setWait((w) => w - 1), 1000); return () => clearTimeout(id); }, [wait]);
+  const api = useReservationLinkApi(), task = useCustomerTask(token);
+  const [sent, setSent] = useState(false), [code, setCode] = useState(''), [wait, setWait] = useState(0);
+  const [msg, setMsg] = useState(''), [attempt, setAttempt] = useState(0), [retryKind, setRetryKind] = useState<'send' | 'verify'>('send');
+  useEffect(() => { if (wait <= 0) return; const id = setTimeout(() => setWait((value) => value - 1), 1000); return () => clearTimeout(id); }, [wait]);
   const send = async () => {
-    setBusy(true); setMsg('');
-    const r = await customerCall<{ ok?: boolean }>(token, 'send_code');
-    setBusy(false);
-    if (r.ok) { setSent(true); setWait(60); return; }
-    if (r.error === 'wait') { setSent(true); setWait(r.retry_after ?? 60); return; }
-    setMsg(r.error === 'limit' ? 'تم إرسال عدد كبير من الرموز اليوم. حاول غداً أو تواصل مع موظف المبيعات.'
-      : r.code === 'SEND_DISABLED' ? 'إرسال الرمز غير متاح حالياً. تواصل مع موظف المبيعات.' : 'تعذر إرسال الرمز. حاول بعد دقيقة.');
+    if (!opened.code_channel || wait > 0 || !task.begin()) return false;
+    try {
+      const r = await api.call<{ ok?: boolean }>(token, 'send_code'); if (!task.current()) return false;
+      if (r.ok || r.error === 'wait') { setSent(true); setWait(r.retry_after ?? 60); setMsg(''); return true; }
+      setMsg(r.error === 'limit' ? 'تم إرسال عدد كبير من الرموز اليوم. حاول غداً أو تواصل مع موظف المبيعات.' : r.code === 'SEND_DISABLED' ? 'إرسال الرمز غير متاح حالياً. تواصل مع موظف المبيعات.' : 'تعذر إرسال الرمز. حاول بعد دقيقة.');
+    } catch { if (!task.current()) return false; setMsg('تعذر إرسال الرمز. حاول بعد دقيقة.'); }
+    finally { task.finish(); }
+    setRetryKind('send'); setAttempt((value) => value + 1); return false;
   };
   const verify = async () => {
-    setBusy(true); setMsg('');
-    const r = await customerCall<{ ok?: boolean }>(token, 'verify', { code });
-    if (r.ok) { if (!(await onVerified())) setMsg('تعذر فتح النموذج. حاول مرة أخرى.'); setBusy(false); return; }
-    setBusy(false);
-    setMsg(r.error === 'wrong' ? `الرمز غير صحيح.${r.remaining != null ? ` المحاولات المتبقية: ${r.remaining}` : ''}`
-      : r.error === 'expired_code' ? 'انتهت صلاحية الرمز. اطلب رمزاً جديداً.' : r.error === 'locked' ? 'محاولات كثيرة غير صحيحة. حاول بعد ساعة.' : 'تعذر التحقق. حاول مرة أخرى.');
-    if (r.error === 'expired_code') { setSent(false); setCode(''); }
+    if (code.length !== 6 || !task.begin()) return false;
+    try {
+      const r = await api.call<{ ok?: boolean }>(token, 'verify', { code }); if (!task.current()) return false;
+      if (r.ok) return await onVerified();
+      setMsg(r.error === 'wrong' ? `الرمز غير صحيح.${r.remaining != null ? ` المحاولات المتبقية: ${r.remaining}` : ''}` : r.error === 'expired_code' ? 'انتهت صلاحية الرمز. اطلب رمزاً جديداً.' : r.error === 'locked' ? 'محاولات كثيرة غير صحيحة. حاول بعد ساعة.' : 'تعذر التحقق. حاول مرة أخرى.');
+      if (r.error === 'expired_code') { setSent(false); setCode(''); }
+    } catch { if (!task.current()) return false; setMsg('تعذر التحقق. حاول مرة أخرى.'); }
+    finally { task.finish(); }
+    setRetryKind('verify'); setAttempt((value) => value + 1); return false;
   };
-  return <section className="rounded-2xl bg-white border border-sand/60 p-5 space-y-4">
-    <div>
-      <h1 className="text-xl font-bold text-chocolate">{opened.title || 'نموذج حجز وحدة'}</h1>
-      <p className="mt-2 text-sm text-charcoal/70 leading-relaxed">للحفاظ على خصوصيتك، سنرسل رمز تحقق {opened.code_channel === 'sms' ? 'برسالة نصية' : `عبر واتساب من الحساب الرسمي${companyName ? ` لـ${companyName}` : ''}`} إلى رقم جوالك المسجل لدينا <b dir="ltr" className="inline-block">{opened.phone_masked}</b>.</p>
-    </div>
-    {!opened.code_channel && <p className="text-sm text-amber-800 bg-amber-50 rounded-xl p-3">إرسال الرمز غير متاح حالياً. تواصل مع موظف المبيعات لإرسال النموذج بطريقة أخرى.</p>}
-    {sent && opened.code_channel === 'whatsapp' && <p className="text-sm text-charcoal/70 bg-cream-light rounded-xl p-3">وصلك الرمز في واتساب. اضغط «نسخ الرمز» في الرسالة ثم الصقه هنا.</p>}
-    {!sent ? <button type="button" disabled={busy || !opened.code_channel} onClick={() => void send()} className="w-full rounded-xl bg-copper py-3 font-bold text-white disabled:opacity-50">{busy ? 'جارٍ الإرسال…' : 'أرسل رمز التحقق'}</button>
-      : <form onSubmit={(e) => { e.preventDefault(); void verify(); }} className="space-y-3">
-          <label className="block text-sm font-semibold">رمز التحقق
-            <input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" dir="ltr" autoFocus
-              className="mt-1.5 w-full rounded-xl border border-sand px-3 py-3 text-center text-2xl tracking-[.5em] font-bold" aria-label="رمز التحقق" />
-          </label>
-          <button type="submit" disabled={busy || code.length !== 6} className="w-full rounded-xl bg-copper py-3 font-bold text-white disabled:opacity-50">{busy ? 'جارٍ التحقق…' : 'تحقق وافتح النموذج'}</button>
-          <button type="button" disabled={busy || wait > 0} onClick={() => void send()} className="w-full text-sm text-copper disabled:text-charcoal/40">{wait > 0 ? `إعادة الإرسال بعد ${wait} ثانية` : 'إعادة إرسال الرمز'}</button>
-        </form>}
-    {msg && <p role="alert" className="text-sm text-red-700">{msg}</p>}
+  return <section className="customer-panel space-y-4">
+    <h1>{opened.title || 'نموذج حجز وحدة'}</h1>
+    <p>للحفاظ على خصوصيتك، سنرسل رمز تحقق {opened.code_channel === 'sms' ? 'برسالة نصية' : `عبر واتساب من الحساب الرسمي${companyName ? ` لـ${companyName}` : ''}`} إلى رقم جوالك المسجل لدينا <b dir="ltr" className="inline-block">{opened.phone_masked}</b>.</p>
+    {!opened.code_channel && <p role="status">إرسال الرمز غير متاح حالياً. تواصل مع موظف المبيعات لإرسال النموذج بطريقة أخرى.</p>}
+    {sent && opened.code_channel === 'whatsapp' && <p>وصلك الرمز في واتساب. اضغط «نسخ الرمز» في الرسالة ثم الصقه هنا.</p>}
+    {sent && <form id="reservation-code" onSubmit={(event) => { event.preventDefault(); void verify(); }}>
+      <TextField label="رمز التحقق" autoFocus value={code} onChange={(value) => setCode(value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" dir="ltr" maxLength={6} disabled={task.busy} />
+    </form>}
+    {msg && <FailureBanner message={msg} attempt={attempt} onRetry={async () => { if (!await (retryKind === 'send' ? send() : verify())) throw new Error(msg); }} onClose={() => setMsg('')} />}
+    <CustomerSaveBar primary={sent ? <Button tone="main" type="submit" form="reservation-code" busy={task.busy} disabled={task.busy || code.length !== 6}>تحقق وافتح النموذج</Button> : <Button tone="main" busy={task.busy} disabled={task.busy || !opened.code_channel} onClick={() => void send()}>أرسل رمز التحقق</Button>}>
+      {sent && <Button disabled={task.busy || wait > 0} onClick={() => void send()}>{wait > 0 ? `إعادة الإرسال بعد ${wait} ثانية` : 'إعادة إرسال الرمز'}</Button>}
+    </CustomerSaveBar>
   </section>;
 }
 
@@ -153,12 +172,13 @@ function ReservationForm({ token, view, reload, company }: { token: string; view
   useEffect(() => { const b = box.current; if (!b) return; fit(); const o = new ResizeObserver(fit); o.observe(b); return () => o.disconnect(); }, [full]); // eslint-disable-line react-hooks/exhaustive-deps
   const step = signed ? 3 : 1;
   return <>
-    <ol className="grid grid-cols-4 gap-1 text-[11px] text-center">
-      {['مراجعة النموذج', 'التوقيع', 'إيصال الدفع', 'تأكيد الحجز'].map((label, i) => <li key={label} className={`rounded-lg px-1 py-2 ${i + 1 < step ? 'bg-emerald-50 text-emerald-800' : i + 1 === step ? 'bg-copper text-white font-bold' : 'bg-white text-charcoal/50'}`}>{label}</li>)}
+    <h1>نموذج حجز وحدة</h1>
+    <ol className="customer-reservation-steps" aria-label="خطوات الحجز">
+      {['مراجعة النموذج', 'التوقيع', 'إيصال الدفع', 'تأكيد الحجز'].map((label, i) => <li key={label} aria-current={i + 1 === step ? 'step' : undefined} className={`rounded-lg px-1 py-2 ${i + 1 < step ? 'bg-emerald-50 text-emerald-800' : i + 1 === step ? 'bg-copper text-white font-bold' : 'bg-white text-charcoal/50'}`}>{label}</li>)}
     </ol>
     <section className="rounded-2xl bg-white border border-sand/60 overflow-hidden">
       <div className="flex justify-end border-b border-sand/50 px-3 py-2">
-        <button type="button" onClick={() => setFull((v) => !v)} className="text-xs font-semibold text-copper">{full ? 'ملاءمة الشاشة' : 'عرض بالحجم الكامل'}</button>
+        <Button type="button" onClick={() => setFull((v) => !v)} className="text-xs font-semibold text-copper">{full ? 'ملاءمة الشاشة' : 'عرض بالحجم الكامل'}</Button>
       </div>
       <div ref={box} className={full ? 'overflow-x-auto' : 'overflow-hidden'}>
         <div className="relative" style={{ width: full ? 794 : '100%', height: size.height * size.scale }}>
@@ -171,95 +191,111 @@ function ReservationForm({ token, view, reload, company }: { token: string; view
       <summary className="cursor-pointer text-sm font-bold text-chocolate">اقرأ الشروط والأحكام بخط واضح</summary>
       <ol className="mt-3 space-y-2.5 text-[15px] leading-8 text-charcoal/85 list-decimal ps-5">{terms.map((term, i) => <li key={i}>{term}</li>)}</ol>
     </details>}
-    {draft && !signed && <Sign token={token} view={view} reload={reload} />}
+    {draft && !signed && <Sign key={`${token}:${view.document_hash}`} token={token} view={view} reload={reload} />}
     {draft && signed && <Receipt token={token} view={view} reload={reload} />}
   </>;
 }
 
 function Sign({ token, view, reload }: { token: string; view: CustomerView; reload: () => Promise<boolean> }) {
-  const [agree, setAgree] = useState(false);
-  const [name, setName] = useState(String(view.snapshot.client_name ?? ''));
-  const [png, setPng] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState('');
+  const api = useReservationLinkApi(), task = useCustomerTask(`${token}:${view.document_hash}`);
+  const [agree, setAgree] = useState(false), [name, setName] = useState(String(view.snapshot.client_name ?? '')), [png, setPng] = useState<string | null>(null);
+  const [acknowledged, setAcknowledged] = useState(false), [msg, setMsg] = useState(''), [attempt, setAttempt] = useState(0);
   const sign = async () => {
-    setBusy(true); setMsg('');
-    const r = await customerCall<{ ok?: boolean }>(token, 'sign', { name, image: png, document_hash: view.document_hash });
-    if (r.ok) { await reload(); setBusy(false); return; }
-    setBusy(false);
-    setMsg(r.error === 'session' ? 'انتهت الجلسة. أعد فتح الرابط وأدخل رمزاً جديداً.' : r.error === 'name' ? 'اكتب اسمك الكامل.' : r.error === 'signature' ? 'ارسم توقيعك في المساحة المخصصة.'
-      : r.error === 'document_changed' ? 'تغيّر النموذج. أعد تحميل الصفحة.' : r.error === 'already_signed' ? 'تم توقيع النموذج مسبقاً.' : r.error === 'unit_taken' ? UNIT_TAKEN : 'تعذر حفظ التوقيع. حاول مرة أخرى.');
-    if (r.error === 'session' || r.error === 'already_signed') window.location.reload();
+    if (acknowledged || !agree || !png || name.trim().length < 2 || !task.begin()) return false;
+    try {
+      const r = await api.call<{ ok?: boolean }>(token, 'sign', { name, image: png, document_hash: view.document_hash });
+      if (!task.current()) return false;
+      if (r.ok) { setAcknowledged(true); setMsg(''); return await reload(); }
+      setMsg(r.error === 'session' ? 'انتهت الجلسة. أعد فتح الرابط وأدخل رمزاً جديداً.' : r.error === 'name' ? 'اكتب اسمك الكامل.' : r.error === 'signature' ? 'ارسم توقيعك في المساحة المخصصة.' : r.error === 'document_changed' ? 'تغيّر النموذج. أعد تحميل الصفحة.' : r.error === 'already_signed' ? 'تم توقيع النموذج مسبقاً.' : r.error === 'unit_taken' ? UNIT_TAKEN : 'تعذر حفظ التوقيع. حاول مرة أخرى.');
+      if (r.error === 'session' || r.error === 'already_signed') window.location.reload();
+    } catch { if (!task.current()) return false; setMsg('تعذر حفظ التوقيع. حاول مرة أخرى.'); }
+    finally { task.finish(); }
+    setAttempt((value) => value + 1); return false;
   };
-  return <section className="rounded-2xl bg-white border border-sand/60 p-5 space-y-4">
-    <h2 className="text-lg font-bold text-chocolate">توقيع النموذج</h2>
-    <label className="flex items-start gap-2 text-sm leading-relaxed"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-1 h-4 w-4 accent-copper" />
-      قرأت نموذج الحجز وجميع الشروط والأحكام أعلاه، وأوافق عليها.</label>
-    <label className="block text-sm font-semibold">الاسم الكامل
-      <input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} className="mt-1.5 w-full rounded-xl border border-sand px-3 py-2.5" autoComplete="name" />
-    </label>
-    <div><p className="text-sm font-semibold mb-1.5">التوقيع</p><SignaturePad onChange={setPng} /></div>
-    <button type="button" disabled={busy || !agree || !png || name.trim().length < 2} onClick={() => void sign()} className="w-full rounded-xl bg-copper py-3 font-bold text-white disabled:opacity-50">
-      {busy ? 'جارٍ الحفظ…' : 'توقيع النموذج'}</button>
-    <p className="text-xs text-charcoal/50 leading-relaxed">بالضغط على «توقيع النموذج» يُعد توقيعك الإلكتروني ملزماً، ويُسجل مع وقت التوقيع والتحقق من رقم جوالك.</p>
-    {msg && <p role="alert" className="text-sm text-red-700">{msg}</p>}
+  return <section className="customer-panel space-y-4">
+    <h2>توقيع النموذج</h2>
+    <fieldset className="customer-modal-content space-y-4" disabled={task.busy || acknowledged}>
+      <Tick checked={agree} onChange={setAgree} label="قرأت نموذج الحجز وجميع الشروط والأحكام أعلاه، وأوافق عليها." />
+      <TextField label="الاسم الكامل" value={name} onChange={setName} maxLength={120} autoComplete="name" />
+      <div style={{ pointerEvents: task.busy || acknowledged ? 'none' : undefined }}><p>التوقيع</p><SignaturePad onChange={setPng} /></div>
+    </fieldset>
+    {acknowledged && <p role="status">تم توقيع النموذج. حدّث الصفحة لقراءة الخطوة التالية.</p>}
+    {msg && <FailureBanner message={msg} attempt={attempt} onRetry={async () => { if (!await (acknowledged ? reload() : sign())) throw new Error(msg); }} onClose={() => setMsg('')} />}
+    <CustomerSaveBar primary={acknowledged ? <Button tone="main" onClick={async () => { await reload(); }}>تحديث النموذج</Button> : <Button tone="main" busy={task.busy} disabled={task.busy || !agree || !png || name.trim().length < 2} onClick={() => void sign()}>توقيع النموذج</Button>} />
+    <p>بالضغط على «توقيع النموذج» يُعد توقيعك الإلكتروني ملزماً، ويُسجل مع وقت التوقيع والتحقق من رقم جوالك.</p>
   </section>;
 }
 
 function Receipt({ token, view, reload }: { token: string; view: CustomerView; reload: () => Promise<boolean> }) {
-  const s = view.snapshot;
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState('');
-  const [copied, setCopied] = useState(false);
+  const api = useReservationLinkApi(), task = useCustomerTask(token), s = view.snapshot;
+  const [msg, setMsg] = useState(''), [attempt, setAttempt] = useState(0), [retryKind, setRetryKind] = useState<'upload' | 'copy' | null>(null);
+  const [acknowledged, setAcknowledged] = useState(false), [copied, setCopied] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const retainedFile = useRef<File | null>(null), copyLock = useRef(false), copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (copiedTimer.current) clearTimeout(copiedTimer.current); }, []);
+  const fail = (message: string, retry: 'upload' | 'copy' | null) => { setMsg(message); setRetryKind(retry); setAttempt((value) => value + 1); };
   const upload = async (file: File | undefined) => {
-    if (!file) return;
-    if (file.size > 10 * 1024 * 1024) { setMsg('الحد الأقصى لحجم الملف 10 ميجابايت.'); return; }
-    if (!['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/heic'].includes(file.type)) { setMsg('ارفع صورة أو ملف PDF.'); return; }
-    setBusy(true); setMsg('');
-    const r = await uploadReceipt(token, file);
-    if (r.ok) { await reload(); setBusy(false); return; }
-    setBusy(false);
-    setMsg(r.error === 'session' ? 'انتهت الجلسة. أعد فتح الرابط وأدخل رمزاً جديداً.' : r.error === 'type' ? 'ارفع صورة أو ملف PDF.' : r.error === 'size' ? 'الحد الأقصى لحجم الملف 10 ميجابايت.' : r.error === 'unit_taken' ? UNIT_TAKEN : 'تعذر رفع الإيصال. حاول مرة أخرى.');
+    if (!file || acknowledged || !task.current()) return false;
+    retainedFile.current = file;
+    if (file.size > 10 * 1024 * 1024) { fail('الحد الأقصى لحجم الملف 10 ميجابايت.', null); return false; }
+    if (!['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/heic'].includes(file.type)) { fail('ارفع صورة أو ملف PDF.', null); return false; }
+    if (!task.begin()) return false;
+    try {
+      const r = await api.upload(token, file); if (!task.current()) return false;
+      if (r.ok) { setAcknowledged(true); setMsg(''); return await reload(); }
+      fail(r.error === 'session' ? 'انتهت الجلسة. أعد فتح الرابط وأدخل رمزاً جديداً.' : r.error === 'type' ? 'ارفع صورة أو ملف PDF.' : r.error === 'size' ? 'الحد الأقصى لحجم الملف 10 ميجابايت.' : r.error === 'unit_taken' ? UNIT_TAKEN : 'تعذر رفع الإيصال. حاول مرة أخرى.', 'upload');
+    } catch { if (!task.current()) return false; fail('تعذر رفع الإيصال. حاول مرة أخرى.', 'upload'); }
+    finally { task.finish(); }
+    return false;
   };
-  return <section className="rounded-2xl bg-white border border-sand/60 p-5 space-y-4">
-    <div className="flex items-center gap-2 text-emerald-700 text-sm font-semibold"><CheckCircle2 size={18} />تم توقيع النموذج</div>
-    <h2 className="text-lg font-bold text-chocolate">إيصال دفع رسوم الحجز</h2>
-    <p className="text-sm text-charcoal/70 leading-relaxed">حوّل رسوم الحجز <b>{money(s.reservation_amount)} ر.س</b> إلى حساب الشركة، ثم ارفع صورة الإيصال أو ملف PDF.</p>
-    <dl className="rounded-xl bg-cream-light p-3 text-sm grid gap-1.5">
-      <div className="flex justify-between gap-3"><dt className="text-charcoal/60">البنك</dt><dd className="font-semibold">{String(s.bank_name ?? '')}</dd></div>
-      <div className="flex justify-between gap-3"><dt className="text-charcoal/60">اسم الحساب</dt><dd className="font-semibold text-start">{String(s.bank_account_name ?? '')}</dd></div>
-      <div className="flex justify-between gap-3 items-center"><dt className="text-charcoal/60">الآيبان</dt>
-        <dd className="flex items-center gap-2"><span dir="ltr" className="font-mono text-xs sm:text-sm">{String(s.bank_iban ?? '')}</span>
-          <button type="button" aria-label="نسخ الآيبان" onClick={() => { void navigator.clipboard.writeText(String(s.bank_iban ?? '')); setCopied(true); }} className="text-copper"><Copy size={15} /></button></dd></div>
-      {copied && <p className="text-xs text-copper">نُسخ الآيبان.</p>}
+  const copy = async () => {
+    if (!task.current() || copyLock.current) return false; copyLock.current = true;
+    try { await navigator.clipboard.writeText(String(s.bank_iban ?? '')); if (!task.current()) return false; if (retryKind === 'copy') setMsg(''); setCopied(true); if (copiedTimer.current) clearTimeout(copiedTimer.current); copiedTimer.current = setTimeout(() => { if (task.current()) setCopied(false); }, 2000); return true; }
+    catch { if (task.current()) fail('تعذر نسخ الآيبان. حاول مرة أخرى.', 'copy'); return false; }
+    finally { copyLock.current = false; }
+  };
+  return <section className="customer-panel space-y-4">
+    <div role="status" className="flex items-center gap-2"><CheckCircle2 size={18} aria-hidden />تم توقيع النموذج</div>
+    <h2>إيصال دفع رسوم الحجز</h2>
+    <p>حوّل رسوم الحجز <b>{money(s.reservation_amount)} ر.س</b> إلى حساب الشركة، ثم ارفع صورة الإيصال أو ملف PDF.</p>
+    <dl className="rounded-xl bg-cream-light p-3 grid gap-3">
+      <div className="flex justify-between gap-3"><dt>البنك</dt><dd>{String(s.bank_name ?? '')}</dd></div>
+      <div className="flex justify-between gap-3"><dt>اسم الحساب</dt><dd>{String(s.bank_account_name ?? '')}</dd></div>
+      <div className="flex flex-wrap justify-between gap-3 items-center"><dt>الآيبان</dt><dd className="flex flex-wrap items-center gap-2"><bdi dir="ltr">{String(s.bank_iban ?? '')}</bdi><Button aria-label="نسخ الآيبان" onClick={() => void copy()}><Copy size={20} />نسخ الآيبان</Button></dd></div>
+      {copied && <p role="status">نُسخ الآيبان.</p>}
     </dl>
-    <label className={`flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-sand p-6 text-sm cursor-pointer ${busy ? 'opacity-60' : ''}`}>
-      {busy ? <Loader2 className="animate-spin text-copper" /> : <FileUp className="text-copper" />}
-      <span className="font-semibold">{busy ? 'جارٍ الرفع…' : 'اختر صورة الإيصال أو ملف PDF'}</span>
-      <span className="text-xs text-charcoal/50">حتى 10 ميجابايت</span>
-      <input type="file" accept="image/*,application/pdf" className="sr-only" disabled={busy} onChange={(e) => void upload(e.target.files?.[0])} />
+    {acknowledged && <p role="status">تم استلام الإيصال. حدّث الصفحة لقراءة حالة الحجز.</p>}
+    <label className={`flex flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-sand p-6 cursor-pointer ${task.busy ? 'opacity-60' : ''}`}>
+      <FileUp aria-hidden size={24} /><span>{task.busy ? 'جارٍ الرفع…' : 'اختر صورة الإيصال أو ملف PDF'}</span><span>حتى 10 ميجابايت</span>
+      <input ref={fileInput} type="file" accept="image/*,application/pdf" className="sr-only" disabled={task.busy || acknowledged} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void upload(file); }} />
     </label>
-    {msg && <p role="alert" className="text-sm text-red-700">{msg}</p>}
+    {retainedFile.current && <p>{retainedFile.current.name}</p>}
+    <CustomerSaveBar primary={acknowledged ? <Button tone="main" onClick={async () => { await reload(); }}>تحديث حالة الحجز</Button> : <Button tone="main" busy={task.busy} disabled={task.busy} onClick={() => fileInput.current?.click()}>اختر صورة الإيصال أو ملف PDF</Button>} />
+    {msg && <FailureBanner message={msg} attempt={attempt} onRetry={retryKind ? async () => { if (!await (retryKind === 'copy' ? copy() : acknowledged ? reload() : upload(retainedFile.current ?? undefined))) throw new Error(msg); } : undefined} onClose={() => setMsg('')} />}
   </section>;
 }
 
 /** After the receipt: thanks, where the reservation stands, and the signed copy when the company has signed. */
 function ThankYou({ token, view, reload }: { token: string; view: CustomerView; reload: () => Promise<boolean> }) {
+  const api = useReservationLinkApi(), task = useCustomerTask(token);
   const s = view.snapshot;
-  const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [msg, setMsg] = useState('');
   const confirmed = view.status !== 'draft';
   const first = String(s.client_name ?? '').trim().split(/\s+/)[0] ?? '';
   const day = (v: unknown) => (v ? new Date(String(v)).toLocaleString('ar-SA-u-nu-latn-ca-gregory', { dateStyle: 'medium', timeStyle: 'short' }) : '');
   const download = async () => {
-    setBusy(true); setMsg('');
-    const r = await customerCall<{ url?: string }>(token, 'copy');
-    setBusy(false);
-    if (r.url) window.location.href = r.url;
-    else setMsg(r.error === 'session' ? 'انتهت الجلسة. أعد فتح الرابط.' : 'النسخة الموقعة غير جاهزة بعد.');
+    if (!task.begin()) return false;
+    try {
+      const r = await api.call<{ url?: string }>(token, 'copy'); if (!task.current()) return false;
+      if (r.url) { setMsg(''); window.location.href = r.url; return true; }
+      setMsg(r.error === 'session' ? 'انتهت الجلسة. أعد فتح الرابط.' : 'النسخة الموقعة غير جاهزة بعد.');
+    } catch { if (task.current()) setMsg('تعذر تحميل النسخة الموقعة. حاول مرة أخرى.'); }
+    finally { task.finish(); }
+    return false;
   };
-  const refresh = async () => { setRefreshing(true); await reload(); setRefreshing(false); };
+  const refreshLock = useRef(false);
+  const refresh = async () => { if (refreshLock.current || !task.current()) return; refreshLock.current = true; setRefreshing(true); try { await reload(); } finally { refreshLock.current = false; if (task.current()) setRefreshing(false); } };
   const steps: Array<{ title: string; done: boolean; at?: unknown; note?: string }> = [
     { title: 'توقيع نموذج الحجز', done: !!view.client_signature || view.paper_signed, at: view.client_signature?.signed_at },
     { title: 'رفع إيصال دفع رسوم الحجز', done: !!view.receipt_at || confirmed, at: view.receipt_at },
@@ -283,8 +319,8 @@ function ThankYou({ token, view, reload }: { token: string; view: CustomerView; 
     <section className="rounded-2xl border border-sand/60 bg-white p-5 space-y-3" aria-label="حالة الحجز">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-lg font-bold text-chocolate">حالة الحجز</h2>
-        <button type="button" onClick={() => void refresh()} disabled={refreshing} className="inline-flex items-center gap-1 text-xs font-semibold text-copper disabled:opacity-50">
-          <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />تحديث</button>
+        <Button type="button" onClick={() => void refresh()} disabled={refreshing} className="inline-flex items-center gap-1 text-xs font-semibold text-copper disabled:opacity-50">
+          <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />تحديث</Button>
       </div>
       <ol className="space-y-3">
         {steps.map((x, i) => <li key={x.title} className="flex items-start gap-3">
@@ -296,9 +332,9 @@ function ThankYou({ token, view, reload }: { token: string; view: CustomerView; 
           </div>
         </li>)}
       </ol>
-      {view.signed_copy && <button type="button" disabled={busy} onClick={() => void download()} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-copper px-4 py-3 font-bold text-white disabled:opacity-50">
-        <Download size={16} />{busy ? 'جارٍ التجهيز…' : 'تحميل نموذج الحجز الموقع'}</button>}
-      {msg && <p role="alert" className="text-sm text-red-700">{msg}</p>}
+      {view.signed_copy && <Button type="button" disabled={task.busy} busy={task.busy} onClick={() => void download()} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-copper px-4 py-3 font-bold text-white disabled:opacity-50">
+        <Download size={16} />{task.busy ? 'جارٍ التجهيز…' : 'تحميل نموذج الحجز الموقع'}</Button>}
+      {msg && <FailureBanner message={msg} attempt={1} onRetry={async () => { if (!await download()) throw new Error(msg); }} onClose={() => setMsg('')} />}
     </section>
     <p className="text-center text-xs leading-relaxed text-charcoal/55">لأي استفسار تواصل مع موظف المبيعات. يمكنك العودة لهذا الرابط في أي وقت لمعرفة حالة حجزك.</p>
   </>;

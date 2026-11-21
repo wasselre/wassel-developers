@@ -1,3 +1,5 @@
+import {TaskPageBoundary} from '@/components/ui/standard/TaskPageHost';
+import {usePmAuthorityKey} from './designScope';
 /**
  * The Property management workspace (docs/property-management.md): one section bar, each
  * section opened by its own permission (PAGE_GRANTS pm_*), the database deciding the rest.
@@ -29,9 +31,10 @@ const PapersPage = lazy(() => import('./PapersPage'));
 
 
 /** Sections that draw their own standard page title (PageTop); the shared bar draws the others' (B2.4). */
-const OWN_TITLE = new Set(['properties']);
+const OWN_TITLE = new Set(['properties','settings','agreements','people','leasing','rent','papers','finance','maintenance','today','ejar','imports']);
 
-export default function PropertyWorkspace() {
+export default function PropertyWorkspace(){const scope=usePmAuthorityKey();return <TaskPageBoundary key={scope}><PropertyForAuthority/></TaskPageBoundary>;}
+function PropertyForAuthority() {
   const { section } = useParams();
   const isAr = useIsAr();
   const access: Record<string, boolean> = {

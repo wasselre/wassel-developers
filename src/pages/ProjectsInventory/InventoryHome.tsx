@@ -1,3 +1,4 @@
+import { TaskPageBoundary } from '@/components/ui/standard/TaskPageHost';
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/standard/Button";
@@ -349,6 +350,7 @@ export default function InventoryHome() {
   };
 
   return (
+    <TaskPageBoundary>
     <div className="inventory-home" dir={standardDirection(language)}>
       <PageTop title={t.title} subtitle={t.subtitle} action={mainAction} phone={narrow} />
       <ScreenState
@@ -406,6 +408,6 @@ export default function InventoryHome() {
           }}
         />
       )}
-    </div>
+    </div></TaskPageBoundary>
   );
 }

@@ -4,17 +4,25 @@
  * into the app, and what each of them cost. The three blocks share one request
  * per period and campaign. See docs/sales/dashboard-builder.md.
  */
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, type ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { dashboardsApi, type AdRow, type DashboardsApi, type MarketingAds } from '@/lib/dashboards/client';
 import { periodTimes, type TabPeriod } from '@/lib/dashboards/catalog';
 
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { NoAccessState } from '@/components/ui/standard/States';
+import { DataList } from '@/components/ui/standard/DataList';
+import { formatDate, formatFull } from '@/components/ui/standard/dates';
+import { useDashboardSession } from './DashboardSession';
+import { dashboardAuthoritySnapshot, dashboardReadDenied, useDashboardAuthority, useDashboardRead } from './dashboardPrivate';
+
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
 // one request per period and api, shared by the blocks on screen, kept for two minutes
-const cache = new Map<string, { at: number; p: Promise<MarketingAds> }>();
+const caches = new WeakMap<DashboardsApi, Map<string, { at: number; p: Promise<MarketingAds> }>>();
 function load(api: DashboardsApi, period: TabPeriod, campaign: string | null): Promise<MarketingAds> {
-  const key = `${period}|${campaign ?? ''}`; const hit = cache.get(key);
+  let cache = caches.get(api); if (!cache) { cache = new Map(); caches.set(api, cache); }
+  const key = `${dashboardAuthoritySnapshot()}|${period}|${campaign ?? ''}`; const hit = cache.get(key);
   if (hit && Date.now() - hit.at < 120_000) return hit.p;
   const t = periodTimes(period);
   const p = api.ads(t.from, t.to, campaign);
@@ -25,10 +33,10 @@ function load(api: DashboardsApi, period: TabPeriod, campaign: string | null): P
 
 /** Paid ads for the period, all campaigns or one (Meta campaign id). */
 export function useAds(api: DashboardsApi, period: TabPeriod, campaign: string | null = null) {
-  const [data, setData] = useState<MarketingAds | null>(null);
-  const [error, setError] = useState('');
-  useEffect(() => { let live = true; setData(null); setError(''); load(api, period, campaign).then((d) => { if (live) setData(d); }, (e) => { if (live) setError(err(e)); }); return () => { live = false; }; }, [api, period, campaign]);
-  return { data, error };
+  const session = useDashboardSession(); api = session?.api ?? api;
+  const authority = useDashboardAuthority(), read = useCallback(() => load(api, period, campaign), [api, period, campaign, authority]);
+  const state = useDashboardRead(`ads:${authority}:${period}:${campaign}`, authority, read);
+  return { data: state.data, error: state.error ? err(state.error) : '', attempt: state.attempt, reload: () => state.reload().then(() => undefined) };
 }
 
 export function useFmt() {
@@ -44,10 +52,11 @@ export function useFmt() {
 }
 const per = (spend: number, n: number) => (n ? spend / n : null);
 
-function Shell({ data, error, children }: { data: MarketingAds | null; error: string; children: (d: MarketingAds) => ReactNode }) {
+function Shell({ data, error, reload, attempt, children }: { data: MarketingAds | null; error: string; reload: () => Promise<void>; attempt: number; children: (d: MarketingAds) => ReactNode }) {
   const { t } = useFmt();
-  if (error) return <p role="alert" className="text-sm text-red-700">{error}</p>;
-  if (!data) return <p className="text-sm text-charcoal/60 flex items-center gap-2"><Loader2 size={14} className="animate-spin" />{t('Loading Meta’s numbers…', 'جارٍ تحميل أرقام Meta…')}</p>;
+  if (dashboardReadDenied(error)) return <NoAccessState />;
+  if (error) return <FailureBanner message={t('Meta’s numbers could not be loaded.', 'تعذّر تحميل أرقام Meta.')} attempt={attempt} placement="in-place" onRetry={reload} />;
+  if (!data) return <p className="text-[16px] text-[color:var(--standard-earth)] flex items-center gap-2"><Loader2 size={14} className="animate-spin" />{t('Loading Meta’s numbers…', 'جارٍ تحميل أرقام Meta…')}</p>;
   return <>{children(data)}</>;
 }
 
@@ -55,32 +64,32 @@ function Shell({ data, error, children }: { data: MarketingAds | null; error: st
 function Delta({ now, before, lowerIsBetter = false, neutral = false }: { now: number | null; before: number | null; lowerIsBetter?: boolean; neutral?: boolean }) {
   if (now == null || before == null || !before) return null;
   const pct = Math.round(((now - before) / before) * 100);
-  if (!pct) return <span className="text-xs text-charcoal/50">=</span>;
+  if (!pct) return <span className="text-[13px] text-[color:var(--standard-earth)]">=</span>;
   const good = (pct > 0) !== lowerIsBetter;
-  return <span dir="ltr" className={`inline-block text-xs ${neutral ? 'text-charcoal/60' : good ? 'text-emerald-700' : 'text-red-700'}`}>{pct > 0 ? '+' : '−'}{Math.abs(pct)}%</span>;
+  return <span dir="ltr" className={`inline-block text-[13px] ${neutral ? 'text-[color:var(--standard-earth)]' : good ? 'text-[color:var(--standard-success)]' : 'text-[color:var(--standard-danger)]'}`}>{pct > 0 ? '+' : '−'}{Math.abs(pct)}%</span>;
 }
 
 function Tile({ label, value, sub }: { label: string; value: string; sub?: ReactNode }) {
-  return <div className="rounded-xl bg-white border border-sand/50 p-3 min-w-0"><div className="text-xs text-charcoal/60">{label}</div>
-    <div className="text-xl font-bold text-chocolate tabular-nums truncate">{value}</div><div className="flex flex-wrap gap-x-2 text-[11px] text-charcoal/55">{sub}</div></div>;
+  return <div className="rounded-xl bg-white border border-sand/50 p-3 min-w-0"><div className="text-[13px] text-[color:var(--standard-earth)]">{label}</div>
+    <div className="text-xl font-bold text-chocolate tabular-nums truncate">{value}</div><div className="flex flex-wrap gap-x-2 text-[13px] text-[color:var(--standard-earth)]">{sub}</div></div>;
 }
 
 const STATUS: Record<string, [string, string, string]> = {
-  ACTIVE: ['Running', 'يعمل', 'bg-emerald-50 text-emerald-800'], PAUSED: ['Paused', 'متوقف', 'bg-sand/50 text-charcoal/70'],
-  CAMPAIGN_PAUSED: ['Campaign paused', 'الحملة متوقفة', 'bg-sand/50 text-charcoal/70'], ADSET_PAUSED: ['Ad set paused', 'المجموعة متوقفة', 'bg-sand/50 text-charcoal/70'],
+  ACTIVE: ['Running', 'يعمل', 'bg-emerald-50 text-emerald-800'], PAUSED: ['Paused', 'متوقف', 'bg-sand/50 text-[color:var(--standard-earth)]'],
+  CAMPAIGN_PAUSED: ['Campaign paused', 'الحملة متوقفة', 'bg-sand/50 text-[color:var(--standard-earth)]'], ADSET_PAUSED: ['Ad set paused', 'المجموعة متوقفة', 'bg-sand/50 text-[color:var(--standard-earth)]'],
   WITH_ISSUES: ['Has issues', 'به مشكلة', 'bg-red-50 text-red-800'], IN_PROCESS: ['Processing', 'قيد المعالجة', 'bg-amber-50 text-amber-800'],
   PENDING_REVIEW: ['In review', 'قيد المراجعة', 'bg-amber-50 text-amber-800'], DISAPPROVED: ['Rejected', 'مرفوض', 'bg-red-50 text-red-800'],
 };
 function Status({ s }: { s: string | null }) {
   const { isAr } = useFmt(); const x = STATUS[s ?? ''];
-  return <span className={`rounded-full px-2 py-0.5 text-[11px] whitespace-nowrap ${x?.[2] ?? 'bg-sand/50 text-charcoal/70'}`}>{x ? (isAr ? x[1] : x[0]) : (s ?? '—')}</span>;
+  return <span className={`rounded-full px-2 py-0.5 text-[13px] whitespace-nowrap ${x?.[2] ?? 'bg-sand/50 text-[color:var(--standard-earth)]'}`}>{x ? (isAr ? x[1] : x[0]) : (s ?? '—')}</span>;
 }
 
 /** The period at a glance, against the one before, and each campaign. */
 export function AdsOverview({ period, api = dashboardsApi, campaign = null }: { period: TabPeriod; api?: DashboardsApi; campaign?: string | null }) {
   const { num, money, t } = useFmt();
-  const { data, error } = useAds(api, period, campaign);
-  return <Shell data={data} error={error}>{(d) => {
+  const { data, error, attempt, reload } = useAds(api, period, campaign);
+  return <Shell data={data} error={error} attempt={attempt} reload={reload}>{(d) => {
     const n = d.totals.now, b = d.totals.before, cur = d.currency;
     const vs = <span>{t('before', 'قبلها')}: </span>;
     const tiles: [string, string, ReactNode][] = [
@@ -92,18 +101,16 @@ export function AdsOverview({ period, api = dashboardsApi, campaign = null }: { 
       [t('Visited', 'زاروا'), num(n.visited), <>{t('reserved', 'حجزوا وحدة')} {num(n.reserved)}</>],
     ];
     return <div className="space-y-3">
-      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">{tiles.map(([l, v, s]) => <Tile key={l} label={l} value={v} sub={s} />)}</div>
-      <div className="overflow-x-auto"><table className="w-full text-sm">
-        <thead><tr className="text-xs text-charcoal/55">{[t('Campaign', 'الحملة'), t('Status', 'الحالة'), t('Spend', 'الصرف'), t('Conversations', 'محادثات'), t('Leads', 'عملاء'), t('Cost per lead', 'تكلفة العميل'), t('Booked', 'مواعيد')].map((h) => <th key={h} className="text-start font-semibold py-1 px-1">{h}</th>)}</tr></thead>
-        <tbody>{d.campaigns.map((c) => <tr key={c.meta_id} className="border-t border-sand/40">
-          <td className="py-1.5 px-1 font-semibold text-chocolate">{c.name ?? c.meta_id}</td><td className="px-1"><Status s={c.status} /></td>
-          <td className="px-1 tabular-nums">{money(c.spend, cur)}</td><td className="px-1 tabular-nums">{num(c.conversations)}</td>
-          <td className="px-1 tabular-nums">{num(c.leads)}</td><td className="px-1 tabular-nums">{money(per(c.spend, c.leads), cur)}</td><td className="px-1 tabular-nums">{num(c.booked)}</td>
-        </tr>)}</tbody></table>
-        {!d.campaigns.length && <p className="text-sm text-charcoal/55">{t('No campaign spent in this period.', 'لا حملة صرفت في هذه الفترة.')}</p>}</div>
-      <p className="text-[11px] text-charcoal/50">{t(
-        `Meta's numbers updated ${d.updated_at ? new Date(d.updated_at).toLocaleString('en-GB', { timeZone: 'Asia/Riyadh' }) : '—'}; days ${d.from} to ${d.to}, compared with ${d.before_from} to ${d.before_to}. Conversations are Meta's count; leads are the people the app recorded from the ad on WhatsApp.`,
-        `آخر تحديث لأرقام Meta ${d.updated_at ? new Date(d.updated_at).toLocaleString('ar-SA-u-nu-latn', { timeZone: 'Asia/Riyadh' }) : '—'}؛ الأيام ${d.from} إلى ${d.to} مقارنة بـ ${d.before_from} إلى ${d.before_to}. المحادثات من عدّ Meta؛ والعملاء هم من سجلهم التطبيق من الإعلان على واتساب.`)}</p>
+      <div className="dashboard-metric-grid">{tiles.map(([l, v, s]) => <Tile key={l} label={l} value={v} sub={s} />)}</div>
+      <DataList rows={d.campaigns.map((campaign) => ({ ...campaign, id: campaign.meta_id }))} columns={[
+        { key: 'name', label: t('Campaign', 'الحملة'), kind: 'text', primary: true, phone: 'title', value: (row) => row.name ?? t('Unnamed campaign', 'حملة دون اسم'), render: (row) => <>{row.name ?? t('Unnamed campaign', 'حملة دون اسم')}<span className="block"><Status s={row.status} /></span></> },
+        { key: 'spend', label: t('Spend', 'الصرف'), kind: 'text', phone: 'number', render: (row) => money(row.spend, cur) },
+        { key: 'conversations', label: t('Conversations', 'محادثات'), kind: 'number', phone: 'fact' },
+        { key: 'leads', label: t('Leads', 'عملاء'), kind: 'number', phone: 'fact' },
+        { key: 'cost', label: t('Cost per lead / booked', 'تكلفة العميل / المواعيد'), kind: 'text', phone: 'fact', render: (row) => <>{money(per(row.spend, row.leads), cur)} · {num(row.booked)} {t('booked', 'مواعيد')}</> },
+      ]} empty={{ text: t('No campaign spent in this period.', 'لا حملة صرفت في هذه الفترة.') }} />
+      <p className="dashboard-note">{t(`Meta's numbers updated ${d.updated_at ? formatFull(new Date(d.updated_at), new Date(), 'en') : '—'}; days ${formatDate(d.from.slice(0, 10), new Date(), 'en')} to ${formatDate(d.to.slice(0, 10), new Date(), 'en')}, compared with ${formatDate(d.before_from.slice(0, 10), new Date(), 'en')} to ${formatDate(d.before_to.slice(0, 10), new Date(), 'en')}. Conversations are Meta's count; leads are the people the app recorded from the ad on WhatsApp.`,
+        `آخر تحديث لأرقام Meta ${d.updated_at ? formatFull(new Date(d.updated_at), new Date(), 'ar') : '—'}؛ الأيام ${formatDate(d.from.slice(0, 10))} إلى ${formatDate(d.to.slice(0, 10))} مقارنة بـ ${formatDate(d.before_from.slice(0, 10))} إلى ${formatDate(d.before_to.slice(0, 10))}. المحادثات من عدّ Meta؛ والعملاء هم من سجلهم التطبيق من الإعلان على واتساب.`)}</p>
     </div>;
   }}</Shell>;
 }
@@ -111,42 +118,37 @@ export function AdsOverview({ period, api = dashboardsApi, campaign = null }: { 
 /** Every ad: spend, clicks, conversations, leads, bookings and what each cost. */
 export function AdsPerAd({ period, api = dashboardsApi, campaign = null }: { period: TabPeriod; api?: DashboardsApi; campaign?: string | null }) {
   const { num, money, t } = useFmt();
-  const { data, error } = useAds(api, period, campaign);
-  return <Shell data={data} error={error}>{(d) => {
+  const { data, error, attempt, reload } = useAds(api, period, campaign);
+  return <Shell data={data} error={error} attempt={attempt} reload={reload}>{(d) => {
     const cur = d.currency;
     const withLeads = d.ads.filter((a) => a.leads > 0);
     const best = withLeads.length > 1 ? withLeads.reduce((x, y) => ((per(y.spend, y.leads) ?? Infinity) < (per(x.spend, x.leads) ?? Infinity) ? y : x)) : null;
-    const tone = (a: AdRow) => (best && a.meta_id === best.meta_id ? 'bg-emerald-50/70' : a.spend >= 20 && !a.conversations && !a.leads ? 'bg-amber-50/70' : '');
-    return <div className="space-y-2"><div className="overflow-x-auto"><table className="w-full text-sm">
-      <thead><tr className="text-xs text-charcoal/55">{[t('Ad', 'الإعلان'), t('Status', 'الحالة'), t('Spend', 'الصرف'), t('Impressions', 'الظهور'), 'CTR', t('Conversations', 'محادثات'), t('Per conversation', 'تكلفة المحادثة'), t('Leads', 'عملاء'), t('Per lead', 'تكلفة العميل'), t('Booked', 'مواعيد')].map((h) => <th key={h} className="text-start font-semibold py-1 px-1 whitespace-nowrap">{h}</th>)}</tr></thead>
-      <tbody>{d.ads.map((a) => <tr key={a.meta_id} className={`border-t border-sand/40 ${tone(a)}`}>
-        <td className="py-1.5 px-1 min-w-[11rem]"><span className="font-semibold text-chocolate" dir="ltr">{a.name ?? a.meta_id}</span><span className="block text-[11px] text-charcoal/50" dir="ltr">{a.adset ?? ''}</span></td>
-        <td className="px-1"><Status s={a.status} /></td>
-        <td className="px-1 tabular-nums">{money(a.spend, cur)}</td><td className="px-1 tabular-nums">{num(a.impressions)}</td>
-        <td className="px-1 tabular-nums">{num(a.impressions ? (a.link_clicks / a.impressions) * 100 : null, 2)}%</td>
-        <td className="px-1 tabular-nums">{num(a.conversations)}</td><td className="px-1 tabular-nums">{money(per(a.spend, a.conversations), cur)}</td>
-        <td className="px-1 tabular-nums">{num(a.leads)}{a.new_clients ? <span className="text-[11px] text-charcoal/50"> ({t('new', 'جدد')} {num(a.new_clients)})</span> : null}</td>
-        <td className="px-1 tabular-nums">{money(per(a.spend, a.leads), cur)}</td><td className="px-1 tabular-nums">{num(a.booked)}</td>
-      </tr>)}</tbody></table></div>
-      {!d.ads.length && <p className="text-sm text-charcoal/55">{t('No ad spent in this period.', 'لا إعلان صرف في هذه الفترة.')}</p>}
-      <p className="text-[11px] text-charcoal/50">{t('Green: the lowest cost per lead. Amber: spent 20 or more with no conversation or lead.', 'الأخضر: أقل تكلفة لكل عميل. الأصفر: صرف 20 أو أكثر بلا محادثة ولا عميل.')}</p></div>;
+    const tone = (ad: AdRow) => best && ad.meta_id === best.meta_id ? t('Lowest cost per lead', 'أقل تكلفة لكل عميل') : ad.spend >= 20 && !ad.conversations && !ad.leads ? t('Spent 20 or more with no conversation or lead', 'صرف 20 أو أكثر بلا محادثة ولا عميل') : '';
+    return <div className="dashboard-stack"><DataList rows={d.ads.map((ad) => ({ ...ad, id: ad.meta_id }))} columns={[
+      { key: 'name', label: t('Ad', 'الإعلان'), kind: 'text', primary: true, phone: 'title', value: (ad) => ad.name ?? t('Unnamed ad', 'إعلان دون اسم'), render: (ad) => <>{ad.name ?? t('Unnamed ad', 'إعلان دون اسم')}<span className="block">{ad.adset ?? ''} · <Status s={ad.status} /></span>{tone(ad) && <span className="block">{tone(ad)}</span>}</> },
+      { key: 'spend', label: t('Spend', 'الصرف'), kind: 'text', phone: 'number', render: (ad) => money(ad.spend, cur) },
+      { key: 'reach', label: t('Impressions / CTR', 'الظهور / CTR'), kind: 'text', phone: 'fact', render: (ad) => <>{num(ad.impressions)} · <bdi>{num(ad.impressions ? (ad.link_clicks / ad.impressions) * 100 : null, 2)}%</bdi></> },
+      { key: 'conversations', label: t('Conversations / cost each', 'المحادثات / تكلفة المحادثة'), kind: 'text', phone: 'fact', render: (ad) => <>{num(ad.conversations)} · {money(per(ad.spend, ad.conversations), cur)}</> },
+      { key: 'leads', label: t('Leads / cost / booked', 'العملاء / التكلفة / المواعيد'), kind: 'text', phone: 'fact', render: (ad) => <>{num(ad.leads)}{ad.new_clients ? ` (${t('new', 'جدد')} ${num(ad.new_clients)})` : ''} · {money(per(ad.spend, ad.leads), cur)} · {num(ad.booked)} {t('booked', 'مواعيد')}</> },
+    ]} empty={{ text: t('No ad spent in this period.', 'لا إعلان صرف في هذه الفترة.') }} />
+      <p className="text-[13px] text-[color:var(--standard-earth)]">{t('Green: the lowest cost per lead. Amber: spent 20 or more with no conversation or lead.', 'الأخضر: أقل تكلفة لكل عميل. الأصفر: صرف 20 أو أكثر بلا محادثة ولا عميل.')}</p></div>;
   }}</Shell>;
 }
 
 /** Spend, conversations and leads each day. */
 export function AdsDaily({ period, api = dashboardsApi, campaign = null }: { period: TabPeriod; api?: DashboardsApi; campaign?: string | null }) {
   const { num, money, t, isAr } = useFmt();
-  const { data, error } = useAds(api, period, campaign);
-  return <Shell data={data} error={error}>{(d) => {
+  const { data, error, attempt, reload } = useAds(api, period, campaign);
+  return <Shell data={data} error={error} attempt={attempt} reload={reload}>{(d) => {
     const max = Math.max(1, ...d.daily.map((x) => x.spend));
     if (d.daily.length === 1) {
       const x = d.daily[0]!;
-      return <p className="text-sm">{money(x.spend, d.currency)} · {num(x.conversations)} {t('conversations', 'محادثة')} · {num(x.leads)} {t('leads', 'عميل')}</p>;
+      return <p className="text-[16px]">{money(x.spend, d.currency)} · {num(x.conversations)} {t('conversations', 'محادثة')} · {num(x.leads)} {t('leads', 'عميل')}</p>;
     }
-    return <div className="space-y-1.5">{d.daily.map((x) => <div key={x.day} className="grid grid-cols-[6.5rem_1fr_auto] items-center gap-2 text-sm">
-      <span className="text-xs text-charcoal/60">{new Date(`${x.day}T12:00:00+03:00`).toLocaleDateString(isAr ? 'ar-SA-u-nu-latn' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</span>
+    return <div className="space-y-1.5">{d.daily.map((x) => <div key={x.day} className="dashboard-daily-row">
+      <span className="text-[13px] text-[color:var(--standard-earth)]">{formatDate(x.day, new Date(), isAr ? 'ar' : 'en')}</span>
       <span className="h-2.5 rounded-full bg-sand/40 overflow-hidden"><span className="block h-full bg-copper" style={{ width: `${Math.round((x.spend / max) * 100)}%` }} /></span>
-      <span className="text-xs tabular-nums whitespace-nowrap"><b>{money(x.spend, d.currency)}</b> · {num(x.conversations)} {t('conv.', 'محادثة')} · {num(x.leads)} {t('leads', 'عميل')}</span>
+      <span className="text-[13px] tabular-nums whitespace-nowrap"><b>{money(x.spend, d.currency)}</b> · {num(x.conversations)} {t('conv.', 'محادثة')} · {num(x.leads)} {t('leads', 'عميل')}</span>
     </div>)}</div>;
   }}</Shell>;
 }

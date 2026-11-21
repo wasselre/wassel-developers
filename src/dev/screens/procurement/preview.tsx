@@ -1,10 +1,11 @@
 import React from 'react';
+import { settingsFixture } from './settingsFixture';
 import { createRoot } from 'react-dom/client';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { installAccessPreviewRpc } from '@/lib/access/client';
 import { useAccessStore } from '@/lib/access/useAccess';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { ProcApiContext } from '@/lib/procurement/api';
 import OrdersPage from '@/pages/Procurement/OrdersPage';
 import ProcurementWorkspace from '@/pages/Procurement/ProcurementWorkspace';
@@ -66,7 +67,20 @@ useAppStore.setState({ initialized: true, currentUserId: fixture.me.id, authUid:
   users: [{ id: fixture.me.id, name_ar: fixture.me.name, name_en: fixture.me.name_en, profile_id: 'qa', is_active: true }],
   // The workspace's sections open by the role's workspace keys (PAGE_GRANTS), read through this profile.
   profiles: [{ id: 'qa', name: 'qa', is_admin: false, page_access: {} }] } as never);
-(window as unknown as { __procPreview: unknown }).__procPreview = { calls: fixture.calls };
+const settingsDepth = frame === 'settings' ? settingsFixture(params, fixture.api, fixture.calls, fixture.me) : null;
+(window as unknown as { __procPreview: unknown }).__procPreview = { calls: fixture.calls, settings: settingsDepth?.controls };
+Object.assign(window, { procSettingsSetActor: (who: string) => {
+  const users = useAppStore.getState().users;
+  const template = users.find((user) => user.id === fixture.me.id);
+  useAppStore.setState({ currentUserId: who, authUid: who, users: users.some((user) => user.id === who) || !template ? users : [...users, { ...template, id: who, name_ar: 'شخص تجريبي آخر', name_en: 'Another synthetic person' }] });
+  useAccessStore.setState({ me: fixture.access ? { ...fixture.access, user_id: who } : null });
+} });
+
+function PreviewNavigation() {
+  const navigate = useNavigate();
+  React.useEffect(() => { Object.assign(window, { procPreviewNavigate: navigate }); }, [navigate]);
+  return null;
+}
 
 function Preview() {
   const lang = useStandardLanguage();
@@ -81,10 +95,10 @@ function Preview() {
         {lang === 'ar' ? `معاينة محلية · بيانات تجريبية · الدور: ${role} · لا اتصال بالشبكة` : `Local preview · sample data · role: ${role} · no network`}
       </p>
       <main className="proc-preview__main">
-        <ProcApiContext.Provider value={fixture.api}>
+        <ProcApiContext.Provider value={settingsDepth?.api ?? fixture.api}>
           {frame
             ? <MemoryRouter initialEntries={[`/procurement/${frame}`]}>
-                <Routes><Route path="/procurement/:section" element={<ProcurementWorkspace />} /></Routes>
+                <PreviewNavigation /><Routes><Route path="/procurement/:section" element={<ProcurementWorkspace />} /></Routes>
               </MemoryRouter>
             : screen === 'orders' ? <OrdersPage /> : <RequestsPage />}
         </ProcApiContext.Provider>

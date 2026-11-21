@@ -1,66 +1,23 @@
+import { LoadingShapes } from '@/components/ui/standard/States';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { Button } from '@/components/ui/standard/Button';
 /**
  * Media building blocks for the broker page: image grid + full-screen
  * lightbox, video tiles (CRM files, hosted mp4s, YouTube), and document rows
  * with an in-page PDF viewer.
  */
 
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Copy, Download, ExternalLink, FileText, Film, Loader2, Play, X } from 'lucide-react';
-import { flash } from '../lib/flash';
+import { lazy, Suspense, useState } from 'react';
+import { ChevronLeft, ChevronRight, Copy, Download, ExternalLink, FileText, Film, Play, Mic, Music, VolumeX } from 'lucide-react';
+import { copyText, copyImageToClipboard } from '../lib/clipboard';
+import BrokerActionButton from './BrokerActionButton';
+export { copyText, copyImageToClipboard } from '../lib/clipboard';
 import type { HostedVideo, PortalFile, VideoAudio } from '../lib/api';
 import { fmtBytes, fmtDuration, makeT } from '../lib/i18n';
 
 const PdfViewer = lazy(() => import('@/components/ui/PdfViewer'));
 
 // ── Clipboard ──────────────────────────────────────────────────────────────
-
-/** Re-encode any image blob as PNG — the only image type every browser's
- *  clipboard accepts. */
-async function toPng(blob: Blob): Promise<Blob> {
-  if (blob.type === 'image/png') return blob;
-  const bmp = await createImageBitmap(blob);
-  const canvas = document.createElement('canvas');
-  canvas.width = bmp.width;
-  canvas.height = bmp.height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('canvas 2d unavailable');
-  ctx.drawImage(bmp, 0, 0);
-  return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('png encode failed'))), 'image/png'));
-}
-
-/** Copy an image to the clipboard so a broker can paste it straight into
- *  WhatsApp. Falls back to a download where the browser has no image clipboard. */
-export async function copyImageToClipboard(url: string, download: string | null, isAr: boolean): Promise<void> {
-  const t = makeT(isAr);
-  if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) {
-    if (download) window.location.href = download;
-    flash(t('copyUnsupported'), 'error');
-    return;
-  }
-  try {
-    // The item is built synchronously with a PROMISE (Safari only allows a
-    // clipboard write inside the click's own task).
-    const png = fetch(url).then((r) => r.blob()).then(toPng);
-    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
-    flash(t('imageCopied'));
-  } catch (e) {
-    console.error('[broker-portal] image copy failed:', e);
-    if (download) window.location.href = download;
-    flash(t('copyUnsupported'), 'error');
-  }
-}
-
-export async function copyText(text: string, okMsg: string, failMsg: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text);
-    flash(okMsg);
-  } catch (e) {
-    // Clipboard blocked (permissions / insecure context). The text is on
-    // screen and selectable, so say so instead of opening a blocking prompt.
-    console.error('[broker-portal] text copy failed:', e);
-    flash(failMsg, 'error');
-  }
-}
 
 // ── Lightbox ───────────────────────────────────────────────────────────────
 
@@ -74,125 +31,34 @@ export interface LightboxItem {
   postCaption?: string | null;
 }
 
-export function Lightbox({
-  items, index, onIndex, onClose, isAr,
-}: {
-  items: LightboxItem[];
-  index: number;
-  onIndex: (i: number) => void;
-  onClose: () => void;
-  isAr: boolean;
+export function Lightbox({ items, index, onIndex, onClose, isAr }: {
+  items: LightboxItem[]; index: number; onIndex: (i: number) => void; onClose: () => void; isAr: boolean;
 }) {
-  const t = makeT(isAr);
-  const item = items[index];
-  const go = useCallback((delta: number) => {
-    if (items.length < 2) return;
-    onIndex((index + delta + items.length) % items.length);
-  }, [index, items.length, onIndex]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-      // In RTL the "next" arrow points left.
-      if (e.key === 'ArrowRight') go(isAr ? -1 : 1);
-      if (e.key === 'ArrowLeft') go(isAr ? 1 : -1);
-    };
-    window.addEventListener('keydown', onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prev;
-    };
-  }, [go, onClose, isAr]);
-
+  const t = makeT(isAr), item = items[index];
+  const go = (delta: number) => { if (items.length > 1) onIndex((index + delta + items.length) % items.length); };
   if (!item) return null;
-  return (
-    <div className="fixed inset-0 z-80 bg-black/90 flex flex-col" role="dialog" aria-modal="true">
-      <div className="flex items-center justify-between gap-3 px-4 py-3 text-white/90">
-        <div className="text-sm truncate min-w-0">
-          <span className="opacity-60 me-2">{index + 1} / {items.length}</span>
-          {item.caption}
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          {item.kind === 'image' && (
-            <button
-              type="button"
-              onClick={() => void copyImageToClipboard(item.src, item.download ?? null, isAr)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-sm"
-            >
-              <Copy size={16} /> <span className="hidden sm:inline">{t('copyImage')}</span>
-            </button>
-          )}
-          {item.download && (
-            <a href={item.download} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-sm">
-              <Download size={16} /> {t('download')}
-            </a>
-          )}
-          <button type="button" onClick={onClose} aria-label={t('close')} className="p-2 rounded-lg bg-white/10 hover:bg-white/20">
-            <X size={18} />
-          </button>
-        </div>
+  return <Overlay open size="wide" title={item.caption || `${index + 1} / ${items.length}`} onClose={onClose}>
+    <section className="customer-standard space-y-4" onKeyDown={(event) => {
+      if (event.key === 'ArrowRight') { event.preventDefault(); go(isAr ? -1 : 1); }
+      if (event.key === 'ArrowLeft') { event.preventDefault(); go(isAr ? 1 : -1); }
+    }}>
+      <p>{index + 1} / {items.length}</p>
+      <div className="customer-controls">
+        {items.length > 1 && <><Button tone="secondary" aria-label={t('prev')} onClick={() => go(-1)}>{isAr ? <ChevronRight size={22} /> : <ChevronLeft size={22} />}{t('prev')}</Button>
+          <Button tone="secondary" aria-label={t('next')} onClick={() => go(1)}>{isAr ? <ChevronLeft size={22} /> : <ChevronRight size={22} />}{t('next')}</Button></>}
+        {item.kind === 'image' && <BrokerActionButton scope={`${item.id}:${item.src}`} action={(current) => copyImageToClipboard(item.src, item.download ?? null, isAr, current)} failure={t('copyUnsupported')} success={t('imageCopied')}><Copy size={20} />{t('copyImage')}</BrokerActionButton>}
+        {item.download && <a className="inline-flex items-center gap-2" href={item.download}><Download size={16} />{t('download')}</a>}
       </div>
-      <div className="relative flex-1 flex items-center justify-center px-2 pb-4 min-h-0" onClick={onClose}>
-        {item.kind === 'image' ? (
-          <img
-            src={item.src}
-            alt={item.caption ?? ''}
-            className="max-w-full max-h-full object-contain rounded-lg shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          />
-        ) : (
-          <video
-            key={item.src}
-            src={item.src}
-            controls
-            autoPlay
-            playsInline
-            className="max-w-full max-h-full rounded-lg shadow-2xl bg-black"
-            onClick={(e) => e.stopPropagation()}
-          />
-        )}
-        {items.length > 1 && (
-          <>
-            <button
-              type="button"
-              aria-label={t('prev')}
-              onClick={(e) => { e.stopPropagation(); go(-1); }}
-              className="absolute inset-s-2 top-1/2 -translate-y-1/2 p-3 rounded-full bg-white/10 hover:bg-white/25 text-white"
-            >
-              {isAr ? <ChevronRight size={22} /> : <ChevronLeft size={22} />}
-            </button>
-            <button
-              type="button"
-              aria-label={t('next')}
-              onClick={(e) => { e.stopPropagation(); go(1); }}
-              className="absolute inset-e-2 top-1/2 -translate-y-1/2 p-3 rounded-full bg-white/10 hover:bg-white/25 text-white"
-            >
-              {isAr ? <ChevronLeft size={22} /> : <ChevronRight size={22} />}
-            </button>
-          </>
-        )}
+      <div className="customer-media-canvas">
+        {item.kind === 'image' ? <img src={item.src} alt={item.caption ?? ''} /> : <video key={item.src} src={item.src} controls autoPlay playsInline />}
       </div>
-      {item.kind === 'video' && (item.transcript || item.postCaption) && (
-        <div className="mx-auto mb-4 w-full max-w-3xl px-4 grid gap-2 sm:grid-cols-2">
-          {([['transcript', item.transcript, 'copyTranscript'], ['postCaption', item.postCaption, 'copyCaption']] as const)
-            .filter(([, text]) => !!text)
-            .map(([label, text, copyLabel]) => (
-              <div key={label} className="rounded-xl bg-white/10 text-white/90 p-3 max-h-[22vh] overflow-y-auto text-sm leading-7 whitespace-pre-line">
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <span className="text-xs font-bold text-white/60">{t(label)}</span>
-                  <button type="button" onClick={() => void copyText(text ?? '', t('copied'), t('copyFailed'))} className="inline-flex items-center gap-1 text-xs text-white/80 hover:text-white">
-                    <Copy size={13} /> {t(copyLabel)}
-                  </button>
-                </div>
-                {text}
-              </div>
-            ))}
-        </div>
-      )}
-    </div>
-  );
+      {item.kind === 'video' && (item.transcript || item.postCaption) && <div className="grid gap-4 sm:grid-cols-2">
+        {([['transcript', item.transcript, 'copyTranscript'], ['postCaption', item.postCaption, 'copyCaption']] as const).filter(([, text]) => !!text).map(([label, text, copyLabel]) => <section className="customer-panel" key={label}>
+          <h2>{t(label)}</h2><BrokerActionButton scope={text ?? ''} action={(current) => copyText(text ?? '', t('copied'), t('copyFailed'), current)} failure={t('copyFailed')} success={t('copied')}><Copy size={20} />{t(copyLabel)}</BrokerActionButton><p className="whitespace-pre-wrap">{text}</p>
+        </section>)}
+      </div>}
+    </section>
+  </Overlay>;
 }
 
 export function fileToLightbox(f: PortalFile): LightboxItem {
@@ -222,14 +88,11 @@ export function EmptySection({ isAr }: { isAr: boolean }) {
 /** Always-visible (touch) / hover (desktop) copy + download buttons on a tile. */
 function TileActions({ f, isAr }: { f: PortalFile; isAr: boolean }) {
   const t = makeT(isAr);
-  const btn = 'w-8 h-8 rounded-lg bg-black/60 hover:bg-black/80 text-white flex items-center justify-center';
+  const btn = 'inline-flex items-center justify-center gap-2 rounded-lg border border-sand px-3 text-charcoal';
   return (
-    <div className="absolute bottom-2 inset-e-2 flex gap-1.5 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition">
+    <div className="customer-tile-actions">
       {f.kind === 'image' && (
-        <button type="button" aria-label={t('copyImage')} title={t('copyImage')} className={btn}
-          onClick={() => void copyImageToClipboard(f.url, f.download, isAr)}>
-          <Copy size={15} />
-        </button>
+        <BrokerActionButton scope={`${f.id}:${f.url}`} label={t('copyImage')} action={(current) => copyImageToClipboard(f.url, f.download, isAr, current)} failure={t('copyUnsupported')} success={t('imageCopied')}><Copy size={20} /></BrokerActionButton>
       )}
       {f.download && (
         <a href={f.download} aria-label={t('download')} title={t('download')} className={btn}>
@@ -251,8 +114,9 @@ export function MediaGrid({ files, isAr, square = true }: { files: PortalFile[];
         {files.map((f, i) => (
           <div
             key={f.id}
-            className={`group relative overflow-hidden rounded-xl bg-cream-200 border border-sand/40 ${square ? 'aspect-square' : 'aspect-4/3'}`}
+            className="group min-w-0 rounded-xl bg-white border border-sand/40"
           >
+            <div className={`customer-tile-frame relative overflow-hidden rounded-t-xl ${square ? 'aspect-square' : 'aspect-4/3'}`}>
             <button type="button" onClick={() => setOpen(i)} className="absolute inset-0 w-full h-full" aria-label={f.name || t('open')}>
             {f.kind === 'video' ? (
               <>
@@ -283,6 +147,7 @@ export function MediaGrid({ files, isAr, square = true }: { files: PortalFile[];
               />
             )}
             </button>
+            </div>
             <TileActions f={f} isAr={isAr} />
           </div>
         ))}
@@ -389,10 +254,10 @@ export function AudioBadge({ audio, isAr, className = '' }: { audio: VideoAudio;
   if (!audio) return null;
   const style = audio === 'speech' ? 'bg-copper text-white' : 'bg-black/60 text-white';
   const label = audio === 'speech' ? t('audioSpeech') : audio === 'music' ? t('audioMusic') : t('audioSilent');
-  const icon = audio === 'speech' ? '🎙️' : audio === 'music' ? '🎵' : '🔇';
+  const Icon = audio === 'speech' ? Mic : audio === 'music' ? Music : VolumeX;
   return (
-    <span className={`${className} inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-sm font-bold ${style}`}>
-      <span aria-hidden>{icon}</span> {label}
+    <span className={`${className} inline-flex items-center gap-1 text-sm px-1.5 py-0.5 rounded-sm font-bold ${style}`}>
+      <Icon size={16} aria-hidden /> {label}
     </span>
   );
 }
@@ -411,9 +276,7 @@ export function TranscriptBlock({
       <summary className="cursor-pointer px-3 py-2 font-bold text-copper">{t(label)}</summary>
       <div className="px-3 pb-3 leading-6 whitespace-pre-line max-h-48 overflow-y-auto">{text}</div>
       <div className="px-3 pb-2">
-        <button type="button" onClick={() => void copyText(text, t('copied'), t('copyFailed'))} className="inline-flex items-center gap-1 text-copper font-bold">
-          <Copy size={13} /> {t(copyLabel)}
-        </button>
+        <BrokerActionButton scope={text} action={(current) => copyText(text, t('copied'), t('copyFailed'), current)} failure={t('copyFailed')} success={t('copied')}><Copy size={20} />{t(copyLabel)}</BrokerActionButton>
       </div>
     </details>
   );
@@ -448,9 +311,7 @@ export function DocumentsSection({
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   {isPdf ? (
-                    <button type="button" onClick={() => setViewing(f)} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-copper text-white hover:bg-terracotta">
-                      {t('open')}
-                    </button>
+                    <Button tone="secondary" onClick={() => setViewing(f)}>{t('open')}</Button>
                   ) : (
                     <a href={f.url} target="_blank" rel="noreferrer" className="px-3 py-1.5 rounded-lg text-xs font-bold bg-copper text-white hover:bg-terracotta">
                       {t('open')}
@@ -480,26 +341,12 @@ export function DocumentsSection({
         </div>
       )}
       {viewing && (
-        <div className="fixed inset-0 z-80 bg-black/70 flex flex-col p-2 sm:p-6" role="dialog" aria-modal="true">
-          <div className="flex items-center justify-between gap-2 bg-white rounded-t-2xl px-4 py-3">
-            <div className="text-sm font-bold text-chocolate truncate">{viewing.name}</div>
-            <div className="flex items-center gap-2 shrink-0">
-              {viewing.download && (
-                <a href={viewing.download} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-copper text-white text-xs font-bold">
-                  <Download size={14} /> {t('download')}
-                </a>
-              )}
-              <button type="button" onClick={() => setViewing(null)} aria-label={t('close')} className="p-2 rounded-lg hover:bg-cream">
-                <X size={18} />
-              </button>
-            </div>
+        <Overlay open title={viewing.name} size="wide" onClose={() => setViewing(null)}>
+          <div className="customer-standard space-y-3">
+            {viewing.download && <a href={viewing.download} className="inline-flex items-center gap-2"><Download aria-hidden size={20} />{t('download')}</a>}
+            <div className="customer-public-document"><Suspense fallback={<LoadingShapes variant="cards" />}><PdfViewer url={viewing.url} isAr={isAr} /></Suspense></div>
           </div>
-          <div className="flex-1 min-h-0 bg-cream-light rounded-b-2xl overflow-hidden">
-            <Suspense fallback={<div className="h-full flex items-center justify-center"><Loader2 className="animate-spin text-copper" /></div>}>
-              <PdfViewer url={viewing.url} isAr={isAr} />
-            </Suspense>
-          </div>
-        </div>
+        </Overlay>
       )}
     </div>
   );

@@ -1,0 +1,27 @@
+.finance-controls-standard { color:var(--standard-shade); font-size:var(--standard-text-18); line-height:var(--standard-line-paragraph); display:grid; gap:var(--standard-space-16); min-width:0; }
+.finance-controls-standard :where(h2,h3) { color:var(--standard-earth); font-size:var(--standard-text-20); }
+.finance-controls-standard :where(.text-xs,.text-sm,.text-\[11px\]) { font-size:var(--standard-text-18); }
+.finance-controls-form { display:grid; gap:var(--standard-space-16); min-width:0; font-size:var(--standard-text-18); color:var(--standard-shade); }
+.finance-control-facts { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:var(--standard-space-12); margin-block:var(--standard-space-16); }
+.finance-control-facts dt { font-size:var(--standard-text-14); color:var(--standard-earth); }
+.finance-control-facts dd { margin:0; overflow-wrap:anywhere; }
+.finance-control-actions { display:flex; align-items:center; gap:var(--standard-space-8); flex-wrap:wrap; margin-block:var(--standard-space-12); }
+.finance-control-actions p { flex-basis:100%; }
+.finance-control-columns,.finance-control-codes,.finance-control-history { list-style:none; padding:0; display:grid; gap:var(--standard-space-16); min-width:0; }
+.finance-control-columns>li,.finance-control-codes>li { padding:var(--standard-space-12); border:1px solid var(--standard-border-20); border-radius:var(--standard-radius-12); min-width:0; }
+.finance-control-codes>li,.finance-control-history>li { display:flex; align-items:center; flex-wrap:wrap; gap:var(--standard-space-8); overflow-wrap:anywhere; }
+.finance-control-codes p,.finance-control-history p { flex-basis:100%; }
+
+.finance-control-groups { display:grid; grid-template-columns:240px minmax(0,1fr); gap:var(--standard-space-24); align-items:start; min-width:0; }
+.finance-control-navigation .standard-side-menu { width:100%; height:auto; padding:var(--standard-space-12); position:static; }
+.finance-control-navigation .standard-side-menu__logo { display:none; }
+.finance-control-active { min-width:0; scroll-margin-block:var(--standard-space-16); }
+.finance-control-active:focus { outline:none; }
+@media(max-width:767px){ .finance-control-groups { grid-template-columns:minmax(0,1fr); } }
+
+@media(max-width:767px){ .finance-code-catalog { --standard-frame-bottom:72px; } }
+
+@media(min-width:768px){
+ .finance-controls-form--pairs,.finance-controls-auto-grid { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; }
+ .finance-controls-form--pairs>:not(.standard-field) { grid-column:1/-1; }
+}

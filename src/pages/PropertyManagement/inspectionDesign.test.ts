@@ -1,0 +1,8 @@
+import {describe,it,expect} from 'vitest';
+import {inspectionEntriesPresent,inspectionPayload,inspectionSource} from './inspectionDesign';
+describe('original inspection result replacement contract',()=>{
+ it('keeps the condition and meter reading when only the note is edited',()=>{expect(inspectionPayload({meter:{condition:'good',reading:'01234',note:'old'}},{meter:{note:'new'}})).toEqual({meter:{condition:'good',reading:'01234',note:'new'}});});
+ it('does not overwrite untouched items or mutate the fresh reader',()=>{const saved={meter:{condition:'fair',reading:'009'},door:{condition:'damaged',note:'hinge'}};expect(inspectionPayload(saved,{meter:{reading:'010'}})).toEqual({meter:{condition:'fair',reading:'010'}});expect(saved.meter.reading).toBe('009');});
+ it('cannot infer a save from the old version or a partial result match',()=>{const payload={meter:{condition:'good',reading:'010',note:'new'}};expect(inspectionEntriesPresent({version:4,results:payload},4,payload)).toBe(false);expect(inspectionEntriesPresent({version:5,results:{meter:{condition:'good',reading:'009',note:'new'}}},4,payload)).toBe(false);expect(inspectionEntriesPresent({version:5,results:payload},4,payload)).toBe(true);});
+ it('includes checklist, saved result, photo, read permission and version changes in current review',()=>{const row={id:'i',version:2,status:'open',items:[{key:'meter'}],results:{},photos:[],missing:['result:meter'],can_edit:true};for(const patch of [{version:3},{can_edit:false},{results:{meter:{condition:'good'}}},{photos:[{file_id:'f'}]},{items:[{key:'new'}]}])expect(inspectionSource({...row,...patch})).not.toBe(inspectionSource(row));});
+});

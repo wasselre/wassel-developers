@@ -66,6 +66,8 @@ function PdfPreview({ url, name, label }: { url: string; name: string; label: st
 }
 
 export interface FilePreviewProps {
+  /** Replace a containing standard form while previewing; its state and focus remain intact. */
+  replace?: boolean;
   /** The file to show; null keeps the preview closed. */
   file: StandardFile | null;
   onClose: () => void;
@@ -90,7 +92,7 @@ type Resolved = View & { id: string };
  * PDFs use the standard PdfView, with the browser's iframe only as a fallback. The caller revokes any object URL
  * it created for a file.
  */
-export function FilePreview({ file, onClose, resolveUrl, download }: FilePreviewProps) {
+export function FilePreview({ file, onClose, resolveUrl, download, replace = false }: FilePreviewProps) {
   const language = useStandardLanguage();
   const text = TEXT[language];
   const kind = file ? fileKind(file) : 'other';
@@ -172,6 +174,7 @@ export function FilePreview({ file, onClose, resolveUrl, download }: FilePreview
   return (
     <Overlay
       open={Boolean(file)}
+      replace={replace}
       onClose={onClose}
       title={file?.name ?? ''}
       phonePresentation="full-screen"

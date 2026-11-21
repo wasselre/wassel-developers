@@ -117,6 +117,8 @@ automatic checks.
 | P3.6 | A pop-up has a title, at most one main button, a way to close (button and tapping outside), and does not open a second pop-up on top. |
 | P3.7 | A task that needs more than 6 boxes or its own history is a page, not a pop-up. |
 
+Use the shared `TaskPage` for a long editor in the current routed screen. Keep its record/access guard, return address and list state in the owning page; use `Overlay` for short tasks. The page surface supplies the shared save action and phone bottom bar.
+
 ### P4 Choosing from a list (version 3)
 | Rule | |
 |---|---|
@@ -154,6 +156,8 @@ automatic checks.
 | P7.5 | On a computer boxes sit two per row; related boxes (من / إلى) share a row on a phone too. |
 | P7.6 | The guided one-question-per-step form is used only the first time someone does a task (first client, first project setup), never for daily work. |
 | P7.7 | Every box has a real `<label>`; placeholders never replace labels. |
+
+Implementation requirement for P7.2: use the shared `MoneyField` for fields defined as whole riyals. Where the existing business field permits cents, use `DecimalMoneyField`; keep its canonical numeric text when submitting. Do not round or truncate a valid financial amount to fit a whole-riyal control. Both controls use the standard field, separators and amount explanation. Preserve each field's original limits and server validation.
 
 ### P8 Search and filters (version 2 quick chips, version 3 saved views on top)
 | Rule | |

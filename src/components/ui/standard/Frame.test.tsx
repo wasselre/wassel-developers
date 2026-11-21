@@ -29,7 +29,7 @@ function screen(narrow: boolean) {
   vi.stubGlobal('window', Object.assign(globalThis, {
     matchMedia: () => ({ matches: narrow, addEventListener: vi.fn(), removeEventListener: vi.fn() }),
   }));
-  vi.stubGlobal('document', { documentElement: { style } });
+  vi.stubGlobal('document', { addEventListener: vi.fn(), removeEventListener: vi.fn(), fullscreenElement: null, documentElement: { style } });
 }
 
 beforeEach(() => {
@@ -181,7 +181,7 @@ describe('PhoneMenu and RecordContactBar', () => {
 
   it('opens a sheet with the rest of the workspaces, the tools and the account section', () => {
     vi.stubGlobal('HTMLElement', class {});
-    vi.stubGlobal('document', { documentElement: { style }, activeElement: null, body: { style: {} } });
+    vi.stubGlobal('document', { addEventListener: vi.fn(), removeEventListener: vi.fn(), fullscreenElement: null, documentElement: { style }, activeElement: null, body: { style: {} } });
     const onNavigate = vi.fn();
     act(() => {
       renderer = create(
@@ -210,7 +210,7 @@ describe('PhoneMenu and RecordContactBar', () => {
 
   it('lists extra workspaces in the «المزيد» sheet even when the bar has room', () => {
     vi.stubGlobal('HTMLElement', class {});
-    vi.stubGlobal('document', { documentElement: { style }, activeElement: null, body: { style: {} } });
+    vi.stubGlobal('document', { addEventListener: vi.fn(), removeEventListener: vi.fn(), fullscreenElement: null, documentElement: { style }, activeElement: null, body: { style: {} } });
     act(() => {
       renderer = create(<PhoneMenu items={menu.slice(0, 2)} moreItems={[{ key: 'legal', label: 'القانونية', href: '/legal', match: '/legal' }]} currentPath="/legal/contracts/9" />);
     });

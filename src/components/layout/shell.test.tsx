@@ -25,7 +25,10 @@ const state = vi.hoisted(() => ({
   },
 }));
 vi.mock('@/stores/appStore', () => ({
-  useAppStore: (selector: (s: typeof state.value) => unknown) => selector(state.value),
+  useAppStore: Object.assign((selector: (s: typeof state.value) => unknown) => selector(state.value), {
+    getState: () => state.value,
+    subscribe: () => () => undefined,
+  }),
 }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('@/lib/auth', () => ({ isAuthAvailable: () => true }));
@@ -269,8 +272,13 @@ describe('A section heading under the frame (DB-UI-1)', () => {
 
   it.each(headings)('%s: keeps its title where the section draws its own (title own) or outside the frame', (_name, heading) => {
     const own = at('/property-management/today', <WorkspaceFrame label="أقسام" tabs={pmTabs} active="today" title="own">{heading}</WorkspaceFrame>);
-    expect(count(own, /<h2/g)).toBe(1);
-    expect(count(at('/x', heading), /<h2/g)).toBe(1);
+    // Legal uses the shared PageTop h1; the retained legacy heading helpers use h2.
+    const level = _name === 'Legal' ? 1 : 2;
+    expect(count(own, new RegExp(`<h${level}\\b`, 'g'))).toBe(1);
+    expect(count(own, /<h[12]\b/g)).toBe(1);
+    const outside = at('/x', heading);
+    expect(count(outside, new RegExp(`<h${level}\\b`, 'g'))).toBe(1);
+    expect(count(outside, /<h[12]\b/g)).toBe(1);
   });
 
   it('tells only the sections whose title it draws', () => {

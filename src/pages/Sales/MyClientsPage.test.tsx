@@ -82,6 +82,10 @@ function Opened() {
 }
 
 const count = (html: string, pattern: RegExp) => (html.match(pattern) ?? []).length;
+// Identify data rows independently of the shared focus-return data attributes and attribute order.
+const tableRows = (html: string) => [...html.matchAll(/<tbody>([\s\S]*?)<\/tbody>/g)].flatMap((body) => body[1].match(/<tr\b[^>]*>/g) ?? []);
+const rowsWithClass = (html: string, value: string) => tableRows(html).filter((row) => row.includes(`class="${value}"`)).length;
+
 const mainButtons = (html: string) => count(html, /data-tone="main"/g);
 
 afterEach(() => {
@@ -137,10 +141,10 @@ describe('MyClientsPage on the design standard (L1)', () => {
 
   it('reads the view, the chips and the sheet filters back from the URL (F5)', () => {
     const late = render({ search: '?clients-view=late' });
-    const rows = count(late, /<tr class="standard-data-list__row--late">/g);
+    const rows = rowsWithClass(late, 'standard-data-list__row--late');
     expect(rows).toBeGreaterThan(0);
     expect(count(late, /<tbody>[\s\S]*<\/tbody>/g)).toBe(1);
-    expect(count(late, /<tr>/g) - 1).toBe(0);
+    expect(tableRows(late).length - rows).toBe(0);
     expect(late).toMatch(new RegExp(`النتائج: <bdi[^>]*>${rows}</bdi>`));
 
     const rep2 = '00000000-0000-4000-8000-000000000002';
@@ -242,8 +246,9 @@ describe('MyClientsPage on the design standard (L1)', () => {
 
   it('draws closed and lost clients quieter, as the old card did', () => {
     const html = render({ search: `?clients-x-stage=${encodeURIComponent(`any:${encodeURIComponent('خاسر')}`)}` });
-    expect(count(html, /<tr class="standard-data-list__row--quiet">/g)).toBeGreaterThan(0);
-    expect(count(html, /<tr>/g) - 1).toBe(0);
+    expect(rowsWithClass(html, 'standard-data-list__row--quiet')).toBeGreaterThan(0);
+    // Overdue rows may keep their accepted late tone; no matching row is left unstyled.
+    expect(tableRows(html).filter((row) => !row.includes('class=')).length).toBe(0);
   });
 
   it('keeps a chosen rep and «عملائي» apart, and the views and count follow the scope (BW-3, BW-5)', () => {
@@ -334,7 +339,7 @@ describe('MyClientsPage on the design standard (L1)', () => {
     // The chip sits right after «بدون إجراء».
     expect(all.indexOf('>بدون المغلقين<')).toBeGreaterThan(all.indexOf('>بدون إجراء<'));
     expect(all.indexOf('>بدون المغلقين<') - all.indexOf('>بدون إجراء<')).toBeLessThan(400);
-    const closedRows = count(all, /<tr class="standard-data-list__row--quiet">/g);
+    const closedRows = rowsWithClass(all, 'standard-data-list__row--quiet');
     expect(closedRows).toBeGreaterThan(0);
 
     const open = render({ search: '?clients-f=open' });

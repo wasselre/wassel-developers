@@ -35,7 +35,7 @@ export function Tabs({ label, items, selectedKey, onChange, urlKey }: TabsProps)
   const pendingUrlSelection = useRef<string | null>(null);
   const selected = items.find((item) => item.key === selectedKey) ?? items[0];
   const selectedValue = selected?.key ?? '';
-  // P6.1: three segments plus المزيد on a phone, or two when three do not fit the width (UI-B3-01).
+  // P6.1: up to three segments plus المزيد; retain only the selected segment if two labels do not fit.
   const [fit, setFit] = useState(3);
   const list = useRef<HTMLDivElement>(null);
   const shownCount = Math.min(fit, 3);
@@ -50,7 +50,7 @@ export function Tabs({ label, items, selectedKey, onChange, urlKey }: TabsProps)
   useLayoutEffect(() => {
     const element = list.current;
     if (!narrow || !element) return;
-    if (fit > 2 && element.scrollWidth > element.clientWidth + 1) setFit(fit - 1);
+    if (fit > 1 && element.scrollWidth > element.clientWidth + 1) setFit(fit - 1);
   });
   useEffect(() => {
     if (!narrow || typeof window === 'undefined') return;

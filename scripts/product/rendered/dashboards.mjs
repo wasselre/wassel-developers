@@ -116,6 +116,15 @@ async function checkGroups(page, lang, width, label) {
  const writesBefore = await page.evaluate(() => window.dashboardCalls.filter(call => call.name.startsWith('attempt.')).length);
  const bounds = async () => {
   const control = page.locator('.dashboard-standard > .standard-tabs > .standard-tabs__control');
+  const fit = await control.evaluate(element => {
+   const list=element.querySelector('[role=tablist]'), listBox=list.getBoundingClientRect(), more=element.querySelector('.standard-tabs__more'), moreBox=more?.getBoundingClientRect();
+   const overlaps = [...list.querySelectorAll('[role=tab]')].flatMap(tab => {
+    const box=tab.getBoundingClientRect(), range=document.createRange();range.selectNodeContents(tab);const text=range.getBoundingClientRect();
+    return box.left<listBox.left-1||box.right>listBox.right+1||text.left<listBox.left-1||text.right>listBox.right+1||moreBox&&box.left<moreBox.right-1&&box.right>moreBox.left+1 ? [tab.textContent.trim()] : [];
+   });
+   return {width:list.clientWidth,scroll:list.scrollWidth,overlaps};
+  });
+  assert(fit.scroll<=fit.width+1&&!fit.overlaps.length,label+' group labels remain inside their own track and clear of More: '+JSON.stringify(fit));
   const geometry = await control.locator('button:visible').evaluateAll(elements => elements.map(e => {
    const r=e.getBoundingClientRect(); return {label:e.textContent.trim(), left:r.left, right:r.right, width:r.width, height:r.height, cut:e.scrollWidth>e.clientWidth+1};
   }));

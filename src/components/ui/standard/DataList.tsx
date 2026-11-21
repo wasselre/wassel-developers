@@ -94,6 +94,8 @@ export interface DataListProps<T extends DataRow = DataRow> {
   rowActionsLabel?: string;
   /** A finished row (closed, lost) is drawn quieter, behind the rows still being worked. */
   quietRow?: (row: T) => boolean;
+  /** Full-width facts for rows containing longer controls, such as role and team assignments. */
+  phoneFactColumns?: 1 | 2;
 }
 
 function sortable(column: { kind: DataColumn['kind'] }) {
@@ -128,6 +130,7 @@ export function DataList<T extends DataRow>({
   rowActions,
   rowActionsLabel,
   quietRow,
+  phoneFactColumns = 2,
 }: DataListProps<T>) {
   const language = useStandardLanguage();
   const narrow = useNarrowScreen();
@@ -381,7 +384,7 @@ export function DataList<T extends DataRow>({
                 {titleColumn && <span className="standard-data-list__card-title">{renderValue(row, titleColumn)}</span>}
                 {numberColumn && <span className="standard-data-list__card-number">{renderValue(row, numberColumn)}</span>}
                 {factColumns.length > 0 && (
-                  <span className="standard-data-list__card-facts">
+                  <span className={`standard-data-list__card-facts${phoneFactColumns === 1 ? ' standard-data-list__card-facts--single' : ''}`}>
                     {factColumns.map((column) => (
                       <span key={column.key} className="standard-data-list__card-fact">
                         <span>{column.label}</span>

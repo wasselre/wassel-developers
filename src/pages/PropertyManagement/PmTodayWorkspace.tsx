@@ -1,3 +1,4 @@
+import {ArrowLeft,ArrowRight} from 'lucide-react';
 /** The original read-only Today feed and separately scoped assigned work. */
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {Link} from 'react-router-dom';
@@ -20,7 +21,7 @@ import {PmRepairRecord} from './PmRepairRecord';
 type Feed='leases_ending'|'move_outs_open'|'ejar'|'agreements_ending'|'enquiries_due'|'viewings_today'|'repairs'|'promises_due';
 type DisplayRow=Row&{id:string};
 const TITLES:Record<Feed,[string,string]>={leases_ending:['عقود تنتهي قريباً','Leases ending soon'],move_outs_open:['خروج لم يكتمل','Move-outs not finished'],ejar:['إيجار','Ejar'],agreements_ending:['اتفاقيات تنتهي قريباً','Agreements ending soon'],enquiries_due:['استفسارات حان موعدها','Enquiries due'],viewings_today:['معاينات اليوم','Viewings today'],repairs:['صيانة تحتاج إلى متابعة','Repairs needing attention'],promises_due:['وعود سداد حلّت','Promises due']};
-function ModuleLink({section,label}:{section:string;label:string}){return <Link className="standard-button standard-button--quiet" to={'/property-management/'+section}><span className="standard-button__content"><span>{label}</span></span></Link>;}
+function ModuleLink({section,label}:{section:string;label:string}){const {isAr}=usePmText(),Arrow=isAr?ArrowLeft:ArrowRight;return <Link className="standard-button standard-button--quiet" to={'/property-management/'+section}><span className="standard-button__content"><span>{label}</span><Arrow size={20} aria-hidden="true"/></span></Link>;}
 function TodayFeed({kind,rows}:{kind:Feed;rows:Row[]}){
  const {t,isAr,language}=usePmText(),state=useListState('pm-today-'+kind,{}),query=state.search.trim().toLocaleLowerCase(),data=rows.map((row,index):DisplayRow=>({...row,id:String(row.id??row.lease_id??index)})),filtered=data.filter(row=>!query||[row.number,row.title,row.name,row.unit,row.lease_id].join(' ').toLocaleLowerCase().includes(query)),section=kind==='ejar'?'ejar':kind==='agreements_ending'?'agreements':kind==='repairs'?'maintenance':kind==='promises_due'?'rent':'leasing',link=section==='ejar'?t('افتح إيجار','Open Ejar'):section==='agreements'?t('افتح الاتفاقيات','Open Agreements'):section==='maintenance'?t('كل الصيانة','All repairs'):section==='rent'?t('افتح التحصيل','Open Rent'):t('افتح التأجير','Open Leasing');
  const columns:DataColumn<DisplayRow>[]=[{key:'name',label:t('السجل','Record'),kind:'text',primary:true,phone:'title',value:row=>kind==='promises_due'?t('وعد سداد','Payment promise')+' · '+pmDay(row.promised_on,language):row.number??row.title??row.name??row.unit??'—'}];

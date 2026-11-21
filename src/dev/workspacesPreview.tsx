@@ -47,6 +47,8 @@ const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')
 const PEOPLE: Array<[number, string, string, boolean]> = [
   [1, 'Owner · sample', 'المالك · نموذج', true], [2, 'Mona · sample', 'منى · نموذج', false], [3, 'Fahad · sample', 'فهد · نموذج', false],
   [4, 'Lama · sample', 'لمى · نموذج', false], [5, 'Saad · sample', 'سعد · نموذج', false], [6, 'Hind · sample', 'هند · نموذج', false],
+  [7, 'Nora · sample', 'نورة · نموذج', false], [8, 'Bader · sample', 'بدر · نموذج', false], [9, 'Amal · sample', 'أمل · نموذج', false],
+  [10, 'Rami · sample', 'رامي · نموذج', false], [12, 'Nour · sample', 'نور · نموذج', false],
 ];
 
 async function boot() {
@@ -155,7 +157,10 @@ async function boot() {
     if (!fn) throw new Error('Synthetic preview: ' + name + ' is not available');
     return fn(args);
   });
+  let refuseAccessAction = '';
+  Object.assign(window, { previewRefuseAccess: (action: string) => { refuseAccessAction = action; } });
   installAccessPreviewRpc(async (name, args) => {
+    if (name === 'app_access_save' && args.p_action === refuseAccessAction) { refuseAccessAction = ''; throw new Error('SIMULATED private 42501 access refusal'); }
     if (name === 'app_access_me') return call('select public.app_access_me()', []);
     if (name === 'app_access_workspace') return call('select public.app_access_workspace($1)', [args.p_workspace]);
     if (name === 'app_access_save') return call('select public.app_access_save($1,$2,$3)', [args.p_workspace, args.p_action, JSON.stringify(args.p_payload)]);
@@ -173,6 +178,7 @@ async function boot() {
   };
   (window as unknown as { previewAs: (n: number) => Promise<void> }).previewAs = async (n: number) => {
     await db.exec(`SELECT set_config('test.auth_uid','${id(n)}',false);`);
+    useAppStore.setState({ authUid: id(n), currentUserId: id(n) });
     await useAccessStore.getState().load(true);
   };
 }
@@ -182,7 +188,7 @@ function Preview() {
   React.useEffect(() => { document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr'; document.documentElement.lang = language; }, [language]);
   return (
     <>
-      <div style={{ padding: '8px 16px', background: '#4c3c70', color: 'white', fontSize: 12, display: 'flex', justifyContent: 'space-between' }}>
+      <div data-preview-chrome style={{ padding: '8px 16px', background: '#4c3c70', color: 'white', fontSize: 12, display: 'flex', justifyContent: 'space-between' }}>
         <span>LOCAL PREVIEW · SYNTHETIC DATA · IN-BROWSER DATABASE</span>
         <button onClick={() => useAppStore.setState((s) => ({ language: s.language === 'ar' ? 'en' : 'ar' }))}>العربية / English</button>
       </div>
@@ -191,6 +197,6 @@ function Preview() {
   );
 }
 
-useAppStore.setState({ initialized: true, currentUserId: id(1), language: 'en' });
+useAppStore.setState({ initialized: true, authUid: id(1), currentUserId: id(1), language: 'en' });
 void boot().then(() => createRoot(document.getElementById('root')!).render(<Preview />))
   .catch((e) => { document.getElementById('root')!.textContent = 'Preview failed: ' + String(e); });

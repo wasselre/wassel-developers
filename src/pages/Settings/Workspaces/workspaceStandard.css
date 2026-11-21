@@ -33,10 +33,10 @@
 
 /* Raw controls inside Workspace Settings: at least 40px on a computer and 44px on a phone. Diagram nodes and their
    handles keep their drawing geometry; a company's own document preview (data-company-preview) keeps its look. */
-.settings-std :where(button, [role="button"], input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), textarea):not(.react-flow__node *):not(.react-flow__handle):not([data-company-preview] *) {
+.settings-std :where(button, [role="button"], input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), textarea):not(.react-flow__node *):not(.react-flow__handle):not([data-company-preview] *):not(.standard-button) {
   min-height: var(--standard-tap-computer);
 }
-.settings-std :where(button, [role="button"]):not(.react-flow__node *):not(.react-flow__handle):not([data-company-preview] *) {
+.settings-std :where(button, [role="button"]):not(.react-flow__node *):not(.react-flow__handle):not([data-company-preview] *):not(.standard-button) {
   min-width: var(--standard-tap-computer);
 }
 .settings-std .react-flow__controls-button {
@@ -44,14 +44,20 @@
   height: var(--standard-tap-computer);
 }
 @media (max-width: 767px) {
-  .settings-std :where(button, [role="button"], input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), textarea):not(.react-flow__node *):not(.react-flow__handle):not([data-company-preview] *) {
+  .settings-std :where(button, [role="button"], input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), textarea):not(.react-flow__node *):not(.react-flow__handle):not([data-company-preview] *):not(.standard-button) {
     min-height: var(--standard-tap-phone);
   }
-  .settings-std :where(button, [role="button"]):not(.react-flow__node *):not(.react-flow__handle):not([data-company-preview] *) {
+  .settings-std :where(button, [role="button"]):not(.react-flow__node *):not(.react-flow__handle):not([data-company-preview] *):not(.standard-button) {
     min-width: var(--standard-tap-phone);
   }
   .settings-std .react-flow__controls-button {
     width: var(--standard-tap-phone);
     height: var(--standard-tap-phone);
   }
+}
+
+/* Long role editors reserve the shared phone save bar during keyboard scrolling. */
+@media(max-width:767px){
+  :is(html,body,main):has(.ws-role-editor .standard-frame__phone-action) { scroll-padding-block-end:calc(84px + var(--standard-phone-action-extra,0px)); }
+  .ws-role-editor :is(input,textarea,button,[tabindex]) { scroll-margin-block-end:calc(84px + var(--standard-phone-action-extra,0px)); }
 }

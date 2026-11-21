@@ -559,7 +559,7 @@ async function checkToday(page, phone, lang, label) {
     }
     return {
       eyebrows: main.querySelectorAll('.app-eyebrow').length,
-      headings: [...main.querySelectorAll('h2')].map((h) => h.textContent?.trim()),
+      headings: [...main.querySelectorAll('h2')].filter(h => h.textContent?.trim() === main.querySelector('h1')?.textContent?.trim()).map(h => h.textContent?.trim()),
       small: texts.filter((t) => t.size < 13).map((t) => `${t.text} ${t.size}px`),
       copper: texts.filter((t) => t.color === 'rgb(184, 115, 79)').map((t) => t.text),
       oldPills: main.querySelectorAll('.rounded-full.font-semibold').length,
@@ -570,15 +570,15 @@ async function checkToday(page, phone, lang, label) {
       repeated: [...main.querySelectorAll('a.standard-button--quiet')].filter((a) => !a.querySelector('svg')
         || a.closest('section')?.querySelector('h3')?.textContent?.trim() === a.textContent?.trim()).map((a) => a.textContent?.trim()),
       refresh: [...main.querySelectorAll('button')].some((b) => /تحديث|Refresh/.test(b.textContent || '')),
-      line: main.querySelector('.app-work-heading__text')?.textContent?.trim() ?? '',
+      line: main.querySelector('.standard-page-top__subtitle')?.textContent?.trim() ?? '',
     };
   });
-  // D1-UI-1: the line and «تحديث» start where the title starts (never centred under it on a phone).
+  // D1-UI-1 retained against PageTop (section h2 headings are valid; no repeated page title): the line and «تحديث» start where the title starts (never centred under it on a phone).
   const edges = await page.evaluate((rtl) => {
     const start = (el) => { const r = el.getBoundingClientRect(); return rtl ? r.right : r.left; };
     const h1 = document.querySelector('main h1');
-    const line = document.querySelector('main .app-work-heading__text');
-    const refresh = [...document.querySelectorAll('main .app-work-heading button')].find((b) => b.getBoundingClientRect().width > 0);
+    const line = document.querySelector('main .standard-page-top__subtitle');
+    const refresh = [...document.querySelectorAll('main .pm-standard button')].find(b => /^(تحديث|Refresh)$/.test(b.textContent?.trim() ?? '') && b.getBoundingClientRect().width > 0);
     return { h1: h1 ? start(h1) : null, line: line ? start(line) : null, refresh: refresh ? start(refresh) : null };
   }, lang === 'ar');
   if (phone && [edges.line, edges.refresh].some((edge) => edge === null || Math.abs(edge - edges.h1) > 2)) {

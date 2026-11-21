@@ -14,6 +14,7 @@ import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import type { SaveAction, WorkspaceConfig, WorkspaceKind } from '@/lib/access/types';
 import './workspaceStandard.css';
 import { nameOf, useIsAr } from './ui';
+import { settingsFailureMessage } from './WorkspaceStandard';
 export { workspaceSettingsHref } from './workspaceHref';
 import { Tabs } from '@/components/ui/standard/Tabs';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
@@ -179,7 +180,7 @@ export default function WorkspacesSettings({ only, initialKind }: { only?: Works
   return (
     <div className="settings-std">
 
-      {error && props && <FailureBanner message={isAr ? `لم يُحفظ التغيير: ${error}. ما كتبته ما زال هنا.` : `The change was not saved: ${error}. What you typed is still here.`} attempt={1} onClose={() => setError('')} />}
+      {error && props && <FailureBanner message={settingsFailureMessage(error, isAr, 'save')} attempt={1} onClose={() => setError('')} />}
       {notice && !error && <p role="status" className="text-base font-bold text-[#2F5634]">{notice}</p>}
       {!props ? (
         error && workspaceId

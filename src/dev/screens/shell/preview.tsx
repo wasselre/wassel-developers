@@ -239,9 +239,9 @@ function Body() {
     );
   }
   if (workspace && screen === 'property-today') {
-    // The real Today page in the real frame: the frame draws the h1, the page only its line and «تحديث».
+    // Match PropertyWorkspace: Today owns its page title.
     return (
-      <WorkspaceFrame label={workspace.label} tabs={workspace.tabs} active="today">
+      <WorkspaceFrame label={workspace.label} tabs={workspace.tabs} active="today" title="own">
         <PmApiContext.Provider value={pmApi}><PmTodayPage /></PmApiContext.Provider>
       </WorkspaceFrame>
     );

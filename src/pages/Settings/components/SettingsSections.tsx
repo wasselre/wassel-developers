@@ -50,7 +50,7 @@ export default function SettingsSections({ label, sections, focus }: { label: st
   if (!shown.length) return null;
   const side = !narrow && shown.length > 1;
   const body = (
-    <div className="settings-std__body">
+    <div key="section-body" className="settings-std__body">
       {shown.map((s) => (
         <section key={s.id} id={`settings-section-${s.id}`} className="settings-std__section" aria-label={isAr ? s.ar : s.en}>
           {s.titled && <h2 className="settings-std__section-title">{isAr ? s.ar : s.en}</h2>}
@@ -59,10 +59,9 @@ export default function SettingsSections({ label, sections, focus }: { label: st
       ))}
     </div>
   );
-  if (!side) return body;
   return (
-    <div className="settings-std__layout">
-      <nav className="settings-std__side" aria-label={label}>
+    <div className={side ? "settings-std__layout" : undefined}>
+      {side && <nav className="settings-std__side" aria-label={label}>
         <ol>
           {shown.map((s) => (
             <li key={s.id}>
@@ -77,7 +76,7 @@ export default function SettingsSections({ label, sections, focus }: { label: st
             </li>
           ))}
         </ol>
-      </nav>
+      </nav>}
       {body}
     </div>
   );

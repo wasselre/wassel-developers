@@ -100,6 +100,8 @@
   gap: var(--standard-space-8);
 }
 
+.standard-data-list__card-facts--single { grid-template-columns: minmax(0, 1fr); }
+
 .standard-data-list__card-fact {
   display: flex;
   min-width: 0;

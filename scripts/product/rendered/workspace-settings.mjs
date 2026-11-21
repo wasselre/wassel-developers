@@ -10,7 +10,7 @@
  * Writes JSON evidence to WORKSPACE_SETTINGS_EVIDENCE when set. Exits 1 on failure.
  */
 import { spawn } from 'node:child_process';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync, mkdirSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
@@ -88,6 +88,61 @@ async function layoutChecks(page, where, phone) {
   return r;
 }
 
+/** Original access RPCs against local PGlite only: no actual member, team or role writes. */
+async function checkPeople(page, where, lang, width, openGroup, groups) {
+  const t=(en,ar)=>lang==='ar'?ar:en,assert=(ok,message)=>{if(!ok)throw new Error(where+': '+message);};
+  const people=groups.find(name=>/Members|الأعضاء/.test(name)),roles=groups.find(name=>/Roles|الأدوار/.test(name));
+  assert(await openGroup(people),'Members group is unavailable');
+  const members=page.locator('#settings-section-members'),teams=page.locator('#settings-section-teams');
+  const take=async(name)=>{if(process.env.WORKSPACE_SETTINGS_SHOTS){mkdirSync(process.env.WORKSPACE_SETTINGS_SHOTS,{recursive:true});await page.screenshot({path:`${process.env.WORKSPACE_SETTINGS_SHOTS}/${width}-${lang}-${name}.png`,fullPage:true});}};
+  await members.locator('[data-ws-select="search"] [data-picker-trigger]').click();
+  await page.getByRole('combobox').fill(t('Nour','نور'));await page.getByRole('option',{name:/Nour · sample|نور · نموذج/}).click();
+  await members.getByRole('button',{name:t('Add','إضافة'),exact:true}).click();
+  const member=members.locator('[data-standard-row]').filter({hasText:t('Nour · sample','نور · نموذج')});
+  await member.waitFor();
+  assert(await members.locator('[data-ws-select="search"]').count()===0,'After Add, seven remaining candidates did not become visible choices');
+  await teams.getByRole('textbox',{name:t('Name (English)','الاسم بالإنجليزية'),exact:true}).fill('TEST people team');
+  await teams.getByRole('textbox',{name:t('Name (Arabic)','الاسم بالعربية'),exact:true}).fill('فريق مراجعة تجريبي');
+  await teams.getByRole('button',{name:t('Create team','إنشاء فريق'),exact:true}).click();
+  const team=teams.locator('li').filter({has:page.getByRole('heading',{name:t('TEST people team','فريق مراجعة تجريبي'),exact:true})});await team.waitFor();
+  await member.getByRole('radio',{name:t('TEST people team','فريق مراجعة تجريبي'),exact:true}).click();
+  await page.waitForFunction(()=>[...document.querySelectorAll('#settings-section-members [role=radio]')].some(node=>node.getAttribute('aria-checked')==='true'&&(node.textContent.includes('TEST people team')||node.textContent.includes('فريق مراجعة تجريبي'))));
+  const assigned=await page.evaluate(()=>window.previewSql("select team_id from public.app_workspace_members where user_id='00000000-0000-4000-8000-000000000012'"));assert(assigned.length===1&&assigned[0].team_id,'The team assignment was not acknowledged before testing deletion');
+  await page.evaluate(()=>window.previewRefuseAccess('team_delete'));
+  await team.getByRole('button',{name:t('Delete team','حذف الفريق'),exact:true}).click();
+  const question=page.getByRole('dialog');await question.getByRole('textbox').fill(t('TEST people team','فريق مراجعة تجريبي'));
+  await question.getByRole('button',{name:t('Delete team','حذف الفريق'),exact:true}).click();await question.getByRole('alert').waitFor();
+  assert(!/42501|SIMULATED private/.test(await page.locator('#root').innerText()),'A refused delete exposed private error details in its dialog or parent page');
+  if(width>=768){
+    await page.setViewportSize({width:390,height:844});await page.waitForTimeout(300);
+    assert(await question.getByRole('textbox').inputValue()===t('TEST people team','فريق مراجعة تجريبي'),'Resize lost the typed confirmation');await question.getByRole('alert').waitFor();
+    await page.setViewportSize({width,height:900});await page.waitForTimeout(300);
+    assert(await question.getByRole('textbox').inputValue()===t('TEST people team','فريق مراجعة تجريبي'),'Returning to desktop lost the typed confirmation');await question.getByRole('alert').waitFor();
+  }
+  await take('team-refused');await question.getByRole('button',{name:t('Delete team','حذف الفريق'),exact:true}).click();await question.waitFor({state:'hidden'});await team.waitFor({state:'hidden'});
+  const retained=await page.evaluate(()=>window.previewSql("select status, team_id from public.app_workspace_members where user_id='00000000-0000-4000-8000-000000000012'"));
+  assert(retained.length===1&&retained[0].status==='active'&&retained[0].team_id===null,'Deleting a team removed its member or retained the deleted team');
+  await member.getByRole('button',{name:t('Remove from workspace','إزالة من المساحة'),exact:true}).click();await question.getByRole('textbox').fill(t('Nour · sample','نور · نموذج'));
+  await question.getByRole('button',{name:t('Remove from workspace','إزالة من المساحة'),exact:true}).click();await question.waitFor({state:'hidden'});await member.waitFor({state:'hidden'});
+  await members.locator('li').filter({hasText:t('Nour · sample','نور · نموذج')}).getByRole('button',{name:t('Restore','إعادة'),exact:true}).click();await member.waitFor();
+  await take('members');
+  assert(await openGroup(roles),'Roles group is unavailable');
+  const fields=page.locator('#settings-section-roles');const name=fields.getByRole('textbox',{name:t('Name (English)','الاسم بالإنجليزية'),exact:true}),original=await name.inputValue();
+  await name.fill('TEST retained role name');assert(await openGroup(people),'Cannot leave the role editor');assert(await openGroup(roles),'Cannot return to the role editor');
+  assert(await name.inputValue()==='TEST retained role name','Leaving the role section lost its private draft');
+  await name.fill(original);
+  if(width<768){
+    const save=fields.getByRole('button',{name:t('Save role','حفظ الدور'),exact:true});const box=await save.boundingBox();
+    assert(box&&box.height>=48&&box.width>=width-34&&Math.abs(box.y+box.height+12-(await page.evaluate(()=>innerHeight)))<3,'Phone role save is not a full-width reachable bottom action');
+    const permission=fields.getByRole('checkbox').last();await permission.focus();
+    const clearance=await permission.evaluate(node=>{const box=node.closest('label').getBoundingClientRect(),bar=document.querySelector('.ws-role-editor .standard-frame__phone-action').getBoundingClientRect();return{top:box.top,bottom:box.bottom,bar:bar.top};});
+    assert(clearance.top>=0&&clearance.bottom<=clearance.bar,'Keyboard focus is obscured by the role save bar: '+JSON.stringify(clearance));
+  }
+  await take('roles');
+  const metrics=await layoutChecks(page,where+'/people',width<768);assert(!metrics.smallCount,'People controls are too small: '+metrics.small.join(', '));
+  console.log(`ok PEOPLE-DESIGN ${where}: searchable-to-seven choices, original Add and team/membership consequences, refused confirmation retry, removed/restore and private role draft return; local PGlite only`);
+}
+
 async function run() {
   const exe = browserExecutable();
   if (!exe) throw new Error('No Chromium-family browser found; set DESIGN_BROWSER_EXE');
@@ -144,13 +199,15 @@ async function run() {
           return true;
         };
         if (groupNames.length + overflow.length < 5) fail(where, `expected the five workspace groups, saw ${JSON.stringify([...groupNames, ...overflow])}`);
-        for (const g of [...groupNames, ...overflow]) {
+        for (const g of (process.argv.includes('--people-only') ? [] : [...groupNames, ...overflow])) {
           if (!(await openGroup(g))) { fail(where, `group "${g}" not reachable`); continue; }
           const body = await bodyLength();
           const sub = await page.evaluate(() => [...document.querySelectorAll('#root a[href^="#settings-section-"]')].map((a) => a.getAttribute('href')));
           run.sections.push({ group: g, textLength: body, subTabs: sub });
           if (body < 200) fail(where, `group "${g}" rendered an empty body`);
-          run.layout.push({ group: g, ...(await layoutChecks(page, `${where}/${g}`, width < 768)) });
+          const layout = await layoutChecks(page, `${where}/${g}`, width < 768);
+          run.layout.push({ group: g, ...layout });
+          if (/Members|الأعضاء|Roles|الأدوار/.test(g) && layout.smallCount) fail(where, `people settings have undersized controls: ${layout.small.join(', ')}`);
           // The standard controls replace every browser select and date/time input; short choices stay at seven or fewer.
           const ctl = await page.evaluate(() => ({
             native: document.querySelectorAll('#root select, #root input[type="date"], #root input[type="time"], #root input[type="datetime-local"]').length,
@@ -162,7 +219,7 @@ async function run() {
             unnamed: [...document.querySelectorAll('#root .standard-choice-buttons')].filter((el) => !el.getAttribute('aria-label')).length,
           }));
           (run.controls ||= []).push({ group: g, ...ctl });
-          if (ctl.native && !/Members|الأعضاء|Roles|الأدوار/.test(g)) fail(where, `group "${g}" still renders ${ctl.native} browser select/date/time controls`);
+          if (ctl.native) fail(where, `group "${g}" still renders ${ctl.native} browser select/date/time controls`);
           if (ctl.wide) fail(where, `group "${g}" shows ${ctl.wide} visible choice sets of more than seven`);
           if (ctl.unnamed) fail(where, `group "${g}" has ${ctl.unnamed} unnamed choice sets`);
           // Any minute is selectable: pick 23:57 in the group's first time picker and read it back (not saved: SIMULATED).
@@ -192,6 +249,8 @@ async function run() {
           }
         }
         // Coverage closure form (S2/S3): standard controls, a free minute (23:57) kept through save and reopen on the fixture.
+        await checkPeople(page,where,lang,width,openGroup,[...groupNames,...overflow]);
+        if (process.argv.includes('--people-only')) { if(errors.length||blocked.length)throw new Error(JSON.stringify({errors,blocked}));run.errors=errors;run.blocked=blocked.length;evidence.runs.push(run);await page.close();continue; }
         const tasksGroup = [...groupNames, ...overflow].find((g) => /Tasks|المهام/.test(g));
         const reopenTasks = async () => {
           if (await openGroup(tasksGroup)) return true;

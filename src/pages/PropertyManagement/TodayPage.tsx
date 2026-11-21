@@ -22,4 +22,3 @@ export function AgreementsAndUnits({ agreementsEnding, unassigned }: { agreement
       {unassigned !== null && <> · {t('وحدات بلا مسؤول', 'Units with no manager')}: <strong>{unassigned}</strong></>}</p>
   </Section>;
 }
-

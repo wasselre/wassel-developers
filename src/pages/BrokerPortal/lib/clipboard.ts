@@ -49,4 +49,3 @@ export async function copyText(text: string, okMsg: string, failMsg: string, cur
     throw new Error(failMsg);
   }
 }
-

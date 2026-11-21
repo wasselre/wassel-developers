@@ -87,7 +87,7 @@ function PartnerForActor({ isAr, canManage, api = liveApi }: Props) {
         </InventorySelect>
         <DecimalMoneyField label={t('السعر بالريال، اختياري', 'Price in SAR, optional')} name="price" min="0.01" max="999999999999.99" step="0.01" disabled={saving} value={draft.price} onChange={(value) => setDraft((old) => ({ ...old, price: value }))}
           validate={(value) => value && (!Number.isFinite(Number(value)) || Number(value) < .01 || Number(value) > 999999999999.99 || Math.abs(Number(value) * 100 - Math.round(Number(value) * 100)) > .000001) ? t('أدخل سعراً من 0.01 إلى 999,999,999,999.99 بمنزلتين عشريتين كحد أقصى.', 'Enter a price from 0.01 to 999,999,999,999.99, with at most two decimal places.') : undefined} />
-        
+
       </InventoryForm>
     </TaskPage>;
   return <section ref={surface} className="inventory-commercial space-y-5">

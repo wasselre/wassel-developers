@@ -83,7 +83,88 @@ async function call<T>(fn: string, args: Record<string, unknown> = {}): Promise<
   return data as T;
 }
 
+// ---------------------------------------------------------------- readiness (migration 20261122100100)
+
+export type ReadinessArea = 'office' | 'lease' | 'unit' | 'property' | 'owner' | 'tenant';
+
+export interface ReadinessItem {
+  area: ReadinessArea;
+  code: string;
+  level: 'error' | 'warning';
+  /** The record to open to fix it. */
+  entity: 'office' | 'lease' | 'unit' | 'building' | 'party' | null;
+  entity_id: string | null;
+}
+
+export interface LeaseReadiness {
+  lease_id: string;
+  ready: boolean;
+  errors: number;
+  warnings: number;
+  items: ReadinessItem[];
+  derived: {
+    contract_type: 'residential' | 'commercial' | null;
+    billing_type: 'monthly' | 'quarterly' | 'bi-annual' | 'annual' | null;
+    contract_start_date: string | null;
+    contract_end_date: string | null;
+    annual_rent: number | null;
+  };
+  checked_at: string;
+}
+
+export const READINESS_AREAS: Record<ReadinessArea, [string, string]> = {
+  office: ['المكتب', 'Office'],
+  lease: ['العقد', 'Lease'],
+  unit: ['الوحدة', 'Unit'],
+  property: ['العقار والصك', 'Property and deed'],
+  owner: ['المالك (المؤجر)', 'Owner (lessor)'],
+  tenant: ['المستأجر', 'Tenant'],
+};
+
+/** Arabic and English for every readiness code the database returns. */
+export const READINESS_WORDS: Record<string, [string, string]> = {
+  office_not_linked: ['المكتب غير مرتبط بإيجار بعد. أرسل طلب التفعيل من إعدادات إيجار.', 'The office is not linked to Ejar yet. Send the activation request from Ejar settings.'],
+  office_pending: ['طلب ربط المكتب بانتظار موافقة مديره عبر رسالة نصية من إيجار.', 'The office link is waiting for its manager to approve Ejar\'s SMS.'],
+  fal_expired: ['ترخيص فال للمكتب منتهي؛ جدّده قبل الإرسال.', 'The office\'s FAL licence has expired; renew it before sending.'],
+  fal_expiring: ['ترخيص فال للمكتب ينتهي خلال 30 يوماً.', 'The office\'s FAL licence expires within 30 days.'],
+  already_on_ejar: ['هذا العقد مسجل في إيجار بالفعل.', 'This lease is already on Ejar.'],
+  lease_closed: ['العقد منتهٍ أو ملغى.', 'The lease has ended or was cancelled.'],
+  version_missing: ['لا توجد نسخة من العقد بشروطه بعد.', 'The lease has no version with its terms yet.'],
+  start_not_future: ['إيجار لا يقبل تاريخ بداية اليوم أو في الماضي.', 'Ejar does not accept a start date today or in the past.'],
+  version_not_approved: ['نسخة العقد لم تُعتمد بعد.', 'The lease version is not approved yet.'],
+  unit_type_missing: ['اختر نوع الوحدة من أنواع إيجار.', 'Choose the unit type from Ejar\'s types.'],
+  rooms_missing: ['إيجار يتطلب عدد الغرف لهذا النوع من الوحدات.', 'Ejar needs the number of rooms for this unit type.'],
+  unit_usage_missing: ['اختر استخدام الوحدة (سكني عائلي، أفراد، تجاري…).', 'Choose the unit\'s use (families, singles, commercial…).'],
+  unit_without_building: ['الوحدة غير مرتبطة بمبنى؛ إيجار يحتاج عقاراً لكل وحدة.', 'The unit is in no building; Ejar needs a property for every unit.'],
+  property_number_missing: ['أدخل رقم العقار (4 أرقام).', 'Enter the property number (4 digits).'],
+  national_address_missing: ['أكمل العنوان الوطني: رقم المبنى، الرمز البريدي، الرقم الإضافي.', 'Complete the National Address: building number, postal code, additional number.'],
+  property_type_missing: ['اختر نوع العقار.', 'Choose the property type.'],
+  property_usage_missing: ['اختر استخدام العقار.', 'Choose the property use.'],
+  usage_mismatch: ['استخدام العقار لا يناسب نوع العقد (سكني أو تجاري).', 'The property\'s use does not suit the contract type (residential or commercial).'],
+  location_ids_missing: ['المنطقة والمدينة والحي مطلوبة إذا لم تكن في الصك.', 'Region, city and district are needed if the deed does not carry them.'],
+  deed_missing: ['أدخل نوع الصك ورقمه.', 'Enter the title deed type and number.'],
+  deed_date_missing: ['أدخل تاريخ إصدار الصك بالهجري؛ يتحقق منه إيجار مع وزارة العدل.', 'Enter the deed\'s Hijri issue date; Ejar checks it with the Ministry of Justice.'],
+  deed_not_verified: ['الصكوك الورقية لا يتحقق منها إيجار آلياً؛ تأكد من الملكية بنفسك.', 'Ejar does not check paper deeds automatically; confirm ownership yourself.'],
+  owner_missing: ['سجّل مالك الوحدة في تاريخ بداية العقد.', 'Record who owns the unit on the lease\'s start date.'],
+  iban_missing: ['أضف آيبان المالك مع اسم صاحب الحساب.', 'Add the owner\'s IBAN with the account holder\'s name.'],
+  tenant_missing: ['أضف مستأجراً للعقد.', 'Add a tenant to the lease.'],
+  guarantor_not_in_ejar: ['إيجار لا يدعم الكفيل؛ لن يُرسل الكفيل.', 'Ejar has no guarantor role; the guarantor will not be sent.'],
+  proxy_document_needed: ['الممثل يحتاج وكالة سارية تُرفع إلى إيجار.', 'A representative needs a valid proxy document uploaded to Ejar.'],
+  party_id_missing: ['أدخل نوع الهوية ورقمها.', 'Enter the ID type and number.'],
+  party_id_type_unsupported: ['نوع الهوية غير مدعوم في إيجار.', 'This ID type is not supported by Ejar.'],
+  org_registration_date_missing: ['أدخل تاريخ قيد السجل التجاري للمنشأة.', 'Enter the organisation\'s CR registration date.'],
+  birth_date_missing: ['أدخل تاريخ الميلاد؛ يستخدمه إيجار للتحقق من الهوية.', 'Enter the date of birth; Ejar uses it to verify identity.'],
+  party_archived: ['هذا الشخص مؤرشف.', 'This person is archived.'],
+};
+
+export function readinessText(code: string, isAr: boolean): string {
+  const w = READINESS_WORDS[code];
+  return w ? w[isAr ? 0 : 1] : code;
+}
+
 export const ejarApi = {
+  readiness: (leaseId: string) => call<LeaseReadiness>('app_pm_ejar_readiness', { p_lease: leaseId }),
+  readinessList: (limit = 100) => call<Array<Omit<LeaseReadiness, 'items'> & { number: string }>>('app_pm_ejar_readiness_list', { p_limit: limit }),
   office: () => call<EjarOffice>('app_pm_ejar_office'),
   saveOffice: (input: EjarOfficeInput) => call<{ ok: true; office: EjarOffice }>('app_pm_ejar_office_save', { p_payload: input }),
   details: (entity: EjarEntity, id: string) => call<Record<string, unknown>>('app_pm_ejar_details', { p_entity: entity, p_id: id }),

@@ -70,9 +70,29 @@ The office's CR and FAL cannot change while a request is pending or linked. A pe
 
 Not verified on a database yet: there is no local Postgres on the build machine. The offline chain and compatibility checks pass.
 
-## Next phases
+## Phase 3: readiness (migration `20261122100100_pm_ejar_readiness.sql`, **not applied anywhere**)
 
-3. Readiness check per lease.
+`app_pm_ejar_readiness(lease)` lists everything a lease still needs before it can go to Ejar. It follows Ejar's journey area by area: office, lease, unit, property and deed, owner (Ejar's lessor) and IBAN, tenants. Each item gives:
+- a code;
+- `error` (blocks sending) or `warning`;
+- the record to open to fix it.
+
+It returns no identity numbers, dates of birth or IBANs, only what is missing. It also works out what the connector will send: the contract type (commercial when the unit's Ejar use is commercial) and Ejar's billing type, mapped from the payment cycle (semiannual becomes `bi-annual`).
+
+`app_pm_ejar_readiness_list()` returns the open leases not yet on Ejar, worst first. Both need `pm.ejar.send` and visibility of the lease.
+
+Arabic and English wording for every code is in `READINESS_WORDS` (`src/lib/propertyManagement/ejar.ts`). A test fails if the migration returns a code without wording.
+
+Judgement calls, which are warnings until NHC confirms:
+- missing date of birth;
+- missing region, city or district ids;
+- a paper deed (Ejar does not check it);
+- a guarantor (Ejar has no such role);
+- a representative (needs a proxy document);
+- a version that is not approved;
+- a FAL expiring within 30 days.
+
+## Next phases
 4. Screens: office activation and refusal messages.
 
 When the sandbox opens:

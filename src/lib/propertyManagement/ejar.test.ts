@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { officeBlockers } from './ejar';
+import { officeBlockers, READINESS_AREAS, READINESS_WORDS } from './ejar';
 import { hasWords } from './labels';
 
 const ready = { cr_number: '1010101010', unified_number: null, fal_number: '1200000000', fal_expires_on: '2028-01-01', fal_expired: false, ejar_registered: true, activation_status: 'not_requested' as const };
@@ -46,5 +46,36 @@ describe('migration 20261122100000', () => {
   it('keeps Ejar\'s unit types in step with the connector', async () => {
     const { UNIT_TYPES } = await import('@/lib/ejar/types');
     for (const t of UNIT_TYPES) expect(sql).toContain(`'${t}'`);
+  });
+});
+
+describe('migration 20261122100100 (readiness)', () => {
+  const sql = readFileSync('supabase/migrations/20261122100100_pm_ejar_readiness.sql', 'utf8');
+  const items = [...sql.matchAll(/pm_ejar_item\((?:'([a-z]+)'|p_area), '([a-z_]+)', '(error|warning)'/g)];
+
+  it('returns codes, areas and levels the screen can word', () => {
+    expect(items.length).toBeGreaterThan(20);
+    for (const [, area, code] of items) {
+      expect(READINESS_WORDS[code!], code).toBeDefined();
+      if (area) expect(Object.keys(READINESS_AREAS)).toContain(area);
+    }
+  });
+
+  it('words every refusal code it raises', () => {
+    const codes = [...sql.matchAll(/RAISE EXCEPTION '([a-z_]+):/g)].map(m => m[1]!);
+    expect([...new Set(codes)].filter(c => !hasWords(c))).toEqual([]);
+  });
+
+  it('never returns identity numbers, dates of birth or IBANs', () => {
+    const start = sql.search(/RETURN jsonb_build_object\(\s*'lease_id'/);
+    expect(start).toBeGreaterThan(0);
+    const returned = sql.slice(start, sql.indexOf('END $$;', start));
+    expect(returned).not.toMatch(/id_number|birth_date'|iban_number/);
+    expect(READINESS_WORDS.office_pending).toBeDefined(); // chosen by a CASE, so not matched above
+  });
+
+  it('is gated by pm.ejar.send and lease visibility', () => {
+    expect(sql.match(/pm_require\('pm\.ejar\.send'\)/g)).toHaveLength(2);
+    expect(sql).toMatch(/pm_lease_visible\(l\)/);
   });
 });

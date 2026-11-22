@@ -1,0 +1,40 @@
+--- a/api/_lib/instagram/route.ts
++++ b/api/_lib/instagram/route.ts
+@@ -146,7 +146,11 @@
+       // Do not hide that connection solely because its short-lived access token has expired.
+       const renewableX = platform === 'x' && scopes.includes('offline.access')
+         && expires !== null && Number.isFinite(Date.parse(expires));
+-      return row.health === 'connected' && (fresh || renewableX) && required.every(scope => scopes.includes(scope));
++      // TikTok OAuth profiles renew on access through Wassel's shared refresh lease.
++      const renewableTikTok = platform === 'tiktok' && row.mode === 'client_owned'
++        && expires !== null && Number.isFinite(Date.parse(expires));
++      return row.health === 'connected' && (fresh || renewableX || renewableTikTok)
++        && required.every(scope => scopes.includes(scope));
+     });
+     const byAccount = new Map<string, ConnectionRow>();
+     for (const row of [...usable].sort((a, b) => Number(b.mode === 'client_owned') - Number(a.mode === 'client_owned'))) {
+--- a/api/_lib/instagram/route.test.ts
++++ b/api/_lib/instagram/route.test.ts
+@@ -132,6 +132,22 @@
+     expect(found).toEqual([{ accountId: `inhouse:${uuid(1)}`, connectionId: uuid(1), externalId: 'x-one', handle: 'Renewable' }]);
+   });
+
++  it('keeps renewable TikTok owner grants eligible without admitting revoked or unscoped profiles', async () => {
++    const row = { id: uuid(1), external_id: 'creator', display_name: 'TikTok creator', health: 'connected',
++      token_expires_at: '2020-01-01T00:00:00Z', scopes: ['video.publish', 'user.info.basic'], mode: 'client_owned' };
++    const rows = [
++      row,
++      { ...row, id: uuid(2), external_id: 'revoked', health: 'revoked' },
++      { ...row, id: uuid(3), external_id: 'without-scope', scopes: ['user.info.basic'] },
++      { ...row, id: uuid(4), external_id: 'not-client-owned', mode: 'wassel_managed' },
++      { ...row, id: uuid(5), external_id: 'invalid-expiry', token_expires_at: 'invalid' },
++    ];
++    const query = { select: () => query, eq: () => query, limit: async () => ({ data: rows, error: null }) };
++    const db = { from: () => query } as unknown as SupabaseClient;
++    const found = await registryConnections(db, Date.now, () => false)('tiktok');
++    expect(found).toEqual([{ accountId: `inhouse:${uuid(1)}`, connectionId: uuid(1), externalId: 'creator', handle: 'TikTok creator' }]);
++  });
++
+   it('counts only healthy, unexpired connections that grant the posting scopes', async () => {
+     const rows = [
+       { id: uuid(1), external_id: 'a', display_name: 'Fresh', health: 'connected', token_expires_at: null, scopes: ['video.publish'] },

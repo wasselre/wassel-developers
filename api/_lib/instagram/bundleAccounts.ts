@@ -85,7 +85,10 @@ async function assertQueueClear(db: SupabaseClient, platform: Platform) {
   // A remote disconnect can remove a destination from posts Bundle already holds.
   const { data, error } = await db.from('app_instagram_jobs').select('id')
     .eq('snapshot->>platform', platform)
-    .not('status', 'in', '(posted,cancelled,error)').limit(1);
+    .not('status', 'in', '(posted,cancelled)')
+    // A local error can still retain a DRAFT/REVIEW post at the provider. Only a failure
+    // proven never handed off is safe to ignore; cancel/reconcile attempted sends first.
+    .or('status.neq.error,provider_id.not.is.null,create_attempted_at.not.is.null').limit(1);
   if (error) throw new SetupError(503, 'queue_unavailable');
   if (data?.length) throw new SetupError(409, 'pending_posts');
 }

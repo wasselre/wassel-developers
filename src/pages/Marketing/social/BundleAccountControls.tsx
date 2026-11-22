@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ConfirmAction } from "@/components/ui/standard/ConfirmAction";
+import { Button } from "@/components/ui/standard/Button";
+import { FailureBanner } from "@/components/ui/standard/FailureBanner";
+import { LoadingShapes } from "@/components/ui/standard/States";
 import { instagramRequest, type SocialPlatform } from "@/lib/marketingOS/instagram";
 import { useStudio } from "../StudioWorkspace";
 
@@ -25,6 +28,9 @@ export function BundleAccountControls({ platform, refresh }: {
   const [returnNotice, setReturnNotice] = useState(false);
   const [instagramMethod, setInstagramMethod] = useState<"INSTAGRAM" | "FACEBOOK">("INSTAGRAM");
   const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [operation, setOperation] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
   const running = useRef(false);
   const [confirming, setConfirming] = useState(false);
   const [target, setTarget] = useState("");
@@ -34,13 +40,14 @@ export function BundleAccountControls({ platform, refresh }: {
   useEffect(() => {
     if (!expanded) return;
     let current = true;
-    setAccount(null);
+    setChecking(true);
     const state = pendingReturn.current;
     const remembered = state && sessionStorage.getItem(`social-publishing-return-${platform}`);
     if (state && state !== remembered) {
       pendingReturn.current = null;
       clearReturnUrl();
       setError("return_expired");
+      setChecking(false);
       return;
     }
     instagramRequest<Account>(state ? { action: "bundle_return", platform, state } : { action: "bundle_account", platform })
@@ -63,14 +70,16 @@ export function BundleAccountControls({ platform, refresh }: {
           clearReturnUrl();
         }
         setError(err?.reason ?? "load_error");
-      });
+      }).finally(() => { if (current) setChecking(false); });
     return () => { current = false; };
   }, [expanded, platform, reload]);
 
   async function act(action: "bundle_connect" | "bundle_select" | "bundle_disconnect") {
-    if (!account || running.current) return;
+    if (!account || checking || running.current) return;
     running.current = true;
     setBusy(true);
+    setOperation(action);
+    setSaved(false);
     setError("");
     try {
       const result = await instagramRequest<{ url?: string; state?: string; returnOrigin?: string }>({
@@ -90,12 +99,14 @@ export function BundleAccountControls({ platform, refresh }: {
       }
       setReload(value => value + 1);
       await refresh();
+      if (action === "bundle_select") setSaved(true);
     } catch (err) {
       const reason = (err as { reason?: string } | null)?.reason;
       setError(reason ?? "operation_error");
     } finally {
       running.current = false;
       setBusy(false);
+      setOperation(null);
       setConfirming(false);
     }
   }
@@ -111,33 +122,34 @@ export function BundleAccountControls({ platform, refresh }: {
   };
   const message = text(...(errors[error] ?? ["تعذّر إكمال الربط الآن. حدّث الحالة وحاول مرة أخرى.", "Account setup could not be completed. Reload its status and try again."]));
 
-  if (!expanded) return <button type="button" className="app-btn" onClick={() => setExpanded(true)}>
+  if (!expanded) return <Button tone="secondary" onClick={() => setExpanded(true)}>
     {text("إدارة ربط النشر", "Manage publishing connection")}
-  </button>;
+  </Button>;
 
-  return <div className="app-stack" aria-busy={busy || (!account && !error)}>
-    {error && <>
-      <p role="alert">{message}</p>
-      <button type="button" className="app-btn" disabled={busy} onClick={() => { setError(""); setReload(value => value + 1); }}>
-        {text("تحديث حالة الربط", "Reload connection")}
-      </button>
-    </>}
-    {!account && !error && <p role="status">{text("جارٍ فحص الربط…", "Checking connection…")}</p>}
+  return <div className="app-stack" aria-busy={busy || checking || (!account && !error)}>
+    {error && <FailureBanner placement="in-place" message={message} attempt={reload}
+      onRetry={() => { setError(""); setReload(value => value + 1); }}
+      retryLabel={text("تحديث حالة الربط", "Reload connection")} />}
+    {!account && !error && <LoadingShapes variant="form" rows={2} label={text("جارٍ فحص الربط…", "Checking connection…")} />}
     {returnNotice && <p role="status">{text("راجع حالة الحساب ووجهة النشر أدناه.", "Check the account and publishing destination below.")}</p>}
     {account && <>
       {!account.selectedId && !account.targets.length && <p role="status">{text("لم يُربط حساب للنشر بعد.", "No publishing account is linked yet.")}</p>}
-      {account.targets.length > 0 && <fieldset disabled={busy}>
+      {account.targets.length > 0 && <fieldset disabled={busy || checking}>
         <legend>{text("وجهة النشر", "Publishing destination")}</legend>
         {account.targets.map(option => <label key={option.id} className="app-btn">
           <input type="radio" name={`publishing-${platform}`} checked={option.id === target} onChange={() => setTarget(option.id)} />
           {option.label}
         </label>)}
       </fieldset>}
-      {account.targets.length > 0 && <button type="button" className="app-btn"
-        disabled={busy || !target || target === account.selectedId} onClick={() => void act("bundle_select")}>
+      {account.targets.length > 0 && <Button tone="secondary" busy={operation === "bundle_select" || checking} disabled={busy}
+        result={saved ? "saved" : undefined} onResultEnd={() => setSaved(false)}
+        disabledReason={!busy && !saved && (!target || target === account.selectedId)
+          ? !target ? text("اختر وجهة للنشر أولاً.", "Choose a publishing destination first.")
+            : text("هذه وجهة النشر المحفوظة.", "This is the saved publishing destination.") : undefined}
+        onClick={() => act("bundle_select")}>
         {text("حفظ وجهة النشر", "Save destination")}
-      </button>}
-      {!account.accountId && platform === "instagram" && <fieldset disabled={busy}>
+      </Button>}
+      {!account.accountId && platform === "instagram" && <fieldset disabled={busy || checking}>
         <legend>{text("طريقة ربط إنستغرام", "Instagram connection method")}</legend>
         <label className="app-btn"><input type="radio" name="instagram-connection-method" checked={instagramMethod === "INSTAGRAM"} onChange={() => setInstagramMethod("INSTAGRAM")} />
           {text("تسجيل الدخول إلى إنستغرام", "Sign in to Instagram")}
@@ -149,15 +161,15 @@ export function BundleAccountControls({ platform, refresh }: {
       {!account.accountId && (platform === "facebook" || (platform === "instagram" && instagramMethod === "FACEBOOK")) && <p className="app-muted">
         {text("في شاشة الموافقة، اسمح بالوصول إلى الصفحات والحسابات التي تديرها، ثم اختر وجهة النشر هنا.", "On the consent screen, grant access to the Pages and accounts you manage, then choose the publishing destination here.")}
       </p>}
-      {(!account.accountId || account.reconnectInPlace) && <button type="button" className="app-btn" disabled={busy || confirming} onClick={() => void act("bundle_connect")}>
+      {(!account.accountId || account.reconnectInPlace) && <Button tone="secondary" busy={operation === "bundle_connect"} disabled={busy || checking || confirming} onClick={() => act("bundle_connect")}>
         {account.accountId ? text("إعادة الربط", "Reconnect") : text("ربط الحساب", "Connect account")}
-      </button>}
+      </Button>}
       {account.accountId && !account.reconnectInPlace && <p className="app-muted">
         {text("لإعادة الربط، افصل الحساب الحالي ثم اربطه مجدداً.", "To reconnect, disconnect the current account, then connect it again.")}
       </p>}
-      {account.accountId && !confirming && <button type="button" className="app-btn" disabled={busy} onClick={() => setConfirming(true)}>
+      {account.accountId && <Button tone="danger" disabled={busy || checking} onClick={() => setConfirming(true)}>
         {text("فصل الحساب", "Disconnect account")}
-      </button>}
+      </Button>}
       <ConfirmAction
         open={confirming}
         onClose={() => setConfirming(false)}

@@ -93,6 +93,7 @@ function retryButtons(tree: ReactTestRenderer, label: string) {
 }
 
 beforeEach(() => {
+  vi.stubGlobal('window', { setTimeout, clearTimeout });
   state.can = true;
   state.connections = true;
   state.focus.mockReset();
@@ -101,11 +102,14 @@ beforeEach(() => {
 });
 afterEach(() => {
   for (const tree of renderers.splice(0)) act(() => { tree.unmount(); });
+  vi.unstubAllGlobals();
 });
 
 describe('LinkedIn comments panel', () => {
   it('shows the privacy footer with loading and empty states and does not focus on first open', async () => {
     const loading = await renderPanel(() => new Promise<LinkedInCommentsView>(() => {}));
+    expect(JSON.stringify(loading.toJSON())).not.toContain('جارٍ تحميل التعليقات…');
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 320)); });
     expect(JSON.stringify(loading.toJSON())).toContain('جارٍ تحميل التعليقات…');
     expect(JSON.stringify(loading.toJSON())).toContain(privacy[0]);
     expect(loading.root.findByProps({ id: 'comments-test' }).props['aria-labelledby']).toBe('comments-test-heading');

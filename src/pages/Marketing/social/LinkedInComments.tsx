@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ExternalLink } from "lucide-react";
+import { Button } from "@/components/ui/standard/Button";
+import { FailureBanner } from "@/components/ui/standard/FailureBanner";
+import { LoadingShapes } from "@/components/ui/standard/States";
 import { useCanAccessPage } from "@/hooks/usePermission";
 import { loadLinkedInComments, startLinkedInCommentImport, type LinkedInComment, type LinkedInCommentsView } from "@/lib/marketingOS/instagram";
 import { ErrorNotice, dateText, useStudio } from "../StudioWorkspace";
@@ -105,7 +108,7 @@ export function LinkedInComments({
         )}
       </div>
       <p className="linkedin-comments__privacy">{s.text("تقيّد قواعد لينكدإن بيانات ملفات الأعضاء، لذا يعرض وصل نص التعليق ووقته ونوع كاتبه فقط ولا يحفظ شيئاً. لمعرفة الكاتب أو للرد، افتح المنشور على لينكدإن.", "LinkedIn's rules for apps limit member profile data, so Wassel shows only each comment's text, time and author type, and saves nothing. To see who commented or to reply, open the post on LinkedIn.")}</p>
-      {loading && <div className="app-loading" role="status">{s.text("جارٍ تحميل التعليقات…", "Loading comments…")}</div>}
+      {loading && <LoadingShapes variant="list" rows={2} label={s.text("جارٍ تحميل التعليقات…", "Loading comments…")} />}
       {!loading && localizedError && (
         <div className="linkedin-comments__failure">
           <ErrorNotice error={localizedError} />
@@ -115,13 +118,14 @@ export function LinkedInComments({
           {canRetry && <button type="button" className="app-btn" onClick={() => { retryingRef.current = true; setAttempt(value => value + 1); }}>{s.text("أعد المحاولة", "Try again")}</button>}
         </div>
       )}
-      {!loading && !failure && view?.imports && (
+      {!failure && view?.imports && (
         <div className="app-stack">
           {view.imports === "pending" && <p role="status">{s.text("جارٍ جلب التعليقات من لينكدإن.", "Fetching comments from LinkedIn.")}</p>}
-          {view.imports === "failed" && <p role="alert">{s.text("لم يكتمل جلب التعليقات.", "The comment import did not finish.")}</p>}
-          <button type="button" className="app-btn" onClick={view.imports === "pending" ? () => setAttempt(value => value + 1) : () => void importComments()}>
+          {view.imports === "failed" && <FailureBanner placement="in-place" attempt={attempt}
+            message={s.text("لم يكتمل جلب التعليقات.", "The comment import did not finish.")} />}
+          <Button tone="secondary" busy={loading} onClick={view.imports === "pending" ? () => setAttempt(value => value + 1) : importComments}>
             {view.imports === "pending" ? s.text("تحقق من الحالة", "Check status") : s.text("جلب التعليقات من لينكدإن", "Fetch comments from LinkedIn")}
-          </button>
+          </Button>
         </div>
       )}
       {!loading && !failure && view && (!view.imports || view.imports === "ready") && !view.comments.length && (

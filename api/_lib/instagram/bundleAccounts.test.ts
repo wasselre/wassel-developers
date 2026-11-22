@@ -11,10 +11,11 @@ const account = { ...selected, channels: [{ id: 'page-two', name: 'Second page',
 const state = { platform, accountId: selected.id, selectedId: selected.externalId };
 
 function database(pending = false) {
-  const query = { select: vi.fn(), eq: vi.fn(), not: vi.fn(), limit: vi.fn() };
+  const query = { select: vi.fn(), eq: vi.fn(), not: vi.fn(), or: vi.fn(), limit: vi.fn() };
   query.select.mockReturnValue(query);
   query.eq.mockReturnValue(query);
   query.not.mockReturnValue(query);
+  query.or.mockReturnValue(query);
   query.limit.mockResolvedValue({ data: pending ? [{ id: 'job-id' }] : [], error: null });
   return { from: () => query } as never;
 }
@@ -93,6 +94,21 @@ describe('Bundle account setup', () => {
     expect(await (await bundleAccountAction(database(), { ...payload, selectedId: 'stale-target' })).json()).toMatchObject({ reason: 'account_changed' });
     expect((await bundleAccountAction(database(), payload)).status).toBe(200);
     expect(provider.providerRequest).toHaveBeenLastCalledWith('POST', '/social-account/set-channel', { type: 'FACEBOOK', teamId, channelId: 'page-two' });
+  });
+
+  it.each(['bundle_disconnect', 'bundle_select'])('blocks %s when a failed job retains a remote handoff', async action => {
+    const job = { id: 'job-id', status: 'error', provider_status: 'REVIEW', provider_id: 'remote-post', create_attempted_at: null };
+    const query = { select: vi.fn(), eq: vi.fn(), not: vi.fn(), or: vi.fn(), limit: vi.fn() };
+    query.select.mockReturnValue(query);
+    query.eq.mockReturnValue(query);
+    query.not.mockImplementation((_column, _operator, excluded: string) => {
+      query.limit.mockResolvedValue({ data: excluded.includes('error') ? [] : [job], error: null });
+      return query;
+    });
+    query.or.mockReturnValue(query);
+    const response = await bundleAccountAction({ from: () => query } as never, { ...state, action, channelId: 'page-two' });
+    expect(await response.json()).toMatchObject({ reason: 'pending_posts' });
+    expect(provider.providerRequest).toHaveBeenCalledTimes(1);
   });
 
   it('never calls the provider while publishing is on or the team does not belong to the deployment', async () => {

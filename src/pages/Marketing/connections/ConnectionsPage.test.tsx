@@ -144,6 +144,23 @@ describe('Connections page', () => {
     await act(async () => { f.renderer.unmount(); });
   });
 
+  it.each([
+    ['en', 'Connect Google Ads account', 'encrypted access credentials', 'Privacy policy for Google Ads data'],
+    ['ar', 'ربط الحساب في إعلانات جوجل', 'رموز الوصول المشفّرة', 'سياسة الخصوصية لبيانات Google Ads'],
+  ] as const)('describes Google Ads data use before consent in %s', async (language, action, copy, linkText) => {
+    state.language = language;
+    const f = await render();
+    const google = f.renderer.root.find(node => node.type === 'article' && node.props['aria-labelledby'] === 'connection-google_ads');
+    const notice = google.findByProps({ id: 'google-ads-data-use' });
+    const connect = google.find(node => node.type === 'button' && node.props['aria-label'] === action);
+    const privacy = google.findByType('a');
+    expect(textOf(notice as unknown as Node)).toContain(copy);
+    expect(connect.props['aria-describedby']).toBe(notice.props.id);
+    expect(privacy.props.href).toBe('https://wassel.re/privacy');
+    expect(textOf(privacy as unknown as Node)).toBe(linkText);
+    await act(async () => { f.renderer.unmount(); });
+  });
+
   it('explains plan refusals from the connect callback in plain words', async () => {
     state.canManage = true;
     state.rows = [];

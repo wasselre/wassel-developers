@@ -193,6 +193,7 @@ function ConnectionCard({
       onErased={code => onErased(code, accountDisplayName(account, ar))} onGone={onGone} />;
   };
   const label = enabled ? statusLabel(status, ar) : text('غير متاح بعد', 'Not available yet');
+  const googleDataUseId = enabled && card.key === 'google_ads' ? 'google-ads-data-use' : undefined;
   return <article className="rounded-2xl border border-[rgba(107,66,38,0.14)] bg-white p-5" aria-labelledby={`connection-${card.key}`}>
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
@@ -201,6 +202,16 @@ function ConnectionCard({
       </div>
       <span className={`rounded-full px-3 py-1 text-sm font-bold ${enabled && status === 'connected' ? 'bg-[#E2ECDF] text-[#2F5634]' : enabled && status === 'needs_reconnect' ? 'bg-[#F6DED8] text-[#8E2F22]' : 'bg-sand text-charcoal'}`}>{label}</span>
     </div>
+    {googleDataUseId && <div className="mt-4 text-base leading-6 text-charcoal">
+      <p id={googleDataUseId} className="text-lg leading-normal rtl:leading-[1.75]">{text(
+        'تستخدم وصل تسجيل الدخول بحساب Google للعثور على حسابات Google Ads التي يمكنك الوصول إليها. تحفظ وصل تفاصيل الحساب ورموز الوصول المشفّرة في مساحة شركتك. عند تفعيل أدوات الحملات، ترسل وصل تعديلات حملاتك إلى Google وتعرض بيانات الأداء في تقارير مساحة شركتك.',
+        'Wassel uses Google sign-in to find the Google Ads accounts you can access. Wassel stores account details and encrypted access credentials in your company workspace. With campaign tools enabled, Wassel sends your campaign changes to Google and displays performance data in your workspace reports.',
+      )}</p>
+      <a href="https://wassel.re/privacy" target="_blank" rel="noopener noreferrer"
+        className="inline-flex min-h-11 items-center font-semibold text-chocolate underline underline-offset-2">
+        {text('سياسة الخصوصية لبيانات Google Ads', 'Privacy policy for Google Ads data')}
+      </a>
+    </div>}
     {accounts.length ? <ul className="mt-5 space-y-3" aria-label={text('الحسابات المرتبطة', 'Connected accounts')}>
       {shown.map(account => <li key={account.id} className="rounded-xl bg-cream p-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
@@ -253,6 +264,7 @@ function ConnectionCard({
       </ul>
     </details>}
     {controls && (status !== 'connected' || reconnectAnyway) && <Button type="button" variant={primary ? 'primary' : 'secondary'} className="mt-5 min-h-11" disabled={Boolean(busy || readding)} onClick={() => onConnect(card)}
+      aria-describedby={googleDataUseId}
       aria-label={busy === `connect:${card.key}` ? undefined : status === 'needs_reconnect' || reconnectAnyway ? text(`إعادة الربط في ${card.labelAr}`, `Reconnect ${card.labelEn} account`) : text(`ربط الحساب في ${card.labelAr}`, `Connect ${card.labelEn} account`)}>
       <Link2 size={18} aria-hidden="true" />
       {busy === `connect:${card.key}` ? text('جارٍ تجهيز الربط…', 'Preparing connection…') : status === 'needs_reconnect' || reconnectAnyway ? text('إعادة الربط', 'Reconnect') : text('ربط الحساب', 'Connect')}

@@ -1,90 +1,102 @@
-# Google Ads: API access and OAuth app verification
+# Google Ads verification package
 
-Spec: `docs/marketing/platforms/google-ads.md` (OAuth section read 2026-11-15). Recordings: G-R1 to G-R3 in [recordings.md](../marketing/recordings.md). Rules for TEST and who does what: [README](README.md). Rewritten 16 November 2026.
+Updated on 22 November 2026 for Wassel Marketing Cloud, Google Cloud project `wassel-marketing`. Google approved Basic API access and published branding. This package contains the separate sensitive-scope review draft and its evidence plan.
 
-Two separate approvals matter, and neither replaces the other:
-1. **Google Ads API access level** of the Cloud project (Test, Explorer, Basic, Standard).
-2. **OAuth app verification** of the consent screen, so people outside the test-user list can sign in.
+## Evidence and current status
 
-## 1. Where it stands (status file, 16 Nov)
-
-| Item | State |
+| Item | Observed state |
 | --- | --- |
-| Cloud project | "Wassel Marketing" (`wassel-marketing`), organisation wassel.re. Owner turned on 2-step verification first. |
-| Google Ads API | Enabled. |
-| API access level | **Explorer, granted 16 Nov** (2,880 operations a day on production accounts; no account creation, user management or billing). **Basic needs brand verification first.** |
-| Developer token | **None, and none is used.** Google retired developer tokens on 2026-09-09; access belongs to the Cloud project that owns the OAuth client ([developer token](https://developers.google.com/google-ads/api/docs/api-policy/developer-token), read 2026-11-11, spec §2). The code sends no `developer-token` header. |
-| Google Auth Platform | Audience **External**, publishing status **Testing**, support email r.abanumay@wassel.re. Owner approved the User Data Policy. |
-| OAuth web client | "Wassel connect relay", redirect `https://connect.wassel.re/callback/google_ads`. `APP_GOOGLE_ADS_CLIENT_ID` and `APP_GOOGLE_ADS_CLIENT_SECRET` are set on wd-test. An older secret is disabled; re-enable it only if the first sign-in fails with `invalid_client`. |
-| Manager account | "Wassel Marketing" 952-512-3282 (Saudi Arabia, Riyadh, SAR). **Not needed for API access**; usable later for client links. |
-| Connect in the app (B13) | Built and released to TEST, switched off. The client signs in with Google, then chooses the campaign account on `/m/connections` («حملاتك في Google» / "Your Google campaigns"). |
-| Paused Search campaign, statement import | Not built end to end (B14, B15). |
+| Google Ads API | Basic is active for project number `786306927705`. The Google Ads API Overview and the approval email both confirmed activation on 22 November. The previous tier was Explorer. [Ads API Overview](https://console.cloud.google.com/google/ads-apis/overview?project=wassel-marketing) |
+| Developer token | Google retired developer tokens on 9 September 2026 and determines access from the Cloud project that owns the OAuth client. The Wassel REST v26 integration follows that model. [Google developer-token transition](https://developers.google.com/google-ads/api/docs/api-policy/developer-token) |
+| Search Console | Settings for the `wassel.re` domain property confirmed verified ownership for the intended Google account on 22 November. Google auto-verified through the existing DNS configuration. [Domain property settings](https://search.google.com/search-console/settings?resource_id=sc-domain%3Awassel.re) |
+| Branding, audience and scopes | The audience is External and In production. Google verified and published the Wassel Marketing brand on `wassel.re`, with the homepage, privacy and terms links below. Data Access shows `openid` as non-sensitive and `adwords` as sensitive. Verification Center requires a scope justification and YouTube demo link for the separate data-access review. [Google Auth Platform](https://console.cloud.google.com/auth/overview?project=wassel-marketing) |
+| Website | The public homepage links to `/privacy`. The privacy, terms and data-deletion pages were reachable and the privacy policy covers Google Ads data and Limited Use. [Home](https://wassel.re/) · [Privacy](https://wassel.re/privacy) · [Terms](https://wassel.re/terms) · [Data deletion](https://wassel.re/data-deletion) |
+| Deployed TEST app and relay | Both TEST app aliases and the relay's Vercel deployment matched revision `9b28d859bce2` on 22 November. The anonymous account-selection request returned 401, the campaign API returned 503, and the relay rejected a callback without OAuth state. A completed Google consent and account selection still need evidence. |
+| OAuth credentials | Vercel metadata confirms the existing client ID and client secret are present on the TEST project. The live web client is “Wassel connect relay” in `wassel-marketing` with redirect `https://connect.wassel.re/callback/google_ads`. A real consent and token exchange remain to be verified. |
+| Wassel-funded billing | Basic is active with no linked Cloud Billing account. The separate Wassel Marketing Google Ads manager showed zero linked payment profiles, zero sent/received link requests and an empty billing-setup view. The TEST environment still needs the dedicated manager ID, payments-account ID and independently renewable manager refresh credential. Google-side payment approval and live verification are pending. |
 
-## 2. What Testing mode means
+## Branding draft
 
-From [Manage App Audience](https://support.google.com/cloud/answer/15549945) (read 2026-11-16):
-- A Testing project is "limited to up to 100 test users" listed on the consent screen.
-- Test users' authorisations, **and their refresh tokens, expire after seven days**. So a connection made in Testing stops working a week later. Recordings in Testing are fine; real clients are not.
-- After "Publish app" (In production), any Google user can authorise, but sensitive or restricted scopes still need verification, and until then users may see an unverified-app warning.
+Use the published consent-screen name verbatim in the video. The configured app name is **Wassel Marketing**. The native product name is **Wassel Marketing Cloud**.
 
-## 3. `adwords` is a sensitive scope (settled 16 November)
+| Console field | Proposed value |
+| --- | --- |
+| Audience | External, In production |
+| App name | Wassel Marketing |
+| Support and developer contact | Existing monitored `wassel.re` address. Confirm the current selections in Console. |
+| App logo | Optional existing Wassel app icon, `public/assets/icon-512.png`. Use Google's accepted file size and dimensions if the logo is added. |
+| App homepage | `https://wassel.re/` |
+| Privacy policy | `https://wassel.re/privacy` |
+| Terms of service | `https://wassel.re/terms` |
+| Authorized domain | `wassel.re`. Check all actual branding URLs, OAuth origins and redirects for additional top private domains. |
+| Client | Existing web client “Wassel connect relay” |
+| Authorized redirect | `https://connect.wassel.re/callback/google_ads` |
+| Runtime scopes | `https://www.googleapis.com/auth/adwords` and `openid` |
 
-**The console decides it.** On 16 Nov, Google Auth Platform → Data Access for `wassel-marketing` listed `openid` as non-sensitive and `https://www.googleapis.com/auth/adwords` as **sensitive**, not restricted. So Wassel needs **sensitive-scope verification**: brand verification, then a justification and a demo video. No security assessment (CASA) is needed. Review "can take up to 10 days" ([sensitive scope verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification), read 2026-11-16).
+The Search Console verified owner also holds Google Cloud's Owner role on the project. Google confirms the verified brand is being shown on consent. The remaining OAuth step is data-access review for the sensitive Google Ads scope. [Google Ads brand verification](https://developers.google.com/google-ads/api/docs/api-policy/brand-verification) · [Google Auth Platform branding](https://support.google.com/cloud/answer/15549049)
 
-For the record, Google's pages disagree: Google Ads' own page says the scope "is classified as a restricted scope" ([secure credentials](https://developers.google.com/google-ads/api/docs/productionize/secure-credentials), read 2026-11-16), and the Ads API forum has called it sensitive since October 2020 ([forum post](https://groups.google.com/g/adwords-api/c/BLQ8E4hZdsU)). The console is what Google's verification follows. If Google later reclassifies it as restricted, a yearly security assessment by a Google-approved assessor would be added ([restricted scope verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification), read 2026-11-16).
+## Sensitive-scope form draft
 
-`openid` is requested too (it gives the Google user id that keys one login row per Google user). It needs no review.
+**Scope** `https://www.googleapis.com/auth/adwords`
 
-## 4. Steps, in order
+> Wassel Marketing Cloud is a web application for real-estate developers to manage their marketing work. A team member with permission to manage connections starts Google sign-in in Wassel. Wassel uses the Google Ads API to identify directly accessible Google Ads accounts, read their account ID, name, currency and manager status, and let the team choose an eligible advertiser account for its workspace. Wassel stores encrypted OAuth credentials so it can renew the connection and make authorized requests. When campaign management is available, authorized team members can create paused Search campaigns, explicitly start or pause eligible campaigns, and read Google Ads cost, clicks and impressions for their workspace reporting. Google Ads provides one Ads API OAuth scope for these operations. The grant is used by Wassel's server to perform actions and display results in the company's workspace.
 
-1. **Search Console ownership of `wassel.re`** by a project owner or editor (brand verification needs every authorised domain verified: [brand verification](https://support.google.com/cloud/answer/13464321), read 2026-11-16). Claude does it in the owner's Chrome; the DNS TXT record goes in Hostinger (owner signs in).
-2. **Branding page:** app name "Wassel Marketing", support email, logo (`Coding/Docs/build-plans/v1/assets/wassel-app-icon-1024.png`), home page `https://wassel.re`, privacy policy `https://wassel.re/privacy`, terms `https://wassel.re/terms`, authorised domain `wassel.re`. The privacy link must be the same on the home page and the consent screen, and the home page cannot be only a sign-in page ([brand verification](https://support.google.com/cloud/answer/13464321)).
-3. **Verify branding, then Publish branding.** A passing result is valid for 7 days; publish within that window ([sensitive scope verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification)).
-4. **Billing tier:** brand-verified projects on the Free Trial, or with suspended billing, are rejected for Basic or Explorer (known issue, spec §2). The project's billing state is NOT VERIFIED; the owner pays if a paid tier is needed.
-5. **Basic access** from the Google Ads API page once brand verification passes (spec §2: needs Explorer plus brand verification; 15,000 operations a day). Needed for account creation and billing setup if Wassel ever pays Google (B18).
-6. **Data Access:** add the `adwords` scope (and `openid`), write the justification below, record G-R1 and G-R2, upload the video, submit. Then **Publish app** (Testing → In production).
-7. Answer Google's Trust & Safety emails (Claude drafts; owner sends from r.abanumay@wassel.re).
-8. **Standard access** only above 15,000 operations a day (spec §2: manual audit, about 10 business days).
+**Non-sensitive scope** `openid`
 
-## 5. Verification answers (drafts)
+> Wassel uses the Google Account subject identifier to keep one OAuth grant for each connected Google sign-in and link it to the Ads accounts returned by Google.
 
-**Submit only after B14 (paused Search campaign from a screen) and B15 (cost import) are built**, so the video shows every use named below. Google asks apps not to request data "for future features" ([brand verification](https://support.google.com/cloud/answer/13464321)).
+The recording and form must agree with the enabled features the reviewer can exercise. If verification is limited to the deployed connection flow, use this draft for that scope of review and ask Google in the case whether to resubmit when campaign management is introduced.
 
-**Scope justification for `https://www.googleapis.com/auth/adwords` (full, after B14 and B15):**
-> Wassel is web software for real-estate developers in Saudi Arabia. A developer's marketing manager signs in with Google inside Wassel to connect the developer's own Google Ads account. Wassel uses this scope to (1) list the Google Ads accounts the signed-in user can access, with each account's name, currency and whether it is a manager account, so the manager chooses the account their campaigns run on; (2) create Search campaigns in that account, always paused, which a person then turns on; and (3) read each campaign's cost, clicks and impressions to show the developer a monthly statement. The Google Ads API offers only this one OAuth scope; there is no narrower or read-only Google Ads scope, so a narrower scope would stop account selection and campaign creation. Wassel requests no other Google API scope except openid, used only to tell one Google login from another.
+> An authorized team member connects their Google Ads access inside Wassel Marketing Cloud. The app uses the Google Ads API to read the IDs, names, currencies and manager status of Ads accounts the signed-in person can directly access. The team can select an eligible advertiser account for its workspace and manage the connection. Encrypted OAuth credentials support renewal of that connection. The Google Ads API provides a single Ads scope for this account-discovery workflow.
 
-Google asks for "the narrowest scopes" and an explanation of why a narrower one would not work ([sensitive scope verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification)). That `adwords` is the only Google Ads scope is inferred from Google's multi-user guide, which names only this scope ([multi-user authentication](https://developers.google.com/google-ads/api/docs/oauth/multi-user-authentication), search result read 2026-11-16); NOT VERIFIED as an explicit statement.
+Keep `openid` and `adwords` classifications aligned with Data Access. The November record showed `adwords` as sensitive. Follow the Verification Center if Google requests any further assessment. [Sensitive-scope verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification) · [Google Ads OAuth](https://developers.google.com/google-ads/api/rest/auth)
 
-**Privacy policy link:** `https://wassel.re/privacy`. Section 5 has the Limited Use statement for Google user data (checked 2026-11-16). The policy must say how the app "accesses, uses, stores, and shares Google user data" ([brand verification](https://support.google.com/cloud/answer/13464321)).
+## Review recording
 
-**Home page:** `https://wassel.re`.
+Use a dedicated Wassel TEST marketing role and a disposable Google test advertiser directly accessible to a dedicated Google identity. Google test accounts can exercise the account-selection flow without billing or serving ads. Wassel requires a non-manager advertiser for selection. The new test hierarchy setup awaits sign-in with a Google account outside the existing production manager. [Google Ads test accounts](https://developers.google.com/google-ads/api/docs/best-practices/test-accounts)
 
-**Demo video plan** (unlisted on YouTube; the OAuth grant shown in English), from [sensitive scope verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification) and [brand verification](https://support.google.com/cloud/answer/13464321):
-1. Wassel in English on `https://wd-test-wassel1.vercel.app/m/connections`.
-2. Click Connect on Google Ads. **The browser address bar shows Google's consent URL with the OAuth client ID** (`client_id=…`). Pause on it.
-3. The consent screen shows the app name "Wassel Marketing" and the exact Google Ads scope. Pause on it.
-4. Grant. Back in Wassel: the Google login row, then the account list; choose «استخدم هذا الحساب لحملاتك» / "Use this account for campaigns".
-5. Each use of the scope: the paused Search campaign appearing in the Google Ads account (G-R2, once B14 is built), and the monthly statement on `/m/spend` (G-R3).
+| Scene | Record | Evidence condition |
+| --- | --- | --- |
+| G-R1 | In English on `https://test.app.wassel.re/m/connections`, show the Google Ads disclosure before Connect. Record the exact public consent-screen brand, English grant and OAuth client ID in Google's address bar. Grant with the approved test identity, return to Wassel, choose the disposable advertiser and reload to show persistence. | Ready to record after the reviewed disclosure is deployed and the test identity and eligible advertiser are confirmed. Avoid recording the login challenge, OAuth codes, token values, private data or passwords. |
+| G-R2 | On `/m/campaigns`, open or create the disposable Wassel campaign, create a paused Google Search campaign and re-open it. Show the resulting status in Google Ads without turning it on. | Implemented. Both server environment gates and both checked-in campaign gates are off. Requires an explicitly authorized, independently reviewed TEST-only capability release and an eligible SAR advertiser fixture. |
+| G-R3 | On `/m/spend`, show the Google monthly statement. If authorized historical results exist for a disposable fixture, show that data and how it was obtained. | The Google import path requires an open platform wallet hold. A fresh paused campaign and a Google test account cannot produce a populated statement. An empty statement is evidence of the empty state only. |
 
-**Shorter variant, only if the owner decides to submit before B14 and B15:**
-> Wassel is web software for real-estate developers in Saudi Arabia. A developer's marketing manager signs in with Google inside Wassel to connect the developer's own Google Ads account. Wassel uses this scope to list the Google Ads accounts the signed-in user can access, with each account's name, currency and whether it is a manager account, so the manager chooses the account Wassel will run their campaigns on. The Google Ads API offers only this one OAuth scope; there is no narrower or read-only Google Ads scope. Wassel requests no other Google API scope except openid, used only to tell one Google login from another.
+Produce the recording through the real flow, check it for secrets and unrelated account details, and obtain approval before uploading the unlisted YouTube video or submitting it in Verification Center. The Data Access form has a 1,000-character justification field and requires the demo URL before Save is available. The separate scope application remains pending. [Google's demo instructions](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification)
 
-With this variant the video ends at step 4. Whether Google accepts account choice alone as the scope's use is NOT VERIFIED, and Google may ask for a new review when campaigns are added (also NOT VERIFIED). The full version is safer.
+## Google Ads access and funded billing
 
-## 6. Google's third-party policy (when Wassel charges a fee)
+- **Basic is active.** It allows 15,000 operations per rolling 24 hours and satisfies the project-level access requirement for the Ads billing services used by Wassel. Standard is for demonstrated usage beyond Basic capacity. [Google Ads API Overview](https://console.cloud.google.com/google/ads-apis/overview?project=wassel-marketing) · [Basic and Standard rules](https://developers.google.com/google-ads/api/docs/api-policy/access-levels)
+- **Google Ads monthly invoicing is a separate requirement.** Confirm eligibility with Google, including a Saudi monthly-invoiced SAR payer and the link-management type that permits direct billing setup. Google-managed links can require Google support for new billing setups. The current manager's Payments profiles and Billing setups screens are empty. [Billing API](https://developers.google.com/google-ads/api/docs/billing/overview) · [Payments profile links](https://support.google.com/google-ads/answer/15758513) · [Monthly invoicing eligibility](https://support.google.com/google-ads/answer/2375377)
+- **Verify independent payer access.** The deployed code expects `APP_GOOGLE_ADS_MANAGER_ID`, `APP_GOOGLE_ADS_PAYMENTS_ACCOUNT_ID` and `APP_GOOGLE_ADS_MANAGER_REFRESH_TOKEN` through the existing project OAuth client. Once the owner and Google approve the arrangement, use a dedicated, authorized Google manager identity with the required passkey. Prove that it can renew independently and read the intended manager link and payer metadata before any billing mutation. Keep credentials in project settings. [Google Ads OAuth security](https://developers.google.com/google-ads/api/docs/oauth/security-requirements) · [Shared manager identity guidance](https://developers.google.com/google-ads/api/docs/productionize/shared-aliases)
 
-Only where Wassel pays Google and charges a fee (B18, B20). Clients who link their own account and pay Google directly have no Wassel fee on Google spend unless the owner decides otherwise. Policy points (spec §10, [6086450](https://support.google.com/adspolicy/answer/6086450)): one Google Ads account per client; the fee disclosed in writing before the first purchase and on every invoice; monthly cost, clicks and impressions per account, with Google's cost excluding Wassel's fee; the customer ID on request. The `/m/spend` statement («كشف Google Ads الشهري» / "Monthly Google Ads statement") shows these; nothing imports Google cost yet (B15).
+**Basic access application description prepared for the approval**
 
-## 7. What the app does not do
+> Wassel Marketing Cloud gives staff at Saudi real-estate companies a web interface to connect their Google Ads account, create and manage Search campaigns, and see Google Ads performance and cost reporting inside their company workspace. We are requesting Basic access for the Google Cloud project wassel-marketing to support approved manager-linked billing and account budgets for a dedicated SAR advertiser account for each participating company, subject to Google's monthly-invoicing approval and the advertiser's acceptance. The operator workflow creates Search campaigns paused and requires a separate authorized action to activate them. A Wassel-funded campaign requires the correct active payer, spending protections and a wallet hold before activation. Google Ads media cost is reported separately from any Wassel fee.
 
-- It sends no developer token.
-- It creates campaigns paused; a person turns them on.
-- It does not create Google Ads accounts or change billing today.
-- It never adds Wassel's fee into the Google cost it shows.
-- It runs Search campaigns only.
+## Draft messages for provider follow-up
 
-## 8. Gaps
+**OAuth Trust & Safety** (reply in the actual project case after the evidence is available)
 
-- B14 (paused Search campaign from a screen) and B15 (cost import) are not built, so G-R2 and a filled G-R3 cannot be recorded yet.
-- Re-adding one revoked customer from the screen is built (B13): the person marks it, completes Google sign-in, and sees the named result. Revoking at Google on disconnect is also built but remains off because every company shares one OAuth client; revoking one company's grant could remove other companies' grants for the same Google user. Until per-company OAuth clients exist, the person removes Wassel's access in their Google Account.
-- Whether wassel.re is already a Search Console property is NOT VERIFIED.
+> Hello Google OAuth Verification team,
+>
+> We are submitting verification for Wassel Marketing Cloud in the Google Cloud project wassel-marketing. The consent screen uses the verified wassel.re domain. Our homepage is https://wassel.re/ and our privacy policy, including how we handle Google Ads data and the Google Limited Use disclosure, is at https://wassel.re/privacy.
+>
+> The Google Ads scope supports authorized account discovery and advertiser selection inside a customer's Wassel workspace. The openid scope supplies a stable Google Account identifier for that connection. The English demo shows the complete Google consent request and the Ads account selection in the product. [Insert the reviewed unlisted demo link and mention campaign management or reporting only if demonstrated.]
+>
+> Please let us know if you need any additional evidence for this case.
+>
+> Wassel Marketing team
+
+**Google Ads billing support** (separate case, if authorized)
+
+> Hello Google Ads team,
+>
+> Our Google Cloud project wassel-marketing has active Basic access. We would like to confirm which monthly-invoicing arrangement is available to our Saudi Google Ads manager for agency-paid SAR advertiser accounts. Each participating company will use a separate advertiser account.
+>
+> Please confirm eligibility, which payments-profile link type supports direct setup, the administrator permissions and account-budget controls required, and the supported process and effective time for ending an active paying setup. Please also clarify accrued liability, final cost adjustments and VAT statements when the manager link or payments arrangement ends.
+>
+> Wassel Marketing team
+
+## Submission record
+
+Record the reviewed TEST revision, demo duration and link, action-specific approval, Google case ID, exact submitted scopes and status in the private evidence folder. Confirm those fields in the live console before reporting a submission or approval. [Google Auth Platform](https://console.cloud.google.com/auth/overview?project=wassel-marketing)

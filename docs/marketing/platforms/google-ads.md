@@ -621,21 +621,17 @@ and the customer ID must be shown or available on request.
 
 ---
 
-## What Wassel must create and submit to test live
+## Verification and access needed for a live test
 
-1. **A Google Cloud project** on a paid billing tier (not the Free Trial), with the **Google Ads API enabled**. That gives Test access automatically.
-2. An **OAuth client** (web) in that project, with the consent screen requesting `https://www.googleapis.com/auth/adwords` and **published to production**, so refresh tokens last beyond 7 days.
-3. An **Explorer access application** from the project's Google Ads API Overview page ("usually reviewed automatically") to touch any production account.
-4. **Brand verification and a Basic access application**, needed for account creation. Standard access (10-business-day audit) is needed only beyond 15,000 operations per day.
-5. A **Google Ads manager (MCC) account** with more than $1,000 USD lifetime spend in good standing, to use `createCustomerClient`. Otherwise, customers link their existing accounts.
-6. **Third-party policy compliance:** a separate account per customer, management-fee disclosure, and monthly cost, click and impression reports.
+1. **Connect.** The `wassel-marketing` project has Basic access and TEST has the OAuth client settings. The app requests `adwords` and `openid`. Use a directly accessible Google Ads test advertiser and an authorized test identity.
+2. **Public OAuth.** The app is External and In production with verified branding published. Follow the [verification package](../../app-review/google-ads.md) for the separate sensitive `adwords` review and real consent and account-selection demonstration.
+3. **Campaigns.** Explorer supports paused Search campaign creation and reporting on eligible existing accounts. Wassel's own campaign gates also need a reviewed TEST activation. Google test accounts support paused campaign creation and do not return serving metrics.
+4. **Funded billing.** The project satisfies the Basic access requirement. Verify the manager's monthly invoicing, eligible SAR payments account and independent payer credential before any funded test. Confirm any account-creation eligibility if the workflow needs `createCustomerClient`. Standard access is for usage that needs more than 15,000 operations per rolling 24 hours.
+5. **Advertiser transparency.** Use one Ads account per advertiser, obtain applicable fee acknowledgement and keep Google cost, clicks and impressions separate from any Wassel fee.
 
-**Is there a sandbox that works without a new account or app?** Partly. **Test manager accounts**
-work at **Test access**, which is granted the moment the Google Ads API is enabled in a Cloud project, with no
-review and no production approval. Wassel can create campaigns, budgets, ad groups, keywords and RSAs there. But
-this still needs a Google Cloud project with an OAuth client and a separate Google Account to own the test manager.
-And test accounts **never serve and return empty impressions, clicks and cost**, so reporting and spend cannot be
-exercised. There is no mode that works without creating any account or project.
+[Google Ads access levels](https://developers.google.com/google-ads/api/docs/api-policy/access-levels) ·
+[Google Ads test accounts](https://developers.google.com/google-ads/api/docs/best-practices/test-accounts) ·
+[Billing API requirements](https://developers.google.com/google-ads/api/docs/billing/overview)
 
 
 ---

@@ -53,7 +53,7 @@ async function main() {
         if (full || process.argv.includes('--campaign-only')) {
           const chooseTab = async (name) => { const tabs = page.locator('.app-camp > .standard-tabs'), item = tabs.getByRole('tab', { name, exact: true }); if (!await item.count()) { await tabs.getByRole('button', { name: new RegExp(t('^More:', '^المزيد:')) }).click(); await page.getByRole('dialog').getByRole('tab', { name, exact: true }).click(); await page.getByRole('dialog').waitFor({ state: 'hidden' }); } else await item.click(); await item.waitFor(); assert(await item.getAttribute('aria-selected') === 'true', 'Campaign group selection must remain visible after using tabs or More.'); };
 
-          await open('/m/fixture/linked-campaign'); await page.locator('.app-camp > .standard-tabs').getByRole('tab', { name: t('Results', 'النتائج'), exact: true }).waitFor(); await layout('campaign-results');
+          await open('/m/fixture/linked-campaign'); await page.locator('.app-camp > .standard-tabs').getByRole('tab', { name: t('Results', 'النتائج'), exact: true }).waitFor(); await page.locator('.app-camp-status .app-run').waitFor({ state: 'visible' }); await layout('campaign-results');
           await chooseTab(t('Ad sets (2)', 'المجموعات الإعلانية (2)')); await layout('campaign-ad-sets');
           if (width < 768) { assert(await page.locator('.marketing-campaign-card').count() === 2 && await page.locator('.app-camp-table').count() === 0, 'Phone ad sets are not readable cards.'); await page.locator('.marketing-campaign-controls summary').click(); }
           await page.getByRole('button', { name: t('Filter Spend', 'فلتر الصرف'), exact: true }).first().click(); await page.getByRole('dialog').waitFor();

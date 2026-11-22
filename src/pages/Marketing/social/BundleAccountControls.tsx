@@ -31,6 +31,8 @@ export function BundleAccountControls({ platform, refresh }: {
   const [checking, setChecking] = useState(false);
   const [operation, setOperation] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const destinations = useRef<HTMLFieldSetElement>(null);
   const running = useRef(false);
   const [confirming, setConfirming] = useState(false);
   const [target, setTarget] = useState("");
@@ -97,7 +99,11 @@ export function BundleAccountControls({ platform, refresh }: {
         window.location.assign(result.url);
         return;
       }
-      setReload(value => value + 1);
+      // Read the verified account before ending the operation; no separate reload can
+      // race the saved confirmation or disable its focused action in between renders.
+      const next = await instagramRequest<Account>({ action: "bundle_account", platform });
+      setAccount(next);
+      setTarget(next.selectedId ?? "");
       await refresh();
       if (action === "bundle_select") setSaved(true);
     } catch (err) {
@@ -134,15 +140,21 @@ export function BundleAccountControls({ platform, refresh }: {
     {returnNotice && <p role="status">{text("راجع حالة الحساب ووجهة النشر أدناه.", "Check the account and publishing destination below.")}</p>}
     {account && <>
       {!account.selectedId && !account.targets.length && <p role="status">{text("لم يُربط حساب للنشر بعد.", "No publishing account is linked yet.")}</p>}
-      {account.targets.length > 0 && <fieldset disabled={busy || checking}>
+      {account.targets.length > 0 && <fieldset ref={destinations} disabled={busy || checking}>
         <legend>{text("وجهة النشر", "Publishing destination")}</legend>
         {account.targets.map(option => <label key={option.id} className="app-btn">
           <input type="radio" name={`publishing-${platform}`} checked={option.id === target} onChange={() => setTarget(option.id)} />
           {option.label}
         </label>)}
       </fieldset>}
-      {account.targets.length > 0 && <Button tone="secondary" busy={operation === "bundle_select" || checking} disabled={busy}
-        result={saved ? "saved" : undefined} onResultEnd={() => setSaved(false)}
+      {account.targets.length > 0 && <Button ref={saveButton} tone="secondary" busy={operation === "bundle_select" || checking}
+        disabled={busy && operation !== "bundle_select"}
+        result={saved && !busy && !checking ? "saved" : undefined} onResultEnd={() => {
+          // The unchanged save action becomes disabled after confirmation. Keep keyboard users
+          // on the destination they just saved instead of disabling their focused button.
+          if (document.activeElement === saveButton.current) destinations.current?.querySelector<HTMLInputElement>('input:checked')?.focus();
+          setSaved(false);
+        }}
         disabledReason={!busy && !saved && (!target || target === account.selectedId)
           ? !target ? text("اختر وجهة للنشر أولاً.", "Choose a publishing destination first.")
             : text("هذه وجهة النشر المحفوظة.", "This is the saved publishing destination.") : undefined}
@@ -167,7 +179,7 @@ export function BundleAccountControls({ platform, refresh }: {
       {account.accountId && !account.reconnectInPlace && <p className="app-muted">
         {text("لإعادة الربط، افصل الحساب الحالي ثم اربطه مجدداً.", "To reconnect, disconnect the current account, then connect it again.")}
       </p>}
-      {account.accountId && <Button tone="danger" disabled={busy || checking} onClick={() => setConfirming(true)}>
+      {account.accountId && <Button tone="secondary" disabled={busy || checking} onClick={() => setConfirming(true)}>
         {text("فصل الحساب", "Disconnect account")}
       </Button>}
       <ConfirmAction

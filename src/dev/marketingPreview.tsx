@@ -99,6 +99,7 @@ const ads: PaidAds = {
     object('campaign', '700001', 'حملة مشروع الواحة', 'ACTIVE', { daily_budget: 300, spend: 4120.5, conversations: 186, leads: 42, new_clients: 31, app_campaign_id: uuid(20) }),
     object('campaign', '700002', 'حملة مشروع النخيل', 'PAUSED', { daily_budget: 150, spend: 980, conversations: 44, leads: 9, new_clients: 7 }),
     object('campaign', '700003', 'حملة الوعي', 'ACTIVE', { lifetime_budget: 5000, spend: 1200, open_change: { id: uuid(40), action: 'pause', status: 'uncertain', created_at: now } }),
+    ...(new URLSearchParams(window.location.search).has('manyCampaigns') ? Array.from({ length: 5 }, (_, index) => object('campaign', String(700004 + index), `Review campaign ${index + 4} with a long campaign name for filter readability`, 'PAUSED', {})) : []),
   ],
   adsets: [object('adset', '710001', 'فيد إنستغرام', 'ACTIVE', { campaign_meta_id: '700001', daily_budget: 150, spend: 2100, leads: 25, conversations: 90 })],
   ads: [
@@ -108,15 +109,21 @@ const ads: PaidAds = {
 };
 // Never imported: the server has no Meta numbers to add, so each object's spend and conversations read 0.
 const unimported = (o: PaidObject): PaidObject => ({ ...o, spend: 0, impressions: 0, link_clicks: 0, conversations: 0, first_replies: 0 });
+// DEV-only observations for period/filter regressions; no actual provider or business command is used.
+const paidPreview = { loads: [] as Array<{ from: string | null; to: string | null }>, changes: 0, rechecks: 0 };
+Object.assign(window, { __paidAdsPreview: paidPreview });
 const paidApi: PaidAdsApi = {
-  load: async () => (previewCoverage === 'never'
-    ? { ...ads, campaigns: ads.campaigns.map(unimported), adsets: ads.adsets.map(unimported), ads: ads.ads.map(unimported) } : ads),
+  load: async (from, to) => {
+    paidPreview.loads.push({ from, to });
+    return previewCoverage === 'never'
+      ? { ...ads, campaigns: ads.campaigns.map(unimported), adsets: ads.adsets.map(unimported), ads: ads.ads.map(unimported) } : ads;
+  },
   // ?notices=1: Meta not set up and changes switched off, so the page's notices show.
   connection: async () => (new URLSearchParams(window.location.search).get('notices')
     ? { configured: false, connected: false, advertisingEnabled: false, management: false, spending: false, reason: 'not_configured', adAccount: null, instagram: null, pageId: null } as unknown as Awaited<ReturnType<PaidAdsApi['connection']>>
     : { configured: true, connected: true, advertisingEnabled: false, management: true, spending: true, adAccount: { id: 'act_1', name: 'Company' }, instagram: { id: '1', handle: 'company', connected: true }, pageId: '1' }),
-  change: async () => ({ id: uuid(41), status: 'confirmed' }),
-  recheck: async () => ({ id: uuid(40), status: 'confirmed' }),
+  change: async () => { paidPreview.changes += 1; return { id: uuid(41), status: 'confirmed' }; },
+  recheck: async () => { paidPreview.rechecks += 1; return { id: uuid(40), status: 'confirmed' }; },
   settings: async () => DEFAULT_AD_SETTINGS,
   saveSettings: async (s) => ({ ...s, version: s.version + 1 }),
   audiences: async () => [{ id: '1234567', name: 'Riyadh adults' }],

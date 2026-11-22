@@ -10,8 +10,8 @@
  *     earth fill but the main button (MW-TABS, MB-UI-1, MB-UI-2, MB-BW-1, MB-BW-2; P1.2, P6.3, P6.4, A4, B3.2);
  *   - Paid ads (/m/campaigns) at 390×844, 350×844 (40 px of slack for wider fonts) and 1366×900: the page never
  *     scrolls sideways and nothing is drawn past the screen, with Meta's numbers and with the notices; every header
- *     action and every tab sits inside its own row (A4, F7); the three notices and the tab track are earth on sand,
- *     nothing lilac (B1.3, B1.8);
+ *     action and every tab sits inside its own row (A4, F7); the three notices are earth on sand,
+ *     with shared phone segments/More and desktop underline tabs (P6, B1.3, B1.8);
  *   - the content list's dates are the Riyadh day written "الأحد 1 نوفمبر" in Latin digits (B6.1, B6.3);
  *   - Social › Accounts shows all six platforms in order, each with its route chip, without naming the partner
  *     service, and offers Connections where that is the fix;
@@ -163,7 +163,7 @@ async function checkPaidAds(page, origin, width, lang) {
   });
   if (outside.length) throw new Error(`${label}: clipped header action or tab: ${outside.join(' | ')}`);
   const tabs = await page.locator('.pa-bar [role="tab"]').count();
-  if (tabs < 5) throw new Error(`${label}: expected the five tabs, found ${tabs}`);
+  if (width > 767 ? tabs !== 5 : tabs < 1 || tabs > 3) throw new Error(`${label}: incorrect visible section count ${tabs}`);
   const notices = await page.locator('.app-notice').evaluateAll((elements) => elements.map((e) => {
     const style = getComputedStyle(e);
     return { background: style.backgroundColor, color: style.color, size: parseFloat(style.fontSize), text: e.textContent.trim().slice(0, 30) };
@@ -173,9 +173,82 @@ async function checkPaidAds(page, origin, width, lang) {
   if (off.length) throw new Error(`${label}: a notice is off the B1 palette: ${JSON.stringify(off)}`);
   const raw = (await page.locator('.app-notice').allTextContents()).find((t) => /\d{4}-\d{2}-\d{2}|[٠-٩]/.test(t));
   if (raw) throw new Error(`${label}: a notice prints a raw or Arabic-Indic date: «${raw.trim()}»`);
-  const track = await page.locator('.pa-bar .app-switch').evaluate((e) => getComputedStyle(e).backgroundColor);
-  if (track !== SAND) throw new Error(`${label}: the tab track is ${track}, not sand`);
+  const selected = page.locator('.pa-bar [role="tab"][aria-selected="true"]');
+  const selectedStyle = await selected.evaluate((e) => ({ fill: getComputedStyle(e).backgroundColor, underline: getComputedStyle(e, '::after').borderBottomColor }));
+  if (width <= 767 ? selectedStyle.fill !== SAND : selectedStyle.underline !== EARTH) throw new Error(`${label}: the selected section lacks its standard phone fill/desktop underline`);
+  await checkPaidAdsControls(page, width, lang, label);
   console.log(`ok ${label}: no-sideways-scroll (${scroll}), nothing past the screen with or without the numbers, ${tabs} tabs and the header actions inside their rows, 3 notices earth on sand with standard dates`);
+}
+
+async function selectPaidSection(page, name) {
+  const tab = page.getByRole('tab', { name: new RegExp(`^${name}(?:\\s|$)`) });
+  if (!(await tab.isVisible().catch(() => false))) {
+    const more = page.locator('.pa-bar .standard-tabs__more');
+    await more.focus();
+    await more.press('Enter');
+  }
+  await tab.focus();
+  await tab.press('Enter');
+  await page.locator('.pa-bar [role="tab"][aria-selected="true"]').filter({ hasText: name }).waitFor({ state: 'visible' });
+  if (await page.getByRole('dialog').count()) throw new Error(`Paid ads ${name}: the More sheet stayed open`);
+}
+
+async function checkPaidAdsControls(page, width, lang, label) {
+  if (await page.locator('.pa-bar select').count()) throw new Error(`${label}: native Period/Campaign dropdown remains`);
+  const period = page.getByRole('radiogroup', { name: lang === 'ar' ? 'الفترة' : 'Period', exact: true });
+  if (await period.getByRole('radio').count() !== 3) throw new Error(`${label}: expected three visible period choices`);
+  for (const days of [7, 90, 30, 7]) {
+    await period.getByRole('radio', { name: lang === 'ar' ? `آخر ${days} يوماً` : `Last ${days} days`, exact: true }).click();
+    await page.waitForFunction((want) => {
+      const last = window.__paidAdsPreview?.loads.at(-1);
+      return last && (Date.parse(last.to) - Date.parse(last.from)) / 86400000 + 1 === want;
+    }, days);
+  }
+  const campaign = page.getByRole('radiogroup', { name: lang === 'ar' ? 'الحملة' : 'Campaign', exact: true });
+  if (await campaign.getByRole('radio').count() !== 4) throw new Error(`${label}: expected All campaigns and all three campaign choices`);
+  await campaign.getByRole('radio', { name: 'حملة مشروع الواحة', exact: true }).click();
+  if (await page.locator('.pa-table tbody tr').count() !== 1) throw new Error(`${label}: campaign identity filter did not keep its one matching row`);
+  const sections = lang === 'ar' ? ['الحملات', 'المجموعات', 'الإعلانات', 'العملاء حسب الإعلان', 'تكلفة الحجز'] : ['Campaigns', 'Ad sets', 'Ads', 'Leads by ad', 'Cost per reservation'];
+  for (const name of [...sections, sections[0]]) {
+    await selectPaidSection(page, name);
+    await noSidewaysScroll(page, `${label}-${name}`);
+    const geometry = await page.locator('.pa-bar .standard-tabs__control').evaluate((element) => {
+      const track = element.querySelector('[role="tablist"]'), more = element.querySelector('.standard-tabs__more');
+      const box = track.getBoundingClientRect(), end = more?.getBoundingClientRect();
+      return { overflow: track.scrollWidth > track.clientWidth + 1, tabs: [...track.querySelectorAll('[role="tab"]')].map((tab) => {
+        const rect = tab.getBoundingClientRect(), range = document.createRange(); range.selectNodeContents(tab.querySelector('span'));
+        const text = range.getBoundingClientRect();
+        return { height: rect.height, inside: rect.left >= box.left - 1 && rect.right <= box.right + 1 && text.left >= rect.left - 1 && text.right <= rect.right + 1, clear: !end || rect.right <= end.left + 1 || rect.left >= end.right - 1 };
+      }), moreHeight: end?.height ?? null };
+    });
+    if (geometry.overflow || geometry.tabs.some((tab) => tab.height < (width <= 767 ? 44 : 40) || !tab.inside || !tab.clear) || width <= 767 && (geometry.tabs.length > 3 || geometry.moreHeight < 44 || geometry.moreHeight === null)) throw new Error(`${label}-${name}: clipped, undersized or missing standard section control ${JSON.stringify(geometry)}`);
+  }
+  if (await period.getByRole('radio', { checked: true }).textContent() !== (lang === 'ar' ? 'آخر 7 يوماً' : 'Last 7 days') || await campaign.getByRole('radio', { checked: true }).textContent() !== 'حملة مشروع الواحة') throw new Error(`${label}: tab changes lost the period or campaign filter`);
+  const small = await page.locator('.pa-filters button').evaluateAll((buttons) => buttons.some((button) => button.getBoundingClientRect().height < 44));
+  if (small) throw new Error(`${label}: filter touch target below44px`);
+  const commands = await page.evaluate(() => window.__paidAdsPreview.changes + window.__paidAdsPreview.rechecks);
+  if (commands) throw new Error(`${label}: filter/tab navigation invoked a business command`);
+  console.log(`ok ${label}: standard choices, exact7/30/90day reads, all5sections/More/keyboard, preserved campaign identity,44px filters,0business commands`);
+}
+
+async function checkManyPaidCampaigns(page, origin, width, lang) {
+  const label = `paid-many-campaigns-${width}-${lang}`;
+  await open(page, origin, width, lang, '?manyCampaigns=1', '/m/campaigns');
+  const picker = page.locator('.pa-filters [data-select-kind="search"]');
+  await picker.waitFor({ state: 'visible' });
+  const trigger = picker.locator('[data-picker-trigger]');
+  await trigger.focus(); await trigger.press('Enter');
+  const search = page.getByRole('combobox', { name: lang === 'ar' ? 'ابحث في الحملة' : 'Search Campaign', exact: true });
+  await search.fill('Review campaign 8');
+  await page.getByRole('option').filter({ hasText: 'Review campaign 8' }).focus();
+  await page.getByRole('option').filter({ hasText: 'Review campaign 8' }).press('Enter');
+  await trigger.filter({ hasText: 'Review campaign 8' }).waitFor({ state: 'visible' });
+  if (await page.getByRole('dialog').count() || await page.locator('.pa-bar select').count() || await page.locator('.pa-table tbody tr').count() !== 1 || !(await page.locator('.pa-table tbody tr').textContent()).includes('Review campaign 8')) throw new Error(`${label}: searchable campaign selection did not preserve exact row identity/close the picker`);
+  await page.setViewportSize({ width: width === 390 ? 1366 : 390, height: width === 390 ? 900 : 844 });
+  await noSidewaysScroll(page, label);
+  if (!(await trigger.textContent()).includes('Review campaign 8')) throw new Error(`${label}: resizing lost the selected campaign`);
+  if (await page.evaluate(() => window.__paidAdsPreview.changes + window.__paidAdsPreview.rechecks)) throw new Error(`${label}: campaign search invoked a business command`);
+  console.log(`ok ${label}:9choices use search, long selection/row identity retained across resize,0business commands`);
 }
 
 async function checkContentDates(page, origin, width, lang) {
@@ -576,6 +649,7 @@ async function main() {
     for (const lang of ['ar', 'en']) {
       for (const width of [390, 350, 1366]) await checkPaidAds(page, server.origin, width, lang);
       for (const width of [390, 1366]) {
+        await checkManyPaidCampaigns(page, server.origin, width, lang);
         await checkContentDates(page, server.origin, width, lang);
         await checkSocialAccounts(page, server.origin, width, lang);
         await checkScheduleReason(page, server.origin, width, lang);

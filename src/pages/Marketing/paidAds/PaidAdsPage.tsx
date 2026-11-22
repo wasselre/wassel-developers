@@ -25,6 +25,8 @@ import LinkedInCampaigns from "./LinkedInCampaigns";
 import { marketingErrorText } from "@/lib/marketingOS/errors";
 import { useCampaignSpendCheck } from "../compliance/CampaignSpendCheck";
 import { CONNECTIONS_HOLDER } from "../social/SocialPage";
+import { MarketingSelect } from "../StandardControls";
+import { Tabs } from "@/components/ui/standard/Tabs";
 
 type Tab = "campaigns" | "adsets" | "ads" | "leads" | "results";
 const PERIODS = [7, 30, 90];
@@ -191,19 +193,16 @@ export function PaidAdsPage({ api = paidAdsApi, routeApis = {} }: { api?: PaidAd
         </div>
       )}
       <div className="pa-bar">
-        <div className="app-switch" role="tablist">
-          {tabs.map(([key, label, n]) => (
-            <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? "active" : ""} onClick={() => setTab(key)}>{label}{n !== null && <> <span className="app-muted">{n}</span></>}</button>
-          ))}
-        </div>
+        <Tabs label={s.text("أقسام الإعلانات المدفوعة", "Paid ads sections")} selectedKey={tab} onChange={(key) => setTab(key as Tab)}
+          items={tabs.map(([key, label, count]) => ({ key, label, ...(count === null ? {} : { count }), content: null }))} />
         <div className="pa-filters">
-          <select aria-label={s.text("الفترة", "Period")} value={days} onChange={(e) => setDays(Number(e.target.value))}>
+          <MarketingSelect label={s.text("الفترة", "Period")} value={days} onChange={(e) => setDays(Number(e.target.value))}>
             {PERIODS.map((d) => <option key={d} value={d}>{s.text(`آخر ${d} يوماً`, `Last ${d} days`)}</option>)}
-          </select>
-          {tab !== "results" && <select aria-label={s.text("الحملة", "Campaign")} value={campaign} onChange={(e) => setCampaign(e.target.value)}>
+          </MarketingSelect>
+          {tab !== "results" && <MarketingSelect label={s.text("الحملة", "Campaign")} value={campaign} onChange={(e) => setCampaign(e.target.value)}>
             <option value="">{s.text("كل الحملات", "All campaigns")}</option>
             {(ads?.campaigns ?? []).map((c) => <option key={c.meta_id} value={c.meta_id}>{c.name ?? c.meta_id}</option>)}
-          </select>}
+          </MarketingSelect>}
         </div>
       </div>
       {!ads && !error && <div className="app-loading" role="status">{s.text("جارٍ تحميل الإعلانات…", "Loading ads…")}</div>}

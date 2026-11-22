@@ -262,6 +262,257 @@ export class EjarClient {
   async getBrokerageAgreements(page = 1) {
     return many(await this.call('GetBrokerageAgreements', {}, { query: { 'page[number]': page } }));
   }
+
+  async getBrokerageAgreement(agreementId: string) {
+    return one(await this.call('GetBrokerageAgreement', { agreementId }), 'GetBrokerageAgreement');
+  }
+
+  /**
+   * Tops up the office's Ejar wallet (UAT-33). This creates an Ejar invoice the office pays, so it
+   * refuses anything but a whole, positive amount and an explicit purpose; never call it without a
+   * person's confirmation of the amount.
+   */
+  async rechargeOfficeWallet(amount: number, invoicePurposeCode: string) {
+    if (!Number.isInteger(amount) || amount <= 0) throw new EjarError({ message: 'The top-up amount must be a whole number of riyals above zero.', kind: 'safety', operation: 'PostOfficeRecharge' });
+    if (!invoicePurposeCode.trim()) throw new EjarError({ message: 'Say what the top-up is for.', kind: 'safety', operation: 'PostOfficeRecharge' });
+    return this.call('PostOfficeRecharge', {}, { json: { recharge_amount: amount, invoice_purpose_code: invoicePurposeCode.trim() } });
+  }
+
+  // ---------------------------------------------------------------- reading and correcting people (UAT-24, UAT-25)
+
+  async updateIndividual(individualId: string, attributes: Record<string, unknown>) {
+    return one(await this.call('PatchIndividualEntity', { individualId }, { json: body(attributes) }), 'PatchIndividualEntity');
+  }
+
+  async getIbans(owner: 'individual' | 'organization', entityUuid: string) {
+    return many(await this.call(owner === 'individual' ? 'GetIndividualIBAN' : 'GetOrganizationIBAN', { entityUuid }));
+  }
+
+  async updateIban(owner: 'individual' | 'organization', entityUuid: string, ibanId: string, attributes: { iban_number?: string; alias_name?: string; bank_name?: string }) {
+    const op = owner === 'individual' ? 'PatchIndividualIBAN' : 'PatchOrganizationIBAN';
+    return unwrapAny(await this.call(op, { entityUuid, ibanId }, { json: body(attributes) }));
+  }
+
+  // ---------------------------------------------------------------- title deeds and owners (UAT-28, UAT-29)
+
+  async listDeeds(type?: DeedType, page = 1) {
+    const query: Args = { 'page[number]': page };
+    if (type) query['filter[ownership_document_type]'] = type;
+    return many(await this.call('GetOwnershipDocuments', {}, { query }));
+  }
+
+  async getDeed(documentId: string) {
+    return one(await this.call('GetOwnershipDocumentDetail', { documentId }), 'GetOwnershipDocumentDetail');
+  }
+
+  /** Creates a deed with its scans (multipart). Build the form with the documented attribute names. */
+  async createDeed(form: FormData) {
+    return one(await this.call('PostOwnershipDocument', {}, { form }), 'PostOwnershipDocument');
+  }
+
+  /**
+   * Finds a paper, hojjat or other deed in Ejar's own records, or creates it (UAT-28). Ejar says not to
+   * use this for electronic or real-estate-registry deeds, so those are refused here.
+   */
+  async findOrCreateDeed(d: { type: 'paper_title_deed' | 'hojjat' | 'other'; documentNumber: string; issuedDate?: string }) {
+    if (!['paper_title_deed', 'hojjat', 'other'].includes(d.type)) {
+      throw new EjarError({ message: 'Use the electronic or registry deed lookup for this deed type.', kind: 'safety', operation: 'PostOwnershipDocumentFindOrCreate' });
+    }
+    requireText(d.documentNumber, 'The deed number is required.', 'PostOwnershipDocumentFindOrCreate');
+    const json = body({ ownership_document_type: d.type, document_number: d.documentNumber.trim(), issued_date: d.issuedDate }, 'ownership_documents');
+    return one(await this.call('PostOwnershipDocumentFindOrCreate', {}, { json }), 'PostOwnershipDocumentFindOrCreate');
+  }
+
+  /**
+   * Electronic deed: Ejar checks it with the Ministry of Justice (refreshing owners older than 2 days).
+   * The body is flat, not JSON:API (UAT-28). A 409 means the deed exists with different owners; it comes
+   * back as an EjarError of kind `conflict`. `allowOwnersMismatch` stays false unless a person decided.
+   */
+  async findOrCreateElectronicDeed(d: { documentNumber: string; ownerIdNumber: string; issuedDate: string; allowOwnersMismatch?: boolean }) {
+    requireText(d.documentNumber, 'The deed number is required.', 'PostOwnershipDocumentFindOrCreateETD');
+    requireText(d.ownerIdNumber, "The owner's ID number is required.", 'PostOwnershipDocumentFindOrCreateETD');
+    requireText(d.issuedDate, 'The deed issue date is required.', 'PostOwnershipDocumentFindOrCreateETD');
+    const json = { ownership_document_type: 'electronic_title_deed', document_number: d.documentNumber.trim(), owner_id: d.ownerIdNumber.trim(), issued_date: d.issuedDate, allow_owners_mismatch: d.allowOwnersMismatch === true };
+    return one(await this.call('PostOwnershipDocumentFindOrCreateETD', {}, { json }), 'PostOwnershipDocumentFindOrCreateETD');
+  }
+
+  /** Real-estate-registry deed; flat body, 409 on conflict, as for electronic deeds (UAT-28). */
+  async findOrCreateRegistryDeed(d: { documentNumber: string; issuedDate: string; allowOwnersMismatch?: boolean }) {
+    requireText(d.documentNumber, 'The deed number is required.', 'PostOwnershipDocumentFindOrCreateRERTD');
+    requireText(d.issuedDate, 'The deed issue date is required.', 'PostOwnershipDocumentFindOrCreateRERTD');
+    const json = { ownership_document_type: 'real_estate_registry_title_deed', document_number: d.documentNumber.trim(), issued_date: d.issuedDate, allow_owners_mismatch: d.allowOwnersMismatch === true };
+    return one(await this.call('PostOwnershipDocumentFindOrCreateRERTD', {}, { json }), 'PostOwnershipDocumentFindOrCreateRERTD');
+  }
+
+  /** Corrects a deed (multipart). Ejar refuses this for real-estate-registry deeds (UAT-28). */
+  async updateDeed(documentId: string, form: FormData) {
+    if (form.get('ownership_document_type') === 'real_estate_registry_title_deed') {
+      throw new EjarError({ message: 'Ejar does not allow changing a real-estate-registry deed.', kind: 'safety', operation: 'PatchOwnershipDocument' });
+    }
+    return one(await this.call('PatchOwnershipDocument', { documentId }, { form }), 'PatchOwnershipDocument');
+  }
+
+  async getDeedOwners(documentId: string) {
+    return many(await this.call('GetOwnershipDocumentOwners', { documentId }));
+  }
+
+  async getDeedOwner(documentId: string, ownerId: string) {
+    return one(await this.call('GetOwnershipDocumentOwner', { documentId, ownerId }), 'GetOwnershipDocumentOwner');
+  }
+
+  async addDeedOwner(documentId: string, o: DeedOwnerInput) {
+    return unwrapAny(await this.call('PostOwnershipDocumentOwner', { documentId }, { json: deedOwnerBody(o) }));
+  }
+
+  async updateDeedOwner(documentId: string, ownerId: string, o: DeedOwnerInput) {
+    return unwrapAny(await this.call('PatchOwnershipDocumentOwner', { documentId, ownerId }, { json: deedOwnerBody(o, ownerId) }));
+  }
+
+  async removeDeedOwner(documentId: string, ownerId: string) {
+    await this.call('DeleteOwnershipDocumentOwner', { documentId, ownerId }, { json: {} });
+  }
+
+  // ---------------------------------------------------------------- properties (UAT-27)
+
+  async listProperties(page = 1) {
+    return many(await this.call('GetProperties', {}, { query: { 'page[number]': page } }));
+  }
+
+  /**
+   * Creates a property with its deed and address. Ejar wants multipart, not JSON, and points to a
+   * Postman file we were never sent for the exact form layout (UAT-27); the caller builds the form.
+   */
+  async addProperty(form: FormData) {
+    return one(await this.call('PostProperty', {}, { form }), 'PostProperty');
+  }
+
+  // ---------------------------------------------------------------- correcting a draft (UAT-09..17)
+
+  async listContracts(page = 1, size = 50) {
+    return many(await this.call('GetContracts', {}, { query: { 'page[number]': page, 'page[size]': size } }));
+  }
+
+  async removeUnit(contractId: string, unitId: string) {
+    await this.call('DeleteContractUnit', { contractId, unitId }, { json: {} });
+  }
+
+  /** Removes the property and all its units from a draft (UAT-11). */
+  async removeProperties(contractId: string) {
+    await this.call('DeleteContractProperties', { contractId }, { json: {} });
+  }
+
+  async getParty(contractId: string, partyId: string) {
+    return one(await this.call('GetContractParty', { contractId, partyId }), 'GetContractParty');
+  }
+
+  async updateParty(contractId: string, partyId: string, attributes: Record<string, unknown>) {
+    return unwrapAny(await this.call('PatchContractParty', { contractId, partyId }, { json: { data: { type: 'contract_parties', id: partyId, attributes } } }));
+  }
+
+  async removeParty(contractId: string, partyId: string) {
+    await this.call('DeleteContractParty', { contractId, partyId }, { json: {} });
+  }
+
+  async getProxyDocuments(contractId: string, partyId: string) {
+    return many(await this.call('GetContractProxyDocuments', { contractId, partyId }));
+  }
+
+  async updateProxyDocument(contractId: string, partyId: string, proxyDocumentId: string, form: FormData) {
+    return unwrapAny(await this.call('PatchContractProxyDocuments', { contractId, partyId, proxyDocumentId }, { form }));
+  }
+
+  async removeProxyDocument(contractId: string, partyId: string, proxyDocumentId: string) {
+    await this.call('DeleteContractProxyDocument', { contractId, partyId, proxyDocumentId }, { json: {} });
+  }
+
+  /** The proxy document's file, as bytes. */
+  async downloadProxyDocument(contractId: string, partyId: string, proxyDocumentId: string): Promise<Uint8Array> {
+    return this.call<Uint8Array>('GetContentOfProxyDocumentsDownload', { contractId, partyId, proxyDocumentId }, { binary: true });
+  }
+
+  async replaceSignedCopy(contractId: string, documentId: string, form: FormData) {
+    return unwrapAny(await this.call('PatchContractDocument', { contractId, documentId }, { form }));
+  }
+
+  async removeSignedCopy(contractId: string, documentId: string) {
+    await this.call('DeleteContractDocument', { contractId, documentId }, { json: {} });
+  }
+
+  /** A contract document's file, as bytes (UAT-13). */
+  async downloadContractDocument(contractId: string, documentId: string): Promise<Uint8Array> {
+    return this.call<Uint8Array>('GetContractDocumentDownload', { contractId, documentId }, { binary: true });
+  }
+
+  async getFinancialInformation(contractId: string) {
+    return one(await this.call('GetContractFinancialInformation', { contractId }), 'GetContractFinancialInformation');
+  }
+
+  async updateFinancialInformation(contractId: string, f: Partial<FinancialInformationInput>) {
+    return unwrapAny(await this.call('PatchContractFinancialInformation', { contractId }, { json: body({ ...f }, 'financial_information') }));
+  }
+
+  async getUnitServices(contractId: string, contractUnitId: string) {
+    return many(await this.call('GetContractUnitServices', { contractId, contractUnitId }));
+  }
+
+  /** Changing services clears the payment schedule in Ejar; set the rental fee again afterwards (UAT-14). */
+  async updateUnitService(contractId: string, contractUnitId: string, s: UnitServiceInput) {
+    return unwrapAny(await this.call('PatchContractUnitService', { contractId, contractUnitId }, { json: body({ ...s }, 'contract_unit_services') }));
+  }
+
+  async removeUnitService(contractId: string, contractUnitId: string, unitServiceId: string) {
+    await this.call('DeleteContractUnitService', { contractId, contractUnitId, unitServiceId }, { json: {} });
+  }
+
+  async getRentalFee(contractId: string) {
+    return one(await this.call('GetContractRentalFee', { contractId }), 'GetContractRentalFee');
+  }
+
+  async updateRentalFee(contractId: string, r: Partial<RentalFeeInput>) {
+    return unwrapAny(await this.call('PatchContractRentalFee', { contractId }, { json: body({ rent_type: 'for_each_unit', ...r }, 'rental_fees') }));
+  }
+
+  async getCustomTerms(contractId: string) {
+    return many(await this.call('GetContractCustomTerms', { contractId }));
+  }
+
+  /** Free-text terms the parties add (UAT-15). The contract must be created with custom_terms_accepted. */
+  async setCustomTerms(contractId: string, content: string) {
+    requireText(content, 'Write the additional terms.', 'PostContractCustomTerms');
+    return unwrapAny(await this.call('PostContractCustomTerms', { contractId }, { json: body({ content: content.trim() }) }));
+  }
+
+  async getCommercialExtraInfo(contractId: string) {
+    return one(await this.call('GetContractCommercialExtraInfo', { contractId }), 'GetContractCommercialExtraInfo');
+  }
+
+  async updateCommercialExtraInfo(contractId: string, attributes: Record<string, unknown>) {
+    return unwrapAny(await this.call('PatchContractCommercialExtraInfo', { contractId }, { json: body(attributes, 'commercial_extra_info') }));
+  }
+}
+
+export type DeedType = 'electronic_title_deed' | 'paper_title_deed' | 'hojjat' | 'other' | 'real_estate_registry_title_deed';
+
+export interface DeedOwnerInput {
+  entityId: string;
+  entityType: 'individual_entities' | 'organization_entities';
+  role: 'property_owner' | 'owner_representative';
+}
+
+function deedOwnerBody(o: DeedOwnerInput, id?: string) {
+  const representative = o.role === 'owner_representative';
+  return {
+    data: {
+      type: 'property_owners',
+      ...(id ? { id } : {}),
+      attributes: representative ? { role: o.role, is_representative: true } : { role: o.role },
+      relationships: { entity: { data: { id: o.entityId, type: o.entityType } } },
+    },
+  };
+}
+
+function requireText(value: string | undefined, message: string, operation: string): void {
+  if (!value || !value.trim()) throw new EjarError({ message, kind: 'safety', operation });
 }
 
 /** Accepts `{data:{attributes}}`, `{data:{...}}` or a flat object; returns the flat attributes. */

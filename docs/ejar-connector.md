@@ -40,8 +40,24 @@ The module uses no Vercel, Supabase or browser APIs, so it can move unchanged to
 | 2.5% brokerage fee | Only `max_brokerage_fee_percentage: "2.5"` | Warning against total rent. Not blocking. |
 | Mandatory terms | Catalogue marks 25, 26, 35, 37, 42 as mandatory. | Checked before sending. |
 | Error codes | Placeholders (`EXXXX`) | Classified by HTTP status. Ejar's text is shown as is. |
-| Renew, amend, terminate, contract PDF | Not in the API | Not built |
+| Renew, amend, terminate | Not in the API | Not built |
+| Contract PDF | UAT-02 lists `download_pdf`; UAT-13 documents `GetContractDocumentDownload` for signed copies | `downloadContractDocument` returns the bytes of a contract document |
 | Guarantor role | None in the API | Not offered |
+| `PatchContractUnitService` | URL has no service id, and UAT-14 is unsure of the key ("Not sure UnitId= or UnitId=") | `UnitId` as documented. The fake matches the service by its type |
+| `DeleteContractUnitService` | Uses `ContractUnitId`, unlike the other service calls (`UnitId`) | As documented |
+| Electronic and registry deeds | Flat body, not JSON:API; 409 when owners mismatch | Flat body; 409 is an `EjarError` of kind `conflict`. `allow_owners_mismatch` is false unless the caller sets it |
+| `PostProperty` layout | Multipart; exact form in a Postman file NHC has not sent | The caller builds the `FormData`. The fake accepts a flat `ownership_document_id` |
+| Office wallet top-up | Creates an Ejar invoice | `rechargeOfficeWallet` refuses non-whole or zero amounts and an empty purpose. Never call it without a person confirming the amount |
+
+## Every documented operation (2026-11-22)
+
+All 73 gateway operations in UAT-01 … UAT-33 are in `operations.ts`, plus activation, verify OTP and the unpublished approve/reject. `ejar-operations.test.ts` fails if one is missing. Each has a typed method in `client.ts` and a stateful answer in `fake.ts`:
+
+- **Title deeds and owners:** `listDeeds`, `getDeed`, `createDeed`, `findOrCreateDeed` (paper, hojjat, other), `findOrCreateElectronicDeed`, `findOrCreateRegistryDeed`, `updateDeed`, `getDeedOwners`, `getDeedOwner`, `addDeedOwner`, `updateDeedOwner`, `removeDeedOwner`.
+- **Properties and units:** `listProperties`, `addProperty`, `getPropertyUnits`, `addUnit`.
+- **Correcting a draft:** `listContracts`, `removeUnit`, `removeProperties`, `getParty`, `updateParty`, `removeParty`, `getProxyDocuments`, `updateProxyDocument`, `removeProxyDocument`, `downloadProxyDocument`, `replaceSignedCopy`, `removeSignedCopy`, `downloadContractDocument`, `getFinancialInformation`, `updateFinancialInformation`, `getUnitServices`, `updateUnitService`, `removeUnitService`, `getRentalFee`, `updateRentalFee`, `getCustomTerms`, `setCustomTerms`, `getCommercialExtraInfo`, `updateCommercialExtraInfo`.
+- **People, IBANs, office:** `updateIndividual`, `getIbans`, `updateIban`, `getBrokerageAgreement`, `rechargeOfficeWallet`.
+- **Tenant rental score (Tech Hub):** separate client, see `docs/ejar-techhub.md`.
 
 ## Phase 2: data (migration `20261122100000_pm_ejar_connector_fields.sql`, **not applied anywhere**)
 

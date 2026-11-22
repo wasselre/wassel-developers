@@ -52,8 +52,13 @@ export const OPERATIONS = {
   PostOwnershipDocumentFindOrCreate: { method: 'POST', gateway: 'PostOwnershipDocumentFindOrCreate' },
   PostOwnershipDocumentFindOrCreateETD: { method: 'POST', gateway: 'PostOwnershipDocumentFindOrCreateETD' },
   PostOwnershipDocumentFindOrCreateRERTD: { method: 'POST', gateway: 'PostOwnershipDocumentFindOrCreateRERTD' },
+  // UAT-28: not allowed for real-estate-registry deeds; scanned_documents are files.
+  PatchOwnershipDocument: { method: 'PATCH', gateway: 'PatchOwnershipDocument', params: { documentId: 'DocumentId' }, multipart: true },
   GetOwnershipDocumentOwners: { method: 'GET', gateway: 'GetOwnershipDocumentOwners', params: { documentId: 'DocumentId' } },
+  GetOwnershipDocumentOwner: { method: 'GET', gateway: 'GetOwnershipDocumentOwner', params: { documentId: 'DocumentId', ownerId: 'OwnerId' } },
   PostOwnershipDocumentOwner: { method: 'POST', gateway: 'PostOwnershipDocumentOwner', params: { documentId: 'DocumentId' } },
+  PatchOwnershipDocumentOwner: { method: 'PATCH', gateway: 'PatchOwnershipDocumentOwner', params: { documentId: 'DocumentId', ownerId: 'OwnerId' } },
+  DeleteOwnershipDocumentOwner: { method: 'DELETE', gateway: 'DeleteOwnershipDocumentOwner', params: { documentId: 'DocumentId', ownerId: 'OwnerId' } },
 
   // Properties and units (UAT-27, UAT-31)
   GetProperties: { method: 'GET', gateway: 'GetProperties' },
@@ -73,13 +78,20 @@ export const OPERATIONS = {
 
   // Parties (UAT-12) and proxy documents (UAT-17)
   GetContractParties: { method: 'GET', gateway: 'GetContractParties', params: C },
+  GetContractParty: { method: 'GET', gateway: 'GetContractParty', params: { ...C, partyId: 'PartyId' } },
   PostContractParty: { method: 'POST', gateway: 'PostContractParty', params: C },
   PatchContractParty: { method: 'PATCH', gateway: 'PatchContractParty', params: { ...C, partyId: 'PartyId' } },
   DeleteContractParty: { method: 'DELETE', gateway: 'DeleteContractParty', params: { ...C, partyId: 'PartyId' } },
+  GetContractProxyDocuments: { method: 'GET', gateway: 'GetContractProxyDocuments', params: { ...C, partyId: 'PartyId' } },
   PostContractProxyDocuments: { method: 'POST', gateway: 'PostContractProxyDocuments', params: { ...C, partyId: 'PartyId' }, multipart: true },
+  PatchContractProxyDocuments: { method: 'PATCH', gateway: 'PatchContractProxyDocuments', params: { ...C, partyId: 'PartyId', proxyDocumentId: 'ProxyDocumentId' }, multipart: true },
+  DeleteContractProxyDocument: { method: 'DELETE', gateway: 'DeleteContractProxyDocument', params: { ...C, partyId: 'PartyId', proxyDocumentId: 'ProxyDocumentId' } },
+  GetContentOfProxyDocumentsDownload: { method: 'GET', gateway: 'GetContentOfProxyDocumentsDownload', params: { ...C, partyId: 'PartyId', proxyDocumentId: 'ProxyDocumentId' } },
 
   // Signed copies for parties without Absher (UAT-13)
   PostContractSignedDocument: { method: 'POST', gateway: 'PostContractSignedDocument', params: { ...C, partyId: 'PartyId' }, multipart: true },
+  PatchContractDocument: { method: 'PATCH', gateway: 'PatchContractDocument', params: { ...C, documentId: 'DocumentId' }, multipart: true },
+  DeleteContractDocument: { method: 'DELETE', gateway: 'DeleteContractDocument', params: { ...C, documentId: 'DocumentId' } },
   GetContractDocumentDownload: { method: 'GET', gateway: 'GetContractDocumentDownload', params: { ...C, documentId: 'DocumentId' } },
 
   // Money (UAT-14)
@@ -88,6 +100,10 @@ export const OPERATIONS = {
   PatchContractFinancialInformation: { method: 'PATCH', gateway: 'PatchContractFinancialInformation', params: C },
   GetContractUnitServices: { method: 'GET', gateway: 'GetContractUnitServices', params: { ...C, contractUnitId: 'UnitId' } },
   PostContractUnitService: { method: 'POST', gateway: 'PostContractUnitService', params: { ...C, contractUnitId: 'UnitId' } },
+  // UAT-14 itself is unsure of the key ("Not sure UnitId= or UnitId="); no service id is in the documented URL.
+  PatchContractUnitService: { method: 'PATCH', gateway: 'PatchContractUnitService', params: { ...C, contractUnitId: 'UnitId' } },
+  // Delete uses ContractUnitId (not UnitId) per UAT-14.
+  DeleteContractUnitService: { method: 'DELETE', gateway: 'DeleteContractUnitService', params: { ...C, contractUnitId: 'ContractUnitId', unitServiceId: 'UnitServiceId' } },
   GetContractUnitRentalCap: { method: 'GET', gateway: 'GetContractUnitRentalCap', params: C },
   PatchContractUnitRent: { method: 'PATCH', gateway: 'PatchContractUnitRent', params: { ...C, contractUnitId: 'ContractUnitId' } },
   GetContractRentalFee: { method: 'GET', gateway: 'GetContractRentalFee', params: C },
@@ -97,8 +113,11 @@ export const OPERATIONS = {
   // Terms (UAT-15) and commercial extras (UAT-16)
   GetContractTermTemplates: { method: 'GET', gateway: 'GetContractTermTemplates', params: C },
   PostContractTerms: { method: 'POST', gateway: 'PostContractTerms', params: C },
+  GetContractCustomTerms: { method: 'GET', gateway: 'GetContractCustomTerms', params: C },
   PostContractCustomTerms: { method: 'POST', gateway: 'PostContractCustomTerms', params: C },
+  GetContractCommercialExtraInfo: { method: 'GET', gateway: 'GetContractCommercialExtraInfo', params: C },
   PostContractCommercialExtraInfo: { method: 'POST', gateway: 'PostContractCommercialExtraInfo', params: C },
+  PatchContractCommercialExtraInfo: { method: 'PATCH', gateway: 'PatchContractCommercialExtraInfo', params: C },
 
   // After the contract is built (UAT-18 … UAT-23)
   PatchContractADNumber: { method: 'PATCH', gateway: 'PatchContractADNumber', params: C },
@@ -113,6 +132,7 @@ export const OPERATIONS = {
 
   // Brokerage agreements (UAT-32, read only) and office wallet (UAT-33)
   GetBrokerageAgreements: { method: 'GET', gateway: 'GetBrokerageAgreements' },
+  GetBrokerageAgreement: { method: 'GET', gateway: 'GetBrokerageAgreement', params: { agreementId: 'Id' } },
   PostOfficeRecharge: { method: 'POST', gateway: 'PostOfficeRecharge' },
 } satisfies Record<string, OperationDef>;
 

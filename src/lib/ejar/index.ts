@@ -9,3 +9,4 @@ export { EjarError, ACTIVATION_ERRORS, type EjarFailureKind } from './errors';
 export { OPERATIONS, operationUrl, type OperationName } from './operations';
 export * from './types';
 export * as ejarValidators from './validators';
+export { TechHubClient, checkRentalScoreRequest, rentalScoreState, type RentalScoreRequestInput, type RentalScoreStatus, type RentalScoreReport, type TechHubOptions } from './techhub';

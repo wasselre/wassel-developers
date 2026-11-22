@@ -1,7 +1,7 @@
 # Snapchat (Snap OAuth, Public Profile API, Marketing API) — implementation spec
 
 Status: reference spec for the code writer. Every item was read from Snap's official documentation on
-**developers.snap.com** on **2026-11-11**. Each section lists its source URLs. **"NOT IN DOCS"** means
+**developers.snap.com** on **2026-11-11**, with access and TEST prerequisites rechecked on **2026-11-22**. See the [current submission and evidence plan](../../app-review/snapchat.md). Each section lists its source URLs. **"NOT IN DOCS"** means
 the pages read did not say it. **"PAGE NOT READABLE"** means the page did not load. Do not guess either
 kind. Where two official statements disagree, both are recorded as a **CONFLICT**.
 
@@ -104,10 +104,10 @@ Sources (read 2026-11-11):
 ### 2.1 Access and allowlist
 - **The Public Profile API is allowlist-only.** Create the OAuth app (1.1), then **email your Snap contact the OAuth client ID** and the intended use. Never send the secret.
 - A 403 `AUTHORIZATION_PERMISSION_DENIED` usually means one of: the client ID is not allowlisted, an authorized endpoint was called without the right token, or the creator has not enabled data sharing.
-- How to request access without an existing Snap contact: NOT IN DOCS.
+- The access docs direct applicants to their Snap contact. If no contact is assigned, ask [Snap Partner & Ad Support](https://businesshelp.snapchat.com/s/global-partner-form?language=en_US) or Ads Manager Help to route the request.
 - Which profile role may post Stories or Spotlight: NOT IN DOCS. The Partnership Roles page covers only creator-partner roles, and role management needs **Profile Admin**.
 - Rate limits for the Public Profile API: NOT IN DOCS.
-- **CONFLICT:** the Profiles page says "Snap public profile APIs are read only". The Profile Asset Management page documents POST endpoints for media, Stories, Saved Stories and Spotlight.
+- Snap documents public reads, authorized profile reads and partner Content Management writes. A successful profile read does not verify Story or Spotlight write entitlement. Confirm the client entitlement and role with Snap, then test the specific write on an authorized profile.
 
 ### 2.2 Find the business's profile_id
 - `GET https://businessapi.snapchat.com/v1/organizations/{organization_id}/public_profiles` (the user must be an org member; `limit` defaults to 10), or
@@ -294,7 +294,7 @@ Required fields: `advertiser`, `currency`, `funding_source_ids`, `billing_type` 
 - `lifetime_spend_cap_micro` is required when `billing_type` is IO. Once set it can be raised or lowered but not removed.
 - **`funding_source_ids` must already exist.** Funding sources are assigned in Business Manager; how to list their ids by API is NOT IN DOCS on this page.
 - **`currency` allowed values: AUD, DKK, CAD, EUR, GBP, NOK, SEK, USD. SAR is not listed.**
-  - **CONFLICT:** the Ad Squads bid table lists SAR (and AED, QAR, KWD) with bid ranges. Confirm with Snap whether a SAR ad account exists. Until then, assume the account currency may be USD.
+  - The Ad Squads bid table lists SAR (and AED, QAR, KWD). The ability to provision and fund a Saudi account billed in SAR remains unverified for Wassel. Ask Snap for the supported arrangement in S3. Live Wassel activation requires SAR.
 - **Housing ads:** set `regulations: {"restricted_delivery_signals": true}` on the account. It is immutable once true, and it must also be set on the campaign. Wassel sells real estate, so this is likely needed.
 - **`test: true`** creates a test ad account that "can never serve live ads". It exists so write requests can be exercised.
 - Agencies buying for clients set `agency_representing_client: true`. France has extra fields.
@@ -660,33 +660,13 @@ Documented DAY-granularity response:
 
 ---
 
-## 4. What Wassel must create and submit to test live
+## 4. Access and test prerequisites
 
-1. **Snapchat user and Business account.**
-   - A shared Snapchat login, used to create an **Organization** in Snap Business Manager / Ads Manager. Organizations cannot be created by API.
-   - Wassel's user must be an **Organization Admin**.
-2. **OAuth app** from Business Manager → **Business Details**, not the Developer Portal.
-   - Accept the Snap Developer Terms and the Business Tools Terms.
-   - Register a `redirect_uri` and save the one-time `client_secret`.
-3. **Marketing API:** a **funding source** (card, PayPal or line of credit) in Business Manager, then an **ad account**.
-   - Create it in Ads Manager, or by API with existing `funding_source_ids`.
-   - Set `regulations.restricted_delivery_signals: true` for housing.
-   - Confirm with Snap whether a **SAR** ad account is possible; SAR is not in the documented account currency list.
-   - No Marketing API allowlist is documented.
-4. **Public Profile API (organic Stories and Spotlight):**
-   - A Business **Public Profile** for the company.
-   - **Allowlisting**: email the OAuth client ID and use case to a **Snap contact**. The route without an existing contact is NOT IN DOCS.
-   - The `snapchat-profile-api` scope.
-   - Posting-role requirements are NOT IN DOCS.
-5. **Safe testing:**
-   - Ad accounts created with `test: true` can never serve, which is the documented way to exercise writes.
-   - Campaigns and ads can be created `PAUSED`.
-   - Stats `test=true` returns fake data.
-
-**Does any sandbox work without a new account or app?**
-- **No.** Snap documents **no sandbox environment** and no sandbox host.
-- Every safe option (a `test: true` ad account, PAUSED objects, `test=true` stats) runs against production `adsapi.snapchat.com`.
-- Each needs Wassel's own Business account, Organization, OAuth app and a funding source on the account. The Public Profile API additionally needs Snap's allowlist.
+1. Inspect the Wassel organization in Business Manager with an Organization Admin. Check its existing OAuth apps, terms acceptance, profile grants, ad accounts and test assets.
+2. Use a Business Manager OAuth client with `https://connect.wassel.re/callback/snapchat`. Verify `snapchat-marketing-api` with an authorized Marketing API read. The public Marketing API setup is self-serve.
+3. Verify `snapchat-profile-api` separately. The Public Profile API requires allowlisting. Use a business Public Profile the Wassel organization can manage and confirm its Content Management and publishing roles with Snap.
+4. For S-R4, use an existing owned ad account only after Snap returns explicit `test: true`. If a fixture must be created, Snap's [test-account example](https://developers.snap.com/marketing-api/Ads-API/ad-accounts#ad-account---setting-up-a-test-ad-account) omits funding source IDs, while the regular account table lists them. The test request uses the normal API host, with the housing flag required by the Wassel draft. Confirm organization and billing center eligibility and get specific authorization before setup. Verify the test flag and account currency before creating any paused objects.
+5. Keep activation and wallet billing off. Do not use synthetic stats as provider evidence. For the evidence sequence, current state and approval requirements, see the [Snapchat access plan](../../app-review/snapchat.md).
 
 ---
 
@@ -712,7 +692,7 @@ The client's Snapchat login comes from Connect (S-R1, `snapchat-marketing-api` s
 | # | Request | Fields Wassel uses | Source |
 |---|---|---|---|
 | S1 | `GET /v1/me/organizations?with_ad_accounts=true` | `organizations[].organization.name` and its `ad_accounts[]`: `id`, `name`, `currency`, `timezone`, `status`, `roles` | Organizations page (2026-11-17), §3.3 |
-| S2 | `GET /v1/adaccounts/{ad_account_id}` (no query) | `adaccounts[0].adaccount`: `id`, `name`, `currency`, `timezone`, `status`, **`test`** | §3.4; Ad Accounts page (2026-11-17): "test — Indicates Ad Account is a test ad account, test ad accounts can never serve live ads", and the test-account example's response carries `"test": true`. The GET-by-id response envelope is not printed on that page; Wassel reads the documented plural envelope (§3.1) and refuses anything else. |
+| S2 | `GET /v1/adaccounts/{ad_account_id}` (no query) | `adaccounts[0].adaccount`: `id`, `name`, `currency`, `timezone`, `status`, **`test`** | §3.4; Ad Accounts page (2026-11-17): "test — Indicates Ad Account is a test ad account, test ad accounts can never serve live ads", and the test-account example's response carries `"test": true`. The current GET-by-ID example uses the plural envelope and omits the test flag. S-R4 requires that the actual account explicitly returns `test: true`. |
 | S3 | `GET /v1/adaccounts/{ad_account_id}/media?type=VIDEO` (the "Video" picker) | `media[].media`: `id`, `name`, `type`, `media_status`; only `VIDEO` with `READY` is offered. | Media page (2026-11-17): `type` is a documented filter (IMAGE, LENS_PACKAGE, VIDEO). |
 | S4 | `GET https://businessapi.snapchat.com/v1/organizations/{organization_id}/public_profiles?limit=50` (the "Public Profile" picker) | `public_profiles[].public_profile`: `id`, `display_name`. `organization_id` is the one S1 listed the ad account under. One page of 50; `cursor` is not sent. | Profiles page (2026-11-17): "return all Profiles that the user has permission to access in the designated Organization ID"; default `limit` 10. Whether this authorized endpoint needs Snap's Public Profile approval first is NOT CONFIRMED; a refusal is shown as such and the ad cannot be created. |
 
@@ -733,14 +713,14 @@ person. Each step is checkpointed and an unclear answer is never re-sent.
 | W4 | `POST /v1/adsquads/{id}/ads` | `ad_squad_id`, `creative_id`, `name`, `type`, `status` | `REMOTE_WEBPAGE` (matches `WEB_VIEW`); **`PAUSED`** | §3.8 |
 | W5 | `GET /v1/campaigns/{id}/stats` | `granularity`, `start_time`, `end_time`, `fields`, `limit`, `omit_empty` | `DAY`; the last 30 days (re-reading at least 3 days, as metrics finalise 48 h after the day); `impressions,swipes,spend`; `200`; `false`. `spend` is micro-currency; `swipes` is shown as Snapchat's clicks. | §3.9 |
 
-- **No turn-on:** the library's `PUT /v1/adaccounts/{id}/campaigns` with `ACTIVE` stays unused by any route. The screen shows a disabled «تشغيل» / "Turn on" with the reason (Snap's payment answer and allowlist, platform-applications.md S2).
+- **Activation is disabled.** Later lifecycle code adds guarded activate, pause, end and reporting paths. The activation switch stays off. Live activation requires SAR, a non-test account, payer verification and its separate review. The Wassel-paid path fails closed without a trusted payer and control contract (S2/S3).
 - **Picked, never typed:** the video and the Public Profile come from S3 and S4; one choice is chosen for the person. Before W1 the route reads both lists again and refuses (`creative_not_found`, nothing sent) an id Snap no longer lists. With none listed, the form says to upload a vertical video in Snap Ads Manager, or create a Public Profile in Business Manager, first. Uploading from Wassel's library is not built.
-- **Erase hold (when a turn-on is added):** a Snapchat ad account's token lives on the client's `profile` login. No hold can be open today (no turn-on), but a future turn-on must make `app_social_connection_erase` hold that login too, not only `ad_account`, `customer` and `login` rows (note in migration `20261117300100`).
+- **Token retention.** A Snapchat ad account uses its client's `profile` login token. Preserve that holder and the current hold/retention rules when correcting the organic destination lookup.
 
 ### 5.3 The `test: true` path (S-R4, for review)
 
 - Snap documents no sandbox; a `test: true` ad account "can never serve live ads" and exists so writes can be exercised (§3.4, §4).
-- Snap's account currencies are AUD, DKK, CAD, EUR, GBP, NOK, SEK and USD: **SAR is not listed** (CONFLICT §3.4, question S3). So a live account must be `SAR`, and a **test** account may draft in its own documented currency. Amounts and numbers are then shown in that currency. Activation and budget changes (money paths in the library) still refuse anything but SAR.
+- Snap's account currencies are AUD, DKK, CAD, EUR, GBP, NOK, SEK and USD: **SAR is not listed** (see §3.4 and question S3). Wassel requires `SAR` for live activation. A verified **test** account may draft in its own documented currency. Amounts and numbers are then shown in that currency. Activation and budget changes (money paths in the library) still refuse anything but SAR.
 - W1 always sends `regulations.restricted_delivery_signals: true`, which "needs the same flag on the ad account first" (§3.5). So the test account is created with both `"test": true` and `"regulations": {"restricted_delivery_signals": true}` (the flag is permanent once true).
 - Snap Ads Manager cannot create a test account. `scripts/marketing/snapchat-test-account.mjs` holds the exact requests: `POST /v1/organizations/{organization_id}/adaccounts` (the Ad Accounts page's test-account example plus the housing flag; `funding_source_ids` only when given), then `POST /v1/adaccounts/{id}/media` and `POST /v1/media/{media_id}/upload` (multipart, ≤ 32 MB, §3.7). It prints them and sends nothing unless `--apply` is given, reads the token only from `SNAP_ACCESS_TOKEN`, never prints it, and stops if Snap's answer lacks `test: true`.
 - `stats?test=true` (fake numbers) is not used.
@@ -757,4 +737,5 @@ paths and the registry account check; the route's adapter permit also requires t
 - `config/ad-platforms.json` `platforms.snapchat.adsEnabled`;
 - env `APP_SNAPCHAT_ENABLED=true` and `APP_SNAPCHAT_ADS_CAMPAIGNS_ENABLED=true`;
 - the Snapchat Connect login: `config/social-connect.json` `platforms.snapchat.enabled`, `APP_SNAPCHAT_CLIENT_ID`, `APP_SNAPCHAT_CLIENT_SECRET`;
-- migration `20261117300100_tiktok_snapchat_ads.sql`.
+- `config/tiktok-snapchat-ads.json` `snapchat.activationEnabled` remains off independently of the draft switches;
+- migration `20261117300100_tiktok_snapchat_ads.sql` was applied on TEST in the prior reviewed release.

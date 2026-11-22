@@ -6,6 +6,7 @@
  * Kept apart from `PmApi` so the existing stand-ins need no change. The activation
  * state is written only by the server (`app_pm_ejar_office_activation`, service role).
  */
+import { createContext } from 'react';
 import { supabase } from '@/lib/supabase';
 
 export type EjarActivationStatus = 'not_requested' | 'pending' | 'approved' | 'rejected' | 'expired' | 'refused';
@@ -189,3 +190,8 @@ export function officeBlockers(o: Pick<EjarOffice, 'cr_number' | 'unified_number
   if (o.activation_status === 'approved') out.push({ key: 'linked', en: 'The office is already linked.', ar: 'المكتب مرتبط بالفعل.' });
   return out;
 }
+
+export type EjarApi = typeof ejarApi;
+
+/** Local QA injects a stand-in, as it does for PmApi. */
+export const EjarApiContext = createContext<EjarApi>(ejarApi);

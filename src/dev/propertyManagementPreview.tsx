@@ -15,6 +15,7 @@ import type { GrantScope, MyAccess } from '@/lib/access/types';
 import { PmApiContext, type PmApi, type PmHandoff, type Row, type Unit, type UnitDetail } from '@/lib/propertyManagement/api';
 import PropertyWorkspace from '@/pages/PropertyManagement/PropertyWorkspace';
 import PortalPage from '@/pages/PropertyManagement/PortalPage';
+import { EjarApiContext, ejarApi, type EjarApi, type EjarOffice, type LeaseReadiness } from '@/lib/propertyManagement/ejar';
 import '@/index.css';
 
 const params = new URLSearchParams(window.location.search);
@@ -232,13 +233,45 @@ const api: PmApi = {
 const KEYS = ['pm.today.view', 'pm.properties.view', 'pm.properties.manage', 'pm.states.manage', 'pm.marketing.approve', 'pm.parties.view', 'pm.parties.manage', 'pm.ownership.manage',
   'pm.agreements.view', 'pm.agreements.manage', 'pm.agreements.approve', 'pm.leasing.view', 'pm.leasing.manage', 'pm.leases.approve', 'pm.ejar.record', 'pm.inspections.manage',
   'pm.rent.view', 'pm.rent.record', 'pm.rent.verify', 'pm.finance.view', 'pm.finance.manage', 'pm.finance.settle', 'pm.maintenance.view', 'pm.maintenance.manage',
-  'pm.maintenance.approve', 'pm.import', 'pm.history.view', 'pm.settings', 'pm.repairs.route', 'pm.warranty.manage'];
+  'pm.maintenance.approve', 'pm.import', 'pm.history.view', 'pm.settings', 'pm.repairs.route', 'pm.warranty.manage', 'pm.ejar.office', 'pm.ejar.send'];
 const access: MyAccess = { user_id: ME, is_owner: false, kinds: [], model_grants: [], workspaces: [{ id: 'pmw', kind: 'property', name_en: 'Property management', name_ar: 'إدارة الأملاك',
   member: true, can_configure: true, permissions: Object.fromEntries(KEYS.map((k) => [k, 'all' as GrantScope])) }] } as MyAccess;
 useAccessStore.setState({ me: access, status: 'ready', error: '' });
 useAppStore.setState({ initialized: true, currentUserId: ME, language: params.get('lang') === 'en' ? 'en' : 'ar',
   users: [{ id: ME, name_ar: 'مدير الأملاك (تجربة)', name_en: 'Property manager (QA)', profile_id: 'qa', is_active: true }],
   profiles: [{ id: 'qa', name: 'QA', is_admin: true, permissions: {} }] } as never);
+
+
+// The connector's screens: &ejar=pending|approved|refused|fail picks the office link's state.
+const ejarState = params.get('ejar') ?? 'not_requested';
+let qaOffice: EjarOffice = {
+  cr_number: ejarState === 'not_requested' ? null : '1010101010', unified_number: null, fal_number: '1200000000', fal_expires_on: day(400), fal_expired: false,
+  ejar_registered: ejarState !== 'not_requested', manager_name: 'مدير المكتب', manager_phone: '966500001234',
+  activation_status: (['pending', 'approved', 'refused'].includes(ejarState) ? ejarState : 'not_requested') as EjarOffice['activation_status'],
+  activation_request_number: ejarState === 'pending' ? 'AR-1042' : null, linked: ejarState === 'approved',
+  approval_due_by: ejarState === 'pending' ? day(6) : null, requested_at: null, decided_at: null,
+  refusal_code: ejarState === 'refused' ? 'E1.4' : null, refusal_detail: null, version: 1, can: { office: true, send: true },
+};
+const readiness = (id: string, items: LeaseReadiness['items']): LeaseReadiness => ({ lease_id: id, ready: !items.some((i) => i.level === 'error'),
+  errors: items.filter((i) => i.level === 'error').length, warnings: items.filter((i) => i.level === 'warning').length, items,
+  derived: { contract_type: 'residential', billing_type: 'quarterly', contract_start_date: day(20), contract_end_date: day(385), annual_rent: 60000 }, checked_at: new Date().toISOString() });
+const READY: Record<string, LeaseReadiness> = {
+  l3: readiness('l3', [
+    { area: 'office', code: 'office_not_linked', level: 'error', entity: 'office', entity_id: null },
+    { area: 'property', code: 'national_address_missing', level: 'error', entity: 'building', entity_id: 'b1' },
+    { area: 'property', code: 'deed_date_missing', level: 'error', entity: 'building', entity_id: 'b1' },
+    { area: 'owner', code: 'iban_missing', level: 'error', entity: 'unit', entity_id: 'u4' },
+    { area: 'owner', code: 'birth_date_missing', level: 'warning', entity: 'party', entity_id: 'pa' },
+    { area: 'tenant', code: 'guarantor_not_in_ejar', level: 'warning', entity: 'lease', entity_id: 'l3' }]),
+  l9: readiness('l9', []),
+};
+const ejarQa: EjarApi = {
+  ...ejarApi,
+  office: async () => { if (ejarState === 'fail') throw new Error('qa'); return qaOffice; },
+  saveOffice: async (input) => { log.push('saveOffice'); qaOffice = { ...qaOffice, ...input, fal_expired: false, version: qaOffice.version + 1 } as EjarOffice; return { ok: true, office: qaOffice }; },
+  readiness: async (id) => READY[id] ?? readiness(id, []),
+  readinessList: async () => [{ ...READY.l3!, number: 'L-004' }, { ...READY.l9!, number: 'L-009' }].map(({ items: _items, ...r }) => r),
+};
 
 function Preview() {
   const isAr = useAppStore((s) => s.language) === 'ar';
@@ -251,7 +284,7 @@ function Preview() {
       <button className="app-secondary" onClick={() => useAppStore.setState({ language: isAr ? 'en' : 'ar' } as never)}>{isAr ? 'English' : 'العربية'}</button>
       <label className="flex items-center gap-1"><input type="checkbox" checked={rent} onChange={(e) => { rentOn = e.target.checked; setRent(e.target.checked); setK((x) => x + 1); }} />rent on</label>
     </div>
-    <PmApiContext.Provider value={api}>
+    <PmApiContext.Provider value={api}><EjarApiContext.Provider value={ejarQa}>
       <MemoryRouter initialEntries={[start]}>
         <div key={k}><Routes>
           <Route path="/property-management/:section" element={<PropertyWorkspace />} />
@@ -259,7 +292,7 @@ function Preview() {
           <Route path="/property-portal" element={<PortalPage />} />
         </Routes></div>
       </MemoryRouter>
-    </PmApiContext.Provider>
+    </EjarApiContext.Provider></PmApiContext.Provider>
   </div>;
 }
 createRoot(document.getElementById('root')!).render(<Preview />);

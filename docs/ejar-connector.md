@@ -92,6 +92,33 @@ Judgement calls, which are warnings until NHC confirms:
 - a version that is not approved;
 - a FAL expiring within 30 days.
 
+## Phase 4: screens (Property management → إيجار)
+
+`src/pages/PropertyManagement/EjarConnector.tsx`, shown on the existing Ejar page above the manual ledger. It uses the standard pieces only: `ScreenState`, `TextField`, `PhoneField`, `DatePicker` (with Hijri), `Switch`, `StatusChip`, `DataList`, `FailureBanner` and `Button`.
+
+**Office link to Ejar** (shown to `pm.ejar.office` or `pm.ejar.send`; the form needs `pm.ejar.office`):
+- the link's status as a chip, and the approval deadline while pending;
+- Ejar's refusal in plain words: Ejar's own text when it sent one, otherwise our wording for its E1.x code, never the code itself;
+- the details Ejar checks: CR or unified number, FAL number and expiry, "registered on Ejar", plus the manager who gets the SMS;
+- what is still missing before a request can go.
+
+The CR and licence lock while a request is pending or linked.
+
+**The send button is not shown.** It needs `/api/ejar/activation`, which the product does not serve (rule 10), so the screen says the direct connection is not switched on yet. Adding that route is part of the capability change once the sandbox opens.
+
+**Leases ready for Ejar** (`pm.ejar.send`): open leases not yet on Ejar, the ones missing something first. Opening one lists what it lacks, grouped by area in Ejar's order, blocking items before warnings, all in words.
+
+**Checked:**
+- In the local preview (`/property-management-preview.html?section=ejar&ejar=pending|refused|approved|fail`) at 1366 × 900 and 390 × 844, in Arabic and English.
+- The loading, failed, empty and saved states.
+- No sideways scroll.
+- The new controls are at least 44 px tall on a phone.
+- Locked fields are really disabled.
+- `check-design.mjs` baseline unchanged.
+- Render tests in `EjarConnector.test.tsx`.
+
+**Not done:** the independent UI, workflow and release reviews (FEATURE-REVIEW), and a check on a deployed target.
+
 ## Next phases
 4. Screens: office activation and refusal messages.
 

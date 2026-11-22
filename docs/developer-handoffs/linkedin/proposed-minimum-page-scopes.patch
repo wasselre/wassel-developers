@@ -1,0 +1,47 @@
+--- a/api/_lib/connect/platforms.ts
++++ b/api/_lib/connect/platforms.ts
+@@ -75,7 +75,7 @@
+     // B14: the Advertising scopes are asked for only while LinkedIn ads is on, so a Page-only company never sees
+     // them. LinkedIn invalidates earlier tokens when the scope set changes, so existing Page connections reconnect.
+     get scopes() {
+-      const organic = ['r_basicprofile', 'rw_organization_admin', 'r_organization_social', 'r_organization_social_feed', 'w_organization_social'];
++      const organic = ['rw_organization_admin', 'r_organization_social', 'r_organization_social_feed', 'w_organization_social'];
+       return linkedinCampaignsEnabled() ? [...organic, ...LINKEDIN_ADS_SCOPES] : organic;
+     },
+     kind: 'profile',
+@@ -571,7 +571,6 @@
+   'https://www.googleapis.com/auth/adwords': 'paid_ads',
+   openid: 'shared',
+   // LinkedIn (linkedin.md)
+-  r_basicprofile: 'shared',
+   r_organization_admin: 'shared',
+   rw_organization_admin: 'shared',
+   r_organization_social: 'social_publishing',
+--- a/api/_lib/connect/platforms.test.ts
++++ b/api/_lib/connect/platforms.test.ts
+@@ -63,11 +63,11 @@
+     expect(x.searchParams.get('scope')).toBe('tweet.read tweet.write users.read media.write offline.access');
+   });
+
+-  it('requests only the five Community Management scopes for LinkedIn', async () => {
++  it('requests only the Page scopes used for LinkedIn Community Management', async () => {
+     const url = new URL(await buildPlatformAuthorizeUrl('linkedin', 'signed-state', undefined, env, capability));
+-    const scopes = 'r_basicprofile rw_organization_admin r_organization_social r_organization_social_feed w_organization_social';
++    const scopes = 'rw_organization_admin r_organization_social r_organization_social_feed w_organization_social';
+     expect(url.searchParams.get('scope')).toBe(scopes);
+-    for (const refused of ['r_organization_admin', 'rw_ads', 'r_ads_reporting', 'w_organization_social_feed', 'openid']) {
++    for (const refused of ['r_basicprofile', 'r_organization_admin', 'rw_ads', 'r_ads_reporting', 'w_organization_social_feed', 'openid']) {
+       expect(scopes.split(' ')).not.toContain(refused);
+     }
+   });
+--- a/api/_lib/linkedinAds/scopes.test.ts
++++ b/api/_lib/linkedinAds/scopes.test.ts
+@@ -3,7 +3,7 @@
+ import { linkedinAdsWasselPaysCapability } from '../../../src/lib/isolation/linkedinAdsWasselPays.js';
+ import { adPlatformCapability } from '../../../src/lib/isolation/adPlatforms.js';
+
+-const ORGANIC = ['r_basicprofile', 'rw_organization_admin', 'r_organization_social', 'r_organization_social_feed', 'w_organization_social'];
++const ORGANIC = ['rw_organization_admin', 'r_organization_social', 'r_organization_social_feed', 'w_organization_social'];
+
+ describe('LinkedIn sign-in scopes', () => {
+   afterEach(() => {

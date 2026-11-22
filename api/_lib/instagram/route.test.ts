@@ -118,6 +118,20 @@ describe('switches and markers', () => {
     expect(isInHouseDestination(undefined)).toBe(false);
   });
 
+  it('keeps renewable X connections eligible without admitting revoked, unscoped or nonrenewing tokens', async () => {
+    const scopes = ['tweet.read', 'tweet.write', 'users.read', 'media.write', 'offline.access'];
+    const row = { id: uuid(1), external_id: 'x-one', display_name: 'Renewable', health: 'connected', token_expires_at: '2020-01-01T00:00:00Z', scopes };
+    const rows = [row,
+      { ...row, id: uuid(2), external_id: 'revoked', health: 'revoked' },
+      { ...row, id: uuid(3), external_id: 'missing-write', scopes: scopes.filter(scope => scope !== 'tweet.write') },
+      { ...row, id: uuid(4), external_id: 'nonrenewing', scopes: scopes.filter(scope => scope !== 'offline.access') },
+      { ...row, id: uuid(5), external_id: 'invalid-expiry', token_expires_at: 'invalid' },
+    ];
+    const query = { select: () => query, eq: () => query, limit: async () => ({ data: rows, error: null }) };
+    const found = await registryConnections({ from: () => query } as unknown as SupabaseClient, Date.now, () => false)('x');
+    expect(found).toEqual([{ accountId: `inhouse:${uuid(1)}`, connectionId: uuid(1), externalId: 'x-one', handle: 'Renewable' }]);
+  });
+
   it('counts only healthy, unexpired connections that grant the posting scopes', async () => {
     const rows = [
       { id: uuid(1), external_id: 'a', display_name: 'Fresh', health: 'connected', token_expires_at: null, scopes: ['video.publish'] },

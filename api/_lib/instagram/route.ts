@@ -118,7 +118,7 @@ export class MetaChoiceNeeded extends Error {
 type ConnectionRow = { id: string; external_id: string; display_name: string; health: string; token_expires_at: string | null; scopes: unknown; mode?: string | null };
 
 /**
- * The company's healthy, unexpired connections for a platform that grant its posting scopes, one per
+ * The company's healthy connections that grant posting scopes and can supply a usable token, one per
  * platform account: a Page or profile registered twice (Wassel-managed and client-owned) counts once,
  * the client-owned row first (B1 review F3).
  *
@@ -142,7 +142,11 @@ export function registryConnections(
       const expires = row.token_expires_at;
       const fresh = expires === null || (Number.isFinite(Date.parse(expires)) && Date.parse(expires) > now());
       const scopes = Array.isArray(row.scopes) ? row.scopes as string[] : [];
-      return fresh && required.every(scope => scopes.includes(scope));
+      // X's adapter renews offline-access tokens through the existing single-flight refresh path.
+      // Do not hide that connection solely because its short-lived access token has expired.
+      const renewableX = platform === 'x' && scopes.includes('offline.access')
+        && expires !== null && Number.isFinite(Date.parse(expires));
+      return row.health === 'connected' && (fresh || renewableX) && required.every(scope => scopes.includes(scope));
     });
     const byAccount = new Map<string, ConnectionRow>();
     for (const row of [...usable].sort((a, b) => Number(b.mode === 'client_owned') - Number(a.mode === 'client_owned'))) {

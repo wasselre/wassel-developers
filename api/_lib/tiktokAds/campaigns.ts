@@ -103,8 +103,9 @@ export async function tiktokCreativeChoices(db: SupabaseClient, advertiserId: st
   const identities: TikTokIdentityChoice[] = (Array.isArray(identityData.identity_list) ? identityData.identity_list : []).flatMap(value => {
     const item = value as Record<string, unknown>;
     const id = typeof item.identity_id === 'string' && ID.test(item.identity_id) ? item.identity_id : null;
-    // Get the identity list (read 2026-11-17): only AVAILABLE accounts, and never a GPPPA account (no Spark Ads).
-    if (!id || item.identity_type !== 'TT_USER' || (item.available_status !== undefined && item.available_status !== 'AVAILABLE') || item.is_gpppa === true) return [];
+    // TikTok documents these identity fields without guaranteeing they are returned.
+    const unavailable = item.available_status !== undefined && item.available_status !== 'AVAILABLE';
+    if (!id || item.identity_type !== 'TT_USER' || unavailable || item.is_gpppa === true || item.can_push_video === false) return [];
     return [{ id, display_name: text(item.display_name, 200) ?? text(item.username, 200) ?? id, username: text(item.username, 200) }];
   });
   const videos: TikTokVideoChoice[] = (Array.isArray(videoData.list) ? videoData.list : []).flatMap(value => {

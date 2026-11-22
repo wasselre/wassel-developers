@@ -54,7 +54,11 @@ describe('social connection status', () => {
     expect(connectionStatus([row('google_ads', 'connected', '2026-11-12T10:00:00Z')], NOW)).toBe('connected');
     // A refused renewal changes the health, which still shows.
     expect(connectionStatus([row('x', 'needs_reconnect', '2026-11-12T10:00:00Z')], NOW)).toBe('needs_reconnect');
-    // Platforms without a stored refresh token still need reconnecting once expired.
-    expect(connectionStatus([row('tiktok', 'connected', '2026-11-12T10:00:00Z')], NOW)).toBe('needs_reconnect');
+  });
+  it('shows TikTok client profiles as connected until renewal is refused without changing ad account expiry', () => {
+    const profile = { ...row('tiktok', 'connected', '2026-11-12T10:00:00Z'), mode: 'client_owned' } as const;
+    expect(connectionStatus([profile], NOW)).toBe('connected');
+    expect(connectionStatus([{ ...profile, health: 'needs_reconnect' }], NOW)).toBe('needs_reconnect');
+    expect(connectionStatus([{ ...profile, account_kind: 'ad_account' }], NOW)).toBe('needs_reconnect');
   });
 });

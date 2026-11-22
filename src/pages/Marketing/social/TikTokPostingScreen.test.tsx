@@ -1,97 +1,172 @@
-import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { describe, expect, it, vi } from 'vitest';
+import { act, create, type ReactTestRenderer, type ReactTestInstance } from 'react-test-renderer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PickerTrigger } from '@/components/ui/standard/PickerPanel';
 import type { TikTokCreatorOptions } from '@/lib/marketingOS/instagram';
 
-vi.mock('../StudioWorkspace', () => ({
-  useStudio: () => ({ text: (arabic: string) => arabic, ar: true }),
-}));
+vi.mock('@/stores/appStore', () => ({ useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: 'ar' }) }));
+vi.mock('../StudioWorkspace', () => ({ useStudio: () => ({ text: (arabic: string) => arabic, ar: true }) }));
 
 import { TikTokPostingScreen, type TikTokPostSettings } from './TikTokPostingScreen';
 
-const profile = { connectionId: '00000000-0000-4000-8000-000000000001', externalId: 'creator_synthetic', displayName: 'Synthetic Creator' };
-const text = (value: unknown): string => typeof value === 'string' ? value : Array.isArray(value) ? value.map(text).join('') : '';
+const profile = { connectionId: '00000000-0000-4000-8000-000000000001', externalId: 'creator_synthetic', displayName: 'Stored name' };
 const creator: TikTokCreatorOptions = {
-  creatorUsername: 'synthetic_creator', creatorNickname: 'Synthetic Creator',
-  privacyLevelOptions: ['PUBLIC_TO_EVERYONE', 'FOLLOWER_OF_CREATOR', 'SELF_ONLY'],
+  creatorUsername: 'synthetic_creator', creatorNickname: 'Fresh creator nickname',
+  privacyLevelOptions: ['PUBLIC_TO_EVERYONE', 'FOLLOWER_OF_CREATOR', 'MUTUAL_FOLLOW_FRIENDS', 'SELF_ONLY'],
   commentDisabled: false, duetDisabled: false, stitchDisabled: true, maxVideoPostDurationSec: 300,
 };
+const privateCreator: TikTokCreatorOptions = { ...creator, privacyLevelOptions: ['FOLLOWER_OF_CREATOR', 'SELF_ONLY'] };
+const nodeText = (node: ReactTestInstance): string => node.children.map(child => typeof child === 'string' ? child : nodeText(child)).join('');
 
-async function render(auditPassed: boolean, options: TikTokCreatorOptions = creator) {
-  const loadCreator = vi.fn(async () => options);
-  const onChange = vi.fn<(settings: TikTokPostSettings) => void>();
-  let renderer!: ReactTestRenderer;
-  await act(async () => {
-    renderer = create(<TikTokPostingScreen profile={profile} loadCreator={loadCreator} auditPassed={auditPassed} onChange={onChange} />);
+let renderer: ReactTestRenderer | undefined;
+beforeEach(() => {
+  vi.stubGlobal('window', {
+    ...globalThis,
+    matchMedia: () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined }),
   });
-  const button = (label: string) => renderer.root.findAllByType('button').find(node => text(node.props.children).includes(label));
-  return {
-    renderer, onChange, loadCreator, button,
-    last: () => onChange.mock.lastCall?.[0],
-    text: () => JSON.stringify(renderer.toJSON()),
+});
+afterEach(() => {
+  if (renderer) act(() => renderer?.unmount());
+  renderer = undefined;
+  vi.unstubAllGlobals();
+});
+
+async function render(auditPassed: boolean, loadCreator = vi.fn(async () => creator)) {
+  const onChange = vi.fn<(settings: TikTokPostSettings) => void>();
+  const focused = vi.fn();
+  const element = (currentProfile = profile) => <TikTokPostingScreen profile={currentProfile} loadCreator={loadCreator} auditPassed={auditPassed} onChange={onChange} />;
+  await act(async () => {
+    renderer = create(element(), {
+      createNodeMock: node => node.props.role === 'option' ? { focus: () => focused(node.props.children[0].props.children) } : null,
+    });
+  });
+  const view = renderer!;
+  const button = (label: string) => view.root.findAllByType('button').find(node => nodeText(node).includes(label));
+  const checkbox = (label: string) => view.root.findAllByType('label').find(node => nodeText(node).includes(label))!.findByType('input');
+  const picker = () => view.root.findByType(PickerTrigger);
+  const options = () => view.root.findAllByProps({ role: 'option' });
+  const choose = async (label: string) => {
+    await act(async () => { picker().props.onClick(); });
+    await act(async () => { options().find(node => nodeText(node) === label)!.props.onClick(); });
   };
+  return { view, element, onChange, loadCreator, focused, button, checkbox, picker, options, choose,
+    last: () => onChange.mock.lastCall?.[0], text: () => JSON.stringify(view.toJSON()) };
 }
 
-describe('TikTok required posting screen', () => {
-  it('shows the exact audit banner, forces SELF_ONLY and disables branded content before audit', async () => {
-    const f = await render(false, { ...creator, privacyLevelOptions: ['FOLLOWER_OF_CREATOR', 'SELF_ONLY'] });
+function pendingRead() {
+  let resolve!: (value: TikTokCreatorOptions) => void;
+  let reject!: () => void;
+  const result = new Promise<TikTokCreatorOptions>((ok, fail) => {
+    resolve = ok;
+    reject = () => fail(new Error('Read refused'));
+  });
+  return { result, resolve, reject };
+}
+
+const consentLabel = 'أوافق وأسمح بإرسال هذا الفيديو إلى تيك توك';
+
+describe('TikTok Direct Post choices and consent', () => {
+  it('requires a manual Only me choice before audit and never offers branded content for it', async () => {
+    const f = await render(false, vi.fn(async () => privateCreator));
     expect(f.text()).toContain('المنشورات خاصة حتى توافق TikTok على التدقيق');
-    expect(f.text()).toContain('Synthetic Creator');
-    expect(f.loadCreator).toHaveBeenCalledOnce();
-    expect(f.last()).toMatchObject({ privacyLevel: 'SELF_ONLY', commercialContent: false, brandContent: false });
-    expect(f.button('أنا فقط')).toBeDefined();
-    expect(f.button('الجميع')).toBeUndefined();
+    expect(f.text()).toContain('Fresh creator nickname');
+    expect(f.loadCreator).toHaveBeenCalledExactlyOnceWith(profile.connectionId);
+    expect(f.picker().props.value).toBe('');
+    expect(f.last()).toMatchObject({ privacyLevel: null, allowComment: false, allowDuet: false, allowStitch: false });
+    expect(f.checkbox(consentLabel).props.disabled).toBe(true);
+    expect(f.checkbox('الستيتش').props.disabled).toBe(true);
+    await act(async () => { f.picker().props.onClick(); });
+    expect(f.options().map(nodeText)).toEqual(['أنا فقط']);
+    expect(f.options()[0]!.props['aria-selected']).toBe(false);
+    await act(async () => { f.options()[0]!.props.onClick(); });
+    expect(f.last()?.privacyLevel).toBe('SELF_ONLY');
     await act(async () => { f.button('الإفصاح عن محتوى تجاري')!.props.onClick(); });
-    expect(f.button('محتوى بمقابل — شراكة مدفوعة')!.props.disabled).toBe(true);
-    expect(f.last()).toMatchObject({ privacyLevel: 'SELF_ONLY', commercialContent: true, brandContent: false });
-    await act(async () => { f.renderer.unmount(); });
+    expect(f.checkbox('محتوى بمقابل').props.disabled).toBe(true);
+    expect(f.checkbox(consentLabel).props.disabled).toBe(true);
+    await act(async () => { f.checkbox('علامتك').props.onChange({ target: { checked: true } }); });
+    expect(f.text()).toContain('محتوى ترويجي');
+    expect(f.checkbox(consentLabel).props.disabled).toBe(false);
   });
 
-  it('reads the actual creator options when it opens and chooses no privacy default after audit', async () => {
-    const loadCreator = vi.fn(async () => creator);
-    const onChange = vi.fn();
-    let renderer!: ReactTestRenderer;
-    await act(async () => {
-      renderer = create(<TikTokPostingScreen profile={profile} loadCreator={loadCreator} auditPassed onChange={onChange} />);
-    });
-    expect(loadCreator).toHaveBeenCalledOnce();
-    expect(loadCreator).toHaveBeenCalledWith(profile.connectionId);
-    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ privacyLevel: null }));
-    expect(JSON.stringify(renderer.toJSON())).not.toContain('المنشورات خاصة حتى توافق TikTok على التدقيق');
-    const read = renderer.root.findAllByType('button').find(node => text(node.props.children).includes('إعادة قراءة خيارات النشر'))!;
-    await act(async () => { read.props.onClick(); });
-    expect(loadCreator).toHaveBeenCalledTimes(2);
-    expect(JSON.stringify(renderer.toJSON())).toContain('اختر الجمهور؛ لا يوجد اختيار افتراضي.');
-    const privacy = renderer.root.findByType('fieldset');
-    const choices = privacy.findAllByType('button').map(node => text(node.props.children));
-    expect(choices).toEqual(['الجميع', 'متابعو الحساب', 'أنا فقط']);
-    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ privacyLevel: null }));
-    await act(async () => { renderer.unmount(); });
+  it('blocks unaudited posting if the provider omits Only me', async () => {
+    const f = await render(false, vi.fn(async () => ({ ...creator, privacyLevelOptions: ['FOLLOWER_OF_CREATOR'] as TikTokCreatorOptions['privacyLevelOptions'] })));
+    expect(f.text()).toContain('لا يتيح حساب تيك توك جمهورًا مناسبًا');
+    expect(f.view.root.findAllByType(PickerTrigger)).toHaveLength(0);
+    expect(f.last()).toMatchObject({ privacyLevel: null, musicConfirmed: false });
   });
 
-  it('keeps branded content unavailable for a private audience after audit', async () => {
+  it('opens by keyboard and moves focus without selecting an audience, then supports clearing the explicit choice', async () => {
     const f = await render(true);
-    await act(async () => { f.button('متابعو الحساب')!.props.onClick(); });
+    const event = (key: string) => ({ key, preventDefault: vi.fn() });
+    await act(async () => { f.picker().props.onKeyDown(event('ArrowDown')); });
+    expect(f.options().map(nodeText)).toEqual(['الجميع', 'متابعو الحساب', 'الأصدقاء المشتركون', 'أنا فقط']);
+    expect(f.options().every(node => !node.props['aria-selected'])).toBe(true);
+    await act(async () => { f.options()[0]!.props.onKeyDown(event('End')); });
+    expect(f.focused).toHaveBeenLastCalledWith('أنا فقط');
+    expect(f.last()?.privacyLevel).toBeNull();
+    await act(async () => { f.options()[3]!.props.onClick(); });
+    expect(f.picker().props.open).toBe(false);
+    expect(f.picker().props.value).toBe('أنا فقط');
+    await act(async () => { f.checkbox(consentLabel).props.onChange({ target: { checked: true } }); });
+    expect(f.last()).toMatchObject({ privacyLevel: 'SELF_ONLY', musicConfirmed: true });
+    await act(async () => { f.picker().props.onClear(); });
+    expect(f.last()).toMatchObject({ privacyLevel: null, musicConfirmed: false });
+  });
+
+  it('keeps branded content on eligible audiences and requires consent to both linked policies', async () => {
+    const f = await render(true);
+    await f.choose('متابعو الحساب');
     await act(async () => { f.button('الإفصاح عن محتوى تجاري')!.props.onClick(); });
-    expect(f.last()).toMatchObject({ privacyLevel: 'FOLLOWER_OF_CREATOR', commercialContent: true });
-    const branded = f.button('محتوى بمقابل — شراكة مدفوعة')!;
-    expect(branded.props.disabled).toBe(false);
-    await act(async () => { branded.props.onClick(); });
-    expect(f.last()).toMatchObject({ brandContent: true, brandedPolicyConfirmed: false });
-    expect(f.button('أنا فقط')!.props.disabled).toBe(true);
-    await act(async () => { f.renderer.unmount(); });
-  });
-
-  it('shows the switch state in words and privacy as chips, not main buttons', async () => {
-    const f = await render(true);
-    const toggle = f.button('الإفصاح عن محتوى تجاري')!;
-    expect(toggle.findByType('span').props.children).toBe('غير مفعّل');
-    await act(async () => { toggle.props.onClick(); });
-    expect(f.button('الإفصاح عن محتوى تجاري')!.findByType('span').props.children).toBe('مفعّل');
     expect(f.button('الإفصاح عن محتوى تجاري')!.props['aria-checked']).toBe(true);
-    for (const node of f.renderer.root.findByType('fieldset').findAllByType('button')) {
-      expect(node.props.className).toContain('rounded-full');
-      expect(node.props.className).not.toContain('primary');
-    }
-    await act(async () => { f.renderer.unmount(); });
+    expect(f.checkbox('محتوى بمقابل').props.disabled).toBe(true);
+    await f.choose('الأصدقاء المشتركون');
+    await act(async () => { f.checkbox('محتوى بمقابل').props.onChange({ target: { checked: true } }); });
+    expect(f.text()).toContain('شراكة مدفوعة');
+    expect(f.view.root.findAllByType('a').map(link => link.props.href)).toEqual([
+      'https://www.tiktok.com/legal/page/global/bc-policy/en',
+      'https://www.tiktok.com/legal/page/global/music-usage-confirmation/en',
+    ]);
+    expect(f.last()).toMatchObject({ brandContent: true, musicConfirmed: false, brandedPolicyConfirmed: false });
+    await act(async () => { f.checkbox(consentLabel).props.onChange({ target: { checked: true } }); });
+    expect(f.last()).toMatchObject({ brandContent: true, musicConfirmed: true, brandedPolicyConfirmed: true });
+    await act(async () => { f.picker().props.onClick(); });
+    const hiddenAudiences = f.options().filter(node => node.props.disabled).map(nodeText);
+    expect(hiddenAudiences).toEqual(['متابعو الحساب', 'أنا فقط']);
+    await act(async () => { f.options()[3]!.props.onClick(); });
+    expect(f.last()?.privacyLevel).toBe('MUTUAL_FOLLOW_FRIENDS');
+    await act(async () => { f.options()[0]!.props.onClick(); });
+    expect(f.last()).toMatchObject({ privacyLevel: 'PUBLIC_TO_EVERYONE', musicConfirmed: false, brandedPolicyConfirmed: false });
+  });
+
+  it('clears choices and consent during refresh, after a failed read and on recovery', async () => {
+    const refresh = pendingRead();
+    const read = vi.fn(async () => creator).mockImplementationOnce(async () => creator).mockImplementationOnce(() => refresh.result);
+    const f = await render(true, read);
+    await f.choose('الجميع');
+    await act(async () => { f.checkbox('التعليقات').props.onChange({ target: { checked: true } }); });
+    await act(async () => { f.checkbox(consentLabel).props.onChange({ target: { checked: true } }); });
+    expect(f.last()).toMatchObject({ privacyLevel: 'PUBLIC_TO_EVERYONE', allowComment: true, musicConfirmed: true });
+    await act(async () => { f.button('حدّث خيارات النشر')!.props.onClick(); });
+    expect(f.last()).toMatchObject({ privacyLevel: null, allowComment: false, musicConfirmed: false });
+    expect(f.view.root.findAllByType(PickerTrigger)).toHaveLength(0);
+    await act(async () => { refresh.reject(); });
+    expect(f.view.root.findByProps({ role: 'alert' }).children.join('')).toContain('تعذرت قراءة خيارات تيك توك');
+    expect(f.last()).toMatchObject({ privacyLevel: null, musicConfirmed: false });
+    await act(async () => { f.button('أعد قراءة الخيارات')!.props.onClick(); });
+    expect(f.picker().props.value).toBe('');
+    expect(f.last()).toMatchObject({ privacyLevel: null, allowComment: false, musicConfirmed: false });
+  });
+
+  it('discards a late response for the previous account', async () => {
+    const old = pendingRead();
+    const read = vi.fn(async () => ({ ...creator, creatorNickname: 'New account' })).mockImplementationOnce(() => old.result);
+    const f = await render(true, read);
+    expect(f.view.root.findAllByType(PickerTrigger)).toHaveLength(0);
+    const other = { ...profile, connectionId: 'another-connection' };
+    await act(async () => { f.view.update(f.element(other)); });
+    expect(f.text()).toContain('New account');
+    await act(async () => { old.resolve(creator); });
+    expect(f.text()).toContain('New account');
+    expect(f.text()).not.toContain(creator.creatorNickname);
+    expect(f.last()).toMatchObject({ privacyLevel: null, musicConfirmed: false });
   });
 });

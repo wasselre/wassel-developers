@@ -238,17 +238,29 @@ export async function buildPlatformTokenRequest(
   throw new ConnectPlatformError('spec_gap');
 }
 
+export function supportsPlatformRefresh(platform: string): platform is 'x' | 'google_ads' | 'snapchat' | 'tiktok' {
+  return platform === 'x' || platform === 'google_ads' || platform === 'snapchat' || platform === 'tiktok';
+}
+
 export function buildPlatformRefreshRequest(
   platform: ConnectPlatform,
   refreshToken: string,
   env: Environment = process.env,
   capability: SocialConnectCapability = socialConnectCapability,
 ): TokenRequest {
-  if (platform !== 'x' && platform !== 'google_ads' && platform !== 'snapchat') throw new ConnectPlatformError('token_exchange_failed');
+  if (!supportsPlatformRefresh(platform)) throw new ConnectPlatformError('token_exchange_failed');
   if (!refreshToken.trim()) throw new ConnectPlatformError('token_exchange_failed');
   const { clientId, clientSecret } = credentials(platform, env);
   const definition = CONNECT_PLATFORM_DEFINITIONS[platform];
   connectRedirectUri(platform, capability);
+  if (platform === 'tiktok') {
+    return formRequest(definition.tokenEndpoint, {
+      client_key: clientId,
+      client_secret: clientSecret,
+      grant_type: 'refresh_token',
+      refresh_token: refreshToken,
+    });
+  }
   if (platform === 'snapchat') {
     // snapchat.md §1.3: Snap's access token lasts 3600 s; the documented refresh is these four form fields.
     return formRequest(definition.tokenEndpoint, {
@@ -275,6 +287,7 @@ export function buildPlatformRefreshRequest(
 export interface ExchangedConnectToken {
   token: string;
   refreshToken: string | null;
+  refreshExpiresAt?: string;
   expiresAt: string | null;
   scopes: string[];
   /** TikTok's open_id, or the Google user's OpenID `sub` from the initial exchange's id_token. */
@@ -312,18 +325,29 @@ function parseTokenResponse(platform: ConnectPlatform, value: unknown, now: numb
   if (!token) throw new ConnectPlatformError('token_exchange_failed');
   const suppliedRefreshToken = typeof body.refresh_token === 'string' && body.refresh_token.trim() ? body.refresh_token : null;
   const refreshToken = suppliedRefreshToken ?? previousRefreshToken;
-  if ((platform === 'x' || platform === 'google_ads') && !refreshToken) throw new ConnectPlatformError('token_exchange_failed');
   const seconds = optionalSeconds(body.expires_in);
+  if (platform === 'tiktok') {
+    const refreshSeconds = optionalSeconds(body.refresh_expires_in);
+    const openId = typeof body.open_id === 'string' ? body.open_id.trim() : '';
+    const scopes = typeof body.scope === 'string' ? body.scope.split(',').map(scope => scope.trim()) : [];
+    if (!suppliedRefreshToken || !openId || !seconds || !refreshSeconds || scopes.length === 0
+      || scopes.some(scope => !/^[a-z][a-z0-9_.]*$/.test(scope))) throw new ConnectPlatformError('token_exchange_failed');
+    const expires = new Date(now + seconds * 1000);
+    const refreshExpiry = new Date(now + refreshSeconds * 1000);
+    if (!Number.isFinite(expires.getTime()) || !Number.isFinite(refreshExpiry.getTime())) throw new ConnectPlatformError('token_exchange_failed');
+    return { token, refreshToken: suppliedRefreshToken, expiresAt: expires.toISOString(),
+      refreshExpiresAt: refreshExpiry.toISOString(), scopes: [...new Set(scopes)], externalId: openId };
+  }
+  if ((platform === 'x' || platform === 'google_ads') && !refreshToken) throw new ConnectPlatformError('token_exchange_failed');
   const expiresAt = seconds === null ? null : new Date(now + seconds * 1000).toISOString();
   const definition = CONNECT_PLATFORM_DEFINITIONS[platform];
   let scopes = [...definition.scopes];
   if (typeof body.scope === 'string' && body.scope.trim()) {
-    scopes = body.scope.split(platform === 'tiktok' ? ',' : ' ').map(scope => scope.trim()).filter(Boolean);
+    scopes = body.scope.split(' ').map(scope => scope.trim()).filter(Boolean);
   }
   const initial = previousRefreshToken === null;
-  const externalId = platform === 'tiktok' && typeof body.open_id === 'string' && body.open_id ? body.open_id
-    : platform === 'google_ads' && initial ? googleSubject(body.id_token) : null;
-  if ((platform === 'tiktok' || (platform === 'google_ads' && initial)) && !externalId) throw new ConnectPlatformError('token_exchange_failed');
+  const externalId = platform === 'google_ads' && initial ? googleSubject(body.id_token) : null;
+  if (platform === 'google_ads' && initial && !externalId) throw new ConnectPlatformError('token_exchange_failed');
   return { token, refreshToken, expiresAt, scopes, externalId };
 }
 

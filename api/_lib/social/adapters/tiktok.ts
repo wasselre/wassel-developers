@@ -95,11 +95,11 @@ function postInfo(post: SocialPost, creator: TikTokCreatorInfo, audited: boolean
   if (!disclosed && (organic || branded)) throw new Error('Turn on commercial-content disclosure before choosing a commercial content type.');
   if (disclosed && !organic && !branded) throw new Error('Choose Your brand or Branded content before publishing commercial content.');
   if (!audited && branded) throw new Error('Branded content cannot be published while TikTok audit approval is pending.');
-  const selected = data.privacy_level;
-  if (selected !== undefined && (typeof selected !== 'string' || !privacyValues.includes(selected as TikTokPrivacy))) throw new Error('Choose one of the creator’s TikTok privacy options.');
-  const privacy = audited ? selected : 'SELF_ONLY';
-  if (!privacy || !creator.privacyLevelOptions.includes(privacy as TikTokPrivacy)) throw new Error('Choose a privacy option returned by TikTok for this creator.');
+  const privacy = data.privacy_level;
+  if (typeof privacy !== 'string' || !creator.privacyLevelOptions.includes(privacy as TikTokPrivacy)) throw new Error('Choose a privacy option returned by TikTok for this creator.');
+  if (!audited && privacy !== 'SELF_ONLY') throw new Error('Choose Only me while TikTok audit approval is pending.');
   if (privacy === 'SELF_ONLY' && branded) throw new Error('Branded content cannot be private. Choose a non-private audience or remove Branded content.');
+  if (privacy === 'FOLLOWER_OF_CREATOR' && branded) throw new Error('Branded content needs an Everyone or Mutual friends audience.');
   const duration = positiveNumber(data.video_duration_seconds, 'Approved video duration', 600);
   if (duration > creator.maxVideoPostDurationSec) throw new Error('This video exceeds the creator’s TikTok duration limit.');
   const cover = data.video_cover_timestamp_ms;

@@ -95,8 +95,8 @@ export function registryOrganicAccount(platform: 'tiktok' | 'snapchat' | 'linked
     const { data, error } = await query.single();
     const row = record(data);
     const expires = row.token_expires_at;
-    // X keeps a refresh token (B13), so an expired access token is renewed below instead of refused.
-    const fresh = platform === 'x' || expires === null || (typeof expires === 'string' && Number.isFinite(Date.parse(expires)) && Date.parse(expires) > Date.now());
+    const renewable = platform === 'x' || platform === 'tiktok';
+    const fresh = renewable || expires === null || (typeof expires === 'string' && Number.isFinite(Date.parse(expires)) && Date.parse(expires) > Date.now());
     if (error || typeof row.id !== 'string' || typeof row.external_id !== 'string' || row.health !== 'connected' || !fresh
       || (pinnedId && row.external_id !== pinnedId)) throw new Error(`The selected ${platform} ${accountKind} needs reconnection.`);
     const requiredScopes = platform === 'tiktok' ? ['video.publish']
@@ -109,15 +109,21 @@ export function registryOrganicAccount(platform: 'tiktok' | 'snapchat' | 'linked
     }
     // The fresh-token step renews before the registry permit, which requires an unexpired token.
     let token: string | null;
-    if (platform === 'x') {
+    if (renewable) {
       try { token = await freshConnectionToken(ctx.db, row.id); }
       catch (error) {
         // N3: a temporary failure is retried; only a refused or missing grant asks for a reconnect.
-        if (error instanceof RefreshConnectionError && error.code === 'unavailable') throw new Error('X could not be reached; this will be retried.');
+        if (error instanceof RefreshConnectionError && error.code === 'unavailable') throw new Error(`${platform === 'x' ? 'X' : 'TikTok'} could not be reached; this will be retried.`);
         throw new Error(`The selected ${platform} ${accountKind} needs reconnection.`);
       }
     } else {
       token = null;
+    }
+    if (platform === 'tiktok') {
+      const grant = await ctx.db.from('app_social_connections').select('scopes').eq('id', row.id).single();
+      if (grant.error || !Array.isArray(grant.data?.scopes) || !grant.data.scopes.includes('video.publish')) {
+        throw new Error('The selected TikTok profile does not grant the required publishing scopes.');
+      }
     }
     if (!await permitsSocialAccount(platform, row.external_id, createSocialConnectionRequest(ctx.db))) throw new Error(`The selected ${platform} ${accountKind} is not registered for publishing.`);
     token ??= await connectionToken(ctx.db, row.id);

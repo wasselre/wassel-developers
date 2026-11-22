@@ -1,5 +1,10 @@
 # LinkedIn: Community Management (organic) and Advertising API specification
 
+The [LinkedIn review package](../../app-review/linkedin.md) supersedes the
+November 11–17 application and readiness notes below. It records the portal check,
+current capability switches, scope gaps, test fixtures and billing prerequisites.
+The request and response examples below remain implementation reference material.
+
 Compiled from official LinkedIn documentation on learn.microsoft.com, read with WebFetch on 2026-11-11.
 Nothing here comes from a live API call, an account or memory. Where the docs do not say something,
 this file says **NOT IN DOCS**. Where a page could not be loaded, it says **PAGE NOT READABLE**.
@@ -15,9 +20,8 @@ reproduced as published and the slip is noted.
 Source: https://learn.microsoft.com/en-us/linkedin/marketing/versioning (read 2026-11-11; page `updated_at` 2026-10-14)
 
 - Base path for versioned Marketing APIs: `https://api.linkedin.com/rest/`
-- **Latest version listed: October 2026, header value `202610`.** The docs version picker lists
-  monikers `li-lms-2025-11` and `li-lms-2026-01` through `li-lms-2026-10`, with `li-lms-2026-10` as the default.
-- Deprecation banner on every Marketing page: Marketing Version 202511 "will be sunset on November 16, 2026."
+- **Wassel's current header is `202610`.** LinkedIn also listed `202611` on 22 November 2026.
+  Check the [active version list](https://learn.microsoft.com/en-us/linkedin/marketing/integrations/migrations) before provider testing.
 - Versions are released monthly and "supported for a minimum of one (1) year."
 - "No unversioned calls": "the latest version is not applied by default."
 - Header format: `Linkedin-Version: YYYYMM`. The docs spell it `Linkedin-Version` (HTTP headers are case-insensitive).
@@ -181,11 +185,12 @@ The **Community Management API product** grants: `r_1st_connections_size`, `r_ba
 It does not grant `r_organization_admin` (Advertising API, Lead Sync), `rw_ads` or `r_ads_reporting`
 (Advertising API only).
 
-Wassel therefore requests exactly these five scopes, in this order: `r_basicprofile`,
-`rw_organization_admin`, `r_organization_social`, `r_organization_social_feed`,
-`w_organization_social`. The basic profile identifies the connecting member; the organization-administration
-scope lists Pages the member administers; the two read scopes confirm the Page's own posts and read their
-comments; and the write scope publishes approved Page posts.
+The current scope definition requests `r_basicprofile`, `rw_organization_admin`, `r_organization_social`,
+`r_organization_social_feed` and `w_organization_social`. The callback does not fetch a member profile or
+discover authorized Pages. A Page connection needs an authorized organization lookup and selection before
+the native publishing route can be demonstrated. Keep only the permissions justified by the working flow.
+The social read scopes support post reconciliation and comments, and the write scope supports approved
+Page posts.
 
 Only while LinkedIn ads is on (`config/linkedin-ads-wassel-pays.json` `campaignsEnabled`, the LinkedIn
 `adsEnabled` platform switch, `APP_LINKEDIN_ENABLED=true` and `APP_LINKEDIN_ADS_CAMPAIGNS_ENABLED=true`), the same
@@ -936,11 +941,11 @@ shows `BILLING_HOLD` while the account waits for the new billing admin's payment
   partners." `APP_LINKEDIN_ADS_WASSEL_ACCESS_TOKEN` lasts 60 days and must be renewed by the owner.
 - Saudi Arabia's `urn:li:geo` id: not on any page read; it comes from the typeahead at campaign creation.
 
-## What Wassel must create and submit to test live
+## Provider requirements for a live test
 
-1. **A LinkedIn Developer app** owned by Wassel's registered legal entity. It needs a business email (verified), legal name, registered address, website and privacy policy. The app name and logo must not use LinkedIn or Microsoft branding.
+1. **A verified LinkedIn Developer app** associated with Wassel’s Page and operated by its registered legal entity. Check any existing app before creating one. It needs a verified work email, legal name, registered address, website, privacy policy and Wassel branding.
 2. **App verification** by a super admin of Wassel's LinkedIn Page.
-3. **Community Management API, Development tier** access request (for organic posts with `w_organization_social` and `r_organization_social`). Later, the **Standard tier** request needs a screencast, reviewer test credentials and the privacy policy.
+3. **Community Management API Development** access for the Page workflow. The **Standard** request needs the working screencast, reviewer test credentials and privacy policy. If an existing Advertising app lacks Community Management, follow LinkedIn’s [same-Page verification and transfer process](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/community-management-overview#frequently-asked-questions).
 4. **Advertising API** access request (for `rw_ads` and `r_ads_reporting`). Standard tier, if Wassel needs more than 5 editable ad accounts or wants to create real accounts through the API, is requested by support ticket.
 5. Registered HTTPS redirect URL(s) for the OAuth callback.
 6. For real delivery and reporting: a real BUSINESS ad account in Campaign Manager (the Development tier cannot create real accounts through the API), with billing set up, and the authenticated member holding a role on it.

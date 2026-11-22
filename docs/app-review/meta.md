@@ -1,150 +1,69 @@
-# Meta: Tech Provider App Review (Facebook Login for Business, Pages, Instagram, Marketing API)
+# Wassel Marketing Meta App Review
 
-Spec: `docs/marketing/platforms/meta.md`. Deletion design: `docs/marketing/providers/meta-data-deletion.md`. Recordings: M-R1 to M-R8 in [recordings.md](../marketing/recordings.md). Rules for TEST, switches and who does what: [README](README.md). Rewritten 16 November 2026.
+**Status on 22 November 2026** · Website and category saved. Business verification complete. The 12-item draft is unsubmitted and the submission control is disabled.
 
-## 1. Where it stands
+[App Review draft](https://developers.facebook.com/apps/2643950019445026/app-review/submissions/?submission_id=2644974062675955&business_id=1035067132794162) · [Testing](https://developers.facebook.com/apps/2643950019445026/test/?business_id=1035067132794162) · [Basic settings](https://developers.facebook.com/apps/2643950019445026/settings/basic/?business_id=1035067132794162) · [Login configuration](https://developers.facebook.com/apps/2643950019445026/business-login/configurations/?business_id=1035067132794162)
 
-| Item | State |
+## App and reviewer access
+
+| Setting | Verified value |
 | --- | --- |
-| Business portfolio وصل العقارية | **Verified** (plan v1, 13 Nov). |
-| Tech Provider | **Yes** (owner, 16 Nov). A Tech Provider is a business with "a legitimate need to access business data owned by other businesses"; without that status, a user with no role on the app cannot grant `ads_management`, `business_management`, `pages_*` or `instagram_*` permissions ([Tech Providers](https://developers.facebook.com/docs/development/release/tech-providers/), read 2026-11-16). |
-| App "Wassel Marketing" | App ID 2643950019445026, Business type, owned by the portfolio. Basic Settings filled (privacy, terms and data-deletion links, domain wassel.re, Business category). **Icon not yet uploaded**: `Coding/Docs/build-plans/v1/assets/wassel-app-icon-1024.png`. |
-| Facebook Login for Business | Redirect `https://connect.wassel.re/callback/meta`. Configuration "Wassel client connect", ID 1761920818632709, system-user token that does not expire (judgment call recorded 15 Nov: scheduled posts need lasting access; disconnect revokes). Its id goes in `APP_META_CONFIG_ID`. |
-| Data deletion callback | `https://connect.wassel.re/data-deletion/meta` registered. Relay answers 503 until `META_DATA_DELETION_ENABLED=true` and `DATA_DELETION_COMPANY_ORIGINS` are set. |
-| Permissions requested | The eleven in `META_REQUIRED_SCOPES` (`api/_lib/connect/discovery/meta.ts`), including `read_insights` for Facebook Page post results. `leads_retrieval` is left out until instant-form leads are built (B11). |
-| App Review | **Not submitted.** Waits for recordings M-R1 to M-R8. |
-| JavaScript SDK for the payment pop-up (B23) | "Login with the JavaScript SDK" and the allowed domain must be on in the app before the pop-up works (status, 15 Nov; spec §9.6). Claude turns them on after the owner's go. |
-| Live mode | After App Review. Meta says to keep the app in Development until review is done ([submission guide](https://developers.facebook.com/docs/resp-plat-initiatives/individual-processes/app-review/submission-guide), read 2026-11-16). |
+| App and portfolio | Wassel Marketing `2643950019445026`, verified portfolio `1035067132794162` (وصل العقارية). The app is unpublished. |
+| Website | `https://test.app.wassel.re/`, category **Business and pages**. The App Review settings step showed 75% after setup and requested the 1024 × 1024 icon. |
+| Public links | Privacy `https://wassel.re/privacy`, terms `https://wassel.re/terms`, data deletion **instructions** `https://wassel.re/data-deletion`. All returned HTTP 200. |
+| Login configuration | **Wassel client connect** `1761920818632709`, General, non-expiring system-user token, Pages, ad accounts and Instagram accounts. The configuration lists ten explicit permissions. It includes `instagram_manage_insights` and omits `read_insights`. The integration uses `https://connect.wassel.re/callback/meta`. |
+| Reviewer instructions | The Web form opens. Saved draft identifies the canonical TEST URL, independent Wassel sign-in and Facebook Login for Business for connecting assets. It needs dedicated, functioning reviewer credentials and verified steps before submission. |
 
-Before activating Meta post results, add `read_insights` to Facebook Login for Business configuration `1761920818632709` and to the app's permissions. Clients then see one additional consent line. While the capability is off, missing `read_insights` or `instagram_manage_insights` is optional and does not degrade connection health; with it on, both insights scopes are required.
+Wassel sign-in precedes Meta consent. In English, open **Marketing → Ads → Connections** at `/m/connections`. On the Meta card, choose **Connect**, follow Facebook Login for Business, select the designated review assets and return to Wassel. Select the ad account, Facebook Page and Instagram account in the Meta picker. Reopen the page and verify the selection. This route and the signed TEST callback must be tested with the designated Meta identity before these instructions are final.
 
-## 2. What Meta asks for at submission
+The app's Meta Test Users table is empty and offers **Create test users**. Verify that a Meta-generated user can access the necessary business assets or designate an authorized existing app-role operator. The reviewer access field accepts an app URL, navigation instructions, whether Facebook Login is integrated and any test credentials or access codes. It asks that codes remain usable for one year after submission. It also asks about download payments and geographic restrictions. Wassel is browser-based. Verify access from a clean browser before answering about restrictions. Put the external-only TEST login in the designated Meta field after authorization. Internal one-time reviewer sessions are for Wassel's independent checks. Keep provider secrets, internal magic links, session cookies and customer data out of Meta's form and the recordings. [Meta verification guidance](https://developers.facebook.com/docs/resp-plat-initiatives/appreview/tutorial/rejection-guide/)
 
-From the [submission guide](https://developers.facebook.com/docs/resp-plat-initiatives/individual-processes/app-review/submission-guide) (read 2026-11-16):
-- **A usage description and a screen recording for each permission.** "Do not copy and paste" descriptions between permissions. A permission without a recording is rejected.
-- **At least one successful API call per permission within 30 days** before the "Request advanced access" button opens; the call can take up to 2 days to show. So every recording session is also the API-call evidence.
-- Recordings: 1080p or better, screen width 1440 or less, app window only, mouse rather than keyboard, larger cursor, **English UI when possible**, captions where needed, **no audio** ("our reviewers will not listen to it").
-- Reviewer instructions in App Verification. Reviewers use their own test accounts; do not give a personal login.
-- 1024 × 1024 icon, privacy policy URL, app purpose, category and primary contact email (r.abanumay@wassel.re).
-- **Data Handling Questions** if prompted (section 5).
-- Accept the Platform Onboarding Terms (the owner accepts when Claude asks).
-- Decision "within a week".
+## Draft permission descriptions and recording checklist
 
-Also from the spec (§2, read 2026-11-11 from [permissions](https://developers.facebook.com/docs/permissions) and [access levels](https://developers.facebook.com/docs/graph-api/overview/access-levels)): Facebook Login for Business needs **Advanced Access to `public_profile`** before going Live. Request it in the same submission.
+Use the following descriptions as draft copy. Verify actual calls and the complete user flow on TEST before certifying them. The Allowed usage page has 11 permission rows plus one feature row. Descriptions are saved for all 11 rows that accept copy. The required acknowledgements, videos and API calls are pending.
 
-Record in English (Wassel's language switch). Arabic screens may follow in a second cut with captions, but the English cut is the one to upload.
-
-## 3. Permissions: use-case text and the recording for each
-
-Each line is the text to paste in that permission's description box. Every one is different, as Meta asks.
-
-| Permission | Use-case text (draft) | Recording |
-| --- | --- | --- |
-| `public_profile` | "When a client's marketing manager signs in with Facebook Login for Business, Wassel records the connecting person's Facebook user ID, so it can name who connected the account and delete their data when Meta sends a deletion request." | M-R1 |
-| `pages_show_list` | "After signing in, the manager sees the Facebook Pages their business manages and chooses the one Page Wassel posts to and runs ads under. Without the list they cannot choose a Page." | M-R1 |
-| `pages_read_engagement` | "Wassel reads the chosen Page's name and its linked Instagram professional account, so the manager can confirm which Page and Instagram account are connected. Wassel does not read Page followers or comments." | M-R1 |
-| `business_management` | "Wassel lists the business portfolios the manager allowed and the ad accounts in them, with each account's status, currency and whether a payment method exists, so the manager picks the ad account their campaigns run on. The account stays the client's." | M-R1, M-R5 |
-| `instagram_basic` | "Wassel reads the linked Instagram professional account's ID and username, so the manager can choose it as the account Wassel posts to and the identity their ads appear under." | M-R1 |
-| `instagram_content_publish` | "A manager schedules an approved photo, carousel or Reel in Wassel; at the chosen time Wassel publishes it to the client's own Instagram professional account and shows the live link." | M-R2 |
-| `pages_manage_posts` | "A manager schedules an approved post in Wassel; at the chosen time Wassel publishes it to the client's own Facebook Page and shows the live link." | M-R3 |
-| `instagram_manage_insights` | "After Wassel publishes an approved Instagram photo, carousel, Reel or Story through the client's connected account, a marketing manager presses Update numbers to see that media's own views, reach and interactions in Wassel, with the read time and an honest delayed-data or error state." | M-R4 |
-| `read_insights` | "For a post Wassel published to the client's Facebook Page, a marketing manager presses Update numbers to read that post's media views, unique viewers, reactions and clicks. Wassel uses the Page token from someone who can analyse the Page and shows the numbers only in that client's workspace." | M-R4 |
-| `pages_manage_ads` | "Wassel creates ads that run under the client's chosen Page and Instagram account, including ads that open a WhatsApp chat, from creative the client approved. Every ad is created paused." | M-R5 |
-| `ads_management` | "Wassel creates the campaign, ad sets and ads in the client's own ad account, all paused. A person with permission turns a campaign on, pauses it, renames it or changes its lifetime budget. Wassel never turns an ad on by itself." | M-R5, M-R6 |
-| `ads_read` | "Wassel reads spend, impressions, clicks and results for the client's campaigns and shows them on the campaign list, and reads the ad account's spend, spending limit and payment state for the client's account overview." | M-R7 |
-
-**Reviewer instructions (draft for App Verification):**
-> Wassel is web software for real-estate developers in Saudi Arabia. Open https://wd-test-wassel1.vercel.app and sign in with the reviewer login given in this form. Switch the language to English (top bar). Go to Ads → Connections (/m/connections) and click Connect on the Meta card; sign in with your test Facebook user and choose a business portfolio, ad account, Page and Instagram account. Back in Wassel, choose the ad account and the Page under "Your Meta campaigns". Social → Publishing (/m/publishing) schedules a post; Ads → Campaigns (/m/campaigns) creates paused campaigns; Ads → Spend (/m/spend) shows the account overview. Nothing is turned on or spent without a person's click.
-
-The reviewer login is a TEST person (README). Whether Meta reviewers can complete Facebook Login for Business with their own test users against a Wassel test portfolio is NOT VERIFIED; the submission guide only says reviewers use their own test accounts.
-
-## 4. Data-use answers per permission
-
-Meta's form asks how each permission's data is used; the Data Use Checkup repeats it yearly ([data handling questions](https://developers.facebook.com/docs/development/release/data-handling-questions), read 2026-11-16). These answers match the live [privacy policy](https://wassel.re/privacy) (sections 4 and 9) and the code.
-
-Common to all twelve (`public_profile` and the eleven in `META_REQUIRED_SCOPES`):
-- **Where it is stored:** only in the client company's own Supabase project (Mumbai, `ap-south-1`). Companies never share a database (AGENTS.md rule 3). Access tokens are in that project's Vault, never sent to the browser.
-- **Who sees it:** people at the client company whose Marketing role allows it. Wassel staff see it only when the client asks for support. NOT VERIFIED: the owner confirms this support-access wording.
-- **Retention:** «فصل الحساب» / "Disconnect" deletes the access token at once and keeps a revoked account row for history (shown under «فُصلت سابقاً» / "Disconnected earlier"). Migration `20261112302100` adds a daily purge of revoked client-owned rows within 30 days of disconnect, with their revoked client-owned children; if a campaign on that account still holds wallet money, deletion happens the night after the hold closes. Live and Wassel-managed children stay untouched. Meta holds wait only for campaigns linked to that ad account, and Google holds only for the selected customer or its login, with per-platform waiting when no campaign/account link exists. Spend and billing records are kept as accounting records.
-- **Deletion, four ways:**
-  1. **30 days after disconnect (automatic retention):** the nightly `app-connection-purge` job deletes eligible rows through the same Vault-and-registry erase helper as in-app erase. It runs at 22:20 UTC with a 29-day `revoked_at` threshold so deletion lands within 30 days; an open linked wallet hold delays it until the night after the hold closes. Live on TEST since 16 November 2026 (release `connector-2026-11-16T20:14:14.037Z-2325be126965`; pg_cron `app-connection-purge` at `20 22 * * *` UTC, 29 days); production companies pending their release. Before giving Meta the 30-day answer, confirm the first nightly run (an `app_platform_data_deletions` row with source `retention_purge`, or the job's `cron.job_run_details` entry).
-  2. **In-app erase (B12):** on `/m/connections`, «حذف البيانات المحفوظة» / "Delete stored data" deletes the token and the account record at once, with the accounts under it. It needs `marketing.connections_erase`.
-  3. **Meta's callback:** when a person removes the app, Meta posts to `https://connect.wassel.re/data-deletion/meta`; the relay finds every company holding that person's data, deletes it, and returns a status link.
-  4. **By email:** https://wassel.re/data-deletion, info@wassel.re.
-- **Not done with any of it:** no selling, no sharing with other clients, no ad targeting outside the client's own campaigns, no AI model training. NOT VERIFIED: the owner confirms "no AI training" (the privacy policy says it for Google data only).
-
-| Permission | What data | Why | How it is used |
+| Request | Description | What to demonstrate | Console test requirement |
 | --- | --- | --- | --- |
-| `public_profile` | The connecting person's Facebook user ID (`GET /me?fields=id`). | To show who connected, and to match Meta deletion requests to stored rows. | Stored with the connection row; used only for "connected by" and deletion. |
-| `pages_show_list` | IDs and names of Pages the person manages, and each Page's token (`me/accounts`). | So the client chooses one Page. | Listed on `/m/connections`; the chosen Page's token is kept in Vault. |
-| `pages_read_engagement` | The chosen Page's identity and linked Instagram account ID. | To read and pair the Page with its Instagram account. | The Page and linked account are shown in the picker. No Page followers, comments or aggregate Page-post insights are read with this permission; `read_insights` supplies those post metrics. |
-| `business_management` | Business portfolio ID and name; ad account ID, name, status, currency and whether a payment method exists (`id,account_id,name,account_status,currency,funding_source`). | So the client chooses its ad account, and Wassel can warn when ads cannot run. | Shown in the picker; the chosen account is stored as client-owned. |
-| `instagram_basic` | The Instagram professional account's ID and username. | To show and choose the posting account. | Shown on `/m/connections` and the publishing screen. |
-| `instagram_content_publish` | The created media ID, permalink and status of Wassel's own posts. | To publish the approved post and confirm it went out. | Stored on the publication row; the link is shown to the client. |
-| `pages_manage_posts` | The created post ID and permalink of Wassel's own Page posts. | Same, for the Facebook Page. | Same. |
-| `instagram_manage_insights` | Aggregate `views`, `reach`, `likes`, `comments`, `saved`, `shares` and `total_interactions` for Wassel's own IG media, with the Story subset documented in the platform spec. | To show the client how its published media performed. | New snapshots on `/m/social/results`, with source/read time; empty and failed reads remain distinct and no individual profile is read. |
-| `read_insights` | Aggregate `post_media_view`, `post_total_media_view_unique`, `post_reactions_by_type_total` and `post_clicks` for Wassel's own Page posts. | To show the Page post's views, unique viewers, reactions and clicks. | New snapshots on `/m/social/results`; Facebook engagement remains unknown rather than being inferred. |
-| `pages_manage_ads` | IDs of ads and creatives Wassel creates under the Page. | To create ads under the client's Page identity. | Stored per campaign so Wassel can pause or report on them. |
-| `ads_management` | IDs, names, status and budgets of the campaigns, ad sets and ads Wassel creates; the ad account's spending limit. | To create paused campaigns and change status or lifetime budget on a person's click. | Stored per campaign; shown on `/m/campaigns`. |
-| `ads_read` | Spend, impressions, clicks, results per campaign; the account's currency, amount spent, spending limit, balance due, status and payment-method type (B23 overview). | To show results and the account overview. | Shown on `/m/campaigns` and `/m/spend`. No Wassel fee is charged on Meta spend (owner, 16 Nov). |
+| `pages_manage_posts` | A marketing manager prepares a Facebook Page post in Wassel, obtains approval, selects a connected Page and schedules the post. Wassel creates the approved post on that Page and shows the provider status and post link when available. | Approved text or photo → scheduled → published through Wassel's Meta app → matching Page post. | One call. Depends on `pages_show_list` and `pages_read_engagement`. |
+| `pages_show_list` | After Meta authorization, Wassel lists the Facebook Pages the person can manage so the manager can select the appropriate Page for publishing and ads. The saved selection keeps future work attached to the intended Page. | Meta consent → Wassel picker shows eligible Pages → save and reopen. | No required call counter. Screencast required. |
+| `pages_manage_ads` | When a marketing manager sends an approved ad creative to Meta, Wassel uses the selected Page as the ad identity. The manager can confirm which Page the ad represents while reviewing the paused draft. | Create with the chosen Page identity; verify the resulting paused ad at Meta. | One call. Depends on `pages_show_list`. |
+| `instagram_content_publish` | The manager schedules an approved photo for the connected Instagram professional account. Wassel creates and publishes that media through Meta and displays the resulting status and permalink, so the manager can confirm it reached the intended account. | Approved photo → scheduled → native API publication → matching Instagram permalink. | One call. Depends on `instagram_basic`. |
+| `business_management` | Wassel reads the business portfolios the person authorized and their owned or shared ad accounts. It shows the account name, status, currency and payment-method availability so the client can select its own account for campaigns. | Business and ad-account choice, including saved account after reopening. | One call. |
+| `ads_read` | A marketing manager updates campaign numbers in Wassel. Wassel reads campaigns, ads and aggregate performance for the selected client-owned ad account to show spend, impressions, clicks and available results in that workspace. | Update numbers, show source and read time, and reconcile with the designated provider account. | One call. |
+| `pages_read_engagement` | Wassel reads the connected Page identity and the Instagram professional account linked to that Page. The manager uses that relationship to confirm the correct destinations before using the integration. | Show the authorized Page and its linked Instagram account in Wassel. | One call. Depends on `pages_show_list`. |
+| `public_profile` | Facebook Login for Business is used for connecting assets after Wassel sign-in. Wassel attempts to match a Meta ID from `/me` to the connection for data deletion handling. | Include the consent step in the other clips. Confirm separately that the returned ID works for the intended deletion match if asserting this use. | Allowed-usage acknowledgement only. The form asks for neither text nor a separate clip. |
+| `instagram_manage_insights` | The manager opens Post results and updates the aggregate performance of a recent Instagram post published by Wassel. The workspace shows the reported metrics and when they were read. | A native Wassel publication → Update numbers → actual provider snapshot. An empty or delayed result has a distinct state. | One call. Depends on `instagram_basic`. |
+| `ads_management` | A manager turns an approved ad draft into a campaign, ad set and ads in the client's selected Meta ad account. Wassel creates all objects paused so the manager can review the saved provider drafts before deciding whether to activate them. | Paused creation and provider-confirmed status. Add an independently authorized non-spending management action only after verifying its prerequisites. | One call. Depends on `pages_read_engagement`. |
+| `instagram_basic` | Wassel reads the ID of the professional Instagram account linked to the authorized Page. The manager can identify and select that account for the workspace's Instagram activity. | Linked account shown and selected in Wassel. Document the UI's actual account label. | One call. |
+| **Marketing API Access Tier** | Wassel uses the Marketing API for authorized campaign management and reporting on client-owned ad accounts. Higher throughput can support routine campaign reads and updates as account usage grows. | Current feature form asks for a description, test evidence and allowed-usage agreement. | **0/500 observed.** The modal requires at least 500 calls with an error rate below 15%. |
 
-## 5. Data Handling Questions (draft answers)
+### Scope decisions
 
-The questions, from Meta's [question preview](https://developers.facebook.com/docs/resp-plat-initiatives/individual-processes/data-handling-questions/questions-preview) (read 2026-11-16):
+- Keep the Access Tier feature pending a release decision. Meta documents it as an increase to the default Marketing API rate limits. It is distinct from Advanced Access to individual permissions. For a limited first release, verify that the current app can request the necessary ads permissions at the default tier, then defer the higher-tier feature if Meta allows that submission. If higher throughput is required now, use documented, representative traffic from authorized TEST workflows and meet Meta's actual dashboard gate. [Meta rate limits](https://developers.facebook.com/docs/graph-api/overview/rate-limiting/)
+- `read_insights` is missing from both the draft and the consent configuration. Source requests Facebook post metrics at `/{post-id}/insights` using a Page token. This is a real dependency for native Facebook Post results. Add the permission to the appropriate Page use case and consent configuration only when the native TEST flow is ready and the required consent change is authorized. Verify the Page role allows **ANALYZE**, that the provider grants the permission, and that a Wassel-published post returns actual metrics. If the first release excludes Facebook post insights, leave that permission and its recording out of that request. [Meta Page Insights](https://developers.facebook.com/docs/graph-api/reference/insights/)
+- Keep the request to Facebook Pages, Instagram publishing and analytics, and ads. Current evidence supports neither lead retrieval nor separate Messaging permissions. The payment overview, client fee and payment pop-up are outside this permission evidence.
+- Capture the complete Wassel sign-in, the Meta consent and one specific feature per required recording. Use English UI and caption steps that need explanation. A private browser can record at 1440 × 1080 and export a silent MP4. Review each clip for credentials, tokens, personal details and files before upload. Log the scope, TEST revision, fixture name, UTC time, sanitized endpoint and observed provider result. All three Testing use cases showed **Testing not started**. The dashboard says successful test calls can take up to 24 hours to appear and test calls are valid for 30 days. [Meta screen recordings](https://developers.facebook.com/docs/app-review/submission-guide/screen-recordings/)
 
-| # | Question | Draft answer |
-| --- | --- | --- |
-| 1 | Do data processors or service providers have access to Platform Data? | Yes. |
-| 2 | Their service categories | IT solutions and services (cloud storage and processing): Supabase (database), Vercel (hosting and the connect relay). |
-| 3 | Countries where they process it | India (Supabase `ap-south-1`, Vercel `bom1`, AGENTS.md). The relay project `wassel-connect`'s region is NOT VERIFIED; check it in Vercel. |
-| 4 | Responsible entity and its country | The legal entity on the privacy policy, Saudi Arabia. **Owner confirms** the exact legal name matches the portfolio. |
-| 5 | National security requests in the past 12 months | Owner answers (a legal statement). Expected "No"; NOT VERIFIED. |
-| 6 | Policies for requests from public authorities | Owner chooses. Meta's options: legality review, a process to challenge unlawful requests, data minimisation, documenting requests. None is written in Wassel's policy today; NOT VERIFIED. |
+## Data handling draft
 
-## 6. Screencast plan per permission
+| Form field | Evidence and draft answer |
+| --- | --- |
+| Processors | **Yes.** Supabase for project database and Vault. Vercel for app and Connect relay processing. The form requests a named entry, service category and every processing country, including remote access. Verify contractual/support locations and exact entity names before attesting. Assess Bundle separately if the submitted workflow actually sends these permissions' Platform Data to it. |
+| Processing locations | Supabase TEST database and pinned TEST app functions use Mumbai, India. The Connect relay executes on unpinned Vercel Edge. Deployment metadata lists `iad1` and a live probe reached `bom1`. Obtain the complete list or constrain the processing architecture through a separately reviewed change before completing this field. [Vercel Edge region behavior](https://vercel.com/docs/functions/runtimes/edge) |
+| Responsible entity and country | Public policy identifies **شركة وصل الأصل العقارية**, Saudi Arabia. Confirm the entity responsible for this app's Platform Data and its exact registered name with the owner before entering it. |
+| National-security requests | Ask the owner or designated legal representative to confirm the answer for the previous 12 months. The form provides user-count buckets if disclosure occurred. |
+| Public-authority request policies | Confirm which of legality review, challenging unlawful requests, minimum disclosure and documentation are actually in place. The form also offers none and legally prohibited from answering. |
 
-One upload per permission, as Meta asks. Record each scenario once (M-R1 to M-R8 in [recordings.md](../marketing/recordings.md)), then cut a copy for each permission that starts at the sign-in and shows that permission's use. Whether one file may be uploaded under several permissions is NOT VERIFIED; cutting per permission avoids the question.
+**Retention copy.** When a client-owned connection is disconnected in Wassel, its stored access token is deleted and the connection is marked revoked. The nightly retention job removes eligible revoked connection records, linked identities and leftover token or destination references by day 30. Each revoked connection has its own cutoff. Open accounting holds do not delay automatic retention cleanup. Financial and billing records needed for settlement are retained. See the [deletion design](../marketing/providers/meta-data-deletion.md) for the separate permissioned erase and signed callback behavior. The configured public deletion instructions give a support request route. TEST's app deletion route and the relay callback returned 503, so those routes are unavailable in the current configuration.
 
-| Upload for | Cut from | Must show |
-| --- | --- | --- |
-| `public_profile` | M-R1 | The Facebook Login for Business dialog, then "Connected by" on the card. |
-| `pages_show_list` | M-R1 | The Page list in the dialog and the Page list in Wassel's picker. |
-| `pages_read_engagement` | M-R1 | The chosen Page with its linked Instagram account in the picker. |
-| `business_management` | M-R1 | The portfolio and ad account lists, then «استخدم هذا الحساب لحملاتك» / "Use this account for campaigns". |
-| `instagram_basic` | M-R1 | The Instagram account name in the picker and on the publishing screen. |
-| `instagram_content_publish` | M-R2 | Schedule → «منشور» / "Published" → the live post on Instagram. |
-| `pages_manage_posts` | M-R3 | Schedule → published → the live post on the Page. |
-| `instagram_manage_insights` | M-R4 | Update numbers on an Instagram post, the metrics, source and as-of time. |
-| `read_insights` | M-R4 | Update numbers on a Facebook Page post, including views, unique viewers, reactions and clicks. |
-| `pages_manage_ads` | M-R5 | The paused ad in Ads Manager, under the client's Page. |
-| `ads_management` | M-R5, M-R6 | Paused creation, then turn on, pause and budget change. |
-| `ads_read` | M-R7 | "Update numbers" and the account overview on `/m/spend`. |
+**Measured retention.** Migration `20261118062732` is applied on TEST. The nightly job is active at 22:20 UTC and recent runs succeeded. No run has recorded a completed retention purge on TEST. The applied function and isolated regression cover eligible connection cleanup with open holds. [Data handling question preview](https://developers.facebook.com/docs/resp-plat-initiatives/individual-processes/data-handling-questions/questions-preview)
 
-M-R8 (disconnect, erase, deletion callback) is not tied to a permission. Keep it for the Data Use Checkup and any question about deletion.
+## TEST acceptance and submission
 
-## 7. Gaps to close before submitting
+Baseline source and both tested app/Connect deployments were `9b28d859bce2cf321fffae508598a9eaa367c3a3`. TEST is bound to Supabase `rcuynkyurmclemfbccvj` and Vercel `wd-test`, scope `wassel1`. Connect is enabled. An authenticated Marketing Manager TEST request to `/api/connect/start` returned HTTP 200 and generated the expected Facebook app ID, login configuration ID and redirect URI. The request stopped before Meta consent and the internal reviewer session was revoked. A live read-only inventory found zero direct Meta connections, identity choices, campaign objects and Meta publications.
 
-1. **Insights still need live evidence.** B10 implements the insights edge for both `instagram_manage_insights` and `read_insights`, with the separate `metaPostResultsEnabled` and `APP_META_POST_RESULTS_ENABLED` gates off by default. Synthetic tests are not live API proof. Before activating on TEST, add `read_insights` to Facebook Login for Business configuration `1761920818632709` and to the app's permissions; clients then see one additional consent line. Then activate on TEST, confirm both insights scopes on the connection, record M-R4 for Instagram and Facebook, and check that each permission has a successful API call in the last 30 days before submitting.
-2. **Closed by migration `20261112302100`, live on TEST (release `connector-2026-11-16T20:14:14.037Z-2325be126965`, 16 November 2026); production companies pending.** The migration adds the daily `app-connection-purge` job and its PGlite coverage, so eligible client-owned rows are deleted within 30 days of disconnect instead of remaining until manual erase or a Meta deletion request; if a campaign on that account still holds wallet money, deletion happens the night after the hold closes. The job is scheduled on TEST (`20 22 * * *` UTC, 29-day threshold). Before giving Meta the 30-day answer, confirm the first nightly run (an `app_platform_data_deletions` row with source `retention_purge`, or the job's `cron.job_run_details` entry).
-3. **Access Verification: needed or not?** Meta's Access Verification page says it is "no longer required", while the Tech Providers page still describes it as the way a business is approved as a Tech Provider ([access verification](https://developers.facebook.com/docs/development/release/access-verification), [Tech Providers](https://developers.facebook.com/docs/development/release/tech-providers/); `platform-applications.md` §4.1 item 4 and question M5). The owner reports Tech Provider status on 16 Nov; Claude checks in the App Dashboard whether an Access Verification step is still shown as open before submitting. NOT VERIFIED.
-4. **TEST has no approved organic post and no synced Meta campaign** (status, 13 Nov). M-R2, M-R3, M-R5 and M-R6 need sample data on a reviewer sample project first.
-5. **Publishing needs the cron** (`/api/cron/instagram`) and the publishing switches (README, "Posting routes").
-6. **`ads_read` with a client-owned account.** The insights import checks the deployment's own Meta ad account (`metaInsightsPathEnabled` needs `binding.adAccountId`). Whether "Update numbers" reads the account chosen in the picker is NOT VERIFIED; check before recording M-R7.
-7. **The payment pop-up** needs the JavaScript SDK setting in the Meta app. Whether `FB.ui({ method: 'ads_payment' })` works for Saudi accounts in SAR is NOT VERIFIED (spec §9; plan question M10).
-8. **Icon** not uploaded.
-
-## 8. What the app does not do (for reviewers' questions)
-
-- It never shows or sends a token to the browser.
-- It creates campaigns, ad sets and ads paused and never turns one on by itself. Generic Graph writes are off (`writesEnabled: false`); only pause, resume, rename and lifetime budget, one object at a time.
-- It does not pay Meta and charges no fee on Meta spend; Meta bills the client's own payment method.
-- It does not check licences or approve ads; each client answers for its own (terms, section 5).
-- It does not read Page followers, Messenger conversations, comments or lead data.
-- It does not create business portfolios or ad accounts.
-
-## 9. After approval
-
-- Switch the app to **Live**.
-- **Marketing API Full Access**: at least 500 Marketing API calls in 15 days with under 15% errors, then App Review (spec §2).
-- Second submission: `leads_retrieval` and `pages_manage_metadata` once instant-form leads (B11) are built.
-- Data Use Checkup once a year ([data use checkup](https://developers.facebook.com/docs/development/maintaining-data-access/data-use-checkup), cited in `platform-applications.md` §4.1).
+1. Establish the dedicated external Wassel TEST login and a Meta-approved test user or existing authorized app-role operator. Select a Wassel-owned test Page linked to an Instagram professional test account and a test ad account. Show the available assets before granting scopes. Reproduce login and consent in a clean session. Confirm the OAuth request's public app/config IDs match the dashboard.
+2. Coordinate TEST-only publishing changes with the shared publishing owner. Native Meta publishing and results are disabled. Publishing needs `metaOrganicEnabled` and `APP_META_ORGANIC_ENABLED`, the shared `automaticPublishingEnabled` gate, `APP_INSTAGRAM_ENABLED`, authorized cron execution and the applicable provider adapter. Native Post results additionally needs `metaPostResultsEnabled` and `APP_META_POST_RESULTS_ENABLED`. Changes to shared config and scheduling require coordination. Produce a repeatable approved sample of each requested format using the native adapter. Obtain permission for actual posts to the designated test accounts before exercising the publish actions.
+3. Establish the company-side Meta binding and reviewed paused-ad workflow. `META_APP_ID` and `META_APP_SECRET` are absent on the TEST company target; the separate Connect OAuth variable names are present. The paused write path requires `APP_META_DRAFTS_ENABLED` and `APP_META_WORKFLOW_ENABLED`. Leave spending and client fees off. For reporting, the TEST insights API (`APP_META_INSIGHTS_ENABLED`) and database state (`app_private.meta_insights_state.enabled`) are off, and imports are empty. Gate the reviewed manual read path, select the account in the picker, and verify the returned account and numbers. Coordinate any deployable change, TEST activation or credentials through the owning project and independent review.
+4. Retest the full path across Page and Instagram publishing and results, paused ad creation and account-scoped read. Verify a denied user cannot manage the connection or trigger a write. Reopen the normal screens to verify persisted provider results. Keep recordings and sanitized call evidence in the project private evidence location. A source test, local preview or a Bundle publication represents a separate evidence class.
+5. Add the existing public Wassel icon, finalize reviewer access and upload the verified clips to the requested entries. Resolve the Access Tier gate and all per-scope tests. Obtain the legal answers and have the owner approve applicable terms or attestations and final submission. Verify the actual submission receipt or status and record Meta's follow-up requirements.

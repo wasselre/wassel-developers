@@ -17,14 +17,15 @@ export const CONNECTION_STATUS_LABELS = {
 } as const;
 
 /**
- * B13: X and Google rows keep a refresh token and the server renews the access token before each use
+ * X and Google rows keep a refresh token and the server renews the access token before each use
  * (api/_lib/connect/freshToken.ts). A past expiry there is not a reason to reconnect: while the row is
  * `connected` it is usable, and a refused renewal turns the row's health to `needs_reconnect` itself.
  */
 export const REFRESHABLE_PLATFORMS: readonly Platform[] = ['x', 'google_ads'];
 
 function expired(connection: Connection, now: Date): boolean {
-  if (!connection.token_expires_at || REFRESHABLE_PLATFORMS.includes(connection.platform)) return false;
+  const renewableTikTokProfile = connection.platform === 'tiktok' && connection.account_kind === 'profile' && connection.mode === 'client_owned';
+  if (!connection.token_expires_at || REFRESHABLE_PLATFORMS.includes(connection.platform) || renewableTikTokProfile) return false;
   const expires = Date.parse(connection.token_expires_at);
   return !Number.isFinite(expires) || expires <= now.getTime();
 }

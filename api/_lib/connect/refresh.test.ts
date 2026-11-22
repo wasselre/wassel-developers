@@ -13,7 +13,7 @@ const capability: SocialConnectCapability = {
   connectEnabled: true,
   relayOrigin: 'https://connect.wassel.re',
   platforms: {
-    meta: { enabled: false }, tiktok: { enabled: false }, snapchat: { enabled: false },
+    meta: { enabled: false }, tiktok: { enabled: true }, snapchat: { enabled: false },
     google_ads: { enabled: true }, linkedin: { enabled: false }, x: { enabled: true },
   },
 };
@@ -23,11 +23,14 @@ const env = {
   APP_GOOGLE_ADS_CLIENT_SECRET: 'google-secret',
   APP_X_CLIENT_ID: 'x-id',
   APP_X_CLIENT_SECRET: 'x-secret',
+  APP_TIKTOK_CLIENT_ID: 'tik-test-key',
+  APP_TIKTOK_CLIENT_SECRET: 'tik-test-secret',
 };
 const now = 1_800_000_000_000;
 const PAST = '2020-01-01T00:00:00.000Z';
 const LEASE = '00000000-0000-4000-8000-00000000aaaa';
 const X_ID = '00000000-0000-4000-8000-000000000001';
+const TIKTOK_ID = '00000000-0000-4000-8000-000000000002';
 const bundle = (access: string, refresh: string) => JSON.stringify({ v: 1, access_token: access, refresh_token: refresh });
 const noSleep = async () => undefined;
 
@@ -60,6 +63,7 @@ function registry(rows: Rows, stored: Record<string, string>, options: { failSto
       if (lease[id] !== args.p_lease) return { data: null, error: { message: 'refresh_lease_lost' } };
       stored[id] = args.p_token as string;
       row!.token_expires_at = args.p_expires_at;
+      if (Array.isArray(args.p_scopes) && args.p_scopes.length) row!.scopes = args.p_scopes;
       lease[id] = null;
       return { data: null, error: null };
     }
@@ -105,6 +109,14 @@ const xRow = (expires: string | null) => ({
   id: X_ID, platform: 'x', account_kind: 'profile', external_id: '2244994945', health: 'connected', mode: 'client_owned',
   token_expires_at: expires, scopes: ['tweet.read', 'tweet.write', 'users.read', 'media.write', 'offline.access'], parent_external_id: null,
 });
+const tiktokRow = (expires: string) => ({
+  id: TIKTOK_ID, platform: 'tiktok', account_kind: 'profile', external_id: 'creator-1',
+  health: 'connected', mode: 'client_owned', token_expires_at: expires, scopes: ['user.info.basic', 'video.publish'],
+});
+const tiktokRenewed = (scope = 'user.info.basic,video.publish', open_id = 'creator-1') =>
+  vi.fn(async (_input?: RequestInfo | URL, _init?: RequestInit) => Response.json({
+    access_token: 'tt-new', refresh_token: 'tt-rotated', expires_in: 7200, refresh_expires_in: 600, scope, open_id,
+  }));
 const googleRows = (expires: string | null): Rows => ({
   'login-row': { id: 'login-row', platform: 'google_ads', account_kind: 'login', external_id: '110169484474386276334', health: 'connected', mode: 'client_owned', token_expires_at: expires, parent_external_id: null },
   'customer-row': { id: 'customer-row', platform: 'google_ads', account_kind: 'customer', external_id: '1234567890', health: 'connected', mode: 'client_owned', token_expires_at: null, parent_external_id: '110169484474386276334' },
@@ -218,7 +230,7 @@ describe('adapters take the fresh-token step (B13 finding 1)', () => {
     created_at: PAST, updated_at: PAST, ...row,
   } as unknown as Connection);
 
-  async function switchedOn<T>(platform: 'x' | 'google_ads', run: () => Promise<T>): Promise<T> {
+  async function switchedOn<T>(platform: 'x' | 'google_ads' | 'tiktok', run: () => Promise<T>): Promise<T> {
     const originalCapability = structuredClone(socialConnectCapability);
     for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
     socialConnectCapability.connectEnabled = true;
@@ -229,6 +241,40 @@ describe('adapters take the fresh-token step (B13 finding 1)', () => {
       vi.restoreAllMocks();
     }
   }
+
+  it('renews the expired TikTok grant with the documented form and stores the returned rotation and expiry', async () => {
+    const reg = registry({ [TIKTOK_ID]: tiktokRow(PAST) }, { [TIKTOK_ID]: bundle('tt-old', 'tt-prior') });
+    const fetch = tiktokRenewed();
+    await expect(refreshPlatformConnection(reg.client, TIKTOK_ID, { fetch, env, capability, now }))
+      .resolves.toEqual({ token: 'tt-new', refreshed: true, expiresAt: new Date(now + 7_200_000).toISOString() });
+    expect(fetch.mock.calls[0]?.[0]).toBe('https://open.tiktokapis.com/v2/oauth/token/');
+    expect(Object.fromEntries(new URLSearchParams(fetch.mock.calls[0]?.[1]?.body as string))).toEqual({
+      client_key: 'tik-test-key', client_secret: 'tik-test-secret', grant_type: 'refresh_token', refresh_token: 'tt-prior',
+    });
+    expect(JSON.parse(reg.stored[TIKTOK_ID]!)).toEqual({
+      v: 1, access_token: 'tt-new', refresh_token: 'tt-rotated', refresh_expires_at: new Date(now + 600_000).toISOString(),
+    });
+  });
+
+  it('preserves a narrowed TikTok grant but refuses it for publishing', async () => {
+    const reg = registry({ [TIKTOK_ID]: tiktokRow(PAST) }, { [TIKTOK_ID]: bundle('tt-old', 'tt-prior') });
+    await switchedOn('tiktok', async () => {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(tiktokRenewed('user.info.basic'));
+      await expect(registryOrganicAccount('tiktok')({ db: reg.client, destination: { connection_id: TIKTOK_ID } } as never))
+        .rejects.toThrow(/required publishing scopes/);
+    });
+    expect(reg.rows[TIKTOK_ID]?.scopes).toEqual(['user.info.basic']);
+    expect(JSON.parse(reg.stored[TIKTOK_ID]!).refresh_token).toBe('tt-rotated');
+  });
+
+  it('rejects a renewed token for a different TikTok profile before replacing the stored secret', async () => {
+    const prior = bundle('tt-old', 'tt-prior');
+    const reg = registry({ [TIKTOK_ID]: tiktokRow(PAST) }, { [TIKTOK_ID]: prior });
+    await expect(refreshPlatformConnection(reg.client, TIKTOK_ID, { fetch: tiktokRenewed(undefined, 'unexpected-creator'), env, capability }))
+      .rejects.toMatchObject({ code: 'needs_reconnect' });
+    expect(reg.stored[TIKTOK_ID]).toBe(prior);
+    expect(reg.rows[TIKTOK_ID]?.health).toBe('needs_reconnect');
+  });
 
   it('an X profile with a past expiry and a refresh token shows Connected and the adapter gets a renewed token', async () => {
     const reg = registry({ [X_ID]: xRow(PAST) }, { [X_ID]: bundle('x-access-1', 'x-refresh-1') });

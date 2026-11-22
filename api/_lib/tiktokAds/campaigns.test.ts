@@ -19,11 +19,11 @@ function world(currency = 'SAR') {
 }
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
-// "Get the identity list" and "Search for videos" (read 2026-11-17): the documented responses, with a second,
-// unavailable identity and a non-displayable video that must not be offered.
-const identities = { code: 0, message: 'OK', request_id: 'r', data: { page_info: { total_number: 2, page_size: 20, total_page: 1, page: 1 }, identity_list: [
-  { identity_type: 'TT_USER', identity_id: 'identity_synthetic', display_name: 'Riyadh Homes', username: 'riyadhhomes', available_status: 'AVAILABLE', is_gpppa: false },
+const identities = { code: 0, message: 'OK', request_id: 'r', data: { page_info: { total_number: 4, page_size: 20, total_page: 1, page: 1 }, identity_list: [
+  { identity_type: 'TT_USER', identity_id: 'identity_synthetic', display_name: 'Riyadh Homes', username: 'riyadhhomes', available_status: 'AVAILABLE', is_gpppa: false, can_push_video: true },
   { identity_type: 'TT_USER', identity_id: 'identity_private', display_name: 'Private', username: 'private', available_status: 'IS_PRIVATE_ACCOUNT', is_gpppa: false },
+  { identity_type: 'TT_USER', identity_id: 'identity_push_denied', display_name: 'Read-only identity', available_status: 'AVAILABLE', can_push_video: false },
+  { identity_type: 'TT_USER', identity_id: 'identity_legacy', display_name: 'Identity without availability fields' },
 ] } };
 const videos = { message: 'OK', code: 0, data: { page_info: { total_number: 2, page: 1, page_size: 20, total_page: 1 }, list: [
   { video_id: 'v10033g50000synthetic', file_name: 'project-tour.mp4', duration: 31.2, displayable: true, format: 'mp4' },
@@ -96,12 +96,15 @@ describe('TikTok paused campaigns (tiktok.md Ads writes W1–W4)', () => {
     expect(requests).toHaveLength(3);
   });
 
-  it('offers only available TikTok accounts and displayable videos, read with exactly the documented queries', async () => {
+  it('excludes ineligible TikTok accounts and hidden videos while allowing omitted identity flags', async () => {
     const { db } = world();
     creativeFetch.mockClear();
     const choices = await tiktokCreativeChoices(db, '123456789', { enabled: () => true, ...reads });
     expect(choices).toEqual({
-      identities: [{ id: 'identity_synthetic', display_name: 'Riyadh Homes', username: 'riyadhhomes' }],
+      identities: [
+        { id: 'identity_synthetic', display_name: 'Riyadh Homes', username: 'riyadhhomes' },
+        { id: 'identity_legacy', display_name: 'Identity without availability fields', username: null },
+      ],
       videos: [{ id: 'v10033g50000synthetic', name: 'project-tour.mp4', duration: 31 }],
     });
     const urls = creativeFetch.mock.calls.map(call => new URL(String((call as unknown as [URL])[0])));
@@ -111,10 +114,10 @@ describe('TikTok paused campaigns (tiktok.md Ads writes W1–W4)', () => {
     await expect(tiktokCreativeChoices(db, '123456789', reads)).rejects.toMatchObject({ code: 'tiktok_campaigns_disabled' });
   });
 
-  it('refuses an identity or video TikTok does not list, before any create', async () => {
+  it('refuses unavailable creatives and identities with denied push access before any create', async () => {
     const { db } = world();
     const { transport } = documented();
-    for (const patch of [{ identity_id: 'identity_private' }, { video_id: 'v_hidden' }]) {
+    for (const patch of [{ identity_id: 'identity_private' }, { identity_id: 'identity_push_denied' }, { video_id: 'v_hidden' }]) {
       await expect(createPausedTikTokCampaign(db, db, 'user-1', { ...input, ...patch }, { enabled: () => true, transport, permit: async () => true, ...reads }))
         .rejects.toMatchObject({ code: 'creative_not_found' });
     }

@@ -118,6 +118,7 @@ function creative(settings: Record<string, unknown>, name: string): Record<strin
     ...identity(settings),
     ad_format: format,
     video_id: requiredText(settings.video_id, 'TikTok uploaded video id', 100),
+    dark_post_status: 'ON',
     ...(settings.image_ids !== undefined ? { image_ids: stringArray(settings.image_ids, 'TikTok image ids') } : {}),
     ad_text: requiredText(settings.ad_text, 'TikTok ad text', 2200),
     call_to_action: requiredText(settings.call_to_action, 'TikTok call to action', 80),

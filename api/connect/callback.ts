@@ -183,6 +183,7 @@ export async function connectCallbackHandler(req: Request): Promise<Response> {
         scopes: exchanged.scopes,
         token: exchanged.token,
         refreshToken: exchanged.refreshToken,
+        refreshExpiresAt: exchanged.refreshExpiresAt,
         expiresAt: exchanged.expiresAt,
         parent: null,
         mode: CLIENT_LOGIN_MODE,

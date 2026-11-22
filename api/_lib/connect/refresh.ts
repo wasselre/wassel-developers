@@ -1,8 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { ConnectPlatform } from '../../../src/lib/isolation/socialConnect.js';
 import { HEALTH_DETAIL_CONSENT_EXPIRED, HEALTH_DETAIL_RENEWAL_NOT_SAVED } from '../../../src/lib/socialConnections/healthDetails.js';
 import { decodeOAuthToken, encodeOAuthToken } from '../socialConnections/index.js';
-import { ConnectPlatformError, refreshPlatformToken, type PlatformTokenOptions } from './platforms.js';
+import { ConnectPlatformError, refreshPlatformToken, supportsPlatformRefresh, type PlatformTokenOptions } from './platforms.js';
 
 /** Renew when the stored token has less than this left (B13 round 1: about five minutes). */
 export const REFRESH_MARGIN_SECONDS = 300;
@@ -51,7 +50,7 @@ async function release(client: SupabaseClient, id: string, lease: string, health
 }
 
 /**
- * Returns an access token for the connection holding a stored X, Google or Snapchat grant, renewing it first when it has
+ * Returns an access token for the connection holding a renewable grant, renewing it first when it has
  * less than five minutes left. Takes only the connection id; everything else is read on the server.
  *
  * Single-flight (X may rotate its refresh token): a 30-second lease from `app_social_connection_refresh_begin`
@@ -90,21 +89,35 @@ export async function refreshPlatformConnection(
 
 async function renew(client: SupabaseClient, id: string, started: Begin, options: RefreshConnectionOptions, margin: number): Promise<FreshAccessToken> {
   const lease = started.lease!;
-  const platform = started.platform as ConnectPlatform;
+  const platform = started.platform ?? '';
   const stored = decodeOAuthToken(started.token ?? null);
-  if (!stored?.refreshToken || (platform !== 'x' && platform !== 'google_ads' && platform !== 'snapchat')) {
+  if (!stored?.refreshToken || !supportsPlatformRefresh(platform)
+    || (stored.refreshExpiresAt && Date.parse(stored.refreshExpiresAt) <= (options.now ?? Date.now()))) {
     await release(client, id, lease, 'needs_reconnect', HEALTH_DETAIL_CONSENT_EXPIRED);
     throw new RefreshConnectionError('needs_reconnect');
+  }
+  let expectedTikTokId: string | null = null;
+  if (platform === 'tiktok') {
+    try {
+      const { data, error } = await client.from('app_social_connections').select('external_id')
+        .eq('id', id).eq('platform', 'tiktok').eq('account_kind', 'profile').single();
+      if (error || typeof data?.external_id !== 'string' || !data.external_id) throw new Error('connection missing');
+      expectedTikTokId = data.external_id;
+    } catch {
+      await release(client, id, lease, null, null);
+      throw new RefreshConnectionError('unavailable');
+    }
   }
   let refreshed;
   try {
     refreshed = await refreshPlatformToken(platform, stored.refreshToken, options);
+    if (expectedTikTokId && refreshed.externalId !== expectedTikTokId) throw new ConnectPlatformError('grant_invalid');
   } catch (error) {
     const refused = error instanceof ConnectPlatformError && error.code === 'grant_invalid';
     await release(client, id, lease, refused ? 'needs_reconnect' : null, refused ? HEALTH_DETAIL_CONSENT_EXPIRED : null);
     throw new RefreshConnectionError(refused ? 'needs_reconnect' : 'unavailable');
   }
-  const value = encodeOAuthToken(refreshed.token, refreshed.refreshToken ?? stored.refreshToken);
+  const value = encodeOAuthToken(refreshed.token, refreshed.refreshToken ?? stored.refreshToken, refreshed.refreshExpiresAt);
   const args = { p_id: id, p_lease: lease, p_token: value, p_expires_at: refreshed.expiresAt, p_scopes: refreshed.scopes };
   for (let store = 0; store < 2; store += 1) {
     try {

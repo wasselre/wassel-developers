@@ -1,0 +1,47 @@
+diff --git a/config/runtimeBindings.ts b/config/runtimeBindings.ts
+index 870ab03d..d186fed9 100644
+--- a/config/runtimeBindings.ts
++++ b/config/runtimeBindings.ts
+@@ -234,7 +234,7 @@ export const socialConnect = {
+       "enabled": false
+     },
+     "x": {
+-      "enabled": false
++      "enabled": true
+     }
+   }
+ };
+diff --git a/config/social-connect.json b/config/social-connect.json
+index 36bc97df..f0518144 100644
+--- a/config/social-connect.json
++++ b/config/social-connect.json
+@@ -9,6 +9,6 @@
+     "snapchat": { "enabled": false },
+     "google_ads": { "enabled": true },
+     "linkedin": { "enabled": false },
+-    "x": { "enabled": false }
++    "x": { "enabled": true }
+   }
+ }
+diff --git a/src/lib/isolation/socialConnect.test.ts b/src/lib/isolation/socialConnect.test.ts
+index 5f67b2c7..3cfa8a00 100644
+--- a/src/lib/isolation/socialConnect.test.ts
++++ b/src/lib/isolation/socialConnect.test.ts
+@@ -32,14 +32,14 @@ describe('social Connect capability', () => {
+     vi.unstubAllEnvs();
+   });
+
+-  it('shipped switches (TEST recordings, 2026-11-16)', () => {
++  it('sets the reviewed Connect switches for TEST', () => {
+     vi.stubEnv('APP_CONNECT_ENABLED', 'true');
+     expect(socialConnectCapability.connectEnabled).toBe(true);
+     expect(socialConnectCapability.metaAdAccountPickerEnabled).toBe(true);
+-    for (const platform of ['meta', 'google_ads', 'tiktok'] as const) {
++    for (const platform of ['meta', 'google_ads', 'tiktok', 'x'] as const) {
+       expect(socialConnectCapability.platforms[platform].enabled).toBe(true);
+     }
+-    for (const platform of ['snapchat', 'linkedin', 'x'] as const) {
++    for (const platform of ['snapchat', 'linkedin'] as const) {
+       expect(socialConnectCapability.platforms[platform].enabled).toBe(false);
+     }
+     for (const path of [

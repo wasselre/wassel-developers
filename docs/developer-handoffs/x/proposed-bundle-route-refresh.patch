@@ -1,0 +1,60 @@
+--- a/api/_lib/instagram/route.ts
++++ b/api/_lib/instagram/route.ts
+@@ -115,9 +115,9 @@
+ type ConnectionRow = { id: string; external_id: string; display_name: string; health: string; token_expires_at: string | null; scopes: unknown; mode?: string | null };
+
+ /**
+- * The company's healthy, unexpired connections for a platform that grant its posting scopes, one per
+- * platform account: a Page or profile registered twice (Wassel-managed and client-owned) counts once,
+- * the client-owned row first (B1 review F3).
++ * The company's healthy connections with the required posting scopes and fresh access tokens.
++ * X profiles can renew during publishing, so their access token may have expired.
++ * A Page or profile registered twice counts once, with the client-owned row first (B1 review F3).
+  *
+  * Facebook and Instagram with the Meta picker on (B7, `metaAdAccountPickerEnabled`): posts use the same
+  * Page and Instagram account the client chose for its campaigns (`app_meta_campaign_identity`), one choice
+@@ -139,7 +139,8 @@
+       const expires = row.token_expires_at;
+       const fresh = expires === null || (Number.isFinite(Date.parse(expires)) && Date.parse(expires) > now());
+       const scopes = Array.isArray(row.scopes) ? row.scopes as string[] : [];
+-      return fresh && required.every(scope => scopes.includes(scope));
++      // The direct X adapter renews before the provider permission check.
++      return (fresh || platform === 'x') && required.every(scope => scopes.includes(scope));
+     });
+     const byAccount = new Map<string, ConnectionRow>();
+     for (const row of [...usable].sort((a, b) => Number(b.mode === 'client_owned') - Number(a.mode === 'client_owned'))) {
+--- a/api/_lib/instagram/route.test.ts
++++ b/api/_lib/instagram/route.test.ts
+@@ -131,6 +131,32 @@
+     expect(found).toEqual([{ accountId: `inhouse:${uuid(1)}`, connectionId: uuid(1), externalId: 'a', handle: 'Fresh' }]);
+     expect(filters).toEqual([['platform', 'tiktok'], ['account_kind', 'profile'], ['health', 'connected']]);
+   });
++
++  it('keeps a renewable X profile available for native scheduling after its access token expires', async () => {
++    const scopes = ['tweet.read', 'tweet.write', 'users.read', 'media.write', 'offline.access'];
++    const profile = {
++      id: uuid(1), external_id: '123', display_name: 'Renewable', health: 'connected',
++      token_expires_at: '2026-11-15T12:00:00Z', scopes,
++    };
++    const rows = [
++      profile,
++      { ...profile, id: uuid(2), external_id: '456', scopes: ['tweet.read', 'users.read'] },
++      { ...profile, id: uuid(3), external_id: '789', health: 'revoked' },
++    ];
++    const filters = new Map<string, string>();
++    const query = {
++      select: () => query,
++      eq: (key: string, value: string) => { filters.set(key, value); return query; },
++      limit: async () => ({ data: rows.filter(row => row.health === filters.get('health')), error: null }),
++    };
++    const db = { from: () => query } as unknown as SupabaseClient;
++    const connections = registryConnections(db, () => Date.parse('2026-11-22T12:00:00Z'), () => false);
++
++    expect(await routeOf(options({ on: ['x'], connections }), 'x')).toMatchObject({
++      route: 'in_house', account: { connectionId: profile.id },
++    });
++    expect([...filters]).toEqual([['platform', 'x'], ['account_kind', 'profile'], ['health', 'connected']]);
++  });
+ });
+
+ describe('Facebook and Instagram use the Page and account chosen for campaigns (B7)', () => {

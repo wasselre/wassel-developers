@@ -71,17 +71,17 @@ Code-exchange response (documented):
 {
   "expires_in": 3600,
   "token_type": "Bearer",
-  "refresh_token": "32eb12f037712a6b60404d6d9c170ee9ae4d5b9936c73dd03c23fffff1213cb3",
-  "access_token": "0.MGQCxyz123"
+  "refresh_token": "<example_token>",
+  "access_token": "<example_token>"
 }
 ```
 Refresh response (documented):
 ```json
 {
-  "access_token": "0.MGQCxyz123",
+  "access_token": "<example_token>",
   "token_type": "Bearer",
   "expires_in": 3600,
-  "refresh_token": "32eb12f037712a6b60404d6d9c170ee9ae4d5b9936c73dd03c23fffff1213cb3",
+  "refresh_token": "<example_token>",
   "scope": "snapchat-marketing-api"
 }
 ```
@@ -497,7 +497,7 @@ Documented request:
 curl -X POST \
   -d '{"creatives": [{"ad_account_id": "8adc3db7-8148-4fbf-999c-8d2266369d74", "top_snap_media_id": "a7bee653-1865-41cf-8cee-8ab85a205837", "name": "Creative WV", "type": "WEB_VIEW", "shareable": true, "call_to_action": "VIEW", "web_view_properties": {"url": "http://snapchat.com/ads"}}]}' \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer meowmeowmeow" \
+  -H "Authorization: Bearer <ACCESS_TOKEN>" \
   https://adsapi.snapchat.com/v1/adaccounts/8adc3db7-8148-4fbf-999c-8d2266369d74/creatives
 ```
 Documented response:
@@ -545,7 +545,7 @@ Source: https://developers.snap.com/api/marketing-api/Ads-API/ads, read 2026-11-
 curl -X POST \
   -d '{"ads":[{"ad_squad_id": "23995202-bfbc-45a0-9702-dd6841af52fe", "creative_id":"c1e6e929-acec-466f-b023-852b8cacc18f", "name": "Ad One", "type": "SNAP_AD", "status": "PAUSED"}]}' \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer meowmeowmeow" \
+  -H "Authorization: Bearer <ACCESS_TOKEN>" \
   https://adsapi.snapchat.com/v1/adsquads/23995202-bfbc-45a0-9702-dd6841af52fe/ads
 ```
 ```json
@@ -572,7 +572,7 @@ curl -X POST \
 Pause an existing ad (documented PATCH):
 ```bash
 curl -X PATCH \
-  -H "Authorization: Bearer meowmeowmeow" \
+  -H "Authorization: Bearer <ACCESS_TOKEN>" \
   -H "Content-Type: application/json-patch+json" \
   -d '[{"op": "replace", "path": "/status", "value": "PAUSED"}]' \
   https://adsapi.snapchat.com/v1/adsquads/23995202-bfbc-45a0-9702-dd6841af52fe/ads/e8d6217f-32ab-400f-9e54-39a86a7963e4
@@ -604,7 +604,7 @@ Metrics are finalized **48 h after the end of the day** in the ad account's time
 Documented request:
 ```bash
 curl "https://adsapi.snapchat.com/v1/campaigns/92e1c28a-a331-45b4-8c26-fd3e0eea8c39/stats?granularity=TOTAL&fields=impressions,swipes,screen_time_millis,quartile_1,quartile_2,quartile_3,view_completion,spend" \
-  -H "Authorization: Bearer meowmeowmeow"
+  -H "Authorization: Bearer <ACCESS_TOKEN>"
 ```
 Documented DAY-granularity response:
 ```json

@@ -37,7 +37,7 @@ The existing Bundle channel is an independent publishing connection. Its consent
 
 Hello Snap team,
 
-Wassel provides marketing workflow software for real-estate developers in Saudi Arabia. A marketing manager signs in with Snapchat and chooses a business Public Profile they manage. They use Wassel to approve and schedule branded property videos for that profile, including Stories and Spotlight where supported. OAuth takes place on Snapchat. Wassel keeps the access credentials on its servers and uses the selected Public Profile for the approved publishing job. This request covers content and profile identification for publishing.
+Wassel provides marketing workflow software for real-estate developers in Saudi Arabia. With the requested access, a marketing manager would sign in on Snapchat and choose a business Public Profile they manage. They would approve and schedule branded property videos for that profile in Wassel, including Stories and Spotlight where supported. Wassel would keep access credentials on its servers and use the selected Public Profile for the approved publishing job. This request covers content and profile identification for publishing.
 
 - Business Manager OAuth client ID — [verified client ID]
 - Redirect URI — `https://connect.wassel.re/callback/snapchat`

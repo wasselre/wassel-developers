@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createLinkedInOrganicAdapter, LinkedInCommentsError, linkedinAdapter, type LinkedInTransportRequest } from './linkedin';
+import {
+  createLinkedInOrganicAdapter, LinkedInCommentsError, linkedinAdapter,
+  type LinkedInTransportRequest, type LinkedInTransportResponse,
+} from './linkedin';
 import { AdapterNotEnabled, type SocialAdapterContext, type SocialPost } from './types';
 
 const post: SocialPost = { referenceKey: 'post-synthetic', scheduledAt: '2026-11-13T10:00:00Z', caption: 'Synthetic organization post', placement: 'feed', media: [] };
@@ -105,7 +108,8 @@ const memberCommentDocument = {
 
 describe('LinkedIn first-level post comments', () => {
   const urn = 'urn:li:ugcPost:7096759617162018816';
-  function commentFixture(response = { status: 200, body: organizationCommentDocument }) {
+  const authorPostUrl = 'https://api.linkedin.com/rest/posts/urn%3Ali%3AugcPost%3A7096759617162018816?viewContext=AUTHOR';
+  function commentFixture(response: LinkedInTransportResponse = { status: 200, body: organizationCommentDocument }) {
     const transport = vi.fn(async (_request: LinkedInTransportRequest) => response);
     const resolveAccount = vi.fn(async () => ({ externalId: '79988552', token: 'synthetic-token' }));
     const permit = vi.fn(async () => true);
@@ -119,7 +123,8 @@ describe('LinkedIn first-level post comments', () => {
 
   it('requests the exact documented URL and maps the organization sample without provider URNs', async () => {
     const f = commentFixture();
-    await expect(f.adapter.comments(urn, f.ctx)).resolves.toEqual({
+    const result = await f.adapter.comments(urn, f.ctx);
+    expect(result).toEqual({
       comments: [{
         id: '7102976128625123328', text: 'Test comment', createdAt: '2023-08-31T11:31:15.980Z',
         from: 'own_page', hasImage: false, replies: 1,
@@ -132,7 +137,7 @@ describe('LinkedIn first-level post comments', () => {
       method: 'GET',
       url: 'https://api.linkedin.com/rest/socialActions/urn%3Ali%3AugcPost%3A7096759617162018816/comments?start=0&count=50',
     });
-    expect(JSON.stringify(await f.adapter.comments(urn, f.ctx))).not.toContain('urn:li:');
+    expect(JSON.stringify(result)).not.toContain('urn:li:');
   });
 
   it('maps the documented member and image sample without exposing profile data', async () => {
@@ -159,10 +164,39 @@ describe('LinkedIn first-level post comments', () => {
     }
   });
 
-  it('treats only this read\'s 404 as no comments yet', async () => {
+  it('requires a published post to confirm that a comments 404 means no comments', async () => {
     const f = commentFixture({ status: 404, body: null });
+    f.transport.mockResolvedValueOnce({ status: 404, body: null })
+      .mockResolvedValueOnce({ status: 200, body: { lifecycleState: 'PUBLISHED', commentary: 'Provider post text' } });
     await expect(f.adapter.comments(urn, f.ctx)).resolves.toEqual({ comments: [], total: 0, ownPageName: 'Synthetic Page' });
+    expect(f.transport).toHaveBeenCalledTimes(2);
+    expect(f.transport).toHaveBeenNthCalledWith(2, { method: 'GET', url: authorPostUrl, token: 'synthetic-token' });
+    expect(f.permit).toHaveBeenNthCalledWith(2, new URL(authorPostUrl), 'GET', '79988552');
+    expect(f.resolveAccount).toHaveBeenCalledOnce();
     await expect(f.adapter.status(urn, f.ctx)).rejects.toThrow(/refused/);
+  });
+
+  it('does not recheck the post when LinkedIn returns a successful empty comments list', async () => {
+    const f = commentFixture({ status: 200, body: { elements: [], paging: { total: 0 } } });
+    await expect(f.adapter.comments(urn, f.ctx)).resolves.toEqual({ comments: [], total: 0, ownPageName: 'Synthetic Page' });
+    expect(f.transport).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { outcome: 'missing', status: 404, lifecycleState: undefined, reason: 'unclear' },
+    { outcome: 'malformed', status: 200, lifecycleState: undefined, reason: 'unclear' },
+    { outcome: 'a draft', status: 200, lifecycleState: 'DRAFT', reason: 'unclear' },
+    { outcome: 'unavailable', status: 503, lifecycleState: undefined, reason: 'unclear' },
+    { outcome: 'unauthenticated', status: 401, lifecycleState: undefined, reason: 'reconnect' },
+    { outcome: 'forbidden', status: 403, lifecycleState: undefined, reason: 'reconnect' },
+  ])('does not report an empty list when the author-context post is $outcome', async ({ status, lifecycleState, reason }) => {
+    const f = commentFixture({ status: 404, body: null });
+    f.transport.mockResolvedValueOnce({ status: 404, body: null })
+      .mockResolvedValueOnce({ status, body: { lifecycleState, message: 'Private provider detail' } });
+    const failure = await f.adapter.comments(urn, f.ctx).catch(error => error);
+    expect(failure).toBeInstanceOf(LinkedInCommentsError);
+    expect(failure).toMatchObject({ reason });
+    expect(failure.message).not.toContain('Private provider detail');
     expect(f.transport).toHaveBeenCalledTimes(2);
   });
 

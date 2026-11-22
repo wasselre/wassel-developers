@@ -3,7 +3,7 @@ import { adPlatformEnabled, permitsAdPlatform } from '../../../../src/lib/isolat
 import { createSocialConnectionRequest, permitsSocialAccount } from '../../socialConnections/index.js';
 import {
   publicMediaUrl, readApprovedMedia, record, registryOrganicAccount,
-  type OrganicPermit, type OrganicTransportRequest, type OrganicTransportResponse,
+  type OrganicAccount, type OrganicPermit, type OrganicTransportRequest, type OrganicTransportResponse,
   type ReadOrganicMedia, type ResolveOrganicAccount,
 } from './direct.js';
 import { AdapterNotEnabled, type SocialAdapter, type SocialAdapterContext, type SocialPost, type SocialResult } from './types.js';
@@ -178,6 +178,10 @@ export function createLinkedInOrganicAdapter(options: LinkedInOrganicOptions = {
     return response;
   }
 
+  function readAuthorPost(account: OrganicAccount, ctx: SocialAdapterContext, urn: string, behavior: { comments?: boolean } = {}) {
+    return call(account, ctx, { method: 'GET', url: `${API}/rest/posts/${encodeURIComponent(urn)}?viewContext=AUTHOR` }, behavior);
+  }
+
   async function checkpoint(ctx: SocialAdapterContext, id: string, status: string): Promise<void> {
     await ctx.checkpoint?.(id, status);
     ctx.providerId = id;
@@ -308,7 +312,7 @@ export function createLinkedInOrganicAdapter(options: LinkedInOrganicOptions = {
       if (externalId.startsWith(IMAGE_PREFIX)) return { state: 'unknown', externalId, providerStatus: ctx.providerStatus ?? undefined, detail: 'The image has no confirmed LinkedIn post URN yet.' };
       const urn = postUrn(externalId);
       const account = await resolve(ctx);
-      const response = await call(account, ctx, { method: 'GET', url: `${API}/rest/posts/${encodeURIComponent(urn)}?viewContext=AUTHOR` });
+      const response = await readAuthorPost(account, ctx, urn);
       const body = record(response.body);
       const lifecycle = typeof body.lifecycleState === 'string' ? body.lifecycleState : '';
       if (lifecycle === 'PUBLISHED') return { state: 'confirmed', externalId: urn, providerStatus: lifecycle, publication: { id: urn, status: 'POSTED' } };
@@ -325,7 +329,7 @@ export function createLinkedInOrganicAdapter(options: LinkedInOrganicOptions = {
       assertEnabled('metrics');
       const urn = postUrn(externalId);
       const account = await resolve(ctx);
-      const response = await call(account, ctx, { method: 'GET', url: `${API}/rest/posts/${encodeURIComponent(urn)}?viewContext=AUTHOR` });
+      const response = await readAuthorPost(account, ctx, urn);
       return record(response.body);
     },
     async comments(externalId, ctx): Promise<LinkedInCommentsResult> {
@@ -333,7 +337,7 @@ export function createLinkedInOrganicAdapter(options: LinkedInOrganicOptions = {
       let urn: string;
       try { urn = postUrn(externalId); }
       catch { throw new LinkedInCommentsError('no_post_reference', 'This LinkedIn post has no readable post reference.'); }
-      let account: { externalId: string; token: string };
+      let account: OrganicAccount;
       try { account = await resolve(ctx); }
       catch { throw new LinkedInCommentsError('reconnect', 'Reconnect the LinkedIn Page with comment-reading access, then try again.'); }
       const response = await call(account, ctx, {
@@ -341,7 +345,13 @@ export function createLinkedInOrganicAdapter(options: LinkedInOrganicOptions = {
       }, { allow404: true, comments: true });
       const handle = typeof ctx.destination?.handle === 'string' ? ctx.destination.handle.trim() : '';
       const ownPageName = handle && !handle.includes('urn:li:') ? handle.slice(0, 200) : null;
-      if (response.status === 404) return { comments: [], total: 0, ownPageName };
+      if (response.status === 404) {
+        const post = await readAuthorPost(account, ctx, urn, { comments: true });
+        if (record(post.body).lifecycleState !== 'PUBLISHED') {
+          throw new LinkedInCommentsError('unclear', 'LinkedIn did not confirm that this post is published. Try loading the comments again.');
+        }
+        return { comments: [], total: 0, ownPageName };
+      }
       const body = record(response.body);
       if (!Array.isArray(body.elements)) {
         throw new LinkedInCommentsError('unclear', 'LinkedIn did not give a clear comments response. Try again.');

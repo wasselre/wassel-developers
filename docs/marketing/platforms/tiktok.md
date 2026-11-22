@@ -5,6 +5,10 @@ on **2026-11-11**, except section 1.4 (User identity), read on **2026-11-16**. E
 say it. **"PAGE NOT READABLE"** means the page did not load. Do not guess either kind. Where two
 official statements disagree, both are recorded as a **CONFLICT**.
 
+See the [22 November submission package](../../app-review/tiktok.md) for the freshly
+observed console state, credential and scope boundaries, media verification, and
+the two evidence paths. The relevant protocol and integration updates are below.
+
 How the pages were read:
 - `developers.tiktok.com` pages were read with WebFetch.
 - `business-api.tiktok.com/portal/docs` is a JavaScript app. **WebFetch returned only the page title
@@ -110,7 +114,7 @@ Success has an `error` object whose `code` is `"ok"`; this is not a failure:
 Connect accepts only `error.code === "ok"`, validates `open_id`, and stores `display_name`. It does not store or log `avatar_url`.
 
 ### 1.5 Lifetimes and storage
-- Access token: 2 hours (`expires_in`). Refresh token: 180 days (`refresh_expires_in`). Both are remaining seconds; schedule from them, not from hard-coded values.
+- The [current Login Kit token guide](https://developers.tiktok.com/docs/en/oauth-user-access-token-management) gives two hours for access and 180 days for refresh. Use the returned `expires_in` and `refresh_expires_in`, in seconds, and persist the rotated refresh token from each successful renewal.
 - Call token endpoints from the server only. Store per user: `access_token`, `refresh_token`, `open_id`, `scope` and both expiry times.
 
 ### 1.6 OAuth error codes
@@ -309,14 +313,14 @@ Webhooks: `post.publish.failed`, `post.publish.complete`, `post.publish.inbox_de
 
 ### 2.9 Required UX (audit checklist, from the content sharing guidelines)
 - Show the creator nickname. Stop if the creator cannot post now. Check duration against `max_video_post_duration_sec`.
-- Privacy is a dropdown of `privacy_level_options` with **no default**.
+- Privacy is a dropdown of `privacy_level_options` with **no default**. Before audit the only eligible choice is `SELF_ONLY` when TikTok returns it. Require the publisher to select it and reject other audiences before provider submission.
 - Comment, Duet and Stitch are unchecked by default and greyed when creator info disables them. Photos show only Comment.
 - Disclosure toggle, off by default, with two options:
   - "Your brand" (label "Promotional content"; maps to `brand_organic_toggle`)
   - "Branded content" (label "Paid partnership"; maps to `brand_content_toggle`)
   - When the toggle is on and neither option is chosen, publish is disabled.
-  - The guidelines name the options only in UI terms. The field mapping above is inferred from the reference descriptions; confirm it before relying on it.
-- **Branded content cannot be private (`SELF_ONLY`).** Disable "only me" or switch to public, and tell the user.
+  - The [Direct Post reference](https://developers.tiktok.com/docs/en/content-posting-api-reference-direct-post) documents both fields. Enabling `brand_organic_toggle` marks promotion of the creator's own business and `brand_content_toggle` marks promotion of a third party in exchange for value.
+- For **Branded content**, allow public or mutual-friend visibility, as returned by TikTok. Require a new manual selection if the previous audience is incompatible.
 - Consent line before publish: Music Usage Confirmation; add the Branded Content Policy when Branded content is ticked.
 - Show a preview, keep the title editable, add no watermark, and tell the user that processing takes minutes.
 
@@ -326,9 +330,9 @@ Webhooks: `post.publish.failed`, `post.publish.complete`, `post.publish.inbox_de
 - General error body: `error.code`, `error.message`, `error.log_id`. Codes: `access_token_invalid` 401, `internal_error` 500, `invalid_file_upload` 400, `invalid_params` 400, `rate_limit_exceeded` 429, `scope_not_authorized` 401, `scope_permission_missed` 400.
 
 ### 2.11 Developer sandbox (TikTok for Developers)
-Source: https://developers.tiktok.com/doc/add-a-sandbox (read 2026-11-11)
-- Up to 5 sandboxes per app and up to 10 target users, each a TikTok account you own.
-- Login Kit works in the sandbox. "Sandbox does not provide access to the Content Posting API for public videos." Whether private Direct Post works in the sandbox: **NOT IN DOCS**.
+Source: [Add a Sandbox](https://developers.tiktok.com/docs/en/add-a-sandbox) (read 2026-11-22).
+- Up to 5 sandboxes per app and up to 10 target users, each a TikTok account you own. The target signs in and accepts TikTok's Developer Terms. TikTok says adding a target can take up to an hour.
+- The documented Content Posting restriction in Sandbox applies to public videos. The Wassel sandbox offers Direct Post and lists `video.publish` when enabled. Prove private posting with the actual sandbox credential, authorized private target, verified media URL and returned `PUBLISH_COMPLETE`.
 - App review (https://developers.tiktok.com/doc/app-review-guidelines): an official website with visible Privacy Policy and Terms links, and a demo video of the full flow. First-time submissions must record the video in a sandbox. The demo domain must match the website URL.
 
 ---
@@ -784,16 +788,16 @@ curl --location --request POST 'https://sandbox-ads.tiktok.com/open_api/v1.3/rep
 **A. Organic posting (TikTok for Developers)**
 1. A TikTok for Developers account and **app** (`client_key` / `client_secret`). Register an `https` static redirect URI on Wassel's domain.
 2. Add **Login Kit** and **Content Posting API** with **Direct Post** enabled. Request the `user.info.basic` and `video.publish` scopes.
-3. To use PULL_FROM_URL, **verify the media domain or URL prefix** (DNS signature) that serves Wassel's files. Otherwise use FILE_UPLOAD.
-4. Before audit, test with up to 10 owned target users in a developer sandbox (Login Kit). Post only to **private** test accounts: unaudited apps get `SELF_ONLY` visibility, a cap of 5 users per 24 h, and a block on public accounts. Whether Direct Post works inside the developer sandbox is NOT IN DOCS.
+3. For server-stored files, use `PULL_FROM_URL` and verify the actual serving domain or URL prefix with TikTok. Supply an HTTPS URL that serves the approved bytes without redirects for the full download window. Reserve `FILE_UPLOAD` for files on the user's device. [Media transfer](https://developers.tiktok.com/docs/en/content-posting-api-media-transfer-guide)
+4. Add a Wassel-controlled private target in the developer sandbox. The sandbox may list up to 10 targets. The unaudited posting limit remains 5 distinct users per 24 hours with user-selected `SELF_ONLY`.
 5. **App review:** a public website with visible Privacy and Terms, and a demo video recorded in the sandbox showing every scope and the full UX in 2.9.
-6. A **Content Posting audit**, to post publicly. Its application form or process is NOT IN DOCS on the pages read.
+6. Submit the [Content Posting audit](https://developers.tiktok.com/application/content-posting-api) to request public posting. Verify the live form questions before answering.
 
 **B. Ads (TikTok API for Business)**
-1. A TikTok for Business account, developer registration and a **developer app** that TikTok **approves**. Approval criteria: NOT IN DOCS here.
+1. A [TikTok for Business developer registration](https://business-api.tiktok.com/portal/docs/register-as-a-developer/v2.0) and [separate developer app](https://business-api.tiktok.com/portal/docs/create-a-developer-app/v1.3) reviewed through My Apps. See the [submission package](../../app-review/tiktok.md) for the exact permission mapping.
 2. Add an advertiser redirect URL and get the portal-generated advertiser authorization URL.
 3. A **Business Center** where Wassel's user is **Admin**. Ad-account creation via `/bc/advertiser/create/` is available in Saudi Arabia.
-4. A real ad account with a payment method, or BC credit, to see delivery. Create campaigns with `operation_status: DISABLE` so nothing spends.
+4. For the no-spend evidence run, use a dedicated SAR test advertiser and create every object with `operation_status: DISABLE`. Verify its state and zero delivery in TikTok.
 5. For Spark Ads (needed on accounts created after 2026-01-15): link the TikTok account to the BC or obtain post authorization codes.
 6. A higher rate-limit level only if needed.
 
@@ -831,7 +835,7 @@ Sources read 2026-11-17:
 | A1′ | Redirect | Register `https://connect.wassel.re/callback/tiktok_ads` as an advertiser redirect URL, then copy the newly generated authorization URL. The relay forwards **only `auth_code`** (never `code` or `id`) to `/api/connect/callback?platform=tiktok_ads`. | §3.2 CONFLICT note; authorization page (2026-11-17) says "This endpoint will receive the authorization code (auth_code)". `auth_code` lasts one hour and works once. |
 | A2 | `POST /open_api/v1.3/oauth2/access_token/` (JSON) | Body `app_id` (`APP_TIKTOK_ADS_APP_ID`), `secret` (`APP_TIKTOK_ADS_SECRET`), `auth_code`. Reads `code` (must be 0), `data.access_token`, `data.advertiser_ids[]`, `data.scope[]`. | §3.2 |
 | A3 | `GET /open_api/v1.3/advertiser/info/` | Query exactly `advertiser_ids` (JSON array of the authorized ids) and `fields=["advertiser_id","name","currency","timezone","status"]`. Reads `data.list[]` with those five fields. | Get ad account details (2026-11-17) |
-| A4 | `GET /open_api/v1.3/identity/get/` (the "TikTok account" picker) | Query exactly `advertiser_id`, `identity_type=TT_USER`, `page=1`, `page_size=100` (range 1–100). Reads `data.identity_list[]`: `identity_id`, `identity_type`, `display_name`, `username`, `available_status`, `is_gpppa`. Offered only when `available_status` is `AVAILABLE` and `is_gpppa` is not true ("the TikTok account cannot be used to create Spark Ads"). | Get the identity list (2026-11-17) |
+| A4 | `GET /open_api/v1.3/identity/get/` (the "TikTok account" picker) | Query exactly `advertiser_id`, `identity_type=TT_USER`, `page=1`, `page_size=100`. Reads identity ID, type, display name and username. Exclude GPPPA accounts, an explicit status other than `AVAILABLE`, or an explicit `can_push_video: false`. The latter status and push fields can be absent. | [Get the identity list](https://business-api.tiktok.com/portal/docs/get-the-identity-list/v1.3) |
 | A5 | `GET /open_api/v1.3/file/video/ad/search/` (the "Video" picker) | Query exactly `advertiser_id`, `page=1`, `page_size=100` (range 1–100). Reads `data.list[]`: `video_id` ("can be used to create ads"), `file_name`, `duration`, `displayable`; a video with `displayable: false` is not offered. | Search for videos (2026-11-17) |
 
 Each authorized advertiser is stored as the client's own `ad_account` row (`mode client_owned`) holding the
@@ -853,7 +857,8 @@ person. Each create waits for TikTok's answer before the next, and an unclear an
 
 - **`BC_AUTH_TT` is not offered:** Create manual ads (2026-11-17) says `identity_authorized_bc_id` is "Required when identity_type is BC_AUTH_TT", and Wassel does not send it.
 - **`operation_status` on `/ad/create/`:** the adapter sends it at the top level (as reviewed in §3.6). The 2026-11-17 read lists it with the request fields ("The status of the ad when created … DISABLE"), but whether it may also sit inside each creative is NOT CONFIRMED. The adapter reads the echoed `creatives[0].operation_status`, and anything but `DISABLE` shows «تحتاج تحققاً» / "Needs checking".
-- **No turn-on:** `/campaign/status/update/` with `ENABLE` (§3.7) stays in the library; no route calls it. The screen shows a disabled «تشغيل» / "Turn on" with the reason (TikTok's payment answer, platform-applications.md T1).
+- **Spark Push visibility.** Send `dark_post_status: ON` inside each eligible single-video creative to keep the video ads-only. Verify this on the paused provider object. [Create manual ads](https://business-api.tiktok.com/portal/docs/create-ads/v1.3)
+- **Activation.** Permission-checked lifecycle routes exist behind separate switches. The paused review run keeps activation off. Wallet-funded verification and activation remain refused pending the independently renewable provider payer and control contract (T1). [Marketing activation](../activation-engineering.md)
 - **Picked, never typed:** the identity and the video come from A4 and A5; one choice is chosen for the person. Before W1 the route reads both lists again and refuses (`creative_not_found`, nothing sent) an id TikTok no longer lists. With none listed, the form says to link a TikTok account for Spark Ads, or upload a video, in TikTok Ads Manager first. Uploading from Wassel (`/file/video/ad/upload/`) is not built.
 
 ### 5.3 Egress (exact)

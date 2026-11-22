@@ -1,81 +1,102 @@
-# TikTok: app review and the Content Posting audit
+# TikTok submission package
 
-Spec: `docs/marketing/platforms/tiktok.md` (read 2026-11-11). Recordings: T-R1 to T-R3 in [recordings.md](../marketing/recordings.md). Rules for TEST and who does what: [README](README.md). Rewritten 16 November 2026.
+Verified 22 November 2026 against remote main `9b28d859bce2`, the TikTok portals, and current official documentation.
 
-TikTok has two developer programmes with separate apps (spec §0): **TikTok for Developers** (sign-in and posting) and **TikTok API for Business** (ads). This guide covers posting first; ads come later.
+## Current state
 
-## 1. Where it stands (status file, 15 Nov)
-
-| Item | State |
+| Track | Recorded evidence |
 | --- | --- |
-| Developer organisation | wasseltech (7708367451368522772). A duplicate organisation (7708367742704829461) exists; the owner may delete it. |
-| App | "Wassel Marketing": icon, description, Business category, legal links, web URL. |
-| Domain | wassel.re verified by DNS TXT. |
-| Products | Login Kit (redirect `https://connect.wassel.re/callback/tiktok`) and Content Posting API with **Direct Post**. |
-| Review explanation | Written. |
-| Saving the app | **Blocked: TikTok needs a sandbox demo video before the app can be saved.** The tab was kept open on 15 Nov. |
-| Credentials on wd-test | `APP_TIKTOK_CLIENT_ID`, `APP_TIKTOK_CLIENT_SECRET` set by the owner (status, 15 Nov). |
-| API for Business (ads) | Not started. |
+| Developer Production | **Draft**. Wassel Marketing, app `7708322412571576341`, organisation `wasseltech`. The freshly opened draft retained the app name and the creation event. Basic metadata, products, scopes and review video were empty. URL Properties listed `wassel.re` as verified for Production. [Production draft](https://developers.tiktok.com/app/7708322412571576341/pending) |
+| Developer Sandbox | Created **Wassel Content Posting Review**. Entered Web, Business, description, official policies, TEST URL, Login Kit, Direct Post and the exact web callback. Apply changes returned **App icon is required**. The sandbox exists and its edited fields still need a successful save. The target user list was empty. Sandbox has its own Credentials and URL Properties views. [Sandbox](https://developers.tiktok.com/app/7708322412571576341/sandbox/7710927885384763400) |
+| API for Business | My Apps redirected to **TikTok Ads login**. Registration, developer approval, app verification, permissions and advertiser grants require authenticated inspection. A scoped provider-mail search found only the Developer account verification email from 15 November. [API for Business My Apps](https://business-api.tiktok.com/portal/apps) |
+| TEST | `https://test.app.wassel.re/api/version` served `9b28d859bce2`. Vercel reported the `wd-test` and Connect relay deployments as Ready. TEST environment metadata listed the Login Kit client settings, with no TikTok Ads app ID, secret or authorization URL entries. Publishing and TikTok Ads returned HTTP 503. No TikTok permission grant, posting request, advertiser read or campaign result was observed. |
 
-## 2. What TikTok asks for
+No review or audit submission receipt exists for this work. The shared Bundle bridge has its own consent and release record.
 
-From the [app review guidelines](https://developers.tiktok.com/doc/app-review-guidelines) (read 2026-11-16):
-- Demo videos of "the complete end-to-end flow", where every selected product and scope is "clearly demonstrated", with the user interface and interactions. Remove products or scopes you do not show.
-- Up to 5 videos, "up to 50 MB each".
-- An app not approved before must "use a sandbox environment on the Developer Portal" for the demo.
-- On the web, the domain in the video must match the website URL given. Record on `wd-test-wassel1.vercel.app` and give that address as the demo URL, or note it in the review text. Whether TikTok accepts a `vercel.app` demo domain when the website is `wassel.re` is **NOT VERIFIED**; if it does not, the demo needs a `wassel.re` address for TEST.
-- The page gives no review time.
+## 1. Developer app and private Direct Post
 
-From the [content sharing guidelines](https://developers.tiktok.com/doc/content-sharing-guidelines) (read 2026-11-16), the posting screen must:
-- show the creator's nickname, from creator info read when the screen opens, and stop if TikTok says the creator cannot post now; check the video length against `max_video_post_duration_sec`;
-- let the person choose privacy from the account's own options, with "no default value";
-- offer Comment, Duet and Stitch, none ticked, greyed out when the creator has turned them off;
-- have a commercial-content switch, off by default, with "Your brand" and "Branded content"; publishing stays blocked until one is ticked; branded content cannot be private;
-- show the declaration "By posting, you agree to TikTok's" Music Usage Confirmation, plus the Branded Content Policy when branded content is ticked.
+### Form values
 
-Wassel's panel (`TikTokPostingScreen.tsx`) shows these as «من يمكنه المشاهدة» / "Who can watch", «التعليقات» / "Comments", «الإفصاح عن محتوى تجاري» / "Disclose commercial content", «علامتك — محتوى ترويجي» / "Your brand — Promotional content", «محتوى بمقابل — شراكة مدفوعة» / "Branded content — Paid partnership", and «المحتوى بمقابل لا يمكن أن يكون خاصًا.» / "Branded content cannot be private."
-
-**Until the audit passes**, every post is `SELF_ONLY`, at most 5 users may post in 24 hours, and the posting account must be private. Passing the audit lifts the private-only rule ([content sharing guidelines](https://developers.tiktok.com/doc/content-sharing-guidelines)).
-
-## 3. Scopes and use-case text
-
-| Scope | Use-case text (draft) | Recording |
-| --- | --- | --- |
-| `user.info.basic` | "Wassel shows the connected TikTok account's name on the connections and posting screens, so the client's marketing manager knows which account will post." | T-R1 |
-| `video.publish` | "A marketing manager posts an approved property video to the developer's own TikTok account from Wassel. The posting screen shows TikTok's creator info, privacy options with no default, interaction settings and the commercial-content disclosure, as TikTok's posting rules require." | T-R2 |
-
-These are the two scopes the connect flow requests (`api/_lib/connect/platforms.ts`). Do not add `video.list` or `user.info.stats` until a results screen uses them (`platform-applications.md` §5.2).
-
-## 4. Steps
-
-1. **Sandbox** in the Developer Portal with up to 10 Wassel-owned **private** test TikTok accounts. Claude sets it up; the owner signs in to each test TikTok account. Whether the sandbox has its own client key that must replace `APP_TIKTOK_CLIENT_ID` on wd-test during recording is **NOT VERIFIED**; check the sandbox page.
-2. Switch on for TEST (README): Connect for `tiktok`; `config/ad-platforms.json` `platforms.tiktok.organicEnabled: true`, env `APP_TIKTOK_ENABLED=true`; publishing switches and cron. Keep `tiktokAuditPassed: false`.
-3. Record T-R1 and T-R2 (one video each, under 50 MB).
-4. Upload the videos, save the app, submit for review (owner says yes; owner accepts terms if asked).
-5. After approval: **Content Posting API audit** at `developers.tiktok.com/application/content-posting-api` (`platform-applications.md` §5.1). The form's questions are NOT VERIFIED. Then set `tiktokAuditPassed: true` (a reviewed change) and record T-R3.
-
-## 5. What the app does not do
-
-- It never posts publicly before the audit passes: privacy is forced to "Only me" and branded content is refused.
-- After the audit it never picks a privacy option for the person.
-- It adds no watermark and uploads one chunk only (up to 64 MiB).
-- It does not delete posts or read organic metrics.
-- It never treats an HTTP 200 with a non-zero TikTok `code` as success.
-
-## 6. Status in code (origin/main)
-
-| Piece | State |
+| Field | Value |
 | --- | --- |
-| Connect (Login Kit) | Built, switched off; fakes only. |
-| Own posting route (`api/_lib/social/adapters/tiktok.ts`) | Built, off. bundle.social stays selected. |
-| Posting panel (`src/pages/Marketing/social/TikTokPostingScreen.tsx`) | Mounted in the schedule dialog when TikTok's route is Wassel's own (B1). Its choices are saved with the post. |
-| Ads (API for Business) | Library only; no route or screen (B14). The ads sandbox ends on 2026-12-01 (spec §3.11). |
+| App name and category | **Wassel Marketing**, **Business** |
+| Icon | The existing Wassel app icon, packaged as a 1024 × 1024 PNG, 40,553 bytes |
+| Description | Wassel helps property marketing teams manage and publish approved video content to their own connected TikTok accounts. |
+| Platform | Web |
+| Public website | `https://wassel.re/` |
+| Review and sandbox app | `https://test.app.wassel.re/` |
+| Terms and privacy | `https://wassel.re/terms` and `https://wassel.re/privacy` |
+| Web Login Kit redirect | `https://connect.wassel.re/callback/tiktok` |
+| Products | Login Kit and Content Posting API with Direct Post |
+| OAuth request | `user.info.basic` and `video.publish` |
 
-The switch `tiktokSandboxEnabled` (`config/ad-platforms.json`) covers only the **ads** sandbox (`sandbox-ads.tiktok.com`), not posting. The posting demo uses the Developer Portal sandbox, which no Wassel switch controls.
+The public site and policy pages returned HTTP 200, with the policy links visible in the public footer. The review rules require a developed public site and a domain match for the recording. The TEST app is on a first-party `wassel.re` subdomain. Keep the official site as the public URL and identify the exact TEST hostname in reviewer instructions. Confirm that the portal accepts this relationship before submission. A bare TEST sign-in page would fail TikTok's public website criteria. [App review guidelines](https://developers.tiktok.com/docs/en/app-review-guidelines)
 
-## 7. Gaps
+The sandbox product automatically displayed **video.upload** as included with Content Posting API, alongside **video.publish** after Direct Post was enabled. Wassel's consent flow requests the two scopes in the table. Before submitting Production, check whether the portal lets us exclude the bundled Upload permission from review. If it requires evidence of the bundled permission despite the narrower OAuth request, resolve this with TikTok before submitting. The draft uploader and its TikTok inbox flow are distinct capabilities. [Direct Post](https://developers.tiktok.com/docs/en/content-posting-api-reference-direct-post) · [Upload](https://developers.tiktok.com/docs/en/content-posting-api-reference-upload-video)
 
-- The demo domain question (section 2).
-- Whether Direct Post works in the sandbox is not in TikTok's documentation (spec §2.11).
-- The mapping of "Your brand" to `brand_organic_toggle` and "Branded content" to `brand_content_toggle` is inferred (spec §2.9).
-- TEST needs an approved organic video in a reviewer sample project (status, B1).
+### Review explanation
+
+> Wassel is a web application for property marketing teams at independent real-estate companies. Authorized staff connect a TikTok account their company controls and publish original, approved property videos from the Wassel Marketing workspace.
+>
+> Login Kit requests user.info.basic to identify and display the connected TikTok account in Accounts. With video.publish, an authorized publisher selects an approved video and explicitly confirms what will be shared, the destination account, audience and TikTok disclosures. Wassel reads creator-specific options, submits the confirmed post, and shows TikTok's processing and result. The first-review sandbox demonstration uses a private test account and the Only me audience.
+>
+> Public product information and policies are at https://wassel.re/. The first-party sandbox demonstration runs at https://test.app.wassel.re/. The Login Kit callback is https://connect.wassel.re/callback/tiktok.
+
+Paste this only after the observed demo matches it. Describe reviewer access in the portal's provided secure field using a dedicated TEST marketing role. The account should reopen Accounts and Publishing without administrative access. Use the supported reviewer-session workflow and agree a reviewer-access method with TikTok if a persistent credential is required.
+
+### Sandbox evidence and recording
+
+1. Finish the sandbox form with the packaged icon and verify its own required URL properties. Add one Wassel-controlled private TikTok target account through the console. The account holder signs in to TikTok and handles any developer terms and consent. TikTok says a target can take up to an hour to become usable. Keep sandbox keys in the isolated TEST secret store. Verify the running connection uses the sandbox credential set before recording. [Sandbox setup](https://developers.tiktok.com/docs/en/add-a-sandbox)
+2. On the bound TEST app as the authorized marketing reviewer, open Accounts at `/m/connections`, select Wassel's direct TikTok connection, capture TikTok's consent without showing credentials, and return to the named connected account. Reload to prove persistence. Check exact granted scopes. Confirm **Only me** is available on the private test creator.
+3. In `/m/publishing`, select a synthetic, approved vertical MP4 with no company or customer data, music or watermark. Show the matching creator nickname, exact video and caption, the approved-caption edit and reapproval path, available audience with no selection, duration limit, interaction flags and commercial disclosures. Select **Only me**, confirm the TikTok declaration, and schedule only the specifically authorized test post. Capture processing, the provider's `PUBLISH_COMPLETE` and actual private visibility in the test account. A private completion can lack a publicly viewable post ID. [Content sharing guidelines](https://developers.tiktok.com/docs/en/content-sharing-guidelines) · [Status fetch](https://developers.tiktok.com/docs/en/content-posting-api-reference-get-video-status)
+4. Record through an authorized TEST review browser or a consented screen recording if the actual OAuth UI requires the account holder. Cover both scopes in one end-to-end video or split into two short videos. Export readable H.264 MP4 under 50 MB per file, up to five files. Inspect for passwords, one-time codes, secrets, token-bearing URLs, private account data and other company data before upload. Record time, TEST and relay revisions, explicit scopes, and redacted provider log/publish identifiers alongside the files. Synthetic previews establish UI behavior only.
+5. Populate the Production draft to match the recording. Upload approved review material, confirm the exact scope list and any declarations, and submit through the portal with action-specific authority. Record actual status and provider receipt. Continue the [Direct Post audit](https://developers.tiktok.com/application/content-posting-api) using the same current evidence and truthful third-party usage estimates. Keep the audit flag off until TikTok approves. [App review FAQ](https://developers.tiktok.com/docs/en/getting-started-faq)
+
+### Engineering and release conditions for that recording
+
+| ID | Condition and evidence |
+| --- | --- |
+| TT-D1 | Direct Posting requires a manually chosen audience even before audit. Local TikTok changes require **Only me** before audit, show provider options and declarations, and invalidate stale creator options on refresh. The shared scheduling entry still needs to bind consent to the actual account, approved file version, placement and caption and show a working preview with the approved caption edit path. `src/pages/Marketing/StudioPublishing.tsx` is claimed by `claude/ds-wave4-rollout`. |
+| TT-D2 | The runner currently gives TikTok a signed Supabase Storage URL. The portal's Production root DNS verification does not cover the actual Supabase URL. Use a TikTok-verified TEST media prefix or a qualifying verified storage custom host with signed scoped access, HTTPS, no redirects and enough TTL for provider download. Do not use file upload for content already on Wassel storage. Coordinate the shared publishing runner with Bundle. [Media transfer](https://developers.tiktok.com/docs/en/content-posting-api-media-transfer-guide) |
+| TT-D3 | The task branch adds organic renewal under the existing token lease, preserving rotated credentials, returned expiries and the actual scope grant for the same profile. Local tests cover missing and narrowed grants. Integrate the shared route's expiry filter so connected TikTok profiles can reach that code after the first expiry. Reconcile local disconnect with TikTok token revocation and verify both on TEST. [OAuth management](https://developers.tiktok.com/docs/en/oauth-user-access-token-management) |
+| TT-D4 | Scope direct TEST enablement, approved video fixture and the publishing worker run with the shared owners. Show the route actually picks a single eligible direct TikTok account, the app records a real result, and retry reconciles the same publish ID. Keep public posting unavailable in this test. |
+| TT-D5 | Official Direct Post is for broad external use by creators publishing original content. Demonstrate the independent client company's normal workflow using a synthetic TEST tenant and its own test account. Explain Wassel's existing content approval gates truthfully. [Content sharing guidelines](https://developers.tiktok.com/docs/en/content-sharing-guidelines) |
+
+## 2. TikTok API for Business
+
+### Developer registration and app fields
+
+Open [My Apps](https://business-api.tiktok.com/portal/apps) as Wassel's authorized Business user. Read the developer profile and existing apps first. If registration is required, select **Technology Company** if the registered business facts match, use the verified company-domain contact and official `https://wassel.re/` website, and supply the real primary developer-team location. Use contact and legal details confirmed through the owner. The official documentation indicates up to three business days for developer registration, then two to three business days for app review. [Register as a developer](https://business-api.tiktok.com/portal/docs/register-as-a-developer/v2.0) · [Create an app](https://business-api.tiktok.com/portal/docs/create-a-developer-app/v1.3)
+
+Proposed separate name **Wassel Advertiser Management**. Use `https://connect.wassel.re/callback/tiktok_ads` exactly, including the underscore and no query or trailing slash.
+
+> Wassel is a Saudi software provider for real-estate developers. An authorized customer connects its own TikTok advertiser account. Wassel reads the account name, currency and status, and lists eligible linked advertiser identities and existing advertiser-library videos. Authorized users can create a paused website-traffic campaign, ad group and ad and read TikTok's delivery report. Testing uses one Wassel-controlled test advertiser and paused objects. Customer ownership and existing TikTok billing remain with the advertiser.
+
+Select permissions against the actual approved use case and endpoint map. [Permission scope](https://business-api.tiktok.com/portal/docs/permission-scope/v1.3)
+
+| Permission ID | Use |
+| --- | --- |
+| `100` | Advertiser info and account discovery. |
+| `693`, `610` | Read linked Spark identities and search videos already in the advertiser's library. |
+| `201`, `211`, `221` | Create campaign, ad group and ad with all three initially disabled. These groups include update methods. |
+| `200`, `210`, `220` | Read the campaign, group and ad when proving the full provider-side paused chain by API or for the existing lifecycle controls. |
+| `44` | Integrated report for campaign results. |
+
+App creation's **Confirm** sends the app for verification. Obtain scoped approval before that action or an agreement acceptance. After approval, secure the API for Business **app ID, secret and portal-generated authorization URL** in `APP_TIKTOK_ADS_APP_ID`, `APP_TIKTOK_ADS_SECRET` and `APP_TIKTOK_ADS_AUTH_URL` for the bound TEST app. The Login Kit app uses a separate credential set. Record My Apps verification state and exact approved scopes before requesting advertiser consent. [Advertiser authorization](https://business-api.tiktok.com/portal/docs/marketing-api-authorization/v1.3)
+
+### Advertiser evidence with no spend
+
+- TikTok's legacy Business sandbox retires by **1 December 2026**. Its reports are mock data and it cannot prove the complete advertiser authorization and creative-picker flow. Use TikTok's documented successor, a dedicated test advertiser on the production API. [Business sandbox](https://business-api.tiktok.com/portal/docs/sandbox-accounts/v1.3)
+- Approve the actual test advertiser before use. It must be SAR with a linked TikTok **Business Account** eligible for Spark video pushes and a test library video. Keep activation disabled. Read advertiser info, identity and library before any writes. Preserve the advertiser's official permission screen and redacted response request IDs.
+- For an explicitly approved paused-creation run, use one synthetic project and video in Wassel Campaigns. Confirm the campaign, group and ad each show `DISABLE` in TikTok and Spark creative is ads-only. Read the actual report and check zero delivery and spend. Check reopen and repeated create against the same Wassel campaign. Keep the advertiser evidence separate from organic sandbox evidence. [Identity eligibility](https://business-api.tiktok.com/portal/docs/get-the-identity-list/v1.3) · [Ad creation](https://business-api.tiktok.com/portal/docs/create-ads/v1.3)
+- The activation and monitoring implementation exists behind its own gates. The current TEST endpoint is disabled. Wallet-funded TikTok rejects funding until the independently renewable payer/control contract below is established. [Marketing activation](../marketing/activation-engineering.md)
+
+### T1 request for TikTok Business support or the partner representative
+
+> Wassel plans to serve independent Saudi real-estate advertisers through its own Marketing API app. Can Wassel be invoiced in SAR for accounts that those customers continue to own in their own Business Centers? Identify the actual agency or payer scheme, Saudi eligibility and contracting requirements, payer/account linkage and evidence, and customer authorization steps. If the scheme requires common legal ownership, please describe supported alternatives and who owns the advertiser.
+>
+> While Wassel is liable, which independently renewable credential and roles remain usable if the customer's OAuth grant or Business Center sharing is removed? Specify the credential issuer and account binding, required scopes, grant and rotation, revocation behavior, and how Wassel can detect loss of authority. Identify the supported endpoints to verify payer and currency, read and enforce an account spend ceiling, discover campaigns created outside Wassel, stop them and verify delivery state, remove or transfer payer responsibility and confirm when the change becomes effective.
+>
+> Please identify the applicable reports, invoices, credits, fees and VAT fields and the final correction window for residual costs. Can this complete billing and revoke-access workflow be tested on a designated Saudi test advertiser without delivery or spend, and what is the supported test protocol?
+
+TikTok's documented Advanced Payment Portfolio and its link endpoint impose same-entity or same-client boundaries. Those docs establish the reason to ask about the cross-entity arrangement. This request is prepared for review. [Payment Portfolio](https://ads.tiktok.com/resources/help/article/about-payment-portfolio?lang=en) · [Link API](https://business-api.tiktok.com/portal/docs/link-ad-accounts-to-a-payment-portfolio/v1.3)

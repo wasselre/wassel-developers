@@ -1,0 +1,20 @@
+--- a/scripts/product/rendered/linkedin-comments.mjs
++++ b/scripts/product/rendered/linkedin-comments.mjs
+@@ -93,7 +93,7 @@
+   await button.click();
+   const panel = page.locator('.linkedin-comments');
+   await panel.waitFor({ state: 'visible' });
+-  if (state === 'loading') await panel.locator('.app-loading').waitFor({ state: 'visible' });
++  if (state === 'loading') await panel.locator('.standard-loading[data-shown]').waitFor({ state: 'visible' });
+   if (state === 'empty') await panel.locator('.app-notice:not(.danger)').waitFor({ state: 'visible' });
+   if (state === 'error' || state === 'reconnect') await panel.getByRole('alert').waitFor({ state: 'visible' });
+   if (state === 'list') await panel.locator('.linkedin-comments__text').first().waitFor({ state: 'visible' });
+--- a/scripts/product/rendered/marketing-controls.mjs
++++ b/scripts/product/rendered/marketing-controls.mjs
+@@ -56,4 +56,4 @@
+
+-          await open('/m/fixture/linked-campaign'); await page.locator('.app-camp > .standard-tabs').getByRole('tab', { name: t('Results', 'النتائج'), exact: true }).waitFor(); await layout('campaign-results');
++          await open('/m/fixture/linked-campaign'); await page.locator('.app-camp > .standard-tabs').getByRole('tab', { name: t('Results', 'النتائج'), exact: true }).waitFor(); await page.locator('.app-camp-status .app-run').waitFor({ state: 'visible' }); await layout('campaign-results');
+           await chooseTab(t('Ad sets (2)', 'المجموعات الإعلانية (2)')); await layout('campaign-ad-sets');
+           if (width < 768) { assert(await page.locator('.marketing-campaign-card').count() === 2 && await page.locator('.app-camp-table').count() === 0, 'Phone ad sets are not readable cards.'); await page.locator('.marketing-campaign-controls summary').click(); }
+           await page.getByRole('button', { name: t('Filter Spend', 'فلتر الصرف'), exact: true }).first().click(); await page.getByRole('dialog').waitFor();

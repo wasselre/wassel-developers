@@ -1,0 +1,6 @@
+{
+  "application": "wassel-developers",
+  "enabled": false,
+  "note": "Ejar (ECRS) connector. Built against a fake Ejar from NHC's UAT documents v2.25; no route, egress allowlist or credentials yet. Hosts, EP ID and credentials will come from the environment, never from this file. See docs/ejar-connector.md.",
+  "otpApprovalOnly": true
+}

@@ -254,11 +254,12 @@ BEGIN
   IF un IS NOT NULL AND un !~ '^7[0-9]{9}$' THEN RAISE EXCEPTION 'unified_format: The unified number is 10 digits starting with 7' USING ERRCODE = 'WS422'; END IF;
   IF fal IS NULL OR fal !~ '^[0-9]{6,12}$' THEN RAISE EXCEPTION 'fal_required: Enter the office''s FAL licence number' USING ERRCODE = 'WS422'; END IF;
   IF app_private.pm_date(p->>'fal_expires_on') IS NULL THEN RAISE EXCEPTION 'fal_expiry_required: Enter the FAL licence''s expiry date' USING ERRCODE = 'WS422'; END IF;
+  IF coalesce(p->>'ejar_registered', 'false') NOT IN ('true', 'false') THEN RAISE EXCEPTION 'ejar_registered: Choose yes or no' USING ERRCODE = 'WS422'; END IF;
   IF phone IS NOT NULL AND phone !~ '^[0-9]{8,16}$' THEN RAISE EXCEPTION 'phone_format: Enter the phone number as digits' USING ERRCODE = 'WS422'; END IF;
 
   INSERT INTO public.app_pm_ejar_office AS x(workspace_id, cr_number, unified_number, fal_number, fal_expires_on, ejar_registered,
       manager_name, manager_phone, created_by, updated_by)
-  VALUES (ws, cr, un, fal, app_private.pm_date(p->>'fal_expires_on'), coalesce((p->>'ejar_registered')::boolean, false),
+  VALUES (ws, cr, un, fal, app_private.pm_date(p->>'fal_expires_on'), (p->>'ejar_registered') = 'true',
       app_private.pm_text(p->>'manager_name', 160), phone, actor, actor)
   ON CONFLICT (workspace_id) DO UPDATE SET cr_number = excluded.cr_number, unified_number = excluded.unified_number,
       fal_number = excluded.fal_number, fal_expires_on = excluded.fal_expires_on, ejar_registered = excluded.ejar_registered,
@@ -309,6 +310,20 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'office', app_private.pm_ejar_office_row(o));
 END $$;
 
+-- A whole number from a payload key: JSON null clears it; anything else that is not a whole
+-- number is refused, never written as NULL or rounded.
+CREATE FUNCTION app_private.pm_ejar_whole(p jsonb, k text) RETURNS integer
+LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, app_private, pg_temp AS $$
+DECLARE v numeric;
+BEGIN
+  IF p->k IS NULL OR jsonb_typeof(p->k) = 'null' THEN RETURN NULL; END IF;
+  v := app_private.pm_num(p->>k);
+  IF v IS NULL OR v <> trunc(v) OR v < 0 OR v > 2147483647 THEN
+    RAISE EXCEPTION 'ejar_format: % is not in the format Ejar expects', k USING ERRCODE = 'WS422';
+  END IF;
+  RETURN v::integer;
+END $$;
+
 -- Ejar fields of a building, unit or person. Only the fields sent change; null clears one.
 CREATE FUNCTION public.app_pm_ejar_details_save(p_entity text, p_id uuid, p_payload jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
@@ -335,9 +350,9 @@ BEGIN
         na_postal_code = CASE WHEN p ? 'na_postal_code' THEN app_private.pm_text(p->>'na_postal_code', 10) ELSE na_postal_code END,
         na_additional_number = CASE WHEN p ? 'na_additional_number' THEN app_private.pm_text(p->>'na_additional_number', 10) ELSE na_additional_number END,
         na_street = CASE WHEN p ? 'na_street' THEN app_private.pm_text(p->>'na_street', 160) ELSE na_street END,
-        ejar_region_id = CASE WHEN p ? 'ejar_region_id' THEN app_private.pm_num(p->>'ejar_region_id')::integer ELSE ejar_region_id END,
-        ejar_city_id = CASE WHEN p ? 'ejar_city_id' THEN app_private.pm_num(p->>'ejar_city_id')::integer ELSE ejar_city_id END,
-        ejar_district_id = CASE WHEN p ? 'ejar_district_id' THEN app_private.pm_num(p->>'ejar_district_id')::integer ELSE ejar_district_id END,
+        ejar_region_id = CASE WHEN p ? 'ejar_region_id' THEN app_private.pm_ejar_whole(p, 'ejar_region_id') ELSE ejar_region_id END,
+        ejar_city_id = CASE WHEN p ? 'ejar_city_id' THEN app_private.pm_ejar_whole(p, 'ejar_city_id') ELSE ejar_city_id END,
+        ejar_district_id = CASE WHEN p ? 'ejar_district_id' THEN app_private.pm_ejar_whole(p, 'ejar_district_id') ELSE ejar_district_id END,
         ejar_property_type = CASE WHEN p ? 'ejar_property_type' THEN app_private.pm_text(p->>'ejar_property_type', 40) ELSE ejar_property_type END,
         ejar_property_usage = CASE WHEN p ? 'ejar_property_usage' THEN app_private.pm_text(p->>'ejar_property_usage', 40) ELSE ejar_property_usage END,
         ejar_facilities = CASE WHEN p ? 'ejar_facilities' THEN CASE WHEN jsonb_typeof(p->'ejar_facilities') = 'object' THEN p->'ejar_facilities' END ELSE ejar_facilities END,
@@ -365,7 +380,7 @@ BEGIN
       UPDATE public.app_pm_units SET
         ejar_unit_type = CASE WHEN p ? 'ejar_unit_type' THEN app_private.pm_text(p->>'ejar_unit_type', 40) ELSE ejar_unit_type END,
         ejar_unit_usage = CASE WHEN p ? 'ejar_unit_usage' THEN app_private.pm_text(p->>'ejar_unit_usage', 40) ELSE ejar_unit_usage END,
-        rooms = CASE WHEN p ? 'rooms' THEN app_private.pm_num(p->>'rooms')::integer ELSE rooms END,
+        rooms = CASE WHEN p ? 'rooms' THEN app_private.pm_ejar_whole(p, 'rooms') ELSE rooms END,
         ejar_amenities = CASE WHEN p ? 'ejar_amenities' THEN CASE WHEN jsonb_typeof(p->'ejar_amenities') = 'object' THEN p->'ejar_amenities' END ELSE ejar_amenities END,
         version = version + 1, updated_by = actor, updated_at = now()
        WHERE id = u.id;
@@ -441,7 +456,7 @@ BEGIN
   RAISE EXCEPTION 'unknown_action: Unknown action' USING ERRCODE = 'WS422';
 END $$;
 
-REVOKE ALL ON FUNCTION app_private.pm_ejar_office_row(public.app_pm_ejar_office) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION app_private.pm_ejar_office_row(public.app_pm_ejar_office), app_private.pm_ejar_whole(jsonb, text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.app_pm_ejar_office(), public.app_pm_ejar_details(text, uuid), public.app_pm_ejar_office_save(jsonb),
   public.app_pm_ejar_details_save(text, uuid, jsonb), public.app_pm_ejar_iban_action(text, jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.app_pm_ejar_office(), public.app_pm_ejar_details(text, uuid), public.app_pm_ejar_office_save(jsonb),

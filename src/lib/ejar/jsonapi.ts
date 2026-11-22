@@ -2,6 +2,7 @@
  * Ejar speaks JSON:API: `{ data: { id, type, attributes, relationships }, included, meta, links }`.
  * These helpers read and write that shape so the rest of the connector works with plain objects.
  */
+import { EjarError } from './errors';
 
 export interface Resource<A = Record<string, unknown>> {
   id: string;
@@ -29,11 +30,18 @@ export function clean<T extends Record<string, unknown>>(value: T): T {
   return out as T;
 }
 
-/** The single resource of a document, with its id merged into the attributes. */
-export function one<A extends Record<string, unknown>>(doc: unknown): A & { id: string; type: string } {
-  const data = (doc as Document<A> | null)?.data;
-  if (!data || Array.isArray(data)) throw new Error('Expected one Ejar resource.');
-  return { ...data.attributes, id: String(data.id), type: data.type };
+/**
+ * The single resource of a document, with its id merged into the attributes. Ejar answers some
+ * calls as `{status, result, data: [one]}`; a one-element list is accepted. Any other shape is an
+ * EjarError (kind `unexpected`) so callers can still tell what failed.
+ */
+export function one<A extends Record<string, unknown>>(doc: unknown, operation = 'Ejar'): A & { id: string; type: string } {
+  const raw = (doc as Document<A> | null)?.data;
+  const data = Array.isArray(raw) && raw.length === 1 ? raw[0] : raw;
+  if (!data || Array.isArray(data) || typeof data !== 'object') {
+    throw new EjarError({ message: `Ejar answered ${operation} in a shape the connector does not know.`, kind: 'unexpected', operation });
+  }
+  return { ...(data.attributes ?? {}), id: String(data.id), type: data.type } as A & { id: string; type: string };
 }
 
 /** The list of resources of a document. */

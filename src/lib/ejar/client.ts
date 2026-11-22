@@ -198,7 +198,11 @@ export class EjarClient {
   /** Submits once every journey step is `success`; refuses locally otherwise. */
   async submit(contractId: string) {
     const contract = await this.getContract(contractId);
-    const open = (contract.journey_states ?? []).filter(s => s.status !== 'success').map(s => s.name);
+    // No steps at all is not "all steps done": refuse rather than submit on a missing or renamed field.
+    if (!Array.isArray(contract.journey_states) || contract.journey_states.length === 0) {
+      throw new EjarError({ message: 'Ejar did not say which contract steps are complete; not submitting.', kind: 'safety', operation: 'PatchContractSubmit' });
+    }
+    const open = contract.journey_states.filter(s => s.status !== 'success').map(s => s.name);
     if (open.length) {
       throw new EjarError({ message: `Contract is not complete in Ejar: ${open.join(', ')}.`, kind: 'safety', operation: 'PatchContractSubmit' });
     }

@@ -24,7 +24,8 @@ export interface EjarConnection {
   directBaseUrl: string;
   /**
    * Paths the documents do not give yet ("Update soon"), keyed by operation name,
-   * e.g. `{ UpdateContractStatus: 'https://…/ecrs/contracts/{contract_id}/update_contract_status' }`.
+   * e.g. `{ UpdateContractStatus: 'https://…/ecrs/contracts/{contractId}/update_contract_status' }`.
+   * Placeholders use the connector's camelCase argument names (`{contractId}`, `{partyId}`), not Ejar's.
    */
   pathOverrides?: Record<string, string>;
   /** External Platform ID that Ejar issues to Wassel (`X-EPID`). */
@@ -92,8 +93,10 @@ export class EjarTransport {
         return await this.once<T>(opts);
       } catch (error) {
         if (!(error instanceof EjarError)) throw error;
-        // An expired token: log in again once, then repeat the call.
-        if (error.kind === 'auth' && this.connection.auth.mode === 'api_user' && !refreshed && opts.operation !== 'Login') {
+        // An expired token (401 or E1256): log in again once, then repeat the call. A 403 is a refusal
+        // (an office not approved yet), not an expired token, so it is never repeated.
+        const expired = error.httpStatus === 401 || error.code === 'E1256';
+        if (expired && this.connection.auth.mode === 'api_user' && !refreshed && opts.operation !== 'Login') {
           refreshed = true;
           this.token = null;
           continue;

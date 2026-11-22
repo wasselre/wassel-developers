@@ -79,3 +79,12 @@ describe('migration 20261122100100 (readiness)', () => {
     expect(sql).toMatch(/pm_lease_visible\(l\)/);
   });
 });
+
+describe('migration 20261122100000 review fixes', () => {
+  const sql = readFileSync('supabase/migrations/20261122100000_pm_ejar_connector_fields.sql', 'utf8');
+  it('never writes a non-number as NULL or rounds it, and never casts a payload boolean raw', () => {
+    expect(sql).not.toMatch(/pm_num\(p->>'[a-z_]+'\)::integer/);
+    expect(sql.match(/pm_ejar_whole\(p, '/g)).toHaveLength(4);
+    expect(sql).not.toMatch(/->>'ejar_registered'\)::boolean/);
+  });
+});

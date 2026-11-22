@@ -255,6 +255,7 @@ const ERRORS: Words = {
   ejar_field: ['لا يُحفظ هذا الحقل هنا.', 'This field cannot be saved here.'],
   ejar_format: ['قيمة ليست بالصيغة التي يطلبها إيجار.', 'A value is not in the format Ejar expects.'],
   ejar_entity: ['نوع سجل غير معروف.', 'Unknown record type.'],
+  ejar_registered: ['اختر نعم أو لا.', 'Choose yes or no.'],
   ejar_verified: ['تحقق إيجار من هذا الشخص؛ لا تتغير بيانات هويته هنا.', 'Ejar has verified this person; their identity cannot change here.'],
   cr_required: ['أدخل رقم السجل التجاري أو الرقم الموحد.', 'Enter the CR number or the unified number.'],
   cr_format: ['رقم السجل التجاري 10 أرقام.', 'The CR number is 10 digits.'],

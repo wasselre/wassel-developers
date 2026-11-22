@@ -40,8 +40,8 @@ const STATUS_WORDS: Record<EjarActivationStatus, { ar: string; en: string; tone:
   refused: { ar: 'رفض إيجار الطلب', en: 'Ejar refused', tone: 'danger' },
 };
 
-/** Loads one Ejar call with the screen's five states. */
-function useEjarLoad<T>(fn: () => Promise<T>) {
+/** Loads one Ejar call with the screen's five states. `deps` are what the call reads (a lease id): a change loads again. */
+function useEjarLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
   const isAr = useIsAr();
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState('');
@@ -49,13 +49,24 @@ function useEjarLoad<T>(fn: () => Promise<T>) {
   const reload = useCallback(async () => {
     try { setData(await fn()); setError(''); } catch (e) { setError(pmError(e, isAr)); setAttempt((n) => n + 1); throw e; }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAr]);
+  }, [isAr, ...deps]);
   useEffect(() => { void reload().catch(() => undefined); }, [reload]);
   const status: ScreenStatus = error && !data ? 'failed' : data ? 'ready' : 'loading';
   return { data, setData, error, attempt, status, reload };
 }
 
 // ---------------------------------------------------------------- the office's Ejar link
+
+/** Stored digits (country code included, no +) to the phone box's E.164. */
+export function phoneForField(stored: string | null | undefined): string {
+  const digits = (stored ?? '').replace(/\D/g, '');
+  return digits ? `+${digits}` : '';
+}
+
+/** The phone box's value back to stored digits; null when empty. */
+export function phoneForDatabase(value: string): string | null {
+  return value.replace(/\D/g, '') || null;
+}
 
 export function EjarOfficeSection() {
   const t = useT();
@@ -82,7 +93,8 @@ export function OfficeLink({ office, isAr, onSaved }: { office: EjarOffice; isAr
   const [falExpiry, setFalExpiry] = useState(office.fal_expires_on ?? '');
   const [registered, setRegistered] = useState(office.ejar_registered);
   const [managerName, setManagerName] = useState(office.manager_name ?? '');
-  const [managerPhone, setManagerPhone] = useState(office.manager_phone ?? '');
+  // The database keeps digits only (966500001234); the phone box reads and writes E.164 (+966500001234).
+  const [managerPhone, setManagerPhone] = useState(phoneForField(office.manager_phone));
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [failure, setFailure] = useState('');
@@ -95,7 +107,7 @@ export function OfficeLink({ office, isAr, onSaved }: { office: EjarOffice; isAr
     setBusy(true); setFailure('');
     try {
       const res = await api.saveOffice({ cr_number: cr || null, unified_number: unified || null, fal_number: fal, fal_expires_on: falExpiry,
-        ejar_registered: registered, manager_name: managerName || null, manager_phone: managerPhone.replace(/\D/g, '') || null, expected_version: office.version });
+        ejar_registered: registered, manager_name: managerName || null, manager_phone: phoneForDatabase(managerPhone), expected_version: office.version });
       onSaved({ ...res.office, can: office.can });
       setSaved(true);
     } catch (e) { setFailure(pmError(e, isAr)); setFailures((n) => n + 1); } finally { setBusy(false); }
@@ -150,7 +162,7 @@ export function OfficeLink({ office, isAr, onSaved }: { office: EjarOffice; isAr
 function ActivationStep({ blockers, isAr }: { blockers: Array<{ key: string; ar: string; en: string }>; isAr: boolean }) {
   const t = useT();
   return <div className="space-y-2 border-t border-[rgba(107,66,38,0.10)] pt-4">
-    <h3 className="text-base font-bold text-charcoal">{t('طلب ربط المكتب', 'Link request')}</h3>
+    <h4 className="text-base font-bold text-charcoal">{t('طلب ربط المكتب', 'Link request')}</h4>
     {blockers.length > 0
       ? <ul className="space-y-1 text-base text-charcoal">{blockers.map((b) => <li key={b.key}>{isAr ? b.ar : b.en}</li>)}</ul>
       : <p className="text-base text-charcoal">{t('البيانات مكتملة. سيرسل وصل الطلب إلى إيجار، ثم يوافق مدير المكتب برسالة نصية خلال 7 أيام.', 'The details are complete. Wassel will send the request to Ejar, then the office manager approves by SMS within 7 days.')}</p>}
@@ -185,7 +197,8 @@ export function EjarReadinessSection() {
         <p className="text-sm text-charcoal">{t('العقود التي ينقصها شيء تظهر أولاً. افتح عقداً لترى ما ينقصه.', 'Leases missing something come first. Open one to see what it lacks.')}</p>
         <DataList rows={data} columns={columns} onOpen={(r) => setOpen(open === r.id ? null : r.id)}
           lateReason={(r) => (r.ready ? undefined : t('لا يمكن إرساله بعد', 'Cannot be sent yet'))} />
-        {open && <LeaseReadinessPanel leaseId={open} number={data.find((r) => r.id === open)?.number ?? ''} />}
+        {/* Keyed per lease: another lease starts from its own loading state, never the previous lease's items. */}
+        {open && <LeaseReadinessPanel key={open} leaseId={open} number={data.find((r) => r.id === open)?.number ?? ''} />}
       </div>}
     </ScreenState>
   </Section>;
@@ -197,9 +210,9 @@ const AREA_ORDER: ReadinessArea[] = ['office', 'lease', 'property', 'unit', 'own
 export function LeaseReadinessPanel({ leaseId, number }: { leaseId: string; number: string }) {
   const t = useT();
   const api = useContext(EjarApiContext);
-  const { data, error, attempt, status, reload } = useEjarLoad(() => api.readiness(leaseId));
+  const { data, error, attempt, status, reload } = useEjarLoad(() => api.readiness(leaseId), [leaseId]);
   return <div className="rounded-2xl border border-[rgba(107,66,38,0.18)] bg-white p-4" aria-live="polite">
-    <h3 className="mb-3 text-lg font-bold text-charcoal">{t('ما ينقص العقد', 'What the lease lacks')} <bdi>{number}</bdi></h3>
+    <h4 className="mb-3 text-lg font-bold text-charcoal">{t('ما ينقص العقد', 'What the lease lacks')} <bdi>{number}</bdi></h4>
     <ScreenState status={status}
       loading={{ variant: 'record-body', label: t('جارٍ فحص العقد', 'Checking the lease') }}
       failed={{ message: error || t('تعذّر فحص العقد. لم يتغير شيء. حاول مرة أخرى.', 'Could not check the lease. Nothing changed. Try again.'), onRetry: reload, attempt }}>
@@ -222,7 +235,7 @@ export function ReadinessBody({ data }: { data: LeaseReadiness }) {
             const items = data.items.filter((i) => i.area === area).sort((a, b) => (a.level === b.level ? 0 : a.level === 'error' ? -1 : 1));
             if (!items.length) return null;
             return <div key={area} className="space-y-2">
-              <h4 className="text-base font-bold text-charcoal">{READINESS_AREAS[area][isAr ? 0 : 1]}</h4>
+              <p className="text-base font-bold text-charcoal">{READINESS_AREAS[area][isAr ? 0 : 1]}</p>
               <ul className="space-y-2">{items.map((i, n) => <ReadinessLine key={`${i.code}-${i.entity_id ?? n}`} item={i} isAr={isAr} />)}</ul>
             </div>;
           })}

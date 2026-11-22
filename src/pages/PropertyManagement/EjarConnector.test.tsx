@@ -82,3 +82,27 @@ describe('a lease\'s readiness', () => {
     expect(renderToStaticMarkup(<ReadinessBody data={data([])} />)).toContain('العقد جاهز للإرسال');
   });
 });
+
+describe('review fixes on the screens', () => {
+  it('round-trips the stored manager phone through the phone box without doubling +966', async () => {
+    const { phoneForField, phoneForDatabase } = await import('./EjarConnector');
+    expect(phoneForField('966500001234')).toBe('+966500001234');
+    expect(phoneForDatabase(phoneForField('966500001234'))).toBe('966500001234');
+    expect(phoneForField(null)).toBe('');
+    expect(phoneForDatabase('')).toBeNull();
+    lang('en');
+    expect(draw({ manager_phone: '966500001234' })).not.toMatch(/966[\s ]*966/);
+  });
+
+  it('reloads a lease\'s readiness when the lease changes, and remounts per lease', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync('src/pages/PropertyManagement/EjarConnector.tsx', 'utf8');
+    expect(src).toContain('useEjarLoad(() => api.readiness(leaseId), [leaseId])');
+    expect(src).toContain('<LeaseReadinessPanel key={open}');
+  });
+
+  it('keeps sub-titles below the section title (B2.4)', async () => {
+    const { readFileSync } = await import('node:fs');
+    expect(readFileSync('src/pages/PropertyManagement/EjarConnector.tsx', 'utf8')).not.toMatch(/<h[123][ >]/);
+  });
+});

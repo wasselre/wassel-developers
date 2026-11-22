@@ -224,3 +224,45 @@ describe('validators', () => {
     expect(v.checkTerms(mandatoryTerms.slice(1))).toHaveLength(1);
   });
 });
+
+describe('review fixes', () => {
+  it('does not log in again on a 403 refusal (only 401 or E1256 means an expired token)', async () => {
+    const fake = new FakeEjar('2027-01-10');
+    fake.addOffice({ crNumber: OFFICE_CR, registeredInEjar: true, falValid: true });
+    const platform = EjarClient.create(fake.connection, fake.fetch);
+    const a = await platform.requestActivation({ crNumber: OFFICE_CR, requestedServices: ['ecrs'] });
+    await platform.forOffice(a.uuid).createContract({ contract_start_date: '2027-02-01', contract_end_date: '2027-12-31', contract_type: 'residential', custom_terms_accepted: false }).catch(() => undefined);
+    expect(fake.requests.filter(r => r.url.endsWith('/auth/api_users/login'))).toHaveLength(1);
+    expect(fake.requests.filter(r => r.url.endsWith('/PostContract'))).toHaveLength(1);
+  });
+
+  it('reads a one-element list as one resource and types any other shape as an EjarError', async () => {
+    const { one } = await import('./jsonapi');
+    expect(one({ data: [{ id: 'c1', type: 'contracts', attributes: { state: 'draft' } }] })).toMatchObject({ id: 'c1', state: 'draft' });
+    for (const bad of [{ data: [] }, { data: [{ id: 'a', type: 't', attributes: {} }, { id: 'b', type: 't', attributes: {} }] }, {}, null]) {
+      expect(() => one(bad, 'PostContract')).toThrow(EjarError);
+    }
+  });
+
+  it('refuses to submit when Ejar sends no journey steps', async () => {
+    const fake = new FakeEjar('2027-01-10');
+    const { office } = await activatedOffice(fake);
+    const contract = await draftWithUnits(office, fake);
+    const original = fake.fetch;
+    const noSteps: typeof fetch = async (input, init) => {
+      const res = await original(input, init);
+      if (!String(input).includes('GetContractDetails')) return res;
+      const doc = await res.json() as { data: { attributes: Record<string, unknown> } };
+      delete doc.data.attributes.journey_states;
+      return new Response(JSON.stringify(doc), { status: 200 });
+    };
+    const bare = new EjarClient(new EjarTransport(fake.connection, noSteps)).forOffice(fake.requests.find(r => r.headers['x-client-bo-uuid'])!.headers['x-client-bo-uuid']!);
+    await expect(bare.submit(contract.id)).rejects.toMatchObject({ kind: 'safety' });
+    expect(fake.requests.some(r => r.url.includes('PatchContractSubmit'))).toBe(false);
+  });
+
+  it('fills an override path from camelCase placeholders', () => {
+    const bases = { gatewayBaseUrl: 'https://gw.example/ecrs', directBaseUrl: 'https://direct.example', pathOverrides: { UpdateContractStatus: 'https://x.example/contracts/{contractId}/update_contract_status' } };
+    expect(operationUrl('UpdateContractStatus', { contractId: 'c 1' }, bases)).toBe('https://x.example/contracts/c%201/update_contract_status');
+  });
+});

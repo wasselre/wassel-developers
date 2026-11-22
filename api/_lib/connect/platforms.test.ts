@@ -132,6 +132,13 @@ describe('Connect platform contracts', () => {
     expect(result.scopes).toEqual(['video.publish', 'user.info.basic']);
   });
 
+  it.each([undefined, ['user.info.basic'], 'user.info.basic video.publish'])('does not infer TikTok grants from the request when scope is %j', async scope => {
+    await expect(exchangePlatformCode('tiktok', 'code', { ...state, platform: 'tiktok' }, {
+      env, capability, permit: () => true,
+      fetch: async () => jsonResponse({ access_token: 'access', open_id: 'creator', refresh_token: 'refresh', expires_in: 7200, refresh_expires_in: 15_552_000, scope }),
+    })).rejects.toMatchObject({ code: 'token_exchange_failed' });
+  });
+
   it('reads exactly one TikTok profile and accepts only its documented ok error object', async () => {
     const fetchFake = vi.fn(async () => jsonResponse({
       data: { user: { open_id: 'documented-open_id-1', display_name: '  Documented TikTok  ', avatar_url: 'https://cdn.example/avatar' } },

@@ -14,15 +14,22 @@ function unaudited(f: ReturnType<typeof syntheticTikTokOrganic>) {
 }
 
 describe('TikTok organic audit and publishing rules', () => {
-  it('forces SELF_ONLY and sends explicit disclosure flags for a private unaudited creator', async () => {
+  it('sends an explicitly chosen SELF_ONLY audience and disclosure flags for a private unaudited creator', async () => {
     const f = syntheticTikTokOrganic();
     f.setPrivacyOptions(['FOLLOWER_OF_CREATOR', 'MUTUAL_FOLLOW_FRIENDS', 'SELF_ONLY']);
-    f.post.data = { ...f.post.data, privacy_level: 'PUBLIC_TO_EVERYONE' };
+    f.post.data = { ...f.post.data, privacy_level: 'SELF_ONLY' };
     const adapter = unaudited(f);
     const result = await adapter.publish(f.post, f.ctx);
     expect(result.state).toBe('confirmed');
     const init = f.requests.find(request => request.url.endsWith('/video/init/'));
     expect(init?.body?.post_info).toMatchObject({ privacy_level: 'SELF_ONLY', brand_content_toggle: false, brand_organic_toggle: false });
+  });
+  it.each([undefined, 'FOLLOWER_OF_CREATOR', 'PUBLIC_TO_EVERYONE'])('refuses to substitute Only me for the unreviewed audience %s', async privacy => {
+    const f = syntheticTikTokOrganic();
+    f.setPrivacyOptions(['FOLLOWER_OF_CREATOR', 'SELF_ONLY']);
+    f.post.data = { ...f.post.data, privacy_level: privacy };
+    await expect(unaudited(f).publish(f.post, f.ctx)).resolves.toMatchObject({ state: 'unknown', detail: expect.stringMatching(/privacy option|Only me/) });
+    expect(f.publishCalls()).toBe(0);
   });
   it('refuses branded content, public accounts and more than five users before audit', async () => {
     const branded = syntheticTikTokOrganic();
@@ -37,6 +44,7 @@ describe('TikTok organic audit and publishing rules', () => {
 
     const capped = syntheticTikTokOrganic();
     capped.setPrivacyOptions(['FOLLOWER_OF_CREATOR', 'SELF_ONLY']);
+    capped.post.data = { ...capped.post.data, privacy_level: 'SELF_ONLY' };
     capped.recentPostingAccounts.mockResolvedValue(['one', 'two', 'three', 'four', 'five']);
     await expect(unaudited(capped).publish(capped.post, capped.ctx)).resolves.toMatchObject({ state: 'unknown', detail: expect.stringContaining('5 distinct') });
     expect(capped.publishCalls()).toBe(0);
@@ -50,6 +58,13 @@ describe('TikTok organic audit and publishing rules', () => {
     missing.post.data = { ...missing.post.data, commercial_content: true };
     await expect(missing.adapter.publish(missing.post, missing.ctx)).resolves.toMatchObject({ state: 'unknown', detail: expect.stringContaining('Choose Your brand') });
     expect(missing.publishCalls()).toBe(0);
+  });
+  it('refuses follower-only branded content even if TikTok includes that audience for the creator', async () => {
+    const f = syntheticTikTokOrganic();
+    f.setPrivacyOptions(['FOLLOWER_OF_CREATOR', 'MUTUAL_FOLLOW_FRIENDS', 'SELF_ONLY']);
+    f.post.data = { ...f.post.data, privacy_level: 'FOLLOWER_OF_CREATOR', commercial_content: true, brand_content_toggle: true };
+    await expect(f.adapter.publish(f.post, f.ctx)).resolves.toMatchObject({ state: 'unknown', detail: expect.stringContaining('Mutual friends') });
+    expect(f.publishCalls()).toBe(0);
   });
   it('checkpoints a single-chunk upload before sending bytes, then reads the same publish id', async () => {
     const f = syntheticTikTokOrganic();

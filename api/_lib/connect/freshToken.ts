@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { connectionToken } from '../socialConnections/index.js';
 import { refreshPlatformConnection, RefreshConnectionError, type RefreshConnectionOptions } from './refresh.js';
+import { supportsPlatformRefresh } from './platforms.js';
 
 export { RefreshConnectionError } from './refresh.js';
 
@@ -28,7 +29,7 @@ export async function tokenHolder(client: SupabaseClient, id: string): Promise<{
 }
 
 /**
- * B13: the one server-side step adapters take before using a stored X, Google or Snapchat (B14) token. It resolves the token
+ * The server-side step adapters take before using a renewable account token. It resolves the token
  * holder, and renews the grant when it has expired or has less than five minutes left (single-flight, see
  * refreshPlatformConnection). Other platforms return their stored token unchanged. Throws
  * RefreshConnectionError: `needs_reconnect` (the row says so now) or `unavailable` (temporary).
@@ -40,7 +41,7 @@ export async function freshConnectionToken(
 ): Promise<string> {
   const holder = await tokenHolder(client, id);
   if (!holder) throw new RefreshConnectionError('needs_reconnect');
-  if (holder.platform !== 'x' && holder.platform !== 'google_ads' && holder.platform !== 'snapchat') {
+  if (!supportsPlatformRefresh(holder.platform)) {
     const token = await connectionToken(client, holder.id);
     if (!token) throw new RefreshConnectionError('needs_reconnect');
     return token;

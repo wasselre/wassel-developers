@@ -43,9 +43,35 @@ The module uses no Vercel, Supabase or browser APIs, so it can move unchanged to
 | Renew, amend, terminate, contract PDF | Not in the API | Not built |
 | Guarantor role | None in the API | Not offered |
 
+## Phase 2: data (migration `20261122100000_pm_ejar_connector_fields.sql`, **not applied anywhere**)
+
+| What | Where |
+|---|---|
+| The office's Ejar link: CR or unified number, FAL number and expiry, "registered on Ejar", the manager who gets the SMS, activation state, Ejar's request number, BO UUID, and Ejar's last refusal (code plus its own Arabic and English text) | `app_pm_ejar_office`, one row per company |
+| Ejar's "property" fields: National Address (4/5/4 digits), Ejar region/city/district ids, property type and use, facilities, title deed (type, number, Hijri issue date, place), Ejar ids | new columns on `app_pm_buildings` |
+| Ejar unit type (41 values) and use, rooms, amenities, Ejar unit id | new columns on `app_pm_units` |
+| Date of birth and its calendar, organisation registration date, Ejar entity id and verification time | new columns on `app_pm_parties` |
+| IBAN with account holder name | `app_pm_ejar_ibans` |
+| Ejar contract id | `app_pm_leases.ejar_contract_id` |
+
+**Permissions:**
+- `pm.ejar.office` sets up the office's link.
+- `pm.ejar.send` prepares, sends and submits leases, and starts party approvals.
+
+Both are seeded to the Manager role only; the owner gives them to other roles in Roles. Editing a record's Ejar fields uses the key that already edits that record (`pm.properties.manage`, `pm.parties.manage`, plus `pm.parties.identity` for date of birth and IBANs). Without `pm.parties.identity`, dates of birth are hidden and IBANs are masked.
+
+**Functions:**
+- `app_pm_ejar_office` and `app_pm_ejar_office_save` read and save the office's link.
+- `app_pm_ejar_details` and `app_pm_ejar_details_save` read and save a building's, unit's or person's Ejar fields. Only the fields sent change.
+- `app_pm_ejar_iban_action` adds or archives an IBAN.
+- `app_pm_ejar_office_activation` records Ejar's answer about the link. It is **service role only**, so a browser can never mark an office as linked.
+
+The office's CR and FAL cannot change while a request is pending or linked. A person Ejar has verified keeps their identity locked. The app wrapper is `src/lib/propertyManagement/ejar.ts`.
+
+Not verified on a database yet: there is no local Postgres on the build machine. The offline chain and compatibility checks pass.
+
 ## Next phases
 
-2. Migration: office FAL, CR, Ejar membership, BO UUID and activation state; Ejar-format fields; permission keys.
 3. Readiness check per lease.
 4. Screens: office activation and refusal messages.
 

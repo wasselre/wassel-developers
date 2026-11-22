@@ -643,7 +643,9 @@ export const modulesConfig = {
           "prefix": "pm."
         }
       ],
-      "configs": [],
+      "configs": [
+        "config/ejar.json"
+      ],
       "workerLanes": [],
       "cronJobs": []
     },

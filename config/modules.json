@@ -385,7 +385,7 @@
       ],
       "apiPrefixes": [],
       "permissionPrefixes": [{ "kind": "property", "prefix": "pm." }],
-      "configs": [],
+      "configs": ["config/ejar.json"],
       "workerLanes": [],
       "cronJobs": []
     },

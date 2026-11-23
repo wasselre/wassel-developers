@@ -9,7 +9,7 @@ import { runHook, validOrigin, issueNumbers } from './claude-session-context.mjs
 
 const script = fileURLToPath(new URL('./claude-session-context.mjs', import.meta.url));
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-const context = result => result?.hookSpecificOutput?.additionalContext || result?.additionalContext || '';
+const context = result => result?.hookSpecificOutput?.additionalContext || '';
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'wassel hook space '));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -96,6 +96,34 @@ test('newly requested closed issue is fetched within throttle without fetching m
   assert.match(f.calls.filter(c => c.binary === 'gh').at(-1).input, /selected77/);
   assert.ok(!JSON.stringify(f.calls).includes('private-prompt-sentinel'));
 });
+test('explicit task choice outranks three earlier branch matches and tracker', t => {
+  const f = fixture(t);
+  f.setIssues([10, 11, 12, 77].map(number => ({ number, title: 'Task ' + number, body: 'codex/test-hook\nComplete handoff for ' + number, state: 'OPEN', updatedAt: '2026-11-23' })));
+  f.invoke();
+  const result = f.invoke({ hook_event_name: 'UserPromptSubmit', prompt: 'issue #77' }, 1800000001000);
+  assert.equal(result.hookSpecificOutput.hookEventName, 'UserPromptSubmit');
+  assert.equal(Object.hasOwn(result, 'additionalContext'), false);
+  assert.match(context(result), /#77 Task 77 \[OPEN\]/);
+  assert.match(context(result), /Continuation tracker #10/);
+  const firstSelected = context(result).indexOf('#77 Task 77');
+  assert.ok(firstSelected < context(result).indexOf('#11 Task 11'));
+});
+test('a fresh offline session reuses same-worktree cached issues with stale warning', t => {
+  const f = fixture(t); f.invoke(); f.setOffline(true);
+  const text = context(f.invoke({ session_id: 'brand-new-offline', source: 'startup' }, 1800000300001));
+  assert.match(text, /#11 Task/); assert.match(text, /Continuation tracker #10/); assert.match(text, /Cached handoffs may be stale/);
+});
+test('unavailable explicit issue is reported rather than silently substituted', t => {
+  const f = fixture(t); f.invoke();
+  const text = context(f.invoke({ hook_event_name: 'UserPromptSubmit', prompt: 'issue #404' }, 1800000001000));
+  assert.match(text, /Requested issue #404 was not found or is unavailable/);
+  assert.ok(!text.includes('#11 Task [OPEN]'));
+});
+test('a similarly named branch does not select another task', t => {
+  const f = fixture(t);
+  f.setIssues([{ number: 77, title: 'Other task', body: 'Branch codex/test-hook-extra', state: 'OPEN', updatedAt: '2026-11-23' }]);
+  assert.match(context(f.invoke()), /No unique task handoff matched/);
+});
 test('updated upstream rules are reported and cached without replacing local rules', t => {
   const f = fixture(t); f.invoke(); const oldHead = git(f.root, 'rev-parse', 'HEAD');
   writeFileSync(join(f.root, 'AGENTS.md'), '# Updated upstream\n'); git(f.root, 'add', 'AGENTS.md'); git(f.root, 'commit', '-m', 'New rules');
@@ -130,6 +158,13 @@ test('large context stays bounded and retains warnings and complete cached issue
   assert.ok(text.length <= 9500); assert.match(text, /LIMITATION: GitHub main refresh failed/);
   const path = text.split('\n').find(v => v.startsWith('Full issue: ')).slice(12);
   assert.ok(readFileSync(path, 'utf8').includes('Detail '.repeat(2000)));
+});
+test('complete cached issue bodies longer than twenty thousand characters survive', t => {
+  const f = fixture(t); const body = 'codex/test-hook\n' + 'Long detail '.repeat(4000);
+  f.setIssues([{ number: 11, title: 'Long issue', body, state: 'OPEN', updatedAt: '2026-11-23' }]);
+  const text = context(f.invoke());
+  const path = text.split('\n').find(v => v.startsWith('Full issue: ')).slice(12);
+  assert.ok(readFileSync(path, 'utf8').includes(body)); assert.ok(text.length <= 9500);
 });
 test('malformed and oversized CLI input produce bounded nonsecret diagnostics', () => {
   for (const input of ['not-json private-input-sentinel', 'x'.repeat(270000)]) {

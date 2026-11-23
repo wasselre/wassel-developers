@@ -31,7 +31,7 @@ You can test the command directly without starting a model:
 
 ~~~bash
 node --input-type=module -e 'process.stdout.write(JSON.stringify({hook_event_name:"SessionStart",source:"startup",session_id:"manual-check",cwd:process.cwd()}))' | node scripts/claude-session-context.mjs
-node --test scripts/claude-session-context.test.mjs
+node --test scripts/claude-session-context.node-test.mjs
 ~~~
 
 The first command prints one JSON object with additionalContext. It should name
@@ -56,6 +56,9 @@ hook or its Node test suite. Normal application checks still need npm ci.
   Unknown tasks are not guessed or started en masse.
 - Explicit offline, authentication and cache warnings. A failed refresh never
   claims that a cached snapshot is the latest GitHub state.
+  New sessions can reuse the same worktree's downloaded issue context while
+  offline, with the stale-state warning retained. Explicit task choices take
+  priority over branch references; the tracker is separate.
 
 Keep .claude/session-context.json trackerIssues current as projects evolve.
 Put the exact feature branch name and pinned handoff-file links in task issues.

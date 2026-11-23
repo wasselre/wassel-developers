@@ -43,10 +43,13 @@ function normalizeIssue(value) {
     url: 'https://github.com/' + REPOSITORY + '/issues/' + value.number,
   };
 }
+function mentionsBranch(body, branch) {
+  const escaped = branch.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
+  return Boolean(branch) && new RegExp('(?:^|[^A-Za-z0-9_./-])' + escaped + '(?=$|[^A-Za-z0-9_./-])').test(body);
+}
 function output(event, text) {
   if (!text) return null;
-  if (event === 'SessionStart') return { hookSpecificOutput: { hookEventName: event, additionalContext: text.slice(0, LIMIT) } };
-  return { additionalContext: text.slice(0, LIMIT) };
+  return { hookSpecificOutput: { hookEventName: event, additionalContext: text.slice(0, LIMIT) } };
 }
 
 export function runHook(input, options = {}) {
@@ -77,6 +80,8 @@ export function runHook(input, options = {}) {
   const session = digest(trim(input.session_id || 'unknown', 200));
   const statePath = join(cache, 'session-' + session + '.json');
   const state = jsonFile(statePath) || {};
+  const sharedPath = join(cache, 'latest-issues.json');
+  const shared = jsonFile(sharedPath) || {};
   const requested = event === 'UserPromptSubmit' ? issueNumbers(input.prompt) : [];
   const requestedChanged = requested.length && requested.join(',') !== (state.requested || []).join(',');
   const elapsed = now - (state.checkedAt || 0);
@@ -86,7 +91,9 @@ export function runHook(input, options = {}) {
   const warnings = [];
   let mainFresh = false;
   let issuesFresh = false;
-  let issues = Array.isArray(state.issues) ? state.issues.map(normalizeIssue).filter(Boolean) : [];
+  const cached = shared.issuesCheckedAt > (state.issuesCheckedAt || 0) ? shared : state;
+  let issues = Array.isArray(cached.issues) ? cached.issues.map(normalizeIssue).filter(Boolean) : [];
+  let issuesCheckedAt = cached.issuesCheckedAt || 0;
   const selectedNumbers = requested.length ? requested : state.requested || [];
   if (refresh) {
     try {
@@ -109,6 +116,7 @@ export function runHook(input, options = {}) {
       const values = [...repository.issues.nodes, ...explicit.map(n => repository['selected' + n])].map(normalizeIssue).filter(Boolean);
       issues = [...new Map(values.map(v => [v.number, v])).values()];
       issuesFresh = true;
+      issuesCheckedAt = now;
     } catch { warnings.push('GitHub issue refresh unavailable (network, gh installation or authentication). Cached handoffs may be stale. Run gh auth login once if needed; do not copy tokens into this hook.'); }
   } else {
     issuesFresh = state.issuesFresh === true;
@@ -133,7 +141,12 @@ export function runHook(input, options = {}) {
       } catch { warnings.push('Could not cache complete main rule: ' + file + '. Read its checked-out copy and verify against main.'); }
     }
   }
-  const chosen = issues.filter(v => selectedNumbers.includes(v.number) || (branch && v.body.includes(branch))).slice(0, 3);
+  const explicitIssues = selectedNumbers.map(n => issues.find(v => v.number === n)).filter(Boolean);
+  for (const number of selectedNumbers) {
+    if (!explicitIssues.some(v => v.number === number)) warnings.push('Requested issue #' + number + ' was not found or is unavailable. Verify its number and access; do not substitute another task.');
+  }
+  const branchIssues = issues.filter(v => !trackers.includes(v.number) && mentionsBranch(v.body, branch));
+  const chosen = (selectedNumbers.length ? explicitIssues : branchIssues).slice(0, 3);
   const trackerIssues = issues.filter(v => trackers.includes(v.number) && !chosen.some(c => c.number === v.number));
   const cachedIssues = new Map();
   for (const issue of [...chosen, ...trackerIssues]) {
@@ -166,7 +179,8 @@ export function runHook(input, options = {}) {
   context += footer;
   const fingerprint = digest(JSON.stringify({ head, branch, main, dirty, chosen, issues: issues.map(v => [v.number, v.updatedAt]), warnings, mainFresh, issuesFresh }));
   try {
-    atomic(statePath, JSON.stringify({ checkedAt: refresh ? now : state.checkedAt, requested: selectedNumbers, fingerprint, issues, warnings, mainFresh, issuesFresh }) + '\n');
+    if (issuesFresh) atomic(sharedPath, JSON.stringify({ issues, issuesCheckedAt }) + '\n');
+    atomic(statePath, JSON.stringify({ checkedAt: refresh ? now : state.checkedAt, requested: selectedNumbers, fingerprint, issues, issuesCheckedAt, warnings, mainFresh, issuesFresh }) + '\n');
   } catch {
     context = context.slice(0, LIMIT - 140) + '\nLIMITATION: private hook cache could not be saved; throttling and automatic freshness may be unavailable.';
   }

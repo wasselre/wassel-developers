@@ -636,7 +636,9 @@ export const modulesConfig = {
         "property_management",
         "property_portal"
       ],
-      "apiPrefixes": [],
+      "apiPrefixes": [
+        "/api/ejar"
+      ],
       "permissionPrefixes": [
         {
           "kind": "property",

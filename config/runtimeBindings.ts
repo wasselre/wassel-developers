@@ -401,3 +401,17 @@ export const xAds = {
   "campaignsEnabled": false,
   "activationEnabled": false
 };
+
+export const ejar = {
+  "application": "wassel-developers",
+  "enabled": false,
+  "note": "Ejar (ECRS) connector. Built against a fake Ejar from NHC's UAT documents v2.25. /api/ejar answers 503 while enabled is false; the server also needs APP_EJAR_ENABLED=true and the hosts, EP ID and credentials in its environment (never in this file). Egress goes only to the origins below. See docs/ejar-connector.md.",
+  "otpApprovalOnly": true,
+  "apiPaths": [
+    "/api/ejar"
+  ],
+  "providerOrigins": [
+    "https://integration-gw.housingapps.sa",
+    "https://uat-ejar3.housingapps.sa"
+  ]
+};

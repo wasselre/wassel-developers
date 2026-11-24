@@ -1,6 +1,6 @@
 # Ejar (ECRS) connector
 
-Status: **phase 1 built against a fake Ejar.** No route, no egress allowlist, no credentials, no database change. `config/ejar.json` `enabled` is false. Nothing calls Ejar.
+Status: **built against a fake Ejar, switched off.** `/api/ejar` exists behind `config/ejar.json` `enabled` (false) and answers 503; the server reaches Ejar only with `APP_EJAR_ENABLED=true` and Ejar's hosts and credentials in its environment, none of which are set. No migration is applied anywhere. Nothing calls Ejar.
 
 Built to NHC's UAT documents v2.25 (2026-11-09). Ejar's sandbox opens only after the agreement is signed. The connector has **not** been run against the real Ejar.
 
@@ -15,6 +15,11 @@ Built to NHC's UAT documents v2.25 (2026-11-09). Ejar's sandbox opens only after
 | `src/lib/ejar/errors.ts` | Reads Ejar's error envelope and keeps Ejar's Arabic and English text. Maps the E1.1–E1.6 activation refusals. |
 | `src/lib/ejar/fake.ts` | A stateful fake Ejar for tests and local work. |
 | `src/lib/ejar/ejar.test.ts` | Tests covering the full journey and the safety rules. |
+| `src/lib/ejar/routeActions.ts` | What `/api/ejar` does (see Routes), free of Vercel and Supabase types, tested against the fake in `routeActions.test.ts`. |
+| `src/lib/ejar/serverConnection.ts` | The server's connection from its environment. Server only. |
+| `src/lib/ejar/routeClient.ts` | The browser's side of `/api/ejar`, with every refusal in Arabic and English. |
+| `src/lib/isolation/ejar.ts` | The switch (`ejarPathEnabled`) and the egress allowlist (`permitsEjar`). |
+| `api/ejar.ts` | The route. |
 
 The module uses no Vercel, Supabase or browser APIs, so it can move unchanged to the in-Kingdom Ejar environment.
 
@@ -35,7 +40,7 @@ The module uses no Vercel, Supabase or browser APIs, so it can move unchanged to
 | Approve/reject address | "Update soon" | Must be set in `pathOverrides.UpdateContractStatus`. The connector refuses until it is set. |
 | Activation body envelope | Not shown | JSON:API `{data:{attributes:{cr_number, requested_services}}}` |
 | `requested_services` values | Only "ECRS" is named. | Passed through. The fake accepts `ecrs`. |
-| Activation status after SMS | No endpoint to read it | Not built. Ask NHC. |
+| Activation status after SMS | No endpoint to read it | `check_link` tries one documented read with the BO UUID: an answer means approved, a 403 means pending. Ask NHC |
 | Activation refusal HTTP status | Not given | Any status. The E1.x code decides. |
 | 2.5% brokerage fee | Only `max_brokerage_fee_percentage: "2.5"` | Warning against total rent. Not blocking. |
 | Mandatory terms | Catalogue marks 25, 26, 35, 37, 42 as mandatory. | Checked before sending. |
@@ -48,6 +53,24 @@ The module uses no Vercel, Supabase or browser APIs, so it can move unchanged to
 | Electronic and registry deeds | Flat body, not JSON:API; 409 when owners mismatch | Flat body; 409 is an `EjarError` of kind `conflict`. `allow_owners_mismatch` is false unless the caller sets it |
 | `PostProperty` layout | Multipart; exact form in a Postman file NHC has not sent | The caller builds the `FormData`. The fake accepts a flat `ownership_document_id` |
 | Office wallet top-up | Creates an Ejar invoice | `rechargeOfficeWallet` refuses non-whole or zero amounts and an empty purpose. Never call it without a person confirming the amount |
+
+## Routes (2026-11-24)
+
+`POST /api/ejar`, one action per call. Each checks its permission in the route and again in the database under the caller's own access; what Ejar answers is written only by service-role functions (migration `20261124110000_pm_ejar_link_and_status.sql`).
+
+| Action | Permission | Ejar call | Records |
+|---|---|---|---|
+| `activate` | `pm.ejar.office` | CreateActivationRequest (UAT-03, UAT-06) with the CR, else the unified number, and `ecrs` | `pending` with the BO UUID and request number, or `refused` with Ejar's E1.x code and its own words. Refused before calling Ejar when the office is missing what Ejar checks, or a request is open |
+| `check_link` | `pm.ejar.office` | GetBrokerageAgreements (UAT-33) with the office's BO UUID | `approved` when Ejar answers; a 403 means still pending. **Assumed**: no call publishes the request's state |
+| `contract_status` | `pm.ejar.send` | GetContractStatus (UAT-22) for a step registered on Ejar with its number | Ejar's status as an event in the step's history; the outcome the person recorded never changes |
+
+Screens: the office link shows "Send the link request to Ejar" and "Check the manager's approval", and a registered contract in the Ejar log shows "Check on Ejar", only while `serviceOn('/api/ejar')` and to holders of the key.
+
+The server needs (`.env.example`): `APP_EJAR_ENABLED`, `APP_EJAR_GATEWAY_URL`, `APP_EJAR_DIRECT_URL` (both on `config/ejar.json` `providerOrigins`), `APP_EJAR_EP_ID`, `APP_EJAR_AUTH_MODE` and its credentials, and `APP_EJAR_APPROVAL_PATH` once NHC publishes it.
+
+**Not built, because the documents leave it open:** sending a whole lease to Ejar. It needs who pays Ejar's fee (`ejar_fees_paid_by`, asked of NHC), the answers to the mandatory terms, and the form for adding a property (in a Postman file NHC has not sent). The contract PDF (A12) and the brokerage agreement check before sending (A11) wait with it.
+
+**The manual log (A9):** renew, amend and terminate are always recorded by hand, whatever `ejar_mode` says, because the API has none of them. Registering keeps its rule.
 
 ## Every documented operation (2026-11-22)
 

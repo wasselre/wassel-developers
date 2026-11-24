@@ -890,4 +890,66 @@ await check('Today: what needs a person now, in the caller\'s own scope', async 
   assert.equal(await refusal(U.outsider, 'app_pm_today'), 'permission_required');
 });
 
+// ---------------------------------------------------------------- the Ejar connector's database part
+// Migrations 20261122100000 (fields and the office link), 20261122100100 (readiness) and
+// 20261124110000 (the server's reads, Ejar's status readings and the manual log kept open).
+await load('_pm_ejar_connector_fields.sql');
+await load('_pm_ejar_readiness.sql');
+await load('_pm_ejar_link_and_status.sql');
+/** Calls public.<fn>(...args) as the server (service role), as /api/ejar does. */
+const serve = async (fn, ...args) => {
+  await db.exec('SET ROLE service_role');
+  try {
+    const res = await db.query(`select public.${fn}(${args.map((_, i) => `$${i + 1}`).join(',')}) as v`,
+      args.map((a) => (a !== null && typeof a === 'object' ? JSON.stringify(a) : a)));
+    return res.rows[0]?.v;
+  } finally { await db.exec('RESET ROLE'); }
+};
+const serveRefusal = async (fn, ...args) => { try { await serve(fn, ...args); return null; } catch (e) { return String(e.message).split(':')[0]; } };
+
+await check('Ejar: the office link with its BO UUID is for the server only', async () => {
+  assert.equal((await serve('app_pm_ejar_link')).activation_status, 'not_requested');
+  await assert.rejects(call(U.boss, 'app_pm_ejar_link'), /permission denied/, 'no signed-in person reads the BO UUID');
+  await assert.rejects(call(U.boss, 'app_pm_ejar_status_reading', { operation_id: S.ejarOp, contract_status: 'active' }), /permission denied/,
+    'no signed-in person writes what Ejar answered');
+});
+
+await check('Ejar: a registered contract\'s number is given to someone who sends leases and sees it, and Ejar\'s answer is recorded beside the outcome', async () => {
+  assert.equal(await refusal(U.mgr1, 'app_pm_ejar_status_target', S.ejarOp), 'permission_required', 'pm.ejar.send is the Manager\'s until the owner gives it');
+  assert.equal(await refusal(U.outsider, 'app_pm_ejar_status_target', S.ejarOp), 'permission_required');
+  const target = await call(U.boss, 'app_pm_ejar_status_target', S.ejarOp);
+  assert.equal(target.contract_number, 'EJ-55501-B');
+  assert.equal(target.actor, U.boss);
+  const read = await serve('app_pm_ejar_status_reading', { operation_id: S.ejarOp, contract_status: 'active', status_date: '2026-11-20', actor: U.boss });
+  assert.equal(read.ejar_status, 'active');
+  const op = (await call(U.boss, 'app_pm_ejar')).operations.find((o) => o.id === S.ejarOp);
+  assert.equal(op.state, 'confirmed', 'reading Ejar never changes the recorded outcome');
+  const last = op.events.at(-1);
+  assert.deepEqual([last.details.source, last.details.ejar_status, last.actor.id], ['ejar', 'active', U.boss]);
+  assert.equal(await serveRefusal('app_pm_ejar_status_reading', { operation_id: S.ejarOp, contract_status: '' }), 'ejar_status_reading');
+});
+
+await check('Ejar: only a confirmed registration with its number can be checked', async () => {
+  const renew = await call(U.mgr1, 'app_pm_ejar_action', 'start', { lease_id: S.l10, operation: 'renew', request_key: 'req-ejar-renew-01' });
+  assert.equal(await refusal(U.boss, 'app_pm_ejar_status_target', renew.id), 'ejar_status_not_registered');
+  assert.equal(await serveRefusal('app_pm_ejar_status_reading', { operation_id: renew.id, contract_status: 'active' }), 'ejar_status_not_registered');
+  S.ejarRenew = renew.id;
+});
+
+await check('A9: renewing, amending and terminating stay in the manual log once a connector mode is set; registering keeps its rule', async () => {
+  const before = await scalar(`select settings->'property' from app_workspaces where id = $1`, [PM]);
+  await db.query(`update app_workspaces set settings = jsonb_set(coalesce(settings, '{}'), '{property}', coalesce(settings->'property', '{}') || '{"ejar_mode":"connector"}') where id = $1`, [PM]);
+  try {
+    assert.equal(await refusal(U.mgr1, 'app_pm_ejar_action', 'start', { lease_id: S.l10, operation: 'register_contract', request_key: 'req-ejar-reg-09' }), 'ejar_connector_unavailable');
+    assert.ok((await call(U.mgr1, 'app_pm_ejar_action', 'start', { lease_id: S.l10, operation: 'amend', request_key: 'req-ejar-amend-01' })).id);
+    assert.ok((await call(U.mgr1, 'app_pm_ejar_action', 'start', { lease_id: S.l10, operation: 'terminate', request_key: 'req-ejar-term-01' })).id);
+    assert.equal(await refusal(U.mgr1, 'app_pm_ejar_action', 'start', { lease_id: S.l10, operation: 'renew', request_key: 'req-ejar-renew-02', mode: 'connector' }),
+      'ejar_connector_unavailable', 'a step is never recorded as done by the connector');
+    assert.equal(await refusal(U.mgr1, 'app_pm_ejar_action', 'start', { lease_id: S.l10, operation: 'renew', request_key: 'req-ejar-renew-03' }), 'ejar_operation_open',
+      'one open renewal per lease, as before');
+  } finally {
+    await db.query(`update app_workspaces set settings = jsonb_set(settings, '{property}', coalesce($2::jsonb, '{}')) where id = $1`, [PM, before === null ? null : JSON.stringify(before)]);
+  }
+});
+
 console.log(`\n${passed} checks passed`);

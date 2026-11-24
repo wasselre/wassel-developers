@@ -3,8 +3,8 @@
  *
  * - The office's Ejar link (pm.ejar.office): the CR or unified number and FAL licence Ejar
  *   checks, where the activation request stands, and Ejar's refusal in plain words. Sending
- *   the activation request needs the Ejar service (/api/ejar/activation), which this product
- *   does not serve yet (rule 10); until it does, the screen says so instead of a button.
+ *   the activation request and checking the manager's approval go through /api/ejar, which
+ *   is off until Ejar's sandbox opens (rule 10); until then the screen says so instead of a button.
  * - Readiness (pm.ejar.send): every open lease not yet on Ejar, worst first, and for each one
  *   what is still missing, area by area, with blocking items before warnings.
  *
@@ -20,6 +20,7 @@ import { FormRow, PhoneField, StandardForm, Switch, TextField, useStandardForm }
 import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
 import { ACTIVATION_ERRORS } from '@/lib/ejar/errors';
 import { serviceOn } from '@/lib/services';
+import { EJAR_SERVICE, ejarRoute } from '@/lib/ejar/routeClient';
 import { dayText } from '@/lib/commerce/format';
 import {
   EjarApiContext, officeBlockers, READINESS_AREAS, readinessText,
@@ -28,8 +29,8 @@ import {
 import { pmError } from '@/lib/propertyManagement/labels';
 import { Section, useIsAr, useT } from './parts';
 
-/** The service that sends the activation request. Not served yet, so its button stays hidden (rule 10). */
-export const EJAR_ACTIVATION_SERVICE = '/api/ejar/activation';
+/** The service that sends the activation request. Off until switched on, so its buttons stay hidden (rule 10). */
+export const EJAR_ACTIVATION_SERVICE = EJAR_SERVICE;
 
 const STATUS_WORDS: Record<EjarActivationStatus, { ar: string; en: string; tone: StatusTone }> = {
   not_requested: { ar: 'غير مرتبط', en: 'Not linked', tone: 'quiet' },
@@ -154,19 +155,39 @@ export function OfficeLink({ office, isAr, onSaved }: { office: EjarOffice; isAr
       {office.can.office && <Button type="submit" busy={busy} result={saved ? 'saved' : undefined} onResultEnd={() => setSaved(false)}>{t('حفظ بيانات المكتب', 'Save office details')}</Button>}
     </StandardForm>
 
-    {office.can.office && office.activation_status !== 'approved' && <ActivationStep blockers={blockers} isAr={isAr} />}
+    {office.can.office && office.activation_status !== 'approved' && <ActivationStep blockers={blockers} isAr={isAr} pending={office.activation_status === 'pending'}
+      onChanged={async () => onSaved({ ...(await api.office()), can: office.can })} />}
   </div>;
 }
 
-/** What is left before the request can go, and how it goes once the Ejar service is on. */
-function ActivationStep({ blockers, isAr }: { blockers: Array<{ key: string; ar: string; en: string }>; isAr: boolean }) {
+/** What is left before the request can go, and the request itself once the Ejar service is on. */
+function ActivationStep({ blockers, isAr, pending, onChanged }: { blockers: Array<{ key: string; ar: string; en: string }>; isAr: boolean; pending: boolean; onChanged: () => Promise<void> }) {
   const t = useT();
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState('');
+  const [failures, setFailures] = useState(0);
+  const [note, setNote] = useState('');
+  const run = async (action: 'activate' | 'check_link') => {
+    setBusy(true); setFailure(''); setNote('');
+    try {
+      const answer = await ejarRoute(action, {}, isAr);
+      if (action === 'check_link' && answer.activation_status === 'pending') {
+        setNote(t('لم يوافق مدير المكتب بعد. يصل إليه الطلب برسالة نصية من إيجار.', 'The office manager has not approved yet. Ejar sent them the request by SMS.'));
+      }
+      await onChanged();
+    } catch (e) { setFailure(e instanceof Error ? e.message : t('تعذّر الإرسال. لم يتغير شيء.', 'Could not send. Nothing changed.')); setFailures((n) => n + 1); } finally { setBusy(false); }
+  };
+  const on = serviceOn(EJAR_SERVICE);
   return <div className="space-y-2 border-t border-[rgba(107,66,38,0.10)] pt-4">
     <h4 className="text-base font-bold text-charcoal">{t('طلب ربط المكتب', 'Link request')}</h4>
     {blockers.length > 0
       ? <ul className="space-y-1 text-base text-charcoal">{blockers.map((b) => <li key={b.key}>{isAr ? b.ar : b.en}</li>)}</ul>
       : <p className="text-base text-charcoal">{t('البيانات مكتملة. سيرسل وصل الطلب إلى إيجار، ثم يوافق مدير المكتب برسالة نصية خلال 7 أيام.', 'The details are complete. Wassel will send the request to Ejar, then the office manager approves by SMS within 7 days.')}</p>}
-    {!serviceOn('/api/ejar/activation') && <p className="text-sm text-charcoal">
+    {failure && <FailureBanner message={failure} attempt={failures} onClose={() => setFailure('')} onRetry={() => run(pending ? 'check_link' : 'activate')} />}
+    {note && <p role="status" className="text-base text-charcoal">{note}</p>}
+    {on && !pending && blockers.length === 0 && <Button tone="secondary" busy={busy} onClick={() => void run('activate')}>{t('إرسال طلب الربط إلى إيجار', 'Send the link request to Ejar')}</Button>}
+    {on && pending && <Button tone="secondary" busy={busy} onClick={() => void run('check_link')}>{t('التحقق من موافقة المدير', 'Check the manager\'s approval')}</Button>}
+    {!on && <p className="text-sm text-charcoal">
       {t('الربط المباشر مع إيجار لم يُفعَّل بعد في وصل؛ سيظهر زر الإرسال هنا عند تفعيله.', 'The direct Ejar connection is not switched on in Wassel yet; the send button will appear here once it is.')}</p>}
   </div>;
 }

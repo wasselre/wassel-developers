@@ -3,6 +3,7 @@ import { gatewaySession, permitsAssistantModel, permitsTenantSession, permitsWha
 import { whatsappTenant } from './whatsappTenant.js';
 import { permitsClientSummaryAi } from '../../src/lib/isolation/clientSummary.js';
 import { permitsProjectReaderModel } from '../../src/lib/isolation/projectReader.js';
+import { permitsEjar } from '../../src/lib/isolation/ejar.js';
 import { permitsStudioWriterModel } from '../../src/lib/isolation/studioWriter.js';
 import { permitsAiBillingPayments } from '../../src/lib/isolation/aiBilling.js';
 import { permitsBillingPayments } from '../../src/lib/isolation/billing.js';
@@ -67,7 +68,7 @@ async function permitsAnyWhatsAppLine(url: URL, method: string): Promise<boolean
 }
 
 async function permitsReviewedNetwork(url: URL, method: string): Promise<boolean> {
-  if (permitsWhatsAppLineService(url, method) || permitsWhatsAppCloudSignup(url, method) || permitsMetaRead(url, method) || permitsClientSummaryAi(url, method) || permitsProjectReaderModel(url, method) || permitsAiBillingPayments(url, method) || permitsBillingPayments(url, method)
+  if (permitsWhatsAppLineService(url, method) || permitsWhatsAppCloudSignup(url, method) || permitsMetaRead(url, method) || permitsClientSummaryAi(url, method) || permitsProjectReaderModel(url, method) || permitsEjar(url, method) || permitsAiBillingPayments(url, method) || permitsBillingPayments(url, method)
     || permitsAssistantModel(url, method) || permitsStudioWriterModel(url, method) || permitsReservationSms(url, method) || permitsReservationWhatsApp(url, method)
     || (process.env.APP_META_DRAFTS_ENABLED === 'true' && permitsMetaPausedCreation(url, method))
     || (process.env.APP_META_WORKFLOW_ENABLED === 'true' && !!workflowEdge(url, method))

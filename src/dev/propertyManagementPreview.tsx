@@ -5,6 +5,10 @@
  * screens look and behave in both languages and at phone width.
  * Open /property-management-preview.html?section=properties&lang=en&rent=1 (&assignee=1: a repair's
  * assignee with no maintenance keys, as the Today page shows it)
+ *
+ * Ejar details forms and papers (docs/ejar-details-forms.md): open a unit (section=properties) or a person
+ * (section=people), or filter Properties by the building. &identity=0 takes away pm.parties.identity (dates of birth
+ * hidden, IBANs masked); &manage=0 opens the details read only; &ejardetails=fail makes the details read fail.
  */
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -15,7 +19,9 @@ import type { GrantScope, MyAccess } from '@/lib/access/types';
 import { PmApiContext, type PmApi, type PmHandoff, type Row, type Unit, type UnitDetail } from '@/lib/propertyManagement/api';
 import PropertyWorkspace from '@/pages/PropertyManagement/PropertyWorkspace';
 import PortalPage from '@/pages/PropertyManagement/PortalPage';
-import { EjarApiContext, ejarApi, type EjarApi, type EjarOffice, type LeaseReadiness } from '@/lib/propertyManagement/ejar';
+import { EjarApiContext, ejarApi, type EjarApi, type EjarBuildingRead, type EjarOffice, type EjarPartyRead, type EjarUnitRead, type LeaseReadiness, type PaperEntity, type RecordPaper } from '@/lib/propertyManagement/ejar';
+import { PmPapersContext, type PmPapersApi } from '@/pages/PropertyManagement/papersDesign';
+import type { PmPaper } from '@/lib/files/reach';
 import '@/index.css';
 
 const params = new URLSearchParams(window.location.search);
@@ -116,7 +122,7 @@ const api: PmApi = {
     { id: 'pa', name: 'مالك أ', phone: '966501234567', roles: ['owner'], has_portal: true },
     { id: 'pt', name: 'مستأجر ت', phone: '966561112222', roles: ['tenant', 'buyer'], has_portal: false },
     { id: 'pc', name: 'Cool Air Co', phone: '966544000004', roles: ['contractor'], has_portal: false, is_contractor: true }] }),
-  party: async (id) => ({ id, name: id === 'pc' ? 'Cool Air Co' : 'مالك أ', id_type: 'national_id', id_number: '••••78', roles: [id === 'pc' ? 'contractor' : 'owner'], has_portal: id === 'pa', client: null,
+  party: async (id) => ({ id, kind: id === 'pc' ? 'organisation' : 'person', name: id === 'pc' ? 'Cool Air Co' : 'مالك أ', id_type: id === 'pc' ? 'commercial_registration' : 'national_id', id_number: '••••78', roles: [id === 'pc' ? 'contractor' : 'owner'], has_portal: id === 'pa', client: null,
     is_contractor: id === 'pc', shared_party: null, can_link_shared: id === 'pc',
     ownership: [{ id: 'o1', unit: 'Apartment 12', share: 100, until: null }], can: { manage: true, identity: false } }),
   partyAction: ok.bind(null, 'partyAction') as PmApi['partyAction'],
@@ -233,7 +239,9 @@ const api: PmApi = {
 const KEYS = ['pm.today.view', 'pm.properties.view', 'pm.properties.manage', 'pm.states.manage', 'pm.marketing.approve', 'pm.parties.view', 'pm.parties.manage', 'pm.ownership.manage',
   'pm.agreements.view', 'pm.agreements.manage', 'pm.agreements.approve', 'pm.leasing.view', 'pm.leasing.manage', 'pm.leases.approve', 'pm.ejar.record', 'pm.inspections.manage',
   'pm.rent.view', 'pm.rent.record', 'pm.rent.verify', 'pm.finance.view', 'pm.finance.manage', 'pm.finance.settle', 'pm.maintenance.view', 'pm.maintenance.manage',
-  'pm.maintenance.approve', 'pm.import', 'pm.history.view', 'pm.settings', 'pm.repairs.route', 'pm.warranty.manage', 'pm.ejar.office', 'pm.ejar.send'];
+  'pm.maintenance.approve', 'pm.import', 'pm.history.view', 'pm.settings', 'pm.repairs.route', 'pm.warranty.manage', 'pm.ejar.office', 'pm.ejar.send',
+  // Papers, and the identity facts the Ejar details show in full (&identity=0 takes it away).
+  'pm.papers.view', ...(params.get('identity') === '0' ? [] : ['pm.parties.identity'])];
 const access: MyAccess = { user_id: ME, is_owner: false, kinds: [], model_grants: [], workspaces: [{ id: 'pmw', kind: 'property', name_en: 'Property management', name_ar: 'إدارة الأملاك',
   member: true, can_configure: true, permissions: Object.fromEntries(KEYS.map((k) => [k, 'all' as GrantScope])) }] } as MyAccess;
 useAccessStore.setState({ me: access, status: 'ready', error: '' });
@@ -271,7 +279,87 @@ const ejarQa: EjarApi = {
   saveOffice: async (input) => { log.push('saveOffice'); qaOffice = { ...qaOffice, ...input, fal_expired: false, version: qaOffice.version + 1 } as EjarOffice; return { ok: true, office: qaOffice }; },
   readiness: async (id) => READY[id] ?? readiness(id, []),
   readinessList: async () => [{ ...READY.l3!, number: 'L-004' }, { ...READY.l9!, number: 'L-009' }].map(({ items: _items, ...r }) => r),
+  // The Ejar details forms (EjarDetailsTask) and papers on a row (EjarDetailsPapers), kept in memory.
+  details: async (entity, id) => {
+    if (params.get('ejardetails') === 'fail') throw new Error('qa');
+    const row = entity === 'building' ? qaBuildings[id] : entity === 'unit' ? qaUnits[id] : qaParties[id];
+    if (!row) throw new Error(`${entity}_not_found: This record is not available`);
+    return JSON.parse(JSON.stringify(row));
+  },
+  saveDetails: async (entity, id, fields) => {
+    log.push(`saveDetails ${entity} ${JSON.stringify(fields)}`);
+    const store: Record<string, { version: number }> = entity === 'building' ? qaBuildings : entity === 'unit' ? qaUnits : qaParties;
+    const row = store[id]!;
+    const { expected_version, ...rest } = fields as Record<string, unknown>;
+    if (expected_version !== undefined && expected_version !== row.version) throw new Error('stale_version: Someone changed this in the meantime; reopen it');
+    Object.assign(row, rest, { version: row.version + 1 });
+    if (entity === 'party') (row as EjarPartyRead).has_birth_date = !!(row as EjarPartyRead).birth_date;
+    return { ok: true };
+  },
+  addIban: async (partyId, iban) => {
+    log.push(`addIban ${partyId}`);
+    const party = qaParties[partyId]!;
+    if (party.ibans.some((i) => i.iban_number === iban.iban_number)) throw new Error('iban_exists: This IBAN is already on file for this person');
+    const id = `iban-${party.ibans.length + 1}`;
+    party.ibans.push({ id, iban_number: iban.iban_number, alias_name: iban.alias_name, bank_name: iban.bank_name ?? null, on_ejar: false });
+    return { ok: true, id };
+  },
+  archiveIban: async (id) => { log.push(`archiveIban ${id}`); for (const p of Object.values(qaParties)) p.ibans = p.ibans.filter((i) => i.id !== id); return { ok: true }; },
+  papers: async (entity, id) => ({ papers: [...(qaPapers[`${entity}:${id}`] ?? [])].reverse(), can: { attach: detailsManage } }),
+  attachPaper: async (input) => {
+    log.push(`attachPaper ${JSON.stringify(input)}`);
+    const key = `${input.entity}:${input.entity_id}`;
+    const list = (qaPapers[key] ??= []);
+    if (list.some((p) => p.file_id === input.file_id && p.role === (input.role ?? null))) return { ok: true, repeated: true };
+    list.push({ id: `link-${key}-${list.length + 1}`, file_id: input.file_id, name: input.file_id.replace(/^qa-file-/, ''), mime_type: 'application/pdf',
+      role: input.role ?? null, added_at: new Date().toISOString(), added_by: { id: ME, name: isArNow() ? 'مدير الأملاك' : 'Property manager' } });
+    return { ok: true, id: 'new' };
+  },
 };
+
+// ---------------------------------------------------------------- Ejar details and papers (in memory)
+const identityOn = params.get('identity') !== '0';
+// Built at runtime, as src/lib/ejar/ejar.test.ts does: no account-like number in the repository.
+const QA_IBAN = 'SA' + '0'.repeat(18) + '7519';
+const detailsManage = params.get('manage') !== '0';
+const isArNow = () => useAppStore.getState().language === 'ar';
+const qaBuildings: Record<string, EjarBuildingRead> = {
+  b1: { id: 'b1', ejar_property_number: null, na_building_number: '7421', na_postal_code: null, na_additional_number: null, na_street: 'طريق الملك فهد',
+    ejar_region_id: null, ejar_city_id: null, ejar_district_id: null, ejar_property_type: 'tower', ejar_property_usage: null, ejar_facilities: {},
+    deed_type: 'paper_title_deed', deed_number: '310112004455', deed_issue_date_hijri: null, deed_issue_place: null, on_ejar: false, version: 1, can: { manage: detailsManage } },
+};
+const qaUnits: Record<string, EjarUnitRead> = Object.fromEntries(UNITS.map((u) => [u.id, {
+  id: u.id, ejar_unit_type: u.id === 'u2' ? 'apartment' : null, ejar_unit_usage: u.id === 'u2' ? 'residential_families' : null, rooms: u.id === 'u2' ? 3 : null,
+  ejar_amenities: {}, on_ejar: false, version: 1, can: { manage: detailsManage } } as EjarUnitRead]));
+const qaParties: Record<string, EjarPartyRead> = {
+  pa: { id: 'pa', birth_date: identityOn ? '1405-02-11' : null, birth_date_type: identityOn ? 'hijri' : null, has_birth_date: true, org_registration_date: null,
+    verified_on_ejar: false, version: 1, can: { manage: detailsManage, identity: identityOn },
+    ibans: [{ id: 'iban-1', iban_number: identityOn ? QA_IBAN : 'SA••••7519', alias_name: 'مالك أ', bank_name: 'مصرف الراجحي', on_ejar: false }] },
+  pt: { id: 'pt', birth_date: null, birth_date_type: null, has_birth_date: false, org_registration_date: null, verified_on_ejar: false, version: 1,
+    can: { manage: detailsManage, identity: identityOn }, ibans: [] },
+  pc: { id: 'pc', birth_date: null, birth_date_type: null, has_birth_date: false, org_registration_date: '2015-03-01', verified_on_ejar: false, version: 1,
+    can: { manage: detailsManage, identity: identityOn }, ibans: [] },
+};
+const qaPapers: Record<string, RecordPaper[]> = {
+  'lease:l2': [{ id: 'link-l2', file_id: 'qa-file-signed-lease-L-003.pdf', name: 'signed-lease-L-003.pdf', mime_type: 'application/pdf', role: null,
+    added_at: new Date(Date.now() - 86400000 * 3).toISOString(), added_by: { id: ME, name: 'مدير الأملاك' } }],
+};
+const ROW_LABEL: Record<PaperEntity, (id: string) => string | null> = {
+  unit: (id) => UNITS.find((u) => u.id === id)?.label ?? null, lease: (id) => String(LEASES.find((l) => l.id === id)?.number ?? '') || null,
+  party: (id) => (id === 'pc' ? 'Cool Air Co' : id === 'pt' ? 'مستأجر ت' : 'مالك أ'),
+};
+// Papers lists every attachment above, as app_pm_papers would for a reader who sees every row.
+const SAMPLE_IMAGE = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><rect width="600" height="400" fill="#F8F5E9"/><text x="300" y="210" font-size="28" text-anchor="middle" fill="#302820">Synthetic paper</text></svg>')}`;
+const papersQa: PmPapersApi = {
+  read: async () => Object.entries(qaPapers).flatMap(([key, list]) => list.map((p): PmPaper => {
+    const [entity, id] = key.split(':') as [PaperEntity, string];
+    return { file_id: p.file_id, name: p.name, mime_type: p.mime_type ?? 'application/pdf', kind: 'document', document_type: null, reach: 'staff',
+      entity, entity_id: id, role: 'document', added_at: p.added_at, label: ROW_LABEL[entity](id) };
+  })).sort((a, b) => b.added_at.localeCompare(a.added_at)),
+  view: async (id) => ({ url: SAMPLE_IMAGE, original_name: id, mime_type: 'image/svg+xml' }),
+  download: async () => ({ url: SAMPLE_IMAGE }),
+};
+
 
 function Preview() {
   const isAr = useAppStore((s) => s.language) === 'ar';
@@ -284,7 +372,7 @@ function Preview() {
       <button className="app-secondary" onClick={() => useAppStore.setState({ language: isAr ? 'en' : 'ar' } as never)}>{isAr ? 'English' : 'العربية'}</button>
       <label className="flex items-center gap-1"><input type="checkbox" checked={rent} onChange={(e) => { rentOn = e.target.checked; setRent(e.target.checked); setK((x) => x + 1); }} />rent on</label>
     </div>
-    <PmApiContext.Provider value={api}><EjarApiContext.Provider value={ejarQa}>
+    <PmApiContext.Provider value={api}><EjarApiContext.Provider value={ejarQa}><PmPapersContext.Provider value={papersQa}>
       <MemoryRouter initialEntries={[start]}>
         <div key={k}><Routes>
           <Route path="/property-management/:section" element={<PropertyWorkspace />} />
@@ -292,7 +380,7 @@ function Preview() {
           <Route path="/property-portal" element={<PortalPage />} />
         </Routes></div>
       </MemoryRouter>
-    </EjarApiContext.Provider></PmApiContext.Provider>
+    </PmPapersContext.Provider></EjarApiContext.Provider></PmApiContext.Provider>
   </div>;
 }
 createRoot(document.getElementById('root')!).render(<Preview />);

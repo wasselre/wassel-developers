@@ -26,6 +26,8 @@ import { useBackWithState } from '@/components/ui/standard/useBackWithState';
 import { PmApiContext, requestKey, type Person, type PropertyMatch, type Row, type SoldBuyer, type UnitDetail, type UnitViewers } from '@/lib/propertyManagement/api';
 import { ALERTS, BLOCKERS, KEYS, READINESS, pmError, storedText, word } from '@/lib/propertyManagement/labels';
 import { riyadhToday, text, useIsAr, useT } from '../parts';
+import { EJAR_DETAILS_INTRO, EjarDetailsTask } from '../EjarDetailsTask';
+import { RecordPapers } from '../EjarDetailsPapers';
 import {
   BuyerFields, BuyerLine, Card, HistoryList, MatchList, NoManagerNotice, Pick, StatePills, Warn, buildingName, buyerChoice, buyerMissing, buyerPayload,
   cleanShare, dayWords, isDuplicateRefusal, roundShare, shareIsValid, personName, salesStatus, useLatestLoad, type BuyerChoice, type PickOption,
@@ -145,6 +147,8 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
   const unit = useLatestLoad((a) => a.unit(id), id);
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [showHistory, setShowHistory] = useState(false);
+  // The Ejar details page of this unit or of its building (EjarDetailsTask), over this record.
+  const [ejar, setEjar] = useState<'unit' | 'building' | null>(null);
   const [busy, setBusy] = useState('');
   const [failure, setFailure] = useState<StepFailure | null>(null);
   const Back = backIcon(standardDirection(language));
@@ -268,6 +272,19 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
 
       <OwnersCard unit={d} offer={next?.kind === 'buyer' ? null : offer} onOwner={() => setSheet({ kind: 'owner' })} onBuyer={() => setSheet({ kind: 'buyer' })} onEnd={(o) => setSheet({ kind: 'end', ownership: o })} hideAdd={next?.key === 'owner'} />
 
+      <Card title={t('بيانات إيجار', 'Ejar details')} id="pm-unit-ejar">
+        <p>{t(...EJAR_DETAILS_INTRO.unit)}</p>
+        <div className="pm-props__buttons">
+          <Button tone="secondary" onClick={() => setEjar('unit')}>{t('بيانات إيجار للوحدة', 'The unit\'s Ejar details')}</Button>
+          {d.building && <Button tone="secondary" onClick={() => setEjar('building')}>{t('بيانات إيجار للمبنى', 'The building\'s Ejar details')}</Button>}
+        </div>
+        {!d.building && <p className="pm-props__quiet">{t('الوحدة ليست في مبنى، وإيجار يحتاج عقاراً لكل وحدة: اختر مبناها من «تغيير المسؤول أو المبنى».', 'The unit is in no building, and Ejar needs a property for every unit: choose its building from "Change the manager or building".')}</p>}
+      </Card>
+
+      <Card title={t('الأوراق', 'Papers')} id="pm-unit-papers">
+        <RecordPapers entity="unit" id={d.id} />
+      </Card>
+
       {can.history && <Card title={t('سجل التغييرات', 'Change history')} id="pm-unit-history"
         actions={<Button tone="quiet" icon={<History aria-hidden="true" />} aria-expanded={showHistory} onClick={() => setShowHistory(!showHistory)}>{showHistory ? t('إخفاء', 'Hide') : t('عرض', 'Show')}</Button>}>
         {showHistory && <HistoryList entity="unit" id={d.id} />}
@@ -301,6 +318,8 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
     {d && sheet?.kind === 'owner' && <OwnershipSheet unit={d.id} free={Math.max(0, 100 - d.owners.reduce((sum, o) => sum + Number(o.share || 0), 0))} onClose={close} onDone={async () => { close(); await done(); }} />}
     {d && sheet?.kind === 'buyer' && d.inventory && <BuyerSheet unit={d.id} inventory={d.inventory.id} onClose={close} onDone={async () => { close(); await done(); }} />}
     {d && sheet?.kind === 'end' && <EndOwnershipSheet unit={d.id} ownership={sheet.ownership} onClose={close} onDone={async () => { close(); await done(); }} />}
+    {d && ejar === 'unit' && <EjarDetailsTask entity="unit" id={d.id} name={d.label} onClose={() => setEjar(null)} />}
+    {d && ejar === 'building' && d.building && <EjarDetailsTask entity="building" id={d.building.id} name={buildingName(d.building as Row, isAr)} onClose={() => setEjar(null)} />}
   </div>;
 }
 

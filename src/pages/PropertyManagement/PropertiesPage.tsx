@@ -11,7 +11,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Building2, History, RefreshCw, X } from 'lucide-react';
+import { Building2, FileText, History, RefreshCw, X } from 'lucide-react';
 import { Button, IconButton } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { DataList, type DataColumn, type DataRow } from '@/components/ui/standard/DataList';
@@ -29,6 +29,7 @@ import type { Portfolio, Row, Unit } from '@/lib/propertyManagement/api';
 import { ALERTS, word } from '@/lib/propertyManagement/labels';
 import { useIsAr, useT } from './parts';
 import { BuildingForm, UnitForm } from './properties/AddForms';
+import { EjarDetailsTask } from './EjarDetailsTask';
 import { DIMENSIONS, Pick, StateChip, buildingName, personName, useLatestLoad, HistoryList, type Dimension } from './properties/pieces';
 import UnitRecord from './properties/UnitRecord';
 
@@ -147,6 +148,7 @@ function UnitList({ list, view, data, status, failed, loading, fallbackHref, ref
   const narrow = useNarrowScreen();
   const navigate = useNavigate();
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [buildingEjar, setBuildingEjar] = useState(false);
   const [dismissed, setDismissed] = useState(0);
   // F5: the list's scroll is kept on its history entry and comes back with it once the units have loaded.
   useBackWithState({ fallbackHref, navigate, ready: Boolean(data) });
@@ -267,9 +269,11 @@ function UnitList({ list, view, data, status, failed, loading, fallbackHref, ref
           resultCount={data?.total ?? 0}
           onClearFilters={list.clear}
         />
-        {list.extras.building && data?.can.history && <div className="pm-props__building-line">
+        {list.extras.building && <div className="pm-props__building-line">
           <span>{t('المبنى', 'Building')}: <strong>{building ? buildingName(building, isAr) : '…'}</strong></span>
-          <Button tone="quiet" icon={<History aria-hidden="true" />} aria-haspopup="dialog" onClick={() => setHistoryOpen(true)}>{t('سجل المبنى', 'Building history')}</Button>
+          {data?.can.history && <Button tone="quiet" icon={<History aria-hidden="true" />} aria-haspopup="dialog" onClick={() => setHistoryOpen(true)}>{t('سجل المبنى', 'Building history')}</Button>}
+          {/* The building's Ejar details: anyone who sees it reads them, pm.properties.manage changes them (the database decides). */}
+          <Button tone="quiet" icon={<FileText aria-hidden="true" />} onClick={() => setBuildingEjar(true)}>{t('بيانات إيجار للمبنى', 'The building\'s Ejar details')}</Button>
         </div>}
         {refreshFailure && refreshFailure.attempt !== dismissed && <FailureBanner message={refreshFailure.message} attempt={refreshFailure.attempt}
           onRetry={async () => { if (!await onReload()) throw new Error(refreshFailure.message); }} onClose={() => setDismissed(refreshFailure.attempt)} />}
@@ -296,5 +300,7 @@ function UnitList({ list, view, data, status, failed, loading, fallbackHref, ref
     {list.extras.building && <Overlay open={historyOpen} onClose={() => setHistoryOpen(false)} title={t('سجل تغييرات المبنى', 'The building\'s change history')}>
       {historyOpen && <HistoryList entity="building" id={list.extras.building} />}
     </Overlay>}
+    {list.extras.building && buildingEjar && <EjarDetailsTask entity="building" id={list.extras.building}
+      name={building ? buildingName(building, isAr) : undefined} onClose={() => setBuildingEjar(false)} />}
   </div>;
 }

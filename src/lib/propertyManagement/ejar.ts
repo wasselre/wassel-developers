@@ -76,6 +76,71 @@ export interface EjarPartyDetails {
 
 export type EjarEntity = 'building' | 'unit' | 'party';
 
+/** What app_pm_ejar_details returns for a building. `can.manage` is pm.properties.manage. */
+export interface EjarBuildingRead extends EjarBuildingDetails {
+  id: string;
+  ejar_facilities: Record<string, number>;
+  on_ejar: boolean;
+  version: number;
+  can: { manage: boolean };
+}
+
+/** What app_pm_ejar_details returns for a unit. */
+export interface EjarUnitRead extends EjarUnitDetails {
+  id: string;
+  ejar_amenities: Record<string, number | boolean>;
+  on_ejar: boolean;
+  version: number;
+  can: { manage: boolean };
+}
+
+/** An IBAN as the database shows it: in full only to holders of pm.parties.identity, otherwise «SA••••1234». */
+export interface EjarIban {
+  id: string;
+  iban_number: string;
+  alias_name: string;
+  bank_name: string | null;
+  on_ejar: boolean;
+}
+
+/**
+ * What app_pm_ejar_details returns for a person. Without pm.parties.identity the date of birth
+ * and its calendar come back null (`has_birth_date` still says whether one is recorded).
+ */
+export interface EjarPartyRead extends EjarPartyDetails {
+  id: string;
+  has_birth_date: boolean;
+  verified_on_ejar: boolean;
+  version: number;
+  ibans: EjarIban[];
+  can: { manage: boolean; identity: boolean };
+}
+
+export type EjarDetailsRead = EjarBuildingRead | EjarUnitRead | EjarPartyRead;
+
+// ---------------------------------------------------------------- papers on a row (migration 20261124100000)
+
+/** Rows a paper can hang on from these screens, and the role a paper may have on each. */
+export type PaperEntity = 'unit' | 'lease' | 'party';
+export type PaperRole = 'title_deed' | 'proxy_document';
+
+export interface RecordPaper {
+  /** The link's id (app_pm_files). */
+  id: string;
+  file_id: string;
+  name: string;
+  mime_type: string | null;
+  role: PaperRole | null;
+  added_at: string;
+  added_by: { id: string; name: string | null } | null;
+}
+
+export interface RecordPapers {
+  papers: RecordPaper[];
+  /** The reader holds the key that edits this row (pm.properties.manage, pm.leasing.manage or pm.parties.manage). */
+  can: { attach: boolean };
+}
+
 const client = () => { if (!supabase) throw new Error('Supabase is not configured'); return supabase; };
 
 async function call<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -168,12 +233,17 @@ export const ejarApi = {
   readinessList: (limit = 100) => call<Array<Omit<LeaseReadiness, 'items'> & { number: string }>>('app_pm_ejar_readiness_list', { p_limit: limit }),
   office: () => call<EjarOffice>('app_pm_ejar_office'),
   saveOffice: (input: EjarOfficeInput) => call<{ ok: true; office: EjarOffice }>('app_pm_ejar_office_save', { p_payload: input }),
-  details: (entity: EjarEntity, id: string) => call<Record<string, unknown>>('app_pm_ejar_details', { p_entity: entity, p_id: id }),
+  details: (entity: EjarEntity, id: string) => call<EjarDetailsRead>('app_pm_ejar_details', { p_entity: entity, p_id: id }),
   saveDetails: (entity: EjarEntity, id: string, fields: (EjarBuildingDetails | EjarUnitDetails | EjarPartyDetails) & { expected_version?: number }) =>
     call<{ ok: true }>('app_pm_ejar_details_save', { p_entity: entity, p_id: id, p_payload: fields }),
   addIban: (partyId: string, iban: { iban_number: string; alias_name: string; bank_name?: string }) =>
     call<{ ok: true; id: string }>('app_pm_ejar_iban_action', { p_action: 'add', p_payload: { party_id: partyId, ...iban } }),
   archiveIban: (id: string) => call<{ ok: true }>('app_pm_ejar_iban_action', { p_action: 'archive', p_payload: { id } }),
+  /** The papers on one unit, lease or person, for whoever sees that row. */
+  papers: (entity: PaperEntity, id: string) => call<RecordPapers>('app_pm_record_papers', { p_entity: entity, p_id: id }),
+  /** Attaches a file the person uploaded; `role` marks a unit's title deed or a person's proxy document. */
+  attachPaper: (input: { entity: PaperEntity; entity_id: string; file_id: string; role?: PaperRole | null }) =>
+    call<{ ok: true; id?: string; repeated?: boolean }>('app_pm_record_paper_link', { p_payload: input }),
 };
 
 /**

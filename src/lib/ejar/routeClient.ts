@@ -32,6 +32,7 @@ export const EJAR_ROUTE_WORDS: Record<string, [string, string]> = {
   ejar_unavailable: ['إيجار لا يستجيب الآن. لم يتغير شيء. حاول بعد قليل.', 'Ejar is not answering right now. Nothing changed. Try again shortly.'],
   ejar_credentials: ['رفض إيجار بيانات دخول وصل. يتواصل الدعم الفني مع وصل.', 'Ejar refused Wassel\'s sign-in. Technical support contacts Wassel.'],
   ejar_refused: ['رفض إيجار الطلب.', 'Ejar refused the request.'],
+  ejar_service_unreachable: ['تعذّر الوصول إلى خدمة إيجار في وصل. لم يتغير شيء. حاول مرة أخرى.', 'Wassel\'s Ejar service could not be reached. Nothing changed. Try again.'],
   ejar_refused_locally: ['لم يُرسل الطلب لأن بياناته غير مكتملة.', 'The request was not sent because its details are incomplete.'],
   permission_required: ['ليست لديك صلاحية لهذا الإجراء.', 'You do not have permission for this.'],
   sign_in_required: ['سجّل الدخول أولاً.', 'Sign in first.'],
@@ -86,6 +87,10 @@ export async function ejarRoute(action: 'activate' | 'check_link' | 'contract_st
     throw new EjarRouteError(ar ? 'انقطع الاتصال. تحقق من الشبكة وحاول مرة أخرى.' : 'The connection dropped. Check the network and try again.', 'network', 0);
   }
   const json = (await res.json().catch(() => ({}))) as EjarRouteAnswer & ErrorBody;
-  if (!res.ok || json.error) throw new EjarRouteError(ejarRouteMessage(json, ar), json.error ?? 'ejar_refused', res.status);
+  if (!res.ok || json.error) {
+    // No code means the answer did not come from /api/ejar (a gateway page, a missing route): never say Ejar refused.
+    const known = json.error ? json : { error: 'ejar_service_unreachable' };
+    throw new EjarRouteError(ejarRouteMessage(known, ar), known.error!, res.status);
+  }
   return json;
 }

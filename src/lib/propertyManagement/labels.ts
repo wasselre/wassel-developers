@@ -212,6 +212,9 @@ export const MATCH_WHY: Words = {
 const ERRORS: Words = {
   sign_in_required: ['سجّل الدخول أولاً.', 'Sign in first.'],
   permission_required: ['لا تملك صلاحية هذا الإجراء.', 'You do not have permission for this.'],
+  // Every property function's gate (app_private.pm_require) and the papers list (app_pm_papers), in other migrations.
+  not_entitled: ['هذا الجزء ليس ضمن باقة شركتك. تواصل مع وصل لإضافته.', 'This is not part of your company\'s plan. Contact Wassel to add it.'],
+  not_allowed: ['لا تملك صلاحية لهذا. اطلبها من مسؤول مساحة العمل.', 'You do not have permission for this. Ask the workspace administrator for it.'],
   unknown_action: ['إجراء غير معروف.', 'Unknown action.'],
   stale: ['غيّر شخص آخر هذه البيانات؛ حدّث الصفحة أولاً.', 'Someone else changed this; reload it first.'],
   reason_required: ['اكتب السبب.', 'Write the reason.'],
@@ -251,7 +254,8 @@ const ERRORS: Words = {
   ejar_link_open: ['المكتب مرتبط أو بانتظار إيجار؛ لا يتغير سجله وترخيصه الآن.', 'The office is linked or waiting for Ejar; its CR and licence cannot change now.'],
   workspace_not_found: ['لا توجد مساحة عمل لإدارة الأملاك.', 'There is no property management workspace.'],
   ejar_office_missing: ['احفظ السجل التجاري وترخيص فال للمكتب أولاً.', 'Save the office\'s CR and FAL licence first.'],
-  ejar_state: ['لا يمكن هذا التغيير في حالة الربط الحالية.', 'This change is not possible in the link\'s current state.'],
+  // Raised by the office link and by Ejar steps; each sentence has its own words in ERROR_DETAILS.
+  ejar_state: ['لا يمكن هذا التغيير في هذه المرحلة من إيجار.', 'This change is not possible at this stage in Ejar.'],
   ejar_field: ['لا يُحفظ هذا الحقل هنا.', 'This field cannot be saved here.'],
   ejar_format: ['قيمة ليست بالصيغة التي يطلبها إيجار.', 'A value is not in the format Ejar expects.'],
   ejar_entity: ['نوع سجل غير معروف.', 'Unknown record type.'],
@@ -427,6 +431,23 @@ const ERROR_DETAILS: Record<string, Words> = {
   agreement_state: {
     'Only a draft or an active agreement is reviewed': ['لا يُرسل إلى الشؤون القانونية إلا مسودة أو اتفاقية سارية.', 'Only a draft or an active agreement goes to Legal.'],
   },
+  not_entitled: {
+    property: ['إدارة الأملاك ليست ضمن باقة شركتك. تواصل مع وصل لإضافتها.', 'Property management is not part of your company\'s plan. Contact Wassel to add it.'],
+  },
+  not_allowed: {
+    'Property papers need their permission': ['لا تملك صلاحية فتح أوراق الأملاك. اطلبها من مسؤول مساحة إدارة الأملاك.', 'You do not have permission to open property papers. Ask the Property Management workspace administrator for it.'],
+  },
+  // Ejar steps (migration *_property_management_ejar_portals.sql) and the office link (*_pm_ejar_connector_fields.sql).
+  ejar_state: {
+    'Only a requested step can be marked as submitted': ['لا تُسجَّل خطوة كمُرسلة إلا إن كانت جاهزة للإرسال.', 'Only a step that is ready to submit can be marked as submitted.'],
+    'This step already has an outcome': ['سُجّلت نتيجة هذه الخطوة من قبل.', 'This Ejar step already has an outcome.'],
+    'Only an open step is checked': ['لا يُسجَّل التحقق من إيجار إلا لخطوة مفتوحة تنتظر نتيجتها.', 'Only an open step still waiting for its outcome can be checked on Ejar.'],
+    'Only a pending request gets an answer': ['طلب ربط المكتب بإيجار لا ينتظر رداً الآن.', 'The office\'s link request is not waiting for Ejar\'s answer now.'],
+    'Unknown activation status': ['لم يُفهم رد إيجار على طلب ربط المكتب، فلم يتغير شيء. راجع الطلب على موقع إيجار.', 'Ejar\'s answer to the office link request could not be read, so nothing changed. Check the request on Ejar\'s site.'],
+  },
+  ejar_link_open: {
+    'A request is already open or linked': ['طلب ربط المكتب بإيجار مفتوح، أو المكتب مرتبط من قبل.', 'A request to link the office to Ejar is already open, or the office is already linked.'],
+  },
   contractor_not_found: {
     'The quote names no contractor': ['لا يذكر العرض المعتمد مقاولاً؛ اختر مقاول الطلب أولاً.', 'The approved quote names no contractor; choose the repair\'s contractor first.'],
   },
@@ -519,7 +540,6 @@ const MORE_ERRORS: Words = {
   capability_not_found: ['عملية غير معروفة.', 'Unknown operation.'],
   ejar_operation: ['اختر خطوة إيجار.', 'Choose the Ejar step.'],
   ejar_operation_not_found: ['خطوة إيجار هذه غير متاحة.', 'This Ejar step is not available.'],
-  ejar_state: ['لا تُسجّل خطوة مُرسلة إلا لخطوة مطلوبة.', 'Only a requested step can be marked as submitted.'],
   ejar_outcome: ['اختر ما يظهر في إيجار.', 'Choose what Ejar shows.'],
   user_not_found: ['ادعُ الشخص أولاً.', 'Invite the person first.'],
   portal_audience: ['اختر: مالك أو مستأجر أو مقاول.', 'Choose owner, tenant or contractor.'],

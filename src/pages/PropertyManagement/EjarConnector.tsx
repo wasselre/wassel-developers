@@ -28,6 +28,7 @@ import {
 } from '@/lib/propertyManagement/ejar';
 import { pmError } from '@/lib/propertyManagement/labels';
 import { Section, useIsAr, useT } from './parts';
+import { EjarDetailsTask } from './EjarDetailsTask';
 
 /** The service that sends the activation request. Off until switched on, so its buttons stay hidden (rule 10). */
 export const EJAR_ACTIVATION_SERVICE = EJAR_SERVICE;
@@ -232,18 +233,28 @@ export function LeaseReadinessPanel({ leaseId, number }: { leaseId: string; numb
   const t = useT();
   const api = useContext(EjarApiContext);
   const { data, error, attempt, status, reload } = useEjarLoad(() => api.readiness(leaseId), [leaseId]);
+  // The record an item names, opened in Ejar's details form; saving reads the lease's readiness again.
+  const [editing, setEditing] = useState<{ entity: FormEntity; id: string } | null>(null);
   return <div className="rounded-2xl border border-[rgba(107,66,38,0.18)] bg-white p-4" aria-live="polite">
     <h4 className="mb-3 text-lg font-bold text-charcoal">{t('ما ينقص العقد', 'What the lease lacks')} <bdi>{number}</bdi></h4>
     <ScreenState status={status}
       loading={{ variant: 'record-body', label: t('جارٍ فحص العقد', 'Checking the lease') }}
       failed={{ message: error || t('تعذّر فحص العقد. لم يتغير شيء. حاول مرة أخرى.', 'Could not check the lease. Nothing changed. Try again.'), onRetry: reload, attempt }}>
-      {data && <ReadinessBody data={data} />}
+      {data && <ReadinessBody data={data} onOpen={(item) => { if (formEntity(item)) setEditing({ entity: formEntity(item)!, id: item.entity_id! }); }} />}
     </ScreenState>
+    {editing && <EjarDetailsTask entity={editing.entity} id={editing.id} onClose={() => setEditing(null)} onSaved={() => { void reload().catch(() => undefined); }} />}
   </div>;
 }
 
+type FormEntity = 'building' | 'unit' | 'party';
+
+/** The details form that fixes an item, when the item names a building, a unit or a person. */
+export function formEntity(item: ReadinessItem): FormEntity | null {
+  return item.entity_id && (item.entity === 'building' || item.entity === 'unit' || item.entity === 'party') ? item.entity : null;
+}
+
 /** The items of one lease, grouped by area, blocking first. */
-export function ReadinessBody({ data }: { data: LeaseReadiness }) {
+export function ReadinessBody({ data, onOpen }: { data: LeaseReadiness; onOpen?: (item: ReadinessItem) => void }) {
   const t = useT();
   const isAr = useIsAr();
   return <>
@@ -257,17 +268,18 @@ export function ReadinessBody({ data }: { data: LeaseReadiness }) {
             if (!items.length) return null;
             return <div key={area} className="space-y-2">
               <p className="text-base font-bold text-charcoal">{READINESS_AREAS[area][isAr ? 0 : 1]}</p>
-              <ul className="space-y-2">{items.map((i, n) => <ReadinessLine key={`${i.code}-${i.entity_id ?? n}`} item={i} isAr={isAr} />)}</ul>
+              <ul className="space-y-2">{items.map((i, n) => <ReadinessLine key={`${i.code}-${i.entity_id ?? n}`} item={i} isAr={isAr} onOpen={onOpen} />)}</ul>
             </div>;
           })}
         </div>)}
   </>;
 }
 
-function ReadinessLine({ item, isAr }: { item: ReadinessItem; isAr: boolean }) {
+function ReadinessLine({ item, isAr, onOpen }: { item: ReadinessItem; isAr: boolean; onOpen?: (item: ReadinessItem) => void }) {
   const t = useT();
   return <li className="flex flex-wrap items-start gap-2">
     <StatusChip tone={item.level === 'error' ? 'danger' : 'sand'}>{item.level === 'error' ? t('ناقص', 'Missing') : t('تنبيه', 'Warning')}</StatusChip>
     <span className="text-base text-charcoal">{readinessText(item.code, isAr)}</span>
+    {onOpen && formEntity(item) && <Button tone="quiet" onClick={() => onOpen(item)}>{t('إكمال البيانات', 'Fill in the details')}</Button>}
   </li>;
 }

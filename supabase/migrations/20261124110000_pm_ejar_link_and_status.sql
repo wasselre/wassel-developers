@@ -18,6 +18,8 @@
 --   says, because Ejar's API has none of them (plan item A9). Registering a contract keeps the
 --   old rule.
 
+BEGIN;
+
 -- ---------------------------------------------------------------- the office link, for the server
 CREATE FUNCTION public.app_pm_ejar_link() RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
@@ -177,3 +179,6 @@ REVOKE ALL ON FUNCTION public.app_pm_ejar_link(), public.app_pm_ejar_status_read
 GRANT EXECUTE ON FUNCTION public.app_pm_ejar_link(), public.app_pm_ejar_status_reading(jsonb) TO service_role;
 REVOKE ALL ON FUNCTION public.app_pm_ejar_status_target(uuid), public.app_pm_ejar_activation_target() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.app_pm_ejar_status_target(uuid), public.app_pm_ejar_activation_target() TO authenticated, service_role;
+
+NOTIFY pgrst, 'reload schema';
+COMMIT;

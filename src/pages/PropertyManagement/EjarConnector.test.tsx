@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useAppStore } from '@/stores/appStore';
 import type { EjarOffice, LeaseReadiness } from '@/lib/propertyManagement/ejar';
-import { OfficeLink, ReadinessBody } from './EjarConnector';
+import { OfficeLink, ReadinessBody, formEntity } from './EjarConnector';
 
 // Zustand's server snapshot is the initial store: read the current state instead (as property.test.tsx does).
 vi.mock('@/stores/appStore', async (importOriginal) => {
@@ -75,6 +75,20 @@ describe('a lease\'s readiness', () => {
     expect(html.indexOf('Add the owner')).toBeLessThan(html.indexOf('Enter the date of birth'));
     expect(html).toContain('commercial contract');
     expect(html).not.toMatch(/iban_missing|birth_date_missing/);
+  });
+
+  it('offers to fill in the details only for an item naming a building, a unit or a person', () => {
+    lang('en');
+    const items: LeaseReadiness['items'] = [
+      { area: 'unit', code: 'unit_type_missing', level: 'error', entity: 'unit', entity_id: 'u1' },
+      { area: 'office', code: 'office_not_linked', level: 'error', entity: 'office', entity_id: null },
+      { area: 'lease', code: 'lease_dates', level: 'error', entity: 'lease', entity_id: 'l1' },
+    ];
+    expect(items.map(formEntity)).toEqual(['unit', null, null]);
+    expect(formEntity({ ...items[0]!, entity_id: null })).toBeNull();
+    const html = renderToStaticMarkup(<ReadinessBody data={data(items)} onOpen={() => undefined} />);
+    expect(html.match(/Fill in the details/g)).toHaveLength(1);
+    expect(renderToStaticMarkup(<ReadinessBody data={data(items)} />)).not.toContain('Fill in the details');
   });
 
   it('says when nothing is missing', () => {

@@ -1,6 +1,6 @@
 # Ejar details forms and record papers
 
-Status: **built on branch `claude/ejar-forms-6bbfef18`, on top of the Ejar connector branch.** Not pushed. Migration `20261124100000_pm_record_papers.sql` is **not applied anywhere**. Nothing is sent to Ejar.
+Status: **built, and combined into the Ejar connector branch `claude/ejar-connector-4f1a1573` on 2026-11-24.** Not pushed. Migration `20261124100000_pm_record_papers.sql` is **not applied anywhere**. Nothing is sent to Ejar.
 
 Items 6 and 7 of the property management plan (A10 and A14 in the Ejar integration plan).
 
@@ -48,6 +48,5 @@ Screens (`EjarDetailsPapers.tsx`): a «الأوراق» card with «إرفاق �
 - **Facilities and amenities** are shown as a count only. Ejar has not published the list of their keys, so no form edits them yet.
 - **Dates are typed** (year-month-day) with the full date shown under the box. The shared date picker moves one month at a time and has no Hijri entry, which does not suit a date of birth or a deed's Hijri date. This is an exception to P2.2 that needs the owner's OK.
 - **A proxy document on a person** opens to everyone who sees that person (`pm.parties.view`), as any file on a person does today, not only to holders of `pm.parties.identity`. The owner may want it narrower.
-- **The lease record** (`LeaseRecord.tsx`, owned by the Ejar connector session) has no attach button yet: lease papers are attached from Papers. Its owner can add `<RecordPapers entity="lease" id={id} />` to its «الملفات المسجلة» card.
-- **Readiness items** do not open these forms yet: `EjarConnector.tsx` belongs to the Ejar connector session; it can open `EjarDetailsTask` with the item's `entity` and `entity_id`.
+- **Done after combining:** the lease record's «الملفات المسجلة» card is now `RecordPapers` (the same lease files, with open and «إرفاق ورقة»), and each readiness item that names a building, a unit or a person has «إكمال البيانات», which opens `EjarDetailsTask` and reads the lease's readiness again after a save.
 - The independent UI, workflow and release reviews (FEATURE-REVIEW) and a check on a deployed target.

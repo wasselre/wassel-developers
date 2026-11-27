@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildStatements, context, main, parseArgs, seedFor, selectModules } from './seed-test.mjs';
-import { isFictionPhone, phone, PHONE_CAPACITY, rng, tagFor } from './seed-test/fake.mjs';
+import { isFictionPhone, isValidSaudiId, nationalId, phone, PHONE_CAPACITY, rng, tagFor } from './seed-test/fake.mjs';
 import { guard, part, prelude } from './seed-test/sql.mjs';
 import { MODULES } from './seed-test/modules.mjs';
 
@@ -40,6 +40,15 @@ describe('fake data never reaches a real person', () => {
     const bases = MODULES.map((m) => m.phoneBase).sort((a, b) => a - b);
     expect(new Set(bases).size).toBe(MODULES.length);
     expect(bases.at(-1)).toBeLessThan(PHONE_CAPACITY);
+  });
+  it('never makes a valid Saudi national id', () => {
+    const r = rng('ids');
+    expect(isValidSaudiId('1000000008')).toBe(true);
+    for (let i = 0; i < 5000; i += 1) {
+      const id = nationalId(r, i % 2 === 0);
+      expect(id).toMatch(/^[12]\d{9}$/);
+      expect(isValidSaudiId(id)).toBe(false);
+    }
   });
   it('is deterministic for the same seed', () => {
     const a = rng('run:x'); const b = rng('run:x');

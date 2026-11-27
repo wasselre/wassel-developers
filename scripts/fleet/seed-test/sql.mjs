@@ -116,7 +116,13 @@ BEGIN
     'phone', pg_temp.seed_phone(i), 'email', 'info.' || lower(w->>'en') || '.' || i || '.' || current_setting('seed.tag') || '@example.com',
     'trade_ar', k->>'ar', 'trade_en', k->>'en');
 END $f$;
-CREATE OR REPLACE FUNCTION pg_temp.seed_national_id(citizen boolean DEFAULT true) RETURNS text LANGUAGE sql VOLATILE AS $f$ SELECT (CASE WHEN citizen THEN '1' ELSE '2' END) || lpad(floor(random() * 1000000000)::bigint::text, 9, '0') $f$;
+CREATE OR REPLACE FUNCTION pg_temp.seed_national_id(citizen boolean DEFAULT true) RETURNS text LANGUAGE sql VOLATILE AS $f$
+  -- Ten digits starting 1 or 2 whose check digit is always wrong (the Luhn-style sum ends in 1,
+  -- never 0), so a fake id can never be a real person's national id or iqama number.
+  WITH b AS (SELECT (CASE WHEN citizen THEN '1' ELSE '2' END) || lpad(floor(random() * 100000000)::bigint::text, 8, '0') AS d),
+  s AS (SELECT d, (SELECT sum(CASE WHEN i % 2 = 1 THEN (x * 2) / 10 + (x * 2) % 10 ELSE x END)
+                    FROM (SELECT i, substr(d, i, 1)::int AS x FROM generate_series(1, 9) i) t) AS p FROM b)
+  SELECT d || (((10 - p % 10) % 10 + 1) % 10)::text FROM s $f$;
 CREATE OR REPLACE FUNCTION pg_temp.seed_note_ar(t text DEFAULT NULL) RETURNS text LANGUAGE sql STABLE AS $f$ SELECT coalesce(t || ' ', '') || '(بيانات تجريبية ' || current_setting('seed.tag') || ')' $f$;
 CREATE OR REPLACE FUNCTION pg_temp.seed_note_en(t text DEFAULT NULL) RETURNS text LANGUAGE sql STABLE AS $f$ SELECT coalesce(t || ' ', '') || '(test data ' || current_setting('seed.tag') || ')' $f$;
 CREATE OR REPLACE FUNCTION pg_temp.seed_workspace(k text) RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER AS $f$ SELECT id FROM public.app_workspaces WHERE kind = k ORDER BY created_at LIMIT 1 $f$;

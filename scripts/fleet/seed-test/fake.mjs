@@ -149,9 +149,25 @@ export function company(r, index, tag) {
     trade_ar: kindAr, trade_en: kindEn,
   };
 }
-/** Ten digits starting 1 (citizen) or 2 (resident), never checked against any registry. */
+/** The Saudi national id / iqama check (Luhn style over ten digits). */
+export function isValidSaudiId(id) {
+  if (!/^[12]\d{9}$/.test(id)) return false;
+  let sum = 0;
+  for (let i = 0; i < 10; i += 1) {
+    const x = Number(id[i]);
+    sum += i % 2 === 0 ? Math.floor((x * 2) / 10) + ((x * 2) % 10) : x;
+  }
+  return sum % 10 === 0;
+}
+/** Ten digits starting 1 (citizen) or 2 (resident) whose check digit is always wrong, as seed_national_id. */
 export function nationalId(r, citizen = true) {
-  return `${citizen ? 1 : 2}${String(r.int(0, 999999999)).padStart(9, '0')}`;
+  const head = `${citizen ? 1 : 2}${String(r.int(0, 99999999)).padStart(8, '0')}`;
+  let partial = 0;
+  for (let i = 0; i < 9; i += 1) {
+    const x = Number(head[i]);
+    partial += i % 2 === 0 ? Math.floor((x * 2) / 10) + ((x * 2) % 10) : x;
+  }
+  return `${head}${((10 - (partial % 10)) % 10 + 1) % 10}`;
 }
 
 /** Dates are anchored to a fixed day so a run is reproducible, then spread around it. */

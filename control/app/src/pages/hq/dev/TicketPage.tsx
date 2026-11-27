@@ -12,7 +12,7 @@ import { formatNumber } from '../../../i18n';
 import { HqLink, type Navigate } from '../routes';
 import { Busy, Choices, Empty, Loaded, Notice, PageTitle, dangerButton, dangerStyle, mainButton, outlineButton, quietButton, useLoad } from '../ui';
 import { FileCard } from './SourcePage';
-import { Field, FileButton, PickOne, ScreenPicture, Section, formatDate, inputClass, screenLabel, ticketWords, useFileLinks, useRefusal, useT } from './devUi';
+import { Field, FileButton, Meta, PickOne, ScreenPicture, Section, formatDate, inputClass, screenLabel, ticketWords, useFileLinks, useRefusal, useT } from './devUi';
 
 type Ctx = { operators: { id: string; email: string }[] };
 
@@ -55,7 +55,7 @@ async function resolveTargets(source: HqSource, ws: string, raw?: string): Promi
   if (stepIds.size) {
     const details = await Promise.all(processes.filter((p) => p.steps > 0).map((p) => loadProcess(source, p.id)));
     for (const detail of details) for (const step of detail.stepList) {
-      if (stepIds.has(step.id)) result.push({ kind: 'step', id: step.id, title: `${detail.title} ← ${step.title}`, processId: detail.id });
+      if (stepIds.has(step.id)) result.push({ kind: 'step', id: step.id, title: `${detail.title} · ${step.title}`, processId: detail.id });
     }
   }
   return result;
@@ -70,7 +70,7 @@ function Targets({ targets, onRemove, navigate }: { targets: DevTicketTarget[]; 
         <li key={`${target.kind}:${target.id}`} className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-bold text-brand-earth">{target.kind === 'step' ? T('خطوة', 'Step') : target.kind === 'screen' ? T('شاشة', 'Screen') : T('إجراء', 'Process')}</span>
           {target.processId
-            ? <HqLink to={{ name: 'devProcess', id: target.processId }} navigate={navigate} className="min-h-11 py-2 font-bold underline-offset-4 hover:underline">{target.title ?? '—'}</HqLink>
+            ? <HqLink to={{ name: 'devProcess', id: target.processId }} navigate={navigate} className="min-h-11 py-2 font-bold underline-offset-4 hover:underline">{target.processTitle ? `${target.processTitle} · ${target.title ?? ''}` : target.title ?? '—'}</HqLink>
             : <span>{target.title ?? '—'}</span>}
           {onRemove && <button type="button" className={quietButton} onClick={() => onRemove(target)} aria-label={T(`إزالة ${target.title ?? ''}`, `Remove ${target.title ?? ''}`)}><X aria-hidden="true" size={18} /></button>}
         </li>
@@ -149,7 +149,8 @@ function TicketView({ source, ticket, ctx, navigate, reload, onSaved }: { source
   return (
     <div className="space-y-5">
       <HqLink to={{ name: 'dev', ws: ticket.workspace, tab: 'tickets' }} navigate={navigate} className={`${quietButton} -ms-4`}><ArrowRight aria-hidden="true" size={18} className="ltr:rotate-180" />{T('التذاكر', 'Tickets')}</HqLink>
-      <PageTitle title={`#${formatNumber(ticket.number, language)} ${ticket.title}`} hint={`${T('فتحها', 'Opened by')} ${ticket.createdByEmail ?? '—'} · ${formatDate(ticket.createdAt, language)}`} />
+      <PageTitle title={`#${formatNumber(ticket.number, language)} ${ticket.title}`} />
+      <Meta className="-mt-3 text-base text-brand-earth" parts={[ticket.createdByEmail ? `${T('فتحها', 'Opened by')} ${ticket.createdByEmail}` : null, formatDate(ticket.createdAt, language)]} />
       <Concerns source={source} ticket={ticket} navigate={navigate} onSaved={onSaved} />
       {(ticket.stepDetails.length > 0 || ticket.screenDetails.length > 0) && <BuilderDetails source={source} ticket={ticket} navigate={navigate} />}
       <form onSubmit={submit} noValidate>
@@ -304,7 +305,7 @@ function Comments({ source, ticket, onSaved }: { source: HqSource; ticket: DevTi
       <ol className="mb-4 space-y-3">
         {ticket.commentList.map((comment) => (
           <li key={comment.id} className="rounded-xl border border-brand-earth/15 p-3">
-            <p className="text-sm text-brand-earth">{comment.authorEmail ?? '—'}{comment.via === 'connector' ? T(' عبر Claude', ' via Claude') : ''} · {formatDate(comment.at, language)}</p>
+            <Meta parts={[comment.authorEmail ?? '—', comment.via === 'connector' ? T('عبر Claude', 'via Claude') : null, formatDate(comment.at, language)]} />
             <p className="mt-1 whitespace-pre-wrap text-base leading-7" dir="auto">{comment.body}</p>
           </li>
         ))}
@@ -316,7 +317,7 @@ function Comments({ source, ticket, onSaved }: { source: HqSource; ticket: DevTi
       }} noValidate>
         <Field label={T('تعليق جديد', 'New comment')} htmlFor="ticket-comment"><textarea id="ticket-comment" rows={3} className={inputClass} value={body} onChange={(e) => setBody(e.target.value)} /></Field>
         {error && <div className="mt-2"><Notice tone="danger">{error}</Notice></div>}
-        <button type="submit" className={`${mainButton} mt-3`} disabled={busy || !body.trim()}><Busy busy={busy}>{null}</Busy>{T('إضافة التعليق', 'Add the comment')}</button>
+        <button type="submit" className={`${outlineButton} mt-3`} disabled={busy || !body.trim()}><Busy busy={busy}>{null}</Busy>{T('إضافة التعليق', 'Add the comment')}</button>
       </form>
     </Section>
   );
@@ -403,7 +404,7 @@ function BuilderDetails({ source, ticket, navigate }: { source: HqSource; ticket
       <div className="space-y-4">
         {ticket.stepDetails.map((step) => (
           <article key={step.id} className="space-y-2 rounded-xl border border-brand-earth/15 p-3">
-            <HqLink to={{ name: 'devProcess', id: step.processId }} navigate={navigate} className="text-base font-bold underline-offset-4 hover:underline">{step.processTitle} ← {step.title}</HqLink>
+            <HqLink to={{ name: 'devProcess', id: step.processId }} navigate={navigate} className="text-base font-bold underline-offset-4 hover:underline">{step.processTitle} · {step.title}</HqLink>
             {step.description && <p className="whitespace-pre-wrap text-base leading-7" dir="auto">{step.description}</p>}
             {step.roles.length > 0 && <p className="text-sm"><strong>{T('الأدوار: ', 'Roles: ')}</strong>{step.roles.join('، ')}</p>}
             {step.rules && <p className="whitespace-pre-wrap text-sm leading-6" dir="auto"><strong>{T('القواعد: ', 'Rules: ')}</strong>{step.rules}</p>}

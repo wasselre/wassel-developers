@@ -45,7 +45,7 @@ function SelectionBar({ selected, processes, workspace, navigate, onClear }: { s
       <p className="text-base">
         {chosen.length
           ? T(`محدد: ${formatNumber(chosen.length, language)} إجراء`, `${formatNumber(chosen.length, language)} selected`)
-          : T('حدد إجراءً أو أكثر لفتح تذكرة لها: انقر صندوقاً، أو Ctrl/⌘ مع النقر لأكثر من صندوق، أو ارسم منطقة حولها.', 'Select one or more processes to open a ticket: click a box, Ctrl/⌘-click for several, or draw an area around them.')}
+          : T('حدد إجراءً أو أكثر لفتح تذكرة لها: انقر صندوقاً، أو ⌘ أو Ctrl مع النقر لأكثر من صندوق، أو «تحديد منطقة بالسحب».', 'Select one or more processes to open a ticket: click a box, ⌘ or Ctrl-click for several, or “Select an area by dragging”.')}
       </p>
       {chosen.length > 0 && (
         <>
@@ -137,7 +137,7 @@ function ProcessList({ processes, selected, onSelect, navigate }: { processes: D
             <input
               id={`pick-${process.id}`}
               type="checkbox"
-              className="h-5 w-5 accent-[#6B4226]"
+              className="h-6 w-6 accent-[#6B4226]"
               checked={selected.has(process.id)}
               onChange={(event) => {
                 const next = new Set(selected);

@@ -1,7 +1,7 @@
 // One process: its steps drawn as boxes and arrows, each step's roles, rules and real exceptions, the app screens it
 // uses (with their pictures), its sources, and the tickets on it. Select steps to open a ticket for them.
 import { ArrowRight, Link2, Plus, Ticket, Trash2, X } from 'lucide-react';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   deleteEdge, deleteProcess, deleteStep, linkSource, linkStepScreens, loadProcess, loadProcesses, loadScreens, loadSources,
   placeItems, saveEdge, saveProcess, saveSource, saveStep, unlinkSource, SOURCE_KINDS, type DevProcessDetail, type DevScreen, type DevSourceRow,
@@ -14,7 +14,7 @@ import { HqLink, type Navigate } from '../routes';
 import { Busy, Choices, Empty, Loaded, Notice, PageTitle, dangerButton, dangerStyle, mainButton, outlineButton, quietButton, useLoad } from '../ui';
 import Canvas, { type CanvasItem } from './Canvas';
 import {
-  ConfirmedChip, Field, PickOne, ScreenPicture, Section, StatusChip, inputClass, kindWords, screenLabel, statusMeaning,
+  ConfirmAction, ConfirmedChip, Field, PickOne, ScreenPicture, Section, StatusChip, inputClass, kindWords, screenLabel, statusMeaning,
   statusWords, ticketWords, toLines, useFileLinks, useRefusal, useT,
 } from './devUi';
 
@@ -68,7 +68,7 @@ function Process({ source, process, extras, navigate, reload }: { source: HqSour
           <div className={`grid gap-4 ${single || edge ? 'xl:grid-cols-[minmax(0,1fr)_440px]' : ''}`}>
             {process.stepList.length === 0
               ? <Empty title={T('لا توجد خطوات بعد', 'No steps yet')} hint={T('أضف الخطوة الأولى أدناه.', 'Add the first step below.')} />
-              : <StepCanvas source={source} process={process} pictures={pictures} selected={selected} onSelect={setSelected} onEdge={setEdge} navigate={navigate} reload={reload} />}
+              : <StepCanvas source={source} process={process} pictures={pictures} selected={selected} onSelect={setSelected} onEdge={setEdge} navigate={navigate} reload={reload} focusId={single?.id ?? (edge ? process.edges.find((e) => e.id === edge)?.from : null) ?? null} />}
             {(single || edge) && (
               <div className="space-y-4 xl:max-h-[calc(100vh_-_120px)] xl:overflow-y-auto">
                 {edge && <EdgePanel source={source} process={process} edgeId={edge} onDone={() => { setEdge(null); reload(); }} onClose={() => setEdge(null)} />}
@@ -184,7 +184,7 @@ function ProcessForm({ source, process, extras, onSaved }: { source: HqSource; p
           </div>
         </div>
         {message && <div className="mt-4"><Notice tone={message.tone}>{message.text}</Notice></div>}
-        <button type="submit" className={`${mainButton} mt-4`} disabled={busy}><Busy busy={busy}>{null}</Busy>{T('حفظ الإجراء', 'Save the process')}</button>
+        <button type="submit" className={`${outlineButton} mt-4`} disabled={busy}><Busy busy={busy}>{null}</Busy>{T('حفظ الإجراء', 'Save the process')}</button>
       </Section>
     </form>
   );
@@ -199,11 +199,11 @@ function StepSelectionBar({ process, selected, navigate, onClear }: { process: D
       <p className="text-base">
         {count
           ? T(`محدد: ${formatNumber(count, language)} خطوة`, `${formatNumber(count, language)} steps selected`)
-          : T('انقر خطوة لتعديلها، أو حدد عدة خطوات (Ctrl/⌘ مع النقر، أو ارسم منطقة حولها) لفتح تذكرة لها. اسحب من الدائرة اليمنى لصندوق إلى آخر لرسم سهم.', 'Click a step to edit it, or select several (Ctrl/⌘-click, or draw an area around them) to open a ticket. Drag from a box’s right dot to another box to draw an arrow.')}
+          : T('انقر خطوة لتعديلها، أو حدد عدة خطوات (⌘ أو Ctrl مع النقر، أو «تحديد منطقة بالسحب») لفتح تذكرة لها. لرسم سهم اسحب من دائرة أحد الصناديق إلى صندوق آخر.', 'Click a step to edit it, or select several (⌘ or Ctrl-click, or “Select an area by dragging”) to open a ticket. To draw an arrow, drag from a box’s dot to another box.')}
       </p>
       {count > 0 && (
         <>
-          <HqLink className={mainButton} navigate={navigate} to={{ name: 'devTicket', id: 'new', ws: process.workspace, targets: [...selected].map((id) => `step:${id}`).join(',') }}>
+          <HqLink className={count > 1 ? mainButton : outlineButton} navigate={navigate} to={{ name: 'devTicket', id: 'new', ws: process.workspace, targets: [...selected].map((id) => `step:${id}`).join(',') }}>
             <Ticket aria-hidden="true" size={18} />{T('فتح تذكرة للمحدد', 'Open a ticket for the selection')}
           </HqLink>
           <button type="button" className={outlineButton} onClick={onClear}>{T('إلغاء التحديد', 'Clear selection')}</button>
@@ -213,9 +213,9 @@ function StepSelectionBar({ process, selected, navigate, onClear }: { process: D
   );
 }
 
-function StepCanvas({ source, process, pictures, selected, onSelect, onEdge, reload }: {
+function StepCanvas({ source, process, pictures, selected, onSelect, onEdge, reload, focusId }: {
   source: HqSource; process: DevProcessDetail; pictures: Record<string, string>; selected: ReadonlySet<string>;
-  onSelect: (ids: ReadonlySet<string>) => void; onEdge: (id: string) => void; navigate: Navigate; reload: () => void;
+  onSelect: (ids: ReadonlySet<string>) => void; onEdge: (id: string) => void; navigate: Navigate; reload: () => void; focusId: string | null;
 }) {
   const T = useT();
   const { language } = useHqText();
@@ -250,6 +250,7 @@ function StepCanvas({ source, process, pictures, selected, onSelect, onEdge, rel
         onMoved={(moved) => { setError(null); void placeItems(source, moved.map((m) => ({ kind: 'step' as const, ...m }))).catch((e) => setError(refusal(e))); }}
         onConnect={(from, to) => run(saveEdge(source, from, to))}
         onEdgeClick={onEdge}
+        focusId={focusId}
       />
     </div>
   );
@@ -278,8 +279,10 @@ function EdgePanel({ source, process, edgeId, onDone, onClose }: { source: HqSou
       <Field label={T('وصف السهم (مثلاً شرط)', 'Arrow label (for example a condition)')} htmlFor="edge-label"><input id="edge-label" className={inputClass} value={label} onChange={(e) => setLabel(e.target.value)} maxLength={200} /></Field>
       {error && <Notice tone="danger">{error}</Notice>}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={mainButton} disabled={busy} onClick={() => act(() => saveEdge(source, found.from, found.to, label))}>{T('حفظ الوصف', 'Save the label')}</button>
-        <button type="button" className={dangerButton} style={dangerStyle} disabled={busy} onClick={() => act(() => deleteEdge(source, found.id))}><Trash2 aria-hidden="true" size={18} />{T('حذف السهم', 'Remove the arrow')}</button>
+        <button type="button" className={outlineButton} disabled={busy} onClick={() => act(() => saveEdge(source, found.from, found.to, label))}>{T('حفظ الوصف', 'Save the label')}</button>
+        <ConfirmAction busy={busy} label={<><Trash2 aria-hidden="true" size={18} />{T('حذف السهم', 'Remove the arrow')}</>}
+          warning={T('يُحذف السهم بين الخطوتين. لا يمكن التراجع، ويمكن رسمه من جديد.', 'The arrow between the two steps goes. This cannot be undone; you can draw it again.')}
+          confirmLabel={T('نعم، احذف السهم', 'Yes, remove the arrow')} onConfirm={() => act(() => deleteEdge(source, found.id))} />
       </div>
     </div>
   );
@@ -302,6 +305,14 @@ function StepPanel({ source, process, step, extras, pictures, navigate, reload, 
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [message, setMessage] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
   useEffect(() => { setMessage(null); }, [step.id]);
+  const heading = useRef<HTMLHeadingElement>(null);
+  // Beside the board on a wide screen; below it on a narrower one, so bring it into view there.
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 1280 && heading.current) {
+      heading.current.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      heading.current.focus({ preventScroll: true });
+    }
+  }, [step.id]);
   const linkedSources = extras.sources.filter((s) => s.links.some((l) => l.kind === 'step' && l.id === step.id));
   const act = async (work: () => Promise<unknown>, done: string) => {
     setBusy(true); setMessage(null);
@@ -310,7 +321,7 @@ function StepPanel({ source, process, step, extras, pictures, navigate, reload, 
   const available = extras.screens.filter((screen) => !step.screens.some((s) => s.key === screen.key));
   return (
     <div className="space-y-4 rounded-2xl border-2 border-brand-copper bg-white p-4" aria-label={T(`الخطوة: ${step.title}`, `Step: ${step.title}`)} role="region">
-      <h3 className="text-lg font-bold">{T('الخطوة المحددة', 'Selected step')}</h3>
+      <h3 ref={heading} tabIndex={-1} className="text-lg font-bold outline-none">{T('الخطوة المحددة', 'Selected step')}</h3>
       <form className="grid gap-4" noValidate onSubmit={(event) => {
         event.preventDefault();
         void act(() => saveStep(source, { id: step.id, version: step.version, title, description, roles: toLines(roles), rules, exceptions: toLines(exceptions) }), T('حُفظت الخطوة.', 'Step saved.'));
@@ -420,7 +431,7 @@ function NewStep({ source, process, onSaved }: { source: HqSource; process: DevP
           options={process.stepList.map((s) => ({ value: s.id, label: s.title }))} />
       )}
       {error && <Notice tone="danger">{error}</Notice>}
-      <button type="submit" className={mainButton} disabled={busy}><Busy busy={busy}><Plus aria-hidden="true" size={18} /></Busy>{T('إضافة الخطوة', 'Add the step')}</button>
+      <button type="submit" className={outlineButton} disabled={busy}><Busy busy={busy}><Plus aria-hidden="true" size={18} /></Busy>{T('إضافة الخطوة', 'Add the step')}</button>
     </form>
   );
 }
@@ -435,7 +446,7 @@ function StepList({ process, selected, onSelect }: { process: DevProcessDetail; 
       <ol className="divide-y divide-brand-earth/10">
         {process.stepList.map((step, index) => (
           <li key={step.id} className="flex flex-wrap items-center gap-3 py-2">
-            <input id={`step-pick-${step.id}`} type="checkbox" className="h-5 w-5 accent-[#6B4226]" checked={selected.has(step.id)} onChange={(event) => {
+            <input id={`step-pick-${step.id}`} type="checkbox" className="h-6 w-6 accent-[#6B4226]" checked={selected.has(step.id)} onChange={(event) => {
               const next = new Set(selected);
               if (event.target.checked) next.add(step.id); else next.delete(step.id);
               onSelect(next);

@@ -432,7 +432,8 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, control_private, pg_te
         'title', CASE x.target_kind WHEN 'process' THEN (SELECT p.title FROM public.hq_dev_processes p WHERE p.id = x.target_id)
           ELSE (SELECT st.title FROM public.hq_dev_steps st WHERE st.id = x.target_id) END,
         'processId', CASE x.target_kind WHEN 'process' THEN x.target_id
-          ELSE (SELECT st.process_id FROM public.hq_dev_steps st WHERE st.id = x.target_id) END)
+          ELSE (SELECT st.process_id FROM public.hq_dev_steps st WHERE st.id = x.target_id) END,
+        'processTitle', CASE WHEN x.target_kind = 'step' THEN (SELECT p.title FROM public.hq_dev_steps st JOIN public.hq_dev_processes p ON p.id = st.process_id WHERE st.id = x.target_id) END)
         ORDER BY x.target_kind, x.target_id), '[]'::jsonb) FROM public.hq_dev_ticket_targets x WHERE x.ticket_id = t.id),
     'screens', (SELECT coalesce(jsonb_agg(jsonb_build_object('key', s.key, 'labelEn', s.label_en, 'labelAr', s.label_ar, 'workspace', s.workspace)
         ORDER BY s.key), '[]'::jsonb) FROM public.hq_dev_ticket_screens x JOIN public.hq_dev_screens s ON s.key = x.screen_key WHERE x.ticket_id = t.id))
@@ -844,7 +845,7 @@ BEGIN
     -- A recording already kept needs agreement that stays given.
     IF v_id IS NOT NULL AND src.consent_status IS DISTINCT FROM 'given' AND EXISTS (SELECT 1 FROM public.hq_dev_files f
         WHERE f.owner_kind = 'source' AND f.owner_id = v_id::text AND f.role = 'recording') THEN
-      RAISE EXCEPTION 'recording_needs_consent' USING ERRCODE = '22023';
+      RAISE EXCEPTION 'consent_recording_kept' USING ERRCODE = '22023';
     END IF;
     IF v_id IS NULL THEN
       INSERT INTO public.hq_dev_sources(kind, title, summary, url, details, consent_status, consent_how, consent_on, consent_note, created_by)
@@ -976,6 +977,7 @@ BEGIN
   WHEN 'screen.route' THEN
     -- The address the capture script opens, for a page or tab the catalogue has no address for.
     v_text := control_private.hq_dev_text(a, 'key', 1, 200);
+    IF coalesce(control_private.hq_dev_text(a, 'route', 0, 300), '') !~ '^(/[^\s]*)?$' THEN RAISE EXCEPTION 'invalid_route' USING ERRCODE = '22023'; END IF;
     UPDATE public.hq_dev_screens SET route = nullif(control_private.hq_dev_text(a, 'route', 0, 300), ''), updated_at = now()
     WHERE key = v_text RETURNING * INTO sc;
     IF NOT FOUND THEN RAISE EXCEPTION 'screen_not_found' USING ERRCODE = 'P0002'; END IF;

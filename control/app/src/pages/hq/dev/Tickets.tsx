@@ -1,14 +1,14 @@
 // Development tickets in their order: Saad builds from the top. "Mine" is a builder's queue across workspaces,
 // "Waiting for me to check" what the opener checks and closes. Move a ticket up, down or to the top to reorder.
-import { ArrowDown, ArrowUp, ChevronsUp, MessageSquare, Plus } from 'lucide-react';
-import { useState } from 'react';
+import { ArrowDown, ArrowUp, ChevronsUp, Plus } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { TICKET_STATUSES, loadTickets, reorderTickets, type DevTicketRow, type DevWorkspace, type TicketStatus } from '../../../data/dev';
 import type { HqSource } from '../../../data/hq';
 import { useHqText } from '../../../hqI18n';
 import { formatNumber } from '../../../i18n';
 import { HqLink, type Navigate } from '../routes';
 import { Chip, Choices, Empty, Loaded, Notice, mainButton, quietButton, useLoad } from '../ui';
-import { formatDate, ticketWords, useRefusal, useT } from './devUi';
+import { Meta, formatDate, ticketWords, useRefusal, useT } from './devUi';
 
 type Whose = 'everyone' | 'mine' | 'to_check';
 
@@ -64,13 +64,22 @@ function Ordered({ source, workspace, rows, navigate, canMove, showWorkspace, on
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [moved, setMoved] = useState<string | null>(null);
-  const move = async (index: number, to: number) => {
+  // After a move, keyboard focus stays on the same control of the moved ticket (or its title once it is at the top).
+  const [refocus, setRefocus] = useState<{ id: string; control: 'top' | 'up' | 'down' } | null>(null);
+  useEffect(() => {
+    if (!refocus || typeof document === 'undefined') return;
+    const target = document.getElementById(`ticket-${refocus.control}-${refocus.id}`) as HTMLButtonElement | null;
+    (target && !target.disabled ? target : document.getElementById(`ticket-title-${refocus.id}`))?.focus();
+    setRefocus(null);
+  }, [rows, refocus]);
+  const move = async (index: number, to: number, control: 'top' | 'up' | 'down') => {
     const next = [...rows];
     const [item] = next.splice(index, 1);
     next.splice(to, 0, item!);
     setBusy(true); setError(null);
     try {
       onOrdered(await reorderTickets(source, workspace.key, next.map((t) => t.id)));
+      setRefocus({ id: item!.id, control });
       setMoved(T(`نُقلت «${item!.title}» إلى المرتبة ${formatNumber(to + 1, language)}.`, `Moved “${item!.title}” to place ${formatNumber(to + 1, language)}.`));
     } catch (e) {
       setError(refusal(e));
@@ -87,25 +96,22 @@ function Ordered({ source, workspace, rows, navigate, canMove, showWorkspace, on
           <li key={ticket.id} className="flex flex-wrap items-center gap-3 rounded-2xl border border-brand-earth/20 bg-white p-3">
             <span className="w-8 text-center text-lg font-bold text-brand-earth">{formatNumber(index + 1, language)}</span>
             <div className="min-w-0 flex-1">
-              <HqLink to={{ name: 'devTicket', id: ticket.id }} navigate={navigate} className="block min-h-11 py-1 text-base font-bold leading-7 text-brand-shade underline-offset-4 hover:underline">
+              <HqLink linkRef={(node) => { if (node) node.id = `ticket-title-${ticket.id}`; }} to={{ name: 'devTicket', id: ticket.id }} navigate={navigate} className="block min-h-11 py-1 text-base font-bold leading-7 text-brand-shade underline-offset-4 hover:underline">
                 #{formatNumber(ticket.number, language)} {ticket.title}
               </HqLink>
               <p className="text-sm text-brand-earth">
                 {showWorkspace ? `${ticket.workspace} · ` : ''}
                 {[...ticket.targets.map((t) => t.title), ...ticket.screens.map((s) => (language === 'ar' ? s.labelAr : s.labelEn))].filter(Boolean).join('، ') || T('غير مرتبطة بخطوة أو إجراء', 'Not on a step or process')}
               </p>
-              <p className="text-sm text-brand-earth">
-                {ticket.assigneeEmail ?? T('بلا مسؤول', 'Unassigned')}{' · '}
-                {T(`آخر نشاط ${formatDate(ticket.updatedAt, language)}`, `Last activity ${formatDate(ticket.updatedAt, language)}`)}
-                {ticket.comments > 0 && <span className="ms-2 inline-flex items-center gap-1"><MessageSquare aria-hidden="true" size={14} />{T(`${formatNumber(ticket.comments, language)} تعليقات`, `${formatNumber(ticket.comments, language)} comments`)}</span>}
-              </p>
+              <Meta parts={[ticket.assigneeEmail ?? T('بلا مسؤول', 'Unassigned'), `${T('آخر نشاط', 'Last activity')} ${formatDate(ticket.updatedAt, language)}`,
+                ticket.comments > 0 ? T(`${formatNumber(ticket.comments, language)} تعليقات`, `${formatNumber(ticket.comments, language)} comments`) : null]} />
             </div>
             <Chip tone={ticket.status === 'done' ? 'success' : 'neutral'}>{T(...ticketWords[ticket.status])}</Chip>
             {canMove && (
               <div className="flex gap-1">
-                <button type="button" className={quietButton} disabled={busy || index === 0} onClick={() => void move(index, 0)} aria-label={T(`نقل «${ticket.title}» إلى الأعلى`, `Move “${ticket.title}” to the top`)}><ChevronsUp aria-hidden="true" size={18} /></button>
-                <button type="button" className={quietButton} disabled={busy || index === 0} onClick={() => void move(index, index - 1)} aria-label={T(`رفع «${ticket.title}»`, `Move “${ticket.title}” up`)}><ArrowUp aria-hidden="true" size={18} /></button>
-                <button type="button" className={quietButton} disabled={busy || index === rows.length - 1} onClick={() => void move(index, index + 1)} aria-label={T(`إنزال «${ticket.title}»`, `Move “${ticket.title}” down`)}><ArrowDown aria-hidden="true" size={18} /></button>
+                <button type="button" className={quietButton} disabled={busy || index === 0} id={`ticket-top-${ticket.id}`} onClick={() => void move(index, 0, 'top')} aria-label={T(`نقل «${ticket.title}» إلى الأعلى`, `Move “${ticket.title}” to the top`)}><ChevronsUp aria-hidden="true" size={18} /></button>
+                <button type="button" className={quietButton} disabled={busy || index === 0} id={`ticket-up-${ticket.id}`} onClick={() => void move(index, index - 1, 'up')} aria-label={T(`رفع «${ticket.title}»`, `Move “${ticket.title}” up`)}><ArrowUp aria-hidden="true" size={18} /></button>
+                <button type="button" className={quietButton} disabled={busy || index === rows.length - 1} id={`ticket-down-${ticket.id}`} onClick={() => void move(index, index + 1, 'down')} aria-label={T(`إنزال «${ticket.title}»`, `Move “${ticket.title}” down`)}><ArrowDown aria-hidden="true" size={18} /></button>
               </div>
             )}
           </li>

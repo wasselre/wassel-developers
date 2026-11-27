@@ -10,7 +10,7 @@ import type { HqSource } from '../../../data/hq';
 import { useHqText } from '../../../hqI18n';
 import { HqLink, type Navigate } from '../routes';
 import { Busy, Choices, Empty, Loaded, Notice, PageTitle, dangerButton, dangerStyle, mainButton, outlineButton, quietButton, useLoad } from '../ui';
-import { Field, FileButton, PickOne, Section, formatDate, inputClass, kindWords, useFileLinks, useRefusal, useT } from './devUi';
+import { Field, FileButton, Meta, PickOne, Section, formatDate, inputClass, kindWords, useFileLinks, useRefusal, useT } from './devUi';
 
 type Ctx = { spaces: DevWorkspace[]; people: { id: string; title: string }[] };
 
@@ -36,7 +36,8 @@ function SourceView({ source, item, ctx, navigate, reload, onSaved }: { source: 
       <HqLink to={{ name: 'dev', ws: home, tab: 'sources' }} navigate={navigate} className={`${quietButton} -ms-4`}>
         <ArrowRight aria-hidden="true" size={18} className="ltr:rotate-180" />{T('المصادر', 'Sources')}
       </HqLink>
-      <PageTitle title={item.title} hint={`${T(...kindWords[item.kind])} · ${T('أضافه', 'Added by')} ${item.createdByEmail ?? '—'} · ${formatDate(item.createdAt, language)}`} />
+      <PageTitle title={item.title} />
+      <Meta className="-mt-3 text-base text-brand-earth" parts={[T(...kindWords[item.kind]), item.createdByEmail ? `${T('أضافه', 'Added by')} ${item.createdByEmail}` : null, formatDate(item.createdAt, language)]} />
       <Details source={source} item={item} ctx={ctx} onSaved={onSaved} />
       {(item.kind === 'person' || item.kind === 'interview') && <Consent source={source} item={item} onSaved={onSaved} />}
       <Files source={source} item={item} reload={reload} />
@@ -144,6 +145,9 @@ function Consent({ source, item, onSaved }: { source: HqSource; item: DevSource;
       onSaved(await saveSource(source, { id: item.id, version: item.version, consent: { status, how: status === 'given' ? how : null, on: on.trim() || null, note } }));
       setMessage({ tone: 'success', text: T('حُفظت الموافقة.', 'Agreement saved.') });
     } catch (e) {
+      // The refused choice is not what is saved: show the saved agreement again.
+      setStatus(item.consent?.status ?? 'not_asked');
+      setHow(item.consent?.how ?? 'verbal');
       setMessage({ tone: 'danger', text: refusal(e) });
     } finally {
       setBusy(false);
@@ -164,7 +168,7 @@ function Consent({ source, item, onSaved }: { source: HqSource; item: DevSource;
           <Field label={T('ملاحظة (مثلاً: دون ذكر اسمه)', 'Note (for example: without naming them)')} htmlFor="consent-note"><input id="consent-note" className={inputClass} value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} /></Field>
         </div>
         {message && <div className="mt-4"><Notice tone={message.tone}>{message.text}</Notice></div>}
-        <button type="submit" className={`${mainButton} mt-4`} disabled={busy}><Busy busy={busy}>{null}</Busy>{T('حفظ الموافقة', 'Save the agreement')}</button>
+        <button type="submit" className={`${outlineButton} mt-4`} disabled={busy}><Busy busy={busy}>{null}</Busy>{T('حفظ الموافقة', 'Save the agreement')}</button>
       </Section>
     </form>
   );
@@ -216,7 +220,7 @@ export function FileCard({ file, link, busy, onDelete }: { file: DevFile; link?:
       {link && file.mime.startsWith('audio/') && <audio controls preload="none" src={link} className="w-full" aria-label={file.name} />}
       {link && file.mime.startsWith('video/') && <video controls preload="none" src={link} className="max-h-72 w-full rounded-lg" aria-label={file.name} />}
       <p className="break-all text-base font-bold" dir="auto">{file.name}</p>
-      <p className="text-sm text-brand-earth">{Math.max(1, Math.round(file.size / 1024))} KB · {file.createdByEmail ?? '—'} · {formatDate(file.createdAt, language)}</p>
+      <Meta parts={[`${Math.max(1, Math.round(file.size / 1024))} KB`, file.createdByEmail, formatDate(file.createdAt, language)]} />
       <div className="flex flex-wrap gap-2">
         {link && <a className={outlineButton} href={link} download={file.name} target="_blank" rel="noreferrer"><Download aria-hidden="true" size={18} />{T('تنزيل', 'Download')}</a>}
         {!asking
@@ -274,7 +278,7 @@ function Transcript({ source, item, reload, onSaved }: { source: HqSource; item:
           <textarea id="source-transcript" rows={10} dir="auto" className={inputClass} value={text} onChange={(e) => setText(e.target.value)} />
         </Field>
         {message && <div className="mt-3"><Notice tone={message.tone}>{message.text}</Notice></div>}
-        <button type="submit" className={`${mainButton} mt-3`} disabled={busy}><Busy busy={busy}>{null}</Busy>{T('حفظ النص', 'Save the transcript')}</button>
+        <button type="submit" className={`${outlineButton} mt-3`} disabled={busy}><Busy busy={busy}>{null}</Busy>{T('حفظ النص', 'Save the transcript')}</button>
       </form>
     </Section>
   );

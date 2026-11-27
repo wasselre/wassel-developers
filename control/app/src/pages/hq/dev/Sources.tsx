@@ -43,7 +43,7 @@ export default function Sources({ source, workspace, navigate }: { source: HqSou
               {row.summaryStart && <p className="mt-1 line-clamp-2 text-base leading-7 text-brand-earth">{row.summaryStart}</p>}
               <p className="mt-2 text-sm text-brand-earth">
                 {T('مرتبط بـ: ', 'Linked to: ')}{row.links.length ? row.links.map((link) => link.kind === 'workspace' ? (language === 'ar' ? link.labelAr : link.label) : link.label).filter(Boolean).join('، ') : T('لا شيء', 'nothing')}
-                {' · '}{formatDate(row.updatedAt, language)}
+                {' · '}<bdi>{formatDate(row.updatedAt, language)}</bdi>
               </p>
             </li>
           ))}

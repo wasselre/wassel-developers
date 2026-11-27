@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { fileLinks, type DevScreen, type ProcessStatus, type SourceKind, type TicketStatus } from '../../../data/dev';
 import type { HqSource } from '../../../data/hq';
 import { useHqText } from '../../../hqI18n';
-import { Busy, Chip, card, outlineButton, refusalMessage } from '../ui';
+import { Busy, Chip, card, outlineButton, quietButton as quietButtonClass, refusalMessage } from '../ui';
 
 export function useT() {
   const { language } = useHqText();
@@ -83,7 +83,7 @@ export function ScreenPicture({ screen, link, size = 'small' }: { screen: DevScr
   const box = size === 'small' ? 'h-16 w-24' : 'aspect-[16/10] w-full';
   if (!screen.picture || !link) {
     return (
-      <div className={`${box} flex flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-brand-earth/30 bg-brand-sand/40 px-1 text-center text-xs leading-4 text-brand-earth`}>
+      <div className={`${box} flex flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-brand-earth/30 bg-brand-sand/40 px-1 text-center text-sm leading-5 text-brand-earth`}>
         <ImageOff aria-hidden="true" size={16} />
         {size === 'large' && <span>{T('لا توجد صورة بعد', 'No picture yet')}</span>}
       </div>
@@ -136,9 +136,41 @@ export function Field({ label, hint, htmlFor, children }: { label: string; hint?
   );
 }
 
-export function formatDate(value: string | null | undefined, language: 'ar' | 'en') {
+/** A moment in Riyadh time (design rule B6.3): «اليوم · 4:30 م», «أمس · …», else «الاثنين 16 نوفمبر · 4:30 م». */
+export function formatDate(value: string | null | undefined, language: 'ar' | 'en', now = new Date()) {
   if (!value) return '—';
-  return new Intl.DateTimeFormat(language === 'ar' ? 'ar-SA-u-nu-latn' : 'en-GB', { dateStyle: 'medium', timeZone: 'Asia/Riyadh' }).format(new Date(value));
+  const at = new Date(value);
+  const locale = language === 'ar' ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB';
+  const day = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(d);
+  const time = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Riyadh' }).format(at);
+  const yesterday = new Date(now.getTime() - 86_400_000);
+  if (day(at) === day(now)) return `${language === 'ar' ? 'اليوم' : 'Today'} · ${time}`;
+  if (day(at) === day(yesterday)) return `${language === 'ar' ? 'أمس' : 'Yesterday'} · ${time}`;
+  const date = new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Riyadh',
+    ...(at.getFullYear() !== now.getFullYear() ? { year: 'numeric' as const } : {}) }).format(at);
+  return `${date} · ${time}`;
+}
+
+/** A line of facts (an email, a date, a size) with each part isolated, so mixed Arabic and Latin never scramble. */
+export function Meta({ parts, className = 'text-sm text-brand-earth' }: { parts: (string | null | undefined | false)[]; className?: string }) {
+  const shown = parts.filter((part): part is string => Boolean(part));
+  return <p className={className}>{shown.map((part, index) => <span key={index}>{index > 0 && ' · '}<bdi>{part}</bdi></span>)}</p>;
+}
+
+/** A permanent action behind an inline "this cannot be undone" confirmation (design rule P3.2). */
+export function ConfirmAction({ label, warning, confirmLabel, onConfirm, busy }: { label: ReactNode; warning: string; confirmLabel: string; onConfirm: () => void | Promise<void>; busy?: boolean }) {
+  const T = useT();
+  const [asking, setAsking] = useState(false);
+  if (!asking) return <button type="button" className={quietButtonClass} disabled={busy} onClick={() => setAsking(true)}>{label}</button>;
+  return (
+    <div role="alert" className="w-full space-y-2 rounded-xl p-3" style={{ backgroundColor: '#F6DED8', color: '#8E2F22' }}>
+      <p>{warning}</p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={`${quietButtonClass} border border-[#8E2F22] bg-white`} disabled={busy} onClick={async () => { await onConfirm(); setAsking(false); }}>{confirmLabel}</button>
+        <button type="button" className={quietButtonClass} onClick={() => setAsking(false)}>{T('إلغاء', 'Cancel')}</button>
+      </div>
+    </div>
+  );
 }
 
 /**

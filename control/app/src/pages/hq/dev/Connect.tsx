@@ -5,8 +5,8 @@ import { useState, type FormEvent } from 'react';
 import { connectorUrls, createToken, loadTokens, revokeToken } from '../../../data/dev';
 import type { HqSource } from '../../../data/hq';
 import { useHqText } from '../../../hqI18n';
-import { Busy, Choices, Loaded, Notice, mainButton, outlineButton, quietButton, useLoad } from '../ui';
-import { Field, Section, formatDate, inputClass, useRefusal, useT } from './devUi';
+import { Busy, Choices, Loaded, Notice, mainButton, outlineButton, useLoad } from '../ui';
+import { ConfirmAction, Field, Section, formatDate, inputClass, useRefusal, useT } from './devUi';
 
 export default function Connect({ source }: { source: HqSource }) {
   const T = useT();
@@ -19,6 +19,7 @@ export default function Connect({ source }: { source: HqSource }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
   const urls = connectorUrls();
   const copy = async (text: string, what: string) => {
     try { await navigator.clipboard.writeText(text); setCopied(what); } catch { setCopied(null); }
@@ -80,6 +81,7 @@ export default function Connect({ source }: { source: HqSource }) {
       </Section>
 
       <Section title={T('اتصالاتك', 'Your connections')}>
+        {listError && <div className="mb-3"><Notice tone="danger">{listError}</Notice></div>}
         <Loaded state={state} onRetry={reload}>{(tokens) => tokens.length === 0 ? <p className="text-base text-brand-earth">{T('لا اتصالات بعد.', 'No connections yet.')}</p> : (
           <ul className="divide-y divide-brand-earth/10">
             {tokens.map((token) => {
@@ -95,10 +97,13 @@ export default function Connect({ source }: { source: HqSource }) {
                       {' · '}{token.lastUsedAt ? T(`آخر استخدام ${formatDate(token.lastUsedAt, language)}`, `Last used ${formatDate(token.lastUsedAt, language)}`) : T('لم يُستخدم', 'Never used')}
                     </p>
                   </div>
-                  {live && <button type="button" className={quietButton} disabled={busy} onClick={async () => {
-                    setBusy(true); setError(null);
-                    try { await revokeToken(source, token.id); reload(); } catch (e) { setError(refusal(e)); } finally { setBusy(false); }
-                  }}>{T('إلغاء الاتصال', 'Revoke')}</button>}
+                  {live && <ConfirmAction busy={busy} label={T('إلغاء الاتصال', 'Revoke')}
+                    warning={T(`يتوقف «${token.label}» عن العمل فوراً. لا يمكن التراجع؛ أنشئ اتصالاً جديداً عند الحاجة.`, `“${token.label}” stops working at once. This cannot be undone; make a new connection when needed.`)}
+                    confirmLabel={T('نعم، ألغِ الاتصال', 'Yes, revoke it')}
+                    onConfirm={async () => {
+                      setBusy(true); setListError(null);
+                      try { await revokeToken(source, token.id); reload(); } catch (e) { setListError(refusal(e)); } finally { setBusy(false); }
+                    }} />}
                 </li>
               );
             })}

@@ -61,7 +61,7 @@ export type DevSourceRow = {
 
 export type DevSource = DevSourceRow & { summary: string; transcript: string; transcriptFile: string | null; files: DevFile[] };
 
-export type DevTicketTarget = { kind: TargetKind | 'screen'; id: string; title: string | null; processId: string | null };
+export type DevTicketTarget = { kind: TargetKind | 'screen'; id: string; title: string | null; processId: string | null; processTitle?: string | null };
 export type DevTicketScreen = { key: string; labelEn: string; labelAr: string; workspace: string };
 export type DevStepDetail = { id: string; title: string; processId: string; processTitle: string; description: string; roles: string[]; rules: string; exceptions: string[]; screens: DevScreen[] };
 

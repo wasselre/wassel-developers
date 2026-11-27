@@ -2,7 +2,7 @@
 // several with Ctrl/⌘-click, or a group by drawing a box around them (Shift-drag, or the "select an area" switch).
 // Dragging a box keeps its place; drawing from a box's handle to another draws an arrow.
 import {
-  Background, Controls, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, SelectionMode, useNodesInitialized, useNodesState, useReactFlow,
+  Background, ConnectionMode, Controls, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, SelectionMode, useNodesInitialized, useNodesState, useReactFlow,
   type Connection, type Edge, type Node, type NodeProps, type OnSelectionChangeParams,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -47,7 +47,7 @@ export function defaultPlace(index: number) {
   return { x: (index % 4) * 320, y: Math.floor(index / 4) * 220 };
 }
 
-function CanvasInner({ items, edges, selected, onSelect, onOpen, onMoved, onConnect, onEdgeClick, canConnect, label }: {
+function CanvasInner({ items, edges, selected, onSelect, onOpen, onMoved, onConnect, onEdgeClick, canConnect, label, focusId }: {
   items: CanvasItem[];
   edges: { id: string; from: string; to: string; label?: string; dashed?: boolean }[];
   selected: ReadonlySet<string>;
@@ -58,6 +58,8 @@ function CanvasInner({ items, edges, selected, onSelect, onOpen, onMoved, onConn
   onEdgeClick?: (id: string) => void;
   canConnect: boolean;
   label: string;
+  /** A box to bring into view (the step whose panel just opened beside the board). */
+  focusId?: string | null;
 }) {
   const T = useT();
   const { language } = useHqText();
@@ -80,15 +82,25 @@ function CanvasInner({ items, edges, selected, onSelect, onOpen, onMoved, onConn
     setFitted(true);
     requestAnimationFrame(() => { void fitView({ padding: 0.15, maxZoom: 1, minZoom: 0.6 }); });
   }, [measured, fitted, fitView]);
+  // When a side panel opens or closes the board changes width: bring the chosen box (or everything) back into view.
+  useEffect(() => {
+    if (!fitted) return;
+    const timer = setTimeout(() => {
+      void fitView(focusId ? { nodes: [{ id: focusId }], padding: 0.6, maxZoom: 1, minZoom: 0.6, duration: 200 } : { padding: 0.15, maxZoom: 1, minZoom: 0.6, duration: 200 });
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [focusId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setNodes(initial.map((node) => ({ ...node, selected: selected.has(node.id) }))); }, [initial]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setNodes((current) => current.map((node) => (node.selected === selected.has(node.id) ? node : { ...node, selected: selected.has(node.id) }))); }, [selected, setNodes]);
 
+  const titles = useMemo(() => new Map(items.map((item) => [item.id, item.data.title])), [items]);
   const flowEdges = useMemo<Edge[]>(() => edges.map((edge) => ({
     id: edge.id, source: edge.from, target: edge.to, label: edge.label || undefined,
+    ariaLabel: T(`سهم من «${titles.get(edge.from) ?? ''}» إلى «${titles.get(edge.to) ?? ''}»${edge.label ? `: ${edge.label}` : ''}`, `Arrow from “${titles.get(edge.from) ?? ''}” to “${titles.get(edge.to) ?? ''}”${edge.label ? `: ${edge.label}` : ''}`),
     markerEnd: { type: MarkerType.ArrowClosed, color: '#B8734F' },
     style: { stroke: '#B8734F', strokeWidth: 1.8, strokeDasharray: edge.dashed ? '6 5' : undefined },
     labelStyle: { fontSize: 13, fill: '#6B4226' }, interactionWidth: 18,
-  })), [edges]);
+  })), [edges, titles]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const selectionChange = useCallback(({ nodes: picked }: OnSelectionChangeParams) => {
     // Only a selection the person made on the canvas goes up; ones the list pushed in are echoes.
@@ -118,6 +130,7 @@ function CanvasInner({ items, edges, selected, onSelect, onOpen, onMoved, onConn
         onConnect={(connection: Connection) => { if (connection.source && connection.target && connection.source !== connection.target) onConnect?.(connection.source, connection.target); }}
         onEdgeClick={(_, edge) => onEdgeClick?.(edge.id)}
         nodesConnectable={canConnect}
+        connectionMode={ConnectionMode.Loose}
         nodesDraggable={Boolean(onMoved)}
         selectionOnDrag={areaMode}
         panOnDrag={areaMode ? [1, 2] : true}
@@ -130,7 +143,7 @@ function CanvasInner({ items, edges, selected, onSelect, onOpen, onMoved, onConn
         proOptions={{ hideAttribution: true }}
       >
         <Background gap={20} size={1} color="#E8D9C0" />
-        <Controls showInteractive={false} position="bottom-left" />
+        <Controls showInteractive={false} position="bottom-left" className="[&_button]:!h-11 [&_button]:!w-11" />
       </ReactFlow>
       <div className="absolute end-3 top-3 z-10 flex gap-2" dir="auto">
         <button
@@ -140,7 +153,7 @@ function CanvasInner({ items, edges, selected, onSelect, onOpen, onMoved, onConn
           className={`inline-flex min-h-11 items-center gap-2 rounded-xl border px-3 text-sm font-bold focus-visible:outline-2 focus-visible:outline-brand-earth ${areaMode ? 'border-2 border-brand-copper bg-brand-sand text-brand-earth' : 'border-brand-earth/30 bg-white text-brand-earth'}`}
         >
           {areaMode ? <BoxSelect aria-hidden="true" size={18} /> : <Hand aria-hidden="true" size={18} />}
-          {areaMode ? T('تحديد منطقة: اسحب حول الصناديق', 'Select an area: drag around boxes') : T('تحريك اللوحة', 'Move the board')}
+          {areaMode ? T('العودة لتحريك اللوحة', 'Back to moving the board') : T('تحديد منطقة بالسحب', 'Select an area by dragging')}
         </button>
       </div>
     </div>

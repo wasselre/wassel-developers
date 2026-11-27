@@ -153,7 +153,7 @@ describe('processes, steps, sources, screens and tickets', () => {
     await fails(dev(OWNER, 'files.register', { ownerKind: 'source', ownerId: interviewId, role: 'recording', path: other, name: 'x', mime: 'audio/mp4', size: 1 }), /invalid_path/);
     await fails(dev(PRODUCT, 'files.register', { ownerKind: 'source', ownerId: interviewId, role: 'recording', path, name: 'x', mime: 'application/pdf', size: 1 }), /invalid_mime/);
     const file = await dev(PRODUCT, 'files.register', { ownerKind: 'source', ownerId: interviewId, role: 'recording', path, name: 'meeting.m4a', mime: 'audio/mp4', size: 1000 });
-    await fails(dev(PRODUCT, 'source.save', { id: interviewId, consent: { status: 'refused' } }), /recording_needs_consent/);
+    await fails(dev(PRODUCT, 'source.save', { id: interviewId, consent: { status: 'refused' } }), /consent_recording_kept/);
     const begun = await dev(PRODUCT, 'transcript.begin', { sourceId: interviewId, fileId: file.id });
     expect(begun.path).toBe(path);
     await fails(dev(PRODUCT, 'transcript.begin', { sourceId: interviewId, fileId: file.id }), /transcript_pending/);
@@ -229,6 +229,7 @@ describe('processes, steps, sources, screens and tickets', () => {
     expect(again.retired).toBe(1);
     const all = await dev(PRODUCT, 'screens.list', { workspace: 'property' });
     expect(all.find((s) => s.key === 'pm_agreements').route).toBe('/property-management/agreements');
+    await fails(dev(PRODUCT, 'screen.route', { key: 'pm_agreements', route: 'people' }), /invalid_route/);
     // A picture: captured by the connector, uploaded by a person; the newer one replaces the older.
     const capPath = `capture/${uuid()}/pm_agreements.png`;
     await store(capPath);

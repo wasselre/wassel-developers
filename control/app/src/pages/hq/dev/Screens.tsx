@@ -9,12 +9,14 @@ import { useHqText } from '../../../hqI18n';
 import { formatNumber } from '../../../i18n';
 import { HqLink, type Navigate } from '../routes';
 import { Busy, Choices, Empty, Loaded, Notice, mainButton, outlineButton, quietButton, useLoad } from '../ui';
-import { Field, FileButton, ScreenPicture, formatDate, inputClass, screenLabel, useFileLinks, useRefusal, useT } from './devUi';
+import { ConfirmAction, Field, FileButton, ScreenPicture, formatDate, inputClass, screenLabel, useFileLinks, useRefusal, useT } from './devUi';
 
 export default function Screens({ source, workspace, navigate }: { source: HqSource; workspace: DevWorkspace; navigate: Navigate }) {
   const T = useT();
   const { language } = useHqText();
   const [show, setShow] = useState<'all' | 'unlinked' | 'retired'>('all');
+  const [kind, setKind] = useState<'any' | 'page' | 'tab' | 'view'>('any');
+  const [query, setQuery] = useState('');
   const [state, reload] = useLoad(() => loadScreens(source, { workspace: workspace.key, includeRetired: show === 'retired' }), [source, workspace.key, show]);
   return (
     <div className="space-y-5">
@@ -26,18 +28,35 @@ export default function Screens({ source, workspace, navigate }: { source: HqSou
         { value: 'unlinked' as const, label: T(`مرشحة للإزالة (${formatNumber(workspace.unlinkedScreens, language)})`, `Removal candidates (${formatNumber(workspace.unlinkedScreens, language)})`) },
         { value: 'retired' as const, label: T('مع الشاشات المُزالة من التطبيق', 'Including screens removed from the app') },
       ]} />
+      <div className="flex flex-wrap items-end gap-x-6 gap-y-4">
+        <Field label={T('بحث بالاسم أو المفتاح أو العنوان', 'Search by name, key or address')} htmlFor="screen-search">
+          <input id="screen-search" type="search" className={inputClass} value={query} onChange={(e) => setQuery(e.target.value)} />
+        </Field>
+        <Choices label={T('النوع', 'Kind')} value={kind} onChange={setKind} options={[
+          { value: 'any' as const, label: T('الكل', 'All') }, { value: 'page' as const, label: T('صفحات', 'Pages') },
+          { value: 'tab' as const, label: T('تبويبات', 'Tabs') }, { value: 'view' as const, label: T('نوافذ', 'Views') },
+        ]} />
+      </div>
       {show === 'unlinked' && (
         <p className="max-w-3xl text-sm leading-6 text-brand-earth">
           {T('شاشات لا تخدم أي خطوة ولم يُقرر إبقاؤها. القائمة نهائية فقط بعد ربط كل إجراءات المساحة بشاشاتها؛ قبل ذلك هي قائمة للمراجعة.', 'Screens that serve no step and were not decided to be kept. The list is final only once every process of the workspace is mapped to its screens; until then it is a list to review.')}
         </p>
       )}
       <Loaded state={state} onRetry={reload}>{(screens) => {
-        const rows = show === 'unlinked' ? screens.filter((s) => s.steps === 0 && !s.retired && s.decision !== 'keep') : show === 'retired' ? screens : screens.filter((s) => !s.retired);
+        const words = query.trim().toLowerCase();
+        const rows = (show === 'unlinked' ? screens.filter((s) => s.steps === 0 && !s.retired && s.decision !== 'keep') : show === 'retired' ? screens : screens.filter((s) => !s.retired))
+          .filter((s) => kind === 'any' || s.kind === kind)
+          .filter((s) => !words || `${s.labelAr} ${s.labelEn} ${s.key} ${s.route ?? ''}`.toLowerCase().includes(words));
         if (!rows.length) {
           return <Empty title={show === 'unlinked' ? T('كل الشاشات مرتبطة بخطوات', 'Every screen is linked to a step') : T('لا شاشات بعد', 'No screens yet')}
             hint={show === 'unlinked' ? undefined : T('تُضاف الصفحات والتبويبات حين يعمل سكربت التقاط الشاشات بعد إصدار على شركة الاختبار.', 'Pages and tabs arrive when the screen-capture script runs after a test-company release.')} />;
         }
-        return <ScreenGrid source={source} screens={rows} all={screens} navigate={navigate} reload={reload} />;
+        return (
+          <>
+            <p role="status" className="text-base text-brand-earth">{T(`${formatNumber(rows.length, language)} شاشة`, `${formatNumber(rows.length, language)} screens`)}</p>
+            <ScreenGrid source={source} screens={rows} all={screens} navigate={navigate} reload={reload} />
+          </>
+        );
       }}</Loaded>
     </div>
   );
@@ -61,10 +80,11 @@ function ScreenCard({ source, screen, link, navigate, reload }: { source: HqSour
   const [editingRoute, setEditingRoute] = useState(false);
   const [route, setRoute] = useState(screen.route ?? '');
   const [addingView, setAddingView] = useState(false);
-  const act = async (work: () => Promise<unknown>) => {
+  const act = async (work: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true); setError(null);
-    try { await work(); reload(); } catch (e) { setError(refusal(e)); } finally { setBusy(false); }
+    try { await work(); reload(); return true; } catch (e) { setError(refusal(e)); return false; } finally { setBusy(false); }
   };
+  const routeInvalid = route.trim() !== '' && !/^\/\S*$/.test(route.trim());
   const kind = screen.kind === 'page' ? T('صفحة', 'Page') : screen.kind === 'tab' ? T('تبويب', 'Tab') : T('نافذة داخل صفحة', 'View inside a page');
   return (
     <li className="space-y-3 rounded-2xl border border-brand-earth/20 bg-white p-4">
@@ -75,7 +95,7 @@ function ScreenCard({ source, screen, link, navigate, reload }: { source: HqSour
         <p className="text-sm text-brand-earth" dir="ltr">{screen.key}{screen.route ? ` · ${screen.route}` : ''}</p>
         {screen.pictureAt && (
           <p className="text-sm text-brand-earth">
-            {screen.pictureOrigin === 'capture' ? T('التُقطت تلقائياً', 'Captured automatically') : T('رُفعت يدوياً', 'Uploaded')} · {formatDate(screen.pictureAt, language)}
+            {screen.pictureOrigin === 'capture' ? T('التُقطت تلقائياً', 'Captured automatically') : T('رُفعت يدوياً', 'Uploaded')} · <bdi>{formatDate(screen.pictureAt, language)}</bdi>
             {screen.pictureRelease ? ` · ${screen.pictureRelease.slice(0, 8)}` : ''}
           </p>
         )}
@@ -87,7 +107,7 @@ function ScreenCard({ source, screen, link, navigate, reload }: { source: HqSour
             <ul className="space-y-1">
               {(screen.stepList ?? []).map((step) => (
                 <li key={step.id}>
-                  <HqLink to={{ name: 'devProcess', id: step.processId }} navigate={navigate} className="text-base underline-offset-4 hover:underline">{step.processTitle} ← {step.title}</HqLink>
+                  <HqLink to={{ name: 'devProcess', id: step.processId }} navigate={navigate} className="inline-flex min-h-11 items-center text-base underline-offset-4 hover:underline">{step.processTitle} {language === 'ar' ? '←' : '→'} {step.title}</HqLink>
                 </li>
               ))}
             </ul>
@@ -99,13 +119,20 @@ function ScreenCard({ source, screen, link, navigate, reload }: { source: HqSour
           onFile={(file) => void act(() => setScreenPicture(source, screen.key, file))} />
         {screen.kind !== 'view' && <button type="button" className={quietButton} onClick={() => setAddingView((value) => !value)}><Plus aria-hidden="true" size={18} />{T('نافذة داخلها', 'A view inside it')}</button>}
         {screen.kind !== 'view' && <button type="button" className={quietButton} onClick={() => setEditingRoute((value) => !value)}>{T('عنوان الالتقاط', 'Capture address')}</button>}
-        {screen.kind === 'view' && <button type="button" className={quietButton} disabled={busy} onClick={() => void act(() => deleteOwned(source, 'screen.view_delete', { key: screen.key }))}>{T('حذف النافذة', 'Delete the view')}</button>}
+        {screen.kind === 'view' && <ConfirmAction busy={busy} label={T('حذف النافذة', 'Delete the view')}
+          warning={T('تُحذف النافذة وصورتها وروابطها بالخطوات. لا يمكن التراجع.', 'The view, its picture and its links to steps go. This cannot be undone.')}
+          confirmLabel={T('نعم، احذف النافذة', 'Yes, delete the view')} onConfirm={async () => { await act(() => deleteOwned(source, 'screen.view_delete', { key: screen.key })); }} />}
       </div>
       {editingRoute && (
-        <form className="space-y-2" onSubmit={(event) => { event.preventDefault(); void act(() => setScreenRoute(source, screen.key, route.trim())).then(() => setEditingRoute(false)); }}>
-          <Field label={T('العنوان في التطبيق (يبدأ بـ /)', 'Address in the app (starts with /)')} hint={T('يفتحه سكربت الالتقاط على شركة الاختبار.', 'The capture script opens it on the test company.')} htmlFor={`route-${screen.key}`}>
-            <input id={`route-${screen.key}`} dir="ltr" className={inputClass} value={route} onChange={(e) => setRoute(e.target.value)} placeholder="/property-management/today" />
+        <form className="space-y-2" noValidate onSubmit={(event) => {
+          event.preventDefault();
+          if (routeInvalid) return;
+          void act(() => setScreenRoute(source, screen.key, route.trim())).then((done) => { if (done) setEditingRoute(false); });
+        }}>
+          <Field label={T('العنوان في التطبيق (يبدأ بـ /)', 'Address in the app (starts with /)')} hint={routeInvalid ? undefined : T('يفتحه سكربت الالتقاط على شركة الاختبار.', 'The capture script opens it on the test company.')} htmlFor={`route-${screen.key}`}>
+            <input id={`route-${screen.key}`} dir="ltr" aria-invalid={routeInvalid || undefined} aria-describedby={routeInvalid ? `route-error-${screen.key}` : undefined} className={inputClass} value={route} onChange={(e) => setRoute(e.target.value)} placeholder="/property-management/today" />
           </Field>
+          {routeInvalid && <p id={`route-error-${screen.key}`} className="text-sm text-[#8E2F22]">{T('يبدأ العنوان بـ / ولا يحوي مسافات، مثل /property-management/today', 'The address starts with / and has no spaces, like /property-management/today')}</p>}
           <button type="submit" className={outlineButton} disabled={busy}>{T('حفظ العنوان', 'Save the address')}</button>
         </form>
       )}

@@ -91,6 +91,16 @@ function NewTicket({ source, ws, initial, ctx, navigate }: { source: HqSource; w
   const [error, setError] = useState<string | null>(null);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    // Everything missing is said at once (design rule P7.4), before anything is sent.
+    const missing = [
+      title.trim().length < 3 ? T('عنواناً من ثلاثة أحرف على الأقل', 'a title of at least three characters') : null,
+      !problem.trim() ? T('ما المشكلة', 'what is wrong') : null,
+    ].filter(Boolean);
+    if (missing.length) {
+      setError(T(`أكمل قبل الفتح: ${missing.join('، و')}.`, `Fill in before opening: ${missing.join(', and ')}.`));
+      document.getElementById(title.trim().length < 3 ? 'ticket-title' : 'ticket-problem')?.focus();
+      return;
+    }
     setBusy(true); setError(null);
     try {
       const saved = await saveTicket(source, { workspace: ws, title, problem, checkText, ...(assignee ? { assignee } : {}), targets: targets.map((t) => ({ kind: t.kind, id: t.id })) });
@@ -108,8 +118,8 @@ function NewTicket({ source, ws, initial, ctx, navigate }: { source: HqSource; w
         <Section title={T('تخص', 'Concerns')}><Targets targets={targets} navigate={navigate} onRemove={(t) => setTargets((current) => current.filter((x) => x !== t))} /></Section>
         <Section title={T('التذكرة', 'The ticket')}>
           <div className="space-y-4">
-            <Field label={T('العنوان', 'Title')} htmlFor="ticket-title"><input id="ticket-title" className={inputClass} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} autoFocus /></Field>
-            <Field label={T('ما المشكلة', 'What is wrong')} htmlFor="ticket-problem"><textarea id="ticket-problem" rows={5} className={inputClass} value={problem} onChange={(e) => setProblem(e.target.value)} /></Field>
+            <Field label={T('العنوان (مطلوب)', 'Title (required)')} htmlFor="ticket-title"><input id="ticket-title" className={inputClass} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} autoFocus /></Field>
+            <Field label={T('ما المشكلة (مطلوب)', 'What is wrong (required)')} htmlFor="ticket-problem"><textarea id="ticket-problem" rows={5} className={inputClass} value={problem} onChange={(e) => setProblem(e.target.value)} /></Field>
             <Field label={T('كيف نتحقق أنها حُلّت', 'How to check it is fixed')} hint={T('مثلاً: على شركة الاختبار، سجّل دفعة نقدية وتأكد من ظهورها في كشف المالك.', 'For example: on the test company, record a cash payment and check it shows on the owner statement.')} htmlFor="ticket-check">
               <textarea id="ticket-check" rows={3} className={inputClass} value={checkText} onChange={(e) => setCheckText(e.target.value)} />
             </Field>

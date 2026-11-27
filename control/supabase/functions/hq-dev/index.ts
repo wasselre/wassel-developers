@@ -75,7 +75,24 @@ function refusalStatus(code: string): number {
   if (code === 'invalid_token') return 401;
   if (code === 'permission_required' || code === 'second_factor_required') return 403;
   if (/_not_found$/.test(code)) return 404;
+  if (code === 'version_conflict') return 409;
   return 400;
+}
+
+/** A database refusal as the connector reports it; an error that is not a bare refusal code is logged (never the arguments). */
+function refusalFrom(error: { message?: string; code?: string }, op: string): HqDevError {
+  const code = refusalCode(error);
+  if (code === 'failed') console.error(JSON.stringify({ at: 'hq-dev', op, sqlstate: error?.code ?? null, message: String(error?.message ?? '').slice(0, 300) }));
+  return new HqDevError(code, refusalStatus(code));
+}
+
+/** Storage's refusal of an upload in plain words: the type or the size, else a generic failure (logged). */
+function uploadRefusal(error: { message?: string; statusCode?: string | number }): HqDevError {
+  const text = String(error?.message ?? '');
+  if (/mime|content.?type/i.test(text)) return new HqDevError('file_type_not_allowed', 400);
+  if (/size|too large|exceed/i.test(text) || String(error?.statusCode) === '413') return new HqDevError('file_too_large', 400);
+  console.error(JSON.stringify({ at: 'hq-dev', op: 'upload', message: text.slice(0, 300) }));
+  return new HqDevError('upload_failed', 400);
 }
 
 Deno.serve(async (request) => {
@@ -99,7 +116,7 @@ Deno.serve(async (request) => {
   if (token) {
     run = async (op, args = {}) => {
       const { data, error } = await service.rpc('hq_dev_connector', { p_token: token, p_op: op, p_args: args });
-      if (error) throw new HqDevError(refusalCode(error), refusalStatus(refusalCode(error)));
+      if (error) throw refusalFrom(error, op);
       return data;
     };
   } else if (bearer && (path === '/transcribe' || path === '/api')) {
@@ -109,7 +126,7 @@ Deno.serve(async (request) => {
     });
     run = async (op, args = {}) => {
       const { data, error } = await user.rpc('hq_dev', { p_op: op, p_args: args });
-      if (error) throw new HqDevError(refusalCode(error), refusalStatus(refusalCode(error)));
+      if (error) throw refusalFrom(error, op);
       return data;
     };
   } else {
@@ -170,7 +187,7 @@ function specials(service: SupabaseClient, run: Run) {
     const captured = args?.capture === true && args?.ownerKind === 'screen' && args?.role === 'picture';
     const path = `${captured ? 'capture' : 'api'}/${crypto.randomUUID()}/${storedName(name)}`;
     const stored = await storage().upload(path, bytes, { contentType: args.mime.toLowerCase(), upsert: false });
-    if (stored.error) throw new HqDevError('upload_failed', 400);
+    if (stored.error) throw uploadRefusal(stored.error as any);
     try {
       const file = await run('files.register', { ownerKind: args.ownerKind, ownerId: args.ownerId, role: args.role, path, name, mime: args.mime, size: bytes.length });
       if (args.ownerKind === 'screen' && args.role === 'picture') {

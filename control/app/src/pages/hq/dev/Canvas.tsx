@@ -71,7 +71,8 @@ function CanvasInner({ items, edges, selected, onSelect, onOpen, onMoved, onConn
   const startedOn = useRef<'source' | 'target' | null>(null);
   const initial = useMemo<BoxNode[]>(() => items.map((item, index) => {
     const place = item.x !== null && item.y !== null ? { x: item.x, y: item.y } : defaultPlace(index);
-    return { id: item.id, type: 'box', data: { ...item.data, rtl: flip < 0 }, selected: selected.has(item.id), position: { x: place.x * flip, y: place.y } };
+    // A starting size, so a box is drawn (and the board can fit) even before the browser has measured it.
+    return { id: item.id, type: 'box', data: { ...item.data, rtl: flip < 0 }, selected: selected.has(item.id), position: { x: place.x * flip, y: place.y }, initialWidth: 260, initialHeight: 96 };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [items, flip]);
   const [nodes, setNodes, onNodesChange] = useNodesState<BoxNode>(initial);
@@ -92,7 +93,21 @@ function CanvasInner({ items, edges, selected, onSelect, onOpen, onMoved, onConn
     }, 60);
     return () => clearTimeout(timer);
   }, [focusId]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setNodes(initial.map((node) => ({ ...node, selected: selected.has(node.id) }))); }, [initial]); // eslint-disable-line react-hooks/exhaustive-deps
+  // New data keeps each box's measured size: replacing a node without it leaves the box hidden until it resizes.
+  const firstItems = useRef(initial);
+  useEffect(() => {
+    if (firstItems.current === initial) return;
+    setNodes((current) => {
+      const before = new Map(current.map((node) => [node.id, node]));
+      return initial.map((node) => ({ ...node, selected: selected.has(node.id), ...(before.get(node.id)?.measured ? { measured: before.get(node.id)!.measured } : {}) }));
+    });
+  }, [initial]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Fit again once web fonts arrive: they change every box's height after the first measurement.
+  useEffect(() => {
+    let live = true;
+    void document.fonts?.ready.then(() => { if (live) requestAnimationFrame(() => { void fitView({ padding: 0.15, maxZoom: 1, minZoom: 0.6 }); }); });
+    return () => { live = false; };
+  }, [fitView]);
   useEffect(() => { setNodes((current) => current.map((node) => (node.selected === selected.has(node.id) ? node : { ...node, selected: selected.has(node.id) }))); }, [selected, setNodes]);
 
   const titles = useMemo(() => new Map(items.map((item) => [item.id, item.data.title])), [items]);

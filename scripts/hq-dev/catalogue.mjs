@@ -2,7 +2,7 @@
 // the workspaces' pageGrants files), with the address that opens it and its Arabic and English names. It reads the
 // source with the same parsers as scripts/product/check-access.mjs, so the list is exactly what the access check
 // enforces. No module of the app is imported.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { WORKSPACE_SLOTS, parsePageGrants, parseRoutes } from '../product/check-access.mjs';
 
@@ -26,6 +26,16 @@ export function parseCustomPages(source) {
   return rows;
 }
 
+/** app_permission_catalog labels from the company migrations: key → { labelEn, labelAr }. */
+export function parsePermissionLabels(sql, into = new Map()) {
+  const tuple = /\(\s*'([a-z0-9_.]+)'\s*,\s*'[a-z_]+'\s*,\s*(?:true|false)\s*,\s*(?:true|false)\s*,\s*'((?:[^']|'')*)'\s*,\s*'((?:[^']|'')*)'/g;
+  for (const match of sql.matchAll(tuple)) into.set(match[1], { labelEn: match[2].replace(/''/g, "'"), labelAr: match[3].replace(/''/g, "'") });
+  return into;
+}
+
+/** A screen's name from its permission's label: the part before a colon («ملف الشركة: الاسم…» → «ملف الشركة»). */
+const shortLabel = (text) => text.split(/[:：]/)[0].trim().slice(0, 200);
+
 /** The address of a page: its own non-redirect route without parameters, else its custom-page route. */
 function routeFor(page, routes, custom) {
   const own = routes.filter((route) => route.page === page && !route.redirect && !route.path.includes(':') && !route.path.includes('*'))
@@ -44,17 +54,22 @@ export function buildCatalogue(root) {
   const pageFiles = ['src/lib/customPages.ts', ...WORKSPACE_SLOTS.map((slot) => slot.pages), 'src/lib/brokers/navigation.ts'].filter((file) => existsSync(join(root, file)));
   const custom = new Map();
   for (const file of pageFiles) for (const [id, row] of parseCustomPages(read(file))) custom.set(id, row);
+  // Screens the sidebar does not name are called by the permission that opens them, never by their code key.
+  const labels = new Map();
+  const migrations = join(root, 'supabase/migrations');
+  if (existsSync(migrations)) for (const file of readdirSync(migrations).filter((name) => name.endsWith('.sql')).sort()) parsePermissionLabels(read(`supabase/migrations/${file}`), labels);
   return [...grants.entries()].map(([key, grant]) => {
     const row = custom.get(key);
     const route = routeFor(key, routes, row);
+    const named = (grant.keys ?? []).map(([, permission]) => labels.get(permission)).find(Boolean);
     return {
       key,
       // A row the sidebar shows, or the root address of a workspace, is a page; everything else opens inside one.
       kind: (row && !row.hidden) || (route && route.split('/').filter(Boolean).length === 1) ? 'page' : 'tab',
       workspace: WORKSPACES.has(grant.kind) ? grant.kind : 'general',
       route,
-      labelAr: row?.labelAr || key,
-      labelEn: row?.labelEn || key,
+      labelAr: row?.labelAr || (named ? shortLabel(named.labelAr) : key),
+      labelEn: row?.labelEn || (named ? shortLabel(named.labelEn) : key),
     };
   }).sort((a, b) => a.key.localeCompare(b.key));
 }

@@ -289,7 +289,9 @@ function Links({ source, item, ctx, navigate, reload }: { source: HqSource; item
   const { language } = useHqText();
   const refusal = useRefusal();
   const [kind, setKind] = useState<'workspace' | 'process' | 'step'>('workspace');
-  const [ws, setWs] = useState(ctx.spaces[0]?.key ?? 'property');
+  // Start on the workspace the source already belongs to, else the first one.
+  const own = item.links.find((link) => link.kind === 'workspace')?.id;
+  const [ws, setWs] = useState(ctx.spaces.find((space) => space.key === own)?.key ?? ctx.spaces[0]?.key ?? 'property');
   const [processes, setProcesses] = useState<{ id: string; title: string }[]>([]);
   const [processId, setProcessId] = useState('');
   const [steps, setSteps] = useState<{ id: string; title: string }[]>([]);

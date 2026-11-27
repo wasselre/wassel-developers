@@ -26,8 +26,10 @@ export type LoadState<T> =
   | { kind: 'secondFactor' }
   | { kind: 'missing' };
 
-/** Loads with the given function, re-running when `deps` change or `reload` is called. */
-export function useLoad<T>(load: () => Promise<T>, deps: unknown[]): [LoadState<T>, () => void, (data: T) => void] {
+/** Loads with the given function, re-running when `deps` change or `reload` is called. `refresh` reloads in the
+ * background, keeping what is shown (and its selection, messages and scroll) until the new data replaces it; a failed
+ * refresh falls back to a full reload. */
+export function useLoad<T>(load: () => Promise<T>, deps: unknown[]): [LoadState<T>, () => void, (data: T) => void, () => void] {
   const [state, setState] = useState<LoadState<T>>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const loadRef = useRef(load);
@@ -46,7 +48,10 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[]): [LoadState<
   }, [...deps, attempt]);
   const reload = useCallback(() => setAttempt((value) => value + 1), []);
   const replace = useCallback((data: T) => setState({ kind: 'ready', data }), []);
-  return [state, reload, replace];
+  const refresh = useCallback(() => {
+    loadRef.current().then((data) => setState({ kind: 'ready', data }), () => setAttempt((value) => value + 1));
+  }, []);
+  return [state, reload, replace, refresh];
 }
 
 /** The message for a failed write. */

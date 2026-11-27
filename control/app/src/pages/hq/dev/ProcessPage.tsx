@@ -22,7 +22,7 @@ type Extras = { screens: DevScreen[]; sources: DevSourceRow[]; siblings: { id: s
 
 export default function ProcessPage({ source, id, navigate }: { source: HqSource; id: string; navigate: Navigate }) {
   const T = useT();
-  const [state, reload] = useLoad(async () => {
+  const [state, reload, , refresh] = useLoad(async () => {
     const process = await loadProcess(source, id);
     const [screens, sources, siblings] = await Promise.all([
       loadScreens(source, {}),
@@ -36,7 +36,7 @@ export default function ProcessPage({ source, id, navigate }: { source: HqSource
   }, [source, id]);
   return (
     <Loaded state={state} onRetry={reload} missing={<Empty title={T('الإجراء غير موجود', 'Process not found')} hint={T('ربما حُذف.', 'It may have been deleted.')} />}>
-      {({ process, extras }) => <Process source={source} process={process} extras={extras} navigate={navigate} reload={reload} />}
+      {({ process, extras }) => <Process source={source} process={process} extras={extras} navigate={navigate} reload={refresh} />}
     </Loaded>
   );
 }

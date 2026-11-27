@@ -120,6 +120,9 @@ describe('processes, steps, sources, screens and tickets', () => {
     const p = await dev(PRODUCT, 'process.get', { id: processId });
     await dev(PRODUCT, 'process.save', { id: processId, version: p.version, description: 'Monthly' });
     await fails(dev(PRODUCT, 'process.save', { id: processId, version: p.version, description: 'Old' }), /version_conflict/);
+    // Not a class-40 (retryable) error: PostgREST would retry it until the gateway times out (REL-L1).
+    const code = (await db.query(`SELECT control_private.hq_dev_version_ok('{"version":1}'::jsonb, 2)`).catch((e) => e)).code;
+    expect(code).toBe('P0001');
   });
 
   it('records sources with consent, links them anywhere and confirms a process by a real operator', async () => {
@@ -231,6 +234,12 @@ describe('processes, steps, sources, screens and tickets', () => {
       { key: 'pm_agreements', kind: 'tab', workspace: 'property', labelEn: 'Agreements', labelAr: 'العقود' },
     ] });
     expect(again.retired).toBe(1);
+    // A call without a list, or with a wrong-shaped one, is refused and retires nothing (REL-L2).
+    for (const args of [{}, { items: null }, { items: 'x' }, { items: {} }]) {
+      await fails(connector(token, 'screens.sync', args), /invalid_items/);
+    }
+    await fails(connector(token, 'files.register', { ownerKind: 'screen', ownerId: 'pm_agreements', role: 'picture', path: 'capture/x/y.png', name: 'y.png', mime: 'image/png' }), /invalid_size/);
+    expect((await dev(PRODUCT, 'screens.list', { workspace: 'property' })).filter((s) => s.retired)).toHaveLength(0);
     const all = await dev(PRODUCT, 'screens.list', { workspace: 'property' });
     expect(all.find((s) => s.key === 'pm_agreements').route).toBe('/property-management/agreements');
     await fails(dev(PRODUCT, 'screen.route', { key: 'pm_agreements', route: 'people' }), /invalid_route/);

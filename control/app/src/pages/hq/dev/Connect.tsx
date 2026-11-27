@@ -26,9 +26,14 @@ export default function Connect({ source }: { source: HqSource }) {
   };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (!label.trim()) {
+      setError(T('اكتب اسماً للاتصال، مثلاً: Claude على جهاز محمد.', 'Give the connection a name, for example: Claude on Muhammad’s computer.'));
+      document.getElementById('token-label')?.focus();
+      return;
+    }
     setBusy(true); setError(null);
     try {
-      const result = await createToken(source, label, Number(days));
+      const result = await createToken(source, label.trim(), Number(days));
       setMade({ token: result.token, label: result.label });
       reload();
     } catch (e) {
@@ -61,8 +66,9 @@ export default function Connect({ source }: { source: HqSource }) {
           <button type="submit" className={mainButton} disabled={busy}><Busy busy={busy}><KeyRound aria-hidden="true" size={18} /></Busy>{T('إنشاء الاتصال', 'Make the connection')}</button>
         </form>
         {made && (
-          <div className="mt-5 space-y-3 rounded-xl border-2 border-brand-copper bg-brand-sand/40 p-4" role="status">
-            <p className="text-base font-bold">{T('انسخ المفتاح الآن: لن يظهر مرة أخرى.', 'Copy the key now: it is not shown again.')}</p>
+          <div className="mt-5 space-y-3 rounded-xl border-2 border-brand-copper bg-brand-sand/40 p-4">
+            {/* Only this line is announced: the key itself is never read aloud. */}
+            <p className="text-base font-bold" role="status">{T(`أُنشئ «${made.label}». انسخ المفتاح الآن: لن يظهر مرة أخرى.`, `“${made.label}” is made. Copy the key now: it is not shown again.`)}</p>
             <code dir="ltr" className="block break-all rounded-lg bg-white p-3 text-sm">{made.token}</code>
             <div className="flex flex-wrap gap-2">
               <button type="button" className={outlineButton} onClick={() => void copy(made.token, 'token')}><Copy aria-hidden="true" size={18} />{T('نسخ المفتاح', 'Copy the key')}</button>

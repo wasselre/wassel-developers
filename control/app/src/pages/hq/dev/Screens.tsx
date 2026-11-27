@@ -99,8 +99,7 @@ function ScreenCard({ source, screen, link, navigate, reload }: { source: HqSour
         <p className="text-sm text-brand-earth" dir="ltr">{screen.key}{screen.route ? ` · ${screen.route}` : ''}</p>
         {screen.pictureAt && (
           <p className="text-sm text-brand-earth">
-            {screen.pictureOrigin === 'capture' ? T('التُقطت تلقائياً', 'Captured automatically') : T('رُفعت يدوياً', 'Uploaded')} · <bdi>{formatDate(screen.pictureAt, language)}</bdi>
-            {screen.pictureRelease ? ` · ${screen.pictureRelease.slice(0, 8)}` : ''}
+            {screen.pictureOrigin === 'capture' ? T('التُقطت تلقائياً', 'Captured automatically') : T('رُفعت يدوياً', 'Uploaded')} · <bdi title={screen.pictureRelease ? T(`الإصدار ${screen.pictureRelease.slice(0, 8)}`, `Release ${screen.pictureRelease.slice(0, 8)}`) : undefined}>{formatDate(screen.pictureAt, language)}</bdi>
           </p>
         )}
       </div>

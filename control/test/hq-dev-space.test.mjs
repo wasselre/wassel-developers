@@ -308,6 +308,12 @@ describe('workflow rules from the first review', () => {
     const b = await dev(PRODUCT, 'step.save', { processId: p.id, title: 'Take the deposit', after: a.id });
     const edges = (await dev(PRODUCT, 'process.get', { id: p.id })).edges.map((e) => `${e.from}>${e.to}`).sort();
     expect(edges).toEqual([`${a.id}>${b.id}`, `${b.id}>${c.id}`].sort());
+    // Deleting every step takes Works/Proven back to not rated.
+    for (const step of [a, b, c]) await dev(PRODUCT, 'step.delete', { id: step.id });
+    expect((await dev(PRODUCT, 'process.get', { id: p.id })).status).toBeNull();
+    await dev(PRODUCT, 'process.save', { id: p.id, title: 'Booking a unit (renamed)' });
+    await dev(PRODUCT, 'step.save', { processId: p.id, title: 'Hold the unit again' });
+    await dev(PRODUCT, 'process.save', { id: p.id, status: 'proven' });
   });
 
   it('records a decision on a screen, and opens a ticket on screens', async () => {
@@ -336,7 +342,7 @@ describe('workflow rules from the first review', () => {
     await dev(PRODUCT, 'ticket.save', { id: t.id, status: 'done' });
     const week = await dev(PRODUCT, 'workspace.week', { workspace: 'sales' });
     expect(week.ticketsDone.map((x) => x.id)).toContain(t.id);
-    expect(week.processChanges.some((x) => x.title === 'Booking a unit' && x.status === 'proven')).toBe(true);
+    expect(week.processChanges.some((x) => x.title === 'Booking a unit (renamed)' && x.status === 'proven')).toBe(true);
   });
 });
 

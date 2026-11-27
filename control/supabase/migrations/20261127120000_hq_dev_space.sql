@@ -694,6 +694,15 @@ BEGIN
     DELETE FROM public.hq_dev_source_links WHERE target_kind = 'step' AND target_id = v_id::text;
     DELETE FROM public.hq_dev_ticket_targets WHERE target_kind = 'step' AND target_id = v_id;
     PERFORM control_private.hq_dev_audit(p_actor, p_via, 'hq_dev_step_delete', jsonb_build_object('step', v_id, 'process', st.process_id, 'title', st.title));
+    -- A process with no steps left can no longer be Works or Proven: it goes back to not rated, in the change log.
+    IF NOT EXISTS (SELECT 1 FROM public.hq_dev_steps s WHERE s.process_id = st.process_id) THEN
+      UPDATE public.hq_dev_processes SET status = NULL, status_note = '', updated_at = now(), version = version + 1
+      WHERE id = st.process_id AND status IN ('works', 'proven') RETURNING * INTO pr;
+      IF FOUND THEN
+        PERFORM control_private.hq_dev_audit(p_actor, p_via, 'hq_dev_process_save', jsonb_build_object('process', pr.id,
+          'workspace', pr.workspace, 'status', NULL, 'confirmed', pr.confirmed, 'new', false, 'reason', 'last_step_deleted'));
+      END IF;
+    END IF;
     RETURN jsonb_build_object('deleted', v_id);
 
   WHEN 'steps.place' THEN

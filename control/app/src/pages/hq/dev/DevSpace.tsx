@@ -141,7 +141,7 @@ function Week({ source, space, navigate }: { source: HqSource; space: DevWorkspa
   const [state, reload] = useLoad(() => loadWeek(source, space.key), [source, space.key]);
   const n = (value: number) => formatNumber(value, language);
   return (
-    <details className="rounded-2xl border border-brand-earth/20 bg-white p-4">
+    <details open className="rounded-2xl border border-brand-earth/20 bg-white p-4">
       <summary className="min-h-11 cursor-pointer py-2 text-lg font-bold">{T('هذا الأسبوع (آخر 7 أيام)', 'This week (last 7 days)')}</summary>
       <Loaded state={state} onRetry={reload}>{(week) => (
         <div className="mt-3 grid gap-4 lg:grid-cols-3">

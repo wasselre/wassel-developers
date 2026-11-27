@@ -151,7 +151,7 @@ function ProcessList({ processes, selected, onSelect, navigate }: { processes: D
             </HqLink>
             <StatusChip status={process.status} />
             <ConfirmedChip confirmed={process.confirmed} />
-            <span className="text-sm text-brand-earth">{T(`${formatNumber(process.steps, language)} خطوات · ${formatNumber(process.sources, language)} مصادر`, `${formatNumber(process.steps, language)} steps · ${formatNumber(process.sources, language)} sources`)}</span>
+            <span className="text-sm text-brand-earth">{T(`${formatNumber(process.steps, language)} خطوات · ${formatNumber(process.screens, language)} شاشات · ${formatNumber(process.sources, language)} مصادر · ${formatNumber(process.openTickets, language)} تذاكر مفتوحة`, `${formatNumber(process.steps, language)} steps · ${formatNumber(process.screens, language)} screens · ${formatNumber(process.sources, language)} sources · ${formatNumber(process.openTickets, language)} open tickets`)}</span>
           </li>
         ))}
       </ul>

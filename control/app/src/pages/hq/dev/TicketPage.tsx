@@ -3,7 +3,7 @@
 import { ArrowRight, Mic, Square, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
-  TICKET_STATUSES, commentTicket, deleteOwned, fileText, loadOperators, loadProcess, loadProcesses, loadTicket, saveTicket,
+  TICKET_STATUSES, commentTicket, deleteOwned, fileText, loadOperators, loadProcess, loadProcesses, loadScreens, loadTicket, saveTicket,
   uploadFile, deleteFile, type DevFile, type DevTicket, type DevTicketTarget, type FileRole, type TicketStatus,
 } from '../../../data/dev';
 import type { HqSource } from '../../../data/hq';
@@ -12,7 +12,7 @@ import { formatNumber } from '../../../i18n';
 import { HqLink, type Navigate } from '../routes';
 import { Busy, Choices, Empty, Loaded, Notice, PageTitle, dangerButton, dangerStyle, mainButton, outlineButton, quietButton, useLoad } from '../ui';
 import { FileCard } from './SourcePage';
-import { Field, FileButton, PickOne, Section, formatDate, inputClass, ticketWords, useFileLinks, useRefusal, useT } from './devUi';
+import { Field, FileButton, PickOne, ScreenPicture, Section, formatDate, inputClass, screenLabel, ticketWords, useFileLinks, useRefusal, useT } from './devUi';
 
 type Ctx = { operators: { id: string; email: string }[] };
 
@@ -34,10 +34,19 @@ export default function TicketPage({ source, id, ws, targets, navigate }: { sour
 
 /** The selection a new ticket starts from ("step:<id>,process:<id>"), with titles, all in the workspace. */
 async function resolveTargets(source: HqSource, ws: string, raw?: string): Promise<DevTicketTarget[]> {
-  const wanted = (raw ?? '').split(',').map((part) => part.split(':')).filter(([kind, value]) => (kind === 'step' || kind === 'process') && /^[0-9a-f-]{36}$/i.test(value ?? ''));
-  if (!wanted.length) return [];
-  const processes = await loadProcesses(source, ws);
+  const parts = (raw ?? '').split(',').map((part) => [part.slice(0, part.indexOf(':')), part.slice(part.indexOf(':') + 1)]);
+  const wanted = parts.filter(([kind, value]) => (kind === 'step' || kind === 'process') && /^[0-9a-f-]{36}$/i.test(value ?? ''));
+  const screenKeys = parts.filter(([kind, value]) => kind === 'screen' && /^[a-z][a-z0-9_/-]{0,160}$/.test(value ?? '')).map(([, value]) => value!);
   const result: DevTicketTarget[] = [];
+  if (screenKeys.length) {
+    const screens = await loadScreens(source, { includeRetired: true });
+    for (const key of screenKeys) {
+      const screen = screens.find((item) => item.key === key);
+      if (screen) result.push({ kind: 'screen', id: screen.key, title: `${screen.labelAr} · ${screen.labelEn}`, processId: null });
+    }
+  }
+  if (!wanted.length) return result;
+  const processes = await loadProcesses(source, ws);
   for (const [, value] of wanted.filter(([kind]) => kind === 'process')) {
     const found = processes.find((p) => p.id === value);
     if (found) result.push({ kind: 'process', id: found.id, title: found.title, processId: found.id });
@@ -59,7 +68,7 @@ function Targets({ targets, onRemove, navigate }: { targets: DevTicketTarget[]; 
     <ul className="space-y-1">
       {targets.map((target) => (
         <li key={`${target.kind}:${target.id}`} className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-bold text-brand-earth">{target.kind === 'step' ? T('خطوة', 'Step') : T('إجراء', 'Process')}</span>
+          <span className="text-sm font-bold text-brand-earth">{target.kind === 'step' ? T('خطوة', 'Step') : target.kind === 'screen' ? T('شاشة', 'Screen') : T('إجراء', 'Process')}</span>
           {target.processId
             ? <HqLink to={{ name: 'devProcess', id: target.processId }} navigate={navigate} className="min-h-11 py-2 font-bold underline-offset-4 hover:underline">{target.title ?? '—'}</HqLink>
             : <span>{target.title ?? '—'}</span>}
@@ -141,7 +150,8 @@ function TicketView({ source, ticket, ctx, navigate, reload, onSaved }: { source
     <div className="space-y-5">
       <HqLink to={{ name: 'dev', ws: ticket.workspace, tab: 'tickets' }} navigate={navigate} className={`${quietButton} -ms-4`}><ArrowRight aria-hidden="true" size={18} className="ltr:rotate-180" />{T('التذاكر', 'Tickets')}</HqLink>
       <PageTitle title={`#${formatNumber(ticket.number, language)} ${ticket.title}`} hint={`${T('فتحها', 'Opened by')} ${ticket.createdByEmail ?? '—'} · ${formatDate(ticket.createdAt, language)}`} />
-      <Section title={T('تخص', 'Concerns')}><Targets targets={ticket.targets} navigate={navigate} /></Section>
+      <Concerns source={source} ticket={ticket} navigate={navigate} onSaved={onSaved} />
+      {(ticket.stepDetails.length > 0 || ticket.screenDetails.length > 0) && <BuilderDetails source={source} ticket={ticket} navigate={navigate} />}
       <form onSubmit={submit} noValidate>
         <Section title={T('التذكرة', 'The ticket')}>
           <div className="grid gap-4 lg:grid-cols-2">
@@ -331,5 +341,99 @@ function DeleteTicket({ source, ticket, navigate }: { source: HqSource; ticket: 
         <button type="button" className={outlineButton} onClick={() => setAsking(false)}>{T('إبقاء التذكرة', 'Keep the ticket')}</button>
       </div>
     </div>
+  );
+}
+
+/** All a ticket concerns (steps, processes, screens), editable after it was opened. */
+function Concerns({ source, ticket, navigate, onSaved }: { source: HqSource; ticket: DevTicket; navigate: Navigate; onSaved: (ticket: DevTicket) => void }) {
+  const T = useT();
+  const { language } = useHqText();
+  const refusal = useRefusal();
+  const current: DevTicketTarget[] = [
+    ...ticket.targets,
+    ...ticket.screens.map((screen) => ({ kind: 'screen' as const, id: screen.key, title: language === 'ar' ? screen.labelAr : screen.labelEn, processId: null })),
+  ];
+  const [adding, setAdding] = useState(false);
+  const [processes, setProcesses] = useState<{ id: string; title: string }[]>([]);
+  const [processId, setProcessId] = useState('');
+  const [steps, setSteps] = useState<{ id: string; title: string }[]>([]);
+  const [stepId, setStepId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!adding) return;
+    void loadProcesses(source, ticket.workspace).then((rows) => setProcesses(rows.map((p) => ({ id: p.id, title: p.title })))).catch(() => setProcesses([]));
+  }, [adding, source, ticket.workspace]);
+  useEffect(() => {
+    setStepId('');
+    if (!processId) { setSteps([]); return; }
+    void loadProcess(source, processId).then((p) => setSteps(p.stepList.map((s) => ({ id: s.id, title: s.title })))).catch(() => setSteps([]));
+  }, [processId, source]);
+  const save = async (next: { kind: string; id: string }[]) => {
+    setBusy(true); setError(null);
+    try { onSaved(await saveTicket(source, { id: ticket.id, version: ticket.version, targets: next })); setAdding(false); setProcessId(''); } catch (e) { setError(refusal(e)); } finally { setBusy(false); }
+  };
+  const asTargets = current.map((t) => ({ kind: t.kind, id: t.id }));
+  return (
+    <Section title={T('تخص', 'Concerns')} actions={!adding ? <button type="button" className={quietButton} onClick={() => setAdding(true)}>{T('إضافة خطوة أو إجراء', 'Add a step or process')}</button> : undefined}>
+      <Targets targets={current} navigate={navigate} onRemove={busy ? undefined : (target) => void save(asTargets.filter((t) => !(t.kind === target.kind && t.id === target.id)))} />
+      {adding && (
+        <div className="mt-3 space-y-3 rounded-xl border border-brand-earth/15 p-3">
+          <PickOne id="concern-process" label={T('الإجراء', 'Process')} value={processId} onChange={setProcessId} options={processes.map((p) => ({ value: p.id, label: p.title }))} />
+          {processId && <PickOne id="concern-step" label={T('خطوة منه (أو الإجراء كله)', 'One of its steps (or the whole process)')} value={stepId} onChange={setStepId} emptyLabel={T('الإجراء كله', 'The whole process')} options={steps.map((s) => ({ value: s.id, label: s.title }))} />}
+          {error && <Notice tone="danger">{error}</Notice>}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={outlineButton} disabled={busy || !processId} onClick={() => void save([...asTargets, stepId ? { kind: 'step', id: stepId } : { kind: 'process', id: processId }])}>{T('إضافة', 'Add')}</button>
+            <button type="button" className={quietButton} onClick={() => setAdding(false)}>{T('إلغاء', 'Cancel')}</button>
+          </div>
+        </div>
+      )}
+      {!adding && error && <div className="mt-2"><Notice tone="danger">{error}</Notice></div>}
+    </Section>
+  );
+}
+
+/** What the builder needs without leaving the ticket: each step's roles, rules, real exceptions and screens. */
+function BuilderDetails({ source, ticket, navigate }: { source: HqSource; ticket: DevTicket; navigate: Navigate }) {
+  const T = useT();
+  const { language } = useHqText();
+  const pictures = useFileLinks(source, [...ticket.stepDetails.flatMap((s) => s.screens.map((x) => x.picture?.path)), ...ticket.screenDetails.map((x) => x.picture?.path)]);
+  return (
+    <Section title={T('للبناء: الخطوات وقواعدها واستثناءاتها وشاشاتها', 'To build: the steps, their rules, exceptions and screens')}>
+      <div className="space-y-4">
+        {ticket.stepDetails.map((step) => (
+          <article key={step.id} className="space-y-2 rounded-xl border border-brand-earth/15 p-3">
+            <HqLink to={{ name: 'devProcess', id: step.processId }} navigate={navigate} className="text-base font-bold underline-offset-4 hover:underline">{step.processTitle} ← {step.title}</HqLink>
+            {step.description && <p className="whitespace-pre-wrap text-base leading-7" dir="auto">{step.description}</p>}
+            {step.roles.length > 0 && <p className="text-sm"><strong>{T('الأدوار: ', 'Roles: ')}</strong>{step.roles.join('، ')}</p>}
+            {step.rules && <p className="whitespace-pre-wrap text-sm leading-6" dir="auto"><strong>{T('القواعد: ', 'Rules: ')}</strong>{step.rules}</p>}
+            {step.exceptions.length > 0 && (
+              <div>
+                <p className="text-sm font-bold">{T('الاستثناءات الحقيقية (حالات الاختبار)', 'Real exceptions (the test cases)')}</p>
+                <ul className="list-disc ps-6 text-sm leading-6">{step.exceptions.map((exception) => <li key={exception} dir="auto">{exception}</li>)}</ul>
+              </div>
+            )}
+            {step.screens.length > 0 && (
+              <ul className="flex flex-wrap gap-2">
+                {step.screens.map((screen) => (
+                  <li key={screen.key} className="w-32 space-y-1"><ScreenPicture screen={screen} link={screen.picture ? pictures[screen.picture.path] : undefined} /><span className="block text-sm">{screenLabel(screen, language)}</span></li>
+                ))}
+              </ul>
+            )}
+          </article>
+        ))}
+        {ticket.screenDetails.length > 0 && (
+          <ul className="flex flex-wrap gap-3">
+            {ticket.screenDetails.map((screen) => (
+              <li key={screen.key} className="w-48 space-y-1">
+                <ScreenPicture screen={screen} link={screen.picture ? pictures[screen.picture.path] : undefined} size="large" />
+                <span className="block text-sm font-bold">{screenLabel(screen, language)}</span>
+                <span className="block text-sm text-brand-earth">{screen.steps === 0 ? T('لا تخدم أي خطوة', 'Serves no step') : T(`تخدم ${formatNumber(screen.steps, language)} خطوات`, `Serves ${formatNumber(screen.steps, language)} steps`)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Section>
   );
 }

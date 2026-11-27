@@ -30,7 +30,7 @@ export type DevScreen = {
   key: string; pageKey: string; kind: 'page' | 'tab' | 'view'; workspace: string; route: string | null;
   labelEn: string; labelAr: string; viewKind: 'popup' | 'drawer' | 'dialog' | 'other' | null; fromCatalogue: boolean;
   retired: boolean; pictureAt: string | null; pictureOrigin: 'capture' | 'upload' | null; pictureRelease: string | null;
-  picture: DevFile | null; steps: number;
+  picture: DevFile | null; steps: number; decision: 'keep' | 'remove' | null; decisionNote: string; openTickets: number;
   stepList?: { id: string; title: string; processId: string; processTitle: string }[];
 };
 
@@ -61,17 +61,19 @@ export type DevSourceRow = {
 
 export type DevSource = DevSourceRow & { summary: string; transcript: string; transcriptFile: string | null; files: DevFile[] };
 
-export type DevTicketTarget = { kind: TargetKind; id: string; title: string | null; processId: string | null };
+export type DevTicketTarget = { kind: TargetKind | 'screen'; id: string; title: string | null; processId: string | null };
+export type DevTicketScreen = { key: string; labelEn: string; labelAr: string; workspace: string };
+export type DevStepDetail = { id: string; title: string; processId: string; processTitle: string; description: string; roles: string[]; rules: string; exceptions: string[]; screens: DevScreen[] };
 
 export type DevTicketRow = {
   id: string; number: number; workspace: string; title: string; status: TicketStatus; assignee: string | null;
   assigneeEmail: string | null; rank: number; createdBy: string; createdByEmail: string | null; createdAt: string;
   updatedAt: string; closedAt: string | null; version: number; hasMockup: boolean; comments: number;
-  targets: DevTicketTarget[]; problemStart?: string;
+  targets: DevTicketTarget[]; screens: DevTicketScreen[]; problemStart?: string;
 };
 
 export type DevTicket = DevTicketRow & {
-  problem: string; checkText: string; mockup: DevFile | null; files: DevFile[];
+  problem: string; checkText: string; mockup: DevFile | null; files: DevFile[]; stepDetails: DevStepDetail[]; screenDetails: DevScreen[];
   commentList: { id: number; at: string; author: string; via: 'app' | 'connector'; authorEmail: string | null; body: string }[];
 };
 
@@ -110,7 +112,16 @@ export const loadScreens = (s: HqSource, filter: { workspace?: string; unlinkedO
 export const saveView = (s: HqSource, values: { pageKey: string; name: string; labelEn: string; labelAr: string; viewKind: string }) => dev<DevScreen>(s, 'screen.view_save', values);
 export const setScreenRoute = (s: HqSource, key: string, route: string) => dev<DevScreen>(s, 'screen.route', { key, route });
 
-export const loadTickets = (s: HqSource, filter: { workspace?: string; status?: string; assignee?: string }) => dev<DevTicketRow[]>(s, 'tickets.list', filter);
+export const loadTickets = (s: HqSource, filter: { workspace?: string; status?: string; assignee?: string; whose?: 'to_check' }) => dev<DevTicketRow[]>(s, 'tickets.list', filter);
+export const decideScreen = (s: HqSource, key: string, decision: 'keep' | 'remove' | null, note: string) => dev<DevScreen>(s, 'screen.decide', { key, decision, note });
+export type DevWeek = {
+  since: string;
+  ticketsDone: { id: string; number: number; title: string; closedAt: string; checkText: string }[];
+  ticketCounts: { open: number; building: number; checking: number };
+  processChanges: { id: string; at: string; title: string; status: ProcessStatus | null; confirmed: boolean; new: boolean }[];
+  newSources: { id: string; title: string; kind: SourceKind; createdAt: string }[];
+};
+export const loadWeek = (s: HqSource, workspace: string) => dev<DevWeek>(s, 'workspace.week', { workspace });
 export const loadTicket = (s: HqSource, id: string) => dev<DevTicket>(s, 'ticket.get', { id });
 export const saveTicket = (s: HqSource, values: Record<string, unknown>) => dev<DevTicket>(s, 'ticket.save', values);
 export const commentTicket = (s: HqSource, ticketId: string, body: string) => dev<DevTicket>(s, 'ticket.comment', { ticketId, body });

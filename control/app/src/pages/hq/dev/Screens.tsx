@@ -3,7 +3,7 @@
 // A screen linked to no step is a candidate for removal.
 import { Plus } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { deleteOwned, loadScreens, saveView, setScreenPicture, setScreenRoute, type DevScreen, type DevWorkspace } from '../../../data/dev';
+import { decideScreen, deleteOwned, loadScreens, saveView, setScreenPicture, setScreenRoute, type DevScreen, type DevWorkspace } from '../../../data/dev';
 import type { HqSource } from '../../../data/hq';
 import { useHqText } from '../../../hqI18n';
 import { formatNumber } from '../../../i18n';
@@ -23,11 +23,16 @@ export default function Screens({ source, workspace, navigate }: { source: HqSou
       </p>
       <Choices label={T('اعرض', 'Show')} value={show} onChange={setShow} options={[
         { value: 'all' as const, label: T('كل الشاشات', 'Every screen') },
-        { value: 'unlinked' as const, label: T(`غير المرتبطة بخطوة (${formatNumber(workspace.unlinkedScreens, language)}) — مرشحة للإزالة`, `Linked to no step (${formatNumber(workspace.unlinkedScreens, language)}) — candidates for removal`) },
+        { value: 'unlinked' as const, label: T(`مرشحة للإزالة (${formatNumber(workspace.unlinkedScreens, language)})`, `Removal candidates (${formatNumber(workspace.unlinkedScreens, language)})`) },
         { value: 'retired' as const, label: T('مع الشاشات المُزالة من التطبيق', 'Including screens removed from the app') },
       ]} />
+      {show === 'unlinked' && (
+        <p className="max-w-3xl text-sm leading-6 text-brand-earth">
+          {T('شاشات لا تخدم أي خطوة ولم يُقرر إبقاؤها. القائمة نهائية فقط بعد ربط كل إجراءات المساحة بشاشاتها؛ قبل ذلك هي قائمة للمراجعة.', 'Screens that serve no step and were not decided to be kept. The list is final only once every process of the workspace is mapped to its screens; until then it is a list to review.')}
+        </p>
+      )}
       <Loaded state={state} onRetry={reload}>{(screens) => {
-        const rows = show === 'unlinked' ? screens.filter((s) => s.steps === 0 && !s.retired) : show === 'retired' ? screens : screens.filter((s) => !s.retired);
+        const rows = show === 'unlinked' ? screens.filter((s) => s.steps === 0 && !s.retired && s.decision !== 'keep') : show === 'retired' ? screens : screens.filter((s) => !s.retired);
         if (!rows.length) {
           return <Empty title={show === 'unlinked' ? T('كل الشاشات مرتبطة بخطوات', 'Every screen is linked to a step') : T('لا شاشات بعد', 'No screens yet')}
             hint={show === 'unlinked' ? undefined : T('تُضاف الصفحات والتبويبات حين يعمل سكربت التقاط الشاشات بعد إصدار على شركة الاختبار.', 'Pages and tabs arrive when the screen-capture script runs after a test-company release.')} />;
@@ -77,7 +82,7 @@ function ScreenCard({ source, screen, link, navigate, reload }: { source: HqSour
       </div>
       <div>
         {screen.steps === 0
-          ? <p className="text-base font-bold text-[#8E2F22]">{T('غير مرتبطة بأي خطوة — مرشحة للإزالة', 'Linked to no step — a candidate for removal')}</p>
+          ? <Decision source={source} screen={screen} navigate={navigate} onSaved={reload} />
           : (
             <ul className="space-y-1">
               {(screen.stepList ?? []).map((step) => (
@@ -136,5 +141,49 @@ function NewView({ source, screen, onSaved }: { source: HqSource; screen: DevScr
       {error && <Notice tone="danger">{error}</Notice>}
       <button type="submit" className={mainButton} disabled={busy}><Busy busy={busy}>{null}</Busy>{T('إضافة النافذة', 'Add the view')}</button>
     </form>
+  );
+}
+
+/** A screen no step uses: keep it (and why) or remove it, and a ticket for its removal. */
+function Decision({ source, screen, navigate, onSaved }: { source: HqSource; screen: DevScreen; navigate: Navigate; onSaved: () => void }) {
+  const T = useT();
+  const refusal = useRefusal();
+  const [choice, setChoice] = useState<'undecided' | 'keep' | 'remove'>(screen.decision ?? 'undecided');
+  const [note, setNote] = useState(screen.decisionNote);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
+  const save = async () => {
+    setBusy(true); setMessage(null);
+    try {
+      await decideScreen(source, screen.key, choice === 'undecided' ? null : choice, note);
+      setMessage({ tone: 'success', text: T('حُفظ القرار.', 'Decision saved.') });
+      onSaved();
+    } catch (e) { setMessage({ tone: 'danger', text: refusal(e) }); } finally { setBusy(false); }
+  };
+  return (
+    <div className="space-y-2">
+      <p className={`text-base font-bold ${screen.decision === 'keep' ? '' : 'text-[#8E2F22]'}`}>
+        {screen.decision === 'keep' ? T('لا تخدم خطوة — تقرر إبقاؤها', 'Serves no step — decided to keep')
+          : screen.decision === 'remove' ? T('لا تخدم خطوة — تقرر إزالتها', 'Serves no step — decided to remove')
+            : T('لا تخدم أي خطوة — مرشحة للإزالة', 'Serves no step — a candidate for removal')}
+      </p>
+      <Choices label={T('القرار', 'Decision')} value={choice} onChange={setChoice} options={[
+        { value: 'undecided' as const, label: T('لم يُقرر', 'Not decided') }, { value: 'keep' as const, label: T('إبقاء', 'Keep') }, { value: 'remove' as const, label: T('إزالة', 'Remove') },
+      ]} />
+      {choice !== 'undecided' && (
+        <Field label={choice === 'keep' ? T('لماذا تبقى', 'Why it stays') : T('ملاحظة (اختيارية)', 'Note (optional)')} htmlFor={`decision-${screen.key}`}>
+          <input id={`decision-${screen.key}`} className={inputClass} value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} />
+        </Field>
+      )}
+      {message && <Notice tone={message.tone}>{message.text}</Notice>}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={outlineButton} disabled={busy} onClick={() => void save()}><Busy busy={busy}>{null}</Busy>{T('حفظ القرار', 'Save the decision')}</button>
+        {choice === 'remove' && (
+          <HqLink className={quietButton} navigate={navigate} to={{ name: 'devTicket', id: 'new', ws: screen.workspace, targets: `screen:${screen.key}` }}>
+            {screen.openTickets > 0 ? T('تذكرة إزالة أخرى', 'Another removal ticket') : T('فتح تذكرة إزالة', 'Open a removal ticket')}
+          </HqLink>
+        )}
+      </div>
+    </div>
   );
 }

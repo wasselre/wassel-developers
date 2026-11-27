@@ -1,6 +1,6 @@
 // The development space: one workspace at a time, with its process board, sources, screens and tickets, and the
 // Claude connection. Everything is read and written through public.hq_dev (hq.dev.use).
-import { loadWorkspaces, type DevWorkspace } from '../../../data/dev';
+import { loadWeek, loadWorkspaces, type DevWorkspace } from '../../../data/dev';
 import type { HqSource } from '../../../data/hq';
 import { useHqText } from '../../../hqI18n';
 import { formatNumber } from '../../../i18n';
@@ -15,13 +15,13 @@ import SourcePage from './SourcePage';
 import Sources from './Sources';
 import TicketPage from './TicketPage';
 import Tickets from './Tickets';
-import { useT } from './devUi';
+import { StatusChip, formatDate, kindWords, useT } from './devUi';
 
 const TABS: { tab: DevTab; ar: string; en: string }[] = [
   { tab: 'board', ar: 'الإجراءات', en: 'Processes' },
   { tab: 'sources', ar: 'المصادر', en: 'Sources' },
   { tab: 'screens', ar: 'الشاشات', en: 'Screens' },
-  { tab: 'tickets', ar: 'التذاكر', en: 'Tickets' },
+  { tab: 'tickets', ar: 'تذاكر التطوير', en: 'Development tickets' },
   { tab: 'connect', ar: 'اتصال Claude', en: 'Claude connection' },
 ];
 
@@ -52,6 +52,7 @@ function Home({ source, ws, tab, navigate }: { source: HqSource; ws?: string; ta
           <div className="mt-6 space-y-5">
             <WorkspacePicker spaces={spaces} current={current} tab={tab} navigate={navigate} />
             <Progress space={current} />
+            <Week key={current.key} source={source} space={current} navigate={navigate} />
             <nav aria-label={T('أقسام مساحة التطوير', 'Development space sections')} className="border-b border-brand-earth/15">
               <ul className="flex flex-wrap gap-x-1">
                 {TABS.map((item) => (
@@ -130,5 +131,57 @@ function Progress({ space }: { space: DevWorkspace }) {
         </div>
       ))}
     </dl>
+  );
+}
+
+/** What moved this week in the workspace: the Thursday demo's list. */
+function Week({ source, space, navigate }: { source: HqSource; space: DevWorkspace; navigate: Navigate }) {
+  const T = useT();
+  const { language } = useHqText();
+  const [state, reload] = useLoad(() => loadWeek(source, space.key), [source, space.key]);
+  const n = (value: number) => formatNumber(value, language);
+  return (
+    <details className="rounded-2xl border border-brand-earth/20 bg-white p-4">
+      <summary className="min-h-11 cursor-pointer py-2 text-lg font-bold">{T('هذا الأسبوع (آخر 7 أيام)', 'This week (last 7 days)')}</summary>
+      <Loaded state={state} onRetry={reload}>{(week) => (
+        <div className="mt-3 grid gap-4 lg:grid-cols-3">
+          <div>
+            <h3 className="mb-2 text-base font-bold">{T(`تذاكر أُنجزت (${n(week.ticketsDone.length)})`, `Tickets done (${n(week.ticketsDone.length)})`)}</h3>
+            <p className="mb-2 text-sm text-brand-earth">{T(`مفتوحة ${n(week.ticketCounts.open)} · قيد البناء ${n(week.ticketCounts.building)} · قيد التحقق ${n(week.ticketCounts.checking)}`, `Open ${n(week.ticketCounts.open)} · being built ${n(week.ticketCounts.building)} · being checked ${n(week.ticketCounts.checking)}`)}</p>
+            <ul className="space-y-2">
+              {week.ticketsDone.map((ticket) => (
+                <li key={ticket.id}>
+                  <HqLink to={{ name: 'devTicket', id: ticket.id }} navigate={navigate} className="font-bold underline-offset-4 hover:underline">#{n(ticket.number)} {ticket.title}</HqLink>
+                  {ticket.checkText && <p className="text-sm leading-6 text-brand-earth" dir="auto">{T('تحقق: ', 'Checked by: ')}{ticket.checkText}</p>}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <h3 className="mb-2 text-base font-bold">{T(`إجراءات تغيّرت (${n(week.processChanges.length)})`, `Processes changed (${n(week.processChanges.length)})`)}</h3>
+            <ul className="space-y-2">
+              {week.processChanges.map((change) => (
+                <li key={change.id} className="flex flex-wrap items-center gap-2">
+                  <HqLink to={{ name: 'devProcess', id: change.id }} navigate={navigate} className="font-bold underline-offset-4 hover:underline">{change.title}</HqLink>
+                  <StatusChip status={change.status} />
+                  <span className="text-sm text-brand-earth">{change.new ? T('جديد · ', 'new · ') : ''}{change.confirmed ? T('مؤكد · ', 'confirmed · ') : ''}{formatDate(change.at, language)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <h3 className="mb-2 text-base font-bold">{T(`مصادر جديدة (${n(week.newSources.length)})`, `New sources (${n(week.newSources.length)})`)}</h3>
+            <ul className="space-y-2">
+              {week.newSources.map((item) => (
+                <li key={item.id}>
+                  <HqLink to={{ name: 'devSource', id: item.id }} navigate={navigate} className="font-bold underline-offset-4 hover:underline">{item.title}</HqLink>
+                  <span className="ms-2 text-sm text-brand-earth">{T(...kindWords[item.kind])}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}</Loaded>
+    </details>
   );
 }

@@ -4,8 +4,8 @@ import { ArrowRight, Link2, Plus, Ticket, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   deleteEdge, deleteProcess, deleteStep, linkSource, linkStepScreens, loadProcess, loadProcesses, loadScreens, loadSources,
-  placeItems, saveEdge, saveProcess, saveStep, unlinkSource, type DevProcessDetail, type DevScreen, type DevSourceRow,
-  type DevStep, type ProcessStatus,
+  placeItems, saveEdge, saveProcess, saveSource, saveStep, unlinkSource, SOURCE_KINDS, type DevProcessDetail, type DevScreen, type DevSourceRow,
+  type DevStep, type ProcessStatus, type SourceKind,
 } from '../../../data/dev';
 import type { HqSource } from '../../../data/hq';
 import { useHqText } from '../../../hqI18n';
@@ -25,10 +25,13 @@ export default function ProcessPage({ source, id, navigate }: { source: HqSource
   const [state, reload] = useLoad(async () => {
     const process = await loadProcess(source, id);
     const [screens, sources, siblings] = await Promise.all([
-      loadScreens(source, { workspace: process.workspace }),
+      loadScreens(source, {}),
       loadSources(source, {}),
       loadProcesses(source, process.workspace),
     ]);
+    // Every screen can serve a step: this workspace's first, then the shared ones, then the others.
+    const rank = (ws: string) => (ws === process.workspace ? 0 : ws === 'general' ? 1 : 2);
+    screens.sort((a, b) => rank(a.workspace) - rank(b.workspace) || a.workspace.localeCompare(b.workspace) || a.key.localeCompare(b.key));
     return { process, extras: { screens, sources, siblings } };
   }, [source, id]);
   return (
@@ -165,6 +168,7 @@ function ProcessForm({ source, process, extras, onSaved }: { source: HqSource; p
             <Choices label={T('الحالة', 'Status')} value={status} onChange={setStatus}
               options={(['unrated', 'not_usable', 'works', 'proven'] as const).map((value) => ({ value, label: T(...statusWords[value]) }))} />
             {status !== 'unrated' && <p className="text-sm leading-6 text-brand-earth">{T(...statusMeaning[status])}</p>}
+            <p className="text-sm leading-6 text-brand-earth">{T('«يعمل» و«مُثبت» تحتاجان خطوات، و«مُثبت» يحتاج تأكيد مشغّل حقيقي.', '“Works” and “Proven” need steps; “Proven” also needs a real operator’s confirmation.')}</p>
             <Field label={T('سبب الحالة', 'Why this status')} htmlFor="process-status-note"><input id="process-status-note" className={inputClass} value={statusNote} onChange={(e) => setStatusNote(e.target.value)} maxLength={2000} /></Field>
             <Choices label={T('هل أكّده مشغّل حقيقي؟', 'Confirmed by a real operator?')} value={confirmed} onChange={setConfirmed}
               options={[{ value: 'no', label: T('لا', 'No') }, { value: 'yes', label: T('نعم', 'Yes') }]} />
@@ -346,7 +350,7 @@ function StepPanel({ source, process, step, extras, pictures, navigate, reload, 
         {available.length > 0 && (
           <div className="mt-3 space-y-2">
             <PickOne id="step-add-screen" label={T('ربط شاشة', 'Link a screen')} value={addScreen} onChange={setAddScreen}
-              options={available.map((screen) => ({ value: screen.key, label: screenLabel(screen, language), hint: screen.kind === 'view' ? T('نافذة داخل صفحة', 'A view inside a page') : screen.route ?? undefined }))} />
+              options={available.map((screen) => ({ value: screen.key, label: screenLabel(screen, language), hint: [screen.workspace === process.workspace ? null : screen.workspace, screen.kind === 'view' ? T('نافذة داخل صفحة', 'A view inside a page') : screen.route].filter(Boolean).join(' · ') || undefined }))} />
             <button type="button" className={outlineButton} disabled={busy || !addScreen} onClick={() => act(() => linkStepScreens(source, step.id, [addScreen], []), T('رُبطت الشاشة.', 'Screen linked.')).then(() => setAddScreen(''))}><Link2 aria-hidden="true" size={18} />{T('ربط', 'Link')}</button>
           </div>
         )}
@@ -360,12 +364,14 @@ function StepPanel({ source, process, step, extras, pictures, navigate, reload, 
               <HqLink to={{ name: 'devSource', id: s.id }} navigate={navigate} className="min-h-11 py-2 font-bold underline-offset-4 hover:underline">{s.title}</HqLink>
               <span className="text-sm text-brand-earth">{T(...kindWords[s.kind])}</span>
               <button type="button" className={quietButton} disabled={busy} onClick={() => act(() => unlinkSource(source, s.id, 'step', step.id), T('أُزيل الربط.', 'Link removed.'))} aria-label={T(`إزالة ربط ${s.title}`, `Unlink ${s.title}`)}><X aria-hidden="true" size={18} /></button>
+              <LinkNote note={s.links.find((l) => l.kind === 'step' && l.id === step.id)?.note} />
             </li>
           ))}
         </ul>
         <PickOne id="step-add-source" label={T('ربط مصدر', 'Link a source')} value={addSource} onChange={setAddSource}
           options={extras.sources.filter((s) => !linkedSources.includes(s)).map((s) => ({ value: s.id, label: s.title, hint: T(...kindWords[s.kind]) }))} />
         <button type="button" className={`${outlineButton} mt-2`} disabled={busy || !addSource} onClick={() => act(() => linkSource(source, addSource, 'step', step.id), T('رُبط المصدر.', 'Source linked.')).then(() => setAddSource(''))}><Link2 aria-hidden="true" size={18} />{T('ربط', 'Link')}</button>
+        <NewLinkedSource source={source} link={{ kind: 'step', id: step.id }} onSaved={reload} />
       </div>
 
       {!confirmDelete
@@ -466,6 +472,7 @@ function Linked({ source, process, extras, navigate, reload }: { source: HqSourc
             <HqLink to={{ name: 'devSource', id: s.id }} navigate={navigate} className="min-h-11 py-2 font-bold underline-offset-4 hover:underline">{s.title}</HqLink>
             <span className="text-sm text-brand-earth">{T(...kindWords[s.kind])}{!direct.has(s.id) ? T(' · عبر خطوة', ' · through a step') : ''}</span>
             {direct.has(s.id) && <button type="button" className={quietButton} disabled={busy} onClick={() => act(() => unlinkSource(source, s.id, 'process', process.id))} aria-label={T(`إزالة ربط ${s.title}`, `Unlink ${s.title}`)}><X aria-hidden="true" size={18} /></button>}
+            <LinkNote note={s.links.find((l) => l.kind === 'process' && l.id === process.id)?.note} />
           </li>
         ))}
       </ul>
@@ -473,6 +480,7 @@ function Linked({ source, process, extras, navigate, reload }: { source: HqSourc
         options={extras.sources.filter((s) => !direct.has(s.id)).map((s) => ({ value: s.id, label: s.title, hint: T(...kindWords[s.kind]) }))} />
       {error && <div className="mt-2"><Notice tone="danger">{error}</Notice></div>}
       <button type="button" className={`${outlineButton} mt-2`} disabled={busy || !pick} onClick={() => act(() => linkSource(source, pick, 'process', process.id))}><Link2 aria-hidden="true" size={18} />{T('ربط', 'Link')}</button>
+      <NewLinkedSource source={source} link={{ kind: 'process', id: process.id }} onSaved={reload} />
     </Section>
   );
 }
@@ -496,5 +504,44 @@ function DeleteProcess({ source, process, navigate }: { source: HqSource; proces
         <button type="button" className={outlineButton} onClick={() => setAsking(false)}>{T('إبقاء الإجراء', 'Keep the process')}</button>
       </div>
     </div>
+  );
+}
+
+/** Why a source is linked here, when whoever linked it (often Claude) wrote it down. */
+function LinkNote({ note }: { note?: string }) {
+  if (!note) return null;
+  return <p className="w-full whitespace-pre-wrap ps-1 text-sm leading-6 text-brand-earth" dir="auto">{note}</p>;
+}
+
+/** A new source made where it is needed, already linked to this process or step. */
+function NewLinkedSource({ source, link, onSaved }: { source: HqSource; link: { kind: 'process' | 'step'; id: string }; onSaved: () => void }) {
+  const T = useT();
+  const refusal = useRefusal();
+  const [open, setOpen] = useState(false);
+  const [kind, setKind] = useState<SourceKind>('person');
+  const [title, setTitle] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!open) return <button type="button" className={`${quietButton} mt-2`} onClick={() => setOpen(true)}><Plus aria-hidden="true" size={18} />{T('مصدر جديد هنا', 'A new source here')}</button>;
+  const fieldId = `new-source-${link.kind}-${link.id}`;
+  return (
+    <form className="mt-3 space-y-3 rounded-xl border border-brand-earth/15 p-3" noValidate onSubmit={async (event) => {
+      event.preventDefault();
+      setBusy(true); setError(null);
+      try {
+        await saveSource(source, { kind, title, links: [link] });
+        setTitle(''); setOpen(false); onSaved();
+      } catch (e) { setError(refusal(e)); } finally { setBusy(false); }
+    }}>
+      <Choices label={T('نوع المصدر', 'Kind of source')} value={kind} onChange={setKind} options={SOURCE_KINDS.filter((k) => k !== 'link').map((value) => ({ value, label: T(...kindWords[value]) }))} />
+      <Field label={T('العنوان', 'Title')} hint={T('التفاصيل والملفات والموافقة في صفحة المصدر بعد الإضافة.', 'Details, files and consent go on the source’s page afterwards.')} htmlFor={fieldId}>
+        <input id={fieldId} className={inputClass} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} />
+      </Field>
+      {error && <Notice tone="danger">{error}</Notice>}
+      <div className="flex flex-wrap gap-2">
+        <button type="submit" className={mainButton} disabled={busy}><Busy busy={busy}>{null}</Busy>{T('إضافة وربط', 'Add and link')}</button>
+        <button type="button" className={outlineButton} onClick={() => setOpen(false)}>{T('إلغاء', 'Cancel')}</button>
+      </div>
+    </form>
   );
 }

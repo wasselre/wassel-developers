@@ -67,6 +67,8 @@ function CanvasInner({ items, edges, selected, onSelect, onOpen, onMoved, onConn
   const flip = language === 'ar' ? -1 : 1;
   const [areaMode, setAreaMode] = useState(false);
   const touched = useRef(0);
+  // Arrows follow the drag: from the box the drag started on to the box it ended on, whichever dot was used.
+  const startedOn = useRef<'source' | 'target' | null>(null);
   const initial = useMemo<BoxNode[]>(() => items.map((item, index) => {
     const place = item.x !== null && item.y !== null ? { x: item.x, y: item.y } : defaultPlace(index);
     return { id: item.id, type: 'box', data: { ...item.data, rtl: flip < 0 }, selected: selected.has(item.id), position: { x: place.x * flip, y: place.y } };
@@ -127,7 +129,13 @@ function CanvasInner({ items, edges, selected, onSelect, onOpen, onMoved, onConn
         onSelectionChange={selectionChange}
         onNodeDoubleClick={(_, node) => onOpen?.(node.id)}
         onNodeDragStop={(_, __, moved) => onMoved?.(moved.map((node) => ({ id: node.id, x: Math.round(node.position.x * flip), y: Math.round(node.position.y) })))}
-        onConnect={(connection: Connection) => { if (connection.source && connection.target && connection.source !== connection.target) onConnect?.(connection.source, connection.target); }}
+        onConnectStart={(_, params) => { startedOn.current = params.handleType ?? null; }}
+        onConnect={(connection: Connection) => {
+          if (!connection.source || !connection.target || connection.source === connection.target) return;
+          if (startedOn.current === 'target') onConnect?.(connection.target, connection.source);
+          else onConnect?.(connection.source, connection.target);
+          startedOn.current = null;
+        }}
         onEdgeClick={(_, edge) => onEdgeClick?.(edge.id)}
         nodesConnectable={canConnect}
         connectionMode={ConnectionMode.Loose}

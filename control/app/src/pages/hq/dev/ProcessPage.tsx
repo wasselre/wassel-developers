@@ -550,7 +550,7 @@ function NewLinkedSource({ source, link, onSaved }: { source: HqSource; link: { 
       </Field>
       {error && <Notice tone="danger">{error}</Notice>}
       <div className="flex flex-wrap gap-2">
-        <button type="submit" className={mainButton} disabled={busy}><Busy busy={busy}>{null}</Busy>{T('إضافة وربط', 'Add and link')}</button>
+        <button type="submit" className={outlineButton} disabled={busy}><Busy busy={busy}>{null}</Busy>{T('إضافة وربط', 'Add and link')}</button>
         <button type="button" className={outlineButton} onClick={() => setOpen(false)}>{T('إلغاء', 'Cancel')}</button>
       </div>
     </form>

@@ -204,6 +204,10 @@ describe('processes, steps, sources, screens and tickets', () => {
     const used = (await as(PRODUCT, 'aal2', `SELECT name FROM storage.objects WHERE bucket_id = 'hq-dev' AND name LIKE '%meeting.m4a'`))[0].name;
     await fails(dev(PRODUCT, 'files.discard', { path: used }), /invalid_path/);
     await fails(dev(PRODUCT, 'files.discard', { path: 'capture/x' }), /invalid_path/);
+    // Someone else's pending upload cannot be discarded.
+    const pending = await reserve(OWNER, 'pending.pdf');
+    await fails(dev(PRODUCT, 'files.discard', { path: pending }), /invalid_path/);
+    await fails(dev(PRODUCT, 'files.discard', { path: `api/${uuid()}/x.pdf` }), /invalid_path/);
   });
 
   it('syncs the screens catalogue, links steps to screens and lists unlinked screens', async () => {

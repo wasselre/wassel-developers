@@ -48,6 +48,10 @@ export default function Screens({ source, workspace, navigate }: { source: HqSou
           .filter((s) => kind === 'any' || s.kind === kind)
           .filter((s) => !words || `${s.labelAr} ${s.labelEn} ${s.key} ${s.route ?? ''}`.toLowerCase().includes(words));
         if (!rows.length) {
+          if (query.trim() || kind !== 'any') {
+            return <Empty title={T('لا شاشات تطابق البحث', 'No screens match the search')}
+              action={<button type="button" className={outlineButton} onClick={() => { setQuery(''); setKind('any'); }}>{T('مسح البحث', 'Clear the search')}</button>} />;
+          }
           return <Empty title={show === 'unlinked' ? T('كل الشاشات مرتبطة بخطوات', 'Every screen is linked to a step') : T('لا شاشات بعد', 'No screens yet')}
             hint={show === 'unlinked' ? undefined : T('تُضاف الصفحات والتبويبات حين يعمل سكربت التقاط الشاشات بعد إصدار على شركة الاختبار.', 'Pages and tabs arrive when the screen-capture script runs after a test-company release.')} />;
         }

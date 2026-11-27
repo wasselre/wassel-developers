@@ -52,7 +52,7 @@ function Home({ source, ws, tab, navigate }: { source: HqSource; ws?: string; ta
           <div className="mt-6 space-y-5">
             <WorkspacePicker spaces={spaces} current={current} tab={tab} navigate={navigate} />
             <Progress space={current} />
-            <Week key={current.key} source={source} space={current} navigate={navigate} />
+            <Week key={`week-${current.key}`} source={source} space={current} navigate={navigate} />
             <nav aria-label={T('أقسام مساحة التطوير', 'Development space sections')} className="border-b border-brand-earth/15">
               <ul className="flex flex-wrap gap-x-1">
                 {TABS.map((item) => (

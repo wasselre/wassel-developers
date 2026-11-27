@@ -1282,7 +1282,10 @@ BEGIN
   WHEN 'files.discard' THEN
     -- An object stored for a registration that was then refused: its path comes back for removal when no file uses it.
     v_text := control_private.hq_dev_text(a, 'path', 1, 300);
-    IF v_text !~ '^(up|api)/[0-9a-f-]{36}/[A-Za-z0-9._-]{1,120}$' OR EXISTS (SELECT 1 FROM public.hq_dev_files f WHERE f.path = v_text) THEN
+    -- Only one's own reserved upload from HQ, or a connector upload from the connector; never a file in use.
+    IF v_text !~ '^(up|api)/[0-9a-f-]{36}/[A-Za-z0-9._-]{1,120}$' OR EXISTS (SELECT 1 FROM public.hq_dev_files f WHERE f.path = v_text)
+       OR (v_text LIKE 'up/%' AND NOT EXISTS (SELECT 1 FROM public.hq_dev_upload_slots u WHERE u.path = v_text AND u.user_id = p_actor))
+       OR (v_text LIKE 'api/%' AND p_via <> 'connector') THEN
       RAISE EXCEPTION 'invalid_path' USING ERRCODE = '22023';
     END IF;
     RETURN jsonb_build_object('paths', jsonb_build_array(v_text));

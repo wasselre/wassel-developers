@@ -109,12 +109,14 @@ async function main() {
   const testUrl = env('TEST_SUPABASE_URL');
   const ref = /^https:\/\/([a-z0-9]{20})\.supabase\.co$/.exec(testUrl)?.[1];
   if (!ref) throw new Error('TEST_SUPABASE_URL must be a Supabase project URL');
-  const session = await testSession(testUrl, env('TEST_SUPABASE_ANON_KEY'), env('TEST_SERVICE_ROLE_KEY'), env('CAPTURE_EMAIL'));
+  // The browser is found before the TEST session exists, so a missing browser leaves no session behind.
   const executablePath = browserExecutable();
   if (!executablePath) throw new Error('No browser found: set CAPTURE_BROWSER_EXE or install Playwright Chromium');
-  const browser = await chromium.launch({ executablePath, headless: true });
+  const session = await testSession(testUrl, env('TEST_SUPABASE_ANON_KEY'), env('TEST_SERVICE_ROLE_KEY'), env('CAPTURE_EMAIL'));
   const failed = [];
+  let browser = null;
   try {
+    browser = await chromium.launch({ executablePath, headless: true });
     const context = await browser.newContext({ viewport: { width: 1366, height: 900 }, locale: 'ar-SA', reducedMotion: 'reduce' });
     // The app keeps its session under its own key (src/lib/supabase.ts: CACHE_NAMESPACE + 'auth').
     await context.addInitScript(({ key, value }) => {
@@ -137,7 +139,7 @@ async function main() {
       }
     }
   } finally {
-    await browser.close();
+    await browser?.close();
     // The capture's TEST session ends with the run.
     await getIndependentServiceClient(testUrl, env('TEST_SERVICE_ROLE_KEY'), 'scripts:hq-dev-capture').auth.admin.signOut(session.access_token, 'global').catch(() => undefined);
   }

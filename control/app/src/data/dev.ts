@@ -152,11 +152,28 @@ function bucket(source: HqSource): Storage {
   return storage;
 }
 
-/** Stores a file under up/<uuid>/ and records it on its owner. A failed record removes the stored object again. */
+/**
+ * One development-space operation through the hq-dev function, as the signed-in operator (the database checks the
+ * operator, the key and the second factor). Used for deletions and picture replacement: the function then removes
+ * the stored objects the database let go, which the browser may not remove itself.
+ */
+export async function devServer<T>(source: HqSource, op: string, args: Record<string, unknown>): Promise<T> {
+  if (!source.functions) throw new HqRefusal('failed');
+  const { data, error } = await source.functions.invoke('hq-dev/api', { body: { op, args } });
+  if (error) throw new HqRefusal(await functionRefusal(error));
+  return data?.result as T;
+}
+
+async function functionRefusal(error: { context?: { json?: () => Promise<unknown> } }): Promise<string> {
+  const body = (await error.context?.json?.().catch(() => null)) as { error?: unknown } | null;
+  return typeof body?.error === 'string' && /^[a-z_]+$/.test(body.error) ? body.error : 'failed';
+}
+
+/** Reserves a path, stores the file there and records it on its owner. A refused record discards the stored copy. */
 export async function uploadFile(source: HqSource, file: File, owner: { kind: DevFile['ownerKind']; id: string; role: FileRole }): Promise<DevFile> {
   if (file.size <= 0 || file.size > MAX_FILE_BYTES) throw new HqRefusal('file_too_large');
   const mime = fileMime(file);
-  const path = `up/${crypto.randomUUID()}/${storedName(file.name)}`;
+  const { path } = await dev<{ path: string }>(source, 'files.reserve', { name: storedName(file.name) });
   const stored = await bucket(source).upload(path, file, { contentType: mime, upsert: false });
   if (stored.error) throw new HqRefusal('upload_failed');
   try {
@@ -167,28 +184,20 @@ export async function uploadFile(source: HqSource, file: File, owner: { kind: De
   }
 }
 
-/** Deletes a file's record, then its stored object (the database allows removing only objects nothing points at). */
+/** Deletes a file and its stored copy. */
 export async function deleteFile(source: HqSource, id: string): Promise<void> {
-  const done = await dev<{ path: string }>(source, 'file.delete', { id });
-  await bucket(source).remove([done.path]);
+  await devServer(source, 'file.delete', { id });
 }
 
-/** Removes objects whose records the database already dropped (a deleted source, ticket or view, a replaced picture). */
-export async function removeStored(source: HqSource, paths: unknown): Promise<void> {
-  const list = Array.isArray(paths) ? paths.filter((value): value is string => typeof value === 'string' && value.startsWith('up/')) : [];
-  if (list.length) await bucket(source).remove(list);
-}
-
+/** Replaces a screen's picture; the earlier picture's stored copy goes. */
 export async function setScreenPicture(source: HqSource, screenKey: string, file: File): Promise<DevScreen> {
   const stored = await uploadFile(source, file, { kind: 'screen', id: screenKey, role: 'picture' });
-  const screen = await dev<DevScreen & { replaced: string[] }>(source, 'screen.picture', { key: screenKey, fileId: stored.id });
-  await removeStored(source, screen.replaced);
-  return screen;
+  return devServer<DevScreen>(source, 'screen.picture', { key: screenKey, fileId: stored.id });
 }
 
+/** Deletes a source, ticket or view with its files and their stored copies. */
 export async function deleteOwned(source: HqSource, op: 'source.delete' | 'ticket.delete' | 'screen.view_delete', args: Record<string, unknown>): Promise<void> {
-  const done = await dev<{ paths: string[] }>(source, op, args);
-  await removeStored(source, done.paths);
+  await devServer(source, op, args);
 }
 
 /** Short-lived links to stored files, by path (one call for a whole board of thumbnails). */
@@ -208,13 +217,9 @@ export async function fileText(source: HqSource, path: string): Promise<string> 
 
 /** Asks the hq-dev function to transcribe a recording, or (check) to collect a finished transcript. */
 export async function transcribe(source: HqSource, sourceId: string, fileId?: string): Promise<{ status: string }> {
-  const functions = source.functions;
-  if (!functions) throw new HqRefusal('transcription_not_set_up');
-  const { data, error } = await functions.invoke('hq-dev/transcribe', { body: fileId ? { sourceId, fileId } : { sourceId, check: true } });
-  if (error) {
-    const body = await error.context?.json?.().catch?.(() => null);
-    throw new HqRefusal(typeof body?.error === 'string' && /^[a-z_]+$/.test(body.error) ? body.error : 'failed');
-  }
+  if (!source.functions) throw new HqRefusal('transcription_not_set_up');
+  const { data, error } = await source.functions.invoke('hq-dev/transcribe', { body: fileId ? { sourceId, fileId } : { sourceId, check: true } });
+  if (error) throw new HqRefusal(await functionRefusal(error));
   return data?.result ?? { status: 'pending' };
 }
 

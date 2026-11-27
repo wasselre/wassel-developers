@@ -144,6 +144,9 @@ CREATE TABLE public.hq_dev_screens (
   picture_at timestamptz,
   picture_origin text CHECK (picture_origin IS NULL OR picture_origin IN ('capture', 'upload')),
   picture_release text CHECK (picture_release IS NULL OR char_length(picture_release) <= 100),
+  -- What was decided about a screen no step uses: keep it (and why) or remove it. NULL until someone decides.
+  decision text CHECK (decision IS NULL OR decision IN ('keep', 'remove')),
+  decision_note text NOT NULL DEFAULT '' CHECK (char_length(decision_note) <= 2000),
   synced_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -177,7 +180,7 @@ CREATE TABLE public.hq_dev_tickets (
   problem text NOT NULL CHECK (char_length(btrim(problem)) BETWEEN 1 AND 20000),
   check_text text NOT NULL DEFAULT '' CHECK (char_length(check_text) <= 20000),
   status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'building', 'checking', 'done', 'dropped')),
-  assignee uuid REFERENCES public.fleet_operators(user_id),
+  assignee uuid REFERENCES public.fleet_operators(user_id) ON DELETE SET NULL,
   rank double precision NOT NULL,
   mockup_file uuid,
   created_by text NOT NULL,
@@ -196,6 +199,13 @@ CREATE TABLE public.hq_dev_ticket_targets (
   PRIMARY KEY (ticket_id, target_kind, target_id)
 );
 CREATE INDEX hq_dev_ticket_targets_target ON public.hq_dev_ticket_targets(target_kind, target_id);
+
+-- A ticket can also concern screens (for example removing one no step uses).
+CREATE TABLE public.hq_dev_ticket_screens (
+  ticket_id uuid NOT NULL REFERENCES public.hq_dev_tickets(id) ON DELETE CASCADE,
+  screen_key text NOT NULL REFERENCES public.hq_dev_screens(key) ON DELETE CASCADE,
+  PRIMARY KEY (ticket_id, screen_key)
+);
 
 CREATE TABLE public.hq_dev_ticket_comments (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -223,6 +233,14 @@ CREATE TABLE public.hq_dev_files (
 );
 CREATE INDEX hq_dev_files_owner ON public.hq_dev_files(owner_kind, owner_id, created_at);
 
+-- Upload slots: HQ reserves a path before the browser stores a file there, so storage knows whose upload it is.
+-- The slot goes when the file is registered.
+CREATE TABLE public.hq_dev_upload_slots (
+  path text PRIMARY KEY CHECK (path ~ '^up/[0-9a-f-]{36}/[A-Za-z0-9._-]{1,120}$'),
+  user_id uuid NOT NULL REFERENCES public.fleet_operators(user_id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
 -- Personal connector tokens: the hash only. The token itself is shown once, when it is made.
 CREATE TABLE public.hq_dev_tokens (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -241,8 +259,8 @@ DO $$
 DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY['hq_dev_workspaces', 'hq_dev_sources', 'hq_dev_processes', 'hq_dev_steps', 'hq_dev_edges',
-    'hq_dev_screens', 'hq_dev_step_screens', 'hq_dev_source_links', 'hq_dev_tickets', 'hq_dev_ticket_targets',
-    'hq_dev_ticket_comments', 'hq_dev_files', 'hq_dev_tokens'] LOOP
+    'hq_dev_screens', 'hq_dev_step_screens', 'hq_dev_source_links', 'hq_dev_tickets', 'hq_dev_ticket_targets', 'hq_dev_ticket_screens',
+    'hq_dev_ticket_comments', 'hq_dev_files', 'hq_dev_upload_slots', 'hq_dev_tokens'] LOOP
     EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC, anon, authenticated', t);
     EXECUTE format('GRANT ALL ON public.%I TO service_role', t);
@@ -349,7 +367,10 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, control_private, pg_te
     'labelEn', s.label_en, 'labelAr', s.label_ar, 'viewKind', s.view_kind, 'fromCatalogue', s.from_catalogue,
     'retired', s.retired, 'pictureAt', s.picture_at, 'pictureOrigin', s.picture_origin, 'pictureRelease', s.picture_release,
     'picture', (SELECT control_private.hq_dev_file_json(f) FROM public.hq_dev_files f WHERE f.id = s.picture_file),
-    'steps', (SELECT count(*) FROM public.hq_dev_step_screens x WHERE x.screen_key = s.key));
+    'steps', (SELECT count(*) FROM public.hq_dev_step_screens x WHERE x.screen_key = s.key),
+    'decision', s.decision, 'decisionNote', s.decision_note,
+    'openTickets', (SELECT count(*) FROM public.hq_dev_ticket_screens x JOIN public.hq_dev_tickets t ON t.id = x.ticket_id
+      WHERE x.screen_key = s.key AND t.status NOT IN ('done', 'dropped')));
 $$;
 
 CREATE FUNCTION control_private.hq_dev_source_json(s public.hq_dev_sources, p_full boolean) RETURNS jsonb
@@ -412,8 +433,21 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, control_private, pg_te
           ELSE (SELECT st.title FROM public.hq_dev_steps st WHERE st.id = x.target_id) END,
         'processId', CASE x.target_kind WHEN 'process' THEN x.target_id
           ELSE (SELECT st.process_id FROM public.hq_dev_steps st WHERE st.id = x.target_id) END)
-        ORDER BY x.target_kind, x.target_id), '[]'::jsonb) FROM public.hq_dev_ticket_targets x WHERE x.ticket_id = t.id))
+        ORDER BY x.target_kind, x.target_id), '[]'::jsonb) FROM public.hq_dev_ticket_targets x WHERE x.ticket_id = t.id),
+    'screens', (SELECT coalesce(jsonb_agg(jsonb_build_object('key', s.key, 'labelEn', s.label_en, 'labelAr', s.label_ar, 'workspace', s.workspace)
+        ORDER BY s.key), '[]'::jsonb) FROM public.hq_dev_ticket_screens x JOIN public.hq_dev_screens s ON s.key = x.screen_key WHERE x.ticket_id = t.id))
   || CASE WHEN p_full THEN jsonb_build_object('problem', t.problem, 'checkText', t.check_text,
+      -- What the builder needs on the ticket itself: each step's roles, rules, real exceptions and screens.
+      'stepDetails', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', st.id, 'title', st.title, 'processId', st.process_id,
+          'processTitle', (SELECT p.title FROM public.hq_dev_processes p WHERE p.id = st.process_id),
+          'description', st.description, 'roles', to_jsonb(st.roles), 'rules', st.rules, 'exceptions', to_jsonb(st.exceptions),
+          'screens', (SELECT coalesce(jsonb_agg(control_private.hq_dev_screen_json(scr) ORDER BY scr.key), '[]'::jsonb)
+            FROM public.hq_dev_step_screens y JOIN public.hq_dev_screens scr ON scr.key = y.screen_key WHERE y.step_id = st.id))
+          ORDER BY st.process_id, st.sort, st.created_at), '[]'::jsonb)
+        FROM public.hq_dev_steps st WHERE st.id IN (SELECT x.target_id FROM public.hq_dev_ticket_targets x WHERE x.ticket_id = t.id AND x.target_kind = 'step')
+          OR st.process_id IN (SELECT x.target_id FROM public.hq_dev_ticket_targets x WHERE x.ticket_id = t.id AND x.target_kind = 'process')),
+      'screenDetails', (SELECT coalesce(jsonb_agg(control_private.hq_dev_screen_json(s) ORDER BY s.key), '[]'::jsonb)
+        FROM public.hq_dev_ticket_screens x JOIN public.hq_dev_screens s ON s.key = x.screen_key WHERE x.ticket_id = t.id),
       'mockup', (SELECT control_private.hq_dev_file_json(f) FROM public.hq_dev_files f WHERE f.id = t.mockup_file),
       'files', (SELECT coalesce(jsonb_agg(control_private.hq_dev_file_json(f) ORDER BY f.created_at), '[]'::jsonb)
         FROM public.hq_dev_files f WHERE f.owner_kind = 'ticket' AND f.owner_id = t.id::text),
@@ -460,7 +494,7 @@ BEGIN
             JOIN public.hq_dev_processes p ON p.id = st2.process_id WHERE p.workspace = w.key))),
         'screens', (SELECT count(*) FROM public.hq_dev_screens s WHERE s.workspace = w.key AND NOT s.retired),
         'unlinkedScreens', (SELECT count(*) FROM public.hq_dev_screens s WHERE s.workspace = w.key AND NOT s.retired
-          AND NOT EXISTS (SELECT 1 FROM public.hq_dev_step_screens x WHERE x.screen_key = s.key)),
+          AND s.decision IS DISTINCT FROM 'keep' AND NOT EXISTS (SELECT 1 FROM public.hq_dev_step_screens x WHERE x.screen_key = s.key)),
         'openTickets', (SELECT count(*) FROM public.hq_dev_tickets t WHERE t.workspace = w.key AND t.status NOT IN ('done', 'dropped')))
       ORDER BY w.sort, w.key), '[]'::jsonb) FROM public.hq_dev_workspaces w);
 
@@ -557,6 +591,13 @@ BEGIN
         RAISE EXCEPTION 'invalid_confirmedSource' USING ERRCODE = '22023';
       END IF;
     END IF;
+    -- Works needs steps; Proven also needs a real operator's confirmation (a process is trusted only once confirmed).
+    IF pr.status IN ('works', 'proven') AND (v_id IS NULL OR NOT EXISTS (SELECT 1 FROM public.hq_dev_steps s WHERE s.process_id = v_id)) THEN
+      RAISE EXCEPTION 'status_needs_steps' USING ERRCODE = '22023';
+    END IF;
+    IF pr.status = 'proven' AND NOT coalesce(pr.confirmed, false) THEN
+      RAISE EXCEPTION 'proven_needs_confirmation' USING ERRCODE = '22023';
+    END IF;
     IF pr.confirmed AND pr.confirmed_source IS NULL AND btrim(pr.confirmed_note) = '' THEN
       -- "Confirmed by a real operator" says who: a person or interview source, or a note.
       RAISE EXCEPTION 'confirmation_needs_who' USING ERRCODE = '22023';
@@ -623,6 +664,10 @@ BEGIN
       IF control_private.hq_dev_uuid(a, 'after', false) IS NOT NULL THEN
         IF NOT EXISTS (SELECT 1 FROM public.hq_dev_steps s WHERE s.id = (a ->> 'after')::uuid AND s.process_id = st.process_id) THEN
           RAISE EXCEPTION 'invalid_after' USING ERRCODE = '22023';
+        END IF;
+        -- Inserted into a straight line (X had one arrow out, to Y): X → new → Y, not a fork.
+        IF (SELECT count(*) FROM public.hq_dev_edges ed WHERE ed.from_step = (a ->> 'after')::uuid) = 1 THEN
+          UPDATE public.hq_dev_edges SET from_step = st.id WHERE from_step = (a ->> 'after')::uuid;
         END IF;
         INSERT INTO public.hq_dev_edges(process_id, from_step, to_step) VALUES (st.process_id, (a ->> 'after')::uuid, st.id);
       END IF;
@@ -714,7 +759,7 @@ BEGIN
   WHEN 'sources.list' THEN
     v_kind := control_private.hq_dev_text(a, 'kind', 0, 20);
     v_ws := control_private.hq_dev_text(a, 'workspace', 0, 40);
-    v_text := control_private.hq_dev_text(a, 'search', 0, 200);
+    v_text := replace(replace(replace(control_private.hq_dev_text(a, 'search', 0, 200), '\', '\\'), '%', '\%'), '_', '\_');
     RETURN (SELECT coalesce(jsonb_agg(control_private.hq_dev_source_json(s, false) ORDER BY s.updated_at DESC), '[]'::jsonb)
       FROM public.hq_dev_sources s
       WHERE (v_kind IS NULL OR s.kind = v_kind)
@@ -827,6 +872,10 @@ BEGIN
     IF NOT FOUND THEN RAISE EXCEPTION 'source_not_found' USING ERRCODE = 'P0002'; END IF;
     -- The caller removes the stored objects; the paths come back for that.
     v_result := (SELECT coalesce(jsonb_agg(f.path), '[]'::jsonb) FROM public.hq_dev_files f WHERE f.owner_kind = 'source' AND f.owner_id = v_id::text);
+    -- A process it confirmed stays confirmed and keeps who confirmed it, in words; interviews stop pointing at it.
+    UPDATE public.hq_dev_processes SET confirmed_note = CASE WHEN btrim(confirmed_note) = '' THEN left(src.title, 2000) ELSE confirmed_note END,
+      confirmed_source = NULL WHERE confirmed_source = v_id;
+    UPDATE public.hq_dev_sources SET details = details - 'person_source' WHERE details ->> 'person_source' = v_id::text;
     DELETE FROM public.hq_dev_files WHERE owner_kind = 'source' AND owner_id = v_id::text;
     DELETE FROM public.hq_dev_sources WHERE id = v_id;
     PERFORM control_private.hq_dev_audit(p_actor, p_via, 'hq_dev_source_delete', jsonb_build_object('source', v_id, 'kind', src.kind, 'title', src.title));
@@ -876,7 +925,7 @@ BEGIN
     IF src.consent_status IS DISTINCT FROM 'given' THEN RAISE EXCEPTION 'recording_needs_consent' USING ERRCODE = '22023'; END IF;
     IF src.transcript_status = 'pending' AND src.transcript_at > now() - interval '30 minutes' THEN RAISE EXCEPTION 'transcript_pending' USING ERRCODE = '55000'; END IF;
     SELECT * INTO fl FROM public.hq_dev_files f WHERE f.id = control_private.hq_dev_uuid(a, 'fileId', true)
-      AND f.owner_kind = 'source' AND f.owner_id = v_id::text AND f.role IN ('recording', 'attachment')
+      AND f.owner_kind = 'source' AND f.owner_id = v_id::text AND f.role = 'recording'
       AND (f.mime LIKE 'audio/%' OR f.mime LIKE 'video/%');
     IF NOT FOUND THEN RAISE EXCEPTION 'file_not_found' USING ERRCODE = 'P0002'; END IF;
     UPDATE public.hq_dev_sources SET transcript_status = 'pending', transcript_file = fl.id, transcript_job = NULL,
@@ -895,7 +944,7 @@ BEGIN
       FROM public.hq_dev_screens s
       WHERE (v_ws IS NULL OR s.workspace = v_ws)
         AND (coalesce((a ->> 'unlinkedOnly')::boolean, false) = false
-          OR (NOT s.retired AND NOT EXISTS (SELECT 1 FROM public.hq_dev_step_screens x WHERE x.screen_key = s.key)))
+          OR (NOT s.retired AND s.decision IS DISTINCT FROM 'keep' AND NOT EXISTS (SELECT 1 FROM public.hq_dev_step_screens x WHERE x.screen_key = s.key)))
         AND (coalesce((a ->> 'includeRetired')::boolean, false) OR NOT s.retired));
 
   WHEN 'screen.view_save' THEN
@@ -932,6 +981,44 @@ BEGIN
     IF NOT FOUND THEN RAISE EXCEPTION 'screen_not_found' USING ERRCODE = 'P0002'; END IF;
     PERFORM control_private.hq_dev_audit(p_actor, p_via, 'hq_dev_screen_route', jsonb_build_object('screen', v_text, 'route', sc.route));
     RETURN control_private.hq_dev_screen_json(sc);
+
+  WHEN 'screen.decide' THEN
+    -- Keep (with why) or remove a screen; null clears the decision.
+    v_text := control_private.hq_dev_text(a, 'key', 1, 200);
+    v_kind := control_private.hq_dev_text(a, 'decision', 0, 10);
+    IF v_kind IS NOT NULL AND v_kind NOT IN ('keep', 'remove') THEN RAISE EXCEPTION 'invalid_decision' USING ERRCODE = '22023'; END IF;
+    UPDATE public.hq_dev_screens SET decision = v_kind, decision_note = coalesce(control_private.hq_dev_text(a, 'note', 0, 2000), ''), updated_at = now()
+    WHERE key = v_text RETURNING * INTO sc;
+    IF NOT FOUND THEN RAISE EXCEPTION 'screen_not_found' USING ERRCODE = 'P0002'; END IF;
+    IF sc.decision = 'keep' AND btrim(sc.decision_note) = '' THEN RAISE EXCEPTION 'keep_needs_reason' USING ERRCODE = '22023'; END IF;
+    PERFORM control_private.hq_dev_audit(p_actor, p_via, 'hq_dev_screen_decide', jsonb_build_object('screen', sc.key, 'decision', sc.decision));
+    RETURN control_private.hq_dev_screen_json(sc);
+
+  WHEN 'workspace.week' THEN
+    -- What moved in a workspace in the last 7 days (or since a given day), for the Thursday demo.
+    v_ws := control_private.hq_dev_text(a, 'workspace', 1, 40);
+    IF NOT EXISTS (SELECT 1 FROM public.hq_dev_workspaces w WHERE w.key = v_ws) THEN RAISE EXCEPTION 'workspace_not_found' USING ERRCODE = 'P0002'; END IF;
+    RETURN jsonb_build_object(
+      'since', now() - interval '7 days',
+      'ticketsDone', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'number', t.number, 'title', t.title, 'status', t.status,
+          'closedAt', t.closed_at, 'checkText', t.check_text) ORDER BY t.closed_at DESC), '[]'::jsonb)
+        FROM public.hq_dev_tickets t WHERE t.workspace = v_ws AND t.status = 'done' AND t.closed_at > now() - interval '7 days'),
+      'ticketCounts', jsonb_build_object(
+        'open', (SELECT count(*) FROM public.hq_dev_tickets t WHERE t.workspace = v_ws AND t.status = 'open'),
+        'building', (SELECT count(*) FROM public.hq_dev_tickets t WHERE t.workspace = v_ws AND t.status = 'building'),
+        'checking', (SELECT count(*) FROM public.hq_dev_tickets t WHERE t.workspace = v_ws AND t.status = 'checking')),
+      'processChanges', (SELECT coalesce(jsonb_agg(x ORDER BY x ->> 'at' DESC), '[]'::jsonb) FROM (
+        SELECT DISTINCT ON (au.detail ->> 'process') jsonb_build_object('id', au.detail ->> 'process', 'at', au.at,
+          'title', p.title, 'status', p.status, 'confirmed', p.confirmed, 'new', coalesce((au.detail ->> 'new')::boolean, false)) AS x
+        FROM public.fleet_audit au JOIN public.hq_dev_processes p ON p.id::text = au.detail ->> 'process'
+        WHERE au.action = 'hq_dev_process_save' AND au.at > now() - interval '7 days' AND p.workspace = v_ws
+        ORDER BY au.detail ->> 'process', au.at DESC) changes),
+      'newSources', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', s2.id, 'title', s2.title, 'kind', s2.kind, 'createdAt', s2.created_at)
+          ORDER BY s2.created_at DESC), '[]'::jsonb)
+        FROM public.hq_dev_sources s2 WHERE s2.created_at > now() - interval '7 days' AND EXISTS (SELECT 1 FROM public.hq_dev_source_links l
+          WHERE l.source_id = s2.id AND ((l.target_kind = 'workspace' AND l.target_id = v_ws)
+            OR (l.target_kind = 'process' AND l.target_id IN (SELECT p2.id::text FROM public.hq_dev_processes p2 WHERE p2.workspace = v_ws))
+            OR (l.target_kind = 'step' AND l.target_id IN (SELECT s3.id::text FROM public.hq_dev_steps s3 JOIN public.hq_dev_processes p3 ON p3.id = s3.process_id WHERE p3.workspace = v_ws))))));
 
   WHEN 'screens.sync' THEN
     -- The capture script's catalogue: every page and tab of pages.ts, [{key, kind, workspace, route, labelEn, labelAr}].
@@ -991,10 +1078,13 @@ BEGIN
   WHEN 'tickets.list' THEN
     v_ws := control_private.hq_dev_text(a, 'workspace', 0, 40);
     v_text := control_private.hq_dev_text(a, 'status', 0, 20);
-    v_id := control_private.hq_dev_uuid(a, 'assignee', false);
+    -- assignee 'me': the caller's own; whose 'to_check': being checked, opened by the caller (they check and close it).
+    v_id := CASE WHEN a ->> 'assignee' = 'me' THEN p_actor ELSE control_private.hq_dev_uuid(a, 'assignee', false) END;
+    v_kind := control_private.hq_dev_text(a, 'whose', 0, 20);
     RETURN (SELECT coalesce(jsonb_agg(control_private.hq_dev_ticket_json(t, false) ORDER BY t.workspace, t.rank), '[]'::jsonb)
       FROM public.hq_dev_tickets t
       WHERE (v_ws IS NULL OR t.workspace = v_ws) AND (v_id IS NULL OR t.assignee = v_id)
+        AND (v_kind IS DISTINCT FROM 'to_check' OR (t.status = 'checking' AND t.created_by = actor))
         AND CASE coalesce(v_text, 'active') WHEN 'active' THEN t.status NOT IN ('done', 'dropped') WHEN 'all' THEN true ELSE t.status = v_text END);
 
   WHEN 'ticket.get' THEN
@@ -1055,8 +1145,15 @@ BEGIN
     IF a ? 'targets' THEN
       IF jsonb_typeof(a -> 'targets') <> 'array' OR jsonb_array_length(a -> 'targets') > 200 THEN RAISE EXCEPTION 'invalid_targets' USING ERRCODE = '22023'; END IF;
       DELETE FROM public.hq_dev_ticket_targets WHERE ticket_id = tk.id;
+      DELETE FROM public.hq_dev_ticket_screens WHERE ticket_id = tk.id;
       FOR e IN SELECT value FROM jsonb_array_elements(a -> 'targets') LOOP
         v_kind := control_private.hq_dev_text(e, 'kind', 1, 10);
+        IF v_kind = 'screen' THEN
+          v_text := control_private.hq_dev_text(e, 'id', 1, 200);
+          IF NOT EXISTS (SELECT 1 FROM public.hq_dev_screens sc2 WHERE sc2.key = v_text) THEN RAISE EXCEPTION 'invalid_targets' USING ERRCODE = '22023'; END IF;
+          INSERT INTO public.hq_dev_ticket_screens(ticket_id, screen_key) VALUES (tk.id, v_text) ON CONFLICT DO NOTHING;
+          CONTINUE;
+        END IF;
         v_id := control_private.hq_dev_uuid(e, 'id', true);
         IF NOT (CASE v_kind
             WHEN 'process' THEN EXISTS (SELECT 1 FROM public.hq_dev_processes p WHERE p.id = v_id AND p.workspace = tk.workspace)
@@ -1140,20 +1237,44 @@ BEGIN
         ELSE true END) THEN
       RAISE EXCEPTION 'invalid_mime' USING ERRCODE = '22023';
     END IF;
+    -- Sound or film of a person is kept only as an interview recording, so the agreement rule always applies.
+    IF fl.owner_kind = 'source' AND (fl.mime LIKE 'audio/%' OR fl.mime LIKE 'video/%') AND fl.role <> 'recording' THEN
+      RAISE EXCEPTION 'invalid_mime' USING ERRCODE = '22023';
+    END IF;
     IF fl.role = 'recording' AND NOT EXISTS (SELECT 1 FROM public.hq_dev_sources s WHERE s.id::text = fl.owner_id
         AND s.kind = 'interview' AND s.consent_status = 'given') THEN
       RAISE EXCEPTION 'recording_needs_consent' USING ERRCODE = '22023';
     END IF;
-    IF fl.path LIKE 'capture/%' AND p_via <> 'connector' THEN RAISE EXCEPTION 'invalid_path' USING ERRCODE = '22023'; END IF;
+    IF p_via <> 'connector' AND NOT EXISTS (SELECT 1 FROM public.hq_dev_upload_slots u WHERE u.path = fl.path AND u.user_id = p_actor) THEN
+      RAISE EXCEPTION 'invalid_path' USING ERRCODE = '22023';
+    END IF;
     IF NOT EXISTS (SELECT 1 FROM storage.objects o WHERE o.bucket_id = 'hq-dev' AND o.name = fl.path) THEN
       RAISE EXCEPTION 'file_not_stored' USING ERRCODE = 'P0002';
     END IF;
     INSERT INTO public.hq_dev_files(owner_kind, owner_id, role, path, name, mime, size, created_by)
     VALUES (fl.owner_kind, fl.owner_id, fl.role, fl.path, fl.name, fl.mime, fl.size, actor) RETURNING * INTO fl;
+    DELETE FROM public.hq_dev_upload_slots WHERE path = fl.path;
     IF fl.role <> 'picture' THEN
       PERFORM control_private.hq_dev_audit(p_actor, p_via, 'hq_dev_file_add', jsonb_build_object('file', fl.id, 'owner', fl.owner_kind || ':' || fl.owner_id, 'role', fl.role));
     END IF;
     RETURN control_private.hq_dev_file_json(fl);
+
+  WHEN 'files.reserve' THEN
+    -- A path for one upload from HQ: up/<uuid>/<a safe form of the name>.
+    IF p_via <> 'app' THEN RAISE EXCEPTION 'unknown_operation' USING ERRCODE = '22023', DETAIL = p_op; END IF;
+    v_text := control_private.hq_dev_text(a, 'name', 1, 200);
+    v_text := 'up/' || gen_random_uuid() || '/' || coalesce(nullif(left(btrim(regexp_replace(v_text, '[^A-Za-z0-9._-]+', '-', 'g'), '-.'), 120), ''), 'file');
+    DELETE FROM public.hq_dev_upload_slots WHERE created_at < now() - interval '1 day';
+    INSERT INTO public.hq_dev_upload_slots(path, user_id) VALUES (v_text, p_actor);
+    RETURN jsonb_build_object('path', v_text);
+
+  WHEN 'files.discard' THEN
+    -- An object stored for a registration that was then refused: its path comes back for removal when no file uses it.
+    v_text := control_private.hq_dev_text(a, 'path', 1, 300);
+    IF v_text !~ '^(up|api)/[0-9a-f-]{36}/[A-Za-z0-9._-]{1,120}$' OR EXISTS (SELECT 1 FROM public.hq_dev_files f WHERE f.path = v_text) THEN
+      RAISE EXCEPTION 'invalid_path' USING ERRCODE = '22023';
+    END IF;
+    RETURN jsonb_build_object('paths', jsonb_build_array(v_text));
 
   WHEN 'file.get' THEN
     SELECT * INTO fl FROM public.hq_dev_files WHERE id = control_private.hq_dev_uuid(a, 'id', true);
@@ -1270,9 +1391,16 @@ BEGIN
   IF NOT control_private.can('hq.dev.use') THEN RETURN false; END IF;
   IF coalesce((SELECT s.value FROM public.control_settings s WHERE s.key = 'hq_require_aal2'), 'on') = 'on'
      AND coalesce(auth.jwt() ->> 'aal', '') <> 'aal2' THEN RETURN false; END IF;
-  IF p_action = 'read' THEN RETURN EXISTS (SELECT 1 FROM public.hq_dev_files f WHERE f.path = p_name); END IF;
-  IF p_action = 'insert' THEN RETURN p_name ~ '^up/[0-9a-f-]{36}/[A-Za-z0-9._-]{1,120}$'; END IF;
-  IF p_action = 'delete' THEN RETURN p_name ~ '^up/' AND NOT EXISTS (SELECT 1 FROM public.hq_dev_files f WHERE f.path = p_name); END IF;
+  -- Reading: a stored file, or one's own upload that is not registered yet (the upload itself reads its row back).
+  IF p_action = 'read' THEN RETURN EXISTS (SELECT 1 FROM public.hq_dev_files f WHERE f.path = p_name)
+    OR EXISTS (SELECT 1 FROM public.hq_dev_upload_slots u WHERE u.path = p_name AND u.user_id = auth.uid()); END IF;
+  -- Uploading: only to a slot this operator reserved (files.reserve) in the last hour.
+  IF p_action = 'insert' THEN RETURN EXISTS (SELECT 1 FROM public.hq_dev_upload_slots u WHERE u.path = p_name
+    AND u.user_id = auth.uid() AND u.created_at > now() - interval '1 hour'); END IF;
+  -- Removing from the browser: only one's own upload that no file uses (a refused registration). Every other removal
+  -- happens in the hq-dev function after the database released the file.
+  IF p_action = 'delete' THEN RETURN EXISTS (SELECT 1 FROM public.hq_dev_upload_slots u WHERE u.path = p_name AND u.user_id = auth.uid())
+    AND NOT EXISTS (SELECT 1 FROM public.hq_dev_files f WHERE f.path = p_name); END IF;
   RETURN false;
 END $$;
 

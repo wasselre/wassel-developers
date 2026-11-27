@@ -6,6 +6,10 @@
 //   POST /hq-dev/upload        {ownerKind, ownerId, role, name, mime, data(base64)}, Bearer token
 //   POST /hq-dev/transcribe    {sourceId, fileId?, check?}, Bearer token or an HQ operator's session (from HQ)
 //
+// HQ itself calls /api and /transcribe with the operator's session: the database checks the operator, the key and the
+// second factor, and the function then removes stored objects the database let go (a deleted file, source, ticket or
+// view, a replaced picture), which the browser may not remove itself.
+//
 // Every operation runs in the database as the token's operator through public.hq_dev_connector, or as the
 // signed-in operator through public.hq_dev (second factor and permission checked there). Deploy without JWT
 // verification (`--no-verify-jwt`): the token is checked here and in the database. Secrets: FLEET_CONTROL_REF
@@ -40,13 +44,38 @@ const reply = (status: number, body: unknown, extra: Record<string, string> = {}
 async function readJson(request: Request, limit: number): Promise<any> {
   const length = Number(request.headers.get('content-length') ?? '0');
   if (length > limit) throw new HqDevError('too_large', 413);
-  const text = await request.text();
-  if (text.length > limit) throw new HqDevError('too_large', 413);
+  // Read at most `limit` bytes, whatever the sender claims.
+  const reader = request.body?.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  if (reader) {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) {
+        await reader.cancel().catch(() => undefined);
+        throw new HqDevError('too_large', 413);
+      }
+      parts.push(value);
+    }
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const part of parts) { bytes.set(part, offset); offset += part.byteLength; }
   try {
-    return JSON.parse(text);
+    return JSON.parse(new TextDecoder().decode(bytes));
   } catch {
     throw new HqDevError('invalid_json');
   }
+}
+
+/** A refusal's HTTP status: access refusals are 403, a bad token 401, a missing row 404, anything else 400. */
+function refusalStatus(code: string): number {
+  if (code === 'invalid_token') return 401;
+  if (code === 'permission_required' || code === 'second_factor_required') return 403;
+  if (/_not_found$/.test(code)) return 404;
+  return 400;
 }
 
 Deno.serve(async (request) => {
@@ -70,17 +99,17 @@ Deno.serve(async (request) => {
   if (token) {
     run = async (op, args = {}) => {
       const { data, error } = await service.rpc('hq_dev_connector', { p_token: token, p_op: op, p_args: args });
-      if (error) throw new HqDevError(refusalCode(error), refusalCode(error) === 'invalid_token' ? 401 : 400);
+      if (error) throw new HqDevError(refusalCode(error), refusalStatus(refusalCode(error)));
       return data;
     };
-  } else if (bearer && path === '/transcribe') {
+  } else if (bearer && (path === '/transcribe' || path === '/api')) {
     const user = createClient(url, Deno.env.get('SUPABASE_ANON_KEY') || '', {
       auth: { persistSession: false },
       global: { headers: { Authorization: `Bearer ${bearer}` } },
     });
     run = async (op, args = {}) => {
       const { data, error } = await user.rpc('hq_dev', { p_op: op, p_args: args });
-      if (error) throw new HqDevError(refusalCode(error), 403);
+      if (error) throw new HqDevError(refusalCode(error), refusalStatus(refusalCode(error)));
       return data;
     };
   } else {
@@ -108,7 +137,7 @@ Deno.serve(async (request) => {
     if (path === '/api') {
       const body = await readJson(request, 2_000_000);
       if (typeof body?.op !== 'string') throw new HqDevError('invalid_op');
-      return reply(200, { result: await cleaned(body.op, body.args ?? {}) });
+      return reply(200, { result: await cleaned(body.op, body.args ?? {}) }, cors);
     }
     if (path === '/upload') {
       if (!token) return reply(401, { error: 'unauthorized' });
@@ -164,6 +193,11 @@ function specials(service: SupabaseClient, run: Run) {
     return { deleted: done?.deleted };
   }
 
+  async function saveResult(args: { p_source: string; p_job: string | null; p_text: string | null; p_error: string | null }) {
+    const { error } = await service.rpc('hq_dev_transcript_result', args);
+    if (error) console.error(`[hq-dev] transcript result for ${args.p_source} not saved: ${error.message}`);
+  }
+
   async function falFetch(target: string, init: RequestInit = {}) {
     const key = Deno.env.get('FAL_KEY');
     if (!key) throw new HqDevError('transcription_not_set_up', 503);
@@ -175,10 +209,10 @@ function specials(service: SupabaseClient, run: Run) {
     const response = await falFetch(`${FAL}/${WIZPER}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(wizperRequest(audioUrl, language)) });
     const body = await response.json().catch(() => null) as { request_id?: string } | null;
     if (!response.ok || !body?.request_id) {
-      await service.rpc('hq_dev_transcript_result', { p_source: sourceId, p_job: null, p_text: null, p_error: `The transcriber refused the recording (HTTP ${response.status}).` });
+      await saveResult({ p_source: sourceId, p_job: null, p_text: null, p_error: `The transcriber refused the recording (HTTP ${response.status}).` });
       throw new HqDevError('transcription_failed', 502);
     }
-    await service.rpc('hq_dev_transcript_result', { p_source: sourceId, p_job: jobKey(language, body.request_id), p_text: null, p_error: null });
+    await saveResult({ p_source: sourceId, p_job: jobKey(language, body.request_id), p_text: null, p_error: null });
   }
 
   async function check(sourceId: string) {
@@ -189,13 +223,13 @@ function specials(service: SupabaseClient, run: Run) {
     const state = await falFetch(`${base}/status`);
     const status = String((await state.json().catch(() => ({})) as { status?: string }).status ?? '').toUpperCase();
     if (status === 'FAILED' || status === 'ERROR') {
-      await service.rpc('hq_dev_transcript_result', { p_source: sourceId, p_job: jobKey(job.language, job.requestId), p_text: null, p_error: 'The transcriber could not read the recording.' });
+      await saveResult({ p_source: sourceId, p_job: jobKey(job.language, job.requestId), p_text: null, p_error: 'The transcriber could not read the recording.' });
       return { status: 'failed' };
     }
     if (status !== 'COMPLETED') return { status: 'pending' };
     const result = await falFetch(base);
     if (!result.ok) {
-      await service.rpc('hq_dev_transcript_result', { p_source: sourceId, p_job: jobKey(job.language, job.requestId), p_text: null, p_error: `The transcriber's answer could not be read (HTTP ${result.status}).` });
+      await saveResult({ p_source: sourceId, p_job: jobKey(job.language, job.requestId), p_text: null, p_error: `The transcriber's answer could not be read (HTTP ${result.status}).` });
       return { status: 'failed' };
     }
     const read = wizperText(await result.json(), job.language);
@@ -204,7 +238,7 @@ function specials(service: SupabaseClient, run: Run) {
       await submit(sourceId, await signed(file.path, 3 * 3600), 'ar');
       return { status: 'pending' };
     }
-    await service.rpc('hq_dev_transcript_result', { p_source: sourceId, p_job: jobKey(job.language, job.requestId), p_text: read.text ?? '', p_error: null });
+    await saveResult({ p_source: sourceId, p_job: jobKey(job.language, job.requestId), p_text: read.text ?? '', p_error: null });
     return { status: 'done' };
   }
 

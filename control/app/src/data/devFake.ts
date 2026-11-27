@@ -61,7 +61,7 @@ async function seed(db: Db) {
 
   const rent = await run(db, 'process.save', { workspace: 'property', title: 'تحصيل الإيجار', description: 'من إصدار الفاتورة حتى تسجيل الدفعة وإبلاغ المالك.', status: 'not_usable', statusNote: 'تسجيل الدفعات النقدية غير متاح.' });
   await run(db, 'process.save', { workspace: 'property', title: 'متابعة المتأخرات', parentId: rent.id });
-  const lease = await run(db, 'process.save', { workspace: 'property', title: 'تجديد عقد الإيجار', status: 'works' });
+  const lease = await run(db, 'process.save', { workspace: 'property', title: 'تجديد عقد الإيجار' });
   await run(db, 'process.save', { workspace: 'property', title: 'طلبات الصيانة' });
   const s1 = await run(db, 'step.save', { processId: rent.id, title: 'إصدار فاتورة الإيجار', roles: ['المحاسب'], rules: 'تصدر الفاتورة قبل الاستحقاق بسبعة أيام.', exceptions: ['المستأجر يدفع نقداً في المكتب'], x: 0, y: 0 });
   const s2 = await run(db, 'step.save', { processId: rent.id, title: 'تسجيل الدفعة', roles: ['المحاسب'], after: s1.id, x: 320, y: 0 });
@@ -75,7 +75,7 @@ async function seed(db: Db) {
   const person = await run(db, 'source.save', { kind: 'person', title: 'مدير مكتب إدارة أملاك (نموذج)', details: { role: 'مدير المكتب', person_kind: 'operator' }, consent: { status: 'given', how: 'verbal', on: '2026-11-20', note: '' }, links: [{ kind: 'workspace', id: 'property' }] });
   await run(db, 'source.save', { kind: 'competitor', title: 'منافس نموذجي لإدارة الأملاك', url: 'https://example.com', details: { sites: [{ url: 'https://example.com', label: 'الموقع' }] }, links: [{ kind: 'workspace', id: 'property' }, { kind: 'process', id: rent.id }] });
   await run(db, 'source.save', { kind: 'interview', title: 'مقابلة عن التحصيل النقدي (نموذج)', details: { person_source: person.id, held_on: '2026-11-20', medium: 'in_person' }, summary: 'يدفع ثلث المستأجرين نقداً في المكتب.', links: [{ kind: 'step', id: s2.id }] });
-  await run(db, 'process.save', { id: lease.id, confirmed: true, confirmedSource: person.id });
+  await run(db, 'process.save', { id: lease.id, confirmed: true, confirmedSource: person.id, status: 'works' });
 
   await run(db, 'ticket.save', { workspace: 'property', title: 'تسجيل الدفعة النقدية', problem: 'لا يوجد طريقة لتسجيل دفعة نقدية استلمها المكتب.', checkText: 'سجّل دفعة نقدية لمستأجر في شركة الاختبار وتأكد من ظهورها في كشف المالك.', targets: [{ kind: 'step', id: s2.id }], assignee: PRODUCT_OWNER });
   await run(db, 'ticket.save', { workspace: 'property', title: 'التنبيه قبل انتهاء العقد', problem: 'لا يصل تنبيه لمدير العقار.', targets: [{ kind: 'process', id: lease.id }] });
@@ -170,8 +170,26 @@ export function createDevFake(keys: readonly string[]): DevFake {
       },
     },
     functions: {
-      // Sample mode has no transcriber: say so, as the real function does without its key.
-      async invoke() {
+      async invoke(name, options) {
+        if (name === 'hq-dev/api') {
+          // As the hq-dev function does: the operation as the operator, then the stored copies it let go are removed.
+          const body = options.body as { op?: string; args?: Record<string, unknown> };
+          try {
+            const rows = await asOperator((d) => d.query<{ r: any }>(`SELECT public.hq_dev($1, $2::jsonb) AS r`, [body.op, JSON.stringify(body.args ?? {})])); // eslint-disable-line @typescript-eslint/no-explicit-any
+            const result = rows.rows[0]?.r;
+            const paths = [...(result?.paths ?? []), ...(result?.replaced ?? []), ...(body.op === 'file.delete' && result?.path ? [result.path] : [])];
+            if (paths.length) {
+              const d = await db();
+              await d.query(`DELETE FROM storage.objects WHERE bucket_id = 'hq-dev' AND name = ANY($1::text[])`, [paths]);
+              for (const path of paths) blobs.delete(path);
+            }
+            return { data: { result }, error: null };
+          } catch (error) {
+            const code = /^[a-z_]+$/.test((error as Error).message ?? '') ? (error as Error).message : 'failed';
+            return { data: null, error: { context: { json: async () => ({ error: code }) } } };
+          }
+        }
+        // Sample mode has no transcriber: say so, as the real function does without its key.
         return { data: null, error: { context: { json: async () => ({ error: 'transcription_not_set_up' }) } } };
       },
     },

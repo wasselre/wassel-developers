@@ -27,6 +27,9 @@ const connector = async (token, op, args = {}) => (await as(null, null, 'SELECT 
 const fails = (promise, pattern) => expect(promise).rejects.toThrow(pattern);
 const store = (name) => db.query(`INSERT INTO storage.objects(bucket_id, name) VALUES ('hq-dev', $1)`, [name]);
 const uuid = () => crypto.randomUUID();
+/** As HQ uploads: reserve a path, then store the object there. */
+const reserve = async (user, name) => (await dev(user, 'files.reserve', { name })).path;
+const upload = async (user, name) => { const path = await reserve(user, name); await store(path); return path; };
 
 beforeAll(async () => {
   await db.exec(`
@@ -139,11 +142,15 @@ describe('processes, steps, sources, screens and tickets', () => {
   });
 
   it('keeps recordings only with consent, from the bucket, of the right type', async () => {
-    const path = `up/${uuid()}/meeting.m4a`;
-    await store(path);
+    const path = await upload(PRODUCT, 'meeting.m4a');
     await fails(dev(PRODUCT, 'files.register', { ownerKind: 'source', ownerId: interviewId, role: 'recording', path, name: 'meeting.m4a', mime: 'audio/mp4', size: 1000 }), /recording_needs_consent/);
     await dev(PRODUCT, 'source.save', { id: interviewId, consent: { status: 'given', how: 'verbal', on: '2026-11-26' } });
-    await fails(dev(PRODUCT, 'files.register', { ownerKind: 'source', ownerId: interviewId, role: 'recording', path: `up/${uuid()}/x.m4a`, name: 'x', mime: 'audio/mp4', size: 1 }), /file_not_stored/);
+    await fails(dev(PRODUCT, 'files.register', { ownerKind: 'source', ownerId: interviewId, role: 'recording', path: await reserve(PRODUCT, 'x.m4a'), name: 'x', mime: 'audio/mp4', size: 1 }), /file_not_stored/);
+    // Sound of a person is never kept as a plain attachment, so the agreement rule cannot be stepped around.
+    const other = await upload(PRODUCT, 'voice.m4a');
+    await fails(dev(PRODUCT, 'files.register', { ownerKind: 'source', ownerId: interviewId, role: 'attachment', path: other, name: 'voice.m4a', mime: 'audio/mp4', size: 1 }), /invalid_mime/);
+    // Someone else's reserved upload, or the connector's folder, cannot be registered from HQ.
+    await fails(dev(OWNER, 'files.register', { ownerKind: 'source', ownerId: interviewId, role: 'recording', path: other, name: 'x', mime: 'audio/mp4', size: 1 }), /invalid_path/);
     await fails(dev(PRODUCT, 'files.register', { ownerKind: 'source', ownerId: interviewId, role: 'recording', path, name: 'x', mime: 'application/pdf', size: 1 }), /invalid_mime/);
     const file = await dev(PRODUCT, 'files.register', { ownerKind: 'source', ownerId: interviewId, role: 'recording', path, name: 'meeting.m4a', mime: 'audio/mp4', size: 1000 });
     await fails(dev(PRODUCT, 'source.save', { id: interviewId, consent: { status: 'refused' } }), /recording_needs_consent/);
@@ -156,13 +163,47 @@ describe('processes, steps, sources, screens and tickets', () => {
     expect(s).toMatchObject({ transcriptStatus: 'done', transcript: 'Hello' });
   });
 
-  it('lets the browser read only stored files and upload only under up/', async () => {
-    const rows = await as(PRODUCT, 'aal2', `SELECT name FROM storage.objects WHERE bucket_id = 'hq-dev'`);
-    expect(rows.length).toBe(1);
-    await as(PRODUCT, 'aal2', `INSERT INTO storage.objects(bucket_id, name) VALUES ('hq-dev', 'up/${uuid()}/a.png')`);
+  it('lets the browser upload only to its own reserved slot, read stored files and remove only its own unused upload', async () => {
+    const visible = async (user) => (await as(user, 'aal2', `SELECT name FROM storage.objects WHERE bucket_id = 'hq-dev' ORDER BY name`)).map((r) => r.name);
+    const slot = await reserve(PRODUCT, 'شاشة (1).png');
+    expect(slot).toMatch(/^up\/[0-9a-f-]{36}\/[A-Za-z0-9._-]+\.png$/);
+    await as(PRODUCT, 'aal2', `INSERT INTO storage.objects(bucket_id, name) VALUES ('hq-dev', '${slot}')`);
+    await fails(as(PRODUCT, 'aal2', `INSERT INTO storage.objects(bucket_id, name) VALUES ('hq-dev', 'up/${uuid()}/a.png')`), /row-level security/);
     await fails(as(PRODUCT, 'aal2', `INSERT INTO storage.objects(bucket_id, name) VALUES ('hq-dev', 'capture/${uuid()}/a.png')`), /row-level security/);
+    await fails(as(OWNER, 'aal2', `INSERT INTO storage.objects(bucket_id, name) VALUES ('hq-dev', '${await reserve(PRODUCT, 'b.png')}')`), /row-level security/);
     await fails(as(SUPPORT, 'aal2', `INSERT INTO storage.objects(bucket_id, name) VALUES ('hq-dev', 'up/${uuid()}/a.png')`), /row-level security/);
-    expect(await as(SUPPORT, 'aal2', `SELECT name FROM storage.objects WHERE bucket_id = 'hq-dev'`)).toHaveLength(0);
+    // Its own unregistered upload is visible to the uploader only (the upload reads its row back), and removable.
+    expect(await visible(PRODUCT)).toContain(slot);
+    expect(await visible(OWNER)).not.toContain(slot);
+    expect(await visible(SUPPORT)).toHaveLength(0);
+    // As Storage removes: DELETE … RETURNING, so the read rule applies too.
+    expect(await as(PRODUCT, 'aal2', `DELETE FROM storage.objects WHERE bucket_id = 'hq-dev' AND name = '${slot}' RETURNING name`)).toHaveLength(1);
+    // A registered file is not removable from the browser; the hq-dev function removes it after file.delete.
+    const recording = (await visible(PRODUCT)).find((name) => name.endsWith('meeting.m4a'));
+    expect(await as(PRODUCT, 'aal2', `DELETE FROM storage.objects WHERE bucket_id = 'hq-dev' AND name = '${recording}' RETURNING name`)).toHaveLength(0);
+    expect(await as(PRODUCT, 'aal1', `SELECT name FROM storage.objects WHERE bucket_id = 'hq-dev'`)).toHaveLength(0);
+  });
+
+  it('keeps a confirmation named and edits working when the confirming source is deleted', async () => {
+    const person = await dev(PRODUCT, 'source.save', { kind: 'person', title: 'Office manager A' });
+    const interview = await dev(PRODUCT, 'source.save', { kind: 'interview', title: 'Talk with A', details: { person_source: person.id } });
+    const p = await dev(PRODUCT, 'process.save', { workspace: 'property', title: 'Deposits', confirmed: true, confirmedSource: person.id });
+    const gone = await dev(PRODUCT, 'source.delete', { id: person.id });
+    expect(gone.deleted).toBe(person.id);
+    const after = (await dev(PRODUCT, 'processes.list', { workspace: 'property' })).find((x) => x.id === p.id);
+    expect(after).toMatchObject({ confirmed: true, confirmedSource: null, confirmedNote: 'Office manager A' });
+    await dev(PRODUCT, 'process.save', { id: p.id, title: 'Deposits and refunds', x: 10, y: 20 });
+    expect((await dev(PRODUCT, 'source.get', { id: interview.id })).details).toEqual({});
+    await dev(PRODUCT, 'process.delete', { id: p.id });
+    await dev(PRODUCT, 'source.delete', { id: interview.id });
+  });
+
+  it('discards an upload whose registration was refused, never one in use', async () => {
+    const orphan = await upload(PRODUCT, 'orphan.pdf');
+    expect((await dev(PRODUCT, 'files.discard', { path: orphan })).paths).toEqual([orphan]);
+    const used = (await as(PRODUCT, 'aal2', `SELECT name FROM storage.objects WHERE bucket_id = 'hq-dev' AND name LIKE '%meeting.m4a'`))[0].name;
+    await fails(dev(PRODUCT, 'files.discard', { path: used }), /invalid_path/);
+    await fails(dev(PRODUCT, 'files.discard', { path: 'capture/x' }), /invalid_path/);
   });
 
   it('syncs the screens catalogue, links steps to screens and lists unlinked screens', async () => {
@@ -195,8 +236,7 @@ describe('processes, steps, sources, screens and tickets', () => {
     const pic = await connector(token, 'screen.picture', { key: 'pm_agreements', fileId: cap.id, release: 'abc123' });
     expect(pic).toMatchObject({ pictureOrigin: 'capture', pictureRelease: 'abc123' });
     await fails(dev(PRODUCT, 'files.register', { ownerKind: 'screen', ownerId: 'pm_agreements', role: 'picture', path: capPath, name: 'x', mime: 'image/png', size: 1 }), /invalid_path/);
-    const upPath = `up/${uuid()}/dialog.png`;
-    await store(upPath);
+    const upPath = await upload(PRODUCT, 'dialog.png');
     const up = await dev(PRODUCT, 'files.register', { ownerKind: 'screen', ownerId: 'pm_agreements', role: 'picture', path: upPath, name: 'dialog.png', mime: 'image/png', size: 10 });
     const replaced = await dev(PRODUCT, 'screen.picture', { key: 'pm_agreements', fileId: up.id });
     expect(replaced.replaced).toEqual([capPath]);
@@ -219,8 +259,7 @@ describe('processes, steps, sources, screens and tickets', () => {
     expect(ordered.map((x) => x.id)).toEqual([t2.id, ticketId]);
     const commented = await dev(PRODUCT, 'ticket.comment', { ticketId, body: 'Which receipt?' });
     expect(commented.commentList[0]).toMatchObject({ body: 'Which receipt?', authorEmail: 'product@example.test', via: 'app' });
-    const mockPath = `up/${uuid()}/mockup.html`;
-    await store(mockPath);
+    const mockPath = await upload(PRODUCT, 'mockup.html');
     const mock = await dev(PRODUCT, 'files.register', { ownerKind: 'ticket', ownerId: ticketId, role: 'mockup', path: mockPath, name: 'mockup.html', mime: 'text/html', size: 50 });
     const withMock = await dev(PRODUCT, 'ticket.save', { id: ticketId, mockupFile: mock.id });
     expect(withMock.mockup.id).toBe(mock.id);
@@ -229,6 +268,13 @@ describe('processes, steps, sources, screens and tickets', () => {
     const done = await dev(PRODUCT, 'ticket.save', { id: ticketId, status: 'done' });
     expect(done.closedAt).not.toBeNull();
     expect((await dev(PRODUCT, 'tickets.list', { workspace: 'property' })).map((x) => x.id)).toEqual([t2.id]);
+    // An operator who leaves does not block on their assigned tickets.
+    await db.query(`INSERT INTO auth.users VALUES ('00000000-0000-4000-8000-000000000309')`);
+    await db.query(`INSERT INTO public.fleet_operators(user_id, email) VALUES ('00000000-0000-4000-8000-000000000309', 'leaver@example.test')`);
+    await db.query(`INSERT INTO public.fleet_operator_permissions(user_id, key) VALUES ('00000000-0000-4000-8000-000000000309', 'hq.dev.use')`);
+    await dev(PRODUCT, 'ticket.save', { id: t2.id, assignee: '00000000-0000-4000-8000-000000000309' });
+    await db.query(`DELETE FROM public.fleet_operators WHERE user_id = '00000000-0000-4000-8000-000000000309'`);
+    expect((await dev(PRODUCT, 'ticket.get', { id: t2.id })).assignee).toBeNull();
   });
 
   it('removes a step from tickets and sources when it is deleted', async () => {
@@ -245,6 +291,51 @@ describe('processes, steps, sources, screens and tickets', () => {
     expect(rows[0]).toMatchObject({ actor: PRODUCT, detail: expect.objectContaining({ via: 'app' }) });
     const sync = (await db.query(`SELECT actor, detail FROM public.fleet_audit WHERE action = 'hq_dev_screens_sync'`)).rows;
     expect(sync[0]).toMatchObject({ actor: OWNER, detail: expect.objectContaining({ via: 'connector' }) });
+  });
+});
+
+describe('workflow rules from the first review', () => {
+  it('keeps Works and Proven for mapped processes, and Proven for confirmed ones', async () => {
+    const p = await dev(PRODUCT, 'process.save', { workspace: 'sales', title: 'Booking a unit' });
+    await fails(dev(PRODUCT, 'process.save', { id: p.id, status: 'works' }), /status_needs_steps/);
+    const a = await dev(PRODUCT, 'step.save', { processId: p.id, title: 'Hold the unit' });
+    await dev(PRODUCT, 'process.save', { id: p.id, status: 'works' });
+    await fails(dev(PRODUCT, 'process.save', { id: p.id, status: 'proven' }), /proven_needs_confirmation/);
+    await dev(PRODUCT, 'process.save', { id: p.id, status: 'proven', confirmed: true, confirmedNote: 'Sales manager at office B, 26 Nov' });
+    // A step added after the last one in a straight line is inserted, not forked.
+    const c = await dev(PRODUCT, 'step.save', { processId: p.id, title: 'Sign the reservation', after: a.id });
+    const b = await dev(PRODUCT, 'step.save', { processId: p.id, title: 'Take the deposit', after: a.id });
+    const edges = (await dev(PRODUCT, 'process.get', { id: p.id })).edges.map((e) => `${e.from}>${e.to}`).sort();
+    expect(edges).toEqual([`${a.id}>${b.id}`, `${b.id}>${c.id}`].sort());
+  });
+
+  it('records a decision on a screen, and opens a ticket on screens', async () => {
+    const token = (await as(OWNER, 'aal2', `SELECT public.hq_dev_token_create('Catalogue', 30) AS r`))[0].r.token;
+    await connector(token, 'screens.sync', { items: [
+      { key: 'sw_deals', kind: 'tab', workspace: 'sales', labelEn: 'Deals', labelAr: 'الصفقات' },
+      { key: 'sw_clients', kind: 'tab', workspace: 'sales', labelEn: 'Clients', labelAr: 'العملاء' },
+    ] });
+    await fails(dev(PRODUCT, 'screen.decide', { key: 'sw_deals', decision: 'keep' }), /keep_needs_reason/);
+    await dev(PRODUCT, 'screen.decide', { key: 'sw_deals', decision: 'keep', note: 'Managers check deals weekly' });
+    expect((await dev(PRODUCT, 'screens.list', { workspace: 'sales', unlinkedOnly: true })).map((x) => x.key)).toEqual(['sw_clients']);
+    const t = await dev(PRODUCT, 'ticket.save', { workspace: 'sales', title: 'Remove the clients tab', problem: 'No step uses it.', targets: [{ kind: 'screen', id: 'sw_clients' }] });
+    expect(t.screens.map((x) => x.key)).toEqual(['sw_clients']);
+    expect(t.screenDetails[0]).toMatchObject({ key: 'sw_clients', openTickets: 1 });
+    await fails(dev(PRODUCT, 'ticket.save', { workspace: 'sales', title: 'Bad screen', problem: 'x', targets: [{ kind: 'screen', id: 'nope' }] }), /invalid_targets/);
+  });
+
+  it('shows a builder their queue, the opener what waits for checking, and the week', async () => {
+    const step = await dev(PRODUCT, 'step.save', { processId: (await dev(PRODUCT, 'processes.list', { workspace: 'sales' }))[0].id, title: 'Send the offer', roles: ['Agent'], rules: 'Within a day', exceptions: ['Client abroad'] });
+    const t = await dev(PRODUCT, 'ticket.save', { workspace: 'sales', title: 'Offer by WhatsApp', problem: 'Offers go by email only.', targets: [{ kind: 'step', id: step.id }], assignee: OWNER });
+    expect(t.stepDetails[0]).toMatchObject({ title: 'Send the offer', roles: ['Agent'], rules: 'Within a day', exceptions: ['Client abroad'] });
+    expect((await dev(OWNER, 'tickets.list', { assignee: 'me' })).map((x) => x.id)).toContain(t.id);
+    expect((await dev(PRODUCT, 'tickets.list', { assignee: 'me' })).map((x) => x.id)).not.toContain(t.id);
+    await dev(OWNER, 'ticket.save', { id: t.id, status: 'checking' });
+    expect((await dev(PRODUCT, 'tickets.list', { whose: 'to_check' })).map((x) => x.id)).toEqual([t.id]);
+    await dev(PRODUCT, 'ticket.save', { id: t.id, status: 'done' });
+    const week = await dev(PRODUCT, 'workspace.week', { workspace: 'sales' });
+    expect(week.ticketsDone.map((x) => x.id)).toContain(t.id);
+    expect(week.processChanges.some((x) => x.title === 'Booking a unit' && x.status === 'proven')).toBe(true);
   });
 });
 

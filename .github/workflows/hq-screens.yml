@@ -4,8 +4,8 @@ name: HQ screen pictures
 # only the development space in HQ; it changes no company, release or setting.
 #
 # Runs only when the repository variable HQ_CAPTURE_ENVIRONMENT names the GitHub deployment environment that Vercel
-# reports for the TEST company's production deployments (for example "Production – <TEST Vercel project>"), and the
-# secrets below exist. Until then it does nothing. It can also be started by hand.
+# reports for the TEST company's production deployments (for example "Production – <TEST Vercel project>"),
+# HQ_CAPTURE_TEST_REF names the TEST project ref, and the secrets below exist. Until then it does nothing. It can also be started by hand.
 on:
   deployment_status:
   workflow_dispatch:
@@ -45,6 +45,7 @@ jobs:
           HQ_DEV_TOKEN: ${{ secrets.HQ_DEV_CAPTURE_TOKEN }}
           TEST_ORIGIN: ${{ vars.HQ_CAPTURE_TEST_ORIGIN }}
           TEST_SUPABASE_URL: ${{ secrets.HQ_CAPTURE_TEST_SUPABASE_URL }}
+          APP_PROJECT_REF: ${{ vars.HQ_CAPTURE_TEST_REF }}
           TEST_SUPABASE_ANON_KEY: ${{ secrets.HQ_CAPTURE_TEST_ANON_KEY }}
           TEST_SERVICE_ROLE_KEY: ${{ secrets.HQ_CAPTURE_TEST_SERVICE_ROLE_KEY }}
           CAPTURE_EMAIL: ${{ secrets.HQ_CAPTURE_EMAIL }}

@@ -92,7 +92,7 @@ on wd-control's functions; until then HQ says so and the transcript can be paste
   given one in HQ («عنوان الالتقاط»), and their pictures can be uploaded by hand meanwhile.
 - After each TEST release: `.github/workflows/hq-screens.yml` runs the capture on a successful GitHub deployment of the
   TEST company. It does nothing until the owner sets the repository variables `HQ_CAPTURE_ENVIRONMENT` (the deployment
-  environment name Vercel reports for TEST) and `HQ_CAPTURE_TEST_ORIGIN`, and the secrets `HQ_DEV_URL`,
+  environment name Vercel reports for TEST), `HQ_CAPTURE_TEST_ORIGIN` and `HQ_CAPTURE_TEST_REF`, and the secrets `HQ_DEV_URL`,
   `HQ_DEV_CAPTURE_TOKEN`, `HQ_CAPTURE_TEST_SUPABASE_URL`, `HQ_CAPTURE_TEST_ANON_KEY`,
   `HQ_CAPTURE_TEST_SERVICE_ROLE_KEY`, `HQ_CAPTURE_EMAIL`. It can also be started by hand with a list of keys.
 - Pop-ups, drawers and dialogs: uploaded in HQ (Screens tab) or by Claude (`upload_file` with role `picture`).

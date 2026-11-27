@@ -16,7 +16,7 @@
  *   HQ_DEV_URL            https://<wd-control ref>.supabase.co/functions/v1/hq-dev
  *   HQ_DEV_TOKEN          a development-space connection made in HQ (hqd_…) by the capture operator
  *   TEST_ORIGIN           https://test.app.wassel.re
- *   TEST_SUPABASE_URL     the TEST company's project URL
+ *   TEST_SUPABASE_URL     the TEST company's project URL; APP_PROJECT_REF must name the same project
  *   TEST_SUPABASE_ANON_KEY, TEST_SERVICE_ROLE_KEY
  *   CAPTURE_EMAIL         a TEST user who can open every workspace (a system owner of the test company)
  *   RELEASE               the commit the pictures belong to (defaults to git HEAD)
@@ -29,6 +29,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
 import { chromium } from 'playwright-core';
+import { getIndependentServiceClient } from '../_lib/serviceClient.mjs';
 import { buildCatalogue } from './catalogue.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -67,7 +68,8 @@ function browserExecutable() {
 
 /** A TEST session for the capture account, without a password: a one-time link made and used here. */
 async function testSession(url, anonKey, serviceKey, email) {
-  const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  // The project's own service-client factory: it refuses any project but APP_PROJECT_REF (the TEST company here).
+  const admin = getIndependentServiceClient(url, serviceKey, 'scripts:hq-dev-capture');
   const link = await admin.auth.admin.generateLink({ type: 'magiclink', email });
   if (link.error || !link.data?.properties?.hashed_token) throw new Error(`TEST sign-in link refused: ${link.error?.message ?? 'no token'}`);
   const anon = createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });

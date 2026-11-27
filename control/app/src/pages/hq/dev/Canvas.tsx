@@ -85,8 +85,8 @@ function CanvasInner({ items, edges, selected, onSelect, onOpen, onMoved, onConn
 
   const flowEdges = useMemo<Edge[]>(() => edges.map((edge) => ({
     id: edge.id, source: edge.from, target: edge.to, label: edge.label || undefined,
-    markerEnd: { type: MarkerType.ArrowClosed, color: '#A66A3F' },
-    style: { stroke: '#A66A3F', strokeWidth: 1.8, strokeDasharray: edge.dashed ? '6 5' : undefined },
+    markerEnd: { type: MarkerType.ArrowClosed, color: '#B8734F' },
+    style: { stroke: '#B8734F', strokeWidth: 1.8, strokeDasharray: edge.dashed ? '6 5' : undefined },
     labelStyle: { fontSize: 13, fill: '#6B4226' }, interactionWidth: 18,
   })), [edges]);
 
@@ -129,7 +129,7 @@ function CanvasInner({ items, edges, selected, onSelect, onOpen, onMoved, onConn
         maxZoom={1.6}
         proOptions={{ hideAttribution: true }}
       >
-        <Background gap={20} size={1} color="#D9C7A8" />
+        <Background gap={20} size={1} color="#E8D9C0" />
         <Controls showInteractive={false} position="bottom-left" />
       </ReactFlow>
       <div className="absolute end-3 top-3 z-10 flex gap-2" dir="auto">

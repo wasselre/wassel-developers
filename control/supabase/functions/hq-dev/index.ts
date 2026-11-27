@@ -16,7 +16,7 @@
 // (must name this project), optional FAL_KEY (transcription stays off without it), optional HQ_DEV_ORIGINS.
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.103.3';
 import {
-  HqDevError, MAX_UPLOAD_BYTES, WIZPER, decodeUpload, handleMcp, jobKey, parseJobKey, refusalCode, storedName,
+  HqDevError, MAX_UPLOAD_BASE64, MAX_UPLOAD_BYTES, WIZPER, decodeUpload, handleMcp, jobKey, parseJobKey, refusalCode, storedName,
   wizperRequest, wizperText,
 } from './core.mjs';
 
@@ -41,9 +41,14 @@ function corsFor(request: Request): Record<string, string> {
 const reply = (status: number, body: unknown, extra: Record<string, string> = {}) =>
   Response.json(body, { status, headers: { ...headers, ...extra } });
 
-async function readJson(request: Request, limit: number): Promise<any> {
+/** Reads a JSON body of at most `limit` bytes; a larger one is refused with `tooLarge` (file_too_large for uploads). */
+async function readJson(request: Request, limit: number, tooLarge = 'too_large'): Promise<any> {
   const length = Number(request.headers.get('content-length') ?? '0');
-  if (length > limit) throw new HqDevError('too_large', 413);
+  if (length > limit) {
+    // Refuse at once, without waiting for the rest of an oversized body.
+    await request.body?.cancel().catch(() => undefined);
+    throw new HqDevError(tooLarge, 413);
+  }
   // Read at most `limit` bytes, whatever the sender claims.
   const reader = request.body?.getReader();
   const parts: Uint8Array[] = [];
@@ -55,7 +60,7 @@ async function readJson(request: Request, limit: number): Promise<any> {
       size += value.byteLength;
       if (size > limit) {
         await reader.cancel().catch(() => undefined);
-        throw new HqDevError('too_large', 413);
+        throw new HqDevError(tooLarge, 413);
       }
       parts.push(value);
     }
@@ -148,7 +153,7 @@ Deno.serve(async (request) => {
     if (path === '/mcp' || pathToken) {
       if (!token) return reply(401, { error: 'unauthorized' });
       await run('whoami');
-      const answer = await handleMcp(await readJson(request, Math.ceil(MAX_UPLOAD_BYTES * 1.4) + 100_000), { run: cleaned, special });
+      const answer = await handleMcp(await readJson(request, MAX_UPLOAD_BASE64 + 100_000, 'file_too_large'), { run: cleaned, special });
       return answer === null ? new Response(null, { status: 202, headers }) : reply(200, answer);
     }
     if (path === '/api') {
@@ -158,7 +163,7 @@ Deno.serve(async (request) => {
     }
     if (path === '/upload') {
       if (!token) return reply(401, { error: 'unauthorized' });
-      return reply(200, { result: await special.upload(await readJson(request, Math.ceil(MAX_UPLOAD_BYTES * 1.4) + 10_000)) });
+      return reply(200, { result: await special.upload(await readJson(request, MAX_UPLOAD_BASE64 + 10_000, 'file_too_large')) });
     }
     if (path === '/transcribe') return reply(200, { result: await special.transcribe(await readJson(request, 10_000)) }, cors);
     return reply(404, { error: 'not_found' }, cors);

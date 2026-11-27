@@ -65,7 +65,9 @@ describe('uploads and refusals', () => {
     expect(Array.from(decodeUpload(Buffer.from('hi').toString('base64')))).toEqual([104, 105]);
     expect(Array.from(decodeUpload('data:image/png;base64,' + Buffer.from('x').toString('base64')))).toEqual([120]);
     expect(() => decodeUpload('not base64!')).toThrow('invalid_data');
-    expect(() => decodeUpload('A'.repeat(Math.ceil(MAX_UPLOAD_BYTES / 3) * 4 + 4))).toThrow('invalid_data');
+    expect(() => decodeUpload('A'.repeat(Math.ceil(MAX_UPLOAD_BYTES / 3) * 4 + 4))).toThrow('file_too_large');
+    expect(() => decodeUpload('!'.repeat(Math.ceil(MAX_UPLOAD_BYTES / 3) * 4 + 4))).toThrow('file_too_large');
+    try { decodeUpload('A'.repeat(Math.ceil(MAX_UPLOAD_BYTES / 3) * 4 + 4)); } catch (error) { expect(error.status).toBe(413); }
     expect(storedName('عقد الإيجار (نهائي).pdf')).toMatch(/^[A-Za-z0-9._-]+\.pdf$/);
     expect(storedName('../../etc/passwd')).not.toContain('/');
     expect(storedName('')).toBe('file');

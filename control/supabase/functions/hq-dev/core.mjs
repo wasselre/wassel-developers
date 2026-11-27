@@ -89,15 +89,20 @@ export function storedName(name) {
   return ext ? `${base}.${ext}` : base;
 }
 
-/** Decodes and checks an upload's base64 body. */
+/** The largest base64 text an upload of MAX_UPLOAD_BYTES takes. */
+export const MAX_UPLOAD_BASE64 = Math.ceil(MAX_UPLOAD_BYTES / 3) * 4;
+
+/** Decodes and checks an upload's base64 body: a file over the limit is file_too_large, anything unreadable invalid_data. */
 export function decodeUpload(data) {
   if (typeof data !== 'string' || !data.length) throw new HqDevError('invalid_data');
   const body = data.replace(/^data:[^;,]+;base64,/, '').replace(/\s+/g, '');
-  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(body) || body.length > Math.ceil(MAX_UPLOAD_BYTES / 3) * 4) throw new HqDevError('invalid_data');
+  if (body.length > MAX_UPLOAD_BASE64) throw new HqDevError('file_too_large', 413);
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(body)) throw new HqDevError('invalid_data');
   const binary = atob(body);
   const bytes = new Uint8Array(binary.length);
   for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
-  if (!bytes.length || bytes.length > MAX_UPLOAD_BYTES) throw new HqDevError('invalid_data');
+  if (!bytes.length) throw new HqDevError('invalid_data');
+  if (bytes.length > MAX_UPLOAD_BYTES) throw new HqDevError('file_too_large', 413);
   return bytes;
 }
 

@@ -28,9 +28,11 @@ only `hq.dev.use`. HQ asks for the authenticator app (second factor) as for ever
 HQ's support tickets (`hq_tickets`) belong to a client company, so development tickets are separate tables that reuse
 HQ's patterns (guard, audit, screens).
 
-Files live in the private bucket `hq-dev` (50 MB each). HQ uploads under `up/<uuid>/`; the connector under `api/`;
-the screen capture under `capture/`. The browser can read only objects a file row points at, upload only under `up/`,
-and remove only objects no row points at.
+Files live in the private bucket `hq-dev` (50 MB each). HQ first reserves a slot (`files.reserve`, table
+`hq_dev_upload_slots`) and uploads there under `up/<uuid>/`; the connector stores under `api/`, the screen capture
+under `capture/`. The browser can read objects a file row points at and its own reserved upload, upload only to its
+own slot, and remove only its own upload that no file uses. Every other removal (a deleted file, source, ticket or
+view, a replaced picture) happens in the `hq-dev` function after the database released the file.
 
 ## How it works
 
@@ -96,6 +98,16 @@ on wd-control's functions; until then HQ says so and the transcript can be paste
   `HQ_DEV_CAPTURE_TOKEN`, `HQ_CAPTURE_TEST_SUPABASE_URL`, `HQ_CAPTURE_TEST_ANON_KEY`,
   `HQ_CAPTURE_TEST_SERVICE_ROLE_KEY`, `HQ_CAPTURE_EMAIL`. It can also be started by hand with a list of keys.
 - Pop-ups, drawers and dialogs: uploaded in HQ (Screens tab) or by Claude (`upload_file` with role `picture`).
+
+## Releasing the database change
+
+wd-control has `20261116300000_whatsapp_caps.sql` in the control folder but not applied (it waits for its own
+approval), and it sorts before this file. Apply only `20261127120000_hq_dev_space.sql`: run the control-chain emitter
+(`scripts/fleet/control-chain.mjs`, from the groundwork branch until it is on main) with an injected chain made of the
+files already in `fleet.applied` plus this one, through the connector's emit steps (`--emit-checks`, `--emit-sql
+--state`, `--emit-finish`, docs/fleet/releases.md), exactly as the Jobs release did. Never `supabase db push`.
+Then deploy the `hq-dev` function with `--no-verify-jwt` and HQ (`scripts/jobs/build-hq.mjs`, Vercel project
+`wassel-hq`).
 
 ## Sample mode
 

@@ -76,7 +76,9 @@ export function buildCatalogue(root) {
   for (const field of ['labelAr', 'labelEn']) {
     const seen = new Map();
     for (const screen of screens) seen.set(screen[field], (seen.get(screen[field]) ?? 0) + 1);
-    for (const screen of screens) if (seen.get(screen[field]) > 1) screen[field] = `${screen[field]} (${screen.route ?? screen.key})`;
+    // In Arabic the address is isolated left to right (U+2066…U+2069) so it never reads reversed, in every place the label is drawn.
+    const wrap = field === 'labelAr' ? (text) => `\u2066${text}\u2069` : (text) => text;
+    for (const screen of screens) if (seen.get(screen[field]) > 1) screen[field] = `${screen[field]} (${wrap(screen.route ?? screen.key)})`;
   }
   return screens.sort((a, b) => a.key.localeCompare(b.key));
 }

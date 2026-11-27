@@ -138,6 +138,7 @@ function ProcessForm({ source, process, extras, onSaved }: { source: HqSource; p
   }
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy) return;
     setBusy(true);
     setMessage(null);
     try {
@@ -184,7 +185,7 @@ function ProcessForm({ source, process, extras, onSaved }: { source: HqSource; p
           </div>
         </div>
         {message && <div className="mt-4"><Notice tone={message.tone}>{message.text}</Notice></div>}
-        <button type="submit" className={`${outlineButton} mt-4`} disabled={busy}><Busy busy={busy}>{null}</Busy>{T('حفظ الإجراء', 'Save the process')}</button>
+        <button type="submit" className={`${outlineButton} mt-4`} aria-disabled={busy || undefined}><Busy busy={busy}>{null}</Busy>{T('حفظ الإجراء', 'Save the process')}</button>
       </Section>
     </form>
   );
@@ -315,6 +316,7 @@ function StepPanel({ source, process, step, extras, pictures, navigate, reload, 
   }, [step.id]);
   const linkedSources = extras.sources.filter((s) => s.links.some((l) => l.kind === 'step' && l.id === step.id));
   const act = async (work: () => Promise<unknown>, done: string) => {
+    if (busy) return;
     setBusy(true); setMessage(null);
     try { await work(); setMessage({ tone: 'success', text: done }); reload(); } catch (e) { setMessage({ tone: 'danger', text: refusal(e) }); } finally { setBusy(false); }
   };
@@ -338,7 +340,7 @@ function StepPanel({ source, process, step, extras, pictures, navigate, reload, 
           </Field>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="submit" className={mainButton} disabled={busy}><Busy busy={busy}>{null}</Busy>{T('حفظ الخطوة', 'Save the step')}</button>
+          <button type="submit" className={mainButton} aria-disabled={busy || undefined}><Busy busy={busy}>{null}</Busy>{T('حفظ الخطوة', 'Save the step')}</button>
           <HqLink className={outlineButton} navigate={navigate} to={{ name: 'devTicket', id: 'new', ws: process.workspace, targets: `step:${step.id}` }}><Ticket aria-hidden="true" size={18} />{T('تذكرة لهذه الخطوة', 'Ticket for this step')}</HqLink>
         </div>
       </form>

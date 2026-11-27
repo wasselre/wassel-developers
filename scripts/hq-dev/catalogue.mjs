@@ -58,7 +58,7 @@ export function buildCatalogue(root) {
   const labels = new Map();
   const migrations = join(root, 'supabase/migrations');
   if (existsSync(migrations)) for (const file of readdirSync(migrations).filter((name) => name.endsWith('.sql')).sort()) parsePermissionLabels(read(`supabase/migrations/${file}`), labels);
-  return [...grants.entries()].map(([key, grant]) => {
+  const screens = [...grants.entries()].map(([key, grant]) => {
     const row = custom.get(key);
     const route = routeFor(key, routes, row);
     const named = (grant.keys ?? []).map(([, permission]) => labels.get(permission)).find(Boolean);
@@ -71,5 +71,12 @@ export function buildCatalogue(root) {
       labelAr: row?.labelAr || (named ? shortLabel(named.labelAr) : key),
       labelEn: row?.labelEn || (named ? shortLabel(named.labelEn) : key),
     };
-  }).sort((a, b) => a.key.localeCompare(b.key));
+  });
+  // Two screens that borrow one permission's label would read the same: add each one's address (or key) to tell them apart.
+  for (const field of ['labelAr', 'labelEn']) {
+    const seen = new Map();
+    for (const screen of screens) seen.set(screen[field], (seen.get(screen[field]) ?? 0) + 1);
+    for (const screen of screens) if (seen.get(screen[field]) > 1) screen[field] = `${screen[field]} (${screen.route ?? screen.key})`;
+  }
+  return screens.sort((a, b) => a.key.localeCompare(b.key));
 }

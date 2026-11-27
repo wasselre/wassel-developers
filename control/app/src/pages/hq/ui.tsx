@@ -12,8 +12,8 @@ export const neutralStyle: CSSProperties = { backgroundColor: '#E8D9C0', color: 
 export const quietTextStyle: CSSProperties = { color: '#6B4226' };
 
 const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-earth';
-export const mainButton = `inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-brand-earth px-5 py-2 text-base font-bold text-brand-cream ${focus} disabled:cursor-not-allowed disabled:opacity-70 sm:min-h-10`;
-export const quietButton = `inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-2 text-base font-bold text-brand-earth ${focus} disabled:cursor-not-allowed sm:min-h-10`;
+export const mainButton = `inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-brand-earth px-5 py-2 text-base font-bold text-brand-cream ${focus} disabled:cursor-not-allowed disabled:opacity-70 aria-disabled:cursor-wait aria-disabled:opacity-70 sm:min-h-10`;
+export const quietButton = `inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-2 text-base font-bold text-brand-earth ${focus} disabled:cursor-not-allowed aria-disabled:cursor-wait sm:min-h-10`;
 export const outlineButton = `${quietButton} border border-brand-earth/30 bg-white`;
 export const dangerButton = `inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-5 py-2 text-base font-bold ${focus} disabled:cursor-not-allowed sm:min-h-10`;
 export const card = 'rounded-2xl border border-brand-earth/20 bg-white';

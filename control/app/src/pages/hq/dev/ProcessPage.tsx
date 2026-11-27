@@ -363,7 +363,7 @@ function StepPanel({ source, process, step, extras, pictures, navigate, reload, 
         {available.length > 0 && (
           <div className="mt-3 space-y-2">
             <PickOne id="step-add-screen" label={T('ربط شاشة', 'Link a screen')} value={addScreen} onChange={setAddScreen}
-              options={available.map((screen) => ({ value: screen.key, label: screenLabel(screen, language), hint: [screen.workspace === process.workspace ? null : screen.workspace, screen.kind === 'view' ? T('نافذة داخل صفحة', 'A view inside a page') : screen.route].filter(Boolean).join(' · ') || undefined }))} />
+              options={available.map((screen) => ({ value: screen.key, label: screenLabel(screen, language), hint: [screen.workspace === process.workspace ? null : screen.workspace, screen.kind === 'view' ? T('نافذة داخل صفحة', 'A view inside a page') : screen.route && `\u2066${screen.route}\u2069`].filter(Boolean).join(' · ') || undefined }))} />
             <button type="button" className={outlineButton} disabled={busy || !addScreen} onClick={() => act(() => linkStepScreens(source, step.id, [addScreen], []), T('رُبطت الشاشة.', 'Screen linked.')).then(() => setAddScreen(''))}><Link2 aria-hidden="true" size={18} />{T('ربط', 'Link')}</button>
           </div>
         )}

@@ -32,6 +32,17 @@ Run the HQ screen checks with:
 npx vitest run control/test/hq-view.test.tsx
 ```
 
+## Development space (مساحة التطوير)
+
+`#/dev` (permission `hq.dev.use`): per workspace, the sources, the process board (`@xyflow/react`), the screens
+catalogue with pictures, development tickets and the Claude connection. Pages in `src/pages/hq/dev/`, calls in
+`src/data/dev.ts`; in offline mode it runs the real control chain on PGlite (`src/data/devFake.ts`). Details:
+`docs/hq/dev-space.md`.
+
+```sh
+npx vitest run control/test/hq-dev-space.test.mjs control/test/hq-dev-connector.test.mjs control/test/hq-dev-fake.test.ts
+```
+
 ## Layout convention
 
 - One page per file: `src/pages/<Name>Page.tsx`; HQ pages live in `src/pages/hq/`.

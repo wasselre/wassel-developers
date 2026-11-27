@@ -1,0 +1,60 @@
+// The app's screens for the HQ development space: every page and tab of PAGE_GRANTS (src/lib/access/pages.ts and
+// the workspaces' pageGrants files), with the address that opens it and its Arabic and English names. It reads the
+// source with the same parsers as scripts/product/check-access.mjs, so the list is exactly what the access check
+// enforces. No module of the app is imported.
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { WORKSPACE_SLOTS, parsePageGrants, parseRoutes } from '../product/check-access.mjs';
+
+/** The development space's workspaces; a grant of another kind ('any') is a shared screen. */
+const WORKSPACES = new Set(['property', 'sales', 'marketing', 'inventory', 'brokers', 'finance', 'procurement', 'legal', 'hr', 'website', 'technical']);
+
+/** CUSTOM_PAGES rows: id → { route, labelAr, labelEn, hidden }. */
+export function parseCustomPages(source) {
+  const rows = new Map();
+  for (const block of source.matchAll(/\{\s*id:\s*'([a-z_]+)'([\s\S]*?)\n\s*\}/g)) {
+    const body = block[2];
+    const text = (name) => /^\s*['"](.*)['"],?\s*$/.exec((new RegExp(`${name}:\\s*(['"][^\\n]*['"])`).exec(body)?.[1]) ?? '')?.[1]
+      ?? new RegExp(`${name}:\\s*'([^']*)'`).exec(body)?.[1] ?? new RegExp(`${name}:\\s*"([^"]*)"`).exec(body)?.[1] ?? null;
+    rows.set(block[1], {
+      route: /route:\s*'([^']+)'/.exec(body)?.[1] ?? null,
+      labelAr: text('label_ar'),
+      labelEn: text('label_en'),
+      hidden: /hidden_from_sidebar:\s*true/.test(body),
+    });
+  }
+  return rows;
+}
+
+/** The address of a page: its own non-redirect route without parameters, else its custom-page route. */
+function routeFor(page, routes, custom) {
+  const own = routes.filter((route) => route.page === page && !route.redirect && !route.path.includes(':') && !route.path.includes('*'))
+    .map((route) => (route.path.startsWith('/') ? route.path : `/${route.path}`))
+    .sort((a, b) => a.length - b.length);
+  return custom?.route ?? own[0] ?? null;
+}
+
+export function buildCatalogue(root) {
+  const read = (file) => readFileSync(join(root, file), 'utf8');
+  const grantFiles = ['src/lib/access/pages.ts', ...WORKSPACE_SLOTS.map((slot) => slot.grants), 'src/lib/setup/pageGrants.ts'].filter((file) => existsSync(join(root, file)));
+  const grants = new Map();
+  for (const file of grantFiles) for (const [page, grant] of parsePageGrants(read(file))) grants.set(page, grant);
+  const routeFiles = ['src/App.tsx', ...WORKSPACE_SLOTS.map((slot) => slot.routes)].filter((file) => existsSync(join(root, file)));
+  const routes = routeFiles.flatMap((file) => parseRoutes(read(file)));
+  const pageFiles = ['src/lib/customPages.ts', ...WORKSPACE_SLOTS.map((slot) => slot.pages), 'src/lib/brokers/navigation.ts'].filter((file) => existsSync(join(root, file)));
+  const custom = new Map();
+  for (const file of pageFiles) for (const [id, row] of parseCustomPages(read(file))) custom.set(id, row);
+  return [...grants.entries()].map(([key, grant]) => {
+    const row = custom.get(key);
+    const route = routeFor(key, routes, row);
+    return {
+      key,
+      // A row the sidebar shows, or the root address of a workspace, is a page; everything else opens inside one.
+      kind: (row && !row.hidden) || (route && route.split('/').filter(Boolean).length === 1) ? 'page' : 'tab',
+      workspace: WORKSPACES.has(grant.kind) ? grant.kind : 'general',
+      route,
+      labelAr: row?.labelAr || key,
+      labelEn: row?.labelEn || key,
+    };
+  }).sort((a, b) => a.key.localeCompare(b.key));
+}

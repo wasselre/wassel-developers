@@ -137,13 +137,15 @@ function specials(service: SupabaseClient, run: Run) {
     const bytes = decodeUpload(args?.data);
     if (typeof args?.mime !== 'string' || !/^[a-z]+\/[a-z0-9.+-]+$/i.test(args.mime)) throw new HqDevError('invalid_mime');
     const name = typeof args?.name === 'string' ? args.name.slice(0, 200) : 'file';
-    const path = `api/${crypto.randomUUID()}/${storedName(name)}`;
+    // The capture script's pictures are kept apart, so HQ can tell a captured picture from an uploaded one.
+    const captured = args?.capture === true && args?.ownerKind === 'screen' && args?.role === 'picture';
+    const path = `${captured ? 'capture' : 'api'}/${crypto.randomUUID()}/${storedName(name)}`;
     const stored = await storage().upload(path, bytes, { contentType: args.mime.toLowerCase(), upsert: false });
     if (stored.error) throw new HqDevError('upload_failed', 400);
     try {
       const file = await run('files.register', { ownerKind: args.ownerKind, ownerId: args.ownerId, role: args.role, path, name, mime: args.mime, size: bytes.length });
       if (args.ownerKind === 'screen' && args.role === 'picture') {
-        await run('screen.picture', { key: args.ownerId, fileId: file.id });
+        await run('screen.picture', { key: args.ownerId, fileId: file.id, ...(typeof args.release === 'string' ? { release: args.release.slice(0, 100) } : {}) });
       }
       return file;
     } catch (error) {

@@ -41,30 +41,26 @@ function corsFor(request: Request): Record<string, string> {
 const reply = (status: number, body: unknown, extra: Record<string, string> = {}) =>
   Response.json(body, { status, headers: { ...headers, ...extra } });
 
-/** Reads a JSON body of at most `limit` bytes; a larger one is refused with `tooLarge` (file_too_large for uploads). */
+/**
+ * Reads a JSON body of at most `limit` bytes; a larger one is refused with `tooLarge` (file_too_large for uploads).
+ * An oversized body is read to its end and thrown away before the refusal: through the platform's gateway an answer
+ * sent while the body is still arriving never reaches the sender, who then waits for a gateway timeout (REL-L5).
+ */
 async function readJson(request: Request, limit: number, tooLarge = 'too_large'): Promise<any> {
-  const length = Number(request.headers.get('content-length') ?? '0');
-  if (length > limit) {
-    // Refuse at once, without waiting for the rest of an oversized body.
-    await request.body?.cancel().catch(() => undefined);
-    throw new HqDevError(tooLarge, 413);
-  }
-  // Read at most `limit` bytes, whatever the sender claims.
   const reader = request.body?.getReader();
   const parts: Uint8Array[] = [];
   let size = 0;
+  let over = Number(request.headers.get('content-length') ?? '0') > limit;
   if (reader) {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > limit) {
-        await reader.cancel().catch(() => undefined);
-        throw new HqDevError(tooLarge, 413);
-      }
-      parts.push(value);
+      if (size > limit) over = true;
+      if (!over) parts.push(value);
     }
   }
+  if (over) throw new HqDevError(tooLarge, 413);
   const bytes = new Uint8Array(size);
   let offset = 0;
   for (const part of parts) { bytes.set(part, offset); offset += part.byteLength; }

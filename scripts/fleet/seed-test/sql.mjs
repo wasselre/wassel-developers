@@ -102,9 +102,12 @@ CREATE OR REPLACE FUNCTION pg_temp.seed_phone(i int) RETURNS text LANGUAGE sql I
     ELSE '1' || (ARRAY[${AREAS}])[((m - 1000) / 100) + 1]::text || '5550' || lpad((100 + (m - 1000) % 100)::text, 3, '0') END
   FROM (SELECT ((i % 5000) + 5000) % 5000 AS m) s $f$;
 CREATE OR REPLACE FUNCTION pg_temp.seed_person(i int) RETURNS jsonb LANGUAGE plpgsql VOLATILE AS $f$
-DECLARE female boolean := random() < 0.35; f jsonb; p jsonb; fam jsonb;
+DECLARE female boolean := random() < 0.35; f jsonb; p jsonb; fam jsonb; k int;
 BEGIN
-  f := pg_temp.seed_pool(CASE WHEN female THEN 'female' ELSE 'male' END); p := pg_temp.seed_pool('male'); fam := pg_temp.seed_pool('family');
+  f := pg_temp.seed_pool(CASE WHEN female THEN 'female' ELSE 'male' END); fam := pg_temp.seed_pool('family');
+  -- A father's name is never the person's own first name («محمد محمد …» reads as a mistake).
+  p := pg_temp.seed_pool('male');
+  FOR k IN 1..60 LOOP EXIT WHEN (p->>'ar') <> (f->>'ar'); p := pg_temp.seed_pool('male'); END LOOP;
   RETURN jsonb_build_object('name_ar', (f->>'ar') || ' ' || (p->>'ar') || ' ' || (fam->>'ar'), 'name_en', (f->>'en') || ' ' || (p->>'en') || ' ' || (fam->>'en'),
     'first_ar', f->>'ar', 'first_en', f->>'en', 'family_ar', fam->>'ar', 'family_en', fam->>'en', 'female', female, 'phone', pg_temp.seed_phone(i),
     'email', lower((f->>'en') || '.' || (fam->>'en')) || '.' || i || '.' || current_setting('seed.tag') || '@example.com');

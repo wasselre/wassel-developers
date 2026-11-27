@@ -127,7 +127,7 @@ export function email(local, index, tag) {
 export function person(r, index, tag, { female } = {}) {
   const isFemale = female ?? r.chance(0.35);
   const [firstAr, firstEn] = r.pick(isFemale ? FEMALE : MALE);
-  const [fatherAr, fatherEn] = r.pick(MALE);
+  const [fatherAr, fatherEn] = r.pick(MALE.filter(([ar]) => ar !== firstAr));
   const [familyAr, familyEn] = r.pick(FAMILY);
   return {
     name_ar: `${firstAr} ${fatherAr} ${familyAr}`,

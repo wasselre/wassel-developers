@@ -1,0 +1,273 @@
+// HQ development space database rules on PGlite with the full control chain. Operators are synthetic.
+import { PGlite } from '@electric-sql/pglite';
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+const MIGRATIONS = fileURLToPath(new URL('../supabase/migrations/', import.meta.url));
+const OWNER = '00000000-0000-4000-8000-000000000301';
+const PRODUCT = '00000000-0000-4000-8000-000000000302';
+const SUPPORT = '00000000-0000-4000-8000-000000000303';
+const OUTSIDER = '00000000-0000-4000-8000-000000000304';
+const db = new PGlite();
+
+async function as(user, aal, sql, params = []) {
+  await db.query(`SELECT set_config('test.auth_uid', $1, false), set_config('test.jwt', $2, false)`,
+    [user ?? '', user ? JSON.stringify({ sub: user, aal }) : '']);
+  await db.exec(`SET ROLE ${user ? 'authenticated' : 'service_role'}`);
+  try {
+    return (await db.query(sql, params)).rows;
+  } finally {
+    await db.exec('RESET ROLE');
+  }
+}
+const dev = async (user, op, args = {}, aal = 'aal2') => (await as(user, aal, 'SELECT public.hq_dev($1, $2::jsonb) AS r', [op, JSON.stringify(args)]))[0].r;
+const connector = async (token, op, args = {}) => (await as(null, null, 'SELECT public.hq_dev_connector($1, $2, $3::jsonb) AS r', [token, op, JSON.stringify(args)]))[0].r;
+const fails = (promise, pattern) => expect(promise).rejects.toThrow(pattern);
+const store = (name) => db.query(`INSERT INTO storage.objects(bucket_id, name) VALUES ('hq-dev', $1)`, [name]);
+const uuid = () => crypto.randomUUID();
+
+beforeAll(async () => {
+  await db.exec(`
+    CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+    CREATE SCHEMA storage;
+    CREATE TABLE storage.buckets(id text PRIMARY KEY,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
+    CREATE TABLE storage.objects(id uuid DEFAULT gen_random_uuid(),bucket_id text,name text);
+    ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+    GRANT USAGE ON SCHEMA storage TO authenticated,anon,service_role;
+    GRANT SELECT, INSERT, DELETE ON storage.objects TO authenticated;
+    GRANT ALL ON storage.objects TO service_role;
+    CREATE SCHEMA auth;
+    CREATE TABLE auth.users(id uuid PRIMARY KEY);
+    CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
+      $$ SELECT nullif(current_setting('test.auth_uid', true), '')::uuid $$;
+    CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS
+      $$ SELECT coalesce(nullif(current_setting('test.jwt', true), ''), '{}')::jsonb $$;
+    GRANT USAGE ON SCHEMA public, auth TO anon, authenticated, service_role;
+  `);
+  // The owner is an operator before the release, so the migration's seed reaches them.
+  const files = readdirSync(MIGRATIONS).filter((name) => name.endsWith('.sql')).sort();
+  for (const file of files) {
+    if (file.startsWith('20261127120000')) {
+      await db.exec(`
+        INSERT INTO auth.users VALUES ('${OWNER}'), ('${PRODUCT}'), ('${SUPPORT}'), ('${OUTSIDER}');
+        INSERT INTO public.fleet_operators(user_id, email) VALUES ('${OWNER}', 'owner@example.test'),
+          ('${PRODUCT}', 'product@example.test'), ('${SUPPORT}', 'support@example.test');
+        INSERT INTO public.fleet_operator_permissions(user_id, key) SELECT '${OWNER}', key FROM public.fleet_permission_catalog;
+        INSERT INTO public.fleet_operator_permissions(user_id, key) VALUES ('${SUPPORT}', 'hq.clients.view');
+      `);
+    }
+    await db.exec(readFileSync(`${MIGRATIONS}${file}`, 'utf8'));
+  }
+  // The product owner gets only the development space.
+  await db.exec(`INSERT INTO public.fleet_operator_permissions(user_id, key) VALUES ('${PRODUCT}', 'hq.dev.use')`);
+}, 120_000);
+
+afterAll(async () => { await db.close(); });
+
+describe('development space access', () => {
+  it('seeds the key to whoever answered support tickets, and no one else', async () => {
+    const rows = (await db.query(`SELECT user_id FROM public.fleet_operator_permissions WHERE key = 'hq.dev.use' ORDER BY user_id`)).rows;
+    expect(rows.map((r) => r.user_id)).toEqual([OWNER, PRODUCT]);
+  });
+
+  it('refuses anonymous callers, operators without the key and a missing second factor', async () => {
+    await db.exec('SET ROLE anon');
+    await fails(db.query(`SELECT public.hq_dev('workspaces.list', '{}')`), /permission denied/);
+    await db.exec('RESET ROLE');
+    await fails(dev(OUTSIDER, 'workspaces.list'), /permission_required/);
+    await fails(dev(SUPPORT, 'workspaces.list'), /permission_required/);
+    await fails(dev(PRODUCT, 'workspaces.list', {}, 'aal1'), /second_factor_required/);
+    await fails(as(PRODUCT, 'aal2', `SELECT control_private.hq_dev_run('${PRODUCT}', 'app', 'workspaces.list', '{}')`), /permission denied/);
+    // The product owner has no client, price or fleet powers.
+    await fails(as(PRODUCT, 'aal2', 'SELECT public.hq_clients()'), /permission_required/);
+    const list = await dev(PRODUCT, 'workspaces.list');
+    expect(list[0].key).toBe('property');
+  });
+
+  it('keeps the catalogue sync for the connector', async () => {
+    await fails(dev(OWNER, 'screens.sync', { items: [] }), /unknown_operation/);
+  });
+});
+
+describe('processes, steps, sources, screens and tickets', () => {
+  let processId; let childId; let stepA; let stepB; let personId; let interviewId; let ticketId;
+
+  it('builds a process with subprocesses and steps', async () => {
+    const p = await dev(PRODUCT, 'process.save', { workspace: 'property', title: 'Rent collection' });
+    processId = p.id;
+    expect(p.status).toBeNull();
+    const child = await dev(PRODUCT, 'process.save', { workspace: 'property', title: 'Late rent', parentId: processId });
+    childId = child.id;
+    await fails(dev(PRODUCT, 'process.save', { id: processId, parentId: childId }), /invalid_parentId/);
+    await fails(dev(PRODUCT, 'process.save', { workspace: 'nowhere', title: 'X y' }), /workspace_not_found/);
+    stepA = (await dev(PRODUCT, 'step.save', { processId, title: 'Send the invoice', roles: ['Accountant'], exceptions: ['Tenant pays in cash'] })).id;
+    const b = await dev(PRODUCT, 'step.save', { processId, title: 'Record the payment', after: stepA });
+    stepB = b.id;
+    await fails(dev(PRODUCT, 'step.save', { processId, title: 'Bad', roles: ['', 'x'] }), /invalid_roles/);
+    const got = await dev(PRODUCT, 'process.get', { id: processId });
+    expect(got.stepList).toHaveLength(2);
+    expect(got.edges).toEqual([expect.objectContaining({ from: stepA, to: stepB })]);
+    expect(got.children[0].title).toBe('Late rent');
+    expect(got.stepList[0].exceptions).toEqual(['Tenant pays in cash']);
+  });
+
+  it('refuses a stale save', async () => {
+    const p = await dev(PRODUCT, 'process.get', { id: processId });
+    await dev(PRODUCT, 'process.save', { id: processId, version: p.version, description: 'Monthly' });
+    await fails(dev(PRODUCT, 'process.save', { id: processId, version: p.version, description: 'Old' }), /version_conflict/);
+  });
+
+  it('records sources with consent, links them anywhere and confirms a process by a real operator', async () => {
+    personId = (await dev(PRODUCT, 'source.save', { kind: 'person', title: 'Operator at an office', details: { role: 'Manager', person_kind: 'operator' } })).id;
+    await fails(dev(PRODUCT, 'source.save', { kind: 'person', title: 'Bad details', details: { sites: [] } }), /invalid_details/);
+    await fails(dev(PRODUCT, 'source.save', { kind: 'link', title: 'No address' }), /invalid_url/);
+    const comp = await dev(PRODUCT, 'source.save', { kind: 'competitor', title: 'A competitor', details: { sites: [{ url: 'https://example.test', label: 'Site' }] },
+      links: [{ kind: 'workspace', id: 'property' }, { kind: 'workspace', id: 'sales' }, { kind: 'step', id: stepA }] });
+    expect(comp.links).toHaveLength(3);
+    const interview = await dev(PRODUCT, 'source.save', { kind: 'interview', title: 'Interview with the manager', details: { person_source: personId, held_on: '2026-11-26' } });
+    interviewId = interview.id;
+    await fails(dev(PRODUCT, 'source.save', { id: interviewId, consent: { status: 'given' } }), /consent_needs_how/);
+    await fails(dev(PRODUCT, 'process.save', { id: processId, confirmed: true }), /confirmation_needs_who/);
+    const confirmed = await dev(PRODUCT, 'process.save', { id: processId, confirmed: true, confirmedSource: personId, status: 'not_usable' });
+    expect(confirmed).toMatchObject({ confirmed: true, confirmedBy: 'product@example.test', status: 'not_usable' });
+    const sales = await dev(PRODUCT, 'sources.list', { workspace: 'sales' });
+    expect(sales.map((s) => s.id)).toEqual([comp.id]);
+    const byStep = await dev(PRODUCT, 'sources.list', { workspace: 'property' });
+    expect(byStep.map((s) => s.id)).toContain(comp.id);
+  });
+
+  it('keeps recordings only with consent, from the bucket, of the right type', async () => {
+    const path = `up/${uuid()}/meeting.m4a`;
+    await store(path);
+    await fails(dev(PRODUCT, 'files.register', { ownerKind: 'source', ownerId: interviewId, role: 'recording', path, name: 'meeting.m4a', mime: 'audio/mp4', size: 1000 }), /recording_needs_consent/);
+    await dev(PRODUCT, 'source.save', { id: interviewId, consent: { status: 'given', how: 'verbal', on: '2026-11-26' } });
+    await fails(dev(PRODUCT, 'files.register', { ownerKind: 'source', ownerId: interviewId, role: 'recording', path: `up/${uuid()}/x.m4a`, name: 'x', mime: 'audio/mp4', size: 1 }), /file_not_stored/);
+    await fails(dev(PRODUCT, 'files.register', { ownerKind: 'source', ownerId: interviewId, role: 'recording', path, name: 'x', mime: 'application/pdf', size: 1 }), /invalid_mime/);
+    const file = await dev(PRODUCT, 'files.register', { ownerKind: 'source', ownerId: interviewId, role: 'recording', path, name: 'meeting.m4a', mime: 'audio/mp4', size: 1000 });
+    await fails(dev(PRODUCT, 'source.save', { id: interviewId, consent: { status: 'refused' } }), /recording_needs_consent/);
+    const begun = await dev(PRODUCT, 'transcript.begin', { sourceId: interviewId, fileId: file.id });
+    expect(begun.path).toBe(path);
+    await fails(dev(PRODUCT, 'transcript.begin', { sourceId: interviewId, fileId: file.id }), /transcript_pending/);
+    await db.query(`SELECT control_private.hq_dev_transcript_result($1, 'job-1', NULL, NULL)`, [interviewId]);
+    await db.query(`SELECT control_private.hq_dev_transcript_result($1, 'job-1', 'Hello', NULL)`, [interviewId]);
+    const s = await dev(PRODUCT, 'source.get', { id: interviewId });
+    expect(s).toMatchObject({ transcriptStatus: 'done', transcript: 'Hello' });
+  });
+
+  it('lets the browser read only stored files and upload only under up/', async () => {
+    const rows = await as(PRODUCT, 'aal2', `SELECT name FROM storage.objects WHERE bucket_id = 'hq-dev'`);
+    expect(rows.length).toBe(1);
+    await as(PRODUCT, 'aal2', `INSERT INTO storage.objects(bucket_id, name) VALUES ('hq-dev', 'up/${uuid()}/a.png')`);
+    await fails(as(PRODUCT, 'aal2', `INSERT INTO storage.objects(bucket_id, name) VALUES ('hq-dev', 'capture/${uuid()}/a.png')`), /row-level security/);
+    await fails(as(SUPPORT, 'aal2', `INSERT INTO storage.objects(bucket_id, name) VALUES ('hq-dev', 'up/${uuid()}/a.png')`), /row-level security/);
+    expect(await as(SUPPORT, 'aal2', `SELECT name FROM storage.objects WHERE bucket_id = 'hq-dev'`)).toHaveLength(0);
+  });
+
+  it('syncs the screens catalogue, links steps to screens and lists unlinked screens', async () => {
+    const token = (await as(OWNER, 'aal2', `SELECT public.hq_dev_token_create('Capture', 30) AS r`))[0].r.token;
+    expect(token).toMatch(/^hqd_[0-9a-f]{64}$/);
+    const synced = await connector(token, 'screens.sync', { items: [
+      { key: 'property_management', kind: 'page', workspace: 'property', route: '/property-management', labelEn: 'Property', labelAr: 'الأملاك' },
+      { key: 'pm_agreements', kind: 'tab', workspace: 'property', route: '/property-management/agreements', labelEn: 'Agreements', labelAr: 'العقود' },
+      { key: 'old_page', kind: 'page', workspace: 'unknown_kind', labelEn: 'Old', labelAr: 'قديم' },
+    ] });
+    expect(synced.synced).toBe(3);
+    await dev(PRODUCT, 'screen.view_save', { pageKey: 'pm_agreements', name: 'renew-dialog', labelEn: 'Renew', labelAr: 'تجديد', viewKind: 'dialog' });
+    await dev(PRODUCT, 'step.screens', { stepId: stepA, add: ['pm_agreements', 'pm_agreements/renew-dialog'] });
+    await fails(dev(PRODUCT, 'step.screens', { stepId: stepA, add: ['missing'] }), /screen_not_found/);
+    const unlinked = await dev(PRODUCT, 'screens.list', { unlinkedOnly: true });
+    expect(unlinked.map((s) => s.key).sort()).toEqual(['old_page', 'property_management']);
+    expect(unlinked.find((s) => s.key === 'old_page').workspace).toBe('general');
+    // A later catalogue without old_page retires it; its view follows its page.
+    const again = await connector(token, 'screens.sync', { items: [
+      { key: 'property_management', kind: 'page', workspace: 'property', labelEn: 'Property', labelAr: 'الأملاك' },
+      { key: 'pm_agreements', kind: 'tab', workspace: 'property', labelEn: 'Agreements', labelAr: 'العقود' },
+    ] });
+    expect(again.retired).toBe(1);
+    const all = await dev(PRODUCT, 'screens.list', { workspace: 'property' });
+    expect(all.find((s) => s.key === 'pm_agreements').route).toBe('/property-management/agreements');
+    // A picture: captured by the connector, uploaded by a person; the newer one replaces the older.
+    const capPath = `capture/${uuid()}/pm_agreements.png`;
+    await store(capPath);
+    const cap = await connector(token, 'files.register', { ownerKind: 'screen', ownerId: 'pm_agreements', role: 'picture', path: capPath, name: 'pm_agreements.png', mime: 'image/png', size: 10 });
+    const pic = await connector(token, 'screen.picture', { key: 'pm_agreements', fileId: cap.id, release: 'abc123' });
+    expect(pic).toMatchObject({ pictureOrigin: 'capture', pictureRelease: 'abc123' });
+    await fails(dev(PRODUCT, 'files.register', { ownerKind: 'screen', ownerId: 'pm_agreements', role: 'picture', path: capPath, name: 'x', mime: 'image/png', size: 1 }), /invalid_path/);
+    const upPath = `up/${uuid()}/dialog.png`;
+    await store(upPath);
+    const up = await dev(PRODUCT, 'files.register', { ownerKind: 'screen', ownerId: 'pm_agreements', role: 'picture', path: upPath, name: 'dialog.png', mime: 'image/png', size: 10 });
+    const replaced = await dev(PRODUCT, 'screen.picture', { key: 'pm_agreements', fileId: up.id });
+    expect(replaced.replaced).toEqual([capPath]);
+    const got = await dev(PRODUCT, 'process.get', { id: processId });
+    expect(got.stepList[0].screens.map((s) => s.key)).toEqual(['pm_agreements', 'pm_agreements/renew-dialog']);
+    expect(got.stepList[0].screens[0].picture.path).toBe(upPath);
+  });
+
+  it('opens a ticket on any selection, orders, assigns and comments on it', async () => {
+    const t = await dev(PRODUCT, 'ticket.save', { workspace: 'property', title: 'Cash payments', problem: 'No way to record cash.',
+      checkText: 'Record a cash payment', targets: [{ kind: 'step', id: stepA }, { kind: 'step', id: stepB }] });
+    ticketId = t.id;
+    expect(t.targets).toHaveLength(2);
+    const t2 = await dev(PRODUCT, 'ticket.save', { workspace: 'property', title: 'Two processes', problem: 'Both.',
+      targets: [{ kind: 'process', id: processId }, { kind: 'process', id: childId }] });
+    await fails(dev(PRODUCT, 'ticket.save', { workspace: 'sales', title: 'Wrong place', problem: 'x', targets: [{ kind: 'step', id: stepA }] }), /invalid_targets/);
+    await fails(dev(PRODUCT, 'ticket.save', { id: ticketId, assignee: SUPPORT }), /invalid_assignee/);
+    await dev(PRODUCT, 'ticket.save', { id: ticketId, assignee: OWNER, status: 'building' });
+    const ordered = await dev(PRODUCT, 'tickets.reorder', { workspace: 'property', ids: [t2.id] });
+    expect(ordered.map((x) => x.id)).toEqual([t2.id, ticketId]);
+    const commented = await dev(PRODUCT, 'ticket.comment', { ticketId, body: 'Which receipt?' });
+    expect(commented.commentList[0]).toMatchObject({ body: 'Which receipt?', authorEmail: 'product@example.test', via: 'app' });
+    const mockPath = `up/${uuid()}/mockup.html`;
+    await store(mockPath);
+    const mock = await dev(PRODUCT, 'files.register', { ownerKind: 'ticket', ownerId: ticketId, role: 'mockup', path: mockPath, name: 'mockup.html', mime: 'text/html', size: 50 });
+    const withMock = await dev(PRODUCT, 'ticket.save', { id: ticketId, mockupFile: mock.id });
+    expect(withMock.mockup.id).toBe(mock.id);
+    const process = await dev(PRODUCT, 'process.get', { id: processId });
+    expect(process.ticketList.map((x) => x.id).sort()).toEqual([ticketId, t2.id].sort());
+    const done = await dev(PRODUCT, 'ticket.save', { id: ticketId, status: 'done' });
+    expect(done.closedAt).not.toBeNull();
+    expect((await dev(PRODUCT, 'tickets.list', { workspace: 'property' })).map((x) => x.id)).toEqual([t2.id]);
+  });
+
+  it('removes a step from tickets and sources when it is deleted', async () => {
+    await dev(PRODUCT, 'step.delete', { id: stepB });
+    const t = await dev(PRODUCT, 'ticket.get', { id: ticketId });
+    expect(t.targets.map((x) => x.id)).toEqual([stepA]);
+    await dev(PRODUCT, 'process.delete', { id: processId });
+    expect((await dev(PRODUCT, 'ticket.get', { id: ticketId })).targets).toEqual([]);
+    expect(await dev(PRODUCT, 'processes.list', { workspace: 'property' })).toEqual([]);
+  });
+
+  it('audits writes with who and how', async () => {
+    const rows = (await db.query(`SELECT actor, detail FROM public.fleet_audit WHERE action = 'hq_dev_ticket_comment'`)).rows;
+    expect(rows[0]).toMatchObject({ actor: PRODUCT, detail: expect.objectContaining({ via: 'app' }) });
+    const sync = (await db.query(`SELECT actor, detail FROM public.fleet_audit WHERE action = 'hq_dev_screens_sync'`)).rows;
+    expect(sync[0]).toMatchObject({ actor: OWNER, detail: expect.objectContaining({ via: 'connector' }) });
+  });
+});
+
+describe('connector tokens', () => {
+  it('works only with a live token of an operator who still holds the key', async () => {
+    const made = (await as(PRODUCT, 'aal2', `SELECT public.hq_dev_token_create('Claude', 90) AS r`))[0].r;
+    expect((await connector(made.token, 'whoami')).operator).toBe('product@example.test');
+    expect(await connector(made.token, 'workspaces.list')).toHaveLength(12);
+    const stored = (await db.query(`SELECT token_hash FROM public.hq_dev_tokens WHERE id = $1`, [made.id])).rows[0].token_hash;
+    expect(stored).toBe(createHash('sha256').update(made.token).digest('hex'));
+    await fails(connector('hqd_' + '0'.repeat(64), 'workspaces.list'), /invalid_token/);
+    await fails(as(PRODUCT, 'aal2', `SELECT public.hq_dev_connector('${made.token}', 'workspaces.list', '{}')`), /permission denied/);
+    await fails(as(PRODUCT, 'aal1', `SELECT public.hq_dev_token_create('Claude', 90)`), /second_factor_required/);
+    const listed = (await as(PRODUCT, 'aal2', 'SELECT public.hq_dev_tokens_list() AS r'))[0].r;
+    expect(listed[0]).not.toHaveProperty('token');
+    // Someone else's token cannot be revoked; the owner's own can.
+    await fails(as(OWNER, 'aal2', `SELECT public.hq_dev_token_revoke('${made.id}')`), /token_not_found/);
+    await as(PRODUCT, 'aal2', `SELECT public.hq_dev_token_revoke('${made.id}')`);
+    await fails(connector(made.token, 'workspaces.list'), /invalid_token/);
+    // Losing the key closes every token.
+    const second = (await as(PRODUCT, 'aal2', `SELECT public.hq_dev_token_create('Claude 2', 90) AS r`))[0].r;
+    await db.query(`DELETE FROM public.fleet_operator_permissions WHERE user_id = $1 AND key = 'hq.dev.use'`, [PRODUCT]);
+    await fails(connector(second.token, 'workspaces.list'), /invalid_token/);
+    await db.query(`INSERT INTO public.fleet_operator_permissions(user_id, key) VALUES ($1, 'hq.dev.use')`, [PRODUCT]);
+  });
+});

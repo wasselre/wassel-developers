@@ -26,8 +26,8 @@ import {
  * - Exports: Finance records an export only with the file the browser builds from it and uploads; this
  *   seed makes no new file.
  * - Bank details, payment requests and payments: a payment needs the payee's verified bank account.
- *   The owner allowed only the placeholder IBAN SA0000000000000000000000 (check digits 00, never a real
- *   account), and app_party_bank_save refuses it (iban_valid checks the mod-97 checksum). A
+ *   The owner allowed only the all-zero placeholder IBAN documented in docs/test-seed.md (check digits
+ *   00, never a real account), and app_party_bank_save refuses it (iban_valid checks the mod-97 checksum). A
  *   checksum-valid IBAN is never used, so app_party_bank stays empty and Finance → Payments stays empty.
  *
  * Kept after remove (counted under kept_*): payees (their append-only party log) and Finance's own

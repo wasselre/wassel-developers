@@ -54,7 +54,7 @@ const counts = (ctx) => ({ projects: Math.min(12, ctx.n(12)), payees: Math.min(1
 /** This run's parties as a query: payees (Finance) and suppliers (Procurement), found through the marker. */
 function partiesSql(tag, which) {
   const keys = which.map((w) => `${tag}-${w}-`);
-  return `SELECT p.id FROM public.app_parties p WHERE p.status = 'active' AND strpos(coalesce(p.email, ''), ${text(tag)}) > 0
+  return `SELECT p.id FROM public.app_parties p WHERE p.status = 'active' AND strpos(coalesce(p.email, ''), ${text(`${tag}@example.com`)}) > 0
     AND (${keys.map((k) => `left(coalesce(p.request_key, ''), ${k.length}) = ${text(k)}`).join(' OR ')}) ORDER BY p.created_at, p.id`;
 }
 
@@ -307,17 +307,17 @@ $fin_bills$;`;
  * bills again in Finance's kept history by their run-numbered bill numbers once they are removed.
  */
 function finWith(ctx) {
-  const t = text(ctx.tag);
+  const t = text(ctx.tag); const tNote = text(`${ctx.tag})`); const tMail = text(`${ctx.tag}@example.com`);
   const payee = `${ctx.tag}-payee-`;
   const bill = `${ctx.tag}-bill-`;
   const inv = `INV-${ctx.run.toUpperCase()}-`;
   const code = `${ctx.run.toUpperCase()}-`;
   return `${procWith(ctx.tag)},
-  f_payee AS (SELECT id FROM public.app_parties WHERE left(coalesce(request_key, ''), ${payee.length}) = ${text(payee)} AND strpos(coalesce(email, ''), ${t}) > 0),
-  f_code AS (SELECT id FROM public.app_fin_cost_codes WHERE strpos(coalesce(name_en, ''), ${t}) > 0),
-  f_bver AS (SELECT id, budget_id FROM public.app_fin_budget_versions WHERE strpos(coalesce(note, ''), ${t}) > 0),
+  f_payee AS (SELECT id FROM public.app_parties WHERE left(coalesce(request_key, ''), ${payee.length}) = ${text(payee)} AND strpos(coalesce(email, ''), ${tMail}) > 0),
+  f_code AS (SELECT id FROM public.app_fin_cost_codes WHERE strpos(coalesce(name_en, ''), ${tNote}) > 0),
+  f_bver AS (SELECT id, budget_id FROM public.app_fin_budget_versions WHERE strpos(coalesce(note, ''), ${tNote}) > 0),
   f_bill AS (SELECT id FROM public.app_fin_bills WHERE left(coalesce(request_key, ''), ${bill.length}) = ${text(bill)}
-    UNION SELECT bill_id FROM public.app_fin_bill_versions WHERE strpos(coalesce(note, ''), ${t}) > 0),
+    UNION SELECT bill_id FROM public.app_fin_bill_versions WHERE strpos(coalesce(note, ''), ${tNote}) > 0),
   f_hold AS (SELECT id FROM public.app_fin_holds WHERE bill_id IN (SELECT id FROM f_bill)),
   f_reg AS (SELECT entity_id AS id FROM public.app_fin_log WHERE entity = 'bill' AND action = 'registered'
     AND left(coalesce(details->>'bill_number', ''), ${inv.length}) = ${text(inv)} UNION SELECT id FROM f_bill),
@@ -358,11 +358,11 @@ SELECT jsonb_build_object(
  * is not this run's is never touched. Payees and Finance's append-only history stay.
  */
 function finRemove(tag) {
-  const t = text(tag);
+  const t = text(tag); const tNote = text(`${tag})`); const tMail = text(`${tag}@example.com`);
   const bill = `${tag}-bill-`;
   return `DROP TABLE IF EXISTS pg_temp.finance_rm_bill, pg_temp.finance_rm_bud;
 CREATE TEMP TABLE finance_rm_bill ON COMMIT DROP AS SELECT id FROM public.app_fin_bills WHERE left(coalesce(request_key, ''), ${bill.length}) = ${text(bill)}
-  UNION SELECT bill_id FROM public.app_fin_bill_versions WHERE strpos(coalesce(note, ''), ${t}) > 0;
+  UNION SELECT bill_id FROM public.app_fin_bill_versions WHERE strpos(coalesce(note, ''), ${tNote}) > 0;
 DELETE FROM public.app_fin_postings WHERE bill_id IN (SELECT id FROM finance_rm_bill);
 DELETE FROM public.app_fin_files WHERE entity = 'bill' AND entity_id IN (SELECT id FROM finance_rm_bill);
 DELETE FROM public.app_fin_approvals WHERE bill_id IN (SELECT id FROM finance_rm_bill);

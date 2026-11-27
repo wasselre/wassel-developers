@@ -20,7 +20,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { readRegistry, testCompanySelection } from './lib/registry.mjs';
-import { runSql } from './lib/supabase.mjs';
+import { api } from './lib/supabase.mjs';
 import * as fake from './seed-test/fake.mjs';
 import { part, guard, actAs, prelude } from './seed-test/sql.mjs';
 import { MODULES } from './seed-test/modules.mjs';
@@ -132,7 +132,13 @@ ROLLBACK;
 `;
 }
 
-export async function main(argv = process.argv.slice(2), { log = console.log, run = runSql, registry } = {}) {
+/**
+ * Sends one part once. Unlike runSql, it never resends after a gateway error: such an error can
+ * arrive after the part committed, and a seed part has no ledger guard against running twice.
+ */
+export const runOnce = (ref, query) => api(`/projects/${ref}/database/query`, { method: 'POST', body: { query } });
+
+export async function main(argv = process.argv.slice(2), { log = console.log, run = runOnce, registry } = {}) {
   const opts = parseArgs(argv);
   if (opts.command === 'plan') {
     for (const module of selectModules(opts.only)) {
@@ -155,7 +161,17 @@ export async function main(argv = process.argv.slice(2), { log = console.log, ru
     throw new Error('Sending to the TEST company needs FLEET_ALLOW_PROVIDER_WRITES=1.');
   }
   for (const { name, sql } of statements) {
-    const rows = await run(test.ref, sql);
+    let rows;
+    try {
+      rows = await run(test.ref, sql);
+    } catch (error) {
+      // A dry-run part reports success by raising 'seed-test DRY RUN OK …' after rolling back.
+      if (opts.dryRun && String(error?.message ?? '').includes('seed-test DRY RUN OK')) {
+        log(`${name}: ${String(error.message).slice(String(error.message).indexOf('seed-test DRY RUN OK'))}`);
+        continue;
+      }
+      throw error;
+    }
     log(`${name}: ${JSON.stringify(Array.isArray(rows) ? rows.at(-1) ?? rows : rows)}`);
   }
 }

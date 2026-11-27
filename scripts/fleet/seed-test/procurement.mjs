@@ -154,20 +154,20 @@ SET LOCAL ROLE authenticated;`;
  * the company's sample projects; review fixtures ("delete me", "TEST ONLY") are left alone.
  */
 export function projectsSql(tag, limit) {
-  const t = text(tag);
+  const t = text(tag); const tNote = text(`${tag})`); const tMail = text(`${tag}@example.com`);
   return `SELECT r.id, coalesce(nullif(btrim(r.data->>'project_name'), ''), 'Project') AS name
   FROM public.records r JOIN public.models m ON m.id = r.model_id
- WHERE m.name = 'all_projects' AND (strpos(r.data::text, ${t}) > 0 OR coalesce(r.data->>'project_name', '') !~* '(delete me|test only|review)')
- ORDER BY (strpos(r.data::text, ${t}) > 0) DESC, r.created_at, r.id
+ WHERE m.name = 'all_projects' AND (strpos(r.data::text, ${tNote}) > 0 OR coalesce(r.data->>'project_name', '') !~* '(delete me|test only|review)')
+ ORDER BY (strpos(r.data::text, ${tNote}) > 0) DESC, r.created_at, r.id
  LIMIT ${Number(limit)}`;
 }
 
 /** Projects whose budget is this run's own (every version carries the marker), or that have none. */
 export function freeProjectsSql(tag, limit) {
-  const t = text(tag);
+  const t = text(tag); const tNote = text(`${tag})`); const tMail = text(`${tag}@example.com`);
   return `SELECT y.id, y.name FROM (${projectsSql(tag, 1000)}) y
  WHERE NOT EXISTS (SELECT 1 FROM public.app_fin_budgets b JOIN public.app_fin_budget_versions v ON v.budget_id = b.id
-                    WHERE b.project_id = y.id AND strpos(coalesce(v.note, ''), ${t}) = 0)
+                    WHERE b.project_id = y.id AND strpos(coalesce(v.note, ''), ${tNote}) = 0)
  LIMIT ${Number(limit)}`;
 }
 
@@ -209,12 +209,12 @@ $seed_codes$;`;
  * quotes pin), k_hand (handoffs, through the suppliers their payloads name).
  */
 export function procWith(tag) {
-  const t = text(tag);
+  const t = text(tag); const tNote = text(`${tag})`); const tMail = text(`${tag}@example.com`);
   const sup = `${tag}-sup-`;
-  return `p_sup AS (SELECT id FROM public.app_parties WHERE left(coalesce(request_key, ''), ${sup.length}) = ${text(sup)} AND strpos(coalesce(email, ''), ${t}) > 0),
-  p_req AS (SELECT id FROM public.app_proc_requests WHERE strpos(coalesce(notes, ''), ${t}) > 0),
+  return `p_sup AS (SELECT id FROM public.app_parties WHERE left(coalesce(request_key, ''), ${sup.length}) = ${text(sup)} AND strpos(coalesce(email, ''), ${tMail}) > 0),
+  p_req AS (SELECT id FROM public.app_proc_requests WHERE strpos(coalesce(notes, ''), ${tNote}) > 0),
   p_pkg AS (SELECT DISTINCT package_id AS id FROM public.app_proc_package_requests WHERE request_id IN (SELECT id FROM p_req)
-    UNION SELECT package_id FROM public.app_proc_package_scopes WHERE strpos(coalesce(note, ''), ${t}) > 0),
+    UNION SELECT package_id FROM public.app_proc_package_scopes WHERE strpos(coalesce(note, ''), ${tNote}) > 0),
   p_quote AS (SELECT id FROM public.app_proc_quotes WHERE package_id IN (SELECT id FROM p_pkg)),
   p_award AS (SELECT id FROM public.app_proc_awards WHERE package_id IN (SELECT id FROM p_pkg)),
   p_ord AS (SELECT id FROM public.app_proc_orders WHERE package_id IN (SELECT id FROM p_pkg)),
@@ -390,7 +390,7 @@ $proc_requests$;`;
 }
 
 function packagesPart(ctx, cap) {
-  const t = text(ctx.tag);
+  const t = text(ctx.tag); const tNote = text(`${ctx.tag})`); const tMail = text(`${ctx.tag}@example.com`);
   const sup = `${ctx.tag}-sup-`;
   return `${helperSql('procurement')}
 DO $proc_packages$
@@ -408,7 +408,7 @@ DECLARE
   v_nq integer; v_j integer; v_single integer; roll float8; v_trade jsonb; v_title text; v_en boolean;
 BEGIN
   v_sups := ARRAY(SELECT (x->>'id')::uuid FROM pg_temp.procurement_read($q$SELECT p.id FROM public.app_parties p
-    WHERE left(coalesce(p.request_key, ''), ${sup.length}) = ${text(sup)} AND strpos(coalesce(p.notes, ''), ${t}) > 0
+    WHERE left(coalesce(p.request_key, ''), ${sup.length}) = ${text(sup)} AND strpos(coalesce(p.notes, ''), ${tNote}) > 0
       AND p.status = 'active' AND coalesce(p.trade->>'status', 'provisional') <> 'suspended' ORDER BY p.created_at, p.id$q$) x);
   IF cardinality(v_sups) = 0 THEN
     v_sups := ARRAY(SELECT (x->>'id')::uuid FROM pg_temp.procurement_read($q$SELECT p.id FROM public.app_parties p
@@ -420,7 +420,7 @@ BEGIN
   FOR g IN SELECT x FROM pg_temp.procurement_read($q$
       WITH free AS (
         SELECT r.id, r.project_id, r.cost_code, r.number FROM public.app_proc_requests r
-         WHERE strpos(coalesce(r.notes, ''), ${t}) > 0 AND r.status = 'approved' AND r.cost_code IS NOT NULL
+         WHERE strpos(coalesce(r.notes, ''), ${tNote}) > 0 AND r.status = 'approved' AND r.cost_code IS NOT NULL
            AND NOT EXISTS (SELECT 1 FROM public.app_proc_package_requests pr WHERE pr.request_id = r.id)),
       numbered AS (SELECT f.*, row_number() OVER (PARTITION BY f.project_id, f.cost_code ORDER BY f.number) AS rn FROM free f)
       SELECT n.project_id, n.cost_code, max(coalesce(p.data->>'project_name', '')) AS project_name, jsonb_agg(n.id ORDER BY n.number) AS ids
@@ -581,9 +581,9 @@ $proc_packages$;`;
 
 /** This run's orders (through its packages), as SQL for the read helper. */
 function ordersOf(tag) {
-  const t = text(tag);
+  const t = text(tag); const tNote = text(`${tag})`); const tMail = text(`${tag}@example.com`);
   return `public.app_proc_orders o WHERE o.package_id IN (SELECT pr.package_id FROM public.app_proc_package_requests pr
-    JOIN public.app_proc_requests r ON r.id = pr.request_id WHERE strpos(coalesce(r.notes, ''), ${t}) > 0)`;
+    JOIN public.app_proc_requests r ON r.id = pr.request_id WHERE strpos(coalesce(r.notes, ''), ${tNote}) > 0)`;
 }
 
 const handoffOf = (type) => `(SELECT (x->>'id')::uuid FROM pg_temp.procurement_read(format($q$SELECT id FROM public.app_handoffs
@@ -793,8 +793,8 @@ SELECT jsonb_build_object(
   'handoff_files', ${n('public.app_handoff_files WHERE handoff_id IN (SELECT id FROM k_hand)')},
   'finance_reservations', ${n('public.app_fin_reservations WHERE handoff_id IN (SELECT id FROM k_hand)')},
   'finance_commitments', ${n('public.app_fin_commitments WHERE handoff_id IN (SELECT id FROM k_hand)')},
-  'finance_budget_versions', ${n(`public.app_fin_budget_versions WHERE strpos(coalesce(note, ''), ${text(tag)}) > 0`)},
-  'finance_cost_codes', ${n(`public.app_fin_cost_codes WHERE strpos(coalesce(name_en, ''), ${text(tag)}) > 0`)},
+  'finance_budget_versions', ${n(`public.app_fin_budget_versions WHERE strpos(coalesce(note, ''), ${text(`${tag})`)}) > 0`)},
+  'finance_cost_codes', ${n(`public.app_fin_cost_codes WHERE strpos(coalesce(name_en, ''), ${text(`${tag})`)}) > 0`)},
   'kept_suppliers', ${n('p_sup')},
   'kept_supplier_log', ${n('public.app_party_log WHERE party_id IN (SELECT id FROM p_sup)')},
   'kept_requests', ${n('k_req')},
@@ -816,12 +816,12 @@ SELECT jsonb_build_object(
  * run's handoffs go too unless a bill still uses them (Finance's remove takes the bills first).
  */
 export function procRemove(tag) {
-  const t = text(tag);
+  const t = text(tag); const tNote = text(`${tag})`); const tMail = text(`${tag}@example.com`);
   const tables = ['req', 'pkg', 'kpkg', 'kreq', 'quote', 'award', 'ord', 'var', 'rcpt', 'hand', 'ids', 'bud'];
   return `DROP TABLE IF EXISTS ${tables.map((x) => `pg_temp.procurement_rm_${x}`).join(', ')};
-CREATE TEMP TABLE procurement_rm_req ON COMMIT DROP AS SELECT id FROM public.app_proc_requests WHERE strpos(coalesce(notes, ''), ${t}) > 0;
+CREATE TEMP TABLE procurement_rm_req ON COMMIT DROP AS SELECT id FROM public.app_proc_requests WHERE strpos(coalesce(notes, ''), ${tNote}) > 0;
 CREATE TEMP TABLE procurement_rm_pkg ON COMMIT DROP AS SELECT package_id AS id FROM public.app_proc_package_requests WHERE request_id IN (SELECT id FROM procurement_rm_req)
-  UNION SELECT package_id FROM public.app_proc_package_scopes WHERE strpos(coalesce(note, ''), ${t}) > 0;
+  UNION SELECT package_id FROM public.app_proc_package_scopes WHERE strpos(coalesce(note, ''), ${tNote}) > 0;
 CREATE TEMP TABLE procurement_rm_quote ON COMMIT DROP AS SELECT id FROM public.app_proc_quotes WHERE package_id IN (SELECT id FROM procurement_rm_pkg);
 CREATE TEMP TABLE procurement_rm_kpkg ON COMMIT DROP AS SELECT DISTINCT package_id AS id FROM public.app_proc_quotes WHERE id IN (SELECT id FROM procurement_rm_quote);
 CREATE TEMP TABLE procurement_rm_kreq ON COMMIT DROP AS SELECT DISTINCT rl.request_id AS id FROM public.app_proc_request_lines rl
@@ -866,13 +866,13 @@ ${financeSetupRemove(tag, 'procurement')}`;
  * people's versions; a budget goes once it has no version left; a cost code once nothing refers to it.
  */
 export function financeSetupRemove(tag, prefix) {
-  const t = text(tag);
-  return `CREATE TEMP TABLE IF NOT EXISTS ${prefix}_rm_bud ON COMMIT DROP AS SELECT DISTINCT budget_id AS id FROM public.app_fin_budget_versions WHERE strpos(coalesce(note, ''), ${t}) > 0;
-DELETE FROM public.app_fin_budget_versions v WHERE strpos(coalesce(v.note, ''), ${t}) > 0
+  const t = text(tag); const tNote = text(`${tag})`); const tMail = text(`${tag}@example.com`);
+  return `CREATE TEMP TABLE IF NOT EXISTS ${prefix}_rm_bud ON COMMIT DROP AS SELECT DISTINCT budget_id AS id FROM public.app_fin_budget_versions WHERE strpos(coalesce(note, ''), ${tNote}) > 0;
+DELETE FROM public.app_fin_budget_versions v WHERE strpos(coalesce(v.note, ''), ${tNote}) > 0
   AND NOT EXISTS (SELECT 1 FROM public.app_fin_budgets b WHERE b.approved_version_id = v.id
-    AND EXISTS (SELECT 1 FROM public.app_fin_budget_versions o WHERE o.budget_id = b.id AND strpos(coalesce(o.note, ''), ${t}) = 0));
+    AND EXISTS (SELECT 1 FROM public.app_fin_budget_versions o WHERE o.budget_id = b.id AND strpos(coalesce(o.note, ''), ${tNote}) = 0));
 DELETE FROM public.app_fin_budgets b WHERE b.id IN (SELECT id FROM ${prefix}_rm_bud) AND NOT EXISTS (SELECT 1 FROM public.app_fin_budget_versions v WHERE v.budget_id = b.id);
-DELETE FROM public.app_fin_cost_codes c WHERE strpos(coalesce(c.name_en, ''), ${t}) > 0
+DELETE FROM public.app_fin_cost_codes c WHERE strpos(coalesce(c.name_en, ''), ${tNote}) > 0
   AND NOT EXISTS (SELECT 1 FROM public.app_fin_budget_lines l WHERE l.cost_code_id = c.id) AND NOT EXISTS (SELECT 1 FROM public.app_fin_reservations r WHERE r.cost_code_id = c.id)
   AND NOT EXISTS (SELECT 1 FROM public.app_fin_commitments x WHERE x.cost_code_id = c.id) AND NOT EXISTS (SELECT 1 FROM public.app_fin_bills b WHERE b.cost_code_id = c.id);`;
 }

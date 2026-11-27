@@ -189,7 +189,7 @@ function runHistory(tag, rr, c, keep) {
  * the existing TEST files a signed form or payment evidence may link to.
  */
 function pools(tag, deals = false) {
-  const tagged = text(`%${tag}%`);
+  const tagged = text(`%${tag})%`); // inventory markers end in «<tag>)»; a bare tag would also match longer run ids
   const projects = `RESET ROLE;
 CREATE TEMP TABLE IF NOT EXISTS sales_projects (id uuid, name text) ON COMMIT DROP;
 TRUNCATE sales_projects;
@@ -241,7 +241,7 @@ BEGIN
    WHERE n_tup_ins > 0 AND (relname ~ '(outbox|deliver|webhook|_jobs$|transcription|capture_queue|suggestion|http_request|translation_units)');
   IF bad IS NOT NULL THEN RAISE EXCEPTION 'seed-test sales: outbound or AI queue rows were written: %', bad; END IF;
   SELECT count(*) INTO foreign_rows FROM public.records r
-   WHERE (r.updated_at = now() OR r.created_at = now()) AND r.data::text NOT LIKE ${text(`%${tag}%`)}
+   WHERE (r.updated_at = now() OR r.created_at = now()) AND r.data::text !~ ${text(`${tag}[-):@.]`)}
      AND r.id NOT IN (SELECT id FROM pg_temp.sales_run())
      AND r.id::text NOT IN (SELECT t.unit FROM pg_temp.sales_tx() t WHERE t.unit IS NOT NULL)
      AND r.id::text NOT IN (SELECT coalesce(u.data->'project_id'->>0, u.data->>'project_id', '') FROM public.records u
@@ -621,7 +621,7 @@ SELECT jsonb_build_object(
     + (SELECT count(*) FROM public.app_next_action_events e WHERE e.client_id IN (SELECT id FROM kc))
     + (SELECT count(*) FROM public.app_sales_sequence_runs s WHERE s.client_id IN (SELECT id FROM kc))
     + (SELECT count(*) FROM public.app_client_summary_queue q WHERE q.client_id IN (SELECT id FROM kc)),
-  'kept_existing_units', (SELECT count(DISTINCT u.id) FROM public.records u WHERE u.id::text IN (SELECT unit FROM tx) AND u.data::text NOT LIKE ${text(`%${tag}%`)}),
+  'kept_existing_units', (SELECT count(DISTINCT u.id) FROM public.records u WHERE u.id::text IN (SELECT unit FROM tx) AND u.data::text !~ ${text(`${tag}[-):@.]`)}),
   'kept_reservation_signatures', (SELECT count(*) FROM public.app_reservation_signatures g WHERE g.transaction_id IN (SELECT id FROM tx)),
   'kept_commissions', (SELECT count(*) FROM public.app_commissions x WHERE x.reservation_id IN (SELECT id FROM tx)),
   'kept_instalment_schedules', (SELECT count(*) FROM public.app_instalment_schedules x WHERE x.reservation_id IN (SELECT id FROM tx)),

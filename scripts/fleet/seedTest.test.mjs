@@ -111,4 +111,28 @@ describe('statements', () => {
     }
     expect(sent).toEqual(['fakeref0']);
   });
+  it('never lets a shorter run id match the marker of a longer one', () => {
+    // seed-t1 must not find rows of seed-t1126: every literal marker must end in a delimiter.
+    for (const command of ['remove', 'count', 'emit']) {
+      const statements = buildStatements(parseArgs([command, '--run', 't1', '--out', 'x']), test);
+      for (const { name, sql } of statements) {
+        expect(sql.replace(/set_config\('seed\.tag', 'seed-t1', true\)/g, ''), `${command} ${name}`).not.toMatch(/'seed-t1'(?!\s*\|\|)/);
+        expect(sql, `${command} ${name}`).not.toMatch(/seed-t1%/);
+      }
+    }
+  });
+  it('keeps dry-running every part after a dry-run success report', async () => {
+    const sent = [];
+    const before = process.env.FLEET_ALLOW_PROVIDER_WRITES;
+    process.env.FLEET_ALLOW_PROVIDER_WRITES = '1';
+    try {
+      await main(['apply', '--run', 'a1', '--dry-run', '--only', 'hr', '--volume', 'light'], { log: () => {}, registry: TEST_REGISTRY,
+        run: async (ref, sql) => { sent.push(ref); throw new Error('POST …: 400 seed-test DRY RUN OK [hr]: {}'); } });
+    } finally {
+      if (before === undefined) delete process.env.FLEET_ALLOW_PROVIDER_WRITES; else process.env.FLEET_ALLOW_PROVIDER_WRITES = before;
+    }
+    expect(sent.length).toBeGreaterThan(1);
+    await expect(main(['apply', '--run', 'a1', '--dry-run', '--only', 'hr'], { log: () => {}, registry: TEST_REGISTRY,
+      run: async () => { throw new Error('POST …: 400 syntax error'); } })).rejects.toThrow(/syntax error|FLEET_ALLOW/);
+  });
 });

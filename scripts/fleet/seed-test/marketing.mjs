@@ -19,7 +19,11 @@
  *   - calendar notes through app_marketing_act('note_add'), a few removed ('note_archive');
  *   - notify-only rules through app_marketing_act ('rule_save', a second version, trial
  *     'rule_check', 'rule_enable', 'rule_archive'). Their versions, runs and results can never be
- *     deleted, so rules stay after `remove` and are counted under kept_*.
+ *     deleted, so rules stay after `remove` and are counted under kept_*;
+ *   - Results: about 60% of this run's Sales visits and reservations credited to this run's campaigns
+ *     of their project through the Results correction (app_attribution_correct), last and first
+ *     touch. Corrections are append-only and stay after `remove` (kept_*). Arrivals are not seeded:
+ *     only Meta's lead import, an ad's WhatsApp greeting or the website form write them.
  *
  * Not seeded: scheduling (it needs a connected account and queues a publishing job), publications,
  * fact approvals (immutable and nothing can carry the marker), presets and settings, writer/
@@ -147,7 +151,7 @@ const counts = (ctx) => ({ campaigns: ctx.n(150), content: ctx.n(300), batches: 
  * are), then back to the acting account. `marketing_as` continues as another existing Review
  * account inside a loop; `marketing_home` returns to the part's own acting account.
  */
-function helpers({ content = false, placed = false } = {}) {
+function helpers({ content = false, placed = false, corrections = false } = {}) {
   return `RESET ROLE;
 SELECT set_config('seed.marketing_home', coalesce((SELECT id::text FROM public.users WHERE auth_uid = auth.uid() AND is_active), ''), true);
 CREATE OR REPLACE FUNCTION pg_temp.marketing_as(p_user uuid) RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $f$
@@ -215,6 +219,9 @@ END $f$;
 CREATE OR REPLACE FUNCTION pg_temp.marketing_files(p_ids uuid[], p_kind text) RETURNS uuid[] LANGUAGE sql STABLE SECURITY DEFINER AS $f$
   SELECT coalesce(array_agg(f.id ORDER BY f.id), '{}') FROM public.files f WHERE f.id = ANY(p_ids) AND f.archived_at IS NULL AND f.kind = p_kind
      AND NOT EXISTS (SELECT 1 FROM public.mos_assets a WHERE a.file_id = f.id) $f$;
+` : ''}${corrections ? `-- Whether a record already carries an attribution correction (people cannot read that table).
+CREATE OR REPLACE FUNCTION pg_temp.marketing_corrected(p_record uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $f$
+  SELECT EXISTS (SELECT 1 FROM public.app_attribution_overrides o WHERE o.record_id = p_record) $f$;
 ` : ''}SET LOCAL ROLE authenticated;`;
 }
 
@@ -545,6 +552,58 @@ $seed_marketing$;`,
   };
 }
 
+const ATTRIBUTION_REASONS = [
+  'العميل ذكر الإعلان عند الحجز', 'وصل عبر رابط الحملة حسب فريق المبيعات', 'تصحيح المصدر بعد مراجعة المحادثة',
+  'ذكر العميل الحملة في الزيارة', 'مطابقة رقم العميل مع نموذج الحملة',
+];
+
+/**
+ * Results: this run's Sales visits and reservations credited to this run's campaigns of the same
+ * project, through the correction a marketing manager makes on Results (app_attribution_correct,
+ * Marketing `attribution.override`), for the last-touch and first-touch views. A Sales record has
+ * its attribution stamped once (from the client's ad touches, which only Meta's lead import, an
+ * ad's WhatsApp greeting or the website form write), so a correction is the app's own way to credit
+ * one. Corrections and stamps can never be deleted: they stay after `remove` (kept_*). Arrivals
+ * (app_ad_leads) come only from those outside sources and are not seeded.
+ */
+function attributionPart(ctx) {
+  return {
+    label: 'results attribution (kept)',
+    body: `${helpers({ corrections: true })}
+DO $seed_marketing$
+DECLARE
+  home uuid := pg_temp.marketing_home();
+  fixers uuid[] := pg_temp.marketing_holders('attribution.override') || ARRAY[pg_temp.marketing_home()];
+  -- Read up front, as the acting account: the loop continues as other people.
+  recs jsonb := (SELECT coalesce(jsonb_agg(jsonb_build_object('id', r.id, 'pid', coalesce(r.data->>'project_master_id', r.data->>'project_id')) ORDER BY r.id), '[]'::jsonb)
+    FROM public.records r JOIN public.models m ON m.id = r.model_id AND m.name IN ('reservations', 'visits')
+   WHERE r.data::text LIKE '%' || pg_temp.seed_tag() || ')%'
+     AND NOT pg_temp.marketing_corrected(r.id));
+  rec record; camp uuid; other uuid;
+BEGIN
+  FOR rec IN SELECT * FROM jsonb_to_recordset(recs) AS x(id uuid, pid text) LOOP
+    CONTINUE WHEN NOT pg_temp.seed_chance(0.6);
+    PERFORM pg_temp.marketing_as(home);
+    SELECT c.id INTO camp FROM public.mos_campaigns c
+     WHERE c.archived_at IS NULL AND c.project_id::text = rec.pid AND c.audience LIKE '%' || pg_temp.seed_tag() || ')%' ORDER BY random() LIMIT 1;
+    CONTINUE WHEN camp IS NULL;
+    SELECT c.id INTO other FROM public.mos_campaigns c
+     WHERE c.archived_at IS NULL AND c.project_id::text = rec.pid AND c.id <> camp AND c.audience LIKE '%' || pg_temp.seed_tag() || ')%' ORDER BY random() LIMIT 1;
+    PERFORM pg_temp.marketing_as(pg_temp.seed_pick(fixers));
+    PERFORM public.app_attribution_correct(rec.id, 'last', jsonb_build_object('campaign_id', camp, 'reason', pg_temp.seed_note_ar(pg_temp.seed_pick(${arr(ATTRIBUTION_REASONS)}))));
+    -- First touch: usually the same campaign, sometimes an earlier one of the same project.
+    PERFORM public.app_attribution_correct(rec.id, 'first', jsonb_build_object('campaign_id', CASE WHEN other IS NOT NULL AND pg_temp.seed_chance(0.3) THEN other ELSE camp END,
+      'reason', pg_temp.seed_note_ar(pg_temp.seed_pick(${arr(ATTRIBUTION_REASONS)}))));
+  END LOOP;
+  PERFORM pg_temp.marketing_home();
+END
+$seed_marketing$;`,
+    summary: `SELECT jsonb_build_object('corrections', (SELECT count(*) FROM public.app_attribution_overrides WHERE reason LIKE ${like(ctx)}),
+  'records', (SELECT count(DISTINCT record_id) FROM public.app_attribution_overrides WHERE reason LIKE ${like(ctx)}),
+  'sales_records_found', (SELECT count(*) FROM public.records r JOIN public.models m ON m.id = r.model_id AND m.name IN ('reservations', 'visits') WHERE r.data::text LIKE ${like(ctx)}))`,
+  };
+}
+
 /** The run's rows as subqueries, with the literal marker (remove and count run without helpers). */
 const seeded = (ctx) => ({
   campaigns: `SELECT c.id FROM public.mos_campaigns c WHERE c.audience LIKE ${like(ctx)}`,
@@ -564,7 +623,7 @@ export default {
   plan: (ctx) => {
     const n = counts(ctx);
     return `${n.campaigns} paused campaigns (blocked Meta step), ${n.content} content items from writing to approved `
-      + `(sample image as the final design), ${n.batches} weekly batches (some undone), ${n.notes} calendar notes, ${n.rules} rules (kept)`;
+      + `(sample image as the final design), ${n.batches} weekly batches (some undone), ${n.notes} calendar notes, ${n.rules} rules (kept), Results credit for about 60% of this run's Sales visits and reservations (kept)`;
   },
   parts: (ctx) => {
     const n = counts(ctx);
@@ -577,11 +636,12 @@ export default {
       batchesPart(ctx, n.batches),
       ...notes.map((c, i) => notesPart(ctx, c, i, notes.length)),
       rulesPart(ctx, n.rules),
+      attributionPart(ctx),
     ];
   },
   // Approval rows first (they lock final files), then the content, then the design assets it used
   // (an approved item's snapshot protects them while it exists). The linked files are not touched.
-  // Rules stay: their versions, runs and results are history the app never lets anyone delete.
+  // Rules and attribution corrections stay: history the app never lets anyone delete.
   remove: (ctx) => {
     const s = seeded(ctx);
     return `DELETE FROM public.mos_xp_ledger x WHERE x.source = 'on_time' AND x.ref_id IN (${s.tasks});
@@ -631,6 +691,8 @@ DELETE FROM public.app_marketing_notes n WHERE n.body LIKE ${like(ctx)};`;
   'kept_rules_archived', (SELECT count(*) FROM public.app_marketing_rules r WHERE r.archived_at IS NOT NULL AND r.name LIKE ${like(ctx)}),
   'kept_rule_versions', (SELECT count(*) FROM public.app_marketing_rule_versions v WHERE v.name LIKE ${like(ctx)}),
   'kept_rule_runs', (SELECT count(*) FROM public.app_marketing_rule_runs x WHERE x.rule_id IN (${s.rules})),
-  'kept_rule_results', (SELECT count(*) FROM public.app_marketing_rule_results x WHERE x.rule_id IN (${s.rules})))`;
+  'kept_rule_results', (SELECT count(*) FROM public.app_marketing_rule_results x WHERE x.rule_id IN (${s.rules})),
+  'kept_attribution_corrections', (SELECT count(*) FROM public.app_attribution_overrides o WHERE o.reason LIKE ${like(ctx)}),
+  'kept_attribution_stamps', (SELECT count(*) FROM public.app_attribution_stamps st WHERE st.record_id IN (SELECT o.record_id FROM public.app_attribution_overrides o WHERE o.reason LIKE ${like(ctx)})))`;
   },
 };

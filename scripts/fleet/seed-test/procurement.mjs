@@ -3,7 +3,8 @@ import { text, json } from './sql.mjs';
 /**
  * Procurement («المشتريات») for the TEST seed, through Procurement's own checked functions as the
  * reviewer accounts in their seeded roles (the database's second-person rules apply):
- * - suppliers on the shared party list with trade details (approved, provisional, suspended, archived);
+ * - suppliers on the shared party list with trade details (approved, provisional, suspended, archived),
+ *   each with a name no other party has (no commercial registration or VAT number, by owner decision);
  * - purchase requests through every status (Site requester raises, Project approver decides);
  * - packages with supplier quotes (revised, withdrawn, adjusted, re-scoped), awards (recommended,
  *   approved, rejected, withdrawn, voided by a late revision) and draft orders (Buyer, Approver);
@@ -288,6 +289,24 @@ END
 $proc_budgets$;`;
 }
 
+/**
+ * PL/pgSQL that sets c to a party whose name no party on the shared list has yet, so suppliers,
+ * payees, bills and agreements can be told apart: a fresh draw of `draw`, else the draw's branch in
+ * v_city, else a branch numbered with i (unique in the run). Expects c, v_city and i in scope.
+ * Commercial registration and VAT numbers stay empty (owner decision: no made-up government numbers).
+ */
+export function uniqueNameSql(prefix, draw) {
+  return `    FOR v_try IN 0..11 LOOP
+      c := ${draw};
+      IF v_try >= 6 THEN
+        c := c || jsonb_build_object('name_ar', (c->>'name_ar') || ' – فرع ' || (v_city->>'ar') || CASE WHEN v_try >= 9 THEN ' ' || i ELSE '' END,
+          'name_en', (c->>'name_en') || ' – ' || (v_city->>'en') || ' branch' || CASE WHEN v_try >= 9 THEN ' ' || i ELSE '' END);
+      END IF;
+      EXIT WHEN NOT EXISTS (SELECT 1 FROM pg_temp.${prefix}_read(format($q$SELECT 1 FROM public.app_parties
+        WHERE lower(name_en) = lower(%L) OR name_ar = %L$q$, c->>'name_en', c->>'name_ar')));
+    END LOOP;`;
+}
+
 function suppliersPart(from, to) {
   return `${helperSql('procurement')}
 DO $proc_suppliers$
@@ -295,15 +314,16 @@ DECLARE
   v_tag text := pg_temp.seed_tag();
   v_trades text[] := ${textArray(COST_CODES.filter((c) => c.proc).map((c) => c.ar))};
   v_reasons text[] := ${textArray(SUSPEND_REASONS)};
-  i integer; c jsonb; who jsonb; r jsonb; v_person boolean; roll float8; v_status text; v_cats jsonb;
+  i integer; c jsonb; who jsonb; r jsonb; v_city jsonb; v_person boolean; roll float8; v_status text; v_cats jsonb;
 BEGIN
   PERFORM pg_temp.procurement_as(${text(ACTORS.buyer)});
   FOR i IN ${from}..${to} LOOP
     v_person := random() < 0.12;
-    c := CASE WHEN v_person THEN pg_temp.seed_person(3000 + i) ELSE pg_temp.seed_company(3000 + i) END;
+    v_city := pg_temp.seed_pool('city');
+${uniqueNameSql('procurement', 'CASE WHEN v_person THEN pg_temp.seed_person(3000 + i) ELSE pg_temp.seed_company(3000 + i) END')}
     SELECT coalesce(jsonb_agg(t), '[]'::jsonb) INTO v_cats FROM (SELECT t FROM unnest(v_trades) t ORDER BY random() LIMIT pg_temp.seed_int(1, 3)) s;
     r := public.app_party_save(NULL, NULL, jsonb_build_object('kind', CASE WHEN v_person THEN 'person' ELSE 'company' END,
-      'name_ar', c->>'name_ar', 'name_en', c->>'name_en', 'email', c->>'email', 'phone', c->>'phone', 'city', pg_temp.seed_pool('city')->>'ar',
+      'name_ar', c->>'name_ar', 'name_en', c->>'name_en', 'email', c->>'email', 'phone', c->>'phone', 'city', v_city->>'ar',
       'address', 'حي ' || (pg_temp.seed_pool('district')->>'ar') || '، شارع ' || pg_temp.seed_int(1, 60),
       'notes', pg_temp.seed_note_ar('مورد ' || (v_cats->>0))), v_tag || '-sup-' || i);
     roll := random();

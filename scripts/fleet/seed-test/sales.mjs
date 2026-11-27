@@ -43,6 +43,8 @@ const CLIENT_PHONE_LAST = 849;
 const CLIENTS_PER_PART = 60;
 const EXTRAS_PER_PART = 100;
 
+const UUID_RE = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+
 const markAr = (tag) => `(بيانات تجريبية ${tag})`;
 const like = (tag) => text(`%${markAr(tag)}%`);
 
@@ -235,7 +237,7 @@ SET LOCAL ROLE authenticated;`;
 function finalGuard(tag) {
   return `RESET ROLE;
 DO $sales_check$
-DECLARE bad text; foreign_rows int;
+DECLARE bad text; foreign_rows int; held text;
 BEGIN
   SELECT string_agg(schemaname || '.' || relname || '=' || n_tup_ins, ', ') INTO bad FROM pg_stat_xact_user_tables
    WHERE n_tup_ins > 0 AND (relname ~ '(outbox|deliver|webhook|_jobs$|transcription|capture_queue|suggestion|http_request|translation_units)');
@@ -247,6 +249,13 @@ BEGIN
      AND r.id::text NOT IN (SELECT coalesce(u.data->'project_id'->>0, u.data->>'project_id', '') FROM public.records u
        WHERE u.id::text IN (SELECT t.unit FROM pg_temp.sales_tx() t WHERE t.unit IS NOT NULL));
   IF foreign_rows > 0 THEN RAISE EXCEPTION 'seed-test sales: % record(s) outside this run were written', foreign_rows; END IF;
+  -- Fake work only for Review accounts. The engine routes some tasks itself, and a signed-in account cannot
+  -- reassign a routed task (sales_guard: allocation is server-owned; the only manager path re-routes
+  -- unassigned tasks), so the part stops instead.
+  SELECT string_agg(x.name || ' ' || x.id || ' → ' || u.name_en, ', ') INTO held FROM pg_temp.sales_run() x JOIN public.records r ON r.id = x.id
+    JOIN public.users u ON u.id::text = pg_temp.sales_ref(r.data->(CASE x.name WHEN 'clients' THEN 'client_owner' WHEN 'visits' THEN 'sales_representative' ELSE 'sales_rep' END))
+   WHERE x.name IN ('clients', 'followups', 'appointments', 'visits', 'offer_prices', 'reservations') AND u.name_en NOT LIKE 'Review · %';
+  IF held IS NOT NULL THEN RAISE EXCEPTION 'seed-test sales: run work is held by someone who is not a Review account: %', left(held, 800); END IF;
 END
 $sales_check$;`;
 }
@@ -273,8 +282,8 @@ DO $sales$
 DECLARE
   steps text[] := ARRAY[${DEAL_STEPS.map(text).join(', ')}];
   c record; u record; tx uuid; act text; amount numeric; deposit numeric; owner uuid; k int := 0; f_signed uuid; f_all uuid[]; tpl jsonb;
-  ready boolean := coalesce((SELECT bool_and(ready) FROM sales_gate), false); rules jsonb; target numeric; down numeric; inst uuid;
-  used uuid[] := '{}';
+  ready boolean := coalesce((SELECT bool_and(ready) FROM sales_gate), false); rules jsonb; target numeric;
+  used uuid[] := '{}'; offs int[]; npaid int; amts numeric[]; line record;
 BEGIN
   SELECT id INTO f_signed FROM sales_files ORDER BY signed DESC, id LIMIT 1;
   SELECT array_agg(id ORDER BY id) INTO f_all FROM sales_files;
@@ -330,20 +339,26 @@ BEGIN
             PERFORM public.app_deal_action('handover', tx, jsonb_build_object('keys_handed', true, 'received_by', c.data->>'client_name',
               'inspection_notes', pg_temp.seed_note_ar('استلام بدون ملاحظات')));
           END IF;
-        ELSIF act = 'deal_collection' THEN
-          rules := public.app_collection_rules();
-          target := u.price - CASE WHEN coalesce((rules->>'deduct_reservation_fee')::boolean, false) THEN deposit ELSE 0 END;
-          down := round(target * 0.3);
-          PERFORM public.app_collection_action('schedule_save', tx, jsonb_build_object('source', 'manual', 'rows', jsonb_build_array(
-            jsonb_build_object('amount', down, 'due_date', pg_temp.seed_day(-20)::text, 'kind', 'down', 'label_ar', 'الدفعة الأولى', 'label_en', 'Down payment'),
-            jsonb_build_object('amount', target - down, 'due_date', pg_temp.seed_day(pg_temp.seed_int(30, 120))::text, 'kind', 'during', 'label_ar', 'الدفعة الثانية', 'label_en', 'Second payment'))));
-          -- The deal's collection panel reads its lines through app_deal_schedule.
-          inst := nullif(public.app_deal_schedule(tx)->'lines'->0->>'id', '')::uuid;
-          IF inst IS NOT NULL THEN
-            PERFORM public.app_collection_action('payment_record', tx, jsonb_build_object('instalment_id', inst, 'request_id', gen_random_uuid(),
-              'amount', down, 'paid_on', pg_temp.seed_day(-15)::text, 'method', 'card'));
-          END IF;
         END IF;
+        -- Every confirmed deal has four instalments, paid as far as its stage goes, so Collections shows
+        -- paid, late and soon-due lines: sold all paid; transfer two paid and the next due within weeks;
+        -- collection one paid, one late, one due soon; financing a late down payment; confirmed due soon.
+        rules := public.app_collection_rules();
+        target := u.price - CASE WHEN coalesce((rules->>'deduct_reservation_fee')::boolean, false) THEN deposit ELSE 0 END;
+        offs := CASE act WHEN 'deal_won' THEN ARRAY[-80, -50, -20, -5] WHEN 'deal_transfer' THEN ARRAY[-60, -30, 12, 45]
+          WHEN 'deal_collection' THEN ARRAY[-45, -15, 9, 60] WHEN 'deal_financing' THEN ARRAY[-25, 20, 75, 140] ELSE ARRAY[5, 35, 95, 155] END;
+        npaid := CASE act WHEN 'deal_won' THEN 4 WHEN 'deal_transfer' THEN 2 WHEN 'deal_collection' THEN 1 ELSE 0 END;
+        amts := ARRAY[round(target * 0.3), round(target * 0.25), round(target * 0.25)];
+        amts := amts || (target - amts[1] - amts[2] - amts[3]);
+        PERFORM public.app_collection_action('schedule_save', tx, jsonb_build_object('source', 'manual', 'rows', (SELECT jsonb_agg(jsonb_build_object(
+          'amount', amts[i], 'due_date', pg_temp.seed_day(offs[i] + pg_temp.seed_int(-3, 3))::text, 'kind', (ARRAY['down', 'during', 'during', 'handover'])[i],
+          'label_ar', (ARRAY['الدفعة الأولى', 'الدفعة الثانية', 'الدفعة الثالثة', 'دفعة التسليم'])[i],
+          'label_en', (ARRAY['Down payment', 'Second payment', 'Third payment', 'Handover payment'])[i]) ORDER BY i) FROM generate_series(1, 4) i)));
+        -- The deal's collection panel reads its lines through app_deal_schedule.
+        FOR line IN SELECT x.l FROM jsonb_array_elements(public.app_deal_schedule(tx)->'lines') WITH ORDINALITY x(l, n) WHERE x.n <= npaid ORDER BY x.n LOOP
+          PERFORM public.app_collection_action('payment_record', tx, jsonb_build_object('instalment_id', line.l->>'id', 'request_id', gen_random_uuid(),
+            'amount', (line.l->>'amount')::numeric, 'paid_on', least((line.l->>'due_date')::date + pg_temp.seed_int(0, 3), pg_temp.seed_day(0))::text, 'method', 'card'));
+        END LOOP;
       END IF;
       IF act IN ('res_cancelled', 'res_refund_requested', 'res_refund_paid') THEN
         PERFORM public.app_inventory_action('cancel_reservation', u.id, tx, jsonb_build_object('reason', pg_temp.seed_note_ar('العميل غيّر رأيه')));
@@ -403,11 +418,13 @@ BEGIN
     init := CASE WHEN sc IN ('new_none', 'walk_in') THEN 'none' ELSE 'whatsapp' END;
     budget := pg_temp.seed_int(16, 120) * 50000;
     b := pg_temp.seed_int(2, 5);
-    -- ManualClientPage / QuickVisitModal. The first action is WhatsApp (or none): a first call would put a
-    -- "hot lead" push in push_outbox for the owner (tg_records_enqueue_push).
+    -- ManualClientPage. The first action is WhatsApp (or none): a first call would put a "hot lead" push in
+    -- push_outbox for the owner (tg_records_enqueue_push). A walk-in is entered by hand too (source «walk-in
+    -- visit»), so its creator keeps it (client_kept_by): a client created by QuickVisitModal is routed instead,
+    -- and on TEST routing overflows to the only other routable member, a real person.
     cid := pg_temp.sales_new('clients', jsonb_strip_nulls(jsonb_build_object(
       'client_name', cname, 'phone_number', '+' || (p->>'phone'),
-      'creation_source', CASE WHEN sc = 'walk_in' THEN 'walk_in_visit' ELSE 'manual' END,
+      'creation_source', 'manual',
       'client_sources', CASE WHEN sc = 'walk_in' THEN '["walk_in_visit"]'::jsonb
         ELSE jsonb_build_array(pg_temp.seed_pick(ARRAY['ترويج', 'واتساب وارد', 'اتصال وارد', 'اتصال صادر', 'واتساب صادر', 'زيارة مشروع'])) END,
       'client_owner', owner, 'main_project_id', proj, 'initial_action', init,
@@ -492,24 +509,28 @@ ${finalGuard(ctx.tag)}`;
  * client's property options, for this run's clients in phone order [from, to).
  */
 function extrasPart(ctx, from, to) {
-  return `${helpers(ctx.tag)}
+  return `${helpers(ctx.tag, true)}
 ${pools(ctx.tag)}
 ${switchActor(ACTOR)}
 DO $sales$
 DECLARE
   c record; k int; n int; at timestamptz; dur int; dir text; st text; rep uuid; me uuid := pg_temp.sales_me(); pr record; seq int := ${from * 10};
+  miss boolean; t record;
 BEGIN
   FOR c IN SELECT x.id, x.data FROM public.records x WHERE x.id IN (${runClients(ctx.tag)})
             ORDER BY x.data->>'phone_number' OFFSET ${from} LIMIT ${to - from} LOOP
     rep := coalesce(nullif(pg_temp.sales_ref(c.data->'client_owner'), '')::uuid, me);
     n := CASE WHEN c.data->>'client_stage' = 'جديد' THEN pg_temp.seed_int(0, 1) ELSE pg_temp.seed_int(1, 3) END;
+    -- A missed incoming call makes or moves a call task, due now and high priority (for a new client the engine
+    -- would also queue a push). So only about one client in ten misses a call, as its latest call.
+    miss := n > 0 AND c.data->>'client_stage' <> 'جديد' AND pg_temp.seed_chance(0.1);
     FOR k IN 1..n LOOP
       seq := seq + 1;
-      at := pg_temp.seed_at(-pg_temp.seed_int(0, 60), pg_temp.seed_int(9, 21)) + make_interval(mins => pg_temp.seed_int(0, 59));
-      dir := CASE WHEN pg_temp.seed_chance(0.7) THEN 'outbound' ELSE 'inbound' END;
-      -- A missed incoming call makes or moves a call task; for a new client the engine would also queue a push.
-      st := CASE WHEN dir = 'outbound' THEN pg_temp.seed_pick(ARRAY['completed', 'completed', 'completed', 'no_answer', 'rejected_by_callee'])
-                 WHEN c.data->>'client_stage' <> 'جديد' AND pg_temp.seed_chance(0.3) THEN 'missed' ELSE 'completed' END;
+      at := CASE WHEN miss AND k = n THEN now() - make_interval(mins => pg_temp.seed_int(20, 1800))
+        ELSE pg_temp.seed_at(-pg_temp.seed_int(1, 60), pg_temp.seed_int(9, 21)) + make_interval(mins => pg_temp.seed_int(0, 59)) END;
+      dir := CASE WHEN miss AND k = n THEN 'inbound' WHEN pg_temp.seed_chance(0.7) THEN 'outbound' ELSE 'inbound' END;
+      st := CASE WHEN miss AND k = n THEN 'missed'
+                 WHEN dir = 'outbound' THEN pg_temp.seed_pick(ARRAY['completed', 'completed', 'completed', 'no_answer', 'rejected_by_callee']) ELSE 'completed' END;
       dur := CASE WHEN st = 'completed' THEN pg_temp.seed_int(35, 720) ELSE 0 END;
       PERFORM pg_temp.sales_new('phone_calls', jsonb_strip_nulls(jsonb_build_object(
         'call_id', ${text(ctx.tag)} || '-call-' || seq, 'direction', dir, 'status', st, 'customer_phone', c.data->>'phone_number',
@@ -517,6 +538,22 @@ BEGIN
         'pickup_time', CASE WHEN dur > 0 THEN pg_temp.sales_utc(at + interval '8 seconds') END,
         'hangup_time', pg_temp.sales_utc(at + make_interval(secs => dur + 8)))));
     END LOOP;
+    -- Most such calls were returned already: the task the missed call raised gets a result, so the queue's
+    -- due times and reasons vary (outcomes each task type allows).
+    IF miss AND pg_temp.seed_chance(0.65) THEN
+      FOR t IN SELECT f.id, pg_temp.sales_ref(f.data->'followup_type') AS typ FROM public.records f WHERE f.model_id = pg_temp.sales_mid('followups')
+          AND pg_temp.sales_ref(f.data->'client_id') = c.id::text AND f.updated_at = now() AND coalesce(f.data->>'followup_status', 'open') IN ('open', 'in_progress', 'scheduled')
+          AND (f.data->>'priority' = 'high' OR f.data->>'service_what' = 'missed_call_callback') LOOP
+        IF t.typ = 'ownership_transfer_follow_up' OR (t.typ IN ('appointment_booking_call', 'appointment_confirmation_call', 'no_show_recovery_call', 'follow_up_call_after_visit',
+            'financing_follow_up', 'missed_call_callback', 'instalment_collection_follow_up') AND pg_temp.seed_chance(0.4)) THEN
+          PERFORM pg_temp.sales_done(t.id, 'no_answer', now() - make_interval(mins => pg_temp.seed_int(5, 15)));
+        ELSIF t.typ IN ('appointment_booking_call', 'appointment_confirmation_call', 'no_show_recovery_call', 'follow_up_call_after_visit', 'financing_follow_up',
+            'missed_call_callback', 'instalment_collection_follow_up', 'whatsapp_follow_up') THEN
+          PERFORM pg_temp.sales_done(t.id, 'recontact_later', now() - make_interval(mins => pg_temp.seed_int(5, 15)), jsonb_build_object('reschedule_contact_date',
+            pg_temp.seed_at(pg_temp.seed_int(1, 12), pg_temp.seed_int(9, 20))));
+        END IF;
+      END LOOP;
+    END IF;
     IF pg_temp.seed_chance(0.45) THEN
       n := 0;
       FOR pr IN SELECT id, name FROM sales_projects ORDER BY random() LIMIT pg_temp.seed_int(1, 3) LOOP
@@ -582,7 +619,8 @@ function countSql(tag) {
   c AS (SELECT id FROM ever WHERE id NOT IN (SELECT id FROM kc)),
   rr AS (${runRecords(tag, 'removable', 'SELECT id FROM ever', 'SELECT * FROM tx')}),
   kr AS (${runRecords(tag, 'kept', 'SELECT id FROM ever', 'SELECT * FROM tx')}),
-  keep AS (SELECT id FROM kr UNION SELECT id FROM tx)
+  keep AS (SELECT id FROM kr UNION SELECT id FROM tx),
+  tasks AS (SELECT id FROM rr WHERE name IN ('followups', 'appointments') UNION SELECT id FROM kr WHERE name IN ('followups', 'appointments'))
 SELECT jsonb_build_object(
   'clients', (SELECT count(*) FROM c),
   'followups', (SELECT count(*) FROM rr WHERE name = 'followups'),
@@ -601,7 +639,13 @@ SELECT jsonb_build_object(
   'sequence_runs', (SELECT count(*) FROM public.app_sales_sequence_runs s WHERE s.client_id IN (SELECT id FROM c)),
   'summary_queue', (SELECT count(*) FROM public.app_client_summary_queue q WHERE q.client_id IN (SELECT id FROM c))
     + (SELECT count(*) FROM public.app_client_summaries s WHERE s.client_id IN (SELECT id FROM c)),
-  'alarms', (SELECT count(*) FROM public.app_sales_alarms a WHERE a.client_id IN (SELECT id FROM c) OR a.subject_id IN (SELECT id::text FROM rr)),
+  'alarms', (SELECT count(*) FROM public.app_sales_alarms a WHERE a.client_id IN (SELECT id FROM ever)
+     OR a.subject_id IN (SELECT id::text FROM rr UNION SELECT id::text FROM kr)),
+  'escalations', (SELECT count(*) FROM public.app_escalation_log e WHERE substring(e.url from ${text(UUID_RE)})::uuid IN (SELECT id FROM tasks)
+     OR substring(e.dedupe_key from ${text(UUID_RE)})::uuid IN (SELECT id FROM tasks)),
+  'open_work_of_kept_clients', (SELECT count(*) FROM kr JOIN public.records r ON r.id = kr.id
+     WHERE (kr.name = 'followups' AND coalesce(nullif(r.data->>'followup_status', ''), 'open') IN ('open', 'in_progress', 'scheduled'))
+        OR (kr.name = 'appointments' AND coalesce(nullif(r.data->>'appointment_status', ''), 'scheduled') IN ('scheduled', 'confirmed', 'rescheduled'))),
   'quality', (SELECT count(*) FROM public.app_quality_assignments q WHERE q.client_id IN (SELECT id FROM c) OR q.task_id IN (SELECT id FROM rr) OR q.subject_id IN (SELECT id FROM rr))
     + (SELECT count(*) FROM public.app_quality_reviews q WHERE q.client_id IN (SELECT id FROM c) OR q.subject_id IN (SELECT id FROM rr)),
   'obligations', (SELECT count(*) FROM public.app_response_obligations o WHERE o.client_id IN (SELECT id FROM c) OR o.promised_task_id IN (SELECT id FROM rr)),
@@ -610,6 +654,9 @@ SELECT jsonb_build_object(
   'notifications', (SELECT count(*) FROM public.notifications x WHERE x.url ~ ANY (SELECT id::text FROM rr) OR x.dedupe_key ~ ANY (SELECT id::text FROM rr)),
   'customer_outbox', (SELECT count(*) FROM public.app_customer_outbox x WHERE x.client_id IN (SELECT id FROM c)),
   'kept_clients', (SELECT count(*) FROM kc),
+  'kept_retired_clients', (SELECT count(*) FROM public.records r WHERE r.id IN (SELECT id FROM kc) AND r.data->>'is_retired' = 'true'),
+  'kept_closed_tasks', (SELECT count(*) FROM kr JOIN public.records r ON r.id = kr.id
+     WHERE (kr.name = 'followups' AND r.data->>'followup_status' = 'cancelled') OR (kr.name = 'appointments' AND r.data->>'appointment_status' = 'cancelled')),
   'kept_client_records', (SELECT count(*) FROM kr WHERE name <> 'clients'),
   'kept_offer_prices', (SELECT count(*) FROM tx WHERE name = 'offer_prices'),
   'kept_reservations', (SELECT count(*) FROM tx WHERE name = 'reservations'),
@@ -638,10 +685,42 @@ SELECT jsonb_build_object(
  * Takes this run out: the side rows first (foreign keys), then the records (children before
  * clients), then the history and events their deletion wrote. Nothing is disabled or bypassed:
  * offers and reservations are permanent (the app never deletes them), so they stay with the
- * clients they belong to and those clients' records (counted under kept_*).
+ * clients they belong to and those clients' records (counted under kept_*). Those kept clients
+ * are first closed the way the app closes a client, as the acting Review account: appointments
+ * still ahead are cancelled, the client is retired (records_cancel_followups_on_retire cancels its
+ * open follow-ups) and a follow-up still open is cancelled, so nothing of theirs stays due and
+ * raises alarms. Alarms and escalation-log rows about any of the run's clients and tasks go too.
  */
 function removeSql(tag) {
-  return `DO $sales_remove$
+  return `DO $sales_keep_list$
+BEGIN
+  PERFORM set_config('seed.sales_close', coalesce((SELECT string_agg(DISTINCT t.client, ',') FROM (${runTx(tag)}) t
+    WHERE t.client IN (SELECT id::text FROM (${runClientsEver(tag)}) e)), ''), true);
+END
+$sales_keep_list$;
+${switchActor(ACTOR)}
+SET LOCAL ROLE authenticated;
+DO $sales_close$
+DECLARE ids text[] := coalesce(string_to_array(nullif(current_setting('seed.sales_close', true), ''), ','), '{}'); r record;
+BEGIN
+  FOR r IN SELECT a.id, a.model_id, a.data, a.version FROM public.records a JOIN public.models m ON m.id = a.model_id AND m.name = 'appointments'
+      WHERE coalesce(a.data->'client_id'->>0, a.data->>'client_id') = ANY (ids)
+        AND coalesce(nullif(a.data->>'appointment_status', ''), 'scheduled') IN ('scheduled', 'confirmed', 'rescheduled') LOOP
+    PERFORM public.record_save(r.model_id, r.id, r.data || '{"appointment_status":"cancelled"}'::jsonb, NULL, r.version);
+  END LOOP;
+  FOR r IN SELECT c.id, c.model_id, c.data, c.version FROM public.records c WHERE c.id::text = ANY (ids) AND coalesce(c.data->>'is_retired', 'false') <> 'true' LOOP
+    PERFORM public.record_save(r.model_id, r.id, r.data || jsonb_build_object('is_retired', true, 'retired_at', now(), 'retired_reason', 'manual'), NULL, r.version);
+  END LOOP;
+  FOR r IN SELECT f.id, f.model_id, f.data, f.version FROM public.records f JOIN public.models m ON m.id = f.model_id AND m.name = 'followups'
+      WHERE coalesce(f.data->'client_id'->>0, f.data->>'client_id') = ANY (ids)
+        AND coalesce(nullif(f.data->>'followup_status', ''), 'open') IN ('open', 'in_progress', 'scheduled') LOOP
+    PERFORM public.record_save(r.model_id, r.id, r.data || jsonb_build_object('followup_status', 'cancelled', 'cancel_reason', 'client_retired',
+      'cancelled_at', to_char((now() AT TIME ZONE 'Asia/Riyadh')::date, 'YYYY-MM-DD')), NULL, r.version);
+  END LOOP;
+END
+$sales_close$;
+RESET ROLE;
+DO $sales_remove$
 BEGIN
   CREATE TEMP TABLE sales_rm_ever ON COMMIT DROP AS ${runClientsEver(tag)};
   CREATE TEMP TABLE sales_rm_tx ON COMMIT DROP AS ${runTx(tag, 'SELECT id FROM sales_rm_ever')};
@@ -649,8 +728,13 @@ BEGIN
     UNION SELECT id FROM sales_rm_tx;
   CREATE TEMP TABLE sales_rm ON COMMIT DROP AS ${runRecords(tag, 'removable', 'SELECT id FROM sales_rm_ever', 'SELECT * FROM sales_rm_tx')};
   INSERT INTO sales_rm SELECT x.id, 'clients' FROM sales_rm_ever x WHERE x.id NOT IN (SELECT id FROM sales_rm) AND x.id NOT IN (SELECT id FROM sales_keep);
+  CREATE TEMP TABLE sales_tasks ON COMMIT DROP AS SELECT id FROM sales_rm WHERE name IN ('followups', 'appointments')
+    UNION SELECT r.id FROM public.records r JOIN public.models m ON m.id = r.model_id AND m.name IN ('followups', 'appointments') WHERE r.id IN (SELECT id FROM sales_keep);
+  DELETE FROM public.app_escalation_log e WHERE substring(e.url from ${text(UUID_RE)})::uuid IN (SELECT id FROM sales_tasks)
+    OR substring(e.dedupe_key from ${text(UUID_RE)})::uuid IN (SELECT id FROM sales_tasks);
   CREATE TEMP TABLE sales_rm_alarms ON COMMIT DROP AS
-    SELECT a.id FROM public.app_sales_alarms a WHERE a.client_id IN (SELECT id FROM sales_rm WHERE name = 'clients') OR a.subject_id IN (SELECT id::text FROM sales_rm);
+    SELECT a.id FROM public.app_sales_alarms a WHERE a.client_id IN (SELECT id FROM sales_rm_ever)
+      OR a.subject_id IN (SELECT id::text FROM sales_rm UNION SELECT id::text FROM sales_keep);
   DELETE FROM public.app_sales_alarm_exclusions WHERE alarm_id IN (SELECT id FROM sales_rm_alarms);
   DELETE FROM public.app_sales_alarms WHERE id IN (SELECT id FROM sales_rm_alarms);
   DELETE FROM public.app_quality_reviews WHERE client_id IN (SELECT id FROM sales_rm WHERE name = 'clients') OR subject_id IN (SELECT id FROM sales_rm)

@@ -1,6 +1,6 @@
 import { text, json } from './sql.mjs';
 import {
-  ACTORS, COST_CODES, costCode, costCodesSql, fileSql, freeProjectsSql, helperSql, procWith, projectsSql, ranges, textArray, financeSetupRemove,
+  ACTORS, COST_CODES, costCode, costCodesSql, fileSql, freeProjectsSql, helperSql, procWith, projectsSql, ranges, textArray, financeSetupRemove, uniqueNameSql,
 } from './procurement.mjs';
 
 /**
@@ -8,7 +8,8 @@ import {
  * owner" prepares and registers; "Review · finance Finance controller" is the second person who
  * approves (Finance's four-eyes rule: never the one who prepared, registered or corrected it).
  * - the cost code list (this run's codes, the same ones Procurement's requests carry, two retired);
- * - payees: service providers on the shared party list (no bank details, by owner rule);
+ * - payees: service providers on the shared party list, each with a name no other party has (no
+ *   bank details, see below; no commercial registration or VAT number, by owner decision);
  * - project budgets: a budget in force gets a revision (approved, waiting or discarded); a project
  *   without one gets drafts (discarded, reworked), approved or waiting for approval;
  * - Procurement's deliveries taken into Finance, and the suppliers' bills on committed orders, matched
@@ -24,8 +25,10 @@ import {
  * Not seeded, and why:
  * - Exports: Finance records an export only with the file the browser builds from it and uploads; this
  *   seed makes no new file.
- * - Payment requests and payments: they need the payee's verified bank account (bank details stay
- *   empty by owner rule).
+ * - Bank details, payment requests and payments: a payment needs the payee's verified bank account.
+ *   The owner allowed only the placeholder IBAN SA0000000000000000000000 (check digits 00, never a real
+ *   account), and app_party_bank_save refuses it (iban_valid checks the mod-97 checksum). A
+ *   checksum-valid IBAN is never used, so app_party_bank stays empty and Finance → Payments stays empty.
  *
  * Kept after remove (counted under kept_*): payees (their append-only party log) and Finance's own
  * append-only history (app_fin_log). Removing Finance before Procurement (the runner removes in
@@ -81,17 +84,18 @@ DO $fin_payees$
 DECLARE
   v_tag text := pg_temp.seed_tag();
   v_kinds jsonb := ${json(PAYEE_KINDS)};
-  i integer; w jsonb; k jsonb; r jsonb;
+  i integer; c jsonb; v_city jsonb; r jsonb;
 BEGIN
   PERFORM pg_temp.finance_as(${text(OWNER)});
   FOR i IN 1..${n} LOOP
-    w := pg_temp.seed_pool('company_word');
-    k := v_kinds->(floor(random() * jsonb_array_length(v_kinds))::integer);
-    r := public.app_party_save(NULL, NULL, jsonb_build_object('kind', 'company',
-      'name_ar', 'شركة ' || (w->>'ar') || ' ' || (k->>0), 'name_en', (w->>'en') || ' ' || (k->>1) || ' Co.',
-      'email', 'accounts.' || lower(w->>'en') || '.' || (3400 + i) || '.' || v_tag || '@example.com', 'phone', pg_temp.seed_phone(3400 + i),
-      'city', pg_temp.seed_pool('city')->>'ar', 'address', 'حي ' || (pg_temp.seed_pool('district')->>'ar') || '، شارع ' || pg_temp.seed_int(1, 60),
-      'notes', pg_temp.seed_note_ar('جهة مستفيدة: ' || (k->>2))), v_tag || '-payee-' || i);
+    v_city := pg_temp.seed_pool('city');
+${uniqueNameSql('finance', `(SELECT jsonb_build_object('name_ar', 'شركة ' || (s.w->>'ar') || ' ' || (s.pk->>0), 'name_en', (s.w->>'en') || ' ' || (s.pk->>1) || ' Co.',
+        'word', s.w->>'en', 'service', s.pk->>2)
+        FROM (SELECT pg_temp.seed_pool('company_word') AS w, v_kinds->(floor(random() * jsonb_array_length(v_kinds))::integer) AS pk) s)`)}
+    r := public.app_party_save(NULL, NULL, jsonb_build_object('kind', 'company', 'name_ar', c->>'name_ar', 'name_en', c->>'name_en',
+      'email', 'accounts.' || lower(c->>'word') || '.' || (3400 + i) || '.' || v_tag || '@example.com', 'phone', pg_temp.seed_phone(3400 + i),
+      'city', v_city->>'ar', 'address', 'حي ' || (pg_temp.seed_pool('district')->>'ar') || '، شارع ' || pg_temp.seed_int(1, 60),
+      'notes', pg_temp.seed_note_ar('جهة مستفيدة: ' || (c->>'service'))), v_tag || '-payee-' || i);
   END LOOP;
 END
 $fin_payees$;`;

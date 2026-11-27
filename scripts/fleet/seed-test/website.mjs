@@ -12,7 +12,10 @@
  * change, so the requests are written as that path stores them (app_site_leads, service
  * part), without its hand-off to Sales: no Sales client, task, alert or attribution is made.
  * "In Sales" requests point at an existing client of this run (Sales module) or one whose
- * phone is reserved for fiction, with that client's name and phone.
+ * phone is reserved for fiction, with that client's name and phone. A request waits for review
+ * only with the hand-off's one reason, a phone shared by two Sales clients, and only when such
+ * clients exist; otherwise it is in Sales. Pages, news and requests are about this run's
+ * projects only, by the names and districts Projects & Inventory shows.
  *
  * Markers: page and project-page addresses start with `<tag>-`, short-link codes with
  * `<tag>-`, old addresses with `/<tag>/`, and every request's e-mail ends `.<tag>@example.com`.
@@ -34,7 +37,7 @@ const FICTION = "'^(447700900[0-9]{3}|1[0-9]{3}5550[0-9]{3})$'";
 const arr = (list) => `ARRAY[${list.map(text).join(', ')}]`;
 const actAs = (name) => `RESET ROLE;\n${switchActor(name)}\nSET LOCAL ROLE authenticated;`;
 
-const NEWS = [
+export const NEWS = [
   { key: 'launch', ar: 'إطلاق مشروع {p} في حي {d}', en: '{p} launches in {d}', body_ar: 'أعلنت الشركة إطلاق مشروع {p} في حي {d} بوحدات سكنية متنوعة وخطط دفع مرنة.', body_en: 'The company has launched {p} in {d}, with a range of homes and flexible payment plans.' },
   { key: 'progress', ar: 'نسبة الإنجاز في {p} تتجاوز {n}٪', en: '{p} passes {n}% complete', body_ar: 'تواصل أعمال البناء في {p} وفق الجدول، وتجاوزت نسبة الإنجاز {n}٪.', body_en: 'Construction at {p} is on schedule and has passed {n}% complete.' },
   { key: 'handover', ar: 'بدء تسليم وحدات {p}', en: 'Handover begins at {p}', body_ar: 'بدأ فريق خدمة العملاء تسليم الوحدات للملاك في {p} حسب المواعيد المحددة.', body_en: 'Customer service has started handing over homes at {p} on the agreed dates.' },
@@ -58,7 +61,7 @@ const CUSTOM = [
   { key: 'offers', ar: 'العروض الحالية', en: 'Current offers' },
   { key: 'sustainability', ar: 'الاستدامة', en: 'Sustainability' },
 ];
-const LANDING = [
+export const LANDING = [
   { key: 'launch', ar: 'إطلاق {p}', en: '{p} launch' },
   { key: 'last-units', ar: 'آخر الوحدات في {p}', en: 'Last homes at {p}' },
   { key: 'villas', ar: 'فلل حي {d}', en: 'Villas in {d}' },
@@ -90,11 +93,33 @@ function readers(T, names) {
   const mine = `(r.data::text ~ '${T}([^a-z0-9]|$)')`;
   const fn = (name, returns, body, how = 'sql STABLE SECURITY DEFINER') => `CREATE OR REPLACE FUNCTION pg_temp.${name} RETURNS ${returns} LANGUAGE ${how} AS $f$ ${body} $f$;`;
   const all = {
-    // Projects without a project page yet: this run's (inventory module) first.
-    free: fn('web_free_projects(lim int)', 'SETOF uuid', `SELECT r.id FROM public.records r JOIN public.models m ON m.id = r.model_id AND m.name = 'all_projects'
-  WHERE NOT EXISTS (SELECT 1 FROM public.app_site_projects s WHERE s.project_id = r.id) ORDER BY ${mine} DESC, r.created_at, r.id LIMIT lim`),
-    projects: fn('web_projects()', 'uuid[]', `SELECT coalesce(array_agg(project_id ORDER BY slug), '{}') FROM public.app_site_projects WHERE slug LIKE '${T}-%'`),
-    any: fn('web_any_projects()', 'uuid[]', `SELECT coalesce(array_agg(r.id ORDER BY r.created_at, r.id), '{}') FROM public.records r JOIN public.models m ON m.id = r.model_id AND m.name = 'all_projects'`),
+    // This run's projects (inventory module) as the inventory shows them: the project's full name,
+    // its district, and how far construction is. The English name is the name's first word from
+    // the shared word list plus the district's English name, only when the name is exactly those
+    // two (and a phase number); otherwise the Arabic name, which the site shows when no English
+    // name is set.
+    run: fn('web_run_projects()', 'TABLE(id uuid, name_ar text, name_en text, district_ar text, district_en text, progress int)', `SELECT x.id, x.name_ar,
+    coalesce(CASE WHEN w.en IS NOT NULL AND x.rest = x.district_ar AND x.district_en IS NOT NULL THEN w.en || ' ' || x.district_en || coalesce(' ' || x.num, '') END, x.name_ar),
+    x.district_ar, x.district_en, x.progress
+  FROM (SELECT r.id, r.created_at, btrim(r.data->>'project_name') AS name_ar, split_part(btrim(r.data->>'project_name'), ' ', 1) AS w1,
+      btrim(regexp_replace(regexp_replace(btrim(r.data->>'project_name'), '^\\S+\\s*', ''), '\\s*[0-9]+$', '')) AS rest,
+      substring(btrim(r.data->>'project_name') from '\\s([0-9]+)$') AS num,
+      nullif(btrim(regexp_replace(coalesce(d.name_ar, ''), '^حي\\s+', '')), '') AS district_ar,
+      nullif(btrim(regexp_replace(coalesce(d.name_en, ''), '\\s*Dist\\.?$', '')), '') AS district_en,
+      CASE WHEN r.data->>'construction_progress' ~ '^[0-9]+(\\.[0-9]+)?$' THEN floor((r.data->>'construction_progress')::numeric)::int END AS progress
+    FROM public.records r JOIN public.models m ON m.id = r.model_id AND m.name = 'all_projects'
+    LEFT JOIN public.districts d ON d.id::text = r.data->'location'->>'district'
+   WHERE ${mine} AND nullif(btrim(r.data->>'project_name'), '') IS NOT NULL) x
+  LEFT JOIN LATERAL (SELECT en FROM pg_temp.seed_pool WHERE kind = 'project' AND ar = x.w1 LIMIT 1) w ON true
+  ORDER BY x.created_at, x.id`),
+    // This run's projects without a project page yet (never another run's or a reviewer's).
+    free: fn('web_free_projects(lim int)', 'TABLE(id uuid, name_ar text, name_en text, district_ar text, district_en text, progress int)', `SELECT p.* FROM pg_temp.web_run_projects() p
+  WHERE NOT EXISTS (SELECT 1 FROM public.app_site_projects s WHERE s.project_id = p.id) LIMIT lim`),
+    projects: fn('web_projects()', 'uuid[]', `SELECT coalesce(array_agg(s.project_id ORDER BY s.slug), '{}') FROM public.app_site_projects s JOIN public.records r ON r.id = s.project_id
+  WHERE s.slug LIKE '${T}-%' AND ${mine}`),
+    any: fn('web_any_projects()', 'uuid[]', `SELECT coalesce(array_agg(r.id ORDER BY r.created_at, r.id), '{}') FROM public.records r JOIN public.models m ON m.id = r.model_id AND m.name = 'all_projects' WHERE ${mine}`),
+    // This run's news so far: titles (never repeated) and how often each template was used.
+    posts: fn('web_posts()', 'TABLE(title_ar text, key text)', `SELECT title_ar, substring(slug from '-news[0-9]+-([a-z]+)$') FROM public.app_site_pages WHERE kind = 'post' AND slug LIKE '${T}-%'`),
     projectSlugs: fn('web_project_slugs()', 'text[]', `SELECT coalesce(array_agg(slug ORDER BY slug), '{}') FROM public.app_site_projects WHERE slug LIKE '${T}-%'`),
     pages: fn('web_pages(k text)', 'uuid[]', `SELECT coalesce(array_agg(id ORDER BY slug), '{}') FROM public.app_site_pages WHERE kind = k AND slug LIKE '${T}-%'`),
     pageSlugs: fn('web_page_slugs(k text)', 'text[]', `SELECT coalesce(array_agg(slug ORDER BY slug), '{}') FROM public.app_site_pages WHERE kind = k AND slug LIKE '${T}-%'`),
@@ -107,16 +132,18 @@ function readers(T, names) {
 }
 
 function projectPagesPart(T, count) {
-  return `${readers(T, ['free', 'bi', 'block'])}
+  return `${readers(T, ['run', 'free', 'bi', 'block'])}
 ${actAs(EDITOR)}
 DO $proj$
-DECLARE pid uuid; i int := 0; pw jsonb; dw jsonb; blocks jsonb; about_ar text; about_en text;
+DECLARE q record; i int := 0; blocks jsonb; about_ar text; about_en text; title_ar text; title_en text;
 BEGIN
-  FOR pid IN SELECT * FROM pg_temp.web_free_projects(${count}) LOOP
+  -- The project's own name and district, as Projects & Inventory shows them.
+  FOR q IN SELECT * FROM pg_temp.web_free_projects(${count}) LOOP
     i := i + 1;
-    pw := pg_temp.seed_pool('project'); dw := pg_temp.seed_pool('district');
-    about_ar := 'مشروع سكني في حي ' || (dw->>'ar') || ' يضم فللاً وشققاً بتصاميم عصرية وخدمات متكاملة. ' || pg_temp.seed_note_ar(NULL);
-    about_en := 'A residential community in ' || (dw->>'en') || ' with villas and apartments, modern design and full services. ' || pg_temp.seed_note_en(NULL);
+    title_ar := q.name_ar || coalesce(' في حي ' || q.district_ar, '');
+    title_en := q.name_en || coalesce(' in ' || q.district_en, '');
+    about_ar := 'مشروع ' || title_ar || ' يضم وحدات سكنية بتصاميم عصرية وخدمات متكاملة. ' || pg_temp.seed_note_ar(NULL);
+    about_en := title_en || ': homes with modern design and full services. ' || pg_temp.seed_note_en(NULL);
     -- Most keep the default project page; some were arranged by hand.
     blocks := CASE WHEN pg_temp.seed_chance(0.3) THEN jsonb_build_array(
       pg_temp.web_block('p_hero', jsonb_build_object('style', pg_temp.seed_pick(ARRAY['cover', 'split']), 'buttons', jsonb_build_array(
@@ -128,10 +155,11 @@ BEGIN
       pg_temp.web_block('p_payment', jsonb_build_object('calculator', true, 'text', pg_temp.web_bi('', ''))),
       pg_temp.web_block('p_location', jsonb_build_object('map', true)),
       pg_temp.web_block('p_form', jsonb_build_object('title', pg_temp.web_bi('سجّل اهتمامك', 'Register your interest'), 'booking', pg_temp.seed_chance(0.5)))) END;
-    PERFORM public.app_site_admin('project_save', jsonb_build_object('project_id', pid, 'version', NULL, 'site', jsonb_build_object(
-      'slug', '${T}-p' || i || '-' || lower(pw->>'en'), 'enabled', pg_temp.seed_chance(0.7), 'sort', i * 10,
-      'name_ar', '', 'name_en', '', 'summary_ar', about_ar, 'summary_en', about_en,
-      'seo_title_ar', left('مشروع ' || (pw->>'ar') || ' في حي ' || (dw->>'ar'), 70), 'seo_title_en', left((pw->>'en') || ' in ' || (dw->>'en'), 70),
+    PERFORM public.app_site_admin('project_save', jsonb_build_object('project_id', q.id, 'version', NULL, 'site', jsonb_build_object(
+      'slug', '${T}-p' || i || '-' || coalesce(nullif(btrim(left(lower(regexp_replace(q.name_en, '[^A-Za-z0-9]+', '-', 'g')), 40), '-'), ''), 'project'),
+      'enabled', pg_temp.seed_chance(0.7), 'sort', i * 10,
+      'name_ar', '', 'name_en', CASE WHEN q.name_en <> q.name_ar THEN q.name_en ELSE '' END, 'summary_ar', about_ar, 'summary_en', about_en,
+      'seo_title_ar', left('مشروع ' || title_ar, 70), 'seo_title_en', left(title_en, 70),
       'seo_description_ar', left(about_ar, 300), 'seo_description_en', left(about_en, 300),
       'cover_image', NULL, 'gallery', '[]'::jsonb, 'price_display', pg_temp.seed_pick(ARRAY['default', 'default', 'unit', 'range', 'hidden']),
       'blocks', blocks)));
@@ -141,11 +169,11 @@ ${actAs(OWNER)}`;
 }
 
 function pagesPart(T, custom, landing) {
-  return `${readers(T, ['projects', 'any', 'bi', 'block', 'fill'])}
+  return `${readers(T, ['run', 'projects', 'any', 'bi', 'block', 'fill'])}
 ${actAs(EDITOR)}
 DO $pages$
 DECLARE topics jsonb := ${json(CUSTOM)}; offers jsonb := ${json(LANDING)}; t jsonb; i int; pw jsonb; dw jsonb; blocks jsonb; extra jsonb;
-  projects uuid[] := pg_temp.web_projects(); pid uuid; title_ar text; title_en text; kind text;
+  projects uuid[] := pg_temp.web_projects(); pid uuid; q record; title_ar text; title_en text; kind text;
 BEGIN
   IF cardinality(projects) = 0 THEN projects := pg_temp.web_any_projects(); END IF;
   FOR i IN 1..${custom} LOOP
@@ -177,8 +205,13 @@ BEGIN
   -- Campaign pages: no menus, one project, the campaign name their requests carry.
   FOR i IN 1..${landing} LOOP
     t := offers -> ((i - 1) % jsonb_array_length(offers));
-    pw := pg_temp.seed_pool('project'); dw := pg_temp.seed_pool('district');
     pid := pg_temp.seed_pick(projects);
+    -- The campaign is about its project: that project's name and district (none: no page).
+    SELECT * INTO q FROM pg_temp.web_run_projects() p WHERE p.id = pid;
+    CONTINUE WHEN q.id IS NULL;
+    IF q.district_ar IS NULL AND (t->>'ar') LIKE '%{d}%' THEN t := offers -> 0; END IF;
+    pw := jsonb_build_object('ar', q.name_ar, 'en', q.name_en);
+    dw := jsonb_build_object('ar', coalesce(q.district_ar, ''), 'en', coalesce(q.district_en, q.district_ar, ''));
     title_ar := pg_temp.web_fill(t->>'ar', pw, dw, i, 'ar'); title_en := pg_temp.web_fill(t->>'en', pw, dw, i, 'en');
     kind := pg_temp.seed_pick(ARRAY['interest', 'interest', 'visit', 'callback']);
     blocks := jsonb_build_array(
@@ -205,17 +238,38 @@ END $pages$;
 ${actAs(OWNER)}`;
 }
 
+/**
+ * News about this run's projects, by their full names and districts. Every title differs: a
+ * template without a project in its title is used once, and the templates take turns, so none
+ * is used much more than the others. Construction news follows the project's progress (handover
+ * only when it is complete), and a released phase is phase 2 to 4.
+ */
 function postsPart(T, from, to) {
-  return `${readers(T, ['bi', 'block', 'fill'])}
+  return `${readers(T, ['run', 'posts', 'bi', 'block', 'fill'])}
 ${actAs(EDITOR)}
 DO $post$
-DECLARE tpl jsonb := ${json(NEWS)}; t jsonb; i int; pw jsonb; dw jsonb; n int; d date; title_ar text; title_en text; body_ar text; body_en text; blocks jsonb;
+DECLARE tpl jsonb := ${json(NEWS)}; c record; i int := ${from - 1}; d date; title_ar text; title_en text; body_ar text; body_en text; blocks jsonb;
 BEGIN
-  FOR i IN ${from}..${to} LOOP
-    t := tpl -> floor(random() * jsonb_array_length(tpl))::int;
-    pw := pg_temp.seed_pool('project'); dw := pg_temp.seed_pool('district'); n := pg_temp.seed_int(2, 95);
-    title_ar := pg_temp.web_fill(t->>'ar', pw, dw, n, 'ar'); title_en := pg_temp.web_fill(t->>'en', pw, dw, n, 'en');
-    body_ar := pg_temp.web_fill(t->>'body_ar', pw, dw, n, 'ar'); body_en := pg_temp.web_fill(t->>'body_en', pw, dw, n, 'en');
+  FOR c IN
+    WITH cand AS (
+      SELECT t->>'key' AS key, t, jsonb_build_object('ar', p.name_ar, 'en', p.name_en) AS pw,
+             jsonb_build_object('ar', coalesce(p.district_ar, ''), 'en', coalesce(p.district_en, p.district_ar, '')) AS dw,
+             CASE WHEN t->>'key' = 'progress' THEN (p.progress / 10) * 10 ELSE g END AS n
+        FROM jsonb_array_elements(tpl) t CROSS JOIN pg_temp.web_run_projects() p
+        CROSS JOIN LATERAL generate_series(2, CASE WHEN t->>'key' = 'phase' THEN 4 ELSE 2 END) g
+       WHERE (t->>'key' <> 'progress' OR p.progress BETWEEN 10 AND 95)
+         AND (t->>'key' NOT IN ('handover', 'community') OR p.progress >= 100)
+         AND (p.district_ar IS NOT NULL OR (t->>'ar') NOT LIKE '%{d}%')),
+    titled AS (
+      SELECT DISTINCT ON (x.title) x.* FROM (SELECT cand.*, pg_temp.web_fill(t->>'ar', pw, dw, n, 'ar') AS title FROM cand) x
+       WHERE NOT EXISTS (SELECT 1 FROM pg_temp.web_posts() e WHERE e.title_ar = x.title) ORDER BY x.title, random()),
+    ranked AS (
+      SELECT titled.*, row_number() OVER (PARTITION BY key ORDER BY random()) + (SELECT count(*) FROM pg_temp.web_posts() e WHERE e.key = titled.key) AS k FROM titled)
+    SELECT * FROM ranked ORDER BY k, random() LIMIT ${to - from + 1}
+  LOOP
+    i := i + 1;
+    title_ar := c.title; title_en := pg_temp.web_fill(c.t->>'en', c.pw, c.dw, c.n, 'en');
+    body_ar := pg_temp.web_fill(c.t->>'body_ar', c.pw, c.dw, c.n, 'ar'); body_en := pg_temp.web_fill(c.t->>'body_en', c.pw, c.dw, c.n, 'en');
     -- A few are dated ahead (an announcement written in advance).
     d := pg_temp.seed_day(CASE WHEN pg_temp.seed_chance(0.05) THEN pg_temp.seed_int(1, 30) ELSE -pg_temp.seed_int(0, 365) END);
     blocks := jsonb_build_array(pg_temp.web_block('text', jsonb_build_object('title', pg_temp.web_bi('', ''), 'align', 'start',
@@ -226,7 +280,7 @@ BEGIN
           jsonb_build_object('label', pg_temp.web_bi('المشاريع', 'Projects'), 'link', jsonb_build_object('type', 'system', 'page', 'projects'), 'style', 'primary')))));
     END IF;
     PERFORM public.app_site_admin('page_save', jsonb_build_object('version', NULL, 'page', jsonb_build_object('kind', 'post',
-      'slug', '${T}-news' || i || '-' || (t->>'key'), 'enabled', pg_temp.seed_chance(0.9), 'sort', 100,
+      'slug', '${T}-news' || i || '-' || c.key, 'enabled', pg_temp.seed_chance(0.9), 'sort', 100,
       'title_ar', title_ar, 'title_en', CASE WHEN pg_temp.seed_chance(0.85) THEN title_en ELSE '' END,
       'seo', jsonb_build_object('title_ar', left(title_ar, 70), 'title_en', left(title_en, 70), 'description_ar', left(body_ar, 300), 'description_en', left(body_en, 300)),
       'settings', jsonb_build_object('date', to_char(d, 'YYYY-MM-DD'), 'summary', pg_temp.web_bi(left(body_ar, 300), left(body_en, 300))),
@@ -288,20 +342,32 @@ END $redir$;
 ${actAs(OWNER)}`;
 }
 
-/** Service part: requests as app_site_public('lead') stores them (the site is offline, see the top). */
+/**
+ * Service part: requests as app_site_public('lead') stores them (the site is offline, see the
+ * top). Phones are stored as that path stores them, the digits of ksa_phone_canon without "+";
+ * the table's check refuses anything else.
+ */
 function leadsPart(T, from, to) {
   return `DO $lead$
 DECLARE i int; p jsonb; k text; st text; roll float8; lang text; at timestamptz; proj uuid; unit uuid; uref text; page uuid; camp text; path text; pick jsonb;
-  projects jsonb := coalesce((SELECT jsonb_agg(jsonb_build_object('id', project_id, 'slug', slug) ORDER BY slug) FROM public.app_site_projects WHERE slug LIKE '${T}-%'), '[]');
+  -- This run's project pages and campaign pages, on this run's projects only.
+  run_projects uuid[] := ARRAY(SELECT r.id FROM public.records r JOIN public.models m ON m.id = r.model_id AND m.name = 'all_projects' WHERE r.data::text ~ '${T}([^a-z0-9]|$)');
+  projects jsonb := coalesce((SELECT jsonb_agg(jsonb_build_object('id', project_id, 'slug', slug) ORDER BY slug) FROM public.app_site_projects
+    WHERE slug LIKE '${T}-%' AND project_id = ANY (run_projects)), '[]');
   landings jsonb := coalesce((SELECT jsonb_agg(jsonb_build_object('id', id, 'slug', slug, 'campaign', settings->>'campaign', 'project', settings->>'project') ORDER BY slug)
-    FROM public.app_site_pages WHERE kind = 'landing' AND slug LIKE '${T}-%'), '[]');
+    FROM public.app_site_pages WHERE kind = 'landing' AND slug LIKE '${T}-%' AND (nullif(settings->>'project', '') IS NULL OR settings->>'project' = ANY (run_projects::text[]))), '[]');
   -- "In Sales": this run's clients first, else clients whose phone is reserved for fiction.
   clients jsonb := coalesce((SELECT jsonb_agg(jsonb_build_object('id', z.id, 'name', z.name, 'phone', z.ph, 'mine', z.mine) ORDER BY z.mine DESC, z.created_at, z.id) FROM (
     SELECT r.id, r.created_at, coalesce(r.data->>'client_name', r.data->>'name') AS name, (r.data::text ~ '${T}([^a-z0-9]|$)') AS mine,
       public.ksa_phone_canon(coalesce(r.data->>'phone_number', r.data->>'client_phone', r.data->>'phone', r.data->>'mobile')) AS ph
       FROM public.records r JOIN public.models m ON m.id = r.model_id AND m.name = 'clients' WHERE coalesce(r.data->>'is_retired', 'false') <> 'true') z
     WHERE z.ph ~ ${FICTION} AND char_length(coalesce(z.name, '')) BETWEEN 2 AND 120), '[]');
-  c jsonb; src text; ref text; attr jsonb; fields jsonb; msg text; pref text; visit timestamptz; err text; by_ uuid; by_at timestamptz;
+  -- A request waits for review only for the reason the hand-off gives: its phone matches two or
+  -- more Sales clients (sales_intake, which matches on phone_number). Such phones, if any.
+  dups jsonb := coalesce((SELECT jsonb_agg(z.ph ORDER BY z.ph) FROM (
+    SELECT public.ksa_phone_canon(r.data->>'phone_number') AS ph FROM public.records r JOIN public.models m ON m.id = r.model_id AND m.name = 'clients'
+     GROUP BY 1 HAVING count(*) > 1) z WHERE z.ph ~ ${FICTION}), '[]');
+  dup text; c jsonb; src text; ref text; attr jsonb; fields jsonb; msg text; pref text; visit timestamptz; err text; by_ uuid; by_at timestamptz;
   editor uuid := pg_temp.seed_user(${text(EDITOR)});
 BEGIN
   IF (clients->0->>'mine')::boolean THEN
@@ -356,19 +422,21 @@ BEGIN
     visit := CASE WHEN k = 'visit' AND pg_temp.seed_chance(0.6)
       THEN ((((at AT TIME ZONE 'Asia/Riyadh')::date + pg_temp.seed_int(1, 10))::timestamp + make_interval(hours => pg_temp.seed_int(10, 19))) AT TIME ZONE 'Asia/Riyadh') END;
     -- What happened to it: in Sales, waiting for review, marked as spam, or just received.
-    roll := random(); c := NULL; err := NULL; by_ := NULL; by_at := NULL;
+    roll := random(); c := NULL; dup := NULL; err := NULL; by_ := NULL; by_at := NULL;
     st := CASE WHEN roll < 0.05 THEN 'received' WHEN roll < 0.6 THEN 'in_sales' WHEN roll < 0.82 THEN 'needs_review' ELSE 'spam' END;
     IF st = 'in_sales' AND jsonb_array_length(clients) = 0 THEN st := 'needs_review'; END IF;
+    IF st = 'needs_review' AND jsonb_array_length(dups) = 0 THEN st := CASE WHEN jsonb_array_length(clients) > 0 THEN 'in_sales' ELSE 'received' END; END IF;
     IF st = 'in_sales' THEN c := clients -> (i % jsonb_array_length(clients)); END IF;
     IF st = 'received' THEN at := now() - make_interval(mins => pg_temp.seed_int(10, 600)); END IF;
-    IF st = 'needs_review' THEN err := 'Multiple clients match this phone; manager review required'; END IF;
+    -- The hand-off's own words (it stores the database message as is, in English).
+    IF st = 'needs_review' THEN dup := dups ->> (i % jsonb_array_length(dups)); err := 'Multiple clients match this phone; manager review required'; END IF;
     IF st = 'spam' THEN
       msg := pg_temp.seed_pick(${arr(SPAM)}); fields := '{}'::jsonb; visit := NULL;
       by_ := editor; by_at := least(now() - interval '5 minutes', at + make_interval(hours => pg_temp.seed_int(1, 48)));
     END IF;
     INSERT INTO public.app_site_leads(created_at, kind, name, phone, email, message, preferred_time, visit_at, fields, project_id, unit_id, page_id, campaign,
       lang, page_path, landing_path, referrer, attribution, consent_contact, consent_marketing, ip_hash, user_agent, status, client_id, error, handled_by, handled_at)
-    VALUES (at, k, left(coalesce(c->>'name', CASE WHEN lang = 'en' THEN p->>'name_en' ELSE p->>'name_ar' END), 120), coalesce(c->>'phone', p->>'phone'), p->>'email',
+    VALUES (at, k, left(coalesce(c->>'name', CASE WHEN lang = 'en' THEN p->>'name_en' ELSE p->>'name_ar' END), 120), coalesce(c->>'phone', dup, p->>'phone'), p->>'email',
       msg, pref, CASE WHEN k = 'visit' THEN visit END, fields, proj, unit, page, camp, lang, path,
       path || CASE WHEN attr ? 'utm_source' THEN '?utm_source=' || (attr->>'utm_source') || '&utm_medium=' || coalesce(attr->>'utm_medium', '') ELSE '' END,
       ref, attr, true, pg_temp.seed_chance(0.4), encode(sha256(convert_to(i::text || ':' || random()::text, 'UTF8')), 'hex'), pg_temp.seed_pick(${arr(AGENTS)}),
@@ -424,6 +492,12 @@ function summary(T) {
   'links_active', (SELECT count(*) FROM public.app_site_links WHERE code LIKE '${T}-%' AND active),
   'pages_off', (SELECT count(*) FROM public.app_site_pages WHERE slug LIKE '${T}-%' AND NOT enabled),
   'project_pages_on', (SELECT count(*) FROM public.app_site_projects WHERE slug LIKE '${T}-%' AND enabled),
+  -- Should stay 0: pages or requests on a project that is not this run's, and repeated news titles.
+  'project_pages_other_projects', (SELECT count(*) FROM public.app_site_projects s JOIN public.records r ON r.id = s.project_id
+     WHERE s.slug LIKE '${T}-%' AND NOT (r.data::text ~ '${T}([^a-z0-9]|$)')),
+  'requests_other_projects', (SELECT count(*) FROM public.app_site_leads l JOIN public.records r ON r.id = l.project_id
+     WHERE l.email LIKE '%.${T}@example.com' AND NOT (r.data::text ~ '${T}([^a-z0-9]|$)')),
+  'news_repeated_titles', (SELECT count(*) - count(DISTINCT title_ar) FROM public.app_site_pages WHERE kind = 'post' AND slug LIKE '${T}-%'),
   'releases', (SELECT count(*) FROM public.app_site_releases),
   'site_online', (SELECT published FROM public.app_site_settings WHERE id))`;
 }
@@ -434,7 +508,8 @@ export default {
   order: 45,
   phoneBase: PHONE_BASE,
   plan: (ctx) => `up to ${ctx.n(60)} project pages (one per project), ${ctx.n(40)} own pages, ${ctx.n(60)} campaign pages, ${ctx.n(160)} news articles, `
-    + `${ctx.n(150)} short links, ${ctx.n(250)} old addresses, ${ctx.n(240)} requests from the site (in Sales, needs review, spam, received). `
+    + `${ctx.n(150)} short links, ${ctx.n(250)} old addresses, ${ctx.n(240)} requests from the site (in Sales, spam, received; needs review only `
+    + 'when two Sales clients share a phone). News and pages are about this run\'s projects. '
     + 'Drafts only; nothing published; no media, settings, visit counts or owners\' requests.',
   parts: (ctx) => {
     const T = ctx.tag;

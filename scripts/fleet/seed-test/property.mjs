@@ -11,8 +11,10 @@
  * settlements. Photos and documents are the existing TEST files the owner listed, linked through the
  * app's own link actions; nothing is uploaded.
  *
- * Money is posted only in every third building (`pm_seed_money`): posted journal lines cannot be
- * changed, and they hold on to their lease, unit and person, so those stay after `remove` (kept_*).
+ * Rent and bills are posted in every building but the newly handed-over ones (`pm_seed_money`; the owner allows
+ * permanent rows, 2026-11-27): posted journal lines cannot be changed, and they hold on to their lease, unit and
+ * person, so those stay after `remove` (kept_*). About one running lease in eight is behind with its rent; the
+ * rest are paid up. A newly handed-over building holds the developer's inventory units, all still empty.
  * Months are never closed: a closed month refuses entries for everyone.
  *
  * Not seeded: Ejar steps and imports (only the Ejar number is typed, which is local); adjustments by
@@ -22,7 +24,8 @@
  * save's request key (`<tag>-b-<n>`); units in their save's request key (`<tag>-u-<n>`); agreements,
  * enquiries, applications, inspections and openings in their notes; repairs and receipts in their
  * request key; agreement and lease numbers carry the run id. Everything else is found through those.
- * Phones are fiction numbers 2000-2999 (fake.phone).
+ * Phones are fiction numbers 2000-2999 (fake.phone): a person keeps their own number unless another run's person still
+ * holds it, then takes the next free one of 2000-2899 (the phone is unique among active people).
  */
 
 const BASE = 2000;
@@ -72,6 +75,19 @@ function helperText(s) {
       FROM public.app_pm_parties p
      WHERE p.status = 'active' AND p.email LIKE '%.' || current_setting('seed.tag') || '@example.com') z
    WHERE z.ix BETWEEN lo AND hi $f$;
+CREATE OR REPLACE FUNCTION pg_temp.pm_seed_parties_of(lo int, hi int, kind_ text) RETURNS uuid[] LANGUAGE sql STABLE SECURITY DEFINER AS $f$
+  SELECT coalesce(array_agg(x ORDER BY o), '{}') FROM unnest(pg_temp.pm_seed_parties(lo, hi)) WITH ORDINALITY AS z(x, o)
+   WHERE EXISTS (SELECT 1 FROM public.app_pm_parties p WHERE p.id = z.x AND p.kind = kind_) $f$;
+-- A person's phone: their own fiction number while no other active person holds it (another run of this seed may), else
+-- the next free one of this module's people numbers (${BASE}-${BASE + 899}; ${BASE + 900}-${BASE + 999} are enquirers').
+CREATE OR REPLACE FUNCTION pg_temp.pm_seed_phone_for(idx int) RETURNS text LANGUAGE sql VOLATILE SECURITY DEFINER AS $f$
+  SELECT pg_temp.seed_phone(z.j) FROM (SELECT j FROM generate_series(idx, ${BASE + 899}) j UNION ALL SELECT j FROM generate_series(${BASE}, idx - 1) j) z
+   WHERE pg_temp.seed_phone(z.j) NOT IN (SELECT p.phone FROM public.app_pm_parties p WHERE p.status = 'active' AND p.phone IS NOT NULL)
+   ORDER BY z.j < idx, z.j LIMIT 1 $f$;
+-- The n-th word of the shared company-name pool (so a run's companies get distinct names).
+CREATE OR REPLACE FUNCTION pg_temp.pm_seed_word(n int) RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER AS $f$
+  SELECT jsonb_build_object('ar', ar, 'en', en) FROM pg_temp.seed_pool WHERE kind = 'company_word'
+   ORDER BY en OFFSET n % greatest(1, (SELECT count(*) FROM pg_temp.seed_pool WHERE kind = 'company_word')) LIMIT 1 $f$;
 CREATE OR REPLACE FUNCTION pg_temp.pm_seed_party(pid uuid) RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER AS $f$
   SELECT jsonb_build_object('name', coalesce(p.name_ar, p.name_en), 'phone', p.phone, 'linked', p.party_id IS NOT NULL) FROM public.app_pm_parties p WHERE p.id = pid $f$;
 CREATE OR REPLACE FUNCTION pg_temp.pm_seed_buildings() RETURNS TABLE(bidx int, id uuid, status text, areas jsonb) LANGUAGE sql STABLE SECURITY DEFINER AS $f$
@@ -136,22 +152,30 @@ CREATE OR REPLACE FUNCTION pg_temp.pm_seed_due_groups(lease uuid) RETURNS TABLE(
   SELECT d.due_on, sum(d.amount - d.allocated), (array_agg(d.id ORDER BY d.kind = 'rent' DESC, d.id))[1]
     FROM public.app_pm_dues d WHERE d.lease_id = lease AND d.cancelled_at IS NULL AND d.allocated < d.amount AND d.due_on <= app_private.pm_today()
    GROUP BY d.due_on ORDER BY d.due_on $f$;
+-- The open dues of one day, as a receipt's chosen allocations (so an overpayment stays as the tenant's credit).
+CREATE OR REPLACE FUNCTION pg_temp.pm_seed_day_dues(lease uuid, on_ date) RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER AS $f$
+  SELECT coalesce(jsonb_agg(jsonb_build_object('due_id', d.id, 'amount', d.amount - d.allocated) ORDER BY d.id), '[]'::jsonb) FROM public.app_pm_dues d
+   WHERE d.lease_id = lease AND d.cancelled_at IS NULL AND d.allocated < d.amount AND d.due_on = on_ $f$;
+CREATE OR REPLACE FUNCTION pg_temp.pm_seed_open_left(lease uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $f$
+  SELECT EXISTS (SELECT 1 FROM public.app_pm_dues d WHERE d.lease_id = lease AND d.cancelled_at IS NULL AND d.allocated < d.amount) $f$;
 CREATE OR REPLACE FUNCTION pg_temp.pm_seed_held(lease uuid) RETURNS numeric LANGUAGE sql STABLE SECURITY DEFINER AS $f$
   SELECT app_private.pm_deposit_held(lease) $f$;
 CREATE OR REPLACE FUNCTION pg_temp.pm_seed_available(owner uuid) RETURNS numeric LANGUAGE sql STABLE SECURITY DEFINER AS $f$
   SELECT (app_private.pm_owner_position(owner)->>'available')::numeric $f$;
-CREATE OR REPLACE FUNCTION pg_temp.pm_seed_foreign_due() RETURNS date LANGUAGE sql STABLE SECURITY DEFINER AS $f$
-  SELECT min(d.due_on) FROM public.app_pm_dues d WHERE d.cancelled_at IS NULL AND d.posted_journal_id IS NULL AND d.due_on <= app_private.pm_today()
-     AND NOT EXISTS (SELECT 1 FROM public.app_pm_leases l JOIN public.app_pm_request_keys q ON q.entity_id = l.pm_unit_id AND q.action = 'unit_save'
-       AND q.key LIKE current_setting('seed.tag') || '-u-%' WHERE l.id = d.lease_id) $f$;
 CREATE OR REPLACE FUNCTION pg_temp.pm_seed_money_owners() RETURNS uuid[] LANGUAGE sql STABLE SECURITY DEFINER AS $f$
   SELECT coalesce(array_agg(z.id ORDER BY z.id), '{}') FROM (SELECT DISTINCT jl.party_id AS id FROM public.app_pm_journal_lines jl
     JOIN public.app_pm_parties p ON p.id = jl.party_id
    WHERE jl.account = 'owner_payable' AND p.email LIKE '%.' || current_setting('seed.tag') || '@example.com') z $f$;
 -- The layout: unit k belongs to owner (k * owners / units); each owner's agreement and each unit's lease follow from it.
 CREATE OR REPLACE FUNCTION pg_temp.pm_seed_owner_ix(k int) RETURNS int LANGUAGE sql IMMUTABLE AS $f$ SELECT (k * ${s.nO}) / ${s.nU} $f$;
--- Money is posted in every third building only.
-CREATE OR REPLACE FUNCTION pg_temp.pm_seed_money(k int) RETURNS boolean LANGUAGE sql IMMUTABLE AS $f$ SELECT (k / ${s.perB}) % 3 = 0 $f$;
+-- Rent and bills are posted in every building except the newly handed-over ones (the developer's units, all still empty).
+CREATE OR REPLACE FUNCTION pg_temp.pm_seed_money(k int) RETURNS boolean LANGUAGE sql IMMUTABLE AS $f$ SELECT (k / ${s.perB}) % 8 <> 2 $f$;
+-- The first unposted due that is not on this run's money units (other runs', the company's own, and this run's other buildings):
+-- accruing stops the day before it, so nothing outside the money buildings is ever posted.
+CREATE OR REPLACE FUNCTION pg_temp.pm_seed_foreign_due() RETURNS date LANGUAGE sql STABLE SECURITY DEFINER AS $f$
+  SELECT min(d.due_on) FROM public.app_pm_dues d WHERE d.cancelled_at IS NULL AND d.posted_journal_id IS NULL AND d.due_on <= app_private.pm_today()
+     AND NOT EXISTS (SELECT 1 FROM public.app_pm_leases l JOIN public.app_pm_request_keys q ON q.entity_id = l.pm_unit_id AND q.action = 'unit_save'
+       AND q.key LIKE current_setting('seed.tag') || '-u-%' WHERE l.id = d.lease_id AND pg_temp.pm_seed_money((substring(q.key FROM '-u-([0-9]+)$'))::int)) $f$;
 CREATE OR REPLACE FUNCTION pg_temp.pm_seed_atype(j int) RETURNS text LANGUAGE sql IMMUTABLE AS $f$
   SELECT CASE WHEN x < 70 THEN 'active' WHEN x < 80 THEN 'renewed' WHEN x < 88 THEN 'draft' WHEN x < 92 THEN 'cancelled'
     WHEN x < 96 THEN 'ended' ELSE 'none' END FROM (SELECT (j * 53 + 7) % 100 AS x) z $f$;
@@ -161,7 +185,7 @@ CREATE OR REPLACE FUNCTION pg_temp.pm_seed_soon(j int) RETURNS boolean LANGUAGE 
 CREATE OR REPLACE FUNCTION pg_temp.pm_seed_market(j int) RETURNS boolean LANGUAGE sql IMMUTABLE AS $f$
   SELECT pg_temp.pm_seed_atype(j) IN ('active', 'renewed', 'ended') AND (j * 31 + 3) % 10 <> 0 $f$;
 CREATE OR REPLACE FUNCTION pg_temp.pm_seed_cat(k int) RETURNS text LANGUAGE sql IMMUTABLE AS $f$
-  SELECT CASE WHEN pg_temp.pm_seed_atype(pg_temp.pm_seed_owner_ix(k)) NOT IN ('active', 'renewed') THEN 'vacant'
+  SELECT CASE WHEN pg_temp.pm_seed_atype(pg_temp.pm_seed_owner_ix(k)) NOT IN ('active', 'renewed') OR NOT pg_temp.pm_seed_money(k) THEN 'vacant'
     WHEN x < 40 THEN 'active'
     WHEN x < 45 THEN CASE WHEN pg_temp.pm_seed_soon(pg_temp.pm_seed_owner_ix(k)) THEN 'active' ELSE 'pending' END
     WHEN x < 50 THEN 'draft' WHEN x < 60 THEN 'ended' WHEN x < 65 THEN 'terminated'
@@ -268,6 +292,22 @@ const personIdentity = (i, mix) => `
       WHEN 'commercial_registration' THEN '10' || lpad(pg_temp.seed_int(0, 99999999)::text, 8, '0')
       WHEN 'other' THEN 'وقف-' || lpad(pg_temp.seed_int(0, 999999)::text, 6, '0') END;`;
 
+/**
+ * An organisation's name, phone and e-mail as fake.company shapes them, with its line of business from
+ * `kinds` ([ar, en] pairs): the shared pool also has contractors' trades (maintenance, plumbing...), which
+ * suit the contractors and not the companies that own or rent units. The word and the line come from the
+ * company's number, so no two companies of a run share a name.
+ */
+const orgOf = (phone, word, kind, kinds) => `(SELECT jsonb_build_object('name_ar', 'شركة ' || (w->>'ar') || ' ' || k.ar, 'name_en', (w->>'en') || ' ' || k.en || ' Co.',
+      'phone', pg_temp.seed_phone(${phone}), 'email', 'info.' || lower(w->>'en') || '.' || (${phone}) || '.' || current_setting('seed.tag') || '@example.com')
+      FROM (SELECT pg_temp.pm_seed_word(${word}) AS w) z,
+        (SELECT (ARRAY[${kinds.map(([a]) => `'${a}'`).join(', ')}])[1 + (${kind}) % ${kinds.length}] AS ar,
+                (ARRAY[${kinds.map(([, e]) => `'${e}'`).join(', ')}])[1 + (${kind}) % ${kinds.length}] AS en) k)`;
+/** Companies that own units, and companies that rent offices and shops (no line in both lists). */
+const OWNER_KINDS = [['للاستثمار', 'Investment'], ['القابضة', 'Holding'], ['للتطوير العقاري', 'Real Estate Development'], ['للاستثمار العقاري', 'Real Estate Investment']];
+const TENANT_KINDS = [['للتجارة', 'Trading'], ['للتجارة والاستثمار', 'Trading and Investment'], ['للاستيراد والتصدير', 'Import and Export'],
+  ['للاستثمار التجاري', 'Commercial Investment'], ['التجارية', 'Commercial']];
+
 function partiesOwners(s) {
   return `DO $pm$
 DECLARE i int; c jsonb; x jsonb; t text; org boolean; idt text; idn text; res jsonb; shared uuid[] := pg_temp.pm_seed_shared();
@@ -279,7 +319,7 @@ BEGIN
     c := pg_temp.seed_company(${PH.contractor} + i);
     t := trades[1 + i % 10];
     res := public.app_pm_party_action('save', jsonb_build_object('kind', 'organisation', 'name_ar', c->>'name_ar', 'name_en', c->>'name_en',
-      'phone', c->>'phone', 'email', c->>'email', 'is_contractor', true, 'trade', t,
+      'phone', pg_temp.pm_seed_phone_for(${PH.contractor} + i), 'email', c->>'email', 'is_contractor', true, 'trade', t,
       'id_type', CASE WHEN i % 5 <> 4 THEN 'commercial_registration' END,
       'id_number', CASE WHEN i % 5 <> 4 THEN '10' || lpad(pg_temp.seed_int(0, 99999999)::text, 8, '0') END,
       'notes', pg_temp.seed_note_ar('مقاول ' || t || '، يقدّم عرض سعر قبل التنفيذ.')));
@@ -290,11 +330,11 @@ BEGIN
   END LOOP;
   FOR i IN 0..${s.nO - 1} LOOP
     org := i % 4 = 3;
-    x := CASE WHEN org THEN pg_temp.seed_company(${PH.owner} + i) ELSE pg_temp.seed_person(${PH.owner} + i) END;
+    x := CASE WHEN org THEN ${orgOf(`${PH.owner} + i`, 'i / 4', 'i / 4', OWNER_KINDS)} ELSE pg_temp.seed_person(${PH.owner} + i) END;
     ${personIdentity('i', `WHEN org AND i % 8 = 7 THEN 'other' WHEN org THEN 'commercial_registration'
       WHEN i % 20 < 12 THEN 'national_id' WHEN i % 20 < 17 THEN 'iqama' WHEN i % 20 < 19 THEN 'passport'`)}
     PERFORM public.app_pm_party_action('save', jsonb_build_object('kind', CASE WHEN org THEN 'organisation' ELSE 'person' END,
-      'name_ar', x->>'name_ar', 'name_en', x->>'name_en', 'phone', CASE WHEN i % 10 = 7 THEN NULL ELSE x->>'phone' END, 'email', x->>'email',
+      'name_ar', x->>'name_ar', 'name_en', x->>'name_en', 'phone', CASE WHEN i % 10 = 7 THEN NULL ELSE pg_temp.pm_seed_phone_for(${PH.owner} + i) END, 'email', x->>'email',
       'id_type', idt, 'id_number', idn, 'notes', pg_temp.seed_note_ar(notes_[1 + i % 5])));
   END LOOP;
 END $pm$;`;
@@ -303,21 +343,22 @@ END $pm$;`;
 function partiesTenants(s) {
   return `DO $pm$
 DECLARE i int; x jsonb; org boolean; idt text; idn text;
-  tnotes text[] := ARRAY['موظف، يفضل الدفع بتحويل بنكي.', 'عائلة من خمسة أفراد.', 'يسأل عن تجديد العقد مبكراً.', 'يفضل التواصل عبر واتساب.', 'شركة تستأجر سكناً لموظفيها.'];
+  tnotes text[] := ARRAY['موظف، يفضل الدفع بتحويل بنكي.', 'عائلة من خمسة أفراد.', 'يسأل عن تجديد العقد مبكراً.', 'يفضل التواصل عبر واتساب.', 'شركة تستأجر مكتباً أو محلاً لنشاطها.'];
 BEGIN
   FOR i IN 0..${s.nT - 1} LOOP
+    -- Companies rent offices and shops (the leases give them only those); people rent homes.
     org := i % 7 = 6;
-    x := CASE WHEN org THEN pg_temp.seed_company(${PH.tenant} + i) ELSE pg_temp.seed_person(${PH.tenant} + i) END;
+    x := CASE WHEN org THEN ${orgOf(`${PH.tenant} + i`, '(i / 7) * 4 + 2', 'i / 7', TENANT_KINDS)} ELSE pg_temp.seed_person(${PH.tenant} + i) END;
     ${personIdentity('i', `WHEN org THEN 'commercial_registration' WHEN i % 10 < 5 THEN 'national_id' WHEN i % 10 < 9 THEN 'iqama' ELSE 'passport'`)}
     PERFORM public.app_pm_party_action('save', jsonb_build_object('kind', CASE WHEN org THEN 'organisation' ELSE 'person' END,
-      'name_ar', x->>'name_ar', 'name_en', x->>'name_en', 'phone', x->>'phone', 'email', x->>'email',
+      'name_ar', x->>'name_ar', 'name_en', x->>'name_en', 'phone', pg_temp.pm_seed_phone_for(${PH.tenant} + i), 'email', x->>'email',
       'id_type', idt, 'id_number', idn, 'notes', pg_temp.seed_note_ar(CASE WHEN org THEN tnotes[5] ELSE tnotes[1 + i % 4] END)));
   END LOOP;
   FOR i IN 0..${s.nG - 1} LOOP
     x := pg_temp.seed_person(${PH.guarantor} + i);
     ${personIdentity('i', `WHEN i % 4 < 3 THEN 'national_id' ELSE 'iqama'`)}
     PERFORM public.app_pm_party_action('save', jsonb_build_object('kind', 'person', 'name_ar', x->>'name_ar', 'name_en', x->>'name_en',
-      'phone', CASE WHEN i % 7 = 3 THEN NULL ELSE x->>'phone' END, 'email', x->>'email', 'id_type', idt, 'id_number', idn,
+      'phone', CASE WHEN i % 7 = 3 THEN NULL ELSE pg_temp.pm_seed_phone_for(${PH.guarantor} + i) END, 'email', x->>'email', 'id_type', idt, 'id_number', idn,
       'notes', pg_temp.seed_note_ar('كفيل أو ممثل لمستأجر.')));
   END LOOP;
 END $pm$;`;
@@ -331,14 +372,14 @@ BEGIN
     x := pg_temp.seed_person(${PH.applicant} + i);
     ${personIdentity('i', `WHEN i % 4 = 0 THEN 'national_id' WHEN i % 4 = 1 THEN 'iqama'`)}
     PERFORM public.app_pm_party_action('save', jsonb_build_object('kind', 'person', 'name_ar', x->>'name_ar', 'name_en', x->>'name_en',
-      'phone', x->>'phone', 'email', x->>'email', 'id_type', idt, 'id_number', idn, 'notes', pg_temp.seed_note_ar('يبحث عن وحدة للإيجار.')));
+      'phone', pg_temp.pm_seed_phone_for(${PH.applicant} + i), 'email', x->>'email', 'id_type', idt, 'id_number', idn, 'notes', pg_temp.seed_note_ar('يبحث عن وحدة للإيجار.')));
   END LOOP;
   -- Buyers: people linked to Sales clients (this run's clients first, else existing ones), through the People page's link.
   clients := pg_temp.pm_seed_ref('client', ${s.nBuy}, ${s.nBuy});
   FOR i IN 0..least(${s.nBuy}, cardinality(clients)) - 1 LOOP
     x := pg_temp.seed_person(${PH.buyer} + i);
     res := public.app_pm_party_action('save', jsonb_build_object('kind', 'person', 'name_ar', x->>'name_ar', 'name_en', x->>'name_en',
-      'phone', x->>'phone', 'email', x->>'email', 'notes', pg_temp.seed_note_ar('مشترٍ لدى المبيعات.')));
+      'phone', pg_temp.pm_seed_phone_for(${PH.buyer} + i), 'email', x->>'email', 'notes', pg_temp.seed_note_ar('مشترٍ لدى المبيعات.')));
     PERFORM public.app_pm_party_action('link_client', jsonb_build_object('id', res->>'id', 'client_id', clients[i + 1]));
   END LOOP;
 END $pm$;`;
@@ -353,7 +394,7 @@ BEGIN
     nm := pg_temp.seed_pool('project'); d := pg_temp.seed_pool('district');
     city := CASE WHEN i % 4 = 3 THEN pg_temp.seed_pool('city') ELSE '{"ar": "الرياض", "en": "Riyadh"}'::jsonb END;
     riyadh := city->>'en' = 'Riyadh';
-    comm := i % 5 = 4; villas := NOT comm AND i % 6 = 5;
+    comm := i % 5 = 3; villas := NOT comm AND i % 6 = 5;
     kar := CASE WHEN comm THEN 'مركز' WHEN villas THEN 'مجمع فلل' WHEN i % 3 = 0 THEN 'برج' ELSE 'عمارة' END;
     ken := CASE WHEN comm THEN 'Business Centre' WHEN villas THEN 'Villas' WHEN i % 3 = 0 THEN 'Tower' ELSE 'Building' END;
     areas := CASE WHEN comm THEN '[{"key": "area_1", "label_ar": "الردهة", "label_en": "Lobby"}, {"key": "area_2", "label_ar": "المصاعد", "label_en": "Lifts"}, {"key": "area_3", "label_ar": "المواقف", "label_en": "Parking"}]'::jsonb
@@ -387,7 +428,7 @@ BEGIN
   n := cardinality(owners);
   inv := pg_temp.pm_seed_ref('inventory', 300, ${first ? s.nInvOther : 0});
   FOR b IN SELECT * FROM pg_temp.pm_seed_buildings() WHERE bidx >= ${b0} AND bidx < ${b1} AND bidx < ${s.nB} ORDER BY bidx LOOP
-    nomgr := b.bidx % 12 = 11; comm := b.bidx % 5 = 4; villas := NOT comm AND b.bidx % 6 = 5;
+    nomgr := b.bidx % 12 = 11; comm := b.bidx % 5 = 3; villas := NOT comm AND b.bidx % 6 = 5;
     FOR p IN 0..${s.perB - 1} LOOP
       k := b.bidx * ${s.perB} + p;
       fl := 1 + p / 2;
@@ -400,9 +441,10 @@ BEGIN
       beds := CASE ut WHEN 'محل' THEN NULL WHEN 'مكتب' THEN NULL WHEN 'استوديو' THEN 0 WHEN 'دوبلكس' THEN pg_temp.seed_int(4, 5)
         WHEN 'فيلا' THEN pg_temp.seed_int(4, 6) ELSE pg_temp.seed_int(2, 4) END;
       mgr := CASE WHEN nomgr THEN NULL WHEN k % 4 = 2 THEN mg[1 + k % cardinality(mg)] END;
-      -- A developer's unit in the inventory, never in a money building (money keeps a unit for good, and the inventory's own removal needs it gone).
+      -- A newly handed-over building: half its units are the developer's units from the inventory. It has no rent or bills yet
+      -- (posted money keeps a unit for good, and the inventory's own removal needs it gone).
       invu := NULL;
-      IF k % 12 = 5 AND NOT pg_temp.pm_seed_money(k) AND inv_i < cardinality(inv) THEN inv_i := inv_i + 1; invu := inv[inv_i]; END IF;
+      IF k % 2 = 1 AND NOT pg_temp.pm_seed_money(k) AND inv_i < cardinality(inv) THEN inv_i := inv_i + 1; invu := inv[inv_i]; END IF;
       res := public.app_pm_property_action('unit_save',
         CASE WHEN invu IS NOT NULL THEN jsonb_build_object('inventory_unit_id', invu)
           ELSE jsonb_build_object('label', ut || ' ' || num, 'unit_number', num, 'floor', CASE WHEN ut = 'محل' THEN 'G' WHEN ut = 'فيلا' THEN NULL ELSE fl::text END,
@@ -520,7 +562,8 @@ function leasesPart(s, run, k0, k1) {
   return `DO $pm$
 DECLARE r record; c text; m int; tn uuid; lid uuid; hl uuid; st date; en date; he date; hs date; mo int; rent numeric; cyc text; dep numeric; svc numeric;
   vat numeric; note text; x int; comm boolean; pdf uuid[] := pg_temp.pm_seed_files('pdf');
-  tenants uuid[] := pg_temp.pm_seed_parties(${PH.tenant}, ${PH.guarantor - 1}); guars uuid[] := pg_temp.pm_seed_parties(${PH.guarantor}, ${PH.applicant - 1});
+  people uuid[] := pg_temp.pm_seed_parties_of(${PH.tenant}, ${PH.guarantor - 1}, 'person'); firms uuid[] := pg_temp.pm_seed_parties_of(${PH.tenant}, ${PH.guarantor - 1}, 'organisation');
+  guars uuid[] := pg_temp.pm_seed_parties(${PH.guarantor}, ${PH.applicant - 1});
   notes_ text[] := ARRAY['يلتزم المستأجر بالصيانة البسيطة.', 'لا يجوز التأجير من الباطن.', 'تشمل الأجرة موقف سيارة واحد.', 'التجديد بموافقة الطرفين قبل 60 يوماً.'];
   ends_ text[] := ARRAY['انتهت مدة العقد ولم يجدده المستأجر', 'انتقل المستأجر إلى مدينة أخرى', 'اشترى المستأجر منزلاً'];
   terms_ text[] := ARRAY['إخلاء مبكر بطلب المستأجر', 'إخلال المستأجر بشروط العقد', 'اتفاق الطرفين على الإنهاء'];
@@ -539,14 +582,18 @@ BEGIN
     svc := (ARRAY[0, 1500, 2500])[1 + r.k % 3];
     vat := CASE WHEN comm THEN 15 END;
     note := notes_[1 + r.k % 4];
-    m := r.k * 3 + 1; tn := tenants[1 + (r.k * 7) % cardinality(tenants)];
+    -- People rent the homes; companies rent most offices and shops, people the rest.
+    m := r.k * 3 + 1;
+    tn := CASE WHEN comm AND cardinality(firms) > 0 AND r.k % 3 <> 2 THEN firms[1 + (r.k * 5) % cardinality(firms)]
+      ELSE people[1 + (r.k * 7) % cardinality(people)] END;
     IF c = 'active' THEN
       st := pg_temp.seed_day(-(20 + (r.k * 29) % 320));
       mo := CASE WHEN r.k % 10 = 0 THEN 24 WHEN r.k % 10 = 5 THEN 6 ELSE 12 END;
       -- An earlier tenant's lease that ran its course before this one: moved in, ended, moved out and inspected.
       IF r.k % 4 = 1 THEN
         he := st - 5 - r.k % 20; hs := (he + 1 - interval '12 months')::date;
-        hl := pg_temp.pm_seed_lease_new(r.id, tenants[1 + (r.k * 7 + cardinality(tenants) / 2) % cardinality(tenants)], ${num('m - 1')}, hs, he, round(rent * 0.95 / 500) * 500, cyc, dep, svc, vat, note);
+        hl := pg_temp.pm_seed_lease_new(r.id, CASE WHEN comm AND cardinality(firms) > 1 AND r.k % 3 <> 2 THEN firms[1 + (r.k * 5 + 1) % cardinality(firms)]
+          ELSE people[1 + (r.k * 7 + cardinality(people) / 2) % cardinality(people)] END, ${num('m - 1')}, hs, he, round(rent * 0.95 / 500) * 500, cyc, dep, svc, vat, note);
         PERFORM pg_temp.pm_seed_lease_go(hl, 4, ${ejar('m - 1')});
         PERFORM pg_temp.pm_seed_move_in(r.id, hl);
         PERFORM public.app_pm_leasing_action('end', jsonb_build_object('id', hl, 'ended_on', he, 'reason', ends_[1 + r.k % 3]));
@@ -560,6 +607,14 @@ BEGIN
       IF r.k % 7 <> 4 THEN PERFORM pg_temp.pm_seed_move_in(r.id, lid); END IF;
       IF r.k % 4 = 0 AND cardinality(pdf) > 0 THEN
         PERFORM public.app_pm_leasing_action('file_link', jsonb_build_object('id', lid, 'file_id', pdf[1 + r.k % cardinality(pdf)], 'kind', 'contract'));
+      END IF;
+      -- A short term that ran out while the tenant stayed on: renewed for a year from its end, as an approved new version,
+      -- so no running lease is past its end date (Today lists only those ending within the notice days).
+      IF en < pg_temp.seed_day(0) THEN
+        en := (en + 1 + interval '12 months')::date - 1;
+        PERFORM public.app_pm_leasing_action('version_save', jsonb_build_object('id', lid, 'starts_on', st, 'ends_on', en, 'annual_rent', rent,
+          'payment_cycle', cyc, 'deposit', dep, 'service_charge', svc, 'vat_percent', vat, 'terms_note', note, 'reason', 'تجديد العقد سنة بعد انتهاء مدته'));
+        PERFORM pg_temp.pm_seed_lease_go(lid, 2, NULL);
       END IF;
       -- Amendments: a new version approved, rejected, waiting, or still a draft.
       IF r.k % 6 = 3 THEN
@@ -622,7 +677,7 @@ BEGIN
       IF r.k % 5 = 2 THEN
         PERFORM public.app_pm_leasing_action('party_add', jsonb_build_object('id', lid, 'party_id', guars[1 + (r.k / 5) % cardinality(guars)], 'role', 'guarantor'));
       END IF;
-      IF ((r.k * 7) % cardinality(tenants)) % 7 = 6 THEN
+      IF tn = ANY(firms) THEN
         PERFORM public.app_pm_leasing_action('party_add', jsonb_build_object('id', lid, 'party_id', guars[1 + (r.k / 5 + 7) % cardinality(guars)], 'role', 'representative'));
       END IF;
     END IF;
@@ -630,10 +685,10 @@ BEGIN
 END $pm$;`;
 }
 
-/** Rent in the money buildings: schedules, the books, payments and what goes wrong with them, deposits and openings. */
+/** Rent: schedules, the books, payments and what goes wrong with them, deposits and openings. */
 function rentPart(s, k0, k1) {
   return `DO $pm$
-DECLARE r record; g record; n int; idx int; p int; j int; meth text; amt numeric; rid uuid; last_rid uuid; last_due uuid; fd date; res jsonb; held numeric;
+DECLARE r record; g record; n int; idx int; q int; j int; meth text; amt numeric; last_amt numeric; rid uuid; last_rid uuid; last_due uuid; fd date; res jsonb; held numeric;
   pdf uuid[] := pg_temp.pm_seed_files('pdf'); img uuid[] := pg_temp.pm_seed_files('image'); rk text;
   meths text[] := ARRAY['bank_transfer', 'bank_transfer', 'bank_transfer', 'sadad', 'bank_transfer', 'cash', 'cheque', 'bank_transfer', 'pos', 'ejar'];
 BEGIN
@@ -645,67 +700,80 @@ BEGIN
   fd := pg_temp.pm_seed_foreign_due();
   IF fd IS NULL THEN PERFORM public.app_pm_finance_action('accrue_dues', '{}'::jsonb);
   ELSE PERFORM public.app_pm_finance_action('accrue_dues', jsonb_build_object('until', fd - 1)); END IF;
+  -- Payments. About one running lease in eight is behind (q = k % 40): the last instalment unpaid with a promise (6), the last two
+  -- unpaid with a broken promise and old arrears (16), half the last one paid with a dispute (7, 27), or paid but the receipt
+  -- not verified yet (9). Everyone else is paid up, some after a bounced cheque (11) or with a credit left over (13, 33).
   FOR r IN SELECT * FROM pg_temp.pm_seed_leases() WHERE k >= ${k0} AND k < ${k1} AND pg_temp.pm_seed_money(k) AND status IN ('active', 'ended') ORDER BY number LOOP
     j := pg_temp.pm_seed_owner_ix(r.k);
-    p := r.k % 10;
+    q := r.k % 40;
     -- The owner keeps the rent himself where the office does not collect it.
     meth := CASE WHEN j % 7 = 5 THEN 'owner_direct' ELSE meths[1 + r.k % 10] END;
     SELECT count(*) INTO n FROM pg_temp.pm_seed_due_groups(r.id);
-    idx := 0; last_rid := NULL; last_due := NULL;
+    idx := 0; last_rid := NULL; last_due := NULL; last_amt := NULL;
     FOR g IN SELECT * FROM pg_temp.pm_seed_due_groups(r.id) LOOP
       idx := idx + 1; last_due := g.rent_due;
       rk := pg_temp.seed_tag() || '-rc-' || r.k || '-' || r.number || '-' || idx;
-      IF r.status = 'active' AND p = 7 AND idx = n THEN
-        -- Partly paid: half of the last instalment.
+      IF r.status = 'active' AND q IN (7, 27) AND idx = n THEN
         last_rid := pg_temp.pm_seed_pay(r.id, round(g.open / 2, 2), g.due_on + r.k % 6, meth, rk, true, NULL);
-      ELSIF r.status = 'active' AND ((p = 6 AND idx = n) OR (p = 8 AND idx > n - 2)) THEN
+      ELSIF r.status = 'active' AND ((q = 6 AND idx = n) OR (q = 16 AND idx > n - 2)) THEN
         NULL;                                                         -- overdue
+      ELSIF r.status = 'active' AND q IN (13, 33) AND idx = n THEN
+        -- Paid 1,000 more than the instalment: the rest stays as credit (applied to the next instalment below).
+        last_rid := pg_temp.pm_seed_pay(r.id, g.open + 1000, g.due_on + r.k % 6, meth, rk, false, NULL);
+        PERFORM public.app_pm_rent_action('receipt_verify', jsonb_build_object('id', last_rid, 'allocations', pg_temp.pm_seed_day_dues(r.id, g.due_on)));
       ELSE
-        last_rid := pg_temp.pm_seed_pay(r.id, g.open + CASE WHEN r.k % 20 = 13 AND idx = n THEN 1000 ELSE 0 END, g.due_on + r.k % 6, meth, rk,
-          NOT (r.status = 'active' AND p = 9 AND idx = n),
+        last_amt := g.open;
+        last_rid := pg_temp.pm_seed_pay(r.id, last_amt, g.due_on + r.k % 6, meth, rk, NOT (r.status = 'active' AND q = 9 AND idx = n),
           CASE WHEN r.k % 4 = 0 AND cardinality(pdf) > 0 THEN pdf[1 + idx % cardinality(pdf)] END);
       END IF;
     END LOOP;
     IF r.status <> 'active' OR n = 0 THEN CONTINUE; END IF;
-    -- What goes wrong: a duplicate rejected, a bounced cheque, a credit applied, promises and disputes.
-    IF p = 9 THEN
+    -- What goes wrong: a duplicate rejected, a bounced cheque paid again by transfer, a credit applied, promises and disputes.
+    IF q IN (9, 29) THEN
       rid := pg_temp.pm_seed_pay(r.id, 500, pg_temp.seed_day(-1), meth, pg_temp.seed_tag() || '-rcx-' || r.k, false, NULL);
       PERFORM public.app_pm_rent_action('receipt_reject', jsonb_build_object('id', rid, 'reason', 'إيصال مكرر لنفس الدفعة'));
     END IF;
-    IF r.k % 20 = 11 AND last_rid IS NOT NULL THEN
+    IF q = 11 AND last_rid IS NOT NULL AND last_amt IS NOT NULL THEN
       PERFORM public.app_pm_rent_action('receipt_reverse', jsonb_build_object('id', last_rid, 'reason', 'شيك مرتجع من البنك'));
+      PERFORM pg_temp.pm_seed_pay(r.id, last_amt, pg_temp.seed_day(-2), CASE WHEN meth = 'owner_direct' THEN meth ELSE 'bank_transfer' END,
+        pg_temp.seed_tag() || '-rcy-' || r.k, true, NULL);
     END IF;
-    IF r.k % 20 = 13 THEN
+    -- The credit goes onto the next instalment; with none left on the lease it stays as the tenant's credit.
+    IF q IN (13, 33) AND pg_temp.pm_seed_open_left(r.id) THEN
       PERFORM public.app_pm_rent_action('credit_apply', jsonb_build_object('lease_id', r.id));
     END IF;
-    IF p IN (6, 8) THEN
-      IF p = 8 THEN
-        res := public.app_pm_rent_action('promise_add', jsonb_build_object('lease_id', r.id, 'amount', 3000, 'promised_on', pg_temp.seed_day(-12),
-          'note', 'وعد بالسداد بعد صرف الراتب'));
-        PERFORM public.app_pm_rent_action('promise_close', jsonb_build_object('lease_id', r.id, 'id', res->>'id', 'status', 'broken'));
-      END IF;
-      res := public.app_pm_rent_action('promise_add', jsonb_build_object('lease_id', r.id, 'amount', 2500,
-        'promised_on', pg_temp.seed_day(CASE WHEN r.k % 3 = 0 THEN -1 ELSE 4 + r.k % 9 END), 'note', 'وعد هاتفي بالسداد'));
-      IF r.k % 9 = 2 THEN PERFORM public.app_pm_rent_action('promise_close', jsonb_build_object('lease_id', r.id, 'id', res->>'id', 'status', 'kept')); END IF;
-      IF r.k % 9 = 5 THEN PERFORM public.app_pm_rent_action('promise_close', jsonb_build_object('lease_id', r.id, 'id', res->>'id', 'status', 'cancelled')); END IF;
+    IF q = 16 THEN
+      res := public.app_pm_rent_action('promise_add', jsonb_build_object('lease_id', r.id, 'amount', 3000, 'promised_on', pg_temp.seed_day(-12),
+        'note', 'وعد بالسداد بعد صرف الراتب'));
+      PERFORM public.app_pm_rent_action('promise_close', jsonb_build_object('lease_id', r.id, 'id', res->>'id', 'status', 'broken'));
     END IF;
-    IF p = 7 AND last_due IS NOT NULL THEN
+    IF q IN (6, 16, 21, 36) THEN
+      res := public.app_pm_rent_action('promise_add', jsonb_build_object('lease_id', r.id, 'amount', 2500,
+        'promised_on', pg_temp.seed_day(CASE WHEN q = 6 THEN -1 ELSE 4 + r.k % 9 END), 'note', 'وعد هاتفي بالسداد'));
+      -- Paid as promised, or the promise dropped once the tenant paid another way.
+      IF q = 36 THEN PERFORM public.app_pm_rent_action('promise_close', jsonb_build_object('lease_id', r.id, 'id', res->>'id', 'status', 'kept')); END IF;
+      IF q = 21 THEN PERFORM public.app_pm_rent_action('promise_close', jsonb_build_object('lease_id', r.id, 'id', res->>'id', 'status', 'cancelled')); END IF;
+    END IF;
+    IF q IN (7, 27, 37) AND last_due IS NOT NULL THEN
       res := public.app_pm_rent_action('dispute_add', jsonb_build_object('lease_id', r.id, 'due_id', last_due, 'amount', 750,
         'reason', 'يعترض المستأجر على رسوم الخدمات لتعطل المصعد'));
-      IF r.k % 40 = 17 THEN
+      IF q = 37 THEN
         PERFORM public.app_pm_rent_action('dispute_close', jsonb_build_object('lease_id', r.id, 'id', res->>'id', 'status', 'resolved',
           'resolution', 'خُصم جزء من رسوم الخدمة بالاتفاق'));
-      ELSIF r.k % 40 = 7 THEN
+      ELSIF q = 27 THEN
         PERFORM public.app_pm_rent_action('dispute_close', jsonb_build_object('lease_id', r.id, 'id', res->>'id', 'status', 'withdrawn',
           'resolution', 'سحب المستأجر اعتراضه'));
       END IF;
     END IF;
-    -- Balances carried over from before the system: signed off, or waiting for someone to sign them.
-    IF r.k % 15 = 4 THEN
+    -- Balances carried over from before the system: old arrears signed off on a lease already behind, others waiting for sign-off.
+    IF q = 16 THEN
       res := public.app_pm_finance_action('opening_add', jsonb_build_object('kind', 'arrears', 'lease_id', r.id, 'amount', 1500,
         'as_of', pg_temp.seed_day(-30), 'note', pg_temp.seed_note_ar('متأخرات من النظام السابق')));
       PERFORM public.app_pm_finance_action('opening_signoff', jsonb_build_object('id', res->>'id'));
-    ELSIF r.k % 15 = 9 THEN
+    ELSIF q = 4 THEN
+      PERFORM public.app_pm_finance_action('opening_add', jsonb_build_object('kind', 'arrears', 'lease_id', r.id, 'amount', 1200,
+        'as_of', pg_temp.seed_day(-30), 'note', pg_temp.seed_note_ar('متأخرات من النظام السابق بانتظار المراجعة')));
+    ELSIF q IN (19, 29, 39) THEN
       PERFORM public.app_pm_finance_action('opening_add', jsonb_build_object('kind', 'deposit', 'lease_id', r.id, 'amount', 2000,
         'as_of', pg_temp.seed_day(-30), 'note', pg_temp.seed_note_ar('تأمين محفوظ من النظام السابق')));
     END IF;
@@ -733,7 +801,7 @@ function pipelinePart(s, run, e0, e1) {
   return `DO $pm$
 DECLARE e int; vu uuid[]; nv int; uid uuid; vunit uuid; pid uuid; pn jsonb; nm text; ph text; src text; sx int; d int; res jsonb; eid uuid; vid uuid; aid uuid;
   at_ timestamptz; budget numeric; cyc text;
-  apps uuid[] := pg_temp.pm_seed_parties(${PH.applicant}, ${PH.buyer - 1}); tenants uuid[] := pg_temp.pm_seed_parties(${PH.tenant}, ${PH.guarantor - 1});
+  apps uuid[] := pg_temp.pm_seed_parties(${PH.applicant}, ${PH.buyer - 1}); tenants uuid[] := pg_temp.pm_seed_parties_of(${PH.tenant}, ${PH.guarantor - 1}, 'person');
   mg uuid[] := ${STAFF};
   enotes text[] := ARRAY['يبحث عن وحدة قريبة من المدارس.', 'يحتاج موقفين للسيارات.', 'يفضل الدور الأرضي.', 'عائلة من أربعة أفراد.',
     'يسأل عن إمكانية الدفع الشهري.', 'موظف انتقل حديثاً إلى المدينة.'];
@@ -1052,7 +1120,7 @@ BEGIN
       -- A shared area of a building.
       bid := blds[1 + (i / 10) % nb]; area := bareas[1 + (i / 10) % nb]->(i % 2)->>'key';
       ci := (ARRAY[0, 1, 5, 8, 9])[1 + (i / 10) % 5];
-      money := bidxs[1 + (i / 10) % nb] % 3 = 0;
+      money := bidxs[1 + (i / 10) % nb] % 8 <> 2;
     ELSE
       uid := uids[1 + (i * 7) % nu]; ci := (i * 3) % 10;
       money := pg_temp.pm_seed_money(uks[1 + (i * 7) % nu]);
@@ -1081,9 +1149,9 @@ BEGIN
     PERFORM pg_temp.pm_seed_repair((res->>'id')::uuid, 1000 + r.k, r.id, 'high', NULL, pg_temp.pm_seed_owners(r.id), contractors, mg, cancels_, titles[1 + ci], true,
       pg_temp.pm_seed_money(r.k));
   END LOOP;
-  -- A shared cost in each money building: last month's cleaning of the shared areas, split equally, posted and paid.
+  -- A shared cost in every third building: last month's cleaning of the shared areas, split equally, posted and paid.
   FOR i IN 1..nb LOOP
-    IF bidxs[i] % 3 <> 0 THEN CONTINUE; END IF;
+    IF bidxs[i] % 3 <> 0 OR bidxs[i] % 8 = 2 THEN CONTINUE; END IF;
     SELECT coalesce(array_agg(u.id ORDER BY u.k), '{}') INTO bu FROM pg_temp.pm_seed_units() u WHERE u.building_id = blds[i] AND u.status = 'active';
     IF cardinality(bu) = 0 THEN CONTINUE; END IF;
     res := public.app_pm_finance_action('bill_save', jsonb_build_object('supplier_party_id', contractors[1 + 5 % cardinality(contractors)],

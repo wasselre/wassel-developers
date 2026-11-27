@@ -79,6 +79,7 @@ const COVER_NOTES = ['يغطي خلال فترة الإجازة.', 'يحتاج �
 const TIME_NOTES = ['عمل في الموقع', 'اجتماع مع المقاول', 'زيارة عميل'];
 const TIME_REJECT = ['لا يطابق سجل الحضور.', 'غير معتمد من المشرف.'];
 const CORRECTIONS = ['نسيت تسجيل الخروج.', 'امتد العمل بعد الدوام.', 'تصحيح وقت الحضور.'];
+const TODAY = `(now() AT TIME ZONE 'Asia/Riyadh')::date`;
 
 const DECLARE = `self_claims text := current_setting('request.jwt.claims', true);
   me uuid; tag text := pg_temp.seed_tag(); today date := (now() AT TIME ZONE 'Asia/Riyadh')::date;
@@ -317,18 +318,22 @@ BEGIN
         'event_date', CASE WHEN typ IN ('marriage', 'bereavement_close', 'bereavement_sibling', 'paternity') THEN s::text END,
         'reason', pg_temp.seed_note_ar(${pick(LEAVE_REASONS)})));
       ${AS_ME}
-      lid := j->>'id'; p := random();
-      st := CASE WHEN (j->>'ends_on')::date < today
-        THEN CASE WHEN p < 0.60 THEN 'validated' WHEN p < 0.75 THEN 'approved' WHEN p < 0.85 THEN 'rejected' WHEN p < 0.95 THEN 'cancelled' ELSE 'requested' END
+      lid := j->>'id'; fin := (j->>'ends_on')::date; p := random();
+      -- Leave that is over has been decided and checked; only leave from the last three weeks may still
+      -- wait for the manager (requested) or for HR's check (approved).
+      st := CASE WHEN fin < today
+        THEN CASE WHEN p < 0.60 THEN 'validated' WHEN p < 0.75 THEN CASE WHEN s >= today - 21 THEN 'approved' ELSE 'validated' END
+                  WHEN p < 0.85 THEN 'rejected' WHEN p < 0.95 THEN 'cancelled' ELSE CASE WHEN s >= today - 21 THEN 'requested' ELSE 'rejected' END END
         ELSE CASE WHEN p < 0.45 THEN 'requested' WHEN p < 0.75 THEN 'approved' WHEN p < 0.85 THEN 'validated' WHEN p < 0.93 THEN 'rejected' ELSE 'cancelled' END END;
       IF st IN ('approved', 'validated') OR (st IN ('cancelled', 'rejected') AND pg_temp.seed_chance(0.5)) THEN
         ${AS('approver')}
         j := public.app_hr_leave_action('approve', jsonb_build_object('id', lid, 'version', j->>'version'));
-        -- The project teams plan cover for the days away (the HR custodian plans it).
+        -- The project teams plan cover for the days away (the HR custodian plans it); cover for leave that
+        -- is over has always been settled.
         ${AS('cu')}
         FOR cv IN SELECT x FROM jsonb_array_elements(public.app_hr_availability(s, s)->'cover') x
                    WHERE x->'employee'->>'id' = emp::text AND x->>'status' = 'needed' LOOP
-          p := random();
+          p := CASE WHEN fin < today THEN random() * 0.65 ELSE random() END;
           IF p < 0.45 AND cardinality(working) > 1 THEN
             PERFORM public.app_hr_cover_decide((cv->>'id')::uuid, (cv->>'version')::int, 'accepted',
               (SELECT w FROM unnest(working) w WHERE w <> emp ORDER BY random() LIMIT 1), ${pick(COVER_NOTES)});
@@ -366,8 +371,9 @@ $seed_hr_leave$;`;
 
 /**
  * Time: recorded by the acting account; approved by the line manager for their team and by the acting
- * account for everyone else; a correction is asked for by the acting account and decided by the line
- * manager (someone other than who asked), or withdrawn, or left waiting outside that team.
+ * account for everyone else; a correction is asked for by the acting account in the line manager's team
+ * and decided by the line manager (someone other than who asked), or withdrawn. Only the last month's
+ * days and corrections may still be waiting.
  */
 function timeBody(half) {
   return `DO $seed_hr_time$
@@ -385,7 +391,8 @@ BEGIN
       used := used || d;
       te := public.app_hr_time_action('record', jsonb_build_object('employee_id', emp, 'work_date', d::text, 'kind', 'work',
         'minutes', pg_temp.seed_int(36, 54) * 10, 'note', CASE WHEN pg_temp.seed_chance(0.3) THEN pg_temp.seed_note_ar(${pick(TIME_NOTES)}) END));
-      p := random();
+      -- A day more than a month back has been approved or rejected; only recent days may still wait.
+      p := CASE WHEN d < today - 30 THEN random() * 0.68 ELSE random() END;
       ${AS('approver')}
       IF p < 0.60 THEN
         te := public.app_hr_time_action('approve', jsonb_build_object('id', te->>'id', 'version', te->>'version'));
@@ -393,27 +400,30 @@ BEGIN
         te := public.app_hr_time_action('reject', jsonb_build_object('id', te->>'id', 'version', te->>'version', 'reason', ${pick(TIME_REJECT)}));
       END IF;
       ${AS_ME}
-      IF pg_temp.seed_chance(0.15) THEN
+      -- Only the line manager may decide a correction the acting account asked for, so corrections are
+      -- asked for in that team only; an old day's correction has been decided, a recent one may wait.
+      IF team AND pg_temp.seed_chance(0.3) THEN
         te := public.app_hr_time_action('correct', jsonb_build_object('id', te->>'id', 'to_minutes', (te->>'minutes')::int + pg_temp.seed_int(1, 6) * 10,
           'reason', pg_temp.seed_note_ar(${pick(CORRECTIONS)})));
         SELECT x->>'id' INTO cid FROM jsonb_array_elements(te->'corrections') x WHERE x->>'status' = 'requested' LIMIT 1;
         p := random();
-        IF team AND p < 0.55 THEN
+        IF p >= 0.90 AND d < today - 30 THEN p := 0; END IF;
+        IF p < 0.55 THEN
           ${AS('lm')}
           PERFORM public.app_hr_time_action('correction_approve', jsonb_build_object('id', cid));
           ${AS_ME}
-        ELSIF team AND p < 0.80 THEN
+        ELSIF p < 0.80 THEN
           ${AS('lm')}
           PERFORM public.app_hr_time_action('correction_reject', jsonb_build_object('id', cid, 'reason', ${pick(TIME_REJECT)}));
           ${AS_ME}
-        ELSIF (team AND p < 0.90) OR (NOT team AND p < 0.25) THEN
+        ELSIF p < 0.90 THEN
           PERFORM public.app_hr_time_action('correction_withdraw', jsonb_build_object('id', cid));
         END IF;
       END IF;
       IF pg_temp.seed_chance(0.2) THEN
         te := public.app_hr_time_action('record', jsonb_build_object('employee_id', emp, 'work_date', d::text, 'kind', 'overtime',
           'minutes', pg_temp.seed_int(6, 18) * 10));
-        IF pg_temp.seed_chance(0.5) THEN
+        IF d < today - 30 OR pg_temp.seed_chance(0.5) THEN
           ${AS('approver')}
           PERFORM public.app_hr_time_action('approve', jsonb_build_object('id', te->>'id', 'version', te->>'version'));
           ${AS_ME}
@@ -582,6 +592,16 @@ SELECT jsonb_build_object(
   'corrections', (SELECT count(*) FROM public.app_hr_time_corrections WHERE ${marked(t, 'reason')}),
   'packs', (SELECT count(*) FROM public.app_hr_pay_packs WHERE ${keyed(t)}),
   'pack_rows', (SELECT count(*) FROM public.app_hr_pay_pack_rows WHERE pack_id IN (SELECT id FROM public.app_hr_pay_packs WHERE ${keyed(t)})),
+  -- Waiting items too old to be plausible (0 also while seeded): leave that is over and began more than
+  -- three weeks ago still waiting for the manager or HR, days more than a month back still waiting or
+  -- with a correction waiting, and cover still needed for leave that is over.
+  'stale_waiting', (SELECT count(*) FROM public.app_hr_leave_requests WHERE employee_id IN (SELECT id FROM e) AND status IN ('requested', 'approved')
+      AND ends_on < ${TODAY} AND starts_on < ${TODAY} - 21)
+    + (SELECT count(*) FROM public.app_hr_time_entries WHERE employee_id IN (SELECT id FROM e) AND status = 'recorded' AND work_date < ${TODAY} - 30)
+    + (SELECT count(*) FROM public.app_hr_time_corrections c JOIN public.app_hr_time_entries te ON te.id = c.entry_id
+        WHERE te.employee_id IN (SELECT id FROM e) AND c.status = 'requested' AND te.work_date < ${TODAY} - 30)
+    + (SELECT count(*) FROM public.app_hr_cover v JOIN public.app_hr_leave_requests r ON r.id = v.leave_request_id
+        WHERE r.employee_id IN (SELECT id FROM e) AND v.status = 'needed' AND r.ends_on < ${TODAY}),
   -- Kept by design (append-only, and what it holds on to), found through the marker:
   'kept_employees', (SELECT count(*) FROM ke),
   'kept_leave', (SELECT count(*) FROM kl),

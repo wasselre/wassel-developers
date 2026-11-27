@@ -98,7 +98,7 @@ const caseOf = (variable, table) => `CASE ${variable} ${Object.entries(table).ma
 function declare(extra = '') {
   return `self_claims text := current_setting('request.jwt.claims', true);
   me uuid; tag text := pg_temp.seed_tag(); today date := (now() AT TIME ZONE 'Asia/Riyadh')::date;
-  people jsonb; reviewers uuid[]; parties uuid[]; p float8; i integer; k integer; j jsonb; who jsonb; ver integer; ${extra}`;
+  people jsonb; reviewers uuid[]; parties uuid[]; p float8; i integer; k integer; j jsonb; who jsonb; ver integer; due integer; ${extra}`;
 }
 const OPEN = `SELECT u.id INTO me FROM public.users u WHERE u.auth_uid = (self_claims::jsonb ->> 'sub')::uuid;
   -- The "Review · …" accounts: they ask Legal, own agreements and duties, and are named on matters.
@@ -177,12 +177,17 @@ END
 $seed_legal_requests$;`;
 }
 
-/** A duty on an agreement or a matter; its owner closes some, whoever runs duties waives some. */
+/**
+ * A duty on an agreement or a matter; its owner closes some, whoever runs duties waives some. A duty more
+ * than a month past its date has been dealt with (done or waived): only the last month's are still open
+ * and late, so Today and the duty lists lead with plausible items.
+ */
 function obligationSql({ ownerCloses, key, link }) {
-  return `j := public.app_legal_obligation_save(NULL, NULL, jsonb_build_object('title', ${pick(OBLIGATIONS)},
+  return `due := pg_temp.seed_int(-150, 90);
+      j := public.app_legal_obligation_save(NULL, NULL, jsonb_build_object('title', ${pick(OBLIGATIONS)},
         'detail', pg_temp.seed_note_ar(${pick(OBLIGATION_DETAILS)}), 'owner_id', who->>'id',
-        'due_on', pg_temp.seed_day(pg_temp.seed_int(-150, 90))::text) || ${link}, ${key});
-      p := random();
+        'due_on', pg_temp.seed_day(due)::text) || ${link}, ${key});
+      p := CASE WHEN pg_temp.seed_day(due) < today - 30 THEN random() * 0.40 ELSE random() END;
       IF p < 0.30 THEN
         ${ownerCloses ? AS('who') : ''}
         PERFORM public.app_legal_obligation_close((j->>'id')::uuid, (j->>'version')::int, 'done', ${pick(DONE_NOTES)}, NULL);
@@ -520,6 +525,9 @@ SELECT jsonb_build_object(
   'obligations', (SELECT count(*) FROM public.app_legal_obligations WHERE ${keyed(t)} OR ${marked(t, 'detail')}),
   'holds', (SELECT count(*) FROM public.app_legal_holds WHERE ${keyed(t)} OR ${marked(t, 'reason')}),
   'issues', (SELECT count(*) FROM public.app_legal_issues WHERE agreement_id IN (SELECT id FROM ag)),
+  -- Open duties more than a month past their date (0 also while seeded: such a duty has been dealt with).
+  'late_open_duties', (SELECT count(*) FROM public.app_legal_obligations WHERE ${keyed(t)} AND status = 'open'
+    AND due_on < (now() AT TIME ZONE 'Asia/Riyadh')::date - 30),
   -- Kept by design (append-only or locked, and what they hold on to), found through the marker:
   'kept_requests', (SELECT count(*) FROM kr),
   'kept_agreements', (SELECT count(*) FROM ka),

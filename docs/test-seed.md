@@ -114,6 +114,7 @@ hand-off events, offers and reservations with their documents and signatures, po
 leave movements, marketing rules, suppliers and payees). `remove` deletes everything else and
 reports what stays under `kept_*` keys. Because of these, run `remove` before seeding the same run
 id again, and expect a second run to need a new run id.
+Sales clients kept for their offers or reservations are closed by `remove` as `Review · Sales manager`: their appointments still ahead are cancelled, the client is retired (which cancels its open follow-ups) and the run's alarms and escalation-log rows go, so nothing of theirs stays due (`kept_closed_tasks`, `kept_retired_clients`).
 
 ## Exceptions to "through the app's own functions"
 

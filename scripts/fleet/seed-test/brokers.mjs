@@ -9,7 +9,8 @@
  * "Review · Sales manager", who also grants the mandates.
  *
  * Marker: a broker's FAL licence is `<tag>-0001` (the table has no notes field). Every other
- * row is a child of those brokers. Phones: seed_phone(1200 + i).
+ * row is a child of those brokers. Phones: seed_phone(1200 + i), passing over a number another
+ * live run's broker holds (phones are unique per workspace).
  *
  * The functions stamp now(); two service parts move the run's own rows back in time so the
  * registrations, mandates and links have every state (live, expired, ended, replaced,
@@ -43,6 +44,7 @@ import { switchActor, text } from './sql.mjs';
 const OWNER = 'Review · System owner';
 const REVIEWER = 'Review · Sales manager';
 const PHONE_BASE = 1200;
+const PHONE_SPAN = 400; // the next module's numbers start at 1600
 const FICTION = "'^(447700900[0-9]{3}|1[0-9]{3}5550[0-9]{3})$'";
 
 const arr = (list) => `ARRAY[${list.map(text).join(', ')}]`;
@@ -78,7 +80,7 @@ const keptReservations = (T) => `(SELECT r.id FROM public.records r JOIN public.
  */
 function readers(T, names) {
   const mine = `(r.data::text ~ '${T}([^a-z0-9]|$)')`;
-  const fn = (name, returns, body) => `CREATE OR REPLACE FUNCTION pg_temp.${name} RETURNS ${returns} LANGUAGE sql STABLE SECURITY DEFINER AS $f$ ${body} $f$;`;
+  const fn = (name, returns, body, how = 'sql STABLE SECURITY DEFINER') => `CREATE OR REPLACE FUNCTION pg_temp.${name} RETURNS ${returns} LANGUAGE ${how} AS $f$ ${body} $f$;`;
   const all = {
     rows: fn('brk_rows()', 'SETOF public.app_brokers', `SELECT * FROM public.app_brokers WHERE fal_licence LIKE '${T}-%' ORDER BY fal_licence`),
     active: fn('brk_active()', 'uuid[]', `SELECT coalesce(array_agg(id ORDER BY fal_licence), '{}') FROM public.app_brokers WHERE fal_licence LIKE '${T}-%' AND status = 'active'`),
@@ -101,7 +103,7 @@ function readers(T, names) {
     pdfs: fn('brk_pdfs()', 'uuid[]', `SELECT coalesce(array_agg(id ORDER BY array_position(${evidence}::uuid[], id)), '{}') FROM public.files
   WHERE id = ANY (${evidence}::uuid[]) AND mime_type = 'application/pdf'`),
     // This run's open reservation requests (Sales module) on this run's units, one per unit.
-    drafts: fn('brk_drafts(lim int)', 'TABLE(tx uuid, unit uuid, client uuid, project uuid)', `SELECT x.tx, x.unit, x.client, x.project FROM (
+    drafts: fn('brk_drafts(lim int)', 'TABLE(tx uuid, unit uuid, client uuid, project uuid, requested_at timestamptz)', `SELECT x.tx, x.unit, x.client, x.project, x.created_at FROM (
   SELECT DISTINCT ON (u.id) r.id AS tx, u.id AS unit, c.id AS client, r.created_at,
     coalesce(app_private.inventory_id(r.data->'project_master_id'), app_private.inventory_id(r.data->'project_id'), app_private.inventory_id(u.data->'project_id')) AS project
     FROM public.records r JOIN public.models m ON m.id = r.model_id AND m.name = 'reservations'
@@ -117,6 +119,16 @@ function readers(T, names) {
   FROM public.app_broker_registrations g JOIN public.app_brokers b ON b.id = g.broker_id AND b.fal_licence LIKE '${T}-%'
   WHERE g.client_id = c AND g.status = 'active' AND g.expires_at > now()`),
     commission: fn('brk_commission(t uuid)', 'uuid', `SELECT id FROM public.app_commissions WHERE reservation_id = t`),
+    // The commission's registration was made after the reservation request (the basis warning).
+    late: fn('brk_late(cm uuid)', 'boolean', `SELECT coalesce((SELECT g.registered_at > t.created_at FROM public.app_commissions c
+  JOIN public.app_broker_registrations g ON g.id = c.registration_id JOIN public.records t ON t.id = c.reservation_id WHERE c.id = cm), true)`),
+    // A broker registers a client before the client asks to reserve (what the commission basis
+    // checks). The app stamps now(), so this run's own registration is moved to before the request.
+    regBefore: fn('brk_reg_before(c uuid, p uuid, t timestamptz)', 'void', `UPDATE public.app_broker_registrations g
+  SET registered_at = x.at, expires_at = (((x.at AT TIME ZONE 'Asia/Riyadh')::date + 91)::timestamp AT TIME ZONE 'Asia/Riyadh')
+  FROM (SELECT id, t - make_interval(days => 1 + floor(random() * 20)::int, hours => floor(random() * 8)::int) AS at FROM public.app_broker_registrations
+         WHERE client_id = c AND project_id = p AND status = 'active' AND registered_at >= t AND broker_id IN ${ours(T)}) x
+  WHERE g.id = x.id`, 'sql VOLATILE SECURITY DEFINER'),
     // The broker has a mandate open today (what link_issue asks for).
     live: fn('brk_live(b uuid)', 'boolean', `SELECT EXISTS (SELECT 1 FROM public.app_broker_mandates m WHERE m.broker_id = b AND m.status = 'active'
   AND app_private.broker_project_terms(b, m.project_id) IS NOT NULL)`),
@@ -129,11 +141,19 @@ const skip = (what) => `EXCEPTION WHEN SQLSTATE 'WS409' THEN skipped := skipped 
 const report = (key) => `PERFORM set_config('seed.brk_${key}', skipped::text, true);`;
 
 function brokersPart(T, from, to) {
-  return `DO $brk$
-DECLARE i int; p jsonb; w jsonb; office boolean; english boolean; company text; pct text;
+  return `RESET ROLE;
+CREATE OR REPLACE FUNCTION pg_temp.brk_phone_taken(ph text) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $f$ SELECT EXISTS (SELECT 1 FROM public.app_brokers WHERE phone = ph) $f$;
+SET LOCAL ROLE authenticated;
+DO $brk$
+DECLARE i int; k int := ${from - 1}; p jsonb; w jsonb; office boolean; english boolean; company text; pct text;
 BEGIN
   FOR i IN ${from}..${to} LOOP
-    p := pg_temp.seed_person(${PHONE_BASE} + i);
+    -- A broker's phone is unique, so a number another run still holds is passed over (the
+    -- module's own range only).
+    k := k + 1;
+    WHILE pg_temp.brk_phone_taken(pg_temp.seed_phone(${PHONE_BASE} + k)) LOOP k := k + 1; END LOOP;
+    IF k >= ${PHONE_SPAN} THEN RAISE EXCEPTION 'seed-test brokers: no free phone left in this module''s range'; END IF;
+    p := pg_temp.seed_person(${PHONE_BASE} + k);
     office := pg_temp.seed_chance(0.4);
     english := pg_temp.seed_chance(0.2);
     company := '';
@@ -336,33 +356,46 @@ BEGIN
 END $sts$;`;
 }
 
-const PAY_REASONS = ['الوسيط سجّل العميل قبل تأكيد الحجز', 'تطابق التسجيل مع الحجز'];
+const BASIS_REASONS = ['تحققنا من أن تسجيل الوسيط سابق لطلب الحجز', 'تسجيل الوسيط ساري وقت طلب الحجز'];
+const LATE_REASON = 'سُجّل العميل بعد طلب الحجز؛ تنتظر قرار المدير ولا تُعتمد';
 
 /**
  * The last part: a handful of this run's open reservation requests are confirmed for clients of
  * this run's brokers, so the Commissions tab has pending, reviewed, approved, paid and cancelled
  * rows. Only while the company signature exists (see the top); each reservation is all or nothing.
+ * The broker's registration is dated before the client's reservation request, as a real broker
+ * registers a client first; one commission at most (with three or more) keeps a registration made
+ * after the request, so the basis review shows that warning, and it is never approved.
  */
 function commissionsPart(T, count) {
-  return `${readers(T, ['active', 'gate', 'pdfs', 'drafts', 'otherLive', 'oursLive', 'commission'])}
+  return `${readers(T, ['active', 'gate', 'pdfs', 'drafts', 'otherLive', 'oursLive', 'commission', 'late', 'regBefore'])}
 DO $com$
 DECLARE r record; pdfs uuid[] := pg_temp.brk_pdfs(); brokers uuid[] := pg_temp.brk_active(); b uuid; cm uuid; roll float8;
-  done int := 0; skipped int := 0; note text; waiting int := (SELECT count(*) FROM pg_temp.brk_drafts(${count}));
+  done int := 0; skipped int := 0; passed int := 0; note text; waiting int := (SELECT count(*) FROM pg_temp.brk_drafts(${count})); late boolean; late_left boolean := waiting >= 3;
 BEGIN
   IF NOT pg_temp.brk_sign_ready() THEN
     note := 'no reservation confirmed (' || waiting || ' open requests of this run): Sales settings > Reservation form has no company signatory and signature';
   ELSIF cardinality(pdfs) = 0 THEN
     note := 'no reservation confirmed: none of the allowed evidence PDFs exists';
   ELSIF cardinality(brokers) > 0 THEN
-    FOR r IN SELECT * FROM pg_temp.brk_drafts(${count}) LOOP
+    -- A few spare requests, so a client the app would refuse does not cost a commission.
+    FOR r IN SELECT * FROM pg_temp.brk_drafts(${count} + 3) LOOP
+      EXIT WHEN done >= ${count};
+      -- A client whose broker is suspended or inactive cannot be confirmed with a broker's
+      -- commission (one broker per client), so that request stays open.
+      IF EXISTS (SELECT 1 FROM pg_temp.brk_ours_live(r.client) o WHERE NOT o.active) THEN passed := passed + 1; CONTINUE; END IF;
       BEGIN
         IF pg_temp.brk_other_live(r.client) THEN RAISE EXCEPTION 'client registered with a broker outside this run'; END IF;
-        SELECT o.broker INTO b FROM pg_temp.brk_ours_live(r.client) o ORDER BY (o.project = r.project) DESC, o.active DESC LIMIT 1;
+        -- The client's broker for this project; otherwise an active broker of theirs, or any active one.
+        SELECT o.broker INTO b FROM pg_temp.brk_ours_live(r.client) o WHERE o.project = r.project ORDER BY o.active DESC LIMIT 1;
+        IF b IS NULL THEN SELECT o.broker INTO b FROM pg_temp.brk_ours_live(r.client) o WHERE o.active LIMIT 1; END IF;
         IF b IS NULL THEN b := pg_temp.seed_pick(brokers); END IF;
         IF NOT EXISTS (SELECT 1 FROM pg_temp.brk_ours_live(r.client) o WHERE o.broker = b AND o.project = r.project) THEN
           PERFORM public.app_broker_action('registration_save', jsonb_build_object('broker_id', b, 'client_id', r.client, 'project_id', r.project,
             'note', pg_temp.seed_note_ar('وسيط الحجز')));
         END IF;
+        late := late_left;
+        IF NOT late THEN PERFORM pg_temp.brk_reg_before(r.client, r.project, r.requested_at); END IF;
         -- The reservation steps as the deal panel takes them: handed over in person, the signed
         -- form and the payment evidence attached (existing files), then the payment confirmed.
         PERFORM public.app_inventory_action('mark_reservation_sent', r.unit, r.tx, jsonb_build_object('channel', 'in_person'));
@@ -375,17 +408,26 @@ BEGIN
             'content', jsonb_build_array(jsonb_build_object('type', 'text', 'text', pg_temp.seed_note_ar('نموذج حجز'))))))));
         cm := pg_temp.brk_commission(r.tx);
         IF cm IS NULL THEN RAISE EXCEPTION 'the confirmation made no commission'; END IF;
-        roll := random();
-        IF roll >= 0.3 AND roll < 0.92 THEN
-          PERFORM public.app_commission_review_action('basis_confirm', cm, jsonb_build_object('reason', pg_temp.seed_note_ar(pg_temp.seed_pick(${arr(PAY_REASONS)}))));
-        END IF;
-        IF roll >= 0.5 AND roll < 0.92 THEN PERFORM public.app_commission_action('approve', cm, '{}'::jsonb); END IF;
-        IF roll >= 0.7 AND roll < 0.92 THEN
-          PERFORM public.app_commission_action('pay', cm, jsonb_build_object('paid_on', least(current_date, pg_temp.seed_day(-pg_temp.seed_int(0, 20))),
-            'reference', 'REF-' || lpad(pg_temp.seed_int(1, 999999)::text, 6, '0')));
-        END IF;
-        IF roll >= 0.92 THEN
-          PERFORM public.app_commission_action('cancel', cm, jsonb_build_object('reason', pg_temp.seed_note_ar('اتفاق مع الوسيط على إلغاء العمولة')));
+        -- The basis read from the commission itself: a registration after the request (the one
+        -- deliberate case, or a back-date that did not apply) is reviewed with the warning spelled
+        -- out and left pending, never approved; a later candidate keeps the case if this one predated.
+        IF pg_temp.brk_late(cm) THEN
+          PERFORM public.app_commission_review_action('basis_confirm', cm, jsonb_build_object('reason', pg_temp.seed_note_ar(${text(LATE_REASON)})));
+          late_left := false;
+        ELSE
+          -- pending (25%), basis reviewed (20%), approved (25%), paid (20%), cancelled (10%).
+          roll := random();
+          IF roll >= 0.25 AND roll < 0.9 THEN
+            PERFORM public.app_commission_review_action('basis_confirm', cm, jsonb_build_object('reason', pg_temp.seed_note_ar(pg_temp.seed_pick(${arr(BASIS_REASONS)}))));
+          END IF;
+          IF roll >= 0.45 AND roll < 0.9 THEN PERFORM public.app_commission_action('approve', cm, '{}'::jsonb); END IF;
+          IF roll >= 0.7 AND roll < 0.9 THEN
+            PERFORM public.app_commission_action('pay', cm, jsonb_build_object('paid_on', least(current_date, pg_temp.seed_day(-pg_temp.seed_int(0, 20))),
+              'reference', 'REF-' || lpad(pg_temp.seed_int(1, 999999)::text, 6, '0')));
+          END IF;
+          IF roll >= 0.9 THEN
+            PERFORM public.app_commission_action('cancel', cm, jsonb_build_object('reason', pg_temp.seed_note_ar('اتفاق مع الوسيط على إلغاء العمولة')));
+          END IF;
         END IF;
         done := done + 1;
       EXCEPTION WHEN OTHERS THEN
@@ -394,7 +436,8 @@ BEGIN
       END;
     END LOOP;
   END IF;
-  PERFORM set_config('seed.brk_commissions_note', coalesce(note, '') || ' (confirmed ' || done || ', skipped ' || skipped || ')', true);
+  PERFORM set_config('seed.brk_commissions_note', coalesce(note, '') || ' (confirmed ' || done || ', skipped ' || skipped
+    || ', passed over ' || passed || ': client with an inactive broker)', true);
 END $com$;
 RESET ROLE;
 DO $brk_quiet$
@@ -517,6 +560,12 @@ function summary(T) {
      FROM public.app_broker_portal_links WHERE broker_id IN ${b} GROUP BY 1`)},
   'commission_status', ${group(`SELECT status AS st, count(*) n FROM public.app_commissions WHERE broker_id IN ${b} GROUP BY 1`)},
   'commissions_note', current_setting('seed.brk_commissions_note', true),
+  -- Commissions whose broker registered the client after the reservation request (the basis
+  -- review's warning), and how many of those were approved or paid (should stay 0).
+  'commissions_registered_after_request', (SELECT count(*) FROM public.app_commissions c JOIN public.app_broker_registrations g ON g.id = c.registration_id
+     JOIN public.records t ON t.id = c.reservation_id WHERE c.broker_id IN ${b} AND g.registered_at > t.created_at),
+  'registered_after_approved_or_paid', (SELECT count(*) FROM public.app_commissions c JOIN public.app_broker_registrations g ON g.id = c.registration_id
+     JOIN public.records t ON t.id = c.reservation_id WHERE c.broker_id IN ${b} AND g.registered_at > t.created_at AND c.status IN ('approved', 'paid')),
   'skipped', (SELECT coalesce(sum(nullif(current_setting('seed.brk_' || k, true), '')::int), 0)
      FROM unnest(ARRAY['registrations', 'second_wave', 'requests', 'reviews']) k))`;
 }

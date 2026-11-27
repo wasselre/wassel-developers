@@ -8,3 +8,8 @@ export const HqAccessProvider = AccessContext.Provider;
 export function useCan(key: string): boolean {
   return useContext(AccessContext).includes(key);
 }
+
+/** Every permission key the operator holds. */
+export function useKeys(): readonly string[] {
+  return useContext(AccessContext);
+}

@@ -1,0 +1,143 @@
+// The board's canvas: the app's existing @xyflow/react canvas with boxes and arrows. Select one box by clicking,
+// several with Ctrl/⌘-click, or a group by drawing a box around them (Shift-drag, or the "select an area" switch).
+// Dragging a box keeps its place; drawing from a box's handle to another draws an arrow.
+import {
+  Background, Controls, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, SelectionMode, useNodesInitialized, useNodesState, useReactFlow,
+  type Connection, type Edge, type Node, type NodeProps, type OnSelectionChangeParams,
+} from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
+import { BoxSelect, Hand } from 'lucide-react';
+import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useHqText } from '../../../hqI18n';
+import { useT } from './devUi';
+
+export type BoxData = {
+  title: string;
+  /** Small lines under the title: status chips, roles, counts. */
+  body?: ReactNode;
+  /** Pictures of the screens the step uses. */
+  pictures?: ReactNode;
+  tone?: 'plain' | 'danger' | 'success';
+  child?: boolean;
+  rtl?: boolean;
+} & Record<string, unknown>;
+
+export type BoxNode = Node<BoxData, 'box'>;
+
+const Box = memo(function Box({ data, selected }: NodeProps<BoxNode>) {
+  const rtl = Boolean(data.rtl);
+  const border = selected ? 'border-2 border-brand-copper ring-2 ring-brand-copper/30' : data.tone === 'danger' ? 'border border-[#8E2F22]/50' : data.tone === 'success' ? 'border border-[#2F5634]/50' : 'border border-brand-earth/25';
+  return (
+    <div dir="auto" className={`w-[260px] rounded-xl bg-white p-3 text-start shadow-sm ${border} ${data.child ? 'bg-brand-sand/30' : ''}`}>
+      <Handle type="target" position={rtl ? Position.Right : Position.Left} className="!h-3 !w-3 !border-2 !border-white !bg-brand-shade" />
+      <p className="text-base font-bold leading-6 text-brand-shade">{data.title}</p>
+      {data.body && <div className="mt-2 flex flex-wrap gap-1 text-sm text-brand-earth">{data.body}</div>}
+      {data.pictures && <div className="mt-2 flex gap-1 overflow-hidden">{data.pictures}</div>}
+      <Handle type="source" position={rtl ? Position.Left : Position.Right} className="!h-3 !w-3 !border-2 !border-white !bg-brand-copper" />
+    </div>
+  );
+});
+
+const nodeTypes = { box: Box };
+
+export type CanvasItem = { id: string; x: number | null; y: number | null; data: BoxData };
+
+/** Where a box without a stored place goes: rows of four, in order. */
+export function defaultPlace(index: number) {
+  return { x: (index % 4) * 320, y: Math.floor(index / 4) * 220 };
+}
+
+function CanvasInner({ items, edges, selected, onSelect, onOpen, onMoved, onConnect, onEdgeClick, canConnect, label }: {
+  items: CanvasItem[];
+  edges: { id: string; from: string; to: string; label?: string; dashed?: boolean }[];
+  selected: ReadonlySet<string>;
+  onSelect: (ids: string[]) => void;
+  onOpen?: (id: string) => void;
+  onMoved?: (moved: { id: string; x: number; y: number }[]) => void;
+  onConnect?: (from: string, to: string) => void;
+  onEdgeClick?: (id: string) => void;
+  canConnect: boolean;
+  label: string;
+}) {
+  const T = useT();
+  const { language } = useHqText();
+  // In Arabic the flow runs from right to left: stored places are mirrored on the way in and out.
+  const flip = language === 'ar' ? -1 : 1;
+  const [areaMode, setAreaMode] = useState(false);
+  const initial = useMemo<BoxNode[]>(() => items.map((item, index) => {
+    const place = item.x !== null && item.y !== null ? { x: item.x, y: item.y } : defaultPlace(index);
+    return { id: item.id, type: 'box', data: { ...item.data, rtl: flip < 0 }, selected: selected.has(item.id), position: { x: place.x * flip, y: place.y } };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [items, flip]);
+  const [nodes, setNodes, onNodesChange] = useNodesState<BoxNode>(initial);
+  // Open readable: fit once the boxes are measured, never below 0.6 (a large map is then scrolled, not shrunk).
+  const measured = useNodesInitialized();
+  const { fitView } = useReactFlow();
+  const [fitted, setFitted] = useState(false);
+  useEffect(() => {
+    if (!measured || fitted) return;
+    setFitted(true);
+    requestAnimationFrame(() => { void fitView({ padding: 0.15, maxZoom: 1, minZoom: 0.6 }); });
+  }, [measured, fitted, fitView]);
+  useEffect(() => { setNodes(initial.map((node) => ({ ...node, selected: selected.has(node.id) }))); }, [initial]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setNodes((current) => current.map((node) => (node.selected === selected.has(node.id) ? node : { ...node, selected: selected.has(node.id) }))); }, [selected, setNodes]);
+
+  const flowEdges = useMemo<Edge[]>(() => edges.map((edge) => ({
+    id: edge.id, source: edge.from, target: edge.to, label: edge.label || undefined,
+    markerEnd: { type: MarkerType.ArrowClosed, color: '#A66A3F' },
+    style: { stroke: '#A66A3F', strokeWidth: 1.8, strokeDasharray: edge.dashed ? '6 5' : undefined },
+    labelStyle: { fontSize: 13, fill: '#6B4226' }, interactionWidth: 18,
+  })), [edges]);
+
+  const selectionChange = useCallback(({ nodes: picked }: OnSelectionChangeParams) => {
+    const ids = picked.map((node) => node.id).sort();
+    const current = [...selected].sort();
+    if (ids.join('|') !== current.join('|')) onSelect(ids);
+  }, [onSelect, selected]);
+
+  return (
+    <div className="relative h-[clamp(420px,calc(100vh_-_320px),760px)] w-full overflow-hidden rounded-2xl border border-brand-earth/20 bg-brand-cream" dir="ltr">
+      <ReactFlow
+        aria-label={label}
+        nodes={nodes}
+        edges={flowEdges}
+        nodeTypes={nodeTypes}
+        onNodesChange={onNodesChange}
+        onSelectionChange={selectionChange}
+        onNodeDoubleClick={(_, node) => onOpen?.(node.id)}
+        onNodeDragStop={(_, __, moved) => onMoved?.(moved.map((node) => ({ id: node.id, x: Math.round(node.position.x * flip), y: Math.round(node.position.y) })))}
+        onConnect={(connection: Connection) => { if (connection.source && connection.target && connection.source !== connection.target) onConnect?.(connection.source, connection.target); }}
+        onEdgeClick={(_, edge) => onEdgeClick?.(edge.id)}
+        nodesConnectable={canConnect}
+        nodesDraggable={Boolean(onMoved)}
+        selectionOnDrag={areaMode}
+        panOnDrag={areaMode ? [1, 2] : true}
+        selectionMode={SelectionMode.Partial}
+        multiSelectionKeyCode={['Meta', 'Control']}
+        selectionKeyCode="Shift"
+        deleteKeyCode={null}
+        minZoom={0.3}
+        maxZoom={1.6}
+        proOptions={{ hideAttribution: true }}
+      >
+        <Background gap={20} size={1} color="#D9C7A8" />
+        <Controls showInteractive={false} position="bottom-left" />
+      </ReactFlow>
+      <div className="absolute end-3 top-3 z-10 flex gap-2" dir="auto">
+        <button
+          type="button"
+          aria-pressed={areaMode}
+          onClick={() => setAreaMode((value) => !value)}
+          className={`inline-flex min-h-11 items-center gap-2 rounded-xl border px-3 text-sm font-bold focus-visible:outline-2 focus-visible:outline-brand-earth ${areaMode ? 'border-2 border-brand-copper bg-brand-sand text-brand-earth' : 'border-brand-earth/30 bg-white text-brand-earth'}`}
+        >
+          {areaMode ? <BoxSelect aria-hidden="true" size={18} /> : <Hand aria-hidden="true" size={18} />}
+          {areaMode ? T('تحديد منطقة: اسحب حول الصناديق', 'Select an area: drag around boxes') : T('تحريك اللوحة', 'Move the board')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export default function Canvas(props: Parameters<typeof CanvasInner>[0]) {
+  return <ReactFlowProvider><CanvasInner {...props} /></ReactFlowProvider>;
+}

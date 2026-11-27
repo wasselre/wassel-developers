@@ -5,8 +5,9 @@ import { loadWebsiteRequests, type HqSource } from '../../data/hq';
 import { useHqText, type HqKey } from '../../hqI18n';
 import { formatNumber } from '../../i18n';
 import FleetPage from '../FleetPage';
-import { useCan } from './access';
+import { useCan, useKeys } from './access';
 import JobsPage from './JobsPage';
+import DevSpace from './dev/DevSpace';
 import AuditPage from './AuditPage';
 import ClientPage from './ClientPage';
 import ClientsPage from './ClientsPage';
@@ -18,17 +19,19 @@ import TicketsPage from './TicketsPage';
 import { parseRoute, routeHref, type HqRoute, type Navigate } from './routes';
 import { quietButton } from './ui';
 
-const menu: { name: 'clients' | 'tickets' | 'requests' | 'jobs' | 'prices' | 'audit' | 'fleet'; label: HqKey }[] = [
-  { name: 'clients', label: 'navClients' },
-  { name: 'tickets', label: 'navTickets' },
-  { name: 'requests', label: 'navRequests' },
-  { name: 'jobs', label: 'navJobs' },
-  { name: 'prices', label: 'navPrices' },
-  { name: 'audit', label: 'navAudit' },
-  { name: 'fleet', label: 'navFleet' },
+const menu: { name: 'clients' | 'tickets' | 'requests' | 'jobs' | 'dev' | 'prices' | 'audit' | 'fleet'; label: HqKey; key?: string }[] = [
+  { name: 'clients', label: 'navClients', key: 'hq.clients.view' },
+  { name: 'tickets', label: 'navTickets', key: 'hq.tickets.view' },
+  { name: 'requests', label: 'navRequests', key: 'hq.requests.view' },
+  { name: 'jobs', label: 'navJobs', key: 'hq.jobs.view' },
+  { name: 'dev', label: 'navDev', key: 'hq.dev.use' },
+  { name: 'prices', label: 'navPrices', key: 'hq.prices.view' },
+  { name: 'audit', label: 'navAudit', key: 'hq.audit.view' },
+  { name: 'fleet', label: 'navFleet', key: 'fleet.view' },
 ];
 
 function section(route: HqRoute): (typeof menu)[number]['name'] {
+  if (route.name === 'devProcess' || route.name === 'devSource' || route.name === 'devTicket') return 'dev';
   if (route.name === 'job' || route.name === 'applications') return 'jobs';
   if (route.name === 'client') return 'clients';
   if (route.name === 'ticket') return 'tickets';
@@ -41,7 +44,19 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
 }) {
   const { t, language, setLanguage } = useHqText();
   const canViewJobs = useCan('hq.jobs.view');
-  const [route, setRoute] = useState<HqRoute>(() => initialRoute ?? (typeof window === 'undefined' ? { name: 'clients' } : parseRoute(window.location.hash)));
+  const canUseDev = useCan('hq.dev.use');
+  const canViewClients = useCan('hq.clients.view');
+  // Someone who may use only the development space (product owner, developer) opens on it, not on the clients page.
+  const keys = useKeys();
+  // An operator without the clients page (the product owner, a developer) sees only the sections they may open.
+  const devOnly = !canViewClients && canUseDev;
+  const home: HqRoute = devOnly ? { name: 'dev' } : { name: 'clients' };
+  const [route, setRoute] = useState<HqRoute>(() => {
+    if (initialRoute) return initialRoute;
+    if (typeof window === 'undefined') return home;
+    const hash = window.location.hash.replace(/^#\/?/, '');
+    return hash ? parseRoute(window.location.hash) : home;
+  });
   const [requestsVersion, setRequestsVersion] = useState(0);
   const [returnRequestId, setReturnRequestId] = useState<string | null>(null);
   const [requestDeleted, setRequestDeleted] = useState(false);
@@ -84,7 +99,7 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
     <div className="min-h-screen text-brand-shade">
       <header className="border-b border-brand-earth/15 bg-white">
         <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-8">
-          <a href={routeHref({ name: 'clients' })} onClick={(event) => { event.preventDefault(); navigate({ name: 'clients' }); }} className="min-h-11 py-2 text-xl font-bold leading-7 text-brand-shade focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-earth">
+          <a href={routeHref(home)} onClick={(event) => { event.preventDefault(); navigate(home); }} className="min-h-11 py-2 text-xl font-bold leading-7 text-brand-shade focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-earth">
             {t('hqName')}
           </a>
           <div className="flex flex-wrap items-center gap-2">
@@ -94,7 +109,7 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
         </div>
         <nav aria-label={t('hqName')} className="mx-auto w-full max-w-[1440px] px-2 sm:px-6">
           <ul className="flex flex-wrap gap-x-1">
-            {menu.filter(item => item.name !== 'jobs' || canViewJobs).map((item) => {
+            {menu.filter(item => (item.name !== 'jobs' || canViewJobs) && (item.name !== 'dev' || canUseDev) && (!devOnly || !item.key || keys.includes(item.key))).map((item) => {
               const active = item.name === current;
               return (
                 <li key={item.name}>
@@ -142,6 +157,7 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
           />
         )}
         {(route.name === 'jobs' || route.name === 'job' || route.name === 'applications') && <JobsPage key={JSON.stringify(route)} source={hqSource} route={route} navigate={navigate} />}
+        {(route.name === 'dev' || route.name === 'devProcess' || route.name === 'devSource' || route.name === 'devTicket') && <DevSpace source={hqSource} route={route} navigate={navigate} />}
         {route.name === 'prices' && <PricesPage source={hqSource} />}
         {route.name === 'audit' && <AuditPage source={hqSource} navigate={navigate} />}
         {route.name === 'fleet' && <FleetPage source={fleetSource} fakeMode={fakeMode} embedded />}

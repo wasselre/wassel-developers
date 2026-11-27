@@ -1,0 +1,140 @@
+// The app's screens for a workspace: every page and tab of the access catalogue (src/lib/access/pages.ts), and the
+// named views inside them (pop-ups, drawers, dialogs), each with its current picture and the steps it serves.
+// A screen linked to no step is a candidate for removal.
+import { Plus } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { deleteOwned, loadScreens, saveView, setScreenPicture, setScreenRoute, type DevScreen, type DevWorkspace } from '../../../data/dev';
+import type { HqSource } from '../../../data/hq';
+import { useHqText } from '../../../hqI18n';
+import { formatNumber } from '../../../i18n';
+import { HqLink, type Navigate } from '../routes';
+import { Busy, Choices, Empty, Loaded, Notice, mainButton, outlineButton, quietButton, useLoad } from '../ui';
+import { Field, FileButton, ScreenPicture, formatDate, inputClass, screenLabel, useFileLinks, useRefusal, useT } from './devUi';
+
+export default function Screens({ source, workspace, navigate }: { source: HqSource; workspace: DevWorkspace; navigate: Navigate }) {
+  const T = useT();
+  const { language } = useHqText();
+  const [show, setShow] = useState<'all' | 'unlinked' | 'retired'>('all');
+  const [state, reload] = useLoad(() => loadScreens(source, { workspace: workspace.key, includeRetired: show === 'retired' }), [source, workspace.key, show]);
+  return (
+    <div className="space-y-5">
+      <p className="max-w-3xl text-base leading-7 text-brand-earth">
+        {T('صور الصفحات والتبويبات تُلتقط تلقائياً على شركة الاختبار بعد كل إصدار. صور النوافذ المنبثقة تُرفع يدوياً أو يرفعها Claude. الشاشة غير المرتبطة بأي خطوة مرشحة للإزالة.', 'Page and tab pictures are captured automatically on the test company after each release. Pop-up pictures are uploaded by a person or by Claude. A screen linked to no step is a candidate for removal.')}
+      </p>
+      <Choices label={T('اعرض', 'Show')} value={show} onChange={setShow} options={[
+        { value: 'all' as const, label: T('كل الشاشات', 'Every screen') },
+        { value: 'unlinked' as const, label: T(`غير المرتبطة بخطوة (${formatNumber(workspace.unlinkedScreens, language)}) — مرشحة للإزالة`, `Linked to no step (${formatNumber(workspace.unlinkedScreens, language)}) — candidates for removal`) },
+        { value: 'retired' as const, label: T('مع الشاشات المُزالة من التطبيق', 'Including screens removed from the app') },
+      ]} />
+      <Loaded state={state} onRetry={reload}>{(screens) => {
+        const rows = show === 'unlinked' ? screens.filter((s) => s.steps === 0 && !s.retired) : show === 'retired' ? screens : screens.filter((s) => !s.retired);
+        if (!rows.length) {
+          return <Empty title={show === 'unlinked' ? T('كل الشاشات مرتبطة بخطوات', 'Every screen is linked to a step') : T('لا شاشات بعد', 'No screens yet')}
+            hint={show === 'unlinked' ? undefined : T('تُضاف الصفحات والتبويبات حين يعمل سكربت التقاط الشاشات بعد إصدار على شركة الاختبار.', 'Pages and tabs arrive when the screen-capture script runs after a test-company release.')} />;
+        }
+        return <ScreenGrid source={source} screens={rows} all={screens} navigate={navigate} reload={reload} />;
+      }}</Loaded>
+    </div>
+  );
+}
+
+function ScreenGrid({ source, screens, all, navigate, reload }: { source: HqSource; screens: DevScreen[]; all: DevScreen[]; navigate: Navigate; reload: () => void }) {
+  const links = useFileLinks(source, screens.map((screen) => screen.picture?.path));
+  return (
+    <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      {screens.map((screen) => <ScreenCard key={screen.key} source={source} screen={screen} link={screen.picture ? links[screen.picture.path] : undefined} pages={all} navigate={navigate} reload={reload} />)}
+    </ul>
+  );
+}
+
+function ScreenCard({ source, screen, link, navigate, reload }: { source: HqSource; screen: DevScreen; link?: string; pages: DevScreen[]; navigate: Navigate; reload: () => void }) {
+  const T = useT();
+  const { language } = useHqText();
+  const refusal = useRefusal();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [editingRoute, setEditingRoute] = useState(false);
+  const [route, setRoute] = useState(screen.route ?? '');
+  const [addingView, setAddingView] = useState(false);
+  const act = async (work: () => Promise<unknown>) => {
+    setBusy(true); setError(null);
+    try { await work(); reload(); } catch (e) { setError(refusal(e)); } finally { setBusy(false); }
+  };
+  const kind = screen.kind === 'page' ? T('صفحة', 'Page') : screen.kind === 'tab' ? T('تبويب', 'Tab') : T('نافذة داخل صفحة', 'View inside a page');
+  return (
+    <li className="space-y-3 rounded-2xl border border-brand-earth/20 bg-white p-4">
+      <ScreenPicture screen={screen} link={link} size="large" />
+      <div>
+        <p className="text-sm font-bold text-brand-earth">{kind}{screen.retired ? T(' · أُزيلت من التطبيق', ' · removed from the app') : ''}</p>
+        <h3 className="text-lg font-bold leading-7">{screenLabel(screen, language)}</h3>
+        <p className="text-sm text-brand-earth" dir="ltr">{screen.key}{screen.route ? ` · ${screen.route}` : ''}</p>
+        {screen.pictureAt && (
+          <p className="text-sm text-brand-earth">
+            {screen.pictureOrigin === 'capture' ? T('التُقطت تلقائياً', 'Captured automatically') : T('رُفعت يدوياً', 'Uploaded')} · {formatDate(screen.pictureAt, language)}
+            {screen.pictureRelease ? ` · ${screen.pictureRelease.slice(0, 8)}` : ''}
+          </p>
+        )}
+      </div>
+      <div>
+        {screen.steps === 0
+          ? <p className="text-base font-bold text-[#8E2F22]">{T('غير مرتبطة بأي خطوة — مرشحة للإزالة', 'Linked to no step — a candidate for removal')}</p>
+          : (
+            <ul className="space-y-1">
+              {(screen.stepList ?? []).map((step) => (
+                <li key={step.id}>
+                  <HqLink to={{ name: 'devProcess', id: step.processId }} navigate={navigate} className="text-base underline-offset-4 hover:underline">{step.processTitle} ← {step.title}</HqLink>
+                </li>
+              ))}
+            </ul>
+          )}
+      </div>
+      {error && <Notice tone="danger">{error}</Notice>}
+      <div className="flex flex-wrap gap-2">
+        <FileButton label={screen.picture ? T('استبدال الصورة', 'Replace the picture') : T('رفع صورة', 'Upload a picture')} accept="image/png,image/jpeg,image/webp" busy={busy}
+          onFile={(file) => void act(() => setScreenPicture(source, screen.key, file))} />
+        {screen.kind !== 'view' && <button type="button" className={quietButton} onClick={() => setAddingView((value) => !value)}><Plus aria-hidden="true" size={18} />{T('نافذة داخلها', 'A view inside it')}</button>}
+        {screen.kind !== 'view' && <button type="button" className={quietButton} onClick={() => setEditingRoute((value) => !value)}>{T('عنوان الالتقاط', 'Capture address')}</button>}
+        {screen.kind === 'view' && <button type="button" className={quietButton} disabled={busy} onClick={() => void act(() => deleteOwned(source, 'screen.view_delete', { key: screen.key }))}>{T('حذف النافذة', 'Delete the view')}</button>}
+      </div>
+      {editingRoute && (
+        <form className="space-y-2" onSubmit={(event) => { event.preventDefault(); void act(() => setScreenRoute(source, screen.key, route.trim())).then(() => setEditingRoute(false)); }}>
+          <Field label={T('العنوان في التطبيق (يبدأ بـ /)', 'Address in the app (starts with /)')} hint={T('يفتحه سكربت الالتقاط على شركة الاختبار.', 'The capture script opens it on the test company.')} htmlFor={`route-${screen.key}`}>
+            <input id={`route-${screen.key}`} dir="ltr" className={inputClass} value={route} onChange={(e) => setRoute(e.target.value)} placeholder="/property-management/today" />
+          </Field>
+          <button type="submit" className={outlineButton} disabled={busy}>{T('حفظ العنوان', 'Save the address')}</button>
+        </form>
+      )}
+      {addingView && <NewView source={source} screen={screen} onSaved={() => { setAddingView(false); reload(); }} />}
+    </li>
+  );
+}
+
+function NewView({ source, screen, onSaved }: { source: HqSource; screen: DevScreen; onSaved: () => void }) {
+  const T = useT();
+  const refusal = useRefusal();
+  const [labelAr, setLabelAr] = useState('');
+  const [labelEn, setLabelEn] = useState('');
+  const [name, setName] = useState('');
+  const [viewKind, setViewKind] = useState('popup');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true); setError(null);
+    try { await saveView(source, { pageKey: screen.key, name: name.trim().toLowerCase(), labelAr, labelEn, viewKind }); onSaved(); } catch (e) { setError(refusal(e)); } finally { setBusy(false); }
+  };
+  return (
+    <form onSubmit={submit} className="space-y-3 rounded-xl border border-brand-earth/15 p-3" noValidate>
+      <Choices label={T('النوع', 'Kind')} value={viewKind} onChange={setViewKind} options={[
+        { value: 'popup', label: T('نافذة منبثقة', 'Pop-up') }, { value: 'drawer', label: T('درج جانبي', 'Drawer') }, { value: 'dialog', label: T('مربع حوار', 'Dialog') }, { value: 'other', label: T('غير ذلك', 'Other') },
+      ]} />
+      <Field label={T('الاسم بالعربية', 'Arabic name')} htmlFor={`view-ar-${screen.key}`}><input id={`view-ar-${screen.key}`} className={inputClass} value={labelAr} onChange={(e) => setLabelAr(e.target.value)} maxLength={200} /></Field>
+      <Field label={T('الاسم بالإنجليزية', 'English name')} htmlFor={`view-en-${screen.key}`}><input id={`view-en-${screen.key}`} dir="ltr" className={inputClass} value={labelEn} onChange={(e) => setLabelEn(e.target.value)} maxLength={200} /></Field>
+      <Field label={T('مفتاح قصير (حروف لاتينية وشرطات)', 'Short key (letters and dashes)')} hint="renew-dialog" htmlFor={`view-key-${screen.key}`}>
+        <input id={`view-key-${screen.key}`} dir="ltr" className={inputClass} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
+      </Field>
+      {error && <Notice tone="danger">{error}</Notice>}
+      <button type="submit" className={mainButton} disabled={busy}><Busy busy={busy}>{null}</Busy>{T('إضافة النافذة', 'Add the view')}</button>
+    </form>
+  );
+}

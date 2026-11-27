@@ -2,7 +2,14 @@
 import type { ReactNode } from 'react';
 import type { WebsiteRequestFilter } from '../../data/hq';
 
+export type DevTab = 'board' | 'sources' | 'screens' | 'tickets' | 'connect';
+export const DEV_TABS: DevTab[] = ['board', 'sources', 'screens', 'tickets', 'connect'];
+
 export type HqRoute =
+  | { name: 'dev'; ws?: string; tab?: DevTab }
+  | { name: 'devProcess'; id: string }
+  | { name: 'devSource'; id: string }
+  | { name: 'devTicket'; id: string; ws?: string; targets?: string }
   | { name: 'jobs' }
   | { name: 'job'; id: string }
   | { name: 'applications'; id: string; applicationId?: string }
@@ -21,6 +28,17 @@ const requestFilters: WebsiteRequestFilter[] = ['new', 'contacted', 'meeting_set
 export function parseRoute(hash: string): HqRoute {
   const [path, query = ''] = hash.replace(/^#\/?/, '').split('?');
   const parts = path!.split('/').filter(Boolean).map((part) => decodeURIComponent(part));
+  if (parts[0] === 'dev') {
+    const tab = DEV_TABS.find((value) => value === parts[2]);
+    const ws = parts[1] && /^[a-z][a-z0-9_]{0,39}$/.test(parts[1]) ? parts[1] : undefined;
+    return { name: 'dev', ws, tab };
+  }
+  if (parts[0] === 'dev-process' && parts[1]) return { name: 'devProcess', id: parts[1] };
+  if (parts[0] === 'dev-source' && parts[1]) return { name: 'devSource', id: parts[1] };
+  if (parts[0] === 'dev-ticket' && parts[1]) {
+    const params = new URLSearchParams(query);
+    return { name: 'devTicket', id: parts[1], ws: params.get('ws') ?? undefined, targets: params.get('targets') ?? undefined };
+  }
   if (parts[0] === 'jobs' && parts[1]) return { name: 'job', id: parts[1] };
   if (parts[0] === 'jobs') return { name: 'jobs' };
   if (parts[0] === 'applications' && parts[1]) return { name: 'applications', id: parts[1], applicationId: parts[2] };
@@ -42,6 +60,16 @@ export function parseRoute(hash: string): HqRoute {
 }
 
 export function routeHref(route: HqRoute): string {
+  if (route.name === 'dev') return `#/dev${route.ws ? `/${route.ws}${route.tab && route.tab !== 'board' ? `/${route.tab}` : ''}` : ''}`;
+  if (route.name === 'devProcess') return `#/dev-process/${encodeURIComponent(route.id)}`;
+  if (route.name === 'devSource') return `#/dev-source/${encodeURIComponent(route.id)}`;
+  if (route.name === 'devTicket') {
+    const params = new URLSearchParams();
+    if (route.ws) params.set('ws', route.ws);
+    if (route.targets) params.set('targets', route.targets);
+    const query = params.toString();
+    return `#/dev-ticket/${encodeURIComponent(route.id)}${query ? `?${query}` : ''}`;
+  }
   if (route.name === 'job') return `#/jobs/${encodeURIComponent(route.id)}`;
   if (route.name === 'applications') return `#/applications/${encodeURIComponent(route.id)}${route.applicationId ? '/' + encodeURIComponent(route.applicationId) : ''}`;
   if (route.name === 'client') return `#/clients/${encodeURIComponent(route.slug)}`;

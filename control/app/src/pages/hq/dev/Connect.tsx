@@ -1,0 +1,110 @@
+// The Claude connection: personal tokens for the development-space connector (MCP) and API. A token acts as you,
+// can read and change only the development space, and is shown once. Revoke it when it is no longer needed.
+import { Copy, KeyRound } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { connectorUrls, createToken, loadTokens, revokeToken } from '../../../data/dev';
+import type { HqSource } from '../../../data/hq';
+import { useHqText } from '../../../hqI18n';
+import { Busy, Choices, Loaded, Notice, mainButton, outlineButton, quietButton, useLoad } from '../ui';
+import { Field, Section, formatDate, inputClass, useRefusal, useT } from './devUi';
+
+export default function Connect({ source }: { source: HqSource }) {
+  const T = useT();
+  const { language } = useHqText();
+  const refusal = useRefusal();
+  const [state, reload] = useLoad(() => loadTokens(source), [source]);
+  const [label, setLabel] = useState('Claude');
+  const [days, setDays] = useState('90');
+  const [made, setMade] = useState<{ token: string; label: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const urls = connectorUrls();
+  const copy = async (text: string, what: string) => {
+    try { await navigator.clipboard.writeText(text); setCopied(what); } catch { setCopied(null); }
+  };
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true); setError(null);
+    try {
+      const result = await createToken(source, label, Number(days));
+      setMade({ token: result.token, label: result.label });
+      reload();
+    } catch (e) {
+      setError(refusal(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const mcpUrl = urls?.mcp ?? T('(يظهر العنوان حين يتصل مقر وصل بمشروع التحكم)', '(the address shows when HQ is connected to the control project)');
+  return (
+    <div className="space-y-5">
+      <Section title={T('ماذا يستطيع Claude', 'What Claude can do')}>
+        <p className="max-w-3xl text-base leading-7">
+          {T('بعد الربط يقرأ Claude ويكتب في مساحة التطوير فقط: المصادر والإجراءات والخطوات والشاشات والروابط والتذاكر، ويرفع الصور والنماذج. لا يصل إلى العملاء ولا الأسعار ولا الأسطول. كل تغيير يُسجَّل باسمك في سجل التغييرات.', 'Once connected, Claude reads and writes only the development space: sources, processes, steps, screens, links and tickets, and it can upload pictures and mockups. It cannot reach clients, prices or the fleet. Every change is recorded in your name in the change log.')}
+        </p>
+        <p className="mt-2 max-w-3xl text-base leading-7 text-brand-earth">
+          {T('أمثلة: «أضف خطوة لتحصيل الإيجار»، «حوّل مقابلة الأمس إلى ملاحظات على إجراء الودائع»، «افتح تذكرة لهذا النموذج».', 'For example: “add a step to rent collection”, “turn yesterday’s interview into notes on the deposits process”, “open a ticket for this mockup”.')}
+        </p>
+      </Section>
+
+      <Section title={T('اتصال جديد', 'New connection')}>
+        <form onSubmit={submit} className="space-y-4" noValidate>
+          <Field label={T('اسم الاتصال', 'Connection name')} hint={T('مثلاً: Claude على جهاز محمد', 'For example: Claude on Muhammad’s computer')} htmlFor="token-label">
+            <input id="token-label" className={inputClass} value={label} onChange={(e) => setLabel(e.target.value)} maxLength={80} />
+          </Field>
+          <Choices label={T('يعمل لمدة', 'Valid for')} value={days} onChange={setDays} options={[
+            { value: '30', label: T('30 يوماً', '30 days') }, { value: '90', label: T('90 يوماً', '90 days') }, { value: '365', label: T('سنة', 'A year') },
+          ]} />
+          {error && <Notice tone="danger">{error}</Notice>}
+          <button type="submit" className={mainButton} disabled={busy}><Busy busy={busy}><KeyRound aria-hidden="true" size={18} /></Busy>{T('إنشاء الاتصال', 'Make the connection')}</button>
+        </form>
+        {made && (
+          <div className="mt-5 space-y-3 rounded-xl border-2 border-brand-copper bg-brand-sand/40 p-4" role="status">
+            <p className="text-base font-bold">{T('انسخ المفتاح الآن: لن يظهر مرة أخرى.', 'Copy the key now: it is not shown again.')}</p>
+            <code dir="ltr" className="block break-all rounded-lg bg-white p-3 text-sm">{made.token}</code>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={outlineButton} onClick={() => void copy(made.token, 'token')}><Copy aria-hidden="true" size={18} />{T('نسخ المفتاح', 'Copy the key')}</button>
+              {urls && <button type="button" className={outlineButton} onClick={() => void copy(`${urls.mcp}/${made.token}`, 'url')}><Copy aria-hidden="true" size={18} />{T('نسخ عنوان الموصل بالمفتاح', 'Copy the connector address with the key')}</button>}
+            </div>
+            {copied && <p className="text-sm">{copied === 'token' ? T('نُسخ المفتاح.', 'Key copied.') : T('نُسخ العنوان.', 'Address copied.')}</p>}
+            <div className="space-y-2 text-base leading-7">
+              <p className="font-bold">{T('في Claude (claude.ai أو تطبيق سطح المكتب):', 'In Claude (claude.ai or the desktop app):')}</p>
+              <p>{T('الإعدادات ← الموصلات ← إضافة موصل مخصص، والصق «عنوان الموصل بالمفتاح». عامله ككلمة سر.', 'Settings → Connectors → Add custom connector, and paste the “connector address with the key”. Treat it like a password.')}</p>
+              <p className="font-bold">{T('في Claude Code:', 'In Claude Code:')}</p>
+              <code dir="ltr" className="block break-all rounded-lg bg-white p-3 text-sm">{`claude mcp add --transport http wassel-hq ${urls?.mcp ?? '<address>'} --header "Authorization: Bearer ${made.token}"`}</code>
+            </div>
+          </div>
+        )}
+        <p className="mt-4 text-sm leading-6 text-brand-earth" dir="auto">{T('عنوان الموصل:', 'Connector address:')} <span dir="ltr">{mcpUrl}</span></p>
+      </Section>
+
+      <Section title={T('اتصالاتك', 'Your connections')}>
+        <Loaded state={state} onRetry={reload}>{(tokens) => tokens.length === 0 ? <p className="text-base text-brand-earth">{T('لا اتصالات بعد.', 'No connections yet.')}</p> : (
+          <ul className="divide-y divide-brand-earth/10">
+            {tokens.map((token) => {
+              const live = !token.revokedAt && new Date(token.expiresAt) > new Date();
+              return (
+                <li key={token.id} className="flex flex-wrap items-center gap-3 py-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-base font-bold">{token.label} <span dir="ltr" className="text-sm font-medium text-brand-earth">…{token.hint}</span></p>
+                    <p className="text-sm text-brand-earth">
+                      {token.revokedAt ? T(`أُلغي ${formatDate(token.revokedAt, language)}`, `Revoked ${formatDate(token.revokedAt, language)}`)
+                        : live ? T(`يعمل حتى ${formatDate(token.expiresAt, language)}`, `Valid until ${formatDate(token.expiresAt, language)}`)
+                          : T('انتهت مدته', 'Expired')}
+                      {' · '}{token.lastUsedAt ? T(`آخر استخدام ${formatDate(token.lastUsedAt, language)}`, `Last used ${formatDate(token.lastUsedAt, language)}`) : T('لم يُستخدم', 'Never used')}
+                    </p>
+                  </div>
+                  {live && <button type="button" className={quietButton} disabled={busy} onClick={async () => {
+                    setBusy(true); setError(null);
+                    try { await revokeToken(source, token.id); reload(); } catch (e) { setError(refusal(e)); } finally { setBusy(false); }
+                  }}>{T('إلغاء الاتصال', 'Revoke')}</button>}
+                </li>
+              );
+            })}
+          </ul>
+        )}</Loaded>
+      </Section>
+    </div>
+  );
+}

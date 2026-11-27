@@ -1,0 +1,134 @@
+// The development space: one workspace at a time, with its process board, sources, screens and tickets, and the
+// Claude connection. Everything is read and written through public.hq_dev (hq.dev.use).
+import { loadWorkspaces, type DevWorkspace } from '../../../data/dev';
+import type { HqSource } from '../../../data/hq';
+import { useHqText } from '../../../hqI18n';
+import { formatNumber } from '../../../i18n';
+import { useCan } from '../access';
+import { HqLink, type DevTab, type HqRoute, type Navigate } from '../routes';
+import { Denied, Loaded, PageTitle, quietButton, useLoad } from '../ui';
+import Board from './Board';
+import Connect from './Connect';
+import ProcessPage from './ProcessPage';
+import Screens from './Screens';
+import SourcePage from './SourcePage';
+import Sources from './Sources';
+import TicketPage from './TicketPage';
+import Tickets from './Tickets';
+import { useT } from './devUi';
+
+const TABS: { tab: DevTab; ar: string; en: string }[] = [
+  { tab: 'board', ar: 'الإجراءات', en: 'Processes' },
+  { tab: 'sources', ar: 'المصادر', en: 'Sources' },
+  { tab: 'screens', ar: 'الشاشات', en: 'Screens' },
+  { tab: 'tickets', ar: 'التذاكر', en: 'Tickets' },
+  { tab: 'connect', ar: 'اتصال Claude', en: 'Claude connection' },
+];
+
+export default function DevSpace({ source, route, navigate }: { source: HqSource; route: HqRoute; navigate: Navigate }) {
+  const allowed = useCan('hq.dev.use');
+  if (!allowed) return <Denied permission="hq.dev.use" />;
+  if (route.name === 'devProcess') return <ProcessPage key={route.id} source={source} id={route.id} navigate={navigate} />;
+  if (route.name === 'devSource') return <SourcePage key={route.id} source={source} id={route.id} navigate={navigate} />;
+  if (route.name === 'devTicket') return <TicketPage key={`${route.id}:${route.targets ?? ''}`} source={source} id={route.id} ws={route.ws} targets={route.targets} navigate={navigate} />;
+  if (route.name !== 'dev') return null;
+  return <Home source={source} ws={route.ws} tab={route.tab ?? 'board'} navigate={navigate} />;
+}
+
+function Home({ source, ws, tab, navigate }: { source: HqSource; ws?: string; tab: DevTab; navigate: Navigate }) {
+  const T = useT();
+  const { language } = useHqText();
+  const [state, reload] = useLoad(() => loadWorkspaces(source), [source]);
+  return (
+    <>
+      <PageTitle
+        title={T('مساحة التطوير', 'Development space')}
+        hint={T('لكل مساحة عمل: المصادر، وخريطة إجراءات العمل وخطواتها، وشاشات التطبيق التي تخدم كل خطوة، وتذاكر التطوير.', 'For each workspace: the sources, the map of business processes and their steps, the app screens each step uses, and the development tickets.')}
+        actions={<button type="button" className={quietButton} onClick={reload}>{T('تحديث', 'Refresh')}</button>}
+      />
+      <Loaded state={state} onRetry={reload}>{(spaces) => {
+        const current = spaces.find((space) => space.key === ws) ?? spaces[0]!;
+        return (
+          <div className="mt-6 space-y-5">
+            <WorkspacePicker spaces={spaces} current={current} tab={tab} navigate={navigate} />
+            <Progress space={current} />
+            <nav aria-label={T('أقسام مساحة التطوير', 'Development space sections')} className="border-b border-brand-earth/15">
+              <ul className="flex flex-wrap gap-x-1">
+                {TABS.map((item) => (
+                  <li key={item.tab}>
+                    <HqLink
+                      to={{ name: 'dev', ws: current.key, tab: item.tab }}
+                      navigate={navigate}
+                      className={`inline-flex min-h-11 items-center border-b-2 px-3 text-base font-bold focus-visible:outline-2 focus-visible:outline-brand-earth ${item.tab === tab ? 'border-brand-earth text-brand-shade' : 'border-transparent text-brand-earth'}`}
+                    >
+                      <span aria-current={item.tab === tab ? 'page' : undefined}>{T(item.ar, item.en)}</span>
+                      {item.tab === 'tickets' && current.openTickets > 0 && <span className="ms-1 text-sm">({formatNumber(current.openTickets, language)})</span>}
+                      {item.tab === 'screens' && current.unlinkedScreens > 0 && <span className="ms-1 text-sm">({formatNumber(current.unlinkedScreens, language)} {T('بلا خطوة', 'unlinked')})</span>}
+                    </HqLink>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+            {tab === 'board' && <Board key={current.key} source={source} workspace={current} navigate={navigate} onChanged={reload} />}
+            {tab === 'sources' && <Sources key={current.key} source={source} workspace={current} navigate={navigate} />}
+            {tab === 'screens' && <Screens key={current.key} source={source} workspace={current} navigate={navigate} />}
+            {tab === 'tickets' && <Tickets key={current.key} source={source} workspace={current} navigate={navigate} />}
+            {tab === 'connect' && <Connect source={source} />}
+          </div>
+        );
+      }}</Loaded>
+    </>
+  );
+}
+
+function WorkspacePicker({ spaces, current, tab, navigate }: { spaces: DevWorkspace[]; current: DevWorkspace; tab: DevTab; navigate: Navigate }) {
+  const T = useT();
+  const { language } = useHqText();
+  return (
+    <div>
+      <p id="dev-workspace-label" className="mb-2 text-sm font-bold text-brand-earth">{T('مساحة العمل', 'Workspace')}</p>
+      <div role="group" aria-labelledby="dev-workspace-label" className="flex flex-wrap gap-2">
+        {spaces.map((space) => {
+          const chosen = space.key === current.key;
+          return (
+            <HqLink
+              key={space.key}
+              to={{ name: 'dev', ws: space.key, tab }}
+              navigate={navigate}
+              className={`inline-flex min-h-11 items-center gap-2 rounded-xl border px-4 py-2 text-base font-bold focus-visible:outline-2 focus-visible:outline-brand-earth sm:min-h-10 ${chosen ? 'border-2 border-brand-copper bg-brand-sand text-brand-earth' : 'border-brand-earth/30 bg-white text-brand-earth'}`}
+            >
+              <span aria-current={chosen ? 'true' : undefined}>{language === 'ar' ? space.nameAr : space.nameEn}</span>
+              {space.processes > 0 && <span className="text-sm font-medium">{formatNumber(space.processes, language)}</span>}
+            </HqLink>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** The workspace's progress: its processes by status, as shown at the Thursday demo. */
+function Progress({ space }: { space: DevWorkspace }) {
+  const T = useT();
+  const { language } = useHqText();
+  const n = (value: number) => formatNumber(value, language);
+  const items: [string, number, string][] = [
+    [T('الإجراءات', 'Processes'), space.processes, ''],
+    [T('أكّدها مشغّل حقيقي', 'Confirmed by an operator'), space.confirmed, ''],
+    [T('غير صالح للاستخدام', 'Not usable'), space.status.not_usable, 'text-[#8E2F22]'],
+    [T('يعمل', 'Works'), space.status.works, 'text-[#2F5634]'],
+    [T('مُثبت', 'Proven'), space.status.proven, 'text-[#2F5634]'],
+    [T('لم يُقيَّم', 'Not rated'), space.status.unrated, ''],
+    [T('المصادر', 'Sources'), space.sources, ''],
+  ];
+  return (
+    <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+      {items.map(([label, value, tone]) => (
+        <div key={label} className="rounded-xl border border-brand-earth/15 bg-white px-3 py-2">
+          <dt className="text-sm text-brand-earth">{label}</dt>
+          <dd className={`text-xl font-bold leading-8 ${tone}`}>{n(value)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}

@@ -5,6 +5,7 @@ import type {
 } from './hq';
 import { riyadhToday } from './hq';
 import { defaultFields, type Job, type Application } from './jobs';
+import type { DevFake } from './devFake';
 
 type Item = Omit<HqCatalogueItem, 'prices' | 'upcoming'>;
 
@@ -96,7 +97,7 @@ const WEBSITE_REQUESTS: HqWebsiteRequest[] = [
 ];
 
 export function createFakeHqSource(options: { keys?: string[]; failWith?: { code: string; message: string } } = {}): HqSource {
-  const keys = options.keys ?? ['hq.clients.view', 'hq.switches.manage', 'hq.prices.view', 'hq.prices.manage', 'hq.wallet.view', 'hq.tickets.view', 'hq.tickets.manage', 'hq.requests.view', 'hq.requests.manage', 'hq.audit.view', 'hq.jobs.view', 'hq.jobs.manage', 'hq.applications.view', 'hq.applications.manage'];
+  const keys = options.keys ?? ['hq.clients.view', 'hq.switches.manage', 'hq.prices.view', 'hq.prices.manage', 'hq.wallet.view', 'hq.tickets.view', 'hq.tickets.manage', 'hq.requests.view', 'hq.requests.manage', 'hq.audit.view', 'hq.jobs.view', 'hq.jobs.manage', 'hq.applications.view', 'hq.applications.manage', 'hq.dev.use'];
   const prices: { item: string; period: Period; amountSar: number | null; from: string }[] = [];
   const requests = WEBSITE_REQUESTS.map((request) => ({ ...request, contactVia: [...request.contactVia], departments: [...request.departments] }));
   const requestStatuses: WebsiteRequestStatus[] = ['new', 'contacted', 'meeting_set', 'closed', 'spam'];
@@ -343,10 +344,23 @@ export function createFakeHqSource(options: { keys?: string[]; failWith?: { code
     hq_audit_log: () => keys.includes('hq.audit.view') ? { data: audit, error: null } : denied('hq.audit.view'),
   };
 
+  // The development space runs the real control chain on an in-page PGlite, loaded only when first used.
+  let devFake: Promise<DevFake> | null = null;
+  const devSpace = () => (devFake ??= import('./devFake').then(({ createDevFake }) => createDevFake(keys)));
+  const applicationFiles = { download: async (path: string) => keys.includes('hq.applications.view') && path==='sample/cv.pdf' ? {data:new Blob(['%PDF-1.7\nSynthetic CV fixture'],{type:'application/pdf'}),error:null} : {data:null,error:new Error('permission_required')} };
+  const devFiles = {
+    upload: async (path: string, file: Blob) => (await devSpace()).storage.upload(path, file),
+    remove: async (paths: string[]) => (await devSpace()).storage.remove(paths),
+    download: async (path: string) => (await devSpace()).storage.download(path),
+    createSignedUrls: async (paths: string[], seconds: number) => (await devSpace()).storage.createSignedUrls(paths, seconds),
+  };
+
   return {
-    storage: { from: () => ({ download: async (path: string) => keys.includes('hq.applications.view') && path==='sample/cv.pdf' ? {data:new Blob(['%PDF-1.7\nSynthetic CV fixture'],{type:'application/pdf'}),error:null} : {data:null,error:new Error('permission_required')} }) },
+    storage: { from: (bucket: string) => (bucket === 'hq-dev' ? devFiles : applicationFiles) },
+    functions: { invoke: async (name: string, invokeOptions: { body: Record<string, unknown> }) => (await devSpace()).functions.invoke(name, invokeOptions) },
     async rpc(name, args = {}) {
       if (options.failWith) return { data: null, error: options.failWith };
+      if (name.startsWith('hq_dev')) return (await devSpace()).rpc(name, args);
       const handler = handlers[name];
       return handler ? handler(args) : { data: null, error: { code: 'P0001', message: 'unknown_request' } };
     },

@@ -5,6 +5,8 @@ export type RpcResult = { data: unknown; error: RpcError | null };
 export type HqSource = {
   storage?: { from: (bucket: string) => { download: (path: string) => PromiseLike<{ data: Blob | null; error: unknown }> } };
   rpc: (name: string, args?: Record<string, unknown>) => PromiseLike<RpcResult>;
+  /** Edge Functions of the control project (the development space's transcription). */
+  functions?: { invoke: (name: string, options: { body: Record<string, unknown> }) => Promise<{ data: any; error: any }> }; // eslint-disable-line @typescript-eslint/no-explicit-any
 };
 
 export type CatalogueKind = 'workspace' | 'ai_feature' | 'product';

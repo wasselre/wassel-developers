@@ -11,6 +11,8 @@ export default defineConfig({
   root: appRoot,
   publicDir: path.resolve(appRoot, '../../public'),
   plugins: [react()],
+  // Sample mode runs the control chain on PGlite in the page; its WebAssembly bundle must not be pre-bundled.
+  optimizeDeps: { exclude: ['@electric-sql/pglite'] },
   server: {
     port: Number(process.env.PORT) || 5201,
   },

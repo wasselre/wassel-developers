@@ -1,13 +1,14 @@
 name: HQ screen pictures
-# After each successful TEST release, capture every page and tab of the app on the TEST company and file the pictures
-# in the HQ development space (scripts/hq-dev/capture-screens.mjs). It browses TEST as the capture account and writes
-# only the development space in HQ; it changes no company, release or setting.
+# After each TEST release (a push to main, which the TEST company serves), wait until TEST serves that commit, then
+# capture every page and tab of the app there and file the pictures in the HQ development space
+# (scripts/hq-dev/capture-screens.mjs). It browses TEST as a dedicated test-company account and writes only the
+# development space in HQ; it changes no company, release or setting.
 #
-# Runs only when the repository variable HQ_CAPTURE_ENVIRONMENT names the GitHub deployment environment that Vercel
-# reports for the TEST company's production deployments (for example "Production – <TEST Vercel project>"),
-# HQ_CAPTURE_TEST_REF names the TEST project ref, and the secrets below exist. Until then it does nothing. It can also be started by hand.
+# Runs only when the repository variables HQ_CAPTURE_TEST_ORIGIN and HQ_CAPTURE_TEST_REF and the secrets below exist;
+# until then it does nothing. It can also be started by hand with a list of screen keys.
 on:
-  deployment_status:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       only:
@@ -20,27 +21,40 @@ concurrency:
   cancel-in-progress: true
 jobs:
   capture:
-    if: >-
-      vars.HQ_CAPTURE_ENVIRONMENT != '' && (
-        github.event_name == 'workflow_dispatch' ||
-        (github.event.deployment_status.state == 'success' && github.event.deployment.environment == vars.HQ_CAPTURE_ENVIRONMENT)
-      )
+    if: vars.HQ_CAPTURE_TEST_ORIGIN != '' && vars.HQ_CAPTURE_TEST_REF != ''
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.deployment.sha || github.sha }}
+          ref: ${{ github.sha }}
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
       - run: npm ci
       - run: npx playwright-core install chromium
+      # TEST builds main on its own; wait (up to 25 minutes) until it serves this commit or a later one.
+      - name: Wait for TEST to serve this commit
+        if: github.event_name == 'push'
+        env:
+          TEST_ORIGIN: ${{ vars.HQ_CAPTURE_TEST_ORIGIN }}
+          SHA: ${{ github.sha }}
+        run: |
+          for i in $(seq 1 50); do
+            served=$(curl -fsS --max-time 10 "$TEST_ORIGIN/api/version" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).sha||"")}catch{console.log("")}})') || served=""
+            case "$served" in ""|*[!0-9a-f]*) ;; *)
+              if [ "${SHA#"$served"}" != "$SHA" ]; then exit 0; fi
+              if git cat-file -e "$served^{commit}" 2>/dev/null && git merge-base --is-ancestor "$SHA" "$served"; then exit 0; fi;;
+            esac
+            sleep 30
+          done
+          echo "TEST did not serve $SHA in time"; exit 1
       - run: node scripts/hq-dev/capture-screens.mjs
         env:
           CAPTURE_ONLY: ${{ inputs.only }}
-          RELEASE: ${{ github.event.deployment.sha || github.sha }}
+          RELEASE: ${{ github.sha }}
           HQ_DEV_URL: ${{ secrets.HQ_DEV_URL }}
           HQ_DEV_TOKEN: ${{ secrets.HQ_DEV_CAPTURE_TOKEN }}
           TEST_ORIGIN: ${{ vars.HQ_CAPTURE_TEST_ORIGIN }}

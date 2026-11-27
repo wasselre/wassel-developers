@@ -3,6 +3,7 @@
 -- REL-L1: a stale save raised SQLSTATE 40001 (serialization_failure). PostgREST treats class 40 as a retryable
 --   transaction error, so HQ waited for a gateway timeout and the connector said "failed". It is now a plain
 --   raised error (P0001) with the same message, version_conflict.
+-- BW-L2: ticket assignees left out accounts that cannot sign in (the screen-capture account, closed reviewer accounts).
 -- REL-L2: list arguments were checked with `jsonb_typeof(..) <> 'array'`, which is NULL, so skipped, when the key is
 --   missing. screens.sync with no items then retired every screen. Both entry points now check the argument shapes of
 --   the operations that take lists or numbers before dispatching, so a missing or wrong-shaped argument is refused.
@@ -35,12 +36,23 @@ BEGIN
   END IF;
 END $$;
 
+-- Who a ticket can be assigned to: operators who may use the development space and can sign in.
+CREATE FUNCTION control_private.hq_dev_assignees() RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
+BEGIN
+  RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('id', o.user_id, 'email', o.email) ORDER BY o.email), '[]'::jsonb)
+    FROM public.fleet_operators o
+    JOIN auth.users u ON u.id = o.user_id
+    WHERE control_private.hq_dev_allowed(o.user_id) AND (u.banned_until IS NULL OR u.banned_until <= now()));
+END $$;
+
 CREATE OR REPLACE FUNCTION public.hq_dev(p_op text, p_args jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
 BEGIN
   PERFORM control_private.hq_guard('hq.dev.use');
   IF p_op = 'screens.sync' THEN RAISE EXCEPTION 'unknown_operation' USING ERRCODE = '22023', DETAIL = p_op; END IF;
   PERFORM control_private.hq_dev_args_check(p_op, coalesce(p_args, '{}'::jsonb));
+  IF p_op = 'operators.list' THEN RETURN control_private.hq_dev_assignees(); END IF;
   RETURN control_private.hq_dev_run(auth.uid(), 'app', p_op, p_args);
 END $$;
 
@@ -62,10 +74,12 @@ BEGIN
       'userId', tok.user_id, 'token', tok.label, 'expiresAt', tok.expires_at);
   END IF;
   PERFORM control_private.hq_dev_args_check(p_op, coalesce(p_args, '{}'::jsonb));
+  IF p_op = 'operators.list' THEN RETURN control_private.hq_dev_assignees(); END IF;
   RETURN control_private.hq_dev_run(tok.user_id, 'connector', p_op, p_args);
 END $$;
 
 REVOKE ALL ON FUNCTION control_private.hq_dev_args_check(text, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION control_private.hq_dev_assignees() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.hq_dev(text, jsonb) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.hq_dev_connector(text, text, jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.hq_dev(text, jsonb) TO authenticated;

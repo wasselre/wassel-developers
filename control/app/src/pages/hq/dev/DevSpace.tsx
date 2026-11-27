@@ -160,7 +160,7 @@ function Week({ source, space, navigate }: { source: HqSource; space: DevWorkspa
               {week.ticketsDone.map((ticket) => (
                 <li key={ticket.id}>
                   <HqLink to={{ name: 'devTicket', id: ticket.id }} navigate={navigate} className="font-bold underline-offset-4 hover:underline">#{n(ticket.number)} {ticket.title}</HqLink>
-                  {ticket.checkText && <p className="text-sm leading-6 text-brand-earth" dir="auto">{T('تحقق: ', 'Checked by: ')}{ticket.checkText}</p>}
+                  {ticket.checkText && <p className="text-sm leading-6 text-brand-earth" dir="auto">{T('طريقة التحقق: ', 'How it was checked: ')}{ticket.checkText}</p>}
                 </li>
               ))}
             </ul>

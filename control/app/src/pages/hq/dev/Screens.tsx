@@ -57,7 +57,7 @@ export default function Screens({ source, workspace, navigate }: { source: HqSou
         }
         return (
           <>
-            <p role="status" className="text-base text-brand-earth">{T(`${formatNumber(rows.length, language)} شاشة`, `${formatNumber(rows.length, language)} screens`)}</p>
+            <p role="status" className="text-base text-brand-earth">{T(`${formatNumber(rows.length, language)} شاشة`, rows.length === 1 ? '1 screen' : `${formatNumber(rows.length, language)} screens`)}</p>
             <ScreenGrid source={source} screens={rows} all={screens} navigate={navigate} reload={reload} />
           </>
         );

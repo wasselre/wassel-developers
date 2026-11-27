@@ -15,7 +15,7 @@ export default function Connect({ source }: { source: HqSource }) {
   const [state, reload] = useLoad(() => loadTokens(source), [source]);
   const [label, setLabel] = useState('Claude');
   const [days, setDays] = useState('90');
-  const [made, setMade] = useState<{ token: string; label: string } | null>(null);
+  const [made, setMade] = useState<{ token: string; label: string; id: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -34,7 +34,7 @@ export default function Connect({ source }: { source: HqSource }) {
     setBusy(true); setError(null);
     try {
       const result = await createToken(source, label.trim(), Number(days));
-      setMade({ token: result.token, label: result.label });
+      setMade({ token: result.token, label: result.label, id: result.id });
       reload();
     } catch (e) {
       setError(refusal(e));
@@ -108,7 +108,7 @@ export default function Connect({ source }: { source: HqSource }) {
                     confirmLabel={T('نعم، ألغِ الاتصال', 'Yes, revoke it')}
                     onConfirm={async () => {
                       setBusy(true); setListError(null);
-                      try { await revokeToken(source, token.id); reload(); } catch (e) { setListError(refusal(e)); } finally { setBusy(false); }
+                      try { await revokeToken(source, token.id); if (made?.id === token.id) setMade(null); reload(); } catch (e) { setListError(refusal(e)); } finally { setBusy(false); }
                     }} />}
                 </li>
               );

@@ -42,7 +42,7 @@ beforeAll(async () => {
     GRANT SELECT, INSERT, DELETE ON storage.objects TO authenticated;
     GRANT ALL ON storage.objects TO service_role;
     CREATE SCHEMA auth;
-    CREATE TABLE auth.users(id uuid PRIMARY KEY);
+    CREATE TABLE auth.users(id uuid PRIMARY KEY, banned_until timestamptz);
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
       $$ SELECT nullif(current_setting('test.auth_uid', true), '')::uuid $$;
     CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS
@@ -114,6 +114,14 @@ describe('processes, steps, sources, screens and tickets', () => {
     expect(got.edges).toEqual([expect.objectContaining({ from: stepA, to: stepB })]);
     expect(got.children[0].title).toBe('Late rent');
     expect(got.stepList[0].exceptions).toEqual(['Tenant pays in cash']);
+  });
+
+  it('offers as assignees only operators who can sign in', async () => {
+    const before = (await dev(PRODUCT, 'operators.list')).map((o) => o.id);
+    expect(before).toContain(PRODUCT);
+    await db.query(`UPDATE auth.users SET banned_until = now() + interval '1 year' WHERE id = $1`, [PRODUCT]);
+    expect((await dev(OWNER, 'operators.list')).map((o) => o.id)).not.toContain(PRODUCT);
+    await db.query(`UPDATE auth.users SET banned_until = NULL WHERE id = $1`, [PRODUCT]);
   });
 
   it('refuses a stale save', async () => {

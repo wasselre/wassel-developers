@@ -104,7 +104,7 @@ function Ordered({ source, workspace, rows, navigate, canMove, showWorkspace, on
                 {[...ticket.targets.map((t) => t.title), ...ticket.screens.map((s) => (language === 'ar' ? s.labelAr : s.labelEn))].filter(Boolean).join('، ') || T('غير مرتبطة بخطوة أو إجراء', 'Not on a step or process')}
               </p>
               <Meta parts={[ticket.assigneeEmail ?? T('بلا مسؤول', 'Unassigned'), `${T('آخر نشاط', 'Last activity')} ${formatDate(ticket.updatedAt, language)}`,
-                ticket.comments > 0 ? T(`${formatNumber(ticket.comments, language)} تعليقات`, `${formatNumber(ticket.comments, language)} comments`) : null]} />
+                ticket.comments > 0 ? (ticket.comments === 1 ? T('تعليق واحد', '1 comment') : T(`${formatNumber(ticket.comments, language)} تعليقات`, `${formatNumber(ticket.comments, language)} comments`)) : null]} />
             </div>
             <Chip tone={ticket.status === 'done' ? 'success' : 'neutral'}>{T(...ticketWords[ticket.status])}</Chip>
             {canMove && (

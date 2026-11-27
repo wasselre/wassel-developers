@@ -87,19 +87,28 @@ Deno.serve(async (request) => {
     return reply(401, { error: 'unauthorized' }, cors);
   }
 
-  const special = specials(service, run);
+  // Deleting a source, ticket, view or file (or replacing a picture) returns the stored paths the database let go;
+  // the objects go with them.
+  const cleaned: Run = async (op, args = {}) => {
+    const result = await run(op, args);
+    const paths = [...(Array.isArray(result?.paths) ? result.paths : []), ...(Array.isArray(result?.replaced) ? result.replaced : []),
+      ...(op === 'file.delete' && typeof result?.path === 'string' ? [result.path] : [])].filter((value) => typeof value === 'string');
+    if (paths.length) await service.storage.from(BUCKET).remove(paths);
+    return result;
+  };
+  const special = specials(service, cleaned);
   try {
     if (request.method !== 'POST') return reply(405, { error: 'method_not_allowed' }, { Allow: 'POST', ...cors });
     if (path === '/mcp' || pathToken) {
       if (!token) return reply(401, { error: 'unauthorized' });
       await run('whoami');
-      const answer = await handleMcp(await readJson(request, Math.ceil(MAX_UPLOAD_BYTES * 1.4) + 100_000), { run, special });
+      const answer = await handleMcp(await readJson(request, Math.ceil(MAX_UPLOAD_BYTES * 1.4) + 100_000), { run: cleaned, special });
       return answer === null ? new Response(null, { status: 202, headers }) : reply(200, answer);
     }
     if (path === '/api') {
       const body = await readJson(request, 2_000_000);
       if (typeof body?.op !== 'string') throw new HqDevError('invalid_op');
-      return reply(200, { result: await run(body.op, body.args ?? {}) });
+      return reply(200, { result: await cleaned(body.op, body.args ?? {}) });
     }
     if (path === '/upload') {
       if (!token) return reply(401, { error: 'unauthorized' });
@@ -117,10 +126,7 @@ Deno.serve(async (request) => {
 
 function specials(service: SupabaseClient, run: Run) {
   const storage = () => service.storage.from(BUCKET);
-  const remove = async (paths: unknown) => {
-    const list = Array.isArray(paths) ? paths.filter((value): value is string => typeof value === 'string') : [];
-    if (list.length) await storage().remove(list);
-  };
+
   const signed = async (path: string, seconds: number) => {
     const { data, error } = await storage().createSignedUrl(path, seconds);
     if (error || !data?.signedUrl) throw new HqDevError('file_not_stored', 404);
@@ -137,8 +143,7 @@ function specials(service: SupabaseClient, run: Run) {
     try {
       const file = await run('files.register', { ownerKind: args.ownerKind, ownerId: args.ownerId, role: args.role, path, name, mime: args.mime, size: bytes.length });
       if (args.ownerKind === 'screen' && args.role === 'picture') {
-        const screen = await run('screen.picture', { key: args.ownerId, fileId: file.id });
-        await remove(screen?.replaced);
+        await run('screen.picture', { key: args.ownerId, fileId: file.id });
       }
       return file;
     } catch (error) {
@@ -154,7 +159,6 @@ function specials(service: SupabaseClient, run: Run) {
 
   async function deleteFile(args: any) {
     const done = await run('file.delete', { id: args?.id });
-    await remove([done?.path]);
     return { deleted: done?.deleted };
   }
 

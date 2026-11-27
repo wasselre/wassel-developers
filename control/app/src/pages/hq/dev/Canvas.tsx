@@ -7,7 +7,7 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { BoxSelect, Hand } from 'lucide-react';
-import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useHqText } from '../../../hqI18n';
 import { useT } from './devUi';
 
@@ -64,6 +64,7 @@ function CanvasInner({ items, edges, selected, onSelect, onOpen, onMoved, onConn
   // In Arabic the flow runs from right to left: stored places are mirrored on the way in and out.
   const flip = language === 'ar' ? -1 : 1;
   const [areaMode, setAreaMode] = useState(false);
+  const touched = useRef(0);
   const initial = useMemo<BoxNode[]>(() => items.map((item, index) => {
     const place = item.x !== null && item.y !== null ? { x: item.x, y: item.y } : defaultPlace(index);
     return { id: item.id, type: 'box', data: { ...item.data, rtl: flip < 0 }, selected: selected.has(item.id), position: { x: place.x * flip, y: place.y } };
@@ -90,13 +91,21 @@ function CanvasInner({ items, edges, selected, onSelect, onOpen, onMoved, onConn
   })), [edges]);
 
   const selectionChange = useCallback(({ nodes: picked }: OnSelectionChangeParams) => {
+    // Only a selection the person made on the canvas goes up; ones the list pushed in are echoes.
+    if (Date.now() - touched.current > 1500) return;
     const ids = picked.map((node) => node.id).sort();
     const current = [...selected].sort();
     if (ids.join('|') !== current.join('|')) onSelect(ids);
   }, [onSelect, selected]);
 
   return (
-    <div className="relative h-[clamp(420px,calc(100vh_-_320px),760px)] w-full overflow-hidden rounded-2xl border border-brand-earth/20 bg-brand-cream" dir="ltr">
+    <div
+      className="relative h-[clamp(420px,calc(100vh_-_320px),760px)] w-full overflow-hidden rounded-2xl border border-brand-earth/20 bg-brand-cream"
+      dir="ltr"
+      onPointerDownCapture={() => { touched.current = Date.now(); }}
+      onPointerUpCapture={() => { touched.current = Date.now(); }}
+      onKeyDownCapture={() => { touched.current = Date.now(); }}
+    >
       <ReactFlow
         aria-label={label}
         nodes={nodes}

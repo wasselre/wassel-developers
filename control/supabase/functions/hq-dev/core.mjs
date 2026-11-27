@@ -1,0 +1,177 @@
+// The hq-dev Edge Function's logic without Deno: the connector's tools, the MCP (JSON-RPC over HTTP) handler, the
+// upload checks and the transcriber's request and answer. index.ts supplies the database, storage and fetch.
+// Every tool is one development-space operation of control_private.hq_dev_run, so the connector can do exactly
+// what an operator with hq.dev.use can do in HQ, and nothing outside the development space.
+
+export const MCP_PROTOCOL = '2025-06-18';
+export const SERVER_INFO = { name: 'wassel-hq-dev', title: 'Wassel HQ development space', version: '1.0.0' };
+export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+export const WIZPER = 'fal-ai/wizper';
+
+const id = { type: 'string', description: 'UUID' };
+const ws = { type: 'string', description: 'Workspace key, e.g. property, sales, marketing, inventory, brokers, finance, procurement, legal, hr, website, technical, general' };
+const text = (description) => ({ type: 'string', description });
+const strings = (description) => ({ type: 'array', items: { type: 'string' }, description });
+const obj = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
+
+/** name → { op, description, inputSchema, write } */
+export const TOOLS = [
+  { name: 'whoami', op: 'whoami', description: 'Which HQ operator this connection acts as.', inputSchema: obj({}) },
+  { name: 'list_workspaces', op: 'workspaces.list', description: 'Every workspace with counts: processes by status (unrated, not_usable, works, proven), confirmed processes, sources, screens, screens linked to no step, open tickets.', inputSchema: obj({}) },
+  { name: 'list_operators', op: 'operators.list', description: 'Operators a ticket can be assigned to (id and email).', inputSchema: obj({}) },
+  { name: 'list_processes', op: 'processes.list', description: "A workspace's processes and subprocesses (parentId), each with status, whether a real operator confirmed it, and counts.", inputSchema: obj({ workspace: ws }, ['workspace']) },
+  { name: 'get_process', op: 'process.get', description: 'One process: its steps (roles, rules, exceptions, linked screens with pictures), the arrows between steps, subprocesses, sources and tickets.', inputSchema: obj({ id }, ['id']) },
+  { name: 'save_process', op: 'process.save', write: true, description: 'Create a process (workspace and title) or change one (id). status is null, not_usable, works or proven. confirmed true needs confirmedSource (a person or interview source id) or confirmedNote saying who confirmed it. Pass version to refuse a save over someone else\'s change.', inputSchema: obj({ id, workspace: ws, title: text('2-200 characters'), description: text('What the process is for'), parentId: { type: ['string', 'null'], description: 'Parent process for a subprocess, or null' }, status: { type: ['string', 'null'], enum: ['not_usable', 'works', 'proven', null] }, statusNote: text('Why this status'), confirmed: { type: 'boolean' }, confirmedSource: { type: ['string', 'null'] }, confirmedNote: text('Who confirmed it and how'), sort: { type: 'number' }, version: { type: 'number' } }) },
+  { name: 'delete_process', op: 'process.delete', write: true, description: 'Delete a process with its subprocesses and steps. Tickets stay, without that target.', inputSchema: obj({ id }, ['id']) },
+  { name: 'save_step', op: 'step.save', write: true, description: 'Create a step (processId and title; after = an existing step it follows, which draws the arrow) or change one (id). roles: who does it. rules: the business rules. exceptions: the real exceptions met in the field, one per entry.', inputSchema: obj({ id, processId: id, title: text('2-200 characters'), description: text('What happens in this step'), roles: strings('Who does it'), rules: text('Rules that apply'), exceptions: strings('Real exceptions, one per entry'), after: id, sort: { type: 'number' }, version: { type: 'number' } }) },
+  { name: 'delete_step', op: 'step.delete', write: true, description: 'Delete a step and its arrows and links.', inputSchema: obj({ id }, ['id']) },
+  { name: 'connect_steps', op: 'edge.save', write: true, description: 'Draw an arrow from one step to another in the same process, with an optional label (for example a condition).', inputSchema: obj({ from: id, to: id, label: text('Optional') }, ['from', 'to']) },
+  { name: 'disconnect_steps', op: 'edge.delete', write: true, description: 'Remove the arrow between two steps.', inputSchema: obj({ from: id, to: id }, ['from', 'to']) },
+  { name: 'list_sources', op: 'sources.list', description: 'Sources (competitor, person, interview, report, file, link), optionally of one kind, linked to one workspace (directly or through its processes and steps), or matching a search.', inputSchema: obj({ kind: { type: 'string', enum: ['competitor', 'person', 'interview', 'report', 'file', 'link'] }, workspace: ws, search: text('Words in the title, summary or address') }) },
+  { name: 'get_source', op: 'source.get', description: 'One source in full: summary or notes, details, consent, transcript, files and links.', inputSchema: obj({ id }, ['id']) },
+  { name: 'save_source', op: 'source.save', write: true, description: 'Create a source (kind and title) or change one (id). details by kind — competitor: {sites:[{url,label}], country}; person: {role, organisation, contact, person_kind: operator|expert|other}; interview: {held_on: YYYY-MM-DD, participants, person_source: person source id, medium: in_person|call|video|other}; report: {author}. consent (person, interview): {status: given|refused|not_asked, how: verbal|written|recorded, on: YYYY-MM-DD, note}. links on creation: [{kind: workspace|process|step, id}]. A link source needs url.', inputSchema: obj({ id, kind: { type: 'string', enum: ['competitor', 'person', 'interview', 'report', 'file', 'link'] }, title: text('2-200 characters'), summary: text('Notes, summary or the report itself (markdown)'), url: text('https:// address'), details: { type: 'object' }, consent: { type: 'object' }, links: { type: 'array', items: { type: 'object' } }, version: { type: 'number' } }) },
+  { name: 'delete_source', op: 'source.delete', write: true, description: 'Delete a source with its files and links.', inputSchema: obj({ id }, ['id']) },
+  { name: 'link_source', op: 'source.link', write: true, description: 'Link a source to a workspace (id = workspace key), a process or a step. One source can be linked to any number of them.', inputSchema: obj({ sourceId: id, kind: { type: 'string', enum: ['workspace', 'process', 'step'] }, id: text('Workspace key, process id or step id'), note: text('Why it is linked') }, ['sourceId', 'kind', 'id']) },
+  { name: 'unlink_source', op: 'source.unlink', write: true, description: 'Remove a link between a source and a workspace, process or step.', inputSchema: obj({ sourceId: id, kind: { type: 'string', enum: ['workspace', 'process', 'step'] }, id: text('Workspace key, process id or step id') }, ['sourceId', 'kind', 'id']) },
+  { name: 'save_transcript', op: 'transcript.save', write: true, description: "Write or replace an interview source's transcript.", inputSchema: obj({ sourceId: id, text: text('The transcript') }, ['sourceId', 'text']) },
+  { name: 'list_screens', op: 'screens.list', description: "The app's screens: pages and tabs from the access catalogue and named views inside them (pop-ups, drawers, dialogs), each with its current picture and the steps it serves. unlinkedOnly lists screens linked to no step: candidates for removal.", inputSchema: obj({ workspace: ws, unlinkedOnly: { type: 'boolean' }, includeRetired: { type: 'boolean' } }) },
+  { name: 'save_screen_view', op: 'screen.view_save', write: true, description: 'Add or rename a named view inside a page or tab (a pop-up, drawer or dialog). name is a short slug; the view key becomes pageKey/name.', inputSchema: obj({ pageKey: text('Page or tab key'), name: text('Slug, e.g. renew-dialog'), labelEn: text('English name'), labelAr: text('Arabic name'), viewKind: { type: 'string', enum: ['popup', 'drawer', 'dialog', 'other'] } }, ['pageKey', 'name', 'labelEn', 'labelAr']) },
+  { name: 'delete_screen_view', op: 'screen.view_delete', write: true, description: 'Delete a named view (not a page or tab).', inputSchema: obj({ key: text('pageKey/name') }, ['key']) },
+  { name: 'set_screen_route', op: 'screen.route', write: true, description: 'Set the app address the automatic capture opens for a page or tab, e.g. /property-management/agreements.', inputSchema: obj({ key: text('Screen key'), route: text('Path starting with /, or empty to clear') }, ['key', 'route']) },
+  { name: 'link_step_screens', op: 'step.screens', write: true, description: 'Link screens to a step (add) or unlink them (remove), by screen key.', inputSchema: obj({ stepId: id, add: strings('Screen keys to link'), remove: strings('Screen keys to unlink') }, ['stepId']) },
+  { name: 'list_tickets', op: 'tickets.list', description: "Development tickets in their order. status: active (default: open, building, checking), all, or one status.", inputSchema: obj({ workspace: ws, status: { type: 'string', enum: ['active', 'all', 'open', 'building', 'checking', 'done', 'dropped'] }, assignee: id }) },
+  { name: 'get_ticket', op: 'ticket.get', description: 'One ticket in full: what is wrong, how to check it is fixed, the steps or processes it concerns, mockup, files and comments. By id or number.', inputSchema: obj({ id, number: { type: 'number' } }) },
+  { name: 'save_ticket', op: 'ticket.save', write: true, description: "Create a ticket (workspace, title, problem) or change one (id). targets is the selection it concerns: [{kind: step|process, id}] — one step, several steps, or one or more processes, all in the ticket's workspace. checkText says how to check it is fixed. status: open, building, checking, done, dropped. mockupFile: a file of role mockup already on this ticket.", inputSchema: obj({ id, workspace: ws, title: text('3-200 characters'), problem: text('What is wrong'), checkText: text('How to check it is fixed'), status: { type: 'string', enum: ['open', 'building', 'checking', 'done', 'dropped'] }, assignee: { type: ['string', 'null'] }, targets: { type: 'array', items: obj({ kind: { type: 'string', enum: ['step', 'process'] }, id }, ['kind', 'id']) }, mockupFile: { type: ['string', 'null'] }, version: { type: 'number' } }) },
+  { name: 'comment_ticket', op: 'ticket.comment', write: true, description: 'Add a comment to a ticket.', inputSchema: obj({ ticketId: id, body: text('The comment') }, ['ticketId', 'body']) },
+  { name: 'reorder_tickets', op: 'tickets.reorder', write: true, description: "Put a workspace's tickets in order from the top; tickets not named keep their order after them.", inputSchema: obj({ workspace: ws, ids: strings('Ticket ids, top first') }, ['workspace', 'ids']) },
+  { name: 'delete_ticket', op: 'ticket.delete', write: true, description: 'Delete a ticket with its files and comments.', inputSchema: obj({ id }, ['id']) },
+  { name: 'upload_file', special: 'upload', write: true, description: "Store a file (base64) on a source (role attachment, screenshot or recording), a ticket (attachment, screenshot, mockup = a standalone HTML file, video or voice) or a screen (picture: the screen's current picture, png/jpeg/webp). Up to 15 MB. A recording needs the interview's consent given. For a ticket mockup, then call save_ticket with mockupFile.", inputSchema: obj({ ownerKind: { type: 'string', enum: ['source', 'ticket', 'screen'] }, ownerId: text('Source id, ticket id or screen key'), role: { type: 'string', enum: ['attachment', 'screenshot', 'recording', 'mockup', 'video', 'voice', 'picture'] }, name: text('File name with extension'), mime: text('Media type, e.g. image/png, text/html, audio/mp4'), data: text('The file, base64') }, ['ownerKind', 'ownerId', 'role', 'name', 'mime', 'data']) },
+  { name: 'get_file_url', special: 'fileUrl', description: 'A link valid for 10 minutes to read a stored file (an attachment, recording, mockup or picture).', inputSchema: obj({ id }, ['id']) },
+  { name: 'delete_file', special: 'deleteFile', write: true, description: 'Delete a stored file.', inputSchema: obj({ id }, ['id']) },
+  { name: 'transcribe_recording', special: 'transcribe', write: true, description: "Send an interview's recording (fileId) to the transcriber; the transcript lands on the source. Check with get_source; call again with check true to collect a finished one.", inputSchema: obj({ sourceId: id, fileId: id, check: { type: 'boolean' } }, ['sourceId']) },
+];
+
+const byName = new Map(TOOLS.map((tool) => [tool.name, tool]));
+
+export class HqDevError extends Error {
+  constructor(code, status = 400) {
+    super(code);
+    this.code = code;
+    this.status = status;
+  }
+}
+
+/** The database's refusal code from a PostgREST error ("invalid_title", "permission_required", ...). */
+export function refusalCode(error) {
+  const message = String(error?.message ?? '');
+  const match = /^([a-z][a-z0-9_]{2,60})$/.exec(message.trim());
+  return match ? match[1] : 'failed';
+}
+
+/** Arguments of a tool call, keeping only the keys its schema names. */
+export function toolArguments(tool, args) {
+  if (args == null) return {};
+  if (typeof args !== 'object' || Array.isArray(args)) throw new HqDevError('invalid_arguments');
+  const allowed = Object.keys(tool.inputSchema.properties ?? {});
+  return Object.fromEntries(Object.entries(args).filter(([key]) => allowed.includes(key)));
+}
+
+const SAFE_NAME = /[^A-Za-z0-9._-]+/g;
+/** A stored file name: letters, digits, dot, dash and underscore, at most 120 characters, extension kept. */
+export function storedName(name) {
+  const raw = String(name ?? '').normalize('NFKD');
+  const dot = raw.lastIndexOf('.');
+  const ext = dot > 0 ? raw.slice(dot + 1).replace(/[^A-Za-z0-9]+/g, '').slice(0, 10).toLowerCase() : '';
+  const base = (dot > 0 ? raw.slice(0, dot) : raw).replace(SAFE_NAME, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 100) || 'file';
+  return ext ? `${base}.${ext}` : base;
+}
+
+/** Decodes and checks an upload's base64 body. */
+export function decodeUpload(data) {
+  if (typeof data !== 'string' || !data.length) throw new HqDevError('invalid_data');
+  const body = data.replace(/^data:[^;,]+;base64,/, '').replace(/\s+/g, '');
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(body) || body.length > Math.ceil(MAX_UPLOAD_BYTES / 3) * 4) throw new HqDevError('invalid_data');
+  const binary = atob(body);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+  if (!bytes.length || bytes.length > MAX_UPLOAD_BYTES) throw new HqDevError('invalid_data');
+  return bytes;
+}
+
+/** The transcriber's request: language detected first (null), Arabic on the retry. */
+export function wizperRequest(audioUrl, language = null) {
+  return { audio_url: audioUrl, task: 'transcribe', chunk_level: 'segment', version: '3', language };
+}
+
+/**
+ * The transcriber's answer as text. Returns { text } or { retryArabic: true } when auto-detect heard another
+ * language in a clip that came back empty (the same rule as the worker's lane: a short Najdi clip can be detected
+ * as another language).
+ */
+export function wizperText(answer, language) {
+  const raw = String(answer?.text ?? '').trim();
+  const inferred = answer?.languages ?? answer?.inferred_languages;
+  const misfire = language === null && Array.isArray(inferred) && inferred[0] && !['ar', 'en'].includes(inferred[0]);
+  if (language === null && (!raw || misfire)) return { retryArabic: true };
+  return { text: misfire ? '' : raw };
+}
+
+/** The job id kept on the source: which language it asked for, then fal's request id. */
+export const jobKey = (language, requestId) => `${language ?? 'auto'}:${requestId}`;
+export function parseJobKey(value) {
+  const match = /^(auto|ar):([A-Za-z0-9-]{8,100})$/.exec(String(value ?? ''));
+  return match ? { language: match[1] === 'ar' ? 'ar' : null, requestId: match[2] } : null;
+}
+
+const rpcResult = (rpcId, result) => ({ jsonrpc: '2.0', id: rpcId, result });
+const rpcError = (rpcId, code, message) => ({ jsonrpc: '2.0', id: rpcId ?? null, error: { code, message } });
+
+/**
+ * One MCP message (or a batch). `deps.run(op, args)` runs a development-space operation as the token's operator;
+ * `deps.special[name](args)` runs upload, fileUrl, deleteFile or transcribe. Returns the reply, or null for a
+ * notification.
+ */
+export async function handleMcp(message, deps) {
+  if (Array.isArray(message)) {
+    const replies = (await Promise.all(message.map((item) => handleMcp(item, deps)))).filter(Boolean);
+    return replies.length ? replies : null;
+  }
+  if (!message || typeof message !== 'object' || message.jsonrpc !== '2.0' || typeof message.method !== 'string') {
+    return rpcError(message?.id, -32600, 'Invalid request');
+  }
+  const { id: rpcId, method, params } = message;
+  const notification = rpcId === undefined;
+  if (notification) return null;
+  if (method === 'initialize') {
+    return rpcResult(rpcId, {
+      protocolVersion: typeof params?.protocolVersion === 'string' ? params.protocolVersion : MCP_PROTOCOL,
+      capabilities: { tools: { listChanged: false } },
+      serverInfo: SERVER_INFO,
+      instructions: 'Wassel HQ development space: per workspace, the sources gathered (competitors, people met, interviews, reports, files, links), the business processes with their steps, the app screens each step uses, and the development tickets. Read before writing; a process is trusted only once a real operator confirmed it. You act as the operator whose token this is, and every change is recorded in the HQ change log.',
+    });
+  }
+  if (method === 'ping') return rpcResult(rpcId, {});
+  if (method === 'tools/list') {
+    return rpcResult(rpcId, {
+      tools: TOOLS.map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+        annotations: { readOnlyHint: !tool.write, destructiveHint: /^delete_/.test(tool.name), openWorldHint: false },
+      })),
+    });
+  }
+  if (method === 'tools/call') {
+    const tool = byName.get(params?.name);
+    if (!tool) return rpcError(rpcId, -32602, `Unknown tool: ${String(params?.name)}`);
+    try {
+      const args = toolArguments(tool, params?.arguments);
+      const value = tool.special ? await deps.special[tool.special](args) : await deps.run(tool.op, args);
+      return rpcResult(rpcId, { content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: { result: value } });
+    } catch (error) {
+      const code = error instanceof HqDevError ? error.code : refusalCode(error);
+      return rpcResult(rpcId, { isError: true, content: [{ type: 'text', text: `Refused: ${code}` }] });
+    }
+  }
+  return rpcError(rpcId, -32601, `Method not found: ${method}`);
+}

@@ -150,8 +150,8 @@ describe('processes, steps, sources, screens and tickets', () => {
     const begun = await dev(PRODUCT, 'transcript.begin', { sourceId: interviewId, fileId: file.id });
     expect(begun.path).toBe(path);
     await fails(dev(PRODUCT, 'transcript.begin', { sourceId: interviewId, fileId: file.id }), /transcript_pending/);
-    await db.query(`SELECT control_private.hq_dev_transcript_result($1, 'job-1', NULL, NULL)`, [interviewId]);
-    await db.query(`SELECT control_private.hq_dev_transcript_result($1, 'job-1', 'Hello', NULL)`, [interviewId]);
+    await db.query(`SELECT public.hq_dev_transcript_result($1, 'job-1', NULL, NULL)`, [interviewId]);
+    await db.query(`SELECT public.hq_dev_transcript_result($1, 'job-1', 'Hello', NULL)`, [interviewId]);
     const s = await dev(PRODUCT, 'source.get', { id: interviewId });
     expect(s).toMatchObject({ transcriptStatus: 'done', transcript: 'Hello' });
   });

@@ -1,0 +1,215 @@
+// hq-dev: the development space's connection for Claude and its server-side helpers, on wd-control only.
+//
+//   POST /hq-dev/mcp           MCP (JSON-RPC over HTTP), token in "Authorization: Bearer hqd_…"
+//   POST /hq-dev/mcp/<token>   the same, for clients that take only a URL (claude.ai custom connectors)
+//   POST /hq-dev/api           {op, args} → one development-space operation, Bearer token
+//   POST /hq-dev/upload        {ownerKind, ownerId, role, name, mime, data(base64)}, Bearer token
+//   POST /hq-dev/transcribe    {sourceId, fileId?, check?}, Bearer token or an HQ operator's session (from HQ)
+//
+// Every operation runs in the database as the token's operator through public.hq_dev_connector, or as the
+// signed-in operator through public.hq_dev (second factor and permission checked there). Deploy without JWT
+// verification (`--no-verify-jwt`): the token is checked here and in the database. Secrets: FLEET_CONTROL_REF
+// (must name this project), optional FAL_KEY (transcription stays off without it), optional HQ_DEV_ORIGINS.
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.103.3';
+import {
+  HqDevError, MAX_UPLOAD_BYTES, WIZPER, decodeUpload, handleMcp, jobKey, parseJobKey, refusalCode, storedName,
+  wizperRequest, wizperText,
+} from './core.mjs';
+
+const BUCKET = 'hq-dev';
+const FAL = 'https://queue.fal.run';
+const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
+
+type Run = (op: string, args?: Record<string, unknown>) => Promise<any>;
+
+function corsFor(request: Request): Record<string, string> {
+  const origin = request.headers.get('origin') ?? '';
+  const allowed = (Deno.env.get('HQ_DEV_ORIGINS') || 'https://hq.wassel.re').split(',').map((value) => value.trim()).filter(Boolean);
+  if (!allowed.includes(origin)) return {};
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Headers': 'authorization, content-type, apikey, x-client-info',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    Vary: 'Origin',
+  };
+}
+
+const reply = (status: number, body: unknown, extra: Record<string, string> = {}) =>
+  Response.json(body, { status, headers: { ...headers, ...extra } });
+
+async function readJson(request: Request, limit: number): Promise<any> {
+  const length = Number(request.headers.get('content-length') ?? '0');
+  if (length > limit) throw new HqDevError('too_large', 413);
+  const text = await request.text();
+  if (text.length > limit) throw new HqDevError('too_large', 413);
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new HqDevError('invalid_json');
+  }
+}
+
+Deno.serve(async (request) => {
+  const url = Deno.env.get('SUPABASE_URL') || '';
+  const ref = Deno.env.get('FLEET_CONTROL_REF') || '';
+  if (!/^[a-z0-9]{20}$/.test(ref) || url !== `https://${ref}.supabase.co`) return reply(503, { error: 'unavailable' });
+  const cors = corsFor(request);
+  if (request.method === 'OPTIONS') return new Response(null, { status: cors['Access-Control-Allow-Origin'] ? 204 : 403, headers: cors });
+
+  const path = new URL(request.url).pathname.replace(/^.*?\/hq-dev(?=\/|$)/, '');
+  const service = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '', {
+    auth: { persistSession: false },
+    global: { fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(25_000) }) },
+  });
+
+  // Who is calling: a connector token (in the header, or in the MCP address), or an HQ session from the browser.
+  const bearer = /^Bearer\s+(\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1] ?? '';
+  const pathToken = /^\/mcp\/(hqd_[0-9a-f]{64})$/.exec(path)?.[1];
+  const token = pathToken ?? (bearer.startsWith('hqd_') ? bearer : '');
+  let run: Run;
+  if (token) {
+    run = async (op, args = {}) => {
+      const { data, error } = await service.rpc('hq_dev_connector', { p_token: token, p_op: op, p_args: args });
+      if (error) throw new HqDevError(refusalCode(error), refusalCode(error) === 'invalid_token' ? 401 : 400);
+      return data;
+    };
+  } else if (bearer && path === '/transcribe') {
+    const user = createClient(url, Deno.env.get('SUPABASE_ANON_KEY') || '', {
+      auth: { persistSession: false },
+      global: { headers: { Authorization: `Bearer ${bearer}` } },
+    });
+    run = async (op, args = {}) => {
+      const { data, error } = await user.rpc('hq_dev', { p_op: op, p_args: args });
+      if (error) throw new HqDevError(refusalCode(error), 403);
+      return data;
+    };
+  } else {
+    return reply(401, { error: 'unauthorized' }, cors);
+  }
+
+  const special = specials(service, run);
+  try {
+    if (request.method !== 'POST') return reply(405, { error: 'method_not_allowed' }, { Allow: 'POST', ...cors });
+    if (path === '/mcp' || pathToken) {
+      if (!token) return reply(401, { error: 'unauthorized' });
+      await run('whoami');
+      const answer = await handleMcp(await readJson(request, Math.ceil(MAX_UPLOAD_BYTES * 1.4) + 100_000), { run, special });
+      return answer === null ? new Response(null, { status: 202, headers }) : reply(200, answer);
+    }
+    if (path === '/api') {
+      const body = await readJson(request, 2_000_000);
+      if (typeof body?.op !== 'string') throw new HqDevError('invalid_op');
+      return reply(200, { result: await run(body.op, body.args ?? {}) });
+    }
+    if (path === '/upload') {
+      if (!token) return reply(401, { error: 'unauthorized' });
+      return reply(200, { result: await special.upload(await readJson(request, Math.ceil(MAX_UPLOAD_BYTES * 1.4) + 10_000)) });
+    }
+    if (path === '/transcribe') return reply(200, { result: await special.transcribe(await readJson(request, 10_000)) }, cors);
+    return reply(404, { error: 'not_found' }, cors);
+  } catch (error) {
+    const code = error instanceof HqDevError ? error.code : 'failed';
+    const status = error instanceof HqDevError ? error.status : 500;
+    if (!(error instanceof HqDevError)) console.error(`[hq-dev] ${path}: ${error instanceof Error ? error.message : String(error)}`);
+    return reply(status, { error: code }, cors);
+  }
+});
+
+function specials(service: SupabaseClient, run: Run) {
+  const storage = () => service.storage.from(BUCKET);
+  const remove = async (paths: unknown) => {
+    const list = Array.isArray(paths) ? paths.filter((value): value is string => typeof value === 'string') : [];
+    if (list.length) await storage().remove(list);
+  };
+  const signed = async (path: string, seconds: number) => {
+    const { data, error } = await storage().createSignedUrl(path, seconds);
+    if (error || !data?.signedUrl) throw new HqDevError('file_not_stored', 404);
+    return data.signedUrl;
+  };
+
+  async function upload(args: any) {
+    const bytes = decodeUpload(args?.data);
+    if (typeof args?.mime !== 'string' || !/^[a-z]+\/[a-z0-9.+-]+$/i.test(args.mime)) throw new HqDevError('invalid_mime');
+    const name = typeof args?.name === 'string' ? args.name.slice(0, 200) : 'file';
+    const path = `api/${crypto.randomUUID()}/${storedName(name)}`;
+    const stored = await storage().upload(path, bytes, { contentType: args.mime.toLowerCase(), upsert: false });
+    if (stored.error) throw new HqDevError('upload_failed', 400);
+    try {
+      const file = await run('files.register', { ownerKind: args.ownerKind, ownerId: args.ownerId, role: args.role, path, name, mime: args.mime, size: bytes.length });
+      if (args.ownerKind === 'screen' && args.role === 'picture') {
+        const screen = await run('screen.picture', { key: args.ownerId, fileId: file.id });
+        await remove(screen?.replaced);
+      }
+      return file;
+    } catch (error) {
+      await storage().remove([path]);
+      throw error;
+    }
+  }
+
+  async function fileUrl(args: any) {
+    const file = await run('file.get', { id: args?.id });
+    return { url: await signed(file.path, 600), name: file.name, mime: file.mime, size: file.size };
+  }
+
+  async function deleteFile(args: any) {
+    const done = await run('file.delete', { id: args?.id });
+    await remove([done?.path]);
+    return { deleted: done?.deleted };
+  }
+
+  async function falFetch(target: string, init: RequestInit = {}) {
+    const key = Deno.env.get('FAL_KEY');
+    if (!key) throw new HqDevError('transcription_not_set_up', 503);
+    const response = await fetch(target, { ...init, headers: { ...(init.headers ?? {}), Authorization: `Key ${key}`, Accept: 'application/json' }, signal: AbortSignal.timeout(20_000) });
+    return response;
+  }
+
+  async function submit(sourceId: string, audioUrl: string, language: string | null) {
+    const response = await falFetch(`${FAL}/${WIZPER}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(wizperRequest(audioUrl, language)) });
+    const body = await response.json().catch(() => null) as { request_id?: string } | null;
+    if (!response.ok || !body?.request_id) {
+      await service.rpc('hq_dev_transcript_result', { p_source: sourceId, p_job: null, p_text: null, p_error: `The transcriber refused the recording (HTTP ${response.status}).` });
+      throw new HqDevError('transcription_failed', 502);
+    }
+    await service.rpc('hq_dev_transcript_result', { p_source: sourceId, p_job: jobKey(language, body.request_id), p_text: null, p_error: null });
+  }
+
+  async function check(sourceId: string) {
+    const source = await run('source.get', { id: sourceId });
+    const job = parseJobKey(source?.transcriptJob);
+    if (source?.transcriptStatus !== 'pending' || !job) return { status: source?.transcriptStatus ?? 'none' };
+    const base = `${FAL}/${WIZPER}/requests/${job.requestId}`;
+    const state = await falFetch(`${base}/status`);
+    const status = String((await state.json().catch(() => ({})) as { status?: string }).status ?? '').toUpperCase();
+    if (status === 'FAILED' || status === 'ERROR') {
+      await service.rpc('hq_dev_transcript_result', { p_source: sourceId, p_job: jobKey(job.language, job.requestId), p_text: null, p_error: 'The transcriber could not read the recording.' });
+      return { status: 'failed' };
+    }
+    if (status !== 'COMPLETED') return { status: 'pending' };
+    const result = await falFetch(base);
+    if (!result.ok) {
+      await service.rpc('hq_dev_transcript_result', { p_source: sourceId, p_job: jobKey(job.language, job.requestId), p_text: null, p_error: `The transcriber's answer could not be read (HTTP ${result.status}).` });
+      return { status: 'failed' };
+    }
+    const read = wizperText(await result.json(), job.language);
+    if (read.retryArabic) {
+      const file = await run('file.get', { id: source.transcriptFile });
+      await submit(sourceId, await signed(file.path, 3 * 3600), 'ar');
+      return { status: 'pending' };
+    }
+    await service.rpc('hq_dev_transcript_result', { p_source: sourceId, p_job: jobKey(job.language, job.requestId), p_text: read.text ?? '', p_error: null });
+    return { status: 'done' };
+  }
+
+  async function transcribe(args: any) {
+    const sourceId = typeof args?.sourceId === 'string' ? args.sourceId : '';
+    if (args?.check || !args?.fileId) return check(sourceId);
+    if (!Deno.env.get('FAL_KEY')) throw new HqDevError('transcription_not_set_up', 503);
+    const begun = await run('transcript.begin', { sourceId, fileId: args.fileId });
+    await submit(sourceId, await signed(begun.path, 3 * 3600), null);
+    return { status: 'pending' };
+  }
+
+  return { upload, fileUrl, deleteFile, transcribe };
+}

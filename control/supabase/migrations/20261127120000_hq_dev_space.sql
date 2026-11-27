@@ -373,7 +373,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, control_private, pg_te
           ELSE (SELECT p.workspace FROM public.hq_dev_steps st JOIN public.hq_dev_processes p ON p.id = st.process_id WHERE st.id::text = l.target_id) END)
         ORDER BY l.target_kind, l.target_id), '[]'::jsonb) FROM public.hq_dev_source_links l WHERE l.source_id = s.id))
   || CASE WHEN p_full THEN jsonb_build_object('summary', s.summary, 'transcript', s.transcript,
-      'transcriptFile', s.transcript_file,
+      'transcriptFile', s.transcript_file, 'transcriptJob', s.transcript_job,
       'files', (SELECT coalesce(jsonb_agg(control_private.hq_dev_file_json(f) ORDER BY f.created_at), '[]'::jsonb)
         FROM public.hq_dev_files f WHERE f.owner_kind = 'source' AND f.owner_id = s.id::text))
     ELSE jsonb_build_object('summaryStart', left(s.summary, 240),
@@ -1174,7 +1174,7 @@ BEGIN
 END $$;
 
 -- The transcriber's answer, saved by the Edge Function (service role) for the job transcript.begin opened.
-CREATE FUNCTION control_private.hq_dev_transcript_result(p_source uuid, p_job text, p_text text, p_error text) RETURNS void
+CREATE FUNCTION public.hq_dev_transcript_result(p_source uuid, p_job text, p_text text, p_error text) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   IF p_text IS NULL AND p_error IS NULL THEN
@@ -1301,9 +1301,9 @@ REVOKE ALL ON FUNCTION control_private.hq_dev_allowed(uuid), control_private.hq_
   control_private.hq_dev_version_ok(jsonb, integer), control_private.hq_dev_file_json(public.hq_dev_files),
   control_private.hq_dev_screen_json(public.hq_dev_screens), control_private.hq_dev_source_json(public.hq_dev_sources, boolean),
   control_private.hq_dev_process_json(public.hq_dev_processes), control_private.hq_dev_ticket_json(public.hq_dev_tickets, boolean),
-  control_private.hq_dev_run(uuid, text, text, jsonb), control_private.hq_dev_transcript_result(uuid, text, text, text)
+  control_private.hq_dev_run(uuid, text, text, jsonb), public.hq_dev_transcript_result(uuid, text, text, text)
   FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION control_private.hq_dev_transcript_result(uuid, text, text, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.hq_dev_transcript_result(uuid, text, text, text) TO service_role;
 -- The storage policies run as the signed-in operator.
 REVOKE ALL ON FUNCTION control_private.hq_dev_storage_ok(text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION control_private.hq_dev_storage_ok(text, text) TO authenticated;

@@ -139,7 +139,7 @@ async function main() {
       }
     }
   } finally {
-    await browser?.close();
+    await browser?.close().catch(() => undefined);
     // The capture's TEST session ends with the run.
     await getIndependentServiceClient(testUrl, env('TEST_SERVICE_ROLE_KEY'), 'scripts:hq-dev-capture').auth.admin.signOut(session.access_token, 'global').catch(() => undefined);
   }

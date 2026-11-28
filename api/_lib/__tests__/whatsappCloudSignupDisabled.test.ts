@@ -1,4 +1,12 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+// Sign-up ships on; the route needs both switches, so turning the line-service one off is the
+// off state (a rollback, or a company still on a release without the switch).
+vi.mock('../../../config/runtimeBindings', async (original) => {
+  const real = await original<typeof import('../../../config/runtimeBindings')>();
+  return { ...real, whatsappLineService: { ...real.whatsappLineService, officialSignupEnabled: false } };
+});
+
 import { apiPathEnabled } from '../../../src/lib/isolation/policy';
 import handler from '../../whatsapp/cloud-signup';
 

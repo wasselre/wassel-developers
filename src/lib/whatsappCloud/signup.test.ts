@@ -5,6 +5,7 @@ import {
 import { launchWhatsAppCloudSignup, type CloudSignupEvent } from './signup';
 
 const enabled: CloudBinding = { ...whatsappCloudCapability, signupEnabled: true };
+const disabled: CloudBinding = { ...whatsappCloudCapability, signupEnabled: false };
 const ids = { waba_id: '1444133197851144', phone_number_id: '1417581324770534', business_id: '123456789012345' };
 const scripts: Array<Record<string, unknown>> = [];
 let listeners: Set<(event: MessageEvent) => void>;
@@ -64,7 +65,7 @@ function loginCallback(code = 'one-time-code') {
 describe('Meta embedded sign-up SDK', () => {
   it('does nothing at import, and never loads the SDK while the switch is off', async () => {
     expect(scripts).toEqual([]);
-    await expect(launchWhatsAppCloudSignup({ appId: '123456789012345', configId: '987654321098765', binding: whatsappCloudCapability })).rejects.toThrow('switched off');
+    await expect(launchWhatsAppCloudSignup({ appId: '123456789012345', configId: '987654321098765', binding: disabled })).rejects.toThrow('switched off');
     expect(scripts).toEqual([]);
     expect(fb.init).not.toHaveBeenCalled();
     expect(fb.login).not.toHaveBeenCalled();
@@ -169,7 +170,7 @@ describe('the browser SDK network permit', () => {
     }, enabled);
     expect(permitsWhatsAppCloudSdk(url, 'GET', enabled)).toBe(false);
     const load = vi.fn();
-    await expect(withWhatsAppCloudSdk(load, whatsappCloudCapability)).rejects.toThrow('switched off');
+    await expect(withWhatsAppCloudSdk(load, disabled)).rejects.toThrow('switched off');
     expect(load).not.toHaveBeenCalled();
   });
 });

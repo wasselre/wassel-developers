@@ -54,10 +54,10 @@ describe('control-plane sign-up exchange', () => {
   it('fails closed before transport while sign-up is off', async () => {
     const raw = vi.fn();
     vi.stubGlobal('fetch', raw);
+    const off = { ...whatsappCloudCapability, signupEnabled: false };
     const url = new URL(`https://control.example.test${CLOUD_SIGNUP_CONTROL_PATH}`);
-    expect(permitsWhatsAppCloudSignup(url, 'POST', whatsappCloudCapability)).toBe(false);
-    expect(whatsappCloudCapability.signupEnabled).toBe(false);
-    await expect(exchangeCloudSignupCode(input)).rejects.toThrow('External network actions are disabled');
+    expect(permitsWhatsAppCloudSignup(url, 'POST', off)).toBe(false);
+    await expect(exchangeCloudSignupCode(input, off)).rejects.toThrow('External network actions are disabled');
     expect(raw).not.toHaveBeenCalled();
   });
 

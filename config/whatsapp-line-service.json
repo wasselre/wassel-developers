@@ -3,5 +3,5 @@
   "callbackEnabled": true,
   "probeEnabled": true,
   "lineServiceEgressEnabled": true,
-  "officialSignupEnabled": false
+  "officialSignupEnabled": true
 }

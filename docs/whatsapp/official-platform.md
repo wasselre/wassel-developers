@@ -7,7 +7,7 @@ Started 2026-11-02, when the owner moved it ahead of the pilot. It replaces the 
 - **Wassel's `sales` and `wassel_ops` numbers never go on the official platform**, and neither does any number linked to a gateway today. Moving one unlinks the gateway. Official lines use new numbers only (owner, 2026-11-01).
 - **One company, one project.** A company's official number, token, messages and webhooks live in that company's own deployment and database, like everything else (`AGENTS.md`, rule 3).
 - **Nobody types a token into chat or code.** New sign-up tokens and registration PINs are written to that company's own Supabase Vault by service-role functions. The legacy `APP_WA_CLOUD_TOKEN` is only a fallback for a line whose `token_secret_name` is null, principally the existing test line. The app secret remains a server environment value.
-- **Switched on by a reviewed change, inert without a company's own values.** The original connection switches in `whatsappCloudCapability` (`src/lib/isolation/whatsappCloud.ts`) were enabled for the test company on 2026-11-03. Sign-up, coexistence and wallet-paid Meta messages are separate switches and are **off**. Local usage recording is on, but makes no outbound call. A route without its switch answers 503, and the sign-up SDK is never loaded while its switch is off.
+- **Switched on by a reviewed change, inert without a company's own values.** The original connection switches in `whatsappCloudCapability` (`src/lib/isolation/whatsappCloud.ts`) were enabled for the test company on 2026-11-03. Sign-up (`signupEnabled`, with `officialSignupEnabled`) is **on** after Meta's App Review approval, and does nothing on a company until that company's own sign-up values are set (the readiness check lists them). Coexistence and wallet-paid Meta messages are separate switches and are **off**. Local usage recording is on, but makes no outbound call. A route without its switch answers 503, and the sign-up SDK is never loaded while its switch is off.
 - **Every part has its own permission**, editable per role (below).
 - **Meta contract:** `docs/whatsapp/providers/meta-whatsapp.md`, read from Meta's official documentation on 2026-11-11, is the only source for new Meta fields, events and endpoints. `GRAPH_VERSION` is the single source of `v27.0`.
 
@@ -146,7 +146,7 @@ Settings → WhatsApp opens for holders of its existing grant (`settings_whatsap
 | `templateManagementEnabled` | on for the existing test path | creating, deleting and refreshing templates |
 | `flowsEnabled` | on for the existing test path | flows (also needs sending) |
 | `broadcastsEnabled` | on for the existing test path | broadcasts (also needs sending and template sending) |
-| `signupEnabled` | **off** | SDK loading, `/api/whatsapp/cloud-signup`, the one control-plane exchange, WABA subscription and number registration |
+| `signupEnabled` | **on** (with `officialSignupEnabled`) | SDK loading, `/api/whatsapp/cloud-signup`, the one control-plane exchange, WABA subscription and number registration |
 | `coexistenceEnabled` | **off** | the opt-in Business-app onboarding feature, only after the person chooses it |
 | `usageMeteringEnabled` | **on** | local, idempotent provider usage recording; no network or wallet call by itself |
 | `walletMetaBillingEnabled` | **off** | route-1 wallet metering and broadcast holds; route 3 remains the default |

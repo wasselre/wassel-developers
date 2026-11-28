@@ -15,12 +15,12 @@ const PHONE_ID = '1417581324770534';
 
 describe('the shipped switches', () => {
   it('keeps the original test connection on and the new capabilities at their reviewed defaults', () => {
-    expect(cloud).toMatchObject({ ...on, application: cloud.application, graphVersion: GRAPH_VERSION });
-    expect(cloud).toMatchObject({ signupEnabled: false, coexistenceEnabled: false, usageMeteringEnabled: true, walletMetaBillingEnabled: false });
+    expect(cloud).toMatchObject({ ...on, signupEnabled: true, application: cloud.application, graphVersion: GRAPH_VERSION });
+    expect(cloud).toMatchObject({ signupEnabled: true, coexistenceEnabled: false, usageMeteringEnabled: true, walletMetaBillingEnabled: false });
     for (const path of ['/api/whatsapp/cloud-send', '/api/whatsapp/cloud-media', '/api/whatsapp/cloud-templates', '/api/whatsapp/cloud-flow', '/api/whatsapp/cloud-tick']) {
       expect(whatsappCloudPathEnabled(path)).toBe(true);
     }
-    expect(whatsappCloudPathEnabled('/api/whatsapp/cloud-signup')).toBe(false);
+    expect(whatsappCloudPathEnabled('/api/whatsapp/cloud-signup')).toBe(true);
     expect(whatsappCloudPathEnabled('/api/webhook/whatsapp-cloud')).toBe(true);
     expect(whatsappCloudPathEnabled('/api/webhook/waha')).toBe(false);
     expect(permitsWhatsAppCloud(url(`https://graph.facebook.com/${GRAPH_VERSION}/${PHONE_ID}/messages`), 'POST')).toBe(true);

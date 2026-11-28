@@ -1,6 +1,8 @@
 // WhatsApp on Meta's official platform (docs/whatsapp/official-platform.md).
-// Each switch is a reviewed capability. Sign-up, coexistence and wallet-paid Meta messages
-// are off by default; usage metering records provider facts locally without outbound calls.
+// Each switch is a reviewed capability. Sign-up is on (with officialSignupEnabled in
+// config/whatsapp-line-service.json) after Meta approved App Review; it stays inert on a company
+// until that company's own sign-up values are set. Coexistence and wallet-paid Meta messages are
+// off; usage metering records provider facts locally without outbound calls.
 import { deploymentProjectRef } from './deployment.js';
 import { whatsappLineService } from '../../../config/runtimeBindings.js';
 
@@ -39,7 +41,7 @@ export const whatsappCloudCapability: CloudBinding = {
   templateManagementEnabled: true,
   flowsEnabled: true,
   broadcastsEnabled: true,
-  signupEnabled: false,
+  signupEnabled: true,
   coexistenceEnabled: false,
   usageMeteringEnabled: true,
   walletMetaBillingEnabled: false,

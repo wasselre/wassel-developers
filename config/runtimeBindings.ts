@@ -71,7 +71,7 @@ export const whatsappLineService = {
   "callbackEnabled": true,
   "probeEnabled": true,
   "lineServiceEgressEnabled": true,
-  "officialSignupEnabled": false
+  "officialSignupEnabled": true
 };
 
 export const metaAds = {

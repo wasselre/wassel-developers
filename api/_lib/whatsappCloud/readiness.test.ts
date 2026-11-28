@@ -21,7 +21,7 @@ afterEach(() => { delete process.env.APP_ORIGIN; });
 
 describe('official sign-up readiness', () => {
   it('is ready to switch on when everything but the switch is in place, and never shows a value', async () => {
-    const result = await officialReadiness(deps());
+    const result = await officialReadiness(deps({ binding: { ...whatsappCloudCapability, signupEnabled: false }, serviceSignupEnabled: false }));
     expect(result.ready_to_switch_on).toBe(true);
     expect(result.signup_on).toBe(false);
     expect(result.items.map((item) => [item.key, item.state])).toEqual([

@@ -46,6 +46,7 @@ afterEach(async () => {
 
 describe('official Facebook sign-up control', () => {
   it('keeps the approval wording and never launches the SDK while sign-up is off', async () => {
+    f.capability = { ...whatsappCloudCapability, signupEnabled: false };
     const { view } = await mount();
     const out = JSON.stringify(view.toJSON()).replaceAll('\\u2019', '’');
     expect(out.replaceAll('&#x27;', "'")).toContain("Official sign-up opens after Meta's approval.");

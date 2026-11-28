@@ -107,10 +107,12 @@ type Tab = "results" | "sets" | "ads" | "content" | "arrivals";
 /**
  * The campaign page under its title: the Meta state, a period, and the tabs.
  * A campaign that is not in Meta shows `setup` (creating it in Meta) and its content.
+ * A campaign linked in Meta shows `workflow` above the tabs: its paused ad steps, which draw themselves only
+ * while a step is unfinished, so a rejected or unconfirmed step can still be retried or rechecked.
  */
-export function CampaignLive({ campaignId, projectId, ar, apis = campaignApis, content, contentCount, setup, creativeOf }: {
+export function CampaignLive({ campaignId, projectId, ar, apis = campaignApis, content, contentCount, setup, workflow, creativeOf }: {
   campaignId: string; projectId: string | null; ar: boolean; apis?: CampaignApis;
-  content: ReactNode; contentCount: number; setup: ReactNode; creativeOf?: (metaAdId: string) => Creative | null;
+  content: ReactNode; contentCount: number; setup: ReactNode; workflow?: ReactNode; creativeOf?: (metaAdId: string) => Creative | null;
 }) {
   const t = (a: string, e: string) => (ar ? a : e);
   const [period, setPeriod] = useState<CampaignPeriod>("all");
@@ -130,6 +132,11 @@ export function CampaignLive({ campaignId, projectId, ar, apis = campaignApis, c
   }, []);
 
   const linked = !!d.meta?.meta_campaign_ids.length;
+  // While a reload runs (a new period, the 5-minute reload, Refresh) the numbers are briefly absent: keep the last
+  // known linked state for this campaign so the paused ad steps are not unmounted mid-run.
+  const lastLinked = useRef<{ campaignId: string; linked: boolean } | null>(null);
+  if (d.meta) lastLinked.current = { campaignId, linked };
+  const workflowShown = d.meta ? linked : lastLinked.current?.campaignId === campaignId && lastLinked.current.linked;
   const state = runState(d.meta, linked);
   const view = useMemo(() => buildView(d.meta, d.apps, d.links), [d.meta, d.apps, d.links]);
   const f = formats(ar, d.meta?.currency ?? null);
@@ -151,6 +158,7 @@ export function CampaignLive({ campaignId, projectId, ar, apis = campaignApis, c
       {d.feedback}{refreshAction.feedback}
       <StatusPanel state={state} meta={d.meta} metaError={d.metaError} loading={d.loading} ar={ar} f={f}
         refreshing={refreshing} note={note} onRefresh={refresh} />
+      {workflowShown && workflow}
       {!inMeta && !unknown && setup}
       {inMeta && (
         <div className="app-camp-bar">

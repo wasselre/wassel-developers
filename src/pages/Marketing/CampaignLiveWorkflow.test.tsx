@@ -1,0 +1,70 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import type { MetaCampaignNumbers } from '@/lib/metaInsights/client';
+
+const actor = vi.hoisted(() => ({ authUid: 'actor-one' as string | null, language: 'en', addToast: vi.fn() }));
+vi.mock('@/stores/appStore', () => ({ useAppStore: Object.assign((select: (state: typeof actor) => unknown) => select(actor), { getState: () => actor }) }));
+vi.mock('@/lib/studioWriter/client', () => ({ useWriterApi: () => ({}) }));
+vi.mock('@/lib/studioDesigner/client', () => ({ useDesignerApi: () => ({}) }));
+
+import { CampaignLive, type CampaignApis } from './StudioCampaignView';
+
+const numbers = (linked: boolean): MetaCampaignNumbers => ({
+  enabled: true, timezone: 'Asia/Riyadh', currency: 'SAR', today: '2026-11-28', from: '2026-11-01', to: '2026-11-28',
+  updated_at: '2026-11-28T09:00:00.000Z', running: false, next_allowed_at: null, last_run: null,
+  meta_campaign_ids: linked ? ['120200000000000154'] : [], objects: [], days: [], placements: [],
+} as unknown as MetaCampaignNumbers);
+const apis = (linked: boolean): CampaignApis => ({
+  meta: { campaign: vi.fn(async () => numbers(linked)), refresh: vi.fn(async () => ({ outcome: 'ok' })) } as unknown as CampaignApis['meta'],
+  ads: vi.fn(async () => {
+    const none = { leads: 0, new_clients: 0, booked: 0, visited: 0, reach: 0, reserved: 0 };
+    return { currency: 'SAR', updated_at: null, from: '2026-11-01', to: '2026-11-28', before_from: '2026-10-01', before_to: '2026-10-31', totals: { now: none, before: none }, campaigns: [], ads: [], daily: [] };
+  }) as unknown as CampaignApis['ads'],
+  attribution: { links: vi.fn(async () => ({ links: [], can_manage: false })), recent: vi.fn(async () => []), save: vi.fn() } as unknown as CampaignApis['attribution'],
+});
+
+let tree: ReactTestRenderer | undefined;
+afterEach(() => { if (tree) act(() => tree!.unmount()); tree = undefined; vi.unstubAllGlobals(); });
+
+async function render(linked: boolean, given = apis(linked)) {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem() {}, removeItem() {} });
+  vi.stubGlobal('addEventListener', () => undefined);
+  vi.stubGlobal('removeEventListener', () => undefined);
+  vi.stubGlobal('window', globalThis);
+  await act(async () => {
+    tree = create(<CampaignLive campaignId="00000000-0000-4000-8000-000000000154" projectId="p" ar={false} apis={given}
+      content={<p>content</p>} contentCount={0} setup={<p data-testid="setup">setup</p>} workflow={<p data-testid="workflow">workflow</p>} />);
+  });
+  await act(async () => { await Promise.resolve(); });
+  return tree!;
+}
+const has = (t: ReactTestRenderer, id: string) => t.root.findAll((node) => node.props['data-testid'] === id).length > 0;
+
+describe('A campaign page and its paused ad steps', () => {
+  it('shows the ad steps on a campaign linked in Meta, where the set-up is gone', async () => {
+    const t = await render(true);
+    expect(has(t, 'workflow')).toBe(true);
+    expect(has(t, 'setup')).toBe(false);
+  });
+
+  it('keeps the ad steps mounted while a new period reloads the numbers', async () => {
+    const given = apis(true);
+    const t = await render(true, given);
+    const workflow = () => t.root.findAll((node) => node.props['data-testid'] === 'workflow');
+    expect(workflow()).toHaveLength(1);
+    const first = workflow()[0]!;
+    // The next read never answers, as while a slow reload runs.
+    vi.mocked(given.meta.campaign).mockImplementation(() => new Promise(() => undefined));
+    const periods = t.root.find((node) => node.props.label === 'Period' && typeof node.props.onChange === 'function');
+    await act(async () => { periods.props.onChange('7d'); });
+    expect(workflow()).toHaveLength(1);
+    expect(workflow()[0]).toBe(first);
+  });
+
+  it('leaves them inside the set-up while the campaign is not in Meta', async () => {
+    const t = await render(false);
+    expect(has(t, 'setup')).toBe(true);
+    expect(has(t, 'workflow')).toBe(false);
+  });
+});

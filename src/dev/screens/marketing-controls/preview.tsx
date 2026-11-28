@@ -1,5 +1,7 @@
 import { marketingCampaignFixture as campaign } from '@/dev/campaignPreview';
 import { CampaignLive } from '@/pages/Marketing/StudioCampaignView';
+import { MetaWorkflowPanel, type WorkflowApi } from '@/pages/Marketing/StudioMetaWorkflow';
+import { workflowSteps, type WorkflowPlan, type WorkflowView } from '@/lib/metaConnection/workflow';
 import { MarketingPageTitle } from '@/pages/Marketing/StandardControls';
 import { expandPlan, requiredSizes, type BatchSummary, type BatchPreview, type BatchPlan } from '@/lib/marketingOS/planning';
 import { MarketingFormApiContext, PresetEditor, NewCampaign, type MarketingFormApi } from '@/pages/Marketing/StudioForms';
@@ -93,7 +95,20 @@ const role = workspace.roles[params.get('role') ?? 'owner'] ?? workspace.roles.o
 useAccessStore.setState({ me: { ...role, user_id: actor }, status: 'ready' });
 setModuleState([]); setModuleSettled(true); void i18n.changeLanguage(language);
 Object.assign(window, { marketingControlCalls: calls, marketingControlRelease: (action: string) => { released.add(action); for (const resolve of held.get(action) ?? []) resolve(); held.delete(action); }, marketingControlSwitchActor: () => useAppStore.setState({ authUid: 'synthetic-next', currentUserId: 'synthetic-next' }) });
-function LiveCampaignFixture() { return <><MarketingPageTitle>TEST linked campaign</MarketingPageTitle><CampaignLive campaignId={campaign.LIVE} projectId="p" ar={language === 'ar'} apis={campaign.apis} creativeOf={campaign.creativeOf} contentCount={0} content={<p>TEST content</p>} setup={<p>TEST setup</p>} /></>; }
+// The linked campaign's paused ad steps: everything verified except the ad, which Meta rejected (code 100).
+const linkedPlan: WorkflowPlan = { campaignId: campaign.LIVE, campaignName: 'TEST linked campaign', metaCampaignId: '120248871281800732', objective: 'traffic',
+  settings: { lifetimeBudget: 300, endsAt: '2099-01-01T00:00:00.000Z', country: 'SA', destination: 'website', url: 'https://example.com/', policyReviewed: true, variants: ['feed'] },
+  content: [{ id: 'linked-content', title: 'TEST approved design', revision: 1, caption: 'TEST approved caption', approval: {}, media: { feed: [], vertical: [] } }] };
+const linkedSteps = workflowSteps(linkedPlan);
+const linkedView = (): WorkflowView => ({ plan: linkedPlan, advertisingEnabled: false, steps: linkedSteps.map((step, index) => step.kind === 'ad'
+  ? { ...step, state: 'rejected' as const, reason: 'meta_error_100_1359188', checkedAt: '2026-11-28T09:00:00.000Z' }
+  : { ...step, state: 'created' as const, providerId: `12020000000000${index}` }) });
+const linkedWorkflowApi: WorkflowApi = {
+  load: async () => linkedView(), run: async () => linkedView(),
+  prepare: async () => { throw new Error('TEST: the plan is read-only on a linked campaign.'); }, options: async () => ({ forms: [], cities: [] }),
+};
+function LiveCampaignFixture() { return <><MarketingPageTitle>TEST linked campaign</MarketingPageTitle><CampaignLive campaignId={campaign.LIVE} projectId="p" ar={language === 'ar'} apis={campaign.apis} creativeOf={campaign.creativeOf} contentCount={0} content={<p>TEST content</p>} setup={<p>TEST setup</p>}
+  workflow={<MetaWorkflowPanel campaignId={campaign.LIVE} objective="traffic" lifetimeBudget={300} destination="website" url="https://example.com/" items={[{ id: 'linked-content', title: 'TEST approved design', approved: true }]} ar={language === 'ar'} api={linkedWorkflowApi} linked />} /></>; }
 function CampaignFixture() { const nav = useNavigate(); return <><MarketingPageTitle>Campaign</MarketingPageTitle><NewCampaign onClose={() => nav('/m/content')} /></>; }
 function PresetFixture() { const nav = useNavigate(); return <><MarketingPageTitle>Preset</MarketingPageTitle><PresetEditor onClose={() => nav('/m/content')} /></>; }
 function Preview() {

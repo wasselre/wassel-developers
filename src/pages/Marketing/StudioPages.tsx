@@ -212,6 +212,7 @@ export function CampaignDetail({ campaignApi }: { campaignApi?: CampaignApis } =
       </div>
       <CampaignLive apis={campaignApi}
         campaignId={c.id}
+        workflow={<StudioMetaWorkflow campaignId={c.id} linked />}
         projectId={c.project_id}
         ar={s.ar}
         contentCount={content.length}

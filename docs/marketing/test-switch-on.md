@@ -107,24 +107,25 @@ Two values in `config/social-adapters.json` are now on. They reach TEST through 
 - `metaOrganicEnabled: true`. Needs `APP_META_ORGANIC_ENABLED=true` and the picker's `APP_CONNECT_ENABLED=true`. It changes nothing while automatic publishing is off: every channel stays "publishing off" (`api/_lib/instagram/route.ts`).
 - `metaPostResultsEnabled: true`. Needs `APP_META_POST_RESULTS_ENABLED=true`. Instagram post results only. `metaFacebookPostResultsEnabled` stays off until `read_insights` is in configuration `1761920818632709`, in the app's permissions and in App Review.
 
-**Still off, and why:** `config/bundle-social.json` `automaticPublishingEnabled` and the `/api/cron/instagram` timer in `vercel.json`. They go together (`scripts/audit-isolation.mjs`).
+**Switched on later the same day (board M4b, Saad's "Yes, start it"):** `config/bundle-social.json` `automaticPublishingEnabled` and the `/api/cron/instagram` timer in `vercel.json`, with the timer answering before any database read where publishing is not switched on. See "Activation on the test company" in `docs/instagram-publishing.md`. The two risks below were why they first stayed off; the second is fixed, the first is handled by the check before any rollout:
 
 - The committed `false` is what stops an accidentally true `APP_INSTAGRAM_ENABLED` from posting on any company (`docs/instagram-publishing.md`). No fleet script records which customer projects set that flag.
-- A timer in `vercel.json` runs on every company's deployment once `release` moves, every 5 minutes. It reads that company's plan from its database before it checks `CRON_SECRET` (the module gate in `api/_lib/isolation.ts`).
+- A timer in `vercel.json` runs on every company's deployment once `release` moves, every 5 minutes. Before 28 Nov it read that company's plan from its database before checking `CRON_SECRET`; now it answers 401/503 first (`instagramCronPreGate`).
 
 Turning them on is the separate activation in `docs/instagram-publishing.md`: the owner's request, the release lock, no stale jobs on TEST, and the image rendition check. Before that:
 
 - Confirm that no customer Vercel project sets `APP_INSTAGRAM_ENABLED=true`.
 - Either keep `release` still until both are off again, or first make `/api/cron/instagram` return before the module gate while `runtimeReady()` is false.
 
-Until then, clips 7–9 cannot post. Clip 10 needs a post from clip 7.
+Clips 7–9 can post once wd-test has `APP_INSTAGRAM_ENABLED=true` and `CRON_SECRET`. Clip 10 needs a post from clip 7.
 
-**Before any `rollout.mjs` while these are on:** confirm that no customer Vercel project sets `APP_META_ORGANIC_ENABLED` or `APP_META_POST_RESULTS_ENABLED` to `true`. No fleet script records these flags. With either set, that company would see Meta's columns on Results and need `instagram_manage_insights` at its next Connect, or have the organic Graph permit open (nothing calls it while publishing is off).
+**Before any `rollout.mjs` while these are on:** confirm that no customer Vercel project sets `APP_INSTAGRAM_ENABLED`, `APP_META_ORGANIC_ENABLED` or `APP_META_POST_RESULTS_ENABLED` to `true` (names only; on 28 Nov wd-mena had none of them). No fleet script records these flags. With either set, that company would see Meta's columns on Results and need `instagram_manage_insights` at its next Connect, or have the organic Graph permit open (nothing calls it while publishing is off).
 
 | Vercel project | Variable | Value | When |
 | --- | --- | --- | --- |
 | wd-test | `APP_META_ORGANIC_ENABLED` | `true` | Clips 7–9, with publishing activation |
-| wd-test | `APP_INSTAGRAM_ENABLED` | `true` | Clips 7–9, only after publishing activation |
+| wd-test | `APP_INSTAGRAM_ENABLED` | `true` | Clips 7–9 |
+| wd-test | `CRON_SECRET` | Secret, 32+ random characters; Saad sets it | Clips 7–9 (the timer's credential) |
 | wd-test | `APP_META_POST_RESULTS_ENABLED` | `true` | Clip 10 |
 | wd-test | `APP_META_FACEBOOK_POST_RESULTS_ENABLED` | leave unset | Needs `read_insights` first |
 

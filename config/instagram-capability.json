@@ -1,7 +1,7 @@
 {
   "apiPaths": ["/api/instagram", "/api/cron/instagram"],
   "wrappedEntryPoints": ["api/instagram.ts", "api/cron/instagram.ts"],
-  "crons": [],
+  "crons": [{"path": "/api/cron/instagram", "schedule": "*/5 * * * *"}],
   "activationCron": {"path": "/api/cron/instagram", "schedule": "*/5 * * * *"},
   "enableEnvironmentVariable": "APP_INSTAGRAM_ENABLED"
 }

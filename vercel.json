@@ -26,5 +26,5 @@
       ]
     }
   ],
-  "crons": []
+  "crons": [{ "path": "/api/cron/instagram", "schedule": "*/5 * * * *" }]
 }

@@ -32,6 +32,23 @@ export function runtimeReady(): boolean {
   return binding.automaticPublishingEnabled && process.env.APP_INSTAGRAM_ENABLED==='true' && !!process.env.SUPABASE_SERVICE_ROLE_KEY
     && (process.env.CRON_SECRET?.length ?? 0)>=32;
 }
+/**
+ * The publishing timer's own checks, made before the module gate reads the company's database, in the
+ * handler's own order and with its answers: a wrong or missing CRON_SECRET 401, anything but GET 405, and
+ * publishing not switched on for this deployment 503. The timer is in vercel.json for every company, so a deployment without publishing on never
+ * reads its database for it.
+ */
+export function instagramCronPreGate(req: unknown): { status: number; body: unknown } | null {
+  const headers = (req as { headers?: unknown } | null)?.headers;
+  const raw = headers instanceof Headers ? headers.get('authorization')
+    : (headers as Record<string, string | string[] | undefined> | undefined)?.authorization;
+  const authorization = Array.isArray(raw) ? raw.join(',') : raw ?? null;
+  if (!cronAuthorized(authorization)) return { status: 401, body: { error: 'Unauthorized' } };
+  const method = (req as { method?: unknown } | null)?.method;
+  if (method !== 'GET') return { status: 405, body: { error: 'Method not allowed' } };
+  if (!runtimeReady()) return { status: 503, body: { ready: false, connected: false, handle: instagramAccount.handle, error: 'Publishing has not been activated on this deployment.' } };
+  return null;
+}
 /** This company's own bundle.social team is set. Reading it publishes nothing. */
 const connectionConfigured = () => bridgeConfigured();
 

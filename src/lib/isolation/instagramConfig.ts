@@ -10,10 +10,10 @@ export const instagramBinding = {
     "snapchat"
   ],
   "connectionChecksEnabled": true,
-  "automaticPublishingEnabled": false,
+  "automaticPublishingEnabled": true,
   "pending": [
-    "Explicit owner authorization for separate Instagram activation",
-    "Verify image rendition service, recheck provider binding, then enable the reviewed runtime flag and cron for activation"
+    "Switched on for the TEST company on 28 Nov 2026 (owner's request through Saad): binding and reviewed cron on; each deployment still needs APP_INSTAGRAM_ENABLED=true and CRON_SECRET",
+    "Before any rollout: confirm no customer project sets APP_INSTAGRAM_ENABLED=true; verify a real image rendition at the first owner-approved post"
   ]
 };
 export const instagramCapability = {
@@ -25,7 +25,12 @@ export const instagramCapability = {
     "api/instagram.ts",
     "api/cron/instagram.ts"
   ],
-  "crons": [],
+  "crons": [
+    {
+      "path": "/api/cron/instagram",
+      "schedule": "*/5 * * * *"
+    }
+  ],
   "activationCron": {
     "path": "/api/cron/instagram",
     "schedule": "*/5 * * * *"

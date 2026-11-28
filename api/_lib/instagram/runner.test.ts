@@ -1,6 +1,7 @@
 import {describe,it,expect,vi,afterEach} from 'vitest';
 import type {SupabaseClient} from '@supabase/supabase-js';
 import binding from '../../../config/bundle-social.json';
+import { instagramBinding as runtimeBinding } from '../../../src/lib/isolation/instagramConfig.js';
 import {instagramAccount as account} from '../../../src/lib/isolation/deployment';
 import * as provider from './provider';
 import {runJob,resultFor,verifyFile,type Destination,type Job} from './runner';
@@ -137,17 +138,34 @@ describe('Instagram capability',()=>{
     expect((await instagramHttp(new Request('https://app.invalid/api/instagram'))).status).toBe(401);
     expect(runtimeReady()).toBe(false);expect(instagramPathEnabled('/api/instagram')).toBe(true);expect(instagramPathEnabled('/api/marketing-os')).toBe(false);
   });
-  it('keeps a fully configured inactive release inert, even with an accidentally enabled environment',async()=>{
+  it('keeps a binding switched off inert, even with an accidentally enabled environment',async()=>{
     vi.stubEnv('APP_INSTAGRAM_ENABLED','true');
     vi.stubEnv('BUNDLE_SOCIAL_API_KEY','synthetic-provider-key');
     vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','synthetic-own-key');
     vi.stubEnv('CRON_SECRET','x'.repeat(32));
     const outbound=vi.spyOn(globalThis,'fetch');
-    expect(binding.automaticPublishingEnabled).toBe(false);
+    // The server reads the generated copy of the binding (instagramConfig.ts), so that is the one switched off here.
+    const shipped=runtimeBinding.automaticPublishingEnabled;
+    (runtimeBinding as {automaticPublishingEnabled:boolean}).automaticPublishingEnabled=false;
+    try {
+      expect(runtimeReady()).toBe(false);
+      const response=await instagramHttp(new Request('https://app.invalid/api/cron/instagram',{headers:{authorization:'Bearer '+'x'.repeat(32)}}),true);
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({ready:false,connected:false});
+      expect(outbound).not.toHaveBeenCalled();
+    } finally { (runtimeBinding as {automaticPublishingEnabled:boolean}).automaticPublishingEnabled=shipped; }
+  });
+  it('keeps a deployment without APP_INSTAGRAM_ENABLED inert, now that the binding is on (TEST recordings, 28 Nov)',async()=>{
+    // Publishing is on in the binding for the TEST company; each deployment still decides by its own flag.
+    vi.stubEnv('APP_INSTAGRAM_ENABLED','');
+    vi.stubEnv('BUNDLE_SOCIAL_API_KEY','synthetic-provider-key');
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','synthetic-own-key');
+    vi.stubEnv('CRON_SECRET','x'.repeat(32));
+    const outbound=vi.spyOn(globalThis,'fetch');
+    expect(binding.automaticPublishingEnabled).toBe(true);
     expect(runtimeReady()).toBe(false);
     const response=await instagramHttp(new Request('https://app.invalid/api/cron/instagram',{headers:{authorization:'Bearer '+'x'.repeat(32)}}),true);
     expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({ready:false,connected:false});
     expect(outbound).not.toHaveBeenCalled();
   });
 });

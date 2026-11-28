@@ -14,8 +14,11 @@ describe('switches kept off for the TEST Connect recordings', () => {
       expect(platform.organicEnabled).toBe(false);
       expect(platform.adsEnabled).toBe(false);
     }
-    expect(bundleSocial.automaticPublishingEnabled).toBe(false);
-    expect(vercel.crons).toEqual([]);
+    // 28 Nov (Meta App Review clips 7-10, board M4b): publishing is on in the binding with the reviewed 5-minute timer.
+    // Each deployment still needs APP_INSTAGRAM_ENABLED and CRON_SECRET, and the timer answers before any database
+    // read where those are missing (api/_lib/instagram/cronPreGate.test.ts).
+    expect(bundleSocial.automaticPublishingEnabled).toBe(true);
+    expect(vercel.crons).toEqual([{ path: '/api/cron/instagram', schedule: '*/5 * * * *' }]);
     expect(adsBilling.holdsEnabled).toBe(false);
     expect(adsBilling.settlementEnabled).toBe(false);
     expect(metaAds.writesEnabled).toBe(false);

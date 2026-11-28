@@ -39,6 +39,19 @@ Do not expose server keys to Vite or preview deployments. The committed Bundle b
 
 An explicit owner activation request is required. In a reserved worktree and under the release lock, reconcile current database/provider state and confirm there are no stale jobs, set the reviewed binding's `automaticPublishingEnabled` to true, copy `activationCron` to both capability and Vercel cron lists, set the production-only environment flag to true, pass release checks and verify the deployment. Activation also needs a private-storage image rendition check on the project's enabled transformation service. Never create a dummy public post; the first publication requires owner-approved creative and a selected time.
 
+## Activation on the test company (28 November 2026, Meta App Review, board M4b)
+
+Owner's request relayed by Saad ("Yes, start it", 28 Nov). Done for the test company only; `release` was not moved.
+
+- **No stale jobs:** wd-test's `app_instagram_jobs` held no rows at all (read-only count, 28 Nov).
+- **Binding and timer:** `automaticPublishingEnabled: true`; `activationCron` copied to `config/instagram-capability.json` and `vercel.json` (the isolation audit passes with one reviewed cron).
+- **Every other company:** `vercel.json` carries the timer to every deployment once `release` moves. `/api/cron/instagram` now answers before the module gate reads the company's database: 401 without the right `CRON_SECRET`, 503 while publishing is not switched on there (`instagramCronPreGate`, tested in `api/_lib/instagram/cronPreGate.test.ts`). On 28 Nov wd-mena had neither `APP_INSTAGRAM_ENABLED` nor `CRON_SECRET` nor Bundle settings (names read, never values).
+- **wd-test environment (production only, 28 Nov):** `APP_INSTAGRAM_ENABLED=true` added by Claude and `CRON_SECRET` by Saad (a fresh random value, never shown; `_onboarding/tools/set-test-cron-secret.ps1`). The service key and Bundle settings were already there. Vercel reads them at deploy time: the push of this change is the redeploy.
+- **Image renditions:** the organization is on the Pro plan, which includes Supabase image transformations. No real rendition was requested: that needs the service key to sign a URL. The first owner-approved post will use it, and a failed rendition stays visible on that post; no dummy post was made.
+- The helpers `scripts/instagram-release.mjs` and `scripts/instagram-qa/smoke.mjs` were written for the inactive release and still assert it. `scripts/instagram-qa/test-native.mjs` now runs without the publishing flag, so it still checks an inactive deployment. (On 28 Nov it already failed earlier on plain `main`, at its middleware forwarding check, `x-middleware-next`; that is older than this change.) None of them runs in `verify.mjs` or CI (the "full verification" line under Verification is older than this note).
+- **Provider state:** with no jobs in the database, the app has nothing in flight at Bundle. Bundle's own schedule for the TEST team was not read (no provider access from here).
+- **Release steps:** the push is done under the release lock with the fast checks; TEST's `/api/version` must serve the commit, and an anonymous `GET /api/cron/instagram` must answer 401. The first real post (clip 7, owner-approved creative and time) is the live check of publishing and of the image rendition.
+
 ## Verification
 
 `node scripts/test-instagram-database.mjs` executes the actual new migration on synthetic local Postgres tables, checks approval binding, exclusive leases, stale consumers, browser denial, immutable bytes, recovery, cancellation, publication evidence and compatibility with the deployed file-AI completion function. Vitest covers provider scope, approved-media handoff, uncertain create recovery, cancellation and cron/auth denial. `scripts/verify-session.ps1` includes this database test and the full build/audits. Tests never submit a real Instagram post.

@@ -19,7 +19,7 @@ Set up on 2026-11-01 under Wassel's verified portfolio:
 | --- | --- | --- |
 | Meta app "Wassel Messaging" | `1763285098117044` | Tech Provider, Independent. App Review for `whatsapp_business_messaging` and `whatsapp_business_management` submitted 2026-11-01 and **approved 2026-11-17**; the app was published on 2026-11-22 ([issue #2](https://github.com/wasselre/wassel-developers/issues/2)) |
 | Test number +1 555 194 5085 | phone number id `1417581324770534` | Sends only to phones added in the app's API setup |
-| Test WhatsApp account | `1444133197851144` | |
+| Test WhatsApp account | `1439883334198119` | Corrected 2026-11-28: this table and the test company's line record had `1444133197851144`. Meta lists the test number under `1439883334198119` (its API setup page and each webhook's `entry.id`). Subscribed to Wassel Messaging on 2026-11-28 (see "Release to the test company") |
 | Test Messaging account | `1439883334198119` | Templates `visit_reminder`, `visit_reminder_review`, `visit_reminder_1` approved |
 
 What App Review unlocks (Meta's own pages, read 2026-11-01): reaching accounts Wassel does not own, which means other companies connecting through Embedded Signup. Since the approval, that waits only on Wassel's own set-up ("Approval day" below) and one live pilot. A business on its own accounts needs no App Review, so the manual connection can be tested on the test number.
@@ -164,17 +164,20 @@ Settings → WhatsApp opens for holders of its existing grant (`settings_whatsap
 
 ## Migrations and remaining follow-ups
 
-W5 adds exactly `20261112700600_whatsapp_cloud_signup.sql` and `20261112700700_whatsapp_cloud_bsuid_threads.sql`. They are additive and replayable, and their new RPCs call an optional `whatsapp_official` module gate through a helper that treats an absent module hook as enabled. They were exercised on a synthetic database with Vault and wallet stubs. **Applied to the test company** on 2026-11-12 (release `connector-2026-11-12T02:16:08.711Z-924688ca1dc0`; ledger hashes match the files, checked 2026-11-16). They stay inert while `signupEnabled` is false.
+W5 adds exactly `20261112700600_whatsapp_cloud_signup.sql` and `20261112700700_whatsapp_cloud_bsuid_threads.sql`. They are additive and replayable, and their new RPCs call an optional `whatsapp_official` module gate through a helper that treats an absent module hook as enabled. They were exercised on a synthetic database with Vault and wallet stubs. **Applied to the test company** on 2026-11-12 (release `connector-2026-11-12T02:16:08.711Z-924688ca1dc0`; ledger hashes match the files, checked 2026-11-16). They stay inert while `signupEnabled` is false. It is on in code since 2026-11-28: the test company follows `main`, and other companies get it only when `release` moves and their own sign-up values are set.
 
-Still to do: live Meta onboarding validation (one pilot business; App Review itself was approved on 2026-11-17), validating the exchange service on wd-control (deployed 2026-11-28), real Vault integration, real wallet/price-list validation, and assigning a conversation from the flow builder. Graph `v27.0` is retained because it is the current version in `docs/whatsapp/providers/meta-whatsapp.md`; the existing live official connection must be retested after deployment. The official webhook queues filed messages for the assistant, but the assistant's own switches still decide whether it answers.
+Still to do: live Meta onboarding validation (one pilot business; App Review itself was approved on 2026-11-17), real Vault integration, real wallet/price-list validation, and assigning a conversation from the flow builder. The exchange service on wd-control passed the test company's readiness check on 2026-11-28. The existing official connection was retested the same day: one message in and one reply out on the test number (see "Release to the test company"). Graph `v27.0` is retained because it is the current version in `docs/whatsapp/providers/meta-whatsapp.md`. The official webhook queues filed messages for the assistant, but the assistant's own switches still decide whether it answers.
 
 ## Release to the test company (existing manual connection, 2026-11-03)
 
 1. Done: migrations `20261103210000`, `20261103210100` and `20261103210200` applied to the test company under the release lock (release `20261103-official-whatsapp-532ad36`).
 2. Done: the four original variables in the test company's Vercel project and `whatsapp_cloud_tick_secret` in its vault, next to `app_origin`.
 3. Done: a reviewed change switched the original connection parts on.
-4. Point Meta's app (or the test account's override) at the test deployment's `/api/webhook/whatsapp-cloud` with the verify token, and subscribe to `messages`.
-5. Add the test number in Settings → WhatsApp → Official lines, open it, and check it with Meta.
+4. Point Meta's app (or the test account's override) at the test deployment's `/api/webhook/whatsapp-cloud` with the verify token, and subscribe to `messages`. **Done only on 2026-11-28.** The app's callback was set and verified, with `messages` subscribed. But Meta sends an account's events only to apps subscribed to that account, and the test account `1439883334198119` had only Meta's own test viewer ("WA DevX Webhook Events 1P App"), so no message had ever reached the test company. It was subscribed with `POST /v27.0/1439883334198119/subscribed_apps` and no override, so the app's callback is used. The next message reached the test company two seconds after it was sent.
+5. Add the test number in Settings → WhatsApp → Official lines, open it, and check it with Meta. Done 2026-11-04 (line `app_official`) and corrected 2026-11-28:
+   - Its WhatsApp account id was `1444133197851144` and is now `1439883334198119` (pause, edit, save, open, check with Meta).
+   - The line has no Vault token, so it uses the deployment's legacy `APP_WA_CLOUD_TOKEN`. The 2026-11-03 token could read the number but not send for the test account (Meta error 10, "Viewer cannot access the provided Paid Message Account"). On 2026-11-28 it was replaced with Meta's temporary test token. That token lasts about a day; after it, this line needs a lasting token or retirement.
+   - Retest 2026-11-28: one message in, one reply out, delivered and read.
 
 These old release notes do not claim that W5 is released. Enabling Embedded Signup or wallet-paid Meta billing is a new reviewed capability change, not a side effect of deploying these files.
 
@@ -204,6 +207,8 @@ Two stages. Nobody types a secret into chat, code or an SQL editor.
 - Step 3, `https://test.app.wassel.re/` was added to the Meta app's allowed domains for the JavaScript SDK and its valid OAuth redirect URIs.
 - Step 4, the readiness check ran. Its exchange row failed because the deployment's global egress guard refused the signed health GET; the change "WhatsApp readiness: let the exchange-service health GET through the global egress guard" fixes that. Check again once it is deployed, then step 5 and stage 2.
 - Step 4 again, after that fix reached the test company: the signed health GET now reached wd-control, which answered 503. The function found the company (its registry read answered 200), but its Vault read went to `control_private` through Supabase's API, which serves only `public` (PostgREST 406). Control migration `20261128120000_cloud_signup_company_key.sql` adds the service-role-only wrapper the function now calls; apply it to wd-control, redeploy `cloud-signup`, then check again.
+- Then, the same day: the migration was applied to wd-control (grants checked: `postgres` and `service_role` only), and `cloud-signup` was redeployed as version 2. At 07:09 UTC the readiness check showed every item but the switch **Ready**. The existing official connection was then retested, one message each way (see "Release to the test company").
+- Step 5, the switch, went to `main` with this note on 2026-11-28, with the owner's go. Stage 2 (other companies) still waits for the pilot.
 
 **The three secrets.**
 

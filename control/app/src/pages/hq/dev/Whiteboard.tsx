@@ -276,7 +276,9 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
 
   /** The process map: everything in view, zoomed out past the line where frames become boxes. */
   const showMap = useCallback((animate = true) => {
-    void flow.fitView({ padding: 0.08, maxZoom: MAP_BELOW - 0.03, ...(animate ? { duration: 400 } : {}) });
+    // On a phone the whole map would be too small to read: it opens no smaller than 22%, and you pan to the rest.
+    const phone = typeof window !== 'undefined' && window.innerWidth < 640;
+    void flow.fitView({ padding: 0.08, maxZoom: MAP_BELOW - 0.03, ...(phone ? { minZoom: 0.22 } : {}), ...(animate ? { duration: 400 } : {}) });
   }, [flow]);
 
   const focusProcess = useCallback((id: string) => {
@@ -423,7 +425,17 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
     } catch (error) { fail(error); }
   }, [source, workspace.key, apply, fail, fitFrame, setNodes, onChanged, answerFor, frames, board.steps, language, T]);
 
-  const newProcess = useCallback(async (x: number, y: number, after?: string) => {
+  const newProcess = useCallback(async (x0: number, y0: number, after?: string) => {
+    // Never on top of another frame: the nearest free place, keeping 120 clear around it.
+    const taken = [...frames.values()];
+    const clash = (x: number, y: number) => taken.some((f) => x < f.x + f.w + 120 && x + FRAME_DEFAULT.w + 120 > f.x && y < f.y + f.h + 120 && y + FRAME_DEFAULT.h + 120 > f.y);
+    let x = x0, y = y0;
+    if (clash(x, y)) {
+      const tries: { x: number; y: number }[] = [];
+      for (let ring = 1; ring <= 8; ring += 1) for (const [dx, dy] of [[0, 1], [1, 0], [-1, 0], [0, -1], [1, 1], [-1, 1]] as const) tries.push({ x: x0 + dx * ring * (FRAME_DEFAULT.w + 160), y: y0 + dy * ring * (FRAME_DEFAULT.h + 160) });
+      const spot = tries.find((t) => !clash(t.x, t.y));
+      if (spot) { x = spot.x; y = spot.y; }
+    }
     try {
       const p = await addBoardProcess(source, { workspace: workspace.key, title: T('إجراء جديد', 'New process'), x: Math.round(x), y: Math.round(y), ...FRAME_DEFAULT, ...(after ? { after } : {}) });
       apply((b) => ({ ...b, processes: [...b.processes, p], links: after ? [...b.links, { id: `new-${p.id}`, from: after, to: p.id, label: '', dashed: false }] : b.links }));
@@ -432,7 +444,7 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
       onChanged();
       if (after) loadBoard(source, workspace.key).then((fresh) => apply((b) => ({ ...b, links: fresh.links })), () => undefined);
     } catch (error) { fail(error); }
-  }, [source, workspace.key, apply, fail, setNodes, onChanged, T]);
+  }, [source, workspace.key, apply, fail, setNodes, onChanged, frames, T]);
 
   /** A new box in a process: beside its last box on the top row, inside the frame. */
   const addStepIn = useCallback((processId: string, kind: BoxKind) => {
@@ -760,11 +772,11 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
         </div>
 
         {/* Where a box's small buttons go when they cannot sit above it: on a phone, and for a process frame. */}
-        <div ref={setDockEl} className="pointer-events-none absolute inset-x-2 top-16 z-20 flex justify-center [&>*]:pointer-events-auto" />
+        <div ref={setDockEl} className="pointer-events-none absolute inset-x-2 top-28 z-20 sm:top-16 flex justify-center [&>*]:pointer-events-auto" />
 
         {/* The open panel: beside the board on a computer, a sheet at the bottom on a phone. */}
         {panel && (
-          <div className="absolute inset-x-2 bottom-2 z-30 max-h-[75%] overflow-auto sm:inset-x-auto sm:bottom-auto sm:end-3 sm:top-28 sm:max-h-[calc(100%_-_190px)] sm:w-[360px]">
+          <div className="absolute inset-x-2 bottom-2 z-30 max-h-[75%] overflow-auto sm:inset-x-auto sm:bottom-auto sm:end-3 sm:top-32 sm:max-h-[calc(100%_-_210px)] sm:w-[360px]">
             <PanelBody ui={panel.ui} panel={panel.panel} />
           </div>
         )}
@@ -843,7 +855,7 @@ const ProcessNode = memo(function ProcessNode({ data, selected, width, height }:
   if (!p) return null;
   const steps = b.board.steps.filter((s) => s.processId === p.id && s.kind !== 'note').length;
   // Zoomed out, the words grow to stay readable, but never past what the frame can hold.
-  const inv = b.map ? Math.min(1 / Math.max(zoom, 0.05), (Number(height) || 400) / 130, (Number(width) || 900) / 240) : 1;
+  const inv = b.map ? Math.min(1 / Math.max(zoom, 0.05), (Number(height) || 400) / 95, (Number(width) || 900) / 170) : 1;
   const editingMe = b.editing?.kind === 'process' && b.editing.id === p.id;
   const status = p.status ? T(...statusWords[p.status]) : null;
   return (
@@ -952,6 +964,14 @@ function Toolbar({ ui, selected, title }: { ui: Ui; selected: boolean; title: st
   const { language } = useHqText();
   const b = useBoard();
   const dragging = useStore((s) => s.paneDragging);
+  // Where the box is on screen: near the board's left or right edge its buttons would be cut off above it.
+  const nearEdge = useStore((s) => {
+    const n = s.nodeLookup.get(`${ui.kind === 'process' ? 'p' : 's'}:${ui.id}`);
+    if (!n) return false;
+    const [tx, , k] = s.transform;
+    const centre = (n.internals.positionAbsolute.x + (n.measured.width ?? STEP_W) / 2) * k + tx;
+    return centre - 330 < 0 || centre + 330 > s.width;
+  });
   if (!selected || !b.onlyOneSelected || dragging || (b.editing && b.editing.id === ui.id)) return null;
   const isProcess = ui.kind === 'process';
   const item = isProcess ? b.board.processes.find((p) => p.id === ui.id) : b.board.steps.find((s) => s.id === ui.id);
@@ -974,7 +994,7 @@ function Toolbar({ ui, selected, title }: { ui: Ui; selected: boolean; title: st
     if (isProcess) buttons.push(['status', <Scaling key="i" size={16} />, T('الحالة', 'Status')]);
   }
   buttons.push(['delete', <Trash2 key="i" size={16} />, T('حذف', 'Delete'), step ? () => b.remove(ui) : undefined]);
-  const docked = b.narrow || (isProcess && !b.map);
+  const docked = b.narrow || nearEdge || (isProcess && !b.map);
   const bar = (
       <div dir={language === 'ar' ? 'rtl' : 'ltr'} className="relative flex flex-col items-center">
         <div role="toolbar" data-wb-toolbar aria-label={T(`أدوات «${title}»`, `Tools for “${title}”`)} className="flex max-w-[min(640px,calc(100vw_-_24px))] flex-wrap justify-center gap-0.5 rounded-xl bg-brand-shade p-1 shadow-lg">

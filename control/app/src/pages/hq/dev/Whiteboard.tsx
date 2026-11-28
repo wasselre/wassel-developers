@@ -9,7 +9,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import {
   ArrowLeftRight, Diamond, FileText, Hand, Link2, ListOrdered, Maximize2, Minimize2, Minus, MonitorSmartphone, MoreHorizontal, MousePointer2,
-  NotebookPen, Pencil, Plus, RectangleHorizontal, ScanSearch, Scaling, Shapes, SquareStack, StickyNote, Ticket, Trash2, Waypoints, X, Flag,
+  NotebookPen, Pencil, Plus, RectangleHorizontal, ScanSearch, Scaling, Shapes, SquareStack, StickyNote, Ticket, Trash2, Waypoints, X, Flag, Network,
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -87,6 +87,7 @@ type Ctx = {
   onlyOneSelected: boolean;
   resized: (id: string, r: { x: number; y: number; width: number; height: number }) => void;
   plus: (ui: Ui, side: Position) => void;
+  tidy: (processId: string) => void;
 };
 const BoardCtx = createContext<Ctx | null>(null);
 const useBoard = () => useContext(BoardCtx)!;
@@ -388,6 +389,59 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
     placeOnBoard(source, [{ kind: 'process', id: processId, x: f.x, y: f.y, w, h }]).catch(fail);
   }, [apply, source, fail]);
 
+  /** Tidy a process: its boxes laid out as a tree along the arrows. A box's next boxes stand in the next column (to
+   *  the left in Arabic, to the right in English), each branch on its own row, a box level with the middle of its
+   *  branches. Boxes with no arrow in start a tree of their own; notes stay where they are. Undoable for 5 seconds. */
+  const tidy = useCallback((processId: string) => {
+    const f = frames.get(processId); if (!f) return;
+    const mine = board.steps.filter((s) => s.processId === processId && s.kind !== 'note');
+    if (mine.length === 0) return;
+    const ids = new Set(mine.map((s) => s.id));
+    const at = new Map(mine.map((s, i) => [s.id, stepPlace(s, i, f)]));
+    const rtl = language === 'ar';
+    // Reading order: top to bottom, then from the side the language starts on.
+    const order = (a: string, b: string) => (at.get(a)!.y - at.get(b)!.y) || (rtl ? at.get(b)!.x - at.get(a)!.x : at.get(a)!.x - at.get(b)!.x);
+    const next = new Map<string, string[]>(mine.map((s) => [s.id, []]));
+    const hasIn = new Set<string>();
+    for (const e of board.edges) if (ids.has(e.from) && ids.has(e.to) && e.from !== e.to) { next.get(e.from)!.push(e.to); hasIn.add(e.to); }
+    for (const list of next.values()) list.sort(order);
+    // Each box's size, so a decision or a long title still gets its own room.
+    let w = STEP_W, h = STEP_H;
+    for (const s of mine) { const m = flow.getInternalNode(`s:${s.id}`)?.measured; w = Math.max(w, m?.width ?? 0); h = Math.max(h, m?.height ?? 0); }
+    const colGap = w + 70, rowGap = h + 40;
+    const depth = new Map<string, number>(), row = new Map<string, number>();
+    let rows = 0;
+    const place = (id: string, d: number): number => {
+      depth.set(id, d);
+      const kidRows: number[] = [];
+      for (const k of next.get(id)!) if (!depth.has(k)) kidRows.push(place(k, d + 1));
+      const r = kidRows.length ? (kidRows[0]! + kidRows[kidRows.length - 1]!) / 2 : rows++;
+      row.set(id, r);
+      return r;
+    };
+    const roots = mine.map((s) => s.id).filter((id) => !hasIn.has(id)).sort(order);
+    for (const id of roots) if (!depth.has(id)) place(id, 0);
+    // A loop with no way in: start it at its first box in reading order.
+    for (const id of [...ids].sort(order)) if (!depth.has(id)) place(id, 0);
+    const cols = Math.max(...depth.values()) + 1;
+    const width = Math.max(f.w, 80 + (cols - 1) * colGap + w);
+    const height = Math.max(HEAD + 40 + (rows - 1) * rowGap + h + 50, f.h);
+    const items: BoardPlace[] = [{ kind: 'process', id: processId, x: f.x, y: f.y, w: width, h: height }];
+    const spot = new Map<string, { x: number; y: number }>();
+    for (const id of ids) {
+      const d = depth.get(id)!;
+      const x = Math.round(rtl ? width - 40 - w - d * colGap : 40 + d * colGap) + Math.round((w - STEP_W) / 2);
+      const y = Math.round(HEAD + 40 + row.get(id)! * rowGap);
+      spot.set(id, { x, y });
+      items.push({ kind: 'step', id, x, y });
+    }
+    undoable(T('رُتّبت العملية.', 'Process tidied.'),
+      (bd) => ({ ...bd,
+        processes: bd.processes.map((p) => (p.id === processId ? { ...p, x: f.x, y: f.y, w: width, h: height } : p)),
+        steps: bd.steps.map((st) => (spot.has(st.id) ? { ...st, ...spot.get(st.id)! } : st)) }),
+      () => placeOnBoard(source, items));
+  }, [frames, board, language, flow, undoable, source, T]);
+
   /** The word a new arrow from a decision starts with: its first answer is Yes, its second No. */
   const answerFor = useCallback((from: string) => {
     const step = board.steps.find((s) => s.id === from);
@@ -507,8 +561,10 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
       return;
     }
     if (target && (target === from || from[0] === 'p')) return;
-    dropFrom(state.fromNode as InternalNode, state.fromHandle?.position ?? Position.Right, point);
+    // Through a ref: this callback is made once, and must see the board as it is now (a box added since included).
+    dropFromRef.current(state.fromNode as InternalNode, state.fromHandle?.position ?? Position.Right, point);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const dropFromRef = useRef<(from: InternalNode, side: Position, point: { clientX: number; clientY: number } | null) => void>(() => undefined);
   const onConnectRef = useRef(onConnect);
   onConnectRef.current = onConnect;
 
@@ -544,6 +600,7 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
     const dir = side === Position.Right ? { x: 220, y: 0 } : side === Position.Left ? { x: -220, y: 0 } : side === Position.Top ? { x: 0, y: -130 } : { x: 0, y: 130 };
     void newStep(processId, 'step', target.x - f.x, target.y - f.y, id, clicked ? dir : undefined);
   };
+  dropFromRef.current = dropFrom;
   const plus = (ui: Ui, side: Position) => {
     const node = flow.getInternalNode(`${ui.kind === 'process' ? 'p' : 's'}:${ui.id}`);
     if (node) dropFrom(node, side, null);
@@ -668,7 +725,7 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
   const ctx: Ctx = {
     removeArrow, closeArrow: () => setChosenArrow(null), narrow, dock: dockEl,
     board, map, editing, setEditing, panel, setPanel, rename, remove, focusProcess, addStepIn, apply, fail, toast, source, workspace, navigate,
-    ...lists, needSources, needScreens, onlyOneSelected, resized, plus, changed: onChanged,
+    ...lists, needSources, needScreens, onlyOneSelected, resized, plus, tidy, changed: onChanged,
     addSource: (row: DevSourceRow) => setSources((list) => [row, ...(list ?? [])]),
   };
   const ordered = [...board.processes].sort((a, b) => (frames.get(a.id)!.y - frames.get(b.id)!.y) || (frames.get(b.id)!.x - frames.get(a.id)!.x));
@@ -997,9 +1054,10 @@ function Toolbar({ ui, selected, title }: { ui: Ui; selected: boolean; title: st
   const step = isProcess ? null : (item as BoardStep);
   const open = b.panel && b.panel.ui.id === ui.id ? b.panel.panel : null;
   const toggle = (panel: Panel) => b.setPanel(open === panel ? null : { ui, panel });
-  const buttons: [Panel | 'rename' | 'steps' | 'add', ReactNode, string, (() => void)?][] = [];
+  const buttons: [Panel | 'rename' | 'steps' | 'add' | 'tidy', ReactNode, string, (() => void)?][] = [];
   if (isProcess && b.map) buttons.push(['steps', <ScanSearch key="i" size={16} />, T('افتح الخطوات', 'Open the steps'), () => b.focusProcess(ui.id)]);
   if (isProcess && !b.map) buttons.push(['add', <Plus key="i" size={16} />, T('خطوة هنا', 'Step here'), () => b.addStepIn(ui.id, 'step')]);
+  if (!b.map) buttons.push(['tidy', <Network key="i" size={16} />, T('رتّب', 'Tidy up'), () => { b.setPanel(null); b.tidy(isProcess ? ui.id : (item as BoardStep).processId); }]);
   buttons.push(['rename', <Pencil key="i" size={16} />, T('الاسم', 'Name'), () => { b.setPanel(null); b.setEditing(ui); }]);
   if (step?.kind !== 'note') {
     buttons.push(['note', <NotebookPen key="i" size={16} />, item.note ? T('ملاحظة •', 'Note •') : T('ملاحظة', 'Note')]);
@@ -1453,20 +1511,21 @@ function ArrowEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, tar
     }, b.fail);
   };
   const drop = () => { if (d.arrowId && d.kind !== 'derived') b.removeArrow(d.kind, d.arrowId); };
-  // The other way round: the reversed arrow is saved first, then the old one goes.
+  // The other way round: the reversed arrow is saved and shown first, then the old one goes. If the other way already
+  // has an arrow, only the old one goes, so that arrow keeps its own word and line.
   const reverse = () => {
     if (!d.arrowId || d.kind === 'derived') return;
-    const list = d.kind === 'edge' ? b.board.edges : b.board.links;
+    const kind = d.kind;
+    const list: { id: string; from: string; to: string; label?: string | null; dashed?: boolean }[] = kind === 'edge' ? b.board.edges : b.board.links;
     const arrow = list.find((a) => a.id === d.arrowId);
     if (!arrow) return;
-    const kind = d.kind;
+    if (list.some((a) => a.from === arrow.to && a.to === arrow.from)) { b.removeArrow(kind, arrow.id); return; }
+    const without = (id: string) => (bd: DevBoard) => (kind === 'edge' ? { ...bd, edges: bd.edges.filter((e) => e.id !== id) } : { ...bd, links: bd.links.filter((l) => l.id !== id) });
     (kind === 'edge' ? saveBoardEdge : saveBoardLink)(b.source, { from: arrow.to, to: arrow.from, label: arrow.label ?? '', dashed: Boolean(arrow.dashed) })
-      .then(async (saved) => {
-        await (kind === 'edge' ? deleteEdge(b.source, arrow.id) : deleteBoardLink(b.source, arrow.id));
+      .then((saved) => {
         b.closeArrow();
-        b.apply((bd) => kind === 'edge'
-          ? { ...bd, edges: [...bd.edges.filter((e) => e.id !== arrow.id && !(e.from === saved.from && e.to === saved.to)), saved] }
-          : { ...bd, links: [...bd.links.filter((l) => l.id !== arrow.id && !(l.from === saved.from && l.to === saved.to)), saved] });
+        b.apply((bd) => (kind === 'edge' ? { ...bd, edges: [...bd.edges, saved] } : { ...bd, links: [...bd.links, saved] }));
+        return (kind === 'edge' ? deleteEdge(b.source, arrow.id) : deleteBoardLink(b.source, arrow.id)).then(() => b.apply(without(arrow.id)));
       })
       .catch(b.fail);
   };

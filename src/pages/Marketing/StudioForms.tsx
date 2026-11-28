@@ -1,5 +1,7 @@
 import { MultiSelectField } from '@/components/ui/standard/SelectField';
 import { MarketingTick } from './StandardControls';
+import { Tick } from '@/components/ui/standard/Field';
+import { canonicalPlacements, campaignPlacementOptions, placementName, togglePlacement, videoOnly } from '@/lib/marketingOS/campaignPlacements';
 import { createContext, useContext, useRef } from 'react';
 import { useHas } from '@/lib/access/useAccess';
 import { useMarketingApi, useMarketingDraft, useMarketingRead, useMarketingFence, MarketingReadFeedback } from './MarketingFeedback';
@@ -17,7 +19,7 @@ import { Overlay, useOverlayContext } from '@/components/ui/standard/Overlay';
 import { MarketingFieldControl, standardMarketingFooter } from './StandardControls';
 import { useNavigate } from "react-router-dom";
 import { loadDefaultWorkflowSteps } from "@/lib/access/client";
-import { createPlacedContent, loadPlacements, previewBatch, createBatch, loadBatches, undoBatch } from "@/lib/marketingOS/planning";
+import { createPlacedContent, loadPlacements, previewBatch, createBatch, loadBatches, undoBatch, type Placement } from "@/lib/marketingOS/planning";
 import { marketingErrorText } from "@/lib/marketingOS/errors";
 import { PostSpecEditor } from "./PlacementPicker";
 import { FORMAT_TYPE, formatProblem, normalizeSpec, type PostSpec } from "@/lib/marketingOS/formats";
@@ -34,10 +36,13 @@ const draftObject = (value: unknown): Record<string, unknown> => value && typeof
 function campaignDraftSettings(value: unknown, initial: CampaignSettings): CampaignSettings {
   const row = draftObject(value), finite = (key: string, fallback: number) => typeof row[key] === 'number' && Number.isFinite(row[key]) ? row[key] as number : fallback;
   return { objective: draftText(row.objective, initial.objective), audience: draftText(row.audience, initial.audience), daily_budget: finite('daily_budget', initial.daily_budget),
-    placements: Array.isArray(row.placements) ? row.placements.filter((key): key is string => typeof key === 'string') : initial.placements, destination: draftText(row.destination, initial.destination),
+    placements: Array.isArray(row.placements) ? canonicalPlacements(row.placements) : canonicalPlacements(initial.placements), destination: draftText(row.destination, initial.destination),
     ...(typeof row.lifetime_budget === 'number' && Number.isFinite(row.lifetime_budget) ? { lifetime_budget: row.lifetime_budget } : {}),
     ...(typeof row.destination_url === 'string' ? { destination_url: row.destination_url } : {}), ...(typeof row.creation_status === 'string' ? { creation_status: row.creation_status } : {}) };
 }
+
+/** A stored preset's settings with catalogue placement keys (an older preset may carry a retired key). */
+const presetSettings = (settings: CampaignSettings): CampaignSettings => ({ ...settings, placements: canonicalPlacements(settings.placements) });
 
 function ModalContents({ children, footer, busy }: { children: ReactNode; footer?: ReactNode; busy: boolean }) {
   const overlay = useOverlayContext();
@@ -86,6 +91,8 @@ export function SettingsFields({
   setSettings: (v: CampaignSettings) => void;
 }) {
   const { text, currency, ar } = useStudio();
+  const formApi = useMarketingApi(useContext(MarketingFormApiContext));
+  const catalogRead = useMarketingRead(() => formApi.placements());
   const set = (key: keyof CampaignSettings, value: unknown) =>
     setSettings({ ...settings, [key]: value });
   return (
@@ -150,28 +157,27 @@ export function SettingsFields({
           placeholder="https://"
         />
       </Field>
-      <Field label={text("المواضع", "Placements")} full>
-        <div className="app-meta-row">
-          {[
-            "facebook_feed",
-            "instagram_feed",
-            "instagram_reels",
-            "instagram_stories",
-          ].map((p) => (
-            <div className="app-check" key={p}>
-              <MarketingTick label={<>{p.replace(/_/g, " ")}</>} checked={settings.placements.includes(p)} onChange={(e) =>
-                  set(
-                    "placements",
-                    e.target.checked
-                      ? [...settings.placements, p]
-                      : settings.placements.filter((x) => x !== p),
-                  )
-                } />
-
-            </div>
-          ))}
-        </div>
+      <Field label={text("المواضع", "Placements")} full
+        hint={text("محتوى الحملة المدفوع يستخدم هذه المواضع فقط.", "The campaign's paid content can use only these placements.")}>
+        <MarketingReadFeedback reads={[catalogRead]} />
+        {catalogRead.data && <CampaignPlacementTicks catalog={catalogRead.data} value={settings.placements} ar={ar}
+          onChange={(placements) => set("placements", placements)} />}
       </Field>
+    </div>
+  );
+}
+/** The catalogue's Instagram and Facebook placements as ticks, named in the person's language. */
+export function CampaignPlacementTicks({ catalog, value, onChange, ar }: {
+  catalog: readonly Placement[]; value: readonly string[]; onChange: (next: string[]) => void; ar: boolean;
+}) {
+  return (
+    <div className="app-meta-row">
+      {campaignPlacementOptions(catalog, value).map((p) => (
+        <div className="app-check" key={p.key}>
+          <Tick className="marketing-standard-tick" label={placementName(p, ar)} description={videoOnly(p) ? (ar ? "فيديو فقط" : "Video only") : undefined}
+            checked={value.includes(p.key)} onChange={(on) => onChange(togglePlacement(value, p.key, on))} />
+        </div>
+      ))}
     </div>
   );
 }
@@ -180,7 +186,7 @@ export function NewCampaign({ onClose }: { onClose: () => void }) {
   const nav = useNavigate(), fence = useMarketingFence();
   const [stage, setStage] = useState(0);
   const canCreate = useHas('marketing', 'campaigns.manage');
-  const [initial] = useState(() => ({ name: '', project: s.project, presetId: s.data.presets[0]?.id ?? '', settings: { ...(s.data.presets[0]?.settings ?? { objective: 'leads', audience: '', daily_budget: 100, placements: [], destination: 'instant_form' }) }, start: '', end: '', id: String(crypto.randomUUID()) }));
+  const [initial] = useState(() => ({ name: '', project: s.project, presetId: s.data.presets[0]?.id ?? '', settings: presetSettings(s.data.presets[0]?.settings ?? { objective: 'leads', audience: '', daily_budget: 100, placements: [], destination: 'instant_form' }), start: '', end: '', id: String(crypto.randomUUID()) }));
   const [draft, setDraft, clearDraft] = useMarketingDraft('marketing-new-campaign', initial, { ready: true, canEdit: canCreate, version: 'new-campaign', clean: (value) => {
     const row = draftObject(value); return { name: draftText(row.name), project: s.data.projects.some((item) => item.id === row.project) ? String(row.project) : '', presetId: s.data.presets.some((item) => item.id === row.presetId) ? String(row.presetId) : '', settings: campaignDraftSettings(row.settings, initial.settings), start: draftText(row.start), end: draftText(row.end), id: typeof row.id === 'string' && /^[0-9a-f-]{36}$/i.test(row.id) ? row.id : initial.id };
   } });
@@ -326,7 +332,7 @@ export function NewCampaign({ onClose }: { onClose: () => void }) {
               onChange={(e) => {
                 setPresetId(e.target.value);
                 const p = s.data.presets.find((x) => x.id === e.target.value);
-                if (p) setSettings({ ...p.settings });
+                if (p) setSettings(presetSettings(p.settings));
               }}
             >
               {s.data.presets.map((p) => (
@@ -419,7 +425,7 @@ export function PresetEditor({
   const canEdit = useHas('marketing', 'campaigns.manage');
   const fence = useMarketingFence();
   const currentPreset = preset ? s.data.presets.find((item) => item.id === preset.id) : undefined;
-  const initial = { ar: currentPreset?.name_ar ?? '', en: currentPreset?.name_en ?? '', settings: currentPreset?.settings ?? { objective: 'leads', audience: '', daily_budget: 100, placements: ['instagram_feed', 'facebook_feed'], destination: 'instant_form' } };
+  const initial = { ar: currentPreset?.name_ar ?? '', en: currentPreset?.name_en ?? '', settings: currentPreset ? presetSettings(currentPreset.settings) : { objective: 'leads', audience: '', daily_budget: 100, placements: ['instagram_feed', 'facebook_feed'], destination: 'instant_form' } };
   const [draft, setDraft, clearDraft] = useMarketingDraft(`marketing-preset:${preset?.id ?? 'new'}`, initial, { ready: !preset || Boolean(currentPreset), canEdit, version: JSON.stringify(initial), clean: (value) => {
     const row = draftObject(value); return { ar: draftText(row.ar), en: draftText(row.en), settings: campaignDraftSettings(row.settings, initial.settings) };
   } });

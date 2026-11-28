@@ -1,12 +1,14 @@
 /**
  * wd-control Edge Function `cloud-signup`: the official WhatsApp sign-up exchange (exchange.mjs).
- * Built to Meta's published spec, not observed live. Not deployed: deploying it, and entering its
- * secrets, is the owner's approval-day step (docs/whatsapp/official-platform.md, "Approval day").
+ * Built to Meta's published spec, not observed live. First deployed to wd-control on 2026-11-28
+ * (docs/whatsapp/official-platform.md, "Approval day"); redeploy it after changing this folder.
  *
  * Deploy with JWT checking off (`--no-verify-jwt`): companies hold no wd-control session, and each
  * request carries its company's HMAC instead. Function secrets: CLOUD_SIGNUP_EXCHANGE_ENABLED,
  * META_APP_ID, META_APP_SECRET. Each company's signing key lives in wd-control's Vault as
- * `line_service/<slug>`, read through control_private.secret_get (service role only).
+ * `line_service/<slug>`. Supabase's API serves only `public`, so the key is read through
+ * `public.cloud_signup_company_key` (service role only, `line_service/` names only; control
+ * migration 20261128120000), never through `control_private` directly, which the API refuses (406).
  */
 import { createClient } from 'npm:@supabase/supabase-js@2.103.3';
 import { handleCloudSignup, originOnly } from './exchange.mjs';
@@ -34,7 +36,7 @@ Deno.serve(async (request) => {
         return rows.length === 1 ? rows[0] : null;
       },
       resolveSecret: async (name: string) => {
-        const { data, error } = await db.schema('control_private').rpc('secret_get', { p_name: name });
+        const { data, error } = await db.rpc('cloud_signup_company_key', { p_name: name });
         if (error) throw new Error('vault unavailable');
         return typeof data === 'string' && data ? data : null;
       },

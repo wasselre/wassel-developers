@@ -74,7 +74,7 @@ in a real office done, which processes are the main ones and the most important)
 4. **A main process not yet Works, and the main processes confirmed and marked «اكتمل» in step 3:** step 4 on the
    next one (the most important, confirmed, weakest status). Mention loose mapping work alongside (a step with no
    source, a new process to map), but it does not hold step 4 back: the map is never finished.
-5. **Every main process Works, the most important not yet Proven:** step 5. A real office runs them in Wassel for a
+5. **Every main process Works or Proven, the most important not all Proven:** step 5. A real office runs them in Wassel for a
    month; Muhammad recruits it. Nothing to record until he says the month is done.
 6. **Otherwise, mapping the main processes:**
    - no sources, or no real operator interviewed yet → step 1;

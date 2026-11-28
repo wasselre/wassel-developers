@@ -59,6 +59,7 @@ export interface SocialAdapterContext {
   referenceKey: string;
   channel?: SocialChannel;
   destination?: SocialDestination;
+  /** An earlier run already attempted the create (create_attempted_at was set before this run); false on the first publish. */
   attempted?: boolean;
   providerId?: string | null;
   providerStatus?: string | null;

@@ -235,7 +235,9 @@ export async function runJob(db: SupabaseClient, job: Job, provider = liveProvid
     const prepared = adapter.prepare ? await adapter.prepare(socialPost,ctx) : socialPost;
     if (!inHouse && Date.parse(job.snapshot.scheduled_at) < Date.now()+60_000) throw new Error('Media preparation took too long. Choose a later publication time.');
     // Persist uncertainty before the HTTP side effect. If saving the result fails, recovery looks it up.
-    await service(db,'attempt',{id:job.id,lease_token:job.lease_token}); attempted=true; ctx.attempted=true;
+    // ctx.attempted stays false here: adapters read it as "an earlier run already tried" (the Meta adapter then
+    // refuses to create anything), and a later run with create_attempted_at set never reaches this publish.
+    await service(db,'attempt',{id:job.id,lease_token:job.lease_token}); attempted=true;
     post = await adapter.publish(prepared,ctx);
     const outcome = result(post);
     const late = inHouse && outcome.status==='posted' ? lateNote(job.snapshot.scheduled_at, now) : null;

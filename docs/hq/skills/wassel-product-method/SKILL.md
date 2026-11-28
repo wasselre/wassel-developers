@@ -1,6 +1,6 @@
 ---
 name: wassel-product-method
-description: The guide to Wassel's whole product method, from gathering research to a proven process, for one Wassel workspace (Property Management / إدارة الأملاك first) in Wassel HQ. Use it at the start of the work and whenever the product owner asks where things stand, what to do next, to continue, to start a workspace, or to be taken through the method from beginning to end, in Arabic or English («وين وصلنا؟», «وش الخطوة الجاية؟», «كمّل»). It reads where each process stands in HQ, says which step comes next and why, and hands each step to its own skill — wassel-gather-sources (1), wassel-map-business (2), wassel-map-app (3), wassel-improve-process (4 and 5). It does not do a step's work itself.
+description: The guide to Wassel's whole product method, from gathering research to a proven process, for one Wassel workspace (Property Management / إدارة الأملاك first) in Wassel HQ. Use it at the start of the work and whenever the product owner asks where things stand, what to do next, to continue where they stopped in HQ, or to be taken through the method from beginning to end, in Arabic or English («وين وصلنا؟», «وش الخطوة الجاية؟», «كمّل من حيث وقفنا»). It reads where each process stands in HQ, says which step comes next and why, and hands each step to its own skill — wassel-gather-sources (1), wassel-map-business (2), wassel-map-app (3), wassel-improve-process (4 and 5). It does not do a step's work itself.
 ---
 
 # Wassel's product method: the guide
@@ -43,34 +43,45 @@ a real operator agreed the map matches their office.
 
 ## 1. Where things stand
 
-At the start of every conversation (and when asked "where are we?"):
+At the start of every conversation (and when asked "where are we?"). If a step's skill is already running in this
+chat, «كمّل» or "continue" means continue that step: do not read the status again.
 1. `workspaces_overview` for every workspace in numbers (processes, confirmed, per stage, per status). If the
    connector does not have it (an HQ released before stages), use `list_workspaces`.
-2. Ask which workspace to work on, or take the one Muhammad names.
+2. Take the workspace Muhammad names; if he names none and only one workspace has work in it, propose that one.
+   A workspace that is not in HQ is the founder's decision and is set up in HQ, not here.
 3. For that workspace, `list_board_processes` (or `list_processes` on an older HQ) and `list_sources` (`workspace`).
+   Read the step-3 facts report («خريطة التطبيق …», `get_source`) to see which processes are marked «اكتمل».
+   Without stages, a process is in step 4 when it has an improvement report («تحسين: <process>») and is not
+   Works or Proven; if unsure, ask Muhammad.
 4. Tell Muhammad in a few lines: sources by kind (how many operators interviewed), processes and how many are
    confirmed, how many are at each stage, statuses, open tickets, and any process already in step 4.
 
 If the connector is not switched on in this chat, say so first: Muhammad adds it in claude.ai (Settings →
-Connectors) with the address from HQ's «اتصال Claude» tab.
+Connectors → Add custom connector) with his key from HQ's «اتصال Claude» tab: No sign-in, and a header
+`Authorization: Bearer hqd_…`, or the address from «نسخ عنوان الموصل بالمفتاح».
 
 ## 2. Propose the next step
 
-Use the first row that fits, say why in one or two lines, and let Muhammad choose. He may pick another step; the
-method allows going back at any time.
+Judge in this order and propose the first that applies, with the reason in one or two lines. Muhammad chooses, and
+may pick another step; the method allows going back at any time. Things HQ does not record (a map agreed, a month
+in a real office done, which processes are the main ones and the most important) come from asking Muhammad.
 
-| What you see | Next step |
-| --- | --- |
-| A process already in step 4 (stage `understanding`, `designing`, `building` or `testing`) | Continue it: step 4 |
-| No sources, or no real operator interviewed yet | Step 1 |
-| Sources exist but the main processes are not on the board, or processes have steps with no source, or no process is confirmed | Step 2 (and step 1 for the operators still to meet) |
-| Processes whose map Muhammad agrees is done, not yet mapped against the app (stage `mapping`, or no «اكتمل» in the «خريطة التطبيق» report) | Step 3 for those processes |
-| The main processes are mapped, confirmed and mapped against the app | Step 4: choose one process (the most important, confirmed, weakest status) |
-| A process is Works and a real office has used it for a month | Step 5: record Proven |
-| Every main process Works and the most important are Proven | The workspace is ready to sell: tell Muhammad, and the founder decides |
+1. **A process already in step 4** (stage `understanding`, `designing`, `building` or `testing`, or the sign above
+   without stages): continue it with step 4. One process at a time.
+2. **A process at Works whose month in a real office Muhammad says is done:** step 5, record Proven.
+3. **The main processes are confirmed and marked «اكتمل» in step 3:** step 4 on the next process (the most
+   important, confirmed, weakest status). Mention loose mapping work alongside (a step with no source, a new
+   process to map), but it does not hold step 4 back: the map is never finished.
+4. **Otherwise, mapping the main processes:**
+   - no sources, or no real operator interviewed yet → step 1;
+   - main processes not yet on the board, main steps with no source, or main processes not confirmed → step 2
+     (and step 1 for the operators still to meet);
+   - main processes whose map Muhammad says is agreed but not yet marked «اكتمل» → step 3 for those.
+5. **Every main process Works or Proven, and the most important Proven:** the workspace is ready to sell. Tell
+   Muhammad; the founder decides.
 
 Step 4 starts once the workspace's main processes are mapped (for Property Management, after about two weeks),
-not when every process is perfect. Until then, keep mapping.
+not when every process is perfect.
 
 ## 3. Hand the step to its skill
 
@@ -96,5 +107,5 @@ done and how each was checked, processes whose status or confirmation changed, n
 ## Tools this guide uses (exact names)
 
 Read only: `workspaces_overview`, `list_workspaces`, `list_board_processes` (`workspace`), `list_processes`
-(`workspace`), `list_sources` (`workspace`), `list_tickets` (`workspace`), `workspace_week` (`workspace`).
+(`workspace`), `list_sources` (`workspace`, `search`), `get_source` (`id`), `list_tickets` (`workspace`), `workspace_week` (`workspace`).
 The guide itself writes nothing; every write happens inside a step's skill.

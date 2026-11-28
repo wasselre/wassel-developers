@@ -12,11 +12,16 @@ await db.query('INSERT INTO auth.users VALUES($1),($2),($3)',[owner,viewer,stran
 job=await call(owner,'SELECT public.hq_job_save($1::jsonb,null) r',[JSON.stringify({slug:'synthetic-role',title_ar:'وظيفة اختبار',title_en:'Synthetic role',body_ar:'وصف وظيفة للاختبار فقط لا يمثل وظيفة حقيقية.',body_en:'Synthetic role description for isolated testing only.',status:'published',fields})]);},120000);
 afterAll(()=>db.close());
 describe('recruiting durable workflow and permissions',()=>{
- it('denies anonymous, non-operator, viewer writes, AAL1 and inactive operator',async()=>{
+ it('denies anonymous, non-operator, viewer writes, AAL1 when the second factor is required, and inactive operator',async()=>{
   await expect(call(null,'SELECT public.hq_jobs_list() r')).rejects.toMatchObject({code:'42501'});
   await expect(call(stranger,'SELECT public.hq_jobs_list() r')).rejects.toMatchObject({message:'permission_required'});
   await expect(call(viewer,'SELECT public.hq_job_save($1,null) r',[JSON.stringify(job)])).rejects.toMatchObject({message:'permission_required'});
-  await expect(call(owner,'SELECT public.hq_jobs_list() r',[],'aal1')).rejects.toMatchObject({message:'second_factor_required'});
+  // Owner decision 2026-11-28 (20261128140000_hq_users.sql): hq_require_aal2 is off, so a password-only (AAL1) session is let in.
+  await expect(call(owner,'SELECT public.hq_jobs_list() r',[],'aal1')).resolves.toBeDefined();
+  // Switching the setting back on still refuses AAL1.
+  await db.exec("UPDATE public.control_settings SET value='on' WHERE key='hq_require_aal2'");
+  try{await expect(call(owner,'SELECT public.hq_jobs_list() r',[],'aal1')).rejects.toMatchObject({message:'second_factor_required'});}
+  finally{await db.exec("UPDATE public.control_settings SET value='off' WHERE key='hq_require_aal2'");}
   await db.query('UPDATE public.fleet_operators SET active=false WHERE user_id=$1',[viewer]);await expect(call(viewer,'SELECT public.hq_jobs_list() r')).rejects.toThrow();await db.query('UPDATE public.fleet_operators SET active=true WHERE user_id=$1',[viewer]);
  });
  it('enforces optimistic edits, public slug stability and safe upload definitions',async()=>{

@@ -7,6 +7,7 @@ import { formatNumber } from '../../../i18n';
 import { HqLink, type Navigate } from '../routes';
 import { Loaded, useLoad } from '../ui';
 import { stageWords, statusWords, useT } from './devUi';
+import { WORDS, counted } from './Whiteboard';
 
 export default function Overview({ source, navigate }: { source: HqSource; navigate: Navigate }) {
   const T = useT();
@@ -37,11 +38,11 @@ export default function Overview({ source, navigate }: { source: HqSource; navig
               <tbody>
                 {spaces.map((w) => (
                   <tr key={w.key} className="border-b border-brand-sand/60">
-                    <td className="px-4 py-3"><HqLink to={{ name: 'dev', ws: w.key, tab: 'list' }} navigate={navigate} className="font-bold text-brand-shade underline-offset-4 hover:underline">{name(w)}</HqLink></td>
+                    <td className="px-4 py-1.5"><HqLink to={{ name: 'dev', ws: w.key, tab: 'list' }} navigate={navigate} className="inline-flex min-h-10 items-center font-bold text-brand-shade underline-offset-4 hover:underline">{name(w)}</HqLink></td>
                     <td className="px-3 py-3 font-bold tabular-nums">{n(w.processes)}</td>
                     {PROCESS_STAGES.map((stage) => <td key={stage} className={`px-3 py-3 tabular-nums ${w.stages[stage] ? 'font-bold text-brand-shade' : 'text-brand-earth/60'}`}>{n(w.stages[stage] ?? 0)}</td>)}
                     <td className="border-s border-brand-sand px-3 py-3 text-sm text-brand-earth">
-                      {statusKeys.filter((k) => w.status[k]).map((k) => `${T(...statusWords[k])} ${n(w.status[k])}`).join(' · ') || '—'}
+                      {statusKeys.some((k) => w.status[k]) ? statusKeys.filter((k) => w.status[k]).map((k, i) => <span key={k} className="whitespace-nowrap">{i ? ' · ' : ''}{T(...statusWords[k])} <span className="tabular-nums">{n(w.status[k])}</span></span>) : '—'}
                     </td>
                   </tr>
                 ))}
@@ -59,8 +60,8 @@ export default function Overview({ source, navigate }: { source: HqSource; navig
             {spaces.map((w) => (
               <li key={w.key} className="space-y-2 rounded-2xl border border-brand-earth/20 bg-white p-4">
                 <div className="flex items-center justify-between gap-2">
-                  <HqLink to={{ name: 'dev', ws: w.key, tab: 'list' }} navigate={navigate} className="text-base font-bold text-brand-shade underline-offset-4 hover:underline">{name(w)}</HqLink>
-                  <span className="text-sm font-bold text-brand-earth">{T(`${n(w.processes)} عمليات`, `${n(w.processes)} processes`)}</span>
+                  <HqLink to={{ name: 'dev', ws: w.key, tab: 'list' }} navigate={navigate} className="flex min-h-11 items-center text-base font-bold text-brand-shade underline-offset-4 hover:underline">{name(w)}</HqLink>
+                  <span className="text-sm font-bold text-brand-earth">{w.processes ? counted(w.processes, language, ...WORDS.processes) : T('لا عمليات', 'No processes')}</span>
                 </div>
                 {w.processes > 0 && (
                   <ul className="flex flex-wrap gap-1.5 text-sm">
@@ -71,7 +72,7 @@ export default function Overview({ source, navigate }: { source: HqSource; navig
                 )}
                 {w.processes > 0 && (
                   <p className="text-sm text-brand-earth">
-                    {statusKeys.filter((k) => w.status[k]).map((k) => `${T(...statusWords[k])} ${n(w.status[k])}`).join(' · ')}
+                    {statusKeys.some((k) => w.status[k]) ? statusKeys.filter((k) => w.status[k]).map((k, i) => <span key={k} className="whitespace-nowrap">{i ? ' · ' : ''}{T(...statusWords[k])} <span className="tabular-nums">{n(w.status[k])}</span></span>) : '—'}
                   </p>
                 )}
               </li>

@@ -17,10 +17,10 @@ export function useRefusal() {
 }
 
 export const statusWords: Record<ProcessStatus | 'unrated', [string, string]> = {
-  unrated: ['لم يُقيَّم', 'Not rated'],
-  not_usable: ['غير صالح للاستخدام', 'Not usable'],
-  works: ['يعمل', 'Works'],
-  proven: ['مُثبت', 'Proven'],
+  unrated: ['لم تُقيَّم', 'Not rated'],
+  not_usable: ['غير صالحة للاستخدام', 'Not usable'],
+  works: ['تعمل', 'Works'],
+  proven: ['مُثبتة', 'Proven'],
 };
 
 /** Where the work on a process stands (the method's steps), separate from how usable it is. */
@@ -31,7 +31,7 @@ export const stageWords: Record<ProcessStage, [string, string]> = {
   designing: ['تصميم المطلوب', 'Designing the target'],
   building: ['قيد التطوير', 'Building'],
   testing: ['قيد الاختبار', 'Testing'],
-  ready: ['جاهز', 'Ready'],
+  ready: ['جاهزة', 'Ready'],
 };
 
 export const statusMeaning: Record<ProcessStatus, [string, string]> = {

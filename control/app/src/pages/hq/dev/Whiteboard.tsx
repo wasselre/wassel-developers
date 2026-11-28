@@ -9,7 +9,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import {
   ArrowLeftRight, Diamond, FileText, Hand, Link2, ListOrdered, Maximize2, Minimize2, Minus, MonitorSmartphone, MoreHorizontal, MousePointer2,
-  NotebookPen, Pencil, Plus, RectangleHorizontal, ScanSearch, Scaling, Shapes, SquareStack, StickyNote, Ticket, Trash2, Waypoints, X,
+  NotebookPen, Pencil, Plus, RectangleHorizontal, ScanSearch, Scaling, Shapes, SquareStack, StickyNote, Ticket, Trash2, Waypoints, X, Flag,
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -38,6 +38,9 @@ type Ui = { kind: 'process' | 'step'; id: string };
 type Panel = 'note' | 'rules' | 'sources' | 'screens' | 'ticket' | 'status' | 'stage' | 'delete' | 'link' | 'kind' | null;
 
 /** Counted words: «مصدر واحد», «مصدران», «3 مصادر»; "1 source", "3 sources". */
+/** Room above a process brought into view, for the board's controls and the frame's buttons docked there. */
+const FOCUS_PAD = { top: '150px', bottom: '40px', x: '32px' } as const;
+
 export function counted(n: number, language: 'ar' | 'en', ar: [string, string, string], en: [string, string]) {
   const num = formatNumber(n, language);
   if (language === 'en') return `${num} ${n === 1 ? en[0] : en[1]}`;
@@ -50,6 +53,8 @@ export const WORDS = {
   sources: [['مصدر', 'مصدران', 'مصادر'], ['source', 'sources']],
   screens: [['شاشة', 'شاشتان', 'شاشات'], ['screen', 'screens']],
   tickets: [['تذكرة', 'تذكرتان', 'تذاكر'], ['ticket', 'tickets']],
+  openTickets: [['تذكرة مفتوحة', 'تذكرتان مفتوحتان', 'تذاكر مفتوحة'], ['open ticket', 'open tickets']],
+  processes: [['عملية', 'عمليتان', 'عمليات'], ['process', 'processes']],
 } as const satisfies Record<string, [[string, string, string], [string, string]]>;
 
 type Ctx = {
@@ -264,13 +269,22 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
     return out;
   }, [board, map, frames, chosenArrow]);
 
-  // ---- Fit: the whole map at first, or the process asked for.
-  const fitted = useRef(false);
+  // ---- Fit: the whole map at first, or the process asked for (again whenever another process is asked for).
+  const fitted = useRef<string | null>(null);
   useEffect(() => {
-    if (fitted.current || nodes.length === 0) return;
-    fitted.current = true;
+    if (nodes.length === 0) return;
+    const want = focus && frames.has(focus) ? focus : '';
+    if (fitted.current !== null && (fitted.current === want || !want)) return;
+    fitted.current = want;
     requestAnimationFrame(() => {
-      if (focus && frames.has(focus)) { void flow.fitView({ nodes: [{ id: `p:${focus}` }], padding: 0.08, maxZoom: 1.1, minZoom: MAP_BELOW + 0.05 }); wrap.current?.scrollIntoView({ block: 'start' }); }
+      if (want) {
+        setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === `p:${want}` })));
+        const fit = () => void flow.fitView({ nodes: [{ id: `p:${want}` }], padding: FOCUS_PAD, maxZoom: 1.1, minZoom: MAP_BELOW + 0.05 });
+        fit();
+        // On a fresh load the board is still settling its size; fit once more when it has.
+        setTimeout(fit, 250);
+        wrap.current?.scrollIntoView({ block: 'start' });
+      }
       else showMap(false);
     });
   }, [nodes.length, focus, frames, flow]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -302,7 +316,7 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
         return;
       }
     }
-    void flow.fitView({ nodes: [{ id: `p:${id}` }], padding: 0.08, maxZoom: 1.1, minZoom: MAP_BELOW + 0.05, duration: 400 });
+    void flow.fitView({ nodes: [{ id: `p:${id}` }], padding: FOCUS_PAD, maxZoom: 1.1, minZoom: MAP_BELOW + 0.05, duration: 400 });
   }, [flow, setNodes, frames, board.steps, board.edges, language]);
 
   // ---- Writes
@@ -877,7 +891,7 @@ const ProcessNode = memo(function ProcessNode({ data, selected, width, height }:
             {steps ? counted(steps, language, ...WORDS.steps) : T('لا خطوات بعد', 'No steps yet')}
             {status ? ` · ${status}` : ''}{p.confirmed ? T(' · مؤكَّدة', ' · confirmed') : ''}
           </span>
-          <span className="rounded-full bg-brand-earth font-bold text-brand-cream" style={{ fontSize: b.map ? `calc(12.5px * ${inv})` : 12.5, padding: b.map ? `0 calc(8px * ${inv})` : '0 8px' }}>{T(...stageWords[p.stage ?? 'mapping'])}</span>
+          <span className="rounded-full border border-brand-earth/30 bg-brand-sand font-bold text-brand-earth" style={{ fontSize: b.map ? `calc(14px * ${inv})` : 14, padding: b.map ? `0 calc(9px * ${inv})` : '0 9px' }}><span className="sr-only">{T('المرحلة: ', 'Stage: ')}</span>{T(...stageWords[p.stage ?? 'mapping'])}</span>
           <Badges note={p.note} rules={p.rules} sources={p.sourceIds.length} tickets={p.tickets.filter((t) => t.status !== 'done').length} scale={b.map ? inv : 1} />
         </div>
         {!b.map && steps === 0 && (
@@ -966,13 +980,15 @@ function Toolbar({ ui, selected, title }: { ui: Ui; selected: boolean; title: st
   const { language } = useHqText();
   const b = useBoard();
   const dragging = useStore((s) => s.paneDragging);
-  // Where the box is on screen: near the board's left or right edge its buttons would be cut off above it.
+  // Where the box is on screen: near the board's left or right edge, or under its top controls, its buttons would be
+  // cut off or covered above it.
   const nearEdge = useStore((s) => {
     const n = s.nodeLookup.get(`${ui.kind === 'process' ? 'p' : 's'}:${ui.id}`);
     if (!n) return false;
-    const [tx, , k] = s.transform;
+    const [tx, ty, k] = s.transform;
     const centre = (n.internals.positionAbsolute.x + (n.measured.width ?? STEP_W) / 2) * k + tx;
-    return centre - 330 < 0 || centre + 330 > s.width;
+    const top = n.internals.positionAbsolute.y * k + ty;
+    return centre - 330 < 0 || centre + 330 > s.width || top < 190;
   });
   if (!selected || !b.onlyOneSelected || dragging || (b.editing && b.editing.id === ui.id)) return null;
   const isProcess = ui.kind === 'process';
@@ -993,16 +1009,16 @@ function Toolbar({ ui, selected, title }: { ui: Ui; selected: boolean; title: st
     buttons.push(['ticket', <Ticket key="i" size={16} />, item.tickets.length ? counted(item.tickets.length, language, ...WORDS.tickets) : T('تذكرة', 'Ticket')]);
     buttons.push(['link', <ArrowLeftRight key="i" size={16} />, T('تؤدي إلى…', 'Leads to…')]);
     if (step) buttons.push(['kind', <Shapes key="i" size={16} />, T('النوع', 'Kind')]);
-    if (isProcess) buttons.push(['stage', <ListOrdered key="i" size={16} />, T('المرحلة', 'Stage')]);
+    if (isProcess) buttons.push(['stage', <Flag key="i" size={16} />, T('المرحلة', 'Stage')]);
     if (isProcess) buttons.push(['status', <Scaling key="i" size={16} />, T('الحالة', 'Status')]);
   }
   buttons.push(['delete', <Trash2 key="i" size={16} />, T('حذف', 'Delete'), step ? () => b.remove(ui) : undefined]);
-  const docked = b.narrow || nearEdge || (isProcess && !b.map);
+  const docked = b.narrow || nearEdge || isProcess;
   const bar = (
       <div dir={language === 'ar' ? 'rtl' : 'ltr'} className="relative flex flex-col items-center">
         <div role="toolbar" data-wb-toolbar aria-label={T(`أدوات «${title}»`, `Tools for “${title}”`)} className="flex max-w-[min(640px,calc(100vw_-_24px))] flex-wrap justify-center gap-0.5 rounded-xl bg-brand-shade p-1 shadow-lg">
           {buttons.map(([key, icon, label, run]) => (
-            <button key={key} type="button" aria-expanded={run ? undefined : open === key}
+            <button key={key} type="button" data-key={key} aria-expanded={run ? undefined : open === key}
               onClick={(e) => { e.stopPropagation(); if (run) run(); else toggle(key as Panel); }}
               className={`flex min-h-11 items-center gap-1.5 sm:min-h-10 whitespace-nowrap rounded-lg px-2.5 text-[13px] font-bold hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white ${key === 'delete' ? 'text-[#F6DED8]' : 'text-brand-cream'} ${open === key ? 'bg-white/15' : ''}`}>
               <span aria-hidden="true">{icon}</span>{label}
@@ -1011,7 +1027,7 @@ function Toolbar({ ui, selected, title }: { ui: Ui; selected: boolean; title: st
         </div>
       </div>
   );
-  // On a phone, and for a frame (whose top may be out of view), the buttons sit at the top of the board.
+  // On a phone, for a frame, and for a box near the board's edges, the buttons sit at the top of the board, under its controls.
   if (docked) return b.dock ? createPortal(bar, b.dock) : null;
   return <NodeToolbar isVisible position={Position.Top} offset={40} className="nodrag nopan">{bar}</NodeToolbar>;
 }
@@ -1318,22 +1334,26 @@ function StagePanel({ id, heading }: { id: string; heading: ReactNode }) {
       const saved = await setProcessStage(b.source, id, stage, p.version);
       b.apply((bd) => ({ ...bd, processes: bd.processes.map((x) => (x.id === id ? { ...x, stage: saved.stage, stageAt: saved.stageAt, version: saved.version } : x)) }));
       b.setPanel(null); b.toast(T('حُفظت المرحلة.', 'Stage saved.')); b.changed();
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-wb-toolbar] [data-key="stage"]')?.focus({ preventScroll: true }));
     } catch (error) { b.fail(error); } finally { setBusy(false); }
   };
   return (
     <>
       {heading}
-      <p className="text-brand-earth">{T('أين وصل العمل على هذه العملية. الحالة (يعمل، مُثبت…) شيء آخر: تقول مدى صلاحيتها في وصل.', 'Where the work on this process has got to. The status (Works, Proven…) is separate: it says how well Wassel runs it.')}</p>
+      <p className="text-brand-earth">{T('أين وصل العمل على هذه العملية. الحالة (تعمل، مُثبتة…) شيء آخر: تقول مدى صلاحيتها في وصل.', 'Where the work on this process has got to. The status (Works, Proven…) is separate: it says how well Wassel runs it.')}</p>
       <ol className="space-y-1">
         {PROCESS_STAGES.map((stage, i) => (
           <li key={stage}>
             <button type="button" aria-pressed={p.stage === stage} disabled={busy} onClick={() => void set(stage)}
-              className="flex min-h-10 w-full items-center gap-3 rounded-lg px-3 text-start font-bold text-brand-shade hover:bg-brand-cream aria-pressed:bg-brand-sand/60 focus-visible:outline-2 focus-visible:outline-brand-earth">
+              className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-start font-bold text-brand-shade hover:bg-brand-cream aria-pressed:bg-brand-sand/60 sm:min-h-10 focus-visible:outline-2 focus-visible:outline-brand-earth">
               <span className="grid h-6 w-6 place-items-center rounded-full border border-brand-earth/40 text-xs">{i + 1}</span>{T(...stageWords[stage])}
             </button>
           </li>
         ))}
       </ol>
+      {p.stage === 'ready' && p.status !== 'works' && p.status !== 'proven' && (
+        <p role="note" className="rounded-lg bg-[#F6DED8] px-3 py-2 text-[#8E2F22]">{T('«جاهزة» عادةً يعني أن الحالة «تعمل» أو «مُثبتة»، وحالة هذه العملية ليست كذلك بعد.', '“Ready” usually means the status is Works or Proven; this process is not there yet.')}</p>
+      )}
     </>
   );
 }

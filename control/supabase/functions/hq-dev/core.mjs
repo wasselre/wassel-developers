@@ -166,7 +166,7 @@ export async function handleMcp(message, deps) {
       protocolVersion: MCP_VERSIONS.includes(params?.protocolVersion) ? params.protocolVersion : MCP_PROTOCOL,
       capabilities: { tools: { listChanged: false } },
       serverInfo: SERVER_INFO,
-      instructions: 'Wassel HQ development space: per workspace, the sources gathered (competitors, people met, interviews, reports, files, links), the business processes with their steps, the app screens each step uses, and the development tickets. Read before writing; a process is trusted only once a real operator confirmed it. You act as the operator whose token this is, and every change is recorded in the HQ change log.',
+      instructions: 'Wassel HQ development space: per workspace, the sources gathered (competitors, people met, interviews, reports, files, links), the business processes with their steps, the app screens each step uses, and the development tickets. Read before writing; a process is trusted only once a real operator confirmed it. Each process also has a stage (where the work on it has got to); move it with set_process_stage when the work moves on, with the person\'s agreement. You act as the operator whose token this is, and every change is recorded in the HQ change log.',
     });
   }
   if (method === 'ping') return rpcResult(rpcId, {});

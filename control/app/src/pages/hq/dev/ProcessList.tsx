@@ -9,6 +9,7 @@ import { formatNumber } from '../../../i18n';
 import { HqLink, type Navigate } from '../routes';
 import { Empty, Loaded, useLoad } from '../ui';
 import { StatusChip, formatDate, stageWords, useT } from './devUi';
+import { WORDS, counted } from './Whiteboard';
 
 export default function ProcessList({ source, workspace, navigate }: { source: HqSource; workspace: DevWorkspace; navigate: Navigate }) {
   const T = useT();
@@ -18,18 +19,27 @@ export default function ProcessList({ source, workspace, navigate }: { source: H
   const n = (v: number) => formatNumber(v, language);
   return (
     <Loaded state={state} onRetry={reload}>{(rows) => {
-      if (rows.length === 0) return <Empty title={T('لا عمليات بعد', 'No processes yet')} hint={T('ارسم أول عملية على اللوحة.', 'Draw the first process on the board.')} />;
+      if (rows.length === 0) return (
+        <Empty title={T('لا عمليات بعد', 'No processes yet')} hint={T('ارسم أول عملية على اللوحة.', 'Draw the first process on the board.')}
+          action={<HqLink to={{ name: 'dev', ws: workspace.key, tab: 'board' }} navigate={navigate} className="inline-flex min-h-11 items-center rounded-xl bg-brand-earth px-4 font-bold text-brand-cream focus-visible:outline-2 focus-visible:outline-brand-earth sm:min-h-10">{T('افتح اللوحة', 'Open the board')}</HqLink>} />
+      );
       const count = (stage: ProcessStage) => rows.filter((r) => r.stage === stage).length;
       const order = (r: BoardListRow) => PROCESS_STAGES.indexOf(r.stage);
       const shown = rows.filter((r) => only === 'all' || r.stage === only).sort((a, b) => order(a) - order(b) || a.title.localeCompare(b.title));
       return (
         <div className="space-y-4">
           {/* How many processes at each step; choose one to see only those. */}
-          <div role="group" aria-label={T('المراحل', 'Stages')} className="flex flex-wrap gap-2">
+          <div role="group" aria-label={T('المراحل', 'Stages')} className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 sm:flex-wrap sm:overflow-visible">
             <StageChip label={T('الكل', 'All')} count={n(rows.length)} on={only === 'all'} onClick={() => setOnly('all')} />
             {PROCESS_STAGES.map((stage) => <StageChip key={stage} label={T(...stageWords[stage])} count={n(count(stage))} on={only === stage} onClick={() => setOnly(stage)} />)}
           </div>
-          <div className="hidden overflow-x-auto rounded-2xl border border-brand-earth/20 bg-white md:block">
+          {shown.length === 0 && (
+            <div className="space-y-3 rounded-2xl border border-brand-earth/20 bg-white p-5">
+              <p className="font-bold text-brand-shade">{T('لا عمليات في هذه المرحلة.', 'No processes at this stage.')}</p>
+              <button type="button" onClick={() => setOnly('all')} className="inline-flex min-h-11 items-center rounded-xl border border-brand-earth/30 px-4 font-bold text-brand-earth focus-visible:outline-2 focus-visible:outline-brand-earth sm:min-h-10">{T('عرض الكل', 'Show all')}</button>
+            </div>
+          )}
+          {shown.length > 0 && <div className="hidden overflow-x-auto rounded-2xl border border-brand-earth/20 bg-white md:block">
             <table className="w-full text-start text-[15px]">
               <thead>
                 <tr className="border-b border-brand-sand text-sm text-brand-earth">
@@ -46,7 +56,7 @@ export default function ProcessList({ source, workspace, navigate }: { source: H
               <tbody>
                 {shown.map((r) => (
                   <tr key={r.id} className="border-b border-brand-sand/60 last:border-0">
-                    <td className="px-4 py-3"><HqLink to={{ name: 'devProcess', id: r.id }} navigate={navigate} className="font-bold text-brand-shade underline-offset-4 hover:underline">{r.title}</HqLink></td>
+                    <td className="px-4 py-1.5"><HqLink to={{ name: 'devProcess', id: r.id }} navigate={navigate} className="inline-flex min-h-10 items-center font-bold text-brand-shade underline-offset-4 hover:underline">{r.title}</HqLink></td>
                     <td className="px-3 py-3"><StageBadge stage={r.stage} /></td>
                     <td className="px-3 py-3"><StatusChip status={r.status} /></td>
                     <td className="px-3 py-3">{r.confirmed ? T('نعم', 'Yes') : T('لا', 'No')}</td>
@@ -58,16 +68,17 @@ export default function ProcessList({ source, workspace, navigate }: { source: H
                 ))}
               </tbody>
             </table>
-          </div>
+          </div>}
           {/* On a phone: one card per process. */}
           <ul className="space-y-2 md:hidden">
             {shown.map((r) => (
               <li key={r.id} className="space-y-2 rounded-2xl border border-brand-earth/20 bg-white p-4">
-                <HqLink to={{ name: 'devProcess', id: r.id }} navigate={navigate} className="block text-base font-bold text-brand-shade underline-offset-4 hover:underline">{r.title}</HqLink>
+                <HqLink to={{ name: 'devProcess', id: r.id }} navigate={navigate} className="flex min-h-11 items-center text-base font-bold text-brand-shade underline-offset-4 hover:underline">{r.title}</HqLink>
                 <div className="flex flex-wrap items-center gap-2"><StageBadge stage={r.stage} /><StatusChip status={r.status} />{r.confirmed && <span className="text-sm font-bold text-brand-earth">{T('مؤكَّدة', 'Confirmed')}</span>}</div>
                 <p className="text-sm text-brand-earth">
-                  {r.steps ? T(`${n(r.stepsWithScreens)} من ${n(r.steps)} خطوات لها شاشات`, `${n(r.stepsWithScreens)} of ${n(r.steps)} steps have screens`) : T('لا خطوات بعد', 'No steps yet')}
-                  {' · '}{T(`${n(r.sources)} مصادر · ${n(r.openTickets)} تذاكر مفتوحة`, `${n(r.sources)} sources · ${n(r.openTickets)} open tickets`)}
+                  {r.steps ? T(`خطوات لها شاشات: ${n(r.stepsWithScreens)} من ${n(r.steps)}`, `Steps with screens: ${n(r.stepsWithScreens)} of ${n(r.steps)}`) : T('لا خطوات بعد', 'No steps yet')}
+                  {' · '}{r.sources ? counted(r.sources, language, ...WORDS.sources) : T('لا مصادر', 'No sources')}
+                  {' · '}{r.openTickets ? counted(r.openTickets, language, ...WORDS.openTickets) : T('لا تذاكر مفتوحة', 'No open tickets')}
                 </p>
               </li>
             ))}
@@ -81,7 +92,7 @@ export default function ProcessList({ source, workspace, navigate }: { source: H
 function StageChip({ label, count, on, onClick }: { label: string; count: string; on: boolean; onClick: () => void }) {
   return (
     <button type="button" aria-pressed={on} onClick={onClick}
-      className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-brand-earth/25 bg-white px-3 text-sm font-bold text-brand-earth aria-pressed:border-2 aria-pressed:border-brand-copper aria-pressed:bg-brand-sand/40 focus-visible:outline-2 focus-visible:outline-brand-earth sm:min-h-10">
+      className="inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border border-brand-earth/25 bg-white px-3 text-sm font-bold text-brand-earth aria-pressed:border-2 aria-pressed:border-brand-copper aria-pressed:bg-brand-sand/40 focus-visible:outline-2 focus-visible:outline-brand-earth sm:min-h-10">
       {label}<span className="tabular-nums text-brand-shade">{count}</span>
     </button>
   );
@@ -91,8 +102,8 @@ export function StageBadge({ stage }: { stage: ProcessStage }) {
   const T = useT();
   const i = PROCESS_STAGES.indexOf(stage);
   return (
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-brand-earth px-2.5 py-0.5 text-sm font-bold text-brand-cream">
-      <span aria-hidden="true" className="tabular-nums">{i + 1}</span>{T(...stageWords[stage])}
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-brand-earth/30 bg-brand-sand px-2.5 py-0.5 text-sm font-bold text-brand-earth">
+      <span className="sr-only">{T(`المرحلة ${i + 1}: `, `Stage ${i + 1}: `)}</span>{T(...stageWords[stage])}
     </span>
   );
 }

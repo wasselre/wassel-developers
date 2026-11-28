@@ -150,10 +150,10 @@ function Progress({ space }: { space: DevWorkspace }) {
   const items: [string, number, string][] = [
     [T('العمليات', 'Processes'), space.processes, ''],
     [T('أكّدها مشغّل حقيقي', 'Confirmed by an operator'), space.confirmed, ''],
-    [T('غير صالح للاستخدام', 'Not usable'), space.status.not_usable, 'text-[#8E2F22]'],
-    [T('يعمل', 'Works'), space.status.works, 'text-[#2F5634]'],
-    [T('مُثبت', 'Proven'), space.status.proven, 'text-[#2F5634]'],
-    [T('لم يُقيَّم', 'Not rated'), space.status.unrated, ''],
+    [T('غير صالحة للاستخدام', 'Not usable'), space.status.not_usable, 'text-[#8E2F22]'],
+    [T('تعمل', 'Works'), space.status.works, 'text-[#2F5634]'],
+    [T('مُثبتة', 'Proven'), space.status.proven, 'text-[#2F5634]'],
+    [T('لم تُقيَّم', 'Not rated'), space.status.unrated, ''],
     [T('المصادر', 'Sources'), space.sources, ''],
   ];
   return (

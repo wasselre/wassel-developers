@@ -4,6 +4,7 @@ import { scopedClient } from './whatsappChatAccess.js';
 import { makeServiceClient } from './serviceClient.js';
 import { whatsappLinePrices } from './whatsappBilling.js';
 import { lineServiceConfigured, lineServiceEndpoint, type LineServiceAction } from '../../src/lib/isolation/whatsappLineService.js';
+import { deploymentOrigin } from '../../src/lib/isolation/deployment.js';
 import type { WhatsAppLineOrder, WhatsAppLineOrderList } from '../../src/lib/whatsappLineOrders/types.js';
 import { signedLineServiceHeaders } from './whatsappLineOrderCallback.js';
 
@@ -58,12 +59,16 @@ function runtimeList(data: WalletOrderList): OrderList {
 
 async function forward(orderId: string, action: LineServiceAction, payload: Record<string, unknown>): Promise<void> {
   const key = process.env.APP_WHATSAPP_LINE_SERVICE_KEY;
-  if (!key) throw new Error('line_service_not_configured');
+  const company = deploymentOrigin();
+  if (!key || !company) throw new Error('line_service_not_configured');
   const rawBody = JSON.stringify(payload);
   const response = await fetch(lineServiceEndpoint(orderId, action), {
     method: 'POST',
     cache: 'no-store',
-    headers: await signedLineServiceHeaders(rawBody, key),
+    // The line service keeps one key per company. `x-wassel-company` names this deployment's origin so it can
+    // look that key up (`companyForRequest`, control/whatsapp/lineService), as wd-control's sign-up service does;
+    // the signature still decides, so one company's key never speaks for another.
+    headers: { ...(await signedLineServiceHeaders(rawBody, key)), 'x-wassel-company': company },
     body: rawBody,
     signal: AbortSignal.timeout(15_000),
   });

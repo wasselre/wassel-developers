@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WhatsAppLineOrder, WhatsAppLineOrderState } from '../../../src/lib/whatsappLineOrders/types';
 import { signedLineServiceHeaders } from '../whatsappLineOrderCallback';
 import { verifyWasselSignature } from '../../../control/whatsapp/lib/security.mjs';
+import { companyForRequest, lineServiceKeyName, receive } from '../../../control/whatsapp/lineService/index.mjs';
 
 const f = vi.hoisted(() => ({
   requirePermission: vi.fn(),
@@ -33,6 +34,7 @@ import callbackHandler from '../../whatsapp/line-order-callback';
 const id = '123e4567-e89b-42d3-a456-426614174000';
 const outboxId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const key = 'synthetic-line-service-key';
+const origin = 'https://alpha.app.example.test';
 const secret = '123456';
 const order = (state: WhatsAppLineOrderState = 'ordered', codeEntry: 'person' | 'app' = 'app'): WhatsAppLineOrder => ({
   id, kind: 'wassel', state, phone_e164: '+966551234567', connection_session: null, code_entry: codeEntry,
@@ -81,6 +83,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_URL', '');
   vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_KEY', '');
+  vi.stubEnv('APP_ORIGIN', origin);
   vi.stubGlobal('fetch', f.fetch);
   f.requirePermission.mockResolvedValue(undefined);
   f.scopedRpc.mockImplementation(async (name: string) => {
@@ -138,10 +141,37 @@ describe('line-order route permissions and assisted setup', () => {
       'Content-Type': 'application/json',
       'x-wassel-timestamp': timestamp,
       'x-wassel-signature': createHmac('sha256', key).update(`${timestamp}.${init.body}`).digest('hex'),
+      'x-wassel-company': origin,
     } });
     expect(JSON.parse(init.body)).toMatchObject({ order_id: id, phone_e164: '+966551234567', requester_display_name: 'Synthetic Requester' });
     expect(init.headers).not.toHaveProperty('Authorization');
     expect(f.serviceRpc).toHaveBeenCalledWith('app_whatsapp_line_order_outbox_attempt', { p_id: outboxId, p_delivered: true, p_error: null });
+  });
+
+  it('sends a request the line service itself accepts: it finds this company by origin and checks its key', async () => {
+    vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_URL', 'https://lines.example.com');
+    vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_KEY', key);
+    await orderHandler(request({ action: 'create', kind: 'wassel', phone: '+966551234567', risk_accepted: true }));
+    const init = f.fetch.mock.calls[0][1] as { body: string; headers: Record<string, string> };
+    const resolveCompany = async (named: string) => (named === origin ? { slug: 'alpha', status: 'active' } : null);
+    const company = await companyForRequest({ headers: init.headers, resolveCompany });
+    expect(company).toMatchObject({ slug: 'alpha', key_secret_name: lineServiceKeyName('alpha'), callback_origin: origin });
+    const resolveSecret = async (name: string) => (name === lineServiceKeyName('alpha') ? key : undefined);
+    // No database: receive() checks the signature, then answers a dry run.
+    await expect(receive({ action: 'create', orderId: id, rawBody: init.body, headers: init.headers, company, resolveSecret })).resolves.toMatchObject({ dryRun: true });
+    await expect(receive({ action: 'create', orderId: id, rawBody: init.body, headers: init.headers, company, resolveSecret: async () => 'another-company-key' }))
+      .rejects.toMatchObject({ status: 401 });
+  });
+
+  it('sends nothing without this deployment origin, so the line service is never asked to guess the company', async () => {
+    vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_URL', 'https://lines.example.com');
+    vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_KEY', key);
+    vi.stubEnv('APP_ORIGIN', '');
+    const response = await orderHandler(request({ action: 'create', kind: 'wassel', phone: '+966551234567', risk_accepted: true }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ order: { id, state: 'ordered' }, warning: 'LINE_SERVICE_UNAVAILABLE' });
+    expect(f.fetch).not.toHaveBeenCalled();
+    expect(f.serviceRpc).toHaveBeenCalledWith('app_whatsapp_line_order_outbox_attempt', { p_id: outboxId, p_delivered: false, p_error: 'line_service_unavailable' });
   });
 
   it('retries an older pending row on the next company order API call', async () => {

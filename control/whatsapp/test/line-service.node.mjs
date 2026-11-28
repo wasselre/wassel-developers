@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { advance, lineServicePath, receive, requestGatewayPairingCode } from '../lineService/index.mjs';
+import { advance, companyForRequest, lineServiceKeyName, lineServicePath, receive, requestGatewayPairingCode } from '../lineService/index.mjs';
 import { planScreenTap, runScreenTap } from '../lineService/automation.mjs';
 import { runOps } from '../ops.mjs';
 import { signedHeaders, verifyWasselSignature } from '../lib/security.mjs';
@@ -18,6 +18,37 @@ test('line service paths are exact and inbound HMAC is checked before dry-run ha
   const result = await receive({ action: 'create', orderId, rawBody, headers, company, resolveSecret: async () => key, now });
   assert.equal(result.dryRun, true);
   await assert.rejects(receive({ action: 'create', orderId, rawBody: '{bad', headers, company, resolveSecret: async () => key, now }), error => error.status === 401);
+});
+
+test('the company named in x-wassel-company is found by its origin, and its own key is checked', async () => {
+  const companies = {
+    'https://alpha.app.example.test': { slug: 'alpha', status: 'active', automation_enabled: true },
+    'https://beta.app.example.test': { slug: 'beta', status: 'active' },
+    'https://gone.app.example.test': { slug: 'gone', status: 'inactive' },
+  };
+  const keys = { [lineServiceKeyName('alpha')]: 'alpha-key', [lineServiceKeyName('beta')]: 'beta-key' };
+  const resolveCompany = async origin => companies[origin] ?? null;
+  const resolveSecret = async name => keys[name];
+  const rawBody = JSON.stringify({ order_id: orderId, kind: 'wassel', phone_e164: '+966551234567' });
+
+  const alpha = await companyForRequest({ headers: { 'x-wassel-company': 'https://alpha.app.example.test' }, resolveCompany });
+  assert.deepEqual(alpha, { slug: 'alpha', key_secret_name: 'line_service/alpha', callback_origin: 'https://alpha.app.example.test', automation_enabled: true });
+  const signed = { ...signedHeaders('alpha-key', rawBody, now), 'x-wassel-company': 'https://alpha.app.example.test' };
+  assert.equal((await receive({ action: 'create', orderId, rawBody, headers: signed, company: alpha, resolveSecret, now })).dryRun, true);
+
+  // Naming another company does not borrow its trust: beta's key does not verify alpha's signature.
+  const beta = await companyForRequest({ headers: { 'x-wassel-company': 'https://beta.app.example.test' }, resolveCompany });
+  assert.equal(beta.automation_enabled, false);
+  await assert.rejects(receive({ action: 'create', orderId, rawBody, headers: signed, company: beta, resolveSecret, now }), error => error.status === 401);
+
+  for (const named of [undefined, '', 'https://unknown.app.example.test', 'https://gone.app.example.test', 'http://alpha.app.example.test',
+    'https://alpha.app.example.test/path', 'https://u:p@alpha.app.example.test', 'https://alpha.app.example.test/?a=1', 'x'.repeat(301)]) {
+    const headers = named === undefined ? {} : { 'x-wassel-company': named };
+    await assert.rejects(companyForRequest({ headers, resolveCompany }), error => error.status === 401, String(named).slice(0, 40));
+  }
+  await assert.rejects(companyForRequest({ headers: { 'x-wassel-company': 'https://alpha.app.example.test' }, resolveCompany: async () => { throw new Error('db down'); } }), error => error.status === 503);
+  await assert.rejects(companyForRequest({ headers: { 'x-wassel-company': 'https://alpha.app.example.test' }, resolveCompany: async () => ({ slug: 'Bad_Slug', status: 'active' }) }), error => error.status === 401);
+  await assert.rejects(companyForRequest({ headers: {} }), /resolver is required/);
 });
 
 test('advance posts the documented callback body and a fresh valid signature', async () => {

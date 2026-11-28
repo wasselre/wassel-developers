@@ -31,6 +31,47 @@ async function signingKey(company, resolveSecret) {
   return key;
 }
 
+const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+/** The Vault name of a company's line-service key: the same value as its APP_WHATSAPP_LINE_SERVICE_KEY. */
+export const lineServiceKeyName = slug => `line_service/${slug}`;
+
+function originOnly(value) {
+  if (typeof value !== 'string' || value.length > 300) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || url.pathname !== '/') return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Which company sent this request? Every company calls the same line-service address, so the request names
+ * its deployment origin in `x-wassel-company` (api/_lib/whatsappLineOrders.ts) and the receiver looks the
+ * company up by it, as wd-control's cloud-signup service does. `resolveCompany(origin)` answers
+ * `{ slug, status, automation_enabled? }` from `fleet_companies` (or null). The result is the `company` that
+ * `receive()` takes: its key is read from Vault by name, so `receive()` still checks the signature, and a
+ * request naming another company fails it. Unknown, inactive or malformed companies get 401 with no detail,
+ * so the answer never tells a stranger which companies exist; a failed lookup is 503.
+ */
+export async function companyForRequest({ headers, resolveCompany } = {}) {
+  if (typeof resolveCompany !== 'function') throw new Error('A company resolver is required');
+  const refused = status => Object.assign(new Error(status === 503 ? 'Company lookup unavailable' : 'Unknown line-service company'), { status });
+  const origin = originOnly(header(headers, 'x-wassel-company'));
+  if (!origin) throw refused(401);
+  let company;
+  try { company = await resolveCompany(origin); } catch { throw refused(503); }
+  if (!company || company.status !== 'active' || !SLUG.test(company.slug ?? '')) throw refused(401);
+  return {
+    slug: company.slug,
+    key_secret_name: lineServiceKeyName(company.slug),
+    callback_origin: origin,
+    automation_enabled: company.automation_enabled === true,
+  };
+}
+
 export function lineServicePath(orderId, action) {
   if (!UUID.test(orderId ?? '') || !ACTIONS.has(action)) throw new Error('Invalid line service path');
   return `/v1/line-orders/${orderId}/${action}`;

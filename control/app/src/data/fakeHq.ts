@@ -120,18 +120,22 @@ const WEBSITE_REQUESTS: HqWebsiteRequest[] = [
 ];
 
 export function createFakeHqSource(options: { keys?: string[]; failWith?: { code: string; message: string } } = {}): HqSource {
-  const keys = options.keys ?? ['hq.clients.view', 'hq.switches.manage', 'hq.prices.view', 'hq.prices.manage', 'hq.wallet.view', 'hq.tickets.view', 'hq.tickets.manage', 'hq.requests.view', 'hq.requests.manage', 'hq.audit.view', 'hq.jobs.view', 'hq.jobs.manage', 'hq.applications.view', 'hq.applications.manage', 'hq.dev.use', 'hq.users.manage'];
+  const keys = options.keys ?? ['hq.clients.view', 'hq.switches.manage', 'hq.prices.view', 'hq.prices.manage', 'hq.wallet.view', 'hq.tickets.view', 'hq.tickets.manage', 'hq.requests.view', 'hq.requests.manage', 'hq.audit.view', 'hq.jobs.view', 'hq.jobs.manage', 'hq.applications.view', 'hq.applications.manage', 'hq.dev.use', 'hq.users.manage', 'fleet.view'];
   const prices: { item: string; period: Period; amountSar: number | null; from: string }[] = [];
   const users: HqUser[] = [
     { id: OPERATOR, email: 'owner@example.test', active: true, addedAt: '2026-11-13T05:00:00Z', lastSignInAt: new Date().toISOString(), keys: [...keys].sort() },
     { id: '00000000-0000-4000-8000-000000000998', email: 'support@example.test', active: true, addedAt: '2026-11-20T09:00:00Z', lastSignInAt: '2026-11-25T08:15:00Z', keys: ['hq.clients.view', 'hq.tickets.manage', 'hq.tickets.view'] },
     { id: '00000000-0000-4000-8000-000000000997', email: 'former@example.test', active: false, addedAt: '2026-11-14T09:00:00Z', lastSignInAt: null, keys: ['hq.dev.use'] },
   ];
+  const names = (list: string[]) => list.map((key) => {
+    const p = PERMISSIONS.find((entry) => entry.key === key);
+    return { key, en: p?.labelEn ?? null, ar: p?.labelAr ?? null };
+  });
   // The hq-users Edge Function in sample mode: the same refusals, kept in memory.
   const usersFunction = (body: Record<string, unknown>) => {
     const fail = (error: string) => ({ data: null, error: { context: { json: async () => ({ error }) } } });
     const password = typeof body.password === 'string' ? body.password : '';
-    if (password.length < 10 || password.length > 200) return fail('weak_password');
+    if (password.length < 10 || new TextEncoder().encode(password).length > 72) return fail('weak_password');
     if (body.op === 'create') {
       if (!keys.includes('hq.users.manage')) return fail('permission_required');
       const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
@@ -144,13 +148,14 @@ export function createFakeHqSource(options: { keys?: string[]; failWith?: { code
       user.active = true;
       user.keys = chosen.sort();
       if (!existing) users.push(user);
-      log('hq_user_add', null, { user: user.id, email, keys: user.keys });
+      log('hq_user_add', null, { user: user.id, email, keys: names(user.keys) });
       return { data: { result: structuredClone(user) }, error: null };
     }
     if (body.op === 'password') {
       const target = body.userId === undefined ? OPERATOR : body.userId;
       if (target !== OPERATOR && !keys.includes('hq.users.manage')) return fail('permission_required');
-      if (!users.some((u) => u.id === target)) return fail('user_not_found');
+      const person = users.find((u) => u.id === target);
+      if (target === OPERATOR ? !person?.active : !person) return fail(target === OPERATOR ? 'permission_required' : 'user_not_found');
       log('hq_user_password', null, { user: target, email: users.find((u) => u.id === target)!.email, own: target === OPERATOR });
       return { data: { result: { ok: true } }, error: null };
     }
@@ -241,7 +246,7 @@ export function createFakeHqSource(options: { keys?: string[]; failWith?: { code
       const a=applications.find(a=>a.id===p_id);if(!a||a.version!==p_version)return refuse('version_conflict');
       a.status=String(p_status);a.note=String(p_note);a.version++;return {data:structuredClone(a),error:null};
     },
-    hq_me: () => ({ data: { operator: true, email: 'owner@example.test', aal: 'aal1', secondFactorRequired: false, keys } satisfies HqMe, error: null }),
+    hq_me: () => ({ data: { operator: true, switchedOff: false, email: 'owner@example.test', aal: 'aal1', secondFactorRequired: false, keys } satisfies HqMe, error: null }),
     hq_permissions: () => keys.includes('hq.users.manage') ? { data: PERMISSIONS.map((p) => ({ ...p })), error: null } : denied('hq.users.manage'),
     hq_users: () => keys.includes('hq.users.manage')
       ? { data: [...users].sort((a, b) => Number(b.active) - Number(a.active) || a.email.localeCompare(b.email)).map((u) => structuredClone(u)), error: null }
@@ -253,9 +258,14 @@ export function createFakeHqSource(options: { keys?: string[]; failWith?: { code
       const next = [...new Set((p_keys ?? []) as string[])];
       if (next.some((k) => !PERMISSIONS.some((p) => p.key === k))) return refuse('invalid_keys');
       if (user.id === OPERATOR && (!p_active || !next.includes('hq.users.manage'))) return refuse('cannot_lock_yourself_out');
+      const before = user.keys;
+      const wasActive = user.active;
       user.active = Boolean(p_active);
       user.keys = next.sort();
-      log('hq_user_access', null, { user: user.id, email: user.email, keys: user.keys, active: user.active });
+      if (wasActive !== user.active) log(user.active ? 'hq_user_switched_on' : 'hq_user_switched_off', null, { user: user.id, email: user.email });
+      const added = user.keys.filter((k) => !before.includes(k));
+      const removed = before.filter((k) => !user.keys.includes(k));
+      if (added.length || removed.length) log('hq_user_access', null, { user: user.id, email: user.email, added: names(added), removed: names(removed) });
       return { data: structuredClone(user), error: null };
     },
     hq_clients: () => {

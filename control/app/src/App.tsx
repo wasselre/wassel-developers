@@ -161,6 +161,14 @@ const fieldBox = 'min-h-14 rounded-xl border border-brand-earth/30 bg-white px-4
 const mainAction = 'mt-6 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand-earth px-5 py-2 text-base font-bold text-brand-cream focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-earth disabled:cursor-not-allowed';
 const quietAction = 'mt-2 min-h-11 w-full rounded-xl px-4 py-2 text-base font-bold text-brand-earth focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-earth disabled:cursor-not-allowed sm:min-h-10';
 
+/** Wrong details only when Auth says so; too many tries and an unreachable service say what they are. */
+function signInFailure(cause: unknown): MessageKey {
+  const error = (cause ?? {}) as { status?: number; code?: string; message?: string };
+  if (error.status === 429 || error.code === 'over_request_rate_limit' || /rate limit|too many/i.test(error.message ?? '')) return 'tooManyTries';
+  if (error.code === 'invalid_credentials' || error.status === 400 || /invalid login credentials/i.test(error.message ?? '')) return 'passwordError';
+  return 'authUnavailable';
+}
+
 /** Email and password first (owner decision 2026-11-28); an emailed one-time code stays one quiet tap away. */
 function SignInPage({ onPassword, onSendCode, onVerifyCode, connectionFailed }: {
   onPassword: (email: string, password: string) => Promise<void>;
@@ -200,7 +208,7 @@ function SignInPage({ onPassword, onSendCode, onVerifyCode, connectionFailed }: 
     if (busy) return;
     setBusy(true);
     setError(null);
-    onPassword(email.trim(), password).catch(() => setError('passwordError')).finally(() => setBusy(false));
+    onPassword(email.trim(), password).catch((cause: unknown) => setError(signInFailure(cause))).finally(() => setBusy(false));
   }
 
   function submitEmail(event: FormEvent) {

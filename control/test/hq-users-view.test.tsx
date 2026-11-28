@@ -26,7 +26,7 @@ async function flush() {
   for (let i = 0; i < 8; i += 1) await Promise.resolve();
 }
 
-async function render(route: HqRoute, options: { source?: HqSource; language?: Language; fakeMode?: boolean } = {}) {
+async function render(route: HqRoute | undefined, options: { source?: HqSource; language?: Language; fakeMode?: boolean } = {}) {
   let renderer: ReactTestRenderer | undefined;
   await act(async () => {
     renderer = create(
@@ -74,7 +74,7 @@ describe('HQ sign-in', () => {
   function fakeAuth(options: { passwordFails?: boolean } = {}) {
     const auth = {
       getSession: vi.fn(async () => ({ data: { session: null }, error: null })),
-      signInWithPassword: vi.fn(async () => ({ error: options.passwordFails ? new Error('Invalid login credentials') : null })),
+      signInWithPassword: vi.fn(async () => ({ error: options.passwordFails ? Object.assign(new Error('Invalid login credentials'), { status: 400, code: 'invalid_credentials' }) : null })),
       signInWithOtp: vi.fn(async () => ({ error: null })),
       verifyOtp: vi.fn(async () => ({ error: null })),
       signOut: vi.fn(async () => ({ error: null })),
@@ -107,6 +107,19 @@ describe('HQ sign-in', () => {
     const page = text(renderer.root);
     expect(page).not.toContain('authenticator');
     expect(page).toContain('Sample Developer A');
+  });
+
+  it('does not blame the password when the service cannot be reached or is busy', async () => {
+    for (const [failure, words] of [[{ status: 0, message: 'Failed to fetch' }, 'The control connection is unavailable'], [{ status: 429, message: 'Request rate limit reached' }, 'Too many sign-in tries']] as const) {
+      const { auth, factory } = fakeAuth();
+      auth.signInWithPassword.mockResolvedValueOnce({ error: Object.assign(new Error(failure.message), failure) } as never);
+      const renderer = await renderApp(factory);
+      await type(renderer, 'control-email', 'owner@example.test');
+      await type(renderer, 'control-password', 'a long password');
+      await submit(renderer, 'Sign in');
+      expect(text(renderer.root)).toContain(words);
+      expect(text(renderer.root)).not.toContain('The email or password is not right.');
+    }
   });
 
   it('says plainly when the password is wrong, and offers a sign-in code instead', async () => {
@@ -173,7 +186,7 @@ describe('HQ users page', () => {
     await submit(renderer, 'Add the user');
     let page = text(renderer.root);
     expect(page).toContain('Enter a full email address');
-    expect(page).toContain('The password must be at least 10 characters.');
+    expect(page).toContain('The password must be 10 to 72 characters.');
     await type(renderer, 'new-user-email', 'Muhammad@Example.test');
     await type(renderer, 'new-user-password', 'a long password');
     await submit(renderer, 'Add the user');
@@ -184,7 +197,8 @@ describe('HQ users page', () => {
     expect((users.data as { email: string; keys: string[] }[]).find((u) => u.email === 'muhammad@example.test')?.keys).toEqual(['hq.dev.use']);
     page = text(renderer.root);
     expect(page).not.toContain('A new user');
-    expect(page).toContain('Added muhammad@example.test. Give them the email and password yourself.');
+    expect(page).toContain('Added muhammad@example.test.');
+    expect(page).toContain('a long password');
   });
 
   it('refuses adding someone who is already switched on', async () => {
@@ -217,15 +231,56 @@ describe('HQ users page', () => {
     expect((audit.data as { action: string }[]).map((row) => row.action)).toEqual(expect.arrayContaining(['hq_user_access', 'hq_user_password']));
   });
 
-  it('never offers switching yourself off, and refuses taking your own user management', async () => {
+  it('never offers switching yourself off, and keeps your own user management ticked', async () => {
     const renderer = await render({ name: 'users' });
     const mine = cardOf(renderer, 'owner@example.test');
     expect(text(mine)).toContain('You');
     expect(mine.findAll((n) => n.type === 'button' && text(n).trim() === 'Switch off')).toHaveLength(0);
+    expect(mine.findAll((n) => n.type === 'a' && n.props.href === '#/account')).toHaveLength(1);
     await act(async () => { mine.findAll((n) => n.type === 'button' && text(n).trim() === 'Access')[0]!.props.onClick(); await flush(); });
-    await tick(renderer, '00000000-0000-4000-8000-000000000999-hq.users.manage', false);
+    const box = renderer.root.find((n) => n.type === 'input' && n.props.id === '00000000-0000-4000-8000-000000000999-hq.users.manage');
+    expect(box.props.disabled).toBe(true);
+    expect(box.props.checked).toBe(true);
+    expect(text(cardOf(renderer, 'owner@example.test'))).toContain('You cannot take this from yourself');
+  });
+
+  it('shows the password set for someone, offers undo after switching off, and logs changes in words', async () => {
+    const source = createFakeHqSource();
+    const renderer = await render({ name: 'users' }, { source });
+    const card = () => cardOf(renderer, 'support@example.test');
+    const press = async (label: string) => { await act(async () => { card().findAll((n) => n.type === 'button' && text(n).trim() === label)[0]!.props.onClick(); await flush(); }); };
+    await press('Switch off');
+    expect(text(card())).toContain('Switched support@example.test off.');
+    await press('Undo');
+    expect(text(card())).toContain('Active');
+    await press('New password');
+    await type(renderer, '00000000-0000-4000-8000-000000000998-password', 'handover-pass-1');
+    const field = () => renderer.root.find((n) => n.type === 'input' && n.props.id === '00000000-0000-4000-8000-000000000998-password');
+    expect(field().props.type).toBe('password');
+    expect(field().props.autoComplete).toBe('off');
+    await press('Show the password');
+    expect(field().props.type).toBe('text');
+    await submit(renderer, 'Save the password');
+    expect(text(card())).toContain('handover-pass-1');
+    expect(text(card())).toContain('Copy the email and password');
+    await press('Close');
+    expect(text(card())).not.toContain('handover-pass-1');
+    await press('Access');
+    await tick(renderer, '00000000-0000-4000-8000-000000000998-hq.dev.use', true);
     await click(renderer, 'Save access');
-    expect(text(cardOf(renderer, 'owner@example.test'))).toContain('You cannot switch yourself off or remove your own user management.');
+    const audit = await render({ name: 'audit' }, { source });
+    const log = text(audit.root);
+    expect(log).toContain('HQ user switched off');
+    expect(log).toContain('HQ user switched back on');
+    expect(log).toContain('added: Use the development space');
+    expect(log).not.toContain('hq.dev.use');
+  });
+
+  it('starts someone without the clients page on the first section they may open, showing only those', async () => {
+    const renderer = await render(undefined as unknown as HqRoute, { source: createFakeHqSource({ keys: ['hq.tickets.view', 'hq.tickets.manage'] }) });
+    const menu = renderer.root.findAll((n) => n.type === 'nav')[0]!;
+    expect(menu.findAll((n) => n.type === 'a').map((a) => text(a).trim())).toEqual(['Tickets']);
+    expect(text(renderer.root)).toContain('لوحة المبيعات');
   });
 
   it('keeps one thing open at a time', async () => {
@@ -253,7 +308,7 @@ describe('My password', () => {
     expect(text(renderer.root)).toContain('owner@example.test');
     await type(renderer, 'account-password', 'short');
     await submit(renderer, 'Save the password');
-    expect(text(renderer.root)).toContain('The password must be at least 10 characters.');
+    expect(text(renderer.root)).toContain('The password must be 10 to 72 characters.');
     await type(renderer, 'account-password', 'a long password');
     await type(renderer, 'account-password-again', 'a long passwore');
     await submit(renderer, 'Save the password');

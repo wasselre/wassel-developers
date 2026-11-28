@@ -106,17 +106,30 @@ describe('HQ users', () => {
     await fails(as(OWNER, 'aal2', `SELECT public.hq_user_access('${OWNER}', '{hq.users.manage}', false)`), /cannot_lock_yourself_out/);
     await as(OWNER, 'aal2', `SELECT public.hq_user_access('${NEW}', '{hq.dev.use}', false)`);
     await fails(as(NEW, 'aal2', `SELECT public.hq_dev('workspaces.list', '{}')`), /permission_required/);
-    const [off] = await as(null, null, `SELECT public.hq_user_service_is_active('${NEW}') AS r`);
-    expect(off.r).toBe(false);
+    const [off] = await as(null, null, `SELECT public.hq_user_service_state('${NEW}') AS r`);
+    expect(off.r).toBe('off');
+    const [offMe] = await as(NEW, 'aal1', 'SELECT public.hq_me() AS r');
+    expect(offMe.r).toMatchObject({ operator: false, switchedOff: true });
+    const [none] = await as(null, null, `SELECT public.hq_user_service_state('${OUTSIDER}') AS r`);
+    expect(none.r).toBe('none');
     // Added again after being switched off: back on with exactly what was ticked now.
     const [back] = await as(null, null, `SELECT public.hq_user_service_add('${OWNER}', '${NEW}', 'muhammad@example.test', '{hq.tickets.view}') AS r`);
     expect(back.r).toMatchObject({ active: true, keys: ['hq.tickets.view'] });
-    const [on] = await as(null, null, `SELECT public.hq_user_service_is_active('${NEW}') AS r`);
-    expect(on.r).toBe(true);
+    const [on] = await as(null, null, `SELECT public.hq_user_service_state('${NEW}') AS r`);
+    expect(on.r).toBe('active');
     await fails(as(null, null, `SELECT public.hq_user_service_add('${OWNER}', '${NEW}', 'muhammad@example.test', '{hq.dev.use}')`), /email_taken/);
-    await fails(as(NEW, 'aal2', `SELECT public.hq_user_service_is_active('${NEW}')`), /permission denied/);
-    const audit = (await db.query(`SELECT action FROM public.fleet_audit WHERE action IN ('hq_user_add', 'hq_user_access')`)).rows.map((r) => r.action);
-    expect(audit).toEqual(expect.arrayContaining(['hq_user_add', 'hq_user_access']));
+    await fails(as(NEW, 'aal2', `SELECT public.hq_user_service_state('${NEW}')`), /permission denied/);
+    const audit = (await db.query(`SELECT action, detail FROM public.fleet_audit WHERE action LIKE 'hq_user_%' ORDER BY id`)).rows;
+    expect(audit.map((r) => r.action)).toEqual(expect.arrayContaining(['hq_user_add', 'hq_user_access', 'hq_user_switched_off']));
+    const access = audit.find((r) => r.action === 'hq_user_access');
+    expect(access.detail).toMatchObject({ email: 'muhammad@example.test', added: [{ key: 'hq.tickets.view' }], removed: [] });
+    expect(audit.find((r) => r.action === 'hq_user_add').detail.keys[0]).toMatchObject({ key: 'hq.dev.use' });
+    // Switching off or on alone writes only the switch entry, not an empty access change.
+    const before = audit.filter((r) => r.action === 'hq_user_access').length;
+    await as(OWNER, 'aal2', `SELECT public.hq_user_access('${NEW}', '{hq.tickets.view}', false)`);
+    const after = (await db.query(`SELECT action FROM public.fleet_audit WHERE action LIKE 'hq_user_%' ORDER BY id`)).rows.map((r) => r.action);
+    expect(after.filter((a) => a === 'hq_user_access')).toHaveLength(before);
+    expect(after.at(-1)).toBe('hq_user_switched_off');
   });
 });
 

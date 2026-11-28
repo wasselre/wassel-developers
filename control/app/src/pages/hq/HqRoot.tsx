@@ -23,8 +23,8 @@ export default function HqRoot({ hqSource, fleetSource, fakeMode, onSignOut, sec
     return (
       <main className="mx-auto w-full max-w-xl px-4 py-10">
         <Empty
-          title={t('notOperator')}
-          hint={t('notOperatorHint')}
+          title={t(me.switchedOff ? 'switchedOff' : 'notOperator')}
+          hint={t(me.switchedOff ? 'switchedOffHint' : 'notOperatorHint')}
           icon={<ShieldX aria-hidden="true" className="mx-auto text-brand-copper" size={24} strokeWidth={2} />}
           action={onSignOut && <button type="button" className={`${quietButton} border border-brand-earth/30`} onClick={onSignOut}>{t('signOut')}</button>}
         />

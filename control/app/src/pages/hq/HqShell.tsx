@@ -46,15 +46,10 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
   hqSource: HqSource; fleetSource: FleetSource; fakeMode: boolean; onSignOut?: () => void | Promise<void>; initialRoute?: HqRoute;
 }) {
   const { t, language, setLanguage } = useHqText();
-  const canViewJobs = useCan('hq.jobs.view');
-  const canUseDev = useCan('hq.dev.use');
-  const canViewClients = useCan('hq.clients.view');
-  const canManageUsers = useCan('hq.users.manage');
-  // Someone who may use only the development space (product owner, developer) opens on it, not on the clients page.
   const keys = useKeys();
-  // An operator without the clients page (the product owner, a developer) sees only the sections they may open.
-  const devOnly = !canViewClients && canUseDev;
-  const home: HqRoute = devOnly ? { name: 'dev' } : { name: 'clients' };
+  // Everyone sees only the sections they may open, and starts on the first of them (My password when there is none).
+  const visible = menu.filter((item) => !item.key || keys.includes(item.key));
+  const home: HqRoute = visible[0] ? { name: visible[0].name } : { name: 'account' };
   const [route, setRoute] = useState<HqRoute>(() => {
     if (initialRoute) return initialRoute;
     if (typeof window === 'undefined') return home;
@@ -108,14 +103,14 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
           </a>
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" className={quietButton} onClick={() => setLanguage(language === 'ar' ? 'en' : 'ar')}>{language === 'ar' ? 'English' : 'العربية'}</button>
-            <a href={routeHref({ name: 'account' })} aria-current={current === 'account' ? 'page' : undefined} className={quietButton}
+            <a href={routeHref({ name: 'account' })} aria-current={current === 'account' ? 'page' : undefined} className={`${quietButton} ${current === 'account' ? 'underline decoration-2 underline-offset-8' : ''}`}
               onClick={(event) => { event.preventDefault(); navigate({ name: 'account' }); }}>{t('navAccount')}</a>
             {!fakeMode && onSignOut && <button type="button" className={`${quietButton}`} onClick={onSignOut}>{t('signOut')}</button>}
           </div>
         </div>
         <nav aria-label={t('hqName')} className="mx-auto w-full max-w-[1440px] px-2 sm:px-6">
           <ul className="flex flex-wrap gap-x-1">
-            {menu.filter(item => (item.name !== 'jobs' || canViewJobs) && (item.name !== 'dev' || canUseDev) && (item.name !== 'users' || canManageUsers) && (!devOnly || !item.key || keys.includes(item.key))).map((item) => {
+            {visible.map((item) => {
               const active = item.name === current;
               return (
                 <li key={item.name}>

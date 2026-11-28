@@ -1,14 +1,14 @@
 // HQ users (owner decision 2026-11-28): add a person with an email and a password, tick what they may open, change it
 // later, give a new password, or switch them off. Opens with hq.users.manage; the database decides every change.
-import { KeyRound, Plus, UserRound } from 'lucide-react';
+import { Copy, Eye, EyeOff, KeyRound, Plus, UserRound } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { loadMe, type HqSource } from '../../data/hq';
 import { createUser, loadPermissions, loadUsers, permissionGroup, setPassword, setUserAccess, type HqPermission, type HqUser } from '../../data/users';
 import { formatDay, useHqText } from '../../hqI18n';
 import { formatNumber } from '../../i18n';
 import { useCan } from './access';
-import { MIN_PASSWORD } from './AccountPage';
-import { Busy, Chip, Denied, Empty, Loaded, Notice, PageTitle, TextField, card, mainButton, outlineButton, quietButton, refusalMessage, useLoad } from './ui';
+import { MAX_PASSWORD, MIN_PASSWORD } from './AccountPage';
+import { Busy, Chip, Denied, Empty, Loaded, Notice, PageTitle, TextField, card, mainButton, outlineButton, quietButton, refusalMessage, successStyle, useLoad } from './ui';
 
 const GROUPS: { group: ReturnType<typeof permissionGroup>; ar: string; en: string }[] = [
   { group: 'dev', ar: 'مساحة التطوير', en: 'Development space' },
@@ -20,6 +20,57 @@ const GROUPS: { group: ReturnType<typeof permissionGroup>; ar: string; en: strin
 ];
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const passwordOk = (value: string) => value.length >= MIN_PASSWORD && new TextEncoder().encode(value).length <= MAX_PASSWORD;
+
+/** Today, yesterday, or the day in words (Riyadh days). */
+function lastSignIn(at: string, language: 'ar' | 'en', now = new Date()): string {
+  const day = (date: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(date);
+  const seen = day(new Date(at));
+  if (seen === day(now)) return language === 'ar' ? 'اليوم' : 'today';
+  if (seen === day(new Date(now.getTime() - 86_400_000))) return language === 'ar' ? 'أمس' : 'yesterday';
+  return formatDay(seen, language, now);
+}
+
+/**
+ * A password typed for someone else: shown on request (the person who sets it must hand it over), never offered to
+ * the browser's password manager as the manager's own.
+ */
+function OtherPasswordField({ id, label, value, onChange, invalid }: { id: string; label: string; value: string; onChange: (value: string) => void; invalid: boolean }) {
+  const { language } = useHqText();
+  const T = (ar: string, en: string) => (language === 'ar' ? ar : en);
+  const [shown, setShown] = useState(false);
+  return (
+    <div>
+      <TextField id={id} type={shown ? 'text' : 'password'} autoComplete="off" dir="ltr" label={label} invalid={invalid}
+        hint={invalid ? T('كلمة المرور من 10 إلى 72 حرفاً.', 'The password must be 10 to 72 characters.') : T('من 10 إلى 72 حرفاً.', '10 to 72 characters.')}
+        value={value} onChange={onChange} />
+      <button type="button" className={`${quietButton} mt-1`} aria-pressed={shown} aria-controls={id} onClick={() => setShown(!shown)}>
+        {shown ? <EyeOff aria-hidden="true" size={20} /> : <Eye aria-hidden="true" size={20} />}
+        {shown ? T('إخفاء كلمة المرور', 'Hide the password') : T('إظهار كلمة المرور', 'Show the password')}
+      </button>
+    </div>
+  );
+}
+
+/** What to hand over after a password was set for someone: the email and the password, with a copy button. */
+function HandOver({ email, password, onClose }: { email: string; password: string; onClose: () => void }) {
+  const { language } = useHqText();
+  const T = (ar: string, en: string) => (language === 'ar' ? ar : en);
+  const [copied, setCopied] = useState(false);
+  return (
+    <div role="status" className="space-y-2 rounded-xl px-4 py-3 text-base leading-7" style={successStyle}>
+      <p>{T('أعطِ الشخص هذا بنفسك، ثم أغلق الرسالة:', 'Give the person this yourself, then close this message:')}</p>
+      <p>{T('البريد', 'Email')}: <bdi dir="ltr" className="font-bold">{email}</bdi></p>
+      <p>{T('كلمة المرور', 'Password')}: <bdi dir="ltr" className="break-all font-bold">{password}</bdi></p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={quietButton} onClick={() => {
+          void navigator.clipboard?.writeText(`${email}\n${password}`).then(() => setCopied(true), () => setCopied(false));
+        }}><Copy aria-hidden="true" size={20} />{copied ? T('نُسخا', 'Copied') : T('نسخ البريد وكلمة المرور', 'Copy the email and password')}</button>
+        <button type="button" className={quietButton} onClick={onClose}>{T('إغلاق', 'Close')}</button>
+      </div>
+    </div>
+  );
+}
 
 /** Which one thing is open on the page: the new-user form, or one user's access or password. */
 type Open = { kind: 'new' } | { kind: 'access' | 'password'; id: string } | null;
@@ -33,7 +84,7 @@ export default function UsersPage({ source }: { source: HqSource }) {
     return { users, permissions, myEmail: me.email?.toLowerCase() ?? null };
   }, [source]);
   const [openState, setOpenState] = useState<Open>(null);
-  const [added, setAdded] = useState<string | null>(null);
+  const [added, setAdded] = useState<{ email: string; password: string } | null>(null);
   const open = openState;
   const setOpen = (next: Open) => { setAdded(null); setOpenState(next); };
   if (!allowed) return <Denied permission="hq.users.manage" />;
@@ -50,8 +101,13 @@ export default function UsersPage({ source }: { source: HqSource }) {
         <Loaded state={state} onRetry={reload}>{({ users, permissions, myEmail }) => (
           <>
             {open?.kind === 'new' && <NewUser source={source} permissions={permissions} onCancel={() => setOpen(null)}
-              onAdded={(user) => { setOpen(null); setAdded(user.email); replace({ myEmail, permissions, users: [user, ...users.filter((u) => u.id !== user.id)] }); }} />}
-            {added && <Notice tone="success">{T(`أضفنا ${added}. أعطه البريد وكلمة المرور بنفسك.`, `Added ${added}. Give them the email and password yourself.`)}</Notice>}
+              onAdded={(user, password) => { setOpen(null); setAdded({ email: user.email, password }); replace({ myEmail, permissions, users: [user, ...users.filter((u) => u.id !== user.id)] }); }} />}
+            {added && (
+              <>
+                <Notice tone="success">{T(`أضفنا ${added.email}.`, `Added ${added.email}.`)}</Notice>
+                <HandOver email={added.email} password={added.password} onClose={() => setAdded(null)} />
+              </>
+            )}
             {users.length === 0
               ? <Empty title={T('لا مستخدمين بعد', 'No users yet')} hint={T('أضف أول مستخدم ببريده وكلمة مرور.', 'Add the first user with their email and a password.')} />
               : (
@@ -73,7 +129,11 @@ export default function UsersPage({ source }: { source: HqSource }) {
   );
 }
 
-function PermissionPicker({ permissions, chosen, onChange, idPrefix }: { permissions: HqPermission[]; chosen: string[]; onChange: (keys: string[]) => void; idPrefix: string }) {
+function PermissionPicker({ permissions, chosen, onChange, idPrefix, locked = [] }: {
+  permissions: HqPermission[]; chosen: string[]; onChange: (keys: string[]) => void; idPrefix: string;
+  /** Boxes that stay ticked (your own user management), with the reason under them. */
+  locked?: string[];
+}) {
   const { language } = useHqText();
   const T = (ar: string, en: string) => (language === 'ar' ? ar : en);
   const toggle = (key: string, on: boolean) => onChange(on ? [...chosen, key] : chosen.filter((k) => k !== key));
@@ -87,12 +147,19 @@ function PermissionPicker({ permissions, chosen, onChange, idPrefix }: { permiss
           <fieldset key={group}>
             <legend className="mb-1 text-base font-bold text-brand-shade">{T(ar, en)}</legend>
             <div className="grid gap-1 sm:grid-cols-2">
-              {list.map((p) => (
-                <label key={p.key} htmlFor={`${idPrefix}-${p.key}`} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-2 hover:bg-brand-cream">
-                  <input id={`${idPrefix}-${p.key}`} type="checkbox" className="h-5 w-5 shrink-0 accent-[#6B4226]" checked={chosen.includes(p.key)} onChange={(e) => toggle(p.key, e.target.checked)} />
-                  <span className="text-base">{language === 'ar' ? p.labelAr : p.labelEn ?? p.labelAr}</span>
-                </label>
-              ))}
+              {list.map((p) => {
+                const fixed = locked.includes(p.key);
+                return (
+                  <div key={p.key}>
+                    <label htmlFor={`${idPrefix}-${p.key}`} className={`flex min-h-11 items-center gap-3 rounded-xl px-2 ${fixed ? 'cursor-not-allowed' : 'cursor-pointer hover:bg-brand-cream'}`}>
+                      <input id={`${idPrefix}-${p.key}`} type="checkbox" className="h-5 w-5 shrink-0 accent-[#6B4226]" checked={fixed || chosen.includes(p.key)} disabled={fixed}
+                        aria-describedby={fixed ? `${idPrefix}-${p.key}-why` : undefined} onChange={(e) => toggle(p.key, e.target.checked)} />
+                      <span className="text-base">{language === 'ar' ? p.labelAr : p.labelEn ?? p.labelAr}</span>
+                    </label>
+                    {fixed && <p id={`${idPrefix}-${p.key}-why`} className="ps-10 text-sm leading-6 text-brand-earth">{T('لا يمكنك سحبها منك، حتى يبقى من يدير المستخدمين.', 'You cannot take this from yourself, so someone can always manage users.')}</p>}
+                  </div>
+                );
+              })}
             </div>
           </fieldset>
         );
@@ -101,7 +168,7 @@ function PermissionPicker({ permissions, chosen, onChange, idPrefix }: { permiss
   );
 }
 
-function NewUser({ source, permissions, onCancel, onAdded }: { source: HqSource; permissions: HqPermission[]; onCancel: () => void; onAdded: (user: HqUser) => void }) {
+function NewUser({ source, permissions, onCancel, onAdded }: { source: HqSource; permissions: HqPermission[]; onCancel: () => void; onAdded: (user: HqUser, password: string) => void }) {
   const { language } = useHqText();
   const T = (ar: string, en: string) => (language === 'ar' ? ar : en);
   const [email, setEmail] = useState('');
@@ -111,14 +178,14 @@ function NewUser({ source, permissions, onCancel, onAdded }: { source: HqSource;
   const [tried, setTried] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const badEmail = !EMAIL.test(email.trim());
-  const shortPassword = password.length < MIN_PASSWORD;
+  const shortPassword = !passwordOk(password);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
     setTried(true);
     if (badEmail || shortPassword) return;
     setBusy(true); setError(null);
-    try { onAdded(await createUser(source, email.trim(), password, keys)); } catch (e) { setError(refusalMessage(e, language)); } finally { setBusy(false); }
+    try { onAdded(await createUser(source, email.trim(), password, keys), password); } catch (e) { setError(refusalMessage(e, language)); } finally { setBusy(false); }
   };
   return (
     <form onSubmit={submit} noValidate className={`${card} space-y-4 p-5 sm:p-6`} aria-labelledby="new-user-title">
@@ -128,11 +195,9 @@ function NewUser({ source, permissions, onCancel, onAdded }: { source: HqSource;
         <TextField id="new-user-email" type="email" inputMode="email" autoComplete="off" dir="ltr" label={T('البريد الإلكتروني', 'Email')}
           invalid={tried && badEmail} hint={tried && badEmail ? T('اكتب بريداً إلكترونياً كاملاً، مثل name@wassel.re.', 'Enter a full email address, such as name@wassel.re.') : undefined}
           value={email} onChange={setEmail} />
-        <TextField id="new-user-password" type="password" autoComplete="new-password" dir="ltr" label={T('كلمة المرور', 'Password')}
-          invalid={tried && shortPassword} hint={tried && shortPassword ? T('كلمة المرور 10 أحرف على الأقل.', 'The password must be at least 10 characters.') : T('10 أحرف على الأقل.', 'At least 10 characters.')}
-          value={password} onChange={setPw} />
+        <OtherPasswordField id="new-user-password" label={T('كلمة المرور', 'Password')} invalid={tried && shortPassword} value={password} onChange={setPw} />
       </div>
-      <p className="text-base leading-7 text-brand-earth">{T('أعطِ الشخص البريد وكلمة المرور بنفسك؛ يغيّر كلمة المرور من «كلمة المرور» أعلى الصفحة بعد دخوله.', 'Give the person the email and password yourself; after signing in they can change the password from “My password” at the top of the page.')}</p>
+      <p className="text-base leading-7 text-brand-earth">{T('أعطِ الشخص البريد وكلمة المرور بنفسك؛ يغيّرها من «كلمة مروري» أعلى الصفحة بعد دخوله.', 'Give the person the email and password yourself; after signing in they can change it from “My password” at the top of the page.')}</p>
       <h3 className="text-lg font-bold">{T('ما يفتحه', 'What they may open')}</h3>
       <PermissionPicker permissions={permissions} chosen={keys} onChange={setKeys} idPrefix="new" />
       <div className="flex flex-col gap-2 sm:flex-row">
@@ -154,23 +219,36 @@ function UserCard({ source, user, permissions, self, open, onOpen, onSaved }: {
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
-  const run = async (work: () => Promise<void>, done: string) => {
-    if (busy) return;
+  /** After switching someone off: the undo, which switches them back on with the same access. */
+  const [undoOff, setUndoOff] = useState(false);
+  const [handOver, setHandOver] = useState<string | null>(null);
+  const run = async (work: () => Promise<void>, done: string | null) => {
+    if (busy) return false;
     setBusy(true); setMessage(null);
-    try { await work(); setMessage({ tone: 'success', text: done }); } catch (e) { setMessage({ tone: 'danger', text: refusalMessage(e, language) }); } finally { setBusy(false); }
+    try { await work(); if (done) setMessage({ tone: 'success', text: done }); return true; }
+    catch (e) { setMessage({ tone: 'danger', text: refusalMessage(e, language) }); return false; }
+    finally { setBusy(false); }
   };
+  const clear = () => { setMessage(null); setUndoOff(false); setHandOver(null); };
   const toggle = (kind: 'access' | 'password') => {
-    setMessage(null); setTried(false); setPw(''); setKeys(user.keys);
+    clear(); setTried(false); setPw(''); setKeys(user.keys);
     onOpen(open === kind ? null : kind);
   };
-  const lastSeen = user.lastSignInAt ? formatDay(user.lastSignInAt.slice(0, 10), language) : null;
+  const switchTo = async (active: boolean) => {
+    clear();
+    const ok = await run(async () => { onSaved(await setUserAccess(source, user.id, user.keys, active)); onOpen(null); },
+      active ? T(`أعدنا تفعيل ${user.email}.`, `Switched ${user.email} back on.`) : null);
+    if (ok && !active) setUndoOff(true);
+  };
+  const lastSeen = user.lastSignInAt ? lastSignIn(user.lastSignInAt, language) : null;
+  const notice = message && <Notice tone={message.tone}>{message.text}</Notice>;
   return (
     <section className={`${card} space-y-3 p-4 sm:p-5`} aria-label={user.email}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <UserRound aria-hidden="true" size={20} className="text-brand-copper" />
         <h2 className="break-all text-lg font-bold"><bdi dir="ltr">{user.email}</bdi></h2>
         {self && <Chip>{T('أنت', 'You')}</Chip>}
-        <Chip tone={user.active ? 'success' : 'danger'}>{user.active ? T('يعمل', 'Active') : T('موقوف', 'Switched off')}</Chip>
+        <Chip tone={user.active ? 'success' : 'danger'}>{user.active ? T('مفعّل', 'Active') : T('موقوف', 'Switched off')}</Chip>
       </div>
       <p className="text-base text-brand-earth">
         {T(`يفتح ${formatNumber(user.keys.length, language)} من ${formatNumber(permissions.length, language)} صلاحية`, `Opens ${formatNumber(user.keys.length, language)} of ${formatNumber(permissions.length, language)} permissions`)}
@@ -179,26 +257,38 @@ function UserCard({ source, user, permissions, self, open, onOpen, onSaved }: {
       </p>
       <div className="flex flex-wrap gap-2">
         <button type="button" className={outlineButton} aria-expanded={open === 'access'} onClick={() => toggle('access')}>{T('الصلاحيات', 'Access')}</button>
-        <button type="button" className={outlineButton} aria-expanded={open === 'password'} onClick={() => toggle('password')}><KeyRound aria-hidden="true" size={20} />{T('كلمة مرور جديدة', 'New password')}</button>
+        {self
+          ? <a href="#/account" className={outlineButton}><KeyRound aria-hidden="true" size={20} />{T('كلمة مروري', 'My password')}</a>
+          : <button type="button" className={outlineButton} aria-expanded={open === 'password'} onClick={() => toggle('password')}><KeyRound aria-hidden="true" size={20} />{T('كلمة مرور جديدة', 'New password')}</button>}
         {!self && (
-          <button type="button" className={quietButton} aria-disabled={busy || undefined}
-            onClick={() => void run(async () => { onSaved(await setUserAccess(source, user.id, user.keys, !user.active)); onOpen(null); },
-              user.active ? T(`أوقفنا ${user.email}. لن يفتح المقر حتى تعيد تشغيله.`, `Switched ${user.email} off. They cannot open HQ until you switch them back on.`) : T(`أعدنا تشغيل ${user.email}.`, `Switched ${user.email} back on.`))}>
-            {user.active ? T('إيقاف المستخدم', 'Switch off') : T('إعادة التشغيل', 'Switch back on')}
+          <button type="button" className={quietButton} aria-disabled={busy || undefined} onClick={() => void switchTo(!user.active)}>
+            {user.active ? T('إيقاف المستخدم', 'Switch off') : T('إعادة تفعيل المستخدم', 'Switch back on')}
           </button>
         )}
       </div>
-      {message && <Notice tone={message.tone}>{message.text}</Notice>}
+      {undoOff && !user.active && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-2 text-base" style={successStyle}>
+          <span>{T(`أوقفنا ${user.email}. لن يفتح المقر حتى تعيد تفعيله.`, `Switched ${user.email} off. They cannot open HQ until you switch them back on.`)}</span>
+          <button type="button" className={quietButton} aria-disabled={busy || undefined} onClick={() => void switchTo(true)}>{T('تراجع', 'Undo')}</button>
+        </div>
+      )}
+      {handOver && <HandOver email={user.email} password={handOver} onClose={() => setHandOver(null)} />}
+      {open === null && notice}
       {open === 'access' && (
         <div className="space-y-4 border-t border-brand-earth/10 pt-4">
-          {self && <p className="text-base leading-7 text-brand-earth">{T('لا يمكنك سحب «إدارة مستخدمي المقر» منك، حتى يبقى من يدير المستخدمين.', 'You cannot take “Manage HQ users” away from yourself, so someone can always manage users.')}</p>}
-          <PermissionPicker permissions={permissions} chosen={keys} onChange={setKeys} idPrefix={user.id} />
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <button type="button" className={`${mainButton} w-full sm:w-auto`} aria-disabled={busy || undefined}
-              onClick={() => void run(async () => { onSaved(await setUserAccess(source, user.id, keys, user.active)); onOpen(null); }, T(`حفظنا صلاحيات ${user.email}.`, `Saved access for ${user.email}.`))}>
-              <Busy busy={busy}>{T(busy ? 'جارٍ الحفظ…' : 'حفظ الصلاحيات', busy ? 'Saving…' : 'Save access')}</Busy>
-            </button>
-            <button type="button" className={`${outlineButton} w-full sm:w-auto`} onClick={() => toggle('access')}>{T('إلغاء', 'Cancel')}</button>
+          <PermissionPicker permissions={permissions} chosen={keys} onChange={setKeys} idPrefix={user.id} locked={self ? ['hq.users.manage'] : []} />
+          {/* On a phone the save stays in reach at the bottom of the screen while the long list scrolls. */}
+          <div className="sticky bottom-0 -mx-4 space-y-2 border-t border-brand-earth/10 bg-white px-4 py-3 sm:static sm:mx-0 sm:border-0 sm:p-0">
+            {notice}
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <button type="button" className={`${mainButton} w-full sm:w-auto`} aria-disabled={busy || undefined}
+                onClick={() => void run(async () => {
+                  onSaved(await setUserAccess(source, user.id, self ? [...new Set([...keys, 'hq.users.manage'])] : keys, user.active)); onOpen(null);
+                }, T(`حفظنا صلاحيات ${user.email}.`, `Saved access for ${user.email}.`))}>
+                <Busy busy={busy}>{T(busy ? 'جارٍ الحفظ…' : 'حفظ الصلاحيات', busy ? 'Saving…' : 'Save access')}</Busy>
+              </button>
+              <button type="button" className={`${outlineButton} w-full sm:w-auto`} onClick={() => toggle('access')}>{T('إلغاء', 'Cancel')}</button>
+            </div>
           </div>
         </div>
       )}
@@ -206,16 +296,15 @@ function UserCard({ source, user, permissions, self, open, onOpen, onSaved }: {
         <form className="space-y-4 border-t border-brand-earth/10 pt-4" noValidate onSubmit={(e) => {
           e.preventDefault();
           setTried(true);
-          if (password.length < MIN_PASSWORD) return;
-          void run(async () => { await setPassword(source, user.id, password); setPw(''); setTried(false); onOpen(null); },
-            self ? T('حفظنا كلمة مرورك الجديدة.', 'Saved your new password.') : T(`حفظنا كلمة المرور الجديدة لـ ${user.email}. أعطها له بنفسك.`, `Saved the new password for ${user.email}. Give it to them yourself.`));
+          if (!passwordOk(password)) return;
+          const typed = password;
+          void run(async () => { await setPassword(source, user.id, typed); setPw(''); setTried(false); onOpen(null); setHandOver(typed); },
+            T(`حفظنا كلمة المرور الجديدة لـ ${user.email}.`, `Saved the new password for ${user.email}.`));
         }}>
           <div className="max-w-md">
-            <TextField id={`${user.id}-password`} type="password" autoComplete="new-password" dir="ltr" label={T('كلمة المرور الجديدة', 'New password')}
-              invalid={tried && password.length < MIN_PASSWORD}
-              hint={tried && password.length < MIN_PASSWORD ? T('كلمة المرور 10 أحرف على الأقل.', 'The password must be at least 10 characters.') : T('10 أحرف على الأقل.', 'At least 10 characters.')}
-              value={password} onChange={setPw} />
+            <OtherPasswordField id={`${user.id}-password`} label={T('كلمة المرور الجديدة', 'New password')} invalid={tried && !passwordOk(password)} value={password} onChange={setPw} />
           </div>
+          {notice}
           <div className="flex flex-col gap-2 sm:flex-row">
             <button type="submit" className={`${mainButton} w-full sm:w-auto`} aria-disabled={busy || undefined}><Busy busy={busy}>{T(busy ? 'جارٍ الحفظ…' : 'حفظ كلمة المرور', busy ? 'Saving…' : 'Save the password')}</Busy></button>
             <button type="button" className={`${outlineButton} w-full sm:w-auto`} onClick={() => toggle('password')}>{T('إلغاء', 'Cancel')}</button>

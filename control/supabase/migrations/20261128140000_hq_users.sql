@@ -32,6 +32,13 @@ BEGIN
   FROM public.fleet_operators o WHERE o.user_id = p_user);
 END $$;
 
+-- Permission keys with their names, for the change log (so it reads in words, never keys).
+CREATE FUNCTION control_private.hq_key_names(p_keys text[]) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT coalesce(jsonb_agg(jsonb_build_object('key', k, 'en', c.label_en, 'ar', c.label_ar) ORDER BY k), '[]'::jsonb)
+  FROM unnest(coalesce(p_keys, '{}')) k LEFT JOIN public.fleet_permission_catalog c ON c.key = k;
+$$;
+
 -- What can be given: the whole permission catalogue, with labels.
 CREATE FUNCTION public.hq_permissions() RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
@@ -53,10 +60,15 @@ END $$;
 -- switch themselves off, so HQ always keeps someone who can manage users.
 CREATE FUNCTION public.hq_user_access(p_user uuid, p_keys text[], p_active boolean) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
-DECLARE v_keys text[] := coalesce(p_keys, '{}');
+DECLARE
+  v_keys text[] := ARRAY(SELECT DISTINCT k FROM unnest(coalesce(p_keys, '{}')) k ORDER BY k);
+  v_before text[];
+  v_was boolean;
+  v_email text;
+  v_added text[];
+  v_removed text[];
 BEGIN
   PERFORM control_private.hq_guard('hq.users.manage');
-  IF NOT EXISTS (SELECT 1 FROM public.fleet_operators o WHERE o.user_id = p_user) THEN RAISE EXCEPTION 'user_not_found' USING ERRCODE = 'P0002'; END IF;
   IF p_active IS NULL THEN RAISE EXCEPTION 'invalid_active' USING ERRCODE = '22023'; END IF;
   IF EXISTS (SELECT 1 FROM unnest(v_keys) k WHERE NOT EXISTS (SELECT 1 FROM public.fleet_permission_catalog c WHERE c.key = k)) THEN
     RAISE EXCEPTION 'invalid_keys' USING ERRCODE = '22023';
@@ -64,11 +76,31 @@ BEGIN
   IF p_user = auth.uid() AND (NOT p_active OR NOT ('hq.users.manage' = ANY (v_keys))) THEN
     RAISE EXCEPTION 'cannot_lock_yourself_out' USING ERRCODE = '22023';
   END IF;
+  -- Every user manager's row is locked, so two managers removing each other at once cannot leave HQ with none.
+  PERFORM 1 FROM public.fleet_operators o
+    WHERE o.user_id = p_user OR EXISTS (SELECT 1 FROM public.fleet_operator_permissions p WHERE p.user_id = o.user_id AND p.key = 'hq.users.manage')
+    ORDER BY o.user_id FOR UPDATE;
+  SELECT o.active, o.email INTO v_was, v_email FROM public.fleet_operators o WHERE o.user_id = p_user;
+  IF NOT FOUND THEN RAISE EXCEPTION 'user_not_found' USING ERRCODE = 'P0002'; END IF;
+  v_before := ARRAY(SELECT p.key FROM public.fleet_operator_permissions p WHERE p.user_id = p_user ORDER BY p.key);
   UPDATE public.fleet_operators SET active = p_active WHERE user_id = p_user;
   DELETE FROM public.fleet_operator_permissions WHERE user_id = p_user AND NOT (key = ANY (v_keys));
   INSERT INTO public.fleet_operator_permissions(user_id, key) SELECT p_user, k FROM unnest(v_keys) k ON CONFLICT DO NOTHING;
-  PERFORM control_private.hq_audit('hq_user_access', NULL, jsonb_build_object('user', p_user,
-    'email', (SELECT o.email FROM public.fleet_operators o WHERE o.user_id = p_user), 'keys', to_jsonb(v_keys), 'active', p_active));
+  IF NOT EXISTS (SELECT 1 FROM public.fleet_operators o JOIN public.fleet_operator_permissions p ON p.user_id = o.user_id
+                 WHERE o.active AND p.key = 'hq.users.manage') THEN
+    RAISE EXCEPTION 'last_user_manager' USING ERRCODE = '22023';
+  END IF;
+  v_added := ARRAY(SELECT k FROM unnest(v_keys) k WHERE NOT (k = ANY (v_before)));
+  v_removed := ARRAY(SELECT k FROM unnest(v_before) k WHERE NOT (k = ANY (v_keys)));
+  -- Switching someone off or on is its own entry; a change of what they may open names what was added and removed.
+  IF v_was IS DISTINCT FROM p_active THEN
+    PERFORM control_private.hq_audit(CASE WHEN p_active THEN 'hq_user_switched_on' ELSE 'hq_user_switched_off' END, NULL,
+      jsonb_build_object('user', p_user, 'email', v_email));
+  END IF;
+  IF cardinality(v_added) > 0 OR cardinality(v_removed) > 0 THEN
+    PERFORM control_private.hq_audit('hq_user_access', NULL, jsonb_build_object('user', p_user, 'email', v_email,
+      'added', control_private.hq_key_names(v_added), 'removed', control_private.hq_key_names(v_removed)));
+  END IF;
   RETURN control_private.hq_user_json(p_user);
 END $$;
 
@@ -90,7 +122,8 @@ BEGIN
   DELETE FROM public.fleet_operator_permissions WHERE user_id = p_user AND NOT (key = ANY (v_keys));
   INSERT INTO public.fleet_operator_permissions(user_id, key) SELECT p_user, k FROM unnest(v_keys) k ON CONFLICT DO NOTHING;
   INSERT INTO public.fleet_audit(actor, action, slug, detail)
-  VALUES (p_actor::text, 'hq_user_add', NULL, jsonb_build_object('user', p_user, 'email', lower(btrim(p_email)), 'keys', to_jsonb(v_keys), 'via', 'hq-users'));
+  VALUES (p_actor::text, 'hq_user_add', NULL, jsonb_build_object('user', p_user, 'email', lower(btrim(p_email)),
+    'keys', control_private.hq_key_names(v_keys), 'via', 'hq-users'));
   RETURN control_private.hq_user_json(p_user);
 END $$;
 
@@ -99,11 +132,11 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, contr
   SELECT control_private.hq_user_manager(p_actor);
 $$;
 
--- Service only: whether this sign-in is already a switched-on HQ user (then adding them again is refused before
--- their password is touched).
-CREATE FUNCTION public.hq_user_service_is_active(p_user uuid) RETURNS boolean
+-- Service only: where a sign-in stands in HQ: 'active', 'off' (switched off) or 'none' (never an HQ user). The
+-- hq-users function acts only on HQ users: it never sets the password of, or takes over, any other sign-in.
+CREATE FUNCTION public.hq_user_service_state(p_user uuid) RETURNS text
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT EXISTS (SELECT 1 FROM public.fleet_operators o WHERE o.user_id = p_user AND o.active);
+  SELECT coalesce((SELECT CASE WHEN o.active THEN 'active' ELSE 'off' END FROM public.fleet_operators o WHERE o.user_id = p_user), 'none');
 $$;
 
 CREATE FUNCTION public.hq_user_service_audit(p_actor uuid, p_action text, p_detail jsonb) RETURNS void
@@ -111,10 +144,26 @@ LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $
   INSERT INTO public.fleet_audit(actor, action, slug, detail) VALUES (p_actor::text, p_action, NULL, coalesce(p_detail, '{}'::jsonb) || '{"via":"hq-users"}');
 $$;
 
-REVOKE ALL ON FUNCTION control_private.hq_user_manager(uuid), control_private.hq_user_json(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION control_private.hq_user_manager(uuid), control_private.hq_user_json(uuid), control_private.hq_key_names(text[])
+  FROM PUBLIC, anon, authenticated;
+
+-- hq_me also says when the person was switched off, so HQ tells them that instead of "not an operator".
+CREATE OR REPLACE FUNCTION public.hq_me() RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
+BEGIN
+  RETURN jsonb_build_object(
+    'operator', control_private.is_operator(),
+    'switchedOff', EXISTS (SELECT 1 FROM public.fleet_operators o WHERE o.user_id = auth.uid() AND NOT o.active),
+    'email', (SELECT o.email FROM public.fleet_operators o WHERE o.user_id = auth.uid()),
+    'aal', coalesce(auth.jwt() ->> 'aal', ''),
+    'secondFactorRequired', coalesce((SELECT s.value FROM public.control_settings s WHERE s.key = 'hq_require_aal2'), 'on') = 'on',
+    'keys', CASE WHEN control_private.is_operator() THEN (
+      SELECT coalesce(jsonb_agg(p.key ORDER BY p.key), '[]'::jsonb) FROM public.fleet_operator_permissions p
+      WHERE p.user_id = auth.uid()) ELSE '[]'::jsonb END);
+END $$;
 REVOKE ALL ON FUNCTION public.hq_permissions(), public.hq_users(), public.hq_user_access(uuid, text[], boolean) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.hq_permissions(), public.hq_users(), public.hq_user_access(uuid, text[], boolean) TO authenticated;
 REVOKE ALL ON FUNCTION public.hq_user_service_add(uuid, uuid, text, text[]), public.hq_user_service_manager(uuid),
-  public.hq_user_service_is_active(uuid), public.hq_user_service_audit(uuid, text, jsonb) FROM PUBLIC, anon, authenticated;
+  public.hq_user_service_state(uuid), public.hq_user_service_audit(uuid, text, jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.hq_user_service_add(uuid, uuid, text, text[]), public.hq_user_service_manager(uuid),
-  public.hq_user_service_is_active(uuid), public.hq_user_service_audit(uuid, text, jsonb) TO service_role;
+  public.hq_user_service_state(uuid), public.hq_user_service_audit(uuid, text, jsonb) TO service_role;

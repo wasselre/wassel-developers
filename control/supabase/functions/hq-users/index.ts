@@ -1,7 +1,9 @@
 // hq-users: Wassel HQ's users, on wd-control only (owner decision 2026-11-28).
 //
 //   POST /hq-users  {op: 'create', email, password, keys}   a new HQ user with a password and what they may open
-//   POST /hq-users  {op: 'password', userId?, password}     a new password for a user; without userId, for yourself
+//   POST /hq-users  {op: 'password', userId?, password}     a new password for an HQ user; without userId, for yourself
+//
+// Passwords are 10 to 72 characters (Auth's own limit); Auth's password rules answer weak_password.
 //
 // The caller is the signed-in HQ operator (their session in "Authorization: Bearer …"). Creating a sign-in or setting a
 // password needs the service key, so it happens here; who may do it is decided in the database:
@@ -13,6 +15,8 @@ import { createClient } from 'npm:@supabase/supabase-js@2.103.3';
 const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD = 10;
+/** Supabase Auth refuses longer passwords (bcrypt reads 72 bytes). */
+const MAX_PASSWORD = 72;
 
 function corsFor(request: Request): Record<string, string> {
   const origin = request.headers.get('origin') ?? '';
@@ -46,7 +50,9 @@ Deno.serve(async (request) => {
   try {
     const text = await request.text();
     if (text.length > 20_000) return reply(413, { error: 'too_large' });
-    body = JSON.parse(text);
+    const parsed: unknown = JSON.parse(text);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return reply(400, { error: 'invalid_json' });
+    body = parsed as Record<string, unknown>;
   } catch {
     return reply(400, { error: 'invalid_json' });
   }
@@ -54,8 +60,17 @@ Deno.serve(async (request) => {
     const { data, error } = await service.rpc('hq_user_service_manager', { p_actor: actor });
     return !error && data === true;
   };
+  // Where a sign-in stands in HQ: 'active', 'off' or 'none'. This function only ever acts on HQ users.
+  const state = async (user: string) => {
+    const { data, error } = await service.rpc('hq_user_service_state', { p_user: user });
+    if (error) throw error;
+    return String(data);
+  };
+  // Auth's own password rules (length, character kinds, leaked-password check) answer as a weak password.
+  const weak = (error: { code?: string; message?: string } | null | undefined) =>
+    Boolean(error && (error.code === 'weak_password' || /password/i.test(error.message ?? '')));
   const password = typeof body.password === 'string' ? body.password : '';
-  if (password.length < MIN_PASSWORD || password.length > 200) return reply(400, { error: 'weak_password' });
+  if (password.length < MIN_PASSWORD || new TextEncoder().encode(password).length > MAX_PASSWORD) return reply(400, { error: 'weak_password' });
 
   try {
     if (body.op === 'create') {
@@ -64,38 +79,54 @@ Deno.serve(async (request) => {
       if (!EMAIL.test(email) || email.length > 254) return reply(400, { error: 'invalid_email' });
       const keys = Array.isArray(body.keys) && body.keys.every((k) => typeof k === 'string') ? body.keys as string[] : null;
       if (!keys || keys.length > 100) return reply(400, { error: 'invalid_keys' });
-      // A new sign-in, or the existing one for that email (for example someone switched off earlier) with this password.
+      // A new sign-in, or the existing one of someone switched off earlier, with this password. Any other existing
+      // sign-in on this project (someone never added to HQ, or already switched on) is refused untouched.
       let userId: string | undefined;
+      let createdHere = false;
       const made = await service.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { purpose: 'Wassel HQ user' } });
-      if (made.data.user) userId = made.data.user.id;
-      else if (/already|registered|exists/i.test(made.error?.message ?? '')) {
+      if (made.data.user) {
+        userId = made.data.user.id;
+        createdHere = true;
+      } else if (weak(made.error)) {
+        return reply(400, { error: 'weak_password' });
+      } else if (/already|registered|exists/i.test(made.error?.message ?? '')) {
         for (let page = 1; page <= 20 && !userId; page += 1) {
           const list = await service.auth.admin.listUsers({ page, perPage: 200 });
           if (list.error) throw list.error;
           userId = list.data.users.find((u) => (u.email ?? '').toLowerCase() === email)?.id;
           if (list.data.users.length < 200) break;
         }
-        if (!userId) return reply(409, { error: 'email_taken' });
-        // Someone already in HQ and switched on is changed from the list, never reset by adding them again.
-        const current = await service.rpc('hq_user_service_is_active', { p_user: userId });
-        if (current.error) throw current.error;
-        if (current.data === true) return reply(409, { error: 'email_taken' });
+        if (!userId || (await state(userId)) !== 'off') return reply(409, { error: 'email_taken' });
         const updated = await service.auth.admin.updateUserById(userId, { password, ban_duration: 'none' });
+        if (weak(updated.error)) return reply(400, { error: 'weak_password' });
         if (updated.error) throw updated.error;
       } else {
         throw made.error ?? new Error('create failed');
       }
       const { data, error } = await service.rpc('hq_user_service_add', { p_actor: actor, p_user: userId, p_email: email, p_keys: keys });
-      if (error) return reply(400, { error: /^[a-z_]+$/.test(error.message) ? error.message : 'failed' });
+      if (error) {
+        // Never leave behind a sign-in with a password and no HQ access.
+        if (createdHere) {
+          const removed = await service.auth.admin.deleteUser(userId!);
+          if (removed.error) console.error(`[hq-users] could not remove the unused sign-in: ${removed.error.message}`);
+        }
+        return reply(400, { error: /^[a-z_]+$/.test(error.message) ? error.message : 'failed' });
+      }
       return reply(200, { result: data });
     }
     if (body.op === 'password') {
       const userId = body.userId === undefined || body.userId === null ? actor : typeof body.userId === 'string' ? body.userId : '';
       if (!/^[0-9a-f-]{36}$/i.test(userId)) return reply(400, { error: 'invalid_user' });
-      if (userId !== actor && !(await manager())) return reply(403, { error: 'permission_required' });
+      const own = userId === actor;
+      if (!own && !(await manager())) return reply(403, { error: 'permission_required' });
+      // Your own password while you are a switched-on HQ user; someone else's while they are (or were) one.
+      const standing = await state(userId);
+      if (own ? standing !== 'active' : standing === 'none') return reply(own ? 403 : 404, { error: own ? 'permission_required' : 'user_not_found' });
       const updated = await service.auth.admin.updateUserById(userId, { password });
+      if (weak(updated.error)) return reply(400, { error: 'weak_password' });
       if (updated.error) return reply(400, { error: /not.?found/i.test(updated.error.message) ? 'user_not_found' : 'failed' });
-      await service.rpc('hq_user_service_audit', { p_actor: actor, p_action: 'hq_user_password', p_detail: { user: userId, email: updated.data.user?.email ?? null, own: userId === actor } });
+      const audit = await service.rpc('hq_user_service_audit', { p_actor: actor, p_action: 'hq_user_password', p_detail: { user: userId, email: updated.data.user?.email ?? null, own } });
+      if (audit.error) console.error(`[hq-users] password changed but not logged: ${audit.error.message}`);
       return reply(200, { result: { ok: true } });
     }
     return reply(400, { error: 'unknown_operation' });

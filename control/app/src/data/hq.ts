@@ -16,7 +16,7 @@ export type TicketStatus = 'open' | 'waiting_client' | 'waiting_wassel' | 'close
 export type TicketPriority = 'urgent' | 'high' | 'normal' | 'low';
 export type TicketChannel = 'phone' | 'whatsapp' | 'email' | 'in_app' | 'wassel';
 
-export type HqMe = { operator: boolean; email: string | null; aal: string; secondFactorRequired: boolean; keys: string[] };
+export type HqMe = { operator: boolean; email: string | null; aal: string; secondFactorRequired: boolean; keys: string[]; switchedOff?: boolean };
 
 export type HqClientRow = {
   slug: string; nameEn: string | null; nameAr: string | null; status: 'active' | 'suspended' | 'offboarding';

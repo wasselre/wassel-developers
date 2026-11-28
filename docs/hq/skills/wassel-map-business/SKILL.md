@@ -34,7 +34,7 @@ Read `reference/board.md` before your first drawing: box kinds, coordinates, the
    ask him to look at the board in HQ.
 8. **No ratings here.** Never set a process's `status` in this step. Every process stays Not rated (لم يُقيَّم)
    until step 4.
-9. **Arabic on the board; talk in the user's language.**
+9. **Arabic on the board; talk in the user's language.** In Arabic a process is «عملية» (plural «عمليات»; feminine: «العملية مؤكَّدة»), as in HQ, never «إجراء»; a step is «خطوة».
 10. **`get_board` before every drawing session and every batch**, so nothing is duplicated.
 
 ## Where things stand: the stage of each process

@@ -30,7 +30,7 @@ cases and the results are kept.
    decides.
 5. **Status is honest.** Works only when every test case passed on TEST with no workaround. Proven is not set in
    step 4 (see "Step 5" below). Never raise a status to make progress look better; a lower status is useful news.
-6. **Arabic on the board and in HQ; talk in the user's language.**
+6. **Arabic on the board and in HQ; talk in the user's language.** In Arabic a process is «عملية» (plural «عمليات»; feminine: «العملية مؤكَّدة»), as in HQ, never «إجراء»; a step is «خطوة».
 7. **`get_board` before drawing anything** (in step 4 you only add note boxes, if any), so nothing is duplicated.
 
 ## Where things stand: the stage of each process

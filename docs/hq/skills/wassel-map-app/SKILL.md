@@ -29,7 +29,7 @@ added in claude.ai; it calls itself `wassel-hq-dev`), on HQ's screen catalogue (
    offices do this job); once he has one, he maps it with wassel-map-business.
 6. **Stop and ask when the app and the sources disagree** (for example the app has an approval the operators never
    mentioned). Record it as a fact in the report; do not choose.
-7. **Arabic in HQ (the report, view names); talk in the user's language.**
+7. **Arabic in HQ (the report, view names); talk in the user's language.** In Arabic a process is «عملية» (plural «عمليات»; feminine: «العملية مؤكَّدة»), as in HQ, never «إجراء»; a step is «خطوة».
 8. **Nothing is drawn in this step.** Read the board with `get_board` before you start, so you link screens to the
    steps that are really there.
 9. **Claude decides nothing.** Keeping or removing a screen is Muhammad's decision (`decide_screen`), recorded only

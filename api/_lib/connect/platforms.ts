@@ -21,6 +21,7 @@ import {
 
 export {
   discoverMetaAdAccounts,
+  logMetaDiscoveryFailure,
   MetaDiscoveryError,
   missingMetaScopeDetail,
   missingMetaScopes,

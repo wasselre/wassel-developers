@@ -58,11 +58,66 @@ export interface MetaDiscoveryContext {
   businessIds?: readonly string[];
 }
 
+/**
+ * Which discovery read failed and what Meta said, for the server log only. It names the step, never the token
+ * or the address's query, and keeps Meta's message short.
+ */
+export interface MetaDiscoveryFailure {
+  step: string;
+  reason: 'not_permitted' | 'egress_refused' | 'redirect_refused' | 'network' | 'http' | 'invalid_body' | 'unknown';
+  status?: number;
+  code?: number | null;
+  subcode?: number | null;
+  type?: string | null;
+  /** Meta's message (the token blanked out), or the error's name for a network failure. Never error.message. */
+  message?: string | null;
+  /** A network error's short system code, such as ECONNRESET. */
+  cause?: string | null;
+  /** Meta's fbtrace_id, the id Meta support asks for. */
+  trace?: string | null;
+}
+
 export class MetaDiscoveryError extends Error {
-  constructor(message: string) {
+  constructor(message: string, readonly failure?: MetaDiscoveryFailure) {
     super(message);
     this.name = 'MetaDiscoveryError';
   }
+}
+
+/** The discovery step a Graph path stands for (the address itself is never logged). */
+export function metaDiscoveryStep(path: string, fields: string | null = null): string {
+  if (path === 'me') return fields === 'client_business_id' ? 'client_business_id' : 'me';
+  if (path === 'me/businesses') return 'businesses';
+  if (path === 'me/accounts') return 'pages';
+  const edge = path.match(/^\d+\/(owned_ad_accounts|client_ad_accounts)$/);
+  if (edge) return edge[1]!;
+  if (/^\d+$/.test(path)) return fields === 'instagram_business_account' ? 'instagram_link' : 'business';
+  return 'other';
+}
+
+function metaErrorFields(body: unknown, token: string): Pick<MetaDiscoveryFailure, 'code' | 'subcode' | 'type' | 'message' | 'trace'> {
+  const error = record(record(body).error);
+  const number = (value: unknown) => typeof value === 'number' && Number.isInteger(value) ? value : null;
+  // Meta's messages do not normally repeat the token; blank it out anyway before anything is logged.
+  const short = (value: unknown) => typeof value === 'string' && value ? value.split(token).join('[redacted]').slice(0, 300) : null;
+  return {
+    code: number(error.code), subcode: number(error.error_subcode), type: short(error.type), message: short(error.message),
+    trace: typeof error.fbtrace_id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(error.fbtrace_id) ? error.fbtrace_id : null,
+  };
+}
+
+/** A thrown value's name, also across realms (the local Edge sandbox), never its message (it may hold the URL). */
+function errorName(error: unknown): string | null {
+  const name = (error as { name?: unknown } | null)?.name;
+  return typeof name === 'string' && /^[A-Za-z]{1,40}$/.test(name) ? name : null;
+}
+
+/** One server log line naming the failed step and Meta's error; never the token or the address's query. */
+export function logMetaDiscoveryFailure(where: string, error: unknown): void {
+  const failure: MetaDiscoveryFailure = error instanceof MetaDiscoveryError && error.failure
+    ? error.failure
+    : { step: 'unknown', reason: 'unknown', message: errorName(error) };
+  console.warn(`[connect] meta ${where} failed: ${JSON.stringify(failure)}`);
 }
 
 /**
@@ -175,7 +230,8 @@ async function graphGet(
     options.capability ?? socialConnectCapability,
     scope,
   ));
-  if (!permit(url, 'GET', context)) throw new MetaDiscoveryError('Meta account discovery is not enabled.');
+  const step = metaDiscoveryStep(path, fields);
+  if (!permit(url, 'GET', context)) throw new MetaDiscoveryError('Meta account discovery is not enabled.', { step, reason: 'not_permitted' });
   // The global fetch guard sees only the address: tell it this exact portfolio read was approved for this login.
   // Only for the real permit and the real fetch (tests that pass their own never reach the guard).
   const release = context.businessIds?.length && !options.permit && !options.fetch ? holdApprovedRead(url.href) : () => undefined;
@@ -187,14 +243,27 @@ async function graphGet(
       signal: AbortSignal.timeout(15_000),
       redirect: 'manual',
     });
-  } catch {
-    throw new MetaDiscoveryError('Meta account discovery could not be confirmed. Reconnect and try again.');
+  } catch (error) {
+    // The deployment's global guard refuses with these two fixed messages (src/lib/isolation/network.ts).
+    const text = typeof (error as { message?: unknown } | null)?.message === 'string' ? (error as { message: string }).message : '';
+    const reason = text.startsWith('External network actions are disabled') ? 'egress_refused'
+      : text.startsWith('Redirects are disabled') ? 'redirect_refused' : 'network';
+    const cause = (error as { cause?: { code?: unknown } } | null)?.cause?.code;
+    throw new MetaDiscoveryError('Meta account discovery could not be confirmed. Reconnect and try again.', {
+      step, reason,
+      ...(reason === 'network' ? {
+        message: errorName(error),
+        cause: typeof cause === 'string' && /^[A-Z][A-Z0-9_]{1,39}$/.test(cause) ? cause : null,
+      } : {}),
+    });
   } finally {
     release();
   }
   const body = await response.json().catch(() => null) as unknown;
   if (!response.ok || body === null) {
-    throw new MetaDiscoveryError('Meta account discovery was refused. Reconnect and check the Page permissions.');
+    throw new MetaDiscoveryError('Meta account discovery was refused. Reconnect and check the Page permissions.', {
+      step, reason: response.ok ? 'invalid_body' : 'http', status: response.status, ...metaErrorFields(body, token),
+    });
   }
   return body;
 }
@@ -213,7 +282,9 @@ export async function discoverMetaAccounts(token: string, options: MetaDiscovery
   const missing = missingMetaScopes(granted, env);
   if (missing.includes('pages_show_list')) return [];
   const body = record(await graphGet(token, 'me/accounts', null, options));
-  if (!Array.isArray(body.data)) throw new MetaDiscoveryError('Meta returned an invalid Page list. Reconnect and try again.');
+  if (!Array.isArray(body.data)) {
+    throw new MetaDiscoveryError('Meta returned an invalid Page list. Reconnect and try again.', { step: 'pages', reason: 'invalid_body' });
+  }
   const accounts: MetaDiscoveredAccount[] = [];
   for (const value of body.data) {
     const page = record(value);
@@ -229,7 +300,8 @@ export async function discoverMetaAccounts(token: string, options: MetaDiscovery
       const linked = record(await graphGet(token, pageId, 'instagram_business_account', options));
       const linkedId = record(linked.instagram_business_account).id;
       instagramId = typeof linkedId === 'string' && /^\d+$/.test(linkedId) ? linkedId : null;
-    } catch {
+    } catch (error) {
+      logMetaDiscoveryFailure('Instagram link read', error);
       instagramCheckFailed = true;
     }
     const pageDetails = [...state.details];
@@ -302,7 +374,9 @@ async function pagedData(
     const extra: Record<string, string> = { limit: String(META_AD_ACCOUNT_PAGE_LIMIT) };
     if (after) extra.after = after;
     const body = record(await graphGet(token, path, fields, options, extra, context));
-    if (!Array.isArray(body.data)) throw new MetaDiscoveryError('Meta returned an invalid list. Reconnect and try again.');
+    if (!Array.isArray(body.data)) {
+      throw new MetaDiscoveryError('Meta returned an invalid list. Reconnect and try again.', { step: metaDiscoveryStep(path, fields), reason: 'invalid_body' });
+    }
     for (const value of body.data) rows.push(record(value));
     const paging = record(body.paging);
     const cursor = record(paging.cursors).after;
@@ -340,13 +414,14 @@ export async function discoverMetaAdAccounts(token: string, options: MetaDiscove
   const granted = new Set(options.grantedScopes ?? META_REQUIRED_SCOPES);
   // Without these two scopes nothing can be read; that is a failed read, never an empty portfolio.
   if (!granted.has('business_management') || !granted.has('ads_management')) {
-    throw new MetaDiscoveryError('Ad account access was not granted. Reconnect and allow it.');
+    throw new MetaDiscoveryError('Ad account access was not granted. Reconnect and allow it.', { step: 'scopes', reason: 'not_permitted' });
   }
   let complete = true;
   let clientBusinessId: string | null = null;
   try {
     clientBusinessId = await discoverMetaClientBusiness(token, options);
-  } catch {
+  } catch (error) {
+    logMetaDiscoveryFailure('client business read', error);
     clientBusinessId = null;
   }
   const businesses: { id: string; name: string }[] = [];
@@ -354,7 +429,8 @@ export async function discoverMetaAdAccounts(token: string, options: MetaDiscove
     let name: string | null = null;
     try {
       name = text(record(await graphGet(token, clientBusinessId, 'id,name', options, {}, { businessIds: [clientBusinessId] })).name);
-    } catch {
+    } catch (error) {
+      logMetaDiscoveryFailure('portfolio name read', error);
       name = null;
     }
     businesses.push({ id: clientBusinessId, name: name ?? `Business portfolio ${clientBusinessId}` });

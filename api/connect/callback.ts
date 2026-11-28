@@ -19,6 +19,7 @@ import {
   discoverAccounts,
   discoverMetaAdAccounts,
   exchangePlatformCode,
+  logMetaDiscoveryFailure,
   MetaDiscoveryError,
   missingMetaScopeDetail,
   missingMetaScopes,
@@ -157,6 +158,8 @@ export async function connectCallbackHandler(req: Request): Promise<Response> {
         portfolios = await discoverMetaAdAccounts(exchanged.token, { grantedScopes, expiresAt: exchanged.expiresAt });
       } catch (error) {
         if (!(error instanceof MetaDiscoveryError)) throw error;
+        // The login is saved with "Ad accounts could not be read"; the log says which read failed and why.
+        logMetaDiscoveryFailure('ad account discovery', error);
         portfolios = null;
       }
     }
@@ -217,6 +220,7 @@ export async function connectCallbackHandler(req: Request): Promise<Response> {
       });
     } catch (error) {
       if (!(error instanceof MetaDiscoveryError)) throw error;
+      logMetaDiscoveryFailure('page discovery', error);
       pagesRead = false;
       await setHealth(service, businessId, 'needs_reconnect', error.message);
     }

@@ -5,9 +5,11 @@ import { metaAds } from '../../../../config/runtimeBindings';
 import { socialConnectCapability } from '../../../../src/lib/isolation/socialConnect';
 import {
   discoverMetaAdAccounts,
+  logMetaDiscoveryFailure,
   META_AD_ACCOUNT_FIELDS,
   META_REQUIRED_SCOPES,
   MetaDiscoveryError,
+  metaDiscoveryStep,
   permitsMetaDiscovery,
 } from './meta';
 
@@ -55,6 +57,62 @@ afterEach(() => {
 });
 
 describe('Meta business portfolios and ad accounts (B7)', () => {
+  it('names the failed read and Meta\'s error on the discovery error, and logs it without the token or query', async () => {
+    const { fetcher } = fakeGraph({
+      me: () => meBody, [CLIENT_BUSINESS]: () => ({ id: CLIENT_BUSINESS, name: 'C' }),
+      // No owned_ad_accounts route: the fake answers 400 with Meta's documented GraphMethodException body.
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const error = await discoverMetaAdAccounts('secret-system-user-token', { fetch: fetcher }).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(MetaDiscoveryError);
+      expect((error as MetaDiscoveryError).failure).toEqual({
+        step: 'owned_ad_accounts', reason: 'http', status: 400, code: 100, subcode: null, type: 'GraphMethodException', message: 'Unsupported get request.', trace: null,
+      });
+      logMetaDiscoveryFailure('ad account discovery', error);
+      const line = String(warn.mock.calls.at(-1)?.[0]);
+      expect(line).toContain('[connect] meta ad account discovery failed:');
+      expect(line).toContain('"step":"owned_ad_accounts"');
+      expect(line).toContain('"code":100');
+      for (const secret of ['secret-system-user-token', 'Bearer', 'fields=', CLIENT_BUSINESS]) expect(line).not.toContain(secret);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('never logs a network error\'s message, which may hold the address and the token', async () => {
+    const leaky = Object.assign(new TypeError('request to https://graph.facebook.com/v26.0/me?access_token=SECRET-TOKEN failed'), { cause: { code: 'ECONNRESET' } });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const error = await discoverMetaAdAccounts('SECRET-TOKEN', { fetch: (async () => { throw leaky; }) as unknown as typeof fetch }).catch((caught: unknown) => caught);
+      expect((error as MetaDiscoveryError).failure).toEqual({ step: 'businesses', reason: 'network', message: 'TypeError', cause: 'ECONNRESET' });
+      logMetaDiscoveryFailure('ad account discovery', error);
+      const lines = warn.mock.calls.map(([line]) => String(line)).join('\n');
+      for (const secret of ['SECRET-TOKEN', 'graph.facebook.com', 'access_token']) expect(lines).not.toContain(secret);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('blanks the token out of Meta\'s message and keeps Meta\'s trace id', async () => {
+    const fetcher = (async () => Response.json({ error: { message: 'Bad token TOKEN-123 for this call', type: 'OAuthException', code: 190, fbtrace_id: 'AbC_123-x' } }, { status: 400 })) as unknown as typeof fetch;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const error = await discoverMetaAdAccounts('TOKEN-123', { fetch: fetcher }).catch((caught: unknown) => caught).finally(() => warn.mockRestore());
+    expect((error as MetaDiscoveryError).failure).toMatchObject({
+      step: 'businesses', reason: 'http', code: 190, message: 'Bad token [redacted] for this call', trace: 'AbC_123-x',
+    });
+  });
+
+  it('names each discovery step from its Graph path', () => {
+    expect(metaDiscoveryStep('me', 'client_business_id')).toBe('client_business_id');
+    expect(metaDiscoveryStep('me/businesses', 'id,name')).toBe('businesses');
+    expect(metaDiscoveryStep('me/accounts')).toBe('pages');
+    expect(metaDiscoveryStep(`${CLIENT_BUSINESS}`, 'id,name')).toBe('business');
+    expect(metaDiscoveryStep('134895793791914', 'instagram_business_account')).toBe('instagram_link');
+    expect(metaDiscoveryStep(`${CLIENT_BUSINESS}/owned_ad_accounts`, META_AD_ACCOUNT_FIELDS)).toBe('owned_ad_accounts');
+    expect(metaDiscoveryStep(`${CLIENT_BUSINESS}/client_ad_accounts`, META_AD_ACCOUNT_FIELDS)).toBe('client_ad_accounts');
+  });
+
   it('no longer asks for leads_retrieval until instant-form leads are built', () => {
     expect(META_REQUIRED_SCOPES).not.toContain('leads_retrieval');
     expect(META_REQUIRED_SCOPES).toEqual(expect.arrayContaining(['business_management', 'ads_management', 'ads_read']));

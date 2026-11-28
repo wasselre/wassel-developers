@@ -93,6 +93,22 @@ describe('Meta portfolio and ad-account discovery through the global egress guar
     await expect(fetch(owned)).rejects.toThrow('External network actions are disabled');
   });
 
+  it('names a refusal by the global guard as egress_refused', async () => {
+    Object.assign(socialConnectCapability, picker);
+    // A caller's own permit (as tests use) hands the guard nothing, so the guard refuses the portfolio reads.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const error = await discoverMetaAdAccounts('system-user-token', { grantedScopes: granted, permit: () => true }).catch((caught: unknown) => caught);
+      expect((error as { failure?: unknown }).failure).toEqual({ step: 'owned_ad_accounts', reason: 'egress_refused' });
+      // The swallowed portfolio-name read is logged too, so the reason is never silent.
+      expect(warn.mock.calls.map(([line]) => String(line))).toEqual([
+        '[connect] meta portfolio name read failed: {"step":"business","reason":"egress_refused"}',
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('closes the read again when Meta fails it', async () => {
     Object.assign(socialConnectCapability, picker);
     const owned = graph(`1122334455/owned_ad_accounts?fields=${encodeURIComponent(META_AD_ACCOUNT_FIELDS)}&limit=100`);

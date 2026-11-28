@@ -102,6 +102,24 @@ describe('GET /api/connect/callback', () => {
     for (const [, input] of mocks.upsert.mock.calls) expect(input.kind).not.toBe('ad_account');
   });
 
+  it('logs which read failed and Meta\'s error when the ad accounts cannot be read', async () => {
+    socialConnectCapability.metaAdAccountPickerEnabled = true;
+    const { MetaDiscoveryError } = await import('./platforms.js');
+    mocks.portfolios.mockRejectedValue(new MetaDiscoveryError('refused', {
+      step: 'owned_ad_accounts', reason: 'http', status: 400, code: 100, subcode: 33, type: 'GraphMethodException', message: 'Unsupported get request.',
+    }));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const response = await connectCallbackHandler(await request('meta', 'meta', origin, '&code=documented-code'));
+      expect(new URL(response.headers.get('Location')!).searchParams.get('connected')).toBe('meta');
+      const lines = warn.mock.calls.map(([line]) => String(line));
+      expect(lines).toContain('[connect] meta ad account discovery failed: {"step":"owned_ad_accounts","reason":"http","status":400,"code":100,"subcode":33,"type":"GraphMethodException","message":"Unsupported get request."}');
+      expect(lines.join('\n')).not.toContain('access-token');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('keeps the list and the chosen account when the ad accounts cannot be read, and says so', async () => {
     socialConnectCapability.metaAdAccountPickerEnabled = true;
     const { MetaDiscoveryError } = await import('./platforms.js');

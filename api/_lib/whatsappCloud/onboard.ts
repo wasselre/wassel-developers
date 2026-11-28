@@ -43,6 +43,11 @@ export function attachWalletCreditLine(): never {
 }
 
 export async function onboardCloudLine(input: CloudOnboardInput, caller: SignupCaller): Promise<unknown> {
+  // Coexistence (keeping the WhatsApp Business app on the number) is its own reviewed switch: while
+  // it is off, its finish event is refused before anything is prepared, never treated as sign-up.
+  if (input.event === 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING' && whatsappCloudCapability.coexistenceEnabled !== true) {
+    throw new HaberchatError(409, 'Connecting a WhatsApp Business app number is not enabled.', { code: 'NOT_ENABLED' });
+  }
   const { data: draft, error: draftError } = await caller.rpc('app_whatsapp_cloud_signup_begin', {
     p_phone_number_id: input.phone_number_id,
     p_waba_id: input.waba_id,

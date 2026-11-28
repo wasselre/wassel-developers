@@ -22,6 +22,16 @@ function text(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
+/** Meta's pop-up posts from facebook.com or one of its subdomains over HTTPS; `evilfacebook.com` is not one. */
+export function fromFacebook(origin: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(origin);
+    return protocol === 'https:' && (hostname === 'facebook.com' || hostname.endsWith('.facebook.com'));
+  } catch {
+    return false;
+  }
+}
+
 function loadSdk(): Promise<Facebook> {
   if (window.FB) return Promise.resolve(window.FB);
   return new Promise((resolve, reject) => {
@@ -67,7 +77,7 @@ export async function launchWhatsAppCloudSignup(options: {
       finish({ code, ...session });
     };
     const onMessage = (event: MessageEvent) => {
-      if (!event.origin.endsWith('facebook.com')) return;
+      if (!fromFacebook(event.origin)) return;
       if (typeof event.data !== 'string') return; // not documented by Meta (spec file)
       let data: { type?: unknown; event?: unknown; data?: unknown };
       try { data = JSON.parse(event.data) as typeof data; } catch { return; }

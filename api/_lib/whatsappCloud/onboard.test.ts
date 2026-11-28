@@ -8,7 +8,7 @@ vi.mock('../networkIsolation.js', () => ({ permitsWhatsAppCloudLine: f.permit })
 vi.mock('./signupControl.js', () => ({ exchangeCloudSignupCode: f.exchange }));
 vi.mock('./activation.js', () => ({ activateCloudLine: f.activate }));
 
-import { GRAPH_VERSION } from '../../../src/lib/isolation/whatsappCloud';
+import { GRAPH_VERSION, whatsappCloudCapability } from '../../../src/lib/isolation/whatsappCloud';
 import { attachWalletCreditLine, onboardCloudLine } from './onboard';
 
 const input = {
@@ -70,14 +70,30 @@ describe('official-line subscribe and registration', () => {
     expect(f.serviceRpc.mock.calls.filter(([name]) => name === 'app_whatsapp_cloud_signup_state').map(([, args]) => args.p_state)).toEqual(['subscribing', 'registering', 'verifying', 'active']);
   });
 
-  it('skips registration for the documented coexistence finish event', async () => {
+  it('refuses the coexistence finish event while coexistence is off, before preparing anything', async () => {
+    expect(whatsappCloudCapability.coexistenceEnabled).toBe(false);
     const calls = graphAnswer();
-    await onboardCloudLine({ ...input, event: 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING' }, { rpc: f.callerRpc });
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.url).toContain('/subscribed_apps');
-    expect(f.callerRpc).toHaveBeenCalledWith('app_whatsapp_cloud_signup_begin', expect.objectContaining({ p_coexistence: true }));
-    expect(f.serviceRpc.mock.calls.some(([name]) => name === 'app_whatsapp_cloud_pin_store')).toBe(false);
-    expect(f.serviceRpc.mock.calls.filter(([name]) => name === 'app_whatsapp_cloud_signup_state').map(([, args]) => args.p_state)).toEqual(['subscribing', 'verifying', 'active']);
+    await expect(onboardCloudLine({ ...input, event: 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING' }, { rpc: f.callerRpc }))
+      .rejects.toMatchObject({ status: 409, body: { code: 'NOT_ENABLED' } });
+    expect(f.callerRpc).not.toHaveBeenCalled();
+    expect(f.exchange).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(0);
+  });
+
+  it('skips registration for the documented coexistence finish event once coexistence is on', async () => {
+    const before = whatsappCloudCapability.coexistenceEnabled;
+    whatsappCloudCapability.coexistenceEnabled = true;
+    try {
+      const calls = graphAnswer();
+      await onboardCloudLine({ ...input, event: 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING' }, { rpc: f.callerRpc });
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.url).toContain('/subscribed_apps');
+      expect(f.callerRpc).toHaveBeenCalledWith('app_whatsapp_cloud_signup_begin', expect.objectContaining({ p_coexistence: true }));
+      expect(f.serviceRpc.mock.calls.some(([name]) => name === 'app_whatsapp_cloud_pin_store')).toBe(false);
+      expect(f.serviceRpc.mock.calls.filter(([name]) => name === 'app_whatsapp_cloud_signup_state').map(([, args]) => args.p_state)).toEqual(['subscribing', 'verifying', 'active']);
+    } finally {
+      whatsappCloudCapability.coexistenceEnabled = before;
+    }
   });
 
   it('records Meta’s 133016 registration pause in Arabic and English', async () => {

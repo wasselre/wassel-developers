@@ -30,4 +30,18 @@ describe('the Meta write guard and official lines', () => {
     await expect(post('999999999999999/message_templates')).rejects.toThrow('not activated');
     await expect(post('act_1/campaigns')).rejects.toThrow('not activated');
   });
+
+  // Sign-up subscribes the new line's account to the app, then registers its number (onboard.ts).
+  // The line is registered and open by then (app_whatsapp_cloud_signup_begin), so the registry says yes.
+  it('lets sign-up subscribe an open line\'s account and register its number', async () => {
+    await expect(post('1444133197851144/subscribed_apps')).resolves.toBeInstanceOf(Response);
+    await expect(post('1417581324770534/register')).resolves.toBeInstanceOf(Response);
+  });
+
+  it('refuses sign-up calls for any other account or number, or with a query', async () => {
+    await expect(post('999999999999999/subscribed_apps')).rejects.toThrow('not activated');
+    await expect(post('123456789012345/register')).rejects.toThrow('not activated');
+    await expect(post('1444133197851144/subscribed_apps?override_callback_uri=https://elsewhere.example')).rejects.toThrow('not activated');
+    await expect(guarded(`https://graph.facebook.com/${GRAPH_VERSION}/1444133197851144/subscribed_apps`, { method: 'DELETE' })).rejects.toThrow('not activated');
+  });
 });

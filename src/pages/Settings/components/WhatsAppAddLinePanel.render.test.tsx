@@ -7,6 +7,7 @@ import type { WhatsAppLineOrder, WhatsAppLineOrderList, WhatsAppLineOrderState }
 const f = vi.hoisted(() => ({
   language: 'en',
   serviceOn: true,
+  signupOn: false,
   permissions: { 'whatsapp.lines.order': true, 'whatsapp.lines.cancel': true, 'whatsapp.usage.view': true } as Record<string, boolean>,
   api: { list: vi.fn(), get: vi.fn(), create: vi.fn(), cancel: vi.fn(), sendCode: vi.fn(), sendPin: vi.fn(), pinForgotten: vi.fn() },
 }));
@@ -14,6 +15,11 @@ const f = vi.hoisted(() => ({
 vi.mock('@/stores/appStore', () => ({ useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: f.language }) }));
 vi.mock('@/lib/access/useAccess', () => ({ useHas: (_kind: string, key: string) => f.permissions[key] === true }));
 vi.mock('@/lib/services', () => ({ serviceOn: () => f.serviceOn }));
+// Each test states the sign-up switch it means instead of inheriting the shipped one.
+vi.mock('@/lib/whatsappCloud/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/whatsappCloud/client')>();
+  return { ...actual, cloudCapability: () => ({ ...actual.cloudCapability(), signupEnabled: f.signupOn }) };
+});
 vi.mock('@/lib/whatsappLineOrders/client', () => ({
   lineOrderApi: f.api,
   LineOrderRequestError: class extends Error { constructor(message: string, readonly code?: string, readonly reason?: string) { super(message); } },
@@ -45,6 +51,7 @@ const mount = async (current: WhatsAppLineOrder) => {
 beforeEach(() => {
   f.language = 'en';
   f.serviceOn = true;
+  f.signupOn = false;
   f.permissions = { 'whatsapp.lines.order': true, 'whatsapp.lines.cancel': true, 'whatsapp.usage.view': true };
   for (const mock of Object.values(f.api)) mock.mockReset();
   f.api.list.mockImplementation(async () => data(order('waiting_for_code')));
@@ -96,6 +103,8 @@ describe('Add a WhatsApp line, in both languages', () => {
   });
 
   it('puts the official card first and leaves only its Meta-approval slot while sign-up is off', () => {
+    f.signupOn = false;
+    f.permissions['whatsapp.official.connect'] = true; // even someone who may connect sees only the slot while off
     const out = html();
     expect(out.indexOf('>Official line</h3>')).toBeLessThan(out.indexOf('>Wassel line</h3>'));
     expect(out).toContain('Your own card pays Meta directly for each message');
@@ -103,6 +112,22 @@ describe('Add a WhatsApp line, in both languages', () => {
     expect(out.replaceAll('&#x27;', "'")).toContain("Official sign-up opens after Meta's approval.");
     expect(out).toContain('data-slot="official-signup"');
     expect(out).not.toContain('Order an official line');
+  });
+
+  it('keeps the Meta-approval slot for someone without the connect permission, even with sign-up on', () => {
+    f.signupOn = true;
+    const out = renderToStaticMarkup(<WhatsAppAddLinePanel api={api} initialData={data()} usage={null} officialSignup={<span>official sign-up button</span>} />);
+    expect(out.replaceAll('&#x27;', "'")).toContain("Official sign-up opens after Meta's approval.");
+    expect(out).not.toContain('official sign-up button');
+  });
+
+  it('puts the sign-up button in its slot once sign-up is on, for someone who may connect', () => {
+    f.signupOn = true;
+    f.permissions['whatsapp.official.connect'] = true;
+    const out = renderToStaticMarkup(<WhatsAppAddLinePanel api={api} initialData={data()} usage={null} officialSignup={<span>official sign-up button</span>} />);
+    expect(out).toContain('data-slot="official-signup"');
+    expect(out).toContain('official sign-up button');
+    expect(out.replaceAll('&#x27;', "'")).not.toContain("Official sign-up opens after Meta's approval.");
   });
 
   it('shows the complete risk notice and unset-price wording in English', () => {

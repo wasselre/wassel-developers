@@ -1,5 +1,5 @@
 import { permitsReservationWhatsApp } from '../../../src/lib/isolation/reservationLink.js';
-import { cloudAccountId, cloudPhoneNumberId, permitsWhatsAppCloud } from '../../../src/lib/isolation/whatsappCloud.js';
+import { cloudAccountId, cloudPhoneNumberId, cloudRegisterPhoneNumberId, cloudSubscriptionAccountId, permitsWhatsAppCloud } from '../../../src/lib/isolation/whatsappCloud.js';
 import { cloudAccountApproved, cloudNumberApproved } from '../whatsappCloud/lines.js';
 import { isPausedCampaignPayload } from '../../../src/lib/metaConnection/drafts.js';
 import { permitsMetaPausedCreation } from '../../../src/lib/metaConnection/policy.js';
@@ -8,15 +8,17 @@ import { managedNode, spendingOn, spendsMoney, validManagementPayload } from '..
 import { permitsMetaOrganic } from '../social/adapters/meta.js';
 
 /**
- * An official line's message or template change, only for a number or account of a registered,
- * open line: the shape alone would let any number through once the switches are on. The registry
- * checks fail closed and log when the database cannot be read.
+ * An official line's message or template change, or a sign-up step (subscribing its account to the
+ * app, registering its number; `permitsWhatsAppCloud` admits those only while sign-up is on), only
+ * for a number or account of a registered, open line: the shape alone would let any number through
+ * once the switches are on. The same four calls as `permitsWhatsAppCloudLine` in networkIsolation.ts.
+ * The registry checks fail closed and log when the database cannot be read.
  */
 async function permitsOfficialLine(url: URL, method: string): Promise<boolean> {
   if (!permitsWhatsAppCloud(url, method)) return false;
-  const account = cloudAccountId(url);
+  const account = cloudAccountId(url) ?? cloudSubscriptionAccountId(url);
   if (account !== null) return cloudAccountApproved(account);
-  const number = cloudPhoneNumberId(url);
+  const number = cloudPhoneNumberId(url) ?? cloudRegisterPhoneNumberId(url);
   return number !== null && cloudNumberApproved(number);
 }
 

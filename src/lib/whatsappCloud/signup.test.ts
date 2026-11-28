@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   GRAPH_VERSION, META_SDK_URL, permitsWhatsAppCloudSdk, whatsappCloudCapability, withWhatsAppCloudSdk, type CloudBinding,
 } from '@/lib/isolation/whatsappCloud';
-import { launchWhatsAppCloudSignup, type CloudSignupEvent } from './signup';
+import { fromFacebook, launchWhatsAppCloudSignup, type CloudSignupEvent } from './signup';
 
 const enabled: CloudBinding = { ...whatsappCloudCapability, signupEnabled: true };
 const disabled: CloudBinding = { ...whatsappCloudCapability, signupEnabled: false };
@@ -127,11 +127,20 @@ describe('Meta embedded sign-up SDK', () => {
     const promise = start();
     await vi.advanceTimersByTimeAsync(0);
     for (const listener of listeners) listener({ origin: 'https://example.test', data: JSON.stringify({ type: 'WA_EMBEDDED_SIGNUP', event: 'FINISH', data: ids }) } as MessageEvent);
+    // Look-alike origins carrying other ids: accepting any of them would settle with the wrong account.
+    for (const origin of ['https://evilfacebook.com', 'http://www.facebook.com', 'https://facebook.com.evil.test', 'null']) {
+      message('FINISH', origin, { ...ids, waba_id: '99999999999' });
+    }
     message('FINISH', 'https://www.facebook.com', ids, 'OTHER_EVENT');
     for (const listener of listeners) listener({ origin: 'https://www.facebook.com', data: { type: 'WA_EMBEDDED_SIGNUP', event: 'FINISH' } } as unknown as MessageEvent);
     loginCallback();
     message('FINISH');
     await expect(promise).resolves.toMatchObject({ code: 'one-time-code', ...ids, event: 'FINISH' });
+  });
+
+  it('trusts only facebook.com and its subdomains over HTTPS', () => {
+    for (const origin of ['https://www.facebook.com', 'https://facebook.com', 'https://web.facebook.com']) expect(fromFacebook(origin), origin).toBe(true);
+    for (const origin of ['https://evilfacebook.com', 'http://www.facebook.com', 'https://facebook.com.evil.test', 'https://www.facebook.co', 'null', '']) expect(fromFacebook(origin), origin).toBe(false);
   });
 
   it('does not reject a person still using the popup after 30 seconds', async () => {

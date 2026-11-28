@@ -7,7 +7,8 @@ import { relayOriginAllowed } from './index.js';
 import { deletionConfirmationCode, DELETION_SIGNATURE_HEADER, signDeletionBody } from './deletionSignature.js';
 import { parseMetaSignedRequest, SignedRequestError } from './signedRequest.js';
 
-export const config = { runtime: 'edge' };
+// Pinned to Mumbai with the OAuth return (see index.ts), so the relay runs in one country.
+export const config = { runtime: 'edge', regions: ['bom1'] };
 
 export const PUBLIC_DELETION_PAGE = 'https://wassel.re/data-deletion';
 const DEFAULT_RELAY_ORIGIN = 'https://connect.wassel.re';

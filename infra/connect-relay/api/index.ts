@@ -1,6 +1,9 @@
 import { isRelayPlatform, verifyRelayState } from './state.js';
 
-export const config = { runtime: 'edge' };
+// Pinned to Mumbai, where every company's server and database already run. Unpinned, Vercel runs an Edge
+// function in whichever of its regions is closest to the caller, and Meta's data-handling answers would have
+// to name every country Vercel has a region in.
+export const config = { runtime: 'edge', regions: ['bom1'] };
 
 function plainPage(status: number): Response {
   const html = '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>تعذر إكمال الربط</title></head><body><main><h1>تعذر إكمال الربط</h1><p>ارجع إلى وصل وابدأ ربط الحساب من جديد.</p><section lang="en" dir="ltr"><h2>Connection could not be completed</h2><p>Return to Wassel and start the account connection again.</p></section></main></body></html>';

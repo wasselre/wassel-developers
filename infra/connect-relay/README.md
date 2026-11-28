@@ -1,6 +1,6 @@
 # Connect relay
 
-A Vercel Edge Function for the social and ad account OAuth return address. It verifies the company-signed state and redirects back to that company. It has no database and never logs the authorization code or state. X Ads uses a short-lived browser cookie to return through its fixed OAuth1 callback URI; other providers carry state in the callback query.
+A Vercel Edge Function for the social and ad account OAuth return address. It verifies the company-signed state and redirects back to that company. It has no database and never logs the authorization code or state. Both functions are pinned to Mumbai (`regions: ['bom1']`), the region of every company deployment and database, so Meta's data-handling answers name one country for the relay. Unpinned, Vercel would run them in whichever region is closest to the caller. X Ads uses a short-lived browser cookie to return through its fixed OAuth1 callback URI; other providers carry state in the callback query.
 
 ## Required environment
 

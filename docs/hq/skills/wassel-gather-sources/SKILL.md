@@ -97,7 +97,9 @@ End every session with a short gap report for the workspace, from `list_sources`
 - **Field files:** real forms, spreadsheets, contracts, WhatsApp exports the office uses today.
 - **Consent:** people and interviews with consent `not_asked` or empty.
 - **Unread or thin sources:** a source with no summary, an interview with no transcript or notes.
-- **Processes with few sources:** from `list_board_processes`, the processes whose `sources` count is 0 or 1.
+- **Processes with few sources:** from `list_board_processes`, the processes whose `sources` count is 3 or less;
+  for each, check its sources (`get_process`) and leave out reports authored «Muhammad with Claude». Name those
+  left with 0 or 1 real source.
 - **Contradictions you noticed** between sources, each with both sources named.
 
 Do not count the reports later steps write about the app as research (`details.author` «Muhammad with Claude»:

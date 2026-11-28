@@ -68,8 +68,9 @@ For each process on the map, in the order the work flows:
 - Link what Muhammad agrees: `link_step_screens` (`stepId`, `add: [screen keys]`; `remove` to undo a wrong link).
 - A step with no screen is a fact: say it plainly, do not invent one.
 - Before leaving the process, state its facts in one line, for example «4 من 7 خطوات لها شاشات؛ لا شاشة لـ:
-  التحصيل، التسوية، إشعار المالك». Use the counts `list_board_processes` gives (`steps` and `stepsWithScreens`: every box but notes), so your
-  numbers match HQ's process list.
+  التحصيل، التسوية، إشعار المالك». Count from `get_board` the boxes of kind `step` and
+  `decide` (start, end and note boxes are served by no screen), and say so («من 9 خطوات وقرارات»). HQ's process
+  list counts every box but notes, so its numbers can be higher.
 
 ### 3. What the app shows that the map does not
 - `list_screens` with `workspace` and `unlinkedOnly: true`: screens linked to no step (screens Muhammad already
@@ -86,7 +87,8 @@ Record the result as one `report` source, so the facts are kept with the workspa
   `save_source` with `id`, `version` and the whole new summary (it replaces the stored one).
 - `save_source` with `kind: "report"`, `title` «خريطة التطبيق مقابل الأعمال — <workspace> — <date>», `details:
   {author: "Muhammad with Claude"}`, `links: [{kind: "workspace", id: "<key>"}]`, and a markdown `summary` with:
-  - per process: steps with screens / steps, the steps with no screen, the screens linked;
+  - per process: steps with screens / steps, the steps with no screen, the screens linked, and «اكتمل» once
+    Muhammad agrees step 3 is done for it (step 4 starts only on a process marked so);
   - processes the app revealed (rule 5), with their screens;
   - screens linked to no step, and Muhammad's decision on each if he made one;
   - places where the app and the sources disagree, each with both sides.

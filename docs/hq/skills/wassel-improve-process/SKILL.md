@@ -42,12 +42,13 @@ per process with its stage, status, confirmation, steps, steps with screens, sou
 `workspaces_overview` gives the same in numbers for every workspace.
 
 A stage moves with `set_process_stage` (`id`, `stage`, `version`) only when Muhammad agrees the work has reached it,
-as this skill says below. Each part of step 4 moves it when that
-part starts:
+as this skill says below. When a part of step 4 starts, propose the move in one line and save it on Muhammad's
+yes. His choice of the process is the yes for `understanding`; his agreement to the flow in 4b is the yes for
+`building`:
 - 4a starts on the chosen process → `understanding`; 4b → `designing`; 4c → `building`; 4d → `testing`.
 - A failed case sends the process back to `building` while its ticket is built, then `testing` again.
 - Every case passed and the status set to Works → `ready`. Step 5 (Proven) leaves it at `ready`.
-Say each move to Muhammad in one line as you make it. It changes the process's `version`: read it again before the next save on that process.
+A move changes the process's `version`: read it again before the next save on that process.
 If the connector has no `list_board_processes` or `set_process_stage` (an HQ released before stages), use
 `list_processes` instead, skip the stage moves, and tell Muhammad once.
 
@@ -56,8 +57,9 @@ If the connector has no `list_board_processes` or `set_process_stage` (an HQ rel
 Step 4 starts once the workspace's main processes are mapped. Propose the next process; Muhammad chooses.
 - `list_board_processes` (`workspace`): each process's stage, status, confirmation, steps with screens and open
   tickets.
-- **Mapped against the app.** Step 3 done: stage `app_mapping` (or later, for a process already in step 4). A
-  process still at `mapping` goes through wassel-map-app first.
+- **Mapped against the app.** Step 3 is done for it: the facts report («خريطة التطبيق …» in `list_sources`) marks
+  the process «اكتمل», and its stage is `app_mapping` (or later, for a process already in step 4). Otherwise it goes
+  through wassel-map-app first. Without stages, the facts report alone decides.
 - **Confirmed only.** A process no real operator confirmed is not ready: say so, and point to wassel-map-business.
 - **Most important.** HQ does not store importance yet: ask Muhammad which processes money flows through, and which
   buyers ask about. Do not guess it.

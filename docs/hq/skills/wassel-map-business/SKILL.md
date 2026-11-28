@@ -123,6 +123,7 @@ Read: `list_workspaces`, `list_board_processes` (`workspace`), `get_board` (`wor
 `list_sources` (`kind`, `workspace`, `search`), `get_source` (`id`).
 Draw: `add_board_process`, `add_board_box`, `draw_arrow`, `link_processes`, `unlink_processes`, `save_box_text`,
 `move_on_board` (arguments in `reference/board.md`).
+Stage: `set_process_stage` (`id`, `stage: "mapping"`, `version`), only to move a process back, on Muhammad's word.
 Evidence: `link_source` (`sourceId`, `kind: process | step`, `id`, `note`), `unlink_source`.
 Confirmation: `save_process` (`id`, `confirmed`, `confirmedSource`, `confirmedNote`, `version`).
 Remove only what Muhammad asks to remove: `delete_step` (`id`), `delete_process` (`id`, which also deletes its steps

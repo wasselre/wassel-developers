@@ -142,9 +142,9 @@ describe('broadcast settlement and hidden-number recipients', () => {
     await expect(q("insert into app_whatsapp_broadcast_recipients(broadcast_id,chat_wid) values($1,'not-a-thread')", [id])).rejects.toThrow(/chat_wid_check/);
   });
 
-  it('replays both new migrations without changing existing line data', async () => {
+  it('replays the sign-up migrations without changing existing line data', async () => {
     const before = await scalar('select token_secret_name from app_whatsapp_cloud_lines where id=$1', [LINE_A]);
-    for (const file of ['20261112700600_whatsapp_cloud_signup.sql', '20261112700700_whatsapp_cloud_bsuid_threads.sql']) {
+    for (const file of ['20261112700600_whatsapp_cloud_signup.sql', '20261112700700_whatsapp_cloud_bsuid_threads.sql', '20261128150000_whatsapp_cloud_secret_retry.sql']) {
       await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'));
     }
     expect(await scalar('select token_secret_name from app_whatsapp_cloud_lines where id=$1', [LINE_A])).toBe(before);
@@ -171,5 +171,27 @@ describe('failed official signup retry', () => {
     expect(await scalar<number>('select count(*)::int from app_whatsapp_cloud_lines where phone_number_id=$1', [phoneNumberId])).toBe(1);
     await service(() => scalar('select public.app_whatsapp_cloud_signup_state($1,$2,$3)', [first.id, 'failed', null]));
     await expect(begin('987654321')).rejects.toThrow(/already another line/);
+  });
+
+  it('stores the retry\'s new token and PIN on the reused line; Vault keeps one secret per name', async () => {
+    const phoneNumberId = '188888888888888';
+    const begin = () => as(PEOPLE.other, () => scalar<{ id: string }>(
+      'select public.app_whatsapp_cloud_signup_begin($1,$2,$3,$4)', [phoneNumberId, WABA, '123456789', false]));
+    const first = await begin();
+    await service(() => scalar('select public.app_whatsapp_cloud_token_store($1,$2)', [first.id, 'first-attempt-token']));
+    await service(() => scalar('select public.app_whatsapp_cloud_pin_store($1,$2)', [first.id, '111111']));
+    // The failure comes after the token was stored, e.g. Meta refusing the number's registration.
+    await service(() => scalar('select public.app_whatsapp_cloud_signup_state($1,$2,$3)', [first.id, 'failed', { reason: 'synthetic failure after storing' }]));
+    const retried = await begin();
+    expect(retried.id).toBe(first.id);
+    await service(() => scalar('select public.app_whatsapp_cloud_token_store($1,$2)', [first.id, 'second-attempt-token']));
+    await service(() => scalar('select public.app_whatsapp_cloud_pin_store($1,$2)', [first.id, '222222']));
+    expect(await service(() => scalar('select public.app_whatsapp_cloud_token_read($1)', [first.id]))).toBe('second-attempt-token');
+    expect(await q('select name, decrypted_secret from vault.decrypted_secrets where name like $1 order by name', [`%${first.id}`])).toEqual([
+      { name: `whatsapp_cloud_pin_${first.id}`, decrypted_secret: '222222' },
+      { name: `whatsapp_cloud_token_${first.id}`, decrypted_secret: 'second-attempt-token' },
+    ]);
+    // As in Supabase Vault, creating the same name again is refused, so only the update path makes the retry work.
+    await expect(q("select vault.create_secret('x', $1, 'duplicate')", [`whatsapp_cloud_token_${first.id}`])).rejects.toThrow(/duplicate key|unique/);
   });
 });

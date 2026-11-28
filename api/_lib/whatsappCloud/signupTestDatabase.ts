@@ -13,15 +13,19 @@ export async function prepareSignupDatabase(db: PGlite, withFixtureLines = true)
     provider text NOT NULL DEFAULT 'haberchat', session_name text, is_operations boolean NOT NULL DEFAULT false,
     CONSTRAINT whatsapp_numbers_provider_check CHECK (provider = ANY (ARRAY['haberchat'::text, 'waha'::text])));
     CREATE SCHEMA IF NOT EXISTS vault;
-    CREATE TABLE vault.test_secrets(name text PRIMARY KEY, secret text NOT NULL, description text);
-    CREATE FUNCTION vault.create_secret(p_secret text, p_name text, p_description text, p_id uuid DEFAULT NULL) RETURNS uuid
-    LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, vault AS $vault$
-    BEGIN
-      INSERT INTO vault.test_secrets(name, secret, description) VALUES(p_name, p_secret, p_description)
-      ON CONFLICT (name) DO UPDATE SET secret = EXCLUDED.secret, description = EXCLUDED.description;
-      RETURN coalesce(p_id, gen_random_uuid());
-    END $vault$;
-    CREATE OR REPLACE VIEW vault.decrypted_secrets AS SELECT name, secret AS decrypted_secret FROM vault.test_secrets;`);
+    -- Like Supabase Vault: one secret per name (its unique index secrets_name_idx), so a second
+    -- create_secret under an existing name fails; update_secret replaces a value by id.
+    CREATE TABLE vault.secrets(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text, secret text NOT NULL, description text);
+    CREATE UNIQUE INDEX secrets_name_idx ON vault.secrets(name) WHERE name IS NOT NULL;
+    CREATE FUNCTION vault.create_secret(new_secret text, new_name text DEFAULT NULL, new_description text DEFAULT '', new_key_id uuid DEFAULT NULL) RETURNS uuid
+    LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, vault AS $vault$
+      INSERT INTO vault.secrets(name, secret, description) VALUES (new_name, new_secret, new_description) RETURNING id
+    $vault$;
+    CREATE FUNCTION vault.update_secret(secret_id uuid, new_secret text DEFAULT NULL, new_name text DEFAULT NULL, new_description text DEFAULT NULL, new_key_id uuid DEFAULT NULL) RETURNS void
+    LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, vault AS $vault$
+      UPDATE vault.secrets SET secret = coalesce(new_secret, secret), name = coalesce(new_name, name), description = coalesce(new_description, description) WHERE id = secret_id
+    $vault$;
+    CREATE OR REPLACE VIEW vault.decrypted_secrets AS SELECT id, name, description, secret AS decrypted_secret FROM vault.secrets;`);
   for (const file of ['20261101120000_whatsapp_lines_from_settings.sql', '20261103210000_whatsapp_official_lines.sql']) {
     await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'));
   }
@@ -37,6 +41,7 @@ export async function prepareSignupDatabase(db: PGlite, withFixtureLines = true)
     '20261112700100_whatsapp_usage.sql',
     '20261112700600_whatsapp_cloud_signup.sql',
     '20261112700700_whatsapp_cloud_bsuid_threads.sql',
+    '20261128150000_whatsapp_cloud_secret_retry.sql',
   ]) {
     await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'));
   }

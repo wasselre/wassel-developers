@@ -11,7 +11,7 @@ describe('official signup blank-database replay', () => {
     try {
       db = await bootAssistantDatabase('./');
       await prepareSignupDatabase(db, false);
-      for (const file of ['20261112700600_whatsapp_cloud_signup.sql', '20261112700700_whatsapp_cloud_bsuid_threads.sql']) {
+      for (const file of ['20261112700600_whatsapp_cloud_signup.sql', '20261112700700_whatsapp_cloud_bsuid_threads.sql', '20261128150000_whatsapp_cloud_secret_retry.sql']) {
         await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'));
       }
       expect((await db.query("select count(*)::int as count from public.app_whatsapp_cloud_lines")).rows[0]).toEqual({ count: 0 });

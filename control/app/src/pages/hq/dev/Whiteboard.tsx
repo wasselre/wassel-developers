@@ -15,7 +15,8 @@ import { createPortal } from 'react-dom';
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   addBoardProcess, addBoardStep, deleteBoardLink, deleteEdge, deleteProcess, deleteStep, linkSource, linkStepScreens, loadBoard, loadScreens,
-  loadSources, placeOnBoard, saveBoardEdge, saveBoardLink, saveBoardText, saveProcess, saveSource, saveTicket, unlinkSource, type SourceKind,
+  loadSources, placeOnBoard, saveBoardEdge, saveBoardLink, saveBoardText, saveProcess, saveSource, saveTicket, setProcessStage, unlinkSource,
+  PROCESS_STAGES, type ProcessStage, type SourceKind,
   type BoardArrow, type BoardPlace, type BoardProcess, type BoardStep, type BoxKind, type DevBoard, type DevScreen, type DevSourceRow,
   type DevWorkspace, type ProcessStatus,
 } from '../../../data/dev';
@@ -24,7 +25,7 @@ import { useHqText } from '../../../hqI18n';
 import { formatNumber } from '../../../i18n';
 import type { Navigate } from '../routes';
 import { Loaded, useLoad } from '../ui';
-import { kindWords, screenLabel, statusWords, ticketWords, useRefusal, useT } from './devUi';
+import { kindWords, screenLabel, stageWords, statusWords, ticketWords, useRefusal, useT } from './devUi';
 
 /** Zoomed out past this, processes show as boxes and their steps are hidden. */
 const MAP_BELOW = 0.5;
@@ -34,7 +35,7 @@ const HEAD = 56;
 const FRAME_DEFAULT = { w: 900, h: 400 };
 
 type Ui = { kind: 'process' | 'step'; id: string };
-type Panel = 'note' | 'rules' | 'sources' | 'screens' | 'ticket' | 'status' | 'delete' | 'link' | 'kind' | null;
+type Panel = 'note' | 'rules' | 'sources' | 'screens' | 'ticket' | 'status' | 'stage' | 'delete' | 'link' | 'kind' | null;
 
 /** Counted words: «مصدر واحد», «مصدران», «3 مصادر»; "1 source", "3 sources". */
 export function counted(n: number, language: 'ar' | 'en', ar: [string, string, string], en: [string, string]) {
@@ -876,6 +877,7 @@ const ProcessNode = memo(function ProcessNode({ data, selected, width, height }:
             {steps ? counted(steps, language, ...WORDS.steps) : T('لا خطوات بعد', 'No steps yet')}
             {status ? ` · ${status}` : ''}{p.confirmed ? T(' · مؤكَّد', ' · confirmed') : ''}
           </span>
+          <span className="rounded-full bg-brand-earth font-bold text-brand-cream" style={{ fontSize: b.map ? `calc(12.5px * ${inv})` : 12.5, padding: b.map ? `0 calc(8px * ${inv})` : '0 8px' }}>{T(...stageWords[p.stage ?? 'mapping'])}</span>
           <Badges note={p.note} rules={p.rules} sources={p.sourceIds.length} tickets={p.tickets.filter((t) => t.status !== 'done').length} scale={b.map ? inv : 1} />
         </div>
         {!b.map && steps === 0 && (
@@ -991,6 +993,7 @@ function Toolbar({ ui, selected, title }: { ui: Ui; selected: boolean; title: st
     buttons.push(['ticket', <Ticket key="i" size={16} />, item.tickets.length ? counted(item.tickets.length, language, ...WORDS.tickets) : T('تذكرة', 'Ticket')]);
     buttons.push(['link', <ArrowLeftRight key="i" size={16} />, T('يؤدي إلى…', 'Leads to…')]);
     if (step) buttons.push(['kind', <Shapes key="i" size={16} />, T('النوع', 'Kind')]);
+    if (isProcess) buttons.push(['stage', <ListOrdered key="i" size={16} />, T('المرحلة', 'Stage')]);
     if (isProcess) buttons.push(['status', <Scaling key="i" size={16} />, T('الحالة', 'Status')]);
   }
   buttons.push(['delete', <Trash2 key="i" size={16} />, T('حذف', 'Delete'), step ? () => b.remove(ui) : undefined]);
@@ -1035,6 +1038,7 @@ function PanelBody({ ui, panel }: { ui: Ui; panel: Panel }) {
       {panel === 'sources' && <SourcesPanel ui={ui} heading={heading(T(`المصادر: ${item.title}`, `Sources: ${item.title}`))} />}
       {panel === 'screens' && ui.kind === 'step' && <ScreensPanel id={ui.id} heading={heading(T(`الشاشات: ${item.title}`, `Screens: ${item.title}`))} />}
       {panel === 'ticket' && <TicketPanel ui={ui} heading={heading(T(`تذكرة تطوير: ${item.title}`, `Development ticket: ${item.title}`))} />}
+      {panel === 'stage' && ui.kind === 'process' && <StagePanel id={ui.id} heading={heading(T(`مرحلة «${item.title}»`, `Stage of “${item.title}”`))} />}
       {panel === 'status' && ui.kind === 'process' && <StatusPanel id={ui.id} heading={heading(T(`حالة «${item.title}»`, `Status of “${item.title}”`))} />}
       {panel === 'link' && <LinkPanel ui={ui} heading={heading(T(`«${item.title}» يؤدي إلى…`, `“${item.title}” leads to…`))} />}
       {panel === 'kind' && ui.kind === 'step' && <KindPanel id={ui.id} heading={heading(T(`نوع «${item.title}»`, `Kind of “${item.title}”`))} />}
@@ -1298,6 +1302,38 @@ function StatusPanel({ id, heading }: { id: string; heading: ReactNode }) {
         </>
       )}
       <button type="button" className={panelMain} disabled={busy} onClick={() => void save()}>{T('حفظ', 'Save')}</button>
+    </>
+  );
+}
+
+/** Which step of the method the work on a process has reached; separate from how usable it is (its status). */
+function StagePanel({ id, heading }: { id: string; heading: ReactNode }) {
+  const T = useT();
+  const b = useBoard();
+  const p = b.board.processes.find((x) => x.id === id)!;
+  const [busy, setBusy] = useState(false);
+  const set = async (stage: ProcessStage) => {
+    setBusy(true);
+    try {
+      const saved = await setProcessStage(b.source, id, stage, p.version);
+      b.apply((bd) => ({ ...bd, processes: bd.processes.map((x) => (x.id === id ? { ...x, stage: saved.stage, stageAt: saved.stageAt, version: saved.version } : x)) }));
+      b.setPanel(null); b.toast(T('حُفظت المرحلة.', 'Stage saved.')); b.changed();
+    } catch (error) { b.fail(error); } finally { setBusy(false); }
+  };
+  return (
+    <>
+      {heading}
+      <p className="text-brand-earth">{T('أين وصل العمل على هذا الإجراء. الحالة (يعمل، مُثبت…) شيء آخر: تقول مدى صلاحيته في وصل.', 'Where the work on this process has got to. The status (Works, Proven…) is separate: it says how well Wassel runs it.')}</p>
+      <ol className="space-y-1">
+        {PROCESS_STAGES.map((stage, i) => (
+          <li key={stage}>
+            <button type="button" aria-pressed={p.stage === stage} disabled={busy} onClick={() => void set(stage)}
+              className="flex min-h-10 w-full items-center gap-3 rounded-lg px-3 text-start font-bold text-brand-shade hover:bg-brand-cream aria-pressed:bg-brand-sand/60 focus-visible:outline-2 focus-visible:outline-brand-earth">
+              <span className="grid h-6 w-6 place-items-center rounded-full border border-brand-earth/40 text-xs">{i + 1}</span>{T(...stageWords[stage])}
+            </button>
+          </li>
+        ))}
+      </ol>
     </>
   );
 }

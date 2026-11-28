@@ -7,7 +7,7 @@ import {
 } from '../supabase/functions/hq-dev/core.mjs';
 
 // Every development-space migration: the operations the database offers.
-const migration = ['20261127120000_hq_dev_space.sql', '20261128120000_hq_dev_whiteboard.sql']
+const migration = ['20261127120000_hq_dev_space.sql', '20261128120000_hq_dev_whiteboard.sql', '20261128170000_hq_dev_stage.sql']
   .map((file) => readFileSync(new URL(`../supabase/migrations/${file}`, import.meta.url), 'utf8')).join('\n');
 
 function fakeDeps() {

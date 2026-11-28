@@ -2,12 +2,13 @@
 import type { ReactNode } from 'react';
 import type { WebsiteRequestFilter } from '../../data/hq';
 
-export type DevTab = 'board' | 'sources' | 'screens' | 'tickets' | 'connect';
-export const DEV_TABS: DevTab[] = ['board', 'sources', 'screens', 'tickets', 'connect'];
+export type DevTab = 'board' | 'list' | 'sources' | 'screens' | 'tickets' | 'connect';
+export const DEV_TABS: DevTab[] = ['board', 'list', 'sources', 'screens', 'tickets', 'connect'];
 
 export type HqRoute =
   | { name: 'dev'; ws?: string; tab?: DevTab }
   | { name: 'devProcess'; id: string }
+  | { name: 'devOverview' }
   | { name: 'devSource'; id: string }
   | { name: 'devTicket'; id: string; ws?: string; targets?: string }
   | { name: 'jobs' }
@@ -35,6 +36,7 @@ export function parseRoute(hash: string): HqRoute {
     const ws = parts[1] && /^[a-z][a-z0-9_]{0,39}$/.test(parts[1]) ? parts[1] : undefined;
     return { name: 'dev', ws, tab };
   }
+  if (parts[0] === 'dev-overview') return { name: 'devOverview' };
   if (parts[0] === 'dev-process' && parts[1]) return { name: 'devProcess', id: parts[1] };
   if (parts[0] === 'dev-source' && parts[1]) return { name: 'devSource', id: parts[1] };
   if (parts[0] === 'dev-ticket' && parts[1]) {
@@ -65,6 +67,7 @@ export function parseRoute(hash: string): HqRoute {
 
 export function routeHref(route: HqRoute): string {
   if (route.name === 'dev') return `#/dev${route.ws ? `/${route.ws}${route.tab && route.tab !== 'board' ? `/${route.tab}` : ''}` : ''}`;
+  if (route.name === 'devOverview') return '#/dev-overview';
   if (route.name === 'devProcess') return `#/dev-process/${encodeURIComponent(route.id)}`;
   if (route.name === 'devSource') return `#/dev-source/${encodeURIComponent(route.id)}`;
   if (route.name === 'devTicket') {

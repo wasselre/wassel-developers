@@ -105,12 +105,26 @@ export type BoardTicket = { id: string; number: number; title: string; status: T
 export type BoardProcess = {
   id: string; title: string; note: string; rules: string; status: ProcessStatus | null; confirmed: boolean; confirmedNote: string; confirmedSource: string | null;
   x: number | null; y: number | null; w: number | null; h: number | null; version: number; sourceIds: string[]; tickets: BoardTicket[];
+  stage: ProcessStage; stageAt: string | null;
 };
 export type BoardStep = {
   id: string; processId: string; kind: BoxKind; title: string; note: string; rules: string; x: number | null; y: number | null;
   version: number; sourceIds: string[]; screenKeys: string[]; tickets: BoardTicket[];
 };
 export type BoardArrow = { id: string; from: string; to: string; label: string; dashed: boolean };
+export type ProcessStage = 'mapping' | 'app_mapping' | 'understanding' | 'designing' | 'building' | 'testing' | 'ready';
+export const PROCESS_STAGES: ProcessStage[] = ['mapping', 'app_mapping', 'understanding', 'designing', 'building', 'testing', 'ready'];
+export type BoardListRow = {
+  id: string; title: string; stage: ProcessStage; stageAt: string | null; status: ProcessStatus | null; confirmed: boolean; updatedAt: string; version: number;
+  steps: number; stepsWithScreens: number; sources: number; openTickets: number;
+};
+export type WorkspaceProgress = {
+  key: string; nameEn: string; nameAr: string; processes: number; confirmed: number;
+  stages: Record<ProcessStage, number>; status: { unrated: number; not_usable: number; works: number; proven: number };
+};
+export const setProcessStage = (s: HqSource, id: string, stage: ProcessStage, version?: number) => dev<BoardProcess>(s, 'board.stage', { id, stage, ...(version !== undefined ? { version } : {}) });
+export const loadBoardList = (s: HqSource, workspace: string) => dev<BoardListRow[]>(s, 'board.list', { workspace });
+export const loadOverview = (s: HqSource) => dev<WorkspaceProgress[]>(s, 'board.overview', {});
 export type DevBoard = { workspace: string; processes: BoardProcess[]; steps: BoardStep[]; edges: BoardArrow[]; links: BoardArrow[] };
 export type BoardPlace = { kind: 'process'; id: string; x: number; y: number; w?: number; h?: number } | { kind: 'step'; id: string; x: number; y: number; processId?: string };
 export const loadBoard = (s: HqSource, workspace: string) => dev<DevBoard>(s, 'board.get', { workspace });

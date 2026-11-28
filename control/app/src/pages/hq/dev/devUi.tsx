@@ -1,7 +1,7 @@
 // Shared pieces of the development space: wording in both languages, status chips, file links and pickers.
 import { CheckCircle2, CircleDashed, FileUp, ImageOff } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { fileLinks, type DevScreen, type ProcessStatus, type SourceKind, type TicketStatus } from '../../../data/dev';
+import { fileLinks, type DevScreen, type ProcessStage, type ProcessStatus, type SourceKind, type TicketStatus } from '../../../data/dev';
 import type { HqSource } from '../../../data/hq';
 import { useHqText } from '../../../hqI18n';
 import { Busy, Chip, card, outlineButton, quietButton as quietButtonClass, refusalMessage } from '../ui';
@@ -21,6 +21,17 @@ export const statusWords: Record<ProcessStatus | 'unrated', [string, string]> = 
   not_usable: ['غير صالح للاستخدام', 'Not usable'],
   works: ['يعمل', 'Works'],
   proven: ['مُثبت', 'Proven'],
+};
+
+/** Where the work on a process stands (the method's steps), separate from how usable it is. */
+export const stageWords: Record<ProcessStage, [string, string]> = {
+  mapping: ['رسم الإجراء', 'Mapping the business'],
+  app_mapping: ['مطابقة التطبيق', 'Mapping the app'],
+  understanding: ['فهم الوضع الحالي', 'Understanding today'],
+  designing: ['تصميم المطلوب', 'Designing the target'],
+  building: ['قيد التطوير', 'Building'],
+  testing: ['قيد الاختبار', 'Testing'],
+  ready: ['جاهز', 'Ready'],
 };
 
 export const statusMeaning: Record<ProcessStatus, [string, string]> = {

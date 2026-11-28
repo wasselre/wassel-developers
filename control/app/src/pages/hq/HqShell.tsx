@@ -34,7 +34,7 @@ const menu: { name: 'clients' | 'tickets' | 'requests' | 'jobs' | 'dev' | 'price
 ];
 
 function section(route: HqRoute): (typeof menu)[number]['name'] | 'account' {
-  if (route.name === 'devProcess' || route.name === 'devSource' || route.name === 'devTicket') return 'dev';
+  if (route.name === 'devProcess' || route.name === 'devOverview' || route.name === 'devSource' || route.name === 'devTicket') return 'dev';
   if (route.name === 'job' || route.name === 'applications') return 'jobs';
   if (route.name === 'client') return 'clients';
   if (route.name === 'ticket') return 'tickets';
@@ -158,7 +158,7 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
           />
         )}
         {(route.name === 'jobs' || route.name === 'job' || route.name === 'applications') && <JobsPage key={JSON.stringify(route)} source={hqSource} route={route} navigate={navigate} />}
-        {(route.name === 'dev' || route.name === 'devProcess' || route.name === 'devSource' || route.name === 'devTicket') && <DevSpace source={hqSource} route={route} navigate={navigate} />}
+        {(route.name === 'dev' || route.name === 'devProcess' || route.name === 'devOverview' || route.name === 'devSource' || route.name === 'devTicket') && <DevSpace source={hqSource} route={route} navigate={navigate} />}
         {route.name === 'prices' && <PricesPage source={hqSource} />}
         {route.name === 'audit' && <AuditPage source={hqSource} navigate={navigate} />}
         {route.name === 'fleet' && <FleetPage source={fleetSource} fakeMode={fakeMode} embedded />}

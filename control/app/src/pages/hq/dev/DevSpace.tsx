@@ -8,6 +8,8 @@ import { useCan } from '../access';
 import { HqLink, type DevTab, type HqRoute, type Navigate } from '../routes';
 import { Denied, Loaded, PageTitle, quietButton, useLoad } from '../ui';
 import Connect from './Connect';
+import Overview from './Overview';
+import ProcessList from './ProcessList';
 import Screens from './Screens';
 import SourcePage from './SourcePage';
 import Sources from './Sources';
@@ -18,6 +20,7 @@ import { StatusChip, formatDate, kindWords, useT } from './devUi';
 
 const TABS: { tab: DevTab; ar: string; en: string }[] = [
   { tab: 'board', ar: 'الإجراءات', en: 'Processes' },
+  { tab: 'list', ar: 'قائمة الإجراءات', en: 'Process list' },
   { tab: 'sources', ar: 'المصادر', en: 'Sources' },
   { tab: 'screens', ar: 'الشاشات', en: 'Screens' },
   { tab: 'tickets', ar: 'تذاكر التطوير', en: 'Development tickets' },
@@ -30,6 +33,7 @@ export default function DevSpace({ source, route, navigate }: { source: HqSource
   if (route.name === 'devProcess') return <ProcessOnBoard key={route.id} source={source} id={route.id} navigate={navigate} />;
   if (route.name === 'devSource') return <SourcePage key={route.id} source={source} id={route.id} navigate={navigate} />;
   if (route.name === 'devTicket') return <TicketPage key={`${route.id}:${route.targets ?? ''}`} source={source} id={route.id} ws={route.ws} targets={route.targets} navigate={navigate} />;
+  if (route.name === 'devOverview') return <Home source={source} tab="board" navigate={navigate} overview />;
   if (route.name !== 'dev') return null;
   return <Home source={source} ws={route.ws} tab={route.tab ?? 'board'} navigate={navigate} />;
 }
@@ -40,7 +44,7 @@ function ProcessOnBoard({ source, id, navigate }: { source: HqSource; id: string
   return <Loaded state={state} onRetry={reload}>{(process) => <Home source={source} ws={process.workspace} tab="board" navigate={navigate} focus={process.id} />}</Loaded>;
 }
 
-function Home({ source, ws, tab, navigate, focus }: { source: HqSource; ws?: string; tab: DevTab; navigate: Navigate; focus?: string }) {
+function Home({ source, ws, tab, navigate, focus, overview }: { source: HqSource; ws?: string; tab: DevTab; navigate: Navigate; focus?: string; overview?: boolean }) {
   const T = useT();
   const { language } = useHqText();
   const [state, reload, , refresh] = useLoad(() => loadWorkspaces(source), [source]);
@@ -48,11 +52,17 @@ function Home({ source, ws, tab, navigate, focus }: { source: HqSource; ws?: str
     <>
       <PageTitle
         title={T('مساحة التطوير', 'Development space')}
-        hint={tab === 'board' ? undefined : T('لكل مساحة عمل: المصادر، وخريطة إجراءات العمل وخطواتها، وشاشات التطبيق التي تخدم كل خطوة، وتذاكر التطوير.', 'For each workspace: the sources, the map of business processes and their steps, the app screens each step uses, and the development tickets.')}
+        hint={tab === 'board' && !overview ? undefined : T('لكل مساحة عمل: المصادر، وخريطة إجراءات العمل وخطواتها، وشاشات التطبيق التي تخدم كل خطوة، وتذاكر التطوير.', 'For each workspace: the sources, the map of business processes and their steps, the app screens each step uses, and the development tickets.')}
         actions={<button type="button" className={quietButton} onClick={reload}>{T('تحديث', 'Refresh')}</button>}
       />
       <Loaded state={state} onRetry={reload}>{(spaces) => {
         const current = spaces.find((space) => space.key === ws) ?? spaces[0]!;
+        if (overview) return (
+          <div className="mt-6 space-y-5">
+            <WorkspacePicker spaces={spaces} tab="list" navigate={navigate} />
+            <Overview source={source} navigate={navigate} />
+          </div>
+        );
         return (
           <div className={tab === 'board' ? 'mt-3 space-y-3' : 'mt-6 space-y-5'}>
             <WorkspacePicker spaces={spaces} current={current} tab={tab} navigate={navigate} compact={tab === 'board'} />
@@ -86,6 +96,7 @@ function Home({ source, ws, tab, navigate, focus }: { source: HqSource; ws?: str
               </ul>
             </nav>
             {tab === 'board' && <Whiteboard key={current.key} source={source} workspace={current} navigate={navigate} focus={focus} onChanged={refresh} />}
+            {tab === 'list' && <ProcessList key={current.key} source={source} workspace={current} navigate={navigate} />}
             {tab === 'sources' && <Sources key={current.key} source={source} workspace={current} navigate={navigate} />}
             {tab === 'screens' && <Screens key={current.key} source={source} workspace={current} navigate={navigate} />}
             {tab === 'tickets' && <Tickets key={current.key} source={source} workspace={current} navigate={navigate} />}
@@ -97,15 +108,23 @@ function Home({ source, ws, tab, navigate, focus }: { source: HqSource; ws?: str
   );
 }
 
-function WorkspacePicker({ spaces, current, tab, navigate, compact }: { spaces: DevWorkspace[]; current: DevWorkspace; tab: DevTab; navigate: Navigate; compact?: boolean }) {
+function WorkspacePicker({ spaces, current, tab, navigate, compact }: { spaces: DevWorkspace[]; current?: DevWorkspace; tab: DevTab; navigate: Navigate; compact?: boolean }) {
   const T = useT();
   const { language } = useHqText();
   return (
     <div>
       <p id="dev-workspace-label" className={compact ? 'sr-only' : 'mb-2 text-sm font-bold text-brand-earth'}>{T('مساحة العمل', 'Workspace')}</p>
       <div role="group" aria-labelledby="dev-workspace-label" className={compact ? 'flex gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible' : 'flex flex-wrap gap-2'}>
+        {/* Every workspace in numbers: processes per stage and per status. */}
+        <HqLink
+          to={{ name: 'devOverview' }}
+          navigate={navigate}
+          className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border px-4 py-2 text-base font-bold focus-visible:outline-2 focus-visible:outline-brand-earth sm:min-h-10 ${!current ? 'border-2 border-brand-copper bg-brand-sand text-brand-earth' : 'border-brand-earth/30 bg-white text-brand-earth'}`}
+        >
+          <span aria-current={!current ? 'true' : undefined}>{T('كل المساحات', 'All workspaces')}</span>
+        </HqLink>
         {spaces.map((space) => {
-          const chosen = space.key === current.key;
+          const chosen = space.key === current?.key;
           return (
             <HqLink
               key={space.key}

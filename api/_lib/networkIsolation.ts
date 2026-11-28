@@ -22,7 +22,7 @@ import { permitsConnectAccountDiscovery, permitsConnectTokenExchange } from '../
 import { permitsMarketingLandingPage } from '../../src/lib/marketingCompliance/capability.js';
 import { guardMetaAdAccountEgress } from './meta/egress.js';
 import { permitsMetaOrganic, permitsMetaPostResults } from './social/adapters/meta.js';
-import { permitsMetaDiscovery } from './connect/discovery/meta.js';
+import { permitsMetaDiscoveryEgress } from './connect/discovery/meta.js';
 import { permitsMetaIdentity } from './platformData/metaIdentity.js';
 import { permitsMetaBillingRead } from '../../src/lib/isolation/metaBilling.js';
 import { permitsAdPlatform } from '../../src/lib/isolation/adPlatforms.js';
@@ -76,7 +76,7 @@ async function permitsReviewedNetwork(url: URL, method: string): Promise<boolean
     || permitsMetaIdentity(url, method)
     || permitsMetaBillingRead(url, method)
     || permitsConnectTokenExchange(url, method) || permitsConnectAccountDiscovery(url, method) || permitsGoogleTokenRevoke(url, method)
-    || permitsMarketingLandingPage(url, method) || permitsMetaDiscovery(url, method)
+    || permitsMarketingLandingPage(url, method) || permitsMetaDiscoveryEgress(url, method)
     || permitsGoogleAdsWasselBilling(url, method) || permitsLinkedinAdsWasselPays(url, method)) return true;
   return (await permitsMaqsam(url, method)) || (await permitsTelephony(url, method)) || (await permitsAnyWhatsAppLine(url, method))
     || (await permitsMetaOrganic(url, method)) || (await permitsMetaPostResults(url, method)) || (await permitsAdPlatform(url, method));

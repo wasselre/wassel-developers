@@ -78,6 +78,24 @@ function exactQuery(url: URL, required: Record<string, string>, optional: Record
   return Object.entries(optional).every(([key, pattern]) => !url.searchParams.has(key) || pattern.test(url.searchParams.get(key)!));
 }
 
+/**
+ * Portfolio and ad-account reads that discovery's own permit approved for one login, while each is in flight.
+ * The deployment's global fetch guard (networkIsolation.ts) knows no portfolios; through permitsMetaDiscoveryEgress
+ * it admits only these exact addresses, so a portfolio Meta did not name for the login stays refused there too
+ * (release F2). Every other caller without portfolios is still refused.
+ */
+const approvedPortfolioReads = new Map<string, number>();
+const IN_FLIGHT: MetaDiscoveryContext = Object.freeze({});
+
+function holdApprovedRead(href: string): () => void {
+  approvedPortfolioReads.set(href, (approvedPortfolioReads.get(href) ?? 0) + 1);
+  return () => {
+    const left = (approvedPortfolioReads.get(href) ?? 1) - 1;
+    if (left > 0) approvedPortfolioReads.set(href, left);
+    else approvedPortfolioReads.delete(href);
+  };
+}
+
 export function permitsMetaDiscovery(
   url: URL,
   method: string,
@@ -99,13 +117,21 @@ export function permitsMetaDiscovery(
     return exactQuery(url, { fields: 'id,name', limit: String(META_AD_ACCOUNT_PAGE_LIMIT) }, { after: CURSOR });
   }
   // Only the portfolios Meta named for this login: the client_business_id, or one listed by /me/businesses.
-  const expected = (id: string | undefined) => Boolean(id && context.businessIds?.includes(id));
+  // The global guard (IN_FLIGHT) has none: it admits only a read discovery approved for its login and is sending now.
+  const expected = (id: string | undefined) => Boolean(id && (context === IN_FLIGHT
+    ? approvedPortfolioReads.has(url.href)
+    : context.businessIds?.includes(id)));
   if (node) return expected(url.pathname.split('/')[2]) && exactQuery(url, { fields: 'id,name' });
   const edge = url.pathname.match(new RegExp(`^/${versionPattern}/(\\d+)/(?:owned_ad_accounts|client_ad_accounts)$`));
   if (edge) {
     return expected(edge[1]) && exactQuery(url, { fields: META_AD_ACCOUNT_FIELDS, limit: String(META_AD_ACCOUNT_PAGE_LIMIT) }, { after: CURSOR });
   }
   return false;
+}
+
+/** The deployment's global fetch guard: the same forms, with portfolio reads only while discovery sends them. */
+export function permitsMetaDiscoveryEgress(url: URL, method: string): boolean {
+  return permitsMetaDiscovery(url, method, process.env, socialConnectCapability, IN_FLIGHT);
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -133,6 +159,9 @@ async function graphGet(
     scope,
   ));
   if (!permit(url, 'GET', context)) throw new MetaDiscoveryError('Meta account discovery is not enabled.');
+  // The global fetch guard sees only the address: tell it this exact portfolio read was approved for this login.
+  // Only for the real permit and the real fetch (tests that pass their own never reach the guard).
+  const release = context.businessIds?.length && !options.permit && !options.fetch ? holdApprovedRead(url.href) : () => undefined;
   let response: Response;
   try {
     response = await (options.fetch ?? fetch)(url, {
@@ -143,6 +172,8 @@ async function graphGet(
     });
   } catch {
     throw new MetaDiscoveryError('Meta account discovery could not be confirmed. Reconnect and try again.');
+  } finally {
+    release();
   }
   const body = await response.json().catch(() => null) as unknown;
   if (!response.ok || body === null) {

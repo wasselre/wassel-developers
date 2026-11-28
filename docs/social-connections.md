@@ -139,6 +139,14 @@ campaign routes use `loadMetaConfig()` exactly as before.
   `id,account_id,name,account_status,currency,funding_source`; `limit=100`, cursor `after`, at most 5 pages per list.
   `permitsMetaDiscovery` allows exactly these GET forms, only with the switch on, and the node and edge reads only for
   portfolio ids Meta named at this login. Missing `business_management` or `ads_management` is a failed read.
+- **The global fetch guard (fixed 28 Nov):** every read also passes the deployment's global guard
+  (`api/_lib/networkIsolation.ts`), which knows only the address (`permitsMetaDiscoveryEgress`). It admits a portfolio
+  or ad-account read only while discovery, after its own per-login check, is sending that exact address; any caller in
+  that deployment sending the same address in that moment passes too, and nothing else does. A portfolio Meta did not
+  name stays refused at both layers, and a call to `permitsMetaDiscovery` without portfolios is still refused. Before the fix the guard refused them all, and every Connect saved "Ad accounts could
+  not be read" (`api/_lib/__tests__/metaDiscoveryEgress.test.ts`). A login saved then is keyed by the signed user id;
+  the next Connect whose ad accounts are read saves the portfolio's row, and `app_meta_login_supersede` disconnects the
+  old one.
 - **What is stored:** the business row is keyed to the client portfolio id when Meta gives one (else the signed user
   id); a client login never takes over a Wassel-managed business or ad account (`managed_row_protected`, redirect
   `managed_business`). A successful read replaces `app_meta_ad_account_choices`; the chosen account follows the new

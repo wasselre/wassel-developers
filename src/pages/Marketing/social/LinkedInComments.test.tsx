@@ -73,13 +73,13 @@ const api: SocialResultsApi = {
     reach: null, shares: null, clicks: null, source: null, read_state: null, read_error: null, read_at: null, meta_in_house: false,
   }] }),
   refresh: async () => ({ checked: 0, updated: 0 }),
-  capability: async () => ({ enabled: true }),
+  capability: async () => ({ enabled: true, facebook: true }),
   refreshMeta: async () => ({ outcome: 'ok', checked: 0, updated: 0, noData: 0, errors: 0, stopped: false }),
 };
 
-async function renderResults() {
+async function renderResults(results: SocialResultsApi = api) {
   let tree: ReactTestRenderer;
-  await act(async () => { tree = create(<MemoryRouter><SocialResults api={api} /></MemoryRouter>, { createNodeMock: nodeMock }); });
+  await act(async () => { tree = create(<MemoryRouter><SocialResults api={results} /></MemoryRouter>, { createNodeMock: nodeMock }); });
   renderers.push(tree!);
   return tree!;
 }
@@ -271,5 +271,13 @@ describe('Social results LinkedIn comments gate', () => {
     expect(tree.root.findByProps({ className: 'linkedin-comments-cell' }).props.colSpan).toBe(11);
     expect(button.props['aria-expanded']).toBe(true);
     expect(JSON.stringify(tree.toJSON())).toContain('No comments on this post yet.');
+  });
+
+  it('spans the comments panel over the table without the Clicks column while Facebook post results are off', async () => {
+    language(false, true);
+    const tree = await renderResults({ ...api, capability: async () => ({ enabled: true, facebook: false }) });
+    expect(tree.root.findAll(node => node.type === 'th')).toHaveLength(10);
+    await act(async () => { retryButtons(tree, 'Show comments')[0]!.props.onClick(); });
+    expect(tree.root.findByProps({ className: 'linkedin-comments-cell' }).props.colSpan).toBe(10);
   });
 });

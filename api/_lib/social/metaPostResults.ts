@@ -47,6 +47,7 @@ export interface MetaRefreshSummary {
 export interface MetaResultsOptions {
   env?: Record<string, string | undefined>;
   configEnabled?: boolean;
+  facebookConfigEnabled?: boolean;
   now?: () => number;
   fetch?: typeof fetch;
   resolveAccount?: (candidate: MetaResultCandidate) => Promise<MetaOrganicAccount>;
@@ -54,6 +55,7 @@ export interface MetaResultsOptions {
 export interface MetaResultPermitOptions {
   env?: Record<string, string | undefined>;
   configEnabled?: boolean;
+  facebookConfigEnabled?: boolean;
   db?: SupabaseClient;
   now?: () => number;
   findCandidate?: (objectId: string) => Promise<MetaResultCandidate | null>;
@@ -72,6 +74,20 @@ function text(value: unknown): string | null {
 
 export function metaPostResultsEnabled(env: Record<string, string | undefined> = process.env, configEnabled = socialAdapters.metaPostResultsEnabled): boolean {
   return configEnabled === true && env.APP_META_POST_RESULTS_ENABLED === 'true';
+}
+
+/**
+ * Facebook Page post results have their own two gates on top of the Meta results gates, because they need
+ * `read_insights`, which the Facebook Login for Business configuration does not carry until this is offered.
+ * While it is off, Instagram results run alone and `read_insights` is neither read nor required.
+ */
+export function metaFacebookPostResultsEnabled(
+  env: Record<string, string | undefined> = process.env,
+  configEnabled = socialAdapters.metaPostResultsEnabled,
+  facebookConfigEnabled = socialAdapters.metaFacebookPostResultsEnabled,
+): boolean {
+  return metaPostResultsEnabled(env, configEnabled)
+    && facebookConfigEnabled === true && env.APP_META_FACEBOOK_POST_RESULTS_ENABLED === 'true';
 }
 
 export function metaResultMetrics(platform: MetaPlatform, placement: string): readonly string[] | null {
@@ -130,6 +146,14 @@ async function defaultPermitConnection(db: SupabaseClient, candidate: MetaResult
   return account.connectionId === candidate.connectionId && account.externalId === candidate.externalId;
 }
 
+function facebookResultsOn(options: { env?: Record<string, string | undefined>; configEnabled?: boolean; facebookConfigEnabled?: boolean }): boolean {
+  return metaFacebookPostResultsEnabled(
+    options.env ?? process.env,
+    options.configEnabled ?? socialAdapters.metaPostResultsEnabled,
+    options.facebookConfigEnabled ?? socialAdapters.metaFacebookPostResultsEnabled,
+  );
+}
+
 function exactQuery(url: URL, metrics: readonly string[]): boolean {
   const keys = [...new Set(url.searchParams.keys())];
   return keys.length === 2 && keys.every(key => key === 'metric' || key === 'period')
@@ -149,6 +173,7 @@ export async function permitsMetaPostResults(url: URL, method: string, options: 
     const db = () => options.db ?? getServiceSupabase();
     const candidate = await (options.findCandidate ?? (id => findCandidate(db(), id)))(objectId);
     if (!candidate || candidate.providerId !== objectId
+      || (candidate.platform === 'facebook' && !facebookResultsOn(options))
       || (options.now?.() ?? Date.now()) - Date.parse(candidate.publishedAt) > META_RESULT_WINDOW_MS
       || Date.parse(candidate.publishedAt) > (options.now?.() ?? Date.now())) return false;
     if (!exactQuery(url, metaResultMetrics(candidate.platform, candidate.placement)!)) return false;
@@ -240,7 +265,10 @@ export async function refreshMetaPostResults(db: SupabaseClient, options: MetaRe
   const summary: MetaRefreshSummary = { outcome: 'ok', checked: 0, updated: 0, noData: 0, errors: 0, stopped: false };
   const rows = await db.rpc('app_meta_result_candidates', { p_limit: META_RESULT_LIMIT });
   if (rows.error) throw new Error('The Meta publications could not be read.');
-  const candidates = ((rows.data ?? []) as unknown[]).map(parseMetaResultCandidate).filter((row): row is MetaResultCandidate => row !== null);
+  // Facebook Page posts are skipped while their own switch is off: reading them needs `read_insights`.
+  const facebook = facebookResultsOn(options);
+  const candidates = ((rows.data ?? []) as unknown[]).map(parseMetaResultCandidate)
+    .filter((row): row is MetaResultCandidate => row !== null && (facebook || row.platform !== 'facebook'));
   const now = options.now ?? Date.now;
   const fetcher = options.fetch ?? fetch;
   const resolve = options.resolveAccount ?? (async (candidate: MetaResultCandidate) => registryAccount(candidate.platform, {

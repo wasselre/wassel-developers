@@ -37,7 +37,7 @@ function fixture(patch: Partial<ResultPost> = {}): SocialResultsApi {
   return {
     load: vi.fn(async () => ({ posts: [post(patch)] })),
     refresh: vi.fn(async () => ({ checked: 18, updated: 4 })),
-    capability: vi.fn(async () => ({ enabled: true })),
+    capability: vi.fn(async () => ({ enabled: true, facebook: true })),
     refreshMeta: vi.fn(async () => summary),
   };
 }
@@ -258,6 +258,44 @@ describe('Social › Meta post results', () => {
     const arabic = await render(true, fixture({ platform: 'facebook', engagement: null }));
     expect(arabic.root.find(n => n.type === 'th' && textContent(n) === 'الإعجابات والتفاعلات')).toBeDefined();
     expect(arabic.root.findAll(n => n.type === 'td' && n.props['data-label'] === 'الإعجابات والتفاعلات')).toHaveLength(1);
+  });
+
+  it.each([{ enabled: true, facebook: false }, { enabled: true }])('promises no Facebook numbers while Facebook post results are off (%o)', async capability => {
+    const facebookRead = post({
+      publication_id: '00000000-0000-4000-8000-000000000034', platform: 'facebook', placement: 'facebook_feed',
+      views: null, engagement: null, likes: null, comments: null, saves: null, reach: null, shares: null, clicks: null,
+      measured_at: null, source: null, read_state: 'ok', read_at: measuredAt,
+    });
+    const api = fixture();
+    api.capability = vi.fn(async () => capability);
+    api.load = vi.fn(async () => ({ posts: [
+      post({
+        publication_id: '00000000-0000-4000-8000-000000000031', platform: 'facebook', placement: 'facebook_feed',
+        views: null, engagement: null, likes: null, comments: null, saves: null, reach: null, shares: null, clicks: null,
+        measured_at: null, source: null, read_state: 'no_data', read_at: measuredAt,
+      }),
+      post({ publication_id: '00000000-0000-4000-8000-000000000032', platform: 'facebook', measured_at: null, read_state: 'error', read_error: { kind: 'permission', code: '10', message: 'hidden' } }),
+      post({ publication_id: '00000000-0000-4000-8000-000000000033', platform: 'instagram', measured_at: null, read_state: 'no_data', read_at: measuredAt, views: null }),
+      facebookRead,
+    ] }));
+    const tree = await render(false, api);
+    for (const absent of ['Clicks', 'Likes / reactions', 'Meta provides no single engagement number', 'insights permission']) {
+      expect(text(tree)).not.toContain(absent);
+    }
+    // Instagram keeps its own Meta columns and its no-data note; only the Instagram row carries it.
+    for (const label of ['Comments', 'Saves', 'Reach', 'Shares']) expect(tree.root.findAll(n => n.type === 'th' && textContent(n) === label)).toHaveLength(1);
+    expect(tree.root.findAll(n => n.type === 'div' && textContent(n) === 'No numbers yet; Meta can take up to 48 hours.')).toHaveLength(1);
+    expect(tree.root.findAll(n => n.type === 'td' && n.props['data-label'] === 'Clicks')).toHaveLength(0);
+    expect(tree.root.findAll(n => n.type === 'td' && n.props['data-label'] === 'Likes')).toHaveLength(4);
+    // "Last Meta read" stays on the Instagram row only, never on a Facebook row.
+    expect(tree.root.findAll(n => n.type === 'div' && textContent(n).startsWith('Last Meta read'))).toHaveLength(1);
+
+    const arabic = await render(true, api);
+    for (const absent of ['النقرات', 'الإعجابات والتفاعلات', 'ميتا لا توفر رقماً واحداً للتفاعل', 'صلاحية الإحصاءات']) {
+      expect(text(arabic)).not.toContain(absent);
+    }
+    expect(arabic.root.findAll(n => n.type === 'div' && textContent(n) === 'لا أرقام بعد؛ قد تتأخر ميتا حتى 48 ساعة')).toHaveLength(1);
+    expect(arabic.root.findAll(n => n.type === 'div' && textContent(n).startsWith('آخر قراءة من ميتا'))).toHaveLength(1);
   });
 
   it('keeps an Instagram row labelled Likes beside a Facebook reactions header', async () => {

@@ -132,7 +132,7 @@ Switch: `config/social-connect.json` `metaAdAccountPickerEnabled` (shipped `true
 `platforms.meta.enabled` and `APP_CONNECT_ENABLED=true`. With the switch off nothing below runs or is served, and
 campaign routes use `loadMetaConfig()` exactly as before.
 
-- **Scopes:** `META_REQUIRED_SCOPES` no longer contains `leads_retrieval`; it returns with instant-form leads (B11).
+- **Scopes:** `META_REQUIRED_SCOPES` no longer contains `leads_retrieval`; it returns with instant-form leads (B11). It holds the ten permissions of the login configuration; `read_insights` is added (`metaRequiredScopes`) only while Facebook post results are offered (`metaFacebookPostResultsEnabled`).
 - **At the Meta callback:** `discoverMetaAdAccounts` asks `GET /me?fields=client_business_id`. With a portfolio id
   (business integration system user token) it reads that portfolio's name and its `owned_ad_accounts` and
   `client_ad_accounts`; without one it lists `/me/businesses` (at most 25) and reads each. Fields:

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
   enabled: false,
+  facebook: false,
   allowed: true,
   needs: [] as [string, string][][],
   refresh: vi.fn(),
@@ -19,6 +20,7 @@ vi.mock('@supabase/supabase-js', async importOriginal => ({
 }));
 vi.mock('../social/metaPostResults.js', () => ({
   metaPostResultsEnabled: () => m.enabled,
+  metaFacebookPostResultsEnabled: () => m.facebook,
   refreshMetaPostResults: m.refresh,
 }));
 
@@ -33,6 +35,7 @@ function request(action: string) {
 
 beforeEach(() => {
   m.enabled = false;
+  m.facebook = false;
   m.allowed = true;
   m.needs = [];
   m.refresh.mockReset().mockResolvedValue({ outcome: 'ok', checked: 0, updated: 0, noData: 0, errors: 0, stopped: false });
@@ -78,9 +81,19 @@ describe('Meta results endpoint', () => {
   it('lets results viewers check capability without requiring refresh access', async () => {
     const response = await instagramHttp(request('meta_results_status'));
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ enabled: false });
+    expect(await response.json()).toEqual({ enabled: false, facebook: false });
     expect(m.needs.at(-1)).toEqual([['marketing', 'performance.view']]);
     expect(m.refresh).not.toHaveBeenCalled();
     expect(m.service).not.toHaveBeenCalled();
+  });
+
+  it('tells the Results page separately whether Facebook Page-post numbers are offered', async () => {
+    m.enabled = true;
+    for (const facebook of [false, true]) {
+      m.facebook = facebook;
+      const response = await instagramHttp(request('meta_results_status'));
+      expect(await response.json()).toEqual({ enabled: true, facebook });
+    }
+    expect(m.refresh).not.toHaveBeenCalled();
   });
 });

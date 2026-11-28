@@ -4,8 +4,11 @@ import { createConnectState } from './state';
 import { __setModuleReaderForTests } from '../modules.js';
 import type { ModuleRow } from '../../../src/lib/modules/state.js';
 import { HEALTH_DETAIL_AD_ACCOUNTS_UNREADABLE } from '../../../src/lib/socialConnections/healthDetails.js';
+import { socialAdapters } from '../../../config/runtimeBindings.js';
 
 let originalCapability: typeof socialConnectCapability;
+// The shipped adapter switches; tests that flip them are put back after each test.
+const shippedAdapters = { ...socialAdapters };
 beforeAll(() => {
   originalCapability = structuredClone(socialConnectCapability);
 });
@@ -53,6 +56,7 @@ describe('GET /api/connect/callback', () => {
     __setModuleReaderForTests(null);
     vi.unstubAllEnvs();
     Object.assign(socialConnectCapability, structuredClone(originalCapability));
+    Object.assign(socialAdapters, shippedAdapters);
   });
 
   it('hands TikTok advertiser authorization (platform=tiktok_ads) to its own handler, which stores nothing while off (B14)', async () => {
@@ -172,7 +176,7 @@ describe('GET /api/connect/callback', () => {
     expect(mocks.discover).toHaveBeenCalledWith('meta', 'access-token', expect.objectContaining({ grantedScopes: ['pages_show_list', 'instagram_basic'] }));
   });
 
-  it.each(['read_insights', 'instagram_manage_insights'] as const)('writes no callback health for %s while Meta post results are off', async scope => {
+  it('writes no callback health for instagram_manage_insights while Meta post results are off', async () => {
     const { socialAdapters } = await import('../../../config/runtimeBindings.js');
     const { META_REQUIRED_SCOPES } = await import('./discovery/meta.js');
     socialAdapters.metaPostResultsEnabled = true;
@@ -180,16 +184,44 @@ describe('GET /api/connect/callback', () => {
       for (const enabled of [false, true]) {
         vi.stubEnv('APP_META_POST_RESULTS_ENABLED', String(enabled));
         mocks.setHealth.mockClear();
-        const granted = META_REQUIRED_SCOPES.filter(item => item !== scope).join(',');
+        const granted = META_REQUIRED_SCOPES.filter(item => item !== 'instagram_manage_insights').join(',');
         await connectCallbackHandler(await request('meta', 'meta', origin, `&code=documented-code&granted_scopes=${encodeURIComponent(granted)}`));
         if (enabled) {
-          expect(mocks.setHealth).toHaveBeenCalledWith(expect.anything(), 'connection-id', 'needs_reconnect', `Missing scopes: ${scope}`);
+          expect(mocks.setHealth).toHaveBeenCalledWith(expect.anything(), 'connection-id', 'needs_reconnect', 'Missing scopes: instagram_manage_insights');
         } else {
           expect(mocks.setHealth).not.toHaveBeenCalled();
         }
       }
     } finally {
-      socialAdapters.metaPostResultsEnabled = false;
+      Object.assign(socialAdapters, shippedAdapters);
+    }
+  });
+
+  it('asks for read_insights only while Facebook post results are on, as well as Meta post results', async () => {
+    const { socialAdapters } = await import('../../../config/runtimeBindings.js');
+    // What Facebook Login for Business configuration 1761920818632709 grants today: ten, without read_insights.
+    const granted = [
+      'pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'pages_manage_ads',
+      'instagram_basic', 'instagram_content_publish', 'instagram_manage_insights',
+      'business_management', 'ads_management', 'ads_read',
+    ].join(',');
+    socialAdapters.metaPostResultsEnabled = true;
+    vi.stubEnv('APP_META_POST_RESULTS_ENABLED', 'true');
+    vi.stubEnv('APP_META_FACEBOOK_POST_RESULTS_ENABLED', 'true');
+    try {
+      for (const facebook of [false, true]) {
+        socialAdapters.metaFacebookPostResultsEnabled = facebook;
+        mocks.setHealth.mockClear();
+        const response = await connectCallbackHandler(await request('meta', 'meta', origin, `&code=documented-code&granted_scopes=${encodeURIComponent(granted)}`));
+        expect(new URL(response.headers.get('Location')!).searchParams.get('connected')).toBe('meta');
+        if (facebook) {
+          expect(mocks.setHealth).toHaveBeenCalledWith(expect.anything(), 'connection-id', 'needs_reconnect', 'Missing scopes: read_insights');
+        } else {
+          expect(mocks.setHealth).not.toHaveBeenCalled();
+        }
+      }
+    } finally {
+      Object.assign(socialAdapters, shippedAdapters);
     }
   });
 
@@ -198,11 +230,13 @@ describe('GET /api/connect/callback', () => {
     const { MetaDiscoveryError } = await import('./platforms.js');
     const { META_REQUIRED_SCOPES } = await import('./discovery/meta.js');
     socialAdapters.metaPostResultsEnabled = true;
+    socialAdapters.metaFacebookPostResultsEnabled = true;
     socialConnectCapability.metaAdAccountPickerEnabled = true;
     vi.stubEnv('APP_META_POST_RESULTS_ENABLED', String(enabled));
+    vi.stubEnv('APP_META_FACEBOOK_POST_RESULTS_ENABLED', 'true');
     mocks.portfolios.mockRejectedValue(new MetaDiscoveryError('refused'));
     try {
-      const granted = META_REQUIRED_SCOPES.filter(item => item !== 'read_insights').join(',');
+      const granted = META_REQUIRED_SCOPES.join(',');
       await connectCallbackHandler(await request('meta', 'meta', origin, `&code=documented-code&granted_scopes=${encodeURIComponent(granted)}`));
       expect(mocks.setHealth).toHaveBeenCalledTimes(1);
       expect(mocks.setHealth).toHaveBeenCalledWith(
@@ -210,7 +244,7 @@ describe('GET /api/connect/callback', () => {
         enabled ? 'Missing scopes: read_insights' : HEALTH_DETAIL_AD_ACCOUNTS_UNREADABLE,
       );
     } finally {
-      socialAdapters.metaPostResultsEnabled = false;
+      Object.assign(socialAdapters, shippedAdapters);
     }
   });
 

@@ -5,6 +5,7 @@ import {
   FACEBOOK_RESULT_METRICS,
   INSTAGRAM_RESULT_METRICS,
   INSTAGRAM_STORY_RESULT_METRICS,
+  metaFacebookPostResultsEnabled,
   metaInsightsUrl,
   parseMetaInsights,
   parseMetaResultCandidate,
@@ -30,6 +31,10 @@ const row = (item: MetaResultCandidate) => ({
 });
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const enabled = { configEnabled: true, env: { APP_META_POST_RESULTS_ENABLED: 'true' } };
+const withFacebook = {
+  configEnabled: true, facebookConfigEnabled: true,
+  env: { APP_META_POST_RESULTS_ENABLED: 'true', APP_META_FACEBOOK_POST_RESULTS_ENABLED: 'true' },
+};
 
 function fakeDb(candidates: MetaResultCandidate[]) {
   const writes: Record<string, unknown>[] = [];
@@ -105,7 +110,7 @@ describe('Meta organic insight response contract', () => {
 
 describe('Meta post results egress', () => {
   const options = (item = candidate) => ({
-    ...enabled, now: () => now,
+    ...withFacebook, now: () => now,
     findCandidate: vi.fn(async (id: string) => id === item.providerId ? item : null),
     permitConnection: vi.fn(async (bound: MetaResultCandidate) => bound.connectionId === item.connectionId && bound.externalId === item.externalId),
   });
@@ -147,6 +152,17 @@ describe('Meta post results egress', () => {
     await expect(permitsMetaPostResults(base, 'POST', options())).resolves.toBe(false);
   });
 
+  it('refuses Facebook Page-post insights while the Facebook switch is off, and still allows Instagram', async () => {
+    const facebookUrl = metaInsightsUrl(facebook);
+    for (const off of [
+      { ...options(facebook), facebookConfigEnabled: false },
+      { ...options(facebook), env: { APP_META_POST_RESULTS_ENABLED: 'true' } },
+      { ...options(facebook), ...enabled },
+    ]) await expect(permitsMetaPostResults(facebookUrl, 'GET', off)).resolves.toBe(false);
+    await expect(permitsMetaPostResults(facebookUrl, 'GET', options(facebook))).resolves.toBe(true);
+    await expect(permitsMetaPostResults(metaInsightsUrl(candidate), 'GET', { ...options(), ...enabled })).resolves.toBe(true);
+  });
+
   it('does not look up a candidate while the capability is off', async () => {
     const findCandidate = vi.fn(async () => candidate);
     await expect(permitsMetaPostResults(metaInsightsUrl(candidate), 'GET', { ...enabled, configEnabled: false, findCandidate })).resolves.toBe(false);
@@ -155,6 +171,37 @@ describe('Meta post results egress', () => {
 });
 
 describe('Meta results refresh', () => {
+  it('needs both Meta results gates and both Facebook gates for Facebook Page posts', () => {
+    const env = withFacebook.env;
+    expect(metaFacebookPostResultsEnabled(env, true, true)).toBe(true);
+    expect(metaFacebookPostResultsEnabled(env, true, false)).toBe(false);
+    expect(metaFacebookPostResultsEnabled(env, false, true)).toBe(false);
+    expect(metaFacebookPostResultsEnabled({ APP_META_POST_RESULTS_ENABLED: 'true' }, true, true)).toBe(false);
+    expect(metaFacebookPostResultsEnabled({ APP_META_FACEBOOK_POST_RESULTS_ENABLED: 'true' }, true, true)).toBe(false);
+    expect(metaFacebookPostResultsEnabled({})).toBe(false);
+  });
+
+  it('skips Facebook Page posts while the Facebook switch is off and reads Instagram alone', async () => {
+    const d = fakeDb([facebook, candidate]);
+    const fetcher = vi.fn(async () => response({ data: [{ name: 'views', values: [{ value: 42 }] }] }));
+    const resolveAccount = vi.fn(async (item: MetaResultCandidate) => account(item));
+    const result = await refreshMetaPostResults(d.db, { ...enabled, fetch: fetcher as typeof fetch, resolveAccount, now: () => now });
+    expect(result).toMatchObject({ outcome: 'ok', checked: 1, updated: 1, errors: 0 });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(String(vi.mocked(fetcher).mock.calls[0]![0])).toContain(`/${candidate.providerId}/insights`);
+    expect(resolveAccount).not.toHaveBeenCalledWith(facebook);
+    expect(d.writes).toHaveLength(1);
+    expect(d.writes[0]).toMatchObject({ p_publication_id: candidate.publicationId, p_state: 'ok' });
+  });
+
+  it('reads Facebook Page posts too once the Facebook switch is on', async () => {
+    const d = fakeDb([facebook, candidate]);
+    const fetcher = vi.fn(async () => response({ data: [{ name: 'views', values: [{ value: 42 }] }, { name: 'post_media_view', values: [{ value: 7 }] }] }));
+    const result = await refreshMetaPostResults(d.db, { ...withFacebook, fetch: fetcher as typeof fetch, resolveAccount: async (item: MetaResultCandidate) => account(item), now: () => now });
+    expect(result).toMatchObject({ checked: 2, updated: 2 });
+    expect(d.writes.map(write => write.p_publication_id)).toEqual([facebook.publicationId, candidate.publicationId]);
+  });
+
   it('returns disabled before reading candidates, resolving a token or fetching', async () => {
     const d = fakeDb([candidate]);
     const fetcher = vi.fn();

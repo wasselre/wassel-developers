@@ -140,7 +140,7 @@ export interface ResultPost {
 export interface SocialResultsApi {
   load(): Promise<{ posts: ResultPost[] }>;
   refresh(): Promise<{ checked: number; updated: number }>;
-  capability(): Promise<{ enabled: boolean }>;
+  capability(): Promise<{ enabled: boolean; facebook?: boolean }>;
   refreshMeta(): Promise<MetaRefreshResult>;
 }
 const liveResults: SocialResultsApi = {
@@ -204,6 +204,8 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
   const canOpenConnections = useCanAccessPage("marketing_connections");
   const [posts, setPosts] = useState<ResultPost[] | null>(null);
   const [metaEnabled, setMetaEnabled] = useState(false);
+  // Facebook Page post numbers have their own switch (they need read_insights); while it is off none are promised.
+  const [facebookResults, setFacebookResults] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [retryAction, setRetryAction] = useState<"load" | "refresh" | null>(null);
   const [publishingAccountsNeeded, setPublishingAccountsNeeded] = useState(false);
@@ -214,8 +216,8 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
   const canOpenComments = canReadComments && routesFor(s.instagram.routes, Boolean(s.instagram.error)).some(route => route.platform === "linkedin" && route.inHouseOn);
   const load = useCallback(async (keepError = false) => {
     try {
-      const [result, capability] = await Promise.all([api.load(), api.capability().catch(() => ({ enabled: false }))]);
-      setPosts(result.posts); setMetaEnabled(capability.enabled);
+      const [result, capability] = await Promise.all([api.load(), api.capability().catch(() => ({ enabled: false, facebook: false }))]);
+      setPosts(result.posts); setMetaEnabled(capability.enabled); setFacebookResults(capability.enabled && capability.facebook === true);
       if (!keepError) { setError(null); setRetryAction(null); setPublishingAccountsNeeded(false); }
     } catch {
       setError(s.text("تعذّر تحميل النتائج. أعد المحاولة.", "The results could not be loaded. Try again."));
@@ -238,7 +240,7 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
       const needsPublishingAccounts = automatic409 && (!metaRequested || meta?.outcome === "disabled");
       const skipAutomatic = metaRan && automatic409;
       const failed = (automaticOutcome.status === "rejected" && !skipAutomatic && !needsPublishingAccounts) || (metaRequested && metaOutcome.status === "rejected");
-      if (meta?.outcome === "disabled") setMetaEnabled(false);
+      if (meta?.outcome === "disabled") { setMetaEnabled(false); setFacebookResults(false); }
       if (automatic || metaRan) setNote(combinedRefreshNote(automatic, meta, s.ar));
       if (needsPublishingAccounts) {
         setPublishingAccountsNeeded(true);
@@ -261,7 +263,8 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
   }
   const n = (v: number | null) => (v == null ? "—" : new Intl.NumberFormat("en-US").format(v));
   const likes = s.text("الإعجابات", "Likes");
-  const hasFacebook = metaEnabled && posts?.some(p => p.platform === "facebook") === true;
+  const hasFacebook = facebookResults && posts?.some(p => p.platform === "facebook") === true;
+  const metaColumns = metaEnabled ? facebookResults ? 5 : 4 : 0;
   const labels = {
     comments: s.text("التعليقات", "Comments"), saves: s.text("الحفظ", "Saves"),
     reach: s.text("الوصول", "Reach"), shares: s.text("المشاركات", "Shares"), clicks: s.text("النقرات", "Clicks"),
@@ -302,7 +305,7 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
             <table className="app-table pa-table social-results-table">
               <thead><tr>
                 {head.map(h => <th key={h}>{h}</th>)}
-                {metaEnabled && <><th>{labels.comments}</th><th>{labels.saves}</th><th>{labels.reach}</th><th>{labels.shares}</th><th>{labels.clicks}</th></>}
+                {metaEnabled && <><th>{labels.comments}</th><th>{labels.saves}</th><th>{labels.reach}</th><th>{labels.shares}</th>{facebookResults && <th>{labels.clicks}</th>}</>}
               </tr></thead>
               <tbody>
                 {posts.map((p) => {
@@ -310,6 +313,7 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
                   const connectionNeeded = p.read_error?.kind === "expired" || p.read_error?.kind === "permission";
                   const panelId = `linkedin-comments-${p.publication_id}`;
                   const showComments = p.platform === "linkedin" && canOpenComments;
+                  const metaReads = metaEnabled && (p.platform !== "facebook" || facebookResults);
                   return <Fragment key={p.publication_id}><tr>
                     <td className="app-title-cell" data-label={head[0]}>
                       {p.external_url
@@ -324,10 +328,10 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
                         {s.text("الأرقام حتى", "Numbers as of")} <time dateTime={p.measured_at}>{dateText(p.measured_at, s.ar, true)}</time>
                         {" · "}{p.source === "meta" ? s.text("ميتا", "Meta") : p.source === "api" ? s.text("النشر التلقائي", "Automatic publishing") : s.text("يدوي", "Manual")}
                       </div>}
-                      {metaEnabled && !p.measured_at && p.read_at && <div className="app-muted">
+                      {metaReads && !p.measured_at && p.read_at && <div className="app-muted">
                         {s.text("آخر قراءة من ميتا", "Last Meta read")} <time dateTime={p.read_at}>{dateText(p.read_at, s.ar, true)}</time>
                       </div>}
-                      {metaEnabled && p.read_state === "error" && <div
+                      {metaReads && p.read_state === "error" && <div
                         className={storyViewers ? "app-muted" : "app-notice danger"}
                         title={p.read_error?.code ? s.text(`رمز ميتا ${p.read_error.code}`, `Meta code ${p.read_error.code}`) : undefined}
                       >
@@ -336,17 +340,17 @@ export function SocialResults({ api = liveResults }: { api?: SocialResultsApi })
                           ? <Link to={s.href("/m/connections")}>{s.text("الحسابات المتصلة", "Connections")}</Link>
                           : <span>{CONNECTIONS_HOLDER[s.ar ? 0 : 1]}</span>)}
                       </div>}
-                      {metaEnabled && p.read_state !== "error" && noMetaDataYet(p) && <div className="app-muted">{s.text("لا أرقام بعد؛ قد تتأخر ميتا حتى 48 ساعة", "No numbers yet; Meta can take up to 48 hours.")}</div>}
+                      {metaReads && p.read_state !== "error" && noMetaDataYet(p) && <div className="app-muted">{s.text("لا أرقام بعد؛ قد تتأخر ميتا حتى 48 ساعة", "No numbers yet; Meta can take up to 48 hours.")}</div>}
                     </td>
                     <td data-label={head[1]}>{platformName(p.platform, s.ar)}</td>
                     <td data-label={head[2]}>{dateText(p.published_at, s.ar)}</td>
                     <td data-label={head[3]}>{n(p.views)}</td>
                     <td data-label={head[4]}>{n(p.engagement)}</td>
-                    <td data-label={metaEnabled && p.platform === "facebook" ? labels.facebookLikes : likes}>{n(p.likes)}</td>
-                    {metaEnabled && <><td data-label={labels.comments}>{n(p.comments)}</td><td data-label={labels.saves}>{n(p.saves)}</td><td data-label={labels.reach}>{n(p.reach)}</td><td data-label={labels.shares}>{n(p.shares)}</td><td data-label={labels.clicks}>{n(p.clicks)}</td></>}
+                    <td data-label={facebookResults && p.platform === "facebook" ? labels.facebookLikes : likes}>{n(p.likes)}</td>
+                    {metaEnabled && <><td data-label={labels.comments}>{n(p.comments)}</td><td data-label={labels.saves}>{n(p.saves)}</td><td data-label={labels.reach}>{n(p.reach)}</td><td data-label={labels.shares}>{n(p.shares)}</td>{facebookResults && <td data-label={labels.clicks}>{n(p.clicks)}</td>}</>}
                   </tr>
                   {showComments && commentsOpen === p.publication_id && (
-                    <tr className="linkedin-comments-row"><td className="linkedin-comments-cell" colSpan={head.length + (metaEnabled ? 5 : 0)}><LinkedInComments publicationId={p.publication_id} panelId={panelId} /></td></tr>
+                    <tr className="linkedin-comments-row"><td className="linkedin-comments-cell" colSpan={head.length + metaColumns}><LinkedInComments publicationId={p.publication_id} panelId={panelId} /></td></tr>
                   )}
                   </Fragment>;
                 })}

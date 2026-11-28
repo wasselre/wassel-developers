@@ -15,7 +15,7 @@ import { LINKEDIN_ADS_SCOPES, linkedinCampaignsEnabled } from '../../../src/lib/
 import { deriveConnectCodeVerifier, type ConnectStatePayload } from './state.js';
 import {
   discoverMetaAccounts,
-  META_REQUIRED_SCOPES,
+  metaRequiredScopes,
   type MetaDiscoveryOptions,
 } from './discovery/meta.js';
 
@@ -43,7 +43,10 @@ export const CONNECT_PLATFORM_DEFINITIONS: Record<ConnectPlatform, ConnectPlatfo
   meta: {
     authorizeEndpoint: `https://www.facebook.com/${metaAds.graphVersion}/dialog/oauth`,
     tokenEndpoint: `https://graph.facebook.com/${metaAds.graphVersion}/oauth/access_token`,
-    scopes: [...META_REQUIRED_SCOPES],
+    // The FLfB configuration (config_id) carries these; `read_insights` only while Facebook post results are offered.
+    get scopes() {
+      return metaRequiredScopes();
+    },
     kind: 'business',
     displayName: 'Meta business',
   },

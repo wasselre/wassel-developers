@@ -44,6 +44,6 @@ export const refreshSocialResults=()=>instagramRequest<{checked:number;updated:n
 export type MetaReadErrorKind='expired'|'permission'|'rate_limit'|'story_viewers'|'unavailable';
 export interface MetaReadError {kind:MetaReadErrorKind;code:string|null;message:string}
 export interface MetaRefreshResult {outcome:'disabled'|'ok';checked:number;updated:number;noData:number;errors:number;stopped:boolean;error?:MetaReadError}
-export const metaResultsStatus=()=>instagramRequest<{enabled:boolean}>({action:'meta_results_status'});
+export const metaResultsStatus=()=>instagramRequest<{enabled:boolean;facebook?:boolean}>({action:'meta_results_status'});
 /** Reads insights only for posts sent through Wassel's own Meta connection. */
 export const refreshMetaResults=()=>instagramRequest<MetaRefreshResult>({action:'meta_results'});

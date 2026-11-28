@@ -17,7 +17,7 @@ import { linkedinAdapter, LinkedInCommentsError } from '../social/adapters/linke
 import { AdapterNotEnabled } from '../social/adapters/types.js';
 import { PERMALINK_HOSTS } from '../social/adapters/bundle.js';
 import { bridgeConfigured, bridgeSelected, isInHouseDestination, PUBLISH_PLATFORMS, registryConnections, resolveRoutes, type PlatformRoute, type PublishPlatform, type RouteOptions, type RouteReason } from './route.js';
-import { metaPostResultsEnabled, refreshMetaPostResults } from '../social/metaPostResults.js';
+import { metaFacebookPostResultsEnabled, metaPostResultsEnabled, refreshMetaPostResults } from '../social/metaPostResults.js';
 
 export function cronAuthorized(value: string | null, secret = process.env.CRON_SECRET): boolean {
   if (!secret || secret.length < 32 || !value) return false;
@@ -220,7 +220,7 @@ export async function instagramHttp(req: Request, cron = false): Promise<Respons
       if (!db) throw new Error('Server database settings are missing.');
       return reply(await tiktokAdapter.creatorInfo({db,referenceKey:'creator-info',destination:{connection_id:payload.connection_id}}));
     }
-    if (!cron && payload.action==='meta_results_status') return reply({enabled:metaPostResultsEnabled()});
+    if (!cron && payload.action==='meta_results_status') return reply({enabled:metaPostResultsEnabled(),facebook:metaFacebookPostResultsEnabled()});
     if (!cron && payload.action==='meta_results') {
       if (!metaPostResultsEnabled()) return reply({outcome:'disabled'});
       const db=makeServiceClient('api:app-meta-post-results');

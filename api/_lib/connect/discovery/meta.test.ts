@@ -1,20 +1,29 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { metaAds } from '../../../../config/runtimeBindings';
+import { metaAds, socialAdapters } from '../../../../config/runtimeBindings';
 import { socialConnectCapability } from '../../../../src/lib/isolation/socialConnect';
 import {
   discoverMetaAccounts,
   META_REQUIRED_SCOPES,
   MetaDiscoveryError,
+  metaRequiredScopes,
   missingMetaScopes,
   permitsMetaDiscovery,
   requestPartnerAccess,
 } from './meta';
 
 let originalCapability: typeof socialConnectCapability;
+// The shipped adapter switches; tests that flip them are put back after each test.
+const shippedAdapters = { ...socialAdapters };
 beforeAll(() => {
   originalCapability = structuredClone(socialConnectCapability);
 });
 
+// What Facebook Login for Business configuration 1761920818632709 grants today (no read_insights).
+const LOGIN_CONFIGURATION_SCOPES = [
+  'pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'pages_manage_ads',
+  'instagram_basic', 'instagram_content_publish', 'instagram_manage_insights',
+  'business_management', 'ads_management', 'ads_read',
+];
 const pageId = '134895793791914';
 const instagramId = '17841405822304914';
 const page = {
@@ -45,6 +54,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   Object.assign(socialConnectCapability, structuredClone(originalCapability));
+  Object.assign(socialAdapters, shippedAdapters);
 });
 
 describe('Meta account discovery', () => {
@@ -81,22 +91,77 @@ describe('Meta account discovery', () => {
     expect(missingMetaScopes(granted)).not.toContain('pages_show_list');
   });
 
-  it.each(['read_insights', 'instagram_manage_insights'] as const)('requires %s for health only while Meta post results are enabled', async scope => {
+  it('requires instagram_manage_insights for health only while Meta post results are enabled', async () => {
     const { socialAdapters } = await import('../../../../config/runtimeBindings.js');
     socialAdapters.metaPostResultsEnabled = true;
     try {
       for (const enabled of [false, true]) {
         const env = { APP_CONNECT_ENABLED: 'true', APP_META_POST_RESULTS_ENABLED: String(enabled) };
-        const granted = META_REQUIRED_SCOPES.filter(item => item !== scope);
+        const granted = META_REQUIRED_SCOPES.filter(item => item !== 'instagram_manage_insights');
         const accounts = await discoverMetaAccounts('user-token', { fetch: fakeDiscovery(), grantedScopes: [...granted], env });
-        expect(missingMetaScopes(granted, env).includes(scope)).toBe(enabled);
+        expect(missingMetaScopes(granted, env).includes('instagram_manage_insights')).toBe(enabled);
         for (const account of accounts) {
           expect(account.health).toBe(enabled ? 'needs_reconnect' : 'connected');
-          expect(account.healthDetail).toBe(enabled ? `Missing scopes: ${scope}` : null);
+          expect(account.healthDetail).toBe(enabled ? 'Missing scopes: instagram_manage_insights' : null);
         }
       }
     } finally {
+      Object.assign(socialAdapters, shippedAdapters);
+    }
+  });
+
+  it('asks for the ten permissions of the login configuration, and read_insights only with Facebook post results', async () => {
+    const { socialAdapters } = await import('../../../../config/runtimeBindings.js');
+    expect(META_REQUIRED_SCOPES).toEqual(LOGIN_CONFIGURATION_SCOPES);
+    const results = { APP_META_POST_RESULTS_ENABLED: 'true' };
+    const facebook = { ...results, APP_META_FACEBOOK_POST_RESULTS_ENABLED: 'true' };
+    socialAdapters.metaPostResultsEnabled = true;
+    try {
+      expect(metaRequiredScopes(facebook)).toEqual([...META_REQUIRED_SCOPES]);
+      socialAdapters.metaFacebookPostResultsEnabled = true;
+      expect(metaRequiredScopes(results)).toEqual([...META_REQUIRED_SCOPES]);
+      expect(metaRequiredScopes(facebook)).toEqual([...META_REQUIRED_SCOPES, 'read_insights']);
       socialAdapters.metaPostResultsEnabled = false;
+      expect(metaRequiredScopes(facebook)).toEqual([...META_REQUIRED_SCOPES]);
+    } finally {
+      Object.assign(socialAdapters, shippedAdapters);
+    }
+  });
+
+  it('keeps the Page and Instagram connected without read_insights while only Instagram post results are on', async () => {
+    const { socialAdapters } = await import('../../../../config/runtimeBindings.js');
+    socialAdapters.metaPostResultsEnabled = true;
+    try {
+      const env = { APP_CONNECT_ENABLED: 'true', APP_META_POST_RESULTS_ENABLED: 'true', APP_META_FACEBOOK_POST_RESULTS_ENABLED: 'true' };
+      const granted = [...LOGIN_CONFIGURATION_SCOPES];
+      expect(missingMetaScopes(granted, env)).toEqual([]);
+      const accounts = await discoverMetaAccounts('user-token', { fetch: fakeDiscovery(), grantedScopes: granted, env });
+      expect(accounts).toHaveLength(2);
+      for (const account of accounts) {
+        expect(account.health).toBe('connected');
+        expect(account.healthDetail).toBeNull();
+      }
+    } finally {
+      Object.assign(socialAdapters, shippedAdapters);
+    }
+  });
+
+  it('requires read_insights like every other permission once Facebook post results are on', async () => {
+    const { socialAdapters } = await import('../../../../config/runtimeBindings.js');
+    socialAdapters.metaPostResultsEnabled = true;
+    socialAdapters.metaFacebookPostResultsEnabled = true;
+    try {
+      const env = { APP_CONNECT_ENABLED: 'true', APP_META_POST_RESULTS_ENABLED: 'true', APP_META_FACEBOOK_POST_RESULTS_ENABLED: 'true' };
+      const granted = [...LOGIN_CONFIGURATION_SCOPES];
+      expect(missingMetaScopes(granted, env)).toEqual(['read_insights']);
+      const accounts = await discoverMetaAccounts('user-token', { fetch: fakeDiscovery(), grantedScopes: granted, env });
+      expect(accounts).toEqual([
+        expect.objectContaining({ kind: 'page', health: 'needs_reconnect', healthDetail: 'Missing scopes: read_insights' }),
+        expect.objectContaining({ kind: 'ig_account', health: 'needs_reconnect', healthDetail: 'Missing scopes: read_insights' }),
+      ]);
+      expect(missingMetaScopes([...granted, 'read_insights'], env)).toEqual([]);
+    } finally {
+      Object.assign(socialAdapters, shippedAdapters);
     }
   });
 

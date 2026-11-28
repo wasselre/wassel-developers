@@ -8,16 +8,29 @@ import {
   type SocialConnectCapability,
 } from '../../../../src/lib/isolation/socialConnect.js';
 import type { Health } from '../../../../src/lib/socialConnections/types.js';
-import { metaPostResultsEnabled } from '../../social/metaPostResults.js';
+import { metaFacebookPostResultsEnabled, metaPostResultsEnabled } from '../../social/metaPostResults.js';
 
-export const META_RESULTS_SCOPES = ['read_insights', 'instagram_manage_insights'] as const;
+/** Facebook Page post results only (`metaFacebookPostResultsEnabled`). */
+export const META_FACEBOOK_RESULTS_SCOPES = ['read_insights'] as const;
+export const META_RESULTS_SCOPES = [...META_FACEBOOK_RESULTS_SCOPES, 'instagram_manage_insights'] as const;
+/**
+ * The ten permissions the Facebook Login for Business configuration carries (docs/app-review/meta.md).
+ * `read_insights` joins them only while Facebook Page post results are offered (`metaRequiredScopes`).
+ */
 export const META_REQUIRED_SCOPES = [
-  'pages_show_list', 'pages_read_engagement', 'read_insights', 'pages_manage_posts', 'pages_manage_ads',
+  'pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'pages_manage_ads',
   'instagram_basic', 'instagram_content_publish', 'instagram_manage_insights',
   'business_management', 'ads_management', 'ads_read',
 ] as const;
 // `leads_retrieval` is left out until instant-form leads (B11) are built: Meta rejects permissions the app does
 // not use, and it needs Marketing API Full Access first (docs/marketing/platforms/meta.md §2).
+
+/** The Meta permissions Wassel asks for now: the ten, plus `read_insights` while Facebook post results are offered. */
+export function metaRequiredScopes(env: Record<string, string | undefined> = process.env): string[] {
+  return metaFacebookPostResultsEnabled(env)
+    ? [...META_REQUIRED_SCOPES, ...META_FACEBOOK_RESULTS_SCOPES]
+    : [...META_REQUIRED_SCOPES];
+}
 
 export interface MetaDiscoveredAccount {
   kind: 'page' | 'ig_account';
@@ -52,10 +65,14 @@ export class MetaDiscoveryError extends Error {
   }
 }
 
+/**
+ * Required permissions the login did not grant. The insights permissions count only while their results
+ * capability is on: `instagram_manage_insights` with Meta post results, `read_insights` only with Facebook post results.
+ */
 export function missingMetaScopes(granted: readonly string[], env: Record<string, string | undefined> = process.env): string[] {
   const scopes = new Set(granted);
   const resultsEnabled = metaPostResultsEnabled(env);
-  return META_REQUIRED_SCOPES.filter(scope => !scopes.has(scope)
+  return metaRequiredScopes(env).filter(scope => !scopes.has(scope)
     && (resultsEnabled || !(META_RESULTS_SCOPES as readonly string[]).includes(scope)));
 }
 
@@ -191,8 +208,8 @@ function healthFor(missing: readonly string[], tasks: readonly string[]): { heal
 }
 
 export async function discoverMetaAccounts(token: string, options: MetaDiscoveryOptions = {}): Promise<MetaDiscoveredAccount[]> {
-  const granted = [...new Set(options.grantedScopes ?? META_REQUIRED_SCOPES)];
   const env = options.env ?? process.env;
+  const granted = [...new Set(options.grantedScopes ?? metaRequiredScopes(env))];
   const missing = missingMetaScopes(granted, env);
   if (missing.includes('pages_show_list')) return [];
   const body = record(await graphGet(token, 'me/accounts', null, options));

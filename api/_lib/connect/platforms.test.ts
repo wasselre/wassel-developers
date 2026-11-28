@@ -45,11 +45,29 @@ describe('Connect platform contracts', () => {
     expect(url.searchParams.get('response_type')).toBe('code');
     expect(url.searchParams.get('redirect_uri')).toBe('https://connect.wassel.re/callback/meta');
     expect(url.searchParams.has('scope')).toBe(false);
+    // The ten permissions Facebook Login for Business configuration 1761920818632709 carries.
     expect(CONNECT_PLATFORM_DEFINITIONS.meta.scopes).toEqual([
-      'pages_show_list', 'pages_read_engagement', 'read_insights', 'pages_manage_posts', 'pages_manage_ads',
+      'pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'pages_manage_ads',
       'instagram_basic', 'instagram_content_publish', 'instagram_manage_insights',
       'business_management', 'ads_management', 'ads_read',
     ]);
+  });
+
+  it('adds read_insights to the Meta permissions only while Facebook post results are on', async () => {
+    const { socialAdapters } = await import('../../../config/runtimeBindings.js');
+    const shipped = { ...socialAdapters };
+    vi.stubEnv('APP_META_POST_RESULTS_ENABLED', 'true');
+    vi.stubEnv('APP_META_FACEBOOK_POST_RESULTS_ENABLED', 'true');
+    socialAdapters.metaPostResultsEnabled = true;
+    try {
+      expect(CONNECT_PLATFORM_DEFINITIONS.meta.scopes).not.toContain('read_insights');
+      socialAdapters.metaFacebookPostResultsEnabled = true;
+      expect(CONNECT_PLATFORM_DEFINITIONS.meta.scopes).toHaveLength(11);
+      expect(CONNECT_PLATFORM_DEFINITIONS.meta.scopes.at(-1)).toBe('read_insights');
+    } finally {
+      Object.assign(socialAdapters, shipped);
+      vi.unstubAllEnvs();
+    }
   });
 
   it('uses TikTok Login Kit scopes and X OAuth2 PKCE', async () => {

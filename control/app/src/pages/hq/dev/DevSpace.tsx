@@ -56,7 +56,7 @@ function Home({ source, ws, tab, navigate, focus, overview }: { source: HqSource
         actions={<button type="button" className={quietButton} onClick={reload}>{T('تحديث', 'Refresh')}</button>}
       />
       <Loaded state={state} onRetry={reload}>{(spaces) => {
-        const current = spaces.find((space) => space.key === ws) ?? spaces[0]!;
+        const current = spaces.find((space) => space.key === ws) ?? spaces.find((space) => space.processes > 0) ?? spaces[0]!;
         if (overview) return (
           <div className="mt-6 space-y-5">
             <WorkspacePicker spaces={spaces} tab="list" navigate={navigate} />

@@ -101,6 +101,16 @@ async function main() {
           const dialog = page.getByRole('dialog'); await dialog.getByRole('radiogroup', { name: t('Project', 'المشروع'), exact: true }).getByRole('radio').nth(1).click();
           await dialog.getByRole('button', { name: t('Continue', 'التالي'), exact: true }).click();
           const campaignName = () => page.getByRole('textbox', { name: t('Campaign name', 'اسم الحملة'), exact: true }); await campaignName().fill('TEST refused campaign'); await layout('campaign-settings');
+          // A tick's hidden input must stay inside the tick: placed on the dialog surface it made the surface scroll, and a click scrolled the title away.
+          const surfaceStill = () => dialog.evaluate((node) => { const surface = node.closest('.standard-overlay__surface') ?? node, body = surface.querySelector('.standard-overlay__body'), header = surface.querySelector('.standard-overlay__header'); return { scrollTop: surface.scrollTop, scrollHeight: surface.scrollHeight, clientHeight: surface.clientHeight, headerTop: Math.round(header.getBoundingClientRect().top - surface.getBoundingClientRect().top), bodyScrolls: body ? body.scrollHeight > body.clientHeight : null }; });
+          const stillOk = (m) => m.scrollTop === 0 && m.scrollHeight <= m.clientHeight + 1 && m.headerTop >= 0;
+          const placementTick = dialog.locator('.marketing-standard-tick').last(); await placementTick.waitFor(); const startMetric = await surfaceStill();
+          assert(startMetric.bodyScrolls, `campaign-placement-tick/${width}/${lang}: the settings step no longer scrolls, so this check proves nothing; use a longer dialog: ${JSON.stringify(startMetric)}`);
+          assert(stillOk(startMetric), `campaign-placement-tick/${width}/${lang}: the dialog surface scrolls before any click: ${JSON.stringify(startMetric)}`);
+          const ticked = await placementTick.locator('input').isChecked(); await placementTick.click(); assert(await placementTick.locator('input').isChecked() !== ticked, 'The placement tick did not change.'); await page.waitForTimeout(150);
+          const tickMetric = await surfaceStill(); assert(stillOk(tickMetric), `campaign-placement-tick/${width}/${lang}: clicking a tick moved the dialog: ${JSON.stringify(tickMetric)}`);
+          run.scenarios.push({ name: 'campaign-placement-tick', before: startMetric, after: tickMetric });
+          await placementTick.click(); assert(await placementTick.locator('input').isChecked() === ticked, 'The placement tick did not change back.'); assert(stillOk(await surfaceStill()), 'Unticking moved the dialog.');
           await dialog.getByRole('button', { name: t('Continue', 'التالي'), exact: true }).click(); await layout('campaign-review');
           await dialog.getByRole('button', { name: t('Confirm & create campaign', 'تأكيد وإنشاء الحملة'), exact: true }).click(); await page.locator('.standard-failure-banner[role=alert]').waitFor(); await layout('campaign-refused');
           await dialog.getByRole('button', { name: t('Back', 'السابق'), exact: true }).click(); await campaignName().fill('TEST latest campaign'); await dialog.getByRole('button', { name: t('Continue', 'التالي'), exact: true }).click(); await retry().click(); await page.getByRole('dialog').waitFor({ state: 'hidden' });

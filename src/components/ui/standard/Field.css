@@ -308,7 +308,11 @@
   opacity: 0.65;
 }
 
+/* The hidden input is absolutely positioned; keep it inside the tick. Without a
+   positioned tick it lands on the nearest positioned ancestor (a dialog surface),
+   makes it scroll, and focusing it on click scrolls the dialog away. */
 .standard-tick {
+  position: relative;
   display: inline-flex;
   min-width: 0;
   min-height: var(--standard-tap-phone);

@@ -12,6 +12,14 @@ import { fileURLToPath } from 'node:url';
 const MIGRATIONS = fileURLToPath(new URL('../supabase/migrations/', import.meta.url));
 const FUNCTION_SOURCE = fileURLToPath(new URL('../supabase/functions/cloud-signup/index.ts', import.meta.url));
 const KEY = 'a1'.repeat(32);
+// Each refused name has a decoy Vault row of exactly that name, so a loosened pattern (no `^`,
+// no `$`, case-insensitive `~*`) would hand the decoy back and fail the test.
+const REFUSED = [
+  'monitor/synthetic-one', 'monitor_cron_secret', 'line_service', 'line_service/',
+  'line_service/Synthetic-One', 'line_service/synthetic-one/extra', 'line_service/-synthetic',
+  "line_service/synthetic-one' OR 'x'='x", 'xline_service/synthetic-one', 'line_service/synthetic-one\n',
+  '\nline_service/synthetic-one', 'line_service/synthetic-one\rx', 'LINE_SERVICE/synthetic-one',
+];
 
 const db = new PGlite();
 
@@ -31,7 +39,7 @@ async function refusal(promise) {
     await promise;
     return null;
   } catch (error) {
-    return error.code ?? String(error.message).split(':')[0];
+    return { code: error.code, message: String(error.message) };
   }
 }
 
@@ -53,15 +61,17 @@ beforeAll(async () => {
     GRANT USAGE ON SCHEMA public, auth TO anon, authenticated, service_role;
     CREATE SCHEMA vault;
     CREATE TABLE vault.decrypted_secrets(id uuid DEFAULT gen_random_uuid() PRIMARY KEY, name text UNIQUE, decrypted_secret text);
+    -- Supabase's own default: every new function in public is executable by anon, authenticated
+    -- and service_role unless its migration revokes that.
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON FUNCTIONS TO anon, authenticated, service_role;
   `);
   for (const file of readdirSync(MIGRATIONS).filter((name) => name.endsWith('.sql')).sort()) {
     await db.exec(readFileSync(`${MIGRATIONS}${file}`, 'utf8'));
   }
-  await db.query(`INSERT INTO vault.decrypted_secrets(name, decrypted_secret) VALUES
-    ('line_service/synthetic-one', $1),
-    ('monitor/synthetic-one', 'synthetic-monitor-token'),
-    ('monitor_cron_secret', 'synthetic-cron-secret'),
-    ('line_service', 'synthetic-bare-name')`, [KEY]);
+  await db.query('INSERT INTO vault.decrypted_secrets(name, decrypted_secret) VALUES ($1, $2)', ['line_service/synthetic-one', KEY]);
+  for (const name of REFUSED) {
+    await db.query('INSERT INTO vault.decrypted_secrets(name, decrypted_secret) VALUES ($1, $2)', [name, `decoy for ${JSON.stringify(name)}`]);
+  }
 }, 30_000);
 
 afterAll(async () => {
@@ -77,28 +87,32 @@ describe('cloud_signup_company_key', () => {
     expect(await keyAs('service_role', 'line_service/synthetic-two')).toBeNull();
   });
 
-  it('never reads another Vault entry, even for the service role', async () => {
-    const names = [
-      'monitor/synthetic-one', 'monitor_cron_secret', 'line_service', 'line_service/',
-      'line_service/Synthetic-One', 'line_service/synthetic-one/extra', 'line_service/-synthetic',
-      "line_service/synthetic-one' OR 'x'='x", 'xline_service/synthetic-one', 'line_service/synthetic-one\n', null,
-    ];
-    for (const name of names) expect(await keyAs('service_role', name), String(name)).toBeNull();
+  it('never reads another Vault entry, even for the service role, though each one exists', async () => {
+    for (const name of REFUSED) expect(await keyAs('service_role', name), JSON.stringify(name)).toBeNull();
+    expect(await keyAs('service_role', null)).toBeNull();
   });
 
-  it('refuses anon and signed-in callers with SQLSTATE 42501', async () => {
-    expect(await refusal(keyAs('anon', 'line_service/synthetic-one'))).toBe('42501');
-    expect(await refusal(keyAs('authenticated', 'line_service/synthetic-one'))).toBe('42501');
+  it("refuses anon and signed-in callers at the function's own grant (SQLSTATE 42501)", async () => {
+    for (const role of ['anon', 'authenticated']) {
+      const refused = await refusal(keyAs(role, 'line_service/synthetic-one'));
+      expect(refused?.code, role).toBe('42501');
+      // The function's grant must refuse, not merely the control_private schema behind it.
+      expect(refused?.message, role).toContain('function cloud_signup_company_key');
+    }
   });
 
   it("lives in public, runs with the caller's rights, and only the service role may execute it", async () => {
-    const { rows } = await db.query(`SELECT n.nspname AS schema, p.prosecdef AS definer,
+    const { rows } = await db.query(`SELECT n.nspname AS schema, p.prosecdef AS definer, p.proacl::text AS acl,
         has_function_privilege('service_role', p.oid, 'EXECUTE') AS service,
         has_function_privilege('authenticated', p.oid, 'EXECUTE') AS signed_in,
         has_function_privilege('anon', p.oid, 'EXECUTE') AS anon
       FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
       WHERE p.proname = 'cloud_signup_company_key'`);
-    expect(rows).toEqual([{ schema: 'public', definer: false, service: true, signed_in: false, anon: false }]);
+    // No PUBLIC entry (`=X/...`), no anon or authenticated entry: the owner and service_role only.
+    expect(rows).toEqual([{
+      schema: 'public', definer: false, acl: '{postgres=X/postgres,service_role=X/postgres}',
+      service: true, signed_in: false, anon: false,
+    }]);
   });
 
   it('is what the exchange service calls, never control_private through the API', () => {

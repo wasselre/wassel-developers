@@ -32,5 +32,5 @@ Later control features add their own permission keys with `INSERT ... ON CONFLIC
 Run the local checks with:
 
 ```sh
-npx vitest run control/test/control-database.test.mjs control/test/alerts.test.mjs
+npx vitest run control/test/control-database.test.mjs control/test/alerts.test.mjs control/test/cloud-signup-key.test.mjs
 ```

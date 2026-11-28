@@ -69,16 +69,18 @@ in a real office done, which processes are the main ones and the most important)
 1. **A process already in step 4** (stage `understanding`, `designing`, `building` or `testing`, or the sign above
    without stages): continue it with step 4. One process at a time.
 2. **A process at Works whose month in a real office Muhammad says is done:** step 5, record Proven.
-3. **The main processes are confirmed and marked «اكتمل» in step 3:** step 4 on the next process (the most
-   important, confirmed, weakest status). Mention loose mapping work alongside (a step with no source, a new
-   process to map), but it does not hold step 4 back: the map is never finished.
-4. **Otherwise, mapping the main processes:**
+3. **Every main process Works or Proven, and the most important Proven:** the workspace is ready to sell. Tell
+   Muhammad; the founder decides.
+4. **A main process not yet Works, and the main processes confirmed and marked «اكتمل» in step 3:** step 4 on the
+   next one (the most important, confirmed, weakest status). Mention loose mapping work alongside (a step with no
+   source, a new process to map), but it does not hold step 4 back: the map is never finished.
+5. **Every main process Works, the most important not yet Proven:** step 5. A real office runs them in Wassel for a
+   month; Muhammad recruits it. Nothing to record until he says the month is done.
+6. **Otherwise, mapping the main processes:**
    - no sources, or no real operator interviewed yet → step 1;
    - main processes not yet on the board, main steps with no source, or main processes not confirmed → step 2
      (and step 1 for the operators still to meet);
    - main processes whose map Muhammad says is agreed but not yet marked «اكتمل» → step 3 for those.
-5. **Every main process Works or Proven, and the most important Proven:** the workspace is ready to sell. Tell
-   Muhammad; the founder decides.
 
 Step 4 starts once the workspace's main processes are mapped (for Property Management, after about two weeks),
 not when every process is perfect.

@@ -67,7 +67,7 @@ beforeAll(async () => {
         INSERT INTO public.fleet_operator_permissions(user_id, key) VALUES ('${SUPPORT}', 'hq.clients.view');
       `);
     }
-    if (file.startsWith('20261128120000')) {
+    if (file === '20261128120000_hq_dev_whiteboard.sql') {
       // Data from before the whiteboard: a process with a sub-process, placed and unplaced steps, in Marketing.
       await db.exec(`
         INSERT INTO public.hq_dev_processes(id, workspace, title, sort, created_by) VALUES

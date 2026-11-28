@@ -59,7 +59,7 @@ function HandOver({ email, password, onClose }: { email: string; password: strin
   const [copied, setCopied] = useState(false);
   return (
     <div role="status" className="space-y-2 rounded-xl px-4 py-3 text-base leading-7" style={successStyle}>
-      <p>{T('أعطِ الشخص هذا بنفسك، ثم أغلق الرسالة:', 'Give the person this yourself, then close this message:')}</p>
+      <p>{T('حُفظت كلمة المرور. أعطِ الشخص هذا بنفسك، ثم أغلق الرسالة:', 'Password saved. Give the person this yourself, then close this message:')}</p>
       <p>{T('البريد', 'Email')}: <bdi dir="ltr" className="font-bold">{email}</bdi></p>
       <p>{T('كلمة المرور', 'Password')}: <bdi dir="ltr" className="break-all font-bold">{password}</bdi></p>
       <div className="flex flex-wrap gap-2">
@@ -151,7 +151,7 @@ function PermissionPicker({ permissions, chosen, onChange, idPrefix, locked = []
                 const fixed = locked.includes(p.key);
                 return (
                   <div key={p.key}>
-                    <label htmlFor={`${idPrefix}-${p.key}`} className={`flex min-h-11 items-center gap-3 rounded-xl px-2 ${fixed ? 'cursor-not-allowed' : 'cursor-pointer hover:bg-brand-cream'}`}>
+                    <label htmlFor={`${idPrefix}-${p.key}`} className={`flex min-h-11 scroll-mb-40 items-center sm:scroll-mb-0 gap-3 rounded-xl px-2 ${fixed ? 'cursor-not-allowed' : 'cursor-pointer hover:bg-brand-cream'}`}>
                       <input id={`${idPrefix}-${p.key}`} type="checkbox" className="h-5 w-5 shrink-0 accent-[#6B4226]" checked={fixed || chosen.includes(p.key)} disabled={fixed}
                         aria-describedby={fixed ? `${idPrefix}-${p.key}-why` : undefined} onChange={(e) => toggle(p.key, e.target.checked)} />
                       <span className="text-base">{language === 'ar' ? p.labelAr : p.labelEn ?? p.labelAr}</span>
@@ -298,8 +298,8 @@ function UserCard({ source, user, permissions, self, open, onOpen, onSaved }: {
           setTried(true);
           if (!passwordOk(password)) return;
           const typed = password;
-          void run(async () => { await setPassword(source, user.id, typed); setPw(''); setTried(false); onOpen(null); setHandOver(typed); },
-            T(`حفظنا كلمة المرور الجديدة لـ ${user.email}.`, `Saved the new password for ${user.email}.`));
+          // The hand-over message says it was saved and what to give; no second success message (P5.5).
+          void run(async () => { await setPassword(source, user.id, typed); setPw(''); setTried(false); onOpen(null); setHandOver(typed); }, null);
         }}>
           <div className="max-w-md">
             <OtherPasswordField id={`${user.id}-password`} label={T('كلمة المرور الجديدة', 'New password')} invalid={tried && !passwordOk(password)} value={password} onChange={setPw} />

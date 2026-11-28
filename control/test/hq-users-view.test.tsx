@@ -226,7 +226,7 @@ describe('HQ users page', () => {
     await act(async () => { cardOf(renderer, 'support@example.test').findAll((n) => n.type === 'button' && text(n).trim() === 'New password')[0]!.props.onClick(); await flush(); });
     await type(renderer, `${id}-password`, 'another long one');
     await submit(renderer, 'Save the password');
-    expect(text(cardOf(renderer, 'support@example.test'))).toContain('Saved the new password for support@example.test.');
+    expect(text(cardOf(renderer, 'support@example.test'))).toContain('Password saved. Give the person this yourself');
     const audit = await source.rpc('hq_audit_log');
     expect((audit.data as { action: string }[]).map((row) => row.action)).toEqual(expect.arrayContaining(['hq_user_access', 'hq_user_password']));
   });

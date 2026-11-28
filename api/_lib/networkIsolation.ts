@@ -13,7 +13,7 @@ import { guardMetaMutations } from './meta/transport.js';
 import { workflowEdge } from '../../src/lib/metaConnection/workflowPolicy.js';
 import { managedNode } from '../../src/lib/metaConnection/management.js';
 import { lineApproved } from './whatsappConnection.js';
-import { cloudAccountId, cloudPhoneNumberId, cloudRegisterPhoneNumberId, cloudSubscriptionAccountId, permitsWhatsAppCloud, permitsWhatsAppCloudSignup } from '../../src/lib/isolation/whatsappCloud.js';
+import { cloudAccountId, cloudPhoneNumberId, cloudRegisterPhoneNumberId, cloudSubscriptionAccountId, permitsWhatsAppCloud, permitsWhatsAppCloudSignup, permitsWhatsAppCloudSignupHealth } from '../../src/lib/isolation/whatsappCloud.js';
 import { cloudAccountApproved, cloudNumberApproved } from './whatsappCloud/lines.js';
 import { deploymentOrigin } from '../../src/lib/isolation/deployment.js';
 import { permitsMaqsam, permitsTelephony } from './telephony/egress.js';
@@ -68,7 +68,7 @@ async function permitsAnyWhatsAppLine(url: URL, method: string): Promise<boolean
 }
 
 async function permitsReviewedNetwork(url: URL, method: string): Promise<boolean> {
-  if (permitsWhatsAppLineService(url, method) || permitsWhatsAppCloudSignup(url, method) || permitsMetaRead(url, method) || permitsClientSummaryAi(url, method) || permitsProjectReaderModel(url, method) || permitsEjar(url, method) || permitsAiBillingPayments(url, method) || permitsBillingPayments(url, method)
+  if (permitsWhatsAppLineService(url, method) || permitsWhatsAppCloudSignup(url, method) || permitsWhatsAppCloudSignupHealth(url, method) || permitsMetaRead(url, method) || permitsClientSummaryAi(url, method) || permitsProjectReaderModel(url, method) || permitsEjar(url, method) || permitsAiBillingPayments(url, method) || permitsBillingPayments(url, method)
     || permitsAssistantModel(url, method) || permitsStudioWriterModel(url, method) || permitsReservationSms(url, method) || permitsReservationWhatsApp(url, method)
     || (process.env.APP_META_DRAFTS_ENABLED === 'true' && permitsMetaPausedCreation(url, method))
     || (process.env.APP_META_WORKFLOW_ENABLED === 'true' && !!workflowEdge(url, method))

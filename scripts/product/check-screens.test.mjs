@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { importsOf, isScreenCandidate, staleExceptions, stripComments, unreachable, SCREEN_EXCEPTIONS } from './check-screens.mjs';
 
 test('tests, previews and type files are never screens', () => {
@@ -27,7 +27,7 @@ test('follows static, re-export, dynamic and type-only imports', () => {
     "import './sub';",
     "import React from 'react';",
   ].join('\n');
-  const found = importsOf(join(dir, 'entry.tsx'), text).map((p) => p.slice(dir.length + 1)).sort();
+  const found = importsOf(join(dir, 'entry.tsx'), text).map((p) => p.slice(dir.length + 1).split(sep).join('/')).sort();
   assert.deepEqual(found, ['a.tsx', 'b.ts', 'd.tsx', 'sub/index.ts', 't.ts']);
 });
 

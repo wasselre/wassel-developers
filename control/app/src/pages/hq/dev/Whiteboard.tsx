@@ -492,7 +492,7 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
       onConnectRef.current({ source: from, target, sourceHandle: null, targetHandle: null });
       return;
     }
-    if (target && from[0] === 'p') return;
+    if (target && (target === from || from[0] === 'p')) return;
     dropFrom(state.fromNode as InternalNode, state.fromHandle?.position ?? Position.Right, point);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const onConnectRef = useRef(onConnect);
@@ -1433,6 +1433,23 @@ function ArrowEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, tar
     }, b.fail);
   };
   const drop = () => { if (d.arrowId && d.kind !== 'derived') b.removeArrow(d.kind, d.arrowId); };
+  // The other way round: the reversed arrow is saved first, then the old one goes.
+  const reverse = () => {
+    if (!d.arrowId || d.kind === 'derived') return;
+    const list = d.kind === 'edge' ? b.board.edges : b.board.links;
+    const arrow = list.find((a) => a.id === d.arrowId);
+    if (!arrow) return;
+    const kind = d.kind;
+    (kind === 'edge' ? saveBoardEdge : saveBoardLink)(b.source, { from: arrow.to, to: arrow.from, label: arrow.label ?? '', dashed: Boolean(arrow.dashed) })
+      .then(async (saved) => {
+        await (kind === 'edge' ? deleteEdge(b.source, arrow.id) : deleteBoardLink(b.source, arrow.id));
+        b.closeArrow();
+        b.apply((bd) => kind === 'edge'
+          ? { ...bd, edges: [...bd.edges.filter((e) => e.id !== arrow.id && !(e.from === saved.from && e.to === saved.to)), saved] }
+          : { ...bd, links: [...bd.links.filter((l) => l.id !== arrow.id && !(l.from === saved.from && l.to === saved.to)), saved] });
+      })
+      .catch(b.fail);
+  };
   return (
     <>
       <BaseEdge id={id} path={path} markerEnd={markerEnd} interactionWidth={18}
@@ -1458,6 +1475,7 @@ function ArrowEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, tar
               onKeyDown={(e) => { if (e.key === 'Enter') save({ label: word.trim() }); }} onBlur={() => { if (word.trim() !== d.label) save({ label: word.trim() }); }} /></label>
             <div className="flex flex-wrap gap-2">
               <button type="button" className={panelQuiet} onClick={() => save({ dashed: !d.dashed })}>{d.dashed ? T('خط متصل', 'Solid line') : T('خط متقطع', 'Dashed line')}</button>
+              <button type="button" className={panelQuiet} onClick={reverse}><ArrowLeftRight aria-hidden="true" size={16} />{T('اعكس الاتجاه', 'Reverse it')}</button>
               <button type="button" className={`${panelQuiet} !text-[#8E2F22]`} onClick={drop}><Trash2 aria-hidden="true" size={16} />{T('حذف السهم', 'Delete the arrow')}</button>
             </div>
           </div>
@@ -1482,6 +1500,8 @@ const BOARD_CSS = `
 .wb-plus.react-flow__handle-top { top: -32px; } .wb-plus.react-flow__handle-bottom { bottom: -32px; }
 .wb-plus.react-flow__handle-left { left: -32px; } .wb-plus.react-flow__handle-right { right: -32px; }
 .react-flow__node:hover .wb-plus { opacity: .5; }
+.react-flow__nodes:has(.react-flow__node-step:hover) .react-flow__node-step:not(:hover) .wb-plus { opacity: 0 !important; pointer-events: none; }
+.react-flow__node-step:hover { z-index: 999 !important; }
 .react-flow__node.selected .wb-plus, .wb-plus:hover, .wb-plus:focus-visible { opacity: 1; }
 .wb-plus:hover { background: #B8734F; }
 .wb-anchor.react-flow__handle { opacity: 0; pointer-events: none; width: 1px; height: 1px; min-width: 0; min-height: 0; border: 0; }

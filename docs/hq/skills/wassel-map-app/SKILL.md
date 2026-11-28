@@ -1,6 +1,6 @@
 ---
 name: wassel-map-app
-description: Step 3 of Wassel's product method (skill B). Maps Wassel's current app against a workspace's business map in Wassel HQ (for example Property Management, إدارة الأملاك). Walks HQ's screen catalogue, links each screen (page, tab, pop-up) to the steps it serves, records plain facts such as "screens for 4 of 7 steps", flags processes the app reveals that the sources missed, and lists screens that serve no step. Use when the product owner wants to see which steps the app covers, link screens to steps, or find unused screens. Never rates a process and never opens tickets or proposes fixes (that is wassel-improve-process).
+description: Step 3 of Wassel's product method (skill B) — map Wassel's current app against a workspace's business map in Wassel HQ. Use it whenever the product owner wants to link app screens (pages, tabs, pop-ups) to the map's steps, know how many steps have screens, find screens that serve no step, record a keep or remove decision on a screen, or find processes the app shows that the sources missed. It records facts only — never ratings, fixes or tickets. Not for drawing business processes (wassel-map-business) or improving a process (wassel-improve-process).
 ---
 
 # Step 3: map the app against the map

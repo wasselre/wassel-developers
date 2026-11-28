@@ -1,6 +1,6 @@
 ---
 name: wassel-improve-process
-description: Step 4 of Wassel's product method (skill C). Improves one business process of a workspace in Wassel's app (for example a Property Management process), through Wassel HQ, in four parts. 4a explains how the process runs in the app today; 4b challenges the target flow the product owner imagines against the business map until one flow is agreed; 4c drafts the gap as development tickets on the steps; 4d drafts 5 to 10 test cases from the real exceptions, records the results on TEST and the process's status honestly. Use when the product owner wants to pick the next process to improve, understand a process in the app, design how it should work, open tickets for it, write or run its test cases, or set its status. Also explains how step 5 (prove with a real office) is recorded.
+description: Step 4 of Wassel's product method (skill C), and the record of step 5 — improve one business process of a Wassel workspace in the app, through Wassel HQ. Use it whenever the product owner asks which process to improve next, how a process runs in the app today, wants his idea of how it should work challenged against the map, wants tickets for the gap (save_ticket) or tickets to remove screens decided in step 3, wants test cases from real exceptions or to record their results on TEST, or wants to set a process to Not usable, Works or Proven. Not for mapping the business (wassel-map-business), linking screens (wassel-map-app) or recording research (wassel-gather-sources).
 ---
 
 # Step 4: improve one process
@@ -115,7 +115,8 @@ When Muhammad reports the month is done:
 - Only a process that is Works can become Proven (HQ does not check this; you do). Proven also needs the process
   confirmed by a real operator (HQ refuses otherwise: `proven_needs_confirmation`).
 - Ask which office, from when to when, and whether they ever left Wassel for this job. Any leaving means not proven.
-- Record the month as a `report` source linked to the process («إثبات: <process> — <office> — <dates>», with what
+- Record the month as a `report` source linked to the process, with `details: {author: "Muhammad with Claude"}`
+  («إثبات: <process> — <office> — <dates>», with what
   the office reported). If a person from the office is to be recorded as a `person` source, ask for their consent
   first, as wassel-gather-sources does.
 - Then `save_process` with `id`, `status: "proven"`, a `statusNote` (office, dates, the report), and `version`,
@@ -124,9 +125,11 @@ When Muhammad reports the month is done:
 ## Screens decided for removal
 
 Step 3 records Muhammad's decision to remove a screen (`decide_screen`), but nobody removes it until there is a
-ticket. When he asks, draft one per screen (or one for a group): `save_ticket` with `targets: [{kind: "screen", id:
-"<screen key>"}]`, the problem («لا تخدم أي خطوة في الخريطة؛ قرار محمد بالإزالة»), and a `checkText` (the screen
-is gone, and nothing that served a step broke). It is ordered with the other tickets.
+ticket. When he asks: `list_screens` (`workspace`) for the screens decided `remove`, and `list_tickets`
+(`workspace`, `status: "all"`) so you do not duplicate a ticket. Draft one per screen (or one for a group) and show
+them; on his yes, `save_ticket` with `workspace`, `title`, `problem` («لا تخدم أي خطوة في الخريطة؛ قرار محمد
+بالإزالة»), `checkText` (the screen is gone, and nothing that served a step broke) and `targets: [{kind: "screen",
+id: "<screen key>"}]`. Put them in order with `reorder_tickets` only as Muhammad says.
 
 For the Thursday demo, `workspace_week` (`workspace`) gives what moved in the last 7 days: tickets done and how each
 was checked, processes whose status or confirmation changed, new sources.

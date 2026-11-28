@@ -1,6 +1,6 @@
 ---
 name: wassel-gather-sources
-description: Step 1 of Wassel's product method. Gathers the research for one workspace (for example Property Management, إدارة الأملاك) into Wassel HQ's development space through the HQ connection. Records interviews, people met, competitors, reports, files and links as sources, with each person's consent, links them to the workspace, and reports what is still missing. Use when the product owner says he met someone, held an interview, found a competitor or report, wants to add research to HQ, or asks what research a workspace still lacks. Does not map processes (that is wassel-map-business).
+description: Step 1 of Wassel's product method — put research for one Wassel workspace (Property Management / إدارة الأملاك first) into Wassel HQ's development space through the Wassel HQ connector. Use it whenever the product owner met someone (an operator, an expert), held an interview or meeting, found a competitor, report, file or link, wants to record consent or a transcript, or asks what research a workspace still lacks, in Arabic or English, even if he does not say "source". It records each item with save_source, links it to the workspace and reports gaps. Not for drawing processes (wassel-map-business), linking app screens (wassel-map-app) or tickets and test cases (wassel-improve-process).
 ---
 
 # Step 1: gather the sources into HQ
@@ -85,8 +85,9 @@ End every session with a short gap report for the workspace, from `list_sources`
 - **Unread or thin sources:** a source with no summary, an interview with no transcript or notes.
 - **Contradictions you noticed** between sources, each with both sources named.
 
-Do not count the reports later steps write about the app (titles starting «خريطة التطبيق» or «تحسين:») as
-research: they describe Wassel's app, not the business.
+Do not count the reports later steps write about the app as research (`details.author` «Muhammad with Claude»:
+«خريطة التطبيق …», «تحسين: …», «إثبات: …»): they describe Wassel's app, not the business. Sources Muhammad
+records here never use that author.
 
 Say it as facts and counts («مشغّل واحد فقط تمت مقابلته»), and suggest who to meet next only as a question. The
 current app is not gathered here: it is mapped in step 3 (wassel-map-app) from HQ's screen catalogue.

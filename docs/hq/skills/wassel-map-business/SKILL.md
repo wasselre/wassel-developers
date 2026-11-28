@@ -1,6 +1,6 @@
 ---
 name: wassel-map-business
-description: Step 2 of Wassel's product method (skill A). Maps how a workspace's business really works (for example Property Management, إدارة الأملاك), from the sources gathered in Wassel HQ only, never from the app. Draws the processes and their steps on HQ's whiteboard through the HQ connection, gives every box a source, argues every step that has none, and records which real operator confirmed each process. Use when the product owner wants to map, draw or check a workspace's business processes, add a process or step from an interview, or record an operator's confirmation. Does not look at the app's screens (that is wassel-map-app) and never rates or improves anything.
+description: Step 2 of Wassel's product method (skill A) — map how a Wassel workspace's business really runs in real offices (for example إدارة الأملاك), from the sources in Wassel HQ only, never from the app. Use it whenever the product owner wants to draw, add, change or check business processes and their steps on HQ's whiteboard («السبورة»), turn an interview into steps, argue steps that have no source, or record that a real operator confirmed a process. Not for app screens (wassel-map-app), research intake (wassel-gather-sources), or improving a process, tickets, test cases or status (wassel-improve-process).
 ---
 
 # Step 2: map the business from the sources
@@ -16,9 +16,10 @@ Read `reference/board.md` before your first drawing: box kinds, coordinates, the
 
 1. **Sources only. Never look at the app.** Do not call `list_screens`, do not link screens, do not reason from what
    the app does. The app is mapped against this map later (step 3, wassel-map-app). If Muhammad describes the app,
-   say that belongs to step 3. Steps 3 and 4 keep their results as `report` sources about the app: the facts report
-   (title starting «خريطة التطبيق») and the improvement reports (title starting «تحسين:»). They describe Wassel's
-   app, not the business: never read them as evidence, and never count them as a box's source.
+   say that belongs to step 3. Steps 3 to 5 keep their results as `report` sources written by Muhammad with
+   Claude (`details.author` «Muhammad with Claude»): the facts report («خريطة التطبيق …»), the improvement reports
+   («تحسين: …») and the proof reports («إثبات: …»). They describe Wassel's app, not the business: never read any
+   report with that author as evidence, and never count it as a box's source.
 2. **Every box has a source.** Link each process and each step to the sources it came from (`link_source`, `kind`
    `process` or `step`, with a `note` saying what the source says about it).
 3. **Argue every step with no source.** A step nobody reported is a guess, however reasonable. Ask: who said this,
@@ -48,7 +49,7 @@ workspace is, in Muhammad's words. Get his yes before going on.
   questions, not as the source of a step.
 - `get_board` for what is already drawn.
 - Tell Muhammad what you read in a short table: source, kind, what it is mainly about, anything you could not open.
-  List the «خريطة التطبيق» and «تحسين:» reports as "not used" (rule 1).
+  List the reports written by Muhammad with Claude (rule 1) as "not used".
   Name the contradictions you found. If the sources are too thin to map from (for example no operator interviewed),
   say so and suggest step 1 (wassel-gather-sources) first.
 

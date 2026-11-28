@@ -99,6 +99,29 @@ export const deleteStep = (s: HqSource, id: string) => dev<unknown>(s, 'step.del
 export const placeItems = (s: HqSource, items: { kind: 'step' | 'process'; id: string; x: number; y: number }[]) => dev<unknown>(s, 'steps.place', { items });
 export const saveEdge = (s: HqSource, from: string, to: string, label = '') => dev<DevEdge>(s, 'edge.save', { from, to, label });
 export const deleteEdge = (s: HqSource, id: string) => dev<unknown>(s, 'edge.delete', { id });
+// The workspace whiteboard: processes are frames (board coordinates), steps sit inside their frame (x, y from its corner).
+export type BoxKind = 'step' | 'decide' | 'start' | 'note';
+export type BoardTicket = { id: string; number: number; title: string; status: TicketStatus };
+export type BoardProcess = {
+  id: string; title: string; note: string; rules: string; status: ProcessStatus | null; confirmed: boolean; confirmedNote: string;
+  x: number | null; y: number | null; w: number | null; h: number | null; version: number; sourceIds: string[]; tickets: BoardTicket[];
+};
+export type BoardStep = {
+  id: string; processId: string; kind: BoxKind; title: string; note: string; rules: string; x: number | null; y: number | null;
+  version: number; sourceIds: string[]; screenKeys: string[]; tickets: BoardTicket[];
+};
+export type BoardArrow = { id: string; from: string; to: string; label: string; dashed: boolean };
+export type DevBoard = { workspace: string; processes: BoardProcess[]; steps: BoardStep[]; edges: BoardArrow[]; links: BoardArrow[] };
+export type BoardPlace = { kind: 'process'; id: string; x: number; y: number; w?: number; h?: number } | { kind: 'step'; id: string; x: number; y: number; processId?: string };
+export const loadBoard = (s: HqSource, workspace: string) => dev<DevBoard>(s, 'board.get', { workspace });
+export const placeOnBoard = (s: HqSource, items: BoardPlace[]) => dev<{ placed: number }>(s, 'board.place', { items });
+export const addBoardProcess = (s: HqSource, values: { workspace: string; title: string; x: number; y: number; w?: number; h?: number; after?: string }) => dev<BoardProcess>(s, 'board.process_add', values);
+export const addBoardStep = (s: HqSource, values: { processId: string; kind: BoxKind; title: string; x: number; y: number; after?: string; note?: string }) => dev<BoardStep>(s, 'board.step_add', values);
+export const saveBoardText = <T extends 'process' | 'step'>(s: HqSource, kind: T, id: string, values: { title?: string; note?: string; rules?: string }) =>
+  dev<T extends 'process' ? BoardProcess : BoardStep>(s, 'board.text', { kind, id, ...values });
+export const saveBoardEdge = (s: HqSource, values: { from: string; to: string; label?: string; dashed?: boolean }) => dev<BoardArrow>(s, 'board.edge_save', values);
+export const saveBoardLink = (s: HqSource, values: { from: string; to: string; label?: string; dashed?: boolean }) => dev<BoardArrow>(s, 'board.link_save', values);
+export const deleteBoardLink = (s: HqSource, id: string) => dev<unknown>(s, 'board.link_delete', { id });
 export const linkStepScreens = (s: HqSource, stepId: string, add: string[], remove: string[]) => dev<DevScreen[]>(s, 'step.screens', { stepId, add, remove });
 
 export const loadSources = (s: HqSource, filter: { kind?: SourceKind; workspace?: string; search?: string }) => dev<DevSourceRow[]>(s, 'sources.list', filter);

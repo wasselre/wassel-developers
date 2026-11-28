@@ -28,7 +28,7 @@ export default function Tickets({ source, workspace, navigate }: { source: HqSou
   return (
     <div className="space-y-5">
       <HqLink className={mainButton} navigate={navigate} to={{ name: 'devTicket', id: 'new', ws: workspace.key }}><Plus aria-hidden="true" size={18} />{T('تذكرة تطوير جديدة', 'New development ticket')}</HqLink>
-      <p className="text-sm leading-6 text-brand-earth">{T('أسرع طريقة: حدد خطوات أو إجراءات على اللوحة ثم «فتح تذكرة للمحدد».', 'The quickest way: select steps or processes on the board, then “Open a ticket for the selection”.')}</p>
+      <p className="text-sm leading-6 text-brand-earth">{T('أسرع طريقة: انقر خطوة أو إجراءً على اللوحة، ثم الزر الصغير «تذكرة».', 'The quickest way: click a step or a process on the board, then its small “Ticket” button.')}</p>
       <div className="flex flex-wrap items-end gap-x-6 gap-y-4">
         <Choices label={T('لمن', 'Whose')} value={whose} onChange={setWhose} options={[
           { value: 'everyone' as const, label: T('الكل', 'Everyone’s') },

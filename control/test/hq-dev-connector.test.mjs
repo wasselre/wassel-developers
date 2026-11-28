@@ -6,7 +6,9 @@ import {
   wizperRequest, wizperText,
 } from '../supabase/functions/hq-dev/core.mjs';
 
-const migration = readFileSync(new URL('../supabase/migrations/20261127120000_hq_dev_space.sql', import.meta.url), 'utf8');
+// Every development-space migration: the operations the database offers.
+const migration = ['20261127120000_hq_dev_space.sql', '20261128120000_hq_dev_whiteboard.sql']
+  .map((file) => readFileSync(new URL(`../supabase/migrations/${file}`, import.meta.url), 'utf8')).join('\n');
 
 function fakeDeps() {
   const calls = [];

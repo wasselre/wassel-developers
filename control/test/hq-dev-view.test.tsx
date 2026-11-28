@@ -1,5 +1,5 @@
 // The development space's screens against sample mode (the real control chain on PGlite): menu and landing for a
-// product owner who holds only hq.dev.use, the tabs, routes and refusals. The canvases need a browser and are
+// product owner who holds only hq.dev.use, the tabs, routes and refusals. The whiteboard needs a browser and is
 // checked there (docs/hq/dev-space.md).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
@@ -10,13 +10,18 @@ import { ControlI18nProvider, type Language } from '../app/src/i18n';
 import HqRoot from '../app/src/pages/hq/HqRoot';
 import { parseRoute, routeHref, type HqRoute } from '../app/src/pages/hq/routes';
 
-// The canvas needs a real browser; here it is a list of its boxes, so the board around it can be checked.
-vi.mock('../app/src/pages/hq/dev/Canvas', () => ({
-  default: ({ items, label }: { items: { id: string; data: { title: string } }[]; label: string }) => (
-    <ul aria-label={label}>{items.map((item) => <li key={item.id}>{item.data.title}</li>)}</ul>
-  ),
-  defaultPlace: (index: number) => ({ x: index * 320, y: 0 }),
-}));
+// The whiteboard needs a real browser; here it is a list of the board's processes, loaded the same way.
+vi.mock('../app/src/pages/hq/dev/Whiteboard', async () => {
+  const React = await import('react');
+  const data = await import('../app/src/data/dev');
+  return {
+    default: ({ source, workspace }: { source: HqSource; workspace: { key: string } }) => {
+      const [board, setBoard] = React.useState<Awaited<ReturnType<typeof data.loadBoard>> | null>(null);
+      React.useEffect(() => { void data.loadBoard(source, workspace.key).then(setBoard); }, [source, workspace.key]);
+      return <ul aria-label="board">{board?.processes.map((p) => <li key={p.id}>{p.title}</li>)}</ul>;
+    },
+  };
+});
 
 const mounted: ReactTestRenderer[] = [];
 

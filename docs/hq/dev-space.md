@@ -20,10 +20,10 @@ only `hq.dev.use`. HQ asks for the authenticator app (second factor) as for ever
 | Part | What it is | Where |
 | --- | --- | --- |
 | Sources | Competitors (sites, pages, screenshots), people met (operators, experts), interviews and meetings (recordings, transcript), our reports, files, links. Each can be linked to any number of workspaces, processes and steps. People and interviews record the person's agreement (given/refused/not asked, how, when); a recording is kept only with agreement given, and agreement cannot be withdrawn while a recording is kept (delete the recording first). | `hq_dev_sources`, `hq_dev_source_links`, files in `hq_dev_files` |
-| Processes | Per workspace: processes and subprocesses, with a status (not rated, Not usable, Works, Proven) and whether a real operator confirmed it (who: a person or interview source, or a note). | `hq_dev_processes` |
-| Steps | Boxes on the process's canvas with arrows between them; each step has roles, rules and real exceptions (they become test cases), and links to the screens it uses. | `hq_dev_steps`, `hq_dev_edges`, `hq_dev_step_screens` |
+| Processes | Per workspace: processes, each a frame on the workspace's whiteboard (`frame_x/y/w/h`), joined by arrows of their own (`hq_dev_process_links`; former subprocesses became such arrows), with a note, rules, a status (not rated, Not usable, Works, Proven) and whether a real operator confirmed it (who: a person or interview source, or a note). | `hq_dev_processes`, `hq_dev_process_links` |
+| Steps | Boxes inside their process's frame (x, y from the frame's corner), of kind step, decision, start/end or note, with arrows between them, also across processes of the workspace (dashed or not, with a word such as Yes/No). Each step has a note, rules (and the older roles and real exceptions, kept for tickets), and links to the screens it uses. | `hq_dev_steps`, `hq_dev_edges`, `hq_dev_step_screens` |
 | Screens | Every page and tab key of `src/lib/access/pages.ts` (and the workspaces' `pageGrants` files), plus named views inside them (pop-up, drawer, dialog) added by hand. Each carries its current picture. A screen linked to no step is listed as a candidate for removal. | `hq_dev_screens` |
-| Tickets | Opened from any selection on a board (one step, several steps, an area drawn around steps, one or more processes) or on their own: what is wrong, how to check it is fixed, a mockup (standalone HTML shown in a sandboxed frame), a video or voice note (uploaded or recorded in the page), files, comments, an assignee and an order per workspace. | `hq_dev_tickets`, `hq_dev_ticket_targets`, `hq_dev_ticket_comments` |
+| Tickets | Opened from a box's small Ticket button on the board (one line is enough), from a selection, or on their own: what is wrong, how to check it is fixed, a mockup (standalone HTML shown in a sandboxed frame), a video or voice note (uploaded or recorded in the page), files, comments, an assignee and an order per workspace. | `hq_dev_tickets`, `hq_dev_ticket_targets`, `hq_dev_ticket_comments` |
 
 HQ's support tickets (`hq_tickets`) belong to a client company, so development tickets are separate tables that reuse
 HQ's patterns (guard, audit, screens).
@@ -33,6 +33,18 @@ Files live in the private bucket `hq-dev` (50 MB each). HQ first reserves a slot
 under `capture/`. The browser can read objects a file row points at and its own reserved upload, upload only to its
 own slot, and remove only its own upload that no file uses. Every other removal (a deleted file, source, ticket or
 view, a replaced picture) happens in the `hq-dev` function after the database released the file.
+
+## The whiteboard (owner decision 2026-11-28)
+
+One board per workspace (`Whiteboard.tsx`, operations `board.*` in `control_private.hq_dev_board`). Zoomed out below
+50% the process frames read as the process map: each frame is one named box with its step count, status and badges,
+and the arrows between processes are the hand-drawn ones plus every step arrow that crosses from one process to
+another. Zoomed in, the frames open to their steps. The list of processes flies to one; a process link elsewhere in
+HQ (`#/dev-process/<id>`) opens the board on it. Clicking a box shows its small buttons (name, note, rules, source,
+screen for steps, ticket, status for processes, delete); the "+" around it adds a connected box on that side, and
+dragging a "+" onto another box draws an arrow. A box dragged into another frame moves to that process. The
+migration `20261128120000_hq_dev_whiteboard.sql` laid out what existed: frames in two columns per workspace, steps
+kept in their shape.
 
 ## How it works
 
@@ -120,6 +132,5 @@ answers "not set up".
 ## Not built (by decision)
 
 - AI features inside HQ: Claude does that work through the connection; HQ stores and shows.
-- A new whiteboard editor: the boards use `@xyflow/react` as the app's Workflow and Sales process canvases do
-  (boxes, arrows, drag, select, select an area).
+- A new whiteboard engine: the board uses `@xyflow/react` as the app's Workflow and Sales process canvases do.
 - Transcribing a ticket's voice note: Claude can read the file through the connection and write it as a comment.

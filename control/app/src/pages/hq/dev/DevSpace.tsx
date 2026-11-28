@@ -1,20 +1,19 @@
 // The development space: one workspace at a time, with its process board, sources, screens and tickets, and the
 // Claude connection. Everything is read and written through public.hq_dev (hq.dev.use).
-import { loadWeek, loadWorkspaces, type DevWorkspace } from '../../../data/dev';
+import { loadProcess, loadWeek, loadWorkspaces, type DevWorkspace } from '../../../data/dev';
 import type { HqSource } from '../../../data/hq';
 import { useHqText } from '../../../hqI18n';
 import { formatNumber } from '../../../i18n';
 import { useCan } from '../access';
 import { HqLink, type DevTab, type HqRoute, type Navigate } from '../routes';
 import { Denied, Loaded, PageTitle, quietButton, useLoad } from '../ui';
-import Board from './Board';
 import Connect from './Connect';
-import ProcessPage from './ProcessPage';
 import Screens from './Screens';
 import SourcePage from './SourcePage';
 import Sources from './Sources';
 import TicketPage from './TicketPage';
 import Tickets from './Tickets';
+import Whiteboard from './Whiteboard';
 import { StatusChip, formatDate, kindWords, useT } from './devUi';
 
 const TABS: { tab: DevTab; ar: string; en: string }[] = [
@@ -28,17 +27,23 @@ const TABS: { tab: DevTab; ar: string; en: string }[] = [
 export default function DevSpace({ source, route, navigate }: { source: HqSource; route: HqRoute; navigate: Navigate }) {
   const allowed = useCan('hq.dev.use');
   if (!allowed) return <Denied permission="hq.dev.use" />;
-  if (route.name === 'devProcess') return <ProcessPage key={route.id} source={source} id={route.id} navigate={navigate} />;
+  if (route.name === 'devProcess') return <ProcessOnBoard key={route.id} source={source} id={route.id} navigate={navigate} />;
   if (route.name === 'devSource') return <SourcePage key={route.id} source={source} id={route.id} navigate={navigate} />;
   if (route.name === 'devTicket') return <TicketPage key={`${route.id}:${route.targets ?? ''}`} source={source} id={route.id} ws={route.ws} targets={route.targets} navigate={navigate} />;
   if (route.name !== 'dev') return null;
   return <Home source={source} ws={route.ws} tab={route.tab ?? 'board'} navigate={navigate} />;
 }
 
-function Home({ source, ws, tab, navigate }: { source: HqSource; ws?: string; tab: DevTab; navigate: Navigate }) {
+/** A process link opens its workspace's board, brought to that process. */
+function ProcessOnBoard({ source, id, navigate }: { source: HqSource; id: string; navigate: Navigate }) {
+  const [state, reload] = useLoad(() => loadProcess(source, id), [source, id]);
+  return <Loaded state={state} onRetry={reload}>{(process) => <Home source={source} ws={process.workspace} tab="board" navigate={navigate} focus={process.id} />}</Loaded>;
+}
+
+function Home({ source, ws, tab, navigate, focus }: { source: HqSource; ws?: string; tab: DevTab; navigate: Navigate; focus?: string }) {
   const T = useT();
   const { language } = useHqText();
-  const [state, reload] = useLoad(() => loadWorkspaces(source), [source]);
+  const [state, reload, , refresh] = useLoad(() => loadWorkspaces(source), [source]);
   return (
     <>
       <PageTitle
@@ -70,7 +75,7 @@ function Home({ source, ws, tab, navigate }: { source: HqSource; ws?: string; ta
                 ))}
               </ul>
             </nav>
-            {tab === 'board' && <Board key={current.key} source={source} workspace={current} navigate={navigate} onChanged={reload} />}
+            {tab === 'board' && <Whiteboard key={current.key} source={source} workspace={current} navigate={navigate} focus={focus} onChanged={refresh} />}
             {tab === 'sources' && <Sources key={current.key} source={source} workspace={current} navigate={navigate} />}
             {tab === 'screens' && <Screens key={current.key} source={source} workspace={current} navigate={navigate} />}
             {tab === 'tickets' && <Tickets key={current.key} source={source} workspace={current} navigate={navigate} />}

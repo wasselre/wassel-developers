@@ -11,6 +11,12 @@ const PRODUCT = '00000000-0000-4000-8000-000000000302';
 const SUPPORT = '00000000-0000-4000-8000-000000000303';
 const OUTSIDER = '00000000-0000-4000-8000-000000000304';
 const db = new PGlite();
+const LEGACY_A = '00000000-0000-4000-8000-0000000004a1';
+const LEGACY_B = '00000000-0000-4000-8000-0000000004a2';
+const LEGACY_S1 = '00000000-0000-4000-8000-0000000004b1';
+const LEGACY_S2 = '00000000-0000-4000-8000-0000000004b2';
+const LEGACY_S3 = '00000000-0000-4000-8000-0000000004b3';
+const LEGACY_S4 = '00000000-0000-4000-8000-0000000004b4';
 
 async function as(user, aal, sql, params = []) {
   await db.query(`SELECT set_config('test.auth_uid', $1, false), set_config('test.jwt', $2, false)`,
@@ -59,6 +65,17 @@ beforeAll(async () => {
           ('${PRODUCT}', 'product@example.test'), ('${SUPPORT}', 'support@example.test');
         INSERT INTO public.fleet_operator_permissions(user_id, key) SELECT '${OWNER}', key FROM public.fleet_permission_catalog;
         INSERT INTO public.fleet_operator_permissions(user_id, key) VALUES ('${SUPPORT}', 'hq.clients.view');
+      `);
+    }
+    if (file.startsWith('20261128120000')) {
+      // Data from before the whiteboard: a process with a sub-process, placed and unplaced steps, in Marketing.
+      await db.exec(`
+        INSERT INTO public.hq_dev_processes(id, workspace, title, sort, created_by) VALUES
+          ('${LEGACY_A}', 'marketing', 'Legacy campaign', 0, 'test'), ('${LEGACY_B}', 'marketing', 'Legacy brief', 1, 'test');
+        UPDATE public.hq_dev_processes SET parent_id = '${LEGACY_A}' WHERE id = '${LEGACY_B}';
+        INSERT INTO public.hq_dev_steps(id, process_id, title, sort, position_x, position_y, created_by) VALUES
+          ('${LEGACY_S1}', '${LEGACY_A}', 'Placed one', 0, 500, 300, 'test'), ('${LEGACY_S2}', '${LEGACY_A}', 'Placed two', 1, 800, 420, 'test'),
+          ('${LEGACY_S3}', '${LEGACY_A}', 'Never placed', 2, NULL, NULL, 'test'), ('${LEGACY_S4}', '${LEGACY_B}', 'Only unplaced', 0, NULL, NULL, 'test');
       `);
     }
     await db.exec(readFileSync(`${MIGRATIONS}${file}`, 'utf8'));
@@ -364,6 +381,113 @@ describe('workflow rules from the first review', () => {
     const week = await dev(PRODUCT, 'workspace.week', { workspace: 'sales' });
     expect(week.ticketsDone.map((x) => x.id)).toContain(t.id);
     expect(week.processChanges.some((x) => x.title === 'Booking a unit (renamed)' && x.status === 'proven')).toBe(true);
+  });
+});
+
+describe('the workspace whiteboard', () => {
+  it('lays out what existed before it: frames per process, steps inside, sub-processes as arrows', async () => {
+    const board = await dev(PRODUCT, 'board.get', { workspace: 'marketing' });
+    const a = board.processes.find((p) => p.id === LEGACY_A); const b = board.processes.find((p) => p.id === LEGACY_B);
+    expect(a.x).toBeGreaterThan(b.x); // the first process on the right
+    expect(a.y).toBe(b.y);
+    const step = (id) => board.steps.find((s) => s.id === id);
+    // Placed steps keep their shape, moved to start inside the frame and mirrored as the Arabic board showed them.
+    expect([step(LEGACY_S1).x, step(LEGACY_S1).y]).toEqual([340, 80]);
+    expect([step(LEGACY_S2).x, step(LEGACY_S2).y]).toEqual([40, 200]);
+    // The unplaced one goes in a row below; every step fits inside its frame.
+    expect(step(LEGACY_S3).y).toBeGreaterThan(200);
+    for (const s of board.steps) {
+      const f = board.processes.find((p) => p.id === s.processId);
+      expect(s.x).toBeGreaterThanOrEqual(0); expect(s.y).toBeGreaterThanOrEqual(0);
+      expect(s.x + 180).toBeLessThanOrEqual(f.w); expect(s.y + 70).toBeLessThanOrEqual(f.h);
+    }
+    expect(step(LEGACY_S4).kind).toBe('step');
+    expect(board.links).toEqual([expect.objectContaining({ from: LEGACY_A, to: LEGACY_B, dashed: true })]);
+  });
+
+  let p1; let p2; let s1; let s2; let s3;
+  it('adds processes and boxes of every kind, joined as they are added', async () => {
+    p1 = (await dev(PRODUCT, 'board.process_add', { workspace: 'sales', title: 'Lead intake', x: 1000, y: 0, w: 900, h: 400 })).id;
+    const second = await dev(PRODUCT, 'board.process_add', { workspace: 'sales', title: 'Viewing', x: 0, y: 0, after: p1 });
+    p2 = second.id;
+    expect([second.w, second.h]).toEqual([900, 400]);
+    s1 = (await dev(PRODUCT, 'board.step_add', { processId: p1, kind: 'start', title: 'A lead arrives', x: 700, y: 80 })).id;
+    const q = await dev(PRODUCT, 'board.step_add', { processId: p1, kind: 'decide', title: 'Serious?', x: 450, y: 80, after: s1 });
+    s2 = q.id;
+    expect(q.kind).toBe('decide');
+    // A box in another process, joined from the decision with a word on the arrow.
+    s3 = (await dev(PRODUCT, 'board.step_add', { processId: p2, title: 'Book a viewing', x: 600, y: 80, after: s2, label: 'Yes' })).id;
+    await fails(dev(PRODUCT, 'board.step_add', { processId: p1, kind: 'circle', title: 'Nope' }), /invalid_kind/);
+    await fails(dev(PRODUCT, 'board.step_add', { processId: p1, title: 'x' }), /invalid_title/);
+    await fails(dev(PRODUCT, 'board.step_add', { processId: p1, title: 'Far away', after: LEGACY_S1 }), /invalid_after/);
+    const board = await dev(PRODUCT, 'board.get', { workspace: 'sales' });
+    expect(board.edges).toEqual(expect.arrayContaining([expect.objectContaining({ from: s1, to: s2, label: '' }),
+      expect.objectContaining({ from: s2, to: s3, label: 'Yes', dashed: false })]));
+    expect(board.links).toEqual([expect.objectContaining({ from: p1, to: p2 })]);
+  });
+
+  it('joins any two steps of a workspace, and any two of its processes, never across workspaces', async () => {
+    const e = await dev(PRODUCT, 'board.edge_save', { from: s3, to: s1, label: 'No-show', dashed: true });
+    expect(e).toEqual(expect.objectContaining({ from: s3, to: s1, label: 'No-show', dashed: true }));
+    // Saving again with only dashed keeps the word.
+    expect((await dev(PRODUCT, 'board.edge_save', { from: s3, to: s1, dashed: false })).label).toBe('No-show');
+    await fails(dev(PRODUCT, 'board.edge_save', { from: s3, to: LEGACY_S1 }), /step_not_found/);
+    await fails(dev(PRODUCT, 'board.edge_save', { from: s3, to: s3 }), /invalid_to/);
+    await fails(dev(PRODUCT, 'board.edge_save', { from: s3, to: s1, dashed: 'yes' }), /invalid_dashed/);
+    const l = await dev(PRODUCT, 'board.link_save', { from: p2, to: p1, label: 'Lost' });
+    await fails(dev(PRODUCT, 'board.link_save', { from: p2, to: LEGACY_A }), /process_not_found/);
+    await dev(PRODUCT, 'board.link_delete', { id: l.id });
+    await fails(dev(PRODUCT, 'board.link_delete', { id: l.id }), /link_not_found/);
+  });
+
+  it('moves frames and boxes, and a box dropped in another process joins it with its arrows', async () => {
+    await dev(PRODUCT, 'board.place', { items: [{ kind: 'process', id: p2, x: -50, y: 20, w: 1000, h: 500 }, { kind: 'step', id: s2, x: 300, y: 90, processId: p2 }] });
+    const board = await dev(PRODUCT, 'board.get', { workspace: 'sales' });
+    const f = board.processes.find((p) => p.id === p2);
+    expect([f.x, f.y, f.w, f.h]).toEqual([-50, 20, 1000, 500]);
+    expect(board.steps.find((s) => s.id === s2)).toEqual(expect.objectContaining({ processId: p2, x: 300, y: 90 }));
+    // Its arrow out now belongs to its new process: deleting the old one keeps it.
+    const edges = (await db.query(`SELECT process_id FROM public.hq_dev_edges WHERE from_step = '${s2}'`)).rows;
+    expect(edges.every((r) => r.process_id === p2)).toBe(true);
+    await fails(dev(PRODUCT, 'board.place', { items: [{ kind: 'step', id: s2, x: 1, y: 1, processId: LEGACY_A }] }), /invalid_processId/);
+    await fails(dev(PRODUCT, 'board.place', {}), /invalid_items/);
+    await fails(dev(PRODUCT, 'board.place', { items: [{ kind: 'step', id: s2 }] }), /invalid_items/);
+    await fails(dev(PRODUCT, 'board.place', { items: [{ kind: 'frame', id: s2, x: 1, y: 1 }] }), /invalid_items/);
+  });
+
+  it('saves a box\'s words, and a note box is named by its note', async () => {
+    const p = await dev(PRODUCT, 'board.text', { kind: 'process', id: p1, title: 'Lead intake and triage', rules: 'Answer within the hour.', note: 'From the sales interview.' });
+    expect(p).toEqual(expect.objectContaining({ title: 'Lead intake and triage', rules: 'Answer within the hour.', note: 'From the sales interview.' }));
+    const n = (await dev(PRODUCT, 'board.step_add', { processId: p1, kind: 'note', title: 'Note', note: 'first words' })).id;
+    const saved = await dev(PRODUCT, 'board.text', { kind: 'step', id: n, note: 'Agents call back from their own phones.' });
+    expect(saved.title).toBe('Agents call back from their own phones.');
+    await fails(dev(PRODUCT, 'board.text', { kind: 'step', id: s1, title: '' }), /invalid_title/);
+    await fails(dev(PRODUCT, 'board.text', { kind: 'thing', id: s1, title: 'Hi there' }), /invalid_kind/);
+  });
+
+  it('shows on each box its sources, screens and open tickets', async () => {
+    const src = await dev(PRODUCT, 'source.save', { kind: 'report', title: 'Sales report' });
+    await dev(PRODUCT, 'source.link', { sourceId: src.id, kind: 'step', id: s1 });
+    const t = await dev(PRODUCT, 'ticket.save', { workspace: 'sales', title: 'Faster lead alerts', problem: 'Agents miss leads.', targets: [{ kind: 'step', id: s1 }] });
+    const board = await dev(PRODUCT, 'board.get', { workspace: 'sales' });
+    const box = board.steps.find((s) => s.id === s1);
+    expect(box.sourceIds).toEqual([src.id]);
+    expect(box.tickets).toEqual([expect.objectContaining({ number: t.number, title: 'Faster lead alerts', status: 'open' })]);
+  });
+
+  it('works through the connector, and only for those who hold the key', async () => {
+    await fails(dev(SUPPORT, 'board.get', { workspace: 'sales' }), /permission_required/);
+    await fails(dev(PRODUCT, 'board.nothing', {}), /unknown_operation/);
+    await fails(dev(PRODUCT, 'board.get', { workspace: 'nowhere' }), /workspace_not_found/);
+    await fails(as(PRODUCT, 'aal2', `SELECT control_private.hq_dev_board('${PRODUCT}', 'app', 'board.get', '{"workspace":"sales"}')`), /permission denied/);
+  });
+
+  it('deletes a process with its boxes and arrows, keeping the other process\'s boxes', async () => {
+    await dev(PRODUCT, 'process.delete', { id: p2 });
+    const board = await dev(PRODUCT, 'board.get', { workspace: 'sales' });
+    expect(board.steps.some((s) => s.id === s2 || s.id === s3)).toBe(false);
+    expect(board.steps.some((s) => s.id === s1)).toBe(true);
+    expect(board.links).toEqual([]);
   });
 });
 

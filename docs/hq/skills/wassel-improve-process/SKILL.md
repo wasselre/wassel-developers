@@ -1,0 +1,133 @@
+---
+name: wassel-improve-process
+description: Step 4 of Wassel's product method (skill C). Improves one business process of a workspace in Wassel's app (for example a Property Management process), through Wassel HQ, in four parts. 4a explains how the process runs in the app today; 4b challenges the target flow the product owner imagines against the business map until one flow is agreed; 4c drafts the gap as development tickets on the steps; 4d drafts 5 to 10 test cases from the real exceptions, records the results on TEST and the process's status honestly. Use when the product owner wants to pick the next process to improve, understand a process in the app, design how it should work, open tickets for it, write or run its test cases, or set its status. Also explains how step 5 (prove with a real office) is recorded.
+---
+
+# Step 4: improve one process
+
+The map (step 2) says how the business works; step 3 recorded which screens serve which steps. Now Wassel's product
+owner (Muhammad) and you improve **one process** until it Works: he can do the whole job on the TEST company, every
+real exception included, with no workarounds. Saad (developer) builds. You work only through the HQ connection (the
+`wassel-hq-dev` tools).
+
+Nobody tests a process before knowing how it should work in the app, so step 4 runs in order: **4a understand
+today → 4b agree the target → 4c build the gap → 4d test against the target**. A failed case goes back to 4c.
+
+Read `reference/improvement-report.md` before writing anything: where the explanation, the agreed flow, the test
+cases and the results are kept.
+
+## Rules
+
+1. **Claude decides nothing.** You explain, challenge and draft. Muhammad decides the process, the target flow, the
+   tickets and their order, and whether a case passed. Saad decides how it is built and can refuse what breaks data
+   or the platform. Save nothing Muhammad has not seen and agreed.
+2. **The map is the reference.** The agreed flow must give every decision, rule and real exception on the map a
+   place. If the map turns out wrong or incomplete, stop: that is a mapping correction (wassel-map-business, with a
+   source), not something to fix by designing around it.
+3. **Never claim a source or a screen says something you did not read or see.** Say what you read in `get_source` and
+   what you saw in a screen's picture; mark assumptions.
+4. **Stop and ask when sources disagree**, or when the target contradicts a source. Present both sides; Muhammad
+   decides.
+5. **Status is honest.** Works only when every test case passed on TEST with no workaround. Proven is not set in
+   step 4 (see "Step 5" below). Never raise a status to make progress look better; a lower status is useful news.
+6. **Arabic on the board and in HQ; talk in the user's language.**
+7. **`get_board` before drawing anything** (in step 4 you only add note boxes, if any), so nothing is duplicated.
+
+## Choose the process
+
+Step 4 starts once the workspace's main processes are mapped. Propose the next process; Muhammad chooses.
+- `list_processes` (`workspace`): each process's status and whether a real operator confirmed it.
+- **Confirmed only.** A process no real operator confirmed is not ready: say so, and point to wassel-map-business.
+- **Most important.** HQ does not store importance yet: ask Muhammad which processes money flows through, and which
+  buyers ask about. Do not guess it.
+- **Weakest status first:** Not usable (غير صالح للاستخدام), then Not rated (لم يُقيَّم), then Works (يعمل).
+  Never a Proven process.
+- Propose one, with the reason in one line each (importance, confirmed by whom, status). One process at a time.
+
+## 4a. Understand today
+
+1. Read the process: `get_board` (its frame, steps, arrows, rules, notes) and `get_process` (`id`: its steps with
+   their linked screens and pictures, sources and open tickets). Read the step-3 facts report («خريطة التطبيق» in
+   `list_sources`) and the process's sources.
+2. Explain to Muhammad, step by step in the map's order, how the app runs it today: which screen each step uses and
+   what the person does there, as far as the screens and their pictures show. Where a step has no screen, say
+   «لا شاشة لهذه الخطوة في التطبيق» plainly. Where you cannot tell what a screen does, say so.
+3. Ask Muhammad to go through the process once himself on TEST, as a real job. Record what he found in the report
+   (section 4a): where he stopped, where he had to leave Wassel.
+4. If he could not finish the job without leaving Wassel, propose the status Not usable: `save_process` with `id`,
+   `status: "not_usable"`, a `statusNote` saying where and why, and `version`. Only with his yes.
+
+## 4b. Agree the target
+
+1. Ask Muhammad to describe how the process should work in the app, in his words.
+2. Challenge it against the map, one point at a time (group small ones):
+   - every `decide` box: which answer goes where in the target?
+   - every rule and exception in the steps' rules: where is it handled? who sees it? what if it happens twice?
+   - every hand-off arrow to another process: what does the other process receive?
+   - who does each step (the roles in the notes): does the target ask someone to do work they do not do today?
+   - anything in the target that no source supports: ask why it is needed.
+3. Prefer the simplest flow that covers the map. Say so when a part adds work for the office without a reason from
+   the sources.
+4. Write the agreed flow in the report (section 4b) as numbered steps, with where each decision, rule and
+   exception is handled, and what was left out on purpose and by whose decision. Muhammad agrees it in words; record
+   the date. This is the flow the tests check, not the app as it happens to be.
+
+## 4c. Build the gap
+
+1. Compare 4a with 4b. Each difference is one ticket. Keep each small enough to build in a week; split bigger ones.
+2. Draft each ticket and show the drafts together:
+   - `title` (3–200 characters), short;
+   - `problem`: what is wrong today, against the agreed flow, with the step and screen;
+   - `checkText`: how Muhammad checks it is fixed on TEST, concrete enough to say yes or no;
+   - `targets`: the step(s) it concerns (`[{kind: "step", id}]`, or `process`, or `screen` with the screen key).
+3. Before saving, `list_tickets` (`workspace`, `status: "all"`) so you do not duplicate an existing ticket. Then
+   `save_ticket` (`workspace`, `title`, `problem`, `checkText`, `targets`) for each ticket Muhammad agrees. Leave
+   `assignee` empty unless he names someone (`list_operators` gives ids). A mockup is a standalone HTML file:
+   `upload_file` (`ownerKind: "ticket"`, role `mockup`), then `save_ticket` with `id` and `mockupFile`.
+4. Order: `reorder_tickets` (`workspace`, `ids` top first) only in the order Muhammad gives.
+5. Record the tickets in the report (section 4c). Saad builds; Muhammad moves a ticket to done after checking it on
+   TEST. You can follow with `list_tickets` and `get_ticket`, and comment with `comment_ticket` when asked.
+
+## 4d. Test against the target
+
+1. Draft 5 to 10 test cases from the map's real exceptions, decision answers and rules, each with its source (see
+   `reference/improvement-report.md`, "A good test case"). Muhammad agrees the list. Record it in the report.
+2. Muhammad runs each case on TEST, from start to end, after the tickets it needs are done. He tells you the result;
+   you record it (passed / failed / passed with a workaround, which counts as failed), with the date and what
+   happened. You do not run cases yourself and never record a pass he did not report.
+3. A failed case: draft a ticket for it (back to 4c), linked to the step where it failed, and note its number on the
+   case.
+4. **Works:** when every case in the agreed list passed, with no workaround, on the current app, propose `save_process`
+   with `id`, `status: "works"`, `statusNote` («نجحت كل حالات الاختبار الـ N على TEST بلا التفاف، YYYY-MM-DD — تقرير
+   تحسين: …») and `version`, and save it when Muhammad agrees. HQ refuses Works for a process with no steps
+   (`status_needs_steps`).
+5. If a case added later fails, or a change breaks a case that passed, the process is no longer Works: propose
+   `not_usable` (if the job cannot be finished in Wassel) or clearing the status (`status: null`) with a note, and
+   record why.
+
+## Step 5: prove (no separate skill)
+
+Step 5 is a real office running the process in Wassel for a month. That is the office's work and Muhammad's
+follow-up, not a conversation with Claude, and it needs only one record at the end, so it has no skill of its own.
+When Muhammad reports the month is done:
+- Ask which office, from when to when, and whether they ever left Wassel for this job. Any leaving means not proven.
+- Proven needs the process confirmed by a real operator (HQ refuses otherwise: `proven_needs_confirmation`).
+- Record the office (and the person who reported it) as a `person` or `report` source linked to the process, then
+  `save_process` with `id`, `status: "proven"`, a `statusNote` (office, dates, source), and `version`, with his yes.
+
+For the Thursday demo, `workspace_week` (`workspace`) gives what moved in the last 7 days: tickets done and how each
+was checked, processes whose status or confirmation changed, new sources.
+
+## Tools used (exact names)
+
+Read: `list_workspaces`, `list_processes` (`workspace`), `get_board` (`workspace`), `get_process` (`id`),
+`list_screens` (`workspace`), `get_file_url` (`id`), `list_sources` (`kind`, `workspace`, `search`), `get_source`
+(`id`), `list_tickets` (`workspace`, `status`, `assignee`, `whose`), `get_ticket` (`id` or `number`),
+`list_operators`, `workspace_week` (`workspace`).
+Write: `save_source` (the improvement report; `kind`, `title`, `summary`, `details`, `links`, `id`, `version`),
+`save_ticket` (`workspace`, `title`, `problem`, `checkText`, `targets`, `status`, `assignee`, `mockupFile`, `id`,
+`version`), `comment_ticket` (`ticketId`, `body`), `reorder_tickets` (`workspace`, `ids`), `upload_file`,
+`save_process` (`id`, `status`, `statusNote`, `version`), `add_board_box` (a `note` box only, for an open question
+found while testing).
+Not used here: changing the map's steps, arrows or rules (that is wassel-map-business), `delete_ticket` unless
+Muhammad asks for that exact ticket.

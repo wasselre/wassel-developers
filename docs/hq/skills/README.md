@@ -1,0 +1,39 @@
+# Claude skills for Wassel's product method
+
+Four claude.ai skills guide Claude through the product method, one job each. Claude works only through Wassel HQ's
+development space («مساحة التطوير», https://hq.wassel.re) and its connection (the `hq-dev` MCP server; tools in
+`control/supabase/functions/hq-dev/core.mjs`, board conventions in `docs/hq/dev-space.md`). The method itself is the
+owner's explainer (https://claude.ai/artifact/AjGfsDNvTmGyhPP1pGNEzH) and the "Simple plan" tab of
+https://claude.ai/artifact/9sDFt2VxXEB6iFsT6DzeZH.
+
+| Step | Skill | Use it when |
+| --- | --- | --- |
+| 1 Gather | [`wassel-gather-sources`](wassel-gather-sources/SKILL.md) | Muhammad met someone, held an interview, found a competitor, report, file or link, or wants to know what research a workspace still lacks |
+| 2 Map the business (skill A) | [`wassel-map-business`](wassel-map-business/SKILL.md) | Drawing the workspace's processes and steps from the sources only, arguing steps with no source, recording which operator confirmed a process |
+| 3 Map the app (skill B) | [`wassel-map-app`](wassel-map-app/SKILL.md) | Linking the app's screens to the map's steps, recording facts ("screens for 4 of 7 steps"), flagging processes the app reveals, listing screens that serve no step |
+| 4 Improve one process (skill C) | [`wassel-improve-process`](wassel-improve-process/SKILL.md) | 4a explain today's flow, 4b agree the target against the map, 4c tickets for the gap, 4d 5–10 test cases on TEST and the honest status |
+| 5 Prove | none (recorded with `wassel-improve-process`) | A real office has run the process in Wassel for a month: one `save_process` with Proven, explained at the end of skill C |
+
+Step 5 has no skill because it is a month of a real office's work, not a conversation with Claude; Claude's only
+part is recording the result, and HQ itself refuses Proven for a process no real operator confirmed.
+
+The rules every skill keeps: Claude decides nothing; Arabic on the board, the user's language in chat; `get_board`
+before drawing; never claim a source says what was not read in it; stop and ask when sources disagree. Steps 2 and 3
+record facts only and never rate or fix: every process stays Not rated until step 4.
+
+Each skill is self-contained (its own rules and tool list), because each is uploaded and switched on separately.
+The first draft, `wassel-process-map` (it mixed steps 2 and 3), is replaced by `wassel-map-business` and
+`wassel-map-app`.
+
+## Upload to claude.ai (the owner)
+
+1. Get the zips: `/Users/rayyanabanumay/Coding/Projects/Wassel/hq-skills/<skill-name>.zip` on the Mac Studio, or
+   make one from this folder: `cd docs/hq/skills && zip -r <skill-name>.zip <skill-name>` (the zip holds the folder,
+   with `SKILL.md` inside it).
+2. In claude.ai, as an organisation owner: Settings → Capabilities → Skills (organisation skills) → upload the zip.
+   Do it once per skill. If a skill of the same name exists (for example after an update), replace it.
+3. Muhammad switches the skills on in his own claude.ai (Settings → Capabilities → Skills) and connects HQ: in HQ,
+   «اتصال Claude» makes his personal connection address; he adds it in claude.ai as a custom connector.
+4. In a chat he just asks for the work («لنرسم عمليات إدارة الأملاك من المصادر»); Claude loads the matching skill.
+
+When a tool in `core.mjs` changes name or arguments, update the skills that use it and upload the new zips.

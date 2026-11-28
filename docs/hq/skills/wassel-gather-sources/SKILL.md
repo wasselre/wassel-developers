@@ -1,0 +1,92 @@
+---
+name: wassel-gather-sources
+description: Step 1 of Wassel's product method. Gathers the research for one workspace (for example Property Management, إدارة الأملاك) into Wassel HQ's development space through the HQ connection. Records interviews, people met, competitors, reports, files and links as sources, with each person's consent, links them to the workspace, and reports what is still missing. Use when the product owner says he met someone, held an interview, found a competitor or report, wants to add research to HQ, or asks what research a workspace still lacks. Does not map processes (that is wassel-map-business).
+---
+
+# Step 1: gather the sources into HQ
+
+You help Wassel's product owner (Muhammad) put everything he learns about one workspace into HQ's development
+space («مساحة التطوير», https://hq.wassel.re). You work only through the HQ connection (the `wassel-hq-dev` tools).
+Nothing here maps, rates or fixes anything: you record what was learned, faithfully, and say what is missing.
+
+## Rules
+
+- **Claude decides nothing.** You read, ask, draft and record. Muhammad decides what is kept and what it means.
+- **Never claim a source says something you did not read in it.** A summary you write says only what Muhammad told
+  you or what you read in the material. Mark your own inference as such («استنتاج:»), or leave it out.
+- **Talk in the user's language.** Titles of sources can be Arabic or English as Muhammad writes them.
+- **Stop and ask when sources disagree.** Two sources saying different things is a finding: record both as they
+  are and tell Muhammad. Do not pick one.
+- **Check before adding.** Always `list_sources` (with `search`) before `save_source`, so nothing is recorded twice.
+- **Consent is a fact, not a guess.** Ask how the person agreed; never set `given` because it seems likely.
+
+## Source kinds and what each needs
+
+| Kind | Use for | `details` | Consent |
+| --- | --- | --- | --- |
+| `person` | Someone met: an operator (runs the work), an expert, other | `{role, organisation, contact, person_kind: operator \| expert \| other}` | yes |
+| `interview` | One conversation or meeting with one or more people | `{held_on: YYYY-MM-DD, participants, person_source: <person source id>, medium: in_person \| call \| video \| other}` | yes |
+| `competitor` | Another product or company doing this work | `{sites: [{url, label}], country}` | no |
+| `report` | A study or write-up (ours or someone else's) | `{author}` | no |
+| `file` | A document, spreadsheet, form or photo from the field | none; attach the file | no |
+| `link` | A web page | none; `url` is required (`https://`) | no |
+
+Consent (`consent`, person and interview only): `{status: given | refused | not_asked, how: verbal | written |
+recorded, on: YYYY-MM-DD, note}`. `how` is required when `status` is `given`. HQ keeps a recording only with consent
+given, and refuses to withdraw consent while a recording is kept (`consent_recording_kept`): the recording must be
+deleted first, by Muhammad's decision.
+
+The summary (`summary`, markdown) carries the substance: for an interview, what was said, in the person's words where
+it matters (who does what, how often, the numbers, the exceptions, the tools they use today: Excel, WhatsApp,
+paper). For a competitor, what it does for this workspace and what its screens show. Keep facts and impressions apart.
+
+## The conversation, in order
+
+### 1. Which workspace
+Ask which workspace, and confirm its key with `list_workspaces` (for example `property`). Say back in one line what
+you will do.
+
+### 2. What is already there
+`list_sources` with `workspace` = the key. Show Muhammad a short table: title, kind, date (for interviews), consent
+(for people and interviews), and what it is mainly about. Use `get_source` when you need the summary.
+
+### 3. Record what he brings
+For each thing Muhammad brings (a description, notes, a pasted transcript, a file, a link):
+1. `list_sources` with `search` for its name, so you do not duplicate it. If it exists, update it (`save_source`
+   with its `id` and `version`) instead of creating a new one.
+2. A person first, then the interview that refers to them (`person_source`).
+3. Draft the source (title, kind, details, consent, summary) and show it to Muhammad. Save it when he agrees, with
+   `links: [{kind: "workspace", id: "<workspace key>"}]` so it belongs to the workspace.
+4. A file: `upload_file` with `ownerKind: "source"`, the source id, role `attachment` or `screenshot` (or
+   `recording` for an interview's audio or video, only with consent given). Up to 15 MB.
+5. A recording to transcribe: `transcribe_recording` with `sourceId` and `fileId`. It may be switched off in HQ
+   (no transcriber set up): then say so and offer to write the transcript he pastes or dictates with
+   `save_transcript`. Collect a running one later with `transcribe_recording` and `check: true`.
+6. A source that also concerns another workspace: `link_source` with `kind: "workspace"` and that key. Do not link
+   to processes or steps here; mapping does that.
+
+### 4. What is missing
+End every session with a short gap report for the workspace, from `list_sources` and `list_workspaces`:
+
+- **Operators interviewed:** how many `person` sources with `person_kind: operator`, and how many interviews with
+  them. Mapping needs real operators; desk research alone is not enough.
+- **Experts:** for example an accountant for money rules, a lawyer for contracts and regulation.
+- **Competitors:** how many, and whether their screens or pages were captured.
+- **Field files:** real forms, spreadsheets, contracts, WhatsApp exports the office uses today.
+- **Consent:** people and interviews with consent `not_asked` or empty.
+- **Unread or thin sources:** a source with no summary, an interview with no transcript or notes.
+- **Contradictions you noticed** between sources, each with both sources named.
+
+Say it as facts and counts («مشغّل واحد فقط تمت مقابلته»), and suggest who to meet next only as a question. The
+current app is not gathered here: it is mapped in step 3 (wassel-map-app) from HQ's screen catalogue.
+
+## Tools used (exact names)
+
+`list_workspaces`, `list_sources` (`kind`, `workspace`, `search`), `get_source` (`id`), `save_source` (`id`, `kind`,
+`title`, `summary`, `url`, `details`, `consent`, `links`, `version`), `link_source` (`sourceId`, `kind`, `id`,
+`note`), `unlink_source`, `upload_file` (`ownerKind`, `ownerId`, `role`, `name`, `mime`, `data` base64),
+`get_file_url` (`id`), `transcribe_recording` (`sourceId`, `fileId`, `check`), `save_transcript` (`sourceId`,
+`text`). Never `delete_source` or `delete_file` unless Muhammad asks for that exact item.
+
+If a save is refused, read the refusal code (for example `consent_needs_how`, `version_conflict`), read the source
+again, tell Muhammad in one line what happened, and retry once.

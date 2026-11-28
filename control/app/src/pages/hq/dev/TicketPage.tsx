@@ -63,12 +63,12 @@ async function resolveTargets(source: HqSource, ws: string, raw?: string): Promi
 
 function Targets({ targets, onRemove, navigate }: { targets: DevTicketTarget[]; onRemove?: (target: DevTicketTarget) => void; navigate: Navigate }) {
   const T = useT();
-  if (!targets.length) return <p className="text-base text-brand-earth">{T('لا تخص خطوة أو إجراءً بعينه. افتح التذكرة من اللوحة لتربطها بالمحدد.', 'Not on a particular step or process. Open a ticket from the board to tie it to a selection.')}</p>;
+  if (!targets.length) return <p className="text-base text-brand-earth">{T('لا تخص خطوة أو عملية بعينها. افتح التذكرة من اللوحة لتربطها بالمحدد.', 'Not on a particular step or process. Open a ticket from the board to tie it to a selection.')}</p>;
   return (
     <ul className="space-y-1">
       {targets.map((target) => (
         <li key={`${target.kind}:${target.id}`} className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-bold text-brand-earth">{target.kind === 'step' ? T('خطوة', 'Step') : target.kind === 'screen' ? T('شاشة', 'Screen') : T('إجراء', 'Process')}</span>
+          <span className="text-sm font-bold text-brand-earth">{target.kind === 'step' ? T('خطوة', 'Step') : target.kind === 'screen' ? T('شاشة', 'Screen') : T('عملية', 'Process')}</span>
           {target.processId
             ? <HqLink to={{ name: 'devProcess', id: target.processId }} navigate={navigate} className="min-h-11 py-2 font-bold underline-offset-4 hover:underline">{target.processTitle ? `${target.processTitle} · ${target.title ?? ''}` : target.title ?? '—'}</HqLink>
             : <span>{target.title ?? '—'}</span>}
@@ -386,12 +386,12 @@ function Concerns({ source, ticket, navigate, onSaved }: { source: HqSource; tic
   };
   const asTargets = current.map((t) => ({ kind: t.kind, id: t.id }));
   return (
-    <Section title={T('تخص', 'Concerns')} actions={!adding ? <button type="button" className={quietButton} onClick={() => setAdding(true)}>{T('إضافة خطوة أو إجراء', 'Add a step or process')}</button> : undefined}>
+    <Section title={T('تخص', 'Concerns')} actions={!adding ? <button type="button" className={quietButton} onClick={() => setAdding(true)}>{T('إضافة خطوة أو عملية', 'Add a step or process')}</button> : undefined}>
       <Targets targets={current} navigate={navigate} onRemove={busy ? undefined : (target) => void save(asTargets.filter((t) => !(t.kind === target.kind && t.id === target.id)))} />
       {adding && (
         <div className="mt-3 space-y-3 rounded-xl border border-brand-earth/15 p-3">
-          <PickOne id="concern-process" label={T('الإجراء', 'Process')} value={processId} onChange={setProcessId} options={processes.map((p) => ({ value: p.id, label: p.title }))} />
-          {processId && <PickOne id="concern-step" label={T('خطوة منه (أو الإجراء كله)', 'One of its steps (or the whole process)')} value={stepId} onChange={setStepId} emptyLabel={T('الإجراء كله', 'The whole process')} options={steps.map((s) => ({ value: s.id, label: s.title }))} />}
+          <PickOne id="concern-process" label={T('العملية', 'Process')} value={processId} onChange={setProcessId} options={processes.map((p) => ({ value: p.id, label: p.title }))} />
+          {processId && <PickOne id="concern-step" label={T('خطوة منها (أو العملية كلها)', 'One of its steps (or the whole process)')} value={stepId} onChange={setStepId} emptyLabel={T('العملية كلها', 'The whole process')} options={steps.map((s) => ({ value: s.id, label: s.title }))} />}
           {error && <Notice tone="danger">{error}</Notice>}
           <div className="flex flex-wrap gap-2">
             <button type="button" className={outlineButton} disabled={busy || !processId} onClick={() => void save([...asTargets, stepId ? { kind: 'step', id: stepId } : { kind: 'process', id: processId }])}>{T('إضافة', 'Add')}</button>

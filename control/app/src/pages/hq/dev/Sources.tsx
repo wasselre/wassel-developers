@@ -33,7 +33,7 @@ export default function Sources({ source, workspace, navigate }: { source: HqSou
         </form>
       </div>
       <Loaded state={state} onRetry={reload}>{(rows) => rows.length === 0 ? (
-        <Empty title={T('لا مصادر هنا بعد', 'No sources here yet')} hint={T('أضف منافساً أو شخصاً قابلته أو مقابلة أو تقريراً أو ملفاً أو رابطاً، واربطه بمساحة العمل أو بإجراء أو خطوة.', 'Add a competitor, a person met, an interview, a report, a file or a link, and link it to the workspace, a process or a step.')} />
+        <Empty title={T('لا مصادر هنا بعد', 'No sources here yet')} hint={T('أضف منافساً أو شخصاً قابلته أو مقابلة أو تقريراً أو ملفاً أو رابطاً، واربطه بمساحة العمل أو بعملية أو خطوة.', 'Add a competitor, a person met, an interview, a report, a file or a link, and link it to the workspace, a process or a step.')} />
       ) : (
         <ul className="grid gap-3 md:grid-cols-2">
           {rows.map((row) => (

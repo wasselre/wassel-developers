@@ -25,7 +25,7 @@ export const statusWords: Record<ProcessStatus | 'unrated', [string, string]> = 
 
 /** Where the work on a process stands (the method's steps), separate from how usable it is. */
 export const stageWords: Record<ProcessStage, [string, string]> = {
-  mapping: ['رسم الإجراء', 'Mapping the business'],
+  mapping: ['رسم العملية', 'Mapping the business'],
   app_mapping: ['مطابقة التطبيق', 'Mapping the app'],
   understanding: ['فهم الوضع الحالي', 'Understanding today'],
   designing: ['تصميم المطلوب', 'Designing the target'],

@@ -28,7 +28,7 @@ export default function Tickets({ source, workspace, navigate }: { source: HqSou
   return (
     <div className="space-y-5">
       <HqLink className={mainButton} navigate={navigate} to={{ name: 'devTicket', id: 'new', ws: workspace.key }}><Plus aria-hidden="true" size={18} />{T('تذكرة تطوير جديدة', 'New development ticket')}</HqLink>
-      <p className="text-sm leading-6 text-brand-earth">{T('أسرع طريقة: انقر خطوة أو إجراءً على اللوحة، ثم الزر الصغير «تذكرة».', 'The quickest way: click a step or a process on the board, then its small “Ticket” button.')}</p>
+      <p className="text-sm leading-6 text-brand-earth">{T('أسرع طريقة: انقر خطوة أو عملية على اللوحة، ثم الزر الصغير «تذكرة».', 'The quickest way: click a step or a process on the board, then its small “Ticket” button.')}</p>
       <div className="flex flex-wrap items-end gap-x-6 gap-y-4">
         <Choices label={T('لمن', 'Whose')} value={whose} onChange={setWhose} options={[
           { value: 'everyone' as const, label: T('الكل', 'Everyone’s') },
@@ -101,7 +101,7 @@ function Ordered({ source, workspace, rows, navigate, canMove, showWorkspace, on
               </HqLink>
               <p className="text-sm text-brand-earth">
                 {showWorkspace ? `${ticket.workspace} · ` : ''}
-                {[...ticket.targets.map((t) => t.title), ...ticket.screens.map((s) => (language === 'ar' ? s.labelAr : s.labelEn))].filter(Boolean).join('، ') || T('غير مرتبطة بخطوة أو إجراء', 'Not on a step or process')}
+                {[...ticket.targets.map((t) => t.title), ...ticket.screens.map((s) => (language === 'ar' ? s.labelAr : s.labelEn))].filter(Boolean).join('، ') || T('غير مرتبطة بخطوة أو عملية', 'Not on a step or process')}
               </p>
               <Meta parts={[ticket.assigneeEmail ?? T('بلا مسؤول', 'Unassigned'), `${T('آخر نشاط', 'Last activity')} ${formatDate(ticket.updatedAt, language)}`,
                 ticket.comments > 0 ? (ticket.comments === 1 ? T('تعليق واحد', '1 comment') : T(`${formatNumber(ticket.comments, language)} تعليقات`, `${formatNumber(ticket.comments, language)} comments`)) : null]} />

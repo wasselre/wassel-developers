@@ -39,7 +39,7 @@ export default function Screens({ source, workspace, navigate }: { source: HqSou
       </div>
       {show === 'unlinked' && (
         <p className="max-w-3xl text-sm leading-6 text-brand-earth">
-          {T('شاشات لا تخدم أي خطوة ولم يُقرر إبقاؤها. القائمة نهائية فقط بعد ربط كل إجراءات المساحة بشاشاتها؛ قبل ذلك هي قائمة للمراجعة.', 'Screens that serve no step and were not decided to be kept. The list is final only once every process of the workspace is mapped to its screens; until then it is a list to review.')}
+          {T('شاشات لا تخدم أي خطوة ولم يُقرر إبقاؤها. القائمة نهائية فقط بعد ربط كل عمليات المساحة بشاشاتها؛ قبل ذلك هي قائمة للمراجعة.', 'Screens that serve no step and were not decided to be kept. The list is final only once every process of the workspace is mapped to its screens; until then it is a list to review.')}
         </p>
       )}
       <Loaded state={state} onRetry={reload}>{(screens) => {

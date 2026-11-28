@@ -22,14 +22,14 @@ export default function Overview({ source, navigate }: { source: HqSource; navig
       return (
         <div className="space-y-4">
           <p className="text-base leading-7 text-brand-earth">
-            {T('المرحلة: أين وصل العمل على كل إجراء. الحالة: مدى صلاحيته في وصل. الرقم عدد الإجراءات.', 'Stage: where the work on each process has got to. Status: how well Wassel runs it. Each number is a count of processes.')}
+            {T('المرحلة: أين وصل العمل على كل عملية. الحالة: مدى صلاحيتها في وصل. الرقم عدد العمليات.', 'Stage: where the work on each process has got to. Status: how well Wassel runs it. Each number is a count of processes.')}
           </p>
           <div className="hidden overflow-x-auto rounded-2xl border border-brand-earth/20 bg-white lg:block">
             <table className="w-full text-[15px]">
               <thead>
                 <tr className="border-b border-brand-sand text-sm text-brand-earth">
                   <th className="px-4 py-3 text-start">{T('مساحة العمل', 'Workspace')}</th>
-                  <th className="px-3 py-3 text-start">{T('الإجراءات', 'Processes')}</th>
+                  <th className="px-3 py-3 text-start">{T('العمليات', 'Processes')}</th>
                   {PROCESS_STAGES.map((stage, i) => <th key={stage} className="px-3 py-3 text-start"><span className="tabular-nums">{i + 1}</span> {T(...stageWords[stage])}</th>)}
                   <th className="border-s border-brand-sand px-3 py-3 text-start">{T('الحالة', 'Status')}</th>
                 </tr>
@@ -60,7 +60,7 @@ export default function Overview({ source, navigate }: { source: HqSource; navig
               <li key={w.key} className="space-y-2 rounded-2xl border border-brand-earth/20 bg-white p-4">
                 <div className="flex items-center justify-between gap-2">
                   <HqLink to={{ name: 'dev', ws: w.key, tab: 'list' }} navigate={navigate} className="text-base font-bold text-brand-shade underline-offset-4 hover:underline">{name(w)}</HqLink>
-                  <span className="text-sm font-bold text-brand-earth">{T(`${n(w.processes)} إجراءات`, `${n(w.processes)} processes`)}</span>
+                  <span className="text-sm font-bold text-brand-earth">{T(`${n(w.processes)} عمليات`, `${n(w.processes)} processes`)}</span>
                 </div>
                 {w.processes > 0 && (
                   <ul className="flex flex-wrap gap-1.5 text-sm">

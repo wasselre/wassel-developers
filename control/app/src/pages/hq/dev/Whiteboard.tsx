@@ -197,7 +197,7 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
       out.push({
         id, type: 'process', position: { x: f.x, y: f.y }, width: f.w, height: f.h, data: { id: p.id }, zIndex: 0,
         selected: old?.selected ?? false, dragHandle: map ? undefined : '.wb-frame-head', className: 'wb-frame-node',
-        ariaLabel: language === 'ar' ? `الإجراء: ${p.title}` : `Process: ${p.title}`, ...(old?.measured ? { measured: old.measured } : {}),
+        ariaLabel: language === 'ar' ? `العملية: ${p.title}` : `Process: ${p.title}`, ...(old?.measured ? { measured: old.measured } : {}),
       });
     }
     const counts = new Map<string, number>();
@@ -349,7 +349,7 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
       deleteProcess(source, ui.id).then(() => {
         apply((b) => ({ ...b, processes: b.processes.filter((p) => p.id !== ui.id), steps: b.steps.filter((s) => s.processId !== ui.id),
           links: b.links.filter((l) => l.from !== ui.id && l.to !== ui.id) }));
-        toast(T('حُذف الإجراء.', 'Process deleted.')); onChanged();
+        toast(T('حُذفت العملية.', 'Process deleted.')); onChanged();
       }, fail);
       return;
     }
@@ -438,7 +438,7 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
       if (spot) { x = spot.x; y = spot.y; }
     }
     try {
-      const p = await addBoardProcess(source, { workspace: workspace.key, title: T('إجراء جديد', 'New process'), x: Math.round(x), y: Math.round(y), ...FRAME_DEFAULT, ...(after ? { after } : {}) });
+      const p = await addBoardProcess(source, { workspace: workspace.key, title: T('عملية جديدة', 'New process'), x: Math.round(x), y: Math.round(y), ...FRAME_DEFAULT, ...(after ? { after } : {}) });
       apply((b) => ({ ...b, processes: [...b.processes, p], links: after ? [...b.links, { id: `new-${p.id}`, from: after, to: p.id, label: '', dashed: false }] : b.links }));
       setNodes((ns) => ns.map((n) => ({ ...n, selected: false })));
       setEditing({ kind: 'process', id: p.id });
@@ -607,7 +607,7 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
       return;
     }
     const pid = selectedProcess();
-    if (!pid) { toast(T('اختر إجراءً أولاً (انقر إطاره)، ثم أضف الخطوة فيه.', 'Pick a process first (click its frame), then add the step to it.')); return; }
+    if (!pid) { toast(T('اختر عملية أولاً (انقر إطارها)، ثم أضف الخطوة فيها.', 'Pick a process first (click its frame), then add the step to it.')); return; }
     const f = frames.get(pid)!;
     if (map) { addStepIn(pid, kind); return; }
     const c = centre();
@@ -711,24 +711,24 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
         {/* Where you are, and the list of processes. */}
         <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-wrap items-start justify-between gap-2">
           <span className="pointer-events-auto rounded-full border border-brand-earth/20 bg-white px-3 py-1 text-sm font-bold text-brand-earth">
-            {map ? T('خريطة الإجراءات: كبّر لترى الخطوات', 'Process map: zoom in to see the steps') : T('الخطوات: صغّر لترى الإجراءات كلها', 'Steps: zoom out to see every process')}
+            {map ? T('خريطة العمليات: كبّر لترى الخطوات', 'Process map: zoom in to see the steps') : T('الخطوات: صغّر لترى العمليات كلها', 'Steps: zoom out to see every process')}
           </span>
           <div className="pointer-events-auto flex gap-2">
-            <button type="button" className={chip} aria-pressed={listOpen} aria-controls="wb-list" onClick={() => { setPanel(null); setListOpen((v) => !v); }}><ListOrdered aria-hidden="true" size={16} />{T('الإجراءات', 'Processes')}</button>
+            <button type="button" className={chip} aria-pressed={listOpen} aria-controls="wb-list" onClick={() => { setPanel(null); setListOpen((v) => !v); }}><ListOrdered aria-hidden="true" size={16} />{T('العمليات', 'Processes')}</button>
             <button type="button" className={chip} aria-pressed={full} onClick={toggleFull}>
               {full ? <Minimize2 aria-hidden="true" size={16} /> : <Maximize2 aria-hidden="true" size={16} />}{full ? T('تصغير اللوحة', 'Exit full screen') : T('ملء الشاشة', 'Full screen')}
             </button>
           </div>
         </div>
         {listOpen && (
-          <nav id="wb-list" aria-label={T('الإجراءات', 'Processes')} className="absolute end-3 top-14 z-10 max-h-[calc(100%_-_160px)] w-[min(250px,calc(100%_-_24px))] overflow-auto rounded-2xl border border-brand-earth/20 bg-white p-2 shadow-md">
+          <nav id="wb-list" aria-label={T('العمليات', 'Processes')} className="absolute end-3 top-14 z-10 max-h-[calc(100%_-_160px)] w-[min(250px,calc(100%_-_24px))] overflow-auto rounded-2xl border border-brand-earth/20 bg-white p-2 shadow-md">
             <ol className="space-y-1">
-              <li><button type="button" className={listItem} onClick={() => { setListOpen(false); showMap(); }}><span className="text-brand-earth">{T('كل الإجراءات', 'Every process')}</span><small>{n(board.processes.length)}</small></button></li>
+              <li><button type="button" className={listItem} onClick={() => { setListOpen(false); showMap(); }}><span className="text-brand-earth">{T('كل العمليات', 'Every process')}</span><small>{n(board.processes.length)}</small></button></li>
               {ordered.map((p) => (
                 <li key={p.id}><button type="button" className={listItem} onClick={() => focusProcess(p.id)}><span>{p.title}</span><small>{counted(stepCount(p.id), language, ...WORDS.steps)}</small></button></li>
               ))}
             </ol>
-            {board.processes.length === 0 && <p className="p-2 text-sm leading-6 text-brand-earth">{T('لا إجراءات بعد. «إجراء» في الأسفل يضيف أول إجراء.', 'No processes yet. “Process” at the bottom adds the first one.')}</p>}
+            {board.processes.length === 0 && <p className="p-2 text-sm leading-6 text-brand-earth">{T('لا عمليات بعد. «عملية» في الأسفل تضيف أول عملية.', 'No processes yet. “Process” at the bottom adds the first one.')}</p>}
           </nav>
         )}
 
@@ -736,8 +736,8 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
           <div className="pointer-events-none absolute inset-0 z-[5] grid place-items-center p-6">
             <div className="pointer-events-auto max-w-md space-y-3 rounded-2xl border border-brand-earth/20 bg-white p-5 text-center leading-7">
               <p className="text-lg font-bold">{T('اللوحة فارغة', 'The board is empty')}</p>
-              <p className="text-brand-earth">{T('ابدأ بأول إجراء كما يجري في الواقع، ثم أضف خطواته داخله. يمكن لـ Claude أن يرسمها عبر الاتصال.', 'Start with the first process as it really runs, then add its steps inside it. Claude can draw it through the connection.')}</p>
-              <button type="button" onClick={() => dockAdd('process')} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand-earth px-5 text-base font-bold text-brand-cream focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-earth"><Plus aria-hidden="true" size={18} />{T('إضافة أول إجراء', 'Add the first process')}</button>
+              <p className="text-brand-earth">{T('ابدأ بأول عملية كما تجري في الواقع، ثم أضف خطواتها داخلها. يمكن لـ Claude أن يرسمها عبر الاتصال.', 'Start with the first process as it really runs, then add its steps inside it. Claude can draw it through the connection.')}</p>
+              <button type="button" onClick={() => dockAdd('process')} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand-earth px-5 text-base font-bold text-brand-cream focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-earth"><Plus aria-hidden="true" size={18} />{T('إضافة أول عملية', 'Add the first process')}</button>
             </div>
           </div>
         )}
@@ -757,7 +757,7 @@ function BoardView({ initial, source, workspace, navigate, focus, onChanged, rel
             <DockButton icon={<Hand size={18} />} label={T('تحريك', 'Move')} pressed={hand} onClick={() => setHand(true)} />
             <span className="mx-1 w-px shrink-0 bg-brand-sand" />
           </span>
-          <DockButton icon={<SquareStack size={18} />} label={T('إجراء', 'Process')} onClick={() => dockAdd('process')} />
+          <DockButton icon={<SquareStack size={18} />} label={T('عملية', 'Process')} onClick={() => dockAdd('process')} />
           <DockButton icon={<RectangleHorizontal size={18} />} label={T('خطوة', 'Step')} onClick={() => dockAdd('step')} />
           <DockButton icon={<Diamond size={18} />} label={T('قرار', 'Decision')} onClick={() => dockAdd('decide')} />
           <span className="hidden sm:contents">
@@ -871,11 +871,11 @@ const ProcessNode = memo(function ProcessNode({ data, selected, width, height }:
         style={{ width, height }}>
         <div className={`wb-frame-head flex cursor-move flex-wrap items-center gap-x-3 gap-y-1 ${b.map ? 'flex-col justify-center' : 'h-14 px-4'}`}>
           {editingMe
-            ? <EditTitle value={p.title} onDone={(text) => b.rename({ kind: 'process', id: p.id }, text)} label={T('اسم الإجراء', 'Process name')} />
+            ? <EditTitle value={p.title} onDone={(text) => b.rename({ kind: 'process', id: p.id }, text)} label={T('اسم العملية', 'Process name')} />
             : <span className="font-bold text-brand-earth" style={{ fontSize: b.map ? `calc(18px * ${inv})` : 17 }}>{p.title}</span>}
           <span className="font-bold text-brand-earth" style={{ fontSize: b.map ? `calc(13px * ${inv})` : 13 }}>
             {steps ? counted(steps, language, ...WORDS.steps) : T('لا خطوات بعد', 'No steps yet')}
-            {status ? ` · ${status}` : ''}{p.confirmed ? T(' · مؤكَّد', ' · confirmed') : ''}
+            {status ? ` · ${status}` : ''}{p.confirmed ? T(' · مؤكَّدة', ' · confirmed') : ''}
           </span>
           <span className="rounded-full bg-brand-earth font-bold text-brand-cream" style={{ fontSize: b.map ? `calc(12.5px * ${inv})` : 12.5, padding: b.map ? `0 calc(8px * ${inv})` : '0 8px' }}>{T(...stageWords[p.stage ?? 'mapping'])}</span>
           <Badges note={p.note} rules={p.rules} sources={p.sourceIds.length} tickets={p.tickets.filter((t) => t.status !== 'done').length} scale={b.map ? inv : 1} />
@@ -991,7 +991,7 @@ function Toolbar({ ui, selected, title }: { ui: Ui; selected: boolean; title: st
     buttons.push(['sources', <Link2 key="i" size={16} />, item.sourceIds.length ? counted(item.sourceIds.length, language, ...WORDS.sources) : T('مصدر', 'Source')]);
     if (step) buttons.push(['screens', <MonitorSmartphone key="i" size={16} />, step.screenKeys.length ? counted(step.screenKeys.length, language, ...WORDS.screens) : T('شاشة', 'Screen')]);
     buttons.push(['ticket', <Ticket key="i" size={16} />, item.tickets.length ? counted(item.tickets.length, language, ...WORDS.tickets) : T('تذكرة', 'Ticket')]);
-    buttons.push(['link', <ArrowLeftRight key="i" size={16} />, T('يؤدي إلى…', 'Leads to…')]);
+    buttons.push(['link', <ArrowLeftRight key="i" size={16} />, T('تؤدي إلى…', 'Leads to…')]);
     if (step) buttons.push(['kind', <Shapes key="i" size={16} />, T('النوع', 'Kind')]);
     if (isProcess) buttons.push(['stage', <ListOrdered key="i" size={16} />, T('المرحلة', 'Stage')]);
     if (isProcess) buttons.push(['status', <Scaling key="i" size={16} />, T('الحالة', 'Status')]);
@@ -1040,14 +1040,14 @@ function PanelBody({ ui, panel }: { ui: Ui; panel: Panel }) {
       {panel === 'ticket' && <TicketPanel ui={ui} heading={heading(T(`تذكرة تطوير: ${item.title}`, `Development ticket: ${item.title}`))} />}
       {panel === 'stage' && ui.kind === 'process' && <StagePanel id={ui.id} heading={heading(T(`مرحلة «${item.title}»`, `Stage of “${item.title}”`))} />}
       {panel === 'status' && ui.kind === 'process' && <StatusPanel id={ui.id} heading={heading(T(`حالة «${item.title}»`, `Status of “${item.title}”`))} />}
-      {panel === 'link' && <LinkPanel ui={ui} heading={heading(T(`«${item.title}» يؤدي إلى…`, `“${item.title}” leads to…`))} />}
+      {panel === 'link' && <LinkPanel ui={ui} heading={heading(T(`«${item.title}» تؤدي إلى…`, `“${item.title}” leads to…`))} />}
       {panel === 'kind' && ui.kind === 'step' && <KindPanel id={ui.id} heading={heading(T(`نوع «${item.title}»`, `Kind of “${item.title}”`))} />}
       {panel === 'delete' && (
         <>
           {heading(T(`حذف «${item.title}»؟`, `Delete “${item.title}”?`))}
-          <p>{T('تُحذف معه خطواته وأسهمها. الإجراءات الأخرى والتذاكر تبقى.', 'Its steps and their arrows go with it. Other processes and tickets stay.')}</p>
+          <p>{T('تُحذف معها خطواتها وأسهمها. العمليات الأخرى والتذاكر تبقى.', 'Its steps and their arrows go with it. Other processes and tickets stay.')}</p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={`${panelMain} !bg-[#8E2F22] !text-white`} onClick={() => b.remove(ui)}>{T('نعم، احذف الإجراء', 'Yes, delete the process')}</button>
+            <button type="button" className={`${panelMain} !bg-[#8E2F22] !text-white`} onClick={() => b.remove(ui)}>{T('نعم، احذف العملية', 'Yes, delete the process')}</button>
             <button type="button" className={panelQuiet} onClick={close} autoFocus>{T('إلغاء', 'Cancel')}</button>
           </div>
         </>
@@ -1323,7 +1323,7 @@ function StagePanel({ id, heading }: { id: string; heading: ReactNode }) {
   return (
     <>
       {heading}
-      <p className="text-brand-earth">{T('أين وصل العمل على هذا الإجراء. الحالة (يعمل، مُثبت…) شيء آخر: تقول مدى صلاحيته في وصل.', 'Where the work on this process has got to. The status (Works, Proven…) is separate: it says how well Wassel runs it.')}</p>
+      <p className="text-brand-earth">{T('أين وصل العمل على هذه العملية. الحالة (يعمل، مُثبت…) شيء آخر: تقول مدى صلاحيتها في وصل.', 'Where the work on this process has got to. The status (Works, Proven…) is separate: it says how well Wassel runs it.')}</p>
       <ol className="space-y-1">
         {PROCESS_STAGES.map((stage, i) => (
           <li key={stage}>
@@ -1366,7 +1366,7 @@ function LinkPanel({ ui, heading }: { ui: Ui; heading: ReactNode }) {
   return (
     <>
       {heading}
-      <p className="text-brand-earth">{ui.kind === 'process' ? T('اختر الإجراءات التي يقود إليها. يمكن أن يقود إلى أكثر من إجراء.', 'Choose the processes it leads to. It can lead to more than one.') : T('اختر الخطوات التي تليها، في هذا الإجراء أو غيره.', 'Choose the steps that follow it, in this process or another.')}</p>
+      <p className="text-brand-earth">{ui.kind === 'process' ? T('اختر العمليات التي تقود إليها. يمكن أن تقود إلى أكثر من عملية.', 'Choose the processes it leads to. It can lead to more than one.') : T('اختر الخطوات التي تليها، في هذه العملية أو غيرها.', 'Choose the steps that follow it, in this process or another.')}</p>
       <label className="block space-y-1"><span className="font-bold">{T('ابحث', 'Search')}</span>
         <input className={panelInput} value={q} onChange={(e) => setQ(e.target.value)} autoFocus /></label>
       <ul className="max-h-64 space-y-0.5 overflow-auto">

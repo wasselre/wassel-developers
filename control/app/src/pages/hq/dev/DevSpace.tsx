@@ -19,8 +19,8 @@ import Whiteboard from './Whiteboard';
 import { StatusChip, formatDate, kindWords, useT } from './devUi';
 
 const TABS: { tab: DevTab; ar: string; en: string }[] = [
-  { tab: 'board', ar: 'الإجراءات', en: 'Processes' },
-  { tab: 'list', ar: 'قائمة الإجراءات', en: 'Process list' },
+  { tab: 'board', ar: 'العمليات', en: 'Processes' },
+  { tab: 'list', ar: 'قائمة العمليات', en: 'Process list' },
   { tab: 'sources', ar: 'المصادر', en: 'Sources' },
   { tab: 'screens', ar: 'الشاشات', en: 'Screens' },
   { tab: 'tickets', ar: 'تذاكر التطوير', en: 'Development tickets' },
@@ -52,7 +52,7 @@ function Home({ source, ws, tab, navigate, focus, overview }: { source: HqSource
     <>
       <PageTitle
         title={T('مساحة التطوير', 'Development space')}
-        hint={tab === 'board' && !overview ? undefined : T('لكل مساحة عمل: المصادر، وخريطة إجراءات العمل وخطواتها، وشاشات التطبيق التي تخدم كل خطوة، وتذاكر التطوير.', 'For each workspace: the sources, the map of business processes and their steps, the app screens each step uses, and the development tickets.')}
+        hint={tab === 'board' && !overview ? undefined : T('لكل مساحة عمل: المصادر، وخريطة العمليات وخطواتها، وشاشات التطبيق التي تخدم كل خطوة، وتذاكر التطوير.', 'For each workspace: the sources, the map of business processes and their steps, the app screens each step uses, and the development tickets.')}
         actions={<button type="button" className={quietButton} onClick={reload}>{T('تحديث', 'Refresh')}</button>}
       />
       <Loaded state={state} onRetry={reload}>{(spaces) => {
@@ -148,7 +148,7 @@ function Progress({ space }: { space: DevWorkspace }) {
   const { language } = useHqText();
   const n = (value: number) => formatNumber(value, language);
   const items: [string, number, string][] = [
-    [T('الإجراءات', 'Processes'), space.processes, ''],
+    [T('العمليات', 'Processes'), space.processes, ''],
     [T('أكّدها مشغّل حقيقي', 'Confirmed by an operator'), space.confirmed, ''],
     [T('غير صالح للاستخدام', 'Not usable'), space.status.not_usable, 'text-[#8E2F22]'],
     [T('يعمل', 'Works'), space.status.works, 'text-[#2F5634]'],
@@ -180,7 +180,7 @@ function Week({ source, space, navigate }: { source: HqSource; space: DevWorkspa
         {T('هذا الأسبوع', 'This week')}
         {state.kind === 'ready' && (
           <span className="ms-2 text-base font-medium text-brand-earth">
-            {T(`${n(state.data.ticketsDone.length)} أُنجزت · ${n(state.data.processChanges.length)} إجراءات تغيّرت · ${n(state.data.newSources.length)} مصادر جديدة`,
+            {T(`${n(state.data.ticketsDone.length)} أُنجزت · ${n(state.data.processChanges.length)} عمليات تغيّرت · ${n(state.data.newSources.length)} مصادر جديدة`,
               `${n(state.data.ticketsDone.length)} done · ${n(state.data.processChanges.length)} processes changed · ${n(state.data.newSources.length)} new sources`)}
           </span>
         )}
@@ -200,7 +200,7 @@ function Week({ source, space, navigate }: { source: HqSource; space: DevWorkspa
             </ul>
           </div>
           <div>
-            <h3 className="mb-2 text-base font-bold">{T(`إجراءات تغيّرت (${n(week.processChanges.length)})`, `Processes changed (${n(week.processChanges.length)})`)}</h3>
+            <h3 className="mb-2 text-base font-bold">{T(`عمليات تغيّرت (${n(week.processChanges.length)})`, `Processes changed (${n(week.processChanges.length)})`)}</h3>
             <ul className="space-y-2">
               {week.processChanges.map((change) => (
                 <li key={change.id} className="flex flex-wrap items-center gap-2">

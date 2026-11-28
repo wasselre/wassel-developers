@@ -322,7 +322,7 @@ function Links({ source, item, ctx, navigate, reload }: { source: HqSource; item
       <ul className="mb-4 space-y-1">
         {item.links.map((link) => (
           <li key={`${link.kind}:${link.id}`} className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-bold text-brand-earth">{link.kind === 'workspace' ? T('مساحة عمل', 'Workspace') : link.kind === 'process' ? T('إجراء', 'Process') : T('خطوة', 'Step')}</span>
+            <span className="text-sm font-bold text-brand-earth">{link.kind === 'workspace' ? T('مساحة عمل', 'Workspace') : link.kind === 'process' ? T('عملية', 'Process') : T('خطوة', 'Step')}</span>
             {link.kind === 'workspace'
               ? <HqLink to={{ name: 'dev', ws: link.id }} navigate={navigate} className="min-h-11 py-2 font-bold underline-offset-4 hover:underline">{wsName(link.id)}</HqLink>
               : link.processId
@@ -335,11 +335,11 @@ function Links({ source, item, ctx, navigate, reload }: { source: HqSource; item
       </ul>
       <div className="space-y-3 rounded-xl border border-brand-earth/15 p-4">
         <Choices label={T('ربط بـ', 'Link to')} value={kind} onChange={(value) => { setKind(value); setTarget(''); setProcessId(''); }}
-          options={[{ value: 'workspace' as const, label: T('مساحة عمل', 'A workspace') }, { value: 'process' as const, label: T('إجراء', 'A process') }, { value: 'step' as const, label: T('خطوة', 'A step') }]} />
+          options={[{ value: 'workspace' as const, label: T('مساحة عمل', 'A workspace') }, { value: 'process' as const, label: T('عملية', 'A process') }, { value: 'step' as const, label: T('خطوة', 'A step') }]} />
         <PickOne id="link-workspace" label={T('مساحة العمل', 'Workspace')} value={ws} onChange={(value) => { setWs(value); setProcessId(''); setTarget(''); }}
           options={ctx.spaces.map((s) => ({ value: s.key, label: language === 'ar' ? s.nameAr : s.nameEn }))} />
-        {kind !== 'workspace' && <PickOne id="link-process" label={T('الإجراء', 'Process')} value={processId} onChange={(value) => { setProcessId(value); setTarget(''); }} options={processes.map((p) => ({ value: p.id, label: p.title }))} />}
-        {kind !== 'workspace' && processes.length === 0 && <p className="text-sm text-brand-earth">{T('لا إجراءات في هذه المساحة بعد.', 'No processes in this workspace yet.')}</p>}
+        {kind !== 'workspace' && <PickOne id="link-process" label={T('العملية', 'Process')} value={processId} onChange={(value) => { setProcessId(value); setTarget(''); }} options={processes.map((p) => ({ value: p.id, label: p.title }))} />}
+        {kind !== 'workspace' && processes.length === 0 && <p className="text-sm text-brand-earth">{T('لا عمليات في هذه المساحة بعد.', 'No processes in this workspace yet.')}</p>}
         {kind === 'step' && processId && <PickOne id="link-step" label={T('الخطوة', 'Step')} value={target} onChange={setTarget} options={steps.map((s) => ({ value: s.id, label: s.title }))} />}
         {error && <Notice tone="danger">{error}</Notice>}
         <button type="button" className={outlineButton} disabled={busy || !chosen} onClick={() => act(() => linkSource(source, item.id, kind, chosen))}><Link2 aria-hidden="true" size={18} />{T('ربط', 'Link')}</button>

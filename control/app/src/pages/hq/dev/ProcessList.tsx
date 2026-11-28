@@ -18,7 +18,7 @@ export default function ProcessList({ source, workspace, navigate }: { source: H
   const n = (v: number) => formatNumber(v, language);
   return (
     <Loaded state={state} onRetry={reload}>{(rows) => {
-      if (rows.length === 0) return <Empty title={T('لا إجراءات بعد', 'No processes yet')} hint={T('ارسم أول إجراء على اللوحة.', 'Draw the first process on the board.')} />;
+      if (rows.length === 0) return <Empty title={T('لا عمليات بعد', 'No processes yet')} hint={T('ارسم أول عملية على اللوحة.', 'Draw the first process on the board.')} />;
       const count = (stage: ProcessStage) => rows.filter((r) => r.stage === stage).length;
       const order = (r: BoardListRow) => PROCESS_STAGES.indexOf(r.stage);
       const shown = rows.filter((r) => only === 'all' || r.stage === only).sort((a, b) => order(a) - order(b) || a.title.localeCompare(b.title));
@@ -33,7 +33,7 @@ export default function ProcessList({ source, workspace, navigate }: { source: H
             <table className="w-full text-start text-[15px]">
               <thead>
                 <tr className="border-b border-brand-sand text-sm text-brand-earth">
-                  <th className="px-4 py-3 text-start">{T('الإجراء', 'Process')}</th>
+                  <th className="px-4 py-3 text-start">{T('العملية', 'Process')}</th>
                   <th className="px-3 py-3 text-start">{T('المرحلة', 'Stage')}</th>
                   <th className="px-3 py-3 text-start">{T('الحالة', 'Status')}</th>
                   <th className="px-3 py-3 text-start">{T('مؤكَّد', 'Confirmed')}</th>
@@ -64,7 +64,7 @@ export default function ProcessList({ source, workspace, navigate }: { source: H
             {shown.map((r) => (
               <li key={r.id} className="space-y-2 rounded-2xl border border-brand-earth/20 bg-white p-4">
                 <HqLink to={{ name: 'devProcess', id: r.id }} navigate={navigate} className="block text-base font-bold text-brand-shade underline-offset-4 hover:underline">{r.title}</HqLink>
-                <div className="flex flex-wrap items-center gap-2"><StageBadge stage={r.stage} /><StatusChip status={r.status} />{r.confirmed && <span className="text-sm font-bold text-brand-earth">{T('مؤكَّد', 'Confirmed')}</span>}</div>
+                <div className="flex flex-wrap items-center gap-2"><StageBadge stage={r.stage} /><StatusChip status={r.status} />{r.confirmed && <span className="text-sm font-bold text-brand-earth">{T('مؤكَّدة', 'Confirmed')}</span>}</div>
                 <p className="text-sm text-brand-earth">
                   {r.steps ? T(`${n(r.stepsWithScreens)} من ${n(r.steps)} خطوات لها شاشات`, `${n(r.stepsWithScreens)} of ${n(r.steps)} steps have screens`) : T('لا خطوات بعد', 'No steps yet')}
                   {' · '}{T(`${n(r.sources)} مصادر · ${n(r.openTickets)} تذاكر مفتوحة`, `${n(r.sources)} sources · ${n(r.openTickets)} open tickets`)}

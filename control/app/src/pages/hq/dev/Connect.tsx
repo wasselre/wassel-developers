@@ -47,10 +47,10 @@ export default function Connect({ source }: { source: HqSource }) {
     <div className="space-y-5">
       <Section title={T('ماذا يستطيع Claude', 'What Claude can do')}>
         <p className="max-w-3xl text-base leading-7">
-          {T('بعد الربط يقرأ Claude ويكتب في مساحة التطوير فقط: المصادر والإجراءات والخطوات والشاشات والروابط والتذاكر، ويرفع الصور والنماذج. لا يصل إلى العملاء ولا الأسعار ولا الأسطول. كل تغيير يُسجَّل باسمك في سجل التغييرات.', 'Once connected, Claude reads and writes only the development space: sources, processes, steps, screens, links and tickets, and it can upload pictures and mockups. It cannot reach clients, prices or the fleet. Every change is recorded in your name in the change log.')}
+          {T('بعد الربط يقرأ Claude ويكتب في مساحة التطوير فقط: المصادر والعمليات والخطوات والشاشات والروابط والتذاكر، ويرفع الصور والنماذج. لا يصل إلى العملاء ولا الأسعار ولا الأسطول. كل تغيير يُسجَّل باسمك في سجل التغييرات.', 'Once connected, Claude reads and writes only the development space: sources, processes, steps, screens, links and tickets, and it can upload pictures and mockups. It cannot reach clients, prices or the fleet. Every change is recorded in your name in the change log.')}
         </p>
         <p className="mt-2 max-w-3xl text-base leading-7 text-brand-earth">
-          {T('أمثلة: «أضف خطوة لتحصيل الإيجار»، «حوّل مقابلة الأمس إلى ملاحظات على إجراء الودائع»، «افتح تذكرة لهذا النموذج».', 'For example: “add a step to rent collection”, “turn yesterday’s interview into notes on the deposits process”, “open a ticket for this mockup”.')}
+          {T('أمثلة: «أضف خطوة لتحصيل الإيجار»، «حوّل مقابلة الأمس إلى ملاحظات على عملية الودائع»، «افتح تذكرة لهذا النموذج».', 'For example: “add a step to rent collection”, “turn yesterday’s interview into notes on the deposits process”, “open a ticket for this mockup”.')}
         </p>
       </Section>
 

@@ -4,6 +4,11 @@
 -- The status (not rated, not usable, works, proven) stays as it is: it says how well Wassel runs the process, the stage
 -- says which step the work on it has reached. Set by people in HQ or by Claude through the connection.
 
+-- Owner wording 2026-11-28: a process is «عملية», not «إجراء».
+UPDATE public.fleet_permission_catalog
+  SET label_ar = 'استخدام مساحة التطوير (المصادر والعمليات والشاشات وتذاكر التطوير)'
+  WHERE key = 'hq.dev.use';
+
 ALTER TABLE public.hq_dev_processes
   ADD COLUMN stage text NOT NULL DEFAULT 'mapping'
     CHECK (stage IN ('mapping', 'app_mapping', 'understanding', 'designing', 'building', 'testing', 'ready')),

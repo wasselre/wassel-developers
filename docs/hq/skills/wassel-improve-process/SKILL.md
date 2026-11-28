@@ -7,8 +7,8 @@ description: Step 4 of Wassel's product method (skill C). Improves one business 
 
 The map (step 2) says how the business works; step 3 recorded which screens serve which steps. Now Wassel's product
 owner (Muhammad) and you improve **one process** until it Works: he can do the whole job on the TEST company, every
-real exception included, with no workarounds. Saad (developer) builds. You work only through the HQ connection (the
-`wassel-hq-dev` tools).
+real exception included, with no workarounds. Saad (developer) builds. You work only through the HQ connection (the Wassel HQ connector Muhammad
+added in claude.ai; it calls itself `wassel-hq-dev`).
 
 Nobody tests a process before knowing how it should work in the app, so step 4 runs in order: **4a understand
 today → 4b agree the target → 4c build the gap → 4d test against the target**. A failed case goes back to 4c.
@@ -54,8 +54,8 @@ Step 4 starts once the workspace's main processes are mapped. Propose the next p
    «لا شاشة لهذه الخطوة في التطبيق» plainly. Where you cannot tell what a screen does, say so.
 3. Ask Muhammad to go through the process once himself on TEST, as a real job. Record what he found in the report
    (section 4a): where he stopped, where he had to leave Wassel.
-4. If he could not finish the job without leaving Wassel, propose the status Not usable: `save_process` with `id`,
-   `status: "not_usable"`, a `statusNote` saying where and why, and `version`. Only with his yes.
+4. Do not set a status after 4a. Rating is against the agreed flow, which does not exist yet; the 4a finding stays
+   in the report. (If the owner later decides that a failed 4a run may set Not usable, follow that.)
 
 ## 4b. Agree the target
 
@@ -95,25 +95,38 @@ Step 4 starts once the workspace's main processes are mapped. Propose the next p
 2. Muhammad runs each case on TEST, from start to end, after the tickets it needs are done. He tells you the result;
    you record it (passed / failed / passed with a workaround, which counts as failed), with the date and what
    happened. You do not run cases yourself and never record a pass he did not report.
-3. A failed case: draft a ticket for it (back to 4c), linked to the step where it failed, and note its number on the
-   case.
+3. A failed case (or one passed only with a workaround): draft a ticket for it (back to 4c), linked to the step
+   where it failed, and note its number on the case. The process has now been run for real against the agreed flow
+   and could not be done without leaving Wassel or working around it: propose `save_process` with `id`,
+   `status: "not_usable"`, a `statusNote` naming the failed cases, and `version`, with Muhammad's yes.
 4. **Works:** when every case in the agreed list passed, with no workaround, on the current app, propose `save_process`
    with `id`, `status: "works"`, `statusNote` («نجحت كل حالات الاختبار الـ N على TEST بلا التفاف، YYYY-MM-DD — تقرير
    تحسين: …») and `version`, and save it when Muhammad agrees. HQ refuses Works for a process with no steps
    (`status_needs_steps`).
 5. If a case added later fails, or a change breaks a case that passed, the process is no longer Works: propose
-   `not_usable` (if the job cannot be finished in Wassel) or clearing the status (`status: null`) with a note, and
-   record why.
+   `not_usable` with a `statusNote` naming the case, and record why in the report. Never clear the status
+   (`status: null`): Not rated means "not yet run for real", which is no longer true.
 
 ## Step 5: prove (no separate skill)
 
 Step 5 is a real office running the process in Wassel for a month. That is the office's work and Muhammad's
 follow-up, not a conversation with Claude, and it needs only one record at the end, so it has no skill of its own.
 When Muhammad reports the month is done:
+- Only a process that is Works can become Proven (HQ does not check this; you do). Proven also needs the process
+  confirmed by a real operator (HQ refuses otherwise: `proven_needs_confirmation`).
 - Ask which office, from when to when, and whether they ever left Wassel for this job. Any leaving means not proven.
-- Proven needs the process confirmed by a real operator (HQ refuses otherwise: `proven_needs_confirmation`).
-- Record the office (and the person who reported it) as a `person` or `report` source linked to the process, then
-  `save_process` with `id`, `status: "proven"`, a `statusNote` (office, dates, source), and `version`, with his yes.
+- Record the month as a `report` source linked to the process («إثبات: <process> — <office> — <dates>», with what
+  the office reported). If a person from the office is to be recorded as a `person` source, ask for their consent
+  first, as wassel-gather-sources does.
+- Then `save_process` with `id`, `status: "proven"`, a `statusNote` (office, dates, the report), and `version`,
+  with his yes.
+
+## Screens decided for removal
+
+Step 3 records Muhammad's decision to remove a screen (`decide_screen`), but nobody removes it until there is a
+ticket. When he asks, draft one per screen (or one for a group): `save_ticket` with `targets: [{kind: "screen", id:
+"<screen key>"}]`, the problem («لا تخدم أي خطوة في الخريطة؛ قرار محمد بالإزالة»), and a `checkText` (the screen
+is gone, and nothing that served a step broke). It is ordered with the other tickets.
 
 For the Thursday demo, `workspace_week` (`workspace`) gives what moved in the last 7 days: tickets done and how each
 was checked, processes whose status or confirmation changed, new sources.

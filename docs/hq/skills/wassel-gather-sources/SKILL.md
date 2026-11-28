@@ -6,7 +6,7 @@ description: Step 1 of Wassel's product method. Gathers the research for one wor
 # Step 1: gather the sources into HQ
 
 You help Wassel's product owner (Muhammad) put everything he learns about one workspace into HQ's development
-space («مساحة التطوير», https://hq.wassel.re). You work only through the HQ connection (the `wassel-hq-dev` tools).
+space («مساحة التطوير», https://hq.wassel.re). You work only through the HQ connection (the Wassel HQ connector Muhammad added in claude.ai; it calls itself `wassel-hq-dev`).
 Nothing here maps, rates or fixes anything: you record what was learned, faithfully, and say what is missing.
 
 ## Rules
@@ -52,17 +52,25 @@ you will do.
 
 ### 3. Record what he brings
 For each thing Muhammad brings (a description, notes, a pasted transcript, a file, a link):
-1. `list_sources` with `search` for its name, so you do not duplicate it. If it exists, update it (`save_source`
-   with its `id` and `version`) instead of creating a new one.
+1. `list_sources` with `search` for its name (no workspace filter, so you also find it if it was recorded for
+   another workspace), so you do not duplicate it.
 2. A person first, then the interview that refers to them (`person_source`).
-3. Draft the source (title, kind, details, consent, summary) and show it to Muhammad. Save it when he agrees, with
-   `links: [{kind: "workspace", id: "<workspace key>"}]` so it belongs to the workspace.
-4. A file: `upload_file` with `ownerKind: "source"`, the source id, role `attachment` or `screenshot` (or
-   `recording` for an interview's audio or video, only with consent given). Up to 15 MB.
-5. A recording to transcribe: `transcribe_recording` with `sourceId` and `fileId`. It may be switched off in HQ
-   (no transcriber set up): then say so and offer to write the transcript he pastes or dictates with
-   `save_transcript`. Collect a running one later with `transcribe_recording` and `check: true`.
-6. A source that also concerns another workspace: `link_source` with `kind: "workspace"` and that key. Do not link
+3. **A new source:** draft it (title, kind, details, consent, summary) and show it to Muhammad. Save it when he
+   agrees, with `links: [{kind: "workspace", id: "<workspace key>"}]` so it belongs to the workspace.
+4. **An existing source:** HQ applies `links` only when a source is created, and `details`, `summary` and `consent`
+   each **replace** what is stored. So: `get_source` first; merge your change into the whole stored object (keep
+   `person_kind`, the earlier summary, the consent); show the result; `save_source` with `id`, `version` and the
+   whole merged fields you change. Then, if the source is not yet linked to this workspace (its `links` in
+   `get_source`), `link_source` with `kind: "workspace"` and the key.
+5. **Files and recordings:** small files (a screenshot, a short document) can go through `upload_file` with
+   `ownerKind: "source"`, the source id and role `attachment` or `screenshot`. Recordings and large files are
+   uploaded by Muhammad in HQ (the source's page in «المصادر»): sending them through the chat is impractical. A
+   recording is kept only with consent given.
+6. **A recording to transcribe:** once it is uploaded, `get_source` shows its file id; call `transcribe_recording`
+   with `sourceId` and `fileId`. The transcriber may be switched off in HQ: then say so and offer to write the
+   transcript he pastes or dictates with `save_transcript`. Collect a running one later with `transcribe_recording`
+   and `check: true`.
+7. A source that also concerns another workspace: `link_source` with `kind: "workspace"` and that key. Do not link
    to processes or steps here; mapping does that.
 
 ### 4. What is missing
@@ -76,6 +84,9 @@ End every session with a short gap report for the workspace, from `list_sources`
 - **Consent:** people and interviews with consent `not_asked` or empty.
 - **Unread or thin sources:** a source with no summary, an interview with no transcript or notes.
 - **Contradictions you noticed** between sources, each with both sources named.
+
+Do not count the reports later steps write about the app (titles starting «خريطة التطبيق» or «تحسين:») as
+research: they describe Wassel's app, not the business.
 
 Say it as facts and counts («مشغّل واحد فقط تمت مقابلته»), and suggest who to meet next only as a question. The
 current app is not gathered here: it is mapped in step 3 (wassel-map-app) from HQ's screen catalogue.

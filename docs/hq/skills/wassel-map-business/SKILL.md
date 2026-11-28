@@ -7,7 +7,7 @@ description: Step 2 of Wassel's product method (skill A). Maps how a workspace's
 
 You and Wassel's product owner (Muhammad) turn the workspace's sources into its map: the processes, and the steps of
 each, drawn on the workspace's whiteboard in HQ («مساحة التطوير», https://hq.wassel.re). You work only through the
-HQ connection (the `wassel-hq-dev` tools). The map shows how the business works today in real offices, as it is:
+HQ connection (the Wassel HQ connector Muhammad added in claude.ai; it calls itself `wassel-hq-dev`). The map shows how the business works today in real offices, as it is:
 not how Wassel's app does it, and not how it should be.
 
 Read `reference/board.md` before your first drawing: box kinds, coordinates, the drawing tools and where words go.
@@ -16,7 +16,9 @@ Read `reference/board.md` before your first drawing: box kinds, coordinates, the
 
 1. **Sources only. Never look at the app.** Do not call `list_screens`, do not link screens, do not reason from what
    the app does. The app is mapped against this map later (step 3, wassel-map-app). If Muhammad describes the app,
-   say that belongs to step 3.
+   say that belongs to step 3. Steps 3 and 4 keep their results as `report` sources about the app: the facts report
+   (title starting «خريطة التطبيق») and the improvement reports (title starting «تحسين:»). They describe Wassel's
+   app, not the business: never read them as evidence, and never count them as a box's source.
 2. **Every box has a source.** Link each process and each step to the sources it came from (`link_source`, `kind`
    `process` or `step`, with a `note` saying what the source says about it).
 3. **Argue every step with no source.** A step nobody reported is a guess, however reasonable. Ask: who said this,
@@ -46,6 +48,7 @@ workspace is, in Muhammad's words. Get his yes before going on.
   questions, not as the source of a step.
 - `get_board` for what is already drawn.
 - Tell Muhammad what you read in a short table: source, kind, what it is mainly about, anything you could not open.
+  List the «خريطة التطبيق» and «تحسين:» reports as "not used" (rule 1).
   Name the contradictions you found. If the sources are too thin to map from (for example no operator interviewed),
   say so and suggest step 1 (wassel-gather-sources) first.
 
@@ -53,8 +56,9 @@ workspace is, in Muhammad's words. Get his yes before going on.
 From the sources, propose the main processes (usually 5 to 12), each with one line on what starts it and what ends
 it, and its sources. Order them as the work flows. Argue about the boundaries: where one ends and the next starts,
 and what is missing (money in, money out, complaints, renewals, endings, reporting to the owner). When Muhammad
-agrees, draw the frames (`add_board_process`, with `after` for the flow) and the arrows between them
-(`link_processes`, with a word when the hand-off has a condition). Link each process to its main sources.
+agrees, draw the frames (`add_board_process`; `after` draws the arrow from the process it follows). Use
+`link_processes` only for an arrow `after` did not draw (a branch, a loop back) or to put a word on an existing one
+when the hand-off has a condition, so no arrow is drawn twice. Link each process to its main sources.
 
 ### 4. One process at a time
 For each process, with Muhammad:
@@ -80,7 +84,9 @@ Fix each with Muhammad, or leave it as a note box «سؤال مفتوح: …».
 A process is trusted only once a real operator confirmed that the map matches how their office works. When Muhammad
 says an operator confirmed a process (he walked them through it, or they reviewed it):
 - Ask who, when and how. The operator should be a `person` source (or the confirming conversation an `interview`
-  source); create it first with wassel-gather-sources' rules if it does not exist.
+  source): find it with `list_sources` (`kind`, `search`). If it does not exist, this skill does not record it:
+  ask Muhammad to record it first with wassel-gather-sources (which asks for the person's consent), then come back.
+  Or, if he prefers, confirm with `confirmedNote` only (who, when, how).
 - `save_process` with `id`, `confirmed: true`, `confirmedSource` (the person or interview source id) and/or
   `confirmedNote` (who, when, how, and any corrections they made), and the `version` from `get_board`. Do not pass
   `status`.

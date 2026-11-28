@@ -1,7 +1,7 @@
 # Claude skills for Wassel's product method
 
 Four claude.ai skills guide Claude through the product method, one job each. Claude works only through Wassel HQ's
-development space («مساحة التطوير», https://hq.wassel.re) and its connection (the `hq-dev` MCP server; tools in
+development space («مساحة التطوير», https://hq.wassel.re) and its connection (the Wassel HQ connector, MCP server `wassel-hq-dev` served by the `hq-dev` function; tools in
 `control/supabase/functions/hq-dev/core.mjs`, board conventions in `docs/hq/dev-space.md`). The method itself is the
 owner's explainer (https://claude.ai/artifact/AjGfsDNvTmGyhPP1pGNEzH) and the "Simple plan" tab of
 https://claude.ai/artifact/9sDFt2VxXEB6iFsT6DzeZH.
@@ -13,6 +13,7 @@ https://claude.ai/artifact/9sDFt2VxXEB6iFsT6DzeZH.
 | 3 Map the app (skill B) | [`wassel-map-app`](wassel-map-app/SKILL.md) | Linking the app's screens to the map's steps, recording facts ("screens for 4 of 7 steps"), flagging processes the app reveals, listing screens that serve no step |
 | 4 Improve one process (skill C) | [`wassel-improve-process`](wassel-improve-process/SKILL.md) | 4a explain today's flow, 4b agree the target against the map, 4c tickets for the gap, 4d 5–10 test cases on TEST and the honest status |
 | 5 Prove | none (recorded with `wassel-improve-process`) | A real office has run the process in Wassel for a month: one `save_process` with Proven, explained at the end of skill C |
+| Screen removal | none (ticket drafted with `wassel-improve-process`) | Muhammad decided in step 3 to remove a screen that serves no step and wants Saad to remove it |
 
 Step 5 has no skill because it is a month of a real office's work, not a conversation with Claude; Claude's only
 part is recording the result, and HQ itself refuses Proven for a process no real operator confirmed.
